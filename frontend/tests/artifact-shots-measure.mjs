@@ -98,7 +98,9 @@ export function measureShell() {
   });
   const codeBlocks = Array.from(document.querySelectorAll('.gormlinArtifact pre'), (pre) => ({ chars: pre.textContent.trim().length, copy: !!pre.closest('div')?.querySelector('button') }));
   const notes = Array.from(document.querySelectorAll('[role=alert]'), (el) => el.textContent.trim().slice(0, 100));
-  const frames = Array.from(document.querySelectorAll('iframe'), (frame) => { const r = frame.getBoundingClientRect(); return { name: frame.name, sandbox: frame.getAttribute('sandbox'), width: Math.round(r.width), height: Math.round(r.height) }; });
+  const frames = Array.from(document.querySelectorAll('iframe'), (frame) => { const r = frame.getBoundingClientRect(); const s = getComputedStyle(frame);
+    return { name: frame.name, sandbox: frame.getAttribute('sandbox'), width: Math.round(r.width), height: Math.round(r.height),
+      page_frame: frame.classList.contains('gormlinArtifact__frame--page'), border: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`, margin: s.margin, shadow: s.boxShadow !== 'none' }; });
   const ring = typeof window.__shotsDiagnostics === 'function' ? window.__shotsDiagnostics() : [];
   const events = ring.filter((e) => /^artifact\./.test(e.kind) && e.kind !== 'artifact.shown').slice(-8).map((e) => ({ kind: e.kind, level: e.level, ...e.fields }));
   // Round-1 results to keep: one card per artifact, no 1969 date, Download a styled control, 12.5px controls.
@@ -109,6 +111,57 @@ export function measureShell() {
     download: download ? { tag: download.tagName.toLowerCase(), border: getComputedStyle(download).borderTopStyle, min_height: getComputedStyle(download).minHeight } : null };
   return { keep, events, sheets, gutters, markdown_code_blocks: codeBlocks, empty_code_blocks: codeBlocks.filter((b) => b.chars === 0).length, notes, frames,
     surface: getComputedStyle(document.documentElement).getPropertyValue('--color-surface-base').trim() };
+}
+
+/**
+ * Runs in an artifact frame (awaited): every [data-shots-probe] element's text contrast against the surface it sits on,
+ * sampled once per animation frame for 120 frames (does a lift ever show, does it flicker), and its last colors.
+ */
+export async function measureProbes(fallback) {
+  const probes = Array.from(document.querySelectorAll('[data-shots-probe]'));
+  if (!probes.length) return null;
+  const canvas = document.createElement('canvas'); canvas.width = 1; canvas.height = 1;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const rgba = (css) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const lin = (x) => { const v = x / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const lum = (p) => 0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2]);
+  const over = (c, bg) => (c[3] >= 1 ? c : [0, 1, 2].map((i) => Math.round(c[i] * c[3] + bg[i] * (1 - c[3]))).concat(1));
+  const base = rgba(fallback || '#000');
+  const read = (el) => {
+    let bg = null; const layers = [];
+    for (let at = el; at; at = at.parentElement) { const c = rgba(getComputedStyle(at).backgroundColor); if (c[3] > 0) layers.push(c); if (c[3] >= 1) { bg = layers.pop(); break; } }
+    bg = bg ?? base; while (layers.length) bg = over(layers.pop(), bg);
+    const s = getComputedStyle(el); const fg = over(rgba(s.color), bg); const x = lum(fg); const y = lum(bg);
+    return { color: s.color, bg: `rgb(${bg.slice(0, 3).join(', ')})`, lift: el.getAttribute('data-gormlin-lift'), inline: el.getAttribute('style'), ratio: Math.round(((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)) * 100) / 100 };
+  };
+  const below = probes.map(() => 0); const min = probes.map(() => Infinity);
+  for (let f = 0; f < 120; f += 1) {
+    await new Promise((ok) => requestAnimationFrame(ok));
+    probes.forEach((el, i) => { const r = read(el).ratio; if (r < 4.5) below[i] += 1; min[i] = Math.min(min[i], r); });
+  }
+  return probes.map((el, i) => ({ id: el.id, frames: 120, frames_below_4_5: below[i], min_ratio: min[i], last: read(el) }));
+}
+
+/**
+ * Runs in the top page (awaited): the viewer's PDF zoom. The first page's rendered width against the viewer body's
+ * width at the default zoom, after Zoom out to the lowest step and after Zoom in to 130%, then Reset zoom again.
+ */
+export async function measureZoom() {
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const body = document.querySelector('.gormlinArtifact__viewerBody'); const img = body?.querySelector('img');
+  const button = (label) => Array.from(document.querySelectorAll('button')).find((b) => b.getAttribute('aria-label') === label || b.textContent.trim() === label);
+  if (!body || !img || !button('Zoom in')) return null;
+  for (let i = 0; i < 40 && !(img.complete && img.naturalWidth); i += 1) await wait(100);
+  const label = () => Array.from(button('Zoom in').parentElement.querySelectorAll('span')).map((s) => s.textContent.trim()).find((t) => /%$/.test(t)) ?? '';
+  const read = () => { const width = img.getBoundingClientRect().width; const inner = body.clientWidth - parseFloat(getComputedStyle(body).paddingLeft) - parseFloat(getComputedStyle(body).paddingRight);
+    return { label: label(), page_width: Math.round(width), natural_width: img.naturalWidth, viewer_content_width: Math.round(inner), scale_of_viewer: Math.round((width / inner) * 100) / 100,
+      body_scroll_width: body.scrollWidth, body_client_width: body.clientWidth, sideways_scroll: body.scrollWidth > body.clientWidth + 1, page_left_px: Math.round(img.getBoundingClientRect().left - body.getBoundingClientRect().left) }; };
+  const press = async (name, times) => { for (let i = 0; i < times; i += 1) { button(name).click(); await wait(60); } await wait(150); };
+  const out = { default: read() };
+  await press('Zoom out', 6); out.zoom_out = read();
+  await press('Reset zoom', 1); await press('Zoom in', 3); out.zoom_in = read();
+  await press('Reset zoom', 1); out.reset = read();
+  return out;
 }
 
 /** Decodes an 8-bit, non-interlaced RGB/RGBA PNG (what Page.captureScreenshot writes). */

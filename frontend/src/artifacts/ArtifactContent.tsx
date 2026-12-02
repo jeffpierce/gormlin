@@ -3,17 +3,18 @@ import { TranscriptMarkdown } from '../shell/TranscriptMarkdown';
 import { artifactPreviewDocument } from '../shell/artifactDocument';
 import { artifactImageSrc } from '../shell/transcriptToolResultParsing';
 import type { ArtifactClient, ArtifactPreview, ArtifactReceipt } from './artifactTypes';
-import { artifactContrastLifted, artifactFailure } from './artifactHelpers';
-import type { ArtifactSurfaceKind } from './artifactHelpers';
+import { artifactFrameContrast, artifactFailure } from './artifactHelpers';
+import type { ArtifactSurfaceKind, FrameContrast } from './artifactHelpers';
 import { hljs } from './artifactHighlight';
 import { ArtifactSpreadsheet } from './ArtifactSpreadsheet';
 import { archiveSummary } from './archiveSummary';
 import { useArtifactFrame } from './artifactFrame';
 import { artifactFrameTheme, svgNaturalSize } from './artifactFrameTheme';
+import { createFrameGate, parseFrameMessage } from './artifactFrameGate';
 
 type Fail = (cause: unknown) => string;
-/** The page lifted `changed` colors to 4.5:1 on the app's surface (artifactFrameScript), out of `checked` elements. */
-type Lifted = (changed: number, checked: number) => void;
+/** The page lifted colors to 4.5:1 on the app's surface, or its check threw (artifactFrameScript). */
+type Lifted = (report: FrameContrast) => void;
 
 export function HighlightedCode({ text, language }: { text: string; language: string }) {
   const valid = hljs.getLanguage(language) ? language : 'plaintext';
@@ -31,23 +32,29 @@ export function Frame({ html, title, kind = 'html', fail, lifted }: { html: stri
   const frame = useRef<HTMLIFrameElement>(null);
   const [scriptNote, setScriptNote] = useState('');
   const [height, setHeight] = useState<number | null>(null);
+  // The page paints its own light body: it is shown as a page (border, margin, shadow) on the dark card, colors kept.
+  const [paper, setPaper] = useState(false);
   const { name, note: blockedNote } = useArtifactFrame(fail);
+  // The gate lives as long as the frame; it reaches the current callbacks through this ref.
+  const report = useRef({ fail, lifted }); report.current = { fail, lifted };
   useEffect(() => {
+    // Everything the page posts passes this frame's gate (artifactFrameGate): budgeted, deduplicated and rate-bound.
+    const gate = createFrameGate(name, {
+      // The page's own height: the frame fits it, up to its CSS max-height (then the page scrolls inside).
+      size: (h) => { setHeight(Math.ceil(Math.max(48, h))); }, page: setPaper, log: (entry) => { report.current.lifted?.(entry); },
+      scriptError: () => { report.current.fail('page_script_exception'); setScriptNote('The artifact page reported a script error. You can still download the file.'); },
+    });
     const onMessage = (event: MessageEvent): void => {
       if (event.source !== frame.current?.contentWindow) return;
-      // The page's own height: the frame fits it, up to its CSS max-height (then the page scrolls inside).
-      if (event.data?.type === 'gormlin-artifact-size' && typeof event.data.height === 'number' && event.data.height > 0) { setHeight(Math.ceil(Math.max(48, event.data.height))); return; }
-      if (event.data?.type === 'gormlin-artifact-contrast' && typeof event.data.changed === 'number' && typeof event.data.checked === 'number') { lifted?.(event.data.changed, event.data.checked); return; }
-      if (event.data?.type !== 'gormlin-artifact-error') return;
-      fail('page_script_exception'); setScriptNote('The artifact page reported a script error. You can still download the file.');
+      const message = parseFrameMessage(event.data); if (message) gate.accept(message);
     };
     window.addEventListener('message', onMessage);
-    return () => { window.removeEventListener('message', onMessage); };
-  }, [fail, lifted]);
+    return () => { window.removeEventListener('message', onMessage); gate.dispose(); };
+  }, [name]);
   const doc = useMemo(() => artifactPreviewDocument(html, kind, artifactFrameTheme()), [html, kind]);
   const style = kind === 'svg' ? drawingFrameStyle(html) : height === null ? undefined : { height };
   const note = blockedNote || scriptNote;
-  return <>{note && <p role="alert">{note}</p>}<iframe ref={frame} className={`gormlinArtifact__frame${kind === 'svg' ? ' gormlinArtifact__frame--drawing' : ''}`} style={style} title={title} name={name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} /></>;
+  return <>{note && <p role="alert">{note}</p>}<iframe ref={frame} className={`gormlinArtifact__frame${kind === 'svg' ? ' gormlinArtifact__frame--drawing' : ''}${paper ? ' gormlinArtifact__frame--page' : ''}`} style={style} title={title} name={name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} /></>;
 }
 /** A drawing's frame takes the drawing's shape: its natural size, scaled down to the width and the max height it has. */
 function drawingFrameStyle(markup: string): CSSProperties | undefined {
@@ -122,7 +129,7 @@ export function ArtifactContent({ receipt, preview, compact = false, surface = '
 }) {
   // Stable, so the effects that report through it do not run again on every redraw.
   const fail: Fail = useCallback((cause) => artifactFailure(receipt, cause, surface), [receipt, surface]);
-  const lifted: Lifted = useCallback((changed, checked) => { artifactContrastLifted(receipt, surface, changed, checked); }, [receipt, surface]);
+  const lifted: Lifted = useCallback((report) => { artifactFrameContrast(receipt, surface, report); }, [receipt, surface]);
   const maxLines = compact ? 12 : undefined;
   const note = 'fidelity' in preview && preview.fidelity === 'approximate' ? <p className="gormlinArtifact__note">Approximate preview{preview.notes.length ? `: ${preview.notes.join(' ')}` : '.'}</p> : null;
   let body;

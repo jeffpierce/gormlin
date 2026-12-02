@@ -54,7 +54,7 @@ export function ArtifactViewer({ receipt: selected, client, surface = 'artifacts
         <HighlightedCode text={codePreview.text} language={codePreview.language || receipt.language} />
       </div> : preview.kind === 'text' && receipt.family === 'markdown'
         ? <div className="gormlinArtifact__text"><TranscriptMarkdown text={preview.text} /></div>
-        : preview.kind === 'pdf' ? <div className="gormlinArtifact__pages">{preview.pages.map((uri, index) =>
+        : preview.kind === 'pdf' ? <div className="gormlinArtifact__pages gormlinArtifact__pages--zoom">{preview.pages.map((uri, index) =>
           <img key={uri} loading="lazy" style={{ width: `${zoom * 100}%`, maxWidth: 'none', maxHeight: 'none' }} src={artifactImageSrc(uri)} alt={`PDF page ${preview.first_page + index}`} onError={() => { artifactFailure(receipt, 'page_image_load_failed', surface); }} />)}</div>
           : preview.kind === 'presentation' ? <Presentation preview={preview} slide={slide} onSelect={setSlide} title={receipt.title} receipt={receipt} surface={surface} />
             : <ArtifactContent receipt={receipt} preview={preview} surface={surface} onPreview={(options) => more(options)} />;
