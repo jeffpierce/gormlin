@@ -56,8 +56,14 @@ func isAcknowledgementPrompt(s string) bool {
 // that 'Yes, do it.' got.
 var whiffAssentWords = map[string]struct{}{"yes": {}, "yeah": {}, "yep": {}, "yup": {}, "sure": {}, "perfect": {}}
 
+// whiffThanksWords close a topic even beside 'perfect' ('perfect, thanks',
+// 'ok perfect thanks'), but not beside any other assent word: 'thanks, yes'
+// is still a follow-up (Prime, w2ctx2 a3).
+var whiffThanksWords = map[string]struct{}{"thanks": {}, "thank": {}, "thx": {}, "ty": {}}
+
 // WhiffPromptAcknowledgement reports a prompt the whiff gate declines as a
-// bare acknowledgement ('nice', 'thanks', 'ok') that also carries no assent,
+// bare acknowledgement ('nice', 'thanks', 'ok') that also carries no assent
+// (or only 'perfect' beside a thanks word: 'perfect, thanks'),
 // so the turn's caller can skip every whiff query for it, the previous
 // turn's included. An assenting one ('Yes, perfect.') still gets no own
 // whiff from the gate, but is a follow-up: the previous turn's query runs.
@@ -65,10 +71,19 @@ func WhiffPromptAcknowledgement(prompt string) bool {
 	if promptIneligibleReason(prompt) != WhiffReasonPromptAcknowledgement {
 		return false
 	}
+	thanks, assent := false, false
 	for _, word := range strings.Fields(strings.ToLower(strings.ReplaceAll(prompt, ",", " "))) {
-		if _, ok := whiffAssentWords[strings.Trim(word, ".!?;:…'\"")]; ok {
+		word = strings.Trim(word, ".!?;:…'\"")
+		if _, ok := whiffThanksWords[word]; ok {
+			thanks = true
+		}
+		if _, ok := whiffAssentWords[word]; !ok {
+			continue
+		}
+		if word != "perfect" {
 			return false
 		}
+		assent = true
 	}
-	return true
+	return !assent || thanks
 }

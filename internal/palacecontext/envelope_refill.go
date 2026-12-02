@@ -29,24 +29,22 @@ func stubArm(boot *seam.PalaceBootstrapResponse, arm string) (*[]seam.PalaceBoot
 
 // envelopeCut is one record dropOne left out, kept so refill can put it back.
 // Exactly one of whiff, stub, notice (arm's dedupe notice), previous and
-// handoff is set; previousTurn marks a whiff from previous_turn_whiffs.
+// handoff is set. previous_turn_whiffs are never dropped here: they are
+// added after the own envelope fits (addPreviousTurnWhiffs).
 type envelopeCut struct {
-	name         string
-	whiff        *palace.WhiffRenderedHit
-	previousTurn bool
-	arm          string
-	stub         *seam.PalaceBootstrapStub
-	notice       bool
-	previous     *seam.PalaceBootstrapStub
-	handoff      *seam.PalaceBootstrapHandoff
+	name     string
+	whiff    *palace.WhiffRenderedHit
+	arm      string
+	stub     *seam.PalaceBootstrapStub
+	notice   bool
+	previous *seam.PalaceBootstrapStub
+	handoff  *seam.PalaceBootstrapHandoff
 }
 
 // restore puts the record back where it was. Records are restored in the
 // reverse of the order they were dropped, so each arm keeps its order.
 func (c envelopeCut) restore(data *contextEnvelope) {
 	switch {
-	case c.whiff != nil && c.previousTurn:
-		data.PreviousTurnWhiffs = append(data.PreviousTurnWhiffs, *c.whiff)
 	case c.whiff != nil:
 		data.Whiffs = append(data.Whiffs, *c.whiff)
 	case c.stub != nil:
@@ -62,9 +60,8 @@ func (c envelopeCut) restore(data *contextEnvelope) {
 }
 
 // refill puts dropped records back, most important first (the handoff, the
-// previous handoff, the stubs, the message's whiffs in admission order, then
-// the previous turn's), each one that
-// still fits beside what is already back. dropOne cuts one record at a time
+// previous handoff, the stubs, then the message's whiffs in admission order),
+// each one that still fits beside what is already back. dropOne cuts one record at a time
 // from the least important, so once a large record goes - a handoff over the
 // bound - everything cut before it was cut for nothing: w2fix review D1 saw a
 // 20,000 B handoff leave 1,486 B of roles with ~14.5 KB free. Only the records
@@ -100,7 +97,7 @@ func refill(text string, data contextEnvelope, dropped []envelopeCut, truncatedI
 			whiffOut = whiffOut || cut.whiff != nil
 		}
 	}
-	if data.WhiffsTruncated && !truncatedIn && !whiffOut && len(data.previousCuts) == 0 {
+	if data.WhiffsTruncated && !truncatedIn && !whiffOut {
 		// Every whiff cut for size came back; dropping the flag only shrinks.
 		data.WhiffsTruncated = false
 		raw, err := marshalEnvelope(&data)

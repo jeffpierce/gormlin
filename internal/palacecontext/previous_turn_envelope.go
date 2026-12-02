@@ -24,7 +24,10 @@ func previousTurnCutCause() string {
 
 // capPreviousTurnWhiffs drops previous-turn whiffs, lowest-admitted first,
 // until their JSON fits previousTurnWhiffMaxBytes, and names each one. These
-// cuts are final: refill restores only what the envelope's bound cut.
+// cuts are final. Like every previous-turn cut they leave omitted_count and
+// whiffs_truncated alone: those describe the message's own records, and a
+// previous-turn cut changing their bytes is what let it displace an own
+// whiff (w2ctx2 review D1). The cuts are named on the prepared line.
 func capPreviousTurnWhiffs(data *contextEnvelope) {
 	for len(data.PreviousTurnWhiffs) > 0 {
 		raw, err := json.Marshal(data.PreviousTurnWhiffs)
@@ -35,7 +38,31 @@ func capPreviousTurnWhiffs(data *contextEnvelope) {
 		last := data.PreviousTurnWhiffs[n-1]
 		data.PreviousTurnWhiffs = data.PreviousTurnWhiffs[:n-1]
 		data.previousCuts = append(data.previousCuts, cutPreviousTurnWhiff+":"+last.Database+":"+strconv.FormatInt(last.MemoryID, 10))
-		data.WhiffsTruncated = true
-		data.OmittedCount++
 	}
+}
+
+// addPreviousTurnWhiffs adds previous-turn whiffs, in admission order, to
+// the packed own envelope (text, data), each only if the envelope still fits
+// its bound with it. Nothing already in the envelope moves or changes; each
+// hit left out is named in cuts, ahead of the own cuts since these are the
+// first records given up.
+func addPreviousTurnWhiffs(text string, data contextEnvelope, previous modelWhiffHits) (string, contextEnvelope, error) {
+	var cut []string
+	for _, hit := range previous {
+		trial := cloneEnvelope(data)
+		trial.PreviousTurnWhiffs = append(trial.PreviousTurnWhiffs, hit)
+		raw, err := marshalEnvelope(&trial)
+		if err != nil {
+			return "", data, err
+		}
+		if len(raw) <= trial.bound() {
+			text, data = string(raw), trial
+			continue
+		}
+		cut = append(cut, cutPreviousTurnWhiff+":"+hit.Database+":"+strconv.FormatInt(hit.MemoryID, 10))
+	}
+	if len(cut) > 0 {
+		data.cuts = append(cut, data.cuts...)
+	}
+	return text, data, nil
 }

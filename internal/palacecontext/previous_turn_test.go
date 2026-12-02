@@ -211,7 +211,9 @@ func TestPreviousTurnWhiffsHaveTheirOwnEnvelopeBudget(t *testing.T) {
 	}
 }
 
-// capPreviousTurnWhiffs keeps the share under its byte budget on its own.
+// capPreviousTurnWhiffs keeps the share under its byte budget on its own,
+// and its cuts leave the own envelope's omitted_count and whiffs_truncated
+// alone (w2ctx2 review D1).
 func TestCapPreviousTurnWhiffsNamesEachCut(t *testing.T) {
 	_, hits := loadBootstrapTurn(t)
 	long := cloneHits(hits[:3])
@@ -221,7 +223,7 @@ func TestCapPreviousTurnWhiffsNamesEachCut(t *testing.T) {
 	data := contextEnvelope{PreviousTurnWhiffs: long}
 	capPreviousTurnWhiffs(&data)
 	raw, _ := json.Marshal(data.PreviousTurnWhiffs)
-	if len(raw) > previousTurnWhiffMaxBytes || len(data.previousCuts) != 3-len(data.PreviousTurnWhiffs) || data.OmittedCount != len(data.previousCuts) || !data.WhiffsTruncated {
+	if len(raw) > previousTurnWhiffMaxBytes || len(data.previousCuts) != 3-len(data.PreviousTurnWhiffs) || data.OmittedCount != 0 || data.WhiffsTruncated {
 		t.Fatalf("kept %d (%d B), cut %v, omitted %d", len(data.PreviousTurnWhiffs), len(raw), data.previousCuts, data.OmittedCount)
 	}
 }

@@ -87,9 +87,24 @@ func cloneHits(hits []palace.WhiffRenderedHit) []palace.WhiffRenderedHit {
 // session's first turn) is on the whole UTF-8 JSON value; bodies, subjects
 // and provenance are never sliced.
 // Once it fits, every dropped record that still fits goes back (refill).
+// The message's own envelope is packed first without previous_turn_whiffs,
+// which then get only the room it left (addPreviousTurnWhiffs): w2ctx2
+// review D1 saw an uncut previous-turn whiff's count in omitted_count keep
+// an own whiff from fitting back by one byte.
 func boundedJSON(data contextEnvelope) (string, contextEnvelope, error) {
 	data = cloneEnvelope(data)
 	capPreviousTurnWhiffs(&data)
+	previous := data.PreviousTurnWhiffs
+	data.PreviousTurnWhiffs = nil
+	text, data, err := boundedOwnJSON(data)
+	if err != nil {
+		return "", data, err
+	}
+	return addPreviousTurnWhiffs(text, data, previous)
+}
+
+// boundedOwnJSON drops and refills the message's own records.
+func boundedOwnJSON(data contextEnvelope) (string, contextEnvelope, error) {
 	truncatedIn := data.WhiffsTruncated
 	var dropped []envelopeCut
 	for {
@@ -140,8 +155,8 @@ func cloneEnvelope(in contextEnvelope) contextEnvelope {
 	return out
 }
 
-// dropOne removes the least important record and names it. Previous-turn
-// whiffs go first, then the message's own whiffs, each lowest-admitted first: a session's orientation (stubs, then the previous
+// dropOne removes the least important record and names it. Whiffs go first,
+// lowest-admitted first: a session's orientation (stubs, then the previous
 // handoff, then the handoff itself) never loses to a whiff (w2rank_review2 R1:
 // twelve whiffs pushed the prime handoff and all six stubs out of a bootstrap
 // turn). A role's "listed under" notice goes right after its own stubs: that
@@ -149,12 +164,6 @@ func cloneEnvelope(in contextEnvelope) contextEnvelope {
 // deduped stub is cut no sooner than it would have been (w2fix review a2 D3).
 // It returns a cut with no name when nothing is left to drop.
 func dropOne(data *contextEnvelope) envelopeCut {
-	if n := len(data.PreviousTurnWhiffs); n > 0 {
-		last := data.PreviousTurnWhiffs[n-1]
-		data.PreviousTurnWhiffs = data.PreviousTurnWhiffs[:n-1]
-		data.WhiffsTruncated = true
-		return envelopeCut{name: cutPreviousTurnWhiff + ":" + last.Database + ":" + strconv.FormatInt(last.MemoryID, 10), whiff: &last, previousTurn: true}
-	}
 	if n := len(data.Whiffs); n > 0 {
 		last := data.Whiffs[n-1]
 		data.Whiffs = data.Whiffs[:n-1]

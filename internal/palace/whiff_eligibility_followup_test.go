@@ -41,6 +41,10 @@ func TestAssentIsAFollowUpNotAnAcknowledgement(t *testing.T) {
 		"Yes, perfect.": false, "okay, yes": false, "perfect": false, "Yup.": false,
 		"thanks": true, "thank you": true, "thx": true, "ok": true, "Okay.": true, "nice": true,
 		"great job, thanks sandy!": true, "is that good?": true,
+		// w2ctx2 a3 (Prime): thanks beside 'perfect' as the only assent word
+		// closes the topic; thanks beside any other assent word does not.
+		"ok perfect thanks": true, "perfect, thanks": true, "Perfect, thank you!": true, "thx, perfect": true,
+		"thanks, yes": false, "yes perfect thanks": false, "perfect, yes": false,
 	} {
 		if got := WhiffPromptAcknowledgement(prompt); got != wantAck {
 			t.Errorf("prompt %q: WhiffPromptAcknowledgement = %v, want %v", prompt, got, wantAck)
