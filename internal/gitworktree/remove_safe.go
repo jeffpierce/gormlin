@@ -3,10 +3,12 @@ package gitworktree
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -35,7 +37,7 @@ func Remove(ctx context.Context, log *slog.Logger, repo, path string) error {
 	if _, registered, err := RegistrationAt(ctx, log, repo, path); err != nil || !registered {
 		return fail("worktree_remove", "Cannot remove worktree %q: it is not a registered linked worktree of %q (read error: %v)", path, repo, err)
 	}
-	if err := unlinkJunctions(ctx, log, path); err != nil {
+	if err := guardCheckoutReparsePoints(ctx, log, path, "teardown"); err != nil {
 		return fail("worktree_junction_unlink", "Worktree %q was not removed: a junction inside it could not be unlinked first: %v", path, err)
 	}
 	_, gitErr := run(ctx, log, repo, "worktree", "remove", path)
@@ -69,7 +71,7 @@ func RemoveHalfDeleted(ctx context.Context, log *slog.Logger, repo, path string)
 	if _, registered, err := RegistrationAt(ctx, log, repo, path); err != nil || !registered {
 		return fail("worktree_remove", "Cannot remove worktree %q: it is not a registered linked worktree of %q (read error: %v)", path, repo, err)
 	}
-	if err := unlinkJunctions(ctx, log, path); err != nil {
+	if err := guardCheckoutReparsePoints(ctx, log, path, "teardown"); err != nil {
 		return fail("worktree_junction_unlink", "Worktree %q was not removed: a junction inside it could not be unlinked first: %v", path, err)
 	}
 	if _, err := run(ctx, log, repo, "worktree", "remove", "--force", path); err != nil {
@@ -115,40 +117,99 @@ func Prune(ctx context.Context, log *slog.Logger, repo string) error {
 // removes the link itself) and clears read-only attributes on Windows. The
 // caller proves path is a leftover of a checkout it removed.
 func RemoveLeftover(ctx context.Context, log *slog.Logger, path string) error {
-	if err := unlinkJunctions(ctx, log, path); err != nil {
+	if err := guardCheckoutReparsePoints(ctx, log, path, "teardown"); err != nil {
 		return err
 	}
 	return os.RemoveAll(path)
 }
 
-// unlinkJunctions removes every junction (Go reports a Windows mount point as
-// fs.ModeIrregular) under root, the link only. The walk never follows a link.
-func unlinkJunctions(ctx context.Context, log *slog.Logger, root string) error {
-	var unlinked []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+// guardCheckoutReparsePoints checks Windows links without walking their
+// contents. It unlinks external reparse points (and internal junctions before
+// deletion, because Git may traverse them) and leaves their targets alone. An
+// unknown reparse point stops the operation rather than risking traversal.
+func guardCheckoutReparsePoints(ctx context.Context, log *slog.Logger, root, phase string) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	info, err := os.Lstat(root)
+	if errors.Is(err, os.ErrNotExist) && phase == "teardown" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || worktreeReparsePoint(info) {
+		return fmt.Errorf("checkout root %q is not a real directory", root)
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	opened, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer opened.Close()
+	if log == nil {
+		log = slog.Default()
+	}
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil
-			}
 			return err
 		}
-		if cerr := ctx.Err(); cerr != nil {
-			return cerr
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if p == root || d.Type()&fs.ModeIrregular == 0 {
+		if p == root {
 			return nil
 		}
-		if rerr := os.Remove(p); rerr != nil {
-			return rerr
+		info, err := d.Info()
+		if err != nil {
+			return err
 		}
-		unlinked = append(unlinked, p)
+		if !worktreeReparsePoint(info) {
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		if err := unlinkCheckoutReparsePoint(ctx, log, opened, resolvedRoot, rel, info, phase); err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return fs.SkipDir
+		}
 		return nil
 	})
-	if len(unlinked) > 0 && log != nil {
-		log.Info("worktree junctions unlinked before removal", "module", "gitworktree", "path", root, "count", len(unlinked), "first", unlinked[0],
-			"effect", "the links were removed; their targets were not touched")
+}
+
+func unlinkCheckoutReparsePoint(ctx context.Context, log *slog.Logger, root *os.Root, resolvedRoot, rel string, info fs.FileInfo, phase string) error {
+	path := filepath.Join(root.Name(), rel)
+	target, err := root.Readlink(rel)
+	if err != nil {
+		return fmt.Errorf("reading reparse target of %q: %w", path, err)
 	}
-	return err
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(path), target)
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		target = resolved
+	}
+	external := !PathWithin(resolvedRoot, target)
+	if !external && (phase == "setup" || phase == "teardown" && info.Mode()&fs.ModeSymlink != 0) {
+		return nil
+	}
+	if external {
+		log.WarnContext(ctx, "external worktree reparse point will be unlinked", "module", "gitworktree",
+			"phase", phase, "path", path, "target", target, "effect", "only the link is removed; the target is not touched")
+	}
+	// Root.Remove acts on the entry itself without opening the destination,
+	// and cannot leave the checkout if an ancestor changes during the pass.
+	if err := root.Remove(rel); err != nil {
+		return fmt.Errorf("unlinking reparse point %q to %q: %w", path, target, err)
+	}
+	return nil
 }
 
 // MeasureCheckout is the bytes the files under path take, without following

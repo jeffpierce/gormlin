@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -31,8 +32,12 @@ func runWorktreeSweeps(ctx context.Context, log *slog.Logger, workers *dag.Store
 			}
 			last = time.Now()
 			if err := workers.SweepWorktrees(ctx, age, trigger); err != nil {
-				log.Info("DAG startup worktree sweep deferred", "module", "dag", "trigger", trigger, "cause", err.Error(),
-					"effect", "worktrees are checked again at the next pass")
+				if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+					log.InfoContext(ctx, "DAG worktree sweep stopped", "module", "dag", "trigger", trigger, "cause", err.Error())
+				} else {
+					log.ErrorContext(ctx, "DAG startup worktree sweep deferred", "module", "dag", "trigger", trigger, "cause", err.Error(),
+						"effect", "worktrees are checked again at the next pass")
+				}
 			}
 		}
 		select {
@@ -51,7 +56,7 @@ func worktreeSweepPolicy(ctx context.Context, log *slog.Logger, settings seam.St
 	}
 	read, err := settings.ReadStorageSettings(ctx)
 	if err != nil {
-		log.Info("DAG worktree sweep settings unreadable", "module", "dag", "cause", err.Error(), "effect", "this pass runs without the age policy")
+		log.ErrorContext(ctx, "DAG worktree sweep settings unreadable", "module", "dag", "cause", err.Error(), "effect", "this pass runs without the age policy")
 		return 0, seam.DefaultWorktreeCleanupEveryHours * time.Hour
 	}
 	return time.Duration(read.DeleteFinishedWorktreesAfterHours) * time.Hour, time.Duration(read.WorktreeCleanupEveryHours) * time.Hour

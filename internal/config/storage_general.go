@@ -37,7 +37,7 @@ func DefaultStorageSettings() seam.StorageSettings {
 }
 
 // storageSettings is the effective thresholds: a profile that never saved any (nil)
-// gets the defaults, and an explicit 0 stays 0 (never).
+// gets the defaults, and an explicit 0 stays 0 (never, or startup-only for worktree sweeps).
 func storageSettings(c Config) seam.StorageSettings {
 	if c.Storage == nil {
 		return DefaultStorageSettings()
@@ -79,8 +79,12 @@ func ValidateStorageSettings(settings seam.StorageSettings) []seam.StorageFieldP
 	problems := []seam.StorageFieldProblem{}
 	for _, f := range storageFields {
 		if v := *f.get(&settings); v < 0 || v > f.max {
+			zero := "never"
+			if f.json == "worktree_cleanup_every_hours" {
+				zero = "startup only"
+			}
 			problems = append(problems, seam.StorageFieldProblem{Field: f.json,
-				Message: fmt.Sprintf("%s: enter a whole number of %s from 1 to %d, or 0 for never.", f.label, f.unit, f.max)})
+				Message: fmt.Sprintf("%s: enter a whole number of %s from 1 to %d, or 0 for %s.", f.label, f.unit, f.max, zero)})
 		}
 	}
 	return problems

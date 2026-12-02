@@ -66,7 +66,7 @@ func (s *Store) cleanupAttemptWorktree(ctx context.Context, run *runDoc, task *t
 		return err
 	}
 	// Only now is the folder known to be the recorded linked checkout, so only
-	// now is it read. Anything git counts as uncommitted keeps it, untouched.
+	// now is it read. Uncommitted work other than reproducible out/ keeps it, untouched.
 	// A removal that stopped part way (killed, git's timeout) leaves only
 	// deleted tracked files; that is not work, and only --force finishes it.
 	halfDeleted := false
@@ -101,11 +101,12 @@ func (s *Store) cleanupAttemptWorktree(ctx context.Context, run *runDoc, task *t
 				return err
 			}
 		}
-		// git itself refuses a checkout with untracked or modified files; ignored
-		// files it would delete are what workHeld has just ruled out or allowed.
+		// Git itself refuses a checkout with untracked or modified files. Only
+		// retire the untracked out/ leaves, after the registration and dirty
+		// checks and still under the command/run-removal fence.
 		if halfDeleted {
 			removeErr = gitworktree.RemoveHalfDeleted(removeCtx, s.log, run.WorktreeBase.Repo, wt.Path)
-		} else {
+		} else if removeErr = gitworktree.RemoveWorktreeBuildOutput(removeCtx, s.log, wt.Path); removeErr == nil {
 			removeErr = remove(removeCtx, s.log, run.WorktreeBase.Repo, wt.Path)
 		}
 		if removeErr == nil {
@@ -165,7 +166,7 @@ func waitRemovalRetry(ctx context.Context, try int) bool {
 // set (git status hides those and `git worktree remove` deletes them).
 func (s *Store) keepWorkHeld(ctx context.Context, run *runDoc, task *taskDoc, attempt *attemptDoc) (bool, error) {
 	path := attempt.Worktree.Path
-	count, err := gitworktree.UncommittedPathCount(ctx, s.log, path)
+	count, err := gitworktree.WorktreeCleanupPathCount(ctx, s.log, path)
 	if err != nil {
 		return false, err
 	}

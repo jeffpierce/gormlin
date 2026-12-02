@@ -42,7 +42,7 @@ func (s *Store) cleanupGate(ctx context.Context, runID, taskID, attemptID seam.O
 	// branch disposition.
 	// A run past the age policy has its retained checkouts judged again: ignored
 	// files no longer keep one, uncommitted work still does (worktree_sweep.go).
-	aged := st.aged[run.RunID]
+	aged := st.isAged(run)
 	if wt.State == "removed" || wt.State == "empty" || (wt.State == "retained_dirty" && !aged) {
 		return nil, nil, nil, false, nil
 	}
@@ -153,7 +153,7 @@ func (s *Store) nestedRunHold(ctx context.Context, run *runDoc, wt *worktreeDoc,
 				if err != nil {
 					return "", err
 				}
-				if !released && !st.aged[run.RunID] {
+				if !released && !st.isAged(run) {
 					return "nested_run_proposal_unreleased", nil
 				}
 			}

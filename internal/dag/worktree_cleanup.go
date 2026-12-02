@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/gitworktree"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -56,14 +57,23 @@ type sweepState struct {
 	nested    map[string][]seam.OpaqueID
 	// nestedGeneration is the saved-run count when nested was read.
 	nestedGeneration uint64
-	// aged marks the runs that ended at least the policy age ago (worktree_sweep.go):
-	// their clean checkouts go even with an open review or ignored files.
-	aged  map[seam.OpaqueID]bool
-	tally *sweepTally
+	// Compare the re-read run's current end with the same pass reference
+	// instant. A resumed run can have ended again since candidate selection.
+	ageAt  time.Time
+	maxAge time.Duration
+	tally  *sweepTally
 }
 
 func newSweepState() *sweepState {
-	return &sweepState{warned: map[string]bool{}, residuals: map[string]bool{}, aged: map[seam.OpaqueID]bool{}, tally: newSweepTally()}
+	return &sweepState{warned: map[string]bool{}, residuals: map[string]bool{}, tally: newSweepTally()}
+}
+
+func (st *sweepState) isAged(run *runDoc) bool {
+	if st.maxAge <= 0 {
+		return false
+	}
+	ended, _ := runEndedAt(run)
+	return !ended.IsZero() && st.ageAt.Sub(ended) >= st.maxAge
 }
 
 func (s *Store) cleanupTerminalRunWith(ctx context.Context, runID seam.OpaqueID, st *sweepState) error {
@@ -77,7 +87,7 @@ func (s *Store) cleanupTerminalRunWith(ctx context.Context, runID seam.OpaqueID,
 	var cleanupErrors []error
 	for _, task := range run.Tasks {
 		for _, attempt := range task.Attempts {
-			if wt := attempt.Worktree; wt != nil && wt.State == "retained_dirty" && !st.aged[run.RunID] {
+			if wt := attempt.Worktree; wt != nil && wt.State == "retained_dirty" && !st.isAged(run) {
 				cause := ""
 				if wt.Cleanup != nil {
 					cause = wt.Cleanup.Cause
