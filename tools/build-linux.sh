@@ -129,7 +129,13 @@ printf 'Linux source selection: shell=%s cef-host=%s main=%s\n' \
 sh "$snapshot/tools/fetch-cef-linux.sh"
 printf 'Building frontend assets\n'
 # npm run build regenerates the wire types with `go run`, so put the chosen Go first on PATH.
-(cd "$snapshot/frontend" && PATH="$(dirname "$go_bin"):$PATH" && npm ci && npm run build)
+# The snapshot leaves node_modules out, but a linked frontend is copied as a link.
+. "$snapshot/tools/build-nodemodules-guard.sh"
+frontend_modules_guard "$snapshot"
+if [ "$frontend_npm_ci" = run ]; then
+    (cd "$snapshot/frontend" && PATH="$(dirname "$go_bin"):$PATH" && npm ci)
+fi
+(cd "$snapshot/frontend" && PATH="$(dirname "$go_bin"):$PATH" && npm run build)
 if [ ! -s "$snapshot/frontend/dist/index.html" ] || \
    [ -z "$(find "$snapshot/frontend/dist/assets" -type f -size +0c -print -quit 2>/dev/null)" ]; then
     printf 'Frontend build did not produce the full application asset bundle\n' >&2
