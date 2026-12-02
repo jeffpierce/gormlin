@@ -58,13 +58,14 @@ export function spreadsheetPage(offset: number, requestedRows: number, totalRows
   return { offset: safeOffset, limit, end: Math.min(totalRows, safeOffset + limit) };
 }
 /**
- * How a chat card presents a family: `preview` draws it in place, `snippet` shows the head of its text, `card` is a
+ * How a chat card presents a family: `preview` draws it in place (an archive's entry list included), `snippet` shows the head of its text, `card` is a
  * title card with its actions. Text and code families (and documents) are the ones that open in the Board slot.
  */
 export type ArtifactPresentation = 'preview' | 'snippet' | 'card';
 export function artifactPresentation(family: ArtifactFamily): ArtifactPresentation {
-  if (['image', 'svg', 'html', 'mermaid', 'pdf', 'spreadsheet', 'presentation', 'audio', 'video'].includes(family)) return 'preview';
+  if (['image', 'svg', 'html', 'mermaid', 'pdf', 'spreadsheet', 'presentation', 'audio', 'video', 'archive'].includes(family)) return 'preview';
   if (['markdown', 'code', 'text'].includes(family)) return 'snippet';
+  // An archive lists its first entries in the card (the host answers an inline preview with at most 20); a document or other file is a title card.
   return 'card';
 }
 /** The families that open by themselves when created in the live turn: the ones chat cannot draw. */

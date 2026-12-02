@@ -10,6 +10,8 @@
 // gormlin-artifact-preview-* and tells the page, as the CEF shell does (artifact-shots-cdp.mjs). --navigation allow
 // lets it go (what the harness did before). The page is served on a free loopback port only while the shots run;
 // Edge resolves nothing but loopback, so a fixture that reaches for the network is refused.
+// A frame element marked data-shots-click is clicked with the mouse before measuring (text a page reveals on a click),
+// and the tab's idle script/task time over 2 s is recorded for it; the pdf fixture's viewer zoom is measured (measureZoom).
 // --contact writes one PNG holding the named shots as a labelled grid (to look at many views as one image).
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
@@ -18,8 +20,8 @@ import { tmpdir } from 'node:os';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
-import { evaluate, launchEdge, openTab, screenshot } from './artifact-shots-cdp.mjs';
-import { measureDocument, measureShell, whiteArea } from './artifact-shots-measure.mjs';
+import { clickMarked, evaluate, idleCost, launchEdge, openTab, screenshot } from './artifact-shots-cdp.mjs';
+import { measureDocument, measureProbes, measureShell, measureZoom, whiteArea } from './artifact-shots-measure.mjs';
 
 const arg = (name, fallback) => { const at = process.argv.indexOf(`--${name}`); return at > 0 ? process.argv[at + 1] : fallback; };
 const dataDir = resolve(arg('data', ''));
@@ -79,17 +81,24 @@ try {
   for (const name of cards) for (const view of views) {
     const [width, height] = sizes[view];
     const tab = await openTab(browser.cdp, `http://127.0.0.1:${port}/?view=${view}&card=${encodeURIComponent(name)}`, width, height, { navigation, settleMs: settleMs + 600 });
+    // A page that reveals text on a click (data-shots-click) is clicked, then given time to re-check its colors.
+    const clicked = await clickMarked(browser.cdp, tab);
+    if (clicked.length) await new Promise((ok) => setTimeout(ok, 900));
+    const cost = clicked.length || name.startsWith('html-attack') ? await idleCost(browser.cdp, tab, 2000) : undefined;
+    const zoom = name === 'pdf' ? await evaluate(browser.cdp, tab, measureZoom.toString()) : undefined;
     const shell = await evaluate(browser.cdp, tab, measureShell.toString());
     const frames = [];
     for (const frame of await tab.iframes()) {
       const row = { name: frame.name };
       try { Object.assign(row, await evaluate(browser.cdp, tab, measureDocument.toString(), shell.surface, frame.frameId)); } catch (cause) { row.error = String(cause.message ?? cause); }
+      // Probed elements (attack pages): contrast in each of 120 animation frames.
+      try { const probes = await evaluate(browser.cdp, tab, measureProbes.toString(), shell.surface, frame.frameId); if (probes) row.probes = probes; } catch (cause) { row.probes_error = String(cause.message ?? cause); }
       frames.push(row);
     }
     const png = await screenshot(browser.cdp, tab);
     const out = join(shotsDir, `${name}--${view}.png`);
     writeFileSync(out, png);
-    measurements[`${name}--${view}`] = { navigation, blocked: tab.blocked, allowed: tab.allowed, pixels: whiteArea(png), frames, shell,
+    measurements[`${name}--${view}`] = { navigation, blocked: tab.blocked, allowed: tab.allowed, clicked, cost, zoom, pixels: whiteArea(png), frames, shell,
       shell_text: await evaluate(browser.cdp, tab, measureDocument.toString(), shell.surface) };
     await tab.close();
     made += 1;

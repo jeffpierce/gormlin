@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { reportRenderFailure } from './artifactFailureGate';
+import { reportRenderFailure, reportRenderOk } from './artifactFailureGate';
 import { setAutoOpen, useAutoOpen } from './artifactPreferences';
 import type { ArtifactClient, ArtifactFamily, ArtifactReceipt } from './artifactTypes';
 import { ARTIFACT_FAMILIES, isArtifactFamily, parseArtifactReceipt } from './artifactTypes';
@@ -31,6 +31,7 @@ export function ArtifactLibrary({ client, conversation, selected, onSelect, refr
     const query = { ...(scope === 'chat' ? { conversation } : {}), ...(family ? { family } : {}), ...(search.trim() ? { search: search.trim() } : {}) };
     void client.list(query).then((rows) => {
       if (!active) return;
+      reportRenderOk({ stage: 'list' });
       const parsed = rows.map((row) => parseArtifactReceipt(row));
       for (const [index, row] of parsed.entries()) if (!row) {
         const raw = rows[index] as unknown as Record<string, unknown>;
@@ -39,7 +40,7 @@ export function ArtifactLibrary({ client, conversation, selected, onSelect, refr
       setItems(parsed.filter((row): row is ArtifactReceipt => row !== null).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
     }).catch((cause: unknown) => {
       if (!active) return;
-      reportRenderFailure(cause instanceof Error ? cause.message || cause.name : 'list_failed', 'shell', { digest: 'unavailable', family: family || 'all', size: 0, surface: 'artifacts_tab' });
+      reportRenderFailure(cause instanceof Error ? cause.message || cause.name : 'list_failed', 'shell', { digest: 'unavailable', family: family || 'all', size: 0, surface: 'artifacts_tab' }, 'list');
       setError('Artifacts could not be loaded. Try again in a moment.');
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };

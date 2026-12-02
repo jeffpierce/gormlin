@@ -37,13 +37,16 @@ export function artifactFrameTheme(): ArtifactFrameTheme {
  */
 export function artifactThemeStyle(theme: ArtifactFrameTheme, kind: 'html' | 'svg' | 'document'): string {
   const base = `:where(html){color-scheme:${theme.scheme};color:${theme.text};font:14px/1.5 ${theme.font}}`
-    + `:where(body){background-color:${theme.background}}:where(a),:where(a:visited){color:${theme.link}}`;
+    + `:where(a),:where(a:visited){color:${theme.link}}`;
+  // The body's surface is its own sheet: a page that paints its own html and leaves body clear has it switched off by
+  // the frame script, so the page shows as authored instead of a dark body over its light html (jeff:218 C).
+  const surface = `<style data-gormlin-theme-body>:where(body){background-color:${theme.background}}</style>`;
   // An office preview's unset ("auto") text color follows the theme; colors the document names stay on their runs.
   const document = kind === 'document' ? `html body{color:${theme.text}}` : '';
   // A drawing is fitted inside the frame (contain) and centered; the frame itself is sized to the drawing's shape.
   const fit = kind === 'svg' ? 'html,body{height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;overflow:hidden}'
     + 'body>svg[viewBox]{display:block;width:100%;height:100%}body>svg:not([viewBox]){display:block;max-width:100%;max-height:100%}' : '';
-  return `<style>${base}${document}${fit}</style>`;
+  return `<style>${base}${document}${fit}</style>${surface}`;
 }
 
 /** A drawing's natural width and height, from its first <svg> tag (width/height in px, else the viewBox). */
