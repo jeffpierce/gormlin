@@ -12,6 +12,7 @@ import (
 
 func (b *browserWiring) registerStartupBrowserTools(reg *tools.Registry, dataRoot, standingID string) error {
 	host := b.startupState.host
+	b.readSnaps = newBrowserReadSnapshots(b.log)
 	// Registration mirrors toolwiring.go's stamp: policy first inside the
 	// family's Dispatch, origin supplied here because the dispatch context
 	// (internal/message toolloop) carries no provenance of its own.
@@ -31,6 +32,7 @@ func (b *browserWiring) registerStartupBrowserTools(reg *tools.Registry, dataRoo
 		GuardTarget:      b.guardAgentTarget,
 		BeginAction:      b.beginBrowserAgentAction,
 		TakeOperatorMark: b.takeOperatorMark,
+		Snapshots:        b.readSnaps,
 	}
 	origin := tools.Origin{Kind: "local-gui", ID: standingID}
 	// Spawned children and DAG workers browse in an invisible browser of their

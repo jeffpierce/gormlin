@@ -2,6 +2,7 @@ package dom
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -78,7 +79,13 @@ func logExtractRefusal(ctx context.Context, kind string, selector string, err er
 		if coded, ok := err.(interface{ ReadErrorCode() string }); ok {
 			code = coded.ReadErrorCode()
 		}
-		slog.ErrorContext(ctx, "browser extraction failed", append(attrs, "code", code, "stage", "bridge", "cause", err.Error())...)
+		attrs = append(attrs, "code", code, "stage", "bridge", "cause", err.Error())
+		if code == "cancelled" || errors.Is(err, context.Canceled) {
+			// The caller stopped the read: nothing broke (jeff:215, the gormlin_bugs:547 class).
+			slog.InfoContext(ctx, "browser extraction cancelled", attrs...)
+			return
+		}
+		slog.ErrorContext(ctx, "browser extraction failed", attrs...)
 		return
 	}
 	attrs = append(attrs, "code", extract.Code, "stage", extract.Stage, "measured_bytes", extract.MeasuredBytes,
@@ -93,6 +100,10 @@ func logExtractRefusal(ctx context.Context, kind string, selector string, err er
 	default:
 		if extract.cause != nil {
 			attrs = append(attrs, "cause", extract.cause.Error())
+		}
+		if errors.Is(extract.cause, context.Canceled) {
+			slog.InfoContext(ctx, "browser extraction cancelled", attrs...)
+			return
 		}
 		slog.ErrorContext(ctx, "browser extraction failed", attrs...)
 	}

@@ -28,6 +28,7 @@ import (
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
 	"github.com/jeffpierce/gormlin/internal/browser/ownership"
+	"github.com/jeffpierce/gormlin/internal/browser/readsnap"
 	"github.com/jeffpierce/gormlin/internal/egress"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
@@ -82,6 +83,9 @@ type browserWiring struct {
 	secure          secureState // secure tabs' cookies, notices and capture state (browsersecure_tab.go)
 	sh              *shell.Shell
 	log             *slog.Logger
+
+	// readSnaps: read_page / read_accessibility_tree snapshots (browser_readsnap.go)
+	readSnaps *readsnap.Store
 
 	// Set once between construction and Start; read-only afterwards.
 	router       *bridge.Router
@@ -208,6 +212,7 @@ func (b *browserWiring) fanout(ctx context.Context, host *cef.Host) {
 			if ev.Kind == cef.EventRenderGone {
 				b.webmcp.RendererGone(int32(ev.Handle))
 			}
+			b.invalidateReadSnapshots(ev)
 			b.routeEvent(ev)
 		}
 	}

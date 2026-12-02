@@ -51,8 +51,9 @@ type ExtractStats struct {
 	WalkMS           int64 `json:"walk_ms"`
 	ContentBytes     int64 `json:"content_bytes"`
 	MeasuredComplete bool  `json:"measured_complete"`
-	// DeepTextNodesSkipped counts non-blank text nodes dropped only because
-	// they sit under more than 16 element ancestors (readableTextNode's rule).
+	// DeepTextNodesSkipped counted text dropped by the old 16-ancestor
+	// visibility limit. readableElement has no depth limit, so it is always 0;
+	// it stays on the wire so a nonzero value would show a regression.
 	DeepTextNodesSkipped int   `json:"deep_text_nodes_skipped"`
 	Elements             int   `json:"elements"`
 	RootScanLimited      bool  `json:"root_scan_limited"`

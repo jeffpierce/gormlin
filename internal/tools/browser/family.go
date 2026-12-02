@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
+	"github.com/jeffpierce/gormlin/internal/browser/readsnap"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -84,14 +85,15 @@ func FamilyDefinition() tools.ToolDefinition {
 			"The operator controls input: after Take the wheel or Stop agent, input actions are refused with the cause until they choose Allow agent again. " +
 			"The operator's own browser clicks and shortcuts always act, even while you drive; your next action after one is not done and returns operator_took_over: re-read the page, then act. " +
 			"navigate (url), back, forward, reload and new_tab (optional url, default about:blank) return when the command is sent, usually before the page finishes loading; call read_page to see the result. " +
-			"read_page format text (default) returns the main/article region, or the body, in content, up to 20000 characters; if the result has next_offset, call again with offset=next_offset for the next part (text only; about the first 300000 characters are reachable). total_chars is the full length when known, and truncation_reasons names any limit hit. " +
-			"format elements returns the content array plus readable_text. Form fields show their current value (checked for checkboxes and radios); password, hidden, file, card, one-time-code and masked fields are withheld with value_withheld and the reason. " +
-			"A read is a snapshot; read again to see later changes. Reads and input act on the current page; if it changed since your last read, the read result says page_changed. " +
+			"read_page format text (default) reads the main/article region, or the body; format elements reads headings, links, buttons, fields and images (tag, role, label, selector, box). A read without cursor takes a fresh snapshot of the WHOLE content in one walk, kept host-side, and returns one page: content, position, end, page_size, exact total_chars (text, UTF-16 units) or total_items (elements), next_cursor (absent on the last page), prev_cursor (absent on the first), snapshot_taken_at, snapshot_age_ms. " +
+			"Pass cursor=next_cursor or prev_cursor (same format) for the neighbouring page of that same snapshot: no new walk, so pages never skip or repeat while the live page changes; read without a cursor to see changes. from_end:true returns the last page (a chat's newest messages); step back with prev_cursor. selector scopes the read to the first match and reports match_count. offset (text) starts the fresh page at that character. limit is the page size: text up to 100000 (default 20000), elements up to 1000 (default 256, about 20000 JSON bytes a page). Snapshots last 10 minutes idle, at most 4 per tab, and a cursor works only on its own tab. Refusals (typed; nothing is cut silently): ERR-BROWSER-CURSOR-STALE (reason expired, evicted, navigated, closed, or unknown when the drop is too old to name) and ERR-BROWSER-CURSOR-INVALID (malformed, version, foreign_store after a restart, signature, wrong_owner, wrong_kind, position): read again without a cursor; ERR-BROWSER-SIZE-LIMIT over 8 MiB of content (measured size and cap given) and ERR-BROWSER-TIME-BUDGET when the walk passes 3 s: pass a selector; ERR-BROWSER-SELECTOR-NO-MATCH (no element matches) and ERR-BROWSER-SELECTOR-INVALID (empty, over 1024 bytes, or not CSS). " +
+			"Element form fields show their current value (checked for checkboxes and radios); password, hidden, file, card, one-time-code and masked fields are withheld with value_withheld and the reason. " +
+			"Reads and input act on the current page; if it changed since your last read, a fresh read says page_changed. " +
 			"type_into_selector types text into selector (submit:true also submits) and reads the value back: observed, withheld for sensitive fields, or failed. " +
 			"scroll takes direction up/down/left/right and amount in CSS pixels, wheels at the viewport center, and reports what moved or scroll_no_effect. " +
 			"select_option picks a native select option by option_text and/or option_value (match_mode exact, the default, or contains) and reports whether it took; for a custom dropdown, click_selector the dropdown and then the option. " +
 			"evaluate runs one JavaScript expression (use an immediately-invoked function for several statements) with the page's authority and returns the value as JSON text with its type; Promises are not awaited, a throw returns its message, and a parse error is evaluation_failed. " +
-			"read_accessibility_tree returns Chromium's main-frame roles, names and states; audit_accessibility runs axe-core; measure_contrast reads computed colors for a selector. " +
+			"read_accessibility_tree returns Chromium's main-frame roles, names and states as nodes, paged from one snapshot of the whole tree like read_page (cursor, from_end, limit up to 1000, total_items); it takes no selector (ERR-BROWSER-SELECTOR-UNSUPPORTED: Chromium reads the whole tree), and a tree over Chromium's 48 MiB read cap or over 8 MiB of nodes is ERR-BROWSER-SIZE-LIMIT. audit_accessibility runs axe-core; measure_contrast reads computed colors for a selector. " +
 			"list_tabs returns each tab's id, url, title, loading, pinned and active state and any open dialog. switch_tab (tab_id) makes that tab the one you drive and the operator sees. close_tab (tab_id) closes it; unpin a pinned tab first, and closing the last tab navigates it home instead. If the page asks before closing, the receipt is pending with error_code close_waits_on_dialog. " +
 			"While a tab shows an alert, confirm, prompt or beforeunload dialog, page actions fail with ERR-BROWSER-DIALOG until handle_dialog answers it (dialog_action accept or dismiss; text answers a prompt; tab_id defaults to the active tab). Navigating clears it. " +
 			"stop cancels the current load; home opens the operator's home page.",
@@ -106,7 +108,10 @@ var browserSchema = `{"type":"object","additionalProperties":false,"required":["
 	`"amount":{"type":"integer","minimum":1,"maximum":2147483647},` +
 	`"url":{"type":"string"},` +
 	`"format":{"type":"string","enum":["text","elements"]},` +
-	`"offset":{"type":"integer","minimum":0,"description":"read_page format=text only: character offset into the readable text to start at (default 0). Pass the previous result next_offset to read the next 20000-character page."},` +
+	`"offset":{"type":"integer","minimum":0,"description":"read_page format=text only, without cursor: UTF-16 character offset into a fresh snapshot of the whole readable text for the first page served (default 0)."},` +
+	`"cursor":{"type":"string","minLength":1,"maxLength":4096,"description":"read_page / read_accessibility_tree: next_cursor or prev_cursor from an earlier read of the same tab, action and format; serves that page from the stored snapshot."},` +
+	`"from_end":{"type":"boolean","description":"read_page / read_accessibility_tree without cursor: return the last page of the fresh snapshot."},` +
+	`"limit":{"type":"integer","minimum":1,"maximum":100000,"description":"read_page / read_accessibility_tree page size: text characters (max 100000, default 20000) or items (max 1000, default 256)."},` +
 	`"selector":{"type":"string"},` +
 	`"text":{"type":"string"},` +
 	`"tab_id":{"type":"string","minLength":1,"maxLength":128},` +
@@ -140,6 +145,8 @@ type Family struct {
 	// TakeOperatorMark reports the person's browser use since this operation's
 	// last call (operator_took_over.go). nil: no person shares this browser.
 	TakeOperatorMark TakeOperatorMark
+	// Snapshots: read snapshots shared by visible and headless (nil: process default).
+	Snapshots *readsnap.Store
 
 	// read remembers the last page read, for the page_changed note.
 	read lastRead
