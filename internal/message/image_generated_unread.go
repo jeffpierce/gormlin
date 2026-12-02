@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -39,7 +40,7 @@ func (u unreadImage) lost() bool {
 // permanent is a broken reference, unavailable wiring, or invalid object: a read retry cannot fix it.
 func (u unreadImage) permanent() bool {
 	switch u.code {
-	case reasonImageReferenceInvalid, reasonImageStoreUnavailable, objects.CodeInvalid, objects.CodeTooLarge:
+	case reasonImageReferenceInvalid, objects.CodeInvalid, objects.CodeTooLarge:
 		return true
 	default:
 		return u.lost()
@@ -83,6 +84,28 @@ func classifyUnread(uri string, err error) unreadImage {
 	return u
 }
 
+// Only active operation IDs need deduplication: finalized IDs cannot
+// redispatch. Hold Authority.mu while the tracker checks membership so a
+// completing turn cannot be dropped from the set during accounting.
+func (a *Authority) recordGeneratedUnread(operation seam.OpaqueID, u generatedUnread) unreadEvents {
+	if len(u.images) == 0 {
+		if len(u.read) == 0 {
+			return unreadEvents{}
+		}
+		return a.generatedUnreadRecord.record(operation, u)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.inFlight[operation] == nil {
+		// Some input preparation callers have no registered operation. Use the
+		// bounded conservative policy rather than assuming any ID is retired.
+		return a.generatedUnreadRecord.record(operation, u)
+	}
+	return a.generatedUnreadRecord.recordWithLive(operation, u, time.Time{}, func(id seam.OpaqueID) bool {
+		return a.inFlight[id] != nil
+	})
+}
+
 // logGeneratedUnread writes the per-request INFO, then what the process-wide
 // record says is new (image_generated_unread_record.go): ERROR the first time
 // an object is found permanently unreadable, WARN once per sustained temporary outage, INFO
@@ -96,7 +119,12 @@ func (a *Authority) logGeneratedUnread(ctx context.Context, log *slog.Logger, re
 			append(keys, "unread_images", len(u.images), "first_code", first.code, "first_cause", first.cause,
 				"effect", "the model gets the text note for that image; the turn continues")...)
 	}
-	events := a.generatedUnreadRecord.record(req.Command.OperationID, u)
+	events := a.recordGeneratedUnread(req.Command.OperationID, u)
+	if failed := events.readerMissing; failed != nil {
+		log.ErrorContext(ctx, "message: generated images have no object reader",
+			append(keys, "code", failed.code, "cause", failed.cause,
+				"effect", "all earlier generated images are sent as text notes; logged once per process")...)
+	}
 	for _, failed := range events.lost {
 		fields := append(keys, "object_uri", failed.uri, "code", failed.code, "cause", failed.cause, "os_error", failed.osError,
 			"effect", "turns that carry this image send the text note in its place")
@@ -115,9 +143,18 @@ func (a *Authority) logGeneratedUnread(ctx context.Context, log *slog.Logger, re
 				"effect", "turns that carry this image send the text note until the object store can read it again",
 				"action", "check the object store's disk, permissions, or what holds the file open; logged once per outage, with an INFO when it reads again")...)
 	}
+	for _, uri := range events.countBounded {
+		log.InfoContext(ctx, "message: generated image outage operation count bounded",
+			append(keys, "object_uri", uri, "tracked_operations", unreadOperationLimit,
+				"effect", "recovery will report a lower bound rather than double-count a redispatch")...)
+	}
 	for _, back := range events.recovered {
+		countKey := "failed_operations"
+		if back.countBounded {
+			countKey = "failed_operations_at_least"
+		}
 		log.InfoContext(ctx, "message: earlier generated image reads again",
-			append(keys, "object_uri", back.uri, "failed_operations", back.operations,
+			append(keys, "object_uri", back.uri, countKey, back.operations,
 				"effect", "the image goes to the model again; the outage warned about earlier is over")...)
 	}
 	if events.saturated {

@@ -2,6 +2,7 @@ package message
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -18,10 +19,20 @@ const unreadRecordLimit = 4096
 
 const unreadWarnAfter = 30 * time.Second
 
+// Keep only this many IDs per object. Completed operations cannot redispatch,
+// so they can be dropped without changing the accumulated distinct count.
+// If all slots are occupied by live operations, do not evict a live ID and
+// accidentally double-count it. The recovery then reports a lower bound.
+const unreadOperationLimit = 64
+
+var generatedImageReaderErrorReported atomic.Bool
+
 type unreadOutage struct {
-	first, last time.Time
-	seen        map[seam.OpaqueID]struct{}
-	warned      bool
+	first, last  time.Time
+	seen         map[seam.OpaqueID]struct{}
+	operations   int
+	warned       bool
+	countBounded bool
 }
 
 type unreadWarning struct {
@@ -30,16 +41,19 @@ type unreadWarning struct {
 }
 
 type unreadRecovery struct {
-	uri        string
-	operations int
+	uri          string
+	operations   int
+	countBounded bool
 }
 
 // unreadEvents is what one request's reads add to the record.
 type unreadEvents struct {
-	lost      []unreadImage    // first permanent read failure in this process: ERROR
-	sustained []unreadWarning  // a temporary failure reached the count or duration threshold: WARN
-	recovered []unreadRecovery // a warned outage ended with a good read: INFO
-	saturated bool             // the record became full just now: one INFO
+	readerMissing *unreadImage
+	countBounded  []string
+	lost          []unreadImage    // first permanent read failure in this process: ERROR
+	sustained     []unreadWarning  // a temporary failure reached the count or duration threshold: WARN
+	recovered     []unreadRecovery // a warned outage ended with a good read: INFO
+	saturated     bool             // the record became full just now: one INFO
 }
 
 // generatedUnreadRecord remembers, for the life of the process and keyed by
@@ -58,7 +72,13 @@ func (r *generatedUnreadRecord) record(operation seam.OpaqueID, u generatedUnrea
 	return r.recordAt(operation, u, time.Time{})
 }
 
-func (r *generatedUnreadRecord) recordAt(operation seam.OpaqueID, u generatedUnread, now time.Time) (ev unreadEvents) {
+func (r *generatedUnreadRecord) recordAt(operation seam.OpaqueID, u generatedUnread, now time.Time) unreadEvents {
+	return r.recordWithLive(operation, u, now, nil)
+}
+
+// live reports whether an operation can still redispatch. The caller owns its
+// view of active operations for the duration of this call.
+func (r *generatedUnreadRecord) recordWithLive(operation seam.OpaqueID, u generatedUnread, now time.Time, live func(seam.OpaqueID) bool) (ev unreadEvents) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if now.IsZero() {
@@ -68,11 +88,18 @@ func (r *generatedUnreadRecord) recordAt(operation seam.OpaqueID, u generatedUnr
 		if outage, ok := r.outages[uri]; ok {
 			delete(r.outages, uri)
 			if outage.warned {
-				ev.recovered = append(ev.recovered, unreadRecovery{uri: uri, operations: len(outage.seen)})
+				ev.recovered = append(ev.recovered, unreadRecovery{uri: uri, operations: outage.operations, countBounded: outage.countBounded})
 			}
 		}
 	}
 	for _, image := range u.images {
+		if image.code == reasonImageStoreUnavailable {
+			// Wiring is shared by every object, including objects never tracked.
+			if generatedImageReaderErrorReported.CompareAndSwap(false, true) {
+				ev.readerMissing = &image
+			}
+			continue
+		}
 		if _, reported := r.lost[image.uri]; reported {
 			continue
 		}
@@ -100,8 +127,23 @@ func (r *generatedUnreadRecord) recordAt(operation seam.OpaqueID, u generatedUnr
 		if _, seen := outage.seen[operation]; seen {
 			continue
 		}
+		if len(outage.seen) >= unreadOperationLimit && live != nil {
+			for id := range outage.seen {
+				if !live(id) {
+					delete(outage.seen, id)
+				}
+			}
+		}
+		if len(outage.seen) >= unreadOperationLimit {
+			if !outage.countBounded {
+				outage.countBounded = true
+				ev.countBounded = append(ev.countBounded, image.uri)
+			}
+			continue
+		}
 		outage.seen[operation] = struct{}{}
-		operations := len(outage.seen)
+		outage.operations++
+		operations := outage.operations
 		// A later failed read must confirm the timed streak; a solitary
 		// failure might already have healed without another observation.
 		if !outage.warned && (operations >= unreadRepeatWarnAt || (operations >= 2 && now.Sub(outage.first) >= unreadWarnAfter)) {

@@ -20,7 +20,6 @@ func TestPermanentGeneratedImageFailuresErrorOnceWithTrueCause(t *testing.T) {
 		err  error
 	}{
 		{reasonImageReferenceInvalid, invalidImageReference(errors.New("bad ref fixture"))},
-		{reasonImageStoreUnavailable, imageStoreUnavailable()},
 		{objects.CodeTooLarge, &objects.Error{Code: objects.CodeTooLarge, Op: "read"}},
 		{objects.CodeInvalid, &objects.Error{Code: objects.CodeInvalid, Op: "read"}},
 	} {
