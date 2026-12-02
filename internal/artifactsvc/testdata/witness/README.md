@@ -11,7 +11,7 @@ Make each call from a chat (the agent calls the `artifact` tool). `W` is this di
 | image | `title:"Chart", path:"W\chart.png"` | the picture itself |
 | svg | `title:"Teapot", path:"W\teapot-mini.svg"` | the teapot drawing |
 | html | `title:"Counter page", path:"W\page.html"` | a sandboxed frame; the Click me button counts |
-| html (hostile) | `title:"Hostile page", path:"W\hostile.html"` | a frame; an alert about a script error or a blocked navigation; Download still offered; `artifact.render_failed` in the log |
+| html (hostile) | `title:"Hostile page", path:"W\hostile.html"` | a frame; an alert about a script error or a blocked navigation; Download still offered; INFO `artifact.render_failed` (`page_script_exception` or `navigation_blocked`) |
 | mermaid | `title:"Flow", path:"W\flow.mmd"` | a rendered flowchart |
 | pdf | `title:"Report", path:"W\report.pdf"` | page 1 only |
 | spreadsheet | `title:"Budget", path:"W\sheet.xlsx"` | first 10 rows, columns A, B, C ... Z, AA ... AD |
@@ -37,7 +37,7 @@ Text families can also be sent as `content` instead of `path` (up to 1 MiB).
   block; the card is rebuilt from its digest). Log: `artifact.record_missing` (debug) only if the host has no record for it, and
   then the card is drawn from the stored object.
 - **Hostile page containment.** The hostile.html frame's `location.href` must be blocked, not navigated: look for
-  DEBUG `artifact iframe navigation blocked` (module browser, cause `artifact_frame_navigation`; run with `--debug=browser`) and `artifact.render_failed` cause `navigation_blocked` (debug per card; WARN once after 3 or 30 s).
+  DEBUG `artifact iframe navigation blocked` (module browser, cause `artifact_frame_navigation`; run with `--debug=browser`) and INFO `artifact.render_failed` cause `navigation_blocked` (not an outage WARN).
 - **Viewer extras.** In the Artifacts tab: svg/html/mermaid/markdown have Source + Copy source; image/svg/pdf/mermaid/slides zoom;
   image has Copy image; spreadsheets have Copy table; PDF has Go to page; text and markdown have Copy. The header shows who, when,
   which run and the sha256. Library header: "Open text artifacts automatically" off stops the Board-slot / badge behaviour

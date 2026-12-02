@@ -29,10 +29,10 @@ const receipt = (family, extra = {}) => ({
   digest, size: 100, uri: `gormlin-objects://sha256/cc/cc/${digest}`, conversation: 'conv', author_agent: 'a', operation_id: 'op', created_at: '2026-12-01T00:00:00Z', ...extra,
 });
 
-test('C families preview in place, B families snippet, the rest are cards; text families open on their own', () => {
-  for (const family of ['image', 'svg', 'html', 'mermaid', 'pdf', 'spreadsheet', 'presentation', 'audio', 'video']) assert.equal(types.artifactPresentation(family), 'preview', family);
+test('C families (an archive among them) preview in place, B families snippet, the rest are cards; text families open on their own', () => {
+  for (const family of ['image', 'svg', 'html', 'mermaid', 'pdf', 'spreadsheet', 'presentation', 'audio', 'video', 'archive']) assert.equal(types.artifactPresentation(family), 'preview', family);
   for (const family of ['markdown', 'code', 'text']) assert.equal(types.artifactPresentation(family), 'snippet', family);
-  for (const family of ['document', 'archive', 'file']) assert.equal(types.artifactPresentation(family), 'card', family);
+  for (const family of ['document', 'file']) assert.equal(types.artifactPresentation(family), 'card', family);
   for (const family of ['markdown', 'code', 'text', 'document']) assert.equal(types.opensAutomatically(family), true, family);
   for (const family of ['image', 'svg', 'html', 'pdf', 'spreadsheet', 'audio']) assert.equal(types.opensAutomatically(family), false, family);
 });
@@ -96,6 +96,8 @@ test('a document is a title card with its actions and no preview to load; a snip
   assert.match(card, /A document/); assert.match(card, />Open</); assert.match(card, />Download</); assert.doesNotMatch(card, /Loading preview/);
   const snippet = renderToStaticMarkup(createElement(inline.ArtifactInline, { receipt: receipt('markdown'), client, onOpen() {} }));
   assert.match(snippet, /Loading preview/);
+  const archive = renderToStaticMarkup(createElement(inline.ArtifactInline, { receipt: receipt('archive'), client, onOpen() {} }));
+  assert.match(archive, /Loading preview/, 'an archive card waits for its inline listing');
 });
 
 test('the Artifacts tab sits beside Board, Browser and Jobs and carries the new-artifact badge', () => {

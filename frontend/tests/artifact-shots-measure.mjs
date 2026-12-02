@@ -106,7 +106,10 @@ export function measureShell() {
   // Round-1 results to keep: one card per artifact, no 1969 date, Download a styled control, 12.5px controls.
   const controls = Array.from(document.querySelectorAll('.gormlinArtifact button, .gormlinArtifact a.gormlinArtifact__button, .gormlinArtifactLibrary button, .boardArtifactSlot button'), (el) => parseFloat(getComputedStyle(el).fontSize));
   const download = Array.from(document.querySelectorAll('.gormlinArtifact a, .gormlinArtifact button')).find((el) => el.textContent.trim() === 'Download');
+  const archive = document.querySelector('.gormlinArtifact__archive');
   const keep = { artifact_cards: document.querySelectorAll('.gormlinArtifact').length, says_1969: document.body.textContent.includes('1969'),
+    iframes: document.querySelectorAll('iframe').length, // one sandbox frame per html artifact
+    archive_entries: archive ? archive.querySelectorAll('li').length : null, archive_summary: archive ? archive.querySelector('strong')?.textContent ?? '' : null,
     control_font_px: controls.length ? [Math.min(...controls), Math.max(...controls)] : null,
     download: download ? { tag: download.tagName.toLowerCase(), border: getComputedStyle(download).borderTopStyle, min_height: getComputedStyle(download).minHeight } : null };
   return { keep, events, sheets, gutters, markdown_code_blocks: codeBlocks, empty_code_blocks: codeBlocks.filter((b) => b.chars === 0).length, notes, frames,

@@ -3,7 +3,7 @@ import { TranscriptMarkdown } from '../shell/TranscriptMarkdown';
 import { artifactPreviewDocument } from '../shell/artifactDocument';
 import { artifactImageSrc } from '../shell/transcriptToolResultParsing';
 import type { ArtifactClient, ArtifactPreview, ArtifactReceipt } from './artifactTypes';
-import { artifactFrameContrast, artifactFailure } from './artifactHelpers';
+import { artifactFrameContrast, artifactFailure, artifactLoaded } from './artifactHelpers';
 import type { ArtifactSurfaceKind, FrameContrast } from './artifactHelpers';
 import { hljs } from './artifactHighlight';
 import { ArtifactSpreadsheet } from './ArtifactSpreadsheet';
@@ -65,10 +65,10 @@ function MediaObject({ preview, receipt, compact, fail, lifted }: { preview: Ext
   const family = receipt.family; const title = receipt.title; const source = artifactImageSrc(preview.uri);
   if (family === 'image' || (family === 'svg' && compact && preview.source === undefined)) {
     // A chat card draws an SVG as a picture: nothing in it can run, and it scales to the card.
-    return <img className="gormlinArtifact__image" src={source} alt={title} onError={() => { fail('image_load_failed'); }} />;
+    return <img className="gormlinArtifact__image" src={source} alt={title} onLoad={() => { artifactLoaded('image_load_failed'); }} onError={() => { fail('image_load_failed'); }} />;
   }
-  if (family === 'audio') return <audio controls preload="metadata" src={source} onError={() => { fail('audio_load_failed'); }}>Audio playback is unavailable.</audio>;
-  if (family === 'video') return <video controls preload="metadata" src={source} onError={() => { fail('video_load_failed'); }}>Video playback is unavailable.</video>;
+  if (family === 'audio') return <audio controls preload="metadata" src={source} onLoadedMetadata={() => { artifactLoaded('audio_load_failed'); }} onError={() => { fail('audio_load_failed'); }}>Audio playback is unavailable.</audio>;
+  if (family === 'video') return <video controls preload="metadata" src={source} onLoadedMetadata={() => { artifactLoaded('video_load_failed'); }} onError={() => { fail('video_load_failed'); }}>Video playback is unavailable.</video>;
   return <RemoteMarkup source={source} inline={preview.source} family={family} title={title} fail={fail} lifted={lifted} />;
 }
 function RemoteMarkup({ source, inline, family, title, fail, lifted }: { source: string; inline?: string; family: string; title: string; fail: Fail; lifted: Lifted }) {
@@ -94,11 +94,12 @@ function Mermaid({ source, title, fail }: { source: string; title: string; fail:
   useEffect(() => {
     let active = true;
     void import('mermaid').then(({ default: mermaid }) => {
+      // A rejected import is the script not loading (ERROR once per page load); a rejected render is this diagram's source (fallout).
       // The dark theme: light labels and lines on the app's surface (neutral drew black on the dark frame). Its edge-label
       // chip (#585858 under #ccc text, 4.4:1) is darkened to pass AA.
       mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'dark', themeVariables: { edgeLabelBackground: '#2b2f36' } });
       return mermaid.render(`artifact-${Math.random().toString(36).slice(2)}`, source);
-    }).then((result) => { if (active) setSvg(result.svg); }).catch((cause: unknown) => { if (active) { fail(cause); setFailed(true); } });
+    }, (cause: unknown) => { throw Object.assign(new Error('mermaid_script_load_failed'), { detail: cause instanceof Error ? cause.message : String(cause) }); }).then((result) => { if (active) setSvg(result.svg); }).catch((cause: unknown) => { if (active) { fail(cause); setFailed(true); } });
     return () => { active = false; };
   }, [source, fail]);
   if (failed) return <p role="alert">Diagram could not be rendered. You can still download the file.</p>;
@@ -147,11 +148,11 @@ export function ArtifactContent({ receipt, preview, compact = false, surface = '
       break;
     }
     case 'pdf': body = <div className="gormlinArtifact__pages">{preview.pages.slice(0, compact ? 1 : undefined).map((uri, index) =>
-      <img key={uri} loading="lazy" src={artifactImageSrc(uri)} alt={`Page ${preview.first_page + index}`} onError={() => { fail('page_image_load_failed'); }} />)}</div>; break;
+      <img key={uri} loading="lazy" src={artifactImageSrc(uri)} alt={`Page ${preview.first_page + index}`} onLoad={() => { artifactLoaded('page_image_load_failed'); }} onError={() => { fail('page_image_load_failed'); }} />)}</div>; break;
     case 'spreadsheet': body = <ArtifactSpreadsheet preview={preview} compact={compact} onPreview={onPreview} />; break;
-    case 'document': body = <div>{note}<Frame html={preview.html} title={receipt.title} kind="document" fail={fail} lifted={lifted} />{preview.images.map((uri) => <img key={uri} loading="lazy" src={artifactImageSrc(uri)} alt="Document image" onError={() => { fail('document_image_load_failed'); }} />)}</div>; break;
-    case 'presentation': body = preview.slides[0] ? <div>{note}<img className="gormlinArtifact__image" loading="lazy" src={artifactImageSrc(preview.slides[0])} alt={`${receipt.title}, slide 1`} onError={() => { fail('slide_image_load_failed'); }} /></div> : <p>No slides to preview.</p>; break;
-    case 'archive': body = <div className="gormlinArtifact__archive"><strong>{archiveSummary(preview)}</strong><ul>{preview.entries.map((entry) => <li key={entry.name}>{entry.name} <small>{entry.size.toLocaleString()} B</small></li>)}</ul></div>; break;
+    case 'document': body = <div>{note}<Frame html={preview.html} title={receipt.title} kind="document" fail={fail} lifted={lifted} />{preview.images.map((uri) => <img key={uri} loading="lazy" src={artifactImageSrc(uri)} alt="Document image" onLoad={() => { artifactLoaded('document_image_load_failed'); }} onError={() => { fail('document_image_load_failed'); }} />)}</div>; break;
+    case 'presentation': body = preview.slides[0] ? <div>{note}<img className="gormlinArtifact__image" loading="lazy" src={artifactImageSrc(preview.slides[0])} alt={`${receipt.title}, slide 1`} onLoad={() => { artifactLoaded('slide_image_load_failed'); }} onError={() => { fail('slide_image_load_failed'); }} /></div> : <p>No slides to preview.</p>; break;
+    case 'archive': body = <div className="gormlinArtifact__archive"><strong>{archiveSummary(preview)}</strong><ul>{preview.entries.map((entry, index) => <li key={`${index}:${entry.name}`}>{entry.name} <small>{entry.size.toLocaleString()} B</small></li>)}</ul></div>; break;
     case 'file': body = <p>Preview is unavailable for this file type.</p>; break;
   }
   return <div className={`gormlinArtifact__content${compact ? ' gormlinArtifact__content--compact' : ''}`}>{body}</div>;

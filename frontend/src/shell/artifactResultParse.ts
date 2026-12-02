@@ -1,6 +1,6 @@
 import { parseArtifactReceipt } from '../artifacts/artifactTypes';
 import type { ArtifactReceipt } from '../artifacts/artifactTypes';
-import { reportRenderFailure } from '../artifacts/artifactFailureGate';
+import { reportCardParseFailure } from '../artifacts/artifactFailureGate';
 
 /**
  * What the artifact tool's result says about one artifact.
@@ -26,16 +26,6 @@ const DIGEST = /^[a-f0-9]{64}$/;
 export function isHostArtifactId(id: string): boolean { return HOST_ID.test(id); }
 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
-
-const reported = new Set<string>();
-/** A result the page could not turn into a card is said once in the log, with what was seen; never silently. */
-function reportUnreadable(text: string, cause: string): void {
-  const key = `${cause}:${text.length}:${text.slice(0, 96)}`;
-  if (reported.has(key)) return;
-  if (reported.size > 200) reported.clear();
-  reported.add(key);
-  reportRenderFailure(cause, 'chat', { family: 'unknown', size: text.length, digest: 'unavailable' });
-}
 
 function legacyReceipt(item: Record<string, unknown>, size: number): ArtifactReceipt | null {
   const spec = typeof item.kind === 'string' ? LEGACY_KINDS[item.kind] : undefined;
@@ -79,7 +69,7 @@ function recoverCut(text: string): ArtifactToolResult | null {
   const version = /"version"\s*:\s*(\d{1,6})\b/.exec(head)?.[1];
   const hostId = id !== undefined && HOST_ID.test(id) ? id : '';
   const conversation = jsonString(headString(head, 'conversation'));
-  if (!version || Number(version) < 1 || (hostId === '' && (digest === undefined || !DIGEST.test(digest)))) { reportUnreadable(text, 'card_parse_failed'); return null; }
+  if (!version || Number(version) < 1 || (hostId === '' && (digest === undefined || !DIGEST.test(digest)))) { reportCardParseFailure(text); return null; }
   const size = /"size"\s*:\s*(\d{1,12})\b/.exec(head)?.[1];
   const fallback = digest !== undefined && size !== undefined
     ? legacyReceipt({ version: Number(version), title: jsonString(headString(head, 'title')) || 'Artifact', kind: headString(head, 'kind'), digest,
@@ -98,6 +88,6 @@ export function artifactToolResult(toolName: string, value: unknown): ArtifactTo
   if (receipt) return { kind: 'receipt', receipt };
   const legacy = legacyDocument(row);
   if (legacy) return legacy;
-  reportUnreadable(value, 'card_parse_failed');
+  reportCardParseFailure(value);
   return null;
 }
