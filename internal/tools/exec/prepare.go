@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/procspawn"
@@ -118,6 +119,10 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		}
 		spec.Executable, spec.Args, spec.Env, release = confined.Executable, confined.Args, confined.Env, confined.Release
 		spec.Confinement, spec.TempDir = confined.Confinement, confined.Temp
+	}
+	if runtime.GOOS == "windows" && runtimeID == string(Cmd) {
+		// The Windows sandbox changes the token, not the resolved command.
+		spec.WindowsCommandLine = windowsCmdCommandLine(spec.Executable, p.Command)
 	}
 	return Prepared{
 		Spec:             spec,

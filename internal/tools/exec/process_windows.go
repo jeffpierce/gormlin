@@ -37,8 +37,9 @@ func processDetails(cmd *exec.Cmd) (string, int) {
 // Gormlin is a windowed program with no console of its own, so a console
 // command it starts gets a new console; CREATE_NO_WINDOW makes that console
 // windowless, so no console or terminal window ever opens for a command.
-func configureProcessTree(cmd *exec.Cmd) {
+func configureProcessTree(cmd *exec.Cmd, commandLine string) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CmdLine:       commandLine,
 		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP | 0x08000000, // CREATE_NO_WINDOW
 		HideWindow:    true,
 	}

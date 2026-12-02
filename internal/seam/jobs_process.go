@@ -13,6 +13,9 @@ type JobProcessSpec struct {
 	Args       []string
 	Env        []string
 	Workdir    string
+	// WindowsCommandLine bypasses CRT argv quoting for a resolved cmd.exe
+	// shell command. Empty uses Args. This is a launch input, not a record.
+	WindowsCommandLine string `json:"-"`
 	// Confinement is the OS confinement the launcher applies while it creates
 	// the child; empty means none. Only Windows confines this way.
 	Confinement ChildConfinement

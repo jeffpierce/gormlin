@@ -56,7 +56,11 @@ func prepareSpec(spec seam.JobProcessSpec) (preparedSpec, error) {
 		return result, failure("executable_encoding", err)
 	}
 	result.name = filepath.Base(resolved)
-	result.command, err = windows.UTF16PtrFromString(windows.ComposeCommandLine(cmd.Args))
+	commandLine := spec.WindowsCommandLine
+	if commandLine == "" {
+		commandLine = windows.ComposeCommandLine(cmd.Args)
+	}
+	result.command, err = windows.UTF16PtrFromString(commandLine)
 	if err != nil {
 		return result, failure("argv_encoding", err)
 	}
