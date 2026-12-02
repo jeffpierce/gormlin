@@ -3,6 +3,7 @@ package palace
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -44,20 +45,15 @@ func (p *SimilarityProjection) invalidateSelected(database string, id uint64) {
 	p.closeSimilarityFile(file)
 }
 
-func (p *SimilarityProjection) markSelectedStale(database string, id uint64) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if b := p.built[database]; b != nil && b.identity == id {
-		b.state = ProjectionStale
-	}
-}
-
-func (p *SimilarityProjection) markSelectedReady(database string, id uint64) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if b := p.built[database]; b != nil && b.identity == id {
-		b.state = ProjectionReady
-	}
+// failedRead is the typed degraded answer of a read while database's last
+// build failed and its retry is not due (similarity_async_retain.go). The wire
+// has one mode; phase "failed" and the typed cause tell it from a running build.
+// A read logs this at DEBUG only: the ERROR belongs to the failed build.
+func (p *SimilarityProjection) failedRead(f *similarityFailure, reader, answer string) *seam.PalaceSimilarityDegradation {
+	p.diagnostic("debug", "failed_read", f.database, f.generation, f.at, "degraded", f.cause, "operation_id", f.operationID, "reader", reader,
+		"attempt", f.attempt, "retry_after_ms", time.Until(f.retryAt).Milliseconds(), "answer", answer, "error", f.err)
+	return &seam.PalaceSimilarityDegradation{Mode: seam.PalaceSimilarityDegradationBuilding, Cause: f.cause, Phase: "failed",
+		OperationID: f.operationID, ElapsedMS: time.Since(f.at).Milliseconds(), Answer: answer}
 }
 
 func similarityIsStale(err error) bool {
@@ -116,7 +112,10 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 				}
 				return similaritySelection{}, false, nil, nil
 			}
-			job := s.projection.startJob(database, cause)
+			job, failed := s.projection.startOrJoin(ctx, database, cause)
+			if failed != nil { // a retained failure inside its backoff: answer at once, no retry loop
+				return similaritySelection{}, false, s.projection.failedRead(failed, reader, "none"), nil
+			}
 			if job == nil {
 				return similaritySelection{}, false, nil, projectionUnavailable("The Palace similarity projection is closed.", CauseProjectionUnavailable)
 			}
@@ -130,11 +129,11 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 		}
 		stale := !ok || selected.stamp.generation.Database != current.Database || selected.stamp.generation.Digest != current.Digest ||
 			selected.stamp.builtUnder.ConfigRevision != revision
+		// Staleness belongs to this answer, never to the published state: a
+		// read writes no field of it (a restamp copies it concurrently).
 		if ok && stale {
-			s.projection.markSelectedStale(database, selected.identity)
 			selected.stamp.state = ProjectionStale
 		} else if ok && selected.stamp.state == ProjectionStale {
-			s.projection.markSelectedReady(database, selected.identity)
 			selected.stamp.state = ProjectionReady
 		}
 		if job := s.projection.jobFor(database); job != nil && stale {
@@ -147,7 +146,13 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 		}
 		err = s.projection.catchUpNow(ctx, database)
 		if need, needed := similarityNeedsBuild(err); needed {
-			if job := s.projection.startJob(database, need); job != nil && !job.wait(ctx, similarityReadWait) {
+			job, failed := s.projection.startOrJoin(ctx, database, need)
+			switch {
+			case failed != nil: // the earlier state answers, stale, with the failure cause
+				return selected, true, s.projection.failedRead(failed, reader, "previous_state"), nil
+			case job == nil:
+				return similaritySelection{}, false, nil, projectionUnavailable("The Palace similarity projection is closed.", CauseProjectionUnavailable)
+			case !job.wait(ctx, similarityReadWait):
 				selected.stamp.state = ProjectionRebuilding
 				return selected, true, s.projection.degradedRead(job, reader, "previous_state"), nil
 			}
@@ -262,12 +267,12 @@ func (s *SimilarityService) confirmSelection(ctx context.Context, database strin
 	}
 	stale := current.Database != selected.stamp.generation.Database || current.Digest != selected.stamp.generation.Digest ||
 		revision != selected.stamp.builtUnder.ConfigRevision
-	if stale {
-		s.projection.markSelectedStale(database, selected.identity)
-	}
 	selectedNow, ok := s.projection.selectBuilt(database)
 	if !ok || selectedNow.identity != selected.identity {
 		return similaritySelection{}, false, nil
+	}
+	if stale {
+		selectedNow.stamp.state = ProjectionStale // this answer's own; the published state is not written
 	}
 	if stale && freshness == seam.PalaceSimilarityFreshnessCurrent {
 		return similaritySelection{}, false, nil
