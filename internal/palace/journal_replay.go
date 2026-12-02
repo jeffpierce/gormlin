@@ -12,12 +12,19 @@ func replayJournalArtifacts(snapshotRaw, walRaw []byte, database string) (*snaps
 	if err != nil {
 		return nil, journalArtifactMeta{}, err
 	}
+	return replayJournalOnto(snap, digestBytes(snapshotRaw), walRaw, database)
+}
+
+// replayJournalOnto applies walRaw's frames to snap, a private copy decoded
+// from the snapshot whose SHA-256 is snapshotDigest, so a loader that already
+// decoded the snapshot never decodes or hashes it a second time.
+func replayJournalOnto(snap *snapshotData, snapshotDigest string, walRaw []byte, database string) (*snapshotData, journalArtifactMeta, error) {
 	if snap.Name != "" && snap.Name != database {
 		return nil, journalArtifactMeta{}, errors.New("palace: snapshot database identity mismatch")
 	}
 	ensureSnapshotMaps(snap)
 	meta := journalArtifactMeta{Database: database, LineageID: snap.PersistenceLineageID,
-		SnapshotDigest: digestBytes(snapshotRaw), SnapshotSequence: snap.AppliedWALSequence}
+		SnapshotDigest: snapshotDigest, SnapshotSequence: snap.AppliedWALSequence}
 	if len(walRaw) == 0 {
 		if snap.PersistenceLineageID != "" {
 			return nil, meta, errors.New("palace: journal is missing for lineaged snapshot")
@@ -34,7 +41,7 @@ func replayJournalArtifacts(snapshotRaw, walRaw []byte, database string) (*snaps
 	if snap.AppliedWALSequence < h.BaseSequence {
 		return nil, meta, errors.New("palace: snapshot predates journal base")
 	}
-	if snap.AppliedWALSequence == h.BaseSequence && projectionDigest(snapshotRaw) != h.BaseSnapshotDigest {
+	if snap.AppliedWALSequence == h.BaseSequence && snapshotDigest != h.BaseSnapshotDigest {
 		return nil, meta, errors.New("palace: journal base snapshot digest mismatch")
 	}
 	for _, frame := range frames {
@@ -87,67 +94,79 @@ func applyJournalFrame(snap *snapshotData, frame journalFrame) error {
 	return nil
 }
 
-func replayJournalFromStoreLocked(s *Store, database string, snap *snapshotData, snapshotRaw []byte) (*snapshotData, error) {
+// replayJournalFromStoreLocked replays database's journal onto snap, decoded
+// from the snapshot whose SHA-256 is snapshotDigest. It returns the journal's
+// bytes as they are on disk afterwards (nil when there is no journal file) and
+// whether it wrote the journal (a created header, a cut torn tail or a reset).
+func replayJournalFromStoreLocked(s *Store, database string, snap *snapshotData, snapshotDigest string) (*snapshotData, []byte, bool, error) {
 	path := journalPath(s.dir, database)
 	walRaw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		if snap.PersistenceLineageID == "" {
-			return snap, nil
+			return snap, nil, false, nil
 		}
 		if snap.AppliedWALSequence != 0 {
-			return nil, errors.New("palace: journal is missing behind a committed snapshot sequence")
+			return nil, nil, false, errors.New("palace: journal is missing behind a committed snapshot sequence")
 		}
 		h := journalHeader{Version: journalVersion, Database: database, LineageID: snap.PersistenceLineageID,
-			BaseSnapshotDigest: projectionDigest(snapshotRaw), BaseSequence: snap.AppliedWALSequence}
+			BaseSnapshotDigest: snapshotDigest, BaseSequence: snap.AppliedWALSequence}
 		header, encodeErr := encodeJournalHeader(h)
 		if encodeErr != nil {
-			return nil, encodeErr
+			return nil, nil, false, encodeErr
 		}
 		if err := atomicWriteSync(path, header); err != nil {
-			return nil, err
+			return nil, nil, false, err
 		}
-		return snap, nil
+		return snap, header, true, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 	if snap.PersistenceLineageID == "" {
-		return nil, errors.New("palace: legacy snapshot has an unexpected journal")
+		return nil, nil, false, errors.New("palace: legacy snapshot has an unexpected journal")
 	}
-	replayed, _, err := replayJournalArtifacts(snapshotRaw, walRaw, database)
+	replayed, _, err := replayJournalOnto(snap, snapshotDigest, walRaw, database)
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 	_, _, highest, validEnd, err := parseJournal(walRaw)
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
+	wrote := false
 	if validEnd < len(walRaw) {
-		if err := os.Truncate(path, int64(validEnd)); err != nil {
-			return nil, err
+		if err := truncateJournalSync(path, validEnd); err != nil {
+			return nil, nil, false, err
 		}
-		f, err := os.OpenFile(path, os.O_WRONLY, 0)
-		if err != nil {
-			return nil, err
-		}
-		syncErr := f.Sync()
-		closeErr := f.Close()
-		if syncErr != nil {
-			return nil, syncErr
-		}
-		if closeErr != nil {
-			return nil, closeErr
-		}
-		if err := syncStoreDir(filepath.Dir(path)); err != nil {
-			return nil, err
-		}
+		walRaw, wrote = walRaw[:validEnd], true
 	}
 	// A whole-state checkpoint landed but its journal reset did not. Rebase
 	// only after validating/replaying the old pair, so the next append is usable.
 	if highest < replayed.AppliedWALSequence {
-		if err := s.resetJournalLocked(database, replayed, filepath.Join(s.dir, database+".gob")); err != nil {
-			return nil, err
+		header, err := s.resetJournalLocked(database, replayed, snapshotDigest)
+		if err != nil {
+			return nil, nil, false, err
 		}
+		walRaw, wrote = header, true
 	}
-	return replayed, nil
+	return replayed, walRaw, wrote, nil
+}
+
+func truncateJournalSync(path string, validEnd int) error {
+	if err := os.Truncate(path, int64(validEnd)); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	syncErr := f.Sync()
+	closeErr := f.Close()
+	if syncErr != nil {
+		return syncErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return syncStoreDir(filepath.Dir(path))
 }

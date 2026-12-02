@@ -270,8 +270,9 @@ func eachCitationMemoryAfter(ctx context.Context, view View, after int64, fn fun
 		if !v.borrow() {
 			return v.releasedError()
 		}
-		at := sort.Search(len(v.ids), func(i int) bool { return v.ids[i] > after })
-		for _, id := range v.ids[at:] {
+		ids := v.walk().ids
+		at := sort.Search(len(ids), func(i int) bool { return ids[i] > after })
+		for _, id := range ids[at:] {
 			if err := ctx.Err(); err != nil {
 				return err
 			}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -49,6 +48,12 @@ type Store struct {
 	cite citationRetryState
 	// citeStop is closed by Close and stops the citation retry loop.
 	citeStop chan struct{}
+
+	// published records each engine's files and Generation token; reloadCause
+	// names why a dropped engine reloads (engine_published.go).
+	published   map[string]*publishedEngine
+	reloadCause map[string]string
+	lockWatch   storeLockWatch // long store-lock holds (store_lock_watch.go)
 }
 
 func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store, error) {
@@ -198,18 +203,17 @@ func (s *Store) createLocked(name, description string) error {
 }
 
 func (s *Store) loadEngineLocked(name string) (*snapshotData, error) {
-	var engine *snapshotData
 	if engine := s.engines[name]; engine != nil {
 		return engine, nil
 	}
-	f, err := os.Open(filepath.Join(s.dir, name+".gob"))
+	files, err := statEngineFiles(s.dir, name)
 	if errors.Is(err, os.ErrNotExist) {
 		if _, walErr := os.Stat(journalPath(s.dir, name)); walErr == nil {
 			return nil, errors.New("palace: journal exists without its snapshot")
 		} else if !errors.Is(walErr, os.ErrNotExist) {
 			return nil, walErr
 		}
-		engine = &snapshotData{Name: name, Memories: map[int64]*Memory{}, NextID: 1, OutEdges: map[int64][]*Edge{}, InEdges: map[int64][]*Edge{}}
+		engine := &snapshotData{Name: name, Memories: map[int64]*Memory{}, NextID: 1, OutEdges: map[int64][]*Edge{}, InEdges: map[int64][]*Edge{}}
 		ensureSnapshotMaps(engine)
 		s.engines[name] = engine
 		return engine, nil
@@ -217,25 +221,13 @@ func (s *Store) loadEngineLocked(name string) (*snapshotData, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	raw, err := io.ReadAll(f)
+	p, err := s.loadPublishedLocked(name, files, "not_loaded", "")
 	if err != nil {
-		return nil, fmt.Errorf("palace: read database %q: %w", name, err)
+		return nil, fmt.Errorf("palace: load database %q: %w", name, err)
 	}
-	snap, err := decodeSnapshotBytes(raw)
-	if err != nil {
-		return nil, fmt.Errorf("palace: decode database %q: %w", name, err)
-	}
-	if snap.Name != "" && snap.Name != name {
-		return nil, fmt.Errorf("palace: database %q snapshot identity mismatch", name)
-	}
-	snap, err = replayJournalFromStoreLocked(s, name, snap, raw)
-	if err != nil {
-		return nil, err
-	}
-	s.engines[name] = snap
-	return snap, nil
+	return p.snap, nil
 }
+
 func (s *Store) saveSnapshotLocked(name string) error {
 	engine := s.engines[name]
 	if engine == nil {

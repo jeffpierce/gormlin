@@ -9,6 +9,7 @@ package palace
 import (
 	"slices"
 	"sync"
+	"time"
 )
 
 // storeViewSet is several views acquired in one mutex hold. It asserts only
@@ -19,6 +20,8 @@ type storeViewSet struct {
 	names    []string
 	views    map[string]*storeView
 	released bool
+	// held is how long the acquisition held the Store lock, for receipts.
+	held time.Duration
 }
 
 var _ ViewSet = (*storeViewSet)(nil)

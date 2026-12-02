@@ -58,26 +58,26 @@ var embeddingCommitLockWaited = func(context.Context) {}
 // was saved again before the vector could be stored; an operator embed then
 // tries again with the newest version, up to operatorEmbedAttempts.
 func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, workerRevision string, writer seam.WriterStamp, last bool) (seam.PalaceEmbedReceipt, bool, error) {
-	s.mu.Lock()
+	read := s.lockFor("embed_read", in.Database)
 	engine, err := s.readExistingEngineLocked(in.Database)
 	if err != nil {
-		s.mu.Unlock()
+		read.unlock()
 		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	memory := engine.Memories[in.MemoryID]
 	if memory == nil {
-		s.mu.Unlock()
+		read.unlock()
 		// The typed not-found error carries memory_missing to the caller; a bad id
 		// is the caller's to act on, so no log line (gormlin:284, jeff:167).
 		return seam.PalaceEmbedReceipt{}, false, memoryNotFoundWithCause(in.Database, in.MemoryID, "memory_missing")
 	}
 	sourceUpdatedAt := memory.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	if workerRevision != "" && sourceUpdatedAt != workerRevision {
-		s.mu.Unlock()
+		read.unlock()
 		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The worker target changed before embedding began.", "updated_at_mismatch")
 	}
 	subject, content := memory.Subject, memory.Content
-	s.mu.Unlock()
+	read.unlock()
 
 	input := content
 	if subject != "" {
@@ -98,9 +98,9 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	// waits for the Store lock; the commit checks the caller again under it.
 	embeddingCommitLockWaited(ctx)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	engine, err = s.readExistingEngineLocked(in.Database)
+	hold := s.lockFor("embed_commit", in.Database)
+	defer hold.unlock()
+	engine, source, err := s.readEngineLocked(in.Database)
 	if err != nil {
 		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetrySafeAfterBackoff, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
@@ -165,10 +165,10 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	s.engines[in.Database] = candidate
 	if err := s.saveSnapshotLocked(in.Database); err != nil {
 		delete(s.engines, in.Database)
-		s.semanticDiagnostic("error", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "outcome", "failed", "cause", "snapshot_save_failed")
+		s.semanticDiagnostic("error", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "engine_source", source, "lock_hold_ms", hold.heldMS(), "outcome", "failed", "cause", "snapshot_save_failed")
 		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The embedding could not be persisted.", "snapshot_save_failed")
 	}
-	s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "replaced_updated_at", currentUpdatedAt, "replaced_vector", replacedVector, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "dimensions", profile.Dimensions, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "outcome", "applied")
+	s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "replaced_updated_at", currentUpdatedAt, "replaced_vector", replacedVector, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "dimensions", profile.Dimensions, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "engine_source", source, "lock_hold_ms", hold.heldMS(), "outcome", "applied")
 	return semanticReceiptWire(receipt), false, nil
 }
 

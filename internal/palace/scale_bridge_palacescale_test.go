@@ -56,6 +56,9 @@ func ScaleReplicate(s *Store, database string, templateID int64, rows []ScaleRow
 	if tmpl == nil || len(tmpl.Vector) == 0 || !jobOK || job.State != "indexed" || receipt == nil || receipt.Writer == nil || edge == nil {
 		return nil, errors.New("scale template incomplete: save, auto-embed and link it through the real API first")
 	}
+	// The rows go on a copy-on-write candidate; the published engine is never written.
+	engine = cloneSnapshot(engine)
+	s.engines[database] = engine
 	ids := make([]int64, len(rows))
 	for i, row := range rows {
 		id, err := allocateMemoryID(engine)
@@ -106,15 +109,19 @@ func ScaleStripVectors(s *Store, database string, ids []int64) error {
 	if err != nil {
 		return err
 	}
+	candidate := cloneSnapshot(engine) // the published engine is never written
 	for _, id := range ids {
-		memory := engine.Memories[id]
-		if memory == nil {
+		stored := candidate.Memories[id]
+		if stored == nil {
 			return fmt.Errorf("scale strip: memory %d missing", id)
 		}
+		memory := *stored
 		memory.Vector = nil
 		memory.EmbedModel, memory.EmbedModelVersion, memory.EmbedModelDigest = "", "", ""
-		delete(engine.AutoEmbeds, id)
+		candidate.Memories[id] = &memory
+		delete(candidate.AutoEmbeds, id)
 	}
+	s.engines[database] = candidate
 	return s.saveSnapshotLocked(database)
 }
 

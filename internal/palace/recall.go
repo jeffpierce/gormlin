@@ -191,6 +191,7 @@ func (s *RecallService) RecallSingle(ctx context.Context, in seam.PalaceRecallSi
 		return seam.PalaceRecallPage{}, err
 	}
 	defer view.Release()
+	recordRecallView(unit, view)
 	page, err = s.singleOnView(ctx, op, unit, view, normalized, vector, profile)
 	if err == nil {
 		page.LimitAdjustment = recallLimitAdjustment(normalized)
@@ -234,6 +235,7 @@ func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallMany
 		return seam.PalaceRecallPage{}, err
 	}
 	defer views.Release()
+	recordRecallViews(unit, views)
 	page, err = s.manyOnViews(ctx, op, unit, views, databases, normalized, vector, profile)
 	if err == nil {
 		page.LimitAdjustment = recallLimitAdjustment(normalized)

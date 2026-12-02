@@ -180,8 +180,8 @@ func (s *IndexService) runAuto(database string) {
 }
 
 func (s *IndexService) nextAuto(database string) (int64, autoEmbedJob, bool, error) {
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
+	hold := s.store.lockFor("auto_embed_next", database)
+	defer hold.unlock()
 	engine, err := s.store.readExistingEngineLocked(database)
 	if err != nil {
 		return 0, autoEmbedJob{}, false, err
@@ -201,8 +201,8 @@ func (s *IndexService) nextAuto(database string) (int64, autoEmbedJob, bool, err
 }
 
 func (s *IndexService) settleAuto(database string, id int64, observed autoEmbedJob, state, cause string) error {
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
+	hold := s.store.lockFor("auto_embed_settle", database)
+	defer hold.unlock()
 	engine, err := s.store.readExistingEngineLocked(database)
 	if err != nil {
 		return err

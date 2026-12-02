@@ -7,12 +7,13 @@ package palace
 // implementation. EachVector yields the archived flag with the vector, so an
 // archive filter costs no second lookup.
 //
-// A view holds a private decoded copy of one published snapshot. Reads take no
-// Store lock, because nothing can rewrite that copy. Release drops it: after
-// Release the view answers nothing and holds nothing, and a read after Release
-// is reported as a defect (projection_view_released) rather than served as an
-// empty answer, because "no neighbors" and "I let go of the bytes" are not the
-// same conclusion.
+// A view holds one published engine (engine_published.go): immutable, shared
+// with the Store and every other view of that Generation, never copied. Reads
+// take no Store lock, because nothing ever rewrites it. Release drops the
+// view's hold: after Release the view answers nothing, and a read after
+// Release is reported as a defect (projection_view_released) rather than
+// served as an empty answer, because "no neighbors" and "I let go of the
+// bytes" are not the same conclusion.
 
 import (
 	"context"
@@ -20,63 +21,51 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"time"
 )
 
 type storeView struct {
 	database   string
 	generation Generation
 	log        *slog.Logger
-
-	// ids is ascending memory order, precomputed so every walk over this
-	// Generation is identical. edgeCount is the logical out-edge row count.
-	ids       []int64
-	edgeCount int
-	malformed int
+	// source is engine_source for the acquiring caller's receipt: published
+	// (the Store's engine as it stood) or reloaded (read from disk to acquire).
+	source string
+	// held is how long acquiring it held the Store lock (lock_hold_ms).
+	held time.Duration
 
 	mu       sync.Mutex
 	snap     *snapshotData
+	order    *engineOrder
 	released bool
 	faulted  bool
 }
 
 var _ View = (*storeView)(nil)
 
-// newStoreView takes ownership of snap. A row whose stored ID disagrees with
-// its index key, or a nil row, is left out of the walk and counted: handing a
-// projection a record whose identity contradicts its own index would put a
-// wrong memory ID into derived state. The count is reported at acquisition so
-// the omission is observable rather than silent.
+// newStoreView wraps a private snapshot no Store publishes (fixtures).
 func newStoreView(database string, generation Generation, snap *snapshotData, log *slog.Logger) *storeView {
-	view := &storeView{database: database, generation: generation, log: log, snap: snap,
-		ids: make([]int64, 0, len(snap.Memories))}
-	for id, memory := range snap.Memories {
-		if memory == nil || memory.ID != id {
-			view.malformed++
-			continue
-		}
-		view.ids = append(view.ids, id)
-	}
-	sort.Slice(view.ids, func(i, j int) bool { return view.ids[i] < view.ids[j] })
-	for _, edges := range snap.OutEdges {
-		for _, edge := range edges {
-			if edge != nil {
-				view.edgeCount++
-			}
-		}
-	}
-	return view
+	return &storeView{database: database, generation: generation, log: log, snap: snap, order: &engineOrder{}}
 }
 
+// newPublishedView shares the published engine p: O(1), nothing copied.
+func newPublishedView(database string, generation Generation, p *publishedEngine, source string, log *slog.Logger) *storeView {
+	return &storeView{database: database, generation: generation, log: log, source: source, snap: p.snap, order: p.order}
+}
+
+// walk is the engine's ascending memory order and edge count, built once per
+// engine by whichever view needs it first. Call it after borrow.
+func (v *storeView) walk() *engineOrder     { return v.order.of(v.snap, v.log, v.database) }
 func (v *storeView) Database() string       { return v.database }
 func (v *storeView) Generation() Generation { return v.generation }
 
-// Release ends the borrow and frees the decoded copy. It is idempotent.
+// Release ends the borrow. It is idempotent; the engine itself lives on for as\n// long as the Store or another view still holds it.
 func (v *storeView) Release() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.released = true
 	v.snap = nil
-	v.ids = nil
+	v.order = nil
 }
 
 // borrow reports whether the view may still be read, and records the first
@@ -109,7 +98,7 @@ func (v *storeView) MemoryCount() int {
 	if !v.borrow() {
 		return 0
 	}
-	return len(v.ids)
+	return len(v.walk().ids)
 }
 
 // MemoryIDs returns a copy: a projection that sorts or trims the result must
@@ -118,7 +107,7 @@ func (v *storeView) MemoryIDs() []int64 {
 	if !v.borrow() {
 		return nil
 	}
-	return slices.Clone(v.ids)
+	return slices.Clone(v.walk().ids)
 }
 
 func (v *storeView) Memory(id int64) (Memory, bool) {
@@ -138,7 +127,7 @@ func (v *storeView) EachMemory(ctx context.Context, fn func(memory Memory) bool)
 	if !v.borrow() {
 		return v.releasedError()
 	}
-	for _, id := range v.ids {
+	for _, id := range v.walk().ids {
 		if err := memoryContext(ctx); err != nil {
 			return err
 		}
@@ -157,7 +146,7 @@ func (v *storeView) EdgeCount() int {
 	if !v.borrow() {
 		return 0
 	}
-	return v.edgeCount
+	return v.walk().edges
 }
 
 // OutEdges and InEdges answer from the snapshot's own directed indexes, so a
@@ -194,7 +183,7 @@ func (v *storeView) EachEdge(ctx context.Context, fn func(edge Edge) bool) error
 	if !v.borrow() {
 		return v.releasedError()
 	}
-	ordered := make([]*Edge, 0, v.edgeCount)
+	ordered := make([]*Edge, 0, v.walk().edges)
 	for _, edges := range v.snap.OutEdges {
 		for _, edge := range edges {
 			if edge != nil {

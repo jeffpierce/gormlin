@@ -7,7 +7,6 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 )
 
@@ -170,23 +169,3 @@ func parseJournal(raw []byte) (journalHeader, []journalFrame, uint64, int, error
 	}
 	return h, frames, next - 1, pos, nil
 }
-
-func journalGenerationDigest(snapshotRaw, walRaw []byte) string {
-	if len(walRaw) == 0 {
-		return projectionDigest(snapshotRaw)
-	}
-	h := sha256.New()
-	_, _ = io.WriteString(h, "gormlin-palace-journal-generation-v1\x00")
-	writeDigestPart(h, snapshotRaw)
-	writeDigestPart(h, walRaw)
-	return hexDigest(h)
-}
-
-func writeDigestPart(h hash.Hash, value []byte) {
-	var n [8]byte
-	binary.BigEndian.PutUint64(n[:], uint64(len(value)))
-	_, _ = h.Write(n[:])
-	_, _ = h.Write(value)
-}
-
-func hexDigest(h hash.Hash) string { return fmt.Sprintf("%x", h.Sum(nil)) }

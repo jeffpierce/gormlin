@@ -24,8 +24,8 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 		return seam.PalaceGraphReceipt{}, graphError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "The Palace graph mutation is invalid.", err.Error())
 	}
 	writer := s.writerStamp(ctx, "MutateGraph")
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	hold := s.lockFor("graph_"+string(in.Action), in.Database)
+	defer hold.unlock()
 	if err := contextErr(ctx); err != nil {
 		return seam.PalaceGraphReceipt{}, err
 	}
