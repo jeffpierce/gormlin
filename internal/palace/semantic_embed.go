@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -164,7 +165,8 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	sum := sha256.Sum256([]byte(input))
 	receipt := semanticEmbeddingReceipt{CommandID: in.CommandID, Database: in.Database, MemoryID: in.MemoryID,
 		SourceUpdatedAt: sourceUpdatedAt, InputSHA256: hex.EncodeToString(sum[:]), InputBytes: len([]byte(input)), Profile: profile, SavedAt: savedAt, Writer: stampPtr(writer)}
-	receiptKey := s.embeddingReceiptSlot(c.receipts(), embeddingReceiptKey(receipt.Writer, in.CommandID, profile.Model), receipt)
+	slotChoice := s.chooseReceiptSlot(c.receipts(), embeddingReceiptKey(receipt.Writer, in.CommandID, profile.Model), receipt)
+	receiptKey := slotChoice.slot
 	c.receipts()[receiptKey] = receipt
 	touch.receipts = []string{receiptKey}
 	learnFirstProfileInCommit(ctx, c, in, profile)
@@ -172,10 +174,12 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	commit, err := s.saveStateLocked(in.Database, frameKindEmbed, engine, touch)
 	if err != nil {
 		delete(s.engines, in.Database)
-		s.semanticDiagnostic("error", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "engine_source", source, "lock_hold_ms", hold.heldMS(), "outcome", "failed", "cause", "snapshot_save_failed", "error", err.Error())
+		s.semanticDiagnostic("error", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "stored_key", receiptKey, "engine_source", source, "lock_hold_ms", hold.heldMS(), "outcome", "failed", "cause", "snapshot_save_failed", "error", err.Error())
 		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The embedding could not be persisted.", "snapshot_save_failed")
 	}
 	s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "replaced_updated_at", currentUpdatedAt, "replaced_vector", replacedVector, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "dimensions", profile.Dimensions, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "engine_source", source, "lock_hold_ms", hold.heldMS(), "persisted", commit.persisted, "wal_sequence", commit.sequence, "outcome", "applied")
+	// The slot lines say the receipt was replaced or stored; only a durable frame makes that true.
+	s.logReceiptSlotChoice(slotChoice)
 	return semanticReceiptWire(receipt), false, nil
 }
 
@@ -196,8 +200,11 @@ func embeddingReceiptKey(writer *seam.WriterStamp, commandID, model string) stri
 // receiptCollisionSuffix joins a receipt key to its disambiguation counter.
 const receiptCollisionSuffix = "#model-collision:"
 
-// embeddingReceiptSlot returns the key the new embedding receipt is written
-// under. Key strings alias: a legacy receipt is keyed by a bare command_id (any
+// chooseReceiptSlot decides the key the new embedding receipt is written
+// under, and logs nothing: the DEBUG lines about the choice are printed by the
+// caller, once the receipt is durably saved (logReceiptSlotChoice).
+//
+// Key strings alias: a legacy receipt is keyed by a bare command_id (any
 // string), and a disambiguated key is itself the ordinary key of another
 // command_id that ends in "#model-collision:N". So the write decides by the
 // receipt in the slot, never by the key's spelling: it lands only in a slot that
@@ -219,35 +226,33 @@ const receiptCollisionSuffix = "#model-collision:"
 // checkpoint trim (receipt_retention.go), plus one per embed since; a
 // wal_size checkpoint trims once the journal passes max(16 MiB, snapshot/4)
 // (checkpointWALLimit, journal_checkpoint_offlock.go), and an abandoned or
-// failed trim leaves the receipts to the next checkpoint.
+// failed trim leaves the receipts to the next checkpoint. The keys of other own
+// copies are collected, and later sorted, only when the logger has DEBUG on.
 //
 // Termination: the pass ranges over a finite map once; firstFreeReceiptSlot
 // returns by n == len(receipts) (see there).
-func (s *Store) embeddingReceiptSlot(receipts map[string]semanticEmbeddingReceipt, key string, next semanticEmbeddingReceipt) string {
-	own := ownReceiptSlots(receipts, key, next)
+func (s *Store) chooseReceiptSlot(receipts map[string]semanticEmbeddingReceipt, key string, next semanticEmbeddingReceipt) receiptSlotChoice {
+	debug := s != nil && s.log != nil && s.log.Enabled(context.Background(), slog.LevelDebug)
+	own := ownReceiptSlots(receipts, key, next, debug)
 	free, freeN := firstFreeReceiptSlot(receipts, key)
 	slot := free
 	if own.slot != "" {
 		slot = own.slot
 	}
-	s.logOwnReceiptSlot(key, own, free, freeN, next)
-	existing, taken := receipts[key]
-	refused := ""
-	if taken {
-		refused = otherReceiptReason(existing, next)
+	choice := receiptSlotChoice{slot: slot, key: key, own: own, free: free, freeN: freeN, next: next}
+	if existing, taken := receipts[key]; taken {
+		choice.refused, choice.holder = otherReceiptReason(existing, next), existing
 	}
-	if refused != "" && s != nil && s.log != nil {
-		existingWriter := "legacy"
-		if existing.Writer != nil {
-			existingWriter = receiptPrincipal(*existing.Writer)
-		}
-		s.log.Debug("palace embedding receipt key held by another receipt; receipt stored under a disambiguated key",
-			"module", "palace", "action", "embed", "command_id", next.CommandID, "database", next.Database, "memory_id", next.MemoryID,
-			"receipt_key", key, "stored_key", slot, "reason", refused, "existing_model", canonicalEmbeddingModel(existing.Profile.Model),
-			"new_model", canonicalEmbeddingModel(next.Profile.Model), "existing_command_id", existing.CommandID, "existing_writer", existingWriter,
-			"cause", "receipt_key_held_by_another_receipt", "effect", "existing receipt kept; new receipt stored beside it")
-	}
-	return slot
+	return choice
+}
+
+// embeddingReceiptSlot chooses and logs at once, for a caller that persists
+// nothing after it (a test of the choice). An embed persisting the receipt
+// uses chooseReceiptSlot and logs after the save.
+func (s *Store) embeddingReceiptSlot(receipts map[string]semanticEmbeddingReceipt, key string, next semanticEmbeddingReceipt) string {
+	choice := s.chooseReceiptSlot(receipts, key, next)
+	s.logReceiptSlotChoice(choice)
+	return choice.slot
 }
 
 // otherReceiptReason says why existing is not the same logical receipt as next

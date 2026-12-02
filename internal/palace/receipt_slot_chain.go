@@ -14,9 +14,10 @@ import (
 
 // receiptChainOwn is where the same logical receipt already sits in a chain.
 type receiptChainOwn struct {
-	slot  string   // the lowest-N copy; "" when none
-	n     int      // its N, 0 for the key itself
-	other []string // further copies (stores written by c47181f4c), left for trimming
+	slot   string   // the lowest-N copy; "" when none
+	n      int      // its N, 0 for the key itself
+	others int      // how many further copies (stores written by c47181f4c), left for trimming
+	other  []string // their keys, in map order; only when the caller asked to collect (DEBUG on)
 }
 
 // ownReceiptSlots finds every slot of key's chain that holds the same logical
@@ -24,8 +25,10 @@ type receiptChainOwn struct {
 // is in the chain only if it is key itself or key+suffix+N spelled exactly as
 // strconv.Itoa(N) with N >= 1, which is how embeddingReceiptSlot writes it; a
 // longer key with that prefix belongs to another chain. The lowest N wins, so
-// the choice depends only on the map's contents.
-func ownReceiptSlots(receipts map[string]semanticEmbeddingReceipt, key string, next semanticEmbeddingReceipt) receiptChainOwn {
+// the choice depends only on the map's contents. The other copies are counted
+// always, and their keys collected only when collect is set: the keys feed one
+// DEBUG field, so a logger that drops DEBUG never pays for them.
+func ownReceiptSlots(receipts map[string]semanticEmbeddingReceipt, key string, next semanticEmbeddingReceipt, collect bool) receiptChainOwn {
 	prefix := key + receiptCollisionSuffix
 	own := receiptChainOwn{n: -1}
 	for k, existing := range receipts {
@@ -44,13 +47,16 @@ func ownReceiptSlots(receipts map[string]semanticEmbeddingReceipt, key string, n
 		if otherReceiptReason(existing, next) != "" {
 			continue
 		}
+		demoted := k // the copy that is not the lowest so far
 		if own.n < 0 || n < own.n {
-			if own.n >= 0 {
-				own.other = append(own.other, own.slot)
-			}
+			demoted = own.slot
 			own.slot, own.n = k, n
-		} else {
-			own.other = append(own.other, k)
+		}
+		if demoted != "" {
+			own.others++
+			if collect {
+				own.other = append(own.other, demoted)
+			}
 		}
 	}
 	if own.n < 0 {
@@ -76,23 +82,51 @@ func firstFreeReceiptSlot(receipts map[string]semanticEmbeddingReceipt, key stri
 	}
 }
 
-// logOwnReceiptSlot says, at DEBUG, when the write lands in its own slot past a
-// hole in the chain or when the chain holds the same receipt more than once.
-func (s *Store) logOwnReceiptSlot(key string, own receiptChainOwn, free string, freeN int, next semanticEmbeddingReceipt) {
-	if s == nil || s.log == nil || own.slot == "" {
+// receiptSlotChoice is what the slot choice decided, with the facts its DEBUG
+// lines report. The choice logs nothing: those lines say the write happened
+// ("replaced", "stored"), so the caller prints them with logReceiptSlotChoice
+// only after the state frame is durable.
+type receiptSlotChoice struct {
+	slot    string // where the receipt is written
+	key     string // the key the embed computed
+	own     receiptChainOwn
+	free    string // the chain's first empty slot
+	freeN   int
+	refused string // why the receipt at key is another receipt; "" when key is free or its own
+	holder  semanticEmbeddingReceipt
+	next    semanticEmbeddingReceipt
+}
+
+// logReceiptSlotChoice says, at DEBUG, what a persisted write did to its key
+// chain: landed in its own slot past a hole, found the same receipt more than
+// once, or was stored beside another receipt that holds its key.
+func (s *Store) logReceiptSlotChoice(c receiptSlotChoice) {
+	if s == nil || s.log == nil {
 		return
 	}
-	if freeN < own.n {
+	next := c.next
+	if c.own.slot != "" && c.freeN < c.own.n {
 		s.log.Debug("palace embedding receipt replaced in its own slot past a free slot in its key chain",
 			"module", "palace", "action", "embed", "command_id", next.CommandID, "database", next.Database, "memory_id", next.MemoryID,
-			"receipt_key", key, "stored_key", own.slot, "free_key", free, "cause", "own_slot_past_free_slot",
+			"receipt_key", c.key, "stored_key", c.own.slot, "free_key", c.free, "cause", "own_slot_past_free_slot",
 			"effect", "own receipt replaced in place; the free slot stays empty")
 	}
-	if len(own.other) > 0 {
-		sort.Strings(own.other)
+	if c.own.slot != "" && c.own.others > 0 {
+		sort.Strings(c.own.other) // collected only when DEBUG was on at the choice
 		s.log.Debug("palace embedding receipt held in several slots of its key chain; the lowest is replaced",
 			"module", "palace", "action", "embed", "command_id", next.CommandID, "database", next.Database, "memory_id", next.MemoryID,
-			"receipt_key", key, "stored_key", own.slot, "other_copies", len(own.other), "other_keys", own.other,
+			"receipt_key", c.key, "stored_key", c.own.slot, "other_copies", c.own.others, "other_keys", c.own.other,
 			"cause", "receipt_duplicated_in_key_chain", "effect", "other copies kept unchanged until a checkpoint trim drops them")
+	}
+	if c.refused != "" {
+		existingWriter := "legacy"
+		if c.holder.Writer != nil {
+			existingWriter = receiptPrincipal(*c.holder.Writer)
+		}
+		s.log.Debug("palace embedding receipt key held by another receipt; receipt stored under a disambiguated key",
+			"module", "palace", "action", "embed", "command_id", next.CommandID, "database", next.Database, "memory_id", next.MemoryID,
+			"receipt_key", c.key, "stored_key", c.slot, "reason", c.refused, "existing_model", canonicalEmbeddingModel(c.holder.Profile.Model),
+			"new_model", canonicalEmbeddingModel(next.Profile.Model), "existing_command_id", c.holder.CommandID, "existing_writer", existingWriter,
+			"cause", "receipt_key_held_by_another_receipt", "effect", "existing receipt kept; new receipt stored beside it")
 	}
 }
