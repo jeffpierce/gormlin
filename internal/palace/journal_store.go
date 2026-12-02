@@ -7,9 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync/atomic"
 )
 
 func journalPath(dir, database string) string { return filepath.Join(dir, database+".gob.wal") }
@@ -213,8 +217,28 @@ func writeAll(w io.Writer, raw []byte) error {
 	return nil
 }
 
+// atomicTempSeams is nil outside tests: remove, a hook between close and rename, log.
+type atomicTempSeams struct {
+	remove      func(string) error
+	afterClosed func(string)
+	log         *slog.Logger
+}
+
+var atomicSeams atomic.Pointer[atomicTempSeams]
+
+// atomicWriteSync replaces path (always a <db>.gob.wal journal) with raw via a
+// temp of its own, <path>.<16 hex>.tmp (main.gob.wal.9f2c41d07a3b5e68.tmp): on
+// Windows another process can hold a temp open without delete sharing, and a
+// fixed name made that leftover fail every later rename, and so Close. A temp
+// that cannot be removed is a WARN and is never reused. A crash before the
+// rename leaves one too: Open's cleanup and Backup's skip must match
+// *.gob.wal.*.tmp (the old fixed name was <db>.gob.wal.tmp).
 func atomicWriteSync(path string, raw []byte) error {
-	tmp := path + ".tmp"
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	tmp, seams := path+"."+hex.EncodeToString(nonce[:])+".tmp", atomicSeams.Load()
 	f, err := os.Create(tmp)
 	if err != nil {
 		return err
@@ -228,14 +252,37 @@ func atomicWriteSync(path string, raw []byte) error {
 		writeErr = closeErr
 	}
 	if writeErr != nil {
-		_ = os.Remove(tmp)
+		removeAtomicTemp(path, tmp, writeErr)
 		return writeErr
 	}
+	if seams != nil && seams.afterClosed != nil {
+		seams.afterClosed(tmp)
+	}
 	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+		removeAtomicTemp(path, tmp, err)
 		return err
 	}
 	return syncStoreDir(filepath.Dir(path))
+}
+
+// removeAtomicTemp removes the temp of a write that failed with cause; a temp
+// already gone is fine, any other failure is one WARN with the real error. The
+// logger is slog.Default (the app log): atomicWriteSync has no Store.
+func removeAtomicTemp(path, tmp string, cause error) {
+	remove, log := os.Remove, slog.Default()
+	if seams := atomicSeams.Load(); seams != nil {
+		if seams.remove != nil {
+			remove = seams.remove
+		}
+		if seams.log != nil {
+			log = seams.log
+		}
+	}
+	if err := remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Warn("palace journal temp file not removed", "module", "palace.journal", "operation", "atomic_write",
+			"database", strings.TrimSuffix(filepath.Base(path), ".gob.wal"), "path", tmp, "error", err, "write_error", cause,
+			"effect", "left on disk; later journal writes use temp names of their own and are not blocked by it")
+	}
 }
 
 func syncStoreDir(dir string) error {
