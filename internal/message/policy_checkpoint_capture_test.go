@@ -48,21 +48,6 @@ func TestRetainedCursorKeepsCompactRetryInstruction(t *testing.T) {
 	}
 }
 
-func TestRetainedCursorBindsPromptDigest(t *testing.T) {
-	compact := seam.DispatchRequest{ContextSummaryRetry: true, ContextPreparationInstructions: contextbrief.CompactSummaryInstruction}
-	full := seam.DispatchRequest{ContextSummaryRetry: true, ContextPreparationInstructions: "full instruction"}
-	c, f := retainedCursorFor(t, compact), retainedCursorFor(t, full)
-	if c.PendingDigestVersion != PendingDigestV2 || f.PendingDigestVersion != PendingDigestV2 {
-		t.Fatalf("versions = %q, %q, want %q", c.PendingDigestVersion, f.PendingDigestVersion, PendingDigestV2)
-	}
-	if c.PendingRequestDigest == "" || c.PendingRequestDigest == f.PendingRequestDigest {
-		t.Fatalf("digests must differ for the same span: %q vs %q", c.PendingRequestDigest, f.PendingRequestDigest)
-	}
-	if !c.pendingRequestMatches(compact) || c.pendingRequestMatches(full) || !f.pendingRequestMatches(full) {
-		t.Fatal("round-tripped cursor must match only its own prompt")
-	}
-}
-
 func TestOldCursorWithoutInstructionVersionMeansFull(t *testing.T) {
 	var cursor policySummaryCursor
 	if err := json.Unmarshal([]byte(`{"source_digest":"x","retry_pending":true,"chunk_index":2}`), &cursor); err != nil {

@@ -45,7 +45,7 @@ func resumedSummaryChunk(base seam.DispatchRequest, plan contextplan.Plan, curso
 	switch {
 	case estimate > limit:
 		return seam.DispatchRequest{}, 0, 0, fmt.Errorf("%w: compact pending chunk estimates %d, input budget %d", errContextSummaryFraming, estimate, limit)
-	case !cursor.pendingRequestMatches(request): // the cursor's own digest version ("" legacy, pending-v2)
+	case !cursor.pendingRequestMatches(request):
 		return seam.DispatchRequest{}, 0, 0, errors.New("message: rebuilt compact pending request differs from the parked request digest")
 	}
 	return request, size, estimate, nil

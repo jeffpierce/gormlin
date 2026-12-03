@@ -8,11 +8,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 
-	"github.com/jeffpierce/gormlin/internal/contextbrief"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+// policyCheckpointWire reads the parked summary cursor apart from the rest of
+// the checkpoint, so a cursor that does not load cleanly is discarded instead
+// of failing the whole park.
+type policyCheckpointWire struct {
+	policyCheckpointState
+	Summary json.RawMessage `json:"summary,omitempty"`
+}
 
 func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpointState, error) {
 	var state policyCheckpointState
@@ -22,9 +28,11 @@ func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpo
 	}
 	decoder := json.NewDecoder(bytes.NewReader(checkpoint.State))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&state); err != nil {
+	var wire policyCheckpointWire
+	if err := decoder.Decode(&wire); err != nil {
 		return policyCheckpointState{}, fmt.Errorf("message: policy checkpoint state is invalid: %w", err)
 	}
+	state = wire.policyCheckpointState
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return policyCheckpointState{}, errors.New("message: policy checkpoint state has trailing data")
@@ -53,16 +61,16 @@ func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpo
 	}
 	switch checkpoint.Phase {
 	case "dispatch":
-		if state.Pending.Purpose != "" || state.Summary != nil {
+		if state.Pending.Purpose != "" || (len(wire.Summary) != 0 && string(wire.Summary) != "null") {
 			return policyCheckpointState{}, errors.New("message: policy checkpoint dispatch phase contains summary state")
 		}
 	case "context_compaction":
-		if state.Pending.Purpose != "context_compaction" || state.Summary == nil || state.Outer == nil {
+		if state.Pending.Purpose != "context_compaction" || state.Outer == nil {
 			return policyCheckpointState{}, errors.New("message: policy checkpoint summary phase is incomplete")
 		}
-		if err := validatePolicySummaryCursor(*state.Summary, state.Canonical); err != nil {
-			return policyCheckpointState{}, err
-		}
+		// Never a stuck park: a summary that does not load cleanly is thrown away
+		// and the restored turn compacts again (Jeff's ruling, 2026-12-02).
+		state.Summary, state.summaryDiscarded = decodePolicySummaryCursor(wire.Summary, state.Canonical)
 	default:
 		return policyCheckpointState{}, errors.New("message: policy checkpoint phase is unknown")
 	}
@@ -72,103 +80,32 @@ func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpo
 	return state, nil
 }
 
-// validatePolicySummaryCursor checks a retained summary cursor against the
-// canonical pending request it parked: its frozen fields, the reserve its park
-// kind guarantees, then its digest under its own PendingDigestVersion.
-func validatePolicySummaryCursor(summary policySummaryCursor, canonical policyRequestState) error {
+// decodePolicySummaryCursor reads a parked summary cursor and its plain sanity
+// checks: values in range, and the plain digest of the canonical request it
+// parked, as ef0e2c986 checks it.
+func decodePolicySummaryCursor(raw json.RawMessage, canonical policyRequestState) (*policySummaryCursor, error) {
+	var summary policySummaryCursor
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&summary); err != nil {
+		return nil, fmt.Errorf("message: parked summary cursor does not decode: %w", err)
+	}
 	maxInt := int(^uint(0) >> 1)
 	if !validPolicyDigest(summary.SourceDigest) || summary.CoveredGeneration < 0 || summary.SourceOffset < 0 ||
 		summary.PendingSourceBytes <= 0 || summary.SourceOffset > maxInt-summary.PendingSourceBytes || summary.ChunkIndex < 0 ||
 		summary.WindowTokens <= 0 || summary.OutputTokens <= 0 || summary.OutputTokens >= summary.WindowTokens ||
-		(summary.PendingOutputTokens > 0 && summary.PendingOutputTokens >= summary.WindowTokens) ||
-		summary.EstimatedTokensBefore < 0 {
-		return errors.New("message: policy checkpoint summary cursor is invalid")
+		(summary.PendingOutputTokens > 0 && summary.PendingOutputTokens >= summary.WindowTokens) || summary.EstimatedTokensBefore < 0 {
+		return nil, fmt.Errorf("message: parked summary cursor is invalid (source_offset %d, pending_source_bytes %d, chunk %d, window %d, output %d, pending_output %d)",
+			summary.SourceOffset, summary.PendingSourceBytes, summary.ChunkIndex, summary.WindowTokens, summary.OutputTokens, summary.PendingOutputTokens)
 	}
-	if err := validatePolicySummaryReserve(summary, canonical); err != nil {
-		return err
-	}
-	return validatePolicySummaryDigest(summary, canonical)
-}
-
-// validatePolicySummaryReserve accepts exactly the reserve relation of the park
-// kind the cursor names. Every producer retains through retainPolicySummaryCursor
-// (policy_checkpoint_capture.go:49): P = request.MaxTokens, RetryPending =
-// request.ContextSummaryRetry, the compact marker iff the compact instruction.
-// O = OutputTokens (the chunk loop's initial reserve, the same for every chunk
-// and on resume), P = pendingOutputTokens() (absent on old cursors = O), W =
-// ProviderWindowTokens (budget.ProviderWindow), larger =
-// largerContextSummaryOutputReserve.
-//
-//	kind                          prompt   RetryPending  reserve                    producer: reserve / retry flag / retain
-//	full first attempt            full     false         P == O                     context_summary_run.go:23/-/47; policy_summary_resume.go:110/-/134
-//	full retry after a cap        full     true          P == larger(W, O)          context_summary_retry.go:105/113/122
-//	compact first attempt         compact  false         P == max(1, O/2)           context_summary_compact.go:96/100/111, afterCap=false (context_summary_run.go:157)
-//	  (full prompt cannot frame)
-//	compact after a full cap      compact  true          P == max(1, O/2)           context_summary_compact.go:96/100/111, afterCap=true (context_summary_compact.go:78)
-//	compact larger-reserve retry  compact  true          P == larger(W, max(1,O/2)) context_summary_compact.go:163/168/180 (first.MaxTokens = the compact first attempt's P)
-//
-// ef0e2c986 had no compact fallback: it wrote only the two full kinds, under the
-// same larger(). larger(x) > x, so the two compact retry kinds never coincide.
-func validatePolicySummaryReserve(summary policySummaryCursor, canonical policyRequestState) error {
-	compact, known := summary.pendingInstruction()
-	if !known {
-		return fmt.Errorf("message: policy checkpoint summary cursor is invalid: unknown pending instruction version %q", summary.PendingInstructionVersion)
-	}
-	initial, pending, window := summary.OutputTokens, summary.pendingOutputTokens(), summary.ProviderWindowTokens
-	larger := func(from int64) []int64 {
-		if next, err := largerContextSummaryOutputReserve(window, from); err == nil {
-			return []int64{next}
-		}
-		return nil // no larger reserve fits W: no retry of this kind was sent
-	}
-	half := max(int64(1), initial/2)
-	kind, want := "full first attempt", []int64{initial}
-	switch {
-	case !compact && summary.RetryPending:
-		kind, want = "full retry", larger(initial)
-	case compact && !summary.RetryPending:
-		kind, want = "compact first attempt", []int64{half}
-	case compact:
-		kind, want = "compact retry", append([]int64{half}, larger(half)...)
-	}
-	if !slices.Contains(want, pending) {
-		return fmt.Errorf("message: policy checkpoint summary cursor is invalid: %s reserve %d, want one of %v (initial reserve %d, provider window %d)",
-			kind, pending, want, initial, window)
-	}
-	// The kind table allows more than one reserve for some kinds, but capture
-	// recorded the one the request sent (request.MaxTokens): that is the effective
-	// reserve, and the resume sends this cursor's pending reserve.
-	if pending != canonical.MaxTokens {
-		return fmt.Errorf("message: policy checkpoint summary cursor is invalid: %s reserve %d does not match the canonical request max_tokens %d (digest version %q)",
-			kind, pending, canonical.MaxTokens, summary.PendingDigestVersion)
-	}
-	return nil
-}
-
-// validatePolicySummaryDigest checks PendingRequestDigest under the cursor's own
-// PendingDigestVersion, through PendingRequestDigest: "" is the legacy digest
-// of the canonical request, byte for byte; PendingDigestV2 also binds the
-// instruction text, which the allowlisted capture omits, so it is the one
-// retainPolicySummaryCursor recorded: the compact instruction iff the compact
-// marker, else the source view's full prompt. An unknown version is refused,
-// never read as legacy.
-func validatePolicySummaryDigest(summary policySummaryCursor, canonical policyRequestState) error {
-	request, err := restorePolicyRequest(canonical, seam.DispatchRequest{})
+	canonicalJSON, err := json.Marshal(canonical)
 	if err != nil {
-		return fmt.Errorf("message: policy checkpoint summary cursor is invalid: canonical request: %w", err)
+		return nil, fmt.Errorf("message: parked summary canonical request is invalid: %w", err)
 	}
-	request.ContextPreparationInstructions = summaryFormatFor(summary.SourceView).instruction
-	if compact, _ := summary.pendingInstruction(); compact {
-		request.ContextPreparationInstructions = contextbrief.CompactSummaryInstruction
+	if !matchesPolicyDigest(summary.PendingRequestDigest, sha256.Sum256(canonicalJSON)) {
+		return nil, errors.New("message: parked summary cursor's pending request digest does not match its canonical request")
 	}
-	if _, err = PendingRequestDigest(summary.PendingDigestVersion, request); err != nil {
-		return fmt.Errorf("message: policy checkpoint summary cursor is invalid, not read as legacy: %w", err)
-	}
-	if !summary.pendingRequestMatches(request) {
-		return fmt.Errorf("message: policy checkpoint summary cursor is invalid: pending request digest does not match the canonical request (digest version %q, instruction version %q)",
-			summary.PendingDigestVersion, summary.PendingInstructionVersion)
-	}
-	return nil
+	return &summary, nil
 }
 
 func validatePolicyNativeState(state policyCheckpointState) error {

@@ -43,6 +43,9 @@ func (a *Authority) RestorePolicyPark(ctx context.Context, operationID, parkID s
 	if err != nil {
 		return err
 	}
+	if state.summaryDiscarded != nil {
+		a.logParkedSummaryDiscarded(job, parkID, "decode", state.summaryDiscarded)
+	}
 	if job.op.goalExecution != nil {
 		// The durable acceptance holds the uncapped tier; re-apply the cap.
 		capAgentGoalTier(job.op, *job.op.goalExecution, a.logWith(operationID, job.op.traceID))
@@ -95,7 +98,7 @@ func restoredPolicyJob(claim seam.PolicyParkContinuation, state policyCheckpoint
 		return nil, errors.New("message: restored policy acceptance is incomplete")
 	}
 	canonical := state.Canonical
-	if state.Summary != nil && state.Outer != nil {
+	if state.Outer != nil {
 		canonical = *state.Outer
 	}
 	if runtime.WorkingTurns == nil && canonical.WorkingTurns != nil && canonical.WorkingTurns.Revision == 0 {
@@ -134,4 +137,18 @@ func restoredPolicyJob(claim seam.PolicyParkContinuation, state policyCheckpoint
 	op.inboxStartItems = state.InboxStartItems
 	job.setLatestHumanInputID(state.LatestHumanInput)
 	return job, nil
+}
+
+// logParkedSummaryDiscarded is the receipt of a parked summary that did not load
+// cleanly at stage (decode or resume) and was thrown away before any of it was
+// sent, per Jeff's ruling of 2026-12-02: the turn summarizes again.
+func (a *Authority) logParkedSummaryDiscarded(job *dispatchJob, parkID seam.OpaqueID, stage string, err error) {
+	cause := err.Error()
+	var typed seam.TypedError
+	if errors.As(err, &typed) && typed.UnderlyingCause.Message != "" {
+		cause = typed.UnderlyingCause.Message
+	}
+	a.logWith(job.op.operationID, job.op.traceID).Info("message: parked summary discarded", "receipt", true,
+		"park_id", parkID, "conversation_id", job.cmd.ConversationID, "stage", stage, "cause", cause,
+		"effect", "the turn summarizes again from the conversation as it is now")
 }

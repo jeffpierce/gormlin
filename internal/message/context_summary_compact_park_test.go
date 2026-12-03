@@ -239,7 +239,6 @@ func TestRetainedCursorOfAFirstAttemptCompactRequestIsCompactNotARetry(t *testin
 func TestTamperedMarkerOnANonRetryParkIsStillRefusedTyped(t *testing.T) {
 	framing := runPark(t, chunkOneFramingWindow(t), neverCapped, steadyBrief)
 	fi := parkedFramingCompact(t, framing, 1)
-	full := runJoin(t, 8192, func(n int, _ seam.DispatchRequest) bool { return n == 2 }, steadyBrief)
 	for _, tc := range []struct {
 		name, want string
 		run        *joinRun
@@ -250,7 +249,6 @@ func TestTamperedMarkerOnANonRetryParkIsStillRefusedTyped(t *testing.T) {
 		{"compact marker garbled", "unknown pending instruction version", framing, fi, func(c *policySummaryCursor) { c.PendingInstructionVersion = "brief-v9" }},
 		{"first attempt claims to be a retry", "canonical pending request differs", framing, fi, func(c *policySummaryCursor) { c.RetryPending = true }},
 		{"compact digest", "pending request digest differs", framing, fi, func(c *policySummaryCursor) { c.PendingRequestDigest = strings.Repeat("0", 64) }},
-		{"compact marker added to a full first try", "pending request digest differs", full, 3, func(c *policySummaryCursor) { c.PendingInstructionVersion = contextbrief.CompactVersion }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newResumeFixture(t, tc.run, tc.index, "unused")

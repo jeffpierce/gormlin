@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
-	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/contextplan"
@@ -125,8 +124,8 @@ func checkSentOnce(t *testing.T, kind string, cursor policySummaryCursor, sent [
 	if err != nil || store.saved == nil || len(store.saved.SummaryUsageAttemptIDs) != len(cursor.CompletedAttemptIDs)+len(sent) {
 		t.Fatalf("%s: resume did not finish: err %v, saved %+v", kind, err, store.saved)
 	}
-	t.Logf("%s: decoded, resumed with %d provider calls, retained request sent once (compact=%v retry=%v reserve=%d initial=%d digest=%q)",
-		kind, len(sent), compact, cursor.RetryPending, cursor.pendingOutputTokens(), cursor.OutputTokens, cursor.PendingDigestVersion)
+	t.Logf("%s: decoded, resumed with %d provider calls, retained request sent once (compact=%v retry=%v reserve=%d initial=%d)",
+		kind, len(sent), compact, cursor.RetryPending, cursor.pendingOutputTokens(), cursor.OutputTokens)
 }
 
 func fixedWindow(w int64) func(seam.DispatchRequest) int64 {
@@ -210,8 +209,8 @@ func TestEverySummaryParkKindDecodesAndResumesOnce(t *testing.T) {
 }
 
 // A park ef0e2c986 wrote (testdata/legacy_summary_park_ef0e2c986.json is that
-// build's own state: no PendingDigestVersion, no instruction marker) still
-// decodes under its legacy digest and resumes, sending its pending chunk once.
+// build's own state: the plain digest, no instruction marker) still decodes
+// and resumes, sending its pending chunk once.
 func TestEf0e2c986SummaryParkDecodesAndResumes(t *testing.T) {
 	park, _, _, _ := loadLegacyPark(t)
 	state := park.State
@@ -220,7 +219,7 @@ func TestEf0e2c986SummaryParkDecodesAndResumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := sha256.Sum256(canonical)
-	if c := state.Summary; c.PendingDigestVersion != "" || c.PendingInstructionVersion != "" || c.PendingRequestDigest != hex.EncodeToString(legacy[:]) {
+	if c := state.Summary; c.PendingInstructionVersion != "" || c.PendingRequestDigest != hex.EncodeToString(legacy[:]) {
 		t.Fatalf("fixture is not an ef0e2c986 legacy cursor: %+v", c)
 	}
 	state.Stream = policyStreamState{StreamID: "stream"}
@@ -251,46 +250,4 @@ func tamperedCheckpoint(t *testing.T, checkpoint seam.PolicyParkCheckpoint, tamp
 	}
 	checkpoint.State = raw
 	return checkpoint
-}
-
-// Decode refuses a cursor no producer wrote: an unknown digest version (even
-// one carrying the legacy digest: it is never read as legacy), a tampered
-// digest, and a compact park whose reserve breaks its kind's relation. The
-// same park with a legacy digest (as builds before pending-v2 wrote it) decodes.
-func TestDecodeRefusesSummaryParksNoProducerWrote(t *testing.T) {
-	r, preps := parkedRun(t, fixedWindow(4096), 0, fullCapsAfterFirst)
-	i := parkOf(t, r, compactRetry)
-	var state policyCheckpointState
-	if err := json.Unmarshal(preps[i].Checkpoint.State, &state); err != nil {
-		t.Fatal(err)
-	}
-	canonical, _ := json.Marshal(state.Canonical)
-	sum := sha256.Sum256(canonical)
-	legacy := hex.EncodeToString(sum[:])
-	for _, tc := range []struct {
-		name, want string
-		tamper     func(*policySummaryCursor)
-	}{
-		{"legacy digest", "", func(c *policySummaryCursor) { c.PendingDigestVersion, c.PendingRequestDigest = "", legacy }},
-		{"unknown digest version", "unknown pending request digest version", func(c *policySummaryCursor) { c.PendingDigestVersion, c.PendingRequestDigest = "pending-v9", legacy }},
-		{"tampered digest", "pending request digest does not match", func(c *policySummaryCursor) { c.PendingRequestDigest = strings.Repeat("0", 64) }},
-		{"compact retry reserve off its kind", "compact retry reserve", func(c *policySummaryCursor) { c.PendingOutputTokens++ }},
-		{"compact first attempt at the full reserve", "compact first attempt reserve", func(c *policySummaryCursor) {
-			c.RetryPending, c.PendingOutputTokens = false, c.OutputTokens
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := decodePolicyCheckpoint(tamperedCheckpoint(t, preps[i].Checkpoint, tc.tamper))
-			if tc.want == "" {
-				if err != nil {
-					t.Fatalf("refused: %v", err)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("want a refusal naming %q, got %v", tc.want, err)
-			}
-			t.Logf("refused: %v", err)
-		})
-	}
 }
