@@ -5,14 +5,13 @@ import (
 	"errors"
 )
 
-// A scope acquires all of its databases atomically. Disjoint scopes can build
+// A scope acquires all of its databases atomically. Disjoint scopes can read
 // concurrently; overlapping scopes wait without holding the projection lock.
 type citationRebuildGate struct {
-	done      chan struct{}
-	discarded bool
+	done chan struct{}
 }
 
-var citationRebuildRetry = errors.New("citation rebuild inputs changed; retry")
+var citationRebuildRetry = errors.New("citation read inputs changed; retry")
 
 func (p *citationProjection) enterCitationRebuild(ctx context.Context, scope []string) (*citationRebuildGate, func(), error) {
 	for {

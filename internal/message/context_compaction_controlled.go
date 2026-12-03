@@ -45,14 +45,19 @@ func (a *Authority) openControlledCompactionCard(ctx context.Context, job *dispa
 }
 
 // noteControlledCompactionRecorded runs when compact_controlled was accepted.
-func (a *Authority) noteControlledCompactionRecorded(op *opState, commandID seam.OpaqueID) {
+// The receipt says which brief shape the handoff was asked for and which of
+// its headings the agent wrote; a handoff missing some is kept and warned.
+func (a *Authority) noteControlledCompactionRecorded(op *opState, commandID seam.OpaqueID, handoff string) {
 	a.mu.Lock()
 	card := op.compaction
 	a.mu.Unlock()
 	card.phase("handoff recorded; this chat continues from it as soon as this turn ends")
-	a.log.Info("message: controlled compaction handoff recorded", "module", "message", "receipt", true,
+	brief := checkBrief(handoff, handoffBriefFormat)
+	a.log.Info("message: controlled compaction handoff recorded", append([]any{"module", "message", "receipt", true,
 		"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", op.conversationID,
-		"command_id", commandID, "waited_ms", waitedMS(card))
+		"command_id", commandID, "handoff_bytes", len(handoff), "waited_ms", waitedMS(card)}, brief.attrs()...)...)
+	a.warnIncompleteBrief(brief, "controlled_handoff", "operation_id", op.operationID, "conversation_id", op.conversationID,
+		"command_id", commandID)
 }
 
 func (a *Authority) closeControlledCompactionCard(op *opState, stopped bool) {
@@ -94,10 +99,21 @@ func (a *Authority) logControlledCompactionFinished(op *opState, started time.Ti
 		if r.Successor != nil {
 			successor = string(r.Successor.ConversationID)
 		}
-		a.log.Info("message: controlled compaction finished", "module", "message", "receipt", true,
+		// The brief that now stands in for the history: the agent's handoff,
+		// else the committed bootstrap that embeds it; unchecked when neither
+		// came back (null heading lists, never "none missing").
+		brief, text := briefShape{format: handoffBriefFormat}, r.PreparedHandoff
+		if text == "" {
+			text = r.Bootstrap
+		}
+		if text != "" {
+			brief = checkBrief(text, handoffBriefFormat)
+		}
+		a.log.Info("message: controlled compaction finished", append([]any{"module", "message", "receipt", true,
 			"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", op.conversationID,
 			"command_id", r.CommandID, "phase", r.Phase, "in_place", successor == "", "successor_conversation_id", successor,
-			"outcome", fmt.Sprintf("%t", r.Phase == "committed"), "cause", r.Cause, "duration_ms", time.Since(started).Milliseconds())
+			"handoff_memory", r.HandoffMemoryRef, "outcome", fmt.Sprintf("%t", r.Phase == "committed"), "cause", r.Cause,
+			"duration_ms", time.Since(started).Milliseconds()}, brief.attrs()...)...)
 	}
 	if len(results) == 0 && err == nil {
 		a.log.Info("message: controlled compaction finished", "module", "message", "receipt", true,

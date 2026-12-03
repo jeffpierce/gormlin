@@ -100,6 +100,23 @@ Agents get one tool called `palace`. Each call names an **area** and one action.
 - **bootstrap**: gather the starting context for a session from the databases a workspace's profile names.
 - **maintenance**, **backup** and **citations**: audit and repair a database, back up the Palace, and read the citations an entry's own text spells out.
 
+In the `citations` area, `drift` compares stored edges with the references in
+memory text, and `dangling` names the citing memory and missing target. Both
+require an explicit `databases` scope. An unchecked target outside that scope is
+not listed as missing. Drift reports complete `missing_total` and `extra_total`
+counts by source database on every page, including cross-database differences.
+The empty database name denotes the
+cross-database section; its counts are already included in the source-database totals. If that section says `stored_unavailable`, the stored
+side was not checked.
+
+`forward`, `backlinks`, `drift` and `dangling` take a page `limit` (default 50,
+maximum 100). To continue, pass `next_cursor` as `cursor` with the same action,
+scope and filters. When no next cursor is returned, the result is complete.
+A stale cursor (`ERR-GENERATION-STALE`) means the underlying data changed:
+restart without a cursor. A size refusal (`ERR-CITATION-SIZE-LIMIT`) is not an
+outage; use a smaller page or scope. `stats` and `repair` return summaries,
+not pages. Drift and dangling are read-only; repair defaults to dry-run.
+
 The `maintenance` audit reads one database. It reports findings such as empty subjects, missing vectors, dangling edges within that database and authority conflicts. `repair_subjects` fills empty subjects, and `prune_edges` reports dangling edges. With Palace debug logging enabled, the audit log records a count and a bounded sample of legacy edges whose class cannot be resolved. Those edges remain unclassified and carry no authority. The crosslink catalog has its own import diagnostics.
 
 When an agent leaves out the database, its call uses that agent's personal database. Anything it writes is marked with who wrote it, which you can see as "Written by" in the Memory Bank. Browser answers you save from the Browser also land here as `browser_answer` entries.

@@ -10,6 +10,9 @@ static void CEF_CALLBACK on_favicon_urlchange(cef_display_handler_t* self,
                                               cef_string_list_t icon_urls) {
   (void)self;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  /* CEF handed this callback its own browser reference (display_handler
+   * cpptoc); the lookup above was its last use (gormlin_bugs:591). */
+  browser->base.release(&browser->base);
   if (h == 0 || icon_urls == NULL) return;
   /* aux=1 tells Go the list could not be read (a missing libcef export or a
    * failed read), which Go logs with the cause; the chrome shows its

@@ -37,20 +37,31 @@ try {
 }
 
 const nativePagePrefix = `(function(){
-var state={visited:0,returned:0,truncated:false,reasons:[],rootScanLimited:false,cap:5000,walkEnded:false};
+var state={visited:0,returned:0,truncated:false,reasons:[],rootScanLimited:false,cap:5000,walkEnded:false,vis:new Map()};
 function noteTruncation(reason){state.truncated=true;if(state.reasons.indexOf(reason)<0)state.reasons.push(reason);}
 function clip(value,limit){value=String(value||"");if(value.length>limit){noteTruncation("field_char_limit");return value.substring(0,limit);}return value;}
-function readableTextNode(node){
-  var el=node.nodeType===1?node:node.parentElement,depth=0;
-  while(el&&depth++<16){
-    var tag=String(el.tagName||"").toLowerCase();
-    if(tag==="script"||tag==="style"||tag==="noscript"||tag==="template")return false;
-    try{var style=getComputedStyle(el);if(style.display==="none"||style.visibility==="hidden")return false;}catch(_){return false;}
-    el=el.parentElement;
+// readableElement: el is readable iff it is not script/style/noscript/template,
+// its computed style is not display:none or visibility:hidden, and its parent
+// is readable. No depth limit; each element's verdict is computed once per
+// evaluation (state.vis), so a parent already found unreadable costs nothing.
+function readableElement(el){
+  if(!el)return true;
+  var hit=state.vis.get(el);if(hit!==undefined)return hit;
+  var stack=[],cur=el,base=true;
+  while(cur){hit=state.vis.get(cur);if(hit!==undefined){base=hit;break;}stack.push(cur);cur=cur.parentElement;}
+  for(var i=stack.length-1;i>=0;i--){
+    var e=stack[i],ok=false;
+    if(base){
+      var tag=String(e.tagName||"").toLowerCase();
+      if(tag!=="script"&&tag!=="style"&&tag!=="noscript"&&tag!=="template"){
+        try{var style=getComputedStyle(e);ok=!(style.display==="none"||style.visibility==="hidden");}catch(_){ok=false;}
+      }
+    }
+    state.vis.set(e,ok);base=ok;
   }
-  if(el){noteTruncation("style_ancestor_limit");return false;}
-  return true;
+  return base;
 }
+function readableTextNode(node){return readableElement(node.nodeType===1?node:node.parentElement);}
 function textWalk(root,limit,nodeLimit,markTruncated){
   if(!root)return "";
   var out="",walker=document.createTreeWalker(root,5,null),node,count=0,rawScanned=0;

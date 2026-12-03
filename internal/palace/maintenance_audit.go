@@ -137,7 +137,7 @@ func (m *MaintenanceService) auditPalaceOnce(ctx context.Context, in seam.Palace
 		return seam.PalaceMaintenanceAudit{}, err
 	}
 	var legacy *maintenanceLegacyEdges
-	if maintenanceAuditDebugEnabled(ctx, m.log) {
+	if palaceDebugEnabled(ctx, m.log) {
 		legacy = &maintenanceLegacyEdges{}
 	}
 	if err := m.auditEdges(ctx, view, present, offset, limit, &audit, legacy); err != nil {

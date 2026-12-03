@@ -34,6 +34,9 @@ const (
 	similarityDerivedReady    = "ready"
 	similarityDerivedUnwired  = "similarity_unwired"
 	similarityDerivedFileOnly = "file_backed_state"
+	// similarityDerivedBuilding: the state is being built off the caller's
+	// path; build carries the typed progress (similarity_async.go).
+	similarityDerivedBuilding = seam.PalaceSimilarityDegradationBuilding
 )
 
 type similarityReverseRecord struct {
@@ -49,6 +52,7 @@ type similarityDerived struct {
 	builtAt time.Time
 	state   string
 	cohort  VectorCohort
+	build   *seam.PalaceSimilarityDegradation
 }
 
 // similarityDerivedFor resolves the derived edges current at view. It never
@@ -64,7 +68,7 @@ func similarityDerivedFor(ctx context.Context, source ProjectionSource, view Vie
 
 func (p *SimilarityProjection) derivedAt(ctx context.Context, view View) *similarityDerived {
 	database, digest := view.Database(), view.Generation().Digest
-	for attempt := 0; ; attempt++ {
+	for attempt := 0; attempt < 4; attempt++ {
 		policy, _, err := p.resolvePolicy(ctx)
 		if err != nil {
 			return &similarityDerived{state: similarityErrorCause(err)}
@@ -75,8 +79,9 @@ func (p *SimilarityProjection) derivedAt(ctx context.Context, view View) *simila
 		}
 		p.mu.Lock()
 		b := p.built[database]
+		job := p.jobs[database]
 		matches := b != nil && b.policy == policy && b.builtUnder.Cohort == cohort && b.generation.Digest == digest
-		if matches && b.fingerprints != nil {
+		if matches && b.corpus != nil {
 			out := &similarityDerived{lists: b.neighbors, policy: b.policy, builtAt: b.builtAt, state: similarityDerivedReady, cohort: cohort}
 			p.mu.Unlock()
 			return out
@@ -85,13 +90,35 @@ func (p *SimilarityProjection) derivedAt(ctx context.Context, view View) *simila
 		if matches {
 			return &similarityDerived{state: similarityDerivedFileOnly}
 		}
-		if attempt > 0 {
-			return &similarityDerived{state: CauseProjectionStale}
+		if job != nil {
+			// A full build is running: wait briefly, never for the whole build.
+			if job.wait(ctx, similarityReadWait) {
+				if job.err != nil && !errors.Is(job.err, context.Canceled) && !similarityIsStale(job.err) {
+					return &similarityDerived{state: similarityErrorCause(job.err)}
+				}
+				continue
+			}
+			return &similarityDerived{state: similarityDerivedBuilding, build: p.degradedRead(job, "graph", "none")}
 		}
-		if err := p.rebuildHeld(ctx, view, true); err != nil {
+		if failed := p.retainedFailure(ctx, database); failed != nil { // inside its backoff: no catch-up walk, as the neighbors read
+			return &similarityDerived{state: failed.cause, build: p.failedRead(failed, "graph", "none")}
+		}
+		err = p.rebuildHeld(ctx, view, true)
+		if cause, ok := similarityNeedsBuild(err); ok {
+			job, failed := p.startOrJoin(ctx, database, cause)
+			if failed != nil { // the last build failed and its retry is not due: its typed cause, at once
+				return &similarityDerived{state: failed.cause, build: p.failedRead(failed, "graph", "none")}
+			}
+			if job == nil {
+				return &similarityDerived{state: CauseProjectionUnavailable}
+			}
+			continue
+		}
+		if err != nil {
 			return &similarityDerived{state: similarityErrorCause(err)}
 		}
 	}
+	return &similarityDerived{state: CauseProjectionStale}
 }
 
 func similarityErrorCause(err error) string {

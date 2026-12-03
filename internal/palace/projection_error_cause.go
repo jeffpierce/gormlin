@@ -69,6 +69,10 @@ var projectionRefusalByCause = map[string]seam.RefusalCause{
 	// load, so the refusal must not read as "the thing is not there".
 	CauseProjectionUnavailable:       seam.RefusalDependencyUnavailable,
 	"bootstrap_profiles_unavailable": seam.RefusalDependencyUnavailable,
+	// A similarity build that failed with an untyped error (similarityErrorCause):
+	// the same failed rebuild projection_unavailable names, under the token its
+	// retained failure and every later read report.
+	"similarity_unavailable": seam.RefusalDependencyUnavailable,
 
 	// generation-stale: "The caller's generation or revision is behind the host's."
 	// Exactly the two seam states that mean the derived answer describes bytes that
@@ -126,6 +130,8 @@ var projectionRefusalByCause = map[string]seam.RefusalCause{
 	"projection_min_score_invalid": seam.RefusalMalformedRequest,
 	"projection_cohort_invalid":    seam.RefusalMalformedRequest,
 	"invalid_request":              seam.RefusalMalformedRequest,
+	"citation_cursor_invalid":      seam.RefusalMalformedRequest,
+	"citation_cursor_stale":        seam.RefusalGenerationStale,
 	"citation_limit_invalid":       seam.RefusalMalformedRequest,
 	"citation_query_invalid":       seam.RefusalMalformedRequest,
 	"citation_scope_invalid":       seam.RefusalMalformedRequest,
@@ -156,6 +162,7 @@ type projectionRefusalCodePhase struct {
 var projectionRefusalByCode = map[projectionRefusalCodePhase]seam.RefusalCause{
 	{seam.CodeProtocolUnqualified, seam.PhaseValidation}:  seam.RefusalMalformedRequest,
 	{seam.CodeRouteUnavailable, seam.PhaseRouting}:        seam.RefusalDependencyUnavailable,
+	{seam.CodeCitationSizeLimit, seam.PhaseValidation}:    seam.RefusalRequestTooLarge,
 	{seam.CodeRouteUnavailable, seam.PhaseValidation}:     seam.RefusalRequestTooLarge,
 	{seam.CodeRouteUnavailable, seam.PhaseReconciliation}: seam.RefusalInternalError,
 	{seam.CodeGenerationStale, seam.PhaseValidation}:      seam.RefusalGenerationStale,

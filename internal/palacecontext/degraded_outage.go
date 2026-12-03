@@ -60,6 +60,18 @@ func (o *degradedOutage) fail(log *slog.Logger, cause string, owned bool, attrs 
 	log.Log(context.Background(), level, "palace automatic context degraded", attrs...)
 }
 
+// degradedTurn logs one degraded turn. A context-meter estimate sends nothing,
+// so, like the database read streak (whiff_database_streak.go), it neither
+// extends nor ends the outage: its line is DEBUG, never counted.
+func (s *Service) degradedTurn(estimate bool, cause string, owned bool, attrs ...any) {
+	if estimate {
+		attrs = append(attrs, "streak", "not counted: estimate", "degraded_cause", cause)
+		s.log.Log(context.Background(), slog.LevelDebug, "palace automatic context degraded", attrs...)
+		return
+	}
+	s.degraded.fail(s.log, cause, owned, attrs...)
+}
+
 // recover ends an outage after a prepared turn: one INFO line, only if the
 // previous turn was degraded.
 func (o *degradedOutage) recover(log *slog.Logger, attrs ...any) {

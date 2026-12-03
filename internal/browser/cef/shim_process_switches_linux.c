@@ -29,12 +29,16 @@ void CEF_CALLBACK shim_app_on_before_command_line_processing(
   const char* store = getenv("GORMLIN_BROWSER_PASSWORD_STORE");
   int n = 0;
   (void)self; (void)process_type;
-  if (command_line == NULL || command_line->append_switch_with_value == NULL) return;
+  if (command_line == NULL) return;
+  if (command_line->append_switch_with_value == NULL) goto done;
   shim_apply_callhome_switches(command_line);
   shim_append_switch_list(command_line, "enable-features", k_location_features);
-  if (store == NULL) return;
+  if (store == NULL) goto done;
   for (; store[n] != '\0' && n < 31; n++) wide[n] = (unsigned char)store[n];
   shim_set_str(&sw, SHIM_UTF16_LITERAL("password-store"), 14);
   shim_set_str(&value, wide, n);
   command_line->append_switch_with_value(command_line, &sw, &value);
+done:
+  /* CEF hands this callback its own reference (app cpptoc; gormlin_bugs:591). */
+  command_line->base.release(&command_line->base);
 }

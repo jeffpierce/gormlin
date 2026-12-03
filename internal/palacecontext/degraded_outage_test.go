@@ -17,7 +17,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -25,11 +24,11 @@ func degradedFixture(failure func(turn int64) error) (*Service, *bytes.Buffer, *
 	var down atomic.Bool
 	var turn atomic.Int64
 	var logs bytes.Buffer
-	service := New(nil, ScopedWhiffFunc(func(context.Context, string, string) (palace.WhiffPayload, error) {
+	service := New(nil, ScopedWhiffFunc(func(context.Context, WhiffRequest) (WhiffResult, error) {
 		if down.Load() {
-			return palace.WhiffPayload{}, failure(turn.Add(1))
+			return WhiffResult{}, failure(turn.Add(1))
 		}
-		return palace.WhiffPayload{}, nil
+		return WhiffResult{}, nil
 	}), slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	return service, &logs, &down
 }
@@ -76,6 +75,23 @@ func TestAutomaticContextDegradedWarnsOncePerOutage(t *testing.T) {
 	}
 	if countLines(logs, degradedMsg, `"level":"WARN"`, "whiff:read_failed", "whiff:deadline_exceeded") != 1 {
 		t.Fatalf("the WARN does not name the distinct causes of the streak:\n%s", logs.String())
+	}
+}
+
+// The join of wave 2 with w2fix's meter estimate: an estimate sends nothing,
+// so its degraded turns neither count toward the outage nor end it (as the
+// database read streak, whiff_database_streak.go).
+func TestAutomaticContextDegradedEstimateNeverCounts(t *testing.T) {
+	// An estimate runs no whiff (whiff_turn.go); an unreadable personal
+	// database degrades it and the real turns alike.
+	service, logs, _ := degradedFixture(nil)
+	for i := 0; i < 7; i++ {
+		_, _ = service.PreparePalaceTurnContext(context.Background(), seam.PalaceTurnContextRequest{PersonalDatabaseFailure: "read_failed",
+			Database: "main", Prompt: "this prompt is long enough", ConversationID: "c1", Estimate: i < 5})
+	}
+	if warns, debug := countLines(logs, `"level":"WARN"`), countLines(logs, degradedMsg, `"level":"DEBUG"`, `not counted: estimate`); warns != 0 || debug != 5 ||
+		countLines(logs, degradedMsg, `"level":"INFO"`, `"consecutive_degraded":2`) != 1 {
+		t.Fatalf("5 degraded estimates then 2 degraded turns: %d WARN (want 0), %d DEBUG estimate lines (want 5), want the 2nd turn counted 2nd:\n%s", warns, debug, logs.String())
 	}
 }
 

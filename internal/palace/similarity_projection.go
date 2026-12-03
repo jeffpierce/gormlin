@@ -73,9 +73,12 @@ type similarityBuilt struct {
 	coverage      *seam.PalaceScopedIndexCoverageReply
 	builtAt       time.Time
 	rebuildMillis int64
-	// fingerprints is set only on an in-memory state: the eligible memories'
-	// vector fingerprints the next incremental update diffs against.
-	fingerprints map[int64]uint64
+	// raw and corpus are set only on a maintained in-memory state: every
+	// source's pre-margin top-K and the eligible corpus it was scored from
+	// (similarity_state.go). savedDigest is the generation last saved to disk.
+	raw         map[int64][]similarityCandidate
+	corpus      *similarityCorpus
+	savedDigest string
 }
 
 // SimilarityProjection is the similarity leaf's Projection implementation:
@@ -102,6 +105,15 @@ type SimilarityProjection struct {
 	// under its own writeMu, never held with mu or the Store's mutex.
 	writeMu sync.Mutex
 	writes  similarityWrites
+
+	// jobs are the background full builds, one per database, under mu
+	// (similarity_async.go); jobsRunning lets Close wait for them to stop.
+	jobs        map[string]*similarityJob
+	jobsRunning sync.WaitGroup
+	retired     map[string]string
+	failed      map[string]*similarityFailure // the last failed build per database, under mu (similarity_async_retain.go)
+	// saveMu orders saving a state's copy against removing it (Discard).
+	saveMu sync.Mutex
 }
 
 var _ Projection = (*SimilarityProjection)(nil)
@@ -135,6 +147,9 @@ func (p *SimilarityProjection) Stamp(database string) (Generation, ProjectionSta
 // Discard drops database's derived state and the bytes behind it.
 func (p *SimilarityProjection) Discard(database string) {
 	p.mu.Lock()
+	if job := p.jobs[database]; job != nil {
+		job.cancel()
+	}
 	p.invalidateSimilarityEpochLocked(database)
 	if gate := p.gates[database]; gate != nil {
 		gate.discarded = true
@@ -143,8 +158,15 @@ func (p *SimilarityProjection) Discard(database string) {
 	delete(p.built, database)
 	p.compactSimilarityBuiltLocked()
 	file := p.retireSimilarityLocked(old)
+	forgot := p.failed[database] // a discarded database answers no old failure
+	delete(p.failed, database)
 	p.mu.Unlock()
 	p.closeSimilarityFile(file)
+	p.removeSaved(database)
+	if forgot != nil {
+		p.diagnostic("info", "discard", database, forgot.generation, time.Now(), "failure_forgotten", forgot.cause,
+			"operation_id", forgot.operationID, "attempt", forgot.attempt, "effect", "the next read starts a fresh build; no backoff")
+	}
 }
 
 // Footprint reports what this projection retains for database, for the Admin
@@ -229,7 +251,7 @@ func (p *SimilarityProjection) readStats(database string) (stats SimilarityStats
 		return SimilarityStats{}, similarityReadStamp{state: ProjectionEmpty}, false
 	}
 	computed := b.stats
-	if b.file == nil && !b.onDemand && b.fingerprints == nil {
+	if b.file == nil && !b.onDemand && b.corpus == nil {
 		computed = similarityComputeStats(b.neighbors)
 	}
 	return computed, similarityReadStamp{generation: b.generation, state: b.state, builtUnder: b.builtUnder, policy: b.policy,

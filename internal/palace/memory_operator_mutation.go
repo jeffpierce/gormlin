@@ -23,16 +23,16 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 		return seam.PalaceMemoryReceipt{}, err
 	}
 	writer := s.writerStamp(ctx, "MutateMemory")
-	s.mu.Lock()
+	hold := s.lockFor("memory_"+string(in.Action), in.Database)
 	wake := false
 	defer func() {
 		owner := s.autoIndex
-		s.mu.Unlock()
+		hold.unlock()
 		if wake && owner != nil {
 			owner.wakeAuto(in.Database)
 		}
 	}()
-	engine, err := s.readExistingEngineLocked(in.Database)
+	engine, source, err := s.readEngineLocked(in.Database)
 	if err != nil {
 		return seam.PalaceMemoryReceipt{}, s.memoryDatabaseError(in.CommandID, in.Database, string(in.Action), in.Memory.ID, err)
 	}
@@ -40,7 +40,15 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 		return seam.PalaceMemoryReceipt{}, err
 	}
 	now := time.Now().UTC()
-	candidate := cloneSnapshot(engine)
+	// Every outcome writes the memory map and the automatic job; a delete and
+	// copy_forward write edge rows too. Nothing else is copied (engine_cow.go).
+	c := s.shareLocked("memory_"+string(in.Action), in.Database, engine)
+	candidate := c.next
+	c.memories()
+	c.autoEmbeds()
+	if in.Action == "delete" || in.Action == "copy_forward" {
+		c.edges()
+	}
 	var result Memory
 	contentMode := "n/a"
 	var fieldModes []any // keywords/tags/foundational kept|replaced, logged with the receipt
@@ -143,7 +151,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	} else {
 		delete(candidate.AutoEmbeds, result.ID)
 	}
-	cite, citeFrame, err := s.stageCitationEdgesLocked(in.Database, engine, candidate, result.ID, now, writer)
+	cite, citeFrame, err := s.stageCitationEdgesLocked(in.Database, engine, candidate, result.ID, now, writer, c.edges)
 	if err != nil {
 		return seam.PalaceMemoryReceipt{}, err
 	}
@@ -164,7 +172,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	if in.Action == "copy_forward" {
 		old := s.engines[in.Database]
 		s.engines[in.Database] = candidate
-		persistErr = s.saveSnapshotLocked(in.Database)
+		persistErr = s.checkpointLocked(in.Database, "copy_forward")
 		if persistErr != nil {
 			s.engines[in.Database] = old
 		}
@@ -172,7 +180,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 		persistErr = s.appendMemoryJournalLocked(in.Database, engine, candidate, frame)
 	}
 	if persistErr != nil {
-		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), result.ID, replaced, "", "failed", persistErr.Error())
+		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), result.ID, replaced, "", "failed", persistErr.Error(), "engine_source", source, "lock_hold_ms", hold.heldMS())
 		cause := "journal_append_failed"
 		if in.Action == "copy_forward" {
 			cause = "copy_checkpoint_failed"
@@ -181,7 +189,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 			Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 			Message: "The memory change could not be persisted: " + persistErr.Error(), UnderlyingCause: seam.UnderlyingCause{Source: "internal/palace", Type: cause, Message: persistErr.Error()}}
 	}
-	s.memoryDiagnostic("info", in.CommandID, in.Database, string(in.Action), result.ID, replaced, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted", append([]any{"content", contentMode, "content_bytes", len(result.Content)}, fieldModes...)...)
+	s.memoryDiagnostic("info", in.CommandID, in.Database, string(in.Action), result.ID, replaced, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted", append([]any{"content", contentMode, "content_bytes", len(result.Content), "engine_source", source, "lock_hold_ms", hold.heldMS()}, fieldModes...)...)
 	s.writerDecision("memory_"+string(in.Action), in.Database, in.CommandID, writer)
 	out := s.memoryReceiptWire(receipt)
 	out.CitationEdges = s.settleCitationEdgesLocked(in.CommandID, string(in.Action), cite, writer, now)
@@ -272,17 +280,6 @@ func deleteMemoryCandidate(engine *snapshotData, id int64) (Memory, error) {
 	}
 	delete(engine.Memories, id)
 	return deleted, nil
-}
-
-func filterEdges(edges []*Edge, id int64, target bool) []*Edge {
-	out := edges[:0]
-	for _, edge := range edges {
-		if edge == nil || (target && edge.SourceID == id) || (!target && edge.TargetID == id) {
-			continue
-		}
-		out = append(out, edge)
-	}
-	return out
 }
 
 func (s *Store) memoryReceiptWire(in memoryMutationReceipt) seam.PalaceMemoryReceipt {

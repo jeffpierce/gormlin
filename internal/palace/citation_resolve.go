@@ -1,15 +1,6 @@
-// ported from the earlier implementation.
-//
-// Ports verbatim: Subject
-// then Content, dedup across both, self-refs counted and excluded, resolved
-// versus dangling split. The exists callback is satisfied by Memory(id) on
-// the sibling View inside the caller's ViewSet in citation_rebuild.go, rather
-// than Engine.Exists, which makes the earlier dm.mu/ci.mu deadlock
-// unwriteable because a View needs no lock at all. ResolveRefs itself does not
-// know about ViewSet scope: citation_rebuild.go's exists callback answers
-// false for a ref outside scope, which lands it in Dangling here, and
-// citation_rebuild.go reclassifies that slice into true Dangling versus
-// OutOfScope afterward.
+// The exists callback answers only for its caller's borrowed ViewSet. The
+// resolver itself cannot distinguish a missing target from an unchecked
+// database outside the scope; the caller classifies the absent targets.
 package palace
 
 import "strings"

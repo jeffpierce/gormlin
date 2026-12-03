@@ -27,7 +27,9 @@ func TestReviewOllamaCancelClasses(t *testing.T) {
 	}{
 		{"requested", func() (context.Context, context.CancelFunc, func()) {
 			ctx, cc := context.WithCancelCause(context.Background())
-			return ctx, func() {}, func() { cc(seam.CancelRequest{Actor: "operator", Via: "message.cancel", Reason: "operator stopped the turn"}) }
+			return ctx, func() {}, func() {
+				cc(seam.CancelRequest{Actor: "operator", Via: "message.cancel", Reason: "operator stopped the turn"})
+			}
 		}, seam.UnitOutcomeCancelled, slog.LevelInfo, false, "cancelled by operator via message.cancel"},
 		{"unrequested_parent_failed", func() (context.Context, context.CancelFunc, func()) {
 			ctx, cc := context.WithCancelCause(context.Background())

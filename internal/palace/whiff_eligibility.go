@@ -44,8 +44,8 @@ func (s PromptEligibilityStage) Evaluate(_ *WhiffCandidate) WhiffDecision {
 		Stage:   s.Name(),
 		Applied: WhiffAdmissionThreshold(),
 	}
-	if !promptEligibleForWhiff(s.prompt) {
-		decision.Reason = WhiffReasonPromptIneligible
+	if reason := promptIneligibleReason(s.prompt); reason != "" {
+		decision.Reason = reason
 		return decision
 	}
 
@@ -54,38 +54,40 @@ func (s PromptEligibilityStage) Evaluate(_ *WhiffCandidate) WhiffDecision {
 	return decision
 }
 
-func promptEligibleForWhiff(prompt string) bool {
+func promptEligibleForWhiff(prompt string) bool { return promptIneligibleReason(prompt) == "" }
+
+// promptIneligibleReason is why a prompt gets no whiff, or "" when it may. A
+// bare acknowledgement ('nice', 'very nice') has its own reason, so the receipt
+// says the gate saw an acknowledgement rather than an unusable prompt.
+func promptIneligibleReason(prompt string) WhiffReason {
 	if !utf8.ValidString(prompt) || hasNonWhitespaceControl(prompt) {
-		return false
+		return WhiffReasonPromptIneligible
 	}
 
 	normalized := strings.ToLower(strings.Join(strings.Fields(prompt), " "))
 	if normalized == "" {
-		return false
+		return WhiffReasonPromptIneligible
 	}
 
 	trimmed := strings.Trim(strings.ReplaceAll(normalized, ",", ""), " \t\r\n.!?;:")
-	if isGreetingPrompt(trimmed) {
-		return false
+	if isGreetingPrompt(trimmed) || isControlPrompt(trimmed) {
+		return WhiffReasonPromptIneligible
 	}
-	if isControlPrompt(trimmed) {
-		return false
+	if isAcknowledgementPrompt(trimmed) {
+		return WhiffReasonPromptAcknowledgement
 	}
-	if isToolResultTurn(trimmed) || isCommandShaped(trimmed) {
-		return false
-	}
-	if isUnknownStructuredInput(trimmed) {
-		return false
+	if isToolResultTurn(trimmed) || isCommandShaped(trimmed) || isUnknownStructuredInput(trimmed) {
+		return WhiffReasonPromptIneligible
 	}
 
 	// A prompt made only of punctuation or symbols has no reliable retrieval
 	// signal. Treat it as unknown rather than spending a retrieval call on it.
 	for _, r := range trimmed {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			return true
+			return ""
 		}
 	}
-	return false
+	return WhiffReasonPromptIneligible
 }
 
 func isGreetingPrompt(s string) bool {
@@ -113,11 +115,11 @@ func isControlPrompt(s string) bool {
 	switch s {
 	case "abort", "all good", "cancel", "cancel that", "continue", "do it", "done", "fine", "go ahead", "got it":
 		return true
-	case "ignore that", "ignore this", "k", "nah", "never mind", "nevermind", "next", "no", "nope", "ok", "okay":
+	case "ignore that", "ignore this", "k", "nah", "never mind", "nevermind", "next", "no", "nope":
 		return true
 	case "pause", "proceed", "retry", "send it", "ship it", "skip", "sounds good", "stop", "sure":
 		return true
-	case "thank you", "thanks", "thx", "try again", "understood", "yes", "yeah", "yep":
+	case "try again", "understood", "yes", "yeah", "yep":
 		return true
 	default:
 		return false
@@ -191,6 +193,10 @@ func isCommandShaped(s string) bool {
 	if len(fields) == 0 {
 		return false
 	}
+	// 'where' and 'which' open questions far more often than they name the
+	// shell lookups, so they are not command words: questions are not commands
+	// (w2fix review: a question opening with one got 0 whiffs and missed
+	// jeff:58).
 	first := strings.Trim(fields[0], "`\"")
 	if strings.HasPrefix(first, "#") {
 		return false
@@ -199,7 +205,7 @@ func isCommandShaped(s string) bool {
 		return len(fields) > 1 && isOneOf(fields[1], "build", "clean", "env", "fmt", "generate", "install", "list", "mod", "run", "test", "tool", "vet", "version", "work")
 	}
 	switch first {
-	case "awk", "bash", "cat", "cd", "cmake", "cp", "curl", "del", "dir", "docker", "dotnet", "env", "exit", "fish", "git", "grep", "history", "java", "javac", "kubectl", "ls", "mkdir", "mv", "npm", "npx", "node", "pnpm", "powershell", "pwsh", "pwd", "python", "python3", "rm", "rmdir", "rg", "scp", "sed", "sh", "ssh", "tail", "uname", "wget", "which", "where", "yarn":
+	case "awk", "bash", "cat", "cd", "cmake", "cp", "curl", "del", "dir", "docker", "dotnet", "env", "exit", "fish", "git", "grep", "history", "java", "javac", "kubectl", "ls", "mkdir", "mv", "npm", "npx", "node", "pnpm", "powershell", "pwsh", "pwd", "python", "python3", "rm", "rmdir", "rg", "scp", "sed", "sh", "ssh", "tail", "uname", "wget", "yarn":
 		return true
 	}
 	if strings.HasPrefix(first, "get-") || strings.HasPrefix(first, "set-") || strings.HasPrefix(first, "new-") || strings.HasPrefix(first, "remove-") || strings.HasPrefix(first, "invoke-") || strings.HasPrefix(first, "start-") {

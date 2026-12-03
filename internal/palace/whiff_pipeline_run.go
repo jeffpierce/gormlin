@@ -66,6 +66,7 @@ type whiffRun struct {
 	viewsFailed   bool
 	claims        map[string][]ClassedSemanticEdge
 	claimFailures map[string]bool
+	dbs           whiffDatabases // per-database trouble (whiff_pipeline_databases.go)
 
 	// pinned, vectors and profile are set when recall ranks over set: the
 	// query vectors are embedded once for the run, keyed by query text.
@@ -90,6 +91,14 @@ type whiffRun struct {
 	sensitive      map[string]struct{}
 	prompt, masked string
 	uncertain      bool
+
+	// ranks is every admitted candidate's pack-order evidence, the best over
+	// the segments that reached it; weights is each segment's share of the
+	// prompt; budget is what the final order kept and dropped
+	// (whiff_rank.go, whiff_pipeline_finalize.go).
+	ranks   map[whiffCandidateKey]whiffRankEvidence
+	weights map[int]float64
+	budget  whiffBudgetReport
 }
 
 func (p *WhiffPipeline) newRun(ctx context.Context, observation *WhiffObservation, modelContext, prompt string) *whiffRun {
@@ -145,8 +154,8 @@ func (r *whiffRun) evaluate(candidate *WhiffCandidate, margin *WhiffMarginStage,
 	// Degraded first. When the embedder is gone, a high fused score is not
 	// evidence of anything, so nothing but an exact anchor may proceed to a gate
 	// that would weigh one.
-	if r.degraded != nil {
-		if decision := r.degraded.Evaluate(candidate); !r.admit(decision) {
+	if degraded := r.degradedFor(candidate.Database); degraded != nil {
+		if decision := degraded.Evaluate(candidate); !r.admit(decision) {
 			return false
 		}
 	}
@@ -171,6 +180,15 @@ func (r *whiffRun) evaluate(candidate *WhiffCandidate, margin *WhiffMarginStage,
 
 	// THE AMBIGUOUS-MARGIN GATE IS SCORE-SCOPED, AND EXACT ANCHORS BYPASS IT.
 	//
+	// RECALL FIRST (Jeff, 2026-12-01 12:46 PT: 'I would rather lean on
+	// irrelevant whiffs hitting than relevant ones not hitting'). Admitting
+	// only each arm's leader per segment dropped every runner-up that recall's
+	// own gate had qualified, and was the largest single loss of expected
+	// hits on the labeled set (tools/whiffeval). The gate's admission floor
+	// still suppresses; its ambiguity ruling (not the leader, or an exact tie)
+	// no longer does, and the one ranked pack order (whiff_rank.go) decides
+	// what fits in WhiffMaxHits.
+	//
 	// WhiffMarginStage asks whether the score has a unique leader on its arm;
 	// an exact tie is ambiguous. An exact anchor was never admitted on score —
 	// whiff_anchor_rescue.go admits it without consulting one, whiff_degraded.go
@@ -185,7 +203,8 @@ func (r *whiffRun) evaluate(candidate *WhiffCandidate, margin *WhiffMarginStage,
 	// enough to confuse retrieval, and pretending otherwise would manufacture a
 	// clear winner out of an ambiguous query. That is the fail-closed direction.
 	if !candidate.ExactAnchor {
-		if decision := margin.Evaluate(candidate); !r.admit(decision) {
+		if decision := margin.Evaluate(candidate); !decision.Admit && decision.Reason != WhiffReasonAmbiguousMargin {
+			r.record(decision)
 			return false
 		}
 	}

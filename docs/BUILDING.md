@@ -25,6 +25,17 @@ another executable path:
 powershell -NoProfile -File .\tools\build.ps1 -OutputPath C:\build\gormlin.exe
 ```
 
+The build refuses to run `npm ci` when `frontend\node_modules` is a junction or
+symbolic link to a place outside the checkout, or to a target the OS cannot
+open (a dangling link, for one), because `npm ci` would delete the target's
+contents. Inside or outside is decided by the final path Windows itself
+resolves for the checkout and for the link, compared exactly (case-sensitive). To build with such a shared module
+cache on purpose, pass `-LinkedNodeModules`: `npm ci` is skipped and the linked
+modules are used as they are. A `frontend` directory linked outside the
+checkout is refused even with that switch, since `npm run build` writes into
+it. `build-macos.sh` and `build-linux.sh` do the same, with
+`GORMLIN_LINKED_NODE_MODULES=1` as the opt-in.
+
 The output path must have a parent directory. A Windows package can be assembled
 after building with `tools/release/package-windows.ps1`; it requires the built
 executable, CEF directory, and CEF license notices.

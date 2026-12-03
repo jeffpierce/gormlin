@@ -112,6 +112,8 @@ export interface PalaceCitationsDrift {
   readonly database: string;
   readonly missing: readonly PalaceCitationsPosting[];
   readonly extra: readonly PalaceCitationsPosting[];
+  readonly missing_total: number;
+  readonly extra_total: number;
   readonly quarantined: string;
   readonly applied: boolean;
   readonly stored_unavailable?: boolean;
@@ -137,6 +139,7 @@ export interface PalaceCitationsQuery {
   readonly memory_id?: number;
   readonly include_archived: boolean;
   readonly limit?: number;
+  readonly cursor?: string;
 }
 
 export interface PalaceCitationsRef {
@@ -148,6 +151,9 @@ export interface PalaceCitationsReply {
   readonly action: string;
   readonly forward?: readonly PalaceCitationsPosting[];
   readonly backlinks?: readonly PalaceCitationsPosting[];
+  readonly dangling?: readonly PalaceCitationsPosting[];
+  readonly next_cursor?: string;
+  readonly out_of_scope?: number;
   readonly visible_total?: number;
   readonly stats?: PalaceCitationsStats;
   readonly drift?: readonly PalaceCitationsDrift[];
@@ -269,6 +275,7 @@ export interface PalaceGraphPage {
   readonly observed_at: string;
   readonly derived_edges: readonly PalaceGraphEdge[];
   readonly derived_state: string;
+  readonly similarity_build?: PalaceSimilarityDegradation;
   readonly intent: string;
   readonly skipped_archived?: number;
 }
@@ -634,6 +641,18 @@ export interface PalaceSimilarityCoverageUnavailable {
   readonly cause: string;
 }
 
+export interface PalaceSimilarityDegradation {
+  readonly mode: string;
+  readonly cause: string;
+  readonly phase: string;
+  readonly operation_id: string;
+  readonly rows_done: number;
+  readonly rows_total: number;
+  readonly percent: number;
+  readonly elapsed_ms: number;
+  readonly answer: string;
+}
+
 export type PalaceSimilarityFreshness = 'current' | 'stamped';
 
 export interface PalaceSimilarityGeneration {
@@ -665,6 +684,7 @@ export interface PalaceSimilarityNeighborsReply {
   readonly cause?: string;
   readonly embedding_state?: string;
   readonly embedding_cause?: string;
+  readonly degradation?: PalaceSimilarityDegradation;
 }
 
 export interface PalaceSimilarityNeighborsRequest {
@@ -709,6 +729,7 @@ export interface PalaceSimilarityStatsReply {
   readonly entries: number;
   readonly approx_bytes: number;
   readonly rebuild_millis: number;
+  readonly degradation?: PalaceSimilarityDegradation;
 }
 
 export interface PalaceSimilarityStatsRequest {

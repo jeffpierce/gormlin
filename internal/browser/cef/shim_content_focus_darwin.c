@@ -5,10 +5,18 @@
 
 static cef_focus_handler_t* focus_handler;
 
+/* CEF hands each focus callback its own browser reference (focus_handler
+ * cpptoc); the handle lookup is its last use (gormlin_bugs:591). */
+static int focus_handle(cef_browser_t* browser) {
+  int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  browser->base.release(&browser->base);
+  return handle;
+}
+
 static int CEF_CALLBACK set_focus(cef_focus_handler_t* self,
     cef_browser_t* browser, cef_focus_source_t source) {
   (void)self; (void)source;
-  int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  int handle = focus_handle(browser);
   shim_mac_content_t* r = shim_mac_content_get(handle);
   /* Host events still address this renderer. Do not move AppKit's first
    * responder from a shell popup/composer merely because the agent clicks. */
@@ -18,7 +26,7 @@ static int CEF_CALLBACK set_focus(cef_focus_handler_t* self,
 static void CEF_CALLBACK take_focus(cef_focus_handler_t* self,
     cef_browser_t* browser, int next) {
   (void)self;
-  int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  int handle = focus_handle(browser);
   if (!shim_mac_content_is_handle(handle)) return;
   /* Key zero identifies CEF native traversal, not a synthesized F6 key.
    * Existing wire carries direction in the Shift modifier bit. */

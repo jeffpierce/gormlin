@@ -25,8 +25,12 @@ func (s *Store) refillOutbox(ctx context.Context) (int, error) {
 	return n, err
 }
 
-// refillStats counts what one recovery pass did, for the pass's completion line.
-type refillStats struct{ retained, examined, transcripts int }
+// refillStats counts what one recovery pass did, for the pass's completion line. finalParents and archived are
+// the results it left waiting on something other than time (RecoverJobResults).
+type refillStats struct {
+	retained, examined, transcripts, archived int
+	finalParents                              []seam.JobParent
+}
 
 // refillOutboxBounded examines at most bound retained jobs (every one when bound is 0) from the rotating
 // cursor. full reports that it stopped because the bounded queue was full.
@@ -89,6 +93,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 		if b.Delivery != nil && b.Delivery.State == seam.JobResultHeld && JobResultHoldIsFinal(b.Delivery.ReasonCode) {
 			// Retrying cannot change this outcome and would read the parent transcript each pass;
 			// it was logged with its cause when it was held and waits for review.
+			st.finalParents = append(st.finalParents, b.Delivery.Result.Parent)
 			s.log.Debug("job result not re-queued: its held outcome is final and not retried", "module", "jobs",
 				"job_id", r.JobID, "result_id", b.Delivery.ResultID, "reason", b.Delivery.ReasonCode)
 			continue
@@ -131,6 +136,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 					})
 				}
 				if parentArchived(err) {
+					st.archived++
 					notices = append(notices, func() {
 						s.log.Debug("job result waits: its parent conversation is archived", "module", "jobs", "job_id", r.JobTarget.JobID,
 							"conversation_id", parent, "effect", "result remains retained; delivered when the chat comes back from the archive")

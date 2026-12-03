@@ -23,6 +23,11 @@ func (s *SimilarityService) neighborsExplore(ctx context.Context, unit *diag.Uni
 	if err != nil {
 		return reply, err
 	}
+	if reply.Degradation != nil {
+		// The state is being built in the background: the typed degraded reply
+		// is the answer; no exploration scan or empty-list cause runs on it.
+		return reply, nil
+	}
 	lower := in.MinScore != 0 && in.MinScore < reply.Policy.Threshold
 	if !lower && !in.IncludeArchived {
 		s.explainEmpty(ctx, &reply, in.MemoryID)

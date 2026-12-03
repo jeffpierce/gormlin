@@ -122,17 +122,17 @@ func (s *IndexService) reconcileMissingOwnerLocked(database string, engine *snap
 	if runtimeFailure == "" {
 		runtimeFailure = "The previous index owner ended before this run settled."
 	}
-	candidate := cloneSnapshot(engine)
-	current := candidate.IndexRuns[run.RunID]
+	c := s.store.shareLocked("index_owner_loss", database, engine) // the run's fields change, not its targets
+	current := c.next.IndexRuns[run.RunID]
 	markIndexOwnerLost(&current)
 	if current.State == indexStateInterrupted {
 		current.LastError = runtimeFailure
 	}
 	current.CurrentMemoryID = 0
 	current.Revision++
-	candidate.IndexRuns[run.RunID] = current
-	s.store.engines[database] = candidate
-	if err := s.store.saveSnapshotLocked(database); err != nil {
+	c.indexRuns()[run.RunID] = current
+	s.store.engines[database] = c.next
+	if _, err := s.store.saveStateLocked(database, frameKindIndexRun, engine, stateTouch{}); err != nil {
 		delete(s.store.engines, database)
 		s.markUnresolvedDatabase(database)
 		s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "run_id", run.RunID, "database", database, "outcome", "owner_loss_reconcile_failed", "cause", "snapshot_save_failed")

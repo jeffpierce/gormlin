@@ -1,6 +1,13 @@
 [CmdletBinding()]
 param(
-    [string]$OutputPath = 'dist/gormlin.exe'
+    [string]$OutputPath = 'dist/gormlin.exe',
+
+    # Build with a frontend\node_modules linked from outside this checkout (a
+    # shared module cache): npm ci is skipped and the linked modules are used
+    # as they are. Without it the build refuses such a link (npm ci would
+    # delete the target's contents). A frontend directory linked outside the
+    # checkout is refused even with this switch.
+    [switch]$LinkedNodeModules
 )
 
 $ErrorActionPreference = 'Stop'
@@ -118,8 +125,25 @@ try {
         if (-not (Test-Path -LiteralPath $packageLock -PathType Leaf)) {
             throw "STEP frontend dependency check: package-lock.json is missing: $packageLock"
         }
-        Invoke-InDirectory -Path $frontendDir -Action {
-            Invoke-NativeStep -Step 'frontend npm ci' -FilePath 'npm' -Arguments @('ci')
+        . (Join-Path $PSScriptRoot 'build-nodemodules.ps1')
+        $modulesLink = Get-ExternalFrontendModulesLink -RepoRoot $repoRoot
+        if ($modulesLink -and $modulesLink.Frontend) {
+            # -LinkedNodeModules does not cover this: npm run build would also
+            # write generated wire types and dist into the other place.
+            Write-Host ("ERROR build.frontend.node_modules_guard: refusing the frontend build link={0} link_type={1} target={2} real_target={3} checkout={4} reason=`"{5}`" cause=`"npm ci and npm run build would delete and write files outside this checkout through the frontend link`" fix=`"remove the link (rmdir removes only the link) and build from a checkout whose frontend is its own directory`"" -f $modulesLink.Link, $modulesLink.LinkType, $modulesLink.Target, $modulesLink.RealTarget, $modulesLink.Checkout, $modulesLink.Reason)
+            throw "STEP frontend node_modules guard: $($modulesLink.Link) is linked outside this checkout or cannot be resolved ($($modulesLink.RealTarget)); npm ci was not run"
+        }
+        if ($modulesLink -and -not $LinkedNodeModules) {
+            Write-Host ("ERROR build.frontend.node_modules_guard: refusing npm ci link={0} link_type={1} target={2} real_target={3} checkout={4} reason=`"{5}`" cause=`"npm ci deletes the contents of node_modules through a junction or symbolic link, so it would delete files outside this checkout`" fix=`"remove the link (rmdir removes only the link) or pass -LinkedNodeModules to build with the linked modules and skip npm ci`"" -f $modulesLink.Link, $modulesLink.LinkType, $modulesLink.Target, $modulesLink.RealTarget, $modulesLink.Checkout, $modulesLink.Reason)
+            throw "STEP frontend node_modules guard: $($modulesLink.Link) is linked outside this checkout or cannot be resolved ($($modulesLink.RealTarget)); npm ci was not run"
+        }
+        if ($modulesLink) {
+            Write-Host ("INFO build.frontend.node_modules_guard: -LinkedNodeModules: skipping npm ci, building with the linked modules as they are link={0} link_type={1} real_target={2} checkout={3} reason=`"{4}`"" -f $modulesLink.Link, $modulesLink.LinkType, $modulesLink.RealTarget, $modulesLink.Checkout, $modulesLink.Reason)
+        }
+        else {
+            Invoke-InDirectory -Path $frontendDir -Action {
+                Invoke-NativeStep -Step 'frontend npm ci' -FilePath 'npm' -Arguments @('ci')
+            }
         }
         Invoke-InDirectory -Path $frontendDir -Action {
             Invoke-NativeStep -Step 'frontend npm run build' -FilePath 'npm' -Arguments @('run', 'build')

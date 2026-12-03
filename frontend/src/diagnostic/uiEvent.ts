@@ -35,12 +35,40 @@ function identity(event: UIEventInput): string {
   return JSON.stringify([event.level, event.event, event.cause ?? '', event.surface ?? '', event.operation_id ?? '', event.conversation_id ?? '', event.fields ?? {}]);
 }
 
+/**
+ * WARN/ERROR records wait here, the same record within 5 s counted as a repeat. The outbox holds at most OUTBOX_MAX
+ * distinct records: past that a new record is dropped and counted, and as soon as there is room again one WARN
+ * (ui.events_dropped, with the count) is queued, by the next flush or ahead of the next record, whichever comes first,
+ * so the queue never grows without bound and a drop is reported even if nothing else arrives.
+ */
+export const OUTBOX_MAX = 256;
+let droppedEvents = 0;
+function queueDropNote(now: number, room: number): void {
+  if (droppedEvents === 0 || outbox.length > OUTBOX_MAX - room) return;
+  const note = safeInput({ level: 'warn', event: 'ui.events_dropped', cause: 'ui_event_outbox_full', fields: { dropped: droppedEvents, outbox_max: OUTBOX_MAX } });
+  outbox.push({ input: note, key: identity(note), last: now, repeats: 1 }); droppedEvents = 0;
+}
+function enqueue(input: UIEventInput): void {
+  const now = Date.now();
+  const key = identity(input);
+  const previous = [...outbox].reverse().find((item) => item.key === key && now - item.last <= 5000);
+  if (previous) { previous.repeats += 1; previous.last = now; }
+  else if (outbox.length >= OUTBOX_MAX) droppedEvents += 1;
+  else {
+    queueDropNote(now, 2);
+    outbox.push({ input, key, last: now, repeats: 1 });
+  }
+  void flush();
+}
+
 function schedule(delay: number): void {
   if (timer !== undefined || owners.size === 0) return;
   timer = setTimeout(() => { timer = undefined; void flush(); }, delay);
 }
 
 async function flush(): Promise<void> {
+  // A drop is reported once the outbox has room for the note, without waiting for another record.
+  queueDropNote(Date.now(), 1);
   const send = activeSender;
   if (flushing || send === undefined || owners.size === 0 || outbox.length === 0) return;
   const item = outbox[0];
@@ -85,12 +113,7 @@ export function createUIEventReporter(send: SendEvent): { report(event: UIEventI
         void send(input).catch(() => undefined);
         return;
       }
-      const now = Date.now();
-      const key = identity(input);
-      const previous = [...outbox].reverse().find((item) => item.key === key && now - item.last <= 5000);
-      if (previous) { previous.repeats += 1; previous.last = now; }
-      else outbox.push({ input, key, last: now, repeats: 1 });
-      void flush();
+      enqueue(input);
     },
     dispose(): void {
       if (disposed) return;
@@ -116,12 +139,7 @@ export function reportActiveUIEvent(raw: UIEventInput): void {
     if (send !== undefined && owners.size > 0) void send(input).catch(() => undefined);
     return;
   }
-  const now = Date.now();
-  const key = identity(input);
-  const previous = [...outbox].reverse().find((item) => item.key === key && now - item.last <= 5000);
-  if (previous) { previous.repeats += 1; previous.last = now; }
-  else outbox.push({ input, key, last: now, repeats: 1 });
-  void flush();
+  enqueue(input);
 }
 
 /** Send an event whose acknowledged result controls durable caller state. */

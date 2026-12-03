@@ -33,6 +33,7 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 	parkID := job.op.policyParkID
 	var outcome seam.DispatchOutcome
 	parts := append([]seam.ContentBlock(nil), state.ResponseParts...)
+	summarySent := false // the parked summary request was admitted (its grant consumed), then the summary failed
 	for {
 		job.policyResume, err = a.waitForPolicyPark(ctx, job, parkID)
 		if err != nil {
@@ -49,6 +50,7 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 			toolCtx = tools.WithExecutionContext(toolCtx, execution)
 			if state.Summary != nil {
 				req, err = a.resumePolicySummary(toolCtx, job, job.provider.adapter, req, state)
+				summarySent = err != nil && job.policyResume == nil
 				if err == nil {
 					// This exact outer request was prepared by the completed
 					// summary; do not compact the same source again.
@@ -71,14 +73,18 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 		if job.policyResume == nil || ctx.Err() != nil || errors.Is(err, context.Canceled) || job.policySuspended {
 			break
 		}
-		if isRetiredSummaryView(err) || isUnqualifiedSummaryBudget(err) {
-			cause := retiredSummaryViewReason
-			if isUnqualifiedSummaryBudget(err) {
-				cause = unqualifiedSummaryBudgetReason
+		if heldSummarySettles(err) && state.Summary != nil {
+			// Nothing of the parked summary was sent (the grant is unused): throw
+			// it away; the turn compacts again from the conversation as it is now.
+			a.logParkedSummaryDiscarded(job, parkID, "resume", err)
+			state.Summary = nil
+			continue
+		}
+		if heldSummarySettles(err) {
+			if !isTypedError(err) { // a raw framing error settles as the typed context_summary_failed
+				err = contextPreparationFailure(err, job.usageAttemptIDs)
 			}
-			a.logWith(job.op.operationID, job.op.traceID).Info("message: held summary cannot resume", "receipt", true,
-				"park_id", parkID, "decision", "fail_held_turn", "cause", cause,
-				"effect", "the held turn fails with the typed error; the transcript is unchanged")
+			a.logHeldSummaryCannotResume(job, parkID, err)
 			break
 		}
 		if err = a.waitPolicyDependency(ctx, job, parkID, err, &lastCause); err != nil {
@@ -93,6 +99,9 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 		started := false
 		outcome.Started = &started
 	}
+	if summarySent && !isTypedError(err) && ctx.Err() == nil {
+		err = errors.Join(parkedSummarySentFailure(err, ctx), err) // keeps the raw cause for the receipts
+	}
 	timing.DispatchStartedAt = job.dispatchStartedAt
 	a.finishProviderDispatch(ctx, job, job.policyStream, job.provider.credential, outcome, parts, err, timing)
 }
@@ -106,7 +115,7 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 		return zero, err
 	}
 	canonical := state.Canonical
-	if state.Summary != nil && state.Outer != nil {
+	if state.Outer != nil {
 		canonical = *state.Outer
 	}
 	history, failure := a.loadDispatchHistory(ctx, &job.cmd, false, a.logWith(job.op.operationID, job.op.traceID))
@@ -173,11 +182,15 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 		appends: cloneHostPromptAppends(req.HostPromptAppends), relatedGoalContextAppended: state.RelatedGoalContextAppended}
 	appendRelatedGoalPrompt(job, &req)
 	if state.Summary == nil {
+		req.HostGoalControlHistory = a.replayGoalControlHistory(ctx, history, job.cmd)
+	}
+	if state.Outer == nil {
+		// A dispatch park: its exact prepared boundary is sent as is. A summary
+		// park without its summary leaves preparation to compact again.
 		prepared, restoreErr := restorePolicyRequest(state.Pending, req)
 		if restoreErr != nil {
 			return zero, restoreErr
 		}
-		req.HostGoalControlHistory = a.replayGoalControlHistory(ctx, history, job.cmd)
 		prepared.HostGoalControlHistory = req.HostGoalControlHistory
 		appendRelatedGoalPrompt(job, &prepared)
 		job.policyPendingRequest = &prepared

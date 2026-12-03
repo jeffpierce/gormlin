@@ -35,7 +35,7 @@ func (a *Authority) nextRequestHostBlocks(ctx context.Context, revision seam.Con
 	req.Keyframe = formatHarnessKeyframe(time.Now(), transcript, req.Binding, tier.Tier, "",
 		seam.ContextWindowMeasurement{Reason: "no_request_observed"})
 	text := a.automaticPalaceText(ctx, log, palaceTurn{configRevision: revision, workspaceRoot: selection.Path,
-		cmd: cmd, definition: definition, fresh: len(transcript.Entries) == 0 && (transcript.Recovery == nil || transcript.Recovery.Previous == nil)}, true)
+		cmd: cmd, definition: definition, fresh: palaceFirstTurn(transcript)}, true)
 	if text != "" {
 		req.Keyframe += "\n\n" + text
 	}

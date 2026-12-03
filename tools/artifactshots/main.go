@@ -112,6 +112,11 @@ func run(out, witness, legacyPath string) error {
 		return err
 	}
 	d.Cards = append(d.Cards, ink...)
+	attack, err := attackCards(ctx, handle)
+	if err != nil {
+		return err
+	}
+	d.Cards = append(d.Cards, attack...)
 	card, err := legacyCard(ctx, store, legacyPath, filepath.Join(witness, "teapot-mini.svg"))
 	if err != nil {
 		return err

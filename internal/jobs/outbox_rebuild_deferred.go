@@ -63,7 +63,14 @@ func (s *Store) RecoverOutbox(ctx context.Context) (OutboxRecovery, error) {
 	queued, unreadable, _, err := s.refillOutboxCounted(ctx, maxRebuildExamined, &st)
 	out := OutboxRecovery{Retained: st.retained, Examined: st.examined, Queued: queued, Unreadable: unreadable,
 		Transcripts: st.transcripts, Elapsed: time.Since(start)}
-	if queued > 0 {
+	if unreadable > 0 {
+		// The executor's catch-up skipped the rows this pass claimed: owe it the recovery retry, through the
+		// same queued-result signal, or a result whose parent read failed waits for an unrelated trigger.
+		s.queued.retry.Store(true)
+		s.log.Debug("job result recovery retry owed to the executor", "module", "jobs", "unreadable", unreadable,
+			"effect", "the next delivery read arms the executor's recovery retry")
+	}
+	if queued > 0 || unreadable > 0 {
 		s.resultQueued()
 	}
 	switch {

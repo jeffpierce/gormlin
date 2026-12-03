@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -28,11 +27,13 @@ type Store struct {
 	embedding             EmbeddingConfig
 	embeddingReader       func(context.Context) (EmbeddingConfig, error)
 	embeddingGate         chan struct{}
+	embeddingPool         embeddingPool // one keep-alive transport to the embedder (embedding_pool.go)
 	autoIndex             *IndexService
 	log                   *slog.Logger
 	// generations orders published projections in memory; receipts live in the snapshot. acquired: last view acquired (projection_diagnostics.go).
 	generations, acquired map[string]Generation
-	agentsWritten         agentsChangeHub // raised where an agents-database write commits (agents_changes.go)
+	unreadable            projectionUnreadable // per database: from a failed projection read until a good one (projection_unreadable.go)
+	agentsWritten         agentsChangeHub      // raised where an agents-database write commits (agents_changes.go)
 	// Crosslinks are catalog-owned and never move a database Generation digest.
 	crosslinks *crosslinkState
 	// labeler is the composition's optional writer-label resolver
@@ -47,6 +48,14 @@ type Store struct {
 	cite citationRetryState
 	// citeStop is closed by Close and stops the citation retry loop.
 	citeStop chan struct{}
+
+	// published records each engine's files and Generation token; reloadCause
+	// names why a dropped engine reloads (engine_published.go).
+	published   map[string]*publishedEngine
+	reloadCause map[string]string
+	lockWatch   storeLockWatch  // long store-lock holds (store_lock_watch.go)
+	ckpt        checkpointState // size-triggered and Close checkpoints (journal_checkpoint_offlock.go)
+	draft       *engineCOW      // the in-flight commit's copy, logged when it publishes (engine_cow.go); guarded by mu
 }
 
 func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store, error) {
@@ -67,6 +76,7 @@ func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store,
 	}
 	s := &Store{dir: filepath.Clean(dir), defaultDB: defaultDB, catalog: map[string]*DatabaseMeta{}, engines: map[string]*snapshotData{},
 		generations: map[string]Generation{}, crosslinks: newCrosslinkState(), log: log, citeStop: make(chan struct{})}
+	s.removeStaleTemps() // no checkpoint or journal write can exist before Open returns (store_open_stale_tmp.go)
 	if err := s.loadCatalog(filepath.Join(s.dir, "_gormlin-meta.gob")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("palace: decode catalog: %w", err)
 	}
@@ -187,7 +197,7 @@ func (s *Store) createLocked(name, description string) error {
 			return err
 		}
 		s.engines[name] = &snapshotData{Name: name, Memories: map[int64]*Memory{}, NextID: 1, OutEdges: map[int64][]*Edge{}, InEdges: map[int64][]*Edge{}, BrowserImports: map[string]browserAnswerImport{}, InstructionSnapshots: map[string]instructionSnapshot{}, EmbeddingReceipts: map[string]semanticEmbeddingReceipt{}, GraphReceipts: map[string]graphMutationReceipt{}}
-		if err := s.saveSnapshotLocked(name); err != nil {
+		if err := s.checkpointLocked(name, "create"); err != nil {
 			return err
 		}
 	}
@@ -196,18 +206,17 @@ func (s *Store) createLocked(name, description string) error {
 }
 
 func (s *Store) loadEngineLocked(name string) (*snapshotData, error) {
-	var engine *snapshotData
 	if engine := s.engines[name]; engine != nil {
 		return engine, nil
 	}
-	f, err := os.Open(filepath.Join(s.dir, name+".gob"))
+	files, err := statEngineFiles(s.dir, name)
 	if errors.Is(err, os.ErrNotExist) {
 		if _, walErr := os.Stat(journalPath(s.dir, name)); walErr == nil {
 			return nil, errors.New("palace: journal exists without its snapshot")
 		} else if !errors.Is(walErr, os.ErrNotExist) {
 			return nil, walErr
 		}
-		engine = &snapshotData{Name: name, Memories: map[int64]*Memory{}, NextID: 1, OutEdges: map[int64][]*Edge{}, InEdges: map[int64][]*Edge{}}
+		engine := &snapshotData{Name: name, Memories: map[int64]*Memory{}, NextID: 1, OutEdges: map[int64][]*Edge{}, InEdges: map[int64][]*Edge{}}
 		ensureSnapshotMaps(engine)
 		s.engines[name] = engine
 		return engine, nil
@@ -215,26 +224,20 @@ func (s *Store) loadEngineLocked(name string) (*snapshotData, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	raw, err := io.ReadAll(f)
+	p, err := s.loadPublishedLocked(name, files, "not_loaded", "")
 	if err != nil {
-		return nil, fmt.Errorf("palace: read database %q: %w", name, err)
+		return nil, fmt.Errorf("palace: load database %q: %w", name, err)
 	}
-	snap, err := decodeSnapshotBytes(raw)
-	if err != nil {
-		return nil, fmt.Errorf("palace: decode database %q: %w", name, err)
-	}
-	if snap.Name != "" && snap.Name != name {
-		return nil, fmt.Errorf("palace: database %q snapshot identity mismatch", name)
-	}
-	snap, err = replayJournalFromStoreLocked(s, name, snap, raw)
-	if err != nil {
-		return nil, err
-	}
-	s.engines[name] = snap
-	return snap, nil
+	return p.snap, nil
 }
-func (s *Store) saveSnapshotLocked(name string) error {
+
+// saveSnapshotLocked checkpoints name whole. Tests call it; product callers
+// name their trigger through checkpointLocked.
+func (s *Store) saveSnapshotLocked(name string) error { return s.checkpointLocked(name, "unnamed") }
+
+// checkpointLocked persists name's engine whole under the Store lock; trigger
+// names why in the checkpoint INFO (journal_diagnostics.go).
+func (s *Store) checkpointLocked(name, trigger string) error {
 	engine := s.engines[name]
 	if engine == nil {
 		return errors.New("palace: database is not loaded")
@@ -242,7 +245,7 @@ func (s *Store) saveSnapshotLocked(name string) error {
 	if err := s.ensureJournalLineageLocked(name, engine); err != nil {
 		return err
 	}
-	return s.checkpointJournalLocked(name, engine)
+	return s.checkpointJournalLocked(name, engine, trigger)
 }
 
 func (s *Store) Databases(_ context.Context) ([]seam.PalaceDatabase, string, error) {

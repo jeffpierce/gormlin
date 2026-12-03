@@ -39,7 +39,7 @@ func (a *cefBrowserHost) nativeRead(ctx context.Context, expected *seam.BrowserR
 			code, requestID = nativeError.Code, nativeError.RequestID
 		}
 	}
-	slog.InfoContext(ctx, "browser native read settled", "module", "browser", "receipt", true,
+	slog.Log(ctx, nativeReadLogLevel(ctx, err), "browser native read settled", "module", "browser", "receipt", true,
 		"operation_id", provenance.OperationID, "tool_call_id", provenance.ToolCallID,
 		"config_revision", provenance.ConfigRevision, "request_id", requestID,
 		"handle", handle,

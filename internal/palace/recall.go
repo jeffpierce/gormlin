@@ -117,9 +117,11 @@ type RecallAuthorityStage interface {
 }
 
 // RecallService implements seam.PalaceRecallService by composing this leaf's
-// pure stages over the projection seam. It holds no derived state between
-// calls: recall is FreshnessCurrent only, so there is nothing to stamp, nothing
-// to discard and nothing retained past a Generation.
+// pure stages over the projection seam. Recall is FreshnessCurrent only. The
+// one derived state it keeps between calls is the recall corpus per database
+// and selection, shared by whiffs and explicit recalls, keyed by the exact
+// Generation it was built from, replaced by a newer one and bounded in slots
+// and bytes (recall_corpus_shared.go, recall_corpus_budget.go).
 type RecallService struct {
 	source    ProjectionSource
 	embed     RecallQueryEmbedder
@@ -130,6 +132,11 @@ type RecallService struct {
 
 	embedFailing     diag.Transition // the failing episode from the first failed query embedding until one succeeds
 	cohortIncomplete diag.Transition // per database: from an incomplete embedding cohort until a complete one
+
+	corpora recallCorpusShared // retained corpora (whiff and explicit), latest Generation per database and selection
+	// deltaFloor replaces recallCorpusDeltaFloor when set (tests reach the
+	// rebuild fallbacks with small databases).
+	deltaFloor int
 }
 
 var _ seam.PalaceRecallService = (*RecallService)(nil)
@@ -151,10 +158,10 @@ func NewRecallService(source ProjectionSource, embed RecallQueryEmbedder, author
 // ProjectionName is the projection name assigned to this pipeline.
 func (s *RecallService) ProjectionName() string { return recallProjectionName }
 
-// Footprint reports honestly that nothing is retained: every artifact this
-// pipeline builds lives for the one call that built it.
+// Footprint reports what is retained for database: its recall corpora (whiff
+// and explicit), or empty.
 func (s *RecallService) Footprint(database string) ProjectionFootprint {
-	return ProjectionFootprint{ProjectionName: recallProjectionName, State: ProjectionEmpty}
+	return s.corpora.footprint(database)
 }
 
 // RecallSingle is the single-database call, scope database_local_single_call.
@@ -188,6 +195,7 @@ func (s *RecallService) RecallSingle(ctx context.Context, in seam.PalaceRecallSi
 		return seam.PalaceRecallPage{}, err
 	}
 	defer view.Release()
+	recordRecallView(unit, view)
 	page, err = s.singleOnView(ctx, op, unit, view, normalized, vector, profile)
 	if err == nil {
 		page.LimitAdjustment = recallLimitAdjustment(normalized)
@@ -231,6 +239,7 @@ func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallMany
 		return seam.PalaceRecallPage{}, err
 	}
 	defer views.Release()
+	recordRecallViews(unit, views)
 	page, err = s.manyOnViews(ctx, op, unit, views, databases, normalized, vector, profile)
 	if err == nil {
 		page.LimitAdjustment = recallLimitAdjustment(normalized)

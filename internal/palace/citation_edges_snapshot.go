@@ -22,7 +22,7 @@ import (
 func (s *Store) stageCitationSnapshotLocked(database string, prior, candidate *snapshotData, ids []int64, now time.Time, writer seam.WriterStamp) ([]citationStage, error) {
 	stages := make([]citationStage, 0, len(ids))
 	for _, id := range ids {
-		stage, _, err := s.stageCitationEdgesLocked(database, prior, candidate, id, now, writer)
+		stage, _, err := s.stageCitationEdgesLocked(database, prior, candidate, id, now, writer, nil) // candidate is a whole cloneSnapshot
 		if err != nil {
 			return nil, err
 		}

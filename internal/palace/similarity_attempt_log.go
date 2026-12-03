@@ -36,9 +36,13 @@ func (p *SimilarityProjection) attemptSettled(database string, generation Genera
 	if reuse {
 		operation = "projection_incremental"
 	}
+	_, buildNeeded := similarityNeedsBuild(err)
 	switch {
 	case err == nil:
 		p.catchUpRecovered(database, operation, started)
+	case buildNeeded:
+		p.diagnostic("debug", operation, database, generation, started, "full_build_needed", err.Error(), "stage", stage,
+			"effect", "the full build runs in the background (projection_build); this caller does not wait for it")
 	case similarityIsStale(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
 		p.diagnostic("debug", operation, database, generation, started, "superseded", err.Error(), "stage", stage,
 			"effect", "inputs moved or the caller left during the attempt; it is re-run against the newer state")

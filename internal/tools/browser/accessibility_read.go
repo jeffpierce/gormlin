@@ -3,76 +3,96 @@ package browser
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
-	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/browser/readsnap"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-type qualifiedAccessibility interface {
-	ReadAccessibility(context.Context, *seam.BrowserReadContext) (dom.AccessibilityRead, error)
+// SnapshotAccessibilityDOM reads Chromium's whole computed accessibility tree
+// once for a snapshot, naming the tab it read (the same owner as SnapshotDOM).
+type SnapshotAccessibilityDOM interface {
+	SnapshotOwner(ctx context.Context) (string, error)
+	ExtractAccessibility(ctx context.Context) (string, dom.AccessibilityExtraction, error)
 }
 
+const accessibilityKind = "read_accessibility_tree"
+
+// readAccessibilityTree serves the tree from the snapshot store, as readPage
+// serves page text: no cursor reads the whole tree once, a cursor pages it.
 func (f *Family) readAccessibilityTree(ctx context.Context, params map[string]any) (tools.ToolResult, error) {
-	const action = "read_accessibility_tree"
+	const action = accessibilityKind
 	started := time.Now()
-	reader, ok := f.DOM.(qualifiedAccessibility)
+	args, err := parseSnapshotArgs(params, "", true)
+	if err != nil {
+		return tools.ToolResult{}, newError(CodeUnknown, action, err.Error(), err)
+	}
+	if args.selector != "" {
+		// Chromium answers for the whole tree only (cef shim.h, getFullAXTree);
+		// refuse before reading it rather than after.
+		refusal := &dom.ExtractError{Code: dom.ExtractSelectorUnsupported, Kind: "accessibility", Stage: "request"}
+		slog.InfoContext(ctx, "browser read refused", "module", FamilyModule, "action", action, "code", refusal.Code,
+			"operation_id", tools.ExecutionContextFrom(ctx).OperationID, "tool_call_id", tools.ExecutionContextFrom(ctx).ToolCallID)
+		return tools.ToolResult{}, newError(CodeSelectorUnsupported, action, refusal.Error()+"; read without a selector, or use read_page with the selector", refusal)
+	}
+	reader, ok := f.DOM.(SnapshotAccessibilityDOM)
 	if !ok {
 		return tools.ToolResult{}, newError(CodeUnknown, action, "computed accessibility reader is unavailable", nil)
 	}
-	result, err := reader.ReadAccessibility(ctx, nil)
-	if err != nil {
-		code := readErrorCode(err)
-		observed, limit := readErrorSize(err)
-		// The shape cause is structural (JSON offset, field, type), never page
-		// text; other causes may carry evaluator output and stay out.
-		cause := dom.AccessibilityShapeCause(err)
-		provenance := tools.ExecutionContextFrom(ctx)
-		slog.WarnContext(ctx, "browser accessibility read failed", "module", FamilyModule,
-			"action", action, "read_error_code", code, "error", cause, "operation_id", provenance.OperationID,
-			"tool_call_id", provenance.ToolCallID, "observed_bytes", observed, "limit_bytes", limit,
-			"elapsed_ms", time.Since(started).Milliseconds())
-		message := "accessibility tree read failed: " + code
-		switch {
-		case code == "result_too_large" && observed > 0 && limit > 0:
-			message = fmt.Sprintf("accessibility tree read failed: result_too_large (this page's computed tree is %.1f MB, over the %d MB read limit); use read_page or a screenshot for this page",
-				float64(observed)/(1024*1024), limit/(1024*1024))
-		case cause != "":
-			message += " (" + cause + ")"
+	store := f.snapshotStore()
+	if args.cursor != "" {
+		owner, err := reader.SnapshotOwner(ctx)
+		if err != nil {
+			return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "owner", err)
 		}
-		return tools.ToolResult{}, newError(CodeUnknown, action, message, err)
+		page, err := store.Page(readsnap.PageRequest{Owner: owner, Kind: accessibilityKind, Cursor: args.cursor, Limit: args.limit})
+		if err != nil {
+			return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "cursor", err)
+		}
+		logPageServed(ctx, action, owner, page, false, started)
+		return f.pageResult(ctx, pagePayload(action, "", "nodes", page, false))
 	}
-	if !result.Context.Valid() || result.ObservedAt == "" || result.Nodes == nil || result.TabID == "" {
-		slog.WarnContext(ctx, "browser accessibility read lacks native context metadata", "module", FamilyModule,
-			"effect", "the read was returned to the agent anyway", "action", action,
-			"context_valid", result.Context.Valid(), "observed_at_empty", result.ObservedAt == "",
-			"nodes_nil", result.Nodes == nil, "tab_id_empty", result.TabID == "")
+	var (
+		owner   string
+		tree    dom.AccessibilityExtraction
+		page    readsnap.Page
+		rereads int
+	)
+	for {
+		epoch := store.Epoch() // before the read: see readPage
+		owner, tree, err = reader.ExtractAccessibility(ctx)
+		if err != nil {
+			return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "extract", err)
+		}
+		items, err := encodeItems(tree.Nodes)
+		if err != nil {
+			return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "encode", err)
+		}
+		page, err = store.PutItems(readsnap.PutRequest{Owner: owner, Kind: accessibilityKind, FromEnd: args.fromEnd,
+			Limit: args.limit, Epoch: epoch, Meta: readsnap.Meta{URL: tree.URL, Title: tree.Title,
+				Walk: readsnap.WalkStats{VisitedNodes: tree.NodeCount, WalkMs: tree.ParseMS}}}, items)
+		if err == nil {
+			break
+		}
+		again, refusal := rereadAfterInvalidation(ctx, action, accessibilityKind, owner, err, &rereads)
+		if refusal != nil {
+			return tools.ToolResult{}, refusal
+		}
+		if !again {
+			return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "store", err)
+		}
 	}
-	payload := map[string]any{
-		"action": action, "nodes": result.Nodes, "url": result.URL, "title": result.Title,
-		"truncated": result.Truncated, "truncated_by": result.TruncatedBy,
-		"source_node_count": result.NodeCount, "node_limit": result.NodeLimit,
-	}
-	if result.ClippedTextNodes > 0 {
-		payload["clipped_text_nodes"] = result.ClippedTextNodes
-		payload["node_text_limit_chars"] = dom.AccessibilityNodeTextLimit
-	}
-	if note := f.notePageRead(ctx, action, result.Context, result.URL); note != "" {
+	payload := pagePayload(action, "", "nodes", page, true)
+	payload["source_node_count"] = tree.NodeCount
+	if note := f.notePageRead(ctx, action, tree.Context, tree.URL); note != "" {
 		payload["page_changed"] = note
 	}
-	logReadMetadata(ctx, action, "cef-devtools-accessibility", started, result.Context, result.ObservedAt, result.TabID,
-		result.TargetID, result.Generation, result.Revision, result.StartRevision, result.DocumentRevision,
-		"nodes", len(result.Nodes), "truncated", result.Truncated, "node_bytes", result.NodeBytes,
-		"node_byte_budget", result.NodeByteBudget, "clipped_text_nodes", result.ClippedTextNodes,
-		"read_consistency", "same_native_context_and_observed_document_revision_before_after_async_tree")
-	output, err := tools.JSONResult(payload)
-	if err != nil {
-		return tools.ToolResult{}, err
-	}
-	return frameToolResult(ctx, NewWebContentSecurity("browser."+action), output)
+	logPageServed(ctx, action, owner, page, true, started, "browser_id", tree.Context.BrowserID,
+		"context_id", tree.Context.ContextID, "raw_bytes", tree.RawBytes, "content_bytes", tree.ContentBytes,
+		"rereads", rereads)
+	return f.pageResult(ctx, payload)
 }
 
 // readErrorSize names the refused size and the cap it exceeded when the native

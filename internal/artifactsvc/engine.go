@@ -138,8 +138,12 @@ func (e *engine) run(key, engineName string, fl *flight, fn func(context.Context
 	}
 	fl.res, fl.err = res, err
 	e.mu.Unlock()
-	close(fl.done)
+	// The outage record is updated before any waiter wakes, so a caller that
+	// returns from do sees its outcome counted (and its WARN or recovery
+	// logged); closing first let a test count logs before note ran (CI run
+	// 46845880429, and 2/200 locally on 61309bc1d).
 	e.outages.note(engineName, err)
+	close(fl.done)
 }
 
 func (e *engine) execute(key, engineName string, fn func(context.Context) (result, error)) (result, error) {

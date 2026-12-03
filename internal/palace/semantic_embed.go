@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -58,26 +59,26 @@ var embeddingCommitLockWaited = func(context.Context) {}
 // was saved again before the vector could be stored; an operator embed then
 // tries again with the newest version, up to operatorEmbedAttempts.
 func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, workerRevision string, writer seam.WriterStamp, last bool) (seam.PalaceEmbedReceipt, bool, error) {
-	s.mu.Lock()
+	read := s.lockFor("embed_read", in.Database)
 	engine, err := s.readExistingEngineLocked(in.Database)
 	if err != nil {
-		s.mu.Unlock()
+		read.unlock()
 		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	memory := engine.Memories[in.MemoryID]
 	if memory == nil {
-		s.mu.Unlock()
+		read.unlock()
 		// The typed not-found error carries memory_missing to the caller; a bad id
 		// is the caller's to act on, so no log line (gormlin:284, jeff:167).
 		return seam.PalaceEmbedReceipt{}, false, memoryNotFoundWithCause(in.Database, in.MemoryID, "memory_missing")
 	}
 	sourceUpdatedAt := memory.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	if workerRevision != "" && sourceUpdatedAt != workerRevision {
-		s.mu.Unlock()
+		read.unlock()
 		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The worker target changed before embedding began.", "updated_at_mismatch")
 	}
 	subject, content := memory.Subject, memory.Content
-	s.mu.Unlock()
+	read.unlock()
 
 	input := content
 	if subject != "" {
@@ -98,9 +99,9 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	// waits for the Store lock; the commit checks the caller again under it.
 	embeddingCommitLockWaited(ctx)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	engine, err = s.readExistingEngineLocked(in.Database)
+	hold := s.lockFor("embed_commit", in.Database)
+	defer hold.unlock()
+	engine, source, err := s.readEngineLocked(in.Database)
 	if err != nil {
 		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetrySafeAfterBackoff, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
@@ -144,32 +145,122 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 		}
 		return skip, true, nil
 	}
-	candidate := cloneSnapshot(engine)
+	c := s.shareLocked("embed_commit", in.Database, engine)
+	candidate := c.next
 	updated := detached(*candidate.Memories[in.MemoryID])
 	replacedVector := len(updated.Vector) > 0
 	updated.Vector = append([]float32(nil), vector...)
 	updated.EmbedModel = profile.Model
 	updated.EmbedModelVersion = embeddingInputScheme
 	updated.EmbedModelDigest = profile.ModelDigest
-	candidate.Memories[in.MemoryID] = &updated
+	c.memories()[in.MemoryID] = &updated
+	touch := stateTouch{command: in.CommandID, memories: []int64{in.MemoryID}}
 	if job, ok := candidate.AutoEmbeds[in.MemoryID]; ok && job.UpdatedAt == sourceUpdatedAt {
 		job.State, job.Cause = "indexed", ""
-		candidate.AutoEmbeds[in.MemoryID] = job
+		c.autoEmbeds()[in.MemoryID] = job
+		touch.autoEmbeds = []int64{in.MemoryID}
 	}
 	savedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	sum := sha256.Sum256([]byte(input))
 	receipt := semanticEmbeddingReceipt{CommandID: in.CommandID, Database: in.Database, MemoryID: in.MemoryID,
 		SourceUpdatedAt: sourceUpdatedAt, InputSHA256: hex.EncodeToString(sum[:]), InputBytes: len([]byte(input)), Profile: profile, SavedAt: savedAt, Writer: stampPtr(writer)}
-	candidate.EmbeddingReceipts[receiptKeyFor(receipt.Writer, in.CommandID)] = receipt
-	learnFirstProfileInCommit(ctx, candidate, in, profile)
+	slotChoice := s.chooseReceiptSlot(c.receipts(), embeddingReceiptKey(receipt.Writer, in.CommandID, profile.Model), receipt)
+	receiptKey := slotChoice.slot
+	c.receipts()[receiptKey] = receipt
+	touch.receipts = []string{receiptKey}
+	learnFirstProfileInCommit(ctx, c, in, profile)
 	s.engines[in.Database] = candidate
-	if err := s.saveSnapshotLocked(in.Database); err != nil {
+	commit, err := s.saveStateLocked(in.Database, frameKindEmbed, engine, touch)
+	if err != nil {
 		delete(s.engines, in.Database)
-		s.semanticDiagnostic("error", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "outcome", "failed", "cause", "snapshot_save_failed")
+		s.semanticDiagnostic("error", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "stored_key", receiptKey, "engine_source", source, "lock_hold_ms", hold.heldMS(), "outcome", "failed", "cause", "snapshot_save_failed", "error", err.Error())
 		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The embedding could not be persisted.", "snapshot_save_failed")
 	}
-	s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "replaced_updated_at", currentUpdatedAt, "replaced_vector", replacedVector, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "dimensions", profile.Dimensions, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "outcome", "applied")
+	s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "replaced_updated_at", currentUpdatedAt, "replaced_vector", replacedVector, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "dimensions", profile.Dimensions, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "engine_source", source, "lock_hold_ms", hold.heldMS(), "persisted", commit.persisted, "wal_sequence", commit.sequence, "outcome", "applied")
+	// The slot lines say the receipt was replaced or stored; only a durable frame makes that true.
+	s.logReceiptSlotChoice(slotChoice)
 	return semanticReceiptWire(receipt), false, nil
+}
+
+// embeddingReceiptKey keys an embedding receipt by writer, command_id and the
+// canonical embedding model (canonicalEmbeddingModel, so "m" and "m:latest" share
+// a key): an embed of one command_id under another model adds a receipt and
+// never replaces the first model's, which the cohort pin may be standing on
+// (receipt_retention.go); the same command re-run under the same model still
+// replaces its own. The model is length prefixed ahead of receiptKeyFor's key
+// (the only (writer, command_id) encoder), so no two triples encode alike.
+// Nothing parses a key: receipts written before this (bare command ids, "w1:"
+// keys) stay valid and are only read through the map's values.
+func embeddingReceiptKey(writer *seam.WriterStamp, commandID, model string) string {
+	model = canonicalEmbeddingModel(model)
+	return "e1:" + strconv.Itoa(len(model)) + ":" + model + ":" + receiptKeyFor(writer, commandID)
+}
+
+// receiptCollisionSuffix joins a receipt key to its disambiguation counter.
+const receiptCollisionSuffix = "#model-collision:"
+
+// chooseReceiptSlot decides the key the new embedding receipt is written
+// under, and logs nothing: the DEBUG lines about the choice are printed by the
+// caller, once the receipt is durably saved (logReceiptSlotChoice).
+//
+// Key strings alias: a legacy receipt is keyed by a bare command_id (any
+// string), and a disambiguated key is itself the ordinary key of another
+// command_id that ends in "#model-collision:N". So the write decides by the
+// receipt in the slot, never by the key's spelling: it lands only in a slot that
+// holds the SAME logical receipt (otherReceiptReason == "": writer, command id,
+// canonical model) or, only when no slot of the chain (key, then
+// key+"#model-collision:N" for N >= 1) holds it, in the chain's first empty slot.
+// The chain is not contiguous: a trimming checkpoint (receipt_retention.go)
+// drops receipts anywhere in it, and the own slot left can sit at an N above
+// len(receipts), so the own slot is found by one pass over the map
+// (ownReceiptSlots), never by a probe that stops at a hole (k_review3). With
+// several own copies (written by c47181f4c) the lowest N is replaced. The slot
+// depends only on the map's contents, so it is deterministic. The caller
+// records the returned key in the state frame's touch list.
+//
+// Cost, under the Store lock on every embed: the pass is O(len(receipts)) with
+// a prefix compare per key, the same order as the maps.Clone this commit's
+// c.receipts() already made of the map (engine_cow.go ownMap). len(receipts) is
+// at most each model's pinned receipt plus receiptDebugTail (64) after a
+// checkpoint trim (receipt_retention.go), plus one per embed since; a
+// wal_size checkpoint trims once the journal passes max(16 MiB, snapshot/4)
+// (checkpointWALLimit, journal_checkpoint_offlock.go), and an abandoned or
+// failed trim leaves the receipts to the next checkpoint. The keys of other own
+// copies are collected, and later sorted, only when palace DEBUG is on
+// (palaceDebugEnabled: boot's diag handler answers Enabled true for every module).
+//
+// Termination: the pass ranges over a finite map once; firstFreeReceiptSlot
+// returns by n == len(receipts) (see there).
+func (s *Store) chooseReceiptSlot(receipts map[string]semanticEmbeddingReceipt, key string, next semanticEmbeddingReceipt) receiptSlotChoice {
+	debug := s != nil && palaceDebugEnabled(context.Background(), s.log)
+	own := ownReceiptSlots(receipts, key, next, debug)
+	free, freeN := firstFreeReceiptSlot(receipts, key)
+	slot := free
+	if own.slot != "" {
+		slot = own.slot
+	}
+	choice := receiptSlotChoice{slot: slot, key: key, own: own, free: free, freeN: freeN, next: next}
+	if existing, taken := receipts[key]; taken {
+		choice.refused, choice.holder = otherReceiptReason(existing, next), existing
+	}
+	return choice
+}
+
+// otherReceiptReason says why existing is not the same logical receipt as next
+// ("" when it is): another canonical model, another writer identity (the
+// principal receiptKeyFor encodes; a nil writer is legacy and matches only
+// legacy), or another command id.
+func otherReceiptReason(existing, next semanticEmbeddingReceipt) string {
+	switch {
+	case canonicalEmbeddingModel(existing.Profile.Model) != canonicalEmbeddingModel(next.Profile.Model):
+		return "other_model"
+	case (existing.Writer == nil) != (next.Writer == nil),
+		existing.Writer != nil && receiptPrincipal(*existing.Writer) != receiptPrincipal(*next.Writer):
+		return "other_writer"
+	case existing.CommandID != next.CommandID:
+		return "other_command"
+	}
+	return ""
 }
 
 var _ seam.PalaceSemanticService = (*Store)(nil)

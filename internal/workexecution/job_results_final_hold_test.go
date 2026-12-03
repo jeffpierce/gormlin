@@ -58,8 +58,8 @@ func TestClaimedJobResultIsHeldForReviewWithoutRedelivery(t *testing.T) {
 	e := &Executor{jobResults: outbox, jobPublisher: claimedPublisher{err: uncertainWake(), calls: &publishCalls}, log: slog.New(slog.NewTextHandler(&logs, nil))}
 	e.wake.init()
 
-	if held := e.deliverJobResults(context.Background(), 1); !held {
-		t.Fatal("active parent status did not keep lifecycle checks armed")
+	if held := e.deliverJobResults(context.Background(), 1); held {
+		t.Fatal("a final hold with an active parent armed a retry; nothing time can change is owed")
 	}
 	if publishCalls != 1 {
 		t.Fatalf("initial publish calls = %d, want 1", publishCalls)

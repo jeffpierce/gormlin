@@ -30,7 +30,12 @@ if [ ! -d "$framework" ]; then
 fi
 
 printf 'Building frontend assets\n'
-(cd frontend && npm ci && npm run build)
+. "$repo_root/tools/build-nodemodules-guard.sh"
+frontend_modules_guard "$repo_root"
+if [ "$frontend_npm_ci" = run ]; then
+    (cd frontend && npm ci)
+fi
+(cd frontend && npm run build)
 assets="$repo_root/internal/assets/dist"
 mkdir -p "$assets"
 rsync -a --delete --exclude PLACEHOLDER.txt frontend/dist/ "$assets/"

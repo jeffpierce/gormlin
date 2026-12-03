@@ -10,8 +10,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// gatedProjectionSource pauses the first request after its real Store view has
-// been consumed and its projection published, but before ensureCurrent returns.
+// gatedProjectionSource pauses the first request as it releases its real Store
+// view, before the enclosing admission gate is released.
 type gatedProjectionSource struct {
 	ProjectionSource
 	entered chan struct{}
@@ -57,36 +57,40 @@ type gatedViewSet struct {
 
 func (v gatedViewSet) Release() { v.ViewSet.Release(); close(v.entered); <-v.resume }
 
-func TestCitationRequestKeepsItsOwnScopeAcrossConcurrentPublish(t *testing.T) {
+func TestCitationDisjointReadsKeepTheirOwnScopes(t *testing.T) {
 	ctx, store, _ := crosslinkReadFixture(t)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	source := &gatedProjectionSource{ProjectionSource: store, entered: make(chan struct{}), resume: make(chan struct{})}
-	p := newCitationProjection(source, slog.Default())
-	first := make(chan citationRequestView, 1)
-	firstErr := make(chan error, 1)
-	go func() { v, err := p.ensureCurrent(ctx, []string{"prime"}); first <- v; firstErr <- err }()
+	defer close(source.resume)
+	service := NewCitationsService(source, nil)
+	type result struct {
+		reply seam.PalaceCitationsReply
+		err   error
+	}
+	first := make(chan result, 1)
+	go func() {
+		page, err := service.QueryCitations(ctx, seam.PalaceCitationsQuery{Action: "stats", Databases: []string{"prime"}})
+		first <- result{page, err}
+	}()
 	select {
 	case <-source.entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("narrow citation build did not pause")
+	case <-ctx.Done():
+		t.Fatal("first citation read did not pause")
 	}
-	wide, err := p.ensureCurrent(ctx, []string{"vault"})
-	if err != nil {
-		t.Fatal(err)
+	disjoint, err := service.QueryCitations(ctx, seam.PalaceCitationsQuery{Action: "stats", Databases: []string{"vault"}})
+	if err != nil || !sameScope(disjoint.Scope, []string{"vault"}) {
+		t.Fatalf("disjoint read = %+v, %v", disjoint, err)
 	}
-	defer wide.release()
-	close(source.resume)
+	// The disjoint request finished without waiting for or replacing prime.
+	source.resume <- struct{}{}
 	select {
-	case err := <-firstErr:
-		if err != nil {
-			t.Fatal(err)
+	case narrow := <-first:
+		if narrow.err != nil || !sameScope(narrow.reply.Scope, []string{"prime"}) {
+			t.Fatalf("first read = %+v, %v", narrow.reply, narrow.err)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("narrow citation request did not resume")
-	}
-	narrow := <-first
-	defer narrow.release()
-	if !sameScope(narrow.scope, []string{"prime"}) || !sameScope(wide.scope, []string{"vault"}) {
-		t.Fatalf("citation scopes crossed requests: narrow=%v wide=%v", narrow.scope, wide.scope)
+	case <-ctx.Done():
+		t.Fatal("first citation read did not resume")
 	}
 }
 

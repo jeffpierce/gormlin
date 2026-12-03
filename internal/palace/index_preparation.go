@@ -82,10 +82,10 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, true, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The preparing index run ID is already in use.", "preparation_run_conflict")
 	}
-	candidate := cloneSnapshot(engine)
-	candidate.IndexRuns[run.RunID] = run
-	s.store.engines[in.Database] = candidate
-	err = s.store.saveSnapshotLocked(in.Database)
+	c := s.store.shareLocked("index_prepare_stop", in.Database, engine) // a new run: only the run map is copied
+	c.indexRuns()[run.RunID] = run
+	s.store.engines[in.Database] = c.next
+	_, err = s.store.saveStateLocked(in.Database, frameKindIndexRun, engine, stateTouch{command: in.CommandID})
 	if err != nil {
 		delete(s.store.engines, in.Database)
 	}
@@ -119,11 +119,11 @@ func (s *IndexService) settlePreparationOnRelease(database, runID string) {
 	if err == nil {
 		run, ok := engine.IndexRuns[runID]
 		if ok && run.PreparationOnly && run.State == indexStateStopping {
-			candidate := cloneSnapshot(engine)
+			c := s.store.shareLocked("index_prepare_settle", database, engine) // the run's fields change, not its targets
 			run.State, run.Revision, run.UpdatedAt = indexStateStopped, run.Revision+1, indexNow()
-			candidate.IndexRuns[runID] = run
-			s.store.engines[database] = candidate
-			if err = s.store.saveSnapshotLocked(database); err != nil {
+			c.indexRuns()[runID] = run
+			s.store.engines[database] = c.next
+			if _, err = s.store.saveStateLocked(database, frameKindIndexRun, engine, stateTouch{}); err != nil {
 				delete(s.store.engines, database)
 			}
 		}

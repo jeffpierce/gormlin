@@ -50,8 +50,8 @@
 //     superseded or duplicate record must be settled while the cohort
 //     that explains it is still intact.
 //
-//  6. PACK (whiff_token_pack.go). Last, always, and the only place WhiffMaxHits
-//     is enforced. Truncation is announced.
+//  6. PACK (whiff_token_pack.go). Last, always, under the run's hit cap
+//     (whiff_hit_budget.go chose what fits it). Truncation is announced.
 //
 // ★ FAIL CLOSED, AND EXPLICABLE. Evaluation stops at a candidate's first
 // suppression — later gates did not run and are not represented as if they had,
@@ -131,7 +131,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	segmentation := segmenter.Segment(ctx, prompt)
 	report.observeStage(whiffStageSegmentation, time.Since(segmentStarted))
 	observation.PromptSegments = len(segmentation.Segments)
-	report.segmentedAt = time.Since(report.started)
+	report.mark(&report.segmentedAt, &report.reached.segmented)
 	if whiffCancelled(ctx, &observation, report) {
 		return observation
 	}
@@ -183,8 +183,9 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	// run's Views and every query vector are prepared once, then each segment
 	// is retrieved and ruled on in turn until the segments end or the caller
 	// cancels.
+	run.weights = whiffSegmentWeights(queries)
 	p.prepare(run, queries, anchorBatch)
-	report.preparedAt = time.Since(report.started)
+	report.mark(&report.preparedAt, &report.reached.prepared)
 	survivors := make([]WhiffCandidate, 0, WhiffMaxHits)
 	admitted := make(map[whiffCandidateKey]struct{}, WhiffMaxHits)
 	for _, segment := range queries {
@@ -239,18 +240,33 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 		return observation
 	}
 
-	// STEP 6 — the pack, last, and the only enforcer of WhiffMaxHits.
+	// STEP 6 — the pack, last, and the only enforcer of the run's hit cap
+	// (whiff_hit_budget.go decides the cap and what fits it).
 	//
 	// The receipts and the rendering come from two fresh instances of the same
 	// landed stage over the same slice in the same order, so they cannot
 	// disagree: NewWhiffPackStage is a per-stream counter with no other state.
 	// Deriving one from the other would mean a third implementation of the quota
 	// rule, which is exactly what the pack leaf exists to prevent.
-	pack := NewWhiffPackStage()
+	// Ranked once across every segment and database, cited neighbours pulled
+	// in, caller-habituated and over-budget secondary hits dropped
+	// (whiff_pipeline_finalize.go).
+	run.settleDatabases()
+	report.mark(&report.finalizeAt, &report.reached.finalized)
+	survivors = p.finalize(run, survivors)
+	limit := run.budget.hits.MaxHits
+	pack := &WhiffPackStage{limit: limit}
 	for i := range survivors {
 		run.record(pack.Evaluate(&survivors[i]))
 	}
-	observation.Payload = packWhiffPayload(survivors)
+	observation.Payload = packWhiffPayloadLimit(survivors, limit)
+	// What the hit budget cut is announced as truncation, like the pack's own.
+	if cut := run.budget.hits.DroppedOverQuota + run.budget.hits.DroppedExtraBudget + run.budget.hits.DroppedPullInBudget; cut > 0 {
+		observation.Payload.Truncated = true
+		observation.Payload.TruncatedCount += cut
+	}
+	p.recordWhiffBudget(unit, run, &observation)
 	observation.Decisions = run.appendCandidateDecisions(observation.Decisions)
+	observation.StageMillis = whiffStageMillis(report)
 	return observation
 }

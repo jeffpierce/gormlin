@@ -81,3 +81,6 @@ packages/
 
 # Retired code moved aside instead of deleted (never-delete rule); kept on disk, not shipped.
 /_retired/
+
+# Whiff eval labeled cases quote Jeff's prompts and memories: local only (jeff:222). tools/whiffeval reads them from -cases, by default %LOCALAPPDATA%\gormlin\whiffeval\cases.json.
+/tools/whiffeval/cases.json

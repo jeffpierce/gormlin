@@ -55,6 +55,7 @@ func (p *WhiffPipeline) segmentationOutage(ctx context.Context, report *whiffRep
 	if err != nil {
 		attrs = append(attrs, embedErrorAttrs(err)...)
 	}
+	attrs = append(attrs, outageDiscoveryAttrs(ctx, err)...)
 	owner.embedFailing.Fail(owner.log, slog.LevelWarn, "embed", "", "recall_degraded", attrs...)
 	report.owned["segmentation_degraded"] = true
 }

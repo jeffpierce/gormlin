@@ -7,12 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync/atomic"
 )
 
-func journalPath(dir, database string) string { return filepath.Join(dir, database+".gob.wal") }
+func journalPath(dir, database string) string { return filepath.Join(dir, database+journalFileSuffix) }
 
 func rejectOrphanJournal(dir, database string) error {
 	if _, err := os.Lstat(journalPath(dir, database)); err == nil {
@@ -49,13 +53,17 @@ func (s *Store) ensureJournalLineageLocked(database string, engine *snapshotData
 // reloads snapshot and journal from disk through the same replay used at open:
 // a frame that landed is applied, a torn tail is truncated, and the database
 // stays writable. The caller still returns its own error, so the one write that
-// hit the ambiguity is reported with its cause; nothing is latched.
-func (s *Store) markJournalUncertain(database string) {
-	delete(s.engines, database)
+// hit the ambiguity is reported with its cause; nothing is latched. cause is
+// that error, carried onto this WARN too (walframes_review FOUND a).
+func (s *Store) markJournalUncertain(database string, cause error) {
+	s.forgetEngineLocked(database, "journal_uncertain")
 	s.databaseWritten(database)
 	if s.log != nil {
-		s.log.Warn("palace journal outcome uncertain; engine dropped and reloaded from disk on next access",
-			"module", "palace.journal", "database", database)
+		attrs := []any{"module", "palace.journal", "database", database}
+		if cause != nil {
+			attrs = append(attrs, "cause", cause.Error())
+		}
+		s.log.Warn("palace journal outcome uncertain; engine dropped and reloaded from disk on next access", attrs...)
 	}
 }
 
@@ -75,11 +83,12 @@ func (s *Store) ensureJournalReadyLocked(database string, engine *snapshotData) 
 			return nil, journalHeader{}, decodeErr
 		}
 		if diskSnapshot.AppliedWALSequence != engine.AppliedWALSequence {
-			s.markJournalUncertain(database)
-			return nil, journalHeader{}, errors.New("palace: journal missing behind loaded snapshot; reopen required")
+			err := errors.New("palace: journal missing behind loaded snapshot; reopen required")
+			s.markJournalUncertain(database, err)
+			return nil, journalHeader{}, err
 		}
 		if engine.AppliedWALSequence == 0 && s.engines[database] == engine {
-			if err := s.writeSnapshotBytesLocked(database, engine); err != nil {
+			if _, err := s.writeSnapshotBytesLocked(database, engine); err != nil {
 				return nil, journalHeader{}, err
 			}
 			snapshotRaw, readErr = os.ReadFile(filepath.Join(s.dir, database+".gob"))
@@ -94,7 +103,7 @@ func (s *Store) ensureJournalReadyLocked(database string, engine *snapshotData) 
 			return nil, h, err
 		}
 		if err := atomicWriteSync(walPath, raw); err != nil {
-			s.markJournalUncertain(database)
+			s.markJournalUncertain(database, err)
 			return nil, h, err
 		}
 		return raw, h, nil
@@ -113,6 +122,17 @@ func (s *Store) ensureJournalReadyLocked(database string, engine *snapshotData) 
 }
 
 func (s *Store) appendMemoryJournalLocked(database string, engine, candidate *snapshotData, frame journalFrame) error {
+	if p := s.appendablePublishedLocked(database, engine); p != nil {
+		return s.appendPublishedJournalLocked(database, p, candidate, frame)
+	}
+	if engine.PersistenceLineageID == "" {
+		// A legacy journal-less database gets its lineage on its first
+		// append. The lineage goes on a copy: the published engine is never
+		// written, and the copy stands in for it until the append publishes.
+		lineaged := *engine
+		engine = &lineaged
+		s.engines[database] = engine
+	}
 	raw, header, err := s.ensureJournalReadyLocked(database, engine)
 	if err != nil {
 		return err
@@ -140,8 +160,9 @@ func (s *Store) appendMemoryJournalLocked(database string, engine, candidate *sn
 		raw = raw[:validEnd]
 	}
 	if highest != engine.AppliedWALSequence || (len(frames) == 0 && header.BaseSequence != highest) {
-		s.markJournalUncertain(database)
-		return errors.New("palace: journal sequence differs from loaded state; reopen required")
+		err := errors.New("palace: journal sequence differs from loaded state; reopen required")
+		s.markJournalUncertain(database, err)
+		return err
 	}
 	if highest == ^uint64(0) {
 		return errors.New("palace: journal sequence exhausted")
@@ -166,14 +187,19 @@ func (s *Store) appendMemoryJournalLocked(database string, engine, candidate *sn
 		writeErr = closeErr
 	}
 	if writeErr != nil {
-		s.markJournalUncertain(database)
+		s.markJournalUncertain(database, writeErr)
 		return fmt.Errorf("palace: journal append outcome uncertain: %w", writeErr)
 	}
 	candidate.PersistenceLineageID = engine.PersistenceLineageID
 	candidate.AppliedWALSequence = frame.Sequence
 	s.engines[database] = candidate
+	s.recordFromDiskLocked(database, candidate, "journal_slow_path")
+	if p := s.published[database]; p != nil && p.snap == candidate {
+		p.stateFrames = countStateFrames(append(frames, frame))
+	}
 	s.journalDiagnostic("append", database, frame, len(newRaw)-len(raw), "committed", "")
 	s.databaseWritten(database)
+	s.maybeCheckpointLocked(database)
 	return nil
 }
 
@@ -191,8 +217,25 @@ func writeAll(w io.Writer, raw []byte) error {
 	return nil
 }
 
+// atomicTempSeams is nil outside tests: remove, a hook between close and rename, log.
+type atomicTempSeams struct {
+	remove      func(string) error
+	afterClosed func(string)
+	log         *slog.Logger
+}
+
+var atomicSeams atomic.Pointer[atomicTempSeams]
+
+// atomicWriteSync replaces path (always a <db>.gob.wal journal) with raw via a
+// temp of its own, <path>.<16 hex>.tmp (main.gob.wal.9f2c41d07a3b5e68.tmp): on
+// Windows another process can hold a temp open without delete sharing, and a
+// fixed name made that leftover fail every later rename, and so Close. A temp
+// that cannot be removed is a WARN and is never reused. A crash before the
+// rename leaves one too; journalTempPath (palace_temp_names.go) names it, so
+// the next Open removes it and Backup skips it, as it does the old fixed name
+// <db>.gob.wal.tmp.
 func atomicWriteSync(path string, raw []byte) error {
-	tmp := path + ".tmp"
+	tmp, seams := journalTempPath(path), atomicSeams.Load()
 	f, err := os.Create(tmp)
 	if err != nil {
 		return err
@@ -206,14 +249,37 @@ func atomicWriteSync(path string, raw []byte) error {
 		writeErr = closeErr
 	}
 	if writeErr != nil {
-		_ = os.Remove(tmp)
+		removeAtomicTemp(path, tmp, writeErr)
 		return writeErr
 	}
+	if seams != nil && seams.afterClosed != nil {
+		seams.afterClosed(tmp)
+	}
 	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+		removeAtomicTemp(path, tmp, err)
 		return err
 	}
 	return syncStoreDir(filepath.Dir(path))
+}
+
+// removeAtomicTemp removes the temp of a write that failed with cause; a temp
+// already gone is fine, any other failure is one WARN with the real error. The
+// logger is slog.Default (the app log): atomicWriteSync has no Store.
+func removeAtomicTemp(path, tmp string, cause error) {
+	remove, log := os.Remove, slog.Default()
+	if seams := atomicSeams.Load(); seams != nil {
+		if seams.remove != nil {
+			remove = seams.remove
+		}
+		if seams.log != nil {
+			log = seams.log
+		}
+	}
+	if err := remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Warn("palace journal temp file not removed", "module", "palace.journal", "operation", "atomic_write",
+			"database", strings.TrimSuffix(filepath.Base(path), journalFileSuffix), "path", tmp, "error", err, "write_error", cause,
+			"effect", "left on disk; later journal writes use temp names of their own and are not blocked by it")
+	}
 }
 
 func syncStoreDir(dir string) error {
@@ -229,61 +295,3 @@ func syncStoreDir(dir string) error {
 }
 
 func digestBytes(raw []byte) string { sum := sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }
-
-func (s *Store) writeSnapshotBytesLocked(database string, engine *snapshotData) error {
-	tmp := filepath.Join(s.dir, database+".gob.tmp")
-	f, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	writeErr := gobEncodeSync(f, engine)
-	closeErr := f.Close()
-	if writeErr == nil {
-		writeErr = closeErr
-	}
-	if writeErr != nil {
-		_ = os.Remove(tmp)
-		return writeErr
-	}
-	if err := os.Rename(tmp, filepath.Join(s.dir, database+".gob")); err != nil {
-		return err
-	}
-	if err := syncStoreDir(s.dir); err != nil {
-		return &checkpointOutcomeError{cause: err, outcome: "snapshot replaced but directory sync failed"}
-	}
-	return nil
-}
-
-func (s *Store) resetJournalLocked(database string, engine *snapshotData, snapshotPath string) error {
-	snapshotRaw, err := os.ReadFile(snapshotPath)
-	if err != nil {
-		return err
-	}
-	h := journalHeader{Version: journalVersion, Database: database, LineageID: engine.PersistenceLineageID,
-		BaseSnapshotDigest: projectionDigest(snapshotRaw), BaseSequence: engine.AppliedWALSequence}
-	raw, err := encodeJournalHeader(h)
-	if err != nil {
-		return err
-	}
-	return atomicWriteSync(journalPath(s.dir, database), raw)
-}
-
-func (s *Store) checkpointJournalLocked(database string, engine *snapshotData) (err error) {
-	defer func() {
-		if err != nil {
-			s.markJournalUncertain(database)
-		}
-	}()
-	if err := s.prepareCheckpointSequenceLocked(database, engine); err != nil {
-		return err
-	}
-	if err := s.writeSnapshotBytesLocked(database, engine); err != nil {
-		return err
-	}
-	if err := s.resetJournalLocked(database, engine, filepath.Join(s.dir, database+".gob")); err != nil {
-		return &checkpointOutcomeError{cause: err, outcome: "snapshot committed but journal reset uncertain"}
-	}
-	s.journalCheckpointDiagnostic(database, journalFrame{Sequence: engine.AppliedWALSequence})
-	s.databaseWritten(database)
-	return nil
-}

@@ -82,17 +82,28 @@ test('the teapot after history cut it to a text block (4 KiB head + the shortene
   assert.equal(module.artifactToolResult('artifact', '[Output shortened: showing the first 4 KB of 20 KB.]'), null);
   assert.equal(module.artifactToolResult('artifact', 'ERR-ARTIFACT-INVALID: Artifact request is malformed.'), null);
 });
-test('results that are no card at all are one outage: debug each, one WARN after the third, none repeated for the same text', () => {
+test('results that are no card log an ERROR each with no outage warning or repeat', () => {
   gate.resetRenderFailureGate();
   const before = diagnostics.readDiagnosticMetadata().length;
-  const garbage = (n) => '{"unexpected":"shape ' + n + '","filler":"' + 'z'.repeat(40) + '"}';
+  const garbage = (n) => JSON.stringify({ unexpected: 'z'.repeat(n) });
   for (const n of [1, 2, 3, 3, 3]) assert.equal(module.artifactToolResult('artifact', garbage(n)), null);
   const events = diagnostics.readDiagnosticMetadata().slice(before).filter((row) => row.kind === 'artifact.render_failed');
-  assert.equal(events.filter((row) => row.level === 'debug').length, 3);
-  const warns = events.filter((row) => row.level === 'warn');
-  assert.equal(warns.length, 1);
-  assert.equal(warns[0].fields.cause, 'card_parse_failed');
-  assert.equal(warns[0].fields.outage_failures, 3);
+  assert.deepEqual(events.map((row) => [row.level, row.fields.cause]), Array(3).fill(['error', 'card_parse_failed']));
+  gate.resetRenderFailureGate();
+});
+
+test('distinct unreadable results of equal length and prefix each log one ERROR without exposing the text', () => {
+  gate.resetRenderFailureGate();
+  const before = diagnostics.readDiagnosticMetadata().length;
+  const prefix = '{"unexpected":"' + 'z'.repeat(120);
+  const complete = prefix + 'private-A"}';
+  const cut = prefix + 'private-Bxx'; // invalid JSON, same length and prefix as the complete result
+  assert.equal(cut.length, complete.length);
+  for (const value of [complete, cut, complete, cut]) assert.equal(module.artifactToolResult('artifact', value), null);
+  const events = diagnostics.readDiagnosticMetadata().slice(before).filter((row) => row.kind === 'artifact.render_failed');
+  assert.deepEqual(events.map((row) => [row.level, row.fields.cause, row.fields.size]),
+    Array(2).fill(['error', 'card_parse_failed', complete.length]));
+  assert.doesNotMatch(JSON.stringify(events), /private-[AB]/);
   gate.resetRenderFailureGate();
 });
 test('result blocks yield the artifact only for the artifact tool', () => {

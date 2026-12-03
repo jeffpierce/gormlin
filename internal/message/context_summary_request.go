@@ -8,7 +8,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func contextSummaryRequest(base seam.DispatchRequest, previous, source string, outputTokens int64) seam.DispatchRequest {
+// contextSummaryRequest is one summary request over a source chunk in view:
+// the view's format picks the prompt and whether the skills index rides along.
+func contextSummaryRequest(base seam.DispatchRequest, view, previous, source string, outputTokens int64) seam.DispatchRequest {
+	format := summaryFormatFor(view)
 	req := base
 	req.Purpose, req.ContextSummary = "context_compaction", ""
 	req.History = seam.Transcript{Conversation: base.History.Conversation}
@@ -20,7 +23,10 @@ func contextSummaryRequest(base seam.DispatchRequest, previous, source string, o
 	req.ContextCheckpointFact = nil
 	req.ContextPreparationNoEffect = nil
 	req.MaxTokens = outputTokens
-	req.ContextPreparationInstructions = contextSummaryInstruction
+	req.ContextPreparationInstructions = format.instruction
+	if !format.keepSkillsIndex {
+		req.SkillsIndex = ""
+	}
 	req.RequestSettings = seam.CloneModelRequestSettings(base.RequestSettings)
 	if req.RequestSettings != nil {
 		req.RequestSettings.MaxTokens, req.RequestSettings.Temperature = outputTokens, nil
@@ -37,13 +43,13 @@ func contextSummaryRequest(base seam.DispatchRequest, previous, source string, o
 // Fit each successive request, including the rolling summary and its framing.
 // This uses the same labeled input estimate as normal preparation; it does not
 // claim a provider token count or authorize replay after a provider rejection.
-func nextContextSummaryChunk(base seam.DispatchRequest, previous, remaining string, window, outputTokens int64) (seam.DispatchRequest, int, int64, error) {
-	return nextContextSummaryChunkWithin(base, previous, remaining, window-outputTokens, outputTokens)
+func nextContextSummaryChunk(base seam.DispatchRequest, view, previous, remaining string, window, outputTokens int64) (seam.DispatchRequest, int, int64, error) {
+	return nextContextSummaryChunkWithin(base, view, previous, remaining, window-outputTokens, outputTokens)
 }
 
 // nextContextSummaryChunkWithin accepts a budget already expressed in the
 // local estimator's units. The provider output cap remains in provider tokens.
-func nextContextSummaryChunkWithin(base seam.DispatchRequest, previous, remaining string, limit, outputTokens int64) (seam.DispatchRequest, int, int64, error) {
+func nextContextSummaryChunkWithin(base seam.DispatchRequest, view, previous, remaining string, limit, outputTokens int64) (seam.DispatchRequest, int, int64, error) {
 	if limit <= 0 || remaining == "" {
 		return seam.DispatchRequest{}, 0, 0, errContextSummaryNoSpace
 	}
@@ -56,7 +62,7 @@ func nextContextSummaryChunkWithin(base seam.DispatchRequest, previous, remainin
 		for cut < len(remaining) && cut > 0 && !utf8.RuneStart(remaining[cut]) {
 			cut--
 		}
-		candidate := contextSummaryRequest(base, previous, remaining[:cut], outputTokens)
+		candidate := contextSummaryRequest(base, view, previous, remaining[:cut], outputTokens)
 		if contextplan.Estimate(candidate) <= limit {
 			best = max(best, cut)
 			low = middle + 1
@@ -65,9 +71,9 @@ func nextContextSummaryChunkWithin(base seam.DispatchRequest, previous, remainin
 		}
 	}
 	if best == 0 {
-		fixed := contextplan.Estimate(contextSummaryRequest(base, previous, "", outputTokens))
+		fixed := contextplan.Estimate(contextSummaryRequest(base, view, previous, "", outputTokens))
 		return seam.DispatchRequest{}, 0, 0, fmt.Errorf("%w: fixed input %d, input budget %d, output reserve %d", errContextSummaryFraming, fixed, limit, outputTokens)
 	}
-	req := contextSummaryRequest(base, previous, remaining[:best], outputTokens)
+	req := contextSummaryRequest(base, view, previous, remaining[:best], outputTokens)
 	return req, best, contextplan.Estimate(req), nil
 }

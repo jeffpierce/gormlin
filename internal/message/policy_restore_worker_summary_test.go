@@ -1,0 +1,80 @@
+package message
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/contextplan"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// A DAG worker's summary, parked while its source holds a steer from its
+// former parent, requalifies after restore. The parent is quoted as an ordinary
+// agent (inbox:agent); there is no delegator author.
+func TestRestoredWorkerSummaryWithParentSteerRequalifies(t *testing.T) {
+	store := newFakeStore()
+	store.seed(seam.Conversation{ConversationID: "conversation", HeadID: "head", Generation: 1, StandingAgentID: seam.StandingAgentID})
+	resolver := &fakeResolver{ref: "cred"}
+	a := newTestAuthority(t, store, &fakeAdapter{}, resolver, nil)
+	cmd := newTestCommand("conversation", "head", 1)
+	op := &opState{operationID: seam.NewOpaqueID(), configRevision: seam.ConfigRevisionString("test-revision-1"), requestSettings: &seam.ModelRequestSettings{MaxTokens: 1024}}
+	job := &dispatchJob{op: op, cmd: cmd, binding: testBinding(), policyAccepted: &seam.Accepted{}}
+	job.provider.resolver = resolver
+	history, failure := a.loadDispatchHistory(context.Background(), &job.cmd, false, a.logWith(op.operationID, op.traceID))
+	if failure != nil {
+		t.Fatalf("history: %v", *failure)
+	}
+	steer := seam.WorkingTurnControlLink{InboxItemID: "steer", InboxOrigin: seam.InboxOriginAgent, InboxSourceRef: "parent-agent",
+		Boundary: "tool_round", InboxDeliveryState: "delivered", InboxBlockCount: 1}
+	work := strings.Repeat("worker progress note. ", 200)
+	job.working = &seam.WorkingTurnSequence{Revision: 3, Turns: []seam.WorkingTurn{
+		{Sequence: 0, Role: seam.WorkingTurnUser, Content: cmd.Input},
+		{Sequence: 1, Role: seam.WorkingTurnAssistant, Content: seam.TextContent(work)},
+		{Sequence: 2, Role: seam.WorkingTurnUser, Content: seam.TextContent("use the other table"), ControlLinks: []seam.WorkingTurnControlLink{steer}},
+		{Sequence: 3, Role: seam.WorkingTurnAssistant, Content: seam.TextContent(work)},
+	}}
+	sent := seam.DispatchRequest{Command: cmd, History: history, WorkingTurns: job.working, Binding: testBinding()}
+	plan, err := contextplan.Prepare(sent, nil, 1, contextplan.SourceViewAttributed)
+	if err != nil || !strings.Contains(plan.Source, `"author":"inbox:agent"`) || strings.Contains(plan.Source, "delegator") {
+		t.Fatalf("live source does not quote the parent's steer as inbox:agent: %v", err)
+	}
+	projected, err := contextplan.Project(sent, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := contextSummaryBudget{Window: 200000, ProviderWindow: 200000, PreparationWindow: 200000, KeepTail: 1, FinalFitLimit: 100000, Scale: 1}
+	const out = int64(512)
+	pending, consumed, _, err := nextAttributedSummaryChunk(projected, "", plan.Source, 0, budget.inputLimit(out), out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = retainPolicySummaryCursor(job, plan, nil, pending, plan.Source, "", consumed, 0, budget, out, 0, nil, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	cursor := roundTrip(t, *job.policySummary)
+	preparedPending, err := contextplan.Project(pending, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer := capturePolicyRequest(sent)
+	state := policyCheckpointState{Canonical: capturePolicyRequest(pending), Pending: capturePolicyRequest(preparedPending), Outer: &outer, Summary: &cursor}
+	// Restore as runPolicyRestore and resumePolicySummary do, up to requalification.
+	{
+		req, err := a.reconstructPolicyRequest(context.Background(), job, state)
+		if err != nil {
+			t.Fatalf("reconstructPolicyRequest: %v", err)
+		}
+		restored, err := restorePolicyRequest(*state.Outer, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reprojected, err := contextplan.Project(restored, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err = requalifyPolicySummarySource(cursor, state, restored, reprojected, nil, cursor.KeepTailTokens, job); err != nil {
+			t.Fatalf("restored worker summary did not requalify: %v", err)
+		}
+	}
+}

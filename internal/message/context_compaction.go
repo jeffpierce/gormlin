@@ -160,7 +160,7 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 		"measurement_source", measurement.MeasurementSource, "covered_generation", plan.CoveredGeneration,
 		"covered_working_sequence", plan.CoveredWorkingSequence)
 	kind := compactionKindLabel(manual, job.nativeThreadSeed, job.contextOverflow != nil)
-	compactStarted, summaryBytes := time.Now(), 0
+	compactStarted, summaryBytes, brief := time.Now(), 0, briefShape{}
 	card := newCompactionCard(job.policyStream, job.cmd.MessageID, compactionTitle(kind),
 		fmt.Sprintf("preparing, %s of history to summarize", approxBytes(len(plan.Source))))
 	job.summaryCard = card
@@ -179,9 +179,10 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 		default:
 			outcome, cause = "failed", resultErr.Error()
 		}
-		a.log.Info("message: context compaction ended", "module", "message", "receipt", true,
+		a.log.Info("message: context compaction ended", append([]any{"module", "message", "receipt", true,
 			"operation_id", job.op.operationID, seam.LogKeyTraceID, job.op.traceID, "conversation_id", job.cmd.ConversationID,
-			"kind", kind, "outcome", outcome, "cause", cause, "summary_bytes", summaryBytes, "duration_ms", time.Since(compactStarted).Milliseconds())
+			"kind", kind, "outcome", outcome, "cause", cause, "summary_bytes", summaryBytes, "duration_ms", time.Since(compactStarted).Milliseconds()},
+			brief.attrs()...)...)
 		switch outcome {
 		case "done":
 			card.finish(fmt.Sprintf("done, the history is replaced by a %s summary", approxBytes(summaryBytes)))
@@ -210,12 +211,12 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 		"estimate_per_provider_token", summaryBudget.Scale, "estimated_tokens_before", before, "source_bytes", len(plan.Source))
 	var attempts []seam.OpaqueID
 	defer func() { job.policySummary = nil }()
-	summary, attempts, err := a.summarizeContextSource(ctx, job, adapter, projected, plan, checkpoint,
+	summary, sent, attempts, err := a.summarizeContextSource(ctx, job, adapter, projected, plan, checkpoint,
 		summaryBudget, outputTokens, before, observed, attempts, manual)
 	if err != nil {
 		return req, prepStep(prepStepSummarizeSource, err)
 	}
-	summaryBytes = len(summary)
+	summaryBytes, brief = len(summary), checkBrief(summary, sentSummaryFormat(plan.SourceView, sent))
 	if summary == "" {
 		return req, errContextSummaryUnusable
 	}
@@ -275,6 +276,8 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 		"conversation_id", target.ConversationID, "checkpoint_id", created.ID, "summary_bytes", len(summary),
 		"summary_source_view", plan.SourceView, "source_bytes", len(plan.Source),
 		"estimated_tokens_before", before, "estimated_tokens_after", created.EstimatedTokensAfter)
+	a.warnIncompleteBrief(brief, "summary", "operation_id", job.op.operationID, "conversation_id", target.ConversationID,
+		"checkpoint_id", created.ID, "kind", kind)
 	a.logPreparedContext(job, req, prepared, &created, "dispatch")
 	return prepared, nil
 }

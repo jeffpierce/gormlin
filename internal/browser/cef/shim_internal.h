@@ -302,6 +302,11 @@ int shim_home_scheme_registration_failed(void);
  * to. */
 void shim_set_str(cef_string_t* out, const unsigned short* s, int n);
 
+/* shim_download.c - releases remembered download callbacks: those of one
+ * closing browser_id (> 0), or all of them (0) before cef_shutdown. Returns the
+ * number released. UI thread only. */
+int shim_download_release_callbacks(int browser_id);
+
 #include "shim_webmcp.h"
 #include "shim_ext.h"
 #include "shim_page_access_internal.h"

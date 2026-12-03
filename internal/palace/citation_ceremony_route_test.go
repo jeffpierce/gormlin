@@ -67,7 +67,7 @@ func (s *writeAfterFirstCitationViews) AcquireViewsUpTo(ctx context.Context, dat
 func TestCitationsToolRouteRereadsAfterInputsMove(t *testing.T) {
 	ctx := context.Background()
 	var logs strings.Builder
-	log := slog.New(slog.NewTextHandler(&logs, nil))
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	store, err := Open(ctx, t.TempDir(), "main", log)
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +109,7 @@ func TestCitationsToolRouteRereadsAfterInputsMove(t *testing.T) {
 func TestCitationsToolRouteStopsAfterOneRereadUnderRepeatedMovement(t *testing.T) {
 	ctx := context.Background()
 	var logs strings.Builder
-	log := slog.New(slog.NewTextHandler(&logs, nil))
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	store, err := Open(ctx, t.TempDir(), "main", log)
 	if err != nil {
 		t.Fatal(err)

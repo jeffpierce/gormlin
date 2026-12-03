@@ -24,8 +24,8 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 		return seam.PalaceGraphReceipt{}, graphError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "The Palace graph mutation is invalid.", err.Error())
 	}
 	writer := s.writerStamp(ctx, "MutateGraph")
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	hold := s.lockFor("graph_"+string(in.Action), in.Database)
+	defer hold.unlock()
 	if err := contextErr(ctx); err != nil {
 		return seam.PalaceGraphReceipt{}, err
 	}
@@ -41,11 +41,10 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 	if err := contextErr(ctx); err != nil {
 		return seam.PalaceGraphReceipt{}, err
 	}
-	var keys map[graphMutationPair]struct{}
+	keys := graphMutationKeys(in)
 	var plannedRemoved int64
 	if in.Action == "unlink" {
-		keys = graphMutationPairs(in)
-		plannedRemoved = countGraphMutationRows(engine.OutEdges, keys)
+		plannedRemoved = countGraphKeyRows(engine, keys)
 		if plannedRemoved == 0 {
 			s.graphMutationDiagnostic(in, engine.GraphRevision, 0, 0, "rejected", "graph_edge_missing")
 			return seam.PalaceGraphReceipt{}, graphError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "No matching semantic relationship was found.", "graph_edge_missing")
@@ -62,28 +61,34 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 	if err != nil {
 		return seam.PalaceGraphReceipt{}, err
 	}
-	candidate := cloneSnapshot(engine)
+	// The change is an edge delta: the candidate is built by the same
+	// function a replay of its graph frame runs (journal_graph_frames.go).
+	delta := &graphEdgeDelta{}
 	added, removed := int64(0), int64(0)
 	if in.Action == "link" {
-		now := time.Now().UTC()
-		edge := &Edge{SourceID: in.SourceID, TargetID: in.TargetID, RelationType: in.RelationType, Class: EdgeClassSemantic, Strength: *in.Strength, Bidirectional: in.Bidirectional, CreatedAt: now, CreatedBy: "palace.graph.mutate", AuthoredBy: stampPtr(writer)}
+		edge := Edge{SourceID: in.SourceID, TargetID: in.TargetID, RelationType: in.RelationType, Class: EdgeClassSemantic, Strength: *in.Strength, Bidirectional: in.Bidirectional, CreatedAt: time.Now().UTC(), CreatedBy: "palace.graph.mutate", AuthoredBy: stampPtr(writer)}
 		// Only the directions not already stored are written (never a second identical row).
 		if !presence.forward {
-			candidate.OutEdges[in.SourceID] = append(candidate.OutEdges[in.SourceID], edge)
-			candidate.InEdges[in.TargetID] = append(candidate.InEdges[in.TargetID], edge)
+			delta.Added = append(delta.Added, edge)
 			added++
 		}
 		if in.Bidirectional && in.SourceID != in.TargetID && !presence.reverse {
-			reverse := *edge
+			reverse := edge
 			reverse.SourceID, reverse.TargetID = in.TargetID, in.SourceID
-			candidate.OutEdges[reverse.SourceID] = append(candidate.OutEdges[reverse.SourceID], &reverse)
-			candidate.InEdges[reverse.TargetID] = append(candidate.InEdges[reverse.TargetID], &reverse)
+			delta.Added = append(delta.Added, reverse)
 			added++
 		}
 	} else {
 		removed = plannedRemoved
-		removeGraphMutationRows(candidate.OutEdges, keys)
-		removeGraphMutationRows(candidate.InEdges, keys)
+		delta.Removed = keys
+	}
+	// Only the two edge indexes are copied; every other map stays shared.
+	c := s.shareLocked("graph_mutation", in.Database, engine)
+	c.edges()
+	candidate := c.next
+	if err := applyGraphEdgeDelta(candidate, delta); err != nil {
+		s.graphMutationDiagnostic(in, engine.GraphRevision, 0, 0, "rejected", "memory_missing", "error", err.Error())
+		return seam.PalaceGraphReceipt{}, graphError(seam.CodeRouteUnavailable, seam.PhaseValidation, seam.RetryNever, "The source or target memory no longer exists.", "memory_missing")
 	}
 	candidate.GraphRevision = nextRevision
 	now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -92,12 +97,13 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 		return seam.PalaceGraphReceipt{}, err
 	}
 	s.engines[in.Database] = candidate
-	if err := s.saveSnapshotLocked(in.Database); err != nil {
+	commit, err := s.saveGraphLocked(in.Database, engine, delta, in.CommandID)
+	if err != nil {
 		delete(s.engines, in.Database)
-		s.graphMutationDiagnostic(in, nextRevision, added, removed, "failed", err.Error())
+		s.graphMutationDiagnostic(in, nextRevision, added, removed, "failed", "snapshot_save_failed", "lock_hold_ms", hold.heldMS(), "error", err.Error())
 		return seam.PalaceGraphReceipt{}, graphError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The graph change could not be persisted.", "snapshot_save_failed")
 	}
-	s.graphMutationDiagnostic(in, nextRevision, added, removed, "applied", "snapshot_persisted")
+	s.graphMutationDiagnostic(in, nextRevision, added, removed, "applied", "graph_persisted", "persisted", commit.persisted, "wal_sequence", commit.sequence, "lock_hold_ms", hold.heldMS())
 	s.writerDecision("graph_"+string(in.Action), in.Database, in.CommandID, writer)
 	return s.graphReceiptWire(receipt), nil
 }
@@ -134,26 +140,14 @@ type graphMutationPair struct {
 	relation       string
 }
 
-func graphMutationPairs(in seam.PalaceGraphMutation) map[graphMutationPair]struct{} {
-	keys := map[graphMutationPair]struct{}{{source: in.SourceID, target: in.TargetID, relation: in.RelationType}: {}}
+// graphMutationKeys names the semantic rows a request covers: source to
+// target, and target to source when it is bidirectional.
+func graphMutationKeys(in seam.PalaceGraphMutation) []graphEdgeKey {
+	keys := []graphEdgeKey{{SourceID: in.SourceID, TargetID: in.TargetID, RelationType: in.RelationType}}
 	if in.Bidirectional && in.SourceID != in.TargetID {
-		keys[graphMutationPair{source: in.TargetID, target: in.SourceID, relation: in.RelationType}] = struct{}{}
+		keys = append(keys, graphEdgeKey{SourceID: in.TargetID, TargetID: in.SourceID, RelationType: in.RelationType})
 	}
 	return keys
-}
-
-func countGraphMutationRows(index map[int64][]*Edge, keys map[graphMutationPair]struct{}) int64 {
-	var count int64
-	for _, edges := range index {
-		for _, edge := range edges {
-			if edge != nil {
-				if _, ok := keys[graphMutationPair{source: edge.SourceID, target: edge.TargetID, relation: edge.RelationType}]; ok && edge.Class == EdgeClassSemantic {
-					count++
-				}
-			}
-		}
-	}
-	return count
 }
 
 func countIncidentGraphRows(index map[int64][]*Edge, id int64) int64 {
@@ -172,31 +166,18 @@ func countIncidentGraphRowsBoth(engine *snapshotData, id int64) int64 {
 	return countIncidentGraphRows(engine.OutEdges, id) + countIncidentGraphRows(engine.InEdges, id)
 }
 
-func removeGraphMutationRows(index map[int64][]*Edge, keys map[graphMutationPair]struct{}) {
-	for bucket, edges := range index {
-		kept := make([]*Edge, 0, len(edges))
-		for _, edge := range edges {
-			if edge != nil {
-				if _, ok := keys[graphMutationPair{source: edge.SourceID, target: edge.TargetID, relation: edge.RelationType}]; ok && edge.Class == EdgeClassSemantic {
-					continue
-				}
-			}
-			kept = append(kept, edge)
-		}
-		index[bucket] = kept
-	}
-}
-
 func (s *Store) graphReceiptWire(in graphMutationReceipt) seam.PalaceGraphReceipt {
 	return seam.PalaceGraphReceipt{CommandID: in.CommandID, Database: in.Database, Action: seam.PalaceGraphAction(in.Action), SourceID: in.SourceID, TargetID: in.TargetID, RelationType: in.RelationType, Bidirectional: in.Bidirectional, Added: int(in.Added), Removed: int(in.Removed), GraphRevision: in.GraphRevision, SavedAt: in.SavedAt, WrittenBy: s.writtenBy(in.Writer)}
 }
 
-func (s *Store) graphMutationDiagnostic(in seam.PalaceGraphMutation, result uint64, added, removed int64, outcome, cause string) {
+// graphMutationDiagnostic is the graph mutation's one line; extra carries how
+// it was persisted (persisted, wal_sequence, lock_hold_ms) or the error.
+func (s *Store) graphMutationDiagnostic(in seam.PalaceGraphMutation, result uint64, added, removed int64, outcome, cause string, extra ...any) {
 	if s == nil || s.log == nil {
 		return
 	}
-	args := []any{"module", "palace", "operation", "graph_mutation", "command_id", in.CommandID, "database", in.Database, "action", in.Action, "source_id", in.SourceID, "target_id", in.TargetID, "result_revision", result, "added", added, "removed", removed, "outcome", outcome, "cause", cause}
-	logOutcome(s.log, outcome, "palace graph mutation", args...)
+	args := []any{"module", "palace", "operation", "graph_mutation", "command_id", in.CommandID, "database", in.Database, "action", in.Action, "source_id", in.SourceID, "target_id", in.TargetID, "relation_type", in.RelationType, "bidirectional", in.Bidirectional, "result_revision", result, "added", added, "removed", removed, "outcome", outcome, "cause", cause}
+	logOutcome(s.log, outcome, "palace graph mutation", append(args, extra...)...)
 }
 
 var _ seam.PalaceGraphMutationService = (*Store)(nil)

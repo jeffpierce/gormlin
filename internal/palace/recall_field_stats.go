@@ -10,6 +10,8 @@ package palace
 // corpus and may be reused only when the call's pool is exactly that corpus;
 // every narrower pool rebuilds per call. Rebuild's input changes
 // from []*Memory to []Memory, the value type a View's EachMemory yields.
+// A retained corpus's statistics are carried across Generations by the
+// overlay in recall_field_stats_derived.go (gormlin_bugs:580), not by hooks.
 
 import (
 	"sort"
@@ -32,10 +34,13 @@ var fieldStatsFields = [...]string{
 }
 
 // FieldStats is the lexical-statistics artifact for one recall call's pool.
+// A derived one (recall_field_stats_derived.go) leaves the exported fields
+// zero and answers through the accessors.
 type FieldStats struct {
 	TotalDocs   int
 	DocumentIDs map[int64]struct{}
 	Fields      map[string]*FieldStatsField
+	derived     *fieldStatsDerived
 }
 
 type FieldStatsField struct {
@@ -65,11 +70,17 @@ func newFieldStatsField() *FieldStatsField {
 }
 
 func (s *FieldStats) TotalDocuments() int {
+	if s.derived != nil {
+		return s.derived.count
+	}
 	s.ensure()
 	return s.TotalDocs
 }
 
 func (s *FieldStats) AverageLength(field string) float64 {
+	if d, i := s.derivedField(field); d != nil {
+		return d.averageLength(i)
+	}
 	s.ensure()
 	f := s.Fields[field]
 	if f == nil || s.TotalDocs == 0 {
@@ -79,6 +90,9 @@ func (s *FieldStats) AverageLength(field string) float64 {
 }
 
 func (s *FieldStats) TermFrequency(field string, documentID int64, term string) int {
+	if d, i := s.derivedField(field); d != nil {
+		return d.termFrequency(i, documentID, strings.ToLower(term))
+	}
 	s.ensure()
 	f := s.Fields[field]
 	if f == nil {
@@ -88,6 +102,9 @@ func (s *FieldStats) TermFrequency(field string, documentID int64, term string) 
 }
 
 func (s *FieldStats) DocumentFrequency(field, term string) int {
+	if d, i := s.derivedField(field); d != nil {
+		return d.documentFrequency(i, strings.ToLower(term))
+	}
 	s.ensure()
 	f := s.Fields[field]
 	if f == nil {
@@ -97,6 +114,9 @@ func (s *FieldStats) DocumentFrequency(field, term string) int {
 }
 
 func (s *FieldStats) FieldLength(field string, documentID int64) int {
+	if d, i := s.derivedField(field); d != nil {
+		return d.fieldLength(i, documentID)
+	}
 	s.ensure()
 	f := s.Fields[field]
 	if f == nil {
@@ -143,7 +163,14 @@ func (s *FieldStats) addMemory(m *Memory) {
 	s.TotalDocs = len(s.DocumentIDs)
 }
 
+// ensure fills what an older or hand-built FieldStats lacks. A complete one is
+// left untouched, so a built FieldStats that concurrent recalls share through a
+// retained corpus is only ever read (gormlin_bugs:570: ensure wrote TotalDocs
+// on every read, racing parallel recalls).
 func (s *FieldStats) ensure() {
+	if s.complete() {
+		return
+	}
 	if s.Fields == nil {
 		s.Fields = make(map[string]*FieldStatsField, len(fieldStatsFields))
 	}
@@ -249,4 +276,20 @@ func fieldStatsMemoryTokens(m *Memory, field string) []string {
 		tokens = append(tokens, TokenizeFieldStats(value)...)
 	}
 	return tokens
+}
+
+func (s *FieldStats) complete() bool {
+	if s.derived != nil {
+		return true // answered by its accessors; never filled in
+	}
+	if s.Fields == nil || s.DocumentIDs == nil || s.TotalDocs != len(s.DocumentIDs) {
+		return false
+	}
+	for _, name := range fieldStatsFields {
+		f := s.Fields[name]
+		if f == nil || f.TermFrequency == nil || f.DocumentFrequency == nil || f.DocumentLengths == nil {
+			return false
+		}
+	}
+	return true
 }

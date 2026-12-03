@@ -2,14 +2,10 @@ package message
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -17,23 +13,29 @@ import (
 
 // resumePolicySummary requalifies the exact in-progress summary source, issues
 // its retained pending chunk first, then continues only at the saved offset.
+// The pending chunk is the request requalification built and matched to its
+// saved digest; it is sent as is, never refitted. Everything before the first
+// admission settles typed (held_summary_source_unmatched) or is a real
+// dependency (the checkpoint read); a chunk that cannot fit after admission
+// settles as a typed framing failure. Neither is a plain error the restore
+// loop would retry every second.
 func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
 	outerRuntime seam.DispatchRequest, state policyCheckpointState) (seam.DispatchRequest, error) {
 	if job == nil || job.op == nil || state.Summary == nil || state.Outer == nil || job.policyStream == nil {
-		return outerRuntime, errors.New("message: retained context summary continuation is incomplete")
+		return outerRuntime, summaryResumeMismatch("retained context summary continuation is incomplete")
 	}
 	outer, err := restorePolicyRequest(*state.Outer, outerRuntime)
 	if err != nil {
-		return outerRuntime, err
+		return outerRuntime, summaryResumeMismatch("restore the retained outer request: %v", err)
 	}
 	appendRelatedGoalPrompt(job, &outer)
 	if outer.Command.OperationID != job.cmd.OperationID || outer.Command.ConversationID != job.cmd.ConversationID ||
 		outer.Command.ConversationHeadID != job.cmd.ConversationHeadID || outer.Command.ExpectedConversationGeneration != job.cmd.ExpectedConversationGeneration {
-		return outerRuntime, errors.New("message: retained context summary belongs to a different accepted head")
+		return outerRuntime, summaryResumeMismatch("retained context summary belongs to a different accepted head")
 	}
 	store, supported := a.store.(seam.ContextCheckpointStore)
 	if !supported {
-		return outerRuntime, errors.New("message: retained context summary checkpoint store is unavailable")
+		return outerRuntime, summaryResumeMismatch("the checkpoint store cannot reload the parent context checkpoint")
 	}
 	target := seam.ContextCheckpointTarget{ConversationID: job.cmd.ConversationID, HeadID: job.cmd.ConversationHeadID,
 		Generation: job.cmd.ExpectedConversationGeneration, OperationID: job.op.operationID}
@@ -42,11 +44,15 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 	}
 	parent, err := store.LoadContextCheckpoint(ctx, target)
 	if err != nil {
-		return outerRuntime, fmt.Errorf("message: reload parent context checkpoint: %w", err)
+		// The one dependency wait left: a failed store read is not saved data
+		// that disagrees. It is typed, so the restore loop's dependency WARN
+		// names this step and the store's own (redacted) cause while it waits.
+		return outerRuntime, policyUnavailable("policy_summary_parent_checkpoint",
+			fmt.Sprintf("Could not reload the parent context checkpoint for conversation %s", job.cmd.ConversationID), err)
 	}
 	cursor := *state.Summary
 	if (parent == nil && cursor.ParentCheckpointID != "") || (parent != nil && parent.ID != cursor.ParentCheckpointID) {
-		return outerRuntime, errors.New("message: retained parent context checkpoint changed while summary was parked")
+		return outerRuntime, summaryResumeMismatch("retained parent context checkpoint changed while summary was parked")
 	}
 	if cursor.SourceView != "" && !contextplan.ValidSourceView(cursor.SourceView) {
 		return outerRuntime, retiredSummaryViewFailure(cursor.SourceView)
@@ -58,8 +64,10 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 	keepTail := summaryBudget.KeepTail
 	projected, err := contextplan.Project(outer, parent)
 	if err != nil {
-		return outerRuntime, err
+		return outerRuntime, summaryResumeMismatch("project the retained outer request: %v", err)
 	}
+	// requalify is the one decision on the pending instruction: an unknown
+	// version settles as typed held_summary_source_unmatched (never a wait).
 	plan, preparedPending, err := requalifyPolicySummarySource(cursor, state, outer, projected, parent, keepTail, job)
 	if err != nil {
 		return outerRuntime, err
@@ -70,7 +78,7 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		"prepared_source_digest", summaryPreparationDigest(plan.Source))
 	cursor.SourceView, cursor.PreparedSourceDigest = plan.SourceView, summaryPreparationDigest(plan.Source)
 	if err = validateCompletedSummaryAttempts(cursor, state.UsageAttemptIDs, job); err != nil {
-		return outerRuntime, err
+		return outerRuntime, summaryResumeMismatch("%v", err)
 	}
 	job.policyOuterRequest = &outer
 	job.policySummary = &cursor
@@ -81,35 +89,63 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 	attempts := append([]seam.OpaqueID(nil), cursor.CompletedAttemptIDs...)
 	remaining := plan.Source[cursor.SourceOffset:]
 	index := cursor.ChunkIndex
+	usedInstruction := "" // the instruction of the last accepted chunk's request; receipts name it
 	for {
 		if err = ctx.Err(); err != nil {
 			return outerRuntime, err
 		}
-		chunkBase, chunkOutputTokens := projected, cursor.OutputTokens
-		retryAlreadyUsed := false
-		if index == cursor.ChunkIndex && cursor.RetryPending {
-			chunkBase.ContextSummaryRetry = true
-			chunkOutputTokens = cursor.pendingOutputTokens()
-			retryAlreadyUsed = true
-		}
-		request, chunkBytes, estimated, fitErr := nextContextSummaryChunkWithin(chunkBase, summary, remaining, summaryBudget.inputLimit(chunkOutputTokens), chunkOutputTokens)
-		if fitErr != nil {
-			return outerRuntime, fitErr
-		}
-		if index != cursor.ChunkIndex {
-			if err = retainPolicySummaryCursor(job, plan, parent, request, remaining, summary, chunkBytes, index,
-				summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, attempts, cursor.Manual); err != nil {
-				return outerRuntime, err
+		chunkBase, retryAlreadyUsed := projected, false
+		var request seam.DispatchRequest
+		var chunkBytes int
+		var estimated int64
+		var unframed error // set when the full prompt cannot frame this chunk: the compact prompt is tried, as a fresh run does
+		offset := len(plan.Source) - len(remaining)
+		if index == cursor.ChunkIndex {
+			// The retained request, already rebuilt and matched to its saved
+			// digest by requalification: sent as is, not refitted here.
+			chunkBase.ContextSummaryRetry = cursor.RetryPending
+			retryAlreadyUsed = cursor.RetryPending
+			request, chunkBytes, estimated = preparedPending, cursor.PendingSourceBytes, contextplan.Estimate(preparedPending)
+		} else {
+			request, chunkBytes, estimated, unframed = resumedSummaryChunk(chunkBase, plan, cursor, summary, offset,
+				summaryBudget, cursor.OutputTokens, false)
+			if unframed != nil && !cannotFrameSummaryChunk(plan.SourceView, unframed) {
+				return outerRuntime, a.failResumedChunk(job, plan.SourceView, index+1, unframed, attempts)
 			}
 		}
 		retainRetry := func(retryRequest seam.DispatchRequest, retryConsumed int, retryAttempts []seam.OpaqueID) error {
 			return retainPolicySummaryCursor(job, plan, parent, retryRequest, remaining, summary, retryConsumed, index,
 				summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, retryAttempts, cursor.Manual)
 		}
-		candidate, used, lastEstimate, chunkAttempts, summaryErr := a.summarizeContextChunkWithRetry(ctx, job, adapter,
-			chunkBase, request, summary, remaining, summaryBudget, cursor.OutputTokens,
-			chunkBytes, estimated, retryAlreadyUsed, attempts, retainRetry, index+1)
+		var (
+			candidate, sent string
+			used            int
+			lastEstimate    int64
+			chunkAttempts   []seam.OpaqueID
+			summaryErr      error
+		)
+		if unframed != nil {
+			// The same fallback a fresh run takes (context_summary_run.go): the compact prompt
+			// under the saved budget, its cursor retained as the chunk's first attempt.
+			candidate, used, lastEstimate, chunkAttempts, sent, summaryErr = a.summarizeUnframedChunk(ctx, job, adapter,
+				chunkBase, plan, summary, summaryBudget, cursor.OutputTokens, attempts, offset, index+1, retainRetry, unframed)
+		} else {
+			if index != cursor.ChunkIndex {
+				if err = retainPolicySummaryCursor(job, plan, parent, request, remaining, summary, chunkBytes, index,
+					summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, attempts, cursor.Manual); err != nil {
+					return outerRuntime, err
+				}
+			}
+			candidate, used, lastEstimate, chunkAttempts, sent, summaryErr = a.summarizeContextChunkWithRetry(ctx, job, adapter,
+				chunkBase, request, plan.SourceView, summary, plan.Source, offset, summaryBudget, cursor.OutputTokens,
+				chunkBytes, estimated, retryAlreadyUsed, attempts, retainRetry, index+1)
+		}
 		attempts = append(attempts, chunkAttempts...)
+		var framing *contextSummaryFramingFailure
+		if unframed != nil && errors.As(summaryErr, &framing) && !framing.CompactRequestSent {
+			// Neither prompt can frame it, and nothing was sent for this chunk.
+			return outerRuntime, a.failResumedChunk(job, plan.SourceView, index+1, summaryErr, attempts)
+		}
 		if summaryErr != nil {
 			var attempt seam.OpaqueID
 			if len(chunkAttempts) > 0 {
@@ -121,6 +157,8 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		if len(chunkAttempts) == 0 || strings.TrimSpace(candidate) == "" {
 			return outerRuntime, errContextSummaryUnusable
 		}
+		usedInstruction = sent
+		a.noteBriefCarry(job, sentSummaryFormat(plan.SourceView, usedInstruction), index+1, carriedBrief(projected, summary), candidate)
 		summary = candidate
 		remaining = remaining[used:]
 		if remaining == "" {
@@ -128,45 +166,11 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		}
 		index++
 	}
-	prepared, err := a.saveResumedContextSummary(ctx, job, outer, target, parent, plan, summary, attempts, cursor)
+	prepared, err := a.saveResumedContextSummary(ctx, job, outer, target, parent, plan, summary, attempts, cursor, usedInstruction)
 	if err != nil {
 		return outerRuntime, err
 	}
 	return prepared, nil
-}
-
-func validatePolicySummaryPlan(cursor policySummaryCursor, plan contextplan.Plan, projected seam.DispatchRequest, job *dispatchJob) error {
-	if plan.SourceDigest != cursor.SourceDigest || plan.CoveredGeneration != cursor.CoveredGeneration ||
-		(cursor.SourceView != "" && cursor.SourceView != plan.SourceView) ||
-		(cursor.PreparedSourceDigest != "" && cursor.PreparedSourceDigest != summaryPreparationDigest(plan.Source)) ||
-		plan.CoveredWorkingSequence != cursor.CoveredWorkingSequence || !policyJSONEqual(plan.SummarizedTurns, cursor.SummarizedTurns) ||
-		cursor.OutputTokens < 256 || cursor.OutputTokens >= cursor.WindowTokens ||
-		cursor.pendingOutputTokens() <= 0 || cursor.pendingOutputTokens() >= cursor.WindowTokens ||
-		cursor.SourceOffset >= len(plan.Source) || !utf8.ValidString(plan.Source) ||
-		(cursor.SourceOffset > 0 && !utf8.RuneStart(plan.Source[cursor.SourceOffset])) {
-		return errors.New("message: retained context summary source or frozen budget no longer matches")
-	}
-	if projected.Command.OperationID != job.cmd.OperationID || projected.History.Conversation.ConversationID != job.cmd.ConversationID ||
-		projected.History.Conversation.Generation != job.cmd.ExpectedConversationGeneration {
-		return errors.New("message: retained context summary projection differs from accepted conversation")
-	}
-	return nil
-}
-
-func validSummaryChunkBounds(source string, offset, size int) bool {
-	end := offset + size
-	return size > 0 && offset >= 0 && offset < len(source) && end >= offset && end <= len(source) &&
-		(offset == 0 || utf8.RuneStart(source[offset])) && (end == len(source) || utf8.RuneStart(source[end]))
-}
-
-func matchesSummaryPendingDigest(cursor policySummaryCursor, pending seam.DispatchRequest) bool {
-	raw, err := json.Marshal(capturePolicyRequest(pending))
-	if err != nil {
-		return false
-	}
-	digest := sha256.Sum256(raw)
-	actual, err := hex.DecodeString(cursor.PendingRequestDigest)
-	return err == nil && len(actual) == sha256.Size && string(actual) == string(digest[:])
 }
 
 func validateCompletedSummaryAttempts(cursor policySummaryCursor, usageIDs []seam.OpaqueID, job *dispatchJob) error {
@@ -192,7 +196,7 @@ func orderedSummaryIDsPresent(expected, actual []seam.OpaqueID) bool {
 
 func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatchJob, outer seam.DispatchRequest,
 	target seam.ContextCheckpointTarget, parent *seam.ContextCheckpoint, plan contextplan.Plan, summary string,
-	attempts []seam.OpaqueID, cursor policySummaryCursor) (seam.DispatchRequest, error) {
+	attempts []seam.OpaqueID, cursor policySummaryCursor, usedInstruction string) (seam.DispatchRequest, error) {
 	if strings.TrimSpace(summary) == "" {
 		return outer, errors.New("message: resumed context summary is empty")
 	}
@@ -248,9 +252,12 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	a.mu.Unlock()
 	a.recordSummaryCheckpoint(job.op, created, cursor.Manual)
 	prepared.Keyframe = strings.ReplaceAll(prepared.Keyframe, "context trimmed: unknown", "context compacted: yes; checkpoint "+string(created.ID))
-	a.log.Info("message: resumed conversation context compaction completed", "module", "message",
+	brief := checkBrief(summary, sentSummaryFormat(plan.SourceView, usedInstruction))
+	a.log.Info("message: resumed conversation context compaction completed", append([]any{"module", "message",
 		"operation_id", job.op.operationID, "conversation_id", target.ConversationID,
 		"checkpoint_id", created.ID, "estimated_tokens_before", created.EstimatedTokensBefore,
-		"estimated_tokens_after", created.EstimatedTokensAfter)
+		"estimated_tokens_after", created.EstimatedTokensAfter}, brief.attrs()...)...)
+	a.warnIncompleteBrief(brief, "summary", "operation_id", job.op.operationID, "conversation_id", target.ConversationID,
+		"checkpoint_id", created.ID, "kind", "policy_resumed")
 	return prepared, nil
 }

@@ -43,7 +43,7 @@ static void CEF_CALLBACK request_context_initialized(
       (context_readiness_handler_t*)self;
   unsigned int bit = ready_bit(handler->kind);
   if(handler->profile)shim_profile_handler_ready(handler->profile,request_context!=NULL);
-  if (bit == 0) return;
+  if (bit == 0) goto done;
   if (request_context != NULL && handler->kind == SHIM_CONTEXT_CONTENT)
     shim_profile_prefs_apply(request_context);
   if (request_context != NULL && handler->kind == SHIM_CONTEXT_SECURE)
@@ -51,6 +51,11 @@ static void CEF_CALLBACK request_context_initialized(
   __atomic_fetch_or(&g_context_readiness,
                     request_context != NULL ? bit : bit << 3,
                     __ATOMIC_RELEASE);
+done:
+  /* CEF hands this callback its own context reference (request_context_
+   * handler cpptoc); the shim keeps its own elsewhere (gormlin_bugs:591). */
+  if (request_context != NULL)
+    request_context->base.base.release(&request_context->base.base);
 }
 
 void shim_context_readiness_reset(void) {

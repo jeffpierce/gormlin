@@ -9,10 +9,8 @@ import (
 )
 
 // Citation recognition uses only names visible to this call. The same exact,
-// sorted vocabulary is part of the cached build identity, so two faces with
+// sorted vocabulary is part of the page cursor identity, so two callers with
 // equal source scopes cannot reuse each other's broader recognition results.
-// An added catalog database also invalidates an older vocabulary without
-// requiring a write to any source memory.
 func (p *citationProjection) citationVisibleVocabulary(ctx context.Context) ([]string, *citationLease, error) {
 	bounded, ok := p.source.(interface {
 		CitationCatalogFootprint(context.Context) (int, int, error)
@@ -107,15 +105,4 @@ func (p *citationProjection) citationVisibleVocabulary(ctx context.Context) ([]s
 		return nil, nil, err
 	}
 	return names, lease, nil
-}
-
-// The retained vocabulary is part of this build, so include its strings in
-// the existing projection retention accounting before publishing the build.
-func citationBuildFootprint(result citationRebuildResult, vocabulary []string) (entries, approxBytes int) {
-	entries, approxBytes = citationFootprintSize(result)
-	entries += len(vocabulary)
-	for _, name := range vocabulary {
-		approxBytes += len(name) + 16
-	}
-	return entries, approxBytes
 }

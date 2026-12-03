@@ -28,7 +28,7 @@ func (s *Store) addDerivedGraphEdges(ctx context.Context, page *seam.PalaceGraph
 	}
 	defer view.Release()
 	derived := similarityDerivedFor(ctx, s, view)
-	page.DerivedState = derived.state
+	page.DerivedState, page.SimilarityBuild = derived.state, derived.build
 	direction := string(page.Direction)
 	type pair struct {
 		source int64

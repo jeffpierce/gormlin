@@ -209,3 +209,26 @@ func TestAnUnbuiltDatabaseIsNotAChange(t *testing.T) {
 		t.Fatal("an unknown database reported a changed input")
 	}
 }
+
+// A stamped read answers empty after a policy edit and repairs nothing; the next
+// CURRENT read re-derives a narrower policy from the kept raw lists (no pair is
+// scored) and a stamped read is then ready under the new policy and revision.
+func TestACurrentReadRederivesWhatAStampedReadLeftEmpty(t *testing.T) {
+	f := newFreshnessFixture(t)
+	f.build(t)
+	f.policy.Threshold, f.revision = 0.95, 5
+	if state := f.stampedState(t); state != string(ProjectionEmpty) {
+		t.Fatalf("stamped read after a threshold raise = %q, want empty", state)
+	}
+	if state := f.stampedState(t); state != string(ProjectionEmpty) {
+		t.Fatalf("a stamped read repaired the state: second stamped read = %q, want empty", state)
+	}
+	reply, err := f.service.SimilarityStats(context.Background(), seam.PalaceSimilarityStatsRequest{Database: "main",
+		Freshness: seam.PalaceSimilarityFreshnessCurrent})
+	if err != nil || reply.State != string(ProjectionReady) || reply.Policy.Threshold != 0.95 || reply.ConfigRevision != 5 {
+		t.Fatalf("current read after a threshold raise = %+v (%v), want ready under 0.95 at revision 5", reply, err)
+	}
+	if state := f.stampedState(t); state != string(ProjectionReady) {
+		t.Fatalf("stamped read after the current read re-derived = %q, want ready", state)
+	}
+}

@@ -86,12 +86,12 @@ typedef struct shim_context_readback_t {
 /* Reads the actual browser host context, not just the requested kind. */
 int shim_context_readback(int handle, shim_context_readback_t* out);
 /* Requests Chromium's computed main-frame Accessibility.getFullAXTree.
- * Results arrive asynchronously through goCefAXResult. 0=accepted,
- * 1=unavailable, 2=invalid request. */
-int shim_ax_read(int handle, int message_id);
+ * Results arrive asynchronously through goCefAXResult. 0=accepted, else the
+ * refusal (ax_refusal.go); *call_returned is what the refusing call returned. */
+int shim_ax_read(int handle, int message_id, int* call_returned);
 /* Fixed Page.captureScreenshot compositor read; never changes foreground,
  * input ownership or stage visibility. Same asynchronous result observer. */
-int shim_renderer_capture(int handle, int message_id);
+int shim_renderer_capture(int handle, int message_id, int* call_returned);
 typedef struct shim_capture_target_t {
   int browser_id;
   unsigned long long view;

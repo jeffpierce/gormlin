@@ -17,6 +17,7 @@ import (
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/homes"
+	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
@@ -88,6 +89,17 @@ func startPrivateBrowserWitness(t *testing.T, log *slog.Logger) privateBrowserWi
 		t.Fatal(err)
 	}
 	t.Cleanup(authority.Close)
+	// The browser library keeps history and bookmarks in the Palace; without one
+	// every history save and bookmark read WARNed "Palace unavailable".
+	pal, err := palacestore.Open(ctx, filepath.Join(root, "palace"), "gormlin", log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := pal.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	host, err := cef.Start(ctx, cef.Options{
 		Title: "Gormlin private access witness", CachePath: filepath.Join(root, "cef-content"),
 		LogPath: filepath.Join(root, "cef.log"), Log: log,
@@ -115,7 +127,7 @@ func startPrivateBrowserWitness(t *testing.T, log *slog.Logger) privateBrowserWi
 		snapshot := authority.Current()
 		return snapshot.Config.AgentsCanReadPrivateTabs(), seam.ConfigRevisionInt(int64(snapshot.Revision))
 	}
-	b.configureOwnership(db, nil, seam.SurfaceEndpoint{}, nil)
+	b.configureOwnership(db, pal, seam.SurfaceEndpoint{}, nil)
 	if err := b.startOwnership(ctx); err != nil {
 		t.Fatal(err)
 	}

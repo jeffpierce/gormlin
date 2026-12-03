@@ -13,6 +13,7 @@ package palace
 // the command surface that wrote it.
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -240,10 +241,14 @@ func TestPinnedCohortResolvesAgainstARealStoresPersistedRun(t *testing.T) {
 		fixture.store.mu.Unlock()
 		t.Fatal("the fixture's database was not loaded after a memory was saved")
 	}
-	if engine.IndexRuns == nil {
-		engine.IndexRuns = map[string]indexRun{}
+	// A published engine's maps are never written in place (engine_cow.go): a commit
+	// publishes a new map, and the resolver's cache relies on exactly that.
+	runs := maps.Clone(engine.IndexRuns)
+	if runs == nil {
+		runs = map[string]indexRun{}
 	}
-	engine.IndexRuns["run-live"] = indexRun{RunID: "run-live", Database: "main", State: "done",
+	engine.IndexRuns = runs
+	runs["run-live"] = indexRun{RunID: "run-live", Database: "main", State: "done",
 		Profile:   pinProfile("m", "digestLIVE", embeddingInputScheme, 768),
 		CreatedAt: indexNow(), UpdatedAt: indexNow()}
 	fixture.store.mu.Unlock()

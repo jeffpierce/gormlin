@@ -38,6 +38,14 @@ var whiffStopwords = func() map[string]struct{} {
 	return set
 }()
 
+// WhiffMeaningfulTerm reports whether one lowercased word can carry meaning:
+// at least whiffMinTermRunes runes and not a stopword. Lexical admission and
+// the chat's topic habituation (palacecontext) use this one rule.
+func WhiffMeaningfulTerm(word string) bool {
+	_, stop := whiffStopwords[word]
+	return !stop && utf8.RuneCountInString(word) >= whiffMinTermRunes
+}
+
 // whiffMeaningfulTerms drops stopwords and 1-2 rune tokens from a matched-term
 // list, keeping order, and reports how many it dropped.
 func whiffMeaningfulTerms(terms []string) (kept []string, dropped int) {

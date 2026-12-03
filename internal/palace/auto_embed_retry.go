@@ -260,26 +260,26 @@ func (s *IndexService) requeueFailedAuto(database string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	var candidate *snapshotData
-	requeued := 0
+	var c *engineCOW
+	requeued := make([]int64, 0)
 	for id, job := range engine.AutoEmbeds {
 		if !autoEmbedRetryable(job) {
 			continue
 		}
-		if candidate == nil {
-			candidate = cloneSnapshot(engine)
+		if c == nil {
+			c = s.store.shareLocked("auto_embed_requeue", database, engine)
 		}
 		job.State, job.Cause = "queued", ""
-		candidate.AutoEmbeds[id] = job
-		requeued++
+		c.autoEmbeds()[id] = job
+		requeued = append(requeued, id)
 	}
-	if candidate == nil {
+	if c == nil {
 		return 0, nil
 	}
-	s.store.engines[database] = candidate
-	if err := s.store.saveSnapshotLocked(database); err != nil {
+	s.store.engines[database] = c.next
+	if _, err := s.store.saveStateLocked(database, frameKindAutoEmbed, engine, stateTouch{autoEmbeds: requeued}); err != nil {
 		delete(s.store.engines, database)
 		return 0, err
 	}
-	return requeued, nil
+	return len(requeued), nil
 }

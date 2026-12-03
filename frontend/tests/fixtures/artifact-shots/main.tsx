@@ -18,6 +18,7 @@ import { stateFor } from '../../../src/state-vocab';
 import { reviewFixtureModel } from '../reviewFixtureModel';
 import type { ReviewModel } from '../../../src/review/useReview';
 import { readDiagnosticMetadata } from '../../../src/diagnostic/metadataRing';
+import { createUIEventReporter } from '../../../src/diagnostic/uiEvent';
 import './artifact-shots.css';
 
 interface Card { name: string; block_kind: 'json' | 'text'; text: string; title: string }
@@ -94,6 +95,11 @@ document.body.appendChild(settle);
 
 // The app's own diagnostic ring, for the measurements (which artifact.* events the surfaces reported).
 (window as unknown as { __shotsDiagnostics: typeof readDiagnosticMetadata }).__shotsDiagnostics = readDiagnosticMetadata;
+// What the host would log: the app's UI event reporter is installed with a sender that records each event it sends (the
+// host's route_ui_event.go logs one line per sent event; WARN/ERROR arrive merged with a repeat count).
+const sent: { t: number; level: string; event: string; cause: string; repeat: number }[] = [];
+createUIEventReporter(async (event) => { sent.push({ t: Math.round(performance.now()), level: event.level, event: event.event, cause: event.cause ?? '', repeat: Number(event.fields?.repeat ?? 1), ...(event.event.startsWith('artifact.frame_messages') ? { fields: event.fields } : {}) }); });
+(window as unknown as { __shotsSent: (from: number) => { total: number; rows: typeof sent } }).__shotsSent = (from) => ({ total: sent.length, rows: sent.slice(from) });
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('The harness root element is missing.');

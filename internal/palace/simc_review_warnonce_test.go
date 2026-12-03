@@ -82,10 +82,19 @@ const simcRequestMsg = `"msg":"palace embedding request"`
 
 // An outage after the database has vectors: one save embedded, then the
 // embedder's port closes; three saves land, their jobs retry five times. Then
-// recall runs five times during the outage.
+// recall runs five times during the outage, and the jobs retry once more.
+//
+// The test fires each retry itself once all three jobs have failed, the order
+// the 30 s production timer sees when a refused request fails in milliseconds.
+// It used to wait for five rounds of a 40 ms timer that re-queued all 3 jobs
+// together. When one job took longer than 40 ms (a loaded runner), the timer
+// re-queued the job that had just failed before the worker picked its next one,
+// the worker took it again (lowest memory id first) and the third job waited
+// queued: CI run 46845880429 attempted memories 2, 3 and 4 159, 118 and 4
+// times in 15 s, with 4 such rounds. No job was lost; the wait never came.
 func TestEmbedderOutageIsOneWarnAcrossAllLoggers(t *testing.T) {
 	backoff := autoEmbedRetryBackoff
-	autoEmbedRetryBackoff = []time.Duration{40 * time.Millisecond}
+	autoEmbedRetryBackoff = []time.Duration{time.Hour} // simcFireAutoRetry fires each retry
 	t.Cleanup(func() { autoEmbedRetryBackoff = backoff })
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"model":"test-embed:latest","embeddings":[[0.6,0.8,0.0]]}`)
@@ -109,13 +118,19 @@ func TestEmbedderOutageIsOneWarnAcrossAllLoggers(t *testing.T) {
 	simcWaitAutoEmbed(t, store, first, "indexed")
 	server.Close() // the embedder goes away: its port is closed from here on
 
-	for i := 0; i < 3; i++ {
-		simcStampedSave(t, store, fmt.Sprintf("save-stuck-%d", i), fmt.Sprintf("stuck %d", i))
+	stuck := make([]int64, 3)
+	for i := range stuck {
+		stuck[i] = simcStampedSave(t, store, fmt.Sprintf("save-stuck-%d", i), fmt.Sprintf("stuck %d", i))
 	}
-	simcWaitLines(t, logs, 5, `"msg":"palace automatic embedding retry"`, `"outcome":"requeued"`, `"requeued":3`)
+	for failures := 1; failures <= 5; failures++ {
+		simcWaitEachFailed(t, logs, stuck, failures)
+		simcFireAutoRetry(owner, "main")
+	}
+	simcWaitEachFailed(t, logs, stuck, 6)
+	requeued := simcCountLines(logs, `"msg":"palace automatic embedding retry"`, `"outcome":"requeued"`, `"requeued":3`)
 	failed := simcCountLines(logs, simcRequestMsg, `"outcome":"failed"`)
-	if warns := simcCountLines(logs, `"level":"WARN"`); warns != 1 || failed < 15 {
-		t.Fatalf("outage with 5 retries x 3 stuck jobs: %d WARN in total (want 1), %d failed request receipts (want >= 15):\n%s", warns, failed, logs.buf.String())
+	if warns := simcCountLines(logs, `"level":"WARN"`); warns != 1 || failed != 18 || requeued != 5 {
+		t.Fatalf("outage with 5 retries x 3 stuck jobs: %d WARN in total (want 1), %d failed request receipts (want 18), %d re-queues of all 3 (want 5):\n%s", warns, failed, requeued, logs.buf.String())
 	}
 	if got := simcCountLines(logs, simcRequestMsg, `"outcome":"failed"`, `"level":"INFO"`, `"stage":"embed_post"`, `"cause":"`); got != failed {
 		t.Fatalf("failed request receipts at INFO with stage and cause = %d of %d", got, failed)
@@ -129,9 +144,30 @@ func TestEmbedderOutageIsOneWarnAcrossAllLoggers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	simcFireAutoRetry(owner, "main") // the outage goes on after the recalls
+	simcWaitEachFailed(t, logs, stuck, 7)
 	if warns := simcCountLines(logs, `"level":"WARN"`); warns != 2 || simcCountLines(logs, `"msg":"recall_degraded"`, `"level":"WARN"`) != 1 {
-		t.Fatalf("5 recalls during the outage: %d WARN in total, want 2 (the outage's and recall's one):\n%s", warns, simcWarnLines(logs))
+		t.Fatalf("5 recalls during the outage, then a retry: %d WARN in total, want 2 (the outage's and recall's one):\n%s", warns, simcWarnLines(logs))
 	}
+}
+
+// simcWaitEachFailed waits until every job in ids has failed want times.
+func simcWaitEachFailed(t *testing.T, logs *simcLogBuffer, ids []int64, want int) {
+	t.Helper()
+	for _, id := range ids {
+		simcWaitLines(t, logs, want, `"msg":"palace automatic embedding"`, `"outcome":"failed"`, fmt.Sprintf(`"memory_id":%d,`, id))
+	}
+}
+
+// simcFireAutoRetry does now what the database's retry timer does when it
+// fires: the armed timer is stopped and the failed jobs are re-queued.
+func simcFireAutoRetry(owner *IndexService, database string) {
+	owner.mu.Lock()
+	if r := owner.autoRetry[database]; r != nil && r.timer != nil {
+		r.timer.Stop()
+	}
+	owner.mu.Unlock()
+	owner.fireAutoRetry(database)
 }
 
 // A restart with the embedder down: the failed job of the earlier process is

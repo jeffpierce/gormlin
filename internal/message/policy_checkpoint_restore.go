@@ -12,6 +12,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// policyCheckpointWire reads the parked summary cursor apart from the rest of
+// the checkpoint, so a cursor that does not load cleanly is discarded instead
+// of failing the whole park.
+type policyCheckpointWire struct {
+	policyCheckpointState
+	Summary json.RawMessage `json:"summary,omitempty"`
+}
+
 func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpointState, error) {
 	var state policyCheckpointState
 	if checkpoint.SchemaVersion != seam.PolicyParkCheckpointSchema || checkpoint.OperationID == "" ||
@@ -20,9 +28,11 @@ func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpo
 	}
 	decoder := json.NewDecoder(bytes.NewReader(checkpoint.State))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&state); err != nil {
+	var wire policyCheckpointWire
+	if err := decoder.Decode(&wire); err != nil {
 		return policyCheckpointState{}, fmt.Errorf("message: policy checkpoint state is invalid: %w", err)
 	}
+	state = wire.policyCheckpointState
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return policyCheckpointState{}, errors.New("message: policy checkpoint state has trailing data")
@@ -32,8 +42,12 @@ func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpo
 		return policyCheckpointState{}, fmt.Errorf("message: policy checkpoint pending request is invalid: %w", err)
 	}
 	boundary := sha256.Sum256(pendingJSON)
+	var boundaryErr error
 	if !matchesPolicyDigest(checkpoint.BoundaryDigest, boundary) {
-		return policyCheckpointState{}, errors.New("message: policy checkpoint boundary digest does not match its pending request")
+		boundaryErr = errors.New("message: policy checkpoint boundary digest does not match its pending request")
+		if checkpoint.Phase != "context_compaction" { // a dispatch park sends this pending request as is
+			return policyCheckpointState{}, boundaryErr
+		}
 	}
 	if state.Stream.StreamID == "" || state.Stream.NextSequence < 0 || len(state.UsageAttemptIDs) == 0 ||
 		state.UsageAttemptIDs[len(state.UsageAttemptIDs)-1] != checkpoint.PendingAttemptID {
@@ -51,20 +65,20 @@ func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpo
 	}
 	switch checkpoint.Phase {
 	case "dispatch":
-		if state.Pending.Purpose != "" || state.Summary != nil {
+		if state.Pending.Purpose != "" || (len(wire.Summary) != 0 && string(wire.Summary) != "null") {
 			return policyCheckpointState{}, errors.New("message: policy checkpoint dispatch phase contains summary state")
 		}
 	case "context_compaction":
-		if state.Pending.Purpose != "context_compaction" || state.Summary == nil || state.Outer == nil {
+		if state.Pending.Purpose != "context_compaction" || state.Outer == nil {
 			return policyCheckpointState{}, errors.New("message: policy checkpoint summary phase is incomplete")
 		}
-		canonicalJSON, err := json.Marshal(state.Canonical)
-		if err != nil {
-			return policyCheckpointState{}, errors.New("message: policy checkpoint canonical summary request is invalid")
-		}
-		canonicalDigest := sha256.Sum256(canonicalJSON)
-		if err := validatePolicySummaryCursor(*state.Summary, canonicalDigest); err != nil {
-			return policyCheckpointState{}, err
+		// Never a stuck park: a summary that does not load cleanly is thrown away
+		// and the restored turn compacts again (Jeff's ruling, 2026-12-02). A
+		// pending summary request that differs from its boundary digest is one.
+		if boundaryErr != nil {
+			state.summaryDiscarded = boundaryErr
+		} else {
+			state.Summary, state.summaryDiscarded = decodePolicySummaryCursor(wire.Summary, state.Canonical)
 		}
 	default:
 		return policyCheckpointState{}, errors.New("message: policy checkpoint phase is unknown")
@@ -75,17 +89,32 @@ func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpo
 	return state, nil
 }
 
-func validatePolicySummaryCursor(summary policySummaryCursor, pendingDigest [sha256.Size]byte) error {
+// decodePolicySummaryCursor reads a parked summary cursor and its plain sanity
+// checks: values in range, and the plain digest of the canonical request it
+// parked, as ef0e2c986 checks it.
+func decodePolicySummaryCursor(raw json.RawMessage, canonical policyRequestState) (*policySummaryCursor, error) {
+	var summary policySummaryCursor
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&summary); err != nil {
+		return nil, fmt.Errorf("message: parked summary cursor does not decode: %w", err)
+	}
 	maxInt := int(^uint(0) >> 1)
 	if !validPolicyDigest(summary.SourceDigest) || summary.CoveredGeneration < 0 || summary.SourceOffset < 0 ||
 		summary.PendingSourceBytes <= 0 || summary.SourceOffset > maxInt-summary.PendingSourceBytes || summary.ChunkIndex < 0 ||
 		summary.WindowTokens <= 0 || summary.OutputTokens <= 0 || summary.OutputTokens >= summary.WindowTokens ||
-		(summary.PendingOutputTokens > 0 && summary.PendingOutputTokens >= summary.WindowTokens) ||
-		(summary.RetryPending && summary.PendingOutputTokens <= summary.OutputTokens) ||
-		summary.EstimatedTokensBefore < 0 || !matchesPolicyDigest(summary.PendingRequestDigest, pendingDigest) {
-		return errors.New("message: policy checkpoint summary cursor is invalid")
+		(summary.PendingOutputTokens > 0 && summary.PendingOutputTokens >= summary.WindowTokens) || summary.EstimatedTokensBefore < 0 {
+		return nil, fmt.Errorf("message: parked summary cursor is invalid (source_offset %d, pending_source_bytes %d, chunk %d, window %d, output %d, pending_output %d)",
+			summary.SourceOffset, summary.PendingSourceBytes, summary.ChunkIndex, summary.WindowTokens, summary.OutputTokens, summary.PendingOutputTokens)
 	}
-	return nil
+	canonicalJSON, err := json.Marshal(canonical)
+	if err != nil {
+		return nil, fmt.Errorf("message: parked summary canonical request is invalid: %w", err)
+	}
+	if !matchesPolicyDigest(summary.PendingRequestDigest, sha256.Sum256(canonicalJSON)) {
+		return nil, errors.New("message: parked summary cursor's pending request digest does not match its canonical request")
+	}
+	return &summary, nil
 }
 
 func validatePolicyNativeState(state policyCheckpointState) error {

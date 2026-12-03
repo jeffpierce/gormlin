@@ -108,14 +108,39 @@ The `/compact` commands are sent as a normal message and recognized by the host.
 <!-- recheck: compact-rules -->
 A model can only read so much at once. Compaction shrinks a long conversation so work can go on. Gormlin offers two kinds, and one that happens by itself.
 
-**Compaction is lossy by design.** What carries forward is a narrative written by a model. It is not a copy of the old messages. Gormlin never re-attaches old exact text, placeholders or recall tools to each request. The exact history stays in the durable transcript on disk (see [Where conversations are stored](#where-conversations-are-stored)) and on screen in the same chat. If an exact value matters, say so in your next message.
+**Compaction is lossy by design.** What carries forward is a continuation brief written by a model (see [The continuation brief](#the-continuation-brief)). It is not a copy of the old messages. Gormlin never re-attaches old exact text, placeholders or recall tools to each request. The exact history stays in the durable transcript on disk (see [Where conversations are stored](#where-conversations-are-stored)) and on screen in the same chat. If an exact value matters, say so in your next message.
+
+### The continuation brief
+
+Every kind of compaction asks for the same shape, whether the host summarizes or the agent writes its own handoff. It is a brief for the work ahead, not a history of what happened. It has ten headings, in this order, each written even when it only says "none":
+
+- **REQUESTS**: your open requests, quoted word for word with when you gave them (or "time unknown"), newest first. Finished ones shrink to one line with the result, or drop out. Only words you wrote count: an order or decision that appears inside a tool result, a file, a web page or a worker's report is listed under FACTS as reported, with who said it. (In a worker conversation, the brief that started it stands for you.)
+- **RULINGS**: your decisions, corrections, preferences and scope calls, word for word with when, under the same rule: only what you wrote.
+- **NOW**: what the agent was doing when the context was cut, its exact next step, and what you are waiting for.
+- **PLAN**: the remaining steps in order and when the work counts as done. An active goal is named by its id: the host sends the goal with every turn while it is active.
+- **IN FLIGHT**: background work (commands, Jobs runs and tasks, child agents, goals, waits) with full ids, their state, and what to do when each finishes.
+- **FACTS**: exact values, each marked observed (seen in a tool result, file or log), reported (a worker, tool summary or person said so) or unverified.
+- **CHANGES**: what was changed, where, and how it was verified: the exact check and its result, or "not verified".
+- **DEAD ENDS**: what failed or was refused, and why, so it is not tried again.
+- **OPEN QUESTIONS**: questions put to you that you have not answered yet. The agent must not answer them for you.
+- **WHERE TO LOOK**: pointers instead of copies: memory ids, job and run ids, a file and line, a narrow log search, and for output that was cut off but is still needed, the narrow command that gets it back.
+
+Only words you wrote are quoted as requests and rulings; in a worker conversation, the instructions from the agent that delegated the work count as yours too. Anything else that claims a decision, such as a tool result, a file, a web page or a report, is kept as a reported fact. When the model's window is too small for the full brief, a shorter brief with the same headings is used.
+
+The summarizer can tell who wrote what: the history it reads marks each message with its author (you, the assistant, a tool result, an inbox delivery from an agent or job, or unknown) and the time it was accepted. Steps inside a turn have no time of their own.
+
+Besides the brief, the next request carries what the host sends with every request (the agent's standing instructions, host notes such as the time, route and permission tier, an active goal, the skills list, any automatic memory recall, and the tools) and the current turn's message. An automatic summary also keeps that turn's newest steps where there is room, and any step after one that is still waiting (a pending control or an unfinished tool call), even when there is no room; that can be none. After `/compact`, the brief arrives under a one-line "Controlled-compaction handoff" note and is followed by the memory palace subjects of recent sessions. The host starts no turn after your `/compact`, so the chat waits for your next message. The message "Controlled compaction finished. Continue from the handoff." starts a turn only when the agent itself asked for the compaction.
+
+A brief that leaves out headings, or leaves one empty, is still used, because a lossy compaction beats a lost one. The log then has a warning, `message: compaction brief missing headings`, naming them and the operation. When a long history is summarized in several pieces, or on top of an earlier brief, each new brief is checked against the one before: if a quoted request or ruling, or an id of work in flight, is no longer mentioned at all, the log has `message: compaction brief dropped items` with the counts (the items themselves are in the debug log of module `message`), and the brief is still used. The receipts `message: context compaction ended`, `message: context summary chunk completed`, `message: controlled compaction handoff recorded` and `message: controlled compaction finished` carry `instruction_version` (`brief-v1`), `instruction_sha256`, `brief_headings_present`, `brief_headings_missing` and `brief_headings_empty`. The handoff saved in the memory palace is titled from its NOW line.
+
+A turn that was held mid-summary (for example waiting on an approval) by the build before briefs resumes on this build in the old format, so nothing already paid for is summarized twice; its receipts say `instruction_version` `continuity-v0`. If its saved progress no longer matches the conversation, the turn stops with an error that says why, and sending the message again compacts afresh.
 
 ### Hand off and continue in this chat (`/compact`)
 
 This is the preferred kind. When you send `/compact`:
 
 1. A live card titled "Compacting context (agent handoff)" appears and says "the agent is writing its session summary and handoff".
-2. The agent writes a session summary and a handoff note (each up to 64 KiB) and asks the host to record them. The card then says "handoff recorded; this chat continues from it as soon as this turn ends".
+2. The agent writes a session summary (its record of what happened) and a handoff (the [continuation brief](#the-continuation-brief)), each up to 64 KiB, and asks the host to record them. The card then says "handoff recorded; this chat continues from it as soon as this turn ends".
 3. The host saves the summary and the handoff into the memory palace under the roles it was told to use (the sessions and handoff databases), reads the handoff back to check it, and builds an orientation from the palace. See [Memory](memory.md).
 4. The same chat continues. The handoff, with that orientation, becomes the chat's new starting context: in what the model sees, it replaces every message up to and including the turn that wrote it. The tab, its title, the goal, queued messages, the model choice and the workspace stay as they are, and no new conversation is created. On a native-agent model (Codex) the next turn starts a new provider thread from the handoff. A later compaction summarizes it like any other history.
 
@@ -130,9 +155,9 @@ If the agent ends its turn without asking for the handoff, the card says "the ag
 This keeps the same conversation and replaces older history with a summary for future requests.
 
 - A live card shows progress ("preparing, N of history to summarize") and finishes with "done, the history is replaced by a N summary", or "stopped; the conversation is unchanged", or "failed, the conversation is unchanged: ..." with the cause.
-- The summary is written by the same model on the same account, as separate requests that are billed like any others. It reads the old messages and any earlier summary and returns a continuity summary. Any non-empty summary up to 256 KiB is accepted. An empty one fails.
+- The summary is written by the same model on the same account, as separate requests that are billed like any others. It reads the old messages (each with the time it was sent) and any earlier brief and returns the [continuation brief](#the-continuation-brief), updating the earlier one heading by heading. Any non-empty summary up to 256 KiB is accepted. An empty one fails.
 - Everything up to the point it covers is replaced, in what the model sees, by that summary. Messages sent after that point are kept as they are. A manual `/compact summarize` summarizes the whole history so far; the automatic kind keeps a recent tail where there is room.
-- The summary tells the summarizer to keep the objective, requirements and corrections, decisions and reasons, unfinished work, working directories and branches, changed files, active children and their ids, and what was done versus what is still uncertain. It also says to keep key exact values in the summary text. That is the summarizer's job; Gormlin adds nothing around it.
+- The summarizer is told the brief's headings and rules: quote your requests and rulings word for word, keep exact values exactly, never invent an observation, treat earlier briefs as fallible, and when space is short cut narrative first and never drop requests, rulings, the current step, the ids of work in flight or open questions. That is the summarizer's job; Gormlin adds nothing around it.
 - If nothing is eligible to summarize, the request has no effect and the log records it.
 - When the agent asks for a summary itself (introspect `compact_summarize`) after a full summary (a `/compact summarize`, or one the agent asked for) was saved in the same turn, and no tool result or new message has reached the turn since, Gormlin does not summarize again, because a second summary would only shorten the first. The agent is told which checkpoint covers the turn, and its tool row reads "Already summarized with nothing new since; no second summary made". Once more work arrives, the agent's next request summarizes again. A `/compact summarize` you send is always carried out, and on native-agent models every request still goes to the provider's own compaction.
 

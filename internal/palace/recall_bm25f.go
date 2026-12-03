@@ -104,9 +104,11 @@ func BM25FCandidates(stats *FieldStats, pool map[int64]Memory, query string, lim
 		return nil
 	}
 
-	ids := make([]int64, 0, len(stats.DocumentIDs))
-	for id := range stats.DocumentIDs {
-		if _, ok := pool[id]; ok {
+	// The statistics' documents that are pool members: asked of the stats so a
+	// derived FieldStats (no exported maps) answers the same set.
+	ids := make([]int64, 0, len(pool))
+	for id := range pool {
+		if stats.hasDocument(id) {
 			ids = append(ids, id)
 		}
 	}

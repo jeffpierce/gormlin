@@ -15,8 +15,8 @@ func (s *IndexService) reconcileIndexTarget(ctx context.Context, database, runID
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
+	hold := s.store.lockFor("index_reconcile_target", database)
+	defer hold.unlock()
 	engine, err := s.store.readExistingEngineLocked(database)
 	if err != nil {
 		return false, err
@@ -32,8 +32,10 @@ func (s *IndexService) reconcileIndexTarget(ctx context.Context, database, runID
 	if !ok {
 		return false, errors.New("index target unavailable")
 	}
-	candidate := cloneSnapshot(engine)
-	run = candidate.IndexRuns[runID]
+	// This run's targets and issues are copied, no other run's; the frame
+	// diff reads only this target (stateTouch.runTargets).
+	c := s.store.shareLocked("index_reconcile_target", database, engine)
+	run, _ = c.run(runID)
 	target = run.Targets[id]
 	current := engine.Memories[id]
 	retry, outcome := false, "succeeded"
@@ -54,12 +56,12 @@ func (s *IndexService) reconcileIndexTarget(ctx context.Context, database, runID
 	run.Targets[id] = target
 	recomputeIndexCounts(&run)
 	run.CurrentMemoryID, run.UpdatedAt, run.Revision = 0, indexNow(), run.Revision+1
-	candidate.IndexRuns[runID] = run
+	c.next.IndexRuns[runID] = run
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	s.store.engines[database] = candidate
-	if err := s.store.saveSnapshotLocked(database); err != nil {
+	s.store.engines[database] = c.next
+	if _, err := s.store.saveStateLocked(database, frameKindIndexRun, engine, stateTouch{run: runID, runTargets: []int64{id}}); err != nil {
 		delete(s.store.engines, database)
 		return false, err
 	}

@@ -87,8 +87,10 @@ func (p *SimilarityProjection) releaseSimilarity(f *similarityFileState) {
 	}
 }
 
-// Close fences and cancels builders, retires complete states, and does not wait
-// for existing readers; their final release closes and removes the backing.
+// Close fences and cancels builders (background builds stop between blocks and
+// are waited for), saves every maintained state whose saved copy is behind
+// (similarity_persist.go), retires complete states, and does not wait for
+// existing readers; their final release closes and removes the backing.
 func (p *SimilarityProjection) Close() error {
 	if p == nil {
 		return nil
@@ -99,6 +101,15 @@ func (p *SimilarityProjection) Close() error {
 		return nil
 	}
 	p.closed = true
+	for _, job := range p.jobs {
+		job.cancel()
+	}
+	dirty := map[string]*similarityBuilt{}
+	for name, b := range p.built {
+		if b.corpus != nil && b.savedDigest != b.generation.Digest {
+			dirty[name] = b
+		}
+	}
 	var cleanup []*similarityFileState
 	for name, b := range p.built {
 		if f := p.retireSimilarityLocked(b); f != nil {
@@ -115,6 +126,10 @@ func (p *SimilarityProjection) Close() error {
 	}
 	p.mu.Unlock()
 	p.stopWrites()
+	p.jobsRunning.Wait()
+	for name, b := range dirty {
+		p.saveBuiltAt(name, b, false)
+	}
 	if p.store != nil {
 		p.store.unregisterSimilarityProjection(p)
 	}

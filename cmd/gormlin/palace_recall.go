@@ -25,6 +25,10 @@ package main
 //   - the whiff pipeline reads that recall service, the same Store as its
 //     projection source, and the Store's embedder for segmentation.
 //
+// This pipeline is the tool face's hook (no turn routing reaches it). Chat
+// turns whiff through palace_turn_context.go instead, over every database the
+// turn's routing names plus the profile's extra databases (gormlin_bugs:532).
+//
 // Whiff scope is the configured default database, named explicitly. Every scope
 // is explicit and the recall contract forbids enumerating the catalog,
 // so the face whiffs from the one database the configuration names and no other.

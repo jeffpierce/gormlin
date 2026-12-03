@@ -164,13 +164,17 @@ func (s *IndexService) runAuto(database string) {
 				}
 			}
 		}
-		if err := s.settleAuto(database, id, job, state, cause); err != nil {
+		commit, err := s.settleAuto(database, id, job, state, cause)
+		if err != nil {
 			restart = false
-			s.indexDiagnostic("error", job.CommandID, database, "auto_queue_settle_failed", "snapshot_save_failed")
+			// The real persist error rides on the line (walframes_review FOUND a).
+			s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index",
+				"run_id", job.CommandID, "database", database, "outcome", "auto_queue_settle_failed", "cause", "snapshot_save_failed", "error", err.Error())
 			return
 		}
 		s.store.semanticDiagnostic("info", "palace automatic embedding", "action", "auto_embed", "command_id", job.CommandID,
-			"database", database, "memory_id", id, "updated_at", job.UpdatedAt, "outcome", state, "cause", cause)
+			"database", database, "memory_id", id, "updated_at", job.UpdatedAt, "outcome", state, "cause", cause,
+			"persisted", commit.persisted, "wal_sequence", commit.sequence)
 		if autoEmbedRetryable(autoEmbedJob{State: state, Cause: cause}) {
 			s.scheduleAutoRetry(database, cause, true)
 		} else if state == "indexed" {
@@ -180,8 +184,8 @@ func (s *IndexService) runAuto(database string) {
 }
 
 func (s *IndexService) nextAuto(database string) (int64, autoEmbedJob, bool, error) {
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
+	hold := s.store.lockFor("auto_embed_next", database)
+	defer hold.unlock()
 	engine, err := s.store.readExistingEngineLocked(database)
 	if err != nil {
 		return 0, autoEmbedJob{}, false, err
@@ -200,24 +204,28 @@ func (s *IndexService) nextAuto(database string) (int64, autoEmbedJob, bool, err
 	return id, engine.AutoEmbeds[id], true, nil
 }
 
-func (s *IndexService) settleAuto(database string, id int64, observed autoEmbedJob, state, cause string) error {
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
+// settleAuto records a job's outcome. A job the embed already settled (its
+// commit marks it indexed) or a superseded one is left as it is: persisted
+// is "unchanged" then.
+func (s *IndexService) settleAuto(database string, id int64, observed autoEmbedJob, state, cause string) (stateCommit, error) {
+	hold := s.store.lockFor("auto_embed_settle", database)
+	defer hold.unlock()
 	engine, err := s.store.readExistingEngineLocked(database)
 	if err != nil {
-		return err
+		return stateCommit{}, err
 	}
 	current, ok := engine.AutoEmbeds[id]
 	if !ok || current.UpdatedAt != observed.UpdatedAt || current.CommandID != observed.CommandID || current.State != "queued" {
-		return nil
+		return stateCommit{persisted: "unchanged", sequence: engine.AppliedWALSequence}, nil
 	}
-	candidate := cloneSnapshot(engine)
+	c := s.store.shareLocked("auto_embed_settle", database, engine)
 	current.State, current.Cause = state, cause
-	candidate.AutoEmbeds[id] = current
-	s.store.engines[database] = candidate
-	if err := s.store.saveSnapshotLocked(database); err != nil {
+	c.autoEmbeds()[id] = current
+	s.store.engines[database] = c.next
+	commit, err := s.store.saveStateLocked(database, frameKindAutoEmbed, engine, stateTouch{command: observed.CommandID, autoEmbeds: []int64{id}})
+	if err != nil {
 		delete(s.store.engines, database)
-		return err
+		return stateCommit{}, err
 	}
-	return nil
+	return commit, nil
 }

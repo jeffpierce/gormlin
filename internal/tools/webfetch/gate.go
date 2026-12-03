@@ -17,7 +17,15 @@ type gate struct {
 	mu      sync.Mutex
 	next    time.Time
 	waiting int
+	starts  uint64 // fetches admitted since process start
 	running chan struct{}
+}
+
+// counters reads the admitted total, the loading count and the queue depth.
+func (g *gate) counters() (starts uint64, running, waiting int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.starts, len(g.running), g.waiting
 }
 
 var sharedGate = newGate()
@@ -69,6 +77,9 @@ func (g *gate) acquire(ctx context.Context) (release func(), waited time.Duratio
 			return nil, time.Since(begin), depth, ctx.Err()
 		}
 	}
-	leave()
+	g.mu.Lock()
+	g.waiting--
+	g.starts++
+	g.mu.Unlock()
 	return func() { <-g.running }, time.Since(begin), depth, nil
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -32,14 +33,12 @@ func TestAgentSeedAtomicFailureRecoveryWitness(t *testing.T) {
 	for _, boundary := range []string{"snapshot", "journal-reset"} {
 		t.Run(boundary, func(t *testing.T) {
 			ctx, dir, store, log, logs := seedWitnessStore(t)
-			blocker := seedWitnessBlock(t, dir, boundary)
+			release := seedWitnessBlock(t, dir, boundary)
 			ensureStandingAgentEntries(ctx, store, log)
 			if !strings.Contains(logs.String(), "persistence could not be confirmed on disk") {
 				t.Fatalf("failure cause missing: %s", logs)
 			}
-			if err := os.Remove(blocker); err != nil {
-				t.Fatal(err)
-			}
+			release()
 			store = seedWitnessReopen(t, ctx, dir, log)
 			want := 0
 			if boundary == "journal-reset" {
@@ -83,14 +82,12 @@ func TestAgentConversionAtomicFailureRecoveryWitness(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			blocker := seedWitnessBlock(t, dir, boundary)
+			release := seedWitnessBlock(t, dir, boundary)
 			convertOldShapeAgentDef(ctx, store, entry, log)
 			if !strings.Contains(logs.String(), "not converted") {
 				t.Fatalf("missing failed conversion receipt: %s", logs)
 			}
-			if err := os.Remove(blocker); err != nil {
-				t.Fatal(err)
-			}
+			release()
 			store = seedWitnessReopen(t, ctx, dir, log)
 			want := 1
 			if boundary == "journal-reset" {
@@ -141,17 +138,27 @@ func seedWitnessReopen(t *testing.T, ctx context.Context, dir string, log *slog.
 	return store
 }
 
-func seedWitnessBlock(t *testing.T, dir, boundary string) string {
+// seedWitnessBlock makes the boundary's rename fail: it holds open, without
+// delete sharing, the file that rename replaces (agents.gob for the snapshot,
+// agents.gob.wal for the journal reset). A directory at the old fixed temp
+// name no longer blocks anything: every checkpoint and journal write now uses
+// a temp of its own (palace_temp_names.go). The returned func releases it.
+func seedWitnessBlock(t *testing.T, dir, boundary string) func() {
 	t.Helper()
-	name := "agents.gob.tmp"
-	if boundary == "journal-reset" {
-		name = "agents.gob.wal.tmp"
+	if runtime.GOOS != "windows" {
+		t.Skip("an open file stops a rename over it only on Windows")
 	}
-	path := filepath.Join(dir, name)
-	if err := os.Mkdir(path, 0700); err != nil {
+	name := "agents.gob"
+	if boundary == "journal-reset" {
+		name = "agents.gob.wal"
+	}
+	held, err := os.Open(filepath.Join(dir, name))
+	if err != nil {
 		t.Fatal(err)
 	}
-	return path
+	release := func() { _ = held.Close() }
+	t.Cleanup(release)
+	return release
 }
 
 func seedWitnessCount(t *testing.T, ctx context.Context, store *palacestore.Store, want int) {

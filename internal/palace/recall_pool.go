@@ -132,5 +132,17 @@ func recallPool(ctx context.Context, view View, filter RecallPoolFilter, exclude
 	if err != nil {
 		return nil, nil, scanned, excludedCount, err
 	}
+	if 2*len(pool) < scanned {
+		// A narrow pool (archive=archived, a filter) gets a table sized for its
+		// members: the hint sized one for the whole database, which a
+		// retained corpus would keep and the budget would not count (by the
+		// layout recall_corpus_footprint.go models, ~1.1 MB per narrow pool
+		// at 30,000 memories).
+		compact := make(map[int64]Memory, len(pool))
+		for id, memory := range pool {
+			compact[id] = memory
+		}
+		pool = compact
+	}
 	return pool, ordered, scanned, excludedCount, nil
 }

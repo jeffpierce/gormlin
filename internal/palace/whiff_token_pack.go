@@ -21,6 +21,7 @@ const whiffPackStageName = "whiff_pack"
 // silent slice truncation.
 type WhiffPackStage struct {
 	admitted int
+	limit    int // 0 means WhiffMaxHits; the pipeline passes its run's cap (whiff_hit_budget.go)
 }
 
 var _ WhiffStage = (*WhiffPackStage)(nil)
@@ -59,7 +60,11 @@ func (s *WhiffPackStage) Evaluate(c *WhiffCandidate) WhiffDecision {
 		return decision
 	}
 
-	if s == nil || s.admitted >= WhiffMaxHits {
+	limit := WhiffMaxHits
+	if s != nil && s.limit > 0 {
+		limit = s.limit
+	}
+	if s == nil || s.admitted >= limit {
 		decision.Admit = false
 		decision.Reason = WhiffReasonOverQuota
 		return decision
@@ -78,9 +83,14 @@ func (s *WhiffPackStage) Evaluate(c *WhiffCandidate) WhiffDecision {
 // caller normally omits an empty payload from the model request, so an
 // empty candidate stream does not advertise a walk with no seed to follow.
 func PackWhiffPayload(candidates []WhiffCandidate) WhiffPayload {
-	stage := NewWhiffPackStage()
+	return packWhiffPayloadLimit(candidates, WhiffMaxHits)
+}
+
+// packWhiffPayloadLimit is PackWhiffPayload under a run's own hit cap.
+func packWhiffPayloadLimit(candidates []WhiffCandidate, limit int) WhiffPayload {
+	stage := &WhiffPackStage{limit: limit}
 	payload := WhiffPayload{
-		Hits: make([]WhiffRenderedHit, 0, whiffMinInt(len(candidates), WhiffMaxHits)),
+		Hits: make([]WhiffRenderedHit, 0, whiffMinInt(len(candidates), max(limit, WhiffMaxHits))),
 	}
 
 	for i := range candidates {
@@ -111,12 +121,6 @@ func PackWhiffPayload(candidates []WhiffCandidate) WhiffPayload {
 
 	payload.GraphWalkInvite = len(payload.Hits) > 0
 	return payload
-}
-
-// packWhiffPayload is the package-local spelling used by same-package
-// pipeline code. Keep the public entry point above as the API boundary.
-func packWhiffPayload(candidates []WhiffCandidate) WhiffPayload {
-	return PackWhiffPayload(candidates)
 }
 
 // whiffBodySnippet returns the beginning of a body without splitting a

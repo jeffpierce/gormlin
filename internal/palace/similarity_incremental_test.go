@@ -102,7 +102,7 @@ func (f *simcFixture) lists(t *testing.T) map[int64][]SimilarityRecord {
 	f.projection.mu.Lock()
 	defer f.projection.mu.Unlock()
 	b := f.projection.built["main"]
-	if b == nil || b.fingerprints == nil {
+	if b == nil || b.corpus == nil {
 		t.Fatal("no in-memory similarity state")
 	}
 	return b.neighbors
@@ -226,7 +226,8 @@ func TestSimilaritySupersededLeavesEveryList(t *testing.T) {
 	}
 }
 
-// A threshold change is a full rebuild under the new policy.
+// A threshold raise re-derives the lists from the kept raw ones (no pair is
+// scored); a threshold drop is one full build under the new policy.
 func TestSimilarityThresholdChangeRebuildsFully(t *testing.T) {
 	f := newSimcFixture(t, 4)
 	source := f.add(t, "s", simcPlane(4, 0, 1, 1))
@@ -241,9 +242,19 @@ func TestSimilarityThresholdChangeRebuildsFully(t *testing.T) {
 	if !simcTargets(got)[near] || simcTargets(got)[mid] || got.Policy.Threshold != 0.9 {
 		t.Fatalf("after threshold 0.9 neighbors = %+v", got.Records)
 	}
-	if f.logs.count(`"rebuild_cause"`) != full+1 {
-		t.Fatal("a threshold change did not run exactly one full rebuild")
+	if f.logs.count(`"rebuild_cause"`) != full || f.logs.count(`"mode":"policy_rederived"`) != 1 {
+		t.Fatal("a threshold raise was not one re-derivation without a full rebuild")
 	}
+	f.policy.Threshold, f.revision = 0.7, 3
+	if got := simcTargets(f.neighbors(t, source, 0)); !got[near] || !got[mid] {
+		t.Fatalf("after threshold 0.7 neighbors = %v, want near and mid", got)
+	}
+	// The drop needs lists the 0.9 state no longer holds: a background job
+	// either builds or adopts the saved copy of the 0.65 build, which holds them.
+	if f.logs.count(`"rebuild_cause":"policy_widened"`) == 0 && f.logs.count(`"outcome":"saved_exact"`) != 1 {
+		t.Fatal("a threshold drop was neither a full build nor the saved wider copy")
+	}
+	f.policy.Threshold, f.revision = 0.9, 4
 	// Contract item 5: an explicit lower min_score explores below the policy.
 	explore := f.neighbors(t, source, 0.5)
 	if !explore.Exploration || !simcTargets(explore)[mid] {
