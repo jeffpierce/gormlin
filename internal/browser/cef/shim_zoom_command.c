@@ -26,10 +26,7 @@ static int zoom_command_key(int command_id) {
   }
 }
 
-static int CEF_CALLBACK on_zoom_command(cef_command_handler_t* self,
-    cef_browser_t* browser, int command_id,
-    cef_window_open_disposition_t disposition) {
-  (void)self; (void)disposition;
+static int zoom_command(cef_browser_t* browser, int command_id) {
   if(shim_lifecycle_command_fenced(browser,command_id))return 1;
   int key = zoom_command_key(command_id);
   if (browser == NULL || key == 0) return 0;
@@ -40,11 +37,23 @@ static int CEF_CALLBACK on_zoom_command(cef_command_handler_t* self,
   return 1;
 }
 
+/* CEF hands the command callbacks their own browser reference
+ * (command_handler cpptoc); each releases it once (gormlin_bugs:591). */
+static int CEF_CALLBACK on_zoom_command(cef_command_handler_t* self,
+    cef_browser_t* browser, int command_id,
+    cef_window_open_disposition_t disposition) {
+  (void)self; (void)disposition;
+  int handled = zoom_command(browser, command_id);
+  if (browser != NULL) browser->base.release(&browser->base);
+  return handled;
+}
+
 /* A zoom-only handler keeps Chrome's answer (true) for every menu item, page
  * action and toolbar button rather than leaving the members NULL. */
 static int CEF_CALLBACK keep_menu_item(cef_command_handler_t* self,
     cef_browser_t* browser, int command_id) {
-  (void)self; (void)browser; (void)command_id;
+  (void)self; (void)command_id;
+  if (browser != NULL) browser->base.release(&browser->base);
   return 1;
 }
 

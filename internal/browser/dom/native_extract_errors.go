@@ -69,7 +69,10 @@ func (e *ExtractError) Unwrap() error         { return e.cause }
 func (e *ExtractError) ReadErrorCode() string { return e.Code }
 
 // logExtractRefusal applies Jeff's levels: an over-size or over-time page is
-// about to break a read (WARN); no match is an ordinary outcome (INFO);
+// about to break a read (WARN); no match is an ordinary outcome (INFO); a
+// cancel or the caller's own deadline is DEBUG here because every caller owns
+// the one INFO for it (the browser tool's "browser read cancelled" / "browser
+// read stopped by its caller", web_fetch's "web_fetch finished" refused);
 // anything else broke (ERROR, with cause and stage).
 func logExtractRefusal(ctx context.Context, kind string, selector string, err error, started time.Time) {
 	attrs := []any{"module", "browser", "kind", kind, "selector", selectorForLog(selector), "elapsed_ms", time.Since(started).Milliseconds()}
@@ -81,13 +84,26 @@ func logExtractRefusal(ctx context.Context, kind string, selector string, err er
 		}
 		attrs = append(attrs, "code", code, "stage", "bridge", "cause", err.Error())
 		if code == "cancelled" || errors.Is(err, context.Canceled) {
-			// The caller stopped the read: nothing broke (jeff:215, the gormlin_bugs:547 class).
-			slog.InfoContext(ctx, "browser extraction cancelled", attrs...)
+			// The caller stopped the read: nothing broke (jeff:215, the gormlin_bugs:547 class);
+			// the tool layer logs the one INFO, this is the detail.
+			slog.DebugContext(ctx, "browser extraction cancelled", attrs...)
+			return
+		}
+		if code == "timeout" && ctx.Err() != nil {
+			// The caller's own context ended the wait, not the read's budget:
+			// the page and the browser did not fail (jeff:215). The tool layer logs the
+			// one INFO ("browser read stopped by its caller"); this is the detail.
+			stoppedBy := "caller_deadline_exceeded"
+			if errors.Is(ctx.Err(), context.Canceled) {
+				stoppedBy = "caller_cancelled"
+			}
+			slog.DebugContext(ctx, "browser extraction stopped by its caller", append(attrs, "stopped_by", stoppedBy)...)
 			return
 		}
 		if code == "timeout" {
-			// The renderer did not answer within the native read deadline: an
-			// over-time page (WARN); the tool layer refuses it as time_budget.
+			// The renderer did not answer within the native read deadline while
+			// the caller still had time: an over-time page (WARN); the tool layer
+			// refuses it as time_budget.
 			slog.WarnContext(ctx, "browser extraction refused", attrs...)
 			return
 		}
@@ -108,7 +124,7 @@ func logExtractRefusal(ctx context.Context, kind string, selector string, err er
 			attrs = append(attrs, "cause", extract.cause.Error())
 		}
 		if errors.Is(extract.cause, context.Canceled) {
-			slog.InfoContext(ctx, "browser extraction cancelled", attrs...)
+			slog.DebugContext(ctx, "browser extraction cancelled", attrs...)
 			return
 		}
 		slog.ErrorContext(ctx, "browser extraction failed", attrs...)

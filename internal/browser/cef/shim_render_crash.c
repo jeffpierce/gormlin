@@ -51,6 +51,9 @@ static void CEF_CALLBACK on_render_process_terminated(
   (void)self;
   if (browser != NULL && browser->get_identifier != NULL)
     bid = browser->get_identifier(browser);
+  /* CEF handed this callback its own browser reference (request_handler
+   * cpptoc); the id above was its last use (gormlin_bugs:591). */
+  if (browser != NULL) browser->base.release(&browser->base);
   h = shim_table_find_by_browser_id(bid); /* UI thread only. */
 #if defined(__APPLE__)
   shim_owner_forget(h);

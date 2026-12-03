@@ -19,6 +19,9 @@ static void CEF_CALLBACK focus_got(cef_focus_handler_t* self,
   (void)self;
   if (browser == NULL) return;
   handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  /* CEF handed this callback its own browser reference (focus_handler
+   * cpptoc); the lookup above was its last use (gormlin_bugs:591). */
+  browser->base.release(&browser->base);
   slot = handle > 0 ? shim_slot_get(handle) : NULL;
   if (slot != NULL && !slot->retiring && shim_kind_is_page(slot->context_kind)) {
     shim_window_return_note_page(handle);

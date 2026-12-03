@@ -6,11 +6,15 @@
 #endif
 #if defined(__APPLE__)
 #include "shim_presentation_mac.h"
+/* Each drag callback owns the browser, frame and data references CEF hands it
+ * (drag_handler cpptoc) and releases them once (gormlin_bugs:591). */
 static int CEF_CALLBACK drag_enter(cef_drag_handler_t* self, cef_browser_t* browser,
     cef_drag_data_t* data, cef_drag_operations_mask_t mask) {
-  (void)self; (void)data; (void)mask;
+  (void)self; (void)mask;
+  if (data) data->base.release(&data->base);
   if (!browser) return 0;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  browser->base.release(&browser->base);
   shim_mac_content_t* r = shim_mac_content_get(h);
   return r && r->owner_active; /* Native human drag/drop is unchanged otherwise. */
 }
@@ -18,11 +22,9 @@ static int CEF_CALLBACK drag_enter(cef_drag_handler_t* self, cef_browser_t* brow
 
 static cef_drag_handler_t* g_drag_handler;
 
-static void CEF_CALLBACK draggable_regions(
-    cef_drag_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
+static void regions_changed(cef_browser_t* browser, cef_frame_t* frame,
     size_t count, const cef_draggable_region_t* regions) {
   int handle;
-  (void)self;
   if (g_window == NULL || browser == NULL || frame == NULL ||
       frame->is_main == NULL || !frame->is_main(frame)) return;
   handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
@@ -44,6 +46,18 @@ static void CEF_CALLBACK draggable_regions(
   shim_caption_regions(handle, browser->get_identifier(browser), count, regions,
       &view_bounds, g_window == expected_window);
 #endif
+}
+
+/* CEF hands this callback its own browser and frame references (drag_handler
+ * cpptoc); both are released once, after every exit of regions_changed
+ * (gormlin_bugs:591). */
+static void CEF_CALLBACK draggable_regions(
+    cef_drag_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
+    size_t count, const cef_draggable_region_t* regions) {
+  (void)self;
+  regions_changed(browser, frame, count, regions);
+  if (frame != NULL) frame->base.release(&frame->base);
+  if (browser != NULL) browser->base.release(&browser->base);
 }
 
 static cef_drag_handler_t* CEF_CALLBACK get_drag_handler(cef_client_t* self) {

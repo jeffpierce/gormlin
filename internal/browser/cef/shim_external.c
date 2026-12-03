@@ -22,11 +22,6 @@ typedef struct {
   unsigned char body[];
 } external_resource_t;
 
-static cef_scheme_handler_factory_t* g_artifacts_factory = NULL;
-static cef_scheme_handler_factory_t* g_objects_factory = NULL;
-static int g_artifacts_registered = 0;
-static int g_objects_registered = 0;
-
 static void external_set_str(cef_string_t* out, const unsigned short* value) {
   shim_set_str(out, value, shim_utf16_length(value));
 }
@@ -40,13 +35,15 @@ static void external_set_header(cef_response_t* response,
   response->set_header_by_name(response, &n, &v, 1);
 }
 
+/* CEF hands each resource-handler and factory callback its own references
+ * (cpptoc); none is kept, so each is released once (gormlin_bugs:591). */
 static int CEF_CALLBACK external_open(cef_resource_handler_t* self,
                                       cef_request_t* request,
                                       int* handle_request,
                                       cef_callback_t* callback) {
   (void)self;
-  (void)request;
-  (void)callback;
+  if (request != NULL) request->base.release(&request->base);
+  if (callback != NULL) callback->base.release(&callback->base);
   if (handle_request != NULL) *handle_request = 1;
   return 1;
 }
@@ -103,6 +100,7 @@ static void CEF_CALLBACK external_headers(cef_resource_handler_t* self,
     external_set_header(response, SHIM_UTF16_LITERAL("Content-Disposition"),
                         disposition_units);
   }
+  response->base.release(&response->base);
 }
 
 static int CEF_CALLBACK external_read(cef_resource_handler_t* self,
@@ -111,7 +109,8 @@ static int CEF_CALLBACK external_read(cef_resource_handler_t* self,
                                       cef_resource_read_callback_t* callback) {
   external_resource_t* resource = (external_resource_t*)self;
   int remaining, count;
-  (void)callback;
+  /* Reads finish synchronously; the callback is never kept. */
+  if (callback != NULL) callback->base.release(&callback->base);
   if (bytes_read != NULL) *bytes_read = 0;
   if (bytes_read == NULL || data_out == NULL || bytes_to_read <= 0) return 0;
   if (resource->handle != 0) {
@@ -147,7 +146,7 @@ static void external_destroy(void* self) {
   if (resource->handle != 0) goCefExternalClose(resource->handle, 3);
 }
 
-static cef_resource_handler_t* CEF_CALLBACK external_create(
+cef_resource_handler_t* CEF_CALLBACK shim_external_create(
     cef_scheme_handler_factory_t* self, cef_browser_t* browser,
     cef_frame_t* frame, const cef_string_t* scheme_name,
     cef_request_t* request) {
@@ -160,15 +159,15 @@ static cef_resource_handler_t* CEF_CALLBACK external_create(
   unsigned long long handle = 0;
   long long length = 0;
   int body_len = 0, status = 0, ok;
-  int kind = self == g_artifacts_factory ? 1 : 2;
-  (void)browser;
-  (void)frame;
+  int kind = shim_external_factory_kind(self);
+  if (browser != NULL) browser->base.release(&browser->base); /* unused */
+  if (frame != NULL) frame->base.release(&frame->base);       /* unused */
   (void)scheme_name;
-  if (request == NULL || request->get_url == NULL) return NULL;
-  raw_url = request->get_url(request);
+  raw_url = request != NULL && request->get_url != NULL ? request->get_url(request) : NULL;
   if (raw_url == NULL || raw_url->str == NULL || raw_url->length > 4096) {
     if (raw_url != NULL && p_cef_string_userfree_utf16_free != NULL)
       p_cef_string_userfree_utf16_free((void*)raw_url);
+    if (request != NULL) request->base.release(&request->base);
     return NULL;
   }
   if (kind == 2) {
@@ -190,6 +189,7 @@ static cef_resource_handler_t* CEF_CALLBACK external_create(
                              (int)raw_url->length, kind, &body, &body_len,
                              &mime, &disposition, &status);
   }
+  request->base.release(&request->base); /* last use: the URL and Range header */
   if (p_cef_string_userfree_utf16_free != NULL)
     p_cef_string_userfree_utf16_free((void*)raw_url);
   if (!ok || body == NULL || body_len < 0 || body_len > EXTERNAL_MAX_BYTES ||
@@ -236,67 +236,3 @@ static cef_resource_handler_t* CEF_CALLBACK external_create(
   resource->handler.cancel = external_cancel;
   return &resource->handler;
 }
-
-static cef_scheme_handler_factory_t* external_factory_new(void) {
-  cef_scheme_handler_factory_t* factory =
-      (cef_scheme_handler_factory_t*)shim_rc_new(sizeof(*factory));
-  if (factory != NULL) factory->create = external_create;
-  return factory;
-}
-
-int shim_external_register(cef_request_context_t* shell) {
-  cef_string_t scheme, artifacts, objects;
-  if (shell == NULL || shell->register_scheme_handler_factory == NULL) return 0;
-  external_set_str(&scheme, SHIM_UTF16_LITERAL("https"));
-  external_set_str(&artifacts, SHIM_UTF16_LITERAL("gormlin-artifacts"));
-  external_set_str(&objects, SHIM_UTF16_LITERAL("gormlin-objects"));
-  g_artifacts_factory = external_factory_new();
-  g_objects_factory = external_factory_new();
-  if (g_artifacts_factory == NULL || g_objects_factory == NULL) goto fail;
-  g_artifacts_factory->base.add_ref(&g_artifacts_factory->base);
-  if (!shell->register_scheme_handler_factory(shell, &scheme, &artifacts,
-                                               g_artifacts_factory)) {
-    goto fail;
-  }
-  g_artifacts_registered = 1;
-  g_objects_factory->base.add_ref(&g_objects_factory->base);
-  if (!shell->register_scheme_handler_factory(shell, &scheme, &objects,
-                                               g_objects_factory)) {
-    goto fail;
-  }
-  g_objects_registered = 1;
-  return 1;
-fail:
-  shim_external_unregister(shell);
-  return 0;
-}
-
-int shim_external_unregister_checked(cef_request_context_t* shell) {
-  cef_string_t scheme, artifacts, objects;
-  if((g_artifacts_registered || g_objects_registered) &&
-      (!shell || !shell->register_scheme_handler_factory))return 0;
-  if (shell != NULL && shell->register_scheme_handler_factory != NULL) {
-    external_set_str(&scheme, SHIM_UTF16_LITERAL("https"));
-    external_set_str(&artifacts, SHIM_UTF16_LITERAL("gormlin-artifacts"));
-    external_set_str(&objects, SHIM_UTF16_LITERAL("gormlin-objects"));
-    if (g_artifacts_registered){
-      if(!shell->register_scheme_handler_factory(shell, &scheme, &artifacts, NULL))return 0;
-      g_artifacts_registered=0;
-    }
-    if (g_objects_registered){
-      if(!shell->register_scheme_handler_factory(shell, &scheme, &objects, NULL))return 0;
-      g_objects_registered=0;
-    }
-  }
-  g_artifacts_registered = g_objects_registered = 0;
-  if (g_artifacts_factory != NULL) {
-    g_artifacts_factory->base.release(&g_artifacts_factory->base);
-    g_artifacts_factory = NULL;
-  }
-  if (g_objects_factory != NULL) {
-    g_objects_factory->base.release(&g_objects_factory->base);
-    g_objects_factory = NULL;
-  }
-  return 1;
-}
-void shim_external_unregister(cef_request_context_t* shell){(void)shim_external_unregister_checked(shell);}

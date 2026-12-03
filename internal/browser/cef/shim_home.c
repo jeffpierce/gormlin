@@ -29,13 +29,15 @@ static void set_utf16(cef_string_t* out, const unsigned short* value) {
   shim_set_str(out, value, shim_utf16_length(value));
 }
 
+/* CEF hands each resource-handler and factory callback its own references
+ * (cpptoc); none is kept, so each is released once (gormlin_bugs:591). */
 static int CEF_CALLBACK home_open(cef_resource_handler_t* self,
                                   cef_request_t* request,
                                   int* handle_request,
                                   cef_callback_t* callback) {
   (void)self;
-  (void)request;
-  (void)callback;
+  if (request != NULL) request->base.release(&request->base);
+  if (callback != NULL) callback->base.release(&callback->base);
   if (handle_request != NULL) *handle_request = 1;
   return 1;
 }
@@ -64,6 +66,7 @@ static void CEF_CALLBACK home_headers(cef_resource_handler_t* self,
     set_utf16(&charset, SHIM_UTF16_LITERAL("utf-8"));
     response->set_charset(response, &charset);
   }
+  response->base.release(&response->base);
 }
 
 static int CEF_CALLBACK home_read(cef_resource_handler_t* self, void* data_out,
@@ -72,7 +75,8 @@ static int CEF_CALLBACK home_read(cef_resource_handler_t* self, void* data_out,
   home_resource_t* h = (home_resource_t*)self;
   int remaining;
   int count;
-  (void)callback;
+  /* Reads finish synchronously; the callback is never kept. */
+  if (callback != NULL) callback->base.release(&callback->base);
   if (bytes_read != NULL) *bytes_read = 0;
   if (bytes_read == NULL || data_out == NULL || bytes_to_read <= 0) return 0;
   remaining = h->body_len - h->offset;
@@ -171,16 +175,25 @@ static cef_resource_handler_t* create_home_resource(
   return &h->handler;
 }
 
+static cef_resource_handler_t* create_and_release(cef_scheme_handler_factory_t* self,
+    cef_browser_t* b, cef_frame_t* f, const cef_string_t* scheme, cef_request_t* r, int priv) {
+  cef_resource_handler_t* resource = create_home_resource(self, b, f, scheme, r, priv);
+  if (r != NULL) r->base.release(&r->base);
+  if (f != NULL) f->base.release(&f->base);
+  if (b != NULL) b->base.release(&b->base);
+  return resource;
+}
+
 static cef_resource_handler_t* CEF_CALLBACK home_factory_create(
     cef_scheme_handler_factory_t* self, cef_browser_t* browser,
     cef_frame_t* frame, const cef_string_t* scheme, cef_request_t* request) {
-  return create_home_resource(self, browser, frame, scheme, request, 0);
+  return create_and_release(self, browser, frame, scheme, request, 0);
 }
 
 static cef_resource_handler_t* CEF_CALLBACK private_home_factory_create(
     cef_scheme_handler_factory_t* self, cef_browser_t* browser,
     cef_frame_t* frame, const cef_string_t* scheme, cef_request_t* request) {
-  return create_home_resource(self, browser, frame, scheme, request, 1);
+  return create_and_release(self, browser, frame, scheme, request, 1);
 }
 
 static cef_scheme_handler_factory_t* home_factory_new(void) {

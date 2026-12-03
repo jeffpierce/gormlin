@@ -40,16 +40,42 @@ enum {
 enum { SHIM_DOWNLOAD_CANCEL_SLOTS = 64 };
 static struct {
   unsigned int id;
+  int browser_id; /* owner of the download (a sweep may filter by it) */
   cef_download_item_callback_t* callback;
 } g_cancel[SHIM_DOWNLOAD_CANCEL_SLOTS];
 
+/* The one place a remembered callback is released: the slot is emptied first,
+ * so the terminal update and the shutdown sweep can both reach the same slot
+ * and only the first one releases. */
+static void cancel_release(int i) {
+  cef_download_item_callback_t* cb = g_cancel[i].callback;
+  g_cancel[i].callback = NULL;
+  g_cancel[i].id = 0;
+  g_cancel[i].browser_id = 0;
+  if (cb != NULL) cb->base.release(&cb->base);
+}
+
 static void cancel_forget(unsigned int id) {
+  for (int i = 0; i < SHIM_DOWNLOAD_CANCEL_SLOTS; i++)
+    if (g_cancel[i].callback != NULL && g_cancel[i].id == id) cancel_release(i);
+}
+
+/* Releases the callbacks remembered for browser_id, or every remembered
+ * callback when browser_id is 0 (shutdown, before cef_shutdown: the only
+ * caller). A tab close does not sweep: its download keeps running and stays
+ * controllable, and its terminal update releases it via cancel_forget; only a
+ * download with no terminal update before exit is left for this sweep.
+ * Returns how many were released. UI thread only, like the table. */
+int shim_download_release_callbacks(int browser_id) {
+  int released = 0;
+  if (browser_id < 0) return 0;
   for (int i = 0; i < SHIM_DOWNLOAD_CANCEL_SLOTS; i++) {
-    if (g_cancel[i].callback != NULL && g_cancel[i].id == id) {
-      g_cancel[i].callback->base.release(&g_cancel[i].callback->base);
-      g_cancel[i].callback = NULL;
-    }
+    if (g_cancel[i].callback == NULL) continue;
+    if (browser_id != 0 && g_cancel[i].browser_id != browser_id) continue;
+    cancel_release(i);
+    released++;
   }
+  return released;
 }
 
 /* Downloads Go refused a save location for, cancelled at their first update.
@@ -78,13 +104,15 @@ static void refused_forget(unsigned int id) {
 /* Keeps the newest callback for an in-progress download. Returns 0 when all
  * slots hold other live downloads; that download then cannot be cancelled
  * from the Downloads view and Go reports it. */
-static int cancel_remember(unsigned int id, cef_download_item_callback_t* cb) {
+static int cancel_remember(unsigned int id, int browser_id,
+                           cef_download_item_callback_t* cb) {
   if (cb == NULL) return 0;
   cancel_forget(id);
   for (int i = 0; i < SHIM_DOWNLOAD_CANCEL_SLOTS; i++) {
     if (g_cancel[i].callback == NULL) {
       cb->base.add_ref(&cb->base);
       g_cancel[i].id = id;
+      g_cancel[i].browser_id = browser_id;
       g_cancel[i].callback = cb;
       return 1;
     }
@@ -153,6 +181,9 @@ static int CEF_CALLBACK can_download(cef_download_handler_t* self,
                                      const cef_string_t* url,
                                      const cef_string_t* method) {
   int secure = shim_secure_browser(browser);
+  /* Each download callback owns the references CEF hands it (download_handler
+   * cpptoc) and releases them once; here the check above was the last use. */
+  if (browser != NULL) browser->base.release(&browser->base);
   (void)self;
   (void)method;
   /* CEF invokes this hook for a user-initiated download action. */
@@ -163,13 +194,9 @@ static int CEF_CALLBACK can_download(cef_download_handler_t* self,
   return 1;
 }
 
-static int CEF_CALLBACK on_before_download(
-    cef_download_handler_t* self, cef_browser_t* browser,
-    cef_download_item_t* item, const cef_string_t* suggested_name,
-    cef_before_download_callback_t* callback) {
+static int before_download(cef_browser_t* browser, cef_download_item_t* item,
+    const cef_string_t* suggested_name, cef_before_download_callback_t* callback) {
   int secure = shim_secure_browser(browser);
-  (void)self;
-
   if (secure != 0) { /* never continued: CEF cancels the target it cannot name */
     secure_refused(secure, 2, item, NULL);
     return 1;
@@ -204,10 +231,27 @@ static int CEF_CALLBACK on_before_download(
   return 1;
 }
 
-static void CEF_CALLBACK on_download_updated(
+static void release_download_args(cef_browser_t* browser,
+    cef_download_item_t* item, cef_base_ref_counted_t* callback) {
+  if (callback != NULL) callback->release(callback);
+  if (item != NULL) item->base.release(&item->base);
+  if (browser != NULL) browser->base.release(&browser->base);
+}
+
+static int CEF_CALLBACK on_before_download(
     cef_download_handler_t* self, cef_browser_t* browser,
-    cef_download_item_t* item, cef_download_item_callback_t* callback) {
+    cef_download_item_t* item, const cef_string_t* suggested_name,
+    cef_before_download_callback_t* callback) {
   (void)self;
+  int handled = before_download(browser, item, suggested_name, callback);
+  release_download_args(browser, item, callback != NULL ? &callback->base : NULL);
+  return handled;
+}
+
+/* cancel_remember keeps its own reference to callback (add_ref), so the one
+ * CEF handed this call is released here like the others. */
+static void download_updated(cef_browser_t* browser,
+    cef_download_item_t* item, cef_download_item_callback_t* callback) {
   if (item == NULL || item->is_valid == NULL || !item->is_valid(item)) return;
   int secure = shim_secure_browser(browser);
   if (secure != 0) {
@@ -232,10 +276,20 @@ static void CEF_CALLBACK on_download_updated(
     state = SHIM_DOWNLOAD_INTERRUPTED;
   int cancellable = 0;
   if (state == SHIM_DOWNLOAD_IN_PROGRESS)
-    cancellable = cancel_remember(id, callback);
+    cancellable = cancel_remember(id,
+        browser != NULL && browser->get_identifier != NULL ? browser->get_identifier(browser) : 0,
+        callback);
   else
     cancel_forget(id);
   report_download(browser, item, state, cancellable, NULL);
+}
+
+static void CEF_CALLBACK on_download_updated(
+    cef_download_handler_t* self, cef_browser_t* browser,
+    cef_download_item_t* item, cef_download_item_callback_t* callback) {
+  (void)self;
+  download_updated(browser, item, callback);
+  release_download_args(browser, item, callback != NULL ? &callback->base : NULL);
 }
 
 void shim_download_install(cef_download_handler_t* handler) {

@@ -13,9 +13,13 @@ typedef struct {
   int browser_id;
 } uninstall_observer_t;
 
+/* CEF hands every observer callback its own reference to `browser`; each one
+ * releases it once, after its last use, as shim_ax_read.c does
+ * (gormlin_bugs:588). */
 static int CEF_CALLBACK uninstall_message(cef_dev_tools_message_observer_t* self,
     cef_browser_t* browser, const void* message, size_t size) {
-  (void)self; (void)browser; (void)message; (void)size;
+  (void)self; (void)message; (void)size;
+  if (browser) browser->base.release(&browser->base);
   return 0; /* Let CEF parse the result envelope. */
 }
 
@@ -23,31 +27,35 @@ static void CEF_CALLBACK uninstall_result(cef_dev_tools_message_observer_t* self
     cef_browser_t* browser, int message_id, int success, const void* reply, size_t size) {
   uninstall_observer_t* observer = (uninstall_observer_t*)self;
   if (message_id != observer->message_id || browser == NULL ||
-      browser->get_identifier(browser) != observer->browser_id) return;
+      browser->get_identifier(browser) != observer->browser_id) goto done;
   if (size > EXT_UNINSTALL_RESULT_CAP) {
     static char oversized[] = "{\"message\":\"Chrome's uninstall result was too large\"}";
     goCefExtUninstallResult(message_id, 0, oversized, sizeof(oversized) - 1);
-    return;
+    goto done;
   }
   goCefExtUninstallResult(message_id, success, (char*)reply, (int)size);
+done:
+  if (browser) browser->base.release(&browser->base);
 }
 
 static void CEF_CALLBACK uninstall_event(cef_dev_tools_message_observer_t* self,
     cef_browser_t* browser, const cef_string_t* method, const void* params, size_t size) {
-  (void)self; (void)browser; (void)method; (void)params; (void)size;
+  (void)self; (void)method; (void)params; (void)size;
+  if (browser) browser->base.release(&browser->base);
 }
 
 static void CEF_CALLBACK uninstall_attached(cef_dev_tools_message_observer_t* self,
     cef_browser_t* browser) {
-  (void)self; (void)browser;
+  (void)self;
+  if (browser) browser->base.release(&browser->base);
 }
 
 static void CEF_CALLBACK uninstall_detached(cef_dev_tools_message_observer_t* self,
     cef_browser_t* browser) {
   uninstall_observer_t* observer = (uninstall_observer_t*)self;
-  (void)browser;
   static char detached[] = "{\"message\":\"Chrome's extension page disconnected\"}";
   goCefExtUninstallResult(observer->message_id, 0, detached, sizeof(detached) - 1);
+  if (browser) browser->base.release(&browser->base);
 }
 
 static cef_registration_t* observe(cef_browser_host_t* host, int message_id, int browser_id) {

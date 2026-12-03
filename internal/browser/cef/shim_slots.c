@@ -8,6 +8,7 @@
 #endif
 #if defined(_WIN32)
 #include "shim_content_close_windows.h"
+#include "shim_browser_watch.h"
 #endif
 
 static shim_slot_t* first_slot;
@@ -95,6 +96,7 @@ void shim_table_free(int handle) {
   shim_branding_retire(handle);
   shim_page_canvas_retire(slot);
   cef_browser_t* browser = slot->browser;
+  int browser_id = slot->browser_id;
   slot->browser = NULL;
   free(slot->owner_state);
   slot->owner_state = NULL;
@@ -108,5 +110,12 @@ void shim_table_free(int handle) {
   else first_slot = slot->next;
   if (last_slot == slot) last_slot = previous;
   free(slot);
+#if defined(_WIN32)
+  /* The watch keeps this reference until nothing else holds the browser,
+   * then frees it and says so (gormlin_bugs:591). */
+  shim_browser_watch_closed(handle, browser_id, browser);
+#else
   if (browser) browser->base.release(&browser->base);
+  (void)browser_id;
+#endif
 }

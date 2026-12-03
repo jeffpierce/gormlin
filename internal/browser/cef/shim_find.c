@@ -16,6 +16,9 @@ static void CEF_CALLBACK on_find_result(cef_find_handler_t* self,
   (void)rect;
   if (browser == NULL) return;
   int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  /* CEF handed this callback its own browser reference (find_handler cpptoc);
+   * the lookup above was its last use (gormlin_bugs:591). */
+  browser->base.release(&browser->base);
   if (handle == 0) return;
   goCefFindResult(handle, identifier, count, active_ordinal, final_update);
 }
