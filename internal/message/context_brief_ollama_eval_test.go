@@ -26,7 +26,9 @@ import (
 )
 
 func evalTranscript() seam.DispatchRequest {
-	text := func(s string) seam.Content { return seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: s}}} }
+	text := func(s string) seam.Content {
+		return seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: s}}}
+	}
 	human := &seam.TranscriptProvenance{Kind: seam.TranscriptSourceHuman}
 	at := time.Date(2026, 12, 2, 18, 0, 0, 0, time.UTC)
 	entry := func(gen int, input string, response string, turns *seam.WorkingTurnSequence) seam.TranscriptEntry {
@@ -64,7 +66,7 @@ func ollamaChat(t *testing.T, model string, req seam.DispatchRequest) (string, t
 		user.WriteString(b.Text)
 	}
 	body, _ := json.Marshal(map[string]any{"model": model, "stream": false, "keep_alive": 0, "think": false,
-		"options": map[string]any{"num_ctx": 12288, "temperature": 0, "num_predict": 2048},
+		"options":  map[string]any{"num_ctx": 12288, "temperature": 0, "num_predict": 2048},
 		"messages": []map[string]string{{"role": "system", "content": provider.HostContextInstructions(req)}, {"role": "user", "content": user.String()}}})
 	started := time.Now()
 	resp, err := http.Post("http://127.0.0.1:11434/api/chat", "application/json", bytes.NewReader(body))

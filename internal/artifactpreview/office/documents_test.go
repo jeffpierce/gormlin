@@ -118,8 +118,8 @@ func TestDOCXFalseFlagsBreaksAndStableImages(t *testing.T) {
 
 func TestDOCXStyleBasedBulletsAndNumberContinuation(t *testing.T) {
 	data := makeZip(t, map[string][]byte{
-		"word/document.xml": []byte(`<w:document xmlns:w="urn:w"><w:body><w:p><w:pPr><w:pStyle w:val="ListBullet"/></w:pPr><w:r><w:t>Styled bullet</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>Number one</w:t></w:r></w:p><w:p><w:r><w:t>Between lists</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>Number two</w:t></w:r></w:p></w:body></w:document>`),
-		"word/styles.xml":   []byte(`<w:styles xmlns:w="urn:w"><w:style w:type="paragraph" w:styleId="ListBullet"><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr></w:style></w:styles>`),
+		"word/document.xml":  []byte(`<w:document xmlns:w="urn:w"><w:body><w:p><w:pPr><w:pStyle w:val="ListBullet"/></w:pPr><w:r><w:t>Styled bullet</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>Number one</w:t></w:r></w:p><w:p><w:r><w:t>Between lists</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>Number two</w:t></w:r></w:p></w:body></w:document>`),
+		"word/styles.xml":    []byte(`<w:styles xmlns:w="urn:w"><w:style w:type="paragraph" w:styleId="ListBullet"><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr></w:style></w:styles>`),
 		"word/numbering.xml": []byte(`<w:numbering xmlns:w="urn:w"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>`),
 	})
 	got, err := RenderDocument(context.Background(), "docx", bytes.NewReader(data))
