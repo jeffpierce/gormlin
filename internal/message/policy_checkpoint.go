@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/contextbrief"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -96,6 +97,50 @@ type policySummaryCursor struct {
 	// A retained source with no historical control blocks can be rebuilt
 	// without reopening that history, even if it has become readable since.
 	WithoutGoalControlHistory bool `json:"without_goal_control_history,omitempty"`
+
+	// PendingInstructionVersion names the instruction the retained pending
+	// request used. "" means the full instruction for the source view (every
+	// cursor parked before this field existed, and any full-instruction request);
+	// contextbrief.CompactVersion means the compact instruction, with or without
+	// RetryPending: a compact request after a sent request capped is a retry, one
+	// sent because the full instruction could not frame the chunk is that chunk's
+	// first attempt, and its one larger-reserve retry is a retry again. Whether
+	// the pending chunk is attributed-v2 is NOT stored separately: SourceView
+	// already carries it, so resume/qualify key off plan.SourceView. Read it
+	// through pendingInstruction().
+	PendingInstructionVersion string `json:"pending_instruction_version,omitempty"`
+}
+
+// pendingInstruction reports which instruction rebuilds the retained pending
+// request. "" is the full instruction (compact=false, known=true);
+// contextbrief.CompactVersion is the compact retry instruction (compact=true,
+// known=true); any other value is known=false and callers must refuse the
+// cursor with a typed cause rather than treat it as full.
+func (cursor policySummaryCursor) pendingInstruction() (compact, known bool) {
+	switch cursor.PendingInstructionVersion {
+	case "":
+		return false, true
+	case contextbrief.CompactVersion:
+		return true, true
+	}
+	return false, false
+}
+
+// pendingRequestDigest is the plain digest a summary cursor keeps of its pending
+// request, as ef0e2c986 writes it: SHA-256 of the JSON of the captured request.
+func pendingRequestDigest(req seam.DispatchRequest) (string, error) {
+	raw, err := json.Marshal(capturePolicyRequest(req))
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+// pendingRequestMatches reports whether req is the request this cursor parked.
+func (cursor policySummaryCursor) pendingRequestMatches(req seam.DispatchRequest) bool {
+	digest, err := pendingRequestDigest(req)
+	return err == nil && digest == cursor.PendingRequestDigest
 }
 
 func (cursor policySummaryCursor) pendingOutputTokens() int64 {
@@ -138,6 +183,10 @@ type policyCheckpointState struct {
 	RelatedGoalContextAppended bool                          `json:"related_goal_context_appended,omitempty"`
 	NativeRefresh              *seam.NativeCatalogRefreshRef `json:"native_refresh,omitempty"`
 	ContextCompactionTrigger   string                        `json:"context_compaction_trigger,omitempty"`
+
+	// summaryDiscarded is decode's cause for dropping a parked summary that did
+	// not load cleanly (Summary is then nil); the turn compacts again. Never stored.
+	summaryDiscarded error
 }
 
 // makePolicyParkPreparation is not yet a dispatch/resume path. The caller owns

@@ -36,7 +36,7 @@ func (a *Authority) RequestControlledCompaction(ctx context.Context, start seam.
 	// The route this turn ran on is kept with the command: a recovery pass
 	// that finishes the command later starts the continuation turn on it.
 	a.noteControlledCompactionRoute(op, result.CommandID)
-	a.noteControlledCompactionRecorded(op, result.CommandID)
+	a.noteControlledCompactionRecorded(op, result.CommandID, start.PreparedHandoff)
 	return result, nil
 }
 
