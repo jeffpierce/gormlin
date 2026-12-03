@@ -21,8 +21,9 @@ type resultObservers struct {
 	// overflow is set when a finished job's result found the bounded queue full: it is owed but only a scan of
 	// the retained jobs can queue it, which the next queued read does once a slot is free.
 	overflow atomic.Bool
-	// idle is set by a recovery pass that owed no retry: its INFO is logged once, on the transition.
-	idle atomic.Bool
+	// retry is set by boot's deferred recovery when a parent read failed for a transient reason: the next
+	// delivery read asks the executor for a recovery retry (QueuedJobResultsForDelivery).
+	retry atomic.Bool
 }
 
 type resultObserver struct {
@@ -85,10 +86,11 @@ func (s *Store) QueuedJobResults(ctx context.Context, limit int) ([]seam.JobResu
 }
 
 // QueuedJobResultsForDelivery returns a partial page even while a retained
-// result is unreadable. retry requests another recovery pass for that row.
+// result is unreadable. retry requests another recovery pass: for that row, or
+// for a result whose parent boot's deferred recovery could not read.
 func (s *Store) QueuedJobResultsForDelivery(ctx context.Context, limit int) ([]seam.JobResultOutboxRecord, bool, error) {
 	rows, retry, _, err := s.queuedJobResults(ctx, limit)
-	return rows, retry, err
+	return rows, s.queued.retry.Swap(false) || retry, err
 }
 
 func (s *Store) queuedJobResults(ctx context.Context, limit int) ([]seam.JobResultOutboxRecord, bool, error, error) {
@@ -279,15 +281,11 @@ func (s *Store) RecoverJobResults(ctx context.Context) (queued, unreadable int, 
 		}
 	}
 	if unreadable > 0 {
-		s.queued.idle.Store(false)
 		return queued, unreadable, nil
 	}
-	level := slog.LevelDebug // INFO once on the transition; a later idle pass (an unarchive) is detail
-	if !s.queued.idle.Swap(true) {
-		level = slog.LevelInfo
-	}
-	s.log.Log(ctx, level, "job result recovery idle", "module", "jobs", "final_held", len(st.finalParents), "archived_parent_waiting", st.archived,
-		"queued", queued, "retained", st.retained, "effect", "no recovery retry is armed: final holds wait for the operator in Jobs; archived-parent results are delivered when their chat comes back")
+	// The executor logs the idle INFO once delivery leaves nothing armed (workexecution/job_results.go).
+	s.log.Debug("job result recovery owes no read retry", "module", "jobs", "final_held", len(st.finalParents), "archived_parent_waiting", st.archived,
+		"queued", queued, "retained", st.retained, "effect", "final holds wait for the operator in Jobs; archived-parent results are delivered when their chat comes back")
 	return queued, 0, nil
 }
 

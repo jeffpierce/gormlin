@@ -35,11 +35,14 @@ func TestIdleRecoveryArmsNoTimerForFinalHoldsAndArchivedParents(t *testing.T) {
 	if armed || passes != 0 || read != 0 {
 		t.Errorf("an idle executor with only final holds and archived parents ran %d recovery passes reading %d jobs in an hour (timer armed after boot: %v); want none", passes, read, armed)
 	}
-	infos := r.logs.find("job result recovery idle")
-	for _, rec := range infos {
+	infos, counts := r.logs.find("job result recovery idle"), r.logs.find("job result recovery owes no read retry")
+	for _, rec := range append(infos, counts...) {
 		t.Logf("%s %q %v", rec.level, rec.msg, rec.attrs)
 	}
-	if len(infos) != 1 || infos[0].level != slog.LevelInfo || asInt(infos[0].attrs["final_held"]) != 19 || asInt(infos[0].attrs["archived_parent_waiting"]) != 9 {
-		t.Errorf("want one INFO 'job result recovery idle' with final_held=19 archived_parent_waiting=9, got %d lines", len(infos))
+	if len(infos) != 1 || infos[0].level != slog.LevelInfo {
+		t.Errorf("want one INFO 'job result recovery idle', got %d lines", len(infos))
+	}
+	if len(counts) != 1 || counts[0].level != slog.LevelDebug || asInt(counts[0].attrs["final_held"]) != 19 || asInt(counts[0].attrs["archived_parent_waiting"]) != 9 {
+		t.Errorf("want one DEBUG count line with final_held=19 archived_parent_waiting=9, got %d lines", len(counts))
 	}
 }

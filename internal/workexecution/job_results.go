@@ -171,7 +171,18 @@ func (e *Executor) recoverJobResults(ctx context.Context, revision uint64) {
 		e.log.Debug("job result recovery retry armed", "retry_in", delay, "unreadable_reads", unreadable, "held", held, "queued", queued)
 		return
 	}
+	// Delivered and nothing armed: idle. INFO once per transition, from boot or from an armed retry (its delay
+	// is kept until this disarm, whichever step armed it); a repeat (an unarchive) is DEBUG. The store's DEBUG
+	// "job result recovery owes no read retry" carries the counts.
+	e.retry.mu.Lock()
+	wasArmed := e.retry.recovery.delay > 0
+	e.retry.mu.Unlock()
 	e.retry.disarm(owed{recovery: true})
+	if wasArmed {
+		e.notes.Clear("job_recovery_idle")
+	}
+	e.notes.Fail(e.log, slog.LevelInfo, "job_recovery_idle", "", "job result recovery idle", "module", "workexecution", "queued", queued,
+		"effect", "no recovery retry is armed: final holds wait for the operator in Jobs; archived-parent results are delivered when their chat comes back")
 }
 
 func jobDeliveryReason(stage string, err error) string {

@@ -52,6 +52,15 @@ func (r *recoveryRig) idleInfos() []logRec {
 	return out
 }
 
+// finalHeldCount is final_held on the store's last DEBUG count line of a recovery pass that owed no read retry.
+func (r *recoveryRig) finalHeldCount() int {
+	lines := r.logs.find("job result recovery owes no read retry")
+	if len(lines) == 0 {
+		return -1
+	}
+	return asInt(lines[len(lines)-1].attrs["final_held"])
+}
+
 // A result that finished while its parent chat was archived waits with no timer and is delivered once, by the
 // recovery pass the unarchive wake owes (executor_subscribe.go, WorkChangeUnarchive owes recovery).
 func TestArchivedParentResultIsDeliveredOnceOnUnarchive(t *testing.T) {
@@ -113,8 +122,8 @@ func TestTransientParentReadIsRetriedAtBackoffThenIdle(t *testing.T) {
 	if passes, read := r.idleHour(); passes != 0 || read != 0 {
 		t.Errorf("after the retry cleared: %d recovery passes read %d jobs in an idle hour", passes, read)
 	}
-	if infos := r.idleInfos(); len(infos) != 1 || asInt(infos[0].attrs["final_held"]) != 2 {
-		t.Errorf("idle INFO lines %+v; want one, with final_held=2", infos)
+	if infos := r.idleInfos(); len(infos) != 1 || r.finalHeldCount() != 2 {
+		t.Errorf("idle INFO lines %+v, final_held=%d; want one, with final_held=2", infos, r.finalHeldCount())
 	}
 }
 
@@ -176,7 +185,7 @@ func TestFinalHoldsStayListedAndAnEndedParentSettlesOnTheNextRead(t *testing.T) 
 	if got := r.publishedCounts(); len(got) != 0 {
 		t.Errorf("final holds were redelivered: %v", got)
 	}
-	if infos := r.idleInfos(); len(infos) != 1 || asInt(infos[0].attrs["final_held"]) != 3 {
-		t.Errorf("idle INFO lines %+v; want one, with final_held=3", infos)
+	if infos := r.idleInfos(); len(infos) != 1 || r.finalHeldCount() != 3 {
+		t.Errorf("idle INFO lines %+v, final_held=%d; want one, with final_held=3", infos, r.finalHeldCount())
 	}
 }
