@@ -105,8 +105,8 @@ func TestJoinStaleCheckpointTempRemovedAtOpenAndNeverBackedUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	removed := logLines(logs.String(), "palace stale checkpoint temp removed")
-	if len(removed) != 1 || !strings.Contains(removed[0], "level=INFO") || !strings.Contains(removed[0], "database=main bytes=8192") {
+	removed := logLines(logs.String(), "palace leftover temp file removed")
+	if len(removed) != 1 || !strings.Contains(removed[0], "level=INFO") || !strings.Contains(removed[0], "database=main ") || !strings.Contains(removed[0], "bytes=8192") {
 		t.Fatalf("Open logged %d removal lines, want one INFO for main:\n%s", len(removed), logs.String())
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
@@ -135,7 +135,7 @@ func TestJoinStaleCheckpointTempRemovedAtOpenAndNeverBackedUp(t *testing.T) {
 			t.Fatalf("the backup holds %s; files: %v", rel, copied)
 		}
 	}
-	skipped := logLines(logs.String(), "palace backup skipped a checkpoint temp file", "main.gob.checkpoint.tmp")
+	skipped := logLines(logs.String(), "palace backup skipped a temp file", "main.gob.checkpoint.tmp")
 	if len(skipped) != 1 || len(copied) != backup.Files {
 		t.Fatalf("backup files %d (receipt %d) %v; skip lines %v", len(copied), backup.Files, copied, skipped)
 	}

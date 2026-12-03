@@ -2,17 +2,19 @@
 
 package palace
 
-// store_open_stale_tmp_test.go - Open clears the snapshot-sized temp file a
-// crashed off-lock checkpoint left, and only that (gormlin_bugs:583).
+// store_open_stale_tmp_test.go - Open clears every checkpoint and journal temp
+// an earlier process left, and only those (gormlin_bugs:583, :605).
 
 import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -59,44 +61,94 @@ func staleTmpRead(t *testing.T, path string) []byte {
 	return raw
 }
 
-func TestOpenRemovesStaleCheckpointTemps(t *testing.T) {
+// staleTemp is one planted temp: its name, size, and the database and writer
+// its removal line must name.
+type staleTemp struct {
+	name, database, writer string
+	size                   int
+}
+
+// staleTempShapes is one file of every temp shape: the names today's writers
+// build (checkpointTempPath, journalTempPath), the same shapes spelled out,
+// the old fixed names, and a database name with a dot in it.
+func staleTempShapes(dir string) []staleTemp {
+	return []staleTemp{
+		{filepath.Base(checkpointTempPath(dir, "main", 5)), "main", "checkpoint", 4096},
+		{filepath.Base(journalTempPath(journalPath(dir, "main"))), "main", "journal_write", 33},
+		{"main.gob.checkpoint.tmp", "main", "checkpoint", 4095},
+		{"main.gob.wal.tmp", "main", "journal_write", 31},
+		{"other.18446744073709551615-0123456789abcdef.gob.checkpoint.tmp", "other", "checkpoint", 7},
+		{"other.gob.wal.fedcba9876543210.tmp", "other", "journal_write", 8},
+		{"my.db.3-00000000000000ff.gob.checkpoint.tmp", "my.db", "checkpoint", 9},
+		{"my.db.gob.wal.tmp", "my.db", "journal_write", 10},
+	}
+}
+
+// staleTempNearMisses are files that look like temps and are not; each must
+// survive Open and Backup.
+var staleTempNearMisses = []string{"main.gob.bak", "notes.tmp", "main.gob.checkpoint.tmpx", "main.gob.tmp",
+	"notes.checkpoint.tmp", "main.gob.checkpoint.tmp.keep", "main.gob.wal.tmp.keep",
+	".gob.wal.tmp", ".gob.checkpoint.tmp", "main.gob.wal.0123456789ABCDEF.tmp",
+	"main.gob.wal.0123456789abcde.tmp", "main.gob.wal.0123456789abcdef0.tmp", "main.gob.wal..tmp"}
+
+// staleTempDirs are directories with temp names; Open leaves them alone.
+var staleTempDirs = []string{"notes.gob.checkpoint.tmp", "notes.4-0123456789abcdef.gob.checkpoint.tmp", "notes.gob.wal.0123456789abcdef.tmp"}
+
+// TestOpenRemovesEveryLeftoverTempShape plants each temp shape the palace
+// writes and opens the store: each is removed with one INFO naming its path,
+// bytes and database, and nothing else in the directory is touched. This is
+// what the WARNs promising "removed at the next Open" rest on.
+func TestOpenRemovesEveryLeftoverTempShape(t *testing.T) {
 	dir, want := staleTmpFixture(t)
 	snapBefore, walBefore := staleTmpRead(t, filepath.Join(dir, "main.gob")), staleTmpRead(t, journalPath(dir, "main"))
-	staleTmpWrite(t, filepath.Join(dir, "main.gob.checkpoint.tmp"), 4096)
-	staleTmpWrite(t, filepath.Join(dir, "other.gob.checkpoint.tmp"), 7)
-	// Lookalikes that are not checkpoint temps stay.
-	keep := []string{"main.gob.tmp", "notes.checkpoint.tmp", "main.gob.checkpoint.tmp.keep"}
-	for _, name := range keep {
+	temps := staleTempShapes(dir)
+	for _, temp := range temps {
+		staleTmpWrite(t, filepath.Join(dir, temp.name), temp.size)
+	}
+	for _, name := range staleTempNearMisses {
 		staleTmpWrite(t, filepath.Join(dir, name), 3)
+	}
+	for _, name := range staleTempDirs {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	store, logs := staleTmpOpen(t, dir)
 
-	for _, name := range []string{"main.gob.checkpoint.tmp", "other.gob.checkpoint.tmp"} {
-		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("%s was not removed (stat err %v)", name, err)
+	for _, temp := range temps {
+		path := filepath.Join(dir, temp.name)
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s was not removed (stat err %v)", temp.name, err)
 		}
-	}
-	for _, name := range keep {
-		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			t.Fatalf("%s is not a checkpoint temp and was touched: %v", name, err)
+		lines := logLines(logs, `msg="palace leftover temp file removed"`, temp.name)
+		if len(lines) != 1 {
+			t.Fatalf("%s: want one removal line, got %d:\n%s", temp.name, len(lines), logs)
 		}
-	}
-	if n := strings.Count(logs, `msg="palace stale checkpoint temp removed"`); n != 2 {
-		t.Fatalf("want 2 INFO lines, got %d:\n%s", n, logs)
-	}
-	for _, line := range strings.Split(logs, "\n") {
-		if strings.Contains(line, "database=main bytes=4096") {
-			if !strings.Contains(line, "level=INFO") || !strings.Contains(line, "cause=left_by_interrupted_checkpoint") {
-				t.Fatalf("the removal line is not INFO with its cause: %s", line)
+		line := lines[0]
+		for _, part := range []string{"level=INFO", "database=" + temp.database + " ", "written_by=" + temp.writer,
+			fmt.Sprintf("bytes=%d ", temp.size), "cause=left_by_an_earlier_process"} {
+			if !strings.Contains(line, part) {
+				t.Fatalf("%s: the removal line lacks %q: %s", temp.name, part, line)
 			}
-			goto other
+		}
+		if !strings.Contains(line, "path="+path+" ") && !strings.Contains(line, "path="+strconv.Quote(path)+" ") {
+			t.Fatalf("%s: the removal line does not name the path %s: %s", temp.name, path, line)
+		}
+		t.Logf("Open: %s", line)
+	}
+	for _, name := range append(append([]string{"main.gob", "main.gob.wal"}, staleTempNearMisses...), staleTempDirs...) {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("%s is not a palace temp file and was touched: %v", name, err)
 		}
 	}
-	t.Fatalf("no removal line names database=main bytes=4096:\n%s", logs)
-other:
-	if !strings.Contains(logs, "database=other bytes=7 cause=left_by_interrupted_checkpoint") {
-		t.Fatalf("no removal line for database=other bytes=7:\n%s", logs)
+	// The catalog's own temp is not planted: Open's catalog save writes and
+	// renames that fixed name itself.
+	if _, ok := parsePalaceTemp("_gormlin-meta.gob.tmp"); ok {
+		t.Fatal("the catalog temp matched as a palace temp")
+	}
+	if n := strings.Count(logs, `msg="palace leftover temp file removed"`); n != len(temps) {
+		t.Fatalf("want %d INFO lines, got %d:\n%s", len(temps), n, logs)
 	}
 	if strings.Contains(logs, "level=WARN") || strings.Contains(logs, "level=ERROR") {
 		t.Fatalf("a clean removal logged WARN or ERROR:\n%s", logs)
@@ -115,7 +167,7 @@ other:
 func TestOpenWithNoStaleTempLogsNothingAboutThem(t *testing.T) {
 	dir, _ := staleTmpFixture(t)
 	_, logs := staleTmpOpen(t, dir)
-	if strings.Contains(logs, "stale checkpoint temp") {
+	if strings.Contains(logs, "leftover temp") {
 		t.Fatalf("no temp existed, yet:\n%s", logs)
 	}
 }
@@ -124,24 +176,25 @@ func TestOpenWithNoStaleTempLogsNothingAboutThem(t *testing.T) {
 // and the file is left as it was.
 func TestOpenWarnsWhenAStaleTempCannotBeRemoved(t *testing.T) {
 	dir, _ := staleTmpFixture(t)
-	path := filepath.Join(dir, "main.gob.checkpoint.tmp")
+	path := filepath.Join(dir, "main.7-0123456789abcdef.gob.checkpoint.tmp")
 	staleTmpWrite(t, path, 64)
-	real := removeStaleCheckpointTemp
-	removeStaleCheckpointTemp = func(p string) error {
+	real := removeStaleTemp
+	removeStaleTemp = func(p string) error {
 		if p == path {
 			return &os.PathError{Op: "remove", Path: p, Err: errors.New("access denied (injected)")}
 		}
 		return real(p)
 	}
-	t.Cleanup(func() { removeStaleCheckpointTemp = real })
+	t.Cleanup(func() { removeStaleTemp = real })
 
 	_, logs := staleTmpOpen(t, dir)
 
-	if !strings.Contains(logs, "level=WARN") || !strings.Contains(logs, `msg="palace stale checkpoint temp not removed; it stays until the next checkpoint of its database"`) ||
-		!strings.Contains(logs, "access denied (injected)") || !strings.Contains(logs, "database=main bytes=64") {
+	warns := logLines(logs, "level=WARN", `msg="palace leftover temp file not removed"`, "access denied (injected)",
+		"database=main written_by=checkpoint", "bytes=64", `effect="left on disk; no write reuses its name; the next Open tries again"`)
+	if len(warns) != 1 {
 		t.Fatalf("the failed removal was not one WARN with the error:\n%s", logs)
 	}
-	if strings.Contains(logs, "palace stale checkpoint temp removed") {
+	if strings.Contains(logs, "palace leftover temp file removed") {
 		t.Fatalf("a removal that failed was logged as done:\n%s", logs)
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -155,7 +208,7 @@ func TestOpenWarnsWhenAStaleTempIsHeldOpen(t *testing.T) {
 		t.Skip("an open file can be deleted off Windows")
 	}
 	dir, _ := staleTmpFixture(t)
-	path := filepath.Join(dir, "main.gob.checkpoint.tmp")
+	path := journalTempPath(journalPath(dir, "main"))
 	staleTmpWrite(t, path, 64)
 	held, err := os.Open(path)
 	if err != nil {
@@ -165,7 +218,7 @@ func TestOpenWarnsWhenAStaleTempIsHeldOpen(t *testing.T) {
 
 	_, logs := staleTmpOpen(t, dir)
 
-	if !strings.Contains(logs, "level=WARN") || !strings.Contains(logs, "palace stale checkpoint temp not removed") || !strings.Contains(logs, "error=") {
+	if len(logLines(logs, "level=WARN", "palace leftover temp file not removed", "written_by=journal_write", "error=")) != 1 {
 		t.Fatalf("a held temp was not one WARN with the error:\n%s", logs)
 	}
 }

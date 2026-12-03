@@ -1,62 +1,63 @@
 package palace
 
-// store_open_stale_tmp.go - clearing what a crashed off-lock checkpoint left
-// behind (gormlin_bugs:583).
+// store_open_stale_tmp.go - clearing the temp files an earlier process left
+// behind (gormlin_bugs:583, :605).
 //
-// checkpointOffLock encodes a whole snapshot into "<db>.gob.checkpoint.tmp"
-// (journal_checkpoint_offlock.go:131) and renames or removes it itself. A
-// process that dies in between leaves a snapshot-sized file that nothing
-// reads and nothing removes until that database's next checkpoint.
+// A checkpoint encodes a whole snapshot into a temp (checkpointTempPath) and a
+// journal rewrite goes through one too (journalTempPath, atomicWriteSync);
+// each renames or removes its own temp. A process that dies in between, or a
+// removal that failed because another process held the file, leaves a temp
+// that nothing reads, and no later write reuses its name. Open removes every
+// file parsePalaceTemp accepts (palace_temp_names.go), and nothing else.
 //
-// Nothing can be writing such a file when Open calls this. Only
-// checkpointOffLock creates it; it is reached from maybeCheckpointLocked
-// (journal_append_published.go:98, journal_store.go:198, both on a Store
-// append) and from the Close checkpoint (store_close_checkpoint.go:35). All are
-// methods of a *Store, and Open has not returned its Store yet, so no append
-// and no Close can exist for it. Open calls this straight after the Store is
-// built, before the catalog loads and before createLocked or the citation
-// sweep can append. The directory is the Store's alone: this repo has no
-// second owner of a palace directory (not observed across processes; the
-// caller holds one Store per directory).
+// Nothing can be writing such a file when Open calls this. Only methods of a
+// *Store write them: checkpoints after an append or a whole-state commit
+// (journal_checkpoint_offlock.go, journal_checkpoint.go) or at Close
+// (store_close_checkpoint.go), and journal rewrites from an append, a
+// checkpoint or a replay at load. Open has not returned its Store yet, so none
+// of these can exist for it. Open calls this straight after the
+// Store is built, before the catalog loads and before createLocked or the
+// citation sweep can load or append. The directory is the Store's alone: this
+// repo has no second owner of a palace directory (not observed across
+// processes; the caller holds one Store per directory).
 
 import (
 	"os"
 	"path/filepath"
-	"strings"
 )
 
-const staleCheckpointTempSuffix = ".gob.checkpoint.tmp"
+// removeStaleTemp is os.Remove; a test replaces it to fail one.
+var removeStaleTemp = os.Remove
 
-// removeStaleCheckpointTemp is os.Remove; a test replaces it to fail one.
-var removeStaleCheckpointTemp = os.Remove
-
-// removeStaleCheckpointTemps deletes every "*.gob.checkpoint.tmp" regular file
-// in the data directory. It never touches "<db>.gob", a journal or anything
-// else. A file that cannot be removed is a WARN and Open goes on; so does a
-// directory that cannot be listed.
-func (s *Store) removeStaleCheckpointTemps() {
+// removeStaleTemps deletes every regular file in the data directory whose
+// name parsePalaceTemp accepts. It never touches a snapshot, a journal, the
+// catalog, a directory or any other file. Each removal is one INFO; a file
+// that cannot be removed is a WARN and Open goes on, and so does a directory
+// that cannot be listed.
+func (s *Store) removeStaleTemps() {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
-		s.log.Warn("palace stale checkpoint temp scan failed; leftovers, if any, stay until the next checkpoint of their database",
-			"module", "palace", "operation", "open", "dir", s.dir, "error", err)
+		s.log.Warn("palace leftover temp scan failed", "module", "palace", "operation", "open", "dir", s.dir, "error", err,
+			"effect", "leftover temp files, if any, stay on disk until an Open can list the directory")
 		return
 	}
 	for _, e := range entries {
-		name := e.Name()
-		if !e.Type().IsRegular() || !strings.HasSuffix(name, staleCheckpointTempSuffix) {
+		temp, ok := parsePalaceTemp(e.Name())
+		if !ok || !e.Type().IsRegular() {
 			continue
 		}
-		database := strings.TrimSuffix(name, staleCheckpointTempSuffix)
-		var bytes int64 = -1
-		if info, err := e.Info(); err == nil {
-			bytes = info.Size()
+		path := filepath.Join(s.dir, e.Name())
+		attrs := []any{"module", "palace", "operation", "open", "database", temp.database, "written_by", temp.writer, "path", path}
+		if info, err := e.Info(); err != nil {
+			attrs = append(attrs, "stat_error", err)
+		} else {
+			attrs = append(attrs, "bytes", info.Size())
 		}
-		if err := removeStaleCheckpointTemp(filepath.Join(s.dir, name)); err != nil {
-			s.log.Warn("palace stale checkpoint temp not removed; it stays until the next checkpoint of its database",
-				"module", "palace", "operation", "open", "database", database, "bytes", bytes, "error", err)
+		if err := removeStaleTemp(path); err != nil {
+			s.log.Warn("palace leftover temp file not removed", append(attrs, "error", err,
+				"effect", "left on disk; no write reuses its name; the next Open tries again")...)
 			continue
 		}
-		s.log.Info("palace stale checkpoint temp removed", "module", "palace", "operation", "open",
-			"database", database, "bytes", bytes, "cause", "left_by_interrupted_checkpoint")
+		s.log.Info("palace leftover temp file removed", append(attrs, "cause", "left_by_an_earlier_process")...)
 	}
 }

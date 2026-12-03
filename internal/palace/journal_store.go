@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 )
 
-func journalPath(dir, database string) string { return filepath.Join(dir, database+".gob.wal") }
+func journalPath(dir, database string) string { return filepath.Join(dir, database+journalFileSuffix) }
 
 func rejectOrphanJournal(dir, database string) error {
 	if _, err := os.Lstat(journalPath(dir, database)); err == nil {
@@ -231,14 +231,11 @@ var atomicSeams atomic.Pointer[atomicTempSeams]
 // Windows another process can hold a temp open without delete sharing, and a
 // fixed name made that leftover fail every later rename, and so Close. A temp
 // that cannot be removed is a WARN and is never reused. A crash before the
-// rename leaves one too: Open's cleanup and Backup's skip must match
-// *.gob.wal.*.tmp (the old fixed name was <db>.gob.wal.tmp).
+// rename leaves one too; journalTempPath (palace_temp_names.go) names it, so
+// the next Open removes it and Backup skips it, as it does the old fixed name
+// <db>.gob.wal.tmp.
 func atomicWriteSync(path string, raw []byte) error {
-	var nonce [8]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		return err
-	}
-	tmp, seams := path+"."+hex.EncodeToString(nonce[:])+".tmp", atomicSeams.Load()
+	tmp, seams := journalTempPath(path), atomicSeams.Load()
 	f, err := os.Create(tmp)
 	if err != nil {
 		return err
@@ -280,7 +277,7 @@ func removeAtomicTemp(path, tmp string, cause error) {
 	}
 	if err := remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Warn("palace journal temp file not removed", "module", "palace.journal", "operation", "atomic_write",
-			"database", strings.TrimSuffix(filepath.Base(path), ".gob.wal"), "path", tmp, "error", err, "write_error", cause,
+			"database", strings.TrimSuffix(filepath.Base(path), journalFileSuffix), "path", tmp, "error", err, "write_error", cause,
 			"effect", "left on disk; later journal writes use temp names of their own and are not blocked by it")
 	}
 }

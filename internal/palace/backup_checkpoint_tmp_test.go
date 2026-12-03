@@ -10,8 +10,9 @@ import (
 	"time"
 )
 
-// A crashed off-lock checkpoint leaves <db>.gob.checkpoint.tmp; the backup must
-// not copy it or count it, and logs the skip at DEBUG with name and bytes.
+// A crashed checkpoint or journal write leaves a temp of one of the four
+// shapes parsePalaceTemp matches; the backup must not copy it or count it,
+// and logs each skip at DEBUG with name and bytes.
 func TestBackupSkipsStaleCheckpointTmp(t *testing.T) {
 	root := t.TempDir()
 	var logs syncBuffer
@@ -24,9 +25,12 @@ func TestBackupSkipsStaleCheckpointTmp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stale := filepath.Join(root, "main.gob.checkpoint.tmp")
-	if err := os.WriteFile(stale, make([]byte, 4096), 0o600); err != nil {
-		t.Fatal(err)
+	stales := []string{"main.gob.checkpoint.tmp", filepath.Base(checkpointTempPath(root, "main", 9)),
+		"main.gob.wal.tmp", filepath.Base(journalTempPath(journalPath(root, "main")))}
+	for _, name := range stales {
+		if err := os.WriteFile(filepath.Join(root, name), make([]byte, 4096), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	nested := filepath.Join(root, "sub")
 	if err := os.Mkdir(nested, 0o700); err != nil {
@@ -40,7 +44,7 @@ func TestBackupSkipsStaleCheckpointTmp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{"main.gob.checkpoint.tmp", filepath.Join("sub", "x.gob.checkpoint.tmp")} {
+	for _, rel := range append(stales, filepath.Join("sub", "x.gob.checkpoint.tmp")) {
 		if _, err := os.Stat(filepath.Join(got.Path, rel)); !os.IsNotExist(err) {
 			t.Fatalf("%s must be absent from the backup: %v", rel, err)
 		}
@@ -49,11 +53,20 @@ func TestBackupSkipsStaleCheckpointTmp(t *testing.T) {
 		t.Fatalf("stale tmp counted: files %d->%d bytes %d->%d", clean.Files, got.Files, clean.Bytes, got.Bytes)
 	}
 	out := logs.String()
-	if !strings.Contains(out, "palace backup skipped a checkpoint temp file") || !strings.Contains(out, "bytes=4096") || !strings.Contains(out, "main.gob.checkpoint.tmp") {
-		t.Fatalf("skip not logged with file and bytes:\n%s", out)
-	}
-	if _, err := os.Stat(stale); err != nil {
-		t.Fatalf("backup must not delete the source tmp: %v", err)
+	for _, name := range stales {
+		skips := 0
+		for _, line := range strings.Split(out, "\n") {
+			if strings.Contains(line, "palace backup skipped a temp file") && strings.Contains(line, "file="+name+" ") &&
+				strings.Contains(line, "database=main ") && strings.Contains(line, "bytes=4096") {
+				skips++
+			}
+		}
+		if skips != 1 {
+			t.Fatalf("skip of %s not logged once with file and bytes:\n%s", name, out)
+		}
+		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+			t.Fatalf("backup must not delete the source tmp: %v", err)
+		}
 	}
 }
 
