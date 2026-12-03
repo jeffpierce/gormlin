@@ -39,7 +39,7 @@ type queryResult struct {
 func TestMemoryEditAndCopyForwardRegisteredToolProbe(t *testing.T) {
 	var logs bytes.Buffer
 	old := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))) // the per-append journal line is DEBUG (683fbdaa1)
 	defer slog.SetDefault(old)
 	dir := t.TempDir()
 	store, err := palace.Open(context.Background(), dir, "main", slog.Default())
