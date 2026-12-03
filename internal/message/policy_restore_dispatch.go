@@ -33,6 +33,7 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 	parkID := job.op.policyParkID
 	var outcome seam.DispatchOutcome
 	parts := append([]seam.ContentBlock(nil), state.ResponseParts...)
+	summarySent := false // the parked summary request was admitted (its grant consumed), then the summary failed
 	for {
 		job.policyResume, err = a.waitForPolicyPark(ctx, job, parkID)
 		if err != nil {
@@ -49,6 +50,7 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 			toolCtx = tools.WithExecutionContext(toolCtx, execution)
 			if state.Summary != nil {
 				req, err = a.resumePolicySummary(toolCtx, job, job.provider.adapter, req, state)
+				summarySent = err != nil && job.policyResume == nil
 				if err == nil {
 					// This exact outer request was prepared by the completed
 					// summary; do not compact the same source again.
@@ -96,6 +98,9 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 	if err != nil && outcome.Started == nil {
 		started := false
 		outcome.Started = &started
+	}
+	if summarySent && !isTypedError(err) && ctx.Err() == nil {
+		err = errors.Join(parkedSummarySentFailure(err, ctx), err) // keeps the raw cause for the receipts
 	}
 	timing.DispatchStartedAt = job.dispatchStartedAt
 	a.finishProviderDispatch(ctx, job, job.policyStream, job.provider.credential, outcome, parts, err, timing)

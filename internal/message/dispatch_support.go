@@ -83,6 +83,18 @@ func preflightDispatchFailure(dispatchErr error, cause *seam.UnderlyingCause) se
 		UnderlyingCause: underlying}
 }
 
+// parkedSummarySentFailure is preflightDispatchFailure's typed failure for a
+// restored turn whose parked summary request was sent, after which the summary
+// failed with an untyped error. Its text says what happened: the preflight text
+// says no provider request was sent, which is false here.
+func parkedSummarySentFailure(err error, ctx context.Context) seam.TypedError {
+	typed := preflightDispatchFailure(err, dispatchCause(err, ctx))
+	typed.Message = "Gormlin resumed this held turn and sent its saved summary request to the provider, but the summary could not be completed, " +
+		"so the conversation request was not sent. Your transcript and message are retained; send the message again to continue. " +
+		"Summary provider attempts are recorded in Usage."
+	return typed
+}
+
 func stamp(t *seam.Timing) {
 	now := time.Now().UTC()
 	t.TerminalAt = &now

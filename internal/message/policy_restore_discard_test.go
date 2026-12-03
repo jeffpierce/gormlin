@@ -45,8 +45,9 @@ type discardRestore struct {
 	store    *discardParkStore
 	sink     *fakeSink
 	logs     bytes.Buffer
-	state    policyCheckpointState // as decodePolicyCheckpoint returned it
-	pending  seam.DispatchRequest  // the parked summary chunk request
+	state    policyCheckpointState     // as decodePolicyCheckpoint returned it
+	park     seam.PolicyParkCheckpoint // as makePolicyParkPreparation wrote it
+	pending  seam.DispatchRequest      // the parked summary chunk request
 	requests []seam.DispatchRequest
 }
 
@@ -124,6 +125,7 @@ func newDiscardRestore(t *testing.T, tamper func(*policySummaryCursor), failPark
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.park = park.Checkpoint
 	if f.state, err = decodePolicyCheckpoint(park.Checkpoint); err != nil {
 		t.Fatalf("a summary park must decode (an error here is a recovery_pending park): %v", err)
 	}

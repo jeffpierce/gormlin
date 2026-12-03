@@ -112,10 +112,11 @@ func (a *Authority) logHeldSummaryCannotResume(job *dispatchJob, parkID seam.Opa
 	log.Error("message: held summary cannot resume", attrs...)
 }
 
-// heldSummarySettles reports whether a resume error ends the held turn rather
-// than waiting for a dependency. Every context_summary_failed (retired view,
-// unqualified budget, unmatched source, a chunk that cannot be framed) and a
-// raw framing or window-too-small error settle: no wait repairs them. Anything
+// heldSummarySettles reports whether a resume error is one no wait repairs:
+// every context_summary_failed (retired view, unqualified budget, unmatched
+// source, a chunk that cannot be framed) and a raw framing or window-too-small
+// error. With the grant unused, runPolicyRestore discards such a parked summary
+// and the turn compacts again; with no summary left it settles typed. Anything
 // else (a store read, policy runtime) is a dependency the loop may wait on.
 func heldSummarySettles(err error) bool {
 	var typed seam.TypedError

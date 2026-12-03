@@ -214,7 +214,7 @@ func (f *resumeFixture) resume() error {
 	return err
 }
 
-// restoreLoopWaits mirrors runPolicyRestore's branch (policy_restore_dispatch.go:71-80) over its
+// restoreLoopWaits mirrors runPolicyRestore's branch (policy_restore_dispatch.go:73-90) over its
 // real predicate: only an error that does not settle, with the grant unused, reaches waitPolicyDependency.
 func restoreLoopWaits(job *dispatchJob, err error) bool {
 	if job.policyResume == nil || errors.Is(err, context.Canceled) || job.policySuspended {

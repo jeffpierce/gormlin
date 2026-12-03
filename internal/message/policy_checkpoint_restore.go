@@ -42,8 +42,12 @@ func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpo
 		return policyCheckpointState{}, fmt.Errorf("message: policy checkpoint pending request is invalid: %w", err)
 	}
 	boundary := sha256.Sum256(pendingJSON)
+	var boundaryErr error
 	if !matchesPolicyDigest(checkpoint.BoundaryDigest, boundary) {
-		return policyCheckpointState{}, errors.New("message: policy checkpoint boundary digest does not match its pending request")
+		boundaryErr = errors.New("message: policy checkpoint boundary digest does not match its pending request")
+		if checkpoint.Phase != "context_compaction" { // a dispatch park sends this pending request as is
+			return policyCheckpointState{}, boundaryErr
+		}
 	}
 	if state.Stream.StreamID == "" || state.Stream.NextSequence < 0 || len(state.UsageAttemptIDs) == 0 ||
 		state.UsageAttemptIDs[len(state.UsageAttemptIDs)-1] != checkpoint.PendingAttemptID {
@@ -69,8 +73,13 @@ func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpo
 			return policyCheckpointState{}, errors.New("message: policy checkpoint summary phase is incomplete")
 		}
 		// Never a stuck park: a summary that does not load cleanly is thrown away
-		// and the restored turn compacts again (Jeff's ruling, 2026-12-02).
-		state.Summary, state.summaryDiscarded = decodePolicySummaryCursor(wire.Summary, state.Canonical)
+		// and the restored turn compacts again (Jeff's ruling, 2026-12-02). A
+		// pending summary request that differs from its boundary digest is one.
+		if boundaryErr != nil {
+			state.summaryDiscarded = boundaryErr
+		} else {
+			state.Summary, state.summaryDiscarded = decodePolicySummaryCursor(wire.Summary, state.Canonical)
+		}
 	default:
 		return policyCheckpointState{}, errors.New("message: policy checkpoint phase is unknown")
 	}
