@@ -148,8 +148,9 @@ func (s *Store) checkpointTrimmed(database, trigger string, sequence uint64, t c
 }
 
 // checkpointPinAbandoned is the one INFO of a checkpoint pinClash abandoned:
-// its temp file is removed and the old snapshot, journal and published engine
-// stay exactly as they were.
+// the old snapshot, journal and published engine stay exactly as they were.
+// Its temp file is removed before this, or, when another process holds it,
+// left with checkpointTempLeft's WARN and removed at the next Open.
 func (s *Store) checkpointPinAbandoned(database, trigger string, sequence uint64, clash receiptClash, carried int, encoded, held time.Duration) {
 	if s.log == nil {
 		return

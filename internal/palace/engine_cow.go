@@ -16,8 +16,8 @@ package palace
 // array base still reads.
 //
 // The paths that rewrite the whole snapshot anyway (agent bundle and retire,
-// answer import, maintenance and citation repair, boot recovery) keep
-// cloneSnapshot. One DEBUG "palace commit copy" line per published commit
+// maintenance and citation repair, boot recovery) keep cloneSnapshot; answer
+// import builds its candidate with shareLocked too (answer_import.go). One DEBUG "palace commit copy" line per published commit
 // names the maps copied and commit_copy_ms.
 
 import (

@@ -223,7 +223,8 @@ func (s *Store) checkpointSwap(database, trigger string, start checkpointStart, 
 		s.databaseWritten(database)
 		hold.unlock()
 		s.checkpointFailed(database, trigger, true, err, fmt.Sprintf("the new snapshot at sequence %d and the old journal, "+
-			"whose frames up to it are skipped on replay; the engine reloads from disk on next access", seq))
+			"whose frames up to it are skipped on replay; the engine reloads from disk on next access", seq),
+			"new_snapshot_receipts_dropped", start.trim.dropped) // the snapshot on disk is already trimmed
 		return err
 	}
 	after := start.trim.publishAfter(p.snap, frames) // what the new snapshot plus the carried frames replay to

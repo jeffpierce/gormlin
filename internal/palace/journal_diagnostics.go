@@ -81,13 +81,13 @@ func (s *Store) checkpointCommitted(r checkpointReceipt) {
 }
 
 // checkpointFailed is the one ERROR a failed checkpoint writes: its cause and
-// the files it leaves, which reopen replays.
-func (s *Store) checkpointFailed(database, trigger string, offLock bool, err error, left string) {
+// the files it leaves, which reopen replays; extra is key/value pairs added to it.
+func (s *Store) checkpointFailed(database, trigger string, offLock bool, err error, left string, extra ...any) {
 	if s == nil || s.log == nil {
 		return
 	}
-	s.log.Error("palace checkpoint failed", "module", "palace", "operation", "checkpoint", "database", database,
-		"trigger", trigger, "off_lock", offLock, "error", err, "left_on_disk", left, "outcome", "failed")
+	s.log.Error("palace checkpoint failed", append([]any{"module", "palace", "operation", "checkpoint", "database", database,
+		"trigger", trigger, "off_lock", offLock, "error", err, "left_on_disk", left, "outcome", "failed"}, extra...)...)
 }
 
 func fileBytes(path string) int64 {
