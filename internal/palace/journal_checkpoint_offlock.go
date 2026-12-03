@@ -16,7 +16,9 @@ package palace
 // based on it plus the frames appended during the encode, copied byte for
 // byte. If anything but plain appends happened meanwhile (an on-lock
 // checkpoint, a reload, a change from outside) the swap is abandoned and
-// nothing changes. Every crash point leaves a pair that reopen replays exactly:
+// nothing changes. The encoded engine has its old embedding receipts dropped
+// (journal_checkpoint_trim.go). Every crash point leaves a pair that reopen
+// replays exactly:
 //
 //	before the rename       old snapshot + whole journal (the new one is a .tmp)
 //	after the rename        new snapshot at S + old journal; frames up to S are
@@ -107,10 +109,11 @@ func (s *Store) maybeCheckpointLocked(database string) {
 }
 
 // checkpointStart is what the encode captured: the published record it
-// encodes and its journal's base sequence.
+// encodes, its journal's base sequence, and the receipt trim of its engine.
 type checkpointStart struct {
 	p    *publishedEngine
 	base uint64
+	trim checkpointTrim
 }
 
 // checkpointOffLock folds database's journal into a new snapshot. nil means
@@ -128,14 +131,15 @@ func (s *Store) checkpointOffLock(database, trigger string) error {
 		}
 		return err
 	}
-	tmp := filepath.Join(s.dir, database+".gob.checkpoint.tmp")
-	digests, err := encodeSnapshotFile(tmp, start.p.snap)
+	tmp := checkpointTempPath(s.dir, database, start.p.snap.AppliedWALSequence)
+	start.trim = trimCheckpointEngine(start.p.snap)
+	digests, err := encodeSnapshotFile(tmp, start.trim.snap)
 	encoded := time.Since(started)
 	if err == nil && s.ckpt.hook != nil {
 		err = s.ckpt.hook("encoded", database)
 	}
 	if err != nil {
-		_ = os.Remove(tmp)
+		s.checkpointTempLeft(database, trigger, tmp, removeCheckpointTemp(tmp))
 		s.checkpointFailed(database, trigger, true, err, "the old snapshot and the whole journal, still valid")
 		return err
 	}
@@ -180,7 +184,7 @@ func (s *Store) checkpointSwap(database, trigger string, start checkpointStart, 
 	}
 	if abandon != "" {
 		held := hold.unlock()
-		_ = os.Remove(tmp)
+		s.checkpointTempLeft(database, trigger, tmp, removeCheckpointTemp(tmp))
 		if s.log != nil {
 			s.log.Info("palace checkpoint abandoned", "module", "palace", "operation", "checkpoint", "database", database,
 				"trigger", trigger, "cause", abandon, "encode_ms", encoded.Milliseconds(), "lock_hold_ms", held.Milliseconds(),
@@ -191,11 +195,17 @@ func (s *Store) checkpointSwap(database, trigger string, start checkpointStart, 
 	seq, walPath := start.p.snap.AppliedWALSequence, journalPath(s.dir, database)
 	newWAL, frames, err := rebasedJournal(walPath, database, start.p, p, digests.snapshotDigest())
 	if err == nil {
+		if clash, found := start.trim.pinClash(frames); found { // the trim would move a pinned cohort
+			held := hold.unlock()
+			s.checkpointTempLeft(database, trigger, tmp, removeCheckpointTemp(tmp))
+			s.checkpointPinAbandoned(database, trigger, seq, clash, len(frames), encoded, held)
+			return nil
+		}
 		err = os.Rename(tmp, filepath.Join(s.dir, database+".gob"))
 	}
 	if err != nil {
 		hold.unlock()
-		_ = os.Remove(tmp)
+		s.checkpointTempLeft(database, trigger, tmp, removeCheckpointTemp(tmp))
 		s.checkpointFailed(database, trigger, true, err, "the old snapshot and the whole journal, still valid")
 		return err
 	}
@@ -216,6 +226,7 @@ func (s *Store) checkpointSwap(database, trigger string, start checkpointStart, 
 			"whose frames up to it are skipped on replay; the engine reloads from disk on next access", seq))
 		return err
 	}
+	after := start.trim.publishAfter(p.snap, frames) // what the new snapshot plus the carried frames replay to
 	files, err := statEngineFiles(s.dir, database)
 	if err == nil {
 		err = digests.setJournal(newWAL, true)
@@ -227,7 +238,7 @@ func (s *Store) checkpointSwap(database, trigger string, start checkpointStart, 
 				"operation", "engine_record", "database", database, "error", err)
 		}
 	} else {
-		next := newPublishedEngine(p.snap, files, digests)
+		next := newPublishedEngine(after, files, digests)
 		next.order, next.stateFrames = p.order, countStateFrames(frames)
 		s.publishLocked(database, next)
 	}
@@ -237,6 +248,7 @@ func (s *Store) checkpointSwap(database, trigger string, start checkpointStart, 
 		foldedFrames: int(seq - start.base), carriedFrames: len(frames), walBytes: p.digests.journalBytes,
 		walBytesAfter: int64(len(newWAL)), snapshotBytes: digests.snapshotBytes, snapshotPrior: start.p.digests.snapshotBytes,
 		encode: encoded, lockHold: held, total: time.Since(started), offLock: true})
+	s.checkpointTrimmed(database, trigger, seq, start.trim, after)
 	if s.ckpt.hook != nil {
 		_ = s.ckpt.hook("journal_swapped", database)
 	}

@@ -267,12 +267,11 @@ func TestFailedPersistLeavesThePublishedEngine(t *testing.T) {
 		t.Fatalf("after the failed append the database has %d memories, %v", page.Total, err)
 	}
 
-	// A checkpoint whose temporary file cannot be created fails before any
-	// byte lands; the engine is dropped and the next access reloads the old
-	// state from disk, with its cause. (copy_forward still checkpoints; an embed is a frame.)
-	if err := os.Mkdir(filepath.Join(dir, "main.gob.tmp"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	// A checkpoint whose snapshot rename fails (simulated: each attempt's temp
+	// has its own name, so no pre-made file blocks it; onlock_temp_test.go) drops
+	// the engine and the next access reloads the old state from disk, with its
+	// cause. (copy_forward still checkpoints; an embed is a frame.)
+	errBlocked, unblock := blockCheckpointRename(t)
 	if _, err := store.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "blocked", Database: "main", Action: "copy_forward",
 		Memory: seam.PalaceMemory{ID: first}}); err == nil {
 		t.Fatal("a copy_forward whose checkpoint could not be written succeeded")
@@ -280,9 +279,8 @@ func TestFailedPersistLeavesThePublishedEngine(t *testing.T) {
 	if !reflect.DeepEqual(engineImage(t, published), want) {
 		t.Fatal("a failed checkpoint wrote through the published engine")
 	}
-	if err := os.Remove(filepath.Join(dir, "main.gob.tmp")); err != nil {
-		t.Fatal(err)
-	}
+	unblock()
+	requireNoCheckpointTemps(t, dir)
 	read, err := store.ReadMemory(ctx, "main", first)
 	if err != nil || read.Content != "first body" {
 		t.Fatalf("read after the failed checkpoint = %+v, %v", read, err)
@@ -291,6 +289,7 @@ func TestFailedPersistLeavesThePublishedEngine(t *testing.T) {
 		!strings.Contains(logs.String(), "palace checkpoint failed") || !strings.Contains(logs.String(), "trigger=copy_forward") {
 		t.Fatalf("the reload after the failed checkpoint did not say why:\n%s", logs.String())
 	}
+	requireCheckpointErrorWith(t, logs.String(), "copy_forward", errBlocked)
 	store.mu.Lock()
 	reloaded := store.engines["main"]
 	store.mu.Unlock()

@@ -132,9 +132,35 @@ func reviewDiskState(t *testing.T, dir string) string {
 	for _, f := range frames {
 		actions[f.Action]++
 	}
-	_, tmpErr := os.Stat(filepath.Join(dir, "main.gob.checkpoint.tmp"))
+	left := checkpointTempsLeft(t, dir, "main")
 	return fmt.Sprintf("snapshot_seq=%d wal_base=%d wal_highest=%d wal_valid=%d/%d wal_frames=%v checkpoint_tmp_left=%v",
-		snap.AppliedWALSequence, h.BaseSequence, highest, validEnd, len(wal), actions, tmpErr == nil)
+		snap.AppliedWALSequence, h.BaseSequence, highest, validEnd, len(wal), actions, len(left) != 0)
+}
+
+// checkpointTempsLeft lists database's checkpoint temps in dir: any
+// <db>.<anything>.gob.checkpoint.tmp (the per-attempt name checkpointTempPath
+// makes) and the old fixed <db>.gob.checkpoint.tmp. It fails if a name
+// checkpointTempPath makes now would not be listed, so it follows the naming.
+func checkpointTempsLeft(t *testing.T, dir, database string) []string {
+	t.Helper()
+	isTemp := func(name string) bool {
+		return name == database+checkpointTempSuffix ||
+			strings.HasPrefix(name, database+".") && strings.HasSuffix(name, checkpointTempSuffix)
+	}
+	if sample := filepath.Base(checkpointTempPath(dir, database, 7)); !isTemp(sample) {
+		t.Fatalf("checkpointTempsLeft does not match the checkpoint temp name %q", sample)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, e := range entries {
+		if isTemp(e.Name()) {
+			left = append(left, e.Name())
+		}
+	}
+	return left
 }
 
 func tail(s string, n int) string {
