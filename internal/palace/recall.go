@@ -134,6 +134,9 @@ type RecallService struct {
 	cohortIncomplete diag.Transition // per database: from an incomplete embedding cohort until a complete one
 
 	corpora recallCorpusShared // retained corpora (whiff and explicit), latest Generation per database and selection
+	// deltaFloor replaces recallCorpusDeltaFloor when set (tests reach the
+	// rebuild fallbacks with small databases).
+	deltaFloor int
 }
 
 var _ seam.PalaceRecallService = (*RecallService)(nil)

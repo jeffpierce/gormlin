@@ -31,6 +31,20 @@ type recallCorpus struct {
 	stats                        *FieldStats
 	anchors                      *AnchorIndex
 	coverage                     seam.PalaceRecallCoverage
+
+	// What a later Generation's corpus is derived against
+	// (recall_corpus_derive.go): the mark of the published engine this
+	// corpus was built from, which keeps none of it alive
+	// (recall_corpus_mark.go; nil when unretained or its View had none), and
+	// the authority exclusion it used.
+	source      *recallEngineMark
+	excludedSet map[int64]struct{}
+	// size is the corpus's measured heap once sized; poolSize is the pool's
+	// share of it and baseBytes the flat statistics and anchors a derived
+	// corpus shares with the corpus it was derived from.
+	size, poolSize recallCorpusSize
+	baseBytes      int64
+	sized          bool
 }
 
 // recallCorpusKey is everything a corpus build reads. filter is the whole pool
@@ -65,10 +79,7 @@ func withRecallCorpusCache(ctx context.Context) context.Context {
 // operation's cache, and whether it was reused.
 func (s *RecallService) recallCorpusFor(ctx context.Context, view View, normalized recallNormalized,
 	profile seam.PalaceEmbeddingProfile, log *slog.Logger) (*recallCorpus, bool, error) {
-	gen := view.Generation()
-	key := recallCorpusKey{database: view.Database(), sequence: gen.Sequence, digest: gen.Digest, graph: gen.GraphRevision,
-		archive: normalized.Filter.Archive, intent: normalized.Intent, cohort: recallCohort(profile), revision: profile.ConfigRevision,
-		filter: normalized.Filter}
+	key := recallCorpusKeyFor(view, normalized, profile)
 	cache, _ := ctx.Value(recallCorpusCacheKey{}).(*recallCorpusCache)
 	unit := diag.UnitFrom(ctx)
 	if cache != nil {
@@ -77,6 +88,7 @@ func (s *RecallService) recallCorpusFor(ctx context.Context, view View, normaliz
 		cache.mu.Unlock()
 		if cached != nil {
 			unit.Count("corpus.reused_operation", 1)
+			noteRecallCorpus(ctx, recallCorpusDelta{source: corpusSourceReused}, 0)
 			return cached, true, nil
 		}
 	}
@@ -93,31 +105,45 @@ func (s *RecallService) recallCorpusFor(ctx context.Context, view View, normaliz
 			cache.mu.Unlock()
 		}
 		unit.Count("corpus.reused_retained", 1)
+		noteRecallCorpus(ctx, recallCorpusDelta{source: corpusSourceReused}, 0)
 		return held, true, nil
 	}
+	// Otherwise derived from the corpus retained for an earlier Generation,
+	// or rebuilt (one INFO naming why) (recall_corpus_next.go), once for
+	// every caller asking at the same time (recall_corpus_flight.go).
 	started := time.Now()
-	corpus, err := s.buildRecallCorpus(ctx, view, normalized, profile, log)
+	var corpus *recallCorpus
+	var delta recallCorpusDelta
+	var joined bool
+	var err error
+	if store, ok := view.(*storeView); ok && shared {
+		corpus, delta, joined, err = s.sharedRecallCorpus(ctx, store, normalized, profile, key, log)
+	} else {
+		corpus, delta, err = s.builtRecallCorpus(ctx, view, normalized, profile, key, shared, log)
+	}
 	if err != nil {
 		return nil, false, err
 	}
-	unit.Count("corpus.built", 1)
-	unit.Set("corpus_build_ms", time.Since(started).Milliseconds())
+	unit.Count("corpus."+delta.source, 1)
+	if joined {
+		// corpus_build_ms is then this recall's wait for the other's build.
+		unit.Count("corpus.joined_in_flight", 1)
+		unit.Set("corpus_joined_in_flight", true)
+	}
+	noteRecallCorpus(ctx, delta, time.Since(started))
 	if cache != nil {
 		cache.mu.Lock()
 		cache.entries[key] = corpus
 		cache.mu.Unlock()
 	}
-	if !shared {
-		return corpus, false, nil
-	}
-	replaced, size, retained := s.corpora.put(key, corpus, time.Since(started), log)
-	// approx_bytes is the whole heap this corpus keeps alive, derived from
-	// the real sizes of its pool and maps (recall_corpus_footprint.go);
-	// text_bytes and vector_bytes are the pool's share of it.
-	log.Debug("recall_corpus_retained", "pool", len(corpus.pool), "build_ms", time.Since(started).Milliseconds(),
-		"replaced_older_generation", replaced, "approx_bytes", size.owned, "text_bytes", size.text, "vector_bytes", size.vectors,
-		"retained_all_databases_bytes", retained)
-	return corpus, false, nil
+	return corpus, delta.source == corpusSourceReused, nil
+}
+
+func recallCorpusKeyFor(view View, normalized recallNormalized, profile seam.PalaceEmbeddingProfile) recallCorpusKey {
+	gen := view.Generation()
+	return recallCorpusKey{database: view.Database(), sequence: gen.Sequence, digest: gen.Digest, graph: gen.GraphRevision,
+		archive: normalized.Filter.Archive, intent: normalized.Intent, cohort: recallCohort(profile), revision: profile.ConfigRevision,
+		filter: normalized.Filter}
 }
 
 // buildRecallCorpus is stages 1 through 3 for one View: the claims snapshot,
@@ -143,7 +169,8 @@ func (s *RecallService) buildRecallCorpus(ctx context.Context, view View, normal
 	}
 	log.Debug("recall_pool", "scanned", scanned, "pool", len(pool), "excluded_authority", excludedCount)
 	corpus := &recallCorpus{authorityClaims: authorityClaims, graphClaims: graphClaims, pool: pool,
-		scanned: scanned, excluded: excludedCount, stats: NewFieldStats(), anchors: NewAnchorIndex()}
+		scanned: scanned, excluded: excludedCount, stats: NewFieldStats(), anchors: NewAnchorIndex(),
+		excludedSet: excluded}
 	corpus.stats.Rebuild(ordered)
 	corpus.anchors.Rebuild(ordered)
 	corpus.coverage, err = s.recallCoverage(ctx, recallLocal{view: view, pool: pool}, recallCohort(profile), profile,

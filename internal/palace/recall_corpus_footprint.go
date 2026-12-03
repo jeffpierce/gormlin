@@ -9,8 +9,8 @@ package palace
 // Memory values with their text, keywords and vectors (the only owner once the
 // recall's View is released; recall_corpus_memory_bytes.go), and the maps it
 // builds: four fields' term -> document -> count maps, a small inner map per
-// distinct term, the document-frequency and length maps, the pool map, and the
-// anchor index. Each
+// distinct term, the document-frequency and length maps, the pool map, the
+// anchor index, and the weak mark of its engine (recall_corpus_mark.go). Each
 // map's cost is computed from Go's swiss-table layout (a 48-byte header, groups
 // of 8 slots with an 8-byte control word, 7/8 load, tables of at most 1024
 // slots, elements over 128 bytes stored out of line) and every allocation is
@@ -28,6 +28,7 @@ const (
 	goMapIndirectOver  = 128
 	goStringHeader     = int64(unsafe.Sizeof(""))
 	goSliceHeader      = int64(unsafe.Sizeof([]int64(nil)))
+	memoryValueBytes   = int64(unsafe.Sizeof(Memory{}))
 )
 
 // recallCorpusSize is a corpus's whole heap (owned) and, within it, the pool's
@@ -43,15 +44,8 @@ func measureRecallCorpus(corpus *recallCorpus) recallCorpusSize {
 	if corpus == nil {
 		return size
 	}
-	memorySize := int64(unsafe.Sizeof(Memory{}))
-	size.owned += goMapBytes(len(corpus.pool), 8, memorySize)
-	for _, memory := range corpus.pool {
-		text, vectors, other := memoryHeapBytes(memory)
-		size.text, size.vectors = size.text+text, size.vectors+vectors
-		size.owned += text + vectors + other
-	}
-	edgeSize := int64(unsafe.Sizeof(ClassedSemanticEdge{}))
-	size.owned += goAllocBytes(int64(cap(corpus.authorityClaims))*edgeSize) + goAllocBytes(int64(cap(corpus.graphClaims))*edgeSize)
+	size = recallPoolSize(corpus.pool)
+	size.owned += recallClaimsBytes(corpus) + corpus.source.bytes()
 	if stats := corpus.stats; stats != nil {
 		size.owned += goAllocBytes(int64(unsafe.Sizeof(*stats)))
 		size.owned += goMapBytes(len(stats.DocumentIDs), 8, 0) + goMapBytes(len(stats.Fields), goStringHeader, 8)
@@ -84,6 +78,29 @@ func measureRecallCorpus(corpus *recallCorpus) recallCorpusSize {
 		}
 	}
 	return size
+}
+
+// recallPoolSize is the pool's share of a corpus: the map and every Memory's
+// text, vectors and other fields.
+func recallPoolSize(pool map[int64]Memory) recallCorpusSize {
+	size := recallCorpusSize{owned: goMapBytes(len(pool), 8, memoryValueBytes)}
+	for _, memory := range pool {
+		size = size.plus(memory, 1)
+	}
+	return size
+}
+
+// plus adds (sign 1) or removes (sign -1) one Memory's heap from size.
+func (size recallCorpusSize) plus(memory Memory, sign int64) recallCorpusSize {
+	text, vectors, other := memoryHeapBytes(memory)
+	size.text, size.vectors = size.text+sign*text, size.vectors+sign*vectors
+	size.owned += sign * (text + vectors + other)
+	return size
+}
+
+func recallClaimsBytes(corpus *recallCorpus) int64 {
+	edgeSize := int64(unsafe.Sizeof(ClassedSemanticEdge{}))
+	return goAllocBytes(int64(cap(corpus.authorityClaims))*edgeSize) + goAllocBytes(int64(cap(corpus.graphClaims))*edgeSize)
 }
 
 // goIDListMapBytes is a map[string][]int64 whose keys share another map's
