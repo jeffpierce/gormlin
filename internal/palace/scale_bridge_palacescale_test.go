@@ -4,8 +4,9 @@
 // package palace_test). It compiles only with -tags palacescale, never into
 // the app. Every measured operation goes through the public Store and
 // services; this file only grows a seed database from record shapes the real
-// API wrote, strips vectors to make index-run targets, probes the Store lock,
-// and reads whether the index service is idle.
+// API wrote, clones one into another catalogued database, strips vectors to
+// make index-run targets, builds a digest-valid browser-answer import, probes
+// the Store lock, and reads whether the index service is idle.
 package palace
 
 import (
@@ -14,6 +15,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // ScaleRow is one synthetic memory the harness adds to a seed database.
@@ -123,6 +126,51 @@ func ScaleStripVectors(s *Store, database string, ids []int64) error {
 	}
 	s.engines[database] = candidate
 	return s.saveSnapshotLocked(database)
+}
+
+// ScaleCloneDatabase gives the catalogued, empty database to a copy of
+// from's records, checkpointed with the product's own writer: the harness's
+// way to a Palace of several full-size databases (close_multi). Setup only.
+func ScaleCloneDatabase(s *Store, from, to string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	engine, err := s.readExistingEngineLocked(from)
+	if err != nil {
+		return err
+	}
+	target, err := s.readExistingEngineLocked(to)
+	if err != nil {
+		return err
+	}
+	// The records are from's; the journal identity stays to's own, or the
+	// product's checkpoint identity check refuses the clone.
+	candidate := cloneSnapshot(engine)
+	candidate.Name = to
+	candidate.PersistenceLineageID, candidate.AppliedWALSequence = target.PersistenceLineageID, target.AppliedWALSequence
+	s.engines[to] = candidate
+	return s.saveSnapshotLocked(to)
+}
+
+// ScaleAnswerImport is a valid browser-answer import for the given source
+// identity, with the digests the browser route computes.
+func ScaleAnswerImport(principal, conversation, operation, message, content, url string) seam.PalaceAnswerImport {
+	in := seam.PalaceAnswerImport{Source: seam.RetainedAnswerSource{PrincipalID: principal, ConversationID: conversation,
+		OperationID: operation, MessageID: message}, Subject: browserAnswerSubject, Content: content, ObservedURL: url}
+	in.SourceKey, in.PayloadDigest = answerSourceKey(in.Source), answerPayloadDigest(in)
+	return in
+}
+
+// ScaleLoaded reports how many databases have a loaded engine and how many
+// are catalogued: what a Close finds already open.
+func ScaleLoaded(s *Store) (loaded, catalogued int) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, engine := range s.engines {
+		if engine != nil {
+			loaded++
+		}
+	}
+	return loaded, len(s.catalog)
 }
 
 // ScaleCounts reports the memories and stored edge rows of database.

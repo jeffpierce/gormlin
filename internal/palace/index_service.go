@@ -139,24 +139,24 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	if err := memoryContext(probeCtx); err != nil {
 		return seam.PalaceIndexRun{}, err
 	}
-	s.store.mu.Lock()
+	hold := s.store.lockFor("StartIndex", in.Database)
 	engine, err := s.store.readExistingEngineLocked(in.Database)
 	if err != nil {
-		s.store.mu.Unlock()
+		hold.unlock()
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	if prior, found, err := findIndexStartLocked(engine, in, key); found || err != nil {
 		if err != nil {
-			s.store.mu.Unlock()
+			hold.unlock()
 			return seam.PalaceIndexRun{}, err
 		}
 		observed := indexRunWire(prior)
-		s.store.mu.Unlock()
+		hold.unlock()
 		return s.indexStartObservation(in, observed), nil
 	}
 	for _, existing := range engine.IndexRuns {
 		if existing.Database == in.Database && stateIsLive(existing.State) {
-			s.store.mu.Unlock()
+			hold.unlock()
 			return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetrySafeAfterBackoff, "Another index run is active for this database.", "index_run_active")
 		}
 	}
@@ -170,13 +170,13 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	addRepairDimensionProbe(&run, engine, profile)
 	run.Total = len(run.Targets)
 	run.Pending = run.Total
-	candidate := cloneSnapshot(engine)
-	candidate.IndexRuns[run.RunID] = run
+	c := s.store.shareLocked("index_start", in.Database, engine) // a new run: only the run map is copied
+	c.indexRuns()[run.RunID] = run
 	if run.Total == 0 {
 		run.State = indexStateCompleted
 		run.Pending = 0
 		run.UpdatedAt = indexNow()
-		candidate.IndexRuns[run.RunID] = run
+		c.next.IndexRuns[run.RunID] = run
 	}
 	// Fence Stop against the transition from the live probe to a durable run.
 	// Store ownership is acquired first everywhere these locks are combined.
@@ -184,19 +184,19 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	handle := s.active[in.Database]
 	if handle == nil || handle.runID != runID || handle.preparing == nil || handle.preparing.stopping || probeCtx.Err() != nil {
 		s.mu.Unlock()
-		s.store.mu.Unlock()
+		hold.unlock()
 		return seam.PalaceIndexRun{}, context.Canceled
 	}
 	handle.preparing = nil
-	s.store.engines[in.Database] = candidate
+	s.store.engines[in.Database] = c.next
 	if _, err := s.store.saveStateLocked(in.Database, frameKindIndexRun, engine, stateTouch{command: in.CommandID}); err != nil {
 		delete(s.store.engines, in.Database)
 		s.mu.Unlock()
-		s.store.mu.Unlock()
+		hold.unlock()
 		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The index run could not be persisted.", "snapshot_save_failed")
 	}
 	s.mu.Unlock()
-	s.store.mu.Unlock()
+	hold.unlock()
 	s.changed(in.Database)
 	s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true,
 		"action", "index_start", "command_id", in.CommandID, "run_id", run.RunID,

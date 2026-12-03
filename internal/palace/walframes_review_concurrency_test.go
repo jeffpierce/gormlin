@@ -3,9 +3,9 @@
 package palace
 
 // walframes_review_concurrency_test.go — walframes review: every journal
-// frame kind (save, delete, embed, auto_embed, index_run) and on-lock
-// checkpoints (graph links) land while off-lock size checkpoints run back to
-// back. Nothing acknowledged is lost, nothing is applied twice (a delete
+// frame kind (save, delete, embed, auto_embed, index_run, and graph since
+// gormlin_bugs:582) lands while off-lock size checkpoints run back to back.
+// Nothing acknowledged is lost, nothing is applied twice (a delete
 // replayed twice would fail the reopen), and the files reopen to exactly the
 // published engine. Run it under -race.
 
@@ -82,8 +82,14 @@ func TestWalframesReviewAllKindsDuringOffLockCheckpoints(t *testing.T) {
 		strength := 1.0
 		for i := 0; i < 6; i++ {
 			if _, err := store.MutateGraph(ctx, seam.PalaceGraphMutation{CommandID: fmt.Sprintf("g-%d", i), Database: "main", Action: "link",
-				SourceID: seed[i], TargetID: seed[i+1], RelationType: "relates_to", Strength: &strength}); err != nil {
+				SourceID: seed[i], TargetID: seed[i+1], RelationType: "relates_to", Strength: &strength, Bidirectional: i%3 == 0}); err != nil {
 				fail("graph %d: %v", i, err)
+			}
+			if i%2 == 1 { // unlink frames land too
+				if _, err := store.MutateGraph(ctx, seam.PalaceGraphMutation{CommandID: fmt.Sprintf("gu-%d", i), Database: "main", Action: "unlink",
+					SourceID: seed[i-1], TargetID: seed[i], RelationType: "relates_to", Bidirectional: (i-1)%3 == 0}); err != nil {
+					fail("graph unlink %d: %v", i, err)
+				}
 			}
 		}
 	})
@@ -141,7 +147,7 @@ func TestWalframesReviewAllKindsDuringOffLockCheckpoints(t *testing.T) {
 		frames[m[1]]++
 	}
 	t.Logf("journal appends by action: %v", frames)
-	if frames[frameKindAutoEmbed] == 0 || frames[frameKindIndexRun] == 0 || frames["delete"] == 0 || frames[frameKindEmbed] == 0 {
+	if frames[frameKindAutoEmbed] == 0 || frames[frameKindIndexRun] == 0 || frames["delete"] == 0 || frames[frameKindEmbed] == 0 || frames[frameKindGraph] == 0 {
 		t.Fatalf("a frame kind never landed during the checkpoints: %v", frames)
 	}
 	if strings.Contains(text, "palace checkpoint failed") || strings.Contains(text, "state frame cannot carry") {

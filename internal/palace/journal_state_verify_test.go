@@ -2,9 +2,10 @@
 
 package palace
 
-// Every state commit any test in this package makes is checked here: its
-// frame, after a gob round trip, replayed onto its base by the same code a
-// reopen runs, must give exactly the candidate the commit publishes. A frame
+// Every state commit any test in this package makes (embed, auto_embed,
+// index_run and graph frames) is checked here: its frame, after a gob round
+// trip, replayed onto its base by the same code a reopen runs, must give
+// exactly the candidate the commit publishes. A frame
 // that left out something its commit changed would otherwise only show after
 // a restart, as lost state. The scale harness (tag palacescale) leaves it off:
 // it encodes the whole engine twice per commit.

@@ -6,13 +6,14 @@ package palace
 // rewrite the whole snapshot (gob encode + fsync of every memory and vector)
 // under the Store lock. Each now appends one journal frame carrying only what
 // it changed, and replay applies that frame exactly as the commit published it.
-// Three kinds share one payload; the kind names what happened:
+// Four kinds share one payload; the kind names what happened:
 //
 //	embed       a stored vector (the whole memory record), its embedding
 //	            receipt, the automatic job it settles and the index run it
 //	            teaches its profile (learnFirstProfileInCommit)
 //	auto_embed  automatic-embedding job states
 //	index_run   index-run state: the run's fields, changed targets and issues
+//	graph       a graph link or unlink's edge change (journal_graph_frames.go)
 //
 // The save/edit/delete frames are unchanged. The wave 2 build (61309bc1d)
 // refuses a journal that holds one of these actions: its parseJournal stops at
@@ -25,7 +26,6 @@ package palace
 import (
 	"errors"
 	"reflect"
-	"sort"
 )
 
 const (
@@ -34,18 +34,21 @@ const (
 	frameKindIndexRun  = "index_run"
 )
 
-// isStateFrame reports whether action is one of the state frame kinds.
+// isStateFrame reports whether action is one of the state frame kinds: the
+// frames the wave 2 build cannot replay, which Close folds away.
 func isStateFrame(action string) bool {
-	return action == frameKindEmbed || action == frameKindAutoEmbed || action == frameKindIndexRun
+	return action == frameKindEmbed || action == frameKindAutoEmbed || action == frameKindIndexRun || action == frameKindGraph
 }
 
 // stateDelta is what a state frame changes. Memories are whole records;
-// AutoEmbeds and Receipts are set; Runs are per-run deltas.
+// AutoEmbeds and Receipts are set; Runs are per-run deltas; Edges is a graph
+// frame's edge change (nil on the other kinds).
 type stateDelta struct {
 	Memories   map[int64]Memory
 	AutoEmbeds map[int64]autoEmbedJob
 	Receipts   map[string]semanticEmbeddingReceipt
 	Runs       []indexRunDelta
+	Edges      *graphEdgeDelta
 }
 
 // indexRunDelta is one run's change: Removed drops it, Whole carries a new run
@@ -62,13 +65,17 @@ type indexRunDelta struct {
 }
 
 // stateTouch names the memories, automatic jobs and embedding receipts a
-// commit replaced or added. Index runs need no names: they are compared whole,
-// because cloneSnapshot copies every run anyway. command is the caller's
-// command id, for the journal receipt only.
+// commit replaced or added. Index runs need no names: a run whose targets
+// and issues are still its base's changed only its fields, and any other run
+// is diffed whole, unless run and runTargets name the only targets (and their
+// issues) the commit changed in that run (journal_state_runs.go). command is
+// the caller's command id, for the journal receipt only.
 type stateTouch struct {
 	command              string
 	memories, autoEmbeds []int64
 	receipts             []string
+	run                  string
+	runTargets           []int64
 }
 
 // buildStateDelta is the frame payload that turns base into candidate, or the
@@ -141,59 +148,8 @@ func buildStateDelta(base, candidate *snapshotData, touch stateTouch) (*stateDel
 	if len(candidate.EmbeddingReceipts) != len(base.EmbeddingReceipts)+added {
 		return nil, "receipt_set_changed"
 	}
-	d.Runs = diffIndexRuns(base.IndexRuns, candidate.IndexRuns)
+	d.Runs = diffIndexRuns(base.IndexRuns, candidate.IndexRuns, touch)
 	return d, ""
-}
-
-func diffIndexRuns(base, candidate map[string]indexRun) []indexRunDelta {
-	var out []indexRunDelta
-	for id, run := range candidate {
-		old, had := base[id]
-		if !had {
-			out = append(out, indexRunDelta{RunID: id, Whole: true, Run: run})
-			continue
-		}
-		rd := indexRunDelta{RunID: id, Run: run}
-		rd.Run.Targets, rd.Run.Issues = nil, nil
-		for tid, target := range run.Targets {
-			if prior, ok := old.Targets[tid]; !ok || prior != target {
-				if rd.Targets == nil {
-					rd.Targets = map[int64]indexTarget{}
-				}
-				rd.Targets[tid] = target
-			}
-		}
-		for tid := range old.Targets {
-			if _, ok := run.Targets[tid]; !ok {
-				rd.TargetsRemoved = append(rd.TargetsRemoved, tid)
-			}
-		}
-		for iid, issue := range run.Issues {
-			if prior, ok := old.Issues[iid]; !ok || prior != issue {
-				if rd.Issues == nil {
-					rd.Issues = map[int64]indexIssue{}
-				}
-				rd.Issues[iid] = issue
-			}
-		}
-		for iid := range old.Issues {
-			if _, ok := run.Issues[iid]; !ok {
-				rd.IssuesRemoved = append(rd.IssuesRemoved, iid)
-			}
-		}
-		scalar := old
-		scalar.Targets, scalar.Issues = nil, nil
-		if len(rd.Targets)+len(rd.TargetsRemoved)+len(rd.Issues)+len(rd.IssuesRemoved) > 0 || !reflect.DeepEqual(scalar, rd.Run) {
-			out = append(out, rd)
-		}
-	}
-	for id := range base {
-		if _, ok := candidate[id]; !ok {
-			out = append(out, indexRunDelta{RunID: id, Removed: true})
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].RunID < out[j].RunID })
-	return out
 }
 
 // applyStateDelta replays a state frame onto snap, a private engine (a decoded
@@ -224,45 +180,8 @@ func applyStateDelta(snap *snapshotData, d *stateDelta) error {
 			return err
 		}
 	}
-	return nil
-}
-
-func applyIndexRunDelta(snap *snapshotData, rd indexRunDelta) error {
-	if rd.RunID == "" {
-		return errors.New("palace: state frame index run identity is invalid")
+	if d.Edges != nil {
+		return applyGraphEdgeDelta(snap, d.Edges)
 	}
-	if rd.Removed {
-		delete(snap.IndexRuns, rd.RunID)
-		return nil
-	}
-	if rd.Whole {
-		snap.IndexRuns[rd.RunID] = cloneIndexRun(rd.Run)
-		return nil
-	}
-	old, ok := snap.IndexRuns[rd.RunID]
-	if !ok {
-		return errors.New("palace: state frame updates an absent index run")
-	}
-	next := rd.Run
-	next.Targets, next.Issues = old.Targets, old.Issues
-	if next.Targets == nil {
-		next.Targets = map[int64]indexTarget{}
-	}
-	if next.Issues == nil {
-		next.Issues = map[int64]indexIssue{}
-	}
-	for id, target := range rd.Targets {
-		next.Targets[id] = target
-	}
-	for _, id := range rd.TargetsRemoved {
-		delete(next.Targets, id)
-	}
-	for id, issue := range rd.Issues {
-		next.Issues[id] = issue
-	}
-	for _, id := range rd.IssuesRemoved {
-		delete(next.Issues, id)
-	}
-	snap.IndexRuns[rd.RunID] = next
 	return nil
 }

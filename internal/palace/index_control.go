@@ -96,13 +96,13 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		run.Attempt, run.Revision, run.State, run.CurrentMemoryID, run.LastError = run.Attempt+1, run.Revision+1, indexStateQueued, 0, ""
 		run.UpdatedAt = indexNow()
 	}
-	candidate := cloneSnapshot(engine)
-	candidate.IndexRuns[run.RunID] = run
+	c := s.store.shareLocked("index_control", in.Database, engine) // run is already this commit's own copy
+	c.indexRuns()[run.RunID] = run
 	if err := memoryContext(ctx); err != nil {
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, err
 	}
-	s.store.engines[in.Database] = candidate
+	s.store.engines[in.Database] = c.next
 	if _, err := s.store.saveStateLocked(in.Database, frameKindIndexRun, engine, stateTouch{command: in.CommandID}); err != nil {
 		delete(s.store.engines, in.Database)
 		s.store.mu.Unlock()

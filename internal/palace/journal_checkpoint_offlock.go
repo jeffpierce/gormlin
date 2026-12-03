@@ -6,8 +6,9 @@ package palace
 // Triggers: wal_size, in the background after an append leaves the journal
 // past checkpointWALLimit, and close (store_close_checkpoint.go). The
 // whole-state commits keep their on-lock checkpoint (checkpointJournalLocked):
-// create, catalog, copy_forward, graph, citation_repair, maintenance_repair,
-// agents, answer_import, and a state commit no frame can carry.
+// create, catalog, copy_forward, citation_repair, maintenance_repair, agents,
+// answer_import, and a state commit no frame can carry. Graph link and unlink
+// are frames since gormlin_bugs:582 (journal_graph_frames.go).
 //
 // A published engine is immutable, so encoding it needs no lock; writers keep
 // appending meanwhile. Only the swap takes the lock: it renames the new

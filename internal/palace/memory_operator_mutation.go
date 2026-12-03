@@ -40,7 +40,15 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 		return seam.PalaceMemoryReceipt{}, err
 	}
 	now := time.Now().UTC()
-	candidate := cloneSnapshot(engine)
+	// Every outcome writes the memory map and the automatic job; a delete and
+	// copy_forward write edge rows too. Nothing else is copied (engine_cow.go).
+	c := s.shareLocked("memory_"+string(in.Action), in.Database, engine)
+	candidate := c.next
+	c.memories()
+	c.autoEmbeds()
+	if in.Action == "delete" || in.Action == "copy_forward" {
+		c.edges()
+	}
 	var result Memory
 	contentMode := "n/a"
 	var fieldModes []any // keywords/tags/foundational kept|replaced, logged with the receipt
@@ -143,7 +151,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	} else {
 		delete(candidate.AutoEmbeds, result.ID)
 	}
-	cite, citeFrame, err := s.stageCitationEdgesLocked(in.Database, engine, candidate, result.ID, now, writer)
+	cite, citeFrame, err := s.stageCitationEdgesLocked(in.Database, engine, candidate, result.ID, now, writer, c.edges)
 	if err != nil {
 		return seam.PalaceMemoryReceipt{}, err
 	}

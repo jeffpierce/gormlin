@@ -61,6 +61,9 @@ func replayJournalOnto(snap *snapshotData, snapshotDigest string, walRaw []byte,
 
 func applyJournalFrame(snap *snapshotData, frame journalFrame) error {
 	if isStateFrame(frame.Action) {
+		if frame.Action == frameKindGraph && (frame.Delta == nil || frame.Delta.Edges == nil) {
+			return errors.New("palace: graph frame has no edge delta")
+		}
 		if err := applyStateDelta(snap, frame.Delta); err != nil {
 			return err
 		}

@@ -1,8 +1,9 @@
 package palace
 
-// journal_state_commit.go — how an embed, an automatic-embedding job update or
-// an index-run step is persisted (gormlin_bugs:580 cost 3): one state frame
-// (journal_state_frames.go) when a frame can carry it, a whole-database
+// journal_state_commit.go — how an embed, an automatic-embedding job update,
+// an index-run step or a graph link/unlink is persisted (gormlin_bugs:580
+// cost 3, :582): one state frame (journal_state_frames.go,
+// journal_graph_frames.go) when a frame can carry it, a whole-database
 // checkpoint otherwise, with the reason in the checkpoint's trigger.
 
 import "errors"
@@ -25,6 +26,16 @@ var stateFrameVerify func(base, candidate *snapshotData, frame journalFrame)
 // commit replaced or added. The caller keeps its own error handling: on an
 // error it drops the engine and the next access reloads what is on disk.
 func (s *Store) saveStateLocked(database, kind string, base *snapshotData, touch stateTouch) (stateCommit, error) {
+	return s.commitStateFrameLocked(database, kind, base, touch.command, func(candidate *snapshotData) (*stateDelta, string) {
+		return buildStateDelta(base, candidate, touch)
+	})
+}
+
+// commitStateFrameLocked persists s.engines[database], a candidate built from
+// base, as one frame of kind whose payload build returns, or names the cause
+// it cannot (the commit then checkpoints, with a WARN).
+func (s *Store) commitStateFrameLocked(database, kind string, base *snapshotData, command string,
+	build func(candidate *snapshotData) (*stateDelta, string)) (stateCommit, error) {
 	candidate := s.engines[database]
 	if candidate == nil {
 		return stateCommit{}, errors.New("palace: database is not loaded")
@@ -33,12 +44,12 @@ func (s *Store) saveStateLocked(database, kind string, base *snapshotData, touch
 	var delta *stateDelta
 	if trigger == "" {
 		var cause string
-		if delta, cause = buildStateDelta(base, candidate, touch); cause != "" {
+		if delta, cause = build(candidate); cause != "" {
 			trigger = "unframed_change"
 			if s.log != nil {
 				s.log.Warn("palace state frame cannot carry this commit; checkpointing the whole database instead",
 					"module", "palace", "operation", "state_frame", "database", database, "kind", kind,
-					"command_id", touch.command, "cause", cause,
+					"command_id", command, "cause", cause,
 					"effect", "this commit rewrites the whole snapshot; the frame kind is missing a field it changed")
 			}
 		}
@@ -49,7 +60,7 @@ func (s *Store) saveStateLocked(database, kind string, base *snapshotData, touch
 		}
 		return stateCommit{persisted: "checkpoint", sequence: candidate.AppliedWALSequence}, nil
 	}
-	frame := journalFrame{Action: kind, Delta: delta, CommandID: touch.command}
+	frame := journalFrame{Action: kind, Delta: delta, CommandID: command}
 	if stateFrameVerify != nil {
 		stateFrameVerify(base, candidate, frame)
 	}

@@ -27,6 +27,8 @@ type scaleRun struct {
 	cfg  scaleConfig
 	n    int
 	sess *scaleSession
+	// ids and cited are what an op's prepare step made, one per rep.
+	ids, cited []int64
 }
 
 var scaleSessionOps = []scaleOp{

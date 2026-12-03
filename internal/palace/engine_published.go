@@ -5,10 +5,11 @@ package palace
 //
 // A PUBLISHED ENGINE IS IMMUTABLE. The *snapshotData in s.engines[db], and
 // every *Memory, *Edge, slice and map it reaches, is never written after it
-// is published. A mutation builds the next engine copy-on-write
-// (cloneSnapshot copies the top-level maps and shares every memory and edge),
-// replaces only what it changes, persists it, and only then is it published.
-// A failed persist publishes nothing.
+// is published. A mutation builds the next engine copy-on-write (a hot path
+// shares every map and copies only the maps it writes, engine_cow.go; the
+// rare whole-snapshot paths use cloneSnapshot, which copies the top-level
+// maps), replaces only what it changes, persists it, and only then is it
+// published. A failed persist publishes nothing.
 //
 // Writers and views therefore share one decoded engine per database. The
 // Store keeps, beside it, the identity of <db>.gob and <db>.gob.wal (size,
@@ -239,6 +240,7 @@ func (s *Store) publishLocked(database string, p *publishedEngine) {
 	if s.published == nil {
 		s.published = map[string]*publishedEngine{}
 	}
+	s.publishedCOWLocked(p)
 	s.published[database] = p
 	s.engines[database] = p.snap
 	delete(s.reloadCause, database)

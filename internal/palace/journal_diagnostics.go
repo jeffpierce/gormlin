@@ -17,12 +17,16 @@ func (s *Store) journalDiagnostic(operation, database string, frame journalFrame
 	if frame.Delta != nil {
 		args = append(args, "persisted", "wal_frame")
 		args = append(args, stateDeltaSummary(frame.Delta)...)
+		if frame.Delta.Edges != nil {
+			args = append(args, "graph_revision", frame.GraphRevision)
+		}
 	}
 	if outcome == "failed" {
 		s.log.Error("palace journal", append(args, "effect", "the write is not durable; the engine is reloaded from disk")...)
 		return
 	}
-	s.log.Info("palace journal", args...)
+	// Each operation writes its own INFO receipt; the per-append line is detail.
+	s.log.Debug("palace journal", args...)
 }
 
 // stateDeltaSummary names what a state frame carries, without its text.
@@ -34,10 +38,17 @@ func stateDeltaSummary(d *stateDelta) []any {
 	runs, targets := make([]string, 0, len(d.Runs)), 0
 	for _, rd := range d.Runs {
 		runs = append(runs, rd.RunID)
+		if rd.Whole { // a new run's frame carries every target inside Run
+			targets += len(rd.Run.Targets)
+		}
 		targets += len(rd.Targets) + len(rd.TargetsRemoved)
 	}
-	return []any{"vector_memory_ids", memories, "auto_embed_jobs", len(d.AutoEmbeds), "embed_receipts", len(d.Receipts),
+	out := []any{"vector_memory_ids", memories, "auto_embed_jobs", len(d.AutoEmbeds), "embed_receipts", len(d.Receipts),
 		"index_runs", runs, "index_targets_changed", targets}
+	if d.Edges != nil {
+		out = append(out, "edges_added", len(d.Edges.Added), "edge_keys_removed", len(d.Edges.Removed))
+	}
+	return out
 }
 
 // checkpointReceipt is one committed checkpoint: the trigger that asked for

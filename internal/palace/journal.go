@@ -38,7 +38,7 @@ type journalFrame struct {
 	// frame as the memory write (citation_edges_plan.go); nil leaves them.
 	CitationEdges *citationEdgeFrame
 	// Delta is a state frame's change (journal_state_frames.go): Action is
-	// embed, auto_embed or index_run. nil on save and delete frames.
+	// embed, auto_embed, index_run or graph. nil on save and delete frames.
 	Delta *stateDelta
 }
 

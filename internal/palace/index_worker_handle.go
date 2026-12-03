@@ -5,14 +5,22 @@ package palace
 
 import "errors"
 
+// loadRun returns the worker's own copy of the run. The copy is made after
+// the Store lock is released: the published run is never written
+// (engine_published.go), so copying its targets need not hold every other
+// Palace caller.
 func (s *IndexService) loadRun(database, runID string) (indexRun, error) {
 	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
 	engine, err := s.store.readExistingEngineLocked(database)
+	var run indexRun
+	ok := false
+	if err == nil {
+		run, ok = engine.IndexRuns[runID]
+	}
+	s.store.mu.Unlock()
 	if err != nil {
 		return indexRun{}, err
 	}
-	run, ok := engine.IndexRuns[runID]
 	if !ok {
 		return indexRun{}, errors.New("index run unavailable")
 	}

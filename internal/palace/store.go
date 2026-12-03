@@ -55,6 +55,7 @@ type Store struct {
 	reloadCause map[string]string
 	lockWatch   storeLockWatch  // long store-lock holds (store_lock_watch.go)
 	ckpt        checkpointState // size-triggered and Close checkpoints (journal_checkpoint_offlock.go)
+	draft       *engineCOW      // the in-flight commit's copy, logged when it publishes (engine_cow.go); guarded by mu
 }
 
 func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store, error) {
@@ -75,6 +76,7 @@ func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store,
 	}
 	s := &Store{dir: filepath.Clean(dir), defaultDB: defaultDB, catalog: map[string]*DatabaseMeta{}, engines: map[string]*snapshotData{},
 		generations: map[string]Generation{}, crosslinks: newCrosslinkState(), log: log, citeStop: make(chan struct{})}
+	s.removeStaleCheckpointTemps() // no checkpoint can exist before Open returns (store_open_stale_tmp.go)
 	if err := s.loadCatalog(filepath.Join(s.dir, "_gormlin-meta.gob")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("palace: decode catalog: %w", err)
 	}
