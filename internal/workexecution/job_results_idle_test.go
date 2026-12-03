@@ -1,0 +1,45 @@
+package workexecution
+
+import (
+	"fmt"
+	"log/slog"
+	"testing"
+)
+
+// Jeff's idle profile (2026-12-02 17:58-18:05 PT): 7970 retained jobs, about 19 results held final for the
+// operator (parent chat active) and 9 waiting on archived chats, and a recovery pass every ~63 s that read all of
+// them. Nothing those results wait for changes with time, so after the boot catch-up an idle executor must arm
+// no recovery timer and read no job.
+func TestIdleRecoveryArmsNoTimerForFinalHoldsAndArchivedParents(t *testing.T) {
+	r := newRecoveryRig(t)
+	retained := 0
+	add := func(prefix string, n, kind int) {
+		for i := 0; i < n; i++ {
+			r.write(fmt.Sprintf("%s-%03d", prefix, i), kind)
+			retained++
+		}
+	}
+	add("plain", 250, plainJob)
+	add("delivered", 50, deliveredJob)
+	add("final", 19, finalHeldJob)
+	add("archived", 9, archivedJob)
+
+	examined, listed, lookups := r.pass() // the boot catch-up
+	t.Logf("boot catch-up: retained=%d examined=%d listed_by_store_scans=%d transcript_lookups=%d", retained, examined, listed, lookups)
+	if examined != retained {
+		t.Errorf("boot catch-up examined %d of %d retained jobs, want every one once", examined, retained)
+	}
+	armed := !r.e.retry.next().IsZero()
+	passes, read := r.idleHour()
+	t.Logf("idle hour after boot: recovery timer armed=%v, passes=%d, jobs read=%d", armed, passes, read)
+	if armed || passes != 0 || read != 0 {
+		t.Errorf("an idle executor with only final holds and archived parents ran %d recovery passes reading %d jobs in an hour (timer armed after boot: %v); want none", passes, read, armed)
+	}
+	infos := r.logs.find("job result recovery idle")
+	for _, rec := range infos {
+		t.Logf("%s %q %v", rec.level, rec.msg, rec.attrs)
+	}
+	if len(infos) != 1 || infos[0].level != slog.LevelInfo || asInt(infos[0].attrs["final_held"]) != 19 || asInt(infos[0].attrs["archived_parent_waiting"]) != 9 {
+		t.Errorf("want one INFO 'job result recovery idle' with final_held=19 archived_parent_waiting=9, got %d lines", len(infos))
+	}
+}

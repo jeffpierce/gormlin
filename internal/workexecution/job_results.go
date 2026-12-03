@@ -106,7 +106,8 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 			if deliveryErr != nil && jobs.JobResultHoldIsFinal(delivery.ReasonCode) {
 				switch parentStatus.State {
 				case seam.JobResultParentActive:
-					held = true // keep lifecycle rechecks armed; this never retries delivery
+					// No retry: an active parent changes by an event, not by time. The Jobs held list,
+					// boot and the next recovery pass settle it once its parent has ended.
 					e.log.Warn("job result delivery held for review", "module", string(seam.ModuleConversation), "result_id", row.ResultID,
 						"job_id", row.Result.Source.JobID, "parent_conversation_id", row.Result.Parent.Conversation.ConversationID,
 						"parent_operation_id", row.Result.Parent.OperationID, "parent_work_origin_id", row.Result.Parent.ParentWorkOriginID,
@@ -138,8 +139,9 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 }
 
 // recoverJobResults re-examines every retained job result once: the catch-up for results owed across a
-// restart, and the retry of results that were held or whose parent could not be read. It then delivers what
-// it queued. The retry stays armed, at a growing backoff, only while a result is still held or unreadable.
+// restart, the delivery after an unarchive, and the retry of results that were held or whose parent could not
+// be read. It then delivers what it queued. The retry stays armed, at a growing backoff, only while a read
+// failed or a delivery is held; final holds and archived parents arm nothing, so an idle executor has no timer.
 func (e *Executor) recoverJobResults(ctx context.Context, revision uint64) {
 	if e.jobResults == nil {
 		return
@@ -164,22 +166,9 @@ func (e *Executor) recoverJobResults(ctx context.Context, revision uint64) {
 	}
 	e.notes.Recover(e.log, "job_recovery", "job result recovery recovered")
 	held := e.deliverJobResults(ctx, revision)
-	parentRechecks := 0
-	if checker, ok := e.jobResults.(interface {
-		PendingHeldJobResultParentChecks(context.Context) (int, error)
-	}); ok {
-		var checkErr error
-		parentRechecks, checkErr = checker.PendingHeldJobResultParentChecks(ctx)
-		if checkErr != nil {
-			e.notes.Fail(e.log, slog.LevelWarn, "job_parent_rechecks", boundedError(checkErr), "held job parent recheck failed", "effect", "held results remain unchanged and parent checks retry at backoff", "cause", boundedError(checkErr))
-			parentRechecks = 1
-		}
-	}
-	e.log.Debug("job result recovery pass", "queued", queued, "unreadable_parents", unreadable,
-		"held_parent_rechecks", parentRechecks, "held", held)
-	if unreadable > 0 || held || parentRechecks > 0 {
+	if unreadable > 0 || held {
 		delay := e.retry.arm(owed{recovery: true})
-		e.log.Debug("job result recovery retry armed", "retry_in", delay, "unreadable_parents", unreadable, "held", held)
+		e.log.Debug("job result recovery retry armed", "retry_in", delay, "unreadable_reads", unreadable, "held", held, "queued", queued)
 		return
 	}
 	e.retry.disarm(owed{recovery: true})

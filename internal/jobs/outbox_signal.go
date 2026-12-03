@@ -21,6 +21,8 @@ type resultObservers struct {
 	// overflow is set when a finished job's result found the bounded queue full: it is owed but only a scan of
 	// the retained jobs can queue it, which the next queued read does once a slot is free.
 	overflow atomic.Bool
+	// idle is set by a recovery pass that owed no retry: its INFO is logged once, on the transition.
+	idle atomic.Bool
 }
 
 type resultObserver struct {
@@ -248,15 +250,45 @@ func (s *Store) noteUnreadableOutboxRowLocked(id seam.OpaqueID, at time.Time) (s
 }
 
 // RecoverJobResults examines every retained command job once and queues each result its parent's transcript
-// does not hold. It is the catch-up for results owed across a restart (a result has no event while Gormlin is
-// closed) and the retry of results that were held or whose parent could not be read. It reports how many it
-// queued and how many parents could not be read for a reason other than no longer existing.
+// does not hold: the catch-up at boot, the delivery after an unarchive, and the retry. unreadable counts what time
+// may change: parent transcripts and final-hold parent statuses that failed to read. Only that, or a held
+// delivery, arms the executor's retry. A final hold whose parent is active and a result waiting on an archived
+// chat arm nothing (the operator settles the first in Jobs, an unarchive the second), so idle reads no job.
 func (s *Store) RecoverJobResults(ctx context.Context) (queued, unreadable int, err error) {
 	if _, err = s.SettleEndedHeldJobResults(ctx); err != nil {
 		return 0, 0, err
 	}
-	queued, unreadable, _, err = s.refillOutboxBounded(ctx, 0)
-	return queued, unreadable, err
+	var st refillStats
+	queued, unreadable, full, err := s.refillOutboxCounted(ctx, 0, &st)
+	if err != nil {
+		return queued, unreadable, err
+	}
+	if full {
+		s.queued.overflow.Store(true) // the queue filled first: a freed slot resumes the scan (queuedJobResults)
+	}
+	if reader, _ := s.resolutionDependencies(); reader != nil {
+		for _, parent := range st.finalParents {
+			if _, readErr := reader.ReadJobResultParentStatus(ctx, parent); readErr != nil {
+				if ctx.Err() != nil {
+					return queued, unreadable, ctx.Err()
+				}
+				unreadable++ // settling it when its parent ends needs this read; retried at backoff
+				s.log.Debug("held job result parent status unreadable", "module", "jobs", "parent_conversation_id", parent.Conversation.ConversationID,
+					"parent_operation_id", parent.OperationID, "cause", jobResultStatusCause(readErr), "effect", "retried at backoff")
+			}
+		}
+	}
+	if unreadable > 0 {
+		s.queued.idle.Store(false)
+		return queued, unreadable, nil
+	}
+	level := slog.LevelDebug // INFO once on the transition; a later idle pass (an unarchive) is detail
+	if !s.queued.idle.Swap(true) {
+		level = slog.LevelInfo
+	}
+	s.log.Log(ctx, level, "job result recovery idle", "module", "jobs", "final_held", len(st.finalParents), "archived_parent_waiting", st.archived,
+		"queued", queued, "retained", st.retained, "effect", "no recovery retry is armed: final holds wait for the operator in Jobs; archived-parent results are delivered when their chat comes back")
+	return queued, 0, nil
 }
 
 // parentGone reports whether a parent read failed because the conversation no longer exists in the active
