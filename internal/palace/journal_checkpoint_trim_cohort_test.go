@@ -108,16 +108,7 @@ func cohortFileBytes(t *testing.T, path string) []byte {
 	return raw
 }
 
-// checkpointLines is the checkpoint log lines, for a failure message.
-func checkpointLines(text string) string {
-	var out []string
-	for _, line := range strings.Split(text, "\n") {
-		if strings.Contains(line, "palace checkpoint") {
-			out = append(out, line)
-		}
-	}
-	return strings.Join(out, "\n")
-}
+// checkpointLines is in checkpoint_helpers_test.go.
 
 // TestCheckpointTrimProceedsWhenACarriedEmbedUnderAnotherModelReusesAPinnedCommand:
 // while a wal_size checkpoint encodes, an embed under other-embed reuses
