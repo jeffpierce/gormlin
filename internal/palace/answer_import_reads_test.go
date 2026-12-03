@@ -211,9 +211,10 @@ func TestAnswerImportWriteFailureEvictsAndPublishesNothing(t *testing.T) {
 	base := store.engines["main"]
 	memories, imports := len(base.Memories), len(base.BrowserImports)
 	store.mu.Unlock()
-	if err := os.Mkdir(filepath.Join(dir, "main.gob.tmp"), 0o700); err != nil { // the checkpoint cannot create its temp file
-		t.Fatal(err)
-	}
+	// The checkpoint's snapshot rename fails. A directory at the old fixed temp
+	// name (main.gob.tmp) no longer blocks anything: every checkpoint attempt
+	// writes a temp of its own (checkpointTempPath).
+	_, unblock := blockCheckpointRename(t)
 	_, err := store.ImportAnswer(ctx, "main", answerReadsInput("o1", "m1", "never saved"))
 	if err == nil || !strings.Contains(err.Error(), "answer storage write") {
 		t.Fatalf("err = %v, want a write failure", err)
@@ -230,9 +231,8 @@ func TestAnswerImportWriteFailureEvictsAndPublishesNothing(t *testing.T) {
 	if !evicted {
 		t.Fatal("a failed write did not evict the cache")
 	}
-	if err := os.Remove(filepath.Join(dir, "main.gob.tmp")); err != nil {
-		t.Fatal(err)
-	}
+	unblock()
+	requireNoCheckpointTemps(t, dir)
 	if _, err := store.ImportAnswer(ctx, "main", answerReadsInput("o1", "m1", "never saved")); err != nil {
 		t.Fatalf("the import after the failure: %v", err)
 	}
