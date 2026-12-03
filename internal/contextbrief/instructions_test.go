@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestSummaryInstructionsHeadingsAndDelegator(t *testing.T) {
+func TestSummaryInstructionsHeadings(t *testing.T) {
 	for name, instruction := range map[string]string{"summary": SummaryInstruction, "compact": CompactSummaryInstruction} {
 		t.Run(name, func(t *testing.T) {
 			pos := 0
@@ -17,13 +17,13 @@ func TestSummaryInstructionsHeadingsAndDelegator(t *testing.T) {
 				}
 				pos += i + len(needle)
 			}
-			if !strings.Contains(instruction, "delegator") {
-				t.Fatal("missing delegator attribution")
+			if strings.Contains(strings.ToLower(instruction), "delegator") {
+				t.Fatal("instruction names a delegator author that no longer exists")
 			}
 		})
 	}
-	if !strings.Contains(HandoffInstruction, "delegator") {
-		t.Fatal("handoff missing delegator attribution")
+	if strings.Contains(strings.ToLower(HandoffInstruction), "delegator") {
+		t.Fatal("handoff names a delegator author that no longer exists")
 	}
 	if n := len(CompactSummaryInstruction); n > 1536 {
 		t.Fatalf("compact instruction is %d bytes, limit 1536", n)

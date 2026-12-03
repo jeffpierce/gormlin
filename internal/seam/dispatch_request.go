@@ -13,16 +13,6 @@ type DispatchRequest struct {
 	// does not cover, sized to fit. A native adapter sends exactly that on a
 	// new thread. A resumed thread already holds its history and sends neither.
 	NativeThreadSeedPrepared bool `json:",omitempty"`
-	// DelegatingParentStandingAgentID is the host-authenticated standing-agent
-	// id of the parent that delegated this conversation as a worker (the
-	// admitted child's ChildAdmission.Source.StandingAgentID). Empty means the
-	// conversation is not a delegated worker, or the parent is unknown; absent
-	// in older serialized data, which reads as empty. Filled by the message
-	// authority when it builds the request (message/dispatch.go); read by
-	// context planning so the compaction summarizer can quote the parent's
-	// brief and steers as the user's words (author "delegator"). It is
-	// identity only: adapters and tools must not derive authority from it.
-	DelegatingParentStandingAgentID OpaqueID `json:",omitempty"`
 	// Purpose suppresses executable tools for context preparation requests.
 	Purpose string
 	// ContextSummaryRetry marks the single bounded retry after a summary

@@ -120,10 +120,9 @@ func startedSourcePlan(t *testing.T, items []seam.InboxItem, links []seam.Workin
 		{Sequence: 1, Role: seam.WorkingTurnAssistant, Content: seam.TextContent("tool round")},
 		{Sequence: 2, Role: seam.WorkingTurnUser, Content: seam.TextContent("later steer")}}}
 	plan, err := contextplan.Prepare(seam.DispatchRequest{
-		Command:                         seam.SendCommand{Envelope: seam.Envelope{OperationID: "op-now"}, InboxBatch: items, Input: input},
-		History:                         seam.Transcript{Conversation: seam.Conversation{Generation: 1}, Entries: []seam.TranscriptEntry{committed}},
-		WorkingTurns:                    live,
-		DelegatingParentStandingAgentID: inboxStartParent,
+		Command:      seam.SendCommand{Envelope: seam.Envelope{OperationID: "op-now"}, InboxBatch: items, Input: input},
+		History:      seam.Transcript{Conversation: seam.Conversation{Generation: 1}, Entries: []seam.TranscriptEntry{committed}},
+		WorkingTurns: live,
 	}, nil, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +170,7 @@ func TestInboxStartedMixedBatchSourceDoesNotNeedSequenceZeroLinks(t *testing.T) 
 	}
 	// digest, then label + text for the steer, text for the operator, label +
 	// text for the job and each child result.
-	want := []string{contextplan.AuthorUnknown, contextplan.AuthorDelegator, contextplan.AuthorDelegator, contextplan.AuthorOperator,
+	want := []string{contextplan.AuthorUnknown, "inbox:agent", "inbox:agent", contextplan.AuthorOperator,
 		"inbox:job", "inbox:job", "inbox:agent", "inbox:agent", "inbox:agent", "inbox:agent"}
 	got := committed.TurnData[0].Quoted
 	if len(got) != len(want) {
