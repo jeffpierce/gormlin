@@ -38,6 +38,8 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // GraphExpandResult is the detached output of one expansion, with the seam-safe
@@ -59,6 +61,7 @@ type GraphExpandResult struct {
 	// SimilarityState is "ready" or why derived similar edges were absent.
 	ClassCounts       map[string]int
 	SimilarityState   string
+	SimilarityBuild   *seam.PalaceSimilarityDegradation
 	SkippedArchived   int
 	SeedNodes         []NodeRef
 	Database          string
@@ -121,7 +124,7 @@ func (svc *GraphContextService) Expand(ctx context.Context, database string, see
 	return GraphExpandResult{
 		Walk: walk, Policy: policy, Decisions: policy.Decisions(),
 		Receipts: receipts, ReceiptCauses: causes, LiftRefused: refused, SeedNodes: seeds,
-		ClassCounts: classCounts, SimilarityState: derived.state, SkippedArchived: skippedArchived,
+		ClassCounts: classCounts, SimilarityState: derived.state, SimilarityBuild: derived.build, SkippedArchived: skippedArchived,
 		Database: database, GenerationDigest: generation.Digest,
 		GenerationSeq: generation.Sequence, GenerationGraphRv: generation.GraphRevision,
 	}, nil

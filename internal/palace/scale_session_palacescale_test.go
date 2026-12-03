@@ -34,6 +34,8 @@ type scaleSession struct {
 	surf      *scaleSurfaces
 	watch     *scaleWatch
 	workspace string
+	emb       *scaleEmbedder
+	log       *slog.Logger
 }
 
 func scaleLogger(out io.Writer, watch *scaleWatch) *slog.Logger {
@@ -49,35 +51,60 @@ func openScaleSession(cfg scaleConfig, emb *scaleEmbedder, seed scaleSeed, name 
 // (NewIndexServiceDeferred, window_normal_start.go): automatic embedding is
 // attached but the boot recovery scan, which loads every database, has not run.
 func openScaleSessionWith(cfg scaleConfig, emb *scaleEmbedder, seed scaleSeed, name string, logOut io.Writer, deferBoot bool) (*scaleSession, error) {
-	ctx := context.Background()
 	dir, err := copyScaleSeed(seed.Dir, cfg.workRoot, name, true)
 	if err != nil {
 		return nil, err
 	}
 	watch := &scaleWatch{}
-	log := scaleLogger(logOut, watch)
-	store, err := palace.Open(ctx, dir, scalePersonal, log)
-	if err != nil {
+	s := &scaleSession{dir: dir, watch: watch, emb: emb, log: scaleLogger(logOut, watch)}
+	if err := s.open(deferBoot); err != nil {
 		return nil, err
 	}
-	store.ConfigureEmbedding(emb.config())
+	s.waitIdle(cfg.waitTimeout)
+	return s, nil
+}
+
+// open opens the Store on s.dir and composes every service over it.
+func (s *scaleSession) open(deferBoot bool) error {
+	ctx := context.Background()
+	store, err := palace.Open(ctx, s.dir, scalePersonal, s.log)
+	if err != nil {
+		return err
+	}
+	store.ConfigureEmbedding(s.emb.config())
 	newIndex := palace.NewIndexService
 	if deferBoot {
 		newIndex = palace.NewIndexServiceDeferred
 	}
 	index := newIndex(ctx, store)
-	authority := palace.NewAuthorityProjection(store, log)
-	recall := palace.NewRecallService(store, palace.NewStoreRecallEmbedder(store), authority, authority, log)
-	boot := palace.NewBootstrapService(store, store, log)
-	turn := palacecontext.New(boot, palacecontext.NewStoreWhiff(store, recall, log), log)
-	surf := composeScaleSurfaces(store, authority, log)
-	workspace := filepath.Join(dir, "workspace") // no .palace.toon: the agent profile routes the turn
+	authority := palace.NewAuthorityProjection(store, s.log)
+	recall := palace.NewRecallService(store, palace.NewStoreRecallEmbedder(store), authority, authority, s.log)
+	boot := palace.NewBootstrapService(store, store, s.log)
+	turn := palacecontext.New(boot, palacecontext.NewStoreWhiff(store, recall, s.log), s.log)
+	surf := composeScaleSurfaces(store, authority, s.log)
+	workspace := filepath.Join(s.dir, "workspace") // no .palace.toon: the agent profile routes the turn
 	if err := os.MkdirAll(workspace, 0o755); err != nil {
-		return nil, errors.Join(err, index.Close(), store.Close())
+		return errors.Join(err, index.Close(), store.Close())
 	}
-	s := &scaleSession{dir: dir, store: store, index: index, recall: recall, boot: boot, turn: turn, surf: surf, watch: watch, workspace: workspace}
+	s.store, s.index, s.recall, s.boot, s.turn, s.surf, s.workspace = store, index, recall, boot, turn, surf, workspace
+	return nil
+}
+
+// reopen is an app restart on the same files: Close (which saves the
+// similarity projection), then open and compose again. It returns how long
+// Close took.
+func (s *scaleSession) reopen(cfg scaleConfig) (float64, error) {
+	started := time.Now()
+	err := errors.Join(s.index.Close(), s.store.Close())
+	closeMS := msSince(started)
+	if err != nil {
+		return closeMS, err
+	}
+	if err := s.open(false); err != nil {
+		return closeMS, err
+	}
 	s.waitIdle(cfg.waitTimeout)
-	return s, nil
+	return closeMS, nil
 }
 
 func (s *scaleSession) close() error {

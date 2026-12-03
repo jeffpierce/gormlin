@@ -120,6 +120,8 @@ type PalaceGraphContextReply struct {
 	EdgeClassCounts        map[string]int `json:"edge_class_counts"`
 	SimilarityState        string         `json:"similarity_state"`
 	SimilarityPendingSeeds []int64        `json:"similarity_pending_seeds,omitempty"`
+	// SimilarityBuild: see PalaceGraphPage.SimilarityBuild.
+	SimilarityBuild *PalaceSimilarityDegradation `json:"similarity_build,omitempty"`
 	// SkippedArchived counts edges left out because their far end is archived
 	// and the walk was scoped to active memories (recall archive=active).
 	SkippedArchived int `json:"skipped_archived,omitempty"`
@@ -219,6 +221,8 @@ type PalaceGraphExpandReply struct {
 	// SimilarityState is "ready" or the cause derived edges were absent.
 	EdgeClassCounts map[string]int `json:"edge_class_counts"`
 	SimilarityState string         `json:"similarity_state"`
+	// SimilarityBuild: see PalaceGraphPage.SimilarityBuild.
+	SimilarityBuild *PalaceSimilarityDegradation `json:"similarity_build,omitempty"`
 	// SkippedArchived counts stored rows left out of the walk because an end is
 	// archived and the intent is current.
 	SkippedArchived int `json:"skipped_archived,omitempty"`

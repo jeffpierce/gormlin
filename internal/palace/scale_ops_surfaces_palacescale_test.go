@@ -49,7 +49,7 @@ var scaleOpPrepare = map[string]func(r *scaleRun, rep int) error{}
 
 // scaleOpMaxReps caps an op's reps below GORMLIN_PALACE_SCALE_REPS.
 // The two cold ops are one all-pairs build each (minutes at 30000).
-var scaleOpMaxReps = map[string]int{"similarity_cold": 3, "graph_query_cold": 1}
+var scaleOpMaxReps = map[string]int{"similarity_cold": 3, "graph_query_cold": 3, "similarity_restart": 3}
 
 const scaleRelation = "relates_to"
 

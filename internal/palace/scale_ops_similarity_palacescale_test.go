@@ -5,13 +5,19 @@ package palace_test
 // scale_ops_similarity: one session per N in which the similarity state gets
 // built, as it does in the app the first time anyone reads similarity
 // neighbors or the graph (palace_graph query/context/expand all read derived
-// "similar" edges, similarity_derived_edges.go). similarity_cold times that
-// first build (Discard, then the app's read); graph_query_cold times the
-// same build reached from a graph read (similarity_derived_edges.go derivedAt
-// -> rebuildHeld) after an untimed Discard; the reads after it run on the
-// built state; the two writes then time the write hook's catch-up
-// (similarity_write_hook.go -> similarityIncremental) until the state is
-// current at the Store's Generation again. Reads go before writes.
+// "similar" edges, similarity_derived_edges.go). similarity_cold times the
+// first read of a session (Discard, which also drops the saved copy, then the
+// app's read): since gormlin_bugs:580 the build runs in the background
+// (similarity_async.go), so the sample is the read's own latency, and the
+// extras say what it answered (answered_ready, degraded), when the background
+// build made the state ready (ready_ms from the read) and how long the build
+// took (full_rebuild_ms). graph_query_cold is the same reached from a graph
+// read after an untimed Discard. similarity_restart is an app restart on the
+// same files (Close saves the projection; open; the first read adopts the
+// saved copy). The reads after it run on the built state; the two writes then
+// time the write hook's catch-up (similarity_write_hook.go ->
+// similarity_maintain.go) until the state is current at the Store's
+// Generation again. Reads go before writes.
 
 import (
 	"context"
@@ -24,8 +30,9 @@ import (
 )
 
 var scaleWarmOps = []scaleOp{
-	{"similarity_cold", "first similarity read of a session: the app's stamped neighbors read on nothing built, retried current, full all-pairs build", scaleSimilarityCold},
-	{"graph_query_cold", "first graph read of a session: Store.QueryGraph on nothing built runs the full similarity build itself", scaleGraphQueryCold},
+	{"similarity_cold", "first similarity read of a session (nothing built, no saved copy): the read's latency; the build runs in the background (ready_ms, full_rebuild_ms)", scaleSimilarityCold},
+	{"graph_query_cold", "first graph read of a session (nothing built, no saved copy): Store.QueryGraph's latency; the build runs in the background (ready_ms, full_rebuild_ms)", scaleGraphQueryCold},
+	{"similarity_restart", "first similarity read after an app restart (Close saved the projection, open on the same files): adopts the saved copy", scaleSimilarityRestart},
 	{"similarity_neighbors", "similarity neighbors read (stamped, the tool default) on the built state", scaleSimilarityNeighbors},
 	{"graph_query", "Store.QueryGraph both directions: stored rows plus derived similar edges", scaleGraphQuery},
 	{"graph_context", "GraphContextService.GraphContext depth 2 summary, derived similar edges included", scaleGraphContext},
@@ -61,8 +68,10 @@ func runScaleWarmGroup(cfg scaleConfig, emb *scaleEmbedder, seed scaleSeed, logF
 			if _, err := sess.surf.similarityNeighbors(context.Background(), seam.PalaceSimilarityNeighborsRequest{Database: scaleDB,
 				MemoryID: 3, Limit: 10, Freshness: seam.PalaceSimilarityFreshnessCurrent}); err != nil {
 				scalef("  warm group N=%d: warm-up read failed: %v", seed.N, err)
+			} else if !sess.surf.similarityCurrent(scaleDB, cfg.waitTimeout) {
+				scalef("  warm group N=%d: the state did not become ready before %s", seed.N, op.name)
 			} else if ms := msSince(started); ms > 1000 {
-				scalef("  warm group N=%d: warm-up read before %s took %.0f ms", seed.N, op.name, ms)
+				scalef("  warm group N=%d: warm-up read and build before %s took %.0f ms", seed.N, op.name, ms)
 			}
 		}
 		out = append(out, measureScaleOp(cfg, sess, seed.N, op, res, stamp))
@@ -77,16 +86,54 @@ func (r *scaleRun) neighbors(id int64, freshness seam.PalaceSimilarityFreshness)
 
 func scaleSimilarityCold(r *scaleRun, rep int) (float64, map[string]float64, error) {
 	r.sess.surf.similarity.Discard(scaleDB)
-	mark := r.sess.watch.mark()
+	mark, started := r.sess.watch.mark(), time.Now()
 	reply, err := r.neighbors(scaleTarget(r.n, rep, 1201), seam.PalaceSimilarityFreshnessStamped)
-	extra := map[string]float64{"neighbors": float64(len(reply.Records))}
-	r.hookExtra(mark, extra)
-	if err == nil && reply.State != "ready" {
-		err = fmt.Errorf("similarity state %q after the first read", reply.State)
+	readMS := msSince(started)
+	extra := map[string]float64{"neighbors": float64(len(reply.Records)), "answered_ready": scaleBool(reply.State == "ready"),
+		"degraded": scaleBool(reply.Degradation != nil)}
+	if err != nil {
+		return readMS, extra, err
 	}
-	return 0, extra, err
+	return readMS, extra, r.untilReady(mark, started, extra)
 }
 
+// untilReady waits for the background build to make the state current and
+// records ready_ms (from the read) plus the similarity receipts.
+func (r *scaleRun) untilReady(mark int, started time.Time, extra map[string]float64) error {
+	deadline := time.Now().Add(10 * time.Minute)
+	for !r.sess.surf.similarityCurrent(scaleDB, 50*time.Millisecond) {
+		if time.Now().After(deadline) {
+			return errors.New("the background build never made the similarity state current")
+		}
+		time.Sleep(20 * time.Millisecond) // empty while the build runs
+	}
+	extra["ready_ms"] = msSince(started)
+	r.hookExtra(mark, extra)
+	return nil
+}
+
+// scaleSimilarityRestart restarts the app on the session's files (untimed
+// Close and open; close_ms is the Close, which saves the projection) and
+// times the first similarity read after it.
+func scaleSimilarityRestart(r *scaleRun, rep int) (float64, map[string]float64, error) {
+	closeMS, err := r.sess.reopen(r.cfg)
+	if err != nil {
+		return 0, nil, err
+	}
+	mark, started := r.sess.watch.mark(), time.Now()
+	reply, err := r.neighbors(scaleTarget(r.n, rep, 1409), seam.PalaceSimilarityFreshnessStamped)
+	readMS := msSince(started)
+	extra := map[string]float64{"close_ms": closeMS, "neighbors": float64(len(reply.Records)),
+		"answered_ready": scaleBool(reply.State == "ready"), "degraded": scaleBool(reply.Degradation != nil)}
+	for _, ev := range r.sess.watch.since(mark, scaleMsgSim, "saved_exact") {
+		extra["saved_exact"]++
+		extra["load_ms"] = ev.ms
+	}
+	if err == nil {
+		err = r.untilReady(mark, started, extra)
+	}
+	return readMS, extra, err
+}
 func scaleSimilarityNeighbors(r *scaleRun, rep int) (float64, map[string]float64, error) {
 	reply, err := r.neighbors(scaleTarget(r.n, rep, 1601), seam.PalaceSimilarityFreshnessStamped)
 	return 0, map[string]float64{"neighbors": float64(len(reply.Records))}, err
@@ -102,10 +149,13 @@ func scaleGraphQuery(r *scaleRun, rep int) (float64, map[string]float64, error) 
 // scaleGraphQueryCold is scaleGraphQuery plus the similarity receipts it
 // caused: a full_rebuilds count of 1 is the observed build.
 func scaleGraphQueryCold(r *scaleRun, rep int) (float64, map[string]float64, error) {
-	mark := r.sess.watch.mark()
-	ms, extra, err := scaleGraphQuery(r, rep)
-	r.hookExtra(mark, extra)
-	return ms, extra, err
+	mark, started := r.sess.watch.mark(), time.Now()
+	_, extra, err := scaleGraphQuery(r, rep)
+	readMS := msSince(started)
+	if err != nil {
+		return readMS, extra, err
+	}
+	return readMS, extra, r.untilReady(mark, started, extra)
 }
 
 func scaleGraphContext(r *scaleRun, rep int) (float64, map[string]float64, error) {

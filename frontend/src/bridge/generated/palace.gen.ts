@@ -275,6 +275,7 @@ export interface PalaceGraphPage {
   readonly observed_at: string;
   readonly derived_edges: readonly PalaceGraphEdge[];
   readonly derived_state: string;
+  readonly similarity_build?: PalaceSimilarityDegradation;
   readonly intent: string;
   readonly skipped_archived?: number;
 }
@@ -640,6 +641,18 @@ export interface PalaceSimilarityCoverageUnavailable {
   readonly cause: string;
 }
 
+export interface PalaceSimilarityDegradation {
+  readonly mode: string;
+  readonly cause: string;
+  readonly phase: string;
+  readonly operation_id: string;
+  readonly rows_done: number;
+  readonly rows_total: number;
+  readonly percent: number;
+  readonly elapsed_ms: number;
+  readonly answer: string;
+}
+
 export type PalaceSimilarityFreshness = 'current' | 'stamped';
 
 export interface PalaceSimilarityGeneration {
@@ -671,6 +684,7 @@ export interface PalaceSimilarityNeighborsReply {
   readonly cause?: string;
   readonly embedding_state?: string;
   readonly embedding_cause?: string;
+  readonly degradation?: PalaceSimilarityDegradation;
 }
 
 export interface PalaceSimilarityNeighborsRequest {
@@ -715,6 +729,7 @@ export interface PalaceSimilarityStatsReply {
   readonly entries: number;
   readonly approx_bytes: number;
   readonly rebuild_millis: number;
+  readonly degradation?: PalaceSimilarityDegradation;
 }
 
 export interface PalaceSimilarityStatsRequest {

@@ -69,6 +69,10 @@ var projectionRefusalByCause = map[string]seam.RefusalCause{
 	// load, so the refusal must not read as "the thing is not there".
 	CauseProjectionUnavailable:       seam.RefusalDependencyUnavailable,
 	"bootstrap_profiles_unavailable": seam.RefusalDependencyUnavailable,
+	// A similarity build that failed with an untyped error (similarityErrorCause):
+	// the same failed rebuild projection_unavailable names, under the token its
+	// retained failure and every later read report.
+	"similarity_unavailable": seam.RefusalDependencyUnavailable,
 
 	// generation-stale: "The caller's generation or revision is behind the host's."
 	// Exactly the two seam states that mean the derived answer describes bytes that
