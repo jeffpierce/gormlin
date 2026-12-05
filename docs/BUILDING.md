@@ -130,7 +130,7 @@ side wrote. No patch tags are made; the next tag is `v1.0.0`.
 
 ## Source and profile notes
 
-The Go module declares Go 1.26.10 (the 1.26.10 patch release carries the eMudhra fix, CVE-2026-111943); with the default `GOTOOLCHAIN=auto`, an older 1.26 `go` downloads and switches to it. Windows and macOS builds run `npm ci` and
+The Go module declares Go 1.26.11 (the 1.26.11 patch release carries 12 security fixes, among them CVE-2026-97054 in net/http and CVE-2026-97033 through CVE-2026-97043 in cgo and the linker; 1.26.10 carried the eMudhra fix, CVE-2026-111943); with the default `GOTOOLCHAIN=auto`, an older 1.26 `go` downloads and switches to it. Windows and macOS builds run `npm ci` and
 `npm run build` for the frontend as part of their scripts; the Linux script does
 the same in a disposable source snapshot. Network access is needed when the
 pinned CEF files or npm dependencies are not already available.

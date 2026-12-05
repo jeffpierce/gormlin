@@ -22,7 +22,7 @@ Every platform needs Go 1.26.x, Node.js with npm, and a C toolchain. The build s
 | macOS | An Apple Silicon (arm64) Mac, macOS 13.0 or newer, Go, Node.js/npm, and the Apple command-line tools. The script checks for `go npm node curl tar shasum ditto plutil rsync sips iconutil codesign` and stops at the first one missing. |
 | Linux | x86-64 only. Go 1.26.x, Node.js/npm, `gcc`, `g++`, `pkg-config`, `curl`, `tar`, `sha1sum`, `sha256sum`, and the X11, Xext and GLib development packages |
 
-The Go module asks for Go 1.26.10. With the default `GOTOOLCHAIN=auto`, an older 1.26 `go` downloads and switches to it.
+The Go module asks for Go 1.26.11. With the default `GOTOOLCHAIN=auto`, an older 1.26 `go` downloads and switches to it.
 
 ## Windows
 
