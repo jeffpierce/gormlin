@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/layoutfile"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -62,9 +63,14 @@ type memory struct {
 	closes                map[string]struct{}
 	palace                map[string]*answerPalaceRow // key: principal|answer
 	forwards              []AnswerForwardLink
-	// reportedEvictions holds the closed-tab IDs the QueueSession backstop has
-	// already named, so a caller that keeps resending them is not re-paged.
-	reportedEvictions map[string]struct{}
+	// reportedEvictions holds the closes the QueueSession count backstop has
+	// already named (keyed by the whole close, with multiplicity, since closed
+	// entries may share a tab ID), so a caller that keeps resending them is not
+	// re-paged. It holds only the current drops.
+	reportedEvictions receiptLedger
+	// notSaved holds the tabs the size guard has already named as left out of
+	// the saved image; it holds only the current omissions.
+	notSaved receiptLedger
 }
 
 func NewStore(l *homes.Homes, p Palace) *Store {
@@ -184,19 +190,13 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 	// named once, not on every later save that repeats it.
 	closed, dropped := GuardClosedTabs(snapshot.Closed)
 	m.closed = append([]seam.BrowserTab(nil), closed...)
-	var newlyDropped []seam.BrowserTab
-	if len(dropped) == 0 {
-		m.reportedEvictions = nil
+	droppedKeys := make([]string, len(dropped))
+	for i, tab := range dropped {
+		droppedKeys[i] = closedTabKey(tab)
 	}
-	for _, tab := range dropped {
-		if _, seen := m.reportedEvictions[tab.ID]; seen {
-			continue
-		}
-		if m.reportedEvictions == nil {
-			m.reportedEvictions = map[string]struct{}{}
-		}
-		m.reportedEvictions[tab.ID] = struct{}{}
-		newlyDropped = append(newlyDropped, tab)
+	var newlyDropped []seam.BrowserTab
+	for _, i := range m.reportedEvictions.note(droppedKeys) {
+		newlyDropped = append(newlyDropped, dropped[i])
 	}
 	m.activeID = snapshot.ActiveID
 	for _, id := range snapshot.ClosedAnswers {
@@ -211,6 +211,7 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 	m.latestSessionRevision++
 	revision := m.latestSessionRevision
 	var err error
+	var omitted []sessionOmission
 	if s.tabs == nil {
 		err = s.tabPersistenceErr
 		if err == nil {
@@ -220,13 +221,16 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 	} else {
 		// Keep revision allocation and enqueue order under m.mu. Enqueue only
 		// updates bounded persister state; file IO belongs to its worker.
-		s.tabs.queueSession(revision, sessionToLayout(m.tabs, m.activeID, m.closed, m.answers, m.closes))
+		var image layoutfile.Layout
+		image, omitted = m.sessionImageLocked()
+		s.tabs.queueSession(revision, image)
 	}
 	tabCount, answerCount, persistenceAvailable := len(m.tabs), len(m.answers), s.tabs != nil
 	m.mu.Unlock()
 	for _, tab := range newlyDropped {
 		LogClosedTabEvicted(slog.Default(), ClosedTabEvictedAtQueue, tab)
 	}
+	logSessionOmissions(omitted)
 	slog.Default().Debug("browser library session queued", "module", "browser", "revision", revision,
 		"tabs", tabCount, "answers", answerCount, "persistence_available", persistenceAvailable)
 	return revision, err

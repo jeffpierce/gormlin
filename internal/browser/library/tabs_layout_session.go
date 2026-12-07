@@ -1,6 +1,7 @@
 package library
 
 import (
+	"log/slog"
 	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/layoutfile"
@@ -36,10 +37,18 @@ func tabsFromLayout(in []layoutfile.Tab) []seam.BrowserTab {
 	return out
 }
 
+// sessionToLayout builds the saved image. closed is already within the
+// runaway count guard (QueueSession and load apply it with receipts). The size
+// guard (guardSessionBytes) is applied here, to the image only: what it leaves
+// out stays in Store memory and is returned, for the caller to name.
 func sessionToLayout(tabs []seam.BrowserTab, activeID string, closed []seam.BrowserTab,
-	answers []seam.BrowserAnswerReference, closes map[string]struct{}) layoutfile.Layout {
-	// closed is already within the runaway guard (QueueSession and load apply
-	// it with receipts); nothing is cut here.
+	answers []seam.BrowserAnswerReference, closes map[string]struct{}) (layoutfile.Layout, []sessionOmission) {
+	tabs, closed, omitted := guardSessionBytes(tabs, activeID, closed)
+	for _, o := range omitted {
+		if o.list == SessionListOpen && o.tab.ID == activeID {
+			activeID = "" // only when its own entry is larger than the whole guard
+		}
+	}
 	l := layoutfile.Layout{ActiveTabID: activeID, Tabs: tabsToLayout(tabs), ClosedTabs: closedToLayout(closed)}
 	for _, a := range answers {
 		l.Answers = append(l.Answers, layoutfile.Answer{ID: a.ID, TabID: a.TabID, ConversationID: a.ConversationID,
@@ -50,7 +59,29 @@ func sessionToLayout(tabs []seam.BrowserTab, activeID string, closed []seam.Brow
 		l.ClosedAnswers = append(l.ClosedAnswers, id)
 	}
 	sort.Strings(l.ClosedAnswers)
-	return l
+	return l, omitted
+}
+
+// sessionImageLocked is the saved image of Store memory plus the omissions
+// not named before; the caller logs those after releasing m.mu. Caller holds
+// m.mu.
+func (m *memory) sessionImageLocked() (layoutfile.Layout, []sessionOmission) {
+	l, omitted := sessionToLayout(m.tabs, m.activeID, m.closed, m.answers, m.closes)
+	keys := make([]string, len(omitted))
+	for i, o := range omitted {
+		keys[i] = o.key()
+	}
+	var fresh []sessionOmission
+	for _, i := range m.notSaved.note(keys) {
+		fresh = append(fresh, omitted[i])
+	}
+	return l, fresh
+}
+
+func logSessionOmissions(omitted []sessionOmission) {
+	for _, o := range omitted {
+		LogSessionTabNotSaved(slog.Default(), o.list, o.tab, o.entryBytes)
+	}
 }
 
 func cloneSessionLayout(l layoutfile.Layout) layoutfile.Layout {

@@ -1,6 +1,10 @@
 package library
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/jeffpierce/gormlin/internal/layoutfile"
+)
 
 func (s *Store) tabRootAvailable() bool {
 	return s != nil && s.homes != nil && s.homes.Files != nil && s.homes.Files.Root() != ""
@@ -64,12 +68,15 @@ func (s *Store) retryTabPersister() (*tabPersister, error) {
 	p.enabled = s.tabPersistenceEnabled
 	start := p.enabled
 	p.workerStarted = start
+	var omitted []sessionOmission
 	if s.mem.latestSessionRevision > 0 {
-		p.queueSession(s.mem.latestSessionRevision,
-			sessionToLayout(s.mem.tabs, s.mem.activeID, s.mem.closed, s.mem.answers, s.mem.closes))
+		var image layoutfile.Layout
+		image, omitted = s.mem.sessionImageLocked()
+		p.queueSession(s.mem.latestSessionRevision, image)
 	}
 	s.tabChangedLocked()
 	s.mem.mu.Unlock()
+	logSessionOmissions(omitted)
 	if start {
 		go p.writeLoop()
 	}
