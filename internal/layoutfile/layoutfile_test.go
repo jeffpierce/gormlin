@@ -65,6 +65,19 @@ func TestClosedTabGuardRefusesWriteNotRead(t *testing.T) {
 	if err != nil || !found || got.Width != 900 || len(got.Tabs) != 1 || len(got.ClosedTabs) != MaxClosedTabs+1 {
 		t.Fatalf("read past the guard: found=%t err=%v width=%d tabs=%d closed=%d", found, err, got.Width, len(got.Tabs), len(got.ClosedTabs))
 	}
+	// A geometry-only write leaves the list as it is on disk (the browser's
+	// repair save trims it), so it isn't refused by the guard.
+	if err := f.Update(func(l *Layout) { l.Width, l.Height = 1200, 800 }); err != nil {
+		t.Fatalf("geometry write while the closed list is past the guard: %v", err)
+	}
+	got, _, err = f.Read()
+	if err != nil || got.Width != 1200 || len(got.ClosedTabs) != MaxClosedTabs+1 || len(got.Tabs) != 1 {
+		t.Fatalf("after geometry write: err=%v width=%d closed=%d tabs=%d", err, got.Width, len(got.ClosedTabs), len(got.Tabs))
+	}
+	// Replacing the list past the guard is still refused.
+	if err := f.Update(func(l *Layout) { l.ClosedTabs = append([]ClosedTab(nil), l.ClosedTabs...) }); err == nil {
+		t.Fatal("a writer that sets the list past the guard must be refused")
+	}
 }
 
 // closed_at and close_cause are written when known and left out when not, so

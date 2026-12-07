@@ -33,3 +33,27 @@ func TestEntryBytesBoundsTheIndentedEntry(t *testing.T) {
 		}
 	}
 }
+
+// The whole-file bound: a layout at the widest geometry, with every list
+// present, never serializes past sessionHeaderBound plus the active ID plus
+// the entry bounds, so an image within sessionBudget always fits the file.
+func TestSessionBudgetBoundsTheWholeFile(t *testing.T) {
+	at := time.Date(2026, 12, 7, 1, 2, 3, 456789, time.FixedZone("x", -7*3600))
+	for _, s := range []string{"", "<&>\"\\", "id", strings.Repeat("\u2028", 20), "\xff"} {
+		tab := seam.BrowserTab{ID: s, URL: s, Title: s, Pinned: true, RestoreBasis: "last_get", ClosedAt: at, CloseCause: s}
+		ans := seam.BrowserAnswerReference{ID: s, TabID: s, ConversationID: s, RequestID: s, OperationID: s, ObservedURL: s,
+			State: s, CreatedAt: at, UpdatedAt: at}
+		l, _ := sessionToLayout([]seam.BrowserTab{tab, tab}, s, []seam.BrowserTab{tab, tab},
+			[]seam.BrowserAnswerReference{ans, ans}, map[string]struct{}{s: {}, s + "x": {}})
+		l.Version, l.X, l.Y, l.Width, l.Height, l.Maximized = 1, -2147483648, -2147483648, -2147483648, -2147483648, true
+		data, err := json.MarshalIndent(l, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		bound := sessionHeaderBound + jsonStringBound(s) + 4*entryBytes(tab) + 2*answerEntryBytes(ans) +
+			jsonStringBound(s) + jsonStringBound(s+"x") + 2*closeEntryOverhead
+		if len(data) > bound {
+			t.Fatalf("%q: file is %d bytes, bound %d", s, len(data), bound)
+		}
+	}
+}

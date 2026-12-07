@@ -43,22 +43,21 @@ func tabsFromLayout(in []layoutfile.Tab) []seam.BrowserTab {
 // out stays in Store memory and is returned, for the caller to name.
 func sessionToLayout(tabs []seam.BrowserTab, activeID string, closed []seam.BrowserTab,
 	answers []seam.BrowserAnswerReference, closes map[string]struct{}) (layoutfile.Layout, []sessionOmission) {
-	tabs, closed, omitted := guardSessionBytes(tabs, activeID, closed)
-	for _, o := range omitted {
-		if o.list == SessionListOpen && o.tab.ID == activeID {
-			activeID = "" // only when its own entry is larger than the whole guard
-		}
+	closeIDs := make([]string, 0, len(closes))
+	for id := range closes {
+		closeIDs = append(closeIDs, id)
 	}
-	l := layoutfile.Layout{ActiveTabID: activeID, Tabs: tabsToLayout(tabs), ClosedTabs: closedToLayout(closed)}
-	for _, a := range answers {
+	sort.Strings(closeIDs)
+	parts, omitted := guardSessionBytes(sessionParts{open: tabs, activeID: activeID, closed: closed, answers: answers, closes: closeIDs})
+	l := layoutfile.Layout{ActiveTabID: parts.activeID, Tabs: tabsToLayout(parts.open), ClosedTabs: closedToLayout(parts.closed)}
+	for _, a := range parts.answers {
 		l.Answers = append(l.Answers, layoutfile.Answer{ID: a.ID, TabID: a.TabID, ConversationID: a.ConversationID,
 			RequestID: a.RequestID, OperationID: a.OperationID, ObservedURL: a.ObservedURL, State: a.State,
 			CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt})
 	}
-	for id := range closes {
-		l.ClosedAnswers = append(l.ClosedAnswers, id)
+	if len(parts.closes) > 0 {
+		l.ClosedAnswers = parts.closes
 	}
-	sort.Strings(l.ClosedAnswers)
 	return l, omitted
 }
 
@@ -80,7 +79,12 @@ func (m *memory) sessionImageLocked() (layoutfile.Layout, []sessionOmission) {
 
 func logSessionOmissions(omitted []sessionOmission) {
 	for _, o := range omitted {
-		LogSessionTabNotSaved(slog.Default(), o.list, o.tab, o.entryBytes)
+		switch o.list {
+		case SessionListAnswers, SessionListClosedAnswers:
+			LogSessionAnswerNotSaved(slog.Default(), o)
+		default:
+			LogSessionTabNotSaved(slog.Default(), o.list, o.tab, o.entryBytes)
+		}
 	}
 }
 
