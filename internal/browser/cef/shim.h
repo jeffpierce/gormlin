@@ -40,6 +40,12 @@ int shim_bootstrap(const unsigned short* cef_release_dir, int dir_len);
 /* 1 when this process is a CEF helper (a --type= switch, or " Helper" in
  * argv[0]); the same test shim_bootstrap uses. Safe before shim_bootstrap. */
 int shim_is_helper_process(void);
+
+/* Reads switch `name` (no prefix) from argv the way Chromium's
+ * base::CommandLine does on POSIX; writes its last value to out and returns
+ * its occurrence count. The helper sandbox decision uses it (and its test). */
+int shim_chromium_switch(int argc, char** argv, const char* name, char* out,
+                         int cap);
 #endif
 
 unsigned int shim_last_error(void); /* Win32 GetLastError at the last failure */

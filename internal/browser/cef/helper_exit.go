@@ -17,14 +17,31 @@ const (
 	HelperExitSandboxRefused = 77 // sysexits EX_NOPERM
 )
 
-// HelperExitCause names a helper refusal exit status, or "" for any other.
+// HelperExitCause names a helper refusal from the error_code CEF reports for a
+// dead child, or "" for anything else. The code is decoded per platform first
+// (childExit): on macOS and Linux it is a raw wait status, not an exit code.
 // The detail is in the helper's own CEF_SANDBOX line in cef.log.
 func HelperExitCause(code int64) string {
-	switch code {
+	status, _, exited := childExit(code)
+	if !exited {
+		return ""
+	}
+	switch status {
 	case HelperExitBootstrapFailed:
 		return "helper_bootstrap_failed"
 	case HelperExitSandboxRefused:
 		return "helper_sandbox_refused"
 	}
 	return ""
+}
+
+// HelperExitAttrs are the decoded receipt fields for a dead child's
+// error_code; the caller keeps the raw error_code beside them. exit_status is
+// -1 and exit_signal names the signal when the child did not exit normally.
+func HelperExitAttrs(code int64) []any {
+	status, signal, exited := childExit(code)
+	if !exited {
+		status = -1
+	}
+	return []any{"exit_status", status, "exit_signal", signal, "exit_cause", HelperExitCause(code)}
 }

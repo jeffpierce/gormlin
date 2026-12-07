@@ -97,10 +97,10 @@ func (h *Host) markRendererGone(handle Handle, info RenderGoneInfo) {
 	if handle <= 0 {
 		// The browser already left the slot table (a crash racing close).
 		// Reported, but there is no live handle to fence.
-		h.log.Warn("cef.renderer.terminated", "module", moduleBrowser, "receipt", true,
+		h.log.Warn("cef.renderer.terminated", append([]any{"module", moduleBrowser, "receipt", true,
 			"handle", int32(handle), "status", info.StatusName(), "status_code", info.Status,
-			"error_code", info.Code, "exit_cause", HelperExitCause(info.Code),
-			"error_text", info.Text, "fenced", false)
+			"error_code", info.Code}, append(HelperExitAttrs(info.Code),
+			"error_text", info.Text, "fenced", false)...)...)
 		return
 	}
 	h.mu.Lock()
@@ -110,10 +110,10 @@ func (h *Host) markRendererGone(handle Handle, info RenderGoneInfo) {
 	h.rendererGone[handle] = info
 	_, live := h.handles[handle]
 	h.mu.Unlock()
-	h.log.Warn("cef.renderer.terminated", "module", moduleBrowser, "receipt", true,
+	h.log.Warn("cef.renderer.terminated", append([]any{"module", moduleBrowser, "receipt", true,
 		"handle", int32(handle), "status", info.StatusName(), "status_code", info.Status,
-		"error_code", info.Code, "exit_cause", HelperExitCause(info.Code),
-		"error_text", info.Text, "fenced", true, "handle_live", live)
+		"error_code", info.Code}, append(HelperExitAttrs(info.Code),
+		"error_text", info.Text, "fenced", true, "handle_live", live)...)...)
 	h.failReadsForHandle(handle)
 	h.failObservedRendererReads(handle, RendererGoneCode)
 }

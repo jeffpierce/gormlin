@@ -156,14 +156,58 @@ int shim_is_helper_process(void) {
   return is_helper(&args);
 }
 
-/* Value of --name=value in this process's argv, or NULL. */
-static const char* switch_value(const cef_main_args_t* args, const char* name) {
-  size_t n = strlen(name);
-  int i;
-  for (i = 1; i < args->argc; i++)
-    if (strncmp(args->argv[i], name, n) == 0 && args->argv[i][n] == '=')
-      return args->argv[i] + n + 1;
-  return NULL;
+static int is_ascii_space(char c) {
+  return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' ||
+         c == '\r';
+}
+
+/* Reads switch `name` (no prefix) the way Chromium's base::CommandLine reads
+ * this same argv on POSIX (base/command_line.cc AppendSwitchesAndArguments,
+ * IsSwitch): each entry is trimmed of ASCII whitespace, a bare "--" ends
+ * switch parsing, a switch starts with "--" or "-" (longest first), its key
+ * runs to the first '=', and a repeated key keeps its LAST value. The sandbox
+ * decision must use Chromium's reading, or the shim could exempt a launch
+ * Chromium then runs as a different process type. Writes the value Chromium
+ * would see to out ("" when absent, valueless or longer than cap) and returns
+ * how many times the switch occurs. is_helper stays deliberately broader. */
+int shim_chromium_switch(int argc, char** argv, const char* name, char* out,
+                         int cap_arg) {
+  size_t name_len = strlen(name);
+  size_t cap = cap_arg > 0 ? (size_t)cap_arg : 0;
+  int i, count = 0;
+  if (cap > 0) out[0] = 0;
+  for (i = 1; i < argc; i++) {
+    const char* s = argv[i];
+    const char *end, *eq;
+    size_t len, prefix, key_len;
+    if (s == NULL) continue;
+    while (*s != 0 && is_ascii_space(*s)) s++;
+    end = s + strlen(s);
+    while (end > s && is_ascii_space(end[-1])) end--;
+    len = (size_t)(end - s);
+    if (len == 2 && s[0] == '-' && s[1] == '-') break;
+    prefix = (len >= 2 && s[0] == '-' && s[1] == '-') ? 2
+             : (len >= 1 && s[0] == '-')              ? 1
+                                                      : 0;
+    if (prefix == 0 || prefix == len) continue;
+    eq = memchr(s, '=', len);
+    key_len = (eq != NULL ? (size_t)(eq - s) : len) - prefix;
+    if (key_len != name_len || strncmp(s + prefix, name, name_len) != 0)
+      continue;
+    count++;
+    if (cap > 0) {
+      size_t value_len = eq != NULL ? (size_t)(end - (eq + 1)) : 0;
+      if (value_len >= cap) value_len = 0;
+      if (value_len > 0) memcpy(out, eq + 1, value_len);
+      out[value_len] = 0;
+    }
+  }
+  return count;
+}
+
+static int chromium_switch(const cef_main_args_t* args, const char* name,
+                           char* out, size_t cap) {
+  return shim_chromium_switch(args->argc, args->argv, name, out, (int)cap);
 }
 
 /* Chromium's own policy decides which helper types run without Seatbelt
@@ -171,10 +215,12 @@ static const char* switch_value(const cef_main_args_t* args, const char* name) {
  * CEF app launches, that is only a utility whose --service-sandbox-type is
  * "none". The switches that turn a sandbox off by override (--no-sandbox,
  * --disable-gpu-sandbox) are deliberately NOT exemptions: a renderer, GPU or
- * sandboxed-utility helper that is not inside Seatbelt refuses. */
-static int helper_sandbox_exempt(const char* type, const char* service) {
-  return type != NULL && strcmp(type, "utility") == 0 && service != NULL &&
-         strcmp(service, "none") == 0;
+ * sandboxed-utility helper that is not inside Seatbelt refuses. A repeated
+ * --type or --service-sandbox-type is ambiguous and never exempt. */
+static int helper_sandbox_exempt(int type_count, const char* type,
+                                 int service_count, const char* service) {
+  return type_count == 1 && service_count == 1 &&
+         strcmp(type, "utility") == 0 && strcmp(service, "none") == 0;
 }
 
 /* The Chromium sandbox on macOS. Since M138 CEF ships its seatbelt support as
@@ -199,19 +245,22 @@ static void* g_sandbox_context;
  * handed this helper (cef.log): a Finder-launched app keeps no stderr. The log
  * is opened before the sandbox applies, so the profile never has to grant it. */
 static int init_helper_sandbox(const cef_main_args_t* args) {
-  char path[4608], line[1536];
-  const char* type = switch_value(args, "--type");
-  const char* service = switch_value(args, "--service-sandbox-type");
-  const char* log_file = switch_value(args, "--log-file");
-  int seatbelt_client = switch_value(args, "--seatbelt-client") != NULL;
-  int exempt = helper_sandbox_exempt(type, service);
+  char path[4608], line[1536], type[64], service[64], log_file[4096], scratch[8];
+  int type_count = chromium_switch(args, "type", type, sizeof(type));
+  int service_count = chromium_switch(args, "service-sandbox-type", service,
+                                      sizeof(service));
+  int seatbelt_client =
+      chromium_switch(args, "seatbelt-client", scratch, sizeof(scratch)) > 0;
+  int exempt = helper_sandbox_exempt(type_count, type, service_count, service);
+  int ambiguous = type_count > 1 || service_count > 1;
   const char* cause = NULL;
   const char* error = "";
   const char* outcome;
   void* lib = NULL;
   fp_sandbox_initialize_t init = NULL;
   int log_fd = -1, observed, n;
-  if (log_file != NULL && log_file[0] != 0)
+  if (chromium_switch(args, "log-file", log_file, sizeof(log_file)) > 0 &&
+      log_file[0] != 0)
     log_fd = open(log_file, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600);
   n = snprintf(path, sizeof(path),
                "%s/Chromium Embedded Framework.framework/Libraries/"
@@ -231,18 +280,19 @@ static int init_helper_sandbox(const cef_main_args_t* args) {
   }
   observed = sandbox_check(getpid(), NULL, 0);
   if (cause == NULL && !exempt && observed != 1)
-    cause = seatbelt_client ? "not_sandboxed_after_initialize"
-                            : "no_seatbelt_client";
+    cause = ambiguous         ? "ambiguous_switches"
+            : seatbelt_client ? "not_sandboxed_after_initialize"
+                              : "no_seatbelt_client";
   if (cause != NULL) outcome = "refused";
   else if (observed == 1) outcome = "entered";
   else { outcome = "exempt"; cause = "service_sandbox_type_none"; }
   n = snprintf(line, sizeof(line),
                "CEF_SANDBOX|helper|outcome=%s|cause=%s|type=%s|"
-               "service_sandbox_type=%s|seatbelt_client=%d|observed=%d|"
-               "pid=%d|error=%s\n",
-               outcome, cause ? cause : "", type ? type : "",
-               service ? service : "", seatbelt_client, observed,
-               (int)getpid(), error);
+               "service_sandbox_type=%s|type_switches=%d|"
+               "service_sandbox_type_switches=%d|seatbelt_client=%d|"
+               "observed=%d|pid=%d|error=%s\n",
+               outcome, cause ? cause : "", type, service, type_count,
+               service_count, seatbelt_client, observed, (int)getpid(), error);
   if (n > 0) {
     size_t len = (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1;
     fputs(line, stderr);
