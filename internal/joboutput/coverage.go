@@ -159,6 +159,9 @@ func (c *capture) waitForRoomLocked(n int) bool {
 		c.longestWait = max(c.longestWait, wait)
 	}()
 	for c.queueBytes+n > seam.JobOutputQueueBytes && !c.closed {
+		if c.stalled && c.dequeued == c.stalledAt {
+			return false // another pipe declared this stall while we waited; it pages once
+		}
 		if c.dequeued != progress {
 			progressAt, progress = time.Now(), c.dequeued
 		}
@@ -178,7 +181,13 @@ func (c *capture) waitForRoomLocked(n int) bool {
 	return true
 }
 
+// declareStallLocked is idempotent for one stall: a stall is identified by
+// the worker progress it froze at, and only its first declaration pages and
+// starts the dropped-byte count.
 func (c *capture) declareStallLocked(waited time.Duration) {
+	if c.stalled && c.stalledAt == c.dequeued {
+		return
+	}
 	c.stalled, c.stalledAt, c.stallDropped = true, c.dequeued, 0
 	if c.store == nil || c.store.log == nil {
 		return
