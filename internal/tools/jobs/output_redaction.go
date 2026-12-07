@@ -33,12 +33,13 @@ type outputReply struct {
 }
 
 func redactOutputPage(page seam.JobOutputPage) (outputReply, int) {
-	return redactOutputPageEndingAt(page, nil)
+	return redactOutputPageEndingAt(page, nil, nil)
 }
 
 // redactOutputPageEndingAt masks a page and ends it at endAt, when the page
-// was read ahead to finish a character, or on a line end otherwise.
-func redactOutputPageEndingAt(page seam.JobOutputPage, endAt *int64) (outputReply, int) {
+// was read ahead to finish a character, or on a line end otherwise. before
+// is each stream's bytes just before the page, where they were read.
+func redactOutputPageEndingAt(page seam.JobOutputPage, endAt *int64, before map[seam.JobOutputSource][]byte) (outputReply, int) {
 	page.Parts = append([]seam.JobOutputPart(nil), page.Parts...)
 	redacted := 0
 	streams := make(map[seam.JobOutputSource]*outputStream)
@@ -87,7 +88,9 @@ func redactOutputPageEndingAt(page seam.JobOutputPage, endAt *int64) (outputRepl
 		alignment = alignPageToLine(&page)
 	}
 	var fragments []string
-	page.Parts, fragments = splitEdgeFragments(page.Parts)
+	coverage := page.Coverage
+	page.Parts, fragments = splitEdgeFragments(page.Parts, edgeContext{Before: before,
+		OutputComplete: !page.HasMore && coverage.Closed && coverage.DrainComplete && !coverage.UnobservedTail})
 	reply := outputReply{JobOutputPage: page, Parts: make([]outputPart, 0, len(page.Parts)), Alignment: alignment}
 	texts := streamTexts(page.Parts, fragments)
 	for index, part := range page.Parts {

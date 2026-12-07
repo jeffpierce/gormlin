@@ -73,13 +73,7 @@ func TestPageDoesNotEndAStreamInsideACharacter(t *testing.T) {
 	}
 }
 
-// When the rest of a character is not on the page at all (a cursor inside it,
-// or a gap after it), its bytes are labelled a UTF-8 fragment, not binary,
-// and the text around them is still text.
-func TestCharacterPiecesWithoutTheirRestAreFragmentsNotBinary(t *testing.T) {
-	reply, _ := redactOutputPage(seam.JobOutputPage{RequestedCursor: 1, NextCursor: 12, Parts: []seam.JobOutputPart{
-		rawPart(1, seam.JobStdout, "\xa9 caf\xc3"), {Start: 7, End: 10, Gap: true}, rawPart(10, seam.JobStdout, "ok"),
-	}})
+func describeParts(reply outputReply) string {
 	var got []string
 	for _, part := range reply.Parts {
 		switch {
@@ -93,8 +87,92 @@ func TestCharacterPiecesWithoutTheirRestAreFragmentsNotBinary(t *testing.T) {
 			got = append(got, fmt.Sprintf("%d-%d binary", part.Start, part.End))
 		}
 	}
-	want := []string{"1-2 fragment starts_inside_a_character", `2-6 text " caf"`, "6-7 fragment ends_inside_a_character", "7-10 gap", `10-12 text "ok"`}
-	if strings.Join(got, "; ") != strings.Join(want, "; ") || reply.BinaryParts != 0 || reply.FragmentParts != 2 {
+	return strings.Join(got, "; ")
+}
+
+// When the rest of a character is not on the page, its bytes are a UTF-8
+// fragment only as far as the stream's own bytes show. With the bytes before
+// the page unseen and a gap after, both edges are only possibly inside a
+// character; the text around them is still text.
+func TestCharacterPiecesWithoutTheirRestAreFragmentsNotBinary(t *testing.T) {
+	reply, _ := redactOutputPage(seam.JobOutputPage{RequestedCursor: 1, NextCursor: 12, Parts: []seam.JobOutputPart{
+		rawPart(1, seam.JobStdout, "\xa9 caf\xc3"), {Start: 7, End: 10, Gap: true}, rawPart(10, seam.JobStdout, "ok"),
+	}})
+	want := "1-2 fragment possibly_starts_inside_a_character; " + `2-6 text " caf"; ` +
+		"6-7 fragment possibly_ends_inside_a_character; 7-10 gap; " + `10-12 text "ok"`
+	if got := describeParts(reply); got != want || reply.BinaryParts != 0 || reply.FragmentParts != 2 {
 		t.Fatalf("parts:\n got %v\nwant %v (binary %d, fragments %d)", got, want, reply.BinaryParts, reply.FragmentParts)
+	}
+}
+
+// A leading continuation byte is confirmed inside a character only when its
+// own stream's bytes before the page start that character; preceding bytes
+// that start none make it binary; an unfinished character at the end of
+// complete output is binary, since its rest never comes.
+func TestLeadingAndTrailingFragmentsFollowTheStreamsOwnBytes(t *testing.T) {
+	coverage := seam.JobOutputCoverage{Closed: true, DrainComplete: true}
+	for _, tc := range []struct {
+		name   string
+		before map[seam.JobOutputSource][]byte
+		parts  []seam.JobOutputPart
+		want   string
+	}{
+		{"confirmed by the stream's own preceding byte",
+			map[seam.JobOutputSource][]byte{seam.JobStdout: []byte("\xc3"), seam.JobStderr: nil},
+			[]seam.JobOutputPart{rawPart(5, seam.JobStdout, "\xa9ok")},
+			"5-6 fragment starts_inside_a_character; " + `6-8 text "ok"`},
+		{"preceding bytes start no character",
+			map[seam.JobOutputSource][]byte{seam.JobStdout: []byte("a")},
+			[]seam.JobOutputPart{rawPart(5, seam.JobStdout, "\xa9ok")},
+			"5-6 binary; " + `6-8 text "ok"`},
+		{"only the continuation bytes the character needs",
+			map[seam.JobOutputSource][]byte{seam.JobStdout: []byte("\xc3")},
+			[]seam.JobOutputPart{rawPart(5, seam.JobStdout, "\xa9\xa9ok")},
+			"5-6 fragment starts_inside_a_character; 6-7 binary; " + `7-9 text "ok"`},
+		{"the other stream's bytes between are not the fragment's",
+			map[seam.JobOutputSource][]byte{seam.JobStdout: []byte("\xf0")},
+			[]seam.JobOutputPart{rawPart(5, seam.JobStdout, "\x9f"), rawPart(6, seam.JobStderr, "x"), rawPart(7, seam.JobStdout, "\x98\x80!")},
+			"5-6 fragment starts_inside_a_character; " + `6-7 text "x"; ` + "7-9 fragment starts_inside_a_character; " + `9-10 text "!"`},
+		{"unfinished at the end of complete output",
+			nil,
+			[]seam.JobOutputPart{rawPart(0, seam.JobStdout, "ok\xc3")},
+			`0-2 text "ok"; 2-3 binary`},
+	} {
+		page := seam.JobOutputPage{Coverage: coverage, Parts: tc.parts}
+		page.RequestedCursor, page.NextCursor = tc.parts[0].Start, tc.parts[len(tc.parts)-1].End
+		reply, _ := redactOutputPageEndingAt(page, nil, tc.before)
+		if got := describeParts(reply); got != tc.want {
+			t.Errorf("%s:\n got %s\nwant %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+// precedingBytes keeps a stream's own last bytes before the page, back to
+// the start of its last character, and leaves a stream out when a gap lies
+// between, or when the read does not reach its bytes or offset 0.
+func TestPrecedingBytesAreTheStreamsOwnAndKnownOnlyWhenSeen(t *testing.T) {
+	sources := []seam.JobOutputSource{seam.JobStdout, seam.JobStderr}
+	behind := seam.JobOutputPage{NextCursor: 10, Parts: []seam.JobOutputPart{
+		rawPart(4, seam.JobStdout, "a\xf0\x9f"), rawPart(7, seam.JobStderr, "xyz"),
+	}}
+	got := precedingBytes(behind, 4, 10, sources)
+	if string(got[seam.JobStdout]) != "\xf0\x9f" {
+		t.Fatalf("stdout tail %q", got[seam.JobStdout])
+	}
+	if tail, ok := got[seam.JobStderr]; !ok || string(tail) != "z" {
+		t.Fatalf("stderr tail %q %v", tail, ok)
+	}
+	got = precedingBytes(seam.JobOutputPage{NextCursor: 10, Parts: []seam.JobOutputPart{rawPart(4, seam.JobStderr, "xyzxyz")}}, 4, 10, sources)
+	if _, ok := got[seam.JobStdout]; ok {
+		t.Fatal("stdout bytes before the read were treated as known")
+	}
+	got = precedingBytes(seam.JobOutputPage{NextCursor: 10, Parts: []seam.JobOutputPart{rawPart(0, seam.JobStderr, "xyzxyzxyzx")}}, 0, 10, sources)
+	if tail, ok := got[seam.JobStdout]; !ok || tail != nil {
+		t.Fatalf("stdout with no bytes since offset 0: %q %v", tail, ok)
+	}
+	got = precedingBytes(seam.JobOutputPage{NextCursor: 10, Parts: []seam.JobOutputPart{
+		rawPart(0, seam.JobStdout, "\xc3"), {Start: 1, End: 10, Gap: true}}}, 0, 10, sources)
+	if len(got) != 0 {
+		t.Fatalf("bytes before a gap were treated as known: %q", got)
 	}
 }

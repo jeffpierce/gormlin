@@ -334,62 +334,124 @@ func endPageAt(page *seam.JobOutputPage, end int64) pageAlignment {
 		TrimmedBytes: readEnd - end}
 }
 
-// splitEdgeFragments splits off the bytes of a character that a stream's
-// bytes on this page start or end inside, when no part on the page holds
-// the rest (a cursor inside a character, a gap, the end of the output, or a
-// read-ahead that could not finish it). They are a UTF-8 fragment, not
-// binary: the reply says so instead of counting them as binary data.
-func splitEdgeFragments(parts []seam.JobOutputPart) ([]seam.JobOutputPart, []string) {
-	type span struct {
-		start, end int64
-		reason     string
+// Labels for bytes of a character whose other bytes are not on the page.
+// A fragment is confirmed only when the stream's own neighbouring bytes
+// show it; when they cannot be seen it is only possibly a fragment.
+const (
+	fragmentStartsInside         = "starts_inside_a_character"
+	fragmentPossiblyStartsInside = "possibly_starts_inside_a_character"
+	fragmentPossiblyEndsInside   = "possibly_ends_inside_a_character"
+	// notAFragment cuts bytes away from the text around them without a
+	// label, so they are reported as binary and the rest stays text.
+	notAFragment = "binary"
+)
+
+// edgeContext is what is known outside the page about each stream's edges.
+type edgeContext struct {
+	// Before holds, per stream, its last bytes before the page, back to the
+	// start of its last character (nil: the stream had none). A stream not
+	// in the map has bytes before the page that could not be seen.
+	Before map[seam.JobOutputSource][]byte
+	// OutputComplete means no byte of any stream follows the page.
+	OutputComplete bool
+}
+
+// splitEdgeFragments labels the bytes at a stream's edges on this page that
+// are not whole characters, and splits them off so the text around them
+// stays text. Labels follow source bytes, never the other stream's bytes
+// that sit between them. A leading continuation byte is part of a character
+// only when the stream's preceding bytes start that character: with nothing
+// before it (offset 0, or preceding bytes that start no character) it is
+// binary, and when the preceding bytes cannot be seen (a gap, eviction, a
+// display-text projection, or too far back) it is only possibly a fragment.
+// A trailing unfinished character is possibly a fragment while its rest may
+// still come, and binary when the output is complete without it.
+func splitEdgeFragments(parts []seam.JobOutputPart, edges edgeContext) ([]seam.JobOutputPart, []string) {
+	type run struct {
+		indices     []int
+		afterBreak  bool // a gap or display-text part precedes it on the page
+		endsAtBreak bool // a gap or display-text part follows it on the page
 	}
-	var spans []span
-	var runs [][]int
-	open := map[seam.JobOutputSource]int{}
+	var runs []*run
+	open := map[seam.JobOutputSource]*run{}
+	broken := map[seam.JobOutputSource]bool{}
+	gapSeen := false
 	for index, part := range parts {
 		switch {
 		case part.Gap:
+			for _, r := range open {
+				r.endsAtBreak = true
+			}
 			clear(open)
+			gapSeen = true
 		case len(part.Data) == 0:
 		case part.WindowsTextProjected:
-			delete(open, part.Source)
-		default:
-			at, ok := open[part.Source]
-			if !ok {
-				at = len(runs)
-				open[part.Source] = at
-				runs = append(runs, nil)
+			if r := open[part.Source]; r != nil {
+				r.endsAtBreak = true
 			}
-			runs[at] = append(runs[at], index)
+			delete(open, part.Source)
+			broken[part.Source] = true
+		default:
+			r := open[part.Source]
+			if r == nil {
+				r = &run{afterBreak: gapSeen || broken[part.Source]}
+				open[part.Source] = r
+				runs = append(runs, r)
+			}
+			r.indices = append(r.indices, index)
 		}
 	}
-	for _, run := range runs {
+	label := map[int64]string{} // source offset -> label; offsets are unique across streams
+	for _, r := range runs {
 		var joined []byte
 		var offsets []int64
-		for _, index := range run {
+		source := parts[r.indices[0]].Source
+		for _, index := range r.indices {
 			joined = append(joined, parts[index].Data...)
 			for k := range parts[index].Data {
 				offsets = append(offsets, parts[index].Start+int64(k))
 			}
 		}
 		lead := 0
-		for lead < len(joined) && lead < utf8.UTFMax-1 && !utf8.RuneStart(joined[lead]) {
+		for lead < len(joined) && !utf8.RuneStart(joined[lead]) {
 			lead++
 		}
 		if lead > 0 {
-			spans = append(spans, span{offsets[0], offsets[lead-1] + 1, "starts_inside_a_character"})
+			before, known := []byte(nil), false
+			switch {
+			case offsets[0] == 0:
+				known = true
+			case r.afterBreak:
+			default:
+				before, known = edges.Before[source]
+			}
+			confirmed := 0
+			if known {
+				confirmed = continuesCharacter(before, joined[:lead])
+			}
+			for k := 0; k < lead; k++ {
+				switch {
+				case known && k < confirmed:
+					label[offsets[k]] = fragmentStartsInside
+				case !known && k < utf8.UTFMax-1:
+					label[offsets[k]] = fragmentPossiblyStartsInside
+				default:
+					label[offsets[k]] = notAFragment
+				}
+			}
 		}
 		if keep := runeBoundary(joined[lead:]) + lead; keep < len(joined) {
-			spans = append(spans, span{offsets[keep], offsets[len(joined)-1] + 1, "ends_inside_a_character"})
+			reason := fragmentPossiblyEndsInside
+			if !r.endsAtBreak && edges.OutputComplete {
+				reason = notAFragment
+			}
+			for k := keep; k < len(joined); k++ {
+				label[offsets[k]] = reason
+			}
 		}
 	}
-	if len(spans) == 0 {
+	if len(label) == 0 {
 		return parts, nil
-	}
-	cuts := map[int64]bool{}
-	for _, sp := range spans {
-		cuts[sp.start], cuts[sp.end] = true, true
 	}
 	var out []seam.JobOutputPart
 	var reasons []string
@@ -400,21 +462,121 @@ func splitEdgeFragments(parts []seam.JobOutputPart) ([]seam.JobOutputPart, []str
 		}
 		from := part.Start
 		for at := part.Start + 1; at <= part.End; at++ {
-			if at != part.End && !cuts[at] {
+			if at != part.End && label[at] == label[at-1] {
 				continue
 			}
 			piece := part
 			piece.Start, piece.End = from, at
 			piece.Data = part.Data[from-part.Start : at-part.Start]
-			reason := ""
-			for _, sp := range spans {
-				if from >= sp.start && at <= sp.end {
-					reason = sp.reason
-				}
+			reason := label[from]
+			if reason == notAFragment {
+				reason = ""
 			}
 			out, reasons = append(out, piece), append(reasons, reason)
 			from = at
 		}
 	}
 	return out, reasons
+}
+
+// continuesCharacter returns how many of lead's leading continuation bytes
+// finish, or validly continue, the character that before's last bytes
+// start. Zero when before does not end inside a character.
+func continuesCharacter(before, lead []byte) int {
+	at := -1
+	for i := len(before) - 1; i >= 0 && i >= len(before)-(utf8.UTFMax-1); i-- {
+		if utf8.RuneStart(before[i]) {
+			at = i
+			break
+		}
+	}
+	if at < 0 || utf8.FullRune(before[at:]) {
+		return 0
+	}
+	prefix := before[at:]
+	for n := 1; n <= len(lead); n++ {
+		joined := append(append([]byte(nil), prefix...), lead[:n]...)
+		if !utf8.FullRune(joined) {
+			continue
+		}
+		if r, size := utf8.DecodeRune(joined); !(r == utf8.RuneError && size <= 1) && size == len(joined) {
+			return n
+		}
+		return 0
+	}
+	// lead ran out while still a valid unfinished character.
+	return len(lead)
+}
+
+// lookbehindStart says whether a stream's first bytes on the page are
+// continuation bytes whose preceding bytes lie before the page, and where
+// the page starts. Only then is a read of the bytes before the page needed.
+func lookbehindStart(page seam.JobOutputPage) (int64, bool) {
+	if len(page.Parts) == 0 || page.Parts[0].Gap || page.Parts[0].Start == 0 {
+		return 0, false
+	}
+	seen := map[seam.JobOutputSource]bool{}
+	for _, part := range page.Parts {
+		if part.Gap {
+			break
+		}
+		if len(part.Data) == 0 || seen[part.Source] {
+			continue
+		}
+		seen[part.Source] = true
+		if !part.WindowsTextProjected && !utf8.RuneStart(part.Data[0]) {
+			return page.Parts[0].Start, true
+		}
+	}
+	return 0, false
+}
+
+// precedingBytes takes, from a raw read of the bytes before start, each
+// stream's last bytes back to the start of its last character. A stream is
+// left out when a gap or display text lies between its last bytes and start,
+// or when the read does not reach back to them or to offset 0.
+func precedingBytes(behind seam.JobOutputPage, from, start int64, sources []seam.JobOutputSource) map[seam.JobOutputSource][]byte {
+	result := map[seam.JobOutputSource][]byte{}
+	if behind.NextCursor < start {
+		return result // the read stopped short of the page: nothing is known
+	}
+	for _, source := range sources {
+		var tail []byte
+		known, done := false, false
+		for i := len(behind.Parts) - 1; i >= 0 && !done; i-- {
+			part := behind.Parts[i]
+			if part.Start >= start {
+				continue
+			}
+			if part.Gap {
+				done = true
+				break
+			}
+			if part.Source != source || len(part.Data) == 0 {
+				continue
+			}
+			if part.WindowsTextProjected {
+				done = true
+				break
+			}
+			data := part.Data
+			if part.End > start {
+				data = data[:start-part.Start]
+			}
+			for k := len(data) - 1; k >= 0; k-- {
+				tail = append([]byte{data[k]}, tail...)
+				if utf8.RuneStart(data[k]) || len(tail) == utf8.UTFMax-1 {
+					known, done = true, true
+					break
+				}
+			}
+		}
+		if !done && from == 0 {
+			known = true
+		}
+		if known {
+			result[source] = tail
+		}
+	}
+	return result
 }
