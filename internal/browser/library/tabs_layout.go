@@ -2,6 +2,7 @@ package library
 
 import (
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"sync"
 	"time"
@@ -60,7 +61,13 @@ func (p *tabPersister) loadSaved() (savedSession, error) {
 	if err != nil {
 		return savedSession{}, fmt.Errorf("read saved browser tabs: %w", err)
 	}
-	return sessionFromLayout(l), nil
+	saved := sessionFromLayout(l)
+	kept, dropped := GuardClosedTabs(saved.closed)
+	for _, tab := range dropped {
+		LogClosedTabEvicted(slog.Default(), ClosedTabEvictedAtLoad, tab)
+	}
+	saved.closed = kept
+	return saved, nil
 }
 
 // BeginTabPersistence turns on writing. Startup calls it after the saved tabs

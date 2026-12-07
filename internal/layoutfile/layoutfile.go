@@ -19,8 +19,15 @@ import (
 
 const (
 	Version = 1
-	// MaxTabs bounds the saved tab list; a write or read over it is an error.
+	// MaxTabs bounds the saved open-tab list; a write or read over it is an error.
 	MaxTabs = 200
+	// MaxClosedTabs is a runaway guard on the recently closed list, not a
+	// retention policy: ordinary use never reaches it. The browser trims to it
+	// where the list grows and names every entry it drops in a WARN receipt
+	// (internal/browser/library.GuardClosedTabs). A write over it is an error,
+	// so nothing here drops an entry silently; a read over it still loads, and
+	// the library trims it with the same receipt.
+	MaxClosedTabs = 10000
 )
 
 // Tab is one saved browser tab, in strip order.
@@ -35,6 +42,20 @@ type Tab struct {
 	RestoreBasis string `json:"restore_basis,omitempty"`
 }
 
+// ClosedTab is one recently closed tab, newest first in Layout.ClosedTabs.
+// ClosedAt and CloseCause are absent in files written before the fields; the
+// library reads such an entry as CloseCause "not_recorded" and leaves ClosedAt
+// zero, because the close time was never observed.
+type ClosedTab struct {
+	Tab
+	// ClosedAt is when the tab left the strip (UTC).
+	ClosedAt time.Time `json:"closed_at,omitzero"`
+	// CloseCause is who or what closed it: "operator_close", "agent_request",
+	// a host cause such as "app_link_popup", or "unrequested_native_close" when
+	// the page or the native window closed it without a request.
+	CloseCause string `json:"close_cause,omitempty"`
+}
+
 // Layout is the whole file. Width/Height of zero mean no geometry was saved yet.
 type Layout struct {
 	Version     int    `json:"version"`
@@ -47,9 +68,9 @@ type Layout struct {
 	ActiveTabID string `json:"active_tab_id,omitempty"`
 	// ClosedTabs (newest first), Answers and ClosedAnswers are the browser
 	// session that outlives a restart; see internal/browser/library.
-	ClosedTabs    []Tab    `json:"closed_tabs,omitempty"`
-	Answers       []Answer `json:"answers,omitempty"`
-	ClosedAnswers []string `json:"closed_answers,omitempty"`
+	ClosedTabs    []ClosedTab `json:"closed_tabs,omitempty"`
+	Answers       []Answer    `json:"answers,omitempty"`
+	ClosedAnswers []string    `json:"closed_answers,omitempty"`
 }
 
 // Answer is one retained Browser answer reference. The answer text itself
@@ -113,7 +134,7 @@ func (f *File) readLocked() (Layout, bool, error) {
 	if err != nil {
 		return Layout{}, false, err
 	}
-	if err := l.validate(); err != nil {
+	if err := l.validate(false); err != nil {
 		return Layout{}, false, fmt.Errorf("%s: %w", f.path, err)
 	}
 	return l, true, nil
@@ -129,21 +150,24 @@ func (f *File) Update(fn func(*Layout)) error {
 	}
 	fn(&l)
 	l.Version = Version
-	if err := l.validate(); err != nil {
+	if err := l.validate(true); err != nil {
 		return fmt.Errorf("%s: %w", f.path, err)
 	}
 	return f.store.WriteJSON(f.name, l)
 }
 
-func (l Layout) validate() error {
+// validate checks a layout. The closed-tab runaway guard is enforced on write
+// only: a file already over it still loads, so its open tabs and geometry are
+// not lost to it, and the library trims the closed list with a receipt.
+func (l Layout) validate(write bool) error {
 	if l.Version != Version {
 		return fmt.Errorf("unsupported layout version %d", l.Version)
 	}
 	if len(l.Tabs) > MaxTabs {
 		return fmt.Errorf("%d saved tabs is over the %d-tab bound", len(l.Tabs), MaxTabs)
 	}
-	if len(l.ClosedTabs) > MaxTabs {
-		return fmt.Errorf("%d saved closed tabs is over the %d-tab bound", len(l.ClosedTabs), MaxTabs)
+	if write && len(l.ClosedTabs) > MaxClosedTabs {
+		return fmt.Errorf("%d closed tabs is over the %d-entry runaway guard; the browser trims and names entries before a write", len(l.ClosedTabs), MaxClosedTabs)
 	}
 	for i, t := range l.Tabs {
 		if t.ID == "" || t.URL == "" {

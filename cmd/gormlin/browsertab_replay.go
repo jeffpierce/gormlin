@@ -113,7 +113,8 @@ func (b *browserWiring) captureSession(homepage string) browserlibrary.Snapshot 
 			continue
 		}
 		snapshot.Closed = append(snapshot.Closed, b.replayTab(tab, homepage,
-			seam.BrowserTab{ID: tab.ID, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned}))
+			seam.BrowserTab{ID: tab.ID, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned,
+				ClosedAt: tab.closedAt, CloseCause: tab.closeCause}))
 	}
 	for _, answer := range b.answers {
 		if _, secure := secureIDs[answer.TabID]; !secure {

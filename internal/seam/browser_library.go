@@ -13,6 +13,11 @@ type BrowserTab struct {
 	// RestoreBasis is set only on tabs headed for or read from the saved layout;
 	// see layoutfile.Tab. Never sent to the page.
 	RestoreBasis string `json:"-"`
+	// ClosedAt and CloseCause are set only on recently closed tabs headed for
+	// or read from the saved layout; see layoutfile.ClosedTab. Never sent to
+	// the page.
+	ClosedAt   time.Time `json:"-"`
+	CloseCause string    `json:"-"`
 	// Secure marks a tab in the in-memory secure profile; it is fixed at
 	// creation and a secure tab is never saved with the layout.
 	Secure bool `json:"secure,omitempty"`

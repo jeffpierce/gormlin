@@ -62,6 +62,9 @@ type memory struct {
 	closes                map[string]struct{}
 	palace                map[string]*answerPalaceRow // key: principal|answer
 	forwards              []AnswerForwardLink
+	// reportedEvictions holds the closed-tab IDs the QueueSession backstop has
+	// already named, so a caller that keeps resending them is not re-paged.
+	reportedEvictions map[string]struct{}
 }
 
 func NewStore(l *homes.Homes, p Palace) *Store {
@@ -109,7 +112,8 @@ func (s *Store) Load(ctx context.Context) (Snapshot, error) {
 			s.mem.closes[id] = struct{}{}
 		}
 		slog.Default().Info("browser session loaded from window layout", "module", "browser", "tabs", len(saved.tabs),
-			"active", saved.activeID, "closed_tabs", len(saved.closed), "answers", len(saved.answers), "closed_answers", len(saved.closedAnswers))
+			"active", saved.activeID, "closed_tabs", len(saved.closed), "closed_tabs_close_not_recorded", saved.unrecordedClosed,
+			"answers", len(saved.answers), "closed_answers", len(saved.closedAnswers))
 	}
 	out.Tabs = append([]seam.BrowserTab(nil), s.mem.tabs...)
 	out.Closed = append([]seam.BrowserTab(nil), s.mem.closed...)
@@ -175,7 +179,25 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 		}
 	}
 	m.tabs = append([]seam.BrowserTab(nil), snapshot.Tabs...)
-	m.closed = append([]seam.BrowserTab(nil), snapshot.Closed...)
+	// The browser applies the runaway guard where its list grows; this is the
+	// backstop for a snapshot that still arrives past it. Each dropped tab is
+	// named once, not on every later save that repeats it.
+	closed, dropped := GuardClosedTabs(snapshot.Closed)
+	m.closed = append([]seam.BrowserTab(nil), closed...)
+	var newlyDropped []seam.BrowserTab
+	if len(dropped) == 0 {
+		m.reportedEvictions = nil
+	}
+	for _, tab := range dropped {
+		if _, seen := m.reportedEvictions[tab.ID]; seen {
+			continue
+		}
+		if m.reportedEvictions == nil {
+			m.reportedEvictions = map[string]struct{}{}
+		}
+		m.reportedEvictions[tab.ID] = struct{}{}
+		newlyDropped = append(newlyDropped, tab)
+	}
 	m.activeID = snapshot.ActiveID
 	for _, id := range snapshot.ClosedAnswers {
 		m.closes[id] = struct{}{}
@@ -202,6 +224,9 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 	}
 	tabCount, answerCount, persistenceAvailable := len(m.tabs), len(m.answers), s.tabs != nil
 	m.mu.Unlock()
+	for _, tab := range newlyDropped {
+		LogClosedTabEvicted(slog.Default(), ClosedTabEvictedAtQueue, tab)
+	}
 	slog.Default().Debug("browser library session queued", "module", "browser", "revision", revision,
 		"tabs", tabCount, "answers", answerCount, "persistence_available", persistenceAvailable)
 	return revision, err
