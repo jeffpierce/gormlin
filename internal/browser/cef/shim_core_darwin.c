@@ -139,9 +139,62 @@ static int is_helper(const cef_main_args_t* args) {
   return strstr(args->argv[0], " Helper") != NULL;
 }
 
+/* The Chromium sandbox on macOS. Since M138 CEF ships its seatbelt support as
+ * Libraries/libcef_sandbox.dylib inside the framework bundle. Each helper must
+ * dlopen it and call cef_sandbox_initialize(argc, argv) BEFORE the framework
+ * itself is loaded (chromiumembedded.github.io/cef/sandbox_setup;
+ * tests/cefsimple/process_helper_mac.cc). The returned context lives for the
+ * whole helper process, so it is never destroyed. */
+typedef void* (*fp_sandbox_initialize_t)(int argc, char** argv);
+static void* g_sandbox_context;
+
+/* Returns 0 once this helper is inside its sandbox. Any failure is written to
+ * stderr with its cause and returned as nonzero: a helper that cannot enter
+ * its sandbox must not go on to run web content. */
+static int init_helper_sandbox(const cef_main_args_t* args) {
+  char path[4608];
+  void* lib;
+  fp_sandbox_initialize_t init;
+  int n = snprintf(path, sizeof(path),
+                   "%s/Chromium Embedded Framework.framework/Libraries/"
+                   "libcef_sandbox.dylib", g_release_dir);
+  if (n < 0 || (size_t)n >= sizeof(path)) {
+    fprintf(stderr, "CEF_SANDBOX|helper|outcome=refused|cause=path_too_long\n");
+    return -1;
+  }
+  lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+  if (lib == NULL) {
+    const char* err = dlerror();
+    g_last_error = (unsigned int)errno;
+    fprintf(stderr, "CEF_SANDBOX|helper|outcome=refused|cause=load_failed|error=%s\n",
+            err ? err : "unknown");
+    return -1;
+  }
+  init = (fp_sandbox_initialize_t)dlsym(lib, "cef_sandbox_initialize");
+  if (init == NULL) {
+    fprintf(stderr, "CEF_SANDBOX|helper|outcome=refused|cause=symbol_missing\n");
+    return -1;
+  }
+  g_sandbox_context = init(args->argc, args->argv);
+  if (g_sandbox_context == NULL) {
+    fprintf(stderr, "CEF_SANDBOX|helper|outcome=refused|cause=initialize_failed\n");
+    return -1;
+  }
+  return 0;
+}
+
 int shim_bootstrap(const unsigned short* release_dir, int len) {
-  cef_main_args_t args;
-  int rc = load_cef(release_dir, len);
+  cef_main_args_t args = main_args();
+  int rc;
+  if (is_helper(&args)) {
+    if (len <= 0 || shim_utf16_to_utf8(release_dir, len, g_release_dir,
+                                       sizeof(g_release_dir)) < 0) return -1002;
+    /* rc >= 0 tells the Go caller this process is a finished CEF subprocess,
+     * so a helper that could not sandbox itself exits with status 1 instead
+     * of loading the framework (cef.Bootstrap's return contract). */
+    if (init_helper_sandbox(&args) != 0) return 1;
+  }
+  rc = load_cef(release_dir, len);
   if (rc != 0) return rc;
   if (!shim_verify_cef_api_hash()) return -1004;
   g_app = (cef_app_t*)shim_rc_new(sizeof(*g_app));
@@ -182,7 +235,8 @@ int shim_start(const unsigned short* content, int content_len,
   size_t release_len = strlen(g_release_dir), suffix_len = strlen(suffix);
   memset(&settings, 0, sizeof(settings));
   settings.size = sizeof(settings);
-  settings.no_sandbox = 1;
+  /* no_sandbox stays 0: every helper enters the Chromium sandbox in
+   * shim_bootstrap before the framework loads. */
   settings.log_severity = LOGSEVERITY_WARNING;
   settings.remote_debugging_port = 0;
   settings.windowless_rendering_enabled = 1; /* web_fetch's offscreen browsers need it at init */

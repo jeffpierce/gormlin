@@ -185,6 +185,9 @@ func (h *Host) Start(ctx context.Context) error {
 			"thread_id", h.threadID, "content_cache_path", opts.CachePath,
 			"shell_cache_path", opts.ShellCachePath,
 			"remote_debugging_port", 0, "window_owner", "cef_views",
+			// Every helper enters the Chromium sandbox before loading the
+			// framework (shim_core_darwin.c init_helper_sandbox) or exits.
+			"process_sandbox", "chromium_seatbelt",
 			"profile_store", profileStore.Store, "profile_store_cause", profileStore.Cause,
 			"profile_key_item", profileStore.KeyItem, "profile_key_holder", profileStore.KeyHolder,
 			"profile_key_outcome", profileStore.KeyOutcome,
