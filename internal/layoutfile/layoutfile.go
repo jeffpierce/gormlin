@@ -139,7 +139,7 @@ func (f *File) readLocked() (Layout, bool, error) {
 	if err != nil {
 		return Layout{}, false, err
 	}
-	if err := l.validate(false); err != nil {
+	if err := l.validate(nil); err != nil {
 		return Layout{}, false, fmt.Errorf("%s: %w", f.path, err)
 	}
 	return l, true, nil
@@ -153,26 +153,32 @@ func (f *File) Update(fn func(*Layout)) error {
 	if err != nil {
 		return err
 	}
+	onDisk := l
 	fn(&l)
 	l.Version = Version
-	if err := l.validate(true); err != nil {
+	if err := l.validate(&onDisk); err != nil {
 		return fmt.Errorf("%s: %w", f.path, err)
 	}
 	return f.store.WriteJSON(f.name, l)
 }
 
-// validate checks a layout. Both runaway guards are enforced on write only: a
-// file already over one still loads, so its geometry and the other list are
-// not lost to it, and the library trims the over-guard list with a receipt per
-// entry. No count fails a read.
-func (l Layout) validate(write bool) error {
+// validate checks a layout; onDisk is the file an Update started from, nil for
+// a read. Both runaway guards are enforced on write only: a file already over
+// one still loads, so its geometry and the other list are not lost to it, and
+// the library trims the over-guard list with a receipt per entry. No count
+// fails a read. A write that leaves a list as it was on disk (a geometry-only
+// update while the browser's repair save of that list is still queued) keeps
+// it as it is: the guards are on writers that set the list, and refusing here
+// would only fail the geometry.
+func (l Layout) validate(onDisk *Layout) error {
+	write := onDisk != nil
 	if l.Version != Version {
 		return fmt.Errorf("unsupported layout version %d", l.Version)
 	}
-	if write && len(l.Tabs) > MaxOpenTabs {
+	if write && len(l.Tabs) > MaxOpenTabs && !sameList(l.Tabs, onDisk.Tabs) {
 		return fmt.Errorf("%d open tabs is over the %d-entry runaway guard; the browser names each tab it leaves out before a write", len(l.Tabs), MaxOpenTabs)
 	}
-	if write && len(l.ClosedTabs) > MaxClosedTabs {
+	if write && len(l.ClosedTabs) > MaxClosedTabs && !sameList(l.ClosedTabs, onDisk.ClosedTabs) {
 		return fmt.Errorf("%d closed tabs is over the %d-entry runaway guard; the browser trims and names entries before a write", len(l.ClosedTabs), MaxClosedTabs)
 	}
 	for i, t := range l.Tabs {
@@ -181,4 +187,10 @@ func (l Layout) validate(write bool) error {
 		}
 	}
 	return nil
+}
+
+// sameList reports whether an Update left a list exactly as it read it: the
+// same backing array and length.
+func sameList[T any](a, b []T) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }

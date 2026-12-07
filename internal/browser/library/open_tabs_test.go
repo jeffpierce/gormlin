@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/library"
+	"github.com/jeffpierce/gormlin/internal/layoutfile"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -157,6 +158,19 @@ func TestOpenTabRunawayGuardAtLoadNamesEachTab(t *testing.T) {
 		!strings.Contains(out, fmt.Sprintf("tab_id=o%d ", library.MaxOpenTabs)) || !strings.Contains(out, "where=startup_load") ||
 		!strings.Contains(out, "effect=saved_open_tab_not_restored") {
 		t.Fatalf("load receipt: %q", out)
+	}
+	// The browser has trimmed its own copy but its repair save hasn't landed:
+	// a geometry-only write (internal/shell's saveLocked) still succeeds and
+	// leaves the on-disk list for that save to replace.
+	file, err := layoutfile.Open(e.layoutPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Update(func(l *layoutfile.Layout) { l.X, l.Y, l.Width, l.Height = 10, 20, 1280, 800 }); err != nil {
+		t.Fatalf("geometry write during startup repair: %v", err)
+	}
+	if l, _, err := file.Read(); err != nil || l.Width != 1280 || len(l.Tabs) != library.MaxOpenTabs+1 {
+		t.Fatalf("after geometry write: err=%v width=%d tabs=%d", err, l.Width, len(l.Tabs))
 	}
 	// One ERROR carries the count; each tab still gets its own INFO receipt.
 	if strings.Count(out, "level=ERROR") != 1 || !strings.Contains(out, "open_tabs_not_restored=1 ") ||
