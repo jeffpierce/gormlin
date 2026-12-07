@@ -3,7 +3,9 @@ package exec
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/jeffpierce/gormlin/internal/pipetext"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -19,6 +21,12 @@ type outputRoute struct {
 	GapCursor    *int64 // first gap; gap parts carry the job's first loss reason, not a per-gap cause
 	ReadThrough  *int64 // where this result's own read stopped, when more was retained
 	Causes       []string
+	// Restart names the streams whose cursor is a restart point, not the
+	// exact first omitted byte: a masked value earlier in the shown head
+	// changed the text's length, so the cursor is the last point where the
+	// shown text and the captured bytes still agree. Reading from it never
+	// skips output; it may repeat some of what the result shows.
+	Restart []seam.JobOutputSource
 }
 
 func foregroundOutputRoute(preview *foregroundOutput, stdout, stderr string) (outputRoute, bool) {
@@ -30,13 +38,21 @@ func foregroundOutputRoute(preview *foregroundOutput, stdout, stderr string) (ou
 		route.Causes = append(route.Causes, cause)
 		return &cursor
 	}
-	if cursor, ok := omittedCursor(preview, seam.JobStdout, preview.Stdout.String(), stdout); ok {
+	if cursor, exact, ok := omittedCursor(preview, seam.JobStdout, preview.Stdout.String(), stdout); ok {
 		route.StdoutCursor = add(cursor, "stdout_preview_cut")
+		if !exact {
+			route.Restart = append(route.Restart, seam.JobStdout)
+			route.Causes = append(route.Causes, "stdout_restart_before_masked_value")
+		}
 	} else if preview.StdoutLimited {
 		route.StdoutCursor = add(preview.cursorOf(seam.JobStdout, int64(preview.Stdout.Len())), "stdout_capture_limit")
 	}
-	if cursor, ok := omittedCursor(preview, seam.JobStderr, preview.Stderr.String(), stderr); ok {
+	if cursor, exact, ok := omittedCursor(preview, seam.JobStderr, preview.Stderr.String(), stderr); ok {
 		route.StderrCursor = add(cursor, "stderr_preview_cut")
+		if !exact {
+			route.Restart = append(route.Restart, seam.JobStderr)
+			route.Causes = append(route.Causes, "stderr_restart_before_masked_value")
+		}
 	} else if preview.StderrLimited {
 		route.StderrCursor = add(preview.cursorOf(seam.JobStderr, int64(preview.Stderr.Len())), "stderr_capture_limit")
 	}
@@ -50,37 +66,67 @@ func foregroundOutputRoute(preview *foregroundOutput, stdout, stderr string) (ou
 }
 
 // omittedCursor is the jobs output cursor of the first stream byte a
-// truncated preview left out. shown is the stream as the model sees it, raw
-// as it was captured. When they differ (Windows UTF-16 decoded, credentials
-// masked) the cursor is the start of the preview's last, partly shown head
-// line, found by counting line ends: it may repeat some shown text but never
-// skips any that was not shown.
-func omittedCursor(preview *foregroundOutput, source seam.JobOutputSource, raw, shown string) (int64, bool) {
+// truncated preview left out. raw is the stream as it was captured and shown
+// is the text the model sees, which differs when Windows UTF-16 was decoded
+// or a credential was masked. The decoded text is mapped back to source bytes
+// exactly (pipetext.ProjectUTF16 gives each captured byte's share of it). A
+// masked value changes the text's length, so when one lies in the shown head
+// before the cut, the cursor is the last point where shown text and captured
+// bytes agree and exact is false: reading from it never skips output and may
+// repeat part of the head.
+func omittedCursor(preview *foregroundOutput, source seam.JobOutputSource, raw, shown string) (cursor int64, exact, ok bool) {
 	split, ok := splitPreview(shown)
 	if !ok {
-		return 0, false
+		return 0, false, false
 	}
 	prefix := len(split.head)
 	if prefix < len(shown) && shown[prefix] == '\n' {
 		prefix++ // the head's last line end was not shown, but it is not omitted text either
 	}
-	return preview.cursorOf(source, rawOffsetOfShownPrefix(raw, shown, prefix)), true
+	at, exact := rawOffsetOfShownPrefix(raw, shown, prefix)
+	return preview.cursorOf(source, at), exact, true
 }
 
-func rawOffsetOfShownPrefix(raw, shown string, prefix int) int64 {
+// rawOffsetOfShownPrefix maps a byte count of shown text to the captured
+// byte where the rest begins, and says whether that is exact.
+func rawOffsetOfShownPrefix(raw, shown string, prefix int) (int64, bool) {
 	if raw == shown {
-		return int64(prefix)
+		return int64(prefix), true
 	}
-	lines := strings.Count(shown[:prefix], "\n")
-	at := 0
-	for range lines {
-		next := strings.IndexByte(raw[at:], '\n')
-		if next < 0 {
+	projected, widths := pipetext.ProjectUTF16(raw, true)
+	agree := 0
+	for agree < len(projected) && agree < len(shown) && projected[agree] == shown[agree] {
+		agree++
+	}
+	target, exact := prefix, true
+	if prefix > agree {
+		target, exact = agree, false
+	}
+	for target > 0 && target < len(projected) && !utf8.RuneStart(projected[target]) {
+		target-- // never start inside a character
+	}
+	if widths == nil {
+		return int64(target), exact
+	}
+	// Walk captured bytes until their projected text covers target. A byte
+	// with no projected text (a code unit's second byte, a BOM) belongs to
+	// the character before it, so it is consumed with that character.
+	covered, at := 0, 0
+	for at < len(raw) {
+		if widths[at] == 0 {
+			if target == 0 {
+				break // nothing shown yet: start at the stream's first byte
+			}
+			at++ // the rest of the character before it, or a leading BOM
+			continue
+		}
+		if covered+int(widths[at]) > target {
 			break
 		}
-		at += next + 1
+		covered += int(widths[at])
+		at++
 	}
-	return int64(at)
+	return int64(at), exact && covered == target
 }
 
 func (r outputRoute) marker(job seam.JobTarget, source seam.JobOutputSource) string {
@@ -98,11 +144,23 @@ func (r outputRoute) readAction(job seam.JobTarget) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Read the output this result leaves out with the jobs tool: action=\"output\", job_id=%q, job_attempt_id=%q, cursor=%d, max_bytes up to %d; then repeat from next_cursor while has_more.",
 		job.JobID, job.JobAttemptID, r.Cursor, seam.JobOutputQueryBytes)
-	if r.StdoutCursor != nil && *r.StdoutCursor != r.Cursor {
-		fmt.Fprintf(&b, " stdout's omitted part starts at cursor %d.", *r.StdoutCursor)
-	}
-	if r.StderrCursor != nil && *r.StderrCursor != r.Cursor {
-		fmt.Fprintf(&b, " stderr's omitted part starts at cursor %d.", *r.StderrCursor)
+	for _, stream := range []struct {
+		source seam.JobOutputSource
+		cursor *int64
+	}{{seam.JobStdout, r.StdoutCursor}, {seam.JobStderr, r.StderrCursor}} {
+		if stream.cursor == nil {
+			continue
+		}
+		restart := false
+		for _, source := range r.Restart {
+			restart = restart || source == stream.source
+		}
+		switch {
+		case restart:
+			fmt.Fprintf(&b, " %s's cursor %d is a restart point, not its first omitted byte: a value masked in the shown text changed its length, so reading from it may repeat lines this result shows but skips nothing.", stream.source, *stream.cursor)
+		case *stream.cursor != r.Cursor:
+			fmt.Fprintf(&b, " %s's omitted part starts at cursor %d.", stream.source, *stream.cursor)
+		}
 	}
 	if r.GapCursor != nil {
 		fmt.Fprintf(&b, " The first gap starts at cursor %d. A gap part's gap_reason is the first loss reason recorded for this job, not a cause for that gap; coverage.loss_reasons lists every reason recorded.", *r.GapCursor)
