@@ -149,3 +149,82 @@ func TestJobsOutputKeepsACharacterSplitAcrossInterleavedPartsAsText(t *testing.T
 		}
 	}
 }
+
+// Reported by Dot on PR #49 at ec0688d: max_bytes may be as small as 1, and
+// a page that holds only part of one character cannot be trimmed back to a
+// character boundary without being empty, so the part went out as
+// data_base64. Two one-byte pages of é came back as two base64 parts. Each
+// page now reads ahead just far enough to finish the character it ends in.
+func TestTinyPagesReadAheadToFinishACharacter(t *testing.T) {
+	h, err := homes.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = h.CloseWithin(ctx)
+	})
+	ctx := acceptedContext("local-gui")
+	repo := jobs.NewStore(h, nil)
+	out := joboutput.NewStore(h, objects.Store{}, repo, nil)
+	owner := seam.HostProcessIdentity{MachineID: "machine", PID: 1, CreationToken: "owner"}
+	authority, err := jobcontrol.New(jobcontrol.Options{Store: repo, OutputStore: out, Launcher: unusedLauncher{}, Owner: owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admitted, err := repo.Admit(ctx, seam.JobStartIntent{Owner: owner, Producer: seam.JobProducer{
+		Kind: "agent", PrincipalID: "principal", HostID: "host", OperationID: "operation",
+		ToolCallID: "tiny-pages", ConversationID: "conversation", StandingAgentID: "standing",
+		ConfigRevision: seam.ConfigRevisionInt(1),
+	}, Command: seam.JobCommand{Executable: "/usr/bin/go"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	capture, err := out.Open(ctx, admitted.Job.JobTarget, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const text = "é a€b😀c\n"
+	capture.Offer(seam.JobStdout, []byte(text))
+	if _, err := capture.Finish(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	handler := jobtools.Handler(nil, authority, nil)
+	for _, maxBytes := range []int{1, 2, 3} {
+		var got strings.Builder
+		cursor := int64(0)
+		for pages := 0; ; pages++ {
+			if pages > 100 {
+				t.Fatalf("max_bytes %d: pages did not end", maxBytes)
+			}
+			result, err := handler(ctx, tools.ToolCall{ID: "read", Arguments: json.RawMessage(fmt.Sprintf(
+				`{"action":"output","job_id":%q,"job_attempt_id":%q,"cursor":%d,"max_bytes":%d}`, admitted.Job.JobID, admitted.Job.JobAttemptID, cursor, maxBytes))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(result.Content, "data_base64") {
+				t.Fatalf("max_bytes %d at cursor %d: valid text came back as base64: %.300s", maxBytes, cursor, result.Content)
+			}
+			var page splitRunePage
+			if err := json.Unmarshal([]byte(result.Content), &page); err != nil {
+				t.Fatal(err)
+			}
+			for _, part := range page.Parts {
+				if part.Text != nil {
+					got.WriteString(*part.Text)
+				}
+			}
+			if !page.HasMore {
+				break
+			}
+			if page.NextCursor <= cursor {
+				t.Fatalf("max_bytes %d: cursor did not advance from %d", maxBytes, cursor)
+			}
+			cursor = page.NextCursor
+		}
+		if got.String() != text {
+			t.Fatalf("max_bytes %d: read %q, want %q", maxBytes, got.String(), text)
+		}
+	}
+}

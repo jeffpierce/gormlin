@@ -16,6 +16,9 @@ type outputPart struct {
 	// where it starts; these count the bytes that crossed.
 	TextIncludesNextPartBytes     int `json:"text_includes_next_part_bytes,omitempty"`
 	TextStartsInPreviousPartBytes int `json:"text_starts_in_previous_part_bytes,omitempty"`
+	// UTF8Fragment marks bytes of a character whose other bytes are not on
+	// this page (data_base64): a fragment of text, not binary data.
+	UTF8Fragment string `json:"utf8_fragment,omitempty"`
 }
 
 type outputReply struct {
@@ -23,12 +26,19 @@ type outputReply struct {
 	Parts                    []outputPart  `json:"parts"`
 	TextParts                int           `json:"-"`
 	BinaryParts              int           `json:"-"`
+	FragmentParts            int           `json:"-"`
 	Alignment                pageAlignment `json:"-"`
 	RedactedCredentialValues int           `json:"redacted_credential_values,omitempty"`
 	RedactionNotice          string        `json:"redaction_notice,omitempty"`
 }
 
 func redactOutputPage(page seam.JobOutputPage) (outputReply, int) {
+	return redactOutputPageEndingAt(page, nil)
+}
+
+// redactOutputPageEndingAt masks a page and ends it at endAt, when the page
+// was read ahead to finish a character, or on a line end otherwise.
+func redactOutputPageEndingAt(page seam.JobOutputPage, endAt *int64) (outputReply, int) {
 	page.Parts = append([]seam.JobOutputPart(nil), page.Parts...)
 	redacted := 0
 	streams := make(map[seam.JobOutputSource]*outputStream)
@@ -70,12 +80,22 @@ func redactOutputPage(page seam.JobOutputPage) (outputReply, int) {
 	flush()
 	// Masked first, with the whole page as context; then the page is ended on
 	// a line so the next one starts on a whole line.
-	alignment := alignPageToLine(&page)
+	var alignment pageAlignment
+	if endAt != nil {
+		alignment = endPageAt(&page, *endAt)
+	} else {
+		alignment = alignPageToLine(&page)
+	}
+	var fragments []string
+	page.Parts, fragments = splitEdgeFragments(page.Parts)
 	reply := outputReply{JobOutputPage: page, Parts: make([]outputPart, 0, len(page.Parts)), Alignment: alignment}
-	texts := streamTexts(page.Parts)
+	texts := streamTexts(page.Parts, fragments)
 	for index, part := range page.Parts {
 		view := outputPart{JobOutputPart: part, WindowsTextProjected: part.WindowsTextProjected}
-		if text := texts[index]; text.Text != nil {
+		if fragments != nil && fragments[index] != "" {
+			view.UTF8Fragment = fragments[index]
+			reply.FragmentParts++
+		} else if text := texts[index]; text.Text != nil {
 			// Text travels once, readable; data_base64 is only for bytes
 			// that are not UTF-8 text. Offsets still index source bytes.
 			view.TextUTF8 = text.Text

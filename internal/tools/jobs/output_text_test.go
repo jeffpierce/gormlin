@@ -1,6 +1,8 @@
 package jobs
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -68,5 +70,31 @@ func TestPageDoesNotEndAStreamInsideACharacter(t *testing.T) {
 	if first.TextUTF8 == nil || *first.TextUTF8 != "abé" || first.TextIncludesNextPartBytes != 1 ||
 		last.TextUTF8 == nil || *last.TextUTF8 != "\n" || last.TextStartsInPreviousPartBytes != 1 || first.Start != 0 || last.Start != 6 {
 		t.Fatalf("split character text: first %+v last %+v", first, last)
+	}
+}
+
+// When the rest of a character is not on the page at all (a cursor inside it,
+// or a gap after it), its bytes are labelled a UTF-8 fragment, not binary,
+// and the text around them is still text.
+func TestCharacterPiecesWithoutTheirRestAreFragmentsNotBinary(t *testing.T) {
+	reply, _ := redactOutputPage(seam.JobOutputPage{RequestedCursor: 1, NextCursor: 12, Parts: []seam.JobOutputPart{
+		rawPart(1, seam.JobStdout, "\xa9 caf\xc3"), {Start: 7, End: 10, Gap: true}, rawPart(10, seam.JobStdout, "ok"),
+	}})
+	var got []string
+	for _, part := range reply.Parts {
+		switch {
+		case part.UTF8Fragment != "":
+			got = append(got, fmt.Sprintf("%d-%d fragment %s", part.Start, part.End, part.UTF8Fragment))
+		case part.TextUTF8 != nil:
+			got = append(got, fmt.Sprintf("%d-%d text %q", part.Start, part.End, *part.TextUTF8))
+		case part.Gap:
+			got = append(got, fmt.Sprintf("%d-%d gap", part.Start, part.End))
+		default:
+			got = append(got, fmt.Sprintf("%d-%d binary", part.Start, part.End))
+		}
+	}
+	want := []string{"1-2 fragment starts_inside_a_character", `2-6 text " caf"`, "6-7 fragment ends_inside_a_character", "7-10 gap", `10-12 text "ok"`}
+	if strings.Join(got, "; ") != strings.Join(want, "; ") || reply.BinaryParts != 0 || reply.FragmentParts != 2 {
+		t.Fatalf("parts:\n got %v\nwant %v (binary %d, fragments %d)", got, want, reply.BinaryParts, reply.FragmentParts)
 	}
 }

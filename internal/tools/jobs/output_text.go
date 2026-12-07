@@ -10,9 +10,10 @@ import (
 
 // pageAlignment says how a model-facing output page was ended, for its receipt.
 type pageAlignment struct {
-	Decision     string // line, gap, rune, unchanged
-	Cause        string
-	TrimmedBytes int64
+	Decision       string // line, gap, rune, character, lookahead, unchanged
+	Cause          string
+	TrimmedBytes   int64
+	ReadAheadBytes int64 // bytes read past max_bytes to finish a character
 }
 
 // alignPageToLine ends a page that has more after it at the last line end (or
@@ -130,7 +131,7 @@ type partText struct {
 // land between the two halves. A stream's Text values joined in page order
 // are exactly its bytes. Windows text projections are read part by part,
 // since their bytes are display text, not the captured bytes.
-func streamTexts(parts []seam.JobOutputPart) []partText {
+func streamTexts(parts []seam.JobOutputPart, fragments []string) []partText {
 	views := make([]partText, len(parts))
 	var runs [][]int
 	open := map[seam.JobOutputSource]int{} // source -> index into runs
@@ -138,7 +139,7 @@ func streamTexts(parts []seam.JobOutputPart) []partText {
 		switch {
 		case part.Gap:
 			clear(open)
-		case len(part.Data) == 0:
+		case len(part.Data) == 0, fragments != nil && fragments[index] != "":
 		case part.WindowsTextProjected:
 			delete(open, part.Source)
 			runs = append(runs, []int{index})
@@ -267,4 +268,153 @@ func cutPageAt(page *seam.JobOutputPage, cut int64) bool {
 	}
 	page.Parts, page.NextCursor = kept, cut
 	return true
+}
+
+// lookaheadBytes bounds how far past max_bytes a page reads to finish a
+// character it would otherwise end inside, when trimming back to the
+// character's start would leave the page empty (max_bytes can be 1).
+const lookaheadBytes = 64
+
+// unfinishedCharacter reports the stream and the source offset of the
+// character a page ends inside when line and character alignment cannot end
+// the page before it: the page holds nothing else.
+func unfinishedCharacter(page seam.JobOutputPage) (seam.JobOutputSource, int64, bool) {
+	if !page.HasMore {
+		return "", 0, false
+	}
+	probe := page
+	probe.Parts = append([]seam.JobOutputPart(nil), page.Parts...)
+	alignPageToLine(&probe)
+	cut, inside := streamEndsInsideCharacter(probe.Parts)
+	if !inside {
+		return "", 0, false
+	}
+	for _, part := range probe.Parts {
+		if !part.Gap && cut >= part.Start && cut < part.End {
+			return part.Source, cut, true
+		}
+	}
+	return "", 0, false
+}
+
+// characterEnd is the source offset just after the character of source that
+// starts at start, read from a longer page; false when a gap or the page's
+// end comes first.
+func characterEnd(page seam.JobOutputPage, source seam.JobOutputSource, start int64) (int64, bool) {
+	var char []byte
+	for _, part := range page.Parts {
+		if part.End <= start {
+			continue
+		}
+		if part.Gap || part.WindowsTextProjected {
+			return 0, false
+		}
+		if part.Source != source {
+			continue
+		}
+		for at := max(start, part.Start); at < part.End; at++ {
+			char = append(char, part.Data[at-part.Start])
+			if utf8.FullRune(char) {
+				return at + 1, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// endPageAt ends a page read ahead at the end of the character it finishes.
+func endPageAt(page *seam.JobOutputPage, end int64) pageAlignment {
+	readEnd := page.NextCursor
+	more := page.HasMore || end < readEnd
+	if !cutPageAt(page, end) {
+		return pageAlignment{Decision: "unchanged", Cause: "read-ahead page was empty"}
+	}
+	page.HasMore = more
+	return pageAlignment{Decision: "lookahead", Cause: "max_bytes ended inside a character; read on to finish it",
+		TrimmedBytes: readEnd - end}
+}
+
+// splitEdgeFragments splits off the bytes of a character that a stream's
+// bytes on this page start or end inside, when no part on the page holds
+// the rest (a cursor inside a character, a gap, the end of the output, or a
+// read-ahead that could not finish it). They are a UTF-8 fragment, not
+// binary: the reply says so instead of counting them as binary data.
+func splitEdgeFragments(parts []seam.JobOutputPart) ([]seam.JobOutputPart, []string) {
+	type span struct {
+		start, end int64
+		reason     string
+	}
+	var spans []span
+	var runs [][]int
+	open := map[seam.JobOutputSource]int{}
+	for index, part := range parts {
+		switch {
+		case part.Gap:
+			clear(open)
+		case len(part.Data) == 0:
+		case part.WindowsTextProjected:
+			delete(open, part.Source)
+		default:
+			at, ok := open[part.Source]
+			if !ok {
+				at = len(runs)
+				open[part.Source] = at
+				runs = append(runs, nil)
+			}
+			runs[at] = append(runs[at], index)
+		}
+	}
+	for _, run := range runs {
+		var joined []byte
+		var offsets []int64
+		for _, index := range run {
+			joined = append(joined, parts[index].Data...)
+			for k := range parts[index].Data {
+				offsets = append(offsets, parts[index].Start+int64(k))
+			}
+		}
+		lead := 0
+		for lead < len(joined) && lead < utf8.UTFMax-1 && !utf8.RuneStart(joined[lead]) {
+			lead++
+		}
+		if lead > 0 {
+			spans = append(spans, span{offsets[0], offsets[lead-1] + 1, "starts_inside_a_character"})
+		}
+		if keep := runeBoundary(joined[lead:]) + lead; keep < len(joined) {
+			spans = append(spans, span{offsets[keep], offsets[len(joined)-1] + 1, "ends_inside_a_character"})
+		}
+	}
+	if len(spans) == 0 {
+		return parts, nil
+	}
+	cuts := map[int64]bool{}
+	for _, sp := range spans {
+		cuts[sp.start], cuts[sp.end] = true, true
+	}
+	var out []seam.JobOutputPart
+	var reasons []string
+	for _, part := range parts {
+		if part.Gap || part.WindowsTextProjected || len(part.Data) == 0 {
+			out, reasons = append(out, part), append(reasons, "")
+			continue
+		}
+		from := part.Start
+		for at := part.Start + 1; at <= part.End; at++ {
+			if at != part.End && !cuts[at] {
+				continue
+			}
+			piece := part
+			piece.Start, piece.End = from, at
+			piece.Data = part.Data[from-part.Start : at-part.Start]
+			reason := ""
+			for _, sp := range spans {
+				if from >= sp.start && at <= sp.end {
+					reason = sp.reason
+				}
+			}
+			out, reasons = append(out, piece), append(reasons, reason)
+			from = at
+		}
+	}
+	return out, reasons
 }

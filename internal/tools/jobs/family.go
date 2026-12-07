@@ -64,11 +64,28 @@ func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle)
 		case "output":
 			var page seam.JobOutputPage
 			page, err = service.Output(ctx, actor, seam.JobOutputQuery{JobTarget: p.JobTarget, Cursor: p.byteCursor, MaxBytes: value(p.MaxBytes), DecodeWindowsText: true})
+			var endAt *int64
+			var readAhead int64
+			if maxBytes := value(p.MaxBytes); err == nil && maxBytes > 0 {
+				// A small max_bytes can end the page inside its only
+				// character; read a bounded distance further to finish it.
+				if source, start, ok := unfinishedCharacter(page); ok {
+					longer, lerr := service.Output(ctx, actor, seam.JobOutputQuery{JobTarget: p.JobTarget, Cursor: p.byteCursor,
+						MaxBytes: min(maxBytes+lookaheadBytes, seam.JobOutputQueryBytes), DecodeWindowsText: true})
+					if lerr == nil {
+						if end, ok := characterEnd(longer, source, start); ok {
+							readAhead = end - page.NextCursor
+							page, endAt = longer, &end
+						}
+					}
+				}
+			}
 			if err == nil {
 				logReadTarget(ctx, actor, p.Action, page.Coverage.JobTarget, p.JobAttemptID)
 				var redacted int
 				var reply outputReply
-				reply, redacted = redactOutputPage(page)
+				reply, redacted = redactOutputPageEndingAt(page, endAt)
+				reply.Alignment.ReadAheadBytes = readAhead
 				result = reply
 				decision, cause := "pass", "no additional credential-shaped value found in returned projection"
 				if redacted > 0 || page.RedactedBytes > 0 {
@@ -81,9 +98,9 @@ func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle)
 					"redacted_credential_values", redacted, "redacted_bytes", page.RedactedBytes,
 					"redaction_context_incomplete", page.RedactionContextIncomplete, "cursor", p.byteCursor,
 					// The same receipt says how the page was ended and encoded.
-					"next_cursor", reply.NextCursor, "has_more", reply.HasMore, "text_parts", reply.TextParts, "binary_parts", reply.BinaryParts,
+					"next_cursor", reply.NextCursor, "has_more", reply.HasMore, "text_parts", reply.TextParts, "binary_parts", reply.BinaryParts, "utf8_fragment_parts", reply.FragmentParts,
 					"page_end", reply.Alignment.Decision, "page_end_cause", reply.Alignment.Cause,
-					"moved_to_next_page_bytes", reply.Alignment.TrimmedBytes, "receipt", true)
+					"moved_to_next_page_bytes", reply.Alignment.TrimmedBytes, "read_ahead_bytes", reply.Alignment.ReadAheadBytes, "receipt", true)
 			}
 		case "cancel":
 			result, err = service.Cancel(ctx, seam.JobCancelCommand{JobTarget: p.JobTarget,
