@@ -37,7 +37,7 @@ func TestNextRequestEstimateCountsJobsWorkerInitialLoads(t *testing.T) {
 	}
 
 	advertised := func(producer string) []seam.ToolDefinition {
-		set := toolload.New(defs, initialToolLoads(producer)...)
+		set := toolload.New(defs, initialToolLoads(producer, defs)...)
 		if set == nil {
 			t.Fatal("tool set not deferred")
 		}

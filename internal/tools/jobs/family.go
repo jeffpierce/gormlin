@@ -67,7 +67,9 @@ func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle)
 			if err == nil {
 				logReadTarget(ctx, actor, p.Action, page.Coverage.JobTarget, p.JobAttemptID)
 				var redacted int
-				result, redacted = redactOutputPage(page)
+				var reply outputReply
+				reply, redacted = redactOutputPage(page)
+				result = reply
 				decision, cause := "pass", "no additional credential-shaped value found in returned projection"
 				if redacted > 0 || page.RedactedBytes > 0 {
 					decision, cause = "redact", "command output contained credential-shaped values"
@@ -77,7 +79,11 @@ func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle)
 					"job_id", page.Coverage.JobID, "job_attempt_id", page.Coverage.JobAttemptID,
 					"decision", decision, "cause", cause,
 					"redacted_credential_values", redacted, "redacted_bytes", page.RedactedBytes,
-					"redaction_context_incomplete", page.RedactionContextIncomplete, "cursor", p.byteCursor, "receipt", true)
+					"redaction_context_incomplete", page.RedactionContextIncomplete, "cursor", p.byteCursor,
+					// The same receipt says how the page was ended and encoded.
+					"next_cursor", reply.NextCursor, "has_more", reply.HasMore, "text_parts", reply.TextParts, "binary_parts", reply.BinaryParts,
+					"page_end", reply.Alignment.Decision, "page_end_cause", reply.Alignment.Cause,
+					"moved_to_next_page_bytes", reply.Alignment.TrimmedBytes, "receipt", true)
 			}
 		case "cancel":
 			result, err = service.Cancel(ctx, seam.JobCancelCommand{JobTarget: p.JobTarget,

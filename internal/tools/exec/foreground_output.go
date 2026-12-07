@@ -21,6 +21,35 @@ type foregroundOutput struct {
 	LossSpans                  []outputLossSpan
 	RedactedBytes              int64
 	RedactionContextIncomplete bool
+	// StdoutSpans and StderrSpans place each captured byte of a stream in the
+	// job's common output address space, the cursor jobs output takes.
+	StdoutSpans []streamSpan
+	StderrSpans []streamSpan
+	// ReadThrough is the cursor after the last byte this read covered.
+	ReadThrough int64
+}
+
+// streamSpan is a run of one stream's captured bytes: stream bytes
+// [StreamStart, StreamStart+Length) are job output bytes from Cursor on.
+type streamSpan struct {
+	StreamStart int64
+	Cursor      int64
+	Length      int64
+}
+
+// cursorOf returns the jobs output cursor of a captured stream byte. A byte
+// past what was captured continues where this read stopped.
+func (out *foregroundOutput) cursorOf(source seam.JobOutputSource, streamByte int64) int64 {
+	spans := out.StdoutSpans
+	if source == seam.JobStderr {
+		spans = out.StderrSpans
+	}
+	for _, span := range spans {
+		if streamByte >= span.StreamStart && streamByte < span.StreamStart+span.Length {
+			return span.Cursor + streamByte - span.StreamStart
+		}
+	}
+	return out.ReadThrough
 }
 
 func readForegroundOutput(ctx context.Context, service seam.CommandJobs, actor seam.JobControlActor, target seam.JobTarget) (foregroundOutput, error) {
@@ -31,6 +60,7 @@ func readForegroundOutput(ctx context.Context, service seam.CommandJobs, actor s
 		remainingRead := maxReadBytes - readBytes
 		if remainingRead <= 0 {
 			out.Truncated = true
+			out.ReadThrough = cursor
 			return out, nil
 		}
 		page, err := service.Output(ctx, actor, seam.JobOutputQuery{JobTarget: target, Cursor: cursor,
@@ -67,8 +97,15 @@ func readForegroundOutput(ctx context.Context, service seam.CommandJobs, actor s
 				*limited = true
 				out.Truncated = true
 			}
+			span := streamSpan{StreamStart: int64(dst.Len()), Cursor: part.Start, Length: int64(len(data))}
+			if part.Source == seam.JobStderr {
+				out.StderrSpans = append(out.StderrSpans, span)
+			} else {
+				out.StdoutSpans = append(out.StdoutSpans, span)
+			}
 			_, _ = dst.Write(data)
 		}
+		out.ReadThrough = page.NextCursor
 		if !page.HasMore || readBytes >= maxReadBytes || (out.Stdout.Len() >= maxCapturedStreamBytes && out.Stderr.Len() >= maxCapturedStreamBytes) {
 			out.Truncated = out.Truncated || page.HasMore
 			return out, nil

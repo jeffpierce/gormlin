@@ -3,7 +3,6 @@ package jobs
 import (
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -17,9 +16,12 @@ type outputPart struct {
 
 type outputReply struct {
 	seam.JobOutputPage
-	Parts                    []outputPart `json:"parts"`
-	RedactedCredentialValues int          `json:"redacted_credential_values,omitempty"`
-	RedactionNotice          string       `json:"redaction_notice,omitempty"`
+	Parts                    []outputPart  `json:"parts"`
+	TextParts                int           `json:"-"`
+	BinaryParts              int           `json:"-"`
+	Alignment                pageAlignment `json:"-"`
+	RedactedCredentialValues int           `json:"redacted_credential_values,omitempty"`
+	RedactionNotice          string        `json:"redaction_notice,omitempty"`
 }
 
 func redactOutputPage(page seam.JobOutputPage) (outputReply, int) {
@@ -62,12 +64,20 @@ func redactOutputPage(page seam.JobOutputPage) (outputReply, int) {
 		stream.partLengths = append(stream.partLengths, len(part.Data))
 	}
 	flush()
-	reply := outputReply{JobOutputPage: page, Parts: make([]outputPart, 0, len(page.Parts))}
+	// Masked first, with the whole page as context; then the page is ended on
+	// a line so the next one starts on a whole line.
+	alignment := alignPageToLine(&page)
+	reply := outputReply{JobOutputPage: page, Parts: make([]outputPart, 0, len(page.Parts)), Alignment: alignment}
 	for _, part := range page.Parts {
 		view := outputPart{JobOutputPart: part, WindowsTextProjected: part.WindowsTextProjected}
-		if part.WindowsTextProjected && utf8.Valid(part.Data) && !strings.ContainsRune(string(part.Data), 0) {
-			text := string(part.Data)
+		if text, ok := textOf(part.Data); ok {
+			// Text travels once, readable; data_base64 is only for bytes
+			// that are not UTF-8 text. Offsets still index source bytes.
 			view.TextUTF8 = &text
+			view.Data = nil
+			reply.TextParts++
+		} else if len(part.Data) > 0 {
+			reply.BinaryParts++
 		}
 		reply.Parts = append(reply.Parts, view)
 	}

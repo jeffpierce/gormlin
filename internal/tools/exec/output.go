@@ -28,8 +28,47 @@ func outputWasTruncated(text string) bool {
 // truncateOutput returns text unchanged within both limits. Otherwise it keeps
 // a bounded head and tail and records the original line and byte counts.
 func truncateOutput(text string) string {
-	if !outputWasTruncated(text) {
+	return truncateOutputRoute(text, "")
+}
+
+// truncateOutputRoute is truncateOutput whose marker names route, the call
+// that reads the omitted lines, when there is one.
+func truncateOutputRoute(text, route string) string {
+	split, ok := splitPreview(text)
+	if !ok {
 		return text
+	}
+	var b strings.Builder
+	b.WriteString(split.head)
+	b.WriteString(fmt.Sprintf(
+		"\n\n--- OUTPUT_TRUNCATED: showing the head and tail; omitted %d lines and %d bytes (%d lines, %d bytes total) ---\n",
+		split.omittedLines, split.omittedBytes, split.totalLines, split.byteLen,
+	))
+	if route != "" {
+		b.WriteString("--- Read the omitted lines with " + route + " ---\n\n")
+	} else {
+		b.WriteString("--- Use more specific commands to reduce output (add | head, filter, limit scope) ---\n\n")
+	}
+	// A single line longer than the limit has no later lines, but it has a tail.
+	if split.tail != "" {
+		b.WriteString(split.tail)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// previewSplit is what a truncated preview shows of a stream: head is always a
+// prefix of the text, so len(head) is where the omitted part begins.
+type previewSplit struct {
+	head, tail                 string
+	totalLines, shownLines     int
+	omittedLines, omittedBytes int
+	byteLen                    int
+}
+
+func splitPreview(text string) (previewSplit, bool) {
+	if !outputWasTruncated(text) {
+		return previewSplit{}, false
 	}
 
 	lines := strings.Split(text, "\n")
@@ -63,20 +102,6 @@ func truncateOutput(text string) string {
 		tail = tail[len(tail)-previewPartBytes:]
 	}
 	shownLines := headEnd + totalLines - tailStart
-	omittedLines := max(0, totalLines-shownLines)
-	omittedBytes := max(0, byteLen-len(head)-len(tail))
-
-	var b strings.Builder
-	b.WriteString(head)
-	b.WriteString(fmt.Sprintf(
-		"\n\n--- OUTPUT_TRUNCATED: showing the head and tail; omitted %d lines and %d bytes (%d lines, %d bytes total) ---\n"+
-			"--- Use more specific commands to reduce output (add | head, filter, limit scope) ---\n\n",
-		omittedLines, omittedBytes, totalLines, byteLen,
-	))
-	// A single line longer than the limit has no later lines, but it has a tail.
-	if tail != "" {
-		b.WriteString(tail)
-		b.WriteByte('\n')
-	}
-	return b.String()
+	return previewSplit{head: head, tail: tail, totalLines: totalLines, shownLines: shownLines,
+		omittedLines: max(0, totalLines-shownLines), omittedBytes: max(0, byteLen-len(head)-len(tail)), byteLen: byteLen}, true
 }

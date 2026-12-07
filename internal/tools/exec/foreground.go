@@ -3,6 +3,7 @@ package exec
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -24,24 +25,29 @@ type ForegroundResult struct {
 	// Condition is root_exited_descendants_running when the command's root
 	// process exited (exit_code) while processes it started are still alive in
 	// the job; Descendants names them. The job is not terminal.
-	Condition             string                      `json:"condition,omitempty"`
-	Descendants           []seam.JobDescendant        `json:"descendants,omitempty"`
-	Outcome               *seam.JobOutcome            `json:"outcome"`
-	ReasonCode            *string                     `json:"reason_code"`
-	Error                 string                      `json:"error,omitempty"`
-	Runtime               string                      `json:"runtime"`
-	CWD                   string                      `json:"cwd"`
-	Stdout                string                      `json:"stdout"`
-	Stderr                string                      `json:"stderr"`
-	ExitCode              *int64                      `json:"exit_code"`
-	DurationMS            *int64                      `json:"duration_ms"`
-	Truncated             bool                        `json:"truncated"`
-	OutputState           string                      `json:"output_state"`
-	OutputError           string                      `json:"output_error,omitempty"`
-	OutputLossSpans       []outputLossSpan            `json:"output_loss_spans,omitempty"`
-	OutputLossReasons     []string                    `json:"output_loss_reasons,omitempty"`
-	OutputTailUnobserved  bool                        `json:"output_tail_unobserved"`
-	OutputReadAction      string                      `json:"output_read_action,omitempty"`
+	Condition            string               `json:"condition,omitempty"`
+	Descendants          []seam.JobDescendant `json:"descendants,omitempty"`
+	Outcome              *seam.JobOutcome     `json:"outcome"`
+	ReasonCode           *string              `json:"reason_code"`
+	Error                string               `json:"error,omitempty"`
+	Runtime              string               `json:"runtime"`
+	CWD                  string               `json:"cwd"`
+	Stdout               string               `json:"stdout"`
+	Stderr               string               `json:"stderr"`
+	ExitCode             *int64               `json:"exit_code"`
+	DurationMS           *int64               `json:"duration_ms"`
+	Truncated            bool                 `json:"truncated"`
+	OutputState          string               `json:"output_state"`
+	OutputError          string               `json:"output_error,omitempty"`
+	OutputLossSpans      []outputLossSpan     `json:"output_loss_spans,omitempty"`
+	OutputLossReasons    []string             `json:"output_loss_reasons,omitempty"`
+	OutputTailUnobserved bool                 `json:"output_tail_unobserved"`
+	OutputReadAction     string               `json:"output_read_action,omitempty"`
+	// OutputNextCursor is the jobs output cursor to read omitted output from;
+	// the per-stream cursors say where each stream's omitted part begins.
+	OutputNextCursor      *int64                      `json:"output_next_cursor,omitempty"`
+	StdoutOmittedCursor   *int64                      `json:"stdout_omitted_cursor,omitempty"`
+	StderrOmittedCursor   *int64                      `json:"stderr_omitted_cursor,omitempty"`
 	OutputRetentionNotice string                      `json:"output_retention_notice,omitempty"`
 	StdoutOriginalResult  *seam.ToolResultArtifactRef `json:"stdout_original_result,omitempty"`
 	StderrOriginalResult  *seam.ToolResultArtifactRef `json:"stderr_original_result,omitempty"`
@@ -101,8 +107,17 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 			// The agent's view first, then bound and retain: the spill copy holds
 			// the same text the transcript shows.
 			stdout, stderr := commandOutput(ctx, preview.Stdout.String(), preview.Stderr.String())
-			result.Stdout, result.Stderr = truncateOutput(stdout), truncateOutput(stderr)
-			retained := retainOutputStreams(ctx, retainer, stdout, stderr, preview.StdoutLimited, preview.StderrLimited)
+			route, routed := foregroundOutputRoute(&preview, stdout, stderr)
+			if routed {
+				target := admission.Job.JobTarget
+				result.Stdout = truncateOutputRoute(stdout, route.marker(target, seam.JobStdout))
+				result.Stderr = truncateOutputRoute(stderr, route.marker(target, seam.JobStderr))
+				cursor := route.Cursor
+				result.OutputNextCursor, result.StdoutOmittedCursor, result.StderrOmittedCursor = &cursor, route.StdoutCursor, route.StderrCursor
+			} else {
+				result.Stdout, result.Stderr = truncateOutput(stdout), truncateOutput(stderr)
+			}
+			retained := retainOutputStreams(ctx, retainer, stdout, stderr, preview.StdoutLimited, preview.StderrLimited, routed)
 			result.StdoutOriginalResult, result.StderrOriginalResult = retained.Stdout, retained.Stderr
 			result.OutputRetentionNotice = retained.Notice
 			if preview.RedactedBytes > 0 {
@@ -119,11 +134,27 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 			stderrLimited := outputWasTruncated(stderr) || preview.StderrLimited
 			jobsOutputAvailable := preview.Truncated || preview.Page.Coverage.DroppedBytes > 0 || len(preview.LossSpans) > 0 || result.OutputTailUnobserved ||
 				stdoutLimited && retained.Stdout == nil || stderrLimited && retained.Stderr == nil
-			result.OutputReadAction = outputReadAction(retained.Stdout, retained.Stderr, jobsOutputAvailable)
 			result.OutputState = foregroundOutputState(observation.Status.Job.State, observation.Status.Output, preview)
-			if jobsOutputAvailable {
-				result.OutputRetentionNotice = strings.TrimSpace(result.OutputRetentionNotice + " Some command output is missing or its tail is not verified; use the jobs output action and inspect its gaps and coverage.")
+			if routed {
+				// The jobs tool, not the deferred mcp.read_result, is the route:
+				// it pages the retained job output itself, from an exact cursor.
+				result.OutputReadAction = route.readAction(admission.Job.JobTarget)
+			} else if jobsOutputAvailable {
+				// Nothing shown was cut; what is unverified is the tail after this read.
+				route = outputRoute{Cursor: preview.ReadThrough, Causes: []string{"tail_unverified"}}
+				result.OutputReadAction = route.readAction(admission.Job.JobTarget)
+				cursor := route.Cursor
+				result.OutputNextCursor = &cursor
 			}
+			if jobsOutputAvailable {
+				result.OutputRetentionNotice = strings.TrimSpace(result.OutputRetentionNotice + " Some command output is missing or its tail is not verified; read it as output_read_action says and inspect its gaps and coverage.")
+			}
+			slog.InfoContext(ctx, "exec foreground output route decided", "module", "tools.exec",
+				"operation_id", string(tools.ExecutionContextFrom(ctx).OperationID),
+				"job_id", admission.Job.JobID, "job_attempt_id", admission.Job.JobAttemptID,
+				"decision", routeDecision(routed, jobsOutputAvailable), "causes", strings.Join(route.Causes, ","),
+				"next_cursor", route.Cursor, "output_state", result.OutputState,
+				"stdout_bytes", preview.Stdout.Len(), "stderr_bytes", preview.Stderr.Len(), "loss_spans", len(preview.LossSpans), "receipt", true)
 			if (stdoutLimited && retained.Stdout == nil || stderrLimited && retained.Stderr == nil) && result.OutputState == "complete" {
 				result.OutputState = "truncated"
 			}
@@ -136,6 +167,17 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 	encoded.IsError = foregroundObservationIsError(observation)
 	encoded.Failure = foregroundFailure(observation)
 	return encoded, nil
+}
+
+func routeDecision(routed, jobsOutputAvailable bool) string {
+	switch {
+	case routed:
+		return "jobs_output_from_cursor"
+	case jobsOutputAvailable:
+		return "jobs_output_after_read"
+	default:
+		return "inline_complete"
+	}
 }
 
 func compactForeground(job seam.JobRecord, observation seam.JobForegroundResult) ForegroundResult {
