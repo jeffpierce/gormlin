@@ -48,3 +48,9 @@ func Bootstrap(releaseDir string) (int, error) {
 	}
 	return rc, nil
 }
+
+// IsHelperProcess reports whether this process is a CEF helper, using the
+// same test shim_bootstrap applies (shim_core_darwin.c is_helper). The process
+// gate asks it before any preflight so that no failure, early or late, can
+// send a helper on into ordinary Gormlin startup.
+func IsHelperProcess() bool { return C.shim_is_helper_process() != 0 }

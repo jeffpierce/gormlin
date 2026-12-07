@@ -105,19 +105,27 @@ func RunCEFGateOrExit() (Gate, error) {
 	if handled, code := jobguard.WorkerMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {
 		os.Exit(code)
 	}
+	// Classify before any preflight: a CEF child must never fall through into
+	// ordinary startup, whichever step fails (cefchild.go).
+	child := isCEFChildProcess()
 	releaseDir, err := cefReleaseDir()
 	if err != nil {
+		if child {
+			exitFailedCEFChild("release_dir", err)
+		}
 		return Gate{}, err
 	}
 
 	libcefPath := cefLibraryPath(releaseDir)
 	info, err := os.Stat(libcefPath)
-	if err != nil {
-		return missingEngineGate(releaseDir, libcefPath, err)
+	if err == nil && info.IsDir() {
+		err = fmt.Errorf("%s is a directory", libcefPath)
 	}
-	if info.IsDir() {
-		return missingEngineGate(releaseDir, libcefPath,
-			fmt.Errorf("%s is a directory", libcefPath))
+	if err != nil {
+		if child {
+			exitFailedCEFChild("engine_preflight", err)
+		}
+		return missingEngineGate(releaseDir, libcefPath, err)
 	}
 
 	// JOIN: the landed cef.Bootstrap
@@ -129,6 +137,12 @@ func RunCEFGateOrExit() (Gate, error) {
 	rc, bootErr := bootstrapCEF(releaseDir)
 	if rc >= 0 {
 		os.Exit(rc)
+	}
+	if child {
+		if bootErr == nil {
+			bootErr = fmt.Errorf("cef bootstrap returned %d (browser process) for a process classified as a CEF child", rc)
+		}
+		exitFailedCEFChild("bootstrap", bootErr)
 	}
 	if bootErr != nil {
 		gate := Gate{ReleaseDir: releaseDir, EngineMissing: true, Reason: bootErr.Error()}
