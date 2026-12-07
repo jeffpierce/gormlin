@@ -12,6 +12,10 @@ type outputPart struct {
 	seam.JobOutputPart
 	WindowsTextProjected bool    `json:"windows_text_projected,omitempty"`
 	TextUTF8             *string `json:"text_utf8,omitempty"`
+	// A character split between two parts of one stream is text in the part
+	// where it starts; these count the bytes that crossed.
+	TextIncludesNextPartBytes     int `json:"text_includes_next_part_bytes,omitempty"`
+	TextStartsInPreviousPartBytes int `json:"text_starts_in_previous_part_bytes,omitempty"`
 }
 
 type outputReply struct {
@@ -68,12 +72,15 @@ func redactOutputPage(page seam.JobOutputPage) (outputReply, int) {
 	// a line so the next one starts on a whole line.
 	alignment := alignPageToLine(&page)
 	reply := outputReply{JobOutputPage: page, Parts: make([]outputPart, 0, len(page.Parts)), Alignment: alignment}
-	for _, part := range page.Parts {
+	texts := streamTexts(page.Parts)
+	for index, part := range page.Parts {
 		view := outputPart{JobOutputPart: part, WindowsTextProjected: part.WindowsTextProjected}
-		if text, ok := textOf(part.Data); ok {
+		if text := texts[index]; text.Text != nil {
 			// Text travels once, readable; data_base64 is only for bytes
 			// that are not UTF-8 text. Offsets still index source bytes.
-			view.TextUTF8 = &text
+			view.TextUTF8 = text.Text
+			view.TextIncludesNextPartBytes = text.IncludesNextPartBytes
+			view.TextStartsInPreviousPartBytes = text.StartsInPreviousPartBytes
 			view.Data = nil
 			reply.TextParts++
 		} else if len(part.Data) > 0 {

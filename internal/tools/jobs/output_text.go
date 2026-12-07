@@ -23,7 +23,7 @@ type pageAlignment struct {
 // holding Windows text projections, whose data does not index source bytes.
 // A page with no line end or gap at all (one long line) ends on a UTF-8
 // character boundary instead, so its text still decodes.
-func alignPageToLine(page *seam.JobOutputPage) pageAlignment {
+func alignToLineOnce(page *seam.JobOutputPage) pageAlignment {
 	if !page.HasMore || len(page.Parts) == 0 {
 		return pageAlignment{Decision: "unchanged", Cause: "last page of retained output"}
 	}
@@ -71,6 +71,30 @@ func alignPageToLine(page *seam.JobOutputPage) pageAlignment {
 	return pageAlignment{Decision: "rune", Cause: "line longer than the page", TrimmedBytes: end - last.End}
 }
 
+// alignPageToLine ends a page that has more after it on a line end, and so
+// that no stream on it ends inside a character: a character split between
+// pipe reads, with the other stream's output between the halves, would
+// otherwise be unreadable on both pages.
+func alignPageToLine(page *seam.JobOutputPage) pageAlignment {
+	end := page.NextCursor
+	result := alignToLineOnce(page)
+	for range len(page.Parts) + 1 {
+		if !page.HasMore {
+			break
+		}
+		cut, inside := streamEndsInsideCharacter(page.Parts)
+		if !inside || !cutPageAt(page, cut) {
+			break
+		}
+		result = alignToLineOnce(page)
+		if result.Decision == "unchanged" {
+			result.Decision, result.Cause = "character", "a stream's last bytes on the page were an unfinished character"
+		}
+		result.TrimmedBytes = end - page.NextCursor
+	}
+	return result
+}
+
 // runeBoundary returns how much of data ends on a whole UTF-8 character: a
 // trailing incomplete sequence (at most 3 bytes) is left for the next page.
 func runeBoundary(data []byte) int {
@@ -87,15 +111,160 @@ func runeBoundary(data []byte) int {
 	return len(data)
 }
 
-// textOf is the text view of output bytes: valid UTF-8 without NUL. Anything
-// else stays base64 (data_base64), because it is not text a model can read.
-func textOf(data []byte) (string, bool) {
-	if len(data) == 0 || !utf8.Valid(data) {
-		return "", false
+// partText is a part's text view. A character is text in the part where it
+// starts: when a pipe read ended inside a character and the rest is in the
+// stream's next part, that part's first bytes are already in this text.
+type partText struct {
+	Text *string
+	// IncludesNextPartBytes counts bytes at the end of Text that lie in
+	// later parts of the same stream.
+	IncludesNextPartBytes int
+	// StartsInPreviousPartBytes counts bytes at the start of this part's
+	// range that are already in an earlier part's Text.
+	StartsInPreviousPartBytes int
+}
+
+// streamTexts gives every part its text view, or none when its bytes are not
+// UTF-8 text. Parts of one stream are read together, between gaps, because a
+// pipe read can end inside a character and the other stream's output can
+// land between the two halves. A stream's Text values joined in page order
+// are exactly its bytes. Windows text projections are read part by part,
+// since their bytes are display text, not the captured bytes.
+func streamTexts(parts []seam.JobOutputPart) []partText {
+	views := make([]partText, len(parts))
+	var runs [][]int
+	open := map[seam.JobOutputSource]int{} // source -> index into runs
+	for index, part := range parts {
+		switch {
+		case part.Gap:
+			clear(open)
+		case len(part.Data) == 0:
+		case part.WindowsTextProjected:
+			delete(open, part.Source)
+			runs = append(runs, []int{index})
+		default:
+			at, ok := open[part.Source]
+			if !ok {
+				at = len(runs)
+				open[part.Source] = at
+				runs = append(runs, nil)
+			}
+			runs[at] = append(runs[at], index)
+		}
 	}
-	text := string(data)
-	if strings.ContainsRune(text, 0) {
-		return "", false
+	for _, run := range runs {
+		var joined []byte
+		var owner []int
+		for _, index := range run {
+			joined = append(joined, parts[index].Data...)
+			for range parts[index].Data {
+				owner = append(owner, index)
+			}
+		}
+		binary := map[int]bool{}
+		// A part is binary when it holds a byte that is not UTF-8 text, or a
+		// character that crosses into a binary part (else its bytes would be
+		// both text here and data_base64 there). Repeat until that settles.
+		for changed := true; changed; {
+			changed = false
+			for at := 0; at < len(joined); {
+				r, size := utf8.DecodeRune(joined[at:])
+				bad := (r == utf8.RuneError && size <= 1) || r == 0
+				for k := at; k < at+size; k++ {
+					bad = bad || binary[owner[k]]
+				}
+				if bad {
+					for k := at; k < at+size; k++ {
+						if !binary[owner[k]] {
+							binary[owner[k]], changed = true, true
+						}
+					}
+				}
+				at += size
+			}
+		}
+		texts := map[int]*strings.Builder{}
+		for _, index := range run {
+			if !binary[index] {
+				texts[index] = &strings.Builder{}
+			}
+		}
+		for at := 0; at < len(joined); {
+			_, size := utf8.DecodeRune(joined[at:])
+			if first := owner[at]; !binary[first] {
+				texts[first].Write(joined[at : at+size])
+				for k := at + 1; k < at+size; k++ {
+					if owner[k] != first {
+						views[first].IncludesNextPartBytes++
+						views[owner[k]].StartsInPreviousPartBytes++
+					}
+				}
+			}
+			at += size
+		}
+		for index, text := range texts {
+			value := text.String()
+			views[index].Text = &value
+		}
 	}
-	return text, true
+	return views
+}
+
+// streamEndsInsideCharacter finds, on a page with more after it, the first
+// stream whose last bytes on the page are an unfinished character, and the
+// source offset where that character starts. The page then ends there so
+// the character is read whole on the next page.
+func streamEndsInsideCharacter(parts []seam.JobOutputPart) (int64, bool) {
+	cut, found := int64(0), false
+	tails := map[seam.JobOutputSource][]int{}
+	for index, part := range parts {
+		switch {
+		case part.Gap:
+			clear(tails)
+		case len(part.Data) == 0:
+		case part.WindowsTextProjected:
+			delete(tails, part.Source)
+		default:
+			tails[part.Source] = append(tails[part.Source], index)
+		}
+	}
+	for _, run := range tails {
+		var joined []byte
+		var offsets []int64
+		for _, index := range run {
+			joined = append(joined, parts[index].Data...)
+			for k := range parts[index].Data {
+				offsets = append(offsets, parts[index].Start+int64(k))
+			}
+		}
+		if keep := runeBoundary(joined); keep < len(joined) {
+			if at := offsets[keep]; !found || at < cut {
+				cut, found = at, true
+			}
+		}
+	}
+	return cut, found
+}
+
+// cutPageAt ends the page before source offset cut. It reports false, and
+// leaves the page alone, when nothing would be left.
+func cutPageAt(page *seam.JobOutputPage, cut int64) bool {
+	var kept []seam.JobOutputPart
+	for _, part := range page.Parts {
+		if part.Start >= cut {
+			break
+		}
+		if part.End > cut {
+			if !part.Gap {
+				part.Data = part.Data[:cut-part.Start]
+			}
+			part.End = cut
+		}
+		kept = append(kept, part)
+	}
+	if len(kept) == 0 {
+		return false
+	}
+	page.Parts, page.NextCursor = kept, cut
+	return true
 }

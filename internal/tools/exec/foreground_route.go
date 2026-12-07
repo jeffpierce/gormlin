@@ -16,7 +16,7 @@ type outputRoute struct {
 	Cursor       int64  // the smallest of the cursors below: read from here and nothing is skipped
 	StdoutCursor *int64 // first stdout byte the preview left out
 	StderrCursor *int64
-	GapCursor    *int64 // first gap (its reason is in output_loss_spans)
+	GapCursor    *int64 // first gap; gap parts carry the job's first loss reason, not a per-gap cause
 	ReadThrough  *int64 // where this result's own read stopped, when more was retained
 	Causes       []string
 }
@@ -105,7 +105,7 @@ func (r outputRoute) readAction(job seam.JobTarget) string {
 		fmt.Fprintf(&b, " stderr's omitted part starts at cursor %d.", *r.StderrCursor)
 	}
 	if r.GapCursor != nil {
-		fmt.Fprintf(&b, " The first gap starts at cursor %d; each gap part says why its bytes are missing.", *r.GapCursor)
+		fmt.Fprintf(&b, " The first gap starts at cursor %d. A gap part's gap_reason is the first loss reason recorded for this job, not a cause for that gap; coverage.loss_reasons lists every reason recorded.", *r.GapCursor)
 	}
 	b.WriteString(" Pages end on a line end; stdout and stderr parts come in output order; text arrives as text_utf8 and only bytes that are not UTF-8 text as data_base64.")
 	return b.String()

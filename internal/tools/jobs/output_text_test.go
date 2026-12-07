@@ -49,3 +49,24 @@ func TestOutputPartIsTextUnlessItIsNotUTF8(t *testing.T) {
 		t.Fatalf("binary part = %+v (text %d, binary %d)", reply.Parts[1], reply.TextParts, reply.BinaryParts)
 	}
 }
+
+// Reported by Dot on PR #49 at 07704d1. A page that ends on stderr's line end
+// can leave stdout's last bytes as half a character; the page ends before
+// that character instead, and the next page reads it whole.
+func TestPageDoesNotEndAStreamInsideACharacter(t *testing.T) {
+	page := seam.JobOutputPage{HasMore: true, NextCursor: 6, Parts: []seam.JobOutputPart{
+		rawPart(0, seam.JobStdout, "ab\xc3"), rawPart(3, seam.JobStderr, "xy\n"),
+	}}
+	got := alignPageToLine(&page)
+	if got.Decision != "character" || page.NextCursor != 2 || len(page.Parts) != 1 || string(page.Parts[0].Data) != "ab" || got.TrimmedBytes != 4 {
+		t.Fatalf("alignment %+v, next %d, parts %+v", got, page.NextCursor, page.Parts)
+	}
+	reply, _ := redactOutputPage(seam.JobOutputPage{NextCursor: 8, Parts: []seam.JobOutputPart{
+		rawPart(0, seam.JobStdout, "ab\xc3"), rawPart(3, seam.JobStderr, "xy\n"), rawPart(6, seam.JobStdout, "\xa9\n"),
+	}})
+	first, last := reply.Parts[0], reply.Parts[2]
+	if first.TextUTF8 == nil || *first.TextUTF8 != "abé" || first.TextIncludesNextPartBytes != 1 ||
+		last.TextUTF8 == nil || *last.TextUTF8 != "\n" || last.TextStartsInPreviousPartBytes != 1 || first.Start != 0 || last.Start != 6 {
+		t.Fatalf("split character text: first %+v last %+v", first, last)
+	}
+}
