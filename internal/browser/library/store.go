@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/layoutfile"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -62,14 +63,14 @@ type memory struct {
 	closes                map[string]struct{}
 	palace                map[string]*answerPalaceRow // key: principal|answer
 	forwards              []AnswerForwardLink
-	// reportedEvictions holds the closed-tab IDs the QueueSession backstop has
-	// already named, so a caller that keeps resending them is not re-paged.
-	reportedEvictions map[string]struct{}
-	// openNotSaved is the set of open-tab IDs the open-tab runaway guard left
-	// out of the last queued session. A tab is named when it enters the set,
-	// not on every save that keeps it out, and named again if it leaves the set
-	// and is later left out again.
-	openNotSaved map[string]struct{}
+	// reportedEvictions holds the closes the QueueSession count backstop has
+	// already named (keyed by the whole close, with multiplicity, since closed
+	// entries may share a tab ID), so a caller that keeps resending them is not
+	// re-paged. It holds only the current drops.
+	reportedEvictions receiptLedger
+	// notSaved holds the tabs the size guard has already named as left out of
+	// the saved image; it holds only the current omissions.
+	notSaved receiptLedger
 }
 
 func NewStore(l *homes.Homes, p Palace) *Store {
@@ -184,39 +185,21 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 		}
 	}
 	m.tabs = append([]seam.BrowserTab(nil), snapshot.Tabs...)
-	// Open tabs stay whole in memory; the runaway guard only shapes the saved
-	// image (sessionToLayout). Name each tab newly left out of it here.
-	_, openDropped := GuardOpenTabs(m.tabs, snapshot.ActiveID)
-	var openNewlyDropped []seam.BrowserTab
-	var openNotSaved map[string]struct{}
-	for _, tab := range openDropped {
-		if openNotSaved == nil {
-			openNotSaved = make(map[string]struct{}, len(openDropped))
-		}
-		openNotSaved[tab.ID] = struct{}{}
-		if _, seen := m.openNotSaved[tab.ID]; !seen {
-			openNewlyDropped = append(openNewlyDropped, tab)
-		}
-	}
-	m.openNotSaved = openNotSaved
+	// Open tabs stay whole in memory; the open runaway guard and the size
+	// guard only shape the saved image (sessionImageLocked names what they
+	// leave out).
 	// The browser applies the runaway guard where its list grows; this is the
 	// backstop for a snapshot that still arrives past it. Each dropped tab is
 	// named once, not on every later save that repeats it.
 	closed, dropped := GuardClosedTabs(snapshot.Closed)
 	m.closed = append([]seam.BrowserTab(nil), closed...)
-	var newlyDropped []seam.BrowserTab
-	if len(dropped) == 0 {
-		m.reportedEvictions = nil
+	droppedKeys := make([]string, len(dropped))
+	for i, tab := range dropped {
+		droppedKeys[i] = closedTabKey(tab)
 	}
-	for _, tab := range dropped {
-		if _, seen := m.reportedEvictions[tab.ID]; seen {
-			continue
-		}
-		if m.reportedEvictions == nil {
-			m.reportedEvictions = map[string]struct{}{}
-		}
-		m.reportedEvictions[tab.ID] = struct{}{}
-		newlyDropped = append(newlyDropped, tab)
+	var newlyDropped []seam.BrowserTab
+	for _, i := range m.reportedEvictions.note(droppedKeys) {
+		newlyDropped = append(newlyDropped, dropped[i])
 	}
 	m.activeID = snapshot.ActiveID
 	for _, id := range snapshot.ClosedAnswers {
@@ -231,6 +214,8 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 	m.latestSessionRevision++
 	revision := m.latestSessionRevision
 	var err error
+	var omitted []sessionOmission
+	var image layoutfile.Layout
 	if s.tabs == nil {
 		err = s.tabPersistenceErr
 		if err == nil {
@@ -240,18 +225,18 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 	} else {
 		// Keep revision allocation and enqueue order under m.mu. Enqueue only
 		// updates bounded persister state; file IO belongs to its worker.
-		s.tabs.queueSession(revision, sessionToLayout(m.tabs, m.activeID, m.closed, m.answers, m.closes))
+		image, omitted = m.sessionImageLocked()
+		s.tabs.queueSession(revision, image)
 	}
 	tabCount, answerCount, persistenceAvailable := len(m.tabs), len(m.answers), s.tabs != nil
+	savedTabs := len(image.Tabs)
 	m.mu.Unlock()
-	for _, tab := range openNewlyDropped {
-		LogOpenTabNotSaved(slog.Default(), OpenTabNotSavedAtQueue, tab)
-	}
 	for _, tab := range newlyDropped {
 		LogClosedTabEvicted(slog.Default(), ClosedTabEvictedAtQueue, tab)
 	}
+	logSessionOmissions(omitted)
 	slog.Default().Debug("browser library session queued", "module", "browser", "revision", revision,
-		"tabs", tabCount, "tabs_not_saved_by_guard", len(openDropped), "answers", answerCount, "persistence_available", persistenceAvailable)
+		"tabs", tabCount, "tabs_saved", savedTabs, "answers", answerCount, "persistence_available", persistenceAvailable)
 	return revision, err
 }
 

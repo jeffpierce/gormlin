@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/layoutfile"
@@ -39,18 +40,36 @@ func GuardClosedTabs[T any](closed []T) (kept, dropped []T) {
 
 // LogClosedTabEvicted is the receipt for one closed tab the runaway guard
 // dropped: it can no longer be reopened and is gone from window-layout.json.
-// Every eviction gets its own receipt so each dropped tab is named.
+// Every eviction gets its own receipt so each dropped tab is named. At close
+// and queue it is the WARN. At startup load the loss has already happened and
+// LogStartupGuardDrops carries the one ERROR, so each receipt there is INFO:
+// every tab is named without paging once per tab.
 func LogClosedTabEvicted(log *slog.Logger, where string, tab seam.BrowserTab) {
 	if log == nil {
 		log = slog.Default()
 	}
-	closedAt := "not_recorded"
-	if !tab.ClosedAt.IsZero() {
-		closedAt = tab.ClosedAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")
+	level := slog.LevelWarn
+	if where == ClosedTabEvictedAtLoad {
+		level = slog.LevelInfo
 	}
-	log.Warn("browser closed tab dropped by runaway guard", "module", string(seam.ModuleBrowser), "receipt", true,
+	log.Log(context.Background(), level, "browser closed tab dropped by runaway guard", "module", string(seam.ModuleBrowser), "receipt", true,
 		"where", where, "guard", MaxClosedTabs, "tab_id", tab.ID, "url", navredact.URL(tab.URL),
-		"closed_at", closedAt, "close_cause", tab.CloseCause, "effect", "closed_tab_not_reopenable")
+		"closed_at", closedAtField(tab.ClosedAt), "close_cause", tab.CloseCause, "effect", "closed_tab_not_reopenable")
+}
+
+// LogStartupGuardDrops is the one ERROR for a saved session that loaded past a
+// runaway guard: the tabs it counts were in the file and are not restored. Each
+// is named in its own INFO receipt.
+func LogStartupGuardDrops(log *slog.Logger, openDropped, closedDropped int) {
+	if openDropped == 0 && closedDropped == 0 {
+		return
+	}
+	if log == nil {
+		log = slog.Default()
+	}
+	log.Error("browser saved session loaded past runaway guard", "module", string(seam.ModuleBrowser), "receipt", true,
+		"where", ClosedTabEvictedAtLoad, "open_tabs_not_restored", openDropped, "closed_tabs_not_restored", closedDropped,
+		"open_guard", MaxOpenTabs, "closed_guard", MaxClosedTabs, "effect", "saved_tabs_not_restored")
 }
 
 func closedToLayout(closed []seam.BrowserTab) []layoutfile.ClosedTab {

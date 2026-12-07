@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/layoutfile"
@@ -57,18 +58,19 @@ func GuardOpenTabs(tabs []seam.BrowserTab, activeID string) (kept, dropped []sea
 
 // LogOpenTabNotSaved is the receipt for one open tab the runaway guard left
 // out of window-layout.json. At session_queue the tab is still open in this
-// run but will not come back after a restart; at startup_load it was in the
-// saved file and is not restored. Every tab gets its own receipt so each one
-// is named.
+// run but will not come back after a restart: a WARN. At startup_load it was in
+// the saved file and is not restored; LogStartupGuardDrops carries the one
+// ERROR, so this receipt is INFO. Every tab gets its own receipt so each one is
+// named.
 func LogOpenTabNotSaved(log *slog.Logger, where string, tab seam.BrowserTab) {
 	if log == nil {
 		log = slog.Default()
 	}
-	effect := "open_tab_not_restored_after_restart"
+	level, effect := slog.LevelWarn, "open_tab_not_restored_after_restart"
 	if where == OpenTabNotSavedAtLoad {
-		effect = "saved_open_tab_not_restored"
+		level, effect = slog.LevelInfo, "saved_open_tab_not_restored"
 	}
-	log.Warn("browser open tab left out of saved session by runaway guard", "module", string(seam.ModuleBrowser), "receipt", true,
+	log.Log(context.Background(), level, "browser open tab left out of saved session by runaway guard", "module", string(seam.ModuleBrowser), "receipt", true,
 		"where", where, "guard", MaxOpenTabs, "tab_id", tab.ID, "url", navredact.URL(tab.URL), "pinned", tab.Pinned,
 		"effect", effect)
 }

@@ -251,6 +251,12 @@ func TestClosedTabRunawayGuardAtLoadNamesEachDrop(t *testing.T) {
 		!strings.Contains(out, fmt.Sprintf("tab_id=c%d ", library.MaxClosedTabs)) || !strings.Contains(out, "where=startup_load") {
 		t.Fatalf("load drop receipt: %q", out)
 	}
+	// One ERROR with the count pages once; each tab is named at INFO.
+	if strings.Count(out, "level=ERROR") != 1 || !strings.Contains(out, "browser saved session loaded past runaway guard") ||
+		!strings.Contains(out, "closed_tabs_not_restored=1 ") || strings.Contains(out, "level=WARN") ||
+		!strings.Contains(out, `level=INFO msg="browser closed tab dropped by runaway guard"`) {
+		t.Fatalf("load levels: %q", out)
+	}
 }
 
 func TestGuardClosedTabsKeepsNewestAndCapsCapacity(t *testing.T) {

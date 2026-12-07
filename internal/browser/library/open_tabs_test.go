@@ -158,6 +158,11 @@ func TestOpenTabRunawayGuardAtLoadNamesEachTab(t *testing.T) {
 		!strings.Contains(out, "effect=saved_open_tab_not_restored") {
 		t.Fatalf("load receipt: %q", out)
 	}
+	// One ERROR carries the count; each tab still gets its own INFO receipt.
+	if strings.Count(out, "level=ERROR") != 1 || !strings.Contains(out, "open_tabs_not_restored=1 ") ||
+		strings.Contains(out, "level=WARN") || !strings.Contains(out, "level=INFO msg=\"browser open tab left out") {
+		t.Fatalf("startup levels: %q", out)
+	}
 }
 
 func TestGuardOpenTabsKeepsActiveAndCopies(t *testing.T) {

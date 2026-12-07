@@ -1,6 +1,7 @@
 package library
 
 import (
+	"log/slog"
 	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/layoutfile"
@@ -36,14 +37,26 @@ func tabsFromLayout(in []layoutfile.Tab) []seam.BrowserTab {
 	return out
 }
 
+// sessionToLayout builds the saved image. closed is already within the
+// closed runaway guard (QueueSession and load apply it with receipts). The
+// open runaway guard (GuardOpenTabs) and then the size guard
+// (guardSessionBytes) are applied here, to the image only: what they leave out
+// stays in Store memory and is returned, for the caller to name.
 func sessionToLayout(tabs []seam.BrowserTab, activeID string, closed []seam.BrowserTab,
-	answers []seam.BrowserAnswerReference, closes map[string]struct{}) layoutfile.Layout {
-	// closed is already within the runaway guard (QueueSession and load apply
-	// it with receipts); nothing is cut here. Open tabs stay whole in Store
-	// memory, so the open guard is applied to this saved image; QueueSession
-	// names each tab it leaves out before any caller writes that image.
-	open, _ := GuardOpenTabs(tabs, activeID)
-	l := layoutfile.Layout{ActiveTabID: activeID, Tabs: tabsToLayout(open), ClosedTabs: closedToLayout(closed)}
+	answers []seam.BrowserAnswerReference, closes map[string]struct{}) (layoutfile.Layout, []sessionOmission) {
+	tabs, countDropped := GuardOpenTabs(tabs, activeID)
+	var omitted []sessionOmission
+	for _, t := range countDropped {
+		omitted = append(omitted, sessionOmission{list: SessionListOpen, cause: omittedByCount, tab: t})
+	}
+	tabs, closed, sized := guardSessionBytes(tabs, activeID, closed)
+	omitted = append(omitted, sized...)
+	for _, o := range omitted {
+		if o.list == SessionListOpen && o.tab.ID == activeID {
+			activeID = "" // only when its own entry is larger than the whole guard
+		}
+	}
+	l := layoutfile.Layout{ActiveTabID: activeID, Tabs: tabsToLayout(tabs), ClosedTabs: closedToLayout(closed)}
 	for _, a := range answers {
 		l.Answers = append(l.Answers, layoutfile.Answer{ID: a.ID, TabID: a.TabID, ConversationID: a.ConversationID,
 			RequestID: a.RequestID, OperationID: a.OperationID, ObservedURL: a.ObservedURL, State: a.State,
@@ -53,7 +66,33 @@ func sessionToLayout(tabs []seam.BrowserTab, activeID string, closed []seam.Brow
 		l.ClosedAnswers = append(l.ClosedAnswers, id)
 	}
 	sort.Strings(l.ClosedAnswers)
-	return l
+	return l, omitted
+}
+
+// sessionImageLocked is the saved image of Store memory plus the omissions
+// not named before; the caller logs those after releasing m.mu. Caller holds
+// m.mu.
+func (m *memory) sessionImageLocked() (layoutfile.Layout, []sessionOmission) {
+	l, omitted := sessionToLayout(m.tabs, m.activeID, m.closed, m.answers, m.closes)
+	keys := make([]string, len(omitted))
+	for i, o := range omitted {
+		keys[i] = o.key()
+	}
+	var fresh []sessionOmission
+	for _, i := range m.notSaved.note(keys) {
+		fresh = append(fresh, omitted[i])
+	}
+	return l, fresh
+}
+
+func logSessionOmissions(omitted []sessionOmission) {
+	for _, o := range omitted {
+		if o.cause == omittedByCount {
+			LogOpenTabNotSaved(slog.Default(), OpenTabNotSavedAtQueue, o.tab)
+			continue
+		}
+		LogSessionTabNotSaved(slog.Default(), o.list, o.tab, o.entryBytes)
+	}
 }
 
 func cloneSessionLayout(l layoutfile.Layout) layoutfile.Layout {
