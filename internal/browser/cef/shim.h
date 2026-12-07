@@ -46,6 +46,10 @@ int shim_is_helper_process(void);
  * its occurrence count. The helper sandbox decision uses it (and its test). */
 int shim_chromium_switch(int argc, char** argv, const char* name, char* out,
                          int cap);
+
+/* 1 when argv is a CEF helper's: Chromium would read a --type switch, or
+ * argv[0]'s basename is a packaged helper executable. is_helper's test. */
+int shim_helper_argv(int argc, char** argv);
 #endif
 
 unsigned int shim_last_error(void); /* Win32 GetLastError at the last failure */

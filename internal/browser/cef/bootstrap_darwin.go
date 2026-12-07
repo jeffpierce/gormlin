@@ -62,21 +62,35 @@ func IsHelperProcess() bool { return C.shim_is_helper_process() != 0 }
 // program: the value Chromium would see for name, and how many times it
 // occurs. It exists so switches_darwin_test.go can pin that reader.
 func chromiumSwitch(argv []string, name string) (string, int) {
-	cargs := make([]*C.char, len(argv)+1)
-	for i, arg := range argv {
-		cargs[i] = C.CString(arg)
-	}
-	defer func() {
-		for _, p := range cargs {
-			if p != nil {
-				C.free(unsafe.Pointer(p))
-			}
-		}
-	}()
+	cargs, release := cArgv(argv)
+	defer release()
 	cname := C.CString(name)
 	defer C.free(unsafe.Pointer(cname))
 	out := (*C.char)(C.calloc(4096, 1))
 	defer C.free(unsafe.Pointer(out))
 	n := C.shim_chromium_switch(C.int(len(argv)), &cargs[0], cname, out, 4096)
 	return C.GoString(out), int(n)
+}
+
+// helperArgv runs the shim's own helper classifier (shim_helper_argv, which
+// is_helper and the Go gate both use) over argv. For switches_darwin_test.go.
+func helperArgv(argv []string) bool {
+	cargs, release := cArgv(argv)
+	defer release()
+	return C.shim_helper_argv(C.int(len(argv)), &cargs[0]) != 0
+}
+
+// cArgv copies argv into a NULL-terminated C array; release frees it.
+func cArgv(argv []string) ([]*C.char, func()) {
+	cargs := make([]*C.char, len(argv)+1)
+	for i, arg := range argv {
+		cargs[i] = C.CString(arg)
+	}
+	return cargs, func() {
+		for _, p := range cargs {
+			if p != nil {
+				C.free(unsafe.Pointer(p))
+			}
+		}
+	}
 }

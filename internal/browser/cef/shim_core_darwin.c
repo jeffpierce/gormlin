@@ -141,11 +141,34 @@ static cef_main_args_t main_args(void) {
   return args;
 }
 
+/* A process is a CEF helper when Chromium would read a --type switch in its
+ * argv (shim_chromium_switch: the same prefixes, terminator and trimming as
+ * base::CommandLine), or when its executable is one of the packaged helper
+ * executables. The helper test matches the executable's BASENAME exactly,
+ * never a substring of the path: an app installed under a folder whose name
+ * contains " Helper" is still the app. Names are build-macos.sh's helper
+ * variants ("Gormlin Helper" plus each CEF_HELPER_APP_SUFFIXES suffix). */
+static const char* const kHelperExecutables[] = {
+    "Gormlin Helper", "Gormlin Helper (Alerts)", "Gormlin Helper (GPU)",
+    "Gormlin Helper (Plugin)", "Gormlin Helper (Renderer)"};
+
+int shim_helper_argv(int argc, char** argv) {
+  char scratch[8];
+  const char* base;
+  size_t i;
+  if (argc <= 0 || argv == NULL) return 0;
+  if (shim_chromium_switch(argc, argv, "type", scratch, sizeof(scratch)) > 0)
+    return 1;
+  if (argv[0] == NULL) return 0;
+  base = strrchr(argv[0], '/');
+  base = base != NULL ? base + 1 : argv[0];
+  for (i = 0; i < sizeof(kHelperExecutables) / sizeof(kHelperExecutables[0]); i++)
+    if (strcmp(base, kHelperExecutables[i]) == 0) return 1;
+  return 0;
+}
+
 static int is_helper(const cef_main_args_t* args) {
-  int i;
-  for (i = 1; i < args->argc; i++)
-    if (strncmp(args->argv[i], "--type=", 7) == 0) return 1;
-  return strstr(args->argv[0], " Helper") != NULL;
+  return shim_helper_argv(args->argc, args->argv);
 }
 
 /* The Go process gate asks the same question with the same function, before
