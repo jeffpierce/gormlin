@@ -39,7 +39,9 @@ func (p *bridgeReviewPage) invoke(kind string, raw json.RawMessage) {
 }
 
 func TestReviewRouteWaitsForHistoryInsteadOfReturningLoadingRefusal(t *testing.T) {
-	var logBuffer bytes.Buffer
+	// The route's waiter logs from its own goroutine while the test reads the
+	// buffer, so the sink is locked.
+	var logBuffer lockedLogBuffer
 	log := slog.New(slog.NewTextHandler(&logBuffer, nil))
 	store := &Store{book: newBook(lazyFixture(t, "", "proposed"), log), log: log}
 	host, err := NewHostWithCoAuthors(context.Background(), store, nil, nil, nil)
@@ -146,4 +148,22 @@ func TestReviewRouteWaitsForHistoryInsteadOfReturningLoadingRefusal(t *testing.T
 	case <-time.After(time.Second):
 		t.Fatal("review route did not reply after load finished")
 	}
+}
+
+// lockedLogBuffer is a log sink safe to read while handlers write to it.
+type lockedLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
