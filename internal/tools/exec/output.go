@@ -3,6 +3,7 @@ package exec
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // What one stream of a command puts in the tool result. Past either limit the
@@ -92,16 +93,34 @@ func splitPreview(text string) (previewSplit, bool) {
 	head := strings.Join(lines[:headEnd], "\n")
 	tail := strings.Join(lines[tailStart:], "\n")
 	const previewPartBytes = (maxOutputBytes - 512) / 2
+	// Byte budgets cut on character boundaries: a split character would show
+	// as U+FFFD, and the omitted cursor starts where the head stops.
 	if totalLines == 1 && len(head) > previewPartBytes {
-		tail = head[len(head)-previewPartBytes:]
+		tail = head[runeStartAtOrAfter(head, len(head)-previewPartBytes):]
 	}
 	if len(head) > previewPartBytes {
-		head = head[:previewPartBytes]
+		head = head[:runeStartAtOrBefore(head, previewPartBytes)]
 	}
 	if len(tail) > previewPartBytes {
-		tail = tail[len(tail)-previewPartBytes:]
+		tail = tail[runeStartAtOrAfter(tail, len(tail)-previewPartBytes):]
 	}
 	shownLines := headEnd + totalLines - tailStart
 	return previewSplit{head: head, tail: tail, totalLines: totalLines, shownLines: shownLines,
 		omittedLines: max(0, totalLines-shownLines), omittedBytes: max(0, byteLen-len(head)-len(tail)), byteLen: byteLen}, true
+}
+
+// runeStartAtOrBefore is the last character start at or before at.
+func runeStartAtOrBefore(text string, at int) int {
+	for at > 0 && at < len(text) && !utf8.RuneStart(text[at]) {
+		at--
+	}
+	return at
+}
+
+// runeStartAtOrAfter is the first character start at or after at.
+func runeStartAtOrAfter(text string, at int) int {
+	for at > 0 && at < len(text) && !utf8.RuneStart(text[at]) {
+		at++
+	}
+	return at
 }

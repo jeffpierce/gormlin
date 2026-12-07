@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -134,5 +135,35 @@ func TestShownPrefixAfterALengthChangingMaskIsARestartPoint(t *testing.T) {
 	route := outputRoute{Cursor: 6, StdoutCursor: new(int64(6)), Restart: []seam.JobOutputSource{seam.JobStdout}}
 	if action := route.readAction(seam.JobTarget{JobID: "job"}); !strings.Contains(action, "stdout's cursor 6 is a restart point") {
 		t.Fatalf("restart not labelled: %s", action)
+	}
+}
+
+// Reported by Dot on PR #49 at ec0688d: a long line is previewed by byte
+// count, so a character on the head or tail cut was split; the preview ended
+// in U+FFFD and the exact cursor started on a continuation byte. Both cuts
+// now fall on character boundaries, and the cursor is where the head stops.
+func TestLongLinePreviewCutsOnCharactersAndTheCursorFollowsTheHead(t *testing.T) {
+	const cut = (maxOutputBytes - 512) / 2
+	text := strings.Repeat("a", cut-1) + "é" + strings.Repeat("b", 20000) + "é" + strings.Repeat("c", cut-1) + "\n"
+	service := retainedCommand(t, func(capture seam.JobOutputCapture) { capture.Offer(seam.JobStdout, []byte(text)) })
+	ctx := fullTierContext()
+	encoded, err := runForeground(ctx, service, service, seam.JobProducer{}, seam.JobParent{}, tools.ToolCall{ID: "call-1"}, Params{Command: "long"}, Prepared{}, &memoryRetainer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result ForegroundResult
+	if err := json.Unmarshal([]byte(encoded.Content), &result); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsRune(result.Stdout, utf8.RuneError) {
+		t.Fatalf("preview split a character: %q ... %q", result.Stdout[cut-8:cut+8], result.Stdout[len(result.Stdout)-cut-8:len(result.Stdout)-cut+8])
+	}
+	marker := strings.Index(result.Stdout, "\n\n--- OUTPUT_TRUNCATED")
+	head := result.Stdout[:marker]
+	if result.StdoutOmittedCursor == nil || *result.StdoutOmittedCursor != int64(len(head)) || !utf8.RuneStart(text[*result.StdoutOmittedCursor]) {
+		t.Fatalf("cursor %v is not where the %d-byte head stops on a character", result.StdoutOmittedCursor, len(head))
+	}
+	if rest := pageStream(t, ctx, service, service.job.JobTarget, *result.StdoutOmittedCursor, seam.JobStdout); head+rest != text {
+		t.Fatalf("head (%d bytes) and paged rest (%d bytes) are not the output (%d bytes)", len(head), len(rest), len(text))
 	}
 }

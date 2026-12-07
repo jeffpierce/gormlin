@@ -91,7 +91,7 @@ func omittedCursor(preview *foregroundOutput, source seam.JobOutputSource, raw, 
 // byte where the rest begins, and says whether that is exact.
 func rawOffsetOfShownPrefix(raw, shown string, prefix int) (int64, bool) {
 	if raw == shown {
-		return int64(prefix), true
+		return int64(runeStartAtOrBefore(raw, prefix)), true // never start inside a character
 	}
 	projected, widths := pipetext.ProjectUTF16(raw, true)
 	agree := 0
