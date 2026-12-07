@@ -1,7 +1,7 @@
 {
   "schema": "gormlin-cef-pin-v1",
-  "cefVersion": "158.0.6+g23f1736",
-  "chromiumVersion": "158.0.8127.89",
+  "cefVersion": "158.0.7+g8900448",
+  "chromiumVersion": "158.0.8127.108",
   "apiVersion": 15800,
   "sdkCacheRoots": {
     "windows-x64": "%LOCALAPPDATA%/Gormlin/cef-sdk",
@@ -10,13 +10,13 @@
   },
   "platforms": {
     "windows-x64": {
-      "artifact": "cef_binary_158.0.6+g23f1736+chromium-158.0.8127.89_windows64_minimal",
-      "archive": "cef_binary_158.0.6+g23f1736+chromium-158.0.8127.89_windows64_minimal.tar.bz2",
-      "url": "https://cef-builds.spotifycdn.com/cef_binary_158.0.6%2Bg23f1736%2Bchromium-158.0.8127.89_windows64_minimal.tar.bz2",
-      "archiveBytes": 180965986,
+      "artifact": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_windows64_minimal",
+      "archive": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_windows64_minimal.tar.bz2",
+      "url": "https://cef-builds.spotifycdn.com/cef_binary_158.0.7%2Bg8900448%2Bchromium-158.0.8127.108_windows64_minimal.tar.bz2",
+      "archiveBytes": 181219954,
       "checksums": {
-        "sha1": "2abb78fcd3b07ea0fb2014e3867a0902f19f1731",
-        "sha256": "1da0b9fe0e915bd41448939f944003d848f8d9e4d15c7d85d7a17cce656b1a9a"
+        "sha1": "2b5634cb982bdac9463a161e009240fcb2601726",
+        "sha256": "023833365c59078555fc083642083dfdd047213bc91f2fbf54074089bfc3e9af"
       },
       "notices": {
         "license": {
@@ -32,14 +32,14 @@
       }
     },
     "macos-arm64": {
-      "artifact": "cef_binary_158.0.6+g23f1736+chromium-158.0.8127.89_macosarm64_minimal",
-      "archive": "cef_binary_158.0.6+g23f1736+chromium-158.0.8127.89_macosarm64_minimal.tar.bz2",
-      "url": "https://cef-builds.spotifycdn.com/cef_binary_158.0.6%2Bg23f1736%2Bchromium-158.0.8127.89_macosarm64_minimal.tar.bz2",
-      "archiveBytes": 140851604,
+      "artifact": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_macosarm64_minimal",
+      "archive": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_macosarm64_minimal.tar.bz2",
+      "url": "https://cef-builds.spotifycdn.com/cef_binary_158.0.7%2Bg8900448%2Bchromium-158.0.8127.108_macosarm64_minimal.tar.bz2",
+      "archiveBytes": 140860980,
       "minimumOS": "13.0",
       "checksums": {
-        "sha1": "63faae7ccd6a497430c06d26b17c4cac20dca387",
-        "sha256": "53f687e1a662820c352ceb884e342ddcf5ff1610bc166c4ae09f1e0cbb278d9d"
+        "sha1": "065a3f6ef3b792f634a000043e66904435a40b9f",
+        "sha256": "45a375d112040bd5b1aa38df1dedb6152b5bc44fd5cf5ee5fca85a3050aa7647"
       },
       "notices": {
         "license": {
@@ -55,13 +55,13 @@
       }
     },
     "linux-x64": {
-      "artifact": "cef_binary_158.0.6+g23f1736+chromium-158.0.8127.89_linux64_minimal",
-      "archive": "cef_binary_158.0.6+g23f1736+chromium-158.0.8127.89_linux64_minimal.tar.bz2",
-      "url": "https://cef-builds.spotifycdn.com/cef_binary_158.0.6%2Bg23f1736%2Bchromium-158.0.8127.89_linux64_minimal.tar.bz2",
-      "archiveBytes": 339902305,
+      "artifact": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_linux64_minimal",
+      "archive": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_linux64_minimal.tar.bz2",
+      "url": "https://cef-builds.spotifycdn.com/cef_binary_158.0.7%2Bg8900448%2Bchromium-158.0.8127.108_linux64_minimal.tar.bz2",
+      "archiveBytes": 339832832,
       "checksums": {
-        "sha1": "ec558d6b418d5e31c8ee630f53c3983128d1cbe0",
-        "sha256": "c0bac72cf0bc15e49940d5e59768c6c83f5a0b883e7ae01b025bf3bb6963db07"
+        "sha1": "8254a68ce46a6eff19c76ad964dcab5f5d50b02d",
+        "sha256": "c3000d1c405d083ecc8607908a1c211a1ea069c208a129de32d1fdf462381085"
       },
       "notices": {
         "license": {
