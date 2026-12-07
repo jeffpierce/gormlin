@@ -21,8 +21,11 @@ func scopeArgs() []string {
 }
 
 // serverEnv is the non-secret environment of both the running server and the
-// sign-in helper. Keytar is off: the sandbox hides OS credential stores from
-// the server, so the cache key lives in a 0600 file beside the cache.
+// sign-in helper. Keytar is off, so the cache key lives in a 0600 file beside
+// the cache. That is NOT because a sandbox hides the OS credential store: on
+// the host a stdio server runs with Full privileges and sees it
+// (internal/mcpclient/connect_stdio.go stdioTransport); only an
+// operator-selected container confines it.
 func (l Layout) serverEnv(s Settings) map[string]string {
 	env := map[string]string{
 		"MS365_MCP_TENANT_ID":             s.TenantID,
@@ -46,7 +49,8 @@ func envList(env map[string]string) []string {
 }
 
 // ServerConfig is the ordinary stdio MCP server entry the operator saves in
-// Admin. It runs through the normal sandbox like any other stdio server.
+// Admin. It launches like any other stdio server: on the host with Full
+// privileges unless the operator gives it a container.
 func (l Layout) ServerConfig(s Settings) (seam.MCPServerConfig, error) {
 	node, err := exec.LookPath("node")
 	if err != nil {
