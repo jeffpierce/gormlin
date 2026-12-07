@@ -65,6 +65,11 @@ type memory struct {
 	// reportedEvictions holds the closed-tab IDs the QueueSession backstop has
 	// already named, so a caller that keeps resending them is not re-paged.
 	reportedEvictions map[string]struct{}
+	// openNotSaved is the set of open-tab IDs the open-tab runaway guard left
+	// out of the last queued session. A tab is named when it enters the set,
+	// not on every save that keeps it out, and named again if it leaves the set
+	// and is later left out again.
+	openNotSaved map[string]struct{}
 }
 
 func NewStore(l *homes.Homes, p Palace) *Store {
@@ -179,6 +184,21 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 		}
 	}
 	m.tabs = append([]seam.BrowserTab(nil), snapshot.Tabs...)
+	// Open tabs stay whole in memory; the runaway guard only shapes the saved
+	// image (sessionToLayout). Name each tab newly left out of it here.
+	_, openDropped := GuardOpenTabs(m.tabs, snapshot.ActiveID)
+	var openNewlyDropped []seam.BrowserTab
+	var openNotSaved map[string]struct{}
+	for _, tab := range openDropped {
+		if openNotSaved == nil {
+			openNotSaved = make(map[string]struct{}, len(openDropped))
+		}
+		openNotSaved[tab.ID] = struct{}{}
+		if _, seen := m.openNotSaved[tab.ID]; !seen {
+			openNewlyDropped = append(openNewlyDropped, tab)
+		}
+	}
+	m.openNotSaved = openNotSaved
 	// The browser applies the runaway guard where its list grows; this is the
 	// backstop for a snapshot that still arrives past it. Each dropped tab is
 	// named once, not on every later save that repeats it.
@@ -224,11 +244,14 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 	}
 	tabCount, answerCount, persistenceAvailable := len(m.tabs), len(m.answers), s.tabs != nil
 	m.mu.Unlock()
+	for _, tab := range openNewlyDropped {
+		LogOpenTabNotSaved(slog.Default(), OpenTabNotSavedAtQueue, tab)
+	}
 	for _, tab := range newlyDropped {
 		LogClosedTabEvicted(slog.Default(), ClosedTabEvictedAtQueue, tab)
 	}
 	slog.Default().Debug("browser library session queued", "module", "browser", "revision", revision,
-		"tabs", tabCount, "answers", answerCount, "persistence_available", persistenceAvailable)
+		"tabs", tabCount, "tabs_not_saved_by_guard", len(openDropped), "answers", answerCount, "persistence_available", persistenceAvailable)
 	return revision, err
 }
 

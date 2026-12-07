@@ -19,8 +19,13 @@ import (
 
 const (
 	Version = 1
-	// MaxTabs bounds the saved open-tab list; a write or read over it is an error.
-	MaxTabs = 200
+	// MaxOpenTabs is a runaway guard on the saved open-tab list, not a limit on
+	// how many tabs can be open: ordinary use never reaches it. A tab past it
+	// stays open in the running browser; the library leaves it out of the saved
+	// list and names it in a WARN receipt (internal/browser/library.GuardOpenTabs).
+	// A write over it is an error, so nothing here drops a tab silently; a read
+	// over it still loads, and the library trims it with the same receipt.
+	MaxOpenTabs = 10000
 	// MaxClosedTabs is a runaway guard on the recently closed list, not a
 	// retention policy: ordinary use never reaches it. The browser trims to it
 	// where the list grows and names every entry it drops in a WARN receipt
@@ -156,15 +161,16 @@ func (f *File) Update(fn func(*Layout)) error {
 	return f.store.WriteJSON(f.name, l)
 }
 
-// validate checks a layout. The closed-tab runaway guard is enforced on write
-// only: a file already over it still loads, so its open tabs and geometry are
-// not lost to it, and the library trims the closed list with a receipt.
+// validate checks a layout. Both runaway guards are enforced on write only: a
+// file already over one still loads, so its geometry and the other list are
+// not lost to it, and the library trims the over-guard list with a receipt per
+// entry. No count fails a read.
 func (l Layout) validate(write bool) error {
 	if l.Version != Version {
 		return fmt.Errorf("unsupported layout version %d", l.Version)
 	}
-	if len(l.Tabs) > MaxTabs {
-		return fmt.Errorf("%d saved tabs is over the %d-tab bound", len(l.Tabs), MaxTabs)
+	if write && len(l.Tabs) > MaxOpenTabs {
+		return fmt.Errorf("%d open tabs is over the %d-entry runaway guard; the browser names each tab it leaves out before a write", len(l.Tabs), MaxOpenTabs)
 	}
 	if write && len(l.ClosedTabs) > MaxClosedTabs {
 		return fmt.Errorf("%d closed tabs is over the %d-entry runaway guard; the browser trims and names entries before a write", len(l.ClosedTabs), MaxClosedTabs)

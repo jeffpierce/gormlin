@@ -50,8 +50,8 @@ func TestSecureAndPrivateClosedTabsNeverReachTheLayout(t *testing.T) {
 	if len(b.closedTabs) != 1 || b.closedTabs[0].ID != plain.ID {
 		t.Fatalf("closed list holds %+v, want only %q", b.closedTabs, plain.ID)
 	}
-	// A private entry in memory (recordLastTabClosed's guard checks Secure
-	// only) must still be filtered at capture, as must a secure one.
+	// A private or secure entry that reached the in-memory list by any route
+	// must still be filtered at capture.
 	b.closedTabs = append(b.closedTabs, browserTabState{ID: "mem-private", URL: "https://mem-private.test/", Private: true},
 		browserTabState{ID: "mem-secure", URL: "https://mem-secure.test/", Secure: true})
 	snap := b.captureSession("gormlin://home")

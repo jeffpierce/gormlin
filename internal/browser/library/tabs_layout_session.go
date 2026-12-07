@@ -39,8 +39,11 @@ func tabsFromLayout(in []layoutfile.Tab) []seam.BrowserTab {
 func sessionToLayout(tabs []seam.BrowserTab, activeID string, closed []seam.BrowserTab,
 	answers []seam.BrowserAnswerReference, closes map[string]struct{}) layoutfile.Layout {
 	// closed is already within the runaway guard (QueueSession and load apply
-	// it with receipts); nothing is cut here.
-	l := layoutfile.Layout{ActiveTabID: activeID, Tabs: tabsToLayout(tabs), ClosedTabs: closedToLayout(closed)}
+	// it with receipts); nothing is cut here. Open tabs stay whole in Store
+	// memory, so the open guard is applied to this saved image; QueueSession
+	// names each tab it leaves out before any caller writes that image.
+	open, _ := GuardOpenTabs(tabs, activeID)
+	l := layoutfile.Layout{ActiveTabID: activeID, Tabs: tabsToLayout(open), ClosedTabs: closedToLayout(closed)}
 	for _, a := range answers {
 		l.Answers = append(l.Answers, layoutfile.Answer{ID: a.ID, TabID: a.TabID, ConversationID: a.ConversationID,
 			RequestID: a.RequestID, OperationID: a.OperationID, ObservedURL: a.ObservedURL, State: a.State,
