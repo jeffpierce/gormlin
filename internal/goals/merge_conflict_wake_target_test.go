@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -17,7 +17,7 @@ func (f mergeWakeTestResolver) ResolveGoalTarget(ctx context.Context, principal,
 
 func TestMergeConflictWakeTargetRechecksLiveStopAndSavedPause(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

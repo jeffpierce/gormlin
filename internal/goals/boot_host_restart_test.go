@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,7 +16,7 @@ import (
 // goal stays active at boot; one an older build already blocked is restored.
 func TestBootKeepsHostShutdownGoalActiveAndRestoresBlockedOne(t *testing.T) {
 	ctx, root := context.Background(), t.TempDir()
-	h, err := homes.Open(root, nil)
+	h, err := homestest.Open(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestBootKeepsHostShutdownGoalActiveAndRestoresBlockedOne(t *testing.T) {
 	cut(keep.GoalID, false)
 	cut(repair.GoalID, true)
 	// Restart.
-	if h, err = homes.Open(root, nil); err != nil {
+	if h, err = homestest.Open(t, root, nil); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := MarkInterruptedAtBoot(h, PreviousExit{}, nil); err != nil || n != 0 {

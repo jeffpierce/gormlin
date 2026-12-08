@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,7 +15,7 @@ import (
 func TestBlockedGoalAlertIsOnePerBlock(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	h, err := homes.Open(root, nil)
+	h, err := homestest.Open(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestBlockedGoalAlertIsOnePerBlock(t *testing.T) {
 	if again := one(store, "second cause"); again.ID != first.ID {
 		t.Fatalf("a repeated block renewed the event: %s then %s", first.ID, again.ID)
 	}
-	reopened, err := homes.Open(root, nil)
+	reopened, err := homestest.Open(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

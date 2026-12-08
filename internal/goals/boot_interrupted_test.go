@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -19,7 +19,7 @@ import (
 // after that resume was used blocks it with the interrupted kind until Resume.
 func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 	ctx, root := context.Background(), t.TempDir()
-	h, err := homes.Open(root, nil)
+	h, err := homestest.Open(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Restart.
-	if h, err = homes.Open(root, nil); err != nil {
+	if h, err = homestest.Open(t, root, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.Jobs.MarkInterrupted(); err != nil {
@@ -67,7 +67,7 @@ func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(5 * time.Millisecond)
-	if h, err = homes.Open(root, nil); err != nil {
+	if h, err = homestest.Open(t, root, nil); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := MarkInterruptedAtBoot(h, PreviousExit{}, nil); err != nil || n != 1 {

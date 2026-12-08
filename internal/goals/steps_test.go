@@ -5,13 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func TestCreateDefaultsOmittedStepStatusAndRejectsInvalidStatus(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestCreateDefaultsOmittedStepStatusAndRejectsInvalidStatus(t *testing.T) {
 // (a second Store over the same home) sees the same states.
 func TestStepsProgressReviseAndPersist(t *testing.T) {
 	ctx, root := context.Background(), t.TempDir()
-	h, err := homes.Open(root, nil)
+	h, err := homestest.Open(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestStepsProgressReviseAndPersist(t *testing.T) {
 // once that goal is stopped (with a reason kept on the receipt) it may.
 func TestAgentCreateRefusedWhileGoalLive(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

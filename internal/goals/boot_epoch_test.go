@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -17,7 +17,7 @@ import (
 // at the first decision this build records.
 func TestRestartClaimsOrderedByBootEpochAcrossClockStepBack(t *testing.T) {
 	ctx, root := context.Background(), t.TempDir()
-	h, err := homes.Open(root, nil)
+	h, err := homestest.Open(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestRestartClaimsOrderedByBootEpochAcrossClockStepBack(t *testing.T) {
 	edit(legacy, func(g *goal) { g.body.CrashResume = &crashResumeRecord{Count: 1, OwedAt: ahead} })
 
 	// Restart with the clock an hour behind the previous process's.
-	if h, err = homes.Open(root, nil); err != nil {
+	if h, err = homestest.Open(t, root, nil); err != nil {
 		t.Fatal(err)
 	}
 	next := NewStore(h, nil, nil)
