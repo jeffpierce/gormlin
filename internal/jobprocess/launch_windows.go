@@ -31,7 +31,12 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	// A declared confinement creates the child with the sandbox token; the
 	// child and everything it starts keep that token.
 	var token windows.Token
-	if spec.Confinement != "" {
+	if spec.Confinement == seam.ConfineLPAC {
+		prepared.lpac, err = makeLPACAttributes(spec.WindowsLPAC)
+		if err != nil {
+			return nil, err
+		}
+	} else if spec.Confinement != "" {
 		if token, err = sandbox.ChildToken(spec.Confinement); err != nil {
 			return nil, failure("sandbox_token", err)
 		}
@@ -61,7 +66,12 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	// was already closed, and the replacement is the one owned from here on.
 	pi, contained, err := createContainedProcess(ctx, prepared, token, &job, io)
 	if err != nil {
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		var refusal seam.TypedError
+		if errors.As(err, &refusal) && refusal.Code == seam.CodeProjectReadBoundaryUnavailable {
+			l.log.Warn("LPAC creation refused", "module", "sandbox", "receipt", true, "mechanism", "lpac",
+				"executable", prepared.name, "cause", refusal.UnderlyingCause.Message,
+				"error_code", refusal.Code, "effect", seam.EffectNone)
+		} else if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			l.log.Warn("job process not created", append(append([]any{"module", "jobs",
 				"confinement", string(spec.Confinement)}, contained.logFields(prepared.name)...), errorFields(err)...)...)
 		}
@@ -79,6 +89,13 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	var launchErr error
 	if identityErr != nil {
 		launchErr = failure("root_identity_after_creation", identityErr)
+	}
+	if launchErr == nil && prepared.lpac != nil {
+		if err := prepared.lpac.verify(pi.Process); err != nil {
+			l.log.Warn("LPAC token verification refused", "module", "sandbox", "receipt", true,
+				"pid", id.PID, "mechanism", "lpac", "cause", err, "effect", seam.EffectNone)
+			launchErr = seam.WindowsProjectReadUnavailable(err.Error())
+		}
 	}
 	// Membership is already established, at creation or by assignment while
 	// suspended. Suspension now only protects the identity/setup boundary.
@@ -105,6 +122,12 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 		return p, launchErr
 	}
 	l.log.Info("job process created", fields...)
+	if receipt := spec.WindowsLPAC; prepared.lpac != nil && receipt != nil {
+		l.log.Info("Windows Project job launched", "module", "sandbox", "receipt", true, "mechanism", "lpac",
+			"agent", receipt.Agent, "operation_id", receipt.OperationID, "tool_call_id", receipt.ToolCallID,
+			"pid", id.PID, "package_sid", receipt.PackageSID, "read_roots", receipt.ReadRoots,
+			"write_roots", receipt.WriteRoots, "denied_classes", receipt.DeniedClasses)
+	}
 
 	return p, nil
 }

@@ -74,7 +74,7 @@ func (a *Authority) run(launchCtx context.Context, e *execution, spec seam.JobPr
 		e.publishReady()
 		a.recordError(e, "create_process", launchErr)
 		a.finishOutput(e, true, true)
-		a.noProcess(e, "process_not_created", launchErr)
+		a.noProcess(e, creationReason(launchErr, "process_not_created"), launchErr)
 		return
 	}
 	var runningErr error
@@ -91,7 +91,7 @@ func (a *Authority) run(launchCtx context.Context, e *execution, spec seam.JobPr
 		exit := a.cleanup(e, nil)
 		e.processComplete.Store(exit.RootExited && exit.GroupEmpty)
 		a.finishOutput(e, exit.OutputDrainComplete, exit.GroupEmpty)
-		a.settle(e, seam.JobSettlement{Outcome: seam.JobInterrupted, ReasonCode: "launch_evidence_incomplete", Cause: errors.Join(launchErr, runningErr).Error(),
+		a.settle(e, seam.JobSettlement{Outcome: seam.JobInterrupted, ReasonCode: creationReason(launchErr, "launch_evidence_incomplete"), Cause: errors.Join(launchErr, runningErr).Error(),
 			ExternalOutcomeUnconfirmed: errors.Is(launchErr, seam.ErrJobProcessExternalOutcomeUnknown), Exit: &exit})
 		return
 	}

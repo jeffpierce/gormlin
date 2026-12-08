@@ -141,6 +141,9 @@ func (t *Tool) runPrepared(ctx context.Context, p Params, prepared Prepared) (Re
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if prepared.Spec.Confinement == seam.ConfineLPAC {
+		return Result{}, t.refuseWindowsProjectExec(ctx, tools.ExecutionContextFrom(ctx), errors.New("the Project backend requires a contained job launcher"))
+	}
 	var timeout time.Duration
 	if p.TimeoutSeconds > 0 {
 		if p.TimeoutSeconds > int((1<<63-1)/int64(time.Second)) {
