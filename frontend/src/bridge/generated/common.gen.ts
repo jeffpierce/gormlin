@@ -542,6 +542,7 @@ export interface JobAction {
   readonly updated_at: string;
   readonly replay_identity_observation?: string;
   readonly progress_observation?: string;
+  readonly receipt_not_saved?: JobFileOverBound;
 }
 
 export interface JobActionReceipt {
@@ -577,6 +578,11 @@ export interface JobControlActor {
   readonly endpoint: SurfaceEndpoint;
   readonly operation_id?: string;
   readonly tool_call_id?: string;
+}
+
+export interface JobFileOverBound {
+  readonly file_bytes: number;
+  readonly file_bound: number;
 }
 
 export type JobOutcome = 'succeeded' | 'failed' | 'cancelled' | 'interrupted';

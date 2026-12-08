@@ -14,9 +14,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A stop whose anchor would put the job's file over the file bound is refused with a reply that says how big the
-// file would be and what the bound is, so whoever sent it can act on it. Nothing is stopped, and the refusal keeps
-// its typed cause. On main 067e4c241 this reply was "ERR-JOB-INVALID: reserve job control write failed".
+// A control whose receipt would put the job's file over the file bound is refused by the store with a reply that
+// says how big the file would be and what the bound is, so whoever sent it can act on it. The store says only that
+// the receipt was not saved: a live stop is issued before this, so whether anything was stopped is its owner's to say
+// (jobcontrol's TestLiveStopWhoseReceiptIsOverTheFileBoundSaysSoAndStillStops). The refusal keeps its typed cause,
+// and the job is unchanged. On main 067e4c241 this reply was "ERR-JOB-INVALID: reserve job control write failed".
 func TestStopOverTheFileBoundRepliesWithItsSizeAndBound(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
@@ -47,7 +49,7 @@ func TestStopOverTheFileBoundRepliesWithItsSizeAndBound(t *testing.T) {
 		t.Fatalf("stop refusal is not a jobs error with %s: %#v", seam.CodeJobInvalid, err)
 	}
 	// The bridge replies with err.Error() (internal/bridge/route_jobs.go replyTypedError).
-	want := fmt.Sprintf("ERR-JOB-INVALID: this control would make the job's file %d bytes, over the %d-byte file bound; nothing was stopped or changed",
+	want := fmt.Sprintf("ERR-JOB-INVALID: this control's receipt would make the job's file %d bytes, over the %d-byte file bound, so the receipt was not saved",
 		bound.Bytes, stored)
 	if err.Error() != want {
 		t.Fatalf("wire message\n got %q\nwant %q", err.Error(), want)

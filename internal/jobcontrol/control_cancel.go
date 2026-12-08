@@ -2,9 +2,11 @@ package jobcontrol
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -83,7 +85,7 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 		a.note(slog.LevelWarn, "job cancel record failed after the stop", "receipt", true, "job_id", command.JobID,
 			"command_id", command.CommandID, "cause", err.Error(), "cause_code", errorCode(err),
 			"effect", "the job was stopped; its action receipt was not saved")
-		admission = unrecordedStop(e, command)
+		admission = unrecordedStop(e, command, err)
 	}
 	if !first && admission.Disposition == seam.JobCancelStopping {
 		admission.Disposition = seam.JobCancelAlreadyStopping
@@ -167,14 +169,20 @@ func (a *Authority) resolveTarget(ctx context.Context, target seam.JobTarget) (s
 	return record.JobTarget, nil
 }
 
-// unrecordedStop is the reply for a stop that took effect but could not be saved.
-func unrecordedStop(e *execution, command seam.JobCancelCommand) seam.JobCancelAdmission {
+// unrecordedStop is the reply for a stop that took effect but could not be saved. When the receipt was refused for
+// the job file's size, the reply carries that size and the bound; nothing else of the cause goes on the wire.
+func unrecordedStop(e *execution, command seam.JobCancelCommand, cause error) seam.JobCancelAdmission {
 	job := e.job
 	job.CancelRequested = true
 	created := time.Now().UTC()
-	return seam.JobCancelAdmission{Job: job, Disposition: seam.JobCancelStopping, Action: seam.JobAction{
+	admission := seam.JobCancelAdmission{Job: job, Disposition: seam.JobCancelStopping, Action: seam.JobAction{
 		Receipt: seam.JobActionReceipt{JobTarget: job.JobTarget, CommandID: command.CommandID, Actor: command.Actor, CreatedAt: created},
 		State:   seam.JobActionRequested, ReasonCode: "record_unavailable", UpdatedAt: created}}
+	var overBound *filestore.FileBoundError
+	if errors.As(cause, &overBound) {
+		admission.Action.ReceiptNotSaved = &seam.JobFileOverBound{FileBytes: overBound.Bytes, FileBound: overBound.Bound}
+	}
+	return admission
 }
 
 func killDecision(result termResult, first bool) string {

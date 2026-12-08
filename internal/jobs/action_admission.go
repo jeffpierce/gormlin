@@ -143,9 +143,11 @@ func (s *Store) commitAction(ctx context.Context, b *body, action seam.JobAction
 		var overBound *filestore.FileBoundError
 		switch {
 		case errors.As(err, &overBound):
-			// The job's file would be over the file bound with this control's anchor in it. Retrying cannot help, so
-			// the reply carries the size and the bound; the job file's name and path stay in the log line above.
-			return &Error{Code: seam.CodeJobInvalid, Message: fmt.Sprintf("this control would make the job's file %d bytes, over the %d-byte file bound; nothing was stopped or changed",
+			// The job's file would be over the file bound with this control's receipt in it. Retrying cannot help, so
+			// the reply carries the size and the bound; the job file's name and path stay in the log line above. It
+			// says only what this store knows: the receipt was not saved. Whether the control itself took effect is
+			// for its owner to say (a live stop is issued before its receipt is reserved).
+			return &Error{Code: seam.CodeJobInvalid, Message: fmt.Sprintf("this control's receipt would make the job's file %d bytes, over the %d-byte file bound, so the receipt was not saved",
 				overBound.Bytes, overBound.Bound), cause: err}
 		case errors.Is(err, jobfiles.ErrControlReserveCapacity):
 			return &Error{Code: seam.CodeJobConflict, Message: "Gormlin is still saving earlier stop and control requests; nothing was stopped or changed yet, try again in a moment", cause: err}
