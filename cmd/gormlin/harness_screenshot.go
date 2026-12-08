@@ -78,7 +78,7 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 		checkCapture := func() error {
 			if !captureStillAllowed() {
 				log.WarnContext(ctx, "harness screenshot discarded", "module", "shell", "receipt", true,
-					"tool_call_id", call.ID, "code", browsertools.CodeSecureTabAgentRefused, "cause", "secure_state_changed", "effect", "screenshot_not_saved_or_returned")
+					"tool_call_id", call.ID, "code", browsertools.CodeSecureTabAgentRefused, "cause", "secure_state_changed", "effect", "screenshot_not_returned")
 				return browsertools.SecureRefusal("harness_screenshot")
 			}
 			if privateRead != nil {
