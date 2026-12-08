@@ -202,7 +202,14 @@ static void before_devtools_impl(cef_life_span_handler_t* self,cef_browser_t* br
 #if defined(_WIN32) || defined(__linux__)
  // CEF shows its external child itself. Keep that child inside a hidden
  // frame until after the native sign-out and capture checks.
- if(opener->profile)shim_devtools_prepare(e,opener,wi);
+ if(opener->profile){
+  shim_devtools_prepare(e,opener,wi);
+  if(!e && client){
+   if(*client)(*client)->base.release(&(*client)->base);
+   *client=shim_devtools_quarantine_client();
+   return;
+  }
+ }
 #endif
 #if defined(_WIN32)
  if(e && !e->secure_devtools){

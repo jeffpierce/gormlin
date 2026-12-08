@@ -2,6 +2,7 @@
 
 #include "shim_internal.h"
 #include "shim_presentation_trace.h"
+#include "shim_secure_capture.h"
 
 /*
  * Web-page popups (window.open, target=_blank), routed by CEF's declared
@@ -14,8 +15,6 @@
  * the opener tab closes it. Popups are not in the slot table: their events
  * carry the opener's tab handle and the popup's native browser id.
  */
-
-#define POPUP_MAX 16
 
 typedef shim_popup_projection_t popup_t;
 
@@ -34,36 +33,15 @@ static popup_t* popup_next(uint64_t after) {
   return found?&found->popup:NULL;
 }
 
-static int popup_count(void) { return (int)shim_lifecycle_popup_capacity_count(); }
-
 /* Tab handle that owns this browser as a popup (through any chain), else 0. */
 int shim_popup_opener_handle(int browser_id) {
   popup_t* p = popup_find(browser_id);
   return p != NULL ? p->opener_handle : 0;
 }
 
-/* CEF creates a popup in its opener's request context; a secure tab's popups
- * are therefore secure. Unknown openers read as content, and the Go adoption
- * readback refuses any tab whose actual context differs. */
-int shim_popup_opener_kind(int opener_handle) {
-  shim_slot_t* slot = opener_handle != 0 ? shim_slot_get(opener_handle) : NULL;
-  return slot != NULL && shim_kind_is_page(slot->context_kind) ? slot->context_kind
-                                                                : SHIM_CONTEXT_CONTENT;
-}
-
-static int opener_tab_handle(int opener_browser_id) {
-  int h = shim_table_find_by_browser_id(opener_browser_id);
-  return h != 0 ? h : shim_popup_opener_handle(opener_browser_id);
-}
-
-/* A windowed page tab, or a popup already in a Gormlin frame: its popups get
- * a frame too. The shell is Views-hosted, where CEF ignores window_info. */
-static int frames_popups(int opener_browser_id) {
-  int h = shim_table_find_by_browser_id(opener_browser_id);
-  shim_slot_t* slot = h != 0 ? shim_slot_get(h) : NULL;
-  popup_t* p;
-  if (slot != NULL) return shim_kind_is_page(slot->context_kind) && slot->view == NULL;
-  p = popup_find(opener_browser_id);
+/* A popup already in a Gormlin frame can open another one. */
+int shim_popup_has_frame(int browser_id) {
+  popup_t* p = popup_find(browser_id);
   return p != NULL && p->frame != NULL;
 }
 
@@ -81,74 +59,6 @@ static void close_popup(popup_t* p, int force) {
 }
 void shim_popup_close_declined(int browser_id) {
  popup_t* p=popup_find(browser_id);if(p)p->closing=0;
-}
-
-/* A tab disposition from a page tab, or from a popup a page tab owns. */
-static int popup_as_tab(int handle, cef_window_open_disposition_t disposition) {
-  shim_slot_t* slot = handle != 0 ? shim_slot_get(handle) : NULL;
-  if (!SHIM_POPUP_TABS || !slot || !shim_kind_is_page(slot->context_kind) ||
-      shim_ext_is_control(handle)) return 0;
-  return slot->context_kind == SHIM_CONTEXT_PRIVATE ||
-      disposition == CEF_WOD_NEW_FOREGROUND_TAB || disposition == CEF_WOD_NEW_BACKGROUND_TAB;
-}
-
-static int CEF_CALLBACK on_before_popup(
-    cef_life_span_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
-    int popup_id, const cef_string_t* target_url,
-    const cef_string_t* target_frame_name,
-    cef_window_open_disposition_t target_disposition, int user_gesture,
-    const cef_popup_features_t* features, cef_window_info_t* window_info,
-    cef_client_t** client, cef_browser_settings_t* settings,
-    cef_dictionary_value_t** extra_info, int* no_javascript_access) {
-  int opener = browser != NULL ? browser->get_identifier(browser) : -1;
-  int handle = opener_tab_handle(opener);
-  int no_js = no_javascript_access != NULL && *no_javascript_access != 0;
-  int as_tab = popup_as_tab(handle, target_disposition);
-  unsigned int frame_error = 0;
-  (void)self; (void)frame; (void)target_frame_name; (void)client;
-  /* aux: popup id (20 bits), gesture, no_javascript_access, as_tab, disposition. */
-  int aux = (popup_id & 0xfffff) | ((user_gesture ? 1 : 0) << 20) | (no_js << 21) |
-            (as_tab << 22) | (((int)target_disposition & 0x3f) << 23);
-  /* Another application's link opens no tab or window, whatever the cap:
-   * it is offered on the opener's tab like a same-tab link. */
-  if (shim_popup_opener_kind(handle) != SHIM_CONTEXT_PRIVATE &&
-      shim_app_link_popup_kept(browser, handle, target_url, user_gesture)) return 1;
-  if (!as_tab && (popup_count() >= POPUP_MAX || !shim_lifecycle_popup_capacity_reserve_current())) {
-    shim_emit_event(handle, SHIM_EV_POPUP_REFUSED, target_url, popup_count());
-    return 1;
-  }
-  shim_emit_event(handle, SHIM_EV_POPUP_REQUESTED, target_url, aux);
-  /* A tab is created at the stage; refusals carry their own receipt. */
-  if (as_tab && !shim_popup_tab_prepare(handle, opener, popup_id, (int)target_disposition,
-                                        window_info, extra_info))
-    return 1;
-  /* A page's popup gets Gormlin's frame; no frame means no popup, never Chrome's. */
-  if (!as_tab && frames_popups(opener) &&
-      !shim_popup_frame_prepare(handle, opener, popup_id, features, window_info, &frame_error)) {
-    shim_emit_event(handle, SHIM_EV_POPUP_REFUSED, target_url, -(int)(frame_error & 0x7fffffff) - 1);
-    return 1;
-  }
-  shim_popup_request_note(opener, handle, popup_id, target_url);
-  if (settings != NULL) settings->background_color = 0xFFFFFFFF; /* web default canvas */
-  /* Only a popup adopted as a tab has the address-bar badge; a framed or
-   * default popup window keeps Chrome's transient zoom bubble. */
-  if (settings != NULL && as_tab) shim_page_no_zoom_bubble(settings);
-  return 0;
-}
-
-static void CEF_CALLBACK on_before_popup_aborted(
-    cef_life_span_handler_t* self, cef_browser_t* browser, int popup_id) {
-  int opener = browser != NULL ? browser->get_identifier(browser) : -1;
-  (void)self;
-  shim_popup_frame_abort(opener, popup_id, 0);
-  shim_popup_tab_abort(opener, popup_id);
-  shim_popup_request_drop(opener, popup_id, 0);
-  shim_emit_event(opener_tab_handle(opener), SHIM_EV_POPUP_ABORTED, NULL, popup_id);
-}
-
-void shim_popup_install(cef_life_span_handler_t* lifespan) {
-  lifespan->on_before_popup = on_before_popup;
-  lifespan->on_before_popup_aborted = on_before_popup_aborted;
 }
 
 /* Emits popup_opened with the target origin and path from the popup's request
@@ -200,7 +110,11 @@ int shim_popup_after_created(cef_browser_t* browser) {
     return shim_private_popup_adopt(entry, browser);
   if(entry){opener=entry->opener_id;popup_id=entry->popup_id;}
   if (entry && entry->secure_devtools) return 1; /* its owned frame has its own show path */
-  if (shim_popup_tab_adopt(browser, opener)) return 1; /* now a tab, not a popup */
+  int try_tab = 1;
+#if defined(_WIN32)
+  if (entry && entry->profile) try_tab = shim_popup_tab_reserved(opener, popup_id);
+#endif
+  if (try_tab && shim_popup_tab_adopt(browser, opener)) return 1; /* now a tab, not a popup */
   if(!entry) {
     // Never turn a missing admitted owner into a fake closed popup. The
     // process-level obligation blocks teardown and reports the lost reservation.
@@ -217,7 +131,28 @@ int shim_popup_after_created(cef_browser_t* browser) {
   /* The popup owns its frame before anything can show it, so a capture loss
    * reported during the show finds this popup and its frame. */
   p->frame=shim_popup_frame_adopt(browser,p->opener_handle,opener,&popup_id);
-  int shown=p->frame?shim_popup_frame_show(p->frame,browser,p->opener_handle):SHIM_POPUP_FRAME_SHOWN;
+  int shown = SHIM_POPUP_FRAME_SHOWN;
+  const char* refusal = "capture_unprotected";
+  if (p->frame) {
+    shown = shim_popup_frame_show(p->frame, browser, p->opener_handle);
+  }
+#if defined(_WIN32)
+  else if (entry->profile) {
+    /* A native Secure popup must have the frame reserved for this request. */
+    host = browser->get_host(browser);
+    HWND hwnd = host ? host->get_window_handle(host) : NULL;
+    HWND root = hwnd ? GetAncestor(hwnd, GA_ROOT) : NULL;
+    int cloaked = root && root != (HWND)(uintptr_t)shim_views_window_handle() &&
+        shim_secure_transient_withhold(root, entry->profile);
+    int hidden = shim_window_native_hide((uintptr_t)hwnd);
+    if (host) host->base.release(&host->base);
+    refusal = "native_frame_unavailable";
+    shim_secure_surface_receipt("popup_window", (char*)refusal,
+                                (cloaked || hidden) ? "show_refused" : "hide_unconfirmed",
+                                entry->profile, id, 0);
+    shown = SHIM_POPUP_FRAME_REFUSED;
+  }
+#endif
   if(shown==SHIM_POPUP_FRAME_FENCED){
     p->withheld=1;
     shim_popup_request_drop(opener,popup_id,0);
@@ -231,7 +166,8 @@ int shim_popup_after_created(cef_browser_t* browser) {
     p->withheld=1;p->closing=1;
     emit_withheld(p->opener_handle,opener,popup_id);
     int rc=shim_lifecycle_close(entry->token,shim_lifecycle_attempt,SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN);
-    if(rc<=0)shim_secure_surface_receipt("popup_window","capture_unprotected","close_failed",entry->profile,id,rc);
+    shim_secure_surface_receipt("popup_window", (char*)refusal,
+                                rc>0 ? "close_requested" : "close_failed", entry->profile, id, rc>0 ? 0 : rc);
     return 1;
   }
   emit_opened(browser,p->opener_handle,opener,popup_id,id);

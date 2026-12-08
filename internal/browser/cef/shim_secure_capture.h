@@ -29,6 +29,12 @@ int shim_secure_capture_handle(int handle);
 
 #if defined(_WIN32)
 #include <windows.h>
+#define SHIM_WDA_EXCLUDEFROMCAPTURE 0x11
+int shim_secure_capture_apply(HWND window, DWORD* affinity, DWORD* error);
+int shim_secure_transients_start(void);
+void shim_secure_transients_stop(void);
+/* Permanently withholds an unexpected guarded popup HWND before closing it. */
+int shim_secure_transient_withhold(HWND window, uint64_t profile);
 /* Hidden parent established before a Secure profile can start. */
 HWND shim_secure_hidden_parent(void);
 /* Excludes window from capture, reads it back and asks Go. 1: show. */
@@ -55,7 +61,7 @@ int shim_secure_capture_popup_frame_message(HWND frame, int opener_handle, int b
  * beforeunload, superseding an ordinary close that is waiting on Leave/Stay:
  * its page is already hidden (shim_popup.c). 1: close issued. */
 int shim_popup_capture_lost(int browser_id);
-/* shim_show without the gate (shim_core.c), for the gate's own callers. */
+/* shim_show without the gate, for the gate's own callers. */
 void shim_show_native(int handle, int show);
 #endif
 

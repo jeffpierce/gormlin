@@ -3,26 +3,29 @@
 #include "shim_internal.h"
 #include "shim_secure_capture.h"
 
-#define SHIM_WDA_EXCLUDEFROMCAPTURE 0x11
-
 int shim_secure_capture_handle(int handle) {
   shim_slot_t* slot = shim_slot_get(handle);
   if (slot != NULL && slot->context_kind == SHIM_CONTEXT_SECURE) return 1;
   return handle > 0 && shim_profile_for_browser(shim_lifecycle_browser_key(handle)) != 0;
 }
 
+int shim_secure_capture_apply(HWND window, DWORD* affinity, DWORD* error) {
+  *affinity = 0;
+  *error = 0;
+  SetLastError(0);
+  int applied = SetWindowDisplayAffinity(window, SHIM_WDA_EXCLUDEFROMCAPTURE) != 0;
+  if (!applied) *error = GetLastError();
+  if (!GetWindowDisplayAffinity(window, affinity)) {
+    if (!*error) *error = GetLastError();
+    *affinity = 0;
+  }
+  return applied;
+}
+
 int shim_secure_capture_hwnd_gate(HWND window, int handle, int browser_id, int surface) {
   DWORD affinity = 0, native_error = 0;
-  int found = window != NULL && IsWindow(window), applied = 0;
-  if (found) {
-    SetLastError(0);
-    applied = SetWindowDisplayAffinity(window, SHIM_WDA_EXCLUDEFROMCAPTURE) != 0;
-    if (!applied) native_error = GetLastError();
-    if (!GetWindowDisplayAffinity(window, &affinity)) {
-      if (native_error == 0) native_error = GetLastError();
-      affinity = 0; /* unread is not excluded */
-    }
-  }
+  int found = window != NULL && IsWindow(window);
+  int applied = found && shim_secure_capture_apply(window, &affinity, &native_error);
   return goCefSecureCaptureDecide(handle, browser_id, surface, found, applied,
                                   (unsigned int)affinity, (unsigned int)native_error);
 }

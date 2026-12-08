@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 #include "shim_internal.h"
 #include "shim_home.h"
+#include "shim_secure_capture.h"
 
 typedef struct profile_record {
  struct profile_record* next;
@@ -67,6 +68,9 @@ int shim_profile_start(void) {
  if(!shim_lifecycle_admits_creation())return 0;
 #if defined(_WIN32) || defined(__linux__)
  if(!shim_devtools_quarantine_ready())return shim_creation_fail("secure_devtools_quarantine_unavailable");
+#endif
+#if defined(_WIN32)
+ if(!shim_secure_transients_start())return shim_creation_fail("secure_transient_guard_unavailable");
 #endif
  profile_record_t* p=calloc(1,sizeof(*p));if(!p)return 0;
  p->epoch=shim_lifecycle_epoch;p->generation=++next_generation;

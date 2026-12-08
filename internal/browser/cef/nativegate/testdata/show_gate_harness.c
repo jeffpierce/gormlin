@@ -11,6 +11,14 @@ void goCefSecureSurfaceReceipt(char* s, char* c, char* e, uint64_t g, int id, in
 static uintptr_t hid[8];
 static int hid_n;
 static int hide_confirms = 1;
+#if defined(_WIN32)
+void shim_secure_transients_hide(uint64_t generation, unsigned int* confirmed, unsigned int* unconfirmed) {
+  (void)generation;
+  (void)confirmed;
+  (void)unconfirmed;
+}
+#endif
+
 int shim_window_native_hide(uintptr_t h) {
   if (hid_n < 8) hid[hid_n++] = h;
   return hide_confirms;

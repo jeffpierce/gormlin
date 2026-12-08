@@ -43,6 +43,9 @@ int shim_lifecycle_window_show_allowed(uint64_t token);
 unsigned int shim_profile_hide(uint64_t generation,unsigned int* unconfirmed);
 /* Platform: takes one native window off screen; 1 once it is confirmed off screen. */
 int shim_window_native_hide(uintptr_t native_handle);
+#if defined(_WIN32)
+void shim_secure_transients_hide(uint64_t generation, unsigned int* confirmed, unsigned int* unconfirmed);
+#endif
 uint64_t shim_lifecycle_browser_key(int handle);
 uint64_t shim_lifecycle_creation_key(int handle);
 void shim_lifecycle_capture_creation_begin(void);

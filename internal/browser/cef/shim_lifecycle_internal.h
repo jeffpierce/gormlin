@@ -70,10 +70,15 @@ void shim_lifecycle_changed(void);
 int shim_page_profile_show_allowed(int handle);
 void shim_secure_surface_receipt(char* surface, char* cause, char* effect, uint64_t generation, int browser_id, int native_error);
 void shim_lifecycle_native_reservation_failed(void);
+void shim_lifecycle_native_reservation_settled(void);
 void shim_lifecycle_poll_windows(void);
+#if defined(_WIN32)
+uint64_t shim_lifecycle_native_window_profile(uintptr_t handle);
+#endif
 #if defined(_WIN32) || defined(__linux__)
 int shim_devtools_quarantine_ready(void);
 void shim_devtools_stop(void);
+cef_client_t* shim_devtools_quarantine_client(void);
 void shim_devtools_poll(void);
 void shim_devtools_prepare(shim_lifecycle_browser_t* entry, shim_lifecycle_browser_t* opener, cef_window_info_t* wi);
 void shim_devtools_present(shim_lifecycle_browser_t* entry, uintptr_t child);

@@ -2,6 +2,7 @@
 #define GORMLIN_SHIM_POPUP_FRAME_LIFETIME_WINDOWS_H
 
 #define FRAME_PENDING_MAX 16
+#define FRAME_FIT_TIMER 1
 #define WM_POPUP_FRAME_DESTROY (WM_APP + 0x47)
 
 typedef struct pending_frame {
@@ -35,6 +36,7 @@ void shim_popup_frame_data_destroy_message(popup_frame_data_t* data);
 void shim_popup_frame_retry_destroy_pending(void);
 void shim_popup_frame_forget(HWND frame);
 void shim_popup_frame_forget_token(uint64_t token);
+int shim_popup_frame_fit_child(HWND frame);
 int shim_popup_frame_pending(int opener_id, int popup_id);
 
 #endif

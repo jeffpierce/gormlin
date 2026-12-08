@@ -18,6 +18,12 @@ static void publish(shim_lifecycle_browser_t* e,int state);
 
 void shim_lifecycle_changed(void) { goCefLifecycleWake(shim_lifecycle_epoch); }
 void shim_lifecycle_native_reservation_failed(void){failed_native_reservations++;shim_lifecycle_changed();}
+/* A reservation-less DevTools creation has a dedicated close callback.
+ * Until that callback, its process-level obligation still blocks teardown. */
+void shim_lifecycle_native_reservation_settled(void) {
+ if(failed_native_reservations)failed_native_reservations--;
+ shim_lifecycle_changed();
+}
 void shim_lifecycle_initialize(uint64_t epoch) {
  shim_lifecycle_epoch=epoch; shim_lifecycle_attempt=0;
  shim_lifecycle_phase=SHIM_LIFE_RUNNING; initialized=0; native_called=0;

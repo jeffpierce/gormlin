@@ -2,6 +2,7 @@
 #include "shim_internal.h"
 #include "shim_views_private.h"
 #include "shim_home.h"
+#include "shim_secure_capture.h"
 extern void goCefLifecycleQuit(unsigned long long epoch);
 static uint64_t native_attempt;
 
@@ -123,6 +124,7 @@ int shim_shutdown_checked(uint64_t epoch,uint64_t attempt) {
   p_cef_shutdown();
  }
 #if defined(_WIN32)
+ shim_secure_transients_stop();
  extern void shim_content_close_sink_release(void);
  shim_content_close_sink_release();
 #endif

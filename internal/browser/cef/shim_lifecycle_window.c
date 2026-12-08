@@ -48,6 +48,13 @@ static void hide_if_hidden(life_window_t* w) {
  * profile a sign-out has hidden is never shown. Generation 0 (no secure
  * profile) is always allowed. */
 int shim_profile_show_allowed(uint64_t generation) { return !profile_hidden(generation); }
+#if defined(_WIN32)
+uint64_t shim_lifecycle_native_window_profile(uintptr_t handle) {
+ if(handle)for(life_window_t* w=windows;w;w=w->next)
+  if(w->native_handle==handle && w->profile)return w->profile;
+ return 0;
+}
+#endif
 int shim_lifecycle_window_show_allowed(uint64_t token) {
  for(life_window_t* w=windows;w;w=w->next) if(w->token==token) return !profile_hidden(w->profile);
  return 1;
@@ -110,6 +117,9 @@ unsigned int shim_profile_hide(uint64_t generation,unsigned int* unconfirmed) {
   if(hide_profile_window(w)) hidden++;
   else missed++;
  }
+#if defined(_WIN32)
+ if(generation)shim_secure_transients_hide(generation,&hidden,&missed);
+#endif
  if(unconfirmed) *unconfirmed=missed;
  return hidden;
 }
