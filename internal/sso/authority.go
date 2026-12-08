@@ -61,6 +61,7 @@ type Authority struct {
 	gen        uint64 // bumped on every session change; async work compares it
 	timer      *time.Timer
 	sink       atomic.Pointer[stateSinkBox]
+	endSink    atomic.Pointer[sessionEndBox]
 }
 
 type providerEntry struct {

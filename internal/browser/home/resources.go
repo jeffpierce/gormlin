@@ -88,6 +88,8 @@ func Lookup(rawURL string) (body []byte, mime string, status int) {
 		}
 		key := strings.TrimSuffix(strings.TrimPrefix(parsed.Path, "/fonts/"), ".ttf")
 		return append([]byte(nil), fonts[key]...), "font/ttf", 200
+	case SecureSignedOutPath:
+		return secureSignedOut()
 	default:
 		if cause, ok := strings.CutPrefix(parsed.Path, "/secure-blocked/"); ok {
 			return secureBlocked(cause)
@@ -125,6 +127,20 @@ func SecureBlockReason(cause string) string {
 		return "Secure browsing could not check this site, so it was not opened."
 	}
 	return "This site is outside what this secure tab may reach."
+}
+
+// SecureSignedOutPath is the page a plain tab shows in each secure tab's place when the SSO session ends. It takes
+// no cause: the page says what happened in plain words, and the code and cause are in the logs.
+const SecureSignedOutPath = "/secure-signed-out/"
+
+// SecureSignedOutURL is that page's address.
+const SecureSignedOutURL = "gormlin://home" + SecureSignedOutPath
+
+// SecureSignedOutMessage is the signed-out page's sentence.
+const SecureSignedOutMessage = "You signed out. Sign in to continue. The secure page that was here was closed, and anything unsaved on it was discarded. To sign in, open Admin, Secure browsing, then open a new secure tab."
+
+func secureSignedOut() ([]byte, string, int) {
+	return statusDocument("Signed out", SecureSignedOutMessage), "text/html; charset=utf-8", 200
 }
 
 // secureBlocked is the page a secure tab shows instead of an origin outside

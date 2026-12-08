@@ -107,6 +107,7 @@ func (b *browserWiring) retireSecureGeneration(generation cef.SecureGeneration, 
 	s.saveFinalizing = true
 	s.saveStatus.Retryable = false
 	previous := s.save
+	discard := s.discardGeneration == generation
 	s.signalLocked()
 	s.mu.Unlock()
 	b.postSecurePersistenceState()
@@ -114,7 +115,13 @@ func (b *browserWiring) retireSecureGeneration(generation cef.SecureGeneration, 
 		_, _ = previous.Wait(context.Background())
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	save, saveErr := b.admitSecureCookieSave(ctx, why, true, generation.String())
+	var save *secureCookieSave
+	var saveErr error
+	if discard { // a signed-out session's cookies are discarded, never saved
+		save = discardedSecureCookieSave(generation)
+	} else {
+		save, saveErr = b.admitSecureCookieSave(ctx, why, true, generation.String())
+	}
 	if saveErr != nil {
 		save = skippedSecureCookieSave(generation, saveErr)
 	}

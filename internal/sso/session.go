@@ -64,6 +64,7 @@ func (a *Authority) installLocked(s *session) uint64 {
 	// The floor stops a refresh loop when the provider's clock runs behind ours.
 	delay := max(s.refreshAt(a.now()).Sub(a.now()), refreshRetry)
 	a.timer = time.AfterFunc(delay, func() { a.refresh(gen) })
+	go a.watchExpiry(gen, s.claims.Expiry)
 	return gen
 }
 
@@ -165,6 +166,7 @@ func (a *Authority) endSession(gen uint64, reason string, removeSealed bool) {
 		a.unseal(reason)
 	}
 	a.log.Info("sso.sign_out", "receipt", true, "subject", subject, "reason", reason, "sealed_removed", removeSealed)
+	a.sessionEnded(SessionEnd{Reason: reason})
 }
 
 // SignOut clears the session, any pending sign-in and the sealed state.
@@ -191,6 +193,7 @@ func (a *Authority) SignOut(_ context.Context, reason string) {
 		a.setCause("sealed_session_not_removed: " + err.Error() + "; sign out again to retry")
 	}
 	a.log.Info("sso.sign_out", "receipt", true, "subject", subject, "reason", reason, "sealed_removed", removed)
+	a.sessionEnded(SessionEnd{Reason: reason, Operator: reason == "operator"})
 }
 
 // Start restores a sealed session by refreshing it. Until that completes the
@@ -251,7 +254,9 @@ func (a *Authority) restore(gen uint64, sealed session, attempt int) {
 		a.log.Log(context.Background(), refreshLevel(retry), "sso.refresh.failed", "receipt", true, "effect", refreshEffect(retry), "restore", true, "attempt", attempt, "retry", retry,
 			"cause", causeOf(err), "duration_ms", a.now().Sub(started).Milliseconds())
 		if !retry && !isTransient(err) {
+			// The provider refused the sealed grant (revoked or expired): what it signed in is ended too.
 			a.unseal("restore_failed")
+			a.sessionEnded(SessionEnd{Reason: "restore_failed"})
 		}
 		return
 	}

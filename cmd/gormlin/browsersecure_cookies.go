@@ -30,6 +30,8 @@ func secureCookiesMemoryOnly(cause string) string {
 type secureJarStore interface {
 	Load(now time.Time) ([]cef.SecureCookie, error)
 	Save(cookies []cef.SecureCookie, now time.Time) error
+	// Clear removes the jar from disk for a sign-out; the store may not be used after it.
+	Clear() error
 }
 
 // Only the retained initialization owner calls this, without a mutex held.

@@ -35,6 +35,10 @@ func (b *browserWiring) beginSecureSession(ctx context.Context) (*cef.ProfileLea
 		if s.changed == nil {
 			s.changed = make(chan struct{})
 		}
+		if s.signingOut > 0 {
+			s.mu.Unlock()
+			return nil, fmt.Errorf("%s: sign-out is still clearing the secure session", causeSecureSignOutPending)
+		}
 		if s.retiring {
 			ticket := s.retirement
 			s.mu.Unlock()
