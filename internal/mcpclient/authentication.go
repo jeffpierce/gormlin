@@ -53,10 +53,18 @@ func authenticationError(ctx context.Context, observation *authenticationObserva
 	if err == nil {
 		return nil
 	}
+	refused := !originRefused(err) && authenticationRejected(int(observation.status.Load()))
 	if ctx.Err() != nil {
+		// The SDK fails its connection on a 401 or 403, and a failed connection
+		// ends the session, cancelling the call with errSessionEnded. That
+		// cancel can land before this check: the answer still says why the
+		// call ended. Any other cancel (the person's stop) stays a cancel.
+		if refused && errors.Is(context.Cause(ctx), errSessionEnded) {
+			return errAuthenticationRequired
+		}
 		return ctx.Err()
 	}
-	if !originRefused(err) && authenticationRejected(int(observation.status.Load())) {
+	if refused {
 		return errAuthenticationRequired
 	}
 	return err
