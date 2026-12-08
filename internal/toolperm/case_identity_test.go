@@ -55,7 +55,7 @@ func TestRulesAndGrantsOnACaseSensitiveFolderMatchOnlyTheirOwnFolder(t *testing.
 	}
 	a := &Authority{deps: Deps{Security: func() (seam.SecurityConfig, uint64) { return seam.SecurityConfig{}, 1 }},
 		log: slog.Default(), grants: map[string]Grant{}}
-	if _, err := a.addGrant(call(own), "fs.read", "path:"+upper); err != nil {
+	if _, err := a.addGrant(call(own), "fs.read", "path:"+upper, nil); err != nil {
 		t.Fatal(err)
 	}
 	if v := a.Evaluate(call(other)); v.Source == "grant" {
