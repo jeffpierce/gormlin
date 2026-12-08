@@ -150,15 +150,25 @@ func rollbackPublication(path string, linked os.FileInfo) error {
 		return nil
 	}
 	if err != nil {
-		return failure("cleanup", CodeIO, err)
+		return rollbackIOFailure(err)
 	}
 	if linked == nil || !os.SameFile(linked, current) {
 		return failure("cleanup", CodeIO, errors.New("object changed before rollback"))
 	}
 	if err = os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return failure("cleanup", CodeIO, err)
+		return rollbackIOFailure(err)
 	}
 	return nil
+}
+
+// A rollback error may reach the screenshot refusal receipt; the pathname
+// contains the precise digest of pixels that the recipient was refused.
+func rollbackIOFailure(err error) error {
+	var path *os.PathError
+	if errors.As(err, &path) {
+		err = path.Err
+	}
+	return failure("cleanup", CodeIO, err)
 }
 
 // PutReader stores a bounded stream without retaining it in memory. A caller
