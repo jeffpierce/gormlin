@@ -109,13 +109,18 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 			unit.Count("stops_already_in_flight", 1)
 			continue
 		}
-		unit.Count("stops_started", 1)
-		delivery.started++
 		wg.Add(1)
-		go func(w dag.CancelWork) {
+		if !s.background.start(func() {
 			defer wg.Done()
 			s.deliverStop(w, "act_first")
-		}(w)
+		}) {
+			wg.Done()
+			s.flight.end(w.AttemptID, "")
+			delivery.deferred++ // the control's unit event reports it once the fence outcome is known (control_settle.go)
+			continue
+		}
+		unit.Count("stops_started", 1)
+		delivery.started++
 	}
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
@@ -143,7 +148,7 @@ func (s *Service) recoverPendingCancel() {
 		s.sweepAgain.Store(true)
 		return
 	}
-	go func() {
+	if !s.background.start(func() {
 		defer s.sweeping.Store(false)
 		for {
 			s.sweepAgain.Store(false)
@@ -152,7 +157,9 @@ func (s *Service) recoverPendingCancel() {
 				return
 			}
 		}
-	}()
+	}) {
+		s.sweeping.Store(false) // closing: the saved cancels are swept at the next start
+	}
 }
 
 // sweepPendingCancels repeats every saved cancel that has no recorded response, each on its
@@ -177,7 +184,10 @@ func (s *Service) sweepPendingCancels() {
 		if !s.flight.begin(w.AttemptID) {
 			continue // a stop for this attempt is already running; its response is recorded by a later sweep
 		}
-		go s.recordStop(w)
+		if !s.background.start(func() { s.recordStop(w) }) {
+			s.flight.end(w.AttemptID, "")
+			s.noteSweepStopNotStarted(w)
+		}
 	}
 }
 
@@ -202,4 +212,12 @@ func (s *Service) recordStop(w dag.CancelWork) {
 	s.cfg.Logger.Info("DAG cancellation request observed", "receipt", true, "run_id", w.RunID, "task_id", w.TaskID, "attempt_id", w.AttemptID,
 		"work_origin_id", w.WorkOriginID, "request_response", response)
 	s.signal("cancel_progress", false)
+}
+
+// noteSweepStopNotStarted records a sweep stop the closing Service did not
+// start. The sweep listed it from the saved cancels without a response, so it is
+// already durable and the next start's sweep delivers it: detail, not a problem.
+func (s *Service) noteSweepStopNotStarted(w dag.CancelWork) {
+	s.cfg.Logger.Debug("DAG sweep stop not started while the service closes", "module", "dag", "run_id", w.RunID, "attempt_id", w.AttemptID,
+		"cause", "service_closing", "effect", "the saved cancel is swept again at the next start")
 }
