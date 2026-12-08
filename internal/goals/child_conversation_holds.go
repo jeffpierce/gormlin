@@ -2,6 +2,7 @@ package goals
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -43,12 +44,29 @@ func (s *Store) HoldGoalChildConversation(ctx context.Context, conversation seam
 	if conversation == "" {
 		return "", "", false, fmt.Errorf("goals: exact conversation required")
 	}
-	if err := s.recoverRetainedChildConversations(ctx); err != nil {
+	owners, err := s.childConversationOwners(conversation)
+	if err != nil {
 		return "", "", true, err
 	}
-	owners, err := s.childConversationOwners(conversation)
-	if err != nil || len(owners) == 0 {
-		return "", "", false, err
+	backfillErr := s.recoverRetainedChildConversations(ctx, owners)
+	if len(owners) == 0 {
+		// A legacy assignment read can fail before it reveals its conversation.
+		// With no indexed owner, it cannot hold this unrelated conversation.
+		owners, err = s.childConversationOwners(conversation)
+		if err != nil || len(owners) == 0 {
+			return "", "", false, err
+		}
+	}
+	if backfillErr != nil {
+		var failure childBackfillFailure
+		if errors.As(backfillErr, &failure) {
+			s.rememberHeldChildConversation(failure.goal, conversation)
+			return failure.goal, "", true, backfillErr
+		}
+		for _, owner := range owners {
+			s.rememberHeldChildConversation(owner.goal, conversation)
+		}
+		return "", "", true, backfillErr
 	}
 	var openGoal seam.OpaqueID
 	var openState seam.GoalState
