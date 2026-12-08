@@ -130,7 +130,7 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 		c.normal.goals.SetChildJobCanceller(goalChildJobCanceller(w.jobs, w.surface.Endpoint))
 	}
 	sub.mark("teams_billing_goal_child_jobs")
-	c.normal.mcpClients = newExternalMCPClients(w.ctx, d.configAuthority, w.log)
+	c.normal.mcpClients = newExternalMCPClients(w.ctx, d.configAuthority, w.log, d.cfg.DataRoot)
 	c.normal.mcpClients.answerServerRequests(c.questions, d.workspaceRoot)
 	mapper := mcpresult.Mapper{Objects: *w.objects}
 	toolsmcpgateway.Register(w.registry, toolsmcpgateway.Deps{Gateway: c.normal.mcpClients.manager, MapResult: mapper.Map, ReadResult: mapper.Read,

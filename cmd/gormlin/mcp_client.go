@@ -8,6 +8,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/mcpclient"
+	"github.com/jeffpierce/gormlin/internal/ms365mcp"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -34,7 +35,7 @@ type externalMCPClients struct {
 	configuredWorkspace string
 }
 
-func newExternalMCPClients(parent context.Context, authority *config.Authority, log *slog.Logger) *externalMCPClients {
+func newExternalMCPClients(parent context.Context, authority *config.Authority, log *slog.Logger, dataRoot string) *externalMCPClients {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -42,6 +43,7 @@ func newExternalMCPClients(parent context.Context, authority *config.Authority, 
 	ctx, cancel := context.WithCancel(parent)
 	owner := &externalMCPClients{manager: mcpclient.NewManager(ctx, log, newSandboxConfiner(authority, authority.Current().Config, log)), log: log,
 		ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	owner.manager.SetReviewedSendRoutes(ms365mcp.ReviewedSendRoutes(dataRoot))
 	owner.unsubscribe = authority.SubscribeConsumer("external-mcp-clients", owner.accept)
 	go owner.run()
 	initial := authority.Current()

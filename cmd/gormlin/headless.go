@@ -64,7 +64,7 @@ func runHeadless(ctx context.Context, flags cliFlags, stdout io.Writer, db *home
 			return openErr
 		}
 		defer func() { err = errors.Join(err, closeHostProviders(providers, log)) }()
-		mcpClients := newExternalMCPClients(ctx, authority, log)
+		mcpClients := newExternalMCPClients(ctx, authority, log, authority.Current().Config.DataRoot)
 		defer func() { err = errors.Join(err, mcpClients.Close()) }()
 		side, closePalace, palaceErr := openHeadlessPalace(ctx, authority, rootOwner, log)
 		if palaceErr != nil {
