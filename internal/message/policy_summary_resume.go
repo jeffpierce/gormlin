@@ -62,6 +62,9 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		return outerRuntime, err
 	}
 	keepTail := summaryBudget.KeepTail
+	if err := a.ensureHistoryFloor(ctx, job, &outer, parent, "parked_summary_parent_does_not_cover_floor"); err != nil {
+		return outerRuntime, summaryResumeMismatch("complete the retained outer history: %v", err)
+	}
 	projected, err := contextplan.Project(outer, parent)
 	if err != nil {
 		return outerRuntime, summaryResumeMismatch("project the retained outer request: %v", err)
