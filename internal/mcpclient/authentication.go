@@ -20,13 +20,16 @@ func observeAuthentication(ctx context.Context) (context.Context, *authenticatio
 	return context.WithValue(ctx, authenticationKey{}, observation), observation
 }
 
-func (o *rawObserver) observeHTTP(ctx context.Context, status int) {
+func (o *rawObserver) observeHTTP(ctx context.Context, method string, status int) {
 	if observation, ok := ctx.Value(authenticationKey{}).(*authenticationObservation); ok {
 		observation.status.Store(int64(status))
 	}
 	// Health records actual authentication evidence. Unrelated errors neither
 	// prove authentication nor permanently poison classification of future calls.
-	if !authenticationRejected(status) && (status < 200 || status >= 300) {
+	// The DELETE that tears a session down is not evidence either: the SDK sends
+	// it after a 401 or 403 has failed the connection, and its answer would
+	// otherwise read as authentication recovering just as the session ends.
+	if method == http.MethodDelete || (!authenticationRejected(status) && (status < 200 || status >= 300)) {
 		return
 	}
 	o.mu.Lock()
@@ -43,6 +46,14 @@ func (o *rawObserver) observeHTTP(ctx context.Context, status int) {
 	if authenticationRejected(previous) != authenticationRejected(status) {
 		o.moved.note("authentication_observed") // the projected state flips between connected and auth_required
 	}
+}
+
+// authenticationRefused reports whether the last authentication evidence this
+// session's transport saw was a 401 or 403.
+func (o *rawObserver) authenticationRefused() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return authenticationRejected(o.authStatus)
 }
 
 func authenticationRejected(status int) bool {

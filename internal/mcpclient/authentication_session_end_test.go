@@ -2,9 +2,12 @@ package mcpclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"testing"
+	"time"
 )
 
 // The SDK fails its connection when a call's POST is answered 401 or 403, and
@@ -33,6 +36,45 @@ func TestAuthenticationErrorKeepsTheRefusalWhenTheSessionEndedUnderIt(t *testing
 			got := authenticationError(ctx, observation, sdkErr)
 			if !errors.Is(got, tc.want) {
 				t.Fatalf("authenticationError = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// Dot on #80: the call's reply said auth_required, but Admin's status for the
+// server still ended failed / connection_lost. The SDK fails its connection on
+// the 401 or 403, the session-end hook detaches the session with the generic
+// cause, and the auth mark then finds no session to update (or is overwritten
+// by the end that follows it). The refusal is what ended the session, so the
+// server's final status says authentication is required, whichever lands first.
+func TestSessionEndedByAnAuthenticationRefusalShowsAuthRequired(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			rig := newEventRig(t, slog.LevelDebug, onToolsCall(func(w http.ResponseWriter, _ json.RawMessage, _ string) { w.WriteHeader(status) }))
+			if err := rig.call(context.Background(), "echo"); err == nil || err.Error() != authRequiredMessage {
+				t.Fatalf("call reply = %v, want %q", err, authRequiredMessage)
+			}
+			// The final status is the one after the session has ended.
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				rig.manager.mu.Lock()
+				entry := rig.manager.servers["fixture"]
+				ended := entry != nil && entry.current == nil
+				rig.manager.mu.Unlock()
+				if ended {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the session did not end after the refusal")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			states, err := rig.manager.Status(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(states) != 1 || states[0].State != "auth_required" || states[0].Cause != authRequiredMessage {
+				t.Fatalf("final status = %+v, want auth_required with the operator-facing cause", states)
 			}
 		})
 	}

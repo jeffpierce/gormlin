@@ -71,7 +71,7 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 	if sent != nil {
 		t.observer.delivered(sent)
 	}
-	t.observer.observeHTTP(request.Context(), response.StatusCode)
+	t.observer.observeHTTP(request.Context(), request.Method, response.StatusCode)
 	if response.Body != nil {
 		accepted := response.StatusCode >= 200 && response.StatusCode < 300
 		if accepted && strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
