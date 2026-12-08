@@ -15,13 +15,14 @@ var errTranscriptChanged = errors.New("the transcript was appended to while it w
 // so a large transcript never keeps the global conversation action lock for the length of its compression.
 type precompressed struct {
 	temp          string
+	proof         [32]byte
 	src           os.FileInfo // the transcript as it was when compression began
 	read, written int64
 	used          bool
 }
 
 func sameTranscript(a, b os.FileInfo) bool {
-	return a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
 // precompress compresses the active transcript to a temporary file in the archive folder. It takes no lock. It
@@ -39,11 +40,12 @@ func (f *TranscriptFiles) precompress(conversationID string) (*precompressed, er
 	if err := os.MkdirAll(f.archiveRoot(), 0o700); err != nil {
 		return nil, fmt.Errorf("create transcript archive folder: %w", err)
 	}
-	temp, read, written, err := writeTemp(from, to+gzSuffix, gzipTransform)
+	var proof [32]byte
+	temp, read, written, err := writeTemp(from, to+gzSuffix, gzipWithSidecarProof(&proof))
 	if err != nil {
 		return nil, fmt.Errorf("compress transcript of conversation %s: %w", conversationID, err)
 	}
-	pre := &precompressed{temp: temp, src: src, read: read, written: written}
+	pre := &precompressed{temp: temp, proof: proof, src: src, read: read, written: written}
 	if after, statErr := os.Stat(from); statErr != nil || read != src.Size() || !sameTranscript(src, after) {
 		pre.discard()
 		return nil, fmt.Errorf("compress transcript of conversation %s: %w", conversationID, errTranscriptChanged)
