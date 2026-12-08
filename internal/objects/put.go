@@ -101,6 +101,15 @@ func (s Store) PutChecked(ctx context.Context, data []byte, mediaType string, ch
 	if err = writePrepared(ctx, temp, data, ref); err != nil {
 		return Ref{}, created, err
 	}
+	if after != nil {
+		// Windows can defer file identity for a pathname stat until SameFile.
+		// Capture it from the open handle: the staging path is already gone
+		// by the time the rollback compares identities.
+		linkedInfo, err = temp.Stat()
+		if err != nil {
+			return Ref{}, created, failure("publish", CodeIO, err)
+		}
+	}
 	if err = temp.Close(); err != nil {
 		return Ref{}, created, failure("put", CodeIO, err)
 	}
@@ -110,12 +119,6 @@ func (s Store) PutChecked(ctx context.Context, data []byte, mediaType string, ch
 	if check != nil {
 		if err = check(); err != nil {
 			return Ref{}, created, err
-		}
-	}
-	if after != nil {
-		linkedInfo, err = os.Lstat(tempPath)
-		if err != nil {
-			return Ref{}, created, failure("publish", CodeIO, err)
 		}
 	}
 	// Hard-link publication is atomic and cannot replace an existing name on
