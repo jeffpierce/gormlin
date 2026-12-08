@@ -112,6 +112,39 @@ jobs:
           if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "tools/build.ps1 left no $exe; refusing to report an empty gate as green" }
           if ((Get-Item -LiteralPath $exe).Length -eq 0) { throw "$exe is empty; refusing to report an empty gate as green" }
 
+      - name: Packaged Windows renderer sandbox witness
+        if: matrix.go == 'pinned'
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'could not resolve CEF SDK' }
+          $exe = "$PWD/dist/ci/gormlin.exe"
+          $reported = (& $exe '--version' | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $reported -notmatch '^gormlin version (\S+)$') {
+            throw "Packaged version probe failed: $reported"
+          }
+          $buildVersion = $Matches[1]
+          $out = Join-Path $env:RUNNER_TEMP 'gormlin-sandbox-package'
+          $notices = @((Join-Path $sdk 'LICENSE.txt'), (Join-Path $sdk 'CREDITS.html'))
+          $package = @{ Version = '0.0.0-ci'; BuildVersion = $buildVersion; ExePath = $exe;
+            CefPath = "$PWD/dist/ci/cef"; CefNoticePaths = $notices; OutputDir = $out }
+          ./tools/release/package-windows.ps1 @package
+          $unpacked = Join-Path $out 'unpacked'
+          Expand-Archive -LiteralPath (Join-Path $out 'gormlin-0.0.0-ci-windows-x64.zip') -DestinationPath $unpacked
+          ./tools/windows/witness-cef-sandbox.ps1 -ExePath (Join-Path $unpacked 'gormlin.exe') -EvidencePath "$PWD/dist/ci/sandbox-evidence"
+
+      - name: Retain packaged Windows sandbox evidence
+        if: always() && matrix.go == 'pinned'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-cef-sandbox-evidence
+          path: |
+            dist/ci/build.log
+            dist/ci/sandbox-evidence/*.log
+            dist/ci/sandbox-evidence/*.jsonl
+          if-no-files-found: ignore
+
       - name: Frontend typecheck (npx tsc --noEmit)
         shell: pwsh
         working-directory: frontend

@@ -20,7 +20,7 @@ const cefChildExitEnv = "GORMLIN_TEST_CEF_CHILD_EXIT"
 // of starting the app.
 func TestExitFailedCEFChildWritesReceiptAndExits(t *testing.T) {
 	if os.Getenv(cefChildExitEnv) == "1" {
-		exitFailedCEFChild("engine_preflight", errors.New("stat /nonexistent/framework: no such file\nsecond line"))
+		os.Exit(*exitFailedCEFChild("engine_preflight", errors.New("stat /nonexistent/framework: no such file\nsecond line")))
 		t.Fatal("exitFailedCEFChild returned")
 	}
 	logPath := filepath.Join(t.TempDir(), "cef.log")
@@ -67,5 +67,20 @@ func TestCEFChildSwitches(t *testing.T) {
 	}
 	if got := cefChildLogFile([]string{"--type=renderer"}); got != "" {
 		t.Errorf("cefChildLogFile without the switch = %q, want empty", got)
+	}
+}
+
+func TestCEFChildReturnCodes(t *testing.T) {
+	for _, tc := range []struct {
+		err   error
+		want  int
+		cause string
+	}{
+		{errors.New("could not resolve engine"), cef.HelperExitBootstrapFailed, "child_bootstrap_failed"},
+		{errors.Join(cef.ErrEngineMissing, cef.ErrSandboxHandoffRefused), cef.HelperExitSandboxRefused, "child_sandbox_refused"},
+	} {
+		if code, cause := cefChildFailure(tc.err); code != tc.want || cause != tc.cause {
+			t.Fatalf("cefChildFailure(%v) = %d, %q; want %d, %q", tc.err, code, cause, tc.want, tc.cause)
+		}
 	}
 }

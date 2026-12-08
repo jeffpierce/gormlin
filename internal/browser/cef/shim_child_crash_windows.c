@@ -29,6 +29,11 @@ static HANDLE g_stderr = INVALID_HANDLE_VALUE;
 static DWORD g_main_thread = 0;
 static volatile LONG g_recorded = 0;
 static char g_type[40] = "unknown";
+static char g_service_type[40] = "";
+static DWORD g_log_open_error;
+static int g_child_detected;
+static int g_trace_boot;
+static const char* g_log_kind = "not_given";
 
 typedef struct {
   char* p;
@@ -189,29 +194,37 @@ static int has_prefix(const WCHAR* s, const WCHAR* prefix) {
   return 1;
 }
 
-void shim_child_crash_recorder_install(void) {
-  int argc = 0, i, installed;
+static int open_child_log(void) {
+  int argc = 0, i;
+  if (g_child_detected) return 1;
   LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
   const WCHAR* type = NULL;
   const WCHAR* log_path = NULL;
-  DWORD open_error = 0;
-  char buf[512];
-  line_t l = {buf, 0, (int)sizeof(buf)};
-  if (argv == NULL) return; /* no argument list: not a child CEF started */
+  const WCHAR* service_type = NULL;
+  if (argv == NULL) return 0; /* no argument list: not a child CEF started */
   for (i = 1; i < argc; i++) {
     if (has_prefix(argv[i], L"--type=")) type = argv[i] + 7;
     else if (has_prefix(argv[i], L"--log-file=")) log_path = argv[i] + 11;
+    else if (has_prefix(argv[i], L"--service-sandbox-type=")) service_type = argv[i] + 23;
   }
   /* No --type: the browser process, whose own crashes reach the Go runtime's
    * trace or Windows error reporting. */
   if (type == NULL) {
     LocalFree(argv);
-    return;
+    return 0;
   }
   for (i = 0; type[i] != 0 && i < (int)sizeof(g_type) - 1; i++)
     g_type[i] = type[i] < 0x80 ? (char)type[i] : '?';
   g_type[i] = 0;
+  if (service_type != NULL) {
+    for (i = 0; service_type[i] != 0 && i < (int)sizeof(g_service_type) - 1; i++)
+      g_service_type[i] = service_type[i] < 0x80 ? (char)service_type[i] : '?';
+    g_service_type[i] = 0;
+  }
   g_main_thread = GetCurrentThreadId();
+  WCHAR trace[2];
+  g_trace_boot = GetEnvironmentVariableW(L"GORMLIN_CEF_BOOT_WITNESS", trace, 2) == 1 &&
+                 trace[0] == L'1';
   g_stderr = GetStdHandle(STD_ERROR_HANDLE);
   /* The engine gives a child its log as an inherited handle number, not a
    * path. A number is never opened as a file: that would create a file of
@@ -220,22 +233,63 @@ void shim_child_crash_recorder_install(void) {
     g_log_file = CreateFileW(log_path, FILE_APPEND_DATA,
                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                              NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (g_log_file == INVALID_HANDLE_VALUE) open_error = GetLastError();
+    if (g_log_file == INVALID_HANDLE_VALUE) g_log_open_error = GetLastError();
   }
+  g_log_kind = g_log_file != INVALID_HANDLE_VALUE ? "open" : log_path == NULL ? "not_given"
+          : all_digits(log_path) ? "handle_number_not_opened" : "open_failed";
+  g_child_detected = 1;
+  LocalFree(argv);
+  return 1;
+}
+
+static void sandbox_line(const char* record, const char* stage, const char* cause) {
+  char buf[512];
+  line_t l = {buf, 0, (int)sizeof(buf)};
+  put(&l, "CEF_SANDBOX|");
+  put(&l, record);
+  put(&l, "|stage=");
+  put(&l, stage);
+  put(&l, "|cause=");
+  put(&l, cause);
+  put(&l, "|type=");
+  put(&l, g_type);
+  put(&l, "|service_sandbox_type=");
+  put(&l, g_service_type);
+  put(&l, "|pid=");
+  put_dec(&l, GetCurrentProcessId(), 0);
+  emit(&l);
+}
+
+/* Runs on the native entry thread before crossing into Go. The borrowed
+ * structure is configuration, not proof that the kernel token is restricted. */
+void shim_windows_record_sandbox_handoff(void* sandbox_info) {
+  if (open_child_log())
+    sandbox_line("helper|outcome=handoff", "RunWinMain",
+                 sandbox_info ? "bootstrap_context_supplied" : "bootstrap_context_missing");
+}
+
+void shim_windows_sandbox_phase(const char* stage) {
+  if (g_trace_boot)
+    sandbox_line("trace", stage, "native_phase_reached");
+}
+
+void shim_child_crash_recorder_install(void) {
+  if (!open_child_log()) return;
+  char buf[512];
+  line_t l = {buf, 0, (int)sizeof(buf)};
+  int installed;
   /* First in the list, ahead of the Go runtime's handler; it never handles. */
   installed = AddVectoredExceptionHandler(1, on_exception) != NULL;
   put_prefix(&l, installed ? "INFO" : "WARNING");
   put(&l, installed ? " recorder=installed" : " recorder=not_installed");
   put(&l, " log_file=");
-  put(&l, g_log_file != INVALID_HANDLE_VALUE ? "open" : log_path == NULL ? "not_given"
-          : all_digits(log_path) ? "handle_number_not_opened" : "open_failed");
-  if (open_error != 0) {
+  put(&l, g_log_kind);
+  if (g_log_open_error != 0) {
     put(&l, " open_error=");
-    put_dec(&l, open_error, 0);
+    put_dec(&l, g_log_open_error, 0);
   }
   put_version(&l, " windows_version_seen_by_engine=", 0);
   put_version(&l, " windows_version=", 1);
   if (!installed) put(&l, " effect=a deliberate end of this process will not name the site that raised it");
   emit(&l);
-  LocalFree(argv);
 }

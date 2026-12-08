@@ -20,6 +20,11 @@ int shim_windows_version(int which, unsigned int* major, unsigned int* minor,
  * the browser process. Implemented in shim_child_crash_windows.c. */
 void shim_child_crash_recorder_install(void);
 
+/* Positive receipt records only a bootstrap handoff, never a verified token.
+ * The remaining stages are CI-only and contain no URL or document content. */
+void shim_windows_record_sandbox_handoff(void* sandbox_info);
+void shim_windows_sandbox_phase(const char* stage);
+
 /* Browser process: reports every child process launch (its type and GPU mode
  * switches) to the host. Implemented in shim_child_launch_windows.c. */
 void shim_child_launch_install(struct _cef_browser_process_handler_t* bph);

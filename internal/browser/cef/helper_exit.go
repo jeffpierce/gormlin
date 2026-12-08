@@ -1,5 +1,11 @@
 package cef
 
+import "errors"
+
+// ErrSandboxHandoffRefused is a missing or incompatible native bootstrap
+// handoff, not a generic DLL load failure. A child returns EX_NOPERM.
+var ErrSandboxHandoffRefused = errors.New("CEF sandbox handoff refused")
+
 // Exit statuses a CEF helper uses to say why it refused to run, so the host's
 // cef.renderer.terminated receipt names the cause instead of a bare number.
 // Chromium's own result codes stop at 42 (content/public/common/result_codes.h
