@@ -1,7 +1,8 @@
 //go:build windows || darwin || linux
 
-/* All tab requests use the same site policy. Main-frame navigation keeps its
- * existing start, redirect and completion receipts. These
+/* Browser-associated page requests use the same site policy. Agent-driven
+ * tabs bypass service workers so their fetches return to this browser-scoped
+ * request path. Main-frame navigation keeps its start, redirect and completion receipts. These
  * run on CEF's IO thread. CEF hands each callback its own reference to every
  * ref-counted argument (request_handler / resource_request_handler cpptoc);
  * browser and frame may be NULL for requests no browser owns. Each callback

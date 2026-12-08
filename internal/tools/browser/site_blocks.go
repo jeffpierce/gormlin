@@ -7,12 +7,26 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
+type SiteBlockCause string
+
+const (
+	SiteBlockCausePolicyCheckFailed    SiteBlockCause = "policy_check_failed"
+	SiteBlockCausePolicyCheckTimeout   SiteBlockCause = "policy_check_timeout"
+	SiteBlockCauseConfiguredRuleDenied SiteBlockCause = "configured_rule_denied"
+	SiteBlockCauseInvalidURL           SiteBlockCause = "invalid_url"
+	SiteBlockCauseDNSNameNotFound      SiteBlockCause = "dns_name_not_found"
+	SiteBlockCauseDNSLookupTimeout     SiteBlockCause = "dns_lookup_timeout"
+	SiteBlockCauseDNSLookupFailed      SiteBlockCause = "dns_lookup_failed"
+)
+
 type SiteBlock struct {
-	TabID   string `json:"tab_id"`
-	HopKind string `json:"hop_kind"`
-	URL     string `json:"url"`
-	Rule    string `json:"rule"`
-	Effect  string `json:"effect"`
+	TabID   string         `json:"tab_id"`
+	HopKind string         `json:"hop_kind"`
+	URL     string         `json:"url"`
+	Rule    string         `json:"rule"`
+	Cause   SiteBlockCause `json:"cause,omitempty"`
+	Error   string         `json:"error,omitempty"`
+	Effect  string         `json:"effect"`
 }
 
 func reportSiteBlocks(ctx context.Context, result tools.ToolResult, actionErr error, blocks []SiteBlock) (tools.ToolResult, error) {

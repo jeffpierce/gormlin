@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -106,6 +107,13 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 	if err := b.ensureRendererViewport(guarded, binding.handle, inputAction); err != nil {
 		return refuse("renderer_viewport_unavailable", err)
 	}
+	if action != "new_tab" && action != "switch_tab" && action != "close_tab" && action != "stop" {
+		bypassCtx, cancel := context.WithTimeout(guarded, 3*time.Second)
+		defer cancel()
+		if err := b.adapter.host.SetServiceWorkerBypass(bypassCtx, binding.handle, true); err != nil {
+			return refuse("site_policy_worker_bypass_unavailable", err)
+		}
+	}
 	switch action {
 	case "new_tab", "switch_tab", "close_tab", "stop":
 		// Tab management does not hand the current page to the agent.
@@ -113,8 +121,13 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 		b.mu.Lock()
 		if tab := b.tabs[binding.handle]; tab != nil {
 			tab.siteAgentOperation = e.OperationID
+			tab.siteAgentID = string(e.StandingAgentID)
+			tab.siteAgentDone = e.OperationDone
 		}
 		b.mu.Unlock()
+		if e.OperationDone != nil {
+			go b.restoreSiteWorkerAfterOperation(binding.handle, e.OperationID, e.OperationDone)
+		}
 	}
 	b.log.Info("browser ownership admission", append(receipt, "admitted", true)...)
 	return guarded, nil

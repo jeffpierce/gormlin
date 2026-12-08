@@ -31,6 +31,8 @@ type browserTabState struct {
 	faviconRequest                     *faviconRead // exact admitted metadata body; F owns its lifecycle
 	NativeBrowserID                    int
 	siteAgentOperation                 seam.OpaqueID
+	siteAgentID                        string
+	siteAgentDone                      <-chan struct{}
 	historyEntryID, pendingHistoryKind string
 	pendingHistoryRequest              uint64
 	pendingHistoryNavigation           bool

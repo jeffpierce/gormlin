@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
+	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -22,12 +23,15 @@ func (b *browserWiring) operatorActed(action seam.BrowserControlAction, tabID st
 
 func (b *browserWiring) markOperatorBrowserAction(action, tabID string) seam.OpaqueID {
 	operation := b.ownership.MarkOperatorActed(action, tabID)
-	if operation != "" {
-		b.mu.Lock()
-		if tab := b.tabByIDLocked(tabID); tab != nil && tab.siteAgentOperation == operation {
-			tab.siteAgentOperation = ""
-		}
-		b.mu.Unlock()
+	var handle cef.Handle
+	b.mu.Lock()
+	if tab := b.tabByIDLocked(tabID); tab != nil && (operation == "" || tab.siteAgentOperation == operation) {
+		handle = tab.Handle
+		tab.siteAgentOperation, tab.siteAgentID, tab.siteAgentDone = "", "", nil
+	}
+	b.mu.Unlock()
+	if handle != 0 {
+		b.restoreSiteWorkerBypass(handle, "operator_took_over")
 	}
 	return operation
 }

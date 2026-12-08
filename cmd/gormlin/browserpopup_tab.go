@@ -68,6 +68,8 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		NativeBrowserID: int(p.BrowserID), openerHandle: p.OpenerHandle, Secure: secure, adoption: owner}
 	if opener := b.tabs[p.OpenerHandle]; opener != nil && opener.Key == p.OpenerKey {
 		tab.siteAgentOperation = opener.siteAgentOperation
+		tab.siteAgentID = opener.siteAgentID
+		tab.siteAgentDone = opener.siteAgentDone
 	}
 	var openerID string
 	if private {
@@ -75,7 +77,24 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	}
 	b.tabs[ev.Handle] = tab
 	b.insertAdoptedTabLocked(ev.Handle, p.OpenerHandle)
+	siteOperation, siteAgent, siteDone := tab.siteAgentOperation, tab.siteAgentID, tab.siteAgentDone
 	b.mu.Unlock()
+	if siteOperation != "" && siteAgent != "" && !siteOperationEnded(siteDone) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		err := host.SetServiceWorkerBypass(ctx, ev.Handle, true)
+		cancel()
+		if err != nil {
+			b.log.Warn("browser popup service worker policy unavailable", "module", "browser", "receipt", true,
+				"tab_id", tabID, "operation_id", siteOperation, "agent_id", siteAgent,
+				"error", err.Error(), "effect", "popup_closed_if_agent_operation_active")
+			if !siteOperationEnded(siteDone) {
+				host.CloseBrowser(context.Background(), key, cef.CloseVisible)
+				return
+			}
+		} else if siteDone != nil {
+			go b.restoreSiteWorkerAfterOperation(ev.Handle, siteOperation, siteDone)
+		}
+	}
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "route", "tab_adopted",
 		"tab_id", tabID, "browser_key", key.String(), "background", background, "secure", secure,
 		"private", private, "target_url", tabLogURL(private, secure, p.URL)}
