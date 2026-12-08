@@ -42,6 +42,10 @@ func (s *Service) Preview(ctx context.Context, req seam.ArtifactsPreviewRequest)
 		reply.Failure = failureOf(CodeInvalid, "Preview mode must be inline or full.", fmt.Errorf("mode %q", req.Mode))
 		return reply
 	}
+	// One reply budget covers everything below, so the desktop always gets
+	// an answer it is still waiting for.
+	ctx, cancel := s.eng.replyContext(ctx)
+	defer cancel()
 	doc, err := s.Store.Get(ctx, req.ID, req.Version)
 	if err != nil {
 		code, msg := CodeNotFound, "This artifact version no longer exists."

@@ -28,9 +28,10 @@ import (
 const PDFStartupLimit = 3 * time.Minute
 
 // PDFStartupWait is how long one preview request waits on a startup that is
-// still within its guard before answering ERR-PREVIEW-PDF-STARTING. With the
-// 25 s render deadline after it, the reply stays inside the desktop's 60 s
-// preview budget (frontend/src/bridge/artifactClient.ts).
+// still within its guard before answering ERR-PREVIEW-PDF-STARTING. The
+// preview service also caps it at what is left of the request's end-to-end
+// reply budget (artifactsvc replyBudget), which keeps the whole reply inside
+// the desktop's 60 s window (frontend/src/bridge/artifactClient.ts).
 const PDFStartupWait = 20 * time.Second
 
 // The startup seams, swapped only by this package's tests.

@@ -49,8 +49,10 @@ test('the preview pane shows the host\'s plain sentence for a typed failure, and
   const before = diagnostics.readDiagnosticMetadata().length;
   const alert = await paneText({ ok: false, failure: STARTING, receipt, kind: 'pdf', pages: [] });
   assert.equal(alert, STARTING.message);
-  const rows = diagnostics.readDiagnosticMetadata().slice(before).filter((row) => row.kind === 'artifact.render_failed');
+  // Still starting is not a failure of its own: one DEBUG line with the code and cause, never an outage row.
+  const rows = diagnostics.readDiagnosticMetadata().slice(before).filter((row) => row.kind === 'artifact.preview_pending');
   assert.equal(rows.length, 1);
+  assert.equal(rows[0].level, 'debug');
   const row = JSON.stringify(rows[0]);
   assert.ok(row.includes('ERR-PREVIEW-PDF-STARTING'), row);
   assert.ok(row.includes('still starting after 20.01s'), row);

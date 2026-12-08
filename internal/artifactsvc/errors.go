@@ -25,6 +25,7 @@ const (
 	CodeBusy         = "ERR-PREVIEW-BUSY"
 	CodeWedged       = "ERR-PREVIEW-ENGINE-WEDGED"
 	CodeDeadline     = "ERR-PREVIEW-DEADLINE"
+	CodeWorking      = "ERR-PREVIEW-WORKING"
 	CodePanic        = "ERR-PREVIEW-PANIC"
 	CodeTooBig       = "ERR-PREVIEW-LIMIT"
 	codeUnsupportedP = "ERR-PREVIEW-UNSUPPORTED"
@@ -54,7 +55,7 @@ func newPreviewError(code, message string, cause error) *PreviewError {
 // same bytes will fail the same way, and the engine itself answered.
 func (e *PreviewError) fileCaused() bool {
 	switch e.Code {
-	case CodeBusy, CodeWedged, CodeDeadline, CodePanic, CodeCancelled, CodeStore, CodeObjectBad:
+	case CodeBusy, CodeWedged, CodeDeadline, CodeWorking, CodePanic, CodeCancelled, CodeStore, CodeObjectBad:
 		return false
 	case "ERR-PREVIEW-PDF-ENGINE", "ERR-PREVIEW-PDF-STARTING", "ERR-PREVIEW-PDF-STARTUP", "ERR-PREVIEW-PDF-RENDER", "ERR-PREVIEW-PDF-ENCODE", "ERR-PREVIEW-PDF-CLOSE":
 		return false
@@ -104,6 +105,8 @@ func friendly(code string) string {
 		return "The PDF viewer did not finish starting. Open or download the file, or restart Gormlin to try again."
 	case "ERR-PREVIEW-DEADLINE":
 		return "The preview took too long and was abandoned."
+	case CodeWorking:
+		return "This preview is still being made. Try again in a moment, or open or download the file."
 	case "ERR-PREVIEW-OPTIONS":
 		return "The preview options are not valid for this file."
 	}

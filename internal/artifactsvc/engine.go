@@ -30,7 +30,18 @@ const (
 	cacheMaxEntry    = 16 << 20
 	failureTTLFile   = 5 * time.Minute
 	failureTTLDeadln = 60 * time.Second
+	// replyBudget bounds one preview request end to end: PDF renderer
+	// startup, the wait for a slot and the render together. The desktop
+	// drops a reply after 60 s (frontend/src/bridge/artifactClient.ts), so
+	// the host answers inside that with room to spare. Work still running
+	// when the budget ends goes on, and its result is cached for the next
+	// request.
+	replyBudget = 50 * time.Second
 )
+
+// errReplyBudget is the cause of a request context whose reply budget ran
+// out, as opposed to a caller that went away.
+var errReplyBudget = errors.New("preview reply budget spent")
 
 // result is what a preview computation yields: the payload and an estimate of
 // its size in bytes for the cache.
@@ -67,6 +78,9 @@ type engine struct {
 	// is how long a PDF preview waits on the renderer's startup, kept out of
 	// deadline; the startup itself runs under its own guard in pdfsheet.
 	deadline, queueWait, startupWait time.Duration
+	// replyBudget is the whole time one request may take before it is
+	// answered; a field so tests can shorten it.
+	replyBudget time.Duration
 
 	mu      sync.Mutex
 	lru     *list.List
@@ -80,7 +94,7 @@ type engine struct {
 
 func newEngine(log *slog.Logger) *engine {
 	return &engine{
-		log: log, slots: make(chan struct{}, engineSlots), lru: list.New(), deadline: runDeadline, queueWait: queueWait, startupWait: pdfsheet.PDFStartupWait,
+		log: log, slots: make(chan struct{}, engineSlots), lru: list.New(), deadline: runDeadline, queueWait: queueWait, startupWait: pdfsheet.PDFStartupWait, replyBudget: replyBudget,
 		overruns: map[string]*atomic.Int32{}, entries: map[string]*list.Element{}, flights: map[string]*flight{}, failed: map[string]failed{},
 		outages: outageTracker{log: log, state: map[string]*outage{}},
 	}
@@ -90,6 +104,16 @@ func newEngine(log *slog.Logger) *engine {
 // many callers ask at the same time. engineName labels logs and outages.
 // Callers wait on their own context only: one caller giving up never cancels
 // the computation another is waiting for.
+// replyContext gives one preview request its end-to-end reply budget.
+func (e *engine) replyContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeoutCause(ctx, e.replyBudget, errReplyBudget)
+}
+
+// budgetSpent reports whether ctx ended because its reply budget ran out.
+func budgetSpent(ctx context.Context) bool {
+	return ctx.Err() != nil && errors.Is(context.Cause(ctx), errReplyBudget)
+}
+
 func (e *engine) do(ctx context.Context, key, engineName string, fn func(context.Context) (result, error)) (res result, fromCache bool, err error) {
 	started := time.Now()
 	e.mu.Lock()
@@ -118,6 +142,15 @@ func (e *engine) do(ctx context.Context, key, engineName string, fn func(context
 	select {
 	case <-fl.done:
 	case <-ctx.Done():
+		if budgetSpent(ctx) {
+			// The request is answered now; the work goes on and its outcome
+			// is recorded (cache, failure cache, outage) when it ends.
+			waited := time.Since(started).Round(time.Millisecond)
+			e.log.Info("artifact preview answered before it finished", "module", "artifacts", "engine", engineName, "key", key[:12],
+				"coalesced", joined, "elapsed_ms", time.Since(started).Milliseconds(), "reply_budget_ms", e.replyBudget.Milliseconds())
+			return result{}, false, newPreviewError(CodeWorking, friendly(CodeWorking),
+				fmt.Errorf("%s preview still running when this request's %s reply budget ran out (waited %s here)", engineName, e.replyBudget, waited))
+		}
 		e.log.Debug("artifact preview caller gone", "module", "artifacts", "engine", engineName, "key", key[:12], "coalesced", joined, "elapsed_ms", time.Since(started).Milliseconds())
 		return result{}, false, newPreviewError(CodeCancelled, "The preview request was cancelled.", ctx.Err())
 	}

@@ -30,6 +30,13 @@ const ERROR_CAUSES: Readonly<Record<string, 'cause' | 'artifact'>> = {
 };
 /** What the artifact's own page did (its script threw, it tried to leave): the app worked, so INFO, not an outage. */
 const NOTICE_CAUSES: ReadonlySet<string> = new Set(['page_script_exception', 'navigation_blocked']);
+/**
+ * Host answers that say a preview isn't ready yet, or whose cause the host itself reports once: the PDF viewer still starting
+ * (ERR-PREVIEW-PDF-STARTING), a preview still being made when its reply budget ran out (ERR-PREVIEW-WORKING), and a renderer
+ * startup stuck past its guard (ERR-PREVIEW-PDF-STARTUP, logged by the host's one startup owner). The pane offers Try again;
+ * here each is a DEBUG line only, never counted toward an outage, so an ordinary slow start doesn't raise a WARN of its own.
+ */
+export const PENDING_CAUSES: ReadonlySet<string> = new Set(['ERR-PREVIEW-PDF-STARTING', 'ERR-PREVIEW-WORKING', 'ERR-PREVIEW-PDF-STARTUP']);
 const errored = new Set<string>();
 const unreadableResults = new Set<string>();
 
@@ -71,6 +78,7 @@ export function reportRenderFailure(cause: string, surface: UISurface, fields: F
     return;
   }
   if (NOTICE_CAUSES.has(cause)) { reportActiveUIEvent({ level: 'info', event: 'artifact.render_failed', surface, cause, fields }); return; }
+  if (PENDING_CAUSES.has(cause)) { reportActiveUIEvent({ level: 'debug', event: 'artifact.preview_pending', surface, cause, fields }); return; }
   const now = Date.now();
   expireQuiet(now);
   const key = `${stage}:${cause}`;

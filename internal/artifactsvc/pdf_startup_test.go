@@ -161,10 +161,11 @@ func TestPDFStillStartingRepliesInsideTheWait(t *testing.T) {
 }
 
 // The desktop gives a preview request 60 s (frontend/src/bridge/artifactClient.ts)
-// and drops a later reply. The startup wait plus the render deadline after it
-// has to fit inside that with room to spare, or the person sees a timeout in
-// place of the reason.
-func TestPDFStartupWaitFitsTheDesktopPreviewBudget(t *testing.T) {
+// and drops a later reply. Startup wait, slot queue and render deadline can add
+// up to more than that, so one reply budget covers them all; it has to fit
+// inside the desktop's window with room to spare, or the person sees a timeout
+// in place of the reason.
+func TestPreviewReplyBudgetFitsTheDesktopPreviewBudget(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "bridge", "artifactClient.ts"))
 	if err != nil {
 		t.Fatal(err)
@@ -178,9 +179,33 @@ func TestPDFStartupWaitFitsTheDesktopPreviewBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	budget := time.Duration(ms) * time.Millisecond
-	if used := pdfsheet.PDFStartupWait + runDeadline + 10*time.Second; used > budget {
-		t.Fatalf("startup wait %s + render deadline %s + 10s margin = %s, over the desktop's %s preview budget",
-			pdfsheet.PDFStartupWait, runDeadline, used, budget)
+	if used := replyBudget + 10*time.Second; used > budget {
+		t.Fatalf("reply budget %s + 10s margin = %s, over the desktop's %s preview budget", replyBudget, used, budget)
+	}
+	if eng := newEngine(slog.Default()); eng.replyBudget != replyBudget {
+		t.Fatalf("engine reply budget %s, want %s", eng.replyBudget, replyBudget)
+	}
+}
+
+// A request that arrives while the renderer is still starting never waits past
+// its own reply budget, even when the startup wait alone is longer.
+func TestPDFStartupWaitStaysInsideTheReplyBudget(t *testing.T) {
+	runPDFChild(t, t.Name())
+	c := newPDFChild(t)
+	c.svc.eng.startupWait = pdfsheet.PDFStartupLimit // longer than the compile
+	c.svc.eng.replyBudget = 100 * time.Millisecond   // far below it
+	id := c.seed(t, 2)
+	began := time.Now()
+	r := c.preview(id)
+	if took := time.Since(began); took > 5*time.Second {
+		t.Fatalf("a preview waiting on startup took %s, past its 100ms reply budget", took)
+	}
+	if r.OK || r.Failure == nil || r.Failure.Code != "ERR-PREVIEW-PDF-STARTING" ||
+		r.Failure.Message != "The PDF viewer is still starting. Try again in a moment, or open or download the file." {
+		t.Fatalf("a preview whose budget ran out during startup must answer still starting: %+v", r.Failure)
+	}
+	if strings.Contains(c.logs.String(), "level=WARN") || strings.Contains(c.logs.String(), "level=ERROR") {
+		t.Fatalf("a budget answer during startup was logged as a failure: %s", c.logs.String())
 	}
 }
 
