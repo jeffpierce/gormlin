@@ -190,6 +190,18 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		typedErr = &typed
 	}
 	workspaceSelection, workspaceErr := admittedWorkspace(ctx, settings, a.workspaceRoot, a.workspaceReader, cmd.ConversationID)
+	var operatorGrant *seam.OperatorGrantSnapshot
+	if tierErr == nil && (workspaceErr == nil || cmd.OperatorGrant != nil || a.readDelegatedGrant != nil) {
+		var grantErr error
+		operatorGrant, grantErr = a.admitOperatorGrant(ctx, cmd, &permissionTier, &workspaceSelection)
+		if grantErr == nil && operatorGrant != nil && len(operatorGrant.WorkerConstraints) > 0 && permissionTier.Tier != seam.PermissionTierFull {
+			workspaceErr = nil // The inherited root, not the destination workspace, owns this scope.
+		}
+		if grantErr != nil && typedErr == nil {
+			typed := operatorGrantFailure(grantErr)
+			typedErr = &typed
+		}
+	}
 	settings.WorkspaceRoot = workspaceSelection.Path
 	if workspaceErr != nil && typedErr == nil {
 		typed := workspaceFailure(workspaceErr)
@@ -210,7 +222,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	cmd.Envelope = env
 	cmd.SchemaVersion = seam.SchemaSendCommand
 	receiptID := seam.NewOpaqueID()
-	op := &opState{turn: turn, configRevision: revision, permissionTier: permissionTier, workspaceRoot: settings.WorkspaceRoot, workspaceSource: workspaceSelection.Source, workspaceRevision: workspaceSelection.Revision, standingAgentID: cmd.StandingAgentID, conversationID: cmd.ConversationID, operationID: operationID, traceID: traceID, commandID: cmd.CommandID, binding: binding, routeModel: routeModel, generalSettings: settings, acceptedAt: now}
+	op := &opState{turn: turn, configRevision: revision, permissionTier: permissionTier, operatorGrant: operatorGrant, workspaceRoot: settings.WorkspaceRoot, workspaceSource: workspaceSelection.Source, workspaceRevision: workspaceSelection.Revision, standingAgentID: cmd.StandingAgentID, conversationID: cmd.ConversationID, operationID: operationID, traceID: traceID, commandID: cmd.CommandID, binding: binding, routeModel: routeModel, generalSettings: settings, acceptedAt: now}
 	op.usageMetadata = provider.metadata
 	sink = &firstEventLogSink{down: sink, log: log, op: op}
 	op.requestSettings = seam.CloneModelRequestSettings(requestSettings)
@@ -242,6 +254,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		SelectedRouteModel:             seam.CloneRouteModelCoordinate(routeModel),
 		RequestSettings:                seam.CloneModelRequestSettings(op.requestSettings),
 		PermissionTier:                 permissionTier,
+		OperatorGrant:                  operatorGrant,
 		ProviderSnapshot:               provider.acceptanceSnapshot(),
 		Workspace:                      &workspaceSelection,
 		AgentDefinition:                acceptedStandingAgent(agentDefinition),

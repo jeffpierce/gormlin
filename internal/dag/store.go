@@ -26,16 +26,18 @@ const (
 )
 
 type StoreConfig struct {
-	Homes            *homes.Homes
-	Conversations    *conversation.Store
-	Configuration    *config.Authority
-	Lifetime         context.Context
-	Logger           *slog.Logger
-	WorkerWaiting    func(seam.OpaqueID, string) bool
-	Objects          *objects.Store
-	ResolveWorkspace WorkspaceResolver
-	Pools            PoolSource // route pools a task may name; nil refuses pool tasks
-	ReviewPools      PoolReader // saved pool choices available before the executor is ready
+	Homes                *homes.Homes
+	Conversations        *conversation.Store
+	Configuration        *config.Authority
+	Lifetime             context.Context
+	Logger               *slog.Logger
+	WorkerWaiting        func(seam.OpaqueID, string) bool
+	Objects              *objects.Store
+	ResolveWorkspace     WorkspaceResolver
+	Pools                PoolSource // route pools a task may name; nil refuses pool tasks
+	CaptureOperatorGrant func(context.Context, seam.OperatorGrantSnapshot) (*seam.OperatorGrantSnapshot, error)
+	CheckOperatorGrant   func(context.Context, *seam.OperatorGrantSnapshot) error
+	ReviewPools          PoolReader // saved pool choices available before the executor is ready
 }
 
 type Store struct {
@@ -49,6 +51,8 @@ type Store struct {
 	resolveWorkspace      WorkspaceResolver
 	routePoolsMu          sync.RWMutex
 	pools                 PoolSource
+	captureOperatorGrant  func(context.Context, seam.OperatorGrantSnapshot) (*seam.OperatorGrantSnapshot, error)
+	checkOperatorGrant    func(context.Context, *seam.OperatorGrantSnapshot) error
 	savedReviewPools      PoolReader
 	checkMember           func(context.Context, config.Snapshot, seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) // test seam
 	mu                    sync.Mutex                                                                                           // guards reg, goalExecutions and goalStates; held only for in-memory work, never across a run file write
@@ -113,7 +117,7 @@ func NewStore(c StoreConfig) (*Store, error) {
 	}
 	c.Conversations.SetWorkBindingValidator(c.Configuration.ValidateWorkBinding)
 	c.Conversations.SetWorkRouteModelValidators(c.Configuration.ValidateWorkRouteModel, c.Configuration.ValidateWorkRouteModelDispatch)
-	return &Store{homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace, pools: c.Pools, savedReviewPools: c.ReviewPools}, nil
+	return &Store{homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace, pools: c.Pools, savedReviewPools: c.ReviewPools, captureOperatorGrant: c.CaptureOperatorGrant, checkOperatorGrant: c.CheckOperatorGrant}, nil
 }
 
 // BindRoutePools installs the full runtime's route pools. A retained Jobs

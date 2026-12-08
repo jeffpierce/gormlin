@@ -94,10 +94,10 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 		// returns success after installing the owner under journal.mu.
 		*admissionAttempted = true
 		if workCommand != nil {
-			_, err := files.AppendWorkAdmission(ctx, string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), acceptedJSON, *cmd.Origin, *workCommand)
+			_, err := files.AppendWorkAdmission(ctx, string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), acceptedJSON, *cmd.Origin, *workCommand, accepted.OperatorGrant)
 			return err
 		}
-		_, err := files.AppendAdmission(ctx, string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), acceptedJSON, *cmd.Origin)
+		_, err := files.AppendAdmission(ctx, string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), acceptedJSON, *cmd.Origin, accepted.OperatorGrant)
 		return err
 	}()
 	if err != nil {

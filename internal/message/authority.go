@@ -69,6 +69,9 @@ type Authority struct {
 	mediaObjects             GeneratedMediaWriter
 	readConfigRevision       func(context.Context) (seam.ConfigRevision, error)
 	readAdmissionConfig      func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error)
+	readDelegatedGrant       func(context.Context, seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error)
+	captureOperatorGrant     func(context.Context, seam.OperatorGrantSnapshot) (*seam.OperatorGrantSnapshot, error)
+	checkOperatorGrant       func(context.Context, *seam.OperatorGrantSnapshot) error
 	routePools               RoutePoolSource
 	readRouteModelChoice     func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
 	recordModelUnavailable   func(context.Context, seam.OpaqueID, seam.RouteModelCoordinate, int, string) error
@@ -162,7 +165,20 @@ func New(cfg Config) *Authority {
 	if cfg.ReadGeneralSettings == nil && temperature == 0 {
 		temperature = 1
 	}
+	var readDelegatedGrant func(context.Context, seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error)
+	if cfg.CaptureOperatorGrant != nil {
+		if owner, ok := cfg.Store.(interface {
+			ReadDelegatedConversationGrant(context.Context, seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error)
+		}); ok {
+			readDelegatedGrant = func(ctx context.Context, cmd seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error) {
+				return owner.ReadDelegatedConversationGrant(ctx, cmd.ConversationID)
+			}
+		} else {
+			readDelegatedGrant = unavailableDelegatedGrantReader
+		}
+	}
 	a := &Authority{
+		readDelegatedGrant:       readDelegatedGrant,
 		workspaceRoot:            cfg.WorkspaceRoot,
 		live:                     newLiveControlOwner(cfg.LiveControls, cfg.ForegroundJobs, cfg.Jobs),
 		runtime:                  cfg.Runtime,
@@ -170,6 +186,8 @@ func New(cfg Config) *Authority {
 		mediaObjects:             cfg.MediaObjects,
 		readConfigRevision:       cfg.ReadConfigRevision,
 		readAdmissionConfig:      cfg.ReadAdmissionConfig,
+		captureOperatorGrant:     cfg.CaptureOperatorGrant,
+		checkOperatorGrant:       cfg.CheckOperatorGrant,
 		readRouteModelChoice:     cfg.ReadRouteModelChoice,
 		routePools:               cfg.RoutePools,
 		recordModelUnavailable:   cfg.RecordModelUnavailable,

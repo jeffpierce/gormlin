@@ -114,7 +114,7 @@ func restoredPolicyJob(claim seam.PolicyParkContinuation, state policyCheckpoint
 	}
 	settings := runtime.GeneralSettings
 	settings.WorkspaceRoot = accepted.Workspace.Path
-	op := &opState{configRevision: accepted.ConfigRevision, permissionTier: accepted.PermissionTier, operationID: accepted.OperationID, traceID: accepted.TraceID,
+	op := &opState{configRevision: accepted.ConfigRevision, permissionTier: accepted.PermissionTier, operatorGrant: accepted.OperatorGrant.Clone(), operationID: accepted.OperationID, traceID: accepted.TraceID,
 		commandID: accepted.CommandID, conversationID: accepted.ConversationID, standingAgentID: accepted.StandingAgentID,
 		binding: accepted.SelectedBinding, routeModel: seam.CloneRouteModelCoordinate(accepted.SelectedRouteModel),
 		acceptedAt: accepted.CreatedAt, generalSettings: settings, requestSettings: seam.CloneModelRequestSettings(accepted.RequestSettings),

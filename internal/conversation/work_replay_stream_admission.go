@@ -71,6 +71,9 @@ func replayAdmissionFields(ctx context.Context, file *os.File, fields map[string
 		if err = replayField(file, fields["origin"], &line.Origin, maxReplaySelectedBytes); err != nil {
 			return err
 		}
+		if err = replayField(file, fields["operator_grant"], &line.OperatorGrant, maxReplaySelectedBytes); err != nil {
+			return err
+		}
 		if err = replayField(file, fields["work_replay"], &line.WorkReplay, maxReplaySelectedBytes); err != nil {
 			return err
 		}

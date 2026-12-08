@@ -25,6 +25,7 @@ type runtimeSession struct {
 	cancel          context.CancelFunc
 	generation      uint64
 	configRevision  uint64
+	connectedConfig seam.MCPServerConfig
 	catalog         []seam.MCPRemoteTool
 	offers          *serverOffers
 	subs            *sessionSubscriptions

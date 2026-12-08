@@ -16,10 +16,11 @@ type WorkProducerValidator func(context.Context, seam.WorkProducerIdentity, int6
 // remain private: page input can name an action, but cannot manufacture the
 // resource authority that admits it.
 type WorkProducer struct {
-	store     *Store
-	lifetime  context.Context
-	identity  seam.WorkProducerIdentity
-	validator WorkProducerValidator
+	store         *Store
+	lifetime      context.Context
+	identity      seam.WorkProducerIdentity
+	validator     WorkProducerValidator
+	operatorGrant *seam.OperatorGrantSnapshot
 }
 
 // NewWorkProducer creates a capability bound to one Store, lifetime, identity,

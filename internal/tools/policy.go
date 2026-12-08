@@ -18,13 +18,14 @@ type Origin struct {
 	// origins are added.
 	Kind string
 	// ID identifies the specific caller within Kind and is useful provenance for logs.
-	ID             string
-	PermissionTier seam.ResolvedPermissionTier
-	OperationID    string
-	ToolCallID     string
-	ConversationID string
-	WorkspaceRoots []string
-	ChildTier      seam.PermissionTier
+	ID              string
+	PermissionTier  seam.ResolvedPermissionTier
+	OperationID     string
+	ToolCallID      string
+	ConversationID  string
+	WorkspaceRoots  []string
+	ChildTier       seam.PermissionTier
+	delegationBound bool
 }
 
 // Resource identifies the bounded target a tool call touches and the policy uses it for tier decisions.
