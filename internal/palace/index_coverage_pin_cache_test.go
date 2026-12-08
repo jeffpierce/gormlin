@@ -125,9 +125,12 @@ func TestPinnedCohortCacheEqualsTheWalkAcrossEveryChange(t *testing.T) {
 	samePin(t, store, "after a second embed")
 
 	// An index run (profile learned) outranks receipts; the answer changes source.
+	// Seed before the service exists: with it alive, the seed's save wakes an
+	// automatic embed that can land after seed clears the vector, leaving the
+	// "missing" run nothing to embed and so no profile to learn.
+	f.seed(t, 0)
 	owner := NewIndexService(ctx, store)
 	defer owner.Close()
-	f.seed(t, 0)
 	started, err := owner.StartIndex(writerCtx(primeAgent), seam.PalaceIndexStart{CommandID: "pin-run-1", Database: "main", Mode: "missing"})
 	if err != nil {
 		t.Fatal(err)
