@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,7 +14,7 @@ import (
 // gone. The run file's recorded goal answers it.
 func TestJobsWorkerAfterRestartIsAttributedFromTheRunFile(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

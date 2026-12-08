@@ -4,14 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // A continuation the decision names but this process does not hold died with the
 // previous process; Resume must see that instead of waiting on it.
 func TestContinuationHeldInProcessOnlyForThisProcess(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestContinuationHeldInProcessOnlyForThisProcess(t *testing.T) {
 
 func TestResumeBoundaryDecisionFindsOnlyTheExactCommand(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

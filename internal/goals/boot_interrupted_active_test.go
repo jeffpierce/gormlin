@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -83,7 +83,7 @@ func readOutcomes(t *testing.T, jobs *jobfiles.Store, ids []string) map[string]g
 // every goal file marked, and never reads or rewrites a finished goal.
 func TestBootSettleOnTheActiveSetEqualsTheSettleOverEveryGoal(t *testing.T) {
 	ctx, rootA := context.Background(), t.TempDir()
-	h, err := homes.Open(rootA, nil)
+	h, err := homestest.Open(t, rootA, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestBootSettleOnTheActiveSetEqualsTheSettleOverEveryGoal(t *testing.T) {
 
 	// A: the settle on the active set.
 	logsA := &lockedBuffer{}
-	ha, err := homes.Open(rootA, slog.New(slog.NewJSONHandler(logsA, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	ha, err := homestest.Open(t, rootA, slog.New(slog.NewJSONHandler(logsA, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestBootSettleOnTheActiveSetEqualsTheSettleOverEveryGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 	// B: the settle over every goal file, the way boot used to do it.
-	hb, err := homes.Open(rootB, nil)
+	hb, err := homestest.Open(t, rootB, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestBootSettleOnTheActiveSetEqualsTheSettleOverEveryGoal(t *testing.T) {
 
 func TestBootSettlementRereadsAnAlreadyControlledGoal(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

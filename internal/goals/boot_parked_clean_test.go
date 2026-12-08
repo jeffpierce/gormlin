@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,7 +15,7 @@ import (
 // or unknown previous exit still takes the crash rule.
 func TestBootKeepsParkedGoalAfterCleanExit(t *testing.T) {
 	ctx, root := context.Background(), t.TempDir()
-	h, err := homes.Open(root, nil)
+	h, err := homestest.Open(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
