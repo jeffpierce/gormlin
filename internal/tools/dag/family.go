@@ -37,6 +37,10 @@ type holdRuler interface {
 	RuleHoldAsAgent(ctx context.Context, actor seam.LiveControlActor, runID, taskID seam.OpaqueID, text string) (seam.DAGHoldMutation, error)
 }
 
+func Register(registry *tools.Registry, cfg Config) {
+	registry.MustMountFamily(tools.DAGFamily, tools.Member{Def: Definition(), Handler: Handler(cfg)})
+}
+
 func Handler(cfg Config) tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		if cfg.Lifetime == nil || cfg.Lifetime.Err() != nil || cfg.Store == nil || cfg.Control == nil || cfg.ReadConfig == nil {

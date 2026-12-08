@@ -24,12 +24,13 @@ supports sequencing, fan-out and fan-in in one submission.
 }
 ```
 
-Omitting a task's route/model preserves the calling parent's accepted account,
-route, payer, model and execution mode. An explicit `route_model` from
-`introspect` action `list_models` selects another task destination. The host qualifies current
-resource generations without changing that selection. Existing binding IDs
-remain available for binding-based work. The selected GUI panel never chooses
-the parent or result destination.
+A task uses its own `route_model` or `model_binding_id` first, then the optional
+top-level `route_model`, then the calling conversation's accepted account, route,
+payer, model and execution mode. Only `spec_submit` accepts a top-level
+`route_model`. Either `route_model` can select a model from `introspect` action
+`list_models` or name a saved pool as `{"pool_id":"<pool-id>"}`. The host
+qualifies model selections and picks a pool member when each task is admitted.
+The selected GUI panel never chooses the parent or result destination.
 
 Submission returns a run receipt. Use `status` with its `run_id` to observe task
 attempts, dependencies and actual results. `cancel` and `retry` take `run_id` and

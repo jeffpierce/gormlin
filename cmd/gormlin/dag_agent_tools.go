@@ -18,7 +18,7 @@ func (w *windowStartup) registerJobsSystemTools(d windowDeps, normal *windowNorm
 		Handler: toolsworkerrecovery.Handler(message.NewWorkerRecovery(w.store, normal.dag))})
 	w.registry.MustMountFamily(tools.DAGFamily, tools.Member{Implicit: "task_hold", Wait: []string{"task_hold"}, Def: toolsdaghold.Definition(),
 		Handler: toolsdaghold.Handler(normal.dag)})
-	w.registry.MustMountFamily(tools.DAGFamily, tools.Member{Def: toolsdag.Definition(), Handler: toolsdag.Handler(toolsdag.Config{Lifetime: w.ctx, Store: w.store, Control: normal.dag, Reports: reports,
+	toolsdag.Register(w.registry, toolsdag.Config{Lifetime: w.ctx, Store: w.store, Control: normal.dag, Reports: reports,
 		MergeConflicts: reports, MergeOwnerTargets: goalruntime.NewTargetResolver(w.store), MergeOwnerGoals: goals,
-		Endpoint: w.surface.Endpoint, ReadConfig: d.configAuthority.Read, QualifyRouteModel: routeModelChoiceReader(d.configAuthority, w.providers.ModelDiscovery)})})
+		Endpoint: w.surface.Endpoint, ReadConfig: d.configAuthority.Read, QualifyRouteModel: routeModelChoiceReader(d.configAuthority, w.providers.ModelDiscovery)})
 }

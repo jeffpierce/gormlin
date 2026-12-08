@@ -18,7 +18,7 @@ const routeSchema = `{"anyOf":[{"type":"object","description":"A saved route poo
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{Name: "dag", Description: "Run multi-task jobs. spec_submit takes title and tasks; each task has a unique key, title, standing_agent_id (see agents action=list), instructions and depends_on (task keys; empty for roots). " +
 		"Roots run in parallel; a dependent starts after all its predecessors succeed and receives their results. " +
-		"Optional per task: effort (an effort/thinking token its model supports; default from the agent and Admin) and route_model (omit to keep this conversation's account and model, pick one from introspect action=list_models, or pass only pool_id to use a saved route pool, which picks a member per attempt). " +
+		"Each task uses its own route_model or model_binding_id, then the optional top-level spec_submit route_model, then this conversation's account and model. Either route_model can be a selection from introspect action=list_models or a saved pool specified by pool_id alone (the host picks a member per attempt). Optional per-task effort takes an effort/thinking token its selected model supports and defaults from the agent and Admin. " +
 		"spec_submit returns a run receipt and the run continues in the background. " +
 		"status with run_id returns a compact view per task: task_id, state, current_attempt_id, outcome or cause, the logged reports, review_hold, and blocked (why it is waiting); detail=true returns the full snapshot. Without run_id it lists recent runs. " +
 		"cancel and retry take run_id and task_id (from status) and act on the task's current attempt; stop_run takes run_id and stops the whole run. A repeat of a stop or cancel is a success (already_stopping, already_cancelling, already_terminal). cancel and stop_run act at once: the live workers are asked to stop first and the result is saved after. retry saves a request to start a new attempt after a failure, cancellation, interruption, or a child that never started. A retry_queued receipt means the host has saved the request; status shows when the next attempt starts. Cancel or stop_run can end a queued retry. Retrying a task of a stopped run reopens the run when the new attempt is reserved. A task whose attempt failed because the provider was briefly unable (overloaded, rate limited, 5xx) is not failed: status shows it pending with a waiting_to_retry cause and the next try time, and the host starts a fresh attempt on its own route and model after 30 s, 1 m, 2 m, 5 m, 10 m, then every 10 m for up to 2 h; retry queues a new attempt without waiting for the timer, and cancel and stop_run end the wait. " +
@@ -34,6 +34,7 @@ func Definition() tools.ToolDefinition {
  "decision":{"type":"string","enum":["accept","reject"]},
  "retry_choice":{"type":"string","maxLength":64},
  "text":{"type":"string","description":"log_completed/log_suggested: the report; log_verdict: the reasons; accept_anyway/retry_at/cancel_task: the reason for the ruling (optional); rule_hold: the answer the worker receives (optional); cut at 4096 bytes"},
+ "route_model":%s,
  "title":{"type":"string","maxLength":200},"tasks":{"type":"array","minItems":1,"items":{
  "type":"object","properties":{"key":{"type":"string","maxLength":64},"title":{"type":"string","maxLength":200},
  "standing_agent_id":{"type":"string"},"model_binding_id":{"type":"string"},"route_model":%s,
@@ -43,5 +44,5 @@ func Definition() tools.ToolDefinition {
  "into_commit":{"type":"string"},"predecessor_tip":{"type":"string"},"resolution_commit":{"type":"string"},
  "before_sequence":{"type":"integer","minimum":0},
  "limit":{"type":"integer","minimum":1,"maximum":100},"detail":{"type":"boolean","description":"status with run_id: return the full snapshot instead of the compact view"}
- },"required":["action"],"additionalProperties":true}`, routeSchema))}
+ },"required":["action"],"additionalProperties":true}`, routeSchema, routeSchema))}
 }

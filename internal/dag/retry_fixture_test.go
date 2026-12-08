@@ -51,8 +51,10 @@ func newRetryFixture(t *testing.T) *retryFixture {
 		Vendors:      []providerconfig.Vendor{{ID: desc.VendorID, Label: "fixture", Enabled: true}},
 		Accounts:     []providerconfig.Account{{ID: "account", VendorID: desc.VendorID, Label: "fixture", Enabled: true}},
 		BillingLanes: []providerconfig.BillingLane{{ID: "payer", IntendedClass: desc.IntendedBillingClass}},
-		Credentials:  []providerconfig.CredentialReference{{ID: "credential", AccountID: "account", SourceID: "source", Enabled: true, Uses: []providerconfig.CredentialUse{{RouteID: "route", Modes: []seam.ExecutionMode{seam.ExecutionModeOrdinary}, ExpectedCredentialClass: desc.CredentialClass}}}},
-		Routes:       []providerconfig.Route{{ID: "route", AccountID: "account", TypeID: desc.ID, CredentialID: "credential", BillingLaneID: "payer", Modes: []seam.ExecutionMode{seam.ExecutionModeOrdinary}, Enabled: true}}}}
+		Bindings: []providerconfig.Binding{{ID: "explicit-binding", RouteID: "route", VendorModelID: "claude-haiku-4-5",
+			Mode: seam.ExecutionModeOrdinary, BillingLaneID: "payer", Label: "Explicit binding", Enabled: true}},
+		Credentials: []providerconfig.CredentialReference{{ID: "credential", AccountID: "account", SourceID: "source", Enabled: true, Uses: []providerconfig.CredentialUse{{RouteID: "route", Modes: []seam.ExecutionMode{seam.ExecutionModeOrdinary}, ExpectedCredentialClass: desc.CredentialClass}}}},
+		Routes:      []providerconfig.Route{{ID: "route", AccountID: "account", TypeID: desc.ID, CredentialID: "credential", BillingLaneID: "payer", Modes: []seam.ExecutionMode{seam.ExecutionModeOrdinary}, Enabled: true}}}}
 	if f.auth, err = config.OpenAuthorityWithOptions(f.ctx, f.h, seed, config.InitialSeedOptions{}, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
