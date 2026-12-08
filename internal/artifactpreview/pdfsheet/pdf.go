@@ -157,7 +157,9 @@ func startupState() (error, bool) {
 	select {
 	case <-renderer.done:
 		if renderer.err != nil {
-			return typed("ERR-PREVIEW-PDF-ENGINE", renderer.err), true
+			// The startup owner (reportStartup) logged this failure at ERROR;
+			// its own code tells every waiter's caller not to report it again.
+			return typed("ERR-PREVIEW-PDF-STARTUP-FAILED", renderer.err), true
 		}
 		return nil, true
 	default:

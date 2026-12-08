@@ -164,7 +164,7 @@ func TestPDFStartupStuckThenFailedIsOneError(t *testing.T) {
 	wantCode(t, waiters(3, time.Minute), "ERR-PREVIEW-PDF-STARTUP", "startup limit 50ms")
 	f.release <- func() (pdfium.Pool, error) { return nil, errors.New("wasm compile: out of memory") }
 	lines.waitLine(t, "ERROR", "PDF renderer startup failed")
-	wantCode(t, waiters(3, time.Minute), "ERR-PREVIEW-PDF-ENGINE", "wasm compile: out of memory")
+	wantCode(t, waiters(3, time.Minute), "ERR-PREVIEW-PDF-STARTUP-FAILED", "wasm compile: out of memory")
 	if lines.count("WARN", "PDF renderer startup stuck past its guard") != 1 || lines.count("ERROR", "PDF renderer startup failed") != 1 ||
 		!strings.Contains(lines.String(), "cause_type=pdf_startup_failed") || !strings.Contains(lines.String(), "late=true") {
 		t.Fatalf("stuck-then-failed startup not reported once each: %s", lines.String())
@@ -172,10 +172,12 @@ func TestPDFStartupStuckThenFailedIsOneError(t *testing.T) {
 }
 
 // A startup that fails in time is one ERROR with its cause, not one per waiter.
+// Waiters get ERR-PREVIEW-PDF-STARTUP-FAILED, the code of a failure the
+// startup owner already reported, so no caller reports it again.
 func TestPDFStartupFailureIsOneErrorForAllWaiters(t *testing.T) {
 	f, lines := controlStartup(t, time.Minute)
 	f.release <- func() (pdfium.Pool, error) { return nil, errors.New("wasm compile: bad module") }
-	wantCode(t, waiters(5, time.Minute), "ERR-PREVIEW-PDF-ENGINE", "wasm compile: bad module")
+	wantCode(t, waiters(5, time.Minute), "ERR-PREVIEW-PDF-STARTUP-FAILED", "wasm compile: bad module")
 	lines.waitLine(t, "ERROR", "PDF renderer startup failed")
 	if lines.count("ERROR", "PDF renderer startup failed") != 1 || lines.count("WARN", "PDF renderer startup stuck past its guard") != 0 {
 		t.Fatalf("one failed startup must be one ERROR: %s", lines.String())
@@ -183,11 +185,11 @@ func TestPDFStartupFailureIsOneErrorForAllWaiters(t *testing.T) {
 }
 
 // A panic in the compile is contained as a typed startup failure: waiters get
-// ERR-PREVIEW-PDF-ENGINE naming the panic and the owner logs one ERROR.
+// ERR-PREVIEW-PDF-STARTUP-FAILED naming the panic and the owner logs one ERROR.
 func TestPDFStartupPanicIsATypedFailure(t *testing.T) {
 	f, lines := controlStartup(t, time.Minute)
 	f.release <- func() (pdfium.Pool, error) { panic("wazero: unreachable") }
-	wantCode(t, waiters(3, time.Minute), "ERR-PREVIEW-PDF-ENGINE", "PDF renderer startup panicked: wazero: unreachable")
+	wantCode(t, waiters(3, time.Minute), "ERR-PREVIEW-PDF-STARTUP-FAILED", "PDF renderer startup panicked: wazero: unreachable")
 	lines.waitLine(t, "ERROR", "PDF renderer startup failed")
 	if lines.count("ERROR", "PDF renderer startup failed") != 1 || !strings.Contains(lines.String(), "cause_type=pdf_startup_panic") ||
 		!strings.Contains(lines.String(), "stack=") {

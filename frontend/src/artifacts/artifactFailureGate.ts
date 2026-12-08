@@ -37,6 +37,13 @@ const NOTICE_CAUSES: ReadonlySet<string> = new Set(['page_script_exception', 'na
  * here each is a DEBUG line only, never counted toward an outage, so an ordinary slow start doesn't raise a WARN of its own.
  */
 export const PENDING_CAUSES: ReadonlySet<string> = new Set(['ERR-PREVIEW-PDF-STARTING', 'ERR-PREVIEW-WORKING', 'ERR-PREVIEW-PDF-STARTUP']);
+/**
+ * Host answers for something that broke and that the host's own owner already said once at ERROR: a PDF renderer startup
+ * that failed (ERR-PREVIEW-PDF-STARTUP-FAILED; startup is once per process). Every card showing it is the same one failure,
+ * so here it is a DEBUG line only, never an outage, and one broken startup pages once. A PDF engine failure after a good
+ * startup (ERR-PREVIEW-PDF-ENGINE and the like) is not this: it still counts.
+ */
+export const HOST_REPORTED_CAUSES: ReadonlySet<string> = new Set(['ERR-PREVIEW-PDF-STARTUP-FAILED']);
 const errored = new Set<string>();
 const unreadableResults = new Set<string>();
 
@@ -79,6 +86,7 @@ export function reportRenderFailure(cause: string, surface: UISurface, fields: F
   }
   if (NOTICE_CAUSES.has(cause)) { reportActiveUIEvent({ level: 'info', event: 'artifact.render_failed', surface, cause, fields }); return; }
   if (PENDING_CAUSES.has(cause)) { reportActiveUIEvent({ level: 'debug', event: 'artifact.preview_pending', surface, cause, fields }); return; }
+  if (HOST_REPORTED_CAUSES.has(cause)) { reportActiveUIEvent({ level: 'debug', event: 'artifact.render_failed', surface, cause, fields: { ...fields, host_reported: true } }); return; }
   const now = Date.now();
   expireQuiet(now);
   const key = `${stage}:${cause}`;
