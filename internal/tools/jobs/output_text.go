@@ -402,6 +402,9 @@ func splitEdgeFragments(parts []seam.JobOutputPart, edges edgeContext) ([]seam.J
 		}
 	}
 	label := map[int64]string{} // source offset -> label; offsets are unique across streams
+	// A page that starts at offset 0 holds the start of every stream on it:
+	// a stream whose first bytes come later still has nothing before them.
+	fromStart := len(parts) > 0 && !parts[0].Gap && parts[0].Start == 0
 	for _, r := range runs {
 		var joined []byte
 		var offsets []int64
@@ -419,15 +422,22 @@ func splitEdgeFragments(parts []seam.JobOutputPart, edges edgeContext) ([]seam.J
 		if lead > 0 {
 			before, known := []byte(nil), false
 			switch {
-			case offsets[0] == 0:
-				known = true
 			case r.afterBreak:
+			case offsets[0] == 0 || fromStart:
+				known = true
 			default:
 				before, known = edges.Before[source]
 			}
 			confirmed := 0
 			if known {
-				confirmed = continuesCharacter(before, joined[:lead])
+				var finished bool
+				confirmed, finished = continuesCharacter(before, joined[:lead])
+				// A character that is still unfinished is not one when the
+				// stream's next byte starts another, or when the output is
+				// complete without its rest: those bytes are binary.
+				if !finished && (lead < len(joined) || (!r.endsAtBreak && edges.OutputComplete)) {
+					confirmed = 0
+				}
 			}
 			for k := 0; k < lead; k++ {
 				switch {
@@ -481,8 +491,9 @@ func splitEdgeFragments(parts []seam.JobOutputPart, edges edgeContext) ([]seam.J
 
 // continuesCharacter returns how many of lead's leading continuation bytes
 // finish, or validly continue, the character that before's last bytes
-// start. Zero when before does not end inside a character.
-func continuesCharacter(before, lead []byte) int {
+// start, and whether they finish it. Zero when before does not end inside a
+// character.
+func continuesCharacter(before, lead []byte) (int, bool) {
 	at := -1
 	for i := len(before) - 1; i >= 0 && i >= len(before)-(utf8.UTFMax-1); i-- {
 		if utf8.RuneStart(before[i]) {
@@ -491,7 +502,7 @@ func continuesCharacter(before, lead []byte) int {
 		}
 	}
 	if at < 0 || utf8.FullRune(before[at:]) {
-		return 0
+		return 0, false
 	}
 	prefix := before[at:]
 	for n := 1; n <= len(lead); n++ {
@@ -500,12 +511,12 @@ func continuesCharacter(before, lead []byte) int {
 			continue
 		}
 		if r, size := utf8.DecodeRune(joined); !(r == utf8.RuneError && size <= 1) && size == len(joined) {
-			return n
+			return n, true
 		}
-		return 0
+		return 0, false
 	}
 	// lead ran out while still a valid unfinished character.
-	return len(lead)
+	return len(lead), false
 }
 
 // lookbehindStart says whether a stream's first bytes on the page are
