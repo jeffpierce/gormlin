@@ -55,6 +55,9 @@ type secureState struct {
 	captureMu            sync.Mutex // serializes capture-exclusion changes (browsersecure_capture.go)
 	captureOn            bool       // last applied exclusion
 	captureSet           bool       // an exclusion change has been applied at least once
+	// captureText holds the exclusion until the shell reports that no secure
+	// page's dialog text is left on screen (browsersecure_capture.go).
+	captureText securecapture.TextAck
 }
 
 // secureReachStateReporter is the optional extension a secureReach gives the

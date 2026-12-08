@@ -31,3 +31,12 @@ test('a proven secure dialog shows the page words and can be answered', () => {
   assert.match(html, /<input[^>]*value="A-1"/);
   assert.doesNotMatch(html, /<button[^>]*disabled=""[^>]*>OK<\/button>/);
 });
+
+test('only a secure page\'s own dialog text is marked for the secure-text report', () => {
+  const shown = renderSecureDialog({ ...base, origin: 'https://claims.example', message: 'Policy number?', default_text: 'A-1', secure: true });
+  assert.match(shown, /data-secure-text=""/);
+  const waiting = renderSecureDialog({ ...base, origin: '', message: '', default_text: '', protection_pending: true });
+  assert.doesNotMatch(waiting, /data-secure-text/);
+  const ordinary = renderSecureDialog({ ...base, origin: 'https://shop.example', message: 'Leave?', default_text: '' });
+  assert.doesNotMatch(ordinary, /data-secure-text/);
+});

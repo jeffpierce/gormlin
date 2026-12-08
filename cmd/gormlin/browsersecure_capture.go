@@ -86,6 +86,14 @@ func (b *browserWiring) applyCaptureExclusion() {
 		s.mu.Unlock()
 		return
 	}
+	if !s.captureText.Clear() {
+		// A secure page's dialog text may still be on screen: the shell has
+		// not yet reported painting a state without it. Its report starts
+		// this again (SecureTextRendered).
+		b.log.Debug("browser.secure.capture_exclusion", "module", string(seam.ModuleBrowser), "surface", "top_level_window",
+			"secure_active", false, "active_tab_id", tabID, "capture_exclusion", "kept_until_secure_text_off_screen")
+		return
+	}
 	state, readback, err := b.adapter.host.SetCaptureExclusion(false)
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "surface", "top_level_window",
 		"secure_active", false, "active_tab_id", tabID, "os_readback", readback}
@@ -107,4 +115,15 @@ func (b *browserWiring) applyCaptureExclusion() {
 		return
 	}
 	b.log.Info("browser.secure.capture_exclusion", append(args, "capture_exclusion", state)...)
+}
+
+// SecureTextRendered takes the shell's report that it painted state post seq
+// with no secure page's dialog text on screen
+// (gormlin.browser.secure_text.v1). When that is what the exclusion was
+// waiting for, the window may go back into screen capture.
+func (b *browserWiring) SecureTextRendered(seq uint64) {
+	if !b.secure.captureText.Rendered(seq) || !secureCaptureWholeWindow || b.adapter == nil {
+		return
+	}
+	b.startBrowserSettlement(b.applyCaptureExclusion)
 }

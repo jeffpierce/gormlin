@@ -176,13 +176,36 @@ func (b *browserWiring) jsDialogsLocked() []bridge.BrowserJSDialog {
 		if d.secure && b.captureWithheldHandleLocked(d.handle) {
 			continue
 		}
-		if d.secure && !b.captureConfirmedHandleLocked(d.handle) {
+		if d.secure && (!b.captureConfirmedHandleLocked(d.handle) || b.jsDialogBehindLocked(d.dialog)) {
 			out = append(out, protectionPendingDialog(d.dialog))
 			continue
 		}
-		out = append(out, d.dialog)
+		dialog := d.dialog
+		dialog.Secure = d.secure
+		out = append(out, dialog)
 	}
 	return out
+}
+
+// jsDialogBehindLocked reports whether the shell shows dialog only as a mark
+// on its tab: the dialog of a tab that is open but not active, other than a
+// Leave/Stay question, which the shell shows while the window closes. A secure
+// page's text never goes out for such a dialog, so leaving a secure tab takes
+// its text off screen and lets the window back into screen capture
+// (browsersecure_capture.go). Caller holds b.mu.
+func (b *browserWiring) jsDialogBehindLocked(dialog bridge.BrowserJSDialog) bool {
+	return dialog.Kind != seam.BrowserJSDialogBeforeUnload && dialog.TabID != b.activeTabID &&
+		b.tabByIDLocked(dialog.TabID) != nil
+}
+
+// secureTextShown reports whether dialogs carry a secure page's own text.
+func secureTextShown(dialogs []bridge.BrowserJSDialog) bool {
+	for _, d := range dialogs {
+		if d.Secure {
+			return true
+		}
+	}
+	return false
 }
 
 // protectionPendingDialog is dialog without anything the page wrote: no

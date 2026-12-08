@@ -4,6 +4,7 @@ import type { BrowserJSDialog as JSDialog, BrowserTab } from './browserClient';
 import { watchDialogKeys } from './browserJSDialogReceipt';
 import { useLastInputZone, type InputZone } from './browserInputZone';
 import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
+import { SECURE_TEXT_ATTRIBUTE } from './browserSecureText';
 import './BrowserJSDialog.css';
 
 export interface BrowserJSDialogProps {
@@ -117,7 +118,7 @@ function DialogBox({ dialog, lockedReason, zone, onUnfocused, onAction }: {
   return <div ref={ref} className="browser-js-dialog" role="alertdialog" aria-labelledby={titleId} aria-describedby={bodyId}
     onFocusCapture={() => { ownsFocus.current = true; }}
     onBlurCapture={(event) => { if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) ownsFocus.current = false; }}
-    data-kind={dialog.kind} data-browser-overlay="js-dialog" data-browser-overlay-rect="js-dialog" onKeyDown={onKeyDown}>
+    data-kind={dialog.kind} {...(dialog.secure === true && !pending ? { [SECURE_TEXT_ATTRIBUTE]: '' } : {})} data-browser-overlay="js-dialog" data-browser-overlay-rect="js-dialog" onKeyDown={onKeyDown}>
     <h2 id={titleId} className="browser-js-dialog__title">{words.title}</h2>
     <p id={bodyId} className="browser-js-dialog__message">{message}</p>
     {dialog.truncated && <p className="browser-js-dialog__note">The page sent more text than is shown.</p>}
