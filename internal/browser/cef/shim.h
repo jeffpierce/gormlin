@@ -30,6 +30,28 @@
  * -1 when this is the browser process (continue), <=-1000 on load failure. */
 int shim_bootstrap(const unsigned short* cef_release_dir, int dir_len);
 
+/* Exit status of a CEF helper that refused to run because it is not inside
+ * its sandbox (macOS: shim_core_darwin.c init_helper_sandbox). Chromium's own
+ * result codes stop at 42 (chrome/common/chrome_result_codes.h), so 77
+ * (sysexits EX_NOPERM) names this cause alone. Mirrored in helper_exit.go. */
+#define SHIM_HELPER_EXIT_SANDBOX_REFUSED 77
+
+#if defined(__APPLE__)
+/* 1 when this process is a CEF helper (a --type= switch, or " Helper" in
+ * argv[0]); the same test shim_bootstrap uses. Safe before shim_bootstrap. */
+int shim_is_helper_process(void);
+
+/* Reads switch `name` (no prefix) from argv the way Chromium's
+ * base::CommandLine does on POSIX; writes its last value to out and returns
+ * its occurrence count. The helper sandbox decision uses it (and its test). */
+int shim_chromium_switch(int argc, char** argv, const char* name, char* out,
+                         int cap);
+
+/* 1 when argv is a CEF helper's: Chromium would read a --type switch, or
+ * argv[0]'s basename is a packaged helper executable. is_helper's test. */
+int shim_helper_argv(int argc, char** argv);
+#endif
+
 unsigned int shim_last_error(void); /* Win32 GetLastError at the last failure */
 int shim_signals_replaced(void);
 const char* shim_creation_error(void);

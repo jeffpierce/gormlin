@@ -9,7 +9,16 @@
 #include <crt_externs.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+/* libsystem_sandbox. Not in the public SDK header, but it is how Chromium
+ * itself asks whether a process is inside Seatbelt: sandbox/mac/seatbelt.cc
+ * Seatbelt::IsSandboxed() returns sandbox_check(getpid(), NULL, 0), which is
+ * 1 inside a sandbox and 0 outside. */
+int sandbox_check(pid_t pid, const char* operation, int type, ...);
 
 extern int shim_utf16_to_utf8(const unsigned short*, int, char*, int);
 extern int shim_utf8_to_utf16(const char*, unsigned short*, int);
@@ -132,16 +141,205 @@ static cef_main_args_t main_args(void) {
   return args;
 }
 
+/* A process is a CEF helper when Chromium would read a --type switch in its
+ * argv (shim_chromium_switch: the same prefixes, terminator and trimming as
+ * base::CommandLine), or when its executable is one of the packaged helper
+ * executables. The helper test matches the executable's BASENAME exactly,
+ * never a substring of the path: an app installed under a folder whose name
+ * contains " Helper" is still the app. Names are build-macos.sh's helper
+ * variants ("Gormlin Helper" plus each CEF_HELPER_APP_SUFFIXES suffix). */
+static const char* const kHelperExecutables[] = {
+    "Gormlin Helper", "Gormlin Helper (Alerts)", "Gormlin Helper (GPU)",
+    "Gormlin Helper (Plugin)", "Gormlin Helper (Renderer)"};
+
+int shim_helper_argv(int argc, char** argv) {
+  char scratch[8];
+  const char* base;
+  size_t i;
+  if (argc <= 0 || argv == NULL) return 0;
+  if (shim_chromium_switch(argc, argv, "type", scratch, sizeof(scratch)) > 0)
+    return 1;
+  if (argv[0] == NULL) return 0;
+  base = strrchr(argv[0], '/');
+  base = base != NULL ? base + 1 : argv[0];
+  for (i = 0; i < sizeof(kHelperExecutables) / sizeof(kHelperExecutables[0]); i++)
+    if (strcmp(base, kHelperExecutables[i]) == 0) return 1;
+  return 0;
+}
+
 static int is_helper(const cef_main_args_t* args) {
-  int i;
-  for (i = 1; i < args->argc; i++)
-    if (strncmp(args->argv[i], "--type=", 7) == 0) return 1;
-  return strstr(args->argv[0], " Helper") != NULL;
+  return shim_helper_argv(args->argc, args->argv);
+}
+
+/* The Go process gate asks the same question with the same function, before
+ * its own preflight, so a helper is never mistaken for the app on any path
+ * (cmd/gormlin/cefchild_darwin.go). */
+int shim_is_helper_process(void) {
+  cef_main_args_t args = main_args();
+  return is_helper(&args);
+}
+
+static int is_ascii_space(char c) {
+  return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' ||
+         c == '\r';
+}
+
+/* Reads switch `name` (no prefix) the way Chromium's base::CommandLine reads
+ * this same argv on POSIX (base/command_line.cc AppendSwitchesAndArguments,
+ * IsSwitch): each entry is trimmed of ASCII whitespace, a bare "--" ends
+ * switch parsing, a switch starts with "--" or "-" (longest first), its key
+ * runs to the first '=', and a repeated key keeps its LAST value. The sandbox
+ * decision must use Chromium's reading, or the shim could exempt a launch
+ * Chromium then runs as a different process type. Writes the value Chromium
+ * would see to out ("" when absent, valueless or longer than cap) and returns
+ * how many times the switch occurs. is_helper stays deliberately broader. */
+int shim_chromium_switch(int argc, char** argv, const char* name, char* out,
+                         int cap_arg) {
+  size_t name_len = strlen(name);
+  size_t cap = cap_arg > 0 ? (size_t)cap_arg : 0;
+  int i, count = 0;
+  if (cap > 0) out[0] = 0;
+  for (i = 1; i < argc; i++) {
+    const char* s = argv[i];
+    const char *end, *eq;
+    size_t len, prefix, key_len;
+    if (s == NULL) continue;
+    while (*s != 0 && is_ascii_space(*s)) s++;
+    end = s + strlen(s);
+    while (end > s && is_ascii_space(end[-1])) end--;
+    len = (size_t)(end - s);
+    if (len == 2 && s[0] == '-' && s[1] == '-') break;
+    prefix = (len >= 2 && s[0] == '-' && s[1] == '-') ? 2
+             : (len >= 1 && s[0] == '-')              ? 1
+                                                      : 0;
+    if (prefix == 0 || prefix == len) continue;
+    eq = memchr(s, '=', len);
+    key_len = (eq != NULL ? (size_t)(eq - s) : len) - prefix;
+    if (key_len != name_len || strncmp(s + prefix, name, name_len) != 0)
+      continue;
+    count++;
+    if (cap > 0) {
+      size_t value_len = eq != NULL ? (size_t)(end - (eq + 1)) : 0;
+      if (value_len >= cap) value_len = 0;
+      if (value_len > 0) memcpy(out, eq + 1, value_len);
+      out[value_len] = 0;
+    }
+  }
+  return count;
+}
+
+static int chromium_switch(const cef_main_args_t* args, const char* name,
+                           char* out, size_t cap) {
+  return shim_chromium_switch(args->argc, args->argv, name, out, (int)cap);
+}
+
+/* Chromium's own policy decides which helper types run without Seatbelt
+ * (sandbox/policy/sandbox_type.cc SandboxTypeFromCommandLine). Of the types a
+ * CEF app launches, that is only a utility whose --service-sandbox-type is
+ * "none". The switches that turn a sandbox off by override (--no-sandbox,
+ * --disable-gpu-sandbox) are deliberately NOT exemptions: a renderer, GPU or
+ * sandboxed-utility helper that is not inside Seatbelt refuses. A repeated
+ * --type or --service-sandbox-type is ambiguous and never exempt. */
+static int helper_sandbox_exempt(int type_count, const char* type,
+                                 int service_count, const char* service) {
+  return type_count == 1 && service_count == 1 &&
+         strcmp(type, "utility") == 0 && strcmp(service, "none") == 0;
+}
+
+/* The Chromium sandbox on macOS. Since M138 CEF ships its seatbelt support as
+ * Libraries/libcef_sandbox.dylib inside the framework bundle. Each helper must
+ * dlopen it and call cef_sandbox_initialize(argc, argv) BEFORE the framework
+ * itself is loaded (chromiumembedded.github.io/cef/sandbox_setup;
+ * tests/cefsimple/process_helper_mac.cc). The returned context lives for the
+ * whole helper process, so it is never destroyed. */
+typedef void* (*fp_sandbox_initialize_t)(int argc, char** argv);
+static void* g_sandbox_context;
+
+/* Returns 0 once this helper may load the framework: sandbox_check proves it
+ * is inside Seatbelt, or Chromium's policy runs its type unsandboxed. A
+ * non-NULL context from cef_sandbox_initialize is NOT that proof: it also
+ * comes back for a helper the browser started without a --seatbelt-client
+ * handoff (observed 2026-12-07 on 0.1.1759+cd80fc0a: a hand-run
+ * `Gormlin Helper --type=renderer` went on into the framework). Anything else
+ * writes a CEF_SANDBOX refusal and returns nonzero, so the helper exits
+ * before any web content runs.
+ *
+ * Every outcome writes one receipt line to stderr AND to the --log-file CEF
+ * handed this helper (cef.log): a Finder-launched app keeps no stderr. The log
+ * is opened before the sandbox applies, so the profile never has to grant it. */
+static int init_helper_sandbox(const cef_main_args_t* args) {
+  char path[4608], line[1536], type[64], service[64], log_file[4096], scratch[8];
+  int type_count = chromium_switch(args, "type", type, sizeof(type));
+  int service_count = chromium_switch(args, "service-sandbox-type", service,
+                                      sizeof(service));
+  int seatbelt_client =
+      chromium_switch(args, "seatbelt-client", scratch, sizeof(scratch)) > 0;
+  int exempt = helper_sandbox_exempt(type_count, type, service_count, service);
+  int ambiguous = type_count > 1 || service_count > 1;
+  const char* cause = NULL;
+  const char* error = "";
+  const char* outcome;
+  void* lib = NULL;
+  fp_sandbox_initialize_t init = NULL;
+  int log_fd = -1, observed, n;
+  if (chromium_switch(args, "log-file", log_file, sizeof(log_file)) > 0 &&
+      log_file[0] != 0)
+    log_fd = open(log_file, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600);
+  n = snprintf(path, sizeof(path),
+               "%s/Chromium Embedded Framework.framework/Libraries/"
+               "libcef_sandbox.dylib", g_release_dir);
+  if (n < 0 || (size_t)n >= sizeof(path)) {
+    cause = "path_too_long";
+  } else if ((lib = dlopen(path, RTLD_NOW | RTLD_LOCAL)) == NULL) {
+    const char* err = dlerror();
+    g_last_error = (unsigned int)errno;
+    cause = "load_failed";
+    error = err ? err : "unknown";
+  } else if ((init = (fp_sandbox_initialize_t)dlsym(
+                  lib, "cef_sandbox_initialize")) == NULL) {
+    cause = "symbol_missing";
+  } else if ((g_sandbox_context = init(args->argc, args->argv)) == NULL) {
+    cause = "initialize_failed";
+  }
+  observed = sandbox_check(getpid(), NULL, 0);
+  if (cause == NULL && !exempt && observed != 1)
+    cause = ambiguous         ? "ambiguous_switches"
+            : seatbelt_client ? "not_sandboxed_after_initialize"
+                              : "no_seatbelt_client";
+  if (cause != NULL) outcome = "refused";
+  else if (observed == 1) outcome = "entered";
+  else { outcome = "exempt"; cause = "service_sandbox_type_none"; }
+  n = snprintf(line, sizeof(line),
+               "CEF_SANDBOX|helper|outcome=%s|cause=%s|type=%s|"
+               "service_sandbox_type=%s|type_switches=%d|"
+               "service_sandbox_type_switches=%d|seatbelt_client=%d|"
+               "observed=%d|pid=%d|error=%s\n",
+               outcome, cause ? cause : "", type, service, type_count,
+               service_count, seatbelt_client, observed, (int)getpid(), error);
+  if (n > 0) {
+    size_t len = (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1;
+    fputs(line, stderr);
+    if (log_fd >= 0) (void)write(log_fd, line, len);
+  }
+  if (log_fd >= 0) close(log_fd);
+  return strcmp(outcome, "refused") == 0 ? -1 : 0;
 }
 
 int shim_bootstrap(const unsigned short* release_dir, int len) {
-  cef_main_args_t args;
-  int rc = load_cef(release_dir, len);
+  cef_main_args_t args = main_args();
+  int rc;
+  if (is_helper(&args)) {
+    if (len <= 0 || shim_utf16_to_utf8(release_dir, len, g_release_dir,
+                                       sizeof(g_release_dir)) < 0) return -1002;
+    /* rc >= 0 tells the Go caller this process is a finished CEF subprocess,
+     * so a helper that could not sandbox itself exits with
+     * SHIM_HELPER_EXIT_SANDBOX_REFUSED instead of loading the framework
+     * (cef.Bootstrap's return contract; the host names that code in its
+     * cef.renderer.terminated receipt, helper_exit.go). */
+    if (init_helper_sandbox(&args) != 0)
+      return SHIM_HELPER_EXIT_SANDBOX_REFUSED;
+  }
+  rc = load_cef(release_dir, len);
   if (rc != 0) return rc;
   if (!shim_verify_cef_api_hash()) return -1004;
   g_app = (cef_app_t*)shim_rc_new(sizeof(*g_app));
@@ -182,7 +380,8 @@ int shim_start(const unsigned short* content, int content_len,
   size_t release_len = strlen(g_release_dir), suffix_len = strlen(suffix);
   memset(&settings, 0, sizeof(settings));
   settings.size = sizeof(settings);
-  settings.no_sandbox = 1;
+  /* no_sandbox stays 0: every helper enters the Chromium sandbox in
+   * shim_bootstrap before the framework loads. */
   settings.log_severity = LOGSEVERITY_WARNING;
   settings.remote_debugging_port = 0;
   settings.windowless_rendering_enabled = 1; /* web_fetch's offscreen browsers need it at init */

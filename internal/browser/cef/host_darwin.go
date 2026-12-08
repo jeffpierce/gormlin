@@ -185,6 +185,15 @@ func (h *Host) Start(ctx context.Context) error {
 			"thread_id", h.threadID, "content_cache_path", opts.CachePath,
 			"shell_cache_path", opts.ShellCachePath,
 			"remote_debugging_port", 0, "window_owner", "cef_views",
+			// CONFIGURED, not observed: the mechanism is Chromium's Seatbelt and
+			// shim_start leaves no_sandbox at 0. Whether each helper really
+			// entered it is that helper's own CEF_SANDBOX line in cef.log
+			// (shim_core_darwin.c init_helper_sandbox: outcome, cause,
+			// observed); a refusal also reaches cef.renderer.terminated as
+			// exit_cause. Field names match the Windows receipt.
+			"process_sandbox", "chromium_seatbelt",
+			"sandbox_enabled", true, "sandbox_cause", "",
+			"helper_sandbox_receipts", opts.LogPath,
 			"profile_store", profileStore.Store, "profile_store_cause", profileStore.Cause,
 			"profile_key_item", profileStore.KeyItem, "profile_key_holder", profileStore.KeyHolder,
 			"profile_key_outcome", profileStore.KeyOutcome,
