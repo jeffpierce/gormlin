@@ -1,7 +1,6 @@
 package bridge
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -85,7 +84,9 @@ func TestUnwiredReadRoutesKeepCauseInLogOnly(t *testing.T) {
 
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
-			var output bytes.Buffer
+			// The lane worker that posts the reply logs job.settled after it,
+			// so the sink is shared with that goroutine.
+			var output syncBuffer
 			log := slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
 			deps := row.deps(log)
 			deps.Log = log
@@ -93,6 +94,12 @@ func TestUnwiredReadRoutesKeepCauseInLogOnly(t *testing.T) {
 			Attach(page, deps)
 			page.invoke("query", rawEnvelope(t, row.schema, "unwired-read", json.RawMessage(row.payload)))
 			waitForPosts(t, page, 1)
+			if deps.Lanes != nil {
+				// Read the log only once the lane job has settled.
+				if err := deps.Lanes.Close(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			posts := page.snapshot()
 			if len(posts) != 1 {

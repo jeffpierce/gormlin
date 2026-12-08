@@ -96,7 +96,8 @@ func (p *boundedPage) PostToPage(_ seam.ModuleName, _ string, payload any) error
 func (*boundedPage) OnPageMessage(func(string, json.RawMessage)) {}
 
 func TestLiveControlHistoryRemainsBoundedAfterTrimming(t *testing.T) {
-	var logs bytes.Buffer
+	// The lane worker logs after it posts, so the sink is shared with it.
+	var logs syncBuffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	page := &boundedPage{posts: make(chan []byte, 1)}
 	lanes := NewLanes(log)
@@ -106,6 +107,14 @@ func TestLiveControlHistoryRemainsBoundedAfterTrimming(t *testing.T) {
 	raw, _ := json.Marshal(map[string]any{"operation_id": "operation", "limit": 128})
 	r.routeLiveControl(Envelope{Kind: KindQuery, SchemaVersion: SchemaLiveControlHistory, CorrelationID: "large-count", Payload: raw}, deps, log)
 
+	// The fake owner ignores the history limit the real one keeps (128), so
+	// bounding 120,000 rows takes seconds of encoding, many times that under
+	// -race. What this test checks is the reply's size and count, not how fast
+	// it comes: it waits as long as the test run allows.
+	var timeout <-chan time.Time
+	if deadline, ok := t.Deadline(); ok {
+		timeout = time.After(time.Until(deadline) - 5*time.Second)
+	}
 	select {
 	case reply := <-page.posts:
 		var response struct {
@@ -126,8 +135,11 @@ func TestLiveControlHistoryRemainsBoundedAfterTrimming(t *testing.T) {
 		if len(response.Payload.Receipts)+response.Payload.DroppedCount != 120_000 {
 			t.Fatalf("truncation count does not account for the history rows: kept=%d dropped=%d", len(response.Payload.Receipts), response.Payload.DroppedCount)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("live control route did not post its bounded reply")
+	case <-timeout:
+		t.Fatal("live control route did not post its bounded reply before the test deadline")
+	}
+	if err := lanes.Close(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "cause=reply_too_large") || !strings.Contains(logs.String(), "truncated=true") {
 		t.Fatalf("reply bound warning missing: %s", logs.String())
