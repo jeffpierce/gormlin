@@ -13,25 +13,21 @@ import (
 // separately: the tab that is active can differ from the one being read.
 type DocumentURL func(ctx context.Context) (string, error)
 
-// DocumentIdentity is one committed document as the page itself reports it:
-// its URL, and an identity the browser gives that document alone (its main
-// frame's script context). A new document that replaces the page has a new
-// identity at once, even before the URL the host keeps for the tab catches up.
+// DocumentIdentity is the browser's committed main-frame URL and identity.
 type DocumentIdentity struct {
 	URL      string
 	Document string
 }
 
-// DocumentReader reads the identity of the document the bound browser shows,
-// from the page, not from the host's record of the tab.
+// DocumentReader names the committed document for the same browser as Capture.
 type DocumentReader func(ctx context.Context) (DocumentIdentity, error)
 
 // fileTabRead is an action that returns what the bound tab's page shows:
-// its text, its accessibility tree, its colours, a picture of it, or what a
-// script reads from it.
+// its text, its accessibility tree, its colours, or what a
+// script reads from it. Screenshot checks its native capture target separately.
 func fileTabRead(action string) bool {
 	switch action {
-	case "read_page", "read_accessibility_tree", "audit_accessibility", "measure_contrast", "screenshot", "evaluate":
+	case "read_page", "read_accessibility_tree", "audit_accessibility", "measure_contrast", "evaluate":
 		return true
 	}
 	return false
@@ -76,7 +72,7 @@ func (f *Family) refuseFileDocument(ctx context.Context, action, source, url str
 	slog.InfoContext(ctx, "browser page read refused by the project read boundary", append([]any{"module", FamilyModule,
 		"action", action, "document_source", source, "operation_id", string(tools.ExecutionContextFrom(ctx).OperationID),
 		"decision", "refused", "receipt", true}, verdict.Attrs()...)...)
-	return newError(CodeDenied, action, "browser "+action+" is refused: this tab shows a local file, and "+verdict.Reason, nil)
+	return newError(CodeDenied, action, "browser "+action+" is refused: this tab shows a local file, and "+verdict.RefusalReason(), nil)
 }
 
 // capturedDocument names the document a Project-mode screenshot is about to
@@ -91,42 +87,33 @@ func (f *Family) capturedDocument(ctx context.Context, action string) (DocumentI
 		return DocumentIdentity{}, true, f.refuseUnnamedDocument(ctx, action, "this browser cannot name the document it captures", nil)
 	}
 	before, err := f.Document(ctx)
-	if err != nil {
+	if err != nil || before.Document == "" || before.URL == "" {
 		return DocumentIdentity{}, true, f.refuseUnnamedDocument(ctx, action, "the document being captured could not be named", err)
 	}
 	return before, true, f.refuseFileDocument(ctx, action, "captured_document", before.URL)
 }
 
-// confirmCapturedDocument ties a captured picture to its document: the page
-// names its document again after the capture, and the picture is kept only
-// when it is the same document named before. Pixels come from whatever
-// document was showing during the capture, so a document that replaced the
-// page in between, whatever URL the host has for the tab, is refused.
+// confirmCapturedDocument rejects an image when Chromium's main-frame
+// identity or its committed URL moved during the capture.
 func (f *Family) confirmCapturedDocument(ctx context.Context, action string, before DocumentIdentity) error {
 	after, err := f.Document(ctx)
 	if err != nil {
 		return f.refuseUnnamedDocument(ctx, action, "the document captured could not be named again after the capture", err)
 	}
 	if after != before {
-		slog.InfoContext(ctx, "browser page read refused by the project read boundary", "module", FamilyModule,
-			"action", action, "operation_id", string(tools.ExecutionContextFrom(ctx).OperationID),
-			"decision", "refused", "receipt", true, "path_class", "changed_document", "rule", "project read boundary",
-			"cause", "the page's document identity changed between the reads around the capture",
-			"document_before", before.Document, "document_after", after.Document, "url_changed", after.URL != before.URL)
-		return newError(CodeDenied, action, "browser "+action+" is refused in Project mode: the page changed to another document "+
-			"while it was being captured, so the picture cannot be shown to be of a page inside the project folder and added folders", nil)
+		return f.refuseCaptureDocument(ctx, action, "changed_document", "the page changed to another document while it was being captured", nil)
 	}
 	return nil
 }
 
 func (f *Family) refuseUnnamedDocument(ctx context.Context, action, reason string, cause error) error {
-	attrs := []any{"module", FamilyModule, "action", action,
-		"operation_id", string(tools.ExecutionContextFrom(ctx).OperationID), "decision", "refused", "receipt", true,
-		"path_class", "unknown_document", "rule", "project read boundary", "reason", reason}
-	if cause != nil {
-		attrs = append(attrs, "cause", cause)
-	}
-	slog.InfoContext(ctx, "browser page read refused by the project read boundary", attrs...)
-	return newError(CodeDenied, action, "browser "+action+" is refused in Project mode: "+reason+
-		", so it cannot be shown to be inside the project folder and added folders", cause)
+	return f.refuseCaptureDocument(ctx, action, "unknown_document", reason, cause)
+}
+
+func (f *Family) refuseCaptureDocument(ctx context.Context, action, class, cause string, err error) error {
+	verdict := tools.ReadVerdict{PathClass: class, Rule: tools.ReadRuleBoundary, Cause: cause, Reason: cause}
+	slog.InfoContext(ctx, "browser page read refused by the project read boundary",
+		append([]any{"module", FamilyModule, "action", action, "receipt", true, "decision", "refused",
+			"operation_id", string(tools.ExecutionContextFrom(ctx).OperationID)}, verdict.Attrs()...)...)
+	return newError(CodeDenied, action, "browser "+action+" is refused in Project mode: "+verdict.RefusalReason(), err)
 }

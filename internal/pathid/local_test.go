@@ -76,7 +76,7 @@ func (d *fakeDir) Readlink(name string) (string, error) {
 	return "", errors.New("not a link")
 }
 
-func (d *fakeDir) OpenDir(name string) (hopDir, error) {
+func (d *fakeDir) OpenDir(name string, _ fs.FileInfo) (hopDir, error) {
 	full := d.entry(name)
 	if d.tree.modes[full]&fs.ModeDir == 0 {
 		return nil, errors.New("not a folder")
@@ -180,11 +180,13 @@ func TestWalkHopsFollowsLocalLinksThroughHandles(t *testing.T) {
 
 // A symlink that cannot be read is an error, never taken by its name; a loop
 // ends; a name below a file is an error.
-func TestWalkHopsRefusesUnreadableLinksAndLoops(t *testing.T) {
+func TestWalkHopsRefusesUnreadableLinksDanglingLinksAndLoops(t *testing.T) {
 	tree := &fakeTree{modes: map[string]fs.FileMode{root("p"): fs.ModeDir, root("p", "bad"): fs.ModeSymlink,
-		root("p", "loop"): fs.ModeSymlink, root("p", "f"): 0},
-		links: map[string]string{root("p", "loop"): root("p", "loop")}}
-	for _, path := range []string{root("p", "bad", "x"), root("p", "loop"), root("p", "f", "x")} {
+		root("p", "loop"): fs.ModeSymlink, root("p", "dangling"): fs.ModeSymlink, root("p", "f"): 0},
+		links: map[string]string{
+			root("p", "loop"): root("p", "loop"), root("p", "dangling"): root("missing", "target"),
+		}}
+	for _, path := range []string{root("p", "bad", "x"), root("p", "loop"), root("p", "dangling", "x"), root("p", "f", "x")} {
 		if _, err := walkHops(path, tree.ops()); err == nil {
 			t.Fatalf("%s: walked", path)
 		}

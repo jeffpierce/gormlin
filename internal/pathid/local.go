@@ -14,6 +14,9 @@ import (
 var ErrNetworkPath = errors.New("the path leads to a network location, which is not opened")
 
 // errTooManyLinks is a chain of links too long to follow (likely a loop).
+// ErrPathChanged means a directory opened by the hop walk was replaced.
+var ErrPathChanged = errors.New("a directory changed while opening the path")
+
 var errTooManyLinks = errors.New("too many links to follow")
 
 // The Local functions are for a path that will be read for someone the
@@ -49,7 +52,7 @@ func LstatLocal(path string) (fs.FileInfo, error) { return lstatLocal(path, loca
 type hopDir interface {
 	Lstat(name string) (fs.FileInfo, error)
 	Readlink(name string) (string, error)
-	OpenDir(name string) (hopDir, error)
+	OpenDir(name string, expected fs.FileInfo) (hopDir, error)
 	Open(name string) (*os.File, error)
 	// Final is the operating system's own path for the folder's handle.
 	Final() (string, error)
@@ -80,10 +83,11 @@ type hopEnd struct {
 // any other target starts the walk again from the target's volume root. An
 // irregular entry whose target cannot be read (a cloud placeholder, say) is
 // data in place, not a redirection; a symlink that cannot be read is an
-// error, never taken by its name. A name that does not exist ends the walk:
-// nothing below it exists to lead anywhere.
+// error, never taken by its name. A missing caller-supplied suffix is allowed
+// once every followed link's target has been reached.
 func walkHops(path string, ops *hopOps) (hopEnd, error) {
 	path = filepath.Clean(path)
+	optionalTail := 0
 	for hops := 0; hops <= 64; hops++ {
 		volume := filepath.VolumeName(path)
 		names := []string{}
@@ -91,6 +95,9 @@ func walkHops(path string, ops *hopOps) (hopEnd, error) {
 			if name != "" {
 				names = append(names, name)
 			}
+		}
+		if hops == 0 {
+			optionalTail = len(names)
 		}
 		dir, err := ops.openVolume(volume)
 		if err != nil {
@@ -101,7 +108,7 @@ func walkHops(path string, ops *hopOps) (hopEnd, error) {
 		for i, name := range names {
 			entry := filepath.Join(current, name)
 			info, err := dir.Lstat(name)
-			if errors.Is(err, fs.ErrNotExist) {
+			if errors.Is(err, fs.ErrNotExist) && len(names)-i <= optionalTail {
 				return hopEnd{dir: dir, missing: names[i:], path: path}, nil
 			}
 			if err != nil {
@@ -123,6 +130,7 @@ func walkHops(path string, ops *hopOps) (hopEnd, error) {
 					if ops.isNetwork(target) {
 						return hopEnd{}, &os.PathError{Op: "follow", Path: entry, Err: ErrNetworkPath}
 					}
+					optionalTail = min(optionalTail, len(names)-i-1)
 					path = filepath.Clean(filepath.Join(append([]string{target}, names[i+1:]...)...))
 					redirected = true
 					break
@@ -131,7 +139,7 @@ func walkHops(path string, ops *hopOps) (hopEnd, error) {
 			if i == len(names)-1 && !info.IsDir() {
 				return hopEnd{dir: dir, name: name, path: path}, nil
 			}
-			sub, err := dir.OpenDir(name)
+			sub, err := dir.OpenDir(name, info)
 			_ = dir.Close()
 			if err != nil {
 				return hopEnd{}, err
@@ -309,10 +317,21 @@ func (d *rootDir) Readlink(name string) (string, error)   { return d.root.Readli
 func (d *rootDir) Open(name string) (*os.File, error)     { return d.root.Open(name) }
 func (d *rootDir) Close() error                           { return d.root.Close() }
 
-func (d *rootDir) OpenDir(name string) (hopDir, error) {
+func (d *rootDir) OpenDir(name string, expected fs.FileInfo) (hopDir, error) {
 	sub, err := d.root.OpenRoot(name)
 	if err != nil {
 		return nil, err
+	}
+	opened, err := sub.Stat(".")
+	if err != nil {
+		_ = sub.Close()
+		return nil, err
+	}
+	// os.Root may follow a relative link within its root. Refuse any
+	// replacement of an entry the hop walk saw as a plain directory.
+	if !os.SameFile(expected, opened) {
+		_ = sub.Close()
+		return nil, ErrPathChanged
 	}
 	return &rootDir{root: sub}, nil
 }

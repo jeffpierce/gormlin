@@ -10,34 +10,34 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// boundedReadPath checks a folder an fs read handler is about to walk against
-// the call's Project-tier read boundary and returns its resolved path. With no
-// boundary (any other tier) path is returned unchanged. The tier gate already
-// checked the call's argument; this catches what only the handler sees, such
-// as a list pattern's own folder.
-func boundedReadPath(ctx context.Context, action, path string) (string, error) {
-	boundary := tools.ReadBoundaryFrom(ctx)
-	if boundary == nil {
-		return path, nil
-	}
-	verdict := boundary.Check(path)
-	if verdict.Allowed {
-		return verdict.Path, nil
-	}
-	return "", readRefused(ctx, action, verdict)
-}
-
-// statRead reads path's metadata for a read tool. At the Project tier it goes
-// the way the boundary reaches every path, every link on the way proven local
-// before it is followed, never the path by name.
-func statRead(ctx context.Context, path string) (fs.FileInfo, error) {
+// statRead checks the caller's directory or glob prefix before probing its
+// metadata. The actual walk checks again before reading any entries.
+func statRead(ctx context.Context, action, path string) (fs.FileInfo, error) {
 	if boundary := tools.ReadBoundaryFrom(ctx); boundary != nil {
-		return boundary.Stat(path)
+		verdict := boundary.Check(path)
+		if !verdict.Allowed {
+			return nil, readRefused(ctx, action, verdict)
+		}
+		info, err := boundary.Stat(verdict.Path)
+		if errors.Is(err, pathid.ErrPathChanged) || errors.Is(err, pathid.ErrNetworkPath) {
+			return nil, readRefused(ctx, action, tools.ReadVerdict{
+				PathClass: tools.ReadPathLinkOutside, Rule: tools.ReadRuleBoundary,
+				Cause:  "the metadata path changed after the boundary check: " + err.Error(),
+				Reason: "the metadata path could no longer be proven inside the project folder or an added folder",
+			})
+		}
+		return info, err
 	}
 	return os.Stat(path)
+}
+
+func readDenied(err error) bool {
+	var refusal *Error
+	return errors.As(err, &refusal) && refusal.Code == CodeDenied
 }
 
 // OpenRead opens path for an fs read. At the Project tier the boundary opens
@@ -60,9 +60,13 @@ func OpenRead(ctx context.Context, action, path string) (*os.File, error) {
 }
 
 func readRefused(ctx context.Context, action string, verdict tools.ReadVerdict) error {
+	logReadRefusal(ctx, action, verdict)
+	return newToolError(CodeDenied, "fs "+action+" is refused: "+verdict.RefusalReason(), nil)
+}
+
+func logReadRefusal(ctx context.Context, action string, verdict tools.ReadVerdict) {
 	slog.InfoContext(ctx, "fs read refused by the project read boundary", append([]any{"module", fsModule, "action", action,
 		"operation_id", string(tools.ExecutionContextFrom(ctx).OperationID), "decision", "refused", "receipt", true}, verdict.Attrs()...)...)
-	return newToolError(CodeDenied, "fs "+action+" is refused: "+verdict.Reason, nil)
 }
 
 // boundedWalk walks a list or search tree. At the Project tier every folder
@@ -76,7 +80,6 @@ type boundedWalk struct {
 	root     string
 	dirs     map[string]*tools.DirHandle
 	refused  int
-	first    tools.ReadVerdict
 }
 
 func newBoundedWalk(ctx context.Context, root string) *boundedWalk {
@@ -148,18 +151,15 @@ func (it walkItem) Open() (*os.File, bool, error) {
 		return nil, true, err
 	}
 	if file == nil {
-		w.deny(it.ctx, it.action, it.path, opened, "fs."+it.action+" skipped a file that changed outside the read boundary")
+		w.deny(it.ctx, it.action, opened)
 		return nil, false, nil
 	}
 	return file, true, nil
 }
 
-func (w *boundedWalk) deny(ctx context.Context, action, path string, verdict tools.ReadVerdict, message string) {
-	if w.refused == 0 {
-		w.first = verdict
-	}
+func (w *boundedWalk) deny(ctx context.Context, action string, verdict tools.ReadVerdict) {
 	w.refused++
-	slog.DebugContext(ctx, message, append([]any{"module", fsModule, "action", action, "path", path}, verdict.Attrs()...)...)
+	logReadRefusal(ctx, action, verdict)
 }
 
 // Walk calls fn for the root and every entry below it, in the order and with
@@ -172,17 +172,16 @@ func (w *boundedWalk) Walk(ctx context.Context, action string, fn func(path stri
 			return fn(path, entry, err, walkItem{walk: w, ctx: ctx, action: action, path: path, admitted: true})
 		})
 	}
+	verdict := w.boundary.Check(w.root)
+	if !verdict.Allowed {
+		return readRefused(ctx, action, verdict)
+	}
 	info, err := w.boundary.Lstat(w.root)
 	if err != nil {
 		return fn(w.root, nil, err, walkItem{walk: w, ctx: ctx, action: action, path: w.root})
 	}
 	entry := fs.FileInfoToDirEntry(info)
-	verdict := w.boundary.Check(w.root)
-	item := walkItem{walk: w, ctx: ctx, action: action, path: w.root, admitted: verdict.Allowed, verdict: verdict}
-	if !verdict.Allowed {
-		w.deny(ctx, action, w.root, verdict, "fs."+action+" skipped an entry outside the read boundary")
-		return ignoreSkip(fn(w.root, entry, nil, item))
-	}
+	item := walkItem{walk: w, ctx: ctx, action: action, path: w.root, admitted: true, verdict: verdict}
 	if !entry.IsDir() {
 		return ignoreSkip(fn(w.root, entry, nil, item))
 	}
@@ -191,9 +190,7 @@ func (w *boundedWalk) Walk(ctx context.Context, action string, fn func(path stri
 		return ignoreSkip(fn(w.root, entry, err, walkItem{walk: w, ctx: ctx, action: action, path: w.root}))
 	}
 	if dir == nil {
-		w.deny(ctx, action, w.root, opened, "fs."+action+" skipped a folder that changed outside the read boundary")
-		item.admitted, item.verdict = false, opened
-		return ignoreSkip(fn(w.root, entry, nil, item))
+		return readRefused(ctx, action, opened)
 	}
 	return ignoreSkip(w.walkDir(ctx, action, w.root, entry, dir, fn))
 }
@@ -242,7 +239,7 @@ func (w *boundedWalk) walkDir(ctx context.Context, action, path string, entry fs
 			verdict := w.boundary.CheckEntry(dir.Verdict(), childPath, info)
 			item := walkItem{walk: w, ctx: ctx, action: action, path: childPath, admitted: verdict.Allowed, verdict: verdict, dir: dir, info: info}
 			if !verdict.Allowed {
-				w.deny(ctx, action, childPath, verdict, "fs."+action+" skipped an entry outside the read boundary")
+				w.deny(ctx, action, verdict)
 				result = fn(childPath, child, nil, item)
 				break
 			}
@@ -255,7 +252,7 @@ func (w *boundedWalk) walkDir(ctx context.Context, action, path string, entry fs
 			case openErr != nil:
 				result = fn(childPath, child, openErr, walkItem{walk: w, ctx: ctx, action: action, path: childPath})
 			case sub == nil:
-				w.deny(ctx, action, childPath, opened, "fs."+action+" skipped a folder that changed outside the read boundary")
+				w.deny(ctx, action, opened)
 				item.admitted, item.verdict = false, opened
 				result = fn(childPath, child, nil, item)
 			default:
@@ -307,20 +304,16 @@ func (w *boundedWalk) ignoreOpener(ctx context.Context, action string) func(stri
 			return nil, err
 		}
 		if file == nil {
-			slog.DebugContext(ctx, "fs."+action+" did not read a .gitignore outside the read boundary", append([]any{"module", fsModule, "path", path}, verdict.Attrs()...)...)
-			return nil, os.ErrPermission
+			return nil, readRefused(ctx, action, verdict)
 		}
 		return file, nil
 	}
 }
 
-// report logs the walk's refusals once and returns the plain-words notice.
-func (w *boundedWalk) report(ctx context.Context, action, directory string) string {
+func (w *boundedWalk) notice() string {
 	if w.refused == 0 {
 		return ""
 	}
-	slog.InfoContext(ctx, "fs."+action+" skipped entries outside the read boundary", append([]any{"module", fsModule,
-		"directory", directory, "entries_skipped", w.refused}, w.first.Attrs()...)...)
 	return boundaryNotice(w.refused)
 }
 

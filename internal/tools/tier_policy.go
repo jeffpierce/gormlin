@@ -11,6 +11,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+type tierReadBoundaryKey struct{}
+
 const CodeToolTierDenied = "ERR-TOOL-TIER-DENIED"
 
 // subagentTierPending is the ordinary refusal when a caller has no durable
@@ -84,10 +86,16 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 	var readAttrs []any
 	if decision.Allow {
 		if target, ok := projectReadTarget(resolved.Tier, family, class, resource); ok {
-			verdict := p.projectReadBoundary(ctx, origin, family).Check(target)
+			boundary, _ := ctx.Value(tierReadBoundaryKey{}).(*ReadBoundary)
+			if boundary == nil {
+				boundary = p.projectReadBoundary(ctx, origin, family)
+			}
+			verdict := boundary.Check(target)
 			readAttrs = verdict.Attrs()
 			if !verdict.Allowed {
-				decision = Decision{Reason: verdict.Reason}
+				decision = Decision{Reason: verdict.RefusalReason()}
+				// Keep the decisional cause and path class without copying the target into the receipt.
+				resource.Primary, resource.Secondary = "", ""
 			}
 		}
 	}

@@ -79,13 +79,14 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	parent := ctx
 	ctx, cancel := context.WithTimeout(parent, searchDeadline)
 	defer cancel()
-	if _, err := boundedReadPath(parent, "search", dir); err != nil {
-		return tools.ToolResult{}, err
+	info, statErr := statRead(parent, "search", dir)
+	if readDenied(statErr) {
+		return tools.ToolResult{}, statErr
 	}
 	// Every entry is checked before the walk descends into it, reads a
 	// .gitignore from it, reads its metadata or opens it.
 	walk := newBoundedWalk(parent, dir)
-	ignorer := newIgnoreState(parent, dir)
+	ignorer := newIgnoreState(dir, statErr == nil && !info.IsDir())
 	ignorer.open = walk.ignoreOpener(parent, "search")
 	slog.DebugContext(ctx, "fs.search starting", "module", fsModule, "pattern", pattern, "directory", dir, "glob", glob,
 		"include_ignored", includeIgnored, "deadline", searchDeadline, "max_files", searchMaxFiles, "max_bytes", searchMaxBytes)
@@ -190,6 +191,9 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 		return nil
 	})
 	if walkErr != nil {
+		if readDenied(walkErr) {
+			return tools.ToolResult{}, walkErr
+		}
 		if ctx.Err() == nil {
 			return tools.ToolResult{}, fmt.Errorf("fs.search: walk %q: %w", dir, walkErr)
 		}
@@ -205,7 +209,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	if notice := ignoredNotice(&omissions, true, len(matches)); notice != "" {
 		result["notice"] = notice
 	}
-	if notice := walk.report(parent, "search", dir); notice != "" {
+	if notice := walk.notice(); notice != "" {
 		if previous, ok := result["notice"].(string); ok && previous != "" {
 			notice = previous + " " + notice
 		}

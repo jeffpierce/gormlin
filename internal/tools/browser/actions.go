@@ -211,8 +211,7 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 
 func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string, privateAccessCheck func() error) (tools.ToolResult, error) {
 	start := time.Now()
-	// In Project mode the picture is tied to the document the page names
-	// before and after the capture, not to the tab's recorded URL.
+	// Match the browser-owned committed identity across the capture.
 	before, tied, err := f.capturedDocument(ctx, "screenshot")
 	if err != nil {
 		return tools.ToolResult{}, err
@@ -224,6 +223,11 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string,
 			"operation_id", operationID, "tool_call_id", toolCallID, "cause", err)
 		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "browser capture failed: "+err.Error(), err)
 	}
+	if tied {
+		if err := f.confirmCapturedDocument(ctx, "screenshot", before); err != nil {
+			return tools.ToolResult{}, err
+		}
+	}
 	if f.Objects == nil {
 		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "object store is unavailable", nil)
 	}
@@ -233,17 +237,6 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string,
 	}
 	if privateAccessCheck != nil {
 		if err := privateAccessCheck(); err != nil {
-			return tools.ToolResult{}, err
-		}
-	}
-	// The bound document is checked again after the capture and before the
-	// picture becomes an object anyone can fetch: a page that moved to a
-	// file outside the project read boundary is never published.
-	if err := f.refuseFileTabOutside(ctx, "screenshot"); err != nil {
-		return tools.ToolResult{}, err
-	}
-	if tied {
-		if err := f.confirmCapturedDocument(ctx, "screenshot", before); err != nil {
 			return tools.ToolResult{}, err
 		}
 	}
@@ -273,6 +266,9 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string,
 		"capture_path", captured.Metadata.Source, "capture", captured.Metadata,
 		"accepted_origin", execution.AcceptedOrigin, "standing_agent_id", execution.StandingAgentID,
 		"config_revision", execution.ConfigRevision, "elapsed_ms", time.Since(start).Milliseconds()}
+	if tied {
+		audit = append(audit, "document_source", "chromium_committed_main_frame", "document_id", before.Document)
+	}
 	if privateAccessCheck == nil {
 		audit = append(audit, "uri", uri, "object", ref)
 	}

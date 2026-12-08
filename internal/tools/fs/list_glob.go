@@ -81,6 +81,9 @@ func listWalkRoot(ctx context.Context, directory string, patterns []string, abso
 			base = globBase(candidate)
 		}
 		base, err := existingDirectoryAncestor(ctx, base)
+		if readDenied(err) {
+			return "", err
+		}
 		if err != nil {
 			return "", fmt.Errorf("fs.list: cannot inspect search root for pattern %q: %w", pattern, err)
 		}
@@ -112,7 +115,7 @@ func listWalkRoot(ctx context.Context, directory string, patterns []string, abso
 
 func existingDirectoryAncestor(ctx context.Context, candidate string) (string, error) {
 	for {
-		info, err := statRead(ctx, candidate)
+		info, err := statRead(ctx, "list", candidate)
 		if err == nil {
 			if info.IsDir() {
 				return candidate, nil

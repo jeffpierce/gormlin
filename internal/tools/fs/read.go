@@ -78,7 +78,6 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	if err != nil {
 		return it.ToolResult{}, err
 	}
-	slog.Default().DebugContext(ctx, "fs read starting", "module", fsModule, "action", "read", "path", path)
 	// The file is opened once and read from that handle; at the Project tier
 	// the handle is confirmed to be inside the read boundary first.
 	file, err := OpenRead(ctx, "read", path)
@@ -90,6 +89,7 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 		slog.Default().InfoContext(ctx, "fs read stat failed", "module", fsModule, "action", "read", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be found or accessed", rawPath), err)
 	}
+	slog.Default().DebugContext(ctx, "fs read starting", "module", fsModule, "action", "read", "path", path)
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {

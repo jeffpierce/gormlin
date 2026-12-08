@@ -14,7 +14,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/appdata"
 	credanthropic "github.com/jeffpierce/gormlin/internal/credential/anthropic"
 	credcodex "github.com/jeffpierce/gormlin/internal/credential/codex"
-	"github.com/jeffpierce/gormlin/internal/ms365mcp"
+	"github.com/jeffpierce/gormlin/internal/ms365layout"
 	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/toolperm"
@@ -67,7 +67,7 @@ type ReadBoundary struct {
 
 type boundaryFolder struct {
 	path, class, rule string
-	info              os.FileInfo // nil when the folder does not exist yet
+	info              os.FileInfo
 }
 
 type credentialRoot struct {
@@ -106,15 +106,10 @@ func NewReadBoundary(workspaceRoots []string, added []toolperm.AddedFolder, sour
 		b.base = workspaceRoots[0]
 	}
 	addFolder := func(path, class, rule string) {
-		resolved, err := pathid.ResolveLenient(path)
-		if err != nil {
-			return
+		folder, ok := openBoundaryFolder(path, class, rule)
+		if ok {
+			b.folders = append(b.folders, folder)
 		}
-		folder := boundaryFolder{path: resolved, class: class, rule: rule}
-		if info, statErr := os.Stat(resolved); statErr == nil {
-			folder.info = info
-		}
-		b.folders = append(b.folders, folder)
 	}
 	for _, root := range workspaceRoots {
 		addFolder(root, ReadPathProject, ReadRuleProjectFolder)
@@ -166,6 +161,9 @@ func (b *ReadBoundary) Check(raw string) ReadVerdict {
 			Cause:  "a device path or a network share outside every allowed folder is not opened",
 			Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " is outside them"}
 	}
+	if class, ok := b.credentialBySpelling(lexical); ok {
+		return credentialVerdict(lexical, class)
+	}
 	resolved, err := localFS.resolve(lexical)
 	if errors.Is(err, pathid.ErrNetworkPath) {
 		return ReadVerdict{Path: lexical, PathClass: ReadPathLinkOutside, Rule: ReadRuleBoundary, Cause: err.Error(),
@@ -180,7 +178,7 @@ func (b *ReadBoundary) Check(raw string) ReadVerdict {
 
 // decide classifies a resolved path. Credential locations are matched by
 // spelling (ignoring case) and by file identity of every ancestor; folders by
-// file identity, or by spelling for a folder that does not exist yet.
+// file identity.
 func (b *ReadBoundary) decide(raw, lexical, resolved string, cached bool) ReadVerdict {
 	if b.enrolledErr != nil {
 		return ReadVerdict{Path: resolved, PathClass: ReadPathUnresolvable, Rule: ReadRuleCredential,
@@ -190,7 +188,7 @@ func (b *ReadBoundary) decide(raw, lexical, resolved string, cached bool) ReadVe
 	}
 	for _, path := range []string{resolved, lexical} {
 		if class, ok := b.credentialBySpelling(path); ok {
-			return credentialVerdict(raw, resolved, class)
+			return credentialVerdict(resolved, class)
 		}
 	}
 	folder := -1
@@ -198,12 +196,12 @@ func (b *ReadBoundary) decide(raw, lexical, resolved string, cached bool) ReadVe
 		if info := b.stat(current, cached); info != nil {
 			for _, root := range b.credentials {
 				if root.info != nil && os.SameFile(info, root.info) {
-					return credentialVerdict(raw, resolved, root.class)
+					return credentialVerdict(resolved, root.class)
 				}
 			}
 			if folder < 0 {
 				for i, candidate := range b.folders {
-					if candidate.info != nil && os.SameFile(info, candidate.info) {
+					if os.SameFile(info, candidate.info) {
 						folder = i
 						break
 					}
@@ -212,14 +210,6 @@ func (b *ReadBoundary) decide(raw, lexical, resolved string, cached bool) ReadVe
 		}
 		if filepath.Dir(current) == current {
 			break
-		}
-	}
-	if folder < 0 {
-		for i, candidate := range b.folders {
-			if candidate.info == nil && pathid.Within(resolved, candidate.path) {
-				folder = i
-				break
-			}
 		}
 	}
 	if folder >= 0 {
@@ -239,10 +229,10 @@ func (b *ReadBoundary) decide(raw, lexical, resolved string, cached bool) ReadVe
 		Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " is outside them"}
 }
 
-func credentialVerdict(raw, resolved, class string) ReadVerdict {
+func credentialVerdict(resolved, class string) ReadVerdict {
 	return ReadVerdict{Path: resolved, PathClass: class, Rule: ReadRuleCredential,
 		Cause:  "the resolved path is inside a credential location (" + class + ")",
-		Reason: readRefusalPrefix + "no credential locations, and " + quoted(raw) + " is inside one (" + credentialClassWords(class) + ")"}
+		Reason: readRefusalPrefix + "no credential locations, and the requested path is inside one (" + credentialClassWords(class) + ")"}
 }
 
 // CheckEntry decides one entry a list or search walk meets, before the walk
@@ -259,12 +249,12 @@ func (b *ReadBoundary) CheckEntry(parent ReadVerdict, path string, info fs.FileI
 	resolved := filepath.Join(parent.Path, info.Name())
 	for _, spelling := range []string{resolved, path} {
 		if class, ok := b.credentialBySpelling(spelling); ok {
-			return credentialVerdict(path, resolved, class)
+			return credentialVerdict(resolved, class)
 		}
 	}
 	for _, root := range b.credentials {
 		if root.info != nil && os.SameFile(info, root.info) {
-			return credentialVerdict(path, resolved, root.class)
+			return credentialVerdict(resolved, root.class)
 		}
 	}
 	return ReadVerdict{Allowed: true, Path: resolved, PathClass: parent.PathClass, Rule: parent.Rule, Cause: parent.Cause}
@@ -286,6 +276,9 @@ func (b *ReadBoundary) OpenDir(verdict ReadVerdict, raw string) (*DirHandle, Rea
 	root, err := localFS.openRoot(verdict.Path)
 	if errors.Is(err, pathid.ErrNetworkPath) {
 		return nil, networkAtOpenVerdict(raw, verdict.Path, err), nil
+	}
+	if errors.Is(err, pathid.ErrPathChanged) {
+		return nil, changedVerdict(raw, verdict.Path, err.Error()), nil
 	}
 	if err != nil {
 		return nil, verdict, err
@@ -368,6 +361,9 @@ func (b *ReadBoundary) OpenVerdict(verdict ReadVerdict, raw string) (*os.File, R
 	file, err := localFS.open(verdict.Path)
 	if errors.Is(err, pathid.ErrNetworkPath) {
 		return nil, networkAtOpenVerdict(raw, verdict.Path, err), nil
+	}
+	if errors.Is(err, pathid.ErrPathChanged) {
+		return nil, changedVerdict(raw, verdict.Path, err.Error()), nil
 	}
 	if err != nil {
 		return nil, verdict, err
@@ -611,7 +607,7 @@ func credentialLocations(sources CredentialSources) ([]credentialRoot, error) {
 		add(ReadPathGormlinData, root)
 	}
 	// The Microsoft 365 sign-in lives beside the data root, not inside it.
-	add(ReadPathGormlinData, ms365mcp.CredentialLocations(dataRoot)...)
+	add(ReadPathGormlinData, ms365layout.CredentialLocations(dataRoot)...)
 	return out, enrolledErr
 }
 
@@ -704,9 +700,18 @@ func ReadBoundaryFrom(ctx context.Context) *ReadBoundary {
 	return boundary
 }
 
+// RefusalReason names the boundary and path class in the typed tool error.
+func (v ReadVerdict) RefusalReason() string {
+	return v.Reason + " (" + v.Rule + ", " + v.PathClass + ")"
+}
+
 // Attrs are the verdict's log fields.
 func (v ReadVerdict) Attrs() []any {
-	return []any{"read_path_class", v.PathClass, "read_rule", v.Rule, "read_cause", v.Cause, "read_resolved_path", boundedTarget(v.Path)}
+	attrs := []any{"read_path_class", v.PathClass, "read_rule", v.Rule, "read_cause", v.Cause}
+	if !v.Allowed {
+		return append(attrs, "effect", "requested content withheld")
+	}
+	return append(attrs, "read_resolved_path", boundedTarget(v.Path))
 }
 
 // localFS is how the boundary reaches a path it has not opened yet: through

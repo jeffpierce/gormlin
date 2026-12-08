@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"strconv"
 
-	"github.com/jeffpierce/gormlin/internal/seam"
 	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
@@ -39,29 +37,21 @@ func (s *headlessSurface) documentURL(ctx context.Context) (string, error) {
 	return value, err
 }
 
-// boundDocument reads, from the bound tab's page itself, which document its
-// main frame shows: the URL and the script context the renderer created for
-// that document alone. A screenshot reads it before and after the capture, so
-// a document that replaced the page while it was captured is caught even when
-// the host's record of the tab's URL has not caught up.
+// boundDocument uses Chromium's main-frame identity for the bound CEF
+// browser. No page script participates in the capture decision.
 func (a *cefBrowserHost) boundDocument(ctx context.Context) (browsertools.DocumentIdentity, error) {
-	value, read, err := a.nativeRead(quietNativeReads(ctx), nil, `String(location.href)`)
-	return documentIdentity(value, read, err)
+	binding, ok := browserTargetFromContext(ctx)
+	if !ok {
+		return browsertools.DocumentIdentity{}, errors.New("browser: this capture is not bound to a tab")
+	}
+	doc, err := a.host.ReadCaptureDocument(ctx, binding.handle)
+	return browsertools.DocumentIdentity{URL: doc.URL, Document: doc.ID}, err
 }
 
-// pageDocument is boundDocument for this run's own headless browser.
 func (s *headlessSurface) pageDocument(ctx context.Context) (browsertools.DocumentIdentity, error) {
-	value, read, err := s.nativeRead(quietNativeReads(ctx), nil, `String(location.href)`)
-	return documentIdentity(value, read, err)
-}
-
-func documentIdentity(value string, read seam.BrowserReadContext, err error) (browsertools.DocumentIdentity, error) {
-	if err != nil {
+	if err := s.alive(); err != nil {
 		return browsertools.DocumentIdentity{}, err
 	}
-	if !read.Valid() {
-		return browsertools.DocumentIdentity{}, errors.New("browser: the page did not name the script context of its document")
-	}
-	return browsertools.DocumentIdentity{URL: value, Document: strconv.FormatInt(read.BrowserID, 10) + "/" + read.FrameID + "/" +
-		read.RendererID + "/" + read.ContextID}, nil
+	doc, err := s.session.ReadCaptureDocument(ctx)
+	return browsertools.DocumentIdentity{URL: doc.URL, Document: doc.ID}, err
 }
