@@ -65,6 +65,13 @@ static LRESULT CALLBACK frame_proc(HWND hwnd, UINT message, WPARAM wparam, LPARA
       g_frames[data->pending_index].frame = hwnd;
     return DefWindowProcW(hwnd, message, wparam, lparam);
   }
+  {
+    /* A secure popup's frame is gated again before it comes back on screen. */
+    popup_frame_data_t* gate = shim_popup_frame_data(hwnd);
+    if (gate != NULL)
+      shim_secure_capture_popup_frame_message(hwnd, gate->opener_handle, gate->browser_id,
+                                              message, wparam, lparam);
+  }
   /* Dragging or sizing this native frame runs Windows' modal loop; keep CEF serviced. */
   if (shim_resize_message(hwnd, message, wparam)) return 0;
   switch (message) {

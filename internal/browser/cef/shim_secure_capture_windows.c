@@ -44,7 +44,9 @@ static int content_visible(int handle) {
   cef_browser_host_t* host = browser != NULL ? browser->get_host(browser) : NULL;
   if (host == NULL) return 0;
   HWND hwnd = (HWND)host->get_window_handle(host);
-  visible = hwnd != NULL && IsWindowVisible(hwnd);
+  /* Its own show state, not IsWindowVisible: under a hidden or minimized
+   * parent that is false, yet the page comes back with the parent. */
+  visible = hwnd != NULL && (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_VISIBLE) != 0;
   host->base.release(&host->base);
   return visible;
 }
@@ -56,7 +58,10 @@ int shim_secure_capture_any_visible(void) {
 }
 
 int shim_secure_capture_recheck(void) {
+  static int running;
   int hidden = 0;
+  if (running) return 0; /* a show below can re-enter through the window's messages */
+  running = 1;
   for (int handle = shim_table_next(0); handle != 0; handle = shim_table_next(handle)) {
     shim_slot_t* slot = shim_slot_get(handle);
     if (slot == NULL || !shim_secure_capture_handle(handle)) continue;
@@ -64,12 +69,44 @@ int shim_secure_capture_recheck(void) {
     if (!visible && !slot->capture_wanted_shown) continue;
     if (shim_secure_capture_top_level_gate(handle)) {
       if (!visible) shim_show_native(handle, 1);
-    } else if (visible) {
+    } else {
+      /* Fail closed: hidden whatever Windows says about it now; Go asked
+       * for it, so it comes back once the gate passes. */
       shim_show_native(handle, 0);
       hidden++;
     }
   }
+  running = 0;
   return hidden;
+}
+
+/* 1 when message is about to bring hwnd back on screen: a restore or maximize
+ * from the system menu or taskbar, a show, or any move out of minimized. */
+int shim_secure_capture_showing_message(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+  if (message == WM_SYSCOMMAND) {
+    WPARAM cmd = wparam & 0xFFF0;
+    return cmd == SC_RESTORE || cmd == SC_MAXIMIZE;
+  }
+  if (message == WM_SHOWWINDOW) return wparam != 0;
+  if (message == WM_WINDOWPOSCHANGING && lparam != 0) {
+    const WINDOWPOS* wp = (const WINDOWPOS*)lparam;
+    return (wp->flags & SWP_SHOWWINDOW) != 0 || IsIconic(hwnd);
+  }
+  return 0;
+}
+
+/* A secure popup frame coming back on screen (restore, maximize, show): its
+ * exclusion is read back first. On a no its page is hidden at once and the
+ * popup is retired; Go tells the operator why on the opener tab. */
+void shim_secure_capture_popup_frame_message(HWND frame, int opener_handle, int browser_id,
+                                             UINT message, WPARAM wparam, LPARAM lparam) {
+  if (browser_id <= 0 || !shim_secure_capture_handle(opener_handle) ||
+      !shim_secure_capture_showing_message(frame, message, wparam, lparam)) return;
+  if (shim_secure_capture_hwnd_gate(frame, opener_handle, browser_id, SHIM_SECURE_CAPTURE_POPUP_WINDOW))
+    return;
+  HWND child = GetWindow(frame, GW_CHILD);
+  if (child != NULL) ShowWindow(child, SW_HIDE);
+  shim_popup_capture_lost(browser_id);
 }
 
 int shim_secure_capture_devtools_refused(cef_browser_t* browser, int command) {

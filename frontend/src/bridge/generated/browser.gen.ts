@@ -176,6 +176,7 @@ export interface BrowserJSDialog {
   readonly default_text: string;
   readonly popup: boolean;
   readonly reload: boolean;
+  readonly protection_pending?: boolean;
 }
 
 export type BrowserJSDialogKind = 'alert' | 'confirm' | 'prompt' | 'beforeunload';

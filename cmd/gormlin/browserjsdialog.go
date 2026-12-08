@@ -166,6 +166,9 @@ func (b *browserWiring) dropJSDialog(id uint64) (gone pendingJSDialog, removed, 
 // jsDialogsLocked is the pending dialogs for a post or reply. A secure page's
 // dialog is left out while that page is withheld from the screen (its window
 // could not be kept out of screen capture), and shows again with the page.
+// Until the page's protection is proven (captureConfirmedHandleLocked) its
+// dialog carries no page text, only that it waits: a missing result is not
+// proof. Each post reads the gate again, so the text follows once it is.
 // Caller holds b.mu.
 func (b *browserWiring) jsDialogsLocked() []bridge.BrowserJSDialog {
 	out := make([]bridge.BrowserJSDialog, 0, len(b.pageAccess.dialogs))
@@ -173,9 +176,22 @@ func (b *browserWiring) jsDialogsLocked() []bridge.BrowserJSDialog {
 		if d.secure && b.captureWithheldHandleLocked(d.handle) {
 			continue
 		}
+		if d.secure && !b.captureConfirmedHandleLocked(d.handle) {
+			out = append(out, protectionPendingDialog(d.dialog))
+			continue
+		}
 		out = append(out, d.dialog)
 	}
 	return out
+}
+
+// protectionPendingDialog is dialog without anything the page wrote: no
+// message, default text or origin, and ProtectionPending set so the shell
+// shows generic words instead.
+func protectionPendingDialog(dialog bridge.BrowserJSDialog) bridge.BrowserJSDialog {
+	dialog.Message, dialog.DefaultText, dialog.Origin, dialog.Truncated = "", "", "", false
+	dialog.ProtectionPending = true
+	return dialog
 }
 
 // answerJSDialog answers one pending dialog. The first result is the error_code

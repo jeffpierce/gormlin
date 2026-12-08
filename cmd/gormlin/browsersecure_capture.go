@@ -31,6 +31,13 @@ func (b *browserWiring) captureWithheldLocked(tab *browserTabState) string {
 	return securecapture.WithheldMessage
 }
 
+// captureConfirmedHandleLocked reports whether handle's page text may be put
+// on screen now: on Windows only once its show read the exclusion back as on.
+// Caller holds b.mu.
+func (b *browserWiring) captureConfirmedHandleLocked(handle cef.Handle) bool {
+	return b.adapter != nil && b.adapter.host != nil && b.adapter.host.SecureCaptureConfirmed(handle)
+}
+
 // captureWithheldHandleLocked reports whether handle's secure content is
 // withheld now. Caller holds b.mu.
 func (b *browserWiring) captureWithheldHandleLocked(handle cef.Handle) bool {
@@ -92,6 +99,9 @@ func (b *browserWiring) applyCaptureExclusion() {
 	s.mu.Lock()
 	s.captureOn = false
 	s.mu.Unlock()
+	// Off, or not known to be on: no secure tab's protection is proven until
+	// its next show reads the exclusion back.
+	b.adapter.host.SecureCaptureReleased()
 	if err != nil {
 		b.log.Warn("browser.secure.capture_exclusion", append(args, "effect", "window_stays_out_of_screen_capture", "capture_exclusion", "failed", "error", err)...)
 		return

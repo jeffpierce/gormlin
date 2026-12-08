@@ -46,6 +46,16 @@ int shim_secure_capture_recheck(void);
  * not opened and Go is told (goCefSecureDevToolsRefused). 1: refused. */
 struct _cef_browser_t;
 int shim_secure_capture_devtools_refused(struct _cef_browser_t* browser, int command);
+/* 1 when message is about to bring hwnd back on screen (restore, maximize,
+ * show, leaving minimized). The shell and popup frames gate on it first. */
+int shim_secure_capture_showing_message(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
+/* A secure popup frame's message: gate before it comes back on screen; on a
+ * no, hide its page and retire the popup (shim_popup_capture_lost). */
+void shim_secure_capture_popup_frame_message(HWND frame, int opener_handle, int browser_id,
+                                             UINT message, WPARAM wparam, LPARAM lparam);
+/* Retires a shown secure popup whose window lost capture protection, without
+ * beforeunload: its page is already hidden (shim_popup.c). 1: close issued. */
+int shim_popup_capture_lost(int browser_id);
 /* shim_show without the gate (shim_core.c), for the gate's own callers. */
 void shim_show_native(int handle, int show);
 #endif

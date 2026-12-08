@@ -125,6 +125,10 @@ type BrowserJSDialog struct {
 	DefaultText string              `json:"default_text"`
 	Popup       bool                `json:"popup"`
 	Reload      bool                `json:"reload"`
+	// ProtectionPending: a secure page's dialog whose screen-capture
+	// protection is not proven yet. Message, DefaultText and Origin are empty
+	// until it is; the shell shows generic words.
+	ProtectionPending bool `json:"protection_pending,omitempty"`
 }
 
 // BrowserPopup is one open page popup window and the tab that opened it. It

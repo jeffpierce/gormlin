@@ -59,6 +59,19 @@ func (h *Host) SecureCaptureWithheld(handle Handle) bool {
 	return h.secureCaptureGate().Withheld(int(handle))
 }
 
+// SecureCaptureConfirmed reports whether handle's page text may be put on
+// screen: on Windows only after its show read the exclusion back as on
+// (securecapture.Gate.Confirmed).
+func (h *Host) SecureCaptureConfirmed(handle Handle) bool {
+	return h.secureCaptureGate().Confirmed(int(handle))
+}
+
+// SecureCaptureReleased records that the top-level window's exclusion was
+// turned off, so no tab's protection is proven until its next show.
+func (h *Host) SecureCaptureReleased() {
+	h.secureCaptureGate().Released()
+}
+
 // ForgetSecureCapture drops the gate's memory of a closed tab.
 func (h *Host) ForgetSecureCapture(handle Handle) {
 	h.secureCaptureGate().Forget(int(handle))

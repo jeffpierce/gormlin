@@ -360,3 +360,55 @@ func TestSecureDevToolsOpensOnlyWhereItCanBeGated(t *testing.T) {
 		t.Fatal("a DevTools window not opened must not withhold the page itself")
 	}
 }
+
+// On Windows a secure page's text goes on screen only after its show read the
+// exclusion back as on. No result yet, a failure, another tab's show, or the
+// exclusion released are each not proof. macOS and Linux never wait.
+func TestConfirmedNeedsAPositiveReadBackOnWindows(t *testing.T) {
+	g, _, changes := newTestGate("windows")
+	if g.Confirmed(7) {
+		t.Fatal("no result yet must not count as protected")
+	}
+	g.Observe(winOK)
+	if !g.Confirmed(7) {
+		t.Fatal("a show read back as excluded is proof")
+	}
+	if n := len(*changes); n != 1 || !(*changes)[0].Confirmed || (*changes)[0].Handle != 7 {
+		t.Fatalf("changes = %+v, want one Confirmed nudge so held text is posted", *changes)
+	}
+	g.Observe(winOK) // the same proof again is no news
+	if len(*changes) != 1 {
+		t.Fatalf("changes = %+v, want no second nudge", *changes)
+	}
+	other := winOK
+	other.Handle = 9
+	g.Observe(other)
+	if g.Confirmed(7) || !g.Confirmed(9) {
+		t.Fatal("proof belongs to the tab whose show read it back")
+	}
+	g.Released()
+	if g.Confirmed(9) {
+		t.Fatal("released exclusion must drop the proof")
+	}
+	g.Observe(other)
+	fail := winFail
+	fail.Handle = 9
+	g.Observe(fail)
+	if g.Confirmed(9) {
+		t.Fatal("a failed read-back must drop the proof")
+	}
+	g.Observe(other) // recovers: withheld cleared and proven again in one nudge
+	if !g.Confirmed(9) {
+		t.Fatal("recovered show is proof again")
+	}
+	g.Forget(9)
+	if g.Confirmed(9) {
+		t.Fatal("a closed tab keeps no proof")
+	}
+	for _, goos := range []string{"darwin", "linux"} {
+		mg, _, _ := newTestGate(goos)
+		if !mg.Confirmed(7) {
+			t.Errorf("%s never holds text back", goos)
+		}
+	}
+}

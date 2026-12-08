@@ -267,6 +267,18 @@ void shim_popup_title(cef_browser_t* browser, const cef_string_t* title) {
 
 int shim_popup_tracked(int browser_id) { return popup_find(browser_id) != NULL; }
 
+#if defined(_WIN32)
+int shim_popup_capture_lost(int browser_id) {
+  popup_t* p = popup_find(browser_id);
+  if (p == NULL || p->closing) return 0;
+  shim_lifecycle_browser_t* entry = shim_lifecycle_find_browser(p->browser);
+  if (entry == NULL) return 0;
+  p->closing = 1;
+  shim_lifecycle_close(entry->token, shim_lifecycle_attempt, SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST);
+  return 1;
+}
+#endif
+
 /* Shutdown: no popup may outlive the browser process's teardown. */
 void shim_popup_close_all(void) {
   uint64_t cursor=0;

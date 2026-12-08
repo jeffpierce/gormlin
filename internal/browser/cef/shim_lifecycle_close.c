@@ -29,6 +29,7 @@ int shim_lifecycle_close(uint64_t key,uint64_t attempt,int cleanup) {
   /* A window that was never shown has no page the operator saw, so nothing
    * to ask about leaving: SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN skips beforeunload. */
   if(cleanup==SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN && !e->presented)force=1;
+  if(cleanup==SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST)force=1;
   host->close_browser(host,force);
  }
  if(rc<=0 && !e->retired && !e->declined)e->closing=0;
