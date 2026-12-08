@@ -57,6 +57,9 @@ cef_client_t* shim_devtools_quarantine_client(void) {
   static cef_client_t client = {
     .base = STATIC_CEF_BASE(cef_client_t),
     .get_life_span_handler = quarantine_lifespan,
+#if defined(_WIN32)
+    .get_dialog_handler = shim_secure_file_dialog_handler,
+#endif
   };
   return &client;
 }
