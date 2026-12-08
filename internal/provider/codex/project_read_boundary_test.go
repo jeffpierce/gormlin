@@ -1,11 +1,16 @@
 package codex
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/credentialpaths"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,6 +20,89 @@ type projectVersionTransport struct {
 }
 
 func (t projectVersionTransport) ServerUserAgent() string { return "gormlin/" + t.version }
+
+type projectStartTransport struct {
+	projectVersionTransport
+	params map[string]any
+}
+
+func (t *projectStartTransport) Do(_ context.Context, method string, params any) (json.RawMessage, error) {
+	if method != methodThreadStart {
+		return nil, nil
+	}
+	t.params = params.(map[string]any)
+	return json.Marshal(map[string]any{
+		"activePermissionProfile": map[string]any{"id": t.params["permissions"], "extends": ":workspace"},
+		"runtimeWorkspaceRoots":   t.params["runtimeWorkspaceRoots"],
+		"thread":                  map[string]string{"id": "fixture"},
+	})
+}
+
+func TestProjectThreadStartsWithSavedFileGrant(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	previous := slog.Default()
+	slog.SetDefault(log)
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	root, folder, allowed := t.TempDir(), t.TempDir(), t.TempDir()
+	file, glob := filepath.Join(folder, "approved.txt"), filepath.Join(folder, "literal[1].txt")
+	for _, path := range []string{file, glob} {
+		if err := os.WriteFile(path, []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const agent = "fixture-agent"
+	rule := func(path string, level seam.PermissionLevel) seam.PermissionRule {
+		return seam.PermissionRule{Subject: "fs.read", Agent: agent, Scope: "path:" + path, Level: level}
+	}
+	missing := filepath.Join(folder, "missing")
+	denied := filepath.Join(allowed, "protected.txt")
+	boundary, err := credentialpaths.ProjectBoundary(root, []seam.PermissionRule{
+		rule(folder, seam.PermissionAsk),
+		// Always allow on the Ask card stores the read call's exact scope.
+		rule(file, seam.PermissionAlwaysAllow),
+		rule(glob, seam.PermissionAlwaysAllow),
+		rule(missing, seam.PermissionAlwaysAllow),
+		rule("relative-grant", seam.PermissionAlwaysAllow),
+		rule(allowed, seam.PermissionAlwaysAllow),
+	}, agent, credentialpaths.Sources{EnrolledFiles: func() ([]string, error) { return []string{denied}, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := &projectStartTransport{projectVersionTransport: projectVersionTransport{version: "0.174.0"}}
+	req := seam.DispatchRequest{WorkspaceRoot: root, ProjectReadBoundary: boundary,
+		PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject},
+		Continuation:   &seam.ContinuationControl{Decision: seam.ContinuationDecision{Mode: seam.ContinuationEmpty}}}
+	hostMCP := &hostMCPOperation{log: log}
+	defer hostMCP.release()
+	session, failure, err := New("binding", transport, log).prepareSession(t.Context(), req, hostMCP)
+	if err != nil || failure != nil || session == nil || session.ProviderSessionID != "fixture" {
+		t.Fatalf("session=%#v failure=%#v err=%v", session, failure, err)
+	}
+	params := transport.params
+	cfg := params["config"].(map[string]any)
+	filesystem := cfg["permissions"].(map[string]any)[params["permissions"].(string)].(map[string]any)["filesystem"].(map[string]any)
+	canonicalAllowed, err := filepath.EvalSymlinks(allowed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonicalFile, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filesystem[":root"] != "deny" || filesystem[denied] != "deny" || filesystem[canonicalAllowed] != "read" ||
+		filesystem[filepath.Dir(canonicalFile)] != nil || filesystem[filepath.Join(filepath.Dir(canonicalFile), "literal[1].txt")] != nil {
+		t.Fatalf("unexpected filesystem profile: %v", filesystem)
+	}
+	if filesystem[canonicalFile] != "read" {
+		t.Fatalf("missing exact-file grant: %v", filesystem)
+	}
+	for _, want := range []string{"missing", "relative-grant", "literal[1].txt", "path cannot be encoded as a literal Codex filesystem rule"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("missing receipt detail %q in %s", want, &logs)
+		}
+	}
+}
 
 func TestProjectThreadPolicyRequiresObservedSupportedVersion(t *testing.T) {
 	req := seam.DispatchRequest{PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject},

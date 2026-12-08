@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/provider/codex/appserver"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -20,6 +21,7 @@ const projectProfilePrefix = "gormlin-project"
 type projectThreadPolicy struct {
 	id, version string
 	boundary    *seam.ProjectReadBoundary
+	added       []string
 	config      map[string]any
 	log         *slog.Logger
 }
@@ -48,10 +50,18 @@ func projectThreadPolicyFor(req seam.DispatchRequest, transport Transport, log *
 	if req.Purpose == seam.PurposeContextCompaction {
 		filesystem[":workspace_roots"] = map[string]string{".": "read"}
 	}
-	for _, root := range p.boundary.Added {
-		if root != p.boundary.Root {
-			filesystem[root] = "read"
+	for _, path := range p.boundary.Added {
+		if path == p.boundary.Root {
+			continue
 		}
+		// Codex 0.174 interprets these characters as a glob in an absolute key.
+		if !utf8.ValidString(path) || strings.ContainsAny(strings.TrimPrefix(path, `\\?\`), "*?[]") {
+			p.log.Warn("Codex Project read boundary skipped added path", "path", path,
+				"cause", "path cannot be encoded as a literal Codex filesystem rule", "codex_version", version)
+			continue
+		}
+		filesystem[path] = "read"
+		p.added = append(p.added, path)
 	}
 	for _, denied := range p.boundary.Denied {
 		filesystem[denied.Path] = "deny"
@@ -143,7 +153,7 @@ func (p *projectThreadPolicy) qualify(ctx context.Context, method string, raw js
 	}
 	slices.Sort(classes)
 	p.log.InfoContext(ctx, "Codex Project read boundary applied", "method", method, "thread_id", response.Thread.ID,
-		"project_root", p.boundary.Root, "added_roots", p.boundary.Added, "denied_classes", slices.Compact(classes),
+		"project_root", p.boundary.Root, "added_roots", p.added, "denied_classes", slices.Compact(classes),
 		"codex_version", p.version, "profile", p.id)
 	return nil
 }

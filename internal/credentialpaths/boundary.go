@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,23 +13,28 @@ import (
 	"github.com/jeffpierce/gormlin/internal/toolperm"
 )
 
-// ProjectBoundary resolves the workspace, added folders and the enrolled
+// ProjectBoundary resolves the workspace, added paths and the enrolled
 // credential locations from the same authority used for file reads. A shell
-// cannot raise a per-read approval, so only Always Allow rules add a folder.
+// cannot raise a per-read approval, so only Always Allow rules add a path.
 func ProjectBoundary(root string, rules []seam.PermissionRule, agent seam.OpaqueID, sources Sources) (*seam.ProjectReadBoundary, error) {
-	root, err := localRoot(root)
+	root, info, err := localPath(root)
 	if err != nil {
 		return nil, fmt.Errorf("project root: %w", err)
 	}
+	if !info.IsDir() {
+		return nil, errors.New("project root: expected a directory")
+	}
 	boundary := &seam.ProjectReadBoundary{Root: root}
 	subjects := toolperm.SubjectChain("fs", "read", "", "")
-	for _, folder := range toolperm.AddedFolders(rules, subjects, string(agent), false) {
-		resolved, err := localRoot(folder.Path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
+	for _, grant := range toolperm.AddedFolders(rules, subjects, string(agent), false) {
+		resolved, info, err := localPath(grant.Path)
+		if err == nil && !info.IsDir() && !info.Mode().IsRegular() {
+			err = errors.New("expected a directory or regular file")
 		}
 		if err != nil {
-			return nil, fmt.Errorf("added folder: %w", err)
+			slog.Warn("Project read boundary skipped added path", "module", "credentialpaths", "receipt", true,
+				"agent", agent, "path", grant.Path, "cause", err)
+			continue
 		}
 		boundary.Added = append(boundary.Added, resolved)
 	}
@@ -75,20 +81,14 @@ func withinBoundaryPath(path, root string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func localRoot(path string) (string, error) {
+func localPath(path string) (string, fs.FileInfo, error) {
 	if !filepath.IsAbs(path) {
-		return "", errors.New("expected an absolute path")
+		return "", nil, errors.New("expected an absolute path")
 	}
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	info, err := os.Stat(real)
-	if err != nil {
-		return "", err
-	}
-	if !info.IsDir() {
-		return "", errors.New("expected a directory")
-	}
-	return real, nil
+	return real, info, err
 }
