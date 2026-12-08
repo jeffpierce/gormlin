@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"runtime"
-	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/assets"
 	"github.com/jeffpierce/gormlin/internal/diag"
