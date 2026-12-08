@@ -192,11 +192,9 @@ try {
             "yyyy-MM-dd'T'HH:mm:ss'Z'",
             [Globalization.CultureInfo]::InvariantCulture
         )
-        # -H windowsgui makes gormlin.exe a windowed program: Explorer, Start,
-        # the taskbar, a notification or a link opens the window alone, with no
-        # console. Started from a terminal it still prints there
-        # (cmd/gormlin/console_windows.go).
-        $ldflags = "-s -w -H windowsgui -X github.com/jeffpierce/gormlin/internal/assets.BuildVersion=$gitDescribe -X github.com/jeffpierce/gormlin/internal/assets.BuildTime=$buildTime -X github.com/jeffpierce/gormlin/internal/assets.BuildCommit=$gitCommit -X github.com/jeffpierce/gormlin/internal/assets.CEFBuild=$cefBuild"
+        # The SDK's GUI bootstrap owns the executable subsystem and CEF
+        # sandbox. Go is loaded from the companion c-shared DLL.
+        $ldflags = "-s -w -X github.com/jeffpierce/gormlin/internal/assets.BuildVersion=$gitDescribe -X github.com/jeffpierce/gormlin/internal/assets.BuildTime=$buildTime -X github.com/jeffpierce/gormlin/internal/assets.BuildCommit=$gitCommit -X github.com/jeffpierce/gormlin/internal/assets.CEFBuild=$cefBuild"
 
         # CGO_ENABLED must be 1: the browser host embeds CEF (cef_binary, C
         # API) via cgo bindings, so a pure-Go toolchain cannot link it. See
@@ -207,38 +205,61 @@ try {
         $oldCgoEnabled = $env:CGO_ENABLED
         $oldCc = $env:CC
         $oldCgoCflags = $env:CGO_CFLAGS
-        # The application manifest (tools/windows/gormlin.exe.manifest) is
-        # compiled for this link alone, into a folder of its own.
-        $manifestWork = Join-Path ([System.IO.Path]::GetTempPath()) ('gormlin-manifest-' + [guid]::NewGuid().ToString('N'))
+        if ([IO.Path]::GetExtension($exePath) -ine '.exe') { throw 'OutputPath must name a Windows .exe' }
+        $dllPath = [IO.Path]::ChangeExtension($exePath, '.dll')
+        $work = Join-Path $outputDirectory ('.gormlin-windows-build-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $work | Out-Null
         try {
-            Write-Host '==> executable manifest (windres)'
-            $manifest = New-ExecutableManifestObject -CcPath $cgo.CcPath -ToolsDir $PSScriptRoot -WorkDir $manifestWork
             $env:CGO_ENABLED = '1'
             $env:CC = $cgo.CcPath
             $env:CGO_CFLAGS = (($cgo.CefCflags + ' ' + $oldCgoCflags).Trim())
-            Invoke-NativeStep -Step 'go build' -FilePath 'go' -Arguments @(
-                'build',
-                '-trimpath',
-                '-ldflags',
-                "$ldflags $($manifest.ExtLdflags)",
-                '-o',
-                $exePath,
-                './cmd/gormlin'
+            $stageDll = Join-Path $work ([IO.Path]::GetFileName($dllPath))
+            $stageCef = Join-Path $work 'cef'
+            New-Item -ItemType Directory -Path $stageCef | Out-Null
+            $stageHost = Join-Path $stageCef 'gormlin-go.dll'
+            $stageExe = Join-Path $work ([IO.Path]::GetFileName($exePath))
+            Invoke-NativeStep -Step 'go build (privileged Gormlin host DLL)' -FilePath 'go' -Arguments @(
+                'build', '-trimpath', '-tags', 'cefbootstrapdll', '-buildmode=c-shared',
+                '-ldflags', "$ldflags -extldflags=-static", '-o', $stageHost, './cmd/gormlin'
             )
+            . (Join-Path $PSScriptRoot 'build-windows-bootstrap.ps1')
+            $hostHash = (Get-FileHash -LiteralPath $stageHost -Algorithm SHA256).Hash
+            $hashBytes = @(for ($j = 0; $j -lt $hostHash.Length; $j += 2) { '0x' + $hostHash.Substring($j, 2) })
+            ('static const unsigned char k_gormlin_host_sha256[32] = {' + ($hashBytes -join ',') + '};') |
+                Set-Content -LiteralPath (Join-Path $work 'gormlin_host_hash.h') -Encoding ascii
+            $shimRoot = Join-Path $repoRoot 'internal/browser/cef'
+            $rendererSources = @(
+                'shim_read_common.c', 'shim_read_render.c', 'shim_read_render_eval.c',
+                'shim_shell_render.c', 'shim_shell_menu_render.c', 'shim_shell_wire.c',
+                'shim_webmcp_common.c', 'shim_webmcp_render.c', 'shim_webmcp_render_msg.c',
+                'shim_webmcp_install.c', 'shim_context_menu_render_effect.c', 'shim_context_menu_render_result.c',
+                'shim_ext_render.c', 'shim_input_observe_render.c', 'shim_pin.c', 'shim_refcount.c',
+                'shim_process_switches.c', 'shim_callhome_switches.c', 'shim_child_crash_windows.c',
+                'shim_os_version_windows.c', 'shim_home_scheme.c'
+            ) | ForEach-Object { Join-Path $shimRoot $_ }
+            $nativeArgs = @('-shared', '-O2', '-static-libgcc', '-DCEF_API_VERSION=CEF_API_VERSION_LAST',
+                '-DGORMLIN_CEF_NATIVE_CHILD', "-I$($cgo.CefSdkRoot)", "-I$shimRoot", "-I$work",
+                (Join-Path $PSScriptRoot 'windows/cef-native-client.c')) + @($rendererSources) +
+                @('-luser32', '-lshell32', '-lbcrypt', '-ladvapi32', '-o', $stageDll)
+            Invoke-NativeStep -Step 'build C-only CEF bootstrap client' -FilePath $cgo.CcPath -Arguments $nativeArgs
+            New-WindowsBootstrap -SdkRoot $cgo.CefSdkRoot -Target $stageExe -Work $work -BuildVersion $gitDescribe
+            $stageElf = Join-Path $work 'chrome_elf.dll'
+            Copy-Item -LiteralPath (Join-Path $cgo.CefSdkRoot 'Release/chrome_elf.dll') -Destination $stageElf
+            # Prove exports/manifest/side-by-side layout and redirected CLI
+            # dispatch before moving any of the staged files to the output.
+            $versionOutput = Invoke-NativeStep -Step 'bootstrapped --version' -FilePath $stageExe -Arguments @('--version') -CaptureOutput
+            if ($versionOutput -cne "gormlin version $gitDescribe") { throw "Unexpected bootstrapped --version output: $versionOutput" }
+            Move-Item -LiteralPath $stageHost -Destination (Join-Path $outputDirectory 'cef/gormlin-go.dll') -Force
+            Move-Item -LiteralPath $stageDll -Destination $dllPath -Force
+            Move-Item -LiteralPath $stageElf -Destination (Join-Path $outputDirectory 'chrome_elf.dll') -Force
+            Move-Item -LiteralPath $stageExe -Destination $exePath -Force
         }
         finally {
             $env:CGO_ENABLED = $oldCgoEnabled
             $env:CC = $oldCc
             $env:CGO_CFLAGS = $oldCgoCflags
-            if (Test-Path -LiteralPath $manifestWork) {
-                Remove-Item -LiteralPath $manifestWork -Recurse -Force
-            }
+            Remove-Item -LiteralPath $work -Recurse -Force
         }
-        if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
-            throw "STEP go build reported success but the output is missing: $exePath"
-        }
-        Write-Host '==> executable manifest check'
-        Test-ExecutableManifest -Windres $manifest.Windres -ExePath $exePath
         Write-Host ("Built {0} -> {1} in {2}s" -f $gitDescribe, $exePath, $stopwatch.Elapsed.TotalSeconds.ToString('F2', [Globalization.CultureInfo]::InvariantCulture))
     }
     finally {

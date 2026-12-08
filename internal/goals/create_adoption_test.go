@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,7 +15,7 @@ import (
 // the turn's own boundary parks the goal on it.
 func TestJobStartedInTheCreatingTurnIsTheGoalsChild(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

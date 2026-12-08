@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,7 +14,7 @@ import (
 // operator pause only on the operator's request in the turn.
 func TestGoalControlsNeedNoRevisionAndAgentAuthority(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestGoalControlsNeedNoRevisionAndAgentAuthority(t *testing.T) {
 // While a Stop is in flight the goal's file still reads Active; a turn ending must not continue it.
 func TestBoundaryDuringStopDoesNotContinue(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

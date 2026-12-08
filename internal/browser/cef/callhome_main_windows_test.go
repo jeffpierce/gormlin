@@ -25,6 +25,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "GORMLIN_CEF_RELEASE_DIR must name the CEF runtime directory")
 		os.Exit(2)
 	}
+	AllowStandaloneWindowsWitness()
 	rc, err := Bootstrap(dir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "bootstrap CEF: %v\n", err)

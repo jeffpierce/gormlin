@@ -68,7 +68,7 @@ func (s *Store) retryTabPersister() (*tabPersister, error) {
 	p.enabled = s.tabPersistenceEnabled
 	start := p.enabled
 	p.workerStarted = start
-	var omitted []sessionOmission
+	var omitted sessionReport
 	if s.mem.latestSessionRevision > 0 {
 		var image layoutfile.Layout
 		image, omitted = s.mem.sessionImageLocked()

@@ -170,3 +170,45 @@ func TestAContinuationByteAtTheStartOfOutputIsBinary(t *testing.T) {
 		t.Fatalf(`"OK" is not readable text: %s`, raw)
 	}
 }
+
+// Reported by Dot on PR #49 at 9bf2171 (gormlin_bugs:636 a): stderr "x"
+// first, then stdout 0x80 "OK". Read from cursor 0, stdout has no earlier
+// byte, so its 0x80 at [1,2) is binary, not possibly inside a character.
+func TestAStreamsFirstByteIsKnownWhenThatStreamHasNoEarlierByte(t *testing.T) {
+	read := capturedJob(t, []edgeOffer{{seam.JobStderr, "x"}, {seam.JobStdout, "\x80OK"}})
+	page, raw := read(0, 65536)
+	var got []string
+	for _, part := range page.Parts {
+		switch {
+		case part.Fragment != "":
+			got = append(got, fmt.Sprintf("%s %d-%d fragment %s", part.Source, part.Start, part.End, part.Fragment))
+		case part.Text != nil:
+			got = append(got, fmt.Sprintf("%s %d-%d text %q", part.Source, part.Start, part.End, *part.Text))
+		default:
+			got = append(got, fmt.Sprintf("%s %d-%d binary", part.Source, part.Start, part.End))
+		}
+	}
+	want := `stderr 0-1 text "x"; stdout 1-2 binary; stdout 2-4 text "OK"`
+	if strings.Join(got, "; ") != want {
+		t.Fatalf("parts:\n got %s\nwant %s\n%s", strings.Join(got, "; "), want, raw)
+	}
+}
+
+// Reported by Dot on PR #49 at 9bf2171 (gormlin_bugs:636 b): a finished
+// capture of just F0 9F. From cursor 0 both bytes are binary, since the
+// character never finished; reading from cursor 1 must say the same about
+// 9F instead of starts_inside_a_character.
+func TestAnUnfinishedCharacterInCompleteOutputIsBinaryFromAnyCursor(t *testing.T) {
+	read := capturedJob(t, []edgeOffer{{seam.JobStdout, "\xf0\x9f"}})
+	for _, cursor := range []int64{0, 1} {
+		page, raw := read(cursor, 65536)
+		for _, part := range page.Parts {
+			if part.Fragment != "" || part.Text != nil {
+				t.Fatalf("cursor %d: %d-%d is not binary (fragment %q): %s", cursor, part.Start, part.End, part.Fragment, raw)
+			}
+		}
+		if len(page.Parts) == 0 || page.Parts[len(page.Parts)-1].End != 2 {
+			t.Fatalf("cursor %d: page does not cover the capture: %s", cursor, raw)
+		}
+	}
+}

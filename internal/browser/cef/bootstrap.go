@@ -6,6 +6,8 @@ package cef
 #cgo CFLAGS: -DCEF_API_VERSION=CEF_API_VERSION_LAST
 #cgo LDFLAGS: -lcomctl32
 #include "shim.h"
+void shim_set_windows_sandbox(void* sandbox);
+int shim_windows_sandbox_enabled(void);
 */
 import "C"
 
@@ -13,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"unsafe"
 )
 
 // The CFLAGS path above resolves to <repo root>/third_party/cef154 (${SRCDIR} is
@@ -30,10 +33,13 @@ import (
 
 // ErrEngineMissing is returned by Bootstrap when the CEF engine could not be
 // located or loaded under the supplied release directory (shim_bootstrap
-// returned rc <= -1000). The caller (cmd/gormlin's RunCEFGateOrExit)
+// returned rc <= -1000). The caller (cmd/gormlin's runCEFProcessGate)
 // must NOT exit the process for this error: the app has to keep running
 // without a browser -- chat and non-browser tools still work.
 var ErrEngineMissing = errors.New("cef: engine missing or unusable under release directory")
+
+// SetWindowsSandboxInfo takes the borrowed native pointer from RunWinMain.
+func SetWindowsSandboxInfo(info unsafe.Pointer) { C.shim_set_windows_sandbox(info) }
 
 // Bootstrap wraps shim_bootstrap and MUST be called as the very first
 // statement of main(), before any flag parsing, config load, data open,
@@ -61,6 +67,12 @@ func Bootstrap(releaseDir string) (int, error) {
 	dir := utf16Units(releaseDir)
 	rc := int(C.shim_bootstrap(u16ptr(dir), C.int(len(dir))))
 	runtime.KeepAlive(dir)
+	if rc == -1005 {
+		return rc, fmt.Errorf("%w: Windows CEF sandbox services are unavailable; launch the packaged bootstrap executable: %w", ErrEngineMissing, ErrSandboxHandoffRefused)
+	}
+	if rc == -1006 {
+		return rc, fmt.Errorf("%w: libcef is not sandbox-compatible with the pinned Windows bootstrap: %w", ErrEngineMissing, ErrSandboxHandoffRefused)
+	}
 	if rc <= -1000 {
 		win32 := uint32(C.shim_last_error())
 		return rc, fmt.Errorf("%w: release_dir=%q rc=%d win32_error=%d (%#x)",
@@ -68,3 +80,5 @@ func Bootstrap(releaseDir string) (int, error) {
 	}
 	return rc, nil
 }
+
+func windowsSandboxEnabled() bool { return C.shim_windows_sandbox_enabled() != 0 }
