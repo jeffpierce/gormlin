@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"io/fs"
+	"log/slog"
 	"os"
 
 	"github.com/jeffpierce/gormlin/internal/pathid"
@@ -33,14 +34,51 @@ type ReadBoundaryPolicy interface {
 }
 
 // ReadBoundary implements ReadBoundaryPolicy at the Project tier for fs reads,
-// artifacts (which read a source file as fs.read) and the browser (which reads
-// pages that may be local files).
+// artifacts and review changesets, and the browser (which reads pages that may
+// be local files).
 func (p TierPolicy) ReadBoundary(ctx context.Context, origin Origin, family, action string) *ReadBoundary {
 	switch {
-	case family == "fs" && ActionClass(family, action) == ActionRead, family == "artifact", family == "browser":
+	case family == "fs" && ActionClass(family, action) == ActionRead, family == "artifact", family == "browser",
+		family == "dag" && (action == "review_publish" || action == "run_artifacts_publish"):
 		return p.projectReadBoundary(ctx, origin, family)
 	}
 	return nil
+}
+
+// CheckProjectRead applies the call's Project-tier read boundary and records
+// the same typed refusal used by filesystem reads. A nil boundary means the
+// caller is outside Project tier, so its behavior is unchanged.
+func CheckProjectRead(ctx context.Context, module, action, path string) error {
+	boundary := ReadBoundaryFrom(ctx)
+	if boundary == nil {
+		return nil
+	}
+	verdict := boundary.Check(path)
+	if verdict.Allowed {
+		return nil
+	}
+	return RefuseProjectRead(ctx, module, action, verdict)
+}
+
+// RefuseProjectRead records and returns a typed boundary refusal, including a
+// decision made while confirming an opened file handle.
+func RefuseProjectRead(ctx context.Context, module, action string, verdict ReadVerdict) error {
+	slog.InfoContext(ctx, "tool read refused by the project read boundary", append([]any{"module", module,
+		"action", action, "operation_id", string(ExecutionContextFrom(ctx).OperationID), "decision", "refused",
+		"receipt", true}, verdict.Attrs()...)...)
+	return &readBoundaryError{verdict: verdict}
+}
+
+type readBoundaryError struct{ verdict ReadVerdict }
+
+func (e *readBoundaryError) Error() string {
+	return CodeToolTierDenied + ": " + e.verdict.RefusalReason()
+}
+
+func (e *readBoundaryError) ToolFailureEvidence() *Failure {
+	return &Failure{Kind: FailureRefused, Cause: seam.Cause{Code: seam.Code(CodeToolTierDenied),
+		Source: "internal/tools", Type: "project_read_boundary_refused", Detail: e.Error()},
+		ReadPathClass: e.verdict.PathClass, ReadRule: e.verdict.Rule, ReadCause: e.verdict.Cause}
 }
 
 type readBoundaryKey struct{}

@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
+
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 const MaxFiles = 64
@@ -109,6 +112,9 @@ func captureFrom(ctx context.Context, repository, base string, paths []string, k
 		canonical, err := literalPath(root, path)
 		if err != nil {
 			return Snapshot{}, err
+		}
+		if err := tools.CheckProjectRead(ctx, "review", "review_publish", filepath.Join(root, filepath.FromSlash(canonical))); err != nil {
+			return out, err
 		}
 		key := pathIdentity(canonical)
 		if seen[key] {

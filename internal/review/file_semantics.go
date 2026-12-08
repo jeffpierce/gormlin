@@ -34,7 +34,7 @@ func gitBool(ctx context.Context, root, name string) (bool, error) {
 	return value == "true", nil
 }
 func readWorkingImage(ctx context.Context, root, path string, config FileSemantics) (FileImage, error) {
-	image, err := workingImage(root, path)
+	image, err := workingImageContext(ctx, root, path)
 	if err != nil || !image.Exists {
 		return image, err
 	}
