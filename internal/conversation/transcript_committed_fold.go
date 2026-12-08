@@ -172,3 +172,14 @@ func (s *transcriptFileState) committedOf(conversationID string) *committedFold 
 	}
 	return s.committed
 }
+
+// keptCommitted is projectCommitted(conversationID, state.ordered) taken from
+// the state's kept fold: only the lines appended since the last read are
+// folded, not the whole transcript again. A child-result archive check spent
+// 681 ms refolding the main chat (468 MB) under its lock at 10:41 PT on
+// 2026-12-08 (gormlin_bugs:654). The caller holds the conversation's state
+// lock and only reads the projection.
+func keptCommitted(state *transcriptFileState, conversationID string) (committedTranscript, error) {
+	fold := state.committedOf(conversationID)
+	return fold.p, fold.err
+}

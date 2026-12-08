@@ -92,7 +92,7 @@ func (f *TranscriptFiles) committedInboxItem(ctx context.Context, conversationID
 	if err != nil {
 		return seam.InboxItem{}, false, err
 	}
-	projection, err := projectCommitted(conversationID, state.ordered)
+	projection, err := keptCommitted(state, conversationID)
 	if err != nil {
 		return seam.InboxItem{}, false, err
 	}
@@ -129,7 +129,7 @@ func (f *TranscriptFiles) committedInboxMessageID(ctx context.Context, conversat
 	if err != nil {
 		return "", false, err
 	}
-	projection, err := projectCommitted(conversationID, state.ordered)
+	projection, err := keptCommitted(state, conversationID)
 	if err != nil {
 		return "", false, err
 	}
