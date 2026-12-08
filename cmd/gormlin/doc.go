@@ -1,5 +1,5 @@
 // Command gormlin is the packaged host binary. Its FIRST
-// statement is the CEF subprocess gate (cefgate.go RunCEFGateOrExit):
+// statement is the CEF subprocess gate (cefgate.go runCEFProcessGate):
 // CEF renderer/gpu/utility children re-execute this same exe and exit inside
 // the gate before anything else runs; a missing dist/cef engine is a typed
 // ERR-BROWSER-ENGINE-MISSING receipt: the headless modes (--no-window,

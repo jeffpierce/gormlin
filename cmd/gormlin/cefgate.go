@@ -1,4 +1,4 @@
-// RunCEFGateOrExit MUST be the first statement in main. Nothing — no flag
+// runCEFProcessGate MUST be the first statement in main. Nothing — no flag
 // parsing, configuration, homes, shell, logging setup, or signal context — may
 // run before it. CEF renderer, GPU, and utility subprocesses re-execute this
 // same gormlin.exe, so CEF must see the original argv before the host consumes
@@ -76,7 +76,7 @@ func (e *ErrBrowserEngineMissing) Unwrap() error {
 	return e.Cause
 }
 
-// RunCEFGateOrExit performs the process gate before normal application boot.
+// runCEFProcessGate performs the process gate before normal application boot.
 // The packaged default is platform-specific. A non-empty GORMLIN_CEF_DIR
 // explicitly overrides that default. A missing or unusable CEF library is
 // reported to boot: headless work may proceed, while a windowed launch fails
@@ -86,24 +86,24 @@ func (e *ErrBrowserEngineMissing) Unwrap() error {
 // exit code after CEF has handled renderer/gpu/utility process startup. The
 // latter path exits immediately: no application initialization may run in a
 // CEF child.
-func RunCEFGateOrExit() (Gate, error) {
+func runCEFProcessGate() (Gate, error, *int) {
 	lockCEFMainThread()
 	if handled, code := computerUseWorkerMain(os.Args[1:], os.Stdout, os.Stderr); handled {
-		os.Exit(code)
+		return Gate{}, nil, &code
 	}
 	if handled, code := computerUsePermissionsMain(os.Args[1:], os.Stdout); handled {
-		os.Exit(code)
+		return Gate{}, nil, &code
 	}
 	// Explicit capture-only process mode: no CEF/config/homes/shell startup.
 	// All normal host and CEF child arguments continue through the usual gate.
 	if handled, code := capture.WorkerMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {
-		os.Exit(code)
+		return Gate{}, nil, &code
 	}
 	if handled, code := nativeui.WorkerMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {
-		os.Exit(code)
+		return Gate{}, nil, &code
 	}
 	if handled, code := jobguard.WorkerMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {
-		os.Exit(code)
+		return Gate{}, nil, &code
 	}
 	// Classify before any preflight: a CEF child must never fall through into
 	// ordinary startup, whichever step fails (cefchild.go).
@@ -111,9 +111,9 @@ func RunCEFGateOrExit() (Gate, error) {
 	releaseDir, err := cefReleaseDir()
 	if err != nil {
 		if child {
-			exitFailedCEFChild("release_dir", err)
+			return Gate{}, nil, exitFailedCEFChild("release_dir", err)
 		}
-		return Gate{}, err
+		return Gate{}, err, nil
 	}
 
 	libcefPath := cefLibraryPath(releaseDir)
@@ -123,9 +123,10 @@ func RunCEFGateOrExit() (Gate, error) {
 	}
 	if err != nil {
 		if child {
-			exitFailedCEFChild("engine_preflight", err)
+			return Gate{}, nil, exitFailedCEFChild("engine_preflight", err)
 		}
-		return missingEngineGate(releaseDir, libcefPath, err)
+		gate, gateErr := missingEngineGate(releaseDir, libcefPath, err)
+		return gate, gateErr, nil
 	}
 
 	// JOIN: the landed cef.Bootstrap
@@ -136,13 +137,13 @@ func RunCEFGateOrExit() (Gate, error) {
 	// (--no-window, --dump-transcript) still run.
 	rc, bootErr := bootstrapCEF(releaseDir)
 	if rc >= 0 {
-		os.Exit(rc)
+		return Gate{}, nil, &rc
 	}
 	if child {
 		if bootErr == nil {
 			bootErr = fmt.Errorf("cef bootstrap returned %d (browser process) for a process classified as a CEF child", rc)
 		}
-		exitFailedCEFChild("bootstrap", bootErr)
+		return Gate{}, nil, exitFailedCEFChild("bootstrap", bootErr)
 	}
 	if bootErr != nil {
 		gate := Gate{ReleaseDir: releaseDir, EngineMissing: true, Reason: bootErr.Error()}
@@ -151,12 +152,12 @@ func RunCEFGateOrExit() (Gate, error) {
 			ReleaseDir: releaseDir,
 			Reason:     bootErr.Error(),
 			Cause:      bootErr,
-		}
+		}, nil
 	}
 	if rc != -1 {
-		return Gate{}, fmt.Errorf("cef gate: Bootstrap(%q) returned unexpected code %d", releaseDir, rc)
+		return Gate{}, fmt.Errorf("cef gate: Bootstrap(%q) returned unexpected code %d", releaseDir, rc), nil
 	}
-	return Gate{ReleaseDir: releaseDir}, nil
+	return Gate{ReleaseDir: releaseDir}, nil, nil
 }
 
 func missingEngineGate(releaseDir, libcefPath string, cause error) (Gate, error) {

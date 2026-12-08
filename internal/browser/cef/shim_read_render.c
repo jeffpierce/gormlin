@@ -1,6 +1,9 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#ifdef _WIN32
+#include "shim_child_process_windows.h"
+#endif
 #include "shim_read_render_private.h"
 
 #include <stdio.h>
@@ -243,6 +246,11 @@ static void release_context_args(cef_browser_t* browser, cef_frame_t* frame,
 
 static void CEF_CALLBACK render_context_created(cef_render_process_handler_t* self,
     cef_browser_t* browser, cef_frame_t* frame, cef_v8context_t* context) {
+#ifdef _WIN32
+  static volatile LONG witnessed_context;
+  if (InterlockedExchange(&witnessed_context, 1) == 0)
+    shim_windows_sandbox_phase("renderer_first_context_created");
+#endif
   render_context_created_impl(self, browser, frame, context);
   release_context_args(browser, frame, context);
 }
@@ -269,6 +277,13 @@ int render_get_actual(cef_browser_t* browser, cef_frame_t* frame,
          (*context)->is_valid(*context);
 }
 
+#ifdef _WIN32
+static void CEF_CALLBACK render_web_kit_initialized(cef_render_process_handler_t* self) {
+  (void)self;
+  shim_windows_sandbox_phase("renderer_web_kit_initialized");
+}
+#endif
+
 static cef_render_process_handler_t* g_render_handler;
 
 void shim_read_render_init(void) {
@@ -276,6 +291,9 @@ void shim_read_render_init(void) {
   g_render_handler = (cef_render_process_handler_t*)shim_rc_new(
       sizeof(*g_render_handler));
   if (g_render_handler == NULL) return;
+#ifdef _WIN32
+  g_render_handler->on_web_kit_initialized = render_web_kit_initialized;
+#endif
   g_render_handler->on_context_created = render_context_created;
   g_render_handler->on_context_released = render_context_released;
   g_render_handler->on_process_message_received = shim_read_render_message;

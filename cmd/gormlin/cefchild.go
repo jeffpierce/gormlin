@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -22,15 +23,16 @@ import (
 // the helper's own CEF_SANDBOX lines (shim_core_darwin.c init_helper_sandbox),
 // and the exit status is cef.HelperExitBootstrapFailed, which the host's
 // cef.renderer.terminated receipt names as exit_cause=helper_bootstrap_failed.
-func exitFailedCEFChild(stage string, err error) {
+func exitFailedCEFChild(stage string, err error) *int {
+	code, cause := cefChildFailure(err)
 	detail := "unknown"
 	if err != nil {
 		detail = strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error())
 	}
-	line := fmt.Sprintf("CEF_SANDBOX|child|outcome=refused|cause=child_bootstrap_failed|stage=%s|pid=%d|error=%s\n",
-		stage, os.Getpid(), detail)
+	line := fmt.Sprintf("CEF_SANDBOX|child|outcome=refused|cause=%s|stage=%s|pid=%d|error=%s\n",
+		cause, stage, os.Getpid(), detail)
 	fmt.Fprint(os.Stderr, line)
-	if path := cefChildLogFile(os.Args[1:]); path != "" {
+	if path := cefChildLogFile(os.Args[1:]); path != "" && !decimalHandle(path) {
 		file, openErr := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 		if openErr != nil {
 			fmt.Fprintf(os.Stderr, "CEF_SANDBOX|child|log_unavailable|path=%s|error=%v\n", path, openErr)
@@ -41,7 +43,27 @@ func exitFailedCEFChild(stage string, err error) {
 			_ = file.Close()
 		}
 	}
-	os.Exit(cef.HelperExitBootstrapFailed)
+	return &code
+}
+
+// A numeric Windows logging switch can name an inherited handle, not a path.
+func decimalHandle(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, c := range value {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func cefChildFailure(err error) (int, string) {
+	if errors.Is(err, cef.ErrSandboxHandoffRefused) {
+		return cef.HelperExitSandboxRefused, "child_sandbox_refused"
+	}
+	return cef.HelperExitBootstrapFailed, "child_bootstrap_failed"
 }
 
 // cefChildLogFile returns the engine's --log-file value, or "".
