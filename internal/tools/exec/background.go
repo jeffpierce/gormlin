@@ -114,7 +114,7 @@ func handlerWithTool(policy tools.Policy, tool *Tool, service seam.CommandJobs, 
 		if err != nil {
 			return tools.ToolResult{}, err
 		}
-		retained := retainOutputStreams(ctx, retainer, result.rawStdout, result.rawStderr, false, false)
+		retained := retainOutputStreams(ctx, retainer, result.rawStdout, result.rawStderr, false, false, false)
 		result.StdoutOriginalResult, result.StderrOriginalResult = retained.Stdout, retained.Stderr
 		result.OutputReadAction, result.OutputRetentionNotice = retained.ReadAction, retained.Notice
 		encoded, err := tools.JSONResult(result)

@@ -58,7 +58,7 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 	// it (newToolLoad), predicted from who sent the latest turn.
 	producer := estimateProducerKind(canonical)
 	initiallyLoaded := ""
-	if set := toolload.New(defs, initialToolLoads(producer)...); set != nil {
+	if set := toolload.New(defs, initialToolLoads(producer, defs)...); set != nil {
 		control := &seam.HostToolControl{Definitions: defs, Deferral: set.Deferral()}
 		defs, _ = control.Advertised(false)
 		initiallyLoaded = strings.Join(set.InitiallyLoaded(), ",")

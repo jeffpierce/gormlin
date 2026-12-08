@@ -3,6 +3,7 @@ package joboutput
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -23,10 +24,32 @@ func TestOfferCoalescesTinyWritesBeforeByteBound(t *testing.T) {
 	}
 }
 
-func TestOfferKeepsByteBoundAndRecordsOverflow(t *testing.T) {
-	capture := &capture{wake: make(chan struct{}, 1), lossReasons: map[string]bool{}}
+// A full queue is back-pressure. Only a worker that takes nothing for the
+// stall bound turns waiting into loss, and then each later Offer drops at
+// once (no second wait) until the worker takes a chunk again.
+func TestOfferDropsOnlyWhenPublisherStallsAndRecordsWhy(t *testing.T) {
+	capture := &capture{wake: make(chan struct{}, 1), lossReasons: map[string]bool{}, stallBound: 50 * time.Millisecond}
+	began := time.Now()
 	capture.Offer(seam.JobStdout, make([]byte, seam.JobOutputQueueBytes+1))
-	if capture.queueBytes > seam.JobOutputQueueBytes || capture.droppedBytes != 1 || !capture.lossReasons[lossQueue] {
-		t.Fatalf("queue bound/loss receipt mismatch: queued=%d dropped=%d reasons=%v", capture.queueBytes, capture.droppedBytes, capture.lossReasons)
+	if waited := time.Since(began); waited < 50*time.Millisecond {
+		t.Fatalf("Offer dropped after %s, before the stall bound", waited)
+	}
+	if capture.queueBytes != seam.JobOutputQueueBytes || capture.droppedBytes != 1 || !capture.lossReasons[lossStalled] || !capture.stalled {
+		t.Fatalf("stall receipt mismatch: queued=%d dropped=%d reasons=%v stalled=%v", capture.queueBytes, capture.droppedBytes, capture.lossReasons, capture.stalled)
+	}
+	began = time.Now()
+	capture.Offer(seam.JobStderr, []byte("x"))
+	if waited := time.Since(began); waited > 25*time.Millisecond || capture.droppedBytes != 2 {
+		t.Fatalf("a declared stall waited %s again or kept the byte (dropped=%d)", waited, capture.droppedBytes)
+	}
+	capture.mu.Lock()
+	taken := capture.queue[0]
+	capture.queue = capture.queue[1:]
+	capture.queueBytes -= len(taken.data)
+	capture.tookChunkLocked()
+	capture.mu.Unlock()
+	capture.Offer(seam.JobStdout, []byte("y"))
+	if capture.stalled || capture.droppedBytes != 2 || capture.observedThrough != int64(seam.JobOutputQueueBytes)+3 {
+		t.Fatalf("progress did not end the stall: stalled=%v dropped=%d observed=%d", capture.stalled, capture.droppedBytes, capture.observedThrough)
 	}
 }

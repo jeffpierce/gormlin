@@ -34,3 +34,23 @@ func TestJobsTaskWorkerStartsWithDAGToolAndOrdinaryChatDoesNot(t *testing.T) {
 		t.Fatalf("per-turn tool receipt did not preserve initial dag load: %+v", turn)
 	}
 }
+
+// A foreground exec result names jobs action=output as the way to the output
+// it leaves out, so jobs is advertised from the first request wherever exec
+// is admitted, with its reason in the turn receipt; without exec it stays
+// deferred.
+func TestExecOperationStartsWithJobsLoaded(t *testing.T) {
+	a := &Authority{log: slog.Default()}
+	withExec := []seam.ToolDefinition{{Name: "fs"}, {Name: "exec"}, {Name: "jobs"}, {Name: "mcp"}}
+	set := a.newToolLoad(&opState{}, withExec, nil)
+	if set == nil || set.IsDeferred("jobs") || set.InitialLoadReasons()["jobs"] != "exec_output_route" {
+		t.Fatalf("exec operation deferred jobs (reasons %v)", set.InitialLoadReasons())
+	}
+	if !set.IsDeferred("mcp") {
+		t.Fatal("mcp was loaded too")
+	}
+	withoutExec := []seam.ToolDefinition{{Name: "fs"}, {Name: "jobs"}, {Name: "mcp"}}
+	if set := a.newToolLoad(&opState{}, withoutExec, nil); set == nil || !set.IsDeferred("jobs") {
+		t.Fatal("jobs was loaded without exec")
+	}
+}
