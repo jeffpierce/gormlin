@@ -24,6 +24,8 @@ type rawObserver struct {
 	invalidated  bool
 	authStatus   int
 	authObserved time.Time
+	// authRefusals counts the 401 and 403 answers observed (authentication.go).
+	authRefusals uint64
 	// orders keeps the written field order of question frames (elicit_order.go).
 	orders    map[string][]string
 	orderKeys []string

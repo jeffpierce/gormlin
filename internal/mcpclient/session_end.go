@@ -59,8 +59,9 @@ func (m *Manager) sessionEnded(entry *serverEntry, session *runtimeSession, wait
 		cause = "process_exited"
 	}
 	// The SDK fails its connection when a request is answered 401 or 403, so a
-	// session whose last authentication evidence is that refusal ended because
-	// of it. The refusal stays the server's state: a call's own auth mark
+	// session whose authentication evidence is still that refusal ended because
+	// of it. Answers to requests already in flight at the refusal do not undo
+	// it (authentication.go observeHTTP). The refusal stays the server's state: a call's own auth mark
 	// that comes after this finds no session to update.
 	state, shown := "failed", cause
 	if session.observer != nil && session.observer.authenticationRefused() {

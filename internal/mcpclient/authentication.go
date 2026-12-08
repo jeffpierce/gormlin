@@ -20,7 +20,18 @@ func observeAuthentication(ctx context.Context) (context.Context, *authenticatio
 	return context.WithValue(ctx, authenticationKey{}, observation), observation
 }
 
-func (o *rawObserver) observeHTTP(ctx context.Context, method string, status int) {
+// refusalsSeen is how many authentication refusals this session's transport
+// has observed. A request takes it as it is sent, so its answer can tell
+// whether it was sent before or after the latest refusal.
+func (o *rawObserver) refusalsSeen() uint64 {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.authRefusals
+}
+
+// observeHTTP records an answer's authentication evidence. sentAfter is what
+// refusalsSeen returned when the request was sent.
+func (o *rawObserver) observeHTTP(ctx context.Context, method string, status int, sentAfter uint64) {
 	if observation, ok := ctx.Value(authenticationKey{}).(*authenticationObservation); ok {
 		observation.status.Store(int64(status))
 	}
@@ -34,6 +45,20 @@ func (o *rawObserver) observeHTTP(ctx context.Context, method string, status int
 	}
 	o.mu.Lock()
 	previous := o.authStatus
+	// A success only shows authentication recovering when its request was sent
+	// after the latest refusal. A request already in flight when the server
+	// refused one was authenticated before the refusal, and its answer can land
+	// after it: the SDK cleans a failed connection up before it cancels the
+	// requests still outstanding (go-sdk v1.8.0 mcp/streamable.go Close). Such
+	// an answer would otherwise turn the refusal that ended the session back
+	// into a connected server just before it ends.
+	if !authenticationRejected(status) && authenticationRejected(previous) && sentAfter != o.authRefusals {
+		o.mu.Unlock()
+		return
+	}
+	if authenticationRejected(status) {
+		o.authRefusals++
+	}
 	o.authStatus, o.authObserved = status, time.Now().UTC()
 	o.mu.Unlock()
 	if o.log != nil && authenticationRejected(previous) != authenticationRejected(status) {
@@ -48,8 +73,8 @@ func (o *rawObserver) observeHTTP(ctx context.Context, method string, status int
 	}
 }
 
-// authenticationRefused reports whether the last authentication evidence this
-// session's transport saw was a 401 or 403.
+// authenticationRefused reports whether this session's authentication evidence
+// is a 401 or 403 that no request sent after it has answered with success.
 func (o *rawObserver) authenticationRefused() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
