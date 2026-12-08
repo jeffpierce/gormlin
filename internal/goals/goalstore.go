@@ -156,6 +156,7 @@ func (s *Store) save(g *goal) error {
 		"history_bytes_appended", out.appended, "history_bytes", out.historyBytes, "usage_attempts_flushed", n, "trigger", trigger,
 		"elapsed_ms", time.Since(started).Milliseconds())
 	s.noteSlow("save", id, out.fileBytes+int(out.historyBytes), time.Since(started))
+	s.releaseChildConversations(g)
 	return nil
 }
 

@@ -43,6 +43,9 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 			a.settleChildResults(ctx, store, coord.ConversationID, len(items))
 			continue
 		}
+		if a.holdGoalChildInbox(ctx, coord, items) {
+			return
+		}
 		ids := inboxIDs(items)
 		if items[0].Send == nil {
 			failure := seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "The saved input has no dispatch context.", UnderlyingCause: seam.UnderlyingCause{Source: "message.inbox", Type: "inbox_send_context_missing"}}

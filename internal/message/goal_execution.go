@@ -99,6 +99,9 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 			"cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
 		return
 	}
+	if !reply.Selected && len(reply.UnallocatedGoalIDs) > 0 {
+		job.op.goalUnallocated, job.op.goalUnallocatedReason = append([]seam.OpaqueID(nil), reply.UnallocatedGoalIDs...), reply.Reason
+	}
 	if reply.Selected {
 		snapshot := reply.Snapshot
 		job.op.goalExecution = &snapshot

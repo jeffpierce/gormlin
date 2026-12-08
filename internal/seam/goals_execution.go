@@ -77,4 +77,9 @@ type GoalExecutionCaptureReply struct {
 	Selected bool                  `json:"selected"`
 	Reason   string                `json:"reason,omitempty"`
 	Snapshot GoalExecutionSnapshot `json:"snapshot,omitempty"`
+	// UnallocatedGoalIDs names the goals whose work this operation is, when
+	// its usage cannot be given to one of them (Selected is false). Each such
+	// goal records the operation's attempts as unallocated, so its accounting
+	// reads partial instead of complete.
+	UnallocatedGoalIDs []OpaqueID `json:"unallocated_goal_ids,omitempty"`
 }

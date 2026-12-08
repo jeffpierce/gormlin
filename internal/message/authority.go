@@ -103,6 +103,8 @@ type Authority struct {
 	steersNow                map[seam.OpaqueID]seam.LiveControlCommand
 	goalContinuations        seam.GoalContinuationAuthority
 	goalUsage                seam.GoalUsageMembershipWriter
+	goalChildHolds           seam.GoalChildConversationHolds
+	goalHeldShown            map[seam.OpaqueID]seam.OpaqueID // conversation → shown hold notice event
 	goals                    seam.GoalAuthority
 	onGoalTerminal           func(context.Context, seam.GoalExecutionSnapshot, seam.SendCommand, seam.BindingCoordinate, seam.WorkBindingIntent, *seam.RouteModelCoordinate, seam.Outcome, *seam.TypedError, bool, seam.OpaqueID) error
 	recoveryReservations     map[seam.OpaqueID]bool
@@ -218,6 +220,7 @@ func New(cfg Config) *Authority {
 		inFlight:        make(map[seam.OpaqueID]*opState),
 		counts:          make(map[seam.Outcome]int),
 	}
+	a.watchGoalChildHolds()
 	a.workerWG.Add(1)
 	go a.dispatchLoop()
 	return a

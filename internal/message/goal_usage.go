@@ -18,7 +18,11 @@ import (
 // gormlin:199).
 func (a *Authority) attributeGoalUsage(ctx context.Context, job *dispatchJob, attempt seam.OpaqueID) {
 	goal := job.op.goalExecution
-	if goal == nil || a.goalUsage == nil {
+	if goal == nil {
+		a.recordUnallocatedGoalUsage(ctx, job, attempt)
+		return
+	}
+	if a.goalUsage == nil {
 		return
 	}
 	err := a.goalUsage.AttributeUsageAttempt(ctx, goal.GoalID, goal.GoalRevision, attempt, goal.WorkRole)
@@ -29,4 +33,30 @@ func (a *Authority) attributeGoalUsage(ctx context.Context, job *dispatchJob, at
 		"effect", "the request is sent; this attempt's usage is not counted against the goal", "decision_point", "goal_usage_membership",
 		"goal_id", goal.GoalID, "goal_revision", goal.GoalRevision, "attempt_id", attempt, "work_role", goal.WorkRole,
 		"cause_type", typedCauseType(err), "cause", err.Error())
+}
+
+// recordUnallocatedGoalUsage tells each goal this operation's work belongs to,
+// when its usage cannot be given to one of them, that the attempt is
+// unallocated, so the goal's accounting reads partial and never complete.
+func (a *Authority) recordUnallocatedGoalUsage(ctx context.Context, job *dispatchJob, attempt seam.OpaqueID) {
+	if len(job.op.goalUnallocated) == 0 {
+		return
+	}
+	log := a.logWith(job.op.operationID, job.op.traceID)
+	writer, ok := a.goalUsage.(seam.GoalUsageUnallocatedWriter)
+	if !ok {
+		log.Warn("message: goal usage unallocated not recorded", "receipt", true, "decision_point", "goal_usage_membership",
+			"goal_ids", job.op.goalUnallocated, "attempt_id", attempt, "reason", job.op.goalUnallocatedReason,
+			"cause", "goal usage writer cannot record unallocated attempts",
+			"effect", "the request is sent; the goals' accounting does not show this attempt as unallocated")
+		return
+	}
+	for _, goalID := range job.op.goalUnallocated {
+		if err := writer.RecordUnallocatedUsageAttempt(ctx, goalID, attempt, job.op.goalUnallocatedReason); err != nil {
+			log.Warn("message: goal usage unallocated not recorded", "receipt", true, "decision_point", "goal_usage_membership",
+				"goal_id", goalID, "attempt_id", attempt, "reason", job.op.goalUnallocatedReason,
+				"cause_type", typedCauseType(err), "cause", err.Error(),
+				"effect", "the request is sent; this goal's accounting does not show this attempt as unallocated")
+		}
+	}
 }
