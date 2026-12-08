@@ -286,7 +286,7 @@ func (r *Runtime) RecordGoalCancellation(ctx context.Context, o seam.GoalCancell
 func (r *Runtime) HoldGoalChildConversation(ctx context.Context, conversation seam.OpaqueID) (seam.OpaqueID, seam.GoalState, bool, error) {
 	return r.store.HoldGoalChildConversation(ctx, conversation)
 }
-func (r *Runtime) OnGoalChildConversationsReleased(release func(seam.OpaqueID, []seam.OpaqueID)) {
+func (r *Runtime) OnGoalChildConversationsReleased(release func(seam.GoalChildRelease)) {
 	r.store.OnGoalChildConversationsReleased(release)
 }
 func (r *Runtime) RecordUnallocatedUsageAttempt(ctx context.Context, goal, attempt seam.OpaqueID, reason string) error {

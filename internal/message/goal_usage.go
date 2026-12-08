@@ -13,9 +13,10 @@ import (
 // on its remaining requests. A new operation is captured only under an active
 // goal, so it is not goal-bound after completion.
 //
-// A failed write is attribution only: it is logged with the store's cause and
-// the request is sent anyway, not counted against the goal (gormlin:189 #7,
-// gormlin:199).
+// A failed write is attribution only: the request is sent anyway, not counted
+// against the goal (gormlin:189 #7, gormlin:199). The attempt is then marked
+// unallocated on the goal, so its accounting reads partial and never
+// complete while a request it should count is missing.
 func (a *Authority) attributeGoalUsage(ctx context.Context, job *dispatchJob, attempt seam.OpaqueID) {
 	goal := job.op.goalExecution
 	if goal == nil {
@@ -29,8 +30,18 @@ func (a *Authority) attributeGoalUsage(ctx context.Context, job *dispatchJob, at
 	if err == nil {
 		return
 	}
+	marked, markErr := "unallocated", error(nil)
+	if writer, ok := a.goalUsage.(seam.GoalUsageUnallocatedWriter); !ok {
+		marked = "not_marked"
+	} else if markErr = writer.RecordUnallocatedUsageAttempt(ctx, goal.GoalID, attempt, "goal_usage_attribution_failed"); markErr != nil {
+		marked = "not_marked"
+	}
+	effect := "the request is sent; this attempt is not counted against the goal and its accounting reads partial"
+	if marked != "unallocated" {
+		effect = "the request is sent; this attempt is not counted against the goal and its accounting may still read complete"
+	}
 	a.logWith(job.op.operationID, job.op.traceID).Warn("message: goal usage attribution failed; sending anyway", "receipt", true,
-		"effect", "the request is sent; this attempt's usage is not counted against the goal", "decision_point", "goal_usage_membership",
+		"effect", effect, "decision_point", "goal_usage_membership", "accounting_marker", marked, "marker_cause", markErr,
 		"goal_id", goal.GoalID, "goal_revision", goal.GoalRevision, "attempt_id", attempt, "work_role", goal.WorkRole,
 		"cause_type", typedCauseType(err), "cause", err.Error())
 }

@@ -57,17 +57,37 @@ func (s *Store) armFlushLocked(goalID seam.OpaqueID) {
 	s.attr.timers[goalID] = time.AfterFunc(attributionFlushEvery, func() { s.flushGoalAttribution(goalID, "interval") })
 }
 
-// overlay lays the goal's staged memberships over the body just read, so every reader sees them. A row already
-// in the body (written by a save that has not yet settled) is not added twice.
+// stageUnallocated keeps an unallocated attempt whose write failed, in memory, and arms the flush timer, so
+// the goal's accounting reads partial at once and the row is written with the goal's next save or the flush.
+func (s *Store) stageUnallocated(goalID seam.OpaqueID, rec unallocatedRecord) {
+	s.attr.mu.Lock()
+	defer s.attr.mu.Unlock()
+	if s.attr.unalloc == nil {
+		s.attr.unalloc = map[seam.OpaqueID][]unallocatedRecord{}
+	}
+	for _, u := range s.attr.unalloc[goalID] {
+		if u.AttemptID == rec.AttemptID {
+			return
+		}
+	}
+	s.attr.unalloc[goalID] = append(s.attr.unalloc[goalID], rec)
+	s.armFlushLocked(goalID)
+}
+
+// overlay lays the goal's staged memberships and unallocated attempts over the body just read, so every reader
+// sees them. A row already in the body (written by a save that has not yet settled) is not added twice.
 func (s *Store) overlay(g *goal) {
 	s.attr.mu.Lock()
 	staged := s.attr.pending[g.id()]
+	unalloc := append([]unallocatedRecord(nil), s.attr.unalloc[g.id()]...)
 	if len(staged) == 0 {
 		s.attr.mu.Unlock()
+		overlayUnallocated(g, unalloc)
 		return
 	}
 	staged = append([]membershipRecord(nil), staged...)
 	s.attr.mu.Unlock()
+	overlayUnallocated(g, unalloc)
 	have := make(map[seam.OpaqueID]struct{}, len(g.body.Memberships))
 	for _, m := range g.body.Memberships {
 		have[m.AttemptID] = struct{}{}
@@ -79,6 +99,48 @@ func (s *Store) overlay(g *goal) {
 	}
 }
 
+func overlayUnallocated(g *goal, staged []unallocatedRecord) {
+	if len(staged) == 0 {
+		return
+	}
+	have := make(map[seam.OpaqueID]struct{}, len(g.body.Unallocated))
+	for _, u := range g.body.Unallocated {
+		have[u.AttemptID] = struct{}{}
+	}
+	for _, u := range staged {
+		if _, ok := have[u.AttemptID]; !ok {
+			g.body.Unallocated = append(g.body.Unallocated, u)
+		}
+	}
+}
+
+// settleStagedUnallocated drops the goal's staged unallocated attempts that the saved body now holds and
+// reports how many it dropped. The flush timer is settleStaged's to stop or keep.
+func (s *Store) settleStagedUnallocated(goalID seam.OpaqueID, saved []unallocatedRecord) int {
+	s.attr.mu.Lock()
+	defer s.attr.mu.Unlock()
+	staged := s.attr.unalloc[goalID]
+	if len(staged) == 0 {
+		return 0
+	}
+	have := make(map[seam.OpaqueID]struct{}, len(saved))
+	for _, u := range saved {
+		have[u.AttemptID] = struct{}{}
+	}
+	rest := staged[:0:0]
+	for _, u := range staged {
+		if _, ok := have[u.AttemptID]; !ok {
+			rest = append(rest, u)
+		}
+	}
+	if len(rest) == 0 {
+		delete(s.attr.unalloc, goalID)
+	} else {
+		s.attr.unalloc[goalID] = rest
+	}
+	return len(staged) - len(rest)
+}
+
 // settleStaged drops the goal's staged rows that the saved body now holds and reports how many it dropped. When
 // rows remain (staged during the save) the timer is kept or re-armed; when none do it is stopped.
 func (s *Store) settleStaged(goalID seam.OpaqueID, saved []membershipRecord) int {
@@ -86,6 +148,7 @@ func (s *Store) settleStaged(goalID seam.OpaqueID, saved []membershipRecord) int
 	defer s.attr.mu.Unlock()
 	staged := s.attr.pending[goalID]
 	if len(staged) == 0 {
+		s.stopFlushIfSettledLocked(goalID)
 		return 0
 	}
 	have := make(map[seam.OpaqueID]struct{}, len(saved))
@@ -101,10 +164,7 @@ func (s *Store) settleStaged(goalID seam.OpaqueID, saved []membershipRecord) int
 	done := len(staged) - len(rest)
 	if len(rest) == 0 {
 		delete(s.attr.pending, goalID)
-		if t := s.attr.timers[goalID]; t != nil {
-			t.Stop()
-			delete(s.attr.timers, goalID)
-		}
+		s.stopFlushIfSettledLocked(goalID)
 	} else {
 		s.attr.pending[goalID] = rest
 		s.armFlushLocked(goalID)
@@ -112,11 +172,28 @@ func (s *Store) settleStaged(goalID seam.OpaqueID, saved []membershipRecord) int
 	return done
 }
 
+// stopFlushIfSettledLocked stops the goal's flush timer once nothing staged is left, and keeps it while
+// unallocated attempts still wait for their write. The caller holds attr.mu.
+func (s *Store) stopFlushIfSettledLocked(goalID seam.OpaqueID) {
+	if len(s.attr.pending[goalID]) > 0 {
+		return
+	}
+	if len(s.attr.unalloc[goalID]) > 0 {
+		s.armFlushLocked(goalID)
+		return
+	}
+	if t := s.attr.timers[goalID]; t != nil {
+		t.Stop()
+		delete(s.attr.timers, goalID)
+	}
+}
+
 func (s *Store) dropStaged(goalID seam.OpaqueID) int {
 	s.attr.mu.Lock()
 	defer s.attr.mu.Unlock()
-	n := len(s.attr.pending[goalID])
+	n := len(s.attr.pending[goalID]) + len(s.attr.unalloc[goalID])
 	delete(s.attr.pending, goalID)
+	delete(s.attr.unalloc, goalID)
 	if t := s.attr.timers[goalID]; t != nil {
 		t.Stop()
 		delete(s.attr.timers, goalID)
@@ -133,7 +210,7 @@ func (s *Store) flushGoalAttribution(goalID seam.OpaqueID, trigger string) error
 		t.Stop()
 		delete(s.attr.timers, goalID)
 	}
-	n := len(s.attr.pending[goalID])
+	n := len(s.attr.pending[goalID]) + len(s.attr.unalloc[goalID])
 	s.attr.mu.Unlock()
 	if n == 0 {
 		return nil
@@ -168,9 +245,14 @@ func (s *Store) FlushAttribution(trigger string) error {
 		return nil
 	}
 	s.attr.mu.Lock()
-	ids := make([]seam.OpaqueID, 0, len(s.attr.pending))
+	ids := make([]seam.OpaqueID, 0, len(s.attr.pending)+len(s.attr.unalloc))
 	for id := range s.attr.pending {
 		ids = append(ids, id)
+	}
+	for id := range s.attr.unalloc {
+		if _, staged := s.attr.pending[id]; !staged {
+			ids = append(ids, id)
+		}
 	}
 	s.attr.mu.Unlock()
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })

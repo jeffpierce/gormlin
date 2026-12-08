@@ -104,7 +104,8 @@ type Authority struct {
 	goalContinuations        seam.GoalContinuationAuthority
 	goalUsage                seam.GoalUsageMembershipWriter
 	goalChildHolds           seam.GoalChildConversationHolds
-	goalHeldShown            map[seam.OpaqueID]seam.OpaqueID // conversation → shown hold notice event
+	goalHeldShown            map[seam.OpaqueID]seam.OpaqueID         // conversation → shown hold notice event
+	goalReleased             map[seam.OpaqueID]seam.GoalChildRelease // conversation → ended goal that let its held work go, not yet shown
 	goals                    seam.GoalAuthority
 	onGoalTerminal           func(context.Context, seam.GoalExecutionSnapshot, seam.SendCommand, seam.BindingCoordinate, seam.WorkBindingIntent, *seam.RouteModelCoordinate, seam.Outcome, *seam.TypedError, bool, seam.OpaqueID) error
 	recoveryReservations     map[seam.OpaqueID]bool

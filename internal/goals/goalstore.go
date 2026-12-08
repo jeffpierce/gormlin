@@ -11,6 +11,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// saveFault, set only by tests, fails a goal's save before anything is written.
+var saveFault func(goalID seam.OpaqueID) error
+
 func (s *Store) jobs() (*jobfiles.Store, error) {
 	if s == nil || s.homes == nil {
 		return nil, fmt.Errorf("goals: authority unavailable")
@@ -119,6 +122,11 @@ func (s *Store) decode(job jobfiles.Job, keep bool) (*goal, error) {
 // is replaced, unless nothing changed (history_save.go). The caller holds the goal's lock (lockGoal), so no
 // other writer of this goal runs at once. Its cost is the size of the change, not of the goal's history.
 func (s *Store) save(g *goal) error {
+	if saveFault != nil {
+		if err := saveFault(g.id()); err != nil {
+			return err
+		}
+	}
 	started := time.Now()
 	jobs, err := s.jobs()
 	if err != nil {
@@ -136,6 +144,7 @@ func (s *Store) save(g *goal) error {
 	id := g.id()
 	if out.skipped {
 		s.noteUnchangedSave(string(id))
+		s.settleStagedUnallocated(id, g.body.Unallocated)
 		s.settleStaged(id, g.body.Memberships)
 		return nil
 	}
@@ -147,6 +156,7 @@ func (s *Store) save(g *goal) error {
 	if trigger == "" {
 		trigger = "goal_write"
 	}
+	s.settleStagedUnallocated(id, g.body.Unallocated)
 	n := s.settleStaged(id, g.body.Memberships)
 	if n > 0 {
 		s.logEvent("goal usage attribution flushed", "goal_id", string(id), "attempts", n, "bytes", out.fileBytes, "history_bytes_appended", out.appended,
@@ -156,7 +166,7 @@ func (s *Store) save(g *goal) error {
 		"history_bytes_appended", out.appended, "history_bytes", out.historyBytes, "usage_attempts_flushed", n, "trigger", trigger,
 		"elapsed_ms", time.Since(started).Milliseconds())
 	s.noteSlow("save", id, out.fileBytes+int(out.historyBytes), time.Since(started))
-	s.releaseChildConversations(g)
+	s.releaseResumedChildConversations(g)
 	return nil
 }
 

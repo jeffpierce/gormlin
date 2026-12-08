@@ -188,9 +188,12 @@ func TestPausedGoalHoldsWokenChildTurns(t *testing.T) {
 	var mu sync.Mutex
 	released := map[seam.OpaqueID][]seam.OpaqueID{}
 	done := make(chan struct{}, 4)
-	f.r.OnGoalChildConversationsReleased(func(goal seam.OpaqueID, conversations []seam.OpaqueID) {
+	f.r.OnGoalChildConversationsReleased(func(release seam.GoalChildRelease) {
 		mu.Lock()
-		released[goal] = append(released[goal], conversations...)
+		if release.Ended || release.ReceiptID != "" || release.State != seam.GoalActive {
+			t.Errorf("resume released as %+v", release)
+		}
+		released[release.GoalID] = append(released[release.GoalID], release.Conversations...)
 		mu.Unlock()
 		done <- struct{}{}
 	})
@@ -255,6 +258,45 @@ func TestPausedGoalHoldsWokenChildTurns(t *testing.T) {
 	}
 	if got := seam.GoalChildHeldMessage(seam.GoalBudgetExhausted); got != "Held: the goal that started this is out of budget. It picks up when the goal has budget again." {
 		t.Fatalf("held message %q", got)
+	}
+}
+
+// Stopping a goal lets the woken work it held go as its own named step, with
+// the stop's receipt: the work runs outside the stopped goal's budget, and its
+// conversations are told why. Saving the goal stopped does not do it.
+func TestStoppedGoalReleasesHeldWorkAsItsOwnStep(t *testing.T) {
+	f := newWokenChildFixture(t, "1000000")
+	got := make(chan seam.GoalChildRelease, 4)
+	f.r.OnGoalChildConversationsReleased(func(release seam.GoalChildRelease) { got <- release })
+	f.apply("pause", seam.GoalPause)
+	if _, _, held, err := f.r.HoldGoalChildConversation(f.ctx, "child-conversation"); err != nil || !held {
+		t.Fatalf("paused goal did not hold its child: %v %v", held, err)
+	}
+	receipt, err := f.r.ApplyGoal(f.ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "stop", Action: seam.GoalStop,
+		GoalID: f.goal.GoalID, GoalRevision: f.view().Revision}, f.operator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var release seam.GoalChildRelease
+	select {
+	case release = <-got:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stopping the goal did not release its held conversations")
+	}
+	if !release.Ended || release.State != seam.GoalStopped || release.GoalID != f.goal.GoalID || release.ReceiptID == "" ||
+		release.ReceiptID != receipt.ReceiptID || fmt.Sprint(release.Conversations) != "[child-conversation]" {
+		t.Fatalf("stop released as %+v (stop receipt %s)", release, receipt.ReceiptID)
+	}
+	if want := "Released: the goal that started this was stopped. The waiting work runs now and does not count toward that goal."; seam.GoalChildReleasedMessage(seam.GoalStopped) != want {
+		t.Fatalf("released message %q", seam.GoalChildReleasedMessage(seam.GoalStopped))
+	}
+	if _, _, held, err := f.r.HoldGoalChildConversation(f.ctx, "child-conversation"); err != nil || held {
+		t.Fatalf("a stopped goal still holds its child: %v %v", held, err)
+	}
+	select {
+	case again := <-got:
+		t.Fatalf("released twice: %+v", again)
+	case <-time.After(200 * time.Millisecond):
 	}
 }
 

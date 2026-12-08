@@ -45,6 +45,9 @@ type SendCommand struct {
 	// InboxItems is host-owned context, claimed atomically with admission.
 	InboxItems []OpaqueID  `json:"-"`
 	InboxBatch []InboxItem `json:"-"`
+	// InboxScope is which of the conversation's pending items the batch is
+	// drawn from; the claim compares the batch against exactly those.
+	InboxScope InboxScope `json:"-"`
 	// Origin is supplied by trusted host ingress, never decoded from page JSON.
 	Origin *AcceptedOrigin `json:"-"`
 	// ExpectedCredentialReference is host-only provenance for a queued legacy

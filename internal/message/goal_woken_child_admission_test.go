@@ -1,8 +1,11 @@
 package message
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,7 +57,9 @@ func TestWokenChildTurnsAreTheParentGoalsUsage(t *testing.T) {
 // A paused or over-budget goal holds the turns woken in its subagents'
 // conversations: the woken items stay queued, the child conversation says why
 // in plain words, and nothing reaches the provider until the goal can run.
-// The person's own messages are not held.
+// The person's own message in that same conversation runs by itself; it
+// releases none of the held work, and review feedback the host queued in the
+// person's name is held like any other wake.
 func TestPausedGoalHoldsWokenChildTurns(t *testing.T) {
 	r := newGoalAdmissionRig(t, []seam.GoalBudget{{BudgetID: "tokens", Kind: seam.GoalBudgetTokens, Limit: "100000", Unit: "tokens"}})
 	lead := r.turn("goal-conversation", "lead")
@@ -65,22 +70,24 @@ func TestPausedGoalHoldsWokenChildTurns(t *testing.T) {
 	calls := r.adapter.callCount()
 
 	r.apply("pause", seam.GoalPause)
-	coord := r.queue("child-conversation", "helper", seam.InboxOriginAgent)
+	coord, _ := queueFrom(r, "child-conversation", "helper", seam.InboxOriginAgent, "")
 	r.a.startInboxTurn(coord)
 	r.noTurn("child-conversation")
-	r.queue("child-conversation", "helper", seam.InboxOriginJob)
+	queueFrom(r, "child-conversation", "helper", seam.InboxOriginJob, "")
+	r.a.startInboxTurn(coord)
+	r.noTurn("child-conversation")
+	// Review feedback is queued by the host with the person's origin (the
+	// review replay contract); it is still woken work, not the person typing.
+	queueFrom(r, "child-conversation", "helper", seam.InboxOriginOperator, "review feedback")
 	r.a.startInboxTurn(coord)
 	r.noTurn("child-conversation")
 	if got := r.adapter.callCount(); got != calls {
 		t.Fatalf("a paused goal's child sent %d provider requests", got-calls)
 	}
-	if left := r.store.pending("child-conversation"); left != 2 {
-		t.Fatalf("held child conversation has %d queued items, want both woken items still queued", left)
+	if left := r.store.pending("child-conversation"); left != 3 {
+		t.Fatalf("held child conversation has %d queued items, want all three woken items still queued", left)
 	}
-	r.store.mu.Lock()
-	finished := slices.Clone(r.store.finished)
-	r.store.mu.Unlock()
-	if len(finished) != 0 {
+	if finished := finishedItems(r); len(finished) != 0 {
 		t.Fatalf("held items were settled: %v", finished)
 	}
 	notices, _ := r.store.ListConversationNotices(r.ctx, coord)
@@ -89,12 +96,26 @@ func TestPausedGoalHoldsWokenChildTurns(t *testing.T) {
 		t.Fatalf("held child conversation notices %+v, want one plain-words hold", notices)
 	}
 
-	// The person's own message in a subagent's conversation runs; it is not
-	// counted while the goal is paused, as the goal's own conversation isn't.
-	r.wake("worker-conversation", "lead", seam.InboxOriginOperator)
+	// The person's own message in the same subagent conversation runs by
+	// itself. It is not counted while the goal is paused (as in the goal's own
+	// conversation), and the held work stays queued behind it.
+	_, typed := queueFrom(r, "child-conversation", "helper", seam.InboxOriginOperator, "")
+	r.a.startInboxTurn(coord)
+	select {
+	case <-r.terminal:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the person's message in a held conversation did not run")
+	}
+	if finished := finishedItems(r); !slices.Equal(finished, []seam.OpaqueID{typed}) {
+		t.Fatalf("the person's turn delivered %v, want only their own message %s", finished, typed)
+	}
+	if left := r.store.pending("child-conversation"); left != 3 {
+		t.Fatalf("the person's turn took held work: %d items still queued, want 3", left)
+	}
+	r.noTurn("child-conversation")
 	r.expect("the person's message while paused", 3, 3300)
 
-	// Resuming releases the held turn, which runs and counts.
+	// Resuming releases the held work, which runs and counts.
 	r.apply("resume", seam.GoalResume)
 	select {
 	case <-r.terminal:
@@ -127,6 +148,154 @@ func TestPausedGoalHoldsWokenChildTurns(t *testing.T) {
 	if len(notices) != 1 || notices[0].Message != "Held: the goal that started this is out of budget. It picks up when the goal has budget again." {
 		t.Fatalf("out-of-budget worker notices %+v", notices)
 	}
+}
+
+// Stopping a goal that holds its subagents' woken work lets that work run,
+// as it did before goals held it, outside the stopped goal's budget. The
+// release is its own step, and the child conversation says why it started.
+func TestStoppedGoalReleasesHeldWorkWithItsOwnReceipt(t *testing.T) {
+	r := newGoalAdmissionRig(t, nil)
+	lead := r.turn("goal-conversation", "lead")
+	r.spawn(lead, "origin-child")
+	r.work("child-conversation", "helper", goalAdmissionChild(lead, "origin-child"))
+	r.expect("before the pause", 2, 2200)
+
+	r.apply("pause", seam.GoalPause)
+	coord, held := queueFrom(r, "child-conversation", "helper", seam.InboxOriginAgent, "")
+	r.a.startInboxTurn(coord)
+	r.noTurn("child-conversation")
+
+	r.apply("stop", seam.GoalStop)
+	var released seam.OpaqueID
+	select {
+	case released = <-r.terminal:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stopped goal did not release its child's held work")
+	}
+	if finished := finishedItems(r); !slices.Equal(finished, []seam.OpaqueID{held}) {
+		t.Fatalf("the released turn delivered %v, want the held item %s", finished, held)
+	}
+	view := r.accounting()
+	for _, attempt := range view.Accounting.Attempts {
+		if attempt.OperationID == released {
+			t.Fatalf("the stopped goal counted the work it released: %+v", attempt)
+		}
+	}
+	notices, _ := r.store.ListConversationNotices(r.ctx, coord)
+	want := []string{"Held: the goal that started this is paused. It picks up when the goal is resumed.",
+		"Released: the goal that started this was stopped. The waiting work runs now and does not count toward that goal."}
+	var got []string
+	for _, n := range notices {
+		got = append(got, n.Message)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("child conversation notices %q, want %q", got, want)
+	}
+}
+
+// A held conversation's running turn takes only the person's own input at a
+// tool round; the woken work queued there stays held.
+func TestHeldChildConversationsToolRoundTakesOnlyThePersonsInput(t *testing.T) {
+	r := newGoalAdmissionRig(t, nil)
+	lead := r.turn("goal-conversation", "lead")
+	r.spawn(lead, "origin-child")
+	r.work("child-conversation", "helper", goalAdmissionChild(lead, "origin-child"))
+	// Every turn has ended and nothing else is running, so the store can be
+	// swapped for one that records what the tool rounds ask for.
+	r.a.activeWG.Wait()
+	scoped := &scopedInboxRecorder{goalAdmissionStore: r.store}
+	r.a.store = scoped
+	job := &dispatchJob{op: &opState{conversationID: "child-conversation", operationID: seam.NewOpaqueID()}}
+
+	if err := r.a.prepareInboxBoundary(r.ctx, job, &seam.WorkingTurnSequence{}); err != nil {
+		t.Fatal(err)
+	}
+	r.apply("pause", seam.GoalPause)
+	if err := r.a.prepareInboxBoundary(r.ctx, job, &seam.WorkingTurnSequence{}); err != nil {
+		t.Fatal(err)
+	}
+	r.apply("resume", seam.GoalResume)
+	if err := r.a.prepareInboxBoundary(r.ctx, job, &seam.WorkingTurnSequence{}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []seam.InboxScope{seam.InboxScopeAll, seam.InboxScopeDirectOperator, seam.InboxScopeAll}; !slices.Equal(scoped.scopes(), want) {
+		t.Fatalf("tool rounds asked for %q, want %q", scoped.scopes(), want)
+	}
+}
+
+// A goal usage write that fails leaves the goal's accounting reading partial,
+// never complete: the request is sent and the attempt is marked unallocated.
+func TestFailedGoalUsageWriteLeavesAccountingPartial(t *testing.T) {
+	r := newGoalAdmissionRig(t, nil)
+	r.turn("goal-conversation", "lead")
+	r.expect("before the failed write", 1, 1100)
+	r.a.goalUsage = failingMembership{GoalUsageMembershipWriter: r.goals}
+	op := r.turn("goal-conversation", "lead")
+	attempts := r.usage.attempts(op)
+	if len(attempts) != 1 {
+		t.Fatalf("the turn made %d requests, want 1 sent despite the failed write", len(attempts))
+	}
+	view := r.accounting()
+	if view.Accounting.Coverage == "complete" || !slices.Contains(view.UnallocatedUsageAttemptIDs, attempts[0]) {
+		t.Fatalf("after a failed usage write: coverage %s, unallocated %v; want partial with %s", view.Accounting.Coverage, view.UnallocatedUsageAttemptIDs, attempts[0])
+	}
+}
+
+// failingMembership refuses every usage membership write, as a goal store
+// that cannot write does; the unallocated marker still reaches the store.
+type failingMembership struct {
+	seam.GoalUsageMembershipWriter
+}
+
+func (failingMembership) AttributeUsageAttempt(context.Context, seam.OpaqueID, uint64, seam.OpaqueID, string) error {
+	return errors.New("goal file write failed")
+}
+
+func (f failingMembership) RecordUnallocatedUsageAttempt(ctx context.Context, goalID, attempt seam.OpaqueID, reason string) error {
+	return f.GoalUsageMembershipWriter.(seam.GoalUsageUnallocatedWriter).RecordUnallocatedUsageAttempt(ctx, goalID, attempt, reason)
+}
+
+// scopedInboxRecorder records which items each tool round asked the inbox for.
+type scopedInboxRecorder struct {
+	*goalAdmissionStore
+	askedMu sync.Mutex
+	asked   []seam.InboxScope
+}
+
+func (s *scopedInboxRecorder) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTarget, revision uint64) (seam.InboxBatch, error) {
+	return s.PrepareInboxTurnScoped(ctx, target, revision, seam.InboxScopeAll)
+}
+
+func (s *scopedInboxRecorder) PrepareInboxTurnScoped(_ context.Context, _ seam.LiveControlTarget, _ uint64, scope seam.InboxScope) (seam.InboxBatch, error) {
+	s.askedMu.Lock()
+	s.asked = append(s.asked, scope)
+	s.askedMu.Unlock()
+	return seam.InboxBatch{}, nil
+}
+
+func (s *scopedInboxRecorder) scopes() []seam.InboxScope {
+	s.askedMu.Lock()
+	defer s.askedMu.Unlock()
+	return slices.Clone(s.asked)
+}
+
+// queueFrom queues one item from a given origin and source and returns its
+// conversation's coordinate and the item's id.
+func queueFrom(r *goalAdmissionRig, conversation, agent seam.OpaqueID, origin seam.InboxOrigin, source string) (seam.AttachmentCoordinate, seam.OpaqueID) {
+	r.t.Helper()
+	coord := r.endpoint
+	coord.ConversationID = conversation
+	cmd := r.command(conversation, agent, &seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: coord})
+	id := seam.NewOpaqueID()
+	r.store.queue(seam.InboxItem{ItemID: id, ConversationID: conversation, Origin: origin, SourceRef: source, State: seam.InboxStatePending, Content: cmd.Input, Send: &cmd})
+	r.a.rememberInboxOwner(coord)
+	return coord, id
+}
+
+func finishedItems(r *goalAdmissionRig) []seam.OpaqueID {
+	r.store.mu.Lock()
+	defer r.store.mu.Unlock()
+	return slices.Clone(r.store.finished)
 }
 
 // A conversation two goals' children share cannot be given to either goal: a

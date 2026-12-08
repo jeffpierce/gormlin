@@ -205,3 +205,76 @@ func TestAttributionIndexIsBuiltFromWhatTheFilesHold(t *testing.T) {
 		t.Fatalf("the owner's repeat after a restart must succeed: %v", err)
 	}
 }
+
+func unallocatedOnDisk(t *testing.T, h *homes.Homes, id seam.OpaqueID) int {
+	t.Helper()
+	job, err := h.Jobs.Read(string(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := decodeGoal(job)
+	if err == nil {
+		err = newHistoryStore(h.Files, nil).attach(g, false)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(g.body.Unallocated)
+}
+
+// An unallocated attempt whose write fails is not lost and does not leave the
+// goal reading complete: readers see it at once, and it is written once the
+// write works again. Only a goal that no longer exists refuses it.
+func TestFailedUnallocatedWriteReadsPartialAndIsWrittenLater(t *testing.T) {
+	ctx := context.Background()
+	s, h, _ := attributionStore(t, 40*time.Millisecond)
+	goal := lockTestCreate(t, s, "conv-unalloc-fault")
+	var mu sync.Mutex
+	failing := true
+	saveFault = func(id seam.OpaqueID) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if failing && id == goal.GoalID {
+			return fmt.Errorf("disk full")
+		}
+		return nil
+	}
+	t.Cleanup(func() { saveFault = nil })
+	if err := s.RecordUnallocatedUsageAttempt(ctx, goal.GoalID, "attempt-lost", "goal_usage_attribution_failed"); err != nil {
+		t.Fatalf("a failed write was refused instead of kept: %v", err)
+	}
+	if got := unallocatedOnDisk(t, h, goal.GoalID); got != 0 {
+		t.Fatalf("the failing write reached disk: %d rows", got)
+	}
+	if ev, err := s.ReadGoalWorkEvidence(ctx, "p", goal.GoalID); err != nil || ev.Unallocated != 1 {
+		t.Fatalf("budget evidence sees %d unallocated (err %v), want the kept one", ev.Unallocated, err)
+	}
+	mu.Lock()
+	failing = false
+	mu.Unlock()
+	// Wait for the store to settle the row, then read the files once: a second
+	// reader of the files while a save is under way would cut the line that save
+	// just appended as an unfinished save (history_entry.go loadSidecar).
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		s.attr.mu.Lock()
+		left := len(s.attr.unalloc[goal.GoalID])
+		s.attr.mu.Unlock()
+		if left == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the kept unallocated attempt was never written")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := unallocatedOnDisk(t, h, goal.GoalID); got != 1 {
+		t.Fatalf("after the write: %d unallocated rows on disk, want 1", got)
+	}
+	if ev, err := s.ReadGoalWorkEvidence(ctx, "p", goal.GoalID); err != nil || ev.Unallocated != 1 {
+		t.Fatalf("after the write: %d unallocated (err %v), want exactly 1", ev.Unallocated, err)
+	}
+	if err := s.RecordUnallocatedUsageAttempt(ctx, "no-such-goal", "attempt-x", "why"); err == nil {
+		t.Fatal("an unallocated attempt for a missing goal was accepted")
+	}
+}
