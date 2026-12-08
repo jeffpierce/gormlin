@@ -8,6 +8,9 @@ import (
 // Only a writer may inspect prepared bodies before publishing their commit.
 // Public message/read-reference APIs exclusively expose committed projection.
 func (f *TranscriptFiles) preparedMessage(ctx context.Context, conversationID string, ref TranscriptFileRef) (Message, error) {
+	if transcriptEvidenceIndexReady {
+		return indexedPreparedMessage(ctx, f, conversationID, ref)
+	}
 	if err := ctx.Err(); err != nil {
 		return Message{}, err
 	}
@@ -21,4 +24,30 @@ func (f *TranscriptFiles) preparedMessage(ctx context.Context, conversationID st
 		return Message{}, fmt.Errorf("prepared transcript message %s is unavailable", ref.EntryID)
 	}
 	return detachedMessage(line.Message)
+}
+
+func indexedPreparedMessage(ctx context.Context, reader transcriptIndexReader, conversationID string, ref TranscriptFileRef) (Message, error) {
+	var message Message
+	err := readTranscriptEvidence(ctx, reader, conversationID, "prepared_message", transcriptIndexTolerant, func(read *transcriptEvidenceRead) error {
+		if ref.TranscriptID != read.pin.Metadata().Binding.Identity.TranscriptID {
+			return fmt.Errorf("prepared transcript message %s is unavailable", ref.EntryID)
+		}
+		loc, ok, err := read.locate(ctx, ref.EntryID)
+		if err != nil {
+			return err
+		}
+		if !ok || loc.Kind != "message" {
+			return fmt.Errorf("prepared transcript message %s is unavailable", ref.EntryID)
+		}
+		line, err := read.line(ctx, loc)
+		if err != nil {
+			return err
+		}
+		message, err = detachedMessage(line.Message)
+		return err
+	})
+	if err != nil {
+		return Message{}, err
+	}
+	return message, nil
 }

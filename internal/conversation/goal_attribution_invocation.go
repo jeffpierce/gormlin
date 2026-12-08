@@ -43,6 +43,9 @@ func (f *TranscriptFiles) goalChildInvocation(ctx context.Context, child seam.Ch
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if transcriptEvidenceIndexReady {
+		return indexedChildInvocation(ctx, f, child)
+	}
 	conversationID := string(child.Child.ConversationID)
 	defer f.lockConv(conversationID, "goal_child_invocation")()
 	path, transcriptID, err := f.path(conversationID)
@@ -138,4 +141,46 @@ func (w *invocationFold) result() (seam.OpaqueID, error) {
 		return "", producerUnavailable("goal_child_invocation_not_retained")
 	}
 	return w.found, nil
+}
+
+func indexedChildInvocation(ctx context.Context, reader transcriptIndexReader, child seam.ChildAdmission) (seam.OpaqueID, error) {
+	fold := invocationFold{child: child}
+	var invocation seam.OpaqueID
+	err := readTranscriptEvidence(ctx, reader, string(child.Child.ConversationID), "goal_child_invocation", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+		var firstAdmission int
+		first := transcriptIndexQuery{Posting: transcriptIndexByKind, Key: "admission", Limit: 1}
+		if err := read.iterate(ctx, first, func(loc transcriptIndexLocator) (bool, error) {
+			read.receipt.SelectedEntries-- // This metadata check does not select the body.
+			firstAdmission = loc.Ordinal
+			return false, nil
+		}); err != nil {
+			return err
+		}
+		refs, err := read.ordered(ctx,
+			transcriptIndexQuery{Posting: transcriptIndexByFact, Key: factRoot},
+			transcriptIndexQuery{Posting: transcriptIndexByEvidence, Key: evidenceUnknownOrigin},
+			transcriptIndexQuery{Posting: transcriptIndexByEvidence, Key: evidenceWorkOrigin(child.WorkOriginID)},
+		)
+		if err != nil {
+			return err
+		}
+		if firstAdmission != 0 && (len(refs) == 0 || refs[0].Ordinal >= firstAdmission) {
+			return producerUnavailable("goal_child_admission_coverage_unavailable")
+		}
+		for _, loc := range refs {
+			line, err := read.line(ctx, loc)
+			if err != nil {
+				return err
+			}
+			if err := fold.add(invocationOf(line)); err != nil {
+				return err
+			}
+		}
+		invocation, err = fold.result()
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return invocation, nil
 }
