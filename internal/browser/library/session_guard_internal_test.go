@@ -45,11 +45,12 @@ func TestSessionBudgetBoundsTheWholeFile(t *testing.T) {
 			State: s, CreatedAt: at, UpdatedAt: at}
 		l, _, _ := sessionToLayout([]seam.BrowserTab{tab, tab}, s, []seam.BrowserTab{tab, tab},
 			[]seam.BrowserAnswerReference{ans, ans}, map[string]struct{}{s: {}, s + "x": {}})
-		l.Version, l.X, l.Y, l.Width, l.Height, l.Maximized = 1, -2147483648, -2147483648, -2147483648, -2147483648, true
+		l.Version, l.X, l.Y, l.Width, l.Height, l.Maximized = 1, -2147483648, -2147483648, -2147483648, -2147483648, false
 		data, err := json.MarshalIndent(l, "", "  ")
 		if err != nil {
 			t.Fatal(err)
 		}
+		data = append(data, '\n') // the writer's newline, which the reader counts
 		bound := sessionHeaderBound + jsonStringBound(s) + 4*entryBytes(tab) + 2*answerEntryBytes(ans) +
 			jsonStringBound(s) + jsonStringBound(s+"x") + 2*closeEntryOverhead
 		if len(data) > bound {
@@ -58,9 +59,10 @@ func TestSessionBudgetBoundsTheWholeFile(t *testing.T) {
 	}
 }
 
-// The exact path's arithmetic matches the bytes the writer produces: for
+// The exact path's arithmetic matches the bytes the writer puts on disk: for
 // sessions with every list present or absent, odd strings and the widest
-// geometry, the measured size equals len(MarshalIndent) of the saved image.
+// geometry (maximized:false), the measured size equals len(MarshalIndent) of
+// the saved image plus the newline the writer appends.
 func TestExactSessionSizeMatchesTheWriter(t *testing.T) {
 	at := time.Date(2026, 12, 7, 1, 2, 3, 456789, time.FixedZone("x", -7*3600))
 	for _, s := range []string{"x", "<&>\"\\", strings.Repeat(" ", 3), "\xff\xfe", "日本"} {
@@ -81,7 +83,7 @@ func TestExactSessionSizeMatchesTheWriter(t *testing.T) {
 				t.Fatalf("%q: small session left out %d", s, len(omitted))
 			}
 			l := layoutfile.Layout{Version: layoutfile.Version, X: -2147483648, Y: -2147483648, Width: -2147483648,
-				Height: -2147483648, Maximized: true, ActiveTabID: in.activeID, Tabs: tabsToLayout(in.open),
+				Height: -2147483648, Maximized: false, ActiveTabID: in.activeID, Tabs: tabsToLayout(in.open),
 				ClosedTabs: closedToLayout(in.closed), ClosedAnswers: in.closes}
 			for _, a := range in.answers {
 				l.Answers = append(l.Answers, answerToLayout(a))
@@ -90,8 +92,8 @@ func TestExactSessionSizeMatchesTheWriter(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if m.exactBytes != len(data) || m.savedBytes != len(data) {
-				t.Fatalf("%q %+v: measured %d (saved %d), writer %d", s, in, m.exactBytes, m.savedBytes, len(data))
+			if disk := len(data) + len("\n"); m.exactBytes != disk || m.savedBytes != disk {
+				t.Fatalf("%q %+v: measured %d (saved %d), on disk %d", s, in, m.exactBytes, m.savedBytes, disk)
 			}
 		}
 	}

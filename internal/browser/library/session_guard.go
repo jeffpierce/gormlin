@@ -60,11 +60,13 @@ type sessionOmission struct {
 	answer     seam.BrowserAnswerReference // answers
 	closeID    string                      // closed_answers
 	entryBytes int
+	err        error // why an omittedUnserializable entry can't be written
 }
 
 const (
-	omittedBySize  = ""
-	omittedByCount = "runaway_guard"
+	omittedBySize         = ""
+	omittedByCount        = "runaway_guard"
+	omittedUnserializable = "cannot_serialize"
 )
 
 // key identifies the omission across saves. An open tab is one strip entry
@@ -136,19 +138,50 @@ func guardSessionBytes(in sessionParts) (sessionParts, []sessionOmission, *sessi
 		closeSize[i] = jsonStringBound(id) + closeEntryOverhead
 		total += closeSize[i]
 	}
-	if total <= sessionBudget(in.activeID) {
+	if total <= sessionBudget(in.activeID) && sessionSerializes(in) {
 		return in, nil, nil
 	}
 	return guardSessionExact(in, total+sessionHeaderBound+jsonStringBound(in.activeID))
 }
 
+// sessionSerializes reports whether every entry can be written at all. The
+// session's only fields encoding/json can refuse are its timestamps (a year
+// outside 0..9999, or a zone offset past 24h); strings and bools always
+// encode. When one can't, the exact path leaves that entry alone out, with a
+// receipt, instead of the whole write failing.
+func sessionSerializes(in sessionParts) bool {
+	for _, t := range in.closed {
+		if !t.ClosedAt.IsZero() && timeSerializes(t.ClosedAt) != nil {
+			return false
+		}
+	}
+	for _, a := range in.answers {
+		if timeSerializes(a.CreatedAt) != nil || timeSerializes(a.UpdatedAt) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func timeSerializes(t time.Time) error {
+	_, err := t.MarshalJSON()
+	return err
+}
+
 // sessionMeasure is what the exact path measured, for its Debug line.
 type sessionMeasure struct {
 	estimateBytes int // the fast upper bound that sent the session here
-	exactBytes    int // the whole session at the widest geometry, as serialized
-	savedBytes    int // the saved image at the widest geometry
+	exactBytes    int // the whole session on disk at the widest geometry
+	savedBytes    int // the saved image on disk at the widest geometry
 	leftOut       int
 }
+
+// fileJSONBound is the largest MarshalIndent output whose file the reader
+// accepts. The writer checks filestore.MaxFileBytes against the encoded JSON
+// and then appends a newline; the reader counts that newline against the same
+// bound, so a JSON body of exactly MaxFileBytes is written but can't be read
+// back. The guard budgets for the newline.
+const fileJSONBound = filestore.MaxFileBytes - len("\n")
 
 // guardSessionExact runs when the fast estimate says the session doesn't fit.
 // The estimate counts every entry high (conservative escape counts and a
@@ -159,17 +192,23 @@ type sessionMeasure struct {
 // will accept, and a later geometry-only write still fits. Priority is the
 // same as the estimate's: the active tab, the other open tabs in strip order,
 // the answer close IDs, the answer references, then the closed tabs newest
-// first. An entry that can't be serialized at all is left out with a receipt.
+// first. An entry that can't be serialized at all is left out with a receipt
+// naming the encoder's error, and takes no room.
 func guardSessionExact(in sessionParts, estimate int) (sessionParts, []sessionOmission, *sessionMeasure) {
 	m := &sessionMeasure{estimateBytes: estimate}
 	header := exactHeaderBytes(in.activeID)
-	budget := filestore.MaxFileBytes - header
-	openSize := make([]int, len(in.open))
-	closedSize := make([]int, len(in.closed))
-	answerSize := make([]int, len(in.answers))
-	closeSize := make([]int, len(in.closes))
+	budget := fileJSONBound - header
+	openSize, openErr := make([]int, len(in.open)), make([]error, len(in.open))
+	closedSize, closedErr := make([]int, len(in.closed)), make([]error, len(in.closed))
+	answerSize, answerErr := make([]int, len(in.answers)), make([]error, len(in.answers))
+	closeSize, closeErr := make([]int, len(in.closes)), make([]error, len(in.closes))
 	whole := map[string]bool{}
-	add := func(list string, size int) int {
+	bad := 0
+	add := func(list string, size int, err error) int {
+		if err != nil {
+			bad++
+			return 0
+		}
 		if !whole[list] {
 			whole[list] = true
 			m.exactBytes += listFramingBytes(list)
@@ -179,24 +218,32 @@ func guardSessionExact(in sessionParts, estimate int) (sessionParts, []sessionOm
 	}
 	m.exactBytes = header
 	for i, t := range in.open {
-		openSize[i] = add(layoutKeyTabs, exactElementBytes(tabsToLayout([]seam.BrowserTab{t})[0]))
+		openSize[i], openErr[i] = exactElementBytes(tabsToLayout([]seam.BrowserTab{t})[0])
+		openSize[i] = add(layoutKeyTabs, openSize[i], openErr[i])
 	}
 	for i, id := range in.closes {
-		closeSize[i] = add(layoutKeyClosedAnswers, exactElementBytes(id))
+		closeSize[i], closeErr[i] = exactElementBytes(id)
+		closeSize[i] = add(layoutKeyClosedAnswers, closeSize[i], closeErr[i])
 	}
 	for i, a := range in.answers {
-		answerSize[i] = add(layoutKeyAnswers, exactElementBytes(answerToLayout(a)))
+		answerSize[i], answerErr[i] = exactElementBytes(answerToLayout(a))
+		answerSize[i] = add(layoutKeyAnswers, answerSize[i], answerErr[i])
 	}
 	for i, t := range in.closed {
-		closedSize[i] = add(layoutKeyClosedTabs, exactElementBytes(closedToLayout([]seam.BrowserTab{t})[0]))
+		closedSize[i], closedErr[i] = exactElementBytes(closedToLayout([]seam.BrowserTab{t})[0])
+		closedSize[i] = add(layoutKeyClosedTabs, closedSize[i], closedErr[i])
 	}
-	if m.exactBytes <= filestore.MaxFileBytes {
+	m.exactBytes += len("\n")
+	if bad == 0 && m.exactBytes <= filestore.MaxFileBytes {
 		m.savedBytes = m.exactBytes
 		return in, nil, m
 	}
 
 	started := map[string]bool{}
-	take := func(list string, size int) bool {
+	take := func(list string, size int, err error) bool {
+		if err != nil {
+			return false
+		}
 		need := size
 		if !started[list] {
 			need += listFramingBytes(list)
@@ -215,13 +262,13 @@ func guardSessionExact(in sessionParts, estimate int) (sessionParts, []sessionOm
 	for i, t := range in.open {
 		if in.activeID != "" && t.ID == in.activeID {
 			active = i
-			keepOpen[i] = take(layoutKeyTabs, openSize[i])
+			keepOpen[i] = take(layoutKeyTabs, openSize[i], openErr[i])
 			break
 		}
 	}
 	for i := range in.open {
 		if i != active {
-			keepOpen[i] = take(layoutKeyTabs, openSize[i])
+			keepOpen[i] = take(layoutKeyTabs, openSize[i], openErr[i])
 		}
 	}
 	for i, t := range in.open {
@@ -232,32 +279,41 @@ func guardSessionExact(in sessionParts, estimate int) (sessionParts, []sessionOm
 		if i == active {
 			out.activeID = ""
 		}
-		omitted = append(omitted, sessionOmission{list: SessionListOpen, tab: t, entryBytes: openSize[i]})
+		omitted = append(omitted, omission(sessionOmission{list: SessionListOpen, tab: t, entryBytes: openSize[i]}, openErr[i]))
 	}
 	for i, id := range in.closes {
-		if take(layoutKeyClosedAnswers, closeSize[i]) {
+		if take(layoutKeyClosedAnswers, closeSize[i], closeErr[i]) {
 			out.closes = append(out.closes, id)
 		} else {
-			omitted = append(omitted, sessionOmission{list: SessionListClosedAnswers, closeID: id, entryBytes: closeSize[i]})
+			omitted = append(omitted, omission(sessionOmission{list: SessionListClosedAnswers, closeID: id, entryBytes: closeSize[i]}, closeErr[i]))
 		}
 	}
 	for i, a := range in.answers {
-		if take(layoutKeyAnswers, answerSize[i]) {
+		if take(layoutKeyAnswers, answerSize[i], answerErr[i]) {
 			out.answers = append(out.answers, a)
 		} else {
-			omitted = append(omitted, sessionOmission{list: SessionListAnswers, answer: a, entryBytes: answerSize[i]})
+			omitted = append(omitted, omission(sessionOmission{list: SessionListAnswers, answer: a, entryBytes: answerSize[i]}, answerErr[i]))
 		}
 	}
 	for i, t := range in.closed {
-		if take(layoutKeyClosedTabs, closedSize[i]) {
+		if take(layoutKeyClosedTabs, closedSize[i], closedErr[i]) {
 			out.closed = append(out.closed, t)
 		} else {
-			omitted = append(omitted, sessionOmission{list: SessionListClosed, tab: t, entryBytes: closedSize[i]})
+			omitted = append(omitted, omission(sessionOmission{list: SessionListClosed, tab: t, entryBytes: closedSize[i]}, closedErr[i]))
 		}
 	}
 	m.savedBytes = filestore.MaxFileBytes - budget
 	m.leftOut = len(omitted)
 	return out, omitted, m
+}
+
+// omission marks o as left out because it can't be serialized when err is
+// set, and by size otherwise.
+func omission(o sessionOmission, err error) sessionOmission {
+	if err != nil {
+		o.cause, o.err = omittedUnserializable, err
+	}
+	return o
 }
 
 // Keys of the session lists in window-layout.json.
@@ -269,10 +325,11 @@ const (
 )
 
 // exactHeaderBytes is window-layout.json with no session list, every geometry
-// field at its widest and this active tab ID, as MarshalIndent writes it.
+// field at its widest and this active tab ID, as MarshalIndent writes it. The
+// widest maximized flag is false, one byte wider than true.
 func exactHeaderBytes(activeID string) int {
 	data, err := json.MarshalIndent(layoutfile.Layout{Version: layoutfile.Version, X: math.MinInt32, Y: math.MinInt32,
-		Width: math.MinInt32, Height: math.MinInt32, Maximized: true, ActiveTabID: activeID}, "", "  ")
+		Width: math.MinInt32, Height: math.MinInt32, Maximized: false, ActiveTabID: activeID}, "", "  ")
 	if err != nil {
 		return filestore.MaxFileBytes + 1
 	}
@@ -288,14 +345,14 @@ func listFramingBytes(key string) int {
 
 // exactElementBytes is one list element as it sits in the file: four spaces
 // of indentation, the element indented two levels deep, then ",\n". A value
-// that can't be serialized (a time past year 9999) is too large to keep, so
-// it is left out with a receipt rather than failing the whole save.
-func exactElementBytes(v any) int {
+// that can't be serialized (a time past year 9999) returns the encoder's
+// error; the caller leaves it out with a receipt rather than failing the save.
+func exactElementBytes(v any) (int, error) {
 	data, err := json.MarshalIndent(v, "    ", "  ")
 	if err != nil {
-		return filestore.MaxFileBytes + 1
+		return 0, err
 	}
-	return len("    ") + len(data) + len(",\n")
+	return len("    ") + len(data) + len(",\n"), nil
 }
 
 // answerEntryBytes is an upper bound on what one answer reference adds to the
@@ -404,6 +461,38 @@ func LogSessionAnswerNotSaved(log *slog.Logger, o sessionOmission) {
 		"operation_id", a.OperationID, "state", a.State, "url", navredact.URL(a.ObservedURL),
 		"effect", "answer_reference_not_restored_after_restart")
 	log.Warn("browser answer reference left out of saved session by size guard", args...)
+}
+
+// LogSessionEntryNotSerializable is the receipt for one entry left out of
+// window-layout.json because encoding/json refuses it (a timestamp outside
+// what JSON time can hold). The rest of the session is saved; the entry stays
+// in force in this run and does not come back after a restart. cause is the
+// encoder's own error.
+func LogSessionEntryNotSerializable(log *slog.Logger, o sessionOmission) {
+	if log == nil {
+		log = slog.Default()
+	}
+	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "where", "session_save", "list", o.list,
+		"cause", o.err.Error()}
+	switch o.list {
+	case SessionListAnswers:
+		a := o.answer
+		args = append(args, "answer_id", a.ID, "tab_id", a.TabID, "conversation_id", a.ConversationID,
+			"operation_id", a.OperationID, "state", a.State, "url", navredact.URL(a.ObservedURL),
+			"effect", "answer_reference_not_restored_after_restart")
+		log.Warn("browser answer reference left out of saved session: entry can't be serialized", args...)
+	case SessionListClosedAnswers:
+		args = append(args, "answer_id", o.closeID, "effect", "answer_close_not_enforced_after_restart")
+		log.Warn("browser answer close left out of saved session: entry can't be serialized", args...)
+	default:
+		args = append(args, "tab_id", o.tab.ID, "url", navredact.URL(o.tab.URL))
+		effect := "open_tab_not_restored_after_restart"
+		if o.list == SessionListClosed {
+			effect = "closed_tab_not_reopenable_after_restart"
+			args = append(args, "closed_at", closedAtField(o.tab.ClosedAt), "close_cause", o.tab.CloseCause)
+		}
+		log.Warn("browser tab left out of saved session: entry can't be serialized", append(args, "effect", effect)...)
+	}
 }
 
 func closedAtField(at time.Time) string {

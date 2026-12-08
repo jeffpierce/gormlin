@@ -15,11 +15,12 @@ import (
 )
 
 // widestFile is window-layout.json for these open tabs with every geometry
-// field at its widest, the way a later geometry-only write could leave it.
+// field at its widest (maximized:false is one byte wider than true), the way
+// a later geometry-only write could leave it.
 func widestFile(t *testing.T, tabs []seam.BrowserTab, activeID string) int {
 	t.Helper()
 	l := layoutfile.Layout{Version: layoutfile.Version, X: math.MinInt32, Y: math.MinInt32, Width: math.MinInt32,
-		Height: math.MinInt32, Maximized: true, ActiveTabID: activeID}
+		Height: math.MinInt32, Maximized: false, ActiveTabID: activeID}
 	for _, tab := range tabs {
 		l.Tabs = append(l.Tabs, layoutfile.Tab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Pinned: tab.Pinned, RestoreBasis: tab.RestoreBasis})
 	}
@@ -81,7 +82,7 @@ func TestOpenTabsThatFitExactlyAreAllSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := file.Update(func(l *layoutfile.Layout) {
-		l.X, l.Y, l.Width, l.Height, l.Maximized = math.MinInt32, math.MinInt32, math.MinInt32, math.MinInt32, true
+		l.X, l.Y, l.Width, l.Height, l.Maximized = math.MinInt32, math.MinInt32, math.MinInt32, math.MinInt32, false
 	}); err != nil {
 		t.Fatalf("widest geometry write after the exact fit: %v", err)
 	}

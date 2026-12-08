@@ -107,6 +107,8 @@ func logSessionOmissions(r sessionReport) {
 		switch {
 		case o.cause == omittedByCount:
 			LogOpenTabNotSaved(slog.Default(), OpenTabNotSavedAtQueue, o.tab)
+		case o.cause == omittedUnserializable:
+			LogSessionEntryNotSerializable(slog.Default(), o)
 		case o.list == SessionListAnswers || o.list == SessionListClosedAnswers:
 			LogSessionAnswerNotSaved(slog.Default(), o)
 		default:
