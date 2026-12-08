@@ -201,6 +201,17 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 		}
 	}
 
+	if fileTabRead(action) {
+		// Checked before the read and again on what it returns: a page that
+		// moved to a file outside the boundary while it was read is withheld.
+		if err := f.refuseFileTabOutside(ctx, action); err != nil {
+			return tools.ToolResult{}, err
+		}
+		defer func() {
+			result, resultErr = tools.WithholdOnFailedCheck(call, result, resultErr, f.refuseFileTabOutside(ctx, action))
+		}()
+	}
+
 	if pageAction(action) {
 		if err := f.refuseBlockedPage(ctx, action); err != nil {
 			return tools.ToolResult{}, err

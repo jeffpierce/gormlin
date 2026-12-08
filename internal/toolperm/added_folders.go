@@ -19,12 +19,16 @@ type AddedFolder struct {
 // inside the conversation workspace plus these folders: a rule the operator
 // wrote for a folder is how that folder is added. A deny rule adds nothing,
 // and a rule scoped "*" names no folder. The permission authority still
-// decides each call afterwards, so an Ask rule still asks.
-func AddedFolders(rules []seam.PermissionRule, subjects []string, agent string) []AddedFolder {
+// decides each call afterwards, so an Ask rule still asks. includeAsk false
+// keeps only Always allow rules, for a reader that cannot raise an Ask.
+func AddedFolders(rules []seam.PermissionRule, subjects []string, agent string, includeAsk bool) []AddedFolder {
 	var out []AddedFolder
 	for _, rule := range rules {
 		path, ok := strings.CutPrefix(rule.Scope, "path:")
 		if !ok || strings.TrimSpace(path) == "" || rule.Level == seam.PermissionDeny {
+			continue
+		}
+		if !includeAsk && rule.Level != seam.PermissionAlwaysAllow {
 			continue
 		}
 		if subjectRank(rule.Subject, subjects) == 0 || !agentMatches(rule.Agent, agent) {

@@ -18,7 +18,7 @@ func TestAddedFoldersAreNonDenyPathRulesForTheCall(t *testing.T) {
 		{Subject: "fs.read", Agent: "other", Scope: "path:/data/other-agent", Level: seam.PermissionAlwaysAllow},
 		{Subject: "fs.read", Agent: "*", Scope: "origin:https://example.com", Level: seam.PermissionAlwaysAllow},
 	}
-	got := AddedFolders(rules, SubjectChain("fs", "read", "", ""), "builder")
+	got := AddedFolders(rules, SubjectChain("fs", "read", "", ""), "builder", true)
 	want := []AddedFolder{
 		{Path: "/data/a", RuleKey: "fs.read | * | path:/data/a"},
 		{Path: "/data/b", RuleKey: "fs | * | path:/data/b"},
@@ -26,5 +26,10 @@ func TestAddedFoldersAreNonDenyPathRulesForTheCall(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("added folders = %+v, want %+v", got, want)
+	}
+	// A browser read cannot raise an Ask, so it takes only Always allow folders.
+	alwaysOnly := AddedFolders(rules, SubjectChain("fs", "read", "", ""), "builder", false)
+	if want := []AddedFolder{want[0], want[2]}; !reflect.DeepEqual(alwaysOnly, want) {
+		t.Fatalf("always-allow folders = %+v, want %+v", alwaysOnly, want)
 	}
 }

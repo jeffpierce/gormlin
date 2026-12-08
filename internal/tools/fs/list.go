@@ -77,7 +77,11 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	}
 	slog.DebugContext(ctx, "fs.list starting", "module", fsModule, "pattern", pattern, "directory", dir, "root", walkRoot)
 	var omissions Omissions
+	// Every entry is checked before the walk descends into it, reads a
+	// .gitignore from it or reads its metadata.
+	walk := newBoundedWalk(ctx, walkRoot)
 	ignorer := newIgnoreState(walkRoot)
+	ignorer.open = walk.ignoreOpener(ctx, "list")
 	newest := newestFiles{limit: limit}
 	walkInfo, walkStatErr := os.Stat(walkRoot)
 	var walkErr error
@@ -95,6 +99,13 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 			if err != nil {
 				if !os.IsNotExist(err) {
 					omissions.Skipped("unreadable", filePath)
+				}
+				return nil
+			}
+			if _, admitted := walk.admit(ctx, "list", filePath, entry); !admitted {
+				omissions.Skipped("denied", filePath)
+				if entry.IsDir() {
+					return filepath.SkipDir
 				}
 				return nil
 			}
@@ -170,6 +181,12 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 		result["notice"] = notice
 		slog.InfoContext(ctx, "fs.list withheld gitignored entries", "module", fsModule, "pattern", pattern, "directory", dir,
 			"ignored", omissions.Ignored, "ignored_matches", omissions.IgnoredMatchCount, "count", len(results))
+	}
+	if notice := walk.report(ctx, "list", walkRoot); notice != "" {
+		if previous, ok := result["notice"].(string); ok && previous != "" {
+			notice = previous + " " + notice
+		}
+		result["notice"] = notice
 	}
 	slog.InfoContext(ctx, "fs.list complete", "module", fsModule, "count", len(results), "examined", omissions.Examined, "complete", omissions.Complete(), "ignored", omissions.Ignored, "include_ignored", includeIgnored)
 	return marshalResult(result)

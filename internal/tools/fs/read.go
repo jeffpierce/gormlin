@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
-	"os"
 	"strings"
 
 	it "github.com/jeffpierce/gormlin/internal/tools"
@@ -78,11 +78,20 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	if err != nil {
 		return it.ToolResult{}, err
 	}
-	if path, err = boundedReadPath(ctx, "read", path); err != nil {
-		return it.ToolResult{}, err
-	}
 	slog.Default().DebugContext(ctx, "fs read starting", "module", fsModule, "action", "read", "path", path)
-	info, err := os.Stat(path)
+	// The file is opened once and read from that handle; at the Project tier
+	// the handle is confirmed to be inside the read boundary first.
+	file, err := OpenRead(ctx, "read", path)
+	if err != nil {
+		var toolErr *ToolError
+		if errors.As(err, &toolErr) {
+			return it.ToolResult{}, err
+		}
+		slog.Default().InfoContext(ctx, "fs read stat failed", "module", fsModule, "action", "read", "path", path, "error", err, "receipt", true)
+		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be found or accessed", rawPath), err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
 		slog.Default().InfoContext(ctx, "fs read stat failed", "module", fsModule, "action", "read", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be found or accessed", rawPath), err)
@@ -92,7 +101,7 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 		slog.Default().InfoContext(ctx, "fs read refused oversized file", "module", fsModule, "action", "read", "path", path, "size", info.Size(), "limit", limit, "receipt", true)
 		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q is too large to read (%.1f MB; maximum is %d MB)", rawPath, float64(info.Size())/(1024*1024), limit>>20), nil)
 	}
-	data, err := os.ReadFile(path)
+	data, err := io.ReadAll(file)
 	if err != nil {
 		slog.Default().ErrorContext(ctx, "fs read failed", "module", fsModule, "action", "read", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be read", rawPath), err)

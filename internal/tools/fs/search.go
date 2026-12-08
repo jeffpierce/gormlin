@@ -82,10 +82,11 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	if _, err := boundedReadPath(parent, "search", dir); err != nil {
 		return tools.ToolResult{}, err
 	}
-	boundary := tools.ReadBoundaryFrom(parent)
-	var linksOutside int
-	var firstOutside tools.ReadVerdict
+	// Every entry is checked before the walk descends into it, reads a
+	// .gitignore from it, reads its metadata or opens it.
+	walk := newBoundedWalk(parent, dir)
 	ignorer := newIgnoreState(dir)
+	ignorer.open = walk.ignoreOpener(parent, "search")
 	slog.DebugContext(ctx, "fs.search starting", "module", fsModule, "pattern", pattern, "directory", dir, "glob", glob,
 		"include_ignored", includeIgnored, "deadline", searchDeadline, "max_files", searchMaxFiles, "max_bytes", searchMaxBytes)
 	walkErr := filepath.WalkDir(dir, func(filePath string, entry os.DirEntry, walkErr error) error {
@@ -94,6 +95,14 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 		}
 		if walkErr != nil {
 			omissions.Skipped("unreadable", filePath)
+			return nil
+		}
+		verdict, admitted := walk.admit(parent, "search", filePath, entry)
+		if !admitted {
+			omissions.Skipped("denied", filePath)
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if entry.IsDir() {
@@ -133,20 +142,17 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 			omissions.Stopped = "bytes_budget"
 			return filepath.SkipAll
 		}
-		if boundary != nil && entry.Type() != 0 {
-			// A link (or junction) in the folder is read only if it leads
-			// somewhere the boundary allows.
-			if verdict := boundary.Check(filePath); !verdict.Allowed {
-				if linksOutside == 0 {
-					firstOutside = verdict
-				}
-				linksOutside++
-				slog.DebugContext(parent, "fs.search skipped a link outside the read boundary", append([]any{"module", fsModule, "path", filePath}, verdict.Attrs()...)...)
-				omissions.Skipped("denied", filePath)
-				return nil
-			}
+		file, opened, openErr := walk.open(parent, "search", filePath, verdict)
+		if !opened {
+			omissions.Skipped("denied", filePath)
+			return nil
 		}
-		info, statErr := os.Stat(filePath)
+		if openErr != nil {
+			omissions.Skipped("unreadable", filePath)
+			return nil
+		}
+		defer file.Close()
+		info, statErr := file.Stat()
 		if statErr != nil {
 			omissions.Skipped("unreadable", filePath)
 			return nil
@@ -157,7 +163,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 			omissions.Skipped("too_large", filePath)
 			return nil
 		}
-		data, binary, n, readErr := readSearchFile(filePath)
+		data, binary, n, readErr := readSearchFile(file)
 		bytesRead += n
 		if readErr != nil {
 			omissions.Skipped("unreadable", filePath)
@@ -195,17 +201,12 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 			omissions.Stopped = "cancelled"
 		}
 	}
-	if linksOutside > 0 {
-		slog.InfoContext(parent, "fs.search skipped links outside the read boundary", append([]any{"module", fsModule,
-			"directory", dir, "links_skipped", linksOutside}, firstOutside.Attrs()...)...)
-	}
 	result := map[string]interface{}{"pattern": pattern, "count": len(matches), "matches": matches}
 	omissions.Report(result)
 	if notice := ignoredNotice(&omissions, true, len(matches)); notice != "" {
 		result["notice"] = notice
 	}
-	if linksOutside > 0 {
-		notice := fmt.Sprintf("%d link(s) lead outside the project folder and the folders the operator added, or into a credential location; project mode did not read them (counted as denied).", linksOutside)
+	if notice := walk.report(parent, "search", dir); notice != "" {
 		if previous, ok := result["notice"].(string); ok && previous != "" {
 			notice = previous + " " + notice
 		}
@@ -224,12 +225,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 
 // readSearchFile reads the binary-sniff head first and only reads the rest of
 // the file when the head holds no NUL byte. n is the bytes actually read.
-func readSearchFile(filePath string) (data []byte, binary bool, n int64, err error) {
-	file, err := os.Open(filePath)
-	if err != nil {
-		return nil, false, 0, err
-	}
-	defer file.Close()
+func readSearchFile(file *os.File) (data []byte, binary bool, n int64, err error) {
 	head := make([]byte, binarySniffBytes)
 	read, err := io.ReadFull(file, head)
 	n = int64(read)

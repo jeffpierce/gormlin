@@ -229,13 +229,45 @@ func TestProjectBrowserFileURLFollowsTheReadBoundary(t *testing.T) {
 	}
 }
 
+// browserNavigator registers a stand-in browser tool and returns a navigate
+// call through the registry, reporting whether the call reached the tool.
+func (f *readBoundaryFixture) browserNavigator(t *testing.T) func(string) (tools.ToolResult, bool) {
+	t.Helper()
+	opened := 0
+	f.registry.RegisterRich(tools.ToolDefinition{Name: "browser",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["navigate"]},"url":{"type":"string"}}}`)},
+		func(context.Context, tools.ToolCall) (tools.ToolResult, error) {
+			opened++
+			return tools.TextResult("opened"), nil
+		})
+	return func(target string) (tools.ToolResult, bool) {
+		before := opened
+		ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{OperationID: "operation", WorkspaceRoot: f.project,
+			PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject, Source: seam.PermissionTierSourceConversation}})
+		raw, _ := json.Marshal(map[string]any{"action": "navigate", "url": target})
+		result, err := f.registry.Run(ctx, tools.ToolCall{ID: "nav", Name: "browser", Arguments: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result, opened > before
+	}
+}
+
+func fileURLOf(path string) string {
+	slashed := filepath.ToSlash(path)
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed
+	}
+	return "file://" + slashed
+}
+
 // The credential list is matched without regard to case, so ~/.SSH on a
 // case-insensitive macOS or Windows volume is still the SSH folder.
 func TestReadBoundaryCredentialMatchIgnoresCase(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	boundary := tools.NewReadBoundary([]string{home}, nil, "")
+	boundary := tools.NewReadBoundary([]string{home}, nil, tools.CredentialSources{})
 	for _, path := range []string{filepath.Join(home, ".SSH", "id_rsa"), filepath.Join(home, ".Gormlin", "settings.json"), filepath.Join(home, ".aws", "credentials")} {
 		if verdict := boundary.Check(path); verdict.Allowed || verdict.Rule != tools.ReadRuleCredential {
 			t.Fatalf("%s verdict=%+v", path, verdict)
@@ -249,7 +281,7 @@ func TestReadBoundaryCredentialMatchIgnoresCase(t *testing.T) {
 func TestReadBoundaryRefusesADanglingLink(t *testing.T) {
 	project := t.TempDir()
 	symlinkOrSkip(t, filepath.Join(project, "missing-target"), filepath.Join(project, "dangling"))
-	verdict := tools.NewReadBoundary([]string{project}, nil, "").Check(filepath.Join(project, "dangling"))
+	verdict := tools.NewReadBoundary([]string{project}, nil, tools.CredentialSources{}).Check(filepath.Join(project, "dangling"))
 	if verdict.Allowed || verdict.PathClass != tools.ReadPathUnresolvable {
 		t.Fatalf("dangling link verdict=%+v", verdict)
 	}

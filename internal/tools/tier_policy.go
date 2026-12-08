@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -37,6 +38,10 @@ type TierPolicy struct {
 	// DataRoot is Gormlin's configured data root, never read at the Project
 	// tier. The platform default data root is refused as well.
 	DataRoot string
+	// CodexHome and ClaudeCredentialsPath are the configured model sign-ins;
+	// their owners add the default places, all refused at the Project tier.
+	CodexHome             string
+	ClaudeCredentialsPath string
 }
 
 func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action string, resource Resource) Decision {
@@ -75,7 +80,7 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 	var readAttrs []any
 	if decision.Allow {
 		if target, ok := projectReadTarget(resolved.Tier, family, class, resource); ok {
-			verdict := p.projectReadBoundary(ctx, origin, family, action).Check(target)
+			verdict := p.projectReadBoundary(ctx, origin, family).Check(target)
 			readAttrs = verdict.Attrs()
 			if !verdict.Allowed {
 				decision = Decision{Reason: verdict.Reason}
@@ -100,7 +105,7 @@ func projectReadTarget(tier seam.PermissionTier, family string, class ActionClas
 		return resource.Primary, true
 	}
 	if family == "browser" && resource.Kind == "url" {
-		return fileURLPath(resource.Primary)
+		return FileURLPath(resource.Primary)
 	}
 	return "", false
 }
@@ -205,28 +210,10 @@ func resolveResourcePath(raw string, roots []string) (string, error) {
 	return resolveWithExistingAncestor(raw)
 }
 
+// resolveWithExistingAncestor resolves raw the one way every path decision
+// shares (pathid): links and Windows junctions followed, a missing tail kept.
 func resolveWithExistingAncestor(raw string) (string, error) {
-	absolute, err := filepath.Abs(filepath.Clean(raw))
-	if err != nil {
-		return "", err
-	}
-	missing := []string{}
-	probe := absolute
-	for {
-		resolved, resolveErr := filepath.EvalSymlinks(probe)
-		if resolveErr == nil {
-			for i := len(missing) - 1; i >= 0; i-- {
-				resolved = filepath.Join(resolved, missing[i])
-			}
-			return filepath.Clean(resolved), nil
-		}
-		parent := filepath.Dir(probe)
-		if parent == probe {
-			return "", resolveErr
-		}
-		missing = append(missing, filepath.Base(probe))
-		probe = parent
-	}
+	return pathid.ResolveLenient(raw)
 }
 
 func withinAnyRoot(path string, roots []string) bool {

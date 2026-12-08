@@ -30,8 +30,14 @@ func readSource(ctx context.Context, req request) ([]byte, string, string, *os.F
 	if err = execution.AuthorizeAction(ctx, "fs", "read", map[string]any{"path": path}); err != nil {
 		return nil, "", "", nil, 0, typed("ERR-ARTIFACT-PATH", "The source path was refused by fs.read authority: "+err.Error())
 	}
-	f, err := os.Open(path)
+	// The file the check allowed is the file opened: at the Project tier the
+	// read boundary opens it and confirms the handle is inside the boundary.
+	f, err := fsactions.OpenRead(ctx, "read", path)
 	if err != nil {
+		var refused *fsactions.ToolError
+		if errors.As(err, &refused) && refused.Code == fsactions.CodeDenied {
+			return nil, "", "", nil, 0, typed("ERR-ARTIFACT-PATH", "The source path was refused by fs.read authority: "+err.Error())
+		}
 		return nil, "", "", nil, 0, typedCause("ERR-ARTIFACT-PATH", "The source file could not be accessed.", err)
 	}
 	info, err := f.Stat()

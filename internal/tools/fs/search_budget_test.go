@@ -58,7 +58,12 @@ func TestSearchBudgetReturnsPartialMatches(t *testing.T) {
 	if got["stopped"] != "files_budget" || got["complete"] != false || got["examined"] != float64(2) {
 		t.Fatalf("budget stop must be reported: %v", got)
 	}
-	data, binary, n, err := readSearchFile(filepath.Join(dir, "blob.bin"))
+	blob, err := os.Open(filepath.Join(dir, "blob.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blob.Close()
+	data, binary, n, err := readSearchFile(blob)
 	if err != nil || !binary || data != nil || n != binarySniffBytes {
 		t.Fatalf("binary file should cost only the sniff head: binary=%v n=%d err=%v", binary, n, err)
 	}
