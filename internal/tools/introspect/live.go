@@ -20,25 +20,51 @@ type LiveWorkingReader struct {
 }
 
 func (r LiveWorkingReader) Read(ctx context.Context, conversationID, operationID seam.OpaqueID) ([]Turn, error) {
-	var prior []Turn
-	if r.Transcript != nil {
-		var err error
-		prior, err = r.Transcript.Read(ctx, conversationID, operationID)
+	window, err := r.readWindow(ctx, conversationID, operationID, thinkingSelection{width: maxTurnsPerRead})
+	return window.ordered(), err
+}
+
+func (r LiveWorkingReader) readWindow(ctx context.Context, id, operation seam.OpaqueID, q thinkingSelection) (thinkingWindow, error) {
+	prior, err := readThinkingWindow(ctx, r.Transcript, id, operation, q)
+	if err != nil || r.Working == nil || operation == "" {
+		return prior, err
+	}
+	sequence, err := r.Working.ReadWorkingTurns(ctx, id, operation)
+	if err != nil || sequence == nil {
+		return prior, err
+	}
+	if prior.turns == nil {
+		prior.turns = make(map[int]Turn)
+	}
+	positions := make(map[string]int, len(prior.turns))
+	for n, t := range prior.turns {
+		positions[t.Key] = n
+	}
+	active := fromWorkingSequence(sequence, string(operation), false)
+	if len(q.turns) > 0 && prior.fingerprint != "" {
+		live := make(map[int]Turn, len(active))
+		for i, turn := range active {
+			live[i+1] = turn
+		}
+		selected := make([]int, len(active))
+		for i := range selected {
+			selected[i] = i + 1
+		}
+		prior.liveDigest, err = thinkingDigest(live, selected, string(operation))
 		if err != nil {
-			return nil, err
+			return prior, err
 		}
 	}
-	if r.Working == nil || operationID == "" {
-		return prior, nil
+	for _, t := range active {
+		n, overlap := positions[t.Key]
+		if !overlap {
+			prior.total++
+			n = prior.total
+		}
+		prior.turns[n] = t
+		positions[t.Key] = n
 	}
-	sequence, err := r.Working.ReadWorkingTurns(ctx, conversationID, operationID)
-	if err != nil {
-		return nil, err
-	}
-	if sequence == nil {
-		return prior, nil
-	}
-	return mergeTurns(prior, fromWorkingSequence(sequence, string(operationID), false)), nil
+	return prior, nil
 }
 
 func fromWorkingSequence(sequence *seam.WorkingTurnSequence, operationID string, interrupted bool) []Turn {
