@@ -14,6 +14,7 @@ interface Props {
   readonly onAction: (goal: GoalView, action: Extract<GoalAction, 'pause' | 'resume' | 'stop'>) => void;
   /** Set for a goal that lives in another chat: attaches it to the open one. */
   readonly onMoveHere?: (goal: GoalView) => void;
+  readonly sourceChat?: string;
 }
 
 /** Who set the goal, in plain words; null when no create receipt was kept. */
@@ -25,7 +26,7 @@ function setByText(goal: GoalView): string | null {
   return by.set_by_agent_tool ? `Set by the agent${agent}` : `Set by the agent${agent} at your request`;
 }
 
-export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction, onMoveHere }: Props) {
+export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction, onMoveHere, sourceChat }: Props) {
   const latestProgress = goal.progress.length ? goal.progress[goal.progress.length - 1] : undefined;
   const completion = [...goal.receipts].reverse().find((receipt) => receipt.completion)?.completion;
   const finished = !goalIsLive(goal);
@@ -39,7 +40,7 @@ export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction,
     {completion && <p className="goals__completion">Completion: {completion.summary}</p>}
     <p>Budget: {budgetSummary(goal)}</p>
     <GoalRuns runs={goal.runs ?? []} runsMore={goal.runs_more === true} />
-    {onMoveHere && <p className="goals__setby">{goal.target.chain_state === 'unavailable' ? 'Its chat is closed or archived.' : 'In another chat.'}</p>}
+    {sourceChat && <p className="goals__setby">{sourceChat}</p>}
     {goal.state === 'blocked' && goal.blocker?.cause && <p className="goals__cause">{goal.blocker.cause}</p>}
     {goal.state === 'blocked' && goal.blocker?.needs && <p className="goals__cause">Needs from you: {goal.blocker.needs}</p>}
     <GoalAccountingPanel live={goal.accounting} snapshots={goal.completion_accounting} />

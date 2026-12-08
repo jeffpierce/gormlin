@@ -1,0 +1,5 @@
+.otherChatGoals { display: grid; gap: var(--space-sm); margin: 0 var(--space-md) var(--space-sm); padding: var(--space-sm) var(--space-md); max-height: 25vh; overflow: auto; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); flex-shrink: 0; }
+.otherChatGoals__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm) var(--space-md); }
+.otherChatGoals__detail { display: grid; gap: var(--space-xs); flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.otherChatGoals__detail strong { color: var(--color-text-emphasis); white-space: pre-wrap; }
+.otherChatGoals__detail span { color: var(--color-text-secondary); }
