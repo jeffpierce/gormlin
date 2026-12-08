@@ -214,7 +214,7 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 	m.latestSessionRevision++
 	revision := m.latestSessionRevision
 	var err error
-	var omitted []sessionOmission
+	var omitted sessionReport
 	var image layoutfile.Layout
 	if s.tabs == nil {
 		err = s.tabPersistenceErr

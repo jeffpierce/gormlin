@@ -1,12 +1,15 @@
 package library
 
 import (
+	"encoding/json"
 	"log/slog"
+	"math"
 	"strconv"
 	"time"
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
+	"github.com/jeffpierce/gormlin/internal/layoutfile"
 	"github.com/jeffpierce/gormlin/internal/navredact"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -96,19 +99,22 @@ type sessionParts struct {
 	closes   []string
 }
 
-// guardSessionBytes fits the session into sessionBudget, so the whole file
-// stays within the writer limit. Priority: the active tab, then the other
-// open tabs in strip order, then the answer close IDs, then the answer
-// references, then the closed tabs newest first. Open tabs that fit are always
-// kept; closed history gets the room left. An entry that doesn't fit is left
-// out, later smaller ones may still fit, and every omission is returned for a
-// receipt. Kept lists keep their input order. Within budget (the usual case)
-// it returns its input unchanged.
+// guardSessionBytes fits the session into the writer limit. The fast path is
+// an upper-bound estimate (sessionBudget, entryBytes): within it, the usual
+// case, the input is returned unchanged and nothing is serialized. Past it,
+// guardSessionExact measures every entry as the file writes it and decides
+// what to leave out on the exact sizes, so nothing the file can hold is left
+// out. Priority: the active tab, then the other open tabs in strip order, then
+// the answer close IDs, then the answer references, then the closed tabs
+// newest first. Open tabs that fit are always kept; closed history gets the
+// room left. An entry that doesn't fit is left out, later smaller ones may
+// still fit, and every omission is returned for a receipt. Kept lists keep
+// their input order.
 //
 // The active tab is left out only when its own entry is larger than the whole
 // file can hold; the browser never produces such a tab (Chromium refuses URLs
 // over 2 MiB and caps titles), so that receipt marks input from outside it.
-func guardSessionBytes(in sessionParts) (sessionParts, []sessionOmission) {
+func guardSessionBytes(in sessionParts) (sessionParts, []sessionOmission, *sessionMeasure) {
 	openSize := make([]int, len(in.open))
 	closedSize := make([]int, len(in.closed))
 	answerSize := make([]int, len(in.answers))
@@ -130,15 +136,76 @@ func guardSessionBytes(in sessionParts) (sessionParts, []sessionOmission) {
 		closeSize[i] = jsonStringBound(id) + closeEntryOverhead
 		total += closeSize[i]
 	}
-	budget := sessionBudget(in.activeID)
-	if total <= budget {
-		return in, nil
+	if total <= sessionBudget(in.activeID) {
+		return in, nil, nil
 	}
-	take := func(size int) bool {
-		if size > budget {
+	return guardSessionExact(in, total+sessionHeaderBound+jsonStringBound(in.activeID))
+}
+
+// sessionMeasure is what the exact path measured, for its Debug line.
+type sessionMeasure struct {
+	estimateBytes int // the fast upper bound that sent the session here
+	exactBytes    int // the whole session at the widest geometry, as serialized
+	savedBytes    int // the saved image at the widest geometry
+	leftOut       int
+}
+
+// guardSessionExact runs when the fast estimate says the session doesn't fit.
+// The estimate counts every entry high (conservative escape counts and a
+// fixed overhead), so near the writer limit it would leave out entries the
+// file can hold. Here each entry is serialized as window-layout.json writes it
+// (MarshalIndent, two levels deep) and the header is measured with every
+// geometry field at its widest, so what this keeps is exactly what the writer
+// will accept, and a later geometry-only write still fits. Priority is the
+// same as the estimate's: the active tab, the other open tabs in strip order,
+// the answer close IDs, the answer references, then the closed tabs newest
+// first. An entry that can't be serialized at all is left out with a receipt.
+func guardSessionExact(in sessionParts, estimate int) (sessionParts, []sessionOmission, *sessionMeasure) {
+	m := &sessionMeasure{estimateBytes: estimate}
+	header := exactHeaderBytes(in.activeID)
+	budget := filestore.MaxFileBytes - header
+	openSize := make([]int, len(in.open))
+	closedSize := make([]int, len(in.closed))
+	answerSize := make([]int, len(in.answers))
+	closeSize := make([]int, len(in.closes))
+	whole := map[string]bool{}
+	add := func(list string, size int) int {
+		if !whole[list] {
+			whole[list] = true
+			m.exactBytes += listFramingBytes(list)
+		}
+		m.exactBytes += size
+		return size
+	}
+	m.exactBytes = header
+	for i, t := range in.open {
+		openSize[i] = add(layoutKeyTabs, exactElementBytes(tabsToLayout([]seam.BrowserTab{t})[0]))
+	}
+	for i, id := range in.closes {
+		closeSize[i] = add(layoutKeyClosedAnswers, exactElementBytes(id))
+	}
+	for i, a := range in.answers {
+		answerSize[i] = add(layoutKeyAnswers, exactElementBytes(answerToLayout(a)))
+	}
+	for i, t := range in.closed {
+		closedSize[i] = add(layoutKeyClosedTabs, exactElementBytes(closedToLayout([]seam.BrowserTab{t})[0]))
+	}
+	if m.exactBytes <= filestore.MaxFileBytes {
+		m.savedBytes = m.exactBytes
+		return in, nil, m
+	}
+
+	started := map[string]bool{}
+	take := func(list string, size int) bool {
+		need := size
+		if !started[list] {
+			need += listFramingBytes(list)
+		}
+		if need > budget {
 			return false
 		}
-		budget -= size
+		budget -= need
+		started[list] = true
 		return true
 	}
 	out := sessionParts{activeID: in.activeID}
@@ -148,13 +215,13 @@ func guardSessionBytes(in sessionParts) (sessionParts, []sessionOmission) {
 	for i, t := range in.open {
 		if in.activeID != "" && t.ID == in.activeID {
 			active = i
-			keepOpen[i] = take(openSize[i])
+			keepOpen[i] = take(layoutKeyTabs, openSize[i])
 			break
 		}
 	}
 	for i := range in.open {
 		if i != active {
-			keepOpen[i] = take(openSize[i])
+			keepOpen[i] = take(layoutKeyTabs, openSize[i])
 		}
 	}
 	for i, t := range in.open {
@@ -168,27 +235,67 @@ func guardSessionBytes(in sessionParts) (sessionParts, []sessionOmission) {
 		omitted = append(omitted, sessionOmission{list: SessionListOpen, tab: t, entryBytes: openSize[i]})
 	}
 	for i, id := range in.closes {
-		if take(closeSize[i]) {
+		if take(layoutKeyClosedAnswers, closeSize[i]) {
 			out.closes = append(out.closes, id)
 		} else {
 			omitted = append(omitted, sessionOmission{list: SessionListClosedAnswers, closeID: id, entryBytes: closeSize[i]})
 		}
 	}
 	for i, a := range in.answers {
-		if take(answerSize[i]) {
+		if take(layoutKeyAnswers, answerSize[i]) {
 			out.answers = append(out.answers, a)
 		} else {
 			omitted = append(omitted, sessionOmission{list: SessionListAnswers, answer: a, entryBytes: answerSize[i]})
 		}
 	}
 	for i, t := range in.closed {
-		if take(closedSize[i]) {
+		if take(layoutKeyClosedTabs, closedSize[i]) {
 			out.closed = append(out.closed, t)
 		} else {
 			omitted = append(omitted, sessionOmission{list: SessionListClosed, tab: t, entryBytes: closedSize[i]})
 		}
 	}
-	return out, omitted
+	m.savedBytes = filestore.MaxFileBytes - budget
+	m.leftOut = len(omitted)
+	return out, omitted, m
+}
+
+// Keys of the session lists in window-layout.json.
+const (
+	layoutKeyTabs          = "tabs"
+	layoutKeyClosedTabs    = "closed_tabs"
+	layoutKeyAnswers       = "answers"
+	layoutKeyClosedAnswers = "closed_answers"
+)
+
+// exactHeaderBytes is window-layout.json with no session list, every geometry
+// field at its widest and this active tab ID, as MarshalIndent writes it.
+func exactHeaderBytes(activeID string) int {
+	data, err := json.MarshalIndent(layoutfile.Layout{Version: layoutfile.Version, X: math.MinInt32, Y: math.MinInt32,
+		Width: math.MinInt32, Height: math.MinInt32, Maximized: true, ActiveTabID: activeID}, "", "  ")
+	if err != nil {
+		return filestore.MaxFileBytes + 1
+	}
+	return len(data)
+}
+
+// listFramingBytes is what a non-empty list adds beyond its elements:
+// `,\n  "key": [\n` before and `\n  ]` after, less the ",\n" that
+// exactElementBytes charges the last element.
+func listFramingBytes(key string) int {
+	return len(",\n  \"") + len(key) + len("\": [\n") + len("\n  ]") - len(",\n")
+}
+
+// exactElementBytes is one list element as it sits in the file: four spaces
+// of indentation, the element indented two levels deep, then ",\n". A value
+// that can't be serialized (a time past year 9999) is too large to keep, so
+// it is left out with a receipt rather than failing the whole save.
+func exactElementBytes(v any) int {
+	data, err := json.MarshalIndent(v, "    ", "  ")
+	if err != nil {
+		return filestore.MaxFileBytes + 1
+	}
+	return len("    ") + len(data) + len(",\n")
 }
 
 // answerEntryBytes is an upper bound on what one answer reference adds to the

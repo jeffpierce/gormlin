@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"sort"
 
+	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/layoutfile"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -43,7 +44,7 @@ func tabsFromLayout(in []layoutfile.Tab) []seam.BrowserTab {
 // (guardSessionBytes) are applied here, to the image only: what they leave out
 // stays in Store memory and is returned, for the caller to name.
 func sessionToLayout(tabs []seam.BrowserTab, activeID string, closed []seam.BrowserTab,
-	answers []seam.BrowserAnswerReference, closes map[string]struct{}) (layoutfile.Layout, []sessionOmission) {
+	answers []seam.BrowserAnswerReference, closes map[string]struct{}) (layoutfile.Layout, []sessionOmission, *sessionMeasure) {
 	closeIDs := make([]string, 0, len(closes))
 	for id := range closes {
 		closeIDs = append(closeIDs, id)
@@ -54,25 +55,37 @@ func sessionToLayout(tabs []seam.BrowserTab, activeID string, closed []seam.Brow
 	for _, t := range countDropped {
 		omitted = append(omitted, sessionOmission{list: SessionListOpen, cause: omittedByCount, tab: t})
 	}
-	parts, sized := guardSessionBytes(sessionParts{open: tabs, activeID: activeID, closed: closed, answers: answers, closes: closeIDs})
+	parts, sized, measured := guardSessionBytes(sessionParts{open: tabs, activeID: activeID, closed: closed, answers: answers, closes: closeIDs})
 	omitted = append(omitted, sized...)
 	l := layoutfile.Layout{ActiveTabID: parts.activeID, Tabs: tabsToLayout(parts.open), ClosedTabs: closedToLayout(parts.closed)}
 	for _, a := range parts.answers {
-		l.Answers = append(l.Answers, layoutfile.Answer{ID: a.ID, TabID: a.TabID, ConversationID: a.ConversationID,
-			RequestID: a.RequestID, OperationID: a.OperationID, ObservedURL: a.ObservedURL, State: a.State,
-			CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt})
+		l.Answers = append(l.Answers, answerToLayout(a))
 	}
 	if len(parts.closes) > 0 {
 		l.ClosedAnswers = parts.closes
 	}
-	return l, omitted
+	return l, omitted, measured
+}
+
+func answerToLayout(a seam.BrowserAnswerReference) layoutfile.Answer {
+	return layoutfile.Answer{ID: a.ID, TabID: a.TabID, ConversationID: a.ConversationID,
+		RequestID: a.RequestID, OperationID: a.OperationID, ObservedURL: a.ObservedURL, State: a.State,
+		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
+}
+
+// sessionReport is what building a saved image has to log once m.mu is
+// released: the omissions not named before, and the exact-size measurement
+// when the estimate sent the session there.
+type sessionReport struct {
+	omitted  []sessionOmission
+	measured *sessionMeasure
 }
 
 // sessionImageLocked is the saved image of Store memory plus the omissions
 // not named before; the caller logs those after releasing m.mu. Caller holds
 // m.mu.
-func (m *memory) sessionImageLocked() (layoutfile.Layout, []sessionOmission) {
-	l, omitted := sessionToLayout(m.tabs, m.activeID, m.closed, m.answers, m.closes)
+func (m *memory) sessionImageLocked() (layoutfile.Layout, sessionReport) {
+	l, omitted, measured := sessionToLayout(m.tabs, m.activeID, m.closed, m.answers, m.closes)
 	keys := make([]string, len(omitted))
 	for i, o := range omitted {
 		keys[i] = o.key()
@@ -81,11 +94,16 @@ func (m *memory) sessionImageLocked() (layoutfile.Layout, []sessionOmission) {
 	for _, i := range m.notSaved.note(keys) {
 		fresh = append(fresh, omitted[i])
 	}
-	return l, fresh
+	return l, sessionReport{omitted: fresh, measured: measured}
 }
 
-func logSessionOmissions(omitted []sessionOmission) {
-	for _, o := range omitted {
+func logSessionOmissions(r sessionReport) {
+	if m := r.measured; m != nil {
+		slog.Default().Debug("browser session size guard measured exactly", "module", string(seam.ModuleBrowser),
+			"estimate_bytes", m.estimateBytes, "exact_bytes", m.exactBytes, "saved_bytes", m.savedBytes,
+			"file_bound", filestore.MaxFileBytes, "left_out", m.leftOut)
+	}
+	for _, o := range r.omitted {
 		switch {
 		case o.cause == omittedByCount:
 			LogOpenTabNotSaved(slog.Default(), OpenTabNotSavedAtQueue, o.tab)

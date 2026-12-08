@@ -101,7 +101,7 @@ func (s *Store) BeginTabPersistence() {
 	}
 	p.signalChangedLocked()
 	p.mu.Unlock()
-	var omitted []sessionOmission
+	var omitted sessionReport
 	if start && s.mem.latestSessionRevision > 0 {
 		var image layoutfile.Layout
 		image, omitted = s.mem.sessionImageLocked()

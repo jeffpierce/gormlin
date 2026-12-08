@@ -43,7 +43,7 @@ func TestSessionBudgetBoundsTheWholeFile(t *testing.T) {
 		tab := seam.BrowserTab{ID: s, URL: s, Title: s, Pinned: true, RestoreBasis: "last_get", ClosedAt: at, CloseCause: s}
 		ans := seam.BrowserAnswerReference{ID: s, TabID: s, ConversationID: s, RequestID: s, OperationID: s, ObservedURL: s,
 			State: s, CreatedAt: at, UpdatedAt: at}
-		l, _ := sessionToLayout([]seam.BrowserTab{tab, tab}, s, []seam.BrowserTab{tab, tab},
+		l, _, _ := sessionToLayout([]seam.BrowserTab{tab, tab}, s, []seam.BrowserTab{tab, tab},
 			[]seam.BrowserAnswerReference{ans, ans}, map[string]struct{}{s: {}, s + "x": {}})
 		l.Version, l.X, l.Y, l.Width, l.Height, l.Maximized = 1, -2147483648, -2147483648, -2147483648, -2147483648, true
 		data, err := json.MarshalIndent(l, "", "  ")
@@ -54,6 +54,45 @@ func TestSessionBudgetBoundsTheWholeFile(t *testing.T) {
 			jsonStringBound(s) + jsonStringBound(s+"x") + 2*closeEntryOverhead
 		if len(data) > bound {
 			t.Fatalf("%q: file is %d bytes, bound %d", s, len(data), bound)
+		}
+	}
+}
+
+// The exact path's arithmetic matches the bytes the writer produces: for
+// sessions with every list present or absent, odd strings and the widest
+// geometry, the measured size equals len(MarshalIndent) of the saved image.
+func TestExactSessionSizeMatchesTheWriter(t *testing.T) {
+	at := time.Date(2026, 12, 7, 1, 2, 3, 456789, time.FixedZone("x", -7*3600))
+	for _, s := range []string{"x", "<&>\"\\", strings.Repeat(" ", 3), "\xff\xfe", "日本"} {
+		tab := seam.BrowserTab{ID: "t" + s, URL: "https://a.example/" + s, Title: s, Pinned: true, RestoreBasis: "last_get", ClosedAt: at, CloseCause: s}
+		bare := seam.BrowserTab{ID: "b" + s, URL: "u" + s}
+		ans := seam.BrowserAnswerReference{ID: "a" + s, TabID: s, ConversationID: s, RequestID: s, OperationID: s, ObservedURL: s,
+			State: s, CreatedAt: at, UpdatedAt: at}
+		for _, in := range []sessionParts{
+			{open: []seam.BrowserTab{tab, bare}, activeID: tab.ID, closed: []seam.BrowserTab{tab, bare},
+				answers: []seam.BrowserAnswerReference{ans}, closes: []string{s, s + "y"}},
+			{open: []seam.BrowserTab{bare}},
+			{closed: []seam.BrowserTab{tab}, answers: []seam.BrowserAnswerReference{ans}},
+			{closes: []string{s}},
+			{},
+		} {
+			_, omitted, m := guardSessionExact(in, 0)
+			if len(omitted) != 0 || m == nil {
+				t.Fatalf("%q: small session left out %d", s, len(omitted))
+			}
+			l := layoutfile.Layout{Version: layoutfile.Version, X: -2147483648, Y: -2147483648, Width: -2147483648,
+				Height: -2147483648, Maximized: true, ActiveTabID: in.activeID, Tabs: tabsToLayout(in.open),
+				ClosedTabs: closedToLayout(in.closed), ClosedAnswers: in.closes}
+			for _, a := range in.answers {
+				l.Answers = append(l.Answers, answerToLayout(a))
+			}
+			data, err := json.MarshalIndent(l, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.exactBytes != len(data) || m.savedBytes != len(data) {
+				t.Fatalf("%q %+v: measured %d (saved %d), writer %d", s, in, m.exactBytes, m.savedBytes, len(data))
+			}
 		}
 	}
 }
