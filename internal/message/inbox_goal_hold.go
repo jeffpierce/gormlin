@@ -17,7 +17,7 @@ func (a *Authority) watchGoalChildHolds() {
 		return
 	}
 	a.goalChildHolds = holds
-	holds.OnGoalChildConversationsReleased(a.releaseGoalChildWork)
+	a.stopGoalChildHolds = holds.OnGoalChildConversationsReleased(a.releaseGoalChildWork)
 }
 
 // releaseGoalChildWork rechecks the child inbox after a goal transition.

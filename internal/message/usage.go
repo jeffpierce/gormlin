@@ -4,21 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
-	"time"
 )
 
-// attemptModelRoute names the admitted attempt's model and route for the Palace
-// writer stamp: the vendor model id, and "<route type>/<route instance>".
-func attemptModelRoute(binding seam.BindingCoordinate) (model, route string) {
-	if binding.RouteTypeID != "" || binding.RouteInstanceID != "" {
-		route = string(binding.RouteTypeID) + "/" + string(binding.RouteInstanceID)
-	}
-	return binding.VendorModelID, route
-}
-
-// Each adapter invocation is its own accounting attempt, including tool loops.
 func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter, req seam.DispatchRequest, sink seam.StreamSink) (returned seam.DispatchOutcome, returnedErr error) {
 	// Sampling (sampling.go) is detached like the summary and never claims the live attempt.
 	sampling := req.Purpose == seam.PurposeMCPSampling
@@ -138,6 +129,10 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	// next request, then clone it only for the adapter snapshot below.
 	req.WorkingTurns = canonicalWorking
 	if a.usageStore == nil {
+		if hold := a.checkWokenChildDispatch(ctx, job); hold != nil {
+			started := false
+			return seam.DispatchOutcome{Started: &started, Failure: hold}, *hold
+		}
 		if a.live != nil {
 			started := false
 			return seam.DispatchOutcome{Started: &started}, errors.New("live control requires usage accounting")
@@ -181,7 +176,12 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	canonicalRequest.Binding, canonicalRequest.RouteModel, canonicalRequest.Credential = req.Binding, req.RouteModel, req.Credential
 	job.currentUsageAttemptID = id
 	// goal_usage.go: a request whose goal accounting cannot be written goes unsent.
-	goalErr := a.attributeGoalUsage(ctx, job, id)
+	var goalErr error
+	if hold := a.checkWokenChildDispatch(ctx, job); hold != nil {
+		goalErr = *hold
+	} else {
+		goalErr = a.attributeGoalUsage(ctx, job, id)
+	}
 	// The Palace writer stamp's model and route are the SAME binding the usage
 	// attribution just admitted (no second lookup).
 	job.currentAttemptModel, job.currentAttemptRoute = attemptModelRoute(attribution.SelectedBinding)
@@ -232,8 +232,14 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	if goalErr != nil {
 		started := false
 		typed := goalAccountingFailure(job, goalErr)
-		result.Started, result.Failure = &started, &typed
 		err = goalErr
+		if _, _, held := seam.GoalNotActiveOf(goalErr); held {
+			errors.As(goalErr, &typed)
+		} else if woken := a.wokenStartItems(job); len(woken) > 0 {
+			typed = *a.deferWokenChild(ctx, job, "", "", woken, goalErr)
+			err = typed
+		}
+		result.Started, result.Failure = &started, &typed
 	} else if liveErr != nil {
 		started := false
 		result.Started = &started
@@ -290,15 +296,4 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		}
 	}
 	return result, err
-}
-
-func (a *Authority) receiptBilling(job *dispatchJob) seam.Billing {
-	b := unobservedBilling()
-	if m := job.provider.metadata; job.provider.hasMetadata {
-		b.BillingLaneID = m.BillingLaneID
-		b.IntendedClass = m.IntendedClass
-		b.IntendedLane = m.IntendedClass
-		b.EvidenceKind = "intended_lane_only"
-	}
-	return b
 }

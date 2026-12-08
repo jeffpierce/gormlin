@@ -70,7 +70,14 @@ type GoalChildConversationHolds interface {
 	HoldGoalChildConversation(ctx context.Context, conversationID OpaqueID) (goalID OpaqueID, state GoalState, held bool, err error)
 	// OnGoalChildConversationsReleased registers a callback, off the goal's
 	// lock, to recheck held conversations after a goal transition.
-	OnGoalChildConversationsReleased(func(GoalChildRelease))
+	OnGoalChildConversationsReleased(func(GoalChildRelease)) func()
+}
+
+// GoalChildBudgetAuthority measures all owners of a woken conversation at
+// admission and completion without advancing a parent's continuation.
+type GoalChildBudgetAuthority interface {
+	GoalChildConversationGoals(context.Context, OpaqueID) ([]OpaqueID, error)
+	CheckGoalChildBudget(ctx context.Context, goals []OpaqueID, conversation, operation OpaqueID, boundary string) error
 }
 
 // GoalWokenChildUsageWriter records later child usage before provider handoff.

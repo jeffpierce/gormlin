@@ -65,7 +65,7 @@ func (s *Store) captureInheritedGoalExecution(request seam.GoalExecutionCapture)
 	snapshot.WorkOriginID = request.InheritedWorkOriginID
 	snapshot.CapturedAt = time.Now().UTC()
 	s.ops.putSnapshot(snapshot)
-	s.recordChildConversation(child.goal, request.InheritedWorkOriginID, request.ConversationID)
+	_ = s.recordChildConversation(child.goal, request.InheritedWorkOriginID, request.ConversationID, "delegated_capture") // failures are logged and retried from the saved assignment
 	return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: snapshot}, nil
 }
 

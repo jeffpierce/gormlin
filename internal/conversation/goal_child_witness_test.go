@@ -7,20 +7,27 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/goals"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/message"
-	"github.com/jeffpierce/gormlin/internal/outcome"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/usage"
 )
 
 func TestGoalChildWakeBudgetAndStopWitness(t *testing.T) {
+	for _, scenario := range []string{"stop", "legacy", "legacy_archived", "save_retry", "pause_race", "read_race", "budget_before", "budget_after"} {
+		t.Run(scenario, func(t *testing.T) { runChildWakeWitness(t, scenario) })
+	}
+}
+
+func runChildWakeWitness(t *testing.T, scenario string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	conv, home, parent, endpoint := conversation.GoalChildWitnessSetup(t)
@@ -29,10 +36,17 @@ func TestGoalChildWakeBudgetAndStopWitness(t *testing.T) {
 	goal := goalruntime.New(goals.NewStore(home, witnessTarget{}, log), nil)
 	usageStore := usage.NewStore(home, log)
 	goal.SetUsageReader(usageStore)
+	goal.SetGoalChildAttributionSourceReader(conv)
 	goal.SetActiveTimeHome(home)
 	operator := seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: endpoint.PrincipalID, DirectHumanRequest: true}
+	limit := "1000"
+	if scenario == "budget_before" {
+		limit = "22"
+	} else if scenario == "budget_after" {
+		limit = "33"
+	}
 	spec := seam.GoalSpec{Objective: "witness child wake", Target: seam.GoalTarget{StandingAgentID: parent.StandingAgentID, Original: parent},
-		Budgets: []seam.GoalBudget{{BudgetID: "tokens", Kind: seam.GoalBudgetTokens, Limit: "1000", Unit: "tokens"}}}
+		Budgets: []seam.GoalBudget{{BudgetID: "tokens", Kind: seam.GoalBudgetTokens, Limit: limit, Unit: "tokens"}}}
 	created, err := goal.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "create", Action: seam.GoalCreate, Spec: &spec}, operator)
 	witnessOK(t, err)
 	query := seam.GoalReadQuery{GoalID: created.GoalID, PrincipalID: endpoint.PrincipalID, Limit: 1}
@@ -42,12 +56,15 @@ func TestGoalChildWakeBudgetAndStopWitness(t *testing.T) {
 	conv.SetWorkBindingValidator(func(context.Context, uint64, seam.WorkBindingIntent) error { return nil })
 	conv.SetWorkDispatchValidator(func(context.Context, seam.WorkBindingIntent, seam.Accepted) error { return nil })
 
+	var wakeCalls atomic.Int32
+	capture := &childWitnessCapture{Runtime: goal, scenario: scenario, home: home, created: created, operator: operator, parentConversation: parent.ConversationID}
 	// The stub provider is the only provider boundary. A new store opened at
 	// handoff must already see the wake attempt's membership, without a flush.
 	adapter := witnessProvider{observe: func(ctx context.Context, req seam.DispatchRequest) error {
 		if len(req.Command.InboxBatch) != 1 || req.Command.InboxBatch[0].Origin != seam.InboxOriginWake {
 			return nil
 		}
+		wakeCalls.Add(1)
 		view, err := goals.NewStore(home, witnessTarget{}, log).ReadGoal(ctx, query)
 		if err != nil {
 			return err
@@ -60,6 +77,12 @@ func TestGoalChildWakeBudgetAndStopWitness(t *testing.T) {
 			if member.WorkRole == "delegated" {
 				delegated++
 			}
+		}
+		if scenario == "pause_race" || scenario == "read_race" {
+			if len(view.Goals[0].UnallocatedUsageAttemptIDs) != 1 {
+				return fmt.Errorf("durable unallocated wake marker missing at handoff")
+			}
+			return nil
 		}
 		if delegated != 2 {
 			return fmt.Errorf("durable wake membership missing at handoff: %v", view.Goals[0].UsageMemberships)
@@ -78,10 +101,11 @@ func TestGoalChildWakeBudgetAndStopWitness(t *testing.T) {
 		return providerruntime.Committed, nil
 	})
 	witnessOK(t, err)
-	msg := message.New(message.Config{Runtime: providers, Store: conv, Journal: conv, LiveControls: conv, UsageStore: usageStore,
-		GoalExecutions: goal, GoalContinuations: goal, GoalUsage: goal, Goals: goal, Classifier: witnessClassifier{},
-		ConfigRevision: seam.ConfigRevisionInt(1), Logger: log, OnTerminal: func(op seam.OpaqueID) { terminal <- op }})
-	defer msg.Close()
+	cfg := message.Config{Runtime: providers, Store: conv, Journal: conv, LiveControls: conv, UsageStore: usageStore,
+		GoalExecutions: capture, GoalContinuations: goal, GoalUsage: goal, Goals: goal, Classifier: witnessClassifier{},
+		ConfigRevision: seam.ConfigRevisionInt(1), Logger: log, OnTerminal: func(op seam.OpaqueID) { terminal <- op }}
+	msg := message.New(cfg)
+	defer func() { msg.Close() }()
 	conv.SetAgentActivityReader(msg)
 	goal.SetCanceler(msg)
 	next := func() seam.OpaqueID {
@@ -128,9 +152,34 @@ func TestGoalChildWakeBudgetAndStopWitness(t *testing.T) {
 	witnessOK(t, err)
 	dispatch, err := conv.NewWorkDispatch(producer, endpoint, plan)
 	witnessOK(t, err)
+	if scenario == "save_retry" {
+		capture.failChildLink.Store(true)
+	}
 	_, err = msg.SendWork(ctx, dispatch, witnessSink{})
 	witnessOK(t, err)
 	childOp := next()
+	if scenario == "legacy_archived" {
+		childJob, err := home.Jobs.Read(string(child.WorkOriginID))
+		witnessOK(t, err)
+		childJob.State = jobfiles.StateDone
+		witnessOK(t, home.Jobs.Write(childJob))
+		witnessOK(t, home.Jobs.Archive(childJob.ID))
+	}
+	if scenario == "legacy" || scenario == "legacy_archived" || scenario == "save_retry" {
+		// Discard all goal attribution memory. The child job and the goal's
+		// original work-origin link are the only sources on the next wake.
+		witnessOK(t, goal.FlushUsageAttribution("witness_reopen"))
+		msg.Close()
+		goal = goalruntime.New(goals.NewStore(home, witnessTarget{}, log), nil)
+		if scenario != "legacy_archived" {
+			goal.SetGoalChildAttributionSourceReader(conv)
+		}
+		goal.SetUsageReader(usageStore)
+		cfg.GoalExecutions, cfg.GoalContinuations, cfg.GoalUsage, cfg.Goals = goal, goal, goal, goal
+		msg = message.New(cfg)
+		conv.SetAgentActivityReader(msg)
+		goal.SetCanceler(msg)
+	}
 	childProducer, _, _, err := conv.OpenMessageWorkProducer(ctx, ctx, childOp)
 	witnessOK(t, err)
 	coord := conversation.GoalChildWitnessAttach(t, endpoint, child.Child.ConversationID)
@@ -146,7 +195,9 @@ func TestGoalChildWakeBudgetAndStopWitness(t *testing.T) {
 		}
 		return view
 	}
-	assertBudget(snapshot.Snapshot, "22")
+	if scenario == "stop" {
+		assertBudget(snapshot.Snapshot, "22")
+	}
 	wake := func() seam.OpaqueID {
 		t.Helper()
 		w, err := conv.AdmitWake(ctx, childProducer, seam.WakeCreateCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1, ExpectedConfigRevision: 1,
@@ -154,6 +205,10 @@ func TestGoalChildWakeBudgetAndStopWitness(t *testing.T) {
 		witnessOK(t, err)
 		witnessOK(t, msg.ResumePendingInbox(ctx, endpoint))
 		return w.WorkOriginID
+	}
+	if scenario != "stop" {
+		checkChildRiskWitness(t, ctx, scenario, goal, conv, usageStore, coord, query, logs, &wakeCalls, wake, next)
+		return
 	}
 	first := wake()
 	operation := next()
@@ -240,52 +295,3 @@ func awaitChildWitnessLog(t *testing.T, ctx context.Context, log *passLog, value
 		}
 	}
 }
-
-type witnessTarget struct{}
-
-func (witnessTarget) ResolveGoalTarget(_ context.Context, principal, agent seam.OpaqueID, original seam.ConversationCoordinate) (seam.GoalTarget, error) {
-	return seam.GoalTarget{PrincipalID: principal, StandingAgentID: agent, Original: original, Current: original, ChainState: "original"}, nil
-}
-
-type witnessProvider struct {
-	observe func(context.Context, seam.DispatchRequest) error
-}
-
-func (witnessProvider) BindingID() seam.OpaqueID { return "binding" }
-func (p witnessProvider) Dispatch(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
-	if err := p.observe(ctx, req); err != nil {
-		return seam.DispatchOutcome{}, err
-	}
-	if err := req.UsageObserver.BeforeEffect(ctx, seam.UsageEffect{}); err != nil {
-		return seam.DispatchOutcome{}, err
-	}
-	input, output, total := int64(10), int64(1), int64(11)
-	err := req.UsageObserver.Observe(ctx, seam.UsageObservation{Source: "provider", SourceKey: "witness",
-		Scope: "request_cumulative", Complete: true, EvidenceClass: "provider_reported", ObservedAt: time.Now().UTC(),
-		Counters: seam.UsageCounters{InputTokens: &input, OutputTokens: &output, TotalTokens: &total}})
-	if err != nil {
-		return seam.DispatchOutcome{}, err
-	}
-	err = sink.Emit(seam.StreamEvent{EventType: seam.StreamMessageCompleted, MessageID: req.Command.MessageID, Terminal: true})
-	reply := seam.TextContent("acknowledged")
-	return seam.DispatchOutcome{TerminalEventType: seam.StreamMessageCompleted, StopReason: seam.StopReasonEndTurn, AssistantContent: &reply}, err
-}
-
-type witnessCredential struct{}
-
-func (witnessCredential) ReferenceID() seam.CredentialReferenceID { return "credential" }
-func (witnessCredential) Generation() int64                       { return 1 }
-func (witnessCredential) AuthClass() seam.AuthClass               { return seam.AuthClassAPIKey }
-
-type witnessClassifier struct{}
-
-func (witnessClassifier) Classify(ctx context.Context, e seam.ClassificationEvidence) seam.TypedError {
-	return outcome.Classify(ctx, e)
-}
-
-type witnessSink struct{}
-
-func (witnessSink) Accepted(seam.Accepted) error { return nil }
-func (witnessSink) Emit(seam.StreamEvent) error  { return nil }
-func (witnessSink) Result(seam.Result) error     { return nil }
-func (witnessSink) Error(seam.ErrorEvent) error  { return nil }

@@ -3,6 +3,7 @@ package goals
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -29,7 +30,7 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 			sel.WorkRole != request.WorkRole || sel.ExplicitGoalID != request.ExplicitGoalID || !sameOpaqueIDs(sel.ExplicitGoalIDs, request.AmbiguousExplicitGoalIDs) {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: operation already has a different selection")
 		}
-		return seam.GoalExecutionCaptureReply{Reason: sel.Reason}, nil
+		return seam.GoalExecutionCaptureReply{Reason: sel.Reason, UnallocatedGoalIDs: slices.Clone(sel.UnallocatedGoalIDs)}, nil
 	}
 	if snapshot, found, e := s.snapshotFor(request.OperationID); e != nil {
 		return seam.GoalExecutionCaptureReply{}, e
@@ -115,7 +116,7 @@ func (s *Store) GoalExecutionForOperation(ctx context.Context, operation seam.Op
 		return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: snapshot}, nil
 	}
 	if sel, found := s.ops.selection(operation); found {
-		return seam.GoalExecutionCaptureReply{Reason: sel.Reason}, nil
+		return seam.GoalExecutionCaptureReply{Reason: sel.Reason, UnallocatedGoalIDs: slices.Clone(sel.UnallocatedGoalIDs)}, nil
 	}
 	return seam.GoalExecutionCaptureReply{}, nil
 }

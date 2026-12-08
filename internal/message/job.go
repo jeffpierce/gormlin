@@ -11,6 +11,7 @@ import (
 
 // dispatchJob is exactly what the worker needs to run one accepted operation.
 type dispatchJob struct {
+	retryHeldChild   bool
 	lastFailurePaced bool
 	lastPacedRoute   providerRouteKey
 	// outputMediaDecision is the last logged image-output capability, so a

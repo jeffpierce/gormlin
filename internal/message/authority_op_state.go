@@ -63,6 +63,7 @@ type opState struct {
 	// unallocated.
 	goalUnallocated       []seam.OpaqueID
 	goalUnallocatedReason string
+	goalCaptureReason     string
 
 	dispatchStarted      bool
 	cancelRequested      bool

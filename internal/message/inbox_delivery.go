@@ -73,7 +73,7 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 		state = seam.InboxStateFailed
 		if job.currentAttemptEffect {
 			state, cause = seam.InboxStateFailed, "provider_handoff_unconfirmed"
-		} else if cause == string(seam.CodeGoalNotActive) {
+		} else if cause == string(seam.CodeGoalNotActive) || seam.GoalNotActiveReason(cause) {
 			state = seam.InboxStatePending
 		}
 	}

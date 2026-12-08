@@ -21,15 +21,17 @@ type revisionKey struct {
 }
 
 type attribution struct {
-	buildMu sync.Mutex // serializes the one-time index build (file reads); never held with mu
-	mu      sync.Mutex // guards everything below; held only for map operations
-	built   bool
-	attempt map[seam.OpaqueID]attemptOwner
-	origin  map[seam.OpaqueID]seam.OpaqueID
-	conv    map[seam.OpaqueID][]convOwner // child conversation -> the child records it was recorded on
-	valid   map[revisionKey]struct{}      // goal revisions already confirmed to exist
-	pending map[seam.OpaqueID][]membershipRecord
-	timers  map[seam.OpaqueID]*time.Timer
+	childBackfillMu  sync.Mutex // serializes exact assignment reads for legacy links
+	buildMu          sync.Mutex // serializes the one-time index build (file reads); never held with mu
+	mu               sync.Mutex // guards everything below; held only for map operations
+	built            bool
+	attempt          map[seam.OpaqueID]attemptOwner
+	origin           map[seam.OpaqueID]seam.OpaqueID
+	unlinkedChildren map[seam.OpaqueID]seam.OpaqueID // origin -> goal before its conversation is recorded
+	conv             map[seam.OpaqueID][]convOwner   // child conversation -> the child records it was recorded on
+	valid            map[revisionKey]struct{}        // goal revisions already confirmed to exist
+	pending          map[seam.OpaqueID][]membershipRecord
+	timers           map[seam.OpaqueID]*time.Timer
 }
 
 // ensureAttributionIndex builds the attempt and origin indexes from the goals on first use.
@@ -56,6 +58,7 @@ func (s *Store) ensureAttributionIndex() error {
 	attempts := map[seam.OpaqueID]attemptOwner{}
 	origins := map[seam.OpaqueID]seam.OpaqueID{}
 	convs := map[seam.OpaqueID][]convOwner{}
+	unlinked := map[seam.OpaqueID]seam.OpaqueID{}
 	for _, g := range goals {
 		for _, m := range g.body.Memberships {
 			if _, dup := attempts[m.AttemptID]; !dup {
@@ -66,13 +69,16 @@ func (s *Store) ensureAttributionIndex() error {
 			if _, dup := origins[c.WorkOriginID]; !dup {
 				origins[c.WorkOriginID] = g.id()
 			}
+			if c.Kind == "" && len(c.ConversationIDs) == 0 {
+				unlinked[c.WorkOriginID] = g.id()
+			}
 			for _, conv := range c.ConversationIDs {
 				convs[conv] = addConvOwner(convs[conv], convOwner{goal: g.id(), origin: c.WorkOriginID})
 			}
 		}
 	}
 	s.attr.mu.Lock()
-	s.attr.attempt, s.attr.origin, s.attr.conv, s.attr.built = attempts, origins, convs, true
+	s.attr.attempt, s.attr.origin, s.attr.conv, s.attr.unlinkedChildren, s.attr.built = attempts, origins, convs, unlinked, true
 	if s.attr.valid == nil {
 		s.attr.valid = map[revisionKey]struct{}{}
 	}
@@ -112,6 +118,7 @@ func (s *Store) noteOrigin(origin, goalID seam.OpaqueID) {
 func (s *Store) forgetOrigin(origin seam.OpaqueID) {
 	s.attr.mu.Lock()
 	delete(s.attr.origin, origin)
+	delete(s.attr.unlinkedChildren, origin)
 	s.attr.mu.Unlock()
 }
 

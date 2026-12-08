@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -231,27 +232,29 @@ func TestFailedUnallocatedWriteIsRefusedNotKept(t *testing.T) {
 	ctx := context.Background()
 	s, h, _ := attributionStore(t, 40*time.Millisecond)
 	goal := lockTestCreate(t, s, "conv-unalloc-fault")
-	var mu sync.Mutex
-	failing := true
-	saveFault = func(id seam.OpaqueID) error {
-		mu.Lock()
-		defer mu.Unlock()
-		if failing && id == goal.GoalID {
-			return fmt.Errorf("disk full")
-		}
-		return nil
+	path, err := historyPath(h.Files, string(goal.GoalID))
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { saveFault = nil })
-	err := s.RecordUnallocatedUsageAttempt(ctx, goal.GoalID, "attempt-lost", "goal_usage_attribution_failed")
-	if err == nil || !strings.Contains(err.Error(), "disk full") {
+	if err = os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	err = s.RecordUnallocatedUsageAttempt(ctx, goal.GoalID, "attempt-lost", "goal_usage_attribution_failed")
+	if err == nil || !strings.Contains(err.Error(), "open history") {
 		t.Fatalf("a failed unallocated write returned %v, want the write's own cause", err)
 	}
 	if ev, err := s.ReadGoalWorkEvidence(ctx, "p", goal.GoalID); err != nil || ev.Unallocated != 0 {
 		t.Fatalf("budget evidence sees %d unallocated (err %v) that no file holds", ev.Unallocated, err)
 	}
-	mu.Lock()
-	failing = false
-	mu.Unlock()
+	if err = os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.RecordUnallocatedUsageAttempt(ctx, goal.GoalID, "attempt-lost", "goal_usage_attribution_failed"); err != nil {
 		t.Fatalf("the write after the fault cleared: %v", err)
 	}

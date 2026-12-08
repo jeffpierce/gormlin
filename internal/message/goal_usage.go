@@ -22,9 +22,12 @@ import (
 // sent: a request with no written trace on its goal would leave the goal's
 // accounting reading complete after a restart.
 func (a *Authority) attributeGoalUsage(ctx context.Context, job *dispatchJob, attempt seam.OpaqueID) error {
+	if err := a.recordUnallocatedGoalUsage(ctx, job, attempt); err != nil {
+		return err
+	}
 	goal := job.op.goalExecution
 	if goal == nil {
-		return a.recordUnallocatedGoalUsage(ctx, job, attempt)
+		return nil
 	}
 	role, _, _ := goalWorkAttribution(job.cmd.Origin)
 	if goal.WorkRole == "delegated" && role == "primary" {
@@ -99,6 +102,8 @@ func (a *Authority) recordUnallocatedGoalUsage(ctx context.Context, job *dispatc
 				"effect", "the request is not sent; the turn ends with this cause")
 			return err
 		}
+		log.Info("message: goal usage marked unallocated before dispatch", "receipt", true,
+			"goal_id", goalID, "conversation_id", job.op.conversationID, "attempt_id", attempt, "reason", job.op.goalUnallocatedReason)
 	}
 	return nil
 }

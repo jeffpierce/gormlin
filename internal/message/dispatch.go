@@ -65,7 +65,9 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 			a.recordNonCompleted(job, nil, nil, seam.DispatchOutcome{}, seam.GoalNotActiveHold(goalID, state), timing, nil, "", log)
 			return
 		}
-		logGoalCaptureContinued(log, job, captureErr) // goal_capture_continued.go
+		if len(wokenInboxItems(cmd.InboxBatch)) == 0 {
+			logGoalCaptureContinued(log, job, captureErr)
+		}
 	}
 
 	// A credential failure here is written once, as the turn's own event (an

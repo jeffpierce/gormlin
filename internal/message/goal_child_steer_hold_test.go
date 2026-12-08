@@ -51,7 +51,9 @@ func (h *fixedGoalHold) HoldGoalChildConversation(_ context.Context, conversatio
 	return "goal", h.state, seam.GoalChildWorkHeld(h.state), h.err
 }
 
-func (h *fixedGoalHold) OnGoalChildConversationsReleased(func(seam.GoalChildRelease)) {}
+func (h *fixedGoalHold) OnGoalChildConversationsReleased(func(seam.GoalChildRelease)) func() {
+	return func() {}
+}
 
 // A native turn running in a child conversation is offered that
 // conversation's child results through the steer only while the goal that
@@ -95,5 +97,38 @@ func TestSteerLeavesHeldChildResultsQueued(t *testing.T) {
 				t.Fatalf("%s goal: prepared %v, settled %v, sent %v; want the result left queued", tc.state, store.prepared, store.finished, provider.texts)
 			}
 		})
+	}
+}
+
+// The runtime is retained across message authority replacement. The old
+// authority must stop receiving child inbox releases as soon as it closes.
+type trackedGoalHold struct {
+	fixedGoalHold
+	listeners int
+}
+
+func (h *trackedGoalHold) OnGoalChildConversationsReleased(func(seam.GoalChildRelease)) func() {
+	h.listeners++
+	return func() { h.listeners-- }
+}
+
+type holdRegistrationExecution struct {
+	seam.GoalExecutionSnapshotAuthority
+	*trackedGoalHold
+}
+
+func TestGoalChildReleaseSubscriptionIsRemovedOnClose(t *testing.T) {
+	holds := &trackedGoalHold{}
+	cfg := Config{GoalExecutions: holdRegistrationExecution{trackedGoalHold: holds}}
+	first := New(cfg)
+	first.Close()
+	first.Close()
+	if holds.listeners != 0 {
+		t.Fatalf("closed authority left %d listeners", holds.listeners)
+	}
+	second := New(cfg)
+	defer second.Close()
+	if holds.listeners != 1 {
+		t.Fatalf("replacement authority has %d listeners, want one", holds.listeners)
 	}
 }
