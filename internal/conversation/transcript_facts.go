@@ -53,7 +53,7 @@ func (f *TranscriptFiles) AppendFact(ctx context.Context, conversationID, name s
 	if err != nil {
 		return fmt.Errorf("encode conversation fact %q: %w", name, err)
 	}
-	_, err = f.appendLineDurable(conversationID, transcriptFileLine{EntryID: newUUID(), Kind: factKinds, Fact: name,
+	_, err = f.appendLineDurable(ctx, conversationID, transcriptFileLine{EntryID: newUUID(), Kind: factKinds, Fact: name,
 		At: time.Now().UTC(), Value: raw})
 	if err != nil {
 		recordRolloverSetupFactFailure(ctx, conversationID, name, raw, err)

@@ -14,7 +14,7 @@ import (
 
 const (
 	transcriptSidecarVersion       = 1
-	transcriptSidecarFoldVersion   = 1
+	transcriptSidecarFoldVersion   = 2
 	transcriptSidecarManifestLimit = 256 << 10
 	transcriptSidecarPageLimit     = 16 << 20
 )

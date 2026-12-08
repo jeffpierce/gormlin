@@ -30,35 +30,6 @@ func sidecarCause(err error) transcriptIndexCause {
 	return transcriptIndexEvidenceUnreadable
 }
 
-func observeSidecarFile(path string, file *os.File, gz bool) (transcriptSidecarSource, error) {
-	info, err := file.Stat()
-	if err != nil {
-		return transcriptSidecarSource{}, err
-	}
-	if !info.Mode().IsRegular() {
-		return transcriptSidecarSource{}, errors.New("transcript backing is not a regular file")
-	}
-	id, stamp, err := transcriptSidecarFileID(file, info)
-	return transcriptSidecarSource{path: path, fileID: id, stamp: stamp, size: info.Size(), gzip: gz}, err
-}
-
-func openSidecarSource(path string) (*os.File, transcriptSidecarSource, error) {
-	file, err := openTranscriptScanFile(path)
-	gz := false
-	if errors.Is(err, os.ErrNotExist) {
-		gz = true
-		file, err = openTranscriptScanFile(path + gzSuffix)
-	}
-	if err != nil {
-		return nil, transcriptSidecarSource{}, err
-	}
-	source, err := observeSidecarFile(path, file, gz)
-	if err != nil {
-		return nil, source, errors.Join(err, file.Close())
-	}
-	return file, source, nil
-}
-
 func (s transcriptSidecarSource) matches(m *transcriptSidecarManifest) bool {
 	return s.samePlacement(m) && s.size == m.SourceSize && s.stamp == m.ChangeStamp
 }
@@ -109,17 +80,6 @@ func takeSidecarFlight(ctx context.Context, key string, report *transcriptIndexR
 	}
 }
 
-func (f *TranscriptFiles) sidecarStateLock(id, site string, report *transcriptIndexReadReport) func() {
-	start := time.Now()
-	unlock := f.lockConv(id, site)
-	report.StateWait += time.Since(start)
-	held := time.Now()
-	return func() {
-		report.StateHold += time.Since(held)
-		unlock()
-	}
-}
-
 // openTranscriptSidecar is the storage entry point for the join. The caller
 // must enter before either conversation lock. Only capture and publication
 // revalidation take state; the single-flight wait and all scanning run off lock.
@@ -164,6 +124,11 @@ func (f *TranscriptFiles) openTranscriptSidecar(ctx context.Context, id string, 
 		file, source, err = openSidecarSource(path)
 	}
 	epoch := placementCounter(f).Load()
+	var pin *transcriptSidecarPin
+	var liveDamaged bool
+	if err == nil {
+		pin, liveDamaged = f.openLiveTranscriptSidecar(file, source, id)
+	}
 	unlock()
 	r.TranscriptID = transcriptID
 	if err != nil {
@@ -181,13 +146,20 @@ func (f *TranscriptFiles) openTranscriptSidecar(ctx context.Context, id string, 
 	}()
 
 	var m transcriptSidecarManifest
-	manifestErr := readSidecarRecord(transcriptSidecarPath(path), &m, &report)
-	pin, cause, openErr := qualifySidecar(file, source, id, transcriptID, &m, manifestErr)
+	var manifestErr, openErr error
+	var cause transcriptIndexCause
+	if pin == nil {
+		manifestErr = readSidecarRecord(transcriptSidecarPath(path), &m, &report)
+		if liveDamaged {
+			manifestErr = sidecarFailure(transcriptIndexChecksumMismatch, nil)
+		}
+		pin, cause, openErr = qualifySidecar(file, source, id, transcriptID, &m, manifestErr)
+	}
 	verify := func(publish func() error) error {
 		unlock := f.sidecarStateLock(id, opts.Site, &report)
 		defer unlock()
 		currentPath, _, err := f.path(id)
-		if err != nil || currentPath != path {
+		if err != nil || currentPath != path || placementCounter(f).Load() != epoch {
 			return sidecarFailure(transcriptIndexSnapshotChanged, err)
 		}
 		current, now, err := openSidecarSource(path)
@@ -197,8 +169,18 @@ func (f *TranscriptFiles) openTranscriptSidecar(ctx context.Context, id string, 
 		if err = current.Close(); err != nil || now != source {
 			return sidecarFailure(transcriptIndexSnapshotChanged, err)
 		}
-		if publish != nil {
-			return publish()
+		if publish == nil {
+			return nil
+		}
+		if err := publish(); err != nil {
+			return err
+		}
+		if source.size != 0 {
+			// A rebuilt generation may describe a replacement or recovered
+			// suffix. A legacy cache cannot carry bodies from an older cut.
+			if old := f.openState(id); old != nil {
+				f.dropOpenIf(id, old)
+			}
 		}
 		return nil
 	}
@@ -208,6 +190,14 @@ func (f *TranscriptFiles) openTranscriptSidecar(ctx context.Context, id string, 
 	}
 	if pin == nil {
 		r.Cause = cause
+		if unchangedSidecarRefusal(key, source) {
+			r.Cause = transcriptIndexEvidenceUnreadable
+			return nil, report, sidecarFailure(r.Cause, errors.New("unchanged transcript rebuild refusal"))
+		}
+		if err := syncSidecarSource(source); err != nil {
+			r.Cause = "transcript_sync_failed"
+			return nil, report, sidecarFailure(r.Cause, err)
+		}
 		if cause == transcriptIndexPrefixChanged && !source.gzip && manifestErr == nil && source.samePlacement(&m) && sidecarOwnersMatch(&m, id, transcriptID) {
 			pin, err = recoverTranscriptSidecar(ctx, file, source, m, folds, verify, &report)
 			if err != nil {
@@ -217,10 +207,6 @@ func (f *TranscriptFiles) openTranscriptSidecar(ctx context.Context, id string, 
 		if pin != nil {
 			r.Sidecar = "catch_up"
 		} else {
-			if unchangedSidecarRefusal(key, source) {
-				r.Cause = transcriptIndexEvidenceUnreadable
-				return nil, report, sidecarFailure(r.Cause, errors.New("unchanged transcript rebuild refusal"))
-			}
 			r.Outcome, r.Sidecar = "started", "rebuild"
 			r.Elapsed, r.transcriptIndexReadReport = time.Since(start), report
 			slog.Default().Warn(transcriptSidecarRebuildMessage, r.logArgs()...)

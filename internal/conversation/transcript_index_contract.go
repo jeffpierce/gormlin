@@ -215,12 +215,3 @@ func (r transcriptIndexReceipt) logArgs() []any {
 }
 
 var _ transcriptIndexReader = (*TranscriptFiles)(nil)
-
-// The join connects this entry point to sidecar acquisition. A caller wired
-// before that connection receives a typed refusal.
-func (*TranscriptFiles) acquireTranscriptIndex(ctx context.Context, _ string, _ transcriptIndexReadOptions) (transcriptIndexPin, transcriptIndexReadReport, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, transcriptIndexReadReport{}, err
-	}
-	return nil, transcriptIndexReadReport{}, &transcriptIndexError{Cause: transcriptIndexUnavailable}
-}

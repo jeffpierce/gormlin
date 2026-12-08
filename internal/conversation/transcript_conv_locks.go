@@ -35,8 +35,12 @@ import (
 // convLocks.mu and TranscriptFiles.mapMu guard maps only and are never held
 // across I/O, a conversation lock or a log call.
 type convLockEntry struct {
-	state  sync.Mutex
-	commit sync.Mutex
+	state        sync.Mutex
+	commit       sync.Mutex
+	indexWriter  sync.Mutex // writer readiness and fold ownership, acquired before commit/state
+	indexFolds   *transcriptIndexFolds
+	indexFoldCut transcriptIndexBinding
+	indexLive    *transcriptSidecarManifest // guarded by state
 	// holder names who took the state lock last and how long it waited, so
 	// state() can say who a cold parse ran for (transcript_parse_log.go). It is
 	// stored after the lock is taken and read by the holder, never for control.
@@ -77,6 +81,17 @@ func (f *TranscriptFiles) convEntry(id string) *convLockEntry {
 func (f *TranscriptFiles) lockConv(id, site string) func() {
 	entry := f.convEntry(id)
 	return f.acquire(&entry.state, id, site, "state", &entry.holder)
+}
+
+func (f *TranscriptFiles) sidecarStateLock(id, site string, report *transcriptIndexReadReport) func() {
+	start := time.Now()
+	unlock := f.lockConv(id, site)
+	report.StateWait += time.Since(start)
+	held := time.Now()
+	return func() {
+		report.StateHold += time.Since(held)
+		unlock()
+	}
 }
 
 // lockCommit takes the conversation's commit lock (taken before its state lock).

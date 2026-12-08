@@ -40,7 +40,11 @@ func recordSidecarAppendIntent(pin *transcriptSidecarPin, body []byte) error {
 	}
 	intent := transcriptSidecarAppendIntent{FileID: source.fileID, Stamp: source.stamp, EOF: source.size,
 		Size: int64(len(body)), PrefixSHA256: m.Snapshot.Binding.PrefixSHA256, AppendSHA256: sha256.Sum256(body)}
-	path := sidecarIntentPath(source.path)
+	return installSidecarAppendIntent(source.path, intent)
+}
+
+func installSidecarAppendIntent(sourcePath string, intent transcriptSidecarAppendIntent) error {
+	path := sidecarIntentPath(sourcePath)
 	temp, err := stageSidecarRecord(path, intent)
 	if err != nil {
 		return err

@@ -103,7 +103,7 @@ func withIndexedFactRead(ctx context.Context, reader transcriptIndexReader, id, 
 // or seekable backing failure can also wrap os.ErrNotExist.
 func isMissingIndexedTranscript(err error) bool {
 	var typed *transcriptIndexError
-	return errors.Is(err, os.ErrNotExist) && !errors.As(err, &typed)
+	return errors.Is(err, os.ErrNotExist) && (!errors.As(err, &typed) || typed.Cause == transcriptIndexMissing)
 }
 
 func (r *indexedFactRead) section(ctx context.Context, section transcriptIndexSection, key string, out any) error {

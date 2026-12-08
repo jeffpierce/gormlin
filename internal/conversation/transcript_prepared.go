@@ -8,6 +8,16 @@ import (
 // Only a writer may inspect prepared bodies before publishing their commit.
 // Public message/read-reference APIs exclusively expose committed projection.
 func (f *TranscriptFiles) preparedMessage(ctx context.Context, conversationID string, ref TranscriptFileRef) (Message, error) {
+	if w, _ := ctx.Value(transcriptWriterKey{}).(*transcriptIndexWriter); w != nil && w.files == f && w.id == conversationID {
+		line, found, err := w.lookup(ctx, ref.EntryID)
+		if err != nil {
+			return Message{}, err
+		}
+		if !found || line.TranscriptID != ref.TranscriptID || line.Message == nil {
+			return Message{}, fmt.Errorf("prepared transcript message %s is unavailable", ref.EntryID)
+		}
+		return detachedMessage(line.Message)
+	}
 	if transcriptEvidenceIndexReady {
 		return indexedPreparedMessage(ctx, f, conversationID, ref)
 	}

@@ -143,6 +143,10 @@ func scanSidecarCut(ctx context.Context, reader io.Reader, data *os.File, m *tra
 		}
 	}
 	pages := transcriptSidecarPages{file: data, manifest: m, report: report, dirty: make(map[string]any)}
+	if composition, ok := apply.(*transcriptSidecarComposition); ok {
+		composition.pages = &pages
+		addCommittedReport(report, composition.report)
+	}
 	s := &m.Snapshot
 	b := &s.Binding
 	s.Tail = transcriptIndexTail{}
@@ -206,18 +210,19 @@ func scanSidecarCut(ctx context.Context, reader io.Reader, data *os.File, m *tra
 	return pages.flush()
 }
 
+// Sync before scanning. Publication revalidates the captured incarnation and
+// exact source stamp, so a changed file cannot inherit this durability proof.
+func syncSidecarSource(source transcriptSidecarSource) error {
+	path := source.path
+	if source.gzip {
+		path += gzSuffix
+	}
+	return syncTranscript(path)
+}
+
 func publishSidecarCut(ctx context.Context, file *os.File, source transcriptSidecarSource, m *transcriptSidecarManifest, verify sidecarPublish, installed *bool) (*transcriptSidecarPin, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
-	}
-	canonical := source.path
-	if source.gzip {
-		canonical += gzSuffix
-	}
-	if err := syncTranscript(canonical); err != nil {
-		slog.Default().Warn("conversation transcript sidecar publish deferred", "module", "conversation",
-			"conversation_id", m.Snapshot.Binding.Identity.ConversationID, "cause", "transcript_sync_failed")
-		return nil, sidecarFailure(transcriptIndexUnavailable, err)
 	}
 	pin, cause := pinSidecarFiles(file, source, m)
 	if pin == nil {
