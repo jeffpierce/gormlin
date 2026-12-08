@@ -1,0 +1,127 @@
+package tools
+
+import (
+	"context"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/pathid"
+)
+
+func projectWriteAllowed(roots []string, resource Resource) (bool, string) {
+	paths := []string{resource.Primary}
+	if resource.Secondary != "" {
+		paths = append(paths, resource.Secondary)
+	}
+	for _, raw := range paths {
+		path, err := resolveResourcePath(raw, roots)
+		if err != nil || !withinAnyRoot(path, roots) {
+			return false, "workspace write target is outside this conversation's workspace"
+		}
+	}
+	return true, "workspace write is inside this conversation's workspace"
+}
+
+func (p TierPolicy) projectWriteCredentialRefusal(ctx context.Context, origin Origin, family, action string, resource Resource) (ReadVerdict, string, string, bool) {
+	boundary := p.projectReadBoundary(ctx, origin, family)
+	paths := []string{resource.Primary}
+	if resource.Secondary != "" {
+		paths = append(paths, resource.Secondary)
+	}
+	verdicts := make([]ReadVerdict, len(paths))
+	for i, raw := range paths {
+		verdicts[i] = boundary.Check(raw)
+	}
+	classAt := func(index int) string {
+		if index >= len(verdicts) {
+			return ""
+		}
+		return verdicts[index].PathClass
+	}
+	sourceClass, destinationClass := classAt(0), classAt(1)
+	for _, verdict := range verdicts {
+		if verdict.Rule == ReadRuleCredential {
+			return verdict, sourceClass, destinationClass, true
+		}
+	}
+	return ReadVerdict{}, sourceClass, destinationClass, false
+}
+
+func projectExecAllowed(roots []string, resource Resource) (bool, string) {
+	cwd := resource.Secondary
+	if cwd == "" && len(roots) > 0 {
+		cwd = roots[0]
+	}
+	path, err := resolveResourcePath(cwd, roots)
+	if err == nil && withinAnyRoot(path, roots) {
+		return true, "exec cwd is inside this conversation's workspace"
+	}
+	return false, "project tier requires exec cwd inside this conversation's workspace"
+}
+
+func resolveResourcePath(raw string, roots []string) (string, error) {
+	if raw == "" {
+		if len(roots) == 0 {
+			return "", os.ErrNotExist
+		}
+		raw = roots[0]
+	}
+	if raw == "~" || strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		raw = filepath.Join(home, strings.TrimLeft(strings.TrimPrefix(raw, "~"), `/\`))
+	}
+	if !filepath.IsAbs(raw) {
+		if len(roots) == 0 {
+			return "", os.ErrNotExist
+		}
+		raw = filepath.Join(roots[0], raw)
+	}
+	return resolveWithExistingAncestor(raw)
+}
+
+func resolveWithExistingAncestor(raw string) (string, error) {
+	return pathid.ResolveLenient(raw)
+}
+
+func withinAnyRoot(path string, roots []string) bool {
+	for _, root := range roots {
+		resolvedRoot, err := resolveWithExistingAncestor(root)
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(resolvedRoot, path)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+func boundedResource(resource Resource) Resource {
+	resource.Primary = boundedTarget(resource.Primary)
+	resource.Secondary = boundedTarget(resource.Secondary)
+	return resource
+}
+
+func boundedTarget(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	if parsed, err := url.Parse(value); err == nil && parsed.Scheme != "" {
+		if parsed.Host != "" {
+			value = parsed.Scheme + "://" + parsed.Host
+		} else {
+			value = parsed.Scheme + ":<target>"
+		}
+	}
+	if len(value) > 240 {
+		value = value[:240] + "…"
+	}
+	return value
+}

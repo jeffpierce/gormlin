@@ -61,9 +61,17 @@ func (f *Family) refuseFileDocument(ctx context.Context, action, source, url str
 	if boundary == nil {
 		return nil
 	}
-	path, isFile := tools.FileURLPath(url)
+	path, isFile, parseErr := tools.FileURLPath(url)
 	if !isFile {
 		return nil
+	}
+	if parseErr != nil {
+		verdict := tools.ReadVerdict{PathClass: tools.ReadPathUnresolvable, Rule: tools.ReadRuleBoundary,
+			Cause: parseErr.Error(), Reason: "project mode reads only local file URLs that can be resolved to a path"}
+		slog.InfoContext(ctx, "browser page read refused by the project read boundary", append([]any{"module", FamilyModule,
+			"action", action, "document_source", source, "operation_id", string(tools.ExecutionContextFrom(ctx).OperationID),
+			"decision", "refused", "receipt", true}, verdict.Attrs()...)...)
+		return newError(CodeDenied, action, "browser "+action+" is refused: "+verdict.RefusalReason(), parseErr)
 	}
 	verdict := boundary.Check(path)
 	if verdict.Allowed {
