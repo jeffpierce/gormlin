@@ -88,49 +88,51 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 			}
 			return nil
 		}
-		ref, err := saveHarnessScreenshot(ctx, store, result.PNG, checkCapture)
+		var meta tools.ToolResult
+		_, err = saveHarnessScreenshot(ctx, store, result.PNG, checkCapture, func(ref objects.Ref) error {
+			uri := store.URI(ref)
+			image := tools.ImageResult(result.PNG, "image/png")
+			image.Blocks[0].URI = uri
+			image.Blocks[0].Filename = call.ID + ".png"
+			image.Blocks[0].Data = nil
+			var err error
+			meta, err = tools.JSONResult(map[string]any{
+				"action": "harness_screenshot", "uri": uri, "width": result.Width,
+				"height": result.Height, "captured_at": result.Metadata.CompletedAt,
+				"window_only": true, "untrusted_pixels": true,
+			})
+			if err != nil {
+				return err
+			}
+			meta.Blocks = append(image.Blocks, meta.Blocks...)
+			return checkCapture()
+		})
 		if err != nil {
 			var refused *browsertools.Error
 			if errors.As(err, &refused) {
 				var cleanup *objects.Error
 				if errors.As(err, &cleanup) && cleanup.Op == "cleanup" {
-					log.ErrorContext(ctx, "harness screenshot staging cleanup failed", "module", "shell", "receipt", true,
+					log.ErrorContext(ctx, "harness screenshot cleanup failed", "module", "shell", "receipt", true,
 						"tool_call_id", call.ID, "cause", cleanup)
 				}
 				return tools.ToolResult{}, refused
 			}
 			return tools.ToolResult{}, fmt.Errorf("harness_screenshot: save image: %w", err)
 		}
-		uri := store.URI(ref)
-		image := tools.ImageResult(result.PNG, "image/png")
-		image.Blocks[0].URI = uri
-		image.Blocks[0].Filename = call.ID + ".png"
-		image.Blocks[0].Data = nil
-		meta, err := tools.JSONResult(map[string]any{
-			"action": "harness_screenshot", "uri": uri, "width": result.Width,
-			"height": result.Height, "captured_at": result.Metadata.CompletedAt,
-			"window_only": true, "untrusted_pixels": true,
-		})
-		if err != nil {
-			return tools.ToolResult{}, err
-		}
-		meta.Blocks = append(image.Blocks, meta.Blocks...)
 		log.InfoContext(ctx, "harness screenshot completed", "module", "shell", "receipt", true,
 			"tool_call_id", call.ID, "width", result.Width, "height", result.Height,
 			"elapsed_ms", time.Since(started).Milliseconds())
-		if err := checkCapture(); err != nil {
-			return tools.ToolResult{}, err
-		}
 		return meta, nil
 	})
 }
 
 // saveHarnessScreenshot refuses stale access before spending disk work and
-// repeats the check after staging, at the publication boundary. A refused
-// capture cannot get a canonical name, even if access changed while staging.
-func saveHarnessScreenshot(ctx context.Context, store *objects.Store, png []byte, check func() error) (objects.Ref, error) {
+// repeats the check at publication and while preparing the return value.
+// A late refusal rolls back only the canonical name this call published.
+func saveHarnessScreenshot(ctx context.Context, store *objects.Store, png []byte, check func() error, beforeReturn func(objects.Ref) error) (objects.Ref, error) {
 	if err := check(); err != nil {
 		return objects.Ref{}, err
 	}
-	return store.PutChecked(ctx, png, "image/png", check)
+	ref, _, err := store.PutChecked(ctx, png, "image/png", check, beforeReturn)
+	return ref, err
 }

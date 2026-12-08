@@ -8,57 +8,81 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 func (s Store) Put(ctx context.Context, data []byte, mediaType string) (Ref, error) {
-	return s.PutChecked(ctx, data, mediaType, nil)
+	ref, _, err := s.PutChecked(ctx, data, mediaType, nil, nil)
+	return ref, err
 }
 
-// PutChecked stages the bytes and runs check before committing the object name.
-// A refused check returns its error unchanged, publishes nothing and never
-// removes an existing object with the same digest. A deduplicated read still
-// runs check before returning the shared object's reference.
-func (s Store) PutChecked(ctx context.Context, data []byte, mediaType string, check func() error) (ref Ref, err error) {
+// PutChecked checks before publication and, if supplied, checks the result
+// after publication before another in-process publisher can share its digest.
+// created reports whether this call linked the canonical name, even if the
+// late check refused and it rolled the name back. An existing name is never
+// rolled back. Callbacks must not mutate the object store.
+func (s Store) PutChecked(ctx context.Context, data []byte, mediaType string, check func() error,
+	after func(Ref) error) (ref Ref, created bool, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err = checkContext(ctx, "put"); err != nil {
-		return Ref{}, err
+		return Ref{}, created, err
 	}
 	if int64(len(data)) > s.maxSize() {
-		return Ref{}, failure("put", CodeTooLarge, nil)
+		return Ref{}, created, failure("put", CodeTooLarge, nil)
 	}
 	if !validMediaType(mediaType) {
-		return Ref{}, failure("put", CodeInvalid, nil)
+		return Ref{}, created, failure("put", CodeInvalid, nil)
 	}
 	digest := sha256.Sum256(data)
 	ref = Ref{Digest: hex.EncodeToString(digest[:]), MediaType: mediaType, Size: int64(len(data))}
 	path, err := s.Path(ref)
 	if err != nil {
-		return Ref{}, err
+		return Ref{}, created, err
+	}
+	lock := publicationLock(ref.Digest)
+	lock.Lock()
+	defer lock.Unlock()
+	var linkedInfo os.FileInfo
+	defer func() {
+		if created && after != nil && err != nil {
+			// No in-process writer can deduplicate to this name before rollback.
+			if cleanup := rollbackPublication(path, linkedInfo); cleanup != nil {
+				err = errors.Join(err, cleanup)
+			}
+		}
+	}()
+	finish := func() (Ref, bool, error) {
+		if after != nil {
+			if err := after(ref); err != nil {
+				return Ref{}, created, err
+			}
+		}
+		return ref, created, nil
 	}
 	if _, err = readPath(ctx, path, ref, false, s.maxSize()); err == nil {
 		if check != nil {
 			if err = check(); err != nil {
-				return Ref{}, err
+				return Ref{}, created, err
 			}
 		}
-		return ref, nil
+		return finish()
 	} else {
 		var objectErr *Error
 		if !errors.As(err, &objectErr) || objectErr.Code != CodeMissing {
-			return Ref{}, err
+			return Ref{}, created, err
 		}
 	}
 	if err = checkContext(ctx, "put"); err != nil {
-		return Ref{}, err
+		return Ref{}, created, err
 	}
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return Ref{}, failure("put", CodeIO, err)
+		return Ref{}, created, failure("put", CodeIO, err)
 	}
 	temp, err := os.CreateTemp(filepath.Dir(path), ".pending-")
 	if err != nil {
-		return Ref{}, failure("put", CodeIO, err)
+		return Ref{}, created, failure("put", CodeIO, err)
 	}
 	tempPath := temp.Name()
 	defer func() {
@@ -75,17 +99,23 @@ func (s Store) PutChecked(ctx context.Context, data []byte, mediaType string, ch
 		}
 	}()
 	if err = writePrepared(ctx, temp, data, ref); err != nil {
-		return Ref{}, err
+		return Ref{}, created, err
 	}
 	if err = temp.Close(); err != nil {
-		return Ref{}, failure("put", CodeIO, err)
+		return Ref{}, created, failure("put", CodeIO, err)
 	}
 	if err = checkContext(ctx, "publish"); err != nil {
-		return Ref{}, err
+		return Ref{}, created, err
 	}
 	if check != nil {
 		if err = check(); err != nil {
-			return Ref{}, err
+			return Ref{}, created, err
+		}
+	}
+	if after != nil {
+		linkedInfo, err = os.Lstat(tempPath)
+		if err != nil {
+			return Ref{}, created, failure("publish", CodeIO, err)
 		}
 	}
 	// Hard-link publication is atomic and cannot replace an existing name on
@@ -94,18 +124,41 @@ func (s Store) PutChecked(ctx context.Context, data []byte, mediaType string, ch
 	if err = os.Link(tempPath, path); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			if _, err = readPath(ctx, path, ref, false, s.maxSize()); err == nil {
-				return ref, nil
+				return finish()
 			}
-			return Ref{}, err
+			return Ref{}, created, err
 		}
-		return Ref{}, failure("publish", CodeIO, err)
+		return Ref{}, created, failure("publish", CodeIO, err)
 	}
+	created = true
 	if err = checkContext(ctx, "publish"); err != nil {
-		// The immutable object may exist, but no successful reference is returned.
-		// Only this call's temporary alias is cleaned; canonical objects stay.
-		return Ref{}, err
+		return Ref{}, created, err
 	}
-	return ref, nil
+	return finish()
+}
+
+// A bounded process-wide table also covers Store copies and streaming puts.
+var publicationLocks [256]sync.Mutex
+
+func publicationLock(digest string) *sync.Mutex {
+	return &publicationLocks[(digest[0]*17)^digest[1]]
+}
+
+func rollbackPublication(path string, linked os.FileInfo) error {
+	current, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return failure("cleanup", CodeIO, err)
+	}
+	if linked == nil || !os.SameFile(linked, current) {
+		return failure("cleanup", CodeIO, errors.New("object changed before rollback"))
+	}
+	if err = os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return failure("cleanup", CodeIO, err)
+	}
+	return nil
 }
 
 // PutReader stores a bounded stream without retaining it in memory. A caller
@@ -158,6 +211,12 @@ func (s Store) PutReader(ctx context.Context, input io.Reader, mediaType string)
 	ref := Ref{Digest: hex.EncodeToString(h.Sum(nil)), MediaType: mediaType, Size: n}
 	path, err := s.Path(ref)
 	if err != nil {
+		return Ref{}, err
+	}
+	lock := publicationLock(ref.Digest)
+	lock.Lock()
+	defer lock.Unlock()
+	if err = checkContext(ctx, "publish"); err != nil {
 		return Ref{}, err
 	}
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {

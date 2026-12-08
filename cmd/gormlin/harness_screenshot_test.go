@@ -35,7 +35,7 @@ func TestHarnessScreenshotPrivateChangeDuringStagingDoesNotSave(t *testing.T) {
 			t.Fatalf("wrong provenance: %q / %q", tab, cause)
 		}
 		return browsertools.PrivateRefusal("harness_screenshot", true)
-	})
+	}, nil)
 	var typed *browsertools.Error
 	if checks != 2 || ref != (objects.Ref{}) ||
 		!errors.As(err, &typed) || typed.Code != browsertools.CodePrivateTabAgentRefused {
