@@ -116,8 +116,8 @@ func (s *Store) PrepareJSON(rel string, v any) (*PreparedJSON, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode %s: %w", rel, err)
 	}
-	if len(data) > MaxFileBytes {
-		return nil, fmt.Errorf("%s would be %d bytes, over the %d-byte file bound", rel, len(data), MaxFileBytes)
+	if len(data) > FileBound() {
+		return nil, fmt.Errorf("%s would be %d bytes, over the %d-byte file bound", rel, len(data), FileBound())
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create folder for %s: %w", rel, err)
@@ -190,12 +190,12 @@ func (s *Store) ReadJSON(rel string, v any) error {
 		return err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, int64(FileBound())+1))
 	if err != nil {
 		return fmt.Errorf("read %s: %w", rel, err)
 	}
-	if len(data) > MaxFileBytes {
-		return fmt.Errorf("%s is over the %d-byte file bound", rel, MaxFileBytes)
+	if len(data) > FileBound() {
+		return fmt.Errorf("%s is over the %d-byte file bound", rel, FileBound())
 	}
 	if err := json.Unmarshal(data, v); err != nil {
 		return fmt.Errorf("decode %s: %w", rel, err)

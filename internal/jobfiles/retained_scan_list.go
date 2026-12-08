@@ -243,13 +243,13 @@ func (s *Store) readRawEnvelope(folder, id string, bothHomes bool, kind string, 
 			return rawEnvelope{err: readErr}
 		}
 	}
-	rest, err := io.ReadAll(io.LimitReader(file, filestore.MaxFileBytes+1-int64(len(prefix))))
+	rest, err := io.ReadAll(io.LimitReader(file, int64(filestore.FileBound())+1-int64(len(prefix))))
 	if err != nil {
 		return rawEnvelope{err: err}
 	}
 	data := append(prefix, rest...)
-	if len(data) > filestore.MaxFileBytes {
-		return rawEnvelope{err: fmt.Errorf("%s/%s.json is over the %d-byte file bound", folder, id, filestore.MaxFileBytes)}
+	if len(data) > filestore.FileBound() {
+		return rawEnvelope{err: fmt.Errorf("%s/%s.json is over the %d-byte file bound", folder, id, filestore.FileBound())}
 	}
 	return rawEnvelope{data: data}
 }

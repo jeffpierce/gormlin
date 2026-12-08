@@ -105,9 +105,9 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 	}
 	stage = "file_readback"
 	mark = time.Now()
-	data, err := io.ReadAll(io.LimitReader(file, filestore.MaxFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, int64(filestore.FileBound())+1))
 	readback = time.Since(mark)
-	if err != nil || len(data) > filestore.MaxFileBytes {
+	if err != nil || len(data) > filestore.FileBound() {
 		return false, fmt.Errorf("job %s replacement read is unavailable: %v", attempted.ID, err)
 	}
 	stage = "readback_decode"

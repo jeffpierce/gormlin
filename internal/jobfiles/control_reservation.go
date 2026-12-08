@@ -69,7 +69,7 @@ func (s *Store) TryReserveControlWrite(ctx context.Context, expected, next Job) 
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > filestore.MaxFileBytes {
+	if len(data) > filestore.FileBound() {
 		return nil, fmt.Errorf("control envelope exceeds the retained size bound")
 	}
 	if !s.lifeMu.TryLock() {

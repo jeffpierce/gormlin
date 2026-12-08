@@ -46,11 +46,11 @@ func (s *Store) readActiveExactIn(folder, id string) (Job, error) {
 		return Job{}, err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, filestore.MaxFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, int64(filestore.FileBound())+1))
 	if err != nil {
 		return Job{}, fmt.Errorf("read %s: %w", rel, err)
 	}
-	if len(data) > filestore.MaxFileBytes {
+	if len(data) > filestore.FileBound() {
 		return Job{}, fmt.Errorf("%s exceeds the retained envelope size bound", rel)
 	}
 	var job Job
