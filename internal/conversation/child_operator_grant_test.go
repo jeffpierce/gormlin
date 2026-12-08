@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -13,6 +14,36 @@ import (
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+func TestPrepareChildAdmissionKeepsGrantPrivate(t *testing.T) {
+	parent := seam.ConversationCoordinate{
+		ConversationID: "parent", HeadID: "parent-head", StandingAgentID: "parent-agent", Generation: 1,
+	}
+	tier := seam.ResolvedPermissionTier{Tier: seam.PermissionTierPlan, ConfigRevision: seam.ConfigRevisionInt(1)}
+	grant := &seam.OperatorGrantSnapshot{
+		PrincipalID: "principal", ConversationID: parent.ConversationID, StandingAgentID: parent.StandingAgentID,
+		PermissionTier: tier, PermissionCeiling: tier.Tier,
+	}
+	cmd := seam.ChildCreateCommand{
+		CommandID: "child-command", ProducerRevision: 1, ExpectedConfigRevision: 1,
+		Source: parent, Destination: parent, ChildStandingAgentID: "worker", OperatorGrant: grant,
+		Binding: seam.WorkBindingIntent{
+			ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: "type",
+			VendorModelID: "model", ExecutionMode: seam.ExecutionModeOrdinary, CredentialReferenceID: "credential",
+			CredentialSourceID: "source", BillingLaneID: "payer",
+		},
+	}
+	prepared, err := prepareChildAdmission(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := prepared.cmd.OperatorGrant; got == grant || !reflect.DeepEqual(got, grant) {
+		t.Fatal("prepared command must own a copy of the grant")
+	}
+	if bytes.Contains(prepared.acceptedJSON, []byte(`"operator_grant"`)) {
+		t.Fatal("accepted command contains the host-only grant")
+	}
+}
 
 func TestChildPermissionCapSurvivesProcessRestart(t *testing.T) {
 	parent := os.Getenv("GORMLIN_CHILD_GRANT_HOME")
