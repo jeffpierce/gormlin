@@ -144,7 +144,6 @@ func (s *Store) save(g *goal) error {
 	id := g.id()
 	if out.skipped {
 		s.noteUnchangedSave(string(id))
-		s.settleStagedUnallocated(id, g.body.Unallocated)
 		s.settleStaged(id, g.body.Memberships)
 		return nil
 	}
@@ -156,7 +155,6 @@ func (s *Store) save(g *goal) error {
 	if trigger == "" {
 		trigger = "goal_write"
 	}
-	s.settleStagedUnallocated(id, g.body.Unallocated)
 	n := s.settleStaged(id, g.body.Memberships)
 	if n > 0 {
 		s.logEvent("goal usage attribution flushed", "goal_id", string(id), "attempts", n, "bytes", out.fileBytes, "history_bytes_appended", out.appended,

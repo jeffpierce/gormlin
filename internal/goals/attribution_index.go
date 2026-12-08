@@ -29,9 +29,6 @@ type attribution struct {
 	conv    map[seam.OpaqueID][]convOwner // child conversation -> the child records it was recorded on
 	valid   map[revisionKey]struct{}      // goal revisions already confirmed to exist
 	pending map[seam.OpaqueID][]membershipRecord
-	// unalloc is unallocated attempts whose write failed: kept here, seen by
-	// every reader, and written with the goal's next save or flush.
-	unalloc map[seam.OpaqueID][]unallocatedRecord
 	timers  map[seam.OpaqueID]*time.Timer
 }
 

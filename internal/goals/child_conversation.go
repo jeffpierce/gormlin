@@ -150,16 +150,15 @@ func (s *Store) unattributableChildConversation(request seam.GoalExecutionCaptur
 
 // RecordUnallocatedUsageAttempt records a usage attempt that is the goal's
 // work but is not counted in its budgets. Recording it again is not a change.
-// A write that fails is kept in memory, where every reader of the goal already
-// sees it, so its accounting reads partial at once; the row is written with
-// the goal's next save or by the flush, which retries it (attribution_batch.go).
-// Only a goal that no longer exists refuses it.
+// It returns once the row is written, and a write that fails returns its own
+// cause: the mark must outlive a crash, so the caller keeps the request unsent
+// rather than send it with no written trace on the goal.
 func (s *Store) RecordUnallocatedUsageAttempt(ctx context.Context, goalID, attempt seam.OpaqueID, reason string) error {
 	if goalID == "" || attempt == "" || reason == "" {
 		return fmt.Errorf("goals: exact goal, attempt, and reason required")
 	}
 	rec := unallocatedRecord{AttemptID: attempt, Reason: reason, ObservedAt: time.Now().UTC()}
-	err := s.mutate(goalID, func(g *goal) error {
+	return s.mutate(goalID, func(g *goal) error {
 		for _, u := range g.body.Unallocated {
 			if u.AttemptID == attempt {
 				return nil
@@ -169,14 +168,6 @@ func (s *Store) RecordUnallocatedUsageAttempt(ctx context.Context, goalID, attem
 		g.trigger = "usage_unallocated"
 		return nil
 	})
-	if err == nil || isMissingGoal(err) {
-		return err
-	}
-	s.stageUnallocated(goalID, rec)
-	s.logEvent("goal usage unallocated kept in memory", "goal_id", goalID, "attempt_id", attempt, "reason", reason,
-		"cause_type", fmt.Sprintf("%T", err), "cause", err.Error(),
-		"effect", "the goal's accounting reads partial now; the row is written with the goal's next save or the flush retry")
-	return nil
 }
 
 type childConversationHolds struct {

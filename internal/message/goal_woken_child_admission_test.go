@@ -193,6 +193,65 @@ func TestStoppedGoalReleasesHeldWorkWithItsOwnReceipt(t *testing.T) {
 	}
 }
 
+// The process can exit after Stop is saved and before the held work it let go
+// starts. That work is still queued; when it starts after the restart, the
+// child conversation is still told it was released and why, once.
+func TestReleaseNoticeMissedAtExitIsPostedWhenTheWorkStarts(t *testing.T) {
+	r := newGoalAdmissionRig(t, nil)
+	lead := r.turn("goal-conversation", "lead")
+	r.spawn(lead, "origin-child")
+	r.work("child-conversation", "helper", goalAdmissionChild(lead, "origin-child"))
+	r.apply("pause", seam.GoalPause)
+	coord, held := queueFrom(r, "child-conversation", "helper", seam.InboxOriginAgent, "")
+	r.a.startInboxTurn(coord)
+	r.noTurn("child-conversation")
+
+	r.a.Close() // exits before the stop's release reaches the inbox
+	r.apply("stop", seam.GoalStop)
+	r.restart()
+	if err := r.a.resumeInbox(r.ctx, coord); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-r.terminal:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the released work did not start after the restart")
+	}
+	if finished := finishedItems(r); !slices.Equal(finished, []seam.OpaqueID{held}) {
+		t.Fatalf("the restarted turn delivered %v, want the held item %s", finished, held)
+	}
+	notices, _ := r.store.ListConversationNotices(r.ctx, coord)
+	want := []string{"Held: the goal that started this is paused. It picks up when the goal is resumed.",
+		"Released: the goal that started this was stopped. The waiting work runs now and does not count toward that goal."}
+	var got []string
+	for _, n := range notices {
+		got = append(got, n.Message)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("child conversation notices %q, want %q", got, want)
+	}
+}
+
+// Woken work in the conversation of a goal that already ended was never held
+// there, so it starts with no "Released" notice.
+func TestWorkAfterTheGoalEndedIsNotCalledReleased(t *testing.T) {
+	r := newGoalAdmissionRig(t, nil)
+	lead := r.turn("goal-conversation", "lead")
+	r.spawn(lead, "origin-child")
+	r.work("child-conversation", "helper", goalAdmissionChild(lead, "origin-child"))
+	r.apply("stop", seam.GoalStop)
+	coord := r.queue("child-conversation", "helper", seam.InboxOriginAgent)
+	r.a.startInboxTurn(coord)
+	select {
+	case <-r.terminal:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the woken turn did not run")
+	}
+	if notices, _ := r.store.ListConversationNotices(r.ctx, coord); len(notices) != 0 {
+		t.Fatalf("work woken after the goal ended was given notices %+v, want none", notices)
+	}
+}
+
 // A held conversation's running turn takes only the person's own input at a
 // tool round; the woken work queued there stays held.
 func TestHeldChildConversationsToolRoundTakesOnlyThePersonsInput(t *testing.T) {
@@ -239,6 +298,59 @@ func TestFailedGoalUsageWriteLeavesAccountingPartial(t *testing.T) {
 	if view.Accounting.Coverage == "complete" || !slices.Contains(view.UnallocatedUsageAttemptIDs, attempts[0]) {
 		t.Fatalf("after a failed usage write: coverage %s, unallocated %v; want partial with %s", view.Accounting.Coverage, view.UnallocatedUsageAttemptIDs, attempts[0])
 	}
+}
+
+// When the goal can neither count a request nor durably mark it unallocated,
+// the request is not sent: a request sent with no written trace on the goal
+// would leave its accounting reading complete. The turn ends with the write's
+// own cause.
+func TestUnwrittenGoalAccountingKeepsTheRequestUnsent(t *testing.T) {
+	r := newGoalAdmissionRig(t, nil)
+	r.turn("goal-conversation", "lead")
+	r.expect("before the failed writes", 1, 1100)
+	sent := r.countSends()
+	r.a.goalUsage = unwritableGoal{r.goals}
+	r.turn("goal-conversation", "lead")
+	if got := sent(); got != 0 {
+		t.Fatalf("%d requests went out with no written goal accounting, want none", got)
+	}
+	view := r.accounting()
+	if view.Accounting.Coverage != "complete" || len(view.UnallocatedUsageAttemptIDs) != 0 {
+		t.Fatalf("after the unsent request: coverage %s, unallocated %v; want the earlier complete accounting unchanged", view.Accounting.Coverage, view.UnallocatedUsageAttemptIDs)
+	}
+}
+
+// A woken turn whose usage belongs to no single goal is sent only once each
+// goal has the unallocated mark written.
+func TestUnwrittenUnallocatedMarkKeepsTheWokenRequestUnsent(t *testing.T) {
+	r := newGoalAdmissionRig(t, nil)
+	r.createGoal("other-conversation", "lead", nil)
+	lead := r.turn("goal-conversation", "lead")
+	otherLead := r.turn("other-conversation", "lead")
+	r.spawn(lead, "origin-child")
+	r.work("child-conversation", "helper", goalAdmissionChild(lead, "origin-child"))
+	r.spawn(otherLead, "origin-other-child")
+	r.work("child-conversation", "helper", goalAdmissionChild(otherLead, "origin-other-child"))
+	sent := r.countSends()
+	r.a.goalUsage = unwritableGoal{r.goals}
+	r.wake("child-conversation", "helper", seam.InboxOriginAgent)
+	if got := sent(); got != 0 {
+		t.Fatalf("%d requests went out with no unallocated mark written, want none", got)
+	}
+}
+
+// unwritableGoal is a goal store that cannot write at all: neither the usage
+// membership nor the unallocated mark lands.
+type unwritableGoal struct {
+	seam.GoalUsageMembershipWriter
+}
+
+func (unwritableGoal) AttributeUsageAttempt(context.Context, seam.OpaqueID, uint64, seam.OpaqueID, string) error {
+	return errors.New("goal file write failed")
+}
+
+func (unwritableGoal) RecordUnallocatedUsageAttempt(context.Context, seam.OpaqueID, seam.OpaqueID, string) error {
+	return errors.New("goal file write failed")
 }
 
 // failingMembership refuses every usage membership write, as a goal store
