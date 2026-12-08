@@ -168,9 +168,11 @@ func New(cfg Config) *Authority {
 	var readDelegatedGrant func(context.Context, seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error)
 	if cfg.CaptureOperatorGrant != nil {
 		if owner, ok := cfg.Store.(interface {
-			ReadDelegatedTurnGrant(context.Context, seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error)
+			ReadDelegatedConversationGrant(context.Context, seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error)
 		}); ok {
-			readDelegatedGrant = owner.ReadDelegatedTurnGrant
+			readDelegatedGrant = func(ctx context.Context, cmd seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error) {
+				return owner.ReadDelegatedConversationGrant(ctx, cmd.ConversationID)
+			}
 		} else {
 			readDelegatedGrant = unavailableDelegatedGrantReader
 		}

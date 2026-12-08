@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,8 +62,10 @@ func TestDelegatedConversationGrantReopensWithoutAnActiveAssignment(t *testing.T
 			StandingAgentID: string(successor.StandingAgentID), OperatorGrantCoverage: 1, RolloverPredecessor: child.ConversationID}); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err = store.ReadDelegatedConversationGrant(ctx, successor.ConversationID); err == nil {
-			t.Fatal("uncommitted successor accepted")
+		var unavailable seam.TypedError
+		if _, _, err = store.ReadDelegatedConversationGrant(ctx, successor.ConversationID); !errors.As(err, &unavailable) ||
+			unavailable.UnderlyingCause.Type != "conversation_grant_lineage_unavailable" || unavailable.Resumption != seam.ResumptionManual {
+			t.Fatalf("uncommitted successor returned %v; expected a retryable lineage refusal", err)
 		}
 		fact := rolloverFact{View: seam.ContextRollover{CommandID: "committed-rollover", Phase: "committed", Predecessor: child, Successor: &successor}}
 		if err = files.AppendFact(ctx, string(successor.ConversationID), factRollover, fact); err != nil {
@@ -105,7 +108,7 @@ func TestLegacyStandaloneGrantLookupDoesNotReadItsLongTail(t *testing.T) {
 	}
 	// A huge/torn body is deliberately unreadable. Classification must
 	// finish before reading it, not mistake a healthy root for a new helper.
-	_, err = f.WriteString(`{"kind":"admission","accepted":"` + strings.Repeat("x", 2<<20))
+	_, err = f.WriteString(`{"kind":"message","message":"` + strings.Repeat("x", 2<<20))
 	closeErr := f.Close()
 	if err != nil || closeErr != nil {
 		t.Fatalf("write: %v close: %v", err, closeErr)

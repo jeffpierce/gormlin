@@ -24,32 +24,6 @@ type conversationChildAuthority struct {
 // committed rollover predecessors. Not finding or qualifying a known child's
 // grant must not result in a fresh grant captured from current settings.
 func (s *Store) ReadDelegatedConversationGrant(ctx context.Context, id seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error) {
-	return s.readDelegatedConversationGrant(ctx, id, nil)
-}
-
-// ReadDelegatedTurnGrant qualifies the old result-only format only for a
-// direct or queued operator message on the exact current authenticated GUI
-// attachment. Host wakes cannot bootstrap operator authority from that format.
-func (s *Store) ReadDelegatedTurnGrant(ctx context.Context, cmd seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error) {
-	verify := func(owner string) error {
-		if cmd.Origin == nil || cmd.Origin.Kind != "local-gui" || cmd.Origin.Work != nil ||
-			(cmd.Origin.InboxOperator != nil && !*cmd.Origin.InboxOperator) ||
-			cmd.Origin.ConversationID != cmd.ConversationID || string(cmd.StandingAgentID) != owner {
-			return legacyOperatorGrantUnavailable()
-		}
-		current, err := s.CurrentSendAttachment(ctx, cmd.Origin.Endpoint, cmd.ConversationID)
-		if err != nil {
-			return err
-		}
-		if current != cmd.Origin.AttachmentCoordinate {
-			return legacyOperatorGrantUnavailable()
-		}
-		return nil
-	}
-	return s.readDelegatedConversationGrant(ctx, cmd.ConversationID, verify)
-}
-
-func (s *Store) readDelegatedConversationGrant(ctx context.Context, id seam.OpaqueID, verifyLegacyOwner func(string) error) (*seam.OperatorGrantSnapshot, bool, error) {
 	seen := make(map[seam.OpaqueID]bool)
 	var links *committedRollovers
 	for id != "" && !seen[id] {
@@ -63,7 +37,7 @@ func (s *Store) readDelegatedConversationGrant(ctx context.Context, id seam.Opaq
 		}
 		root, predecessor, err := files.readGrantRoot(id)
 		if err != nil {
-			return nil, false, operatorGrantTranscriptUnavailable(err)
+			return nil, false, preserveGrantReadCause(err)
 		}
 		if predecessor != "" {
 			id = predecessor
@@ -85,10 +59,10 @@ func (s *Store) readDelegatedConversationGrant(ctx context.Context, id seam.Opaq
 		}
 		if link, ok := links.successors[id]; ok {
 			if err := rolloverLinkReadable(id, link); err != nil {
-				return nil, false, err
+				return nil, false, operatorGrantLineageUnavailable(err)
 			}
 			if root.RolloverPredecessor != "" && link.Predecessor.ConversationID != root.RolloverPredecessor {
-				return nil, false, errors.New("saved conversation predecessor differs from its committed link")
+				return nil, false, operatorGrantLineageUnavailable(errors.New("saved conversation predecessor differs from its committed link"))
 			}
 			id = link.Predecessor.ConversationID
 			continue
@@ -97,12 +71,12 @@ func (s *Store) readDelegatedConversationGrant(ctx context.Context, id seam.Opaq
 		// retained link. A root written during rollover setup does not yet own
 		// any independent permission, even if its first head already exists.
 		if root.RolloverPredecessor != "" {
-			_, _, predecessor, err := files.legacyDelegatedGrant(ctx, id, nil)
+			_, _, predecessor, err := files.legacyDelegatedGrant(ctx, id)
 			if err != nil {
 				return nil, false, err
 			}
 			if predecessor != root.RolloverPredecessor {
-				return nil, false, errors.New("saved conversation predecessor cannot be qualified")
+				return nil, false, operatorGrantLineageUnavailable(errors.New("saved conversation predecessor cannot be qualified"))
 			}
 			id = root.RolloverPredecessor
 			continue
@@ -116,13 +90,13 @@ func (s *Store) readDelegatedConversationGrant(ctx context.Context, id seam.Opaq
 		if err != nil || known {
 			return grant, known, err
 		}
-		grant, known, predecessor, err = files.legacyDelegatedGrant(ctx, id, verifyLegacyOwner)
+		grant, known, predecessor, err = files.legacyDelegatedGrant(ctx, id)
 		if err != nil || known || predecessor == "" {
 			return grant, known, err
 		}
 		id = predecessor
 	}
-	return nil, false, errors.New("invalid grant conversation lineage")
+	return nil, false, operatorGrantLineageUnavailable(errors.New("invalid grant conversation lineage"))
 }
 
 func (f *TranscriptFiles) readGrantRoot(id seam.OpaqueID) (ConversationRoot, seam.OpaqueID, error) {
@@ -167,7 +141,7 @@ func (f *TranscriptFiles) readGrantRoot(id seam.OpaqueID) (ConversationRoot, sea
 			return root, "", err
 		}
 		if err := rolloverLinkReadable(id, fact.View); err != nil {
-			return root, "", err
+			return root, "", operatorGrantLineageUnavailable(err)
 		}
 		return root, fact.View.Predecessor.ConversationID, nil
 	}
@@ -184,7 +158,7 @@ func (f *TranscriptFiles) readGrantRoot(id seam.OpaqueID) (ConversationRoot, sea
 func (s *Store) legacyChildAssignmentGrant(id seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error) {
 	st, err := s.childStateEntry()
 	if err != nil {
-		return nil, false, err
+		return nil, false, operatorGrantChildRecordsUnavailable(err)
 	}
 	st.mu.Lock()
 	var matched *seam.ChildAdmission
@@ -207,7 +181,7 @@ func (s *Store) legacyChildAssignmentGrant(id seam.OpaqueID) (*seam.OperatorGran
 		return nil, false, nil
 	}
 	if err := checkPendingChildCaptureOrigin(st.root, matched.WorkOriginID); err != nil {
-		return nil, true, err
+		return nil, true, operatorGrantChildRecordsUnavailable(err)
 	}
 	return matched.OperatorGrant.Clone(), true, nil
 }
@@ -216,7 +190,7 @@ func (s *Store) legacyChildAssignmentGrant(id seam.OpaqueID) (*seam.OperatorGran
 // before dispatch. Existing branches used "preserved" when created, not the
 // child's "pending"/"explicit". Read only the bounded setup prefix; a large
 // active history must not become an authority lookup cost per turn.
-func (f *TranscriptFiles) legacyDelegatedGrant(ctx context.Context, id seam.OpaqueID, verifyLegacyOwner func(string) error) (*seam.OperatorGrantSnapshot, bool, seam.OpaqueID, error) {
+func (f *TranscriptFiles) legacyDelegatedGrant(ctx context.Context, id seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, seam.OpaqueID, error) {
 	path, transcriptID, err := f.path(string(id))
 	if err != nil {
 		return nil, false, "", operatorGrantTranscriptUnavailable(err)
@@ -226,40 +200,36 @@ func (f *TranscriptFiles) legacyDelegatedGrant(ctx context.Context, id seam.Opaq
 		return nil, false, "", operatorGrantTranscriptUnavailable(err)
 	}
 	defer stream.Close()
+	// Ownership and dispatch authentication stay with the send authority.
+	// Here an ordinary chat needs no proof beyond the absence of a delegation
+	// record. Assignments have been checked by the caller; retained child
+	// metadata and child admissions precede the first provider result.
 	const prefixBound = 128 << 10
-	reader := bufio.NewReaderSize(io.LimitReader(stream, prefixBound), 4096)
+	bounded := &io.LimitedReader{R: stream, N: prefixBound}
+	reader := bufio.NewReaderSize(bounded, 4096)
 	var firstMeta, meta ConversationMeta
-	var sawRoot, sawHead, sawModernAdmission bool
-	legacyOwner := ""
+	childMeta := func() bool {
+		return meta.ParentID != "" && (firstMeta.TitleSource == "pending" || firstMeta.TitleSource == "explicit")
+	}
 	for number := 1; number <= 32; number++ {
 		if err := ctx.Err(); err != nil {
 			return nil, false, "", err
 		}
-		// Once setup is past, an ordinary legacy root already has affirmative
-		// ownership evidence. Do not read the first user or assistant body.
+		// Old results included the entire turn and tool output on one line.
+		// Stop at the envelope without decoding or walking the body.
 		head, _ := reader.Peek(512)
-		kind := lineKind(head)
-		if sawRoot && sawHead && firstMeta.Revision != 0 && (kind == "message" ||
-			(kind == "admission" && meta.ParentID == "")) {
-			return nil, false, "", nil
-		}
-		if !sawRoot && !sawModernAdmission && legacyOwner != "" && meta.ParentID == "" && kind == "message" {
-			return qualifiedLegacyOperatorGrant(verifyLegacyOwner, legacyOwner)
+		if kind := lineKind(head); kind == "message" || kind == "result" {
+			return nil, childMeta(), "", nil
 		}
 		raw, err := reader.ReadBytes('\n')
-		if errors.Is(err, io.EOF) && len(raw) == 0 {
-			break
+		if errors.Is(err, io.EOF) && len(raw) == 0 && bounded.N > 0 {
+			return nil, childMeta(), "", nil
 		}
-		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, false, "", operatorGrantTranscriptUnavailable(err)
+		if errors.Is(err, io.EOF) {
+			return nil, childMeta(), "", operatorGrantTranscriptUnavailable(errors.New("the transcript setup is incomplete or exceeds its read bound"))
 		}
 		if err != nil {
-			// An incomplete or over-bound child is still a child. Its missing
-			// grant must not permit a fresh standalone grant.
-			if meta.ParentID != "" && (firstMeta.TitleSource == "pending" || firstMeta.TitleSource == "explicit") {
-				return nil, true, "", nil
-			}
-			return nil, false, "", operatorGrantTranscriptUnavailable(errors.New("the transcript setup is incomplete or exceeds its read bound"))
+			return nil, false, "", operatorGrantTranscriptUnavailable(err)
 		}
 		line, err := decodeTranscriptLine(raw, number, string(id), transcriptID)
 		if err != nil {
@@ -268,10 +238,6 @@ func (f *TranscriptFiles) legacyDelegatedGrant(ctx context.Context, id seam.Opaq
 		switch line.Kind {
 		case factKinds:
 			switch line.Fact {
-			case factRoot:
-				sawRoot = true
-			case factHead:
-				sawHead = true
 			case factMeta:
 				if err := json.Unmarshal(line.Value, &meta); err != nil {
 					return nil, false, "", operatorGrantTranscriptUnavailable(err)
@@ -282,69 +248,51 @@ func (f *TranscriptFiles) legacyDelegatedGrant(ctx context.Context, id seam.Opaq
 			case factRollover:
 				var rollover rolloverFact
 				if err := json.Unmarshal(line.Value, &rollover); err != nil {
-					return nil, false, "", operatorGrantTranscriptUnavailable(err)
+					return nil, false, "", operatorGrantLineageUnavailable(err)
 				}
 				if err := rolloverLinkReadable(id, rollover.View); err != nil {
-					return nil, false, "", err
+					return nil, false, "", operatorGrantLineageUnavailable(err)
 				}
 				return nil, false, rollover.View.Predecessor.ConversationID, nil
-			}
-		case "result":
-			if !sawRoot && !sawModernAdmission {
-				var result resultLineFacts
-				if err := json.Unmarshal(line.Result, &result); err != nil {
-					return nil, false, "", operatorGrantTranscriptUnavailable(err)
-				}
-				if result.StandingAgentID != "" {
-					if legacyOwner != "" && legacyOwner != result.StandingAgentID {
-						return nil, false, "", legacyOperatorGrantUnavailable()
-					}
-					legacyOwner = result.StandingAgentID
-				}
 			}
 		case "admission":
 			if line.Origin != nil && line.Origin.Work != nil && line.Origin.Work.OriginKind == "child" {
 				return line.OperatorGrant.Clone(), true, "", nil
 			}
-			// Subsequent authenticated operator admissions do not erase the
-			// original result-only owner's proof. An ambiguous work/host line
-			// must never be interpreted as such an operator admission.
-			if legacyOwner == "" || line.Origin == nil || line.Origin.Kind != "local-gui" ||
-				line.Origin.Work != nil || (line.Origin.InboxOperator != nil && !*line.Origin.InboxOperator) {
-				sawModernAdmission = true
-			}
+		default:
+			return nil, false, "", operatorGrantTranscriptUnavailable(errors.New("the transcript setup has an unexpected line"))
 		}
 	}
-	if meta.ParentID != "" && (firstMeta.TitleSource == "pending" || firstMeta.TitleSource == "explicit") {
-		return nil, true, "", nil
-	}
-	if sawRoot && sawHead && firstMeta.Revision != 0 {
-		return nil, false, "", nil
-	}
-	if !sawRoot && !sawModernAdmission && legacyOwner != "" && verifyLegacyOwner != nil {
-		return qualifiedLegacyOperatorGrant(verifyLegacyOwner, legacyOwner)
-	}
-	return nil, false, "", legacyOperatorGrantUnavailable()
+	return nil, childMeta(), "", operatorGrantTranscriptUnavailable(errors.New("the transcript setup exceeds its line bound"))
 }
 
-func qualifiedLegacyOperatorGrant(verify func(string) error, owner string) (*seam.OperatorGrantSnapshot, bool, seam.OpaqueID, error) {
-	if verify == nil {
-		return nil, false, "", legacyOperatorGrantUnavailable()
+func preserveGrantReadCause(err error) error {
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		return err
 	}
-	return nil, false, "", verify(owner)
-}
-
-func legacyOperatorGrantUnavailable() error {
-	return seam.TypedError{Code: seam.CodePolicyUnavailable, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
-		Presentation: seam.PresentationUserAction, Message: "Gormlin could not verify the owner of this legacy conversation. Reopen it and send a message directly.",
-		UnderlyingCause: seam.UnderlyingCause{Source: "conversation.operator_grant", Type: "legacy_conversation_owner_unqualified"}}
+	return operatorGrantTranscriptUnavailable(err)
 }
 
 func operatorGrantTranscriptUnavailable(err error) error {
+	return operatorGrantReadUnavailable("conversation_grant_transcript_unavailable",
+		"Gormlin couldn't read the saved conversation transcript. No message was sent. Try again.", err)
+}
+
+func operatorGrantChildRecordsUnavailable(err error) error {
+	return operatorGrantReadUnavailable("conversation_grant_child_records_unavailable",
+		"Gormlin couldn't read the saved helper assignments. No message was sent. Try again.", err)
+}
+
+func operatorGrantLineageUnavailable(err error) error {
+	return operatorGrantReadUnavailable("conversation_grant_lineage_unavailable",
+		"Gormlin couldn't verify where this continued conversation came from. No message was sent. Try reopening the conversation.", err)
+}
+
+func operatorGrantReadUnavailable(kind, message string, err error) error {
 	cause, _ := diag.RedactOperatorSummary(err.Error())
 	return seam.TypedError{Code: seam.CodePolicyUnavailable, Phase: seam.PhaseValidation,
 		Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
-		Presentation: seam.PresentationOperatorAttention, Message: "Gormlin couldn't read the saved conversation transcript. No message was sent. Try again.",
-		UnderlyingCause: seam.UnderlyingCause{Source: "conversation.operator_grant", Type: "conversation_grant_transcript_unavailable", Message: cause}}
+		Presentation: seam.PresentationOperatorAttention, Message: message,
+		UnderlyingCause: seam.UnderlyingCause{Source: "conversation.operator_grant", Type: kind, Message: cause}}
 }
