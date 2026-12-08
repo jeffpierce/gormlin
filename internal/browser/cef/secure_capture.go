@@ -102,15 +102,3 @@ func goCefSecureCaptureDecide(handle, browserID, surface, window, applied C.int,
 	}
 	return 0
 }
-
-// goCefSecureDevToolsRefused is the native command hook's report that a secure
-// page's DevTools was not opened (securecapture.DevToolsOpens): handle is the
-// secure tab, or the tab that opened the secure popup. With no host the
-// command is still refused; nothing else can be told.
-//
-//export goCefSecureDevToolsRefused
-func goCefSecureDevToolsRefused(handle, browserID, command C.int) {
-	if h := getActiveHost(); h != nil {
-		h.secureCaptureGate().DevToolsNotOpened(int(handle), int(browserID), int(command))
-	}
-}

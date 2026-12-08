@@ -26,21 +26,6 @@ import "fmt"
 // could not be protected from screen capture.
 const WithheldMessage = "This secure page can't be protected from screen capture on this display, so it isn't shown"
 
-// DevToolsWithheldMessage is what the operator reads when DevTools is not
-// opened for a secure page because its window can't be gated.
-const DevToolsWithheldMessage = "DevTools can't be protected from screen capture here, so it isn't opened for this secure page"
-
-// CauseDevToolsNotGated: Chrome builds and shows the DevTools window itself,
-// so its exclusion can't be applied and read back before it is shown.
-const CauseDevToolsNotGated = "devtools_window_not_capture_gated"
-
-// DevToolsOpens reports whether a secure page's DevTools window may open on
-// goos. On Windows, where a secure surface is shown only once its exclusion
-// reads back, Chrome shows the DevTools window before Gormlin can gate it, so
-// it is not opened. On macOS it goes through the same request and read-back as
-// a secure popup window (requested, not proven); Linux has no exclusion.
-func DevToolsOpens(goos string) bool { return !Gated(goos) }
-
 // NoticeCode is the stable code of the secure notice that carries
 // WithheldMessage for a secure popup that was not shown.
 const NoticeCode = "secure_capture_unprotected"
@@ -57,7 +42,9 @@ const (
 	SurfacePageWindow Surface = 2
 	// SurfacePopupWindow is a popup window a secure tab opened.
 	SurfacePopupWindow Surface = 3
-	// SurfaceDevTools is the DevTools window for a secure page.
+	// SurfaceDevTools is the DevTools window for a secure page: it opens like any
+	// tab's (Jeff, jeff:272 item 2) and, on Windows, is created hidden and shown
+	// only once its exclusion reads back, like a secure popup window.
 	SurfaceDevTools Surface = 4
 )
 

@@ -172,21 +172,6 @@ func sortedCauses(set map[string]bool) []string {
 	return out
 }
 
-// DevToolsNotOpened writes the receipt for a secure page's DevTools that was
-// not opened (DevToolsOpens) and tells the operator. handle is the secure tab
-// (for a secure popup, the tab that opened it); command is Chrome's command id.
-// Not opening it is the design on this platform, so it is a receipt, not a page.
-func (g *Gate) DevToolsNotOpened(handle, browserID, command int) {
-	g.log.Info("browser.secure.devtools_not_opened", "module", "browser", "receipt", true,
-		"surface", SurfaceDevTools.String(), "handle", handle, "browser_id", browserID,
-		"os", g.goos, "chrome_command", command, "cause", CauseDevToolsNotGated,
-		"effect", "devtools_not_opened")
-	if g.notify != nil {
-		g.notify(Change{Surface: SurfaceDevTools, Handle: handle, BrowserID: browserID,
-			Withheld: true, Message: DevToolsWithheldMessage, Cause: CauseDevToolsNotGated})
-	}
-}
-
 // Withheld reports whether handle's secure content is withheld now.
 func (g *Gate) Withheld(handle int) bool {
 	g.mu.Lock()

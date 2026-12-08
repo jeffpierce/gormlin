@@ -38,6 +38,9 @@ typedef struct shim_lifecycle_browser {
  int forced_close; /* a sign-out's forced profile retirement owns this close: no page may decline it */
  /* forced: the close in progress skips beforeunload (shim_lifecycle_close). */
  int forced;
+ /* Windows: a secure page's DevTools window, created hidden; shown at its
+  * root bind once its capture exclusion reads back (opener: the secure tab). */
+ int secure_devtools_hold, secure_devtools_opener;
  uint64_t popup_started;
  shim_popup_projection_t popup;
  LONG envelope_released;

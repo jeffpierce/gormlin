@@ -1,5 +1,6 @@
 //go:build windows
 #include "shim_internal.h"
+#include "shim_secure_capture.h"
 #include <commctrl.h>
 
 static LRESULT CALLBACK child_window(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,
@@ -28,5 +29,18 @@ void shim_lifecycle_bind_browser_window(shim_lifecycle_browser_t* entry) {
   shim_lifecycle_window_bind(entry->root_window_token,(uintptr_t)root);
   if(SetWindowSubclass(root,child_window,(UINT_PTR)entry->root_window_token,(DWORD_PTR)entry->root_window_token))entry->root_window_bound=1;
   else shim_lifecycle_window_destroy_failed(entry->root_window_token);
+  if(entry->secure_devtools_hold){
+   // A secure page's DevTools window (created hidden, shim_lifecycle_client.c):
+   // shown once its exclusion reads back; otherwise it stays hidden and is
+   // closed, and Go tells the operator why (goCefSecureCaptureDecide).
+   entry->secure_devtools_hold=0;
+   int id=entry->browser->get_identifier(entry->browser);
+   if(shim_secure_capture_hwnd_gate(root,entry->secure_devtools_opener,id,SHIM_SECURE_CAPTURE_DEVTOOLS_WINDOW)){
+    if(shim_profile_show_allowed(entry->profile)){ShowWindow(root,SW_SHOWNORMAL);SetForegroundWindow(root);shim_lifecycle_presented(entry->browser);}
+   }else{
+    ShowWindow(root,SW_HIDE);
+    shim_lifecycle_close(entry->token,0,SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST);
+   }
+  }
  }
 }

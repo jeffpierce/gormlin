@@ -13,13 +13,13 @@
 enum {
   SHIM_SECURE_CAPTURE_TOP_LEVEL = 1,    /* Windows: the whole Gormlin window */
   SHIM_SECURE_CAPTURE_PAGE_WINDOW = 2,  /* macOS: a secure page's own window */
-  SHIM_SECURE_CAPTURE_POPUP_WINDOW = 3  /* a popup window a secure tab opened */
+  SHIM_SECURE_CAPTURE_POPUP_WINDOW = 3, /* a popup window a secure tab opened */
+  SHIM_SECURE_CAPTURE_DEVTOOLS_WINDOW = 4 /* a secure page's DevTools window */
 };
 
 /* UI thread. window: a native window was found; applied: the set call
  * succeeded; readback: the display affinity (Windows) or NSWindowSharingType
  * (macOS) the OS reports afterwards. 1: show the surface. */
-extern void goCefSecureDevToolsRefused(int handle, int browser_id, int command);
 extern int goCefSecureCaptureDecide(int handle, int browser_id, int surface, int window,
                                     int applied, unsigned int readback,
                                     unsigned int native_error);
@@ -41,11 +41,6 @@ int shim_secure_capture_any_visible(void);
  * hidden, and Secure content Go asked to show that the gate held back is shown
  * once it passes. Returns how many were hidden. UI thread. */
 int shim_secure_capture_recheck(void);
-/* A secure page's (or secure popup's) DevTools command: Chrome would build and
- * show that window itself before its exclusion could be read back, so it is
- * not opened and Go is told (goCefSecureDevToolsRefused). 1: refused. */
-struct _cef_browser_t;
-int shim_secure_capture_devtools_refused(struct _cef_browser_t* browser, int command);
 /* 1 when message is about to bring hwnd back on screen (restore, maximize,
  * show, leaving minimized). The shell and popup frames gate on it first. */
 int shim_secure_capture_showing_message(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);

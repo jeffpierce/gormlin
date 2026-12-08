@@ -197,6 +197,15 @@ static void before_devtools_impl(cef_life_span_handler_t* self,cef_browser_t* br
  if(e && devtools_hidden)e->close_on_created=1;
 #if defined(_WIN32)
  if(devtools_hidden && wi)wi->style&=~WS_VISIBLE;
+ // A secure page's DevTools opens like any tab's (jeff:272). Its window shows
+ // Secure content, so it is created hidden and shown only once its capture
+ // exclusion reads back at its root bind (shim_lifecycle_window_windows.c).
+ int secure_opener=opener->kind==SHIM_CONTEXT_SECURE || (opener->handle>0 && shim_secure_capture_handle(opener->handle));
+ if(e && secure_opener && !devtools_hidden && wi){
+  wi->style&=~WS_VISIBLE;
+  e->secure_devtools_hold=1;
+  e->secure_devtools_opener=opener->handle>0?opener->handle:shim_popup_opener_handle(opener->browser_id);
+ }
  if(e){
   e->root_window_token=shim_lifecycle_window_reserve(SHIM_WINDOW_POPUP);
   shim_lifecycle_window_profile(e->root_window_token,e->profile);

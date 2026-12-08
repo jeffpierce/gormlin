@@ -331,36 +331,6 @@ func TestGatePagesEachCauseOnceUntilProtected(t *testing.T) {
 	}
 }
 
-// A secure page's DevTools opens where its window can be requested out of
-// capture before it shows (macOS, as a secure popup window) or where there is
-// no exclusion (Linux). On Windows Chrome shows that window before Gormlin
-// can read its exclusion back, so it is not opened: a receipt, never a page,
-// and the operator is told why on the tab.
-func TestSecureDevToolsOpensOnlyWhereItCanBeGated(t *testing.T) {
-	for goos, want := range map[string]bool{"windows": false, "darwin": true, "linux": true} {
-		if got := DevToolsOpens(goos); got != want {
-			t.Errorf("DevToolsOpens(%s) = %v, want %v", goos, got, want)
-		}
-	}
-	g, buf, changes := newTestGate("windows")
-	g.DevToolsNotOpened(7, 42, 40000)
-	recs := buf.records(t)
-	if len(recs) != 1 || recs[0].Level != "INFO" || recs[0].Msg != "browser.secure.devtools_not_opened" ||
-		recs[0].Cause != CauseDevToolsNotGated {
-		t.Fatalf("receipt = %+v, want one INFO devtools_not_opened with its cause", recs)
-	}
-	if len(*changes) != 1 {
-		t.Fatalf("changes = %+v, want one notice", *changes)
-	}
-	c := (*changes)[0]
-	if c.Surface != SurfaceDevTools || c.Handle != 7 || !c.Withheld || c.Message != DevToolsWithheldMessage {
-		t.Fatalf("change = %+v", c)
-	}
-	if g.Withheld(7) {
-		t.Fatal("a DevTools window not opened must not withhold the page itself")
-	}
-}
-
 // On Windows a secure page's text goes on screen only after its show read the
 // exclusion back as on. No result yet, a failure, another tab's show, or the
 // exclusion released are each not proof. macOS and Linux never wait.
