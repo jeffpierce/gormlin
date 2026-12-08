@@ -31,13 +31,21 @@ void shim_popup_request_drop(int opener_id, int popup_id, int opener_handle);
 
 /* Popup frames (shim_popup_frame_windows.c); other platforms keep CEF's default.
  * prepare returns 0, cause in *win32_error, when the popup must be refused.
- * adopt sets *popup_id to the matched frame's request (-1 when none). */
+ * adopt sets *popup_id to the matched frame's request (-1 when none) and
+ * returns the frame still hidden. show then shows it, or returns 0 when a
+ * Secure popup's frame failed the capture gate before or during the show:
+ * the frame stays hidden and the caller retires the popup. */
 #if defined(_WIN32)
 int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
     const cef_popup_features_t* features, cef_window_info_t* window_info,
     unsigned int* win32_error);
 void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int opener_id,
     int* popup_id);
+/* shim_popup_frame_show's answers. FENCED: the frame's profile may not show
+ * now (the sign-out show gate); it stays hidden and that profile's forced
+ * retirement closes it, so it is neither opened nor a capture refusal. */
+enum { SHIM_POPUP_FRAME_REFUSED = 0, SHIM_POPUP_FRAME_SHOWN = 1, SHIM_POPUP_FRAME_FENCED = 2 };
+int shim_popup_frame_show(void* frame, cef_browser_t* browser, int opener_handle);
 void shim_popup_frame_title(void* frame, const cef_string_t* title);
 void shim_popup_frame_release(void* frame);
 void shim_popup_frame_abort(int opener_id, int popup_id, int opener_handle);
@@ -53,6 +61,10 @@ static inline int shim_popup_frame_prepare(int opener_handle, int opener_id, int
 static inline void* shim_popup_frame_adopt(cef_browser_t* b, int h, int o, int* popup_id) {
   (void)b; (void)h; (void)o; (void)popup_id;
   return NULL;
+}
+static inline int shim_popup_frame_show(void* f, cef_browser_t* b, int h) {
+  (void)f; (void)b; (void)h;
+  return SHIM_POPUP_FRAME_SHOWN;
 }
 static inline void shim_popup_frame_title(void* f, const cef_string_t* t) { (void)f; (void)t; }
 static inline void shim_popup_frame_release(void* f) { (void)f; }

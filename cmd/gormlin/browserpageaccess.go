@@ -9,6 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/origin"
+	"github.com/jeffpierce/gormlin/internal/browser/securecapture"
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
@@ -153,7 +154,9 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 			"route", route, "target_url", loggedURL)
 	case cef.EventPopupRefused:
 		args = append(args, "target_url", loggedURL)
-		if p.WindowError >= 0 {
+		if p.CaptureWithheld {
+			args = append(args, "cause", securecapture.PopupRetiredCause, "effect", "popup_retired_unshown")
+		} else if p.WindowError >= 0 {
 			args = append(args, "cause", "popup_window_create_failed", "win32_error", p.WindowError)
 		} else {
 			args = append(args, "tracked_popups", p.TrackedAt, "cause", "popup_limit_reached")
@@ -191,7 +194,7 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	}
 	b.mu.Unlock()
 	level := b.log.Info
-	if ev.Kind == cef.EventPopupRefused {
+	if ev.Kind == cef.EventPopupRefused && !p.CaptureWithheld {
 		level = b.log.Warn
 	} else if ev.Kind == cef.EventPopupAddress || ev.Kind == cef.EventPopupTitle {
 		level = b.log.Debug // page-driven and frequent; page titles are never logged

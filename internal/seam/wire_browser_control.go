@@ -78,10 +78,12 @@ type BrowserControlResult struct {
 	Find          *BrowserFind              `json:"find,omitempty"`
 	// PagePermissions are requests waiting on the operator; Popups are open
 	// page popup windows; PagePermissionRules are the stored decisions.
-	PagePermissions     []BrowserPagePermission `json:"page_permissions,omitempty"`
-	Popups              []BrowserPopup          `json:"popups,omitempty"`
-	JSDialogs           []BrowserJSDialog       `json:"js_dialogs,omitempty"`
-	PagePermissionRules []PagePermissionRule    `json:"page_permission_rules,omitempty"`
+	PagePermissions []BrowserPagePermission `json:"page_permissions,omitempty"`
+	Popups          []BrowserPopup          `json:"popups,omitempty"`
+	JSDialogs       []BrowserJSDialog       `json:"js_dialogs,omitempty"`
+	// SecureTextSeq numbers this reply's state as BrowserStateEvent's does.
+	SecureTextSeq       uint64               `json:"secure_text_seq,omitempty"`
+	PagePermissionRules []PagePermissionRule `json:"page_permission_rules,omitempty"`
 	// SourceProgress is absent until the host has observed a qualified page
 	// read by an accepted operation against this exact target/generation.
 	SourceProgress *BrowserSourceProgress `json:"source_progress,omitempty"`

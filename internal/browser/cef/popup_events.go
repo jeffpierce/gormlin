@@ -55,7 +55,13 @@ type PopupInfo struct {
 	// WindowError is set on a refusal because Gormlin's popup window could
 	// not be created: the Win32 error (refusals at the cap leave it -1).
 	WindowError int64
+	// CaptureWithheld is set on a refusal because a Secure popup's window could
+	// not be kept out of screen capture: it was retired unshown.
+	CaptureWithheld bool
 }
+
+// popupRefusedCaptureWithheld is SHIM_POPUP_REFUSED_CAPTURE_WITHHELD.
+const popupRefusedCaptureWithheld = -1 << 31
 
 // CEF window-open dispositions Gormlin routes on (cef_window_open_disposition_t).
 const (
@@ -86,6 +92,9 @@ func decodePopupEvent(kind EventKind, str string, aux int64) PopupInfo {
 	case EventPopupOpened:
 		return PopupInfo{BrowserID: aux & 0xffffff, URLSource: popupURLSources[aux>>24&3], URL: str}
 	case EventPopupRefused:
+		if aux == popupRefusedCaptureWithheld {
+			return PopupInfo{URL: str, TrackedAt: -1, WindowError: -1, CaptureWithheld: true}
+		}
 		if aux < 0 {
 			return PopupInfo{URL: str, TrackedAt: -1, WindowError: -aux - 1}
 		}

@@ -18,6 +18,11 @@ typedef struct popup_frame_data {
   uint64_t window_token;
   int pending_index, opener_handle, popup_id, browser_id;
   int destroy_pending, destroy_posted;
+  /* While shim_popup_frame_show runs, a capture-protection loss reported by
+   * the frame's own messages is recorded here and handled by the show, which
+   * then reports the popup refused, instead of retiring it from inside the
+   * show call. */
+  int showing, capture_lost;
 } popup_frame_data_t;
 
 extern pending_frame_t g_frames[FRAME_PENDING_MAX];

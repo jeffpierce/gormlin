@@ -23,6 +23,7 @@ static inline void shim_life_atomic_store(LONG* p,LONG value) {
 typedef struct {
  uint64_t key;
  int browser_id, opener_browser_id, opener_handle, closing;
+ int withheld; /* Secure popup that failed the capture gate: reported refused, never opened */
  cef_browser_t* browser; /* owned until popup BeforeClose projection clears */
  void* frame; /* independent WindowToken owns actual native destruction */
 } shim_popup_projection_t;
@@ -34,6 +35,8 @@ typedef struct shim_lifecycle_browser {
  int window_bound,root_window_bound,is_shell;
  int handle, kind, browser_id, opener_id, popup_id;
  int created, retired, adopted, closing, declined, presented,close_on_created,popup_capacity_reserved;
+ /* forced: the close in progress skips beforeunload (shim_lifecycle_close). */
+ int forced;
  uint64_t popup_started;
  shim_popup_projection_t popup;
  LONG envelope_released;
@@ -62,6 +65,7 @@ void shim_lifecycle_changed(void);
 void shim_lifecycle_native_reservation_failed(void);
 void shim_lifecycle_poll_windows(void);
 int shim_lifecycle_command_fenced(cef_browser_t* browser,int command);
+int shim_devtools_command(int command);
 shim_lifecycle_browser_t* shim_lifecycle_reserve(int handle, int kind,
  uint64_t profile, int opener_id, int popup_id);
 shim_lifecycle_browser_t* shim_lifecycle_reserve_native(int kind,uint64_t profile,int opener_id);

@@ -15,6 +15,7 @@
 #include "shim_display_loader.h"
 #include "shim_content_close_windows.h"
 #include "shim_child_process_windows.h"
+#include "shim_secure_capture.h"
 #include <stdio.h>
 
 void shim_page_stack_visibility(int handle, HWND hwnd, int show);
@@ -281,6 +282,20 @@ int shim_set_bounds(int handle, int x, int y, int w, int h,
 }
 
 void shim_show(int handle, int show) {
+  /* A secure tab is shown only once the top-level window is excluded from
+   * screen capture and read back as excluded; otherwise it stays hidden and
+   * Go shows the operator why (shim_secure_capture_windows.c). What Go asked
+   * for is kept, so a restore or raise can show it once the gate passes. */
+  if (shim_secure_capture_handle(handle)) {
+    shim_slot_t* slot = shim_slot_get(handle);
+    if (slot != NULL) slot->capture_wanted_shown = show != 0;
+    if (show && !shim_secure_capture_top_level_gate(handle)) show = 0;
+  }
+  shim_show_native(handle, show);
+}
+
+/* Shows or hides handle's content, no gate: the gate's own callers only. */
+void shim_show_native(int handle, int show) {
   if (shim_views_is_handle(handle)) {
     shim_views_show(handle, show);
     return;

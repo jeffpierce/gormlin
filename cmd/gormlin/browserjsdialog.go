@@ -55,16 +55,21 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 		origin, ok = canonicalPageOrigin(tab.URL)
 	}
 	full := len(b.pageAccess.dialogs) >= maxJSDialogs
+	withheld := secure && b.captureWithheldHandleLocked(ev.Handle)
 	b.mu.Unlock()
 	if !ok {
 		origin = "" // about:blank, file: and other host-less origins
 	}
-	if full || req.Kind == "" {
+	// A secure page that is not shown because its window could not be kept
+	// out of screen capture gets no dialog on screen either: it is dismissed.
+	if full || req.Kind == "" || withheld {
 		cause := "no_tab_to_anchor"
 		if full {
 			cause = "too_many_pending"
 		} else if req.Kind == "" {
 			cause = "unknown_dialog_kind"
+		} else if withheld {
+			cause = "secure_page_not_shown_capture_unprotected"
 		}
 		err := b.respondJSDialog(req.DialogID, false, "")
 		args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", req.DialogID, "handle", ev.Handle,
@@ -158,13 +163,58 @@ func (b *browserWiring) dropJSDialog(id uint64) (gone pendingJSDialog, removed, 
 	return gone, removed, last
 }
 
-// jsDialogsLocked is the pending dialogs for a post or reply. Caller holds b.mu.
+// jsDialogsLocked is the pending dialogs for a post or reply. A secure page's
+// dialog is left out while that page is withheld from the screen (its window
+// could not be kept out of screen capture), and shows again with the page.
+// Until the page's protection is proven (captureConfirmedHandleLocked) its
+// dialog carries no page text, only that it waits: a missing result is not
+// proof. Each post reads the gate again, so the text follows once it is.
+// Caller holds b.mu.
 func (b *browserWiring) jsDialogsLocked() []bridge.BrowserJSDialog {
 	out := make([]bridge.BrowserJSDialog, 0, len(b.pageAccess.dialogs))
 	for _, d := range b.pageAccess.dialogs {
-		out = append(out, d.dialog)
+		if d.secure && b.captureWithheldHandleLocked(d.handle) {
+			continue
+		}
+		if d.secure && (!b.captureConfirmedHandleLocked(d.handle) || b.jsDialogBehindLocked(d.dialog)) {
+			out = append(out, protectionPendingDialog(d.dialog))
+			continue
+		}
+		dialog := d.dialog
+		dialog.Secure = d.secure
+		out = append(out, dialog)
 	}
 	return out
+}
+
+// jsDialogBehindLocked reports whether the shell shows dialog only as a mark
+// on its tab: the dialog of a tab that is open but not active, other than a
+// Leave/Stay question, which the shell shows while the window closes. A secure
+// page's text never goes out for such a dialog, so leaving a secure tab takes
+// its text off screen and lets the window back into screen capture
+// (browsersecure_capture.go). Caller holds b.mu.
+func (b *browserWiring) jsDialogBehindLocked(dialog bridge.BrowserJSDialog) bool {
+	return dialog.Kind != seam.BrowserJSDialogBeforeUnload && dialog.TabID != b.activeTabID &&
+		b.tabByIDLocked(dialog.TabID) != nil
+}
+
+// secureTextShown reports whether dialogs carry a secure page's own text.
+func secureTextShown(dialogs []bridge.BrowserJSDialog) bool {
+	for _, d := range dialogs {
+		if d.Secure {
+			return true
+		}
+	}
+	return false
+}
+
+// protectionPendingDialog is dialog without anything the page wrote: no
+// message, default text or origin, and ProtectionPending set so the shell
+// shows generic words instead.
+func protectionPendingDialog(dialog bridge.BrowserJSDialog) bridge.BrowserJSDialog {
+	dialog.Message, dialog.DefaultText, dialog.Origin, dialog.Truncated = "", "", "", false
+	dialog.ProtectionPending = true
+	return dialog
 }
 
 // answerJSDialog answers one pending dialog. The first result is the error_code

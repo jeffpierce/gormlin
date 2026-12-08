@@ -10,7 +10,18 @@ int shim_lifecycle_close(uint64_t key,uint64_t attempt,int cleanup) {
  if(!e || e->retired)return 0;
  if(!e->created || !e->browser)return -1;
  if(!attempt)attempt=(UINT64_C(1)<<63)|++native_attempt;
- if(e->closing){e->join_attempt=attempt;return 1;}
+ if(e->closing){
+  /* A close that must not ask (a page hidden for lost capture protection, a
+   * window never shown) supersedes an ordinary close still waiting on the
+   * page's Leave/Stay: force it now, once. */
+  int must_force=cleanup==SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST ||
+                 (cleanup==SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN && !e->presented);
+  if(must_force && !e->forced && e->browser){
+   cef_browser_host_t* forced=e->browser->get_host(e->browser);
+   if(forced){e->forced=1;forced->close_browser(forced,1);forced->base.release(&forced->base);}
+  }
+  e->join_attempt=attempt;return 1;
+ }
  if(e->declined && e->close_attempt==attempt)return -2;
  if(e->is_shell && !shim_lifecycle_shell_permitted)return -3;
  cef_browser_t* browser=e->browser;browser->base.add_ref(&browser->base);
@@ -26,9 +37,14 @@ int shim_lifecycle_close(uint64_t key,uint64_t attempt,int cleanup) {
   /* Creation failure is not proof that an ordinary native window was never
    * visible. Only explicitly windowless internal families bypass beforeunload. */
   int force=e->kind==SHIM_CONTEXT_FETCH || e->kind==SHIM_CONTEXT_AGENT;
+  /* A window that was never shown has no page the operator saw, so nothing
+   * to ask about leaving: SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN skips beforeunload. */
+  if(cleanup==SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN && !e->presented)force=1;
+  if(cleanup==SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST)force=1;
+  e->forced=force;
   host->close_browser(host,force);
  }
- if(rc<=0 && !e->retired && !e->declined)e->closing=0;
+ if(rc<=0 && !e->retired && !e->declined){e->closing=0;e->forced=0;}
  host->base.release(&host->base);browser->base.release(&browser->base);
  return rc>0?1:-4;
 }

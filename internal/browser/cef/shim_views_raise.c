@@ -2,6 +2,9 @@
 
 #include "shim_views_private.h"
 #include "shim_views_raise.h"
+#if defined(_WIN32)
+#include "shim_secure_capture.h"
+#endif
 
 /* Restore is only used on a minimized window: there it returns the window to
  * the size it had before, maximized included. On a maximized or full-screen
@@ -11,6 +14,11 @@ int shim_views_window_raise(void) {
   int bits;
   if (g_window == NULL || g_window->is_closed(g_window)) return 0;
   bits = SHIM_RAISE_LIVE;
+#if defined(_WIN32)
+  /* Before the window comes back: Secure content is shown only while the
+   * window reads back as excluded from capture. */
+  shim_secure_capture_recheck();
+#endif
   if (g_window->is_active(g_window)) bits |= SHIM_RAISE_WAS_ACTIVE;
   if (!g_window->base.base.is_visible(&g_window->base.base)) {
     bits |= SHIM_RAISE_WAS_HIDDEN;
