@@ -12,10 +12,13 @@ type importSink struct {
 	scope atomic.Value
 }
 
+// Changed stores the scope BEFORE counting the push: a test that waits for
+// moved and then reads scope must never see the count without its scope
+// (expiry_timer_test.go read <nil> on Windows CI, gormlin_bugs:634).
 func (i *importSink) Changed(topic seam.StateTopic, scope string, _ int64) {
 	if topic == seam.StateTopicImageImport {
-		i.moved.Add(1)
 		i.scope.Store(scope)
+		i.moved.Add(1)
 	}
 }
 
