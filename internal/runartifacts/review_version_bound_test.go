@@ -28,7 +28,6 @@ const boundRun seam.OpaqueID = "bound-run"
 // store that reads it through the review book.
 type boundFixture struct {
 	store  *Store
-	repo   string
 	stored review.Snapshot
 }
 
@@ -81,12 +80,15 @@ func newBoundFixture(t *testing.T, path string, before, after []byte) *boundFixt
 	store := NewStore(h, objectStore, nil, nil, nil, log)
 	store.SetRunSources(OwnedRunSources{Runs: runs, Reviews: review.NewStore(h, runs, log), Log: log})
 	store.mem.putSnapshot("p", catalogSnapshot{RunID: boundRun, SnapshotID: "snap-bound"})
-	return &boundFixture{store: store, repo: repo, stored: snapshot}
+	return &boundFixture{store: store, stored: snapshot}
 }
 
+// open asks for the version the way the catalog lists it: the location is
+// keyed by the repository capture recorded, which on Windows is Git's long
+// path, not the short temp path the fixture made the repository at.
 func (f *boundFixture) open(path string) (objects.Ref, error) {
 	action := &seam.RunArtifactAction{Kind: "open", SourceID: "proposal-bound", ProposalID: "proposal-bound", Revision: 1,
-		Digest: f.stored.Digest, Path: path, LocationID: canonicalLocationID(f.repo, "workspace", path)}
+		Digest: f.stored.Digest, Path: path, LocationID: canonicalLocationID(f.stored.Repository, "workspace", path)}
 	return f.store.reviewVersionObject(context.Background(), "snap-bound", action)
 }
 
