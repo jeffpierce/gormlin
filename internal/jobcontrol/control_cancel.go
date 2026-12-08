@@ -2,7 +2,6 @@ package jobcontrol
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
@@ -81,11 +80,12 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 		if e == nil {
 			return seam.JobCancelAdmission{}, err
 		}
-		// The stop already took effect; failing the caller now would only hide that.
+		// The stop was attempted before the record; failing the caller now would hide whatever it did. The reply
+		// and this line say what the native request did and what is known of the receipt, nothing more.
 		a.note(slog.LevelWarn, "job cancel record failed after the stop", "receipt", true, "job_id", command.JobID,
-			"command_id", command.CommandID, "cause", err.Error(), "cause_code", errorCode(err),
-			"effect", "the job was stopped; its action receipt was not saved")
-		admission = unrecordedStop(e, command, err)
+			"command_id", command.CommandID, "decision", killed.String(), "cause", err.Error(), "cause_code", errorCode(err),
+			"effect", unrecordedStopEffect(killed, err))
+		admission = unrecordedStop(e, command, killed, err)
 	}
 	if !first && admission.Disposition == seam.JobCancelStopping {
 		admission.Disposition = seam.JobCancelAlreadyStopping
@@ -169,20 +169,64 @@ func (a *Authority) resolveTarget(ctx context.Context, target seam.JobTarget) (s
 	return record.JobTarget, nil
 }
 
-// unrecordedStop is the reply for a stop that took effect but could not be saved. When the receipt was refused for
-// the job file's size, the reply carries that size and the bound; nothing else of the cause goes on the wire.
-func unrecordedStop(e *execution, command seam.JobCancelCommand, cause error) seam.JobCancelAdmission {
+// Reason codes of a stop whose receipt the store did not confirm saved.
+const (
+	// reasonReceiptNotSaved: the store refused to write the receipt for the job file's size; the action carries that
+	// size and the bound (ReceiptNotSaved).
+	reasonReceiptNotSaved = "receipt_not_saved"
+	// reasonRecordUnavailable: the record failed some other way (a read, a busy store, a failed write); whether the
+	// receipt was saved is unknown.
+	reasonRecordUnavailable = "record_unavailable"
+)
+
+// unrecordedStop is the reply for a stop whose receipt the store did not confirm. It is a success, because the stop
+// was attempted first, but its state is what the native request did: termination_requested only when a terminate
+// request was issued, failed when the request failed, and admitted while it is unconfirmed or waits for launch. A
+// group that had already ended is already_ended. Only a typed write refusal says the receipt was not saved, with
+// the size and the bound; any other cause says its status is unknown. Nothing else of the cause goes on the wire.
+func unrecordedStop(e *execution, command seam.JobCancelCommand, killed termResult, cause error) seam.JobCancelAdmission {
 	job := e.job
 	job.CancelRequested = true
 	created := time.Now().UTC()
-	admission := seam.JobCancelAdmission{Job: job, Disposition: seam.JobCancelStopping, Action: seam.JobAction{
+	state, disposition := seam.JobActionAdmitted, seam.JobCancelStopping
+	switch killed {
+	case termRequested:
+		state = seam.JobActionRequested
+	case termFailed:
+		state = seam.JobActionFailed
+	case termAlreadyEnded:
+		disposition = seam.JobCancelAlreadyEnded
+	}
+	admission := seam.JobCancelAdmission{Job: job, Disposition: disposition, Action: seam.JobAction{
 		Receipt: seam.JobActionReceipt{JobTarget: job.JobTarget, CommandID: command.CommandID, Actor: command.Actor, CreatedAt: created},
-		State:   seam.JobActionRequested, ReasonCode: "record_unavailable", UpdatedAt: created}}
-	var overBound *filestore.FileBoundError
-	if errors.As(cause, &overBound) {
+		State:   state, ReasonCode: reasonRecordUnavailable, UpdatedAt: created}}
+	if overBound, ok := filestore.WriteRefusal(cause); ok {
+		admission.Action.ReasonCode = reasonReceiptNotSaved
 		admission.Action.ReceiptNotSaved = &seam.JobFileOverBound{FileBytes: overBound.Bytes, FileBound: overBound.Bound}
 	}
 	return admission
+}
+
+// unrecordedStopEffect is the log's effect for a stop whose receipt the store did not confirm: what the native
+// request did, then what is known of the receipt.
+func unrecordedStopEffect(killed termResult, cause error) string {
+	var stop string
+	switch killed {
+	case termRequested:
+		stop = "a terminate request was issued to the job's processes"
+	case termAlreadyEnded:
+		stop = "the job's processes had already ended"
+	case termUnconfirmed:
+		stop = "the terminate request is unconfirmed (it may have happened); the follow-up sends it again"
+	case termFailed:
+		stop = "the terminate request failed; the follow-up tries once more"
+	default:
+		stop = "the job had not launched; its launch was cancelled and the follow-up stops it after launch"
+	}
+	if _, ok := filestore.WriteRefusal(cause); ok {
+		return stop + "; its action receipt was not saved"
+	}
+	return stop + "; whether its action receipt was saved is unknown"
 }
 
 func killDecision(result termResult, first bool) string {
@@ -191,6 +235,8 @@ func killDecision(result termResult, first bool) string {
 		return "already_ended"
 	case result == termPending:
 		return "kill_after_launch"
+	case result == termFailed, result == termUnconfirmed:
+		return result.String()
 	case !first:
 		return "already_stopping"
 	}

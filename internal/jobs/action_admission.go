@@ -140,9 +140,9 @@ func (s *Store) commitAction(ctx context.Context, b *body, action seam.JobAction
 		s.actionMutationLog(slog.LevelWarn, "job control write reservation unavailable", "job_id", b.Record.JobID,
 			"command_id", action.Receipt.CommandID, "attempts", waited.attempts, "wait_ms", waited.waited.Milliseconds(),
 			"cause", err.Error(), "effect", "control action was not prepared")
-		var overBound *filestore.FileBoundError
+		overBound, writeRefused := filestore.WriteRefusal(err)
 		switch {
-		case errors.As(err, &overBound):
+		case writeRefused:
 			// The job's file would be over the file bound with this control's receipt in it. Retrying cannot help, so
 			// the reply carries the size and the bound; the job file's name and path stay in the log line above. It
 			// says only what this store knows: the receipt was not saved. Whether the control itself took effect is

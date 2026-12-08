@@ -168,8 +168,10 @@ type JobAction struct {
 	// ProgressObservation qualifies the displayed state when earlier progress
 	// could not be fully recovered from damaged durable evidence.
 	ProgressObservation string `json:"progress_observation,omitempty"`
-	// ReceiptNotSaved is set on a control that took effect but whose receipt was not saved because the job's file
-	// would be over the file bound with it. It carries that size and the bound, so the caller can act on them.
+	// ReceiptNotSaved is set only when the store refused to write a control's receipt because the job's file would
+	// be over the file bound with it (reason_code receipt_not_saved). It carries that size and the bound, so the
+	// caller can act on them. A record that failed any other way, a refused read included, leaves it unset: the
+	// receipt's status is then unknown (reason_code record_unavailable). State says what the control itself did.
 	ReceiptNotSaved *JobFileOverBound `json:"receipt_not_saved,omitempty"`
 }
 

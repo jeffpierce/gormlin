@@ -72,3 +72,14 @@ func CheckFileRead(name string, n int64) error {
 	}
 	return nil
 }
+
+// WriteRefusal is err's size refusal when a writer refused a file for being over the bound, and false for any other
+// error, a read refusal included. A read refusal's size is the read probe's (the bound plus one), not a file that
+// was about to be written, and it says nothing about whether an earlier write was saved.
+func WriteRefusal(err error) (*FileBoundError, bool) {
+	var bound *FileBoundError
+	if !errors.As(err, &bound) || bound.Read {
+		return nil, false
+	}
+	return bound, true
+}
