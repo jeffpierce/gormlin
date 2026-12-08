@@ -35,6 +35,32 @@ func (b *browserWiring) requestBlankPopupClose(ctx context.Context, key cef.Brow
 
 // The purpose belongs to the exact native close, not every snapshot which
 // happens to have the same retained UI tab ID.
+// closeCauseLocked is who or what closed tab, for its recently closed entry:
+// the cause of the exact live close request (operator_close, agent_request or
+// a host cause such as app_link_popup); else closed_during_cancelled_quit when
+// a quit asked every page and was then cancelled; else
+// unrequested_native_close, when the page or the native window closed it with
+// no close asked of it (a declined request is not the cause of a later close).
+// source is the reconcile path's. Caller holds b.mu.
+func (b *browserWiring) closeCauseLocked(tab *browserTabState, source string) string {
+	if req := b.tabCloses[tab.Handle]; req != nil && !req.terminal && req.key == tab.Key && req.tabID == tab.ID && req.source != "" {
+		return req.source
+	}
+	if source == "quit_cancelled" {
+		return closeCauseCancelledQuit
+	}
+	return closeCauseUnrequestedNative
+}
+
+const (
+	// closeCauseUnrequestedNative: the tab closed with no close request of
+	// ours, so the page itself (window.close) or the native window closed it.
+	closeCauseUnrequestedNative = "unrequested_native_close"
+	// closeCauseCancelledQuit: a quit asked the page, the page closed, and the
+	// quit was then cancelled.
+	closeCauseCancelledQuit = "closed_during_cancelled_quit"
+)
+
 func (b *browserWiring) omitReopenLocked(tab *browserTabState) bool {
 	req := b.tabCloses[tab.Handle]
 	return req != nil && !req.terminal && req.key == tab.Key && req.tabID == tab.ID && (req.purpose == tabCloseBlankAppPopup || req.purpose == tabCloseSupersededHome || req.purpose == tabCloseAdoptionFailure)

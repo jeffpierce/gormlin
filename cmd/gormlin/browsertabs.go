@@ -97,6 +97,9 @@ func (b *browserWiring) closeTab(ctx context.Context, tabID string) (*seam.Brows
 			return nil, fmt.Errorf("browser target changed before final-tab Home navigation")
 		}
 		snapshot := *target
+		// The tab stays (it navigates Home); its prior page enters the
+		// recently closed list with this close's cause.
+		snapshot.closeCause = operationCause(ctx, "operator_close")
 		intent := b.prepareFinalHomeLocked(target, snapshot)
 		n := intent.navigation
 		if n.started {

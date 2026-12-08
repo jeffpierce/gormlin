@@ -2,6 +2,7 @@ package library
 
 import (
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"sync"
 	"time"
@@ -60,7 +61,14 @@ func (p *tabPersister) loadSaved() (savedSession, error) {
 	if err != nil {
 		return savedSession{}, fmt.Errorf("read saved browser tabs: %w", err)
 	}
-	return sessionFromLayout(l), nil
+	saved := sessionFromLayout(l)
+	kept, dropped := GuardClosedTabs(saved.closed)
+	LogStartupGuardDrops(slog.Default(), 0, len(dropped))
+	for _, tab := range dropped {
+		LogClosedTabEvicted(slog.Default(), ClosedTabEvictedAtLoad, tab)
+	}
+	saved.closed = kept
+	return saved, nil
 }
 
 // BeginTabPersistence turns on writing. Startup calls it after the saved tabs
@@ -88,11 +96,14 @@ func (s *Store) BeginTabPersistence() {
 	}
 	p.signalChangedLocked()
 	p.mu.Unlock()
+	var omitted []sessionOmission
 	if start && s.mem.latestSessionRevision > 0 {
-		p.queueSession(s.mem.latestSessionRevision,
-			sessionToLayout(s.mem.tabs, s.mem.activeID, s.mem.closed, s.mem.answers, s.mem.closes))
+		var image layoutfile.Layout
+		image, omitted = s.mem.sessionImageLocked()
+		p.queueSession(s.mem.latestSessionRevision, image)
 	}
 	s.mem.mu.Unlock()
+	logSessionOmissions(omitted)
 	if start {
 		go p.writeLoop()
 	}
