@@ -8,6 +8,7 @@ typedef struct profile_record {
  cef_request_context_t* context;
  unsigned int leases;
  int retiring,transferred,declined;
+ int forced; /* a sign-out's retirement: no page may keep this profile */
  LONG ready,destroyed;
 } profile_record_t;
 static profile_record_t *profiles,*current;
@@ -134,18 +135,44 @@ int shim_profile_state(uint64_t epoch,uint64_t generation) {
  if(p->declined)return 4;
  return p->transferred?2:0;
 }
-int shim_profile_retire(uint64_t epoch,uint64_t generation,uint64_t attempt) {
+/* A browser whose profile a forced retirement owns: its own lifecycle entry's
+ * profile, or (a popup or DevTools without one) its request context. */
+int shim_profile_forces_leave(cef_browser_t* browser) {
+ if(!browser)return 0;
+ shim_lifecycle_browser_t* e=shim_lifecycle_find_browser(browser);
+ if(e && e->profile){profile_record_t* p=find(shim_lifecycle_epoch,e->profile);return p && p->forced;}
+ int forced=0;
+ cef_browser_host_t* host=browser->get_host(browser);if(!host)return 0;
+ cef_request_context_t* context=host->get_request_context?host->get_request_context(host):NULL;
+ if(context){
+  for(profile_record_t* p=profiles;p && !forced;p=p->next)
+   if(p->epoch==shim_lifecycle_epoch && p->forced && p->context){
+    p->context->base.base.add_ref(&p->context->base.base); /* is_same takes the argument's reference */
+    forced=context->is_same(context,p->context);
+   }
+  context->base.base.release(&context->base.base);
+ }
+ host->base.release(&host->base);
+ return forced;
+}
+int shim_profile_retire(uint64_t epoch,uint64_t generation,uint64_t attempt,int forced) {
  shim_lifecycle_collect();shim_lifecycle_poll_windows();
  profile_record_t* p=find(epoch,generation);if(!p || !attempt)return -1;
  if(shim_life_atomic_load(&p->destroyed))return 3;
  if(p->transferred)return 2;
- if(p->attempt && p->attempt!=attempt && !p->declined)return -1;
+ if(p->attempt && p->attempt!=attempt && !p->declined && !forced)return -1;
  p->attempt=attempt;p->retiring=1;p->declined=0;
+ if(forced && !p->forced){
+  p->forced=1;
+  /* Prompts already waiting are answered Leave; later ones never show. */
+  extern void shim_jsdialog_leave_profile(uint64_t);shim_jsdialog_leave_profile(generation);
+ }
+ forced=p->forced;
  int pending=0;
  for(shim_lifecycle_browser_t* e=shim_lifecycle_browsers;e;e=e->next){
   if(e->profile!=generation || e->retired)continue;
-  if(e->declined && (e->close_attempt==attempt || e->join_attempt==attempt)){p->declined=1;p->retiring=0;return 4;}
-  pending=1;if(e->created)shim_lifecycle_close(e->token,attempt,0);
+  if(!forced && e->declined && (e->close_attempt==attempt || e->join_attempt==attempt)){p->declined=1;p->retiring=0;return 4;}
+  pending=1;if(e->created)shim_lifecycle_close(e->token,attempt,forced?2:0);
  }
  if(pending || shim_lifecycle_profile_windows(generation))return 0;
  extern void shim_page_permission_profile_retiring(uint64_t,uint64_t);

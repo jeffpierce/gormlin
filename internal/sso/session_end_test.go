@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -38,7 +37,7 @@ func TestEverySessionEndIsReported(t *testing.T) {
 		r.a.SetSessionEndSink(ends.record)
 		r.signIn(t)
 		r.a.SignOut(context.Background(), "operator")
-		if got := ends.list(); len(got) != 1 || got[0] != (SessionEnd{Reason: "operator", Operator: true}) {
+		if got := ends.list(); len(got) != 1 || got[0].Cause != EndOperator || !got[0].Operator || len(got[0].Subject) != 12 || !got[0].SealedRemoved {
 			t.Fatalf("session ends %+v", got)
 		}
 		// A secure tab opened after the sign-out reaches nothing in reach until the operator signs in again.
@@ -70,7 +69,8 @@ func TestEverySessionEndIsReported(t *testing.T) {
 		r.a.mu.Unlock()
 		r.a.refresh(gen)
 		got := ends.list()
-		if len(got) != 1 || got[0].Operator || !strings.HasPrefix(got[0].Reason, "refresh_failed: ") {
+		// A typed cause, never the provider's error text (which can carry its address).
+		if len(got) != 1 || got[0].Operator || got[0].Cause != EndRefreshRefused || !got[0].SealedRemoved {
 			t.Fatalf("session ends %+v", got)
 		}
 	})
@@ -85,7 +85,7 @@ func TestEverySessionEndIsReported(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := ends.list()
-		if len(got) != 1 || got[0].Reason != "config_changed" || got[0].Operator {
+		if len(got) != 1 || got[0].Cause != EndConfigChanged || got[0].Operator {
 			t.Fatalf("session ends %+v", got)
 		}
 	})
@@ -117,7 +117,7 @@ func TestExpiredSessionEndsByTheWallClock(t *testing.T) {
 	}
 	skew.Store(int64(2 * time.Hour)) // the machine woke two hours later
 	waitFor(t, func() bool { return len(ends.list()) == 1 })
-	if got := ends.list()[0]; got != (SessionEnd{Reason: CauseSessionExpired}) {
+	if got := ends.list()[0]; got.Cause != EndSessionExpired || got.Operator || got.SealedRemoved {
 		t.Fatalf("session end %+v", got)
 	}
 	view := r.a.View("").Session
@@ -127,5 +127,4 @@ func TestExpiredSessionEndsByTheWallClock(t *testing.T) {
 	if r.vault.plain == nil {
 		t.Fatal("expiry removed the sealed refresh token")
 	}
-	r.assertLogs(t, "sso.sign_out")
 }

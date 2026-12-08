@@ -90,6 +90,10 @@ func Lookup(rawURL string) (body []byte, mime string, status int) {
 		return append([]byte(nil), fonts[key]...), "font/ttf", 200
 	case SecureSignedOutPath:
 		return secureSignedOut()
+	case SecureSigningOutPath:
+		return statusDocument("Signing out", SecureSigningOutMessage), "text/html; charset=utf-8", 200
+	case SecureSignOutFailedPath:
+		return statusDocument("Sign-out not finished", SecureSignOutFailedMessage), "text/html; charset=utf-8", 200
 	default:
 		if cause, ok := strings.CutPrefix(parsed.Path, "/secure-blocked/"); ok {
 			return secureBlocked(cause)
@@ -138,6 +142,26 @@ const SecureSignedOutURL = "gormlin://home" + SecureSignedOutPath
 
 // SecureSignedOutMessage is the signed-out page's sentence.
 const SecureSignedOutMessage = "You signed out. Sign in to continue. The secure page that was here was closed, and anything unsaved on it was discarded. To sign in, open Admin, Secure browsing, then open a new secure tab."
+
+// SecureSigningOutPath is what each secure tab's place shows from the moment sign-out starts until the secure pages
+// are confirmed closed. Only then does it become the signed-out page.
+const SecureSigningOutPath = "/secure-signing-out/"
+
+// SecureSigningOutURL is that page's address.
+const SecureSigningOutURL = "gormlin://home" + SecureSigningOutPath
+
+// SecureSigningOutMessage is the signing-out page's sentence.
+const SecureSigningOutMessage = "Signing out... The secure page that was here is hidden and is being closed."
+
+// SecureSignOutFailedPath is what each secure tab's place shows when sign-out could not confirm the secure pages
+// closed. They stay hidden.
+const SecureSignOutFailedPath = "/secure-sign-out-failed/"
+
+// SecureSignOutFailedURL is that page's address.
+const SecureSignOutFailedURL = "gormlin://home" + SecureSignOutFailedPath
+
+// SecureSignOutFailedMessage is the failed sign-out page's sentence.
+const SecureSignOutFailedMessage = "Sign-out did not finish. The secure page that was here could not be closed, so it stays hidden and no new secure tab opens. Quit and restart Gormlin to finish signing out."
 
 func secureSignedOut() ([]byte, string, int) {
 	return statusDocument("Signed out", SecureSignedOutMessage), "text/html; charset=utf-8", 200

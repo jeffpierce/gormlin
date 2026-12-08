@@ -64,7 +64,7 @@ func (a *Authority) installLocked(s *session) uint64 {
 	// The floor stops a refresh loop when the provider's clock runs behind ours.
 	delay := max(s.refreshAt(a.now()).Sub(a.now()), refreshRetry)
 	a.timer = time.AfterFunc(delay, func() { a.refresh(gen) })
-	go a.watchExpiry(gen, s.claims.Expiry)
+	a.armExpiryLocked(gen, s.claims.Expiry)
 	return gen
 }
 
@@ -72,6 +72,10 @@ func (a *Authority) stopTimerLocked() {
 	if a.timer != nil {
 		a.timer.Stop()
 		a.timer = nil
+	}
+	if a.expiryTimer != nil {
+		a.expiryTimer.Stop()
+		a.expiryTimer = nil
 	}
 }
 
@@ -116,7 +120,7 @@ func (a *Authority) refresh(gen uint64) {
 	current := *a.session
 	a.mu.Unlock()
 	if policy, err := a.Policy(); err != nil || policy.issuer != current.issuer || policy.clientID != current.clientID {
-		a.endSession(gen, "config_changed", true)
+		a.endSession(gen, EndConfigChanged, "config_changed", true)
 		return
 	}
 	started := a.now()
@@ -133,7 +137,11 @@ func (a *Authority) refresh(gen uint64) {
 			a.mu.Unlock()
 			return
 		}
-		a.endSession(gen, "refresh_failed: "+err.Error(), !isTransient(err))
+		end := EndRefreshFailed // transient, and no time was left to retry
+		if !isTransient(err) {
+			end = EndRefreshRefused
+		}
+		a.endSession(gen, end, "refresh_failed: "+err.Error(), !isTransient(err))
 		return
 	}
 	a.mu.Lock()
@@ -148,9 +156,10 @@ func (a *Authority) refresh(gen uint64) {
 		"expires_at", next.claims.Expiry.UTC().Format(time.RFC3339), "duration_ms", a.now().Sub(started).Milliseconds())
 }
 
-// endSession signs the session at gen out with reason; removeSealed also
-// deletes the sealed refresh token (a transient failure keeps it for a restart).
-func (a *Authority) endSession(gen uint64, reason string, removeSealed bool) {
+// endSession signs the session at gen out. end is the typed cause the session end reports; cause is the
+// authority's own, shown in View. removeSealed also deletes the sealed refresh token (a transient failure keeps it
+// for a restart).
+func (a *Authority) endSession(gen uint64, end, cause string, removeSealed bool) {
 	a.mu.Lock()
 	if a.gen != gen || a.session == nil {
 		a.mu.Unlock()
@@ -158,15 +167,15 @@ func (a *Authority) endSession(gen uint64, reason string, removeSealed bool) {
 	}
 	subject := a.session.subject
 	a.stopTimerLocked()
-	a.session, a.cause = nil, reason
+	a.session, a.cause = nil, cause
 	a.gen++
 	a.changed()
 	a.mu.Unlock()
+	removed := false
 	if removeSealed {
-		a.unseal(reason)
+		removed = a.unseal(end) == nil && a.cfg.Vault != nil
 	}
-	a.log.Info("sso.sign_out", "receipt", true, "subject", subject, "reason", reason, "sealed_removed", removeSealed)
-	a.sessionEnded(SessionEnd{Reason: reason})
+	a.sessionEnded(SessionEnd{Cause: end, Subject: subject, SealedRemoved: removed})
 }
 
 // SignOut clears the session, any pending sign-in and the sealed state.
@@ -192,8 +201,7 @@ func (a *Authority) SignOut(_ context.Context, reason string) {
 		removed = false
 		a.setCause("sealed_session_not_removed: " + err.Error() + "; sign out again to retry")
 	}
-	a.log.Info("sso.sign_out", "receipt", true, "subject", subject, "reason", reason, "sealed_removed", removed)
-	a.sessionEnded(SessionEnd{Reason: reason, Operator: reason == "operator"})
+	a.sessionEnded(SessionEnd{Cause: endCause(reason), Operator: reason == EndOperator, Subject: subject, SealedRemoved: removed})
 }
 
 // Start restores a sealed session by refreshing it. Until that completes the
@@ -214,13 +222,16 @@ func (a *Authority) Start() {
 	if err != nil {
 		a.setCause("restore_failed: " + err.Error())
 		a.log.Log(context.Background(), refreshLevel(false), "sso.refresh.failed", "receipt", true, "effect", refreshEffect(false), "restore", true, "cause", "sealed_session_unreadable", "error", err.Error())
-		a.unseal("sealed_session_unreadable")
+		removed := a.unseal(EndSealedSessionUnreadable) == nil
+		// What the sealed sign-in opened in an earlier run (the secure cookie jar) ends with it.
+		a.sessionEnded(SessionEnd{Cause: EndSealedSessionUnreadable, SealedRemoved: removed})
 		return
 	}
 	if policy, perr := a.Policy(); perr != nil || policy.issuer != sealed.Issuer || policy.clientID != sealed.ClientID {
 		a.setCause("restore_failed: config_changed")
 		a.log.Info("sso.refresh.failed", "receipt", true, "restore", true, "cause", "config_changed")
-		a.unseal("config_changed")
+		removed := a.unseal(EndConfigChanged) == nil
+		a.sessionEnded(SessionEnd{Cause: EndConfigChanged, SealedRemoved: removed})
 		return
 	}
 	a.mu.Lock()
@@ -255,8 +266,8 @@ func (a *Authority) restore(gen uint64, sealed session, attempt int) {
 			"cause", causeOf(err), "duration_ms", a.now().Sub(started).Milliseconds())
 		if !retry && !isTransient(err) {
 			// The provider refused the sealed grant (revoked or expired): what it signed in is ended too.
-			a.unseal("restore_failed")
-			a.sessionEnded(SessionEnd{Reason: "restore_failed"})
+			removed := a.unseal(EndRestoreRefused) == nil
+			a.sessionEnded(SessionEnd{Cause: EndRestoreRefused, SealedRemoved: removed})
 		}
 		return
 	}

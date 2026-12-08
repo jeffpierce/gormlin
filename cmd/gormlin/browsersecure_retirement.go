@@ -52,9 +52,16 @@ func (b *browserWiring) retireSecureGeneration(generation cef.SecureGeneration, 
 	s.retirementWorker = true
 	s.retiring = true
 	s.retirementPolicyDone = false
+	// A signed-out generation closes forced: no page's leave prompt or veto keeps it open.
+	forced := s.discardGeneration == generation
 	s.signalLocked()
 	s.mu.Unlock()
-	ticket := b.adapter.host.RetireSecure(generation)
+	var ticket *cef.ProfileRetireTicket
+	if forced {
+		ticket = b.adapter.host.RetireSecureForced(generation)
+	} else {
+		ticket = b.adapter.host.RetireSecure(generation)
+	}
 	s.mu.Lock()
 	if s.generation != generation {
 		s.mu.Unlock()
