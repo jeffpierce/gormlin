@@ -32,7 +32,9 @@ func backfillScopeFixture(t *testing.T) (*Store, *homes.Homes, seam.OpaqueID, se
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.body.Children = append(g.body.Children, childRecord{WorkOriginID: origin, GoalRevision: 1, State: "active"})
+	g.body.Children = append(g.body.Children,
+		childRecord{WorkOriginID: origin, GoalRevision: 1, State: "active"},
+		childRecord{WorkOriginID: "known-child", GoalRevision: 1, State: "active", ConversationIDs: []seam.OpaqueID{"child-chat"}})
 	if err = s.save(g); err != nil {
 		t.Fatal(err)
 	}
@@ -54,11 +56,8 @@ func TestChildConversationBackfillReadErrorDoesNotHoldUnrelatedConversation(t *t
 }
 
 func TestChildConversationBackfillErrorHoldsKnownOwnerAndRetryReleases(t *testing.T) {
-	s, h, goal, origin := backfillScopeFixture(t)
+	s, h, _, origin := backfillScopeFixture(t)
 	conversation := seam.OpaqueID("child-chat")
-	s.attr.mu.Lock()
-	s.attr.conv[conversation] = []convOwner{{goal: goal, origin: origin}}
-	s.attr.mu.Unlock()
 	released := make(chan seam.GoalChildRelease, 1)
 	s.OnGoalChildConversationsReleased(func(r seam.GoalChildRelease) { released <- r })
 	_, _, held, err := s.HoldGoalChildConversation(context.Background(), conversation)
@@ -66,11 +65,6 @@ func TestChildConversationBackfillErrorHoldsKnownOwnerAndRetryReleases(t *testin
 	if !held || !errors.As(err, &failure) || failure.origin != origin {
 		t.Fatalf("owner error was not typed and held: held=%v err=%T %v", held, err, err)
 	}
-	// The child owner was previously indexed; remove that cache entry so the
-	// successful retry exercises the durable assignment-to-goal link path.
-	s.attr.mu.Lock()
-	delete(s.attr.conv, conversation)
-	s.attr.mu.Unlock()
 	ad := seam.ChildAdmission{WorkOriginID: origin, Child: seam.ConversationCoordinate{ConversationID: conversation}}
 	body, err := json.Marshal(map[string]any{"admission": ad})
 	if err != nil {
