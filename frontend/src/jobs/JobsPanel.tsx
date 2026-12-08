@@ -243,7 +243,9 @@ export function useJobsPanel(client: HostClient | undefined, visible = true): Re
       const reply = await client.jobsCancel({ job_id: target.job_id, job_attempt_id: target.job_attempt_id, command_id: commandId });
       void client.uiEvent({ level: 'info', event: 'jobs.cancel_receipt', surface: 'jobs', fields: { job_id: target.job_id, command_id: commandId, receipt_id: reply.action.receipt.receipt_id || '', disposition: reply.disposition ?? '', action_state: reply.action.state } }).catch(() => undefined);
       if (!mountedRef.current) return;
-      setNotice(reply.disposition === 'already_ended' ? 'The command had already finished.' : reply.disposition === 'already_stopping' ? 'The command was already being stopped.' : 'Stop sent.');
+      // A stop whose terminate request failed is not a stop under way: say so, as a failure, so it can be pressed again.
+      if (reply.disposition === 'stop_failed') { setNotice(null); setCancelError('the stop request failed. Press Cancel command to try again.'); }
+      else setNotice(reply.disposition === 'already_ended' ? 'The command had already finished.' : reply.disposition === 'already_stopping' ? 'The command was already being stopped.' : 'Stop sent.');
       await Promise.all([refreshList(), isCurrent(target, generation) ? requestDetail(target, generation, true) : Promise.resolve()]);
     } catch (cause: unknown) { if (mountedRef.current) { setNotice(null); setCancelError(messageOf(cause)); } }
     finally { if (mountedRef.current) setPendingCancel((current) => current === key ? null : current); }

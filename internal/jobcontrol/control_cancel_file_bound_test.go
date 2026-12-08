@@ -147,6 +147,17 @@ func TestLiveStopWhoseTerminateFailsNeverSaysItStopped(t *testing.T) {
 	if got.Action.ReasonCode != "receipt_not_saved" || got.Action.ReceiptNotSaved == nil || got.Action.ReceiptNotSaved.FileBound != size {
 		t.Fatalf("receipt refusal lost: %+v", got.Action)
 	}
+	// Dot's pass-4 blocker: the Jobs panel's notice is chosen from the disposition, so it must say the stop failed,
+	// not stopping ("Stop sent"), and a repeat that fails again must not become already_stopping ("already being
+	// stopped"). The notice itself is asserted in frontend/tests/jobs-panel-stop-failed.test.mjs.
+	if got.Disposition != seam.JobCancelStopFailed {
+		t.Fatalf("disposition %q after both terminate requests failed, want %q", got.Disposition, seam.JobCancelStopFailed)
+	}
+	again := rig.stop(t, "stop-again")
+	if again.Action.State != seam.JobActionFailed || again.Disposition != seam.JobCancelStopFailed {
+		t.Fatalf("repeated failed stop: state %q disposition %q, want %q %q", again.Action.State, again.Disposition,
+			seam.JobActionFailed, seam.JobCancelStopFailed)
+	}
 	lines := rig.logs.String()
 	for _, claim := range []string{"the job was stopped", "decision=stopping"} {
 		if strings.Contains(lines, claim) {

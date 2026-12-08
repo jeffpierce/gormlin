@@ -168,7 +168,8 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
       } else if (request.kind === 'dag-run') {
         // A repeat is a success said in plain words: already stopping, already stopped.
         const reply = await client.stopDAGRun({ command_id: crypto.randomUUID(), action: 'stop_run', run_id: request.run.run_id });
-        if (reply.disposition?.startsWith('already_')) notice = controlDispositionText(reply.disposition);
+        if (reply.disposition === 'stop_failed') notice = 'Stop failed: the stop request did not go through. Press Stop to try again.';
+        else if (reply.disposition?.startsWith('already_')) notice = controlDispositionText(reply.disposition);
       }
       else if (request.kind === 'embedding-setup') {
         let command = setupStopCommands.current.get(row.key);

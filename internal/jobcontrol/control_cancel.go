@@ -87,6 +87,8 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 			"effect", unrecordedStopEffect(killed, err))
 		admission = unrecordedStop(e, command, killed, err)
 	}
+	// A repeat of a stop under way says so. A stop whose terminate request failed stays stop_failed: no earlier stop
+	// is known to be under way.
 	if !first && admission.Disposition == seam.JobCancelStopping {
 		admission.Disposition = seam.JobCancelAlreadyStopping
 	}
@@ -181,7 +183,8 @@ const (
 
 // unrecordedStop is the reply for a stop whose receipt the store did not confirm. It is a success, because the stop
 // was attempted first, but its state is what the native request did: termination_requested only when a terminate
-// request was issued, failed when the request failed, and admitted while it is unconfirmed or waits for launch. A
+// request was issued, failed when the request failed (and its disposition stop_failed, never stopping, on a repeat
+// too), and admitted while it is unconfirmed or waits for launch. A
 // group that had already ended is already_ended. Only a typed write refusal says the receipt was not saved, with
 // the size and the bound; any other cause says its status is unknown. Nothing else of the cause goes on the wire.
 func unrecordedStop(e *execution, command seam.JobCancelCommand, killed termResult, cause error) seam.JobCancelAdmission {
@@ -193,7 +196,7 @@ func unrecordedStop(e *execution, command seam.JobCancelCommand, killed termResu
 	case termRequested:
 		state = seam.JobActionRequested
 	case termFailed:
-		state = seam.JobActionFailed
+		state, disposition = seam.JobActionFailed, seam.JobCancelStopFailed
 	case termAlreadyEnded:
 		disposition = seam.JobCancelAlreadyEnded
 	}
