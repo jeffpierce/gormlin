@@ -27,6 +27,10 @@ type ReviewedSendRoute struct {
 	// longer matches the trusted preset. Without proof the effect is refused,
 	// not routed through the unclassified path.
 	RequireProof bool
+	// MatchLaunchAliases lets the same reviewed installation qualify under
+	// other configuration names. The reserved preset name still fails
+	// closed on a launch mismatch.
+	MatchLaunchAliases bool
 	// MatchesConfig must bind the known connector installation, not its
 	// display name. AccountFor must obtain the actual authenticated account
 	// for this generation, independently of tool arguments or the catalog.
@@ -46,11 +50,15 @@ type ReviewedSendRoute struct {
 }
 
 type ReviewedSendBinding struct {
-	Account    string
-	Arguments  json.RawMessage
-	Recipients []string
-	Content    string
-	Recheck    func(context.Context) error
+	Account   string
+	From      string
+	Arguments json.RawMessage
+	// EffectArguments may omit only trusted, response-shaping arguments.
+	// It is used for retry notices, never for dispatch or approval.
+	EffectArguments json.RawMessage
+	Recipients      []string
+	Content         string
+	Recheck         func(context.Context) error
 }
 
 // SetReviewedSendRoutes is a host-only composition hook. No discovered
@@ -103,43 +111,56 @@ func reviewedSendRefuse(ctx context.Context, cause string, safe error) error {
 	return safe
 }
 
+type reviewedRouteKey struct{ server, tool string }
+
+func (m *Manager) reviewedLaunchMatches(cfg seam.MCPServerConfig) map[reviewedRouteKey]bool {
+	m.mu.RLock()
+	routes := m.reviewedSends
+	m.mu.RUnlock()
+	var found map[reviewedRouteKey]bool
+	for _, route := range routes {
+		if route.MatchLaunchAliases && route.MatchesConfig != nil && route.MatchesConfig(cfg) {
+			if found == nil {
+				found = make(map[reviewedRouteKey]bool)
+			}
+			found[reviewedRouteKey{route.Server, route.Tool}] = true
+		}
+	}
+	return found
+}
+
 type reviewedSend struct {
-	effect toolperm.ExactEffect
-	args   json.RawMessage
-	check  func(context.Context) error
+	retryKey   reviewedRetryKey
+	priorRetry uint64
+	effect     toolperm.ExactEffect
+	args       json.RawMessage
+	check      func(context.Context) error
 }
 
 func (m *Manager) prepareReviewedSend(ctx context.Context, s *runtimeSession, name, tool string, args json.RawMessage) (*reviewedSend, error) {
 	m.mu.RLock()
 	routes := m.reviewedSends // immutable replacement on every installation
-	var sameWireTool []ReviewedSendRoute
-	for _, route := range routes {
-		if route.Server == name && route.Tool == tool {
-			sameWireTool = append(sameWireTool, route)
-		}
-	}
-	if len(sameWireTool) == 0 {
-		m.mu.RUnlock()
-		return nil, nil
-	}
 	entry := m.servers[name]
-	if entry == nil || entry.current != s {
-		m.mu.RUnlock()
-		return nil, reviewedSendRefuse(ctx, "session_changed", errReviewedSendChanged)
-	}
+	current := entry != nil && entry.current == s
 	config := cloneConfig(s.connectedConfig)
 	m.mu.RUnlock()
-
-	// Only an applicable declared effect reserves the route. A normal
-	// appointment must stay unclassified even when the preset cannot be proven.
+	// A matching launch joins the same review even with a different configured
+	// name. Only the reserved name can demand proof for an unrelated launch.
 	var relevant []ReviewedSendRoute
-	for _, route := range sameWireTool {
-		if route.RequireProof || (route.MatchesConfig != nil && route.MatchesConfig(config)) {
+	for _, route := range routes {
+		if route.Tool != tool || (route.Server != name && !route.MatchLaunchAliases) {
+			continue
+		}
+		if (route.Server == name && route.RequireProof) || s.reviewedLaunches[reviewedRouteKey{route.Server, route.Tool}] ||
+			(route.MatchesConfig != nil && route.MatchesConfig(config)) {
 			relevant = append(relevant, route)
 		}
 	}
 	if len(relevant) == 0 {
 		return nil, nil
+	}
+	if !current {
+		return nil, reviewedSendRefuse(ctx, "session_changed", errReviewedSendChanged)
 	}
 	frozen, err := canonicalReviewedArguments(args)
 	if err != nil {
@@ -227,10 +248,18 @@ func (m *Manager) prepareReviewedSend(ctx context.Context, s *runtimeSession, na
 		}
 		return nil, reviewedSendRefuse(ctx, strings.Join(causes, ","), bindingErr)
 	}
-	effect := toolperm.ExactEffect{Kind: toolperm.ExactSend, Connector: name, Account: bound.Account,
+	effect := toolperm.ExactEffect{Kind: toolperm.ExactSend, Connector: name, Account: bound.Account, From: bound.From,
 		Tool: tool, SchemaVersion: digest, Recipients: append([]string(nil), bound.Recipients...), Content: bound.Content}
 
-	return &reviewedSend{effect: effect, args: append(json.RawMessage(nil), bound.Arguments...), check: func(ctx context.Context) error {
+	effectArgs := bound.EffectArguments
+	if len(effectArgs) == 0 {
+		effectArgs = bound.Arguments
+	}
+	retryKey := reviewedSendRetryKey(tools.ExecutionContextFrom(ctx), selected.Server, effect, effectArgs)
+	prior := m.previousUncertainSend(retryKey)
+	effect.RetryAfterUncertain = prior != 0
+
+	return &reviewedSend{effect: effect, retryKey: retryKey, priorRetry: prior, args: append(json.RawMessage(nil), bound.Arguments...), check: func(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

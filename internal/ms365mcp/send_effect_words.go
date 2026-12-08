@@ -109,6 +109,26 @@ func renderRecipients(raw json.RawMessage, role, path string, invite bool, out *
 	return to, nil
 }
 
+func renderAdvancedMessageProperties(out *strings.Builder, fields sendObject, path string, mail bool) error {
+	keys := []string{"singleValueExtendedProperties", "multiValueExtendedProperties"}
+	if mail {
+		keys = append(keys, "internetMessageHeaders")
+	}
+	var advanced strings.Builder
+	for _, key := range keys {
+		if raw, supplied := fields[key]; supplied {
+			if err := renderField(&advanced, fieldWords(key), raw, 1); err != nil {
+				return sendProblem(effectField(path, key), "the field cannot be shown in full")
+			}
+		}
+	}
+	if advanced.Len() != 0 {
+		out.WriteString("Advanced message properties:\n")
+		out.WriteString(advanced.String())
+	}
+	return nil
+}
+
 func renderExtras(out *strings.Builder, fields sendObject, path string, skip ...string) error {
 	for _, key := range sortedKeys(fields) {
 		if slices.Contains(skip, key) {

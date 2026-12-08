@@ -184,3 +184,73 @@ func TestReviewedSendKeepsCandidateCausesWithoutExposingBindingValues(t *testing
 		t.Fatal("binding failure leaked input values")
 	}
 }
+
+func TestReviewedSendWarnsOnlyAfterMatchingUncertainDispatch(t *testing.T) {
+	var sends atomic.Int32
+	rig := newEventRig(t, slog.LevelInfo, onToolsCall(func(w http.ResponseWriter, id json.RawMessage, _ string) {
+		if sends.Add(1) == 1 {
+			answerJSON(w, fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"resultType":"input_required","inputRequests":{},"requestState":"retry"}}`, id))
+		} else {
+			answerJSON(w, fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"ok"}]}}`, id))
+		}
+	}))
+	installFixtureReviewedSend(t, rig)
+	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{OperationID: "op", ToolCallID: "first",
+		ConversationTarget: seam.ConversationCoordinate{ConversationID: "conversation"},
+		AcceptedOrigin:     &seam.AcceptedOrigin{AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: seam.SurfaceEndpoint{PrincipalID: "p"}}}})
+	var flags []bool
+	ctx = tools.WithExactApproval(ctx, func(ctx context.Context, effect toolperm.ExactEffect, check func(context.Context) error) error {
+		flags = append(flags, effect.RetryAfterUncertain)
+		return check(ctx)
+	})
+	for i, args := range []string{`{"message":"same"}`, `{"message":"different"}`, `{"message":"same"}`, `{"message":"same"}`} {
+		x := tools.ExecutionContextFrom(ctx)
+		x.ToolCallID = fmt.Sprint(i)
+		_, err := rig.manager.Call(tools.WithExecutionContext(ctx, x), "fixture", "echo", json.RawMessage(args))
+		if (err != nil) != (i == 0) {
+			t.Fatalf("call %d: %v", i, err)
+		}
+	}
+	want := []bool{false, false, true, false}
+	for i, v := range want {
+		if len(flags) != len(want) || flags[i] != v {
+			t.Fatalf("prompts %v, want %v", flags, want)
+		}
+	}
+}
+
+func TestReviewedSendMatchesSecondEntryByLaunchIdentity(t *testing.T) {
+	var sends atomic.Int32
+	rig := newEventRigWith(t, slog.LevelInfo, onToolsCall(func(w http.ResponseWriter, id json.RawMessage, _ string) {
+		sends.Add(1)
+		answerJSON(w, fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"ok"}]}}`, id))
+	}), func(cfg *seam.MCPServerConfig) { cfg.Name = "renamed-fixture" })
+	session, err := rig.manager.acquire("renamed-fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, ok := sendSchemaDigest(session, "echo")
+	session.release()
+	if !ok {
+		t.Fatal("missing schema")
+	}
+	route := ReviewedSendRoute{Server: "original-name", Tool: "echo", Account: "sender@example.test", RequireProof: true, MatchLaunchAliases: true,
+		ServerVersion: "test", InputSchemaSHA256: digest, MatchesConfig: func(cfg seam.MCPServerConfig) bool { return cfg.URL == rig.server.URL },
+		AccountFor: func(context.Context, seam.MCPServerConfig, uint64) (string, bool) { return "sender@example.test", true },
+		Describe:   func(json.RawMessage) ([]string, string, error) { return []string{"reader@example.test"}, "hello", nil }}
+	rig.manager.SetReviewedSendRoutes([]ReviewedSendRoute{route})
+	if _, err = rig.manager.Call(context.Background(), "renamed-fixture", "echo", nil); err == nil || sends.Load() != 0 {
+		t.Fatalf("alias skipped approval: sends=%d, err=%v", sends.Load(), err)
+	}
+	ctx := tools.WithExactApproval(context.Background(), func(ctx context.Context, e toolperm.ExactEffect, check func(context.Context) error) error {
+		return check(ctx)
+	})
+	if _, err = rig.manager.Call(ctx, "renamed-fixture", "echo", nil); err != nil || sends.Load() != 1 {
+		t.Fatalf("approved alias sends=%d, err=%v", sends.Load(), err)
+	}
+	route.ServerVersion = "other-version"
+	rig.manager.SetReviewedSendRoutes([]ReviewedSendRoute{route})
+	if _, err = rig.manager.Call(ctx, "renamed-fixture", "echo", nil); err == nil || sends.Load() != 1 {
+		t.Fatalf("drifted alias sends=%d, err=%v", sends.Load(), err)
+	}
+}

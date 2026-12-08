@@ -67,6 +67,14 @@ func addressFrom(raw json.RawMessage) string {
 	return inlineText(name) + " <" + address + ">"
 }
 
+func requestedFromMailbox(body json.RawMessage) string {
+	var envelope, message sendObject
+	if json.Unmarshal(body, &envelope) != nil || json.Unmarshal(envelope["Message"], &message) != nil {
+		return ""
+	}
+	return addressFrom(sendFields(message["from"], "emailAddress")["emailAddress"])
+}
+
 func describeSend(tool string, args json.RawMessage) ([]string, string, error) {
 	schema, ok := sendEffectSchemas[tool]
 	if !ok {
@@ -98,14 +106,14 @@ func describeSend(tool string, args json.RawMessage) ([]string, string, error) {
 			}
 			recipients = append(recipients, to...)
 		}
-		if raw, present := message["from"]; present {
-			from := addressFrom(sendFields(raw, "emailAddress")["emailAddress"])
-			if from == "" {
-				return nil, "", sendProblem(path+".from.emailAddress.address", "use a complete email address")
-			}
-			fmt.Fprintf(&content, "Requested From mailbox: %s\n", from)
+		if _, present := message["from"]; present && requestedFromMailbox(envelope["body"]) == "" {
+			return nil, "", sendProblem(path+".from.emailAddress.address", "use a complete email address")
 		}
-		if err := renderExtras(&content, message, path, "subject", "body", "toRecipients", "ccRecipients", "bccRecipients", "from"); err != nil {
+		if err := renderAdvancedMessageProperties(&content, message, path, true); err != nil {
+			return nil, "", err
+		}
+		if err := renderExtras(&content, message, path, "subject", "body", "toRecipients", "ccRecipients", "bccRecipients", "from",
+			"singleValueExtendedProperties", "multiValueExtendedProperties", "internetMessageHeaders"); err != nil {
 			return nil, "", err
 		}
 		if err := renderBody(&content, message["body"], path+".body"); err != nil {
@@ -133,7 +141,11 @@ func describeSend(tool string, args json.RawMessage) ([]string, string, error) {
 		if err != nil {
 			return nil, "", err
 		}
-		if err := renderExtras(&content, body, "body", "subject", "body", "start", "end", "attendees"); err != nil {
+		if err := renderAdvancedMessageProperties(&content, body, "body", false); err != nil {
+			return nil, "", err
+		}
+		if err := renderExtras(&content, body, "body", "subject", "body", "start", "end", "attendees",
+			"singleValueExtendedProperties", "multiValueExtendedProperties"); err != nil {
 			return nil, "", err
 		}
 		if err := renderBody(&content, body["body"], "body.body"); err != nil {

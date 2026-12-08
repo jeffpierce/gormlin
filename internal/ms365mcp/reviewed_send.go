@@ -44,7 +44,7 @@ func ReviewedSendRoutes(dataRoot string) []mcpclient.ReviewedSendRoute {
 func reviewedPresetSend(l Layout, tool string, probe func(context.Context, seam.MCPServerConfig) (sendAccount, error)) mcpclient.ReviewedSendRoute {
 	raw, _ := reviewedSchemas.ReadFile("testdata/" + tool + ".json")
 	return mcpclient.ReviewedSendRoute{
-		Server: ServerName, Tool: tool, ServerVersion: reviewedSendVersion, InputSchemaSHA256: mcpclient.ReviewedSendSchemaDigest(raw), RequireProof: true,
+		Server: ServerName, Tool: tool, ServerVersion: reviewedSendVersion, InputSchemaSHA256: mcpclient.ReviewedSendSchemaDigest(raw), RequireProof: true, MatchLaunchAliases: true,
 		Applies: func(args json.RawMessage) bool { return tool != "create-calendar-event" || couldInvite(args) },
 		MatchesConfig: func(cfg seam.MCPServerConfig) bool {
 			return cfg.Transport == seam.MCPTransportStdio && len(cfg.Arguments) != 0 &&
@@ -63,6 +63,10 @@ func reviewedPresetSend(l Layout, tool string, probe func(context.Context, seam.
 			if json.Unmarshal(args, &payload) != nil {
 				return mcpclient.ReviewedSendBinding{}, errSendDetails
 			}
+			from := ""
+			if tool == "send-mail" {
+				from = requestedFromMailbox(payload["body"])
+			}
 			// 0.182.2 registers a loose Zod object and its executor takes an exact
 			// MSAL homeAccountId from params.account, even in single-account mode.
 			// The actual request cannot fall back to the server's default account.
@@ -74,7 +78,13 @@ func reviewedPresetSend(l Layout, tool string, probe func(context.Context, seam.
 			if err != nil {
 				return mcpclient.ReviewedSendBinding{}, errSendDetails
 			}
-			return mcpclient.ReviewedSendBinding{Account: account.Username, Arguments: frozen, Recipients: recipients,
+			delete(payload, "includeHeaders")
+			delete(payload, "excludeResponse")
+			effectOnly, err := json.Marshal(payload)
+			if err != nil {
+				return mcpclient.ReviewedSendBinding{}, errSendDetails
+			}
+			return mcpclient.ReviewedSendBinding{Account: account.Username, From: from, Arguments: frozen, EffectArguments: effectOnly, Recipients: recipients,
 				Content: content, Recheck: func(c context.Context) error {
 					now, err := probe(c, cfg)
 					if err != nil {

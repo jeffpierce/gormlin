@@ -68,7 +68,30 @@ func TestReviewedResponseFlagsSurviveToExactWireArguments(t *testing.T) {
 	if json.Unmarshal(bound.Arguments, &wire) != nil || string(wire["includeHeaders"]) != "true" || string(wire["excludeResponse"]) != "false" || string(wire["account"]) != `"known.home"` {
 		t.Fatalf("unsound wire binding: %s", bound.Arguments)
 	}
-	if strings.Contains(bound.Content, "includeHeaders") || strings.Contains(bound.Content, "excludeResponse") {
+	if strings.Contains(bound.Content, "includeHeaders") || strings.Contains(bound.Content, "excludeResponse") ||
+		strings.Contains(string(bound.EffectArguments), "includeHeaders") || strings.Contains(string(bound.EffectArguments), "excludeResponse") {
 		t.Fatal("response-only flags became an effect")
+	}
+	if !strings.Contains(string(bound.EffectArguments), `"account":"known.home"`) {
+		t.Fatal("effect identity dropped the actual account")
+	}
+}
+
+func TestReviewedMailShowsFromAndAdvancedProperties(t *testing.T) {
+	route := reviewedPresetSend(NewLayout(t.TempDir()), "send-mail", func(context.Context, seam.MCPServerConfig) (sendAccount, error) {
+		return sendAccount{ID: "known.home", Username: "sender@example.test"}, nil
+	})
+	raw := json.RawMessage(`{"body":{"Message":{"from":{"emailAddress":{"name":"Shared","address":"shared@example.test"}},"toRecipients":[{"emailAddress":{"address":"alice@example.test"}}],"singleValueExtendedProperties":[{"id":"String 0x1234","value":"a & b"}],"multiValueExtendedProperties":[{"id":"StringArray 0x1235","value":["one","two"]}],"internetMessageHeaders":[{"name":"X-Example","value":"selected"}]}}}`)
+	bound, err := route.Bind(context.Background(), seam.MCPServerConfig{}, raw)
+	if err != nil || bound.From != "Shared <shared@example.test>" {
+		t.Fatalf("From not bound: %q: %v", bound.From, err)
+	}
+	for _, want := range []string{"Advanced message properties:", "Id: String 0x1234", "Value: a & b", "Id: StringArray 0x1235", "Item 2: two", "Name: X-Example", "Value: selected"} {
+		if !strings.Contains(bound.Content, want) {
+			t.Errorf("missing %q from %q", want, bound.Content)
+		}
+	}
+	if strings.Contains(bound.Content, "Requested From mailbox") || !strings.Contains(string(bound.Arguments), "String 0x1234") {
+		t.Fatalf("mismatched card and wire: %q", bound.Content)
 	}
 }

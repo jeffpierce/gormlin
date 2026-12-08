@@ -21,11 +21,12 @@ const (
 // summary of its intentions. A reviewed send includes all recipients (with
 // their To/Cc/Bcc roles as applicable) and all effect-bearing message fields.
 type ExactEffect struct {
-	Kind                                    ExactKind
-	Connector, Account, Tool, SchemaVersion string
-	Recipients                              []string
-	Content                                 string
-	Paths                                   []string
+	Kind                                          ExactKind
+	Connector, Account, From, Tool, SchemaVersion string
+	RetryAfterUncertain                           bool
+	Recipients                                    []string
+	Content                                       string
+	Paths                                         []string
 }
 
 func (e ExactEffect) display() (string, string, error) {
@@ -50,7 +51,16 @@ func (e ExactEffect) display() (string, string, error) {
 	switch e.Kind {
 	case ExactSend:
 		if e.Connector == "" || e.Account == "" || e.Tool == "" || e.SchemaVersion == "" || len(e.Recipients) == 0 || len(e.Paths) != 0 ||
-			!addSendLine("Connector", e.Connector) || !addSendLine("Sending account", e.Account) || !addSendLine("Tool", e.Tool) || !addSendLine("Reviewed schema", e.SchemaVersion) {
+			len(e.From) > askuser.MaxExactEffectBytes || !utf8.ValidString(e.From) || !utf8.ValidString(e.Account) ||
+			len(e.Account) > askuser.MaxExactEffectBytes {
+			return "", "", invalid
+		}
+		if e.From == "" {
+			fmt.Fprintf(&b, "Sends as: %s\n", visibleSendText(e.Account, false))
+		} else {
+			fmt.Fprintf(&b, "Sends as: %s, From: %s\n", visibleSendText(e.Account, false), visibleSendText(e.From, false))
+		}
+		if !addSendLine("Connector", e.Connector) || !addSendLine("Tool", e.Tool) || !addSendLine("Reviewed schema", e.SchemaVersion) {
 			return "", "", invalid
 		}
 		b.WriteString("Recipients:\n")
@@ -66,7 +76,10 @@ func (e ExactEffect) display() (string, string, error) {
 		if len(e.Content) > askuser.MaxExactEffectBytes || !utf8.ValidString(e.Content) {
 			return "", "", invalid
 		}
-		b.WriteString("\nIf this is a retry, the earlier attempt may already have gone out. Approving sends it again.\n\n")
+		b.WriteByte('\n')
+		if e.RetryAfterUncertain {
+			b.WriteString("An earlier attempt may already have gone out. Approving sends it again.\n\n")
+		}
 		for _, line := range strings.Split(visibleSendText(e.Content, true), "\n") {
 			fmt.Fprintf(&b, "  %s\n", line)
 			if b.Len() > askuser.MaxExactEffectBytes {
@@ -75,7 +88,7 @@ func (e ExactEffect) display() (string, string, error) {
 		}
 		return "Approve this message?", b.String(), nil
 	case ExactDelete:
-		if len(e.Paths) == 0 || e.Connector != "" || e.Account != "" || e.Tool != "" || e.SchemaVersion != "" || len(e.Recipients) != 0 || e.Content != "" {
+		if len(e.Paths) == 0 || e.Connector != "" || e.Account != "" || e.From != "" || e.RetryAfterUncertain || e.Tool != "" || e.SchemaVersion != "" || len(e.Recipients) != 0 || e.Content != "" {
 			return "", "", invalid
 		}
 		for _, value := range e.Paths {
