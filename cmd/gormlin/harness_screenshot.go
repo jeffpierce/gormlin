@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -50,7 +51,7 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 		privateRead, blockedTab := secure.beginPrivate()
 		refusePrivate := func(tabID, cause string) error {
 			log.WarnContext(ctx, "browser private tab agent read refused", "module", "shell", "receipt", true,
-				"tool", "harness_screenshot", "tab_id", tabID, "cause", cause, "tool_call_id", call.ID)
+				"tool", "harness_screenshot", "tab_id", tabID, "cause", cause, "code", browsertools.CodePrivateTabAgentRefused, "tool_call_id", call.ID)
 			return browsertools.PrivateRefusal("harness_screenshot", cause == "private_agent_access_changed")
 		}
 		if blockedTab != "" {
@@ -74,18 +75,30 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 		if err != nil || current != nativeView {
 			return tools.ToolResult{}, fmt.Errorf("harness_screenshot: shell window changed during capture")
 		}
-		if !captureStillAllowed() {
-			log.WarnContext(ctx, "harness screenshot discarded", "module", "shell", "receipt", true,
-				"tool_call_id", call.ID, "cause", "secure_state_changed", "effect", "screenshot_not_saved_or_returned")
-			return tools.ToolResult{}, fmt.Errorf("harness_screenshot: secure state changed during capture")
-		}
-		if privateRead != nil {
-			if tabID, cause := privateRead(); cause != "" {
-				return tools.ToolResult{}, refusePrivate(tabID, cause)
+		checkCapture := func() error {
+			if !captureStillAllowed() {
+				log.WarnContext(ctx, "harness screenshot discarded", "module", "shell", "receipt", true,
+					"tool_call_id", call.ID, "code", browsertools.CodeSecureTabAgentRefused, "cause", "secure_state_changed", "effect", "screenshot_not_saved_or_returned")
+				return browsertools.SecureRefusal("harness_screenshot")
 			}
+			if privateRead != nil {
+				if tabID, cause := privateRead(); cause != "" {
+					return refusePrivate(tabID, cause)
+				}
+			}
+			return nil
 		}
-		ref, err := store.Put(ctx, result.PNG, "image/png")
+		ref, err := saveHarnessScreenshot(ctx, store, result.PNG, checkCapture)
 		if err != nil {
+			var refused *browsertools.Error
+			if errors.As(err, &refused) {
+				var cleanup *objects.Error
+				if errors.As(err, &cleanup) && cleanup.Op == "cleanup" {
+					log.ErrorContext(ctx, "harness screenshot staging cleanup failed", "module", "shell", "receipt", true,
+						"tool_call_id", call.ID, "cause", cleanup)
+				}
+				return tools.ToolResult{}, refused
+			}
 			return tools.ToolResult{}, fmt.Errorf("harness_screenshot: save image: %w", err)
 		}
 		uri := store.URI(ref)
@@ -102,14 +115,19 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 			return tools.ToolResult{}, err
 		}
 		meta.Blocks = append(image.Blocks, meta.Blocks...)
-		if privateRead != nil {
-			if tabID, cause := privateRead(); cause != "" {
-				return tools.ToolResult{}, refusePrivate(tabID, cause)
-			}
-		}
 		log.InfoContext(ctx, "harness screenshot completed", "module", "shell", "receipt", true,
 			"tool_call_id", call.ID, "width", result.Width, "height", result.Height,
 			"elapsed_ms", time.Since(started).Milliseconds())
 		return meta, nil
 	})
+}
+
+// saveHarnessScreenshot refuses stale access before spending disk work and
+// repeats the check after staging, at the publication boundary. A refused
+// capture cannot get a canonical name, even if access changed while staging.
+func saveHarnessScreenshot(ctx context.Context, store *objects.Store, png []byte, check func() error) (objects.Ref, error) {
+	if err := check(); err != nil {
+		return objects.Ref{}, err
+	}
+	return store.PutChecked(ctx, png, "image/png", check)
 }

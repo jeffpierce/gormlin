@@ -135,7 +135,7 @@ func (b *browserWiring) privateAgentRefusal(ctx context.Context, tool, tabID, ca
 func (b *browserWiring) logPrivateAgentRefusal(ctx context.Context, tool, tabID, cause string) {
 	execution := tools.ExecutionContextFrom(ctx)
 	b.log.Warn("browser private tab agent read refused", "module", "browser", "receipt", true, "tool", tool,
-		"tab_id", tabID, "cause", cause, "operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID)
+		"tab_id", tabID, "cause", cause, "code", browsertools.CodePrivateTabAgentRefused, "operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID)
 }
 
 // The tab pointer and revision survive close and detect an off/on cycle.
@@ -203,6 +203,9 @@ func (b *browserWiring) beginBrowserAgentAction(ctx context.Context, action, tab
 	check, err := b.privateReadLocked(ctx, tool, tab)
 	if err == nil && !named {
 		ctx = withBrowserTarget(ctx, browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation})
+		if tab != nil && tab.Private {
+			ctx = browsertools.WithPrivateReadMetadata(ctx)
+		}
 	}
 	return ctx, check, err
 }

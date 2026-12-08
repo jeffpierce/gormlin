@@ -2,12 +2,14 @@ package browser
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/browser/origin"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -18,26 +20,53 @@ import (
 type lastRead struct {
 	mu   sync.Mutex
 	seen bool
-	page seam.BrowserReadContext
-	url  string
+	page observedPage
+}
+
+type observedPage struct {
+	context   seam.BrowserReadContext
+	private   bool
+	logURL    string
+	urlDigest [sha256.Size]byte
+}
+
+type privateReadMetadataKey struct{}
+
+// WithPrivateReadMetadata records the mode of the tab pinned by the host.
+// It affects the cross-read note and diagnostics, not the authorized content
+// of the current read. Page content cannot set or clear the mode.
+func WithPrivateReadMetadata(ctx context.Context) context.Context {
+	return context.WithValue(ctx, privateReadMetadataKey{}, true)
 }
 
 // notePageRead records this read and returns a one-line note when the page
-// differs from the one the agent last read (a new document or a new URL), or
-// "" when there is nothing to say. The detail goes to the log.
+// differs from the previous read. Private addresses are remembered only as
+// an origin for diagnostics and a digest for same-document URL comparisons.
 func (f *Family) notePageRead(ctx context.Context, action string, page seam.BrowserReadContext, url string) string {
+	private, _ := ctx.Value(privateReadMetadataKey{}).(bool)
+	current := observedPage{context: page, private: private, logURL: url}
+	if private {
+		current.urlDigest = sha256.Sum256([]byte(url))
+		// Some ports clip the observed URL. If it ends before the authority
+		// terminator, do not mistake a fragment of user info for a host.
+		current.logURL = origin.OfTruncated(url)
+	}
 	f.read.mu.Lock()
-	prevPage, prevURL, had := f.read.page, f.read.url, f.read.seen
-	f.read.seen, f.read.page, f.read.url = true, page, url
+	prev, had := f.read.page, f.read.seen
+	f.read.seen, f.read.page = true, current
 	f.read.mu.Unlock()
-	if !had || (prevPage == page && prevURL == url) {
+	if !had || prev == current {
 		return ""
 	}
 	slog.InfoContext(ctx, "browser page changed since last read", "module", FamilyModule, "action", action,
-		"previous_url", prevURL, "url", url, "same_document", prevPage == page,
-		"previous_browser_id", prevPage.BrowserID, "browser_id", page.BrowserID,
-		"previous_context_id", prevPage.ContextID, "context_id", page.ContextID)
-	return "The page changed since your last read (it was " + clipURL(prevURL) + ")."
+		"previous_url", prev.logURL, "url", current.logURL, "same_document", prev.context == page,
+		"previous_private", prev.private, "private", current.private,
+		"previous_browser_id", prev.context.BrowserID, "browser_id", page.BrowserID,
+		"previous_context_id", prev.context.ContextID, "context_id", page.ContextID)
+	if prev.private {
+		return "The page changed since your last read."
+	}
+	return "The page changed since your last read (it was " + clipURL(prev.logURL) + ")."
 }
 
 // forgetLastRead drops the remembered page after the agent itself navigated or
@@ -46,7 +75,7 @@ func (f *Family) forgetLastRead(action string) {
 	switch action {
 	case "navigate", "back", "forward", "reload", "home", "new_tab", "switch_tab", "close_tab":
 		f.read.mu.Lock()
-		f.read.seen = false
+		f.read.seen, f.read.page = false, observedPage{}
 		f.read.mu.Unlock()
 	}
 }

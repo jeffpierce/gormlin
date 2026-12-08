@@ -10,7 +10,15 @@ import (
 	"path/filepath"
 )
 
-func (s Store) Put(ctx context.Context, data []byte, mediaType string) (ref Ref, err error) {
+func (s Store) Put(ctx context.Context, data []byte, mediaType string) (Ref, error) {
+	return s.PutChecked(ctx, data, mediaType, nil)
+}
+
+// PutChecked stages the bytes and runs check before committing the object name.
+// A refused check returns its error unchanged, publishes nothing and never
+// removes an existing object with the same digest. A deduplicated read still
+// runs check before returning the shared object's reference.
+func (s Store) PutChecked(ctx context.Context, data []byte, mediaType string, check func() error) (ref Ref, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -30,6 +38,11 @@ func (s Store) Put(ctx context.Context, data []byte, mediaType string) (ref Ref,
 		return Ref{}, err
 	}
 	if _, err = readPath(ctx, path, ref, false, s.maxSize()); err == nil {
+		if check != nil {
+			if err = check(); err != nil {
+				return Ref{}, err
+			}
+		}
 		return ref, nil
 	} else {
 		var objectErr *Error
@@ -51,8 +64,14 @@ func (s Store) Put(ctx context.Context, data []byte, mediaType string) (ref Ref,
 	defer func() {
 		_ = temp.Close()
 		cleanupErr := os.Remove(tempPath)
-		if cleanupErr != nil && !errors.Is(cleanupErr, os.ErrNotExist) && err == nil {
-			ref, err = Ref{}, failure("cleanup", CodeIO, cleanupErr)
+		if cleanupErr != nil && !errors.Is(cleanupErr, os.ErrNotExist) {
+			if err == nil {
+				ref, err = Ref{}, failure("cleanup", CodeIO, cleanupErr)
+			} else if check != nil {
+				// Checked callers may have refused publication for privacy;
+				// preserve that reason and report a failed staging cleanup.
+				err = errors.Join(err, failure("cleanup", CodeIO, cleanupErr))
+			}
 		}
 	}()
 	if err = writePrepared(ctx, temp, data, ref); err != nil {
@@ -63,6 +82,11 @@ func (s Store) Put(ctx context.Context, data []byte, mediaType string) (ref Ref,
 	}
 	if err = checkContext(ctx, "publish"); err != nil {
 		return Ref{}, err
+	}
+	if check != nil {
+		if err = check(); err != nil {
+			return Ref{}, err
+		}
 	}
 	// Hard-link publication is atomic and cannot replace an existing name on
 	// Windows or Unix. Both names are on the same filesystem. Unsupported
