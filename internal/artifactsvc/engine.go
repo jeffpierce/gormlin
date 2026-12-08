@@ -30,12 +30,14 @@ const (
 	cacheMaxEntry    = 16 << 20
 	failureTTLFile   = 5 * time.Minute
 	failureTTLDeadln = 60 * time.Second
-	// replyBudget bounds one preview request end to end: PDF renderer
+	// replyBudget bounds the waits of one preview request: PDF renderer
 	// startup, the wait for a slot and the render together. The desktop
 	// drops a reply after 60 s (frontend/src/bridge/artifactClient.ts), so
-	// the host answers inside that with room to spare. Work still running
-	// when the budget ends goes on, and its result is cached for the next
-	// request.
+	// those answer inside that with room to spare. Work still running when
+	// the budget ends goes on, and its result is cached for the next
+	// request. It is not a deadline on the whole request: reading the
+	// artifact's manifest (artifact.Store.Get) is plain file I/O that does
+	// not watch the budget, so a stalled disk can hold the reply past it.
 	replyBudget = 50 * time.Second
 )
 
