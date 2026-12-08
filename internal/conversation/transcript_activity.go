@@ -10,15 +10,17 @@ import (
 // and how many message lines it holds. A conversation with no turn yet reports
 // the zero time and zero messages.
 func (f *TranscriptFiles) Activity(ctx context.Context, conversationID string) (time.Time, int, error) {
-	if err := ctx.Err(); err != nil {
-		return time.Time{}, 0, err
-	}
-	defer f.lockConv(conversationID, "activity")()
-	state, _, _, err := f.state(conversationID)
+	var catalog transcriptIndexCatalog
+	err := withIndexedFactRead(ctx, f, conversationID, "activity", "", 1, transcriptIndexTolerant, func(r *indexedFactRead) error {
+		if err := r.readCatalog(ctx, &catalog); err != nil {
+			return err
+		}
+		return catalog.committedError()
+	})
 	if err != nil {
 		return time.Time{}, 0, err
 	}
-	return stateActivity(conversationID, state)
+	return catalog.LastTurn.UTC(), catalog.MessageCount, nil
 }
 
 // stateActivity reads Activity from the kept projection: a message counts

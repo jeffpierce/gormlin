@@ -2,8 +2,7 @@ package conversation
 
 import (
 	"context"
-	"errors"
-	"os"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -52,54 +51,34 @@ func (s *transcriptFileState) catalogOf(id seam.OpaqueID) (conversationFacts, er
 	return copyConversationFacts(facts), err
 }
 
-// conversationFacts reads one conversation's facts: from its parsed
-// transcript when this process holds it, otherwise from its saved summary,
-// which is made from the transcript when missing or out of date.
+// conversationFacts loads the compact catalog section of a qualified cut.
 func (f *TranscriptFiles) conversationFacts(ctx context.Context, id seam.OpaqueID, trace *catalogTrace) (conversationFacts, error) {
-	if err := ctx.Err(); err != nil {
-		return conversationFacts{}, err
-	}
-	if facts, open, err := f.openFacts(id, trace); open {
-		return facts, err
-	}
-	path, _, err := f.path(string(id))
+	var facts conversationFacts
+	err := withIndexedFactRead(ctx, f, string(id), "catalog_facts", "", 1, transcriptIndexTolerant, func(r *indexedFactRead) error {
+		var catalog transcriptIndexCatalog
+		if err := r.readCatalog(ctx, &catalog); err != nil {
+			return err
+		}
+		var err error
+		facts, err = catalog.facts(id)
+		return err
+	})
 	if err != nil {
 		return conversationFacts{}, err
 	}
-	info, err := statTranscript(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return conversationFacts{}, conversationRootMissing(id) // no file states no owner
-	}
-	if err != nil {
-		return conversationFacts{}, err
-	}
-	sum, err := f.summaryOf(ctx, string(id), info)
-	if err != nil {
-		return conversationFacts{}, err
+	if facts.ConversationID == "" {
+		return conversationFacts{}, conversationRootMissing(id)
 	}
 	if trace != nil {
 		trace.summaries++
 	}
-	return sum.listFacts()
+	return facts, nil
 }
 
-// openFacts answers from the parsed transcript when this process holds it
-// (open is false otherwise), under one transcript lock.
-func (f *TranscriptFiles) openFacts(id seam.OpaqueID, trace *catalogTrace) (facts conversationFacts, open bool, err error) {
-	// A conversation this process has not parsed answers from its summary
-	// without a lock, so a catalog page never waits behind a cold parse.
-	if f.openState(string(id)) == nil {
-		return conversationFacts{}, false, nil
-	}
-	defer f.lockConv(string(id), "catalog_facts")()
-	state := f.openState(string(id))
-	if state == nil {
-		return conversationFacts{}, false, nil // dropped while this waited
-	}
-	kept := state.catalog != nil && state.catalog.lines == len(state.ordered)
-	facts, err = state.catalogOf(id)
-	trace.note(false, kept)
-	return facts, true, err
+// The bulk catalog already has the indexed facts from summaries. Keep this
+// entry point until the join switches it to read the compact catalog directly.
+func (*TranscriptFiles) openFacts(_ seam.OpaqueID, _ *catalogTrace) (conversationFacts, bool, error) {
+	return conversationFacts{}, false, nil
 }
 
 func copyConversationFacts(facts conversationFacts) conversationFacts {
@@ -144,6 +123,10 @@ func factsOfState(id seam.OpaqueID, state *transcriptFileState) (conversationFac
 	if err != nil {
 		return conversationFacts{}, err
 	}
+	return projectCatalogFacts(id, root, head, meta, updated, messages), nil
+}
+
+func projectCatalogFacts(id seam.OpaqueID, root ConversationRoot, head Head, meta ConversationMeta, updated time.Time, messages int) conversationFacts {
 	if updated.Before(root.CreatedAt) {
 		updated = root.CreatedAt
 	}
@@ -158,5 +141,5 @@ func factsOfState(id seam.OpaqueID, state *transcriptFileState) (conversationFac
 		branchHead := seam.OpaqueID(meta.BranchHeadID)
 		out.BranchHead = &branchHead
 	}
-	return out, nil
+	return out
 }

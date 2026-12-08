@@ -12,8 +12,8 @@ import (
 )
 
 // A conversation's own facts (who owns it, its title, its head) are "fact"
-// lines in its transcript file. The last line for a fact name wins; the
-// in-process view is rebuilt from the file when the transcript is first read.
+// lines in its transcript file. The last line for a fact name wins, except
+// the head, which comes from the committed projection.
 const (
 	factRoot  = "root" // ConversationRoot
 	factMeta  = "meta" // ConversationMeta: title, title source and revision, lineage
@@ -68,32 +68,9 @@ func (f *TranscriptFiles) AppendFact(ctx context.Context, conversationID, name s
 // ReadFact decodes the last line of a fact into out. found is false when the
 // conversation has never written that fact.
 func (f *TranscriptFiles) ReadFact(ctx context.Context, conversationID, name string, out any) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	unlock := f.lockConv(conversationID, "read_fact")
-	state := f.openState(conversationID)
-	if state != nil || name == factHead || name == factRoot || name == factMeta {
-		if state == nil && (name == factRoot || name == factMeta) {
-			slog.Default().Debug("conversation set-once fact uses parsed transcript state", "module", string(seam.ModuleConversation),
-				"conversation_id", conversationID, "fact", name, "cause", "fact_is_at_transcript_head", "effect", "parse_once_then_reuse_state")
-		}
-		if state == nil {
-			var err error
-			state, _, _, err = f.state(conversationID)
-			if err != nil {
-				unlock()
-				return false, err
-			}
-		}
-		found, err := readStateFact(conversationID, state, name, out)
-		unlock()
-		return found, err
-	}
-	unlock()
 	raw, found, err := f.latestFact(ctx, conversationID, name)
 	if err != nil || !found {
-		return found, err
+		return false, err
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return false, fmt.Errorf("decode conversation fact %q for %s: %w", name, conversationID, err)

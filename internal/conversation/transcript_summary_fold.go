@@ -134,6 +134,10 @@ func (f *summaryFold) addHold(line transcriptFileLine) {
 		f.holdsUnread = fmt.Sprintf("decode policy hold fact: %v", err)
 		return
 	}
+	f.foldHold(fact)
+}
+
+func (f *summaryFold) foldHold(fact policyHoldFact) {
 	_, open := f.holds[fact.ParkID]
 	switch fact.Kind {
 	case holdFactOpened:
