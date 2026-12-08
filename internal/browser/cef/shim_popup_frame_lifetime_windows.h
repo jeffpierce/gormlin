@@ -15,7 +15,7 @@ typedef struct popup_frame_data {
   struct popup_frame_data* next;
   LONG refs;
   HWND frame;
-  uint64_t window_token;
+  uint64_t window_token, profile;
   int pending_index, opener_handle, popup_id, browser_id;
   int destroy_pending, destroy_posted;
   int showing; /* first show already passed the capture gate */

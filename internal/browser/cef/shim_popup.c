@@ -230,7 +230,8 @@ int shim_popup_after_created(cef_browser_t* browser) {
      * beforeunload, and report it refused rather than opened. */
     p->withheld=1;p->closing=1;
     emit_withheld(p->opener_handle,opener,popup_id);
-    shim_lifecycle_close(entry->token,shim_lifecycle_attempt,SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN);
+    int rc=shim_lifecycle_close(entry->token,shim_lifecycle_attempt,SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN);
+    if(rc<=0)shim_secure_surface_receipt("popup_window","capture_unprotected","close_failed",entry->profile,id,rc);
     return 1;
   }
   emit_opened(browser,p->opener_handle,opener,popup_id,id);
@@ -286,8 +287,9 @@ int shim_popup_capture_lost(int browser_id) {
   /* Also when an ordinary close is already waiting on Leave/Stay: the forced
    * close supersedes it (shim_lifecycle_close). */
   p->closing = 1;
-  shim_lifecycle_close(entry->token, shim_lifecycle_attempt, SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST);
-  return 1;
+  int rc=shim_lifecycle_close(entry->token, shim_lifecycle_attempt, SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST);
+  if(rc<=0)shim_secure_surface_receipt("popup_window","capture_lost","close_failed",entry->profile,browser_id,rc);
+  return rc>0;
 }
 #endif
 

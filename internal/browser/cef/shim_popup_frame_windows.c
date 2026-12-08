@@ -68,16 +68,16 @@ static LRESULT CALLBACK frame_proc(HWND hwnd, UINT message, WPARAM wparam, LPARA
   {
     /* A secure popup's frame is gated again before it comes back on screen. */
     popup_frame_data_t* gate = shim_popup_frame_data(hwnd);
-    if (gate != NULL && !gate->showing && gate->browser_id > 0 &&
-        !shim_lifecycle_window_show_allowed(gate->window_token) &&
+    if (gate != NULL && gate->profile && !gate->showing && gate->browser_id > 0 &&
+        !shim_profile_show_allowed(gate->profile) &&
         shim_secure_capture_showing_message(hwnd, message, wparam, lparam)) {
       HWND child = GetWindow(hwnd, GW_CHILD);
       if (child) ShowWindow(child, SW_HIDE);
       if (message == WM_WINDOWPOSCHANGING) ((WINDOWPOS*)lparam)->flags &= ~SWP_SHOWWINDOW;
-      shim_secure_surface_receipt("popup_window", "secure_signed_out", "show_refused", 0, gate->browser_id, 0);
+      shim_secure_surface_receipt("popup_window", "secure_signed_out", "show_refused", gate->profile, gate->browser_id, 0);
       return 0;
     }
-    if (gate != NULL && !gate->showing &&
+    if (gate != NULL && gate->profile && !gate->showing &&
         shim_secure_capture_popup_frame_message(hwnd, gate->opener_handle, gate->browser_id,
                                                 message, wparam, lparam)) {
       /* The initial show is checked in shim_popup_frame_show. */
@@ -185,8 +185,8 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
     *win32_error = ERROR_ACCESS_DENIED;
     return 0;
   }
-  shim_lifecycle_window_profile(window_token,
-      shim_profile_for_browser(shim_lifecycle_browser_key(opener_handle)));
+  uint64_t profile = shim_profile_for_browser(shim_lifecycle_browser_key(opener_handle));
+  shim_lifecycle_window_profile(window_token, profile);
   popup_frame_data_t* data = shim_popup_frame_data_create(window_token,
       (int)(slot - g_frames), opener_handle, popup_id);
   if (data == NULL) {
@@ -194,6 +194,7 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
     *win32_error = ERROR_NOT_ENOUGH_MEMORY;
     return 0;
   }
+  data->profile = profile;
   memset(slot, 0, sizeof(*slot));
   slot->opener_id = opener_id;
   slot->opener_handle = opener_handle;
@@ -288,7 +289,7 @@ int shim_popup_frame_show(void* frame_ptr, cef_browser_t* browser, int opener_ha
                                 adopted != NULL ? adopted->profile : 0, browser_id, 0);
     return SHIM_POPUP_FRAME_FENCED;
   }
-  int secure = (adopted != NULL && adopted->profile) || shim_secure_capture_handle(opener_handle);
+  int secure = (data != NULL && data->profile) || (adopted != NULL && adopted->profile);
   if (secure &&
       !shim_secure_capture_hwnd_gate(frame, opener_handle, browser_id, SHIM_SECURE_CAPTURE_POPUP_WINDOW))
     return SHIM_POPUP_FRAME_REFUSED;

@@ -36,6 +36,7 @@ static LRESULT CALLBACK frame_proc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp
       /* Keep the child invisible even if Windows continues the frame show. */
       HWND child = GetWindow(hwnd, GW_CHILD);
       if (child) ShowWindow(child, SW_HIDE);
+      if (message == WM_WINDOWPOSCHANGING) ((WINDOWPOS*)lp)->flags &= ~SWP_SHOWWINDOW;
       e->close_on_created = 1;
       if (!allowed) shim_secure_surface_receipt("devtools_window", "secure_signed_out", "content_hidden", e->profile, e->browser_id, 0);
       int rc = shim_lifecycle_close(e->token, shim_lifecycle_attempt, SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST);

@@ -106,8 +106,7 @@ int shim_secure_capture_showing_message(HWND hwnd, UINT message, WPARAM wparam, 
  * popup is retired; Go tells the operator why on the opener tab. */
 int shim_secure_capture_popup_frame_message(HWND frame, int opener_handle, int browser_id,
                                             UINT message, WPARAM wparam, LPARAM lparam) {
-  if (browser_id <= 0 || !shim_secure_capture_handle(opener_handle) ||
-      !shim_secure_capture_showing_message(frame, message, wparam, lparam)) return 0;
+  if (browser_id <= 0 || !shim_secure_capture_showing_message(frame, message, wparam, lparam)) return 0;
   if (shim_secure_capture_hwnd_gate(frame, opener_handle, browser_id, SHIM_SECURE_CAPTURE_POPUP_WINDOW))
     return 0;
   HWND child = GetWindow(frame, GW_CHILD);
