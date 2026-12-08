@@ -60,6 +60,7 @@ func (s *Store) attributeAgentNames(ctx context.Context, views []*seam.ReviewPro
 
 // agentNamesFor asks configuration for current display names at an exact
 // configuration revision. A missing name stays empty; the ID remains visible.
+// Read names in batches so each lookup handles a small set of agents.
 func (s *Store) agentNamesFor(ctx context.Context, views []*seam.ReviewProposal) (int, error) {
 	if s.agentNames == nil {
 		return 0, nil
@@ -73,17 +74,21 @@ func (s *Store) agentNamesFor(ctx context.Context, views []*seam.ReviewProposal)
 		seen[view.StandingAgentID] = true
 		pending = append(pending, view.StandingAgentID)
 	}
-	if len(pending) == 0 {
-		return 0, nil
-	}
-	_, rows, err := s.agentNames.ReadDAGAgents(ctx, pending)
-	if err != nil {
-		return 0, err
-	}
-	names := make(map[seam.OpaqueID]string, len(rows))
-	for _, row := range rows {
-		if row.DisplayName != "" {
-			names[row.StandingAgentID] = row.DisplayName
+	names := make(map[seam.OpaqueID]string, len(pending))
+	for len(pending) > 0 {
+		batch := pending
+		if len(batch) > agentNameBatch {
+			batch = batch[:agentNameBatch]
+		}
+		pending = pending[len(batch):]
+		_, rows, err := s.agentNames.ReadDAGAgents(ctx, batch)
+		if err != nil {
+			return len(names), err
+		}
+		for _, row := range rows {
+			if row.DisplayName != "" {
+				names[row.StandingAgentID] = row.DisplayName
+			}
 		}
 	}
 	for _, view := range views {
@@ -93,6 +98,9 @@ func (s *Store) agentNamesFor(ctx context.Context, views []*seam.ReviewProposal)
 	}
 	return len(names), nil
 }
+
+// agentNameBatch controls the size of each attribution lookup.
+const agentNameBatch = 33
 
 // taskTitle asks the DAG for the task's title. A task that no longer exists
 // yields no title and no error, because an absent name is not a read failure.

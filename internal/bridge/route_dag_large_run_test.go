@@ -51,7 +51,7 @@ func TestDAGReadRetainsLargeRuns(t *testing.T) {
 		tasks, wantAgents int
 	}{
 		{"repeated-agent", 150, 1},
-		{"distinct-agents", 40, 41},
+		{"distinct-agents", 150, 151},
 	}
 	for _, tc := range cases {
 		seedLargeDAGReadRun(t, h.Jobs, endpoint, coordinate, tc.name, tc.tasks, tc.wantAgents > 1)
