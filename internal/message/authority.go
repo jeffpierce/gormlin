@@ -69,7 +69,7 @@ type Authority struct {
 	mediaObjects             GeneratedMediaWriter
 	readConfigRevision       func(context.Context) (seam.ConfigRevision, error)
 	readAdmissionConfig      func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error)
-	readDelegatedGrant       func(context.Context, seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error)
+	readDelegatedGrant       func(context.Context, seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error)
 	captureOperatorGrant     func(context.Context, seam.OperatorGrantSnapshot) (*seam.OperatorGrantSnapshot, error)
 	checkOperatorGrant       func(context.Context, *seam.OperatorGrantSnapshot) error
 	routePools               RoutePoolSource
@@ -165,12 +165,12 @@ func New(cfg Config) *Authority {
 	if cfg.ReadGeneralSettings == nil && temperature == 0 {
 		temperature = 1
 	}
-	var readDelegatedGrant func(context.Context, seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error)
+	var readDelegatedGrant func(context.Context, seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error)
 	if cfg.CaptureOperatorGrant != nil {
 		if owner, ok := cfg.Store.(interface {
-			ReadDelegatedConversationGrant(context.Context, seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error)
+			ReadDelegatedTurnGrant(context.Context, seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error)
 		}); ok {
-			readDelegatedGrant = owner.ReadDelegatedConversationGrant
+			readDelegatedGrant = owner.ReadDelegatedTurnGrant
 		} else {
 			readDelegatedGrant = unavailableDelegatedGrantReader
 		}

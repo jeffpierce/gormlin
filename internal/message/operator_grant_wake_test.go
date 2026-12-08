@@ -22,9 +22,9 @@ func TestDelegatedConversationWakeAndOperatorTurnCannotMintNewGrant(t *testing.T
 					PermissionTier:    seam.ResolvedPermissionTier{Tier: ceiling, ConfigRevision: revision},
 					PermissionCeiling: ceiling, WorkspaceRoot: root}
 				a := Authority{
-					readDelegatedGrant: func(_ context.Context, id seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error) {
-						if id != "admitted-worker" {
-							t.Fatalf("read wrong conversation: %v", id)
+					readDelegatedGrant: func(_ context.Context, cmd seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error) {
+						if cmd.ConversationID != "admitted-worker" {
+							t.Fatalf("read wrong conversation: %v", cmd.ConversationID)
 						}
 						return retained.Clone(), true, nil
 					},
@@ -58,7 +58,9 @@ func TestDelegatedConversationWakeAndOperatorTurnCannotMintNewGrant(t *testing.T
 					}
 					c.OperatorGrant = nil
 				}
-				a.readDelegatedGrant = func(context.Context, seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error) { return nil, true, nil }
+				a.readDelegatedGrant = func(context.Context, seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error) {
+					return nil, true, nil
+				}
 				if grant, err := a.admitOperatorGrant(context.Background(), c, &tier, &workspace); grant != nil || !errors.Is(err, errHelperGrantMissing) {
 					t.Fatalf("unqualified child grant=%+v err=%v", grant, err)
 				}

@@ -14,9 +14,18 @@ import (
 )
 
 func TestConversationApprovalTakesEffectWithinOriginAndCappedChild(t *testing.T) {
-	for _, role := range []string{"issuer", "child"} {
-		t.Run(role, func(t *testing.T) {
-			rules := []seam.PermissionRule{{Subject: "fs.read", Agent: "issuer", Scope: "*", Level: seam.PermissionAsk},
+	for _, tc := range []struct{ name, role, ruleScope string }{
+		{"ordinary-wildcard", "issuer", "*"},
+		{"ordinary-directory", "issuer", "path:here"},
+		{"capped-child", "child", "*"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			role, ruleScope := tc.role, tc.ruleScope
+			if ruleScope == "path:here" {
+				path, _ := filepath.Abs(".")
+				ruleScope = "path:" + path
+			}
+			rules := []seam.PermissionRule{{Subject: "fs.read", Agent: "issuer", Scope: ruleScope, Level: seam.PermissionAsk},
 				{Subject: "fs.read", Agent: "child", Scope: "*", Level: seam.PermissionAsk}}
 			cfg := &fakeConfig{security: seam.SecurityConfig{Permissions: rules}, revision: 1}
 			questions := askuser.New()
@@ -74,18 +83,22 @@ func TestConversationApprovalTakesEffectWithinOriginAndCappedChild(t *testing.T)
 			if result := run(repeatCtx, "second", "one", seam.OpaqueID(role), "op-next", snapshot); result.IsError || result.Content != "ran" {
 				t.Fatalf("the same conversation's approved action asked again: %+v", result)
 			}
-			// A temporary grant on the current actor cannot be used to bless a
-			// different path or a grandchild action.
-			for _, item := range []struct {
-				actor seam.OpaqueID
-				path  string
-			}{{seam.OpaqueID(role), "two"}, {"grandchild", "one"}} {
-				check, stop := context.WithTimeout(ctx, 30*time.Millisecond)
-				result := run(check, "unapproved-"+item.path+string(item.actor), item.path, item.actor, "another-op", snapshot)
-				stop()
-				if !result.IsError {
-					t.Fatalf("unapproved target or actor ran: %+v", item)
-				}
+			// Ordinary approval covers the rule's scope, but handing work off
+			// never turns that scope into permission for the next helper target.
+			checkNew, stopNew := context.WithTimeout(ctx, 200*time.Millisecond)
+			result := run(checkNew, "other-path", "two", seam.OpaqueID(role), "other-op", snapshot)
+			stopNew()
+			if role == "issuer" && tc.ruleScope == "*" && (result.IsError || result.Content != "ran") {
+				t.Fatalf("ordinary conversation asked again within the approved rule scope: %+v", result)
+			}
+			if (role == "child" || tc.ruleScope != "*") && !result.IsError {
+				t.Fatal("a helper or explicitly scoped ordinary approval was reused for a different path")
+			}
+			checkChild, stopChild := context.WithTimeout(ctx, 30*time.Millisecond)
+			result = run(checkChild, "grandchild", "one", "grandchild", "other-op", snapshot)
+			stopChild()
+			if !result.IsError {
+				t.Fatal("a grandchild reused the approval")
 			}
 			unrelated := snapshot.Clone()
 			unrelated.ConversationID = "different-issuer"

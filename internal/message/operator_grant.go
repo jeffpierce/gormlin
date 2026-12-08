@@ -23,7 +23,7 @@ func (a *Authority) admitOperatorGrant(ctx context.Context, cmd seam.SendCommand
 	}
 	saved := cmd.OperatorGrant
 	if a.readDelegatedGrant != nil {
-		retained, delegated, err := a.readDelegatedGrant(ctx, cmd.ConversationID)
+		retained, delegated, err := a.readDelegatedGrant(ctx, cmd)
 		if err != nil {
 			return nil, err
 		}
@@ -130,7 +130,7 @@ func sameOperatorGrant(a, b *seam.OperatorGrantSnapshot) bool {
 	return lerr == nil && rerr == nil && bytes.Equal(left, right)
 }
 
-func unavailableDelegatedGrantReader(context.Context, seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error) {
+func unavailableDelegatedGrantReader(context.Context, seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error) {
 	return nil, false, errors.New("saved conversation grant authority unavailable")
 }
 

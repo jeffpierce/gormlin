@@ -13,6 +13,7 @@ type conversationGrantBinding struct {
 	key      [32]byte
 	scope    string
 	revision uint64
+	helper   bool
 }
 
 // EvaluateCombinedOperatorGrant combines the current executor's rules with
@@ -41,23 +42,39 @@ func (a *Authority) EvaluateCombinedOperatorGrant(ctx context.Context, snapshot 
 		out.noConversationApproval = true
 		return out
 	}
-	// Use both actor identities, and all targets in their original order.
-	// In particular two calls to the same move operation can have a matching
-	// source but different destinations.
-	encoded, _ := json.Marshal([]any{snapshot.PrincipalID, snapshot.ConversationID, snapshot.StandingAgentID,
-		a.grantEpoch, snapshot.WorkspaceRoot, snapshot.ExecutionWorkspaceRoot, req.ConversationID, req.Agent, req.Subject(), req.Scopes,
-		original.RuleKey, live.Source, live.RuleKey})
-	b := conversationGrantBinding{key: sha256.Sum256(encoded), scope: strings.Join(req.Scopes, ", "), revision: original.Revision}
-	if b.scope == "" {
-		b.scope = "*"
+	helper := req.ConversationID != string(snapshot.ConversationID) || req.Agent != string(snapshot.StandingAgentID) ||
+		len(snapshot.WorkerConstraints) != 0 || snapshot.ExecutionWorkspaceRoot != ""
+	var exactTargets []string
+	scope := out.GrantScope
+	if helper {
+		// A helper gets only the exact shown targets. In particular a move can
+		// keep its source while changing its destination.
+		exactTargets = req.Scopes
+		scope = strings.Join(req.Scopes, ", ")
+	} else if original.Outcome == Ask && (live.Outcome != Ask || live.GrantScope == "*") {
+		// Match the ordinary Ask scope (wildcard or first resolved scope).
+		// When the accepted and live rule differ, the frozen rule can narrow it.
+		scope = original.issuerConversationScope
 	}
+	if scope == "" {
+		scope = "*"
+	}
+	encoded, _ := json.Marshal([]any{snapshot.PrincipalID, snapshot.ConversationID, snapshot.StandingAgentID,
+		a.grantEpoch, snapshot.WorkspaceRoot, snapshot.ExecutionWorkspaceRoot, req.ConversationID, req.Agent, req.Subject(),
+		helper, exactTargets, original.RuleKey, live.Source, live.RuleKey})
+	b := conversationGrantBinding{key: sha256.Sum256(encoded), scope: scope, revision: original.Revision, helper: helper}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	var grantedID string
 	for id, key := range a.boundGrants {
-		if key == b.key {
-			out.Outcome, out.Source, out.RuleKey = Allow, "operator_conversation_grant", id
-			return out
+		if key == b.key && (helper || scopeMatches(a.grants[id].Scope, req.Scopes)) &&
+			(grantedID == "" || id < grantedID) {
+			grantedID = id
 		}
+	}
+	if grantedID != "" {
+		out.Outcome, out.Source, out.RuleKey = Allow, "operator_conversation_grant", grantedID
+		return out
 	}
 	out.conversationBinding = &b
 	return out

@@ -99,8 +99,13 @@ func (a *Authority) EvaluateOperatorGrant(_ context.Context, g *seam.OperatorGra
 		if live != nil {
 			out.RuleKey += "; live: " + config.SecurityRuleKey(*live)
 		}
+		out.issuerConversationScope = "*"
 		if len(req.Scopes) > 0 {
 			out.GrantScope = req.Scopes[0]
+			if (old != nil && old.Level == seam.PermissionAsk && old.Scope != "*") ||
+				(live != nil && live.Level == seam.PermissionAsk && live.Scope != "*") {
+				out.issuerConversationScope = req.Scopes[0]
+			}
 		}
 	}
 	return out

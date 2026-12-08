@@ -89,7 +89,11 @@ func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro strin
 	if v.noConversationApproval {
 		options = append(options[:1], options[2:]...)
 	} else if b := v.conversationBinding; b != nil {
-		options[1].option.Description = boundedOptionDescription("For just this agent, its originating operator, and the shown targets. Until Gormlin stops; revoke in Admin.")
+		if b.helper {
+			options[1].option.Description = "For just this agent, its originating operator, and the shown targets. Until Gormlin stops; revoke in Admin."
+		} else {
+			options[1].option.Description = boundedOptionDescription("Until Gormlin stops, for " + b.scope + ". Never saved; revoke in Admin.")
+		}
 	}
 	cardOpts := make([]askuser.Option, len(options))
 	for i, o := range options {
