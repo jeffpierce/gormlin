@@ -63,6 +63,9 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	}
 	created = true
 	pipes.closeChildEnds()
+	if spec.OnStarted != nil {
+		spec.OnStarted(ctx, process.Pid)
+	}
 	id := seam.HostProcessIdentity{MachineID: owner.MachineID, PID: uint32(process.Pid)}
 	token, alive, identityErr := hostprocess.CreationToken(process.Pid)
 	if identityErr == nil && alive {

@@ -22,6 +22,8 @@ type JobProcessSpec struct {
 	// BeforeLaunch rechecks the host-admitted action immediately before process
 	// creation. It is never persisted or recovered; recovery cannot relaunch jobs.
 	BeforeLaunch func(context.Context) error `json:"-"`
+	// OnStarted records launch metadata once the Unix wrapper process exists.
+	OnStarted func(context.Context, int) `json:"-"`
 	// Release removes launch-scoped resources (the sandbox temp folder). The
 	// authority calls it once, after the process group has ended.
 	Release func()

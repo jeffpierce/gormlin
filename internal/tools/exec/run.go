@@ -192,7 +192,13 @@ func (t *Tool) runPrepared(ctx context.Context, p Params, prepared Prepared) (Re
 		slog.String("runtime", prepared.Runtime), slog.String("cwd", prepared.CWD),
 		slog.Int("timeout_seconds", p.TimeoutSeconds), slog.String("deadline_source", deadlineSource(p.TimeoutSeconds)))
 	started := time.Now()
-	runErr := cmd.Run()
+	runErr := cmd.Start()
+	if runErr == nil {
+		if prepared.Spec.OnStarted != nil {
+			prepared.Spec.OnStarted(ctx, cmd.Process.Pid)
+		}
+		runErr = cmd.Wait()
+	}
 	duration := time.Since(started)
 
 	modelDeadline := time.Time{}
