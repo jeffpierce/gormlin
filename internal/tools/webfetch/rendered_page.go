@@ -14,7 +14,9 @@ import (
 // timeout: the deadline can expire inside a read (the session then answers
 // Page{} plus an error), so the last complete observation is kept apart from
 // the read that overran.
-func readRenderedPage(ctx context.Context, s Session, bound, interval time.Duration) (Page, int64, int64, *failure) {
+// interactive: the load event never fired (loadWait); an interactive
+// document with text is then as rendered as the page gets.
+func readRenderedPage(ctx context.Context, s Session, bound, interval time.Duration, interactive bool) (Page, int64, int64, *failure) {
 	started := time.Now()
 	deadline := started.Add(bound)
 	var readMS int64
@@ -60,7 +62,7 @@ func readRenderedPage(ctx context.Context, s Session, bound, interval time.Durat
 		return settle(failed)
 	}
 	note(page)
-	if renderComplete(page) {
+	if renderComplete(page) || interactive && readableDocument(page) {
 		return page, readMS, time.Since(started).Milliseconds(), nil
 	}
 	remaining := time.Until(deadline)
@@ -83,7 +85,7 @@ func readRenderedPage(ctx context.Context, s Session, bound, interval time.Durat
 				return settle(failed)
 			}
 			note(page)
-			if renderComplete(page) {
+			if renderComplete(page) || interactive && readableDocument(page) {
 				return page, readMS, time.Since(started).Milliseconds(), nil
 			}
 		}
