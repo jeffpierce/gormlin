@@ -31,15 +31,17 @@ void shim_popup_request_drop(int opener_id, int popup_id, int opener_handle);
 
 /* Popup frames (shim_popup_frame_windows.c); other platforms keep CEF's default.
  * prepare returns 0, cause in *win32_error, when the popup must be refused.
- * adopt sets *popup_id to the matched frame's request (-1 when none), and
- * *withheld to 1 when a Secure popup's frame failed the capture gate: the
- * frame stays hidden and the caller retires the popup. */
+ * adopt sets *popup_id to the matched frame's request (-1 when none) and
+ * returns the frame still hidden. show then shows it, or returns 0 when a
+ * Secure popup's frame failed the capture gate before or during the show:
+ * the frame stays hidden and the caller retires the popup. */
 #if defined(_WIN32)
 int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
     const cef_popup_features_t* features, cef_window_info_t* window_info,
     unsigned int* win32_error);
 void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int opener_id,
-    int* popup_id, int* withheld);
+    int* popup_id);
+int shim_popup_frame_show(void* frame, cef_browser_t* browser, int opener_handle);
 void shim_popup_frame_title(void* frame, const cef_string_t* title);
 void shim_popup_frame_release(void* frame);
 void shim_popup_frame_abort(int opener_id, int popup_id, int opener_handle);
@@ -52,10 +54,13 @@ static inline int shim_popup_frame_prepare(int opener_handle, int opener_id, int
   (void)window_info; (void)win32_error;
   return 1;
 }
-static inline void* shim_popup_frame_adopt(cef_browser_t* b, int h, int o, int* popup_id,
-    int* withheld) {
-  (void)b; (void)h; (void)o; (void)popup_id; (void)withheld;
+static inline void* shim_popup_frame_adopt(cef_browser_t* b, int h, int o, int* popup_id) {
+  (void)b; (void)h; (void)o; (void)popup_id;
   return NULL;
+}
+static inline int shim_popup_frame_show(void* f, cef_browser_t* b, int h) {
+  (void)f; (void)b; (void)h;
+  return 1;
 }
 static inline void shim_popup_frame_title(void* f, const cef_string_t* t) { (void)f; (void)t; }
 static inline void shim_popup_frame_release(void* f) { (void)f; }

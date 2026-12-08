@@ -98,15 +98,15 @@ int shim_secure_capture_showing_message(HWND hwnd, UINT message, WPARAM wparam, 
 /* A secure popup frame coming back on screen (restore, maximize, show): its
  * exclusion is read back first. On a no its page is hidden at once and the
  * popup is retired; Go tells the operator why on the opener tab. */
-void shim_secure_capture_popup_frame_message(HWND frame, int opener_handle, int browser_id,
-                                             UINT message, WPARAM wparam, LPARAM lparam) {
+int shim_secure_capture_popup_frame_message(HWND frame, int opener_handle, int browser_id,
+                                            UINT message, WPARAM wparam, LPARAM lparam) {
   if (browser_id <= 0 || !shim_secure_capture_handle(opener_handle) ||
-      !shim_secure_capture_showing_message(frame, message, wparam, lparam)) return;
+      !shim_secure_capture_showing_message(frame, message, wparam, lparam)) return 0;
   if (shim_secure_capture_hwnd_gate(frame, opener_handle, browser_id, SHIM_SECURE_CAPTURE_POPUP_WINDOW))
-    return;
+    return 0;
   HWND child = GetWindow(frame, GW_CHILD);
   if (child != NULL) ShowWindow(child, SW_HIDE);
-  shim_popup_capture_lost(browser_id);
+  return 1;
 }
 
 int shim_secure_capture_devtools_refused(cef_browser_t* browser, int command) {

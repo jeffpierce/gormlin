@@ -213,9 +213,10 @@ int shim_popup_after_created(cef_browser_t* browser) {
   browser->base.add_ref(&browser->base);
   p->key=entry->token; p->browser=browser; p->browser_id=id;
   p->opener_browser_id=opener;
-  int withheld=0;
-  p->frame=shim_popup_frame_adopt(browser,p->opener_handle,opener,&popup_id,&withheld);
-  if(withheld){
+  /* The popup owns its frame before anything can show it, so a capture loss
+   * reported during the show finds this popup and its frame. */
+  p->frame=shim_popup_frame_adopt(browser,p->opener_handle,opener,&popup_id);
+  if(p->frame && !shim_popup_frame_show(p->frame,browser,p->opener_handle)){
     /* Never shown, so nothing to ask about leaving: retire it forcibly, no
      * beforeunload, and report it refused rather than opened. */
     p->withheld=1;p->closing=1;
@@ -270,9 +271,11 @@ int shim_popup_tracked(int browser_id) { return popup_find(browser_id) != NULL; 
 #if defined(_WIN32)
 int shim_popup_capture_lost(int browser_id) {
   popup_t* p = popup_find(browser_id);
-  if (p == NULL || p->closing) return 0;
+  if (p == NULL || p->withheld) return 0;
   shim_lifecycle_browser_t* entry = shim_lifecycle_find_browser(p->browser);
   if (entry == NULL) return 0;
+  /* Also when an ordinary close is already waiting on Leave/Stay: the forced
+   * close supersedes it (shim_lifecycle_close). */
   p->closing = 1;
   shim_lifecycle_close(entry->token, shim_lifecycle_attempt, SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST);
   return 1;

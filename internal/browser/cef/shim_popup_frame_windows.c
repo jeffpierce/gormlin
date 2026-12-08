@@ -68,9 +68,14 @@ static LRESULT CALLBACK frame_proc(HWND hwnd, UINT message, WPARAM wparam, LPARA
   {
     /* A secure popup's frame is gated again before it comes back on screen. */
     popup_frame_data_t* gate = shim_popup_frame_data(hwnd);
-    if (gate != NULL)
-      shim_secure_capture_popup_frame_message(hwnd, gate->opener_handle, gate->browser_id,
-                                              message, wparam, lparam);
+    if (gate != NULL &&
+        shim_secure_capture_popup_frame_message(hwnd, gate->opener_handle, gate->browser_id,
+                                                message, wparam, lparam)) {
+      /* The page is already hidden. During the first show the show itself
+       * turns this into a refusal; afterwards the popup is retired. */
+      if (gate->showing) gate->capture_lost = 1;
+      else shim_popup_capture_lost(gate->browser_id);
+    }
   }
   /* Dragging or sizing this native frame runs Windows' modal loop; keep CEF serviced. */
   if (shim_resize_message(hwnd, message, wparam)) return 0;
@@ -228,10 +233,12 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
   return 1;
 }
 
-/* Finds only the frame reserved for this exact opener/popup pair, shows it, and
- * returns it. A missing match remains visible to the lifecycle census owner. */
+/* Finds only the frame reserved for this exact opener/popup pair and returns
+ * it, still hidden, so the caller owns it before anything can show it
+ * (shim_popup_frame_show). A missing match remains visible to the lifecycle
+ * census owner. */
 void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int opener_id,
-                             int* popup_id, int* withheld) {
+                             int* popup_id) {
   cef_browser_host_t* host = browser->get_host(browser);
   HWND hwnd = NULL, root = NULL;
   int match = -1, matched_by = 0, browser_id = browser->get_identifier(browser);
@@ -264,17 +271,37 @@ void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int open
   *popup_id = g_frames[match].popup_id;
   memset(&g_frames[match], 0, sizeof(g_frames[match]));
   if (!fit_child(frame)) SetTimer(frame, FRAME_FIT_TIMER, 30, NULL);
-  /* Read back again right before it is shown: never shown unexcluded. The
-   * frame stays hidden; the caller retires the popup without beforeunload. */
-  if (shim_secure_capture_handle(opener_handle) &&
-      !shim_secure_capture_hwnd_gate(frame, opener_handle, browser_id, SHIM_SECURE_CAPTURE_POPUP_WINDOW)) {
-    *withheld = 1;
-    return frame;
+  return frame;
+}
+
+/* Shows an adopted frame the caller already owns. Returns 0 when it must not
+ * be shown: a Secure popup whose exclusion isn't read back as on right before
+ * the show, or whose own show messages report the protection lost while
+ * ShowWindow runs. The frame is then hidden (its page was hidden by the
+ * message gate) and the caller reports the popup refused and retires it
+ * without beforeunload. */
+int shim_popup_frame_show(void* frame_ptr, cef_browser_t* browser, int opener_handle) {
+  HWND frame = (HWND)frame_ptr;
+  int browser_id = browser->get_identifier(browser);
+  popup_frame_data_t* data = shim_popup_frame_data(frame);
+  int secure = shim_secure_capture_handle(opener_handle);
+  if (secure &&
+      !shim_secure_capture_hwnd_gate(frame, opener_handle, browser_id, SHIM_SECURE_CAPTURE_POPUP_WINDOW))
+    return 0;
+  if (data != NULL) {
+    data->showing = 1;
+    data->capture_lost = 0;
   }
   ShowWindow(frame, SW_SHOWNORMAL);
+  int lost = data != NULL && data->capture_lost;
+  if (data != NULL) data->showing = 0;
+  if (lost) {
+    ShowWindow(frame, SW_HIDE);
+    return 0;
+  }
   SetForegroundWindow(frame);
   shim_lifecycle_presented(browser);
-  return frame;
+  return 1;
 }
 
 void shim_popup_frame_title(void* frame, const cef_string_t* title) {
