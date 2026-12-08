@@ -25,6 +25,17 @@ static void hide_if_hidden(life_window_t* w) {
   (void)shim_window_native_hide(w->native_handle);
 }
 
+/* The native show gate. Every native show of a window that belongs to a
+ * profile (a popup frame adopted, a Views popup or DevTools window ordered in,
+ * a DevTools window CEF creates itself) asks it first, and a window of a
+ * profile a sign-out has hidden is never shown. Generation 0 (no secure
+ * profile) is always allowed. */
+int shim_profile_show_allowed(uint64_t generation) { return !profile_hidden(generation); }
+int shim_lifecycle_window_show_allowed(uint64_t token) {
+ for(life_window_t* w=windows;w;w=w->next) if(w->token==token) return !profile_hidden(w->profile);
+ return 1;
+}
+
 uint64_t shim_lifecycle_window_reserve(int kind) {
  // A reserved asynchronous browser may produce its window after the fence.
  // Admission belongs at creation reservation, never at owner construction.
