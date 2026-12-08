@@ -17,12 +17,22 @@ type childBackfillFailure struct {
 	cause        error
 }
 
+type childBackfillRetry struct {
+	timer   *time.Timer
+	attempt uint
+	cause   string
+}
+
 func (e childBackfillFailure) Error() string {
 	return fmt.Sprintf("goals: child assignment %s backfill failed: %v", e.origin, e.cause)
 }
 func (e childBackfillFailure) Unwrap() error { return e.cause }
 
 func (s *Store) recoverRetainedChildConversations(ctx context.Context, candidates []convOwner) error {
+	return s.recoverRetainedChildConversationsForOrigin(ctx, candidates, "")
+}
+
+func (s *Store) recoverRetainedChildConversationsForOrigin(ctx context.Context, candidates []convOwner, onlyOrigin seam.OpaqueID) error {
 	if err := s.ensureAttributionIndex(); err != nil {
 		return err
 	}
@@ -35,8 +45,10 @@ func (s *Store) recoverRetainedChildConversations(ctx context.Context, candidate
 		return nil
 	}
 	knownGoals := map[seam.OpaqueID]bool{}
+	knownOrigins := map[seam.OpaqueID]bool{}
 	for _, owner := range candidates {
 		knownGoals[owner.goal] = true
+		knownOrigins[owner.origin] = true
 	}
 	jobs, err := s.jobs()
 	if err != nil {
@@ -44,8 +56,10 @@ func (s *Store) recoverRetainedChildConversations(ctx context.Context, candidate
 	}
 	var relevantErr error
 	var recoveredGoals []seam.OpaqueID
-	hadError := false
 	for origin, goal := range unlinked {
+		if onlyOrigin != "" && origin != onlyOrigin {
+			continue
+		}
 		if len(knownGoals) != 0 && !knownGoals[goal] {
 			continue
 		}
@@ -56,14 +70,11 @@ func (s *Store) recoverRetainedChildConversations(ctx context.Context, candidate
 		// lookup also covers a child job archived before upgrading.
 		conversation, err := readAssignmentConversation(jobs, origin)
 		if err != nil {
-			hadError = true
 			failure := childBackfillFailure{goal: goal, origin: origin, cause: err}
-			s.logWarn("goal child assignment backfill deferred", "receipt", true, "goal_id", goal, "child_id", origin,
-				"cause_type", fmt.Sprintf("%T", err), "cause", err.Error(), "effect", "the assignment stays queued for retry")
-			if knownGoals[goal] && relevantErr == nil {
+			s.armChildBackfillRetry(goal, origin, err)
+			if knownOrigins[origin] && relevantErr == nil {
 				relevantErr = failure
 			}
-			s.armChildBackfillRetry()
 			continue
 		}
 		if conversation == "" {
@@ -72,56 +83,116 @@ func (s *Store) recoverRetainedChildConversations(ctx context.Context, candidate
 			s.attr.mu.Lock()
 			delete(s.attr.unlinkedChildren, origin)
 			s.attr.mu.Unlock()
+			s.clearChildBackfillRetry(goal, origin)
 			continue
 		}
 		if err = s.recordChildConversation(goal, origin, conversation, "retained_child_assignment"); err != nil {
-			hadError = true
 			failure := childBackfillFailure{goal: goal, origin: origin, cause: err}
-			if knownGoals[goal] && relevantErr == nil {
+			s.armChildBackfillRetry(goal, origin, err)
+			if knownOrigins[origin] && relevantErr == nil {
 				relevantErr = failure
 			}
-			s.armChildBackfillRetry()
 			continue
 		}
+		s.clearChildBackfillRetry(goal, origin)
 		recoveredGoals = append(recoveredGoals, goal)
 	}
-	if !hadError {
-		s.attr.mu.Lock()
-		if s.attr.childBackfillTimer != nil {
-			s.attr.childBackfillTimer.Stop()
-			s.attr.childBackfillTimer = nil
-		}
-		s.attr.mu.Unlock()
-		for _, goal := range recoveredGoals {
-			if g, err := s.load(goal); err == nil {
-				s.releaseResumedChildConversations(g)
-			}
+	for _, goal := range recoveredGoals {
+		if g, err := s.load(goal); err == nil {
+			s.releaseResumedChildConversations(g)
 		}
 	}
 	return relevantErr
 }
 
-func (s *Store) armChildBackfillRetry() {
+func (s *Store) armChildBackfillRetry(goal, origin seam.OpaqueID, cause error) {
+	causeText := fmt.Sprintf("%T: %v", cause, cause)
 	s.attr.mu.Lock()
-	defer s.attr.mu.Unlock()
-	if s.attr.childBackfillTimer == nil {
-		s.attr.childBackfillTimer = time.AfterFunc(5*time.Second, func() {
-			s.attr.mu.Lock()
-			s.attr.childBackfillTimer = nil
+	if s.attr.childBackfillRetries == nil {
+		s.attr.childBackfillRetries = map[seam.OpaqueID]*childBackfillRetry{}
+	}
+	state := s.attr.childBackfillRetries[origin]
+	if state == nil {
+		state = &childBackfillRetry{}
+		s.attr.childBackfillRetries[origin] = state
+	}
+	changed := state.cause != causeText
+	if state.timer != nil && !changed {
+		s.attr.mu.Unlock()
+		return
+	}
+	state.cause = causeText
+	if state.timer != nil {
+		state.timer.Stop()
+	}
+	delay := childBackfillRetryDelay(state.attempt)
+	state.attempt++
+	state.timer = time.AfterFunc(delay, func() {
+		s.attr.mu.Lock()
+		if s.attr.childBackfillRetries[origin] != state {
 			s.attr.mu.Unlock()
-			if err := s.recoverRetainedChildConversations(context.Background(), nil); err != nil {
-				s.logWarn("goal child assignment backfill retry failed", "cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
-			}
-		})
+			return
+		}
+		state.timer = nil
+		s.attr.mu.Unlock()
+		if err := s.recoverRetainedChildConversationsForOrigin(context.Background(), nil, origin); err != nil {
+			s.armChildBackfillRetry(goal, origin, err)
+			return
+		}
+		s.attr.mu.Lock()
+		_, stillUnlinked := s.attr.unlinkedChildren[origin]
+		s.attr.mu.Unlock()
+		if !stillUnlinked {
+			s.clearChildBackfillRetry(goal, origin)
+		}
+	})
+	s.attr.mu.Unlock()
+	if changed {
+		s.logWarn("goal child assignment backfill state changed", "receipt", true, "goal_id", goal, "child_id", origin,
+			"state", "retrying", "retry_delay_ms", delay.Milliseconds(), "cause_type", fmt.Sprintf("%T", cause),
+			"cause", cause.Error(), "effect", "this assignment stays queued while its retry backs off")
+	}
+}
+
+func childBackfillRetryDelay(attempt uint) time.Duration {
+	const initial = 5 * time.Second
+	const capDelay = 5 * time.Minute
+	if attempt >= 6 {
+		return capDelay
+	}
+	delay := initial << attempt
+	if delay > capDelay {
+		return capDelay
+	}
+	return delay
+}
+
+func (s *Store) clearChildBackfillRetry(goal, origin seam.OpaqueID) {
+	s.attr.mu.Lock()
+	state := s.attr.childBackfillRetries[origin]
+	if state != nil {
+		if state.timer != nil {
+			state.timer.Stop()
+		}
+		delete(s.attr.childBackfillRetries, origin)
+	}
+	s.attr.mu.Unlock()
+	if state != nil {
+		s.logEvent("goal child assignment backfill state changed", "receipt", true, "goal_id", goal, "child_id", origin,
+			"state", "recovered", "effect", "the retained assignment is linked to its conversation")
 	}
 }
 
 func readAssignmentConversation(jobs *jobfiles.Store, origin seam.OpaqueID) (seam.OpaqueID, error) {
 	head, _, err := jobs.ReadBodyHead(string(origin), "admission")
 	raw := head["admission"]
+	headErr := err
 	if err != nil || len(raw) == 0 {
 		job, _, err := jobs.ReadRetainedKindExact("child", string(origin))
 		if errors.Is(err, jobfiles.ErrRetainedEnvelopeMissing) {
+			if headErr != nil && !jobfiles.IsMissing(headErr) {
+				return "", headErr
+			}
 			return "", nil
 		}
 		if err != nil {

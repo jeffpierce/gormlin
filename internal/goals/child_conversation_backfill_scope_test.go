@@ -55,15 +55,17 @@ func TestChildConversationBackfillReadErrorDoesNotHoldUnrelatedConversation(t *t
 	}
 }
 
-func TestChildConversationBackfillErrorHoldsKnownOwnerAndRetryReleases(t *testing.T) {
-	s, h, _, origin := backfillScopeFixture(t)
+func TestChildConversationBackfillFailureIsScopedToItsOrigin(t *testing.T) {
+	s, h, goal, origin := backfillScopeFixture(t)
 	conversation := seam.OpaqueID("child-chat")
-	released := make(chan seam.GoalChildRelease, 1)
-	s.OnGoalChildConversationsReleased(func(r seam.GoalChildRelease) { released <- r })
 	_, _, held, err := s.HoldGoalChildConversation(context.Background(), conversation)
+	if err != nil || held {
+		t.Fatalf("healthy sibling was held by an unreadable legacy child: held=%v err=%v", held, err)
+	}
+	err = s.recoverRetainedChildConversations(context.Background(), []convOwner{{goal: goal, origin: origin}})
 	var failure childBackfillFailure
-	if !held || !errors.As(err, &failure) || failure.origin != origin {
-		t.Fatalf("owner error was not typed and held: held=%v err=%T %v", held, err, err)
+	if !errors.As(err, &failure) || failure.origin != origin {
+		t.Fatalf("failure did not identify the unreadable origin: err=%T %v", err, err)
 	}
 	ad := seam.ChildAdmission{WorkOriginID: origin, Child: seam.ConversationCoordinate{ConversationID: conversation}}
 	body, err := json.Marshal(map[string]any{"admission": ad})
@@ -76,12 +78,56 @@ func TestChildConversationBackfillErrorHoldsKnownOwnerAndRetryReleases(t *testin
 	if err = s.recoverRetainedChildConversations(context.Background(), nil); err != nil {
 		t.Fatalf("retry failed after assignment read recovered: %v", err)
 	}
-	select {
-	case r := <-released:
-		if len(r.Conversations) != 1 || r.Conversations[0] != conversation {
-			t.Fatalf("released conversations = %v", r.Conversations)
+	owners, err := s.childConversationOwners(conversation)
+	if err != nil || len(owners) != 2 {
+		t.Fatalf("recovered assignment owners = %v, err=%v", owners, err)
+	}
+}
+
+func TestNarrowBackfillLeavesOtherOriginsRetryArmed(t *testing.T) {
+	s, _, goal, _ := backfillScopeFixture(t)
+	otherOrigin, otherGoal := seam.OpaqueID("other-origin"), seam.OpaqueID("other-goal")
+	otherTimer := time.AfterFunc(time.Hour, func() {})
+	state := &childBackfillRetry{timer: otherTimer, attempt: 3, cause: "still failing"}
+	s.attr.mu.Lock()
+	s.attr.childBackfillRetries = map[seam.OpaqueID]*childBackfillRetry{}
+	s.attr.unlinkedChildren[otherOrigin] = otherGoal
+	s.attr.childBackfillRetries[otherOrigin] = state
+	s.attr.mu.Unlock()
+	if err := s.recoverRetainedChildConversations(context.Background(), []convOwner{{goal: goal, origin: "known-child"}}); err != nil {
+		t.Fatalf("narrow backfill returned another origin's error: %v", err)
+	}
+	s.attr.mu.Lock()
+	stillArmed := s.attr.childBackfillRetries[otherOrigin] == state
+	stopOther := otherTimer.Stop()
+	for _, retry := range s.attr.childBackfillRetries {
+		if retry.timer != nil {
+			retry.timer.Stop()
 		}
-	case <-time.After(time.Second):
-		t.Fatal("held conversation was not released after assignment recovery")
+	}
+	s.attr.mu.Unlock()
+	if !stillArmed || !stopOther {
+		t.Fatalf("narrow pass cancelled other origin retry: state_preserved=%v timer_stopped=%v", stillArmed, stopOther)
+	}
+}
+
+func TestChildBackfillRetryBackoffAndDuplicateFailureLoggingState(t *testing.T) {
+	if childBackfillRetryDelay(0) != 5*time.Second || childBackfillRetryDelay(1) != 10*time.Second || childBackfillRetryDelay(7) != 5*time.Minute {
+		t.Fatalf("unexpected retry delays: first=%v second=%v capped=%v", childBackfillRetryDelay(0), childBackfillRetryDelay(1), childBackfillRetryDelay(7))
+	}
+	s, _, goal, origin := backfillScopeFixture(t)
+	cause := errors.New("unreadable")
+	s.armChildBackfillRetry(goal, origin, cause)
+	s.attr.mu.Lock()
+	state, timer := s.attr.childBackfillRetries[origin], s.attr.childBackfillRetries[origin].timer
+	s.attr.mu.Unlock()
+	s.armChildBackfillRetry(goal, origin, cause)
+	s.attr.mu.Lock()
+	unchanged := s.attr.childBackfillRetries[origin] == state && state.timer == timer && state.attempt == 1
+	state.timer.Stop()
+	delete(s.attr.childBackfillRetries, origin)
+	s.attr.mu.Unlock()
+	if !unchanged {
+		t.Fatal("same failure reset its timer or advanced its retry state")
 	}
 }

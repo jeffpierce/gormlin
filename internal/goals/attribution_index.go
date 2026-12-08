@@ -21,18 +21,18 @@ type revisionKey struct {
 }
 
 type attribution struct {
-	childBackfillMu    sync.Mutex // serializes exact assignment reads for legacy links
-	childBackfillTimer *time.Timer
-	buildMu            sync.Mutex // serializes the one-time index build (file reads); never held with mu
-	mu                 sync.Mutex // guards everything below; held only for map operations
-	built              bool
-	attempt            map[seam.OpaqueID]attemptOwner
-	origin             map[seam.OpaqueID]seam.OpaqueID
-	unlinkedChildren   map[seam.OpaqueID]seam.OpaqueID // origin -> goal before its conversation is recorded
-	conv               map[seam.OpaqueID][]convOwner   // child conversation -> the child records it was recorded on
-	valid              map[revisionKey]struct{}        // goal revisions already confirmed to exist
-	pending            map[seam.OpaqueID][]membershipRecord
-	timers             map[seam.OpaqueID]*time.Timer
+	childBackfillMu      sync.Mutex                            // serializes exact assignment reads for legacy links
+	childBackfillRetries map[seam.OpaqueID]*childBackfillRetry // origin -> its deferred backfill retry
+	buildMu              sync.Mutex                            // serializes the one-time index build (file reads); never held with mu
+	mu                   sync.Mutex                            // guards everything below; held only for map operations
+	built                bool
+	attempt              map[seam.OpaqueID]attemptOwner
+	origin               map[seam.OpaqueID]seam.OpaqueID
+	unlinkedChildren     map[seam.OpaqueID]seam.OpaqueID // origin -> goal before its conversation is recorded
+	conv                 map[seam.OpaqueID][]convOwner   // child conversation -> the child records it was recorded on
+	valid                map[revisionKey]struct{}        // goal revisions already confirmed to exist
+	pending              map[seam.OpaqueID][]membershipRecord
+	timers               map[seam.OpaqueID]*time.Timer
 }
 
 // ensureAttributionIndex builds the attempt and origin indexes from the goals on first use.
