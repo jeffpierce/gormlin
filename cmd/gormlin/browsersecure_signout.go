@@ -171,13 +171,25 @@ func (a secureSignOutBrowser) Begin(ctx context.Context, _ string) (securesignou
 
 // hideNow takes the strip's secure pages off screen, then every native window of the generation, popups and
 // DevTools included, until the platform confirms each one. Its error is the typed cause of what was not confirmed.
+//
+// The native fence (shim_profile_hide: no window of the generation may be shown from here) goes up at once, on its
+// own, not after the strip's pages: each page hide waits for the engine's answer, and a popup or DevTools window
+// shown while they ran would come on screen after the sign-out began (Dot's review of #72).
 func (a secureSignOutBrowser) hideNow(ctx context.Context, generation cef.SecureGeneration, live bool) ([]securesignout.Slot, error) {
-	slots, err := a.hideSecurePages(ctx)
 	host := a.b.adapter
-	if !live || host == nil {
+	var native chan error
+	if live && host != nil {
+		native = make(chan error, 1)
+		go func() {
+			_, herr := host.host.HideSecureProfile(ctx, generation)
+			native <- herr
+		}()
+	}
+	slots, err := a.hideSecurePages(ctx)
+	if native == nil {
 		return slots, err
 	}
-	if _, herr := host.host.HideSecureProfile(ctx, generation); herr != nil {
+	if herr := <-native; herr != nil {
 		a.b.log.Debug("browser.secure.sign_out_hide", "module", string(seam.ModuleBrowser), "step", "native_windows",
 			"generation", generation.String(), "error", herr)
 		err = errors.Join(err, securesignout.Fail("window_not_confirmed_hidden", herr))
