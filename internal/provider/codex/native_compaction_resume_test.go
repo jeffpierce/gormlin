@@ -55,7 +55,7 @@ func TestColdCompactionResumeFailureSelectsImportWithoutCompact(t *testing.T) {
 		},
 	}}
 	endpoint := &compactResumeEndpoint{resumeError: errors.New("cold load refused")}
-	effective, ready, err := qualifyColdCompactionSession(context.Background(), req, *prior.Session, endpoint)
+	effective, ready, err := qualifyColdCompactionSession(context.Background(), req, *prior.Session, endpoint, nil)
 	if err != nil || ready || !authorized || effective.Mode != seam.ContinuationImport || effective.Session != nil {
 		t.Fatalf("resume-refusal fallback=(%#v,%v,%v), authorized=%v", effective, ready, err, authorized)
 	}
@@ -87,7 +87,7 @@ func TestColdCompactionLoadsAndRequalifiesExactSourceBeforeIssue(t *testing.T) {
 		},
 	}}
 	endpoint := &compactResumeEndpoint{}
-	effective, ready, err := qualifyColdCompactionSession(context.Background(), req, *decision.Session, endpoint)
+	effective, ready, err := qualifyColdCompactionSession(context.Background(), req, *decision.Session, endpoint, nil)
 	if err != nil || !ready || effective.Session == nil || authorizations != 2 {
 		t.Fatalf("cold source qualification=(%#v,%v,%v), authorizations=%d", effective, ready, err, authorizations)
 	}

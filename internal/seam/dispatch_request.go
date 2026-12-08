@@ -36,7 +36,8 @@ type DispatchRequest struct {
 	// WorkspaceRoot is the immutable effective repository path captured at
 	// message admission. Provider adapters pass it only where their protocol
 	// supports a cwd coordinate.
-	WorkspaceRoot string
+	WorkspaceRoot       string
+	ProjectReadBoundary *ProjectReadBoundary `json:"-"`
 	// Command is the accepted command. Its identity coordinates are read-only
 	// to the adapter.
 	Command SendCommand

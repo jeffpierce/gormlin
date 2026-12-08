@@ -115,6 +115,16 @@ func (t *codexTransport) Dial(ctx context.Context, env []string) error {
 	return nil
 }
 
+// ServerUserAgent identifies the exact app-server answering this transport.
+func (t *codexTransport) ServerUserAgent() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.conn == nil {
+		return ""
+	}
+	return t.conn.Init.UserAgent
+}
+
 // Do translates the adapter's raw request onto the typed appserver calls,
 // reshaping results to the shapes the adapter decodes (see the file comment).
 func (t *codexTransport) Do(ctx context.Context, method string, params any) (json.RawMessage, error) {
