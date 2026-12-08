@@ -179,3 +179,32 @@ func TestSidecarArchiveBackingReusedAndRecreated(t *testing.T) {
 		t.Fatalf("restored canonical bytes differ: %v", err)
 	}
 }
+
+func TestSidecarDistinguishesOptionalPageAndMissingSection(t *testing.T) {
+	f, path, line := sidecarFixture(t)
+	if err := os.WriteFile(path, line("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	folds := func(transcriptIndexPin) (transcriptIndexApplier, func() (transcriptSidecarFoldChanges, error), error) {
+		return nil, func() (transcriptSidecarFoldChanges, error) {
+			return transcriptSidecarFoldChanges{Pages: []transcriptSidecarSectionPage{
+				{Section: transcriptIndexCommittedSection, Version: 1, Data: []byte("{}")},
+			}}, nil
+		}, nil
+	}
+	ctx := t.Context()
+	pin, _, err := f.openTranscriptSidecar(ctx, sidecarFixtureID, transcriptIndexReadOptions{Requirement: transcriptIndexStrict}, folds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pin.Close()
+	if raw, _, err := pin.ReadSectionPage(ctx, transcriptIndexCommittedSection, "op/absent"); raw != nil || err != nil {
+		t.Fatalf("optional committed page: raw=%q err=%v", raw, err)
+	}
+	if raw, _, err := pin.ReadSectionPage(ctx, transcriptIndexCommittedSection, ""); string(raw) != "{}" || err != nil {
+		t.Fatalf("committed root: raw=%q err=%v", raw, err)
+	}
+	if _, _, err := pin.ReadSectionPage(ctx, transcriptIndexInboxSection, "item/absent"); err == nil || sidecarCause(err) != transcriptIndexUnavailable {
+		t.Fatalf("unpublished inbox section returned %v", err)
+	}
+}

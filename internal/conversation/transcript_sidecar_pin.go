@@ -2,8 +2,8 @@ package conversation
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
-	"io"
 	"os"
 	"sort"
 	"strconv"
@@ -210,10 +210,19 @@ func (p *transcriptSidecarPin) ReadSectionPage(ctx context.Context, section tran
 	if err = ctx.Err(); err != nil {
 		return
 	}
-	pages := p.pages(&report)
-	raw, ok, err := pages.raw(sidecarSectionKey(section, key))
-	if !ok && err == nil {
-		err = sidecarFailure(transcriptIndexUnavailable, io.EOF)
+	for _, ref := range p.manifest.Sections {
+		if ref.Section != section {
+			continue
+		}
+		pages := p.pages(&report)
+		raw, found, err := pages.raw(sidecarSectionKey(section, key))
+		if err != nil {
+			return nil, report, err
+		}
+		if key == "" && (!found || int64(len(raw)) != ref.Root.Size || sha256.Sum256(raw) != ref.Root.SHA256) {
+			return nil, report, sidecarFailure(transcriptIndexChecksumMismatch, errors.New("section root differs from checkpoint"))
+		}
+		return raw, report, nil
 	}
-	return raw, report, err
+	return nil, report, sidecarFailure(transcriptIndexUnavailable, errors.New("section absent from checkpoint"))
 }
