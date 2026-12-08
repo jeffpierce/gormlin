@@ -74,7 +74,6 @@ void shim_lifecycle_native_reservation_settled(void);
 void shim_lifecycle_poll_windows(void);
 #if defined(_WIN32)
 uint64_t shim_lifecycle_native_window_profile(uintptr_t handle);
-cef_dialog_handler_t* CEF_CALLBACK shim_secure_file_dialog_handler(cef_client_t* client);
 #endif
 #if defined(_WIN32) || defined(__linux__)
 int shim_devtools_quarantine_ready(void);

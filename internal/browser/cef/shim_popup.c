@@ -138,19 +138,25 @@ int shim_popup_after_created(cef_browser_t* browser) {
   }
 #if defined(_WIN32)
   else if (entry->profile) {
-    /* A native Secure popup must have the frame reserved for this request. */
+    /* Views ignores window_info. Its native popup window is capture-gated by
+     * the transient creation hook before Chromium's first show; confirm the
+     * same exclusion as we adopt it, and retire it if readback failed. */
     host = browser->get_host(browser);
     HWND hwnd = host ? host->get_window_handle(host) : NULL;
     HWND root = hwnd ? GetAncestor(hwnd, GA_ROOT) : NULL;
-    int cloaked = root && root != (HWND)(uintptr_t)shim_views_window_handle() &&
-        shim_secure_transient_withhold(root, entry->profile);
-    int hidden = shim_window_native_hide((uintptr_t)hwnd);
+    int protected = shim_secure_capture_hwnd_gate(root, entry->popup.opener_handle, id,
+                                                   SHIM_SECURE_CAPTURE_POPUP_WINDOW);
     if (host) host->base.release(&host->base);
-    refusal = "native_frame_unavailable";
-    shim_secure_surface_receipt("popup_window", (char*)refusal,
-                                (cloaked || hidden) ? "show_refused" : "hide_unconfirmed",
-                                entry->profile, id, 0);
-    shown = SHIM_POPUP_FRAME_REFUSED;
+    if (!protected) {
+      if (root && root != (HWND)(uintptr_t)shim_views_window_handle())
+        shim_secure_transient_withhold(root, entry->profile);
+      int hidden = hwnd && shim_window_native_hide((uintptr_t)hwnd);
+      refusal = "capture_unprotected";
+      shim_secure_surface_receipt("popup_window", (char*)refusal,
+                                  hidden ? "show_refused" : "hide_unconfirmed",
+                                  entry->profile, id, 0);
+      shown = SHIM_POPUP_FRAME_REFUSED;
+    } else shim_lifecycle_presented(browser);
   }
 #endif
   if(shown==SHIM_POPUP_FRAME_FENCED){

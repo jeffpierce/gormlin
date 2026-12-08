@@ -21,8 +21,12 @@ func TestDecideShowsSecureContentOnlyWhenExclusionIsReadBackOn(t *testing.T) {
 	}{
 		{"windows excluded from capture", "windows",
 			Observation{Surface: SurfaceTopLevel, WindowFound: true, Applied: true, Readback: 0x11}, true, ""},
-		{"windows before 2004 applies monitor-only in its place", "windows",
-			Observation{Surface: SurfaceTopLevel, WindowFound: true, Applied: true, Readback: 0x01}, true, ""},
+		{"views-hosted secure popup is shown when excluded", "windows",
+			Observation{Surface: SurfacePopupWindow, WindowFound: true, Applied: true, Readback: 0x11}, true, ""},
+		{"views-hosted secure popup is refused when exclusion application fails", "windows",
+			Observation{Surface: SurfacePopupWindow, WindowFound: true, Applied: false, NativeError: 5}, false, CauseNotApplied},
+		{"views-hosted secure popup is refused when monitor-only", "windows",
+			Observation{Surface: SurfacePopupWindow, WindowFound: true, Applied: true, Readback: 0x01}, false, CauseReadbackNotExcluded},
 		{"windows set call failed", "windows",
 			Observation{Surface: SurfaceTopLevel, WindowFound: true, Applied: false, NativeError: 5}, false, CauseNotApplied},
 		{"windows set reported success but readback is none", "windows",
@@ -67,7 +71,7 @@ func TestExcludedReadsEachWindowSystemsValues(t *testing.T) {
 		readback uint32
 		want     bool
 	}{
-		{"windows", 0x11, true}, {"windows", 0x01, true}, {"windows", 0x00, false}, {"windows", 0x10, false},
+		{"windows", 0x11, true}, {"windows", 0x01, false}, {"windows", 0x00, false}, {"windows", 0x10, false},
 		{"darwin", 0, false}, {"darwin", 1, false}, {"darwin", 2, false},
 		{"linux", 0, false}, {"freebsd", 0x11, false},
 	} {

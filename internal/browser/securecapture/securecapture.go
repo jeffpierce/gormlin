@@ -85,7 +85,6 @@ type Observation struct {
 // Display affinity values Windows reports (GetWindowDisplayAffinity).
 const (
 	windowsAffinityNone               = 0x00
-	windowsAffinityMonitor            = 0x01 // content shows only on a monitor; captures see the window blank
 	windowsAffinityExcludeFromCapture = 0x11
 )
 
@@ -94,13 +93,10 @@ const (
 const macSharingNone = 0
 
 // Excluded reports whether readback, as goos's window system reports it, keeps
-// the window's content out of screen captures. Only Windows can say so: that
-// is WDA_EXCLUDEFROMCAPTURE, or WDA_MONITOR, which is what Windows before 10
-// version 2004 applies in its place (captures show the window blank). macOS
-// never proves it.
+// the window's content out of screen captures. Only Windows can say so, and
+// only when it reads back WDA_EXCLUDEFROMCAPTURE. macOS never proves it.
 func Excluded(goos string, readback uint32) bool {
-	return goos == "windows" &&
-		(readback == windowsAffinityExcludeFromCapture || readback == windowsAffinityMonitor)
+	return goos == "windows" && readback == windowsAffinityExcludeFromCapture
 }
 
 // Requested reports whether readback shows the exclusion was at least asked

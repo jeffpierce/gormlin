@@ -284,9 +284,6 @@ cef_client_t* shim_lifecycle_client(cef_client_t* backing,shim_lifecycle_browser
  INSTALL(display) INSTALL(download) INSTALL(drag) INSTALL(find) INSTALL(focus)
  INSTALL(frame) INSTALL(permission) INSTALL(jsdialog) INSTALL(keyboard)
  INSTALL(load) INSTALL(print) INSTALL(render) INSTALL(request)
-#if defined(_WIN32)
- if(entry->profile)p->api.get_dialog_handler=shim_secure_file_dialog_handler;
-#endif
  p->api.get_life_span_handler=get_life;p->api.on_process_message_received=message;
  return &p->api;
 }

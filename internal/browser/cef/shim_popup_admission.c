@@ -68,16 +68,11 @@ static int CEF_CALLBACK on_before_popup(
   if (as_tab && !shim_popup_tab_prepare(handle, opener, popup_id, (int)target_disposition,
                                         window_info, extra_info))
     return 1;
-  /* A page's popup gets Gormlin's frame; no frame means no popup, never Chrome's. */
+  /* A popup gets Gormlin's frame when its opener is window-hosted. Views-hosted
+   * Secure popups use Chromium's native window with the transient capture gate. */
   int needs_frame = !as_tab && frames_popups(opener);
 #if defined(_WIN32)
   shim_lifecycle_browser_t* source = shim_lifecycle_find_browser(browser);
-  if (!as_tab && !needs_frame && source && source->profile) {
-    shim_secure_surface_receipt("popup_window", "native_frame_unavailable", "creation_refused",
-                                source->profile, opener, 0);
-    shim_emit_event(handle, SHIM_EV_POPUP_REFUSED, target_url, SHIM_POPUP_REFUSED_CAPTURE_WITHHELD);
-    return 1;
-  }
 #endif
   if (needs_frame &&
       !shim_popup_frame_prepare(handle, opener, popup_id, features, window_info, &frame_error)) {
