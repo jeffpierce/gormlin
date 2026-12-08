@@ -82,6 +82,8 @@ func (s *Store) loadDiff(ctx context.Context, endpoint seam.SurfaceEndpoint, act
 	if s.review == nil || action.ProposalID == "" || action.Revision < 1 || action.Digest == "" || action.Path == "" {
 		return receipt, artifactError("review_action_unavailable", "The exact retained proposal diff action is unavailable.")
 	}
+	// The receipt carries the diff's first page, never every row (one reply has
+	// to fit one shell message); the review pane reads further pages itself.
 	result, err := s.review.Query(ctx, endpoint, seam.ReviewQuery{Action: "file", ProposalID: action.ProposalID, Path: action.Path, LocationID: action.LocationID})
 	if err != nil {
 		return receipt, err

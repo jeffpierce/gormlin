@@ -57,6 +57,14 @@ type ReviewQuery struct {
 	ProposalID OpaqueID          `json:"proposal_id,omitempty"`
 	Path       string            `json:"path,omitempty"`
 	LocationID string            `json:"location_id,omitempty"`
+	// Offset and Limit page a file read's diff rows: Offset is the first row,
+	// Limit the most rows (0 means a full page). Other actions ignore them.
+	Offset int `json:"offset,omitempty"`
+	Limit  int `json:"limit,omitempty"`
+	// Digest pins a file read to the snapshot the reader holds: when the
+	// proposal's snapshot digest differs, the read is refused as stale
+	// (ERR-REVIEW-DIFF-STALE). Empty reads whatever the proposal holds now.
+	Digest string `json:"digest,omitempty"`
 }
 type ReviewFile struct {
 	Sources      []RunReviewSourceReference `json:"sources,omitempty"`
@@ -116,6 +124,11 @@ type ReviewFileDiff struct {
 	Added      int              `json:"added"`
 	Removed    int              `json:"removed"`
 	Lines      []ReviewDiffLine `json:"lines"`
+	// Offset and TotalLines are set on a file read's reply: Lines are the rows
+	// from Offset of TotalLines. The retained diff stores neither (omitempty
+	// keeps its bytes, and so its manifest digest, unchanged).
+	Offset     int `json:"offset,omitempty"`
+	TotalLines int `json:"total_lines,omitempty"`
 }
 type ReviewReply struct {
 	Recovery   *ReviewRecovery       `json:"recovery,omitempty"`
