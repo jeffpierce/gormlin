@@ -31,9 +31,9 @@ func TestRetainedDAGAttemptBackfillsPausedChild(t *testing.T) {
 			t.Fatalf("retained DAG child hold: goal=%s state=%s held=%v err=%v", id, state, held, err)
 		}
 	}
-	view, err := f.goals.ReadGoal(f.ctx, seam.GoalReadQuery{PrincipalID: f.endpoint.PrincipalID, GoalID: f.goal.GoalID, Limit: 1})
-	if err != nil || len(view.Goals) != 1 || len(view.Goals[0].ChildWorkOriginIDs) != 1 {
-		t.Fatalf("repeated recovery must leave one durable child link: %+v, %v", view.Goals, err)
+	evidence, err := f.goals.ReadGoalWorkEvidence(f.ctx, f.endpoint.PrincipalID, f.goal.GoalID)
+	if err != nil || evidence.ChildOrigins != 1 {
+		t.Fatalf("repeated recovery left %d durable child links: %v", evidence.ChildOrigins, err)
 	}
 	f.control(seam.GoalResume, "resume", nil)
 	reply, err := runtime.CaptureGoalExecution(f.ctx, seam.GoalExecutionCapture{OperationID: "later-wake", PrincipalID: f.endpoint.PrincipalID,
