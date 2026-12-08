@@ -91,6 +91,7 @@ func (f *TranscriptFiles) appendLineLocked(conversationID string, line transcrip
 	// disk is missing from it (work_command_index.go).
 	indexed := noteWorkCommandLine(f, conversationID, line)
 	if err := f.writeTranscriptBytes(conversationID, path, line.EntryID, append(data, '\n')); err != nil {
+		state.tailUncertain = true
 		if indexed != "" {
 			slog.Default().Warn("work command index keeps a command whose line was not written", "module", string(seam.ModuleConversation),
 				"conversation_id", conversationID, "entry_id", line.EntryID, "command_id", indexed, "cause", err.Error(),

@@ -92,6 +92,10 @@ type transcriptFileState struct {
 	summary                  *summaryFold
 	loadedInboxIdentities    map[seam.OpaqueID]struct{}
 	loadedInboxIdentityError error
+	// tailUncertain: the file may hold bytes this state does not, a torn final
+	// line its parse skipped or a write that failed after it. A reader that must
+	// prove absence (strictInboxClaimHistory) reads the file strictly instead.
+	tailUncertain bool
 }
 
 // TranscriptFiles implements the earlier implementation's append-only JSONL generation model
