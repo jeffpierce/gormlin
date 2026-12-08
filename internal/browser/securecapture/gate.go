@@ -3,6 +3,7 @@ package securecapture
 import (
 	"context"
 	"log/slog"
+	"sort"
 	"sync"
 )
 
@@ -23,18 +24,23 @@ type Change struct {
 
 // Gate turns native observations into decisions, receipts and changes.
 //
-// Logging follows one rule: one cause pages once. A surface that is withheld
-// logs one ERROR for its cause; the same cause again logs DEBUG; a different
-// cause logs a new ERROR; shown again logs INFO. The top-level window is one
-// surface whichever secure tab is on it, since its cause is the window's.
+// Logging follows one rule: one cause pages once. Each cause a surface fails
+// for logs one ERROR; the same cause again logs DEBUG, even after another
+// cause came between; protected again logs INFO once and clears them all. The
+// top-level window is one surface whichever secure tab is on it, since its
+// cause is the window's. On Windows a failure withholds the content
+// (browser.secure.capture_withheld). On macOS the content shows as before and
+// the failure is browser.secure.capture_request_failed; a request that was
+// read back is browser.secure.capture_requested, requested_not_proven, never
+// "excluded".
 type Gate struct {
 	goos   string
 	log    *slog.Logger
 	notify func(Change)
 
 	mu       sync.Mutex
-	paged    map[surfaceKey]string // the cause last paged per surface
-	withheld map[surfaceKey]bool   // tabs whose content is withheld now
+	paged    map[surfaceKey]map[string]bool // causes paged per surface since it was last protected
+	withheld map[surfaceKey]bool            // tabs whose content is withheld now
 }
 
 // surfaceKey names one surface: the top-level window has handle 0.
@@ -44,13 +50,14 @@ type surfaceKey struct {
 }
 
 // NewGate makes a gate for goos. notify, when not nil, hears each Change; it is
-// called without the gate's lock held and must not block.
+// called without the gate's lock held and must not block. A Change is a nudge:
+// Withheld is the state to read, since a nudge can be missed.
 func NewGate(goos string, log *slog.Logger, notify func(Change)) *Gate {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Gate{goos: goos, log: log, notify: notify,
-		paged: map[surfaceKey]string{}, withheld: map[surfaceKey]bool{}}
+		paged: map[surfaceKey]map[string]bool{}, withheld: map[surfaceKey]bool{}}
 }
 
 // pagedKey is the surface a cause pages for: the top-level window is one
@@ -75,45 +82,59 @@ func contentKey(o Observation) surfaceKey {
 // from memory and never blocks: the native gate calls it on the UI thread.
 func (g *Gate) Observe(o Observation) Decision {
 	d := Decide(g.goos, o)
-	if !Gated(g.goos) {
+	if !Requests(g.goos) {
 		return d
 	}
 	pk, hk := pagedKey(o), contentKey(o)
 	args := []any{"module", "browser", "receipt", true, "surface", o.Surface.String(),
 		"handle", o.Handle, "browser_id", o.BrowserID, "os", g.goos, "window_found", o.WindowFound,
-		"applied", o.Applied, "os_readback", o.Readback, "native_error", o.NativeError}
+		"applied", o.Applied, "os_readback", o.Readback, "native_error", o.NativeError,
+		"capture_exclusion", d.Protection}
 
 	g.mu.Lock()
-	previous, wasPaged := g.paged[pk]
+	paged := g.paged[pk]
 	var change *Change
-	level, msg := slog.LevelDebug, "browser.secure.capture_protected"
-	if d.Show {
-		if wasPaged {
+	level := slog.LevelDebug
+	msg := "browser.secure.capture_protected"
+	if d.Protection == ProtectionRequested {
+		msg = "browser.secure.capture_requested"
+	}
+	if d.Cause == "" {
+		if len(paged) > 0 {
 			delete(g.paged, pk)
 			level = slog.LevelInfo
-			args = append(args, "recovered_from", previous)
+			args = append(args, "recovered_from", sortedCauses(paged))
 		}
 		if g.withheld[hk] {
 			delete(g.withheld, hk)
 			change = &Change{Surface: o.Surface, Handle: o.Handle, BrowserID: o.BrowserID}
 		}
-		args = append(args, "capture_exclusion", "excluded", "effect", "secure_content_shown")
+		args = append(args, "effect", "secure_content_shown")
 	} else {
-		msg = "browser.secure.capture_withheld"
-		if !wasPaged || previous != d.Cause {
-			g.paged[pk] = d.Cause
-			level = slog.LevelError
-		} else {
+		if paged == nil {
+			paged = map[string]bool{}
+			g.paged[pk] = paged
+		}
+		if paged[d.Cause] {
 			args = append(args, "repeat", true)
+		} else {
+			paged[d.Cause] = true
+			level = slog.LevelError
 		}
-		if o.Surface == SurfacePopupWindow || !g.withheld[hk] {
-			if o.Surface != SurfacePopupWindow {
-				g.withheld[hk] = true
+		if d.Show {
+			msg = "browser.secure.capture_request_failed"
+			args = append(args, "cause", d.Cause, "effect", "secure_content_shown_capture_protection_not_requested")
+		} else {
+			msg = "browser.secure.capture_withheld"
+			if o.Surface == SurfacePopupWindow || !g.withheld[hk] {
+				if o.Surface != SurfacePopupWindow {
+					g.withheld[hk] = true
+				}
+				change = &Change{Surface: o.Surface, Handle: o.Handle, BrowserID: o.BrowserID,
+					Withheld: true, Message: WithheldMessage, Cause: d.Cause}
 			}
-			change = &Change{Surface: o.Surface, Handle: o.Handle, BrowserID: o.BrowserID,
-				Withheld: true, Message: WithheldMessage, Cause: d.Cause}
+			args = append(args, "cause", d.Cause, "effect", "secure_content_not_shown")
 		}
-		args = append(args, "capture_exclusion", "failed", "cause", d.Cause, "effect", "secure_content_not_shown")
 	}
 	g.mu.Unlock()
 
@@ -122,6 +143,30 @@ func (g *Gate) Observe(o Observation) Decision {
 		g.notify(*change)
 	}
 	return d
+}
+
+func sortedCauses(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for c := range set {
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// DevToolsNotOpened writes the receipt for a secure page's DevTools that was
+// not opened (DevToolsOpens) and tells the operator. handle is the secure tab
+// (for a secure popup, the tab that opened it); command is Chrome's command id.
+// Not opening it is the design on this platform, so it is a receipt, not a page.
+func (g *Gate) DevToolsNotOpened(handle, browserID, command int) {
+	g.log.Info("browser.secure.devtools_not_opened", "module", "browser", "receipt", true,
+		"surface", SurfaceDevTools.String(), "handle", handle, "browser_id", browserID,
+		"os", g.goos, "chrome_command", command, "cause", CauseDevToolsNotGated,
+		"effect", "devtools_not_opened")
+	if g.notify != nil {
+		g.notify(Change{Surface: SurfaceDevTools, Handle: handle, BrowserID: browserID,
+			Withheld: true, Message: DevToolsWithheldMessage, Cause: CauseDevToolsNotGated})
+	}
 }
 
 // Withheld reports whether handle's secure content is withheld now.

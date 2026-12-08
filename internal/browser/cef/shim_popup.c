@@ -176,6 +176,17 @@ static void emit_opened(cef_browser_t* browser, int opener_handle, int opener, i
   if (url != NULL) p_cef_string_userfree_utf16_free(url);
 }
 
+/* A Secure popup whose frame failed the capture gate: reported refused on the
+ * opener (with its target from the request, when known), never opened. */
+static void emit_withheld(int opener_handle, int opener, int popup_id) {
+  static unsigned short buf[SHIM_POPUP_URL_CAP];
+  cef_string_t target;
+  int n = shim_popup_request_take(opener, popup_id, buf);
+  if (n >= 0) shim_set_str(&target, buf, n);
+  shim_emit_event(opener_handle, SHIM_EV_POPUP_REFUSED, n >= 0 ? &target : NULL,
+                  SHIM_POPUP_REFUSED_CAPTURE_WITHHELD);
+}
+
 /* Returns 1 when browser is a popup that is now tracked. */
 int shim_popup_after_created(cef_browser_t* browser) {
   cef_browser_host_t* host;
@@ -202,7 +213,16 @@ int shim_popup_after_created(cef_browser_t* browser) {
   browser->base.add_ref(&browser->base);
   p->key=entry->token; p->browser=browser; p->browser_id=id;
   p->opener_browser_id=opener;
-  p->frame=shim_popup_frame_adopt(browser,p->opener_handle,opener,&popup_id);
+  int withheld=0;
+  p->frame=shim_popup_frame_adopt(browser,p->opener_handle,opener,&popup_id,&withheld);
+  if(withheld){
+    /* Never shown, so nothing to ask about leaving: retire it forcibly, no
+     * beforeunload, and report it refused rather than opened. */
+    p->withheld=1;p->closing=1;
+    emit_withheld(p->opener_handle,opener,popup_id);
+    shim_lifecycle_close(entry->token,shim_lifecycle_attempt,SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN);
+    return 1;
+  }
   emit_opened(browser,p->opener_handle,opener,popup_id,id);
   return 1;
 }
@@ -225,7 +245,8 @@ void shim_page_access_browser_closing(cef_browser_t* browser) {
   if (p == NULL) return;
   popup_t closed=*p;
   memset(p,0,sizeof(*p)); /* Clear before any native/event reentry. */
-  shim_emit_event(closed.opener_handle, SHIM_EV_POPUP_CLOSED, NULL, id);
+  /* A withheld popup was reported refused and never opened: no close for it. */
+  if(!closed.withheld)shim_emit_event(closed.opener_handle, SHIM_EV_POPUP_CLOSED, NULL, id);
   shim_popup_frame_release(closed.frame);
   shim_presentation_event(SHIM_PRESENTATION_POPUP_CLOSED, closed.opener_handle);
   closed.browser->base.release(&closed.browser->base);

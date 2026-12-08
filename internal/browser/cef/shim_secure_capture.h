@@ -1,11 +1,13 @@
 #ifndef CEF_SHIM_SECURE_CAPTURE_H
 #define CEF_SHIM_SECURE_CAPTURE_H
 
-/* A secure surface is shown only after its window was excluded from screen
- * capture and the OS read the exclusion back as on, and Go said yes
- * (secure_capture.go, internal/browser/securecapture). Otherwise the surface
- * stays hidden; Go writes the receipt with the native cause and shows the
- * operator why. Linux is not gated (X11 has no per-window exclusion).
+/* Before a secure surface is shown, its window's capture exclusion is applied
+ * and read back, and Go decides (secure_capture.go,
+ * internal/browser/securecapture). On Windows it is shown only when Windows
+ * reads the exclusion back as on; otherwise it stays hidden, Go writes the
+ * receipt with the native cause and shows the operator why. On macOS Go shows
+ * it either way and logs the request as requested, not proven. Linux is not
+ * gated (X11 has no per-window exclusion).
  *
  * Surfaces, numbered as securecapture.Surface. */
 enum {
@@ -17,6 +19,7 @@ enum {
 /* UI thread. window: a native window was found; applied: the set call
  * succeeded; readback: the display affinity (Windows) or NSWindowSharingType
  * (macOS) the OS reports afterwards. 1: show the surface. */
+extern void goCefSecureDevToolsRefused(int handle, int browser_id, int command);
 extern int goCefSecureCaptureDecide(int handle, int browser_id, int surface, int window,
                                     int applied, unsigned int readback,
                                     unsigned int native_error);
@@ -33,10 +36,22 @@ int shim_secure_capture_top_level_gate(int handle);
 /* 1 while any secure tab's content is visible (the top-level window must then
  * stay excluded). */
 int shim_secure_capture_any_visible(void);
+/* Restore, raise and activation re-run the gate, since what Windows did to the
+ * window may have dropped the exclusion: visible Secure content that fails is
+ * hidden, and Secure content Go asked to show that the gate held back is shown
+ * once it passes. Returns how many were hidden. UI thread. */
+int shim_secure_capture_recheck(void);
+/* A secure page's (or secure popup's) DevTools command: Chrome would build and
+ * show that window itself before its exclusion could be read back, so it is
+ * not opened and Go is told (goCefSecureDevToolsRefused). 1: refused. */
+struct _cef_browser_t;
+int shim_secure_capture_devtools_refused(struct _cef_browser_t* browser, int command);
+/* shim_show without the gate (shim_core.c), for the gate's own callers. */
+void shim_show_native(int handle, int show);
 #endif
 
 #if defined(__APPLE__)
-/* Sets ns_window (an NSWindow*) to NSWindowSharingNone, reads the sharing
+/* Asks for NSWindowSharingNone on ns_window (an NSWindow*), reads the sharing
  * type back and asks Go. Main thread. 1: show. */
 int shim_mac_secure_capture_gate(void* ns_window, int handle, int browser_id, int surface);
 #endif

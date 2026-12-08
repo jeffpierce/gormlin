@@ -7,31 +7,34 @@ import (
 )
 
 // observeSecureCapture takes the native show gate's change for one secure
-// surface. The gate itself withheld the content and logged the cause; this
-// shows the operator why. A tab's page carries the sentence until its content
-// is shown again; a popup that was never shown leaves a notice on its opener.
-func (b *browserWiring) observeSecureCapture(ev cef.Event) {
-	c := ev.SecureCapture
-	if c.Surface == securecapture.SurfacePopupWindow {
+// surface, off the UI thread. The gate itself withheld the content and logged
+// the cause. A tab's withheld state is read from the gate each time the state
+// is posted (captureWithheldLocked), so this is only a nudge to post; a popup
+// that was never shown, or a DevTools window not opened, leaves a notice on
+// the tab it belongs to.
+func (b *browserWiring) observeSecureCapture(c securecapture.Change) {
+	if c.Surface == securecapture.SurfacePopupWindow || c.Surface == securecapture.SurfaceDevTools {
 		if c.Withheld {
-			b.postSecureNotice(securecapture.NoticeCode, c.Message, ev.Handle)
+			b.postSecureNotice(securecapture.NoticeCode, c.Message, cef.Handle(c.Handle))
 		}
 		return
 	}
-	message := ""
-	if c.Withheld {
-		message = c.Message
+	b.postState()
+}
+
+// captureWithheldLocked is the sentence the page shows in place of tab's
+// content while the gate withholds it, "" when it is shown. Caller holds b.mu.
+func (b *browserWiring) captureWithheldLocked(tab *browserTabState) string {
+	if tab == nil || !tab.Secure || !b.captureWithheldHandleLocked(tab.Handle) {
+		return ""
 	}
-	b.mu.Lock()
-	tab := b.tabs[ev.Handle]
-	changed := tab != nil && tab.captureWithheld != message
-	if changed {
-		tab.captureWithheld = message
-	}
-	b.mu.Unlock()
-	if changed {
-		b.postState()
-	}
+	return securecapture.WithheldMessage
+}
+
+// captureWithheldHandleLocked reports whether handle's secure content is
+// withheld now. Caller holds b.mu.
+func (b *browserWiring) captureWithheldHandleLocked(handle cef.Handle) bool {
+	return b.adapter != nil && b.adapter.host != nil && b.adapter.host.SecureCaptureWithheld(handle)
 }
 
 // reconcileCaptureExclusion keeps the top-level window out of screen capture

@@ -204,7 +204,7 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
       !shim_secure_capture_hwnd_gate(frame, opener_handle, 0, SHIM_SECURE_CAPTURE_POPUP_WINDOW)) {
     shim_popup_frame_release(frame);
     memset(slot, 0, sizeof(*slot));
-    *win32_error = ERROR_ACCESS_DENIED;
+    *win32_error = SHIM_POPUP_FRAME_CAPTURE_WITHHELD; /* refused with that cause, not a window error */
     return 0;
   }
   GetClientRect(frame, &client);
@@ -224,7 +224,7 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
 /* Finds only the frame reserved for this exact opener/popup pair, shows it, and
  * returns it. A missing match remains visible to the lifecycle census owner. */
 void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int opener_id,
-                             int* popup_id) {
+                             int* popup_id, int* withheld) {
   cef_browser_host_t* host = browser->get_host(browser);
   HWND hwnd = NULL, root = NULL;
   int match = -1, matched_by = 0, browser_id = browser->get_identifier(browser);
@@ -258,10 +258,10 @@ void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int open
   memset(&g_frames[match], 0, sizeof(g_frames[match]));
   if (!fit_child(frame)) SetTimer(frame, FRAME_FIT_TIMER, 30, NULL);
   /* Read back again right before it is shown: never shown unexcluded. The
-   * hidden frame is closed the ordinary way, browser first. */
+   * frame stays hidden; the caller retires the popup without beforeunload. */
   if (shim_secure_capture_handle(opener_handle) &&
       !shim_secure_capture_hwnd_gate(frame, opener_handle, browser_id, SHIM_SECURE_CAPTURE_POPUP_WINDOW)) {
-    PostMessageW(frame, WM_CLOSE, 0, 0);
+    *withheld = 1;
     return frame;
   }
   ShowWindow(frame, SW_SHOWNORMAL);

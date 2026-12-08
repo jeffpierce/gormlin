@@ -10,8 +10,10 @@ int shim_secure_capture_handle(int handle) {
   return handle > 0 && shim_profile_for_browser(shim_lifecycle_browser_key(handle)) != 0;
 }
 
-/* NSWindowSharingNone keeps a window out of screen captures; setSharingType
- * reports no error, so the readback is the proof. */
+/* Asks for NSWindowSharingNone and reads it back. Apple documents the value as
+ * legacy and not for hiding content from capture, so the read-back shows the
+ * request was taken, never that captures leave the window out. setSharingType
+ * reports no error. */
 int shim_mac_secure_capture_gate(void* ns_window, int handle, int browser_id, int surface) {
   NSWindow* window = (NSWindow*)ns_window;
   unsigned int readback = 0;

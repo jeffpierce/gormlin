@@ -54,3 +54,33 @@ int shim_secure_capture_any_visible(void) {
     if (shim_secure_capture_handle(handle) && content_visible(handle)) return 1;
   return 0;
 }
+
+int shim_secure_capture_recheck(void) {
+  int hidden = 0;
+  for (int handle = shim_table_next(0); handle != 0; handle = shim_table_next(handle)) {
+    shim_slot_t* slot = shim_slot_get(handle);
+    if (slot == NULL || !shim_secure_capture_handle(handle)) continue;
+    int visible = content_visible(handle);
+    if (!visible && !slot->capture_wanted_shown) continue;
+    if (shim_secure_capture_top_level_gate(handle)) {
+      if (!visible) shim_show_native(handle, 1);
+    } else if (visible) {
+      shim_show_native(handle, 0);
+      hidden++;
+    }
+  }
+  return hidden;
+}
+
+int shim_secure_capture_devtools_refused(cef_browser_t* browser, int command) {
+  if (browser == NULL || !shim_devtools_command(command)) return 0;
+  int id = browser->get_identifier(browser);
+  int handle = shim_table_find_by_browser_id(id);
+  shim_lifecycle_browser_t* e = shim_lifecycle_find_browser(browser);
+  int secure = (handle > 0 && shim_secure_capture_handle(handle)) ||
+               (e != NULL && e->kind == SHIM_CONTEXT_SECURE);
+  if (!secure) return 0;
+  if (handle <= 0) handle = shim_popup_opener_handle(id);
+  goCefSecureDevToolsRefused(handle, id, command);
+  return 1;
+}

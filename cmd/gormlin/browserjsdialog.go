@@ -55,16 +55,21 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 		origin, ok = canonicalPageOrigin(tab.URL)
 	}
 	full := len(b.pageAccess.dialogs) >= maxJSDialogs
+	withheld := secure && b.captureWithheldHandleLocked(ev.Handle)
 	b.mu.Unlock()
 	if !ok {
 		origin = "" // about:blank, file: and other host-less origins
 	}
-	if full || req.Kind == "" {
+	// A secure page that is not shown because its window could not be kept
+	// out of screen capture gets no dialog on screen either: it is dismissed.
+	if full || req.Kind == "" || withheld {
 		cause := "no_tab_to_anchor"
 		if full {
 			cause = "too_many_pending"
 		} else if req.Kind == "" {
 			cause = "unknown_dialog_kind"
+		} else if withheld {
+			cause = "secure_page_not_shown_capture_unprotected"
 		}
 		err := b.respondJSDialog(req.DialogID, false, "")
 		args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", req.DialogID, "handle", ev.Handle,
@@ -158,10 +163,16 @@ func (b *browserWiring) dropJSDialog(id uint64) (gone pendingJSDialog, removed, 
 	return gone, removed, last
 }
 
-// jsDialogsLocked is the pending dialogs for a post or reply. Caller holds b.mu.
+// jsDialogsLocked is the pending dialogs for a post or reply. A secure page's
+// dialog is left out while that page is withheld from the screen (its window
+// could not be kept out of screen capture), and shows again with the page.
+// Caller holds b.mu.
 func (b *browserWiring) jsDialogsLocked() []bridge.BrowserJSDialog {
 	out := make([]bridge.BrowserJSDialog, 0, len(b.pageAccess.dialogs))
 	for _, d := range b.pageAccess.dialogs {
+		if d.secure && b.captureWithheldHandleLocked(d.handle) {
+			continue
+		}
 		out = append(out, d.dialog)
 	}
 	return out

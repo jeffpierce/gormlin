@@ -202,9 +202,10 @@ static int popup_native_window_create(shim_lifecycle_browser_t* entry,
     view->base.base.add_ref(&view->base.base); /* add_child_view consumes this ref */
     window->base.add_child_view(&window->base, &view->base);
   }
-  /* A secure tab's popup window is excluded from screen capture and read
-   * back before it is shown. On a no it is never shown: it closes, and Go
-   * tells the operator why. */
+  /* A secure tab's popup window asks to be left out of screen capture and
+   * reads it back before it is shown; Go decides. On macOS Go shows it either
+   * way (requested, not proven). On a no it would never be shown: it closes,
+   * and Go tells the operator why. */
   if (!popup->destroyed && entry->kind == SHIM_CONTEXT_SECURE) {
     NSView* content = window->get_window_handle ? (NSView*)window->get_window_handle(window) : nil;
     int opener = entry->handle > 0 ? entry->handle : shim_popup_opener_handle(entry->browser_id);

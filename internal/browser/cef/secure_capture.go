@@ -14,30 +14,41 @@ import (
 	"github.com/jeffpierce/gormlin/internal/browser/securecapture"
 )
 
-// EventSecureCapture is a secure surface withheld because its window could
-// not be protected from screen capture, or shown again once it could
-// (securecapture.Change). Go-only: never a SHIM_EV code.
-const EventSecureCapture EventKind = 65
-
 // secureCaptureGates keeps the gate of the process's Host. There is one Host
 // per process; keying it by host keeps a test's fresh Host from inheriting an
 // earlier one's state.
 var secureCaptureGates struct {
-	mu   sync.Mutex
-	host *Host
-	gate *securecapture.Gate
+	mu       sync.Mutex
+	host     *Host
+	gate     *securecapture.Gate
+	observer func(securecapture.Change)
 }
 
-// secureCaptureGate is h's gate. Its changes reach the event consumer as
-// EventSecureCapture on the tab they are about.
+// SetSecureCaptureObserver installs fn to hear each securecapture.Change. It
+// is called on the UI thread and must not block or take the caller's locks:
+// hand it off. A change is a nudge; SecureCaptureWithheld is the state to read.
+func (h *Host) SetSecureCaptureObserver(fn func(securecapture.Change)) {
+	secureCaptureGates.mu.Lock()
+	defer secureCaptureGates.mu.Unlock()
+	secureCaptureGates.observer = fn
+}
+
+func notifySecureCapture(c securecapture.Change) {
+	secureCaptureGates.mu.Lock()
+	fn := secureCaptureGates.observer
+	secureCaptureGates.mu.Unlock()
+	if fn != nil {
+		fn(c)
+	}
+}
+
+// secureCaptureGate is h's gate.
 func (h *Host) secureCaptureGate() *securecapture.Gate {
 	secureCaptureGates.mu.Lock()
 	defer secureCaptureGates.mu.Unlock()
 	if secureCaptureGates.host != h || secureCaptureGates.gate == nil {
 		secureCaptureGates.host = h
-		secureCaptureGates.gate = securecapture.NewGate(runtime.GOOS, h.log, func(c securecapture.Change) {
-			h.dispatchEvent(Event{Handle: Handle(c.Handle), Kind: EventSecureCapture, SecureCapture: c})
-		})
+		secureCaptureGates.gate = securecapture.NewGate(runtime.GOOS, h.log, notifySecureCapture)
 	}
 	return secureCaptureGates.gate
 }
@@ -56,8 +67,9 @@ func (h *Host) ForgetSecureCapture(handle Handle) {
 // goCefSecureCaptureDecide is the native gate's question, asked on the UI
 // thread right before a secure surface would be shown, after its exclusion
 // was applied and read back (shim_secure_capture.h). 1: show it. It answers
-// from memory. With no host to receipt the decision or tell the operator, the
-// surface is withheld (fail closed), as the secure navigation gate refuses.
+// from memory. With no host to receipt the decision or tell the operator, a
+// gated platform (Windows) withholds the surface (fail closed), as the secure
+// navigation gate refuses; macOS shows it, as it did before.
 //
 //export goCefSecureCaptureDecide
 func goCefSecureCaptureDecide(handle, browserID, surface, window, applied C.int, readback, nativeError C.uint) C.int {
@@ -67,10 +79,25 @@ func goCefSecureCaptureDecide(handle, browserID, surface, window, applied C.int,
 	}
 	h := getActiveHost()
 	if h == nil {
-		return 0
+		if securecapture.Gated(runtime.GOOS) {
+			return 0
+		}
+		return 1
 	}
 	if h.secureCaptureGate().Observe(o).Show {
 		return 1
 	}
 	return 0
+}
+
+// goCefSecureDevToolsRefused is the native command hook's report that a secure
+// page's DevTools was not opened (securecapture.DevToolsOpens): handle is the
+// secure tab, or the tab that opened the secure popup. With no host the
+// command is still refused; nothing else can be told.
+//
+//export goCefSecureDevToolsRefused
+func goCefSecureDevToolsRefused(handle, browserID, command C.int) {
+	if h := getActiveHost(); h != nil {
+		h.secureCaptureGate().DevToolsNotOpened(int(handle), int(browserID), int(command))
+	}
 }
