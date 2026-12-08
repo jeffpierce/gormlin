@@ -7,6 +7,8 @@ enum { SHIM_CONTEXT_CLIPBOARD_IMAGE = 1, SHIM_CONTEXT_CLIPBOARD_TEXT = 2 };
 int shim_context_menu_clipboard(int handle, long long frame_id,
     const unsigned short* operation_id, int operation_len, int action,
     const unsigned short* value, int value_len);
+/* A policy refusal already has a typed receipt and a browser notice. */
+enum { SHIM_CONTEXT_DOWNLOAD_POLICY_REFUSED = 2 };
 int shim_context_menu_start_download(int handle, const unsigned short* url,
                                      int url_len);
 

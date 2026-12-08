@@ -61,6 +61,7 @@ type Question struct {
 	OperationID    seam.OpaqueID `json:"operation_id"`
 	ToolCallID     string        `json:"tool_call_id"`
 	Question       string        `json:"question"`
+	ExactEffect    string        `json:"exact_effect,omitempty"`
 	Options        []Option      `json:"options"`
 	FreeformOnly   bool          `json:"freeform_only,omitempty"`
 	Secret         bool          `json:"secret,omitempty"`

@@ -159,6 +159,7 @@ func startBackground(ctx context.Context, service seam.CommandJobs, producer sea
 		"tool_call_id", producer.ToolCallID, "conversation_id", producer.ConversationID, "config_revision", producer.ConfigRevision)
 	spec := prepared.Spec
 	spec.Release = prepared.Release
+	spec.BeforeLaunch = operatorGrantBeforeLaunch(ctx)
 	admission, err := service.Start(ctx, intent, spec)
 	if err != nil {
 		// Start refused before owning the process, so the folder is ours to free.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
@@ -30,7 +31,7 @@ func (b *browserWiring) routeContextMenuEvent(ev cef.Event) {
 	requestID := string(seam.NewOpaqueID())
 	if ev.Kind == cef.EventContextSaveImage {
 		err := b.adapter.host.ContextMenuStartDownload(ev.Handle, ev.ContextKind, requestID, ev.ContextTarget)
-		if err != nil {
+		if err != nil && !errors.Is(err, cef.ErrDownloadPolicyRefused) {
 			b.log.Warn("cef.context_menu.download_dispatch", "effect", "image_not_saved", "module", string(seam.ModuleBrowser),
 				"receipt", true, "operation_id", requestID, "handle", ev.Handle,
 				"context_kind", ev.ContextKind, "decision", "rejected", "cause", "cef_start_download_refused")
@@ -120,7 +121,7 @@ func (w *windowStartup) routeShellContextMenu(host *cef.Host, handle cef.Handle,
 		return
 	}
 	if ev.Kind == cef.EventContextSaveImage {
-		if err := host.ContextMenuStartDownload(handle, ev.ContextKind, requestID, ev.ContextTarget); err != nil {
+		if err := host.ContextMenuStartDownload(handle, ev.ContextKind, requestID, ev.ContextTarget); err != nil && !errors.Is(err, cef.ErrDownloadPolicyRefused) {
 			w.log.Warn("shell.context_menu.download_dispatch", "effect", "image_not_saved", "module", string(seam.ModuleShell),
 				"receipt", true, "operation_id", requestID, "handle", handle,
 				"context_kind", ev.ContextKind, "decision", "rejected", "cause", "cef_start_download_refused")

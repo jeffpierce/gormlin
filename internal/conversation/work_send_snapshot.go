@@ -9,7 +9,7 @@ func snapshotWorkSend(cmd seam.SendCommand, seen map[*seam.SendCommand]bool, dep
 		return workSendSnapshot{}, admissionProtocol("work_send_snapshot", "The work admission request has excessive nested input.")
 	}
 	out := workSendSnapshot{Command: cmd, Origin: cmd.Origin, InboxItems: cmd.InboxItems, InboxBatch: cmd.InboxBatch,
-		ExpectedCredential: cmd.ExpectedCredentialReference, ChosenFromPool: cmd.ChosenFromPool}
+		ExpectedCredential: cmd.ExpectedCredentialReference, ChosenFromPool: cmd.ChosenFromPool, OperatorGrant: cmd.OperatorGrant}
 	if cmd.Origin != nil {
 		out.OriginEndpoint = cmd.Origin.Endpoint
 	}
@@ -38,6 +38,7 @@ func snapshotWorkSend(cmd seam.SendCommand, seen map[*seam.SendCommand]bool, dep
 func restoreWorkSend(snapshot workSendSnapshot) seam.SendCommand {
 	cmd := snapshot.Command
 	cmd.Origin = snapshot.Origin
+	cmd.OperatorGrant = snapshot.OperatorGrant
 	if cmd.Origin != nil {
 		cmd.Origin.Endpoint = snapshot.OriginEndpoint
 	}

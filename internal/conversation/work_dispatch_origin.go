@@ -10,12 +10,13 @@ import (
 )
 
 type dispatchOrigin struct {
-	kind        string
-	operationID seam.OpaqueID
-	target      seam.ConversationCoordinate
-	binding     seam.WorkBindingIntent
-	routeModel  *seam.RouteModelCoordinate
-	input       seam.Content
+	kind          string
+	operationID   seam.OpaqueID
+	target        seam.ConversationCoordinate
+	binding       seam.WorkBindingIntent
+	routeModel    *seam.RouteModelCoordinate
+	operatorGrant *seam.OperatorGrantSnapshot
+	input         seam.Content
 	// traceID and parentUnitID are the durable diagnostic parent of a child
 	// origin: the trace and unit that admitted it. Empty for other kinds.
 	traceID      seam.OpaqueID

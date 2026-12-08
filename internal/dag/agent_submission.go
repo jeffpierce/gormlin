@@ -23,6 +23,10 @@ func (s *Store) createParent(ctx context.Context, cmd *seam.DAGCreateCommand) (s
 			caller.ExpectedConversationGeneration != cmd.ExpectedGeneration {
 			return attachment, seam.ConversationCoordinate{}, invalid("agent_parent", "The Jobs system parent differs from this accepted agent operation.")
 		}
+		cmd.OperatorGrant = caller.OperatorGrant.Clone()
+		if s.captureOperatorGrant != nil && (!cmd.OperatorGrant.Valid() || cmd.OperatorGrant.PrincipalID != cmd.Endpoint.PrincipalID) {
+			return attachment, seam.ConversationCoordinate{}, held("operator_grant_missing", "The agent that submitted this run has no saved operator permissions. Start a new run.")
+		}
 		selectionChanged := false
 		if caller.SelectedRouteModel != nil {
 			selectionChanged = cmd.ParentRouteModel == nil || !seam.SameRouteModelSelection(caller.SelectedRouteModel.RouteModelIntent, cmd.ParentRouteModel.RouteModelIntent) || cmd.ParentBindingID != ""

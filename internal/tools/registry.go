@@ -184,6 +184,9 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 	}
 	execution := ExecutionContextFrom(ctx)
 	execution.ToolCallID = call.ID
+	if err := checkOperatorGrant(ctx, execution); err != nil {
+		return errorToolResultFromError(call.ID, err), nil
+	}
 	ctx = WithExecutionContext(ctx, execution)
 	family, action, args := admissionPair(call)
 	var workspaceRoots []string
@@ -208,7 +211,9 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 	if tier, ok := args["permission_tier"].(string); ok {
 		origin.ChildTier = seam.PermissionTier(tier)
 	}
-	if !tierAdmissionMatches(ctx, call.ID, family, action) {
+	admission, matchesTier := matchingTierAdmission(ctx, call.ID, family, action)
+	boundApproval := admission.boundApproval
+	if !matchesTier {
 		decision := r.policy.Decide(ctx, origin, family, action, resource)
 		if !decision.Allow {
 			resolved := origin.PermissionTier
@@ -218,10 +223,10 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 			class := ActionClass(family, action)
 			return refusedResult(call.ID, CodeToolTierDenied, "tier_denied", CodeToolTierDenied+": "+tierRefusalSentence(origin, resolved, family, action, class, decision.Reason)), nil
 		}
-		if refused := r.admitUnresolvedPermission(ctx, call, execution, origin, family, action, args, resource); refused != nil {
+		if refused := r.admitUnresolvedPermission(ctx, call, execution, origin, family, action, args, resource, &boundApproval); refused != nil {
 			return *refused, nil
 		}
-		ctx = withTierAdmission(ctx, call.ID, family, action)
+		ctx = withTierAdmission(ctx, call.ID, family, action, boundApproval)
 	}
 	// The handler re-checks what it really opens against the same boundary:
 	// a search walks into links and a list pattern can name its own folder.
@@ -245,7 +250,10 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 		execution.AuthorizeAction = func(actionCtx context.Context, nestedFamily, nestedAction string, nestedArgs map[string]any) error {
 			return r.authorizeNestedAction(actionCtx, call, execution, origin, workspaceRoots, nestedFamily, nestedAction, nestedArgs)
 		}
+		req := permissionRequest(execution, origin, call, family, action, args, resource)
+		execution.RecheckActionPermission = r.actionPermissionRecheck(runCtx, execution, req, boundApproval)
 		runCtx = WithExecutionContext(runCtx, execution)
+		runCtx = r.withEffectApproval(runCtx, execution, origin)
 		return r.invokePermissionHandler(runCtx, h, call, complete, execution, origin, family, args)
 	})
 }

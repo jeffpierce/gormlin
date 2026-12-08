@@ -2,6 +2,7 @@ package askuser
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"sync"
 	"time"
@@ -10,15 +11,18 @@ import (
 )
 
 type record struct {
-	question Question
-	key      string
-	check    func(map[string]FieldValue) error
-	lifetime context.Context
-	reply    Reply
-	done     chan struct{}
-	private  Reply
-	digest   [32]byte
-	consumed bool
+	question                    Question
+	key                         string
+	check                       func(map[string]FieldValue) error
+	lifetime                    context.Context
+	reply                       Reply
+	done                        chan struct{}
+	private                     Reply
+	digest                      [32]byte
+	consumed                    bool
+	exact                       bool
+	exactDigest                 [32]byte
+	claimedConversationApproval bool
 }
 
 // Service owns live, host-stamped questions. The operator-wait runtime owns
@@ -84,8 +88,32 @@ func (s *Service) wait(ctx context.Context, id Identity, request Request, secret
 func (s *Service) park(ctx context.Context, key string, q Question, check func(map[string]FieldValue) error, secret bool) (Reply, error) {
 	s.mu.Lock()
 	r := s.byCall[key]
+	if q.ExactEffect != "" {
+		digest := sha256.Sum256([]byte(q.ExactEffect))
+		if r != nil {
+			code, detail := "ERR-EXACT-APPROVAL-REPLAY", "This action already has an approval request. It was not run again."
+			if !r.exact || r.exactDigest != digest {
+				code, detail = "ERR-EXACT-APPROVAL-CHANGED", "The action changed after its approval was requested. It was not run."
+			}
+			s.mu.Unlock()
+			return Reply{}, fmt.Errorf("%s: %s", code, detail)
+		}
+		count := 0
+		for _, pending := range s.byCall {
+			if pending.exact && pending.reply.Outcome == "" {
+				count++
+			}
+		}
+		if count >= 16 {
+			s.mu.Unlock()
+			return Reply{}, fmt.Errorf("ERR-EXACT-APPROVAL-BUSY: Too many approval requests are open. Close an existing request before trying again.")
+		}
+	}
 	if r == nil {
 		r = &record{question: q, key: key, check: check, lifetime: ctx, done: make(chan struct{})}
+		if q.ExactEffect != "" {
+			r.exact, r.exactDigest = true, sha256.Sum256([]byte(q.ExactEffect))
+		}
 		s.byID[q.ID], s.byCall[key] = r, r
 		s.ordered = append(s.ordered, q.ID)
 		s.pruneSettled()
@@ -99,6 +127,7 @@ func (s *Service) park(ctx context.Context, key string, q Question, check func(m
 		s.mu.Lock()
 		if r.reply.Outcome == "" {
 			r.reply = Reply{QuestionID: r.question.ID, Outcome: OutcomeInterrupted}
+			r.question.ExactEffect = ""
 			close(r.done)
 			s.changed()
 		}
@@ -142,13 +171,17 @@ func (s *Service) pruneSettled() {
 	s.ordered = kept
 }
 
-func (s *Service) Pending() []Question {
+func (s *Service) Pending() []Question { return s.pending(false) }
+
+func (s *Service) PendingForRemote() []Question { return s.pending(true) }
+
+func (s *Service) pending(remote bool) []Question {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]Question, 0)
 	for _, id := range s.ordered {
 		r := s.byID[id]
-		if r != nil && r.reply.Outcome == "" {
+		if r != nil && r.reply.Outcome == "" && !(remote && r.exact) {
 			question := r.question
 			question.Options = append([]Option{}, question.Options...)
 			question.Form = append([]Field(nil), question.Form...)
@@ -158,12 +191,19 @@ func (s *Service) Pending() []Question {
 	return out
 }
 
-func (s *Service) Answer(answer Answer) (Reply, error) {
+func (s *Service) Answer(answer Answer) (Reply, error) { return s.answer(answer, false) }
+
+func (s *Service) AnswerFromRemote(answer Answer) (Reply, error) { return s.answer(answer, true) }
+
+func (s *Service) answer(answer Answer, remote bool) (Reply, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.byID[answer.QuestionID]
-	if r == nil {
+	if r == nil || (remote && r.exact) {
 		return Reply{}, fmt.Errorf("ERR-ASK-USER-MISSING: question is unavailable")
+	}
+	if r.exact && answer.Outcome != OutcomeSelected && answer.Outcome != OutcomeDismissed {
+		return Reply{}, fmt.Errorf("ERR-ASK-USER-INVALID: An exact approval requires choosing Approve this action or Deny.")
 	}
 	if err := validateAnswer(answer, r.question); err != nil {
 		return Reply{}, err
@@ -181,6 +221,7 @@ func (s *Service) Answer(answer Answer) (Reply, error) {
 	}
 	if err := r.lifetime.Err(); err != nil {
 		r.reply = Reply{QuestionID: r.question.ID, Outcome: OutcomeInterrupted}
+		r.question.ExactEffect = ""
 		close(r.done)
 		s.changed()
 		return Reply{}, fmt.Errorf("ERR-ASK-USER-INTERRUPTED: the agent turn has ended")
@@ -196,6 +237,7 @@ func (s *Service) Answer(answer Answer) (Reply, error) {
 		reply.Text, reply.Labels, reply.Selected = "", nil, nil
 	}
 	r.reply = reply
+	r.question.ExactEffect = ""
 	close(r.done)
 	s.changed()
 	return reply, nil
