@@ -7,6 +7,7 @@
 #include "shim_mac_page_window.h"
 #include "shim_mac_key_route.h"
 #include "shim_mac_mirror.h"
+#include "shim_secure_capture.h"
 
 extern void goCefMacPageReceipt(char* action, int handle, int browser_id,
                                 long window_id, int x, int y, int w, int h,
@@ -176,6 +177,14 @@ void shim_mac_page_window_order(shim_mac_content_t* r, int want) {
   NSWindow* sw = sv ? [sv window] : nil;
   if (!r->window) return;
   NSWindow* nw = (NSWindow*)r->window;
+  /* A secure page is ordered in only once its window is excluded from screen
+   * capture and read back as excluded; otherwise it stays out and Go shows
+   * the operator why. While it is shown, a readback that is no longer
+   * excluded is put through the gate again, which takes it out on a no. */
+  r->capture_withheld = want && shim_secure_capture_handle(r->handle) &&
+      (!r->attached || [nw sharingType] != NSWindowSharingNone) &&
+      !shim_mac_secure_capture_gate(nw, r->handle, r->browser_id, SHIM_SECURE_CAPTURE_PAGE_WINDOW);
+  if (r->capture_withheld) want = 0;
   /* The page shows live as a child window by default. Only with the shell
    * mirror opted in (shim_mac_share_one_window) is it mirrored in the shell
    * before it is ordered in and excluded from capture (shim_mac_mirror_darwin.m).

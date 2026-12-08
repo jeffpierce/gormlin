@@ -49,6 +49,10 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.observeSecureRefusal(ev)
 		return
 	}
+	if ev.Kind == cef.EventSecureCapture {
+		b.observeSecureCapture(ev)
+		return
+	}
 	if ev.Kind >= cef.EventContextCopyImage && ev.Kind <= cef.EventContextClipboardResult {
 		b.routeContextMenuEvent(ev)
 		return

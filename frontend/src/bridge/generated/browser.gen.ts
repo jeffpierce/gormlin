@@ -377,6 +377,7 @@ export interface BrowserTab {
   readonly private?: boolean;
   readonly agent_readable?: boolean;
   readonly private_popup_blocked?: boolean;
+  readonly capture_withheld?: string;
   readonly zoom_percent?: number;
   readonly favicon_url?: string;
   readonly bookmarked?: boolean;

@@ -7,7 +7,11 @@ package cef
 */
 import "C"
 
-import "log/slog"
+import (
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/browser/securecapture"
+)
 
 // moduleBrowser is the --debug=browser module name this package logs under
 // (`gormlin --debug=browser,bridge`). The join registers
@@ -130,6 +134,8 @@ func (k EventKind) String() string {
 		return "keyboard_return"
 	case EventSecureRefusal:
 		return "secure_refusal"
+	case EventSecureCapture:
+		return "secure_capture"
 	default:
 		if name, ok := kindNamedElsewhere(k); ok {
 			return name
@@ -176,6 +182,7 @@ type Event struct {
 	KeyboardReturn    string // EventKeyboardReturn: the Keyboard* decision
 	KeyboardReturnAux int64  // EventKeyboardReturn: the native decision value
 	SecureRefusal     SecureRefusal
+	SecureCapture     securecapture.Change // EventSecureCapture
 	AppLink           AppLinkRequest
 }
 

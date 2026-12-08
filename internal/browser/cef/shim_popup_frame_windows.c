@@ -3,6 +3,7 @@
 #include "shim_internal.h"
 #include "shim_secure.h"
 #include "shim_popup_frame_lifetime_windows.h"
+#include "shim_secure_capture.h"
 
 /* A page popup's plain window: the popup is a Chrome child of this frame (as tabs
  * are of the shell), sized from window.open features, instead of Chrome's UI window. */
@@ -196,11 +197,15 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
     return 0;
   }
   shim_popup_frame_data_release(data);
-  shim_slot_t* owner_slot = shim_slot_get(opener_handle);
-  if (owner_slot != NULL && owner_slot->context_kind == SHIM_CONTEXT_SECURE) {
-    /* A secure tab's popup frame is its own top-level window: never captured. */
-    BOOL applied = SetWindowDisplayAffinity(frame, 0x11 /* WDA_EXCLUDEFROMCAPTURE */);
-    goCefSecurePopupCapture(opener_handle, popup_id, applied ? 1 : 0, applied ? 0 : GetLastError());
+  /* A secure tab's popup frame is its own top-level window. It is excluded
+   * from capture and read back before the popup can show anything; when that
+   * fails there is no popup, and Go tells the operator why. */
+  if (shim_secure_capture_handle(opener_handle) &&
+      !shim_secure_capture_hwnd_gate(frame, opener_handle, 0, SHIM_SECURE_CAPTURE_POPUP_WINDOW)) {
+    shim_popup_frame_release(frame);
+    memset(slot, 0, sizeof(*slot));
+    *win32_error = ERROR_ACCESS_DENIED;
+    return 0;
   }
   GetClientRect(frame, &client);
   window_info->parent_window = frame;
@@ -252,6 +257,13 @@ void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int open
   *popup_id = g_frames[match].popup_id;
   memset(&g_frames[match], 0, sizeof(g_frames[match]));
   if (!fit_child(frame)) SetTimer(frame, FRAME_FIT_TIMER, 30, NULL);
+  /* Read back again right before it is shown: never shown unexcluded. The
+   * hidden frame is closed the ordinary way, browser first. */
+  if (shim_secure_capture_handle(opener_handle) &&
+      !shim_secure_capture_hwnd_gate(frame, opener_handle, browser_id, SHIM_SECURE_CAPTURE_POPUP_WINDOW)) {
+    PostMessageW(frame, WM_CLOSE, 0, 0);
+    return frame;
+  }
   ShowWindow(frame, SW_SHOWNORMAL);
   SetForegroundWindow(frame);
   shim_lifecycle_presented(browser);

@@ -20,7 +20,10 @@ type browserTabState struct {
 	Pinned                        bool
 	// Secure is fixed at creation: the tab lives in the in-memory secure profile
 	// (cef.SecureContext), and only history and sealed cookies outlive it.
-	Secure                             bool
+	Secure bool
+	// captureWithheld is the operator's sentence while the secure page is not
+	// shown because its window could not be protected from screen capture.
+	captureWithheld                    string
 	Private                            bool
 	AgentReadable                      bool
 	agentAccessRevision                uint64
@@ -79,7 +82,8 @@ func (b *browserWiring) tabSnapshotsLocked() []seam.BrowserTab {
 		}
 		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, Secure: tab.Secure,
 			Private: tab.Private, AgentReadable: tab.AgentReadable, PrivatePopupBlocked: tab.privatePopupBlocked,
-			FaviconURL: tab.FaviconURL, ZoomPercent: tab.ZoomPercent, Bookmarked: tab.bookmark.onFor(tab.URL)})
+			FaviconURL: tab.FaviconURL, ZoomPercent: tab.ZoomPercent, Bookmarked: tab.bookmark.onFor(tab.URL),
+			CaptureWithheld: tab.captureWithheld})
 	}
 	return result
 }

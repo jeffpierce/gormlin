@@ -18,12 +18,17 @@ const (
 	CaptureExcluded    = "excluded"
 	CaptureIncluded    = "included"
 	CaptureUnsupported = "unsupported"
+	// CaptureKeptForSecure: sharing again was asked while a secure tab's
+	// content was still visible, so the window stays excluded (Windows).
+	CaptureKeptForSecure = "kept_excluded_secure_content_visible"
 )
 
 // SetCaptureExclusion excludes the top-level window from screen capture (on)
 // or shares it again: Windows display affinity WDA_EXCLUDEFROMCAPTURE/WDA_NONE,
 // macOS NSWindowSharingNone/ReadOnly. Linux reports CaptureUnsupported. The
-// readback is what the OS reports after the change.
+// readback is what the OS reports after the change. Turning it on here is not
+// what protects a secure page: the native show gate applies and reads the
+// exclusion back before any secure content is shown (shim_secure_capture.h).
 func (h *Host) SetCaptureExclusion(on bool) (state string, readback uint32, err error) {
 	var rc C.int
 	var back, nativeErr C.uint
@@ -41,6 +46,8 @@ func (h *Host) SetCaptureExclusion(on bool) (state string, readback uint32, err 
 	switch {
 	case rc < 0:
 		return CaptureUnsupported, 0, nil
+	case rc == 2:
+		return CaptureKeptForSecure, uint32(back), nil
 	case rc == 0:
 		return "", uint32(back), fmt.Errorf("cef: capture exclusion %t not applied on %s: native_error=%d",
 			on, runtime.GOOS, uint32(nativeErr))
@@ -48,21 +55,4 @@ func (h *Host) SetCaptureExclusion(on bool) (state string, readback uint32, err 
 		return CaptureExcluded, uint32(back), nil
 	}
 	return CaptureIncluded, uint32(back), nil
-}
-
-//export goCefSecurePopupCapture
-func goCefSecurePopupCapture(openerHandle C.int, popupID C.int, applied C.int, nativeErr C.uint) {
-	h := getActiveHost()
-	if h == nil {
-		return
-	}
-	if applied != 0 {
-		h.log.Info("browser.secure.capture_exclusion", "module", moduleBrowser, "receipt", true,
-			"surface", "popup_frame", "opener_handle", int(openerHandle), "popup_id", int(popupID),
-			"capture_exclusion", CaptureExcluded)
-		return
-	}
-	h.log.Warn("browser.secure.capture_exclusion", "module", moduleBrowser, "receipt", true,
-		"surface", "popup_frame", "opener_handle", int(openerHandle), "popup_id", int(popupID),
-		"capture_exclusion", "failed", "native_error", uint32(nativeErr))
 }
