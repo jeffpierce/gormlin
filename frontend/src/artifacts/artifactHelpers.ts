@@ -13,13 +13,25 @@ function identity(receipt: ArtifactReceipt): Record<string, string | number> {
 }
 
 /** A preview that could not be drawn, logged per cause as one outage (artifactFailureGate). The caller keeps Download on offer.
- * `stage` is what failed: the host's preview answer (`preview`) or drawing what the host sent (`draw`, the default). */
+ * `stage` is what failed: the host's preview answer (`preview`) or drawing what the host sent (`draw`, the default).
+ * A typed host failure (ArtifactHostError) shows the host's own plain sentence, which never carries file content, and
+ * keeps its code and cause in diagnostics; anything else shows the generic line. */
 export function artifactFailure(receipt: ArtifactReceipt, cause: unknown, surface: ArtifactSurfaceKind = 'chat', stage: OutageStage = 'draw'): string {
-  const code = cause instanceof Error ? cause.message || cause.name || 'render_error' : typeof cause === 'string' ? cause : 'render_error';
+  const host = hostFailure(cause);
+  const code = host ? host.code : cause instanceof Error ? cause.message || cause.name || 'render_error' : typeof cause === 'string' ? cause : 'render_error';
   // An error that carries a `detail` (the mermaid script failing to load) keeps the underlying reason in the line.
-  const reason = cause instanceof Error ? (cause as { detail?: unknown }).detail : undefined;
+  const reason = host ? host.cause_text || undefined : cause instanceof Error ? (cause as { detail?: unknown }).detail : undefined;
   reportRenderFailure(code, UI_SURFACE[surface], { ...identity(receipt), surface, ...(typeof reason === 'string' ? { detail: reason.slice(0, 200) } : {}) }, stage);
+  if (host && host.message) return /download/i.test(host.message) ? host.message : `${host.message} You can still download the file.`;
   return 'This preview could not be shown. You can still download the file.';
+}
+
+/** The host's typed failure (bridgeArtifactClient's ArtifactHostError), read by shape so this module needs no import of the client. */
+function hostFailure(cause: unknown): { code: string; message: string; cause_text: string } | undefined {
+  if (!(cause instanceof Error) || cause.name !== 'ArtifactHostError') return undefined;
+  const { code, cause_text } = cause as Error & { code?: unknown; cause_text?: unknown };
+  if (typeof code !== 'string' || code === '') return undefined;
+  return { code, message: cause.message !== code ? cause.message : '', cause_text: typeof cause_text === 'string' ? cause_text : '' };
 }
 
 /** The host answered a preview request: ends the open preview-request outages, and nothing else (an image that failed to load stays failed). */
