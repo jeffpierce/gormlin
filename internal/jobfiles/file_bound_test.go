@@ -31,8 +31,22 @@ func lowerFileBound(t *testing.T) {
 	t.Cleanup(filestore.SetFileBoundForTest(boundTestLimit))
 }
 
-// fullStamp formats with all nine fraction digits, the widest a write's time.Now stamp can be. A write that stamps
-// a shorter one makes a file a few bytes smaller than aimed; the tests that go through such a write retry.
+// fullStamp formats with all nine fraction digits, the widest a write's time.Now stamp can be. A write's own stamp
+// is often shorter (RFC3339Nano drops trailing zeros, and Windows clocks tick in 100 ns, so their stamps never have
+// more than seven digits), which makes the file a few bytes smaller than aimed. The tests that go through such a
+// write learn the shortfall from each attempt and aim again with a new job id (see aim).
+// aim tracks how many bytes to add to a target so a write that stamps its own time lands on it.
+type aim struct{ extra int }
+
+// next is the size to build the fixture at for a file of want bytes.
+func (a *aim) next(want int) int { return want + a.extra }
+
+// learn records a write that produced got bytes when want was aimed at; it reports whether got hit want.
+func (a *aim) learn(want, got int) bool {
+	a.extra += want - got
+	return got == want
+}
+
 var fullStamp = time.Date(2026, 12, 8, 5, 0, 0, 123456789, time.UTC)
 
 // padFor returns the pad that makes the indented JSON of build(pad) exactly want bytes.
@@ -161,11 +175,15 @@ func TestEnvelopeWriteNeverLeavesAFileItsReadersRefuse(t *testing.T) {
 				t.Fatal(err)
 			}
 			s := New(files, nil)
+			var a aim
 			for attempt := 0; attempt < 100; attempt++ {
 				id := fmt.Sprintf("bound-%d", attempt)
-				err := s.Write(envelopeAt(t, id, tc.json))
+				err := s.Write(envelopeAt(t, id, a.next(tc.json)))
 				if size, refused := sizeRefusal(t, err); refused {
-					if size != int64(oldMaximum)+1 || tc.json != oldMaximum {
+					if !a.learn(tc.json+1, int(size)) {
+						continue // the write's stamp was longer than the last one; aim again
+					}
+					if tc.json != oldMaximum {
 						t.Fatalf("refused a %d-byte file at a %d-byte bound", size, boundTestLimit)
 					}
 					if _, err := s.Read(id); !errors.Is(err, os.ErrNotExist) {
@@ -178,13 +196,13 @@ func TestEnvelopeWriteNeverLeavesAFileItsReadersRefuse(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if onDisk(t, files, EnvelopePath("command", id, false)) != int64(tc.json)+1 {
-					continue // the write's stamp had fewer than nine fraction digits; aim again
+				if !a.learn(tc.json+1, int(onDisk(t, files, EnvelopePath("command", id, false)))) {
+					continue // the write's stamp was shorter or longer than aimed; aim again
 				}
 				readEnvelopeEveryWay(t, s, files, id)
 				return
 			}
-			t.Fatal("no attempt stamped a nine-digit UpdatedAt")
+			t.Fatal("no attempt wrote a file of the aimed size")
 		})
 	}
 }
@@ -205,12 +223,16 @@ func TestControlReservationNeverWritesAFileItsReadersRefuse(t *testing.T) {
 				t.Fatal(err)
 			}
 			s := New(files, nil)
+			var a aim
 			for attempt := 0; attempt < 100; attempt++ {
 				id := fmt.Sprintf("control-%d", attempt)
-				before, after := paddedControlFixture(t, s, id, tc.json)
+				before, after := paddedControlFixture(t, s, id, a.next(tc.json))
 				token, err := s.TryReserveControlWrite(ctx, before, after)
 				if size, refused := sizeRefusal(t, err); refused {
-					if size != int64(oldMaximum)+1 || tc.json != oldMaximum {
+					if !a.learn(tc.json+1, int(size)) {
+						continue // the reservation's stamp was longer than the last one; aim again
+					}
+					if tc.json != oldMaximum {
 						t.Fatalf("refused a %d-byte file at a %d-byte bound", size, boundTestLimit)
 					}
 					if kept, err := s.Read(id); err != nil || string(kept.Body) != string(before.Body) {
@@ -223,9 +245,9 @@ func TestControlReservationNeverWritesAFileItsReadersRefuse(t *testing.T) {
 					t.Fatal(err)
 				}
 				frozen, _ := json.MarshalIndent(token.next, "", "  ")
-				if len(frozen) != tc.json {
+				if !a.learn(tc.json, len(frozen)) {
 					token.Close()
-					continue // the reservation's stamp had fewer than nine fraction digits; aim again
+					continue // the reservation's stamp was shorter or longer than aimed; aim again
 				}
 				var notify func()
 				err = token.WriteDeferred(&notify)
@@ -239,13 +261,14 @@ func TestControlReservationNeverWritesAFileItsReadersRefuse(t *testing.T) {
 				readEnvelopeEveryWay(t, s, files, id)
 				return
 			}
-			t.Fatal("no attempt stamped a nine-digit UpdatedAt")
+			t.Fatal("no attempt reserved an envelope of the aimed size")
 		})
 	}
 }
 
 // paddedControlFixture writes a control job and returns it with its next control transition, both carrying the
 // same pad field so the next envelope, stamped with a nine-digit UpdatedAt, is want bytes of JSON.
+// A reservation stamps its own UpdatedAt, often shorter; see aim.
 func paddedControlFixture(t *testing.T, s *Store, id string, want int) (Job, Job) {
 	t.Helper()
 	at := fullStamp
@@ -424,19 +447,28 @@ func TestControlQuotaChargesTheBodyAsOnMain(t *testing.T) {
 	const body = 2048
 	ctx := context.Background()
 	s := newFinalizationStore(t)
-	before, after := paddedControlFixture(t, s, "quota", body)
+	var a aim
 	for attempt := 0; attempt < 100; attempt++ {
+		before, after := paddedControlFixture(t, s, fmt.Sprintf("quota-%d", attempt), a.next(body))
 		s.controlMu.Lock()
 		s.controlBytes = maxControlReservationBytes - body
 		s.controlMu.Unlock()
 		token, err := s.TryReserveControlWrite(ctx, before, after)
+		if errors.Is(err, ErrControlReserveCapacity) && a.extra > 0 {
+			// Padded for a shortfall this reservation's longer stamp didn't have, so its envelope is over body and
+			// the credits rightly refuse it. Unpadded (the first attempt), the envelope is at most body bytes, so
+			// a refusal there fails below: that is the quota charging more than the body. A refusal doesn't say
+			// the envelope's size, so step the padding back one byte toward the common stamp.
+			a.extra--
+			continue
+		}
 		if err != nil {
 			t.Fatalf("%d-byte control with %d credits left: %v", body, body, err)
 		}
 		frozen, _ := json.MarshalIndent(token.next, "", "  ")
-		if len(frozen) != body {
+		if !a.learn(body, len(frozen)) {
 			token.Close()
-			continue // the reservation's stamp had fewer than nine fraction digits; aim again
+			continue // the reservation's stamp was shorter than aimed; aim again
 		}
 		s.controlMu.Lock()
 		count, held := s.controlCount, s.controlBytes
@@ -453,5 +485,5 @@ func TestControlQuotaChargesTheBodyAsOnMain(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("no attempt stamped a nine-digit UpdatedAt")
+	t.Fatal("no attempt reserved an envelope of the aimed size")
 }
