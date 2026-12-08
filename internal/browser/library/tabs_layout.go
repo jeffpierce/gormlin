@@ -62,8 +62,13 @@ func (p *tabPersister) loadSaved() (savedSession, error) {
 		return savedSession{}, fmt.Errorf("read saved browser tabs: %w", err)
 	}
 	saved := sessionFromLayout(l)
+	open, openDropped := GuardOpenTabs(saved.tabs, saved.activeID)
+	saved.tabs = open
 	kept, dropped := GuardClosedTabs(saved.closed)
-	LogStartupGuardDrops(slog.Default(), 0, len(dropped))
+	LogStartupGuardDrops(slog.Default(), len(openDropped), len(dropped))
+	for _, tab := range openDropped {
+		LogOpenTabNotSaved(slog.Default(), OpenTabNotSavedAtLoad, tab)
+	}
 	for _, tab := range dropped {
 		LogClosedTabEvicted(slog.Default(), ClosedTabEvictedAtLoad, tab)
 	}

@@ -97,3 +97,65 @@ func TestClosedTabFieldsOmittedWhenUnknown(t *testing.T) {
 		t.Fatalf("got  %s\nwant %s", raw, want)
 	}
 }
+
+// The open-tab list is no longer refused at 200: a 201-tab strip saves and
+// reads back.
+func TestOpenTabsPastOldBoundWriteAndRead(t *testing.T) {
+	f, err := Open(filepath.Join(t.TempDir(), "window-layout.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tabs := make([]Tab, 201)
+	for i := range tabs {
+		tabs[i] = Tab{ID: fmt.Sprintf("o%d", i), URL: "https://o.example/"}
+	}
+	if err := f.Update(func(l *Layout) { l.Tabs = tabs }); err != nil {
+		t.Fatalf("write of 201 open tabs: %v", err)
+	}
+	got, _, err := f.Read()
+	if err != nil || len(got.Tabs) != 201 {
+		t.Fatalf("read back %d open tabs: %v", len(got.Tabs), err)
+	}
+}
+
+// The open-tab runaway guard refuses a write past it (the browser names each
+// tab it leaves out first) but never fails a read: a file already past it
+// keeps its geometry and closed tabs.
+func TestOpenTabGuardRefusesWriteNotRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "window-layout.json")
+	f, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	over := make([]Tab, MaxOpenTabs+1)
+	for i := range over {
+		over[i] = Tab{ID: fmt.Sprintf("o%d", i), URL: "https://o.example/"}
+	}
+	if err := f.Update(func(l *Layout) { l.Tabs = over }); err == nil || !strings.Contains(err.Error(), "runaway guard") {
+		t.Fatalf("write past the guard: %v", err)
+	}
+	raw, err := json.Marshal(Layout{Version: Version, Width: 900, Height: 700, Tabs: over,
+		ClosedTabs: []ClosedTab{{Tab: Tab{ID: "c0", URL: "https://c.example/"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := f.Read()
+	if err != nil || !found || got.Width != 900 || len(got.Tabs) != MaxOpenTabs+1 || len(got.ClosedTabs) != 1 {
+		t.Fatalf("read past the guard: found=%t err=%v width=%d tabs=%d closed=%d", found, err, got.Width, len(got.Tabs), len(got.ClosedTabs))
+	}
+	// Dot's recovery case: a geometry-only write while the browser's repair
+	// save is still queued keeps the on-disk lists and is not refused.
+	if err := f.Update(func(l *Layout) { l.X, l.Y, l.Maximized = 40, 60, true }); err != nil {
+		t.Fatalf("geometry write while the open list is past the guard: %v", err)
+	}
+	got, _, err = f.Read()
+	if err != nil || got.X != 40 || !got.Maximized || len(got.Tabs) != MaxOpenTabs+1 || len(got.ClosedTabs) != 1 {
+		t.Fatalf("after geometry write: err=%v x=%d tabs=%d closed=%d", err, got.X, len(got.Tabs), len(got.ClosedTabs))
+	}
+	if err := f.Update(func(l *Layout) { l.Tabs = append([]Tab(nil), l.Tabs...) }); err == nil {
+		t.Fatal("a writer that sets the open list past the guard must be refused")
+	}
+}

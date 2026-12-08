@@ -69,7 +69,7 @@ func LogStartupGuardDrops(log *slog.Logger, openDropped, closedDropped int) {
 	}
 	log.Error("browser saved session loaded past runaway guard", "module", string(seam.ModuleBrowser), "receipt", true,
 		"where", ClosedTabEvictedAtLoad, "open_tabs_not_restored", openDropped, "closed_tabs_not_restored", closedDropped,
-		"closed_guard", MaxClosedTabs, "effect", "saved_tabs_not_restored")
+		"open_guard", MaxOpenTabs, "closed_guard", MaxClosedTabs, "effect", "saved_tabs_not_restored")
 }
 
 func closedToLayout(closed []seam.BrowserTab) []layoutfile.ClosedTab {

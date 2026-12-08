@@ -52,11 +52,17 @@ const (
 // memory (and the running browser); only the file omits it.
 type sessionOmission struct {
 	list       string
+	cause      string                      // omittedBySize, or omittedByCount for the open runaway guard
 	tab        seam.BrowserTab             // open and closed lists
 	answer     seam.BrowserAnswerReference // answers
 	closeID    string                      // closed_answers
 	entryBytes int
 }
+
+const (
+	omittedBySize  = ""
+	omittedByCount = "runaway_guard"
+)
 
 // key identifies the omission across saves. An open tab is one strip entry
 // per ID. Closed entries may share an ID (a retained final tab closes more
@@ -66,7 +72,9 @@ type sessionOmission struct {
 func (o sessionOmission) key() string {
 	switch o.list {
 	case SessionListOpen:
-		return "o\x00" + o.tab.ID
+		// The cause is part of the key: a tab that moves from the count guard
+		// to the size guard is named again, with its new cause.
+		return "o\x00" + o.cause + "\x00" + o.tab.ID
 	case SessionListAnswers:
 		return "a\x00" + o.answer.ID
 	case SessionListClosedAnswers:

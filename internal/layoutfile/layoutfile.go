@@ -19,8 +19,13 @@ import (
 
 const (
 	Version = 1
-	// MaxTabs bounds the saved open-tab list; a write or read over it is an error.
-	MaxTabs = 200
+	// MaxOpenTabs is a runaway guard on the saved open-tab list, not a limit on
+	// how many tabs can be open: ordinary use never reaches it. A tab past it
+	// stays open in the running browser; the library leaves it out of the saved
+	// list and names it in a WARN receipt (internal/browser/library.GuardOpenTabs).
+	// A write over it is an error, so nothing here drops a tab silently; a read
+	// over it still loads, and the library trims it with the same receipt.
+	MaxOpenTabs = 10000
 	// MaxClosedTabs is a runaway guard on the recently closed list, not a
 	// retention policy: ordinary use never reaches it. The browser trims to it
 	// where the list grows and names every entry it drops in a WARN receipt
@@ -158,19 +163,20 @@ func (f *File) Update(fn func(*Layout)) error {
 }
 
 // validate checks a layout; onDisk is the file an Update started from, nil for
-// a read. The closed-tab runaway guard is enforced on write only: a file
-// already over it still loads, so its open tabs and geometry are not lost to
-// it, and the library trims the closed list with a receipt. A write that leaves
-// the list as it was on disk (a geometry-only update while the browser's
-// repair save of that list is still queued) keeps it as it is: the guard is on
-// writers that set the list, and refusing here would only fail the geometry.
+// a read. Both runaway guards are enforced on write only: a file already over
+// one still loads, so its geometry and the other list are not lost to it, and
+// the library trims the over-guard list with a receipt per entry. No count
+// fails a read. A write that leaves a list as it was on disk (a geometry-only
+// update while the browser's repair save of that list is still queued) keeps
+// it as it is: the guards are on writers that set the list, and refusing here
+// would only fail the geometry.
 func (l Layout) validate(onDisk *Layout) error {
 	write := onDisk != nil
 	if l.Version != Version {
 		return fmt.Errorf("unsupported layout version %d", l.Version)
 	}
-	if len(l.Tabs) > MaxTabs {
-		return fmt.Errorf("%d saved tabs is over the %d-tab bound", len(l.Tabs), MaxTabs)
+	if write && len(l.Tabs) > MaxOpenTabs && !sameList(l.Tabs, onDisk.Tabs) {
+		return fmt.Errorf("%d open tabs is over the %d-entry runaway guard; the browser names each tab it leaves out before a write", len(l.Tabs), MaxOpenTabs)
 	}
 	if write && len(l.ClosedTabs) > MaxClosedTabs && !sameList(l.ClosedTabs, onDisk.ClosedTabs) {
 		return fmt.Errorf("%d closed tabs is over the %d-entry runaway guard; the browser trims and names entries before a write", len(l.ClosedTabs), MaxClosedTabs)

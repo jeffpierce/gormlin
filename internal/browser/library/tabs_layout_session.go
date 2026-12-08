@@ -38,9 +38,10 @@ func tabsFromLayout(in []layoutfile.Tab) []seam.BrowserTab {
 }
 
 // sessionToLayout builds the saved image. closed is already within the
-// runaway count guard (QueueSession and load apply it with receipts). The size
-// guard (guardSessionBytes) is applied here, to the image only: what it leaves
-// out stays in Store memory and is returned, for the caller to name.
+// closed runaway guard (QueueSession and load apply it with receipts). The
+// open runaway guard (GuardOpenTabs) and then the size guard
+// (guardSessionBytes) are applied here, to the image only: what they leave out
+// stays in Store memory and is returned, for the caller to name.
 func sessionToLayout(tabs []seam.BrowserTab, activeID string, closed []seam.BrowserTab,
 	answers []seam.BrowserAnswerReference, closes map[string]struct{}) (layoutfile.Layout, []sessionOmission) {
 	closeIDs := make([]string, 0, len(closes))
@@ -48,7 +49,13 @@ func sessionToLayout(tabs []seam.BrowserTab, activeID string, closed []seam.Brow
 		closeIDs = append(closeIDs, id)
 	}
 	sort.Strings(closeIDs)
-	parts, omitted := guardSessionBytes(sessionParts{open: tabs, activeID: activeID, closed: closed, answers: answers, closes: closeIDs})
+	tabs, countDropped := GuardOpenTabs(tabs, activeID)
+	var omitted []sessionOmission
+	for _, t := range countDropped {
+		omitted = append(omitted, sessionOmission{list: SessionListOpen, cause: omittedByCount, tab: t})
+	}
+	parts, sized := guardSessionBytes(sessionParts{open: tabs, activeID: activeID, closed: closed, answers: answers, closes: closeIDs})
+	omitted = append(omitted, sized...)
 	l := layoutfile.Layout{ActiveTabID: parts.activeID, Tabs: tabsToLayout(parts.open), ClosedTabs: closedToLayout(parts.closed)}
 	for _, a := range parts.answers {
 		l.Answers = append(l.Answers, layoutfile.Answer{ID: a.ID, TabID: a.TabID, ConversationID: a.ConversationID,
@@ -79,8 +86,10 @@ func (m *memory) sessionImageLocked() (layoutfile.Layout, []sessionOmission) {
 
 func logSessionOmissions(omitted []sessionOmission) {
 	for _, o := range omitted {
-		switch o.list {
-		case SessionListAnswers, SessionListClosedAnswers:
+		switch {
+		case o.cause == omittedByCount:
+			LogOpenTabNotSaved(slog.Default(), OpenTabNotSavedAtQueue, o.tab)
+		case o.list == SessionListAnswers || o.list == SessionListClosedAnswers:
 			LogSessionAnswerNotSaved(slog.Default(), o)
 		default:
 			LogSessionTabNotSaved(slog.Default(), o.list, o.tab, o.entryBytes)
