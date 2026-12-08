@@ -100,15 +100,15 @@ func TestCorruptedPendingSummaryParkCompactsAgainAndCompletes(t *testing.T) {
 	if err := f.a.RestorePolicyPark(context.Background(), job.op.operationID, "park", f.sink); err != nil {
 		t.Fatalf("the park did not restore (the host would log policypark.recovery_pending): %v", err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, _, results, _ := f.sink.snapshot(); len(results) != 0 {
-			break
+	// The operation has ended once the authority says so; its result reaches
+	// the sink earlier, while the turn's end line may still be being written.
+	select {
+	case op := <-f.terminal:
+		if op != job.op.operationID {
+			t.Fatalf("operation %s ended, want the restored %s", op, job.op.operationID)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the restored turn did not finish\n%s", f.logs.String())
-		}
-		time.Sleep(10 * time.Millisecond)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the restored turn did not finish")
 	}
 	summaries, turns, parked := 0, 0, 0
 	for _, req := range f.requests {
