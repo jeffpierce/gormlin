@@ -61,29 +61,5 @@ func ReadOperatorFacts(ctx context.Context, conversationID, name string, limit i
 }
 
 func (f *TranscriptFiles) factLines(ctx context.Context, conversationID, name string, limit int) ([]json.RawMessage, bool, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, false, err
-	}
-	defer f.lockConv(conversationID, "fact_lines")()
-	state, _, _, err := f.state(conversationID)
-	if err != nil {
-		return nil, false, err
-	}
-	var out []json.RawMessage
-	more := false
-	for i := len(state.ordered) - 1; i >= 0; i-- {
-		line := state.ordered[i]
-		if line.Kind != factKinds || line.Fact != name {
-			continue
-		}
-		if len(out) == limit {
-			more = true
-			break
-		}
-		out = append(out, append(json.RawMessage(nil), line.Value...))
-	}
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
-	}
-	return out, more, nil
+	return readIndexedFactValues(ctx, f, conversationID, name, "fact_lines", limit, true)
 }

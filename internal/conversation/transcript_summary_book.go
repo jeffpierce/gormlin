@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -47,140 +45,33 @@ func summaryBookFor(root string) *summaryBook {
 
 func (f *TranscriptFiles) book() *summaryBook { return summaryBookFor(f.root) }
 
-// summaryOf returns the summary of the transcript as info describes it: the
-// one held in memory, else the saved one, else one made from the transcript
-// and saved. Two askers of one transcript share one read; the asker waits.
-func (f *TranscriptFiles) summaryOf(ctx context.Context, id string, info os.FileInfo) (*transcriptSummary, error) {
-	b := f.book()
-	for {
-		b.mu.Lock()
-		held := b.entries[id]
-		if held.describes(info) {
-			b.mu.Unlock()
-			return held, nil
+// summaryOf adapts the sidecar folds to the existing startup consumers.
+func (f *TranscriptFiles) summaryOf(ctx context.Context, id string, _ os.FileInfo) (*transcriptSummary, error) {
+	var sum *transcriptSummary
+	err := withIndexedFactRead(ctx, f, id, "boot_summary", "", 0, transcriptIndexTolerant, func(r *indexedFactRead) error {
+		var catalog transcriptIndexCatalog
+		if err := r.readCatalog(ctx, &catalog); err != nil {
+			return err
 		}
-		if wait := b.building[id]; wait != nil {
-			b.mu.Unlock()
-			select {
-			case <-wait:
-				continue
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
+		fold, _, err := r.summaryFold(ctx)
+		if err != nil {
+			return err
 		}
-		done := make(chan struct{})
-		b.building[id] = done
-		gen := b.gen[id]
-		b.mu.Unlock()
-		sum, rebuilt, err := f.loadOrBuildSummary(ctx, id, held)
-		b.mu.Lock()
-		delete(b.building, id)
-		close(done)
-		if err == nil && b.gen[id] == gen {
-			b.entries[id] = sum
-		} else if err == nil && b.entries[id] != nil {
-			sum = b.entries[id] // this process appended meanwhile; its entry is newer
+		sum = fold.summary(id, catalog, r.TotalEntries)
+		// Preserve the old rollover consumer's result shape until it moves
+		// to the named posting directly.
+		if len(fold.Rollovers) > 0 {
+			sum.Rollovers, _, err = r.factValues(ctx, factRollover, 0, false)
 		}
-		b.mu.Unlock()
-		if rebuilt {
-			f.saveSummary(id)
-		}
-		return sum, err
-	}
-}
-
-// loadOrBuildSummary reads the transcript's state now, then uses held or the
-// saved summary when one describes it, or makes one from the transcript.
-func (f *TranscriptFiles) loadOrBuildSummary(ctx context.Context, id string, held *transcriptSummary) (*transcriptSummary, bool, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, false, err
-	}
-	path, _, err := f.path(id)
-	if err != nil {
-		return nil, false, err
-	}
-	info, err := statTranscript(path)
-	if err != nil {
-		return nil, false, err
-	}
-	if held.describes(info) {
-		return held, false, nil // the folder listing was older than the entry
-	}
-	b := f.book()
-	file, err := f.summaryPath(id)
-	if err != nil {
-		return nil, false, err
-	}
-	saved, missing, readErr := readSummaryFile(file)
-	reason, cause := "summary_changed", ""
-	switch {
-	case missing:
-		reason = "summary_missing"
-	case readErr != nil:
-		reason, cause = "summary_unreadable", readErr.Error()
-	case saved.describes(info):
-		b.mu.Lock()
-		b.stats.reused++
-		b.mu.Unlock()
-		return saved, false, nil
-	}
-	started := time.Now()
-	sum, err := f.buildSummary(id, path)
-	if err != nil {
-		return nil, false, err
-	}
-	b.mu.Lock()
-	b.stats.rebuilt[reason]++
-	b.stats.parsed[reason]++
-	b.dirty[id] = true
-	b.mu.Unlock()
-	level := slog.LevelDebug
-	if reason == "summary_unreadable" {
-		level = slog.LevelInfo
-	}
-	slog.Default().Log(ctx, level, "conversation transcript summary rebuilt", "module", string(seam.ModuleConversation),
-		"conversation_id", id, "reason", reason, "cause", cause, "transcript_bytes", sum.Size, "lines", sum.Lines,
-		"transcript_unreadable", sum.Unreadable != "", "elapsed_ms", time.Since(started).Milliseconds())
-	return sum, true, nil
-}
-
-// buildSummary parses the transcript and summarizes it. A transcript that
-// changes while it is read is read again, so the summary names the size and
-// time of exactly the lines it holds. One that cannot be parsed gets a
-// summary naming why.
-func (f *TranscriptFiles) buildSummary(id, path string) (*transcriptSummary, error) {
-	_, transcriptID, err := f.path(id)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	for {
-		before, err := statTranscript(path)
-		if err != nil {
-			return nil, err
-		}
-		state, parseErr := readTranscriptFile(path, id, transcriptID, false)
-		after, err := statTranscript(path)
-		if err != nil {
-			return nil, err
-		}
-		if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
-			slog.Default().Debug("conversation transcript changed while its summary was made; it is read again", "module", string(seam.ModuleConversation),
-				"conversation_id", id, "bytes_before", before.Size(), "bytes_after", after.Size())
-			continue
-		}
-		var ioErr *fs.PathError
-		if errors.As(parseErr, &ioErr) {
-			return nil, parseErr // the file could not be read now; nothing is saved about it
-		}
-		sum := &transcriptSummary{Version: transcriptSummaryVersion}
-		if parseErr != nil {
-			sum.Unreadable = parseErr.Error()
-		} else {
-			sum = summarizeState(id, state)
-		}
-		sum.Size, sum.ModTime = after.Size(), after.ModTime().UnixNano()
-		return sum, nil
+	if sum == nil {
+		return nil, os.ErrNotExist
 	}
+	return sum, nil
 }
 
 // saveSummary writes the newest summary this process holds for id when it is
@@ -287,4 +178,29 @@ func dropTranscriptSummary(root, id string) {
 				"conversation_id", id, "cause", fmt.Sprint(err))
 		}
 	}
+}
+
+func (r *indexedFactRead) summaryFold(ctx context.Context) (*transcriptIndexSummaryFold, transcriptIndexSummaryRoot, error) {
+	var root transcriptIndexSummaryRoot
+	if err := r.section(ctx, transcriptIndexSummarySection, "", &root); err != nil {
+		return nil, root, err
+	}
+	if root.Checkpoint < 0 || root.Through < root.Checkpoint || root.Through > r.TotalEntries {
+		return nil, root, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("invalid boot summary delta range")}
+	}
+	fold := newTranscriptIndexSummaryFold()
+	if err := r.section(ctx, transcriptIndexSummarySection, "fold", fold); err != nil {
+		return nil, root, err
+	}
+	for i := root.Checkpoint; i < root.Through; i++ {
+		var delta transcriptIndexSummaryDelta
+		if err := r.section(ctx, transcriptIndexSummarySection, indexedSummaryDeltaKey(i+1), &delta); err != nil {
+			return nil, root, err
+		}
+		if delta.Ordinal <= fold.Ordinal || delta.Ordinal > r.TotalEntries {
+			return nil, root, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("invalid boot summary delta ordinal")}
+		}
+		fold.apply(delta)
+	}
+	return fold, root, nil
 }

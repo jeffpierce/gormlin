@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -102,33 +101,19 @@ func listTranscriptEntries(dir string, entries []os.DirEntry) []listedTranscript
 	return out
 }
 
-// summaries returns the summary of every transcript in the folder, in the
-// folder's order. Summaries this process holds are used as they are; the
-// rest are read from their saved files or made from their transcripts, many
-// at once. A transcript removed meanwhile is left out.
+// summaries returns each qualified boot summary in folder order. A transcript
+// removed while qualifying its cut is omitted.
 func (f *TranscriptFiles) summaries(ctx context.Context) ([]summaryEntry, error) {
 	started := time.Now()
 	listed, err := f.listTranscripts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	b := f.book()
 	out := make([]summaryEntry, len(listed))
-	var misses []int
-	b.mu.Lock()
-	for i, t := range listed {
-		if held := b.entries[t.id]; held.describes(t.info) {
-			out[i] = summaryEntry{t.id, held}
-		} else {
-			misses = append(misses, i)
-		}
+	if err := f.fillSummaries(ctx, listed, out); err != nil {
+		return nil, err
 	}
-	b.mu.Unlock()
-	if len(misses) > 0 {
-		if err = f.fillSummaries(ctx, listed, misses, out); err != nil {
-			return nil, err
-		}
-	}
+	b := f.book()
 	b.mu.Lock()
 	b.stats.known = len(listed)
 	b.stats.took += time.Since(started)
@@ -142,18 +127,10 @@ func (f *TranscriptFiles) summaries(ctx context.Context) ([]summaryEntry, error)
 	return kept, nil
 }
 
-// fillSummaries gets the missing summaries with one worker per processor,
-// logging progress when summaries are being made from transcripts.
-func (f *TranscriptFiles) fillSummaries(ctx context.Context, listed []listedTranscript, misses []int, out []summaryEntry) error {
-	b := f.book()
-	started, rebuiltBefore := time.Now(), b.rebuiltTotal()
-	workers := runtime.GOMAXPROCS(0)
-	if workers > len(misses) {
-		workers = len(misses)
-	}
+func (f *TranscriptFiles) fillSummaries(ctx context.Context, listed []listedTranscript, out []summaryEntry) error {
+	workers := min(runtime.GOMAXPROCS(0), len(listed))
 	next := make(chan int)
 	var wg sync.WaitGroup
-	var done atomic.Int64
 	for w := 0; w < workers; w++ {
 		wg.Add(1)
 		go func() {
@@ -168,42 +145,42 @@ func (f *TranscriptFiles) fillSummaries(ctx context.Context, listed []listedTran
 				default:
 					out[i] = summaryEntry{t.id, &transcriptSummary{Version: transcriptSummaryVersion, Unreadable: err.Error()}}
 				}
-				f.noteSummaryProgress(int(done.Add(1)), len(misses), rebuiltBefore, started)
 			}
 		}()
 	}
-	for _, i := range misses {
-		if ctx.Err() != nil {
-			break
+send:
+	for i := range listed {
+		select {
+		case <-ctx.Done():
+			break send
+		case next <- i:
 		}
-		next <- i
 	}
 	close(next)
 	wg.Wait()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if rebuilt := b.rebuiltTotal() - rebuiltBefore; rebuilt > 0 {
-		var r summaryReport
-		r.add(b)
-		slog.Default().Info("conversation transcript summaries rebuilt", "module", string(seam.ModuleConversation), "receipt", true,
-			"transcripts", len(listed), "rebuilt", rebuilt, "rebuilt_by", countText(r.rebuiltBy), "workers", workers,
-			"elapsed_ms", time.Since(started).Milliseconds())
-	}
-	return nil
+	return ctx.Err()
 }
 
-// noteSummaryProgress logs each tenth of a batch in which summaries are
-// being made from transcripts (a first start, or many changed files).
-func (f *TranscriptFiles) noteSummaryProgress(done, of, rebuiltBefore int, started time.Time) {
-	step := of / 10
-	if step == 0 || done%step != 0 || done == of {
-		return
+// catalogSummaries is the catalog-only batch for the list route. It keeps
+// summaryEntry's error behavior while opening no boot fold or fact bodies.
+func (f *TranscriptFiles) catalogSummaries(ctx context.Context) ([]summaryEntry, error) {
+	listed, err := f.listTranscripts(ctx)
+	if err != nil {
+		return nil, err
 	}
-	rebuilt := f.book().rebuiltTotal() - rebuiltBefore
-	if rebuilt == 0 {
-		return
+	out := make([]summaryEntry, 0, len(listed))
+	for _, row := range listed {
+		facts, err := f.conversationFacts(ctx, seam.OpaqueID(row.id), nil)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		sum := &transcriptSummary{Version: transcriptSummaryVersion}
+		if err != nil {
+			sum.FactsErr = factsErrorOf(err)
+		} else {
+			sum.Facts = &facts
+		}
+		out = append(out, summaryEntry{row.id, sum})
 	}
-	slog.Default().Info("conversation transcript summaries: building", "module", string(seam.ModuleConversation),
-		"done", done, "of", of, "rebuilt", rebuilt, "elapsed_ms", time.Since(started).Milliseconds())
+	return out, nil
 }
