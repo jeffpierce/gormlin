@@ -2,7 +2,7 @@ import type { HostClient } from '../bridge/client';
 import type { ReviewActionReceipt, ReviewFileDiff, ReviewProposal } from '../bridge/generated/review.gen';
 import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import { resolveReviewRequestedFile, reviewFileKey, reviewManifest, type ReviewManifestFile } from './reviewManifest';
-import { REVIEW_DIFF_FIRST_ROWS } from './reviewDiffWindow';
+import { REVIEW_DIFF_FIRST_ROWS, REVIEW_DIFF_STALE } from './reviewDiffWindow';
 
 export interface Detail {
   readonly view: string;
@@ -56,12 +56,16 @@ export async function readReviewDetail(client: HostClient, run: string, id: stri
     requestedFile: requestedFile === undefined ? undefined : { ...requestedFile, sequence } };
 }
 
-/** One later page of a file's diff, for the proposal revision already on screen. */
+/** One later page of a file's diff, pinned to the snapshot already on screen: the host refuses it as stale
+ * (ERR-REVIEW-DIFF-STALE) when the change now holds another snapshot. A status-only revision keeps the digest,
+ * so its pages still read. */
 export async function readReviewDiffRows(client: HostClient, proposal: ReviewProposal, file: ReviewManifestFile, offset: number, limit: number) {
-  const result = await client.reviewQuery({ action: 'file', proposal_id: proposal.proposal_id, path: file.path, offset, limit,
+  const result = await client.reviewQuery({ action: 'file', proposal_id: proposal.proposal_id, path: file.path, offset, limit, digest: proposal.digest,
     ...(file.location_id === undefined ? {} : { location_id: file.location_id }) });
-  if (!result.diff || !result.proposal || result.proposal.proposal_id !== proposal.proposal_id || result.proposal.digest !== proposal.digest)
-    throw new Error('The retained diff identity changed while reading; reload the change.');
+  if (!result.diff || !result.proposal || result.proposal.proposal_id !== proposal.proposal_id)
+    throw new Error('The retained diff was not returned.');
+  if (result.proposal.digest !== proposal.digest)
+    throw { code: REVIEW_DIFF_STALE, message: 'This change was updated after it was opened, so these lines are no longer current. Reload the change to read its diff.' };
   if ((result.diff.offset ?? 0) !== offset)
     throw new Error(`The host returned rows from ${result.diff.offset ?? 0}, not from ${offset}.`);
   return result.diff.lines;

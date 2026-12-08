@@ -149,7 +149,7 @@ export function ReviewPane({ model, embedded = false, projection, emptyState }: 
     {recovering && <ReviewRecoveryPanel key={`${proposal.proposal_id}:${proposal.revision}`} client={model.client} proposal={proposal} runId={proposal.run_id} journal={model.journal} onRefresh={model.refresh} />}
     <div className="reviewPane__scroll" ref={scroll} tabIndex={0} aria-label={embedded ? 'Diff of the selected file' : 'Continuous diff of all changed files'}>
       {shownFiles.map((file) => <ReviewDiffFile key={`${proposal.digest}:${reviewFileKey(file)}`} file={file} diff={diffs.get(reviewFileKey(file))} compact={embedded} index={manifest.indexOf(file)} total={manifest.length}
-        loadRows={(offset, limit) => readReviewDiffRows(model.client, proposal, file, offset, limit)}
+        loadRows={(offset, limit) => readReviewDiffRows(model.client, proposal, file, offset, limit)} onReload={model.refresh}
         elementRef={(element) => { if (element) files.current.set(reviewFileKey(file), element); else files.current.delete(reviewFileKey(file)); }} />)}
     </div>
   </section>;
