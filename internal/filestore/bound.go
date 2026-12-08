@@ -45,3 +45,30 @@ func (e *FileBoundError) Error() string {
 
 // Is makes errors.Is(err, ErrOverFileBound) true for every FileBoundError.
 func (e *FileBoundError) Is(target error) bool { return target == ErrOverFileBound }
+
+// JSONFileBytes is the size on disk of the file WriteJSON writes for body: the body and the newline that ends it.
+func JSONFileBytes(body []byte) int { return len(body) + len("\n") }
+
+// CheckJSONFile is the writer's half of the bound: it refuses body when the file WriteJSON would write for it is
+// over the bound, naming that file's real size. It returns that size. PrepareJSON calls it, and so does every
+// precheck that stands in for a WriteJSON (a job envelope's size, a control reservation), so a precheck can't pass
+// what the write refuses, and the write can't pass what a reader (CheckFileRead) refuses.
+func CheckJSONFile(name string, body []byte) (int, error) {
+	size, bound := JSONFileBytes(body), FileBound()
+	if size > bound {
+		return size, &FileBoundError{File: name, Bytes: int64(size), Bound: int64(bound)}
+	}
+	return size, nil
+}
+
+// ReadLimit is how much a whole-file reader reads at most: one byte past the bound, so CheckFileRead can tell a
+// file at the bound from one over it.
+func ReadLimit() int64 { return int64(FileBound()) + 1 }
+
+// CheckFileRead is the reader's half of the bound: n bytes read (through ReadLimit) are refused when over it.
+func CheckFileRead(name string, n int64) error {
+	if bound := FileBound(); n > int64(bound) {
+		return &FileBoundError{File: name, Bytes: n, Bound: int64(bound), Read: true}
+	}
+	return nil
+}

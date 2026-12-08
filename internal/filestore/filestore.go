@@ -116,8 +116,9 @@ func (s *Store) PrepareJSON(rel string, v any) (*PreparedJSON, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode %s: %w", rel, err)
 	}
-	if len(data) > FileBound() {
-		return nil, fmt.Errorf("%s would be %d bytes, over the %d-byte file bound", rel, len(data), FileBound())
+	size, err := CheckJSONFile(rel, data)
+	if err != nil {
+		return nil, err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create folder for %s: %w", rel, err)
@@ -137,7 +138,7 @@ func (s *Store) PrepareJSON(rel string, v any) (*PreparedJSON, error) {
 		_ = os.Remove(tmp.Name())
 		return nil, fmt.Errorf("write %s: %w", rel, err)
 	}
-	return &PreparedJSON{s: s, tmp: tmp.Name(), path: path, rel: rel, size: len(data) + 1}, nil
+	return &PreparedJSON{s: s, tmp: tmp.Name(), path: path, rel: rel, size: size}, nil
 }
 
 // Rel is the data-root-relative file this prepared JSON replaces.
@@ -190,12 +191,12 @@ func (s *Store) ReadJSON(rel string, v any) error {
 		return err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, int64(FileBound())+1))
+	data, err := io.ReadAll(io.LimitReader(file, ReadLimit()))
 	if err != nil {
 		return fmt.Errorf("read %s: %w", rel, err)
 	}
-	if len(data) > FileBound() {
-		return fmt.Errorf("%s is over the %d-byte file bound", rel, FileBound())
+	if err := CheckFileRead(rel, int64(len(data))); err != nil {
+		return err
 	}
 	if err := json.Unmarshal(data, v); err != nil {
 		return fmt.Errorf("decode %s: %w", rel, err)

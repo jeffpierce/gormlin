@@ -97,12 +97,12 @@ func readAndCloseSidecar(file io.ReadCloser, rel string) (data []byte, err error
 			}
 		}
 	}()
-	data, err = io.ReadAll(io.LimitReader(file, int64(filestore.FileBound())+1))
+	data, err = io.ReadAll(io.LimitReader(file, filestore.ReadLimit()))
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", rel, err)
 	}
-	if len(data) > filestore.FileBound() {
-		return nil, fmt.Errorf("%s is over the %d-byte file bound", rel, filestore.FileBound())
+	if err := filestore.CheckFileRead(rel, int64(len(data))); err != nil {
+		return nil, err
 	}
 	return data, nil
 }

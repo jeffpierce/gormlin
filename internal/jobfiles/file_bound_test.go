@@ -394,3 +394,24 @@ func TestDAGSummaryNeverWritesASnapshotItsLoaderRefuses(t *testing.T) {
 		})
 	}
 }
+
+// A replacement read-back (replace_reconcile.go) that finds the file over the bound keeps the real cause. It used
+// to report "replacement read is unavailable: <nil>", because the size refusal had no error of its own.
+func TestReplacementReadbackOverTheBoundKeepsItsCause(t *testing.T) {
+	s, files, original := replacementFixture(t)
+	lowerFileBound(t)
+	name, err := files.Path("jobs/child/child.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte(`"`+strings.Repeat("x", boundTestLimit)+`"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err := s.ConfirmActiveReplacement(context.Background(), original)
+	if confirmed || !errors.Is(err, filestore.ErrOverFileBound) || strings.Contains(err.Error(), "<nil>") {
+		t.Fatalf("over-bound read-back: confirmed=%v err=%v", confirmed, err)
+	}
+	if !strings.Contains(err.Error(), "jobs/child/child.json is over the 8192-byte file bound") {
+		t.Fatalf("read-back refusal does not name the file and the bound: %v", err)
+	}
+}

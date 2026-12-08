@@ -105,10 +105,14 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 	}
 	stage = "file_readback"
 	mark = time.Now()
-	data, err := io.ReadAll(io.LimitReader(file, int64(filestore.FileBound())+1))
+	data, err := io.ReadAll(io.LimitReader(file, filestore.ReadLimit()))
 	readback = time.Since(mark)
-	if err != nil || len(data) > filestore.FileBound() {
-		return false, fmt.Errorf("job %s replacement read is unavailable: %v", attempted.ID, err)
+	if err == nil {
+		// Over the bound used to land here with a nil err, so the cause read "<nil>"; it now names the size refusal.
+		err = filestore.CheckFileRead(wantedHome+"/"+attempted.ID+".json", int64(len(data)))
+	}
+	if err != nil {
+		return false, fmt.Errorf("job %s replacement read is unavailable: %w", attempted.ID, err)
 	}
 	stage = "readback_decode"
 	mark = time.Now()
