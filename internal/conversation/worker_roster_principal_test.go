@@ -17,7 +17,12 @@ import (
 
 func rosterPrincipalFixture(t *testing.T, rows []seam.WorkProducerIdentity) (*Store, *homes.Homes) {
 	t.Helper()
-	root := t.TempDir()
+	return rosterPrincipalFixtureIn(t, t.TempDir(), rows)
+}
+
+// rosterPrincipalFixtureIn is rosterPrincipalFixture in a folder the caller made and removes.
+func rosterPrincipalFixtureIn(t *testing.T, root string, rows []seam.WorkProducerIdentity) (*Store, *homes.Homes) {
+	t.Helper()
 	h, err := homes.Open(root, nil)
 	if err != nil {
 		t.Fatal(err)
