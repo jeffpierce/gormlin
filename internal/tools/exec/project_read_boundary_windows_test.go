@@ -11,6 +11,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 func TestWindowsProjectExecRefusesWithoutReadBoundary(t *testing.T) {
@@ -46,14 +47,18 @@ func TestWindowsProjectExecRefusesWithoutReadBoundary(t *testing.T) {
 }
 
 func TestWindowsProjectExecDoesNotUseLegacyContainerRoute(t *testing.T) {
-	tool := New(Table{}, nil).WithContainerMode(&ContainerMode{
+	tool := NewWithRuntimeResolver(nil, nil, &sandbox.Confiner{}).WithContainerMode(&ContainerMode{
 		Select: func(context.Context, string) (seam.AgentSandbox, seam.EgressMode) {
-			t.Fatal("Project command reached container routing before the read policy was enforced")
-			return seam.AgentSandbox{}, ""
+			return seam.AgentSandbox{Mode: seam.SandboxContainer}, seam.EgressDefault
 		},
 	})
 	ctx := agentCtx(context.Background(), t.TempDir(), seam.PermissionTierProject)
-	_, err := tool.Prepare(ctx, Params{Command: "echo unreachable"})
+	execution := tools.ExecutionContextFrom(ctx)
+	execution.ReadProjectBoundary = func(context.Context, string, seam.OpaqueID) (*seam.ProjectReadBoundary, error) {
+		t.Fatal("container policy reached LPAC preparation")
+		return nil, nil
+	}
+	_, err := tool.Prepare(tools.WithExecutionContext(ctx, execution), Params{Command: "echo unreachable"})
 	var typed seam.TypedError
 	if !errors.As(err, &typed) || typed.Code != codeProjectReadBoundaryUnavailable {
 		t.Fatalf("expected typed Project refusal, got %v", err)

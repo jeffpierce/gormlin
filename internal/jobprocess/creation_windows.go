@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"unsafe"
 
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"golang.org/x/sys/windows"
 )
 
@@ -34,6 +35,9 @@ const (
 // replaced job; success transfers both PROCESS_INFORMATION handles.
 func createContainedProcess(ctx context.Context, prepared preparedSpec, token windows.Token, job *windows.Handle, pipes *processPipes) (windows.ProcessInformation, containment, error) {
 	alias := appExecutionAlias(prepared.app)
+	if prepared.lpac != nil && alias {
+		return windows.ProcessInformation{}, containment{}, seam.WindowsProjectReadUnavailable("App Execution Aliases cannot be launched under the LPAC boundary")
+	}
 	prepared.desktopPolicy = rootDesktopPolicy(alias)
 	pi, c, err := createContained(ctx, prepared, token, job, pipes, alias)
 	c.desktopPolicy = prepared.desktopPolicy
@@ -82,7 +86,10 @@ func createSuspendedProcess(ctx context.Context, prepared preparedSpec, token wi
 	var pi windows.ProcessInformation
 	count := uint32(2)
 	if withJobList {
-		count = 3
+		count++
+	}
+	if prepared.lpac != nil {
+		count += 2
 	}
 	attributes, err := windows.NewProcThreadAttributeList(count)
 	if err != nil {
@@ -101,6 +108,7 @@ func createSuspendedProcess(ctx context.Context, prepared preparedSpec, token wi
 		runtime.KeepAlive(handles)
 		runtime.KeepAlive(jobs)
 		runtime.KeepAlive(&policy)
+		runtime.KeepAlive(prepared.lpac)
 	}()
 	if err = attributes.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), uintptr(len(handles))*unsafe.Sizeof(job)); err != nil {
 		return pi, failure("stdio_handle_list", err)
@@ -121,6 +129,11 @@ func createSuspendedProcess(ctx context.Context, prepared preparedSpec, token wi
 	if err = attributes.Update(procThreadAttributeDesktopAppPolicy, unsafe.Pointer(&policy), unsafe.Sizeof(policy)); err != nil {
 		return pi, failure("desktop_app_policy", err)
 	}
+	if prepared.lpac != nil {
+		if err := prepared.lpac.apply(attributes); err != nil {
+			return pi, err
+		}
+	}
 	si := windows.StartupInfoEx{ProcThreadAttributeList: attributes.List()}
 	si.Cb = uint32(unsafe.Sizeof(si))
 	si.Flags = windows.STARTF_USESTDHANDLES | windows.STARTF_USESHOWWINDOW
@@ -132,6 +145,9 @@ func createSuspendedProcess(ctx context.Context, prepared preparedSpec, token wi
 		return pi, failure("before_creation", err)
 	}
 	flags := uint32(windows.CREATE_NO_WINDOW | windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_UNICODE_ENVIRONMENT | windows.CREATE_SUSPENDED)
+	if prepared.lpac != nil {
+		flags = flags&^windows.CREATE_NO_WINDOW | windows.DETACHED_PROCESS
+	}
 	if token != 0 {
 		err = windows.CreateProcessAsUser(token, prepared.app, prepared.command, nil, nil, true, flags, &prepared.env[0], prepared.dir, &si.StartupInfo, &pi)
 	} else {

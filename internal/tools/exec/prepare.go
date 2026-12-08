@@ -63,13 +63,15 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 	}
 
 	execution := tools.ExecutionContextFrom(ctx)
-	// The Windows host and container routes cannot enforce the Project read policy.
-	if runtime.GOOS == "windows" && execution.PermissionTier.Tier == seam.PermissionTierProject {
-		return Prepared{}, t.refuseWindowsProjectExec(ctx, execution)
+	windowsProject := runtime.GOOS == "windows" && execution.PermissionTier.Tier == seam.PermissionTierProject
+	if windowsProject {
+		if err := t.checkWindowsProjectRoute(ctx, execution); err != nil {
+			return Prepared{}, err
+		}
 	}
 
 	// Sandbox mode switch: a container agent never reaches the host runtime table.
-	if t.containers != nil {
+	if !windowsProject && t.containers != nil {
 		// The runtime CLI runs on the host with the credential-filtered environment.
 		hostEnv, _ := filterEnvironment(os.Environ())
 		if prepared, ok, err := t.prepareContainer(ctx, p, root, cwd, hostEnv); ok {
@@ -104,7 +106,13 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 
 	spec := seam.JobProcessSpec{Executable: executable, Args: args, Env: nil, Workdir: cwd}
 	var release func()
-	if full {
+	if windowsProject {
+		var err error
+		release, err = t.prepareWindowsProject(ctx, execution, root, runtimeID, &spec)
+		if err != nil {
+			return Prepared{}, err
+		}
+	} else if full {
 		scratch, err := procspawn.WorkerTempRoot()
 		if err != nil {
 			return Prepared{}, err

@@ -60,7 +60,7 @@ func dispatchToolContextOn(parent context.Context, a *Authority, job *dispatchJo
 		ConfigRevision: job.op.configRevision, PermissionTier: job.op.permissionTier, OperatorGrant: job.op.operatorGrant.Clone(), CheckOperatorGrant: a.checkOperatorGrant,
 		AcceptedOrigin: accepted, StandingAgentID: cmd.StandingAgentID, AcceptedAt: job.acceptedAt, OperationDone: ctx.Done(), EnterTool: a.enterTool(job.op), ParkForOperator: a.parkRunningTool(job.op), Sample: a.sampleForTool(job),
 		LatestHumanInput: latestHumanInput, Writer: writer, PersonalPalaceDatabase: personalDatabase,
-		ExplicitPersonalPalaceDatabase: explicitPersonalDatabase, WorkspaceRoot: job.op.workspaceRoot,
+		ExplicitPersonalPalaceDatabase: explicitPersonalDatabase, WorkspaceRoot: job.op.workspaceRoot, ReadProjectBoundary: a.readProjectBoundary,
 		GoalExecution: job.op.goalExecution, HumanSourceMessageID: goalHumanSource(job, latestHumanInput()),
 		GoalAuthority: a.goalCommands(), Admitted: job.admitted, ConversationTarget: seam.ConversationCoordinate{ConversationID: cmd.ConversationID,
 			StandingAgentID: cmd.StandingAgentID, HeadID: cmd.ConversationHeadID, Generation: cmd.ExpectedConversationGeneration}})
