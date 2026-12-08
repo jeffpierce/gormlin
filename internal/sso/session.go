@@ -171,6 +171,7 @@ func (a *Authority) endSession(gen uint64, end, cause string, removeSealed bool)
 	a.gen++
 	a.changed()
 	a.mu.Unlock()
+	a.sessionEnding(end) // before the vault: the browser hides first
 	removed := false
 	if removeSealed {
 		removed = a.unseal(end) == nil && a.cfg.Vault != nil
@@ -196,6 +197,7 @@ func (a *Authority) SignOut(_ context.Context, reason string) {
 	}
 	a.gen++
 	a.mu.Unlock()
+	a.sessionEnding(endCause(reason)) // before the vault: the browser hides first
 	removed := a.cfg.Vault != nil
 	if err := a.unseal(reason); err != nil {
 		removed = false
@@ -222,6 +224,7 @@ func (a *Authority) Start() {
 	if err != nil {
 		a.setCause("restore_failed: " + err.Error())
 		a.log.Log(context.Background(), refreshLevel(false), "sso.refresh.failed", "receipt", true, "effect", refreshEffect(false), "restore", true, "cause", "sealed_session_unreadable", "error", err.Error())
+		a.sessionEnding(EndSealedSessionUnreadable)
 		removed := a.unseal(EndSealedSessionUnreadable) == nil
 		// What the sealed sign-in opened in an earlier run (the secure cookie jar) ends with it.
 		a.sessionEnded(SessionEnd{Cause: EndSealedSessionUnreadable, SealedRemoved: removed})
@@ -230,6 +233,7 @@ func (a *Authority) Start() {
 	if policy, perr := a.Policy(); perr != nil || policy.issuer != sealed.Issuer || policy.clientID != sealed.ClientID {
 		a.setCause("restore_failed: config_changed")
 		a.log.Info("sso.refresh.failed", "receipt", true, "restore", true, "cause", "config_changed")
+		a.sessionEnding(EndConfigChanged)
 		removed := a.unseal(EndConfigChanged) == nil
 		a.sessionEnded(SessionEnd{Cause: EndConfigChanged, SealedRemoved: removed})
 		return
@@ -266,6 +270,7 @@ func (a *Authority) restore(gen uint64, sealed session, attempt int) {
 			"cause", causeOf(err), "duration_ms", a.now().Sub(started).Milliseconds())
 		if !retry && !isTransient(err) {
 			// The provider refused the sealed grant (revoked or expired): what it signed in is ended too.
+			a.sessionEnding(EndRestoreRefused)
 			removed := a.unseal(EndRestoreRefused) == nil
 			a.sessionEnded(SessionEnd{Cause: EndRestoreRefused, SealedRemoved: removed})
 		}

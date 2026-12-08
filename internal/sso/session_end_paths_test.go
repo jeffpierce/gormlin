@@ -134,3 +134,72 @@ func containsReceipt(logs, msg string) bool {
 	}
 	return false
 }
+
+// blockingVault holds Remove until released, so a test sees what happened before the storage work finished.
+type blockingVault struct {
+	memoryVault
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (v *blockingVault) Remove() error {
+	select {
+	case v.entered <- struct{}{}:
+	default:
+	}
+	<-v.release
+	return v.memoryVault.Remove()
+}
+
+// Dot's pass 2 (a): the browser hears that the signed-in state ended before any storage work, so it can take the
+// secure pages off screen at once. The sealed sign-in's removal (a disk and key-store wait) comes after.
+func TestTheEndingHookRunsBeforeTheVault(t *testing.T) {
+	for _, path := range []string{"operator", "provider_changed"} {
+		t.Run(path, func(t *testing.T) {
+			r := newFlowRig(t)
+			vault := &blockingVault{entered: make(chan struct{}, 1), release: make(chan struct{})}
+			r.sealed = vault
+			r.a = r.authority(t)
+			ending := make(chan string, 4)
+			r.a.SetSessionEndingHook(func(cause string) { ending <- cause })
+			ends := &endRecorder{}
+			r.a.SetSessionEndSink(ends.record)
+			close(vault.release) // the sign-in seals without waiting
+			r.signIn(t)
+			vault.release = make(chan struct{})
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				if path == "operator" {
+					r.a.SignOut(context.Background(), "operator")
+					return
+				}
+				settings := r.a.View("").Settings
+				settings.SSO.ClientID = "another-client"
+				if err := r.sec.Write(SectionName, settings); err != nil {
+					t.Error(err)
+				}
+				r.a.cfg.Store.Refresh()
+			}()
+			select {
+			case <-vault.entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the sealed sign-in was never removed")
+			}
+			select {
+			case cause := <-ending:
+				if cause == "" {
+					t.Fatal("the ending hook got no cause")
+				}
+			default:
+				t.Fatal("the vault was being written before the browser heard the sign-in ended")
+			}
+			if len(ends.list()) != 0 {
+				t.Fatal("the session-end sink ran before the vault work it reports on")
+			}
+			close(vault.release)
+			<-done
+			waitFor(t, func() bool { return len(ends.list()) == 1 })
+		})
+	}
+}

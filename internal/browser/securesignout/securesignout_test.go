@@ -28,7 +28,8 @@ type fakeBrowser struct {
 
 	holding, fenced, hiding bool
 	restoreFenced           bool // Finish(cleared=false): no later session restores the jar
-	retireErr, clearErr     error
+	hideErr, retireErr      error
+	clearErr                error
 	forced                  int
 	nextID                  int
 	steps                   []string
@@ -63,7 +64,7 @@ func (f *fakeBrowser) Begin(_ context.Context, _ string) (Session, bool) {
 		return Session{}, false
 	}
 	f.hiding = true
-	s := Session{Generation: f.generation}
+	s := Session{Generation: f.generation, HideErr: f.hideErr}
 	for i, t := range f.tabs {
 		if t.secure {
 			s.Slots = append(s.Slots, Slot{TabID: t.id, Index: i, Active: t.id == f.active})
@@ -353,6 +354,30 @@ func TestAFailedSignOutReceiptCarriesTypedCausesOnly(t *testing.T) {
 		}
 	}
 	if strings.Contains(line, "intranet.example.test") || strings.Contains(line, "https://") || strings.Contains(line, "still open") {
+		t.Fatalf("receipt carries raw error text: %q", line)
+	}
+}
+
+// Dot's (a): a secure window (a popup, say) the platform did not confirm off screen is a failed sign-out step. The
+// receipt is ERROR and names it by its typed cause, even though the profile then closed.
+func TestASecureWindowNotConfirmedHiddenIsOneErrorReceipt(t *testing.T) {
+	f := openSession()
+	f.hideErr = Fail("window_not_confirmed_hidden", fmt.Errorf("popup for %s still mapped", securePage))
+	log, buf := capture()
+	res := New(f, log).SignedOut(operator)
+	if !res.Retired() || !res.Broke() {
+		t.Fatalf("want retired and broke, got retired=%v broke=%v", res.Retired(), res.Broke())
+	}
+	line := buf.String()
+	if strings.Count(line, "\n") != 1 || !strings.Contains(line, "level=ERROR") {
+		t.Fatalf("want one ERROR receipt, got %q", line)
+	}
+	for _, want := range []string{"hide_cause=window_not_confirmed_hidden", "a_secure_window_not_confirmed_hidden", "retired=true"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("receipt %q lacks %s", line, want)
+		}
+	}
+	if strings.Contains(line, "intranet.example.test") || strings.Contains(line, "still mapped") {
 		t.Fatalf("receipt carries raw error text: %q", line)
 	}
 }

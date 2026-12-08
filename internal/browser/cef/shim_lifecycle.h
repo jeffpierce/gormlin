@@ -33,6 +33,10 @@ void shim_lifecycle_window_retire_handle(uintptr_t native_handle);
 void shim_lifecycle_window_destroy_failed(uint64_t token);
 int shim_lifecycle_window_state(uint64_t token,uintptr_t expected_handle);
 unsigned int shim_lifecycle_window_count(int exclude_shell);
+/* A sign-out's hide of one secure profile's windows (shim_lifecycle_window.c). */
+unsigned int shim_profile_hide(uint64_t generation,unsigned int* unconfirmed);
+/* Platform: takes one native window off screen; 1 once it is confirmed off screen. */
+int shim_window_native_hide(uintptr_t native_handle);
 uint64_t shim_lifecycle_browser_key(int handle);
 uint64_t shim_lifecycle_creation_key(int handle);
 void shim_lifecycle_capture_creation_begin(void);

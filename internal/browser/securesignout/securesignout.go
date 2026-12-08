@@ -45,13 +45,17 @@ type Session struct {
 	Slots      []Slot
 	// Missed: a secure session was still starting and did not settle in time, so this sign-out does not retire it.
 	Missed bool
+	// HideErr: a secure page or window (a popup or DevTools included) was not confirmed off screen.
+	HideErr error
 }
 
 // Browser is what sign-out needs from the secure browser. Every call may run on any goroutine.
 type Browser interface {
 	// Begin holds new secure sessions off, fences cookie saves, and takes every secure page off screen at once:
-	// each is hidden and none may be brought on screen again. It returns the live secure session, if any, with its
-	// tabs in strip order.
+	// each is hidden and none may be brought on screen again, and every native window of the secure profile,
+	// popups and DevTools included, is confirmed off screen. The browser may have done all of this already, at
+	// the moment the identity ended (before the authority's storage work); Begin then reports that hide. It
+	// returns the live secure session, if any, with its tabs in strip order.
 	Begin(ctx context.Context, cause string) (Session, bool)
 	// Cover opens a plain tab showing url in the secure tab's place and returns its ID. It is on screen when the
 	// secure tab was.
@@ -80,6 +84,7 @@ type Result struct {
 	Shown        int  // those that now show the outcome page
 	ForcedLeaves int
 	JarPresent   bool
+	HideErr      error // a secure page or window was not confirmed off screen
 	CoverErr     error
 	RetireErr    error
 	ClearErr     error
@@ -140,7 +145,7 @@ func (r Result) Retired() bool { return r.RetireErr == nil && !r.Missed }
 // Broke reports whether the ended sign-in may still have left something behind, or a place in the strip does not
 // say what happened.
 func (r Result) Broke() bool {
-	return !r.Retired() || r.ClearErr != nil || r.CoverErr != nil || r.ShowErr != nil
+	return !r.Retired() || r.HideErr != nil || r.ClearErr != nil || r.CoverErr != nil || r.ShowErr != nil
 }
 
 // Retirer runs one sign-out at a time.
@@ -172,7 +177,7 @@ func (r *Retirer) SignedOut(end End) Result {
 	ctx, cancel := step()
 	session, live := r.browser.Begin(ctx, end.Cause)
 	cancel()
-	res.Live, res.Missed, res.Tabs = live, session.Missed, len(session.Slots)
+	res.Live, res.Missed, res.Tabs, res.HideErr = live, session.Missed, len(session.Slots), session.HideErr
 	var covers []string
 	if live {
 		// The secure pages are already off screen (Begin). Each place says "Signing out..." until they are
@@ -231,6 +236,10 @@ func (r *Retirer) receipt(res Result, generation string) {
 	var effects []string
 	if res.Missed {
 		effects = append(effects, "a_secure_session_still_starting_was_not_retired")
+	}
+	if res.HideErr != nil {
+		args = append(args, "hide_cause", CauseOf(res.HideErr))
+		effects = append(effects, "a_secure_window_not_confirmed_hidden")
 	}
 	if res.RetireErr != nil {
 		args = append(args, "retire_cause", CauseOf(res.RetireErr))

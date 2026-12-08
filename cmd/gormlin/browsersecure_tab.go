@@ -62,6 +62,7 @@ type secureState struct {
 	forcedLeaves      int                  // leave prompts answered Leave in the current sign-out
 	forceLeaveErr     error                // the first Leave answer that failed in it
 	hidden            bool                 // secure pages are off screen and may not be presented (secureHiddenLocked)
+	earlyHides        []*secureEarlyHide   // hides started at an identity change, one per sign-out to come (FIFO)
 	signOutUnfinished bool                 // a signed-out generation was not confirmed closed: held until restart
 	jarClearPending   bool                 // a sign-out did not confirm the jar's removal: no session restores it
 }

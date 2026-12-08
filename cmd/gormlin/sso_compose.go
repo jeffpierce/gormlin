@@ -36,6 +36,7 @@ func (w *windowStartup) composeSSO(d windowDeps, browser *browserWiring) *sso.Au
 	// Every session end (sign-out, provider change, expiry, a refused refresh or restore) retires the secure tabs
 	// and cookies it opened. The sink is in place before Start, so a refused restore at startup clears the jar.
 	browser.secure.signOut = securesignout.New(secureSignOutBrowser{b: browser, dataRoot: d.cfg.DataRoot}, w.log)
+	authority.SetSessionEndingHook(browser.secureSessionEnding)
 	authority.SetSessionEndSink(browser.secureSessionEnded)
 	log := w.log.With(seam.LogKeyModule, string(seam.ModuleSSO))
 	policy, err := authority.Policy()

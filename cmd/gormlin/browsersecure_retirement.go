@@ -46,7 +46,13 @@ func (b *browserWiring) retireSecureGeneration(generation cef.SecureGeneration, 
 	s := &b.secure
 	s.mu.Lock()
 	if s.generation != generation || s.retirementWorker {
+		// A sign-out reaching a close already under way upgrades it: the same ticket (or the one that replaces a
+		// declined one) runs forced natively, and the running worker follows it to the end.
+		upgrade := s.generation == generation && s.retirementWorker && s.discardGeneration == generation && !hostClose
 		s.mu.Unlock()
+		if upgrade {
+			b.adapter.host.RetireSecureForced(generation)
+		}
 		return
 	}
 	s.retirementWorker = true

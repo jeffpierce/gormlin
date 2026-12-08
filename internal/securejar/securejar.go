@@ -45,6 +45,13 @@ func Present(dataRoot string) (bool, error) {
 	return sealedfile.Present(dataRoot, "cookies")
 }
 
+// Discard removes the sealed jar without opening it, for a sign-out when no jar is open: it needs neither the key
+// nor the OS secret store, and it writes the intent to disk first, so a removal that fails is finished (or the jar
+// refused) at every later open, across restarts.
+func Discard(dataRoot string) error {
+	return sealedfile.Discard(dataRoot, "cookies")
+}
+
 // Jar is the sealed cookie store.
 type Jar struct {
 	file *sealedfile.File

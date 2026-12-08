@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/securesignout"
@@ -27,6 +28,47 @@ var errSecurePageHidden = errors.New(causeSecurePageHidden + ": the secure page 
 func discardedSecureCookieSave(generation cef.SecureGeneration) *secureCookieSave {
 	return &secureCookieSave{changed: make(chan struct{}), observation: secureCookieSaveObservation{
 		Generation: generation, State: "discarded", Settled: true, Native: cef.NativeRetired}}
+}
+
+// secureHideBound bounds the hide at the identity change: how long a window may stay unconfirmed off screen before
+// the receipt says so. The pages stay refused on screen either way.
+const secureHideBound = 2 * time.Second
+
+// secureEarlyHide is the hide started when the identity ended; the sign-out that follows takes its result.
+type secureEarlyHide struct {
+	done chan struct{}
+	err  error
+}
+
+// secureSessionEnding is the SSO authority's hook at the moment its identity ends, before it waits on any storage.
+// It must not block the authority. At once, under secure.mu: no secure session starts, no secure page may come on
+// screen, and the live generation's cookies are discarded. The hide itself (the strip's secure pages, then every
+// native window of the profile, popups and DevTools included, confirmed by the platform) starts now on its own
+// settlement; the sign-out's Begin waits for it and puts its result in the receipt.
+func (b *browserWiring) secureSessionEnding(string) {
+	s := &b.secure
+	if s.signOut == nil {
+		return
+	}
+	a := secureSignOutBrowser{b: b}
+	hide := &secureEarlyHide{done: make(chan struct{})}
+	s.mu.Lock()
+	s.signingOut++ // Begin takes this one over (earlyHides) and Finish ends it
+	s.earlyHides = append(s.earlyHides, hide)
+	s.hidden = true
+	if s.changed == nil {
+		s.changed = make(chan struct{})
+	}
+	a.fenceLiveLocked()
+	generation, live := s.generation, s.mode != "" && s.generation.Valid()
+	s.mu.Unlock()
+	b.startBrowserSettlement(func() {
+		defer close(hide.done)
+		b.postSecurePersistenceState()
+		ctx, cancel := context.WithTimeout(context.Background(), secureHideBound)
+		defer cancel()
+		_, hide.err = a.hideNow(ctx, generation, live)
+	})
 }
 
 // secureSessionEnded is the SSO authority's session-end sink. It must not block the authority, so the retirement
@@ -71,7 +113,12 @@ func (a secureSignOutBrowser) Begin(ctx context.Context, _ string) (securesignou
 	// First, before anything waits: no new secure session starts, no secure page may come on screen, and a live
 	// session's cookies are discarded rather than saved.
 	s.mu.Lock()
-	s.signingOut++
+	var early *secureEarlyHide
+	if len(s.earlyHides) > 0 { // the identity-change hook already held sessions off and started the hide
+		early, s.earlyHides = s.earlyHides[0], s.earlyHides[1:]
+	} else {
+		s.signingOut++
+	}
 	s.hidden = true
 	s.forcedLeaves, s.forceLeaveErr = 0, nil
 	if s.changed == nil {
@@ -80,7 +127,18 @@ func (a secureSignOutBrowser) Begin(ctx context.Context, _ string) (securesignou
 	a.fenceLiveLocked()
 	s.mu.Unlock()
 	b.postSecurePersistenceState()
-	a.hideSecurePages(ctx)
+	var hideErrs []error
+	if early != nil {
+		select {
+		case <-early.done:
+			hideErrs = append(hideErrs, early.err)
+		case <-ctx.Done():
+			hideErrs = append(hideErrs, securesignout.Fail("hide_pending", ctx.Err()))
+		}
+	} else {
+		_, err := a.hideSecurePages(ctx)
+		hideErrs = append(hideErrs, err)
+	}
 	// A session still starting is let finish, so it is the generation this sign-out retires. Its pages are hidden
 	// as they appear.
 	s.mu.Lock()
@@ -95,16 +153,36 @@ func (a secureSignOutBrowser) Begin(ctx context.Context, _ string) (securesignou
 	}
 	missed := s.starting
 	a.fenceLiveLocked()
+	generation, live := s.generation, s.mode != "" && s.generation.Valid()
 	s.mu.Unlock()
-	slots := a.hideSecurePages(ctx)
+	// Again for what settled since: a session that was starting, and windows opened meanwhile.
+	slots, err := a.hideNow(ctx, generation, live)
+	hideErrs = append(hideErrs, err)
 	s.mu.Lock()
-	live := s.mode != "" && s.generation.Valid()
-	session := securesignout.Session{Generation: s.generation.String(), Slots: slots, Missed: missed}
+	live = s.mode != "" && s.generation.Valid()
+	session := securesignout.Session{Generation: s.generation.String(), Slots: slots, Missed: missed,
+		HideErr: errors.Join(hideErrs...)}
 	s.mu.Unlock()
 	if !live {
-		return securesignout.Session{Missed: missed}, false
+		return securesignout.Session{Missed: missed, HideErr: session.HideErr}, false
 	}
 	return session, true
+}
+
+// hideNow takes the strip's secure pages off screen, then every native window of the generation, popups and
+// DevTools included, until the platform confirms each one. Its error is the typed cause of what was not confirmed.
+func (a secureSignOutBrowser) hideNow(ctx context.Context, generation cef.SecureGeneration, live bool) ([]securesignout.Slot, error) {
+	slots, err := a.hideSecurePages(ctx)
+	host := a.b.adapter
+	if !live || host == nil {
+		return slots, err
+	}
+	if _, herr := host.host.HideSecureProfile(ctx, generation); herr != nil {
+		a.b.log.Debug("browser.secure.sign_out_hide", "module", string(seam.ModuleBrowser), "step", "native_windows",
+			"generation", generation.String(), "error", herr)
+		err = errors.Join(err, securesignout.Fail("window_not_confirmed_hidden", herr))
+	}
+	return slots, err
 }
 
 // fenceLiveLocked admits no cookie save for the live generation from here, and has its retirement save nothing and
@@ -119,9 +197,9 @@ func (a secureSignOutBrowser) fenceLiveLocked() {
 	s.signalLocked()
 }
 
-// hideSecurePages takes every secure page off screen and returns them as slots in strip order. b.mu is never taken
-// under secure.mu, so the strip is sampled first.
-func (a secureSignOutBrowser) hideSecurePages(ctx context.Context) []securesignout.Slot {
+// hideSecurePages takes every secure page off screen and returns them as slots in strip order, and the typed cause
+// of any page the engine did not confirm hidden. b.mu is never taken under secure.mu, so the strip is sampled first.
+func (a secureSignOutBrowser) hideSecurePages(ctx context.Context) ([]securesignout.Slot, error) {
 	b := a.b
 	b.mu.Lock()
 	var slots []securesignout.Slot
@@ -142,14 +220,16 @@ func (a secureSignOutBrowser) hideSecurePages(ctx context.Context) []securesigno
 	host := b.adapter
 	b.mu.Unlock()
 	if host == nil {
-		return slots
+		return slots, nil
 	}
+	var failed []error
 	for _, key := range keys {
 		_, err := host.host.ShowBrowser(ctx, key, false).Wait(ctx)
 		if err != nil {
-			// The page stays refused on screen (secureHiddenLocked), and its place is covered next. The receipt says
-			// whether the profile closed; this is the step's detail.
+			// The page stays refused on screen (secureHiddenLocked), its place is covered next, and the receipt
+			// names this cause. This is the step's detail.
 			b.log.Debug("browser.secure.sign_out_hide", "module", string(seam.ModuleBrowser), "native_handle", key.Handle(), "error", err)
+			failed = append(failed, securesignout.Fail("page_not_hidden", err))
 		}
 	}
 	if activeSecure {
@@ -157,7 +237,7 @@ func (a secureSignOutBrowser) hideSecurePages(ctx context.Context) []securesigno
 		b.surfaceVisible = false
 		b.mu.Unlock()
 	}
-	return slots
+	return slots, errors.Join(failed...)
 }
 
 func (a secureSignOutBrowser) Cover(ctx context.Context, slot securesignout.Slot, url string) (string, error) {
@@ -199,22 +279,27 @@ func (a secureSignOutBrowser) Retire(ctx context.Context, gen string) (int, erro
 		return a.forced(), nil
 	}
 	b.answerSecureLeavePrompts()
-	done := make(chan struct{})
-	b.startBrowserSettlement(func() {
-		defer close(done)
-		b.retireSecureGeneration(generation, causeSecureSignedOut, false)
-	})
-	select {
-	case <-done:
-	case <-ctx.Done():
-		return a.forced(), a.retireErr(securesignout.Fail("retire_pending", ctx.Err()))
-	}
-	retired, err := a.waitRetired(ctx, generation)
-	if retired {
-		return a.forced(), nil
-	}
-	if err != nil {
-		return a.forced(), a.retireErr(err)
+	// A close already under way (an idle or last-tab close) is upgraded to the forced close by
+	// retireSecureGeneration. One that a page declined before the upgrade landed ends its worker; the second round
+	// starts a forced one.
+	for round := 0; round < 2; round++ {
+		done := make(chan struct{})
+		b.startBrowserSettlement(func() {
+			defer close(done)
+			b.retireSecureGeneration(generation, causeSecureSignedOut, false)
+		})
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return a.forced(), a.retireErr(securesignout.Fail("retire_pending", ctx.Err()))
+		}
+		retired, err := a.waitRetired(ctx, generation)
+		if retired {
+			return a.forced(), nil
+		}
+		if err != nil {
+			return a.forced(), a.retireErr(err)
+		}
 	}
 	// A forced retirement is not declined. If the engine says it was, the pages stay hidden and the receipt says so.
 	return a.forced(), a.retireErr(securesignout.Fail("declined", errors.New("forced retirement came back declined")))
@@ -313,17 +398,12 @@ func clearSealedJar(jar secureJarStore, root string) (bool, error) {
 		return false, securesignout.Fail("data_folder_unknown", errors.New("the secure data folder is not known"))
 	}
 	present, err := securejar.Present(root)
-	if err != nil {
-		return present, securesignout.Fail("jar_presence_unknown", err)
-	}
-	if !present {
+	if err == nil && !present {
 		return false, nil
 	}
-	opened, err := openSealedJar(root)
-	if err != nil {
-		return true, securesignout.Fail("jar_not_opened", err)
-	}
-	if err := opened.Clear(); err != nil {
+	// Discarded without opening: the intent is on disk before the key store is asked for anything, so a failure
+	// here still keeps every later start from restoring the jar.
+	if err := securejar.Discard(root); err != nil {
 		return true, securesignout.Fail("jar_not_removed", err)
 	}
 	return true, nil

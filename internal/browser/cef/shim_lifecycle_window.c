@@ -10,6 +10,21 @@ typedef struct life_window {
 static life_window_t* windows;
 static uint64_t next_window;
 
+/* Profiles a sign-out has taken off screen (shim_profile_hide). A window of one
+ * that is bound or given its profile later is hidden then too. */
+#define HIDDEN_PROFILES 16
+static uint64_t hidden_profiles[HIDDEN_PROFILES];
+static unsigned int hidden_next;
+static int profile_hidden(uint64_t generation) {
+ if(!generation) return 0;
+ for(unsigned int i=0;i<HIDDEN_PROFILES;i++) if(hidden_profiles[i]==generation) return 1;
+ return 0;
+}
+static void hide_if_hidden(life_window_t* w) {
+ if(w->kind!=SHIM_WINDOW_SHELL && w->native_handle && profile_hidden(w->profile))
+  (void)shim_window_native_hide(w->native_handle);
+}
+
 uint64_t shim_lifecycle_window_reserve(int kind) {
  // A reserved asynchronous browser may produce its window after the fence.
  // Admission belongs at creation reservation, never at owner construction.
@@ -20,10 +35,10 @@ uint64_t shim_lifecycle_window_reserve(int kind) {
  shim_lifecycle_changed(); return w->token;
 }
 void shim_lifecycle_window_bind(uint64_t token,uintptr_t native_handle) {
- for(life_window_t* w=windows;w;w=w->next) if(w->token==token) { w->native_handle=native_handle; return; }
+ for(life_window_t* w=windows;w;w=w->next) if(w->token==token) { w->native_handle=native_handle; hide_if_hidden(w); return; }
 }
 void shim_lifecycle_window_profile(uint64_t token,uint64_t generation) {
- for(life_window_t* w=windows;w;w=w->next)if(w->token==token){w->profile=generation;return;}
+ for(life_window_t* w=windows;w;w=w->next)if(w->token==token){w->profile=generation;hide_if_hidden(w);return;}
 }
 unsigned int shim_lifecycle_profile_windows(uint64_t generation) {
  unsigned int n=0;for(life_window_t* w=windows;w;w=w->next)if(w->profile==generation)n++;return n;
@@ -53,4 +68,23 @@ unsigned int shim_lifecycle_window_count(int exclude_shell) {
  unsigned int n=0;
  for(life_window_t* w=windows;w;w=w->next) if(!exclude_shell || w->kind!=SHIM_WINDOW_SHELL) n++;
  return n;
+}
+
+/* Takes every window of the profile off screen now, popups and DevTools
+ * included, and keeps the profile's later windows off screen. Returns how many
+ * the platform confirmed off screen; *unconfirmed counts the rest, a window not
+ * yet bound to its native handle among them. */
+unsigned int shim_profile_hide(uint64_t generation,unsigned int* unconfirmed) {
+ unsigned int hidden=0,missed=0;
+ if(generation && !profile_hidden(generation)){
+  hidden_profiles[hidden_next]=generation;
+  hidden_next=(hidden_next+1)%HIDDEN_PROFILES;
+ }
+ for(life_window_t* w=windows;w;w=w->next){
+  if(!generation || w->profile!=generation || w->kind==SHIM_WINDOW_SHELL) continue;
+  if(w->native_handle && shim_window_native_hide(w->native_handle)) hidden++;
+  else missed++;
+ }
+ if(unconfirmed) *unconfirmed=missed;
+ return hidden;
 }

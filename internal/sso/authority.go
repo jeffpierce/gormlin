@@ -64,6 +64,7 @@ type Authority struct {
 	expiryTimer *time.Timer
 	sink        atomic.Pointer[stateSinkBox]
 	endSink     atomic.Pointer[sessionEndBox]
+	endingHook  atomic.Pointer[sessionEndingBox]
 }
 
 type providerEntry struct {

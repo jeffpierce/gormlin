@@ -30,6 +30,23 @@ type SessionEnd struct {
 
 type sessionEndBox struct{ fn func(SessionEnd) }
 
+type sessionEndingBox struct{ fn func(cause string) }
+
+// SetSessionEndingHook gives the authority the function told the moment a signed-in state ends, before any storage
+// work (removing the sealed sign-in) that the end then does. The secure browser takes its pages off screen there,
+// so nothing waits on the disk or the key store first. It runs on the goroutine that ended the session, with no
+// authority lock held, and must not block. Every end that calls it calls the session-end sink after.
+func (a *Authority) SetSessionEndingHook(fn func(cause string)) {
+	a.endingHook.Store(&sessionEndingBox{fn: fn})
+}
+
+// sessionEnding tells the hook, if any. The caller has already published the end in the authority's state.
+func (a *Authority) sessionEnding(cause string) {
+	if box := a.endingHook.Load(); box != nil && box.fn != nil {
+		box.fn(cause)
+	}
+}
+
 // SetSessionEndSink gives the authority the function told of every session end. It runs on the goroutine that
 // ended the session, after the authority's state already shows it, with no authority lock held; it must not block.
 // The sink owns the end's one receipt: with a sink set, the authority logs none of its own.
