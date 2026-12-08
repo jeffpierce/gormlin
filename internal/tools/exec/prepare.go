@@ -70,7 +70,6 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		return Prepared{}, fmt.Errorf("exec: no workdir supplied and no workspace root resolvable")
 	}
 
-	execution := tools.ExecutionContextFrom(ctx)
 	// The Windows host and container routes cannot enforce the Project read policy.
 	if runtime.GOOS == "windows" && execution.PermissionTier.Tier == seam.PermissionTierProject {
 		return Prepared{}, t.refuseWindowsProjectExec(ctx, execution)
