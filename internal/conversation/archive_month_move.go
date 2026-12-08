@@ -153,7 +153,7 @@ func (s *Store) fileArchivedChat(files *TranscriptFiles, id string) (string, err
 		return "", fmt.Errorf("read archive before moving: %w", err)
 	}
 	summaryName := strings.TrimSuffix(name, ".jsonl") + ".json"
-	lastActivity := s.flatArchiveActivity(root, id, name, summaryName, fileInfo)
+	lastActivity := s.flatArchiveActivity(root, id, summaryName, fileInfo)
 	month := archiveMonthFor(lastActivity, fileInfo.ModTime())
 	monthDir := archiveMonthPath(root, month)
 	if known := indexedArchiveDir(root, name); known != root && known != monthDir {
@@ -241,24 +241,15 @@ func archiveDigest(path string) ([]byte, error) {
 	return digest.Sum(nil), nil
 }
 
-func (s *Store) flatArchiveActivity(root, id, name, summaryName string, info os.FileInfo) time.Time {
+func (s *Store) flatArchiveActivity(root, id, summaryName string, info os.FileInfo) time.Time {
 	sum, _, err := readSummaryFile(filepath.Join(root, summaryFolder, summaryName))
 	if err == nil && sum.describes(info) && sum.Facts != nil {
 		return sum.Facts.archiveActivity()
 	}
-	transcriptID, err := TranscriptID(id)
-	if err != nil {
-		return time.Time{}
-	}
-	state, err := readTranscriptFile(filepath.Join(root, name), id, transcriptID, true)
 	if err == nil {
-		var facts conversationFacts
-		facts, err = factsOfState(seam.OpaqueID(id), state)
-		if err == nil {
-			return facts.archiveActivity()
-		}
+		err = errors.New("summary does not describe archived transcript")
 	}
-	s.log.Debug("conversation archive month move: activity unavailable, using file time", "module", "conversation", "conversation_id", id, "cause", err.Error())
+	s.log.Debug("conversation archive month move: activity unavailable, using file time", "module", "conversation", "conversation_id", id, "cause", err.Error(), "fallback", "transcript_file_time")
 	return time.Time{}
 }
 

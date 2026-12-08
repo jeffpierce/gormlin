@@ -75,12 +75,6 @@ func (f *TranscriptFiles) conversationFacts(ctx context.Context, id seam.OpaqueI
 	return facts, nil
 }
 
-// The bulk catalog already has the indexed facts from summaries. Keep this
-// entry point until the join switches it to read the compact catalog directly.
-func (*TranscriptFiles) openFacts(_ seam.OpaqueID, _ *catalogTrace) (conversationFacts, bool, error) {
-	return conversationFacts{}, false, nil
-}
-
 func copyConversationFacts(facts conversationFacts) conversationFacts {
 	if facts.Parent != nil {
 		parent := *facts.Parent

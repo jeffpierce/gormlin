@@ -79,6 +79,7 @@ export interface StageRectPayload {
 export interface BrowserStateEvent { readonly kind: 'event'; readonly schema_version: typeof Schema.BrowserState; readonly correlation_id: CorrelationId; readonly payload: BrowserStatePayload }
 export interface HostDiagnosticsReplyEnvelope { readonly kind: 'reply'; readonly schema_version: typeof Schema.HostDiagnostics; readonly correlation_id: CorrelationId; readonly payload: HostDiagnosticsReply }
 export interface TranscriptLoadReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.TranscriptLoad; readonly correlation_id: CorrelationId; readonly payload: TranscriptPage }
+export interface TranscriptLoadPageReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.TranscriptLoadPage; readonly correlation_id: CorrelationId; readonly payload: TranscriptPage }
 export interface MessageCancelReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.MessageCancel; readonly correlation_id: CorrelationId; readonly payload: MessageCancelReplyPayload }
 /** gormlin.bridge.error.v1: the router's refusal envelope, generated from hostwire.BridgeErrorPayload. */
 export type { BridgeErrorPayload };
@@ -88,7 +89,7 @@ export interface NativeCatalogReply { readonly kind: 'reply'; readonly schema_ve
 export interface NativeRefreshReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeRefresh; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogMutationReply }
 export type InboundEnvelope =
   | MessageAcceptedEvent | MessageStreamEvent | MessageResultEvent | MessageErrorEvent | HostReadyEvent | StartupStatusEvent
-  | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | BridgeErrorReply | BrowserStateEvent | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply;
+  | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | TranscriptLoadPageReply | MessageCancelReply | BridgeErrorReply | BrowserStateEvent | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply;
 // Checks the envelope shape and known schema; payload fields need their own validators.
 export interface BridgeParseError {
   readonly ok: false;
@@ -103,7 +104,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.ReviewQuery,
   Schema.ReviewCommand,
   Schema.MessageAccepted, Schema.MessageStream, Schema.MessageResult, Schema.MessageError,
-  Schema.HostReady, Schema.StartupStatus, Schema.HostDiagnostics, Schema.TranscriptLoad, Schema.ChildResultNavigation, Schema.ChildResultObservation, Schema.ChildResultCaptureRefusals, ChildResultLabelSchema, ChildResultLabelsSchema, Schema.MessageCancel, Schema.BridgeError,
+  Schema.HostReady, Schema.StartupStatus, Schema.HostDiagnostics, Schema.TranscriptLoad, Schema.TranscriptLoadPage, Schema.ChildResultNavigation, Schema.ChildResultObservation, Schema.ChildResultCaptureRefusals, ChildResultLabelSchema, ChildResultLabelsSchema, Schema.MessageCancel, Schema.BridgeError,
   Schema.BrowserState, Schema.BrowserControl, SchemaBrowserPageActivated, Schema.RecoveryInspect, Schema.RecoveryContinue,
   SchemaComputerUse,
   Schema.RecoveryPreview, Schema.RecoveryAdopt,

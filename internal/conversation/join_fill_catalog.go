@@ -45,7 +45,7 @@ func listConversationFactsTraced(ctx context.Context, trace *catalogTrace) ([]co
 		return nil, err
 	}
 	rebuiltBefore := files.book().rebuiltTotal()
-	entries, err := files.summaries(ctx)
+	entries, err := files.catalogSummaries(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -56,12 +56,9 @@ func listConversationFactsTraced(ctx context.Context, trace *catalogTrace) ([]co
 	out := make([]conversationFacts, 0, len(entries))
 	for _, entry := range entries {
 		id := entry.id
-		facts, open, err := files.openFacts(seam.OpaqueID(id), trace)
-		if !open {
-			facts, err = entry.sum.listFacts()
-			if trace != nil {
-				trace.summaries++
-			}
+		facts, err := entry.sum.listFacts()
+		if trace != nil {
+			trace.summaries++
 		}
 		var typed seam.TypedError
 		if errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {

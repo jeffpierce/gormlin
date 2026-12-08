@@ -41,19 +41,33 @@ func (r *Router) routeTranscriptLoad(env Envelope, deps Deps, log *slog.Logger) 
 			r.replyError(env, seam.CodeRouteUnavailable, "Transcript paging is unavailable.", log)
 			return
 		}
-		transcript, older, err := pager.ReadDiagnosticTranscriptPage(ctx, id, 0)
+		before := 0
+		if payload.BeforeGeneration > 0 {
+			before = payload.BeforeGeneration
+		}
+		transcript, older, err := pager.ReadDiagnosticTranscriptPage(ctx, id, before)
 		if err != nil {
 			log.Error("bridge: transcript.load store error", "error_type", "store", "error", err.Error())
 			r.replyError(env, typedCode(err, seam.CodeRouteUnavailable), err.Error(), log)
 			return
 		}
-		if older != 0 {
+		if env.SchemaVersion != SchemaTranscriptLoadPage && older != 0 {
 			log.Info("bridge: transcript.load refused", "cause", "history_refresh_required", "conversation_id", id, "before_generation", older)
-			r.replyErrorCauseDetail(env, seam.CodeProtocolUnqualified, "Refresh Gormlin to load this transcript in pages.", seam.RefusalUnclassified, "history_refresh_required", log)
+			r.replyTypedError(env, seam.TypedError{Code: seam.CodeProtocolUnqualified, UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: "history_refresh_required"}},
+				seam.CodeProtocolUnqualified, "Refresh Gormlin to load this transcript in pages.", log)
 			return
 		}
-		kind, out := OutboundWire(KindReply, SchemaTranscriptLoad, env.CorrelationID, transcriptPage(transcript))
-		log.Info("bridge: reply", "schema", SchemaTranscriptLoad)
+		page := transcriptPage(transcript)
+		if env.SchemaVersion == SchemaTranscriptLoadPage && older > 0 {
+			page.BeforeGeneration, page.HasMore = older, true
+		}
+		schema := SchemaTranscriptLoad
+		if env.SchemaVersion == SchemaTranscriptLoadPage {
+			schema = SchemaTranscriptLoadPage
+		}
+		kind, out := OutboundWire(KindReply, schema, env.CorrelationID, page)
+		log.Info("bridge: reply", "schema", schema, "page_cut_generation", before, "continuation_generation", page.BeforeGeneration,
+			"has_more", page.HasMore, "entries", len(page.Messages), "outcome", "page_returned")
 		r.post(kind, out, env.CorrelationID)
 	})
 	if !ok {
