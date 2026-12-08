@@ -1,6 +1,6 @@
 import { CodedMessage } from './CodedMessage';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { subscribePushedRead } from '../bridge/stateTopic';
+import { createPushedReadController, type PushedReadController } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { AskUserAnswer, AskUserQuestion } from '../bridge/askUserClient';
 import { Modal } from '../primitives/modal/Modal';
@@ -27,24 +27,22 @@ export function AskUserDialog({ client, enabled, onOpenLink }: { readonly client
   const textInput = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
   const active = questions[0];
   const server = active?.mcp_server;
-  const reading = useRef(false);
-
+  const exact = active?.exact_effect;
+  const reader = useRef<PushedReadController | null>(null);
   const refresh = useCallback(async () => {
-    if (!enabled || reading.current) return;
-    reading.current = true;
-    try {
-      setQuestions(await client.askUserPending());
-    } catch {
-      // A failed background poll keeps the last observed questions; the bridge already logged the cause.
-    } finally {
-      reading.current = false;
-    }
-  }, [client, enabled]);
+    try { await reader.current?.refresh(); }
+    catch { /* Keep the last observed questions; the bridge logged the cause. */ }
+  }, []);
   useEffect(() => {
     if (!enabled) { setQuestions([]); return; }
-    void refresh();
-    return subscribePushedRead(client, 'ask_user.pending', refresh);
-  }, [enabled, refresh]);
+    const controller = createPushedReadController(client, 'ask_user.pending', async (guard) => {
+      const pending = await client.askUserPending();
+      guard.check();
+      setQuestions((current) => guard.isCurrent() ? pending : current);
+    });
+    reader.current = controller;
+    return () => { reader.current = null; controller.dispose(); };
+  }, [client, enabled]);
   useEffect(() => {
     setSelected([]); setMode(active?.freeform_only ? 'typed' : 'options'); setText(active?.secret ? '' : active?.suggested_answer ?? '');
     setDraft(initialMcpDraft(active)); setRetained(null); setError(null);
@@ -66,8 +64,15 @@ export function AskUserDialog({ client, enabled, onOpenLink }: { readonly client
     } catch (cause) { setError(messageOf(cause)); return false; }
     finally { setBusy(false); }
   }, [active, busy, client, refresh]);
-  const submit = (outcome: AskUserAnswer['outcome']) => {
+  const submit = (outcome: AskUserAnswer['outcome'], exactChoice?: 0 | 1) => {
     if (!active || retained) return;
+    if (exact) {
+      if (outcome === 'dismissed' || exactChoice !== undefined) {
+        void send({ question_id: active.question_id, command_id: crypto.randomUUID(), outcome,
+          ...(exactChoice === undefined ? {} : { selected: [exactChoice] }) });
+      }
+      return;
+    }
     if (server) {
       let values: ReturnType<typeof mcpDraftValues>['values'] | undefined;
       if (outcome === 'submitted' && !active.url) {
@@ -108,7 +113,9 @@ export function AskUserDialog({ client, enabled, onOpenLink }: { readonly client
   if (!active) return null;
   const locked = busy || retained !== null;
   return <Modal open onClose={() => submit('dismissed')} closeLabel="Dismiss question" title={active.question} initialFocusRef={intro} className="askUserDialog">
-    <p ref={intro} tabIndex={-1} className="askUserDialog__intro">{server
+    <p ref={intro} tabIndex={-1} className="askUserDialog__intro">{exact
+      ? 'Review the complete action below. Approval applies once to only this action and does not change your permissions.'
+      : server
       ? active.url ? `The MCP server “${server}” asks you to open this link. It opens in Gormlin's Browser only if you choose Open link.`
         : `Asked by the MCP server “${server}” during a tool call. Your answer goes to that server, not to the agent.`
       : active.secret
@@ -116,10 +123,11 @@ export function AskUserDialog({ client, enabled, onOpenLink }: { readonly client
         : active.freeform_only ? 'Type your answer, or dismiss this question.'
           : 'Choose an answer. Nothing is selected yet. You can type your own answer or dismiss this question.'}</p>
     {questions.length > 1 && <p className="askUserDialog__queued">Question 1 of {questions.length}</p>}
+    {exact && <pre className="askUserDialog__url">{exact}</pre>}
     {server && active.url && <p className="askUserDialog__url">{active.url}</p>}
     {server && !active.url && <McpFormFields question={active} draft={draft} disabled={locked}
       onChange={(name, value) => setDraft((current) => ({ ...current, [name]: value }))} />}
-    {!server && !active.freeform_only && <fieldset className="askUserDialog__choices" disabled={locked}>
+    {!exact && !server && !active.freeform_only && <fieldset className="askUserDialog__choices" disabled={locked}>
       <legend>{active.multiple ? 'Choose one or more' : 'Choose one'}</legend>
       {active.options.map((option, index) => <label key={`${active.question_id}:${index}`} className="askUserDialog__choice">
         <input type={active.multiple ? 'checkbox' : 'radio'} name={`ask-user-${active.question_id}`} checked={mode === 'options' && selected.includes(index)} onChange={() => {
@@ -130,8 +138,8 @@ export function AskUserDialog({ client, enabled, onOpenLink }: { readonly client
         <span><strong>{option.label}</strong>{option.description && <small>{option.description}</small>}</span>
       </label>)}
     </fieldset>}
-    {!server && !active.freeform_only && <button type="button" className="askUserDialog__typeChoice" aria-pressed={mode === 'typed'} onClick={() => { setMode('typed'); setSelected([]); requestAnimationFrame(() => textInput.current?.focus()); }} disabled={locked}>Type your own</button>}
-    {!server && mode === 'typed' && <div className="askUserDialog__freeText"><label htmlFor="ask-user-text">Your answer</label>{active.secret
+    {!exact && !server && !active.freeform_only && <button type="button" className="askUserDialog__typeChoice" aria-pressed={mode === 'typed'} onClick={() => { setMode('typed'); setSelected([]); requestAnimationFrame(() => textInput.current?.focus()); }} disabled={locked}>Type your own</button>}
+    {!exact && !server && mode === 'typed' && <div className="askUserDialog__freeText"><label htmlFor="ask-user-text">Your answer</label>{active.secret
       ? <input id="ask-user-text" type="password" ref={(node) => { textInput.current = node; }} value={text} onChange={(event) => setText(event.target.value)} autoComplete="off" spellCheck={false} maxLength={8192} disabled={locked} />
       : <textarea id="ask-user-text" ref={(node) => { textInput.current = node; }} value={text} onChange={(event) => setText(event.target.value)} maxLength={8192} rows={3} disabled={locked} />}
       {canDictate && !active.secret && <button type="button" onClick={dictate} disabled={locked}>Dictate answer</button>}
@@ -143,7 +151,9 @@ export function AskUserDialog({ client, enabled, onOpenLink }: { readonly client
         void send(retained).then((sent) => { if (sent && link) onOpenLink?.(link); });
       }} disabled={busy}>Retry same answer</button>
         : server ? <button type="button" className="askUserDialog__primary" onClick={() => submit('submitted')} disabled={busy || (Boolean(active.url) && !onOpenLink)}>{active.url ? 'Open link' : 'Send answer'}</button>
+          : exact ? <button type="button" className="askUserDialog__primary" onClick={() => submit('selected', 0)} disabled={busy}>Approve this action</button>
           : <button type="button" className="askUserDialog__primary" onClick={() => submit(mode === 'typed' ? 'typed' : 'selected')} disabled={busy || (mode === 'typed' ? active.secret ? text.length === 0 : !text.trim() : selected.length === 0)}>Send answer</button>}
+      {exact && <button type="button" onClick={() => submit('selected', 1)} disabled={locked}>Deny</button>}
       {server && <button type="button" onClick={() => submit('declined')} disabled={locked}>Decline</button>}
       <button type="button" onClick={() => submit('dismissed')} disabled={locked}>Dismiss</button>
       <button type="button" className="askUserDialog__stop" onClick={() => void stop()} disabled={busy}>Stop agent</button>

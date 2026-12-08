@@ -11,12 +11,15 @@ import (
 type ExecutionContext struct {
 	OperationID seam.OpaqueID
 	// Exact host-admitted provider request that produced this tool call.
-	UsageAttemptID  seam.OpaqueID
-	ConfigRevision  seam.ConfigRevision
-	PermissionTier  seam.ResolvedPermissionTier
-	ToolCallID      string
-	AcceptedOrigin  *seam.AcceptedOrigin
-	StandingAgentID seam.OpaqueID
+	UsageAttemptID          seam.OpaqueID
+	ConfigRevision          seam.ConfigRevision
+	PermissionTier          seam.ResolvedPermissionTier
+	OperatorGrant           *seam.OperatorGrantSnapshot
+	CheckOperatorGrant      func(context.Context, *seam.OperatorGrantSnapshot) error
+	RecheckActionPermission func(context.Context) error
+	ToolCallID              string
+	AcceptedOrigin          *seam.AcceptedOrigin
+	StandingAgentID         seam.OpaqueID
 	// StandingAgentAuthority reads the current grant at the tool's decision point.
 	StandingAgentAuthority seam.StandingAgentAuthorityReader
 	// PersonalPalaceDatabase is the exact database captured from this operation's

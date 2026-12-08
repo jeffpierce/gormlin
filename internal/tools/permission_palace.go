@@ -62,7 +62,7 @@ func (g *palacePermissionGate) Authorize(ctx context.Context, access seam.Palace
 		if db != "" {
 			req.Scopes = []string{"palace_db:" + db}
 		}
-		v := g.authority.Evaluate(req)
+		v := inheritedVerdict(ctx, g.execution, g.authority, req, g.authority.Evaluate(req))
 		if db != "" {
 			v.GrantScope = req.Scopes[0]
 		}

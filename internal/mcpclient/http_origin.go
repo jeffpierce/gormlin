@@ -48,6 +48,9 @@ func (b *httpOriginBoundary) check(request *http.Request) error {
 }
 
 func (b *httpOriginBoundary) redirect(request *http.Request, via []*http.Request) error {
+	if isSingleApprovedSend(request.Context()) {
+		return http.ErrUseLastResponse
+	}
 	if err := b.check(request); err != nil {
 		return err
 	}

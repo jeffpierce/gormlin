@@ -184,6 +184,9 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 	}
 	execution := ExecutionContextFrom(ctx)
 	execution.ToolCallID = call.ID
+	if err := checkOperatorGrant(ctx, execution); err != nil {
+		return errorToolResultFromError(call.ID, err), nil
+	}
 	ctx = WithExecutionContext(ctx, execution)
 	family, action, args := admissionPair(call)
 	var workspaceRoots []string
@@ -238,7 +241,10 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 		execution.AuthorizeAction = func(actionCtx context.Context, nestedFamily, nestedAction string, nestedArgs map[string]any) error {
 			return r.authorizeNestedAction(actionCtx, call, execution, origin, workspaceRoots, nestedFamily, nestedAction, nestedArgs)
 		}
+		req := permissionRequest(execution, origin, call, family, action, args, resource)
+		execution.RecheckActionPermission = r.actionPermissionRecheck(runCtx, execution, req)
 		runCtx = WithExecutionContext(runCtx, execution)
+		runCtx = r.withEffectApproval(runCtx, execution, origin)
 		return r.invokePermissionHandler(runCtx, h, call, complete, execution, origin, family, args)
 	})
 }

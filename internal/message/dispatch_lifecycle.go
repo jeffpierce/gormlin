@@ -37,6 +37,10 @@ func (a *Authority) dispatchObservedModel(ctx context.Context, job *dispatchJob,
 		started := false
 		return seam.DispatchOutcome{Started: &started}, err
 	}
+	if failure := a.checkWorkOperatorGrant(ctx, job); failure != nil {
+		started := false
+		return seam.DispatchOutcome{Started: &started, Failure: failure}, *failure
+	}
 	coordinate := seam.CloneRouteModelCoordinate(req.RouteModel)
 	result, err := adapter.Dispatch(ctx, req, sink)
 	result = a.recordUnavailableModel(ctx, job.op.operationID, coordinate, result)

@@ -12,10 +12,9 @@ import (
 
 const CodeToolTierDenied = "ERR-TOOL-TIER-DENIED"
 
-// subagentTierPending refuses at the gate, so the receipt says what happened:
-// a subagent is accepted as a fresh turn and cannot yet carry its parent's
-// tier durably, so plan and project do not start one.
-const subagentTierPending = "subagents cannot be held to this tier yet, so this tier does not start them"
+// subagentTierPending is the ordinary refusal when a caller has no durable
+// parent authority with which to constrain new work.
+const subagentTierPending = "This task has no saved operator permissions for a helper. Start it again before handing off work."
 
 // TierPolicy is the single host admission policy. Its MCP reader resolves the
 // configured server flag at decision time so live config edits take effect.
@@ -34,6 +33,8 @@ type TierPolicy struct {
 
 func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action string, resource Resource) Decision {
 	resolved := origin.PermissionTier
+	grant := ExecutionContextFrom(ctx).OperatorGrant
+	origin.delegationBound = grant.Valid() && grant.PermissionCeiling == resolved.Tier
 	class := ActionClass(family, action)
 	if !resolved.Tier.Valid() {
 		decision := Decision{Reason: missingTierReason(resolved.Tier), Code: CodeToolTierDenied}
@@ -89,7 +90,11 @@ func tierDecision(tier seam.PermissionTier, origin Origin, family, action string
 	case seam.PermissionTierPlan:
 		switch {
 		case family == "spawn_agent" && action == "spawn":
-			reason = subagentTierPending
+			if origin.delegationBound {
+				allow, reason = true, "helper inherits the accepted permission ceiling"
+			} else {
+				reason = subagentTierPending
+			}
 		case class == ActionRead:
 			allow, reason = true, "plan tier allows read actions"
 		}
@@ -107,9 +112,17 @@ func tierDecision(tier seam.PermissionTier, origin Origin, family, action string
 		case family == "exec":
 			allow, reason = projectExecAllowed(origin.WorkspaceRoots, resource)
 		case family == "spawn_agent" && action == "spawn":
-			reason = subagentTierPending
+			if origin.delegationBound {
+				allow, reason = true, "helper inherits the accepted permission ceiling"
+			} else {
+				reason = subagentTierPending
+			}
 		case family == "dag" && action == "spec_submit":
-			reason = "project tier requires every DAG child to be constrained to project or plan"
+			if origin.delegationBound {
+				allow, reason = true, "DAG workers inherit the accepted Project ceiling"
+			} else {
+				reason = subagentTierPending
+			}
 		default:
 			allow, reason = true, "project tier allows this external action"
 		}

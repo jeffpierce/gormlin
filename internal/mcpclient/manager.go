@@ -54,7 +54,8 @@ type Manager struct {
 	// for their notices (resource_subscriptions.go).
 	resources *subscriptionHub
 	// status receives mcp.status pushes (status_push.go).
-	status statusSink
+	status        statusSink
+	reviewedSends []ReviewedSendRoute
 }
 
 type serverEntry struct {

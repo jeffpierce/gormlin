@@ -14,7 +14,10 @@ func TierCanReach(tier seam.PermissionTier, family, action string) (bool, string
 	case seam.PermissionTierFull:
 		return true, "full tier allows all host tool actions"
 	case seam.PermissionTierPlan:
-		if class == ActionRead && !(family == "spawn_agent" && action == "spawn") {
+		if family == "spawn_agent" && action == "spawn" {
+			return true, "plan can start a helper with the same saved read-only ceiling"
+		}
+		if class == ActionRead {
 			return true, "plan tier allows read actions"
 		}
 		return false, "plan tier allows only read actions"
@@ -27,9 +30,9 @@ func TierCanReach(tier seam.PermissionTier, family, action string) (bool, string
 		case family == ComputerUseFamily:
 			return false, "project tier does not allow computer_use"
 		case family == "spawn_agent" && action == "spawn":
-			return false, subagentTierPending
+			return true, "project can start a helper with its saved ceiling"
 		case family == "dag" && action == "spec_submit":
-			return false, "project tier requires every DAG child to be constrained to project or plan"
+			return true, "project can submit a run with a saved ceiling for every worker"
 		default:
 			return true, "project tier allows this external action"
 		}

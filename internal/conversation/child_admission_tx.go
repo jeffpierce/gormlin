@@ -94,6 +94,13 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 	if err != nil || prior.WorkOriginID != "" {
 		return prior, err
 	}
+	operatorGrant, grantErr := childAdmissionGrant(producer, cmd)
+	if grantErr != nil {
+		return out, grantErr
+	}
+	if err = s.freezeChildOperatorCeiling(operatorGrant, cmd.ChildStandingAgentID, cmd.ExpectedConfigRevision); err != nil {
+		return out, err
+	}
 	if err = validateStandingAgent(ctx, cmd.ChildStandingAgentID); err != nil {
 		return out, err
 	}
@@ -188,7 +195,7 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 	traceID, parentUnitID := spawnTraceParent(ctx)
 	out = seam.ChildAdmission{SchemaVersion: seam.ChildAdmissionSchema, WorkOriginID: origin,
 		CommandID: cmd.CommandID, OperationID: seam.NewOpaqueID(), TraceID: traceID, ParentUnitID: parentUnitID, ReceiptID: seam.NewOpaqueID(),
-		Producer: producer.identity, ProducerRevision: cmd.ProducerRevision, ParentWorkOriginID: cmd.ParentWorkOriginID,
+		Producer: producer.identity, ProducerRevision: cmd.ProducerRevision, ParentWorkOriginID: cmd.ParentWorkOriginID, OperatorGrant: operatorGrant,
 		Source: parent, Destination: parent, Child: child, RootConversationID: rootID,
 		Binding: cmd.Binding, RouteModel: cmd.RouteModel, ConfigRevision: cmd.ExpectedConfigRevision, Attachment: childAttachment,
 		Upstream: cmd.Upstream, CreatedAt: created}

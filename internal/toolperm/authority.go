@@ -27,9 +27,10 @@ type Authority struct {
 	deps Deps
 	log  *slog.Logger
 
-	mu       sync.Mutex
-	grants   map[string]Grant
-	grantSeq int
+	mu         sync.Mutex
+	grants     map[string]Grant
+	grantSeq   int
+	grantEpoch seam.OpaqueID
 }
 
 // New returns an Authority. Every dependency is required: a missing one is a
@@ -42,7 +43,7 @@ func New(deps Deps) (*Authority, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Authority{deps: deps, log: log, grants: make(map[string]Grant)}, nil
+	return &Authority{deps: deps, log: log, grants: make(map[string]Grant), grantEpoch: seam.NewOpaqueID()}, nil
 }
 
 func (a *Authority) security() (seam.SecurityConfig, uint64) { return a.deps.Security() }

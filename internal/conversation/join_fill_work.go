@@ -30,7 +30,7 @@ func registerChildWorkOrigin(rec childOriginRecord) {
 	adm := rec.Admission
 	registerWorkOrigin(adm.WorkOriginID, adm.Producer, adm.ProducerRevision, dispatchOrigin{kind: "child",
 		operationID: adm.OperationID, target: adm.Child, binding: adm.Binding, routeModel: adm.RouteModel, input: rec.Command.Input,
-		traceID: adm.TraceID, parentUnitID: adm.ParentUnitID})
+		traceID: adm.TraceID, parentUnitID: adm.ParentUnitID, operatorGrant: adm.OperatorGrant.Clone()})
 }
 
 // joinChildOutcomeCandidates returns the retained outcome sources of a child
