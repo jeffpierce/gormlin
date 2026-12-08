@@ -62,6 +62,12 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		return Prepared{}, fmt.Errorf("exec: no workdir supplied and no workspace root resolvable")
 	}
 
+	execution := tools.ExecutionContextFrom(ctx)
+	// The Windows host and container routes cannot enforce the Project read policy.
+	if runtime.GOOS == "windows" && execution.PermissionTier.Tier == seam.PermissionTierProject {
+		return Prepared{}, t.refuseWindowsProjectExec(ctx, execution)
+	}
+
 	// Sandbox mode switch: a container agent never reaches the host runtime table.
 	if t.containers != nil {
 		// The runtime CLI runs on the host with the credential-filtered environment.
@@ -71,7 +77,6 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		}
 	}
 
-	execution := tools.ExecutionContextFrom(ctx)
 	full := execution.PermissionTier.Tier == seam.PermissionTierFull
 	requestedRuntime := p.Runtime
 	runtimeID := ""

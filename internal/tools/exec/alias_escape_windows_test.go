@@ -47,13 +47,13 @@ func TestStoreAliasTreeEndsWithTheJob(t *testing.T) {
 			t.Logf("%s: case needs alias=%v here; skipped", c.name, c.alias)
 			continue
 		}
-		for _, tier := range []seam.PermissionTier{seam.PermissionTierFull, seam.PermissionTierProject} {
+		for _, tier := range []seam.PermissionTier{seam.PermissionTierFull, legacyWindowsWriteLimited} {
 			ran++
 			w.cancelTree(t, tier, c.name, c.command)
 		}
 	}
 	if hit, isAlias := pathHit(os.Getenv("PATH"), "pwsh"); isAlias {
-		for _, tier := range []seam.PermissionTier{seam.PermissionTierFull, seam.PermissionTierProject} {
+		for _, tier := range []seam.PermissionTier{seam.PermissionTierFull, legacyWindowsWriteLimited} {
 			ran++
 			w.cancelTree(t, tier, "pwsh-root", hit, "-NoProfile", "-Command", "ping -n 30 127.0.0.1")
 		}
