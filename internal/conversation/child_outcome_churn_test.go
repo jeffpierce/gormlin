@@ -153,6 +153,12 @@ func TestChildOutcomeDeliveredWhileOthersWrite(t *testing.T) {
 }
 
 // The worker list loads while worker jobs and transcripts are being written.
+//
+// Whether a job write lands inside a given read depends on how long writes
+// take: on a Windows runner two writes landed in the whole 0.14 s that a
+// fixed 20 reads took, both between reads. So the test reads at least
+// rosterChurnMinReads times and keeps reading until one read has overlapped
+// a write, failing only if none has by a generous deadline.
 func TestWorkerRosterReadsWhileJobsChange(t *testing.T) {
 	ctx := context.Background()
 	s, h := rosterPrincipalFixture(t, []seam.WorkProducerIdentity{rosterOwner("p", "a", "parent-a"), rosterOwner("p", "b", "parent-b"), rosterOwner("p", "c", "parent-c")})
@@ -175,8 +181,13 @@ func TestWorkerRosterReadsWhileJobsChange(t *testing.T) {
 		}
 	}()
 	<-first
-	changedDuring := 0
-	for i := 0; i < 20; i++ {
+	changedDuring, reads := 0, 0
+	deadline := time.Now().Add(rosterChurnDeadline)
+	for ; reads < rosterChurnMinReads || changedDuring == 0; reads++ {
+		if time.Now().After(deadline) {
+			break
+		}
+		i := reads
 		before := h.Jobs.RetainedStamp()
 		page, err := s.ReadWorkerRoster(ctx, "p", "", "", 10)
 		if h.Jobs.RetainedStamp() != before {
@@ -193,7 +204,12 @@ func TestWorkerRosterReadsWhileJobsChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	if changedDuring == 0 {
-		t.Fatal("no job write landed during a roster read; the case was not exercised")
+		t.Fatalf("no job write landed during any of %d roster reads in %v; the case was not exercised", reads, rosterChurnDeadline)
 	}
-	t.Logf("20 roster reads, %d of them while jobs were written", changedDuring)
+	t.Logf("%d roster reads, %d of them while jobs were written", reads, changedDuring)
 }
+
+const (
+	rosterChurnMinReads = 20
+	rosterChurnDeadline = 30 * time.Second
+)
