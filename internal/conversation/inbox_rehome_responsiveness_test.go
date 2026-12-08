@@ -248,6 +248,10 @@ func TestRehomeHoldsChangedHostIdentityAndReconciles(t *testing.T) {
 	}
 }
 
+// rehomeJoinBound is how long a test's cleanup waits for its rehome worker to
+// finish once it is cancelled and its lock released.
+var rehomeJoinBound = 10 * time.Second
+
 func TestCancelledRehomeRetainsExactQueuedFact(t *testing.T) {
 	s, from, to := rehomeFixture(t)
 	cmd := localGateCommand(from.ConversationID)
@@ -272,8 +276,8 @@ func TestCancelledRehomeRetainsExactQueuedFact(t *testing.T) {
 		unlockConv4()
 		select {
 		case <-finished:
-		case <-time.After(10 * time.Second):
-			t.Error("rehome worker did not finish before fixture teardown")
+		case <-time.After(rehomeJoinBound):
+			leaveRehomeFixture(t, "the rehome worker did not finish after its cancel and the lock's release")
 		}
 	})
 	go func() {

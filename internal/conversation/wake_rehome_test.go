@@ -5,7 +5,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -19,13 +22,45 @@ func (s *rehomeSink) Changed(topic seam.StateTopic, scope string, _ int64) {
 	}
 }
 
+// rehomeFixtureHolds marks, per test, a rehome fixture that a worker still runs in
+// (leaveRehomeFixture). Its teardown is then skipped: the shared state is not reset
+// and the directory is not removed under the live worker.
+var rehomeFixtureHolds sync.Map // *testing.T -> *atomic.Bool
+
+func rehomeFixtureHeld(t *testing.T) bool {
+	held, ok := rehomeFixtureHolds.Load(t)
+	return ok && held.(*atomic.Bool).Load()
+}
+
+// leaveRehomeFixture reports a worker that did not finish and leaves the test's
+// rehome fixture in place for it, so the hang is reported as a hang rather than
+// turning into a race with the fixture's teardown.
+func leaveRehomeFixture(t *testing.T, what string) {
+	t.Helper()
+	if held, ok := rehomeFixtureHolds.Load(t); ok {
+		held.(*atomic.Bool).Store(true)
+	}
+	buf := make([]byte, 1<<20)
+	buf = buf[:runtime.Stack(buf, true)]
+	t.Errorf("%s; the rehome fixture is left in place for it (shared state not reset, directory not removed)\n%s", what, buf)
+}
+
 func rehomeFixture(t *testing.T) (*Store, seam.ConversationCoordinate, seam.ConversationCoordinate) {
 	t.Helper()
+	held := &atomic.Bool{}
+	rehomeFixtureHolds.Store(t, held)
+	t.Cleanup(func() { rehomeFixtureHolds.Delete(t) })
 	oldFlight, oldFrames, oldSink := processFlight, frameStore, stateSink.Load()
 	processFlight = &flightMemory{inbox: map[seam.OpaqueID]*inboxRecord{}, wakes: map[seam.OpaqueID]*wakeRecord{}}
 	frameStore = &frameBook{byID: map[string][]seam.ConversationFrame{}, byKey: map[workFrameKey]seam.ConversationFrame{}}
-	t.Cleanup(func() { processFlight, frameStore = oldFlight, oldFrames; stateSink.Store(oldSink) })
-	root, h := openTestHomes(t)
+	t.Cleanup(func() {
+		if held.Load() {
+			return
+		}
+		processFlight, frameStore = oldFlight, oldFrames
+		stateSink.Store(oldSink)
+	})
+	root, h := openTestHomesKept(t, held.Load)
 	s := NewStore(h, nil)
 	if err := s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
 		t.Fatal(err)
@@ -40,7 +75,13 @@ func rehomeFixture(t *testing.T) (*Store, seam.ConversationCoordinate, seam.Conv
 	}
 	// The background record writers use the transcript directory; they finish
 	// before the temporary directory is removed.
-	t.Cleanup(func() { claimSettleWG.Wait(); discordSettleWG.Wait() })
+	t.Cleanup(func() {
+		if held.Load() {
+			return
+		}
+		claimSettleWG.Wait()
+		discordSettleWG.Wait()
+	})
 	return s, from, to
 }
 
