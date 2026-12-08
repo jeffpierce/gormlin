@@ -143,11 +143,6 @@ func (b *browserWiring) finishSecureCreation() {
 	s.mu.Unlock()
 	b.secureTabRemoved("secure_creation_settled")
 }
-func (b *browserWiring) secureIncognito() bool {
-	b.secure.mu.Lock()
-	defer b.secure.mu.Unlock()
-	return b.secure.mode == secureModeIncognito
-}
 func (b *browserWiring) secureTabRemoved(why string) {
 	b.startBrowserSettlement(func() { b.endSecureSession(why) })
 }
