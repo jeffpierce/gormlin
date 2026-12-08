@@ -200,5 +200,18 @@ int main(void) {
 #endif
   shim_download_release_callbacks(0);
   if (failures == 0) puts("Private download boundary fixtures passed");
+  configured_context = &private_profile; slot_id = 1; slot.context_kind = SHIM_CONTEXT_PRIVATE;
+  int prior = refusals;
+  check(shim_download_gate_save_page(&browser, IDC_SAVE_PAGE) == 1 &&
+      refusals == prior + 1 && last_stage == SHIM_DOWNLOAD_SAVE_PAGE && last_owner == 1 &&
+      last_refusal == SHIM_DOWNLOAD_PRIVATE, "Private Save Page command refuses before Chromium opens its save dialog");
+  check(shim_download_gate_save_page(&browser, IDC_PRINT) == 0 && refusals == prior + 1,
+      "unrelated Chrome commands are unchanged");
+  configured_context = &ordinary; slot.context_kind = SHIM_CONTEXT_CONTENT;
+  check(shim_download_gate_save_page(&browser, IDC_SAVE_PAGE) == 0 && refusals == prior + 1,
+      "ordinary Save Page uses normal Chromium behavior");
+  configured_context = &private_profile; slot_id = 0;
+  check(shim_download_gate_save_page(&browser, IDC_SAVE_PAGE) == 1 &&
+      refusals == prior + 2 && last_owner == 0, "a not-yet-adopted Private browser cannot Save Page");
   return failures != 0;
 }

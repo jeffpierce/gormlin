@@ -16,7 +16,8 @@ enum {
   SHIM_DOWNLOAD_BEFORE = 2,
   SHIM_DOWNLOAD_UPDATE = 3,
   SHIM_DOWNLOAD_MENU = 4,
-  SHIM_DOWNLOAD_ATTACHMENT = 5
+  SHIM_DOWNLOAD_ATTACHMENT = 5,
+  SHIM_DOWNLOAD_SAVE_PAGE = 6
 };
 
 /* Save is permitted only for a positively classified persistent profile.

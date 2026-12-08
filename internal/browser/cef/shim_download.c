@@ -18,6 +18,8 @@
 #include "shim_internal.h"
 #include "shim_download.h"
 #include "shim_secure.h"
+#include "include/capi/cef_command_handler_capi.h"
+#include "include/cef_command_ids.h"
 
 extern void goCefDownloadRefused(int handle, int stage, int refusal);
 
@@ -87,6 +89,45 @@ void shim_download_report_refusal(int refusal, int handle, int stage,
                              url != NULL ? (int)url->length : 0);
   if (own != NULL && p_cef_string_userfree_utf16_free != NULL)
     p_cef_string_userfree_utf16_free((void*)own);
+}
+
+/* Save Page is a Chromium browser command, not necessarily a download
+ * callback. Stop it before Chromium starts a SavePackage or presents UI. */
+int shim_download_gate_save_page(cef_browser_t* browser, int command_id) {
+  if (command_id != IDC_SAVE_PAGE) return 0;
+  int handle;
+  int refusal = shim_download_boundary(browser, &handle);
+  if (refusal == SHIM_DOWNLOAD_ALLOWED) return 0;
+  shim_download_report_refusal(refusal, handle, SHIM_DOWNLOAD_SAVE_PAGE, NULL, NULL);
+  return 1;
+}
+
+static cef_command_handler_t* g_native_save_page_gate;
+
+static int CEF_CALLBACK save_page_command(cef_command_handler_t* self,
+    cef_browser_t* browser, int command_id, cef_window_open_disposition_t disposition) {
+  (void)self; (void)disposition;
+  int handled = shim_download_gate_save_page(browser, command_id);
+  if (browser != NULL) browser->base.release(&browser->base);
+  return handled;
+}
+
+static cef_command_handler_t* CEF_CALLBACK get_native_save_page_gate(cef_client_t* client) {
+  (void)client;
+  if (g_native_save_page_gate != NULL)
+    g_native_save_page_gate->base.add_ref(&g_native_save_page_gate->base);
+  return g_native_save_page_gate;
+}
+
+/* The native default client has no Gormlin shortcut handler. It still needs
+ * the same browser-command gate before an extension window is adopted. */
+void shim_download_install_save_page_gate(cef_client_t* client) {
+  if (g_native_save_page_gate == NULL) {
+    g_native_save_page_gate = shim_rc_new(sizeof(*g_native_save_page_gate));
+    if (g_native_save_page_gate == NULL) return;
+    g_native_save_page_gate->on_chrome_command = save_page_command;
+  }
+  client->get_command_handler = get_native_save_page_gate;
 }
 
 enum {

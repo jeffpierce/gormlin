@@ -53,7 +53,7 @@ func goCefDownloadRefused(handle C.int, stage C.int, refusal C.int) {
 	where := map[C.int]string{
 		C.SHIM_DOWNLOAD_CAN: "can_download", C.SHIM_DOWNLOAD_BEFORE: "before_download",
 		C.SHIM_DOWNLOAD_UPDATE: "download_updated", C.SHIM_DOWNLOAD_MENU: "context_menu",
-		C.SHIM_DOWNLOAD_ATTACHMENT: "owned_attachment",
+		C.SHIM_DOWNLOAD_ATTACHMENT: "owned_attachment", C.SHIM_DOWNLOAD_SAVE_PAGE: "save_page",
 	}[stage]
 	switch refusal {
 	case C.SHIM_DOWNLOAD_PRIVATE:

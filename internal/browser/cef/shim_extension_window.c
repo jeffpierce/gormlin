@@ -299,6 +299,7 @@ cef_client_t* CEF_CALLBACK shim_extension_default_client(cef_browser_process_han
     display = (cef_display_handler_t*)shim_rc_new(sizeof(*display));
     download = (cef_download_handler_t*)shim_rc_new(sizeof(*download));
     shim_download_install_gate(download);
+    shim_download_install_save_page_gate(client);
     client->get_life_span_handler = get_lifespan;
     client->get_display_handler = get_display;
     client->get_download_handler = get_download;

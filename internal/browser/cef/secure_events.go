@@ -109,7 +109,7 @@ func secureCauseCode(cause string) string {
 }
 
 var secureDownloadStages = map[C.int]string{
-	1: "can_download", 2: "before_download", 3: "download_updated",
+	1: "can_download", 2: "before_download", 3: "download_updated", 6: "save_page",
 	4: "context_menu", 5: "owned_attachment",
 }
 

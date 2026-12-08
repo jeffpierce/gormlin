@@ -118,6 +118,9 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 		log.InfoContext(ctx, "harness screenshot completed", "module", "shell", "receipt", true,
 			"tool_call_id", call.ID, "width", result.Width, "height", result.Height,
 			"elapsed_ms", time.Since(started).Milliseconds())
+		if err := checkCapture(); err != nil {
+			return tools.ToolResult{}, err
+		}
 		return meta, nil
 	})
 }
