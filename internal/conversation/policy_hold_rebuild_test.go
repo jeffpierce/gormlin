@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -118,5 +119,61 @@ func TestPolicyHoldsAcrossARestart(t *testing.T) {
 	}
 	if page, _ = again.ReadPolicyParks(context.Background(), seam.PolicyParkQuery{}); len(page.Items) != 0 {
 		t.Fatalf("second restart holds = %d, want none", len(page.Items))
+	}
+}
+
+type policyHoldIndexReader struct{ pin *policyHoldIndexPin }
+
+func (r policyHoldIndexReader) acquireTranscriptIndex(context.Context, string, transcriptIndexReadOptions) (transcriptIndexPin, transcriptIndexReadReport, error) {
+	return r.pin, transcriptIndexReadReport{}, nil
+}
+
+type policyHoldIndexPin struct {
+	snapshot transcriptIndexSnapshot
+	line     transcriptFileLine
+	query    transcriptIndexQuery
+	iterated bool
+}
+
+func (p *policyHoldIndexPin) Metadata() transcriptIndexSnapshot { return p.snapshot }
+func (p *policyHoldIndexPin) Locate(context.Context, string) (transcriptIndexLocator, bool, transcriptIndexReadReport, error) {
+	return transcriptIndexLocator{}, false, transcriptIndexReadReport{}, nil
+}
+func (p *policyHoldIndexPin) Iterate(_ context.Context, q transcriptIndexQuery, visit func(transcriptIndexLocator) (bool, error)) (transcriptIndexReadReport, error) {
+	p.query, p.iterated = q, true
+	_, err := visit(transcriptIndexLocator{transcriptIndexPosition: transcriptIndexPosition{Ordinal: 1, Kind: factKinds, Fact: factPolicyHold}})
+	return transcriptIndexReadReport{}, err
+}
+func (p *policyHoldIndexPin) ReadLine(context.Context, transcriptIndexLocator) (transcriptFileLine, transcriptIndexReadReport, error) {
+	return p.line, transcriptIndexReadReport{TranscriptBytesRead: 7, TranscriptBytesDecoded: 7, LinesDecoded: 1}, nil
+}
+func (*policyHoldIndexPin) ReadSectionPage(context.Context, transcriptIndexSection, string) ([]byte, transcriptIndexReadReport, error) {
+	return nil, transcriptIndexReadReport{}, nil
+}
+func (*policyHoldIndexPin) Close() error { return nil }
+
+func TestReadPolicyHoldFactsUsesPostingAndRefusesTornTail(t *testing.T) {
+	ctx := context.Background()
+	line := transcriptFileLine{Value: json.RawMessage(`{"kind":"opened"}`)}
+	pin := &policyHoldIndexPin{
+		snapshot: transcriptIndexSnapshot{Binding: transcriptIndexBinding{PrefixBytes: 8, LastOrdinal: 1}, CapturedEOF: 8},
+		line:     line,
+	}
+	raws, candidates, bytesRead, err := readPolicyHoldFacts(ctx, policyHoldIndexReader{pin}, "c")
+	if err != nil || candidates != 1 || bytesRead != 7 || len(raws) != 1 {
+		t.Fatalf("indexed hold read: candidates=%d bytes=%d facts=%d err=%v", candidates, bytesRead, len(raws), err)
+	}
+	if pin.query.Posting != transcriptIndexByFact || pin.query.Key != factPolicyHold {
+		t.Fatalf("read used broad query: %+v", pin.query)
+	}
+
+	torn := *pin
+	torn.iterated = false
+	torn.snapshot.Tail.Cause = transcriptIndexTailIncomplete
+	torn.snapshot.CapturedEOF = 9
+	_, _, _, err = readPolicyHoldFacts(ctx, policyHoldIndexReader{&torn}, "c")
+	var typed *transcriptIndexError
+	if !errors.As(err, &typed) || typed.Cause != transcriptIndexTailIncomplete || torn.iterated {
+		t.Fatalf("strict torn tail was not refused before lookup: iterated=%v err=%v", torn.iterated, err)
 	}
 }
