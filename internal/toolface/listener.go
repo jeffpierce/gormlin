@@ -31,12 +31,19 @@ import (
 )
 
 // HTTPHandler returns the face's HTTP endpoint, in this order: "/hook" is the
-// UserPromptSubmit hook endpoint (hook.go); every other path passes the
-// pre-routing gate and then speaks MCP, because a client POSTs to exactly the
-// configured URL and a face is registered as a bare host:port, i.e. "/".
+// UserPromptSubmit hook endpoint (hook.go), behind the gate's browser checks
+// (Origin, Host); every other path passes the whole pre-routing gate and then
+// speaks MCP, because a client POSTs to exactly the configured URL and a face
+// is registered as a bare host:port, i.e. "/".
 func (s *Server) HTTPHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/hook" {
+			// Until 2026-12-07 /hook ran before any gate: a web page could
+			// POST text/plain to it and, through DNS rebinding, read back the
+			// Palace recall it returned.
+			if !s.gateBrowser(w, r) {
+				return
+			}
 			s.serveHook(w, r)
 			return
 		}

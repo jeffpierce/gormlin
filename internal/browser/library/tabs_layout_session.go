@@ -1,6 +1,7 @@
 package library
 
 import (
+	"log/slog"
 	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/layoutfile"
@@ -16,14 +17,13 @@ type savedSession struct {
 	closed        []seam.BrowserTab
 	answers       []seam.BrowserAnswerReference
 	closedAnswers []string
+	// unrecordedClosed counts closed tabs saved before closed_at/close_cause.
+	unrecordedClosed int
 }
 
-func tabsToLayout(tabs []seam.BrowserTab, limit int) []layoutfile.Tab {
+func tabsToLayout(tabs []seam.BrowserTab) []layoutfile.Tab {
 	var out []layoutfile.Tab
 	for _, t := range tabs {
-		if limit > 0 && len(out) == limit {
-			break
-		}
 		out = append(out, layoutfile.Tab{ID: t.ID, URL: t.URL, Title: t.Title, Pinned: t.Pinned, RestoreBasis: t.RestoreBasis})
 	}
 	return out
@@ -37,32 +37,77 @@ func tabsFromLayout(in []layoutfile.Tab) []seam.BrowserTab {
 	return out
 }
 
+// sessionToLayout builds the saved image. closed is already within the
+// closed runaway guard (QueueSession and load apply it with receipts). The
+// open runaway guard (GuardOpenTabs) and then the size guard
+// (guardSessionBytes) are applied here, to the image only: what they leave out
+// stays in Store memory and is returned, for the caller to name.
 func sessionToLayout(tabs []seam.BrowserTab, activeID string, closed []seam.BrowserTab,
-	answers []seam.BrowserAnswerReference, closes map[string]struct{}) layoutfile.Layout {
-	l := layoutfile.Layout{ActiveTabID: activeID, Tabs: tabsToLayout(tabs, 0), ClosedTabs: tabsToLayout(closed, layoutfile.MaxTabs)}
-	for _, a := range answers {
+	answers []seam.BrowserAnswerReference, closes map[string]struct{}) (layoutfile.Layout, []sessionOmission) {
+	closeIDs := make([]string, 0, len(closes))
+	for id := range closes {
+		closeIDs = append(closeIDs, id)
+	}
+	sort.Strings(closeIDs)
+	tabs, countDropped := GuardOpenTabs(tabs, activeID)
+	var omitted []sessionOmission
+	for _, t := range countDropped {
+		omitted = append(omitted, sessionOmission{list: SessionListOpen, cause: omittedByCount, tab: t})
+	}
+	parts, sized := guardSessionBytes(sessionParts{open: tabs, activeID: activeID, closed: closed, answers: answers, closes: closeIDs})
+	omitted = append(omitted, sized...)
+	l := layoutfile.Layout{ActiveTabID: parts.activeID, Tabs: tabsToLayout(parts.open), ClosedTabs: closedToLayout(parts.closed)}
+	for _, a := range parts.answers {
 		l.Answers = append(l.Answers, layoutfile.Answer{ID: a.ID, TabID: a.TabID, ConversationID: a.ConversationID,
 			RequestID: a.RequestID, OperationID: a.OperationID, ObservedURL: a.ObservedURL, State: a.State,
 			CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt})
 	}
-	for id := range closes {
-		l.ClosedAnswers = append(l.ClosedAnswers, id)
+	if len(parts.closes) > 0 {
+		l.ClosedAnswers = parts.closes
 	}
-	sort.Strings(l.ClosedAnswers)
-	return l
+	return l, omitted
+}
+
+// sessionImageLocked is the saved image of Store memory plus the omissions
+// not named before; the caller logs those after releasing m.mu. Caller holds
+// m.mu.
+func (m *memory) sessionImageLocked() (layoutfile.Layout, []sessionOmission) {
+	l, omitted := sessionToLayout(m.tabs, m.activeID, m.closed, m.answers, m.closes)
+	keys := make([]string, len(omitted))
+	for i, o := range omitted {
+		keys[i] = o.key()
+	}
+	var fresh []sessionOmission
+	for _, i := range m.notSaved.note(keys) {
+		fresh = append(fresh, omitted[i])
+	}
+	return l, fresh
+}
+
+func logSessionOmissions(omitted []sessionOmission) {
+	for _, o := range omitted {
+		switch {
+		case o.cause == omittedByCount:
+			LogOpenTabNotSaved(slog.Default(), OpenTabNotSavedAtQueue, o.tab)
+		case o.list == SessionListAnswers || o.list == SessionListClosedAnswers:
+			LogSessionAnswerNotSaved(slog.Default(), o)
+		default:
+			LogSessionTabNotSaved(slog.Default(), o.list, o.tab, o.entryBytes)
+		}
+	}
 }
 
 func cloneSessionLayout(l layoutfile.Layout) layoutfile.Layout {
 	l.Tabs = append([]layoutfile.Tab(nil), l.Tabs...)
-	l.ClosedTabs = append([]layoutfile.Tab(nil), l.ClosedTabs...)
+	l.ClosedTabs = append([]layoutfile.ClosedTab(nil), l.ClosedTabs...)
 	l.Answers = append([]layoutfile.Answer(nil), l.Answers...)
 	l.ClosedAnswers = append([]string(nil), l.ClosedAnswers...)
 	return l
 }
 
 func sessionFromLayout(l layoutfile.Layout) savedSession {
-	s := savedSession{tabs: tabsFromLayout(l.Tabs), activeID: l.ActiveTabID, closed: tabsFromLayout(l.ClosedTabs),
-		closedAnswers: l.ClosedAnswers}
+	s := savedSession{tabs: tabsFromLayout(l.Tabs), activeID: l.ActiveTabID, closedAnswers: l.ClosedAnswers}
+	s.closed, s.unrecordedClosed = closedFromLayout(l.ClosedTabs)
 	for _, a := range l.Answers {
 		s.answers = append(s.answers, seam.BrowserAnswerReference{ID: a.ID, TabID: a.TabID, ConversationID: a.ConversationID,
 			RequestID: a.RequestID, OperationID: a.OperationID, ObservedURL: a.ObservedURL, State: a.State,

@@ -18,7 +18,7 @@ func (a *Authority) newToolLoad(op *opState, defs []seam.ToolDefinition, origin 
 	if origin != nil && origin.Work != nil {
 		producer = origin.Work.Producer.Kind
 	}
-	set := toolload.New(defs, initialToolLoads(producer)...)
+	set := toolload.New(defs, initialToolLoads(producer, defs)...)
 	log := a.logWith(op.operationID, op.traceID)
 	names := make([]string, len(defs))
 	for i, d := range defs {
@@ -39,13 +39,30 @@ func (a *Authority) newToolLoad(op *opState, defs []seam.ToolDefinition, origin 
 
 // initialToolLoads names the deferrable tools the host advertises from the
 // first request of work from this producer: a Jobs task worker starts with
-// dag loaded. The send path and the next-request estimate both use it, so the
-// estimate counts the same schemas the request will carry.
-func initialToolLoads(producerKind string) []toolload.InitialLoad {
+// dag loaded, and any operation that may run exec starts with jobs loaded,
+// because a foreground command's result points at jobs action=output for the
+// output it leaves out (a cut preview, a gap, an unverified tail). That route
+// must not need a tool_search first. The send path and the next-request
+// estimate both use it, so the estimate counts the same schemas the request
+// will carry.
+func initialToolLoads(producerKind string, defs []seam.ToolDefinition) []toolload.InitialLoad {
+	var loads []toolload.InitialLoad
 	if producerKind == seam.DAGRunWorkProducerKind {
-		return []toolload.InitialLoad{{Name: "dag", Reason: "jobs_task_worker"}}
+		loads = append(loads, toolload.InitialLoad{Name: "dag", Reason: "jobs_task_worker"})
 	}
-	return nil
+	if admitted(defs, "exec") && admitted(defs, "jobs") {
+		loads = append(loads, toolload.InitialLoad{Name: "jobs", Reason: "exec_output_route"})
+	}
+	return loads
+}
+
+func admitted(defs []seam.ToolDefinition, name string) bool {
+	for _, def := range defs {
+		if def.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // advertisedDefinitions is what a provider request carries for this operation

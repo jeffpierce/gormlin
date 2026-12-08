@@ -2,12 +2,27 @@ package main
 
 import (
 	"errors"
+	"time"
+
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Caller holds b.mu. Late acceptance keeps intent order in the one existing
 // ClosedTabs slice; it does not deduplicate by the retained UI tab ID.
+// The entry is stamped with when it closed; its cause is the caller's. This is
+// where the list grows, so the runaway guard is applied here, naming each
+// entry it drops.
 func (b *browserWiring) insertClosedSnapshotLocked(snapshot browserTabState) {
+	if snapshot.closedAt.IsZero() {
+		snapshot.closedAt = time.Now().UTC()
+	}
+	if snapshot.closeCause == "" {
+		// Every insert site names its cause; an empty one is a missed site,
+		// recorded as such rather than guessed.
+		snapshot.closeCause = closeCauseUnattributed
+	}
 	at := 0
 	for at < len(b.closedTabs) && b.closedTabs[at].reopenOrder > snapshot.reopenOrder {
 		at++
@@ -15,6 +30,20 @@ func (b *browserWiring) insertClosedSnapshotLocked(snapshot browserTabState) {
 	b.closedTabs = append(b.closedTabs, browserTabState{})
 	copy(b.closedTabs[at+1:], b.closedTabs[at:])
 	b.closedTabs[at] = snapshot
+	kept, dropped := browserlibrary.GuardClosedTabs(b.closedTabs)
+	b.closedTabs = kept
+	for i := range dropped {
+		browserlibrary.LogClosedTabEvicted(b.log, browserlibrary.ClosedTabEvictedAtClose, closedTabRecord(&dropped[i]))
+	}
+}
+
+// closeCauseUnattributed marks a closed-tab entry whose insert site gave no
+// cause: a bug to fix at that site, kept visible in the saved entry.
+const closeCauseUnattributed = "unattributed"
+
+// closedTabRecord is a closed tab's identity for its eviction receipt.
+func closedTabRecord(t *browserTabState) seam.BrowserTab {
+	return seam.BrowserTab{ID: t.ID, URL: t.URL, Title: t.Title, ClosedAt: t.closedAt, CloseCause: t.closeCause}
 }
 
 // A restart capture may outrun the ticket's waiter. Observe its retained fact

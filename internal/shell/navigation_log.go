@@ -1,27 +1,8 @@
 package shell
 
-import "net/url"
+import "github.com/jeffpierce/gormlin/internal/navredact"
 
 // RedactNavigationURL keeps the stable destination identity in diagnostics
-// while removing query and fragment values. The initial URL carries autorun
-// text in its query, and completed URLs can be supplied by page navigation;
-// neither value belongs in a receipt. The returned value is for logging only;
-// callers must keep using the original URL for navigation and callbacks.
-func RedactNavigationURL(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "<invalid-navigation-url>"
-	}
-	if u.Opaque != "" {
-		return u.Scheme + ":<opaque-navigation-redacted>"
-	}
-	u.User = nil
-	u.RawQuery = ""
-	u.ForceQuery = false
-	u.Fragment = ""
-	u.RawFragment = ""
-	return u.String()
-}
+// while removing query and fragment values; see navredact.URL, which holds the
+// rule so packages that build without the CEF SDK share it.
+func RedactNavigationURL(raw string) string { return navredact.URL(raw) }

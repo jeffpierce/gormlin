@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/layoutfile"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -62,6 +63,14 @@ type memory struct {
 	closes                map[string]struct{}
 	palace                map[string]*answerPalaceRow // key: principal|answer
 	forwards              []AnswerForwardLink
+	// reportedEvictions holds the closes the QueueSession count backstop has
+	// already named (keyed by the whole close, with multiplicity, since closed
+	// entries may share a tab ID), so a caller that keeps resending them is not
+	// re-paged. It holds only the current drops.
+	reportedEvictions receiptLedger
+	// notSaved holds the tabs the size guard has already named as left out of
+	// the saved image; it holds only the current omissions.
+	notSaved receiptLedger
 }
 
 func NewStore(l *homes.Homes, p Palace) *Store {
@@ -109,7 +118,8 @@ func (s *Store) Load(ctx context.Context) (Snapshot, error) {
 			s.mem.closes[id] = struct{}{}
 		}
 		slog.Default().Info("browser session loaded from window layout", "module", "browser", "tabs", len(saved.tabs),
-			"active", saved.activeID, "closed_tabs", len(saved.closed), "answers", len(saved.answers), "closed_answers", len(saved.closedAnswers))
+			"active", saved.activeID, "closed_tabs", len(saved.closed), "closed_tabs_close_not_recorded", saved.unrecordedClosed,
+			"answers", len(saved.answers), "closed_answers", len(saved.closedAnswers))
 	}
 	out.Tabs = append([]seam.BrowserTab(nil), s.mem.tabs...)
 	out.Closed = append([]seam.BrowserTab(nil), s.mem.closed...)
@@ -175,7 +185,22 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 		}
 	}
 	m.tabs = append([]seam.BrowserTab(nil), snapshot.Tabs...)
-	m.closed = append([]seam.BrowserTab(nil), snapshot.Closed...)
+	// Open tabs stay whole in memory; the open runaway guard and the size
+	// guard only shape the saved image (sessionImageLocked names what they
+	// leave out).
+	// The browser applies the runaway guard where its list grows; this is the
+	// backstop for a snapshot that still arrives past it. Each dropped tab is
+	// named once, not on every later save that repeats it.
+	closed, dropped := GuardClosedTabs(snapshot.Closed)
+	m.closed = append([]seam.BrowserTab(nil), closed...)
+	droppedKeys := make([]string, len(dropped))
+	for i, tab := range dropped {
+		droppedKeys[i] = closedTabKey(tab)
+	}
+	var newlyDropped []seam.BrowserTab
+	for _, i := range m.reportedEvictions.note(droppedKeys) {
+		newlyDropped = append(newlyDropped, dropped[i])
+	}
 	m.activeID = snapshot.ActiveID
 	for _, id := range snapshot.ClosedAnswers {
 		m.closes[id] = struct{}{}
@@ -189,6 +214,8 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 	m.latestSessionRevision++
 	revision := m.latestSessionRevision
 	var err error
+	var omitted []sessionOmission
+	var image layoutfile.Layout
 	if s.tabs == nil {
 		err = s.tabPersistenceErr
 		if err == nil {
@@ -198,12 +225,18 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 	} else {
 		// Keep revision allocation and enqueue order under m.mu. Enqueue only
 		// updates bounded persister state; file IO belongs to its worker.
-		s.tabs.queueSession(revision, sessionToLayout(m.tabs, m.activeID, m.closed, m.answers, m.closes))
+		image, omitted = m.sessionImageLocked()
+		s.tabs.queueSession(revision, image)
 	}
 	tabCount, answerCount, persistenceAvailable := len(m.tabs), len(m.answers), s.tabs != nil
+	savedTabs := len(image.Tabs)
 	m.mu.Unlock()
+	for _, tab := range newlyDropped {
+		LogClosedTabEvicted(slog.Default(), ClosedTabEvictedAtQueue, tab)
+	}
+	logSessionOmissions(omitted)
 	slog.Default().Debug("browser library session queued", "module", "browser", "revision", revision,
-		"tabs", tabCount, "answers", answerCount, "persistence_available", persistenceAvailable)
+		"tabs", tabCount, "tabs_saved", savedTabs, "answers", answerCount, "persistence_available", persistenceAvailable)
 	return revision, err
 }
 

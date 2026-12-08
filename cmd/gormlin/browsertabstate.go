@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -44,13 +46,18 @@ type browserTabState struct {
 	reopenSlot int
 	// untouchedHome: this tab is the Home that replaced a closed last tab and has
 	// shown nothing else since; reopen reuses it instead of adding a second tab.
-	untouchedHome    bool
-	homeIntent       *tabHomeIntent // ordinary final-Home intent; never a native-close witness
-	homeSettlement   *tabHomeIntent // one unresolved old snapshot, independent of future navigation authority
-	homePrompt       *tabHomeIntent // bounded exact prompt binding until answer/reset/document progress
-	homeAddressSeq   uint64
-	pinVersion       uint64
-	reopenOrder      uint64
+	untouchedHome  bool
+	homeIntent     *tabHomeIntent // ordinary final-Home intent; never a native-close witness
+	homeSettlement *tabHomeIntent // one unresolved old snapshot, independent of future navigation authority
+	homePrompt     *tabHomeIntent // bounded exact prompt binding until answer/reset/document progress
+	homeAddressSeq uint64
+	pinVersion     uint64
+	reopenOrder    uint64
+	// closedAt and closeCause are set when the tab enters the recently closed
+	// list (insertClosedSnapshotLocked) and saved with it; see
+	// layoutfile.ClosedTab. closeCause is who or what closed the tab.
+	closedAt         time.Time
+	closeCause       string
 	reuseIntent      *tabHomeReuse
 	titlePending     bool          // a new document committed and has not yet reported its own title
 	navigationIntent seam.OpaqueID // latest explicit host intent, not a native document token
