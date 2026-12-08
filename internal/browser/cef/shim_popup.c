@@ -216,7 +216,9 @@ int shim_popup_after_created(cef_browser_t* browser) {
   /* The popup owns its frame before anything can show it, so a capture loss
    * reported during the show finds this popup and its frame. */
   p->frame=shim_popup_frame_adopt(browser,p->opener_handle,opener,&popup_id);
-  if(p->frame && !shim_popup_frame_show(p->frame,browser,p->opener_handle)){
+  int shown=p->frame?shim_popup_frame_show(p->frame,browser,p->opener_handle):SHIM_POPUP_FRAME_SHOWN;
+  if(shown==SHIM_POPUP_FRAME_FENCED) return 1; /* hidden; its profile's retirement closes it */
+  if(shown==SHIM_POPUP_FRAME_REFUSED){
     /* Never shown, so nothing to ask about leaving: retire it forcibly, no
      * beforeunload, and report it refused rather than opened. */
     p->withheld=1;p->closing=1;

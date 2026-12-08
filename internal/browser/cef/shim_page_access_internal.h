@@ -41,6 +41,10 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
     unsigned int* win32_error);
 void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int opener_id,
     int* popup_id);
+/* shim_popup_frame_show's answers. FENCED: the frame's profile may not show
+ * now (the sign-out show gate); it stays hidden and that profile's forced
+ * retirement closes it, so it is neither opened nor a capture refusal. */
+enum { SHIM_POPUP_FRAME_REFUSED = 0, SHIM_POPUP_FRAME_SHOWN = 1, SHIM_POPUP_FRAME_FENCED = 2 };
 int shim_popup_frame_show(void* frame, cef_browser_t* browser, int opener_handle);
 void shim_popup_frame_title(void* frame, const cef_string_t* title);
 void shim_popup_frame_release(void* frame);
@@ -60,7 +64,7 @@ static inline void* shim_popup_frame_adopt(cef_browser_t* b, int h, int o, int* 
 }
 static inline int shim_popup_frame_show(void* f, cef_browser_t* b, int h) {
   (void)f; (void)b; (void)h;
-  return 1;
+  return SHIM_POPUP_FRAME_SHOWN;
 }
 static inline void shim_popup_frame_title(void* f, const cef_string_t* t) { (void)f; (void)t; }
 static inline void shim_popup_frame_release(void* f) { (void)f; }

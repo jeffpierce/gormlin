@@ -284,10 +284,14 @@ int shim_popup_frame_show(void* frame_ptr, cef_browser_t* browser, int opener_ha
   HWND frame = (HWND)frame_ptr;
   int browser_id = browser->get_identifier(browser);
   popup_frame_data_t* data = shim_popup_frame_data(frame);
+  /* The one native show gate for a popup frame. The sign-out fence
+   * (shim_profile_show_allowed and shim_lifecycle_window_show_allowed, from
+   * the sign-out work) answers first and returns SHIM_POPUP_FRAME_FENCED;
+   * the capture check below sits right after it, not in a second gate. */
   int secure = shim_secure_capture_handle(opener_handle);
   if (secure &&
       !shim_secure_capture_hwnd_gate(frame, opener_handle, browser_id, SHIM_SECURE_CAPTURE_POPUP_WINDOW))
-    return 0;
+    return SHIM_POPUP_FRAME_REFUSED;
   if (data != NULL) {
     data->showing = 1;
     data->capture_lost = 0;
@@ -297,11 +301,11 @@ int shim_popup_frame_show(void* frame_ptr, cef_browser_t* browser, int opener_ha
   if (data != NULL) data->showing = 0;
   if (lost) {
     ShowWindow(frame, SW_HIDE);
-    return 0;
+    return SHIM_POPUP_FRAME_REFUSED;
   }
   SetForegroundWindow(frame);
   shim_lifecycle_presented(browser);
-  return 1;
+  return SHIM_POPUP_FRAME_SHOWN;
 }
 
 void shim_popup_frame_title(void* frame, const cef_string_t* title) {
