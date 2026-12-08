@@ -7,6 +7,7 @@
 #include <wchar.h>
 
 static HHOOK create_hook;
+static const wchar_t profile_property[] = L"Gormlin.SecureTransientProfile";
 static const wchar_t withheld_property[] = L"Gormlin.SecureTransientWithheld";
 
 static void receipt(const char* cause, const char* effect, uint64_t profile, DWORD error) {
@@ -21,8 +22,8 @@ static LRESULT CALLBACK guard_window(HWND hwnd, UINT message, WPARAM wp, LPARAM 
  * thread as Secure while a Secure browser is pending or live. */
 static uint64_t transient_profile(HWND parent) {
   while (parent) {
-    DWORD_PTR profile = 0;
-    if (GetWindowSubclass(parent, guard_window, 0, &profile)) return profile;
+    uint64_t profile = (uintptr_t)GetPropW(parent, profile_property);
+    if (profile) return profile;
     uint64_t owner = shim_lifecycle_native_window_profile((uintptr_t)parent);
     if (owner) return owner;
     parent = (GetWindowLongPtrW(parent, GWL_STYLE) & WS_CHILD)
@@ -62,8 +63,9 @@ static int cloak(HWND hwnd, uint64_t profile) {
 }
 
 int shim_secure_transient_withhold(HWND hwnd, uint64_t profile) {
-  DWORD_PTR guarded_profile = 0;
-  if (!GetWindowSubclass(hwnd, guard_window, 0, &guarded_profile)) return 0;
+  uint64_t guarded_profile = (uintptr_t)GetPropW(hwnd, profile_property);
+  if (!guarded_profile) return 0;
+  if (!profile) profile = guarded_profile;
   if (!SetPropW(hwnd, withheld_property, (HANDLE)1))
     receipt("native_withhold_marker_failed", "show_refused", profile, GetLastError());
   return cloak(hwnd, profile);
@@ -91,6 +93,7 @@ static LRESULT CALLBACK guard_window(HWND hwnd, UINT message, WPARAM wp, LPARAM 
   } else if (message == WM_NCDESTROY) {
     RemoveWindowSubclass(hwnd, guard_window, id);
     RemovePropW(hwnd, withheld_property);
+    RemovePropW(hwnd, profile_property);
   }
   return DefSubclassProc(hwnd, message, wp, lp);
 }
@@ -106,9 +109,18 @@ static LRESULT CALLBACK create_window(int code, WPARAM wp, LPARAM lp) {
     if (!(create->style & WS_CHILD) && create->hwndParent != HWND_MESSAGE &&
         !has_explicit_gate(create->lpszClass)) {
       uint64_t profile = transient_profile(create->hwndParent);
-      if (profile && !SetWindowSubclass((HWND)wp, guard_window, 0, (DWORD_PTR)profile)) {
-        receipt("native_subclass_failed", "creation_refused", profile, GetLastError());
-        return 1;
+      HWND hwnd = (HWND)wp;
+      if (profile) {
+        if (!SetPropW(hwnd, profile_property, (HANDLE)(uintptr_t)profile)) {
+          receipt("native_profile_marker_failed", "creation_refused", profile, GetLastError());
+          return 1;
+        }
+        if (!SetWindowSubclass(hwnd, guard_window, 0, (DWORD_PTR)profile)) {
+          DWORD error = GetLastError();
+          RemovePropW(hwnd, profile_property);
+          receipt("native_subclass_failed", "creation_refused", profile, error);
+          return 1;
+        }
       }
     }
   }
@@ -135,8 +147,8 @@ struct hide_result {
 
 static BOOL CALLBACK hide_transient(HWND hwnd, LPARAM data) {
   struct hide_result* result = (struct hide_result*)data;
-  DWORD_PTR profile = 0;
-  if (GetWindowSubclass(hwnd, guard_window, 0, &profile) && profile == result->profile) {
+  uint64_t profile = (uintptr_t)GetPropW(hwnd, profile_property);
+  if (profile == result->profile) {
     /* Keep the HWND off screen even if Chromium later attempts to re-show it
      * without sending WM_WINDOWPOSCHANGING. */
     int cloaked = shim_secure_transient_withhold(hwnd, profile);
