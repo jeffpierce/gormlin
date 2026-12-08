@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"reflect"
 
+	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -139,7 +140,13 @@ func (s *Store) commitAction(ctx context.Context, b *body, action seam.JobAction
 		s.actionMutationLog(slog.LevelWarn, "job control write reservation unavailable", "job_id", b.Record.JobID,
 			"command_id", action.Receipt.CommandID, "attempts", waited.attempts, "wait_ms", waited.waited.Milliseconds(),
 			"cause", err.Error(), "effect", "control action was not prepared")
+		var overBound *filestore.FileBoundError
 		switch {
+		case errors.As(err, &overBound):
+			// The job's file would be over the file bound with this control's anchor in it. Retrying cannot help, so
+			// the reply carries the size and the bound; the job file's name and path stay in the log line above.
+			return &Error{Code: seam.CodeJobInvalid, Message: fmt.Sprintf("this control would make the job's file %d bytes, over the %d-byte file bound; nothing was stopped or changed",
+				overBound.Bytes, overBound.Bound), cause: err}
 		case errors.Is(err, jobfiles.ErrControlReserveCapacity):
 			return &Error{Code: seam.CodeJobConflict, Message: "Gormlin is still saving earlier stop and control requests; nothing was stopped or changed yet, try again in a moment", cause: err}
 		case errors.Is(err, jobfiles.ErrFinalizationBusy) && ctx.Err() == nil:

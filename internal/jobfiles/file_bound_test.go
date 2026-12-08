@@ -415,3 +415,43 @@ func TestReplacementReadbackOverTheBoundKeepsItsCause(t *testing.T) {
 		t.Fatalf("read-back refusal does not name the file and the bound: %v", err)
 	}
 }
+
+// The aggregate control quota (control_reservation.go) still charges each reservation its body's bytes, as on main
+// 067e4c241; only the per-file check counts the newline. Dot's repro on PR #59 was a 1,740-byte envelope with 1,740
+// credits left; this fixture's smallest envelope is larger, so it runs the same case at 2,048: a 2,048-byte control
+// envelope with exactly 2,048 credits left is admitted, and holds 2,048 credits until it closes.
+func TestControlQuotaChargesTheBodyAsOnMain(t *testing.T) {
+	const body = 2048
+	ctx := context.Background()
+	s := newFinalizationStore(t)
+	before, after := paddedControlFixture(t, s, "quota", body)
+	for attempt := 0; attempt < 100; attempt++ {
+		s.controlMu.Lock()
+		s.controlBytes = maxControlReservationBytes - body
+		s.controlMu.Unlock()
+		token, err := s.TryReserveControlWrite(ctx, before, after)
+		if err != nil {
+			t.Fatalf("%d-byte control with %d credits left: %v", body, body, err)
+		}
+		frozen, _ := json.MarshalIndent(token.next, "", "  ")
+		if len(frozen) != body {
+			token.Close()
+			continue // the reservation's stamp had fewer than nine fraction digits; aim again
+		}
+		s.controlMu.Lock()
+		count, held := s.controlCount, s.controlBytes
+		s.controlMu.Unlock()
+		token.Close()
+		if count != 1 || held != maxControlReservationBytes {
+			t.Fatalf("reservation holds %d credits in %d reservations, want %d in 1", held-(maxControlReservationBytes-body), count, body)
+		}
+		s.controlMu.Lock()
+		held = s.controlBytes
+		s.controlMu.Unlock()
+		if held != maxControlReservationBytes-body {
+			t.Fatalf("closing the reservation left %d credits held, want %d", held, maxControlReservationBytes-body)
+		}
+		return
+	}
+	t.Fatal("no attempt stamped a nine-digit UpdatedAt")
+}

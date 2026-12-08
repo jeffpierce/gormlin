@@ -70,8 +70,8 @@ func (s *Store) TryReserveControlWrite(ctx context.Context, expected, next Job) 
 		return nil, err
 	}
 	// The frozen envelope's file on disk, checked as PrepareJSON will check it when the reservation writes.
-	fileBytes, err := filestore.CheckJSONFile(fmt.Sprintf("job %s control envelope", next.ID), data)
-	if err != nil {
+	// The aggregate quota below still charges the body alone, exactly as before.
+	if _, err := filestore.CheckJSONFile(fmt.Sprintf("job %s control envelope", next.ID), data); err != nil {
 		return nil, err
 	}
 	if !s.lifeMu.TryLock() {
@@ -106,7 +106,7 @@ func (s *Store) TryReserveControlWrite(ctx context.Context, expected, next Job) 
 		return nil, ErrFinalizationBusy
 	}
 	defer root.controlMu.Unlock()
-	size := int64(fileBytes)
+	size := int64(len(data))
 	if root.controlCount >= maxControlReservations || size > maxControlReservationBytes-root.controlBytes {
 		return nil, ErrControlReserveCapacity
 	}
