@@ -64,32 +64,50 @@ func Within(path, root string) bool {
 }
 
 // Covers reports whether path is root or inside it. path should already be
-// resolved. root is resolved here, and when the spellings disagree the
-// decision falls to file identity: some existing ancestor of path is the same
-// file as root.
+// resolved. When root exists the answer is file identity alone: some existing
+// ancestor of path (path itself included) is the same file as root. Spelling
+// never decides then, because a spelling match can name another file: on a
+// case-sensitive folder on NTFS or APFS, "Notes" and "notes" are two folders
+// that a case-folded comparison would take for one. Only a root that does not
+// exist yet is compared by spelling, exactly, case included, since no file
+// inside it exists to prove anything.
 func Covers(root, path string) bool {
-	if Within(path, root) {
-		return true
+	if rootInfo, err := os.Stat(root); err == nil {
+		return coveredByIdentity(rootInfo, path)
 	}
 	resolvedRoot, err := ResolveLenient(root)
 	if err != nil {
 		return false
 	}
-	if Within(path, resolvedRoot) {
-		return true
+	if rootInfo, err := os.Stat(resolvedRoot); err == nil {
+		return coveredByIdentity(rootInfo, path)
 	}
-	rootInfo, err := os.Stat(resolvedRoot)
-	if err != nil {
-		return false
-	}
+	return withinExactly(path, root) || withinExactly(path, resolvedRoot)
+}
+
+func coveredByIdentity(rootInfo os.FileInfo, path string) bool {
 	for current := filepath.Clean(path); ; current = filepath.Dir(current) {
-		if info, statErr := os.Stat(current); statErr == nil && os.SameFile(info, rootInfo) {
+		if info, err := os.Stat(current); err == nil && os.SameFile(info, rootInfo) {
 			return true
 		}
 		if filepath.Dir(current) == current {
 			return false
 		}
 	}
+}
+
+// withinExactly is Within with every name compared exactly, case included,
+// on every platform (filepath.Rel folds case on Windows).
+func withinExactly(path, root string) bool {
+	path, root = filepath.Clean(path), filepath.Clean(root)
+	if path == root {
+		return true
+	}
+	prefix := root
+	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
+		prefix += string(filepath.Separator)
+	}
+	return strings.HasPrefix(path, prefix)
 }
 
 // ErrUnsupported is FinalPath on a platform that cannot name an open file.

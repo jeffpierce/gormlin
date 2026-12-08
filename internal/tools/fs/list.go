@@ -3,6 +3,7 @@ package fs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -92,7 +93,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 		return tools.ToolResult{}, newToolError(CodePath, fmt.Sprintf("fs.list: cannot read search root %q: %v", walkRoot, walkStatErr), walkStatErr)
 	}
 	if walkStatErr == nil && !walkMissing {
-		walkErr = filepath.WalkDir(walkRoot, func(filePath string, entry os.DirEntry, err error) error {
+		walkErr = walk.Walk(ctx, "list", func(filePath string, entry os.DirEntry, err error, item walkItem) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -102,7 +103,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 				}
 				return nil
 			}
-			if _, admitted := walk.admit(ctx, "list", filePath, entry); !admitted {
+			if !item.Admitted() {
 				omissions.Skipped("denied", filePath)
 				if entry.IsDir() {
 					return filepath.SkipDir
@@ -146,7 +147,11 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 					// Stat while walking (the walk checks Stop on every entry)
 					// and keep only the newest `limit`; nothing unbounded runs
 					// after the walk.
-					info, statErr := os.Stat(filePath)
+					info, statErr := item.Info()
+					if errors.Is(statErr, errEntryDenied) {
+						omissions.Skipped("denied", filePath)
+						return nil
+					}
 					if statErr != nil {
 						if !os.IsNotExist(statErr) {
 							omissions.Skipped("unreadable", filePath)

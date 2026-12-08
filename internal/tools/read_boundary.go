@@ -57,6 +57,9 @@ type ReadBoundary struct {
 	folders     []boundaryFolder
 	credentials []credentialRoot
 	base        string
+	// enrolledErr is why the enrolled credential files could not be listed;
+	// every read is then refused, because none can be shown not to be one.
+	enrolledErr error
 
 	mu    sync.Mutex
 	stats map[string]os.FileInfo // per call: ancestors looked at, nil when missing
@@ -78,6 +81,10 @@ type CredentialSources struct {
 	DataRoot              string
 	CodexHome             string
 	ClaudeCredentialsPath string
+	// EnrolledFiles lists the file locators of every enabled credential
+	// source the credential authority holds, the saved places its observers
+	// read sign-ins from, without reading what is in them. nil: none.
+	EnrolledFiles func() ([]string, error)
 }
 
 // ReadVerdict is one read boundary decision. Reason is plain words for the
@@ -118,7 +125,9 @@ func NewReadBoundary(workspaceRoots []string, added []toolperm.AddedFolder, sour
 		}
 		addFolder(folder.Path, ReadPathAddedFolder, folder.RuleKey)
 	}
-	for _, root := range credentialLocations(sources) {
+	roots, enrolledErr := credentialLocations(sources)
+	b.enrolledErr = enrolledErr
+	for _, root := range roots {
 		spellings := []string{}
 		if clean, err := filepath.Abs(filepath.Clean(root.path)); err == nil {
 			spellings = append(spellings, clean)
@@ -157,7 +166,11 @@ func (b *ReadBoundary) Check(raw string) ReadVerdict {
 			Cause:  "a device path or a network share outside every allowed folder is not opened",
 			Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " is outside them"}
 	}
-	resolved, err := pathid.Resolve(lexical)
+	resolved, err := pathid.ResolveLocal(lexical)
+	if errors.Is(err, pathid.ErrNetworkPath) {
+		return ReadVerdict{Path: lexical, PathClass: ReadPathLinkOutside, Rule: ReadRuleBoundary, Cause: err.Error(),
+			Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " is a link that leads to a network location, which is not opened"}
+	}
 	if err != nil {
 		return ReadVerdict{PathClass: ReadPathUnresolvable, Rule: ReadRuleBoundary, Cause: err.Error(),
 			Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and a link in " + quoted(raw) + " could not be followed to check where it leads"}
@@ -169,6 +182,12 @@ func (b *ReadBoundary) Check(raw string) ReadVerdict {
 // spelling (ignoring case) and by file identity of every ancestor; folders by
 // file identity, or by spelling for a folder that does not exist yet.
 func (b *ReadBoundary) decide(raw, lexical, resolved string, cached bool) ReadVerdict {
+	if b.enrolledErr != nil {
+		return ReadVerdict{Path: resolved, PathClass: ReadPathUnresolvable, Rule: ReadRuleCredential,
+			Cause: "the enrolled credential files could not be listed: " + b.enrolledErr.Error(),
+			Reason: readRefusalPrefix + "nothing while the list of saved sign-in files cannot be read, so " + quoted(raw) +
+				" cannot be shown not to be one of them"}
+	}
 	for _, path := range []string{resolved, lexical} {
 		if class, ok := b.credentialBySpelling(path); ok {
 			return credentialVerdict(raw, resolved, class)
@@ -228,18 +247,16 @@ func credentialVerdict(raw, resolved, class string) ReadVerdict {
 
 // CheckEntry decides one entry a list or search walk meets, before the walk
 // descends into it or reads it. parent is the verdict of the folder holding
-// it. A plain file or folder inside an allowed folder is inside it too, so
-// only the credential list is checked; a link, a junction or any other
-// reparse point is resolved and checked in full.
-func (b *ReadBoundary) CheckEntry(parent ReadVerdict, path string, entry fs.DirEntry) ReadVerdict {
-	if !parent.Allowed || entry == nil || entry.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+// it, and info is the entry's own metadata (not followed), read through that
+// folder's verified handle. A plain file or folder inside an allowed folder is
+// inside it too, so only the credential list is checked; a link, a junction,
+// any other reparse point or an entry with no metadata is resolved and
+// checked in full.
+func (b *ReadBoundary) CheckEntry(parent ReadVerdict, path string, info fs.FileInfo) ReadVerdict {
+	if !parent.Allowed || info == nil || info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 || pathid.IsReparsePoint(info) {
 		return b.Check(path)
 	}
-	info, err := entry.Info()
-	if err != nil || pathid.IsReparsePoint(info) {
-		return b.Check(path)
-	}
-	resolved := filepath.Join(parent.Path, entry.Name())
+	resolved := filepath.Join(parent.Path, info.Name())
 	for _, spelling := range []string{resolved, path} {
 		if class, ok := b.credentialBySpelling(spelling); ok {
 			return credentialVerdict(path, resolved, class)
@@ -252,6 +269,84 @@ func (b *ReadBoundary) CheckEntry(parent ReadVerdict, path string, entry fs.DirE
 	}
 	return ReadVerdict{Allowed: true, Path: resolved, PathClass: parent.PathClass, Rule: parent.Rule, Cause: parent.Cause}
 }
+
+// DirHandle is a folder a walk enumerates, held open and proven inside the
+// boundary by the operating system's own path for its handle. Everything the
+// walk reads below it (the folder's entries, their metadata, the files and
+// folders it opens) is reached through this handle, never by name again, so a
+// folder swapped for a link after the check is not followed.
+type DirHandle struct {
+	boundary *ReadBoundary
+	root     *os.Root
+	verdict  ReadVerdict
+}
+
+// OpenDir opens an allowed verdict's folder and proves the handle.
+func (b *ReadBoundary) OpenDir(verdict ReadVerdict, raw string) (*DirHandle, ReadVerdict, error) {
+	root, err := os.OpenRoot(verdict.Path)
+	if err != nil {
+		return nil, verdict, err
+	}
+	return b.proveDir(root, verdict, raw)
+}
+
+func (b *ReadBoundary) proveDir(root *os.Root, verdict ReadVerdict, raw string) (*DirHandle, ReadVerdict, error) {
+	self, err := root.Open(".")
+	if err != nil {
+		_ = root.Close()
+		return nil, verdict, err
+	}
+	opened, ok := b.confirmOpen(self, raw, verdict)
+	_ = self.Close()
+	if !ok {
+		_ = root.Close()
+		return nil, opened, nil
+	}
+	return &DirHandle{boundary: b, root: root, verdict: verdict}, verdict, nil
+}
+
+// Verdict is the decision the folder was opened on.
+func (d *DirHandle) Verdict() ReadVerdict { return d.verdict }
+
+// ReadDir lists the folder through its handle.
+func (d *DirHandle) ReadDir() ([]fs.DirEntry, error) {
+	self, err := d.root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer self.Close()
+	return self.ReadDir(-1)
+}
+
+// Lstat reads an entry's own metadata through the folder's handle.
+func (d *DirHandle) Lstat(name string) (fs.FileInfo, error) { return d.root.Lstat(name) }
+
+// OpenSubdir opens the entry name, a plain folder, through this folder's
+// handle and proves the new handle. A refusal is a nil handle and nil error.
+func (d *DirHandle) OpenSubdir(name, raw string, verdict ReadVerdict) (*DirHandle, ReadVerdict, error) {
+	sub, err := d.root.OpenRoot(name)
+	if err != nil {
+		return nil, verdict, err
+	}
+	return d.boundary.proveDir(sub, verdict, raw)
+}
+
+// OpenFile opens the entry name through this folder's handle and confirms the
+// open file, as OpenVerdict does. A refusal is a nil file and nil error.
+func (d *DirHandle) OpenFile(name, raw string, verdict ReadVerdict) (*os.File, ReadVerdict, error) {
+	file, err := d.root.Open(name)
+	if err != nil {
+		return nil, verdict, err
+	}
+	if opened, ok := d.boundary.confirmOpen(file, raw, verdict); !ok {
+		_ = file.Close()
+		return nil, opened, nil
+	}
+	return file, verdict, nil
+}
+
+// Close releases the folder's handle.
+func (d *DirHandle) Close() error { return d.root.Close() }
 
 // Open checks raw and opens what the verdict allowed, then confirms the open
 // handle is where the check looked: the operating system's own path for the
@@ -279,7 +374,12 @@ func (b *ReadBoundary) OpenVerdict(verdict ReadVerdict, raw string) (*os.File, R
 }
 
 func (b *ReadBoundary) confirmOpen(file *os.File, raw string, verdict ReadVerdict) (ReadVerdict, bool) {
-	final, err := pathid.FinalPath(file)
+	final, err := finalPathOf(file)
+	if err != nil && !errors.Is(err, pathid.ErrUnsupported) {
+		// The platform can name an open file and failed to: the open is not
+		// proven, so it is refused, never decided by the weaker check below.
+		return changedVerdict(raw, verdict.Path, "the operating system could not name the opened file, so it was not proven inside the boundary: "+err.Error()), false
+	}
 	if err == nil {
 		opened := b.decide(raw, final, final, false)
 		if opened.Allowed {
@@ -334,10 +434,11 @@ func (b *ReadBoundary) stat(path string, cached bool) os.FileInfo {
 	return info
 }
 
-// untouchable is a Windows device path (\\.\ or \\?\) or a network share
-// outside every folder: it is refused without being resolved.
+// untouchable is a Windows device path (\\.\ or \\?\), or a network share
+// or a drive letter mapped to one, outside every folder: it is refused
+// without being resolved.
 func (b *ReadBoundary) untouchable(lexical string) bool {
-	if runtime.GOOS != "windows" || !strings.HasPrefix(lexical, `\\`) {
+	if runtime.GOOS != "windows" || !strings.HasPrefix(lexical, `\\`) && !pathid.IsNetworkPath(lexical) {
 		return false
 	}
 	if strings.HasPrefix(lexical, `\\.\`) || strings.HasPrefix(lexical, `\\?\`) {
@@ -410,7 +511,7 @@ func credentialClassWords(class string) string {
 // credentialLocations is the fixed list of places the Project tier never
 // reads. Every platform's entries are listed on every platform: a path that
 // does not exist cannot be read either way, and one list is easier to audit.
-func credentialLocations(sources CredentialSources) []credentialRoot {
+func credentialLocations(sources CredentialSources) ([]credentialRoot, error) {
 	dataRoot := sources.DataRoot
 	home, _ := os.UserHomeDir()
 	var out []credentialRoot
@@ -458,6 +559,14 @@ func credentialLocations(sources CredentialSources) []credentialRoot {
 	// default places, so this list follows the code that reads them.
 	add(ReadPathCloudCredentials, credcodex.CredentialLocations(sources.CodexHome)...)
 	add(ReadPathCloudCredentials, credanthropic.CredentialLocations(sources.ClaudeCredentialsPath)...)
+	// Every enabled source enrolled with the credential authority: an
+	// observer reads its saved file locator, whatever the config says now.
+	var enrolledErr error
+	if sources.EnrolledFiles != nil {
+		var enrolled []string
+		enrolled, enrolledErr = sources.EnrolledFiles()
+		add(ReadPathCloudCredentials, enrolled...)
+	}
 	add(ReadPathBrowserProfile,
 		inHome(".config", "google-chrome"), inHome(".config", "chromium"), inHome(".config", "microsoft-edge"),
 		inHome(".config", "BraveSoftware"), inHome(".config", "vivaldi"), inHome(".config", "opera"), inHome(".mozilla"),
@@ -487,7 +596,7 @@ func credentialLocations(sources CredentialSources) []credentialRoot {
 	}
 	// The Microsoft 365 sign-in lives beside the data root, not inside it.
 	add(ReadPathGormlinData, ms365mcp.CredentialLocations(dataRoot)...)
-	return out
+	return out, enrolledErr
 }
 
 // envPaths is every path the named environment variables hold; KUBECONFIG
@@ -543,7 +652,7 @@ func (p TierPolicy) projectReadBoundary(ctx context.Context, origin Origin, fami
 			string(ExecutionContextFrom(ctx).StandingAgentID), includeAsk)
 	}
 	return NewReadBoundary(origin.WorkspaceRoots, added, CredentialSources{DataRoot: p.DataRoot,
-		CodexHome: p.CodexHome, ClaudeCredentialsPath: p.ClaudeCredentialsPath})
+		CodexHome: p.CodexHome, ClaudeCredentialsPath: p.ClaudeCredentialsPath, EnrolledFiles: p.EnrolledCredentialFiles})
 }
 
 // ReadBoundaryPolicy is a Policy that also hands the admitted handler the
@@ -583,3 +692,7 @@ func ReadBoundaryFrom(ctx context.Context) *ReadBoundary {
 func (v ReadVerdict) Attrs() []any {
 	return []any{"read_path_class", v.PathClass, "read_rule", v.Rule, "read_cause", v.Cause, "read_resolved_path", boundedTarget(v.Path)}
 }
+
+// finalPathOf names an open file; tests replace it to prove the boundary
+// fails closed when the native answer errors.
+var finalPathOf = pathid.FinalPath

@@ -89,7 +89,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	ignorer.open = walk.ignoreOpener(parent, "search")
 	slog.DebugContext(ctx, "fs.search starting", "module", fsModule, "pattern", pattern, "directory", dir, "glob", glob,
 		"include_ignored", includeIgnored, "deadline", searchDeadline, "max_files", searchMaxFiles, "max_bytes", searchMaxBytes)
-	walkErr := filepath.WalkDir(dir, func(filePath string, entry os.DirEntry, walkErr error) error {
+	walkErr := walk.Walk(parent, "search", func(filePath string, entry os.DirEntry, walkErr error, item walkItem) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -97,8 +97,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 			omissions.Skipped("unreadable", filePath)
 			return nil
 		}
-		verdict, admitted := walk.admit(parent, "search", filePath, entry)
-		if !admitted {
+		if !item.Admitted() {
 			omissions.Skipped("denied", filePath)
 			if entry.IsDir() {
 				return filepath.SkipDir
@@ -142,7 +141,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 			omissions.Stopped = "bytes_budget"
 			return filepath.SkipAll
 		}
-		file, opened, openErr := walk.open(parent, "search", filePath, verdict)
+		file, opened, openErr := item.Open()
 		if !opened {
 			omissions.Skipped("denied", filePath)
 			return nil

@@ -42,6 +42,10 @@ type TierPolicy struct {
 	// their owners add the default places, all refused at the Project tier.
 	CodexHome             string
 	ClaudeCredentialsPath string
+	// EnrolledCredentialFiles lists the file locators of every enabled source
+	// the credential authority holds, without reading them; each is refused
+	// at the Project tier. nil: no authority is wired.
+	EnrolledCredentialFiles func() ([]string, error)
 }
 
 func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action string, resource Resource) Decision {

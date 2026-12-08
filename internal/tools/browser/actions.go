@@ -230,6 +230,12 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string,
 			return tools.ToolResult{}, err
 		}
 	}
+	// The bound document is checked again after the capture and before the
+	// picture becomes an object anyone can fetch: a page that moved to a
+	// file outside the project read boundary is never published.
+	if err := f.refuseFileTabOutside(ctx, "screenshot"); err != nil {
+		return tools.ToolResult{}, err
+	}
 	ref, err := f.Objects.Put(ctx, jpegBytes, "image/jpeg")
 	if err != nil {
 		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "immutable object publication failed", err)

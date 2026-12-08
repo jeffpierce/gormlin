@@ -57,3 +57,26 @@ func TestFinalPathNamesTheOpenedFile(t *testing.T) {
 		t.Fatalf("FinalPath=%q want %q", final, want)
 	}
 }
+
+// Two folders whose names differ only in case are two folders where the file
+// system tells cases apart: a rule on one never covers the other, whatever a
+// case-folded comparison of the spellings says.
+func TestCoversNeverTakesASpellingMatchForTheSameFolder(t *testing.T) {
+	base := caseSensitiveDir(t)
+	upper, lower := filepath.Join(base, "Notes"), filepath.Join(base, "notes")
+	for _, dir := range []string{upper, lower} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if pathid.Covers(upper, filepath.Join(lower, "a.txt")) || pathid.Covers(lower, filepath.Join(upper, "new", "b.txt")) {
+		t.Fatal("a folder covered its differently cased sibling")
+	}
+	if !pathid.Covers(upper, filepath.Join(upper, "a.txt")) || !pathid.Covers(upper, filepath.Join(upper, "new", "b.txt")) {
+		t.Fatal("a folder did not cover its own files")
+	}
+	// A folder that does not exist yet is compared exactly.
+	if pathid.Covers(filepath.Join(base, "Missing"), filepath.Join(base, "missing", "x")) {
+		t.Fatal("a missing folder covered a differently cased path")
+	}
+}
