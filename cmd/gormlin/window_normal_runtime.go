@@ -39,6 +39,7 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 		SecretInput:               secretInput,
 		ReadConversationWorkspace: w.store,
 		WorkspaceRoot:             d.workspaceRoot,
+		ReadProjectBoundary:       projectBoundaryReader(d.configAuthority, d.cfg, w.providers),
 		ForegroundJobs:            w.jobs, Jobs: w.jobs,
 		ImageObjects: w.objects, MediaObjects: w.objects,
 		StandingAgents: d.configAuthority, RoutePools: withRouteCosts(c.pools, c.d.usage, c.valuator),
