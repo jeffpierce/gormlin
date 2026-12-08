@@ -23,9 +23,8 @@ type reviewedRetryReceipt struct {
 }
 
 func reviewedSendRetryKey(execution tools.ExecutionContext, route string, e toolperm.ExactEffect, args json.RawMessage) reviewedRetryKey {
-	target := execution.ConversationTarget.ConversationID
 	origin := execution.AcceptedOrigin
-	if target == "" || origin == nil {
+	if origin == nil {
 		return reviewedRetryKey{}
 	}
 	principal := origin.Endpoint.PrincipalID
@@ -36,8 +35,9 @@ func reviewedSendRetryKey(execution tools.ExecutionContext, route string, e tool
 		return reviewedRetryKey{}
 	}
 	// CanonicalReviewedArguments has already rejected ambiguous fields.
-	// The connector's prepared wire arguments bind the actual account.
-	key, err := json.Marshal([]string{string(principal), string(target), route, e.Account, e.Tool, e.SchemaVersion, string(args)})
+	// The connector's prepared wire arguments bind the actual account. A retry
+	// from another chat or delegated turn still belongs to this principal.
+	key, err := json.Marshal([]string{string(principal), route, e.Account, e.Tool, e.SchemaVersion, string(args)})
 	if err != nil {
 		return reviewedRetryKey{}
 	}

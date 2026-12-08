@@ -186,6 +186,12 @@ func TestReviewedSendKeepsCandidateCausesWithoutExposingBindingValues(t *testing
 }
 
 func TestReviewedSendWarnsOnlyAfterMatchingUncertainDispatch(t *testing.T) {
+	t.Run("new operator conversation", func(t *testing.T) { testReviewedSendCrossConversation(t, false) })
+	t.Run("helper conversation", func(t *testing.T) { testReviewedSendCrossConversation(t, true) })
+}
+
+func testReviewedSendCrossConversation(t *testing.T, helper bool) {
+	t.Helper()
 	var sends atomic.Int32
 	rig := newEventRig(t, slog.LevelInfo, onToolsCall(func(w http.ResponseWriter, id json.RawMessage, _ string) {
 		if sends.Add(1) == 1 {
@@ -203,15 +209,33 @@ func TestReviewedSendWarnsOnlyAfterMatchingUncertainDispatch(t *testing.T) {
 		flags = append(flags, effect.RetryAfterUncertain)
 		return check(ctx)
 	})
-	for i, args := range []string{`{"message":"same"}`, `{"message":"different"}`, `{"message":"same"}`, `{"message":"same"}`} {
+	for i, run := range []struct {
+		args, conversation, principal string
+		helper                        bool
+	}{
+		{`{"message":"same"}`, "conversation", "p", false},
+		{`{"message":"different"}`, "new-conversation", "p", false},
+		{`{"message":"same"}`, "other-principal-conversation", "other", false},
+		{`{"message":"same"}`, "new-conversation", "p", helper},
+		{`{"message":"same"}`, "third-conversation", "p", false},
+	} {
 		x := tools.ExecutionContextFrom(ctx)
 		x.ToolCallID = fmt.Sprint(i)
-		_, err := rig.manager.Call(tools.WithExecutionContext(ctx, x), "fixture", "echo", json.RawMessage(args))
+		x.ConversationTarget.ConversationID = seam.OpaqueID(run.conversation)
+		origin := *x.AcceptedOrigin
+		origin.Endpoint.PrincipalID = seam.OpaqueID(run.principal)
+		if run.helper {
+			origin.Kind, origin.Endpoint.PrincipalID = "work", ""
+			origin.Work = &seam.AcceptedWorkOrigin{OriginKind: "child",
+				Producer: seam.WorkProducerIdentity{PrincipalID: seam.OpaqueID(run.principal)}}
+		}
+		x.AcceptedOrigin = &origin
+		_, err := rig.manager.Call(tools.WithExecutionContext(ctx, x), "fixture", "echo", json.RawMessage(run.args))
 		if (err != nil) != (i == 0) {
 			t.Fatalf("call %d: %v", i, err)
 		}
 	}
-	want := []bool{false, false, true, false}
+	want := []bool{false, false, false, true, false}
 	for i, v := range want {
 		if len(flags) != len(want) || flags[i] != v {
 			t.Fatalf("prompts %v, want %v", flags, want)
