@@ -4,10 +4,12 @@
 #include "shim_slot_state.h"
 #include "shim_webmcp_go.h"
 
+#ifndef GORMLIN_CEF_NATIVE_CHILD
 cef_dictionary_value_t* (*p_cef_dictionary_value_create)(void);
 
 static unsigned short* g_script = NULL;
 static int g_script_len = 0;
+#endif
 
 static const struct {
   const char* name;
@@ -33,6 +35,7 @@ int shim_webmcp_type_cap(const unsigned short* type, int length) {
   return -1;
 }
 
+#ifndef GORMLIN_CEF_NATIVE_CHILD
 int shim_webmcp_set_script(const unsigned short* script, int length) {
   unsigned short* copy;
   if (script == NULL || length <= 0 || length > WEBMCP_CAP_SCRIPT) return 0;
@@ -84,3 +87,5 @@ cef_dictionary_value_t* shim_webmcp_extra_or_fail(int kind, int handle) {
   }
   return extra;
 }
+
+#endif

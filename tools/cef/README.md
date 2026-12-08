@@ -57,28 +57,31 @@ node tools/cef/pin.mjs verify-archive windows-x64 /path/to/cef-archive.tar.bz2
 ### Windows packaged sandbox
 
 Windows builds use the pinned SDK's GUI `Release/bootstrap.exe` under the
-selected executable name. The adjacent same-stem DLL is the Go c-shared
-client; `RunWinMain` forwards the borrowed native sandbox pointer to the
-same process's CEF execute/initialize calls. The bootstrap also requires
-`chrome_elf.dll` next to the executable. Keep all three files and the existing
-`cef/` runtime together when copying a dev build or shipping a ZIP. Do not
-launch the DLL or move the launcher alone. CEF children and the app's own
-relaunches continue using the same EXE; the Go runtime is already initialized
-by cgo when native code calls the DLL export, and Go returns the exit code to
-the bootstrap for native cleanup.
+selected executable name. The adjacent same-stem DLL is the native client.
+It runs Chromium children with the existing C renderer handlers and the
+borrowed CEF sandbox context without mapping the Go runtime. The browser
+and non-CEF command modes load the Go c-shared host at
+`cef/gormlin-go.dll`; the native client pins its final SHA-256 before loading.
+The host still forwards the original sandbox pointer, and returns its exit
+code to the bootstrap. The executable name, top-level launch files, and
+relaunch target stay the same. Keep `chrome_elf.dll` and the complete
+`cef/` directory beside the executable and native client DLL.
 
-The SDK bootstrap checks that the executable, client DLL and adjacent
-`chrome_elf.dll` are all unsigned, or have matching valid signers. CI uses the
-published unsigned SDK to exercise an unsigned local ZIP. This is not a signed
-release: stamp resources first, then sign the launch trio with the same
-approved identity and verify the final ZIP. No signing credential is fetched
-or created by the build. Do not publish an unsigned CI ZIP as a release.
+The SDK bootstrap requires the executable, native client and adjacent
+`chrome_elf.dll` to be all unsigned or to have matching valid signers. CI
+exercises an unsigned ZIP. A signed release must finalize the Go host
+(including its signature) before calculating the pinned hash and building the
+native client, then stamp the launcher and sign the launch trio before final
+ZIP verification. Changing the Go DLL after pinning makes launch fail closed.
+This build does not fetch or use signing credentials. Do not ship CI ZIPs.
 
 The pinned-Go Windows CI job packages and extracts the real build, opens
 Gormlin Home in a fresh profile, then reads the renderer token from outside
 the process. It needs a normal broker and at least one Low/Untrusted renderer
 with a restricted token or AppContainer, and rejects any observed renderer
-that does not meet that threshold. GPU/utility tokens are recorded separately:
+that does not meet that threshold or maps the privileged Go host. GPU and
+utility tokens are checked against the same threshold, except a utility
+explicitly assigned `service-sandbox-type=none`:
 Chromium chooses utility sandboxes by service and not all services use the
 renderer policy. This check does not certify each utility role. The existing
 standalone trusted-input executable remains an input-semantics test and uses

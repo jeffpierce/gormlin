@@ -214,12 +214,34 @@ try {
             $env:CC = $cgo.CcPath
             $env:CGO_CFLAGS = (($cgo.CefCflags + ' ' + $oldCgoCflags).Trim())
             $stageDll = Join-Path $work ([IO.Path]::GetFileName($dllPath))
+            $stageCef = Join-Path $work 'cef'
+            New-Item -ItemType Directory -Path $stageCef | Out-Null
+            $stageHost = Join-Path $stageCef 'gormlin-go.dll'
             $stageExe = Join-Path $work ([IO.Path]::GetFileName($exePath))
-            Invoke-NativeStep -Step 'go build (CEF bootstrap client DLL)' -FilePath 'go' -Arguments @(
+            Invoke-NativeStep -Step 'go build (privileged Gormlin host DLL)' -FilePath 'go' -Arguments @(
                 'build', '-trimpath', '-tags', 'cefbootstrapdll', '-buildmode=c-shared',
-                '-ldflags', "$ldflags -extldflags=-static", '-o', $stageDll, './cmd/gormlin'
+                '-ldflags', "$ldflags -extldflags=-static", '-o', $stageHost, './cmd/gormlin'
             )
             . (Join-Path $PSScriptRoot 'build-windows-bootstrap.ps1')
+            $hostHash = (Get-FileHash -LiteralPath $stageHost -Algorithm SHA256).Hash
+            $hashBytes = @(for ($j = 0; $j -lt $hostHash.Length; $j += 2) { '0x' + $hostHash.Substring($j, 2) })
+            ('static const unsigned char k_gormlin_host_sha256[32] = {' + ($hashBytes -join ',') + '};') |
+                Set-Content -LiteralPath (Join-Path $work 'gormlin_host_hash.h') -Encoding ascii
+            $shimRoot = Join-Path $repoRoot 'internal/browser/cef'
+            $rendererSources = @(
+                'shim_read_common.c', 'shim_read_render.c', 'shim_read_render_eval.c',
+                'shim_shell_render.c', 'shim_shell_menu_render.c', 'shim_shell_wire.c',
+                'shim_webmcp_common.c', 'shim_webmcp_render.c', 'shim_webmcp_render_msg.c',
+                'shim_webmcp_install.c', 'shim_context_menu_render_effect.c', 'shim_context_menu_render_result.c',
+                'shim_ext_render.c', 'shim_input_observe_render.c', 'shim_pin.c', 'shim_refcount.c',
+                'shim_process_switches.c', 'shim_callhome_switches.c', 'shim_child_crash_windows.c',
+                'shim_os_version_windows.c', 'shim_home_scheme.c'
+            ) | ForEach-Object { Join-Path $shimRoot $_ }
+            $nativeArgs = @('-shared', '-O2', '-static-libgcc', '-DCEF_API_VERSION=CEF_API_VERSION_LAST',
+                '-DGORMLIN_CEF_NATIVE_CHILD', "-I$($cgo.CefSdkRoot)", "-I$shimRoot", "-I$work",
+                (Join-Path $PSScriptRoot 'windows/cef-native-client.c')) + @($rendererSources) +
+                @('-luser32', '-lshell32', '-lbcrypt', '-o', $stageDll)
+            Invoke-NativeStep -Step 'build C-only CEF bootstrap client' -FilePath $cgo.CcPath -Arguments $nativeArgs
             New-WindowsBootstrap -SdkRoot $cgo.CefSdkRoot -Target $stageExe -Work $work -BuildVersion $gitDescribe
             $stageElf = Join-Path $work 'chrome_elf.dll'
             Copy-Item -LiteralPath (Join-Path $cgo.CefSdkRoot 'Release/chrome_elf.dll') -Destination $stageElf
@@ -227,6 +249,7 @@ try {
             # dispatch before moving any of the staged files to the output.
             $versionOutput = Invoke-NativeStep -Step 'bootstrapped --version' -FilePath $stageExe -Arguments @('--version') -CaptureOutput
             if ($versionOutput -cne "gormlin version $gitDescribe") { throw "Unexpected bootstrapped --version output: $versionOutput" }
+            Move-Item -LiteralPath $stageHost -Destination (Join-Path $outputDirectory 'cef/gormlin-go.dll') -Force
             Move-Item -LiteralPath $stageDll -Destination $dllPath -Force
             Move-Item -LiteralPath $stageElf -Destination (Join-Path $outputDirectory 'chrome_elf.dll') -Force
             Move-Item -LiteralPath $stageExe -Destination $exePath -Force

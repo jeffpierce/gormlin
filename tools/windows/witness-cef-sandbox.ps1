@@ -1,6 +1,6 @@
 # Observe kernel access tokens out-of-process, not just CEF settings.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$ExePath, [Parameter(Mandatory)][string]$EvidencePath, [switch]$LoaderControl)
+param([Parameter(Mandatory)][string]$ExePath, [Parameter(Mandatory)][string]$EvidencePath)
 
 $ErrorActionPreference = 'Stop'
 $exe = (Resolve-Path -LiteralPath $ExePath).Path
@@ -123,11 +123,6 @@ try {
             Record-ChildSnapshot $proc.Id
             $nextSample = $timer.Elapsed.TotalSeconds + 4
         }
-        if ($LoaderControl) {
-            if ($timer.Elapsed.TotalSeconds -ge 24) { break }
-            Start-Sleep -Milliseconds 500
-            continue
-        }
         $rows = @(Read-Receipts)
         $bootstrap = @($rows | Where-Object {
             $_.msg -ceq 'cef.host.start' -and $_.platform -ceq 'windows' -and $_.sandbox_enabled -eq $true -and $_.startup_complete -eq $true
@@ -138,10 +133,6 @@ try {
         if ($bootstrap.Count -eq 1 -and $page.Count -gt 0) { $opened = $true; break }
         Start-Sleep -Milliseconds 500
     } while ($timer.Elapsed.TotalSeconds -lt 80)
-    if ($LoaderControl) {
-        Write-Host 'Native loader control finished sampling; not a product witness'
-        return
-    }
     if (-not $opened) { throw 'No successful packaged sandbox receipt and committed built-in Home address were observed' }
 
     $broker = [GormlinSandboxToken]::Read([uint32]$proc.Id)
@@ -162,9 +153,14 @@ try {
         $encoded = ConvertTo-Json -InputObject $row -Compress
         Add-Content -LiteralPath (Join-Path $evidence 'tokens.jsonl') -Value $encoded -Encoding utf8
         Write-Host "CEF sandbox kernel token: $encoded"
+        $allowedUnsandboxed = $role -eq 'utility' -and $kind -ceq 'none'
+        if (-not $allowedUnsandboxed -and ($token[0] -gt 0x1000 -or ($token[1] -eq 0 -and $token[2] -eq 0))) {
+            throw "$role $($child.ProcessId) does not have a Low/Untrusted restricted or AppContainer token"
+        }
         if ($role -eq 'renderer') {
-            if ($token[0] -gt 0x1000 -or ($token[1] -eq 0 -and $token[2] -eq 0)) {
-                throw "Renderer $($child.ProcessId) does not have a Low/Untrusted restricted or AppContainer token"
+            $modules = @((Get-Process -Id $child.ProcessId -ErrorAction Stop).Modules | ForEach-Object { $_.ModuleName })
+            if (($modules -inotcontains 'libcef.dll') -or ($modules -icontains 'gormlin-go.dll')) {
+                throw "Renderer $($child.ProcessId) must map libcef without the privileged Go DLL"
             }
             $seen++
         }
