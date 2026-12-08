@@ -91,7 +91,9 @@ func newDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs []s
 // Discord lock, so they are applied later, before a reply target is resolved.
 var discordLoadedFacts struct {
 	mu      sync.Mutex
+	drain   sync.Mutex
 	pending []discordLoadedFact
+	indexed []discordIndexReplay
 }
 
 type discordLoadedFact struct {
@@ -123,6 +125,11 @@ func noteDiscordDeliveredLines(conversationID string, state *transcriptFileState
 // thread bindings, event sources and delivery history. The caller must not
 // hold the Discord lock.
 func registerLoadedDiscordRoutes() error {
+	discordLoadedFacts.drain.Lock()
+	defer discordLoadedFacts.drain.Unlock()
+	if err := registerIndexedDiscordRoutes(); err != nil {
+		return err
+	}
 	discordLoadedFacts.mu.Lock()
 	pending := discordLoadedFacts.pending
 	discordLoadedFacts.pending = nil
@@ -133,6 +140,27 @@ func registerLoadedDiscordRoutes() error {
 				"fact", r.fact, "cause", err.Error())
 			discordLoadedFacts.mu.Lock()
 			discordLoadedFacts.pending = append(pending[i+1:], discordLoadedFacts.pending...)
+			discordLoadedFacts.mu.Unlock()
+			return err
+		}
+	}
+	return nil
+}
+
+func registerIndexedDiscordRoutes() error {
+	discordLoadedFacts.mu.Lock()
+	pending := discordLoadedFacts.indexed
+	discordLoadedFacts.indexed = nil
+	discordLoadedFacts.mu.Unlock()
+	for i, request := range pending {
+		if request.target.book != discordState {
+			continue
+		}
+		if _, _, err := replayIndexedDiscord(context.Background(), request.files, request.target); err != nil {
+			slog.Warn("discord indexed replay refused", "module", "conversation",
+				"conversation_id", request.target.target.id, "cause", string(inboxIndexCause(err)))
+			discordLoadedFacts.mu.Lock()
+			discordLoadedFacts.indexed = append(pending[i:], discordLoadedFacts.indexed...)
 			discordLoadedFacts.mu.Unlock()
 			return err
 		}

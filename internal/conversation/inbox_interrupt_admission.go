@@ -76,18 +76,25 @@ func (s *Store) signalReservedInterrupt(ctx context.Context, cmd *seam.InboxSubm
 	if !liveTarget || !target.Active || target.ConversationID != string(cmd.ConversationID) {
 		return false, nil
 	}
-	// The running turn pins its conversation in the parse cache
-	// (liveTranscriptPins), so the identities retained from earlier hosts are
-	// read from memory, without the transcript lock the turn may be holding.
-	state := files.openState(string(cmd.ConversationID))
-	if state == nil {
-		s.log.Info("conversation.inbox.interrupt_not_released_early", "module", "conversation",
-			"conversation_id", cmd.ConversationID, "item_id", cmd.ItemID, "target_operation_id", cmd.InterruptOperationID,
-			"cause", "running_turn_transcript_not_parsed", "effect", "the turn is interrupted by the normal Send-now path after the conversation checks")
-		return false, nil
-	}
-	if err := state.checkLoadedInboxIdentity(cmd.ItemID); err != nil {
-		return false, err
+	// The once-per-host cut has its own lifetime. Early release must not
+	// acquire a transcript lock that the target turn could already hold.
+	cut := files.loadedIndexedInboxCut(string(cmd.ConversationID))
+	if cut != nil {
+		if err := cut.check(cmd.ItemID); err != nil {
+			return false, err
+		}
+	} else {
+		// Compatibility until the indexed writer installs the first-open cut.
+		state := files.openState(string(cmd.ConversationID))
+		if state == nil {
+			s.log.Info("conversation.inbox.interrupt_not_released_early", "module", "conversation",
+				"conversation_id", cmd.ConversationID, "item_id", cmd.ItemID, "target_operation_id", cmd.InterruptOperationID,
+				"cause", "retained_inbox_cut_unavailable")
+			return false, nil
+		}
+		if err := state.checkLoadedInboxIdentity(cmd.ItemID); err != nil {
+			return false, err
+		}
 	}
 	f := s.flight()
 	f.mu.Lock()

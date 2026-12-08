@@ -53,9 +53,17 @@ func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err 
 	return files, lines, routes, nil
 }
 
-// scanDiscordFacts applies the Discord fact lines of one conversation's cached
-// transcript, so the file is parsed once however many restart passes ask.
+// scanDiscordFacts shares active-open replay and deduplication.
 func (f *TranscriptFiles) scanDiscordFacts(conversation seam.OpaqueID) (lines int, rebuilt discordRebuilt, err error) {
+	if f.quiet {
+		return 0, rebuilt, nil
+	}
+	target := discordReplayTarget{discordState, f.retainedInboxTarget(string(conversation))}
+	lines, rebuilt, err = replayIndexedDiscord(context.Background(), f, target)
+	if !deliveryIndexUnwired(err) {
+		return lines, rebuilt, err
+	}
+	err = nil
 	var found []transcriptFileLine
 	if _, err = f.hasLine(string(conversation), func(l transcriptFileLine) bool {
 		if l.Kind == factKinds && isDiscordFact(l.Fact) {
