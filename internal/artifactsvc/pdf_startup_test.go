@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -45,14 +47,28 @@ func runPDFChild(t *testing.T, name string) {
 type pdfChild struct {
 	svc   *Service
 	store *artifact.Store
+	logs  *childLog
 	n     int
 }
+
+type childLog struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *childLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+func (l *childLog) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
 
 func newPDFChild(t *testing.T) *pdfChild {
 	t.Helper()
 	root := t.TempDir()
 	store := &artifact.Store{Root: filepath.Join(root, "records"), Objects: objects.Store{Root: filepath.Join(root, "objects")}}
-	return &pdfChild{svc: New(store, filepath.Join(root, "open"), nil, slog.New(slog.NewTextHandler(io.Discard, nil))), store: store}
+	logs := &childLog{}
+	return &pdfChild{svc: New(store, filepath.Join(root, "open"), nil, slog.New(slog.NewTextHandler(logs, nil))), store: store, logs: logs}
 }
 
 func (c *pdfChild) seed(t *testing.T, pages int) string {
@@ -83,7 +99,8 @@ func failureText(r seam.ArtifactsPreviewReply) string {
 func TestPDFFirstPreviewDeadlineExcludesRendererStartup(t *testing.T) {
 	runPDFChild(t, t.Name())
 	c := newPDFChild(t)
-	c.svc.eng.deadline = time.Second // shorter than the compile, longer than a one-page render
+	c.svc.eng.deadline = time.Second                 // shorter than the compile, longer than a one-page render
+	c.svc.eng.startupWait = pdfsheet.PDFStartupLimit // this test is about the deadline, not the startup wait (the compile is ~24 s under -race)
 	first := c.seed(t, 2)
 	r := c.preview(first)
 	if r.OK && r.PageCount == 2 && len(r.Pages) == 1 {
@@ -104,24 +121,66 @@ func TestPDFFirstPreviewDeadlineExcludesRendererStartup(t *testing.T) {
 	t.Fatalf("first preview spent its deadline on renderer startup: %s", failureText(r))
 }
 
-// Startup keeps a runaway guard of its own. Hitting it is a typed failure that
-// names startup, not the page or the deadline, and it is not cached: once the
-// renderer is ready the same preview renders.
-func TestPDFRendererStartupGuardIsTypedAndNotCached(t *testing.T) {
+// A preview that arrives while the renderer is still starting answers with a
+// typed "still starting" reply after its own short wait, so the desktop sees
+// why inside its preview budget, while the one startup keeps going. Several
+// such requests are not an outage of their own (the startup reports itself),
+// and the reply is not cached: once the renderer is ready the same preview
+// renders.
+func TestPDFStillStartingRepliesInsideTheWait(t *testing.T) {
 	runPDFChild(t, t.Name())
 	c := newPDFChild(t)
-	c.svc.eng.startup = 50 * time.Millisecond // far below the compile
+	c.svc.eng.startupWait = 50 * time.Millisecond // far below the compile
 	id := c.seed(t, 2)
-	r := c.preview(id)
-	if r.OK || r.Failure == nil || r.Failure.Code != "ERR-PREVIEW-PDF-STARTUP" ||
-		!strings.Contains(r.Failure.Cause, "startup still running after") || !strings.Contains(r.Failure.Cause, "startup limit 50ms") || r.Failure.Message == "" {
-		t.Fatalf("a startup past its guard must fail typed and name startup and its limit: %+v", r.Failure)
+	replies := make([]seam.ArtifactsPreviewReply, 3)
+	began := time.Now()
+	var wg sync.WaitGroup
+	for i := range replies {
+		wg.Add(1)
+		go func() { defer wg.Done(); replies[i] = c.preview(id) }()
+	}
+	wg.Wait()
+	if took := time.Since(began); took > 5*time.Second {
+		t.Fatalf("previews waiting on startup took %s, want about their 50ms wait", took)
+	}
+	for _, r := range replies {
+		if r.OK || r.Failure == nil || r.Failure.Code != "ERR-PREVIEW-PDF-STARTING" || !strings.Contains(r.Failure.Cause, "still starting") ||
+			r.Failure.Message != "The PDF viewer is still starting. Try again in a moment, or open or download the file." {
+			t.Fatalf("a preview waiting on startup must answer typed, naming startup: %+v", r.Failure)
+		}
+	}
+	if strings.Contains(c.logs.String(), "level=WARN") || strings.Contains(c.logs.String(), "level=ERROR") {
+		t.Fatalf("requests waiting on one startup were logged as failures of their own: %s", c.logs.String())
 	}
 	if err := pdfsheet.WaitPDFRenderer(context.Background(), pdfsheet.PDFStartupLimit); err != nil {
 		t.Fatalf("renderer never started: %v", err)
 	}
 	if again := c.preview(id); !again.OK || again.Cached || again.PageCount != 2 {
-		t.Fatalf("once the renderer is ready the same preview must render, not answer the startup failure from memory: %+v (%s)", again, failureText(again))
+		t.Fatalf("once the renderer is ready the same preview must render, not answer the startup reply from memory: %+v (%s)", again, failureText(again))
+	}
+}
+
+// The desktop gives a preview request 60 s (frontend/src/bridge/artifactClient.ts)
+// and drops a later reply. The startup wait plus the render deadline after it
+// has to fit inside that with room to spare, or the person sees a timeout in
+// place of the reason.
+func TestPDFStartupWaitFitsTheDesktopPreviewBudget(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "bridge", "artifactClient.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`previewArtifact:[^\n]*\n[^\n]*SchemaArtifactsPreview\], ([0-9_]+)\)`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("preview request timeout not found in artifactClient.ts")
+	}
+	ms, err := strconv.Atoi(strings.ReplaceAll(string(m[1]), "_", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := time.Duration(ms) * time.Millisecond
+	if used := pdfsheet.PDFStartupWait + runDeadline + 10*time.Second; used > budget {
+		t.Fatalf("startup wait %s + render deadline %s + 10s margin = %s, over the desktop's %s preview budget",
+			pdfsheet.PDFStartupWait, runDeadline, used, budget)
 	}
 }
 

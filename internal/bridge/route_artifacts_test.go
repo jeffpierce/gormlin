@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/artifactpreview/pdfsheet"
 	"github.com/jeffpierce/gormlin/internal/artifactsvc"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -196,9 +197,16 @@ func (h *artifactHarness) preview(id string, version int, mode seam.ArtifactPrev
 	if tweak != nil {
 		tweak(&req)
 	}
-	var r seam.ArtifactsPreviewReply
-	h.call(KindQuery, seam.SchemaArtifactsPreview, req, &r)
-	return r
+	// The first PDF preview of the process may answer "still starting" while
+	// the renderer compiles (about 24 s under -race, past the 20 s wait); the
+	// desktop asks again, and so does this harness.
+	for end := time.Now().Add(pdfsheet.PDFStartupLimit); ; time.Sleep(250 * time.Millisecond) {
+		var r seam.ArtifactsPreviewReply
+		h.call(KindQuery, seam.SchemaArtifactsPreview, req, &r)
+		if r.Failure == nil || r.Failure.Code != "ERR-PREVIEW-PDF-STARTING" || time.Now().After(end) {
+			return r
+		}
+	}
 }
 
 func TestArtifactsListReadAndPaging(t *testing.T) {

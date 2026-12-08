@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -21,69 +22,152 @@ import (
 // PDFStartupLimit is the runaway guard on starting the PDF renderer: compiling
 // its WebAssembly module, once per process (about 3 s on a desktop, about 25 s
 // under the race detector). It is counted from when startup began, apart from
-// any per-preview deadline, and only stops a startup that never finishes.
+// any per-preview deadline. Past it the one startup is reported stuck (one
+// WARN) and keeps running in the background; waiters fail fast with
+// ERR-PREVIEW-PDF-STARTUP until it returns.
 const PDFStartupLimit = 3 * time.Minute
 
+// PDFStartupWait is how long one preview request waits on a startup that is
+// still within its guard before answering ERR-PREVIEW-PDF-STARTING. With the
+// 25 s render deadline after it, the reply stays inside the desktop's 60 s
+// preview budget (frontend/src/bridge/artifactClient.ts).
+const PDFStartupWait = 20 * time.Second
+
+// The startup seams, swapped only by this package's tests.
+var (
+	startupGuard = PDFStartupLimit
+	initRenderer = func() (pdfium.Pool, error) {
+		return webassembly.Init(webassembly.Config{MinIdle: 0, MaxIdle: 1, MaxTotal: 1, FSConfig: wazero.NewFSConfig(), Stdout: rendererLog{"stdout"}, Stderr: rendererLog{"stderr"}})
+	}
+	startupLog = slog.Default
+)
+
 var renderer struct {
-	once    sync.Once
-	done    chan struct{}
-	started time.Time
-	pool    pdfium.Pool
-	err     error
+	once     sync.Once
+	done     chan struct{} // closed when startup returned, with pool or err set
+	stuck    chan struct{} // closed when startup outran its guard
+	reported chan struct{} // closed once the owner has logged how startup went
+	started  time.Time
+	guard    time.Duration
+	pool     pdfium.Pool
+	err      error
 }
 
 // startRenderer begins the one renderer startup of this process in the
 // background, so a caller that stops waiting does not stop the compile and the
-// next caller finds it further along.
+// next caller finds it further along. The startup owner, not its waiters,
+// reports how it went: however many requests wait on one attempt, it is one
+// startup and logs as one.
 func startRenderer() {
 	renderer.once.Do(func() {
-		renderer.done, renderer.started = make(chan struct{}), time.Now()
+		renderer.done, renderer.stuck, renderer.reported, renderer.started = make(chan struct{}), make(chan struct{}), make(chan struct{}), time.Now()
+		renderer.guard = startupGuard
+		guard, log := renderer.guard, startupLog()
 		go func() {
-			pool, err := webassembly.Init(webassembly.Config{MinIdle: 0, MaxIdle: 1, MaxTotal: 1, FSConfig: wazero.NewFSConfig(), Stdout: rendererLog{"stdout"}, Stderr: rendererLog{"stderr"}})
+			pool, err := runInit()
 			renderer.pool, renderer.err = pool, err
-			slog.Debug("artifact PDF renderer started", "module", "artifactpreview", "ok", err == nil, "elapsed_ms", time.Since(renderer.started).Milliseconds())
 			close(renderer.done)
 		}()
+		go reportStartup(guard, log)
 	})
 }
 
-// WaitPDFRenderer returns once the PDF renderer of this process has started,
-// starting it if no one has. limit is the startup runaway guard, measured from
-// when startup began: past it the wait fails with ERR-PREVIEW-PDF-STARTUP,
-// naming how long startup has run, and the startup goes on in the background.
-func WaitPDFRenderer(ctx context.Context, limit time.Duration) error {
-	startRenderer()
+// runInit contains a panic in the compile as a typed startup failure, so it
+// cannot take the process down or leave waiters hanging.
+func runInit() (pool pdfium.Pool, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			pool, err = nil, &startupPanic{value: fmt.Sprint(p), stack: string(debug.Stack())}
+		}
+	}()
+	return initRenderer()
+}
+
+type startupPanic struct{ value, stack string }
+
+func (p *startupPanic) Error() string { return "PDF renderer startup panicked: " + p.value }
+
+// reportStartup is the one report of one startup: DEBUG when it started in
+// time, ERROR with its cause when it failed, and when it outran its guard one
+// WARN, then INFO if it came back late or ERROR if it failed late.
+func reportStartup(guard time.Duration, log *slog.Logger) {
+	defer close(renderer.reported)
+	log = log.With("module", "artifactpreview", "limit_ms", guard.Milliseconds())
+	timer := time.NewTimer(guard)
+	defer timer.Stop()
+	late := false
 	select {
 	case <-renderer.done:
-		return rendererErr()
+	case <-timer.C:
+		late = true
+		close(renderer.stuck)
+		log.Warn("PDF renderer startup stuck past its guard", "receipt", true, "cause_type", "pdf_startup_stuck",
+			"cause", fmt.Sprintf("startup still running after %s", guard), "elapsed_ms", time.Since(renderer.started).Milliseconds(),
+			"effect", "PDF previews answer ERR-PREVIEW-PDF-STARTUP until it returns; the startup keeps running")
+		<-renderer.done
+	}
+	elapsed := time.Since(renderer.started).Milliseconds()
+	var panicked *startupPanic
+	switch {
+	case errors.As(renderer.err, &panicked):
+		log.Error("PDF renderer startup failed", "receipt", true, "cause_type", "pdf_startup_panic", "cause", renderer.err.Error(),
+			"late", late, "elapsed_ms", elapsed, "stack", panicked.stack)
+	case renderer.err != nil:
+		log.Error("PDF renderer startup failed", "receipt", true, "cause_type", "pdf_startup_failed", "cause", renderer.err.Error(),
+			"late", late, "elapsed_ms", elapsed)
+	case late:
+		log.Info("PDF renderer started after its guard", "receipt", true, "recovered", true, "cause_type", "pdf_startup_stuck", "elapsed_ms", elapsed)
 	default:
+		log.Debug("artifact PDF renderer started", "elapsed_ms", elapsed)
 	}
-	remaining := limit - time.Since(renderer.started)
-	if remaining <= 0 {
-		return startupOverLimit(limit)
+}
+
+// WaitPDFRenderer returns once the PDF renderer of this process has started,
+// starting it if no one has. It waits at most wait: a startup still within
+// its guard then answers ERR-PREVIEW-PDF-STARTING, and one past its guard
+// answers ERR-PREVIEW-PDF-STARTUP at once. Either way the startup goes on in
+// the background.
+func WaitPDFRenderer(ctx context.Context, wait time.Duration) error {
+	startRenderer()
+	if err, over := startupState(); over {
+		return err
 	}
-	timer := time.NewTimer(remaining)
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case <-renderer.done:
-		return rendererErr()
+	case <-renderer.stuck:
 	case <-timer.C:
-		return startupOverLimit(limit)
+		if err, over := startupState(); over {
+			return err
+		}
+		return typed("ERR-PREVIEW-PDF-STARTING", fmt.Errorf("PDF renderer still starting after %s (this request waited %s; startup limit %s)",
+			time.Since(renderer.started).Round(time.Millisecond), wait, renderer.guard))
 	case <-ctx.Done():
 		return typed("ERR-PREVIEW-CANCELLED", ctx.Err())
 	}
+	err, _ := startupState()
+	return err
 }
 
-func rendererErr() error {
-	if renderer.err != nil {
-		return typed("ERR-PREVIEW-PDF-ENGINE", renderer.err)
+// startupState reports whether startup is settled for a waiter: started (nil),
+// failed, or stuck past its guard.
+func startupState() (error, bool) {
+	select {
+	case <-renderer.done:
+		if renderer.err != nil {
+			return typed("ERR-PREVIEW-PDF-ENGINE", renderer.err), true
+		}
+		return nil, true
+	default:
 	}
-	return nil
-}
-
-func startupOverLimit(limit time.Duration) error {
-	return typed("ERR-PREVIEW-PDF-STARTUP", fmt.Errorf("PDF renderer startup still running after %s (startup limit %s)",
-		time.Since(renderer.started).Round(time.Millisecond), limit))
+	select {
+	case <-renderer.stuck:
+		return typed("ERR-PREVIEW-PDF-STARTUP", fmt.Errorf("PDF renderer startup still running after %s (startup limit %s)",
+			time.Since(renderer.started).Round(time.Millisecond), renderer.guard)), true
+	default:
+		return nil, false
+	}
 }
 
 type rendererLog struct{ stream string }

@@ -63,9 +63,10 @@ type engine struct {
 	// wedged spreadsheet parser cannot take PDF or document previews down with it.
 	overrunMu sync.Mutex
 	overruns  map[string]*atomic.Int32
-	// deadline and queueWait are fields so tests can shorten them. startup is
-	// the PDF renderer's startup runaway guard, kept out of deadline.
-	deadline, queueWait, startup time.Duration
+	// deadline and queueWait are fields so tests can shorten them. startupWait
+	// is how long a PDF preview waits on the renderer's startup, kept out of
+	// deadline; the startup itself runs under its own guard in pdfsheet.
+	deadline, queueWait, startupWait time.Duration
 
 	mu      sync.Mutex
 	lru     *list.List
@@ -79,7 +80,7 @@ type engine struct {
 
 func newEngine(log *slog.Logger) *engine {
 	return &engine{
-		log: log, slots: make(chan struct{}, engineSlots), lru: list.New(), deadline: runDeadline, queueWait: queueWait, startup: pdfsheet.PDFStartupLimit,
+		log: log, slots: make(chan struct{}, engineSlots), lru: list.New(), deadline: runDeadline, queueWait: queueWait, startupWait: pdfsheet.PDFStartupWait,
 		overruns: map[string]*atomic.Int32{}, entries: map[string]*list.Element{}, flights: map[string]*flight{}, failed: map[string]failed{},
 		outages: outageTracker{log: log, state: map[string]*outage{}},
 	}

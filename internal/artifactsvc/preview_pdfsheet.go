@@ -37,13 +37,10 @@ func (s *Service) previewPDF(ctx context.Context, rc artifact.Receipt, req seam.
 	count = min(count, pdfPagesMax)
 	// Renderer startup is once per process and has its own runaway guard, so
 	// the per-preview deadline below measures the render alone and a startup
-	// failure never enters the failure cache.
-	if err := pdfsheet.WaitPDFRenderer(ctx, s.eng.startup); err != nil {
-		pe := asPreviewError(err)
-		if pe.Code != CodeCancelled {
-			s.eng.outages.note("pdf", pe)
-		}
-		return nil, false, pe
+	// failure never enters the failure cache. The startup reports itself once
+	// (pdfsheet), so a waiter's failure is not noted as another outage.
+	if err := pdfsheet.WaitPDFRenderer(ctx, s.eng.startupWait); err != nil {
+		return nil, false, asPreviewError(err)
 	}
 	params := fmt.Sprintf("p%d,n%d,w%d", first, count, width)
 	return s.cachedPreview(ctx, rc, "pdf", params, func(ctx context.Context) (result, error) {
