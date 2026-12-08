@@ -3,6 +3,7 @@ package dag
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -35,7 +36,10 @@ func submit(ctx context.Context, cfg Config, call tools.ToolCall, p params, acto
 			return out, errors.New("Jobs system task must choose either route_model or model_binding_id")
 		}
 		selected := task.RouteModel
-		if selected == nil && task.BindingID == "" && accepted.SelectedRouteModel != nil {
+		usesRunDefault := selected == nil && task.BindingID == "" && p.RouteModel != nil
+		if usesRunDefault {
+			selected = p.RouteModel
+		} else if selected == nil && task.BindingID == "" && accepted.SelectedRouteModel != nil {
 			selected = &accepted.SelectedRouteModel.RouteModelIntent
 		}
 		if selected != nil && selected.IsPool() {
@@ -58,6 +62,12 @@ func submit(ctx context.Context, cfg Config, call tools.ToolCall, p params, acto
 			if spec.ModelBindingID == "" {
 				spec.ModelBindingID = cmd.ParentBindingID
 			}
+		}
+		if usesRunDefault {
+			slog.DebugContext(ctx, "DAG task selected run route default", "module", "dag", "operation_id", actor.OperationID,
+				"command_id", cmd.CommandID, "config_revision", snapshot.Revision, "task_key", task.Key,
+				"pool_id", selected.PoolID, "account_id", selected.AccountID, "route_instance_id", selected.RouteInstanceID,
+				"billing_lane_id", selected.BillingLaneID, "vendor_model_id", selected.VendorModelID, "cause", "task_route_unspecified")
 		}
 		cmd.Definition.Tasks = append(cmd.Definition.Tasks, spec)
 	}

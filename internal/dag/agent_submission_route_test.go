@@ -7,11 +7,13 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/routing"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestCreateDAGDerivesParentRouteFromAcceptedWorkerCaller(t *testing.T) {
-	f := newRetryFixture(t)
+func (f *retryFixture) acceptAgentSubmissionCaller() (seam.LiveControlActor, *seam.RouteModelCoordinate, seam.ConversationCoordinate) {
+	t := f.t
+	t.Helper()
 	_, origin := f.admit("task")
 	var admission seam.ChildAdmission
 	if err := f.s.read(f.run, func(r *runDoc) error {
@@ -48,7 +50,7 @@ func TestCreateDAGDerivesParentRouteFromAcceptedWorkerCaller(t *testing.T) {
 	if err != nil {
 		t.Fatalf("provider route metadata: %v", err)
 	}
-	accepted := seam.Accepted{Envelope: seam.Envelope{SchemaVersion: seam.SchemaAccepted, OperationID: "accepted-parent",
+	accepted := seam.Accepted{Envelope: seam.Envelope{SchemaVersion: seam.SchemaAccepted, OperationID: seam.NewOpaqueID(),
 		CreatedAt: time.Now().UTC(), ConfigRevision: seam.ConfigRevisionInt(int64(selected.ConfigurationRevision))},
 		ReceiptID: seam.NewOpaqueID(), CommandID: command.CommandID, ConversationID: command.Target.ConversationID,
 		StandingAgentID: command.Target.StandingAgentID, ConversationHeadID: command.Target.HeadID,
@@ -59,13 +61,29 @@ func TestCreateDAGDerivesParentRouteFromAcceptedWorkerCaller(t *testing.T) {
 	if _, err := dispatch.BeginWorkDispatch(f.ctx, send, accepted); err != nil {
 		t.Fatalf("record accepted caller invocation: %v", err)
 	}
-	actor := seam.LiveControlActor{OperationID: "accepted-parent", ToolCallID: "child-submit",
+	actor := seam.LiveControlActor{OperationID: accepted.OperationID, ToolCallID: "child-submit",
 		PrincipalID: f.endpoint.PrincipalID, StandingAgentID: command.Target.StandingAgentID,
 		ConfigRevision: seam.ConfigRevisionInt(int64(command.ExpectedConfigRevision)), Origin: *send.Origin}
 	conversation.RecordToolStarted(actor.OperationID, actor.ToolCallID)
-	cmd := seam.DAGCreateCommand{AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: f.endpoint, ConversationID: command.Target.ConversationID},
+	return actor, selected, command.Target
+}
+
+// RegisteredRouteDefaultFixture exposes the durable stores and accepted caller
+// to the external test, where importing the tool adapter does not form a cycle.
+func RegisteredRouteDefaultFixture(t *testing.T) (*Store, *conversation.Store, *config.Authority, seam.SurfaceEndpoint, seam.LiveControlActor, *seam.RouteModelCoordinate) {
+	t.Helper()
+	f := newRetryFixture(t)
+	actor, parent, _ := f.acceptAgentSubmissionCaller()
+	f.s.pools = onePool{pool: routing.Pool{ID: "saved-pool"}}
+	return f.s, f.s.conversations, f.auth, f.endpoint, actor, parent
+}
+
+func TestCreateDAGDerivesParentRouteFromAcceptedWorkerCaller(t *testing.T) {
+	f := newRetryFixture(t)
+	actor, selected, target := f.acceptAgentSubmissionCaller()
+	cmd := seam.DAGCreateCommand{AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: f.endpoint, ConversationID: target.ConversationID},
 		CommandID: seam.NewOpaqueID(), ExpectedConfigRevision: f.auth.Current().Revision,
-		ExpectedHeadID: command.Target.HeadID, ExpectedGeneration: command.Target.Generation,
+		ExpectedHeadID: target.HeadID, ExpectedGeneration: target.Generation,
 		ParentBindingID: "stale-parent-binding", Agent: &seam.DAGAgentSubmission{Actor: actor},
 		Definition: seam.DAGDefinition{Title: "derived parent route", Tasks: []seam.DAGTaskSpec{{
 			Key: "task", Title: "task", StandingAgentID: seam.StandingAgentID, Instructions: "record the selected parent route",

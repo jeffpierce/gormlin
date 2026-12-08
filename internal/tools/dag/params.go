@@ -43,6 +43,8 @@ type params struct {
 	Decision          string        `json:"decision"`
 	RetryChoice       string        `json:"retry_choice"`
 	Detail            bool          `json:"detail"`
+
+	RouteModel *seam.RouteModelIntent `json:"route_model"`
 }
 
 func decode(raw []byte) (params, error) {
@@ -111,7 +113,7 @@ func decode(raw []byte) (params, error) {
 	allowed := map[string]bool{"action": true}
 	switch p.Action {
 	case "spec_submit":
-		allowed["title"], allowed["tasks"] = true, true
+		allowed["title"], allowed["tasks"], allowed["route_model"] = true, true, true
 		if p.Title == "" || len(p.Tasks) == 0 {
 			return p, errors.New("Jobs system spec_submit requires title and tasks")
 		}
