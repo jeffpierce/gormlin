@@ -14,8 +14,8 @@ type importSink struct {
 
 func (i *importSink) Changed(topic seam.StateTopic, scope string, _ int64) {
 	if topic == seam.StateTopicImageImport {
+		i.scope.Store(scope) // before the count: a waiter that sees the count reads this scope
 		i.moved.Add(1)
-		i.scope.Store(scope)
 	}
 }
 
