@@ -50,13 +50,33 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 	if roleErr != nil {
 		return fail(seam.ContextEstimatePreparationUnavailable)
 	}
-	// Only the turns after the saved summary the request starts from, as the send reads them.
-	var canonical seam.Transcript
-	if floor, _, _ := a.historyFloor(ctx, conversation.ConversationID, mode); floor > 0 {
-		canonical, err = a.store.(seam.TranscriptAfterReader).LoadTranscriptAfter(ctx, conversation.ConversationID, floor)
-	} else {
-		canonical, err = a.store.LoadTranscript(ctx, conversation.ConversationID)
+	id := conversation.ConversationID
+	var checkpoint *seam.ContextCheckpoint
+	if mode != seam.ExecutionModeNativeAgent {
+		if reader, supported := a.store.(seam.ContextCheckpointProjectionReader); supported {
+			checkpoint, err = reader.ReadContextCheckpointProjection(ctx, conversation)
+			if err != nil {
+				return seam.ContextRequestEstimate{}, err
+			}
+		} else if _, usesCheckpoints := a.store.(seam.ContextCheckpointStore); usesCheckpoints {
+			return fail(seam.ContextEstimateCheckpointUnavailable)
+		}
+	} else if reader, ok := a.store.(interface {
+		LoadTranscriptMetadata(context.Context, seam.OpaqueID) (seam.Transcript, error)
+	}); ok {
+		meta, err := reader.LoadTranscriptMetadata(ctx, id)
+		if err != nil {
+			return fail(seam.ContextEstimatePreparationUnavailable)
+		}
+		if !estimateCoordinateMatches(meta, conversation) {
+			return fail(seam.ContextEstimateCoordinateChanged)
+		}
+		if nativeContextRetained(meta) {
+			return fail(seam.ContextEstimateNativeContextUnavailable)
+		}
 	}
+	floor, _, _ := savedHistoryFloor(id, checkpoint, nil)
+	canonical, err := a.readHistoryAtFloor(ctx, id, mode, floor)
 	if err != nil {
 		return fail(seam.ContextEstimatePreparationUnavailable)
 	}
@@ -89,19 +109,8 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 	if err := a.nextRequestHostBlocks(ctx, revision, general, cmd, definition, canonical, &req); err != nil {
 		return fail(seam.ContextEstimatePreparationUnavailable)
 	}
-	var checkpoint *seam.ContextCheckpoint
-	if mode != seam.ExecutionModeNativeAgent {
-		if reader, supported := a.store.(seam.ContextCheckpointProjectionReader); supported {
-			checkpoint, err = reader.ReadContextCheckpointProjection(ctx, conversation)
-			if err != nil {
-				return seam.ContextRequestEstimate{}, err
-			}
-		} else if _, usesCheckpoints := a.store.(seam.ContextCheckpointStore); usesCheckpoints {
-			return fail(seam.ContextEstimateCheckpointUnavailable)
-		}
-	}
 	if !contextplan.HistoryFloorCovered(req.History, checkpoint) {
-		return fail(seam.ContextEstimateCoordinateChanged) // a newer summary landed between the two reads; the next estimate rereads
+		return fail(seam.ContextEstimateCoordinateChanged)
 	}
 	projected, compatibility, err := contextplan.ProjectWithCompatibility(req, checkpoint)
 	if err != nil {
