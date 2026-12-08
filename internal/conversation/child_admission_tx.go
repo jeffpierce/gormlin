@@ -161,7 +161,7 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 		return out, err
 	}
 	defer creation.finish()
-	child, err = createRootWithTitleSourceAt(ctx, child, title, source)
+	child, err = createRootWithTitleSourceAt(ctx, child, title, source, conversationChildAuthority{WorkOriginID: origin, Grant: operatorGrant.Clone()})
 	if err != nil {
 		return out, err
 	}

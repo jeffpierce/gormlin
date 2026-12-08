@@ -1,7 +1,9 @@
 package message
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 
@@ -19,8 +21,28 @@ func (a *Authority) admitOperatorGrant(ctx context.Context, cmd seam.SendCommand
 			principal = work.Producer.PrincipalID
 		}
 	}
-	if saved := cmd.OperatorGrant; saved != nil {
-		if cmd.Origin == nil || cmd.Origin.Work == nil || !saved.Valid() || principal != saved.PrincipalID || cmd.Origin.Work.Producer.PrincipalID != saved.PrincipalID {
+	saved := cmd.OperatorGrant
+	if a.readDelegatedGrant != nil {
+		retained, delegated, err := a.readDelegatedGrant(ctx, cmd.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		if delegated {
+			if retained == nil {
+				return nil, errHelperGrantMissing
+			}
+			if saved != nil && !sameOperatorGrant(saved, retained) {
+				return nil, errors.New("dispatch grant differs from the saved helper assignment")
+			}
+			saved = retained
+		} else if saved != nil || isChildDispatch(cmd) {
+			return nil, errHelperGrantMissing
+		}
+	}
+	if saved != nil {
+		if cmd.Origin == nil || !saved.Valid() || principal != saved.PrincipalID ||
+			(cmd.Origin.Work != nil && cmd.Origin.Work.Producer.PrincipalID != saved.PrincipalID) ||
+			(a.readDelegatedGrant == nil && cmd.OperatorGrant != nil && cmd.Origin.Work == nil) {
 			return nil, errors.New("retained helper grant has invalid provenance")
 		}
 		grant := saved.Clone()
@@ -69,7 +91,7 @@ func (a *Authority) admitOperatorGrant(ctx context.Context, cmd seam.SendCommand
 	if a.captureOperatorGrant == nil {
 		return nil, nil
 	}
-	if cmd.Origin != nil && cmd.Origin.Work != nil && cmd.Origin.Work.OriginKind == "child" {
+	if isChildDispatch(cmd) {
 		return nil, errHelperGrantMissing
 	}
 	if principal == "" {
@@ -96,6 +118,20 @@ func (a *Authority) admitOperatorGrant(ctx context.Context, cmd seam.SendCommand
 		return nil, errors.New("captured operator grant changed the accepted scope")
 	}
 	return captured.Clone(), nil
+}
+
+func isChildDispatch(cmd seam.SendCommand) bool {
+	return cmd.Origin != nil && cmd.Origin.Work != nil && cmd.Origin.Work.OriginKind == "child"
+}
+
+func sameOperatorGrant(a, b *seam.OperatorGrantSnapshot) bool {
+	left, lerr := json.Marshal(a)
+	right, rerr := json.Marshal(b)
+	return lerr == nil && rerr == nil && bytes.Equal(left, right)
+}
+
+func unavailableDelegatedGrantReader(context.Context, seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error) {
+	return nil, false, errors.New("saved conversation grant authority unavailable")
 }
 
 func operatorGrantFailure(err error) seam.TypedError {

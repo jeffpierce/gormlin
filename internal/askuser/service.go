@@ -11,17 +11,18 @@ import (
 )
 
 type record struct {
-	question    Question
-	key         string
-	check       func(map[string]FieldValue) error
-	lifetime    context.Context
-	reply       Reply
-	done        chan struct{}
-	private     Reply
-	digest      [32]byte
-	consumed    bool
-	exact       bool
-	exactDigest [32]byte
+	question                    Question
+	key                         string
+	check                       func(map[string]FieldValue) error
+	lifetime                    context.Context
+	reply                       Reply
+	done                        chan struct{}
+	private                     Reply
+	digest                      [32]byte
+	consumed                    bool
+	exact                       bool
+	exactDigest                 [32]byte
+	claimedConversationApproval bool
 }
 
 // Service owns live, host-stamped questions. The operator-wait runtime owns

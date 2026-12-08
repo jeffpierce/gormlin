@@ -9,7 +9,7 @@ import (
 )
 
 type operatorGrantAuthority interface {
-	EvaluateOperatorGrant(context.Context, *seam.OperatorGrantSnapshot, toolperm.Request) toolperm.Verdict
+	EvaluateCombinedOperatorGrant(context.Context, *seam.OperatorGrantSnapshot, toolperm.Request, toolperm.Verdict) toolperm.Verdict
 }
 
 type exactEffectAuthority interface {
@@ -41,11 +41,7 @@ func inheritedVerdict(ctx context.Context, e ExecutionContext, a PermissionAutho
 	if !ok {
 		return toolperm.Verdict{Outcome: toolperm.Deny, Source: "operator_grant_unavailable", Reason: "The operator’s permissions could not be checked. No action was taken."}
 	}
-	cap := grants.EvaluateOperatorGrant(ctx, e.OperatorGrant, req)
-	if cap.Outcome == toolperm.Deny || (cap.Outcome == toolperm.Ask && v.Outcome == toolperm.Allow) {
-		return cap
-	}
-	return v
+	return grants.EvaluateCombinedOperatorGrant(ctx, e.OperatorGrant, req, v)
 }
 
 // CheckExecutionOperatorGrant rechecks the actual host-admitted tool request
@@ -58,7 +54,7 @@ func CheckExecutionOperatorGrant(ctx context.Context) error {
 	return checkOperatorGrant(ctx, e)
 }
 
-func (r *Registry) actionPermissionRecheck(ctx context.Context, e ExecutionContext, req toolperm.Request) func(context.Context) error {
+func (r *Registry) actionPermissionRecheck(ctx context.Context, e ExecutionContext, req toolperm.Request, boundID string) func(context.Context) error {
 	r.mu.RLock()
 	a := r.permission
 	r.mu.RUnlock()
@@ -72,7 +68,8 @@ func (r *Registry) actionPermissionRecheck(ctx context.Context, e ExecutionConte
 		}
 		if a != nil {
 			live := inheritedVerdict(c, e, a, req, a.Evaluate(req))
-			if live.Outcome == toolperm.Deny || (live.Outcome == toolperm.Ask && (baseline.Outcome != toolperm.Ask || baseline.RuleKey != live.RuleKey || baseline.Source != live.Source)) {
+			if (boundID != "" && live.ConversationApprovalID() != boundID) ||
+				live.Outcome == toolperm.Deny || (live.Outcome == toolperm.Ask && (baseline.Outcome != toolperm.Ask || baseline.RuleKey != live.RuleKey || baseline.Source != live.Source)) {
 				return operatorGrantRefused()
 			}
 		}

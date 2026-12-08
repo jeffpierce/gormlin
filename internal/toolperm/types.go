@@ -68,8 +68,10 @@ type Verdict struct {
 	Revision uint64
 	// GrantSubject and GrantScope say what a conversation grant or an
 	// "Always allow" rule would cover if the operator picks them.
-	GrantSubject string
-	GrantScope   string
+	GrantSubject           string
+	GrantScope             string
+	conversationBinding    *conversationGrantBinding
+	noConversationApproval bool
 }
 
 // SubjectChain returns the subjects a call matches, most specific first. An MCP

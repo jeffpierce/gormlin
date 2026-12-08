@@ -25,8 +25,10 @@ const (
 
 // Decision is the operator's answer to one Ask card.
 type Decision struct {
-	Allowed bool
-	Choice  Choice
+	Allowed             bool
+	Choice              Choice
+	ConversationGrantID string
+	RefusalCause        string
 	// Reason is the operator's words or the refusal cause; it goes to the model.
 	Reason string
 }
@@ -84,13 +86,22 @@ func cardQuestion(req Request, v Verdict, intro string) string {
 func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro string) (Decision, error) {
 	started := time.Now()
 	options := cardOptions(v.GrantSubject, v.GrantScope, agentOrStar(req.Agent))
+	if v.noConversationApproval {
+		options = append(options[:1], options[2:]...)
+	} else if b := v.conversationBinding; b != nil {
+		options[1].option.Description = boundedOptionDescription("For just this agent, its originating operator, and the shown targets. Until Gormlin stops; revoke in Admin.")
+	}
 	cardOpts := make([]askuser.Option, len(options))
 	for i, o := range options {
 		cardOpts[i] = o.option
 	}
+	askScope := v.GrantSubject + "\x00" + v.GrantScope
+	if v.conversationBinding != nil {
+		askScope += fmt.Sprintf("\x00%x", v.conversationBinding.key)
+	}
 	reply, err := a.deps.Questions.Wait(ctx, askuser.Identity{
 		ConversationID: seam.OpaqueID(req.ConversationID), OperationID: seam.OpaqueID(req.OperationID),
-		ToolCallID: fmt.Sprintf("%s#permission-%x", req.ToolCallID, sha256.Sum256([]byte(v.GrantSubject+"\x00"+v.GrantScope))),
+		ToolCallID: fmt.Sprintf("%s#permission-%x", req.ToolCallID, sha256.Sum256([]byte(askScope))),
 	}, askuser.Request{Question: cardQuestion(req, v, intro), Options: cardOpts})
 	if err != nil {
 		return Decision{}, err
@@ -108,7 +119,7 @@ func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro strin
 		"subject", req.Subject(), "agent", agentOrStar(req.Agent), "source", v.Source, "rule", v.RuleKey,
 		"scopes", req.Scopes, "grant_scope", v.GrantScope,
 		"config_revision", v.Revision, "outcome", reply.Outcome, "choice", string(decision.Choice),
-		"wait_ms", time.Since(started).Milliseconds(), "error", errText(err))
+		"wait_ms", time.Since(started).Milliseconds(), "error", errText(err), "cause", decision.RefusalCause)
 	return decision, err
 }
 
@@ -137,13 +148,22 @@ func (a *Authority) settle(ctx context.Context, req Request, v Verdict, options 
 	case ChoiceOnce:
 		return Decision{Allowed: true, Choice: choice}, nil
 	case ChoiceConversation:
-		grant, err := a.addGrant(req, v.GrantSubject, v.GrantScope)
+		if b := v.conversationBinding; b != nil {
+			if !a.deps.Questions.ClaimConversationApproval(reply.QuestionID) {
+				return Decision{Choice: choice, RefusalCause: "conversation_approval_already_used", Reason: "That conversation approval was already used. Request a fresh approval before trying again."}, nil
+			}
+			_, revision := a.security()
+			if b.revision != revision {
+				return Decision{Choice: choice, RefusalCause: "operator_grant_revoked", Reason: "The operator’s permissions changed while this action waited. No action was taken."}, nil
+			}
+		}
+		grant, err := a.addGrant(req, v.GrantSubject, v.GrantScope, v.conversationBinding)
 		if err != nil {
 			return Decision{Choice: choice}, err
 		}
 		a.log.Info("conversation grant added", "module", "tools", "receipt", true, "grant_id", grant.ID,
 			"conversation_id", grant.ConversationID, "subject", grant.Subject, "scope", grant.Scope, "agent", grant.Agent)
-		return Decision{Allowed: true, Choice: choice}, nil
+		return Decision{Allowed: true, Choice: choice, ConversationGrantID: grant.ID}, nil
 	case ChoiceAlways:
 		if err := a.saveAlways(ctx, req, v); err != nil {
 			return Decision{Choice: choice}, err

@@ -191,10 +191,10 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	}
 	workspaceSelection, workspaceErr := admittedWorkspace(ctx, settings, a.workspaceRoot, a.workspaceReader, cmd.ConversationID)
 	var operatorGrant *seam.OperatorGrantSnapshot
-	if tierErr == nil && (workspaceErr == nil || cmd.OperatorGrant != nil) {
+	if tierErr == nil && (workspaceErr == nil || cmd.OperatorGrant != nil || a.readDelegatedGrant != nil) {
 		var grantErr error
 		operatorGrant, grantErr = a.admitOperatorGrant(ctx, cmd, &permissionTier, &workspaceSelection)
-		if grantErr == nil && cmd.OperatorGrant != nil && permissionTier.Tier != seam.PermissionTierFull {
+		if grantErr == nil && operatorGrant != nil && len(operatorGrant.WorkerConstraints) > 0 && permissionTier.Tier != seam.PermissionTierFull {
 			workspaceErr = nil // The inherited root, not the destination workspace, owns this scope.
 		}
 		if grantErr != nil && typedErr == nil {
