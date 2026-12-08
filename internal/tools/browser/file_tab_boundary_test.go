@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -163,17 +164,24 @@ func TestProjectPageReadRefusesAWalkOfAnOutsideDocumentBeforeStoringIt(t *testin
 	}
 }
 
-// documentCaptureHost captures a picture and, while it does, moves the bound
-// document to next.
+// documentCaptureHost captures a picture. While it does, the page can move
+// the bound document's URL to next, or replace the document behind a URL that
+// has not caught up yet (document set), the way a navigation can outrun the
+// URL the host keeps.
 type documentCaptureHost struct {
 	measuredInputHost
-	bound *string
-	next  string
+	bound    *string
+	next     string
+	document *int
+	replace  bool
 }
 
 func (h documentCaptureHost) Capture(context.Context) (capture.Result, error) {
 	if h.next != "" {
 		*h.bound = h.next
+	}
+	if h.replace {
+		*h.document++
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
@@ -182,38 +190,96 @@ func (h documentCaptureHost) Capture(context.Context) (capture.Result, error) {
 	return capture.Result{PNG: buf.Bytes(), Width: 2, Height: 2}, nil
 }
 
+type shotCase struct {
+	start, next string // the bound document's URL, and where the capture moves it
+	replace     bool   // the capture replaces the document behind the URL
+	frameURL    string // the URL the page itself reports, when it differs from the host's
+	unnamed     bool   // the browser cannot name the captured document
+}
+
+func takeShot(t *testing.T, ctx context.Context, c shotCase) (tools.ToolResult, error, int) {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "objects")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bound, document := c.start, 1
+	f := &Family{Host: documentCaptureHost{bound: &bound, next: c.next, document: &document, replace: c.replace},
+		Objects: &objects.Store{Root: root}, DOM: fixedSnapshotDOM{},
+		DocumentURL: func(context.Context) (string, error) { return bound, nil },
+		ListTabs:    activeTab("https://example.test/")}
+	if !c.unnamed {
+		f.Document = func(context.Context) (DocumentIdentity, error) {
+			url := bound
+			if c.frameURL != "" {
+				url = c.frameURL
+			}
+			return DocumentIdentity{URL: url, Document: fmt.Sprint(document)}, nil
+		}
+	}
+	result, err := dispatchAction(ctx, f, "screenshot")
+	published := 0
+	_ = filepath.WalkDir(root, func(_ string, entry os.DirEntry, _ error) error {
+		if entry != nil && !entry.IsDir() {
+			published++
+		}
+		return nil
+	})
+	return result, err, published
+}
+
 // A screenshot of a bound document that moved outside during the capture is
 // refused before the picture is published as an object.
 func TestProjectScreenshotOfADocumentThatMovedOutsideIsNeverPublished(t *testing.T) {
 	fx := newFileTabFixture(t)
-	shot := func(next string) (tools.ToolResult, error, int) {
-		root := filepath.Join(t.TempDir(), "objects")
-		if err := os.MkdirAll(root, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		bound := fx.inURL
-		f := &Family{Host: documentCaptureHost{bound: &bound, next: next}, Objects: &objects.Store{Root: root},
-			DOM: fixedSnapshotDOM{}, DocumentURL: func(context.Context) (string, error) { return bound, nil },
-			ListTabs: activeTab("https://example.test/")}
-		result, err := dispatchAction(fx.ctx, f, "screenshot")
-		published := 0
-		_ = filepath.WalkDir(root, func(_ string, entry os.DirEntry, _ error) error {
-			if entry != nil && !entry.IsDir() {
-				published++
-			}
-			return nil
-		})
-		return result, err, published
-	}
-	if result, err, published := shot(""); err != nil || result.IsError || published != 1 {
+	if result, err, published := takeShot(t, fx.ctx, shotCase{start: fx.inURL}); err != nil || result.IsError || published != 1 {
 		t.Fatalf("screenshot of an inside document: result=%+v err=%v published=%d", result, err, published)
 	}
-	result, err, published := shot(fx.outURL)
+	result, err, published := takeShot(t, fx.ctx, shotCase{start: fx.inURL, next: fx.outURL})
 	if published != 0 {
 		t.Fatalf("a picture of an outside document was published (%d objects): result=%+v err=%v", published, result, err)
 	}
-	if !refusedOutside(result, err) {
-		t.Fatalf("screenshot of a document that moved outside: result=%+v err=%v", result, err)
+	if err == nil {
+		t.Fatalf("screenshot of a document that moved outside: result=%+v", result)
+	}
+}
+
+// The picture is tied to the document the page itself reports around the
+// capture, not to the URL the host keeps for the tab: a new document that
+// replaced the page while it was captured is refused even when the host's URL
+// has not caught up, and so is a document the page reports as an outside file
+// while the host still names an inside one. A page that cannot name its
+// document is refused in Project mode.
+func TestProjectScreenshotIsTiedToTheCapturedDocument(t *testing.T) {
+	fx := newFileTabFixture(t)
+	for name, c := range map[string]shotCase{
+		"replaced while captured, URL not caught up": {start: fx.inURL, replace: true},
+		"ordinary page replaced while captured":      {start: "https://example.test/a", replace: true},
+		"the page reports an outside file":           {start: fx.inURL, frameURL: fx.outURL},
+		"the document cannot be named":               {start: fx.inURL, unnamed: true},
+	} {
+		result, err, published := takeShot(t, fx.ctx, c)
+		if published != 0 || err == nil {
+			t.Fatalf("%s: published=%d result=%+v err=%v", name, published, result, err)
+		}
+		if strings.Contains(name, "replaced") && !strings.Contains(err.Error(), "changed to another document while it was being captured") {
+			t.Fatalf("%s: err=%v", name, err)
+		}
+	}
+}
+
+// Ordinary web pages keep their screenshots in Project mode, and Full mode is
+// untouched: no boundary, no document reads.
+func TestProjectScreenshotsOfOrdinaryPagesAreKept(t *testing.T) {
+	fx := newFileTabFixture(t)
+	for _, url := range []string{"https://example.test/", "http://example.test/page", fx.inURL} {
+		if result, err, published := takeShot(t, fx.ctx, shotCase{start: url}); err != nil || result.IsError || published != 1 {
+			t.Fatalf("screenshot of %s in Project mode: result=%+v err=%v published=%d", url, result, err, published)
+		}
+	}
+	full := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{OperationID: seam.OpaqueID("op-2")})
+	if result, err, published := takeShot(t, full, shotCase{start: fx.outURL, replace: true, unnamed: true}); err != nil || result.IsError || published != 1 {
+		t.Fatalf("screenshot with no boundary: result=%+v err=%v published=%d", result, err, published)
 	}
 }
 

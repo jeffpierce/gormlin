@@ -211,6 +211,12 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 
 func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string, privateAccessCheck func() error) (tools.ToolResult, error) {
 	start := time.Now()
+	// In Project mode the picture is tied to the document the page names
+	// before and after the capture, not to the tab's recorded URL.
+	before, tied, err := f.capturedDocument(ctx, "screenshot")
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
 	captured, err := f.Host.Capture(ctx)
 	if err != nil {
 		slog.WarnContext(ctx, "browser capture failed", "module", FamilyModule, "receipt", true,
@@ -235,6 +241,11 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string,
 	// file outside the project read boundary is never published.
 	if err := f.refuseFileTabOutside(ctx, "screenshot"); err != nil {
 		return tools.ToolResult{}, err
+	}
+	if tied {
+		if err := f.confirmCapturedDocument(ctx, "screenshot", before); err != nil {
+			return tools.ToolResult{}, err
+		}
 	}
 	ref, err := f.Objects.Put(ctx, jpegBytes, "image/jpeg")
 	if err != nil {

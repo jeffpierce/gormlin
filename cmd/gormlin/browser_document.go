@@ -3,6 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"strconv"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
 // boundDocumentURL names the committed URL of the tab this browser action is
@@ -33,4 +37,31 @@ func (b *browserWiring) boundDocumentURL(ctx context.Context) (string, error) {
 func (s *headlessSurface) documentURL(ctx context.Context) (string, error) {
 	value, _, err := s.nativeRead(quietNativeReads(ctx), nil, `String(location.href)`)
 	return value, err
+}
+
+// boundDocument reads, from the bound tab's page itself, which document its
+// main frame shows: the URL and the script context the renderer created for
+// that document alone. A screenshot reads it before and after the capture, so
+// a document that replaced the page while it was captured is caught even when
+// the host's record of the tab's URL has not caught up.
+func (a *cefBrowserHost) boundDocument(ctx context.Context) (browsertools.DocumentIdentity, error) {
+	value, read, err := a.nativeRead(quietNativeReads(ctx), nil, `String(location.href)`)
+	return documentIdentity(value, read, err)
+}
+
+// pageDocument is boundDocument for this run's own headless browser.
+func (s *headlessSurface) pageDocument(ctx context.Context) (browsertools.DocumentIdentity, error) {
+	value, read, err := s.nativeRead(quietNativeReads(ctx), nil, `String(location.href)`)
+	return documentIdentity(value, read, err)
+}
+
+func documentIdentity(value string, read seam.BrowserReadContext, err error) (browsertools.DocumentIdentity, error) {
+	if err != nil {
+		return browsertools.DocumentIdentity{}, err
+	}
+	if !read.Valid() {
+		return browsertools.DocumentIdentity{}, errors.New("browser: the page did not name the script context of its document")
+	}
+	return browsertools.DocumentIdentity{URL: value, Document: strconv.FormatInt(read.BrowserID, 10) + "/" + read.FrameID + "/" +
+		read.RendererID + "/" + read.ContextID}, nil
 }

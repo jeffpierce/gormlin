@@ -134,8 +134,11 @@ type Family struct {
 	// DocumentURL names the document the bound browser shows; Project-mode
 	// page reads are refused without it (file_tab_boundary.go).
 	DocumentURL DocumentURL
-	SwitchTab   TabChange
-	CloseTab    TabChange
+	// Document names the document the bound page itself shows, read from the
+	// page around a Project-mode screenshot so the picture is tied to it.
+	Document  DocumentReader
+	SwitchTab TabChange
+	CloseTab  TabChange
 	// AnswerDialog answers a pending page JavaScript dialog (nil: none can be answered).
 	AnswerDialog DialogAnswer
 	Host         BrowserHost
