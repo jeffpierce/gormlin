@@ -121,14 +121,23 @@ func (r *KindRegistration) TryClose() error {
 	if !r.mu.TryLock() {
 		return ErrKindRegistrationBusy
 	}
+	// Done closes only after this registration's own lock is released, so a
+	// caller woken by Done that asks again hears "closed", never "busy".
+	closedNow := false
+	defer func() {
+		if closedNow {
+			forgetKindDrain(r)
+		}
+	}()
 	defer r.mu.Unlock()
+	if r.closed {
+		// Closed is final and written under r.mu; the service lock has
+		// nothing to add, and another holder of it must not read as busy.
+		return nil
+	}
 	s := r.service
 	if !s.mu.TryLock() {
 		return ErrKindRegistrationBusy
-	}
-	if r.closed {
-		s.mu.Unlock()
-		return nil
 	}
 	if s.ownedKinds[r.kind] != r {
 		s.mu.Unlock()
@@ -159,7 +168,7 @@ func (r *KindRegistration) TryClose() error {
 	r.closed = true
 	s.archiveOwnerRevision++
 	s.mu.Unlock()
-	forgetKindDrain(r)
+	closedNow = true
 	return nil
 }
 
