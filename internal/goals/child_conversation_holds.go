@@ -46,7 +46,7 @@ func (s *Store) HoldGoalChildConversation(ctx context.Context, conversation seam
 	}
 	owners, err := s.childConversationOwners(conversation)
 	if err != nil {
-		return "", "", true, err
+		return "", "", false, err
 	}
 	backfillErr := s.recoverRetainedChildConversations(ctx, owners)
 	if len(owners) == 0 {
@@ -60,13 +60,31 @@ func (s *Store) HoldGoalChildConversation(ctx context.Context, conversation seam
 	if backfillErr != nil {
 		var failure childBackfillFailure
 		if errors.As(backfillErr, &failure) {
-			s.rememberHeldChildConversation(failure.goal, conversation)
-			return failure.goal, "", true, backfillErr
+			owner := convOwner{goal: failure.goal, origin: failure.origin}
+			if slices.Contains(owners, owner) {
+				registered, err := s.rememberFailedChildConversation(failure, conversation)
+				if err != nil {
+					return "", "", false, err
+				}
+				if registered {
+					return failure.goal, "", true, backfillErr
+				}
+			}
+			// The failed assignment belongs to a sibling origin in this goal.
+			// Its retry is armed, but it must not hold this conversation.
+			owners, err = s.childConversationOwners(conversation)
+			if err != nil {
+				return "", "", false, err
+			}
+			if len(owners) == 0 {
+				return "", "", false, nil
+			}
+		} else {
+			// This failure has no exact origin to scope a hold to. Keep the
+			// operation retryable and surface the cause without holding siblings.
+			s.armChildBackfillRetry()
+			return "", "", false, backfillErr
 		}
-		for _, owner := range owners {
-			s.rememberHeldChildConversation(owner.goal, conversation)
-		}
-		return "", "", true, backfillErr
 	}
 	var openGoal seam.OpaqueID
 	var openState seam.GoalState
@@ -80,6 +98,29 @@ func (s *Store) HoldGoalChildConversation(ctx context.Context, conversation seam
 		}
 	}
 	return openGoal, openState, false, nil
+}
+
+// rememberFailedChildConversation serializes hold registration with both the
+// assignment recovery pass and goal releases. It only registers while the
+// exact failing origin remains queued for backfill.
+func (s *Store) rememberFailedChildConversation(failure childBackfillFailure, conversation seam.OpaqueID) (bool, error) {
+	s.attr.childBackfillMu.Lock()
+	defer s.attr.childBackfillMu.Unlock()
+
+	s.attr.mu.Lock()
+	_, pending := s.attr.unlinkedChildren[failure.origin]
+	s.attr.mu.Unlock()
+	if !pending {
+		return false, nil
+	}
+
+	defer s.lockGoal(failure.goal, "hold_child_conversation_backfill_error")()
+	s.rememberHeldChildConversation(failure.goal, conversation)
+	s.armChildBackfillRetry()
+	s.logWarn("goal child conversation held after assignment backfill failure", "receipt", true, "goal_id", failure.goal,
+		"origin", failure.origin, "conversation_id", conversation, "cause_type", fmt.Sprintf("%T", failure.cause),
+		"cause", failure.cause.Error(), "effect", "conversation remains queued until assignment recovery retries")
+	return true, nil
 }
 
 func (s *Store) holdGoalChildConversation(goalID, conversation seam.OpaqueID) (seam.OpaqueID, seam.GoalState, bool, error) {
@@ -135,9 +176,9 @@ func (s *Store) rememberHeldChildConversation(goalID, conversation seam.OpaqueID
 
 // releaseResumedChildConversations hands back the conversations a goal held
 // once a save leaves it able to run again: their work counts against it as
-// before. An ended goal's notification is its own step,
-// never a side effect of saving it. The caller holds the goal's lock; the
-// release runs off it.
+// before. An ended goal's notification is its own step, never a side effect
+// of saving it. Mutating saves hold the goal lock; recovery calls this after a
+// fresh load. Release callbacks are dispatched asynchronously.
 func (s *Store) releaseResumedChildConversations(g *goal) {
 	if childGoalHeld(g) || seam.GoalEnded(g.body.State) || s.goalStopping(g.id()) {
 		return

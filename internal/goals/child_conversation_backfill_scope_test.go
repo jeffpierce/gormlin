@@ -55,15 +55,25 @@ func TestChildConversationBackfillReadErrorDoesNotHoldUnrelatedConversation(t *t
 	}
 }
 
-func TestChildConversationBackfillErrorHoldsKnownOwnerAndRetryReleases(t *testing.T) {
-	s, h, _, origin := backfillScopeFixture(t)
+func TestChildConversationBackfillErrorHoldsFailingOriginAndRetryReleases(t *testing.T) {
+	s, h, goalID, origin := backfillScopeFixture(t)
 	conversation := seam.OpaqueID("child-chat")
+	s.attr.mu.Lock()
+	s.attr.conv[conversation] = addConvOwner(s.attr.conv[conversation], convOwner{goal: goalID, origin: origin})
+	s.attr.unlinkedChildren[origin] = goalID
+	s.attr.mu.Unlock()
 	released := make(chan seam.GoalChildRelease, 1)
 	s.OnGoalChildConversationsReleased(func(r seam.GoalChildRelease) { released <- r })
 	_, _, held, err := s.HoldGoalChildConversation(context.Background(), conversation)
 	var failure childBackfillFailure
 	if !held || !errors.As(err, &failure) || failure.origin != origin {
 		t.Fatalf("owner error was not typed and held: held=%v err=%T %v", held, err, err)
+	}
+	s.childHolds.mu.Lock()
+	_, registered := s.childHolds.held[goalID][conversation]
+	s.childHolds.mu.Unlock()
+	if !registered {
+		t.Fatal("failing origin conversation was not registered for release")
 	}
 	ad := seam.ChildAdmission{WorkOriginID: origin, Child: seam.ConversationCoordinate{ConversationID: conversation}}
 	body, err := json.Marshal(map[string]any{"admission": ad})
