@@ -22,6 +22,7 @@ import (
 type opState struct {
 	configRevision           seam.ConfigRevision
 	permissionTier           seam.ResolvedPermissionTier
+	operatorGrant            *seam.OperatorGrantSnapshot
 	workspaceRoot            string
 	workspaceSource          string
 	workspaceRevision        int64

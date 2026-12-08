@@ -96,6 +96,7 @@ func (s *Store) readRetainedWorkAdmission(ctx context.Context, conversation, ori
 			return fmt.Errorf("work replay: duplicate retained invocation")
 		}
 		out.Found, out.Command, out.Sequence = true, line.WorkReplay.Command, line.WorkReplay.Sequence
+		accepted.OperatorGrant = line.OperatorGrant.Clone()
 		out.Accepted, out.Origin, operation, admissionOrdinal = accepted, *line.Origin, accepted.OperationID, ordinal
 		return nil
 	})

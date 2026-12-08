@@ -49,6 +49,10 @@ type discardRestore struct {
 	park     seam.PolicyParkCheckpoint // as makePolicyParkPreparation wrote it
 	pending  seam.DispatchRequest      // the parked summary chunk request
 	requests []seam.DispatchRequest
+	// terminal hears each operation the authority ends. The turn's end line is
+	// written before it, so the logs are whole once an operation is heard here;
+	// a result on the sink comes earlier, while the turn is still ending.
+	terminal chan seam.OpaqueID
 }
 
 // newDiscardRestore parks the first summary chunk of a worker turn the way the
@@ -57,7 +61,7 @@ type discardRestore struct {
 // failParked makes the provider fail the parked chunk request.
 func newDiscardRestore(t *testing.T, tamper func(*policySummaryCursor), failParked bool) *discardRestore {
 	t.Helper()
-	f := &discardRestore{store: &discardParkStore{fakeStore: newFakeStore()}, sink: &fakeSink{}}
+	f := &discardRestore{store: &discardParkStore{fakeStore: newFakeStore()}, sink: &fakeSink{}, terminal: make(chan seam.OpaqueID, 4)}
 	f.store.seed(seam.Conversation{ConversationID: "conversation", HeadID: "head", Generation: 1, StandingAgentID: seam.StandingAgentID})
 	resolver := &fakeResolver{ref: "cred"}
 	var mu sync.Mutex
@@ -74,7 +78,7 @@ func newDiscardRestore(t *testing.T, tamper func(*policySummaryCursor), failPark
 		err := sink.Emit(seam.StreamEvent{Sequence: 0, EventType: seam.StreamMessageCompleted, MessageID: req.Command.MessageID, Terminal: true})
 		return seam.DispatchOutcome{TerminalEventType: seam.StreamMessageCompleted}, err
 	}}
-	f.a = newTestAuthority(t, f.store.fakeStore, adapter, resolver, nil)
+	f.a = newTestAuthority(t, f.store.fakeStore, adapter, resolver, func(op seam.OpaqueID) { f.terminal <- op })
 	f.a.store, f.a.usageStore = f.store, &samplingUsage{}
 	f.a.log = slog.New(slog.NewTextHandler(&f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	cmd := newTestCommand("conversation", "head", 1)

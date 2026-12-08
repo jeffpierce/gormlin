@@ -66,6 +66,8 @@ type transcriptFileLine struct {
 	// It is the only durable copy of the input of a turn that commits no user
 	// message; a committed turn also keeps its input on its message line.
 	Accepted json.RawMessage `json:"accepted,omitempty"`
+	// OperatorGrant is private host evidence, never an accepted frame field.
+	OperatorGrant *seam.OperatorGrantSnapshot `json:"operator_grant,omitempty"`
 	// WorkReplay is present only on new trusted work admission lines.
 	WorkReplay *workReplayPayload `json:"work_replay,omitempty"`
 	// Origin is the admitted command's origin on an "admission" line (its

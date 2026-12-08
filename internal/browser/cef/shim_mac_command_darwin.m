@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 #include "include/cef_command_ids.h"
 #include "shim_presentation_mac.h"
+#include "shim_download.h"
 
 /* Chrome-style page windows run Chrome's own accelerators (Cmd-T, Cmd-L,
  * Cmd-W, ...) against the page window's hidden Browser. When one of them
@@ -42,6 +43,10 @@ static int CEF_CALLBACK on_chrome_command(cef_command_handler_t* self,
     cef_window_open_disposition_t disposition) {
   (void)self; (void)disposition;
   if(shim_lifecycle_command_fenced(browser,command_id))return 1;
+  if (shim_download_gate_save_page(browser, command_id)) {
+    if (browser != NULL) browser->base.release(&browser->base);
+    return 1;
+  }
   int mods = 0;
   int key = chrome_command_key(command_id, &mods);
   if (browser == NULL || key == 0) return 0;

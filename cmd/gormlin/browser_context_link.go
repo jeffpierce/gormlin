@@ -12,15 +12,14 @@ import (
 // openContextLinkTab opens the page menu's "Open link in new tab" target.
 // Only an http or https link with a host is opened.
 func (b *browserWiring) openContextLinkTab(ev cef.Event) {
-	secure := b.tabSecure(ev.Handle)
 	parsed, err := url.Parse(ev.LinkURL)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
 		b.log.Info("browser context menu tab refused", "module", string(seam.ModuleBrowser),
 			"receipt", true, "handle", ev.Handle, "item", causeContextMenuLink,
-			"reason", "unsupported_link_url", "url", tabLogURL(b.tabPrivate(ev.Handle), secure, ev.LinkURL))
+			"reason", "unsupported_link_url", "url", tabLogURL(b.tabPrivate(ev.Handle), b.tabSecure(ev.Handle), ev.LinkURL))
 		return
 	}
-	b.openPageMenuTab(ev.Handle, ev.LinkURL, secure, causeContextMenuLink, secureLogURL(secure, ev.LinkURL))
+	b.openPageMenuTab(ev.Handle, ev.LinkURL, causeContextMenuLink, ev.LinkURL)
 }
 
 // openPageMenuTab opens target in a new tab for a page menu item chosen in the
@@ -30,20 +29,19 @@ func (b *browserWiring) openContextLinkTab(ev cef.Event) {
 // operation is marked so its next browser call re-reads. A CEF menu callback
 // only reports the choice: creating a tab may wait on the host queue, so it
 // must not hold the engine callback or event fanout. A tab opened from a secure tab is a secure tab.
-func (b *browserWiring) openPageMenuTab(handle cef.Handle, target string, secure bool, item, logTarget string) {
+func (b *browserWiring) openPageMenuTab(handle cef.Handle, target, item, logTarget string) {
 	b.mu.Lock()
-	active := b.activeHandle == handle && b.tabs[handle] != nil && !b.shuttingDown
-	private := active && b.tabs[handle].Private
+	opener := b.tabs[handle]
+	active := b.activeHandle == handle && opener != nil && !b.shuttingDown
 	sourceTabID := b.activeTabID
+	opts := tabOptionsFromOpener(opener, item)
 	b.mu.Unlock()
 	if !active {
 		b.log.Info("browser context menu tab refused", "module", string(seam.ModuleBrowser),
 			"receipt", true, "handle", handle, "item", item, "reason", "stale_tab")
 		return
 	}
-	if private {
-		logTarget = ""
-	}
+	logTarget = tabLogURL(opts.private, opts.secure, logTarget)
 	work, finish, err := b.beginOrdinaryWork(context.Background())
 	if err != nil {
 		b.log.Info("browser context menu tab refused", "module", string(seam.ModuleBrowser),
@@ -58,15 +56,15 @@ func (b *browserWiring) openPageMenuTab(handle cef.Handle, target string, secure
 		defer finish()
 		ctx, cancel := context.WithTimeout(work, 20*time.Second)
 		defer cancel()
-		tabID, err := b.createTabWith(ctx, target, false, tabCreateOptions{secure: secure, private: private, cause: item})
+		tabID, err := b.createTabWith(ctx, target, false, opts)
 		if err != nil {
 			b.log.Warn("browser context menu tab failed", "effect", "page_menu_item_not_opened_in_a_new_tab",
 				"module", string(seam.ModuleBrowser), "receipt", true, "handle", handle, "item", item,
-				"secure", secure, "url", logTarget, "marked_operation_id", marked, "error", err)
+				"secure", opts.secure, "url", logTarget, "marked_operation_id", marked, "error", err)
 			return
 		}
 		b.log.Info("browser context menu tab opened", "module", string(seam.ModuleBrowser),
-			"receipt", true, "source_handle", handle, "item", item, "tab_id", tabID, "secure", secure,
+			"receipt", true, "source_handle", handle, "item", item, "tab_id", tabID, "secure", opts.secure,
 			"url", logTarget, "agent_driving", marked != "", "marked_operation_id", marked)
 	})
 }

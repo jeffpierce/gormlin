@@ -113,7 +113,7 @@ func scanReplayLines(ctx context.Context, file *os.File, size int64, visit func(
 			return err
 		}
 		fields := make(map[string]replayJSONSpan)
-		for _, name := range []string{"version", "entry_id", "kind", "conversation_id", "transcript_id", "conversation_generation", "operation_id", "role", "message", "result", "sent_keyframe", "host_prompt_appends", "accepted", "origin", "fact", "value", "work_replay"} {
+		for _, name := range []string{"version", "entry_id", "kind", "conversation_id", "transcript_id", "conversation_generation", "operation_id", "role", "message", "result", "sent_keyframe", "host_prompt_appends", "accepted", "operator_grant", "origin", "fact", "value", "work_replay"} {
 			fields[name] = replayJSONSpan{}
 		}
 		if err := p.value(fields); err != nil {

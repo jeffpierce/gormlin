@@ -130,6 +130,8 @@ func (k EventKind) String() string {
 		return "keyboard_return"
 	case EventSecureRefusal:
 		return "secure_refusal"
+	case EventDownloadRefused:
+		return "download_refused"
 	default:
 		if name, ok := kindNamedElsewhere(k); ok {
 			return name
@@ -142,41 +144,42 @@ func (k EventKind) String() string {
 // Exactly one of the payload fields is populated, per Kind; the others are
 // the zero value.
 type Event struct {
-	Fullscreen        bool
-	Key               BrowserKey // Exact native incarnation, captured before close removes projections.
-	Handle            Handle
-	Kind              EventKind
-	Title             string
-	Address           string
-	PostReached       bool // EventAddress: reached with post data, so a GET would not reproduce it
-	FaviconURL        string
-	FaviconUnreadable bool // the shim could not read CEF's icon list
-	Console           ConsoleMessage
-	LoadEnd           LoadEndInfo
-	LoadError         LoadErrorInfo
-	LoadingState      LoadingStateInfo
-	NativeBrowserID   int64
-	Native            *NativeNavigationObservation
-	Keyboard          KeyboardShortcutInfo
-	RenderGone        RenderGoneInfo
-	LinkURL           string
-	ContextKind       int
-	ContextTarget     string
-	ContextFrameID    int64
-	ClipboardResult   ContextMenuClipboardResult
-	ContextMenuIndex  int
-	ContextMenuCause  string
-	Download          DownloadInfo
-	FetchAux          int // HTTP status, net error code or termination status
-	Find              FindInfo
-	Popup             PopupInfo
-	PagePermission    PagePermissionRequest
-	JSDialog          JSDialogRequest
-	PageActivation    string // EventPageActivated: pointer_down or focus
-	KeyboardReturn    string // EventKeyboardReturn: the Keyboard* decision
-	KeyboardReturnAux int64  // EventKeyboardReturn: the native decision value
-	SecureRefusal     SecureRefusal
-	AppLink           AppLinkRequest
+	Fullscreen          bool
+	Key                 BrowserKey // Exact native incarnation, captured before close removes projections.
+	Handle              Handle
+	Kind                EventKind
+	Title               string
+	Address             string
+	PostReached         bool // EventAddress: reached with post data, so a GET would not reproduce it
+	FaviconURL          string
+	FaviconUnreadable   bool // the shim could not read CEF's icon list
+	Console             ConsoleMessage
+	LoadEnd             LoadEndInfo
+	LoadError           LoadErrorInfo
+	LoadingState        LoadingStateInfo
+	NativeBrowserID     int64
+	Native              *NativeNavigationObservation
+	Keyboard            KeyboardShortcutInfo
+	RenderGone          RenderGoneInfo
+	LinkURL             string
+	ContextKind         int
+	ContextTarget       string
+	ContextFrameID      int64
+	ClipboardResult     ContextMenuClipboardResult
+	ContextMenuIndex    int
+	ContextMenuCause    string
+	Download            DownloadInfo
+	DownloadRefusalCode string
+	FetchAux            int // HTTP status, net error code or termination status
+	Find                FindInfo
+	Popup               PopupInfo
+	PagePermission      PagePermissionRequest
+	JSDialog            JSDialogRequest
+	PageActivation      string // EventPageActivated: pointer_down or focus
+	KeyboardReturn      string // EventKeyboardReturn: the Keyboard* decision
+	KeyboardReturnAux   int64  // EventKeyboardReturn: the native decision value
+	SecureRefusal       SecureRefusal
+	AppLink             AppLinkRequest
 }
 
 // consoleSep matches shim_handlers.c's packing of source+message into

@@ -1,6 +1,8 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_download.h"
+#include "include/cef_command_ids.h"
 #if defined(__APPLE__)
 #include "shim_mac_key_route.h"
 #endif
@@ -46,6 +48,12 @@ static int pre_key_event(cef_browser_t* browser, const cef_key_event_t* event,
   if (trace_handle != 0 && shim_linux_page_key_to_shell(trace_handle, event)) return 1;
 #endif
   if (event->type != KEYEVENT_RAWKEYDOWN) return 0;
+  int save_mods = event->modifiers & (GORMLIN_PRIMARY_MOD | GORMLIN_NOT_PRIMARY_MODS | EVENTFLAG_SHIFT_DOWN);
+  if ((event->windows_key_code & 0xffff) == 0x53 && save_mods == GORMLIN_PRIMARY_MOD &&
+      shim_download_gate_save_page(browser, IDC_SAVE_PAGE)) {
+    if (is_keyboard_shortcut != NULL) *is_keyboard_shortcut = 1;
+    return 1;
+  }
 #if !defined(__APPLE__)
   /* Chrome-on-Windows shortcuts without Ctrl: Alt+Left/Right history, F5
    * reload, and Esc (observed only, the page still receives it). Browser

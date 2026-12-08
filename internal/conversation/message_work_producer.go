@@ -26,6 +26,9 @@ func (s *Store) OpenMessageWorkProducer(ctx, lifetime context.Context, operation
 	}
 	validator := func(context.Context, seam.WorkProducerIdentity, int64) error { return nil }
 	producer, err := s.NewWorkProducer(lifetime, identity, validator)
+	if producer != nil {
+		producer.operatorGrant = accepted.OperatorGrant.Clone()
+	}
 	return producer, identity, accepted, err
 }
 
@@ -41,6 +44,7 @@ func readMessageWorkResource(ctx context.Context, operationID seam.OpaqueID) (id
 	if err = json.Unmarshal([]byte(in.AcceptedJSON), &accepted); err != nil {
 		return identity, accepted, admissionProtocol("message_producer_acceptance", "The parent acceptance is unreadable.")
 	}
+	accepted.OperatorGrant = in.Accepted.OperatorGrant.Clone()
 	principal, err := conversationPrincipalID(ctx)
 	if err != nil {
 		return identity, accepted, err

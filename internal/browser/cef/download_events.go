@@ -9,12 +9,63 @@ package cef
 import "C"
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"sync/atomic"
 	"unicode/utf16"
 	"unsafe"
 )
+
+// EventDownloadRefused is a policy notice, not a Downloads row. A row would
+// retain a private filename and has no identity when CEF never started an item.
+const EventDownloadRefused EventKind = 73
+
+// ErrPrivateDownloadRefused lets the Go destination backstop refuse without
+// leaking the suggested filename into the Downloads list.
+var ErrPrivateDownloadRefused = errors.New("private download refused")
+
+func notifyDownloadRefusal(handle Handle, stage, code, cause, message string) {
+	h := getActiveHost()
+	level := slog.LevelInfo
+	if cause == "download_tracking_unavailable" {
+		level = slog.LevelError
+	}
+	if h == nil {
+		slog.Log(context.Background(), level, "browser.download.refused", "module", moduleBrowser, "receipt", true,
+			"handle", handle, "stage", stage, "code", code, "cause", cause,
+			"notice_delivery", "no_active_host")
+		return
+	}
+	h.log.Log(context.Background(), level, "browser.download.refused", "module", moduleBrowser, "receipt", true,
+		"handle", handle, "stage", stage, "code", code, "cause", cause)
+	h.dispatchEvent(Event{Handle: handle, Kind: EventDownloadRefused,
+		DownloadRefusalCode: code, Download: DownloadInfo{Failure: message}})
+}
+
+func notifyPrivateDownloadRefusal(handle Handle, stage string) {
+	notifyDownloadRefusal(handle, stage, "ERR-BROWSER-PRIVATE-DOWNLOAD", "private_tab",
+		"Downloads are off in Private tabs.")
+}
+
+//export goCefDownloadRefused
+func goCefDownloadRefused(handle C.int, stage C.int, refusal C.int) {
+	where := map[C.int]string{
+		C.SHIM_DOWNLOAD_CAN: "can_download", C.SHIM_DOWNLOAD_BEFORE: "before_download",
+		C.SHIM_DOWNLOAD_UPDATE: "download_updated", C.SHIM_DOWNLOAD_MENU: "context_menu",
+		C.SHIM_DOWNLOAD_ATTACHMENT: "owned_attachment", C.SHIM_DOWNLOAD_SAVE_PAGE: "save_page",
+	}[stage]
+	switch refusal {
+	case C.SHIM_DOWNLOAD_PRIVATE:
+		notifyPrivateDownloadRefusal(Handle(handle), where)
+	case C.SHIM_DOWNLOAD_CONTEXT_UNTRACKED:
+		notifyDownloadRefusal(Handle(handle), where, "ERR-BROWSER-DOWNLOAD-TRACKING",
+			"download_tracking_unavailable", "The download could not start. Try again.")
+	default:
+		notifyDownloadRefusal(Handle(handle), where, "ERR-BROWSER-DOWNLOAD-CONTEXT",
+			"download_context_unconfirmed", "The download was blocked because the browser could not confirm its tab’s mode.")
+	}
+}
 
 // DownloadInfo carries one download's progress. Name is the suggested file
 // name; Path is the saved location once the operator has chosen one. The
@@ -135,6 +186,10 @@ func goCefDownloadTarget(handle C.int, downloadID C.uint, name *C.ushort, nameLe
 	}
 	suggested := decodeUTF16(name, nameLen)
 	path, err := (*target)(Handle(handle), uint32(downloadID), suggested)
+	if errors.Is(err, ErrPrivateDownloadRefused) {
+		notifyPrivateDownloadRefusal(Handle(handle), "target_backstop")
+		return 0
+	}
 	if err == nil {
 		units := utf16.Encode([]rune(path))
 		if len(units) == 0 || len(units) >= int(outCap) {

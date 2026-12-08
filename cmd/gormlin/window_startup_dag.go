@@ -17,6 +17,8 @@ func (w *windowStartup) prepareStartupDAG() error {
 	store, err := dag.NewStore(dag.StoreConfig{
 		Homes: d.homes, Conversations: w.store, Configuration: d.configAuthority,
 		Lifetime: w.ctx, Logger: w.log, Objects: w.objects, ReviewPools: composeRoutePools(d, w.log),
+		CaptureOperatorGrant: captureOperatorGrantFor(w.registry),
+		CheckOperatorGrant:   checkOperatorGrantFor(d.configAuthority, w.store, d.workspaceRoot),
 		WorkerWaiting: func(operation seam.OpaqueID, call string) bool {
 			a := w.messageOwner.Load()
 			return a != nil && a.IsOperatorWaiting(operation, call)

@@ -15,7 +15,21 @@ type tabCreateOptions struct {
 	pageOwner            bool
 	secure               bool
 	private              bool
+	privateOpener        *privateTabOpener
 	presentationAttempts *atomic.Int32
+}
+
+// tabOptionsFromOpener captures the source mode and exact Private opener.
+// The caller holds b.mu while reading the tab.
+func tabOptionsFromOpener(opener *browserTabState, cause string) tabCreateOptions {
+	opts := tabCreateOptions{cause: cause}
+	if opener != nil {
+		opts.secure, opts.private = opener.Secure, opener.Private
+		if opts.private {
+			opts.privateOpener = &privateTabOpener{tab: opener, allowed: opener.AgentReadable}
+		}
+	}
+	return opts
 }
 
 func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) (string, error) {
