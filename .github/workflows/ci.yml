@@ -115,7 +115,7 @@ jobs:
       - name: Packaged Windows renderer sandbox witness
         if: matrix.go == 'pinned'
         shell: pwsh
-        timeout-minutes: 5
+        timeout-minutes: 7
         run: |
           $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
           if ($LASTEXITCODE -ne 0) { throw 'could not resolve CEF SDK' }
@@ -132,7 +132,19 @@ jobs:
           ./tools/release/package-windows.ps1 @package
           $unpacked = Join-Path $out 'unpacked'
           Expand-Archive -LiteralPath (Join-Path $out 'gormlin-0.0.0-ci-windows-x64.zip') -DestinationPath $unpacked
-          ./tools/windows/witness-cef-sandbox.ps1 -ExePath (Join-Path $unpacked 'gormlin.exe') -EvidencePath "$PWD/dist/ci/sandbox-evidence"
+          $unpackedExe = Join-Path $unpacked 'gormlin.exe'
+          try {
+            ./tools/windows/witness-cef-sandbox.ps1 -ExePath $unpackedExe -EvidencePath "$PWD/dist/ci/sandbox-evidence"
+          } catch {
+            $packageWitnessFailure = $_
+            # Diagnostic only; even if this passes, the normal package failed.
+            try {
+              ./tools/windows/witness-cef-sandbox.ps1 -ExePath $unpackedExe -EvidencePath "$PWD/dist/ci/sandbox-evidence/native-control" -NativeChildControl
+            } catch {
+              Write-Warning "Native child control failed: $_"
+            }
+            throw $packageWitnessFailure
+          }
 
       - name: Retain packaged Windows sandbox evidence
         if: always() && matrix.go == 'pinned'
@@ -143,6 +155,8 @@ jobs:
             dist/ci/build.log
             dist/ci/sandbox-evidence/*.log
             dist/ci/sandbox-evidence/*.jsonl
+            dist/ci/sandbox-evidence/native-control/*.log
+            dist/ci/sandbox-evidence/native-control/*.jsonl
           if-no-files-found: ignore
 
       - name: Frontend typecheck (npx tsc --noEmit)

@@ -1,6 +1,6 @@
 # Observe kernel access tokens out-of-process, not just CEF settings.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$ExePath, [Parameter(Mandatory)][string]$EvidencePath)
+param([Parameter(Mandatory)][string]$ExePath, [Parameter(Mandatory)][string]$EvidencePath, [switch]$NativeChildControl)
 
 $ErrorActionPreference = 'Stop'
 $exe = (Resolve-Path -LiteralPath $ExePath).Path
@@ -12,7 +12,9 @@ New-Item -ItemType Directory -Path $profile | Out-Null
 $eventLog = Join-Path $profile 'logs/gormlin.log.jsonl'
 $previousCef = $env:GORMLIN_CEF_DIR
 $previousTrace = $env:GORMLIN_CEF_BOOT_WITNESS
+$previousControl = $env:GORMLIN_CEF_NATIVE_CHILD_CONTROL
 
+if (-not ('GormlinSandboxToken' -as [type])) {
 Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
@@ -53,6 +55,7 @@ public static class GormlinSandboxToken {
     }
 }
 '@
+}
 
 # Collect bounded process evidence even when Home never commits. The
 # positive gate still reads fresh tokens after the page commits.
@@ -105,6 +108,8 @@ try {
     # Never use a runtime override: this is a test of the extracted ZIP.
     Remove-Item Env:GORMLIN_CEF_DIR -ErrorAction SilentlyContinue
     $env:GORMLIN_CEF_BOOT_WITNESS = "1"
+    Remove-Item Env:GORMLIN_CEF_NATIVE_CHILD_CONTROL -ErrorAction SilentlyContinue
+    if ($NativeChildControl) { $env:GORMLIN_CEF_NATIVE_CHILD_CONTROL = "1" }
     $argv = @(('--data-root="{0}"' -f $profile), '--autorun-stage=browser', '--no-activation-registration',
         '--log-level=info', '--exit-after-seconds=120')
     $launch = @{ FilePath = $exe; ArgumentList = $argv; WorkingDirectory = (Split-Path -Parent $exe);
@@ -162,6 +167,7 @@ try {
 } finally {
     $env:GORMLIN_CEF_DIR = $previousCef
     $env:GORMLIN_CEF_BOOT_WITNESS = $previousTrace
+    $env:GORMLIN_CEF_NATIVE_CHILD_CONTROL = $previousControl
     if ($null -ne $proc -and -not $proc.HasExited) {
         if ($proc.CloseMainWindow()) { [void]$proc.WaitForExit(8000) }
         if (-not $proc.HasExited) { & taskkill.exe /PID $proc.Id /T /F | Out-Host }
