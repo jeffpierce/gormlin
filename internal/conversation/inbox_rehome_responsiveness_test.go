@@ -5,6 +5,7 @@ import (
 	"errors"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -256,11 +257,30 @@ func TestCancelledRehomeRetainsExactQueuedFact(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	files := s.transcriptFiles
-	unlockConv4 := files.lockConv(string(to.ConversationID), "test")
+	var unlockOnce sync.Once
+	heldConv4 := files.lockConv(string(to.ConversationID), "test")
+	unlockConv4 := func() { unlockOnce.Do(heldConv4) }
 	done := make(chan error, 1)
-	go func() { _, err := s.movePendingInbox(ctx, from.ConversationID, to.ConversationID); done <- err }()
+	finished := make(chan struct{})
+	// Registered before any wait, so it runs ahead of the fixture's teardown
+	// even when a watchdog below fails the test while the lock is still held:
+	// the rehome is cancelled, the lock let go once, and the worker joined
+	// before the shared fixture state is reset and the directory removed.
+	t.Cleanup(func() {
+		cancel()
+		unlockConv4()
+		select {
+		case <-finished:
+		case <-time.After(10 * time.Second):
+			t.Error("rehome worker did not finish before fixture teardown")
+		}
+	})
+	go func() {
+		defer close(finished)
+		_, err := s.movePendingInbox(ctx, from.ConversationID, to.ConversationID)
+		done <- err
+	}()
 	waitRehomeIO(t, s, item.ItemID)
 	// Cancel only once the destination write is committed to landing; the
 	// settle step then sees the cancel and the queued fact must be retained.
