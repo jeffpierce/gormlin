@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -22,6 +23,10 @@ var childResultPersisting sync.Map
 
 var errChildJobChangedDuringRecord = errors.New("the child job changed while the result was being recorded")
 
+// errChildJobArchived is final for a record: an archived child job takes no
+// new records, so trying again cannot help.
+var errChildJobArchived = errors.New("the child job was archived without this result, and an archived job takes no new records")
+
 // persistChildResult writes obs into the child's job file unless the file
 // already holds it. The state change that goes with the result is applied by
 // captureNextJob. written is false when nothing needed writing.
@@ -33,10 +38,17 @@ func (s *Store) persistChildResult(ctx context.Context, obs seam.ChildResultObse
 		return false, err
 	}
 	if archived {
-		// An archived child takes no new records; the result stays in memory.
-		s.log.Info("conversation.child.result_record_skipped", "module", "conversation", "result_id", safeLogID(obs.ResultID),
-			"child_origin_id", safeLogID(obs.ChildWorkOriginID), "effect", "the child job is archived; the result stays in memory only")
-		return false, nil
+		// An archived child takes no new records. It holds this result only
+		// if a write landed before the archive: that is verified retention,
+		// with nothing to write; otherwise the caller says what that leaves.
+		_, _, found, err := captureSettlementEvidence(job, obs)
+		if err != nil {
+			return false, err
+		}
+		if found {
+			return false, nil
+		}
+		return false, errChildJobArchived
 	}
 	rec, latest, found, err := captureSettlementEvidence(job, obs)
 	if err != nil || found {
@@ -82,7 +94,9 @@ func (s *Store) recordLater(what string, id, origin seam.OpaqueID, write func(co
 			"child_origin_id", safeLogID(origin), "cause", cause.Error(), "effect", effect)
 	}
 	delays := childResultPersistDelays
-	started := s.homes.Go(func(stop <-chan struct{}) {
+	label := fmt.Sprintf("child %s record (result_id=%s, child_origin_id=%s): not yet in the child job file, lost if the process ends now",
+		what, safeLogID(id), safeLogID(origin))
+	started := s.homes.Go(label, func(stop <-chan struct{}) {
 		defer childResultPersisting.Delete(key)
 		var last error
 		for attempt, delay := range delays {
@@ -95,6 +109,10 @@ func (s *Store) recordLater(what string, id, origin seam.OpaqueID, write func(co
 				return
 			}
 			last = err
+			if errors.Is(err, errChildJobArchived) {
+				abandon(err, "it is in memory and in use; the archived child job file does not hold it, so it is lost if the app restarts")
+				return
+			}
 			if closing {
 				abandon(err, "the data root closed before the write succeeded; the child job file does not hold it, so it is lost when this process ends")
 				return
@@ -137,6 +155,12 @@ func waitOrStop(d time.Duration, stop <-chan struct{}) bool {
 // the background retry. It never fails the caller; the result is in memory.
 func (s *Store) keepChildResultRetained(ctx context.Context, obs seam.ChildResultObservation) {
 	if _, err := s.persistChildResult(ctx, obs); err != nil {
+		if errors.Is(err, errChildJobArchived) {
+			// An archived child takes no new records; the result stays in memory.
+			s.log.Info("conversation.child.result_record_skipped", "module", "conversation", "result_id", safeLogID(obs.ResultID),
+				"child_origin_id", safeLogID(obs.ChildWorkOriginID), "effect", "the child job is archived; the result stays in memory only")
+			return
+		}
 		s.log.Warn("conversation.child.result_record_failed", "module", "conversation", "result_id", safeLogID(obs.ResultID),
 			"child_origin_id", safeLogID(obs.ChildWorkOriginID), "cause", err.Error(),
 			"effect", "carrying on from memory; the job file write is retried in the background")
