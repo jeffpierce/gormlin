@@ -73,6 +73,8 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 		state = seam.InboxStateFailed
 		if job.currentAttemptEffect {
 			state, cause = seam.InboxStateFailed, "provider_handoff_unconfirmed"
+		} else if cause == string(seam.CodeGoalNotActive) {
+			state = seam.InboxStatePending
 		}
 	}
 	// The delivery outcome is written even after the turn's context ended, and

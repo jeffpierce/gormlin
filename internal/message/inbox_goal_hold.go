@@ -20,13 +20,9 @@ func (a *Authority) watchGoalChildHolds() {
 	holds.OnGoalChildConversationsReleased(a.releaseGoalChildWork)
 }
 
-// releaseGoalChildWork starts the queued work a goal held. A goal that can run
-// again counts it as before; a goal that ended lets it run outside its budget,
-// and the child conversation is told why when that work starts.
+// releaseGoalChildWork rechecks the child inbox after a goal transition.
+// A stopped goal's inbox records why the work is still held.
 func (a *Authority) releaseGoalChildWork(release seam.GoalChildRelease) {
-	a.log.Info("message: queued work released by its goal", "module", "message", "receipt", release.Ended, "goal_id", release.GoalID,
-		"goal_state", release.State, "goal_ended", release.Ended, "goal_receipt_id", release.ReceiptID,
-		"conversation_ids", release.Conversations, "conversation_count", len(release.Conversations))
 	for _, conversation := range release.Conversations {
 		a.forgetGoalHeld(conversation, "")
 		if release.Ended {
@@ -52,17 +48,11 @@ func (a *Authority) goalChildInboxScope(ctx context.Context, coord seam.Attachme
 		return items, seam.InboxScopeAll
 	}
 	goalID, state, held, err := a.goalChildHolds.HoldGoalChildConversation(ctx, coord.ConversationID)
-	if err != nil {
-		a.log.Warn("message: goal hold check failed", "module", "message", "conversation_id", coord.ConversationID,
-			"item_count", len(items), "cause_type", typedCauseType(err), "cause", err.Error(),
-			"effect", "the queued work starts without checking whether the goal that started it can run")
-		return items, seam.InboxScopeAll
-	}
-	if !held {
+	if err == nil && !held {
 		a.showGoalReleased(ctx, coord, goalID, state, woken)
 		return items, seam.InboxScopeAll
 	}
-	a.showGoalHeld(ctx, coord, goalID, state, woken)
+	a.showGoalHeld(ctx, coord, goalID, state, woken, err)
 	return seam.InboxScopeDirectOperator.InScope(items), seam.InboxScopeDirectOperator
 }
 
@@ -86,38 +76,49 @@ func (a *Authority) goalHoldsRunningTurnWork(ctx context.Context, conversation, 
 	}
 	goalID, state, held, err := a.goalChildHolds.HoldGoalChildConversation(ctx, conversation)
 	if err != nil {
-		a.logWith(operation, trace).Warn("message: goal hold check failed", "conversation_id", conversation,
-			"boundary", boundary, "cause_type", typedCauseType(err), "cause", err.Error(),
-			"effect", "the running turn takes queued work without checking whether the goal that started it can run")
-		return false
+		a.logWith(operation, trace).Warn("message: running turn holds woken work while goal state is unknown", "receipt", true,
+			"goal_id", goalID, "conversation_id", conversation, "boundary", boundary, "cause_type", typedCauseType(err), "cause", err.Error(),
+			"effect", "automatic work stays queued; operator input can proceed")
+		return true
 	}
 	if held {
-		a.logWith(operation, trace).Debug("message: running turn leaves woken work queued; the goal holds it",
-			"conversation_id", conversation, "boundary", boundary, "goal_id", goalID, "goal_state", state)
+		a.logWith(operation, trace).Debug("message: running turn leaves woken work queued; the goal holds it", "receipt", true,
+			"conversation_id", conversation, "boundary", boundary, "goal_id", goalID, "cause", state,
+			"effect", "automatic work stays queued; operator input can proceed")
 	}
 	return held
 }
 
 // showGoalHeld tells the child conversation once why its queued work waits.
-func (a *Authority) showGoalHeld(ctx context.Context, coord seam.AttachmentCoordinate, goalID seam.OpaqueID, state seam.GoalState, woken []seam.InboxItem) {
-	log := a.log.With("module", "message", "conversation_id", coord.ConversationID, "goal_id", goalID,
-		"goal_state", state, "item_count", len(woken), "item_id", woken[0].ItemID, "receipt", true)
+func (a *Authority) showGoalHeld(ctx context.Context, coord seam.AttachmentCoordinate, goalID seam.OpaqueID, state seam.GoalState, woken []seam.InboxItem, holdErr error) {
+	cause := string(state)
+	if holdErr != nil {
+		cause, state = holdErr.Error(), ""
+	}
+	effect := "automatic work stays queued; operator input can proceed"
 	eventID := seam.OpaqueID(string(woken[0].ItemID) + ".goal-held." + string(state))
+	if state == "" {
+		eventID += "unknown"
+	}
+	message := "message: queued work held by goal"
+	if state == seam.GoalStopped {
+		message = "message: stopped goal's work retained"
+		eventID = goalID + ".goal-stopped." + coord.ConversationID
+	}
+	log := a.log.With("module", "message", "conversation_id", coord.ConversationID, "goal_id", goalID,
+		"goal_state", state, "item_count", len(woken), "item_id", woken[0].ItemID, "receipt", true, "cause", cause, "effect", effect)
 	if !a.noteGoalHeld(coord.ConversationID, eventID) {
 		// The same hold was already shown; more queued work only waits with it.
-		log.Debug("message: queued work still held until its goal can run")
 		return
 	}
 	notice := seam.ConversationNotice{Code: string(seam.CodeGoalNotActive), Message: seam.GoalChildHeldMessage(state), AnchorOperationID: woken[0].ItemID}
 	recorded, why, err := a.recordGoalNotice(ctx, coord, notice, eventID)
 	if why != "" {
 		a.forgetGoalHeld(coord.ConversationID, eventID)
-		log.Warn("message: queued work held until its goal can run", "notice", "not_shown", "notice_reason", why, "notice_cause", err,
-			"effect", "the work stays queued and the chat could not be told why")
+		log.Warn(message, "notice", "not_shown", "notice_reason", why, "notice_cause", err)
 		return
 	}
-	log.Info("message: queued work held until its goal can run", "notice", "shown", "notice_id", recorded.NoticeID,
-		"effect", "the work stays queued and starts when the goal can run again")
+	log.Info(message, "notice", "shown", "notice_id", recorded.NoticeID)
 }
 
 // showGoalReleased tells the child conversation, as the held work an ended

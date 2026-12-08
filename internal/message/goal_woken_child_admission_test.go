@@ -150,10 +150,8 @@ func TestPausedGoalHoldsWokenChildTurns(t *testing.T) {
 	}
 }
 
-// Stopping a goal that holds its subagents' woken work lets that work run,
-// as it did before goals held it, outside the stopped goal's budget. The
-// release is its own step, and the child conversation says why it started.
-func TestStoppedGoalReleasesHeldWorkWithItsOwnReceipt(t *testing.T) {
+// Stop retains the queued item and the child conversation records why.
+func TestStoppedGoalKeepsHeldWorkWithItsOwnNotice(t *testing.T) {
 	r := newGoalAdmissionRig(t, nil)
 	lead := r.turn("goal-conversation", "lead")
 	r.spawn(lead, "origin-child")
@@ -166,24 +164,22 @@ func TestStoppedGoalReleasesHeldWorkWithItsOwnReceipt(t *testing.T) {
 	r.noTurn("child-conversation")
 
 	r.apply("stop", seam.GoalStop)
-	var released seam.OpaqueID
-	select {
-	case released = <-r.terminal:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the stopped goal did not release its child's held work")
-	}
-	if finished := finishedItems(r); !slices.Equal(finished, []seam.OpaqueID{held}) {
-		t.Fatalf("the released turn delivered %v, want the held item %s", finished, held)
-	}
-	view := r.accounting()
-	for _, attempt := range view.Accounting.Attempts {
-		if attempt.OperationID == released {
-			t.Fatalf("the stopped goal counted the work it released: %+v", attempt)
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		notices, _ := r.store.ListConversationNotices(r.ctx, coord)
+		if len(notices) == 2 {
+			break
 		}
+		time.Sleep(10 * time.Millisecond)
 	}
+	r.noTurn("child-conversation")
+	if left := r.store.pending("child-conversation"); left != 1 || len(finishedItems(r)) != 0 {
+		t.Fatalf("stopped goal settled held item %s, pending %d, finished %v", held, left, finishedItems(r))
+	}
+	r.expect("after Stop", 2, 2200)
 	notices, _ := r.store.ListConversationNotices(r.ctx, coord)
 	want := []string{"Held: the goal that started this is paused. It picks up when the goal is resumed.",
-		"Released: the goal that started this was stopped. The waiting work runs now and does not count toward that goal."}
+		"Held: the goal that started this was stopped. The waiting work stays in this inbox."}
 	var got []string
 	for _, n := range notices {
 		got = append(got, n.Message)
@@ -193,10 +189,8 @@ func TestStoppedGoalReleasesHeldWorkWithItsOwnReceipt(t *testing.T) {
 	}
 }
 
-// The process can exit after Stop is saved and before the held work it let go
-// starts. That work is still queued; when it starts after the restart, the
-// child conversation is still told it was released and why, once.
-func TestReleaseNoticeMissedAtExitIsPostedWhenTheWorkStarts(t *testing.T) {
+// The saved Stop holds the item even if the process missed the Stop notice.
+func TestStopNoticeMissedAtExitIsPostedAfterRestart(t *testing.T) {
 	r := newGoalAdmissionRig(t, nil)
 	lead := r.turn("goal-conversation", "lead")
 	r.spawn(lead, "origin-child")
@@ -212,17 +206,14 @@ func TestReleaseNoticeMissedAtExitIsPostedWhenTheWorkStarts(t *testing.T) {
 	if err := r.a.resumeInbox(r.ctx, coord); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-r.terminal:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the released work did not start after the restart")
-	}
-	if finished := finishedItems(r); !slices.Equal(finished, []seam.OpaqueID{held}) {
-		t.Fatalf("the restarted turn delivered %v, want the held item %s", finished, held)
+	r.a.activeWG.Wait()
+	r.noTurn("child-conversation")
+	if left := r.store.pending("child-conversation"); left != 1 || len(finishedItems(r)) != 0 {
+		t.Fatalf("restart settled held item %s, pending %d, finished %v", held, left, finishedItems(r))
 	}
 	notices, _ := r.store.ListConversationNotices(r.ctx, coord)
 	want := []string{"Held: the goal that started this is paused. It picks up when the goal is resumed.",
-		"Released: the goal that started this was stopped. The waiting work runs now and does not count toward that goal."}
+		"Held: the goal that started this was stopped. The waiting work stays in this inbox."}
 	var got []string
 	for _, n := range notices {
 		got = append(got, n.Message)
@@ -233,13 +224,18 @@ func TestReleaseNoticeMissedAtExitIsPostedWhenTheWorkStarts(t *testing.T) {
 }
 
 // Woken work in the conversation of a goal that already ended was never held
-// there, so it starts with no "Released" notice.
+// there, so completion lets it start with no "Released" notice.
 func TestWorkAfterTheGoalEndedIsNotCalledReleased(t *testing.T) {
 	r := newGoalAdmissionRig(t, nil)
 	lead := r.turn("goal-conversation", "lead")
 	r.spawn(lead, "origin-child")
 	r.work("child-conversation", "helper", goalAdmissionChild(lead, "origin-child"))
-	r.apply("stop", seam.GoalStop)
+	_, err := r.goals.ApplyGoal(r.ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "complete",
+		Action: seam.GoalComplete, GoalID: r.goal.GoalID, GoalRevision: r.accounting().Revision, Completion: &seam.GoalCompletion{Summary: "finished"}},
+		seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: "p1", DirectHumanRequest: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	coord := r.queue("child-conversation", "helper", seam.InboxOriginAgent)
 	r.a.startInboxTurn(coord)
 	select {

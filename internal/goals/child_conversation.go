@@ -10,17 +10,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A goal's child conversations are where its delegated work runs: a spawned
-// child's, a Jobs worker's, a grandchild's. The goal records each one on the
-// child's record the first time delegated work runs there. A turn started
-// there later, by a wake (a child result, review feedback, a Jobs result, an
-// agent message) or by the operator, carries no parent operation; it is still
-// the goal's delegated work and counts against its budgets (Jeff, 2026-12-07:
-// a subagent's spending counts against its parent goal's budget). While the
-// goal is paused or out of budget, its child conversations' woken work waits
-// for it (seam.GoalChildWorkHeld); a goal that ends lets it go as its own
-// step (releaseEndedGoalChildWork).
-
+// The first delegated turn records its conversation on the goal's child.
+// Later turns there count against that goal without a parent operation.
+// Pause and exhaustion hold automatic work. Stop retains it in the inbox.
 type convOwner struct {
 	goal, origin seam.OpaqueID
 }
@@ -188,11 +180,8 @@ func (s *Store) OnGoalChildConversationsReleased(release func(seam.GoalChildRele
 	s.childHolds.mu.Unlock()
 }
 
-// HoldGoalChildConversation reports whether woken work queued in the
-// conversation waits for its goal. It reads the goal under the goal's lock,
-// which every change of the goal's state saves under, so a hold taken here is
-// always released by the change that lets the work go: the save that lets the
-// goal run again, or the command that ends it.
+// HoldGoalChildConversation checks each owner. Its hold registration and the
+// goal state transition use the same lock so a transition can wake the inbox.
 func (s *Store) HoldGoalChildConversation(ctx context.Context, conversation seam.OpaqueID) (seam.OpaqueID, seam.GoalState, bool, error) {
 	if conversation == "" {
 		return "", "", false, fmt.Errorf("goals: exact conversation required")
@@ -201,49 +190,67 @@ func (s *Store) HoldGoalChildConversation(ctx context.Context, conversation seam
 	if err != nil || len(owners) == 0 {
 		return "", "", false, err
 	}
-	goalID := owners[len(owners)-1].goal
-	for _, o := range owners {
-		if o.goal != goalID {
-			// Two goals' work: neither can hold it; its usage is unallocated on both.
-			return "", "", false, nil
+	var openGoal seam.OpaqueID
+	var openState seam.GoalState
+	for _, owner := range owners {
+		id, state, held, err := s.holdGoalChildConversation(owner.goal, conversation)
+		if held || err != nil {
+			return id, state, held, err
 		}
+		openGoal, openState = id, state
 	}
+	return openGoal, openState, false, nil
+}
+
+func (s *Store) holdGoalChildConversation(goalID, conversation seam.OpaqueID) (seam.OpaqueID, seam.GoalState, bool, error) {
 	defer s.lockGoal(goalID, "hold_child_conversation")()
 	g, err := s.load(goalID)
 	if err != nil {
 		if isMissingGoal(err) {
 			return "", "", false, nil
 		}
-		return "", "", false, err
+		s.rememberHeldChildConversation(goalID, conversation)
+		return goalID, "", true, err
 	}
 	state := g.body.State
+	switch state {
+	case seam.GoalActive, seam.GoalBlocked, seam.GoalPaused, seam.GoalBudgetExhausted, seam.GoalCompleted:
+	case seam.GoalStopped:
+		return goalID, state, true, nil
+	default:
+		s.rememberHeldChildConversation(goalID, conversation)
+		return goalID, "", true, fmt.Errorf("goals: unknown goal state %q", state)
+	}
+	if s.goalStopping(goalID) {
+		s.rememberHeldChildConversation(goalID, conversation)
+		return goalID, "", true, fmt.Errorf("goals: stop is in progress")
+	}
 	if !seam.GoalChildWorkHeld(state) {
 		return goalID, state, false, nil
 	}
+	s.rememberHeldChildConversation(goalID, conversation)
+	return goalID, state, true, nil
+}
+
+func (s *Store) rememberHeldChildConversation(goalID, conversation seam.OpaqueID) {
 	s.childHolds.mu.Lock()
+	defer s.childHolds.mu.Unlock()
 	if s.childHolds.held == nil {
 		s.childHolds.held = map[seam.OpaqueID]map[seam.OpaqueID]struct{}{}
 	}
 	if s.childHolds.held[goalID] == nil {
 		s.childHolds.held[goalID] = map[seam.OpaqueID]struct{}{}
 	}
-	_, already := s.childHolds.held[goalID][conversation]
 	s.childHolds.held[goalID][conversation] = struct{}{}
-	s.childHolds.mu.Unlock()
-	if !already {
-		s.logEvent("goal holds its child conversation's woken work", "receipt", true, "goal_id", goalID, "goal_state", state, "conversation_id", conversation,
-			"effect", "queued woken work there waits until the goal can run again")
-	}
-	return goalID, state, true, nil
 }
 
 // releaseResumedChildConversations hands back the conversations a goal held
 // once a save leaves it able to run again: their work counts against it as
-// before. An ended goal's release is its own step (releaseEndedGoalChildWork),
+// before. An ended goal's notification is its own step,
 // never a side effect of saving it. The caller holds the goal's lock; the
 // release runs off it.
 func (s *Store) releaseResumedChildConversations(g *goal) {
-	if seam.GoalChildWorkHeld(g.body.State) || seam.GoalEnded(g.body.State) {
+	if seam.GoalChildWorkHeld(g.body.State) || seam.GoalEnded(g.body.State) || s.goalStopping(g.id()) {
 		return
 	}
 	conversations, release := s.takeHeldChildConversations(g.id())
@@ -255,24 +262,15 @@ func (s *Store) releaseResumedChildConversations(g *goal) {
 	s.handBackChildConversations(release, seam.GoalChildRelease{GoalID: g.id(), State: g.body.State, Conversations: conversations})
 }
 
-// releaseEndedGoalChildWork is what an ended goal does with the woken work it
-// held in its child conversations: seam.GoalEndedReleasesHeldWork decides. When
-// it lets the work go, the work runs outside the goal's budget (as it did
-// before goals held it) and each conversation is told why. The caller holds
-// the goal's lock, after the save that ended it.
-func (s *Store) releaseEndedGoalChildWork(goalID seam.OpaqueID, receipt seam.GoalReceipt) {
-	if !seam.GoalEndedReleasesHeldWork(receipt.State) {
-		return
-	}
+// recheckEndedGoalChildWork asks child inboxes to report the saved terminal
+// state. The inbox rechecks it before any claim, even after a restart.
+func (s *Store) recheckEndedGoalChildWork(goalID seam.OpaqueID, receipt seam.GoalReceipt) {
 	conversations, release := s.takeHeldChildConversations(goalID)
 	if len(conversations) == 0 {
 		return
 	}
-	s.logEvent("goal ended; released its child conversations' held work", "receipt", true, "goal_id", goalID, "goal_state", receipt.State,
-		"goal_receipt_id", receipt.ReceiptID, "action", receipt.Action, "conversations", len(conversations),
-		"effect", "the queued work starts outside the ended goal's budget; each child conversation is told why")
-	s.handBackChildConversations(release, seam.GoalChildRelease{GoalID: goalID, State: receipt.State, Ended: true, ReceiptID: receipt.ReceiptID,
-		Conversations: conversations})
+	s.handBackChildConversations(release, seam.GoalChildRelease{GoalID: goalID, State: receipt.State,
+		Ended: seam.GoalEndedReleasesHeldWork(receipt.State), ReceiptID: receipt.ReceiptID, Conversations: conversations})
 }
 
 func (s *Store) takeHeldChildConversations(goalID seam.OpaqueID) ([]seam.OpaqueID, []func(seam.GoalChildRelease)) {
@@ -291,8 +289,8 @@ func (s *Store) takeHeldChildConversations(goalID seam.OpaqueID) ([]seam.OpaqueI
 
 func (s *Store) handBackChildConversations(release []func(seam.GoalChildRelease), r seam.GoalChildRelease) {
 	if len(release) == 0 {
-		s.logWarn("goal child conversations released with no one to start them", "goal_id", r.GoalID, "conversations", len(r.Conversations),
-			"effect", "their queued woken work starts with the next input there or the next restart")
+		s.logWarn("goal child conversations have no inbox listener", "goal_id", r.GoalID, "goal_state", r.State, "conversations", len(r.Conversations),
+			"effect", "the next inbox activation checks the saved goal state")
 		return
 	}
 	for _, start := range release {

@@ -261,10 +261,8 @@ func TestPausedGoalHoldsWokenChildTurns(t *testing.T) {
 	}
 }
 
-// Stopping a goal lets the woken work it held go as its own named step, with
-// the stop's receipt: the work runs outside the stopped goal's budget, and its
-// conversations are told why. Saving the goal stopped does not do it.
-func TestStoppedGoalReleasesHeldWorkAsItsOwnStep(t *testing.T) {
+// Stop wakes the inbox to record its note while preserving the hold.
+func TestStoppedGoalNotifiesInboxWithoutReleasingWork(t *testing.T) {
 	f := newWokenChildFixture(t, "1000000")
 	got := make(chan seam.GoalChildRelease, 4)
 	f.r.OnGoalChildConversationsReleased(func(release seam.GoalChildRelease) { got <- release })
@@ -283,15 +281,12 @@ func TestStoppedGoalReleasesHeldWorkAsItsOwnStep(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("stopping the goal did not release its held conversations")
 	}
-	if !release.Ended || release.State != seam.GoalStopped || release.GoalID != f.goal.GoalID || release.ReceiptID == "" ||
+	if release.Ended || release.State != seam.GoalStopped || release.GoalID != f.goal.GoalID || release.ReceiptID == "" ||
 		release.ReceiptID != receipt.ReceiptID || fmt.Sprint(release.Conversations) != "[child-conversation]" {
 		t.Fatalf("stop released as %+v (stop receipt %s)", release, receipt.ReceiptID)
 	}
-	if want := "Released: the goal that started this was stopped. The waiting work runs now and does not count toward that goal."; seam.GoalChildReleasedMessage(seam.GoalStopped) != want {
-		t.Fatalf("released message %q", seam.GoalChildReleasedMessage(seam.GoalStopped))
-	}
-	if _, _, held, err := f.r.HoldGoalChildConversation(f.ctx, "child-conversation"); err != nil || held {
-		t.Fatalf("a stopped goal still holds its child: %v %v", held, err)
+	if _, state, held, err := f.r.HoldGoalChildConversation(f.ctx, "child-conversation"); err != nil || !held || state != seam.GoalStopped {
+		t.Fatalf("stopped child hold: %s %v %v", state, held, err)
 	}
 	select {
 	case again := <-got:

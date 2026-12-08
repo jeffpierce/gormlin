@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 
@@ -41,12 +42,13 @@ func (s *steerHoldStore) FinishInbox(_ context.Context, _ []seam.OpaqueID, _ sea
 // fixedGoalHold answers every hold check with the same goal state.
 type fixedGoalHold struct {
 	state seam.GoalState
+	err   error
 	asked []seam.OpaqueID
 }
 
 func (h *fixedGoalHold) HoldGoalChildConversation(_ context.Context, conversation seam.OpaqueID) (seam.OpaqueID, seam.GoalState, bool, error) {
 	h.asked = append(h.asked, conversation)
-	return "goal", h.state, seam.GoalChildWorkHeld(h.state), nil
+	return "goal", h.state, seam.GoalChildWorkHeld(h.state), h.err
 }
 
 func (h *fixedGoalHold) OnGoalChildConversationsReleased(func(seam.GoalChildRelease)) {}
@@ -57,10 +59,18 @@ func (h *fixedGoalHold) OnGoalChildConversationsReleased(func(seam.GoalChildRele
 // unclaimed, and nothing reaches the provider.
 func TestSteerLeavesHeldChildResultsQueued(t *testing.T) {
 	for _, tc := range []struct {
+		name  string
 		state seam.GoalState
+		err   error
 		takes bool
-	}{{seam.GoalActive, true}, {seam.GoalPaused, false}, {seam.GoalBudgetExhausted, false}} {
-		t.Run(string(tc.state), func(t *testing.T) {
+	}{
+		{"active", seam.GoalActive, nil, true},
+		{"paused", seam.GoalPaused, nil, false},
+		{"exhausted", seam.GoalBudgetExhausted, nil, false},
+		{"stopped", seam.GoalStopped, nil, false},
+		{"unknown", "", errors.New("goal read failed"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			provider := &steerNowProvider{canSteer: true, result: seam.ProviderLiveResult{Issued: true, Acknowledged: true}}
 			a, _ := steerNowFixture(provider)
 			a.inFlight["op"].conversationID = "child-conversation"
@@ -69,7 +79,7 @@ func TestSteerLeavesHeldChildResultsQueued(t *testing.T) {
 				ChildResult: &seam.InboxChildResult{}}
 			store := &steerHoldStore{pending: []seam.InboxItem{result}}
 			a.store = store
-			hold := &fixedGoalHold{state: tc.state}
+			hold := &fixedGoalHold{state: tc.state, err: tc.err}
 			a.goalChildHolds = hold
 			a.steerPendingChildResults("child-conversation", "op", &childSteerState{operation: "op", tried: map[seam.OpaqueID]bool{}})
 			if len(hold.asked) == 0 {

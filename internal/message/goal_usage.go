@@ -26,6 +26,22 @@ func (a *Authority) attributeGoalUsage(ctx context.Context, job *dispatchJob, at
 	if goal == nil {
 		return a.recordUnallocatedGoalUsage(ctx, job, attempt)
 	}
+	role, _, _ := goalWorkAttribution(job.cmd.Origin)
+	if goal.WorkRole == "delegated" && role == "primary" {
+		log := a.logWith(job.op.operationID, job.op.traceID).With("receipt", true, "goal_id", goal.GoalID,
+			"conversation_id", goal.ConversationID, "attempt_id", attempt)
+		writer, ok := a.goalUsage.(seam.GoalWokenChildUsageWriter)
+		err := errors.New("durable woken child attribution writer unavailable")
+		if ok {
+			err = writer.AttributeWokenChildUsage(ctx, *goal, attempt)
+		}
+		if err != nil {
+			log.Error("message: woken child usage attribution failed", "cause", err.Error(), "effect", "provider request withheld")
+			return err
+		}
+		log.Info("message: woken child usage attributed", "cause", "woken_child_turn", "effect", "membership persisted before provider handoff")
+		return nil
+	}
 	if a.goalUsage == nil {
 		return nil
 	}
