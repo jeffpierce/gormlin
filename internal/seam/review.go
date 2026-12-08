@@ -61,6 +61,10 @@ type ReviewQuery struct {
 	// Limit the most rows (0 means a full page). Other actions ignore them.
 	Offset int `json:"offset,omitempty"`
 	Limit  int `json:"limit,omitempty"`
+	// Digest pins a file read to the snapshot the reader holds: when the
+	// proposal's snapshot digest differs, the read is refused as stale
+	// (ERR-REVIEW-DIFF-STALE). Empty reads whatever the proposal holds now.
+	Digest string `json:"digest,omitempty"`
 }
 type ReviewFile struct {
 	Sources      []RunReviewSourceReference `json:"sources,omitempty"`

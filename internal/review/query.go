@@ -49,6 +49,9 @@ func (s *Store) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query 
 	s.attributeOne(ctx, endpoint, &view)
 	reply := seam.ReviewReply{Proposal: &view}
 	if query.Action == "file" {
+		if query.Digest != "" && query.Digest != view.Digest {
+			return seam.ReviewReply{}, staleDiffPage(query, view)
+		}
 		if proposal.RunSet != nil {
 			diff, err := runSetFile(proposal, query.LocationID, query.Path)
 			if err != nil {

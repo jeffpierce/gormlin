@@ -132,6 +132,7 @@ export interface ReviewQuery {
   readonly location_id?: string;
   readonly offset?: number;
   readonly limit?: number;
+  readonly digest?: string;
 }
 
 export type ReviewQueryAction = 'list' | 'proposal' | 'recovery' | 'revert_recovery' | 'file';

@@ -78,3 +78,14 @@ func diffPageTooLarge(units, rows, offset, total int) error {
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/review", Type: "review_diff_page_too_large",
 			Reason: fmt.Sprintf("units=%d;limit_units=%d;rows=%d;offset=%d;total_lines=%d", units, reviewDiffPageUnits, rows, offset, total)}}
 }
+
+// staleDiffPage refuses a file read pinned to a snapshot the proposal no
+// longer holds. Its rows would belong to another change, so the reader reloads
+// the proposal; reading the same offset again cannot succeed.
+func staleDiffPage(query seam.ReviewQuery, view seam.ReviewProposal) error {
+	return seam.TypedError{Code: seam.Code("ERR-REVIEW-DIFF-STALE"), Phase: seam.PhaseValidation, Retryability: seam.RetryAfterUserAction,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
+		Message: "This change was updated after it was opened, so these lines are no longer current. Reload the change to read its diff.",
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/review", Type: "review_diff_stale",
+			Reason: fmt.Sprintf("expected_digest=%s;digest=%s;revision=%d;offset=%d", query.Digest, view.Digest, view.Revision, query.Offset)}}
+}
