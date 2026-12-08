@@ -156,7 +156,9 @@ func TestChildOutcomeDeliveredWhileOthersWrite(t *testing.T) {
 // job write while it is held, then releases it: the read must still answer with its own three rows, not a loading
 // page or an error. The hold is the existing producer-opener hook, which then opens the producer exactly as the
 // store does without it, so the read takes its usual path; the write is checked to have changed the retained jobs
-// before the read is let go.
+// before the read is let go. Every exit, a failed one included, releases the read and waits for the store's own
+// read (which goes on after a caller is answered "loading") and the write to end, so neither outlives the test's
+// temporary folder; a write that waits on the held read fails after rosterChurnWatchdog instead of hanging.
 func TestWorkerRosterReadsWhileJobsChange(t *testing.T) {
 	ctx := context.Background()
 	s, h := rosterPrincipalFixture(t, []seam.WorkProducerIdentity{rosterOwner("p", "a", "parent-a"), rosterOwner("p", "b", "parent-b"), rosterOwner("p", "c", "parent-c")})
@@ -170,36 +172,86 @@ func TestWorkerRosterReadsWhileJobsChange(t *testing.T) {
 		return producer, err
 	})
 	for i := 0; i < rosterChurnReads; i++ {
-		g := newRosterReadGate()
-		t.Cleanup(g.release) // a failed read below must not leave its flight held
-		gate.Store(g)
-		type answer struct {
-			page seam.WorkerRosterPage
-			err  error
-		}
-		got := make(chan answer, 1)
-		go func() {
-			page, err := s.ReadWorkerRoster(ctx, "p", "", "", 10)
-			got <- answer{page, err}
-		}()
-		select {
-		case <-g.held:
-		case a := <-got:
-			t.Fatalf("roster read %d answered without opening a producer: %d rows, loading %v, %v", i, len(a.page.Rows), a.page.Loading, a.err)
-		}
-		before := h.Jobs.RetainedStamp()
-		if err := h.Jobs.Write(jobfiles.Job{ID: "busy-command", Kind: "command", State: jobfiles.StateRunning, Title: string(rune('a' + i%26))}); err != nil {
-			t.Fatalf("job write during roster read %d: %v", i, err)
-		}
-		if h.Jobs.RetainedStamp() == before {
-			t.Fatalf("job write during roster read %d did not change the retained jobs", i)
-		}
-		g.release()
-		a := <-got
-		if a.err != nil || a.page.Loading || len(a.page.Rows) != 3 {
-			t.Fatalf("roster read %d held across a job write: %d rows, loading %v, %v", i, len(a.page.Rows), a.page.Loading, a.err)
-		}
+		heldRosterReadAcrossWrite(t, ctx, s, h, &gate, i)
 	}
+}
+
+func heldRosterReadAcrossWrite(t *testing.T, ctx context.Context, s *Store, h *homes.Homes, gate *atomic.Pointer[rosterReadGate], i int) {
+	t.Helper()
+	g := newRosterReadGate()
+	gate.Store(g)
+	var page seam.WorkerRosterPage
+	var readErr, writeErr error
+	answered, wrote := make(chan struct{}), closedChannel()
+	defer func() { // every exit: let the read go, then wait for the write, the store's read and this call to end
+		gate.CompareAndSwap(g, nil)
+		g.release()
+		waitRosterChurn(t, wrote, "the job write")
+		for _, done := range activeRosterReads(s) {
+			waitRosterChurn(t, done, "the store's roster read")
+		}
+		waitRosterChurn(t, answered, "the roster call")
+	}()
+	go func() {
+		defer close(answered)
+		page, readErr = s.ReadWorkerRoster(ctx, "p", "", "", 10)
+	}()
+	select {
+	case <-g.held:
+	case <-answered:
+		t.Fatalf("roster read %d answered without opening a producer: %d rows, loading %v, %v", i, len(page.Rows), page.Loading, readErr)
+	}
+	before := h.Jobs.RetainedStamp()
+	wrote = make(chan struct{})
+	go func() {
+		defer close(wrote)
+		writeErr = h.Jobs.Write(jobfiles.Job{ID: "busy-command", Kind: "command", State: jobfiles.StateRunning, Title: string(rune('a' + i%26))})
+	}()
+	select {
+	case <-wrote:
+	case <-time.After(rosterChurnWatchdog):
+		t.Fatalf("job write during roster read %d did not finish within %v while the read was held: the write waits on the read", i, rosterChurnWatchdog)
+	}
+	if writeErr != nil {
+		t.Fatalf("job write during roster read %d: %v", i, writeErr)
+	}
+	if h.Jobs.RetainedStamp() == before {
+		t.Fatalf("job write during roster read %d did not change the retained jobs", i)
+	}
+	g.release()
+	<-answered // ReadWorkerRoster answers within rosterAnswerBudget, "loading" if its read is not done by then
+	if readErr != nil || page.Loading || len(page.Rows) != 3 {
+		t.Fatalf("roster read %d held across a job write: %d rows, loading %v, %v", i, len(page.Rows), page.Loading, readErr)
+	}
+}
+
+// activeRosterReads is the done channel of each roster read the store is still running, including one whose
+// callers were already answered "loading".
+func activeRosterReads(s *Store) []chan struct{} {
+	s.rosterFlights.mu.Lock()
+	defer s.rosterFlights.mu.Unlock()
+	var done []chan struct{}
+	for _, f := range s.rosterFlights.active {
+		done = append(done, f.done)
+	}
+	return done
+}
+
+// waitRosterChurn waits for what closes done, reporting (not stranding the test) if it has not after
+// rosterChurnWatchdog.
+func waitRosterChurn(t *testing.T, done <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(rosterChurnWatchdog):
+		t.Errorf("%s had not ended %v after the roster read was released", what, rosterChurnWatchdog)
+	}
+}
+
+func closedChannel() chan struct{} {
+	c := make(chan struct{})
+	close(c)
+	return c
 }
 
 // rosterReadGate holds one roster read inside its first producer open: held closes once the read is there, and the
@@ -215,5 +267,9 @@ func newRosterReadGate() *rosterReadGate {
 
 func (g *rosterReadGate) release() { g.once.Do(func() { close(g.released) }) }
 
-// rosterChurnReads is how many held reads the test makes, each with its own job write.
-const rosterChurnReads = 20
+const (
+	// rosterChurnReads is how many held reads the test makes, each with its own job write.
+	rosterChurnReads = 20
+	// rosterChurnWatchdog bounds the job write while a read is held, and each wait at the end of a held read.
+	rosterChurnWatchdog = 10 * time.Second
+)
