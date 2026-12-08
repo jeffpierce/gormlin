@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,7 +14,7 @@ import (
 // goal reader, history catalog, and completion accounting recovery reader.
 func TestGoalPagesContinueInChronologicalOrder(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestGoalPagesContinueInChronologicalOrder(t *testing.T) {
 
 func TestContinuationRecoveryUsesChronologicalBoundaries(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

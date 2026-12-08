@@ -43,6 +43,7 @@ type cancelRouteFixture struct {
 	logs          *eventLog
 	messages      *observedCancel
 	realStops     int
+	root          string
 }
 
 func newCancelRouteFixture(t *testing.T) *cancelRouteFixture {
@@ -117,7 +118,7 @@ func newCancelRouteFixture(t *testing.T) *cancelRouteFixture {
 	}
 	t.Cleanup(service.Close)
 	f := &cancelRouteFixture{service: service, conversations: conversations, endpoint: endpoint, runID: createdRun.RunID,
-		taskID: task.TaskID, attemptID: attempt.AttemptID, workOrigin: attempt.WorkOriginID, logs: logs, messages: messages}
+		taskID: task.TaskID, attemptID: attempt.AttemptID, workOrigin: attempt.WorkOriginID, logs: logs, messages: messages, root: root}
 	service.flight.stopChildWork = func(ctx context.Context, producer *conversation.WorkProducer, command seam.ChildStopCommand) (seam.WorkerRosterStopReply, error) {
 		_, err := conversations.StopChildWork(ctx, producer, command)
 		if err == nil {

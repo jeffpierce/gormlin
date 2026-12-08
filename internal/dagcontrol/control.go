@@ -51,6 +51,13 @@ func (s *Service) CreateDAG(ctx context.Context, c seam.DAGCreateCommand) (out s
 // lines; actFirst adds its stop path and child counts to the same event
 // through ctx (cancel_deliver.go).
 func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (out seam.DAGMutation, err error) {
+	// Registered before qualification and held until the fence is settled and the
+	// unit event written, so Close waits for this control's store write
+	// (background_work.go). Deferred before unit.End, so it runs after it.
+	entered := s.background.enter()
+	if entered {
+		defer s.background.leave()
+	}
 	spec := diag.UnitSpec{Kind: unitDAGControl, Module: seam.ModuleDAG}
 	if c.Actor != nil {
 		spec.OperationID = c.Actor.OperationID
@@ -63,7 +70,10 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (out se
 	unit.Set("command_id", c.CommandID)
 	unit.Set("from_agent", c.FromAgent)
 	unit.Set("expected_attempt_id", c.ExpectedAttemptID)
-	if err = s.ctx.Err(); err != nil {
+	if err = s.ctx.Err(); err == nil && !entered {
+		err = context.Canceled // Close has begun waiting; its cancel is a moment ahead of this check
+	}
+	if err != nil {
 		unit.SetOutcome(seam.UnitOutcomeRefused)
 		unit.Set("refused_by", "service_closed")
 		return seam.DAGMutation{}, err
@@ -77,6 +87,10 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (out se
 		onQualified := func() {}
 		if c.Action == seam.DAGActionStopRun && s.cfg.MergeConflictWake != nil {
 			onQualified = func() { s.mergeWakeStops.mark(c.RunID, 1) }
+		}
+		if hook := s.testAfterQualified; hook != nil {
+			qualified := onQualified
+			onQualified = func() { qualified(); hook() }
 		}
 		stop := unit.Stage("act_first")
 		decision, delivery, err = s.actFirst(ctx, c, arrived, onQualified)

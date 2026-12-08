@@ -23,8 +23,6 @@ static cef_scheme_handler_factory_t* g_shell_factory = NULL;
 static int g_home_registered = 0;
 static int g_shell_registered = 0;
 
-static int g_home_scheme_failed = 0;
-
 static void set_utf16(cef_string_t* out, const unsigned short* value) {
   shim_set_str(out, value, shim_utf16_length(value));
 }
@@ -209,24 +207,6 @@ cef_scheme_handler_factory_t* shim_home_private_factory_new(void) {
   return factory;
 }
 
-void CEF_CALLBACK shim_home_on_register_custom_schemes(
-    cef_app_t* self, cef_scheme_registrar_t* registrar) {
-  cef_string_t scheme;
-  (void)self;
-  if (registrar == NULL || registrar->add_custom_scheme == NULL) {
-    g_home_scheme_failed = 1;
-    return;
-  }
-  set_utf16(&scheme, SHIM_UTF16_LITERAL("gormlin"));
-  if (!registrar->add_custom_scheme(
-      registrar, &scheme,
-      CEF_SCHEME_OPTION_STANDARD |
-          CEF_SCHEME_OPTION_SECURE | CEF_SCHEME_OPTION_CORS_ENABLED |
-          CEF_SCHEME_OPTION_FETCH_ENABLED))
-    g_home_scheme_failed = 1;
-}
-
-int shim_home_scheme_registration_failed(void) { return g_home_scheme_failed; }
 
 cef_scheme_handler_factory_t* shim_home_factory(void) { return g_home_factory; }
 
@@ -236,7 +216,7 @@ int shim_home_register(void) {
   cef_request_context_t* shell = shim_context_for_kind(SHIM_CONTEXT_SHELL);
   cef_request_context_t* secure = shim_context_for_kind(SHIM_CONTEXT_SECURE);
   if (g_home_registered) return 1;
-  if (content == NULL || shell == NULL || secure == NULL || g_home_scheme_failed) return 0;
+  if (content == NULL || shell == NULL || secure == NULL || shim_home_scheme_registration_failed()) return 0;
   g_home_factory = home_factory_new();
   g_shell_factory = home_factory_new();
   if (g_home_factory == NULL || g_shell_factory == NULL) goto fail;

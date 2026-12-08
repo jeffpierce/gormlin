@@ -9,6 +9,8 @@
  * handle instead of touching a process-wide global. */
 
 #include "shim_internal.h"
+#include "include/cef_version.h"
+#include "include/cef_version_info.h"
 #include "shim_branding.h"
 #include "shim_display_loader.h"
 #include "shim_content_close_windows.h"
@@ -46,6 +48,15 @@ cef_app_t* g_app = NULL;
 int g_pending_handle = 0;
 
 static unsigned int g_last_err = 0;
+
+/* bootstrap.exe owns SandboxInterfaceInfo for the lifetime of RunWinMain.
+ * Do not free it, copy it, or put a Go pointer in the native structure. */
+static void* g_windows_sandbox;
+static int g_windows_standalone_witness;
+
+void shim_set_windows_sandbox(void* sandbox) { g_windows_sandbox = sandbox; }
+void shim_allow_windows_standalone_witness(void) { g_windows_standalone_witness = 1; }
+int shim_windows_sandbox_enabled(void) { return g_windows_sandbox != NULL; }
 
 unsigned int shim_last_error(void) { return g_last_err; }
 
@@ -145,9 +156,22 @@ int shim_verify_cef_api_hash(void) {
 }
 
 int shim_bootstrap(const unsigned short* cef_release_dir, int dir_len) {
+  shim_windows_sandbox_phase("go_cef_bootstrap");
+  if (!g_windows_sandbox && !g_windows_standalone_witness) return -1005;
   int rc = load_cef(cef_release_dir, dir_len);
   if (rc != 0) return rc;
   if (!shim_verify_cef_api_hash()) return -1004;
+  if (g_windows_sandbox) {
+    HMODULE libcef = GetModuleHandleW(L"libcef.dll");
+    void (*version_all)(cef_version_info_t*) = libcef ?
+        (void*)GetProcAddress(libcef, "cef_version_info_all") : NULL;
+    cef_version_info_t version = {0};
+    version.size = sizeof(version);
+    if (!version_all) return -1006;
+    version_all(&version);
+    if (memcmp(version.sandbox_compat_hash, CEF_SANDBOX_COMPAT_HASH,
+               sizeof(version.sandbox_compat_hash)) != 0) return -1006;
+  }
 
   g_app = (cef_app_t*)shim_rc_new(sizeof(cef_app_t));
   if (g_app == NULL) return -1003;
@@ -172,7 +196,8 @@ int shim_bootstrap(const unsigned short* cef_release_dir, int dir_len) {
   shim_child_crash_recorder_install(); /* children only; see its file */
   /* >=0: this process was a CEF subprocess and has finished its work.
    * -1: this is the browser process; continue to shim_start. */
-  return p_cef_execute_process(&args, g_app, NULL);
+  shim_windows_sandbox_phase("cef_execute_process");
+  return p_cef_execute_process(&args, g_app, g_windows_sandbox);
 }
 
 int shim_start(const unsigned short* content_dir, int content_len,
@@ -182,12 +207,11 @@ int shim_start(const unsigned short* content_dir, int content_len,
   cef_settings_t st;
   memset(&st, 0, sizeof(st));
   st.size = sizeof(st);
-  /* no_sandbox: Chromium's Windows sandbox needs the exe built with specific
-   * linker settings plus a sandbox_info struct passed to cef_initialize —
-   * that is hardening-phase work (the project lead's ruling).
-   * Shipping without it is a documented, tracked gap, not an
-   * oversight. */
-  st.no_sandbox = 1;
+  if (!g_windows_sandbox && !g_windows_standalone_witness) return -1005;
+  /* Only an explicitly enabled standalone engine test can opt out. The
+   * packaged entry cannot enter that test path, and fails closed without
+   * the bootstrap's sandbox services. */
+  st.no_sandbox = g_windows_standalone_witness && !g_windows_sandbox;
   st.log_severity = LOGSEVERITY_WARNING;
   /* No remote debugging endpoint: compositor/AX reads use CEF's private observer. */
   st.remote_debugging_port = 0;
@@ -210,7 +234,7 @@ int shim_start(const unsigned short* content_dir, int content_len,
   g_app->base.add_ref(&g_app->base);
   shim_child_launch_install(shim_browser_process_handler());
   goCefInitializeEntering(shim_lifecycle_epoch);
-  if (!p_cef_initialize(&args, &st, g_app, NULL)) return -2;
+  if (!p_cef_initialize(&args, &st, g_app, g_windows_sandbox)) return -2;
   shim_lifecycle_initialized();
   shim_branding_started();
   if (!shim_contexts_start(content_dir, content_len, shell_dir, shell_len)) {

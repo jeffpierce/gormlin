@@ -31,6 +31,7 @@ func init() {
 	if os.Getenv(privateWitnessProfileEnv) == "" {
 		return
 	}
+	cef.AllowStandaloneWindowsWitness()
 	rc, err := cef.Bootstrap(os.Getenv("GORMLIN_CEF_RELEASE_DIR"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bootstrap private access witness:", err)

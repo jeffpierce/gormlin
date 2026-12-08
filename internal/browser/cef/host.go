@@ -180,8 +180,19 @@ func (h *Host) run(ready chan<- error) {
 			return
 		}
 	}
+	sandboxEnabled := rc == 0 && windowsSandboxEnabled()
+	sandboxCause := ""
+	processSandbox := "chromium_windows"
+	if rc != 0 {
+		sandboxCause = "cef_initialization_failed"
+	} else if !sandboxEnabled {
+		sandboxCause = "standalone_engine_witness"
+		processSandbox = "standalone_test"
+	}
 	h.log.Info("cef.host.start", "module", moduleBrowser, "receipt", true,
 		"startup_complete", rc == 0,
+		"platform", "windows", "process_sandbox", processSandbox, "sandbox_enabled", sandboxEnabled, "sandbox_cause", sandboxCause,
+		"helper_sandbox_receipts", h.opts.LogPath,
 		"content_cache_path", h.opts.CachePath,
 		"shell_cache_path", h.opts.ShellCachePath,
 		"root_cache_path", filepath.Dir(h.opts.CachePath),

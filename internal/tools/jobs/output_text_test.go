@@ -176,3 +176,27 @@ func TestPrecedingBytesAreTheStreamsOwnAndKnownOnlyWhenSeen(t *testing.T) {
 		t.Fatalf("bytes before a gap were treated as known: %q", got)
 	}
 }
+
+// A continuation that leaves its character unfinished is confirmed only
+// while the rest may still come: not when the stream's next byte starts
+// another character, and not when the output is complete without it.
+func TestAnUnfinishedLeadingCharacterIsConfirmedOnlyWhileItsRestMayCome(t *testing.T) {
+	before := map[seam.JobOutputSource][]byte{seam.JobStdout: []byte("\xf0")}
+	for _, tc := range []struct {
+		name     string
+		coverage seam.JobOutputCoverage
+		data     string
+		want     string
+	}{
+		{"still running", seam.JobOutputCoverage{}, "\x9f", "5-6 fragment starts_inside_a_character"},
+		{"complete", seam.JobOutputCoverage{Closed: true, DrainComplete: true}, "\x9f", "5-6 binary"},
+		{"next byte starts another character", seam.JobOutputCoverage{}, "\x9fA", `5-6 binary; 6-7 text "A"`},
+	} {
+		page := seam.JobOutputPage{Coverage: tc.coverage, RequestedCursor: 5, NextCursor: 5 + int64(len(tc.data)),
+			Parts: []seam.JobOutputPart{rawPart(5, seam.JobStdout, tc.data)}}
+		reply, _ := redactOutputPageEndingAt(page, nil, before)
+		if got := describeParts(reply); got != tc.want {
+			t.Errorf("%s:\n got %s\nwant %s", tc.name, got, tc.want)
+		}
+	}
+}

@@ -23,6 +23,14 @@ if (-not $CefPinPath) { $CefPinPath = Join-Path $CefPath '.pin' }
 if (-not $OutputDir) { $OutputDir = Join-Path $repo 'dist\packages' }
 if ($Version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') { throw 'Version must be an explicit SemVer-like release version.' }
 if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) { throw "Built executable not found: $ExePath" }
+$dllPath = [IO.Path]::ChangeExtension($ExePath, '.dll')
+$elfPath = Join-Path (Split-Path -Parent ([IO.Path]::GetFullPath($ExePath))) 'chrome_elf.dll'
+foreach ($file in @($dllPath, $elfPath)) {
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0) {
+        throw "CEF bootstrap companion is missing or empty: $file"
+    }
+}
+
 if (-not (Test-Path -LiteralPath $CefPath -PathType Container)) { throw "Resolved CEF runtime directory not found: $CefPath" }
 if (-not (Test-Path -LiteralPath $AppLicensePath -PathType Leaf)) { throw "Application license file not found: $AppLicensePath" }
 foreach ($notice in $CefNoticePaths) { if (-not (Test-Path -LiteralPath $notice -PathType Leaf)) { throw "CEF notice file not found: $notice" } }
@@ -30,7 +38,7 @@ foreach ($notice in $CefNoticePaths) { if (-not (Test-Path -LiteralPath $notice 
 # output only when the output feeds a pipeline, so it is piped here.
 $reported = ((& $ExePath '--version' | Write-Output) -join ' ').Trim()
 if ($LASTEXITCODE -ne 0 -or $reported -notmatch ('\b' + [Regex]::Escape($BuildVersion) + '\s*$')) { throw "Executable version mismatch: expected=$BuildVersion actual=$reported" }
-foreach ($required in @('libcef.dll','chrome_elf.dll','icudtl.dat','resources.pak','locales')) {
+foreach ($required in @('libcef.dll','chrome_elf.dll','icudtl.dat','resources.pak','locales','gormlin-go.dll')) {
     if (-not (Test-Path -LiteralPath (Join-Path $CefPath $required))) { throw "CEF runtime is incomplete: missing $required" }
 }
 if (-not (Test-Path -LiteralPath $CefPinPath -PathType Leaf)) { throw "Pinned CEF build marker not found: $CefPinPath" }
@@ -54,6 +62,8 @@ $payload = Join-Path $work 'payload'
 New-Item -ItemType Directory -Path (Join-Path $payload 'cef') -Force | Out-Null
 try {
     Copy-Item -LiteralPath $ExePath -Destination (Join-Path $payload 'gormlin.exe')
+    Copy-Item -LiteralPath $dllPath -Destination (Join-Path $payload 'gormlin.dll')
+    Copy-Item -LiteralPath $elfPath -Destination (Join-Path $payload 'chrome_elf.dll')
     $cefRoot = [IO.Path]::GetFullPath($CefPath)
     Get-ChildItem -LiteralPath $cefRoot -File -Recurse -Force | Where-Object { $_.Extension -ine '.lib' } | ForEach-Object {
         $relative = $_.FullName.Substring($cefRoot.Length).TrimStart('\','/')

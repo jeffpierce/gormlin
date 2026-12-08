@@ -16,21 +16,44 @@ const (
 
 // stopDelivery is what actFirst did for one stop before the fence was saved.
 type stopDelivery struct {
-	path    string
-	started int // stops this call started; one already in flight is not counted
+	path     string
+	started  int // stops this call started; one already in flight is not counted
+	deferred int // stops this call did not start because the Service is closing
 }
 
 // childDelivery names what this call asked of the children: none, requested
-// (it started at least one stop), or already_in_flight (every live child was
-// already being stopped by an earlier call).
+// (it started at least one stop), deferred (it started none because the
+// Service is closing, and at least one live child was not asked), or
+// already_in_flight (every live child was already being stopped by an earlier
+// call).
 func (d stopDelivery) childDelivery() string {
 	switch {
 	case d.started > 0:
 		return "requested"
+	case d.deferred > 0:
+		return "deferred"
 	case d.path == stopPathActFirst:
 		return "already_in_flight"
 	}
 	return "none"
+}
+
+// noteDeferredStops records, once the fence outcome is known, the stops this
+// control did not start because the Service was closing. A saved fence does not
+// always queue a child delivery: the store can settle the cancel itself, as it
+// does for an attempt in transient retry wait (dag/control.go), or save it with
+// no work origin to deliver to. So the receipt promises only what the startup
+// sweep does, which is to retry any cancellation still pending. An unsaved fence
+// leaves nothing to retry, and the control's own remedy says so.
+func noteDeferredStops(unit *diag.Unit, d stopDelivery, fence string) {
+	if d.deferred == 0 {
+		return
+	}
+	unit.Set("stops_deferred", d.deferred)
+	unit.Set("deferred_by", "service_closing")
+	if fence == "saved" || fence == "already_recorded" {
+		unit.Set("deferred_effect", "the startup sweep retries any cancellation still pending")
+	}
 }
 
 // settleControl records how one control ended once the store answered. It
@@ -52,12 +75,15 @@ func settleControl(unit *diag.Unit, out seam.DAGMutation, err error, stopping bo
 	if !strings.HasPrefix(out.Disposition, "already_") {
 		if stopping {
 			unit.Set("fence", "saved")
+			noteDeferredStops(unit, d, "saved")
 		}
 		unit.SetEffect(seam.EffectCommitted) // the store returned the saved control
 		return
 	}
 	if stopping {
-		unit.Set("fence", repeatFence(out.Disposition))
+		fence := repeatFence(out.Disposition)
+		unit.Set("fence", fence)
+		noteDeferredStops(unit, d, fence)
 	}
 	if d.started > 0 {
 		// Nothing new was saved, but this call did ask children to stop; their responses are recorded by the
@@ -87,8 +113,10 @@ func settleControlFailure(unit *diag.Unit, err error, stopping bool, d stopDeliv
 	}
 	if unconfirmedWrite(err) {
 		unit.Set("fence", "unconfirmed") // the store attempted the fence write and could not read it back
+		noteDeferredStops(unit, d, "unconfirmed")
 	} else {
 		unit.Set("fence", "not_saved")
+		noteDeferredStops(unit, d, "not_saved")
 	}
 	if d.started > 0 {
 		// This call asked children to stop before the store answered, so their stops may already have taken

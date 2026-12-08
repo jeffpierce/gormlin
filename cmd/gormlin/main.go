@@ -79,22 +79,23 @@ type cliFlags struct {
 	testDecisionDigest string
 }
 
-func main() {
-	markProcessStart() // boot timing clock (boot_timeline.go); every stage reports elapsed since here
-	// On Windows these find the launching terminal on first use (console_windows.go);
-	// creating them touches nothing, so CEF children still meet the gate first.
+func main() { os.Exit(runMain()) }
+
+// The standalone entry and the Windows CEF bootstrap callback share the
+// same route. Return to bootstrap.exe rather than calling ExitProcess from
+// its DLL: CEF still has native post-return cleanup to perform.
+func runMain() int {
+	markProcessStart()
 	stdout, stderr := launchConsoleWriters()
 	if earlyVersion(os.Args[1:], stdout) {
-		os.Exit(exitOK)
+		return exitOK
 	}
-	// Subprocess gate: MUST be the first statement of main. CEF
-	// renderer/gpu/utility children are this same gormlin.exe re-executed,
-	// and RunCEFGateOrExit ends them with their own exit code before flags,
-	// config, homes, or shell touch anything. gateErr is non-fatal
-	// (missing engine degrades; boot logs the receipt after diag-sinks).
-	gate, gateErr := RunCEFGateOrExit()
-	applyProcessAppIdentity() // main process only, before any window (app_identity_windows.go)
-	os.Exit(runOnPlatform(os.Args[1:], stdout, stderr, gate, gateErr))
+	gate, gateErr, childExit := runCEFProcessGate()
+	if childExit != nil {
+		return *childExit
+	}
+	applyProcessAppIdentity()
+	return runOnPlatform(os.Args[1:], stdout, stderr, gate, gateErr)
 }
 
 // run parses the operational-mode flags and dispatches. The CLI contract is
