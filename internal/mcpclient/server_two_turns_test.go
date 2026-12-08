@@ -44,6 +44,37 @@ func twoTurnTools(server *mcp.Server) {
 	})
 }
 
+// holdQuestionRepliesUntilBoth keeps each question's reply from reaching its
+// tool call until the client has replied to both questions. On the older
+// HTTP+SSE transport the server sends the two questions from separate
+// goroutines; without this, the first call could finish (refused) before the
+// second question reached the client, which would then see one call in flight
+// and tie the question to it. Holding the replies makes both questions arrive
+// while both conversations are using the server, which is the case under test.
+func holdQuestionRepliesUntilBoth(server *mcp.Server) {
+	var mu sync.Mutex
+	replied := 0
+	both := make(chan struct{})
+	server.AddSendingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			result, err := next(ctx, method, req)
+			if method != "elicitation/create" {
+				return result, err
+			}
+			mu.Lock()
+			if replied++; replied == 2 {
+				close(both)
+			}
+			mu.Unlock()
+			select {
+			case <-both:
+			case <-ctx.Done():
+			}
+			return result, err
+		}
+	})
+}
+
 func (h *harness) callWho(who string) <-chan callOutcome {
 	done := make(chan callOutcome, 1)
 	ctx := callContext(context.Background(), "conversation-"+who, "operation-"+who, "tool-call-"+who, "")
@@ -85,7 +116,10 @@ func TestTwoTurnsQuestionsReachTheirOwnConversations(t *testing.T) {
 // nothing says which call a question was for: it is refused, and each call's
 // result says why in a plain sentence.
 func TestTwoTurnsWithoutARelationRefuseInPlainWords(t *testing.T) {
-	h := newHarness(t, fakeServerSetup{versions: []string{legacyProtocol}, tools: twoTurnTools, sse: true}, "")
+	h := newHarness(t, fakeServerSetup{versions: []string{legacyProtocol}, sse: true, tools: func(server *mcp.Server) {
+		twoTurnTools(server)
+		holdQuestionRepliesUntilBoth(server)
+	}}, "")
 	doneA, doneB := h.callWho("A"), h.callWho("B")
 	const sentence = "This server asked a question while two conversations were using it, and its protocol version cannot say which one it was for."
 	for who, done := range map[string]<-chan callOutcome{"A": doneA, "B": doneB} {
