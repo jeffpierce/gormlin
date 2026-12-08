@@ -3,6 +3,8 @@ package conversation
 import (
 	"context"
 	"errors"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +36,35 @@ func waitRehomeIO(t *testing.T, s *Store, id seam.OpaqueID) {
 		a := f.rehomeAttempts[id]
 		return a != nil && a.ioBusy
 	})
+}
+
+// waitRehomeAppendParked waits until the rehome goroutine that test started is
+// inside the transcript append and parked on a conversation lock the test
+// holds. ioBusy alone is set before AppendFact checks its context, so a cancel
+// sent then can stop the write before it starts; once the goroutine is in
+// appendLineLocked the context check is behind it and the write will land.
+func waitRehomeAppendParked(t *testing.T) {
+	t.Helper()
+	creator := "created by github.com/jeffpierce/gormlin/internal/conversation." + t.Name()
+	deadline := time.Now().Add(5 * time.Second)
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		for _, g := range strings.Split(string(buf[:n]), "\n\n") {
+			if strings.Contains(g, creator) && strings.Contains(g, "(*TranscriptFiles).appendLineLocked") &&
+				strings.Contains(g, "sync.Mutex.Lock") {
+				return
+			}
+		}
+		if n == len(buf) {
+			buf = make([]byte, 2*len(buf))
+			continue
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("rehome append never parked on the held conversation lock")
+		}
+		runtime.Gosched()
+	}
 }
 
 func TestBlockedRehomeIOAllowsUnrelatedStopAndReentry(t *testing.T) {
@@ -231,6 +262,9 @@ func TestCancelledRehomeRetainsExactQueuedFact(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, err := s.movePendingInbox(ctx, from.ConversationID, to.ConversationID); done <- err }()
 	waitRehomeIO(t, s, item.ItemID)
+	// Cancel only once the destination write is committed to landing; the
+	// settle step then sees the cancel and the queued fact must be retained.
+	waitRehomeAppendParked(t)
 	cancel()
 	unlockConv4()
 	select {
