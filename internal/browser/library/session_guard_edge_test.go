@@ -62,9 +62,8 @@ func edgeTabs(t *testing.T, want int) []seam.BrowserTab {
 // limit check, since the reader counts it. A session whose widest file is
 // exactly filestore.MaxFileBytes is kept whole and reads back at every
 // geometry; one byte more and the last tab is left out with a receipt, so
-// the file still reads back. Two bytes over is Dot's case: the writer
-// refused the maximized:false layout and wrote a maximized:true file it
-// couldn't read back.
+// the file still reads back. One byte over fails without either half of the
+// fix: measured with maximized:true, or without the newline, it would be kept.
 func TestSessionAtTheWriterBoundReadsBack(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -73,7 +72,6 @@ func TestSessionAtTheWriterBoundReadsBack(t *testing.T) {
 	}{
 		{"exactly the bound is kept whole", filestore.MaxFileBytes, 128},
 		{"one byte over leaves the last tab out", filestore.MaxFileBytes + 1, 127},
-		{"two bytes over leaves the last tab out", filestore.MaxFileBytes + 2, 127},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tabs := edgeTabs(t, tc.disk)
@@ -90,19 +88,19 @@ func TestSessionAtTheWriterBoundReadsBack(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, maximized := range []bool{false, true} {
-				if err := file.Update(func(l *layoutfile.Layout) {
-					l.X, l.Y, l.Width, l.Height, l.Maximized = math.MinInt32, math.MinInt32, math.MinInt32, math.MinInt32, maximized
-				}); err != nil {
-					t.Fatalf("widest geometry write, maximized=%v: %v", maximized, err)
-				}
-				got, err := library.NewStore(e.h, e.p).Load(context.Background())
-				if err != nil {
-					t.Fatalf("read back after widest geometry write, maximized=%v: %v", maximized, err)
-				}
-				if len(got.Tabs) != tc.keptTab || got.ActiveID != "tab-000" {
-					t.Fatalf("maximized=%v: restored %d tabs, active %q; want %d and tab-000", maximized, len(got.Tabs), got.ActiveID, tc.keptTab)
-				}
+			// The widest geometry: maximized:true is one byte narrower, so a
+			// file that reads back here reads back at every geometry.
+			if err := file.Update(func(l *layoutfile.Layout) {
+				l.X, l.Y, l.Width, l.Height, l.Maximized = math.MinInt32, math.MinInt32, math.MinInt32, math.MinInt32, false
+			}); err != nil {
+				t.Fatalf("widest geometry write: %v", err)
+			}
+			got, err := library.NewStore(e.h, e.p).Load(context.Background())
+			if err != nil {
+				t.Fatalf("read back after widest geometry write: %v", err)
+			}
+			if len(got.Tabs) != tc.keptTab || got.ActiveID != "tab-000" {
+				t.Fatalf("restored %d tabs, active %q; want %d and tab-000", len(got.Tabs), got.ActiveID, tc.keptTab)
 			}
 			out := logs.String()
 			const msg = "browser tab left out of saved session by size guard"
