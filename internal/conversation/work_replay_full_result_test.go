@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -105,7 +106,36 @@ func TestRetainedWorkFullResultExactAndArchived(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.readRetainedWorkFullResult(ctx, producer, entry.Command, result.OperationID, result.ReceiptID); err == nil {
-		t.Fatal("torn result history accepted")
+	if _, err = s.readRetainedWorkFullResult(ctx, producer, entry.Command, result.OperationID, result.ReceiptID); err == nil || sidecarCause(err) != transcriptIndexTailIncomplete {
+		t.Fatalf("strict read should return typed torn-tail cause, got %v", err)
+	}
+}
+
+func TestRetainedWorkFullResultRefusesLegacyUnknown(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	h, err := homes.Open(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(h, nil)
+	if err = s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
+		t.Fatal(err)
+	}
+	manifest := writeColdWorkFixture(t, ctx, s)
+	entry := manifest.Entries[2] // This fixture writes an older admission without work_replay evidence.
+	dropProcessChildState(t, s)
+	s = NewStore(h, nil)
+	if err = s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.LoadChildOrigins(); err != nil {
+		t.Fatal(err)
+	}
+	producer := childOwnProducer(t, ctx, s, entry.Admission)
+	_, err = s.readRetainedWorkFullResult(ctx, producer, entry.Command, entry.Accepted.OperationID, entry.Accepted.ReceiptID)
+	var indexed *transcriptIndexError
+	if !errors.As(err, &indexed) || indexed.Cause != transcriptIndexEvidenceUnreadable {
+		t.Fatalf("legacy result should be a typed refusal, got %v", err)
 	}
 }
