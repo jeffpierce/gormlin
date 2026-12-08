@@ -39,3 +39,20 @@ func TierCanReach(tier seam.PermissionTier, family, action string) (bool, string
 	}
 	return false, "permission tier is missing or invalid"
 }
+
+// AcceptedTierCanReach additionally checks the durable grant required before
+// lower-tier work may delegate. A goal can advertise only reachable actions
+// for the turn that actually sets it.
+func AcceptedTierCanReach(exec ExecutionContext, family, action string) (bool, string) {
+	tier := exec.PermissionTier.Tier
+	if tier != seam.PermissionTierFull && ((family == "spawn_agent" && action == "spawn") ||
+		(family == "dag" && action == "spec_submit")) && !hasAcceptedDelegation(exec, tier) {
+		return false, subagentTierPending
+	}
+	return TierCanReach(tier, family, action)
+}
+
+func hasAcceptedDelegation(exec ExecutionContext, tier seam.PermissionTier) bool {
+	grant := exec.OperatorGrant
+	return grant.Valid() && grant.PermissionCeiling == tier
+}

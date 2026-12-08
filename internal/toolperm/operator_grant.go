@@ -22,6 +22,9 @@ func (a *Authority) CaptureOperatorGrant(_ context.Context, g seam.OperatorGrant
 	g.ConversationGrantEpoch = a.grantEpoch
 	a.mu.Lock()
 	for _, live := range a.grants {
+		if _, bound := a.boundGrants[live.ID]; bound {
+			continue
+		}
 		if live.ConversationID == string(g.ConversationID) && agentMatches(live.Agent, string(g.StandingAgentID)) {
 			g.ConversationGrants = append(g.ConversationGrants, seam.OperatorConversationGrant{ID: seam.OpaqueID(live.ID), Subject: live.Subject, Scope: live.Scope})
 		}
@@ -90,8 +93,19 @@ func (a *Authority) EvaluateOperatorGrant(_ context.Context, g *seam.OperatorGra
 	}
 	if !has && ((old != nil && old.Level == seam.PermissionAsk) || (live != nil && live.Level == seam.PermissionAsk)) {
 		out.Outcome, out.Reason = Ask, "The operator’s permissions require approval for this action."
+		if old != nil {
+			out.RuleKey = "original: " + config.SecurityRuleKey(*old)
+		}
+		if live != nil {
+			out.RuleKey += "; live: " + config.SecurityRuleKey(*live)
+		}
+		out.issuerConversationScope = "*"
 		if len(req.Scopes) > 0 {
 			out.GrantScope = req.Scopes[0]
+			if (old != nil && old.Level == seam.PermissionAsk && old.Scope != "*") ||
+				(live != nil && live.Level == seam.PermissionAsk && live.Scope != "*") {
+				out.issuerConversationScope = req.Scopes[0]
+			}
 		}
 	}
 	return out

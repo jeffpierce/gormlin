@@ -14,7 +14,9 @@ import (
 type RunSources interface {
 	ReadRun(ctx context.Context, run seam.OpaqueID) (RunInfo, error)
 	ReviewProposals(ctx context.Context, principal string, run seam.OpaqueID) ([]ProposalRow, error)
-	ReviewProposal(ctx context.Context, proposal seam.OpaqueID, principal string, run seam.OpaqueID) (ProposalRow, error)
+	// ReviewProposalFile returns the proposal with only its files at path:
+	// their after bytes and manifests, no diff lines, digests as stored.
+	ReviewProposalFile(ctx context.Context, proposal seam.OpaqueID, principal string, run seam.OpaqueID, path string) (ProposalRow, error)
 	// LatestReviewAction returns the newest recorded action of the proposal
 	// with a receipt and one of the named actions; ok is false when none.
 	LatestReviewAction(ctx context.Context, proposal seam.OpaqueID, actions ...string) (ReviewActionRow, bool, error)

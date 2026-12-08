@@ -26,7 +26,7 @@ func (s *Store) completeRolloverSuccessor(ctx context.Context, files *Transcript
 	if found, err := files.ReadFact(ctx, id, factRoot, &root); err != nil {
 		return done, err
 	} else if !found {
-		if err = files.AppendFact(ctx, id, factRoot, ConversationRoot{StandingAgentID: string(succ.StandingAgentID), CreatedAt: at, AdmissionCoverageVersion: 1}); err != nil {
+		if err = files.AppendFact(ctx, id, factRoot, ConversationRoot{StandingAgentID: string(succ.StandingAgentID), CreatedAt: at, AdmissionCoverageVersion: 1, OperatorGrantCoverage: 1, RolloverPredecessor: fact.View.Predecessor.ConversationID}); err != nil {
 			return done, err
 		}
 		done = append(done, "root")

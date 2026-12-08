@@ -11,11 +11,11 @@ import (
 // Palace handlers authorize their resolved typed targets before effects. Do not
 // decide their scoped permissions from incomplete wire arguments here.
 func (r *Registry) admitUnresolvedPermission(ctx context.Context, call ToolCall, execution ExecutionContext, origin Origin,
-	family, action string, args map[string]any, resource Resource) *ToolResult {
+	family, action string, args map[string]any, resource Resource, boundApproval *string) *ToolResult {
 	if strings.HasPrefix(family, "palace_") {
 		return nil
 	}
-	return r.admitPermission(ctx, call, execution, origin, family, action, args, resource)
+	return r.admitPermission(ctx, call, execution, origin, family, action, args, resource, boundApproval)
 }
 
 // Preserve the already-normalized refusal, including host cancellation metadata.
@@ -72,8 +72,33 @@ func (g *palacePermissionGate) Authorize(ctx context.Context, access seam.Palace
 		}
 		requests, verdicts = append(requests, req), append(verdicts, v)
 	}
+	var boundApprovals map[int]string
 	for i, req := range requests {
-		if refused := settlePermission(ctx, g.authority, g.execution, g.call, req, verdicts[i]); refused != nil {
+		v := verdicts[i]
+		var refused *ToolResult
+		if v.HasBoundConversationApproval() || v.ConversationApprovalID() != "" {
+			var id string
+			refused = settleAdmittedPermission(ctx, g.authority, g.execution, g.call, req, v, &id)
+			if id != "" {
+				if boundApprovals == nil {
+					boundApprovals = make(map[int]string)
+				}
+				boundApprovals[i] = id
+			}
+		} else {
+			refused = settlePermission(ctx, g.authority, g.execution, g.call, req, v)
+		}
+		if refused != nil {
+			return &permissionResultError{result: *refused}
+		}
+	}
+	// A later database can have waited for its own answer. A grant used
+	// earlier in this group may have been revoked while that card was open.
+	for i, id := range boundApprovals {
+		req := requests[i]
+		live := inheritedVerdict(ctx, g.execution, g.authority, req, g.authority.Evaluate(req))
+		if live.ConversationApprovalID() != id {
+			refused := refusalOf(g.call.ID, "operator_grant_revoked", "The operator’s permissions changed while this action waited. No action was taken.")
 			return &permissionResultError{result: *refused}
 		}
 	}

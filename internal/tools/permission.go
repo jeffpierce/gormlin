@@ -40,7 +40,7 @@ func (r *Registry) SetPermissions(authority PermissionAuthority, risk MCPRisk) {
 
 // admitPermission returns nil to run the call or the refusal to return.
 func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution ExecutionContext, origin Origin,
-	family, action string, args map[string]any, resource Resource) *ToolResult {
+	family, action string, args map[string]any, resource Resource, boundApproval *string) *ToolResult {
 	r.mu.RLock()
 	authority, risk := r.permission, r.mcpRisk
 	r.mu.RUnlock()
@@ -54,14 +54,16 @@ func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution
 		}
 		req.Risk = risk(resource.Secondary, resource.Primary)
 	}
-	return decideOperatorPermission(ctx, authority, execution, call, req)
+	verdict := inheritedVerdict(ctx, execution, authority, req, authority.Evaluate(req))
+	return settleAdmittedPermission(ctx, authority, execution, call, req, verdict, boundApproval)
 }
 
-func decideOperatorPermission(ctx context.Context, authority PermissionAuthority, execution ExecutionContext, call ToolCall, req toolperm.Request) *ToolResult {
-	verdict := inheritedVerdict(ctx, execution, authority, req, authority.Evaluate(req))
-	if refused := settlePermission(ctx, authority, execution, call, req, verdict); refused != nil {
+func settleAdmittedPermission(ctx context.Context, authority PermissionAuthority, execution ExecutionContext, call ToolCall, req toolperm.Request, verdict toolperm.Verdict, boundApproval *string) *ToolResult {
+	var decision toolperm.Decision
+	if refused := settlePermissionDecision(ctx, authority, execution, call, req, verdict, &decision); refused != nil {
 		return refused
 	}
+	boundID := verdict.ConversationApprovalID()
 	if execution.OperatorGrant != nil && verdict.Outcome == toolperm.Ask {
 		if err := checkOperatorGrant(ctx, execution); err != nil {
 			return refusalOf(call.ID, "operator_grant_revoked", "The operator’s permissions changed while this action waited. No action was taken.")
@@ -70,6 +72,17 @@ func decideOperatorPermission(ctx context.Context, authority PermissionAuthority
 		if live.Outcome == toolperm.Deny {
 			return settlePermission(ctx, authority, execution, call, req, live)
 		}
+		if decision.Choice == toolperm.ChoiceConversation && verdict.HasBoundConversationApproval() {
+			boundID = live.ConversationApprovalID()
+			if boundID == "" || boundID != decision.ConversationGrantID {
+				return refusalOf(call.ID, "operator_grant_revoked", "The operator’s permissions changed while this action waited. No action was taken.")
+			}
+		}
+	}
+	// The main handler uses this exact grant at its effect boundary. Typed
+	// nested access gates make their own decisions and never overwrite it.
+	if boundApproval != nil {
+		*boundApproval = boundID
 	}
 	return nil
 }
@@ -90,6 +103,10 @@ func permissionRequest(execution ExecutionContext, origin Origin, call ToolCall,
 }
 
 func settlePermission(ctx context.Context, authority PermissionAuthority, execution ExecutionContext, call ToolCall, req toolperm.Request, verdict toolperm.Verdict) *ToolResult {
+	return settlePermissionDecision(ctx, authority, execution, call, req, verdict, nil)
+}
+
+func settlePermissionDecision(ctx context.Context, authority PermissionAuthority, execution ExecutionContext, call ToolCall, req toolperm.Request, verdict toolperm.Verdict, selected *toolperm.Decision) *ToolResult {
 	switch verdict.Outcome {
 	case toolperm.Allow:
 		slog.DebugContext(ctx, "tool permission allowed", "module", "tools", "operation_id", req.OperationID,
@@ -121,7 +138,14 @@ func settlePermission(ctx context.Context, authority PermissionAuthority, execut
 	if askErr != nil {
 		return permissionPromptFailed(ctx, call.ID, askErr)
 	}
+	if selected != nil {
+		*selected = decision
+	}
 	if !decision.Allowed {
+		if decision.RefusalCause != "" {
+			recordPermission(ctx, req, decision.RefusalCause, verdict.RuleKey, verdict.Revision)
+			return refusalOf(call.ID, decision.RefusalCause, decision.Reason)
+		}
 		recordPermission(ctx, req, "ask_declined", verdict.RuleKey, verdict.Revision)
 		// The operator's own reply is for the model, not the diagnostic record.
 		result := refusalOf(call.ID, "permission_ask_declined", decision.Reason)

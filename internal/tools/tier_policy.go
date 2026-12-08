@@ -33,8 +33,7 @@ type TierPolicy struct {
 
 func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action string, resource Resource) Decision {
 	resolved := origin.PermissionTier
-	grant := ExecutionContextFrom(ctx).OperatorGrant
-	origin.delegationBound = grant.Valid() && grant.PermissionCeiling == resolved.Tier
+	origin.delegationBound = hasAcceptedDelegation(ExecutionContextFrom(ctx), resolved.Tier)
 	class := ActionClass(family, action)
 	if !resolved.Tier.Valid() {
 		decision := Decision{Reason: missingTierReason(resolved.Tier), Code: CodeToolTierDenied}

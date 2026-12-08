@@ -17,9 +17,9 @@ func TestAgentGoalAuthorityRefusesWiderThanAgent(t *testing.T) {
 			raw, _ := json.Marshal(map[string]any{"type": "object", "properties": map[string]any{"action": map[string]any{"type": "string", "enum": actions}}})
 			return tools.ToolDefinition{Name: name, InputSchema: raw}
 		}
-		return []tools.ToolDefinition{mk("fs", "read", "write"), mk("computer_use", "click"), mk("dag", "status", "spec_submit")}
+		return []tools.ToolDefinition{mk("fs", "read", "write"), mk("computer_use", "click"), mk("dag", "status", "spec_submit"), mk("spawn_agent", "spawn")}
 	}
-	role, err := tools.ResolveAdmitted("agent:reader", []string{"fs.read", "dag"}, defs())
+	role, err := tools.ResolveAdmitted("agent:reader", []string{"fs.read", "dag", "spawn_agent"}, defs())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,6 +29,12 @@ func TestAgentGoalAuthorityRefusesWiderThanAgent(t *testing.T) {
 		e := exec
 		e.PermissionTier, e.Admitted = seam.ResolvedPermissionTier{Tier: tier}, admitted
 		return e
+	}
+	project := at(seam.PermissionTierProject, role)
+	project.PermissionTier.ConfigRevision = seam.ConfigRevisionInt(2)
+	project.OperatorGrant = &seam.OperatorGrantSnapshot{
+		PrincipalID: "operator", ConversationID: "parent", StandingAgentID: project.StandingAgentID,
+		PermissionTier: project.PermissionTier, PermissionCeiling: seam.PermissionTierProject,
 	}
 	worker := at(seam.PermissionTierFull, nil)
 	worker.AcceptedOrigin = &seam.AcceptedOrigin{Kind: "work", Work: &seam.AcceptedWorkOrigin{OriginKind: "wake", Producer: seam.WorkProducerIdentity{Kind: seam.DAGRunWorkProducerKind}}}
@@ -41,16 +47,18 @@ func TestAgentGoalAuthorityRefusesWiderThanAgent(t *testing.T) {
 		perms []string
 		cause string
 	}{
-		"dag worker":        {worker, nil, "worker_cannot_set_goal"},
-		"work wake":         {wake, nil, "not_interactive_turn"},
-		"plan mode":         {at(seam.PermissionTierPlan, nil), nil, "plan_mode"},
-		"outside role":      {at(seam.PermissionTierFull, role), []string{"fs.write"}, "permission_outside_role"},
-		"outside mode":      {at(seam.PermissionTierProject, nil), []string{"computer_use"}, "permission_outside_access_mode"},
-		"family over mode":  {at(seam.PermissionTierProject, role), []string{"dag"}, "permission_outside_access_mode"},
-		"every tool":        {at(seam.PermissionTierProject, nil), []string{"*"}, "permission_outside_role"},
-		"free text":         {at(seam.PermissionTierFull, nil), []string{"may do anything"}, "permission_not_a_tool"},
-		"subset is allowed": {at(seam.PermissionTierProject, role), []string{"fs.read", "dag.status"}, ""},
-		"no permissions":    {at(seam.PermissionTierProject, role), nil, ""},
+		"dag worker":                      {worker, nil, "worker_cannot_set_goal"},
+		"work wake":                       {wake, nil, "not_interactive_turn"},
+		"plan mode":                       {at(seam.PermissionTierPlan, nil), nil, "plan_mode"},
+		"outside role":                    {at(seam.PermissionTierFull, role), []string{"fs.write"}, "permission_outside_role"},
+		"outside mode":                    {at(seam.PermissionTierProject, nil), []string{"computer_use"}, "permission_outside_access_mode"},
+		"family without delegation grant": {at(seam.PermissionTierProject, role), []string{"dag"}, "permission_outside_access_mode"},
+		"spawn without delegation grant":  {at(seam.PermissionTierProject, role), []string{"spawn_agent"}, "permission_outside_access_mode"},
+		"family with delegation grant":    {project, []string{"dag", "spawn_agent"}, ""},
+		"every tool":                      {at(seam.PermissionTierProject, nil), []string{"*"}, "permission_outside_role"},
+		"free text":                       {at(seam.PermissionTierFull, nil), []string{"may do anything"}, "permission_not_a_tool"},
+		"subset is allowed":               {at(seam.PermissionTierProject, role), []string{"fs.read", "dag.status"}, ""},
+		"no permissions":                  {at(seam.PermissionTierProject, role), nil, ""},
 	} {
 		got, err := agentGoalAuthority(c.exec, defs, params{Action: "create", Permissions: c.perms})
 		if c.cause == "" {
