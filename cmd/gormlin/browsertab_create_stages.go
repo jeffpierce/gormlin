@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
@@ -29,6 +30,9 @@ func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
 		return fmt.Errorf("created tab already retired")
 	}
 	tab := &browserTabState{ID: a.tabID, Handle: o.Handle, Key: o.Key, URL: "about:blank", Title: "New tab", Pinned: op.pinned, Secure: op.opts.secure, adoption: a, creation: op}
+	if execution := tools.ExecutionContextFrom(op.ctx); execution.ToolCallID != "" {
+		tab.siteAgentOperation = execution.OperationID
+	}
 	if op.opts.private {
 		b.initializeCreatedPrivateTabLocked(tab, op.opts.privateOpener)
 	}

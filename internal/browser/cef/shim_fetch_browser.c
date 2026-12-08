@@ -3,6 +3,7 @@
 #include "shim_internal.h"
 #include "shim_slot_state.h"
 #include "shim_fetch.h"
+#include "shim_site_policy.h"
 
 /* Windowless browsers for the agent web_fetch tool and for headless agent browsing. Each one gets its own
  * client (so popups, downloads and rendering are decided here and the
@@ -195,6 +196,8 @@ static void fetch_client_init(void) {
   g_fdownload->can_download = f_can_download;
   g_fdownload->on_before_download = f_before_download;
   g_frequest->on_render_process_terminated = f_render_gone;
+  g_frequest->on_before_browse = shim_site_before_browse;
+  g_frequest->get_resource_request_handler = shim_site_resource_handler;
   g_fclient->get_render_handler = f_get_render;
   g_fclient->get_life_span_handler = f_get_life;
   g_fclient->get_load_handler = f_get_load;

@@ -210,6 +210,10 @@ func (b *browserWiring) waitForBrowserObservation(ctx context.Context, priorDocu
 	defer cancel()
 	var grace <-chan time.Time
 	for {
+		blocked, siteChanged := b.siteBlocks.watch(tools.ExecutionContextFrom(ctx).OperationID)
+		if blocked {
+			return "site_blocked"
+		}
 		b.mu.Lock()
 		observed := b.observation.DocumentRevision > priorDocument && !b.loading
 		titlePending := observed && b.titlePendingLocked()
@@ -231,6 +235,7 @@ func (b *browserWiring) waitForBrowserObservation(ctx context.Context, priorDocu
 		}
 		select {
 		case <-changed:
+		case <-siteChanged:
 		case <-grace:
 			b.log.Info("browser navigation wait: settled without the new document's title", "module", "browser",
 				"effect", "receipt_reports_title_observed_false", "reason", "title_not_reported_within_grace",

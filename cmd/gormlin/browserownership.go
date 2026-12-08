@@ -106,6 +106,16 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 	if err := b.ensureRendererViewport(guarded, binding.handle, inputAction); err != nil {
 		return refuse("renderer_viewport_unavailable", err)
 	}
+	switch action {
+	case "new_tab", "switch_tab", "close_tab", "stop":
+		// Tab management does not hand the current page to the agent.
+	default:
+		b.mu.Lock()
+		if tab := b.tabs[binding.handle]; tab != nil {
+			tab.siteAgentOperation = e.OperationID
+		}
+		b.mu.Unlock()
+	}
 	b.log.Info("browser ownership admission", append(receipt, "admitted", true)...)
 	return guarded, nil
 }

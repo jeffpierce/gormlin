@@ -17,7 +17,19 @@ func (b *browserWiring) operatorActed(action seam.BrowserControlAction, tabID st
 	if b.ownership == nil || !controlMovesPage(action) {
 		return ""
 	}
-	return b.ownership.MarkOperatorActed(string(action), tabID)
+	return b.markOperatorBrowserAction(string(action), tabID)
+}
+
+func (b *browserWiring) markOperatorBrowserAction(action, tabID string) seam.OpaqueID {
+	operation := b.ownership.MarkOperatorActed(action, tabID)
+	if operation != "" {
+		b.mu.Lock()
+		if tab := b.tabByIDLocked(tabID); tab != nil && tab.siteAgentOperation == operation {
+			tab.siteAgentOperation = ""
+		}
+		b.mu.Unlock()
+	}
+	return operation
 }
 
 func controlMovesPage(action seam.BrowserControlAction) bool {

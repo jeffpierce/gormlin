@@ -66,6 +66,9 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	owner.initialActive, owner.initialTabID = b.activeHandle, b.activeTabID
 	tab := &browserTabState{ID: tabID, Handle: ev.Handle, Key: key, URL: url, Title: "New tab", Loading: true,
 		NativeBrowserID: int(p.BrowserID), openerHandle: p.OpenerHandle, Secure: secure, adoption: owner}
+	if opener := b.tabs[p.OpenerHandle]; opener != nil && opener.Key == p.OpenerKey {
+		tab.siteAgentOperation = opener.siteAgentOperation
+	}
 	var openerID string
 	if private {
 		openerID = b.inheritPrivatePopupAccessLocked(tab, p)

@@ -25,6 +25,9 @@ static int before_browse(cef_browser_t* browser, cef_frame_t* frame,
   uint64_t request_id = 0;
   int transition = 0, flags = NAV_FLAG_MAIN_FRAME;
   int bid, handle;
+  if (shim_site_request_blocked(browser, request,
+      !frame_is_main(frame) ? SHIM_SITE_FRAME :
+      is_redirect ? SHIM_SITE_REDIRECT : SHIM_SITE_NAVIGATION)) return 1;
   if (shim_artifact_navigation_before_browse(browser, frame, request)) return 1;
   if (shim_app_link_kept(browser, frame, request, user_gesture)) return 1;
   if (!frame_is_main(frame) || request == NULL) return 0;
