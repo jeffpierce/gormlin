@@ -1,6 +1,11 @@
 package dagcontrol
 
 import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,5 +35,106 @@ func TestCloseWaitsForCancelSweepWrites(t *testing.T) {
 		if late != "" {
 			t.Fatalf("round %d: the service wrote after Close returned:\n%s", round, late)
 		}
+	}
+}
+
+// cancelAcrossClose is Dot's channel-gated reproducer from the pass-1 review of
+// PR 52: a Cancel pauses once it has qualified, Close is called, and the Cancel
+// is released. It reports what Close and the Cancel did and the control's unit
+// event.
+type cancelAcrossCloseResult struct {
+	closeWaited  bool // Close had not returned while the Cancel was paused
+	controlFirst bool // the Cancel returned before Close did
+	lateRunWrite bool // the run file changed after Close returned
+	out          seam.DAGMutation
+	err          error
+	receipt      string // the dag.control unit event
+	log          string
+}
+
+func cancelAcrossClose(t *testing.T) cancelAcrossCloseResult {
+	t.Helper()
+	f := newCancelRouteFixture(t)
+	runFile := filepath.Join(f.root, "jobs", "dag", string(f.runID)+".json")
+	paused, release := make(chan struct{}), make(chan struct{})
+	f.service.testAfterQualified = func() { close(paused); <-release }
+	type answer struct {
+		out seam.DAGMutation
+		err error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		out, err := f.service.ControlDAG(context.Background(), seam.DAGTaskCommand{Endpoint: f.endpoint, CommandID: seam.NewOpaqueID(),
+			Action: seam.DAGActionCancel, RunID: f.runID, TaskID: f.taskID})
+		answered <- answer{out, err}
+	}()
+	select {
+	case <-paused:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the Cancel never qualified")
+	}
+	closed := make(chan struct{})
+	go func() { f.service.Close(); close(closed) }()
+	var r cancelAcrossCloseResult
+	select {
+	case <-closed:
+	case <-time.After(200 * time.Millisecond):
+		r.closeWaited = true
+	}
+	var atClose []byte
+	if !r.closeWaited {
+		atClose, _ = os.ReadFile(runFile) // Close already returned: this is the file it left
+	}
+	close(release)
+	var got answer
+	select {
+	case got = <-answered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the released Cancel never returned")
+	}
+	select {
+	case <-closed:
+		r.controlFirst = r.closeWaited // Close was still waiting when the Cancel returned
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close never returned after the Cancel was released")
+	}
+	if r.closeWaited {
+		atClose, _ = os.ReadFile(runFile)
+		time.Sleep(100 * time.Millisecond) // anything still running after Close lands in here
+	}
+	after, _ := os.ReadFile(runFile)
+	r.lateRunWrite = !bytes.Equal(atClose, after)
+	r.out, r.err = got.out, got.err
+	f.logs.mu.Lock()
+	r.log = f.logs.buf.String()
+	f.logs.mu.Unlock()
+	for _, line := range strings.Split(r.log, "\n") {
+		if strings.Contains(line, "unit_kind="+unitDAGControl) || strings.Contains(line, "kind="+unitDAGControl) {
+			r.receipt = line
+		}
+	}
+	if r.receipt == "" {
+		t.Fatalf("no %s unit event:\n%s", unitDAGControl, r.log)
+	}
+	return r
+}
+
+// Dot, PR 52 pass 1, finding 1: Close returned while a qualified Cancel was
+// paused, and the released Cancel then rewrote the run file and answered
+// cancel_requested. Close now waits for a control from before it qualifies
+// until its fence is settled, so the write lands before Close returns.
+func TestCloseWaitsForAControlPastQualification(t *testing.T) {
+	r := cancelAcrossClose(t)
+	if !r.closeWaited {
+		t.Fatal("Close returned while a qualified Cancel was still running")
+	}
+	if !r.controlFirst {
+		t.Fatal("Close returned before the Cancel it waited for")
+	}
+	if r.lateRunWrite {
+		t.Fatalf("the run file was written after Close returned (cancel answered %+v, %v)", r.out, r.err)
+	}
+	if r.err != nil || r.out.Disposition != "cancel_requested" || !strings.Contains(r.receipt, "fence=saved") {
+		t.Fatalf("the drained Cancel should save its fence: out=%+v err=%v\n%s", r.out, r.err, r.receipt)
 	}
 }

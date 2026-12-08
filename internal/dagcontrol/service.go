@@ -65,7 +65,8 @@ type Service struct {
 	evidenceDone         <-chan struct{}
 	evidenceWake         chan struct{}
 	queuedRetries        queuedRetryFlights
-	background           backgroundWork  // sweeps and stops that write run files; Close waits for them (background_work.go)
+	background           backgroundWork  // sweeps, stops and controls that write run files; Close waits for them (background_work.go)
+	testAfterQualified   func()          // tests only: runs once a stop or cancel has qualified, before any child is asked
 	waiters              rulingWaiters   // workers waiting for a ruling, woken on a run write (worker_hold.go)
 	scanFailing          diag.Transition // the current discovery failure episode
 	cancelRecoverFailing diag.Transition
