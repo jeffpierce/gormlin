@@ -483,4 +483,5 @@ export interface GoalsRequest {
   readonly history?: GoalHistoryReadQuery;
   readonly this_conversation?: boolean;
   readonly exclude_completed?: boolean;
+  readonly unfinished_only?: boolean;
 }

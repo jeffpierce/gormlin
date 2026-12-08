@@ -1,9 +1,9 @@
 package goals
 
 import (
+	"bytes"
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"strings"
 	"testing"
@@ -21,7 +21,8 @@ func TestMoveAttachesTheGoalToTheChosenChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewStore(h, successorTestResolver{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	var logs bytes.Buffer
+	s := NewStore(h, successorTestResolver{}, slog.New(slog.NewTextHandler(&logs, nil)))
 	op := seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: "principal"}
 	create := func(id seam.OpaqueID, chat seam.OpaqueID) seam.GoalReceipt {
 		r, e := s.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: id, Action: seam.GoalCreate,
@@ -54,6 +55,21 @@ func TestMoveAttachesTheGoalToTheChosenChat(t *testing.T) {
 	var typed seam.TypedError
 	if _, err = move(first.GoalID, "y", op); !errors.As(err, &typed) || typed.Code != seam.CodeGoalActiveExists || !strings.Contains(err.Error(), string(second.GoalID)) {
 		t.Fatalf("occupied chat: %v", err)
+	}
+	var moveLines []string
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, `msg="goal moved"`) {
+			moveLines = append(moveLines, line)
+		}
+	}
+	if len(moveLines) != 1 {
+		t.Fatalf("expected one saved move receipt after the accepted and refused moves, got %v", moveLines)
+	}
+	for _, field := range []string{"receipt=true", "receipt_id=" + string(moved.ReceiptID), "goal_id=" + string(first.GoalID),
+		"actor=operator", "from_conversation_id=x", "to_conversation_id=z"} {
+		if !strings.Contains(moveLines[0], field) {
+			t.Errorf("move receipt missing %s: %s", field, moveLines[0])
+		}
 	}
 	agent := seam.GoalCommandContext{Actor: seam.GoalActorPrimaryAgent, PrincipalID: "principal", StandingAgentID: "agent"}
 	if _, err = move(first.GoalID, "w", agent); err == nil || !strings.Contains(err.Error(), "operator's request") {

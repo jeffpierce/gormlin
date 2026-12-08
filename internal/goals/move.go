@@ -13,32 +13,32 @@ import (
 // a move is for putting it on a chat the person picks. The goal keeps its
 // state; the runtime then lets the usual Resume path decide what runs next
 // (goalruntime ApplyGoal). The caller holds s.cross.create and the goal lock.
-func (s *Store) applyMove(ctx context.Context, g *goal, command *seam.GoalCommand, caller seam.GoalCommandContext) error {
+func (s *Store) applyMove(ctx context.Context, g *goal, command *seam.GoalCommand, caller seam.GoalCommandContext) (seam.OpaqueID, error) {
 	if caller.PrincipalID == "" || g.body.PrincipalID != caller.PrincipalID {
-		return refuse(seam.CodeJobMissing, "goals: goal %s does not exist", g.id())
+		return "", refuse(seam.CodeJobMissing, "goals: goal %s does not exist", g.id())
 	}
 	if caller.Actor == seam.GoalActorPrimaryAgent && g.body.StandingAgentID != caller.StandingAgentID {
-		return refuse(seam.CodeJobInvalid, "goals: this goal belongs to another agent; only its own agent or the operator may move it")
+		return "", refuse(seam.CodeJobInvalid, "goals: this goal belongs to another agent; only its own agent or the operator may move it")
 	}
 	if _, _, err := applyState(*command, g.body.State, ""); err != nil {
-		return err
+		return "", err
 	}
 	if s.resolver == nil {
-		return fmt.Errorf("goals: conversation target resolver unavailable")
+		return "", fmt.Errorf("goals: conversation target resolver unavailable")
 	}
 	standing := g.body.StandingAgentID
 	// The chosen chat's live end: a chat that was continued legacy-style lands on its newest successor.
 	resolved, err := s.resolver.ResolveGoalTarget(ctx, g.body.PrincipalID, standing,
 		seam.ConversationCoordinate{ConversationID: command.MoveTo, StandingAgentID: standing})
 	if err != nil {
-		return refuse(seam.CodeConversationMissing, "goals: the goal can move only to an open chat of %s; %s could not be used: %v", standing, command.MoveTo, err)
+		return "", refuse(seam.CodeConversationMissing, "goals: the goal can move only to an open chat of %s; %s could not be used: %v", standing, command.MoveTo, err)
 	}
 	destination := resolved.Current
 	if destination.StandingAgentID != standing {
-		return refuse(seam.CodeJobInvalid, "goals: the goal can move only to a chat of %s", standing)
+		return "", refuse(seam.CodeJobInvalid, "goals: the goal can move only to a chat of %s", standing)
 	}
 	if err = s.refuseOccupiedChat(ctx, g, resolved); err != nil {
-		return err
+		return "", err
 	}
 	from := g.body.Original
 	if current, e := s.resolveTarget(ctx, g.body.PrincipalID, standing, g.body.Original); e == nil {
@@ -54,11 +54,14 @@ func (s *Store) applyMove(ctx context.Context, g *goal, command *seam.GoalComman
 	g.body.Spec.Target.StandingAgentID = standing
 	normalizeSpecTarget(&g.body.Spec, g.body.PrincipalID)
 	command.Reason = fmt.Sprintf("moved from conversation %s to %s", from.ConversationID, destination.ConversationID)
-	s.logEvent("goal moved", "receipt", true, "goal_id", g.id(), "command_id", command.CommandID, "actor", caller.Actor,
-		"from_conversation_id", from.ConversationID, "to_conversation_id", destination.ConversationID,
-		"to_head_id", destination.HeadID, "to_generation", destination.Generation, "state", g.body.State)
-	s.inheritMovedChatModel(ctx, g.id(), command.CommandID, from.ConversationID, destination.ConversationID)
-	return nil
+	return from.ConversationID, nil
+}
+
+func (s *Store) recordSavedMove(ctx context.Context, receipt seam.GoalReceipt, from seam.OpaqueID, to seam.ConversationCoordinate) {
+	s.logEvent("goal moved", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID, "actor", receipt.Actor,
+		"from_conversation_id", from, "to_conversation_id", to.ConversationID,
+		"to_head_id", to.HeadID, "to_generation", to.Generation, "state", receipt.State)
+	s.inheritMovedChatModel(ctx, receipt.GoalID, receipt.CommandID, from, to.ConversationID)
 }
 
 func (g *goal) movedFrom(conversation seam.OpaqueID) bool {
@@ -98,8 +101,8 @@ func (s *Store) refuseOccupiedChat(ctx context.Context, moving *goal, destinatio
 		}
 		if goalChainsOverlap(destination, existing) {
 			return seam.TypedError{Code: seam.CodeGoalActiveExists, Message: fmt.Sprintf(
-				"that chat already has goal %s (%s, objective %q); finish or stop it before moving another goal there",
-				other.id(), other.body.State, other.body.Spec.Objective)}
+				"that chat already has goal %s (%s); finish or stop it before moving another goal there",
+				other.id(), other.body.State)}
 		}
 	}
 	return nil
