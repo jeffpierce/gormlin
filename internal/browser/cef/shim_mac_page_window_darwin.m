@@ -7,6 +7,7 @@
 #include "shim_mac_page_window.h"
 #include "shim_mac_key_route.h"
 #include "shim_mac_mirror.h"
+#include "shim_secure_capture.h"
 
 extern void goCefMacPageReceipt(char* action, int handle, int browser_id,
                                 long window_id, int x, int y, int w, int h,
@@ -83,13 +84,15 @@ void shim_mac_page_window_bind(shim_mac_page_window_t* pw, cef_window_t* window)
       NSWindowCollectionBehaviorFullScreenAuxiliary |
       NSWindowCollectionBehaviorIgnoresCycle];
   [[nw contentView] setWantsLayer:YES];
-  /* A secure page's own window is never shared with screen capture. */
+  /* A secure page's own window asks to be left out of screen capture. macOS
+   * documents NSWindowSharingNone as legacy and not for hiding content, so
+   * the read-back is a request taken, not proof (internal/browser/securecapture). */
   shim_slot_t* page_slot = shim_slot_get(pw->handle);
   if (page_slot && page_slot->context_kind == SHIM_CONTEXT_SECURE) {
     [nw setSharingType:NSWindowSharingNone];
-    shim_mac_page_receipt("secure_capture_excluded", pw->handle, 0, (long)[nw windowNumber],
+    shim_mac_page_receipt("secure_capture_requested", pw->handle, 0, (long)[nw windowNumber],
                           0, 0, 0, 0, [nw sharingType] == NSWindowSharingNone
-                                          ? "sharing_none" : "sharing_type_not_applied");
+                                          ? "sharing_none_requested_not_proven" : "sharing_type_not_applied");
   }
   pw->ns_window = nw;
   shim_lifecycle_window_bind(pw->window_token, (uintptr_t)nw);
@@ -176,6 +179,15 @@ void shim_mac_page_window_order(shim_mac_content_t* r, int want) {
   NSWindow* sw = sv ? [sv window] : nil;
   if (!r->window) return;
   NSWindow* nw = (NSWindow*)r->window;
+  /* Before a secure page is ordered in, its window asks to be left out of
+   * screen capture, the sharing type is read back, and Go decides. On macOS
+   * Go shows it either way and logs what the request came to (requested, not
+   * proven: NSWindowSharingNone is legacy); a no would keep it out. While it
+   * is shown, a read-back that changed is put through the gate again. */
+  r->capture_withheld = want && shim_secure_capture_handle(r->handle) &&
+      (!r->attached || [nw sharingType] != NSWindowSharingNone) &&
+      !shim_mac_secure_capture_gate(nw, r->handle, r->browser_id, SHIM_SECURE_CAPTURE_PAGE_WINDOW);
+  if (r->capture_withheld) want = 0;
   /* The page shows live as a child window by default. Only with the shell
    * mirror opted in (shim_mac_share_one_window) is it mirrored in the shell
    * before it is ordered in and excluded from capture (shim_mac_mirror_darwin.m).

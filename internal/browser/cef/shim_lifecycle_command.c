@@ -15,3 +15,13 @@ int shim_lifecycle_command_fenced(cef_browser_t* browser,int command) {
  }
  return 0;
 }
+/* 1 when command opens DevTools (by the loaded SDK's named IDs). */
+int shim_devtools_command(int command) {
+ static const char* names[]={"IDC_DEV_TOOLS","IDC_DEV_TOOLS_CONSOLE",
+  "IDC_DEV_TOOLS_DEVICES","IDC_DEV_TOOLS_INSPECT","IDC_DEV_TOOLS_TOGGLE"};
+ if(!p_cef_id_for_command_id_name || command<0)return 0;
+ for(unsigned int i=0;i<sizeof(names)/sizeof(names[0]);i++){
+  int id=p_cef_id_for_command_id_name(names[i]);if(id>=0 && id==command)return 1;
+ }
+ return 0;
+}

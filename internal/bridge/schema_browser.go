@@ -17,6 +17,7 @@ func registerBrowserSchemas(table map[Kind]map[string]struct{}) {
 	table[KindCommand][SchemaBrowserControl] = struct{}{}
 	registerBrowserExtensionSchemas(table)
 	table[KindEvent][SchemaStageRect] = struct{}{}
+	table[KindEvent][SchemaBrowserSecureText] = struct{}{}
 	table[KindReply][SchemaWindowControl] = struct{}{}
 	table[KindReply][SchemaShellZoom] = struct{}{}
 	table[KindReply][SchemaBrowserControl] = struct{}{}

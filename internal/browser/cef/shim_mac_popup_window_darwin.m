@@ -4,6 +4,7 @@
 #include "shim_mac_popup_window.h"
 #include "include/capi/views/cef_fill_layout_capi.h"
 #include "shim_mac_page_window.h"
+#include "shim_secure_capture.h"
 
 #define POPUP_WINDOWS_MAX 128
 typedef struct {
@@ -201,10 +202,26 @@ static int popup_native_window_create(shim_lifecycle_browser_t* entry,
     view->base.base.add_ref(&view->base.base); /* add_child_view consumes this ref */
     window->base.add_child_view(&window->base, &view->base);
   }
-  /* The native show gate: a popup or DevTools window of a profile a sign-out
-   * has hidden is never ordered in, before or after its bind, and is closed. */
+  /* The one native show gate, sign-out first: a popup or DevTools window of a
+   * profile a sign-out has hidden is never ordered in, before or after its
+   * bind, and is closed. */
   int show_allowed = shim_profile_show_allowed(entry->profile);
-  if (!popup->destroyed && show_allowed) window->show(window);
+  /* Then capture: a secure tab's popup window asks to be left out of screen
+   * capture and reads it back before it is shown; Go decides. On macOS Go
+   * shows it either way (requested, not proven). On a no it would never be
+   * shown: it closes, and Go tells the operator why. */
+  if (!popup->destroyed && show_allowed && entry->kind == SHIM_CONTEXT_SECURE) {
+    NSView* content = window->get_window_handle ? (NSView*)window->get_window_handle(window) : nil;
+    int opener = entry->handle > 0 ? entry->handle : shim_popup_opener_handle(entry->browser_id);
+    if (!shim_mac_secure_capture_gate(content ? (void*)[content window] : NULL, opener,
+                                      entry->browser_id, SHIM_SECURE_CAPTURE_POPUP_WINDOW)) {
+      popup->closing = 1;
+      popup_close_window(popup);
+      shim_mac_page_receipt("popup_window_withheld", entry->handle, entry->browser_id,
+          0, 0, 0, 0, 0, "secure_capture_exclusion_not_read_back");
+    }
+  }
+  if (!popup->destroyed && show_allowed && !popup->closing) window->show(window);
   if (!popup->destroyed) shim_lifecycle_bind_browser_window(entry);
   if (!popup->destroyed && (entry->retired || !show_allowed)) {
     popup->closing = 1;

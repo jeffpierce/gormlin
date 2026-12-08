@@ -4,6 +4,9 @@
 #include "shim_download.h"
 #include "include/capi/cef_command_handler_capi.h"
 #include "include/cef_command_ids.h"
+#if defined(_WIN32)
+#include "shim_secure_capture.h"
+#endif
 
 /* Chrome's own page-zoom commands on Windows and Linux. Ctrl+mouse wheel over
  * a page reaches Chrome as IDC_ZOOM_PLUS/IDC_ZOOM_MINUS (via
@@ -30,6 +33,11 @@ static int zoom_command_key(int command_id) {
 static int zoom_command(cef_browser_t* browser, int command_id) {
   if(shim_lifecycle_command_fenced(browser,command_id))return 1;
   if (shim_download_gate_save_page(browser, command_id)) return 1;
+#if defined(_WIN32)
+  /* A secure page's DevTools is not opened: its window would be shown before
+   * its capture exclusion could be read back (shim_secure_capture.h). */
+  if (shim_secure_capture_devtools_refused(browser, command_id)) return 1;
+#endif
   int key = zoom_command_key(command_id);
   if (browser == NULL || key == 0) return 0;
   int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));

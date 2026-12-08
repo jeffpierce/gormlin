@@ -14,11 +14,19 @@ enum {
   SHIM_EV_POPUP_REQUESTED = 40,
   SHIM_EV_POPUP_OPENED = 41,    /* str = target origin+path; aux = browser id | url source<<24 */
   SHIM_EV_POPUP_CLOSED = 42,
-  SHIM_EV_POPUP_REFUSED = 43,   /* str = target URL, aux = tracked popup count at the cap */
+  SHIM_EV_POPUP_REFUSED = 43,   /* str = target URL, aux = tracked popup count at the cap,
+                                 * -(win32 error)-1 when its window failed, or
+                                 * SHIM_POPUP_REFUSED_CAPTURE_WITHHELD */
   SHIM_EV_POPUP_ABORTED = 44,   /* aux = popup_id */
   SHIM_EV_POPUP_ADDRESS = 45,   /* str = popup URL */
   SHIM_EV_POPUP_TITLE = 46      /* str = popup title */
 };
+/* A Secure popup whose window could not be kept out of screen capture was
+ * retired unshown. INT_MIN: no Win32 error is 0x7fffffff. */
+#define SHIM_POPUP_REFUSED_CAPTURE_WITHHELD (-0x7fffffff - 1)
+/* The frame error that becomes it on the refusal: -(0x7fffffff)-1. */
+#define SHIM_POPUP_FRAME_CAPTURE_WITHHELD 0x7fffffffu
+
 
 /* Answers one deferred page permission request. decision: 1 accept, 2 deny,
  * 3 dismiss. mode is what Chromium keeps afterwards: 1 default, 2 allow

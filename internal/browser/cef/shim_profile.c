@@ -172,7 +172,7 @@ int shim_profile_retire(uint64_t epoch,uint64_t generation,uint64_t attempt,int 
  for(shim_lifecycle_browser_t* e=shim_lifecycle_browsers;e;e=e->next){
   if(e->profile!=generation || e->retired)continue;
   if(!forced && e->declined && (e->close_attempt==attempt || e->join_attempt==attempt)){p->declined=1;p->retiring=0;return 4;}
-  pending=1;if(e->created)shim_lifecycle_close(e->token,attempt,forced?2:0);
+  pending=1;if(e->created)shim_lifecycle_close(e->token,attempt,forced?SHIM_LIFECYCLE_CLOSE_SIGN_OUT:0);
  }
  if(pending || shim_lifecycle_profile_windows(generation))return 0;
  extern void shim_page_permission_profile_retiring(uint64_t,uint64_t);

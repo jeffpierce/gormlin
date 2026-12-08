@@ -10,10 +10,23 @@ int shim_lifecycle_close(uint64_t key,uint64_t attempt,int cleanup) {
  if(!e || e->retired)return 0;
  if(!e->created || !e->browser)return -1;
  if(!attempt)attempt=(UINT64_C(1)<<63)|++native_attempt;
- int forced=cleanup==2;
- /* A close already asked is not asked twice: a forced retirement answers its
-  * pending leave prompt Leave (shim_jsdialog_leave_profile) and CEF finishes it. */
- if(e->closing){if(forced)e->forced_close=1;e->join_attempt=attempt;return 1;}
+ int forced=cleanup==SHIM_LIFECYCLE_CLOSE_SIGN_OUT;
+ if(e->closing){
+  /* A close already asked is not asked twice: a sign-out's forced retirement
+   * answers its pending leave prompt Leave (shim_jsdialog_leave_profile) and
+   * CEF finishes it. */
+  if(forced)e->forced_close=1;
+  /* A close that must not ask (a page hidden for lost capture protection, a
+   * window never shown) supersedes an ordinary close still waiting on the
+   * page's Leave/Stay: force it now, once. */
+  int must_force=cleanup==SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST ||
+                 (cleanup==SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN && !e->presented);
+  if(must_force && !e->forced && e->browser){
+   cef_browser_host_t* host_now=e->browser->get_host(e->browser);
+   if(host_now){e->forced=1;host_now->close_browser(host_now,1);host_now->base.release(&host_now->base);}
+  }
+  e->join_attempt=attempt;return 1;
+ }
  if(!forced && e->declined && e->close_attempt==attempt)return -2;
  if(e->is_shell && !shim_lifecycle_shell_permitted)return -3;
  cef_browser_t* browser=e->browser;browser->base.add_ref(&browser->base);
@@ -31,9 +44,14 @@ int shim_lifecycle_close(uint64_t key,uint64_t attempt,int cleanup) {
   /* Creation failure is not proof that an ordinary native window was never
    * visible. Only explicitly windowless internal families bypass beforeunload. */
   int force=forced || e->kind==SHIM_CONTEXT_FETCH || e->kind==SHIM_CONTEXT_AGENT;
+  /* A window that was never shown has no page the operator saw, so nothing
+   * to ask about leaving: SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN skips beforeunload. */
+  if(cleanup==SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN && !e->presented)force=1;
+  if(cleanup==SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST)force=1;
+  e->forced=force;
   host->close_browser(host,force);
  }
- if(rc<=0 && !e->retired && !e->declined)e->closing=0;
+ if(rc<=0 && !e->retired && !e->declined){e->closing=0;e->forced=0;}
  host->base.release(&host->base);browser->base.release(&browser->base);
  return rc>0?1:-4;
 }

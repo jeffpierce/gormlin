@@ -50,6 +50,7 @@ func (b *browserWiring) populateChromeLocked(result *bridge.BrowserControlResult
 	result.Find = b.chrome.findCopy()
 	result.PagePermissions, result.Popups, result.PagePermissionRules = b.pageAccessLocked()
 	result.JSDialogs = b.jsDialogsLocked()
+	result.SecureTextSeq = b.secure.captureText.Posted(secureTextShown(result.JSDialogs))
 }
 
 func downloadDisplayName(d cef.DownloadInfo) string {

@@ -46,7 +46,7 @@ func (c *normalComposition) bridgeDeps(ctx context.Context) error {
 		ImageNotPresented: func(ctx context.Context, coordinate seam.AttachmentCoordinate, note, digest, cause string) (string, error) {
 			return c.normal.authority.QueueImagePresentationNotice(ctx, coordinate, note, digest, cause)
 		},
-		Lanes: w.lanes, Log: w.log, StageRect: c.normal.browser.StageRect,
+		Lanes: w.lanes, Log: w.log, StageRect: c.normal.browser.StageRect, SecureTextRendered: c.normal.browser.SecureTextRendered,
 		WindowControl: windowControlHandler(w.sh), BrowserControl: c.normal.browser.BrowserControl, ClipboardResult: w.acceptShellClipboardResult,
 		ShellZoom: c.normal.browser.ShellZoom, ShellFocusObservation: shellFocusObservation(w.sh), ShellPointerDown: c.normal.browser.ShellPointerDown,
 		ShellFocusDebugEnabled: shellFocusDebugEnabled(d.configAuthority),

@@ -47,8 +47,16 @@ uint64_t shim_lifecycle_creation_key(int handle);
 void shim_lifecycle_capture_creation_begin(void);
 uint64_t shim_lifecycle_capture_creation_end(int* handle);
 void shim_lifecycle_collect(void);
-/* internal_cleanup: 0 asks a page tab (its beforeunload may decline), 1 closes an internal
- * browser, 2 is a sign-out's forced close (shim_profile_retire forced): no page may decline. */
+/* internal_cleanup: 0 asks a page tab (its beforeunload may decline); 1 closes
+ * an internal browser; SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN forces the close of a
+ * window never shown; SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST forces it for one
+ * whose page was hidden; SHIM_LIFECYCLE_CLOSE_SIGN_OUT is a sign-out's forced
+ * close (shim_profile_retire forced): no page may decline. */
+#define SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN 2
+/* A Secure window that lost capture protection: its page is already hidden,
+ * so no leave-page prompt can be shown; forced. */
+#define SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST 3
+#define SHIM_LIFECYCLE_CLOSE_SIGN_OUT 4
 int shim_lifecycle_close(uint64_t key, uint64_t attempt, int internal_cleanup);
 int shim_lifecycle_drain(uint64_t attempt);
 int shim_shutdown_checked(uint64_t epoch,uint64_t attempt);
