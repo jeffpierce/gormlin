@@ -117,6 +117,13 @@ func (r *KindRegistration) TryClose() error {
 	if r == nil || r.service == nil {
 		return nil
 	}
+	select {
+	case <-r.done:
+		// Done closes only once the registration is closed, and closed is
+		// final: no other caller holding r.mu can make it busy again.
+		return nil
+	default:
+	}
 	r.closingIntent.Store(true)
 	if !r.mu.TryLock() {
 		return ErrKindRegistrationBusy

@@ -60,3 +60,23 @@ func TestOwnedKindClosedRegistrationIgnoresServiceLock(t *testing.T) {
 		t.Fatalf("closed registration reported %v while the service lock was held elsewhere", err)
 	}
 }
+
+// Once Done has closed, every caller hears "closed", even while another
+// caller of TryClose holds the registration's own lock.
+func TestOwnedKindClosedRegistrationIgnoresAConcurrentCloser(t *testing.T) {
+	_, _, _, reg := kindFenceFixture(t)
+	if err := reg.TryClose(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-reg.Done():
+	default:
+		t.Fatal("Done is not closed after a successful close")
+	}
+	reg.mu.Lock() // another caller of TryClose, mid-call
+	err := reg.TryClose()
+	reg.mu.Unlock()
+	if err != nil {
+		t.Fatalf("closed registration reported %v while a concurrent closer held its lock", err)
+	}
+}
