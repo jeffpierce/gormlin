@@ -31,6 +31,9 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 		return nil, err
 	}
 	copyRequest := request.Clone(request.Context())
+	if isSingleApprovedSend(copyRequest.Context()) {
+		copyRequest.GetBody = nil
+	}
 	copyRequest.Header = request.Header.Clone()
 	for name, values := range resolveHeaders(t.config) {
 		for _, value := range values {

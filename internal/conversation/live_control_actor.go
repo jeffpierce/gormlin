@@ -34,6 +34,7 @@ func readAcceptedDispatch(_ context.Context, operationID seam.OpaqueID) (seam.Ac
 		return seam.Accepted{}, seam.AcceptedOrigin{}, admissionProtocol("live_control_operation_missing", "The accepted live-control operation is unavailable.")
 	}
 	accepted, origin := intent.Accepted, intent.Origin
+	accepted.OperatorGrant = accepted.OperatorGrant.Clone()
 	if accepted.SchemaVersion != seam.SchemaAccepted || accepted.State != seam.AcceptanceAccepted ||
 		accepted.ReceiptID == "" || accepted.MessageID == "" || origin.ConversationID != accepted.ConversationID {
 		return accepted, origin, admissionProtocol("live_control_acceptance", "The recorded live-control acceptance is inconsistent.")

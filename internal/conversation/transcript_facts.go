@@ -28,6 +28,10 @@ type ConversationRoot struct {
 	// AdmissionCoverageVersion 1 means this conversation was created by a
 	// writer that durably records every accepted dispatch before its effect.
 	AdmissionCoverageVersion int `json:"admission_coverage_version,omitempty"`
+	// Grant coverage identifies writers that marked delegation at initial publication.
+	OperatorGrantCoverage int                         `json:"operator_grant_coverage,omitempty"`
+	ChildAuthority        *conversationChildAuthority `json:"child_operator_authority,omitempty"`
+	RolloverPredecessor   seam.OpaqueID               `json:"grant_rollover_predecessor,omitempty"`
 }
 
 // ConversationMeta is the title and lineage of a conversation.

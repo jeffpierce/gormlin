@@ -57,6 +57,17 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 	if tool == "" {
 		return seam.MCPCallResult{}, refusedCall("tool_name_missing", seam.PhaseValidation), errors.New("MCP tool name is required")
 	}
+	// Freeze exactly the bytes the reviewed adapter inspected, before asking.
+	arguments = append(json.RawMessage(nil), arguments...)
+	reviewed, err := m.prepareReviewedSend(ctx, s, name, tool, arguments)
+	if err != nil {
+		return seam.MCPCallResult{}, refusedCall("reviewed_send_unresolved", seam.PhaseValidation), err
+	}
+	if reviewed != nil {
+		if err := reviewed.approve(ctx); err != nil {
+			return seam.MCPCallResult{}, refusedCall("exact_send_not_approved", seam.PhaseValidation), err
+		}
+	}
 	callCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	// The session's end stops the call too, marked as such: when the SDK fails
@@ -78,10 +89,28 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 	defer stopSend()
 	s.requests.announceForCall(tracked)
 	stopStage := unit.Stage("send")
-	outcome := s.callWithInputRounds(callCtx, sendCtx, tracked, tool, arguments)
+	var outcome roundsOutcome
+	if reviewed == nil {
+		outcome = s.callWithInputRounds(callCtx, sendCtx, tracked, tool, arguments)
+	} else {
+		if err := reviewed.check(callCtx); err != nil {
+			stopStage()
+			return seam.MCPCallResult{}, refusedCall("reviewed_send_changed", seam.PhaseValidation), err
+		}
+		if err := tools.CheckExecutionOperatorGrant(callCtx); err != nil {
+			stopStage()
+			return seam.MCPCallResult{}, refusedCall("operator_grant_revoked", seam.PhaseValidation), err
+		}
+		// This route cannot continue an input round, so cancellation can
+		// stop the SDK request immediately rather than via the detached context.
+		outcome = s.sendApprovedOnce(callCtx, tracked, tool, reviewed.args)
+	}
 	stopStage()
 	unit.Count("input_rounds", int64(outcome.rounds))
 	result, end, err := m.settleCall(callCtx, s, tracked, name, tool, outcome)
+	if reviewed != nil && err != nil && end.effect != seam.EffectNone {
+		end.cause.Retryability = seam.RetryNever
+	}
 	if err != nil && outcome.answered > 0 {
 		// The server answered an earlier round of this call, so whatever ended
 		// a later one cannot show that nothing ran.

@@ -182,6 +182,11 @@ func (t *Tool) runPrepared(ctx context.Context, p Params, prepared Prepared) (Re
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
+	if check := operatorGrantBeforeLaunch(ctx); check != nil {
+		if err := check(execCtx); err != nil {
+			return Result{}, err
+		}
+	}
 	slog.DebugContext(ctx, "exec.run start",
 		slog.String("module", "tools.exec"),
 		slog.String("runtime", prepared.Runtime), slog.String("cwd", prepared.CWD),

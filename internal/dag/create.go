@@ -140,6 +140,11 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 			taskBindings[spec.Key] = taskBinding
 		}
 	}
+	stage = "operator_grant"
+	grant, err := s.freezeRunOperatorGrant(ctx, cmd, parent, runWorkspace, snap)
+	if err != nil {
+		return out, err
+	}
 	stage = "build_run"
 	runID := seam.NewOpaqueID()
 	if marker != nil {
@@ -151,7 +156,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 	}
 	definitionJSON, _ := json.Marshal(cmd.Definition)
 	run := &runDoc{RunID: runID, Principal: string(cmd.Endpoint.PrincipalID), Endpoint: cmd.Endpoint,
-		AttachmentID: string(attachment.AttachmentID), AttachmentRevision: int64(attachment.Revision), Parent: parent,
+		AttachmentID: string(attachment.AttachmentID), AttachmentRevision: int64(attachment.Revision), Parent: parent, OperatorGrant: grant,
 		ParentBinding: dagSelection{Binding: binding, RouteModel: cloneDAGRouteModel(cmd.ParentRouteModel)}, DefinitionDigest: rawDigest(definitionJSON),
 		Definition: definitionJSON, Title: cmd.Definition.Title, State: "pending", Revision: 1, CreatedAt: now(), Workspace: runWorkspace}
 	if marker != nil {

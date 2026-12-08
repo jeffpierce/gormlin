@@ -20,6 +20,7 @@ type runDoc struct {
 	AttachmentID       string                             `json:"attachment_id,omitempty"`
 	AttachmentRevision int64                              `json:"attachment_revision,omitempty"`
 	Parent             seam.ConversationCoordinate        `json:"parent"`
+	OperatorGrant      *seam.OperatorGrantSnapshot        `json:"operator_grant,omitempty"`
 	ParentBinding      dagSelection                       `json:"parent_binding"`
 	DefinitionDigest   string                             `json:"definition_digest"`
 	Definition         json.RawMessage                    `json:"definition"`

@@ -43,9 +43,11 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 		ImageObjects: w.objects, MediaObjects: w.objects,
 		StandingAgents: d.configAuthority, RoutePools: withRouteCosts(c.pools, c.d.usage, c.valuator),
 		GoalExecutions: c.normal.goals, GoalContinuations: c.normal.goals, GoalUsage: c.normal.goals, Goals: c.normal.goals,
-		OnGoalTerminal:     goalTerminalObserver(w.ctx, w.store, c.normal.goals, d.configAuthority.Read),
-		ReadSkillCatalog:   skillCatalogReader(d.configAuthority),
-		ReadConfigRevision: messageConfigRevisionReader(d.configAuthority),
+		OnGoalTerminal:       goalTerminalObserver(w.ctx, w.store, c.normal.goals, d.configAuthority.Read),
+		ReadSkillCatalog:     skillCatalogReader(d.configAuthority),
+		ReadConfigRevision:   messageConfigRevisionReader(d.configAuthority),
+		CaptureOperatorGrant: captureOperatorGrantFor(w.registry),
+		CheckOperatorGrant:   checkOperatorGrantFor(d.configAuthority, w.store, d.workspaceRoot),
 		ReadAdmissionConfig: func(ctx context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
 			snapshot, err := d.configAuthority.Read(ctx)
 			if err != nil {

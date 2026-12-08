@@ -40,7 +40,7 @@ func (r *Registry) authorizeNestedAction(ctx context.Context, outer ToolCall, ex
 			return enter(waitCtx, id, false)
 		}
 	}
-	if refused := r.admitPermission(ctx, call, execution, origin, family, action, args, resource); refused != nil {
+	if refused := r.admitPermission(ctx, call, execution, origin, family, action, args, resource, nil); refused != nil {
 		return fmt.Errorf("%s", refused.Content)
 	}
 	return nil
