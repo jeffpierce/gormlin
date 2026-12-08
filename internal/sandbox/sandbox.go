@@ -8,6 +8,7 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,6 +24,8 @@ import (
 // on every launch so an Admin edit applies to the next child.
 type Confiner struct {
 	Security func() seam.SecurityConfig
+	// ReadProjectBoundary resolves host permissions and protected locations for exec.
+	ReadProjectBoundary func(context.Context, string, seam.OpaqueID) (*seam.ProjectReadBoundary, error)
 	// DataRoot is hidden from confined children, not Full host launches.
 	DataRoot string
 	// DenyRead lists further roots hidden from confined children (browser profile).
@@ -40,6 +43,7 @@ type Policy struct {
 	Image     string
 	Full      bool
 	Workspace string
+	Project   *seam.ProjectReadBoundary
 }
 
 // Request is one launch to confine. ExtraEnv entries (NAME=value) are added to
@@ -61,6 +65,7 @@ type Confined struct {
 	Temp        string
 	Confinement seam.ChildConfinement
 	Release     func()
+	OnStarted   func(context.Context, int)
 }
 
 // ErrNoMechanism means this platform has no working confinement; the child is
@@ -102,6 +107,12 @@ func (c *Confiner) Confine(p Policy, r Request) (Confined, error) {
 		log = slog.Default()
 	}
 	confined, launch, w, err := c.confine(p, r)
+	if p.Project != nil {
+		if err == nil {
+			confined.OnStarted = launch.projectStartReceipt(log, p, w.mechanism, r.Executable)
+		}
+		return confined, err
+	}
 	if err != nil {
 		log.Warn("sandbox child refused", "module", "sandbox", "receipt", true, "agent", p.AgentID,
 			"tier", tierName(p.Full), "mode", string(p.Mode), "executable", filepath.Base(r.Executable), "cause", err.Error(), "effect", "child not started")
@@ -125,6 +136,9 @@ func (c *Confiner) confine(p Policy, r Request) (Confined, launchSpec, wrapped, 
 	default:
 		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: agent %q has unknown sandbox mode %q", p.AgentID, p.Mode)
 	}
+	if p.Full && p.Project != nil {
+		return Confined{}, launchSpec{}, wrapped{}, errors.New("sandbox: a Project boundary requires confined access")
+	}
 	// Full access is unconfined (project lead, 2026-11-10: nothing is blocked under full
 	// access). The child runs as the operator would run it: no OS sandbox, no
 	// hidden data root or credential store, the whole environment. Cost: the
@@ -141,10 +155,16 @@ func (c *Confiner) confine(p Policy, r Request) (Confined, launchSpec, wrapped, 
 	if err != nil {
 		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: workspace: %w", err)
 	}
-	launch := launchSpec{full: p.Full, workspace: workspace, masked: c.maskedRoots()}
+	launch := launchSpec{workspace: workspace}
+	if p.Project == nil {
+		launch.masked = c.maskedRoots()
+	}
 	if !p.Full {
 		if launch.cache, err = c.cacheFolder(); err != nil {
 			return Confined{}, launchSpec{}, wrapped{}, err
+		}
+		if p.Project != nil && launch.cache != filepath.Clean(c.CacheRoot) {
+			return Confined{}, launchSpec{}, wrapped{}, errors.New("sandbox: Project tool cache must not resolve outside its configured path")
 		}
 	}
 	scratch, err := procspawn.WorkerTempRoot()
@@ -160,7 +180,12 @@ func (c *Confiner) confine(p Policy, r Request) (Confined, launchSpec, wrapped, 
 		release()
 		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: temp folder: %w", err)
 	}
-	if err := launch.outsideMasked(); err != nil {
+	if p.Project != nil {
+		launch.project, err = c.projectLaunch(launch, p.Project)
+	} else {
+		err = launch.outsideMasked()
+	}
+	if err != nil {
 		release()
 		return Confined{}, launchSpec{}, wrapped{}, err
 	}
@@ -204,6 +229,7 @@ type launchSpec struct {
 	temp      string
 	cache     string
 	masked    []string
+	project   *projectLaunch
 }
 
 func (l launchSpec) writeRoots() []string {

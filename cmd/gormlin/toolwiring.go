@@ -42,7 +42,7 @@ const artifactsVirtualHost = "gormlin-artifacts"
 // maps. Runtime observations: one workspace-root line (the receipt shape
 // internal/workspace/root.go documents), one line per exec runtime resolved
 // or unresolved (runtimes.go logRuntime), and one artifact-store line.
-func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string, jobs seam.CommandJobs, jobFiles toolsjobs.FileLifecycle, authority *config.Authority, log *slog.Logger) (*tools.Registry, string, workspace.Root, error) {
+func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string, jobs seam.CommandJobs, jobFiles toolsjobs.FileLifecycle, authority *config.Authority, log *slog.Logger, readProjectBoundary func(context.Context, string, seam.OpaqueID) (*seam.ProjectReadBoundary, error)) (*tools.Registry, string, workspace.Root, error) {
 	// Workspace root: the tools.workspace override wins; otherwise the git
 	// toplevel enclosing the LAUNCH directory; otherwise the launch dir
 	// itself (workspace.Resolve). The launch dir is the process working
@@ -124,6 +124,7 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 	tools.RegisterClock(reg)
 	resultMapper := mcpresult.Mapper{Objects: objects.Store{Root: filepath.Join(cfg.DataRoot, "objects")}}
 	confiner := newSandboxConfiner(authority, cfg, log)
+	confiner.ReadProjectBoundary = readProjectBoundary
 	execHandler := toolsexec.HandlerWithJobs(policy, table, nil, confiner, jobs, resultMapper)
 	if authority != nil {
 		execHandler = toolsexec.HandlerWithRuntimeResolver(policy, runtimeCache.resolve, nil, confiner, execContainerMode(authority, confiner, log), jobs, resultMapper)

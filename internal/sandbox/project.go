@@ -1,0 +1,150 @@
+package sandbox
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type projectMount struct {
+	path string
+	real string
+}
+
+// projectLaunch holds host-authorized roots. The runtime list is independent
+// of command arguments and cannot grant the directory of a requested executable.
+type projectLaunch struct {
+	readOnly []projectMount
+	denied   []seam.ProjectDeniedPath
+}
+
+func (c *Confiner) projectLaunch(l launchSpec, boundary *seam.ProjectReadBoundary) (*projectLaunch, error) {
+	if boundary.Root != l.workspace || boundary.Root == string(filepath.Separator) {
+		return nil, errors.New("Project read boundary does not match a bounded workspace")
+	}
+	p := &projectLaunch{denied: slices.Clone(boundary.Denied)}
+	for _, path := range credentialStores() {
+		p.denied = append(p.denied, seam.ProjectDeniedPath{Path: path, Class: "os_credential_store"})
+	}
+	for _, path := range append([]string{c.DataRoot}, c.DenyRead...) {
+		if path != "" {
+			p.denied = append(p.denied, seam.ProjectDeniedPath{Path: path, Class: "gormlin_data"})
+		}
+	}
+	seenDenied := make(map[string]bool)
+	for _, deny := range p.denied {
+		if !filepath.IsAbs(deny.Path) {
+			return nil, fmt.Errorf("protected %s location is not absolute", deny.Class)
+		}
+		real, err := filepath.EvalSymlinks(deny.Path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("resolve protected %s location: %w", deny.Class, err)
+		}
+		if real != "" && real != deny.Path && !seenDenied[real] {
+			p.denied = append(p.denied, seam.ProjectDeniedPath{Path: real, Class: deny.Class})
+			seenDenied[real] = true
+		}
+		for _, root := range l.writeRoots() {
+			if within(deny.Path, root) || real != "" && within(real, root) {
+				return nil, fmt.Errorf("write root overlaps a protected %s location", deny.Class)
+			}
+		}
+	}
+	for _, path := range boundary.Added {
+		real, err := filepath.EvalSymlinks(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || real != path || !filepath.IsAbs(real) || real == string(filepath.Separator) {
+			return nil, errors.New("added Project folder changed or is not a bounded canonical path")
+		}
+		p.readOnly = append(p.readOnly, projectMount{path: real, real: real})
+	}
+	p.readOnly = append(p.readOnly, projectRuntimeMounts()...)
+	return p, nil
+}
+
+// Find Go on the host PATH and grant only SDK components. The inferred
+// installation parent can be a directory that also holds unrelated files.
+func projectGoMounts() []projectMount {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		return nil
+	}
+	goBin, err = filepath.EvalSymlinks(goBin)
+	if err != nil || !filepath.IsAbs(goBin) || filepath.Base(goBin) != "go" || filepath.Base(filepath.Dir(goBin)) != "bin" {
+		return nil
+	}
+	root := filepath.Dir(filepath.Dir(goBin))
+	if root == string(filepath.Separator) {
+		return nil
+	}
+	for _, component := range []string{"pkg/tool", "src/runtime"} {
+		path := filepath.Join(root, component)
+		if real, err := filepath.EvalSymlinks(path); err != nil || !within(root, real) {
+			return nil
+		}
+	}
+	var mounts []projectMount
+	for _, component := range []string{"bin/go", "bin/gofmt", "pkg/tool", "pkg/include", "src", "lib", "VERSION", "go.env"} {
+		path := filepath.Join(root, component)
+		if real, err := filepath.EvalSymlinks(path); err == nil && within(root, real) {
+			mounts = append(mounts, projectMount{path: path, real: real})
+		}
+	}
+	return mounts
+}
+
+func runtimeMounts(paths []string) []projectMount {
+	var mounts []projectMount
+	for _, path := range paths {
+		if path == "" {
+			continue
+		}
+		if real, err := filepath.EvalSymlinks(path); err == nil && real != string(filepath.Separator) {
+			mounts = append(mounts, projectMount{path: path, real: real})
+		}
+	}
+	return mounts
+}
+
+// Probe with the complete policy and a fixed system executable so an unusable
+// wrapper or policy is reported before any job can start.
+func projectSandboxProbe(executable, workspace string, args []string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, executable, args...)
+	cmd.Dir, cmd.Env = workspace, []string{}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s preflight: %v: %s", ErrNoMechanism, filepath.Base(executable), err, out)
+	}
+	return nil
+}
+
+func (l launchSpec) projectStartReceipt(log *slog.Logger, p Policy, mechanism, executable string) func(context.Context, int) {
+	roots := l.writeRoots()
+	for _, mount := range l.project.readOnly {
+		roots = append(roots, mount.real)
+	}
+	slices.Sort(roots)
+	roots = slices.Compact(roots)
+	var denied []string
+	for _, path := range l.project.denied {
+		denied = append(denied, path.Class)
+	}
+	slices.Sort(denied)
+	denied = slices.Compact(denied)
+	return func(ctx context.Context, pid int) {
+		log.InfoContext(ctx, "sandbox Project command launched", "module", "sandbox", "receipt", true,
+			"agent", p.AgentID, "pid", pid, "mechanism", mechanism, "executable", filepath.Base(executable),
+			"read_roots", roots, "write_roots", l.writeRoots(), "denied_classes", denied)
+	}
+}
