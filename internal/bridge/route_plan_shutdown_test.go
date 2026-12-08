@@ -61,7 +61,9 @@ func TestPlanRouteCancellationDistinguishesCloseFromFailure(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var logs strings.Builder
+			// WaitOrdinary returns once the job is counted done; the lane
+			// worker logs job.settled after that, so the sink is shared.
+			var logs syncBuffer
 			log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 			lanes := NewLanes(log)
 			defer func() { _ = lanes.Close(context.Background()) }()
@@ -86,6 +88,9 @@ func TestPlanRouteCancellationDistinguishesCloseFromFailure(t *testing.T) {
 				close(facts.release)
 			}
 			if err := lanes.WaitOrdinary(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if err := lanes.Close(context.Background()); err != nil {
 				t.Fatal(err)
 			}
 
