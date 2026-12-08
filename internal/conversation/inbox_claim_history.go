@@ -20,6 +20,10 @@ func (s *Store) strictInboxClaimHistory(ctx context.Context, id seam.OpaqueID, f
 	if err != nil {
 		return nil, err
 	}
+	indexed, _, indexErr := readDeliveryIndex(ctx, files, string(id), "inbox_claim_history", transcriptIndexStrict, indexedClaimHistory(factName))
+	if !deliveryIndexUnwired(indexErr) {
+		return indexed, indexErr
+	}
 	defer files.lockConv(string(id), "inbox_claim_history")()
 	path, transcriptID, err := files.path(string(id))
 	if err != nil {
@@ -63,4 +67,70 @@ func claimHistoryState(files *TranscriptFiles, id, path, transcriptID string) (*
 	}
 	state, err := readTranscriptFile(path, id, transcriptID, true)
 	return state, "strict_reread", err
+}
+
+func indexedClaimHistory(factName string) func(*deliveryIndexRead) ([]json.RawMessage, error) {
+	return func(r *deliveryIndexRead) ([]json.RawMessage, error) {
+		var out []json.RawMessage
+		err := r.iterate(transcriptIndexQuery{Posting: transcriptIndexByFact, Key: factName}, func(loc transcriptIndexLocator) (bool, error) {
+			line, err := r.readLine(loc)
+			if err != nil {
+				return false, err
+			}
+			if line.Kind != factKinds || line.Fact != factName {
+				return false, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+			}
+			out = append(out, line.Value)
+			return true, nil
+		})
+		return out, err
+	}
+}
+func indexedRestoreItem(r *deliveryIndexRead, conversation string, metadata inboxIndexItem, q inboxQueueLine, root inboxIndexRoot, archived bool, uncertain error) (restoredInboxItem, error) {
+	item := *q.Item
+	item.ConversationID, item.Send = seam.OpaqueID(conversation), q.Send
+	if item.Send != nil {
+		item.Send.ExpectedCredentialReference = q.Credential
+	}
+	item.State, item.Cause = seam.InboxStateFailed, inboxDeliveryUnknown
+	out := restoredInboxItem{item: item, replay: q.Replay}
+	var possible, claim inboxIndexRef
+	for i := len(metadata.Refs) - 1; i >= 0; i-- {
+		ref := metadata.Refs[i]
+		switch {
+		case ref.Kind == "claim" && claim.Entry == "":
+			claim = ref
+		case (isIndexedMessage(ref) || ref.Kind == "admission") && possible.Entry == "":
+			possible = ref
+		}
+	}
+	switch {
+	case archived:
+		out.item.Cause = "conversation_archived"
+	case metadata.Review != "":
+		out.item.Cause = metadata.Review
+	case q.Replay != nil && (!root.Rooted || !root.HasHead):
+		out.item.Cause = "conversation_missing"
+	case possible.Entry != "":
+		out.item.OperationID, out.item.Boundary, out.item.Sequence = possible.Operation, possible.Boundary, possible.Sequence
+	default:
+		if claim.Entry != "" {
+			aborted := false
+			if q.Replay != nil {
+				ref, err := readInboxPage[inboxIndexRef](r, inboxIndexKey("abort", claim.Claim))
+				if err != nil {
+					return out, err
+				}
+				aborted = ref.Entry != ""
+			}
+			if !aborted {
+				out.item.OperationID, out.item.Boundary, out.item.Sequence = claim.Operation, claim.Boundary, claim.Sequence
+				return out, nil
+			}
+		}
+		if q.Replay != nil && q.Replay.Kind != "" && q.ItemID == item.ItemID && q.Send != nil && uncertain == nil {
+			out.item.State, out.item.Cause = seam.InboxStatePending, ""
+		}
+	}
+	return out, nil
 }

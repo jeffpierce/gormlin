@@ -11,11 +11,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// UnclaimedInboxItems reads every transcript whose summary names a queued
-// message with no settlement and returns its restart disposition. Each item belongs to the
-// conversation holding its file; one conversation's items keep the order of
-// their writer's arrival order within a process, and transcript order between
-// processes. scanned counts the transcripts known.
+// UnclaimedInboxItems returns the restart disposition of queued messages.
+// Uses writer arrival order within a process and transcript order across processes.
 func (f *TranscriptFiles) UnclaimedInboxItems(ctx context.Context) (out []seam.InboxItem, scanned, failed int, err error) {
 	rows, scanned, failed, err := f.scanInboxRestore(ctx, false)
 	for _, row := range rows {
@@ -73,6 +70,10 @@ const inboxDeliveryUnknown = "host_interrupted_delivery_unknown"
 func (f *TranscriptFiles) readInboxRestore(ctx context.Context, conversationID string, archived bool) ([]restoredInboxItem, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	indexed, _, indexErr := readDeliveryIndex(ctx, f, conversationID, "inbox_unclaimed", transcriptIndexTolerant, indexedInboxRestore(conversationID, archived))
+	if !deliveryIndexUnwired(indexErr) {
+		return indexed.items, errors.Join(indexErr, indexed.uncertain)
 	}
 	defer f.lockConv(conversationID, "inbox_unclaimed")()
 	state, path, transcriptID, err := f.state(conversationID)
@@ -160,8 +161,6 @@ func (f *TranscriptFiles) readInboxRestore(ctx context.Context, conversationID s
 			}
 		}
 	}
-	// Verify the actual file has no torn tail before treating absence of a
-	// claim as evidence. Normal transcript reads can ignore a torn final line.
 	for _, q := range queued {
 		if q.Replay != nil && !gone[q.ItemID] && !archived && claimErr == nil {
 			_, claimErr = readTranscriptFile(path, conversationID, transcriptID, true)
@@ -223,4 +222,79 @@ func inboxRestoreArrival(q inboxQueueLine, epochs map[seam.OpaqueID]int, line in
 		epochs[q.Replay.Epoch] = epoch
 	}
 	return inboxArrival{epoch: epoch, sequence: q.Item.ArrivalSequence}
+}
+
+type indexedInboxRestoration struct {
+	items     []restoredInboxItem
+	uncertain error
+}
+
+func indexedInboxRestore(id string, archived bool) func(*deliveryIndexRead) (indexedInboxRestoration, error) {
+	return func(r *deliveryIndexRead) (indexedInboxRestoration, error) {
+		var out indexedInboxRestoration
+		root, err := readInboxPage[inboxIndexRoot](r, "")
+		if err != nil {
+			return out, err
+		}
+		if err := errors.Join(inboxRefusal(root.Queue), inboxRefusal(root.Admission), inboxRefusal(root.Committed)); err != nil {
+			return out, err
+		}
+		waiting, err := readInboxPage[map[seam.OpaqueID]int](r, "waiting")
+		if err != nil {
+			return out, err
+		}
+		out.uncertain = inboxRefusal(root.Claim)
+		type selected struct {
+			id       seam.OpaqueID
+			metadata inboxIndexItem
+			queue    inboxQueueLine
+		}
+		rows := make([]selected, 0, len(waiting))
+		for id := range waiting {
+			meta, err := readInboxPage[inboxIndexItem](r, inboxIndexKey("item", id))
+			if err != nil {
+				return out, err
+			}
+			r.receipt.SelectedEntries += len(meta.Refs)
+			if meta.Settled || meta.Latest == "" {
+				return out, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+			}
+			line, err := r.line(meta.Latest, 0)
+			if err != nil {
+				return out, err
+			}
+			q, err := decodeIndexedQueue(line)
+			if err != nil {
+				return out, err
+			}
+			if q.Item == nil || q.ItemID != id {
+				return out, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+			}
+			if q.Replay != nil && !archived && out.uncertain == nil {
+				out.uncertain = requireDeliveryCut(r.pin.Metadata())
+			}
+			rows = append(rows, selected{id, meta, q})
+		}
+		sort.Slice(rows, func(i, j int) bool {
+			l, r := rows[i], rows[j]
+			if l.metadata.Arrival.Ordinal != r.metadata.Arrival.Ordinal {
+				return l.metadata.Arrival.Ordinal < r.metadata.Arrival.Ordinal
+			}
+			if l.metadata.Arrival.Sequence != r.metadata.Arrival.Sequence {
+				return l.metadata.Arrival.Sequence < r.metadata.Arrival.Sequence
+			}
+			return waiting[l.id] < waiting[r.id]
+		})
+		for _, row := range rows {
+			item, err := indexedRestoreItem(r, id, row.metadata, row.queue, root, archived, out.uncertain)
+			if err != nil {
+				return out, err
+			}
+			out.items = append(out.items, item)
+		}
+		if out.uncertain != nil {
+			r.receipt.Outcome, r.receipt.Cause = "uncertain", inboxIndexCause(out.uncertain)
+		}
+		return out, nil
+	}
 }
