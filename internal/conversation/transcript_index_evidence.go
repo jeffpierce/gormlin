@@ -28,8 +28,8 @@ const (
 	evidenceBadWork             = "work-admission-conflict"
 )
 
-func evidenceGoalToken(token seam.OpaqueID) string   { return "goal-start:" + string(token) }
-func evidenceWorkOrigin(origin seam.OpaqueID) string { return "work-origin:" + string(origin) }
+func evidenceGoalToken(token seam.OpaqueID) string  { return "goal-start:" + string(token) }
+func evidenceWorkOrigin(workOriginID string) string { return "work-origin:" + workOriginID }
 
 // transcriptEvidenceForLine feeds the evidence and shared command
 // postings. The writer appends the ordinal to every named posting, even when
@@ -50,7 +50,7 @@ func transcriptEvidenceForLine(line transcriptFileLine) transcriptEvidenceSelect
 			out.Keys = append(out.Keys, evidenceUnknownOrigin)
 		}
 		if line.Origin != nil && line.Origin.Work != nil && line.Origin.Work.WorkOriginID != "" {
-			out.Keys = append(out.Keys, evidenceWorkOrigin(line.Origin.Work.WorkOriginID))
+			out.Keys = append(out.Keys, evidenceWorkOrigin(string(line.Origin.Work.WorkOriginID)))
 		}
 		if line.WorkReplay != nil {
 			work := line.WorkReplay
@@ -73,6 +73,10 @@ func transcriptEvidenceForLine(line transcriptFileLine) transcriptEvidenceSelect
 			out.Keys = append(out.Keys, evidenceBadCommand)
 		} else {
 			out.Command = string(command)
+		}
+		var decision workReplayDecision
+		if json.Unmarshal(line.Value, &decision) == nil && validateWorkReplayDecision(line.ConversationID, decision) == nil {
+			out.Keys = append(out.Keys, evidenceWorkOrigin(string(decision.Decision.WorkOriginID)))
 		}
 	}
 	return out
