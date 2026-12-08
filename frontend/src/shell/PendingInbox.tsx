@@ -5,7 +5,7 @@ import type { PendingInboxChip } from './useConversationInbox';
 import type { InboxRemoval } from './inboxRemove';
 import { typedErrorOf } from './transcriptModel';
 import { reviewFeedbackText } from './reviewFeedbackInput';
-import { inboxDeliveryUncertain, queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord } from './pendingInboxLine';
+import { inboxDeliveryUncertain, queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord, stateWordShown } from './pendingInboxLine';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import './PendingInbox.css';
@@ -91,6 +91,7 @@ function PendingInboxStatusView({ chip, control, subject, state }: PendingInboxS
     catch (failure) { setError(typedErrorOf(failure)?.message || (failure instanceof Error ? failure.message : 'The pending message could not be changed.')); }
     finally { setBusy(false); }
   };
+  if (!actionable(chip) && !editing && !chip.error && !stateWordShown(chip.item)) return null; // taken for a turn: sent, no word
   if (!actionable(chip) && !editing) return <span className="pendingInbox__status" role="status" aria-label={subject ? `${word}, ${subject}` : undefined}>{glyph}{word}</span>;
   return <details className="pendingInbox__actions" open={actionsOpen}>
     <summary className="target-size" aria-label={subject ? `${word}, ${subject}, options` : undefined} onClick={(event) => { event.preventDefault(); setActionsOpen((value) => !value); }}><span className="pendingInbox__state">{glyph}{word}</span></summary>
