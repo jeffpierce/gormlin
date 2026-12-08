@@ -78,6 +78,9 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	if err != nil {
 		return it.ToolResult{}, err
 	}
+	if path, err = boundedReadPath(ctx, "read", path); err != nil {
+		return it.ToolResult{}, err
+	}
 	slog.Default().DebugContext(ctx, "fs read starting", "module", fsModule, "action", "read", "path", path)
 	info, err := os.Stat(path)
 	if err != nil {

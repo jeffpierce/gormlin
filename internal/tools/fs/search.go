@@ -79,6 +79,12 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	parent := ctx
 	ctx, cancel := context.WithTimeout(parent, searchDeadline)
 	defer cancel()
+	if _, err := boundedReadPath(parent, "search", dir); err != nil {
+		return tools.ToolResult{}, err
+	}
+	boundary := tools.ReadBoundaryFrom(parent)
+	var linksOutside int
+	var firstOutside tools.ReadVerdict
 	ignorer := newIgnoreState(dir)
 	slog.DebugContext(ctx, "fs.search starting", "module", fsModule, "pattern", pattern, "directory", dir, "glob", glob,
 		"include_ignored", includeIgnored, "deadline", searchDeadline, "max_files", searchMaxFiles, "max_bytes", searchMaxBytes)
@@ -126,6 +132,19 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 		if bytesRead >= searchMaxBytes {
 			omissions.Stopped = "bytes_budget"
 			return filepath.SkipAll
+		}
+		if boundary != nil && entry.Type() != 0 {
+			// A link (or junction) in the folder is read only if it leads
+			// somewhere the boundary allows.
+			if verdict := boundary.Check(filePath); !verdict.Allowed {
+				if linksOutside == 0 {
+					firstOutside = verdict
+				}
+				linksOutside++
+				slog.DebugContext(parent, "fs.search skipped a link outside the read boundary", append([]any{"module", fsModule, "path", filePath}, verdict.Attrs()...)...)
+				omissions.Skipped("denied", filePath)
+				return nil
+			}
 		}
 		info, statErr := os.Stat(filePath)
 		if statErr != nil {
@@ -176,9 +195,20 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 			omissions.Stopped = "cancelled"
 		}
 	}
+	if linksOutside > 0 {
+		slog.InfoContext(parent, "fs.search skipped links outside the read boundary", append([]any{"module", fsModule,
+			"directory", dir, "links_skipped", linksOutside}, firstOutside.Attrs()...)...)
+	}
 	result := map[string]interface{}{"pattern": pattern, "count": len(matches), "matches": matches}
 	omissions.Report(result)
 	if notice := ignoredNotice(&omissions, true, len(matches)); notice != "" {
+		result["notice"] = notice
+	}
+	if linksOutside > 0 {
+		notice := fmt.Sprintf("%d link(s) lead outside the project folder and the folders the operator added, or into a credential location; project mode did not read them (counted as denied).", linksOutside)
+		if previous, ok := result["notice"].(string); ok && previous != "" {
+			notice = previous + " " + notice
+		}
 		result["notice"] = notice
 	}
 	if omissions.Stopped != "" {

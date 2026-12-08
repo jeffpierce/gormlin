@@ -72,6 +72,9 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 		}
 	}
 
+	if _, err := boundedReadPath(ctx, "list", walkRoot); err != nil {
+		return tools.ToolResult{}, err
+	}
 	slog.DebugContext(ctx, "fs.list starting", "module", fsModule, "pattern", pattern, "directory", dir, "root", walkRoot)
 	var omissions Omissions
 	ignorer := newIgnoreState(walkRoot)
