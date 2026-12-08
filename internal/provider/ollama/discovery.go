@@ -21,9 +21,9 @@ type modelRecord = ollamatags.Model
 // anything is sent with a sentence naming the local connection.
 const RelayLocalModelNote = "ollama: local_model_unavailable_on_cloud_relay"
 
-func (a *Adapter) list(ctx context.Context, c seam.CredentialHandle) ([]modelRecord, string, error) {
+func (a *Adapter) list(ctx context.Context, c seam.CredentialHandle, discovery bool) ([]modelRecord, string, error) {
 	var raw json.RawMessage
-	requestID, err := a.metadata(ctx, http.MethodGet, "/api/tags", nil, c, &raw)
+	requestID, err := a.metadataRead(ctx, http.MethodGet, "/api/tags", nil, c, &raw, discovery && (a.local || a.relay))
 	if err != nil {
 		return nil, "", err
 	}
@@ -42,7 +42,7 @@ func (a *Adapter) list(ctx context.Context, c seam.CredentialHandle) ([]modelRec
 
 // Discovery observes the daemon inventory and qualifies each model for this route.
 func (a *Adapter) DiscoverModels(ctx context.Context, c seam.CredentialHandle) (seam.ProviderModelList, error) {
-	models, requestID, err := a.list(ctx, c)
+	models, requestID, err := a.list(ctx, c, true)
 	if err != nil {
 		return seam.ProviderModelList{}, err
 	}

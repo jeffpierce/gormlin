@@ -28,7 +28,8 @@ type read struct {
 	gate    *routeGate
 	// trace ties this call's attempts together when the caller's ctx carries
 	// no unit to inherit one from.
-	trace seam.OpaqueID
+	trace                   seam.OpaqueID
+	failureReportedByCaller bool
 	// last is the latest attempt's unit, for the reference a failed Do
 	// returns (failure_ref.go).
 	last *diag.Unit
@@ -42,7 +43,8 @@ type read struct {
 // A GET is read-only, so an attempt's effect is observed (an answer arrived)
 // or none (nothing came back); it is never unknown.
 func (r *read) attempt(n int) (response *http.Response, retry bool, err error) {
-	ctx, unit := diag.StartUnit(r.ctx, nil, diag.UnitSpec{Kind: UnitKindAttempt, Module: module, TraceID: r.trace})
+	ctx, unit := diag.StartUnit(r.ctx, nil, diag.UnitSpec{Kind: UnitKindAttempt, Module: module, TraceID: r.trace,
+		FailureReportedByCaller: r.failureReportedByCaller})
 	r.last = unit
 	held := false
 	defer func() {

@@ -3,6 +3,7 @@ package modeldiscovery
 import (
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -28,8 +29,11 @@ type routeFinishMark struct {
 // generation and credential. A new cause or a changed route or credential is a
 // new failure and is warned about at once.
 func (k routeFinishMark) sameFailure(o RouteObservation) bool {
-	return k.outcome != Success && k.outcome == o.Outcome && k.cause == o.Cause &&
-		k.routeGeneration == o.Route.RouteGeneration && k.credentialReference == o.Route.CredentialReference &&
+	return k.outcome != Success && k.outcome == o.Outcome && k.cause == o.Cause && k.sameIdentity(o)
+}
+
+func (k routeFinishMark) sameIdentity(o RouteObservation) bool {
+	return k.routeGeneration == o.Route.RouteGeneration && k.credentialReference == o.Route.CredentialReference &&
 		k.credentialGeneration == o.CredentialGeneration
 }
 
@@ -55,13 +59,16 @@ func (m *memory) decideRouteFinish(o RouteObservation, now time.Time) routeFinis
 	prior, known := m.routeFinish[o.Route.RouteInstanceID]
 	next := routeFinishMark{outcome: o.Outcome, cause: o.Cause, routeGeneration: o.Route.RouteGeneration,
 		credentialReference: o.Route.CredentialReference, credentialGeneration: o.CredentialGeneration}
+	loopbackOllama := o.Route.RouteTypeID == providerconfig.RouteTypeOllamaLocalProxy ||
+		o.Route.RouteTypeID == providerconfig.RouteTypeOllamaSubscriptionLocalRelay
 	d := routeFinishDecision{prior: prior, known: known}
 	switch {
-	case o.Outcome == Success && known && prior.outcome != Success:
+	case o.Outcome == Success && known && prior.outcome != Success && (!loopbackOllama || prior.sameIdentity(o)):
 		d.decision, d.receipt = "listing_recovered", true
 	case o.Outcome == Success:
 		d.decision = "listing_observed"
-	case known && prior.sameFailure(o) && now.Sub(prior.warnedAt) < routeFailureRewarn:
+	case known && loopbackOllama && prior.sameIdentity(o) && prior.outcome != Success,
+		known && prior.sameFailure(o) && now.Sub(prior.warnedAt) < routeFailureRewarn:
 		d.decision = "listing_failure_repeated"
 		next.warnedAt, next.repeats = prior.warnedAt, prior.repeats+1
 		d.repeats = next.repeats
@@ -99,7 +106,10 @@ func (a *Authority) logRouteFinished(o RouteObservation, notChat int, finished t
 		a.log.Warn("route model discovery failed", append(attrs,
 			"effect", "this route's model list was not refreshed; its choices stay stale or absent until a listing succeeds")...)
 	case d.receipt:
-		a.log.Info("route model discovery recovered", append(attrs, "receipt", true)...)
+		a.log.Info("route model discovery recovered", append(attrs, "receipt", true, "effect", "this route's model list is current again")...)
+	case o.Outcome != Success && (o.Route.RouteTypeID == providerconfig.RouteTypeOllamaLocalProxy ||
+		o.Route.RouteTypeID == providerconfig.RouteTypeOllamaSubscriptionLocalRelay):
+		a.log.Debug("route model discovery failed again", attrs...)
 	case o.Outcome != Success:
 		a.log.Info("route model discovery failed again", attrs...)
 	default:
