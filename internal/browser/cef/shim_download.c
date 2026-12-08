@@ -12,15 +12,75 @@
  * and shim_download_cancel is only called through Host.Do, which runs there
  * too, so the cancel table needs no lock.
  *
- * Downloads are off in secure tabs (and their popups): can_download refuses
- * before any request is made, and the later hooks refuse or cancel anything
- * that arrives another way, so no byte of it reaches disk or the view. */
+ * Secure and Private downloads never receive a save destination. Both the
+ * initial request hook and the attachment/target callbacks check the mode:
+ * not every attachment is preceded by CanDownload. */
 #include "shim_internal.h"
 #include "shim_download.h"
 #include "shim_secure.h"
 
-static void secure_refused(int handle, int stage, cef_download_item_t* item,
-                           const cef_string_t* url) {
+extern void goCefDownloadRefused(int handle, int stage, int refusal);
+
+int shim_download_boundary(cef_browser_t* browser, int* handle) {
+  int id, actual_kind = 0;
+  *handle = 0;
+  if (browser == NULL || browser->get_identifier == NULL)
+    return SHIM_DOWNLOAD_CONTEXT_UNKNOWN;
+  id = browser->get_identifier(browser);
+  int owned = shim_table_find_by_browser_id(id);
+  shim_lifecycle_browser_t* entry = shim_lifecycle_find_browser(browser);
+  if (owned == 0 && entry != NULL && entry->opener_id > 0)
+    owned = shim_table_find_by_browser_id(entry->opener_id);
+  if (owned == 0) owned = shim_popup_opener_handle(id);
+  shim_slot_t* slot = owned != 0 ? shim_slot_get(owned) : NULL;
+  *handle = owned;
+  /* The actual request context also covers attachments that arrive before a
+   * pending popup or Chrome extension window has a lifecycle entry or slot. */
+  cef_browser_host_t* host = browser->get_host != NULL ? browser->get_host(browser) : NULL;
+  cef_request_context_t* actual = host != NULL && host->get_request_context != NULL
+      ? host->get_request_context(host) : NULL;
+  if (host != NULL) host->base.release(&host->base);
+  if (actual != NULL) {
+    static const int kinds[] = {SHIM_CONTEXT_PRIVATE, SHIM_CONTEXT_SECURE,
+                                SHIM_CONTEXT_CONTENT, SHIM_CONTEXT_SHELL};
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+      cef_request_context_t* expected = shim_context_for_kind(kinds[i]);
+      if (expected == NULL) continue;
+      if (actual->is_same != NULL) {
+        expected->base.base.add_ref(&expected->base.base);
+        if (actual->is_same(actual, expected)) {
+          actual_kind = kinds[i];
+          break;
+        }
+      }
+      if (actual->is_sharing_with != NULL) {
+        expected->base.base.add_ref(&expected->base.base);
+        if (actual->is_sharing_with(actual, expected)) {
+          actual_kind = kinds[i];
+          break;
+        }
+      }
+    }
+    /* An otherwise unowned off-the-record browser (e.g. native incognito
+     * before adoption) cannot be given a desktop Downloads destination. */
+    if (actual_kind == 0 && actual->get_cache_path != NULL) {
+      cef_string_userfree_t path = actual->get_cache_path(actual);
+      if (path == NULL || path->length == 0) actual_kind = SHIM_CONTEXT_PRIVATE;
+      if (path != NULL) p_cef_string_userfree_utf16_free(path);
+    }
+    actual->base.base.release(&actual->base.base);
+  }
+  return shim_download_policy(slot != NULL ? slot->context_kind : 0,
+                              entry != NULL ? entry->kind : 0, actual_kind);
+}
+
+void shim_download_report_refusal(int refusal, int handle, int stage,
+                                  cef_download_item_t* item, const cef_string_t* url) {
+  if (refusal != SHIM_DOWNLOAD_SECURE) {
+    /* No URL, filename, or path ever crosses Go for a Private refusal. */
+    goCefDownloadRefused(handle, stage, refusal);
+    return;
+  }
   cef_string_userfree_t own = NULL;
   if (url == NULL && item != NULL && item->get_url != NULL) url = own = item->get_url(item);
   goCefSecureDownloadRefused(handle, stage, url != NULL ? (unsigned short*)url->str : NULL,
@@ -60,6 +120,8 @@ static void cancel_forget(unsigned int id) {
     if (g_cancel[i].callback != NULL && g_cancel[i].id == id) cancel_release(i);
 }
 
+static void authorized_forget(unsigned int id);
+
 /* Releases the callbacks remembered for browser_id, or every remembered
  * callback when browser_id is 0 (shutdown, before cef_shutdown: the only
  * caller). A tab close does not sweep: its download keeps running and stays
@@ -69,6 +131,7 @@ static void cancel_forget(unsigned int id) {
 int shim_download_release_callbacks(int browser_id) {
   int released = 0;
   if (browser_id < 0) return 0;
+  if (browser_id == 0) authorized_forget(0);
   for (int i = 0; i < SHIM_DOWNLOAD_CANCEL_SLOTS; i++) {
     if (g_cancel[i].callback == NULL) continue;
     if (browser_id != 0 && g_cancel[i].browser_id != browser_id) continue;
@@ -96,9 +159,41 @@ static void refused_remember(unsigned int id) {
   g_refused_next = (g_refused_next + 1) % SHIM_DOWNLOAD_REFUSED_SLOTS;
 }
 
-static void refused_forget(unsigned int id) {
-  for (int i = 0; i < SHIM_DOWNLOAD_REFUSED_SLOTS; i++)
-    if (g_refused[i] == id) g_refused[i] = 0;
+/* Detached updates can have no usable browser after a normal tab closes.
+ * Remember only IDs whose before-download call proved the public context;
+ * a missing browser on the first callback is never authorization. */
+typedef struct authorized_download {
+  unsigned int id;
+  struct authorized_download* next;
+} authorized_download_t;
+static authorized_download_t* g_authorized;
+
+static int authorized_contains(unsigned int id) {
+  for (authorized_download_t* e = g_authorized; e != NULL; e = e->next)
+    if (e->id == id) return 1;
+  return 0;
+}
+
+static int authorized_remember(unsigned int id) {
+  if (id == 0 || authorized_contains(id)) return 1;
+  authorized_download_t* e = calloc(1, sizeof(*e));
+  if (e == NULL) return 0;
+  e->id = id;
+  e->next = g_authorized;
+  g_authorized = e;
+  return 1;
+}
+
+static void authorized_forget(unsigned int id) {
+  authorized_download_t** at = &g_authorized;
+  while (*at != NULL) {
+    authorized_download_t* e = *at;
+    if (e->id == id || id == 0) {
+      *at = e->next;
+      free(e);
+      if (id != 0) return;
+    } else at = &e->next;
+  }
 }
 
 /* Keeps the newest callback for an in-progress download. Returns 0 when all
@@ -180,31 +275,39 @@ static int CEF_CALLBACK can_download(cef_download_handler_t* self,
                                      cef_browser_t* browser,
                                      const cef_string_t* url,
                                      const cef_string_t* method) {
-  int secure = shim_secure_browser(browser);
+  int handle, refusal = shim_download_boundary(browser, &handle);
   /* Each download callback owns the references CEF hands it (download_handler
    * cpptoc) and releases them once; here the check above was the last use. */
   if (browser != NULL) browser->base.release(&browser->base);
   (void)self;
   (void)method;
   /* CEF invokes this hook for a user-initiated download action. */
-  if (secure != 0) {
-    secure_refused(secure, 1, NULL, url);
+  if (refusal != SHIM_DOWNLOAD_ALLOWED) {
+    shim_download_report_refusal(refusal, handle, SHIM_DOWNLOAD_CAN, NULL, url);
     return 0;
   }
   return 1;
 }
 
 static int before_download(cef_browser_t* browser, cef_download_item_t* item,
-    const cef_string_t* suggested_name, cef_before_download_callback_t* callback) {
-  int secure = shim_secure_browser(browser);
-  if (secure != 0) { /* never continued: CEF cancels the target it cannot name */
-    secure_refused(secure, 2, item, NULL);
+    const cef_string_t* suggested_name, cef_before_download_callback_t* callback,
+    int gate_only) {
+  unsigned int id = item != NULL && item->get_id != NULL ? item->get_id(item) : 0;
+  if (refused_contains(id)) return 1;
+  int owner, refusal = shim_download_boundary(browser, &owner);
+  if (refusal != SHIM_DOWNLOAD_ALLOWED) {
+    shim_download_report_refusal(refusal, owner, SHIM_DOWNLOAD_BEFORE, item, NULL);
+    refused_remember(id);
+    return 1; /* Never continue or fall through to Chromium's save UI. */
+  }
+  if (!authorized_remember(id)) {
+    shim_download_report_refusal(SHIM_DOWNLOAD_CONTEXT_UNTRACKED, owner, SHIM_DOWNLOAD_BEFORE, NULL, NULL);
+    refused_remember(id);
     return 1;
   }
-  if (callback == NULL || callback->cont == NULL) return 0;
+  if (gate_only || callback == NULL || callback->cont == NULL) return 0;
   int handle = browser != NULL && browser->get_identifier != NULL
       ? shim_table_find_by_browser_id(browser->get_identifier(browser)) : 0;
-  unsigned int id = item != NULL && item->get_id != NULL ? item->get_id(item) : 0;
   int n = -1;
   if (handle != 0 && id != 0) {
     unsigned short target[SHIM_DOWNLOAD_PATH_CAP];
@@ -220,6 +323,7 @@ static int before_download(cef_browser_t* browser, cef_download_item_t* item,
       return 1;
     }
     if (n == 0) {
+      if (id != 0) authorized_forget(id);
       refused_remember(id);
       return 1; /* never continued; on_download_updated cancels it */
     }
@@ -243,7 +347,17 @@ static int CEF_CALLBACK on_before_download(
     cef_download_item_t* item, const cef_string_t* suggested_name,
     cef_before_download_callback_t* callback) {
   (void)self;
-  int handled = before_download(browser, item, suggested_name, callback);
+  int handled = before_download(browser, item, suggested_name, callback, 0);
+  release_download_args(browser, item, callback != NULL ? &callback->base : NULL);
+  return handled;
+}
+
+static int CEF_CALLBACK gate_before_download(
+    cef_download_handler_t* self, cef_browser_t* browser,
+    cef_download_item_t* item, const cef_string_t* suggested_name,
+    cef_before_download_callback_t* callback) {
+  (void)self;
+  int handled = before_download(browser, item, suggested_name, callback, 1);
   release_download_args(browser, item, callback != NULL ? &callback->base : NULL);
   return handled;
 }
@@ -251,22 +365,28 @@ static int CEF_CALLBACK on_before_download(
 /* cancel_remember keeps its own reference to callback (add_ref), so the one
  * CEF handed this call is released here like the others. */
 static void download_updated(cef_browser_t* browser,
-    cef_download_item_t* item, cef_download_item_callback_t* callback) {
+    cef_download_item_t* item, cef_download_item_callback_t* callback,
+    int gate_only) {
   if (item == NULL || item->is_valid == NULL || !item->is_valid(item)) return;
-  int secure = shim_secure_browser(browser);
-  if (secure != 0) {
-    if (item->is_canceled != NULL && item->is_canceled(item)) return;
-    if (callback != NULL && callback->cancel != NULL) callback->cancel(callback);
-    secure_refused(secure, 3, item, NULL);
-    return;
-  }
   unsigned int id = item->get_id != NULL ? item->get_id(item) : 0;
-  if (refused_contains(id)) {
-    /* Go refused a save location and already reported the failure. */
-    if (item->is_canceled != NULL && item->is_canceled(item)) refused_forget(id);
-    else if (callback != NULL && callback->cancel != NULL) callback->cancel(callback);
+  int handle, refusal = shim_download_boundary(browser, &handle);
+  int terminal = (item->is_canceled != NULL && item->is_canceled(item)) ||
+      (item->is_complete != NULL && item->is_complete(item)) ||
+      (item->is_interrupted != NULL && item->is_interrupted(item));
+  if (browser == NULL && refusal == SHIM_DOWNLOAD_CONTEXT_UNKNOWN && authorized_contains(id))
+    refusal = SHIM_DOWNLOAD_ALLOWED;
+  if (refusal != SHIM_DOWNLOAD_ALLOWED || refused_contains(id)) {
+    if (!refused_contains(id)) {
+      shim_download_report_refusal(refusal, handle, SHIM_DOWNLOAD_UPDATE, item, NULL);
+      refused_remember(id);
+    }
+    if (!terminal && callback != NULL && callback->cancel != NULL) callback->cancel(callback);
+    if (id != 0) authorized_forget(id);
+    cancel_forget(id);
     return;
   }
+  if (terminal && id != 0) authorized_forget(id);
+  if (gate_only) return;
   int state = SHIM_DOWNLOAD_IN_PROGRESS;
   if (item->is_complete != NULL && item->is_complete(item))
     state = SHIM_DOWNLOAD_COMPLETE;
@@ -288,7 +408,7 @@ static void CEF_CALLBACK on_download_updated(
     cef_download_handler_t* self, cef_browser_t* browser,
     cef_download_item_t* item, cef_download_item_callback_t* callback) {
   (void)self;
-  download_updated(browser, item, callback);
+  download_updated(browser, item, callback, 0);
   release_download_args(browser, item, callback != NULL ? &callback->base : NULL);
 }
 
@@ -297,4 +417,19 @@ void shim_download_install(cef_download_handler_t* handler) {
   handler->can_download = can_download;
   handler->on_before_download = on_before_download;
   handler->on_download_updated = on_download_updated;
+}
+
+static void CEF_CALLBACK gate_download_updated(
+    cef_download_handler_t* self, cef_browser_t* browser,
+    cef_download_item_t* item, cef_download_item_callback_t* callback) {
+  (void)self;
+  download_updated(browser, item, callback, 1);
+  release_download_args(browser, item, callback != NULL ? &callback->base : NULL);
+}
+
+void shim_download_install_gate(cef_download_handler_t* handler) {
+  if (handler == NULL) return;
+  handler->can_download = can_download;
+  handler->on_before_download = gate_before_download;
+  handler->on_download_updated = gate_download_updated;
 }

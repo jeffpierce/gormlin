@@ -3,6 +3,7 @@
 #include "shim_context_menu_filter.h"
 #include "shim_context_menu_search.h"
 #include "shim_internal.h"
+#include "shim_download_policy.h"
 #include "include/cef_command_ids.h"
 
 #include <stdio.h>
@@ -253,7 +254,7 @@ void shim_context_menu_add_gormlin_items(cef_context_menu_params_t* params,
   if (has_image) {
     add_recorded_item(model, GORM_MENU_COPY_IMAGE,
                       SHIM_UTF16_LITERAL("Copy image"), policy);
-    if (context_kind != SHIM_CONTEXT_SECURE) /* downloads are off in secure tabs */
+    if (shim_download_policy(0, 0, context_kind) == SHIM_DOWNLOAD_ALLOWED)
       add_recorded_item(model, GORM_MENU_SAVE_IMAGE,
                         SHIM_UTF16_LITERAL("Save image as\u2026"), policy);
     if (shim_kind_is_page(context_kind))
