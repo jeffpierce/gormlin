@@ -17,15 +17,17 @@ import (
 
 // Homes is one data root's stores. Each is safe for concurrent use.
 type Homes struct {
-	lifecycleOnce sync.Once
-	lifecycle     *conversationlifecycle.Gate
-	closeMu       sync.Mutex
-	closeAttempt  *closeAttempt
-	closeHeld     atomic.Bool
-	Files         *filestore.Store   // any other plain file under the root
-	Settings      *settingsfile.File // settings.json, gormlin.json over it
-	Jobs          *jobfiles.Store    // jobs/<kind>/<id>.json and its sidecars (jobfiles/layout.go)
-	Usage         *usagelog.Log      // usage/<YYYY-MM>.jsonl
+	lifecycleOnce  sync.Once
+	lifecycle      *conversationlifecycle.Gate
+	closeMu        sync.Mutex
+	closeAttempt   *closeAttempt
+	closeHeld      atomic.Bool
+	backgroundOnce sync.Once
+	bg             *background
+	Files          *filestore.Store   // any other plain file under the root
+	Settings       *settingsfile.File // settings.json, gormlin.json over it
+	Jobs           *jobfiles.Store    // jobs/<kind>/<id>.json and its sidecars (jobfiles/layout.go)
+	Usage          *usagelog.Log      // usage/<YYYY-MM>.jsonl
 }
 
 // ConversationLifecycle orders local participants using this Homes instance.
@@ -56,10 +58,15 @@ func Open(root string, log *slog.Logger) (*Homes, error) {
 	}, nil
 }
 
-// Close detaches the Jobs wrapper after its owners and notifications drain.
-// Unresolved explicit authority holds remain retained for reconciliation.
+// Close stops the background work (Go) and waits for it, then detaches the
+// Jobs wrapper after its owners and notifications drain. Unresolved explicit
+// authority holds remain retained for reconciliation.
 func (h *Homes) Close() error {
-	if h == nil || h.Jobs == nil {
+	if h == nil {
+		return nil
+	}
+	h.stopBackground()
+	if h.Jobs == nil {
 		return nil
 	}
 	return h.Jobs.Close()

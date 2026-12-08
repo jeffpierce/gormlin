@@ -65,7 +65,10 @@ func (s *Store) persistChildResultLater(obs seam.ChildResultObservation) {
 }
 
 // recordLater runs write until it succeeds, at most one loop per (what, id).
-// Every failed attempt is a WARN with its cause; giving up is an ERROR.
+// Every failed attempt is a WARN with its cause; giving up is an ERROR. The
+// loop is background work of the homes it writes to: when they close, it makes
+// one last attempt at once and ends, and the close waits for it, so no write
+// holds the jobs store open or lands after it closed.
 func (s *Store) recordLater(what string, id, origin seam.OpaqueID, write func(context.Context) (bool, error)) {
 	if s == nil || s.homes == nil || s.homes.Jobs == nil {
 		return
@@ -74,11 +77,16 @@ func (s *Store) recordLater(what string, id, origin seam.OpaqueID, write func(co
 	if _, running := childResultPersisting.LoadOrStore(key, struct{}{}); running {
 		return
 	}
-	go func() {
+	abandon := func(cause error, effect string) {
+		s.log.Error("conversation.child."+what+"_record_abandoned", "module", "conversation", "result_id", safeLogID(id),
+			"child_origin_id", safeLogID(origin), "cause", cause.Error(), "effect", effect)
+	}
+	delays := childResultPersistDelays
+	started := s.homes.Go(func(stop <-chan struct{}) {
 		defer childResultPersisting.Delete(key)
 		var last error
-		for attempt, delay := range childResultPersistDelays {
-			time.Sleep(delay)
+		for attempt, delay := range delays {
+			closing := !waitOrStop(delay, stop)
 			written, err := write(context.Background())
 			if err == nil {
 				s.log.Info("conversation.child."+what+"_recorded", "module", "conversation", "result_id", safeLogID(id),
@@ -87,13 +95,41 @@ func (s *Store) recordLater(what string, id, origin seam.OpaqueID, write func(co
 				return
 			}
 			last = err
+			if closing {
+				abandon(err, "the data root closed before the write succeeded; the child job file does not hold it, so it is lost when this process ends")
+				return
+			}
 			s.log.Warn("conversation.child."+what+"_record_retry", "module", "conversation", "result_id", safeLogID(id),
 				"child_origin_id", safeLogID(origin), "attempt", attempt+1, "cause", err.Error())
 		}
-		s.log.Error("conversation.child."+what+"_record_abandoned", "module", "conversation", "result_id", safeLogID(id),
-			"child_origin_id", safeLogID(origin), "cause", last.Error(),
-			"effect", "it is in memory and in use; the child job file does not hold it, so it is lost if the app restarts before another write of this job")
-	}()
+		abandon(last, "it is in memory and in use; the child job file does not hold it, so it is lost if the app restarts before another write of this job")
+	})
+	if !started {
+		childResultPersisting.Delete(key)
+		abandon(errDataRootClosing, "no retry runs once the data root is closing; the child job file does not hold it, so it is lost when this process ends")
+	}
+}
+
+var errDataRootClosing = errors.New("the data root is closing")
+
+// waitOrStop waits d, or until stop closes; it reports whether d passed.
+func waitOrStop(d time.Duration, stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return false
+	default:
+	}
+	if d <= 0 {
+		return true
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-stop:
+		return false
+	}
 }
 
 // keepChildResultRetained is the foreground form for a caller that is about to
