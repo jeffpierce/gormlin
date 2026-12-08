@@ -108,8 +108,11 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 	stopStage()
 	unit.Count("input_rounds", int64(outcome.rounds))
 	result, end, err := m.settleCall(callCtx, s, tracked, name, tool, outcome)
-	if reviewed != nil && err != nil && end.effect != seam.EffectNone {
-		end.cause.Retryability = seam.RetryNever
+	if reviewed != nil {
+		if err != nil && end.effect != seam.EffectNone {
+			end.cause.Retryability = seam.RetryNever
+		}
+		m.rememberReviewedSend(reviewed, end, err)
 	}
 	if err != nil && outcome.answered > 0 {
 		// The server answered an earlier round of this call, so whatever ended
