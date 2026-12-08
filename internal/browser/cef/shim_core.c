@@ -282,6 +282,7 @@ int shim_set_bounds(int handle, int x, int y, int w, int h,
 }
 
 void shim_show(int handle, int show) {
+  if (show && !shim_page_profile_show_allowed(handle)) show = 0;
   /* A secure tab is shown only once the top-level window is excluded from
    * screen capture and read back as excluded; otherwise it stays hidden and
    * Go shows the operator why (shim_secure_capture_windows.c). What Go asked

@@ -144,8 +144,9 @@ func (g *Gate) Observe(o Observation) Decision {
 			args = append(args, "cause", d.Cause, "effect", "secure_content_shown_capture_protection_not_requested")
 		} else {
 			msg = "browser.secure.capture_withheld"
-			if o.Surface == SurfacePopupWindow || !g.withheld[hk] {
-				if o.Surface != SurfacePopupWindow {
+			transient := o.Surface == SurfacePopupWindow || o.Surface == SurfaceDevTools
+			if transient || !g.withheld[hk] {
+				if !transient {
 					g.withheld[hk] = true
 				}
 				change = &Change{Surface: o.Surface, Handle: o.Handle, BrowserID: o.BrowserID,
@@ -213,4 +214,5 @@ func (g *Gate) Forget(handle int) {
 	delete(g.withheld, surfaceKey{surface: SurfacePageWindow, handle: handle})
 	delete(g.paged, surfaceKey{surface: SurfacePageWindow, handle: handle})
 	delete(g.paged, surfaceKey{surface: SurfacePopupWindow, handle: handle})
+	delete(g.paged, surfaceKey{surface: SurfaceDevTools, handle: handle})
 }

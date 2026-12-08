@@ -121,6 +121,9 @@ void shim_lifecycle_before_close(cef_browser_t* browser) {
 #endif
  // An opener closing is not CEF's OnBeforePopupAborted witness. Keep its
  // admitted child reservations and window owners until their own callbacks.
+ if(!shim_profile_show_allowed(e->profile))
+  shim_secure_surface_receipt(e->secure_devtools?"devtools_window":(e->handle>0?"page_window":"popup_window"),
+                              "secure_signed_out","browser_closed",e->profile,e->browser_id,0);
  e->retired=1; e->closing=0;
  cef_browser_t* owned=e->browser; e->browser=NULL;
  if(owned) owned->base.release(&owned->base);
@@ -152,6 +155,10 @@ static void collect(void) {
     shim_private_context_prune(e->kind);
     publish(e,2);
    }
+#if defined(_WIN32) || defined(__linux__)
+   if(e->secure_devtools && e->retired && !shim_lifecycle_callbacks)shim_devtools_release(e);
+   if(e->devtools_frame)continue;
+#endif
    if(released && !e->created && e->window_token){shim_lifecycle_window_retire(e->window_token);e->window_token=0;}
    if(released && !e->created && e->root_window_token){shim_lifecycle_window_retire(e->root_window_token);e->root_window_token=0;}
    if(released && e->retired) {

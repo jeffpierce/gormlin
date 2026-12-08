@@ -10,7 +10,7 @@ typedef struct {
 
 enum { SHIM_LIFE_RUNNING=0, SHIM_LIFE_CLOSING=1,
        SHIM_LIFE_NATIVE_STARTED=2, SHIM_LIFE_RETIRED=3 };
-enum { SHIM_WINDOW_SHELL=1, SHIM_WINDOW_PAGE=2, SHIM_WINDOW_POPUP=3 };
+enum { SHIM_WINDOW_SHELL=1, SHIM_WINDOW_PAGE=2, SHIM_WINDOW_POPUP=3, SHIM_WINDOW_DEVTOOLS=4 };
 
 void shim_lifecycle_initialize(uint64_t epoch);
 void shim_lifecycle_initialized(void);
@@ -36,6 +36,7 @@ unsigned int shim_lifecycle_window_count(int exclude_shell);
 /* The one native show gate (shim_lifecycle_window.c): 0 for a window of a
  * profile a sign-out has hidden. Every native show of a profile's window asks
  * it first; the window is then left hidden (and a popup closed). */
+void shim_profile_fence(uint64_t generation); /* any thread, no CEF calls */
 int shim_profile_show_allowed(uint64_t generation);
 int shim_lifecycle_window_show_allowed(uint64_t token);
 /* A sign-out's hide of one secure profile's windows (shim_lifecycle_window.c). */

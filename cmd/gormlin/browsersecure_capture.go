@@ -86,32 +86,21 @@ func (b *browserWiring) applyCaptureExclusion() {
 		s.mu.Unlock()
 		return
 	}
-	if !s.captureText.Clear() {
-		// A secure page's dialog text may still be on screen: the shell has
-		// not yet reported painting a state without it. Its report starts
-		// this again (SecureTextRendered).
-		b.log.Debug("browser.secure.capture_exclusion", "module", string(seam.ModuleBrowser), "surface", "top_level_window",
-			"secure_active", false, "active_tab_id", tabID, "capture_exclusion", "kept_until_secure_text_off_screen")
-		return
-	}
-	state, readback, err := b.adapter.host.SetCaptureExclusion(false)
+	state, readback, err := b.adapter.host.ReleaseCaptureExclusion(&s.captureText)
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "surface", "top_level_window",
 		"secure_active", false, "active_tab_id", tabID, "os_readback", readback}
-	if err == nil && state == cef.CaptureKeptForSecure {
+	if err == nil && (state == cef.CaptureKeptForSecure || state == cef.CaptureKeptForText) {
 		// A secure tab's content is still on screen: the window stays out of
 		// capture, and the next state change asks again.
-		b.log.Debug("browser.secure.capture_exclusion", append(args, "capture_exclusion", state)...)
+		b.log.Debug("browser.secure.capture_exclusion", append(args, "cause", state, "effect", "exclusion_held")...)
 		return
 	}
 	// Recorded even on failure: one receipt per change, never a retry storm.
 	s.mu.Lock()
 	s.captureOn = false
 	s.mu.Unlock()
-	// Off, or not known to be on: no secure tab's protection is proven until
-	// its next show reads the exclusion back.
-	b.adapter.host.SecureCaptureReleased()
 	if err != nil {
-		b.log.Warn("browser.secure.capture_exclusion", append(args, "effect", "window_stays_out_of_screen_capture", "capture_exclusion", "failed", "error", err)...)
+		b.log.Warn("browser.secure.capture_exclusion", append(args, "effect", "release_unconfirmed", "cause", "native_release_failed", "error", err)...)
 		return
 	}
 	b.log.Info("browser.secure.capture_exclusion", append(args, "capture_exclusion", state)...)

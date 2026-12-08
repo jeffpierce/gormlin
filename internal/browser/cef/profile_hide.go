@@ -16,6 +16,14 @@ import (
 // bound to its native window, or one the platform did not confirm).
 const SecureHideStep = 50 * time.Millisecond
 
+// FenceSecureProfile publishes the native show fence without a UI dispatch.
+// The caller owns the generation and follows with HideSecureProfile.
+func (h *Host) FenceSecureProfile(g SecureGeneration) {
+	if g.Valid() {
+		C.shim_profile_fence(C.uint64_t(g.token))
+	}
+}
+
 // HideSecureProfile takes every native window of the secure generation off screen, popups and DevTools included,
 // and keeps the windows it opens later off screen too. It returns once the platform confirms each window off
 // screen; a window still unconfirmed when ctx ends makes the error, with the counts. A generation with no window

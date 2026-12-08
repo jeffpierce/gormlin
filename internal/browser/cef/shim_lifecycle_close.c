@@ -67,6 +67,9 @@ int shim_lifecycle_shell_can_close(void) {
  if(host)host->base.release(&host->base);return ready;
 }
 void shim_lifecycle_poll_windows(void) {
+#if defined(_WIN32) || defined(__linux__)
+ shim_devtools_poll();
+#endif
 #if defined(_WIN32)
  extern void shim_popup_frame_retry_destroy_pending(void);
  extern void shim_page_close_retry_destroy_pending(void);
@@ -102,6 +105,9 @@ int shim_shutdown_checked(uint64_t epoch,uint64_t attempt) {
  if(!shim_lifecycle_shutdown_enter(epoch,attempt))return 0;
  if(!shim_home_unregister_checked())return -5;
  shim_contexts_stop();
+#if defined(_WIN32) || defined(__linux__)
+ shim_devtools_stop();
+#endif
 #if defined(_WIN32)
  extern void shim_browser_watch_flush(void);
  shim_browser_watch_flush(); // closed browsers' last references go before cef_shutdown

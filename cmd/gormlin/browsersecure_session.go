@@ -117,6 +117,9 @@ func (b *browserWiring) beginSecureSession(ctx context.Context) (*cef.ProfileLea
 	s.saveFinalizing = false
 	s.savingLoopDone = nil
 	s.saveStatus = seam.BrowserSecureSaveStatus{Generation: s.generation.String(), State: "not_applicable"}
+	if s.hidden {
+		(secureSignOutBrowser{b: b}).fenceLiveLocked()
+	}
 	s.mu.Unlock()
 	if mode == secureModeSealed {
 		b.loadSealedCookies(ctx, profile)

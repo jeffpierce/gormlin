@@ -29,6 +29,10 @@ func TestDecideShowsSecureContentOnlyWhenExclusionIsReadBackOn(t *testing.T) {
 			Observation{Surface: SurfaceTopLevel, WindowFound: true, Applied: true, Readback: 0x00}, false, CauseReadbackNotExcluded},
 		{"windows popup frame readback is none", "windows",
 			Observation{Surface: SurfacePopupWindow, WindowFound: true, Applied: true, Readback: 0x00}, false, CauseReadbackNotExcluded},
+		{"windows DevTools readback is none", "windows",
+			Observation{Surface: SurfaceDevTools, WindowFound: true, Applied: true}, false, CauseReadbackNotExcluded},
+		{"windows DevTools exclusion confirmed", "windows",
+			Observation{Surface: SurfaceDevTools, WindowFound: true, Applied: true, Readback: 0x11}, true, ""},
 		{"windows no top-level window", "windows",
 			Observation{Surface: SurfaceTopLevel, WindowFound: false, Applied: true, Readback: 0x11}, false, CauseWindowUnavailable},
 		// macOS has no supported per-window exclusion (NSWindowSharingNone is

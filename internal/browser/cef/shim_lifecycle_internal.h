@@ -35,12 +35,13 @@ typedef struct shim_lifecycle_browser {
  int window_bound,root_window_bound,is_shell;
  int handle, kind, browser_id, opener_id, popup_id;
  int created, retired, adopted, closing, declined, presented,close_on_created,popup_capacity_reserved;
+ int signout_close_error;
  int forced_close; /* a sign-out's forced profile retirement owns this close: no page may decline it */
  /* forced: the close in progress skips beforeunload (shim_lifecycle_close). */
  int forced;
- /* Windows: a secure page's DevTools window, created hidden; shown at its
-  * root bind once its capture exclusion reads back (opener: the secure tab). */
- int secure_devtools_hold, secure_devtools_opener;
+ /* Secure DevTools on Windows/Linux is a child of a Gormlin-owned frame. */
+ int secure_devtools;
+ uintptr_t devtools_frame;
  uint64_t popup_started;
  shim_popup_projection_t popup;
  LONG envelope_released;
@@ -66,8 +67,22 @@ long long shim_private_popup_elapsed(cef_browser_t* browser);
 void shim_private_popup_fail_created(shim_lifecycle_browser_t* entry,
  cef_browser_t* browser, const char* cause);
 void shim_lifecycle_changed(void);
+int shim_page_profile_show_allowed(int handle);
+void shim_secure_surface_receipt(char* surface, char* cause, char* effect, uint64_t generation, int browser_id, int native_error);
 void shim_lifecycle_native_reservation_failed(void);
 void shim_lifecycle_poll_windows(void);
+#if defined(_WIN32) || defined(__linux__)
+int shim_devtools_quarantine_ready(void);
+void shim_devtools_stop(void);
+void shim_devtools_poll(void);
+void shim_devtools_prepare(shim_lifecycle_browser_t* entry, shim_lifecycle_browser_t* opener, cef_window_info_t* wi);
+void shim_devtools_present(shim_lifecycle_browser_t* entry, uintptr_t child);
+void shim_devtools_release(shim_lifecycle_browser_t* entry);
+void shim_devtools_reject(shim_lifecycle_browser_t* entry, const char* cause, int error);
+uintptr_t shim_devtools_frame_create(shim_lifecycle_browser_t* entry, int* error);
+void shim_devtools_child_info(cef_window_info_t* wi, uintptr_t frame);
+void shim_devtools_platform_poll(void);
+#endif
 int shim_lifecycle_command_fenced(cef_browser_t* browser,int command);
 int shim_devtools_command(int command);
 shim_lifecycle_browser_t* shim_lifecycle_reserve(int handle, int kind,

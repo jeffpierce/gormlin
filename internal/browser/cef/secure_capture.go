@@ -66,12 +66,6 @@ func (h *Host) SecureCaptureConfirmed(handle Handle) bool {
 	return h.secureCaptureGate().Confirmed(int(handle))
 }
 
-// SecureCaptureReleased records that the top-level window's exclusion was
-// turned off, so no tab's protection is proven until its next show.
-func (h *Host) SecureCaptureReleased() {
-	h.secureCaptureGate().Released()
-}
-
 // ForgetSecureCapture drops the gate's memory of a closed tab.
 func (h *Host) ForgetSecureCapture(handle Handle) {
 	h.secureCaptureGate().Forget(int(handle))

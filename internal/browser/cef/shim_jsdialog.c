@@ -121,9 +121,23 @@ static int CEF_CALLBACK on_jsdialog(cef_jsdialog_handler_t* self, cef_browser_t*
     const cef_string_t* origin_url, cef_jsdialog_type_t type, const cef_string_t* message_text,
     const cef_string_t* default_prompt_text, cef_jsdialog_callback_t* callback, int* suppress_message) {
   int kind = type == JSDIALOGTYPE_ALERT ? 1 : type == JSDIALOGTYPE_CONFIRM ? 2 : 3;
-  int kept = raise(browser, kind, 0, origin_url, message_text,
+  shim_lifecycle_browser_t* entry = shim_lifecycle_find_browser(browser);
+  int fenced = entry && !shim_profile_show_allowed(entry->profile);
+  int kept = !fenced && raise(browser, kind, 0, origin_url, message_text,
       type == JSDIALOGTYPE_PROMPT ? default_prompt_text : NULL, callback);
-  (void)self; (void)suppress_message;
+  if (entry && entry->profile && !kept) {
+#if defined(_WIN32)
+    int suppress = 1; /* Never fall back to a separate, unprotected OS dialog. */
+#else
+    int suppress = fenced;
+#endif
+    if (suppress) {
+      if (suppress_message) *suppress_message = 1;
+      shim_secure_surface_receipt("js_dialog", fenced ? "secure_signed_out" : "shell_dialog_unavailable",
+                                  "show_refused", entry->profile, entry->browser_id, 0);
+    }
+  }
+  (void)self;
   release_args(browser, callback, kept);
   return kept;
 }
@@ -133,12 +147,25 @@ static int CEF_CALLBACK on_before_unload_dialog(cef_jsdialog_handler_t* self, ce
   /* A signed-out secure profile's pages cannot keep it: Leave, here, before
    * any owner sees the prompt (popups and DevTools included). */
   if (callback != NULL && shim_profile_forces_leave(browser)) {
+    shim_lifecycle_browser_t* entry = shim_lifecycle_find_browser(browser);
+    if (entry) shim_secure_surface_receipt("js_dialog", "secure_signed_out", "leave_answered",
+                                          entry->profile, entry->browser_id, 0);
     callback->cont(callback, 1, NULL);
     (void)self;
     release_args(browser, callback, 0);
     return 1;
   }
   int kept = raise(browser, 4, is_reload != 0, NULL, message_text, NULL, callback);
+#if defined(_WIN32)
+  shim_lifecycle_browser_t* entry = shim_lifecycle_find_browser(browser);
+  if (!kept && callback && entry && entry->profile) {
+    shim_secure_surface_receipt("js_dialog", "shell_dialog_unavailable", "stay_answered",
+                                entry->profile, entry->browser_id, 0);
+    callback->cont(callback, 0, NULL);
+    release_args(browser, callback, 0);
+    return 1;
+  }
+#endif
   (void)self;
   release_args(browser, callback, kept);
   return kept;

@@ -14,6 +14,9 @@ import (
 
 func TestHiddenProfileOwnsFirstShow(t *testing.T) {
 	cc, err := exec.LookPath("cc")
+	if err != nil && runtime.GOOS == "windows" {
+		cc, err = exec.LookPath("gcc")
+	}
 	if err != nil {
 		if runtime.GOOS == "windows" {
 			t.Skip("no C compiler on PATH on this Windows runner; the gate is plain C and runs on Linux and macOS")
@@ -35,6 +38,9 @@ func TestHiddenProfileOwnsFirstShow(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "gate")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	cef, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)

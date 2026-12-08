@@ -42,7 +42,7 @@ type secureEarlyHide struct {
 
 // secureSessionEnding is the SSO authority's hook at the moment its identity ends, before it waits on any storage.
 // It must not block the authority. At once, under secure.mu: no secure session starts, no secure page may come on
-// screen, and the live generation's cookies are discarded. The hide itself (the strip's secure pages, then every
+// screen, and the live generation's cookies are discarded. The hide itself (the strip's secure pages and every
 // native window of the profile, popups and DevTools included, confirmed by the platform) starts now on its own
 // settlement; the sign-out's Begin waits for it and puts its result in the receipt.
 func (b *browserWiring) secureSessionEnding(string) {
@@ -172,9 +172,8 @@ func (a secureSignOutBrowser) Begin(ctx context.Context, _ string) (securesignou
 // hideNow takes the strip's secure pages off screen, then every native window of the generation, popups and
 // DevTools included, until the platform confirms each one. Its error is the typed cause of what was not confirmed.
 //
-// The native fence (shim_profile_hide: no window of the generation may be shown from here) goes up at once, on its
-// own, not after the strip's pages: each page hide waits for the engine's answer, and a popup or DevTools window
-// shown while they ran would come on screen after the sign-out began (Dot's review of #72).
+// The native fence is already published. Run the actual native window sweep
+// alongside the strip hides so neither waits for the other's confirmation.
 func (a secureSignOutBrowser) hideNow(ctx context.Context, generation cef.SecureGeneration, live bool) ([]securesignout.Slot, error) {
 	host := a.b.adapter
 	var native chan error
@@ -190,7 +189,8 @@ func (a secureSignOutBrowser) hideNow(ctx context.Context, generation cef.Secure
 		return slots, err
 	}
 	if herr := <-native; herr != nil {
-		a.b.log.Debug("browser.secure.sign_out_hide", "module", string(seam.ModuleBrowser), "step", "native_windows",
+		a.b.log.Warn("browser.secure.sign_out_hide", "module", string(seam.ModuleBrowser), "receipt", true,
+			"surface", "profile_windows", "cause", "secure_signed_out", "effect", "hide_unconfirmed",
 			"generation", generation.String(), "error", herr)
 		err = errors.Join(err, securesignout.Fail("window_not_confirmed_hidden", herr))
 	}
@@ -202,6 +202,9 @@ func (a secureSignOutBrowser) hideNow(ctx context.Context, generation cef.Secure
 func (a secureSignOutBrowser) fenceLiveLocked() {
 	s := &a.b.secure
 	if s.mode != "" && s.generation.Valid() && s.discardGeneration != s.generation {
+		if host := a.b.adapter; host != nil {
+			host.host.FenceSecureProfile(s.generation)
+		}
 		s.discardGeneration = s.generation
 		s.saveFinalizing = true
 		s.saveStatus.Retryable = false
@@ -240,7 +243,8 @@ func (a secureSignOutBrowser) hideSecurePages(ctx context.Context) ([]securesign
 		if err != nil {
 			// The page stays refused on screen (secureHiddenLocked), its place is covered next, and the receipt
 			// names this cause. This is the step's detail.
-			b.log.Debug("browser.secure.sign_out_hide", "module", string(seam.ModuleBrowser), "native_handle", key.Handle(), "error", err)
+			b.log.Warn("browser.secure.sign_out_hide", "module", string(seam.ModuleBrowser), "receipt", true,
+				"surface", "page_window", "cause", "secure_signed_out", "effect", "hide_unconfirmed", "native_handle", key.Handle(), "error", err)
 			failed = append(failed, securesignout.Fail("page_not_hidden", err))
 		}
 	}

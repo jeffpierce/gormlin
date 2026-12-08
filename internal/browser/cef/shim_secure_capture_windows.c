@@ -67,6 +67,12 @@ int shim_secure_capture_recheck(void) {
     if (slot == NULL || !shim_secure_capture_handle(handle)) continue;
     int visible = content_visible(handle);
     if (!visible && !slot->capture_wanted_shown) continue;
+    if (!shim_page_profile_show_allowed(handle)) {
+      slot->capture_wanted_shown = 0;
+      shim_show_native(handle, 0);
+      hidden++;
+      continue;
+    }
     if (shim_secure_capture_top_level_gate(handle)) {
       if (!visible) shim_show_native(handle, 1);
     } else {

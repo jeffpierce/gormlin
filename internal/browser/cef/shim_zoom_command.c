@@ -4,9 +4,6 @@
 #include "shim_download.h"
 #include "include/capi/cef_command_handler_capi.h"
 #include "include/cef_command_ids.h"
-#if defined(_WIN32)
-#include "shim_secure_capture.h"
-#endif
 
 /* Chrome's own page-zoom commands on Windows and Linux. Ctrl+mouse wheel over
  * a page reaches Chrome as IDC_ZOOM_PLUS/IDC_ZOOM_MINUS (via

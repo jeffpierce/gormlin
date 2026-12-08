@@ -36,6 +36,5 @@ func (b *browserWiring) addChromeState(state *seam.BrowserStateEvent) {
 	state.Downloads = b.chrome.downloadsCopy()
 	state.Find = b.chrome.findCopy()
 	state.PagePermissions, state.Popups, state.PageRules = b.pageAccessLocked()
-	state.JSDialogs = b.jsDialogsLocked()
-	state.SecureTextSeq = b.secure.captureText.Posted(secureTextShown(state.JSDialogs))
+	state.JSDialogs, state.SecureTextSeq = b.publishJSDialogsLocked()
 }

@@ -199,6 +199,7 @@ int shim_popup_after_created(cef_browser_t* browser) {
   if (entry && entry->kind == SHIM_CONTEXT_PRIVATE && entry->popup_id >= 0)
     return shim_private_popup_adopt(entry, browser);
   if(entry){opener=entry->opener_id;popup_id=entry->popup_id;}
+  if (entry && entry->secure_devtools) return 1; /* its owned frame has its own show path */
   if (shim_popup_tab_adopt(browser, opener)) return 1; /* now a tab, not a popup */
   if(!entry) {
     // Never turn a missing admitted owner into a fake closed popup. The
@@ -217,7 +218,13 @@ int shim_popup_after_created(cef_browser_t* browser) {
    * reported during the show finds this popup and its frame. */
   p->frame=shim_popup_frame_adopt(browser,p->opener_handle,opener,&popup_id);
   int shown=p->frame?shim_popup_frame_show(p->frame,browser,p->opener_handle):SHIM_POPUP_FRAME_SHOWN;
-  if(shown==SHIM_POPUP_FRAME_FENCED) return 1; /* hidden; its profile's retirement closes it */
+  if(shown==SHIM_POPUP_FRAME_FENCED){
+    p->withheld=1;
+    shim_popup_request_drop(opener,popup_id,0);
+    int rc=shim_lifecycle_close(entry->token,shim_lifecycle_attempt,SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN);
+    if(rc<=0)shim_secure_surface_receipt("popup_window","secure_signed_out","close_failed",entry->profile,id,rc);
+    return 1;
+  }
   if(shown==SHIM_POPUP_FRAME_REFUSED){
     /* Never shown, so nothing to ask about leaving: retire it forcibly, no
      * beforeunload, and report it refused rather than opened. */

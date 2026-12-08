@@ -6,6 +6,10 @@
 int shim_lifecycle_command_fenced(cef_browser_t* browser,int command) {
  shim_lifecycle_browser_t* e=shim_lifecycle_find_browser(browser);
  if(shim_lifecycle_admits_creation() && (!e || shim_profile_admits_creation(e->profile)))return 0;
+ if(e && !shim_profile_show_allowed(e->profile) && shim_devtools_command(command)) {
+  shim_secure_surface_receipt("devtools_window", "secure_signed_out", "creation_refused", e->profile, e->browser_id, 0);
+  return 1;
+ }
  static const char* names[]={"IDC_DEV_TOOLS","IDC_DEV_TOOLS_CONSOLE",
   "IDC_DEV_TOOLS_DEVICES","IDC_DEV_TOOLS_INSPECT","IDC_NEW_WINDOW",
   "IDC_NEW_INCOGNITO_WINDOW","IDC_NEW_TAB","IDC_RESTORE_TAB","IDC_VIEW_SOURCE"};

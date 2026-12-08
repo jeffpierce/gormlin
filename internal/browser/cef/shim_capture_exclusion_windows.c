@@ -23,6 +23,14 @@ int shim_capture_exclusion_set(int on, unsigned int* readback, unsigned int* win
     *win32_error = GetLastError();
     return 0;
   }
-  if (GetWindowDisplayAffinity(window, &affinity)) *readback = (unsigned int)affinity;
+  if (!GetWindowDisplayAffinity(window, &affinity)) {
+    *win32_error = GetLastError();
+    return 0;
+  }
+  *readback = (unsigned int)affinity;
+  if (!on && affinity != 0) {
+    *win32_error = ERROR_INVALID_STATE;
+    return 0;
+  }
   return 1;
 }

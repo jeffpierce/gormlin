@@ -18,6 +18,30 @@ type TextAck struct {
 func (a *TextAck) Posted(shown bool) uint64 {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.postLocked(shown)
+}
+
+// Publish makes the protection check and sequence assignment indivisible
+// with respect to releasing the native window's exclusion.
+func (a *TextAck) Publish(build func() bool) uint64 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.postLocked(build())
+}
+
+// Release runs on the native UI thread. Serialize the final acknowledgement
+// check and the native change with publishing another text-bearing state.
+func (a *TextAck) Release(apply func()) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.clearLocked() {
+		return false
+	}
+	apply()
+	return true
+}
+
+func (a *TextAck) postLocked(shown bool) uint64 {
 	a.posted++
 	if shown {
 		a.shown = a.posted

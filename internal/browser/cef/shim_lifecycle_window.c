@@ -5,24 +5,41 @@ typedef struct life_window {
  struct life_window* next;
  uint64_t token,profile;
  uintptr_t native_handle;
- int kind, failed;
+ int kind, failed, hide_confirmed;
 } life_window_t;
 static life_window_t* windows;
 static uint64_t next_window;
 
-/* Profiles a sign-out has taken off screen (shim_profile_hide). A window of one
- * that is bound or given its profile later is hidden then too. */
-#define HIDDEN_PROFILES 16
-static uint64_t hidden_profiles[HIDDEN_PROFILES];
-static unsigned int hidden_next;
+/* Secure generation IDs increase for the lifetime of the process, and only
+ * one can admit windows. The identity-end hook publishes the fence before
+ * it queues any UI work. Delayed work cannot reopen an older generation. */
+#include <stdatomic.h>
+
+extern void goCefSecureSurfaceReceipt(char*, char*, char*, uint64_t, int, int);
+void shim_secure_surface_receipt(char* surface, char* cause, char* effect, uint64_t generation, int browser_id, int native_error) {
+ goCefSecureSurfaceReceipt(surface,cause,effect,generation,browser_id,native_error);
+}
+static _Atomic uint64_t hidden_through;
+
+void shim_profile_fence(uint64_t generation) {
+ uint64_t previous=atomic_load(&hidden_through);
+ while(generation>previous && !atomic_compare_exchange_weak(&hidden_through,&previous,generation)) {}
+}
 static int profile_hidden(uint64_t generation) {
- if(!generation) return 0;
- for(unsigned int i=0;i<HIDDEN_PROFILES;i++) if(hidden_profiles[i]==generation) return 1;
- return 0;
+ return generation && generation<=atomic_load(&hidden_through);
+}
+static int hide_profile_window(life_window_t* w) {
+ if(!w->native_handle) return 0;
+ int hidden=shim_window_native_hide(w->native_handle);
+ if(hidden && !w->hide_confirmed)
+  shim_secure_surface_receipt(w->kind==SHIM_WINDOW_PAGE?"page_window":(w->kind==SHIM_WINDOW_DEVTOOLS?"devtools_window":"popup_window"),
+                              "secure_signed_out","window_hidden",w->profile,0,0);
+ w->hide_confirmed=hidden;
+ return hidden;
 }
 static void hide_if_hidden(life_window_t* w) {
- if(w->kind!=SHIM_WINDOW_SHELL && w->native_handle && profile_hidden(w->profile))
-  (void)shim_window_native_hide(w->native_handle);
+ if(w->kind!=SHIM_WINDOW_SHELL && profile_hidden(w->profile))
+  hide_profile_window(w);
 }
 
 /* The native show gate. Every native show of a window that belongs to a
@@ -87,13 +104,10 @@ unsigned int shim_lifecycle_window_count(int exclude_shell) {
  * yet bound to its native handle among them. */
 unsigned int shim_profile_hide(uint64_t generation,unsigned int* unconfirmed) {
  unsigned int hidden=0,missed=0;
- if(generation && !profile_hidden(generation)){
-  hidden_profiles[hidden_next]=generation;
-  hidden_next=(hidden_next+1)%HIDDEN_PROFILES;
- }
+ shim_profile_fence(generation);
  for(life_window_t* w=windows;w;w=w->next){
   if(!generation || w->profile!=generation || w->kind==SHIM_WINDOW_SHELL) continue;
-  if(w->native_handle && shim_window_native_hide(w->native_handle)) hidden++;
+  if(hide_profile_window(w)) hidden++;
   else missed++;
  }
  if(unconfirmed) *unconfirmed=missed;

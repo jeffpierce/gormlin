@@ -29,6 +29,8 @@ int shim_secure_capture_handle(int handle);
 
 #if defined(_WIN32)
 #include <windows.h>
+/* Hidden parent established before a Secure profile can start. */
+HWND shim_secure_hidden_parent(void);
 /* Excludes window from capture, reads it back and asks Go. 1: show. */
 int shim_secure_capture_hwnd_gate(HWND window, int handle, int browser_id, int surface);
 /* The top-level window before handle's secure content is shown. 1: show. */

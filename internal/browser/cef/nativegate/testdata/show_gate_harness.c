@@ -4,6 +4,9 @@
 
 int shim_lifecycle_phase = SHIM_LIFE_RUNNING;
 void shim_lifecycle_changed(void) {}
+void goCefSecureSurfaceReceipt(char* s, char* c, char* e, uint64_t g, int id, int err) {
+  (void)s; (void)c; (void)e; (void)g; (void)id; (void)err;
+}
 
 static uintptr_t hid[8];
 static int hid_n;
@@ -29,6 +32,9 @@ int main(void) {
 
   EXPECT(shim_profile_show_allowed(7), "profile 7 may show before its sign-out");
   EXPECT(shim_lifecycle_window_show_allowed(popup), "popup may show before its sign-out");
+
+  shim_profile_fence(7);
+  EXPECT(hid_n == 0 && !shim_profile_show_allowed(7), "the fence takes effect before any native hide");
 
   unsigned int unconfirmed = 0;
   unsigned int hidden = shim_profile_hide(7, &unconfirmed);
