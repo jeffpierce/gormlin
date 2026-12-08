@@ -185,3 +185,17 @@ func TestDeferredStopsFollowTheFence(t *testing.T) {
 	line = settleOne(t, seam.DAGMutation{Disposition: "cancel_requested"}, nil, true, stopDelivery{path: stopPathActFirst, started: 1, deferred: 1})
 	requireFields(t, line, "child_delivery=requested", "stops_deferred=1")
 }
+
+// Dot's pass-2 repro: an attempt in transient retry wait is cancelled by the
+// store itself (disposition cancelled, dag/control.go), which saves the cancel
+// but queues no child delivery. The receipt must not promise a delivery the
+// startup sweep has nothing to make.
+func TestDeferredStopOnASettledCancelPromisesNoDelivery(t *testing.T) {
+	d := stopDelivery{path: stopPathActFirst, deferred: 1}
+	line := settleOne(t, seam.DAGMutation{Disposition: "cancelled"}, nil, true, d)
+	requireFields(t, line, "level=INFO", "child_delivery=deferred", "fence=saved", "stops_deferred=1", "deferred_by=service_closing")
+	if strings.Contains(line, "delivered by the sweep") {
+		t.Fatalf("store queued no delivery, yet the receipt promises one: %s", line)
+	}
+	requireFields(t, line, `deferred_effect="the startup sweep retries any cancellation still pending"`)
+}

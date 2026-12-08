@@ -163,7 +163,7 @@ func TestDeferredStopIsOnTheInfoReceiptAfterTheFence(t *testing.T) {
 	if strings.Contains(r.log, "via=act_first") || strings.Contains(r.log, `msg="DAG stop not started while the service closes"`) {
 		t.Fatalf("the act-first deferral still logs its own line:\n%s", r.log)
 	}
-	for _, want := range []string{"level=INFO", "fence=saved", "deferred_by=service_closing", `deferred_effect="the saved cancel is delivered by the sweep at the next start"`} {
+	for _, want := range []string{"level=INFO", "fence=saved", "deferred_by=service_closing", `deferred_effect="the startup sweep retries any cancellation still pending"`} {
 		if !strings.Contains(r.receipt, want) {
 			t.Fatalf("receipt lacks %s:\n%s", want, r.receipt)
 		}

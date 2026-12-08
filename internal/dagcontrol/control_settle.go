@@ -39,9 +39,12 @@ func (d stopDelivery) childDelivery() string {
 }
 
 // noteDeferredStops records, once the fence outcome is known, the stops this
-// control did not start because the Service was closing. A saved fence is a
-// saved cancel without a response, which the next start's sweep delivers; an
-// unsaved one leaves nothing to deliver, and the control's own remedy says so.
+// control did not start because the Service was closing. A saved fence does not
+// always queue a child delivery: the store can settle the cancel itself, as it
+// does for an attempt in transient retry wait (dag/control.go), or save it with
+// no work origin to deliver to. So the receipt promises only what the startup
+// sweep does, which is to retry any cancellation still pending. An unsaved fence
+// leaves nothing to retry, and the control's own remedy says so.
 func noteDeferredStops(unit *diag.Unit, d stopDelivery, fence string) {
 	if d.deferred == 0 {
 		return
@@ -49,7 +52,7 @@ func noteDeferredStops(unit *diag.Unit, d stopDelivery, fence string) {
 	unit.Set("stops_deferred", d.deferred)
 	unit.Set("deferred_by", "service_closing")
 	if fence == "saved" || fence == "already_recorded" {
-		unit.Set("deferred_effect", "the saved cancel is delivered by the sweep at the next start")
+		unit.Set("deferred_effect", "the startup sweep retries any cancellation still pending")
 	}
 }
 
