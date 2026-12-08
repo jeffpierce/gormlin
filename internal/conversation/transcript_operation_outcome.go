@@ -3,6 +3,8 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,23 +27,39 @@ func (f *TranscriptFiles) FindOperationOutcome(ctx context.Context, operationID 
 		return "", time.Time{}, false, err
 	}
 	for _, id := range ids {
-		results, _, _, err := f.TerminalResults(ctx, id)
+		var outcome string
+		var at time.Time
+		found := false
+		var bodyBytes int64
+		var candidates int
+		err := readTranscriptEvidence(ctx, f, id, "operation_outcome", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+			return read.iterate(ctx, transcriptIndexQuery{Posting: transcriptIndexByOperation, Key: operationID}, func(loc transcriptIndexLocator) (bool, error) {
+				candidates++
+				if loc.Kind != "result" {
+					return true, nil
+				}
+				if found {
+					return false, fmt.Errorf("work replay: duplicate terminal result for operation")
+				}
+				raw, err := indexedWorkField(ctx, read, loc, []string{"result", "outcome"}, 64<<10)
+				if err != nil {
+					return false, err
+				}
+				bodyBytes += int64(len(raw))
+				if err := json.Unmarshal(raw, &outcome); err != nil {
+					return false, err
+				}
+				at, found = loc.At, true
+				return true, nil
+			})
+		})
 		if err != nil {
 			return "", time.Time{}, false, err
 		}
-		for _, line := range results {
-			if line.OperationID != operationID {
-				continue
-			}
-			var result struct {
-				Outcome string `json:"outcome"`
-			}
-			if err := json.Unmarshal(line.Result, &result); err != nil {
-				return "", time.Time{}, false, err
-			}
-			if result.Outcome != "" {
-				return result.Outcome, line.At, true, nil
-			}
+		slog.DebugContext(ctx, "work operation lookup", "module", string(seam.ModuleConversation), "operation_id", operationID,
+			"conversation_id", id, "candidate_count", candidates, "transcript_bytes_decoded", bodyBytes, "outcome", "qualified")
+		if found && outcome != "" {
+			return outcome, at, true, nil
 		}
 	}
 	return "", time.Time{}, false, nil
@@ -50,22 +68,16 @@ func (f *TranscriptFiles) FindOperationOutcome(ctx context.Context, operationID 
 // operationTranscripts lists the active conversations that can hold a result
 // line of operationID, in id order: every one when the index was not built.
 func (f *TranscriptFiles) operationTranscripts(ctx context.Context, operationID string) ([]string, error) {
-	look, err := workCommandIndexFor(f).lookup(ctx, indexKey{operation: true, id: seam.OpaqueID(operationID)})
+	look, err := workCommandIndexFor(f).lookup(ctx, f, indexKey{operation: true, id: seam.OpaqueID(operationID)})
 	if err != nil {
 		return nil, err
 	}
 	if look.unusable != nil {
-		return f.ConversationIDs(ctx)
+		return nil, fmt.Errorf("work replay: operation index unavailable: %w", look.unusable)
 	}
 	var ids []string
 	for _, id := range look.conversations {
 		if _, statErr := os.Stat(filepath.Join(f.root, transcriptFileName(id))); statErr == nil {
-			ids = append(ids, id)
-		}
-	}
-	for _, id := range look.unread {
-		path := filepath.Join(f.root, transcriptFileName(id))
-		if _, statErr := os.Stat(path); statErr == nil && !slices.Contains(ids, id) && transcriptMentions(path, operationID) {
 			ids = append(ids, id)
 		}
 	}

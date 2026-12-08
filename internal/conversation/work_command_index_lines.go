@@ -151,3 +151,23 @@ func indexWorkCommandLine(line []byte, found func(indexKey)) error {
 	}
 	return nil
 }
+
+func admissionCommandID(accepted json.RawMessage) (seam.OpaqueID, error) {
+	var value struct {
+		CommandID seam.OpaqueID `json:"command_id"`
+	}
+	err := json.Unmarshal(accepted, &value)
+	return value.CommandID, err
+}
+
+func decisionCommandID(value json.RawMessage) (seam.OpaqueID, error) {
+	var decision struct {
+		Decision struct {
+			Command struct {
+				CommandID seam.OpaqueID `json:"command_id"`
+			} `json:"command"`
+		} `json:"decision"`
+	}
+	err := json.Unmarshal(value, &decision)
+	return decision.Decision.Command.CommandID, err
+}
