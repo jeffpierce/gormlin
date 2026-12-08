@@ -3,6 +3,9 @@ package conversation
 import (
 	"context"
 	"errors"
+	"runtime"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,6 +37,35 @@ func waitRehomeIO(t *testing.T, s *Store, id seam.OpaqueID) {
 		a := f.rehomeAttempts[id]
 		return a != nil && a.ioBusy
 	})
+}
+
+// waitRehomeAppendParked waits until the rehome goroutine that test started is
+// inside the transcript append and parked on a conversation lock the test
+// holds. ioBusy alone is set before AppendFact checks its context, so a cancel
+// sent then can stop the write before it starts; once the goroutine is in
+// appendLineLocked the context check is behind it and the write will land.
+func waitRehomeAppendParked(t *testing.T) {
+	t.Helper()
+	creator := "created by github.com/jeffpierce/gormlin/internal/conversation." + t.Name()
+	deadline := time.Now().Add(5 * time.Second)
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		for _, g := range strings.Split(string(buf[:n]), "\n\n") {
+			if strings.Contains(g, creator) && strings.Contains(g, "(*TranscriptFiles).appendLineLocked") &&
+				strings.Contains(g, "sync.Mutex.Lock") {
+				return
+			}
+		}
+		if n == len(buf) {
+			buf = make([]byte, 2*len(buf))
+			continue
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("rehome append never parked on the held conversation lock")
+		}
+		runtime.Gosched()
+	}
 }
 
 func TestBlockedRehomeIOAllowsUnrelatedStopAndReentry(t *testing.T) {
@@ -216,6 +248,10 @@ func TestRehomeHoldsChangedHostIdentityAndReconciles(t *testing.T) {
 	}
 }
 
+// rehomeJoinBound is how long a test's cleanup waits for its rehome worker to
+// finish once it is cancelled and its lock released.
+var rehomeJoinBound = 10 * time.Second
+
 func TestCancelledRehomeRetainsExactQueuedFact(t *testing.T) {
 	s, from, to := rehomeFixture(t)
 	cmd := localGateCommand(from.ConversationID)
@@ -225,12 +261,34 @@ func TestCancelledRehomeRetainsExactQueuedFact(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	files := s.transcriptFiles
-	unlockConv4 := files.lockConv(string(to.ConversationID), "test")
+	var unlockOnce sync.Once
+	heldConv4 := files.lockConv(string(to.ConversationID), "test")
+	unlockConv4 := func() { unlockOnce.Do(heldConv4) }
 	done := make(chan error, 1)
-	go func() { _, err := s.movePendingInbox(ctx, from.ConversationID, to.ConversationID); done <- err }()
+	finished := make(chan struct{})
+	// Registered before any wait, so it runs ahead of the fixture's teardown
+	// even when a watchdog below fails the test while the lock is still held:
+	// the rehome is cancelled, the lock let go once, and the worker joined
+	// before the shared fixture state is reset and the directory removed.
+	t.Cleanup(func() {
+		cancel()
+		unlockConv4()
+		select {
+		case <-finished:
+		case <-time.After(rehomeJoinBound):
+			leaveRehomeFixture(t, "the rehome worker did not finish after its cancel and the lock's release")
+		}
+	})
+	go func() {
+		defer close(finished)
+		_, err := s.movePendingInbox(ctx, from.ConversationID, to.ConversationID)
+		done <- err
+	}()
 	waitRehomeIO(t, s, item.ItemID)
+	// Cancel only once the destination write is committed to landing; the
+	// settle step then sees the cancel and the queued fact must be retained.
+	waitRehomeAppendParked(t)
 	cancel()
 	unlockConv4()
 	select {

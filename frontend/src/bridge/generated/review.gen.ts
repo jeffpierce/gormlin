@@ -87,6 +87,8 @@ export interface ReviewFileDiff {
   readonly added: number;
   readonly removed: number;
   readonly lines: readonly ReviewDiffLine[];
+  readonly offset?: number;
+  readonly total_lines?: number;
 }
 
 export interface ReviewOrigin {
@@ -128,6 +130,9 @@ export interface ReviewQuery {
   readonly proposal_id?: string;
   readonly path?: string;
   readonly location_id?: string;
+  readonly offset?: number;
+  readonly limit?: number;
+  readonly digest?: string;
 }
 
 export type ReviewQueryAction = 'list' | 'proposal' | 'recovery' | 'revert_recovery' | 'file';
