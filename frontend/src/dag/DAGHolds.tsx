@@ -9,7 +9,8 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { Badge } from '../primitives/badge';
 import { stateFor } from '../state-vocab';
 import { HoldCard, isActiveHold } from './HoldCard';
-import type { GlobalRulingObservation } from './rulingInboxObservation';
+import { isCompleteGlobalRulingEmpty, type GlobalRulingObservation } from './rulingInboxObservation';
+import { rulingHeading } from './rulingHeading';
 import './dag.css';
 import { adminErrorText } from '../admin/adminErrorText';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
@@ -155,7 +156,13 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const activeHoldCount = snapshot?.holds.filter(isActiveHold).length;
   const rulingHoldCount = globalRulings ? (globalRulings.observed ? globalRulings.count : undefined) : activeHoldCount;
   const combinedCount = (rulingHoldCount ?? 0) + (policyParkCount ?? 0) + stuckRunCount;
-  const rulingBoard = rulingInbox !== undefined && rulingInbox !== null;
+  const rulingBoard = inbox;
+  const hasActiveHold = displayHolds.some(isActiveHold);
+  const knownHoldCount = rulingHoldCount === 0 && (hasActiveHold || (globalRulings && !isCompleteGlobalRulingEmpty(globalRulings)))
+    ? undefined : rulingHoldCount;
+  const heading = rulingHeading(knownHoldCount, rulingBoard ? policyParkCount : 0, stuckRunCount);
+  const pendingItem = heading === 'NEEDS YOUR ACTION' ? 'action' : 'ruling';
+  const badgeLabel = `${combinedCount} pending ${pendingItem}${combinedCount === 1 ? '' : 's'}${globalRulings?.pageBound || more ? ', more worker holds on later pages' : ''}`;
   const reading = external ? projectionLoading : queryBusy;
   const readError = external ? projectionError : queryError;
   // Only the ruling board renders policy parks (its rulingInbox). The plain
@@ -168,19 +175,27 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   // The Board's ruling panel is drawn only for what waits on the person (an open hold, a parked ceiling, a held run),
   // a ruling of theirs still in flight or one that did not go through, or the settled history they asked for. With
   // nothing waiting the "Needs your ruling" tile already says 0, and settled history stays in Admin's holds section.
-  const waitingOnPerson = displayHolds.some(isActiveHold) || (policyParkCount ?? 0) > 0 || stuckRunCount > 0;
+  const waitingOnPerson = hasActiveHold || (policyParkCount ?? 0) > 0 || stuckRunCount > 0;
   const ownRuling = busy || mutationError !== null || notice !== null || policyParkAttention;
   const hideEmptyRulingInbox = rulingBoard && !waitingOnPerson && !ownRuling && !settled && cursor === undefined;
   const changeView = (includeSettled: boolean, nextAfter?: number) => {
     if (external) { holdView?.onChange({ includeSettled, after: nextAfter }); return; }
     setShowSettled(includeSettled); setAfter(nextAfter); setSnapshot(null);
   };
+  useEffect(() => {
+    if (active && rulingBoard && !hideEmptyRulingInbox) {
+      reportActiveUIEvent({
+        level: 'debug', event: 'board.ruling_inbox.heading', surface: 'board',
+        fields: { heading, hold_count: knownHoldCount ?? null, park_count: policyParkCount ?? null, stuck_run_count: stuckRunCount },
+      });
+    }
+  }, [active, rulingBoard, hideEmptyRulingInbox, heading, knownHoldCount, policyParkCount, stuckRunCount]);
   if (hideEmptyRulingInbox) return null;
   return <details className={`dagHolds${rulingBoard ? ' dagHolds--rulingInbox' : ''}`} open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary className={`dagRuns__summary${rulingBoard ? ' dagHolds__rulingSummary' : ''}`}>
-      {rulingBoard ? <><StatusIndicator state={stateFor('holding')} showWord={false} /><span>NEEDS YOUR RULING</span>{combinedCount > 0 && <span className="dagHolds__rulingCount">{combinedCount}{globalRulings?.pageBound || more ? '+' : ''}</span>}</> : <>
-        <span>NEEDS YOUR RULING</span>
-        {activeHoldCount !== undefined ? <Badge count={combinedCount} aria-label={`${combinedCount} pending ruling${combinedCount === 1 ? '' : 's'}${more ? ', more worker holds on later pages' : ''}`} /> : null}
+      {rulingBoard ? <><StatusIndicator state={stateFor('holding')} showWord={false} /><span>{heading}</span>{combinedCount > 0 && <span className="dagHolds__rulingCount" role="img" aria-label={badgeLabel}>{combinedCount}{globalRulings?.pageBound || more ? '+' : ''}</span>}</> : <>
+        <span>{heading}</span>
+        {activeHoldCount !== undefined ? <Badge count={combinedCount} aria-label={badgeLabel} /> : null}
         <StatusIndicator state={holdChip} />
       </>}
       {heldText && <span className="dagHolds__held">{heldText}</span>}
