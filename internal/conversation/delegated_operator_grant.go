@@ -1,11 +1,9 @@
 package conversation
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -35,7 +33,13 @@ func (s *Store) ReadDelegatedConversationGrant(ctx context.Context, id seam.Opaq
 		if err != nil {
 			return nil, false, operatorGrantTranscriptUnavailable(err)
 		}
-		root, predecessor, err := files.readGrantRoot(id)
+		root, predecessor, err := files.readGrantRoot(ctx, id)
+		if sidecarCause(err) == transcriptIndexTailIncomplete {
+			if repairErr := files.repairGrantTail(ctx, id); repairErr != nil {
+				return nil, false, operatorGrantTranscriptUnavailable(repairErr)
+			}
+			root, predecessor, err = files.readGrantRoot(ctx, id)
+		}
 		if err != nil {
 			return nil, false, preserveGrantReadCause(err)
 		}
@@ -99,60 +103,52 @@ func (s *Store) ReadDelegatedConversationGrant(ctx context.Context, id seam.Opaq
 	return nil, false, operatorGrantLineageUnavailable(errors.New("invalid grant conversation lineage"))
 }
 
-func (f *TranscriptFiles) readGrantRoot(id seam.OpaqueID) (ConversationRoot, seam.OpaqueID, error) {
+// repairGrantTail uses the writer's verified suffix repair under the same
+// per-conversation writer ordering used by canonical appends.
+func (f *TranscriptFiles) repairGrantTail(ctx context.Context, id seam.OpaqueID) error {
+	writer, err := f.prepareTranscriptWriter(ctx, string(id), "conversation_grant_repair", false)
+	if err != nil {
+		return err
+	}
+	unlock := f.sidecarStateLock(string(id), "conversation_grant_repair", &writer.receipt.transcriptIndexReadReport)
+	if err = writer.verify(); err == nil {
+		err = writer.repairTail()
+	}
+	unlock()
+	writer.close(err)
+	return err
+}
+
+func (f *TranscriptFiles) readGrantRoot(ctx context.Context, id seam.OpaqueID) (ConversationRoot, seam.OpaqueID, error) {
 	var root ConversationRoot
-	path, transcriptID, err := f.path(string(id))
-	if err != nil {
-		return root, "", err
-	}
-	stream, _, err := openTranscriptScanStream(path)
-	if err != nil {
-		return root, "", err
-	}
-	defer stream.Close()
-	// The first fact has fixed purpose and a bound. This is a prefix read,
-	// even for a multi-gigabyte or compressed archived transcript.
-	reader := bufio.NewReaderSize(stream, 4096)
-	head, _ := reader.Peek(512)
-	if kind := lineKind(head); kind == "message" || kind == "admission" || kind == "result" {
-		return root, "", nil
-	}
-	var raw []byte
-	for {
-		chunk, err := reader.ReadSlice('\n')
-		if len(raw)+len(chunk) > seam.MaxJournalPayload {
-			return root, "", errors.New("saved conversation grant root exceeds its read bound")
-		}
-		raw = append(raw, chunk...)
-		if !errors.Is(err, bufio.ErrBufferFull) {
-			if err != nil {
-				return root, "", err
+	var predecessor seam.OpaqueID
+	err := readTranscriptEvidence(ctx, f, string(id), "conversation_grant_root", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+		return read.iterate(ctx, transcriptIndexQuery{Posting: transcriptIndexAll, Limit: 1}, func(loc transcriptIndexLocator) (bool, error) {
+			if loc.Kind == "message" || loc.Kind == "admission" || loc.Kind == "result" {
+				return false, nil
 			}
-			break
-		}
-	}
-	line, err := decodeTranscriptLine(raw, 1, string(id), transcriptID)
-	if err != nil {
-		return root, "", err
-	}
-	if line.Kind == factKinds && line.Fact == factRollover {
-		var fact rolloverFact
-		if err := json.Unmarshal(line.Value, &fact); err != nil {
-			return root, "", err
-		}
-		if err := rolloverLinkReadable(id, fact.View); err != nil {
-			return root, "", operatorGrantLineageUnavailable(err)
-		}
-		return root, fact.View.Predecessor.ConversationID, nil
-	}
-	if line.Kind != factKinds || line.Fact != factRoot {
-		return root, "", nil // legacy transcript: use bounded-line streaming below
-	}
-	err = json.Unmarshal(line.Value, &root)
-	if err == nil && root.StandingAgentID == "" {
-		err = errors.New("saved conversation grant has no standing agent")
-	}
-	return root, "", err
+			line, err := read.line(ctx, loc)
+			if err != nil {
+				return false, err
+			}
+			if line.Kind == factKinds && line.Fact == factRoot {
+				if err := json.Unmarshal(line.Value, &root); err != nil || root.StandingAgentID == "" {
+					return false, errors.New("saved conversation grant root is unreadable")
+				}
+			} else if line.Kind == factKinds && line.Fact == factRollover {
+				var rollover rolloverFact
+				if err := json.Unmarshal(line.Value, &rollover); err != nil {
+					return false, err
+				}
+				if err := rolloverLinkReadable(id, rollover.View); err != nil {
+					return false, operatorGrantLineageUnavailable(err)
+				}
+				predecessor = rollover.View.Predecessor.ConversationID
+			}
+			return false, nil
+		})
+	})
+	return root, predecessor, err
 }
 
 func (s *Store) legacyChildAssignmentGrant(id seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error) {
@@ -191,79 +187,79 @@ func (s *Store) legacyChildAssignmentGrant(id seam.OpaqueID) (*seam.OperatorGran
 // child's "pending"/"explicit". Read only the bounded setup prefix; a large
 // active history must not become an authority lookup cost per turn.
 func (f *TranscriptFiles) legacyDelegatedGrant(ctx context.Context, id seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, seam.OpaqueID, error) {
-	path, transcriptID, err := f.path(string(id))
-	if err != nil {
-		return nil, false, "", operatorGrantTranscriptUnavailable(err)
-	}
-	stream, _, err := openTranscriptScanStream(path)
-	if err != nil {
-		return nil, false, "", operatorGrantTranscriptUnavailable(err)
-	}
-	defer stream.Close()
-	// Ownership and dispatch authentication stay with the send authority.
-	// Here an ordinary chat needs no proof beyond the absence of a delegation
-	// record. Assignments have been checked by the caller; retained child
-	// metadata and child admissions precede the first provider result.
-	const prefixBound = 128 << 10
-	bounded := &io.LimitedReader{R: stream, N: prefixBound}
-	reader := bufio.NewReaderSize(bounded, 4096)
+	var grant *seam.OperatorGrantSnapshot
+	var known bool
+	var predecessor seam.OpaqueID
 	var firstMeta, meta ConversationMeta
 	childMeta := func() bool {
 		return meta.ParentID != "" && (firstMeta.TitleSource == "pending" || firstMeta.TitleSource == "explicit")
 	}
-	for number := 1; number <= 32; number++ {
-		if err := ctx.Err(); err != nil {
-			return nil, false, "", err
-		}
-		// Old results included the entire turn and tool output on one line.
-		// Stop at the envelope without decoding or walking the body.
-		head, _ := reader.Peek(512)
-		if kind := lineKind(head); kind == "message" || kind == "result" {
-			return nil, childMeta(), "", nil
-		}
-		raw, err := reader.ReadBytes('\n')
-		if errors.Is(err, io.EOF) && len(raw) == 0 && bounded.N > 0 {
-			return nil, childMeta(), "", nil
-		}
-		if errors.Is(err, io.EOF) {
-			return nil, childMeta(), "", operatorGrantTranscriptUnavailable(errors.New("the transcript setup is incomplete or exceeds its read bound"))
-		}
-		if err != nil {
-			return nil, false, "", operatorGrantTranscriptUnavailable(err)
-		}
-		line, err := decodeTranscriptLine(raw, number, string(id), transcriptID)
-		if err != nil {
-			return nil, false, "", operatorGrantTranscriptUnavailable(err)
-		}
-		switch line.Kind {
-		case factKinds:
-			switch line.Fact {
-			case factMeta:
-				if err := json.Unmarshal(line.Value, &meta); err != nil {
-					return nil, false, "", operatorGrantTranscriptUnavailable(err)
+	const prefixBound = int64(128 << 10)
+	err := readTranscriptEvidence(ctx, f, string(id), "legacy_conversation_grant", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+		seen := 0
+		err := read.iterate(ctx, transcriptIndexQuery{Posting: transcriptIndexAll, Limit: 32}, func(loc transcriptIndexLocator) (bool, error) {
+			seen++
+			if loc.Kind == "message" || loc.Kind == "result" {
+				if loc.Offset+512 > prefixBound {
+					return false, operatorGrantTranscriptUnavailable(errors.New("the transcript setup exceeds its read bound"))
 				}
-				if firstMeta.Revision == 0 {
-					firstMeta = meta
-				}
-			case factRollover:
-				var rollover rolloverFact
-				if err := json.Unmarshal(line.Value, &rollover); err != nil {
-					return nil, false, "", operatorGrantLineageUnavailable(err)
-				}
-				if err := rolloverLinkReadable(id, rollover.View); err != nil {
-					return nil, false, "", operatorGrantLineageUnavailable(err)
-				}
-				return nil, false, rollover.View.Predecessor.ConversationID, nil
+				known = childMeta()
+				return false, nil
 			}
-		case "admission":
-			if line.Origin != nil && line.Origin.Work != nil && line.Origin.Work.OriginKind == "child" {
-				return line.OperatorGrant.Clone(), true, "", nil
+			if loc.Offset+loc.Size > prefixBound {
+				return false, operatorGrantTranscriptUnavailable(errors.New("the transcript setup exceeds its read bound"))
 			}
-		default:
-			return nil, false, "", operatorGrantTranscriptUnavailable(errors.New("the transcript setup has an unexpected line"))
+			line, err := read.line(ctx, loc)
+			if err != nil {
+				return false, operatorGrantTranscriptUnavailable(err)
+			}
+			switch line.Kind {
+			case factKinds:
+				switch line.Fact {
+				case factMeta:
+					if err := json.Unmarshal(line.Value, &meta); err != nil {
+						return false, operatorGrantTranscriptUnavailable(err)
+					}
+					if firstMeta.Revision == 0 {
+						firstMeta = meta
+					}
+				case factRollover:
+					var rollover rolloverFact
+					if err := json.Unmarshal(line.Value, &rollover); err != nil {
+						return false, operatorGrantLineageUnavailable(err)
+					}
+					if err := rolloverLinkReadable(id, rollover.View); err != nil {
+						return false, operatorGrantLineageUnavailable(err)
+					}
+					predecessor = rollover.View.Predecessor.ConversationID
+					return false, nil
+				}
+			case "admission":
+				if line.Origin != nil && line.Origin.Work != nil && line.Origin.Work.OriginKind == "child" {
+					grant, known = line.OperatorGrant.Clone(), true
+					return false, nil
+				}
+			default:
+				return false, operatorGrantTranscriptUnavailable(errors.New("the transcript setup has an unexpected line"))
+			}
+			return true, nil
+		})
+		if err != nil {
+			return err
 		}
+		if predecessor != "" || known {
+			return nil
+		}
+		if seen < 32 {
+			known = childMeta()
+			return nil
+		}
+		return operatorGrantTranscriptUnavailable(errors.New("the transcript setup exceeds its line bound"))
+	})
+	if err != nil {
+		return nil, false, "", err
 	}
-	return nil, childMeta(), "", operatorGrantTranscriptUnavailable(errors.New("the transcript setup exceeds its line bound"))
+	return grant, known, predecessor, nil
 }
 
 func preserveGrantReadCause(err error) error {

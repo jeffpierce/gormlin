@@ -11,9 +11,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Enabled by the join when the writer publishes evidence postings
-// and acquireTranscriptIndex stops returning its construction stub.
-const transcriptEvidenceIndexReady = false
+// The writer publishes these postings with each canonical line. Evidence
+// readers use them directly; strict readers refuse an unqualified cut.
+const transcriptEvidenceIndexReady = true
 
 type transcriptEvidenceSelectors struct {
 	Command string
@@ -103,6 +103,10 @@ func readTranscriptEvidence(ctx context.Context, reader transcriptIndexReader, c
 			if errors.As(err, &typed) {
 				r.Cause = typed.Cause
 			}
+		}
+		if err != nil {
+			slog.WarnContext(ctx, transcriptIndexReadMessage, r.logArgs()...)
+			return
 		}
 		slog.DebugContext(ctx, transcriptIndexReadMessage, r.logArgs()...)
 	}()

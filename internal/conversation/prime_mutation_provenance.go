@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -33,34 +34,50 @@ func (s *Store) IsDelegatedConversation(ctx context.Context, id seam.OpaqueID) (
 }
 
 func (f *TranscriptFiles) delegatedTranscript(ctx context.Context, id seam.OpaqueID) (bool, seam.OpaqueID, error) {
-	if err := ctx.Err(); err != nil {
-		return false, "", err
-	}
-	defer f.lockConv(string(id), "prime_mutation_provenance")()
-	state, _, _, err := f.state(string(id))
-	if err != nil {
-		return false, "", err
-	}
-	if len(state.ordered) == 0 {
-		return false, "", errors.New("conversation transcript is empty")
-	}
-	// The assignment can leave the job roster, but its accepted work remains
-	// in the transcript. It still identifies the conversation as delegated.
-	for _, line := range state.ordered {
-		if line.Kind == "admission" && line.Origin != nil && line.Origin.Work != nil {
-			work := line.Origin.Work
-			if work.OriginKind != "wake" || work.Producer.Kind == seam.DAGRunWorkProducerKind {
-				return true, "", nil
-			}
+	var delegated bool
+	var foundRollover bool
+	var predecessor seam.OpaqueID
+	err := readTranscriptEvidence(ctx, f, string(id), "prime_mutation_provenance", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+		if read.pin.Metadata().Binding.LastOrdinal == 0 {
+			return errors.New("conversation transcript is empty")
 		}
-	}
-	var rollover rolloverFact
-	found, err := readStateFact(string(id), state, factRollover, &rollover)
-	if err != nil || !found {
-		return false, "", err
-	}
-	if err := rolloverLinkReadable(id, rollover.View); err != nil {
-		return false, "", err
-	}
-	return false, rollover.View.Predecessor.ConversationID, nil
+		// Old accepted work remains evidence after it leaves the live roster.
+		if err := read.iterate(ctx, transcriptIndexQuery{Posting: transcriptIndexByKind, Key: "admission"}, func(loc transcriptIndexLocator) (bool, error) {
+			line, err := read.line(ctx, loc)
+			if err != nil {
+				return false, err
+			}
+			if line.Origin != nil && line.Origin.Work != nil {
+				work := line.Origin.Work
+				delegated = work.OriginKind != "wake" || work.Producer.Kind == seam.DAGRunWorkProducerKind
+			}
+			return !delegated, nil
+		}); err != nil || delegated {
+			return err
+		}
+		// Absence of a delegated admission is meaningful only at a strict cut.
+		if err := read.iterate(ctx, transcriptIndexQuery{Posting: transcriptIndexByFact, Key: factRollover, NewestFirst: true, Limit: 1}, func(loc transcriptIndexLocator) (bool, error) {
+			line, err := read.line(ctx, loc)
+			if err != nil {
+				return false, err
+			}
+			var rollover rolloverFact
+			if err := json.Unmarshal(line.Value, &rollover); err != nil {
+				return false, err
+			}
+			if err := rolloverLinkReadable(id, rollover.View); err != nil {
+				return false, err
+			}
+			foundRollover = true
+			predecessor = rollover.View.Predecessor.ConversationID
+			return false, nil
+		}); err != nil {
+			return err
+		}
+		if foundRollover && predecessor == "" {
+			return errors.New("conversation rollover predecessor is unavailable")
+		}
+		return nil
+	})
+	return delegated, predecessor, err
 }
