@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -62,7 +63,7 @@ func expandListBraces(pattern string) ([]string, error) {
 	return expand(pattern)
 }
 
-func listWalkRoot(directory string, patterns []string, absolute bool) (string, error) {
+func listWalkRoot(ctx context.Context, directory string, patterns []string, absolute bool) (string, error) {
 	var roots []string
 	for _, pattern := range patterns {
 		candidate := filepath.FromSlash(pattern)
@@ -79,7 +80,7 @@ func listWalkRoot(directory string, patterns []string, absolute bool) (string, e
 		} else {
 			base = globBase(candidate)
 		}
-		base, err := existingDirectoryAncestor(base)
+		base, err := existingDirectoryAncestor(ctx, base)
 		if err != nil {
 			return "", fmt.Errorf("fs.list: cannot inspect search root for pattern %q: %w", pattern, err)
 		}
@@ -109,9 +110,9 @@ func listWalkRoot(directory string, patterns []string, absolute bool) (string, e
 	return root, nil
 }
 
-func existingDirectoryAncestor(candidate string) (string, error) {
+func existingDirectoryAncestor(ctx context.Context, candidate string) (string, error) {
 	for {
-		info, err := os.Stat(candidate)
+		info, err := statRead(ctx, candidate)
 		if err == nil {
 			if info.IsDir() {
 				return candidate, nil

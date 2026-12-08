@@ -30,6 +30,16 @@ func boundedReadPath(ctx context.Context, action, path string) (string, error) {
 	return "", readRefused(ctx, action, verdict)
 }
 
+// statRead reads path's metadata for a read tool. At the Project tier it goes
+// the way the boundary reaches every path, every link on the way proven local
+// before it is followed, never the path by name.
+func statRead(ctx context.Context, path string) (fs.FileInfo, error) {
+	if boundary := tools.ReadBoundaryFrom(ctx); boundary != nil {
+		return boundary.Stat(path)
+	}
+	return os.Stat(path)
+}
+
 // OpenRead opens path for an fs read. At the Project tier the boundary opens
 // it and confirms the open handle is where the check looked, so a link changed
 // after the check cannot lead the read out. A refusal is a CodeDenied tool
@@ -162,7 +172,7 @@ func (w *boundedWalk) Walk(ctx context.Context, action string, fn func(path stri
 			return fn(path, entry, err, walkItem{walk: w, ctx: ctx, action: action, path: path, admitted: true})
 		})
 	}
-	info, err := os.Lstat(w.root)
+	info, err := w.boundary.Lstat(w.root)
 	if err != nil {
 		return fn(w.root, nil, err, walkItem{walk: w, ctx: ctx, action: action, path: w.root})
 	}

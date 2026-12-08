@@ -56,7 +56,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	}
 	walkMissing := false
 	if !absolute {
-		directoryInfo, statErr := os.Stat(dir)
+		directoryInfo, statErr := statRead(ctx, dir)
 		if os.IsNotExist(statErr) {
 			walkMissing = true
 		} else if statErr != nil {
@@ -67,7 +67,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	}
 	walkRoot := dir
 	if !walkMissing {
-		walkRoot, err = listWalkRoot(dir, patterns, absolute)
+		walkRoot, err = listWalkRoot(ctx, dir, patterns, absolute)
 		if err != nil {
 			return tools.ToolResult{}, err
 		}
@@ -81,10 +81,10 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	// Every entry is checked before the walk descends into it, reads a
 	// .gitignore from it or reads its metadata.
 	walk := newBoundedWalk(ctx, walkRoot)
-	ignorer := newIgnoreState(walkRoot)
+	ignorer := newIgnoreState(ctx, walkRoot)
 	ignorer.open = walk.ignoreOpener(ctx, "list")
 	newest := newestFiles{limit: limit}
-	walkInfo, walkStatErr := os.Stat(walkRoot)
+	walkInfo, walkStatErr := statRead(ctx, walkRoot)
 	var walkErr error
 	if walkStatErr == nil && (!walkInfo.IsDir() && !absolute) {
 		return tools.ToolResult{}, newToolError(CodePath, fmt.Sprintf("fs.list: search root %q is not a directory", walkRoot), nil)

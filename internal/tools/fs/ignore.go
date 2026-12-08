@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -40,9 +41,9 @@ type ignoreState struct {
 	open func(path string) (*os.File, error)
 }
 
-func newIgnoreState(root string) *ignoreState {
+func newIgnoreState(ctx context.Context, root string) *ignoreState {
 	root, _ = filepath.Abs(root)
-	if info, err := os.Stat(root); err == nil && !info.IsDir() {
+	if info, err := statRead(ctx, root); err == nil && !info.IsDir() {
 		root = filepath.Dir(root)
 	}
 	return &ignoreState{root: filepath.Clean(root), rules: make(map[string][]ignoreRule)}

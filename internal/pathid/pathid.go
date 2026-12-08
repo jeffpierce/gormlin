@@ -72,22 +72,28 @@ func Within(path, root string) bool {
 // exist yet is compared by spelling, exactly, case included, since no file
 // inside it exists to prove anything.
 func Covers(root, path string) bool {
+	return CoversWith(root, path, os.Stat)
+}
+
+// CoversWith is Covers with path's ancestors read by stat: StatLocal, for a
+// path that has not been proven to lead nowhere it should not.
+func CoversWith(root, path string, stat func(string) (os.FileInfo, error)) bool {
 	if rootInfo, err := os.Stat(root); err == nil {
-		return coveredByIdentity(rootInfo, path)
+		return coveredByIdentity(rootInfo, path, stat)
 	}
 	resolvedRoot, err := ResolveLenient(root)
 	if err != nil {
 		return false
 	}
 	if rootInfo, err := os.Stat(resolvedRoot); err == nil {
-		return coveredByIdentity(rootInfo, path)
+		return coveredByIdentity(rootInfo, path, stat)
 	}
 	return withinExactly(path, root) || withinExactly(path, resolvedRoot)
 }
 
-func coveredByIdentity(rootInfo os.FileInfo, path string) bool {
+func coveredByIdentity(rootInfo os.FileInfo, path string, stat func(string) (os.FileInfo, error)) bool {
 	for current := filepath.Clean(path); ; current = filepath.Dir(current) {
-		if info, err := os.Stat(current); err == nil && os.SameFile(info, rootInfo) {
+		if info, err := stat(current); err == nil && os.SameFile(info, rootInfo) {
 			return true
 		}
 		if filepath.Dir(current) == current {

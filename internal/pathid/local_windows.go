@@ -3,14 +3,15 @@
 package pathid
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/windows"
 )
 
-var localOps = &linkOps{lstat: os.Lstat, readlink: os.Readlink, isNetwork: IsNetworkPath}
+// localHops walks every path a read the operator has not seen will open:
+// following a link here can open a network share on its own.
+var localHops = rootHops(IsNetworkPath)
 
 // IsNetworkPath reports a Windows path on another machine: a UNC share
 // (\\host\share, \\?\UNC\host\share), a device namespace path (\\.\, which

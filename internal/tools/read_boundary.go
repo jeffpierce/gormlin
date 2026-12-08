@@ -132,7 +132,7 @@ func NewReadBoundary(workspaceRoots []string, added []toolperm.AddedFolder, sour
 		if clean, err := filepath.Abs(filepath.Clean(root.path)); err == nil {
 			spellings = append(spellings, clean)
 		}
-		resolved, err := pathid.ResolveLenient(root.path)
+		resolved, err := localFS.resolve(root.path)
 		if err == nil {
 			spellings = append(spellings, resolved)
 		}
@@ -142,7 +142,7 @@ func NewReadBoundary(workspaceRoots []string, added []toolperm.AddedFolder, sour
 			b.credentials = append(b.credentials, credentialRoot{path: spelling, folded: strings.ToLower(spelling), class: root.class})
 		}
 		if err == nil {
-			if info, statErr := os.Stat(resolved); statErr == nil {
+			if info, statErr := localFS.stat(resolved); statErr == nil {
 				b.credentials = append(b.credentials, credentialRoot{path: resolved, folded: strings.ToLower(resolved), class: root.class, info: info})
 			}
 		}
@@ -166,7 +166,7 @@ func (b *ReadBoundary) Check(raw string) ReadVerdict {
 			Cause:  "a device path or a network share outside every allowed folder is not opened",
 			Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " is outside them"}
 	}
-	resolved, err := pathid.ResolveLocal(lexical)
+	resolved, err := localFS.resolve(lexical)
 	if errors.Is(err, pathid.ErrNetworkPath) {
 		return ReadVerdict{Path: lexical, PathClass: ReadPathLinkOutside, Rule: ReadRuleBoundary, Cause: err.Error(),
 			Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " is a link that leads to a network location, which is not opened"}
@@ -228,7 +228,7 @@ func (b *ReadBoundary) decide(raw, lexical, resolved string, cached bool) ReadVe
 			Cause: "the resolved path is inside " + found.class}
 	}
 	for _, candidate := range b.folders {
-		if pathid.Within(lexical, candidate.path) || pathid.Covers(candidate.path, lexical) {
+		if pathid.Within(lexical, candidate.path) || pathid.CoversWith(candidate.path, lexical, localFS.stat) {
 			return ReadVerdict{Path: resolved, PathClass: ReadPathLinkOutside, Rule: ReadRuleBoundary,
 				Cause:  "a link inside " + candidate.class + " resolves outside every allowed folder",
 				Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " is a link that leads outside them"}
@@ -283,7 +283,10 @@ type DirHandle struct {
 
 // OpenDir opens an allowed verdict's folder and proves the handle.
 func (b *ReadBoundary) OpenDir(verdict ReadVerdict, raw string) (*DirHandle, ReadVerdict, error) {
-	root, err := os.OpenRoot(verdict.Path)
+	root, err := localFS.openRoot(verdict.Path)
+	if errors.Is(err, pathid.ErrNetworkPath) {
+		return nil, networkAtOpenVerdict(raw, verdict.Path, err), nil
+	}
 	if err != nil {
 		return nil, verdict, err
 	}
@@ -362,7 +365,10 @@ func (b *ReadBoundary) Open(raw string) (*os.File, ReadVerdict, error) {
 
 // OpenVerdict opens an allowed verdict's path and confirms the handle, as Open.
 func (b *ReadBoundary) OpenVerdict(verdict ReadVerdict, raw string) (*os.File, ReadVerdict, error) {
-	file, err := os.Open(verdict.Path)
+	file, err := localFS.open(verdict.Path)
+	if errors.Is(err, pathid.ErrNetworkPath) {
+		return nil, networkAtOpenVerdict(raw, verdict.Path, err), nil
+	}
 	if err != nil {
 		return nil, verdict, err
 	}
@@ -402,6 +408,16 @@ func (b *ReadBoundary) confirmOpen(file *os.File, raw string, verdict ReadVerdic
 	return changedVerdict(raw, verdict.Path, "the file opened is not the file checked: the path changed between the check and the open"), false
 }
 
+// networkAtOpenVerdict is a path that passed the check and, by the time it was
+// opened, led through a link to a network location: the walk refused the hop
+// before anything there was opened.
+func networkAtOpenVerdict(raw, path string, err error) ReadVerdict {
+	return ReadVerdict{Path: path, PathClass: ReadPathLinkOutside, Rule: ReadRuleBoundary,
+		Cause: "the path changed between the check and the open: " + err.Error(),
+		Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) +
+			" changed while it was being opened and now leads to a network location, which is not opened"}
+}
+
 func changedVerdict(raw, path, cause string) ReadVerdict {
 	return ReadVerdict{Path: path, PathClass: ReadPathLinkOutside, Rule: ReadRuleBoundary, Cause: cause,
 		Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " changed while it was being opened and now leads outside them"}
@@ -409,7 +425,7 @@ func changedVerdict(raw, path, cause string) ReadVerdict {
 
 func (b *ReadBoundary) stat(path string, cached bool) os.FileInfo {
 	if !cached {
-		info, err := os.Stat(path)
+		info, err := localFS.stat(path)
 		if err != nil {
 			return nil
 		}
@@ -421,7 +437,7 @@ func (b *ReadBoundary) stat(path string, cached bool) os.FileInfo {
 	if ok {
 		return info
 	}
-	info, err := os.Stat(path)
+	info, err := localFS.stat(path)
 	if err != nil {
 		info = nil
 	}
@@ -692,6 +708,26 @@ func ReadBoundaryFrom(ctx context.Context) *ReadBoundary {
 func (v ReadVerdict) Attrs() []any {
 	return []any{"read_path_class", v.PathClass, "read_rule", v.Rule, "read_cause", v.Cause, "read_resolved_path", boundedTarget(v.Path)}
 }
+
+// localFS is how the boundary reaches a path it has not opened yet: through
+// the hop walk, every link proven local before it is followed, and what was
+// proven opened through the walk's own handle, never by name again. Tests
+// replace it to prove every reach goes this way.
+var localFS = struct {
+	resolve  func(string) (string, error)
+	open     func(string) (*os.File, error)
+	openRoot func(string) (*os.Root, error)
+	stat     func(string) (fs.FileInfo, error)
+	lstat    func(string) (fs.FileInfo, error)
+}{pathid.ResolveLocal, pathid.OpenLocal, pathid.OpenRootLocal, pathid.StatLocal, pathid.LstatLocal}
+
+// Stat reads a path's metadata the way the boundary reaches every path: every
+// link on the way proven local before it is followed. It decides nothing; the
+// read tools use it for the metadata they read around a check.
+func (b *ReadBoundary) Stat(path string) (fs.FileInfo, error) { return localFS.stat(path) }
+
+// Lstat is Stat for the entry itself, not followed.
+func (b *ReadBoundary) Lstat(path string) (fs.FileInfo, error) { return localFS.lstat(path) }
 
 // finalPathOf names an open file; tests replace it to prove the boundary
 // fails closed when the native answer errors.
