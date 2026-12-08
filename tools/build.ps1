@@ -240,7 +240,7 @@ try {
             $nativeArgs = @('-shared', '-O2', '-static-libgcc', '-DCEF_API_VERSION=CEF_API_VERSION_LAST',
                 '-DGORMLIN_CEF_NATIVE_CHILD', "-I$($cgo.CefSdkRoot)", "-I$shimRoot", "-I$work",
                 (Join-Path $PSScriptRoot 'windows/cef-native-client.c')) + @($rendererSources) +
-                @('-luser32', '-lshell32', '-lbcrypt', '-o', $stageDll)
+                @('-luser32', '-lshell32', '-lbcrypt', '-ladvapi32', '-o', $stageDll)
             Invoke-NativeStep -Step 'build C-only CEF bootstrap client' -FilePath $cgo.CcPath -Arguments $nativeArgs
             New-WindowsBootstrap -SdkRoot $cgo.CefSdkRoot -Target $stageExe -Work $work -BuildVersion $gitDescribe
             $stageElf = Join-Path $work 'chrome_elf.dll'

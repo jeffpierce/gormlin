@@ -4,6 +4,7 @@
 #include <shellapi.h>
 
 #include "shim_child_process_windows.h"
+#include "shim_windows_start_policy.h"
 
 /* Every CEF child process on Windows (renderer, GPU, utility) is this
  * executable started again with --type=<role>. When Chromium ends a child on
@@ -87,17 +88,18 @@ static void put_prefix(line_t* l, const char* severity) {
   put(l, g_type);
 }
 
-static int all_digits(const WCHAR* s) {
-  if (s == NULL || *s == 0) return 0;
-  for (; *s != 0; s++) if (*s < L'0' || *s > L'9') return 0;
-  return 1;
+static int emit_to(HANDLE out, const line_t* l) {
+  DWORD wrote = 0;
+  return out != INVALID_HANDLE_VALUE && out != NULL &&
+         WriteFile(out, l->p, (DWORD)l->n, &wrote, NULL) && wrote == (DWORD)l->n;
 }
 
 static void emit(line_t* l) {
-  DWORD wrote = 0;
-  HANDLE out = g_log_file != INVALID_HANDLE_VALUE ? g_log_file : g_stderr;
   l->p[l->n++] = '\n';
-  if (out != INVALID_HANDLE_VALUE && out != NULL) WriteFile(out, l->p, (DWORD)l->n, &wrote, NULL);
+  if (!emit_to(g_log_file, l) && !emit_to(g_stderr, l)) {
+    l->p[l->n] = 0;
+    OutputDebugStringA(l->p);
+  }
 }
 
 static void put_version(line_t* l, const char* label, int which) {
@@ -194,59 +196,87 @@ static int has_prefix(const WCHAR* s, const WCHAR* prefix) {
   return 1;
 }
 
-static int open_child_log(void) {
-  int argc = 0, i;
-  if (g_child_detected) return 1;
-  LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-  const WCHAR* type = NULL;
-  const WCHAR* log_path = NULL;
-  const WCHAR* service_type = NULL;
-  if (argv == NULL) return 0; /* no argument list: not a child CEF started */
-  for (i = 1; i < argc; i++) {
-    if (has_prefix(argv[i], L"--type=")) type = argv[i] + 7;
-    else if (has_prefix(argv[i], L"--log-file=")) log_path = argv[i] + 11;
-    else if (has_prefix(argv[i], L"--service-sandbox-type=")) service_type = argv[i] + 23;
+/* Chromium sends a decimal uint32 log handle, not a filename, when its
+ * enable-logging destination is "handle". Borrow that process capability
+ * without closing it: Chromium still needs it to initialize logging. Never
+ * create a file based on a child command line. */
+static HANDLE inherited_log(const WCHAR* s) {
+  uint32_t v = 0;
+  DWORD flags;
+  if (!s || !*s) return INVALID_HANDLE_VALUE;
+  for (; *s; ++s) {
+    if (*s < L'0' || *s > L'9' || v > (UINT32_MAX - (*s - L'0')) / 10) {
+      g_log_open_error = ERROR_INVALID_PARAMETER;
+      return INVALID_HANDLE_VALUE;
+    }
+    v = 10*v + (*s - L'0');
   }
-  /* No --type: the browser process, whose own crashes reach the Go runtime's
-   * trace or Windows error reporting. */
-  if (type == NULL) {
+  HANDLE h = (HANDLE)(uintptr_t)v;
+  if (!GetHandleInformation(h, &flags)) {
+    g_log_open_error = GetLastError();
+    return INVALID_HANDLE_VALUE;
+  }
+  if (!(flags & HANDLE_FLAG_INHERIT) || GetFileType(h) != FILE_TYPE_DISK) {
+    g_log_open_error = ERROR_INVALID_HANDLE;
+    return INVALID_HANDLE_VALUE;
+  }
+  return h;
+}
+
+static void copy_switch_label(char* out, size_t cap, const WCHAR* value, size_t n) {
+  size_t i;
+  for (i = 0; value && i < n && i + 1 < cap; ++i) {
+    WCHAR c = value[i];
+    out[i] = (c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') || c == L'-' ? (char)c : '?';
+  }
+  out[i] = 0;
+}
+
+static int open_child_log(void) {
+  int argc = 0;
+  if (g_child_detected) return 1;
+  g_stderr = GetStdHandle(STD_ERROR_HANDLE);
+  const WCHAR* raw = GetCommandLineW();
+  while (shim_windows_arg_space(*raw)) ++raw;
+  LPWSTR* argv = CommandLineToArgvW(raw, &argc);
+  if (!argv) return 0;
+  shim_windows_role_t role = shim_windows_role(argc, argv);
+  if (!role.types) {
     LocalFree(argv);
     return 0;
   }
-  for (i = 0; type[i] != 0 && i < (int)sizeof(g_type) - 1; i++)
-    g_type[i] = type[i] < 0x80 ? (char)type[i] : '?';
-  g_type[i] = 0;
-  if (service_type != NULL) {
-    for (i = 0; service_type[i] != 0 && i < (int)sizeof(g_service_type) - 1; i++)
-      g_service_type[i] = service_type[i] < 0x80 ? (char)service_type[i] : '?';
-    g_service_type[i] = 0;
+  copy_switch_label(g_type, sizeof(g_type), role.type, role.type_len);
+  copy_switch_label(g_service_type, sizeof(g_service_type), role.service, role.service_len);
+  const WCHAR* log = NULL;
+  int use_handle = 0;
+  for (int i = 1; i < argc; ++i) {
+    // Chrome emits these switches canonically. Nothing else is a log capability.
+    if (wcscmp(argv[i], L"--") == 0 || has_prefix(argv[i], L"--single-argument")) break;
+    if (has_prefix(argv[i], L"--log-file=")) log = argv[i] + 11;
+    if (has_prefix(argv[i], L"--enable-logging="))
+      use_handle = wcscmp(argv[i] + 17, L"handle") == 0;
   }
   g_main_thread = GetCurrentThreadId();
   WCHAR trace[2];
   g_trace_boot = GetEnvironmentVariableW(L"GORMLIN_CEF_BOOT_WITNESS", trace, 2) == 1 &&
                  trace[0] == L'1';
-  g_stderr = GetStdHandle(STD_ERROR_HANDLE);
-  /* The engine gives a child its log as an inherited handle number, not a
-   * path. A number is never opened as a file: that would create a file of
-   * that name in whatever folder the application was started from. */
-  if (log_path != NULL && log_path[0] != 0 && !all_digits(log_path)) {
-    g_log_file = CreateFileW(log_path, FILE_APPEND_DATA,
-                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                             NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (g_log_file == INVALID_HANDLE_VALUE) g_log_open_error = GetLastError();
-  }
-  g_log_kind = g_log_file != INVALID_HANDLE_VALUE ? "open" : log_path == NULL ? "not_given"
-          : all_digits(log_path) ? "handle_number_not_opened" : "open_failed";
+  if (use_handle && log) g_log_file = inherited_log(log);
+  g_log_kind = g_log_file != INVALID_HANDLE_VALUE ? "inherited_handle" :
+      use_handle ? "inherited_handle_unavailable" : "not_given";
   g_child_detected = 1;
   LocalFree(argv);
   return 1;
 }
 
-static void sandbox_line(const char* record, const char* stage, const char* cause) {
+static void sandbox_line(const char* record, const char* outcome, const char* stage,
+                         const char* cause, DWORD error, DWORD integrity,
+                         int restricted, int appcontainer) {
   char buf[512];
   line_t l = {buf, 0, (int)sizeof(buf)};
   put(&l, "CEF_SANDBOX|");
   put(&l, record);
+  put(&l, "|outcome=");
+  put(&l, outcome);
   put(&l, "|stage=");
   put(&l, stage);
   put(&l, "|cause=");
@@ -257,20 +287,30 @@ static void sandbox_line(const char* record, const char* stage, const char* caus
   put(&l, g_service_type);
   put(&l, "|pid=");
   put_dec(&l, GetCurrentProcessId(), 0);
+  put(&l, "|win32_error=");
+  put_dec(&l, error, 0);
+  if (outcome && lstrcmpA(outcome, "entered") == 0) {
+    put(&l, "|observed=1|integrity=");
+    put_dec(&l, integrity, 0);
+    put(&l, "|restricted=");
+    put_dec(&l, restricted != 0, 0);
+    put(&l, "|appcontainer=");
+    put_dec(&l, appcontainer != 0, 0);
+  } else {
+    put(&l, "|observed=0");
+  }
   emit(&l);
 }
 
-/* Runs on the native entry thread before crossing into Go. The borrowed
- * structure is configuration, not proof that the kernel token is restricted. */
-void shim_windows_record_sandbox_handoff(void* sandbox_info) {
-  if (open_child_log())
-    sandbox_line("helper|outcome=handoff", "RunWinMain",
-                 sandbox_info ? "bootstrap_context_supplied" : "bootstrap_context_missing");
+void shim_windows_sandbox_observation(const char* outcome, const char* stage, const char* cause,
+    DWORD error, DWORD integrity, int restricted, int appcontainer) {
+  open_child_log();
+  sandbox_line("helper", outcome, stage, cause, error, integrity, restricted, appcontainer);
 }
 
 void shim_windows_sandbox_phase(const char* stage) {
   if (g_trace_boot)
-    sandbox_line("trace", stage, "native_phase_reached");
+    sandbox_line("trace", "reached", stage, "native_phase_reached", 0, 0, 0, 0);
 }
 
 void shim_child_crash_recorder_install(void) {

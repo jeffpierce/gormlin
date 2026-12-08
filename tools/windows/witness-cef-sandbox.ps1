@@ -94,6 +94,26 @@ function Record-ChildSnapshot([int]$BrokerId) {
     }
 }
 
+# Negative policy witnesses run only against this build's extracted package.
+# No pages, scripts or user profiles are involved. Require our refusal, not
+# merely any nonzero exit from Windows or Chromium.
+function Assert-StartupRefused([string]$Name, [string[]]$Arguments, [string]$Cause, [int]$Code = 77) {
+    $errFile = Join-Path $evidence "$Name.stderr.log"
+    $child = Start-Process -FilePath $exe -ArgumentList $Arguments -WorkingDirectory (Split-Path -Parent $exe) `
+        -RedirectStandardOutput (Join-Path $evidence "$Name.stdout.log") -RedirectStandardError $errFile -PassThru
+    try {
+        if (-not $child.WaitForExit(10000)) { throw "$Name did not settle within 10 seconds" }
+        $receipt = @(Select-String -LiteralPath $errFile -Pattern ('^CEF_SANDBOX\|(?:host|helper)\|outcome=refused\|.*\|cause={0}\|' -f $Cause))
+        if ($child.ExitCode -ne $Code -or $receipt.Count -ne 1) {
+            throw "$Name did not produce one $Cause refusal with exit $Code (exit=$($child.ExitCode), receipts=$($receipt.Count))"
+        }
+        Write-Host "PASS: $Name -> $Code / $Cause"
+    } finally {
+        if (-not $child.HasExited) { & taskkill.exe /PID $child.Id /T /F | Out-Host }
+        $child.Dispose()
+    }
+}
+
 function Read-Receipts {
     if (Test-Path -LiteralPath $eventLog) {
         foreach ($line in Get-Content -LiteralPath $eventLog) {
@@ -108,6 +128,22 @@ try {
     # Never use a runtime override: this is a test of the extracted ZIP.
     Remove-Item Env:GORMLIN_CEF_DIR -ErrorAction SilentlyContinue
     $env:GORMLIN_CEF_BOOT_WITNESS = "1"
+    Assert-StartupRefused -Name manual-renderer -Arguments @('--type=renderer') -Cause target_services_missing
+    Assert-StartupRefused -Name sandbox-disabled -Arguments @('--type=renderer','--no-sandbox') -Cause sandbox_disabled_by_switch
+    Assert-StartupRefused -Name duplicate-type -Arguments @('--type=utility','--type=renderer') -Cause ambiguous_switches
+    $goHost = Join-Path (Split-Path -Parent $exe) 'cef/gormlin-go.dll'
+    $savedHost = "$goHost.witness-backup"
+    Move-Item -LiteralPath $goHost -Destination $savedHost
+    try {
+        Assert-StartupRefused -Name missing-go-host -Arguments @('--version') -Cause host_dll_missing -Code 70
+        $earlyLog = Join-Path $env:LOCALAPPDATA 'Gormlin/windows-bootstrap.log'
+        if (-not (Select-String -LiteralPath $earlyLog -Pattern 'outcome=refused\|stage=open_go_host\|cause=host_dll_missing\|')) {
+            throw 'The missing-host refusal was not retained in the GUI startup log'
+        }
+        Copy-Item -LiteralPath $earlyLog -Destination (Join-Path $evidence 'windows-bootstrap.log')
+    } finally {
+        Move-Item -LiteralPath $savedHost -Destination $goHost
+    }
     $argv = @(('--data-root="{0}"' -f $profile), '--autorun-stage=browser', '--no-activation-registration',
         '--log-level=info', '--exit-after-seconds=120')
     $launch = @{ FilePath = $exe; ArgumentList = $argv; WorkingDirectory = (Split-Path -Parent $exe);
@@ -138,6 +174,7 @@ try {
     $broker = [GormlinSandboxToken]::Read([uint32]$proc.Id)
     if ($broker[0] -lt 0x2000) { throw "Expected a normal broker token, got integrity $($broker[0])" }
     $seen = 0
+    $rendererIds = @()
     foreach ($child in Get-CimInstance Win32_Process -Filter "ParentProcessId = $($proc.Id)") {
         if ($child.CommandLine -notmatch '(?:^|\s)"?--type=(renderer|gpu-process|utility)(?:["\s]|$)') { continue }
         $role = $Matches[1]
@@ -162,10 +199,21 @@ try {
             if (($modules -inotcontains 'libcef.dll') -or ($modules -icontains 'gormlin-go.dll')) {
                 throw "Renderer $($child.ProcessId) must map libcef without the privileged Go DLL"
             }
+            $rendererIds += $child.ProcessId
             $seen++
         }
     }
     if ($seen -eq 0) { throw 'No live renderer child token was witnessed' }
+    $cefLog = Join-Path $profile 'logs/cef.log'
+    $receipts = @(Select-String -LiteralPath $cefLog -Pattern 'CEF_SANDBOX\|helper\|outcome=entered\|.*\|type=renderer\|')
+    $matched = @($rendererIds | Where-Object {
+        $rendererId = $_
+        @($receipts | Where-Object { $_.Line -match ('\|pid={0}\|' -f $rendererId) }).Count -gt 0
+    })
+    if ($matched.Count -eq 0) {
+        throw 'No admitted renderer receipt in cef.log matched a renderer observed by the kernel token witness'
+    }
+    Write-Host "PASS: $($matched.Count) live renderer receipt(s) survived in cef.log via the inherited handle"
     Write-Host "PASS: packaged app committed Home; $seen renderer child token(s) were Low/Untrusted and restricted or AppContainer"
 } finally {
     $env:GORMLIN_CEF_DIR = $previousCef

@@ -6,8 +6,6 @@
 #include <string.h>
 #include "_cgo_export.h"
 
-void shim_windows_record_sandbox_handoff(void* sandbox_info);
-
 CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR command_line,
                                     int show, void* sandbox_info,
                                     cef_version_info_t* version_info) {
@@ -22,9 +20,9 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR command_line,
                                sizeof(version_info->sandbox_compat_hash) ||
       memcmp(version_info->sandbox_compat_hash, CEF_SANDBOX_COMPAT_HASH,
              sizeof(version_info->sandbox_compat_hash)) != 0) {
-    /* Pass no capability so ordinary startup emits the typed refusal. */
-    sandbox_info = NULL;
+    /* The native dispatcher has already checked this. Never downgrade an
+     * incompatible handoff to the "use the bootstrap launcher" error. */
+    return 77;
   }
-  shim_windows_record_sandbox_handoff(sandbox_info);
   return gormlinRunWindows(sandbox_info);
 }
