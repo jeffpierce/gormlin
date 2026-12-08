@@ -12,11 +12,15 @@ import (
 
 // heldTransport answers each request with the status it is given, holding the
 // answer until the test lets it go, so the test decides the order in which
-// answers reach the observer.
+// answers reach the observer. It says the request was sent only once it is
+// running: the observing transport has taken refusalsSeen by then
+// (transport_http.go samples it just before calling this transport), so a
+// request the test calls in flight really was sent before what follows.
 type heldTransport struct{}
 
 func (heldTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	held := request.Context().Value(heldAnswerKey{}).(*heldAnswer)
+	close(held.sent)
 	<-held.release
 	return &http.Response{StatusCode: held.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("")), Request: request}, nil
 }
@@ -24,6 +28,7 @@ func (heldTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 type heldAnswerKey struct{}
 type heldAnswer struct {
 	status  int
+	sent    chan struct{}
 	release chan struct{}
 }
 
@@ -37,22 +42,26 @@ func sendHeld(t *testing.T, observer *rawObserver, endpoint string, status int) 
 		t.Fatal(err)
 	}
 	transport := &observedRoundTripper{base: heldTransport{}, observer: observer, boundary: &httpOriginBoundary{endpoint: parsed}}
-	held := &heldAnswer{status: status, release: make(chan struct{})}
+	held := &heldAnswer{status: status, sent: make(chan struct{}), release: make(chan struct{})}
 	request, err := http.NewRequestWithContext(context.WithValue(context.Background(), heldAnswerKey{}, held), http.MethodPost, endpoint, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
-	started := make(chan struct{})
 	go func() {
 		defer close(done)
-		close(started)
 		response, err := transport.RoundTrip(request)
 		if err == nil {
 			_ = response.Body.Close()
 		}
 	}()
-	<-started
+	// Before the answer goes, this request has been sent (gormlin_bugs:649:
+	// a start signal from before RoundTrip let the next request be sent first).
+	select {
+	case <-held.sent:
+	case <-done:
+		t.Fatal("the observing transport returned before sending the request")
+	}
 	return func() { close(held.release); <-done }
 }
 
