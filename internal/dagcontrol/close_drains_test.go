@@ -138,3 +138,34 @@ func TestCloseWaitsForAControlPastQualification(t *testing.T) {
 		t.Fatalf("the drained Cancel should save its fence: out=%+v err=%v\n%s", r.out, r.err, r.receipt)
 	}
 }
+
+// Dot, PR 52 pass 1, finding 2: a Cancel whose stop the closing Service refused
+// started no stop, and its receipt said child_delivery=already_in_flight though
+// no child had been asked by anyone. It now says deferred, with the count.
+func TestDeferredStopIsNotReportedAsInFlight(t *testing.T) {
+	r := cancelAcrossClose(t)
+	if strings.Contains(r.receipt, "child_delivery=already_in_flight") {
+		t.Fatalf("a stop deferred by Close is reported as already in flight:\n%s", r.receipt)
+	}
+	for _, want := range []string{"child_delivery=deferred", "stops_deferred=1"} {
+		if !strings.Contains(r.receipt, want) {
+			t.Fatalf("receipt lacks %s:\n%s", want, r.receipt)
+		}
+	}
+}
+
+// Dot, PR 52 pass 1, finding 3: the deferral was a separate DEBUG line that
+// called the cancel saved before the fence write. It is now on the control's
+// INFO receipt, written after the fence outcome is known, and the DEBUG line
+// is gone for this path (the sweep keeps its own, for a cancel already saved).
+func TestDeferredStopIsOnTheInfoReceiptAfterTheFence(t *testing.T) {
+	r := cancelAcrossClose(t)
+	if strings.Contains(r.log, "via=act_first") || strings.Contains(r.log, `msg="DAG stop not started while the service closes"`) {
+		t.Fatalf("the act-first deferral still logs its own line:\n%s", r.log)
+	}
+	for _, want := range []string{"level=INFO", "fence=saved", "deferred_by=service_closing", `deferred_effect="the saved cancel is delivered by the sweep at the next start"`} {
+		if !strings.Contains(r.receipt, want) {
+			t.Fatalf("receipt lacks %s:\n%s", want, r.receipt)
+		}
+	}
+}

@@ -161,3 +161,27 @@ func TestSlowStopReachesTheDurableLogOnly(t *testing.T) {
 		t.Fatalf("a slow but successful stop reached Recent problems: %+v", entries)
 	}
 }
+
+// A stop the closing Service did not start is named deferred, with its count
+// and why, on the control's own event; the sweep at the next start delivers it
+// only when the fence is durable, so the effect line is not claimed otherwise.
+func TestDeferredStopsFollowTheFence(t *testing.T) {
+	d := stopDelivery{path: stopPathActFirst, deferred: 1}
+	line := settleOne(t, seam.DAGMutation{Disposition: "cancel_requested"}, nil, true, d)
+	requireFields(t, line, "level=INFO", "child_delivery=deferred", "fence=saved", "stops_deferred=1", "deferred_by=service_closing", "deferred_effect=")
+	line = settleOne(t, seam.DAGMutation{Disposition: "already_cancelling"}, nil, true, d)
+	requireFields(t, line, "child_delivery=deferred", "fence=already_recorded", "stops_deferred=1", "deferred_effect=")
+	for _, out := range []struct {
+		m   seam.DAGMutation
+		err error
+	}{{seam.DAGMutation{Disposition: "already_terminal"}, nil}, {seam.DAGMutation{}, errors.New("synthetic fence save failure")}} {
+		line = settleOne(t, out.m, out.err, true, d)
+		requireFields(t, line, "child_delivery=deferred", "stops_deferred=1", "deferred_by=service_closing")
+		if strings.Contains(line, "deferred_effect=") {
+			t.Fatalf("no durable fence, yet the sweep is promised: %s", line)
+		}
+	}
+	// Started and deferred stops in one call: the call did ask a child, and the rest are counted.
+	line = settleOne(t, seam.DAGMutation{Disposition: "cancel_requested"}, nil, true, stopDelivery{path: stopPathActFirst, started: 1, deferred: 1})
+	requireFields(t, line, "child_delivery=requested", "stops_deferred=1")
+}

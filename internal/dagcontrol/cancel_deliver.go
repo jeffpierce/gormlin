@@ -116,7 +116,7 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 		}) {
 			wg.Done()
 			s.flight.end(w.AttemptID, "")
-			s.noteStopNotStarted(w, "act_first")
+			delivery.deferred++ // the control's unit event reports it once the fence outcome is known (control_settle.go)
 			continue
 		}
 		unit.Count("stops_started", 1)
@@ -186,7 +186,7 @@ func (s *Service) sweepPendingCancels() {
 		}
 		if !s.background.start(func() { s.recordStop(w) }) {
 			s.flight.end(w.AttemptID, "")
-			s.noteStopNotStarted(w, "background")
+			s.noteSweepStopNotStarted(w)
 		}
 	}
 }
@@ -214,9 +214,10 @@ func (s *Service) recordStop(w dag.CancelWork) {
 	s.signal("cancel_progress", false)
 }
 
-// noteStopNotStarted records a stop the closing Service did not start. The
-// cancel is saved without a response, so the next start's sweep delivers it.
-func (s *Service) noteStopNotStarted(w dag.CancelWork, via string) {
-	s.cfg.Logger.Debug("DAG stop not started while the service closes", "module", "dag", "run_id", w.RunID, "attempt_id", w.AttemptID,
-		"via", via, "cause", "service_closing", "effect", "the saved cancel is swept again at the next start")
+// noteSweepStopNotStarted records a sweep stop the closing Service did not
+// start. The sweep listed it from the saved cancels without a response, so it is
+// already durable and the next start's sweep delivers it: detail, not a problem.
+func (s *Service) noteSweepStopNotStarted(w dag.CancelWork) {
+	s.cfg.Logger.Debug("DAG sweep stop not started while the service closes", "module", "dag", "run_id", w.RunID, "attempt_id", w.AttemptID,
+		"cause", "service_closing", "effect", "the saved cancel is swept again at the next start")
 }
