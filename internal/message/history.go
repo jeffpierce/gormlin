@@ -64,7 +64,7 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd *seam.SendComma
 	}
 	// Committed partial pairs are real conversation history. Non-committed
 	// failed attempts remain separate host-origin recovery observations.
-	replayed, excluded, repair, dropped := replayHistory(transcript)
+	replayed, excluded, repair, stopped := replayHistory(transcript)
 	recoveryAttempts, recoveryBytes, recoveryTruncated := 0, 0, false
 	if transcript.Recovery != nil {
 		recoveryAttempts = transcript.Recovery.AttemptCount
@@ -84,9 +84,10 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd *seam.SendComma
 			"conversation_id", c.ConversationID, "interrupted_calls_closed", repair.Closed,
 			"tool_names", repair.Tools, "reason", "host_exited_before_tool_result")
 	}
-	if dropped > 0 {
-		log.Info("message: stopped turns without a reply left out of replay", "receipt", true,
-			"decision_point", "context_assembly", "conversation_id", c.ConversationID, "stopped_turns_left_out", dropped)
+	if stopped > 0 {
+		log.Info("message: stopped turns without a reply kept with a stop marker", "receipt", true,
+			"decision_point", "context_assembly", "conversation_id", c.ConversationID, "stopped_turns_marked", stopped,
+			"effect", "the operator's stopped messages reach the model, each closed by the host's stop marker")
 	}
 	return replayed, nil
 }

@@ -13,7 +13,7 @@ func replayHistory(transcript seam.Transcript) (seam.Transcript, int, seam.Orpha
 	}
 	excluded := len(transcript.Entries) - len(completed)
 	closed, repair := seam.CloseOrphanedToolCalls(completed)
-	replay, dropped := seam.DropUnansweredStoppedTurns(closed)
+	replay, marked := seam.MarkUnansweredStoppedTurns(closed)
 	transcript.Entries = replay
-	return transcript, excluded, repair, dropped
+	return transcript, excluded, repair, marked
 }
