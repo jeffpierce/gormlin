@@ -51,6 +51,11 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 
 	cwd := strings.TrimSpace(p.Workdir)
 	root := workspace.RootFromContext(ctx).Path
+	execution := tools.ExecutionContextFrom(ctx)
+	project := unixProject(execution)
+	if project && execution.WorkspaceRoot != "" {
+		root = execution.WorkspaceRoot
+	}
 	if cwd == "" {
 		cwd = root
 	} else if !filepath.IsAbs(cwd) && root != "" {
@@ -59,6 +64,9 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		cwd = filepath.Join(root, cwd)
 	}
 	if cwd == "" {
+		if project {
+			return Prepared{}, projectRefusal(ctx, "project_boundary_unavailable", "The host could not supply the Project-mode read boundary.", nil)
+		}
 		return Prepared{}, fmt.Errorf("exec: no workdir supplied and no workspace root resolvable")
 	}
 
@@ -78,6 +86,14 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 	}
 
 	full := execution.PermissionTier.Tier == seam.PermissionTierFull
+	var boundary *seam.ProjectReadBoundary
+	if project {
+		var err error
+		boundary, err = t.projectBoundary(ctx, root, cwd, execution.StandingAgentID)
+		if err != nil {
+			return Prepared{}, err
+		}
+	}
 	requestedRuntime := p.Runtime
 	runtimeID := ""
 	executable := p.Command
@@ -118,10 +134,18 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 			root = cwd
 		}
 		policy := t.confiner.PolicyFor(string(execution.StandingAgentID), false, root)
+		policy.Project = boundary
 		confined, err := t.confiner.Confine(policy, sandbox.Request{Executable: executable, Args: args})
 		if err != nil {
+			if project {
+				if errors.Is(err, sandbox.ErrNoMechanism) {
+					return Prepared{}, projectRefusal(ctx, "mechanism_unavailable", "The OS could not start a sandbox with the Project-mode read boundary.", err)
+				}
+				return Prepared{}, projectRefusal(ctx, "policy_setup_failed", "The host could not prepare the Project-mode read boundary.", err)
+			}
 			return Prepared{}, fmt.Errorf("exec: %w", err)
 		}
+		spec.OnStarted = confined.OnStarted
 		spec.Executable, spec.Args, spec.Env, release = confined.Executable, confined.Args, confined.Env, confined.Release
 		spec.Confinement, spec.TempDir = confined.Confinement, confined.Temp
 	}
