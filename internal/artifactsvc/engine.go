@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/artifactpreview/pdfsheet"
 )
 
 // Preview engine limits. excelize, xls and pdfium calls are synchronous and
@@ -61,8 +63,9 @@ type engine struct {
 	// wedged spreadsheet parser cannot take PDF or document previews down with it.
 	overrunMu sync.Mutex
 	overruns  map[string]*atomic.Int32
-	// deadline and queueWait are fields so tests can shorten them.
-	deadline, queueWait time.Duration
+	// deadline and queueWait are fields so tests can shorten them. startup is
+	// the PDF renderer's startup runaway guard, kept out of deadline.
+	deadline, queueWait, startup time.Duration
 
 	mu      sync.Mutex
 	lru     *list.List
@@ -76,7 +79,7 @@ type engine struct {
 
 func newEngine(log *slog.Logger) *engine {
 	return &engine{
-		log: log, slots: make(chan struct{}, engineSlots), lru: list.New(), deadline: runDeadline, queueWait: queueWait,
+		log: log, slots: make(chan struct{}, engineSlots), lru: list.New(), deadline: runDeadline, queueWait: queueWait, startup: pdfsheet.PDFStartupLimit,
 		overruns: map[string]*atomic.Int32{}, entries: map[string]*list.Element{}, flights: map[string]*flight{}, failed: map[string]failed{},
 		outages: outageTracker{log: log, state: map[string]*outage{}},
 	}
@@ -249,7 +252,9 @@ func (e *engine) pruneFailedLocked() {
 // failureTTL says how long a failure may be answered from memory. Failures
 // caused by the file are stable; a deadline overrun is remembered briefly so a
 // retry button cannot relaunch the same stuck parse. Busy, wedged, cancelled
-// and engine-startup failures are never cached.
+// and engine-startup failures are never cached. PDF renderer startup runs
+// before the deadline starts (previewPDF), so a deadline overrun is never a
+// startup that was still running.
 func failureTTL(err error) time.Duration {
 	var pe *PreviewError
 	if !errors.As(err, &pe) {

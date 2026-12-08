@@ -56,7 +56,7 @@ func (e *PreviewError) fileCaused() bool {
 	switch e.Code {
 	case CodeBusy, CodeWedged, CodeDeadline, CodePanic, CodeCancelled, CodeStore, CodeObjectBad:
 		return false
-	case "ERR-PREVIEW-PDF-ENGINE", "ERR-PREVIEW-PDF-RENDER", "ERR-PREVIEW-PDF-ENCODE", "ERR-PREVIEW-PDF-CLOSE":
+	case "ERR-PREVIEW-PDF-ENGINE", "ERR-PREVIEW-PDF-STARTUP", "ERR-PREVIEW-PDF-RENDER", "ERR-PREVIEW-PDF-ENCODE", "ERR-PREVIEW-PDF-CLOSE":
 		return false
 	}
 	return strings.HasPrefix(e.Code, "ERR-PREVIEW-") || e.Code == CodeObjectGone
@@ -98,6 +98,8 @@ func friendly(code string) string {
 		return "That page does not exist in this PDF."
 	case "ERR-PREVIEW-PDF-ENGINE", "ERR-PREVIEW-PDF-RENDER", "ERR-PREVIEW-PDF-ENCODE", "ERR-PREVIEW-PDF-CLOSE":
 		return "The PDF renderer failed. You can still open or download the file."
+	case "ERR-PREVIEW-PDF-STARTUP":
+		return "The PDF renderer is still starting. Try again in a moment, or open or download the file."
 	case "ERR-PREVIEW-DEADLINE":
 		return "The preview took too long and was abandoned."
 	case "ERR-PREVIEW-OPTIONS":

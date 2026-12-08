@@ -18,10 +18,72 @@ import (
 	"github.com/tetratelabs/wazero"
 )
 
-var pdfPool struct {
-	sync.Once
-	pool pdfium.Pool
-	err  error
+// PDFStartupLimit is the runaway guard on starting the PDF renderer: compiling
+// its WebAssembly module, once per process (about 3 s on a desktop, about 25 s
+// under the race detector). It is counted from when startup began, apart from
+// any per-preview deadline, and only stops a startup that never finishes.
+const PDFStartupLimit = 3 * time.Minute
+
+var renderer struct {
+	once    sync.Once
+	done    chan struct{}
+	started time.Time
+	pool    pdfium.Pool
+	err     error
+}
+
+// startRenderer begins the one renderer startup of this process in the
+// background, so a caller that stops waiting does not stop the compile and the
+// next caller finds it further along.
+func startRenderer() {
+	renderer.once.Do(func() {
+		renderer.done, renderer.started = make(chan struct{}), time.Now()
+		go func() {
+			pool, err := webassembly.Init(webassembly.Config{MinIdle: 0, MaxIdle: 1, MaxTotal: 1, FSConfig: wazero.NewFSConfig(), Stdout: rendererLog{"stdout"}, Stderr: rendererLog{"stderr"}})
+			renderer.pool, renderer.err = pool, err
+			slog.Debug("artifact PDF renderer started", "module", "artifactpreview", "ok", err == nil, "elapsed_ms", time.Since(renderer.started).Milliseconds())
+			close(renderer.done)
+		}()
+	})
+}
+
+// WaitPDFRenderer returns once the PDF renderer of this process has started,
+// starting it if no one has. limit is the startup runaway guard, measured from
+// when startup began: past it the wait fails with ERR-PREVIEW-PDF-STARTUP,
+// naming how long startup has run, and the startup goes on in the background.
+func WaitPDFRenderer(ctx context.Context, limit time.Duration) error {
+	startRenderer()
+	select {
+	case <-renderer.done:
+		return rendererErr()
+	default:
+	}
+	remaining := limit - time.Since(renderer.started)
+	if remaining <= 0 {
+		return startupOverLimit(limit)
+	}
+	timer := time.NewTimer(remaining)
+	defer timer.Stop()
+	select {
+	case <-renderer.done:
+		return rendererErr()
+	case <-timer.C:
+		return startupOverLimit(limit)
+	case <-ctx.Done():
+		return typed("ERR-PREVIEW-CANCELLED", ctx.Err())
+	}
+}
+
+func rendererErr() error {
+	if renderer.err != nil {
+		return typed("ERR-PREVIEW-PDF-ENGINE", renderer.err)
+	}
+	return nil
+}
+
+func startupOverLimit(limit time.Duration) error {
+	return typed("ERR-PREVIEW-PDF-STARTUP", fmt.Errorf("PDF renderer startup still running after %s (startup limit %s)",
+		time.Since(renderer.started).Round(time.Millisecond), limit))
 }
 
 type rendererLog struct{ stream string }
@@ -32,13 +94,10 @@ func (l rendererLog) Write(p []byte) (int, error) {
 }
 
 func instance(ctx context.Context) (pdfium.Pdfium, error) {
-	pdfPool.Do(func() {
-		pdfPool.pool, pdfPool.err = webassembly.Init(webassembly.Config{MinIdle: 0, MaxIdle: 1, MaxTotal: 1, FSConfig: wazero.NewFSConfig(), Stdout: rendererLog{"stdout"}, Stderr: rendererLog{"stderr"}})
-	})
-	if pdfPool.err != nil {
-		return nil, typed("ERR-PREVIEW-PDF-ENGINE", pdfPool.err)
+	if err := WaitPDFRenderer(ctx, PDFStartupLimit); err != nil {
+		return nil, err
 	}
-	i, e := pdfPool.pool.GetInstanceWithContext(ctx)
+	i, e := renderer.pool.GetInstanceWithContext(ctx)
 	if e != nil {
 		return nil, typed("ERR-PREVIEW-PDF-ENGINE", e)
 	}
