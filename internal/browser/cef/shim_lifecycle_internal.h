@@ -34,6 +34,7 @@ typedef struct shim_lifecycle_browser {
  int window_bound,root_window_bound,is_shell;
  int handle, kind, browser_id, opener_id, popup_id;
  int created, retired, adopted, closing, declined, presented,close_on_created,popup_capacity_reserved;
+ int forced_close; /* a sign-out's forced profile retirement owns this close: no page may decline it */
  uint64_t popup_started;
  shim_popup_projection_t popup;
  LONG envelope_released;

@@ -15,6 +15,9 @@ func TestStatusPagesCarryTheirOwnMessage(t *testing.T) {
 		{"gormlin://home/missing", "Local document not found", "The requested Gormlin document does not exist.", 404},
 		{"gormlin://home/secure-blocked/origin_not_in_reach", "Blocked in secure tab", "This site is not in your SSO reach.", 403},
 		{"gormlin://home/secure-blocked/unknown", "Blocked in secure tab", "This site is outside what this secure tab may reach.", 403},
+		{"gormlin://home/secure-signed-out/", "Signed out", "You signed out. Sign in to continue. The secure page that was here was closed, and anything unsaved on it was discarded.", 200},
+		{"gormlin://home/secure-signing-out/", "Signing out", "Signing out... The secure page that was here is hidden and is being closed.", 200},
+		{"gormlin://home/secure-sign-out-failed/", "Sign-out not finished", "Sign-out did not finish. The secure page that was here could not be closed, so it stays hidden", 200},
 	}
 	for _, c := range cases {
 		body, _, status := Lookup(c.url)

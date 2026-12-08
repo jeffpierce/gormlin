@@ -60,7 +60,11 @@ type Authority struct {
 	persistErr string // why the last refresh token could not be sealed, "" when it was
 	gen        uint64 // bumped on every session change; async work compares it
 	timer      *time.Timer
-	sink       atomic.Pointer[stateSinkBox]
+	// expiryTimer ends the session at its ID token's exact expiry (armExpiryLocked).
+	expiryTimer *time.Timer
+	sink        atomic.Pointer[stateSinkBox]
+	endSink     atomic.Pointer[sessionEndBox]
+	endingHook  atomic.Pointer[sessionEndingBox]
 }
 
 type providerEntry struct {
@@ -84,6 +88,9 @@ func New(cfg Config) *Authority {
 	}
 	a := &Authority{cfg: cfg, log: log.With(seam.LogKeyModule, string(seam.ModuleSSO)), http: cfg.HTTP, now: cfg.Now,
 		providers: map[string]*providerEntry{}, loops: map[*loopback]struct{}{}}
+	if cfg.Store != nil {
+		cfg.Store.onRefresh(a.policyRefreshed)
+	}
 	if cfg.Vault == nil {
 		a.log.Warn("sso: refresh token cannot be sealed; sessions end when Gormlin exits", "effect", "the sign-in session ends when Gormlin exits and must be repeated at next start", "receipt", true,
 			"cause", errorText(cfg.VaultError))
