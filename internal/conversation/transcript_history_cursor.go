@@ -1,6 +1,8 @@
 package conversation
 
 import (
+	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 
@@ -10,24 +12,38 @@ import (
 // Its anchor is a complete line in the observed transcript prefix. Appends
 // after it do not stale the cursor. The attachment belongs to this process.
 type historyCursor struct {
-	AttachmentID  seam.OpaqueID `json:"a"`
-	TranscriptID  string        `json:"t"`
-	SnapshotLine  int           `json:"s"`
-	SnapshotEntry string        `json:"e"`
-	BeforeLine    int           `json:"b"`
+	AttachmentID   seam.OpaqueID     `json:"a"`
+	TranscriptID   string            `json:"t"`
+	SnapshotLine   int               `json:"s"`
+	SnapshotEntry  string            `json:"e"`
+	BeforeLine     int               `json:"b"`
+	BeforeGroup    int               `json:"g"`
+	SnapshotGroups int               `json:"n"`
+	SnapshotDigest [sha256.Size]byte `json:"d"`
+	Incarnation    [sha256.Size]byte `json:"i"`
 }
 
-func newHistoryCursor(attachment seam.OpaqueID, transcriptID string, lines []transcriptFileLine) historyCursor {
-	out := historyCursor{AttachmentID: attachment, TranscriptID: transcriptID, SnapshotLine: len(lines), BeforeLine: len(lines) + 1}
-	if len(lines) != 0 {
-		out.SnapshotEntry = lines[len(lines)-1].EntryID
+func historyIncarnation(id transcriptIndexIdentity) [sha256.Size]byte {
+	// JSON for this fixed-field struct cannot fail.
+	data, _ := json.Marshal(id)
+	return sha256.Sum256(data)
+}
+
+func (r *historyIndexRead) validateCursor(ctx context.Context, c historyCursor, attachment seam.OpaqueID) error {
+	binding := r.snapshot.Binding
+	if c.AttachmentID != attachment || c.TranscriptID != binding.Identity.TranscriptID ||
+		c.Incarnation != historyIncarnation(binding.Identity) || c.SnapshotLine > binding.LastOrdinal ||
+		c.SnapshotGroups > r.root.Groups {
+		return historyCursorStale()
 	}
-	return out
-}
-
-func (c historyCursor) matches(attachment seam.OpaqueID, transcriptID string, lines []transcriptFileLine) bool {
-	return c.AttachmentID == attachment && c.TranscriptID == transcriptID &&
-		c.SnapshotLine > 0 && c.SnapshotLine <= len(lines) && lines[c.SnapshotLine-1].EntryID == c.SnapshotEntry
+	anchor, found, err := r.locate(ctx, c.SnapshotEntry)
+	if err != nil {
+		return err
+	}
+	if !found || anchor.Ordinal != c.SnapshotLine || anchor.SHA256 != c.SnapshotDigest {
+		return historyCursorStale()
+	}
+	return nil
 }
 
 func (c historyCursor) encode() (string, error) {
@@ -54,7 +70,8 @@ func decodeHistoryCursor(raw string) (historyCursor, error) {
 	}
 	var c historyCursor
 	if err := json.Unmarshal(payload, &c); err != nil || c.AttachmentID == "" || c.TranscriptID == "" ||
-		c.SnapshotEntry == "" || c.BeforeLine < 1 || c.BeforeLine > c.SnapshotLine {
+		c.SnapshotEntry == "" || c.BeforeLine < 1 || c.BeforeLine > c.SnapshotLine ||
+		c.BeforeGroup < 0 || c.BeforeGroup > c.SnapshotGroups || c.SnapshotGroups > c.SnapshotLine {
 		return invalid()
 	}
 	return c, nil
