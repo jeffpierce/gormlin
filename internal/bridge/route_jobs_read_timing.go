@@ -48,6 +48,9 @@ func logJobsRead(log *slog.Logger, env Envelope, arrived, started time.Time, row
 		"rows", rows, "payload_bytes", bytes, "outcome", outcome}
 	if err != nil {
 		fields = append(fields, "code", typedCode(err, seam.CodeRouteUnavailable), "error", err.Error())
+		if typed, ok := typedErrorValue(err); ok {
+			fields = append(fields, "cause_source", typed.UnderlyingCause.Source, "cause_type", typed.UnderlyingCause.Type)
+		}
 		var unwired unwiredRouteOwner
 		if errors.As(err, &unwired) {
 			fields = append(fields, "receipt", true)

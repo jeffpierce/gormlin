@@ -60,7 +60,7 @@ func (s *Store) attributeAgentNames(ctx context.Context, views []*seam.ReviewPro
 
 // agentNamesFor asks configuration for current display names at an exact
 // configuration revision. A missing name stays empty; the ID remains visible.
-// The reader's bound limits each batch without dropping names.
+// Read names in batches so each lookup handles a small set of agents.
 func (s *Store) agentNamesFor(ctx context.Context, views []*seam.ReviewProposal) (int, error) {
 	if s.agentNames == nil {
 		return 0, nil
@@ -99,7 +99,7 @@ func (s *Store) agentNamesFor(ctx context.Context, views []*seam.ReviewProposal)
 	return len(names), nil
 }
 
-// agentNameBatch matches the configuration projection's own accepted bound.
+// agentNameBatch controls the size of each attribution lookup.
 const agentNameBatch = 33
 
 // taskTitle asks the DAG for the task's title. A task that no longer exists

@@ -25,11 +25,12 @@ func (a *Authority) ReadDAGAgents(ctx context.Context, ids []seam.OpaqueID) (uin
 // SnapshotDAGAgents shares the caller's cold snapshot without delivering config
 // subscribers or exposing instructions, credentials, or binding secrets.
 func (a *Authority) SnapshotDAGAgents(ctx context.Context, ids []seam.OpaqueID) (uint64, []seam.DAGAgentSummary, error) {
-	if a == nil || len(ids) > 33 {
-		return 0, nil, agentUnavailable("projection_owner_or_bound")
+	if a == nil {
+		return 0, nil, agentUnavailable("projection_authority_unavailable")
 	}
 	revision := a.Current().Revision
-	unique := make(map[seam.OpaqueID]bool, len(ids))
+	// Hydration makes one cancellable lookup per distinct standing agent.
+	unique := make(map[seam.OpaqueID]bool)
 	for _, id := range ids {
 		if id != "" {
 			unique[id] = true
