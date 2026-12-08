@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"unicode/utf8"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/toolperm"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -21,6 +23,10 @@ type ReviewedSendRoute struct {
 	Server, Tool, Account, InputSchemaSHA256 string
 	// ServerVersion binds the initialization receipt for installed presets.
 	ServerVersion string
+	// RequireProof reserves this server/tool effect even if the live launch no
+	// longer matches the trusted preset. Without proof the effect is refused,
+	// not routed through the unclassified path.
+	RequireProof bool
 	// MatchesConfig must bind the known connector installation, not its
 	// display name. AccountFor must obtain the actual authenticated account
 	// for this generation, independently of tool arguments or the catalog.
@@ -61,6 +67,42 @@ var (
 	errReviewedSendRound   = errors.New("The connector asked for another round after the send was issued. Delivery is uncertain; it was not sent again.")
 )
 
+// reviewedSendRefusal keeps a reviewed adapter's safe diagnostic reason
+// separate from the plain operator-facing refusal.
+type reviewedSendRefusal struct {
+	cause string
+	safe  error
+}
+
+func (e *reviewedSendRefusal) Error() string { return e.safe.Error() }
+
+// RefuseReviewedSend registers a fixed, non-secret cause and a safe message.
+// Use a constant cause, never paths, argument values, credentials or output.
+func RefuseReviewedSend(cause string, safe error) error {
+	if len(cause) == 0 || len(cause) > 80 || strings.IndexFunc(cause, func(r rune) bool {
+		return r != '_' && (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	}) >= 0 {
+		cause = "binding_refused"
+	}
+	if safe == nil {
+		safe = errReviewedSendChanged
+	}
+	return &reviewedSendRefusal{cause: cause, safe: safe}
+}
+
+func reviewedSendRefusalCause(err error) string {
+	var typed *reviewedSendRefusal
+	if errors.As(err, &typed) {
+		return typed.cause
+	}
+	return "binding_refused"
+}
+
+func reviewedSendRefuse(ctx context.Context, cause string, safe error) error {
+	diag.UnitFrom(ctx).Set("reviewed_send_refusal", cause)
+	return safe
+}
+
 type reviewedSend struct {
 	effect toolperm.ExactEffect
 	args   json.RawMessage
@@ -83,65 +125,88 @@ func (m *Manager) prepareReviewedSend(ctx context.Context, s *runtimeSession, na
 	entry := m.servers[name]
 	if entry == nil || entry.current != s {
 		m.mu.RUnlock()
-		return nil, errReviewedSendChanged
+		return nil, reviewedSendRefuse(ctx, "session_changed", errReviewedSendChanged)
 	}
 	config := cloneConfig(s.connectedConfig)
 	m.mu.RUnlock()
 
-	var matched []ReviewedSendRoute
+	// Only an applicable declared effect reserves the route. A normal
+	// appointment must stay unclassified even when the preset cannot be proven.
+	var relevant []ReviewedSendRoute
 	for _, route := range sameWireTool {
-		if route.MatchesConfig != nil && route.MatchesConfig(config) {
-			matched = append(matched, route)
+		if route.RequireProof || (route.MatchesConfig != nil && route.MatchesConfig(config)) {
+			relevant = append(relevant, route)
 		}
 	}
-	if len(matched) == 0 {
+	if len(relevant) == 0 {
 		return nil, nil
 	}
 	frozen, err := canonicalReviewedArguments(args)
 	if err != nil {
-		return nil, errReviewedSendArgs
+		return nil, reviewedSendRefuse(ctx, "arguments_ambiguous", errReviewedSendArgs)
 	}
 	var candidates []ReviewedSendRoute
-	for _, route := range matched {
-		if route.Applies == nil || route.Applies(frozen) {
-			candidates = append(candidates, route)
+	var causes []string
+	for _, route := range relevant {
+		if route.Applies != nil && !route.Applies(frozen) {
+			continue
 		}
+		if route.MatchesConfig == nil || !route.MatchesConfig(config) {
+			causes = append(causes, "launch_not_reviewed")
+			continue
+		}
+		candidates = append(candidates, route)
 	}
 	if len(candidates) == 0 {
+		if len(causes) != 0 {
+			return nil, reviewedSendRefuse(ctx, strings.Join(causes, ","), errReviewedSendChanged)
+		}
 		return nil, nil
 	}
 	digest, ok := sendSchemaDigest(s, tool)
 	if !ok {
-		return nil, errReviewedSendChanged
+		return nil, reviewedSendRefuse(ctx, "schema_unavailable", errReviewedSendChanged)
 	}
 	var selected *ReviewedSendRoute
 	var bound ReviewedSendBinding
 	var bindingErr error
 	for i := range candidates {
 		route := &candidates[i]
-		if route.InputSchemaSHA256 != digest || !reviewedVersionMatches(s, route.ServerVersion) {
+		if route.InputSchemaSHA256 != digest {
+			causes = append(causes, "schema_not_reviewed")
+			continue
+		}
+		if !reviewedVersionMatches(s, route.ServerVersion) {
+			causes = append(causes, "server_version_not_reviewed")
 			continue
 		}
 		var next ReviewedSendBinding
 		if route.Bind != nil {
 			next, err = route.Bind(ctx, config, append(json.RawMessage(nil), frozen...))
 			if err != nil {
-				bindingErr = err
+				causes = append(causes, reviewedSendRefusalCause(err))
+				var safe *reviewedSendRefusal
+				if errors.As(err, &safe) {
+					bindingErr = safe
+				}
 				continue
 			}
 			if next.Account == "" || len(next.Arguments) == 0 || next.Recheck == nil {
+				causes = append(causes, "binding_incomplete")
 				continue
 			}
 		} else {
 			if route.AccountFor == nil || route.Describe == nil {
+				causes = append(causes, "binding_unavailable")
 				continue
 			}
 			if account, known := route.AccountFor(ctx, config, s.generation); !known || route.Account == "" || account != route.Account {
+				causes = append(causes, "account_not_reviewed")
 				continue
 			}
 			recipients, content, err := route.Describe(append(json.RawMessage(nil), frozen...))
 			if err != nil {
-				return nil, errReviewedSendArgs
+				return nil, reviewedSendRefuse(ctx, "details_not_reviewed", errReviewedSendArgs)
 			}
 			next = ReviewedSendBinding{Account: route.Account, Arguments: frozen, Recipients: recipients, Content: content}
 			next.Recheck = func(ctx context.Context) error {
@@ -152,15 +217,15 @@ func (m *Manager) prepareReviewedSend(ctx context.Context, s *runtimeSession, na
 			}
 		}
 		if selected != nil {
-			return nil, errReviewedSendChanged
+			return nil, reviewedSendRefuse(ctx, "binding_ambiguous", errReviewedSendChanged)
 		}
 		selected, bound = route, next
 	}
 	if selected == nil {
-		if bindingErr != nil {
-			return nil, bindingErr
+		if bindingErr == nil {
+			bindingErr = errReviewedSendChanged
 		}
-		return nil, errReviewedSendChanged
+		return nil, reviewedSendRefuse(ctx, strings.Join(causes, ","), bindingErr)
 	}
 	effect := toolperm.ExactEffect{Kind: toolperm.ExactSend, Connector: name, Account: bound.Account,
 		Tool: tool, SchemaVersion: digest, Recipients: append([]string(nil), bound.Recipients...), Content: bound.Content}
@@ -179,13 +244,17 @@ func (m *Manager) prepareReviewedSend(ctx context.Context, s *runtimeSession, na
 		}
 		m.mu.RUnlock()
 		if !unchanged || !selected.MatchesConfig(currentConfig) {
-			return errReviewedSendChanged
+			return reviewedSendRefuse(ctx, "session_or_launch_changed", errReviewedSendChanged)
 		}
 		if err := bound.Recheck(ctx); err != nil {
-			return err
+			var safe *reviewedSendRefusal
+			if errors.As(err, &safe) {
+				return reviewedSendRefuse(ctx, safe.cause, safe)
+			}
+			return reviewedSendRefuse(ctx, "binding_changed", errReviewedSendChanged)
 		}
 		if current, ok := sendSchemaDigest(s, tool); !ok || current != digest {
-			return errReviewedSendChanged
+			return reviewedSendRefuse(ctx, "schema_changed", errReviewedSendChanged)
 		}
 		return nil
 	}}, nil

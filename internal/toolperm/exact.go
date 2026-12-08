@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/askuser"
@@ -38,20 +39,39 @@ func (e ExactEffect) display() (string, string, error) {
 		fmt.Fprintf(&b, "%s: %q\n", label, value)
 		return b.Len() <= askuser.MaxExactEffectBytes
 	}
+	addSendLine := func(label, value string) bool {
+		if len(value) > askuser.MaxExactEffectBytes || !utf8.ValidString(value) {
+			return false
+		}
+		fmt.Fprintf(&b, "%s: %s\n", label, visibleSendText(value, false))
+		return b.Len() <= askuser.MaxExactEffectBytes
+	}
 	invalid := fmt.Errorf("ERR-EXACT-APPROVAL-DISPLAY: The complete action could not be shown for approval. It was not run.")
 	switch e.Kind {
 	case ExactSend:
 		if e.Connector == "" || e.Account == "" || e.Tool == "" || e.SchemaVersion == "" || len(e.Recipients) == 0 || len(e.Paths) != 0 ||
-			!add("Connector", e.Connector) || !add("Sending account", e.Account) || !add("Tool", e.Tool) || !add("Schema", e.SchemaVersion) {
+			!addSendLine("Connector", e.Connector) || !addSendLine("Sending account", e.Account) || !addSendLine("Tool", e.Tool) || !addSendLine("Reviewed schema", e.SchemaVersion) {
 			return "", "", invalid
 		}
+		b.WriteString("Recipients:\n")
 		for _, value := range e.Recipients {
-			if value == "" || !add("Recipient", value) {
+			if value == "" || len(value) > askuser.MaxExactEffectBytes || !utf8.ValidString(value) {
+				return "", "", invalid
+			}
+			fmt.Fprintf(&b, "  %s\n", visibleSendText(value, false))
+			if b.Len() > askuser.MaxExactEffectBytes {
 				return "", "", invalid
 			}
 		}
-		if !add("Message content", e.Content) {
+		if len(e.Content) > askuser.MaxExactEffectBytes || !utf8.ValidString(e.Content) {
 			return "", "", invalid
+		}
+		b.WriteString("\nIf this is a retry, the earlier attempt may already have gone out. Approving sends it again.\n\n")
+		for _, line := range strings.Split(visibleSendText(e.Content, true), "\n") {
+			fmt.Fprintf(&b, "  %s\n", line)
+			if b.Len() > askuser.MaxExactEffectBytes {
+				return "", "", invalid
+			}
 		}
 		return "Approve this message?", b.String(), nil
 	case ExactDelete:
@@ -66,6 +86,23 @@ func (e ExactEffect) display() (string, string, error) {
 		return "Approve deleting these paths?", b.String(), nil
 	}
 	return "", "", invalid
+}
+
+// Preserve readable text while exposing control and invisible formatting
+// characters that could make a separate line or recipient appear hidden.
+func visibleSendText(value string, multiline bool) string {
+	var b strings.Builder
+	for _, r := range value {
+		switch {
+		case r == '\n' && multiline:
+			b.WriteRune(r)
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029':
+			fmt.Fprintf(&b, "[U+%04X]", r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // ApproveExactly consumes one operator answer for one invocation. Callers

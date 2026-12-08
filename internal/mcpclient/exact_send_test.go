@@ -121,3 +121,66 @@ func TestReviewedSendRefusesAmbiguousArgumentsWithoutAsking(t *testing.T) {
 		t.Fatalf("sends=%d error=%v", sends.Load(), err)
 	}
 }
+
+func TestDeclaredReviewedRouteRefusesUnprovenLaunchButKeepsNonSendForms(t *testing.T) {
+	var sends atomic.Int32
+	rig := newEventRig(t, slog.LevelInfo, onToolsCall(func(w http.ResponseWriter, id json.RawMessage, _ string) {
+		sends.Add(1)
+		answerJSON(w, fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"ok"}]}}`, id))
+	}))
+	rig.manager.SetReviewedSendRoutes([]ReviewedSendRoute{{
+		Server: "fixture", Tool: "echo", RequireProof: true,
+		Applies:       func(args json.RawMessage) bool { return strings.Contains(string(args), "invite") },
+		MatchesConfig: func(seam.MCPServerConfig) bool { return false },
+	}})
+	if _, err := rig.manager.Call(context.Background(), "fixture", "echo", json.RawMessage(`{"invite":true}`)); err == nil || sends.Load() != 0 {
+		t.Fatalf("unproven sends=%d error=%v", sends.Load(), err)
+	}
+	if err := rig.call(context.Background(), "echo"); err != nil || sends.Load() != 1 {
+		t.Fatalf("non-send calls=%d error=%v", sends.Load(), err)
+	}
+	if err := rig.call(context.Background(), "wait-unused"); err != nil || sends.Load() != 2 {
+		t.Fatalf("unclassified calls=%d error=%v", sends.Load(), err)
+	}
+}
+
+func TestReviewedSendKeepsCandidateCausesWithoutExposingBindingValues(t *testing.T) {
+	var sends atomic.Int32
+	rig := newEventRig(t, slog.LevelInfo, onToolsCall(func(w http.ResponseWriter, _ json.RawMessage, _ string) {
+		sends.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	session, err := rig.manager.acquire("fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, ok := sendSchemaDigest(session, "echo")
+	session.release()
+	if !ok {
+		t.Fatal("fixture schema missing")
+	}
+	base := ReviewedSendRoute{Server: "fixture", Tool: "echo", RequireProof: true, InputSchemaSHA256: digest,
+		MatchesConfig: func(seam.MCPServerConfig) bool { return true }}
+	wrongSchema := base
+	wrongSchema.InputSchemaSHA256 = "not-the-live-schema"
+	publicText := "The sending account could not be verified. The message was not sent."
+	account := base
+	account.Bind = func(context.Context, seam.MCPServerConfig, json.RawMessage) (ReviewedSendBinding, error) {
+		return ReviewedSendBinding{}, RefuseReviewedSend("probe_selection_ambiguous", fmt.Errorf("%s", publicText))
+	}
+	untrusted := base
+	untrusted.Bind = func(context.Context, seam.MCPServerConfig, json.RawMessage) (ReviewedSendBinding, error) {
+		return ReviewedSendBinding{}, fmt.Errorf("secret fixture binding value")
+	}
+	rig.manager.SetReviewedSendRoutes([]ReviewedSendRoute{wrongSchema, account, untrusted})
+	if err := rig.call(context.Background(), "echo"); err == nil || err.Error() != publicText || sends.Load() != 0 {
+		t.Fatalf("sends=%d error=%v", sends.Load(), err)
+	}
+	event := rig.onlyEvent()
+	if got := group(event, "fields")["reviewed_send_refusal"]; got != "schema_not_reviewed,probe_selection_ambiguous,binding_refused" {
+		t.Fatalf("lost candidate causes: %v", event)
+	}
+	if strings.Contains(fmt.Sprint(event), "secret fixture binding value") {
+		t.Fatal("binding failure leaked input values")
+	}
+}

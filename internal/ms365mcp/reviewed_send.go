@@ -5,10 +5,11 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -40,23 +41,23 @@ func ReviewedSendRoutes(dataRoot string) []mcpclient.ReviewedSendRoute {
 	}
 }
 
-func reviewedPresetSend(l Layout, tool string, probe func(context.Context, seam.MCPServerConfig) (sendAccount, bool)) mcpclient.ReviewedSendRoute {
+func reviewedPresetSend(l Layout, tool string, probe func(context.Context, seam.MCPServerConfig) (sendAccount, error)) mcpclient.ReviewedSendRoute {
 	raw, _ := reviewedSchemas.ReadFile("testdata/" + tool + ".json")
 	return mcpclient.ReviewedSendRoute{
-		Server: ServerName, Tool: tool, ServerVersion: reviewedSendVersion, InputSchemaSHA256: mcpclient.ReviewedSendSchemaDigest(raw),
+		Server: ServerName, Tool: tool, ServerVersion: reviewedSendVersion, InputSchemaSHA256: mcpclient.ReviewedSendSchemaDigest(raw), RequireProof: true,
 		Applies: func(args json.RawMessage) bool { return tool != "create-calendar-event" || couldInvite(args) },
 		MatchesConfig: func(cfg seam.MCPServerConfig) bool {
 			return cfg.Transport == seam.MCPTransportStdio && len(cfg.Arguments) != 0 &&
-				filepath.Clean(cfg.Arguments[0]) == filepath.Clean(l.Entry())
+				reviewedPathEqual(cfg.Arguments[0], l.Entry())
 		},
 		Bind: func(ctx context.Context, cfg seam.MCPServerConfig, args json.RawMessage) (mcpclient.ReviewedSendBinding, error) {
 			recipients, content, err := describeSend(tool, args)
 			if err != nil {
-				return mcpclient.ReviewedSendBinding{}, err
+				return mcpclient.ReviewedSendBinding{}, mcpclient.RefuseReviewedSend("send_details_unsupported", err)
 			}
-			account, ok := probe(ctx, cfg)
-			if !ok {
-				return mcpclient.ReviewedSendBinding{}, errSendNotReviewed
+			account, err := probe(ctx, cfg)
+			if err != nil {
+				return mcpclient.ReviewedSendBinding{}, err
 			}
 			var payload map[string]json.RawMessage
 			if json.Unmarshal(args, &payload) != nil {
@@ -75,8 +76,12 @@ func reviewedPresetSend(l Layout, tool string, probe func(context.Context, seam.
 			}
 			return mcpclient.ReviewedSendBinding{Account: account.Username, Arguments: frozen, Recipients: recipients,
 				Content: content, Recheck: func(c context.Context) error {
-					if now, ok := probe(c, cfg); !ok || now != account {
-						return errSendNotReviewed
+					now, err := probe(c, cfg)
+					if err != nil {
+						return err
+					}
+					if now != account {
+						return refusedSendProbe("probe_account_changed")
 					}
 					return nil
 				}}, nil
@@ -84,46 +89,120 @@ func reviewedPresetSend(l Layout, tool string, probe func(context.Context, seam.
 	}
 }
 
-func (l Layout) probeSendAccount(ctx context.Context, cfg seam.MCPServerConfig) (sendAccount, bool) {
-	if installed, ok := l.installedVersion(); !ok || installed != reviewedSendVersion {
-		return sendAccount{}, false
+// reviewedPathEqual compares existing canonical paths. No current-directory
+// guess is permitted for a command the session may launch from elsewhere.
+func reviewedPathEqual(a, b string) bool {
+	if !filepath.IsAbs(a) || !filepath.IsAbs(b) {
+		return false
 	}
-	if !slices.Equal(cfg.Arguments, append([]string{l.Entry()}, scopeArgs()...)) ||
-		cfg.WorkingDirectory != l.Root || len(cfg.EnvironmentFrom) != 0 || cfg.Sandbox != nil {
-		return sendAccount{}, false
+	a, err := filepath.EvalSymlinks(a)
+	if err != nil {
+		return false
+	}
+	b, err = filepath.EvalSymlinks(b)
+	if err != nil {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func refusedSendProbe(cause string) error {
+	return mcpclient.RefuseReviewedSend(cause, errSendNotReviewed)
+}
+
+func (l Layout) probeSendAccount(ctx context.Context, cfg seam.MCPServerConfig) (sendAccount, error) {
+	if installed, ok := l.installedVersion(); !ok || installed != reviewedSendVersion {
+		return sendAccount{}, refusedSendProbe("probe_install_not_reviewed")
+	}
+	if cfg.Transport != seam.MCPTransportStdio || len(cfg.Arguments) == 0 ||
+		!reviewedPathEqual(cfg.Arguments[0], l.Entry()) || !slices.Equal(cfg.Arguments[1:], scopeArgs()) {
+		return sendAccount{}, refusedSendProbe("probe_entry_or_flags_not_reviewed")
+	}
+	if !reviewedPathEqual(cfg.WorkingDirectory, l.Root) {
+		return sendAccount{}, refusedSendProbe("probe_workdir_not_reviewed")
+	}
+	if len(cfg.EnvironmentFrom) != 0 || cfg.Sandbox != nil {
+		return sendAccount{}, refusedSendProbe("probe_launcher_overridden")
 	}
 	// Do not trust a same-name connector or a customized launch environment
 	// as the preset. The reviewed path has neither alternate auth nor signoffs.
-	settings := Settings{TenantID: cfg.Environment["MS365_MCP_TENANT_ID"], ClientID: cfg.Environment["MS365_MCP_CLIENT_ID"]}
-	if !reflect.DeepEqual(l.serverEnv(settings), cfg.Environment) || !settings.configured() {
-		return sendAccount{}, false
+	settings, err := l.readSettings()
+	if err != nil || !settings.configured() || !reviewedSendEnvEqual(l.serverEnv(settings), cfg.Environment) {
+		return sendAccount{}, refusedSendProbe("probe_environment_not_reviewed")
 	}
-	if _, err := os.Stat(filepath.Join(l.Root, ".env")); !os.IsNotExist(err) {
-		return sendAccount{}, false
+	if _, err := os.Lstat(filepath.Join(l.Root, ".env")); !os.IsNotExist(err) {
+		return sendAccount{}, refusedSendProbe("probe_dotenv_not_reviewed")
 	}
 	for _, name := range []string{"MS365_MCP_CLOUD_TYPE", "NODE_OPTIONS", "NODE_PATH", "MS365_MCP_MESSAGE_SIGNOFF_PREFIX", "MS365_MCP_MESSAGE_SIGNOFF_SUFFIX",
 		"MS365_MCP_CLIENT_SECRET", "MS365_MCP_EXPECTED_USERNAME", "MS365_MCP_EXPECTED_HOME_ACCOUNT_ID"} {
 		if os.Getenv(name) != "" {
-			return sendAccount{}, false
+			return sendAccount{}, refusedSendProbe("probe_host_environment_overridden")
 		}
 	}
 	node, err := exec.LookPath("node")
-	if err != nil || node != cfg.Command {
-		return sendAccount{}, false
+	if err != nil || !reviewedPathEqual(node, cfg.Command) {
+		return sendAccount{}, refusedSendProbe("probe_node_not_reviewed")
 	}
 	if _, err := os.Stat(l.TokenCache()); err != nil {
-		return sendAccount{}, false
+		if os.IsNotExist(err) {
+			return sendAccount{}, refusedSendProbe("probe_token_cache_missing")
+		}
+		return sendAccount{}, refusedSendProbe("probe_token_cache_unavailable")
 	}
 	c, cancel := context.WithTimeout(ctx, verifyTimeout)
 	defer cancel()
 	res := runChild(c, l.Root, node, append(append([]string{l.Entry()}, scopeArgs()...), "--list-accounts"), helperEnv(envList(cfg.Environment)...))
-	if res.err != nil || res.exit != 0 || res.truncated {
-		return sendAccount{}, false
+	switch {
+	case errors.Is(c.Err(), context.DeadlineExceeded):
+		return sendAccount{}, refusedSendProbe("probe_timed_out")
+	case errors.Is(c.Err(), context.Canceled):
+		return sendAccount{}, refusedSendProbe("probe_cancelled")
+	case res.err != nil:
+		return sendAccount{}, refusedSendProbe("probe_start_failed")
+	case res.truncated:
+		return sendAccount{}, refusedSendProbe("probe_capture_limit")
+	case res.exit != 0:
+		return sendAccount{}, refusedSendProbe("probe_nonzero_exit")
 	}
-	return parseSendAccount(res.stdout)
+	return decodeSendAccount(res.stdout)
+}
+
+func reviewedSendEnvEqual(expected, actual map[string]string) bool {
+	if len(expected) != len(actual) {
+		return false
+	}
+	for key, want := range expected {
+		got, found := actual[key]
+		if !found {
+			return false
+		}
+		if key == "MS365_MCP_TOKEN_CACHE_PATH" || key == "MS365_MCP_SELECTED_ACCOUNT_PATH" {
+			// Either file can legitimately be absent (the selected-account file
+			// is optional), so compare its canonical parent and filename.
+			a, b := filepath.Base(got), filepath.Base(want)
+			if !reviewedPathEqual(filepath.Dir(got), filepath.Dir(want)) ||
+				!(a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b)) {
+				return false
+			}
+			if _, err := os.Lstat(got); !os.IsNotExist(err) && !reviewedPathEqual(got, want) {
+				return false
+			}
+		} else if got != want {
+			return false
+		}
+	}
+	return true
 }
 
 func parseSendAccount(raw string) (sendAccount, bool) {
+	account, err := decodeSendAccount(raw)
+	return account, err == nil
+}
+
+func decodeSendAccount(raw string) (sendAccount, error) {
 	var report struct {
 		Accounts []struct {
 			ID       string
@@ -131,21 +210,39 @@ func parseSendAccount(raw string) (sendAccount, bool) {
 			Selected bool
 		}
 	}
-	if json.NewDecoder(strings.NewReader(raw)).Decode(&report) != nil || len(report.Accounts) == 0 {
-		return sendAccount{}, false
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	var extra any
+	if decoder.Decode(&report) != nil || decoder.Decode(&extra) != io.EOF || report.Accounts == nil {
+		return sendAccount{}, refusedSendProbe("probe_report_invalid")
+	}
+	if len(report.Accounts) == 0 {
+		return sendAccount{}, refusedSendProbe("probe_no_account")
 	}
 	var picked sendAccount
+	seenIDs := make(map[string]bool, len(report.Accounts))
 	for _, row := range report.Accounts {
+		if !validHomeAccountID(row.ID) || !literalEmail(row.Username) {
+			return sendAccount{}, refusedSendProbe("probe_account_invalid")
+		}
+		// The connector resolves a username before a homeAccountId. Requiring
+		// all usernames to be mailbox addresses (and an ID not to contain @)
+		// prevents the approved ID from matching a different username.
+		if seenIDs[row.ID] {
+			return sendAccount{}, refusedSendProbe("probe_account_id_ambiguous")
+		}
+		seenIDs[row.ID] = true
 		if len(report.Accounts) > 1 && !row.Selected {
 			continue
 		}
-		if picked.ID != "" || !validHomeAccountID(row.ID) ||
-			!literalEmail(row.Username) {
-			return sendAccount{}, false
+		if picked.ID != "" {
+			return sendAccount{}, refusedSendProbe("probe_selection_ambiguous")
 		}
 		picked = sendAccount{ID: row.ID, Username: row.Username}
 	}
-	return picked, picked.ID != ""
+	if picked.ID == "" {
+		return sendAccount{}, refusedSendProbe("probe_selection_missing")
+	}
+	return picked, nil
 }
 
 // MSAL home-account IDs are opaque identifiers, not user-name selectors.

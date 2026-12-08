@@ -12,8 +12,8 @@ import (
 func TestReviewedPresetBindsAccountAndMail(t *testing.T) {
 	in := json.RawMessage(`{"body":{"Message":{"subject":"Hello","body":{"contentType":"text","content":"Exact body"},"toRecipients":[{"emailAddress":{"address":"reader@example.test"}}],"bccRecipients":[{"emailAddress":{"address":"blind@example.test"}}]},"SaveToSentItems":true}}`)
 	l := NewLayout(t.TempDir())
-	probe := func(context.Context, seam.MCPServerConfig) (sendAccount, bool) {
-		return sendAccount{ID: "stable.home", Username: "owner@example.test"}, true
+	probe := func(context.Context, seam.MCPServerConfig) (sendAccount, error) {
+		return sendAccount{ID: "stable.home", Username: "owner@example.test"}, nil
 	}
 	route := reviewedPresetSend(l, "send-mail", probe)
 	got, err := route.Bind(context.Background(), seam.MCPServerConfig{}, in)
@@ -76,7 +76,7 @@ func TestCalendarClassificationDoesNotPromptForAnOrdinaryAppointment(t *testing.
 
 func TestReviewedBindingRejectsAccountChangeBeforeEffect(t *testing.T) {
 	account := sendAccount{ID: "first.home", Username: "owner@example.test"}
-	probe := func(context.Context, seam.MCPServerConfig) (sendAccount, bool) { return account, account.ID != "" }
+	probe := func(context.Context, seam.MCPServerConfig) (sendAccount, error) { return account, nil }
 	route := reviewedPresetSend(NewLayout(t.TempDir()), "send-mail", probe)
 	args := json.RawMessage(`{"body":{"Message":{"subject":"s","body":{"contentType":"text","content":"safe"},"toRecipients":[{"emailAddress":{"address":"reader@example.test"}}]}}}`)
 	bound, err := route.Bind(context.Background(), seam.MCPServerConfig{}, args)

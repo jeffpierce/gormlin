@@ -129,7 +129,7 @@ export function Ms365TeamsPanel({ client, visible = true }: {
   return <section className="mcpServers" aria-labelledby="ms365-heading">
     <header><h2 id="ms365-heading">Microsoft 365</h2>
       <p title="Mail, calendar, files, Teams and the rest of Microsoft 365 for your agents, reading and writing as you. Sign in once in your system browser with your work account. Gormlin never reads or logs tokens.">Agents use your Microsoft 365 account after one sign-in.</p></header>
-    <p>One-time approval covers plain-text new mail and new calendar invitations whose addresses and details can be shown. If the account or tool schema cannot be verified, those actions are marked unreviewed and are not sent. Replies, forwards, draft sends, Teams messages, and other Microsoft 365 actions are not covered by this approval.</p>
+    <p>One-time approval covers new mail and new calendar invitations whose addresses and details can be shown. If the account or tool schema cannot be verified, those actions are marked unreviewed and are not sent. Replies, forwards, draft sends, Teams messages, and other Microsoft 365 actions are not covered by this approval.</p>
     <div className="mcpServers__runtime"><strong>{stateText[state] ?? state}{status?.account ? ` as ${status.account}` : ''}</strong>
       {status?.cause && <span role="alert" className="mcpServers__error">{status.cause}</span>}</div>
     <div className="mcpServers__actions">

@@ -1,8 +1,8 @@
 package ms365mcp
 
 import (
-	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/mail"
 	"strings"
 )
@@ -44,101 +44,109 @@ func literalEmail(address string) bool {
 		strings.Contains(address, "@") && !strings.ContainsAny(address, "\r\n\t ")
 }
 
+type sendFieldError struct{ field, reason string }
+
+func (e sendFieldError) Error() string {
+	return "Microsoft 365 could not approve " + e.field + ": " + e.reason + ". Nothing was sent."
+}
+
+func sendProblem(field, reason string) error {
+	return sendFieldError{field, reason}
+}
+
 func addressFrom(raw json.RawMessage) string {
 	addr := sendFields(raw, "address", "name")
 	address, ok := sendText(addr["address"])
 	if !ok || !literalEmail(address) {
 		return ""
 	}
-	if rawName, present := addr["name"]; present {
-		if _, ok := sendText(rawName); !ok {
-			return ""
-		}
+	name, _ := sendText(addr["name"])
+	if name == "" {
+		return address
 	}
-	return address
-}
-
-func validContent(raw json.RawMessage) bool {
-	obj := sendFields(raw, "contentType", "content")
-	format, ok := sendText(obj["contentType"])
-	_, content := sendText(obj["content"])
-	// Text is fully visible without trusting rendering HTML.
-	return ok && content && format == "text"
+	return inlineText(name) + " <" + address + ">"
 }
 
 func describeSend(tool string, args json.RawMessage) ([]string, string, error) {
-	envelope := sendFields(args, "body", "confirm")
-	if raw, ok := envelope["confirm"]; ok && string(raw) != "true" && string(raw) != "false" {
-		return nil, "", errSendDetails
-	}
-	var recipients []string
-	switch tool {
-	case "send-mail":
-		req := sendFields(envelope["body"], "Message", "SaveToSentItems")
-		msg := sendFields(req["Message"], "subject", "body", "toRecipients", "ccRecipients", "bccRecipients")
-		if _, ok := sendText(msg["subject"]); !ok || !validContent(msg["body"]) {
-			return nil, "", errSendDetails
-		}
-		if flag, ok := req["SaveToSentItems"]; ok && string(flag) != "true" && string(flag) != "false" {
-			return nil, "", errSendDetails
-		}
-		for _, group := range []struct{ field, label string }{{"toRecipients", "To"}, {"ccRecipients", "Cc"}, {"bccRecipients", "Bcc"}} {
-			raw, ok := msg[group.field]
-			if !ok {
-				continue
-			}
-			var entries []json.RawMessage
-			if json.Unmarshal(raw, &entries) != nil || entries == nil {
-				return nil, "", errSendDetails
-			}
-			for _, entry := range entries {
-				address := addressFrom(sendFields(entry, "emailAddress")["emailAddress"])
-				if address == "" {
-					return nil, "", errSendDetails
-				}
-				recipients = append(recipients, group.label+": "+address)
-			}
-		}
-	case "create-calendar-event":
-		event := sendFields(envelope["body"], "subject", "body", "attendees", "start", "end")
-		if _, ok := sendText(event["subject"]); !ok {
-			return nil, "", errSendDetails
-		}
-		if body, ok := event["body"]; ok && !validContent(body) {
-			return nil, "", errSendDetails
-		}
-		for _, key := range []string{"start", "end"} {
-			point := sendFields(event[key], "dateTime", "timeZone")
-			for _, field := range []string{"dateTime", "timeZone"} {
-				if s, ok := sendText(point[field]); !ok || s == "" {
-					return nil, "", errSendDetails
-				}
-			}
-		}
-		var entries []json.RawMessage
-		if json.Unmarshal(event["attendees"], &entries) != nil {
-			return nil, "", errSendDetails
-		}
-		for _, row := range entries {
-			attendee := sendFields(row, "emailAddress", "type")
-			address := addressFrom(attendee["emailAddress"])
-			kind, _ := sendText(attendee["type"])
-			if address == "" || (kind != "required" && kind != "optional" && kind != "resource") {
-				return nil, "", errSendDetails
-			}
-			recipients = append(recipients, kind+": "+address)
-		}
-	default:
+	schema, ok := sendEffectSchemas[tool]
+	if !ok {
 		return nil, "", errSendNotReviewed
 	}
+	if err := schema.check(args, ""); err != nil {
+		return nil, "", err
+	}
+	envelope := sendFields(args, "body", "confirm", "includeHeaders", "excludeResponse")
+	body := sendFields(envelope["body"], schema.Properties["body"].keys()...)
+	var recipients []string
+	var content strings.Builder
+	switch tool {
+	case "send-mail":
+		path := "body.Message"
+		message := sendFields(body["Message"], schema.Properties["body"].Properties["Message"].keys()...)
+		if err := renderSubject(&content, message, path); err != nil {
+			return nil, "", err
+		}
+		if flag, _ := body["SaveToSentItems"]; string(flag) == "false" {
+			content.WriteString("This message won’t be saved to Sent Items.\n")
+		} else {
+			content.WriteString("A copy will be saved to Sent Items.\n")
+		}
+		for _, group := range []struct{ field, label string }{{"toRecipients", "To"}, {"ccRecipients", "Cc"}, {"bccRecipients", "Bcc"}} {
+			to, err := renderRecipients(message[group.field], group.label, path+"."+group.field, false, &content)
+			if err != nil {
+				return nil, "", err
+			}
+			recipients = append(recipients, to...)
+		}
+		if raw, present := message["from"]; present {
+			from := addressFrom(sendFields(raw, "emailAddress")["emailAddress"])
+			if from == "" {
+				return nil, "", sendProblem(path+".from.emailAddress.address", "use a complete email address")
+			}
+			fmt.Fprintf(&content, "Requested From mailbox: %s\n", from)
+		}
+		if err := renderExtras(&content, message, path, "subject", "body", "toRecipients", "ccRecipients", "bccRecipients", "from"); err != nil {
+			return nil, "", err
+		}
+		if err := renderBody(&content, message["body"], path+".body"); err != nil {
+			return nil, "", err
+		}
+	case "create-calendar-event":
+		if err := renderSubject(&content, body, "body"); err != nil {
+			return nil, "", err
+		}
+		for _, entry := range []struct{ key, title string }{{"start", "Starts"}, {"end", "Ends"}} {
+			path := "body." + entry.key
+			point := sendFields(body[entry.key], "dateTime", "timeZone")
+			at, ok := sendText(point["dateTime"])
+			if !ok || at == "" {
+				return nil, "", sendProblem(path+".dateTime", "provide the local date and time")
+			}
+			zone, ok := sendText(point["timeZone"])
+			if !ok || zone == "" {
+				return nil, "", sendProblem(path+".timeZone", "provide the time zone")
+			}
+			fmt.Fprintf(&content, "%s: %s (%s)\n", entry.title, inlineText(at), inlineText(zone))
+		}
+		var err error
+		recipients, err = renderRecipients(body["attendees"], "", "body.attendees", true, &content)
+		if err != nil {
+			return nil, "", err
+		}
+		if err := renderExtras(&content, body, "body", "subject", "body", "start", "end", "attendees"); err != nil {
+			return nil, "", err
+		}
+		if err := renderBody(&content, body["body"], "body.body"); err != nil {
+			return nil, "", err
+		}
+	}
 	if len(recipients) == 0 {
-		return nil, "", errSendDetails
+		if tool == "send-mail" {
+			return nil, "", sendProblem("body.Message.toRecipients/ccRecipients/bccRecipients", "name at least one recipient by email address")
+		}
+		return nil, "", sendProblem("body.attendees", "name at least one attendee by email address")
 	}
-	var content bytes.Buffer
-	if err := json.Indent(&content, envelope["body"], "", "  "); err != nil {
-		return nil, "", errSendDetails
-	}
-	return recipients, content.String(), nil
+	return recipients, strings.TrimSuffix(content.String(), "\n"), nil
 }
 
 // Keep appointment-only creation on the existing path. Treat malformed input
