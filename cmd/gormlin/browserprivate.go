@@ -42,7 +42,47 @@ func (b *browserWiring) refusePrivateStore(feature string, tab *browserTabState)
 	return true
 }
 
-// Caller holds b.mu. The setting is sampled once per new tab, including popups.
+type privateTabOpener struct {
+	tab     *browserTabState
+	allowed bool // captured under b.mu before asynchronously creating the tab
+}
+
+// Caller holds b.mu. Only unrelated Private tabs sample the Admin default.
+func (b *browserWiring) initializeCreatedPrivateTabLocked(tab *browserTabState, inherited *privateTabOpener) {
+	if inherited == nil {
+		b.initializePrivateTabLocked(tab)
+		return
+	}
+	// A delayed creation must not read a replacement at the same coordinate
+	// or gain read access if it was Off when the operator opened the tab.
+	opener := inherited.tab
+	if b.tabs[opener.Handle] != opener {
+		opener = nil
+	}
+	b.inheritPrivateTabAccessLocked(tab, opener, inherited.allowed, "tab_opener")
+}
+
+// Caller holds b.mu. Missing opener identity is fail-closed against the Admin
+// default; the operator can still change the resulting Private tab's switch.
+func (b *browserWiring) inheritPrivateTabAccessLocked(tab, opener *browserTabState, allow bool, source string) string {
+	allowed, openerID, cause := false, "", "private_opener_unavailable"
+	if opener != nil && opener.Private {
+		allowed, openerID, cause = allow && opener.AgentReadable, opener.ID, ""
+	}
+	tab.Private, tab.AgentReadable = true, allowed
+	if !allowed {
+		b.signalPrivateAccessLocked(tab.ID)
+	}
+	args := []any{"module", "browser", "receipt", true, "tab_id", tab.ID,
+		"opener_tab_id", openerID, "from", "unset", "to", allowed, "source", source}
+	if cause != "" {
+		args = append(args, "cause", cause)
+	}
+	b.log.Info("browser private tab agent access changed", args...)
+	return openerID
+}
+
+// Caller holds b.mu.
 func (b *browserWiring) initializePrivateTabLocked(tab *browserTabState) {
 	allowed, revision := true, seam.ConfigRevision{}
 	if b.privateAgentsDefault != nil {
