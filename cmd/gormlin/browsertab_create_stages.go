@@ -30,7 +30,7 @@ func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
 	}
 	tab := &browserTabState{ID: a.tabID, Handle: o.Handle, Key: o.Key, URL: "about:blank", Title: "New tab", Pinned: op.pinned, Secure: op.opts.secure, adoption: a, creation: op}
 	if op.opts.private {
-		b.initializePrivateTabLocked(tab)
+		b.initializeCreatedPrivateTabLocked(tab, op.opts.privateOpener)
 	}
 	b.tabs[o.Handle] = tab
 	b.tabOrder = append(b.tabOrder, o.Handle)

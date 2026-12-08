@@ -2,6 +2,7 @@
 
 #include "shim_views_private.h"
 #include "shim_extension_window.h"
+#include "shim_download.h"
 #if defined(_WIN32)
 #include "shim_extension_window_win.h"
 extern void goCefExtensionWindowGuardFailed(int, int, unsigned long);
@@ -31,6 +32,7 @@ typedef struct extension_window {
 static extension_window_t* windows;
 static cef_life_span_handler_t* lifespan;
 static cef_display_handler_t* display;
+static cef_download_handler_t* download;
 static extension_window_t* find_window(uint64_t key) {
   for (extension_window_t* w = windows; w; w = w->next)
     if (w->key == key) return w;
@@ -281,6 +283,12 @@ static cef_display_handler_t* CEF_CALLBACK get_display(cef_client_t* client) {
   return display;
 }
 
+static cef_download_handler_t* CEF_CALLBACK get_download(cef_client_t* client) {
+  (void)client;
+  download->base.add_ref(&download->base);
+  return download;
+}
+
 cef_client_t* CEF_CALLBACK shim_extension_default_client(cef_browser_process_handler_t* self) {
   (void)self;
   static cef_client_t* client;
@@ -289,8 +297,12 @@ cef_client_t* CEF_CALLBACK shim_extension_default_client(cef_browser_process_han
     client = (cef_client_t*)shim_rc_new(sizeof(*client));
     lifespan = (cef_life_span_handler_t*)shim_rc_new(sizeof(*lifespan));
     display = (cef_display_handler_t*)shim_rc_new(sizeof(*display));
+    download = (cef_download_handler_t*)shim_rc_new(sizeof(*download));
+    shim_download_install_gate(download);
+    shim_download_install_save_page_gate(client);
     client->get_life_span_handler = get_lifespan;
     client->get_display_handler = get_display;
+    client->get_download_handler = get_download;
     lifespan->on_after_created = after_created;
     lifespan->on_before_close = before_close;
     display->on_address_change = address_change;

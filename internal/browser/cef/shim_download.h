@@ -2,6 +2,8 @@
 #define CEF_SHIM_DOWNLOAD_H
 
 #include "include/capi/cef_download_handler_capi.h"
+#include "include/capi/cef_client_capi.h"
+#include "shim_download_policy.h"
 
 extern void goCefDownloadEvent(int handle, unsigned int download_id,
                                long long received_bytes, long long total_bytes,
@@ -14,7 +16,16 @@ extern void goCefDownloadEvent(int handle, unsigned int download_id,
 extern int goCefDownloadTarget(int handle, unsigned int download_id,
                                unsigned short* name, int name_len,
                                unsigned short* out, int out_cap);
+/* Returns a refusal kind (zero means allowed) and an attribution handle.
+ * Both the authority and the actual request context are checked on the UI thread. */
+int shim_download_boundary(cef_browser_t* browser, int* handle);
+void shim_download_report_refusal(int refusal, int handle, int stage,
+                                  cef_download_item_t* item, const cef_string_t* url);
+int shim_download_gate_save_page(cef_browser_t* browser, int command_id);
+void shim_download_install_save_page_gate(cef_client_t* client);
 int shim_download_control(unsigned int download_id, int op);
 void shim_download_install(cef_download_handler_t* handler);
+/* Native Chrome keeps its ordinary download UI, behind the same mode fence. */
+void shim_download_install_gate(cef_download_handler_t* handler);
 
 #endif
