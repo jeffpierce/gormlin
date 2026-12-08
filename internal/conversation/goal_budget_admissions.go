@@ -170,30 +170,14 @@ func strictCoverageState(files *TranscriptFiles, conversation string) (*transcri
 	return readTranscriptFile(path, conversation, id, true)
 }
 
-// collectGoalAdmissions reads the actual file strictly. Normal replay tolerates
-// a torn tail; a coverage observation must not silently treat it as complete.
-// It keeps the admissions accepted at conversation generation from or later.
+// collectGoalAdmissions retains admissions accepted at generation from or later.
 func collectGoalAdmissions(ctx context.Context, files *TranscriptFiles, conversation seam.OpaqueID, from int64, operations map[string]goalAcceptedOperation) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	state, err := strictCoverageState(files, string(conversation))
-	if err != nil {
-		return err
-	}
-	for _, line := range state.ordered {
-		if err := ctx.Err(); err != nil {
+	return walkGoalAdmissionEvidence(ctx, files, string(conversation), false, "", func(line transcriptFileLine, valid func() (bool, error)) error {
+		ok, err := valid()
+		if err != nil {
 			return err
 		}
-		if line.Kind != "admission" {
-			continue
-		}
-		var accepted struct {
-			OperationID    string `json:"operation_id"`
-			ConversationID string `json:"conversation_id"`
-		}
-		if err := json.Unmarshal(line.Accepted, &accepted); err != nil ||
-			accepted.OperationID != line.OperationID || accepted.ConversationID != string(conversation) {
+		if !ok {
 			return fmt.Errorf("conversation: retained admission identity is unavailable")
 		}
 		if prior, ok := operations[line.OperationID]; ok && prior.conversation != string(conversation) {
@@ -202,28 +186,25 @@ func collectGoalAdmissions(ctx context.Context, files *TranscriptFiles, conversa
 		if line.ConversationGeneration >= from {
 			operations[line.OperationID] = goalAcceptedOperation{conversation: string(conversation)}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
-// coveredGoalAdmissions folds an exact goal marker in the original transcript,
-// or a versioned successor root, in physical append order. It never infers
-// ordering from wall-clock timestamps.
+// coveredGoalAdmissions folds an exact goal marker or a versioned successor
+// root in physical append order.
 func coveredGoalAdmissions(ctx context.Context, files *TranscriptFiles, target seam.ConversationCoordinate, goalID, token seam.OpaqueID, original bool, operations map[string]goalAcceptedOperation, before map[string]bool) error {
 	conversation := target.ConversationID
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	state, err := strictCoverageState(files, string(conversation))
-	if err != nil {
-		return err
-	}
 	started, found, rootFound := false, false, false
-	for _, line := range state.ordered {
-		if err := ctx.Err(); err != nil {
-			return err
+	if !original {
+		token = ""
+	}
+	err := walkGoalAdmissionEvidence(ctx, files, string(conversation), true, token, func(line transcriptFileLine, valid func() (bool, error)) error {
+		fact := line.Fact
+		if line.Kind != factKinds {
+			fact = ""
 		}
-		if line.Kind == factKinds && original && line.Fact == factGoalAcceptedWorkStart {
+		switch fact {
+		case factGoalAcceptedWorkStart:
 			var start goalAcceptedWorkStart
 			if err := json.Unmarshal(line.Value, &start); err != nil {
 				return fmt.Errorf("conversation: unreadable goal coverage marker")
@@ -240,8 +221,8 @@ func coveredGoalAdmissions(ctx context.Context, files *TranscriptFiles, target s
 					operations[id] = goalAcceptedOperation{conversation: string(conversation)}
 				}
 			}
-		}
-		if line.Kind == factKinds && line.Fact == factRoot {
+			return nil
+		case factRoot:
 			var root ConversationRoot
 			if json.Unmarshal(line.Value, &root) != nil || rootFound || root.AdmissionCoverageVersion != 1 || root.StandingAgentID != string(target.StandingAgentID) {
 				return fmt.Errorf("conversation: successor admission coverage is unavailable")
@@ -250,31 +231,58 @@ func coveredGoalAdmissions(ctx context.Context, files *TranscriptFiles, target s
 			if !original {
 				found, started = true, true
 			}
-		}
-		if line.Kind != "admission" {
-			continue
+			return nil
 		}
 		if !started {
 			if !original {
 				return fmt.Errorf("conversation: successor admission precedes its coverage root")
 			}
 			before[line.OperationID] = true
-			continue
+			return nil
 		}
-		var accepted struct {
-			OperationID    string `json:"operation_id"`
-			ConversationID string `json:"conversation_id"`
+		ok, err := valid()
+		if err != nil {
+			return err
 		}
-		if json.Unmarshal(line.Accepted, &accepted) != nil || accepted.OperationID != line.OperationID || accepted.ConversationID != string(conversation) {
+		if !ok {
 			return fmt.Errorf("conversation: retained admission identity is invalid")
 		}
 		if prior, ok := operations[line.OperationID]; ok && prior.conversation != string(conversation) {
 			return fmt.Errorf("conversation: admission operation appears in multiple conversations")
 		}
 		operations[line.OperationID] = goalAcceptedOperation{conversation: string(conversation)}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	if !found {
 		return fmt.Errorf("conversation: goal admission coverage marker is unavailable")
+	}
+	return nil
+}
+
+func walkGoalAdmissionEvidence(ctx context.Context, files *TranscriptFiles, conversation string, roots bool, token seam.OpaqueID, visit func(transcriptFileLine, func() (bool, error)) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if transcriptEvidenceIndexReady {
+		return readGoalAdmissionEvidence(ctx, files, conversation, roots, token, visit)
+	}
+	state, err := strictCoverageState(files, conversation)
+	if err != nil {
+		return err
+	}
+	for _, line := range state.ordered {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if line.Kind != "admission" && !(line.Kind == factKinds && (roots && line.Fact == factRoot || token != "" && line.Fact == factGoalAcceptedWorkStart)) {
+			continue
+		}
+		if err := visit(line, func() (bool, error) { return evidenceAcceptedIdentityValid(line), nil }); err != nil {
+			return err
+		}
 	}
 	return nil
 }

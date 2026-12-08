@@ -7,6 +7,9 @@ import (
 )
 
 func (f *TranscriptFiles) FindResult(ctx context.Context, conversationID, operationID string, generation int64) (json.RawMessage, bool, error) {
+	if transcriptEvidenceIndexReady {
+		return findIndexedResult(ctx, f, conversationID, operationID, generation)
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
@@ -20,6 +23,34 @@ func (f *TranscriptFiles) FindResult(ctx context.Context, conversationID, operat
 		return nil, false, nil
 	}
 	return append(json.RawMessage(nil), line.Result...), true, nil
+}
+
+func findIndexedResult(ctx context.Context, reader transcriptIndexReader, conversationID, operationID string, generation int64) (json.RawMessage, bool, error) {
+	var body json.RawMessage
+	var found bool
+	err := readTranscriptEvidence(ctx, reader, conversationID, "find_result", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+		loc, ok, err := read.locate(ctx, resultEntryID(conversationID, operationID, generation))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			read.receipt.Outcome = "absent"
+			return nil
+		}
+		if loc.Kind != "result" || loc.OperationID != operationID || loc.Generation != generation {
+			return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+		}
+		line, err := read.line(ctx, loc)
+		if err == nil {
+			body, found = line.Result, true
+			read.receipt.Outcome = "found"
+		}
+		return err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return body, found, nil
 }
 
 // Lines returns a stable ordered view for standalone inspection.
