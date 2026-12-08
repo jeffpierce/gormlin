@@ -2,6 +2,7 @@ import type { HostClient } from '../bridge/client';
 import type { ReviewActionReceipt, ReviewFileDiff, ReviewProposal } from '../bridge/generated/review.gen';
 import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import { resolveReviewRequestedFile, reviewFileKey, reviewManifest, type ReviewManifestFile } from './reviewManifest';
+import { REVIEW_DIFF_FIRST_ROWS } from './reviewDiffWindow';
 
 export interface Detail {
   readonly view: string;
@@ -40,7 +41,8 @@ export async function readReviewDetail(client: HostClient, run: string, id: stri
   const diffs = new Map<string, ReviewFileDiff>();
   for (const file of reviewManifest(proposal)) {
     check();
-    const result = await client.reviewQuery({ action: 'file', proposal_id: id, path: file.path,
+    // The first page only: the rest of a long diff is read page by page as it is shown (readReviewDiffRows).
+    const result = await client.reviewQuery({ action: 'file', proposal_id: id, path: file.path, limit: REVIEW_DIFF_FIRST_ROWS,
       ...(file.location_id === undefined ? {} : { location_id: file.location_id }) });
     check();
     if (!result.diff) throw new Error('The retained diff was not returned.');
@@ -52,4 +54,15 @@ export async function readReviewDetail(client: HostClient, run: string, id: stri
   }
   return { proposal, actions: reply.actions ?? [], diffs,
     requestedFile: requestedFile === undefined ? undefined : { ...requestedFile, sequence } };
+}
+
+/** One later page of a file's diff, for the proposal revision already on screen. */
+export async function readReviewDiffRows(client: HostClient, proposal: ReviewProposal, file: ReviewManifestFile, offset: number, limit: number) {
+  const result = await client.reviewQuery({ action: 'file', proposal_id: proposal.proposal_id, path: file.path, offset, limit,
+    ...(file.location_id === undefined ? {} : { location_id: file.location_id }) });
+  if (!result.diff || !result.proposal || result.proposal.proposal_id !== proposal.proposal_id || result.proposal.digest !== proposal.digest)
+    throw new Error('The retained diff identity changed while reading; reload the change.');
+  if ((result.diff.offset ?? 0) !== offset)
+    throw new Error(`The host returned rows from ${result.diff.offset ?? 0}, not from ${offset}.`);
+  return result.diff.lines;
 }

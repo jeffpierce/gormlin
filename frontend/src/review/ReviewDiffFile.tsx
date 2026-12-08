@@ -1,24 +1,37 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import type { ReviewFile, ReviewFileDiff } from '../bridge/generated/review.gen';
+import type { ReviewDiffLine, ReviewFile, ReviewFileDiff } from '../bridge/generated/review.gen';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { CodedMessage } from '../shell/CodedMessage';
 import { ReviewDiffRows } from './ReviewDiffRows';
-import { initialReviewDiffWindow, nextReviewDiffWindow, reviewDiffMoreLabel, type ReviewDiffWindow } from './reviewDiffWindow';
+import { initialReviewDiffWindow, nextReviewDiffWindow, reviewDiffMoreLabel, reviewDiffTotal, type ReviewDiffWindow } from './reviewDiffWindow';
+
+/** Reads `limit` more diff rows of this file from row `offset`; the host serves a file's diff a page at a time. */
+export type ReviewDiffRowLoader = (offset: number, limit: number) => Promise<readonly ReviewDiffLine[]>;
 
 interface Props {
   readonly file: ReviewFile & { readonly location_id?: string }; readonly diff?: ReviewFileDiff; readonly index: number; readonly total: number;
-  readonly elementRef: (element: HTMLElement | null) => void; readonly compact?: boolean;
+  readonly elementRef: (element: HTMLElement | null) => void; readonly compact?: boolean; readonly loadRows?: ReviewDiffRowLoader;
 }
 
+interface Opened { readonly source: ReviewFileDiff; readonly window: ReviewDiffWindow; readonly loaded: readonly ReviewDiffLine[] }
+
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const messageOf = (cause: unknown) => cause instanceof Error ? cause.message
+  : typeof cause === 'object' && cause !== null && 'message' in cause ? String(cause.message) : 'The next rows of this diff could not be read.';
 
 /** One file of the change: a header, a screen-reader summary, and its unified diff rows. */
-export function ReviewDiffFile({ file, diff, index, total, elementRef, compact = false }: Props) {
+export function ReviewDiffFile({ file, diff, index, total, elementRef, compact = false, loadRows }: Props) {
   // What is shown belongs to the diff it was opened on; a new or reloaded diff starts from its own first window.
-  const [opened, setOpened] = useState<{ readonly source: ReviewFileDiff; readonly window: ReviewDiffWindow }>();
+  const [opened, setOpened] = useState<Opened>();
+  const [reading, setReading] = useState<{ readonly source: ReviewFileDiff; readonly error?: string }>();
   const summaryId = useId();
-  const rows = diff?.lines.length ?? 0;
-  const shownWindow: ReviewDiffWindow = diff === undefined ? { shown: 0 } : opened?.source === diff ? opened.window : initialReviewDiffWindow(diff.lines, compact);
-  const lines = useMemo(() => diff === undefined ? [] : shownWindow.shown < diff.lines.length ? diff.lines.slice(0, shownWindow.shown) : diff.lines, [diff, shownWindow.shown]);
+  const current = diff !== undefined && opened?.source === diff ? opened : undefined;
+  const loaded = current?.loaded ?? diff?.lines ?? [];
+  const rows = diff === undefined ? 0 : reviewDiffTotal(diff);
+  const shownWindow: ReviewDiffWindow = diff === undefined ? { shown: 0 } : current ? current.window : initialReviewDiffWindow(diff.lines, compact, rows);
+  const lines = useMemo(() => shownWindow.shown < loaded.length ? loaded.slice(0, shownWindow.shown) : loaded, [loaded, shownWindow.shown]);
+  const busy = diff !== undefined && reading?.source === diff && reading.error === undefined;
+  const failed = diff !== undefined && reading?.source === diff ? reading.error : undefined;
   const surface = compact ? 'chat' : 'board';
   const identity = { path: file.path, ...(file.location_id === undefined ? {} : { location_id: file.location_id }) };
   useEffect(() => {
@@ -26,12 +39,30 @@ export function ReviewDiffFile({ file, diff, index, total, elementRef, compact =
     reportActiveUIEvent({ level: 'debug', event: 'review.diff.rows_held', surface, cause: shownWindow.cause,
       fields: { ...identity, rows, shown: shownWindow.shown, remaining: rows - shownWindow.shown } });
   }, [file.path, file.location_id, rows, shownWindow.shown, shownWindow.cause, surface]);
-  const showMore = () => {
-    if (diff === undefined) return;
+  const showMore = async () => {
+    if (diff === undefined || busy) return;
     const next = nextReviewDiffWindow(shownWindow.shown, rows);
+    let have = loaded;
+    if (next.shown > have.length) {
+      if (loadRows === undefined) return;
+      setReading({ source: diff });
+      try {
+        const more = await loadRows(have.length, next.shown - have.length);
+        if (more.length === 0) throw new Error('The host returned no rows for the next page of this diff.');
+        have = [...have, ...more];
+      } catch (cause) {
+        const error = messageOf(cause);
+        reportActiveUIEvent({ level: 'debug', event: 'review.diff.rows_unread', surface, cause: 'read_failed',
+          fields: { ...identity, rows, offset: have.length, limit: next.shown - have.length, error } });
+        setReading((previous) => previous?.source === diff ? { source: diff, error } : previous);
+        return;
+      }
+      setReading((previous) => previous?.source === diff ? undefined : previous);
+    }
+    const window = next.shown > have.length ? { shown: have.length, cause: 'row_step' as const } : next;
     reportActiveUIEvent({ level: 'debug', event: 'review.diff.rows_shown', surface, cause: 'requested',
-      fields: { ...identity, rows, previous: shownWindow.shown, shown: next.shown } });
-    setOpened({ source: diff, window: next });
+      fields: { ...identity, rows, previous: shownWindow.shown, shown: window.shown } });
+    setOpened((previous) => previous !== undefined && previous.source !== diff ? previous : { source: diff, window, loaded: have });
   };
   const slash = file.path.lastIndexOf('/');
   const summary = `${file.path}, file ${index + 1} of ${total}, ${file.disposition}: ${plural(file.added, 'line')} added, ${plural(file.removed, 'line')} removed.`;
@@ -40,10 +71,11 @@ export function ReviewDiffFile({ file, diff, index, total, elementRef, compact =
       <span className="reviewFile__directory">{file.path.slice(0, slash + 1)}</span><strong>{file.path.slice(slash + 1)}</strong><span className="reviewFile__position">{index + 1} of {total}</span></header>
     <p id={summaryId} className="reviewFile__summary">{summary}</p>
     {!diff ? null : diff.binary ? <p className="reviewFile__note">Binary file · {file.disposition}</p>
-      : diff.lines.length === 0 ? <p className="reviewFile__note">{file.disposition === 'unchanged' ? 'No changes.' : file.disposition === 'added' ? 'Empty file added.' : file.disposition === 'deleted' ? 'Empty file deleted.' : `File mode changed: ${file.before_mode} → ${file.after_mode}.`}</p>
+      : rows === 0 ? <p className="reviewFile__note">{file.disposition === 'unchanged' ? 'No changes.' : file.disposition === 'added' ? 'Empty file added.' : file.disposition === 'deleted' ? 'Empty file deleted.' : `File mode changed: ${file.before_mode} → ${file.after_mode}.`}</p>
       : <>
         <ReviewDiffRows path={file.path} lines={lines} />
-        {shownWindow.shown < rows && <button type="button" className="reviewFile__more" onClick={showMore}>{reviewDiffMoreLabel(shownWindow.shown, rows)}</button>}
+        {failed !== undefined && <p role="alert" className="reviewFile__note"><CodedMessage text={failed} /></p>}
+        {shownWindow.shown < rows && <button type="button" className="reviewFile__more" onClick={() => { void showMore(); }} disabled={busy || undefined} aria-busy={busy || undefined}>{busy ? 'Reading the next lines…' : reviewDiffMoreLabel(shownWindow.shown, rows)}</button>}
       </>}
   </section>;
 }
