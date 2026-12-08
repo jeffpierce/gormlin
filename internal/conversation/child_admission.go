@@ -37,6 +37,7 @@ func canonicalizeChildCommand(cmd seam.ChildCreateCommand) (seam.ChildCreateComm
 		return seam.ChildCreateCommand{}, nil, admissionProtocol("command_encoding", "The child command could not be normalized.")
 	}
 	frozen := normalized.toCommand()
+	frozen.OperatorGrant = cmd.OperatorGrant.Clone()
 	if err := validateChildShape(frozen); err != nil {
 		return seam.ChildCreateCommand{}, nil, err
 	}

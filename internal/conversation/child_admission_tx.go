@@ -165,6 +165,10 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 	if err != nil {
 		return out, err
 	}
+	if cmd.OperatorGrant != nil {
+		childLog(s).DebugContext(ctx, "conversation.child.operator_grant_saved", "module", "conversation",
+			"command_id", cmd.CommandID, "work_origin_id", origin, "conversation_id", child.ConversationID, "cause", "host_grant_preserved")
+	}
 	if cmd.Effort != "" {
 		_, _, _, err = mutateConversationChoice(ctx, child.ConversationID, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
 			prior.effort = cmd.Effort
