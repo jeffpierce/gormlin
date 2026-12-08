@@ -40,9 +40,12 @@ func newCorrelation(call *trackedCall, ctx context.Context) *correlation {
 // input rounds) to the tool call it serves:
 //   - sent on a call's own response stream (streamable HTTP): that call;
 //   - otherwise, every call in flight belonging to one operation: that
-//     operation (one turn, so one conversation and one Stop);
-//   - otherwise there is no call, or several conversations and nothing on the
-//     wire says which one: no correlation, with the cause.
+//     operation (one turn, so one conversation and one Stop), less any call
+//     already refused for an earlier request it could not be tied to, whose
+//     result already says so;
+//   - otherwise there is no call, several conversations and nothing on the
+//     wire says which one, or every call in flight was already refused: no
+//     correlation, with the cause.
 //
 // The request lives until the server withdraws it or every call it may belong
 // to has stopped or returned.
@@ -53,12 +56,21 @@ func (t *callTracker) correlate(requestCtx context.Context, meta mcp.Meta) (*cor
 			return newCorrelation(call, ctx), cancel, ""
 		}
 	}
-	candidates := t.snapshot()
-	if len(candidates) == 0 {
+	inFlight := t.snapshot()
+	if len(inFlight) == 0 {
 		return nil, func() {}, "no_tool_call_in_flight"
 	}
-	if operations(candidates) > 1 {
+	if operations(inFlight) > 1 {
 		return nil, func() {}, "unrelated_request_during_several_conversations"
+	}
+	candidates := make([]*trackedCall, 0, len(inFlight))
+	for _, call := range inFlight {
+		if call.refused() == "" {
+			candidates = append(candidates, call)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, func() {}, "every_tool_call_in_flight_refused"
 	}
 	ctx, cancel := lifetime(requestCtx, candidates)
 	return newCorrelation(candidates[0], ctx), cancel, ""
@@ -132,6 +144,8 @@ func refusalSentence(cause string) string {
 		return "This tool call has no conversation where the person can be asked."
 	case "no_question_surface":
 		return "Gormlin has no place to show this question."
+	case "every_tool_call_in_flight_refused":
+		return "This server sent another request after Gormlin had already refused one for every tool call in progress, and its protocol version cannot say which call it is for."
 	}
 	return "Gormlin refused the request: " + cause
 }
