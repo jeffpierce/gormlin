@@ -84,6 +84,8 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 		return seam.DAGSnapshot{}, err
 	}
 	if out.Run != nil {
+		s.log.DebugContext(ctx, "DAG run agent projection selected", "module", "dag", "run_id", out.Run.RunID,
+			"tasks", len(out.Run.Tasks), "distinct_agents", len(out.Agents), "config_revision", out.ConfigurationRevision)
 		for i := range out.Agents {
 			meta, e := s.laneDismissal(ctx, seam.OpaqueID(principal), out.Run, out.Agents[i])
 			if e != nil {
