@@ -268,8 +268,6 @@ void shim_windows_record_sandbox_handoff(void* sandbox_info) {
                  sandbox_info ? "bootstrap_context_supplied" : "bootstrap_context_missing");
 }
 
-int shim_windows_has_cef_child_type(void) { return g_child_detected; }
-
 void shim_windows_sandbox_phase(const char* stage) {
   if (g_trace_boot)
     sandbox_line("trace", stage, "native_phase_reached");

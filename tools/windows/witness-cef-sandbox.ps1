@@ -1,6 +1,6 @@
 # Observe kernel access tokens out-of-process, not just CEF settings.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$ExePath, [Parameter(Mandatory)][string]$EvidencePath, [switch]$NativeChildControl)
+param([Parameter(Mandatory)][string]$ExePath, [Parameter(Mandatory)][string]$EvidencePath, [switch]$LoaderControl)
 
 $ErrorActionPreference = 'Stop'
 $exe = (Resolve-Path -LiteralPath $ExePath).Path
@@ -12,7 +12,6 @@ New-Item -ItemType Directory -Path $profile | Out-Null
 $eventLog = Join-Path $profile 'logs/gormlin.log.jsonl'
 $previousCef = $env:GORMLIN_CEF_DIR
 $previousTrace = $env:GORMLIN_CEF_BOOT_WITNESS
-$previousControl = $env:GORMLIN_CEF_NATIVE_CHILD_CONTROL
 
 if (-not ('GormlinSandboxToken' -as [type])) {
 Add-Type -TypeDefinition @'
@@ -79,6 +78,7 @@ function Record-ChildSnapshot([int]$BrokerId) {
             $seenNames = @($childProcess.Modules | ForEach-Object { $_.ModuleName })
             $row.client_dll_loaded = $seenNames -icontains ([IO.Path]::GetFileNameWithoutExtension($exe) + '.dll')
             $row.libcef_loaded = $seenNames -icontains 'libcef.dll'
+            $row.go_client_dll_loaded = $seenNames -icontains 'gormlin-go.dll'
         } catch {
             $row.module_query_error = $_.Exception.Message
         }
@@ -108,8 +108,6 @@ try {
     # Never use a runtime override: this is a test of the extracted ZIP.
     Remove-Item Env:GORMLIN_CEF_DIR -ErrorAction SilentlyContinue
     $env:GORMLIN_CEF_BOOT_WITNESS = "1"
-    Remove-Item Env:GORMLIN_CEF_NATIVE_CHILD_CONTROL -ErrorAction SilentlyContinue
-    if ($NativeChildControl) { $env:GORMLIN_CEF_NATIVE_CHILD_CONTROL = "1" }
     $argv = @(('--data-root="{0}"' -f $profile), '--autorun-stage=browser', '--no-activation-registration',
         '--log-level=info', '--exit-after-seconds=120')
     $launch = @{ FilePath = $exe; ArgumentList = $argv; WorkingDirectory = (Split-Path -Parent $exe);
@@ -125,6 +123,11 @@ try {
             Record-ChildSnapshot $proc.Id
             $nextSample = $timer.Elapsed.TotalSeconds + 4
         }
+        if ($LoaderControl) {
+            if ($timer.Elapsed.TotalSeconds -ge 24) { break }
+            Start-Sleep -Milliseconds 500
+            continue
+        }
         $rows = @(Read-Receipts)
         $bootstrap = @($rows | Where-Object {
             $_.msg -ceq 'cef.host.start' -and $_.platform -ceq 'windows' -and $_.sandbox_enabled -eq $true -and $_.startup_complete -eq $true
@@ -135,6 +138,10 @@ try {
         if ($bootstrap.Count -eq 1 -and $page.Count -gt 0) { $opened = $true; break }
         Start-Sleep -Milliseconds 500
     } while ($timer.Elapsed.TotalSeconds -lt 80)
+    if ($LoaderControl) {
+        Write-Host 'Native loader control finished sampling; not a product witness'
+        return
+    }
     if (-not $opened) { throw 'No successful packaged sandbox receipt and committed built-in Home address were observed' }
 
     $broker = [GormlinSandboxToken]::Read([uint32]$proc.Id)
@@ -167,7 +174,6 @@ try {
 } finally {
     $env:GORMLIN_CEF_DIR = $previousCef
     $env:GORMLIN_CEF_BOOT_WITNESS = $previousTrace
-    $env:GORMLIN_CEF_NATIVE_CHILD_CONTROL = $previousControl
     if ($null -ne $proc -and -not $proc.HasExited) {
         if ($proc.CloseMainWindow()) { [void]$proc.WaitForExit(8000) }
         if (-not $proc.HasExited) { & taskkill.exe /PID $proc.Id /T /F | Out-Host }

@@ -137,11 +137,25 @@ jobs:
             ./tools/windows/witness-cef-sandbox.ps1 -ExePath $unpackedExe -EvidencePath "$PWD/dist/ci/sandbox-evidence"
           } catch {
             $packageWitnessFailure = $_
-            # Diagnostic only; even if this passes, the normal package failed.
+            # Diagnostic only. Replace the client DLL in a separate ZIP extraction
+            # so the affected child never maps the Go runtime. The original
+            # package has already failed and remains the only positive gate.
             try {
-              ./tools/windows/witness-cef-sandbox.ps1 -ExePath $unpackedExe -EvidencePath "$PWD/dist/ci/sandbox-evidence/native-control" -NativeChildControl
+              $control = Join-Path $out 'loader-control'
+              Expand-Archive -LiteralPath (Join-Path $out 'gormlin-0.0.0-ci-windows-x64.zip') -DestinationPath $control
+              Rename-Item -LiteralPath (Join-Path $control 'gormlin.dll') -NewName 'gormlin-go.dll'
+              $gcc = Get-Command gcc -ErrorAction SilentlyContinue
+              if ($null -ne $gcc) {
+                $gccPath = $gcc.Source
+              } else {
+                $gccPath = @(Get-ChildItem -Path "$env:LOCALAPPDATA/Microsoft/WinGet/Packages/BrechtSanders.WinLibs.POSIX.UCRT_*/mingw64/bin/gcc.exe" -ErrorAction SilentlyContinue)[0].FullName
+              }
+              if (-not $gccPath) { throw 'MinGW was not found for native loader control' }
+              & $gccPath '-shared' '-O2' '-static-libgcc' '-DCEF_API_VERSION=CEF_API_VERSION_LAST' "-I$sdk" 'tools/windows/cef-native-loader-control.c' '-o' (Join-Path $control 'gormlin.dll') '-lshell32'
+              if ($LASTEXITCODE -ne 0) { throw "Native loader control build failed: $LASTEXITCODE" }
+              ./tools/windows/witness-cef-sandbox.ps1 -ExePath (Join-Path $control 'gormlin.exe') -EvidencePath "$PWD/dist/ci/sandbox-evidence/loader-control" -LoaderControl
             } catch {
-              Write-Warning "Native child control failed: $_"
+              Write-Warning "Native loader control failed: $_"
             }
             throw $packageWitnessFailure
           }
@@ -155,8 +169,8 @@ jobs:
             dist/ci/build.log
             dist/ci/sandbox-evidence/*.log
             dist/ci/sandbox-evidence/*.jsonl
-            dist/ci/sandbox-evidence/native-control/*.log
-            dist/ci/sandbox-evidence/native-control/*.jsonl
+            dist/ci/sandbox-evidence/loader-control/*.log
+            dist/ci/sandbox-evidence/loader-control/*.jsonl
           if-no-files-found: ignore
 
       - name: Frontend typecheck (npx tsc --noEmit)
