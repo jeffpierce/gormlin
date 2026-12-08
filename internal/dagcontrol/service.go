@@ -65,6 +65,7 @@ type Service struct {
 	evidenceDone         <-chan struct{}
 	evidenceWake         chan struct{}
 	queuedRetries        queuedRetryFlights
+	background           backgroundWork  // sweeps and stops that write run files; Close waits for them (background_work.go)
 	waiters              rulingWaiters   // workers waiting for a ruling, woken on a run write (worker_hold.go)
 	scanFailing          diag.Transition // the current discovery failure episode
 	cancelRecoverFailing diag.Transition
@@ -127,6 +128,7 @@ func (s *Service) Close() {
 			s.cfg.Store.SetDispatchStallWake(nil)
 			s.cancel()
 			<-s.done
+			s.background.closeAndWait()
 			s.queuedRetries.closeAndWait()
 			if s.evidenceDone != nil {
 				<-s.evidenceDone
