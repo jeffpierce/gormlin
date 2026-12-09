@@ -132,6 +132,18 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 				fmt.Sprintf("the source file %q could not be removed after copying to %q", rawSource, rawDestination), removeErr)
 		}
 	}
+	// Flush both directories the move changed. Cross-filesystem moves already
+	// flushed the destination when the copy was published.
+	if !crossFilesystem {
+		if err := syncParent(destination); err != nil {
+			return tools.ToolResult{}, mutationError("moved", err)
+		}
+	}
+	if filepath.Dir(source) != filepath.Dir(destination) || crossFilesystem {
+		if err := syncParent(source); err != nil {
+			return tools.ToolResult{}, mutationError("moved", err)
+		}
+	}
 
 	slog.InfoContext(ctx, "fs move completed", "module", fsModule,
 		"source", source, "destination", destination, "cross_filesystem", crossFilesystem)

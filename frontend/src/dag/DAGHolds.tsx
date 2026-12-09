@@ -16,6 +16,7 @@ import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { useDisclosureOpen } from './useDisclosureOpen';
 import { useNow } from '../control-plane/useNow';
 import { controlDispositionText } from '../control-plane/controlDisposition';
+import { rulingHeading } from './rulingHeading';
 
 const errorText = (error: unknown): string => adminErrorText(error, 'That ruling did not go through.');
 const bytes = (value: string): number => typeof TextEncoder === 'undefined' ? value.length : new TextEncoder().encode(value).length;
@@ -155,6 +156,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const activeHoldCount = snapshot?.holds.filter(isActiveHold).length;
   const rulingHoldCount = globalRulings ? (globalRulings.observed ? globalRulings.count : undefined) : activeHoldCount;
   const combinedCount = (rulingHoldCount ?? 0) + (policyParkCount ?? 0) + stuckRunCount;
+  const heading = rulingHeading(rulingHoldCount, policyParkCount, stuckRunCount);
   const rulingBoard = rulingInbox !== undefined && rulingInbox !== null;
   const reading = external ? projectionLoading : queryBusy;
   const readError = external ? projectionError : queryError;
@@ -178,8 +180,8 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   if (hideEmptyRulingInbox) return null;
   return <details className={`dagHolds${rulingBoard ? ' dagHolds--rulingInbox' : ''}`} open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary className={`dagRuns__summary${rulingBoard ? ' dagHolds__rulingSummary' : ''}`}>
-      {rulingBoard ? <><StatusIndicator state={stateFor('holding')} showWord={false} /><span>NEEDS YOUR RULING</span>{combinedCount > 0 && <span className="dagHolds__rulingCount">{combinedCount}{globalRulings?.pageBound || more ? '+' : ''}</span>}</> : <>
-        <span>NEEDS YOUR RULING</span>
+      {rulingBoard ? <><StatusIndicator state={stateFor('holding')} showWord={false} /><span>{heading}</span>{combinedCount > 0 && <span className="dagHolds__rulingCount">{combinedCount}{globalRulings?.pageBound || more ? '+' : ''}</span>}</> : <>
+        <span>{heading}</span>
         {activeHoldCount !== undefined ? <Badge count={combinedCount} aria-label={`${combinedCount} pending ruling${combinedCount === 1 ? '' : 's'}${more ? ', more worker holds on later pages' : ''}`} /> : null}
         <StatusIndicator state={holdChip} />
       </>}

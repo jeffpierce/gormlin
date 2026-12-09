@@ -27,6 +27,10 @@ func (s *Store) captureResultInJob(ctx context.Context, root string, producer se
 			finishAfterStateNotifications(ctx, notify)
 		}
 	}()
+	// Read before childJobMu so the admission locks are never taken under it.
+	// An admission that starts after this read and before the write below is
+	// settled by its own captured result (captureNextJob).
+	invocationLive := workInvocationPresent(obs.ChildWorkOriginID)
 	childJobMu.Lock()
 	defer childJobMu.Unlock()
 	job, archived, err := s.homes.Jobs.ReadRetained(string(obs.ChildWorkOriginID))
@@ -43,7 +47,7 @@ func (s *Store) captureResultInJob(ctx context.Context, root string, producer se
 	if latest != nil && latest.ResultSequence >= obs.ResultSequence {
 		return false, nil, fmt.Errorf("retained child result order changed; retry")
 	}
-	next, stateKnown, err := captureNextJob(job, rec, latest, obs)
+	next, stateKnown, err := captureNextJob(job, rec, latest, obs, invocationLive)
 	if err != nil {
 		return false, nil, err
 	}
@@ -88,12 +92,17 @@ func (s *Store) captureResultInJob(ctx context.Context, root string, producer se
 // It sets the job state to the result's outcome only when the file still shows
 // the state that outcome follows from (a job that later control already stopped
 // keeps its state) and obs is the newest result. rec and latest come from
-// captureSettlementEvidence(job, obs).
-func captureNextJob(job jobfiles.Job, rec childOriginRecord, latest *seam.ChildResultObservation, obs seam.ChildResultObservation) (jobfiles.Job, bool, error) {
+// captureSettlementEvidence(job, obs). invocationLive reports whether a work
+// invocation of this origin is admitted or being admitted.
+func captureNextJob(job jobfiles.Job, rec childOriginRecord, latest *seam.ChildResultObservation, obs seam.ChildResultObservation, invocationLive bool) (jobfiles.Job, bool, error) {
 	next := job
 	// An admission decision describes an earlier dispatch attempt, not the
-	// current child assignment. Keep the assignment's actual state and cause.
+	// current child assignment. Keep the assignment's actual state and cause,
+	// with one exception: a failed admission of an assignment that never ran.
 	stateKnown := obs.Source.Kind == childSourceAdmission
+	if stateKnown && admissionEndsUnstartedChild(job, rec, obs, invocationLive) {
+		next.State = jobfiles.StateFailed
+	}
 	if !stateKnown {
 		target := jobStateForOutcome(obs.Outcome)
 		stateKnown = job.State == target
@@ -111,6 +120,20 @@ func captureNextJob(job jobfiles.Job, rec childOriginRecord, latest *seam.ChildR
 	}
 	next.Body = body
 	return jobfiles.PrepareActiveReplacement(next), stateKnown, nil
+}
+
+// admissionEndsUnstartedChild reports whether a failed admission decision
+// ends its child assignment. It does when the assignment is still running
+// with no Stop cause, no invocation is live, and no earlier result set its
+// state: nothing of the child ever ran, so nothing is left to finish. Without
+// this the job stays running forever (2026-12-08: DAG tasks refused with
+// operator_grant_missing could not be retried, ERR-DAG-HELD retry_attempt_live,
+// because the retry check waits for the child job to end). Cause stays empty,
+// so a later dispatch that is admitted after all still sets the state from
+// its own result (the latest result is this failure, which matches).
+func admissionEndsUnstartedChild(job jobfiles.Job, rec childOriginRecord, obs seam.ChildResultObservation, invocationLive bool) bool {
+	return obs.Source.Kind == childSourceAdmission && obs.Outcome == seam.OutcomeFailed && job.State == jobfiles.StateRunning &&
+		job.Cause == "" && !invocationLive && latestStateResult(rec.Results) == nil
 }
 
 // checkCapturedResultSettlement answers an exact replay from memory. A result

@@ -193,6 +193,7 @@ func (s *Store) fileArchivedChat(files *TranscriptFiles, id string) (string, err
 	} else {
 		moved = true
 	}
+	retireTranscriptSidecar(flatPlain)
 	noteArchivedMonth(root, id, month)
 	from, to := filepath.Join(root, summaryFolder, summaryName), filepath.Join(monthDir, summaryFolder, summaryName)
 	if err := moveFlatArchiveSummary(from, to); err != nil && !errors.Is(err, os.ErrNotExist) {

@@ -48,6 +48,12 @@ func logJobsRead(log *slog.Logger, env Envelope, arrived, started time.Time, row
 		"rows", rows, "payload_bytes", bytes, "outcome", outcome}
 	if err != nil {
 		fields = append(fields, "code", typedCode(err, seam.CodeRouteUnavailable), "error", err.Error())
+		// The reply carries only the public message; the cause names which
+		// check refused (2026-12-08: projection_owner_or_bound was invisible).
+		var typed seam.TypedError
+		if errors.As(err, &typed) && typed.UnderlyingCause.Type != "" {
+			fields = append(fields, "cause_source", typed.UnderlyingCause.Source, "cause_type", typed.UnderlyingCause.Type)
+		}
 		var unwired unwiredRouteOwner
 		if errors.As(err, &unwired) {
 			fields = append(fields, "receipt", true)

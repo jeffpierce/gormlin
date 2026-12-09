@@ -25,15 +25,18 @@ type task struct {
 }
 
 type params struct {
-	Action string        `json:"action"`
-	Title  string        `json:"title"`
-	Tasks  []task        `json:"tasks"`
-	RunID  seam.OpaqueID `json:"run_id"`
-	TaskID seam.OpaqueID `json:"task_id"`
-	HoldID string        `json:"hold_id"`
-	Into   string        `json:"into_commit"`
-	Tip    string        `json:"predecessor_tip"`
-	Commit string        `json:"resolution_commit"`
+	Action string `json:"action"`
+	Title  string `json:"title"`
+	Tasks  []task `json:"tasks"`
+	// RouteModel is spec_submit's run default: every task without its own
+	// route_model or model_binding_id uses it.
+	RouteModel *seam.RouteModelIntent `json:"route_model"`
+	RunID      seam.OpaqueID          `json:"run_id"`
+	TaskID     seam.OpaqueID          `json:"task_id"`
+	HoldID     string                 `json:"hold_id"`
+	Into       string                 `json:"into_commit"`
+	Tip        string                 `json:"predecessor_tip"`
+	Commit     string                 `json:"resolution_commit"`
 	// Old habit, tolerated and not in the schema: a control acts on the current attempt, so an expected
 	// attempt id is only a hint (the host logs when it differs).
 	ExpectedAttemptID seam.OpaqueID `json:"expected_attempt_id"`
@@ -111,7 +114,7 @@ func decode(raw []byte) (params, error) {
 	allowed := map[string]bool{"action": true}
 	switch p.Action {
 	case "spec_submit":
-		allowed["title"], allowed["tasks"] = true, true
+		allowed["title"], allowed["tasks"], allowed["route_model"] = true, true, true
 		if p.Title == "" || len(p.Tasks) == 0 {
 			return p, errors.New("Jobs system spec_submit requires title and tasks")
 		}
