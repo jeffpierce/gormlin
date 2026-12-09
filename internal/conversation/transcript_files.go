@@ -128,6 +128,9 @@ type TranscriptFiles struct {
 	sharedBoot *bootPassTimes // archive views report into their active view's receipt
 	// loads counts transcripts this view parsed into open.
 	loads atomic.Int64
+	// writerSidecars is keyed by conversation; each value is accessed only while
+	// that conversation's lock is held.
+	writerSidecars sync.Map // map[string]*transcriptWriterSidecarState
 }
 
 func (f *TranscriptFiles) bootState() *bootPassTimes {

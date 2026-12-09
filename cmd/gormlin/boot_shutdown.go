@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/homes"
 )
@@ -122,12 +123,14 @@ func closeBootHomes(log *slog.Logger, l *homes.Homes) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), homesDrainTimeout)
 	defer cancel()
-	if err := l.CloseWithin(ctx); err != nil {
-		log.Error("jobs authority did not drain", "module", "jobs", "receipt", true, "stage", "homes-close", "error", err.Error(), "effect", "profile ownership retained until process exit")
-		return err
+	closeErr := l.CloseWithin(ctx)
+	flushErr := conversation.FlushPendingTranscriptSidecarAppends(ctx)
+	if closeErr != nil {
+		log.Error("jobs authority did not drain", "module", "jobs", "receipt", true, "stage", "homes-close", "error", closeErr.Error(), "effect", "profile ownership retained until process exit")
+		return errors.Join(flushErr, closeErr)
 	}
 	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "homes-close")
-	return nil
+	return flushErr
 }
 
 func mayReleaseProfile(h *homes.Homes) bool {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -19,38 +20,39 @@ type transcriptSidecarAppendIntent struct {
 
 func sidecarIntentPath(path string) string { return transcriptSidecarPath(path) + ".intent" }
 
-// recordSidecarAppendIntent is called by the sole canonical writer before it
-// writes bytes. The writer must still own the validated source and serialize
-// writes until the append is performed. A crash after recording an intent but
-// before writing leaves the old checkpoint usable at its original EOF.
-func recordSidecarAppendIntent(pin *transcriptSidecarPin, body []byte) error {
-	m := &pin.manifest
+// recordSidecarAppendIntent is called only after the canonical suffix is synced.
+// The writer still owns the conversation lock, so no append can pass the
+// captured size while the durable provenance record is replaced.
+func recordSidecarAppendIntent(m *transcriptSidecarManifest, path, fileID string, intentSize int64, appendSHA [sha256.Size]byte) error {
 	i := m.Snapshot.Binding.Identity
-	if i.Representation != "plain" || len(body) == 0 {
-		return sidecarFailure(transcriptIndexUnavailable, errors.New("append intent requires a plain transcript and nonempty append"))
+	if i.Representation != "plain" {
+		return sidecarFailure(transcriptIndexUnavailable, fmt.Errorf("append intent requires a plain transcript, got %q", i.Representation))
 	}
-	file, source, err := openSidecarSource(i.Placement)
+	if intentSize <= 0 {
+		return sidecarFailure(transcriptIndexUnavailable, errors.New("append intent requires a nonempty append"))
+	}
+	file, source, err := openSidecarSource(path)
 	if err != nil {
 		return err
 	}
 	if err = file.Close(); err != nil {
 		return err
 	}
-	if !source.matches(m) {
+	if !source.samePlacement(m) || source.fileID != fileID || source.size != m.SourceSize+intentSize {
 		return sidecarFailure(transcriptIndexSnapshotChanged, nil)
 	}
-	intent := transcriptSidecarAppendIntent{FileID: source.fileID, Stamp: source.stamp, EOF: source.size,
-		Size: int64(len(body)), PrefixSHA256: m.Snapshot.Binding.PrefixSHA256, AppendSHA256: sha256.Sum256(body)}
-	path := sidecarIntentPath(source.path)
-	temp, err := stageSidecarRecord(path, intent)
+	intent := transcriptSidecarAppendIntent{FileID: fileID, Stamp: m.ChangeStamp, EOF: m.SourceSize,
+		Size: intentSize, PrefixSHA256: m.Snapshot.Binding.PrefixSHA256, AppendSHA256: appendSHA}
+	intentPath := sidecarIntentPath(source.path)
+	temp, err := stageSidecarRecord(intentPath, intent)
 	if err != nil {
 		return err
 	}
 	defer retireSidecarFile(temp)
-	if err := replaceTranscriptSidecar(temp, path); err != nil {
+	if err := replaceTranscriptSidecar(temp, intentPath); err != nil {
 		return err
 	}
-	return syncSidecarDirectory(path)
+	return syncSidecarDirectory(intentPath)
 }
 
 func sidecarAnchors(file *os.File, m *transcriptSidecarManifest, report *transcriptIndexReadReport) (first, last, tail [sha256.Size]byte, err error) {
@@ -88,12 +90,21 @@ func setSidecarAnchors(file *os.File, m *transcriptSidecarManifest, report *tran
 }
 
 func recoverTranscriptSidecar(ctx context.Context, file *os.File, source transcriptSidecarSource, m transcriptSidecarManifest, folds transcriptSidecarFoldFactory, verify sidecarPublish, report *transcriptIndexReadReport) (*transcriptSidecarPin, error) {
+	return recoverTranscriptSidecarWithIntent(ctx, file, source, m, nil, folds, verify, report)
+}
+
+func recoverTranscriptSidecarWithIntent(ctx context.Context, file *os.File, source transcriptSidecarSource, m transcriptSidecarManifest,
+	memoryIntent *transcriptSidecarAppendIntent, folds transcriptSidecarFoldFactory, verify sidecarPublish, report *transcriptIndexReadReport) (*transcriptSidecarPin, error) {
 	if m.validate() != nil || m.SourceSize != m.Snapshot.CapturedEOF || source.size <= m.SourceSize {
 		return nil, nil
 	}
 	var intent transcriptSidecarAppendIntent
-	if err := readSidecarRecord(sidecarIntentPath(source.path), &intent, report); err != nil {
-		return nil, nil
+	if memoryIntent != nil {
+		intent = *memoryIntent
+	} else {
+		if err := readSidecarRecord(sidecarIntentPath(source.path), &intent, report); err != nil {
+			return nil, nil
+		}
 	}
 	if intent.FileID != source.fileID || intent.Stamp != m.ChangeStamp || intent.EOF != m.SourceSize ||
 		intent.Size != source.size-m.SourceSize || intent.PrefixSHA256 != m.Snapshot.Binding.PrefixSHA256 {

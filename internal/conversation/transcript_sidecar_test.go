@@ -66,10 +66,10 @@ func TestSidecarResumesManagedAppendAtTornLine(t *testing.T) {
 	if err == nil || sidecarCause(err) != transcriptIndexTailIncomplete {
 		t.Fatalf("strict error=%v", err)
 	}
-	if err := recordSidecarAppendIntent(old, []byte{'\n'}); err != nil {
+	appendSidecarTest(t, path, []byte{'\n'})
+	if err := recordSidecarAppendIntent(&old.manifest, path, old.manifest.Snapshot.Binding.Identity.FileID, 1, sha256.Sum256([]byte{'\n'})); err != nil {
 		t.Fatal(err)
 	}
-	appendSidecarTest(t, path, []byte{'\n'})
 	fresh, r := openSidecarTest(t, f, transcriptIndexStrict)
 	defer fresh.Close()
 	expected := sha256.Sum256(append(append([]byte{}, first...), second...))

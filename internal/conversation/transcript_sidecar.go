@@ -69,8 +69,6 @@ func (s transcriptSidecarSource) samePlacement(m *transcriptSidecarManifest) boo
 		(id.Representation == "gzip") == s.gzip
 }
 
-// A builder is private to an attempted cut. A catch-up builder receives the
-// previous immutable cut to restore its fold sections on demand.
 type transcriptSidecarFoldFactory func(base transcriptIndexPin) (transcriptIndexApplier, func() (transcriptSidecarFoldChanges, error), error)
 
 var sidecarFlights = struct {
@@ -120,9 +118,7 @@ func (f *TranscriptFiles) sidecarStateLock(id, site string, report *transcriptIn
 	}
 }
 
-// openTranscriptSidecar is the storage entry point for the join. The caller
-// must enter before either conversation lock. Only capture and publication
-// revalidation take state; the single-flight wait and all scanning run off lock.
+// openTranscriptSidecar captures and revalidates a cut before publishing it.
 func (f *TranscriptFiles) openTranscriptSidecar(ctx context.Context, id string, opts transcriptIndexReadOptions, folds transcriptSidecarFoldFactory) (result transcriptIndexPin, report transcriptIndexReadReport, err error) {
 	start := time.Now()
 	if opts.ReadID == "" {
@@ -158,14 +154,17 @@ func (f *TranscriptFiles) openTranscriptSidecar(ctx context.Context, id string, 
 
 	unlock := f.sidecarStateLock(id, opts.Site, &report)
 	path, transcriptID, err := f.path(id)
-	var file *os.File
-	var source transcriptSidecarSource
-	if err == nil {
-		file, source, err = openSidecarSource(path)
-	}
 	epoch := placementCounter(f).Load()
 	unlock()
 	r.TranscriptID = transcriptID
+	if err != nil {
+		cause := transcriptIndexEvidenceUnreadable
+		if errors.Is(err, os.ErrNotExist) {
+			cause = transcriptIndexMissing
+		}
+		return nil, report, sidecarFailure(cause, err)
+	}
+	file, source, err := openSidecarSource(path)
 	if err != nil {
 		cause := transcriptIndexEvidenceUnreadable
 		if errors.Is(err, os.ErrNotExist) {
@@ -182,6 +181,10 @@ func (f *TranscriptFiles) openTranscriptSidecar(ctx context.Context, id string, 
 
 	var m transcriptSidecarManifest
 	manifestErr := readSidecarRecord(transcriptSidecarPath(path), &m, &report)
+	memoryIntent, openErr := f.snapshotWriterAppendIntent(id, source, &m, manifestErr, &report)
+	if openErr != nil {
+		return nil, report, openErr
+	}
 	pin, cause, openErr := qualifySidecar(file, source, id, transcriptID, &m, manifestErr)
 	verify := func(publish func() error) error {
 		unlock := f.sidecarStateLock(id, opts.Site, &report)
@@ -198,7 +201,7 @@ func (f *TranscriptFiles) openTranscriptSidecar(ctx context.Context, id string, 
 			return sidecarFailure(transcriptIndexSnapshotChanged, err)
 		}
 		if publish != nil {
-			return publish()
+			return f.publishWriterSidecarCut(id, path, publish)
 		}
 		return nil
 	}
@@ -209,7 +212,7 @@ func (f *TranscriptFiles) openTranscriptSidecar(ctx context.Context, id string, 
 	if pin == nil {
 		r.Cause = cause
 		if cause == transcriptIndexPrefixChanged && !source.gzip && manifestErr == nil && source.samePlacement(&m) && sidecarOwnersMatch(&m, id, transcriptID) {
-			pin, err = recoverTranscriptSidecar(ctx, file, source, m, folds, verify, &report)
+			pin, err = recoverTranscriptSidecarWithIntent(ctx, file, source, m, memoryIntent, folds, verify, &report)
 			if err != nil {
 				return nil, report, err
 			}

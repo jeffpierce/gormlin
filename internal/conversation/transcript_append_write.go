@@ -1,7 +1,9 @@
 package conversation
 
 import (
+	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"time"
@@ -34,15 +36,22 @@ var transcriptSyncBackoff = []time.Duration{time.Second, 5 * time.Second, 30 * t
 //
 // The caller holds the conversation's state lock.
 func (f *TranscriptFiles) writeTranscriptBytes(conversationID, path, entry string, body []byte) error {
+	tracksSidecar := f.prepareWriterAppend(conversationID, path, body)
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
+		if tracksSidecar {
+			f.abortWriterAppend(conversationID)
+		}
 		return err
 	}
 	before := int64(-1)
 	if info, statErr := file.Stat(); statErr == nil {
 		before = info.Size()
 	}
-	_, writeErr := transcriptFileWrite(file, body)
+	n, writeErr := transcriptFileWrite(file, body)
+	if writeErr == nil && n != len(body) {
+		writeErr = io.ErrShortWrite
+	}
 	var syncErr error
 	if writeErr == nil {
 		syncErr = transcriptFileSync(file)
@@ -50,10 +59,17 @@ func (f *TranscriptFiles) writeTranscriptBytes(conversationID, path, entry strin
 	closeErr := file.Close()
 	if writeErr != nil {
 		f.cutFailedWrite(conversationID, path, entry, before, writeErr)
+		if tracksSidecar {
+			f.abortWriterAppend(conversationID)
+		}
 		return writeErr
 	}
-	if durable := errors.Join(syncErr, closeErr); durable != nil {
-		f.syncTranscriptInBackground(conversationID, path, entry, durable)
+	durableErr := errors.Join(syncErr, closeErr)
+	if tracksSidecar {
+		f.finishWriterAppend(conversationID, path, body, syncErr == nil)
+	}
+	if durableErr != nil {
+		f.syncTranscriptInBackground(conversationID, path, entry, durableErr)
 	}
 	return nil
 }
@@ -100,6 +116,7 @@ func (f *TranscriptFiles) syncTranscriptInBackground(conversationID, path, entry
 			time.Sleep(wait)
 			err := syncTranscript(path)
 			if err == nil {
+				f.confirmWriterTranscriptSync(conversationID, path)
 				slog.Default().Info("conversation transcript synced after retry", "module", string(seam.ModuleConversation),
 					"conversation_id", conversationID, "attempts", attempt+1)
 				return
@@ -123,4 +140,117 @@ func transcriptErrText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+func (f *TranscriptFiles) scheduleWriterIntentFlush(id, path string, state *transcriptWriterSidecarState, after time.Duration) {
+	if state.timer != nil {
+		state.timer.Stop()
+	}
+	generation := state.generation
+	state.timer = time.AfterFunc(after, func() {
+		unlock := f.lockConv(id, "sidecar_intent_idle_flush")
+		defer unlock()
+		value, ok := f.writerSidecars.Load(id)
+		if !ok || value.(*transcriptWriterSidecarState) != state || state.generation != generation {
+			return
+		}
+		_ = f.flushWriterIntentLocked(id, path, state, "idle", generation)
+	})
+}
+
+func (f *TranscriptFiles) flushWriterIntentLocked(id, path string, state *transcriptWriterSidecarState, trigger string, generation uint64) error {
+	if !state.active || !state.dirty || generation != 0 && generation != state.generation {
+		return nil
+	}
+	start := time.Now()
+	if state.durable < state.size {
+		if err := syncTranscript(path); err != nil {
+			state.cause = err.Error()
+			slog.Default().Warn("conversation transcript sidecar append intent failed", "module", "conversation", "conversation_id", id, "cause", err.Error())
+			if trigger == "idle" {
+				f.scheduleWriterIntentFlush(id, path, state, time.Second)
+			}
+			return err
+		}
+		state.durable = state.size
+	}
+	digest, err := writerSidecarDigest(state.appendHash)
+	if err != nil {
+		state.cause = err.Error()
+		slog.Default().Warn("conversation transcript sidecar append intent failed", "module", "conversation", "conversation_id", id, "cause", err.Error())
+		return err
+	}
+	if err := recordSidecarAppendIntent(&state.manifest, path, state.fileID, state.size, digest); err != nil {
+		state.cause = err.Error()
+		slog.Default().Warn("conversation transcript sidecar append intent failed", "module", "conversation", "conversation_id", id, "cause", err.Error())
+		if trigger == "idle" {
+			f.scheduleWriterIntentFlush(id, path, state, time.Second)
+		}
+		return err
+	}
+	state.dirty = false
+	state.generation++
+	if state.timer != nil {
+		state.timer.Stop()
+		state.timer = nil
+	}
+	slog.Default().Debug("conversation transcript sidecar append intent", "module", "conversation", "conversation_id", id,
+		"cut_eof", state.manifest.SourceSize, "intent_size", state.size, "trigger", trigger, "elapsed_us", time.Since(start).Microseconds())
+	return nil
+}
+
+func (f *TranscriptFiles) confirmWriterTranscriptSync(id, path string) {
+	unlock := f.lockConv(id, "sidecar_intent_sync_confirm")
+	defer unlock()
+	if value, ok := f.writerSidecars.Load(id); ok {
+		state := value.(*transcriptWriterSidecarState)
+		if state.active && state.dirty {
+			state.durable = state.size
+			f.scheduleWriterIntentFlush(id, path, state, transcriptSidecarIntentQuietWindow)
+		}
+	}
+}
+
+// FlushPendingTranscriptSidecarAppends persists coalesced append receipts after
+// the homes authority drains. Each conversation is locked independently.
+func FlushPendingTranscriptSidecarAppends(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	transcriptFileRegistry.RLock()
+	files := make([]*TranscriptFiles, 0, len(transcriptFileRegistry.byHomes))
+	seen := map[*TranscriptFiles]bool{}
+	for _, f := range transcriptFileRegistry.byHomes {
+		if f != nil && !seen[f] {
+			seen[f] = true
+			files = append(files, f)
+		}
+	}
+	transcriptFileRegistry.RUnlock()
+	var result error
+	for _, f := range files {
+		result = errors.Join(result, f.flushPendingWriterIntents(ctx))
+	}
+	return result
+}
+
+func (f *TranscriptFiles) flushPendingWriterIntents(ctx context.Context) error {
+	var result error
+	f.writerSidecars.Range(func(key, _ any) bool {
+		if err := ctx.Err(); err != nil {
+			result = errors.Join(result, err)
+			return false
+		}
+		id := key.(string)
+		unlock := f.lockConv(id, "sidecar_intent_shutdown_flush")
+		actual, ok := f.writerSidecars.Load(id)
+		path, _, err := f.path(id)
+		if err == nil && ok {
+			err = f.flushWriterIntentLocked(id, path, actual.(*transcriptWriterSidecarState), "shutdown", 0)
+		}
+		unlock()
+		result = errors.Join(result, err)
+		return true
+	})
+	return result
 }
