@@ -16,71 +16,16 @@ func (f *TranscriptFiles) FindResult(ctx context.Context, conversationID, operat
 	var committedRef string
 	var outcome string
 	err := readTranscriptEvidence(ctx, f, conversationID, "find_result", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
-		loc, found, err := read.locate(ctx, resultEntryID(conversationID, operationID, generation))
+		loc, assistant, resultOutcome, line, err := readCommittedResultLine(ctx, read, conversationID, operationID, generation)
+		selected, committedRef, outcome = loc.EntryID, assistant, resultOutcome
 		if err != nil {
 			return err
 		}
-		if !found {
-			outcome = "absent"
+		if outcome != "committed" {
 			read.receipt.Outcome = outcome
 			return nil
-		}
-		selected = loc.EntryID
-		if loc.Kind != "result" || loc.OperationID != operationID || loc.Generation != generation {
-			return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
-		}
-		var root committedIndexRoot
-		var stats transcriptIndexReadReport
-		if err := readCommittedPage(ctx, read.pin, "", &root, true, &stats); err != nil {
-			read.add(stats)
-			return err
-		}
-		read.add(stats)
-		if err := root.refusal(); err != nil {
-			return err
-		}
-		var pair committedIndexPair
-		stats = transcriptIndexReadReport{}
-		if err := readCommittedPage(ctx, read.pin, committedPairKey(generation), &pair, false, &stats); err != nil {
-			read.add(stats)
-			return err
-		}
-		read.add(stats)
-		if pair.Assistant == "" && pair.Head.HeadID == "" {
-			outcome = "provisional"
-			read.receipt.Outcome = outcome
-			return nil
-		}
-		if pair.Head.Generation != generation || pair.Publication != loc.Ordinal || pair.Assistant == "" {
-			return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
-		}
-		committedRef = pair.Assistant
-		assistant, found, err := read.locate(ctx, pair.Assistant)
-		if err != nil {
-			return err
-		}
-		if !found || assistant.Kind != "message" || assistant.Role != "assistant" || assistant.Generation != generation {
-			return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
-		}
-		publication, stats, err := transcriptIndexCommittedMembership(ctx, read.pin, assistant)
-		read.add(stats)
-		if err != nil {
-			return err
-		}
-		if publication == 0 {
-			outcome = "provisional"
-			read.receipt.Outcome = outcome
-			return nil
-		}
-		if publication != loc.Ordinal {
-			return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
-		}
-		line, err := read.line(ctx, loc)
-		if err != nil {
-			return err
 		}
 		body = append(json.RawMessage(nil), line.Result...)
-		outcome = "committed"
 		read.receipt.Outcome = "found"
 		return nil
 	})
@@ -92,6 +37,89 @@ func (f *TranscriptFiles) FindResult(ctx context.Context, conversationID, operat
 		return nil, false, err
 	}
 	return body, outcome == "committed", nil
+}
+
+func readCommittedResultLine(ctx context.Context, read *transcriptEvidenceRead, conversationID, operationID string, generation int64) (transcriptIndexLocator, string, string, transcriptFileLine, error) {
+	loc, committed, assistant, outcome, err := selectCommittedResult(ctx, read, conversationID, operationID, generation)
+	if err != nil || !committed {
+		return loc, assistant, outcome, transcriptFileLine{}, err
+	}
+	line, err := read.line(ctx, loc)
+	return loc, assistant, outcome, line, err
+}
+
+func readCommittedWorkResultBody(ctx context.Context, reader transcriptIndexReader, conversationID, operationID string, generation int64) (json.RawMessage, error) {
+	var body json.RawMessage
+	err := readTranscriptEvidence(ctx, reader, conversationID, "find_result", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+		_, _, outcome, line, err := readCommittedResultLine(ctx, read, conversationID, operationID, generation)
+		if err != nil {
+			return err
+		}
+		if outcome != "committed" {
+			return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("retained terminal result is not committed: " + outcome)}
+		}
+		body = append(json.RawMessage(nil), line.Result...)
+		return nil
+	})
+	return body, err
+}
+
+// selectCommittedResult proves that a result belongs to the committed index
+// cut. Callers read the selected line themselves so their pin can enforce its
+// own materialization policy.
+func selectCommittedResult(ctx context.Context, read *transcriptEvidenceRead, conversationID, operationID string, generation int64) (transcriptIndexLocator, bool, string, string, error) {
+	loc, found, err := read.locate(ctx, resultEntryID(conversationID, operationID, generation))
+	if err != nil {
+		return transcriptIndexLocator{}, false, "", "", err
+	}
+	if !found {
+		return transcriptIndexLocator{}, false, "", "absent", nil
+	}
+	if loc.Kind != "result" || loc.OperationID != operationID || loc.Generation != generation {
+		return loc, false, "", "", &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+	}
+	var root committedIndexRoot
+	var stats transcriptIndexReadReport
+	if err := readCommittedPage(ctx, read.pin, "", &root, true, &stats); err != nil {
+		read.add(stats)
+		return loc, false, "", "", err
+	}
+	read.add(stats)
+	if err := root.refusal(); err != nil {
+		return loc, false, "", "", err
+	}
+	var pair committedIndexPair
+	stats = transcriptIndexReadReport{}
+	if err := readCommittedPage(ctx, read.pin, committedPairKey(generation), &pair, false, &stats); err != nil {
+		read.add(stats)
+		return loc, false, "", "", err
+	}
+	read.add(stats)
+	if pair.Assistant == "" && pair.Head.HeadID == "" {
+		return loc, false, "", "provisional", nil
+	}
+	if pair.Head.Generation != generation || pair.Publication != loc.Ordinal || pair.Assistant == "" {
+		return loc, false, "", "", &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+	}
+	assistant, found, err := read.locate(ctx, pair.Assistant)
+	if err != nil {
+		return loc, false, pair.Assistant, "", err
+	}
+	if !found || assistant.Kind != "message" || assistant.Role != "assistant" || assistant.Generation != generation {
+		return loc, false, pair.Assistant, "", &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+	}
+	publication, stats, err := transcriptIndexCommittedMembership(ctx, read.pin, assistant)
+	read.add(stats)
+	if err != nil {
+		return loc, false, pair.Assistant, "", err
+	}
+	if publication == 0 {
+		return loc, false, pair.Assistant, "provisional", nil
+	}
+	if publication != loc.Ordinal {
+		return loc, false, pair.Assistant, "", &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+	}
+	return loc, true, pair.Assistant, "committed", nil
 }
 
 // Lines is an explicit inspection API. It reads every indexed canonical line
