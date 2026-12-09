@@ -22,6 +22,18 @@ type thinkingCursor struct {
 }
 
 func runRead(ctx context.Context, input []Turn, source string, requested []int, token string) (map[string]interface{}, error) {
+	selected, err := selectedThinkingTurns(requested)
+	if err != nil {
+		return nil, err
+	}
+	turns := make(map[int]Turn, len(input))
+	for i, t := range input {
+		turns[i+1] = t
+	}
+	return readThinkingWindowPage(ctx, turns, source, selected, token)
+}
+
+func selectedThinkingTurns(requested []int) ([]int, error) {
 	if len(requested) == 0 {
 		return nil, fmt.Errorf("turns is required for read mode; pass turn numbers from index")
 	}
@@ -39,22 +51,40 @@ func runRead(ctx context.Context, input []Turn, source string, requested []int, 
 	if len(selected) > maxTurnsPerRead {
 		return nil, fmt.Errorf("read mode accepts at most %d turns per call; requested %d", maxTurnsPerRead, len(selected))
 	}
-	exec := tools.ExecutionContextFrom(ctx)
-	digest, err := thinkingDigest(input, selected, string(exec.ConversationTarget.ConversationID))
+	return selected, nil
+}
+
+func parseThinkingCursor(token string) (thinkingCursor, error) {
+	var cursor thinkingCursor
+	data, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil || json.Unmarshal(data, &cursor) != nil || encodeThinkingCursor(cursor) != token {
+		return cursor, fmt.Errorf("invalid thinking cursor")
+	}
+	if fingerprint, err := hex.DecodeString(cursor.Digest); err != nil || len(fingerprint) != sha256.Size {
+		return cursor, fmt.Errorf("invalid thinking cursor")
+	}
+	if cursor.Turn < 0 || cursor.Turn >= maxTurnsPerRead || cursor.Block < 0 || cursor.Rune < 0 {
+		return cursor, fmt.Errorf("invalid thinking cursor position")
+	}
+	return cursor, nil
+}
+
+func readThinkingWindowPage(ctx context.Context, input map[int]Turn, source string, selected []int, token string) (map[string]interface{}, error) {
+	digest, err := thinkingDigest(input, selected, string(tools.ExecutionContextFrom(ctx).ConversationTarget.ConversationID))
 	if err != nil {
 		return nil, err
 	}
+	return renderThinkingReadPage(ctx, input, source, selected, token, digest)
+}
+
+func renderThinkingReadPage(ctx context.Context, input map[int]Turn, source string, selected []int, token, digest string) (map[string]interface{}, error) {
+	exec := tools.ExecutionContextFrom(ctx)
 	cursor := thinkingCursor{Digest: digest}
 	if token != "" {
-		data, decodeErr := base64.RawURLEncoding.DecodeString(token)
-		if decodeErr != nil || json.Unmarshal(data, &cursor) != nil || encodeThinkingCursor(cursor) != token {
-			return nil, fmt.Errorf("invalid thinking cursor")
-		}
-		if fingerprint, err := hex.DecodeString(cursor.Digest); err != nil || len(fingerprint) != sha256.Size {
-			return nil, fmt.Errorf("invalid thinking cursor")
-		}
-		if cursor.Turn < 0 || cursor.Turn >= maxTurnsPerRead || cursor.Block < 0 || cursor.Rune < 0 {
-			return nil, fmt.Errorf("invalid thinking cursor position")
+		var err error
+		cursor, err = parseThinkingCursor(token)
+		if err != nil {
+			return nil, err
 		}
 		if cursor.Digest != digest {
 			slog.InfoContext(ctx, "introspect.thinking cursor reset", "receipt", true, "module", "introspect",
@@ -65,21 +95,21 @@ func runRead(ctx context.Context, input []Turn, source string, requested []int, 
 			return nil, fmt.Errorf("invalid thinking cursor position")
 		}
 	}
-	turns := buildTurns(input)
 	entries := make([]readEntry, 0, len(selected))
 	missing := make([]int, 0)
 	budget := maxReadRunes
 	next := ""
 	for pos := cursor.Turn; pos < len(selected); pos++ {
 		n := selected[pos]
-		if n > len(turns) {
+		item, found := input[n]
+		if !found {
 			if pos == cursor.Turn && (cursor.Block != 0 || cursor.Rune != 0) {
 				return nil, fmt.Errorf("invalid thinking cursor position")
 			}
 			missing = append(missing, n)
 			continue
 		}
-		t := turns[n-1]
+		t := buildTurns([]Turn{item})[0]
 		entry := readEntry{Turn: n, Anchor: t.anchor, Interrupted: t.interrupted, Blocks: []readBlock{}}
 		start, offset := 0, 0
 		if pos == cursor.Turn {
@@ -139,7 +169,7 @@ func runRead(ctx context.Context, input []Turn, source string, requested []int, 
 	return capThinkingPage(result, entries, missing, source, selected, digest)
 }
 
-func thinkingDigest(input []Turn, selected []int, scope string) (string, error) {
+func thinkingDigest(input map[int]Turn, selected []int, scope string) (string, error) {
 	h := sha256.New()
 	encoder := json.NewEncoder(h)
 	if err := encoder.Encode(struct {
@@ -149,8 +179,8 @@ func thinkingDigest(input []Turn, selected []int, scope string) (string, error) 
 		return "", err
 	}
 	for _, n := range selected {
-		if n <= len(input) {
-			if err := encoder.Encode(input[n-1]); err != nil {
+		if item, found := input[n]; found {
+			if err := encoder.Encode(item); err != nil {
 				return "", fmt.Errorf("fingerprint selected thinking history: %w", err)
 			}
 		}

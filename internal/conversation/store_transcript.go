@@ -22,6 +22,10 @@ func (s *Store) LoadTranscript(ctx context.Context, conversationID seam.OpaqueID
 	var t Transcript
 	var err error
 	if s.transcriptFiles != nil {
+		indexed, err := s.loadIndexedTranscript(ctx, conversationID, 0, "committed_snapshot", "", false)
+		if !committedIndexUnwired(err) {
+			return indexed, err
+		}
 		t, err = loadTranscriptWithFiles(ctx, string(conversationID), s.transcriptFiles)
 	} else {
 		t, err = LoadTranscript(ctx, s.homes, string(conversationID))
@@ -30,6 +34,18 @@ func (s *Store) LoadTranscript(ctx context.Context, conversationID seam.OpaqueID
 		return seam.Transcript{}, err
 	}
 	return transcriptToSeam(t)
+}
+
+// LoadOrdinaryDispatchTranscript skips native continuation evidence that
+// the ordinary adapter will never consult.
+func (s *Store) LoadOrdinaryDispatchTranscript(ctx context.Context, id seam.OpaqueID, floor int) (seam.Transcript, error) {
+	if s.transcriptFiles != nil {
+		t, err := s.loadIndexedTranscript(ctx, id, floor, "ordinary_dispatch_history", seam.ExecutionModeOrdinary, false)
+		if !committedIndexUnwired(err) {
+			return t, err
+		}
+	}
+	return s.LoadTranscriptAfter(ctx, id, floor)
 }
 
 // LoadHistoricalTranscript is LoadTranscript that also reads an archived conversation, for retained exports

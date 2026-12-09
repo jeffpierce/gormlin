@@ -19,13 +19,18 @@ func (s *Store) HydrateConversation(ctx context.Context, request seam.Conversati
 		return out, err
 	}
 	out.Attachment = attachment
+	if !request.PagedHistory {
+		conversationLogger(s.log).Info("conversation hydration refresh required", "module", "conversation",
+			"conversation_id", attachment.ConversationID, "cause", "history_refresh_required")
+		return out, historyRefreshRequired()
+	}
 	frames, through := snapshotJournalFrames(string(attachment.ConversationID))
 	out.SnapshotSequence = through
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
 		return out, err
 	}
-	snapshot, err := files.captureHistory(ctx, attachment, historyCursor{}, frames, !request.PagedHistory)
+	snapshot, err := files.captureHistory(ctx, attachment, historyCursor{}, frames, false)
 	if err != nil {
 		return out, err
 	}
@@ -38,14 +43,7 @@ func (s *Store) HydrateConversation(ctx context.Context, request seam.Conversati
 		return out, err
 	}
 	out.PendingFrames = snapshot.pending
-	if err := hydrateResultFramesFromReader(ctx, files, out.PendingFrames); err != nil {
-		return out, err
-	}
-	if request.PagedHistory {
-		out.History = &page
-	} else {
-		applyLegacyHistory(&out, page)
-	}
+	out.History = &page
 	transcriptMS := time.Since(began).Milliseconds()
 
 	if !request.SkipModelChoice {
@@ -70,8 +68,7 @@ func (s *Store) HydrateConversation(ctx context.Context, request seam.Conversati
 	return out, nil
 }
 
-// A phone tab running the older JS keeps its original reply shape on
-// reconnect. The packaged frontend requests paged history explicitly.
+// applyLegacyHistory projects v1 hydration fixtures. Runtime hydration requires paging.
 func applyLegacyHistory(out *seam.ConversationHydration, page seam.ConversationHistoryPage) {
 	liveResults := make(map[seam.OpaqueID]bool)
 	for _, frame := range out.PendingFrames {

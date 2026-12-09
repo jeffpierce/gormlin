@@ -58,33 +58,29 @@ func historyAttachment(endpoint seam.SurfaceEndpoint, conversationID, attachment
 // historyPage projects the selected groups. A current page is bounded: groups
 // are added newest first until the next would take it past historyPageBytes
 // (the first is always kept), long tool results are shortened, and an entry
-// drawn from its working turns drops its duplicate Response. A legacy read (an
-// older phone's whole history) and an expand read keep every byte. The page
+// drawn from its working turns drops its duplicate Response. An expand read keeps every byte. The page
 // says in one log line how it was read and what it cost.
 func (s *Store) historyPage(conversationID seam.OpaqueID, snapshot historySnapshot) (seam.ConversationHistoryPage, error) {
 	began := time.Now()
 	groups := snapshot.groups
 	page := seam.ConversationHistoryPage{Items: make([]seam.ConversationHistoryItem, 0, len(groups))}
-	bounded := !snapshot.legacy
 	var stats historyPageStats
 	items := make([]seam.ConversationHistoryItem, len(groups))
 	kept := 0
 	for i := len(groups) - 1; i >= 0; i-- {
-		item, err := s.historyItem(conversationID, groups[i], bounded, bounded && !snapshot.full, &stats)
+		item, err := s.historyItem(conversationID, groups[i], true, !snapshot.full, &stats)
 		if err != nil {
 			return page, err
 		}
-		if bounded {
-			size, err := json.Marshal(item)
-			if err != nil {
-				return page, err
-			}
-			if kept > 0 && !snapshot.full && stats.bytes+len(size) > historyPageBytes {
-				stats.shortened = true
-				break
-			}
-			stats.bytes += len(size)
+		size, err := json.Marshal(item)
+		if err != nil {
+			return page, err
 		}
+		if kept > 0 && !snapshot.full && stats.bytes+len(size) > historyPageBytes {
+			stats.shortened = true
+			break
+		}
+		stats.bytes += len(size)
 		items[i] = item
 		kept++
 	}
@@ -93,6 +89,7 @@ func (s *Store) historyPage(conversationID seam.OpaqueID, snapshot historySnapsh
 	if stats.shortened {
 		older = snapshot.base
 		older.BeforeLine = groups[len(groups)-kept].position
+		older.BeforeGroup = groups[len(groups)-kept].index
 	}
 	var err error
 	if page.OlderCursor, err = older.encode(); err != nil {
@@ -111,7 +108,7 @@ type historyPageStats struct {
 func (s *Store) historyItem(conversationID seam.OpaqueID, group historyGroup, bounded, shorten bool, stats *historyPageStats) (seam.ConversationHistoryItem, error) {
 	item := seam.ConversationHistoryItem{EntryID: group.line.EntryID}
 	if group.pair[0].Message != nil {
-		user, assistant := *group.pair[0].Message, *group.pair[1].Message // copies: the originals are shared with the parsed transcript
+		user, assistant := *group.pair[0].Message, *group.pair[1].Message
 		elide := false
 		if bounded {
 			// The entry's working turns come from the user message alone; the
@@ -150,7 +147,7 @@ func (s *Store) historyItem(conversationID seam.OpaqueID, group historyGroup, bo
 func (s *Store) logHistoryPage(conversationID seam.OpaqueID, snapshot historySnapshot, page seam.ConversationHistoryPage, stats historyPageStats, projectTook time.Duration) {
 	read := snapshot.read
 	conversationLogger(s.log).Info("conversation history page", "module", string(seam.ModuleConversation), "receipt", true,
-		"conversation_id", conversationID, "source", read.source, "parse_cause", read.cause, "bounded", !snapshot.legacy,
+		"conversation_id", conversationID, "read_id", snapshot.readID, "source", read.source, "parse_cause", read.cause, "bounded", !snapshot.full,
 		"bytes", stats.bytes, "items", len(page.Items), "groups_selected", len(snapshot.groups), "shortened_by_byte_cap", stats.shortened,
 		"truncated_results", stats.truncated, "responses_elided", stats.elided, "has_older", page.OlderCursor != "",
 		"read_ms", read.ms, "project_ms", projectTook.Milliseconds(), "index_ms", read.indexMS,

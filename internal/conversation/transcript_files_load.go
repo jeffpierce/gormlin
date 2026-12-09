@@ -42,6 +42,9 @@ func readTranscriptFile(path, conversationID, transcriptID string, strict bool) 
 			transcriptParseHook(conversationID)
 		}
 		raw, readErr := reader.ReadBytes('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return nil, fmt.Errorf("read conversation transcript %q: %w", transcriptID, readErr)
+		}
 		if len(raw) > 0 {
 			terminated := raw[len(raw)-1] == '\n'
 			if !terminated {
@@ -62,10 +65,7 @@ func readTranscriptFile(path, conversationID, transcriptID string, strict bool) 
 			state.ordered = append(state.ordered, line)
 		}
 		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
-				break
-			}
-			return nil, fmt.Errorf("read conversation transcript %q: %w", transcriptID, readErr)
+			break
 		}
 	}
 	return state, nil

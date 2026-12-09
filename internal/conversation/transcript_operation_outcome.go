@@ -3,6 +3,8 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,48 +26,89 @@ func (f *TranscriptFiles) FindOperationOutcome(ctx context.Context, operationID 
 	if err != nil {
 		return "", time.Time{}, false, err
 	}
+	type selected struct {
+		conversation string
+		entryID      string
+		ordinal      int
+		outcome      string
+		at           time.Time
+	}
+	var chosen *selected
+	var candidates, resultCandidates int
+	var bodyBytes int64
 	for _, id := range ids {
-		results, _, _, err := f.TerminalResults(ctx, id)
+		var current *selected
+		err := readTranscriptEvidence(ctx, f, id, "operation_outcome", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+			return read.iterate(ctx, transcriptIndexQuery{Posting: transcriptIndexByOperation, Key: operationID, NewestFirst: true}, func(loc transcriptIndexLocator) (bool, error) {
+				candidates++
+				if loc.Kind != "result" {
+					return true, nil
+				}
+				resultCandidates++
+				if current != nil {
+					return true, nil
+				}
+				var outcome string
+				raw, err := indexedWorkField(ctx, read, loc, []string{"result", "outcome"}, 64<<10)
+				if err != nil {
+					return false, err
+				}
+				bodyBytes += int64(len(raw))
+				if err := json.Unmarshal(raw, &outcome); err != nil {
+					return false, err
+				}
+				current = &selected{conversation: id, entryID: loc.EntryID, ordinal: loc.Ordinal, outcome: outcome, at: loc.At}
+				return true, nil
+			})
+		})
 		if err != nil {
+			slog.WarnContext(ctx, "work operation lookup refused", "module", string(seam.ModuleConversation), "operation_id", operationID,
+				"conversation_id", id, "candidate_count", candidates, "selected_entry_id", "", "cause", sidecarCause(err))
 			return "", time.Time{}, false, err
 		}
-		for _, line := range results {
-			if line.OperationID != operationID {
-				continue
-			}
-			var result struct {
-				Outcome string `json:"outcome"`
-			}
-			if err := json.Unmarshal(line.Result, &result); err != nil {
+		if current != nil {
+			if chosen != nil {
+				err := &transcriptIndexError{Cause: transcriptIndexCause("operation_outcome_duplicate"), Err: fmt.Errorf("operation appears in terminal results in multiple conversations")}
+				slog.WarnContext(ctx, "work operation lookup refused", "module", string(seam.ModuleConversation), "operation_id", operationID,
+					"candidate_count", candidates, "result_candidate_count", resultCandidates,
+					"selected_conversation_id", chosen.conversation, "selected_entry_id", chosen.entryID,
+					"selected_ordinal", chosen.ordinal, "cause", sidecarCause(err))
 				return "", time.Time{}, false, err
 			}
-			if result.Outcome != "" {
-				return result.Outcome, line.At, true, nil
-			}
+			chosen = current
 		}
 	}
-	return "", time.Time{}, false, nil
+	if chosen == nil || chosen.outcome == "" {
+		selectedConversation, selectedEntry := "", ""
+		selectedOrdinal := 0
+		if chosen != nil {
+			selectedConversation, selectedEntry, selectedOrdinal = chosen.conversation, chosen.entryID, chosen.ordinal
+		}
+		slog.DebugContext(ctx, "work operation lookup", "module", string(seam.ModuleConversation), "operation_id", operationID,
+			"candidate_count", candidates, "result_candidate_count", resultCandidates, "selected_conversation_id", selectedConversation,
+			"selected_entry_id", selectedEntry, "selected_ordinal", selectedOrdinal,
+			"transcript_bytes_decoded", bodyBytes, "outcome", "unknown")
+		return "", time.Time{}, false, nil
+	}
+	slog.DebugContext(ctx, "work operation lookup", "module", string(seam.ModuleConversation), "operation_id", operationID,
+		"candidate_count", candidates, "result_candidate_count", resultCandidates, "selected_conversation_id", chosen.conversation, "selected_entry_id", chosen.entryID,
+		"selected_ordinal", chosen.ordinal, "transcript_bytes_decoded", bodyBytes, "outcome", "qualified")
+	return chosen.outcome, chosen.at, true, nil
 }
 
 // operationTranscripts lists the active conversations that can hold a result
 // line of operationID, in id order: every one when the index was not built.
 func (f *TranscriptFiles) operationTranscripts(ctx context.Context, operationID string) ([]string, error) {
-	look, err := workCommandIndexFor(f).lookup(ctx, indexKey{operation: true, id: seam.OpaqueID(operationID)})
+	look, err := workCommandIndexFor(f).lookup(ctx, f, indexKey{operation: true, id: seam.OpaqueID(operationID)})
 	if err != nil {
 		return nil, err
 	}
 	if look.unusable != nil {
-		return f.ConversationIDs(ctx)
+		return nil, fmt.Errorf("work replay: operation index unavailable: %w", look.unusable)
 	}
 	var ids []string
 	for _, id := range look.conversations {
 		if _, statErr := os.Stat(filepath.Join(f.root, transcriptFileName(id))); statErr == nil {
-			ids = append(ids, id)
-		}
-	}
-	for _, id := range look.unread {
-		path := filepath.Join(f.root, transcriptFileName(id))
-		if _, statErr := os.Stat(path); statErr == nil && !slices.Contains(ids, id) && transcriptMentions(path, operationID) {
 			ids = append(ids, id)
 		}
 	}

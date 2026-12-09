@@ -3,63 +3,52 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"os"
-	"time"
 )
 
-// latestFact reads a fact from newest transcript lines without populating the
-// parsed-state cache. Legacy root/meta values are derived from result lines in
-// the same pass when no explicit fact exists.
-func (f *TranscriptFiles) latestFact(ctx context.Context, conversationID, name string) (json.RawMessage, bool, error) {
-	_, transcriptID, err := f.path(conversationID)
-	if err != nil {
-		return nil, false, err
-	}
+// latestFact selects the newest explicit value. Committed heads and legacy
+// root/meta synthesis come from catalog metadata at the same cut.
+func (f *TranscriptFiles) latestFact(ctx context.Context, id, name string) (json.RawMessage, bool, error) {
 	var value json.RawMessage
-	var firstAt time.Time
-	var legacyOwner string
-	var legacy bool
-	_, err = f.scanTranscriptNewest(ctx, conversationID, transcriptID, "fact_"+name, time.Time{}, func(line transcriptFileLine, newestFirst bool) bool {
-		if newestFirst || !legacy {
-			firstAt, legacy = line.At, true
-		}
-		if line.Kind == factKinds && line.Fact == name {
-			value = append(value[:0], line.Value...)
-			return !newestFirst // backward scans stop at the newest exact value
-		}
-		if (name == factRoot || name == factMeta) && line.Kind == "result" {
-			var result struct {
-				StandingAgentID string `json:"standing_agent_id"`
+	err := withIndexedFactRead(ctx, f, id, "read_fact", name, 1, transcriptIndexTolerant, func(r *indexedFactRead) error {
+		if name != factHead {
+			values, _, err := r.factValues(ctx, name, 1, true)
+			if err != nil {
+				return err
 			}
-			if json.Unmarshal(line.Result, &result) == nil && result.StandingAgentID != "" {
-				if newestFirst || legacyOwner == "" {
-					legacyOwner = result.StandingAgentID
-				}
+			if len(values) != 0 {
+				value = values[0]
+				return nil
+			}
+			if name != factRoot && name != factMeta {
+				return nil
 			}
 		}
-		return true
+		var catalog transcriptIndexCatalog
+		if err := r.readCatalog(ctx, &catalog); err != nil {
+			return err
+		}
+		var err error
+		switch name {
+		case factHead:
+			if err := catalog.committedError(); err != nil {
+				return err
+			}
+			if catalog.Head != nil {
+				value, err = json.Marshal(catalog.Head)
+			}
+		case factRoot:
+			if catalog.LegacyOwner != "" {
+				value, err = json.Marshal(ConversationRoot{StandingAgentID: catalog.LegacyOwner, CreatedAt: catalog.FirstAt})
+			}
+		case factMeta:
+			if catalog.LegacyOwner != "" {
+				value, err = json.Marshal(ConversationMeta{RootID: id})
+			}
+		}
+		if value == nil {
+			r.SelectedEntries = 0
+		}
+		return err
 	})
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	if value != nil {
-		return value, true, nil
-	}
-	switch name {
-	case factRoot:
-		if legacyOwner != "" {
-			value, err = json.Marshal(ConversationRoot{StandingAgentID: legacyOwner, CreatedAt: firstAt})
-			return value, err == nil, err
-		}
-	case factMeta:
-		if legacyOwner != "" {
-			value, err = json.Marshal(ConversationMeta{RootID: conversationID})
-			return value, err == nil, err
-		}
-	}
-	return nil, false, nil
+	return value, err == nil && value != nil, err
 }

@@ -12,9 +12,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// maxHoldFactsPerConversion bounds the hold facts one conversation's rebuild
-// folds. Reaching it is logged and fails the rebuild (so no operation with an
-// unread hold is settled underneath it).
 const maxHoldFactsPerConversion = 20000
 
 type interruptedStop struct{ Type, Message string }
@@ -26,10 +23,6 @@ func (s *Store) holdKeepsOperation(operationID string) bool {
 	return policyHolds.activeForOperation(seam.OpaqueID(operationID)) != nil
 }
 
-// rebuildPolicyHolds settles historical open holds as interrupted. Four-homes
-// makes running holds process-local: transcript facts are evidence, not grants
-// to restart a previous process's provider work. Only a transcript whose
-// summary names an open hold, or hold facts that do not fold, is opened.
 func (s *Store) rebuildPolicyHolds(ctx context.Context, files *TranscriptFiles) error {
 	if s.currentEndpoint == nil {
 		return errors.New("conversation: policy hold rebuild needs the current endpoint")
@@ -76,14 +69,11 @@ type foldedHold struct {
 	op      seam.OpaqueID
 	opened  policyHoldOpened
 	rulings map[seam.OpaqueID]*policyRulingFact
-	// order lists ruling command ids by their latest fact in the transcript.
 	order   []seam.OpaqueID
 	lastAt  time.Time
 	settled bool
 }
 
-// active is the hold's one unresolved ruling: the one whose fact was written
-// last, by transcript order (the receipt's UpdatedAt is for display).
 func (f *foldedHold) active() *policyRulingFact {
 	for i := len(f.order) - 1; i >= 0; i-- {
 		g := f.rulings[f.order[i]]
@@ -144,68 +134,131 @@ func foldHoldFacts(raws []json.RawMessage) (holds []*foldedHold, overrides map[s
 }
 
 func (s *Store) rebuildConversationHolds(ctx context.Context, files *TranscriptFiles, conversationID string) error {
-	raws, err := files.FactHistory(ctx, conversationID, factPolicyHold)
+	raws, candidates, transcriptBytes, err := readPolicyHoldFacts(ctx, files, conversationID)
 	if err != nil {
+		s.log.Warn("conversation policy hold rebuild refused", "module", "conversation", "conversation_id", conversationID,
+			"candidate_count", candidates, "transcript_bytes_read", transcriptBytes, "cause", policyHoldRebuildCause(err))
 		return err
 	}
-	holds, overrides, err := foldHoldFacts(raws)
+	holds, _, err := foldHoldFacts(raws)
 	if err != nil {
+		s.log.Warn("conversation policy hold rebuild refused", "module", "conversation", "conversation_id", conversationID,
+			"candidate_count", candidates, "transcript_bytes_read", transcriptBytes, "cause", "policy_hold_facts_invalid")
 		return err
 	}
-	var results []TerminalResultLine
-	var committed map[string]bool
-	var admissions map[string]AdmissionLine
+	s.log.Info("conversation policy hold rebuild lookup", "module", "conversation", "conversation_id", conversationID, "candidate_count", candidates, "transcript_bytes_read", transcriptBytes, "outcome", "holds_indexed")
 	for _, h := range holds {
 		if h.settled {
 			continue
 		}
-		// A previous hold of this operation may just have written its terminal
-		// interruption. Observe it rather than publish a competing result.
-		if results, committed, admissions, err = files.TerminalResults(ctx, conversationID); err != nil {
+		outcome, _, found, err := files.FindOperationOutcome(ctx, string(h.op))
+		if err != nil {
+			s.log.Warn("conversation policy hold rebuild refused", "module", "conversation", "conversation_id", conversationID,
+				"park_id", h.id, "candidate_count", candidates, "transcript_bytes_read", transcriptBytes, "cause", policyHoldRebuildCause(err))
 			return err
 		}
-		if err = s.rebuildOpenHold(ctx, files, conversationID, h, overrides[h.op], results, committed, admissions); err != nil {
+		if found {
+			if err := s.closeHoldFact(files, conversationID, h, "settled", outcome, "turn_already_finished"); err != nil {
+				return err
+			}
+			continue
+		}
+		var adm AdmissionLine
+		var hasAdmission, committed bool
+		opCandidates := 0
+		var opBytes int64
+		err = readTranscriptEvidence(ctx, files, conversationID, "policy_hold_rebuild", transcriptIndexStrict, func(read *transcriptEvidenceRead) (visitErr error) {
+			defer func() { opBytes = read.receipt.TranscriptBytesRead }()
+			if err := read.iterate(ctx, transcriptIndexQuery{Posting: transcriptIndexByEvidence, Key: evidenceBadAcceptedIdentity}, func(loc transcriptIndexLocator) (bool, error) {
+				if loc.OperationID == string(h.op) {
+					return false, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+				}
+				return true, nil
+			}); err != nil {
+				return err
+			}
+			return read.iterate(ctx, transcriptIndexQuery{Posting: transcriptIndexByOperation, Key: string(h.op)}, func(loc transcriptIndexLocator) (bool, error) {
+				opCandidates++
+				switch loc.Kind {
+				case "admission":
+					line, err := read.line(ctx, loc)
+					if err != nil {
+						return false, err
+					}
+					if !evidenceAcceptedIdentityValid(line) {
+						return false, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+					}
+					adm, hasAdmission = admissionEvidence(line), true
+				case "message":
+					publication, report, err := transcriptIndexCommittedMembership(ctx, read.pin, loc)
+					read.add(report)
+					if err != nil {
+						return false, err
+					}
+					committed = committed || publication != 0
+				}
+				return true, nil
+			})
+		})
+
+		if err != nil {
+			s.log.Warn("conversation policy hold rebuild refused", "module", "conversation", "conversation_id", conversationID,
+				"park_id", h.id, "candidate_count", opCandidates, "transcript_bytes_read", opBytes, "cause", policyHoldRebuildCause(err))
+			return err
+		}
+		s.log.Info("conversation policy hold rebuild lookup", "module", "conversation", "conversation_id", conversationID,
+			"park_id", h.id, "candidate_count", opCandidates, "transcript_bytes_read", opBytes, "outcome", map[bool]string{true: "committed", false: "open"}[committed])
+		if committed {
+			err = s.closeHoldFact(files, conversationID, h, "settled", "completed", "turn_already_finished")
+		} else {
+			stop := ""
+			switch {
+			case !hasAdmission:
+				s.log.Error("conversation.policy_hold.admission_missing", "module", "conversation", "park_id", h.id,
+					"operation_id", h.op, "conversation_id", conversationID)
+				stop = holdStopAfterProviderStep
+			case h.opened.Checkpoint == nil:
+				stop = h.opened.StopCause
+				if stop == "" {
+					stop = holdStopAfterProviderStep
+				}
+			case h.active() != nil && h.active().Receipt.State == "resuming":
+				stop = holdStopGrantInFlight
+			default:
+				stop = holdStopProcessEnded
+			}
+			err = s.closeStoppedHold(ctx, files, conversationID, h, adm, hasAdmission, stop)
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Store) rebuildOpenHold(ctx context.Context, files *TranscriptFiles, conversationID string, h *foldedHold,
-	overrides []seam.PolicyRuleOverride, results []TerminalResultLine, committed map[string]bool, admissions map[string]AdmissionLine) error {
-	op := string(h.op)
-	for _, r := range results {
-		if r.OperationID == op {
-			var body struct {
-				Outcome string `json:"outcome"`
+func readPolicyHoldFacts(ctx context.Context, reader transcriptIndexReader, conversationID string) ([]json.RawMessage, int, int64, error) {
+	var raws []json.RawMessage
+	var candidates int
+	var bytesRead int64
+	err := readTranscriptEvidence(ctx, reader, conversationID, "policy_hold_rebuild", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+		defer func() { bytesRead = read.receipt.TranscriptBytesRead }()
+		return read.iterate(ctx, transcriptIndexQuery{Posting: transcriptIndexByFact, Key: factPolicyHold}, func(loc transcriptIndexLocator) (bool, error) {
+			candidates++
+			line, err := read.line(ctx, loc)
+			if err == nil {
+				raws = append(raws, append(json.RawMessage(nil), line.Value...))
 			}
-			_ = json.Unmarshal(r.Result, &body)
-			return s.closeHoldFact(files, conversationID, h, "settled", body.Outcome, "turn_already_finished")
-		}
+			return err == nil, err
+		})
+	})
+	return raws, candidates, bytesRead, err
+}
+func policyHoldRebuildCause(err error) string {
+	var typed *transcriptIndexError
+	if errors.As(err, &typed) {
+		return string(typed.Cause)
 	}
-	if committed[op] {
-		return s.closeHoldFact(files, conversationID, h, "settled", "completed", "turn_already_finished")
-	}
-	adm, hasAdmission := admissions[op]
-	active := h.active()
-	stop := ""
-	switch {
-	case !hasAdmission:
-		s.log.Error("conversation.policy_hold.admission_missing", "module", "conversation", "park_id", h.id,
-			"operation_id", op, "conversation_id", conversationID)
-		stop = holdStopAfterProviderStep
-	case h.opened.Checkpoint == nil:
-		stop = h.opened.StopCause
-		if stop == "" {
-			stop = holdStopAfterProviderStep
-		}
-	case active != nil && active.Receipt.State == "resuming":
-		stop = holdStopGrantInFlight
-	}
-	if stop != "" {
-		return s.closeStoppedHold(ctx, files, conversationID, h, adm, hasAdmission, stop)
-	}
-	return s.closeStoppedHold(ctx, files, conversationID, h, adm, hasAdmission, holdStopProcessEnded)
+	return "transcript_evidence_unreadable"
 }
 
 func (s *Store) closeHoldFact(files *TranscriptFiles, conversationID string, h *foldedHold, state, outcome, cause string) error {

@@ -10,7 +10,7 @@ func (r *Router) routeForMessage(schema string) routeHandler {
 		return r.routeSend
 	case SchemaMessageCancel:
 		return r.routeCancel
-	case SchemaTranscriptLoad:
+	case SchemaTranscriptLoad, SchemaTranscriptLoadPage:
 		return r.routeTranscriptLoad
 	case SchemaChildResultNavigation, SchemaChildResultObservation, SchemaChildResultCaptureRefusals, SchemaChildResultLabel:
 		return r.routeChildResult

@@ -9,9 +9,8 @@ import (
 )
 
 // TranscriptAppendError preserves the exact attempted line when an append failed.
-// MayHaveWritten is false for every failure this package produces: a failed write
-// is cut back out of the file (transcript_append_write.go), and a Sync that failed
-// after the write is not an error at all.
+// MayHaveWritten marks a failed rollback or an unconfirmed live publication.
+// Sync delay alone leaves the canonical append successful.
 type TranscriptAppendError struct {
 	ConversationID string
 	EntryID        string
@@ -46,10 +45,8 @@ func syncTranscript(path string) error {
 	return errors.Join(err, file.Close())
 }
 
-// ReconcileOperatorFact answers from this process's own state whether the exact
-// attempted fact is in the transcript. Absence is safe to retry (an append of an
-// entry that exists is idempotent); a different payload under the same entry is
-// an error.
+// ReconcileOperatorFact checks whether the exact attempted fact was retained.
+// Absence requires clean coverage and a different payload is a conflict.
 func ReconcileOperatorFact(ctx context.Context, conversationID, name string, value any, cause error) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -60,13 +57,7 @@ func ReconcileOperatorFact(ctx context.Context, conversationID, name string, val
 	return reconcileTranscriptFact(ctx, conversationID, name, value, cause)
 }
 
-// reconcileTranscriptFact is the exact-write lookup shared by transcript fact
-// owners: is the fact the failed append attempted in this process's state? This
-// process is the only writer of its transcripts and records a line in its state
-// as soon as the bytes are written (a Sync that failed afterwards is retried in
-// the background, transcript_append_write.go), so the answer comes from memory.
-// It reads no file, syncs nothing and re-parses nothing. It grants no authority
-// to append a new fact.
+// The validator reads only the attempted entry from the qualified cut.
 func reconcileTranscriptFact(ctx context.Context, conversationID, name string, value any, cause error, fileStores ...*TranscriptFiles) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -89,17 +80,28 @@ func reconcileTranscriptFact(ctx context.Context, conversationID, name string, v
 	if err != nil {
 		return false, err
 	}
-	defer files.lockConv(conversationID, "reconcile_fact")()
-	state, _, _, err := files.state(conversationID)
-	if err != nil {
-		return false, err
-	}
-	line, found := state.byID[attempted.EntryID]
-	if !found {
-		return false, nil
-	}
-	if line.Kind != factKinds || line.Fact != name || !sameTranscriptJSON(line.Value, raw) {
-		return false, errors.New("the saved transcript entry differs from the attempted entry")
-	}
-	return true, nil
+	var retained bool
+	err = readTranscriptEvidence(ctx, files, conversationID, "reconcile_fact", transcriptIndexTolerant, func(read *transcriptEvidenceRead) error {
+		loc, found, err := read.locate(ctx, attempted.EntryID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			if tail := read.pin.Metadata().Tail; tail.Cause != "" {
+				return sidecarFailure(tail.Cause, nil)
+			}
+			read.receipt.Outcome = "absent"
+			return nil
+		}
+		line, err := read.line(ctx, loc)
+		if err != nil {
+			return err
+		}
+		if line.Kind != factKinds || line.Fact != name || !sameTranscriptJSON(line.Value, raw) {
+			return errors.New("the saved transcript entry differs from the attempted entry")
+		}
+		retained, read.receipt.Outcome = true, "retained"
+		return nil
+	})
+	return retained && err == nil, err
 }

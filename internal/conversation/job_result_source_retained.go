@@ -39,20 +39,13 @@ func (s *Store) recoverJobProducer(ctx context.Context, producer seam.JobProduce
 	if err != nil {
 		return seam.JobProducer{}, seam.JobParent{}, jobSourceEvidenceUnavailable()
 	}
-	unlock := files.lockConv(string(producer.ConversationID), "job_result_source")
-	_, path, transcriptID, err := files.state(string(producer.ConversationID))
-	if err != nil {
-		unlock()
-		return seam.JobProducer{}, seam.JobParent{}, jobSourceEvidenceUnavailable()
-	}
-	state, err := readTranscriptFile(path, string(producer.ConversationID), transcriptID, true)
-	unlock()
+	lines, err := retainedProducerLines(ctx, files, producer, !qualified && len(targets) == 1)
 	if err != nil {
 		return seam.JobProducer{}, seam.JobParent{}, jobSourceEvidenceUnavailable()
 	}
 	var accepted seam.Accepted
 	found := false
-	for _, line := range state.ordered {
+	for _, line := range lines {
 		if line.Kind != "admission" || line.OperationID != string(producer.OperationID) {
 			continue
 		}
@@ -72,7 +65,7 @@ func (s *Store) recoverJobProducer(ctx context.Context, producer seam.JobProduce
 		return seam.JobProducer{}, seam.JobParent{}, jobSourceEvidenceUnavailable()
 	}
 	if !qualified {
-		if len(targets) != 1 || !retainedJobToolWitness(state, producer, targets[0]) {
+		if len(targets) != 1 || !retainedJobToolWitnessLines(lines, producer, targets[0]) {
 			return seam.JobProducer{}, seam.JobParent{}, jobSourceEvidenceUnavailable()
 		}
 		attribution, _, err := readTargetUsage(ctx, producer.UsageAttemptID, producer.OperationID)
@@ -97,4 +90,69 @@ func jobSourceEvidenceUnavailable() error {
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message:         "The detached job's original producer evidence is unavailable. Its result remains retained for recovery.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: "job_result_source_evidence_unavailable"}}
+}
+
+func retainedProducerLines(ctx context.Context, files *TranscriptFiles, producer seam.JobProducer, toolWitness bool) ([]transcriptFileLine, error) {
+	conversation := string(producer.ConversationID)
+	if transcriptEvidenceIndexReady {
+		return indexedProducerLines(ctx, files, conversation, string(producer.OperationID), toolWitness)
+	}
+	unlock := files.lockConv(conversation, "job_result_source")
+	defer unlock()
+	_, path, transcriptID, err := files.state(conversation)
+	if err != nil {
+		return nil, err
+	}
+	state, err := readTranscriptFile(path, conversation, transcriptID, true)
+	if err != nil {
+		return nil, err
+	}
+	return state.ordered, nil
+}
+
+func indexedProducerLines(ctx context.Context, reader transcriptIndexReader, conversation, operation string, toolWitness bool) ([]transcriptFileLine, error) {
+	var lines []transcriptFileLine
+	err := readTranscriptEvidence(ctx, reader, conversation, "job_result_source", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+		var admission, assistant transcriptIndexLocator
+		var duplicateAssistant bool
+		query := transcriptIndexQuery{Posting: transcriptIndexByOperation, Key: operation}
+		if err := read.iterate(ctx, query, func(loc transcriptIndexLocator) (bool, error) {
+			switch {
+			case loc.Kind == "admission":
+				if admission.Ordinal != 0 {
+					return false, jobSourceEvidenceUnavailable()
+				}
+				admission = loc
+			case toolWitness && loc.Kind == "message" && loc.Role == "assistant":
+				duplicateAssistant = assistant.Ordinal != 0
+				assistant = loc
+			}
+			return true, nil
+		}); err != nil {
+			return err
+		}
+		if admission.Ordinal == 0 || duplicateAssistant {
+			return jobSourceEvidenceUnavailable()
+		}
+		refs := []transcriptIndexLocator{admission}
+		if assistant.Ordinal != 0 {
+			if assistant.Ordinal < admission.Ordinal {
+				refs = []transcriptIndexLocator{assistant, admission}
+			} else {
+				refs = append(refs, assistant)
+			}
+		}
+		for _, loc := range refs {
+			line, err := read.line(ctx, loc)
+			if err != nil {
+				return err
+			}
+			lines = append(lines, line)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return lines, nil
 }

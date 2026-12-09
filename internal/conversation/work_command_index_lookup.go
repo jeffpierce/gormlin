@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -32,25 +33,85 @@ func (s *Store) scanRetainedWorkCommand(ctx context.Context, command seam.Opaque
 	if err != nil {
 		return out, err
 	}
-	look, err := workCommandIndexFor(files).lookup(ctx, indexKey{id: command})
+	look, err := workCommandIndexFor(files).lookup(ctx, files, indexKey{id: command})
 	if err != nil {
 		return out, err
 	}
 	if look.unusable != nil {
-		return s.scanEveryRetainedWorkCommand(ctx, files, command)
+		return out, fmt.Errorf("work replay: command index unavailable: %w", look.unusable)
 	}
 	return s.readIndexedWorkCommands(ctx, files, command, look)
+}
+
+// workTranscriptHasPosting queries only metadata from a strict transcript pin.
+// A refused pin is never treated as evidence that the key is absent.
+func workTranscriptHasPosting(ctx context.Context, files *TranscriptFiles, conversation string, key indexKey) (found bool, err error) {
+	activePath, _, pathErr := files.path(conversation)
+	if pathErr != nil {
+		return false, pathErr
+	}
+	if _, statErr := os.Stat(activePath); errors.Is(statErr, os.ErrNotExist) {
+		archivedPath, archiveErr := files.archivePath(conversation)
+		if archiveErr != nil {
+			return false, archiveErr
+		}
+		plain, gz, archiveErr := archivedForms(archivedPath)
+		if archiveErr != nil {
+			return false, archiveErr
+		}
+		if !plain && !gz {
+			return false, nil
+		}
+		files, err = files.archiveView()
+		if err != nil {
+			return false, err
+		}
+	} else if statErr != nil {
+		return false, statErr
+	}
+	posting, value := transcriptIndexByCommand, string(key.id)
+	if key.operation {
+		posting = transcriptIndexByOperation
+	}
+	started := time.Now()
+	var metadataBytes int64
+	var selected int
+	defer func() {
+		if err != nil {
+			slog.Default().WarnContext(ctx, "work replay index lookup refused", "module", string(seam.ModuleConversation),
+				"conversation_id", conversation, "operation_id", key.operation, "candidate_count", 0,
+				"transcript_bytes_read", int64(0), "metadata_bytes_read", metadataBytes, "cause", err.Error(), "effect", "work replay cannot prove this key absent")
+		}
+	}()
+	err = readTranscriptEvidence(ctx, files, conversation, "work_replay_lookup", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+		err := read.iterate(ctx, transcriptIndexQuery{Posting: posting, Key: value}, func(transcriptIndexLocator) (bool, error) {
+			selected++
+			found = true
+			return false, nil
+		})
+		metadataBytes = read.receipt.MetadataBytesRead
+		return err
+	})
+	if err == nil {
+		slog.Default().DebugContext(ctx, "work replay index lookup", "module", string(seam.ModuleConversation),
+			"conversation_id", conversation, "operation_id", key.operation, "candidate_count", boolInt(found),
+			"selected_entries", selected, "transcript_bytes_read", int64(0), "metadata_bytes_read", metadataBytes,
+			"elapsed_ms", time.Since(started).Milliseconds(), "outcome", "qualified")
+	}
+	return found, err
+}
+
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
 }
 
 // readIndexedWorkCommands reads the transcripts look names, and of the
 // transcripts the index could not read, those whose bytes contain the id.
 func (s *Store) readIndexedWorkCommands(ctx context.Context, files *TranscriptFiles, command seam.OpaqueID, look workCommandLookup) (out workReplayCommandRead, err error) {
 	candidates := look.conversations
-	for _, conversation := range look.unread {
-		if !slices.Contains(candidates, conversation) && transcriptMentions(unreadTranscriptPath(files, conversation), string(command)) {
-			candidates = append(candidates, conversation)
-		}
-	}
 	slices.Sort(candidates)
 	if len(candidates) > 0 {
 		if err = prepareWorkReplayPin(ctx, files); err != nil {

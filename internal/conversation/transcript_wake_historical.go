@@ -21,8 +21,7 @@ func (s *Store) ReadHistoricalTranscriptWake(ctx context.Context, parent seam.Co
 }
 
 // ReadHistoricalTranscriptWakeSince is ReadHistoricalTranscriptWake with the
-// earliest possible transcript write time for this wake. A scan stops at that
-// boundary after checking every complete line at or after it.
+// earliest possible transcript write time for this wake.
 func (s *Store) ReadHistoricalTranscriptWakeSince(ctx context.Context, parent seam.ConversationCoordinate, sourceRef string, notBefore time.Time) (*TranscriptWake, error) {
 	if sourceRef == "" {
 		return nil, fmt.Errorf("conversation: historical wake source is empty")
@@ -57,7 +56,7 @@ func (f *TranscriptFiles) historicalWake(ctx context.Context, id, source string,
 	return wake, err
 }
 
-func (f *TranscriptFiles) historicalWakeStats(ctx context.Context, id, source string, notBefore time.Time) (*TranscriptWake, transcriptScanStats, error) {
+func (f *TranscriptFiles) legacyHistoricalWakeStats(ctx context.Context, id, source string, notBefore time.Time) (*TranscriptWake, transcriptScanStats, error) {
 	_, transcript, err := f.path(id)
 	if err != nil {
 		return nil, transcriptScanStats{}, err

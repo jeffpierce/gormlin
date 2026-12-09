@@ -10,11 +10,15 @@ import (
 // prove a pre-marker job source. Provider assistant parts cannot supply tool
 // results; operator inbox turns carry control links and are never this shape.
 func retainedJobToolWitness(state *transcriptFileState, producer seam.JobProducer, target seam.JobTarget) bool {
+	return retainedJobToolWitnessLines(state.ordered, producer, target)
+}
+
+func retainedJobToolWitnessLines(lines []transcriptFileLine, producer seam.JobProducer, target seam.JobTarget) bool {
 	if target.JobID == "" || target.JobAttemptID == "" {
 		return false
 	}
 	var turns *seam.WorkingTurnSequence
-	for _, line := range state.ordered {
+	for _, line := range lines {
 		if line.Kind != "message" || line.Role != "assistant" || line.OperationID != string(producer.OperationID) || line.Message == nil {
 			continue
 		}

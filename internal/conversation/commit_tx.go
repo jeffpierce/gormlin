@@ -23,15 +23,27 @@ func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult
 		return result, err
 	}
 	req.TranscriptFiles = files
-	defer files.lockCommit(req.ConversationID, "commit_pair")()
 	if err := validateCommitPayload(req); err != nil {
 		return result, err
 	}
-	newGeneration := req.ExpectedGeneration + 1
-	prior, found, err := files.FindResult(ctx, req.ConversationID, req.OperationID, newGeneration)
+	writer, unlock, err := files.admitCommitWriter(ctx, req.ConversationID)
 	if err != nil {
 		return result, uncertainCommitError(err)
 	}
+	defer func() {
+		unlock()
+		writer.close(err)
+	}()
+	ctx = context.WithValue(ctx, transcriptWriterKey{}, writer)
+	newGeneration := req.ExpectedGeneration + 1
+	priorLine, found, err := writer.lookup(ctx, resultEntryID(req.ConversationID, req.OperationID, newGeneration))
+	if err != nil {
+		return result, uncertainCommitError(err)
+	}
+	if found && (priorLine.Kind != "result" || priorLine.OperationID != req.OperationID || priorLine.ConversationGeneration != newGeneration) {
+		return result, uncertainCommitError(sidecarFailure(transcriptIndexEvidenceUnreadable, nil))
+	}
+	prior := priorLine.Result
 	defer func() {
 		if found && err != nil {
 			err = uncertainCommitError(err)
@@ -42,9 +54,13 @@ func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult
 			return result, err
 		}
 	}
-	old, err := transcriptHead(ctx, files, req.ConversationID)
-	if err != nil {
-		return result, uncertainCommitError(fmt.Errorf("conversation: read head: %w", err))
+	committed := writer.folds.committed
+	if err := committed.root.refusal(); err != nil {
+		return result, uncertainCommitError(err)
+	}
+	old := committed.root.Head
+	if old.HeadID == "" {
+		return result, uncertainCommitError(&NotFoundError{ConversationID: req.ConversationID})
 	}
 	result.OldHead = old
 	if old.Generation != req.ExpectedGeneration && !found {
@@ -112,20 +128,15 @@ func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult
 	}
 	// Return the canonical committed metadata, not this invocation's clock.
 	// The exact historical head may no longer be the newest head on a retry.
-	heads, err := headHistory(ctx, files, seam.OpaqueID(req.ConversationID))
-	if err != nil {
-		return result, uncertainCommitError(fmt.Errorf("read committed head metadata: %w", err))
+	var retained committedIndexPair
+	if err := readCommittedPage(ctx, writer.pin, committedPairKey(newGeneration), &retained, true, &writer.receipt.transcriptIndexReadReport); err != nil {
+		return result, uncertainCommitError(err)
 	}
-	retained := false
-	for _, head := range heads {
-		if head.HeadID == newHead.HeadID && head.Generation == newHead.Generation && head.MessageID == newHead.MessageID {
-			newHead, result.NewHead, retained = head, head, true
-			break
-		}
-	}
-	if !retained {
+	head := retained.Head
+	if head.HeadID != newHead.HeadID || head.Generation != newHead.Generation || head.MessageID != newHead.MessageID {
 		return result, uncertainCommitError(fmt.Errorf("committed result has no exact retained head metadata"))
 	}
+	newHead, result.NewHead = head, head
 	// Result is now the durable authority. Derived head facts and in-process
 	// bookkeeping must never turn a successful commit into a reported rollback.
 	if !found {

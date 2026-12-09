@@ -1458,6 +1458,8 @@ export interface TranscriptPage {
   readonly head_id: string;
   readonly generation: number;
   readonly messages: readonly TranscriptEntry[];
+  readonly before_generation?: number;
+  readonly has_more?: boolean;
 }
 
 export interface TranscriptProvenance {

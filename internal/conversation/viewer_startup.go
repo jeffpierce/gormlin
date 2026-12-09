@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"os"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -84,8 +85,18 @@ func (s *Store) openCapturedViewer(ctx context.Context, files *TranscriptFiles, 
 		return endpoint, opened, false, "", err
 	}
 	defer lease.Release()
-	defer files.lockCommits("viewer_startup", string(main), string(target))()
 
+	mainCut, err := captureViewerCut(files, main)
+	if err != nil {
+		return endpoint, opened, false, "", err
+	}
+	targetCut := mainCut
+	if target != main {
+		targetCut, err = captureViewerCut(files, target)
+		if err != nil {
+			return endpoint, opened, false, "", err
+		}
+	}
 	routeTarget, readErr := readViewerCoordinate(ctx, files, main)
 	selected := routeTarget
 	cause = "primary_active_tab"
@@ -97,6 +108,21 @@ func (s *Store) openCapturedViewer(ctx context.Context, files *TranscriptFiles, 
 		if errors.As(readErr, &typed) && typed.Code == seam.CodeConversationMissing {
 			// A late desktop save or failed archive cleanup can leave a stale ID.
 			selected, readErr, cause = routeTarget, nil, typed.UnderlyingCause.Type
+		}
+	}
+
+	// Qualify both reads before taking either commit lock. Recheck the source
+	// under the locks so a concurrent append cannot publish a stale ready head.
+	defer files.lockCommits("viewer_startup", string(main), string(target))()
+	for _, cut := range []viewerCoordinateCut{mainCut, targetCut} {
+		current, checkErr := viewerSourceInfo(cut.path)
+		if checkErr != nil {
+			return endpoint, opened, false, "", checkErr
+		}
+		if !cut.matches(current) {
+			s.log.Debug("conversation viewer startup coordinate changed", "module", "conversation",
+				"conversation_id", target, "cause", string(transcriptIndexSnapshotChanged))
+			return endpoint, opened, true, "", ctx.Err()
 		}
 	}
 
@@ -134,29 +160,36 @@ func (s *Store) openCapturedViewer(ctx context.Context, files *TranscriptFiles, 
 	return endpoint, opened, false, cause, nil
 }
 
-// Use the canonical committed head and root. An older transcript without a
-// current summary still needs the protected read, but a cold viewer read does
-// not install parsed state, replay Discord routes, or write a summary.
 func readViewerCoordinate(ctx context.Context, files *TranscriptFiles, id seam.OpaqueID) (seam.ConversationCoordinate, error) {
-	if err := ctx.Err(); err != nil {
-		return seam.ConversationCoordinate{}, err
+	head, generation, owner, err := files.indexedCoordinate(ctx, string(id), "viewer_startup_coordinate")
+	return projectCoordinate(id, head, generation, owner, err)
+}
+
+type viewerCoordinateCut struct {
+	path string
+	info os.FileInfo
+}
+
+func captureViewerCut(files *TranscriptFiles, id seam.OpaqueID) (viewerCoordinateCut, error) {
+	path, _, err := files.path(string(id))
+	if err != nil {
+		return viewerCoordinateCut{}, err
 	}
-	key := string(id)
-	defer files.lockConv(key, "viewer_startup_coordinate")()
-	state := files.openState(key)
-	if state == nil {
-		if head, owner, ok := files.summaryCoordinate(key); ok {
-			return projectCoordinate(id, head.HeadID, head.Generation, owner, nil)
-		}
-		path, transcriptID, err := files.path(key)
-		if err != nil {
-			return seam.ConversationCoordinate{}, err
-		}
-		state, err = loadTranscriptFile(path, key, transcriptID)
-		if err != nil {
-			return seam.ConversationCoordinate{}, err
-		}
+	info, err := viewerSourceInfo(path)
+	return viewerCoordinateCut{path, info}, err
+}
+
+func viewerSourceInfo(path string) (os.FileInfo, error) {
+	info, err := statTranscript(path)
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
 	}
-	head, owner, err := coordinateFromState(key, state)
-	return projectCoordinate(id, head.HeadID, head.Generation, owner, err)
+	return info, err
+}
+
+func (c viewerCoordinateCut) matches(info os.FileInfo) bool {
+	if c.info == nil || info == nil {
+		return c.info == nil && info == nil
+	}
+	return os.SameFile(c.info, info) && c.info.Size() == info.Size() && c.info.ModTime().Equal(info.ModTime())
 }

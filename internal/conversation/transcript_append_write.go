@@ -1,126 +1,286 @@
 package conversation
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The two OS calls an append makes after it opens the file. They are variables
-// so a test can make exactly one of them fail.
 var (
-	transcriptFileWrite = func(file *os.File, body []byte) (int, error) { return file.Write(body) }
-	transcriptFileSync  = func(file *os.File) error { return file.Sync() }
+	transcriptFileWrite    = func(file *os.File, body []byte) (int, error) { return file.Write(body) }
+	transcriptFileSync     = func(file *os.File) error { return file.Sync() }
+	transcriptFileTruncate = func(file *os.File, size int64) error { return file.Truncate(size) }
 )
 
-// transcriptSyncBackoff is how long the background Sync retry waits before each
-// attempt; when the last one fails it stops and says so.
 var transcriptSyncBackoff = []time.Duration{time.Second, 5 * time.Second, 30 * time.Second, 2 * time.Minute}
 
-// writeTranscriptBytes appends body (whole JSONL lines) to the conversation's
-// file. This process is the only writer of its transcripts, so it knows what it
-// wrote:
-//
-//   - It returns an error only when the bytes are not in the file. The file is
-//     cut back to the length it had before the write, so a failed write leaves
-//     nothing behind and the caller leaves its state alone.
-//   - When the write succeeded and only the Sync or the close failed, the bytes
-//     are in the file. It returns nil, the caller records the lines in its
-//     state like any other append, and the Sync is retried in the background
-//     (syncTranscriptInBackground). Nothing reads the file back or re-parses it.
-//
-// The caller holds the conversation's state lock.
-func (f *TranscriptFiles) writeTranscriptBytes(conversationID, path, entry string, body []byte) error {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+func (w *transcriptIndexWriter) append(ctx context.Context, lines []transcriptFileLine) (retained []transcriptFileLine, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			w.entry.indexFolds = nil
+		}
+	}()
+	next := w.pin.manifest
+	next.Sections = slices.Clone(next.Sections)
+	s := &next.Snapshot
+	binding := &s.Binding
+	digest, err := next.resumeHash(w.pin.file, &w.receipt.transcriptIndexReadReport)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.OpenFile(w.pin.data.Name(), os.O_RDWR, 0)
+	if err != nil {
+		return nil, err
+	}
+	pages := transcriptSidecarPages{file: data, manifest: &next,
+		report: &w.receipt.transcriptIndexReadReport, dirty: make(map[string]any)}
+	c := transcriptIndexComposition{folds: w.folds, pages: &pages}
+	var body []byte
+	for _, line := range lines {
+		raw, err := json.Marshal(line)
+		if err != nil {
+			return nil, errors.Join(err, data.Close())
+		}
+		raw = append(raw, '\n')
+		complete, err := decodeTranscriptIndexLine(binding.Identity, binding.PrefixBytes, binding.LastOrdinal+1, raw)
+		if err == nil {
+			err = w.folds.committed.PreflightAppend(ctx, complete)
+		}
+		if err == nil {
+			err = pages.addPosition(complete.Position)
+		}
+		if err == nil {
+			err = c.apply(ctx, complete)
+		}
+		if err != nil {
+			return nil, errors.Join(err, data.Close())
+		}
+		digest.add(raw)
+		body = append(body, raw...)
+		retained = append(retained, complete.Line)
+		binding.PrefixBytes += int64(len(raw))
+		binding.LastOrdinal++
+		binding.LastEntryID = complete.Position.EntryID
+	}
+	err = c.finish()
+	if err == nil {
+		err = digest.checkpoint(&next)
+	}
+	if err == nil {
+		err = pages.flush()
+	}
+	if err = errors.Join(err, data.Close()); err != nil {
+		return nil, err
+	}
+
+	unlock := w.files.sidecarStateLock(w.id, w.receipt.Site, &w.receipt.transcriptIndexReadReport)
+	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := w.verify(); err != nil {
+		w.logWrite("retry", transcriptIndexSnapshotChanged, err, w.pin.Metadata())
+		return nil, err
+	}
+	if err := w.repairTail(); err != nil {
+		return nil, err
+	}
+	intent, intentErr := w.prepareAppendIntent()
+	if intentErr == nil {
+		intentErr = intent(body)
+	}
+	if intentErr != nil {
+		w.logWrite("intent_deferred", "sidecar_intent_failed", intentErr, w.pin.Metadata())
+		// Canonical work can still proceed. Restart can verify by rebuilding
+		// if the manifest and intent were unwritable.
+	}
+	for _, line := range retained {
+		noteWorkCommandLine(w.files, w.id, line)
+	}
+	path := binding.Identity.Placement
+	n, writeErr, syncErr, rollbackErr := writeTranscriptBytes(path, &w.pin.manifest, body)
+	if writeErr != nil {
+		if rollbackErr != nil && n > 0 && n <= len(body) && intent != nil {
+			if err := intent(body[:n]); err != nil {
+				w.logWrite("intent_deferred", "short_write_intent_failed", err, w.pin.Metadata())
+			}
+		}
+		w.reconcileWriteFailure(n, writeErr, syncErr, rollbackErr)
+		return nil, &TranscriptAppendError{w.id, lines[0].EntryID, n != 0 && rollbackErr != nil,
+			errors.Join(writeErr, syncErr, rollbackErr)}
+	}
+
+	s.CapturedEOF, s.Tail = binding.PrefixBytes, transcriptIndexTail{}
+	binding.Revision++
+	if syncErr == nil {
+		s.DurableBytes = binding.PrefixBytes
+	}
+	if err := w.publishLive(&next); err != nil {
+		w.logWrite("publication_deferred", "live_metadata_unavailable", err, *s)
+		w.invalidateLegacy()
+		return nil, &TranscriptAppendError{w.id, lines[0].EntryID, true, err}
+	}
+	w.entry.indexFolds, w.entry.indexFoldCut = w.folds, w.pin.Metadata().Binding
+	w.updateLegacy(retained, s.CapturedEOF)
+	if syncErr == nil {
+		syncErr = saveWriterSidecar(w.entry.indexLive)
+		if syncErr != nil {
+			w.logWrite("durable_publication_deferred", "sidecar_save_failed", syncErr, w.pin.Metadata())
+		}
+	} else {
+		w.logWrite("durable_publication_deferred", "transcript_sync_failed", syncErr, w.pin.Metadata())
+	}
+	if syncErr != nil {
+		w.files.retryTranscriptSync(w.id, path)
+	} else {
+		w.logWrite("published", "", nil, w.pin.Metadata())
+	}
+	return retained, nil
+}
+
+func writeTranscriptBytes(path string, cut *transcriptSidecarManifest, body []byte) (n int, writeErr, syncErr, rollbackErr error) {
+	file, err := openTranscriptSyncFile(path)
+	if err != nil {
+		return 0, err, nil, nil
+	}
+	source, err := observeSidecarFile(path, file, false)
+	if err != nil || !source.matches(cut) {
+		return 0, errors.Join(sidecarFailure(transcriptIndexSnapshotChanged, err), file.Close()), nil, nil
+	}
+	before := cut.Snapshot.Binding.PrefixBytes
+	if _, err := file.Seek(before, io.SeekStart); err != nil {
+		return 0, errors.Join(err, file.Close()), nil, nil
+	}
+	n, writeErr = transcriptFileWrite(file, body)
+	if writeErr == nil && n != len(body) {
+		writeErr = io.ErrShortWrite
+	}
+	if writeErr != nil && n != 0 {
+		rollbackErr = transcriptFileTruncate(file, before)
+	}
+	if writeErr == nil || n != 0 && rollbackErr == nil {
+		syncErr = transcriptFileSync(file)
+	}
+	syncErr = errors.Join(syncErr, file.Close())
+	return
+}
+
+func (w *transcriptIndexWriter) reconcileWriteFailure(n int, writeErr, syncErr, rollbackErr error) {
+	m := w.pin.manifest
+	cause := transcriptIndexCause("canonical_write_failed")
+	switch {
+	case rollbackErr != nil:
+		w.invalidateLegacy()
+		w.entry.indexLive = nil
+		cause = "rollback_failed"
+	case n != 0:
+		cause = "write_rolled_back"
+		if syncErr == nil {
+			m.Snapshot.DurableBytes = m.Snapshot.Binding.PrefixBytes
+		}
+		if err := w.publishLive(&m); err != nil {
+			w.invalidateLegacy()
+			w.entry.indexLive = nil
+			rollbackErr = err
+		} else if syncErr == nil {
+			syncErr = saveWriterSidecar(w.entry.indexLive)
+		}
+		if syncErr != nil {
+			w.files.retryTranscriptSync(w.id, m.Snapshot.Binding.Identity.Placement)
+		}
+	}
+	w.logWrite("refused", cause, errors.Join(writeErr, syncErr, rollbackErr), m.Snapshot)
+}
+
+func (w *transcriptIndexWriter) repairTail() error {
+	old := w.pin.Metadata()
+	if old.Tail.Cause == "" {
+		return nil
+	}
+	m := w.pin.manifest
+	path := old.Binding.Identity.Placement
+	file, err := openTranscriptSyncFile(path)
 	if err != nil {
 		return err
 	}
-	before := int64(-1)
-	if info, statErr := file.Stat(); statErr == nil {
-		before = info.Size()
-	}
-	_, writeErr := transcriptFileWrite(file, body)
+	truncateErr := transcriptFileTruncate(file, old.Tail.Start)
 	var syncErr error
-	if writeErr == nil {
+	if truncateErr == nil {
 		syncErr = transcriptFileSync(file)
 	}
-	closeErr := file.Close()
-	if writeErr != nil {
-		f.cutFailedWrite(conversationID, path, entry, before, writeErr)
-		return writeErr
+	err = errors.Join(truncateErr, syncErr, file.Close())
+	if err == nil {
+		m.Snapshot.CapturedEOF, m.Snapshot.Tail = old.Tail.Start, transcriptIndexTail{}
+		m.Snapshot.DurableBytes = old.Tail.Start
+		err = w.publishLive(&m)
+		if err == nil {
+			if saveErr := saveWriterSidecar(w.entry.indexLive); saveErr != nil {
+				w.logWrite("durable_publication_deferred", "sidecar_save_failed", saveErr, m.Snapshot)
+				w.files.retryTranscriptSync(w.id, path)
+			}
+			if legacy := w.files.openState(w.id); legacy != nil {
+				legacy.tailUncertain = false
+			}
+		}
 	}
-	if durable := errors.Join(syncErr, closeErr); durable != nil {
-		f.syncTranscriptInBackground(conversationID, path, entry, durable)
+	if err != nil {
+		w.invalidateLegacy()
+		w.entry.indexLive = nil
+		w.logWrite("refused", "torn_tail_repair_failed", err, old)
+		return sidecarFailure(transcriptIndexTailIncomplete, err)
 	}
+	w.logWrite("repaired", transcriptIndexTailIncomplete, nil, m.Snapshot)
 	return nil
 }
 
-// cutFailedWrite removes whatever a failed write left in the file, so the next
-// append starts from the same bytes this process still holds in memory.
-func (f *TranscriptFiles) cutFailedWrite(conversationID, path, entry string, before int64, cause error) {
-	var cutErr error
-	if before >= 0 {
-		cutErr = os.Truncate(path, before)
-	} else {
-		cutErr = repairTornTranscriptTail(path)
+func (w *transcriptIndexWriter) invalidateLegacy() {
+	if state := w.files.openState(w.id); state != nil {
+		state.tailUncertain = true
+		w.files.dropOpenIf(w.id, state)
 	}
-	slog.Default().Warn("conversation transcript write failed; the line is not in the file", "module", string(seam.ModuleConversation),
-		"conversation_id", conversationID, "entry_id", entry, "cause", cause.Error(), "cut_error", transcriptErrText(cutErr),
-		"effect", "the line was not recorded; the next append writes normally")
 }
 
-// syncTranscriptInBackground is called when the bytes are written and only the
-// Sync or close failed. It logs one WARN for the conversation with the cause and
-// retries the Sync off the request path. While a retry runs, further failures
-// for the same conversation add no line.
-func (f *TranscriptFiles) syncTranscriptInBackground(conversationID, path, entry string, cause error) {
-	f.mapMu.Lock()
-	if f.syncing == nil {
-		f.syncing = map[string]bool{}
-	}
-	running := f.syncing[conversationID]
-	f.syncing[conversationID] = true
-	f.mapMu.Unlock()
-	if running {
-		return
-	}
-	slog.Default().Warn("conversation transcript sync failed after the write", "module", string(seam.ModuleConversation),
-		"conversation_id", conversationID, "entry_id", entry, "cause", cause.Error(),
-		"effect", "the line is in the file and in memory; nothing waits for the sync, it is retried in the background")
-	go func() {
-		defer func() {
-			f.mapMu.Lock()
-			delete(f.syncing, conversationID)
-			f.mapMu.Unlock()
-		}()
-		for attempt, wait := range transcriptSyncBackoff {
-			time.Sleep(wait)
-			err := syncTranscript(path)
-			if err == nil {
-				slog.Default().Info("conversation transcript synced after retry", "module", string(seam.ModuleConversation),
-					"conversation_id", conversationID, "attempts", attempt+1)
-				return
-			}
-			if errors.Is(err, os.ErrNotExist) {
-				slog.Default().Info("conversation transcript sync retry stopped; the file is no longer there", "module", string(seam.ModuleConversation),
-					"conversation_id", conversationID, "attempts", attempt+1, "cause", err.Error())
-				return
-			}
-			if attempt == len(transcriptSyncBackoff)-1 {
-				slog.Default().Warn("conversation transcript sync retry gave up", "module", string(seam.ModuleConversation),
-					"conversation_id", conversationID, "attempts", attempt+1, "cause", err.Error(),
-					"effect", "the lines stay in the file and in memory; the next append syncs the file again")
-			}
+func (w *transcriptIndexWriter) updateLegacy(lines []transcriptFileLine, eof int64) {
+	if state := w.files.openState(w.id); state != nil {
+		for _, line := range lines {
+			state.byID[line.EntryID] = line
+			state.ordered = append(state.ordered, line)
 		}
-	}()
+		state.tailUncertain = false
+		if state.committed != nil {
+			state.committedOf(w.id)
+		}
+		w.files.noteCachedSize(w.id, state, eof)
+	}
+}
+
+func (w *transcriptIndexWriter) logWrite(outcome string, cause transcriptIndexCause, err error, cut transcriptIndexSnapshot) {
+	r := w.receipt
+	r.Outcome, r.Cause = outcome, cause
+	r.TranscriptID = cut.Binding.Identity.TranscriptID
+	r.CapturedEOF, r.PrefixBytes = cut.CapturedEOF, cut.Binding.PrefixBytes
+	r.TotalEntries = cut.Binding.LastOrdinal
+	args := append(r.logArgs(), "durable_bytes", cut.DurableBytes, "entry_id", cut.Binding.LastEntryID)
+	if err != nil {
+		// Errors from folds/decoders are reported by code, without payload.
+		slog.Warn("conversation transcript append publication", args...)
+	} else {
+		slog.Debug("conversation transcript append publication", args...)
+	}
 }
 
 func transcriptErrText(err error) string {
 	if err == nil {
 		return ""
 	}
-	return err.Error()
+	return fmt.Sprint(err)
 }

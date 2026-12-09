@@ -3,7 +3,10 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,41 +17,15 @@ func (s *Store) enqueueDurableDiscordOrigin(ctx context.Context, endpoint seam.S
 	if err != nil {
 		return nil, err
 	}
-	results, _, admissions, err := files.TerminalResults(ctx, string(source.conversation))
-	if err != nil {
-		return nil, err
-	}
-	operation := ""
-	for id, admission := range admissions {
-		var accepted seam.Accepted
-		if err := json.Unmarshal(admission.Accepted, &accepted); err != nil {
-			return nil, fmt.Errorf("Discord origin admission unreadable: %w", err)
-		}
-		match := accepted.CommandID == source.item
-		for _, item := range accepted.InboxItems {
-			match = match || item.ItemID == source.item
-		}
-		if match {
-			if operation != "" && operation != id {
-				return nil, fmt.Errorf("Discord origin has multiple admitted operations")
-			}
-			operation = id
-		}
-	}
-	if operation == "" {
-		s.noteDiscordOriginUnobserved(source)
-		return nil, nil
-	}
-	var terminal *TerminalResultLine
-	for i := range results {
-		if results[i].OperationID == operation {
-			terminal = &results[i]
-		}
+	terminal, _, indexErr := readDeliveryIndex(ctx, files, string(source.conversation), "discord_origin", transcriptIndexStrict, indexedDiscordTerminal(source.item))
+	if indexErr != nil {
+		return nil, indexErr
 	}
 	if terminal == nil {
 		s.noteDiscordOriginUnobserved(source)
 		return nil, nil
 	}
+	operation := terminal.OperationID
 	st := discordState
 	st.mu.Lock()
 	var previous seam.DiscordDelivery
@@ -117,4 +94,108 @@ func discordTerminalContent(result seam.Result, conversation seam.OpaqueID) (str
 		text += "\n[The agent's message ended with outcome: " + string(result.Outcome) + ".]"
 	}
 	return text, attachments, nil
+}
+
+func indexedDiscordTerminal(item seam.OpaqueID) func(*deliveryIndexRead) (*TerminalResultLine, error) {
+	return func(r *deliveryIndexRead) (*TerminalResultLine, error) {
+		root, err := readInboxPage[inboxIndexRoot](r, "")
+		if err != nil {
+			return nil, err
+		}
+		if err := inboxRefusal(root.Committed); err != nil {
+			return nil, err
+		}
+		if err := inboxRefusal(root.Admission); err != nil {
+			return nil, err
+		}
+		candidateCount, selectedCount := 0, 0
+		defer func() {
+			slog.DebugContext(r.ctx, "conversation.discord.origin_recovery_candidates", "module", "conversation", "item_id", item,
+				"candidate_count", candidateCount, "selected_count", selectedCount)
+		}()
+		var operation string
+		var candidates []transcriptIndexLocator
+		candidatePosition := make(map[string]int)
+		err = r.iterate(transcriptIndexQuery{Posting: transcriptIndexByInboxSource, Key: "Discord DM"}, func(ref transcriptIndexLocator) (bool, error) {
+			candidateCount++
+			if ref.Kind != "admission" || ref.OperationID == "" {
+				return true, nil
+			}
+			if pos, ok := candidatePosition[ref.OperationID]; ok {
+				if ref.Ordinal > candidates[pos].Ordinal {
+					candidates[pos] = ref
+				}
+				return true, nil
+			}
+			candidatePosition[ref.OperationID] = len(candidates)
+			candidates = append(candidates, ref)
+			return true, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, ref := range candidates {
+			// Keep admission recency and terminal lookup on this operation's posting.
+			var latest transcriptIndexLocator
+			if err := r.iterate(transcriptIndexQuery{Posting: transcriptIndexByOperation, Key: ref.OperationID, NewestFirst: true}, func(loc transcriptIndexLocator) (bool, error) {
+				if loc.Kind == "admission" {
+					latest = loc
+					return false, nil
+				}
+				return true, nil
+			}); err != nil {
+				return nil, err
+			}
+			if latest.EntryID == "" {
+				return nil, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("Discord origin operation has no admission")}
+			}
+			if latest.EntryID != ref.EntryID {
+				continue
+			}
+			admission, err := r.readLine(latest)
+			if err != nil {
+				return nil, err
+			}
+			var a seam.Accepted
+			if err := json.Unmarshal(admission.Accepted, &a); err != nil {
+				return nil, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: err}
+			}
+			match := false
+			for _, candidate := range a.InboxItems {
+				match = match || candidate.ItemID == item && candidate.SourceRef == "Discord DM" && candidate.Transport == "discord"
+			}
+			if !match {
+				return nil, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("Discord source posting does not match retained handoff")}
+			}
+			if operation != "" && operation != admission.OperationID {
+				return nil, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("Discord origin has multiple admitted operations")}
+			}
+			operation = admission.OperationID
+			selectedCount++
+		}
+		if operation == "" {
+			return nil, nil
+		}
+		var terminal *TerminalResultLine
+		err = r.iterate(transcriptIndexQuery{Posting: transcriptIndexByOperation, Key: operation, NewestFirst: true}, func(loc transcriptIndexLocator) (bool, error) {
+			if loc.Kind != "result" {
+				return true, nil
+			}
+			result, err := r.readLine(loc)
+			if err != nil {
+				return false, err
+			}
+			terminal = &TerminalResultLine{EntryID: result.EntryID, OperationID: operation, Result: result.Result, At: result.At}
+			return false, nil
+		})
+		if err == nil {
+			entry := ""
+			if terminal != nil {
+				entry = terminal.EntryID
+			}
+			slog.DebugContext(r.ctx, "conversation.discord.origin_recovery_selected", "module", "conversation", "item_id", item,
+				"operation_id", operation, "result_entry_id", entry)
+		}
+		return terminal, err
+	}
 }

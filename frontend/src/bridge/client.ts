@@ -36,6 +36,7 @@ export type HostClient = ReturnType<typeof composeClientRequests> & {
   hostDiagnostics(options?: HostDiagnosticsRequest): Promise<HostDiagnosticsReply>;
   uiEvent(input: UIEventInput): Promise<UIEventReply>;
   loadTranscript(conversation_id: string | null): Promise<TranscriptReply>;
+  loadTranscriptPage(conversation_id: string | null, before_generation?: number): Promise<TranscriptReply>;
   sendRaw(env: FlatEnvelope): Promise<void>;
   /** The page's one request path: every request declares the reply schemas it will accept. */
   request: ClientRequest;
@@ -244,6 +245,12 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       observeCoordinates({ standing_agent_id: reply.standing_agent_id, conversation_id: reply.conversation_id, conversation_head_id: reply.head_id, conversation_generation: reply.generation });
       return reply;
     });
+  const loadTranscriptPage = (conversation_id: string | null, before_generation?: number): Promise<TranscriptReply> =>
+    (request('query', Schema.TranscriptLoadPage, { conversation_id, ...(before_generation === undefined ? {} : { before_generation }) },
+      [Schema.TranscriptLoadPage]) as Promise<TranscriptReply>).then((reply) => {
+      observeCoordinates({ standing_agent_id: reply.standing_agent_id, conversation_id: reply.conversation_id, conversation_head_id: reply.head_id, conversation_generation: reply.generation });
+      return reply;
+    });
   const sendRaw = (env: FlatEnvelope): Promise<void> => {
     if (hostState() === 'no-host') return Promise.reject(noHost(env.schema_version, env.correlation_id));
     const sent = transport.send(env);
@@ -263,7 +270,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       observeCoordinates({ ...coordinates, conversation_head_id: reply.head_id, conversation_generation: reply.generation });
     }
   });
-  return { ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, subscribeHostReady: readySubscriptions.subscribe, hostState, send, cancel, loadTranscript, sendRaw, request, subscribeErrors, subscribeEvents };
+  return { ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, subscribeHostReady: readySubscriptions.subscribe, hostState, send, cancel, loadTranscript, loadTranscriptPage, sendRaw, request, subscribeErrors, subscribeEvents };
 }
 
 // One client per page. Every host message reaches every client on the shared transport, and a client
