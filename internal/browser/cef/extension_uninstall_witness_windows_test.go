@@ -105,6 +105,11 @@ func TestExtensionUninstallNativeConfirmationWitness(t *testing.T) {
 	if err != nil || !before.ManagementFound || !before.DOMFound {
 		t.Fatalf("extension absent before uninstall witness: management_found=%t dom_found=%t err=%v", before.ManagementFound, before.DOMFound, err)
 	}
+	noticeBefore, err := host.ReadContextEval(ctx, handle, nil, extUninstallNoticeElementsScript)
+	if err != nil {
+		t.Fatalf("read notice elements before Remove click: %v", err)
+	}
+	fmt.Printf("UNINSTALL_NOTICE_DUMP phase=before_click role_text=%s\n", noticeBefore.Value)
 	fmt.Printf("UNINSTALL_WITNESS_READY action=%s extension_id=%s profile=%s\n", action, installed.ID, filepath.Join(root, "profile"))
 	type uninstallResult struct {
 		cancelled bool
@@ -132,6 +137,12 @@ func TestExtensionUninstallNativeConfirmationWitness(t *testing.T) {
 	}
 	result := <-done
 	cancelled, err := result.cancelled, result.err
+	noticeAfter, noticeErr := host.ReadContextEval(ctx, handle, nil, extUninstallNoticeElementsScript)
+	if noticeErr != nil {
+		fmt.Printf("UNINSTALL_NOTICE_DUMP phase=after_%s error=%q\n", action, noticeErr)
+	} else {
+		fmt.Printf("UNINSTALL_NOTICE_DUMP phase=after_%s role_text=%s\n", action, noticeAfter.Value)
+	}
 	if action == "timeout" {
 		var typed seam.TypedError
 		if err == nil || !errors.As(err, &typed) || typed.UnderlyingCause.Type != "chrome_confirmation_timed_out" || !strings.Contains(err.Error(), "remained open") {

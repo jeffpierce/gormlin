@@ -26,6 +26,8 @@ var extUninstallDialogWait = 10 * time.Minute
 
 var errExtensionUninstallDialogMissing = errors.New("Chrome uninstall confirmation dialog was not shown")
 
+const extUninstallNoticeElementsScript = `(()=>{const notices=[];const visit=r=>{for(const e of r.querySelectorAll('*')){if(e.matches?.('[role="alert"],[role="status"],cr-toast,.cr-toast,#toast')){const text=(e.innerText||e.textContent||'').trim();if(text)notices.push({role:e.getAttribute('role')||e.localName,text})}if(e.shadowRoot)visit(e.shadowRoot)}};visit(document);return JSON.stringify(notices)})()`
+
 type extUninstallGeometry struct {
 	Stage  string  `json:"stage"`
 	X      float64 `json:"x"`
@@ -49,7 +51,7 @@ const r=button.getBoundingClientRect();
 if(!r.width||!r.height||button.disabled||r.right<=0||r.bottom<=0||r.left>=innerWidth||r.top>=innerHeight)
 return JSON.stringify({stage:'remove_button_not_visible'});
 const state=window.__gormlinExtUninstallClickState??(window.__gormlinExtUninstallClickState={target:null,click:null,listener:false});
-if(!state.listener){state.listener=true;document.addEventListener('click',e=>{state.click={trusted:e.isTrusted,
+if(!state.listener){state.listener=true;document.addEventListener('click',e=>{const notices=[];const visit=r=>{for(const n of r.querySelectorAll('*')){if(n.matches?.('[role="alert"],[role="status"],cr-toast,.cr-toast,#toast')){const text=(n.innerText||n.textContent||'').trim();if(text)notices.push({node:n,role:n.getAttribute('role')||n.localName,text})}if(n.shadowRoot)visit(n.shadowRoot)}};visit(document);state.notices=notices;state.click={trusted:e.isTrusted,
 button:!!state.target&&e.composedPath().includes(state.target),x:e.clientX,y:e.clientY,
 target:e.target?.localName||''}},true)}state.target=button;state.click=null;
 return JSON.stringify({stage:'ok',x:r.left+r.width/2,y:r.top+r.height/2,width:r.width,height:r.height})})()`, nil
@@ -89,12 +91,21 @@ func extUninstallClickObservationCause(observed bool, witness extUninstallClickW
 	return "trusted_click_hit_remove_button"
 }
 
-func (h *Host) clickExtensionUninstallRemove(ctx context.Context, operationID string, handle Handle, id string, x, y int32, attempt int) error {
+func (h *Host) clickExtensionUninstallRemove(ctx context.Context, operationID string, handle Handle, id string, owner C.ulonglong, native *C.shim_ext_uninstall_t, x, y int32, attempt int) error {
 	if err := h.MouseMoveContext(ctx, handle, x, y, 0); err != nil {
 		h.log.Warn("cef.extensions.uninstall_input", "module", moduleBrowser, "receipt", true,
 			"operation_id", operationID, "handle", handle, "extension_id", id,
 			"outcome", "refused", "cause", "cef_browser_host_mouse_move_rejected", "error", err)
 		return err
+	}
+	if err := h.Do(func() error {
+		C.shim_ext_uninstall_snapshot_popups(owner, native)
+		return nil
+	}); err != nil {
+		return fmt.Errorf("snapshot Chrome owned popups before Remove click: %w", err)
+	}
+	if native.popup_snapshot_overflow != 0 {
+		return fmt.Errorf("refuse Remove click: visible owned popup snapshot overflowed")
 	}
 	if err := h.ClickContext(ctx, handle, x, y, 0, 1, 0); err != nil {
 		h.log.Warn("cef.extensions.uninstall_input", "module", moduleBrowser, "receipt", true,
@@ -141,10 +152,10 @@ func extUninstallOutcomeScript(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return `(()=>{const id=` + string(quoted) + `;const notices=[];const visit=r=>{for(const e of r.querySelectorAll('*')){if(e.matches?.('[role="alert"],[role="status"],cr-toast,.cr-toast,#toast')){const text=(e.innerText||e.textContent||'').trim();if(text)notices.push(text)}if(e.shadowRoot)visit(e.shadowRoot)}};visit(document);window.__gormlinUninstallOutcome=null;try{chrome.management.getAll(items=>{const error=chrome.runtime.lastError;window.__gormlinUninstallOutcome={found:items.some(x=>x.id===id),notice:notices.join(' ').slice(0,1000),error:error?.message||''}})}catch(e){return JSON.stringify({error:String(e)})}return JSON.stringify({pending:true})})()`, nil
+	return `(()=>{const id=` + string(quoted) + `;const notices=[];const visit=r=>{for(const e of r.querySelectorAll('*')){if(e.matches?.('[role="alert"],[role="status"],cr-toast,.cr-toast,#toast')){const text=(e.innerText||e.textContent||'').trim();if(text)notices.push({node:e,role:e.getAttribute('role')||e.localName,text})}if(e.shadowRoot)visit(e.shadowRoot)}};visit(document);const before=window.__gormlinExtUninstallClickState?.notices||[];const fresh=notices.filter(n=>!before.some(b=>b.node===n.node&&b.role===n.role&&b.text===n.text));window.__gormlinUninstallOutcome=null;try{chrome.management.getAll(items=>{const error=chrome.runtime.lastError;window.__gormlinUninstallOutcome={found:items.some(x=>x.id===id),notice:fresh.map(n=>n.text).join(' ').slice(0,1000),error:error?.message||''}})}catch(e){return JSON.stringify({error:String(e)})}return JSON.stringify({pending:true})})()`, nil
 }
 
-const extUninstallNoticeScript = `(()=>{const found=[];const visit=r=>{for(const e of r.querySelectorAll('*')){if(e.matches?.('[role="alert"],[role="status"],cr-toast,.cr-toast,#toast')){const text=(e.innerText||e.textContent||'').trim();if(text)found.push(text)}if(e.shadowRoot)visit(e.shadowRoot)}};visit(document);return JSON.stringify(found.join(' ').slice(0,1000))})()`
+const extUninstallNoticeScript = `(()=>{const found=[];const visit=r=>{for(const e of r.querySelectorAll('*')){if(e.matches?.('[role="alert"],[role="status"],cr-toast,.cr-toast,#toast')){const text=(e.innerText||e.textContent||'').trim();if(text)found.push({node:e,role:e.getAttribute('role')||e.localName,text})}if(e.shadowRoot)visit(e.shadowRoot)}};visit(document);const before=window.__gormlinExtUninstallClickState?.notices||[];return JSON.stringify(found.filter(n=>!before.some(b=>b.node===n.node&&b.role===n.role&&b.text===n.text)).map(n=>n.text).join(' ').slice(0,1000))})()`
 
 func (h *Host) readExtensionUninstallNotice(ctx context.Context, handle Handle) (string, error) {
 	result, err := h.ReadContextEval(ctx, handle, nil, extUninstallNoticeScript)
@@ -217,10 +228,10 @@ func (h *Host) readExtensionUninstallGeometry(ctx context.Context, handle Handle
 	return box, nil
 }
 
-func (h *Host) extensionUninstallDialogShown(ctx context.Context, handle Handle, owner C.ulonglong) (bool, string, error) {
+func (h *Host) extensionUninstallDialogShown(ctx context.Context, handle Handle, owner C.ulonglong, native *C.shim_ext_uninstall_t) (bool, string, error) {
 	var shown C.int
 	if err := h.Do(func() error {
-		shown = C.int(C.shim_ext_uninstall_dialog_shown(owner))
+		shown = C.int(C.shim_ext_uninstall_dialog_shown(owner, native))
 		return nil
 	}); err != nil {
 		return false, "", err
@@ -244,7 +255,7 @@ func (h *Host) extensionUninstallDialogShown(ctx context.Context, handle Handle,
 	return false, "", nil
 }
 
-func (h *Host) waitForExtensionUninstallDialog(ctx context.Context, handle Handle, owner C.ulonglong, shown bool) (string, error) {
+func (h *Host) waitForExtensionUninstallDialog(ctx context.Context, handle Handle, owner C.ulonglong, native *C.shim_ext_uninstall_t, shown bool) (string, error) {
 	timeout := extUninstallDialogWait
 	if shown {
 		timeout = 5 * time.Second
@@ -254,7 +265,7 @@ func (h *Host) waitForExtensionUninstallDialog(ctx context.Context, handle Handl
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		isShown, source, err := h.extensionUninstallDialogShown(ctx, handle, owner)
+		isShown, source, err := h.extensionUninstallDialogShown(ctx, handle, owner, native)
 		if err != nil {
 			return "", fmt.Errorf("observe Chrome uninstall confirmation: %w", err)
 		}

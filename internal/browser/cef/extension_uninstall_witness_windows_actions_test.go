@@ -11,12 +11,14 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/jeffpierce/gormlin/internal/computeruse"
 )
 
 var extUninstallWitnessPostMessage = syscall.NewLazyDLL("user32.dll").NewProc("PostMessageW")
 var extUninstallWitnessGetAncestor = syscall.NewLazyDLL("user32.dll").NewProc("GetAncestor")
+var extUninstallWitnessGetClassName = syscall.NewLazyDLL("user32.dll").NewProc("GetClassNameW")
 
 const (
 	extUninstallWitnessWMClose   = 0x0010
@@ -27,9 +29,9 @@ const (
 
 func invokeNativeUninstallDialog(t *testing.T, owner uintptr, action string) error {
 	t.Helper()
-	wanted := "Remove"
+	wanted := []string{"Remove", "Entfernen", "Erweiterung entfernen"}
 	if action == "cancel" {
-		wanted = "Cancel"
+		wanted = []string{"Cancel", "Abbrechen"}
 	}
 	deadline := time.Now().Add(20 * time.Second)
 	ownerDialogSeen := false
@@ -41,8 +43,7 @@ func invokeNativeUninstallDialog(t *testing.T, owner uintptr, action string) err
 		for _, window := range windows.Windows {
 			hwnd, ok := extUninstallWitnessHWND(window.ID)
 			if !ok || window.ProcessID != uint32(os.Getpid()) || hwnd == owner ||
-				!strings.Contains(window.Title, "Remove") || !strings.Contains(window.Title, "Gormlin Uninstall Witness") ||
-				!extUninstallWitnessOwned(hwnd, owner) {
+				!extUninstallWitnessDialogClass(hwnd) || !extUninstallWitnessOwned(hwnd, owner) {
 				continue
 			}
 			ownerDialogSeen = true
@@ -53,15 +54,15 @@ func invokeNativeUninstallDialog(t *testing.T, owner uintptr, action string) err
 			var button *computeruse.Element
 			for i := range outline.Elements {
 				element := &outline.Elements[i]
-				if element.Role == "button" && element.Enabled && strings.TrimSpace(element.Name) == wanted &&
+				if element.Role == "button" && element.Enabled && extUninstallWitnessButtonName(element.Name, wanted) &&
 					extUninstallWitnessHasPattern(element.Patterns, "invoke") {
 					button = element
 				}
 			}
 			if button == nil {
-				return fmt.Errorf("no_button: Chrome uninstall dialog has no enabled %q button", wanted)
+				return fmt.Errorf("no_button: Chrome uninstall dialog has no enabled button among %q", wanted)
 			}
-			fmt.Printf("UIA_DIALOG_FOUND action=%s title=%q pid=%d owner_hwnd=%d button=%q\n", action, window.Title, window.ProcessID, owner, wanted)
+			fmt.Printf("UIA_DIALOG_FOUND action=%s title=%q class=%q pid=%d owner_hwnd=%d button=%q\n", action, window.Title, extUninstallWitnessClass(hwnd), window.ProcessID, owner, button.Name)
 			invoke := computeruse.ExecuteNative(computeruse.Request{Action: "invoke", WindowID: window.ID, ElementID: button.ID})
 			if !invoke.OK {
 				return fmt.Errorf("invoke_failed: click Chrome %s button: %s", wanted, invoke.Cause)
@@ -139,8 +140,7 @@ func waitNativeUninstallDialog(t *testing.T, owner uintptr, timeout time.Duratio
 		for _, window := range windows.Windows {
 			hwnd, ok := extUninstallWitnessHWND(window.ID)
 			if ok && window.ProcessID == uint32(os.Getpid()) && hwnd != owner &&
-				strings.Contains(window.Title, "Remove") && strings.Contains(window.Title, "Gormlin Uninstall Witness") &&
-				extUninstallWitnessOwned(hwnd, owner) {
+				extUninstallWitnessDialogClass(hwnd) && extUninstallWitnessOwned(hwnd, owner) {
 				return hwnd, window.Title, nil
 			}
 		}
@@ -169,7 +169,7 @@ func extUninstallWitnessIsOpen(hwnd, owner uintptr, pid uint32, title string) (b
 	}
 	for _, window := range windows.Windows {
 		candidate, ok := extUninstallWitnessHWND(window.ID)
-		if ok && candidate == hwnd && window.ProcessID == pid && window.Title == title &&
+		if ok && candidate == hwnd && window.ProcessID == pid && extUninstallWitnessDialogClass(candidate) &&
 			extUninstallWitnessOwned(candidate, owner) {
 			return true, nil
 		}
@@ -221,6 +221,26 @@ func extUninstallWitnessHWND(id string) (uintptr, bool) {
 func extUninstallWitnessOwned(hwnd, owner uintptr) bool {
 	root, _, _ := extUninstallWitnessGetAncestor.Call(hwnd, 3) // GA_ROOTOWNER
 	return root == owner
+}
+
+func extUninstallWitnessClass(hwnd uintptr) string {
+	name := make([]uint16, 128)
+	n, _, _ := extUninstallWitnessGetClassName.Call(hwnd, uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)))
+	return syscall.UTF16ToString(name[:n])
+}
+
+func extUninstallWitnessDialogClass(hwnd uintptr) bool {
+	class := extUninstallWitnessClass(hwnd)
+	return class == "#32770" || class == "Chrome_WidgetWin_1"
+}
+
+func extUninstallWitnessButtonName(name string, candidates []string) bool {
+	for _, candidate := range candidates {
+		if strings.TrimSpace(name) == candidate {
+			return true
+		}
+	}
+	return false
 }
 
 func extUninstallWitnessHasPattern(patterns []string, wanted string) bool {

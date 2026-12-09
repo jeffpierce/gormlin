@@ -47,39 +47,87 @@ static int anchor(cef_browser_host_t* host, unsigned long long owner, shim_ext_u
 }
 
 #if defined(_WIN32)
-static HWND uninstall_dialog(HWND main) {
-  HWND popup = GetLastActivePopup(main);
-  if (!popup || popup == main || GetAncestor(popup, GA_ROOTOWNER) != main) return NULL;
-  wchar_t class_name[128] = {0}, title[256] = {0};
+typedef struct {
+  HWND main;
+  shim_ext_uninstall_t* state;
+  HWND found;
+} popup_snapshot_t;
+
+static BOOL CALLBACK snapshot_popup(HWND popup, LPARAM data) {
+  popup_snapshot_t* snapshot = (popup_snapshot_t*)data;
+  if (popup == snapshot->main || !IsWindowVisible(popup) || !GetWindow(popup, GW_OWNER) ||
+      GetAncestor(popup, GA_ROOTOWNER) != snapshot->main) return TRUE;
+  if (snapshot->state->popup_count >= 128) {
+    snapshot->state->popup_snapshot_overflow = 1;
+    return FALSE;
+  }
+  snapshot->state->popups[snapshot->state->popup_count++] = (unsigned long long)(uintptr_t)popup;
+  return TRUE;
+}
+
+void shim_ext_uninstall_snapshot_popups(unsigned long long owner, shim_ext_uninstall_t* state) {
+  state->popup_count = 0;
+  state->popup_snapshot_overflow = 0;
+  popup_snapshot_t snapshot = {(HWND)(uintptr_t)owner, state, NULL};
+  EnumWindows(snapshot_popup, (LPARAM)&snapshot);
+}
+
+static int popup_preexisted(HWND popup, shim_ext_uninstall_t* state) {
+  for (unsigned int i = 0; i < state->popup_count; ++i)
+    if ((HWND)(uintptr_t)state->popups[i] == popup) return 1;
+  return 0;
+}
+
+static BOOL CALLBACK find_new_popup(HWND popup, LPARAM data) {
+  popup_snapshot_t* snapshot = (popup_snapshot_t*)data;
+  if (popup == snapshot->main || !IsWindowVisible(popup) || !GetWindow(popup, GW_OWNER) ||
+      GetAncestor(popup, GA_ROOTOWNER) != snapshot->main ||
+      popup_preexisted(popup, snapshot->state)) return TRUE;
+  wchar_t class_name[128] = {0};
   GetClassNameW(popup, class_name, (int)(sizeof(class_name) / sizeof(class_name[0])));
-  GetWindowTextW(popup, title, (int)(sizeof(title) / sizeof(title[0])));
-  /* Chrome's confirmation is a titled dialog owned by the Gormlin root.
-   * The disabled owner alone is insufficient: unrelated modal windows exist. */
-  if (wcscmp(class_name, L"#32770") != 0 && wcscmp(class_name, L"Chrome_WidgetWin_1") != 0) return NULL;
-  if (!title[0] || (wcsstr(title, L"Remove") == NULL && wcsstr(title, L"remove") == NULL &&
-                    wcsstr(title, L"extension") == NULL && wcsstr(title, L"Extension") == NULL)) return NULL;
-  return popup;
+  if (wcscmp(class_name, L"#32770") == 0 || wcscmp(class_name, L"Chrome_WidgetWin_1") == 0) {
+    snapshot->found = popup;
+    return FALSE;
+  }
+  return TRUE;
+}
+
+static HWND uninstall_dialog(HWND main, shim_ext_uninstall_t* state) {
+  if (state->popup_snapshot_overflow) return NULL;
+  popup_snapshot_t snapshot = {main, state, NULL};
+  /* Find a visible owned popup created after the click. */
+  EnumWindows(find_new_popup, (LPARAM)&snapshot);
+  return snapshot.found;
 }
 #endif
 
-int shim_ext_uninstall_dialog_shown(unsigned long long owner) {
+int shim_ext_uninstall_dialog_shown(unsigned long long owner, shim_ext_uninstall_t* state) {
 #if defined(_WIN32)
   HWND main = (HWND)(uintptr_t)owner;
-  return IsWindow(main) && uninstall_dialog(main) != NULL;
+  HWND popup = IsWindow(main) ? uninstall_dialog(main, state) : NULL;
+  if (!popup) return 0;
+  wchar_t class_name[128] = {0};
+  GetClassNameW(popup, class_name, (int)(sizeof(class_name) / sizeof(class_name[0])));
+  return wcscmp(class_name, L"#32770") == 0 || wcscmp(class_name, L"Chrome_WidgetWin_1") == 0;
 #else
-  (void)owner;
+  (void)owner; (void)state;
   return 0;
 #endif
 }
 
-int shim_ext_uninstall_close_dialog(unsigned long long owner) {
+int shim_ext_uninstall_close_dialog(unsigned long long owner, shim_ext_uninstall_t* state) {
 #if defined(_WIN32)
-  HWND dialog = uninstall_dialog((HWND)(uintptr_t)owner);
+  HWND dialog = uninstall_dialog((HWND)(uintptr_t)owner, state);
+  if (!dialog) return 0;
+  wchar_t class_name[128] = {0};
+  GetClassNameW(dialog, class_name, (int)(sizeof(class_name) / sizeof(class_name[0])));
+  if (wcscmp(class_name, L"#32770") != 0 && wcscmp(class_name, L"Chrome_WidgetWin_1") != 0) return 0;
   DWORD_PTR result = 0;
-  return dialog && SendMessageTimeoutW(dialog, WM_CLOSE, 0, 0,
-      SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &result) != 0;
+  if (SendMessageTimeoutW(dialog, WM_CLOSE, 0, 0,
+      SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &result) == 0) return -1;
+  return !IsWindow(dialog) || !IsWindowVisible(dialog) ? 1 : -1;
 #else
-  (void)owner;
+  (void)owner; (void)state;
   return 0;
 #endif
 }
