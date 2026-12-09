@@ -131,8 +131,14 @@ type Family struct {
 	Navigation       Navigation
 	NewTab           NewTab
 	ListTabs         ListTabs
-	SwitchTab        TabChange
-	CloseTab         TabChange
+	// DocumentURL names the document the bound browser shows; Project-mode
+	// page reads are refused without it (file_tab_boundary.go).
+	DocumentURL DocumentURL
+	// Document names the document the bound page itself shows, read from the
+	// page around a Project-mode screenshot so the picture is tied to it.
+	Document  DocumentReader
+	SwitchTab TabChange
+	CloseTab  TabChange
 	// AnswerDialog answers a pending page JavaScript dialog (nil: none can be answered).
 	AnswerDialog DialogAnswer
 	Host         BrowserHost
@@ -199,6 +205,22 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 		if err := f.GuardTarget(ctx, action, stringParam(params, "tab_id")); err != nil {
 			return tools.ToolResult{}, err
 		}
+	}
+
+	if fileTabRead(action) {
+		// Checked before the read and again on what it returns: a page that
+		// moved to a file outside the boundary while it was read is withheld.
+		if err := f.refuseFileTabOutside(ctx, action); err != nil {
+			return tools.ToolResult{}, err
+		}
+		defer func() {
+			// A read already refused or failed returns nothing to withhold,
+			// and its refusal was logged once where it was decided.
+			if resultErr != nil || result.IsError {
+				return
+			}
+			result, resultErr = tools.WithholdOnFailedCheck(call, result, resultErr, f.refuseFileTabOutside(ctx, action))
+		}()
 	}
 
 	if pageAction(action) {

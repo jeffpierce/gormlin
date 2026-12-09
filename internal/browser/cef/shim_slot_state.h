@@ -21,6 +21,7 @@ typedef struct shim_slot_t {
   cef_browser_view_t* view;
   struct _cef_overlay_controller_t* overlay;
   cef_registration_t* ax_registration;
+  unsigned long long document_revision; /* main frame navigation fence */
   struct shim_branding_state* branding;
   struct shim_page_canvas_state* page_canvas;
   int branding_attempted;

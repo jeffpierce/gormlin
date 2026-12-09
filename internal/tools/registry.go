@@ -211,10 +211,18 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 	if tier, ok := args["permission_tier"].(string); ok {
 		origin.ChildTier = seam.PermissionTier(tier)
 	}
+	// The handler re-checks what it really opens against the same boundary:
+	// a search walks into links and a list pattern can name its own folder.
+	if bounded, isBounded := r.policy.(ReadBoundaryPolicy); isBounded {
+		if boundary := bounded.ReadBoundary(ctx, origin, family, action); boundary != nil {
+			ctx = WithReadBoundary(ctx, boundary)
+		}
+	}
 	admission, matchesTier := matchingTierAdmission(ctx, call.ID, family, action)
 	boundApproval := admission.boundApproval
 	if !matchesTier {
-		decision := r.policy.Decide(ctx, origin, family, action, resource)
+		decisionCtx := context.WithValue(ctx, tierReadBoundaryKey{}, ReadBoundaryFrom(ctx))
+		decision := r.policy.Decide(decisionCtx, origin, family, action, resource)
 		if !decision.Allow {
 			resolved := origin.PermissionTier
 			if !resolved.Tier.Valid() {

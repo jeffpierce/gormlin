@@ -7,8 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+type tierReadBoundaryKey struct{}
 
 const CodeToolTierDenied = "ERR-TOOL-TIER-DENIED"
 
@@ -29,6 +32,21 @@ type TierPolicy struct {
 	// MCPToolRead reports a remote tool whose reviewed descriptor row says read
 	// (contracts/catalog/mcp-remote-reviewed.v1.json); such a call is a read.
 	MCPToolRead func(server, tool string) bool
+	// SecurityRules returns the operator's live permission rules. At the
+	// Project tier a rule with a path scope that does not deny a read adds that
+	// folder to where the agent may read (toolperm.AddedFolders).
+	SecurityRules func() []seam.PermissionRule
+	// DataRoot is Gormlin's configured data root, never read at the Project
+	// tier. The platform default data root is refused as well.
+	DataRoot string
+	// CodexHome and ClaudeCredentialsPath are the configured model sign-ins;
+	// their owners add the default places, all refused at the Project tier.
+	CodexHome             string
+	ClaudeCredentialsPath string
+	// EnrolledCredentialFiles lists the file locators of every enabled source
+	// the credential authority holds, without reading them; each is refused
+	// at the Project tier. nil: no authority is wired.
+	EnrolledCredentialFiles func() ([]string, error)
 }
 
 func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action string, resource Resource) Decision {
@@ -65,11 +83,43 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 	if holderOK {
 		decision = tierDecision(resolved.Tier, origin, family, action, class, resource)
 	}
+	var readAttrs []any
+	if decision.Allow {
+		if target, ok := projectReadTarget(resolved.Tier, family, class, resource); ok {
+			boundary, _ := ctx.Value(tierReadBoundaryKey{}).(*ReadBoundary)
+			if boundary == nil {
+				boundary = p.projectReadBoundary(ctx, origin, family)
+			}
+			verdict := boundary.Check(target)
+			readAttrs = verdict.Attrs()
+			if !verdict.Allowed {
+				decision = Decision{Reason: verdict.RefusalReason()}
+				// Keep the decisional cause and path class without copying the target into the receipt.
+				resource.Primary, resource.Secondary = "", ""
+			}
+		}
+	}
 	if !decision.Allow {
 		decision.Code = CodeToolTierDenied
 	}
-	logToolTierDecision(ctx, origin, resolved, family, action, class, resource, decision)
+	logToolTierDecision(ctx, origin, resolved, family, action, class, resource, decision, readAttrs...)
 	return decision
+}
+
+// projectReadTarget names the local path a Project-tier call reads, if any:
+// an fs read action's path or folder, or a browser page opened from a file:
+// URL. Plan and Full are untouched.
+func projectReadTarget(tier seam.PermissionTier, family string, class ActionClassName, resource Resource) (string, bool) {
+	if tier != seam.PermissionTierProject {
+		return "", false
+	}
+	if family == "fs" && class == ActionRead && resource.Kind == "path" {
+		return resource.Primary, true
+	}
+	if family == "browser" && resource.Kind == "url" {
+		return FileURLPath(resource.Primary)
+	}
+	return "", false
 }
 
 // missingTierReason names the execution-context field a tool call lacked.
@@ -184,28 +234,10 @@ func resolveResourcePath(raw string, roots []string) (string, error) {
 	return resolveWithExistingAncestor(raw)
 }
 
+// resolveWithExistingAncestor resolves raw the one way every path decision
+// shares (pathid): links and Windows junctions followed, a missing tail kept.
 func resolveWithExistingAncestor(raw string) (string, error) {
-	absolute, err := filepath.Abs(filepath.Clean(raw))
-	if err != nil {
-		return "", err
-	}
-	missing := []string{}
-	probe := absolute
-	for {
-		resolved, resolveErr := filepath.EvalSymlinks(probe)
-		if resolveErr == nil {
-			for i := len(missing) - 1; i >= 0; i-- {
-				resolved = filepath.Join(resolved, missing[i])
-			}
-			return filepath.Clean(resolved), nil
-		}
-		parent := filepath.Dir(probe)
-		if parent == probe {
-			return "", resolveErr
-		}
-		missing = append(missing, filepath.Base(probe))
-		probe = parent
-	}
+	return pathid.ResolveLenient(raw)
 }
 
 func withinAnyRoot(path string, roots []string) bool {

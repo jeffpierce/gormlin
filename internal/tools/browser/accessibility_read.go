@@ -51,6 +51,9 @@ func (f *Family) readAccessibilityTree(ctx context.Context, params map[string]an
 		if err != nil {
 			return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "cursor", err)
 		}
+		if err := f.refuseFileDocument(ctx, action, "snapshot", page.Meta.URL); err != nil {
+			return tools.ToolResult{}, err
+		}
 		logPageServed(ctx, action, owner, page, false, started)
 		return f.pageResult(ctx, pagePayload(action, "", "nodes", page, false))
 	}
@@ -65,6 +68,9 @@ func (f *Family) readAccessibilityTree(ctx context.Context, params map[string]an
 		owner, tree, err = reader.ExtractAccessibility(ctx)
 		if err != nil {
 			return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "extract", err)
+		}
+		if err := f.refuseFileDocument(ctx, action, "walked_document", tree.URL); err != nil {
+			return tools.ToolResult{}, err
 		}
 		items, err := encodeItems(tree.Nodes)
 		if err != nil {

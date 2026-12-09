@@ -2,6 +2,7 @@ package fs
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,11 +35,14 @@ type ignoreRule struct {
 type ignoreState struct {
 	root  string
 	rules map[string][]ignoreRule
+	// open opens a .gitignore; at the Project tier it is the read boundary's
+	// confirmed open, so a .gitignore that is a link out is not read.
+	open func(path string) (*os.File, error)
 }
 
-func newIgnoreState(root string) *ignoreState {
+func newIgnoreState(root string, file bool) *ignoreState {
 	root, _ = filepath.Abs(root)
-	if info, err := os.Stat(root); err == nil && !info.IsDir() {
+	if file {
 		root = filepath.Dir(root)
 	}
 	return &ignoreState{root: filepath.Clean(root), rules: make(map[string][]ignoreRule)}
@@ -48,7 +52,17 @@ func (s *ignoreState) load(dir string) {
 	if _, ok := s.rules[dir]; ok {
 		return
 	}
-	data, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	open := s.open
+	if open == nil {
+		open = os.Open
+	}
+	file, err := open(filepath.Join(dir, ".gitignore"))
+	if err != nil {
+		s.rules[dir] = nil
+		return
+	}
+	data, err := io.ReadAll(file)
+	_ = file.Close()
 	if err != nil {
 		s.rules[dir] = nil
 		return
