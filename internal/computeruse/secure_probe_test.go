@@ -7,21 +7,29 @@ import (
 	"testing"
 )
 
-// While a secure tab exists, a Gormlin window is refused with the secure cause
-// and its foreground title is withheld; without one the older cause stands.
-func TestOwnWindowRefusalFollowsSecureProbe(t *testing.T) {
+// Without a secure tab Gormlin's own windows are read and listed like any
+// other window. While one is open, a read of a Gormlin window is refused with
+// the secure cause, its foreground title is withheld and the listing drops it.
+func TestOwnWindowsFollowSecureProbe(t *testing.T) {
 	s := &Service{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	if got := s.ownWindowRefusal("inspect", "w1").Cause; got != "target_window_is_gormlin" {
-		t.Fatalf("no secure tab: cause %q", got)
+	own := Window{ID: "w1", ProcessID: uint32(os.Getpid()), Title: "ZZPSEUDO7731"}
+
+	read := Response{OK: true, Window: &own, ForegroundWindow: &own, Windows: []Window{own}}
+	if s.hideOwnWindows(Request{Action: "inspect"}, &read) || !read.OK || read.Window == nil ||
+		read.ForegroundWindow == nil || len(read.Windows) != 1 {
+		t.Fatalf("no secure tab: own window refused or hidden: %+v", read)
 	}
+
 	s.SetSecureProbe(func() bool { return true })
-	if got := s.ownWindowRefusal("inspect", "w1").Cause; got != "secure_tab_capture_refused" {
-		t.Fatalf("secure tab: cause %q", got)
+	listing := Response{OK: true, ForegroundWindow: &own, Windows: []Window{own}}
+	if s.hideOwnWindows(Request{Action: "windows"}, &listing) {
+		t.Fatal("secure tab: a listing was replaced by a refusal")
 	}
-	own := &Window{ProcessID: uint32(os.Getpid()), Title: "ZZPSEUDO7731"}
-	response := Response{OK: true, ForegroundWindow: own}
-	s.hideOwnWindows(Request{Action: "windows"}, &response)
-	if response.ForegroundWindow != nil {
-		t.Fatal("own foreground window title still returned")
+	if listing.ForegroundWindow != nil || len(listing.Windows) != 0 {
+		t.Fatalf("secure tab: own window still listed: %+v", listing)
+	}
+	single := Response{OK: true, Window: &own}
+	if !s.hideOwnWindows(Request{Action: "inspect"}, &single) || single.Cause != "secure_tab_capture_refused" {
+		t.Fatalf("secure tab: cause %q", single.Cause)
 	}
 }

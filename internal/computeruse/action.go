@@ -35,10 +35,12 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 		return refused("unknown_action"), nil
 	}
 	read := req.Action == "windows" || req.Action == "inspect" || req.Action == "screenshot" || req.Action == "window_rect"
+	secure := false
 	if !read {
 		if response, refuse := s.promptRefusal(req); refuse {
 			return response, nil
 		}
+		secure = s.secureOpen()
 	}
 	s.mu.Lock()
 	if s.state.Status != "active" {
@@ -54,7 +56,7 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 			s.mu.Unlock()
 			return refused("fresh_window_observation_required"), nil
 		}
-		if ownProcessWindow(obs.Window) {
+		if secure && ownProcessWindow(obs.Window) {
 			s.mu.Unlock()
 			return s.ownWindowRefusal(req.Action, obs.Window.ID), nil
 		}

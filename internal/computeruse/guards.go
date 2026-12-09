@@ -51,20 +51,22 @@ func (s *Service) SetSecureProbe(probe func() bool) {
 	s.secure = probe
 }
 
-// ownWindowRefusal is the refusal for an action that reached a Gormlin window.
-// Its cause names the secure tab when one exists, and then writes the receipt.
-func (s *Service) ownWindowRefusal(action, windowID string) Response {
+// secureOpen reports whether a secure browser tab is open. The probe is taken
+// under s.mu and called without it.
+func (s *Service) secureOpen() bool {
 	s.mu.Lock()
 	probe := s.secure
 	s.mu.Unlock()
-	if probe != nil && probe() {
-		s.log.Info("browser.secure.refused", "module", "computeruse", "receipt", true, "feature", "computer_use",
-			"cause", "secure_tab_capture_refused", "action", action, "window_id", windowID)
-		return Response{Cause: "secure_tab_capture_refused", Message: "computer_use can't act on Gormlin's windows while a secure tab is open"}
-	}
-	s.log.Info("computer use refused", "module", "computeruse", "receipt", true, "action", action,
-		"cause", "target_window_is_gormlin", "window_id", windowID)
-	return Response{Cause: "target_window_is_gormlin", Message: "computer_use does not target Gormlin's own windows"}
+	return probe != nil && probe()
+}
+
+// ownWindowRefusal refuses an action that reached a Gormlin window while a
+// secure tab is open, and writes the receipt. Without a secure tab Gormlin's
+// windows are observed and driven like any other window.
+func (s *Service) ownWindowRefusal(action, windowID string) Response {
+	s.log.Info("browser.secure.refused", "module", "computeruse", "receipt", true, "feature", "computer_use",
+		"cause", "secure_tab_capture_refused", "action", action, "window_id", windowID)
+	return Response{Cause: "secure_tab_capture_refused", Message: "computer_use can't act on Gormlin's windows while a secure tab is open"}
 }
 
 // holderError refuses an owner who is not a configured holder. A missing
@@ -112,19 +114,21 @@ func ownProcessWindow(w *Window) bool {
 	return w != nil && w.ProcessID == uint32(os.Getpid())
 }
 
-// hideOwnWindows drops Gormlin's own windows from a windows listing and
-// refuses a single-window read of one. It reports whether the response was
-// replaced by a refusal.
+// hideOwnWindows, while a secure tab is open, refuses a single-window read of
+// a Gormlin window, withholds a Gormlin foreground window (its title may carry
+// the secure page's) and drops Gormlin's windows from a windows listing.
+// Without a secure tab it changes nothing. It reports whether the response
+// was replaced by a refusal.
 func (s *Service) hideOwnWindows(req Request, response *Response) bool {
+	if !s.secureOpen() {
+		return false
+	}
 	if ownProcessWindow(response.Window) {
 		*response = s.ownWindowRefusal(req.Action, response.Window.ID)
 		return true
 	}
-	s.mu.Lock()
-	secure := s.secure
-	s.mu.Unlock()
-	if secure != nil && secure() && ownProcessWindow(response.ForegroundWindow) {
-		response.ForegroundWindow = nil // a Gormlin window title may carry the secure page's
+	if ownProcessWindow(response.ForegroundWindow) {
+		response.ForegroundWindow = nil
 	}
 	kept := response.Windows[:0:0]
 	for i := range response.Windows {
