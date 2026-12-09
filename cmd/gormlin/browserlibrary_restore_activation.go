@@ -147,7 +147,7 @@ func (b *browserWiring) restoreTabActivation(ctx context.Context, s *browserTabR
 			if b.stageRect != stage || b.stageVisible != visible || b.stageZoom != zoom || !sameBrowserOcclusions(b.stageOcclusions, holes) {
 				return errRestoreGeometrySuperseded
 			}
-			return nil
+			return b.secureHiddenLocked(0, a.target)
 		}
 		b.presentationMu.Lock()
 		if err := geometryGuard(); err != nil {

@@ -96,6 +96,9 @@ type Deps struct {
 	Log           *slog.Logger
 	// StageRect consumes gormlin.stage.rect.v1 (route_stagerect.go).
 	StageRect StageRectHandler
+	// SecureTextRendered consumes gormlin.browser.secure_text.v1
+	// (route_securetext.go). Nil leaves the window out of screen capture.
+	SecureTextRendered SecureTextHandler
 	// WindowControl consumes gormlin.window.control.v1
 	// (route_windowcontrol.go). Nil is a valid, unwired state.
 	WindowControl WindowControlHandler

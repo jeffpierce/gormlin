@@ -2,6 +2,7 @@
 #include "shim_internal.h"
 #include "shim_views_private.h"
 #include "shim_home.h"
+#include "shim_secure_capture.h"
 extern void goCefLifecycleQuit(unsigned long long epoch);
 static uint64_t native_attempt;
 
@@ -10,25 +11,48 @@ int shim_lifecycle_close(uint64_t key,uint64_t attempt,int cleanup) {
  if(!e || e->retired)return 0;
  if(!e->created || !e->browser)return -1;
  if(!attempt)attempt=(UINT64_C(1)<<63)|++native_attempt;
- if(e->closing){e->join_attempt=attempt;return 1;}
- if(e->declined && e->close_attempt==attempt)return -2;
+ int forced=cleanup==SHIM_LIFECYCLE_CLOSE_SIGN_OUT;
+ if(e->closing){
+  /* A close already asked is not asked twice: a sign-out's forced retirement
+   * answers its pending leave prompt Leave (shim_jsdialog_leave_profile) and
+   * CEF finishes it. */
+  if(forced)e->forced_close=1;
+  /* A close that must not ask (a page hidden for lost capture protection, a
+   * window never shown) supersedes an ordinary close still waiting on the
+   * page's Leave/Stay: force it now, once. */
+  int must_force=cleanup==SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST ||
+                 (cleanup==SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN && !e->presented);
+  if(must_force && !e->forced && e->browser){
+   cef_browser_host_t* host_now=e->browser->get_host(e->browser);
+   if(host_now){e->forced=1;host_now->close_browser(host_now,1);host_now->base.release(&host_now->base);}
+  }
+  e->join_attempt=attempt;return 1;
+ }
+ if(!forced && e->declined && e->close_attempt==attempt)return -2;
  if(e->is_shell && !shim_lifecycle_shell_permitted)return -3;
  cef_browser_t* browser=e->browser;browser->base.add_ref(&browser->base);
  cef_browser_host_t* host=browser->get_host(browser);
  if(!host){browser->base.release(&browser->base);return -4;}
- e->close_attempt=attempt;e->join_attempt=attempt;e->closing=1;e->declined=0;
+ e->close_attempt=attempt;e->join_attempt=attempt;e->closing=1;e->declined=0;if(forced)e->forced_close=1;
  int rc=1;
  if(e->is_shell){
   if(g_window)g_window->close(g_window);else host->close_browser(host,0);
- }else if(e->handle>0 && shim_kind_is_page(e->kind) && !cleanup){
+ }else if(e->handle>0 && shim_kind_is_page(e->kind) && cleanup!=1){
+  /* Forced too: the page's own close path tears its window down, and its
+   * leave prompt never reaches the person (shim_profile_forces_leave). */
   rc=shim_close_ask(e->handle);
  }else{
   /* Creation failure is not proof that an ordinary native window was never
    * visible. Only explicitly windowless internal families bypass beforeunload. */
-  int force=e->kind==SHIM_CONTEXT_FETCH || e->kind==SHIM_CONTEXT_AGENT;
+  int force=forced || e->kind==SHIM_CONTEXT_FETCH || e->kind==SHIM_CONTEXT_AGENT;
+  /* A window that was never shown has no page the operator saw, so nothing
+   * to ask about leaving: SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN skips beforeunload. */
+  if(cleanup==SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN && !e->presented)force=1;
+  if(cleanup==SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST)force=1;
+  e->forced=force;
   host->close_browser(host,force);
  }
- if(rc<=0 && !e->retired && !e->declined)e->closing=0;
+ if(rc<=0 && !e->retired && !e->declined){e->closing=0;e->forced=0;}
  host->base.release(&host->base);browser->base.release(&browser->base);
  return rc>0?1:-4;
 }
@@ -44,6 +68,9 @@ int shim_lifecycle_shell_can_close(void) {
  if(host)host->base.release(&host->base);return ready;
 }
 void shim_lifecycle_poll_windows(void) {
+#if defined(_WIN32) || defined(__linux__)
+ shim_devtools_poll();
+#endif
 #if defined(_WIN32)
  extern void shim_popup_frame_retry_destroy_pending(void);
  extern void shim_page_close_retry_destroy_pending(void);
@@ -79,6 +106,9 @@ int shim_shutdown_checked(uint64_t epoch,uint64_t attempt) {
  if(!shim_lifecycle_shutdown_enter(epoch,attempt))return 0;
  if(!shim_home_unregister_checked())return -5;
  shim_contexts_stop();
+#if defined(_WIN32) || defined(__linux__)
+ shim_devtools_stop();
+#endif
 #if defined(_WIN32)
  extern void shim_browser_watch_flush(void);
  shim_browser_watch_flush(); // closed browsers' last references go before cef_shutdown
@@ -94,6 +124,7 @@ int shim_shutdown_checked(uint64_t epoch,uint64_t attempt) {
   p_cef_shutdown();
  }
 #if defined(_WIN32)
+ shim_secure_transients_stop();
  extern void shim_content_close_sink_release(void);
  shim_content_close_sink_release();
 #endif

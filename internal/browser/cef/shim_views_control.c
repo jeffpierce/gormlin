@@ -8,6 +8,7 @@
 #endif
 #if defined(_WIN32)
 #include "shim_content_close_windows.h"
+#include "shim_secure_capture.h"
 #endif
 #if defined(__APPLE__)
 #include "shim_presentation_mac.h"
@@ -96,8 +97,15 @@ int shim_views_window_action(int action) {
   if (g_window == NULL || g_window->is_closed(g_window)) return 0;
   switch (action) {
     case 1: g_window->minimize(g_window); return 1;
+#if defined(_WIN32)
+    /* Before the window comes back: Secure content is shown only while the
+     * window reads back as excluded from capture. */
+    case 2: shim_secure_capture_recheck(); g_window->maximize(g_window); return 1;
+    case 3: shim_secure_capture_recheck(); g_window->restore(g_window); return 1;
+#else
     case 2: g_window->maximize(g_window); return 1;
     case 3: g_window->restore(g_window); return 1;
+#endif
     case 4: g_window->close(g_window); return 1;
     default: return 0;
   }
@@ -134,6 +142,11 @@ void CEF_CALLBACK shim_views_window_activation_changed(
     shim_window_return_deactivated();
     goto done;
   }
+#endif
+#if defined(_WIN32)
+  /* The operator brought the window back (taskbar, Alt+Tab, restore): check
+   * the exclusion again before Secure content stays on screen. */
+  shim_secure_capture_recheck();
 #endif
   if (!active || g_shell_handle <= 0 ||
       !shim_views_is_handle(g_shell_handle)) goto done;

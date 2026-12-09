@@ -81,7 +81,7 @@ func goCefJSDialogReset(handle C.int, dialogID C.ulonglong, cause C.int) {
 		slog.Warn("cef.jsdialog.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "dialog_id", uint64(dialogID))
 		return
 	}
-	why := map[int]string{1: "reset", 2: "closed", 3: "browser_closed", 4: "quit_declined"}[int(cause)]
+	why := map[int]string{1: "reset", 2: "closed", 3: "browser_closed", 4: "quit_declined", 5: "sign_out_leave"}[int(cause)]
 	h.forgetJSDialog(uint64(dialogID))
 	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventJSDialogReset,
 		JSDialog: JSDialogRequest{DialogID: uint64(dialogID), ResetCause: why}})

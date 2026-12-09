@@ -23,6 +23,8 @@ func secureCookiesMemoryOnly(cause string) string {
 		why = "the sealed cookie jar could not be read, so it is left unchanged"
 	case causeSealedJarNotRestored:
 		why = "the saved cookies were not completely restored, so the sealed jar is left unchanged"
+	case causeSealedJarSignOutPending:
+		why = "sign-out could not confirm the sealed jar was removed, so it is not read"
 	}
 	return "Secure tab cookies are kept in memory only and end when the last secure tab closes: " + why + "."
 }
@@ -30,6 +32,8 @@ func secureCookiesMemoryOnly(cause string) string {
 type secureJarStore interface {
 	Load(now time.Time) ([]cef.SecureCookie, error)
 	Save(cookies []cef.SecureCookie, now time.Time) error
+	// Clear removes the jar from disk for a sign-out; the store may not be used after it.
+	Clear() error
 }
 
 // Only the retained initialization owner calls this, without a mutex held.
@@ -37,6 +41,12 @@ type secureJarStore interface {
 func (b *browserWiring) loadSealedCookies(ctx context.Context, profile *cef.ProfileLease) {
 	s := &b.secure
 	generation := profile.Generation()
+	if !b.retrySignOutJarClear() {
+		// A sign-out could not confirm the jar's removal; its receipt said so. Nothing is read from it.
+		b.setSecureCookiesFor(generation, "memory_only", causeSealedJarSignOutPending)
+		b.log.Info("browser.secure.cookies_memory_only", "module", "browser", "receipt", true, "generation", generation.String(), "cause", causeSealedJarSignOutPending)
+		return
+	}
 	s.mu.Lock()
 	opened, root := s.jarOpened, s.dataRoot
 	s.jarOpened = true
@@ -45,7 +55,7 @@ func (b *browserWiring) loadSealedCookies(ctx context.Context, profile *cef.Prof
 		jar, err := openSealedJar(root)
 		s.mu.Lock()
 		if err != nil {
-			s.jarCause = causeSealedJarUnavailable
+			s.jarCause = sealedJarOpenCause(err)
 		} else {
 			s.jar = jar
 		}

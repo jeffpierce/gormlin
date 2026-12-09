@@ -4,6 +4,7 @@ import type { BrowserJSDialog as JSDialog, BrowserTab } from './browserClient';
 import { watchDialogKeys } from './browserJSDialogReceipt';
 import { useLastInputZone, type InputZone } from './browserInputZone';
 import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
+import { SECURE_TEXT_ATTRIBUTE } from './browserSecureText';
 import './BrowserJSDialog.css';
 
 export interface BrowserJSDialogProps {
@@ -18,8 +19,14 @@ export interface BrowserJSDialogProps {
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled)';
 
+/** What a secure page's dialog says until its protection from screen capture is proven: nothing the page wrote. */
+export const PROTECTION_PENDING_TEXT = "This secure page's message is shown once the page is protected from screen capture.";
+
 /** What the page's own dialog is called to the operator, and the labels of its two answers. */
 function wording(dialog: JSDialog): { readonly title: string; readonly ok: string; readonly cancel: string | null } {
+  if (dialog.protection_pending === true) {
+    return { title: 'A secure page is waiting for an answer', ok: 'OK', cancel: dialog.kind === 'alert' ? null : 'Cancel' };
+  }
   const host = dialog.origin === '' ? 'This page' : dialog.origin.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
   if (dialog.kind === 'beforeunload') {
     return { title: dialog.reload ? 'Reload this page?' : 'Leave this page?', ok: dialog.reload ? 'Reload' : 'Leave', cancel: 'Stay' };
@@ -52,7 +59,7 @@ export function BrowserJSDialog({ dialogs, tabs, activeTabId, lockedReason, clos
     : elsewhere.length === 0 ? '' : `${titleOf(elsewhere[0]!.tab_id)} is waiting on a page dialog. Switch to that tab to answer it.`;
   return <>
     <span className="gormlin-visually-hidden" role="status" aria-live="polite">{announcement}</span>
-    {mine !== undefined && <DialogBox key={mine.id} dialog={mine} lockedReason={lockedReason} zone={zone} onUnfocused={setUnfocusedId} onAction={onAction} />}
+    {mine !== undefined && <DialogBox key={`${mine.id}:${mine.protection_pending === true ? 'pending' : 'shown'}`} dialog={mine} lockedReason={lockedReason} zone={zone} onUnfocused={setUnfocusedId} onAction={onAction} />}
   </>;
 }
 
@@ -68,7 +75,9 @@ function DialogBox({ dialog, lockedReason, zone, onUnfocused, onAction }: {
   const [sent, setSent] = useState(false);
   const titleId = useId(), bodyId = useId();
   const words = wording(dialog);
-  const locked = lockedReason !== '' || sent;
+  // Not answerable until the operator can read what is being asked.
+  const pending = dialog.protection_pending === true;
+  const locked = lockedReason !== '' || sent || pending;
   useEffect(() => {
     const lastInput = zone.current;
     const take = lastInput !== 'shell' || !document.hasFocus();
@@ -105,15 +114,15 @@ function DialogBox({ dialog, lockedReason, zone, onUnfocused, onAction }: {
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   };
-  const message = dialog.kind === 'beforeunload' ? beforeUnloadText(dialog) : dialog.message;
+  const message = pending ? PROTECTION_PENDING_TEXT : dialog.kind === 'beforeunload' ? beforeUnloadText(dialog) : dialog.message;
   return <div ref={ref} className="browser-js-dialog" role="alertdialog" aria-labelledby={titleId} aria-describedby={bodyId}
     onFocusCapture={() => { ownsFocus.current = true; }}
     onBlurCapture={(event) => { if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) ownsFocus.current = false; }}
-    data-kind={dialog.kind} data-browser-overlay="js-dialog" data-browser-overlay-rect="js-dialog" onKeyDown={onKeyDown}>
+    data-kind={dialog.kind} {...(dialog.secure === true && !pending ? { [SECURE_TEXT_ATTRIBUTE]: '' } : {})} data-browser-overlay="js-dialog" data-browser-overlay-rect="js-dialog" onKeyDown={onKeyDown}>
     <h2 id={titleId} className="browser-js-dialog__title">{words.title}</h2>
     <p id={bodyId} className="browser-js-dialog__message">{message}</p>
     {dialog.truncated && <p className="browser-js-dialog__note">The page sent more text than is shown.</p>}
-    {dialog.kind === 'prompt' && <input ref={inputRef} className="browser-js-dialog__input" type="text" aria-label="Your answer" value={text} disabled={locked} onChange={(event) => setText(event.target.value)} />}
+    {dialog.kind === 'prompt' && !pending && <input ref={inputRef} className="browser-js-dialog__input" type="text" aria-label="Your answer" value={text} disabled={locked} onChange={(event) => setText(event.target.value)} />}
     {lockedReason !== '' && <p className="browser-js-dialog__note">{lockedReason}</p>}
     <div className="browser-js-dialog__actions">
       {words.cancel !== null && <button type="button" disabled={locked} onClick={() => answer(false)}>{words.cancel}</button>}
