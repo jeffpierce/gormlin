@@ -35,8 +35,13 @@ func submit(ctx context.Context, cfg Config, call tools.ToolCall, p params, acto
 			return out, errors.New("Jobs system task must choose either route_model or model_binding_id")
 		}
 		selected := task.RouteModel
-		if selected == nil && task.BindingID == "" && accepted.SelectedRouteModel != nil {
-			selected = &accepted.SelectedRouteModel.RouteModelIntent
+		if selected == nil && task.BindingID == "" {
+			// The run default, else this conversation's own model.
+			if p.RouteModel != nil {
+				selected = p.RouteModel
+			} else if accepted.SelectedRouteModel != nil {
+				selected = &accepted.SelectedRouteModel.RouteModelIntent
+			}
 		}
 		if selected != nil && selected.IsPool() {
 			// A pool is resolved to one member when the task is admitted.
