@@ -77,15 +77,17 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 	defer stop()
 	// The SDK request is cancelled only after a stopped call has handed the
 	// server the person's cancel for any question it was still asking.
-	sendCtx, cancelSend := context.WithCancel(context.WithoutCancel(callCtx))
-	defer cancelSend()
+	// It carries the call's cause, so a round can tell the session's end
+	// (errSessionEnded) from the person's stop (authenticationError).
+	sendCtx, cancelSend := context.WithCancelCause(context.WithoutCancel(callCtx))
+	defer cancelSend(nil)
 	unit.Set("call_id", uuid.NewString())
 	execution := tools.ExecutionContextFrom(ctx)
 	// The call is tracked before it is sent: a request the server makes of
 	// Gormlin while serving it belongs to this call's conversation.
 	tracked := s.requests.calls.begin(callCtx, execution)
 	defer s.requests.calls.end(tracked)
-	stopSend := context.AfterFunc(callCtx, func() { s.requests.settle(tracked); cancelSend() })
+	stopSend := context.AfterFunc(callCtx, func() { s.requests.settle(tracked); cancelSend(context.Cause(callCtx)) })
 	defer stopSend()
 	s.requests.announceForCall(tracked)
 	stopStage := unit.Stage("send")
