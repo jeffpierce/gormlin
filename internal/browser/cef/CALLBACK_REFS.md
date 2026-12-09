@@ -24,6 +24,8 @@ non-self argument (`is_same`, `cef_browser_view_get_for_browser`,
 - `STORED`: kept past the call (ownership moves into a table); the later
   release is named.
 - `OUT`: a by-ref out value the callee sets; CEF adopts it.
+- `SELF`: the callback receiver; the task runner retains its reference until
+  execution, so the callback does not release it.
 
 **Reach.** Page, shell, popup and devtools browsers are created with a client
 wrapped by `shim_lifecycle_client()` (`shim_contexts.c`, `shim_views_browser.c`,
@@ -36,9 +38,9 @@ jsdialog, permission, context-menu and command callbacks are called by CEF
 directly. Browsers Chrome creates itself use the extension default client
 (`shim_extension_window.c`), which is not proxied.
 
-**Counts** (225 rows, 139 callbacks; `shim_focus_trace_window_key_fallback`
-has three platform variants in one row): OWNED 120, OWNED (fixed) 78 (7 of them
-darwin/linux only, not compiled on Windows), BORROWED 17, STORED 4, OUT 6.
+**Counts** (229 rows, 141 callbacks; `shim_focus_trace_window_key_fallback`
+has three platform variants in one row): OWNED 122, OWNED (fixed) 78 (7 of them
+darwin/linux only, not compiled on Windows), BORROWED 17, STORED 4, OUT 7, SELF 1.
 
 **Live signal.** `shim_browser_watch.c` (Windows) holds each closed tab's slot
 reference until `has_one_ref` says nothing else holds the browser, then frees
@@ -273,3 +275,7 @@ Not covered: the Objective-C callbacks in `*.m` (macOS) are outside this table.
 | shim_webmcp_render.c:75 `shim_webmcp_on_browser_destroyed` | `browser` | direct (struct handed straight to CEF; no proxy), renderer process | OWNED | released here (before this change) | cpptoc render_process_handler_cpptoc.cc:84 wraps `browser` |
 | shim_zoom_command.c:42 `on_zoom_command` | `browser` | direct (handler of the shared client; the proxy getter returns it unchanged, shim_lifecycle_client.c:225-232) | OWNED (fixed) | released here (added, gormlin_bugs:591) (after zoom_command, every exit) | cpptoc command_handler_cpptoc.cc:45 wraps `browser` |
 | shim_zoom_command.c:53 `keep_menu_item` | `browser` | direct (handler of the shared client; the proxy getter returns it unchanged, shim_lifecycle_client.c:225-232) (also is_chrome_app_menu_item_enabled) | OWNED (fixed) | released here (added, gormlin_bugs:591) | cpptoc command_handler_cpptoc.cc:71 (visible) and :97 (enabled) wrap `browser` |
+| shim_page_canvas_bridge.c:71 `page_canvas_deadline` | `self` | direct task callback on the browser UI thread | SELF | retained by the task runner until execute; no per-call ref to release | cpptoc task_cpptoc.cc:21-30 calls Execute |
+| shim_page_canvas_render.c:30 `report_scheme` | `object` | direct (struct handed straight to CEF; no proxy), renderer process | OWNED | released here (every exit) | cpptoc v8_handler_cpptoc.cc:81 wraps `object` |
+| shim_page_canvas_render.c:30 `report_scheme` | `values[]` | direct (struct handed straight to CEF; no proxy), renderer process | OWNED | released here (every element, every exit) | cpptoc v8_handler_cpptoc.cc:66 wraps `arguments` |
+| shim_page_canvas_render.c:30 `report_scheme` | `result` | direct (struct handed straight to CEF; no proxy), renderer process | OUT | new undefined value set; CEF adopts it | cpptoc v8_handler_cpptoc.cc:71-73 wraps `retval` |
