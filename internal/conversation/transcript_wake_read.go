@@ -39,6 +39,10 @@ func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, s
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	wake, _, indexErr := f.readIndexedHistoricalWake(ctx, conversationID, sourceRef, notBefore)
+	if !deliveryIndexUnwired(indexErr) {
+		return wake, indexErr
+	}
 	unlock := f.lockConv(conversationID, "wake_by_source")
 	defer unlock()
 	if f.openState(conversationID) == nil {
@@ -74,7 +78,7 @@ func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, s
 	unlock()
 	// A source ref identifies one committed user message. The reverse reader
 	// finds its exact result/body pair without materializing unrelated history.
-	wake, err := f.historicalWake(ctx, conversationID, sourceRef, notBefore)
+	wake, _, err := f.legacyHistoricalWakeStats(ctx, conversationID, sourceRef, notBefore)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -86,6 +90,10 @@ func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, s
 func (f *TranscriptFiles) committedInboxItem(ctx context.Context, conversationID string, itemID seam.OpaqueID) (seam.InboxItem, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return seam.InboxItem{}, false, err
+	}
+	indexed, _, indexErr := readDeliveryIndex(ctx, f, conversationID, "committed_inbox_item", transcriptIndexStrict, indexedCommittedInboxItem(itemID, false))
+	if !deliveryIndexUnwired(indexErr) {
+		return indexed.item, indexed.found, indexErr
 	}
 	defer f.lockConv(conversationID, "committed_inbox_item")()
 	state, _, _, err := f.state(conversationID)
@@ -123,6 +131,10 @@ func (f *TranscriptFiles) committedInboxItem(ctx context.Context, conversationID
 func (f *TranscriptFiles) committedInboxMessageID(ctx context.Context, conversationID string, itemID seam.OpaqueID) (seam.OpaqueID, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return "", false, err
+	}
+	indexed, _, indexErr := readDeliveryIndex(ctx, f, conversationID, "committed_inbox_message", transcriptIndexStrict, indexedCommittedInboxItem(itemID, true))
+	if !deliveryIndexUnwired(indexErr) {
+		return indexed.message, indexed.found, indexErr
 	}
 	defer f.lockConv(conversationID, "committed_inbox_message")()
 	state, _, _, err := f.state(conversationID)
@@ -170,4 +182,57 @@ func (s *Store) HoldsInboxSource(ctx context.Context, parent seam.OpaqueID, sour
 		}
 	}
 	return false, nil
+}
+
+type indexedInboxMessage struct {
+	item    seam.InboxItem
+	message seam.OpaqueID
+	found   bool
+}
+
+func indexedCommittedInboxItem(itemID seam.OpaqueID, userOnly bool) func(*deliveryIndexRead) (indexedInboxMessage, error) {
+	return func(r *deliveryIndexRead) (indexedInboxMessage, error) {
+		var out indexedInboxMessage
+		root, err := readInboxPage[inboxIndexRoot](r, "")
+		if err != nil {
+			return out, err
+		}
+		if err := inboxRefusal(root.Committed); err != nil {
+			return out, err
+		}
+		meta, err := readInboxPage[inboxIndexItem](r, inboxIndexKey("item", itemID))
+		if err != nil {
+			return out, err
+		}
+		r.receipt.SelectedEntries = len(meta.Refs)
+		for _, ref := range meta.Refs {
+			if ref.Kind != "message" {
+				continue
+			}
+			pub, err := readInboxPage[inboxIndexPublication](r, inboxIndexKey("publication", seam.OpaqueID(ref.Entry)))
+			if err != nil {
+				return out, err
+			}
+			if pub.Entry == "" {
+				continue
+			}
+			line, err := r.line(ref.Entry, ref.Ordinal)
+			if err != nil {
+				return out, err
+			}
+			if line.Kind != "message" || line.Message == nil {
+				return out, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+			}
+			if userOnly && line.Role != "user" {
+				continue
+			}
+			for _, item := range line.Message.InboxItems {
+				if item.ItemID == itemID {
+					return indexedInboxMessage{item: item, message: seam.OpaqueID(line.Message.MessageID), found: true}, nil
+				}
+			}
+			return out, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+		}
+		return out, nil
+	}
 }

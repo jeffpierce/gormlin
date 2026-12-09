@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -231,7 +232,22 @@ func (f *TranscriptFiles) stateParsed(conversationID string) (*transcriptFileSta
 	f.logParsed(conversationID, bytes, state, time.Since(parseStarted), cacheOutcome)
 	f.putOpen(conversationID, state, bytes)
 	if !f.quiet && !reread {
-		noteDiscordDeliveredLines(conversationID, state)
+		// Legacy readers still share the same once-per-host recovery ceiling.
+		cut := transcriptIndexBinding{Identity: transcriptIndexIdentity{ConversationID: conversationID, TranscriptID: transcriptID},
+			LastOrdinal: len(state.ordered), PrefixBytes: bytes}
+		if cut.LastOrdinal > 0 {
+			cut.LastEntryID = state.ordered[cut.LastOrdinal-1].EntryID
+		}
+		ids := make(map[seam.OpaqueID]bool, len(state.loadedInboxIdentities))
+		for id := range state.loadedInboxIdentities {
+			ids[id] = true
+		}
+		var refused transcriptIndexFoldRefusal
+		if state.loadedInboxIdentityError != nil {
+			refused.Cause = transcriptIndexEvidenceUnreadable
+		}
+		f.installRetainedInboxCut(context.Background(), conversationID, &retainedInboxCut{snapshot: cut, ids: ids, refusal: refused})
+		f.queueIndexedDiscordReplay(conversationID, cut)
 	}
 	return state, path, transcriptID, true, nil
 }

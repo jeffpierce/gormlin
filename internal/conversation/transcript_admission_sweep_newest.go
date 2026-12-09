@@ -12,6 +12,9 @@ import (
 // the first matching admission is the newest one and earlier lines cannot
 // change the answer.
 func (f *TranscriptFiles) readOpenAdmissionsNewest(ctx context.Context, id string, open []string) (map[string]AdmissionLine, transcriptScanStats, error) {
+	if transcriptEvidenceIndexReady && len(open) > 0 {
+		return indexedOpenAdmissions(ctx, f, id, open)
+	}
 	wanted := make(map[string]bool, len(open))
 	for _, operation := range open {
 		wanted[operation] = true
@@ -29,12 +32,7 @@ func (f *TranscriptFiles) readOpenAdmissionsNewest(ctx context.Context, id strin
 	stats, err := f.scanTranscriptNewest(ctx, id, transcript, "interrupted_turn", time.Time{}, func(line transcriptFileLine, newestFirst bool) bool {
 		if line.Kind == "admission" && wanted[line.OperationID] {
 			if !newestFirst || admissions[line.OperationID].EntryID == "" {
-				admission := AdmissionLine{EntryID: line.EntryID, OperationID: line.OperationID,
-					Generation: line.ConversationGeneration, Accepted: append([]byte(nil), line.Accepted...), At: line.At}
-				if line.Origin != nil {
-					admission.Origin = *line.Origin
-				}
-				admissions[line.OperationID] = admission
+				admissions[line.OperationID] = admissionEvidence(line)
 			}
 		}
 		return !newestFirst || len(admissions) < len(wanted)
@@ -70,7 +68,7 @@ func (f *TranscriptFiles) settleConversationAdmissionsNewest(ctx context.Context
 	if err != nil {
 		return 0, stats, err
 	}
-	if f.openState(id) == nil {
+	if !transcriptEvidenceIndexReady && f.openState(id) == nil {
 		path, _, pathErr := f.path(id)
 		bytes := int64(0)
 		if pathErr == nil {
@@ -93,4 +91,52 @@ func (f *TranscriptFiles) settleConversationAdmissionsNewest(ctx context.Context
 		settled++
 	}
 	return settled, stats, nil
+}
+
+func indexedOpenAdmissions(ctx context.Context, reader transcriptIndexReader, id string, open []string) (map[string]AdmissionLine, transcriptScanStats, error) {
+	admissions := make(map[string]AdmissionLine, len(open))
+	stats := transcriptScanStats{direction: "indexed"}
+	err := readTranscriptEvidence(ctx, reader, id, "interrupted_turn", transcriptIndexTolerant, func(read *transcriptEvidenceRead) error {
+		stats.tornTailIgnored = read.pin.Metadata().Tail.Cause == transcriptIndexTailIncomplete
+		defer func() {
+			stats.bytes = read.receipt.TranscriptBytesRead
+			stats.lines = read.receipt.LinesDecoded
+		}()
+		for _, operation := range open {
+			if _, exists := admissions[operation]; exists {
+				continue
+			}
+			query := transcriptIndexQuery{Posting: transcriptIndexByOperation, Key: operation, NewestFirst: true}
+			if err := read.iterate(ctx, query, func(loc transcriptIndexLocator) (bool, error) {
+				if loc.Kind != "admission" {
+					return true, nil
+				}
+				line, err := read.line(ctx, loc)
+				if err == nil {
+					admissions[operation] = admissionEvidence(line)
+				}
+				return false, err
+			}); err != nil {
+				return err
+			}
+			if _, found := admissions[operation]; !found {
+				return fmt.Errorf("transcript summary lists an open operation with no retained admission")
+			}
+		}
+		stats.stop = "found"
+		return nil
+	})
+	if err != nil {
+		return nil, stats, fmt.Errorf("read interrupted admissions for %q: %w", id, err)
+	}
+	return admissions, stats, nil
+}
+
+func admissionEvidence(line transcriptFileLine) AdmissionLine {
+	admission := AdmissionLine{EntryID: line.EntryID, OperationID: line.OperationID,
+		Generation: line.ConversationGeneration, Accepted: append([]byte(nil), line.Accepted...), At: line.At}
+	if line.Origin != nil {
+		admission.Origin = *line.Origin
+	}
+	return admission
 }

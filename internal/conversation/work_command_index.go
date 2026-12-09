@@ -2,9 +2,9 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -36,12 +36,13 @@ type workCommandIndex struct {
 	once  sync.Once
 	ready chan struct{}
 
-	mu        sync.Mutex
-	names     map[indexKey][]string // command or operation id -> conversations whose lines name it
-	unread    map[string]string     // conversation -> why its lines could not be indexed
-	building  bool
-	forgotten map[string]bool // deleted while the build ran; the build does not add them back
-	unusable  error           // the build could not list a home; lookups read every transcript
+	mu          sync.Mutex
+	names       map[indexKey][]string // command or operation id -> conversations whose lines name it
+	transcripts []string              // retained names; postings are queried per key
+	unread      map[string]string     // conversation -> why its lines could not be indexed
+	building    bool
+	forgotten   map[string]bool // deleted while the build ran; the build does not add them back
+	unusable    error           // the build could not list a home
 }
 
 // indexKey is a work command id (admission or decision) or, with operation
@@ -88,7 +89,7 @@ type workCommandLookup struct {
 
 // lookup waits for the build (started here if nothing started it) and
 // returns the transcripts that can hold key.
-func (x *workCommandIndex) lookup(ctx context.Context, key indexKey) (workCommandLookup, error) {
+func (x *workCommandIndex) lookup(ctx context.Context, files *TranscriptFiles, key indexKey) (workCommandLookup, error) {
 	x.start()
 	select {
 	case <-x.ready:
@@ -96,10 +97,27 @@ func (x *workCommandIndex) lookup(ctx context.Context, key indexKey) (workComman
 		return workCommandLookup{}, ctx.Err()
 	}
 	x.mu.Lock()
-	defer x.mu.Unlock()
 	out := workCommandLookup{conversations: append([]string(nil), x.names[key]...), unusable: x.unusable}
-	for conversation := range x.unread {
-		out.unread = append(out.unread, conversation)
+	transcripts := append([]string(nil), x.transcripts...)
+	x.mu.Unlock()
+	if out.unusable == nil {
+		for _, conversation := range out.conversations {
+			if !slices.Contains(transcripts, conversation) {
+				transcripts = append(transcripts, conversation)
+			}
+		}
+		out.conversations = nil
+		for _, conversation := range transcripts {
+			found, readErr := workTranscriptHasPosting(ctx, files, conversation, key)
+			if readErr != nil {
+				return workCommandLookup{}, readErr
+			}
+			if found {
+				x.add(key, conversation, false)
+				out.conversations = append(out.conversations, conversation)
+			}
+		}
+		return out, nil
 	}
 	return out, nil
 }
@@ -186,26 +204,4 @@ func noteWorkCommandLine(f *TranscriptFiles, conversation string, line transcrip
 	}
 	x.add(indexKey{id: command}, conversation, false)
 	return command
-}
-
-// admissionCommandID is the command_id of an admission line's accepted payload, the field readRetainedWorkCommand compares.
-func admissionCommandID(accepted json.RawMessage) (seam.OpaqueID, error) {
-	var value struct {
-		CommandID seam.OpaqueID `json:"command_id"`
-	}
-	err := json.Unmarshal(accepted, &value)
-	return value.CommandID, err
-}
-
-// decisionCommandID is decision.command.command_id of a work decision fact, the field readWorkDecisionFact compares.
-func decisionCommandID(value json.RawMessage) (seam.OpaqueID, error) {
-	var decision struct {
-		Decision struct {
-			Command struct {
-				CommandID seam.OpaqueID `json:"command_id"`
-			} `json:"command"`
-		} `json:"decision"`
-	}
-	err := json.Unmarshal(value, &decision)
-	return decision.Decision.Command.CommandID, err
 }

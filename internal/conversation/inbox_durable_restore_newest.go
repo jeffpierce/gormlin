@@ -19,6 +19,10 @@ func (f *TranscriptFiles) readInboxRestoreNewest(ctx context.Context, id string,
 	if err := ctx.Err(); err != nil {
 		return nil, transcriptScanStats{}, err
 	}
+	indexed, stats, indexErr := readDeliveryIndex(ctx, f, id, "inbox_unclaimed_boot", transcriptIndexTolerant, indexedInboxRestore(id, archived))
+	if !deliveryIndexUnwired(indexErr) {
+		return indexed.items, stats, errors.Join(indexErr, indexed.uncertain)
+	}
 	if sum.InboxUnread != "" {
 		return nil, transcriptScanStats{}, errors.New(sum.InboxUnread)
 	}
@@ -85,7 +89,7 @@ func (f *TranscriptFiles) readInboxRestoreNewest(ctx context.Context, id string,
 	}
 	// Boot recovery must tolerate a crash-torn final line so earlier queued
 	// items remain visible before a later append repairs the tail.
-	stats, err := f.scanTranscriptNewest(ctx, id, transcript, "inbox_unclaimed", time.Time{}, func(line transcriptFileLine, newestFirst bool) bool {
+	stats, err = f.scanTranscriptNewest(ctx, id, transcript, "inbox_unclaimed", time.Time{}, func(line transcriptFileLine, newestFirst bool) bool {
 		if line.Kind == factKinds && line.Fact == factInboxClaim {
 			var fact inboxClaimFact
 			if decodeErr := json.Unmarshal(line.Value, &fact); decodeErr != nil {

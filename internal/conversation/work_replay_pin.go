@@ -117,7 +117,7 @@ func transcriptIdentity(path string) (os.FileInfo, bool, error) {
 // error, never a skipped file.
 func retainedTranscriptName(entry os.DirEntry, dir string) (seam.OpaqueID, bool, error) {
 	name := entry.Name()
-	if !strings.HasPrefix(name, "gen-") {
+	if !strings.HasPrefix(name, "gen-") || entry.Type().IsRegular() && isTranscriptSidecarFile(name) {
 		return "", false, nil
 	}
 	if plainName := strings.TrimSuffix(name, gzSuffix); plainName != name && strings.HasSuffix(plainName, ".jsonl") {

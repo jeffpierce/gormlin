@@ -2,70 +2,56 @@ package conversation
 
 import (
 	"context"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A bulk reader (a Jobs run's transcript evidence, read once per finished run
-// and then kept in the object store) reads a conversation once and never
-// again. It reads through the parse cache when the cache holds the
-// conversation; otherwise it parses the file for this read only and the
-// parsed state is garbage as soon as the read returns. The run evidence
-// export used to read through the cache and left every transcript it read in
-// it (gormlin_bugs:275).
-
-// onceView is the transcript files a one-time read of conversationID should
-// read: f itself when its cache holds the conversation, else a private view
-// holding only a fresh parse of it. The parse runs under the conversation's
-// lock, so it never sees half of an append.
-func (f *TranscriptFiles) onceView(ctx context.Context, conversationID, site string) (*TranscriptFiles, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	path, transcriptID, err := f.path(conversationID)
-	if err != nil {
-		return nil, err
-	}
-	unlock := f.lockConv(conversationID, site)
-	defer unlock()
-	if f.openState(conversationID) != nil {
-		noteTranscriptRead(site, readAvoided, "parse_cache", 0, 0)
-		return f, nil
-	}
-	started := time.Now()
-	state, err := loadTranscriptFile(path, conversationID, transcriptID)
-	if err != nil {
-		return nil, err
-	}
-	f.logParsed(conversationID, transcriptFileBytes(path), state, time.Since(started), parseNotKept)
-	return f.viewOf(conversationID, state), nil
-}
-
-// viewOf is a read-only view of f's folder that holds one parsed state and
-// nothing else. It registers no Discord routes and is dropped with its state.
-func (f *TranscriptFiles) viewOf(conversationID string, state *transcriptFileState) *TranscriptFiles {
-	return &TranscriptFiles{root: f.root, placementRoot: f.placementRoot, quiet: true,
-		open: map[string]*transcriptFileState{conversationID: state}}
-}
-
-// loadTranscriptOnce is loadTranscript for a one-time reader.
-func (s *Store) loadTranscriptOnce(ctx context.Context, conversationID seam.OpaqueID, site string) (seam.Transcript, error) {
+// The compatibility API explicitly requests a materialized transcript.
+// Read its committed pairs from a single qualified cut, outside the locks.
+func (s *Store) loadTranscriptOnce(ctx context.Context, conversationID seam.OpaqueID, site string) (out seam.Transcript, err error) {
 	files := s.transcriptFiles
 	if files == nil {
 		opened, _, err := transcriptFilesForAuthority(ctx, s.homes)
 		if err != nil {
-			return seam.Transcript{}, err
+			return out, err
 		}
 		files = opened
 	}
-	view, err := files.onceView(ctx, string(conversationID), site)
+	return loadIndexedTranscriptOnce(ctx, files, conversationID, site)
+}
+
+func loadIndexedTranscriptOnce(ctx context.Context, files *TranscriptFiles, conversationID seam.OpaqueID, site string) (out seam.Transcript, err error) {
+	read, finish, err := openHistoryIndex(ctx, files, string(conversationID), site, "export", transcriptIndexStrict)
+	defer func() { finish(&err, historyCursor{}) }()
+	if err != nil {
+		return out, err
+	}
+	coord, err := read.coordinate(conversationID)
+	if err != nil {
+		return out, err
+	}
+	out.Conversation = seam.Conversation{ConversationID: conversationID, StandingAgentID: coord.StandingAgentID, HeadID: coord.HeadID, Generation: coord.Generation}
+	out.Entries = make([]seam.TranscriptEntry, 0, read.root.Pairs)
+	for i := 0; i < read.root.Pairs; i++ {
+		group, err := read.pair(ctx, i)
+		if err != nil {
+			return out, err
+		}
+		entry, err := read.transcriptEntry(ctx, group)
+		if err != nil {
+			return out, err
+		}
+		out.Entries = append(out.Entries, entry)
+		// Each group and pair page is used in forward order. Keep the
+		// current pages only across this intentional full export.
+		if i > 0 && i%historyIndexPageSize == 0 {
+			clear(read.pages)
+			clear(read.pairPages)
+		}
+	}
+	out.Continuation, err = readContinuation(ctx, files, string(conversationID), string(coord.HeadID), int64(coord.Generation))
 	if err != nil {
 		return seam.Transcript{}, err
 	}
-	t, err := loadTranscript(ctx, string(conversationID), view)
-	if err != nil {
-		return seam.Transcript{}, err
-	}
-	return transcriptToSeam(t)
+	return out, nil
 }
