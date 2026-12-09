@@ -1,15 +1,12 @@
 #ifndef CEF_SHIM_EXT_UNINSTALL_H
 #define CEF_SHIM_EXT_UNINSTALL_H
 
-#include <stddef.h>
-
 enum {
   SHIM_EXT_UNINSTALL_ANCHOR_FAILED = 1,
   SHIM_EXT_UNINSTALL_OWNER_NOT_VISIBLE = 2,
 };
 
 typedef struct {
-  void* registration;
   int anchor_failure;
   unsigned long long child;
   int x, y;
@@ -19,7 +16,9 @@ typedef struct {
 } shim_ext_uninstall_t;
 
 const char* shim_ext_uninstall_begin(int handle, unsigned long long owner,
-    int message_id, const void* request, size_t request_size, shim_ext_uninstall_t* state);
+    shim_ext_uninstall_t* state);
+int shim_ext_uninstall_dialog_shown(unsigned long long owner);
+int shim_ext_uninstall_owner_visible(unsigned long long owner);
 void shim_ext_uninstall_end(int handle, shim_ext_uninstall_t* state);
 
 #endif
