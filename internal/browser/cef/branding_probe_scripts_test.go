@@ -5,8 +5,25 @@ package cef
 const brandingProbeMetadata = `
 async function readBranding() {
   const data = navigator.userAgentData;
+  const proto = Object.getPrototypeOf(navigator);
+  const uaDescriptor = Object.getOwnPropertyDescriptor(proto, 'userAgent');
+  const dataDescriptor = Object.getOwnPropertyDescriptor(proto, 'userAgentData');
+  const native = fn => typeof fn === 'function' &&
+    Function.prototype.toString.call(fn).includes('[native code]');
+  const shape = {ownUA: Object.hasOwn(navigator, 'userAgent'),
+    ownUAData: Object.hasOwn(navigator, 'userAgentData'),
+    uaGetter: native(uaDescriptor?.get), dataGetter: native(dataDescriptor?.get),
+    stableData: data === navigator.userAgentData,
+    dataOwnKeys: Object.getOwnPropertyNames(data),
+    highEntropyNative: native(data?.getHighEntropyValues),
+    toJSONNative: native(data?.toJSON)};
+  let json, toJSON, serializationError, jsonMatches = false;
+  try { toJSON = data.toJSON(); json = JSON.stringify(data);
+    jsonMatches = json === JSON.stringify(toJSON); }
+  catch (error) { serializationError = String(error); }
   return {ua: navigator.userAgent, brands: data?.brands, mobile: data?.mobile,
-    platform: data?.platform, entropy: await data?.getHighEntropyValues([
+    platform: data?.platform, shape, json, toJSON, jsonMatches, serializationError,
+    entropy: await data?.getHighEntropyValues([
       'architecture', 'bitness', 'formFactors', 'fullVersionList', 'model',
       'platformVersion', 'uaFullVersion', 'wow64'
     ])};

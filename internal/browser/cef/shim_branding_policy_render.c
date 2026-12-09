@@ -18,6 +18,42 @@ typedef struct {
 
 static branding_page_t g_branding_pages[BRANDING_PAGE_SLOTS];
 
+void shim_branding_policy_report(cef_browser_t* browser, cef_frame_t* frame,
+                                const char* cause) {
+  cef_process_message_t* message = NULL;
+  cef_list_value_t* list;
+  unsigned short wide[128];
+  int i = 0, id = browser != NULL && browser->get_identifier != NULL
+                       ? browser->get_identifier(browser) : -1;
+  if (cause == NULL) cause = "renderer_policy_failure";
+  if (browser == NULL || frame == NULL || frame->send_process_message == NULL)
+    goto failed;
+  while (cause[i] != 0 && i < 127) {
+    wide[i] = (unsigned short)(unsigned char)cause[i];
+    i++;
+  }
+  message = shim_read_message("gormlin.brand.policy.failure.v1", 1);
+  if (message == NULL) goto failed;
+  if (message->get_argument_list == NULL) goto failed;
+  list = message->get_argument_list(message);
+  if (list == NULL || !shim_read_set_text(list, 0, wide, i)) {
+    if (list != NULL) list->base.release(&list->base);
+    message->base.release(&message->base);
+    message = NULL;
+    goto failed;
+  }
+  list->base.release(&list->base);
+  frame->send_process_message(frame, PID_BROWSER, message);
+  message = NULL;
+  return;
+failed:
+  if (message != NULL) message->base.release(&message->base);
+  fprintf(stderr,
+      "Gormlin UA branding renderer outcome=failed browser_id=%d cause=%s\n",
+      id, cause);
+  return;
+}
+
 static int branding_suffix_valid(const char* value) {
   size_t i;
   if (value == NULL || strncmp(value, " Gormlin/", 9) != 0 ||
@@ -47,6 +83,37 @@ static int branding_page_store(int browser_id, int enabled,
   g_branding_pages[free_slot].enabled = enabled;
   if (enabled) strcpy(g_branding_pages[free_slot].suffix, suffix);
   return 1;
+}
+
+int shim_branding_page_from_extra_info(cef_browser_t* browser,
+                                       cef_dictionary_value_t* extra_info) {
+  cef_string_t enabled_key, suffix_key;
+  cef_string_userfree_t suffix = NULL;
+  char value[BRANDING_SUFFIX_CAP] = {0};
+  int enabled, id, ok = 0;
+  if (browser == NULL || extra_info == NULL ||
+      browser->get_identifier == NULL) return 0;
+  shim_set_str(&enabled_key, SHIM_UTF16_LITERAL("gormlin_brand_enabled"), 21);
+  shim_set_str(&suffix_key, SHIM_UTF16_LITERAL("gormlin_brand_suffix"), 20);
+  if (extra_info->get_type(extra_info, &enabled_key) != VTYPE_INT) return 0;
+  enabled = extra_info->get_int(extra_info, &enabled_key);
+  if (enabled != 0 && enabled != 1) return 0;
+  if (extra_info->get_type(extra_info, &suffix_key) != VTYPE_STRING) return 0;
+  suffix = extra_info->get_string(extra_info, &suffix_key);
+  if (suffix == NULL || suffix->length >= sizeof(value)) goto done;
+  for (size_t i = 0; i < suffix->length; i++) {
+    if (suffix->str[i] > 0x7f) goto done;
+    value[i] = (char)suffix->str[i];
+  }
+  value[suffix->length] = 0;
+  if (enabled && !branding_suffix_valid(value)) goto done;
+  id = browser->get_identifier(browser);
+  ok = branding_page_store(id, enabled, value);
+  if (ok) shim_branding_context_policy_updated(id);
+done:
+  if (suffix != NULL && p_cef_string_userfree_utf16_free != NULL)
+    p_cef_string_userfree_utf16_free((void*)suffix);
+  return ok;
 }
 
 int shim_branding_page_config(cef_browser_t* browser, int* enabled,
@@ -95,14 +162,17 @@ int shim_branding_render_message(cef_browser_t* browser, cef_frame_t* frame,
     suffix[length] = 0;
     if (!branding_suffix_valid(suffix)) goto invalid;
   }
-  if (!branding_page_store(id, enabled, suffix))
-    fprintf(stderr, "Gormlin UA branding renderer outcome=failed browser_id=%d cause=renderer_policy_registry_full\n", id);
+  if (!branding_page_store(id, enabled, suffix)) {
+    shim_branding_policy_report(browser, frame, "renderer_policy_registry_full");
+    goto done;
+  }
+  shim_branding_context_policy_updated(id);
   goto done;
 invalid:
   enabled = 0;
   suffix[0] = 0;
   if (id > 0) branding_page_store(id, 0, suffix);
-  fprintf(stderr, "Gormlin UA branding renderer outcome=failed browser_id=%d cause=renderer_policy_message_invalid\n", id);
+  shim_branding_policy_report(browser, frame, "renderer_policy_message_invalid");
 done:
   free(wide);
   if (list != NULL) list->base.release(&list->base);
@@ -114,4 +184,5 @@ void shim_branding_render_retire(int browser_id) {
   for (i = 0; i < BRANDING_PAGE_SLOTS; i++)
     if (g_branding_pages[i].browser_id == browser_id)
       memset(&g_branding_pages[i], 0, sizeof(g_branding_pages[i]));
+  shim_branding_context_retire(browser_id);
 }

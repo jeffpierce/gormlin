@@ -1,39 +1,18 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_branding.h"
+#include <stdio.h>
 #include <string.h>
 
 extern int goCefBrandBuildVersion(char* dest, int capacity);
 
-static const char worker_template[] =
-    "(()=>{const s=' Gormlin/{BUILD}',n=self.navigator,u=n.userAgent,d=n.userAgentData;"
-    "if(!u||!d)return false;const m=(d.brands.find(x=>x.brand==='Chromium')||{}).version;"
-    "if(!m)return false;const add=(a,v)=>!Array.isArray(a)||a.some(x=>x.brand==='Gormlin Chromium')?a:[...a,{brand:'Gormlin Chromium',version:v}];"
-    "const native=d.getHighEntropyValues.bind(d),w=new Proxy(d,{get(t,k){"
-    "if(k==='brands')return add(t.brands,m);if(k==='getHighEntropyValues')return async h=>{"
-    "const q=Array.from(h||[]),v=await native([...new Set([...q,'uaFullVersion'])]),r={...v,brands:add(v.brands||t.brands,m)};"
-    "if(q.includes('fullVersionList')){const f=v.uaFullVersion||(v.fullVersionList.find(x=>x.brand==='Chromium')||{}).version;"
-    "if(f)r.fullVersionList=add(v.fullVersionList,f)}if(!q.includes('uaFullVersion'))delete r.uaFullVersion;return r};"
-    "return Reflect.get(t,k,t)}});Object.defineProperty(n,'userAgentData',{configurable:true,get:()=>w});"
-    "Object.defineProperty(n,'userAgent',{configurable:true,get:()=>u.endsWith(s)?u:u+s});return true})()";
-
 int shim_branding_worker_build_script(char* out, size_t capacity) {
-  char build[128];
-  const char* mark = strstr(worker_template, "{BUILD}");
-  size_t before, after, i;
-  if (!goCefBrandBuildVersion(build, sizeof(build)) || mark == NULL) return 0;
-  for (i = 0; build[i]; i++)
-    if (!((build[i] >= 'a' && build[i] <= 'z') ||
-          (build[i] >= 'A' && build[i] <= 'Z') ||
-          (build[i] >= '0' && build[i] <= '9') || build[i] == '.' ||
-          build[i] == '-' || build[i] == '_' || build[i] == '+')) return 0;
-  before = (size_t)(mark - worker_template);
-  after = strlen(mark + 7);
-  if (before + i + after + 1 > capacity) return 0;
-  memcpy(out, worker_template, before);
-  memcpy(out + before, build, i);
-  memcpy(out + before + i, mark + 7, after + 1);
-  return 1;
+  char build[128], suffix[160];
+  if (!goCefBrandBuildVersion(build, sizeof(build))) return 0;
+  int n = snprintf(suffix, sizeof(suffix), " Gormlin/%s", build);
+  return n > 0 && n < (int)sizeof(suffix) &&
+         shim_branding_build_script(suffix, out, capacity);
 }
 
 static size_t skip_trivia(const unsigned char* s, size_t n, size_t p,

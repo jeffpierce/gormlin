@@ -11,38 +11,6 @@
 #include <stdio.h>
 #include <string.h>
 
-static int branding_build_script(const char* suffix, char* out,
-                                 size_t capacity) {
-  static const char code[] =
-      "(()=>{const s='{SUFFIX}',n=navigator,u=n.userAgent,d=n.userAgentData;"
-      "if(!u||!d)return false;const m=(d.brands.find(x=>x.brand==='Chromium')||{}).version;"
-      "if(!m)return false;const add=(a,v)=>!Array.isArray(a)||a.some(x=>x.brand==='Gormlin Chromium')?a:[...a,{brand:'Gormlin Chromium',version:v}];"
-      "const native=d.getHighEntropyValues.bind(d),w=new Proxy(d,{get(t,k){"
-      "if(k==='brands')return add(t.brands,m);if(k==='getHighEntropyValues')return async h=>{"
-      "const q=Array.from(h||[]),v=await native([...new Set([...q,'uaFullVersion'])]),r={...v,brands:add(v.brands||t.brands,m)};"
-      "if(q.includes('fullVersionList')){const f=v.uaFullVersion||(v.fullVersionList.find(x=>x.brand==='Chromium')||{}).version;"
-      "if(f)r.fullVersionList=add(v.fullVersionList,f)}if(!q.includes('uaFullVersion'))delete r.uaFullVersion;return r};"
-      "return Reflect.get(t,k,t)}});Object.defineProperty(n,'userAgentData',{configurable:true,get:()=>w});"
-      "Object.defineProperty(n,'userAgent',{configurable:true,get:()=>u.endsWith(s)?u:u+s});return true})()";
-  const char* mark = strstr(code, "{SUFFIX}");
-  size_t before, suffix_len, after;
-  if (mark == NULL || suffix == NULL || strncmp(suffix, " Gormlin/", 9) != 0)
-    return 0;
-  for (size_t i = 9; suffix[i] != 0; i++)
-    if (!((suffix[i] >= 'a' && suffix[i] <= 'z') ||
-          (suffix[i] >= 'A' && suffix[i] <= 'Z') ||
-          (suffix[i] >= '0' && suffix[i] <= '9') || suffix[i] == '.' ||
-          suffix[i] == '-' || suffix[i] == '_' || suffix[i] == '+')) return 0;
-  before = (size_t)(mark - code);
-  suffix_len = strlen(suffix);
-  after = strlen(mark + 8);
-  if (before + suffix_len + after + 1 > capacity) return 0;
-  memcpy(out, code, before);
-  memcpy(out + before, suffix, suffix_len);
-  memcpy(out + before + suffix_len, mark + 8, after + 1);
-  return 1;
-}
-
 static void branding_outcome(cef_browser_t* browser, cef_frame_t* frame,
                              const char* cause) {
   cef_process_message_t* message =
@@ -86,10 +54,15 @@ void shim_branding_render_created(cef_browser_t* browser, cef_frame_t* frame,
   if (browser == NULL || frame == NULL || context == NULL)
     cause = "renderer_context_unavailable";
   else if (shim_webmcp_browser_kind(browser) != WEBMCP_KIND_PAGE) return;
-  else if (!shim_branding_page_config(browser, &enabled, suffix))
-    cause = "renderer_frame_policy_missing";
+  else if (!shim_branding_page_config(browser, &enabled, suffix)) {
+    if (!shim_branding_context_pending(browser, frame, context)) {
+      shim_branding_policy_report(browser, frame,
+                                 "renderer_policy_context_queue_full");
+    }
+    return;
+  }
   else if (!enabled) return;
-  else if (!branding_build_script(suffix, code, sizeof(code)))
+  else if (!shim_branding_build_script(suffix, code, sizeof(code)))
     cause = "branding_script_unavailable";
   if (cause != NULL) goto report;
   if (context->enter == NULL || !context->enter(context)) {

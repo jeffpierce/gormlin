@@ -9,8 +9,7 @@ extern int goCefBrandFullOverride(void);
 extern void goCefBrandOutcome(int browser_id, int capture_only,
                               const char* cause);
 
-void CEF_CALLBACK shim_branding_frame_attached(cef_frame_handler_t* self,
-    cef_browser_t* browser, cef_frame_t* frame, int reattached) {
+void shim_branding_frame_policy(cef_browser_t* browser, cef_frame_t* frame) {
   const char* suffix = strstr(shim_branding_user_agent, " Gormlin/");
   unsigned short wide[128];
   cef_process_message_t* message = NULL;
@@ -22,8 +21,6 @@ void CEF_CALLBACK shim_branding_frame_attached(cef_frame_handler_t* self,
   int enabled = !goCefBrandFullOverride() && suffix != NULL;
   int length = enabled ? (int)strlen(suffix) : 0;
   int i;
-  (void)self;
-  (void)reattached;
   if (slot == NULL || !shim_kind_is_page(slot->context_kind)) goto done;
   if (frame == NULL || frame->send_process_message == NULL) {
     goCefBrandOutcome(id, 0, "renderer_frame_policy_unavailable");
@@ -52,6 +49,13 @@ void CEF_CALLBACK shim_branding_frame_attached(cef_frame_handler_t* self,
 done:
   if (list != NULL) list->base.release(&list->base);
   if (message != NULL) message->base.release(&message->base);
+}
+
+void CEF_CALLBACK shim_branding_frame_attached(cef_frame_handler_t* self,
+    cef_browser_t* browser, cef_frame_t* frame, int reattached) {
+  (void)self;
+  (void)reattached;
+  shim_branding_frame_policy(browser, frame);
   if (frame != NULL) frame->base.release(&frame->base);
   if (browser != NULL) browser->base.release(&browser->base);
 }

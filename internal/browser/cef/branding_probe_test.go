@@ -186,18 +186,6 @@ self.addEventListener('message', event => event.waitUntil(
 		t.Fatalf("show content browser: %v", err)
 	}
 
-	type jsObservation struct {
-		UA             string          `json:"ua"`
-		Brands         json.RawMessage `json:"brands"`
-		Marker         string          `json:"marker"`
-		ImportedUA     string          `json:"importedUA"`
-		ImportedBrands json.RawMessage `json:"importedBrands"`
-		Entropy        struct {
-			FullVersionList []brandVersion `json:"fullVersionList"`
-			Architecture    string
-			PlatformVersion string
-		}
-	}
 	js := map[string]jsObservation{}
 	requests := map[string]http.Header{}
 	for len(js) < 11 || len(requests) < 12 {
@@ -205,11 +193,17 @@ self.addEventListener('message', event => event.waitUntil(
 		case <-ctx.Done():
 			t.Fatalf("incomplete probe: page/worker observations=%d requests=%d", len(js), len(requests))
 		case incoming := <-headers:
-			t.Logf("%s UA=%q CH=%q CH-full=%q", incoming.path, incoming.data.Get("User-Agent"),
-				incoming.data.Get("Sec-CH-UA"), incoming.data.Get("Sec-CH-UA-Full-Version-List"))
+			t.Logf("%s UA=%q CH=%q CH-full=%q integrity=%q sec-fetch-integrity=%q", incoming.path,
+				incoming.data.Get("User-Agent"), incoming.data.Get("Sec-CH-UA"),
+				incoming.data.Get("Sec-CH-UA-Full-Version-List"), incoming.data.Get("Integrity"),
+				incoming.data.Get("Sec-Fetch-Integrity"))
 			requests[incoming.path] = incoming.data
 		case ev := <-host.Events():
-			if ev.Kind != EventConsole || ev.Handle != handle || !strings.HasPrefix(ev.Console.Message, "BRAND ") {
+			if ev.Kind != EventConsole || ev.Handle != handle {
+				continue
+			}
+			if !strings.HasPrefix(ev.Console.Message, "BRAND ") {
+				t.Logf("console %s", ev.Console.Message)
 				continue
 			}
 			source, raw, _ := strings.Cut(strings.TrimPrefix(ev.Console.Message, "BRAND "), " ")
@@ -227,65 +221,5 @@ self.addEventListener('message', event => event.waitUntil(
 			js[source] = value
 		}
 	}
-	suffix := " Gormlin/" + brandingBuildVersion
-	if mode == "stock" {
-		if strings.Contains(js["page"].UA, " Gormlin/") ||
-			len(js["page"].Entropy.FullVersionList) == 0 ||
-			requests["/headers"].Get("Sec-CH-UA-Full-Version-List") == "" {
-			t.Errorf("stock page branded: %q", js["page"].UA)
-		}
-		return
-	}
-	if !strings.HasSuffix(js["page"].UA, suffix) || !strings.HasSuffix(requests["/"].Get("User-Agent"), suffix) {
-		t.Errorf("missing trailing %q from page or first request", suffix)
-	}
-	if mode == "full" {
-		if !strings.Contains(requests["/"].Get("Sec-CH-UA"), "Chromium") ||
-			requests["/headers"].Get("Sec-CH-UA-Full-Version-List") != "" ||
-			len(js["page"].Entropy.FullVersionList) != 0 ||
-			js["page"].Entropy.Architecture != "" || js["page"].Entropy.PlatformVersion != "" {
-			t.Error("full settings override did not retain low-entropy hints and strip high-entropy hints as observed")
-		}
-		return
-	}
-	const branded = "Gormlin Chromium"
-	if !strings.Contains(requests["/"].Get("Sec-CH-UA"), branded) ||
-		!strings.Contains(requests["/headers"].Get("Sec-CH-UA-Full-Version-List"), branded) ||
-		!strings.Contains(string(js["page"].Brands), branded) ||
-		len(js["page"].Entropy.FullVersionList) < 3 || js["page"].Entropy.Architecture == "" ||
-		js["page"].Entropy.PlatformVersion == "" {
-		t.Error("page override missing Gormlin brand or native high-entropy client hints")
-	}
-	if !strings.Contains(string(js["frame"].Brands), branded) ||
-		!strings.HasSuffix(js["frame"].UA, suffix) {
-		t.Error("iframe did not inherit the page override")
-	}
-	if !strings.Contains(string(js["cross-frame"].Brands), branded) ||
-		!strings.HasSuffix(js["cross-frame"].UA, suffix) ||
-		!strings.Contains(requests["/cross-frame"].Get("Sec-CH-UA"), branded) ||
-		!strings.Contains(requests["/cross-headers"].Get("Sec-CH-UA"), branded) {
-		t.Error("cross-origin iframe did not inherit the page override")
-	}
-	if !strings.Contains(string(js["dedicated"].Brands), branded) ||
-		!strings.HasSuffix(js["dedicated"].UA, suffix) ||
-		js["dedicated"].Marker != "worker-end" ||
-		!strings.HasSuffix(js["dedicated"].ImportedUA, suffix) ||
-		!strings.Contains(string(js["dedicated"].ImportedBrands), branded) {
-		t.Error("dedicated worker did not inherit the page override")
-	}
-	for _, name := range []string{"module", "chunked", "integrity"} {
-		if !strings.Contains(string(js[name].Brands), branded) ||
-			!strings.HasSuffix(js[name].UA, suffix) || js[name].Marker == "" {
-			t.Errorf("%s worker did not inherit page branding through the end of its body", name)
-		}
-	}
-	if strings.Contains(string(js["shared"].Brands), branded) ||
-		strings.HasSuffix(js["shared"].UA, suffix) {
-		t.Error("shared worker branding changed from the stock baseline")
-	}
-	if strings.Contains(string(js["service"].Brands), branded) ||
-		strings.HasSuffix(js["service"].UA, suffix) ||
-		len(js["service"].Entropy.FullVersionList) == 0 {
-		t.Error("service worker did not retain stock Chromium metadata")
-	}
+	assertBrandingProbe(t, mode, js, requests)
 }

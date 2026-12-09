@@ -78,6 +78,7 @@ static void CEF_CALLBACK on_frame_created(cef_frame_handler_t* self,
   unsigned short frame_id[NAV_TEXT_CAP];
   int trunc = 0, len, bid, handle;
   (void)self;
+  shim_branding_frame_policy(browser, frame);
   if (!frame_is_main(frame)) goto done;
   bid = browser_id(browser);
   handle = shim_table_find_by_browser_id(bid); /* UI thread only. */

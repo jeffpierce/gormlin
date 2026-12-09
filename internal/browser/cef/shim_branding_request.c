@@ -2,6 +2,8 @@
 
 #include "shim_internal.h"
 #include "shim_branding.h"
+#include "shim_slot_state.h"
+#include "shim_context_kind.h"
 #include "include/cef_version.h"
 #include <stdio.h>
 
@@ -64,6 +66,13 @@ static int header_set(cef_request_t* request, const char* name,
   shim_set_str(&cef_value, wide_value, (int)shim_utf16_length(wide_value));
   request->set_header_by_name(request, &cef_name, &cef_value, 1);
   return 1;
+}
+
+int shim_branding_request_is_page(int browser_id) {
+  int handle = shim_table_find_by_browser_id(browser_id);
+  shim_slot_t* slot = handle != 0 ? shim_slot_get(handle) : NULL;
+  return shim_branding_user_agent[0] && !goCefBrandFullOverride() &&
+      slot != NULL && shim_kind_is_page(slot->context_kind);
 }
 
 static int append_brand(cef_request_t* request, const char* header,

@@ -14,10 +14,13 @@ cef_value_t* (*p_cef_parse_json_buffer)(const void*, size_t,
                                         cef_json_parser_options_t);
 
 char shim_branding_user_agent[512];
-static unsigned short product_units[128];
+int shim_branding_page_enabled;
+static unsigned short full_user_agent_units[512];
 
 void shim_branding_settings(cef_settings_t* settings) {
   char build[256];
+  int full_override = goCefBrandFullOverride();
+  shim_branding_page_enabled = 0;
   if (!goCefBrandBuildVersion(build, sizeof(build))) return;
   /* Chromium's reduced desktop UA freezes the OS and the version triplet.
    * The macOS token is Intel even on Apple Silicon. */
@@ -36,26 +39,16 @@ void shim_branding_settings(cef_settings_t* settings) {
     shim_branding_user_agent[0] = 0;
     return;
   }
-  /* Keep Chromium's native product token. A process-wide user_agent override
-   * strips UA-CH and changes service workers; page branding is applied by the
-   * renderer and request handlers instead. */
-  char product[128];
-  int product_length = snprintf(product, sizeof(product), "Chrome/%d.0.0.0",
-                                CHROME_VERSION_MAJOR);
-  if (product_length <= 0 || product_length >= (int)sizeof(product)) {
-    shim_branding_user_agent[0] = 0;
-    return;
-  }
-  for (int i = 0; i < product_length; i++)
-    product_units[i] = (unsigned short)(unsigned char)product[i];
-  product_units[product_length] = 0;
-  if (goCefBrandFullOverride()) {
-    unsigned short user_agent_units[512];
+  shim_branding_page_enabled = !full_override;
+  /* Leave Chromium's default product metadata intact. The page-specific
+   * request and renderer hooks carry branding without changing workers or
+   * other browser contexts. */
+  if (full_override) {
     for (int i = 0; i < length; i++)
-      user_agent_units[i] = (unsigned short)(unsigned char)shim_branding_user_agent[i];
-    shim_set_str(&settings->user_agent, user_agent_units, length);
-  } else {
-    shim_set_str(&settings->user_agent_product, product_units, product_length);
+      full_user_agent_units[i] =
+          (unsigned short)(unsigned char)shim_branding_user_agent[i];
+    full_user_agent_units[length] = 0;
+    shim_set_str(&settings->user_agent, full_user_agent_units, length);
   }
 }
 
