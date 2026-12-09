@@ -6,6 +6,8 @@ package conversation
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -40,12 +42,46 @@ func (s *Store) LoadTranscript(ctx context.Context, conversationID seam.OpaqueID
 // the ordinary adapter will never consult.
 func (s *Store) LoadOrdinaryDispatchTranscript(ctx context.Context, id seam.OpaqueID, floor int) (seam.Transcript, error) {
 	if s.transcriptFiles != nil {
-		t, err := s.loadIndexedTranscript(ctx, id, floor, "ordinary_dispatch_history", seam.ExecutionModeOrdinary, false)
-		if !committedIndexUnwired(err) {
-			return t, err
+		readID := newDispatchIndexReadID()
+		ctx = withDispatchIndexRead(ctx, dispatchIndexRead{reason: ordinaryDispatchHistory, readID: readID})
+		t, indexErr := s.loadIndexedTranscript(ctx, id, floor, ordinaryDispatchHistory, seam.ExecutionModeOrdinary, false)
+		if indexErr == nil {
+			return t, nil
 		}
+		if errors.Is(indexErr, context.Canceled) || errors.Is(indexErr, context.DeadlineExceeded) {
+			return seam.Transcript{}, indexErr
+		}
+		if !committedIndexUnwired(indexErr) {
+			slog.Default().Warn("conversation dispatch history index fallback", "module", "conversation",
+				"conversation_id", id, "cause", sidecarCause(indexErr), "read_id", readID)
+		}
+		return s.loadOrdinaryDispatchLegacy(ctx, id, floor)
 	}
 	return s.LoadTranscriptAfter(ctx, id, floor)
+}
+
+func (s *Store) loadOrdinaryDispatchLegacy(ctx context.Context, id seam.OpaqueID, floor int) (seam.Transcript, error) {
+	site := "committed_snapshot_after"
+	if floor <= 0 {
+		site = "committed_snapshot"
+	}
+	head, messages, _, err := s.transcriptFiles.legacyCommittedMessagesAfter(ctx, string(id), true, site, int64(floor), 0, "")
+	if err != nil {
+		return seam.Transcript{}, err
+	}
+	legacy, err := transcriptOf(ctx, s.transcriptFiles, string(id), head, messages)
+	if err != nil {
+		return seam.Transcript{}, err
+	}
+	legacy.Continuation, err = readContinuation(ctx, s.transcriptFiles, string(id), head.HeadID, head.Generation)
+	if err != nil {
+		return seam.Transcript{}, err
+	}
+	out, err := transcriptToSeam(legacy)
+	if err == nil {
+		out.HistoryFloor = floor
+	}
+	return out, err
 }
 
 // LoadHistoricalTranscript is LoadTranscript that also reads an archived conversation, for retained exports

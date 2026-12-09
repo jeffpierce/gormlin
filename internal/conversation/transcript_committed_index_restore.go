@@ -3,7 +3,9 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -69,6 +71,11 @@ func restoreCommittedIndexFold(ctx context.Context, pin transcriptIndexPin) (*co
 func readCommittedPage(ctx context.Context, pin transcriptIndexPin, key string, dst any, required bool, report *transcriptIndexReadReport) error {
 	raw, r, err := pin.ReadSectionPage(ctx, transcriptIndexCommittedSection, key)
 	addCommittedReport(report, r)
+	if err != nil && !required && missingSectionPage(err) {
+		// Optional pages (an assistant outcome) are written only when they
+		// carry a value, so an absent key is the normal empty case.
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -79,6 +86,12 @@ func readCommittedPage(ctx context.Context, pin transcriptIndexPin, key string, 
 		return badCommittedPage(key)
 	}
 	return nil
+}
+
+// missingSectionPage is ReadSectionPage's typed answer for a key the sidecar
+// never stored, as opposed to a damaged or unreadable page.
+func missingSectionPage(err error) bool {
+	return sidecarCause(err) == transcriptIndexUnavailable && errors.Is(err, io.EOF)
 }
 
 func badCommittedPage(key string) error {

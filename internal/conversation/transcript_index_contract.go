@@ -20,6 +20,8 @@ type transcriptIndexReadOptions struct {
 	Caller, Site, Reason, ReadID string
 	Requirement                  transcriptIndexRequirement
 	Unsampled                    bool
+	DeferRebuild                 bool
+	ForceRebuild                 bool
 }
 
 // transcriptIndexReader acquires a qualified cut without holding either
@@ -148,6 +150,7 @@ const (
 	transcriptIndexSnapshotChanged    transcriptIndexCause = "transcript_snapshot_changed"
 	transcriptIndexEvidenceUnreadable transcriptIndexCause = "transcript_evidence_unreadable"
 	transcriptIndexUnavailable        transcriptIndexCause = "transcript_index_unavailable"
+	transcriptIndexRebuildInProgress  transcriptIndexCause = "rebuild_in_progress"
 )
 
 type transcriptIndexError struct {
@@ -215,12 +218,3 @@ func (r transcriptIndexReceipt) logArgs() []any {
 }
 
 var _ transcriptIndexReader = (*TranscriptFiles)(nil)
-
-// The join connects this entry point to sidecar acquisition. A caller wired
-// before that connection receives a typed refusal.
-func (*TranscriptFiles) acquireTranscriptIndex(ctx context.Context, _ string, _ transcriptIndexReadOptions) (transcriptIndexPin, transcriptIndexReadReport, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, transcriptIndexReadReport{}, err
-	}
-	return nil, transcriptIndexReadReport{}, &transcriptIndexError{Cause: transcriptIndexUnavailable}
-}
