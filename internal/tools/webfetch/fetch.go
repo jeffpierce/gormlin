@@ -44,7 +44,7 @@ type outcome struct {
 // completion, then a settle during which later events still count, then
 // probes until the page has rendered, then extracts the whole text once.
 // ctx carries the total deadline.
-func run(ctx context.Context, s Session, selector, target string) (outcome, *failure) {
+func run(ctx context.Context, s Session, selector, fetchID, target string) (outcome, *failure) {
 	var out outcome
 	events := s.Events()
 	began := time.Now()
@@ -59,7 +59,7 @@ func run(ctx context.Context, s Session, selector, target string) (outcome, *fai
 			}
 		case <-probe.C:
 			out.interactive = wait.probe(ctx, s)
-			wait.progress(ctx, target)
+			wait.progress(ctx, fetchID, target)
 		case <-ctx.Done():
 			return out, timeoutFailure(ctx, "loading the page")
 		}

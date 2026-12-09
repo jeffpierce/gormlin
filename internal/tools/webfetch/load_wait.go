@@ -60,7 +60,7 @@ func readableDocument(page Page) bool {
 }
 
 // progress logs a long wait at most once per loadProgressEvery.
-func (w *loadWait) progress(ctx context.Context, target string) {
+func (w *loadWait) progress(ctx context.Context, fetchID, target string) {
 	if time.Since(w.lastLog) < loadProgressEvery {
 		return
 	}
@@ -69,7 +69,7 @@ func (w *loadWait) progress(ctx context.Context, target string) {
 	if u, err := url.Parse(target); err == nil {
 		host = u.Hostname()
 	}
-	slog.InfoContext(ctx, "web_fetch still loading", "module", module, "host", host,
+	slog.InfoContext(ctx, "web_fetch still loading", "module", module, "fetch_id", fetchID, "host", host,
 		"elapsed_ms", time.Since(w.began).Milliseconds(), "ready_state", w.readyState, "probe_error", w.probeErr,
 		"effect", "the page has not fired its load event; it is read once it is interactive with text")
 }
