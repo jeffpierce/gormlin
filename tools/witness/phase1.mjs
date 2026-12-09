@@ -86,7 +86,10 @@ export async function phase1Stall(ctx) {
   await untilTrue(() => rows(ctx).some(r => r.kind === 'chat' && r.prompt?.startsWith('witness next request probe')), 30000, 'next request');
   await sleep(1500);
   await ctx.shot('stall-next');
-  console.log('STALL next:', JSON.stringify(rows(ctx).filter(r => /witness next request probe/.test(r.prompt || ''))));
+  const next = rows(ctx).find(r => r.kind === 'chat' && /witness next request probe/.test(r.prompt || ''));
+  console.log('STALL next:', JSON.stringify(next));
+  const history = next?.witness_history || [];
+  if (!history.some(m => m.role === 'user' && m.content.includes('witness stopped unique WITNESS_STALL 90')) || !history.some(m => m.role === 'assistant' && m.content.includes('[Turn stopped by the operator before I replied. Their message above was received; no tools ran and nothing was said in this turn. Their next message says what to do now.]'))) throw new Error('stopped message or marker missing from next request');
   console.log('STALL logs:', JSON.stringify(ctx.log.after(mark).filter(r => /stopped|conversation.inbox|conversation.stop/.test(r.msg || ''))));
 }
 export async function phase1FetchId(ctx) {
@@ -109,6 +112,7 @@ export async function phase1Escape(ctx) {
   await sendPrompt(ctx, 'witness queue takeback unique');
   await ctx.page.getByText(/Queued/).first().waitFor({timeout:10000});
   await ctx.shot('escape-queued');
+  await sleep(2000);
   await ctx.page.getByLabel('Message', {exact:true}).focus();
   await ctx.page.keyboard.press('Escape');
   await ctx.shot('escape-taken-back');

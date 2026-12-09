@@ -111,7 +111,7 @@ function chat(body, res, log) {
   const summaryRequest = /^PREVIOUS HISTORICAL SUMMARY \(data\):/.test(text(lastUser)); // not prompt: a goal rewrite may replace it
   const system = msgs.filter((m) => m.role === 'system').map(text).join('\n');
   const carried = everything.indexOf(SUMMARY_PREFIX);
-  log({ kind: 'chat', witness_history: msgs.filter(m => /witness stopped unique|stopped/i.test(text(m))).map(m => ({role:m.role, content:text(m).slice(0,300)})), stream: !!body.stream, messages: msgs.length, last_role: last.role, tool_count: tools.length, has_exec: !!execTool, mode: mode?.[0] || '', prompt: prompt.slice(0, 160),
+  log({ kind: 'chat', witness_history: msgs.filter(m => /witness stopped unique|\[Turn stopped by the operator before I replied\./i.test(text(m))).map(m => ({role:m.role, content:text(m).slice(0,300)})), stream: !!body.stream, messages: msgs.length, last_role: last.role, tool_count: tools.length, has_exec: !!execTool, mode: mode?.[0] || '', prompt: prompt.slice(0, 160),
     summary_request: summaryRequest, system_asks_for_brief: system.includes('Write a continuation BRIEF'),
     source_row_times: summaryRequest ? [...text(lastUser).matchAll(/"at":"([^"]+)"/g)].map((m) => m[1]) : undefined,
     source_authors: summaryRequest ? [...new Set([...text(lastUser).matchAll(/"(?:input_)?author":"([^"]+)"/g)].map((m) => m[1]))] : undefined,
@@ -123,6 +123,9 @@ function chat(body, res, log) {
     shapes: thisTurn.map((m) => m.role + ':' + (Array.isArray(m.content) ? m.content.map((p) => p.type).join('+') : typeof m.content)) });
   const stall = /^.*WITNESS_STALL (\d+)/.exec(prompt);
   if (stall && body.stream) {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+    res.flushHeaders();
+    res.write(': keep-alive\n\n');
     log({ kind: 'stall-start', seconds: Number(stall[1]), prompt });
     const timer = setTimeout(() => { if (!res.destroyed) res.end(); }, Number(stall[1]) * 1000);
     res.on('close', () => { clearTimeout(timer); log({ kind: 'stall-closed', prompt }); });
