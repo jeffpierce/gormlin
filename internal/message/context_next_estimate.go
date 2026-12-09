@@ -57,7 +57,11 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 		canonical, err = a.store.(seam.TranscriptAfterReader).LoadTranscriptAfter(ctx, conversation.ConversationID, floor)
 	} else {
 		if floorCause != "" {
-			a.log.Warn("message: next-request estimate read full history", "module", "message", "receipt", true,
+			log := a.log.Debug
+			if strings.HasPrefix(floorCause, "saved_summary_unreadable:") {
+				log = a.log.Warn
+			}
+			log("message: next-request estimate read full history", "module", "message", "receipt", true,
 				"decision_point", "next_request_estimate", "conversation_id", conversation.ConversationID,
 				"floor_generation", floor, "checkpoint_id", checkpointID, "cause", floorCause)
 		}
