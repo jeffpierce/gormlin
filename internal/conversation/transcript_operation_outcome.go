@@ -26,21 +26,29 @@ func (f *TranscriptFiles) FindOperationOutcome(ctx context.Context, operationID 
 	if err != nil {
 		return "", time.Time{}, false, err
 	}
+	type selected struct {
+		conversation string
+		entryID      string
+		ordinal      int
+		outcome      string
+		at           time.Time
+	}
+	var chosen *selected
+	var candidates, resultCandidates int
+	var bodyBytes int64
 	for _, id := range ids {
-		var outcome string
-		var at time.Time
-		found := false
-		var bodyBytes int64
-		var candidates int
+		var current *selected
 		err := readTranscriptEvidence(ctx, f, id, "operation_outcome", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
-			return read.iterate(ctx, transcriptIndexQuery{Posting: transcriptIndexByOperation, Key: operationID}, func(loc transcriptIndexLocator) (bool, error) {
+			return read.iterate(ctx, transcriptIndexQuery{Posting: transcriptIndexByOperation, Key: operationID, NewestFirst: true}, func(loc transcriptIndexLocator) (bool, error) {
 				candidates++
 				if loc.Kind != "result" {
 					return true, nil
 				}
-				if found {
-					return false, fmt.Errorf("work replay: duplicate terminal result for operation")
+				resultCandidates++
+				if current != nil {
+					return true, nil
 				}
+				var outcome string
 				raw, err := indexedWorkField(ctx, read, loc, []string{"result", "outcome"}, 64<<10)
 				if err != nil {
 					return false, err
@@ -49,20 +57,43 @@ func (f *TranscriptFiles) FindOperationOutcome(ctx context.Context, operationID 
 				if err := json.Unmarshal(raw, &outcome); err != nil {
 					return false, err
 				}
-				at, found = loc.At, true
+				current = &selected{conversation: id, entryID: loc.EntryID, ordinal: loc.Ordinal, outcome: outcome, at: loc.At}
 				return true, nil
 			})
 		})
 		if err != nil {
+			slog.WarnContext(ctx, "work operation lookup refused", "module", string(seam.ModuleConversation), "operation_id", operationID,
+				"conversation_id", id, "candidate_count", candidates, "selected_entry_id", "", "cause", sidecarCause(err))
 			return "", time.Time{}, false, err
 		}
-		slog.DebugContext(ctx, "work operation lookup", "module", string(seam.ModuleConversation), "operation_id", operationID,
-			"conversation_id", id, "candidate_count", candidates, "transcript_bytes_decoded", bodyBytes, "outcome", "qualified")
-		if found && outcome != "" {
-			return outcome, at, true, nil
+		if current != nil {
+			if chosen != nil {
+				err := &transcriptIndexError{Cause: transcriptIndexCause("operation_outcome_duplicate"), Err: fmt.Errorf("operation appears in terminal results in multiple conversations")}
+				slog.WarnContext(ctx, "work operation lookup refused", "module", string(seam.ModuleConversation), "operation_id", operationID,
+					"candidate_count", candidates, "result_candidate_count", resultCandidates,
+					"selected_conversation_id", chosen.conversation, "selected_entry_id", chosen.entryID,
+					"selected_ordinal", chosen.ordinal, "cause", sidecarCause(err))
+				return "", time.Time{}, false, err
+			}
+			chosen = current
 		}
 	}
-	return "", time.Time{}, false, nil
+	if chosen == nil || chosen.outcome == "" {
+		selectedConversation, selectedEntry := "", ""
+		selectedOrdinal := 0
+		if chosen != nil {
+			selectedConversation, selectedEntry, selectedOrdinal = chosen.conversation, chosen.entryID, chosen.ordinal
+		}
+		slog.DebugContext(ctx, "work operation lookup", "module", string(seam.ModuleConversation), "operation_id", operationID,
+			"candidate_count", candidates, "result_candidate_count", resultCandidates, "selected_conversation_id", selectedConversation,
+			"selected_entry_id", selectedEntry, "selected_ordinal", selectedOrdinal,
+			"transcript_bytes_decoded", bodyBytes, "outcome", "unknown")
+		return "", time.Time{}, false, nil
+	}
+	slog.DebugContext(ctx, "work operation lookup", "module", string(seam.ModuleConversation), "operation_id", operationID,
+		"candidate_count", candidates, "result_candidate_count", resultCandidates, "selected_conversation_id", chosen.conversation, "selected_entry_id", chosen.entryID,
+		"selected_ordinal", chosen.ordinal, "transcript_bytes_decoded", bodyBytes, "outcome", "qualified")
+	return chosen.outcome, chosen.at, true, nil
 }
 
 // operationTranscripts lists the active conversations that can hold a result
