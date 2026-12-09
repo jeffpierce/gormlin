@@ -23,6 +23,9 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 		return req, errors.New("the conversation store cannot save the summary a new native thread starts from")
 	}
 	if !supported || req.Purpose != "" {
+		if err := a.ensureHistoryFloor(ctx, job, &req, nil, "request_applies_no_saved_summary"); err != nil {
+			return req, err
+		}
 		prepared, err := contextplan.Project(req, nil)
 		if err == nil {
 			if req.Purpose == "" {
@@ -41,6 +44,9 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 	checkpoint, err := store.LoadContextCheckpoint(ctx, target)
 	if err != nil {
 		return req, prepStep(prepStepLoadCheckpoint, fmt.Errorf("load prepared conversation context: %w", err))
+	}
+	if err := a.ensureHistoryFloor(ctx, job, &req, checkpoint, "applied_summary_does_not_cover_floor"); err != nil {
+		return req, prepStep(prepStepProjectContext, err)
 	}
 	projected, compatibility, err := contextplan.ProjectWithCompatibility(req, checkpoint)
 	if err != nil {

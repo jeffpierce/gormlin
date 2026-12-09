@@ -52,7 +52,7 @@ import { withParkedRuling } from './parkedWaitingReply';
 import { usePolicyParks } from '../control-plane/usePolicyParks';
 import { usePlanSurface } from './usePlanSurface';
 import { PlanSurfaceContext } from './planSurface';
-import { GoalPanel } from './GoalPanel';
+import { ChatGoals } from './GoalPanel';
 import { useActiveGoal } from './useActiveGoal';
 import { useStableInboxView } from './useStableInboxView';
 import { useModelPriceRefresh } from './useModelPriceRefresh';
@@ -91,7 +91,6 @@ export interface ChatSurfaceProps {
   openConversation: (id: string) => Promise<void>;
   imageInput?: ComposerImageInput;
 }
-
 export function ChatSurface({
   compact, host, runConversationAction, repository, workflowError, linkError, pasteError, setPasteError, announce,
   modelPicker, usage, effortMutation, controlPanels, childNavigation,
@@ -115,8 +114,8 @@ export function ChatSurface({
     scan.seeded = true;
   }, [conversationId, host.messages, modelPicker.load]);
   const pickerPrefs = useModelPickerPrefs(host.client, Boolean(host.ready));
-  const liveOperation = (host.active?.liveOperations.length ?? 0) > 0;
-  const activeGoal = useActiveGoal(host.client, Boolean(host.ready), host.active?.coordinate ?? null, transcriptContentRevision, liveOperation);
+  const goalCoordinate = host.ready ? host.active?.coordinate ?? null : null;
+  const activeGoal = useActiveGoal(host.client, Boolean(host.ready), goalCoordinate, transcriptContentRevision);
   const planSurface = usePlanSurface(host.client, Boolean(host.ready), conversationId, transcriptContentRevision,
     accessTier ?? null, defaultPermissionTier ?? null, (text) => host.send(text, false), activeGoal.refresh, activeGoal.goal?.spec.objective ?? null);
   const chatTabs = host.tabs;
@@ -261,7 +260,7 @@ export function ChatSurface({
           {compact && controlPanels.inlineReview && <div className="layout__inlineReview">{controlPanels.inlineReview.content}</div>}
         </TranscriptViewport>
       </div>
-      <GoalPanel active={activeGoal} onOpenRun={controlPanels.onOpenRun} />
+      <ChatGoals active={activeGoal} onOpenRun={controlPanels.onOpenRun} client={host.client} coordinate={goalCoordinate} catalog={host.catalog} />
       <Composer
         key={conversationId ?? 'no-active-conversation'}
         onSend={onComposerSend}

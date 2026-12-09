@@ -42,6 +42,9 @@ func (r *Router) applyGoalCommand(ctx context.Context, env Envelope, deps Deps, 
 	out, err := deps.GoalAuthority.ApplyGoal(ctx, command, commandContext)
 	if err != nil && out.ReceiptID == "" {
 		cause := goalCommandCause(err, "The goal change could not be saved.")
+		if command.Action == seam.GoalMove {
+			cause = goalMoveCause(err)
+		}
 		logGoalCommandRefused(log, command, "owner", cause, err)
 		r.replyTypedError(env, err, seam.CodeRouteUnavailable, cause, log)
 		return

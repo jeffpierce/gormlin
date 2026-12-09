@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // Node strips the module's types itself; it has no runtime imports.
-import { submissionFailure, queuedFirstLine, queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord, QUEUED_LINE_LIMIT } from './pendingInboxLine.ts';
+import { submissionFailure, queuedFirstLine, queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord, QUEUED_LINE_LIMIT, newestQueuedMessage, stateWordShown } from './pendingInboxLine.ts';
 
 const WAITING_CAUSES = [undefined, 'rollover_settlement_pending', 'rollover_io_unknown'];
 
@@ -10,6 +10,27 @@ test('a waiting item says Queued whatever the host is checking about it', () => 
     assert.equal(queuedStateWord({ state, cause }), 'Queued', `${state}/${cause}`);
     assert.equal(queuedGlyphState({ state, cause }), 'pending', `${state}/${cause}`);
   }
+});
+
+// gormlin_bugs:653: "Queued" only while the message can still be taken back.
+test('a message taken for a turn shows no word; a queued one does', () => {
+  assert.equal(stateWordShown({ state: 'pending' }), true);
+  assert.equal(stateWordShown({ state: 'preparing' }), false);
+  assert.equal(stateWordShown({ state: 'failed', cause: 'model_refused' }), true);
+});
+
+test('Esc takes back the newest of the person\'s own queued messages, never one already taken', () => {
+  const inbox = [
+    { item_id: 'a', origin: 'operator', state: 'pending' },
+    { item_id: 'b', origin: 'operator', state: 'pending' },
+    { item_id: 'c', origin: 'operator', state: 'preparing' },
+    { item_id: 'd', origin: 'operator', state: 'pending', cause: 'rollover_io_unknown' },
+  ];
+  assert.equal(newestQueuedMessage(inbox)?.item_id, 'b');
+  assert.equal(newestQueuedMessage([{ item_id: 'c', origin: 'operator', state: 'preparing' }]), undefined);
+  assert.equal(newestQueuedMessage([]), undefined);
+  const notMine = inbox.map((item) => ({ ...item, origin: 'child_result' }));
+  if (!queuedInChat('child_result')) assert.equal(newestQueuedMessage(notMine), undefined);
 });
 
 test('a failed item keeps its failure text and never says Delivery uncertain', () => {

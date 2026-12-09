@@ -199,7 +199,3 @@ func completionTouchesOperation(receipt seam.GoalReceipt, operation seam.OpaqueI
 	}
 	return false
 }
-
-func goalContinuationInput() seam.Content {
-	return seam.TextContent("Continue the active goal using the host-provided goal context for this operation.")
-}

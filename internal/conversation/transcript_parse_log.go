@@ -77,7 +77,7 @@ func parseReason(site string) string {
 		return "meta"
 	case "hydrate":
 		return "open_ui"
-	case "committed_snapshot", "historical_export":
+	case "committed_snapshot", "committed_snapshot_after", "historical_export":
 		return "snapshot_read"
 	case "child_run_read":
 		return "child_result"

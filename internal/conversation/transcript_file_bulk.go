@@ -73,6 +73,7 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 		return nil, err
 	}
 	if err := f.writeTranscriptBytes(conversationID, path, pending[0].EntryID, body); err != nil {
+		state.tailUncertain = true
 		return nil, fmt.Errorf("append copied conversation history: %w", err)
 	}
 	for n, line := range pending {

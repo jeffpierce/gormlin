@@ -32,6 +32,24 @@ export function queuedStateWord(item: ItemState): string {
   return item.state === 'cancelled' ? 'Stopped' : 'Queued';
 }
 
+/** Whether a waiting item shows its word. "Queued" means the message can
+ * still be taken back (Esc, or Remove in its menu). Once the host has taken it
+ * for a turn it is sent: it carries no word, so a row never says Queued after
+ * the take-back is gone (gormlin_bugs:653: Jeff counted ten seconds of
+ * "Queued" that Esc could no longer undo). */
+export function stateWordShown(item: ItemState): boolean {
+  return item.state !== 'preparing';
+}
+
+const MOVING_CAUSES: readonly string[] = ['rollover_settlement_pending', 'rollover_io_unknown'];
+
+/** The newest of the person's own messages still queued on the host, not yet
+ * taken for a turn: the one Esc takes back after the composer's hold. */
+export function newestQueuedMessage<T extends ItemState & { readonly origin: string }>(inbox: readonly T[]): T | undefined {
+  const queued = inbox.filter((item) => item.state === 'pending' && queuedInChat(item.origin) && !MOVING_CAUSES.includes(item.cause ?? ''));
+  return queued[queued.length - 1];
+}
+
 /** The glyph beside the word: every waiting item shares the pending glyph. */
 export function queuedGlyphState(item: ItemState): 'pending' | 'failed' | 'cancelled' {
   if (item.state === 'failed') return STOPPED_CAUSES.includes(item.cause ?? '') ? 'cancelled' : 'failed';

@@ -169,38 +169,52 @@ func (f *TranscriptFiles) committedViewFor(ctx context.Context, conversationID, 
 }
 
 func (f *TranscriptFiles) committedMessages(ctx context.Context, conversationID string, detach bool, site string) (Head, []Message, error) {
+	head, messages, _, err := f.committedMessagesAfter(ctx, conversationID, detach, site, 0)
+	return head, messages, err
+}
+
+// committedMessagesAfter is committedMessages without the messages a saved
+// summary covers: floor > 0 keeps the generations above it plus the newest
+// generation at or below it (keptFloorGeneration), and copies only those, so
+// the conversation lock is held for the turns a request uses, not for a copy
+// of the whole transcript. total is the number of committed messages.
+func (f *TranscriptFiles) committedMessagesAfter(ctx context.Context, conversationID string, detach bool, site string, floor int64) (Head, []Message, int, error) {
 	if err := ctx.Err(); err != nil {
-		return Head{}, nil, err
+		return Head{}, nil, 0, err
 	}
 	defer f.lockConv(conversationID, site)()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
-		return Head{}, nil, err
+		return Head{}, nil, 0, err
 	}
 	fold := state.committedOf(conversationID)
 	if fold.err != nil {
-		return Head{}, nil, fold.err
+		return Head{}, nil, 0, fold.err
 	}
 	p := fold.p
 	if len(p.heads) == 0 {
-		return Head{}, nil, &NotFoundError{ConversationID: conversationID}
+		return Head{}, nil, 0, &NotFoundError{ConversationID: conversationID}
 	}
 	var messages []Message // nil, not empty, for a conversation with no messages
+	keep := keptFloorGeneration(p.lines, floor)
 	if len(p.lines) > 0 {
-		messages = make([]Message, 0, len(p.lines))
+		messages = make([]Message, 0, keptLineCount(p.lines, floor, keep))
 	}
 	for _, line := range p.lines {
+		if floor > 0 && line.Message.Generation <= floor && line.Message.Generation != keep {
+			continue
+		}
 		if !detach {
 			messages = append(messages, sharedMessage(line.Message))
 			continue
 		}
 		m, err := detachedMessage(line.Message)
 		if err != nil {
-			return Head{}, nil, err
+			return Head{}, nil, 0, err
 		}
 		messages = append(messages, m)
 	}
-	return p.heads[len(p.heads)-1], messages, nil
+	return p.heads[len(p.heads)-1], messages, len(p.lines), nil
 }
 
 func detachedMessage(m *TranscriptFileMessage) (Message, error) {

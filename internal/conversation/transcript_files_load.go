@@ -48,6 +48,7 @@ func readTranscriptFile(path, conversationID, transcriptID string, strict bool) 
 				if strict {
 					return nil, fmt.Errorf("conversation transcript %q has an incomplete final line %d; read-only dump did not repair it: %w", transcriptID, lineNumber, errors.Join(io.ErrUnexpectedEOF, readErr))
 				}
+				state.tailUncertain = true
 				break // Ignore only a torn final JSONL line.
 			}
 			line, err := decodeTranscriptLine(raw, lineNumber, conversationID, transcriptID)

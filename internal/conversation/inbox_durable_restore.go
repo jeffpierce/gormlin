@@ -87,7 +87,7 @@ func (f *TranscriptFiles) readInboxRestore(ctx context.Context, conversationID s
 	var claimErr error
 	rooted := false
 	review := map[seam.OpaqueID]string{}
-	projection, err := projectCommitted(conversationID, state.ordered)
+	projection, err := keptCommitted(state, conversationID)
 	if err != nil {
 		return nil, err
 	}

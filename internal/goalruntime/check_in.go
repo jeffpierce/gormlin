@@ -94,18 +94,3 @@ func (r *Runtime) checkIn(ctx, lifetime context.Context, store commandBoundarySt
 	defer cancel()
 	return errors.Join(err, r.store.RecordChildJobContinuationFailure(recordCtx, candidate.GoalID, command, err.Error()))
 }
-
-// goalHostRestartInput is what the agent is told on the one turn a boot starts
-// for a goal whose last turn the previous process's shutdown cut off.
-func goalHostRestartInput() seam.Content {
-	return seam.TextContent(seam.GoalHostRestartInput)
-}
-
-// goalCheckInInput is what the agent is told at a check-in. The goal context
-// of the operation carries the goal itself; this says why the turn started and
-// what it is for.
-func goalCheckInInput() seam.Content {
-	return seam.TextContent(fmt.Sprintf("Goal check-in: this goal has been idle for %d minutes. "+
-		"Check the actual state of its work, act on anything stuck or finished, and continue the goal. If everything is running as it should, say so in one line.",
-		int(seam.GoalCheckInInterval/time.Minute)))
-}
