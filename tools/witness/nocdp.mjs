@@ -105,7 +105,18 @@ export async function noCdp(ctx) {
     }
     if (mode === 'all' || mode === 'branding') {
       await step('branding', async () => {
+        if (mode === 'branding') {
+          captureNative('branding-before');
+          try {
+            openNativeBrowser();
+            await sleep(1200);
+          } catch (error) {
+            console.log('Could not open the native Browser pane:', error.message);
+            console.log(execFileSync('xwininfo', ['-display', ctx.display, '-root', '-tree'], { encoding: 'utf8' }));
+          }
+        }
         await navigate('/brand');
+        captureNative('branding');
         const file = path.join(out, 'branding-results.jsonl');
         await untilTrue(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim().split('\n').length === 4,
           12000, 'page and three worker UA-CH reports');
