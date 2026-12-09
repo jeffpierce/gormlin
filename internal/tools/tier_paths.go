@@ -164,7 +164,7 @@ func resolveProjectWritePath(raw string, roots []string) (string, string, error)
 	volume := filepath.VolumeName(absolute)
 	current := volume + string(filepath.Separator)
 	parts := strings.Split(strings.Trim(absolute[len(volume):], "/"+string(filepath.Separator)), string(filepath.Separator))
-	for i, part := range parts[:max(0, len(parts)-1)] {
+	for _, part := range parts[:max(0, len(parts)-1)] {
 		if part == "" || part == "." {
 			continue
 		}
@@ -175,13 +175,14 @@ func resolveProjectWritePath(raw string, roots []string) (string, string, error)
 			continue
 		}
 		if _, statErr := os.Lstat(entry); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
-			return "", entry, resolveErr
+			if localResolved, localErr := pathid.ResolveLocal(entry); localErr == nil {
+				current = localResolved
+				continue
+			} else {
+				return "", entry, errors.Join(resolveErr, localErr)
+			}
 		}
 		// Once an ancestor is absent, every later component is a new name.
-		current = entry
-		for _, rest := range parts[i+1 : len(parts)-1] {
-			current = filepath.Join(current, rest)
-		}
 		break
 	}
 
@@ -190,7 +191,7 @@ func resolveProjectWritePath(raw string, roots []string) (string, string, error)
 	} else if localResolved, localErr := pathid.ResolveLocal(absolute); localErr == nil {
 		return localResolved, "", nil
 	} else if strings.Contains(strings.ToLower(localErr.Error()), "too many links") {
-		return "", absolute, localErr
+		return "", absolute, errors.Join(resolveErr, localErr)
 	}
 	// The final entry may be dangling or otherwise unfollowable; preserve the
 	// established lexical Git check and lenient containment behavior for it.
