@@ -182,6 +182,14 @@ func (f *TranscriptFiles) committedMessagesAfter(ctx context.Context, conversati
 	if err := ctx.Err(); err != nil {
 		return Head{}, nil, 0, err
 	}
+	head, messages, total, err := f.indexedMessagesAfter(ctx, conversationID, site, floor)
+	if !committedIndexUnwired(err) {
+		return head, messages, total, err
+	}
+	return f.legacyCommittedMessagesAfter(ctx, conversationID, detach, site, floor, 0, "")
+}
+
+func (f *TranscriptFiles) legacyCommittedMessagesAfter(ctx context.Context, conversationID string, detach bool, site string, floor, through int64, headID string) (Head, []Message, int, error) {
 	defer f.lockConv(conversationID, site)()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
@@ -195,6 +203,9 @@ func (f *TranscriptFiles) committedMessagesAfter(ctx context.Context, conversati
 	if len(p.heads) == 0 {
 		return Head{}, nil, 0, &NotFoundError{ConversationID: conversationID}
 	}
+	if headID != "" && p.heads[len(p.heads)-1].HeadID != headID {
+		return Head{}, nil, 0, &transcriptIndexError{Cause: transcriptIndexSnapshotChanged}
+	}
 	var messages []Message // nil, not empty, for a conversation with no messages
 	keep := keptFloorGeneration(p.lines, floor)
 	if len(p.lines) > 0 {
@@ -203,6 +214,9 @@ func (f *TranscriptFiles) committedMessagesAfter(ctx context.Context, conversati
 	for _, line := range p.lines {
 		if floor > 0 && line.Message.Generation <= floor && line.Message.Generation != keep {
 			continue
+		}
+		if through > 0 && line.Message.Generation > through {
+			break
 		}
 		if !detach {
 			messages = append(messages, sharedMessage(line.Message))

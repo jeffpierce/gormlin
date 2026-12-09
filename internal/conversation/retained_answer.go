@@ -37,17 +37,21 @@ func readRetainedAnswer(ctx context.Context, endpoint seam.SurfaceEndpoint, ref 
 	if err != nil {
 		return out, err
 	}
-	messages, err := files.Messages(ctx, ref.ConversationID)
+	pair, err := files.indexedOperationMessages(ctx, ref.ConversationID, ref.OperationID, "retained_answer", true)
+	answer := pair[1]
+	if committedIndexUnwired(err) {
+		var messages []Message
+		messages, err = files.Messages(ctx, ref.ConversationID)
+		for _, m := range messages {
+			if m.Role == "assistant" && m.OperationID == ref.OperationID && (m.Outcome == "" || m.Outcome == seam.OutcomeCompleted) {
+				answer = m
+			}
+		}
+	}
 	if err != nil {
 		return out, fmt.Errorf("read completed answer message: %w", err)
 	}
-	var messageID string
-	var raw []byte
-	for _, m := range messages {
-		if m.Role == "assistant" && m.OperationID == ref.OperationID && (m.Outcome == "" || m.Outcome == seam.OutcomeCompleted) {
-			messageID, raw = m.MessageID, m.Content
-		}
-	}
+	messageID, raw := answer.MessageID, answer.Content
 	if messageID == "" {
 		return out, fmt.Errorf("read completed answer message: operation %s has no completed assistant message", ref.OperationID)
 	}
