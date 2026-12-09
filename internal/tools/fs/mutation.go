@@ -118,11 +118,6 @@ func stagedWrite(ctx context.Context, path string, data []byte, overwrite bool, 
 	if err = f.Close(); err != nil {
 		return err
 	}
-	if before != nil && metadataCopiesData {
-		if err = preserveMetadata(path, stage, before.info); err != nil {
-			return err
-		}
-	}
 	f, err = os.OpenFile(stage, os.O_WRONLY|os.O_TRUNC, mode)
 	if err != nil {
 		return err
@@ -131,7 +126,7 @@ func stagedWrite(ctx context.Context, path string, data []byte, overwrite bool, 
 	if err == nil {
 		err = f.Chmod(mode)
 	}
-	if err == nil && before != nil && !metadataCopiesData {
+	if err == nil && before != nil {
 		err = preserveMetadata(path, stage, before.info)
 	}
 	if err == nil {
@@ -144,9 +139,14 @@ func stagedWrite(ctx context.Context, path string, data []byte, overwrite bool, 
 	if closeErr != nil {
 		return closeErr
 	}
-	if ctx != nil && ctx.Err() != nil {
-		return ctx.Err()
+	// Everything above works on a private stage. Only the recheck and the
+	// rename touch the shared path, so only they hold the in-process gate: a
+	// slow read, sync or metadata copy no longer stalls every other fs mutation.
+	unlock, err := beginMutation(ctx, "publish")
+	if err != nil {
+		return err
 	}
+	defer unlock()
 	if before != nil {
 		if err = before.check(path); err != nil {
 			return err

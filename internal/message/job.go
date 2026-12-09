@@ -20,9 +20,9 @@ type dispatchJob struct {
 	inboxBoundaryHumanInput seam.OpaqueID
 	latestHumanInput        atomic.Pointer[string]
 	working                 *seam.WorkingTurnSequence
-	// fullHistory is this turn's whole replayed history, read only when the
-	// summary a request applies does not cover the floor its history was read
-	// after (ensureHistoryFloor); kept so a tool loop reads it once.
+	// fullHistory is this turn's canonical replayed history, which may have
+	// been read after a saved summary and therefore carry a nonzero HistoryFloor.
+	// It is refreshed when the summary applied by a request does not cover it.
 	fullHistory           *seam.Transcript
 	policyStream          *sequencedSink
 	policyResponseParts   []seam.ContentBlock

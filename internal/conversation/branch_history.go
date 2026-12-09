@@ -33,15 +33,10 @@ func copyBranchHistory(ctx context.Context, files *TranscriptFiles, conversation
 	if err != nil {
 		return err
 	}
-	refs, err := files.AppendCopiedMessages(ctx, conversationID, copies)
-	if err != nil {
+	// The batch validates these exact copy coordinates before it writes.
+	// Head publication needs only the IDs, roles and generations we supplied.
+	if _, err := files.AppendCopiedMessages(ctx, conversationID, copies); err != nil {
 		return fmt.Errorf("conversation: copy branch history bodies: %w", err)
-	}
-	for i, ref := range refs {
-		copies[i], err = files.preparedMessage(ctx, conversationID, ref)
-		if err != nil {
-			return err
-		}
 	}
 	committedAt := time.Now().UTC()
 	for _, message := range copies {
