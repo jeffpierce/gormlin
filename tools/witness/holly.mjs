@@ -136,11 +136,47 @@ export async function hollyBoard(ctx) {
   await sendCommitted(ctx, 'HOLLY held');
   await untilTrue(() => run(ctx, 'Holly held')?.state === 'held', 35000, 'held run without a hold').catch(() => {});
   const held = run(ctx, 'Holly held');
-  if (held) await checkBoard(ctx, held).catch(e => record(ctx, 'W5 error', { error: e.message }));
+  if (held) {
+    await sibling(ctx, 'SIBLING-held', held.title);
+    await checkBoard(ctx, held).catch(e => record(ctx, 'W5 error', { error: e.message }));
+  }
+}
+
+// A plain chat send in a fresh chat while a run or file mutation is in flight.
+async function sibling(ctx, name, title) {
+  await newChat(ctx);
+  const before = title ? run(ctx, title)?.state : undefined;
+  const turn = await sendCommitted(ctx, 'Holly sibling check ' + name);
+  record(ctx, name, { runState: before, after: title ? run(ctx, title)?.state : undefined,
+    turn: turn && { time: turn.time, operation_id: turn.operation_id, outcome: turn.outcome,
+      effect_state: turn.effect_state, conversation_id: turn.fields?.conversation_id } });
+}
+
+// Delete outside the workspace asks the operator for exact approval. Answer it
+// through the dialog, as an operator would, and keep what it showed.
+function approveDeletes(ctx, approvals) {
+  let stop = false;
+  const loop = (async () => {
+    while (!stop) {
+      const button = ctx.page.getByRole('button', { name: 'Approve this action', exact: true });
+      if (await button.isVisible().catch(() => false)) {
+        const text = await ctx.page.locator('.askUserDialog').innerText().catch(() => '');
+        await ctx.shot('W6-approval');
+        await button.click().catch(() => {});
+        approvals.push({ at: new Date().toISOString(), dialog: text.slice(0, 600) });
+        await sleep(500);
+      }
+      await sleep(200);
+    }
+  })();
+  return async () => { stop = true; await loop; };
 }
 
 export async function hollyFs(ctx) {
-  const root = fs.mkdtempSync(path.join(ctx.dataRoot, 'holly-fs-witness-'));
+  // HOLLY_FS_PARENT puts the files inside the app's workspace root (the package
+  // directory), where delete needs no operator approval; the directory is removed
+  // at the end. Without it the files go in the scratch data root.
+  const root = fs.mkdtempSync(path.join(process.env.HOLLY_FS_PARENT || ctx.dataRoot, 'holly-fs-witness-'));
   const lock = path.join(root, 'lease.txt');
   fs.writeFileSync(lock, 'original\n');
   const script = fileURLToPath(new URL('./holly-lease.py', import.meta.url));
@@ -156,20 +192,34 @@ export async function hollyFs(ctx) {
     await newChat(ctx);
     await sendPrompt(ctx, 'HOLLY lease ' + root);
     await untilTrue(() => state.includes('lease-blocked'), 20000, 'Gormlin tries to read leased file');
+    const blockedAt = new Date().toISOString();
+    await sibling(ctx, 'SIBLING-fs');
     await newChat(ctx);
+    const approvals = [];
+    const stopApproving = approveDeletes(ctx, approvals);
     await sendPrompt(ctx, 'HOLLY fs ' + root);
     const belongs = l => JSON.stringify(l).includes(root);
     const completed = l => belongs(l) && /^fs (write|edit|move|delete file) completed/.test(l.msg);
-    await untilLine(ctx, mark, l => completed(l) && l.msg === 'fs delete file completed', 6000);
+    await untilLine(ctx, mark, l => completed(l) && l.msg === 'fs delete file completed', 20000);
     const beforeRelease = ctx.log.after(mark).filter(completed);
+    const leaseBeforeRelease = state.trim();
+    const releasedAt = new Date().toISOString();
     holder.stdin.end();
     await closed;
     await untilLine(ctx, mark, l => completed(l) && l.msg === 'fs delete file completed', 25000);
-    record(ctx, 'W6', { lease: state.trim(), beforeRelease, afterRelease: ctx.log.after(mark).filter(completed),
+    await stopApproving();
+    const calls = ctx.log.after(mark).filter(l => l.msg === 'unit.end' && l.unit_kind === 'tool.call' &&
+      l.fields?.tool === 'fs' && belongs(l)).map(l => ({ operation_id: l.operation_id, tool_call_id: l.fields.tool_call_id,
+      action: l.fields.action, started_at: l.started_at, ended_at: l.ended_at, outcome: l.outcome, effect_state: l.effect_state,
+      cause: l.cause }));
+    record(ctx, 'W6', { lease: state.trim(), leaseBeforeRelease, blockedAt, releasedAt, approvals, beforeRelease,
+      afterRelease: ctx.log.after(mark).filter(completed), calls,
+      approvalReceipts: ctx.log.after(mark).filter(l => l.msg === 'exact effect approval settled'),
       toolResults: mock(ctx).filter(r => r.kind === 'tool-result' && r.content?.includes(root)) });
     await ctx.shot('W6-fs');
   } finally {
     holder.stdin.end();
     await closed;
+    if (process.env.HOLLY_FS_PARENT) fs.rmSync(root, { recursive: true, force: true });
   }
 }
