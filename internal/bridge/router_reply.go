@@ -145,6 +145,10 @@ func typedCauseDetail(err error) string {
 	if !ok {
 		return ""
 	}
+	if value.Code == seam.CodeProtocolUnqualified && value.UnderlyingCause.Source == "internal/conversation" &&
+		value.UnderlyingCause.Type == "history_refresh_required" {
+		return "history_refresh_required"
+	}
 	if value.Code == seam.CodeJobConflict && value.UnderlyingCause.Source == "internal/jobs" {
 		switch value.UnderlyingCause.Type {
 		case "parent_work_ended", "parent_conversation_gone", "parent_status_unreadable", "manual_inbox_unavailable", "resolution_in_progress":

@@ -53,11 +53,13 @@ type ConversationAckReply struct {
 // TranscriptPage is the committed transcript of one conversation at its exact
 // head. Messages keep TranscriptEntry's own field names.
 type TranscriptPage struct {
-	ConversationID  OpaqueID          `json:"conversation_id"`
-	StandingAgentID OpaqueID          `json:"standing_agent_id"`
-	HeadID          OpaqueID          `json:"head_id"`
-	Generation      int               `json:"generation"`
-	Messages        []TranscriptEntry `json:"messages"`
+	ConversationID   OpaqueID          `json:"conversation_id"`
+	StandingAgentID  OpaqueID          `json:"standing_agent_id"`
+	HeadID           OpaqueID          `json:"head_id"`
+	Generation       int               `json:"generation"`
+	Messages         []TranscriptEntry `json:"messages"`
+	BeforeGeneration int               `json:"before_generation,omitempty"`
+	HasMore          bool              `json:"has_more,omitempty"`
 }
 
 // ConversationHydrationReply is the hydrate exchange reply.
@@ -120,14 +122,16 @@ type ConversationStopReply struct {
 // Schema names of the legacy single-conversation transcript read and the
 // message cancel exchange.
 const (
-	SchemaTranscriptLoad = "gormlin.transcript.load.v1"
-	SchemaMessageCancel  = "gormlin.message.cancel.v1"
+	SchemaTranscriptLoad     = "gormlin.transcript.load.v1"
+	SchemaTranscriptLoadPage = "gormlin.transcript.load.v2"
+	SchemaMessageCancel      = "gormlin.message.cancel.v1"
 )
 
 // TranscriptLoadRequest reads one conversation's transcript; a null or empty
 // conversation_id resolves the standing main first.
 type TranscriptLoadRequest struct {
-	ConversationID *OpaqueID `json:"conversation_id"`
+	ConversationID   *OpaqueID `json:"conversation_id"`
+	BeforeGeneration int       `json:"before_generation,omitempty"`
 }
 
 // MessageCancelRequest names the operation to cancel. Attachment fields the

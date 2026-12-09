@@ -28,15 +28,20 @@ func conversationKind(ctx context.Context, f conversationFacts) string {
 func (s *Store) archiveTarget(ctx context.Context, files *TranscriptFiles, id seam.OpaqueID) (conversationFacts, bool, error) {
 	facts, err := conversationFactsFrom(ctx, files, id)
 	if err == nil {
+		s.log.Debug("conversation archive target resolved", "module", "conversation", "conversation_id", id, "placement", "active", "cause", "active_facts_found")
 		return facts, false, nil
 	}
-	defer files.lockCommit(string(id), "archive_target")()
+	if !isConversationMissing(err) {
+		return facts, false, err
+	}
+	s.log.Debug("conversation archive target fallback", "module", "conversation", "conversation_id", id, "placement", "archive", "cause", "active_transcript_missing")
 	view, viewErr := files.archiveView()
 	if viewErr != nil {
 		return facts, false, viewErr
 	}
 	archived, archivedErr := conversationFactsFrom(ctx, view, id)
 	if archivedErr == nil {
+		s.log.Debug("conversation archive target resolved", "module", "conversation", "conversation_id", id, "placement", "archive", "cause", "active_transcript_missing")
 		return archived, true, nil
 	}
 	if !isConversationMissing(archivedErr) {

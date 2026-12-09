@@ -159,7 +159,7 @@ func indexedChildInvocation(ctx context.Context, reader transcriptIndexReader, c
 		refs, err := read.ordered(ctx,
 			transcriptIndexQuery{Posting: transcriptIndexByFact, Key: factRoot},
 			transcriptIndexQuery{Posting: transcriptIndexByEvidence, Key: evidenceUnknownOrigin},
-			transcriptIndexQuery{Posting: transcriptIndexByEvidence, Key: evidenceWorkOrigin(child.WorkOriginID)},
+			transcriptIndexQuery{Posting: transcriptIndexByEvidence, Key: evidenceWorkOrigin(string(child.WorkOriginID))},
 		)
 		if err != nil {
 			return err

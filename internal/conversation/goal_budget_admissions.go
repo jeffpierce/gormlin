@@ -22,8 +22,6 @@ func acceptedWorkShard(conversation seam.OpaqueID) int {
 	return int(h.Sum32() % uint32(len(acceptedWorkShards)))
 }
 
-// A bounded set of locks orders each conversation independently. A chain read
-// takes its distinct shards in stable order; unrelated chats normally proceed.
 func lockAcceptedWork(conversations ...seam.OpaqueID) func() {
 	indices := make(map[int]bool, len(conversations))
 	for _, conversation := range conversations {
@@ -109,48 +107,61 @@ func coveragePriorUnfinished(ctx context.Context, files *TranscriptFiles, target
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// At goal creation, keep result publication ordered with the unfinished
-	// scan so a not-yet-durable terminal result cannot erase overlap evidence.
-	defer files.lockConv(string(target.ConversationID), "goal_coverage_unfinished")()
-	_, path, transcriptID, err := files.state(string(target.ConversationID))
-	if err != nil {
-		return nil, err
-	}
-	state, err := readTranscriptFile(path, string(target.ConversationID), transcriptID, true)
-	if err != nil {
-		return nil, err
-	}
-	rootFound := false
-	admissions, terminal := map[string]bool{}, map[string]bool{}
-	for _, line := range state.ordered {
-		if line.Kind == factKinds && line.Fact == factRoot {
-			var root ConversationRoot
-			if json.Unmarshal(line.Value, &root) != nil || rootFound || root.AdmissionCoverageVersion != 1 || root.StandingAgentID != string(target.StandingAgentID) {
-				return nil, fmt.Errorf("conversation: original admission coverage is unavailable")
-			}
-			rootFound = true
-		}
-		switch line.Kind {
-		case "admission":
-			if !rootFound {
-				return nil, fmt.Errorf("conversation: admission precedes coverage root")
-			}
-			admissions[line.OperationID] = true
-		case "result":
-			terminal[line.OperationID] = true
-		}
-	}
-	if !rootFound {
-		return nil, fmt.Errorf("conversation: original admission coverage is unavailable")
-	}
 	var out []string
-	for id := range admissions {
-		if !terminal[id] {
-			out = append(out, id)
+	err := readTranscriptEvidence(ctx, files, string(target.ConversationID), "goal_coverage_unfinished", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+		refs, err := read.ordered(ctx,
+			transcriptIndexQuery{Posting: transcriptIndexByFact, Key: factRoot},
+			transcriptIndexQuery{Posting: transcriptIndexByKind, Key: "admission"},
+			transcriptIndexQuery{Posting: transcriptIndexByKind, Key: "result"},
+		)
+		if err != nil {
+			return err
 		}
-	}
-	sort.Strings(out)
-	return out, nil
+		rootFound := false
+		admissions, terminal := map[string]bool{}, map[string]bool{}
+		for _, loc := range refs {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			switch loc.Kind {
+			case factKinds:
+				line, err := read.line(ctx, loc)
+				if err != nil {
+					return err
+				}
+				var root ConversationRoot
+				if json.Unmarshal(line.Value, &root) != nil || rootFound || root.AdmissionCoverageVersion != 1 || root.StandingAgentID != string(target.StandingAgentID) {
+					return fmt.Errorf("conversation: original admission coverage is unavailable")
+				}
+				rootFound = true
+			case "admission":
+				if !rootFound {
+					return fmt.Errorf("conversation: admission precedes coverage root")
+				}
+				line, err := read.line(ctx, loc)
+				if err != nil {
+					return err
+				}
+				if !evidenceAcceptedIdentityValid(line) {
+					return fmt.Errorf("conversation: retained admission identity is invalid")
+				}
+				admissions[loc.OperationID] = true
+			case "result":
+				terminal[loc.OperationID] = true
+			}
+		}
+		if !rootFound {
+			return fmt.Errorf("conversation: original admission coverage is unavailable")
+		}
+		for id := range admissions {
+			if !terminal[id] {
+				out = append(out, id)
+			}
+		}
+		sort.Strings(out)
+		return nil
+	})
+	return out, err
 }
 
 type goalAcceptedOperation struct {

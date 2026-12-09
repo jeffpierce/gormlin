@@ -6,6 +6,7 @@ import type { AcceptedAgentDefinition, AssistantReportReference, BindingCoordina
 export type { AcceptedAgentDefinition, AssistantReportReference, BindingCoordinate, CancelOutcome, Content, ContentBlock, ContentBlockType, ExecutionMode, GeneratedMedia, GeneratedMediaFailure, InboxAgentMessage, InboxBoundary, InboxChildResult, InboxChildResultKind, InboxDAGHold, InboxItem, InboxOrigin, InboxState, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, ProviderPartState, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TranscriptEntry, TranscriptPage, TranscriptProvenance, TranscriptSourceKind, WorkingTurn, WorkingTurnControlLink, WorkingTurnRole, WorkingTurnSequence };
 
 export const SchemaTranscriptLoad = "gormlin.transcript.load.v1";
+export const SchemaTranscriptLoadPage = "gormlin.transcript.load.v2";
 export const SchemaMessageCancel = "gormlin.message.cancel.v1";
 
 export interface MessageCancelReply {
@@ -19,4 +20,5 @@ export interface MessageCancelRequest {
 
 export interface TranscriptLoadRequest {
   readonly conversation_id: string | null;
+  readonly before_generation?: number;
 }

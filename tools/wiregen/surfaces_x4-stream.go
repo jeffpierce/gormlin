@@ -28,7 +28,7 @@ func init() {
 			Name:    "wireDetail",
 			Pkg:     seamPkg,
 			Roots:   []string{"TranscriptLoadRequest", "TranscriptPage", "MessageCancelRequest", "MessageCancelReply"},
-			Schemas: []string{"SchemaTranscriptLoad", "SchemaMessageCancel"},
+			Schemas: []string{"SchemaTranscriptLoad", "SchemaTranscriptLoadPage", "SchemaMessageCancel"},
 			Open:    []string{"OpaqueID"},
 		},
 		Surface{
