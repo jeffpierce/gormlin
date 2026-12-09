@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 )
 
@@ -105,8 +106,9 @@ func recoverTranscriptSidecar(ctx context.Context, file *os.File, source transcr
 	if first != m.FirstAnchor || last != m.LastAnchor || tail != m.TailAnchor {
 		return nil, nil
 	}
-	base, _ := pinSidecarFiles(file, source, &m)
+	base, cause := pinSidecarFiles(file, source, &m)
 	if base == nil {
+		slog.Default().Debug("conversation transcript sidecar recovery base unavailable", "module", "conversation", "path", source.path, "cause", cause)
 		return nil, nil
 	}
 	defer closeUnpinnedSidecar(base.data)
