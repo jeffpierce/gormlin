@@ -15,7 +15,6 @@ import (
 
 const workReplayResultReadPage = 64 << 10
 
-// readRetainedWorkFullResult returns the original result after its child lineage qualifies.
 func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkProducer, expected seam.WorkDispatchCommand, operation, receipt seam.OpaqueID) (seam.Result, error) {
 	var zero seam.Result
 	if err := producer.validFor(s); err != nil {
@@ -31,13 +30,21 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 	if origin.kind != "child" || origin.target.ConversationID == "" || origin.target.StandingAgentID == "" {
 		return zero, workResultRefusal("origin", errors.New("original child identity is unavailable"))
 	}
-	occurrence, err := s.scanRetainedWorkCommand(ctx, expected.CommandID)
+	files, err := s.archiveFiles()
 	if err != nil {
 		return zero, workResultRefusal("admission", err)
 	}
-	entry := occurrence.Admission
-	if !occurrence.Found || occurrence.Legacy || entry == nil || occurrence.Decision != nil || entry.Legacy || entry.Result == nil || entry.Origin.Work == nil || entry.Origin.Work.OriginKind != "child" {
+	lookup, err := workCommandIndexFor(files).lookup(ctx, files, indexKey{id: expected.CommandID})
+	if err != nil || lookup.unusable != nil {
+		return zero, workResultRefusal("admission", errors.Join(err, lookup.unusable))
+	}
+	conversation := expected.Target.ConversationID
+	if len(lookup.conversations) != 1 || lookup.conversations[0] != string(conversation) {
 		return zero, workResultRefusal("admission", errors.New("exact retained admission and terminal result are unavailable or legacy"))
+	}
+	entry, err := s.readRetainedWorkAdmission(ctx, conversation, expected.WorkOriginID, expected.CommandID, normalizedWorkSequence(expected.Sequence))
+	if err != nil || !entry.Found || entry.Legacy || entry.Result == nil || entry.Origin.Work == nil || entry.Origin.Work.OriginKind != "child" {
+		return zero, workResultRefusal("admission", errors.Join(err, errors.New("exact retained admission and terminal result are unavailable or legacy")))
 	}
 	want, wantErr := json.Marshal(expected)
 	actual, actualErr := json.Marshal(entry.Command)
@@ -51,18 +58,14 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 	if err != nil {
 		return zero, workResultRefusal("lineage", err)
 	}
-	if !scope[occurrence.ConversationID] || expected.Target.ConversationID != occurrence.ConversationID || expected.Target.StandingAgentID != origin.target.StandingAgentID {
+	if !scope[conversation] || expected.Target.ConversationID != conversation || expected.Target.StandingAgentID != origin.target.StandingAgentID {
 		return zero, workResultRefusal("lineage", errors.New("original admission is outside the committed child lineage"))
 	}
-	files, err := s.archiveFiles()
+	reader, err := newWorkResultTranscriptReader(files, string(conversation))
 	if err != nil {
 		return zero, workResultRefusal("open", err)
 	}
-	reader, err := newWorkResultTranscriptReader(files, string(occurrence.ConversationID))
-	if err != nil {
-		return zero, workResultRefusal("open", err)
-	}
-	resultRaw, found, err := findIndexedResult(ctx, reader, string(occurrence.ConversationID), string(operation), int64(entry.Command.Target.Generation))
+	resultRaw, found, err := findIndexedResult(ctx, reader, string(conversation), string(operation), int64(entry.Command.Target.Generation))
 	if err != nil {
 		return zero, reader.refusal("indexed_result", err)
 	}
@@ -88,7 +91,7 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 	}
 	result.SentKeyframe = fullLine.SentKeyframe
 	result.HostPromptAppends = fullLine.HostPromptAppends
-	if result.SchemaVersion != seam.SchemaResult || result.OperationID != operation || result.Causal.CommandID != expected.CommandID || result.ConversationID != occurrence.ConversationID || result.StandingAgentID != entry.Accepted.StandingAgentID || result.MessageID != entry.Accepted.MessageID || result.MessageGeneration != entry.Accepted.MessageGeneration || result.ReceiptID != receipt || result.Outcome != entry.Result.Outcome {
+	if result.SchemaVersion != seam.SchemaResult || result.OperationID != operation || result.Causal.CommandID != expected.CommandID || result.ConversationID != conversation || result.StandingAgentID != entry.Accepted.StandingAgentID || result.MessageID != entry.Accepted.MessageID || result.MessageGeneration != entry.Accepted.MessageGeneration || result.ReceiptID != receipt || result.Outcome != entry.Result.Outcome {
 		return zero, reader.refusal("identity", errors.New("full terminal identity differs from retained admission"))
 	}
 	if !reader.archived {
@@ -116,7 +119,6 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 	return result, nil
 }
 
-// workResultTranscriptReader lets findIndexedResult page one selected record.
 type workResultTranscriptReader struct {
 	files    *TranscriptFiles
 	id       string
@@ -140,7 +142,6 @@ func newWorkResultTranscriptReader(files *TranscriptFiles, id string) (*workResu
 	}
 	return &workResultTranscriptReader{files: view, id: id, archived: true}, nil
 }
-
 func (r *workResultTranscriptReader) acquireTranscriptIndex(ctx context.Context, _ string, opts transcriptIndexReadOptions) (transcriptIndexPin, transcriptIndexReadReport, error) {
 	pin, report, err := r.files.acquireTranscriptIndex(ctx, r.id, opts)
 	if err != nil {
