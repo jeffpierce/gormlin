@@ -33,9 +33,20 @@ func (h *Host) CaptureRenderer(ctx context.Context, handle Handle) (capture.Resu
 	}
 	result, err := capture.CaptureWithDispatcher(ctx, uintptr(before.view), uint32(os.Getpid()), h.DoContext)
 	if err != nil {
+		cause := err.Error()
+		var typed *capture.Error
+		if !errors.As(err, &typed) {
+			code := "native_failed"
+			if errors.Is(err, context.DeadlineExceeded) {
+				code = "timeout"
+			} else if errors.Is(err, context.Canceled) {
+				code = "cancelled"
+			}
+		err = &capture.Error{Code: code, Stage: "platform_capture", ProcessError: cause}
+		}
 		h.log.Warn("cef.capture.refused", "module", moduleBrowser, "receipt", true,
 			"handle", handle, "browser_id", before.browserID, "source", "platform_capture",
-			"stage", captureErrorStage(err), "cause", err.Error())
+			"stage", captureErrorStage(err), "cause", cause)
 		return capture.Result{}, err
 	}
 	after, err := h.rendererCaptureTarget(ctx, handle)
