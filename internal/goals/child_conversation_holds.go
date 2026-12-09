@@ -79,10 +79,24 @@ func (s *Store) HoldGoalChildConversation(ctx context.Context, conversation seam
 			if len(owners) == 0 {
 				return "", "", false, nil
 			}
+
 		} else {
-			// This failure has no exact origin to scope a hold to. Keep the
-			// operation retryable and surface the cause without holding siblings.
-			s.armChildBackfillRetry()
+			// A generic recovery error has no single assignment scope. Retry each
+			// assignment that is still pending, preserving the scoped retry API.
+			type pendingRetry struct {
+				goal, origin seam.OpaqueID
+			}
+			s.attr.mu.Lock()
+			pending := make([]pendingRetry, 0, len(s.attr.unlinkedChildren))
+			for origin, goal := range s.attr.unlinkedChildren {
+				pending = append(pending, pendingRetry{goal: goal, origin: origin})
+			}
+			s.attr.mu.Unlock()
+			for _, retry := range pending {
+				s.armChildBackfillRetry(retry.goal, retry.origin, backfillErr)
+			}
+			s.logWarn("goal child backfill retry armed for pending origins after unscoped recovery failure",
+				"count", len(pending), "cause_type", fmt.Sprintf("%T", backfillErr), "cause", backfillErr.Error())
 			return "", "", false, backfillErr
 		}
 	}
@@ -116,7 +130,7 @@ func (s *Store) rememberFailedChildConversation(failure childBackfillFailure, co
 
 	defer s.lockGoal(failure.goal, "hold_child_conversation_backfill_error")()
 	s.rememberHeldChildConversation(failure.goal, conversation)
-	s.armChildBackfillRetry()
+	s.armChildBackfillRetry(failure.goal, failure.origin, failure.cause)
 	s.logWarn("goal child conversation held after assignment backfill failure", "receipt", true, "goal_id", failure.goal,
 		"origin", failure.origin, "conversation_id", conversation, "cause_type", fmt.Sprintf("%T", failure.cause),
 		"cause", failure.cause.Error(), "effect", "conversation remains queued until assignment recovery retries")
