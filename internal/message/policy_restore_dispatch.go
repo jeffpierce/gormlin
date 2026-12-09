@@ -92,6 +92,16 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 			a.logHeldSummaryCannotResume(job, parkID, err)
 			break
 		}
+		if typedCauseType(err) == "policy_restore_history_mismatch" {
+			// The accepted source cannot be repaired by waiting. Preserve its
+			// typed cause through the terminal failure path instead of rereading
+			// the transcript on every dependency retry.
+			var failure seam.TypedError
+			if errors.As(err, &failure) {
+				outcome.Failure = &failure
+			}
+			break
+		}
 		if err = a.waitPolicyDependency(ctx, job, parkID, err, &lastCause); err != nil {
 			break
 		}
