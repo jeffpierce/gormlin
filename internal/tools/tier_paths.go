@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/pathid"
@@ -16,12 +17,53 @@ func projectWriteAllowed(roots []string, resource Resource) (bool, string) {
 		paths = append(paths, resource.Secondary)
 	}
 	for _, raw := range paths {
+		if projectWriteGitMetadataSpelling(raw, roots) {
+			return false, "workspace write target is protected"
+		}
 		path, err := resolveResourcePath(raw, roots)
-		if err != nil || !withinAnyRoot(path, roots) {
+		if err != nil {
+			return false, "workspace write target is outside this conversation's workspace"
+		}
+		if projectWriteGitMetadataSpelling(path, roots) {
+			return false, "workspace write target is protected"
+		}
+		if !withinAnyRoot(path, roots) {
 			return false, "workspace write target is outside this conversation's workspace"
 		}
 	}
 	return true, "workspace write is inside this conversation's workspace"
+}
+
+// projectWriteGitMetadataSpelling checks one path spelling for Git metadata.
+// Unlike read classification, the lexical check works even when resolving a
+// dangling or looping link fails.
+func projectWriteGitMetadataSpelling(raw string, roots []string) bool {
+	path := raw
+	if path == "" && len(roots) > 0 {
+		path = roots[0]
+	}
+	if path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil {
+			path = filepath.Join(home, strings.TrimLeft(strings.TrimPrefix(path, "~"), `/\`))
+		}
+	}
+	if !filepath.IsAbs(path) && len(roots) > 0 {
+		path = filepath.Join(roots[0], path)
+	}
+	if absolute, err := filepath.Abs(filepath.Clean(path)); err == nil {
+		path = absolute
+	}
+	if gitMetadataBySpelling(path) {
+		return true
+	}
+	if runtime.GOOS == "windows" {
+		for _, segment := range strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' }) {
+			if strings.EqualFold(strings.TrimRight(segment, ". "), ".git") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (p TierPolicy) projectWriteCredentialRefusal(ctx context.Context, origin Origin, family, action string, resource Resource) (ReadVerdict, string, string, bool) {
