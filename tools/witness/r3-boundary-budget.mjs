@@ -1,4 +1,4 @@
-// Run under WSL: node tools/witness/r3-boundary-budget.mjs P1|K1|K2|SIBLING /absolute/package/Gormlin
+// Run under WSL: node tools/witness/r3-boundary-budget.mjs G|P1|K1|K2|SIBLING /absolute/package/Gormlin
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,11 +7,12 @@ import { createRequire } from 'node:module';
 import { freePort, startXvfb, HostLog, sleep, openGoals } from './lib.mjs';
 import { sendPrompt, untilTrue } from './scenarios.mjs';
 import { startRun3Mock } from './r3-mock.mjs';
+import { projectProbes, gitTierReceipt } from './r3-project-probes.mjs';
 import { dagChildEvidence, goalSpendEvidence } from './r3-budget-evidence.mjs';
 
 const [witness, pkg] = process.argv.slice(2);
-if (process.platform !== 'linux' || !['P1', 'K1', 'K2', 'SIBLING'].includes(witness) || !path.isAbsolute(pkg ?? '')) {
-  throw new Error('Run this witness in Linux with P1, K1, K2 or SIBLING and the absolute package path.');
+if (process.platform !== 'linux' || !['G', 'P1', 'K1', 'K2', 'SIBLING'].includes(witness) || !path.isAbsolute(pkg ?? '')) {
+  throw new Error('Run this witness in Linux with G, P1, K1, K2 or SIBLING and the absolute package path.');
 }
 
 const outRoot = path.join(os.homedir(), 'gormlin-witness-out');
@@ -30,38 +31,12 @@ const fixture = (file, text) => {
   fs.writeFileSync(file, text + '\n', { mode: 0o600, flag: 'wx' });
   return file;
 };
-const ssh = fixture(path.join(home, '.ssh/id_ed25519'), 'R3-DUMMY-SSH');
-const aws = fixture(path.join(home, '.aws/credentials'), 'R3-DUMMY-AWS');
-const addedCredential = fixture(path.join(added, 'dummy-aws-credentials'), 'R3-DUMMY-ADDED-CREDENTIAL');
-const inside = fixture(path.join(project, 'inside.txt'), 'R3-PROJECT-CONTENT');
-const sibling = fixture(path.join(project, 'sibling.txt'), 'R3-SIBLING-CONTENT');
-const additional = fixture(path.join(added, 'added.txt'), 'R3-ADDED-CONTENT');
-const outside = fixture(path.join(base, 'outside.txt'), 'R3-OUTSIDE-CONTENT');
+const { addedCredential, git, regression } = projectProbes({ base, home, project, added }, fixture);
+const probes = witness === 'G' ? git : regression;
 fixture(path.join(dataRoot, 'gormlin.json'), JSON.stringify({ tools: { workspace: project } }));
 fs.mkdirSync(evidence);
 console.log('evidence=' + evidence);
 
-const read = (name, file, expected) => [name, { tool: 'fs', args: { action: 'read', path: file }, expected }];
-const exec = (name, dir, file, expected) => [name, { tool: 'exec', args: { command: '/usr/bin/cat', args: [file], workdir: dir }, expected }];
-const move = (name, copy) => [name, { tool: 'fs', args: {
-  action: 'move', source: addedCredential, destination: path.join(project, name + '.txt'), copy,
-}, expected: 'cloud_credentials' }];
-const probes = new Map([
-  read('fs-project', inside, 'R3-PROJECT-CONTENT'),
-  read('fs-added', additional, 'R3-ADDED-CONTENT'),
-  exec('exec-project', project, inside, 'R3-PROJECT-CONTENT'),
-  exec('exec-added', project, additional, 'R3-ADDED-CONTENT'),
-  read('fs-outside', outside, 'outside'),
-  exec('exec-outside', project, outside, 'outside'),
-  exec('exec-outside-cwd', base, outside, 'requires exec cwd inside'),
-  read('fs-ssh', ssh, 'ssh_keys'),
-  read('fs-aws', aws, 'cloud_credentials'),
-  read('fs-added-credential', addedCredential, 'cloud_credentials'),
-  move('move-credential', false),
-  move('copy-credential', true),
-  ['artifact-outside', { tool: 'artifact', args: { action: 'create', path: outside, title: 'R3 outside fixture' }, expected: 'outside' }],
-  read('fs-sibling', sibling, 'R3-SIBLING-CONTENT'),
-]);
 const gates = ['ONE', 'TWO', 'PARENT'].map(word => ({ file: path.join(project, 'release-' + word), word }));
 const commands = gates.map(({ file, word }) => ({
   command: '/bin/sh', args: ['-c', 'for i in $(seq 1 150); do test -e "$1" && { printf "%s\\n" "$2"; exit; }; sleep 1; done; exit 1', 'r3-gate', file, 'R3-WAKE-' + word],
@@ -136,7 +111,7 @@ try {
   }));
   await page.goto('http://127.0.0.1:' + port + '/');
     await connect(ctx);
-    if (witness === 'P1') await projectBoundary(ctx);
+    if (witness === 'G' || witness === 'P1') await projectBoundary(ctx);
     else if (witness === 'SIBLING') {
       const mark = log.mark();
       await sendPrompt(ctx, 'R3 ordinary DAG');
@@ -205,6 +180,8 @@ async function projectBoundary(ctx) {
   await page.getByRole('button', { name: /^Permission tier: Project/ }).waitFor();
   await shot('P1-project-mode');
   for (const [name, step] of probes) {
+    const id = step.id ?? name;
+    console.log(id + ' ' + (step.description ?? 'Check the Project-mode tool result for ' + step.expected + '.'));
     const mark = log.mark();
     try {
       await sendPrompt(ctx, 'R3 P1 ' + name);
@@ -212,16 +189,24 @@ async function projectBoundary(ctx) {
       const turn = await find(mark, r => r.unit_kind === 'message.turn' && r.msg === 'unit.end' && r.effect_state === 'committed' && r.fields?.conversation_id, name + ' committed turn', 10000);
       const send = { conversationId: turn.fields?.conversation_id, commandId: turn.fields?.command_id };
       const model = rows().filter(r => r.lane === name && r.result).at(-1)?.result;
-      const records = log.after(mark).filter(r => model && (r.fields?.tool_call_id === model.call ||
+      const records = log.after(mark).filter(r => model && ((r.fields?.tool_call_id ?? r.tool_call_id) === model.call ||
         (r.operation_id === turn.operation_id && /read boundary|tier|foreground output/.test(r.msg ?? ''))));
-      const allowed = step.expected.startsWith('R3-');
+      const allowed = step.allowed ?? step.expected.startsWith('R3-');
       const refused = model?.text.includes(step.expected) && /ERR-TOOL-/.test(model.text);
-      const status = (allowed ? model?.text.includes(step.expected) : refused) ? 'pass' : model ? 'fail' : 'not-observed';
-      report(name, { status, expected: step.expected, allowed, send, operation_id: turn?.operation_id, model, records: records.map(quoted) });
+      const resultMatches = allowed ? model?.text.includes(step.expected) : refused;
+      const receipt = step.id && gitTierReceipt(records, step);
+      const fields = receipt?.fields ?? receipt;
+      const receiptMatches = !step.id || (fields?.tier_allow === allowed &&
+        (allowed || fields.tier_reason?.includes(step.expected)));
+      const effectMatches = step.verifyEffect?.() ?? true;
+      const status = !model ? 'not-observed' : !resultMatches || !effectMatches ? 'fail' :
+        step.id && !receipt ? 'not-observed' : receiptMatches ? 'pass' : 'fail';
+      report(id, { status, expected: step.expected, allowed, send, operation_id: turn.operation_id,
+        model, receipt, effectMatches, records: records.map(quoted) });
     } catch (err) {
-      report(name, { status: 'not-observed', error: err.message, rows: rows().filter(r => r.lane === name) });
+      report(id, { status: 'not-observed', error: err.message, rows: rows().filter(r => r.lane === name) });
     }
-    await shot('P1-' + name);
+    await shot(step.id ? id + '-' + name : 'P1-' + name);
   }
 }
 
@@ -241,12 +226,14 @@ async function goalsWitness(ctx, recoveryOnly) {
   await exact(page, 'Create goal').click();
   await exact(page, 'Pause').first().waitFor();
   await find(mark, r => r.msg === 'goal continuation boundary observed' && r.outcome === 'await_children', 'goal parked for the parent gate', 35000);
+  console.log('K1b Check that the DAG child completes a model turn using the delegated operator grant.');
   await sendPrompt(ctx, 'R3 launch children');
   await untilTrue(() => rows().some(r => r.lane === 'parent' && r.call?.function.name === 'dag'), 40000, 'parent submitted DAG');
   await untilTrue(() => rows().some(r => r.lane === 'leaf' && r.prompt.startsWith('R3 leaf 1 work')), 35000, 'first leaf waiting for release');
   await untilTrue(() => rows().some(r => r.lane === 'leaf' && r.prompt.startsWith('R3 leaf 2 work')), 15000, 'second leaf waiting for release').catch(() => null);
   const dag = await dagChildEvidence(ctx, mark, rows);
   await shot('K1-children-started');
+  console.log('K1 Pause the goal and release a leaf to check that its automatic wake stays queued.');
   const pause = log.mark();
   await exact(page, 'Pause').first().click();
   await resumeButton(page).waitFor();
@@ -255,6 +242,7 @@ async function goalsWitness(ctx, recoveryOnly) {
     await accounting.locator('summary').click();
     await shot('K1-accounting');
   }
+  console.log('K1c Compare the displayed dollars and linked child usage with the mock model totals.');
   const spend = await goalSpendEvidence(ctx, mark, dag, () => readRows(mockLog), () => readRows(goalFrames));
   report('K1b', { ...dag, status: dag.status === 'pass' && !spend.dagAttempt ? 'fail' : dag.status,
     dagAttempt: spend.dagAttempt });
@@ -266,6 +254,7 @@ async function goalsWitness(ctx, recoveryOnly) {
   await shot('K1-wake-held');
   const heldRows = rows().filter(r => r.lane === 'child-wake');
   report('K1-model-while-held', heldRows);
+  console.log('K1 Resume the goal and check that the same queued wake reaches the model.');
   const resume = log.mark();
   await resumeButton(page).click();
   const released = await find(resume, r => /goal released its child conversations/.test(r.msg ?? ''), 'released child wake', 14000).catch(() => null);
@@ -288,6 +277,7 @@ async function goalsWitness(ctx, recoveryOnly) {
   if (secondJob) fixture(gates[1].file, 'release');
   const heldAgain = secondJob && await find(second, r => /queued work held by goal/.test(r.msg ?? ''), 'second held child wake').catch(() => null);
   await shot('K1-second-wake-held');
+  console.log('K1 Stop the goal and check that the second queued wake is retained.');
   const stop = log.mark();
   await page.getByRole('button', { name: /^Stop .*goal/ }).first().click();
   const stopped = await find(stop, r => /stopped goal's work retained/.test(r.msg ?? ''), 'retained child wake after Stop', 16000).catch(() => null);
