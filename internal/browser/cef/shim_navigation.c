@@ -8,6 +8,16 @@ void shim_responsive_install(cef_request_handler_t* request); /* shim_responsive
 static cef_request_handler_t* g_request = NULL;
 static cef_frame_handler_t* g_frame = NULL;
 
+static void advance_document_revision(int handle) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  if (slot != NULL) ++slot->document_revision;
+}
+
+unsigned long long shim_document_revision(int handle) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  return slot != NULL && !slot->retiring ? slot->document_revision : 0;
+}
+
 /* CEF hands each request- and frame-handler callback its own reference to
  * browser, frame and request (request_handler / frame_handler cpptoc); each
  * releases them once, on every exit (gormlin_bugs:591). */
@@ -49,6 +59,7 @@ static int before_browse(cef_browser_t* browser, cef_frame_t* frame,
   }
   if (shim_secure_navigation_refused(handle, bid, url, url_len, trunc_url))
     return 1; /* outside the secure tab's reach: Go shows the block page */
+  advance_document_revision(handle);
   shim_shell_navigation(handle); /* retire the prior renderer generation */
   shim_page_permission_navigation(bid); /* the next document gets no Allow-once grant */
   if (request->get_identifier != NULL) request_id = request->get_identifier(request);
@@ -125,6 +136,7 @@ void shim_native_document_commit(int handle, cef_browser_t* browser,
   int trunc_frame = 0, trunc_url = 0, frame_len, url_len, bid;
   cef_string_userfree_t current_url = NULL;
   if (!frame_is_main(frame)) return;
+  advance_document_revision(handle);
   bid = browser_id(browser);
   frame_len = frame_copy(frame, frame_id, &trunc_frame);
   if (frame->get_url != NULL) current_url = frame->get_url(frame);
@@ -140,6 +152,7 @@ void shim_native_document_error(int handle, cef_browser_t* browser,
   unsigned short frame_id[NAV_TEXT_CAP], url[NAV_TEXT_CAP];
   int trunc_frame = 0, trunc_url = 0, frame_len, url_len, bid;
   if (!frame_is_main(frame)) return;
+  advance_document_revision(handle);
   bid = browser_id(browser);
   frame_len = frame_copy(frame, frame_id, &trunc_frame);
   url_len = copy_string(failed_url, url, &trunc_url);
@@ -153,6 +166,7 @@ void shim_native_address_change(int handle, cef_browser_t* browser,
   unsigned short frame_id[NAV_TEXT_CAP], address[NAV_TEXT_CAP];
   int trunc_frame = 0, trunc_url = 0, frame_len, url_len, bid;
   if (!frame_is_main(frame)) return;
+  advance_document_revision(handle);
   bid = browser_id(browser);
   frame_len = frame_copy(frame, frame_id, &trunc_frame);
   url_len = copy_string(url, address, &trunc_url);

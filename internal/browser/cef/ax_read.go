@@ -58,12 +58,11 @@ func (h *Host) failObservedRendererReads(handle Handle, code string) {
 // document. The CEF observer copies only a bounded DevTools result; Go never
 // waits on the CEF host thread for the renderer to answer.
 func (h *Host) ReadAXTree(ctx context.Context, handle Handle) ([]byte, int32, error) {
-	return h.observedRendererRead(ctx, handle, false)
+	return h.observedRendererRead(ctx, handle, "accessibility_tree")
 }
 
-// Only the computed AX tree and viewport screenshot are admitted here. Method
-// names and screenshot parameters are fixed in the native shim.
-func (h *Host) observedRendererRead(ctx context.Context, handle Handle, screenshot bool) ([]byte, int32, error) {
+// The native shim owns all admitted method names and parameters.
+func (h *Host) observedRendererRead(ctx context.Context, handle Handle, kind string) ([]byte, int32, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -92,10 +91,7 @@ func (h *Host) observedRendererRead(ctx context.Context, handle Handle, screensh
 	// Both kinds share the native observer cap (AX_RESULT_CAP). The tree's raw
 	// CDP JSON runs ~350 bytes per node, so a real page is megabytes; the
 	// 2,000-node bound is applied while parsing, not by refusing the bytes.
-	limit, kind := observedReadByteLimit, "accessibility_tree"
-	if screenshot {
-		kind = "viewport_screenshot"
-	}
+	limit := observedReadByteLimit
 	pending := &axPending{handle: handle, done: make(chan axReply, 1), limit: limit, kind: kind}
 	state.pending[id] = pending
 	state.mu.Unlock()
@@ -112,10 +108,15 @@ func (h *Host) observedRendererRead(ctx context.Context, handle Handle, screensh
 	// decided and logged after it returns (ax_refusal.go).
 	var outcome, returned C.int
 	err := h.DoContext(callCtx, func() error {
-		if screenshot {
+		switch kind {
+		case "viewport_screenshot":
 			outcome = C.shim_renderer_capture(C.int(handle), C.int(id), &returned)
-		} else {
+		case "frame_tree":
+			outcome = C.shim_frame_tree(C.int(handle), C.int(id), &returned)
+		case "accessibility_tree":
 			outcome = C.shim_ax_read(C.int(handle), C.int(id), &returned)
+		default:
+			return &ReadError{Code: "unavailable"}
 		}
 		return nil
 	})

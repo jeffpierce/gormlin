@@ -117,6 +117,7 @@ static void CEF_CALLBACK f_load_error(cef_load_handler_t* self,
                                       const cef_string_t* url) {
   int h;
   (void)self; (void)text; (void)url;
+  shim_fetch_capture_navigation(browser, frame);
   if (frame != NULL && frame->is_main(frame)) {
     h = fetch_handle(browser);
     if (h != 0) shim_emit_event(h, SHIM_EV_FETCH_LOADERROR, NULL, (int)code);
@@ -194,6 +195,7 @@ static void fetch_client_init(void) {
   g_fload->on_load_error = f_load_error;
   g_fdownload->can_download = f_can_download;
   g_fdownload->on_before_download = f_before_download;
+  shim_fetch_capture_hooks(g_fload, g_frequest);
   g_frequest->on_render_process_terminated = f_render_gone;
   g_fclient->get_render_handler = f_get_render;
   g_fclient->get_life_span_handler = f_get_life;

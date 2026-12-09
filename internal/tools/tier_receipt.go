@@ -91,7 +91,7 @@ func admissionResource(family, action string, args map[string]any, roots []strin
 // (tool_unit.go) as fields. Decide can also run outside a tool call (a tool
 // face's pre-check, a native approval probe); with no unit in ctx the
 // decision is written as an ordinary INFO line instead, so it is never lost.
-func logToolTierDecision(ctx context.Context, origin Origin, tier seam.ResolvedPermissionTier, family, action string, class ActionClassName, resource Resource, decision Decision) {
+func logToolTierDecision(ctx context.Context, origin Origin, tier seam.ResolvedPermissionTier, family, action string, class ActionClassName, resource Resource, decision Decision, extra ...any) {
 	resource = boundedResource(resource)
 	attrs := []any{"tier", string(tier.Tier), "tier_source", string(tier.Source), "tier_config_revision", tier.ConfigRevision.String(),
 		"conversation_id", origin.ConversationID, "origin_kind", string(origin.Kind), "origin_id", origin.ID,
@@ -99,6 +99,7 @@ func logToolTierDecision(ctx context.Context, origin Origin, tier seam.ResolvedP
 		"class", string(class), "resource_kind", resource.Kind, "resource", resource.Primary,
 		"resource_secondary", resource.Secondary, "tier_allow", decision.Allow,
 		"tier_reason", decision.Reason, "tier_error_code", decision.Code}
+	attrs = append(attrs, extra...)
 	if unit := diag.UnitFrom(ctx); unit != nil {
 		for i := 0; i+1 < len(attrs); i += 2 {
 			if value, isString := attrs[i+1].(string); !isString || value != "" {
@@ -124,6 +125,9 @@ func tierRefusalSentence(origin Origin, tier seam.ResolvedPermissionTier, family
 	}
 	if class == ActionWorkspaceWrite && tier.Tier == seam.PermissionTierPlan {
 		return family + " " + action + " needs the project tier; this conversation is in " + string(tier.Tier) + ". Ask the operator to change the tier."
+	}
+	if strings.HasPrefix(reason, readRefusalPrefix) {
+		return family + " " + action + " is refused: " + reason + ". " + readRefusalAdvice(reason)
 	}
 	if reason == "workspace write target is outside this conversation's workspace" || reason == "workspace write target is protected" || strings.HasPrefix(reason, "project tier requires exec cwd") {
 		return family + " " + action + " is refused: " + reason + ". Choose a permitted workspace target or ask the operator to change the tier."
@@ -178,4 +182,13 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// readRefusalAdvice says what the operator can do about a Project-tier read
+// refusal. A credential location has no fix below Full access.
+func readRefusalAdvice(reason string) string {
+	if strings.HasPrefix(reason, readRefusalPrefix+"no credential locations") {
+		return "Credential locations are never read in project mode; only full access reads them."
+	}
+	return "Read inside the project folder, or ask the operator to add the folder with a path: permission rule (Always allow or Ask first) or to change the tier."
 }

@@ -1,10 +1,10 @@
 package toolperm
 
 import (
-	"path/filepath"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -43,8 +43,10 @@ func scopeCovers(ruleScope, scope string) bool {
 		if !isPath {
 			return false
 		}
-		rel, err := filepath.Rel(filepath.Clean(rulePath), filepath.Clean(callPath))
-		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+		// The call's path is already resolved (links and junctions followed);
+		// the rule's folder is resolved the same way and compared by file
+		// identity, so the rule decides the same paths the read boundary does.
+		return pathid.Covers(rulePath, callPath)
 	}
 	return strings.EqualFold(ruleScope, scope)
 }

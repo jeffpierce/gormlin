@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 func (s *Store) captureCommit(ctx context.Context, caller seam.RunArtifactCaller, workspace string, request seam.RunArtifactCommitInput) ([]capturedVersion, error) {
@@ -41,6 +42,9 @@ func (s *Store) captureCommit(ctx context.Context, caller seam.RunArtifactCaller
 	for _, literal := range request.Paths {
 		absolute, err := workspacePath(root, literal)
 		if err != nil {
+			return nil, err
+		}
+		if err := tools.CheckProjectRead(ctx, "jobs", "run_artifacts_publish", absolute); err != nil {
 			return nil, err
 		}
 		path, err := relativeRepoPath(root, absolute)
