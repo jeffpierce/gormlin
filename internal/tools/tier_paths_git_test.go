@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -123,6 +124,86 @@ func TestProjectWriteRejectsWindowsGitTrailingDotAndSpace(t *testing.T) {
 	}
 }
 
+func createGitTestSymlinkChain(t *testing.T, root string, count int, target string) {
+	t.Helper()
+	for i := count; i >= 1; i-- {
+		name := "L" + strconv.Itoa(i)
+		createGitTestSymlink(t, target, filepath.Join(root, name))
+		target = name
+	}
+}
+
+func requireUnresolvedOrProtected(t *testing.T, result tools.ToolResult) {
+	t.Helper()
+	if !result.IsError || !(strings.Contains(result.Content, "workspace write target could not be resolved") ||
+		strings.Contains(result.Content, "workspace write target is protected")) {
+		t.Fatalf("long Git link chain was not refused as unresolved or protected: %+v", result)
+	}
+	t.Logf("long Git link chain refusal: %s", result.Content)
+}
+
+func TestProjectWriteRejectsLongGitSymlinkChainWrite(t *testing.T) {
+	f := newGitWriteFixture(t)
+	gitConfig := filepath.Join(f.root, ".git", "config")
+	if err := os.MkdirAll(filepath.Dir(gitConfig), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(gitConfig, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target, err := filepath.Rel(f.root, gitConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	createGitTestSymlinkChain(t, f.root, 70, target)
+
+	requireUnresolvedOrProtected(t, f.run(t, map[string]any{"action": "write", "path": "L1", "content": "changed"}))
+	if data, err := os.ReadFile(gitConfig); err != nil || string(data) != "original" {
+		t.Fatalf(".git/config changed after refused write: data=%q err=%v", data, err)
+	}
+}
+
+func TestProjectWriteRejectsLongGitSymlinkChainDelete(t *testing.T) {
+	f := newGitWriteFixture(t)
+	hook := filepath.Join(f.root, ".git", "hooks", "pre-commit")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("hook"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target, err := filepath.Rel(f.root, filepath.Dir(hook))
+	if err != nil {
+		t.Fatal(err)
+	}
+	createGitTestSymlinkChain(t, f.root, 70, target)
+
+	requireUnresolvedOrProtected(t, f.run(t, map[string]any{"action": "delete", "path": filepath.Join("L1", "pre-commit")}))
+	if data, err := os.ReadFile(hook); err != nil || string(data) != "hook" {
+		t.Fatalf(".git/hooks/pre-commit changed after refused delete: data=%q err=%v", data, err)
+	}
+}
+
+func TestProjectWriteAllowsThreeLinkWorkspaceChain(t *testing.T) {
+	f := newGitWriteFixture(t)
+	targetDir := filepath.Join(f.root, "normal")
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target, err := filepath.Rel(f.root, targetDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	createGitTestSymlinkChain(t, f.root, 3, target)
+
+	result := f.run(t, map[string]any{"action": "write", "path": filepath.Join("L1", "created.txt"), "content": "allowed"})
+	if result.IsError {
+		t.Fatalf("three-link normal workspace write refused: %+v", result)
+	}
+	if data, err := os.ReadFile(filepath.Join(targetDir, "created.txt")); err != nil || string(data) != "allowed" {
+		t.Fatalf("three-link write missing: data=%q err=%v", data, err)
+	}
+}
 func TestProjectWriteAllowsNormalWorkspaceTarget(t *testing.T) {
 	f := newGitWriteFixture(t)
 	result := f.run(t, map[string]any{"action": "write", "path": "normal.txt", "content": "allowed"})
