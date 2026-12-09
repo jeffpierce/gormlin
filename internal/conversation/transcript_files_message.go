@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -61,61 +62,133 @@ func (f *TranscriptFiles) AppendResult(ctx context.Context, conversationID, oper
 
 // ReadEntry returns the transcript line a reference names.
 func (f *TranscriptFiles) ReadEntry(ctx context.Context, conversationID string, ref TranscriptFileRef) (json.RawMessage, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	defer f.lockConv(conversationID, "read_entry")()
-	state, _, transcriptID, err := f.state(conversationID)
+	var body json.RawMessage
+	err := readTranscriptMessageRef(ctx, f, conversationID, ref, "read_entry", func(read *transcriptEvidenceRead, loc transcriptIndexLocator) error {
+		switch loc.Kind {
+		case "message":
+			publication, report, err := transcriptIndexCommittedMembership(ctx, read.pin, loc)
+			read.add(report)
+			if err != nil {
+				return err
+			}
+			if publication == 0 {
+				return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("conversation transcript message is not committed")}
+			}
+			line, err := read.line(ctx, loc)
+			if err != nil {
+				return err
+			}
+			if line.Message == nil {
+				return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("conversation transcript message body is missing")}
+			}
+			body = append(json.RawMessage(nil), line.Message.Content...)
+		case "result":
+			line, err := read.line(ctx, loc)
+			if err != nil {
+				return err
+			}
+			body = append(json.RawMessage(nil), line.Result...)
+		default:
+			return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("conversation transcript reference has an unsupported entry kind")}
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	if ref.TranscriptID != transcriptID {
-		return nil, errors.New("conversation transcript reference belongs to another transcript")
-	}
-	line, ok := state.byID[ref.EntryID]
-	if !ok {
-		return nil, fmt.Errorf("conversation transcript entry %s is missing", ref.EntryID)
-	}
-	if line.Kind == "message" && line.Message != nil {
-		projection, err := keptCommitted(state, conversationID)
-		if err != nil {
-			return nil, err
-		}
-		if !projection.entries[line.EntryID] {
-			return nil, errors.New("conversation transcript message is not committed")
-		}
-		return append(json.RawMessage(nil), line.Message.Content...), nil
-	}
-	if line.Kind == "result" {
-		return append(json.RawMessage(nil), line.Result...), nil
-	}
-	return nil, errors.New("conversation transcript reference has an unsupported entry kind")
+	return body, nil
 }
 
 // ReadMessage returns every field of the committed message line a reference
 // names.
 func (f *TranscriptFiles) ReadMessage(ctx context.Context, conversationID string, ref TranscriptFileRef) (Message, error) {
-	if err := ctx.Err(); err != nil {
-		return Message{}, err
-	}
-	defer f.lockConv(conversationID, "read_message")()
-	state, _, transcriptID, err := f.state(conversationID)
+	var message Message
+	err := readTranscriptMessageRef(ctx, f, conversationID, ref, "read_message", func(read *transcriptEvidenceRead, loc transcriptIndexLocator) error {
+		if loc.Kind != "message" {
+			return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: fmt.Errorf("conversation transcript message entry %s is missing", ref.EntryID)}
+		}
+		publication, report, err := transcriptIndexCommittedMembership(ctx, read.pin, loc)
+		read.add(report)
+		if err != nil {
+			return err
+		}
+		if publication == 0 {
+			return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("conversation transcript message is not committed")}
+		}
+		line, err := read.line(ctx, loc)
+		if err != nil {
+			return err
+		}
+		if line.Message == nil {
+			return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("conversation transcript message body is missing")}
+		}
+		message, err = detachedMessage(line.Message)
+		return err
+	})
 	if err != nil {
 		return Message{}, err
 	}
-	if ref.TranscriptID != transcriptID {
-		return Message{}, errors.New("conversation transcript reference belongs to another transcript")
-	}
-	line, ok := state.byID[ref.EntryID]
-	if !ok || line.Kind != "message" || line.Message == nil {
-		return Message{}, fmt.Errorf("conversation transcript message entry %s is missing", ref.EntryID)
-	}
-	projection, err := keptCommitted(state, conversationID)
+	return message, nil
+}
+
+func readTranscriptMessageRef(ctx context.Context, reader transcriptIndexReader, conversationID string, ref TranscriptFileRef, site string,
+	visit func(*transcriptEvidenceRead, transcriptIndexLocator) error) (err error) {
+	start := time.Now()
+	opts := transcriptIndexReadOptions{Caller: site, Site: site, Reason: "entry_ref", Requirement: transcriptIndexStrict, ReadID: string(seam.NewOpaqueID()), Unsampled: true}
+	read := transcriptEvidenceRead{receipt: transcriptIndexReceipt{Caller: site, Site: site, Reason: opts.Reason, ReadID: opts.ReadID, ConversationID: conversationID}}
+	defer func() {
+		r := &read.receipt
+		r.Elapsed = time.Since(start)
+		if r.Outcome == "" {
+			r.Outcome = "found"
+		}
+		if err != nil {
+			r.Outcome, r.Cause = "refused", transcriptIndexEvidenceUnreadable
+			var typed *transcriptIndexError
+			if errors.As(err, &typed) {
+				r.Cause = typed.Cause
+			}
+		}
+		level := slog.LevelInfo
+		if err != nil {
+			level = slog.LevelWarn
+		}
+		slog.Default().Log(ctx, level, transcriptIndexReadMessage, append(r.logArgs(), "entry_id", ref.EntryID,
+			"ref_transcript_id", ref.TranscriptID)...)
+	}()
+	pin, report, err := reader.acquireTranscriptIndex(ctx, conversationID, opts)
+	read.add(report)
 	if err != nil {
-		return Message{}, err
+		return err
 	}
-	if !projection.entries[line.EntryID] {
-		return Message{}, errors.New("conversation transcript message is not committed")
+	defer func() {
+		if closeErr := pin.Close(); closeErr != nil {
+			err = errors.Join(err, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: closeErr})
+		}
+	}()
+	read.pin = pin
+	snapshot := pin.Metadata()
+	read.receipt.TranscriptID = snapshot.Binding.Identity.TranscriptID
+	read.receipt.SidecarVersion = snapshot.SidecarVersion
+	read.receipt.CapturedEOF, read.receipt.PrefixBytes = snapshot.CapturedEOF, snapshot.Binding.PrefixBytes
+	read.receipt.TotalEntries = snapshot.Binding.LastOrdinal
+	if snapshot.Tail.Cause != "" {
+		return &transcriptIndexError{Cause: snapshot.Tail.Cause}
 	}
-	return detachedMessage(line.Message)
+	if snapshot.CapturedEOF != snapshot.Binding.PrefixBytes {
+		return &transcriptIndexError{Cause: transcriptIndexSnapshotChanged}
+	}
+	if ref.TranscriptID != snapshot.Binding.Identity.TranscriptID {
+		return &transcriptIndexError{Cause: transcriptIndexSnapshotChanged, Err: errors.New("conversation transcript reference belongs to another transcript")}
+	}
+	loc, found, stats, err := pin.Locate(ctx, ref.EntryID)
+	read.add(stats)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: fmt.Errorf("conversation transcript entry %s is missing", ref.EntryID)}
+	}
+	read.receipt.SelectedEntries = 1
+	return visit(&read, loc)
 }
