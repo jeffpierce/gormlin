@@ -48,12 +48,15 @@ type WalkStats struct {
 // Meta describes the snapshot. Selector and MatchCount are set when the read
 // was scoped to a container. TakenAt zero means the store clock at Put.
 type Meta struct {
-	URL        string
-	Title      string
-	Selector   string
-	MatchCount int
-	TakenAt    time.Time
-	Walk       WalkStats
+	URL                   string
+	Title                 string
+	Selector              string
+	MatchCount            int
+	Source                string
+	IgnoredNodesAvailable bool
+	IgnoredNodesCause     string
+	TakenAt               time.Time
+	Walk                  WalkStats
 }
 
 // Options configure a Store; zero fields take the defaults above.

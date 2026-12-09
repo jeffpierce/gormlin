@@ -17,11 +17,10 @@ type axPage struct {
 	Title string `json:"title"`
 }
 
-// ExtractAccessibility brackets CEF's asynchronous computed-tree result with
-// two native main-frame V8-context reads and a host-owned document revision,
-// then parses the whole tree for a snapshot (no node cap). This rejects a
-// replaced tab/document; the tree and DOM metadata are still sampled
-// sequentially, not atomically.
+// ExtractAccessibility brackets CEF's platform accessibility result with two
+// native main-frame V8-context reads and a host-owned document revision, then
+// parses the whole tree for a snapshot (no node cap). This rejects a replaced
+// tab/document; the tree and DOM metadata are still sampled sequentially.
 func (d cefDOM) ExtractAccessibility(ctx context.Context) (string, dom.AccessibilityExtraction, error) {
 	scope, err := d.currentAuditScope()
 	if err != nil {
@@ -45,7 +44,7 @@ func (d cefDOM) ExtractAccessibility(ctx context.Context) (string, dom.Accessibi
 	if !d.auditScopeUnchanged(scope) {
 		return "", dom.AccessibilityExtraction{}, &dom.NativeReadError{Code: "stale_context"}
 	}
-	treeRaw, requestID, err := d.hostAdapter.host.ReadAXTree(readCtx, scope.handle)
+	treeRaw, requestID, nativeSource, err := d.hostAdapter.host.ReadAXTree(readCtx, scope.handle)
 	if err != nil {
 		return "", dom.AccessibilityExtraction{}, &browsertools.ReadStageError{Stage: "computed_tree", Err: err}
 	}
@@ -71,6 +70,9 @@ func (d cefDOM) ExtractAccessibility(ctx context.Context) (string, dom.Accessibi
 	if err != nil {
 		return "", dom.AccessibilityExtraction{}, err
 	}
+	result.Source = nativeSource.Source
+	result.IgnoredNodesAvailable = nativeSource.IgnoredNodesAvailable
+	result.IgnoredNodesCause = nativeSource.IgnoredNodesCause
 	provenance := tools.ExecutionContextFrom(ctx)
 	// DEBUG: the call's one INFO is the tool's "browser read served".
 	slog.DebugContext(ctx, "browser accessibility tree observed", "module", "browser", "receipt", true,

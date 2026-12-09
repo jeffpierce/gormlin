@@ -179,6 +179,14 @@ func pagePayload(action, format, contentKey string, page readsnap.Page, fresh bo
 	if page.Meta.Selector != "" {
 		payload["selector"], payload["match_count"] = page.Meta.Selector, page.Meta.MatchCount
 	}
+	if page.Meta.Source != "" {
+		payload["accessibility_source"] = page.Meta.Source
+		ignored := map[string]any{"available": page.Meta.IgnoredNodesAvailable}
+		if !page.Meta.IgnoredNodesAvailable {
+			ignored["cause"] = page.Meta.IgnoredNodesCause
+		}
+		payload["ignored_nodes"] = ignored
+	}
 	if page.OversizeItem {
 		payload["oversize_item"] = true
 	}
