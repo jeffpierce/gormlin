@@ -37,6 +37,11 @@ func canonicalizeChildCommand(cmd seam.ChildCreateCommand) (seam.ChildCreateComm
 		return seam.ChildCreateCommand{}, nil, admissionProtocol("command_encoding", "The child command could not be normalized.")
 	}
 	frozen := normalized.toCommand()
+	// OperatorGrant is json:"-" (trusted host input, kept out of the accepted
+	// bytes), so the round trip above drops it. Carry it across explicitly:
+	// without it a DAG worker is created with no grant and every dispatch is
+	// refused with operator_grant_missing.
+	frozen.OperatorGrant = cmd.OperatorGrant.Clone()
 	if err := validateChildShape(frozen); err != nil {
 		return seam.ChildCreateCommand{}, nil, err
 	}
