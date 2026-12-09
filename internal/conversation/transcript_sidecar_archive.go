@@ -59,61 +59,68 @@ func prepareArchivedSidecar(from, to string, sum [sha256.Size]byte) func(bool) {
 	if _, err := os.Stat(manifestPath); errors.Is(err, os.ErrNotExist) {
 		return empty
 	}
-	declined := func(reason string) func(bool) {
-		slog.Default().Info("conversation transcript sidecar archive retarget declined", "module", "conversation", "path", from, "reason", reason)
+	// Every decline names its reason and, when one exists, the error behind it.
+	declined := func(reason string, cause error) func(bool) {
+		args := []any{"module", "conversation", "path", from, "reason", reason}
+		if cause != nil {
+			args = append(args, "error", cause.Error())
+		}
+		slog.Default().Info("conversation transcript sidecar archive retarget declined", args...)
 		return empty
 	}
 	if err := readSidecarRecord(manifestPath, &m, &report); err != nil {
-		return declined("manifest_unreadable")
+		return declined("manifest_unreadable", err)
 	}
-	if m.validate() != nil {
-		return declined("invalid")
+	if err := m.validate(); err != nil {
+		return declined("invalid", err)
 	}
 	if m.Snapshot.Tail.Cause != "" {
-		return declined("tail_uncertain")
+		return declined("tail_uncertain", errors.New(string(m.Snapshot.Tail.Cause)))
 	}
 	if m.Snapshot.Binding.Identity.Representation != "plain" {
-		return declined("not_plain")
+		return declined("not_plain", nil)
 	}
 	src, source, err := openSidecarSource(from)
 	if err != nil {
-		return declined("source_changed")
+		return declined("source_unreadable", err)
 	}
-	if err = src.Close(); err != nil || !source.matches(&m) {
-		return declined("source_changed")
+	if err = src.Close(); err != nil {
+		return declined("source_unreadable", err)
+	}
+	if !source.matches(&m) {
+		return declined("source_changed", nil)
 	}
 	priorData := sidecarSibling(from, m.Data, "")
 	if priorData == "" {
-		return declined("no_data")
+		return declined("no_data", errors.New("manifest data name is not beside the transcript"))
 	}
 	if _, err := os.Stat(priorData); err != nil {
-		return declined("no_data")
+		return declined("no_data", err)
 	}
 	if m.Snapshot.Binding.PrefixSHA256 != sum {
-		return declined("digest_mismatch")
+		return declined("digest_mismatch", nil)
 	}
 	out, err := os.CreateTemp(filepath.Dir(to), filepath.Base(transcriptSidecarPath(to))+".*.pages")
 	if err != nil {
 		logSidecarRetarget(from, err)
-		return empty
+		return declined("placement_retarget_failed", err)
 	}
 	data := out.Name()
 	if err := out.Close(); err != nil {
 		retireSidecarFile(data)
 		logSidecarRetarget(from, err)
-		return empty
+		return declined("placement_retarget_failed", err)
 	}
 	retireSidecarFile(data)
 	if err := os.Link(priorData, data); err != nil {
 		logSidecarRetarget(from, err)
-		retireSidecarFile(data)
-		return declined("placement_retarget_failed")
+		return declined("placement_retarget_failed", err)
 	}
 	backing := data + ".backing"
 	if err := os.Link(from, backing); err != nil {
 		retireSidecarFile(data)
 		logSidecarRetarget(from, err)
-		return declined("placement_retarget_failed")
+		return declined("placement_retarget_failed", err)
 	}
 	return func(removed bool) {
 		if removed {
@@ -121,7 +128,7 @@ func prepareArchivedSidecar(from, to string, sum [sha256.Size]byte) func(bool) {
 				return
 			} else {
 				logSidecarRetarget(to, err)
-				slog.Default().Info("conversation transcript sidecar archive retarget declined", "module", "conversation", "path", from, "reason", "placement_retarget_failed")
+				declined("placement_retarget_failed", err)
 			}
 		}
 		retireSidecarFile(backing)
@@ -174,7 +181,13 @@ func installArchivedSidecar(to, data, backing string, m transcriptSidecarManifes
 func logSidecarRetarget(path string, err error) {
 	cause := "placement_retarget_failed"
 	var errno syscall.Errno
-	if errors.As(err, &errno) && (errno == 18 || (runtime.GOOS == "windows" && errno == 17)) {
+	// EXDEV is 18 on Linux and macOS; on Windows 18 is ERROR_NO_MORE_FILES and
+	// the cross-volume code is ERROR_NOT_SAME_DEVICE (17).
+	crossVolume := syscall.Errno(18)
+	if runtime.GOOS == "windows" {
+		crossVolume = 17
+	}
+	if errors.As(err, &errno) && errno == crossVolume {
 		cause = "cross_volume"
 	}
 	slog.Default().Warn("conversation transcript sidecar archive retarget deferred", "module", "conversation",

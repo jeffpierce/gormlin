@@ -123,6 +123,12 @@ func TestArchiveDeclineReasonCodes(t *testing.T) {
 			if !strings.Contains(got, "reason="+reason) || strings.Count(got, "conversation transcript sidecar archive retarget declined") != 1 {
 				t.Fatalf("decline reason %q was not logged exactly once: %s", reason, got)
 			}
+			switch reason {
+			case "manifest_unreadable", "invalid", "tail_uncertain", "no_data":
+				if !strings.Contains(got, "error=") {
+					t.Fatalf("decline %q dropped the error behind it: %s", reason, got)
+				}
+			}
 		})
 	}
 }
