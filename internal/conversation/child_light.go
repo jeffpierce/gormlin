@@ -40,7 +40,9 @@ func (s *Store) LoadChildAdmissions() error {
 	if err != nil {
 		return err
 	}
-	if st.fullyLoaded() {
+	st.lightMu.Lock()
+	defer st.lightMu.Unlock()
+	if st.lightReady || st.fullyLoaded() {
 		return nil
 	}
 	started := time.Now()
@@ -96,6 +98,7 @@ func (s *Store) LoadChildAdmissions() error {
 			recordChildWorkOrigin(h.rec.Admission)
 		}
 	}
+	st.lightReady = unreadable == 0
 	log.Info("conversation.child.admissions_loaded", "module", "conversation", "children", known, "read_whole", whole,
 		"left_the_active_jobs", gone, "unreadable", unreadable, "bytes_read", bytes, "jobs_listed_ms", listed.Milliseconds(),
 		"elapsed_ms", time.Since(started).Milliseconds(),

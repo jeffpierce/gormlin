@@ -3,6 +3,7 @@ package goals
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -29,12 +30,12 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 			sel.WorkRole != request.WorkRole || sel.ExplicitGoalID != request.ExplicitGoalID || !sameOpaqueIDs(sel.ExplicitGoalIDs, request.AmbiguousExplicitGoalIDs) {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: operation already has a different selection")
 		}
-		return seam.GoalExecutionCaptureReply{Reason: sel.Reason}, nil
+		return seam.GoalExecutionCaptureReply{Reason: sel.Reason, UnallocatedGoalIDs: slices.Clone(sel.UnallocatedGoalIDs)}, nil
 	}
 	if snapshot, found, e := s.snapshotFor(request.OperationID); e != nil {
 		return seam.GoalExecutionCaptureReply{}, e
 	} else if found {
-		if snapshot.ConversationID != request.ConversationID || snapshot.WorkRole != request.WorkRole ||
+		if snapshot.ConversationID != request.ConversationID || snapshot.WorkRole != request.WorkRole && !childConversationSnapshot(snapshot, request) ||
 			request.ExplicitGoalID != "" && snapshot.GoalID != request.ExplicitGoalID || len(request.AmbiguousExplicitGoalIDs) > 0 {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: operation already has a different goal snapshot")
 		}
@@ -76,6 +77,12 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 			matched = append(matched, g)
 		}
 	}
+	if len(matched) == 0 && request.ExplicitGoalID == "" {
+		// No goal runs in this conversation; it may be where a goal's child works.
+		if reply, handled, e := s.captureChildConversation(request); handled || e != nil {
+			return reply, e
+		}
+	}
 	if len(matched) != 1 {
 		reason := "multiple_active_goals"
 		if len(matched) == 0 {
@@ -109,7 +116,7 @@ func (s *Store) GoalExecutionForOperation(ctx context.Context, operation seam.Op
 		return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: snapshot}, nil
 	}
 	if sel, found := s.ops.selection(operation); found {
-		return seam.GoalExecutionCaptureReply{Reason: sel.Reason}, nil
+		return seam.GoalExecutionCaptureReply{Reason: sel.Reason, UnallocatedGoalIDs: slices.Clone(sel.UnallocatedGoalIDs)}, nil
 	}
 	return seam.GoalExecutionCaptureReply{}, nil
 }
@@ -120,6 +127,14 @@ func (s *Store) recordSelection(request seam.GoalExecutionCapture, reason string
 		WorkRole: request.WorkRole, ExplicitGoalID: request.ExplicitGoalID, ExplicitGoalIDs: request.AmbiguousExplicitGoalIDs, Reason: reason}
 	s.ops.putSelection(request.OperationID, rec)
 	return rec
+}
+
+// childConversationSnapshot reports whether the snapshot is a goal's delegated
+// work found by its child conversation, which the message authority captures
+// as the conversation agent's primary work.
+func childConversationSnapshot(snapshot seam.GoalExecutionSnapshot, request seam.GoalExecutionCapture) bool {
+	return snapshot.WorkRole == "delegated" && snapshot.WorkOriginID != "" && request.WorkRole == "primary" &&
+		request.InheritedParentOperationID == "" && request.InheritedWorkOriginID == "" && request.DAGSource == nil
 }
 
 var _ seam.GoalExecutionSnapshotAuthority = (*Store)(nil)

@@ -106,6 +106,10 @@ type Authority struct {
 	steersNow                map[seam.OpaqueID]seam.LiveControlCommand
 	goalContinuations        seam.GoalContinuationAuthority
 	goalUsage                seam.GoalUsageMembershipWriter
+	goalChildHolds           seam.GoalChildConversationHolds
+	stopGoalChildHolds       func()
+	goalHeldShown            map[seam.OpaqueID]seam.OpaqueID         // conversation → shown hold notice event
+	goalReleased             map[seam.OpaqueID]seam.GoalChildRelease // conversation → ended goal that let its held work go, not yet shown
 	goals                    seam.GoalAuthority
 	onGoalTerminal           func(context.Context, seam.GoalExecutionSnapshot, seam.SendCommand, seam.BindingCoordinate, seam.WorkBindingIntent, *seam.RouteModelCoordinate, seam.Outcome, *seam.TypedError, bool, seam.OpaqueID) error
 	recoveryReservations     map[seam.OpaqueID]bool
@@ -236,6 +240,7 @@ func New(cfg Config) *Authority {
 		inFlight:        make(map[seam.OpaqueID]*opState),
 		counts:          make(map[seam.Outcome]int),
 	}
+	a.watchGoalChildHolds()
 	a.workerWG.Add(1)
 	go a.dispatchLoop()
 	return a
@@ -251,7 +256,12 @@ func (a *Authority) Close() {
 	a.admissionWG.Wait()
 	a.requestShutdownCancellation()
 	a.releasePendingWorkOnShutdown()
-	a.stopOnce.Do(func() { close(a.stopCh) })
+	a.stopOnce.Do(func() {
+		if a.stopGoalChildHolds != nil {
+			a.stopGoalChildHolds()
+		}
+		close(a.stopCh)
+	})
 	a.workerWG.Wait()
 	a.activeWG.Wait()
 	if a.live != nil {

@@ -98,6 +98,10 @@ type childRecord struct {
 	// JobWake is recorded atomically with a command child's terminal outcome.
 	// Its absence on an older row means the continuation decision is unknown.
 	JobWake *childJobWakeRecord `json:"job_wake,omitempty"`
+	// ConversationIDs are the conversations this child's work runs in, recorded
+	// the first time its delegated work runs there (child_conversation.go). A
+	// turn woken in one later is still the goal's delegated work.
+	ConversationIDs []seam.OpaqueID `json:"conversation_ids,omitempty"`
 }
 
 type childJobWakeRecord struct {

@@ -60,6 +60,8 @@ type childState struct {
 	// light holds the admitted children read before the full load (child_light.go):
 	// the assignment and the command only, no results. Guarded by mu; dropped when
 	// the full load finishes.
+	lightMu     sync.Mutex // serializes the one-time assignment head load
+	lightReady  bool       // guarded by lightMu
 	light       map[seam.OpaqueID]childOriginRecord
 	bootOrigins map[seam.OpaqueID]struct{}
 	origins     map[seam.OpaqueID]childOriginRecord
