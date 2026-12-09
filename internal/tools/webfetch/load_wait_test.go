@@ -1,10 +1,31 @@
 package webfetch
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
 	"testing"
 	"time"
 )
+
+func TestLoadProgressLogsFetchID(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	w := loadWait{began: time.Now().Add(-loadProgressEvery), lastLog: time.Now().Add(-loadProgressEvery)}
+	w.progress(context.Background(), "fetch-123", "https://news.example/story")
+
+	var record map[string]any
+	if err := json.Unmarshal(logs.Bytes(), &record); err != nil {
+		t.Fatalf("decode progress log: %v", err)
+	}
+	if record["msg"] != "web_fetch still loading" || record["fetch_id"] != "fetch-123" || record["host"] != "news.example" {
+		t.Fatalf("progress log = %#v, want message, fetch_id, and host", record)
+	}
+}
 
 func shortLoadWait(t *testing.T) {
 	t.Helper()
@@ -23,7 +44,7 @@ func TestFetchReadsAReadablePageWithoutItsLoadEvent(t *testing.T) {
 		Text: "The article text is here.", DocumentReadyState: "interactive"}}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, f := run(ctx, s, "", s.page.URL)
+	out, f := run(ctx, s, "", "fetch-test", s.page.URL)
 	if f != nil {
 		t.Fatalf("readable page without a load event: %s", f.Error())
 	}
@@ -37,7 +58,7 @@ func TestFetchReadsAReadablePageWithoutItsLoadEvent(t *testing.T) {
 	blank := &fakeSession{events: make(chan Event), page: Page{URL: "about:blank", DocumentReadyState: "complete"}}
 	stopped, stop := context.WithCancel(context.Background())
 	time.AfterFunc(100*time.Millisecond, stop)
-	if _, f = run(stopped, blank, "", "https://news.example/other"); f == nil || f.code != "ERR-WEB-FETCH-CANCELLED" {
+	if _, f = run(stopped, blank, "", "fetch-test", "https://news.example/other"); f == nil || f.code != "ERR-WEB-FETCH-CANCELLED" {
 		t.Fatalf("uncommitted page: failure %v, want ERR-WEB-FETCH-CANCELLED after Stop", f)
 	}
 }

@@ -86,7 +86,7 @@ func fetchFresh(ctx context.Context, call tools.ToolCall, opener Opener, g *gate
 	if err != nil {
 		return refuse(ctx, fetchID, t.Host, &failure{code: "ERR-WEB-FETCH-BROWSER", message: "the fetch browser was not ready; creation or cleanup may still be settling: " + err.Error()}, began)
 	}
-	out, f := run(ctx, session, req.Selector, t.URL)
+	out, f := run(ctx, session, req.Selector, fetchID, t.URL)
 	closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 	closeErr := session.Close(closeCtx)
 	closeCancel()
