@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -34,6 +35,11 @@ func (s *policyRestoreFloorStore) ReadContextCheckpointProjection(_ context.Cont
 	}
 	return &seam.ContextCheckpoint{ID: "new-summary", ConversationID: c.ConversationID,
 		CoveredGeneration: s.newestFloor, Method: seam.ContextSummaryMethod, Summary: "new summary"}, nil
+}
+
+func (s *policyRestoreFloorStore) ReadPolicyParkSignal(_ context.Context, operation, park seam.OpaqueID) (seam.PolicyParkSignal, error) {
+	return seam.PolicyParkSignal{OperationID: operation, ParkID: park, State: "ready",
+		Resume: &seam.PolicyParkResume{ParkID: park, RulingCommandID: "ruling"}}, nil
 }
 
 func (s *policyRestoreFloorStore) LoadTranscriptAfter(_ context.Context, _ seam.OpaqueID, floor int) (seam.Transcript, error) {
@@ -116,15 +122,56 @@ func TestPolicyRestoreHistoryMismatchIsTypedAndLogged(t *testing.T) {
 }
 
 func TestPolicyRestoreOldCanonicalWithoutStoppedTurnStillRefuses(t *testing.T) {
-	a, job, store, _, state := policyRestoreFloorFixture(t, 3, 8)
+	a, job, store, logs, state := policyRestoreFloorFixture(t, 0, 8)
 	stopped := policyRestoreEntry(3, "stopped")
 	stopped.Outcome, stopped.PartialCommitted = seam.OutcomeCancelled, true
-	store.byFloor[3] = seam.Transcript{Conversation: state.Canonical.History.Conversation, Entries: []seam.TranscriptEntry{stopped}}
+	store.whole = seam.Transcript{Conversation: state.Canonical.History.Conversation, Entries: []seam.TranscriptEntry{stopped}}
 	state.Canonical.History.Entries = nil // old-build park dropped this stopped turn
 	state.Pending.History.Entries = nil
-	_, err := a.reconstructPolicyRequest(context.Background(), job, state)
-	var typed seam.TypedError
-	if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "policy_restore_history_mismatch" {
-		t.Fatalf("old canonical error = %v, want typed policy_restore_history_mismatch", err)
+	job.policyRestore = &state
+	sink := &fakeSink{}
+	job.sink = sink
+	job.op.policyParkID = "park"
+	job.policyStream = newSequencedSink(sink, job.op.configRevision, job.op, job.cmd, "stream")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		a.runPolicyRestore(job)
+	}()
+	select {
+	case <-done:
+	case <-time.After(1500 * time.Millisecond):
+		a.mu.Lock()
+		cancelCause := job.op.cancelCauseFunc
+		a.mu.Unlock()
+		if cancelCause != nil {
+			cancelCause(context.Canceled)
+		}
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("restore loop did not stop after cancellation")
+		}
+		t.Fatalf("restore did not settle after one read; whole reads=%d", store.wholeReads)
+	}
+	if store.wholeReads != 1 || len(store.readFloors) != 0 {
+		t.Fatalf("restore reads: whole=%d floors=%v, want one whole-transcript read", store.wholeReads, store.readFloors)
+	}
+	_, _, results, failures := sink.snapshot()
+	if len(results) != 1 || results[0].Error == nil || results[0].Error.UnderlyingCause.Type != "policy_restore_history_mismatch" || len(failures) != 1 {
+		t.Fatalf("restore did not end once with the typed mismatch: results=%+v failures=%+v", results, failures)
+	}
+	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	rejected := 0
+	for _, line := range lines {
+		if strings.Contains(line, "message: policy restore history rejected") {
+			rejected++
+			if !strings.Contains(line, "floor_generation=0") || !strings.Contains(line, "newest_floor_generation=8") {
+				t.Fatalf("mismatch decision receipt omitted floors: %s", line)
+			}
+		}
+	}
+	if rejected != 1 {
+		t.Fatalf("mismatch decision receipt count = %d, want one; logs: %s", rejected, logs.String())
 	}
 }
