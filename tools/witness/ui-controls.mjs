@@ -24,6 +24,7 @@ import { dagEvidence } from './dag-evidence.mjs';
 import { commandSweep } from './command-sweep.mjs';
 import { childLabels } from './child-labels.mjs';
 import { archiveMonths } from './archive-months.mjs';
+import { hollyBoard, hollyDag, hollyFs } from './holly.mjs';
 import { compactBrief } from './compact-brief.mjs';
 import { phase1Queue, phase1Stop, phase1Fetch, phase1Checkpoint, phase1Stall, phase1FetchId, phase1Escape, phase1QueueSibling, phase1Progress } from './phase1.mjs';
 
@@ -36,6 +37,9 @@ scenarios['command-sweep'] = commandSweep;
 scenarios['child-labels'] = childLabels;
 scenarios['archive-months'] = archiveMonths;
 scenarios['compact-brief'] = compactBrief;
+scenarios['holly-dag'] = hollyDag;
+scenarios['holly-fs'] = hollyFs;
+scenarios['holly-board'] = hollyBoard;
 scenarios['phase1-queue'] = phase1Queue;
 scenarios['phase1-stop'] = phase1Stop;
 scenarios['phase1-fetch'] = phase1Fetch;
@@ -57,7 +61,7 @@ const newestBuild = () => {
   for (const d of dirs.reverse()) { const p = path.join(cache, d, 'package', 'Gormlin'); if (fs.existsSync(path.join(p, 'gormlin'))) return p; }
   throw new Error('no Linux build found under ~/.cache/gormlin-linux-build-*; run tools/build-linux.sh first');
 };
-const pkg = arg('pkg', newestBuild());
+const pkg = arg('pkg', null) || newestBuild();
 const dataRoot = arg('data-root', path.join(home, '.gormlin-witness'));
 const port = arg('port', null) ? Number(arg('port', 0)) : await freePort();
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -112,7 +116,7 @@ try {
     await page.getByLabel('Message', { exact: true }).waitFor({ timeout: 60000 });
     await sleep(2000);
   };
-  const ctx = { page, log: new HostLog(dataRoot), shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl'), dataRoot, restartApp };
+  const ctx = { page, log: new HostLog(dataRoot), shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl'), dataRoot, outDir, restartApp };
   await page.goto(`http://127.0.0.1:${port}/`);
   await connectModel(ctx);
   for (const name of names) {

@@ -24,6 +24,7 @@
 // is appended to <log> as one JSON line (the harness reads it to correlate).
 import http from 'node:http';
 import fs from 'node:fs';
+import { hollyAction } from './holly-model.mjs';
 
 export function startMockModel({ port = 0, logPath }) {
   const log = (o) => fs.appendFileSync(logPath, JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n');
@@ -35,7 +36,7 @@ export function startMockModel({ port = 0, logPath }) {
       if (req.method === 'GET' && url.endsWith('/models')) {
         log({ kind: 'models' });
         res.setHeader('content-type', 'application/json');
-        return res.end(JSON.stringify({ object: 'list', data: [{ id: 'witness-model', object: 'model' }] }));
+        return res.end(JSON.stringify({ object: 'list', data: (process.env.WITNESS_HOLLY === '1' ? ['witness-model', 'witness-worker'] : ['witness-model']).map(id => ({ id, object: 'model' })) }));
       }
       if (req.method === 'POST' && url.endsWith('/chat/completions')) {
         let body = {};
@@ -166,6 +167,11 @@ function chat(body, res, log) {
     res.write('data: [DONE]\n\n');
     return res.end();
   }
+  if (/^HOLLY_REJECT_REQUEST/m.test(prompt)) {
+    log({ kind: 'holly-provider-refusal', model: body.model });
+    res.writeHead(400, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ error: { message: 'witness deliberate request refusal', type: 'invalid_request_error' } }));
+  }
   if (body.stream) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); }
   else { res.setHeader('content-type', 'application/json'); }
   const send = (delta, finish) => {
@@ -180,6 +186,25 @@ function chat(body, res, log) {
   const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
   if (!body.stream) { // only the connect probe uses this; keep it minimal
     return res.end(JSON.stringify({ id: 'wit-1', object: 'chat.completion', created: 1, model: 'witness-model', choices: [{ index: 0, message: { role: 'assistant', content: 'mock reply' }, finish_reason: 'stop' }], usage }));
+  }
+  const holly = hollyAction(prompt, thisTurn, tools, text);
+  if (holly?.name) {
+    const id = `call_wit_${holly.name}_${++callSeq}`;
+    log({ kind: 'holly-call', id, ...holly });
+    send({ role: 'assistant', content: null, tool_calls: [{ index: 0, id, type: 'function', function: { name: holly.name, arguments: JSON.stringify(holly.args) } }] });
+    send({}, 'tool_calls');
+    return done('tool_calls', usage);
+  }
+  if (holly?.error) log({ kind: 'holly-error', ...holly, last: text(last) });
+  if (/^HOLLY_WORKER \d+/m.test(prompt)) {
+    log({ kind: 'holly-worker', model: body.model, prompt });
+    const timer = setTimeout(() => {
+      send({ role: 'assistant', content: 'Holly worker finished' });
+      send({}, 'stop');
+      done('stop', usage);
+    }, /^HOLLY_WORKER 1\b/m.test(prompt) ? 12000 : 20);
+    res.on('close', () => clearTimeout(timer));
+    return;
   }
   if (mode && mode[0].startsWith('WITNESS_DAG') && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'dag'))) {
     const call = (name, args) => { send({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_wit_${name}_${++callSeq}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); send({}, 'tool_calls'); return done('tool_calls', usage); };

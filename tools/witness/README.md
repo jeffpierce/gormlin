@@ -90,3 +90,21 @@ no backwards pair; the `clock:` lines catch it).
 * Windows process semantics (process groups, `kill_ms` on a real Windows tree) and the packaged
   Windows app's behaviour.
 * The Graph canvas has no size in a headless page, so task selection uses the Table view.
+
+## Holly DAG and filesystem comparison
+
+From a witness checkout inside WSL, run the scenarios against an explicit, already
+built package. Use a fresh output directory for each revision:
+
+```
+sh tools/witness/holly-run.sh /path/to/package/Gormlin /path/to/witness-output/main
+```
+
+The launcher uses a fresh scratch home and data root. The mock exposes a parent
+model and a worker model so the run-wide default can be checked independently of
+the parent's selected model. If submitting the default fails, the harness submits
+the same 40-task shape without that field to exercise Jobs and worker dispatch.
+The filesystem scenario uses a Linux file lease on an ordinary scratch file.
+It checks whether a second chat's four mutations finish while the leased
+replacement is waiting, then releases the lease and collects the eventual
+receipts. This does not exercise Darwin metadata handling.
