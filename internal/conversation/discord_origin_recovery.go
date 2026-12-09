@@ -3,7 +3,10 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,9 +18,6 @@ func (s *Store) enqueueDurableDiscordOrigin(ctx context.Context, endpoint seam.S
 		return nil, err
 	}
 	terminal, _, indexErr := readDeliveryIndex(ctx, files, string(source.conversation), "discord_origin", transcriptIndexStrict, indexedDiscordTerminal(source.item))
-	if deliveryIndexUnwired(indexErr) {
-		terminal, indexErr = legacyDiscordTerminal(ctx, files, source)
-	}
 	if indexErr != nil {
 		return nil, indexErr
 	}
@@ -96,41 +96,6 @@ func discordTerminalContent(result seam.Result, conversation seam.OpaqueID) (str
 	return text, attachments, nil
 }
 
-func legacyDiscordTerminal(ctx context.Context, files *TranscriptFiles, source discordSource) (*TerminalResultLine, error) {
-	results, _, admissions, err := files.TerminalResults(ctx, string(source.conversation))
-	if err != nil {
-		return nil, err
-	}
-	operation := ""
-	for id, admission := range admissions {
-		var accepted seam.Accepted
-		if err := json.Unmarshal(admission.Accepted, &accepted); err != nil {
-			return nil, fmt.Errorf("Discord origin admission unreadable: %w", err)
-		}
-		match := accepted.CommandID == source.item
-		for _, item := range accepted.InboxItems {
-			match = match || item.ItemID == source.item
-		}
-		if match {
-			if operation != "" && operation != id {
-				return nil, fmt.Errorf("Discord origin has multiple admitted operations")
-			}
-			operation = id
-		}
-	}
-	if operation == "" {
-		return nil, nil
-	}
-	var terminal *TerminalResultLine
-	for i := range results {
-		if results[i].OperationID == operation {
-			terminal = &results[i]
-		}
-	}
-	return terminal, nil
-
-}
-
 func indexedDiscordTerminal(item seam.OpaqueID) func(*deliveryIndexRead) (*TerminalResultLine, error) {
 	return func(r *deliveryIndexRead) (*TerminalResultLine, error) {
 		root, err := readInboxPage[inboxIndexRoot](r, "")
@@ -143,39 +108,48 @@ func indexedDiscordTerminal(item seam.OpaqueID) func(*deliveryIndexRead) (*Termi
 		if err := inboxRefusal(root.Admission); err != nil {
 			return nil, err
 		}
-		command, err := readInboxPage[[]inboxIndexRef](r, inboxIndexKey("command", item))
-		if err != nil {
-			return nil, err
-		}
-		meta, err := readInboxPage[inboxIndexItem](r, inboxIndexKey("item", item))
-		if err != nil {
-			return nil, err
-		}
+		candidateCount, selectedCount := 0, 0
+		defer func() {
+			slog.DebugContext(r.ctx, "conversation.discord.origin_recovery_candidates", "module", "conversation", "item_id", item,
+				"candidate_count", candidateCount, "selected_count", selectedCount)
+		}()
 		var operation string
-		visited := make(map[string]bool)
-		for _, ref := range append(command, meta.Refs...) {
-			if ref.Kind != "admission" || visited[ref.Entry] {
-				continue
+		var candidates []transcriptIndexLocator
+		candidatePosition := make(map[string]int)
+		err = r.iterate(transcriptIndexQuery{Posting: transcriptIndexByInboxSource, Key: "Discord DM"}, func(ref transcriptIndexLocator) (bool, error) {
+			candidateCount++
+			if ref.Kind != "admission" || ref.OperationID == "" {
+				return true, nil
 			}
-			visited[ref.Entry] = true
-			r.receipt.SelectedEntries++
-			// TerminalResults historically selects the latest admission per
-			// operation. An older match cannot override a newer admission.
+			if pos, ok := candidatePosition[ref.OperationID]; ok {
+				if ref.Ordinal > candidates[pos].Ordinal {
+					candidates[pos] = ref
+				}
+				return true, nil
+			}
+			candidatePosition[ref.OperationID] = len(candidates)
+			candidates = append(candidates, ref)
+			return true, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, ref := range candidates {
+			// Keep admission recency and terminal lookup on this operation's posting.
 			var latest transcriptIndexLocator
-			err := r.iterate(transcriptIndexQuery{Posting: transcriptIndexByOperation, Key: string(ref.Operation), NewestFirst: true}, func(loc transcriptIndexLocator) (bool, error) {
+			if err := r.iterate(transcriptIndexQuery{Posting: transcriptIndexByOperation, Key: ref.OperationID, NewestFirst: true}, func(loc transcriptIndexLocator) (bool, error) {
 				if loc.Kind == "admission" {
 					latest = loc
 					return false, nil
 				}
 				return true, nil
-			})
-			if err != nil {
+			}); err != nil {
 				return nil, err
 			}
 			if latest.EntryID == "" {
-				return nil, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+				return nil, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("Discord origin operation has no admission")}
 			}
-			if latest.EntryID != ref.Entry {
+			if latest.EntryID != ref.EntryID {
 				continue
 			}
 			admission, err := r.readLine(latest)
@@ -186,17 +160,18 @@ func indexedDiscordTerminal(item seam.OpaqueID) func(*deliveryIndexRead) (*Termi
 			if err := json.Unmarshal(admission.Accepted, &a); err != nil {
 				return nil, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: err}
 			}
-			match := a.CommandID == item
+			match := false
 			for _, candidate := range a.InboxItems {
-				match = match || candidate.ItemID == item
+				match = match || candidate.ItemID == item && candidate.SourceRef == "Discord DM" && candidate.Transport == "discord"
 			}
 			if !match {
-				return nil, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable}
+				return nil, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("Discord source posting does not match retained handoff")}
 			}
 			if operation != "" && operation != admission.OperationID {
-				return nil, fmt.Errorf("Discord origin has multiple admitted operations")
+				return nil, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("Discord origin has multiple admitted operations")}
 			}
 			operation = admission.OperationID
+			selectedCount++
 		}
 		if operation == "" {
 			return nil, nil
@@ -213,6 +188,14 @@ func indexedDiscordTerminal(item seam.OpaqueID) func(*deliveryIndexRead) (*Termi
 			terminal = &TerminalResultLine{EntryID: result.EntryID, OperationID: operation, Result: result.Result, At: result.At}
 			return false, nil
 		})
+		if err == nil {
+			entry := ""
+			if terminal != nil {
+				entry = terminal.EntryID
+			}
+			slog.DebugContext(r.ctx, "conversation.discord.origin_recovery_selected", "module", "conversation", "item_id", item,
+				"operation_id", operation, "result_entry_id", entry)
+		}
 		return terminal, err
 	}
 }
