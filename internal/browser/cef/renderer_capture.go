@@ -42,11 +42,13 @@ func (h *Host) CaptureRenderer(ctx context.Context, handle Handle) (capture.Resu
 			} else if errors.Is(err, context.Canceled) {
 				code = "cancelled"
 			}
-		err = &capture.Error{Code: code, Stage: "platform_capture", ProcessError: cause}
+			err = &capture.Error{Code: code, Stage: "platform_capture", ProcessError: cause}
 		}
 		h.log.Warn("cef.capture.refused", "module", moduleBrowser, "receipt", true,
 			"handle", handle, "browser_id", before.browserID, "source", "platform_capture",
-			"stage", captureErrorStage(err), "cause", cause)
+			"stage", captureErrorStage(err), "cause", cause,
+			"worker_process_error", captureWorkerProcessError(err),
+			"worker_stderr_tail", captureWorkerStderrTail(err))
 		return capture.Result{}, err
 	}
 	after, err := h.rendererCaptureTarget(ctx, handle)
@@ -61,7 +63,6 @@ func (h *Host) CaptureRenderer(ctx context.Context, handle Handle) (capture.Resu
 		return capture.Result{}, err
 	}
 	result.Metadata.BrowserID = int64(before.browserID)
-	result.Metadata.RendererRequestID = axSequence.Add(1)
 	result.Metadata.RendererViewHandle = before.view
 	result.Metadata.RendererTargetBounds = &before.bounds
 	result.Metadata.RendererTargetBoundsUnit = captureBoundsUnit()
@@ -69,11 +70,27 @@ func (h *Host) CaptureRenderer(ctx context.Context, handle Handle) (capture.Resu
 	result.Metadata.CompletedAt = time.Now().UTC()
 	result.Metadata.Consistency = "same_native_browser_lifetime_and_geometry_before_after; DOM_and_pixels_not_atomic"
 	h.log.Info("cef.capture.observed", "module", moduleBrowser, "receipt", true,
-		"request_id", result.Metadata.RendererRequestID, "handle", handle, "browser_id", before.browserID,
+		"handle", handle, "browser_id", before.browserID,
 		"view", before.view, "native_child", before.nativeChild, "geometry_revision", before.geometryRevision,
 		"target_bounds", before.bounds, "source", result.Metadata.Source, "width", result.Width,
 		"height", result.Height, "png_bytes", len(result.PNG), "elapsed_ms", time.Since(started).Milliseconds())
 	return result, nil
+}
+
+func captureWorkerProcessError(err error) string {
+	var typed *capture.Error
+	if errors.As(err, &typed) {
+		return typed.ProcessError
+	}
+	return ""
+}
+
+func captureWorkerStderrTail(err error) string {
+	var typed *capture.Error
+	if errors.As(err, &typed) {
+		return typed.WorkerStderrTail
+	}
+	return ""
 }
 
 func (h *Host) captureTargetRefused(handle Handle, stage string, cause error) error {

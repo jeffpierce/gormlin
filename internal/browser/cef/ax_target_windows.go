@@ -53,5 +53,57 @@ func nativeAXTarget(ctx context.Context, h *Host, handle Handle) (platformAXTarg
 func nativeAXSource() string { return "windows_uia" }
 
 func selectPlatformAX(response computeruse.Response, _ platformAXTarget) ([]computeruse.Element, error) {
-	return response.Elements, nil
+	byID := make(map[string]computeruse.Element, len(response.Elements))
+	children := make(map[string][]string, len(response.Elements))
+	documentRoots := make([]string, 0, 2)
+	for _, element := range response.Elements {
+		byID[element.ID] = element
+		if element.ParentID != "" {
+			children[element.ParentID] = append(children[element.ParentID], element.ID)
+		}
+		if element.Role == "document" {
+			documentRoots = append(documentRoots, element.ID)
+		}
+	}
+	if len(documentRoots) == 0 {
+		return nil, fmt.Errorf("platform accessibility tree has no document root")
+	}
+	rootID, rootSize := "", -1
+	for _, candidate := range documentRoots {
+		queue, visited := []string{candidate}, map[string]bool{}
+		for len(queue) > 0 {
+			id := queue[0]
+			queue = queue[1:]
+			if visited[id] {
+				continue
+			}
+			visited[id] = true
+			queue = append(queue, children[id]...)
+		}
+		if len(visited) > rootSize {
+			rootID, rootSize = candidate, len(visited)
+		}
+	}
+	pageIDs := map[string]bool{}
+	queue := []string{rootID}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		if pageIDs[id] {
+			continue
+		}
+		pageIDs[id] = true
+		queue = append(queue, children[id]...)
+	}
+	page := make([]computeruse.Element, 0, len(pageIDs))
+	for _, element := range response.Elements {
+		if !pageIDs[element.ID] {
+			continue
+		}
+		if element.ID == rootID {
+			element.ParentID = ""
+		}
+		page = append(page, element)
+	}
+	return page, nil
 }

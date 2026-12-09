@@ -186,6 +186,9 @@ func pagePayload(action, format, contentKey string, page readsnap.Page, fresh bo
 			ignored["cause"] = page.Meta.IgnoredNodesCause
 		}
 		payload["ignored_nodes"] = ignored
+		if len(page.Meta.UnavailableRoles) > 0 {
+			payload["unavailable_roles"] = page.Meta.UnavailableRoles
+		}
 	}
 	if page.OversizeItem {
 		payload["oversize_item"] = true

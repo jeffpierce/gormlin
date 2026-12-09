@@ -23,6 +23,7 @@ type AccessibilityExtraction struct {
 	Source                string                  `json:"source,omitempty"`
 	IgnoredNodesAvailable bool                    `json:"ignored_nodes_available"`
 	IgnoredNodesCause     string                  `json:"ignored_nodes_cause,omitempty"`
+	UnavailableRoles      map[string]string       `json:"unavailable_roles,omitempty"`
 	NodeCount             int                     `json:"node_count"`
 	ContentBytes          int64                   `json:"content_bytes"`
 	RawBytes              int                     `json:"raw_bytes"`

@@ -55,6 +55,7 @@ type Meta struct {
 	Source                string
 	IgnoredNodesAvailable bool
 	IgnoredNodesCause     string
+	UnavailableRoles      map[string]string
 	TakenAt               time.Time
 	Walk                  WalkStats
 }

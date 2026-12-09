@@ -24,16 +24,20 @@ typedef struct {
     char id[CU_ID];
     char parent_id[CU_ID];
     char name[CU_NAME];
+    char description[CU_NAME];
     char role[64];
     char automation_id[CU_NAME];
     char class_name[CU_NAME];
     char value[CU_TEXT];
+    char role_source[32];
     char patterns[CU_PATTERNS];
     char toggle_state[32];
     char expand_state[32];
     int x, y, width, height;
-    int enabled, focused, offscreen, password;
-    int selected, has_selected, read_only, has_read_only, text_truncated;
+    int enabled, focused, focusable, has_focusable, offscreen, password;
+    int selected, has_selected, read_only, has_read_only, required, has_required;
+    int multiline, has_multiline;
+    int level, has_level, text_truncated;
 } CUElement;
 
 int cu_init(void);

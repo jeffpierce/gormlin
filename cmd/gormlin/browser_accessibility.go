@@ -73,6 +73,7 @@ func (d cefDOM) ExtractAccessibility(ctx context.Context) (string, dom.Accessibi
 	result.Source = nativeSource.Source
 	result.IgnoredNodesAvailable = nativeSource.IgnoredNodesAvailable
 	result.IgnoredNodesCause = nativeSource.IgnoredNodesCause
+	result.UnavailableRoles = nativeSource.UnavailableRoles
 	provenance := tools.ExecutionContextFrom(ctx)
 	// DEBUG: the call's one INFO is the tool's "browser read served".
 	slog.DebugContext(ctx, "browser accessibility tree observed", "module", "browser", "receipt", true,

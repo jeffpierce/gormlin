@@ -6,34 +6,18 @@
 #include "shim_wheel.h"
 #include "shim_context_menu_api.h"
 
-/* Public shim surface called from Go via cgo. Deliberately CEF-free so the Go
- * side only sees plain C types; the implementation files compile against the
- * real CEF 154 C-API headers under third_party/cef154/include. Grown from a
- * single-browser, single-window trusted-input spike into a multi-browser,
- * parent-embedded shape for production use.
+/* Public CEF-free, plain-C API called through cgo. The implementation builds
+ * against CEF 158 headers; each browser has its own positive handle returned
+ * by shim_create_browser, and APIs are scoped to that handle.
  *
- * All functions must be called from the single OS thread that ran
- * shim_bootstrap/shim_start/shim_do_work (the CEF browser UI thread: a
- * dedicated locked goroutine on the Go side). Strings are
- * UTF-16 buffers with explicit lengths; buffers only need to live for the
- * duration of the call. `void*` window handles carry a Win32 HWND without
- * requiring windows.h here.
- *
- * Every browser is identified by a small positive integer handle returned by
- * shim_create_browser; 0 is never a valid handle. There is no process-wide
- * "the browser" — every other API below takes a handle and looks it up in an
- * internal table (shim_internal.h / shim_handlers.c).
+ * Call on the CEF UI thread. UTF-16 inputs carry lengths and live through the
+ * call; void* window handles avoid requiring windows.h in this header.
  */
 
-/* Loads libcef.dll from the given Release dir and runs cef_execute_process.
- * Returns >=0 when this process was a CEF subprocess (exit with that code),
- * -1 when this is the browser process (continue), <=-1000 on load failure. */
+/* Runs cef_execute_process: >=0 helper, -1 browser, <=-1000 load failure. */
 int shim_bootstrap(const unsigned short* cef_release_dir, int dir_len);
 
-/* Exit status of a CEF helper that refused to run because it is not inside
- * its sandbox (macOS: shim_core_darwin.c init_helper_sandbox). Chromium's own
- * result codes stop at 42 (chrome/common/chrome_result_codes.h), so 77
- * (sysexits EX_NOPERM) names this cause alone. Mirrored in helper_exit.go. */
+/* Exit status for a CEF helper refused by the macOS sandbox. */
 #define SHIM_HELPER_EXIT_SANDBOX_REFUSED 77
 
 #if defined(__APPLE__)
@@ -107,13 +91,6 @@ typedef struct shim_context_readback_t {
 } shim_context_readback_t;
 /* Reads the actual browser host context, not just the requested kind. */
 int shim_context_readback(int handle, shim_context_readback_t* out);
-/* Requests Chromium's computed main-frame Accessibility.getFullAXTree.
- * Results arrive asynchronously through goCefAXResult. 0=accepted, else the
- * refusal (ax_refusal.go); *call_returned is what the refusing call returned. */
-int shim_ax_read(int handle, int message_id, int* call_returned);
-/* Fixed Page.captureScreenshot compositor read; never changes foreground,
- * input ownership or stage visibility. Same asynchronous result observer. */
-int shim_renderer_capture(int handle, int message_id, int* call_returned);
 typedef struct shim_capture_target_t {
   int browser_id;
   unsigned long long view;
@@ -122,6 +99,8 @@ typedef struct shim_capture_target_t {
   int x, y, width, height;
 } shim_capture_target_t;
 int shim_capture_target(int handle, shim_capture_target_t* out);
+int shim_ax_set_accessibility_state(int handle, int state);
+int shim_ax_enable_accessibility(int handle);
 
 /* Shell message channel: bind an exact shell-context handle, then send typed
  * page transport strings. 0 is success; nonzero means refused/no effect. */
@@ -318,5 +297,4 @@ enum { SHIM_KEY_RAWKEYDOWN = 0, SHIM_KEY_KEYDOWN = 1, SHIM_KEY_KEYUP = 2, SHIM_K
 
 /* Mouse buttons mirror cef_mouse_button_type_t 1:1. */
 enum { SHIM_MOUSE_LEFT = 0, SHIM_MOUSE_MIDDLE = 1, SHIM_MOUSE_RIGHT = 2 };
-
 #endif /* CEF_SHIM_H */

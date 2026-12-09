@@ -17,6 +17,14 @@ import (
 func NativeAvailable() bool { return true }
 
 func ExecuteNative(req Request) Response {
+	if req.Action == "inspect_stable" {
+		req.Action = "inspect"
+		return inspectStable(req, executeNativeMac)
+	}
+	return executeNativeMac(req)
+}
+
+func executeNativeMac(req Request) Response {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return Response{Cause: "native_request_encode_failed"}

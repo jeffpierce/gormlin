@@ -4,7 +4,6 @@ package cef
 
 /*
 #include "shim.h"
-extern int shim_ax_enable_accessibility(int handle);
 */
 import "C"
 
@@ -16,6 +15,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/computeruse"
 )
@@ -24,6 +24,7 @@ type AXReadMetadata struct {
 	Source                string
 	IgnoredNodesAvailable bool
 	IgnoredNodesCause     string
+	UnavailableRoles      map[string]string
 }
 
 type platformAXTarget struct {
@@ -101,6 +102,7 @@ func (h *Host) ReadAXTree(ctx context.Context, handle Handle) ([]byte, int32, AX
 	if err := h.enablePlatformAccessibility(readCtx, handle); err != nil {
 		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "cef_accessibility_enable", err)
 	}
+	defer h.restorePlatformAccessibilityDefault(id, handle)
 	target, err := nativeAXTarget(readCtx, h, handle)
 	if err != nil {
 		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_target", err)
@@ -125,18 +127,61 @@ func (h *Host) ReadAXTree(ctx context.Context, handle Handle) ([]byte, int32, AX
 		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_tree_truncated",
 			&ReadError{Code: "result_too_large", Cause: "native accessibility provider truncated the tree"})
 	}
+	platformNodeCount := len(response.Elements)
+	documentRootCount := 0
+	for _, element := range response.Elements {
+		if element.Role == "document" {
+			documentRootCount++
+		}
+	}
 	response.Elements, err = selectPlatformAX(response, target)
 	if err != nil {
 		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "browser_subtree_match", err)
 	}
+	rootID, rootRole := "", ""
+	for _, element := range response.Elements {
+		if element.Role == "document" && element.ParentID == "" {
+			rootID, rootRole = element.ID, element.Role
+			break
+		}
+	}
+	h.log.Info("cef.ax.scope.selected", "module", moduleBrowser, "receipt", true,
+		"request_id", id, "handle", handle, "source", nativeAXSource(),
+		"root_id", rootID, "root_role", rootRole, "cause", "cef_document_subtree",
+		"document_root_candidates", documentRootCount,
+		"platform_node_count", platformNodeCount, "page_node_count", len(response.Elements),
+		"excluded_node_count", platformNodeCount-len(response.Elements))
+	roleSources := map[string]int{"aria_role": 0, "heading_level": 0, "landmark_type": 0, "localized_landmark_type": 0, "control_type": 0}
+	for _, element := range response.Elements {
+		roleSources[element.RoleSource]++
+	}
+	h.log.Info("cef.ax.roles.selected", "module", moduleBrowser, "receipt", true,
+		"request_id", id, "cause", "aria_role_then_heading_then_landmark_then_control_type",
+		"aria_role_count", roleSources["aria_role"], "heading_level_count", roleSources["heading_level"],
+		"landmark_type_count", roleSources["landmark_type"],
+		"localized_landmark_type_count", roleSources["localized_landmark_type"],
+		"control_type_count", roleSources["control_type"])
 	nodes, err := nativeAXNodes(response.Elements)
 	if err != nil {
 		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_tree_shape",
 			&ReadError{Code: "result_type", Cause: err.Error()})
 	}
+	if derived := len(nodes) - len(response.Elements); derived > 0 {
+		h.log.Info("cef.ax.names.derived", "module", moduleBrowser, "receipt", true,
+			"request_id", id, "source", "uia_value_pattern", "cause", "control_value_exposed_as_accessible_text",
+			"derived_node_count", derived)
+	}
+	stateCount := 0
+	for _, node := range nodes {
+		stateCount += len(node.Properties)
+	}
+	h.log.Info("cef.ax.states.mapped", "module", moduleBrowser, "receipt", true,
+		"request_id", id, "source", "windows_uia", "cause", "uia_properties_to_accessibility_state_names",
+		"node_count", len(nodes), "state_count", stateCount)
 	raw, err := json.Marshal(struct {
-		Nodes []nativeAXNode `json:"nodes"`
-	}{Nodes: nodes})
+		Nodes            []nativeAXNode    `json:"nodes"`
+		UnavailableRoles map[string]string `json:"unavailable_roles,omitempty"`
+	}{Nodes: nodes, UnavailableRoles: nativeAXUnavailableRoles(nativeAXSource())})
 	if err != nil {
 		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_tree_encode",
 			&ReadError{Code: "result_type", Cause: err.Error()})
@@ -146,11 +191,24 @@ func (h *Host) ReadAXTree(ctx context.Context, handle Handle) ([]byte, int32, AX
 			&ReadError{Code: failed, Cause: "renderer or browser lifecycle ended during native accessibility read"})
 	}
 	meta := AXReadMetadata{Source: nativeAXSource(), IgnoredNodesCause: "windowed_platform_tree"}
+	meta.UnavailableRoles = nativeAXUnavailableRoles(meta.Source)
 	h.log.Info("cef.ax.reply", "module", moduleBrowser, "receipt", true, "request_id", id,
 		"handle", handle, "read_kind", "accessibility_tree", "success", true,
 		"source", meta.Source, "ignored_nodes_available", false, "node_count", len(nodes),
-		"result_bytes", len(raw), "outcome", "observed")
+		"unavailable_roles", meta.UnavailableRoles, "result_bytes", len(raw), "outcome", "observed")
 	return raw, id, meta, nil
+}
+
+func nativeAXUnavailableRoles(source string) map[string]string {
+	if source != "windows_uia" {
+		return nil
+	}
+	return map[string]string{
+		"InlineTextBox":                   "Chromium text-run nodes are absent from the UIA RawView; text is exposed as ControlType Text.",
+		"MenuListPopup":                   "the collapsed select exposes a combobox Value pattern; its popup subtree is absent from UIA RawView.",
+		"paragraph":                       "the fixture paragraphs are exposed as generic elements with text children; UIA provides no paragraph role or level.",
+		"StaticText (button descendants)": "UIA folds button content into the button Name and exposes no descendant text node.",
+	}
 }
 
 func (h *Host) axFailedRead(id int32) string {
@@ -189,15 +247,24 @@ func (h *Host) enablePlatformAccessibility(ctx context.Context, handle Handle) e
 		return err
 	}
 	if outcome != 0 {
-		if outcome == 1 {
-			return &ReadError{Code: "closed", Cause: "CEF browser is gone or is not a readable page"}
-		}
-		return &ReadError{Code: "unavailable", Cause: fmt.Sprintf("CEF set_accessibility_state refused: outcome=%d", int(outcome))}
+		return mapAXEnableOutcome(int(outcome))
 	}
 	return nil
 }
 
+func mapAXEnableOutcome(outcome int) error {
+	switch outcome {
+	case 1:
+		return &ReadError{Code: "closed", Cause: "tab_not_live"}
+	case 3:
+		return &ReadError{Code: "unavailable", Cause: "context_not_host_readable"}
+	default:
+		return &ReadError{Code: "unavailable", Cause: fmt.Sprintf("CEF set_accessibility_state refused: outcome=%d", outcome)}
+	}
+}
+
 func (h *Host) inspectPlatformAX(ctx context.Context, target platformAXTarget) (computeruse.Response, error) {
+	started := time.Now()
 	executable, err := os.Executable()
 	if err != nil {
 		return computeruse.Response{}, fmt.Errorf("current executable unavailable: %w", err)
@@ -207,9 +274,14 @@ func (h *Host) inspectPlatformAX(ctx context.Context, target platformAXTarget) (
 		return computeruse.Response{}, fmt.Errorf("private worker directory unavailable: %w", err)
 	}
 	backend := computeruse.NewWorkerBackend(executable, dataRoot, h.log)
-	response, runErr := backend.Execute(ctx, computeruse.Request{Action: "inspect", WindowID: target.windowID})
+	response, runErr := backend.Execute(ctx, computeruse.Request{Action: "inspect_stable", WindowID: target.windowID})
 	closeErr := backend.Close()
 	removeErr := os.RemoveAll(dataRoot)
+	h.log.Info("cef.ax.worker.completed", "module", moduleBrowser, "receipt", true,
+		"cause", "one_fresh_computer_use_helper_per_read", "worker_processes", 1,
+		"tree_observations", response.InspectAttempts, "tree_wait_ms", response.InspectWaitMS,
+		"tree_ready_cause", response.InspectReadyCause,
+		"node_count", len(response.Elements), "elapsed_ms", time.Since(started).Milliseconds())
 	if runErr != nil || closeErr != nil || removeErr != nil {
 		return response, errors.Join(runErr, closeErr, removeErr)
 	}

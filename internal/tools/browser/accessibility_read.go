@@ -73,7 +73,8 @@ func (f *Family) readAccessibilityTree(ctx context.Context, params map[string]an
 		page, err = store.PutItems(readsnap.PutRequest{Owner: owner, Kind: accessibilityKind, FromEnd: args.fromEnd,
 			Limit: args.limit, Epoch: epoch, Meta: readsnap.Meta{URL: tree.URL, Title: tree.Title,
 				Source: tree.Source, IgnoredNodesAvailable: tree.IgnoredNodesAvailable, IgnoredNodesCause: tree.IgnoredNodesCause,
-				Walk: readsnap.WalkStats{VisitedNodes: tree.NodeCount, WalkMs: tree.ParseMS}}}, items)
+				UnavailableRoles: tree.UnavailableRoles,
+				Walk:             readsnap.WalkStats{VisitedNodes: tree.NodeCount, WalkMs: tree.ParseMS}}}, items)
 		if err == nil {
 			break
 		}
