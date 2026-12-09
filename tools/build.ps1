@@ -230,6 +230,10 @@ try {
             $shimRoot = Join-Path $repoRoot 'internal/browser/cef'
             $rendererSources = @(
                 'shim_read_common.c', 'shim_read_render.c', 'shim_read_render_eval.c',
+                'shim_branding_policy_render.c',
+                'shim_branding_script.c',
+                'shim_branding_context_queue.c',
+                'shim_branding_native_child_render.c',
                 'shim_shell_render.c', 'shim_shell_menu_render.c', 'shim_shell_wire.c',
                 'shim_webmcp_common.c', 'shim_webmcp_render.c', 'shim_webmcp_render_msg.c',
                 'shim_webmcp_install.c', 'shim_context_menu_render_effect.c', 'shim_context_menu_render_result.c',

@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_branding.h"
 #ifdef _WIN32
 #include "shim_child_process_windows.h"
 #endif
@@ -170,6 +171,7 @@ static void render_context_created_impl(
   unsigned short frame_id[READ_FRAME_CAP], context_id[READ_TOKEN_CAP];
   int bid, frame_len, i, slot = -1;
   (void)self;
+  shim_branding_render_created(browser, frame, context);
   if (frame == NULL || frame->is_main == NULL || !frame->is_main(frame) ||
       context == NULL || !render_is_main_world(frame, context)) return;
   render_renderer_id();

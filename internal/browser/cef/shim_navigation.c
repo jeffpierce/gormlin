@@ -2,6 +2,7 @@
 
 #include "shim_navigation_private.h"
 #include "shim_attachment_download.h"
+#include "shim_branding.h"
 #include "shim_secure.h"
 
 void shim_responsive_install(cef_request_handler_t* request); /* shim_responsive.c */
@@ -77,6 +78,7 @@ static void CEF_CALLBACK on_frame_created(cef_frame_handler_t* self,
   unsigned short frame_id[NAV_TEXT_CAP];
   int trunc = 0, len, bid, handle;
   (void)self;
+  shim_branding_frame_policy(browser, frame);
   if (!frame_is_main(frame)) goto done;
   bid = browser_id(browser);
   handle = shim_table_find_by_browser_id(bid); /* UI thread only. */
@@ -191,6 +193,7 @@ void shim_native_navigation_install(cef_client_t* client) {
     if (g_frame != NULL) {
       g_frame->on_frame_created = on_frame_created;
       g_frame->on_frame_destroyed = on_frame_destroyed;
+      g_frame->on_frame_attached = shim_branding_frame_attached;
     }
   }
   if (client != NULL) {

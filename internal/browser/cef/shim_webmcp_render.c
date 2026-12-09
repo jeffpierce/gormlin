@@ -6,8 +6,11 @@
  * enforces the type table and caps; nothing here parses a body. */
 
 #include "shim_internal.h"
+#include "shim_branding.h"
 #include "shim_read_render_private.h"
 #include "shim_webmcp_render_private.h"
+
+extern void shim_branding_render_retire(int browser_id);
 
 static wm_browser_t g_wm_browsers[WEBMCP_BROWSER_SLOTS];
 static int g_wm_browser_overflow = 0;
@@ -68,6 +71,8 @@ void CEF_CALLBACK shim_webmcp_on_browser_created(
       }
     }
   }
+  if (kind == WEBMCP_KIND_PAGE)
+    (void)shim_branding_page_from_extra_info(browser, extra_info);
   if (extra_info != NULL) extra_info->base.release(&extra_info->base);
   if (browser != NULL) browser->base.release(&browser->base);
 }
@@ -76,6 +81,7 @@ void CEF_CALLBACK shim_webmcp_on_browser_destroyed(
     cef_render_process_handler_t* self, cef_browser_t* browser) {
   wm_browser_t* b = wm_find_browser(render_browser_id(browser));
   (void)self;
+  shim_branding_render_retire(render_browser_id(browser));
   if (b != NULL) {
     free(b->script);
     memset(b, 0, sizeof(*b));
@@ -210,6 +216,7 @@ cef_v8handler_t* shim_webmcp_post_handler(void) {
 
 void shim_webmcp_render_released(cef_browser_t* browser, cef_v8context_t* context) {
   int i, bid = render_browser_id(browser);
+  shim_branding_context_released(browser, context);
   for (i = 0; i < WEBMCP_CONTEXT_SLOTS; i++) {
     wm_context_t* entry = &g_wm_contexts[i];
     if (!entry->used || entry->browser_id != bid ||

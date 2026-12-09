@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_branding.h"
 #include "shim_read_render_private.h"
 
 #define READ_ORIGIN_SLOTS 64
@@ -254,6 +255,8 @@ static int read_client_message_impl(cef_client_t* self, cef_browser_t* browser,
   if (shim_ext_browser_message(browser, frame, source_process, message))
     return 1;
   if (shim_context_menu_browser_message(browser, frame, source_process, message))
+    return 1;
+  if (shim_branding_browser_message(browser, frame, source_process, message))
     return 1;
   if (shim_input_observe_browser_message(browser, frame, source_process, message))
     return 1;

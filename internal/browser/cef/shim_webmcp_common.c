@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_branding.h"
 #include "shim_slot_state.h"
 #include "shim_webmcp_go.h"
 
@@ -68,6 +69,22 @@ cef_dictionary_value_t* shim_webmcp_extra_info(int kind) {
   if (kind == WEBMCP_KIND_PAGE) {
     shim_set_str(&key, SHIM_UTF16_LITERAL("gormlin_script"), 14);
     shim_set_str(&value, g_script, g_script_len);
+    if (!dict->set_string(dict, &key, &value)) goto fail;
+    const char* suffix = strstr(shim_branding_user_agent, " Gormlin/");
+    unsigned short empty[1] = {0};
+    shim_set_str(&key, SHIM_UTF16_LITERAL("gormlin_brand_enabled"), 21);
+    if (!dict->set_int(dict, &key, shim_branding_page_enabled && suffix != NULL))
+      goto fail;
+    shim_set_str(&key, SHIM_UTF16_LITERAL("gormlin_brand_suffix"), 20);
+    if (suffix != NULL) {
+      unsigned short wide[128];
+      size_t i, n = strlen(suffix);
+      if (n >= sizeof(wide) / sizeof(wide[0])) goto fail;
+      for (i = 0; i < n; i++) wide[i] = (unsigned char)suffix[i];
+      shim_set_str(&value, wide, (int)n);
+    } else {
+      shim_set_str(&value, empty, 0);
+    }
     if (!dict->set_string(dict, &key, &value)) goto fail;
   }
   return dict;
