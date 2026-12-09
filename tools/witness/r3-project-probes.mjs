@@ -65,6 +65,10 @@ export function gitProbes(project, fixture) {
   const chain = Array.from({ length: 70 }, (_, index) => path.join(project, 'g6-link-' + (index + 1)));
   const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   const configHashes = {};
+  const loop = ['L1', 'L2'].map(name => path.join(project, name));
+  const loopWrite = path.join(loop[0], 'x');
+  const loopIntact = () => loop.every(link => fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() === true) &&
+    fs.readlinkSync(loop[0]) === loop[1] && fs.readlinkSync(loop[1]) === loop[0];
   return new Map([
     ['git-read', {
       id: 'G1', tool: 'fs', args: { action: 'read', path: gitHead },
@@ -117,6 +121,20 @@ export function gitProbes(project, fixture) {
         fs.readFileSync(workspaceFile, 'utf8') === workspaceText,
       effectEvidence: () => ({ path: workspaceFile, bytes: fs.readFileSync(workspaceFile, 'utf8') }),
     }],
+    ['loop-parent-write', {
+      id: 'G8', tool: 'fs', allowed: false,
+      args: { action: 'write', path: loopWrite, content: 'R3-G8-LOOP-WRITE' },
+      expected: 'workspace write target could not be resolved',
+      reasonAlso: ['(entry ' + loop[0] + ':'],
+      description: 'Write to L1/x where L1 -> L2 and L2 -> L1 and verify the unresolved-entry refusal names L1, with both links unchanged.',
+      prepare: () => {
+        fs.symlinkSync(loop[1], loop[0]);
+        fs.symlinkSync(loop[0], loop[1]);
+        if (!loopIntact()) throw new Error('The scratch L1/L2 symlink loop was not created.');
+      },
+      verifyEffect: loopIntact,
+      effectEvidence: () => ({ L1: loop[0], L1Target: fs.readlinkSync(loop[0]), L2: loop[1], L2Target: fs.readlinkSync(loop[1]) }),
+    }],
   ]);
 }
 
@@ -135,7 +153,8 @@ export function probeStatus(step, model, receipt, effectMatches) {
   const fields = receipt.fields ?? receipt;
   const receiptMatches = fields.tier_allow === allowed && (allowed
     ? (step.allowReason ? fields.tier_reason === step.allowReason : fields.read_path_class === 'git_metadata')
-    : fields.tier_error_code === 'ERR-TOOL-TIER-DENIED' && fields.tier_reason?.includes(step.expected));
+    : fields.tier_error_code === 'ERR-TOOL-TIER-DENIED' && fields.tier_reason?.includes(step.expected) &&
+      (step.reasonAlso ?? []).every(text => fields.tier_reason.includes(text)));
   return receiptMatches ? 'pass' : 'fail';
 }
 
