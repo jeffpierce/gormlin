@@ -179,7 +179,12 @@ func resolveProjectWritePath(raw string, roots []string) (string, string, error)
 				current = localResolved
 				continue
 			} else {
-				return "", entry, errors.Join(resolveErr, localErr)
+				return "", entry, func() error {
+					if resolveErr.Error() == localErr.Error() {
+						return resolveErr
+					}
+					return errors.New(resolveErr.Error() + "; " + localErr.Error())
+				}()
 			}
 		}
 		// Once an ancestor is absent, every later component is a new name.

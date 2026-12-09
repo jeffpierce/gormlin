@@ -113,6 +113,9 @@ func logToolTierDecision(ctx context.Context, origin Origin, tier seam.ResolvedP
 }
 
 func tierRefusalSentence(origin Origin, tier seam.ResolvedPermissionTier, family, action string, class ActionClassName, reason string) string {
+	if strings.HasPrefix(reason, "workspace write target could not be resolved") {
+		return family + " " + action + " is refused: " + reason + ". The path (or a link or junction on it) could not be followed, so the write was refused."
+	}
 	if family == ComputerUseFamily && strings.HasPrefix(reason, computerUseHolderPrefix) {
 		return reason + "."
 	}
@@ -132,7 +135,7 @@ func tierRefusalSentence(origin Origin, tier seam.ResolvedPermissionTier, family
 	if reason == "workspace write target is outside this conversation's workspace" || reason == "workspace write target is protected" || strings.HasPrefix(reason, "project tier requires exec cwd") {
 		return family + " " + action + " is refused: " + reason + ". Choose a permitted workspace target or ask the operator to change the tier."
 	}
-	if strings.Contains(reason, "child") || strings.Contains(reason, "DAG") {
+	if reason == subagentTierPending {
 		return family + " " + action + " is refused: " + reason + ". Ask the operator to configure a permitted child tier."
 	}
 	return family + " " + action + " needs " + required + "; this conversation is in " + string(tier.Tier) + ". Ask the operator to change the tier."
@@ -144,7 +147,7 @@ func requiredTierOptions(tier seam.PermissionTier, family, action string, class 
 	}
 	if tier == seam.PermissionTierProject && (strings.Contains(reason, "outside this conversation's workspace") ||
 		strings.Contains(reason, "workspace write target is protected") || strings.HasPrefix(reason, "project tier requires exec cwd") ||
-		strings.Contains(reason, "child") || strings.Contains(reason, "DAG")) {
+		reason == subagentTierPending) {
 		return "full"
 	}
 	switch class {

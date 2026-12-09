@@ -48,3 +48,16 @@ func TestProjectWriteRejectsJunctionIntoGitMetadata(t *testing.T) {
 	result := f.run(t, map[string]any{"action": "write", "path": filepath.Join("J", "x"), "content": "blocked"})
 	requireGitProtected(t, result)
 }
+
+func TestProjectWriteRejectsWriteBelowJunctionIntoGitMetadata(t *testing.T) {
+	f := newGitWriteFixture(t)
+	gitHooks := filepath.Join(f.root, ".git", "hooks")
+	if err := os.MkdirAll(gitHooks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(f.root, "J")
+	createProjectJunction(t, link, filepath.Join(f.root, ".git"))
+
+	result := f.run(t, map[string]any{"action": "write", "path": filepath.Join("J", "hooks", "x"), "content": "blocked"})
+	requireGitProtected(t, result)
+}
