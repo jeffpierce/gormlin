@@ -28,6 +28,7 @@ func (s *Store) scanResultPageConversation(ctx context.Context, conversation, or
 	receipt := transcriptIndexReceipt{Caller: opts.Caller, Site: opts.Site, Reason: opts.Reason, ReadID: opts.ReadID, ConversationID: string(conversation), Sidecar: "unreported"}
 	var pin transcriptIndexPin
 	var candidates int
+	var qualifiedCommands, commandsWithoutResult int
 	defer func() {
 		if pin != nil {
 			if closeErr := pin.Close(); closeErr != nil {
@@ -43,10 +44,12 @@ func (s *Store) scanResultPageConversation(ctx context.Context, conversation, or
 			if errors.As(err, &indexed) {
 				receipt.Cause = indexed.Cause
 			}
-			slog.WarnContext(ctx, "work replay result page refused", append(receipt.logArgs(), "page_cut", receipt.PrefixBytes, "page_candidates", candidates)...)
+			slog.WarnContext(ctx, "work replay result page refused", append(receipt.logArgs(), "page_cut", receipt.PrefixBytes,
+				"page_candidates", candidates, "qualified_commands", qualifiedCommands, "commands_without_result", commandsWithoutResult)...)
 			return
 		}
-		slog.DebugContext(ctx, "work replay result page", append(receipt.logArgs(), "page_cut", receipt.PrefixBytes, "page_candidates", candidates)...)
+		slog.DebugContext(ctx, "work replay result page", append(receipt.logArgs(), "page_cut", receipt.PrefixBytes,
+			"page_candidates", candidates, "qualified_commands", qualifiedCommands, "commands_without_result", commandsWithoutResult)...)
 	}()
 
 	var acquire transcriptIndexReadReport
@@ -110,25 +113,30 @@ func (s *Store) scanResultPageConversation(ctx context.Context, conversation, or
 		if qualifyErr != nil {
 			return false, qualifyErr
 		}
-		a := qualified.Admission
-		if !qualified.Found || qualified.Legacy || qualified.Decision != nil || a == nil || a.Legacy || qualified.ConversationID != conversation || a.Origin.Work == nil || a.Origin.Work.Producer != producer || a.Origin.Work.WorkOriginID != origin {
+		if !qualified.Found || qualified.Legacy || qualified.Decision != nil || qualified.ConversationID != conversation {
 			return false, fmt.Errorf("work result: retained command is ambiguous")
 		}
-		if a.Result == nil {
-			return true, nil
+		qualifiedCommands++
+		var accepted seam.Accepted
+		if err := json.Unmarshal(line.Accepted, &accepted); err != nil || accepted.CommandID != line.WorkReplay.Command.CommandID {
+			return false, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("retained work admission identity differs from its command posting")}
 		}
-		resultLoc, found, locateReport, locateErr := pin.Locate(ctx, resultEntryID(string(conversation), string(a.Accepted.OperationID), int64(a.Accepted.ExpectedConversationGeneration)))
+		resultLoc, found, locateReport, locateErr := pin.Locate(ctx, resultEntryID(string(conversation), string(accepted.OperationID), int64(accepted.ExpectedConversationGeneration)))
 		addWorkResultPageReport(&receipt, locateReport)
 		if locateErr != nil {
 			return false, locateErr
 		}
-		if !found || resultLoc.Kind != "result" || resultLoc.OperationID != string(a.Accepted.OperationID) || resultLoc.Generation != int64(a.Accepted.ExpectedConversationGeneration) {
+		if !found {
+			commandsWithoutResult++
+			return true, nil
+		}
+		if resultLoc.Kind != "result" || resultLoc.OperationID != string(accepted.OperationID) || resultLoc.Generation != int64(accepted.ExpectedConversationGeneration) {
 			return false, &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("retained terminal result is missing or differs")}
 		}
-		if err := verifyIndexedResultRecord(ctx, &receipt, pin, resultLoc, string(conversation), a.Accepted.OperationID); err != nil {
+		if err := verifyIndexedResultRecord(ctx, &receipt, pin, resultLoc, string(conversation), accepted.OperationID); err != nil {
 			return false, err
 		}
-		source := seam.ChildOutcomeSource{Key: childSourceProvider + ":" + string(a.Accepted.ReceiptID), Source: seam.ChildResultSource{Kind: childSourceProvider, OperationID: a.Accepted.OperationID, ReceiptID: a.Accepted.ReceiptID}}
+		source := seam.ChildOutcomeSource{Key: childSourceProvider + ":" + string(accepted.ReceiptID), Source: seam.ChildResultSource{Kind: childSourceProvider, OperationID: accepted.OperationID, ReceiptID: accepted.ReceiptID}}
 		candidates++
 		return true, visit(retainedWorkResultSource{Source: source, CommandID: line.WorkReplay.Command.CommandID})
 	})
