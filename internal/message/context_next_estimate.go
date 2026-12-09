@@ -52,9 +52,15 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 	}
 	// Only the turns after the saved summary the request starts from, as the send reads them.
 	var canonical seam.Transcript
-	if floor, _, _ := a.historyFloor(ctx, conversation.ConversationID, mode); floor > 0 {
+	floor, checkpointID, floorCause := a.historyFloor(ctx, conversation.ConversationID, mode)
+	if floor > 0 {
 		canonical, err = a.store.(seam.TranscriptAfterReader).LoadTranscriptAfter(ctx, conversation.ConversationID, floor)
 	} else {
+		if floorCause != "" {
+			a.log.Warn("message: next-request estimate read full history", "module", "message", "receipt", true,
+				"decision_point", "next_request_estimate", "conversation_id", conversation.ConversationID,
+				"floor_generation", floor, "checkpoint_id", checkpointID, "cause", floorCause)
+		}
 		canonical, err = a.store.LoadTranscript(ctx, conversation.ConversationID)
 	}
 	if err != nil {
