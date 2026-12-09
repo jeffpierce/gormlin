@@ -13,6 +13,7 @@ import (
 
 var canvasPhases = map[int]string{1: "browser_created", 2: "main_frame_commit", 3: "renderer_probe", 4: "load_end_fallback"}
 var canvasKinds = map[int]string{1: "prepaint", 2: "blank", 3: "gormlin", 4: "web_pending", 5: "web_light", 6: "web_dark", 7: "unmanaged_chrome"}
+var canvasOutcomes = map[int]string{1: "applied", 2: "kept", 3: "unavailable", 4: "probe_failed", 5: "probe_abandoned"}
 
 //export goCefPageCanvas
 func goCefPageCanvas(handle, browserID, phase, kind, outcome C.int, before, themePrimary, applied C.uint, cause *C.char) {
@@ -22,7 +23,8 @@ func goCefPageCanvas(handle, browserID, phase, kind, outcome C.int, before, them
 		return
 	}
 	args := []any{"module", moduleBrowser, "receipt", true, "handle", int(handle),
-		"browser_id", int(browserID), "phase", canvasPhases[int(phase)], "page_kind", canvasKinds[int(kind)]}
+		"browser_id", int(browserID), "phase", canvasPhases[int(phase)],
+		"page_kind", canvasKinds[int(kind)], "outcome", canvasOutcomes[int(outcome)]}
 	if cause != nil {
 		args = append(args, "cause", C.GoString(cause))
 	}
@@ -43,7 +45,7 @@ func goCefPageCanvas(handle, browserID, phase, kind, outcome C.int, before, them
 		// on a live page still warns.
 		h.log.Debug("cef.page_canvas.probe_abandoned", args...)
 	default:
-		h.log.Warn("cef.page_canvas", append(args, "outcome", rawCode("canvas_outcome", int(outcome)))...)
+		h.log.Warn("cef.page_canvas", append(args, "outcome_code", rawCode("canvas_outcome", int(outcome)))...)
 	}
 }
 
