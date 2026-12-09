@@ -196,11 +196,12 @@ async function projectBoundary(ctx) {
       const allowed = step.allowed ?? step.expected.startsWith('R3-');
       const receipt = step.id && gitTierReceipt(records, step);
       const effectMatches = step.verifyEffect?.() ?? true;
+      const effect = step.effectEvidence?.();
       const status = probeStatus(step, model, receipt, effectMatches);
       statuses.push(status);
       if (status === 'known-gap') console.log(`${name}: EXPECTED FAIL on this branch (${step.knownGap})`);
       report(id, { status, expected: step.expected, allowed, send, operation_id: turn.operation_id,
-        model, receipt, effectMatches, knownGap: step.knownGap, records: records.map(quoted) });
+        model, receipt, effectMatches, effect, knownGap: step.knownGap, records: records.map(quoted) });
     } catch (err) {
       statuses.push('not-observed');
       report(id, { status: 'not-observed', error: err.message, rows: rows().filter(r => r.lane === name) });
