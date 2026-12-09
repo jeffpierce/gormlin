@@ -77,7 +77,7 @@ func (f *TranscriptFiles) ReadEntry(ctx context.Context, conversationID string, 
 		return nil, fmt.Errorf("conversation transcript entry %s is missing", ref.EntryID)
 	}
 	if line.Kind == "message" && line.Message != nil {
-		projection, err := projectCommitted(conversationID, state.ordered)
+		projection, err := keptCommitted(state, conversationID)
 		if err != nil {
 			return nil, err
 		}
@@ -110,7 +110,7 @@ func (f *TranscriptFiles) ReadMessage(ctx context.Context, conversationID string
 	if !ok || line.Kind != "message" || line.Message == nil {
 		return Message{}, fmt.Errorf("conversation transcript message entry %s is missing", ref.EntryID)
 	}
-	projection, err := projectCommitted(conversationID, state.ordered)
+	projection, err := keptCommitted(state, conversationID)
 	if err != nil {
 		return Message{}, err
 	}

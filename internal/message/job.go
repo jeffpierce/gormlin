@@ -20,15 +20,19 @@ type dispatchJob struct {
 	inboxBoundaryHumanInput seam.OpaqueID
 	latestHumanInput        atomic.Pointer[string]
 	working                 *seam.WorkingTurnSequence
-	policyStream            *sequencedSink
-	policyResponseParts     []seam.ContentBlock
-	policyOuterRequest      *seam.DispatchRequest // runtime only; never serialized
-	policySummary           *policySummaryCursor
-	summaryCard             *compactionCard // the live chat card of the compaction being prepared
-	policySuspended         bool
-	policySuspendCause      string // host_shutdown or owner_changed; set with policySuspended
-	segmentAttemptBase      int    // usage attempts a restored job carried in from before this process
-	segmentProviderEffect   bool   // a provider request in this process may have reached the provider
+	// fullHistory is this turn's whole replayed history, read only when the
+	// summary a request applies does not cover the floor its history was read
+	// after (ensureHistoryFloor); kept so a tool loop reads it once.
+	fullHistory           *seam.Transcript
+	policyStream          *sequencedSink
+	policyResponseParts   []seam.ContentBlock
+	policyOuterRequest    *seam.DispatchRequest // runtime only; never serialized
+	policySummary         *policySummaryCursor
+	summaryCard           *compactionCard // the live chat card of the compaction being prepared
+	policySuspended       bool
+	policySuspendCause    string // host_shutdown or owner_changed; set with policySuspended
+	segmentAttemptBase    int    // usage attempts a restored job carried in from before this process
+	segmentProviderEffect bool   // a provider request in this process may have reached the provider
 	// policyRestoreCause is the last full cause the restore loop logged for a
 	// saved-summary rebuild failure, so a retry once a second logs it once.
 	policyRestoreCause     string

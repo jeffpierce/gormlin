@@ -45,7 +45,7 @@ func TestRenderedPageWaitsForHydratedText(t *testing.T) {
 		{DocumentReadyState: "complete"},
 		{DocumentReadyState: "complete", Text: "hydrated page"},
 	}}
-	page, _, _, failure := readRenderedPage(context.Background(), s, 50*time.Millisecond, time.Millisecond)
+	page, _, _, failure := readRenderedPage(context.Background(), s, 50*time.Millisecond, time.Millisecond, false)
 	if failure != nil || page.Text != "hydrated page" || s.index < 3 {
 		t.Fatalf("page=%+v reads=%d failure=%v", page, s.index, failure)
 	}
@@ -53,7 +53,7 @@ func TestRenderedPageWaitsForHydratedText(t *testing.T) {
 
 func TestRenderedPageTimeoutNamesIncompleteDocument(t *testing.T) {
 	s := &renderedSequence{pages: []Page{{DocumentReadyState: "interactive"}}}
-	_, _, _, failure := readRenderedPage(context.Background(), s, 30*time.Millisecond, time.Millisecond)
+	_, _, _, failure := readRenderedPage(context.Background(), s, 30*time.Millisecond, time.Millisecond, false)
 	if failure == nil || failure.code != "ERR-WEB-FETCH-RENDER-TIMEOUT" || !strings.Contains(failure.message, "document_ready_state=complete") {
 		t.Fatalf("render timeout note = %#v", failure)
 	}
@@ -62,7 +62,7 @@ func TestRenderedPageTimeoutNamesIncompleteDocument(t *testing.T) {
 func TestRenderedPageBoundIncludesFirstRead(t *testing.T) {
 	started := time.Now()
 	s := &blockedRead{}
-	_, _, _, failure := readRenderedPage(context.Background(), s, 15*time.Millisecond, time.Millisecond)
+	_, _, _, failure := readRenderedPage(context.Background(), s, 15*time.Millisecond, time.Millisecond, false)
 	if failure == nil || failure.code != "ERR-WEB-FETCH-RENDER-TIMEOUT" || s.deadline.IsZero() {
 		t.Fatalf("blocked first read was not reported with a bounded render timeout: failure=%#v deadline=%v", failure, s.deadline)
 	}
@@ -96,7 +96,7 @@ func (*completeThenStalled) Extract(context.Context, string) (dom.Extraction, er
 // answers Page{} plus an error on its deadline.
 func TestRenderedPageCompleteEmptyIsNotATimeoutWhenTheLastReadOverruns(t *testing.T) {
 	s := &completeThenStalled{}
-	page, _, _, failure := readRenderedPage(context.Background(), s, 40*time.Millisecond, time.Millisecond)
+	page, _, _, failure := readRenderedPage(context.Background(), s, 40*time.Millisecond, time.Millisecond, false)
 	if failure != nil || page.DocumentReadyState != "complete" || page.Text != "" || s.reads < 2 {
 		t.Fatalf("page=%+v reads=%d failure=%v", page, s.reads, failure)
 	}
@@ -104,7 +104,7 @@ func TestRenderedPageCompleteEmptyIsNotATimeoutWhenTheLastReadOverruns(t *testin
 
 func TestRenderedPageReturnsCompleteEmptyAfterBound(t *testing.T) {
 	s := &renderedSequence{pages: []Page{{DocumentReadyState: "complete"}}}
-	page, _, waitMS, failure := readRenderedPage(context.Background(), s, 30*time.Millisecond, time.Millisecond)
+	page, _, waitMS, failure := readRenderedPage(context.Background(), s, 30*time.Millisecond, time.Millisecond, false)
 	if failure != nil || page.DocumentReadyState != "complete" || page.Text != "" || waitMS < 30 {
 		t.Fatalf("page=%+v wait_ms=%d failure=%v", page, waitMS, failure)
 	}

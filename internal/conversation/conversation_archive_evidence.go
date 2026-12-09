@@ -59,7 +59,7 @@ func (f *TranscriptFiles) archiveChildEvidence(ctx context.Context, conversation
 	if err != nil {
 		return found, err
 	}
-	projection, err := projectCommitted(string(conversation), state.ordered)
+	projection, err := keptCommitted(state, string(conversation))
 	if err != nil {
 		return found, err
 	}

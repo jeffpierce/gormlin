@@ -50,7 +50,23 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 	if roleErr != nil {
 		return fail(seam.ContextEstimatePreparationUnavailable)
 	}
-	canonical, err := a.store.LoadTranscript(ctx, conversation.ConversationID)
+	// Only the turns after the saved summary the request starts from, as the send reads them.
+	var canonical seam.Transcript
+	floor, checkpointID, floorCause := a.historyFloor(ctx, conversation.ConversationID, mode)
+	if floor > 0 {
+		canonical, err = a.store.(seam.TranscriptAfterReader).LoadTranscriptAfter(ctx, conversation.ConversationID, floor)
+	} else {
+		if floorCause != "" {
+			log := a.log.Debug
+			if strings.HasPrefix(floorCause, "saved_summary_unreadable:") {
+				log = a.log.Warn
+			}
+			log("message: next-request estimate read full history", "module", "message", "receipt", true,
+				"decision_point", "next_request_estimate", "conversation_id", conversation.ConversationID,
+				"floor_generation", floor, "checkpoint_id", checkpointID, "cause", floorCause)
+		}
+		canonical, err = a.store.LoadTranscript(ctx, conversation.ConversationID)
+	}
 	if err != nil {
 		return fail(seam.ContextEstimatePreparationUnavailable)
 	}
@@ -93,6 +109,9 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 		} else if _, usesCheckpoints := a.store.(seam.ContextCheckpointStore); usesCheckpoints {
 			return fail(seam.ContextEstimateCheckpointUnavailable)
 		}
+	}
+	if !contextplan.HistoryFloorCovered(req.History, checkpoint) {
+		return fail(seam.ContextEstimateCoordinateChanged) // a newer summary landed between the two reads; the next estimate rereads
 	}
 	projected, compatibility, err := contextplan.ProjectWithCompatibility(req, checkpoint)
 	if err != nil {

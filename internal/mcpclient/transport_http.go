@@ -58,6 +58,7 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 		copyRequest.Body = &replayedBody{Reader: io.MultiReader(bytes.NewReader(prefix), request.Body), original: request.Body}
 	}
 	listen, isListen := listenAskOf(sent)
+	sentAfter := t.observer.refusalsSeen()
 	response, err := t.base.RoundTrip(copyRequest)
 	if err != nil {
 		if isListen {
@@ -71,7 +72,7 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 	if sent != nil {
 		t.observer.delivered(sent)
 	}
-	t.observer.observeHTTP(request.Context(), response.StatusCode)
+	t.observer.observeHTTP(request.Context(), request.Method, response.StatusCode, sentAfter)
 	if response.Body != nil {
 		accepted := response.StatusCode >= 200 && response.StatusCode < 300
 		if accepted && strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
