@@ -1,0 +1,135 @@
+package tools_test
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+	"github.com/jeffpierce/gormlin/internal/tools/fs"
+	"github.com/jeffpierce/gormlin/internal/workspace"
+)
+
+type gitWriteFixture struct {
+	root     string
+	registry *tools.Registry
+}
+
+func newGitWriteFixture(t *testing.T) *gitWriteFixture {
+	t.Helper()
+	root := t.TempDir()
+	policy := tools.TierPolicy{}
+	registry := tools.NewRegistry(policy)
+	registry.RegisterRich(fs.FamilyDefinition(), func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+		ctx = workspace.WithDefaultRoot(ctx, workspace.Root{Path: root, Source: "test"})
+		return fs.Dispatch(ctx, policy, call.Arguments)
+	})
+	return &gitWriteFixture{root: root, registry: registry}
+}
+
+func (f *gitWriteFixture) run(t *testing.T, args map[string]any) tools.ToolResult {
+	t.Helper()
+	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{
+		OperationID: "git-write-test", WorkspaceRoot: f.root,
+		PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject, Source: seam.PermissionTierSourceConversation},
+	})
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := f.registry.Run(ctx, tools.ToolCall{ID: "git-write-test", Name: "fs", Arguments: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func requireGitProtected(t *testing.T, result tools.ToolResult) {
+	t.Helper()
+	if !result.IsError || !strings.Contains(result.Content, "workspace write target is protected") {
+		t.Fatalf("write was not refused as protected: %+v", result)
+	}
+}
+
+func createGitTestSymlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("OS refuses symlink creation: %v", err)
+	}
+}
+
+func TestProjectWriteRejectsDanglingGitLinkDelete(t *testing.T) {
+	f := newGitWriteFixture(t)
+	link := filepath.Join(f.root, ".git", "hooks", "pre-commit")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	createGitTestSymlink(t, "missing-hook", link)
+	requireGitProtected(t, f.run(t, map[string]any{"action": "delete", "path": filepath.Join(".git", "hooks", "pre-commit")}))
+	if _, err := os.Lstat(link); err != nil {
+		t.Fatalf("dangling link was removed after refusal: %v", err)
+	}
+}
+
+func TestProjectWriteRejectsMoveOntoDanglingGitLink(t *testing.T) {
+	f := newGitWriteFixture(t)
+	link := filepath.Join(f.root, ".git", "hooks", "pre-commit")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	createGitTestSymlink(t, "missing-hook", link)
+	source := filepath.Join(f.root, "source.txt")
+	if err := os.WriteFile(source, []byte("source"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	requireGitProtected(t, f.run(t, map[string]any{"action": "move", "source": "source.txt", "destination": filepath.Join(".git", "hooks", "pre-commit"), "overwrite": true}))
+	if _, err := os.Lstat(link); err != nil {
+		t.Fatalf("dangling link was removed after refusal: %v", err)
+	}
+	if data, err := os.ReadFile(source); err != nil || string(data) != "source" {
+		t.Fatalf("source changed after refused move: data=%q err=%v", data, err)
+	}
+}
+
+func TestProjectWriteRejectsGitSymlinkLoop(t *testing.T) {
+	f := newGitWriteFixture(t)
+	loop := filepath.Join(f.root, ".git", "loop")
+	if err := os.MkdirAll(filepath.Dir(loop), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	createGitTestSymlink(t, "loop", loop)
+	requireGitProtected(t, f.run(t, map[string]any{"action": "write", "path": filepath.Join(".git", "loop"), "content": "blocked"}))
+}
+
+func TestProjectWriteRejectsGitCaseInsensitiveSpelling(t *testing.T) {
+	f := newGitWriteFixture(t)
+	requireGitProtected(t, f.run(t, map[string]any{"action": "write", "path": filepath.Join(".GIT", "config"), "content": "blocked"}))
+}
+
+func TestProjectWriteRejectsWindowsGitTrailingDotAndSpace(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows path segment normalization only")
+	}
+	f := newGitWriteFixture(t)
+	for _, path := range []string{`.git.\config`, `.git \config`} {
+		t.Run(path, func(t *testing.T) {
+			requireGitProtected(t, f.run(t, map[string]any{"action": "write", "path": path, "content": "blocked"}))
+		})
+	}
+}
+
+func TestProjectWriteAllowsNormalWorkspaceTarget(t *testing.T) {
+	f := newGitWriteFixture(t)
+	result := f.run(t, map[string]any{"action": "write", "path": "normal.txt", "content": "allowed"})
+	if result.IsError {
+		t.Fatalf("normal in-project write refused: %+v", result)
+	}
+	if data, err := os.ReadFile(filepath.Join(f.root, "normal.txt")); err != nil || string(data) != "allowed" {
+		t.Fatalf("normal write missing: data=%q err=%v", data, err)
+	}
+}
