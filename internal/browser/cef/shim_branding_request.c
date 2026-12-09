@@ -79,6 +79,20 @@ static int append_brand(cef_request_t* request, const char* header,
   return header_set(request, header, next);
 }
 
+static void chromium_full_version(const char* header, const char* fallback,
+                                  char* out, size_t capacity) {
+  const char* brand = strstr(header, "\"Chromium\"");
+  const char* value = brand != NULL ? strstr(brand, ";v=\"") : NULL;
+  const char* end = value != NULL ? strchr(value + 4, '"') : NULL;
+  size_t length = end != NULL ? (size_t)(end - (value + 4)) : 0;
+  if (length == 0 || length >= capacity) {
+    snprintf(out, capacity, "%s", fallback);
+    return;
+  }
+  memcpy(out, value + 4, length);
+  out[length] = 0;
+}
+
 int shim_branding_request_headers(int browser_id, cef_frame_t* frame,
                                   cef_request_t* request, int navigation) {
   int handle;
@@ -103,10 +117,12 @@ int shim_branding_request_headers(int browser_id, cef_frame_t* frame,
     cause = "user_agent_header_update_failed";
   else if (!append_brand(request, "Sec-CH-UA", fallback, version))
     cause = "low_entropy_header_update_failed";
-  else if (high_entropy[0] != 0 &&
-           !append_brand(request, "Sec-CH-UA-Full-Version-List",
-                         "", full_version))
-    cause = "high_entropy_header_update_failed";
+  else if (high_entropy[0] != 0) {
+    chromium_full_version(high_entropy, full_version, version,
+                         sizeof(version));
+    if (!append_brand(request, "Sec-CH-UA-Full-Version-List", "", version))
+      cause = "high_entropy_header_update_failed";
+  }
   if (cause == NULL) {
     char actual[1024];
     if (!header_get(request, "User-Agent", actual, sizeof(actual)) ||

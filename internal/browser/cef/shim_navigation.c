@@ -2,6 +2,7 @@
 
 #include "shim_navigation_private.h"
 #include "shim_attachment_download.h"
+#include "shim_branding.h"
 #include "shim_secure.h"
 
 void shim_responsive_install(cef_request_handler_t* request); /* shim_responsive.c */
@@ -191,6 +192,7 @@ void shim_native_navigation_install(cef_client_t* client) {
     if (g_frame != NULL) {
       g_frame->on_frame_created = on_frame_created;
       g_frame->on_frame_destroyed = on_frame_destroyed;
+      g_frame->on_frame_attached = shim_branding_frame_attached;
     }
   }
   if (client != NULL) {

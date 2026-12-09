@@ -92,10 +92,19 @@ void shim_branding_render_created(cef_browser_t* browser, cef_frame_t* frame,
   cef_v8exception_t* exception = NULL;
   char build[128];
   const char* cause = NULL;
-  if (browser == NULL || frame == NULL || context == NULL ||
-      !goCefBrandBuildVersion(build, sizeof(build)) || goCefBrandFullOverride() ||
-      shim_webmcp_browser_kind(browser) != WEBMCP_KIND_PAGE ||
-      shim_frame_url_has_prefix(frame, "gormlin://shell/")) return;
+  if (browser == NULL || frame == NULL || context == NULL) {
+    if (browser != NULL) send_outcome(browser, frame, "renderer_context_unavailable");
+    return;
+  }
+  if (!goCefBrandBuildVersion(build, sizeof(build))) return;
+  if (goCefBrandFullOverride() || shim_frame_url_has_prefix(frame, "gormlin://shell/") ||
+      (frame->is_main != NULL && frame->is_main(frame) &&
+       shim_frame_url_has_prefix(frame, "about:blank"))) return;
+  if (shim_webmcp_browser_kind(browser) != WEBMCP_KIND_PAGE &&
+      !shim_branding_page_allowed(browser)) {
+    send_outcome(browser, frame, "renderer_browser_kind_missing");
+    return;
+  }
   if (!build_script(code, sizeof(code))) cause = "branding_script_unavailable";
   else if (context->enter == NULL || !context->enter(context))
     cause = "renderer_context_enter_failed";

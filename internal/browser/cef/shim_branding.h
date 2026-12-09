@@ -12,6 +12,10 @@ void shim_branding_render_created(cef_browser_t* browser, cef_frame_t* frame,
 int shim_branding_render_message(cef_browser_t* browser, cef_frame_t* frame,
                                  cef_process_id_t source,
                                  cef_process_message_t* message);
+int shim_branding_page_allowed(cef_browser_t* browser);
+void CEF_CALLBACK shim_branding_frame_attached(cef_frame_handler_t* self,
+    cef_browser_t* browser, cef_frame_t* frame, int reattached);
+void shim_branding_render_retire(int browser_id);
 int shim_branding_browser_message(cef_browser_t* browser, cef_frame_t* frame,
                                   cef_process_id_t source,
                                   cef_process_message_t* message);

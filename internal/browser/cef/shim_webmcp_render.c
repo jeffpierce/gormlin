@@ -9,6 +9,8 @@
 #include "shim_read_render_private.h"
 #include "shim_webmcp_render_private.h"
 
+extern void shim_branding_render_retire(int browser_id);
+
 static wm_browser_t g_wm_browsers[WEBMCP_BROWSER_SLOTS];
 static int g_wm_browser_overflow = 0;
 wm_context_t g_wm_contexts[WEBMCP_CONTEXT_SLOTS];
@@ -76,6 +78,7 @@ void CEF_CALLBACK shim_webmcp_on_browser_destroyed(
     cef_render_process_handler_t* self, cef_browser_t* browser) {
   wm_browser_t* b = wm_find_browser(render_browser_id(browser));
   (void)self;
+  shim_branding_render_retire(render_browser_id(browser));
   if (b != NULL) {
     free(b->script);
     memset(b, 0, sizeof(*b));

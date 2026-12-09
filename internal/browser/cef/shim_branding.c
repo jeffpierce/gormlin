@@ -10,6 +10,9 @@ extern int goCefBrandFullOverride(void);
 extern void goCefBrandUserAgent(char* value, int full_override);
 extern void goCefBrandRequestRetire(int browser_id);
 
+cef_value_t* (*p_cef_parse_json_buffer)(const void*, size_t,
+                                        cef_json_parser_options_t);
+
 char shim_branding_user_agent[512];
 static unsigned short product_units[128];
 
