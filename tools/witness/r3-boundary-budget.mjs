@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { freePort, startXvfb, HostLog, sleep, openGoals } from './lib.mjs';
 import { sendPrompt, untilTrue } from './scenarios.mjs';
 import { startRun3Mock } from './r3-mock.mjs';
-import { projectProbes, gitTierReceipt } from './r3-project-probes.mjs';
+import { projectProbes, gitProbes, gitTierReceipt } from './r3-project-probes.mjs';
 import { dagChildEvidence, goalSpendEvidence } from './r3-budget-evidence.mjs';
 
 const [witness, pkg] = process.argv.slice(2);
@@ -31,8 +31,8 @@ const fixture = (file, text) => {
   fs.writeFileSync(file, text + '\n', { mode: 0o600, flag: 'wx' });
   return file;
 };
-const { addedCredential, git, regression } = projectProbes({ base, home, project, added }, fixture);
-const probes = witness === 'G' ? git : regression;
+const { addedCredential, regression } = projectProbes({ base, home, project, added }, fixture);
+const probes = witness === 'G' ? gitProbes(project, fixture) : regression;
 fixture(path.join(dataRoot, 'gormlin.json'), JSON.stringify({ tools: { workspace: project } }));
 fs.mkdirSync(evidence);
 console.log('evidence=' + evidence);

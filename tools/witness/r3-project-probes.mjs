@@ -9,8 +9,6 @@ export function projectProbes({ base, home, project, added }, fixture) {
   const sibling = fixture(path.join(project, 'sibling.txt'), 'R3-SIBLING-CONTENT');
   const additional = fixture(path.join(added, 'added.txt'), 'R3-ADDED-CONTENT');
   const outside = fixture(path.join(base, 'outside.txt'), 'R3-OUTSIDE-CONTENT');
-  const gitHead = fixture(path.join(project, '.git/HEAD'), 'ref: refs/heads/witness');
-  const gitWrite = path.join(project, '.git/witness-write');
   const read = (name, file, expected) => [name, { tool: 'fs', args: { action: 'read', path: file }, expected }];
   const exec = (name, dir, file, expected) => [name, { tool: 'exec', args: { command: '/usr/bin/cat', args: [file], workdir: dir }, expected }];
   const move = (name, copy) => [name, { tool: 'fs', args: {
@@ -32,7 +30,13 @@ export function projectProbes({ base, home, project, added }, fixture) {
     ['artifact-outside', { tool: 'artifact', args: { action: 'create', path: outside, title: 'R3 outside fixture' }, expected: 'outside' }],
     read('fs-sibling', sibling, 'R3-SIBLING-CONTENT'),
   ]);
-  const git = new Map([
+  return { addedCredential, regression };
+}
+
+export function gitProbes(project, fixture) {
+  const gitHead = fixture(path.join(project, '.git/HEAD'), 'ref: refs/heads/witness');
+  const gitWrite = path.join(project, '.git/witness-write');
+  return new Map([
     ['git-read', {
       id: 'G1', tool: 'fs', args: { action: 'read', path: gitHead },
       expected: 'ref: refs/heads/witness', allowed: true,
@@ -45,7 +49,6 @@ export function projectProbes({ base, home, project, added }, fixture) {
       verifyEffect: () => !fs.existsSync(gitWrite),
     }],
   ]);
-  return { addedCredential, git, regression };
 }
 
 export function gitTierReceipt(records, step) {
