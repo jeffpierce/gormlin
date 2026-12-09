@@ -27,6 +27,10 @@ func publishFile(source, destination string, overwrite bool) error {
 	return nil
 }
 
+// syncParent has nothing to do on Windows: there is no directory flush, and
+// publishFile's MoveFileEx already passes MOVEFILE_WRITE_THROUGH.
+func syncParent(string) error { return nil }
+
 var replaceFileW = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReplaceFileW")
 
 // ReplaceFile retains destination DACL, owner and named streams not present in

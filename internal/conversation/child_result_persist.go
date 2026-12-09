@@ -31,6 +31,7 @@ var errChildJobArchived = errors.New("the child job was archived without this re
 // already holds it. The state change that goes with the result is applied by
 // captureNextJob. written is false when nothing needed writing.
 func (s *Store) persistChildResult(ctx context.Context, obs seam.ChildResultObservation) (written bool, err error) {
+	invocationLive := workInvocationPresent(obs.ChildWorkOriginID) // before childJobMu, as in captureResultInJob
 	childJobMu.Lock()
 	defer childJobMu.Unlock()
 	job, archived, err := s.homes.Jobs.ReadRetained(string(obs.ChildWorkOriginID))
@@ -54,7 +55,7 @@ func (s *Store) persistChildResult(ctx context.Context, obs seam.ChildResultObse
 	if err != nil || found {
 		return false, err
 	}
-	next, _, err := captureNextJob(job, rec, latest, obs)
+	next, _, err := captureNextJob(job, rec, latest, obs, invocationLive)
 	if err != nil {
 		return false, err
 	}

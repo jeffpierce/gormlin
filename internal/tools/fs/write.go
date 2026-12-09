@@ -73,12 +73,6 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 		return it.ToolResult{}, newToolError(CodePath, "hash and overwrite:false may not be used together; a hash guards replacement of existing content", nil)
 	}
 
-	unlock, err := beginMutation(ctx, "write")
-	if err != nil {
-		return it.ToolResult{}, err
-	}
-	defer unlock()
-
 	slog.Default().DebugContext(ctx, "fs write starting", "module", fsModule, "action", "write", "path", path, "append", appendMode, "overwrite", overwrite)
 	// The fs family dispatcher consults Policy.Decide before it invokes any
 	// action. Keep this function side-effect free until that caller has returned
@@ -130,6 +124,13 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the directory for %q could not be created", rawPath), err)
 	}
 	if appendMode {
+		// An append must not land on an inode a concurrent in-process
+		// replacement is about to rename away, so it holds the gate.
+		unlock, err := beginMutation(ctx, "append")
+		if err != nil {
+			return it.ToolResult{}, err
+		}
+		defer unlock()
 		file, openErr := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 		if openErr != nil {
 			slog.Default().ErrorContext(ctx, "fs write append open failed", "module", fsModule, "action", "write", "path", path, "error", openErr, "receipt", true)
