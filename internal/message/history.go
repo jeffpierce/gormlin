@@ -17,7 +17,7 @@ import (
 // of it (S3-31, ruling gormlin:199). A policy restore passes false: its
 // prepared request was built on the exact accepted history.
 func (a *Authority) loadDispatchHistory(ctx context.Context, cmd *seam.SendCommand, rebase bool, log *slog.Logger) (seam.Transcript, *seam.TypedError) {
-	transcript, err := a.store.LoadTranscript(ctx, cmd.ConversationID)
+	transcript, err := a.readDispatchTranscript(ctx, cmd, log)
 	if err != nil {
 		log.WarnContext(ctx, "message: conversation history could not be read", "receipt", true,
 			"module", "message", "decision_point", "context_assembly", "conversation_id", cmd.ConversationID,
@@ -74,7 +74,7 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd *seam.SendComma
 	log.Info("message: history snapshot ready", "decision_point", "context_assembly",
 		"conversation_id", c.ConversationID, "conversation_head_id", c.HeadID,
 		"conversation_generation", c.Generation, "history_entries", len(transcript.Entries)-excluded,
-		"excluded_entries", excluded, "execution_mode", cmd.ExecutionMode,
+		"excluded_entries", excluded, "history_floor", transcript.HistoryFloor, "execution_mode", cmd.ExecutionMode,
 		"recovery_attempts", recoveryAttempts, "recovery_bytes", recoveryBytes,
 		"recovery_truncated", recoveryTruncated)
 	// A crash mid-tool leaves a call with no recorded outcome. Close it for
