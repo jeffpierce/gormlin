@@ -42,6 +42,7 @@ export function startMockModel({ port = 0, logPath }) {
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* logged below */ }
         return chat(body, res, log);
       }
+      if (req.method === 'GET' && url === '/never-progress') { res.writeHead(200, {'content-type':'text/html'}); res.write('<html><head>'); res.on('close', () => log({kind:'never-progress-closed'})); return; }
       if (req.method === 'GET' && url === '/never-load') { res.writeHead(200, {'content-type':'text/html'}); return res.end('<html><body>Witness readable article text.<iframe src="/stall"></iframe></body></html>'); }
       if (req.method === 'GET' && url === '/stall') { res.writeHead(200, {'content-type':'text/html'}); res.write('waiting'); setTimeout(() => res.end(), 120000).unref(); return; }
       if (req.method === 'GET' && url.startsWith('/download/')) {
@@ -120,6 +121,13 @@ function chat(body, res, log) {
     image_after_tool: msgs.some((m, i) => imageAfterTool(i)),
     // role:content part types of every message since the latest prompt (string content reads 'string')
     shapes: thisTurn.map((m) => m.role + ':' + (Array.isArray(m.content) ? m.content.map((p) => p.type).join('+') : typeof m.content)) });
+  const stall = /^.*WITNESS_STALL (\d+)/.exec(prompt);
+  if (stall && body.stream) {
+    log({ kind: 'stall-start', seconds: Number(stall[1]), prompt });
+    const timer = setTimeout(() => { if (!res.destroyed) res.end(); }, Number(stall[1]) * 1000);
+    res.on('close', () => { clearTimeout(timer); log({ kind: 'stall-closed', prompt }); });
+    return;
+  }
   if (summaryRequest) { // before every WITNESS_ branch: the source quotes earlier prompts
     const reply = { BAD: SUMMARY_BAD, DROP: SUMMARY_DROP }[nextSummary] || SUMMARY_BRIEF;
     log({ kind: 'summary-reply', variant: nextSummary || 'brief', bytes: reply.length });

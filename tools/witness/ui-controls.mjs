@@ -25,7 +25,7 @@ import { commandSweep } from './command-sweep.mjs';
 import { childLabels } from './child-labels.mjs';
 import { archiveMonths } from './archive-months.mjs';
 import { compactBrief } from './compact-brief.mjs';
-import { phase1Queue, phase1Stop, phase1Fetch, phase1Checkpoint } from './phase1.mjs';
+import { phase1Queue, phase1Stop, phase1Fetch, phase1Checkpoint, phase1Stall, phase1FetchId, phase1Escape, phase1QueueSibling, phase1Progress } from './phase1.mjs';
 
 scenarios['phone-resume'] = phoneResume;
 scenarios['goal-count-closed'] = goalCountClosed;
@@ -40,6 +40,11 @@ scenarios['phase1-queue'] = phase1Queue;
 scenarios['phase1-stop'] = phase1Stop;
 scenarios['phase1-fetch'] = phase1Fetch;
 scenarios['phase1-checkpoint'] = phase1Checkpoint;
+scenarios['phase1-stall'] = phase1Stall;
+scenarios['phase1-escape'] = phase1Escape;
+scenarios['phase1-queue-sibling'] = phase1QueueSibling;
+scenarios['phase1-progress'] = phase1Progress;
+scenarios['phase1-fetch-id'] = phase1FetchId;
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? dflt : (process.argv[i + 1] ?? true); };
 const flag = (name) => process.argv.includes(`--${name}`);
