@@ -77,6 +77,20 @@ func (f *fakeStore) LoadTranscript(ctx context.Context, id seam.OpaqueID) (seam.
 	}
 	return t, nil
 }
+func (f *fakeStore) ReadDiagnosticTranscriptPage(ctx context.Context, id seam.OpaqueID, before int) (seam.Transcript, int, error) {
+	t, err := f.LoadTranscript(ctx, id)
+	if err != nil || before <= 0 {
+		return t, 0, err
+	}
+	entries := t.Entries[:0]
+	for _, entry := range t.Entries {
+		if entry.ConversationGeneration < before {
+			entries = append(entries, entry)
+		}
+	}
+	t.Entries = entries
+	return t, 0, nil
+}
 func (f *fakeStore) EnsureStandingMain(ctx context.Context) (seam.Conversation, error) {
 	f.ensureCalled = true
 	return f.standing, nil

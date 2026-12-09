@@ -22,26 +22,45 @@ func (s *Store) ArtifactTranscript(ctx context.Context, c seam.ConversationCoord
 		return c, 0, err
 	}
 	id := string(c.ConversationID)
-	defer files.lockConv(id, "artifact transcript metadata")()
-	view, _, info, err := files.artifactTranscriptFile(id)
+	view, path, info, err := files.artifactTranscriptFile(id)
 	if err != nil {
 		return c, 0, err
 	}
-	var head Head
-	var owner string
-	if state := files.openState(id); view == files && state != nil {
-		head, owner, err = coordinateFromState(id, state)
-		if err != nil {
-			return c, 0, err
+	var facts conversationFacts
+	if view == files {
+		unlock := files.lockConv(id, "artifact transcript metadata")
+		if state := files.openState(id); state != nil {
+			var head Head
+			head, owner, stateErr := coordinateFromState(id, state)
+			if stateErr != nil {
+				unlock()
+				return c, 0, stateErr
+			}
+			facts.HeadID, facts.Generation, facts.StandingAgentID = seam.OpaqueID(head.HeadID), int(head.Generation), seam.OpaqueID(owner)
 		}
-	} else if sum := view.savedSummary(id, info); sum != nil && sum.Head != nil && sum.Owner != nil && sum.Unreadable == "" {
-		head, owner = *sum.Head, *sum.Owner
+		unlock()
 	}
-	if owner != "" {
-		if owner != string(c.StandingAgentID) {
+	if facts.StandingAgentID == "" {
+		if sum := view.savedSummary(id, info); sum != nil && sum.Head != nil && sum.Owner != nil && sum.Unreadable == "" {
+			facts.HeadID, facts.Generation, facts.StandingAgentID = seam.OpaqueID(sum.Head.HeadID), int(sum.Head.Generation), seam.OpaqueID(*sum.Owner)
+		} else {
+			_, statErr := os.Stat(transcriptSidecarPath(path))
+			switch {
+			case statErr == nil:
+				facts, err = view.conversationFacts(ctx, seam.OpaqueID(id), nil)
+				if err != nil {
+					return c, 0, err
+				}
+			case !errors.Is(statErr, os.ErrNotExist):
+				return c, 0, statErr
+			}
+		}
+	}
+	if facts.StandingAgentID != "" {
+		if facts.StandingAgentID != c.StandingAgentID {
 			return c, 0, catalogError(seam.CodeRouteUnavailable, "artifact_transcript_owner_changed", "The retained transcript has a different owner.")
 		}
-		c.HeadID, c.Generation = seam.OpaqueID(head.HeadID), int(head.Generation)
+		c.HeadID, c.Generation = facts.HeadID, facts.Generation
 	}
 	return c, info.Size(), nil
 }

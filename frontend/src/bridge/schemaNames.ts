@@ -2,7 +2,7 @@ export const Schema = {
   ReviewQuery: 'gormlin.review.query.v1',
   ReviewCommand: 'gormlin.review.command.v1',
   MessageSend: 'gormlin.message.send.v1', MessageCancel: 'gormlin.message.cancel.v1',
-  HostDiagnostics: 'gormlin.diagnostic.host.v1', TranscriptLoad: 'gormlin.transcript.load.v1', ChildResultNavigation: 'gormlin.conversation.child-result-navigation.v1', ChildResultObservation: 'gormlin.conversation.child-result-observation.v1', ChildResultCaptureRefusals: 'gormlin.conversation.child-result-capture-refusal.v1',
+  HostDiagnostics: 'gormlin.diagnostic.host.v1', TranscriptLoad: 'gormlin.transcript.load.v1', TranscriptLoadPage: 'gormlin.transcript.load.v2', ChildResultNavigation: 'gormlin.conversation.child-result-navigation.v1', ChildResultObservation: 'gormlin.conversation.child-result-observation.v1', ChildResultCaptureRefusals: 'gormlin.conversation.child-result-capture-refusal.v1',
   StartupStatus: 'gormlin.startup.state.v1',
   MessageAccepted: 'gormlin.message.accepted.v1', MessageStream: 'gormlin.message.stream.v1',
   MessageResult: 'gormlin.message.result.v1', MessageError: 'gormlin.message.error.v1',
