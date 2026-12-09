@@ -1,4 +1,4 @@
-// Run under WSL: node tools/witness/r3-boundary-budget.mjs P1|K1|K2 /absolute/package/Gormlin
+// Run under WSL: node tools/witness/r3-boundary-budget.mjs P1|K1|K2|SIBLING /absolute/package/Gormlin
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,10 +7,11 @@ import { createRequire } from 'node:module';
 import { freePort, startXvfb, HostLog, sleep, openGoals } from './lib.mjs';
 import { sendPrompt, untilTrue } from './scenarios.mjs';
 import { startRun3Mock } from './r3-mock.mjs';
+import { dagChildEvidence, goalSpendEvidence } from './r3-budget-evidence.mjs';
 
 const [witness, pkg] = process.argv.slice(2);
-if (process.platform !== 'linux' || !['P1', 'K1', 'K2'].includes(witness) || !path.isAbsolute(pkg ?? '')) {
-  throw new Error('Run this witness in Linux with P1, K1 or K2 and the absolute package path.');
+if (process.platform !== 'linux' || !['P1', 'K1', 'K2', 'SIBLING'].includes(witness) || !path.isAbsolute(pkg ?? '')) {
+  throw new Error('Run this witness in Linux with P1, K1, K2 or SIBLING and the absolute package path.');
 }
 
 const outRoot = path.join(os.homedir(), 'gormlin-witness-out');
@@ -22,6 +23,7 @@ const project = path.join(base, 'project');
 const added = path.join(base, 'added');
 const evidence = path.join(base, 'evidence');
 const mockLog = path.join(evidence, 'mock-model.jsonl');
+const goalFrames = path.join(evidence, 'goal-frames.jsonl');
 const log = new HostLog(dataRoot);
 const fixture = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -65,7 +67,8 @@ const commands = gates.map(({ file, word }) => ({
   command: '/bin/sh', args: ['-c', 'for i in $(seq 1 150); do test -e "$1" && { printf "%s\\n" "$2"; exit; }; sleep 1; done; exit 1', 'r3-gate', file, 'R3-WAKE-' + word],
   workdir: project, background: true,
 }));
-const rows = () => fs.existsSync(mockLog) ? fs.readFileSync(mockLog, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
+const readRows = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
+const rows = () => readRows(mockLog).filter(row => row.kind !== 'usage-sent');
 const report = (name, value) => {
   console.log(name + ' ' + JSON.stringify(value));
   fs.appendFileSync(path.join(evidence, 'results.jsonl'), JSON.stringify({ name, value }) + '\n');
@@ -128,13 +131,20 @@ try {
   try {
     page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
     if (typeof payload === 'string' && /"role_totals"|"budget_observations"|"usage_memberships"/.test(payload)) {
-      fs.appendFileSync(path.join(evidence, 'goal-frames.jsonl'), JSON.stringify({ time: new Date().toISOString(), payload }) + '\n');
+      fs.appendFileSync(goalFrames, JSON.stringify({ time: new Date().toISOString(), payload }) + '\n');
     }
   }));
   await page.goto('http://127.0.0.1:' + port + '/');
     await connect(ctx);
     if (witness === 'P1') await projectBoundary(ctx);
-    else await goalsWitness(ctx, witness === 'K2');
+    else if (witness === 'SIBLING') {
+      const mark = log.mark();
+      await sendPrompt(ctx, 'R3 ordinary DAG');
+      const child = await dagChildEvidence(ctx, mark, rows);
+      await page.getByText('R3 ordinary operator submitted a DAG.', { exact: true }).waitFor();
+      await shot('SIBLING-ordinary-DAG');
+      report('SIBLING', child);
+    } else await goalsWitness(ctx, witness === 'K2');
   } catch (err) {
     await shot('failure').catch(() => {});
     report('not-observed', { error: err.message, ui: await page.locator('body').innerText().catch(() => '') });
@@ -235,8 +245,7 @@ async function goalsWitness(ctx, recoveryOnly) {
   await untilTrue(() => rows().some(r => r.lane === 'parent' && r.call?.function.name === 'dag'), 40000, 'parent submitted DAG');
   await untilTrue(() => rows().some(r => r.lane === 'leaf' && r.prompt.startsWith('R3 leaf 1 work')), 35000, 'first leaf waiting for release');
   await untilTrue(() => rows().some(r => r.lane === 'leaf' && r.prompt.startsWith('R3 leaf 2 work')), 15000, 'second leaf waiting for release').catch(() => null);
-  const dag = await untilTrue(() => rows().find(r => r.lane === 'dag-child'), 14000, 'DAG child model request').catch(() => null);
-  report('K1-delegated-work', { dag: dag ? rows().find(r => r.lane === 'dag-child') : null, mock: rows().filter(r => r.lane === 'subagent'), receipts: log.after(mark).filter(r => /goal.*(child|usage)|operator_grant_missing/.test(r.msg ?? '') || r.fields?.reason?.includes('operator_grant_missing')) });
+  const dag = await dagChildEvidence(ctx, mark, rows);
   await shot('K1-children-started');
   const pause = log.mark();
   await exact(page, 'Pause').first().click();
@@ -244,9 +253,12 @@ async function goalsWitness(ctx, recoveryOnly) {
   const accounting = page.locator('.goals__accounting').first();
   if (await accounting.isVisible()) {
     await accounting.locator('summary').click();
-    report('K1-accounting-ui', await accounting.innerText());
     await shot('K1-accounting');
   }
+  const spend = await goalSpendEvidence(ctx, mark, dag, () => readRows(mockLog), () => readRows(goalFrames));
+  report('K1b', { ...dag, status: dag.status === 'pass' && !spend.dagAttempt ? 'fail' : dag.status,
+    dagAttempt: spend.dagAttempt });
+  report('K1c', spend);
   await shot('K1-paused');
   fixture(gates[0].file, 'release');
   const held = await find(pause, r => /queued work held by goal/.test(r.msg ?? ''), 'held child wake').catch(() => null);

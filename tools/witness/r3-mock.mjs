@@ -43,6 +43,14 @@ export async function startRun3Mock(root, logPath, gates, gateFiles) {
         const step = root.get(probe);
         if (step && !calls.some(c => c.function?.name === step.tool)) call(step.tool, step.args);
         reply = 'P1 ' + probe + ': ' + (last?.role === 'tool' ? messageText(last).slice(0, 850) : 'tool result unavailable');
+      } else if (prompt.startsWith('R3 ordinary DAG')) {
+        lane = 'sibling-parent';
+        if (!calls.some(c => c.function?.name === 'dag')) {
+          call('dag', { action: 'spec_submit', title: 'R3 ordinary DAG', tasks: [
+            { key: 'child', title: 'R3 ordinary DAG child', standing_agent_id: 'agent:prime:main', instructions: 'R3 DAG work', depends_on: [] },
+          ] });
+        }
+        reply = 'R3 ordinary operator submitted a DAG.';
       } else if (prompt.includes('R3 launch children')) {
         lane = 'parent';
         const agent = 'agent:prime:main';
@@ -97,6 +105,7 @@ export async function startRun3Mock(root, logPath, gates, gateFiles) {
         chunk([{ index: 0, delta: {}, finish_reason: finish }]);
         chunk([], { usage: tokens });
         res.end('data: [DONE]\n\n');
+        log({ kind: 'usage-sent', id, lane, usage });
       };
       if (!waitForGate) return finishStream();
       res.flushHeaders();
