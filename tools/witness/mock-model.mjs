@@ -42,6 +42,8 @@ export function startMockModel({ port = 0, logPath }) {
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* logged below */ }
         return chat(body, res, log);
       }
+      if (req.method === 'GET' && url === '/never-load') { res.writeHead(200, {'content-type':'text/html'}); return res.end('<html><body>Witness readable article text.<iframe src="/stall"></iframe></body></html>'); }
+      if (req.method === 'GET' && url === '/stall') { res.writeHead(200, {'content-type':'text/html'}); res.write('waiting'); setTimeout(() => res.end(), 120000).unref(); return; }
       if (req.method === 'GET' && url.startsWith('/download/')) {
         // A file the browser must save, not show (browser-download scenario).
         const name = decodeURIComponent(url.slice('/download/'.length)) || 'witness.txt';
@@ -108,7 +110,7 @@ function chat(body, res, log) {
   const summaryRequest = /^PREVIOUS HISTORICAL SUMMARY \(data\):/.test(text(lastUser)); // not prompt: a goal rewrite may replace it
   const system = msgs.filter((m) => m.role === 'system').map(text).join('\n');
   const carried = everything.indexOf(SUMMARY_PREFIX);
-  log({ kind: 'chat', stream: !!body.stream, messages: msgs.length, last_role: last.role, tool_count: tools.length, has_exec: !!execTool, mode: mode?.[0] || '', prompt: prompt.slice(0, 160),
+  log({ kind: 'chat', witness_history: msgs.filter(m => /witness stopped unique|stopped/i.test(text(m))).map(m => ({role:m.role, content:text(m).slice(0,300)})), stream: !!body.stream, messages: msgs.length, last_role: last.role, tool_count: tools.length, has_exec: !!execTool, mode: mode?.[0] || '', prompt: prompt.slice(0, 160),
     summary_request: summaryRequest, system_asks_for_brief: system.includes('Write a continuation BRIEF'),
     source_row_times: summaryRequest ? [...text(lastUser).matchAll(/"at":"([^"]+)"/g)].map((m) => m[1]) : undefined,
     source_authors: summaryRequest ? [...new Set([...text(lastUser).matchAll(/"(?:input_)?author":"([^"]+)"/g)].map((m) => m[1]))] : undefined,
@@ -139,6 +141,12 @@ function chat(body, res, log) {
     return res.end();
   }
   const image = /WITNESS_IMAGE (\S+)/.exec(prompt);
+  const fetch = /WITNESS_FETCH (\S+)/.exec(prompt);
+  if (body.stream && fetch && !thisTurn.some(m => m.tool_calls?.some(c => c.function?.name === 'browser' && /fetch_page/.test(c.function?.arguments || '')))) {
+    const call = (name, args) => { res.writeHead(200, {'content-type':'text/event-stream'}); const chunk = (delta,finish) => res.write(`data: ${JSON.stringify({id:'wit-1',object:'chat.completion.chunk',created:1,model:'witness-model',choices:[{index:0,delta,finish_reason:finish}]})}\n\n`); chunk({role:'assistant',content:null,tool_calls:[{index:0,id:`call_wit_${name}_${++callSeq}`,type:'function',function:{name,arguments:JSON.stringify(args)}}]},null); chunk({},'tool_calls'); res.end('data: [DONE]\n\n'); };
+    if (!tools.some(t => t.function?.name === 'browser')) return call('tool_search', {query:'select:browser'});
+    return call('browser', {action:'fetch_page',url:fetch[1]});
+  }
   if (body.stream && image && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'fs'))) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
     const chunk = (delta, finish) => res.write(`data: ${JSON.stringify({ id: 'wit-1', object: 'chat.completion.chunk', created: 1, model: 'witness-model', choices: [{ index: 0, delta, finish_reason: finish || null }] })}\n\n`);
