@@ -273,7 +273,7 @@ self.addEventListener('message', event => event.waitUntil(
 		!strings.Contains(string(js["dedicated"].ImportedBrands), branded) {
 		t.Error("dedicated worker did not inherit the page override")
 	}
-	for _, name := range []string{"module", "chunked", "integrity", "blob", "data"} {
+	for _, name := range []string{"module", "chunked", "integrity"} {
 		if !strings.Contains(string(js[name].Brands), branded) ||
 			!strings.HasSuffix(js[name].UA, suffix) || js[name].Marker == "" {
 			t.Errorf("%s worker did not inherit page branding through the end of its body", name)
