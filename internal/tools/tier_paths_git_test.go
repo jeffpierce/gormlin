@@ -1,8 +1,10 @@
 package tools_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -133,11 +135,10 @@ func createGitTestSymlinkChain(t *testing.T, root string, count int, target stri
 	}
 }
 
-func requireUnresolvedOrProtected(t *testing.T, result tools.ToolResult) {
+func requireWriteProtected(t *testing.T, result tools.ToolResult) {
 	t.Helper()
-	if !result.IsError || !(strings.Contains(result.Content, "workspace write target could not be resolved") ||
-		strings.Contains(result.Content, "workspace write target is protected")) {
-		t.Fatalf("long Git link chain was not refused as unresolved or protected: %+v", result)
+	if !result.IsError || !strings.Contains(result.Content, "workspace write target is protected") {
+		t.Fatalf("long Git link chain was not refused as protected: %+v", result)
 	}
 	t.Logf("long Git link chain refusal: %s", result.Content)
 }
@@ -157,7 +158,7 @@ func TestProjectWriteRejectsLongGitSymlinkChainWrite(t *testing.T) {
 	}
 	createGitTestSymlinkChain(t, f.root, 70, target)
 
-	requireUnresolvedOrProtected(t, f.run(t, map[string]any{"action": "write", "path": "L1", "content": "changed"}))
+	requireWriteProtected(t, f.run(t, map[string]any{"action": "write", "path": "L1", "content": "changed"}))
 	if data, err := os.ReadFile(gitConfig); err != nil || string(data) != "original" {
 		t.Fatalf(".git/config changed after refused write: data=%q err=%v", data, err)
 	}
@@ -178,10 +179,28 @@ func TestProjectWriteRejectsLongGitSymlinkChainDelete(t *testing.T) {
 	}
 	createGitTestSymlinkChain(t, f.root, 70, target)
 
-	requireUnresolvedOrProtected(t, f.run(t, map[string]any{"action": "delete", "path": filepath.Join("L1", "pre-commit")}))
+	requireWriteProtected(t, f.run(t, map[string]any{"action": "delete", "path": filepath.Join("L1", "pre-commit")}))
 	if data, err := os.ReadFile(hook); err != nil || string(data) != "hook" {
 		t.Fatalf(".git/hooks/pre-commit changed after refused delete: data=%q err=%v", data, err)
 	}
+}
+
+func TestProjectWriteRejectsSymlinkLoopParentAsUnresolved(t *testing.T) {
+	f := newGitWriteFixture(t)
+	createGitTestSymlink(t, "L2", filepath.Join(f.root, "L1"))
+	createGitTestSymlink(t, "L1", filepath.Join(f.root, "L2"))
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	result := f.run(t, map[string]any{"action": "write", "path": filepath.Join("L1", "x"), "content": "blocked"})
+	if !result.IsError || result.Failure == nil || result.Failure.Cause.Code != "ERR-TOOL-TIER-DENIED" ||
+		!strings.Contains(logs.String(), "workspace write target could not be resolved") ||
+		!strings.Contains(logs.String(), "L1: EvalSymlinks:") ||
+		strings.Contains(logs.String(), "workspace write target is protected") {
+		t.Fatalf("loop parent was not refused as unresolved at L1: result=%+v logs=%s", result, logs.String())
+	}
+	t.Logf("loop parent refusal receipt: %s", logs.String())
 }
 
 func TestProjectWriteAllowsThreeLinkWorkspaceChain(t *testing.T) {
