@@ -34,7 +34,10 @@ type Failure struct {
 	// Withheld is a final check that withheld the result's content from the
 	// model after the dispatch ran (WithholdOnFailedCheck). Kind, Effect and
 	// Cause still say what the dispatch reached.
-	Withheld *seam.Cause
+	Withheld      *seam.Cause
+	ReadPathClass string
+	ReadRule      string
+	ReadCause     string
 }
 
 // FailureKind says who answers for a failed call, which decides how loud its
@@ -131,6 +134,12 @@ func completionFailure(err error, prior *Failure) *Failure {
 // contract's TypedError when one is in the chain, otherwise the Go error's
 // type, text and unwrap chain.
 func failureFromError(err error) *Failure {
+	var evidence interface{ ToolFailureEvidence() *Failure }
+	if errors.As(err, &evidence) {
+		if failure := evidence.ToolFailureEvidence(); failure != nil {
+			return failure
+		}
+	}
 	f := &Failure{Kind: FailureTool}
 	var typed seam.TypedError
 	if errors.As(err, &typed) {

@@ -10,7 +10,7 @@ import (
 )
 
 func TestBuildToolRegistryAdvertisesArtifactAuthoring(t *testing.T) {
-	registry, _, _, err := buildToolRegistry(context.Background(), config.Config{DataRoot: t.TempDir()}, "standing-agent", nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	registry, _, _, err := buildToolRegistry(context.Background(), config.Config{DataRoot: t.TempDir()}, "standing-agent", nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

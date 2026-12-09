@@ -155,6 +155,9 @@ func nativeApprovalResult(tier seam.PermissionTier, method string, params json.R
 func answerNativeApproval(ctx context.Context, log *slog.Logger, req seam.DispatchRequest, msg InboundMessage) string {
 	tier := req.PermissionTier.Tier
 	v := decideNativeApproval(tier, req.WorkspaceRoot, msg.Method, msg.Params)
+	if tier == seam.PermissionTierProject {
+		v = approvalVerdict{cause: "Project-mode native tools cannot escalate beyond the active permission profile"}
+	}
 	if v.grant { // a tier refusal needs no operator card
 		if refused, cause := consultPermission(ctx, req, msg); refused {
 			v = approvalVerdict{cause: "permission authority refused: " + cause}

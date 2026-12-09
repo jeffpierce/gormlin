@@ -26,16 +26,17 @@ type opMemory struct {
 // selectionRecord is the result of selecting a goal for an operation when no
 // goal snapshot was taken, with the lineage that explains it.
 type selectionRecord struct {
-	PrincipalID       seam.OpaqueID
-	StandingAgentID   seam.OpaqueID
-	ConversationID    seam.OpaqueID
-	WorkRole          string
-	ExplicitGoalID    seam.OpaqueID
-	ExplicitGoalIDs   []seam.OpaqueID
-	Reason            string
-	ParentOperationID seam.OpaqueID
-	WorkOriginID      seam.OpaqueID
-	HasLineage        bool
+	UnallocatedGoalIDs []seam.OpaqueID
+	PrincipalID        seam.OpaqueID
+	StandingAgentID    seam.OpaqueID
+	ConversationID     seam.OpaqueID
+	WorkRole           string
+	ExplicitGoalID     seam.OpaqueID
+	ExplicitGoalIDs    []seam.OpaqueID
+	Reason             string
+	ParentOperationID  seam.OpaqueID
+	WorkOriginID       seam.OpaqueID
+	HasLineage         bool
 }
 
 type inboxBinding struct {

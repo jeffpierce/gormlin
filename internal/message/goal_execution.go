@@ -83,6 +83,7 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 	stage := time.Now()
 	reply, err := a.goalExecutions.CaptureGoalExecution(ctx, request)
 	stages["snapshot"] = time.Since(stage).Milliseconds()
+	job.op.goalCaptureReason = reply.Reason
 	if goalID, state, held := seam.GoalNotActiveOf(err); held {
 		// The goal is paused, stopped or out of budget: holding its new work is
 		// the product's rule, not a fault.
@@ -98,6 +99,9 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 			"parent_operation_id", request.InheritedParentOperationID, "work_origin_id", request.InheritedWorkOriginID,
 			"cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
 		return
+	}
+	if !reply.Selected && len(reply.UnallocatedGoalIDs) > 0 {
+		job.op.goalUnallocated, job.op.goalUnallocatedReason = append([]seam.OpaqueID(nil), reply.UnallocatedGoalIDs...), reply.Reason
 	}
 	if reply.Selected {
 		snapshot := reply.Snapshot

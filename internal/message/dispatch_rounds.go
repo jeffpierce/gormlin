@@ -13,6 +13,13 @@ func (a *Authority) dispatchProviderRounds(dispatchCtx context.Context, job *dis
 	req seam.DispatchRequest, wrapped *sequencedSink, working *seam.WorkingTurnSequence, ordinaryWorking bool) (seam.DispatchOutcome, []seam.ContentBlock, error) {
 	op, cmd := job.op, job.cmd
 	log := a.logWith(op.operationID, op.traceID)
+	if req.Binding.ExecutionMode == seam.ExecutionModeNativeAgent && req.PermissionTier.Tier == seam.PermissionTierProject && a.readProjectBoundary != nil {
+		boundary, err := a.readProjectBoundary(dispatchCtx, req.WorkspaceRoot, op.standingAgentID)
+		if err != nil {
+			log.Warn("Project read boundary unavailable", "receipt", true, "cause_type", "project_boundary_unavailable", "cause", err)
+		}
+		req.ProjectReadBoundary = boundary
+	}
 	if ordinaryWorking {
 		// A restored request is detached checkpoint data. Every round must
 		// append to the operation-owned journal also published in its result;

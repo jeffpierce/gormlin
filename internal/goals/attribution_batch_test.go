@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -203,5 +205,63 @@ func TestAttributionIndexIsBuiltFromWhatTheFilesHold(t *testing.T) {
 	}
 	if err := next.AttributeUsageAttempt(ctx, a.GoalID, a.Revision, "kept", "primary"); err != nil {
 		t.Fatalf("the owner's repeat after a restart must succeed: %v", err)
+	}
+}
+
+func unallocatedOnDisk(t *testing.T, h *homes.Homes, id seam.OpaqueID) int {
+	t.Helper()
+	job, err := h.Jobs.Read(string(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := decodeGoal(job)
+	if err == nil {
+		err = newHistoryStore(h.Files, nil).attach(g, false)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(g.body.Unallocated)
+}
+
+// An unallocated attempt the store cannot write is refused, not kept in
+// memory: memory does not outlive a crash, so a request whose marker only
+// lives there could leave the goal reading complete after a restart. The
+// caller keeps that request unsent; a later write of the same attempt lands.
+func TestFailedUnallocatedWriteIsRefusedNotKept(t *testing.T) {
+	ctx := context.Background()
+	s, h, _ := attributionStore(t, 40*time.Millisecond)
+	goal := lockTestCreate(t, s, "conv-unalloc-fault")
+	path, err := historyPath(h.Files, string(goal.GoalID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	err = s.RecordUnallocatedUsageAttempt(ctx, goal.GoalID, "attempt-lost", "goal_usage_attribution_failed")
+	if err == nil || !strings.Contains(err.Error(), "open history") {
+		t.Fatalf("a failed unallocated write returned %v, want the write's own cause", err)
+	}
+	if ev, err := s.ReadGoalWorkEvidence(ctx, "p", goal.GoalID); err != nil || ev.Unallocated != 0 {
+		t.Fatalf("budget evidence sees %d unallocated (err %v) that no file holds", ev.Unallocated, err)
+	}
+	if err = os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordUnallocatedUsageAttempt(ctx, goal.GoalID, "attempt-lost", "goal_usage_attribution_failed"); err != nil {
+		t.Fatalf("the write after the fault cleared: %v", err)
+	}
+	if got := unallocatedOnDisk(t, h, goal.GoalID); got != 1 {
+		t.Fatalf("after the write: %d unallocated rows on disk, want 1", got)
+	}
+	if err := s.RecordUnallocatedUsageAttempt(ctx, "no-such-goal", "attempt-x", "why"); err == nil {
+		t.Fatal("an unallocated attempt for a missing goal was accepted")
 	}
 }

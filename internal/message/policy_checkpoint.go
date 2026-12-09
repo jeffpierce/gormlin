@@ -177,6 +177,8 @@ type policyCheckpointState struct {
 	SkillCatalogDigest         string                        `json:"skill_catalog_digest,omitempty"`
 	LastActual                 *policyRuntimeSelection       `json:"last_actual,omitempty"`
 	GoalExecution              *seam.GoalExecutionSnapshot   `json:"goal_execution,omitempty"`
+	GoalUnallocated            []seam.OpaqueID               `json:"goal_unallocated,omitempty"`
+	GoalUnallocatedReason      string                        `json:"goal_unallocated_reason,omitempty"`
 	GoalControlEvents          []seam.GoalControlEvent       `json:"goal_control_events,omitempty"`
 	RelatedGoalContext         []seam.GoalReferenceContext   `json:"related_goal_context,omitempty"`
 	RelatedGoalContextRead     bool                          `json:"related_goal_context_read"`
@@ -215,6 +217,7 @@ func makePolicyParkPreparation(job *dispatchJob, attemptID seam.OpaqueID, state 
 	state.DispatchStartedAt = job.dispatchStartedAt
 	state.LastActual = job.policyLastEffect
 	state.GoalExecution, state.GoalControlEvents = job.op.goalExecution, job.op.goalControlEvents
+	state.GoalUnallocated, state.GoalUnallocatedReason = job.op.goalUnallocated, job.op.goalUnallocatedReason
 	state.RelatedGoalContext, state.RelatedGoalContextRead = job.op.relatedGoalContext, job.op.relatedGoalContextRead
 	state.NativeRefresh = job.nativeRefresh
 	state.ContextCompactionTrigger = job.op.contextCompactionTrigger

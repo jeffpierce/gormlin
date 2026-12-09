@@ -123,6 +123,7 @@ func restoredPolicyJob(claim seam.PolicyParkContinuation, state policyCheckpoint
 		contextCompactionTrigger: state.ContextCompactionTrigger,
 		hostGate:                 make(chan struct{}), hostCallsChanged: make(chan struct{}), forceContextSummary: state.ForceContextSummary,
 		goalExecution: state.GoalExecution, goalControlEvents: state.GoalControlEvents,
+		goalUnallocated: state.GoalUnallocated, goalUnallocatedReason: state.GoalUnallocatedReason,
 		relatedGoalContext: state.RelatedGoalContext, relatedGoalContextRead: state.RelatedGoalContextRead}
 	if accepted.ProviderSnapshot != nil {
 		op.usageMetadata = accepted.ProviderSnapshot.Metadata

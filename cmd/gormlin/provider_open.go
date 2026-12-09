@@ -75,5 +75,8 @@ func openHostProviderResourcesForLifetime(ctx, lifetime context.Context, authori
 	if err != nil {
 		return nil, options, providerOpeningFailure("provider_resources_unavailable", err)
 	}
+	if resources != nil && resources.Credentials != nil {
+		enrolledCredentials.Store(resources.Credentials)
+	}
 	return resources, options, nil
 }

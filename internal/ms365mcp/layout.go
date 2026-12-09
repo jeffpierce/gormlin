@@ -3,6 +3,8 @@ package ms365mcp
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/jeffpierce/gormlin/internal/ms365layout"
 )
 
 // Layout is where the preset keeps its files. Everything lives beside the data
@@ -17,10 +19,12 @@ type Layout struct {
 
 // NewLayout derives the layout from the data root.
 func NewLayout(dataRoot string) Layout {
-	clean := filepath.Clean(dataRoot)
-	root := filepath.Join(filepath.Dir(clean), filepath.Base(clean)+"-mcp", "ms365")
-	return Layout{Root: root, Pkg: filepath.Join(root, "pkg"), AuthDir: filepath.Join(root, "auth"), Settings: filepath.Join(root, "settings.json")}
+	root := ms365layout.Root(dataRoot)
+	return Layout{Root: root, Pkg: filepath.Join(root, "pkg"), AuthDir: ms365layout.AuthDir(root), Settings: filepath.Join(root, "settings.json")}
 }
+
+// CredentialLocations returns the preset's configured and default auth directories.
+func CredentialLocations(dataRoot string) []string { return ms365layout.CredentialLocations(dataRoot) }
 
 // Entry is the server's script, run by node.
 func (l Layout) Entry() string {

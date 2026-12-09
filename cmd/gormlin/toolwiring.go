@@ -42,7 +42,7 @@ const artifactsVirtualHost = "gormlin-artifacts"
 // maps. Runtime observations: one workspace-root line (the receipt shape
 // internal/workspace/root.go documents), one line per exec runtime resolved
 // or unresolved (runtimes.go logRuntime), and one artifact-store line.
-func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string, jobs seam.CommandJobs, jobFiles toolsjobs.FileLifecycle, authority *config.Authority, log *slog.Logger) (*tools.Registry, string, workspace.Root, error) {
+func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string, jobs seam.CommandJobs, jobFiles toolsjobs.FileLifecycle, authority *config.Authority, log *slog.Logger, readProjectBoundary func(context.Context, string, seam.OpaqueID) (*seam.ProjectReadBoundary, error)) (*tools.Registry, string, workspace.Root, error) {
 	// Workspace root: the tools.workspace override wins; otherwise the git
 	// toplevel enclosing the LAUNCH directory; otherwise the launch dir
 	// itself (workspace.Resolve). The launch dir is the process working
@@ -110,7 +110,16 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 			}
 		}
 		return false
-	}}
+	}, DataRoot: cfg.DataRoot, CodexHome: cfg.CodexHome, ClaudeCredentialsPath: cfg.ClaudeCredentialsPath,
+		EnrolledCredentialFiles: enrolledCredentialFiles, SecurityRules: func() []seam.PermissionRule {
+			// Project-tier reads take added folders from the live rules, so an
+			// Admin edit applies to the next call.
+			if authority == nil {
+				return cfg.Security.Permissions
+			}
+			security, _ := authority.Security()
+			return security.Permissions
+		}}
 	origin := tools.Origin{Kind: "local-gui", ID: standingID}
 	stamp := func(h tools.RichHandler) tools.RichHandler {
 		return func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
@@ -124,6 +133,7 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 	tools.RegisterClock(reg)
 	resultMapper := mcpresult.Mapper{Objects: objects.Store{Root: filepath.Join(cfg.DataRoot, "objects")}}
 	confiner := newSandboxConfiner(authority, cfg, log)
+	confiner.ReadProjectBoundary = readProjectBoundary
 	execHandler := toolsexec.HandlerWithJobs(policy, table, nil, confiner, jobs, resultMapper)
 	if authority != nil {
 		execHandler = toolsexec.HandlerWithRuntimeResolver(policy, runtimeCache.resolve, nil, confiner, execContainerMode(authority, confiner, log), jobs, resultMapper)

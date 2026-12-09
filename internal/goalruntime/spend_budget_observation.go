@@ -21,6 +21,16 @@ func (r *Runtime) spendBudgetObservation(ctx context.Context, selected seam.Goal
 		return notMeasurable(selected, at, fmt.Sprintf("This spend budget's cost basis %q cannot be measured. Edit the budget to Estimated API cost, then resume.", selected.Basis))
 	}
 	ids := membershipIDs(view.UsageMemberships)
+	accountingView := view
+	if len(view.UsageMemberships) == 0 {
+		ids = uniqueUsageAttemptIDs(view.UsageAttemptIDs)
+		// ChildBudgetView supplies IDs without membership metadata. Rebuild only
+		// the membership projection this accounting path needs to price them.
+		accountingView.UsageMemberships = make([]seam.GoalUsageMembership, 0, len(ids))
+		for _, id := range ids {
+			accountingView.UsageMemberships = append(accountingView.UsageMemberships, seam.GoalUsageMembership{AttemptID: id})
+		}
+	}
 	if len(ids) == 0 {
 		observation := emptyUsageObservation(ctx, r, selected, view, at)
 		observation.Counts = spendCounts
@@ -41,7 +51,7 @@ func (r *Runtime) spendBudgetObservation(ctx context.Context, selected seam.Goal
 	zero := "0"
 	out := seam.GoalBudgetObservation{BudgetID: selected.BudgetID, Basis: selected.Basis, Unit: selected.Unit, State: "within_limit", Coverage: "partial",
 		ObservedValue: &zero, ObservedAt: at, Counts: spendCounts, LinkedRequests: len(ids), RequestsWithoutCounters: requestsWithoutCounters(ids, attempts)}
-	for _, spend := range makeAccounting(view, attempts, valuation, at).Spend {
+	for _, spend := range makeAccounting(accountingView, attempts, valuation, at).Spend {
 		if spend.Kind != "estimated_api_cost" {
 			continue
 		}
@@ -59,6 +69,19 @@ func (r *Runtime) spendBudgetObservation(ctx context.Context, selected seam.Goal
 		return out
 	}
 	out.Reason = "no estimated API cost was found for the goal's requests"
+	return out
+}
+
+func uniqueUsageAttemptIDs(ids []seam.OpaqueID) []seam.OpaqueID {
+	seen := make(map[seam.OpaqueID]bool, len(ids))
+	out := make([]seam.OpaqueID, 0, len(ids))
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
 	return out
 }
 
