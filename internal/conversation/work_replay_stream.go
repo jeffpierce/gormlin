@@ -6,12 +6,102 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"sort"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const maxReplaySelectedBytes = 16 << 20
+
+// streamWorkReplay reads only the supplied postings from one immutable cut.
+// Locators from overlapping postings are merged by ordinal, so each selected
+// line is read once and callbacks always observe transcript append order.
+// Message entries without committed publication membership are omitted.
+func streamWorkReplay(ctx context.Context, pin transcriptIndexPin, queries []transcriptIndexQuery, visit func(transcriptFileLine, transcriptIndexLocator) error) (report transcriptIndexReadReport, err error) {
+	started := time.Now()
+	var cut transcriptIndexSnapshot
+	if pin != nil {
+		cut = pin.Metadata()
+	}
+	receipt := transcriptIndexReceipt{Caller: "work_replay", Site: "work_replay_stream", Reason: "selected_postings",
+		ReadID: string(seam.NewOpaqueID()), ConversationID: cut.Binding.Identity.ConversationID,
+		TranscriptID: cut.Binding.Identity.TranscriptID, Sidecar: "pinned", SidecarVersion: cut.SidecarVersion,
+		CapturedEOF: cut.CapturedEOF, PrefixBytes: cut.Binding.PrefixBytes}
+	receipt.TotalEntries = cut.Binding.LastOrdinal
+	defer func() {
+		receipt.transcriptIndexReadReport = report
+		receipt.Elapsed = time.Since(started)
+		if err != nil {
+			receipt.Outcome, receipt.Cause = "refused", sidecarCause(err)
+		} else {
+			receipt.Outcome = "qualified"
+		}
+		slog.DebugContext(ctx, transcriptIndexReadMessage, receipt.logArgs()...)
+	}()
+	if pin == nil || visit == nil {
+		return report, sidecarFailure(transcriptIndexUnavailable, fmt.Errorf("work replay: pinned stream and visitor are required"))
+	}
+	if cut.Tail.Cause != "" {
+		return report, sidecarFailure(cut.Tail.Cause, fmt.Errorf("work replay: pinned transcript has an incomplete tail"))
+	}
+	if cut.CapturedEOF != cut.Binding.PrefixBytes {
+		return report, sidecarFailure(transcriptIndexSnapshotChanged, fmt.Errorf("work replay: pinned transcript cut is not complete"))
+	}
+	selected := make(map[int]transcriptIndexLocator)
+	for _, query := range queries {
+		if query.Posting == transcriptIndexAll {
+			return report, sidecarFailure(transcriptIndexUnavailable, fmt.Errorf("work replay: full transcript posting is not a selected replay query"))
+		}
+		part, iterateErr := pin.Iterate(ctx, query, func(loc transcriptIndexLocator) (bool, error) {
+			if loc.Binding != cut.Binding {
+				return false, sidecarFailure(transcriptIndexSnapshotChanged, fmt.Errorf("work replay: posting locator belongs to another cut"))
+			}
+			selected[loc.Ordinal] = loc
+			return true, nil
+		})
+		addCommittedReport(&report, part)
+		if iterateErr != nil {
+			return report, iterateErr
+		}
+	}
+	ordinals := make([]int, 0, len(selected))
+	for ordinal := range selected {
+		ordinals = append(ordinals, ordinal)
+	}
+	sort.Ints(ordinals)
+	for _, ordinal := range ordinals {
+		if err = ctx.Err(); err != nil {
+			return report, err
+		}
+		loc := selected[ordinal]
+		if loc.Size > maxReplaySelectedBytes {
+			return report, sidecarFailure(transcriptIndexEvidenceUnreadable, fmt.Errorf("work replay: selected line exceeds its bound"))
+		}
+		if loc.Kind == "message" {
+			publication, membershipReport, membershipErr := transcriptIndexCommittedMembership(ctx, pin, loc)
+			addCommittedReport(&report, membershipReport)
+			if membershipErr != nil {
+				return report, membershipErr
+			}
+			if publication == 0 {
+				continue
+			}
+		}
+		line, lineReport, readErr := pin.ReadLine(ctx, loc)
+		addCommittedReport(&report, lineReport)
+		if readErr != nil {
+			return report, readErr
+		}
+		report.SelectedEntries++
+		if err = visit(line, loc); err != nil {
+			return report, err
+		}
+	}
+	return report, nil
+}
 
 // replayFields retains offsets, not values, so unrelated arbitrarily large
 // JSON values do not consume memory proportional to their body size.
