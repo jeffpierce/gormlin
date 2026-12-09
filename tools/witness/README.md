@@ -91,6 +91,21 @@ no backwards pair; the `clock:` lines catch it).
   Windows app's behaviour.
 * The Graph canvas has no size in a headless page, so task selection uses the Table view.
 
+## p2a chat-killer comparison (gormlin_bugs:654 part 2)
+
+```
+sh tools/witness/p2a-run.sh /path/to/package/Gormlin ~/gormlin-witness-out/p2a-<label>
+```
+
+Scenario `p2a-chat-killer` (p2a.mjs), run once per build with `--debug=message,conversation,bridge`:
+30 turns in one chat, a saved summary from Usage detail > "Summarize context", three more turns and a
+`WITNESS_RECALL` send (the mock's reply names the turn markers and summary marker its request carried),
+the `message: history read` receipt of every send; the meter's idle next-request estimate on the saved
+summary (`WITNESS_FAIL_AFTER_SUMMARY=1` makes the mock refuse the reply after the summary, so the newest
+counted request predates it); "Branch from here" on the newest answer after reopening the page, and the
+branch's first send; a send in a new chat. `p2a-receipts.mjs` prints the receipts from every log segment
+(the host rotates its log during a run) into `receipts.txt`.
+
 ## Holly DAG and filesystem comparison
 
 From a witness checkout inside WSL, run the scenarios against an explicit, already

@@ -26,6 +26,7 @@ import { childLabels } from './child-labels.mjs';
 import { archiveMonths } from './archive-months.mjs';
 import { hollyBoard, hollyDag, hollyFs } from './holly.mjs';
 import { compactBrief } from './compact-brief.mjs';
+import { p2aChatKiller } from './p2a.mjs';
 import { phase1Queue, phase1Stop, phase1Fetch, phase1Checkpoint, phase1Stall, phase1FetchId, phase1Escape, phase1QueueSibling, phase1Progress } from './phase1.mjs';
 
 scenarios['phone-resume'] = phoneResume;
@@ -37,6 +38,7 @@ scenarios['command-sweep'] = commandSweep;
 scenarios['child-labels'] = childLabels;
 scenarios['archive-months'] = archiveMonths;
 scenarios['compact-brief'] = compactBrief;
+scenarios['p2a-chat-killer'] = p2aChatKiller;
 scenarios['holly-dag'] = hollyDag;
 scenarios['holly-fs'] = hollyFs;
 scenarios['holly-board'] = hollyBoard;

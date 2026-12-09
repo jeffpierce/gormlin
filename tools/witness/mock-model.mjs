@@ -19,6 +19,9 @@
 //                           a brief without the previous one's ruling and in-flight id).
 //   a host summary request (user text starts PREVIOUS HISTORICAL SUMMARY) -> that canned brief,
 //                           whatever WITNESS_ words its source quotes.
+//   WITNESS_RECALL       -> a one-line reply naming what the request carried: whether the saved
+//                           summary marker is in it and which 'witness p2a turn NN' / 'witness p2a after NN'
+//                           markers its messages hold (the p2a scenario checks the reply against the floor)
 //   anything else        -> a one-line reply
 // After a tool result comes back the reply is "tool-result-seen". Every request
 // is appended to <log> as one JSON line (the harness reads it to correlate).
@@ -143,6 +146,14 @@ function chat(body, res, log) {
     res.write('data: [DONE]\n\n');
     return res.end();
   }
+  // p2a V2: with WITNESS_FAIL_AFTER_SUMMARY=1 the reply request that follows a '/compact summarize' summary is refused
+  // (provider 400), so the chat's newest counted request is the one before the summary and the context meter asks
+  // for Gormlin's next-request estimate (internal/bridge/usage_context_window.go afterCompaction).
+  if (process.env.WITNESS_FAIL_AFTER_SUMMARY === '1' && /^\s*\/compact summarize\b/.test(prompt)) {
+    log({ kind: 'p2a-reply-refused', model: body.model });
+    res.writeHead(400, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ error: { message: 'witness deliberate refusal of the reply after a summary', type: 'invalid_request_error' } }));
+  }
   const download = /WITNESS_DOWNLOAD (\S+)/.exec(prompt);
   if (body.stream && download && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'browser'))) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -233,6 +244,14 @@ function chat(body, res, log) {
     summarizeIssued.add(summarize[0]);
     nextSummary = summarize[1] || '';
     return call('introspect', { action: 'compact_summarize' });
+  }
+  if (/WITNESS_RECALL/.test(prompt) && last.role !== 'tool') {
+    const marks = (re) => [...new Set(msgs.filter((m) => m.role === 'user').flatMap((m) => [...text(m).matchAll(re)].map((x) => Number(x[1]))))].sort((a, b) => a - b);
+    const turns = marks(/witness p2a turn (\d+)/g), after = marks(/witness p2a after (\d+)/g);
+    const summary = everything.includes('WITNESS_SUMMARY_MARKER');
+    const reply = `recall summary=${summary ? 'yes' : 'no'} turns=${turns.join(',') || 'none'} after=${after.join(',') || 'none'} messages=${msgs.length}`;
+    log({ kind: 'recall', reply, summary, turns, after, messages: msgs.length });
+    send({ role: 'assistant', content: reply }); send({}, 'stop'); return done('stop', usage);
   }
   if (last.role === 'tool') { send({ role: 'assistant', content: 'tool-result-seen' }); send({}, 'stop'); return done('stop', usage); }
   if (mode && mode[0].startsWith('WITNESS_EXEC') && execTool) {
