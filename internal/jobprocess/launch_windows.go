@@ -5,7 +5,11 @@ package jobprocess
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -16,6 +20,10 @@ import (
 )
 
 func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink seam.JobOutputSink) (out seam.JobProcess, retErr error) {
+	return l.start(ctx, spec, sink, true)
+}
+
+func (l *Launcher) start(ctx context.Context, spec seam.JobProcessSpec, sink seam.JobOutputSink, allowFallback bool) (out seam.JobProcess, retErr error) {
 	started := time.Now()
 	if err := ctx.Err(); err != nil {
 		return nil, failure("before_creation", err)
@@ -33,6 +41,11 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	var token windows.Token
 	if spec.Confinement == seam.ConfineLPAC {
 		prepared.lpac, err = makeLPACAttributes(spec.WindowsLPAC)
+		if err != nil {
+			return nil, err
+		}
+	} else if spec.Confinement == seam.ConfineAppContainer {
+		prepared.lpac, err = makeRegularAppContainerAttributes(spec.WindowsLPAC)
 		if err != nil {
 			return nil, err
 		}
@@ -66,6 +79,10 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	// was already closed, and the replacement is the one owned from here on.
 	pi, contained, err := createContainedProcess(ctx, prepared, token, &job, io)
 	if err != nil {
+		if allowFallback && shouldFallbackLPAC(spec, err) {
+			cause := lpacFailureCause(err)
+			return l.fallbackRegularAppContainer(ctx, spec, sink, cause)
+		}
 		var refusal seam.TypedError
 		if errors.As(err, &refusal) && refusal.Code == seam.CodeProjectReadBoundaryUnavailable {
 			l.log.Warn("LPAC creation refused", "module", "sandbox", "receipt", true, "mechanism", "lpac",
@@ -110,6 +127,19 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	} else {
 		thread = 0
 	}
+	if allowFallback && shouldProbeLPACStartup(spec) && launchErr == nil {
+		if cause, failed := earlyLPACLoaderFailure(pi.Process, io); failed {
+			_ = windows.TerminateJobObject(job, 1)
+			_, _ = windows.WaitForSingleObject(pi.Process, windows.INFINITE)
+			_ = io.closeChildEnds()
+			_ = io.closeReaders()
+			_ = windows.CloseHandle(pi.Process)
+			_ = windows.CloseHandle(job)
+			created = true
+			fallbackSpec := spec
+			return l.fallbackRegularAppContainer(ctx, fallbackSpec, sink, cause)
+		}
+	}
 	launchErr = errors.Join(launchErr, io.closeChildEnds())
 	p := newProcess(job, pi.Process, thread, true, id, io, sink, l.log)
 	fields := append([]any{"module", "jobs", "pid", id.PID, "creation_token", id.CreationToken},
@@ -130,6 +160,100 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	}
 
 	return p, nil
+}
+
+func lpacFailureCause(err error) error {
+	var detail *Error
+	if errors.As(err, &detail) && detail.Cause != nil {
+		return fmt.Errorf("LPAC %s: %w", detail.Stage, detail.Cause)
+	}
+	return err
+}
+
+func (l *Launcher) fallbackRegularAppContainer(ctx context.Context, spec seam.JobProcessSpec, sink seam.JobOutputSink, lpacCause error) (seam.JobProcess, error) {
+	return retryRegularAppContainer(spec, sink, lpacCause, l.log, func(regular seam.JobProcessSpec) (seam.JobProcess, error) {
+		return l.start(ctx, regular, sink, false)
+	})
+}
+
+func retryRegularAppContainer(spec seam.JobProcessSpec, sink seam.JobOutputSink, lpacCause error, log *slog.Logger,
+	launch func(seam.JobProcessSpec) (seam.JobProcess, error)) (seam.JobProcess, error) {
+	regular := spec
+	regular.Confinement = seam.ConfineAppContainer
+	proc, err := launch(regular)
+	if err != nil {
+		return proc, seam.WindowsProjectReadUnavailable(fmt.Sprintf("LPAC start failed: %v; regular AppContainer start failed: %v", lpacCause, err))
+	}
+	if receipt := spec.WindowsLPAC; receipt != nil {
+		log.Warn("project exec fell back to a regular AppContainer", "module", "tools.exec",
+			"operation_id", receipt.OperationID, "tool_call_id", receipt.ToolCallID, "agent", receipt.Agent,
+			"cause", lpacCause, "receipt", true)
+	}
+	if sink != nil {
+		name := "pwsh"
+		if spec.Executable != "" {
+			name = filepath.Base(spec.Executable)
+			name = strings.TrimSuffix(name, filepath.Ext(name))
+		}
+		sink(seam.JobStdout, []byte(fmt.Sprintf("Ran in a regular AppContainer: LPAC could not start %s (%v).\n", name, lpacCause)))
+	}
+	return proc, nil
+}
+
+func lpacCreateRefused(err error) bool {
+	var detail *Error
+	return errors.As(err, &detail) && detail.Stage == "create_process" && detail.Cause != nil
+}
+
+func shouldFallbackLPAC(spec seam.JobProcessSpec, err error) bool {
+	return shouldProbeLPACStartup(spec) && lpacCreateRefused(err)
+}
+
+func shouldProbeLPACStartup(spec seam.JobProcessSpec) bool {
+	name := strings.ToLower(filepath.Base(spec.Executable))
+	return spec.Confinement == seam.ConfineLPAC && (name == "pwsh.exe" || name == "pwsh")
+}
+
+// The Windows loader statuses below mean initialization failed before the
+// executable entry point. Probe only during the initial launch handoff; if
+// the process is still running or emitted any pipe byte, it is not a trigger.
+func earlyLPACLoaderFailure(process windows.Handle, pipes *processPipes) (error, bool) {
+	deadline := time.Now().Add(100 * time.Millisecond)
+	for {
+		if pipeHasBytes(windows.Handle(pipes.out.Fd())) || pipeHasBytes(windows.Handle(pipes.stderr.Fd())) {
+			return nil, false
+		}
+		wait, err := windows.WaitForSingleObject(process, 0)
+		if err != nil || wait == uint32(windows.WAIT_OBJECT_0) {
+			var code uint32
+			if windows.GetExitCodeProcess(process, &code) == nil && loaderFailureStatus(code) {
+				return fmt.Errorf("pwsh exited before producing output with loader status 0x%08X", code), true
+			}
+			return nil, false
+		}
+		if time.Now().After(deadline) {
+			return nil, false
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func loaderFailureStatus(code uint32) bool {
+	switch code {
+	case 0xC0000142, // STATUS_DLL_INIT_FAILED
+		0xC0000135, // STATUS_DLL_NOT_FOUND
+		0xC0000022: // STATUS_ACCESS_DENIED
+		return true
+	default:
+		return false
+	}
+}
+
+func pipeHasBytes(handle windows.Handle) bool {
+	var available uint32
+	ok, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("PeekNamedPipe").Call(
+		uintptr(handle), 0, 0, 0, uintptr(unsafe.Pointer(&available)), 0)
+	return ok != 0 && available > 0
 }
 
 var procGetPackageFullName = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetPackageFullName")

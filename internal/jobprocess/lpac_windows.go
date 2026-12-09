@@ -32,6 +32,7 @@ type securityCapabilities struct {
 type lpacAttributes struct {
 	security       securityCapabilities
 	packagesPolicy uint32
+	isLPAC         bool
 }
 
 func makeLPACAttributes(spec *seam.WindowsLPACLaunch) (*lpacAttributes, error) {
@@ -49,15 +50,29 @@ func makeLPACAttributes(spec *seam.WindowsLPACLaunch) (*lpacAttributes, error) {
 	return &lpacAttributes{
 		security:       securityCapabilities{packageSID: sid, capabilities: &caps[0], count: uint32(len(caps))},
 		packagesPolicy: applicationPackagesOptOut,
+		isLPAC:         true,
 	}, nil
+}
+
+func makeRegularAppContainerAttributes(spec *seam.WindowsLPACLaunch) (*lpacAttributes, error) {
+	if spec == nil {
+		return nil, seam.WindowsProjectReadUnavailable("missing AppContainer package SID")
+	}
+	sid, err := windows.StringToSid(spec.PackageSID)
+	if err != nil {
+		return nil, seam.WindowsProjectReadUnavailable(err.Error())
+	}
+	return &lpacAttributes{security: securityCapabilities{packageSID: sid}}, nil
 }
 
 func (a *lpacAttributes) apply(list *windows.ProcThreadAttributeListContainer) error {
 	if err := list.Update(attributeSecurityCapabilities, unsafe.Pointer(&a.security), unsafe.Sizeof(a.security)); err != nil {
 		return seam.WindowsProjectReadUnavailable(err.Error())
 	}
-	if err := list.Update(attributeApplicationPackages, unsafe.Pointer(&a.packagesPolicy), unsafe.Sizeof(a.packagesPolicy)); err != nil {
-		return seam.WindowsProjectReadUnavailable(err.Error())
+	if a.isLPAC {
+		if err := list.Update(attributeApplicationPackages, unsafe.Pointer(&a.packagesPolicy), unsafe.Sizeof(a.packagesPolicy)); err != nil {
+			return seam.WindowsProjectReadUnavailable(err.Error())
+		}
 	}
 	return nil
 }
@@ -68,7 +83,11 @@ func (a *lpacAttributes) verify(process windows.Handle) error {
 		return err
 	}
 	defer token.Close()
-	if err := verifyLPACOptOut(token); err != nil {
+	if a.isLPAC {
+		if err := verifyLPACOptOut(token); err != nil {
+			return err
+		}
+	} else if err := verifyRegularAppContainer(token); err != nil {
 		return err
 	}
 	var size uint32
@@ -81,6 +100,38 @@ func (a *lpacAttributes) verify(process windows.Handle) error {
 	runtime.KeepAlive(buffer)
 	if !matches {
 		return errors.New("Windows created an unexpected AppContainer package SID")
+	}
+	return nil
+}
+
+func verifyRegularAppContainer(token windows.Token) error {
+	var isAppContainer uint32
+	if err := windows.GetTokenInformation(token, 29, (*byte)(unsafe.Pointer(&isAppContainer)), uint32(unsafe.Sizeof(isAppContainer)), nil); err != nil {
+		return fmt.Errorf("query AppContainer token: %w", err)
+	}
+	if isAppContainer != 1 {
+		return errors.New("Windows did not create an AppContainer token")
+	}
+	// Absence of WIN://NOALLAPPPKG proves the regular AppContainer policy.
+	if err := queryTokenSecurityAttributes.Find(); err != nil {
+		return err
+	}
+	name, err := windows.NewNTUnicodeString("WIN://NOALLAPPPKG")
+	if err != nil {
+		return err
+	}
+	var buffer [512]uintptr
+	var size uint32
+	status, _, _ := queryTokenSecurityAttributes.Call(uintptr(token), uintptr(unsafe.Pointer(name)), 1,
+		uintptr(unsafe.Pointer(&buffer[0])), unsafe.Sizeof(buffer), uintptr(unsafe.Pointer(&size)))
+	if status == 0xC0000225 { // STATUS_NOT_FOUND
+		return nil
+	}
+	if status != 0 {
+		return fmt.Errorf("query AppContainer package policy: %w", windows.NTStatus(status))
+	}
+	if *(*uint32)(unsafe.Add(unsafe.Pointer(&buffer[0]), 4)) != 0 {
+		return errors.New("Windows applied the LPAC package opt-out to a regular AppContainer")
 	}
 	return nil
 }
