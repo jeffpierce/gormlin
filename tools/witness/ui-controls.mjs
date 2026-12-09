@@ -10,6 +10,7 @@
 // --data-root and --remote-listen, and a headless Chromium (Playwright) that
 // opens the remote view of the same React bundle. See tools/witness/README.md.
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -25,8 +26,12 @@ import { commandSweep } from './command-sweep.mjs';
 import { childLabels } from './child-labels.mjs';
 import { archiveMonths } from './archive-months.mjs';
 import { compactBrief } from './compact-brief.mjs';
+import { noCdp } from './nocdp.mjs';
+import { relayWitnessDisplay } from './nocdp-x11.mjs';
+import { startWitnessFolderPortal } from './nocdp-portal.mjs';
 import { phase1Queue, phase1Stop, phase1Fetch, phase1Checkpoint, phase1Stall, phase1FetchId, phase1Escape, phase1QueueSibling, phase1Progress } from './phase1.mjs';
 
+scenarios['nocdp'] = noCdp;
 scenarios['phone-resume'] = phoneResume;
 scenarios['goal-count-closed'] = goalCountClosed;
 scenarios['phone-retry'] = phoneRetry;
@@ -57,7 +62,7 @@ const newestBuild = () => {
   for (const d of dirs.reverse()) { const p = path.join(cache, d, 'package', 'Gormlin'); if (fs.existsSync(path.join(p, 'gormlin'))) return p; }
   throw new Error('no Linux build found under ~/.cache/gormlin-linux-build-*; run tools/build-linux.sh first');
 };
-const pkg = arg('pkg', newestBuild());
+const pkg = arg('pkg', null) || newestBuild();
 const dataRoot = arg('data-root', path.join(home, '.gormlin-witness'));
 const port = arg('port', null) ? Number(arg('port', 0)) : await freePort();
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -75,12 +80,19 @@ const { chromium } = createRequire(`${tools}/`)('playwright-core'); // npm i pla
 
 console.log(`pkg=${pkg}\ndata_root=${dataRoot}\nout=${outDir}\nscenarios=${names.join(',')}`);
 const xvfb = await startXvfb();
+if (names.includes('nocdp') && process.env.DBUS_SESSION_BUS_ADDRESS) {
+  execFileSync('dbus-update-activation-environment', ['DISPLAY'], { env: { ...process.env, DISPLAY: xvfb.display } });
+}
+const x11Relay = names.includes('nocdp') && ['all', 'extension'].includes(process.env.WITNESS_NOCDP_MODE || 'all')
+  ? await relayWitnessDisplay(xvfb.display) : null;
+const folderPortal = x11Relay ? await startWitnessFolderPortal() : null;
+const appDisplay = x11Relay?.display || xvfb.display;
 const mock = await startMockModel({ logPath: path.join(outDir, 'mock-model.jsonl') });
 // bridge and dag log their route lines (request arrived / served / recorded) only when enabled,
 // and the default level is WARN, so the INFO receipts the harness waits for (remote listener
 // serving, controls, compaction) need --log-level=info.
 const extraArgs = String(arg('app-args', '--debug=bridge,dag --log-level=info')).split(/\s+/).filter(Boolean);
-let app = await startApp({ pkg, dataRoot, port, display: xvfb.display, outDir, extraArgs });
+let app = await startApp({ pkg, dataRoot, port, display: appDisplay, outDir, extraArgs });
 console.log(`display=${xvfb.display} mock=http://127.0.0.1:${mock.port}/v1 app=http://127.0.0.1:${port} app_args=${app.args.join(' ')}`);
 const browser = await chromium.launch();
 const results = [];
@@ -100,7 +112,7 @@ try {
     if (change) await change(dataRoot);
     const log = new HostLog(dataRoot);
     const m = log.mark(); // startApp's own waits read the whole log and would find the first boot's lines
-    app = await startApp({ pkg, dataRoot, port, display: xvfb.display, outDir, extraArgs });
+    app = await startApp({ pkg, dataRoot, port, display: appDisplay, outDir, extraArgs });
     for (const [msg, stage] of [['window receipt', 'host-ready'], ['remote listener serving', undefined]]) {
       const end = Date.now() + 90000;
       while (!log.after(m).some((r) => r.msg === msg && (stage === undefined || r.stage === stage))) {
@@ -112,7 +124,7 @@ try {
     await page.getByLabel('Message', { exact: true }).waitFor({ timeout: 60000 });
     await sleep(2000);
   };
-  const ctx = { page, log: new HostLog(dataRoot), shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl'), dataRoot, restartApp };
+  const ctx = { page, display: xvfb.display, log: new HostLog(dataRoot), shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl'), dataRoot, restartApp };
   await page.goto(`http://127.0.0.1:${port}/`);
   await connectModel(ctx);
   for (const name of names) {
@@ -126,6 +138,8 @@ try {
 } finally {
   await browser.close();
   await app.stop();
+  folderPortal?.stop();
+  x11Relay?.stop();
   xvfb.stop();
   mock.server.close();
   const steps = backwardSteps(new HostLog(dataRoot).all());

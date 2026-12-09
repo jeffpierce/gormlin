@@ -24,6 +24,7 @@
 // is appended to <log> as one JSON line (the harness reads it to correlate).
 import http from 'node:http';
 import fs from 'node:fs';
+import { witnessBrowserRound } from './nocdp-model.mjs';
 
 export function startMockModel({ port = 0, logPath }) {
   const log = (o) => fs.appendFileSync(logPath, JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n');
@@ -40,7 +41,7 @@ export function startMockModel({ port = 0, logPath }) {
       if (req.method === 'POST' && url.endsWith('/chat/completions')) {
         let body = {};
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* logged below */ }
-        return chat(body, res, log);
+        return chat(body, res, log, logPath);
       }
       if (req.method === 'GET' && url === '/never-progress') { res.writeHead(200, {'content-type':'text/html'}); res.write('<html><head>'); res.on('close', () => log({kind:'never-progress-closed'})); return; }
       if (req.method === 'GET' && url === '/never-load') { res.writeHead(200, {'content-type':'text/html'}); return res.end('<html><body>Witness readable article text.<iframe src="/stall"></iframe></body></html>'); }
@@ -85,7 +86,7 @@ function text(m) {
   return '';
 }
 
-function chat(body, res, log) {
+function chat(body, res, log, logPath) {
   const msgs = body.messages || [];
   // On Chat Completions a tool round's images follow its tool messages as one user message of image_url parts
   // (internal/provider/openai/chat_tool_images.go); that message belongs to the tool round, not a new prompt.
@@ -104,6 +105,8 @@ function chat(body, res, log) {
     if (goal) prompt = goal.replace('GOAL', 'EXEC');
   }
   const thisTurn = msgs.slice(msgs.lastIndexOf(lastUser)); // only what happened since the latest user message
+  if (witnessBrowserRound({ body, res, log, prompt, turn: thisTurn, logPath,
+    nextId: () => 'call_wit_nocdp_' + ++callSeq })) return;
   const mode = /WITNESS_EXEC (\d+)/.exec(prompt) || /WITNESS_SLOW (\d+)/.exec(prompt) || /WITNESS_DAG (\d+)/.exec(prompt);
   if (process.env.WITNESS_DUMP_TOOLS && tools.length) fs.writeFileSync(process.env.WITNESS_DUMP_TOOLS, JSON.stringify(tools, null, 1));
   if (last.role === 'tool') log({ kind: 'tool-result', for: last.tool_call_id, content: text(last).slice(0, 600) });

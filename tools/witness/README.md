@@ -79,6 +79,24 @@ the monotonic clock), and the run ends by listing every place the host log's tim
 backwards by more than 250 ms (a lower bound: a step during a quiet stretch of the log leaves
 no backwards pair; the `clock:` lines catch it).
 
+## ADR-0003 browser comparison
+
+Run `bash tools/witness/run-nocdp.sh <new-witness-output-dir> <package-dir> <mode>`
+inside WSL. Use `all` on the comparison build, then `canvas`, `branding`, or
+`extension` for one PR at a time. `ax` runs the accessibility and screenshot
+tool calls against the local accessibility fixture.
+
+The runner creates a scratch home and data root, and hashes the package as a
+sorted tar stream with normalized timestamps and ownership. It keeps the
+binary hash separately in `build-identity.txt`. A local HTTP server serves the
+test pages. The mock asks the real browser tool to navigate. The branding page
+reports the page, network-worker, blob-worker, and data-worker values separately
+from the request headers. The canvas and extension witnesses use the native
+1024×768 shell on Xvfb and capture its pixels. The extension scenario uses a
+loopback X11 connection to the scratch display and a private D-Bus fixture for
+the folder selection. Installation and Remove still run through the real UI.
+The mock chat completion and browser receipts are kept alongside the captures.
+
 ## What this cannot witness
 
 * Real providers: no Claude/OpenAI/Gemini credential exists in WSL (and none is copied in), so
