@@ -68,9 +68,11 @@ func retireTranscriptSidecarLeftovers(path string) {
 				"path", full, "cause", "stat_failed", "error", statErr.Error())
 			continue
 		}
-		if removeErr := os.Remove(full); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			slog.Default().Warn("conversation transcript sidecar retirement deferred", "module", "conversation",
-				"path", full, "cause", "remove_failed", "error", removeErr.Error())
+		if removeErr := os.Remove(full); removeErr != nil {
+			if !errors.Is(removeErr, os.ErrNotExist) { // already gone: nothing retired here
+				slog.Default().Warn("conversation transcript sidecar retirement deferred", "module", "conversation",
+					"path", full, "cause", "remove_failed", "error", removeErr.Error())
+			}
 			continue
 		}
 		count++
