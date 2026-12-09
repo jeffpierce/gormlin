@@ -38,7 +38,7 @@ func goCefPageCanvas(handle, browserID, phase, kind, outcome C.int, before, them
 		h.log.Warn("cef.page_canvas.paint_probe_failed", args...)
 	case 5:
 		// Shim outcome 5 (PROBE_ABANDONED, shim_page_canvas.c): the page's close
-		// was already asked when its DevTools agent went away, so the probe ended
+		// was already asked when its renderer context went away, so the probe ended
 		// with the page. That is the close working, not a probe failure; outcome 4
 		// on a live page still warns.
 		h.log.Debug("cef.page_canvas.probe_abandoned", args...)
@@ -49,89 +49,17 @@ func goCefPageCanvas(handle, browserID, phase, kind, outcome C.int, before, them
 
 func argbHex(c C.uint) string { return fmt.Sprintf("#%08x", uint32(c)) }
 
-// Only the selected scheme leaves this per-document isolated world. The paint
-// entry is buffered, covering paint before DevTools attached. An empty document
-// may never report first-paint, so give it a rendering opportunity after load.
-const canvasSchemeAfterPaint = `new Promise(resolve => {
-  let observer;
-  let settled = false;
-  const finish = (postLoad) => {
-    if (settled) return;
-    settled = true;
-    observer?.disconnect();
-    const root = document.documentElement;
-    let scheme = root ? getComputedStyle(root).colorScheme : 'normal';
-    if (scheme === 'normal') {
-      scheme = document.querySelector('meta[name="color-scheme" i]')?.content || 'normal';
-    }
-    const supported = scheme.toLowerCase().trim().split(/\s+/);
-    const dark = supported.includes('dark') &&
-      (!supported.includes('light') || matchMedia('(prefers-color-scheme: dark)').matches);
-    resolve((dark ? 2 : 1) + (postLoad ? 2 : 0));
-  };
-  if (PerformanceObserver.supportedEntryTypes.includes('paint')) {
-    observer = new PerformanceObserver(entries => {
-      if (entries.getEntriesByName('first-paint').length) finish(false);
-    });
-    observer.observe({type: 'paint', buffered: true});
-  }
-  const afterLoad = () => {
-    if (!settled) requestAnimationFrame(() => requestAnimationFrame(() => finish(true)));
-  };
-  if (document.readyState === 'complete') afterLoad();
-  else addEventListener('load', afterLoad, {once: true});
-})`
-
-//export goCefPageCanvasRequest
-func goCefPageCanvasRequest(stage, id C.int, raw *C.char, size C.int) *C.char {
-	request := struct {
-		ID     int    `json:"id"`
-		Method string `json:"method"`
-		Params any    `json:"params,omitempty"`
-	}{ID: int(id)}
-
-	switch stage {
-	case 1:
-		request.Method = "Page.getFrameTree"
-	case 2:
-		var response struct {
-			FrameTree struct {
-				Frame struct{ ID string } `json:"frame"`
-			} `json:"frameTree"`
-		}
-		if json.Unmarshal(C.GoBytes(unsafe.Pointer(raw), size), &response) != nil || response.FrameTree.Frame.ID == "" {
-			return nil
-		}
-		request.Method = "Page.createIsolatedWorld"
-		request.Params = map[string]string{"frameId": response.FrameTree.Frame.ID, "worldName": "gormlin-page-canvas"}
-	case 3:
-		var response struct{ ExecutionContextID int }
-		if json.Unmarshal(C.GoBytes(unsafe.Pointer(raw), size), &response) != nil || response.ExecutionContextID <= 0 {
-			return nil
-		}
-		request.Method = "Runtime.evaluate"
-		request.Params = map[string]any{
-			"contextId": response.ExecutionContextID, "expression": canvasSchemeAfterPaint,
-			"awaitPromise": true, "returnByValue": true,
-		}
-	default:
-		return nil
-	}
-
-	payload, err := json.Marshal(request)
-	if err != nil {
-		return nil
-	}
-	return C.CString(string(payload))
-}
-
 //export goCefPageCanvasScheme
 func goCefPageCanvasScheme(raw *C.char, size C.int) C.int {
 	return C.int(decodePageCanvasScheme(C.GoBytes(unsafe.Pointer(raw), size)))
 }
 
-// CEF's on_dev_tools_method_result passes the outer CDP result dictionary.
 func decodePageCanvasScheme(payload []byte) int {
+	if len(payload) == 1 && payload[0] >= '1' && payload[0] <= '4' {
+		return int(payload[0] - '0')
+	}
+	// Keep accepting the old fixture shape while the native renderer route
+	// supplies a compact decimal scheme code above.
 	var response struct {
 		Result struct {
 			Type  string `json:"type"`
@@ -139,10 +67,8 @@ func decodePageCanvasScheme(payload []byte) int {
 		} `json:"result"`
 		Exception json.RawMessage `json:"exceptionDetails"`
 	}
-	if err := json.Unmarshal(payload, &response); err != nil || response.Exception != nil {
-		return 0
-	}
-	if response.Result.Type != "number" || response.Result.Value < 1 || response.Result.Value > 4 {
+	if err := json.Unmarshal(payload, &response); err != nil || response.Exception != nil ||
+		response.Result.Type != "number" || response.Result.Value < 1 || response.Result.Value > 4 {
 		return 0
 	}
 	return response.Result.Value
