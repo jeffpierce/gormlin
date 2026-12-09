@@ -100,7 +100,7 @@ func (f *TranscriptFiles) moveToArchiveWith(conversationID string, pre *precompr
 		}
 	} else {
 		removeStaleTemps(gzTo, 0)
-		read, written, err = copyThroughTemp(from, gzTo, gzipWithSidecarProof(&proof))
+		read, written, err = copyThroughTemp(from, gzTo, gzipWithSidecarProof(archiveProofFor(from, &proof)))
 		if err != nil {
 			return archiveSizes{}, fmt.Errorf("compress transcript of conversation %s: %w", conversationID, err)
 		}

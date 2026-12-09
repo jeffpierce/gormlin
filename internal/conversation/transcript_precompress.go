@@ -41,7 +41,7 @@ func (f *TranscriptFiles) precompress(conversationID string) (*precompressed, er
 		return nil, fmt.Errorf("create transcript archive folder: %w", err)
 	}
 	var proof [32]byte
-	temp, read, written, err := writeTemp(from, to+gzSuffix, gzipWithSidecarProof(&proof))
+	temp, read, written, err := writeTemp(from, to+gzSuffix, gzipWithSidecarProof(archiveProofFor(from, &proof)))
 	if err != nil {
 		return nil, fmt.Errorf("compress transcript of conversation %s: %w", conversationID, err)
 	}
