@@ -68,6 +68,22 @@ func decodeHistory(m seam.PalaceMemory) (seam.BrowserHistoryEntry, error) {
 		StandingAgentID: r.StandingAgentID, OperationID: r.OperationID}, nil
 }
 
+// MigrateLegacyHistory completes the one-time history wipe before Browser
+// startup can load or record visits.
+func (s *Store) MigrateLegacyHistory(ctx context.Context) error {
+	if err := s.usable("browser history"); err != nil {
+		return err
+	}
+	p, err := s.palace(ctx)
+	if err != nil {
+		return historyError("migration.open", err)
+	}
+	if err := p.ClearLegacyHistory(writerCtx(ctx), historyDB, historyType); err != nil {
+		return historyError("migration.clear", err)
+	}
+	return nil
+}
+
 // LoadHistory returns the newest page of history, oldest first, and whether the
 // history database holds more than the page.
 func (s *Store) LoadHistory(ctx context.Context) ([]seam.BrowserHistoryEntry, bool, error) {

@@ -13,6 +13,9 @@ func (b *browserWiring) loadStartupLibrary(ctx context.Context) error {
 	state := &b.startupState
 	state.historyLoadStarted = time.Now()
 	if b.libraryStore != nil {
+		if err := b.libraryStore.MigrateLegacyHistory(ctx); err != nil {
+			return fmt.Errorf("clear legacy browser history: %w", err)
+		}
 		loaded, loadErr := b.libraryStore.Load(ctx)
 		if loadErr != nil {
 			return b.startFailed("The Browser did not start: its saved tabs or bookmarks could not be read.",
