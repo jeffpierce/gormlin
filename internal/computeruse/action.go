@@ -35,7 +35,7 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 		return refused("unknown_action"), nil
 	}
 	read := req.Action == "windows" || req.Action == "inspect" || req.Action == "screenshot" || req.Action == "window_rect"
-	secure := false
+	secure, ownTarget := false, ""
 	if !read {
 		if response, refuse := s.promptRefusal(req); refuse {
 			return response, nil
@@ -56,9 +56,12 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 			s.mu.Unlock()
 			return refused("fresh_window_observation_required"), nil
 		}
-		if secure && ownProcessWindow(obs.Window) {
-			s.mu.Unlock()
-			return s.ownWindowRefusal(req.Action, obs.Window.ID), nil
+		if ownProcessWindow(obs.Window) {
+			if secure {
+				s.mu.Unlock()
+				return s.ownWindowRefusal(req.Action, obs.Window.ID), nil
+			}
+			ownTarget = obs.Window.ID
 		}
 		if req.ElementID != "" {
 			// The model names an element by its outline reference; the platform is given its own identifier.
@@ -113,6 +116,12 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 	if err := callCtx.Err(); err != nil {
 		return refused("session_stopped"), nil
 	}
+	// A secure tab can open while this action is admitted
+	// (browsertab_create_stages.go); input bound for a Gormlin window is checked
+	// again right before it is sent.
+	if ownTarget != "" && s.secureOpen() {
+		return s.ownWindowRefusal(req.Action, ownTarget), nil
+	}
 	started := time.Now()
 	if mayHoldInput(req.Action) {
 		req.RecoveryID = fmt.Sprintf("%s/%d", state.SessionID, state.ActionCount)
@@ -139,6 +148,10 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 	}
 	if read && response.OK {
 		s.hideOwnWindows(req, &response)
+	} else {
+		// An input or failed response can carry the foreground window
+		// (native_windows.go attaches it to an input failure).
+		s.scrubOwnWindows(&response)
 	}
 	s.mu.Lock()
 	if response.CleanupUnconfirmed {

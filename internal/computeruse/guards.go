@@ -109,6 +109,28 @@ func (s *Service) promptRefusal(req Request) (Response, bool) {
 	return Response{Cause: "operator_prompt_open", Message: "an operator prompt is open (" + kind + "); the operator answers it, computer_use input waits"}, true
 }
 
+// scrubOwnWindows, while a secure tab is open, removes Gormlin windows from an
+// input or failed response without touching its cause or cleanup flags, which
+// decide whether held input must be released.
+func (s *Service) scrubOwnWindows(response *Response) {
+	if !s.secureOpen() {
+		return
+	}
+	if ownProcessWindow(response.ForegroundWindow) {
+		response.ForegroundWindow = nil
+	}
+	if ownProcessWindow(response.Window) {
+		response.Window, response.Elements, response.Screenshot = nil, nil, nil
+	}
+	kept := response.Windows[:0:0]
+	for i := range response.Windows {
+		if !ownProcessWindow(&response.Windows[i]) {
+			kept = append(kept, response.Windows[i])
+		}
+	}
+	response.Windows = kept
+}
+
 // ownProcessWindow is true for a window owned by this Gormlin process.
 func ownProcessWindow(w *Window) bool {
 	return w != nil && w.ProcessID == uint32(os.Getpid())
