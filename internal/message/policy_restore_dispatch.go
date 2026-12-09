@@ -123,15 +123,52 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 	if state.Outer != nil {
 		canonical = *state.Outer
 	}
-	history, failure := a.loadDispatchHistory(ctx, &job.cmd, false, a.logWith(job.op.operationID, job.op.traceID))
-	if failure != nil {
-		return zero, *failure
+	log := a.logWith(job.op.operationID, job.op.traceID)
+	usedFloor := canonical.History.HistoryFloor
+	newestFloor, newestCheckpointID, newestFloorCause := a.historyFloor(ctx, job.cmd.ConversationID, job.cmd.ExecutionMode)
+	var retained seam.Transcript
+	var readErr error
+	if usedFloor > 0 {
+		reader, ok := a.store.(seam.TranscriptAfterReader)
+		if !ok {
+			readErr = errors.New("transcript store cannot read the parked history floor")
+		} else {
+			retained, readErr = reader.LoadTranscriptAfter(ctx, job.cmd.ConversationID, usedFloor)
+		}
+	} else {
+		retained, readErr = a.store.LoadTranscript(ctx, job.cmd.ConversationID)
 	}
+	if readErr != nil {
+		log.WarnContext(ctx, "message: policy restore history read failed", "receipt", true,
+			"decision_point", "policy_restore_history", "conversation_id", job.cmd.ConversationID,
+			"floor_generation", usedFloor, "newest_floor_generation", newestFloor,
+			"newest_checkpoint_id", newestCheckpointID, "newest_floor_cause", newestFloorCause,
+			"cause", readErr.Error(), "effect", "the parked turn was not resumed")
+		return zero, policyUnavailable("policy_restore_history_read",
+			fmt.Sprintf("Could not reread the parked history for conversation %s", job.cmd.ConversationID), readErr)
+	}
+	history, _, _, _ := replayHistory(retained)
 	if !policyJSONEqual(history.Entries, canonical.History.Entries) ||
 		history.Conversation.HeadID != canonical.History.Conversation.HeadID ||
 		history.Conversation.Generation != canonical.History.Conversation.Generation {
-		return zero, errors.New("message: retained policy history differs from its durable accepted source")
+		cause := errors.New("retained_policy_history_differs_from_durable_accepted_source")
+		log.WarnContext(ctx, "message: policy restore history rejected", "receipt", true,
+			"decision_point", "policy_restore_history", "conversation_id", job.cmd.ConversationID,
+			"floor_generation", usedFloor, "newest_floor_generation", newestFloor,
+			"newest_checkpoint_id", newestCheckpointID, "newest_floor_cause", newestFloorCause,
+			"entries_match", policyJSONEqual(history.Entries, canonical.History.Entries),
+			"expected_head", canonical.History.Conversation.HeadID, "observed_head", history.Conversation.HeadID,
+			"expected_generation", canonical.History.Conversation.Generation, "observed_generation", history.Conversation.Generation,
+			"cause", cause.Error(), "effect", "the parked turn was not resumed")
+		return zero, policyUnavailable("policy_restore_history_mismatch",
+			fmt.Sprintf("The retained history no longer matches the accepted source for conversation %s", job.cmd.ConversationID), cause)
 	}
+	log.InfoContext(ctx, "message: policy restore history verified", "receipt", true,
+		"decision_point", "policy_restore_history", "conversation_id", job.cmd.ConversationID,
+		"floor_generation", usedFloor, "newest_floor_generation", newestFloor,
+		"newest_checkpoint_id", newestCheckpointID, "newest_floor_cause", newestFloorCause,
+		"entries", len(history.Entries), "head_generation", history.Conversation.Generation,
+		"effect", "the parked turn may resume from its durable accepted source")
 	var goalHistory map[seam.OpaqueID][]seam.GoalControlEvent
 	var err error
 	if state.Summary != nil && !state.Summary.WithoutGoalControlHistory {
