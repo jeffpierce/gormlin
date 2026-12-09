@@ -27,11 +27,13 @@ import { childLabels } from './child-labels.mjs';
 import { archiveMonths } from './archive-months.mjs';
 import { compactBrief } from './compact-brief.mjs';
 import { noCdp } from './nocdp.mjs';
+import { noCdpCanvas } from './nocdp-canvas.mjs';
 import { relayWitnessDisplay } from './nocdp-x11.mjs';
 import { startWitnessFolderPortal } from './nocdp-portal.mjs';
 import { phase1Queue, phase1Stop, phase1Fetch, phase1Checkpoint, phase1Stall, phase1FetchId, phase1Escape, phase1QueueSibling, phase1Progress } from './phase1.mjs';
 
 scenarios['nocdp'] = noCdp;
+scenarios['nocdp-canvas'] = noCdpCanvas;
 scenarios['phone-resume'] = phoneResume;
 scenarios['goal-count-closed'] = goalCountClosed;
 scenarios['phone-retry'] = phoneRetry;

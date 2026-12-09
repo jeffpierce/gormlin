@@ -97,6 +97,29 @@ loopback X11 connection to the scratch display and a private D-Bus fixture for
 the folder selection. Installation and Remove still run through the real UI.
 The mock chat completion and browser receipts are kept alongside the captures.
 
+## Page canvas witness (ADR-0003 page canvas probe)
+
+`bash tools/witness/run-nocdp-canvas.sh <new /..witness.. dir> <package dir> [c1,c2,c3,c4,c5]` runs
+scenario `nocdp-canvas` (nocdp-canvas.mjs) against one Linux package. The mock answers
+`WITNESS_BROWSER {json}` with one browser tool call carrying exactly those arguments, so the
+cases drive navigate, new_tab, list_tabs, switch_tab and close_tab through the real tool.
+nocdp-canvas-pages.mjs serves the fixtures: dark/light pages by color-scheme and by background,
+each with a coloured marker block (`slow=` holds the load event back with an image, `css=` holds
+the first paint back with a stylesheet), a page that never loads, one that never paints, one that
+blocks its main thread after load, a page that reports its own global names, and pages that
+override getComputedStyle / matchMedia / CSS prototype getters before the probe runs.
+nocdp-canvas-sampler.py captures the native window about every 60 ms and copies browser
+receipts from the host log onto the same monotonic clock (timeline.jsonl, frames/*.png on
+each colour change); nocdp-canvas-report.py turns that into canvas-report.txt per step. The
+last step (nocdp-canvas-listeners.sh) lists the app's processes, command lines and TCP
+listeners and asks each listener for /json/version.
+
+Windows: start the Windows build yourself with a scratch `--data-root` containing "witness",
+`--remote-listen 127.0.0.1:<port> --autorun-stage browser --no-activation-registration`, then
+in WSL `node tools/witness/nocdp-canvas-windows.mjs --port <port> --pid <pid> --data-root
+/mnt/c/... --out /mnt/c/...`. It runs C1 and C3 and samples only that window with
+PrintWindow (nocdp-canvas-winsampler.ps1).
+
 ## What this cannot witness
 
 * Real providers: no Claude/OpenAI/Gemini credential exists in WSL (and none is copied in), so

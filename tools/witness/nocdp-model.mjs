@@ -3,8 +3,13 @@ import path from 'node:path';
 
 export function witnessBrowserRound({ body, res, log, prompt, turn, logPath, nextId }) {
   const requested = /^WITNESS_NOCDP (navigate|read_accessibility_tree|screenshot)(?: (\S+))?/.exec(prompt);
-  if (!body.stream || !requested) return false;
-  const [ , action, url ] = requested;
+  // WITNESS_BROWSER {json}: one browser tool call with exactly these arguments (page canvas witness).
+  // The host appends a status line to the user message; the JSON is the rest of the first line.
+  const generic = /^WITNESS_BROWSER (\{[^\n]*\})/.exec(prompt);
+  if (!body.stream || (!requested && !generic)) return false;
+  const custom = generic ? JSON.parse(generic[1]) : null;
+  const action = custom ? custom.action : requested[1];
+  const url = custom ? custom.url : requested[2];
   const call = turn.flatMap(m => m.tool_calls || []).find(c => c.function?.name === 'browser');
   function chunk(delta, finish = null) {
     res.write('data: ' + JSON.stringify({ id: 'witness-browser', object: 'chat.completion.chunk',
@@ -32,7 +37,7 @@ export function witnessBrowserRound({ body, res, log, prompt, turn, logPath, nex
   } else {
     const available = body.tools?.some(t => t.function?.name === 'browser');
     const name = available ? 'browser' : 'tool_search';
-    const args = available ? { action, ...(url ? { url } : {}) } : { query: 'select:browser' };
+    const args = available ? (custom || { action, ...(url ? { url } : {}) }) : { query: 'select:browser' };
     chunk({ role: 'assistant', tool_calls: [{ index: 0, id: nextId(), type: 'function',
       function: { name, arguments: JSON.stringify(args) } }] });
     chunk({}, 'tool_calls');
