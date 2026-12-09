@@ -195,6 +195,11 @@ void shim_page_canvas_load_end(cef_browser_t* browser, cef_frame_t* frame) {
 }
 
 void shim_page_canvas_retire(shim_slot_t* slot) {
-  free(slot->page_canvas);
+  page_canvas_state_t* state = slot->page_canvas;
+  if (state && state->pending) {
+    goCefPageCanvas(state->handle, state->browser_id, RENDERER_PROBE, WEB_PENDING,
+        PROBE_ABANDONED, 0, 0, 0, "renderer_context_retired_before_probe_result");
+  }
+  free(state);
   slot->page_canvas = NULL;
 }
