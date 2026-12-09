@@ -37,7 +37,7 @@ func TestRegisteredProjectFileReads(t *testing.T) {
 	cfg := config.Defaults().WithDataRoot(filepath.Join(base, "data"))
 	cfg.Tools.WorkspaceRoot = project
 	ctx := context.Background()
-	reg, _, _, err := buildToolRegistry(ctx, cfg, "project-boundary-test", nil, nil, nil, slog.Default())
+	reg, _, _, err := buildToolRegistry(ctx, cfg, "project-boundary-test", nil, nil, nil, slog.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
