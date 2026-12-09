@@ -64,7 +64,7 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 		if reader, supported := a.store.(seam.ContextCheckpointProjectionReader); supported {
 			checkpoint, err = reader.ReadContextCheckpointProjection(ctx, conversation)
 			if err != nil {
-				return failWarn(seam.ContextEstimateCheckpointUnavailable)
+				return seam.ContextRequestEstimate{}, err
 			}
 		} else if _, usesCheckpoints := a.store.(seam.ContextCheckpointStore); usesCheckpoints {
 			return fail(seam.ContextEstimateCheckpointUnavailable)
@@ -74,13 +74,15 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 	}); ok {
 		meta, err := reader.LoadTranscriptMetadata(ctx, id)
 		if err != nil {
+			a.logWith("", "").Warn("message: next-request estimate metadata read failed", "decision_point", "next_request_estimate", "conversation_id", id, "cause", err)
 			return failWarn(seam.ContextEstimatePreparationUnavailable)
 		}
 		if !estimateCoordinateMatches(meta, conversation) {
 			return failWarn(seam.ContextEstimateCoordinateChanged)
 		}
 		if nativeContextRetained(meta) {
-			return failWarn(seam.ContextEstimateNativeContextUnavailable)
+			a.logWith("", "").Debug("message: next-request estimate native context retained", "decision_point", "next_request_estimate", "conversation_id", id, "cause", seam.ContextEstimateNativeContextUnavailable)
+			return fail(seam.ContextEstimateNativeContextUnavailable)
 		}
 	}
 	floor, checkpointID, floorCause := savedHistoryFloor(id, checkpoint, nil)
@@ -113,6 +115,7 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 		return fail(seam.ContextEstimateCoordinateChanged)
 	}
 	if mode == seam.ExecutionModeNativeAgent && nativeContextRetained(canonical) {
+		a.logWith("", "").Debug("message: next-request estimate native context retained", "decision_point", "next_request_estimate", "conversation_id", id, "cause", seam.ContextEstimateNativeContextUnavailable)
 		return fail(seam.ContextEstimateNativeContextUnavailable)
 	}
 	replay, _, _, _ := replayHistory(canonical)

@@ -22,9 +22,9 @@ func (s *Store) LoadTranscript(ctx context.Context, conversationID seam.OpaqueID
 	var t Transcript
 	var err error
 	if s.transcriptFiles != nil {
-		indexed, err := s.loadIndexedTranscript(ctx, conversationID, 0, "committed_snapshot", "", false)
-		if !committedIndexUnwired(err) {
-			return indexed, err
+		indexed, indexErr := s.loadIndexedTranscript(ctx, conversationID, 0, "committed_snapshot", "", false)
+		if !committedIndexUnwired(indexErr) {
+			return indexed, indexErr
 		}
 		t, err = loadTranscriptWithFiles(ctx, string(conversationID), s.transcriptFiles)
 	} else {

@@ -63,7 +63,9 @@ func readCommittedIndex(ctx context.Context, reader transcriptIndexReader, id, s
 func (r *committedIndexRead) log(ctx context.Context, began time.Time, err error) {
 	r.report.Elapsed, r.report.Outcome = time.Since(began), "ok"
 	level := slog.LevelInfo
-	if err != nil {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		r.report.Outcome, r.report.Cause = "cancelled", "cancelled"
+	} else if err != nil {
 		r.report.Outcome = "refused"
 		r.report.Cause = transcriptIndexEvidenceUnreadable
 		var indexErr *transcriptIndexError

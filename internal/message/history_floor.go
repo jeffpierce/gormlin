@@ -141,6 +141,14 @@ func (a *Authority) fillHistoryFloor(ctx context.Context, job *dispatchJob, hist
 		if err != nil {
 			return history, err
 		}
+		if len(prefix) != last-first+1 {
+			return history, contextplan.ErrHistoryBelowFloor
+		}
+		for i, entry := range prefix {
+			if entry.ConversationGeneration != first+i {
+				return history, contextplan.ErrHistoryBelowFloor
+			}
+		}
 		read = len(prefix)
 		replayed, _, _, _ := replayHistory(seam.Transcript{Entries: prefix})
 		history.Entries = append(replayed.Entries, history.Entries...)
