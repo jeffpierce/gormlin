@@ -19,7 +19,7 @@ Only agents on the configured holder list may use it, and the project and plan t
 - Each needs `window_id` and `observation_id`, is a single action (never in a batch), and returns `requested` beside `window` (the actual state read back) plus a fresh `observation_id`; earlier observations are stale after it.
 - A window that ends elsewhere fails with `window_state_refused` or `window_geometry_refused`; fixed-size or button-less windows fail with `window_not_resizable`, `window_not_minimizable` or `window_not_maximizable`.
 - Move and resize need a normal window: on `window_minimized` or `window_maximized`, `window_restore` first.
-- Gormlin's own windows are never targeted.
+- Gormlin's own windows (chat, Admin, Board, Browser) are observed and driven like any other window, so you can work Gormlin's own UI. While a Secure tab is open they are refused as `secure_tab_capture_refused`. The computer-use indicator badge itself is never listed.
 
 ## Batch
 `action: "batch"` with `actions` (1 to 20). Envelope `window_id` / `observation_id` apply to steps that omit them. Each step runs once; the first failure stops the batch. Never retry a failed batch blindly.
