@@ -206,6 +206,10 @@ func (b *ReadBoundary) decide(raw, lexical, resolved string, cached bool) ReadVe
 	}
 	if folder >= 0 {
 		found := b.folders[folder]
+		if gitMetadataBySpelling(resolved) || gitMetadataBySpelling(lexical) {
+			return ReadVerdict{Allowed: true, Path: resolved, PathClass: ReadPathGitMetadata, Rule: found.rule,
+				Cause: "the resolved path is Git metadata inside " + found.class}
+		}
 		return ReadVerdict{Allowed: true, Path: resolved, PathClass: found.class, Rule: found.rule,
 			Cause: "the resolved path is inside " + found.class}
 	}

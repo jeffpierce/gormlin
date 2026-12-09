@@ -80,9 +80,14 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 	}
 	var readAttrs []any
 	if resolved.Tier == seam.PermissionTierProject && class == ActionWorkspaceWrite {
-		if verdict, sourceClass, destinationClass, refused := p.projectWriteCredentialRefusal(ctx, origin, family, action, resource); refused {
+		verdict, sourceClass, destinationClass, refused := p.projectWriteCredentialRefusal(ctx, origin, family, action, resource)
+		if refused {
 			decision = Decision{Reason: verdict.RefusalReason(), Code: CodeToolTierDenied}
 			readAttrs = append(verdict.Attrs(), "source_path_class", sourceClass,
+				"destination_path_class", destinationClass, "action", action)
+		} else if sourceClass == ReadPathGitMetadata || destinationClass == ReadPathGitMetadata {
+			decision = Decision{Reason: "workspace write target is protected", Code: CodeToolTierDenied}
+			readAttrs = append(readAttrs, "read_path_class", ReadPathGitMetadata, "source_path_class", sourceClass,
 				"destination_path_class", destinationClass, "action", action)
 		}
 	}
