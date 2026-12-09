@@ -58,5 +58,5 @@ const defaultTemperature = seam.DefaultGeneralTemperature
 const defaultMemoryDatabase = "gormlin"
 const defaultMemoryEmbeddingOllamaURL = "http://localhost:11434"
 const defaultMemoryEmbeddingModel = "qwen3-embedding:0.6b"
-const defaultMemoryEmbeddingKeepAlive = "0"
+const defaultMemoryEmbeddingKeepAlive = "-1m"
 const defaultMemoryEmbeddingTimeout = 120
