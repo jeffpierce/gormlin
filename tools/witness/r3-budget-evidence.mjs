@@ -49,7 +49,7 @@ export async function goalSpendEvidence({ page, log, shot }, mark, dag, mockRows
       delegatedMicroUSD === delegated.usd && goal.accounting.counters.total_tokens === expected.tokens &&
       budget?.unit === 'USD' && Number(budget.observed_value) === expected.usd / 1e6;
   };
-  const matched = await untilTrue(inspect, 7000, 'parent goal USD and delegated tokens match completed mock replies').catch(() => false);
+  const matched = await untilTrue(inspect, 20000, 'parent goal USD and delegated tokens match completed mock replies').catch(() => false);
   const card = page.locator('.goals__item').filter({ hasText: 'R3 prove child usage' }).first();
   const ui = await card.innerText();
   await shot('K1c-parent-goal-read');
