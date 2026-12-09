@@ -228,15 +228,15 @@ func (s *Store) readEnvelopeFile(rel string) (Job, int64, error) {
 	}
 	defer file.Close()
 	var data bytes.Buffer
-	if info, statErr := file.Stat(); statErr == nil && info.Size() < filestore.MaxFileBytes {
+	if info, statErr := file.Stat(); statErr == nil && info.Size() < filestore.ReadLimit() {
 		data.Grow(int(info.Size()) + 1)
 	}
-	if _, err := data.ReadFrom(io.LimitReader(file, filestore.MaxFileBytes+1)); err != nil {
+	if _, err := data.ReadFrom(io.LimitReader(file, filestore.ReadLimit())); err != nil {
 		return Job{}, int64(data.Len()), fmt.Errorf("read %s: %w", rel, err)
 	}
 	size := int64(data.Len())
-	if size > filestore.MaxFileBytes {
-		return Job{}, size, fmt.Errorf("%s is over the %d-byte file bound", rel, filestore.MaxFileBytes)
+	if err := filestore.CheckFileRead(rel, size); err != nil {
+		return Job{}, size, err
 	}
 	var job Job
 	if err := json.Unmarshal(data.Bytes(), &job); err != nil {

@@ -56,8 +56,8 @@ func (s *Store) loadActiveSetFile() (jobs map[string]Job, size int64, cause stri
 	if err != nil {
 		return nil, 0, "active set file unreadable: " + err.Error()
 	}
-	if len(data) > filestore.MaxFileBytes {
-		return nil, int64(len(data)), "active set file over the file bound"
+	if err := filestore.CheckFileRead(activeSetFile, int64(len(data))); err != nil {
+		return nil, int64(len(data)), "active set file unreadable: " + err.Error()
 	}
 	var doc activeSetDoc
 	if err := json.Unmarshal(data, &doc); err != nil {

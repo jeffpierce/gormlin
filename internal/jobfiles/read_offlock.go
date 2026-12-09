@@ -69,13 +69,13 @@ func (s *Store) readJSONShared(rel string, v any) error {
 	if err != nil {
 		return err
 	}
-	data, err := io.ReadAll(io.LimitReader(file, filestore.MaxFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, filestore.ReadLimit()))
 	_ = file.Close()
 	if err != nil {
 		return fmt.Errorf("read %s: %w", rel, err)
 	}
-	if len(data) > filestore.MaxFileBytes {
-		return fmt.Errorf("%s is over the %d-byte file bound", rel, filestore.MaxFileBytes)
+	if err := filestore.CheckFileRead(rel, int64(len(data))); err != nil {
+		return err
 	}
 	if err := json.Unmarshal(data, v); err != nil {
 		return fmt.Errorf("decode %s: %w", rel, err)

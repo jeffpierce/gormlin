@@ -36,10 +36,9 @@ func envelopeSize(job Job) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("encode job %s: %w", job.ID, err)
 	}
-	if len(data) > filestore.MaxFileBytes {
-		return 0, fmt.Errorf("job %s exceeds the retained envelope size bound", job.ID)
-	}
-	return len(data) + 1, nil // the writer ends the file with a newline
+	// The size the file will have on disk, body and newline, checked against the bound exactly as PrepareJSON
+	// checks it, so nothing this passes is refused at the write or by a reader.
+	return filestore.CheckJSONFile(fmt.Sprintf("job %s envelope", job.ID), data)
 }
 
 // envelopeWrite is one envelope write while it is running. It exists from
