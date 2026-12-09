@@ -30,6 +30,7 @@ type outcome struct {
 	page          Page
 	httpStatus    int
 	loads         int
+	interactive   bool // read without the load event (loadWait)
 	popupsRefused int
 	loadMS        int64
 	settleMS      int64
@@ -43,16 +44,22 @@ type outcome struct {
 // completion, then a settle during which later events still count, then
 // probes until the page has rendered, then extracts the whole text once.
 // ctx carries the total deadline.
-func run(ctx context.Context, s Session, selector string) (outcome, *failure) {
+func run(ctx context.Context, s Session, selector, target string) (outcome, *failure) {
 	var out outcome
 	events := s.Events()
 	began := time.Now()
-	for out.loads == 0 {
+	wait := loadWait{began: began, lastLog: began}
+	probe := time.NewTicker(loadProbeInterval)
+	defer probe.Stop()
+	for out.loads == 0 && !out.interactive {
 		select {
 		case ev := <-events:
 			if f := out.apply(ev); f != nil {
 				return out, f
 			}
+		case <-probe.C:
+			out.interactive = wait.probe(ctx, s)
+			wait.progress(ctx, target)
 		case <-ctx.Done():
 			return out, timeoutFailure(ctx, "loading the page")
 		}
@@ -84,7 +91,7 @@ func run(ctx context.Context, s Session, selector string) (outcome, *failure) {
 		}
 	}
 	out.settleMS = time.Since(settleBegan).Milliseconds()
-	page, readMS, waitMS, f := readRenderedPage(ctx, s, renderWait, renderPoll)
+	page, readMS, waitMS, f := readRenderedPage(ctx, s, renderWait, renderPoll, out.interactive)
 	out.readMS, out.renderWaitMS = readMS, waitMS
 	if f != nil {
 		return out, f
