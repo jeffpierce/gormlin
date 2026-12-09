@@ -85,20 +85,27 @@ func (b *ReadBoundary) lexicalPath(raw string) (string, error) {
 // file systems usually ignore case, and ~/.SSH must not slip past ~/.ssh.
 func (b *ReadBoundary) credentialBySpelling(path string) (string, bool) {
 	folded := strings.ToLower(filepath.Clean(path))
-	for current := folded; ; current = filepath.Dir(current) {
-		if strings.EqualFold(filepath.Base(current), ".git") {
-			return ReadPathGitMetadata, true
-		}
-		if filepath.Dir(current) == current {
-			break
-		}
-	}
 	for _, root := range b.credentials {
 		if pathid.Within(folded, root.folded) {
 			return root.class, true
 		}
 	}
 	return "", false
+}
+
+// gitMetadataBySpelling classifies paths below .git without treating repository
+// metadata as a credential location. The read boundary still applies normally.
+func gitMetadataBySpelling(path string) bool {
+	folded := strings.ToLower(filepath.Clean(path))
+	for current := folded; ; current = filepath.Dir(current) {
+		if strings.EqualFold(filepath.Base(current), ".git") {
+			return true
+		}
+		if filepath.Dir(current) == current {
+			break
+		}
+	}
+	return false
 }
 
 func quoted(raw string) string {
