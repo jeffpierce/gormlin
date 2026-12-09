@@ -93,7 +93,10 @@ export async function startRun3Mock(root, logPath, gates, gateFiles) {
       const delta = request ? { role: 'assistant', tool_calls: [{ index: 0, ...request }] } :
         { role: 'assistant', content: reply };
       const finish = request ? 'tool_calls' : 'stop';
-      const tokens = { ['prompt_' + 'tokens']: usage.input, ['completion_' + 'tokens']: usage.output, ['total_' + 'tokens']: usage.input + usage.output };
+      const tokens = {
+        prompt_tokens: usage.input, completion_tokens: usage.output, total_tokens: usage.input + usage.output,
+        prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+      };
       if (!stream) {
         res.setHeader('Content-Type', 'application/json');
         return res.end(JSON.stringify({ id, object: 'chat.completion', model: 'witness-model', choices: [{ index: 0, message: delta, finish_reason: finish }], usage: tokens }));

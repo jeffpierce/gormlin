@@ -31,7 +31,7 @@ export async function goalSpendEvidence({ page, log, shot }, mark, dag, mockRows
     tokens: sum.tokens + usage.input + usage.output,
     usd: sum.usd + 10 * usage.input + 20 * usage.output,
   }), { tokens: 0, usd: 0 });
-  let goalRead, expected, delegated, budget, dagAttempt;
+  let goalRead, expected, delegated, budget, dagAttempt, delegatedMicroUSD;
   const inspect = () => {
     goalRead = read();
     // No goal work is sent before r3-2. Gated leaves have no usage until the pause/resume steps below.
@@ -42,8 +42,11 @@ export async function goalSpendEvidence({ page, log, shot }, mark, dag, mockRows
     budget = goal?.budget_observations.find(row => row.budget_id === goal.spec.budgets[0].budget_id);
     dagAttempt = goal?.accounting.attempts.find(row => row.operation_id === dag.firstTurn?.operation_id);
     const delegatedCounters = goal?.accounting.role_totals.find(row => row.work_role === 'delegated')?.counters;
+    delegatedMicroUSD = goal?.accounting.attempts.filter(row => row.membership.work_role === 'delegated')
+      .flatMap(row => row.valuations.filter(valuation => valuation.kind === 'estimated_api_cost'))
+      .reduce((sum, { estimate }) => sum + Math.round(Number(estimate?.amount ?? estimate?.valued_subtotal ?? 0) * 1e6), 0);
     return dagAttempt?.counters.total_tokens === 54 && delegatedCounters?.total_tokens === delegated.tokens &&
-      goal.accounting.counters.total_tokens === expected.tokens &&
+      delegatedMicroUSD === delegated.usd && goal.accounting.counters.total_tokens === expected.tokens &&
       budget?.unit === 'USD' && Number(budget.observed_value) === expected.usd / 1e6;
   };
   const matched = await untilTrue(inspect, 7000, 'parent goal USD and delegated tokens match completed mock replies').catch(() => false);
@@ -52,7 +55,8 @@ export async function goalSpendEvidence({ page, log, shot }, mark, dag, mockRows
   await shot('K1c-parent-goal-read');
   const status = matched && ui.includes(`Budget: ${budget.observed_value} USD`) ? 'pass' : goalRead ? 'fail' : 'not-observed';
   return { status, expectedTokens: expected.tokens, expectedUSD: expected.usd / 1e6,
-    delegatedTokens: delegated.tokens, delegatedUSD: delegated.usd / 1e6, budget, dagAttempt, ui,
+    delegatedTokens: delegated.tokens, expectedDelegatedUSD: delegated.usd / 1e6,
+    measuredDelegatedUSD: delegatedMicroUSD === undefined ? undefined : delegatedMicroUSD / 1e6, budget, dagAttempt, ui,
     goalRead: goalRead && { time: goalRead.time, correlationId: goalRead.correlationId, id: goalRead.goal.goal_id,
       revision: goalRead.goal.revision, counters: goalRead.goal.accounting.counters,
       roleTotals: goalRead.goal.accounting.role_totals, spend: goalRead.goal.accounting.spend },
