@@ -11,8 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const metadataCopiesData = false
-
 func preserveMetadata(source, stage string, info os.FileInfo) error {
 	stat := info.Sys().(*syscall.Stat_t)
 	current, err := os.Stat(stage)
