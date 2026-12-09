@@ -65,7 +65,7 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 	if err != nil {
 		return zero, workResultRefusal("open", err)
 	}
-	resultRaw, err := readCommittedWorkResultBody(ctx, reader, string(conversation), string(operation), int64(entry.Command.Target.Generation))
+	resultRaw, err := readIndexedWorkResultBody(ctx, reader, string(conversation), string(operation), int64(entry.Command.Target.Generation))
 	if err != nil {
 		return zero, reader.refusal("indexed_result", err)
 	}

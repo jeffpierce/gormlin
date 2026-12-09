@@ -16,14 +16,18 @@ func (f *TranscriptFiles) FindResult(ctx context.Context, conversationID, operat
 	var committedRef string
 	var outcome string
 	err := readTranscriptEvidence(ctx, f, conversationID, "find_result", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
-		loc, assistant, resultOutcome, line, err := readCommittedResultLine(ctx, read, conversationID, operationID, generation)
+		loc, committed, assistant, resultOutcome, err := selectCommittedResult(ctx, read, conversationID, operationID, generation)
 		selected, committedRef, outcome = loc.EntryID, assistant, resultOutcome
 		if err != nil {
 			return err
 		}
-		if outcome != "committed" {
+		if !committed {
 			read.receipt.Outcome = outcome
 			return nil
+		}
+		line, err := read.line(ctx, loc)
+		if err != nil {
+			return err
 		}
 		body = append(json.RawMessage(nil), line.Result...)
 		read.receipt.Outcome = "found"
@@ -39,28 +43,33 @@ func (f *TranscriptFiles) FindResult(ctx context.Context, conversationID, operat
 	return body, outcome == "committed", nil
 }
 
-func readCommittedResultLine(ctx context.Context, read *transcriptEvidenceRead, conversationID, operationID string, generation int64) (transcriptIndexLocator, string, string, transcriptFileLine, error) {
-	loc, committed, assistant, outcome, err := selectCommittedResult(ctx, read, conversationID, operationID, generation)
-	if err != nil || !committed {
-		return loc, assistant, outcome, transcriptFileLine{}, err
-	}
-	line, err := read.line(ctx, loc)
-	return loc, assistant, outcome, line, err
-}
-
-func readCommittedWorkResultBody(ctx context.Context, reader transcriptIndexReader, conversationID, operationID string, generation int64) (json.RawMessage, error) {
+func readIndexedWorkResultBody(ctx context.Context, reader transcriptIndexReader, conversationID, operationID string, generation int64) (json.RawMessage, error) {
 	var body json.RawMessage
-	err := readTranscriptEvidence(ctx, reader, conversationID, "find_result", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
-		_, _, outcome, line, err := readCommittedResultLine(ctx, read, conversationID, operationID, generation)
+	var foundResult bool
+	err := readTranscriptEvidence(ctx, reader, conversationID, "work_replay_full_result", transcriptIndexStrict, func(read *transcriptEvidenceRead) error {
+		loc, found, err := read.locate(ctx, resultEntryID(conversationID, operationID, generation))
 		if err != nil {
 			return err
 		}
-		if outcome != "committed" {
-			return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("retained terminal result is not committed: " + outcome)}
+		if !found {
+			read.receipt.Outcome = "absent"
+			return nil
+		}
+		if loc.Kind != "result" || loc.OperationID != operationID || loc.Generation != generation {
+			return &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("retained terminal result locator identity differs")}
+		}
+		line, err := read.line(ctx, loc)
+		if err != nil {
+			return err
 		}
 		body = append(json.RawMessage(nil), line.Result...)
+		foundResult = true
+		read.receipt.Outcome = "found"
 		return nil
 	})
+	if err == nil && !foundResult {
+		err = &transcriptIndexError{Cause: transcriptIndexEvidenceUnreadable, Err: errors.New("retained terminal result is absent")}
+	}
 	return body, err
 }
 
