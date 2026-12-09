@@ -39,7 +39,7 @@ func (f *TranscriptFiles) AppendMessage(ctx context.Context, message Message, ge
 	if err != nil {
 		return Message{}, TranscriptFileRef{}, err
 	}
-	retained, err := f.preparedMessage(ctx, message.ConversationID, ref)
+	retained, err := detachedMessage(&entry)
 	return retained, ref, err
 }
 
