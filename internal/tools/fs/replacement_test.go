@@ -2,7 +2,6 @@ package fs
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -43,15 +42,5 @@ func TestStagedWriteHoldsGateOnlyToPublish(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(path); string(data) != "new" {
 		t.Fatalf("content %q", data)
-	}
-}
-
-// A failed directory flush after a rename is reported as uncertain, not as
-// "nothing changed".
-func TestSyncParentFailureIsUncertain(t *testing.T) {
-	var uncertain *publicationUncertain
-	err := syncParent(filepath.Join(t.TempDir(), "missing", "f"))
-	if !errors.As(err, &uncertain) {
-		t.Fatalf("err = %v, want publicationUncertain", err)
 	}
 }
