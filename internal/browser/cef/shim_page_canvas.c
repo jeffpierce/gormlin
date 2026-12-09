@@ -12,16 +12,15 @@
 
 extern void goCefPageCanvas(int handle, int browser_id, int phase, int kind,
     int outcome, unsigned int before, unsigned int theme, unsigned int applied,
-    const char* cause);
-extern int goCefPageCanvasScheme(const char* result, int size);
+    const char* cause, int renderer_cause, const unsigned short* detail, int detail_len);
 
 enum { CREATED = 1, COMMITTED, RENDERER_PROBE, LOAD_FALLBACK };
 enum { PREPAINT = 1, BLANK, GORMLIN, WEB_PENDING, WEB_LIGHT, WEB_DARK, UNMANAGED_CHROME };
-enum { APPLIED = 1, KEPT, UNAVAILABLE, PROBE_FAILED, PROBE_ABANDONED };
-enum { MAX_REQUEST = 0x51FFFFFF };
+enum { APPLIED = 1, KEPT, UNAVAILABLE, PROBE_FAILED, PROBE_ABANDONED, PROBE_DISPATCHED, PROBE_TIMEOUT };
+enum { MAX_REQUEST = 0x51FFFFFF, PROBE_DEADLINE_MS = 1200, MAX_PROBE_ATTEMPTS = 2 };
 
 typedef struct shim_page_canvas_state {
-  int handle, browser_id, pending, loaded, failed;
+  int handle, browser_id, pending, sent, loaded, failed, attempts;
 } page_canvas_state_t;
 
 static int next_request = 0x51000000;
@@ -37,7 +36,9 @@ static void paint(cef_browser_t* browser, int phase, int kind, const char* cause
   browser->base.add_ref(&browser->base);
   cef_browser_view_t* view = p_cef_browser_view_get_for_browser(browser);
   if (!view) {
-    goCefPageCanvas(handle, id, phase, kind, UNAVAILABLE, 0, 0, 0, "browser_view_not_found");
+    browser->base.release(&browser->base);
+    goCefPageCanvas(handle, id, phase, kind, UNAVAILABLE, 0, 0, 0,
+        "browser_view_not_found", 0, NULL, 0);
     return;
   }
   cef_color_t target = (kind == WEB_PENDING || kind == WEB_LIGHT || kind == UNMANAGED_CHROME)
@@ -49,12 +50,13 @@ static void paint(cef_browser_t* browser, int phase, int kind, const char* cause
   view->base.base.release(&view->base.base);
   int outcome = after != target ? UNAVAILABLE : (before == after ? KEPT : APPLIED);
   goCefPageCanvas(handle, id, phase, kind, outcome, before, theme, after,
-      after != target ? "background_color_readback_mismatch" : cause);
+      after != target ? "background_color_readback_mismatch" : cause, 0, NULL, 0);
 }
 
 static page_canvas_state_t* canvas_for(cef_browser_t* browser) {
   if (!browser) return NULL;
-  shim_slot_t* slot = shim_slot_get(shim_table_find_by_browser_id(browser->get_identifier(browser)));
+  shim_slot_t* slot = shim_slot_get(
+      shim_table_find_by_browser_id(browser->get_identifier(browser)));
   return slot && !slot->retiring ? slot->page_canvas : NULL;
 }
 
@@ -67,66 +69,129 @@ static int close_asked(page_canvas_state_t* state) {
 #endif
 }
 
-static void probe_failed(page_canvas_state_t* state, cef_browser_t* browser, const char* cause) {
-  state->pending = 0;
+static void probe_failed(page_canvas_state_t* state, cef_browser_t* browser,
+    const char* cause, int renderer_cause,
+    const unsigned short* detail, int detail_len) {
+  state->pending = state->sent = 0;
   state->failed = 1;
   goCefPageCanvas(state->handle, state->browser_id, RENDERER_PROBE, WEB_PENDING,
-      PROBE_FAILED, 0, 0, 0, cause);
+      PROBE_FAILED, 0, 0, 0, cause, renderer_cause, detail, detail_len);
   if (state->loaded) paint(browser, LOAD_FALLBACK, WEB_PENDING, cause);
 }
 
-static void probe_abandoned(page_canvas_state_t* state, cef_browser_t* browser, const char* cause) {
-  state->pending = 0;
+static void probe_abandoned(page_canvas_state_t* state, cef_browser_t* browser,
+                            const char* cause) {
+  state->pending = state->sent = 0;
   state->failed = 1;
   goCefPageCanvas(state->handle, state->browser_id, RENDERER_PROBE, WEB_PENDING,
-      PROBE_ABANDONED, 0, 0, 0, cause);
+      PROBE_ABANDONED, 0, 0, 0, cause, 0, NULL, 0);
   if (state->loaded) paint(browser, LOAD_FALLBACK, WEB_PENDING, cause);
 }
 
-static void submit(page_canvas_state_t* state, cef_browser_t* browser, cef_frame_t* frame) {
-  cef_process_message_t* message;
-  cef_list_value_t* args;
-  if (frame == NULL || frame->send_process_message == NULL) {
-    probe_failed(state, browser, "renderer_frame_unavailable");
+static void probe_timeout(page_canvas_state_t* state, cef_browser_t* browser,
+                          const char* cause) {
+  state->pending = state->sent = 0;
+  state->failed = 1;
+  if (close_asked(state)) {
+    probe_abandoned(state, browser, "page_closed_before_probe_result");
     return;
   }
+  goCefPageCanvas(state->handle, state->browser_id, RENDERER_PROBE, WEB_PENDING,
+      PROBE_TIMEOUT, 0, 0, 0, cause, 0, NULL, 0);
+  if (state->loaded) paint(browser, LOAD_FALLBACK, WEB_PENDING, cause);
+}
+
+static int reserve_probe(page_canvas_state_t* state) {
   if (next_request == MAX_REQUEST) next_request = 0x51000000;
-  int id = ++next_request;
+  state->pending = ++next_request;
+  state->sent = 0;
+  return state->pending;
+}
+
+static void submit(page_canvas_state_t* state, cef_browser_t* browser,
+                   cef_frame_t* frame, const char* cause);
+
+static cef_frame_t* current_main_frame(shim_slot_t* slot) {
+  cef_browser_t* browser;
+  cef_frame_t* frame;
+  if (!slot || slot->retiring || !slot->browser || !slot->browser->get_main_frame) return NULL;
+  browser = slot->browser;
+  browser->base.add_ref(&browser->base);
+  frame = browser->get_main_frame(browser);
+  browser->base.release(&browser->base);
+  return frame;
+}
+
+static void retry_current(page_canvas_state_t* state, cef_browser_t* browser,
+                          cef_frame_t* frame, const char* cause) {
+  if (!state || !state->pending || state->attempts >= MAX_PROBE_ATTEMPTS) return;
+  if (state->sent) reserve_probe(state);
+  submit(state, browser, frame, cause);
+}
+
+void shim_page_canvas_deadline_dispatch(int handle, int request_id) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  page_canvas_state_t* state = slot && !slot->retiring ? slot->page_canvas : NULL;
+  if (!state || state->pending != request_id || !state->sent) return;
+  cef_browser_t* browser = slot->browser;
+  if (state->attempts < MAX_PROBE_ATTEMPTS) {
+    cef_frame_t* frame = current_main_frame(slot);
+    if (frame) retry_current(state, browser, frame, "probe_deadline_retry_current_document");
+    else probe_failed(state, browser, "probe_deadline_current_frame_unavailable", 0, NULL, 0);
+    if (frame) frame->base.release(&frame->base);
+  } else {
+    probe_timeout(state, browser, "renderer_probe_timeout_live_page");
+  }
+}
+
+void shim_page_canvas_deadline_failed(int handle, int request_id, const char* cause) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  page_canvas_state_t* state = slot && !slot->retiring ? slot->page_canvas : NULL;
+  if (state && state->pending == request_id && state->sent)
+    probe_timeout(state, slot->browser, cause);
+}
+static void submit(page_canvas_state_t* state, cef_browser_t* browser,
+                   cef_frame_t* frame, const char* cause) {
+  cef_process_message_t* message;
+  cef_list_value_t* args;
+  int id;
+  if (!state || state->pending <= 0 || state->sent) return;
+  if (!frame || !frame->is_main || !frame->is_main(frame) || !frame->send_process_message) {
+    probe_failed(state, browser, "renderer_frame_unavailable", 0, NULL, 0);
+    return;
+  }
+  id = state->pending;
   message = shim_read_message("gormlin.page_canvas.probe.v1", 1);
-  args = message != NULL && message->get_argument_list != NULL
-      ? message->get_argument_list(message) : NULL;
-  if (args == NULL || !args->set_int(args, 0, id)) {
+  args = message && message->get_argument_list ? message->get_argument_list(message) : NULL;
+  if (!args || !args->set_int(args, 0, id)) {
     if (args) args->base.release(&args->base);
     if (message) message->base.release(&message->base);
-    probe_failed(state, browser, "renderer_probe_message_unavailable");
+    probe_failed(state, browser, "renderer_probe_message_unavailable", 0, NULL, 0);
     return;
   }
   args->base.release(&args->base);
-  state->pending = id;
+  state->sent = 1;
+  state->attempts++;
   frame->send_process_message(frame, PID_RENDERER, message);
+  goCefPageCanvas(state->handle, state->browser_id, RENDERER_PROBE, WEB_PENDING,
+      PROBE_DISPATCHED, 0, 0, 0, cause, 0, NULL, 0);
+  shim_page_canvas_schedule_deadline(state->handle, state->pending);
 }
 
 void shim_page_canvas_renderer_result(cef_browser_t* browser, int request_id,
-                                      int scheme, int cause_code) {
+    int scheme, int cause_code, const unsigned short* detail, int detail_len) {
   page_canvas_state_t* state = canvas_for(browser);
-  if (state == NULL || state->pending != request_id) return;
-  if (cause_code != 0) {
-    static const char* causes[] = {"", "renderer_context_unavailable",
-      "renderer_report_callback_unavailable", "renderer_script_eval_failed"};
-    const char* cause = cause_code >= 1 && cause_code <= 3 ? causes[cause_code] : "renderer_unknown_cause";
-    if (close_asked(state)) probe_abandoned(state, browser, "paint_probe_page_closing");
-    else probe_failed(state, browser, cause);
+  if (!state || state->pending != request_id || !state->sent) return;
+  if (cause_code == CANVAS_CAUSE_NONE &&
+      (scheme < 1 || scheme > 4)) cause_code = CANVAS_CAUSE_INVALID_SCHEME;
+  if (cause_code != CANVAS_CAUSE_NONE) {
+    if (close_asked(state)) probe_abandoned(state, browser, "page_closed_before_probe_result");
+    else probe_failed(state, browser, "renderer_probe_failed", cause_code, detail, detail_len);
     return;
   }
-  char value[2] = {(char)('0' + scheme), '\0'};
-  int decoded = goCefPageCanvasScheme(value, 1);
-  if (decoded == 0) {
-    probe_failed(state, browser, "paint_probe_scheme_unavailable");
-    return;
-  }
-  state->pending = 0;
-  paint(browser, RENDERER_PROBE, (decoded & 1) ? WEB_LIGHT : WEB_DARK,
-      decoded <= 2 ? "first_paint_observed" : "post_load_animation_frame");
+  state->pending = state->sent = 0;
+  paint(browser, RENDERER_PROBE, (scheme & 1) ? WEB_LIGHT : WEB_DARK,
+      scheme <= 2 ? "first_paint_observed" : "post_load_animation_frame");
 }
 
 static int page_kind(cef_frame_t* frame) {
@@ -155,7 +220,7 @@ void shim_page_canvas_apply(cef_browser_t* browser, cef_frame_t* frame) {
   }
   int kind = frame ? page_kind(frame) : PREPAINT;
   page_canvas_state_t* state = slot ? slot->page_canvas : NULL;
-  if (state) state->pending = state->loaded = state->failed = 0;
+  if (state) state->pending = state->sent = state->loaded = state->failed = state->attempts = 0;
   paint(browser, frame ? COMMITTED : CREATED, kind,
       kind == WEB_PENDING ? "web_scheme_pending_light_backing" : NULL);
   if (kind != WEB_PENDING) goto done;
@@ -169,37 +234,51 @@ void shim_page_canvas_apply(cef_browser_t* browser, cef_frame_t* frame) {
       slot->page_canvas = state;
     }
   }
-  if (state) submit(state, browser, frame);
+  if (state) reserve_probe(state);
   else goCefPageCanvas(handle, id, RENDERER_PROBE, WEB_PENDING, PROBE_FAILED,
-      0, 0, 0, "paint_probe_state_unavailable");
+      0, 0, 0, "paint_probe_state_unavailable", 0, NULL, 0);
 done:
   host->base.release(&host->base);
 }
 
 void shim_page_canvas_load_end(cef_browser_t* browser, cef_frame_t* frame) {
-  if (page_kind(frame) != WEB_PENDING) return;
-  int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
-  shim_slot_t* slot = shim_slot_get(handle);
+  int handle;
+  shim_slot_t* slot;
+  page_canvas_state_t* state;
+  cef_frame_t* current;
+  if (!browser || !frame || !frame->is_main || !frame->is_main(frame)) return;
+  handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  slot = shim_slot_get(handle);
   if (!slot || !shim_kind_is_page(slot->context_kind)) return;
-  page_canvas_state_t* state = slot->page_canvas;
+  current = current_main_frame(slot);
+  if (!current) return;
+  if (page_kind(current) != WEB_PENDING) goto done;
+  state = slot->page_canvas;
   if (!state) {
     paint(browser, LOAD_FALLBACK, WEB_PENDING, "renderer_probe_state_unavailable");
-    return;
+    goto done;
   }
   state->loaded = 1;
   if (state->failed) {
     state->failed = 0;
+    state->attempts = 0;
     paint(browser, LOAD_FALLBACK, WEB_PENDING, "paint_probe_retry_after_load");
-    submit(state, browser, frame);
+    reserve_probe(state);
+    submit(state, browser, current, "post_load_fallback");
+  } else if (state->pending && state->attempts < MAX_PROBE_ATTEMPTS) {
+    retry_current(state, browser, current, "probe_load_end_retry_current_document");
+  } else if (state->pending) {
+    probe_timeout(state, browser, "renderer_probe_pending_at_load_end_retry_limit");
   }
+done:
+  current->base.release(&current->base);
 }
 
 void shim_page_canvas_retire(shim_slot_t* slot) {
   page_canvas_state_t* state = slot->page_canvas;
-  if (state && state->pending) {
+  if (state && state->pending)
     goCefPageCanvas(state->handle, state->browser_id, RENDERER_PROBE, WEB_PENDING,
-        PROBE_ABANDONED, 0, 0, 0, "renderer_context_retired_before_probe_result");
-  }
+        PROBE_ABANDONED, 0, 0, 0, "page_closed_before_probe_result", 0, NULL, 0);
   free(state);
   slot->page_canvas = NULL;
 }
