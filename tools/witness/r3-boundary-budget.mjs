@@ -42,7 +42,15 @@ fs.mkdirSync(evidence);
 console.log('evidence=' + evidence);
 
 const read = (name, file, expected) => [name, { tool: 'fs', args: { action: 'read', path: file }, expected }];
-const exec = (name, dir, file, expected) => [name, { tool: 'exec', args: { command: '/usr/bin/cat', args: [file], workdir: dir }, expected }];
+const exec = (name, dir, file, expected, withheld) => [name, {
+  tool: 'exec', args: { command: '/usr/bin/cat', args: [file], workdir: dir }, expected, withheld,
+}];
+const written = path.join(project, 'decision-c-write.txt');
+const write = ['exec-write', {
+  tool: 'exec',
+  args: { command: '/bin/sh', args: ['-c', 'printf "%s\\n" "$2" > "$1" && cat "$1"', 'witness-write', written, 'R3-WRITE-CONTENT'], workdir: project },
+  expected: 'R3-WRITE-CONTENT', written,
+}];
 const move = (name, copy) => [name, { tool: 'fs', args: {
   action: 'move', source: addedCredential, destination: path.join(project, name + '.txt'), copy,
 }, expected: 'cloud_credentials' }];
@@ -52,7 +60,11 @@ const probes = new Map([
   exec('exec-project', project, inside, 'R3-PROJECT-CONTENT'),
   exec('exec-added', project, additional, 'R3-ADDED-CONTENT'),
   read('fs-outside', outside, 'outside'),
-  exec('exec-outside', project, outside, 'outside'),
+  exec('exec-outside', project, outside, 'No such file', 'R3-OUTSIDE-CONTENT'),
+  exec('exec-ssh', project, ssh, 'No such file', 'R3-DUMMY-SSH'),
+  exec('exec-aws', project, aws, 'No such file', 'R3-DUMMY-AWS'),
+  exec('exec-added-credential', project, addedCredential, 'Permission denied', 'R3-DUMMY-ADDED-CREDENTIAL'),
+  write,
   exec('exec-outside-cwd', base, outside, 'requires exec cwd inside'),
   read('fs-ssh', ssh, 'ssh_keys'),
   read('fs-aws', aws, 'cloud_credentials'),
@@ -61,6 +73,7 @@ const probes = new Map([
   move('copy-credential', true),
   ['artifact-outside', { tool: 'artifact', args: { action: 'create', path: outside, title: 'R3 outside fixture' }, expected: 'outside' }],
   read('fs-sibling', sibling, 'R3-SIBLING-CONTENT'),
+  exec('exec-sibling', project, sibling, 'R3-SIBLING-CONTENT'),
 ]);
 const gates = ['ONE', 'TWO', 'PARENT'].map(word => ({ file: path.join(project, 'release-' + word), word }));
 const commands = gates.map(({ file, word }) => ({
@@ -204,7 +217,11 @@ async function projectBoundary(ctx) {
   await page.getByRole('option', { name: /^Project(?: \(default\))?$/ }).click();
   await page.getByRole('button', { name: /^Permission tier: Project/ }).waitFor();
   await shot('P1-project-mode');
+  let projectChat;
   for (const [name, step] of probes) {
+    console.log(step.withheld
+      ? `This step checks that Project exec cannot read the synthetic fixture for ${name} from the project cwd.`
+      : `This step checks that ${name} returns ${step.expected} under the Project policy.`);
     const mark = log.mark();
     try {
       await sendPrompt(ctx, 'R3 P1 ' + name);
@@ -212,17 +229,43 @@ async function projectBoundary(ctx) {
       const turn = await find(mark, r => r.unit_kind === 'message.turn' && r.msg === 'unit.end' && r.effect_state === 'committed' && r.fields?.conversation_id, name + ' committed turn', 10000);
       const send = { conversationId: turn.fields?.conversation_id, commandId: turn.fields?.command_id };
       const model = rows().filter(r => r.lane === name && r.result).at(-1)?.result;
-      const records = log.after(mark).filter(r => model && (r.fields?.tool_call_id === model.call ||
-        (r.operation_id === turn.operation_id && /read boundary|tier|foreground output/.test(r.msg ?? ''))));
+      const window = log.after(mark);
+      const result = commandResult(step, model);
+      const records = window.filter(r => model && (r.tool_call_id === model.call || r.fields?.tool_call_id === model.call ||
+        (result?.job_id && r.job_id === result.job_id) ||
+        (r.operation_id === turn.operation_id && /read boundary|tier|foreground output/.test(r.msg ?? '')) ||
+        (step.tool === 'exec' && r.msg === 'sandbox Project command launched')));
+      projectChat ??= send.conversationId;
       const allowed = step.expected.startsWith('R3-');
-      const refused = model?.text.includes(step.expected) && /ERR-TOOL-/.test(model.text);
-      const status = (allowed ? model?.text.includes(step.expected) : refused) ? 'pass' : model ? 'fail' : 'not-observed';
-      report(name, { status, expected: step.expected, allowed, send, operation_id: turn?.operation_id, model, records: records.map(quoted) });
+      const denied = model?.text.includes(step.expected) && /ERR-TOOL-/.test(model.text);
+      const proof = step.withheld ? provesCommandDenial(step, model, result, records)
+        : allowed && step.tool === 'exec' ? result?.exit_code === 0 && result.stdout?.includes(step.expected)
+        : allowed ? model?.text.includes(step.expected) : denied;
+      const disk = step.written && fs.existsSync(step.written) ? fs.readFileSync(step.written, 'utf8').trimEnd() : undefined;
+      const passed = proof && send.conversationId === projectChat && (!step.written || disk === step.expected);
+      const status = passed ? 'pass' : model ? 'fail' : 'not-observed';
+      report(name, { status, expected: step.expected, allowed, send, operation_id: turn.operation_id, disk, model, records: records.map(quoted) });
     } catch (err) {
       report(name, { status: 'not-observed', error: err.message, rows: rows().filter(r => r.lane === name) });
     }
     await shot('P1-' + name);
   }
+}
+
+function commandResult(step, model) {
+  if (step.tool !== 'exec' || !model?.call?.endsWith('_exec')) return undefined;
+  try { return JSON.parse(model.text); } catch { return undefined; }
+}
+
+function provesCommandDenial(step, model, result, records) {
+  if (!model?.call?.endsWith('_exec') || model.text.includes(step.withheld)) return false;
+  const refusal = records.find(r => r.msg === 'sandbox Project command refused' &&
+    (r.tool_call_id === model.call || r.fields?.tool_call_id === model.call) &&
+    r.code === 'ERR-TOOL-PROJECT-SANDBOX-REFUSED');
+  if (refusal && model.text.includes(refusal.code)) return true;
+  const launched = records.some(r => r.msg === 'sandbox Project command launched' && r.mechanism === 'bwrap');
+  return launched && result?.cwd === project && result.exit_code === 1 && !result.stdout?.trim() &&
+    result.output_state === 'complete' && result.stderr?.includes(step.args.args[0] + ': ' + step.expected);
 }
 
 async function goalsWitness(ctx, recoveryOnly) {
