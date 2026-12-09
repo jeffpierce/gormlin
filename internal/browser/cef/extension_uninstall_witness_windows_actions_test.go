@@ -128,6 +128,27 @@ func invokeNativeUninstallDialog(t *testing.T, owner uintptr, action string) err
 	return fmt.Errorf("no_dialog: no UI Automation dialog owned by the test window appeared within 20s")
 }
 
+func waitNativeUninstallDialog(t *testing.T, owner uintptr, timeout time.Duration) (uintptr, string, error) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		windows := computeruse.ExecuteNative(computeruse.Request{Action: "windows"})
+		if !windows.OK {
+			return 0, "", fmt.Errorf("enumerate native windows: %s", windows.Cause)
+		}
+		for _, window := range windows.Windows {
+			hwnd, ok := extUninstallWitnessHWND(window.ID)
+			if ok && window.ProcessID == uint32(os.Getpid()) && hwnd != owner &&
+				strings.Contains(window.Title, "Remove") && strings.Contains(window.Title, "Gormlin Uninstall Witness") &&
+				extUninstallWitnessOwned(hwnd, owner) {
+				return hwnd, window.Title, nil
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return 0, "", fmt.Errorf("Chrome uninstall dialog was not found before timeout witness deadline")
+}
+
 func extUninstallWitnessWaitClosed(hwnd, owner uintptr, pid uint32, title string) (bool, error) {
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {

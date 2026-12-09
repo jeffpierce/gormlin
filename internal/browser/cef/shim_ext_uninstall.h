@@ -18,6 +18,8 @@ typedef struct {
 const char* shim_ext_uninstall_begin(int handle, unsigned long long owner,
     shim_ext_uninstall_t* state);
 int shim_ext_uninstall_dialog_shown(unsigned long long owner);
+int shim_ext_uninstall_close_dialog(unsigned long long owner);
+int shim_ext_uninstall_park(shim_ext_uninstall_t* state);
 int shim_ext_uninstall_owner_visible(unsigned long long owner);
 void shim_ext_uninstall_end(int handle, shim_ext_uninstall_t* state);
 

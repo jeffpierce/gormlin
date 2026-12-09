@@ -10,15 +10,11 @@ import "C"
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"runtime"
 	"sync/atomic"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const extUninstallTimeout = 10 * time.Minute
@@ -61,7 +57,7 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 				"operation_id", operationID, "handle", handle, "cause", "control_page_hide_failed", "error", err)
 		}
 	}()
-	if err := h.SetBounds(handle, Rect{W: extUninstallViewWidth, H: extUninstallViewHeight}); err != nil {
+	if err := h.SetBounds(handle, Rect{X: extParkedAt, Y: extParkedAt, W: extUninstallViewWidth, H: extUninstallViewHeight}); err != nil {
 		return false, h.extensionUninstallRefusal(id, "extension_uninstall_view_unavailable", err.Error())
 	}
 	staged = true
@@ -85,7 +81,10 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 			"stage", box.Stage, "cause", err.Error())
 		return false, h.extensionUninstallRefusal(id, cause, err.Error())
 	}
-	x, y := int32(math.Round(box.X)), int32(math.Round(box.Y))
+	x, y, err := extUninstallClickPoint(box)
+	if err != nil {
+		return false, h.extensionUninstallRefusal(id, "extension_uninstall_geometry_unavailable", err.Error())
+	}
 	h.log.Info("cef.extensions.uninstall_geometry_read", "module", moduleBrowser, "receipt", true,
 		"operation_id", operationID, "handle", handle, "extension_id", id,
 		"stage", box.Stage, "x", x, "y", y, "width", box.Width, "height", box.Height)
@@ -131,7 +130,7 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 		}
 		return false, h.extensionUninstallRefusal(id, "extension_uninstall_input_failed", clickErr.Error())
 	}
-	dialogErr := h.waitForExtensionUninstallDialog(ctx, owner, true)
+	dialogSource, dialogErr := h.waitForExtensionUninstallDialog(ctx, handle, owner, true)
 	var lastClick extUninstallClickWitness
 	lastClickObserved := false
 	if errors.Is(dialogErr, errExtensionUninstallDialogMissing) {
@@ -145,14 +144,17 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 		if observeErr == nil && observed && witness.Trusted && !witness.Button {
 			box, err = h.readExtensionUninstallGeometry(ctx, handle, id)
 			if err == nil {
-				x, y = int32(math.Round(box.X)), int32(math.Round(box.Y))
+				x, y, err = extUninstallClickPoint(box)
+				if err != nil {
+					return false, h.extensionUninstallRefusal(id, "extension_uninstall_geometry_unavailable", err.Error())
+				}
 				h.log.Info("cef.extensions.uninstall_geometry_read", "module", moduleBrowser, "receipt", true,
 					"operation_id", operationID, "handle", handle, "extension_id", id,
 					"stage", box.Stage, "x", x, "y", y, "width", box.Width, "height", box.Height,
 					"retry", 1, "cause", "trusted_click_missed_remove_button")
 				clickErr = h.clickExtensionUninstallRemove(ctx, operationID, handle, id, x, y, 1)
 				if clickErr == nil {
-					dialogErr = h.waitForExtensionUninstallDialog(ctx, owner, true)
+					dialogSource, dialogErr = h.waitForExtensionUninstallDialog(ctx, handle, owner, true)
 					if errors.Is(dialogErr, errExtensionUninstallDialogMissing) {
 						witness, observed, observeErr = h.readExtensionUninstallClickWitness(ctx, handle)
 						lastClick, lastClickObserved = witness, observed && observeErr == nil
@@ -186,12 +188,27 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 		}
 	}
 	if dialogErr != nil {
+		var notice string
+		if errors.Is(dialogErr, errExtensionUninstallDialogMissing) {
+			notice, _ = h.readExtensionUninstallNotice(ctx, handle)
+		}
+		_ = h.Do(func() error { C.shim_ext_uninstall_close_dialog(owner); return nil })
+		if closeErr := h.closeExtensionUninstallControl(handle, "uninstall_confirmation_unavailable"); closeErr != nil {
+			staged = false
+			return false, chromeUninstallOutcomeUnknown(fmt.Sprintf("close Chrome uninstall confirmation after observation failure: %v", closeErr))
+		}
+		staged = false
 		if ctx.Err() != nil {
-			h.extDrop(handle, "uninstall_context_cancelled")
 			h.log.Warn("cef.extensions.uninstall_dialog", "module", moduleBrowser, "receipt", true,
 				"operation_id", operationID, "handle", handle, "extension_id", id,
 				"outcome", "cancelled", "cause", "caller_context_cancelled", "error", ctx.Err())
 			return false, ctx.Err()
+		}
+		if notice != "" {
+			h.log.Warn("cef.extensions.uninstall_result", "module", moduleBrowser, "receipt", true,
+				"operation_id", operationID, "handle", handle, "extension_id", id,
+				"outcome", "refused", "cause", "chrome_refusal_notice", "notice", notice)
+			return false, h.extensionUninstallRefusal(id, "chrome_refusal_notice", notice)
 		}
 		cause := "extension_uninstall_confirmation_dialog_not_shown"
 		message := dialogErr.Error()
@@ -219,34 +236,54 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 		"cause", extUninstallClickObservationCause(observed, witness, observeErr))
 	h.log.Info("cef.extensions.uninstall_dialog", "module", moduleBrowser, "receipt", true,
 		"operation_id", operationID, "handle", handle, "extension_id", id,
-		"outcome", "shown", "cause", "native_modal_disabled_owner")
-	if err := h.waitForExtensionUninstallDialog(ctx, owner, false); err != nil {
-		if ctx.Err() != nil {
-			h.extDrop(handle, "uninstall_context_cancelled")
+		"outcome", "shown", "dialog_kind", dialogSource)
+	if dialogSource == "native_owned_dialog" {
+		parked := C.int(0)
+		parkErr := h.Do(func() error { parked = C.int(C.shim_ext_uninstall_park(&native)); return nil })
+		if parkErr != nil || parked == 0 {
+			h.log.Warn("cef.extensions.uninstall_control_park_failed", "module", moduleBrowser, "receipt", true,
+				"operation_id", operationID, "handle", handle, "error", parkErr)
+			_ = h.Do(func() error { C.shim_ext_uninstall_close_dialog(owner); return nil })
+			if closeErr := h.closeExtensionUninstallControl(handle, "control_page_park_failed"); closeErr != nil {
+				staged = false
+				return false, chromeUninstallOutcomeUnknown(fmt.Sprintf("close Chrome confirmation after control page park failure: %v", closeErr))
+			}
+			staged = false
+			return false, h.extensionUninstallRefusal(id, "extension_uninstall_control_park_failed", "could not keep Chrome's extension control page off-screen")
 		}
+		h.log.Info("cef.extensions.uninstall_control_parked", "module", moduleBrowser, "receipt", true,
+			"operation_id", operationID, "handle", handle, "x", native.x, "y", native.y,
+			"no_activate", true, "native_confirmation_visible", true)
+	}
+	if _, err := h.waitForExtensionUninstallDialog(ctx, handle, owner, false); err != nil {
+		_ = h.Do(func() error { C.shim_ext_uninstall_close_dialog(owner); return nil })
+		cause := "uninstall_confirmation_timed_out"
+		if ctx.Err() != nil {
+			cause = "uninstall_context_cancelled"
+		}
+		if closeErr := h.closeExtensionUninstallControl(handle, cause); closeErr != nil {
+			staged = false
+			return false, chromeUninstallOutcomeUnknown(fmt.Sprintf("close Chrome uninstall confirmation after %s: %v", cause, closeErr))
+		}
+		staged = false
 		h.log.Warn("cef.extensions.uninstall_dialog", "module", moduleBrowser, "receipt", true,
 			"operation_id", operationID, "handle", handle, "extension_id", id,
 			"outcome", "still_open", "cause", err.Error())
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
-		return false, chromeUninstallConfirmationRefusal(err.Error())
+		return false, chromeUninstallConfirmationTimeout(err.Error())
 	}
-	presenceScript, err := extUninstallPresenceScript(id)
+	state, notice, err := h.waitForExtensionUninstallOutcome(ctx, handle, id)
 	if err != nil {
-		return false, chromeUninstallConfirmationRefusal(err.Error())
+		return false, chromeUninstallOutcomeUnknown(err.Error())
 	}
-	status, err := h.ReadContextEval(ctx, handle, nil, presenceScript)
-	if err != nil {
-		return false, chromeUninstallConfirmationRefusal(fmt.Sprintf("read extension state after Chrome confirmation: %v", err))
-	}
-	var state struct {
-		Found bool `json:"found"`
-	}
-	if err := json.Unmarshal([]byte(status.Value), &state); err != nil {
-		return false, chromeUninstallConfirmationRefusal(fmt.Sprintf("decode extension state after Chrome confirmation: %v", err))
-	}
-	if state.Found {
+	if state {
+		if notice != "" {
+			h.log.Warn("cef.extensions.uninstall_result", "module", moduleBrowser, "receipt", true,
+				"operation_id", operationID, "handle", handle, "extension_id", id, "outcome", "refused", "cause", "chrome_refusal_notice", "notice", notice)
+			return true, chromeUninstallConfirmationRefusal(notice)
+		}
 		h.log.Info("cef.extensions.uninstall_result", "module", moduleBrowser, "receipt", true,
 			"operation_id", operationID, "handle", handle, "extension_id", id, "outcome", "cancelled",
 			"cause", "chrome_confirmation_cancelled_extension_still_present")
@@ -256,34 +293,4 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 		"operation_id", operationID, "handle", handle, "extension_id", id, "outcome", "confirmed",
 		"cause", "chrome_confirmation_removed_extension_absent")
 	return false, nil
-}
-
-func (h *Host) extensionUninstallRefusal(id, cause, message string) error {
-	h.log.Warn("cef.extensions.uninstall_refused", "module", moduleBrowser, "receipt", true,
-		"extension_id", id, "platform", runtime.GOOS, "cause", cause, "error", message)
-	return seam.TypedError{Code: seam.CodeBrowserExtensionRefused, Message: message,
-		CauseType:       seam.RefusalDependencyUnavailable,
-		UnderlyingCause: seam.UnderlyingCause{Source: "cef.extensions.uninstall", Type: cause}}
-}
-
-func (h *Host) finishExtensionUninstall(handle Handle, native *C.shim_ext_uninstall_t) {
-	if err := h.Do(func() error {
-		C.shim_ext_uninstall_end(C.int(handle), native)
-		if native.restore_failed != 0 {
-			return errors.New("could not park the extension control window")
-		}
-		return nil
-	}); err != nil {
-		h.log.Warn("cef.extensions.uninstall_cleanup_failed", "module", moduleBrowser,
-			"handle", handle, "error", err)
-	}
-}
-
-func chromeUninstallConfirmationRefusal(message string) error {
-	if message == "" {
-		message = "Chrome's uninstall confirmation outcome is unavailable"
-	}
-	return seam.TypedError{Code: seam.CodeBrowserExtensionRefused, Message: message,
-		CauseType:       seam.RefusalDependencyUnavailable,
-		UnderlyingCause: seam.UnderlyingCause{Source: "cef.extensions.uninstall", Type: "chrome_confirmation_unavailable"}}
 }

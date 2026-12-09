@@ -5,14 +5,17 @@ package cef
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/extensions"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const (
@@ -27,14 +30,17 @@ func TestExtensionUninstallNativeConfirmationWitness(t *testing.T) {
 		t.Fatal(extUninstallWitnessRootEnv + " must name a scratch directory")
 	}
 	action := os.Getenv(extUninstallWitnessActionEnv)
-	if action != "confirm" && action != "cancel" {
-		t.Fatal(extUninstallWitnessActionEnv + " must be confirm or cancel")
+	if action != "confirm" && action != "cancel" && action != "timeout" {
+		t.Fatal(extUninstallWitnessActionEnv + " must be confirm, cancel, or timeout")
 	}
 	if err := ConfigureShellResources("gormlin-artifacts", filepath.Join(root, "artifacts"), filepath.Join(root, "objects")); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), extUninstallTimeout+time.Minute)
 	defer cancel()
+	if action == "timeout" {
+		defer extUninstallWitnessSetDialogWait(2 * time.Second)()
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	host, err := Start(ctx, Options{
 		Title: "Gormlin Extension Uninstall Witness", CachePath: filepath.Join(root, "profile"),
@@ -82,6 +88,15 @@ func TestExtensionUninstallNativeConfirmationWitness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install scratch unpacked extension: %v", err)
 	}
+	if !installed.Managed {
+		t.Fatal("scratch extension was not marked as Gormlin-managed")
+	}
+	managedRoot := filepath.Join(root, "data", "extensions")
+	managedCopies, err := os.ReadDir(managedRoot)
+	if err != nil || len(managedCopies) != 1 {
+		t.Fatalf("managed extension copy count = %d, err=%v", len(managedCopies), err)
+	}
+	managedCopy := filepath.Join(managedRoot, managedCopies[0].Name())
 	handle, err := host.extEnsure(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -97,16 +112,58 @@ func TestExtensionUninstallNativeConfirmationWitness(t *testing.T) {
 	}
 	done := make(chan uninstallResult, 1)
 	go func() {
-		cancelled, err := host.ExtensionUninstall(ctx, installed.ID)
+		cancelled, err := authority.RemoveExtension(ctx, installed.ID)
 		done <- uninstallResult{cancelled: cancelled, err: err}
 	}()
-	if err := invokeNativeUninstallDialog(t, owner, action); err != nil {
+	var dialogHWND uintptr
+	var dialogTitle string
+	if action == "timeout" {
+		dialogHWND, dialogTitle, err = waitNativeUninstallDialog(t, owner, 20*time.Second)
+		if err != nil {
+			cancel()
+			<-done
+			t.Fatal(err)
+		}
+		fmt.Printf("UIA_DIALOG_FOUND action=timeout title=%q hwnd=%d owner_hwnd=%d\n", dialogTitle, dialogHWND, owner)
+	} else if err := invokeNativeUninstallDialog(t, owner, action); err != nil {
 		cancel()
 		<-done
 		t.Fatal(err)
 	}
 	result := <-done
 	cancelled, err := result.cancelled, result.err
+	if action == "timeout" {
+		var typed seam.TypedError
+		if err == nil || !errors.As(err, &typed) || typed.UnderlyingCause.Type != "chrome_confirmation_timed_out" || !strings.Contains(err.Error(), "remained open") {
+			t.Fatalf("timeout result = %v; want typed confirmation timeout", err)
+		}
+		closed, closeErr := extUninstallWitnessWaitClosed(dialogHWND, owner, uint32(os.Getpid()), dialogTitle)
+		if closeErr != nil || !closed {
+			t.Fatalf("timeout dialog remained actionable: closed=%t err=%v", closed, closeErr)
+		}
+		if _, open := host.BrowserKey(handle); open {
+			t.Fatal("timed out control page was not closed")
+		}
+		if err := assertExtensionUninstallOwnerReady(t, host, ctx, shell, owner, "timeout"); err != nil {
+			t.Fatal(err)
+		}
+		newHandle, ensureErr := host.extEnsure(ctx)
+		if ensureErr != nil {
+			t.Fatalf("recreate control page after timeout: %v", ensureErr)
+		}
+		after, stateErr := readExtensionUninstallWitnessPresence(ctx, host, newHandle, installed.ID)
+		if stateErr != nil || !after.ManagementFound || !after.DOMFound {
+			t.Fatalf("extension changed after timeout: %+v err=%v", after, stateErr)
+		}
+		if _, statErr := os.Stat(managedCopy); statErr != nil {
+			t.Fatalf("managed copy was removed after timeout: %v", statErr)
+		}
+		if err == nil {
+			t.Fatal("timed out uninstall returned success")
+		}
+		fmt.Printf("UNINSTALL_WITNESS_RESULT action=timeout error=%q dialog_closed=%t page_recreated=%t management_found=%t dom_found=%t managed_copy_exists=true late_click=impossible_closed_hwnd\n", err, closed, newHandle != handle, after.ManagementFound, after.DOMFound)
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,13 +196,18 @@ func TestExtensionUninstallNativeConfirmationWitness(t *testing.T) {
 	if after.ManagementFound != wantFound || after.DOMFound != wantFound {
 		t.Fatalf("extension after requested %s flow: management_found=%t dom_found=%t", action, after.ManagementFound, after.DOMFound)
 	}
+	_, managedErr := os.Stat(managedCopy)
+	wantManaged := action == "cancel"
+	if (managedErr == nil) != wantManaged {
+		t.Fatalf("managed copy exists after %s = %t, err=%v; want %t", action, managedErr == nil, managedErr, wantManaged)
+	}
 	if expected := os.Getenv(extUninstallWitnessExpected); expected != "" {
 		wantCancelled := expected == "cancelled"
 		if (expected != "cancelled" && expected != "confirmed") || cancelled != wantCancelled {
 			t.Fatalf("cancelled=%t after requested %s flow (expected result %q)", cancelled, action, expected)
 		}
 	}
-	fmt.Printf("UNINSTALL_WITNESS_RESULT action=%s extension_id=%s cancelled=%t management_found=%t dom_found=%t\n", action, installed.ID, cancelled, after.ManagementFound, after.DOMFound)
+	fmt.Printf("UNINSTALL_WITNESS_RESULT action=%s extension_id=%s cancelled=%t management_found=%t dom_found=%t managed_copy_exists=%t\n", action, installed.ID, cancelled, after.ManagementFound, after.DOMFound, managedErr == nil)
 }
 
 type extensionUninstallWitnessPresence struct {

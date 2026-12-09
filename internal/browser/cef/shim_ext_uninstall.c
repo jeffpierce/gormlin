@@ -2,6 +2,7 @@
 
 #include "shim_internal.h"
 #include "shim_ext_uninstall.h"
+#include <wchar.h>
 
 static int dark_profile(cef_browser_host_t* host) {
   cef_request_context_t* context = host->get_request_context(host);
@@ -45,12 +46,51 @@ static int anchor(cef_browser_host_t* host, unsigned long long owner, shim_ext_u
 #endif
 }
 
+#if defined(_WIN32)
+static HWND uninstall_dialog(HWND main) {
+  HWND popup = GetLastActivePopup(main);
+  if (!popup || popup == main || GetAncestor(popup, GA_ROOTOWNER) != main) return NULL;
+  wchar_t class_name[128] = {0}, title[256] = {0};
+  GetClassNameW(popup, class_name, (int)(sizeof(class_name) / sizeof(class_name[0])));
+  GetWindowTextW(popup, title, (int)(sizeof(title) / sizeof(title[0])));
+  /* Chrome's confirmation is a titled dialog owned by the Gormlin root.
+   * The disabled owner alone is insufficient: unrelated modal windows exist. */
+  if (wcscmp(class_name, L"#32770") != 0 && wcscmp(class_name, L"Chrome_WidgetWin_1") != 0) return NULL;
+  if (!title[0] || (wcsstr(title, L"Remove") == NULL && wcsstr(title, L"remove") == NULL &&
+                    wcsstr(title, L"extension") == NULL && wcsstr(title, L"Extension") == NULL)) return NULL;
+  return popup;
+}
+#endif
+
 int shim_ext_uninstall_dialog_shown(unsigned long long owner) {
 #if defined(_WIN32)
   HWND main = (HWND)(uintptr_t)owner;
-  return IsWindow(main) && IsWindowEnabled(main) == 0;
+  return IsWindow(main) && uninstall_dialog(main) != NULL;
 #else
   (void)owner;
+  return 0;
+#endif
+}
+
+int shim_ext_uninstall_close_dialog(unsigned long long owner) {
+#if defined(_WIN32)
+  HWND dialog = uninstall_dialog((HWND)(uintptr_t)owner);
+  DWORD_PTR result = 0;
+  return dialog && SendMessageTimeoutW(dialog, WM_CLOSE, 0, 0,
+      SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &result) != 0;
+#else
+  (void)owner;
+  return 0;
+#endif
+}
+
+int shim_ext_uninstall_park(shim_ext_uninstall_t* state) {
+#if defined(_WIN32)
+  HWND child = (HWND)(uintptr_t)state->child;
+  return child && IsWindow(child) && SetWindowPos(child, NULL, state->x, state->y, 0, 0,
+      SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
+#else
+  (void)state;
   return 0;
 #endif
 }
