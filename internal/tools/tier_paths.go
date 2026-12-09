@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,9 +21,12 @@ func projectWriteAllowed(roots []string, resource Resource) (bool, string) {
 		if projectWriteGitMetadataSpelling(raw, roots) {
 			return false, "workspace write target is protected"
 		}
-		path, err := resolveResourcePath(raw, roots)
-		if err != nil {
-			return false, "workspace write target is outside this conversation's workspace"
+		path, unresolvedEntry, resolveErr := resolveProjectWritePath(raw, roots)
+		if resolveErr != nil {
+			if unresolvedEntry == "" {
+				return false, "workspace write target is outside this conversation's workspace"
+			}
+			return false, "workspace write target could not be resolved (entry " + unresolvedEntry + ": " + resolveErr.Error() + ")"
 		}
 		if projectWriteGitMetadataSpelling(path, roots) {
 			return false, "workspace write target is protected"
@@ -124,6 +128,74 @@ func resolveResourcePath(raw string, roots []string) (string, error) {
 		raw = filepath.Join(roots[0], raw)
 	}
 	return resolveWithExistingAncestor(raw)
+}
+
+// resolveProjectWritePath follows existing parent entries with the same
+// EvalSymlinks behavior used by the filesystem mutation tool. If a parent
+// exists but cannot be resolved, the write is refused instead of falling back
+// to the typed path spelling. An unresolved final entry retains the existing
+// lenient handling, except a link chain beyond the local resolver limit is
+// refused because the filesystem resolver cannot safely establish its target.
+func resolveProjectWritePath(raw string, roots []string) (string, string, error) {
+	if raw == "" {
+		if len(roots) == 0 {
+			return "", "", os.ErrNotExist
+		}
+		raw = roots[0]
+	}
+	if raw == "~" || strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, "~"+string(filepath.Separator)) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", "", err
+		}
+		raw = filepath.Join(home, strings.TrimLeft(strings.TrimPrefix(raw, "~"), "/"+string(filepath.Separator)))
+	}
+	if !filepath.IsAbs(raw) {
+		if len(roots) == 0 {
+			return "", "", os.ErrNotExist
+		}
+		raw = filepath.Join(roots[0], raw)
+	}
+	absolute, err := filepath.Abs(filepath.Clean(raw))
+	if err != nil {
+		return "", absolute, err
+	}
+
+	volume := filepath.VolumeName(absolute)
+	current := volume + string(filepath.Separator)
+	parts := strings.Split(strings.Trim(absolute[len(volume):], "/"+string(filepath.Separator)), string(filepath.Separator))
+	for i, part := range parts[:max(0, len(parts)-1)] {
+		if part == "" || part == "." {
+			continue
+		}
+		entry := filepath.Join(current, part)
+		resolved, resolveErr := filepath.EvalSymlinks(entry)
+		if resolveErr == nil {
+			current = resolved
+			continue
+		}
+		if _, statErr := os.Lstat(entry); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
+			return "", entry, resolveErr
+		}
+		// Once an ancestor is absent, every later component is a new name.
+		current = entry
+		for _, rest := range parts[i+1 : len(parts)-1] {
+			current = filepath.Join(current, rest)
+		}
+		break
+	}
+
+	if resolved, resolveErr := filepath.EvalSymlinks(absolute); resolveErr == nil {
+		return resolved, "", nil
+	} else if localResolved, localErr := pathid.ResolveLocal(absolute); localErr == nil {
+		return localResolved, "", nil
+	} else if strings.Contains(strings.ToLower(localErr.Error()), "too many links") {
+		return "", absolute, localErr
+	}
+	// The final entry may be dangling or otherwise unfollowable; preserve the
+	// established lexical Git check and lenient containment behavior for it.
+	resolved, resolveErr := resolveResourcePath(raw, roots)
+	return resolved, "", resolveErr
 }
 
 func resolveWithExistingAncestor(raw string) (string, error) {
