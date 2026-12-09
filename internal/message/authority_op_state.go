@@ -58,6 +58,12 @@ type opState struct {
 	relatedGoalContext     []seam.GoalReferenceContext
 	relatedGoalContextRead bool
 	goalCaptureErr         error
+	// goalUnallocated names goals whose work this operation is when its
+	// usage cannot be given to one of them; each records its attempts as
+	// unallocated.
+	goalUnallocated       []seam.OpaqueID
+	goalUnallocatedReason string
+	goalCaptureReason     string
 
 	dispatchStarted      bool
 	cancelRequested      bool

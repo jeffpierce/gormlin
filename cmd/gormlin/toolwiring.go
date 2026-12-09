@@ -110,7 +110,16 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 			}
 		}
 		return false
-	}}
+	}, DataRoot: cfg.DataRoot, CodexHome: cfg.CodexHome, ClaudeCredentialsPath: cfg.ClaudeCredentialsPath,
+		EnrolledCredentialFiles: enrolledCredentialFiles, SecurityRules: func() []seam.PermissionRule {
+			// Project-tier reads take added folders from the live rules, so an
+			// Admin edit applies to the next call.
+			if authority == nil {
+				return cfg.Security.Permissions
+			}
+			security, _ := authority.Security()
+			return security.Permissions
+		}}
 	origin := tools.Origin{Kind: "local-gui", ID: standingID}
 	stamp := func(h tools.RichHandler) tools.RichHandler {
 		return func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {

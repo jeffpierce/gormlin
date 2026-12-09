@@ -81,3 +81,23 @@ func (a *Authority) ReadSourceSummaries(_ context.Context) ([]SourceSummary, err
 	}
 	return out, nil
 }
+
+// FileLocators lists the file locator of every enrolled source, enabled or
+// not, the saved places an observer reads a sign-in from. Like
+// ReadSourceSummaries it observes no source and reads no file: callers that
+// must never open a credential (the Project read boundary) refuse these paths.
+func (a *Authority) FileLocators(_ context.Context) ([]string, error) {
+	if a == nil {
+		return nil, validationFailure("authority_missing")
+	}
+	if err := a.open(); err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, src := range a.state.sources() {
+		if src.Locator.Kind == "file" && src.Locator.Path != "" {
+			out = append(out, src.Locator.Path)
+		}
+	}
+	return out, nil
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -147,6 +148,15 @@ func (r *Runtime) reconcileChildAttribution(ctx context.Context, candidate seam.
 	for _, changed := range changes {
 		r.tally.attributed(changed)
 		productive = productive || changed
+	}
+	if recordErr != nil || slices.Contains(changes, true) {
+		cause, effect := "exact_child_invocation", "recovered usage counts toward the goal"
+		if recordErr != nil {
+			cause, effect = recordErr.Error(), "recovery could not confirm the attribution batch"
+		}
+		slog.Default().Info("goal child usage attribution recovery", "module", "goals", "receipt", true,
+			"goal_id", candidate.GoalID, "conversation_id", source.ConversationID, "operation_id", source.OperationID,
+			"attempt_count", len(repairs), "cause", cause, "effect", effect)
 	}
 	if recordErr != nil {
 		failures = append(failures, recordErr)

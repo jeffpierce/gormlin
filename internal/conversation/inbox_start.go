@@ -27,7 +27,9 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	if sourceChanged {
 		return errInboxLifecycleChanged
 	}
-	if err = validatePendingInboxSnapshot(all, cmd.InboxItems, cmd.InboxBatch); err != nil {
+	// A scoped start (the person's own input while the goal holds the woken
+	// work queued with it) claims only the items in its scope; the rest stay queued.
+	if err = validatePendingInboxSnapshot(cmd.InboxScope.InScope(all), cmd.InboxItems, cmd.InboxBatch); err != nil {
 		return err
 	}
 	f := s.flight()
@@ -41,7 +43,7 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	}
 	// The batch is claimed here, by the admission of the turn it starts; an
 	// item that changed since it was gathered sends the pump to gather again.
-	if err = validatePendingInboxSnapshot(itemsOf(f.pendingOrdered(cmd.ConversationID, false)), cmd.InboxItems, cmd.InboxBatch); err != nil {
+	if err = validatePendingInboxSnapshot(itemsOf(f.pendingInScope(cmd.ConversationID, false, cmd.InboxScope)), cmd.InboxItems, cmd.InboxBatch); err != nil {
 		return err
 	}
 	items := make([]seam.InboxItem, 0, len(cmd.InboxItems))
@@ -69,7 +71,7 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	if claim != nil {
 		claim.preparing = true
 	}
-	s.log.Info("conversation.inbox.claimed", "module", "conversation", "conversation_id", cmd.ConversationID, "operation_id", operationID, "item_count", len(items), "boundary", "next_turn")
+	s.log.Info("conversation.inbox.claimed", "module", "conversation", "conversation_id", cmd.ConversationID, "operation_id", operationID, "item_count", len(items), "boundary", "next_turn", "inbox_scope", inboxScopeName(cmd.InboxScope))
 	return nil
 }
 

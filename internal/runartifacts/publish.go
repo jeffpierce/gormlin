@@ -3,6 +3,7 @@ package runartifacts
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 type capturedVersion struct {
@@ -161,8 +163,15 @@ func (s *Store) captureFile(ctx context.Context, root string, input seam.RunArti
 	} else {
 		return item, artifactError("file_location", "A workspace path must be relative; an outside path must be absolute and explicitly declared.")
 	}
+	if err := tools.CheckProjectRead(ctx, "jobs", "run_artifacts_publish", absolute); err != nil {
+		return item, err
+	}
 	data, mode, err := readFile(ctx, absolute)
 	if err != nil {
+		var denied interface{ ToolFailureEvidence() *tools.Failure }
+		if errors.As(err, &denied) {
+			return item, err
+		}
 		return item, artifactError("file_read", "The explicitly published file could not be read.")
 	}
 	item.mode = mode

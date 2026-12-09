@@ -53,6 +53,11 @@ func Handler(publisher Publisher, root workspace.Root, policy tools.Policy) tool
 		if !filepath.IsAbs(pinnedRoot.Path) || workspace.ValidatePath(pinnedRoot.Path) != nil {
 			return tools.ToolResult{}, refused("Review publication workspace is unavailable.")
 		}
+		for _, path := range request.Paths {
+			if err := tools.CheckProjectRead(ctx, "review", "review_publish", filepath.Join(pinnedRoot.Path, filepath.FromSlash(path))); err != nil {
+				return tools.ToolResult{}, err
+			}
+		}
 		proposal, err := publisher.Publish(ctx, seam.DAGWorkerIdentity{
 			OperationID: execution.OperationID, ToolCallID: execution.ToolCallID,
 			StandingAgentID: execution.StandingAgentID, ConfigRevision: execution.ConfigRevision,

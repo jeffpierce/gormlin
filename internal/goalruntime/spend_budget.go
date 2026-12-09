@@ -1,6 +1,7 @@
 package goalruntime
 
 import (
+	"fmt"
 	"math/big"
 	"sort"
 
@@ -22,6 +23,7 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 	hasAmount, complete, relevant := false, !hasUnallocated, false
 	allNoEffect := true
 	currencyConflict := false
+	unpriced := 0
 	currency := ""
 	vendors := make(map[string]bool)
 	for _, attempt := range attempts {
@@ -48,7 +50,7 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 			found = true
 			estimate := valuation.Estimate
 			out.EstimateIDs = append(out.EstimateIDs, estimate.EstimateID)
-			if estimate.Currency != nil {
+			if estimate.Currency != nil && *estimate.Currency != "" {
 				if currency == "" {
 					currency = *estimate.Currency
 				} else if currency != *estimate.Currency {
@@ -58,14 +60,13 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 				}
 			} else {
 				complete = false
-				currencyConflict = true
-				out.Reason = "estimate currency is unavailable"
+				unpriced++
 			}
 			amount := estimate.ValuedSubtotal
 			if amount == nil {
 				amount = estimate.Amount
 			}
-			if amount != nil {
+			if amount != nil && estimate.Currency != nil && *estimate.Currency != "" {
 				value, ok := new(big.Rat).SetString(*amount)
 				if ok && value.Sign() >= 0 {
 					total.Add(&total, value)
@@ -74,7 +75,7 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 					complete = false
 				}
 			}
-			if estimate.Coverage != "complete" || estimate.Amount == nil || estimate.Currency == nil {
+			if estimate.Coverage != "complete" || estimate.Amount == nil || estimate.Currency == nil || *estimate.Currency == "" {
 				complete = false
 			}
 		}
@@ -98,6 +99,13 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 		out.Coverage = "unavailable"
 		out.Reason = "estimate amounts cannot be combined without one exact currency"
 		return out
+	}
+	if unpriced > 0 {
+		if unpriced == 1 {
+			out.Reason = "1 attempt has no price yet"
+		} else {
+			out.Reason = fmt.Sprintf("%d attempts have no price yet", unpriced)
+		}
 	}
 	if complete && allNoEffect {
 		zero := "0"

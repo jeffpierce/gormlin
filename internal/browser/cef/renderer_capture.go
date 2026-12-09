@@ -37,7 +37,7 @@ func (h *Host) CaptureRenderer(ctx context.Context, handle Handle) (capture.Resu
 	if err != nil {
 		return capture.Result{}, fmt.Errorf("browser capture: target before: %w", err)
 	}
-	raw, requestID, err := h.observedRendererRead(ctx, handle, true)
+	raw, requestID, err := h.observedRendererRead(ctx, handle, "viewport_screenshot")
 	if err != nil {
 		return capture.Result{}, fmt.Errorf("browser capture: compositor: %w", err)
 	}

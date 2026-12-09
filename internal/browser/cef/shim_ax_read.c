@@ -106,14 +106,16 @@ enum {
   OBSERVED_SUBMIT_REFUSED = 7
 };
 
-static int observed_read(int handle, int message_id, int capture, int* call_returned) {
+static int observed_read(int handle, int message_id, int read_kind, int* call_returned) {
   *call_returned = 0;
   if (message_id <= 0 || handle <= 0) return OBSERVED_INVALID;
   shim_slot_t* slot = shim_slot_get(handle);
   if (!slot || slot->retiring) return OBSERVED_TAB_GONE;
   cef_browser_t* browser = shim_table_get(handle);
   if (browser == NULL) return OBSERVED_TAB_GONE;
-  if (!shim_kind_is_host_readable(slot->context_kind)) return OBSERVED_NOT_READABLE;
+  if (!shim_kind_is_host_readable(slot->context_kind) &&
+      !(read_kind == 2 && slot->context_kind == SHIM_CONTEXT_AGENT))
+    return OBSERVED_NOT_READABLE;
   int browser_id = slot->browser_id;
   cef_browser_host_t* host = browser->get_host(browser);
   if (host == NULL) return OBSERVED_NO_HOST;
@@ -155,21 +157,21 @@ static int observed_read(int handle, int message_id, int capture, int* call_retu
     }
     slot->ax_registration = registration;
   }
-  /* Fixed private reads: a compositor screenshot or the computed AX tree. No
+  /* Fixed private reads: a compositor screenshot, the frame tree or computed AX tree. No
    * focus, visibility, emulation, navigation, arbitrary protocol method or
-   * remote debugging endpoint. Both go out as raw messages carrying our own
+   * remote debugging endpoint. All go out as raw messages carrying our own
    * id. execute_dev_tools_method treats its id as a suggestion: once this
    * page's UA-CH branding (shim_branding_cdp.c, ids 0x50000001..) has run,
    * it reassigns a lower id to the next one and returns that
    * (cef_browser_capi.h:611-619), and the reply would never match. */
   char request[256];
-  int length = capture
+  int length = read_kind == 1
       ? snprintf(request, sizeof(request),
             "{\"id\":%d,\"method\":\"Page.captureScreenshot\",\"params\":{"
             "\"format\":\"png\",\"fromSurface\":true,\"captureBeyondViewport\":false}}",
             message_id)
-      : snprintf(request, sizeof(request),
-            "{\"id\":%d,\"method\":\"Accessibility.getFullAXTree\"}", message_id);
+      : snprintf(request, sizeof(request), "{\"id\":%d,\"method\":\"%s\"}", message_id,
+            read_kind == 2 ? "Page.getFrameTree" : "Accessibility.getFullAXTree");
   if (length <= 0 || length >= (int)sizeof(request)) {
     host->base.release(&host->base);
     *call_returned = length;
@@ -187,4 +189,8 @@ int shim_ax_read(int handle, int message_id, int* call_returned) {
 
 int shim_renderer_capture(int handle, int message_id, int* call_returned) {
   return observed_read(handle, message_id, 1, call_returned);
+}
+
+int shim_frame_tree(int handle, int message_id, int* call_returned) {
+  return observed_read(handle, message_id, 2, call_returned);
 }
