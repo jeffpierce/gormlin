@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { freePort, startXvfb, HostLog, sleep, openGoals } from './lib.mjs';
 import { sendPrompt, untilTrue } from './scenarios.mjs';
 import { startRun3Mock } from './r3-mock.mjs';
-import { projectProbes, gitProbes, gitTierReceipt } from './r3-project-probes.mjs';
+import { projectProbes, gitProbes, gitTierReceipt, probeStatus, projectSummary } from './r3-project-probes.mjs';
 import { dagChildEvidence, goalSpendEvidence } from './r3-budget-evidence.mjs';
 
 const [witness, pkg] = process.argv.slice(2);
@@ -179,11 +179,13 @@ async function projectBoundary(ctx) {
   await page.getByRole('option', { name: /^Project(?: \(default\))?$/ }).click();
   await page.getByRole('button', { name: /^Permission tier: Project/ }).waitFor();
   await shot('P1-project-mode');
+  const statuses = [];
   for (const [name, step] of probes) {
     const id = step.id ?? name;
     console.log(id + ' ' + (step.description ?? 'Check the Project-mode tool result for ' + step.expected + '.'));
     const mark = log.mark();
     try {
+      step.prepare?.();
       await sendPrompt(ctx, 'R3 P1 ' + name);
       await page.getByText(new RegExp('^P1 ' + name + ':')).last().waitFor({ timeout: 25000 });
       const turn = await find(mark, r => r.unit_kind === 'message.turn' && r.msg === 'unit.end' && r.effect_state === 'committed' && r.fields?.conversation_id, name + ' committed turn', 10000);
@@ -192,22 +194,20 @@ async function projectBoundary(ctx) {
       const records = log.after(mark).filter(r => model && ((r.fields?.tool_call_id ?? r.tool_call_id) === model.call ||
         (r.operation_id === turn.operation_id && /read boundary|tier|foreground output/.test(r.msg ?? ''))));
       const allowed = step.allowed ?? step.expected.startsWith('R3-');
-      const refused = model?.text.includes(step.expected) && /ERR-TOOL-/.test(model.text);
-      const resultMatches = allowed ? model?.text.includes(step.expected) : refused;
       const receipt = step.id && gitTierReceipt(records, step);
-      const fields = receipt?.fields ?? receipt;
-      const receiptMatches = !step.id || (fields?.tier_allow === allowed &&
-        (allowed || fields.tier_reason?.includes(step.expected)));
       const effectMatches = step.verifyEffect?.() ?? true;
-      const status = !model ? 'not-observed' : !resultMatches || !effectMatches ? 'fail' :
-        step.id && !receipt ? 'not-observed' : receiptMatches ? 'pass' : 'fail';
+      const status = probeStatus(step, model, receipt, effectMatches);
+      statuses.push(status);
+      if (status === 'known-gap') console.log(`${name}: EXPECTED FAIL on this branch (${step.knownGap})`);
       report(id, { status, expected: step.expected, allowed, send, operation_id: turn.operation_id,
-        model, receipt, effectMatches, records: records.map(quoted) });
+        model, receipt, effectMatches, knownGap: step.knownGap, records: records.map(quoted) });
     } catch (err) {
+      statuses.push('not-observed');
       report(id, { status: 'not-observed', error: err.message, rows: rows().filter(r => r.lane === name) });
     }
     await shot(step.id ? id + '-' + name : 'P1-' + name);
   }
+  if (witness === 'P1') report('P1-summary', projectSummary(statuses, probes));
 }
 
 async function goalsWitness(ctx, recoveryOnly) {
