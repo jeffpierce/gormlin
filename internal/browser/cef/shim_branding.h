@@ -7,6 +7,16 @@ void shim_branding_started(void);
 void shim_branding_create(int handle);
 void shim_branding_load(int handle, cef_frame_t* frame);
 void shim_branding_retire(int handle);
+void shim_branding_render_created(cef_browser_t* browser, cef_frame_t* frame,
+                                  cef_v8context_t* context);
+int shim_branding_render_message(cef_browser_t* browser, cef_frame_t* frame,
+                                 cef_process_id_t source,
+                                 cef_process_message_t* message);
+int shim_branding_browser_message(cef_browser_t* browser, cef_frame_t* frame,
+                                  cef_process_id_t source,
+                                  cef_process_message_t* message);
+int shim_branding_request_headers(int browser_id, cef_frame_t* frame,
+                                  cef_request_t* request, int navigation);
 extern char shim_branding_user_agent[512];
 
 struct _cef_value_t;

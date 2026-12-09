@@ -8,9 +8,10 @@
 extern int goCefBrandBuildVersion(char* dest, int capacity);
 extern int goCefBrandFullOverride(void);
 extern void goCefBrandUserAgent(char* value, int full_override);
+extern void goCefBrandRequestRetire(int browser_id);
 
 char shim_branding_user_agent[512];
-static unsigned short user_agent_units[512];
+static unsigned short product_units[128];
 
 void shim_branding_settings(cef_settings_t* settings) {
   char build[256];
@@ -32,17 +33,39 @@ void shim_branding_settings(cef_settings_t* settings) {
     shim_branding_user_agent[0] = 0;
     return;
   }
-  /* A full cef_settings_t.user_agent override strips Chromium's high-entropy
-   * UA metadata, including opted-in HTTP headers. Only the witness uses it
-   * to demonstrate that behavior. Production applies both values together
-   * through per-page DevTools emulation. */
-  if (!goCefBrandFullOverride()) return;
-  for (int i = 0; i < length; i++)
-    user_agent_units[i] = (unsigned char)shim_branding_user_agent[i];
-  shim_set_str(&settings->user_agent, user_agent_units, length);
+  /* Keep Chromium's native product token. A process-wide user_agent override
+   * strips UA-CH and changes service workers; page branding is applied by the
+   * renderer and request handlers instead. */
+  char product[128];
+  int product_length = snprintf(product, sizeof(product), "Chrome/%d.0.0.0",
+                                CHROME_VERSION_MAJOR);
+  if (product_length <= 0 || product_length >= (int)sizeof(product)) {
+    shim_branding_user_agent[0] = 0;
+    return;
+  }
+  for (int i = 0; i < product_length; i++)
+    product_units[i] = (unsigned short)(unsigned char)product[i];
+  product_units[product_length] = 0;
+  if (goCefBrandFullOverride()) {
+    unsigned short user_agent_units[512];
+    for (int i = 0; i < length; i++)
+      user_agent_units[i] = (unsigned short)(unsigned char)shim_branding_user_agent[i];
+    shim_set_str(&settings->user_agent, user_agent_units, length);
+  } else {
+    shim_set_str(&settings->user_agent_product, product_units, product_length);
+  }
 }
 
 void shim_branding_started(void) {
   if (shim_branding_user_agent[0])
     goCefBrandUserAgent(shim_branding_user_agent, goCefBrandFullOverride());
+}
+
+void shim_branding_create(int handle) { (void)handle; }
+void shim_branding_load(int handle, cef_frame_t* frame) {
+  (void)handle; (void)frame;
+}
+void shim_branding_retire(int handle) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  if (slot != NULL) goCefBrandRequestRetire(slot->browser_id);
 }

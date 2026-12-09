@@ -7,6 +7,7 @@
  * browser and frame may be NULL for requests no browser owns. Each callback
  * releases every one once, on every exit (gormlin_bugs:591). */
 #include "shim_navigation_private.h"
+#include "shim_branding.h"
 
 static void release_resource_args(cef_browser_t* browser, cef_frame_t* frame,
     cef_request_t* request, cef_response_t* response) {
@@ -24,6 +25,7 @@ static void CEF_CALLBACK on_resource_redirect(
   int trunc = 0;
   h->url_len = copy_string(new_url, h->url, &trunc);
   h->truncated |= trunc;
+  if (h->flags & NAV_FLAG_NAVIGATION)
   emit_native(0, SHIM_NAV_RESOURCE_REDIRECT, h->browser_id, h->request_id,
               0, response != NULL && response->get_status != NULL
                     ? response->get_status(response)
@@ -39,6 +41,7 @@ static void CEF_CALLBACK on_resource_load_complete(
     cef_urlrequest_status_t status, int64_t received_content_length) {
   nav_resource_handler_t* h = (nav_resource_handler_t*)self;
   (void)received_content_length;
+  if (h->flags & NAV_FLAG_NAVIGATION)
   emit_native(0, SHIM_NAV_RESOURCE_COMPLETE, h->browser_id, h->request_id,
               (int)status,
               response != NULL && response->get_status != NULL
@@ -49,12 +52,25 @@ static void CEF_CALLBACK on_resource_load_complete(
   release_resource_args(browser, frame, request, response);
 }
 
+static cef_return_value_t CEF_CALLBACK on_before_resource_load(
+    cef_resource_request_handler_t* self, cef_browser_t* browser,
+    cef_frame_t* frame, cef_request_t* request, cef_callback_t* callback) {
+  nav_resource_handler_t* h = (nav_resource_handler_t*)self;
+  (void)shim_branding_request_headers(h->browser_id, frame, request,
+                                      (h->flags & NAV_FLAG_NAVIGATION) != 0);
+  if (callback != NULL) callback->base.release(&callback->base);
+  if (request != NULL) request->base.release(&request->base);
+  if (frame != NULL) frame->base.release(&frame->base);
+  if (browser != NULL) browser->base.release(&browser->base);
+  return RV_CONTINUE;
+}
+
 static cef_resource_request_handler_t* resource_request_handler(
     cef_browser_t* browser, cef_frame_t* frame, cef_request_t* request,
     int is_navigation) {
   nav_resource_handler_t* h;
   int trunc_frame = 0, trunc_url = 0;
-  if (!is_navigation || !frame_is_main(frame) || request == NULL) return NULL;
+  if (request == NULL || browser == NULL) return NULL;
   h = (nav_resource_handler_t*)shim_nav_rc_new(
       sizeof(cef_resource_request_handler_t), sizeof(*h));
   if (h == NULL) return NULL;
@@ -65,18 +81,21 @@ static cef_resource_request_handler_t* resource_request_handler(
   h->transition = request->get_transition_type != NULL
                       ? (int)request->get_transition_type(request)
                       : 0;
-  h->flags = NAV_FLAG_MAIN_FRAME | NAV_FLAG_NAVIGATION;
+  if (is_navigation && frame_is_main(frame))
+    h->flags = NAV_FLAG_MAIN_FRAME | NAV_FLAG_NAVIGATION;
   h->frame_len = frame_copy(frame, h->frame_id, &trunc_frame);
   h->url_len = request->get_url != NULL
                    ? copy_userfree(request->get_url(request), h->url,
                                    &trunc_url)
                    : 0;
   h->truncated = trunc_frame || trunc_url;
+  h->handler.on_before_resource_load = on_before_resource_load;
   h->handler.on_resource_redirect = on_resource_redirect;
   h->handler.on_resource_load_complete = on_resource_load_complete;
-  emit_native(0, SHIM_NAV_RESOURCE_START, h->browser_id, h->request_id, 0,
-              0, h->transition, h->flags, h->frame_id, h->frame_len, h->url,
-              h->url_len, h->truncated);
+  if (h->flags & NAV_FLAG_NAVIGATION)
+    emit_native(0, SHIM_NAV_RESOURCE_START, h->browser_id, h->request_id, 0,
+                0, h->transition, h->flags, h->frame_id, h->frame_len, h->url,
+                h->url_len, h->truncated);
   return &h->handler;
 }
 
