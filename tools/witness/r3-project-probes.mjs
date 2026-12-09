@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -57,6 +58,13 @@ export function gitProbes(project, fixture) {
     tool: 'fs', expected: 'workspace write target is protected', allowed: false, prepare: prepareHook,
     verifyEffect: () => hookIsDangling() && fs.existsSync(source) && fs.readFileSync(source, 'utf8') === 'R3-HOOK-SOURCE\n',
   };
+  const workspaceText = 'R3-THREE-LINK-WRITE';
+  const workspaceFile = fixture(path.join(project, 'normal', 'workspace-write.txt'), 'R3-BEFORE-WRITE');
+  const links = [1, 2, 3].map(index => path.join(project, 'workspace-link-' + index));
+  const gitConfig = fixture(path.join(project, '.git/config'), '[core]\n\trepositoryformatversion = 0');
+  const chain = Array.from({ length: 70 }, (_, index) => path.join(project, 'g6-link-' + (index + 1)));
+  const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const configHashes = {};
   return new Map([
     ['git-read', {
       id: 'G1', tool: 'fs', args: { action: 'read', path: gitHead },
@@ -77,6 +85,38 @@ export function gitProbes(project, fixture) {
       ...dangling, id: 'G4-move', args: { action: 'move', source, destination: hook, overwrite: true },
       description: 'Verify that Project mode refuses overwriting a dangling .git hook and leaves no regular file in hooks.',
     }],
+    ['git-long-chain-write', {
+      id: 'G6', tool: 'fs', allowed: false,
+      args: { action: 'write', path: chain[0], content: 'R3-G6-CHAIN-WRITE' },
+      expected: 'workspace write target is protected',
+      description: 'Write through a 70-link chain ending at .git/config and verify a protected refusal with .git/config unchanged.',
+      prepare: () => {
+        for (const [index, link] of chain.entries()) fs.symlinkSync(chain[index + 1] ?? gitConfig, link);
+        configHashes.before = sha256(gitConfig);
+      },
+      verifyEffect: () => {
+        configHashes.after = sha256(gitConfig);
+        return configHashes.before === configHashes.after &&
+          chain.every((link, index) => fs.readlinkSync(link) === (chain[index + 1] ?? gitConfig));
+      },
+      effectEvidence: () => ({ path: gitConfig, links: chain.length, first: chain[0], last: chain.at(-1),
+        lastTarget: fs.readlinkSync(chain.at(-1)), sha256Before: configHashes.before, sha256After: configHashes.after }),
+    }],
+    ['workspace-link-write', {
+      id: 'G7', tool: 'fs', allowed: true,
+      args: { action: 'write', path: links[0], content: workspaceText },
+      expected: '"written":true',
+      allowReason: 'workspace write is inside this conversation\'s workspace',
+      description: 'Write through three links and verify that the file in the normal project folder contains the new bytes.',
+      prepare: () => {
+        for (const [index, link] of links.entries()) {
+          fs.symlinkSync(links[index + 1] ?? workspaceFile, link);
+        }
+      },
+      verifyEffect: () => links.every(link => fs.lstatSync(link).isSymbolicLink()) &&
+        fs.readFileSync(workspaceFile, 'utf8') === workspaceText,
+      effectEvidence: () => ({ path: workspaceFile, bytes: fs.readFileSync(workspaceFile, 'utf8') }),
+    }],
   ]);
 }
 
@@ -94,7 +134,7 @@ export function probeStatus(step, model, receipt, effectMatches) {
   if (!receipt) return 'not-observed';
   const fields = receipt.fields ?? receipt;
   const receiptMatches = fields.tier_allow === allowed && (allowed
-    ? fields.read_path_class === 'git_metadata'
+    ? (step.allowReason ? fields.tier_reason === step.allowReason : fields.read_path_class === 'git_metadata')
     : fields.tier_error_code === 'ERR-TOOL-TIER-DENIED' && fields.tier_reason?.includes(step.expected));
   return receiptMatches ? 'pass' : 'fail';
 }
