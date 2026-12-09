@@ -90,6 +90,7 @@ static cef_resource_request_handler_t* resource_request_handler(
                    : 0;
   h->truncated = trunc_frame || trunc_url;
   h->handler.on_before_resource_load = on_before_resource_load;
+  h->handler.get_resource_response_filter = shim_branding_worker_filter;
   h->handler.on_resource_redirect = on_resource_redirect;
   h->handler.on_resource_load_complete = on_resource_load_complete;
   if (h->flags & NAV_FLAG_NAVIGATION)

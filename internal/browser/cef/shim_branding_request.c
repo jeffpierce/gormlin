@@ -97,10 +97,15 @@ int shim_branding_request_headers(int browser_id, cef_frame_t* frame,
                                   cef_request_t* request, int navigation) {
   int handle;
   shim_slot_t* slot;
+  cef_resource_type_t type;
   char version[32], full_version[64], fallback[128], high_entropy[1024];
   const char* cause = NULL;
-  if (goCefBrandFullOverride() || request == NULL || frame == NULL ||
+  (void)frame;
+  if (goCefBrandFullOverride() || request == NULL ||
       !shim_branding_user_agent[0]) return 0;
+  type = request->get_resource_type != NULL
+             ? request->get_resource_type(request) : RT_SUB_RESOURCE;
+  if (type == RT_SHARED_WORKER || type == RT_SERVICE_WORKER) return 0;
   handle = shim_table_find_by_browser_id(browser_id);
   slot = shim_slot_get(handle);
   if (slot == NULL || !shim_kind_is_page(slot->context_kind)) return 0;

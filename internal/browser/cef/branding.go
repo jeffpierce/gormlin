@@ -94,6 +94,20 @@ func goCefBrandRequestRetire(browserID C.int) {
 	brandingRequestReceipts.Delete(int(browserID))
 }
 
+//export goCefBrandWorkerOutcome
+func goCefBrandWorkerOutcome(browserID C.int, outcome, cause *C.char) {
+	if h := getActiveHost(); h != nil {
+		attrs := []any{"module", moduleBrowser, "browser_id", int(browserID),
+			"outcome", C.GoString(outcome), "source", "cef_worker_response_filter"}
+		if cause != nil {
+			attrs = append(attrs, "cause", C.GoString(cause))
+			h.log.Warn("browser worker UA branding", attrs...)
+		} else {
+			h.log.Debug("browser worker UA branding", attrs...)
+		}
+	}
+}
+
 type brandVersion struct {
 	Brand   string `json:"brand"`
 	Version string `json:"version"`

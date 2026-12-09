@@ -4,6 +4,8 @@ package cef
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -12,48 +14,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
-
-const brandingProbeMetadata = `
-async function readBranding() {
-  const data = navigator.userAgentData;
-  return {ua: navigator.userAgent, brands: data?.brands, mobile: data?.mobile,
-    platform: data?.platform, entropy: await data?.getHighEntropyValues([
-      'architecture', 'bitness', 'formFactors', 'fullVersionList', 'model',
-      'platformVersion', 'uaFullVersion', 'wow64'
-    ])};
-}`
-
-const brandingProbePage = `<!doctype html><meta charset=utf-8><title>branding probe</title>
-<script>` + brandingProbeMetadata + `
-(async () => {
-  console.log('BRAND page ' + JSON.stringify(await readBranding()));
-  const frame = document.createElement('iframe');
-  frame.src = '/frame';
-  frame.onload = async () => console.log('BRAND frame ' + JSON.stringify(
-    await frame.contentWindow.readBranding()));
-  document.body.append(frame);
-  addEventListener('message', event => {
-    if (event.data?.source === 'brand') console.log('BRAND cross-frame ' +
-      JSON.stringify(event.data.value));
-  });
-  const crossFrame = document.createElement('iframe');
-  crossFrame.src = '__CROSS_FRAME_URL__';
-  document.body.append(crossFrame);
-  await fetch('/headers');
-  const worker = new Worker('/dedicated.js');
-  worker.onmessage = e => console.log('BRAND dedicated ' + JSON.stringify(e.data));
-  worker.onerror = e => console.log('BRAND error ' + JSON.stringify(e.message));
-  await navigator.serviceWorker.register('/service.js');
-  const registration = await navigator.serviceWorker.ready;
-  const channel = new MessageChannel();
-  channel.port1.onmessage = e => console.log('BRAND service ' + JSON.stringify(e.data));
-  registration.active.postMessage(null, [channel.port2]);
-})().catch(e => console.log('BRAND error ' + JSON.stringify(String(e))));
-</script>`
 
 // TestHostBrowserBranding needs a real CEF runtime. Run this test alone
 // since the other gated tests also own the process's one CEF lifetime.
@@ -83,7 +48,7 @@ func TestHostBrowserBranding(t *testing.T) {
 	headers := make(chan struct {
 		path string
 		data http.Header
-	}, 8)
+	}, 16)
 	crossServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Accept-CH", "Sec-CH-UA-Arch, Sec-CH-UA-Bitness, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-WoW64, Sec-CH-UA-Form-Factors")
 		if r.URL.Path == "/cross-frame" {
@@ -108,11 +73,39 @@ func TestHostBrowserBranding(t *testing.T) {
 		switch r.URL.Path {
 		case "/":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			fmt.Fprint(w, strings.Replace(brandingProbePage, "__CROSS_FRAME_URL__",
-				crossServerURL+"/cross-frame", 1))
+			hash := sha256.Sum256([]byte(brandingProbeSRIWorkerSource))
+			page := strings.Replace(brandingProbePage, "__CROSS_FRAME_URL__",
+				crossServerURL+"/cross-frame", 1)
+			page = strings.Replace(page, "__WORKER_SOURCE__",
+				strconv.Quote(brandingProbeInlineWorkerSource), 1)
+			page = strings.Replace(page, "__INTEGRITY__",
+				"sha256-"+base64.StdEncoding.EncodeToString(hash[:]), 1)
+			fmt.Fprint(w, page)
 		case "/dedicated.js":
 			w.Header().Set("Content-Type", "text/javascript")
-			fmt.Fprint(w, brandingProbeMetadata+"readBranding().then(value => postMessage(value));")
+			body := []byte(brandingProbeWorkerSource)
+			w.Header().Set("Content-Length", fmt.Sprint(len(body)))
+			_, _ = w.Write(body)
+		case "/module.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			body := []byte(brandingProbeModuleSource)
+			w.Header().Set("Content-Length", fmt.Sprint(len(body)))
+			_, _ = w.Write(body)
+		case "/integrity.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			body := []byte(brandingProbeSRIWorkerSource)
+			w.Header().Set("Content-Length", fmt.Sprint(len(body)))
+			_, _ = w.Write(body)
+		case "/chunked.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			w.(http.Flusher).Flush()
+			_, _ = fmt.Fprint(w, brandingProbeWorkerSource)
+		case "/imported.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			_, _ = fmt.Fprint(w, brandingProbeImportSource)
+		case "/shared.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			_, _ = fmt.Fprint(w, brandingProbeSharedSource)
 		case "/frame":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprint(w, "<!doctype html><script>"+brandingProbeMetadata+"</script>")
@@ -194,9 +187,12 @@ self.addEventListener('message', event => event.waitUntil(
 	}
 
 	type jsObservation struct {
-		UA      string          `json:"ua"`
-		Brands  json.RawMessage `json:"brands"`
-		Entropy struct {
+		UA             string          `json:"ua"`
+		Brands         json.RawMessage `json:"brands"`
+		Marker         string          `json:"marker"`
+		ImportedUA     string          `json:"importedUA"`
+		ImportedBrands json.RawMessage `json:"importedBrands"`
+		Entropy        struct {
 			FullVersionList []brandVersion `json:"fullVersionList"`
 			Architecture    string
 			PlatformVersion string
@@ -204,7 +200,7 @@ self.addEventListener('message', event => event.waitUntil(
 	}
 	js := map[string]jsObservation{}
 	requests := map[string]http.Header{}
-	for len(js) < 5 || len(requests) < 7 {
+	for len(js) < 11 || len(requests) < 12 {
 		select {
 		case <-ctx.Done():
 			t.Fatalf("incomplete probe: page/worker observations=%d requests=%d", len(js), len(requests))
@@ -220,6 +216,9 @@ self.addEventListener('message', event => event.waitUntil(
 			t.Logf("%s %s", source, raw)
 			if source == "error" {
 				t.Fatalf("probe page error: %s", raw)
+			}
+			if strings.HasSuffix(source, "-error") {
+				t.Fatalf("%s worker error: %s", source, raw)
 			}
 			var value jsObservation
 			if err := json.Unmarshal([]byte(raw), &value); err != nil {
@@ -268,8 +267,21 @@ self.addEventListener('message', event => event.waitUntil(
 		t.Error("cross-origin iframe did not inherit the page override")
 	}
 	if !strings.Contains(string(js["dedicated"].Brands), branded) ||
-		!strings.HasSuffix(js["dedicated"].UA, suffix) {
+		!strings.HasSuffix(js["dedicated"].UA, suffix) ||
+		js["dedicated"].Marker != "worker-end" ||
+		!strings.HasSuffix(js["dedicated"].ImportedUA, suffix) ||
+		!strings.Contains(string(js["dedicated"].ImportedBrands), branded) {
 		t.Error("dedicated worker did not inherit the page override")
+	}
+	for _, name := range []string{"module", "chunked", "integrity", "blob", "data"} {
+		if !strings.Contains(string(js[name].Brands), branded) ||
+			!strings.HasSuffix(js[name].UA, suffix) || js[name].Marker == "" {
+			t.Errorf("%s worker did not inherit page branding through the end of its body", name)
+		}
+	}
+	if strings.Contains(string(js["shared"].Brands), branded) ||
+		strings.HasSuffix(js["shared"].UA, suffix) {
+		t.Error("shared worker branding changed from the stock baseline")
 	}
 	if strings.Contains(string(js["service"].Brands), branded) ||
 		strings.HasSuffix(js["service"].UA, suffix) ||
