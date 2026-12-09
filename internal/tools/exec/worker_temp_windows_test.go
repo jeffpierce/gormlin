@@ -17,7 +17,7 @@ func TestWindowsWorkerGoBuildScratch(t *testing.T) {
 	if err := os.WriteFile(source, []byte("package main\nfunc main() {}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, tier := range []seam.PermissionTier{seam.PermissionTierFull, seam.PermissionTierProject} {
+	for _, tier := range []seam.PermissionTier{seam.PermissionTierFull, legacyWindowsWriteLimited} {
 		output, code := w.launch(t, tier, "go", "build", "-work", "-o", filepath.Join(w.ws, "probe.exe"), source)
 		if code != 0 {
 			t.Fatalf("%s build failed: %s", tier, output)
@@ -39,7 +39,7 @@ func TestWindowsWorkerGoBuildScratch(t *testing.T) {
 }
 
 // longPath resolves path to its long, final form so 8.3 short names and long
-// names of the same folder compare equal. The project tier's sandbox folder is
+// names of the same folder compare equal. The legacy sandbox folder is
 // gone once the command ends, so it resolves the deepest folder that still
 // exists and keeps the rest of the path as reported.
 func longPath(t *testing.T, path string) string {

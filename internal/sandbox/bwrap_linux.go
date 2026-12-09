@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -43,11 +45,50 @@ func bwrapPath() (string, error) {
 }
 
 func wrap(l launchSpec, exe string, args []string) (wrapped, error) {
+	if l.project != nil {
+		path, err := trustedProjectBwrap()
+		if err != nil {
+			return wrapped{}, err
+		}
+		argv, err := projectBwrapArgs(l)
+		if err != nil {
+			return wrapped{}, err
+		}
+		if err := projectSandboxProbe(path, l.workspace, append(argv, "/usr/bin/true")); err != nil {
+			return wrapped{}, err
+		}
+		return wrapped{exe: path, args: append(append(argv, exe), args...), mechanism: "bwrap"}, nil
+	}
 	bwrap, err := bwrapPath()
 	if err != nil {
 		return wrapped{}, err
 	}
 	return wrapped{exe: bwrap, args: bwrapArgs(l, exe, args), mechanism: "bwrap"}, nil
+}
+
+// The wrapper executes with host access while it enters the namespace. An
+// agent-writable PATH entry must never be able to supply that wrapper.
+func trustedProjectBwrap() (string, error) {
+	path, err := exec.LookPath("bwrap")
+	if err != nil || !filepath.IsAbs(path) {
+		return "", fmt.Errorf("%w: an absolute bubblewrap executable is required", ErrNoMechanism)
+	}
+	path, err = filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", fmt.Errorf("%w: resolve bubblewrap: %v", ErrNoMechanism, err)
+	}
+	for current := path; ; current = filepath.Dir(current) {
+		info, err := os.Stat(current)
+		if err != nil {
+			return "", fmt.Errorf("%w: inspect bubblewrap: %v", ErrNoMechanism, err)
+		}
+		if info.Sys().(*syscall.Stat_t).Uid != 0 || info.Mode().Perm()&0o022 != 0 {
+			return "", fmt.Errorf("%w: bubblewrap must be installed in a root-controlled path", ErrNoMechanism)
+		}
+		if current == "/" {
+			return path, nil
+		}
+	}
 }
 
 // bwrapArgs binds / read-only (read-write for the full tier), binds the

@@ -240,7 +240,7 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	// A durable pending attempt now exists. Even a lost turn/start response
 	// may conceal a paid turn, so the attempt cannot be silently retried.
 	started = true
-	raw, err := transport.Do(ctx, methodTurnStart, turnStartParams{ThreadID: session.ProviderSessionID, Input: input, Model: req.Binding.VendorModelID, Effort: req.ReasoningEffort, Cwd: req.WorkspaceRoot})
+	raw, err := transport.Do(ctx, methodTurnStart, turnStartParams{ThreadID: session.ProviderSessionID, Input: input, Model: req.Binding.VendorModelID, Effort: req.ReasoningEffort, Cwd: threadWorkspace(req)})
 	if err != nil {
 		if failure, ok := nativeRequestPreparationFailure(err); ok {
 			started = false

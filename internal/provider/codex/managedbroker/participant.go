@@ -10,6 +10,7 @@ import (
 
 func (p *Participant) Notifications() <-chan managedprocess.Event { return p.events }
 func (p *Participant) Done() <-chan struct{}                      { return p.done }
+func (p *Participant) UserAgent() string                          { return p.broker.process.UserAgent() }
 func (p *Participant) PID() int                                   { return p.broker.process.PID() }
 func (p *Participant) Affinity() seam.NativeHomeAffinity          { return p.broker.key.affinity }
 func (p *Participant) ControlsLiveTurn() bool                     { return p.controls }

@@ -63,6 +63,7 @@ type Authority struct {
 	imageReplayRefused       sync.Map
 	generatedUnreadRecord    generatedUnreadRecord // image_generated_unread_record.go
 	workspaceRoot            string
+	readProjectBoundary      func(context.Context, string, seam.OpaqueID) (*seam.ProjectReadBoundary, error)
 	live                     *liveControlOwner
 	runtime                  *providerruntime.Registry
 	imageObjects             ImageObjectReader
@@ -184,6 +185,7 @@ func New(cfg Config) *Authority {
 	a := &Authority{
 		readDelegatedGrant:       readDelegatedGrant,
 		workspaceRoot:            cfg.WorkspaceRoot,
+		readProjectBoundary:      cfg.ReadProjectBoundary,
 		live:                     newLiveControlOwner(cfg.LiveControls, cfg.ForegroundJobs, cfg.Jobs),
 		runtime:                  cfg.Runtime,
 		imageObjects:             cfg.ImageObjects,

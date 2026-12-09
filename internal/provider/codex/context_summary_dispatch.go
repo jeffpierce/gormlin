@@ -78,7 +78,7 @@ func (a *Adapter) dispatchContextSummary(ctx context.Context, req seam.DispatchR
 	input := joinText(req.CurrentPromptInput())
 	begun := time.Now()
 	raw, err := transport.Do(ctx, methodTurnStart, turnStartParams{ThreadID: session.ProviderSessionID, Input: appserver.TextInput(input),
-		Model: req.Binding.VendorModelID, Effort: req.ReasoningEffort, Cwd: req.WorkspaceRoot})
+		Model: req.Binding.VendorModelID, Effort: req.ReasoningEffort, Cwd: threadWorkspace(req)})
 	if err != nil {
 		if failure, ok := nativeRequestPreparationFailure(err); ok {
 			started = false
@@ -123,9 +123,17 @@ func (a *Adapter) startSummaryThread(ctx context.Context, req seam.DispatchReque
 	if req.WorkspaceRoot != "" {
 		params["cwd"] = req.WorkspaceRoot
 	}
+	project, failure := projectThreadPolicyFor(req, transport, a.log)
+	if failure != nil {
+		return nil, failure
+	}
+	project.apply(params)
 	raw, err := transport.Do(ctx, methodThreadStart, params)
 	if err != nil {
 		return nil, fmt.Errorf("codex: %s failed: %w", methodThreadStart, err)
+	}
+	if failure := project.qualify(ctx, methodThreadStart, raw); failure != nil {
+		return nil, failure
 	}
 	var result threadReadResult
 	if json.Unmarshal(raw, &result) != nil || result.Thread.ID == "" {
