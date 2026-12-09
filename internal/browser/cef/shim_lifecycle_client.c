@@ -1,5 +1,6 @@
 //go:build windows || darwin || linux
 #include "shim_internal.h"
+#include "shim_site_policy.h"
 
 /* CEF transfers one reference for each non-self RefPtr callback argument.
  * Lifespan backing hooks borrow browser/frame; this proxy consumes them
@@ -105,6 +106,7 @@ static int before_popup_impl(cef_life_span_handler_t* self,cef_browser_t* browse
   shim_secure_surface_receipt("popup_window", "secure_signed_out", "creation_refused", opener->profile, opener->browser_id, 0);
   return 1;
  }
+ if(shim_site_blocked(browser,url,SHIM_SITE_POPUP))return 1;
  int private_popup=opener->kind==SHIM_CONTEXT_PRIVATE;
  uint64_t started=private_popup?GetTickCount64():0;
  if(private_popup && !shim_private_popup_admitted(opener,browser,url,disposition))return 1;

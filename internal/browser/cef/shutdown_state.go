@@ -53,6 +53,8 @@ type hostLifecycle struct {
 	profileReleases  map[*profileLeaseGroup]bool
 
 	privatePopupPolicy atomic.Pointer[func() bool]
+	sitePolicy         atomic.Pointer[SitePolicy]
+	siteTargets        map[int]SitePolicyTarget // browser ID, protected by mu
 }
 
 type ShutdownAttempt struct {
@@ -69,6 +71,7 @@ func (h *Host) initLifecycle() {
 	h.life.once.Do(func() {
 		h.life.epoch = nextHostEpoch.Add(1)
 		h.life.browsers = make(map[Handle]BrowserKey)
+		h.life.siteTargets = make(map[int]SitePolicyTarget)
 		h.life.creations = make(map[BrowserKey]CreationObservation)
 		h.life.windowless = make(map[*WindowlessCreationTicket]struct{})
 		h.life.nativeProfiles = make(map[uint64]uint64)

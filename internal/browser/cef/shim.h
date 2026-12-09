@@ -114,6 +114,7 @@ int shim_ax_read(int handle, int message_id, int* call_returned);
 /* Fixed Page.captureScreenshot compositor read; never changes foreground,
  * input ownership or stage visibility. Same asynchronous result observer. */
 int shim_renderer_capture(int handle, int message_id, int* call_returned);
+int shim_site_worker_bypass(int handle, int request_id, int bypass);
 typedef struct shim_capture_target_t {
   int browser_id;
   unsigned long long view;

@@ -95,7 +95,7 @@ shim_lifecycle_browser_t* shim_lifecycle_find_browser(cef_browser_t* browser) {
  return NULL;
 }
 static void publish(shim_lifecycle_browser_t* e,int state) {
- goCefLifecycleBrowser(e->epoch,e->token,e->handle,e->browser_id,e->kind,e->profile,e->close_attempt,state);
+ goCefLifecycleBrowser(e->epoch,e->token,e->handle,e->browser_id,e->kind,e->opener_id,e->profile,e->close_attempt,state);
  shim_lifecycle_changed();
 }
 void shim_lifecycle_created(shim_lifecycle_browser_t* e,cef_browser_t* browser) {

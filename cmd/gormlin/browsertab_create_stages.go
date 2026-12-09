@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
@@ -29,6 +31,12 @@ func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
 		return fmt.Errorf("created tab already retired")
 	}
 	tab := &browserTabState{ID: a.tabID, Handle: o.Handle, Key: o.Key, URL: "about:blank", Title: "New tab", Pinned: op.pinned, Secure: op.opts.secure, adoption: a, creation: op}
+	execution := tools.ExecutionContextFrom(op.ctx)
+	if execution.ToolCallID != "" {
+		tab.siteAgentOperation = execution.OperationID
+		tab.siteAgentID = string(execution.StandingAgentID)
+		tab.siteAgentDone = execution.OperationDone
+	}
 	if op.opts.private {
 		b.initializeCreatedPrivateTabLocked(tab, op.opts.privateOpener)
 	}
@@ -53,6 +61,17 @@ func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
 		return err
 	}
 	if op.url != "about:blank" {
+		if execution.ToolCallID != "" {
+			bypassCtx, cancel := context.WithTimeout(op.ctx, 3*time.Second)
+			err = a.host.SetServiceWorkerBypass(bypassCtx, o.Handle, true)
+			cancel()
+			if err != nil {
+				return fmt.Errorf("new agent tab site policy unavailable: %w", err)
+			}
+			if execution.OperationDone != nil {
+				go b.restoreSiteWorkerAfterOperation(o.Handle, execution.OperationID, execution.OperationDone)
+			}
+		}
 		op.navigate = a.host.NavigateBrowser(op.ctx, a.key, op.url, b.initialTabNavigationGuard(a.key))
 		if _, err = op.navigate.Wait(context.Background()); err != nil {
 			if errors.Is(err, errInitialTabIntentSuperseded) {

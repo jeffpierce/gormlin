@@ -119,6 +119,33 @@ func (g *Guard) CheckURL(ctx context.Context, agent, raw string) error {
 	if g.skipNetworkPolicy(ctx, mode) {
 		return nil
 	}
+	return g.checkURL(ctx, agent, raw, mode, allow)
+}
+
+// CheckConfiguredURL applies the explicit site policy in any access tier.
+// Its caller owns the receipt for the actual browser request it cancels.
+func (g *Guard) CheckConfiguredURL(ctx context.Context, agent, raw string) error {
+	mode, allow := g.policy(agent)
+	if mode != seam.EgressDenyPrivate && mode != seam.EgressAllowlist {
+		return nil
+	}
+	quiet := *g
+	quiet.Log = nil
+	return quiet.checkURL(ctx, agent, raw, mode, allow)
+}
+
+// CheckBrowserDefaultURL preserves the existing default-policy preflight.
+// Explicit policies are checked against CEF's actual destinations, including
+// the initial request and any later hops.
+func (g *Guard) CheckBrowserDefaultURL(ctx context.Context, agent, raw string) error {
+	mode, _ := g.policy(agent)
+	if mode == seam.EgressDenyPrivate || mode == seam.EgressAllowlist || g.full(ctx) {
+		return nil
+	}
+	return g.checkURL(ctx, agent, raw, seam.EgressDefault, nil)
+}
+
+func (g *Guard) checkURL(ctx context.Context, agent, raw string, mode seam.EgressMode, allow []string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return fmt.Errorf("egress: destination is not a valid URL")

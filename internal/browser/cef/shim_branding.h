@@ -7,6 +7,7 @@ void shim_branding_started(void);
 void shim_branding_create(int handle);
 void shim_branding_load(int handle, cef_frame_t* frame);
 void shim_branding_retire(int handle);
+int shim_site_worker_bypass(int handle, int request_id, int bypass);
 extern char shim_branding_user_agent[512];
 
 struct _cef_value_t;
