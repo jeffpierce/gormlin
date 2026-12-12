@@ -52,6 +52,8 @@ type Store struct {
 	rewrites map[string]*rewriteWindow
 	// watch raises the subscribers of goal writes (changes.go).
 	watch statewatch.Hub
+	// childHolds is the child conversations whose woken work waits for a paused or out-of-budget goal (child_conversation.go).
+	childHolds childConversationHolds
 	// attr is the usage attribution batch and the attempt/origin -> goal index (attribution_batch.go).
 	attr attribution
 	// hist is every goal's history, read from its sidecar once and kept (history_entry.go).

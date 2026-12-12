@@ -280,6 +280,22 @@ func (r *Runtime) RecordGoalChildOriginOutcome(ctx context.Context, goal, origin
 func (r *Runtime) RecordGoalCancellation(ctx context.Context, o seam.GoalCancellationObservation) error {
 	return r.store.RecordGoalCancellation(ctx, o)
 }
+
+// HoldGoalChildConversation reports whether woken work queued in a goal's
+// child conversation waits for the goal (goals/child_conversation.go).
+func (r *Runtime) HoldGoalChildConversation(ctx context.Context, conversation seam.OpaqueID) (seam.OpaqueID, seam.GoalState, bool, error) {
+	return r.store.HoldGoalChildConversation(ctx, conversation)
+}
+func (r *Runtime) OnGoalChildConversationsReleased(release func(seam.GoalChildRelease)) {
+	r.store.OnGoalChildConversationsReleased(release)
+}
+func (r *Runtime) RecordUnallocatedUsageAttempt(ctx context.Context, goal, attempt seam.OpaqueID, reason string) error {
+	if err := r.store.RecordUnallocatedUsageAttempt(ctx, goal, attempt, reason); err != nil {
+		return err
+	}
+	r.notifyAccountingChange(ctx, goal)
+	return nil
+}
 func (r *Runtime) LinkGoalChildOriginToParentOperation(ctx context.Context, parent, origin seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error) {
 	return r.store.LinkGoalChildOriginToParentOperation(ctx, parent, origin)
 }
@@ -289,3 +305,5 @@ var _ seam.GoalExecutionSnapshotAuthority = (*Runtime)(nil)
 var _ seam.GoalContinuationAuthority = (*Runtime)(nil)
 var _ seam.GoalControlEventAuthority = (*Runtime)(nil)
 var _ seam.GoalUsageMembershipWriter = (*Runtime)(nil)
+var _ seam.GoalChildConversationHolds = (*Runtime)(nil)
+var _ seam.GoalUsageUnallocatedWriter = (*Runtime)(nil)

@@ -89,6 +89,19 @@ func (s *Store) RecordGoalContinuationAdmission(ctx context.Context, admission s
 // to decide it: the attempt index names the goal that already holds it. Nothing is logged per attempt; the
 // write logs "goal usage attribution flushed".
 func (s *Store) AttributeUsageAttempt(ctx context.Context, goalID seam.OpaqueID, revision uint64, attempt seam.OpaqueID, role string) error {
+	return s.attributeUsageAttempt(goalID, revision, attempt, role, false)
+}
+
+// AttributeWokenChildUsage persists a later child turn's membership before
+// dispatch. First-invocation recovery cannot reconstruct this turn.
+func (s *Store) AttributeWokenChildUsage(ctx context.Context, snapshot seam.GoalExecutionSnapshot, attempt seam.OpaqueID) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.attributeUsageAttempt(snapshot.GoalID, snapshot.GoalRevision, attempt, snapshot.WorkRole, true)
+}
+
+func (s *Store) attributeUsageAttempt(goalID seam.OpaqueID, revision uint64, attempt seam.OpaqueID, role string, durable bool) error {
 	if goalID == "" || attempt == "" || (role != "primary" && role != "delegated") {
 		return fmt.Errorf("goals: exact goal, attempt, and supported work role required")
 	}
@@ -100,10 +113,13 @@ func (s *Store) AttributeUsageAttempt(ctx context.Context, goalID seam.OpaqueID,
 	}
 	conflict := false
 	if owner, held := s.attemptOwnerOf(attempt); held {
-		if owner.goal == goalID && owner.revision == revision && owner.role == role {
+		conflict = owner.goal != goalID || owner.revision != revision || owner.role != role
+		if !conflict {
+			if durable {
+				return s.flushGoalAttribution(goalID, "woken_child_before_dispatch")
+			}
 			return nil
 		}
-		conflict = true
 		if owner.goal != goalID {
 			// The holder may have been deleted since the index saw it; only then is there no conflict.
 			if _, err := s.readJob(owner.goal); err != nil && isMissingGoal(err) {
@@ -112,8 +128,9 @@ func (s *Store) AttributeUsageAttempt(ctx context.Context, goalID seam.OpaqueID,
 			}
 		}
 	}
-	if !conflict && s.revisionConfirmed(goalID, revision) {
-		s.stageMembership(goalID, membershipRecord{AttemptID: attempt, GoalRevision: revision, WorkRole: role, LinkedAt: time.Now().UTC()})
+	record := membershipRecord{AttemptID: attempt, GoalRevision: revision, WorkRole: role, LinkedAt: time.Now().UTC()}
+	if !durable && !conflict && s.revisionConfirmed(goalID, revision) {
+		s.stageMembership(goalID, record)
 		return nil
 	}
 	defer s.lockGoal(goalID, "attribute_usage_attempt")()
@@ -133,7 +150,18 @@ func (s *Store) AttributeUsageAttempt(ctx context.Context, goalID seam.OpaqueID,
 		return fmt.Errorf("goals: usage attempt already has a different explicit goal attribution; it remains unallocated here")
 	}
 	s.confirmRevision(goalID, revision)
-	s.stageMembership(goalID, membershipRecord{AttemptID: attempt, GoalRevision: revision, WorkRole: role, LinkedAt: time.Now().UTC()})
+	if !durable {
+		s.stageMembership(goalID, record)
+		return nil
+	}
+	target.body.Memberships = append(target.body.Memberships, record)
+	target.trigger = "woken_child_before_dispatch"
+	if err := s.save(target); err != nil {
+		return err
+	}
+	s.attr.mu.Lock()
+	s.attr.attempt[attempt] = attemptOwner{goal: goalID, revision: revision, role: role}
+	s.attr.mu.Unlock()
 	return nil
 }
 

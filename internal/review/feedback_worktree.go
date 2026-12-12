@@ -98,7 +98,7 @@ func (a *FeedbackAuthority) requestWorktreeChanges(ctx context.Context, endpoint
 	// and carried by the new operator message's upstream task coordinate.
 	input := reviewFeedbackContent(command)
 	input.Blocks[0].Text += fmt.Sprintf("\n\nRevise the task worktree at %s on branch %s. Publish the full replacement changeset with feedback_item_id from this inbox item.", p.Worktree.Path, p.Worktree.Branch)
-	wake, err := a.conversations.AdmitInboxWake(ctx, producer, seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1, InboxOrigin: "operator", InboxSourceRef: "review feedback", Source: current, Destination: current, Binding: binding, RouteModel: model, ExpectedConfigRevision: revision, Upstream: &seam.UpstreamWorkCoordinate{RunID: p.RunID, TaskID: p.TaskID, AttemptID: p.AttemptID}, Input: input})
+	wake, err := a.conversations.AdmitInboxWake(ctx, producer, seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1, InboxOrigin: "operator", InboxSourceRef: seam.InboxSourceReviewFeedback, Source: current, Destination: current, Binding: binding, RouteModel: model, ExpectedConfigRevision: revision, Upstream: &seam.UpstreamWorkCoordinate{RunID: p.RunID, TaskID: p.TaskID, AttemptID: p.AttemptID}, Input: input})
 	if err != nil {
 		undo()
 		return seam.ReviewActionReceipt{}, err

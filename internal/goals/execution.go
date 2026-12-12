@@ -34,7 +34,7 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 	if snapshot, found, e := s.snapshotFor(request.OperationID); e != nil {
 		return seam.GoalExecutionCaptureReply{}, e
 	} else if found {
-		if snapshot.ConversationID != request.ConversationID || snapshot.WorkRole != request.WorkRole ||
+		if snapshot.ConversationID != request.ConversationID || snapshot.WorkRole != request.WorkRole && !childConversationSnapshot(snapshot, request) ||
 			request.ExplicitGoalID != "" && snapshot.GoalID != request.ExplicitGoalID || len(request.AmbiguousExplicitGoalIDs) > 0 {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: operation already has a different goal snapshot")
 		}
@@ -74,6 +74,12 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 		}
 		if resolved.Current.ConversationID == request.ConversationID {
 			matched = append(matched, g)
+		}
+	}
+	if len(matched) == 0 && request.ExplicitGoalID == "" {
+		// No goal runs in this conversation; it may be where a goal's child works.
+		if reply, handled, e := s.captureChildConversation(request); handled || e != nil {
+			return reply, e
 		}
 	}
 	if len(matched) != 1 {
@@ -120,6 +126,14 @@ func (s *Store) recordSelection(request seam.GoalExecutionCapture, reason string
 		WorkRole: request.WorkRole, ExplicitGoalID: request.ExplicitGoalID, ExplicitGoalIDs: request.AmbiguousExplicitGoalIDs, Reason: reason}
 	s.ops.putSelection(request.OperationID, rec)
 	return rec
+}
+
+// childConversationSnapshot reports whether the snapshot is a goal's delegated
+// work found by its child conversation, which the message authority captures
+// as the conversation agent's primary work.
+func childConversationSnapshot(snapshot seam.GoalExecutionSnapshot, request seam.GoalExecutionCapture) bool {
+	return snapshot.WorkRole == "delegated" && snapshot.WorkOriginID != "" && request.WorkRole == "primary" &&
+		request.InheritedParentOperationID == "" && request.InheritedWorkOriginID == "" && request.DAGSource == nil
 }
 
 var _ seam.GoalExecutionSnapshotAuthority = (*Store)(nil)

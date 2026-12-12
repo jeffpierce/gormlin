@@ -13,7 +13,19 @@ func (a *Authority) prepareInboxBoundary(ctx context.Context, job *dispatchJob, 
 		return nil
 	}
 	job.inboxBoundaryHumanInput = ""
-	batch, err := store.PrepareInboxTurn(ctx, currentOrdinaryTarget(a, job), working.Revision)
+	var batch seam.InboxBatch
+	var err error
+	if scope := a.goalChildToolRoundScope(ctx, job); scope == seam.InboxScopeAll {
+		batch, err = store.PrepareInboxTurn(ctx, currentOrdinaryTarget(a, job), working.Revision)
+	} else if scoped, ok := a.store.(seam.InboxScopedTurnStore); ok {
+		batch, err = scoped.PrepareInboxTurnScoped(ctx, currentOrdinaryTarget(a, job), working.Revision, scope)
+	} else {
+		// This store cannot leave the held work behind, so the round takes
+		// nothing; the person's input is delivered when the turn ends.
+		a.logWith(job.op.operationID, job.op.traceID).Debug("message: tool round takes no queued input; the goal holds this conversation's woken work",
+			"conversation_id", job.op.conversationID, "cause", "inbox store cannot take only the person's input")
+		return nil
+	}
 	if err != nil {
 		var typed seam.TypedError
 		if errors.As(err, &typed) && typed.UnderlyingCause.Type == "inbox_claim_write_failed" {
@@ -61,6 +73,8 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 		state = seam.InboxStateFailed
 		if job.currentAttemptEffect {
 			state, cause = seam.InboxStateFailed, "provider_handoff_unconfirmed"
+		} else if cause == string(seam.CodeGoalNotActive) {
+			state = seam.InboxStatePending
 		}
 	}
 	// The delivery outcome is written even after the turn's context ended, and
