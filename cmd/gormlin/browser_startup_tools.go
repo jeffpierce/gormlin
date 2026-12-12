@@ -33,12 +33,14 @@ func (b *browserWiring) registerStartupBrowserTools(reg *tools.Registry, dataRoo
 		BeginAction:      b.beginBrowserAgentAction,
 		TakeOperatorMark: b.takeOperatorMark,
 		Snapshots:        b.readSnaps,
+		SiteBlocks:       b.takeSiteBlocks,
 	}
 	origin := tools.Origin{Kind: "local-gui", ID: standingID}
 	// Spawned children and DAG workers browse in an invisible browser of their
 	// own (headless_pool.go); everything else drives the operator's browser.
 	headless := newHeadlessBrowsers(host, b, family.Objects, b.log)
 	b.headless = headless
+	host.SetSitePolicy(b.blockBrowserSite)
 	reg.MustMountFamily(tools.BrowserFamily, tools.Member{Def: browsertools.FamilyDefinition(), Handler: func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		callCtx = tools.WithOriginFallback(callCtx, origin)
 		if usesHeadlessBrowser(tools.ExecutionContextFrom(callCtx)) {

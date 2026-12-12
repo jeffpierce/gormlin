@@ -5,6 +5,7 @@
  * receipts) and shim_navigation_resource.c (the main-frame resource request
  * handler). Moved verbatim from shim_navigation.c. */
 #include "shim_internal.h"
+#include "shim_site_policy.h"
 #include <stdint.h>
 
 #define NAV_TEXT_CAP 512

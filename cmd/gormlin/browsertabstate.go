@@ -30,6 +30,7 @@ type browserTabState struct {
 	faviconSource                      string       // the page-reported icon address FaviconURL came from
 	faviconRequest                     *faviconRead // exact admitted metadata body; F owns its lifecycle
 	NativeBrowserID                    int
+	siteAgentOperation                 seam.OpaqueID
 	historyEntryID, pendingHistoryKind string
 	pendingHistoryRequest              uint64
 	pendingHistoryNavigation           bool

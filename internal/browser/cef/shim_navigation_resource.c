@@ -1,7 +1,7 @@
 //go:build windows || darwin || linux
 
-/* The main-frame navigation's resource request handler (moved from
- * shim_navigation.c): resource start, redirect and completion receipts. These
+/* All tab requests use the same site policy. Main-frame navigation keeps its
+ * existing start, redirect and completion receipts. These
  * run on CEF's IO thread. CEF hands each callback its own reference to every
  * ref-counted argument (request_handler / resource_request_handler cpptoc);
  * browser and frame may be NULL for requests no browser owns. Each callback
@@ -14,6 +14,17 @@ static void release_resource_args(cef_browser_t* browser, cef_frame_t* frame,
   if (request != NULL) request->base.release(&request->base);
   if (frame != NULL) frame->base.release(&frame->base);
   if (browser != NULL) browser->base.release(&browser->base);
+}
+
+static cef_return_value_t CEF_CALLBACK on_before_resource_load(
+    cef_resource_request_handler_t* self, cef_browser_t* browser,
+    cef_frame_t* frame, cef_request_t* request, cef_callback_t* callback) {
+  (void)self;
+  /* CEF invokes this again with the new URL at every resource redirect. */
+  int cancel = shim_site_request_blocked(browser, request, SHIM_SITE_RESOURCE);
+  if (callback != NULL) callback->base.release(&callback->base);
+  release_resource_args(browser, frame, request, NULL);
+  return cancel ? RV_CANCEL : RV_CONTINUE;
 }
 
 static void CEF_CALLBACK on_resource_redirect(
@@ -51,13 +62,18 @@ static void CEF_CALLBACK on_resource_load_complete(
 
 static cef_resource_request_handler_t* resource_request_handler(
     cef_browser_t* browser, cef_frame_t* frame, cef_request_t* request,
-    int is_navigation) {
+    int observe_navigation) {
   nav_resource_handler_t* h;
   int trunc_frame = 0, trunc_url = 0;
-  if (!is_navigation || !frame_is_main(frame) || request == NULL) return NULL;
-  h = (nav_resource_handler_t*)shim_nav_rc_new(
-      sizeof(cef_resource_request_handler_t), sizeof(*h));
-  if (h == NULL) return NULL;
+  if (browser == NULL || request == NULL) return NULL;
+  int observe_main = observe_navigation && frame_is_main(frame);
+  cef_resource_request_handler_t* handler =
+      shim_nav_rc_new(sizeof(*handler), observe_main ? sizeof(*h) : sizeof(*handler));
+  if (handler == NULL) return NULL;
+  handler->on_before_resource_load = on_before_resource_load;
+  if (!observe_main) return handler;
+  h = (nav_resource_handler_t*)handler;
+  handler->on_resource_redirect = on_resource_redirect;
   h->browser_id = browser_id(browser);
   h->request_id = request->get_identifier != NULL
                       ? request->get_identifier(request)
@@ -72,7 +88,6 @@ static cef_resource_request_handler_t* resource_request_handler(
                                    &trunc_url)
                    : 0;
   h->truncated = trunc_frame || trunc_url;
-  h->handler.on_resource_redirect = on_resource_redirect;
   h->handler.on_resource_load_complete = on_resource_load_complete;
   emit_native(0, SHIM_NAV_RESOURCE_START, h->browser_id, h->request_id, 0,
               0, h->transition, h->flags, h->frame_id, h->frame_len, h->url,
@@ -89,4 +104,23 @@ cef_resource_request_handler_t* CEF_CALLBACK shim_nav_resource_request_handler(
       resource_request_handler(browser, frame, request, is_navigation);
   release_resource_args(browser, frame, request, NULL);
   return handler;
+}
+
+cef_resource_request_handler_t* CEF_CALLBACK shim_site_resource_handler(
+    cef_request_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
+    cef_request_t* request, int is_navigation, int is_download,
+    const cef_string_t* request_initiator, int* disable_default_handling) {
+  return shim_nav_resource_request_handler(self, browser, frame, request, 0,
+      is_download, request_initiator, disable_default_handling);
+}
+
+int CEF_CALLBACK shim_site_before_browse(cef_request_handler_t* self,
+    cef_browser_t* browser, cef_frame_t* frame, cef_request_t* request,
+    int user_gesture, int is_redirect) {
+  (void)self; (void)user_gesture;
+  int cancel = shim_site_request_blocked(browser, request,
+      !frame_is_main(frame) ? SHIM_SITE_FRAME :
+      is_redirect ? SHIM_SITE_REDIRECT : SHIM_SITE_NAVIGATION);
+  release_resource_args(browser, frame, request, NULL);
+  return cancel;
 }

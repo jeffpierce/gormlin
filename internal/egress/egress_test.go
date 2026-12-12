@@ -153,3 +153,31 @@ func TestFullDialerChecksSelectedConnectAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBrowserConfiguredEgressAtCEFHook(t *testing.T) {
+	rows := []seam.AgentEgress{
+		{Agent: "listed", Mode: seam.EgressAllowlist, Allow: []string{"127.0.0.1:8443"}},
+		{Agent: "strict", Mode: seam.EgressDenyPrivate},
+	}
+	g := &Guard{Security: func() seam.SecurityConfig { return seam.SecurityConfig{Egress: rows} }}
+	ctx := context.Background()
+	for _, full := range []bool{true, false} {
+		g.FullAccess = func(context.Context) bool { return full }
+		for _, tc := range []struct{ agent, url, rule string }{
+			{"listed", "https://127.0.0.1:8443/image", ""},
+			{"listed", "https://127.0.0.1:8444/image", "is not on the allowlist"},
+			{"strict", "https://127.0.0.1:8443/redirect", "is loopback"},
+			{"unconfigured", "http://169.254.169.254/", ""},
+		} {
+			err := g.CheckConfiguredURL(ctx, tc.agent, tc.url)
+			var denied *Denied
+			if tc.rule == "" && err != nil || tc.rule != "" && (!errors.As(err, &denied) || denied.Rule != tc.rule) {
+				t.Errorf("full=%t, %s %s: got %v, want rule %q", full, tc.agent, tc.url, err, tc.rule)
+			}
+		}
+	}
+	rows[0].Allow = []string{"127.0.0.1:8444"}
+	if err := g.CheckConfiguredURL(ctx, "listed", "https://127.0.0.1:8444/image"); err != nil {
+		t.Fatalf("live rule change: %v", err)
+	}
+}
