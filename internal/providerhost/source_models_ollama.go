@@ -67,7 +67,11 @@ func listOllamaModels(ctx context.Context, endpoint, credential string, cloud bo
 		Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	response, err := readhttp.Do(client, request, "ollama.models")
+	read := readhttp.Do
+	if loopback {
+		read = readhttp.DoObserved
+	}
+	response, err := read(client, request, "ollama.models")
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

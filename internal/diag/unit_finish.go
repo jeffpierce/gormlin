@@ -157,6 +157,10 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 	shutdownCancellation := hostShutdownCancellation(err) ||
 		(setCause.Code == seam.CodeCancelled && setCause.Type == seam.HostShutdownCauseType)
 	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked, actionable, shutdownCancellation)
+	if u.failureReportedByCaller && ev.Level == slog.LevelError && !ev.Panicked && !actionable &&
+		(ev.Effect == seam.EffectNone || ev.Effect == seam.EffectObserved) {
+		ev.MustRecord, ev.Level = false, slog.LevelInfo
+	}
 	req, requested := u.requestedCancel(ev.Outcome, ev.Panicked)
 	if requested && !actionable {
 		// A requested cancel broke nothing: an INFO receipt whatever the

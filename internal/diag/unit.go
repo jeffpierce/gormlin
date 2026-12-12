@@ -58,7 +58,8 @@ type Unit struct {
 	// ctx is the context the unit started under: at End its cancellation
 	// cause says whether a cancelled unit was cancelled on request
 	// (unit_cancel.go).
-	ctx context.Context
+	ctx                     context.Context
+	failureReportedByCaller bool
 
 	mu      sync.Mutex
 	outcome seam.UnitOutcome
@@ -95,6 +96,9 @@ type UnitSpec struct {
 	// a different supplied value is reported as trace_id_conflict: the value
 	// when it is W3C-shaped, "<invalid>" otherwise.
 	TraceID seam.OpaqueID
+	// For reads whose owner records the operator-visible availability transition.
+	// Keep the actual outcome and cause at INFO. Panics and unknown effects still page.
+	FailureReportedByCaller bool
 }
 
 type unitKey struct{}
@@ -109,7 +113,7 @@ func StartUnit(ctx context.Context, log *slog.Logger, spec UnitSpec) (context.Co
 		log = slog.Default()
 	}
 	u := &Unit{log: log, kind: spec.Kind, module: spec.Module, opID: spec.OperationID,
-		unitID: mintHexID(8), started: time.Now(), ctx: ctx}
+		unitID: mintHexID(8), started: time.Now(), ctx: ctx, failureReportedByCaller: spec.FailureReportedByCaller}
 	supplied := string(spec.TraceID)
 	if parent := UnitFrom(ctx); parent != nil {
 		u.traceID, u.parentID = parent.traceID, parent.unitID

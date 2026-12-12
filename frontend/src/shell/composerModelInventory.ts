@@ -67,28 +67,42 @@ export async function observeComposerModels(client: HostClient, refresh: () => P
         if (!force && old?.reply && !old.retry && inventoryMatches(old.reply, route, view)
             && old.lastListedAt !== undefined && Date.now() - old.lastListedAt < successfulModelRefreshIntervalMs)
             return [route.route_instance_id, old];
+        const failed = async (fallback: Inventory): Promise<readonly [string, Inventory]> => {
+            if (route.route_type_id !== 'RT-OLLAMA-LOCAL-PROXY' && route.route_type_id !== 'RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY')
+                return [route.route_instance_id, fallback];
+            // A newly opened picker can have an empty renderer cache while the
+            // host still holds a qualified inventory for this exact route.
+            try {
+                const snapshot = await client.readSourceModels({
+                    config_revision: view.config_revision, route: coordinateOf(route)
+                });
+                const retained = projectRetainedComposerInventory(view, route, snapshot, old);
+                if (retained.reply)
+                    return [route.route_instance_id, { ...retained,
+                        retainedStatus: 'stale', retry: true, unavailableReason: fallback.unavailableReason }];
+            } catch (error) {
+                fallback = { ...fallback, reuseNote: failureText(error) };
+            }
+            if (old?.reply?.inventory_observed && inventoryMatches(old.reply, route, view))
+                return [route.route_instance_id, { ...fallback, retainedStatus: 'stale' }];
+            return [route.route_instance_id, fallback];
+        };
         try {
             const reply = await client.listSourceModels({
                 command_id: crypto.randomUUID(), account_id: route.account_id, route_instance_id: route.route_instance_id,
                 ...(force ? { force: true } : {})
             });
             if (!inventoryMatches(reply, route, view))
-                return [route.route_instance_id, {
-                        ...old, retry: true, reuseNote: modelInventoryReuseText(reply),
-                        unavailableReason: 'Reading current route models…'
-                    }];
+                return failed({ ...old, retry: true, reuseNote: modelInventoryReuseText(reply),
+                    unavailableReason: 'Reading current route models…' });
             if (!reply.inventory_observed)
-                return [route.route_instance_id, {
-                        ...old, reply: old?.reply?.inventory_observed ? old.reply : reply, retry: true,
-                        reuseNote: modelInventoryReuseText(reply), unavailableReason: causeText(reply.cause_type, reply.cause_detail)
-                    }];
+                return failed({ ...old, reply: old?.reply?.inventory_observed ? old.reply : reply, retry: true,
+                    reuseNote: modelInventoryReuseText(reply), unavailableReason: causeText(reply.cause_type, reply.cause_detail) });
             return [route.route_instance_id, newerInventory(old, { reply, lastListedAt: Date.now(),
                 reuseNote: modelInventoryReuseText(reply) })];
         }
         catch (error) {
-            return [route.route_instance_id, {
-                    ...old, retry: true, unavailableReason: failureText(error)
-                }];
+            return failed({ ...old, retry: true, unavailableReason: failureText(error) });
         }
     }));
     const inventories = new Map<string, Inventory>(rows);

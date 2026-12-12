@@ -51,6 +51,7 @@ export function useRecentProblems(client: HostClient, active: boolean,
         const cursor = previous ? Math.max(previous.seq, storedSeen(previous.session)) : 0;
         let result = await client.hostDiagnostics({
           after_seq: 0, limit: active ? 200 : 0, count_errors_after_seq: cursor,
+          ...(!active ? { sections: ['session'] as const } : {}),
         });
         guard.check();
         const changedSession = !previous || previous.session !== result.session_id;
@@ -60,7 +61,7 @@ export function useRecentProblems(client: HostClient, active: boolean,
         // Recount even when the new session's stored cursor is zero.
         if (!active && changedSession && nextSeen.seq !== cursor) {
           result = await client.hostDiagnostics({
-            after_seq: 0, limit: 0, count_errors_after_seq: nextSeen.seq,
+            after_seq: 0, limit: 0, count_errors_after_seq: nextSeen.seq, sections: ['session'],
           });
           guard.check();
           if (result.session_id !== nextSeen.session) throw new ReadInvalidated();

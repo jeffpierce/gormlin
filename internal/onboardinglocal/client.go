@@ -85,21 +85,25 @@ func (m *Manager) pull(op *operation) error {
 }
 
 func (m *Manager) tagsAt(ctx context.Context, endpoint string) ([]seam.LocalModel, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
 	parsed, scope, err := setupEndpoint(endpoint)
 	if err != nil {
 		return nil, err
 	}
-	client := m.client
 	if scope == "external" {
-		client = m.downloadClient
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		return readTagsAt(ctx, endpointPath(parsed, "/api/tags"), m.downloadClient, readhttp.Do)
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpointPath(parsed, "/api/tags").String(), nil)
+	return readTagsAt(ctx, endpointPath(parsed, "/api/tags"), m.client, readhttp.DoObserved)
+}
+
+func readTagsAt(ctx context.Context, target *url.URL, client *http.Client,
+	read func(*http.Client, *http.Request, string) (*http.Response, error)) ([]seam.LocalModel, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
 		return nil, err
 	}
-	response, err := readhttp.Do(client, request, "ollama.models")
+	response, err := read(client, request, "ollama.models")
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +112,10 @@ func (m *Manager) tagsAt(ctx context.Context, endpoint string) ([]seam.LocalMode
 		return nil, fmt.Errorf("tags status %d", response.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, 8<<20+1))
-	if err != nil || len(raw) > 8<<20 {
+	if err != nil {
+		return nil, fmt.Errorf("read model inventory: %w", err)
+	}
+	if len(raw) > 8<<20 {
 		return nil, fmt.Errorf("model inventory exceeds limit")
 	}
 	rows, err := ollamatags.Decode(raw)
@@ -127,32 +134,7 @@ func (m *Manager) tags(ctx context.Context, endpoint string) ([]seam.LocalModel,
 	if err != nil {
 		return nil, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, tagsURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-	response, err := readhttp.Do(m.client, request, "ollama.models")
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("tags status %d", response.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, 8<<20+1))
-	if err != nil || len(raw) > 8<<20 {
-		return nil, fmt.Errorf("model inventory exceeds limit")
-	}
-	rows, err := ollamatags.Decode(raw)
-	if err != nil {
-		return nil, fmt.Errorf("invalid model inventory: %w", err)
-	}
-	models := make([]seam.LocalModel, 0, len(rows))
-	for _, item := range rows {
-		models = append(models, seam.LocalModel{ID: item.ID(), Digest: item.Digest,
-			RemoteModel: item.RemoteModel, RemoteHost: item.RemoteHost})
-	}
-	return models, nil
+	return readTagsAt(ctx, tagsURL, m.client, readhttp.DoObserved)
 }
 
 func invalidToken(value string, limit int) bool {

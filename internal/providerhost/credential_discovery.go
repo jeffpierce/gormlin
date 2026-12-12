@@ -180,13 +180,14 @@ func (d *CredentialDiscoverer) ollamaLocalRow(ctx context.Context, operationID s
 	probeCtx, cancel := context.WithTimeout(ctx, credentialDiscoveryProbeTimeout)
 	defer cancel()
 	started := d.now()
-	request, err := http.NewRequestWithContext(probeCtx, http.MethodGet, endpoint+"/api/tags", nil)
+	request, err := http.NewRequestWithContext(probeCtx, http.MethodGet, endpoint+"/api/version", nil)
 	if err != nil {
 		row.State, row.CauseType = seam.CredentialSourceNotChecked, seam.CredentialCauseObservationUnavailable
 		return row
 	}
 	request.Header.Set("Accept", "application/json")
-	response, err := readhttp.Do(d.client, request, "ollama.models")
+	// Reachability needs a cheap daemon response. Tags can scan manifests and blobs.
+	response, err := readhttp.DoObserved(d.client, request, "ollama.version")
 	if err == nil {
 		defer response.Body.Close()
 		if response.StatusCode >= 200 && response.StatusCode < 300 {
