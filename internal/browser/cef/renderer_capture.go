@@ -8,12 +8,9 @@ package cef
 import "C"
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"image/png"
 	"os"
 	"runtime"
 	"time"
@@ -21,11 +18,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/browser/capture"
 )
 
-// CaptureRenderer asks this exact live CEF browser for a freshly rendered
-// viewport. A hidden stage view remains a valid target. The private compositor
-// request never shows/activates a view or injects human input. Before/after
-// native lifetime/geometry reads reject a replaced target; pixels are an
-// instantaneous observation, not an atomic DOM/document snapshot.
+// CaptureRenderer captures the exact live CEF surface through the native
+// platform capture backend. It does not activate or show a hidden browser.
 func (h *Host) CaptureRenderer(ctx context.Context, handle Handle) (capture.Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -35,47 +29,81 @@ func (h *Host) CaptureRenderer(ctx context.Context, handle Handle) (capture.Resu
 	started := time.Now().UTC()
 	before, err := h.rendererCaptureTarget(ctx, handle)
 	if err != nil {
-		return capture.Result{}, fmt.Errorf("browser capture: target before: %w", err)
+		return capture.Result{}, h.captureTargetRefused(handle, "cef_target_before", err)
 	}
-	raw, requestID, err := h.observedRendererRead(ctx, handle, true)
+	result, err := capture.CaptureWithDispatcher(ctx, uintptr(before.view), uint32(os.Getpid()), h.DoContext)
 	if err != nil {
-		return capture.Result{}, fmt.Errorf("browser capture: compositor: %w", err)
+		cause := err.Error()
+		var typed *capture.Error
+		if !errors.As(err, &typed) {
+			code := "native_failed"
+			if errors.Is(err, context.DeadlineExceeded) {
+				code = "timeout"
+			} else if errors.Is(err, context.Canceled) {
+				code = "cancelled"
+			}
+			err = &capture.Error{Code: code, Stage: "platform_capture", ProcessError: cause}
+		}
+		h.log.Warn("cef.capture.refused", "module", moduleBrowser, "receipt", true,
+			"handle", handle, "browser_id", before.browserID, "source", "platform_capture",
+			"stage", captureErrorStage(err), "cause", cause,
+			"worker_process_error", captureWorkerProcessError(err),
+			"worker_stderr_tail", captureWorkerStderrTail(err))
+		return capture.Result{}, err
 	}
 	after, err := h.rendererCaptureTarget(ctx, handle)
 	if err != nil {
-		return capture.Result{}, fmt.Errorf("browser capture: target after: %w", err)
+		return capture.Result{}, h.captureTargetRefused(handle, "cef_target_after", err)
 	}
 	if after != before {
-		return capture.Result{}, fmt.Errorf("browser capture: target lifetime or geometry changed")
-	}
-	result, err := decodeRendererPNG(raw)
-	if err != nil {
+		err := &capture.Error{Code: "target_changed", Stage: "cef_target_validation"}
+		h.log.Warn("cef.capture.refused", "module", moduleBrowser, "receipt", true, "handle", handle,
+			"browser_id", before.browserID, "source", "platform_capture", "stage", err.Stage,
+			"cause", "native browser lifetime or geometry changed during capture")
 		return capture.Result{}, err
 	}
-	unit := "screen_physical_pixels"
-	if runtime.GOOS == "darwin" {
-		unit = "cef_views_parent_DIP"
-	} else if runtime.GOOS == "linux" {
-		unit = "x11_parent_physical_pixels"
-	}
-	result.Metadata = capture.Metadata{
-		Source: "cef-renderer-viewport", OwnerPID: uint32(os.Getpid()),
-		BrowserID: int64(before.browserID), RendererRequestID: requestID,
-		RendererViewHandle: before.view, RendererTargetBounds: &before.bounds, RendererTargetBoundsUnit: unit,
-		StartedAt: started, CompletedAt: time.Now().UTC(),
-		TimestampBasis: "host_request_interval; no_native_frame_timestamp",
-		PixelFormat:    "PNG", ColorLimitation: "renderer_encoded; HDR_fidelity_unqualified",
-		HostAnnotationsIncluded: false, OSCursorExcluded: true,
-		Consistency: "same_native_browser_lifetime_and_geometry_before_after; DOM_and_pixels_not_atomic",
-	}
+	result.Metadata.BrowserID = int64(before.browserID)
+	result.Metadata.RendererViewHandle = before.view
+	result.Metadata.RendererTargetBounds = &before.bounds
+	result.Metadata.RendererTargetBoundsUnit = captureBoundsUnit()
+	result.Metadata.StartedAt = started
+	result.Metadata.CompletedAt = time.Now().UTC()
+	result.Metadata.Consistency = "same_native_browser_lifetime_and_geometry_before_after; DOM_and_pixels_not_atomic"
 	h.log.Info("cef.capture.observed", "module", moduleBrowser, "receipt", true,
-		"request_id", requestID, "handle", handle, "browser_id", before.browserID,
-		"view", before.view, "native_child", before.nativeChild,
-		"geometry_revision", before.geometryRevision,
-		"target_bounds", before.bounds, "source", result.Metadata.Source,
-		"width", result.Width, "height", result.Height, "png_bytes", len(result.PNG),
-		"elapsed_ms", time.Since(started).Milliseconds())
+		"handle", handle, "browser_id", before.browserID,
+		"view", before.view, "native_child", before.nativeChild, "geometry_revision", before.geometryRevision,
+		"target_bounds", before.bounds, "source", result.Metadata.Source, "width", result.Width,
+		"height", result.Height, "png_bytes", len(result.PNG), "elapsed_ms", time.Since(started).Milliseconds())
 	return result, nil
+}
+
+func captureWorkerProcessError(err error) string {
+	var typed *capture.Error
+	if errors.As(err, &typed) {
+		return typed.ProcessError
+	}
+	return ""
+}
+
+func captureWorkerStderrTail(err error) string {
+	var typed *capture.Error
+	if errors.As(err, &typed) {
+		return typed.WorkerStderrTail
+	}
+	return ""
+}
+
+func (h *Host) captureTargetRefused(handle Handle, stage string, cause error) error {
+	code := "invalid_target"
+	if errors.Is(cause, context.DeadlineExceeded) {
+		code = "timeout"
+	} else if errors.Is(cause, context.Canceled) {
+		code = "cancelled"
+	}
+	err := &capture.Error{Code: code, Stage: stage, ProcessError: cause.Error()}
+	h.log.Warn("cef.capture.refused", "module", moduleBrowser, "receipt", true,
+		"handle", handle, "source", "platform_capture", "stage", stage, "cause", cause.Error())
+	return err
 }
 
 type rendererCaptureTarget struct {
@@ -101,24 +129,21 @@ func (h *Host) rendererCaptureTarget(ctx context.Context, handle Handle) (render
 	return target, err
 }
 
-func decodeRendererPNG(raw []byte) (capture.Result, error) {
-	var reply struct {
-		Data string `json:"data"`
+func captureErrorStage(err error) string {
+	var typed *capture.Error
+	if errors.As(err, &typed) {
+		return typed.Stage
 	}
-	if err := json.Unmarshal(raw, &reply); err != nil || reply.Data == "" {
-		return capture.Result{}, fmt.Errorf("browser capture: invalid compositor result")
+	return "platform_capture"
+}
+
+func captureBoundsUnit() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "cef_views_parent_DIP"
+	case "linux":
+		return "x11_parent_physical_pixels"
+	default:
+		return "screen_physical_pixels"
 	}
-	if base64.StdEncoding.DecodedLen(len(reply.Data)) > 32*1024*1024 {
-		return capture.Result{}, fmt.Errorf("browser capture: PNG exceeds byte limit")
-	}
-	data, err := base64.StdEncoding.Strict().DecodeString(reply.Data)
-	if err != nil {
-		return capture.Result{}, fmt.Errorf("browser capture: invalid PNG encoding")
-	}
-	config, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil || config.Width <= 0 || config.Height <= 0 ||
-		int64(config.Width)*int64(config.Height) > 16*1024*1024 {
-		return capture.Result{}, fmt.Errorf("browser capture: invalid PNG dimensions")
-	}
-	return capture.Result{PNG: data, Width: config.Width, Height: config.Height}, nil
 }

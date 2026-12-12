@@ -11,8 +11,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// SnapshotAccessibilityDOM reads Chromium's whole computed accessibility tree
-// once for a snapshot, naming the tab it read (the same owner as SnapshotDOM).
+// SnapshotAccessibilityDOM reads the browser's whole platform accessibility
+// tree once for a snapshot, naming the tab it read (the same owner as SnapshotDOM).
 type SnapshotAccessibilityDOM interface {
 	SnapshotOwner(ctx context.Context) (string, error)
 	ExtractAccessibility(ctx context.Context) (string, dom.AccessibilityExtraction, error)
@@ -30,8 +30,8 @@ func (f *Family) readAccessibilityTree(ctx context.Context, params map[string]an
 		return tools.ToolResult{}, newError(CodeUnknown, action, err.Error(), err)
 	}
 	if args.selector != "" {
-		// Chromium answers for the whole tree only (cef shim.h, getFullAXTree);
-		// refuse before reading it rather than after.
+		// The native platform reader returns the whole tree only; refuse before
+		// reading it rather than after.
 		refusal := &dom.ExtractError{Code: dom.ExtractSelectorUnsupported, Kind: "accessibility", Stage: "request"}
 		slog.InfoContext(ctx, "browser read refused", "module", FamilyModule, "action", action, "code", refusal.Code,
 			"operation_id", tools.ExecutionContextFrom(ctx).OperationID, "tool_call_id", tools.ExecutionContextFrom(ctx).ToolCallID)
@@ -39,7 +39,7 @@ func (f *Family) readAccessibilityTree(ctx context.Context, params map[string]an
 	}
 	reader, ok := f.DOM.(SnapshotAccessibilityDOM)
 	if !ok {
-		return tools.ToolResult{}, newError(CodeUnknown, action, "computed accessibility reader is unavailable", nil)
+		return tools.ToolResult{}, newError(CodeUnknown, action, "platform accessibility reader is unavailable", nil)
 	}
 	store := f.snapshotStore()
 	if args.cursor != "" {
@@ -72,7 +72,9 @@ func (f *Family) readAccessibilityTree(ctx context.Context, params map[string]an
 		}
 		page, err = store.PutItems(readsnap.PutRequest{Owner: owner, Kind: accessibilityKind, FromEnd: args.fromEnd,
 			Limit: args.limit, Epoch: epoch, Meta: readsnap.Meta{URL: tree.URL, Title: tree.Title,
-				Walk: readsnap.WalkStats{VisitedNodes: tree.NodeCount, WalkMs: tree.ParseMS}}}, items)
+				Source: tree.Source, IgnoredNodesAvailable: tree.IgnoredNodesAvailable, IgnoredNodesCause: tree.IgnoredNodesCause,
+				UnavailableRoles: tree.UnavailableRoles,
+				Walk:             readsnap.WalkStats{VisitedNodes: tree.NodeCount, WalkMs: tree.ParseMS}}}, items)
 		if err == nil {
 			break
 		}

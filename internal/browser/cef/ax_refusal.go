@@ -2,53 +2,47 @@
 
 package cef
 
-import "fmt"
+import (
+	"context"
+	"errors"
+)
 
-// observedRefusal names one refusal of shim_ax_read.c's observed_read: the
-// ReadError code, the cause the caller and the log carry, the CEF call that
-// refused (if one did), and whether it means the DevTools bridge itself broke
-// (ERROR) or only that the tab went away under the read (INFO).
-type observedRefusal struct {
-	code, cause, call string
-	broken            bool
+func (h *Host) nativeAXRefused(id int32, handle Handle, kind, stage string, err error) *ReadError {
+	code := "unavailable"
+	cause := stage
+	var nativeReadErr *ReadError
+	if errors.As(err, &nativeReadErr) {
+		code = nativeReadErr.Code
+		if nativeReadErr.Cause != "" {
+			cause = nativeReadErr.Cause
+		}
+	} else if err != nil {
+		cause += ": " + err.Error()
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		code = "timeout"
+	case errors.Is(err, context.Canceled):
+		code = "cancelled"
+	case errors.Is(err, ErrHostBusy):
+		code = "busy"
+	case errors.Is(err, ErrHostClosed):
+		code = "closed"
+	}
+	state := &h.axReads
+	state.mu.Lock()
+	if pending := state.pending[id]; pending != nil && pending.failedCode != "" {
+		code = pending.failedCode
+		cause += ": interrupted by " + pending.failedCode
+	}
+	state.mu.Unlock()
+	h.log.Warn("cef.ax.refused", "module", moduleBrowser, "receipt", true, "request_id", id,
+		"handle", handle, "read_kind", kind, "outcome", code, "route", "platform_accessibility",
+		"stage", stage, "cause", cause)
+	return &ReadError{Code: code, Cause: cause}
 }
 
-// Keyed by shim_ax_read.c's OBSERVED_* outcomes.
-var observedRefusals = map[int]observedRefusal{
-	1: {code: "closed", cause: "tab_not_live"},
-	2: {code: "invalid_request", cause: "invalid_request", broken: true},
-	3: {code: "unavailable", cause: "context_not_host_readable", broken: true},
-	4: {code: "unavailable", cause: "browser_host_missing", call: "cef_browser_t.get_host", broken: true},
-	5: {code: "unavailable", cause: "observer_registration_refused", call: "cef_browser_host_t.add_dev_tools_message_observer", broken: true},
-	6: {code: "invalid_request", cause: "request_format_failed", call: "snprintf", broken: true},
-	7: {code: "unavailable", cause: "devtools_submission_refused", call: "cef_browser_host_t.send_dev_tools_message", broken: true},
-}
-
-// observedReadRefused is the decision for a read the native shim refused
-// before Chromium saw it. It logs which stage refused, which CEF call and what
-// that call returned, and hands that cause to the caller with the code.
-func (h *Host) observedReadRefused(id int32, handle Handle, kind string, outcome, returned int) *ReadError {
-	refusal, known := observedRefusals[outcome]
-	if !known {
-		refusal = observedRefusal{code: "unavailable", cause: fmt.Sprintf("shim_outcome_%d", outcome), broken: true}
-	}
-	cause := refusal.cause
-	if refusal.call != "" {
-		cause = fmt.Sprintf("%s: %s returned %d", refusal.cause, refusal.call, returned)
-	}
-	attrs := []any{"module", moduleBrowser, "receipt", true, "request_id", id, "handle", handle,
-		"read_kind", kind, "outcome", refusal.code, "shim_outcome", outcome, "cause", refusal.cause,
-		"devtools_call", refusal.call, "call_returned", returned}
-	if refusal.broken {
-		h.log.Error("cef.ax.refused", attrs...)
-	} else {
-		h.log.Info("cef.ax.refused", attrs...)
-	}
-	return &ReadError{Code: refusal.code, Cause: cause}
-}
-
-// ReadCause says why the native shim refused the read before Chromium saw it
-// ("" when it did not).
+// ReadCause returns the native route stage and cause when a platform read is refused.
 func (e *ReadError) ReadCause() string {
 	if e == nil {
 		return ""

@@ -18,14 +18,6 @@ static int ref_witness_probe(int handle) {
   return 10 + shim_browser_watch_outcome(handle);
 }
 
-// shim_ax_read.c: references the AX observer callbacks released, and how many
-// of those releases freed CEF's per-call wrapper (its last reference).
-extern long shim_ax_browser_refs_released, shim_ax_browser_refs_last;
-
-static void ref_witness_ax(long* released, long* last) {
-  *released = shim_ax_browser_refs_released;
-  *last = shim_ax_browser_refs_last;
-}
 */
 import "C"
 
@@ -62,14 +54,4 @@ func (h *Host) BrowserRefForWitness(handle Handle) (BrowserRefState, error) {
 		return BrowserRefUnknown, nil
 	}
 	return "", fmt.Errorf("browser ref witness: watch outcome %d for handle %d", int(state)-10, handle)
-}
-
-// AXBrowserRefsForWitness reports how many browser references the AX observer
-// callbacks released, and how many of those releases dropped the last
-// reference to CEF's wrapper: equal counts mean each callback owned the
-// reference it was handed, so without its release nobody would free it.
-func (h *Host) AXBrowserRefsForWitness() (released, last int, err error) {
-	var r, l C.long
-	err = h.Do(func() error { C.ref_witness_ax(&r, &l); return nil })
-	return int(r), int(l), err
 }

@@ -40,7 +40,7 @@ func describeAXDecodeError(err error, rawBytes int) string {
 	}
 }
 
-// decodeAXNodes streams Accessibility.getFullAXTree's {"nodes":[...]} result.
+// decodeAXNodes streams the native accessibility reader's {"nodes":[...]} result.
 // The first keep nodes are decoded in full; the rest are only counted, so a
 // real-size page (tens of thousands of nodes, megabytes of JSON) costs the
 // returned prefix rather than a full in-memory tree. found is false when the
