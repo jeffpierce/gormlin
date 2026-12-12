@@ -47,15 +47,10 @@ func (v sealedVault) Write(plain []byte) error {
 	return f.Write(plain)
 }
 
+// Remove discards the sealed sign-in without opening it: the intent goes to disk first, so a secret store that
+// cannot be reached (or any removal that fails) still keeps a restart from restoring it.
 func (v sealedVault) Remove() error {
-	if present, err := sealedfile.Present(v.root, VaultName); err != nil || !present {
-		return err
-	}
-	f, err := sealedfile.Open(v.root, VaultName)
-	if err != nil {
-		return err
-	}
-	return f.Remove()
+	return sealedfile.Discard(v.root, VaultName)
 }
 
 // notePersist records whether the last seal reached disk. The session panel

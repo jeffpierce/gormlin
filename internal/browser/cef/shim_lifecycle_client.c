@@ -1,5 +1,6 @@
 //go:build windows || darwin || linux
 #include "shim_internal.h"
+#include "shim_site_policy.h"
 
 /* CEF transfers one reference for each non-self RefPtr callback argument.
  * Lifespan backing hooks borrow browser/frame; this proxy consumes them
@@ -63,7 +64,12 @@ static void CEF_CALLBACK after_created(cef_life_span_handler_t* self,cef_browser
  g_pending_handle=old;
  int handle=shim_table_find_by_browser_id(e->browser_id);
  if(handle)shim_lifecycle_adopted(browser,handle);
- if(e->close_on_created && !e->retired)shim_lifecycle_close(e->token,shim_lifecycle_attempt,0);
+ if(e->close_on_created && !e->retired){
+  int cleanup=(e->secure_devtools || (e->profile && !e->presented))?SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN:0;
+  int rc=shim_lifecycle_close(e->token,shim_lifecycle_attempt,cleanup);
+  if(e->profile && rc<=0)
+   shim_secure_surface_receipt(e->secure_devtools?"devtools_window":"popup_window", "late_creation", "close_failed", e->profile, e->browser_id, rc);
+ }
 done:
  browser->base.release(&browser->base);
  shim_lifecycle_callbacks--;shim_lifecycle_changed();
@@ -95,6 +101,12 @@ static int before_popup_impl(cef_life_span_handler_t* self,cef_browser_t* browse
    shim_private_popup_refused(p->entry->handle,url,"private_opener_unavailable");
   return 1;
  }
+ // The native show gate: a profile a sign-out has hidden opens no popup.
+ if(!shim_profile_show_allowed(opener->profile)){
+  shim_secure_surface_receipt("popup_window", "secure_signed_out", "creation_refused", opener->profile, opener->browser_id, 0);
+  return 1;
+ }
+ if(shim_site_blocked(browser,url,SHIM_SITE_POPUP))return 1;
  int private_popup=opener->kind==SHIM_CONTEXT_PRIVATE;
  uint64_t started=private_popup?GetTickCount64():0;
  if(private_popup && !shim_private_popup_admitted(opener,browser,url,disposition))return 1;
@@ -187,8 +199,22 @@ static void before_devtools_impl(cef_life_span_handler_t* self,cef_browser_t* br
  if(!opener)opener=p->entry;
  shim_lifecycle_browser_t* e=shim_lifecycle_reserve_native(opener->kind,opener->profile,opener->browser_id);
  if(e)e->popup_capacity_reserved=1;
+ if(p->backing && p->backing->on_before_dev_tools_popup)p->backing->on_before_dev_tools_popup(p->backing,browser,wi,client,settings,extra,default_window);
+ if(e && !shim_profile_show_allowed(opener->profile))e->close_on_created=1;
+#if defined(_WIN32) || defined(__linux__)
+ // CEF shows its external child itself. Keep that child inside a hidden
+ // frame until after the native sign-out and capture checks.
+ if(opener->profile){
+  shim_devtools_prepare(e,opener,wi);
+  if(!e && client){
+   if(*client)(*client)->base.release(&(*client)->base);
+   *client=shim_devtools_quarantine_client();
+   return;
+  }
+ }
+#endif
 #if defined(_WIN32)
- if(e){
+ if(e && !e->secure_devtools){
   e->root_window_token=shim_lifecycle_window_reserve(SHIM_WINDOW_POPUP);
   shim_lifecycle_window_profile(e->root_window_token,e->profile);
   if(!e->root_window_token)shim_lifecycle_native_reservation_failed();
@@ -197,7 +223,6 @@ static void before_devtools_impl(cef_life_span_handler_t* self,cef_browser_t* br
 #if defined(__linux__) || defined(__APPLE__)
  if(e){e->window_token=shim_lifecycle_window_reserve(SHIM_WINDOW_POPUP);shim_lifecycle_window_profile(e->window_token,e->profile);if(!e->window_token)shim_lifecycle_native_reservation_failed();}
 #endif
- if(p->backing && p->backing->on_before_dev_tools_popup)p->backing->on_before_dev_tools_popup(p->backing,browser,wi,client,settings,extra,default_window);
  if(!e || !client)return;
  cef_client_t* source=*client==p->owner?p->client:*client;
  cef_client_t* proxy=shim_lifecycle_client(source?source:p->client,e);

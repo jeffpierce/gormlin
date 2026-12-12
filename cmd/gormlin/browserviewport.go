@@ -105,7 +105,7 @@ func (b *browserWiring) ensureRendererViewport(ctx context.Context, handle cef.H
 		if b.stageRect != stage || b.stageVisible != visible || b.stageZoom != zoom || !sameBrowserOcclusions(b.stageOcclusions, holes) {
 			return fmt.Errorf("browser geometry changed during viewport preparation")
 		}
-		return nil
+		return b.secureHiddenLocked(handle, key)
 	}
 	renderer, source, err := b.resolveRendererRect(ctx, adapter.host, stage)
 	if err != nil {

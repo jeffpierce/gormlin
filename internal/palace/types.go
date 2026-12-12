@@ -151,6 +151,9 @@ type snapshotData struct {
 	// IndexControlReplay (the old index command ledger); gob skips both on
 	// decode and the next save drops them.
 	GraphReceipts map[string]graphMutationReceipt
+
+	// Set in the same checkpoint as the one-time deletion of legacy visit rows.
+	LegacyBrowserHistoryCleared bool
 }
 
 type graphMutationReceipt struct {

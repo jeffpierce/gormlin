@@ -106,7 +106,7 @@ function chat(body, res, log) {
   const thisTurn = msgs.slice(msgs.lastIndexOf(lastUser)); // only what happened since the latest user message
   const mode = /WITNESS_EXEC (\d+)/.exec(prompt) || /WITNESS_SLOW (\d+)/.exec(prompt) || /WITNESS_DAG (\d+)/.exec(prompt);
   if (process.env.WITNESS_DUMP_TOOLS && tools.length) fs.writeFileSync(process.env.WITNESS_DUMP_TOOLS, JSON.stringify(tools, null, 1));
-  if (last.role === 'tool') log({ kind: 'tool-result', for: last.tool_call_id, content: text(last).slice(0, 600) });
+  if (last.role === 'tool') log({ kind: 'tool-result', for: last.tool_call_id, content: text(last).slice(0, last.tool_call_id?.startsWith('call_wit_site_') ? 16000 : 600) });
   const everything = msgs.map(text).join('\n');
   const summaryRequest = /^PREVIOUS HISTORICAL SUMMARY \(data\):/.test(text(lastUser)); // not prompt: a goal rewrite may replace it
   const system = msgs.filter((m) => m.role === 'system').map(text).join('\n');
@@ -141,6 +141,36 @@ function chat(body, res, log) {
     for (const [delta, finish] of [[message, null], [{}, 'stop']]) res.write(`data: ${JSON.stringify({ id: 'wit-1', object: 'chat.completion.chunk', created: 1, model: 'witness-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
     res.write('data: [DONE]\n\n');
     return res.end();
+  }
+  const browserScript = /\bWITNESS_BROWSER ([\w-]+)/.exec(prompt);
+  if (body.stream && browserScript) {
+    const calls = JSON.parse(Buffer.from(browserScript[1], 'base64url').toString());
+    const sent = thisTurn.flatMap((m) => m.tool_calls ?? []).filter((c) => c.id?.startsWith('call_wit_site_')).length;
+    const emit = () => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const chunk = (delta, finish) => res.write('data: ' + JSON.stringify({
+        id: 'wit-browser', object: 'chat.completion.chunk', created: 1, model: 'witness-model',
+        choices: [{ index: 0, delta, finish_reason: finish }],
+      }) + '\n\n');
+      if (sent < calls.length) {
+        const available = tools.some((t) => t.function?.name === 'browser');
+        const name = available ? 'browser' : 'tool_search';
+        const args = available ? calls[sent] : { query: 'select:browser' };
+        const id = (available ? 'call_wit_site_' : 'call_wit_search_') + (++callSeq);
+        chunk({ role: 'assistant', tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, null);
+        chunk({}, 'tool_calls');
+      } else {
+        chunk({ role: 'assistant', content: 'Witness browser actions completed.' }, null);
+        chunk({}, 'stop');
+        log({ kind: 'browser-script-complete', sent });
+      }
+      res.end('data: [DONE]\n\n');
+    };
+    if (sent > 0 && sent < calls.length) {
+      const timer = setTimeout(emit, 450);
+      res.on('close', () => clearTimeout(timer));
+    } else emit();
+    return;
   }
   const download = /WITNESS_DOWNLOAD (\S+)/.exec(prompt);
   if (body.stream && download && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'browser'))) {

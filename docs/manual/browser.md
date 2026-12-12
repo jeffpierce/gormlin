@@ -176,7 +176,10 @@ A secure tab is for sites you need to keep away from everything else in Gormlin:
 - **Separate retention rules.** You cannot bookmark a secure page or ask an agent about it, and secure tabs are not restored after a restart or offered by Reopen closed tab. Sealed sessions retain visit history and can save cookies in the encrypted jar; incognito sessions retain neither history nor a cookie jar. See Cookies and history below.
 - **No downloads.** If a page tries, you see "Downloads are off in secure tabs."
 - **Its own profile.** A secure tab uses a separate in-memory browser profile. Cookies, site data and caches never touch your disk (except through the sealed cookie jar below). Closing the last secure tab starts retirement of that session and its popups. Gormlin waits for the native profile's actual retirement before saying its data is gone or starting a replacement secure session.
-- **Kept out of screen capture and sharing.** On Windows, the whole Gormlin window is excluded from screen capture while a secure tab is the one on stage. On a Mac only the secure page itself goes blank in a share; see [Sharing your screen on a Mac](#sharing-your-screen-on-a-mac). On Linux this is not available, so do not rely on it.
+- **Screen capture.** It depends on the platform.
+  - Windows: the whole Gormlin window is excluded from screen capture while a secure tab is the one on stage. A secure page is shown only after Windows confirms the exclusion is on, including when you switch to it, restore or bring back the window, and for its popup windows. If Windows can't confirm it, the page area says "This secure page can't be protected from screen capture on this display, so it isn't shown" instead, a popup that can't be protected doesn't open, and the page's own dialogs wait with general wording until the page is protected. DevTools does not open for a secure page on Windows.
+  - Mac: Gormlin asks macOS to leave each secure page window out of capture, but macOS doesn't promise to honor that, so treat it as requested, not proven: a share or recording may still show the page. The page is shown either way. See [Sharing your screen on a Mac](#sharing-your-screen-on-a-mac).
+  - Linux: there is no protection from screen capture. Secure tabs work there, but don't share or record your screen while one is open.
 
 ### Reach (which sites it may open)
 
@@ -269,7 +272,7 @@ A refused address fails the action with the rule that stopped it. This applies t
 
 On macOS each normal page lives in its own window, so a screen-share picker could otherwise offer many Gormlin windows. Gormlin mirrors the shown page into the main window instead. The picker lists one Gormlin window, and sharing it shows whatever you see: Chat or the page. The separate page windows are excluded from capture.
 
-Secure pages are never mirrored. They keep their own excluded window, so a share shows their area blank. If Gormlin cannot mirror a page, that page's own window stays shareable.
+Secure pages are never mirrored. They keep their own window, and Gormlin asks macOS to leave it out of capture. macOS doesn't promise to honor that request, so a share may show the secure page or its area blank; don't rely on it. If Gormlin cannot mirror a page, that page's own window stays shareable.
 
 ## Site tools (WebMCP)
 

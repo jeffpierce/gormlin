@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strconv"
 	"time"
 	"unicode/utf16"
@@ -11,8 +10,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/tools"
-	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
 // Page JavaScript dialogs (alert, confirm, prompt, beforeunload). The shim holds
@@ -55,16 +52,26 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 		origin, ok = canonicalPageOrigin(tab.URL)
 	}
 	full := len(b.pageAccess.dialogs) >= maxJSDialogs
+	withheld := secure && b.captureWithheldHandleLocked(ev.Handle)
 	b.mu.Unlock()
+	if secure && req.Kind == cef.JSDialogBeforeUnload && b.secureSignOutForcesLeave() {
+		// Sign-out is closing the secure session: a page may not keep it open by asking.
+		b.forceSecureLeave(req.DialogID, ev.Handle)
+		return
+	}
 	if !ok {
 		origin = "" // about:blank, file: and other host-less origins
 	}
-	if full || req.Kind == "" {
+	// A secure page that is not shown because its window could not be kept
+	// out of screen capture gets no dialog on screen either: it is dismissed.
+	if full || req.Kind == "" || withheld {
 		cause := "no_tab_to_anchor"
 		if full {
 			cause = "too_many_pending"
 		} else if req.Kind == "" {
 			cause = "unknown_dialog_kind"
+		} else if withheld {
+			cause = "secure_page_not_shown_capture_unprotected"
 		}
 		err := b.respondJSDialog(req.DialogID, false, "")
 		args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", req.DialogID, "handle", ev.Handle,
@@ -158,107 +165,67 @@ func (b *browserWiring) dropJSDialog(id uint64) (gone pendingJSDialog, removed, 
 	return gone, removed, last
 }
 
-// jsDialogsLocked is the pending dialogs for a post or reply. Caller holds b.mu.
+// publishJSDialogsLocked checks protection and reserves the text sequence under
+// the same lock the native release uses. Caller holds b.mu.
+func (b *browserWiring) publishJSDialogsLocked() ([]bridge.BrowserJSDialog, uint64) {
+	var dialogs []bridge.BrowserJSDialog
+	seq := b.secure.captureText.Publish(func() bool {
+		dialogs = b.jsDialogsLocked()
+		return secureTextShown(dialogs)
+	})
+	return dialogs, seq
+}
+
+// jsDialogsLocked is the pending dialogs for a post or reply. A secure page's
+// dialog is left out while that page is withheld from the screen (its window
+// could not be kept out of screen capture), and shows again with the page.
+// Until the page's protection is proven (captureConfirmedHandleLocked) its
+// dialog carries no page text, only that it waits: a missing result is not
+// proof. Each post reads the gate again, so the text follows once it is.
+// Caller holds b.mu.
 func (b *browserWiring) jsDialogsLocked() []bridge.BrowserJSDialog {
 	out := make([]bridge.BrowserJSDialog, 0, len(b.pageAccess.dialogs))
 	for _, d := range b.pageAccess.dialogs {
-		out = append(out, d.dialog)
+		if d.secure && (b.secureSignOutForcesLeave() || b.captureWithheldHandleLocked(d.handle)) {
+			continue
+		}
+		if d.secure && (!b.captureConfirmedHandleLocked(d.handle) || b.jsDialogBehindLocked(d.dialog)) {
+			out = append(out, protectionPendingDialog(d.dialog))
+			continue
+		}
+		dialog := d.dialog
+		dialog.Secure = d.secure
+		out = append(out, dialog)
 	}
 	return out
 }
 
-// answerJSDialog answers one pending dialog. The first result is the error_code
-// a reply carries on failure. source is "operator" or "agent".
-func (b *browserWiring) answerJSDialog(id string, accept bool, text, source string) (pendingJSDialog, string, error) {
-	n, err := strconv.ParseUint(id, 10, 64)
-	if err != nil {
-		return pendingJSDialog{}, "js_dialog_unknown", fmt.Errorf("JavaScript dialog %q is not waiting", id)
-	}
-	b.mu.Lock()
-	var held *pendingJSDialog
-	for i := range b.pageAccess.dialogs {
-		if b.pageAccess.dialogs[i].dialogID == n {
-			held = &b.pageAccess.dialogs[i]
-		}
-	}
-	if held == nil {
-		b.mu.Unlock()
-		return pendingJSDialog{}, "js_dialog_unknown", fmt.Errorf("JavaScript dialog %s is not waiting", id)
-	}
-	d := *held
-	b.mu.Unlock()
-	if d.dialog.Kind != seam.BrowserJSDialogPrompt {
-		text = "" // only a prompt carries input
-	}
-	respondErr := b.respondJSDialog(n, accept, text)
-	if respondErr == nil || errors.Is(respondErr, cef.ErrJSDialogGone) {
-		b.removeJSDialog(n)
-	}
-	b.postState()
-	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", n, "tab_id", d.dialog.TabID,
-		"kind", string(d.dialog.Kind), "origin", d.dialog.Origin, "accepted", accept, "input_units", len(utf16.Encode([]rune(text))),
-		"source", source, "secure", d.secure, "waited_ms", time.Since(d.raised).Milliseconds()}
-	if respondErr != nil {
-		code := "js_dialog_gone"
-		effect := "js_dialog_no_longer_pending"
-		if !errors.Is(respondErr, cef.ErrJSDialogGone) {
-			code = "js_dialog_answer_failed"
-			effect = "js_dialog_not_answered"
-			var dispatch *cef.DispatchError
-			if errors.As(respondErr, &dispatch) && dispatch.EffectStarted {
-				code, effect = "js_dialog_answer_unconfirmed", "js_dialog_answer_unconfirmed"
-			}
-		}
-		b.log.Warn("browser js dialog answer failed", append(args, "effect", effect, "error_code", code, "error", respondErr.Error())...)
-		return d, code, respondErr
-	}
-	b.log.Info("browser js dialog decided", append(args, "decision", "answered")...)
-	b.closePromptAnswered(d, accept, source)
-	return d, "", nil
+// jsDialogBehindLocked reports whether the shell shows dialog only as a mark
+// on its tab: the dialog of a tab that is open but not active, other than a
+// Leave/Stay question, which the shell shows while the window closes. A secure
+// page's text never goes out for such a dialog, so leaving a secure tab takes
+// its text off screen and lets the window back into screen capture
+// (browsersecure_capture.go). Caller holds b.mu.
+func (b *browserWiring) jsDialogBehindLocked(dialog bridge.BrowserJSDialog) bool {
+	return dialog.Kind != seam.BrowserJSDialogBeforeUnload && dialog.TabID != b.activeTabID &&
+		b.tabByIDLocked(dialog.TabID) != nil
 }
 
-// decideJSDialog applies the operator's choice on one pending dialog.
-func (b *browserWiring) decideJSDialog(cmd bridge.BrowserControlEvent) (string, error) {
-	_, code, err := b.answerJSDialog(cmd.RequestID, cmd.Action == bridge.BrowserActionJSDialogAccept, cmd.Text, "operator")
-	return code, err
-}
-
-// answerToolDialog is browser handle_dialog: the same answer the operator's
-// modal gives, under the browser mutation admission the context carries.
-func (b *browserWiring) answerToolDialog(ctx context.Context, dialogID string, accept bool, text string) browsertools.DialogReceipt {
-	execution := tools.ExecutionContextFrom(ctx)
-	action := "dismiss"
-	if accept {
-		action = "accept"
-	}
-	r := browsertools.DialogReceipt{OperationID: seam.NewOpaqueID(), ParentOperationID: execution.OperationID,
-		ToolCallID: execution.ToolCallID, ConfigRevision: execution.ConfigRevision, Action: action, DialogID: dialogID, Outcome: "done"}
-	d, code, err := b.answerJSDialog(dialogID, accept, text, "agent")
-	r.TabID, r.Kind = d.dialog.TabID, string(d.dialog.Kind)
-	if err != nil {
-		r.Outcome, r.ErrorCode, r.Error = "rejected", code, err.Error()
-		if code == "js_dialog_answer_unconfirmed" {
-			r.Outcome = "effect_interrupted"
+// secureTextShown reports whether dialogs carry a secure page's own text.
+func secureTextShown(dialogs []bridge.BrowserJSDialog) bool {
+	for _, d := range dialogs {
+		if d.Secure {
+			return true
 		}
 	}
-	return r
+	return false
 }
 
-// toolDialogLocked is the dialog the tab's page is blocked in, as the agent sees
-// it (list_tabs). Caller holds b.mu; a secure tab is never listed, so never here.
-func (b *browserWiring) toolDialogLocked(tabID string) *browsertools.DialogInfo {
-	for _, d := range b.pageAccess.dialogs {
-		if d.dialog.TabID == tabID && !d.secure {
-			return &browsertools.DialogInfo{ID: d.dialog.ID, Kind: string(d.dialog.Kind), Origin: d.dialog.Origin,
-				Message: d.dialog.Message, Truncated: d.dialog.Truncated, DefaultText: d.dialog.DefaultText}
-		}
-	}
-	return nil
-}
-
-func (b *browserWiring) respondJSDialog(id uint64, accept bool, text string) error {
-	if b.adapter == nil {
-		return errors.New("browser host is not running")
-	}
-	return b.adapter.host.RespondJSDialog(id, accept, text)
+// protectionPendingDialog is dialog without anything the page wrote: no
+// message, default text or origin, and ProtectionPending set so the shell
+// shows generic words instead.
+func protectionPendingDialog(dialog bridge.BrowserJSDialog) bridge.BrowserJSDialog {
+	dialog.Message, dialog.DefaultText, dialog.Origin, dialog.Truncated = "", "", "", false
+	dialog.ProtectionPending = true
+	return dialog
 }

@@ -10,7 +10,7 @@ typedef struct {
 
 enum { SHIM_LIFE_RUNNING=0, SHIM_LIFE_CLOSING=1,
        SHIM_LIFE_NATIVE_STARTED=2, SHIM_LIFE_RETIRED=3 };
-enum { SHIM_WINDOW_SHELL=1, SHIM_WINDOW_PAGE=2, SHIM_WINDOW_POPUP=3 };
+enum { SHIM_WINDOW_SHELL=1, SHIM_WINDOW_PAGE=2, SHIM_WINDOW_POPUP=3, SHIM_WINDOW_DEVTOOLS=4 };
 
 void shim_lifecycle_initialize(uint64_t epoch);
 void shim_lifecycle_initialized(void);
@@ -33,11 +33,34 @@ void shim_lifecycle_window_retire_handle(uintptr_t native_handle);
 void shim_lifecycle_window_destroy_failed(uint64_t token);
 int shim_lifecycle_window_state(uint64_t token,uintptr_t expected_handle);
 unsigned int shim_lifecycle_window_count(int exclude_shell);
+/* The one native show gate (shim_lifecycle_window.c): 0 for a window of a
+ * profile a sign-out has hidden. Every native show of a profile's window asks
+ * it first; the window is then left hidden (and a popup closed). */
+void shim_profile_fence(uint64_t generation); /* any thread, no CEF calls */
+int shim_profile_show_allowed(uint64_t generation);
+int shim_lifecycle_window_show_allowed(uint64_t token);
+/* A sign-out's hide of one secure profile's windows (shim_lifecycle_window.c). */
+unsigned int shim_profile_hide(uint64_t generation,unsigned int* unconfirmed);
+/* Platform: takes one native window off screen; 1 once it is confirmed off screen. */
+int shim_window_native_hide(uintptr_t native_handle);
+#if defined(_WIN32)
+void shim_secure_transients_hide(uint64_t generation, unsigned int* confirmed, unsigned int* unconfirmed);
+#endif
 uint64_t shim_lifecycle_browser_key(int handle);
 uint64_t shim_lifecycle_creation_key(int handle);
 void shim_lifecycle_capture_creation_begin(void);
 uint64_t shim_lifecycle_capture_creation_end(int* handle);
 void shim_lifecycle_collect(void);
+/* internal_cleanup: 0 asks a page tab (its beforeunload may decline); 1 closes
+ * an internal browser; SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN forces the close of a
+ * window never shown; SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST forces it for one
+ * whose page was hidden; SHIM_LIFECYCLE_CLOSE_SIGN_OUT is a sign-out's forced
+ * close (shim_profile_retire forced): no page may decline. */
+#define SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN 2
+/* A Secure window that lost capture protection: its page is already hidden,
+ * so no leave-page prompt can be shown; forced. */
+#define SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST 3
+#define SHIM_LIFECYCLE_CLOSE_SIGN_OUT 4
 int shim_lifecycle_close(uint64_t key, uint64_t attempt, int internal_cleanup);
 int shim_lifecycle_drain(uint64_t attempt);
 int shim_shutdown_checked(uint64_t epoch,uint64_t attempt);
@@ -45,7 +68,13 @@ uint64_t shim_profile_acquire(uint64_t epoch,uint64_t generation,int prepare);
 uint64_t shim_profile_for_browser(uint64_t key);
 void shim_profile_release(uint64_t epoch,uint64_t generation);
 int shim_profile_generation_ready(uint64_t epoch,uint64_t generation);
-int shim_profile_retire(uint64_t epoch,uint64_t generation,uint64_t attempt);
+/* forced: a sign-out retires the profile and no page may keep it. Its pages'
+ * leave prompts are answered Leave natively (shim_jsdialog) and a declined close
+ * is closed again. Once forced, a profile stays forced. */
+int shim_profile_retire(uint64_t epoch,uint64_t generation,uint64_t attempt,int forced);
+/* A browser of a profile a forced retirement owns: its leave prompt is answered Leave. */
+struct _cef_browser_t;
+int shim_profile_forces_leave(struct _cef_browser_t* browser);
 int shim_profile_state(uint64_t epoch,uint64_t generation);
 int shim_create_secure_profile(uint64_t epoch,uint64_t generation,void* parent,
  int x,int y,int width,int height,const unsigned short* url,int length);

@@ -13,7 +13,10 @@ import (
 // newEgressGuard reads each agent's egress row live from the config authority,
 // so an Admin edit applies to the next agent call.
 func newEgressGuard(authority *config.Authority, log *slog.Logger) *egress.Guard {
-	return &egress.Guard{Log: log, Security: func() seam.SecurityConfig { return authority.Current().Config.Security },
+	return &egress.Guard{Log: log, Security: func() seam.SecurityConfig {
+		security, _ := authority.Security()
+		return security
+	},
 		FullAccess: func(ctx context.Context) bool {
 			return tools.ExecutionContextFrom(ctx).PermissionTier.Tier == seam.PermissionTierFull
 		}}

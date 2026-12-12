@@ -18,6 +18,12 @@ static void publish(shim_lifecycle_browser_t* e,int state);
 
 void shim_lifecycle_changed(void) { goCefLifecycleWake(shim_lifecycle_epoch); }
 void shim_lifecycle_native_reservation_failed(void){failed_native_reservations++;shim_lifecycle_changed();}
+/* A reservation-less DevTools creation has a dedicated close callback.
+ * Until that callback, its process-level obligation still blocks teardown. */
+void shim_lifecycle_native_reservation_settled(void) {
+ if(failed_native_reservations)failed_native_reservations--;
+ shim_lifecycle_changed();
+}
 void shim_lifecycle_initialize(uint64_t epoch) {
  shim_lifecycle_epoch=epoch; shim_lifecycle_attempt=0;
  shim_lifecycle_phase=SHIM_LIFE_RUNNING; initialized=0; native_called=0;
@@ -89,7 +95,7 @@ shim_lifecycle_browser_t* shim_lifecycle_find_browser(cef_browser_t* browser) {
  return NULL;
 }
 static void publish(shim_lifecycle_browser_t* e,int state) {
- goCefLifecycleBrowser(e->epoch,e->token,e->handle,e->browser_id,e->kind,e->profile,e->close_attempt,state);
+ goCefLifecycleBrowser(e->epoch,e->token,e->handle,e->browser_id,e->kind,e->opener_id,e->profile,e->close_attempt,state);
  shim_lifecycle_changed();
 }
 void shim_lifecycle_created(shim_lifecycle_browser_t* e,cef_browser_t* browser) {
@@ -121,6 +127,9 @@ void shim_lifecycle_before_close(cef_browser_t* browser) {
 #endif
  // An opener closing is not CEF's OnBeforePopupAborted witness. Keep its
  // admitted child reservations and window owners until their own callbacks.
+ if(!shim_profile_show_allowed(e->profile))
+  shim_secure_surface_receipt(e->secure_devtools?"devtools_window":(e->handle>0?"page_window":"popup_window"),
+                              "secure_signed_out","browser_closed",e->profile,e->browser_id,0);
  e->retired=1; e->closing=0;
  cef_browser_t* owned=e->browser; e->browser=NULL;
  if(owned) owned->base.release(&owned->base);
@@ -152,6 +161,10 @@ static void collect(void) {
     shim_private_context_prune(e->kind);
     publish(e,2);
    }
+#if defined(_WIN32) || defined(__linux__)
+   if(e->secure_devtools && e->retired && !shim_lifecycle_callbacks)shim_devtools_release(e);
+   if(e->devtools_frame)continue;
+#endif
    if(released && !e->created && e->window_token){shim_lifecycle_window_retire(e->window_token);e->window_token=0;}
    if(released && !e->created && e->root_window_token){shim_lifecycle_window_retire(e->root_window_token);e->root_window_token=0;}
    if(released && e->retired) {
@@ -197,6 +210,9 @@ uint64_t shim_lifecycle_close_attempt(cef_browser_t* browser) {
 void shim_lifecycle_declined(uint64_t key,uint64_t attempt) {
  shim_lifecycle_browser_t* e=shim_lifecycle_find(key);
  if(!e || e->retired || !attempt || e->close_attempt!=attempt) return;
+ /* A Stay that answers the ordinary close a forced close superseded changes
+  * nothing: the forced close goes on. */
+ if(e->forced) return;
  e->closing=0; e->declined=1;
  if((attempt==shim_lifecycle_attempt || e->join_attempt==shim_lifecycle_attempt) && !shim_lifecycle_shell_permitted) {
   declined=1;

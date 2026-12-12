@@ -87,3 +87,8 @@ func targetRectAttrs(target Target) []slog.Attr {
 		slog.Int64("target_browser_id", target.Context.BrowserID),
 	}
 }
+
+func optionalBool(params map[string]any, key string) bool {
+	value, _ := params[key].(bool)
+	return value
+}

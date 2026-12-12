@@ -3,18 +3,17 @@
 #include "shim_internal.h"
 #include "shim_secure.h"
 #include "shim_popup_frame_lifetime_windows.h"
+#include "shim_secure_capture.h"
 
 /* A page popup's plain window: the popup is a Chrome child of this frame (as tabs
  * are of the shell), sized from window.open features, instead of Chrome's UI window. */
 
 extern void goCefPopupWindowPlaced(int opener_handle, int popup_id, int x, int y,
     int outer_w, int outer_h, int client_w, int client_h, int dpi, int features);
-extern void goCefPopupWindowAdopted(int opener_handle, int browser_id, int matched_by);
 extern void goCefPopupWindowClose(int opener_handle, int browser_id, int outcome);
 
 #define FRAME_DEFAULT_W 900
 #define FRAME_DEFAULT_H 700
-#define FRAME_FIT_TIMER 1
 #define FRAME_FIT_TRIES 100
 
 static const wchar_t k_frame_class[] = L"GormlinPopupFrame";
@@ -34,7 +33,7 @@ static void outer_for_client(RECT* r, DWORD style, UINT dpi) {
 }
 
 /* The popup browser's widget is the frame's only child; it fills the client. */
-static int fit_child(HWND frame) {
+int shim_popup_frame_fit_child(HWND frame) {
   RECT client;
   HWND child = GetWindow(frame, GW_CHILD);
   if (child == NULL || !GetClientRect(frame, &client)) return 0;
@@ -64,17 +63,36 @@ static LRESULT CALLBACK frame_proc(HWND hwnd, UINT message, WPARAM wparam, LPARA
       g_frames[data->pending_index].frame = hwnd;
     return DefWindowProcW(hwnd, message, wparam, lparam);
   }
+  {
+    /* A secure popup's frame is gated again before it comes back on screen. */
+    popup_frame_data_t* gate = shim_popup_frame_data(hwnd);
+    if (gate != NULL && gate->profile && !gate->showing && gate->browser_id > 0 &&
+        !shim_profile_show_allowed(gate->profile) &&
+        shim_secure_capture_showing_message(hwnd, message, wparam, lparam)) {
+      HWND child = GetWindow(hwnd, GW_CHILD);
+      if (child) ShowWindow(child, SW_HIDE);
+      if (message == WM_WINDOWPOSCHANGING) ((WINDOWPOS*)lparam)->flags &= ~SWP_SHOWWINDOW;
+      shim_secure_surface_receipt("popup_window", "secure_signed_out", "show_refused", gate->profile, gate->browser_id, 0);
+      return 0;
+    }
+    if (gate != NULL && gate->profile && !gate->showing &&
+        shim_secure_capture_popup_frame_message(hwnd, gate->opener_handle, gate->browser_id,
+                                                message, wparam, lparam)) {
+      /* The initial show is checked in shim_popup_frame_show. */
+      shim_popup_capture_lost(gate->browser_id);
+    }
+  }
   /* Dragging or sizing this native frame runs Windows' modal loop; keep CEF serviced. */
   if (shim_resize_message(hwnd, message, wparam)) return 0;
   switch (message) {
     case WM_SIZE:
-      fit_child(hwnd);
+      shim_popup_frame_fit_child(hwnd);
       return 0;
     case WM_TIMER:
       if (wparam == FRAME_FIT_TIMER) {
         LONG_PTR tries = GetWindowLongPtrW(hwnd, GWLP_USERDATA) + 1;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, tries);
-        if (fit_child(hwnd) || tries >= FRAME_FIT_TRIES) KillTimer(hwnd, FRAME_FIT_TIMER);
+        if (shim_popup_frame_fit_child(hwnd) || tries >= FRAME_FIT_TRIES) KillTimer(hwnd, FRAME_FIT_TIMER);
         return 0;
       }
       break;
@@ -165,8 +183,8 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
     *win32_error = ERROR_ACCESS_DENIED;
     return 0;
   }
-  shim_lifecycle_window_profile(window_token,
-      shim_profile_for_browser(shim_lifecycle_browser_key(opener_handle)));
+  uint64_t profile = shim_profile_for_browser(shim_lifecycle_browser_key(opener_handle));
+  shim_lifecycle_window_profile(window_token, profile);
   popup_frame_data_t* data = shim_popup_frame_data_create(window_token,
       (int)(slot - g_frames), opener_handle, popup_id);
   if (data == NULL) {
@@ -174,6 +192,7 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
     *win32_error = ERROR_NOT_ENOUGH_MEMORY;
     return 0;
   }
+  data->profile = profile;
   memset(slot, 0, sizeof(*slot));
   slot->opener_id = opener_id;
   slot->opener_handle = opener_handle;
@@ -196,12 +215,6 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
     return 0;
   }
   shim_popup_frame_data_release(data);
-  shim_slot_t* owner_slot = shim_slot_get(opener_handle);
-  if (owner_slot != NULL && owner_slot->context_kind == SHIM_CONTEXT_SECURE) {
-    /* A secure tab's popup frame is its own top-level window: never captured. */
-    BOOL applied = SetWindowDisplayAffinity(frame, 0x11 /* WDA_EXCLUDEFROMCAPTURE */);
-    goCefSecurePopupCapture(opener_handle, popup_id, applied ? 1 : 0, applied ? 0 : GetLastError());
-  }
   GetClientRect(frame, &client);
   window_info->parent_window = frame;
   window_info->style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_TABSTOP;
@@ -214,84 +227,4 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
   goCefPopupWindowPlaced(opener_handle, popup_id, x, y, w, h, client.right, client.bottom,
                          (int)dpi, (has_w && has_h ? 1 : 0) | (has_x && has_y ? 2 : 0));
   return 1;
-}
-
-/* Finds only the frame reserved for this exact opener/popup pair, shows it, and
- * returns it. A missing match remains visible to the lifecycle census owner. */
-void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int opener_id,
-                             int* popup_id) {
-  cef_browser_host_t* host = browser->get_host(browser);
-  HWND hwnd = NULL, root = NULL;
-  int match = -1, matched_by = 0, browser_id = browser->get_identifier(browser);
-  *popup_id = shim_lifecycle_popup_id(browser);
-  if (host != NULL) {
-    hwnd = (HWND)host->get_window_handle(host);
-    host->base.release(&host->base);
-  }
-  if (hwnd != NULL) root = GetAncestor(hwnd, GA_ROOT);
-  if (*popup_id >= 0)
-    for (int i = 0; i < FRAME_PENDING_MAX && match < 0; i++)
-      if (g_frames[i].window_token != 0 && g_frames[i].opener_id == opener_id &&
-          g_frames[i].popup_id == *popup_id) {
-        HWND frame = g_frames[i].frame;
-        if (frame != NULL && IsWindow(frame) && (root == NULL || root == frame)) {
-          match = i;
-          matched_by = root != NULL ? 1 : 3;
-        } else if (frame != NULL && IsWindow(frame) && GetWindow(frame, GW_CHILD) == NULL) {
-          /* This exact frame has no browser child, so it is safe to retire after
-           * the current CEF callback; never tear down mismatched visible content. */
-          shim_popup_frame_release(frame);
-          memset(&g_frames[i], 0, sizeof(g_frames[i]));
-        }
-      }
-  goCefPopupWindowAdopted(opener_handle, browser_id, matched_by);
-  if (match < 0) return NULL;
-  HWND frame = g_frames[match].frame;
-  popup_frame_data_t* data = shim_popup_frame_data(frame);
-  if (data != NULL) data->browser_id = browser_id;
-  *popup_id = g_frames[match].popup_id;
-  memset(&g_frames[match], 0, sizeof(g_frames[match]));
-  if (!fit_child(frame)) SetTimer(frame, FRAME_FIT_TIMER, 30, NULL);
-  ShowWindow(frame, SW_SHOWNORMAL);
-  SetForegroundWindow(frame);
-  shim_lifecycle_presented(browser);
-  return frame;
-}
-
-void shim_popup_frame_title(void* frame, const cef_string_t* title) {
-  wchar_t text[256];
-  size_t n = title != NULL ? title->length : 0;
-  if (frame == NULL) return;
-  if (n > 255) n = 255;
-  if (n > 0) memcpy(text, title->str, n * sizeof(wchar_t));
-  text[n] = 0;
-  SetWindowTextW((HWND)frame, text);
-}
-
-/* Destroyed after the current CEF callback returns, never inside it. */
-void shim_popup_frame_release(void* frame) {
-  popup_frame_data_t* data;
-  if (frame == NULL) return;
-  data = shim_popup_frame_data((HWND)frame);
-  if (data != NULL && data->destroy_posted) return;
-  if (PostMessageW((HWND)frame, WM_POPUP_FRAME_DESTROY, 0, 0)) {
-    shim_popup_frame_data_destroy_posted(data);
-  } else if (data != NULL) {
-    shim_popup_frame_data_destroy_pending(data);
-    goCefPopupWindowClose(data->opener_handle, data->browser_id, 5);
-  }
-}
-
-/* Drops pending frames: one aborted popup, or (popup_id < 0) every pending
- * frame of an opener browser or of a tab handle. */
-void shim_popup_frame_abort(int opener_id, int popup_id, int opener_handle) {
-  for (int i = 0; i < FRAME_PENDING_MAX; i++) {
-    pending_frame_t* p = &g_frames[i];
-    int hit = p->window_token != 0 &&
-              ((opener_handle != 0 && p->opener_handle == opener_handle) ||
-               (p->opener_id == opener_id && (popup_id < 0 || p->popup_id == popup_id)));
-    if (!hit) continue;
-    if (p->frame != NULL) shim_popup_frame_release(p->frame);
-    memset(p, 0, sizeof(*p));
-  }
 }

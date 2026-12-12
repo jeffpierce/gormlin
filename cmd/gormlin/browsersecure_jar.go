@@ -42,3 +42,5 @@ func (s sealedJar) Save(cookies []cef.SecureCookie, now time.Time) error {
 	}
 	return s.jar.Save(out, now)
 }
+
+func (s sealedJar) Clear() error { return s.jar.Clear() }

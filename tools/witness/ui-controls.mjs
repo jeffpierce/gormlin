@@ -27,6 +27,14 @@ import { archiveMonths } from './archive-months.mjs';
 import { compactBrief } from './compact-brief.mjs';
 import { phase1Queue, phase1Stop, phase1Fetch, phase1Checkpoint, phase1Stall, phase1FetchId, phase1Escape, phase1QueueSibling, phase1Progress } from './phase1.mjs';
 
+import { browserSiteBlocks, historyFixture, legacyHistory, securePanels } from './security.mjs';
+
+scenarios['r2-s1'] = (ctx) => securePanels(ctx, 'S1');
+scenarios['r2-s2'] = (ctx) => securePanels(ctx, 'S2');
+scenarios['r2-s3'] = (ctx) => securePanels(ctx, 'S3');
+scenarios['r2-e1'] = legacyHistory;
+scenarios['r2-b1'] = browserSiteBlocks;
+
 scenarios['phone-resume'] = phoneResume;
 scenarios['goal-count-closed'] = goalCountClosed;
 scenarios['phone-retry'] = phoneRetry;
@@ -63,12 +71,16 @@ const port = arg('port', null) ? Number(arg('port', 0)) : await freePort();
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const outDir = arg('out', path.join(home, 'gormlin-witness-out', stamp));
 const asked = String(arg('scenarios', 'all'));
-const names = asked === 'all' ? Object.keys(scenarios) : asked.split(',').filter(Boolean);
+const names = asked === 'all' ? Object.keys(scenarios).filter((name) => !name.startsWith('r2-')) : asked.split(',').filter(Boolean);
 for (const n of names) if (!scenarios[n]) throw new Error(`unknown scenario ${n}; have ${Object.keys(scenarios).join(', ')}`);
 // This script wipes its data root; it only ever does that to a root named for the witness.
 if (!/witness|scratch/i.test(path.basename(dataRoot))) throw new Error(`refusing data root ${dataRoot}: its name must contain "witness" or "scratch"`);
 if (!flag('keep-data')) fs.rmSync(dataRoot, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
+if (names.includes('r2-e1') && !flag('keep-data')) {
+  const visits = historyFixture('seed', dataRoot);
+  fs.writeFileSync(path.join(outDir, 'E1-legacy-fixture.json'), JSON.stringify(visits, null, 2));
+}
 
 const tools = process.env.WITNESS_TOOLS || path.join(home, 'gormlin-witness-tools');
 const { chromium } = createRequire(`${tools}/`)('playwright-core'); // npm i playwright-core && npx playwright-core install chromium, in that folder

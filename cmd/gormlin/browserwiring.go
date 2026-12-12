@@ -93,6 +93,7 @@ type browserWiring struct {
 	webmcpConfig webmcp.Config   // durable homes, set before Start (window_normal_browser.go)
 	webmcp       *webmcp.Service // built in Start before any reader runs (browser_webmcp.go)
 	fetchPumps   browserFetchPumps
+	siteBlocks   browserSiteBlocks
 	headless     *headlessBrowsers // retained pool publication/cleanup owners
 
 	stopFanout         context.CancelFunc
