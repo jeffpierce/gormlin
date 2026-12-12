@@ -107,3 +107,28 @@ func TestCookieBoundNamedAndNoPartialWrite(t *testing.T) {
 		t.Fatalf("exactly 10000 refused: %v", err)
 	}
 }
+
+// A sign-out clears the jar: nothing is left to load, the old jar refuses further use, and a jar opened again
+// starts empty under a new key.
+func TestClearLeavesNothingToLoad(t *testing.T) {
+	j, root := open(t)
+	if err := j.Save([]Cookie{cookie("a", now.Add(time.Hour))}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "secure", "cookies.sealed")); !os.IsNotExist(err) {
+		t.Fatalf("sealed jar still on disk: %v", err)
+	}
+	if err := j.Save([]Cookie{cookie("b", now.Add(time.Hour))}, now); err == nil {
+		t.Fatal("a cleared jar took a save")
+	}
+	again, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := again.Load(now); err != nil || len(got) != 0 {
+		t.Fatalf("reopened jar = %v, %v", got, err)
+	}
+}

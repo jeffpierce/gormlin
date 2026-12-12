@@ -4,6 +4,8 @@ func (r *Router) routeForBrowser(schema string) routeHandler {
 	switch schema {
 	case SchemaStageRect:
 		return r.routeStageRect
+	case SchemaBrowserSecureText:
+		return r.routeSecureText
 	case SchemaWindowControl:
 		return r.routeWindowControl
 	case SchemaShellZoom:

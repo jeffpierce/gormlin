@@ -42,8 +42,10 @@ int shim_mac_content_refresh(shim_mac_content_t* r) {
   r->presentation_ok = synced && strcmp(r->failure, "none") == 0;
   /* Display needs a measured stage and a good frame; hiding never does. */
   shim_mac_page_window_order(r, r->visible && r->presentation_ok);
-  if (!r->visible || !r->presentation_ok) shim_mac_cursor_remove(r);
-  if (r->presentation_ok && !shim_mac_cursor_present(r)) {
+  /* A withheld secure page has no window in, so no cursor to wait for: Go
+   * shows the operator why, and the next show or tab switch asks again. */
+  if (!r->visible || !r->presentation_ok || r->capture_withheld) shim_mac_cursor_remove(r);
+  if (r->presentation_ok && !r->capture_withheld && !shim_mac_cursor_present(r)) {
     goCefMacContentNote(SHIM_MAC_NOTE_CURSOR_REFRESH, r->handle, r->browser_id,
         (unsigned long long)r->geometry_revision, (char*)r->failure);
     shim_mac_content_retry(r); /* Decoration must not alter input readiness. */

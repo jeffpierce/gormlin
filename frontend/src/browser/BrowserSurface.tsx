@@ -7,6 +7,7 @@ import { BrowserChrome } from './BrowserChrome';
 import { takeWheelAvailable } from './browserOwnerActions';
 import { BrowserJSDialog } from './BrowserJSDialog';
 import { BrowserPrivateHome, BrowserPrivatePopupNotice, isPrivateHomeAddress } from './BrowserPrivateHome';
+import { BrowserSecureCaptureWithheld } from './BrowserSecureCaptureWithheld';
 import { BrowserCloseStatus } from './BrowserCloseStatus';
 import { DefaultBrowserOffer } from './DefaultBrowserOffer';
 import { sourceProgressText } from './browserSourceProgress';
@@ -184,6 +185,8 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
         popupsBlocked={state.block_popups_in_private_tabs === true}
         popupSettingDisabled={popupSettingDisabled}
         onPopupSettingChange={(blocked) => invoke('set_private_popup_blocking', undefined, { tab_id: activeTab.id, block_popups_in_private_tabs: blocked })} />}
+      {!answerSelected && activeTab?.secure === true && activeTab.capture_withheld &&
+        <BrowserSecureCaptureWithheld key={activeTab.id} message={activeTab.capture_withheld} />}
       <span className="gormlin-visually-hidden" aria-live="polite">{attachedNote}</span>
     </div>
   );
