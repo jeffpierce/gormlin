@@ -8,6 +8,7 @@ import (
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/home"
 	"github.com/jeffpierce/gormlin/internal/browser/origin"
+	"github.com/jeffpierce/gormlin/internal/browser/securesignout"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
 )
@@ -54,6 +55,16 @@ type secureState struct {
 	captureMu            sync.Mutex // serializes capture-exclusion changes (browsersecure_capture.go)
 	captureOn            bool       // last applied exclusion
 	captureSet           bool       // an exclusion change has been applied at least once
+	// Sign-out (browsersecure_signout.go). signOut is set once, before the SSO authority starts.
+	signOut           *securesignout.Retirer
+	signingOut        int                  // sign-outs under way: no secure session starts, leave prompts answer Leave
+	discardGeneration cef.SecureGeneration // a signed-out generation: its retirement saves no cookies
+	forcedLeaves      int                  // leave prompts answered Leave in the current sign-out
+	forceLeaveErr     error                // the first Leave answer that failed in it
+	hidden            bool                 // secure pages are off screen and may not be presented (secureHiddenLocked)
+	earlyHides        []*secureEarlyHide   // hides started at an identity change, one per sign-out to come (FIFO)
+	signOutUnfinished bool                 // a signed-out generation was not confirmed closed: held until restart
+	jarClearPending   bool                 // a sign-out did not confirm the jar's removal: no session restores it
 }
 
 // secureReachStateReporter is the optional extension a secureReach gives the

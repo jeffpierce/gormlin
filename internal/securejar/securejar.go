@@ -39,6 +39,19 @@ type body struct {
 	Cookies []Cookie `json:"cookies"`
 }
 
+// Present reports whether a jar, or its key, is on disk under dataRoot. It opens nothing and creates no key, so a
+// sign-out can tell "nothing to clear" from a jar it must open to clear.
+func Present(dataRoot string) (bool, error) {
+	return sealedfile.Present(dataRoot, "cookies")
+}
+
+// Discard removes the sealed jar without opening it, for a sign-out when no jar is open: it needs neither the key
+// nor the OS secret store, and it writes the intent to disk first, so a removal that fails is finished (or the jar
+// refused) at every later open, across restarts.
+func Discard(dataRoot string) error {
+	return sealedfile.Discard(dataRoot, "cookies")
+}
+
 // Jar is the sealed cookie store.
 type Jar struct {
 	file *sealedfile.File
@@ -124,5 +137,19 @@ func (j *Jar) Save(cookies []Cookie, now time.Time) error {
 	}
 	j.log.Debug("secure jar saved", "saved", len(keep), "dropped_session", session,
 		"dropped_expired", expired, "bytes", len(raw), "duration", time.Since(start))
+	return nil
+}
+
+// Clear removes the jar: its sealed file, its key file and its secret-store key, so nothing it held can be read
+// again. It is for a sign-out. The Jar may not be used after Clear, even when Clear fails; Open the jar again for
+// the next session, which seals under a new key.
+func (j *Jar) Clear() error {
+	start := time.Now()
+	if err := j.file.Remove(); err != nil {
+		// The caller's sign-out receipt reports this failure, once, at its own level.
+		j.log.Debug("secure jar clear failed", "cause", err.Error(), "duration", time.Since(start))
+		return err
+	}
+	j.log.Debug("secure jar cleared", "duration", time.Since(start))
 	return nil
 }

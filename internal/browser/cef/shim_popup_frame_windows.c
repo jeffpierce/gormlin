@@ -252,9 +252,15 @@ void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int open
   *popup_id = g_frames[match].popup_id;
   memset(&g_frames[match], 0, sizeof(g_frames[match]));
   if (!fit_child(frame)) SetTimer(frame, FRAME_FIT_TIMER, 30, NULL);
-  ShowWindow(frame, SW_SHOWNORMAL);
-  SetForegroundWindow(frame);
-  shim_lifecycle_presented(browser);
+  /* The native show gate: a frame of a profile a sign-out has hidden stays
+   * hidden; the profile's forced retirement closes it. */
+  shim_lifecycle_browser_t* adopted = shim_lifecycle_find_browser(browser);
+  if (shim_profile_show_allowed(adopted != NULL ? adopted->profile : 0) &&
+      (data == NULL || shim_lifecycle_window_show_allowed(data->window_token))) {
+    ShowWindow(frame, SW_SHOWNORMAL);
+    SetForegroundWindow(frame);
+    shim_lifecycle_presented(browser);
+  }
   return frame;
 }
 
