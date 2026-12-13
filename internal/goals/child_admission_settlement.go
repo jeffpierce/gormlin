@@ -9,8 +9,8 @@ import (
 )
 
 // SettleUnenrolledGoalChild retains the link as terminal, never removes it.
-// Only the exact admission owner calls this after proving no enrollment was
-// published. A fresh load under the goal writer preserves concurrent changes.
+// The admission owner calls this when no enrollment was published. A fresh
+// load under the goal writer preserves concurrent changes.
 func (s *Store) SettleUnenrolledGoalChild(ctx context.Context, expected seam.GoalExecutionSnapshot, origin seam.OpaqueID) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -28,10 +28,7 @@ func (s *Store) SettleUnenrolledGoalChild(ctx context.Context, expected seam.Goa
 		if child.WorkOriginID != origin {
 			continue
 		}
-		if child.ParentOperationID != expected.OperationID || child.GoalRevision != expected.GoalRevision || child.Kind != "" {
-			return fmt.Errorf("goals: non-enrolled child settlement provenance mismatch")
-		}
-		if child.State != "outstanding" {
+		if child.Kind != "" || child.State != "outstanding" {
 			return nil
 		}
 		child.State, child.ObservedAt = "interrupted", time.Now().UTC()
@@ -70,8 +67,8 @@ func (s *Store) ActivateGoalChild(ctx context.Context, expected seam.GoalExecuti
 		if child.WorkOriginID != origin {
 			continue
 		}
-		if child.ParentOperationID != expected.OperationID || child.GoalRevision != expected.GoalRevision || child.Kind != "" || child.State != "outstanding" {
-			return fmt.Errorf("goals: exact child link changed before enrollment")
+		if child.Kind != "" || child.State != "outstanding" {
+			return fmt.Errorf("goals: child link %s is %s, not an outstanding spawned child; it was not enrolled", origin, child.State)
 		}
 		return publish()
 	}

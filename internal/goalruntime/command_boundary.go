@@ -74,12 +74,9 @@ func (r *Runtime) observeCommandBoundary(ctx, lifetime context.Context, store co
 			return fmt.Errorf("goal command source operation differs from exact target")
 		}
 	} else {
-		producer, identity, err = store.OpenGoalCommandWorkProducer(ctx, lifetime, caller.PrincipalID, target, receipt.CommandID)
+		producer, _, err = store.OpenGoalCommandWorkProducer(ctx, lifetime, caller.PrincipalID, target, receipt.CommandID)
 		if err != nil {
 			return err
-		}
-		if identity.StandingAgentID != target.StandingAgentID || identity.ConversationID != target.ConversationID {
-			return fmt.Errorf("goal command producer differs from exact target")
 		}
 	}
 	_, err = r.admitContinuation(ctx, store, producer, receipt.GoalID, decision, target, binding, route, configRevision, nil)

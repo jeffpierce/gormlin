@@ -15,10 +15,13 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 	if request.OperationID == "" || request.StandingAgentID == "" || request.ConversationID == "" || (request.WorkRole != "primary" && request.WorkRole != "delegated") {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: exact operation, standing agent, conversation, and work role are required")
 	}
-	var err error
-	request.AmbiguousExplicitGoalIDs, err = canonicalAmbiguousGoalIDs(request.AmbiguousExplicitGoalIDs)
-	if err != nil || len(request.AmbiguousExplicitGoalIDs) > 0 && request.ExplicitGoalID != "" {
-		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: ambiguous goal continuations require at least two distinct ids and no singular explicit goal")
+	// One distinct wake goal is that goal; a singular explicit goal wins over a list.
+	request.AmbiguousExplicitGoalIDs = canonicalAmbiguousGoalIDs(request.AmbiguousExplicitGoalIDs)
+	if len(request.AmbiguousExplicitGoalIDs) == 1 && request.ExplicitGoalID == "" {
+		request.ExplicitGoalID = request.AmbiguousExplicitGoalIDs[0]
+	}
+	if len(request.AmbiguousExplicitGoalIDs) == 1 || request.ExplicitGoalID != "" {
+		request.AmbiguousExplicitGoalIDs = nil
 	}
 	// One selection per operation: captures of the same operation take turns. Captures of other operations,
 	// reads, and every goal's pause, stop and resume do not wait on this; the target resolver below runs

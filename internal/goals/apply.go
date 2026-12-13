@@ -144,13 +144,7 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	if command.Progress != nil {
 		g.body.Progress = append(g.body.Progress, progressRecord{Revision: revision, Progress: *command.Progress})
 	}
-	save := func(token seam.OpaqueID) error { g.body.AcceptedWorkStart = token; return s.save(g) }
-	if command.Action == seam.GoalCreate && s.coverageStarter != nil {
-		err = s.coverageStarter.WithGoalAcceptedWorkStart(ctx, g.id(), g.body.Original, save)
-	} else {
-		err = s.save(g)
-	}
-	if err != nil {
+	if err = s.save(g); err != nil {
 		return seam.GoalReceipt{}, err
 	}
 	if command.Action == seam.GoalMove {

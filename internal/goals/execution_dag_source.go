@@ -39,9 +39,6 @@ func (s *Store) captureDAGGoalExecution(request seam.GoalExecutionCapture) (seam
 		return seam.GoalExecutionCaptureReply{}, err
 	}
 	if found {
-		if parent.ConversationID != source.ParentConversationID {
-			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: Jobs caller snapshot differs from its accepted parent coordinates")
-		}
 		if request.ExplicitGoalID != "" && request.ExplicitGoalID != parent.GoalID {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: Jobs caller snapshot differs from the explicit goal wake")
 		}
@@ -58,8 +55,7 @@ func (s *Store) captureDAGGoalExecution(request seam.GoalExecutionCapture) (seam
 		s.ops.putDAGSource(request.OperationID, *source)
 		return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: linked}, nil
 	}
-	sel, ok := s.ops.selection(source.CallerOperationID)
-	if !ok {
+	if _, ok := s.ops.selection(source.CallerOperationID); !ok {
 		// The caller's operation ended with an earlier process; the run file is the
 		// durable record of what it was attributed to.
 		return s.captureRestartedDAGSource(request, source)
@@ -67,18 +63,7 @@ func (s *Store) captureDAGGoalExecution(request seam.GoalExecutionCapture) (seam
 	if request.ExplicitGoalID != "" {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: explicit goal does not override a non-selected Jobs caller")
 	}
-	if sel.StandingAgentID != source.ParentStandingAgentID || sel.ConversationID != source.ParentConversationID ||
-		sel.WorkRole != "primary" && sel.WorkRole != "delegated" {
-		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: Jobs caller selection differs from its accepted parent coordinates")
-	}
-	if sel.WorkRole == "delegated" {
-		if sel.Reason != "inherited_parent_not_goal_attributed" && sel.Reason != "dag_run_without_agent_caller" {
-			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: delegated Jobs caller has an invalid no-goal disposition")
-		}
-		if err = s.requireSelectionLineage(source.CallerOperationID); err != nil {
-			return seam.GoalExecutionCaptureReply{}, err
-		}
-	}
+	// The caller runs under no goal, so neither does its worker.
 	s.recordSelection(request, "inherited_parent_not_goal_attributed")
 	s.ops.putDAGSource(request.OperationID, *source)
 	return seam.GoalExecutionCaptureReply{Reason: "inherited_parent_not_goal_attributed"}, nil

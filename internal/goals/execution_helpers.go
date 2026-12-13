@@ -8,12 +8,13 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func canonicalAmbiguousGoalIDs(ids []seam.OpaqueID) ([]seam.OpaqueID, error) {
+// canonicalAmbiguousGoalIDs drops empty and repeated ids and sorts the rest.
+func canonicalAmbiguousGoalIDs(ids []seam.OpaqueID) []seam.OpaqueID {
 	seen := make(map[seam.OpaqueID]struct{}, len(ids))
 	out := make([]seam.OpaqueID, 0, len(ids))
 	for _, id := range ids {
 		if id == "" {
-			return nil, fmt.Errorf("goals: empty ambiguous continuation identity")
+			continue
 		}
 		if _, ok := seen[id]; ok {
 			continue
@@ -22,10 +23,7 @@ func canonicalAmbiguousGoalIDs(ids []seam.OpaqueID) ([]seam.OpaqueID, error) {
 		out = append(out, id)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
-	if len(out) == 1 {
-		return nil, fmt.Errorf("goals: ambiguous continuation needs multiple distinct identities")
-	}
-	return out, nil
+	return out
 }
 
 func sameOpaqueIDs(a, b []seam.OpaqueID) bool {
@@ -44,12 +42,5 @@ func (s *Store) resolveTarget(ctx context.Context, principal, standing seam.Opaq
 	if s.resolver == nil {
 		return seam.GoalTarget{}, fmt.Errorf("goals: exact conversation target resolver unavailable")
 	}
-	target, err := s.resolver.ResolveGoalTarget(ctx, principal, standing, original)
-	if err != nil {
-		return seam.GoalTarget{}, err
-	}
-	if target.StandingAgentID != standing || target.Original != original || target.ChainState == "unavailable" {
-		return seam.GoalTarget{}, fmt.Errorf("goals: resolved target provenance is not exact")
-	}
-	return target, nil
+	return s.resolver.ResolveGoalTarget(ctx, principal, standing, original)
 }
