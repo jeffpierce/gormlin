@@ -9,8 +9,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A successfully read job proved its queue projection is not its retained result.
-var errStaleOutboxRow = jobErr(seam.CodeJobConflict, "the queued result does not match the retained result; its delivery was not recorded")
+// The queued row names a result the job file no longer holds.
+var errStaleOutboxRow = jobErr(seam.CodeJobConflict, "the queued result is no longer the job's result; its delivery was not recorded")
 
 var _ seam.JobResultOutbox = (*Store)(nil)
 
@@ -26,14 +26,14 @@ func (s *Store) outboxRecord(id seam.OpaqueID) (seam.JobResultOutboxRecord, erro
 	return *r, nil
 }
 
-// retainedOutboxRow revalidates a wrapper-local queue projection against the
-// durable job before exposing it to a publisher. Caller holds s.mu.
+// retainedOutboxRow returns the job file's delivery for a queue row: the file
+// is the record, the queue row only mirrors it. Caller holds s.mu.
 func (s *Store) retainedOutboxRow(row seam.JobResultOutboxRecord) (body, seam.JobResultOutboxRecord, error) {
 	b, err := s.loadRetained(row.Result.Source)
 	if err != nil {
 		return body{}, seam.JobResultOutboxRecord{}, err
 	}
-	if b.Delivery == nil || b.Delivery.ResultID != row.ResultID || !reflect.DeepEqual(b.Delivery.Result, row.Result) {
+	if b.Delivery == nil || b.Delivery.ResultID != row.ResultID {
 		return body{}, seam.JobResultOutboxRecord{}, errStaleOutboxRow
 	}
 	current := *b.Delivery
@@ -87,8 +87,8 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 	if len(delivery.ReasonCode) > 256 || !utf8.ValidString(delivery.ReasonCode) || strings.ContainsAny(delivery.ReasonCode, "\r\n") {
 		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobInvalid, "job result delivery reason is outside the bounded form")
 	}
-	if delivery.Publication != nil && (delivery.Publication.ResultID != resultID || !completePublication(delivery.Publication)) {
-		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "job result publication is incomplete or does not match the result")
+	if delivery.Publication != nil && delivery.Publication.ResultID != resultID {
+		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "job result publication does not name this result")
 	}
 	s.mu.Lock()
 	r, ok := s.outbox[resultID]
@@ -176,15 +176,4 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 		}
 	}
 	return next, nil
-}
-
-func completePublication(publication *seam.JobResultPublication) bool {
-	if publication == nil || publication.ResultID == "" || publication.ReceiptID == "" {
-		return false
-	}
-	wake := publication.Wake
-	return wake.SchemaVersion == seam.WakeAdmissionSchema && wake.WorkOriginID != "" &&
-		wake.CommandID != "" && wake.OperationID != "" && wake.TraceID != "" &&
-		wake.ReceiptID != "" && wake.ProducerRevision > 0 && wake.WakeSequence > 0 &&
-		wake.Frame.FrameID != ""
 }
