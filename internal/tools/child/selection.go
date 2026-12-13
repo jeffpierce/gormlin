@@ -23,7 +23,7 @@ func childSelection(ctx context.Context, cfg Config, snapshot config.Snapshot, p
 	var out spawnSelection
 	if accepted.SelectedRouteModel != nil {
 		parent := *seam.CloneRouteModelCoordinate(accepted.SelectedRouteModel)
-		if !parent.RouteModelIntent.Complete() || !parent.ProvenanceValid() ||
+		if !parent.RouteModelIntent.Complete() ||
 			parent.BindingProjection() != accepted.SelectedBinding {
 			return out, fmt.Errorf("%s: accepted parent route/model is incomplete", seam.CodeConfigInvalid)
 		}
@@ -70,7 +70,7 @@ func qualifyChildSelection(ctx context.Context, cfg Config, snapshot config.Snap
 	if refusal != nil {
 		return out, refusal
 	}
-	if !seam.SameRouteModelSelection(qualified.RouteModelIntent, selected) || !qualified.ProvenanceValid() {
+	if !seam.SameRouteModelSelection(qualified.RouteModelIntent, selected) {
 		return out, fmt.Errorf("%s: child route/model qualification changed the target", seam.CodeConfigInvalid)
 	}
 	out.routeModel = seam.CloneRouteModelCoordinate(&qualified)

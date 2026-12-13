@@ -146,8 +146,8 @@ func Handler() tools.RichHandler { return handlerWith(nil) }
 func handlerWith(defs func() []tools.ToolDefinition) tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		exec := tools.ExecutionContextFrom(ctx)
-		if exec.GoalAuthority == nil || exec.OperationID == "" || exec.AcceptedOrigin == nil || exec.StandingAgentID == "" || call.ID == "" {
-			return tools.ToolResult{}, errors.New("goal authority or accepted caller provenance is unavailable")
+		if exec.GoalAuthority == nil || exec.AcceptedOrigin == nil {
+			return tools.ToolResult{}, errors.New("goal authority or host conversation context is unavailable")
 		}
 		var p params
 		if len(call.Arguments) > 64<<10 {
