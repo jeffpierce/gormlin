@@ -60,7 +60,7 @@ func (c *Coordinator) validate(s Spec, launchers ...*managedprocess.Launcher) (p
 	routeOnlyDiscovery := s.Kind == "model-discovery" && binding.ModelBindingID == "" && binding.VendorModelID == ""
 	modelQualified := identifier(string(binding.ModelBindingID)) && binding.VendorModelID != ""
 	routeModelQualified := s.RouteModel != nil && s.RouteModel.RouteModelIntent.Complete() &&
-		s.RouteModel.ProvenanceValid() && s.RouteModel.BindingProjection() == binding &&
+		s.RouteModel.BindingProjection() == binding &&
 		binding.ModelBindingID == "" && binding.VendorModelID != "" &&
 		s.RouteModel.CredentialReference == v.CredentialReference &&
 		s.RouteModel.CredentialGeneration == v.CredentialGeneration
