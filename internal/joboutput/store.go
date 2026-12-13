@@ -64,10 +64,6 @@ type Store struct {
 	mu   sync.Mutex
 	live map[seam.JobTarget]*capture
 
-	verifiedMu  sync.Mutex
-	verified    map[seam.JobTarget]verifiedLog // closed_coverage.go
-	verifiedSeq uint64
-
 	wholeMu sync.Mutex
 	whole   []wholeOutput // whole_output.go; oldest first
 }
@@ -202,29 +198,17 @@ func (s *Store) Abandon(ctx context.Context, target seam.JobTarget) (seam.JobOut
 	if err != nil {
 		return seam.JobOutputCoverage{}, err
 	}
-	if record.Output == nil {
-		row := captureRow{target: target}
-		lines, err := s.fromLog(ctx, target, &row)
-		if err != nil {
-			return seam.JobOutputCoverage{}, err
-		}
-		if lines != 0 {
-			return seam.JobOutputCoverage{}, outputErr(seam.CodeJobInvalid, "retained output exists without capture metadata")
-		}
-		return seam.JobOutputCoverage{}, outputErr(seam.CodeJobMissing, "output capture was not found")
-	}
-	row := rowFromCoverage(*record.Output)
-	if hasOutputReason(row.lossReasons, lossUnconfirmed) {
-		row.closed, row.unobservedTail, row.drainComplete = true, true, false
-		row.addReason(lossUnobservedTail)
-		if err = s.rec.RecordOutput(ctx, target, row.coverage()); err != nil {
-			return seam.JobOutputCoverage{}, err
-		}
-		return row.coverage(), nil
+	row := captureRow{target: target, lossReasons: []string{}}
+	if record.Output != nil {
+		row = rowFromCoverage(*record.Output)
+		row.target = target
 	}
 	lines, err := s.fromLog(ctx, target, &row)
 	if err != nil {
 		return seam.JobOutputCoverage{}, err
+	}
+	if record.Output == nil && lines == 0 {
+		return seam.JobOutputCoverage{}, outputErr(seam.CodeJobMissing, "output capture was not found")
 	}
 	if row.closed {
 		return row.coverage(), nil
