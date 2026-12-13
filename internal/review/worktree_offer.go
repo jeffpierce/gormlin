@@ -90,21 +90,3 @@ func (s *Store) OfferWorktree(ctx context.Context, offer seam.WorktreeOffer) (se
 		"task_id", offer.TaskID, "attempt_id", offer.AttemptID, "branch", origin.Branch, "base_commit", base, "branch_tip", head, "digest", snapshot.Digest, "files", len(snapshot.Files))
 	return proposal.ID, nil
 }
-
-// verifyWorktreeAttempt requalifies a task-end changeset, which has no worker
-// tool identity, through the DAG: its attempt must still be the current one of
-// its task and still own the very worktree the changeset was taken from.
-func (s *Store) verifyWorktreeAttempt(row proposalRow) error {
-	p := row.Proposal
-	if s.worktrees == nil || p.Worktree == nil {
-		return fmt.Errorf("review: task-end changeset %s has no worktree authority to requalify it", p.ID)
-	}
-	current, err := s.worktrees.WorktreeOf(p.RunID, p.TaskID, p.AttemptID)
-	if err != nil {
-		return err
-	}
-	if current == nil || *current != *p.Worktree {
-		return fmt.Errorf("review: the attempt that produced changeset %s no longer owns worktree %s", p.ID, p.Worktree.Branch)
-	}
-	return nil
-}

@@ -74,8 +74,7 @@ type Proposal struct {
 }
 
 // Publish is called by a host tool with its stamped worker and workspace.
-// Filesystem/Git reads happen outside the book lock; provenance is requalified
-// before the proposal is retained.
+// Filesystem/Git reads happen outside the book lock.
 func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspace string, request PublishRequest) (Proposal, error) {
 	if s == nil || s.book == nil || s.workers == nil {
 		return Proposal{}, errors.New("review: publication authority unavailable")
@@ -109,22 +108,6 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 	}
 	if err != nil {
 		return Proposal{}, err
-	}
-	current, currentSupersedes, err := s.qualifyPublication(ctx, id, request.FeedbackItemID)
-	if err != nil {
-		return Proposal{}, err
-	}
-	if current != target || currentSupersedes != supersedes {
-		return Proposal{}, errors.New("review: publication origin changed during capture")
-	}
-	if worktree != nil {
-		latest, e := s.worktrees.WorktreeOf(target.RunID, target.TaskID, target.AttemptID)
-		if e != nil {
-			return Proposal{}, e
-		}
-		if latest == nil || *latest != *worktree {
-			return Proposal{}, errors.New("review: worktree ownership changed during capture")
-		}
 	}
 	identity, err := json.Marshal(id)
 	if err != nil {

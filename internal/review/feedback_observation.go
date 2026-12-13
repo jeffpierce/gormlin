@@ -30,9 +30,6 @@ func (a *FeedbackAuthority) observeExecution(ctx context.Context, resource Feedb
 	if err != nil {
 		return out, err
 	}
-	if err = qualifyFeedbackInboxItem(resource, delivery); err != nil {
-		return out, err
-	}
 	out.ExecutionStage, out.ExecutionState = "queued", "queued"
 	out.ExecutionDetail = "Feedback is queued in the shared conversation inbox; no shared operation acceptance is observed yet."
 	if delivery.Accepted == nil && (delivery.Item.State == "removed" || delivery.Item.State == "failed") {
@@ -40,21 +37,11 @@ func (a *FeedbackAuthority) observeExecution(ctx context.Context, resource Feedb
 		out.ExecutionCode, out.ExecutionDetail = delivery.Item.Cause, "The feedback item did not enter a shared accepted operation."
 		return a.interruptFeedback(resource, "The feedback item was removed or failed before shared operation acceptance; review is available again.")
 	}
-	if accepted := delivery.Accepted; accepted != nil {
-		expectedConversation := resource.Producer.ConversationID
-		if resource.RunReviewSet != nil {
-			expectedConversation = delivery.Item.ConversationID // Qualified canonical inbox/rollover read.
-		}
-		if accepted.State != seam.AcceptanceAccepted || accepted.OperationID == "" || accepted.ConversationID != expectedConversation || accepted.StandingAgentID != resource.Producer.StandingAgentID {
-			return out, errors.New("review: feedback shared acceptance identity is invalid")
-		}
+	if accepted := delivery.Accepted; accepted != nil && accepted.State == seam.AcceptanceAccepted {
 		out.ProviderOperationID = accepted.OperationID
 		out.ExecutionStage, out.ExecutionState = "dispatch", "accepted"
 		out.ExecutionDetail = "Feedback was included in this accepted shared conversation operation; its canonical result is not observed yet."
 		if result := delivery.Result; result != nil {
-			if result.OperationID != accepted.OperationID || result.ConversationID != accepted.ConversationID || result.StandingAgentID != accepted.StandingAgentID {
-				return out, errors.New("review: feedback shared result identity is invalid")
-			}
 			out.ExecutionStage, out.ExecutionState = "result", string(result.Outcome)
 			out.OutcomeReceiptID = result.ReceiptID
 			out.ExecutionDetail = "The shared conversation operation's canonical result and receipt have been observed."
@@ -74,14 +61,6 @@ func (a *FeedbackAuthority) observeExecution(ctx context.Context, resource Feedb
 func (a *FeedbackAuthority) logRestartDegrade(resource FeedbackResource, cause string) {
 	a.store.log.Debug("review feedback execution not observable in this process", "module", "review",
 		"task", resource.Producer.ResourceID, "work_origin", resource.Delivery.WorkOriginID, "cause", cause)
-}
-
-func qualifyFeedbackInboxItem(resource FeedbackResource, delivery seam.InboxDelivery) error {
-	wrongConversation := delivery.Item.ConversationID != resource.Producer.ConversationID && resource.RunReviewSet == nil
-	if delivery.Item.ItemID != resource.Delivery.WorkOriginID || wrongConversation || delivery.Item.Origin != "operator" || delivery.Item.SourceRef != "review feedback" {
-		return fmt.Errorf("review: feedback inbox item differs from its source receipt")
-	}
-	return nil
 }
 
 func reviewFeedbackContent(command seam.ReviewCommand) seam.Content {
