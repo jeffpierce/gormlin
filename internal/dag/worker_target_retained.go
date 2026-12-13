@@ -7,11 +7,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// QualifyRetainedWorker proves a retained worker identity (the one a review
-// proposal kept) against the run's own jobs file, with no help from the
-// process-memory invocation chain: the accepted child admission that
-// attempt.Admission retains names the origin, child conversation, standing
-// agent and upstream run/task/attempt. The accepted envelope's head and
+// QualifyRetainedWorker finds a retained worker identity (the one a review
+// proposal kept) in the run's own jobs file, with no help from the
+// process-memory invocation chain: the work origin names the attempt, and its
+// admission names the child conversation and standing agent. The accepted envelope's head and
 // generation are not durable here, so the returned Child carries only the
 // conversation identity. reviewOnly mirrors QualifyReviewOrigin (post-result
 // provenance) versus QualifyWorkerTarget (an attempt that must still be live).
@@ -41,10 +40,6 @@ func (s *Store) QualifyRetainedWorker(ctx context.Context, id seam.DAGWorkerIden
 	ad := attempt.Admission
 	if ad == nil {
 		return out, invalid("worker_child_missing", "The accepted child admission is missing.")
-	}
-	if ad.WorkOriginID != w.WorkOriginID || ad.Child.StandingAgentID != id.StandingAgentID || ad.Upstream == nil ||
-		ad.Upstream.RunID != run.RunID || ad.Upstream.TaskID != task.ID || ad.Upstream.AttemptID != attempt.ID {
-		return out, invalid("worker_child_scope", "The accepted child identity is outside the current DAG attempt.")
 	}
 	revision, _ := strconv.ParseUint(id.ConfigRevision.String(), 10, 64)
 	s.log.DebugContext(ctx, "dag.worker.retained_qualified", "module", "dag", "run_id", run.RunID, "task_id", task.ID,

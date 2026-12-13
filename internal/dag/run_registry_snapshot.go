@@ -35,7 +35,7 @@ func stageRunRegistry(ctx context.Context, jobs *jobfiles.Store) (*stagedRunRegi
 		if err := json.Unmarshal(entry.Job.Body, &run); err != nil {
 			return fmt.Errorf("read retained DAG run %s: %w", entry.ID, err)
 		}
-		if err := retainedRunMatchesBoot(entry.Job, &run); err != nil {
+		if err := runEntriesPresent(&run); err != nil {
 			return fmt.Errorf("qualify retained DAG run %s: %w", entry.ID, err)
 		}
 		if stage.runs[run.RunID] != nil {
