@@ -56,6 +56,7 @@ func (s *similarityCoverageReader) SimilarityNeighbors(ctx context.Context,
 // neighborsWithCoverage returns the neighbors with the index-coverage counts.
 // A reply the similarity service already stamped carries its own counts; any
 // other reply gets the coverage projection's counts at the same freshness.
+// A stamped read with no built index is read again as current, which builds it.
 // A failed coverage read is returned as the error (no zero counts are shown).
 func (s *similarityCoverageReader) neighborsWithCoverage(ctx context.Context,
 	in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
@@ -65,6 +66,16 @@ func (s *similarityCoverageReader) neighborsWithCoverage(ctx context.Context,
 	}
 	if err := ctx.Err(); err != nil {
 		return seam.PalaceSimilarityNeighborsReply{}, err
+	}
+	if in.Freshness != seam.PalaceSimilarityFreshnessCurrent && !coverageCompleted(reply.State) {
+		s.logStampedUnbuilt(in.Database, reply.State)
+		in.Freshness = seam.PalaceSimilarityFreshnessCurrent
+		if reply, err = s.inner.SimilarityNeighbors(ctx, in); err != nil {
+			return seam.PalaceSimilarityNeighborsReply{}, err
+		}
+		if err := ctx.Err(); err != nil {
+			return seam.PalaceSimilarityNeighborsReply{}, err
+		}
 	}
 	if reply.CoverageStamp != nil {
 		return reply, nil

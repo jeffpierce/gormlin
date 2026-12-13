@@ -182,13 +182,14 @@ func TestCoverageReaderWritesOneNeighborsEventForTheFinalResult(t *testing.T) {
 			reply.UnrecordedProvenance == nil || *reply.UnrecordedProvenance != 6 || len(reply.OtherCohorts) != 1 || reply.CoverageStamp == nil {
 			t.Fatalf("the final reply lost the coverage fields: %+v", reply)
 		}
-		if f.recorder.calls != 1 {
-			t.Fatalf("inner service reads = %d, want 1", f.recorder.calls)
+		// The fixture's index was never built: the stamped read is read again as current.
+		if f.recorder.calls != 2 {
+			t.Fatalf("inner service reads = %d, want 2 (stamped unbuilt, then current)", f.recorder.calls)
 		}
 		ev := f.onlyNeighborsEvent(t)
 		if ev[seam.KeyOutcome] != string(seam.UnitOutcomeCompleted) ||
-			unitField(ev, "counts", "service_reads") != float64(1) {
-			t.Fatalf("success event = %v, want completed with service_reads=1", ev)
+			unitField(ev, "counts", "service_reads") != float64(2) {
+			t.Fatalf("success event = %v, want completed with service_reads=2", ev)
 		}
 		if unitField(ev, "fields", "freshness") != string(seam.PalaceSimilarityFreshnessStamped) {
 			t.Fatalf("event freshness = %v, want the operator's stamped request",
