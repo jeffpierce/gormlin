@@ -22,6 +22,8 @@ func (b *browserWiring) registerStartupBrowserTools(reg *tools.Registry, dataRoo
 		Navigation:       b.issueNavigation,
 		NewTab:           b.newToolTab,
 		ListTabs:         b.listToolTabs,
+		DocumentURL:      b.boundDocumentURL,
+		Document:         b.adapter.boundDocument,
 		SwitchTab:        b.switchToolTab,
 		CloseTab:         b.closeToolTab,
 		AnswerDialog:     b.answerToolDialog,

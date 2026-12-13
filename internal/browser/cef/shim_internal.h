@@ -256,6 +256,10 @@ void shim_favicon_install(cef_display_handler_t* handler);
  * safe because every handler callback disambiguates by the cef_browser_t
  * argument CEF passes in, looked up in the slot table by browser id. */
 void shim_client_init(void);
+/* Main-frame revision for windowless agent screenshots. */
+void shim_fetch_capture_navigation(cef_browser_t* browser, cef_frame_t* frame);
+void shim_fetch_capture_hooks(cef_load_handler_t* load, cef_request_handler_t* request);
+
 void shim_native_navigation_install(cef_client_t* client);
 void shim_native_document_commit(int handle, cef_browser_t* browser,
     cef_frame_t* frame, cef_transition_type_t transition_type);

@@ -110,6 +110,8 @@ int shim_context_readback(int handle, shim_context_readback_t* out);
 /* Requests Chromium's computed main-frame Accessibility.getFullAXTree.
  * Results arrive asynchronously through goCefAXResult. 0=accepted, else the
  * refusal (ax_refusal.go); *call_returned is what the refusing call returned. */
+int shim_frame_tree(int handle, int message_id, int* call_returned);
+unsigned long long shim_document_revision(int handle);
 int shim_ax_read(int handle, int message_id, int* call_returned);
 /* Fixed Page.captureScreenshot compositor read; never changes foreground,
  * input ownership or stage visibility. Same asynchronous result observer. */
