@@ -23,10 +23,7 @@ func FinalTextForResult(result *seam.Result) (string, bool) {
 
 // AssistantReportContent resolves a report reference against existing
 // canonical content. The returned content is presentation-only; the source
-// transcript remains untouched. A reference that resolves to no report
-// content (unavailable, incomplete, or naming content that is not in the
-// result) is no report: nil content and no error, so the result itself is
-// still delivered. The only error is a missing reference.
+// transcript remains untouched.
 func AssistantReportContent(result *seam.Result) (*seam.Content, error) {
 	if result == nil || result.FinalAssistantReport == nil {
 		return nil, fmt.Errorf("assistant report reference is absent")
@@ -34,39 +31,44 @@ func AssistantReportContent(result *seam.Result) (*seam.Content, error) {
 	ref := result.FinalAssistantReport
 	switch ref.Kind {
 	case seam.AssistantReportUnavailable:
+		if ref.WorkingTurnSequence != nil || len(ref.ProviderItemIDs) != 0 {
+			return nil, fmt.Errorf("unavailable report has coordinates")
+		}
 		return nil, nil
 	case seam.AssistantReportWorkingTurn:
-		if ref.WorkingTurnSequence == nil || result.WorkingTurns == nil {
-			return nil, nil
+		if ref.WorkingTurnSequence == nil || len(ref.ProviderItemIDs) != 0 || result.WorkingTurns == nil {
+			return nil, fmt.Errorf("working-turn report coordinates are incomplete")
 		}
 		for _, turn := range result.WorkingTurns.Turns {
 			if turn.Sequence == *ref.WorkingTurnSequence {
 				if turn.Role != seam.WorkingTurnAssistant {
-					return nil, nil // a report is only ever assistant-authored
+					return nil, fmt.Errorf("referenced working turn is not assistant-authored")
 				}
 				content := presentationBlocks(turn.Content, result.OperationID)
 				if len(content.Blocks) == 0 {
-					return nil, nil
+					return nil, fmt.Errorf("referenced working turn has no report content")
 				}
 				return &content, nil
 			}
 		}
-		return nil, nil
+		return nil, fmt.Errorf("referenced working turn was not retained")
 	case seam.AssistantReportProviderItems:
-		if result.Response == nil {
-			return nil, nil
+		if len(ref.ProviderItemIDs) == 0 || ref.WorkingTurnSequence != nil || result.Response == nil {
+			return nil, fmt.Errorf("provider-item report coordinates are incomplete")
 		}
 		content := seam.Content{}
 		seen := make(map[string]bool, len(ref.ProviderItemIDs))
 		for _, id := range ref.ProviderItemIDs {
 			if id == "" || seen[id] {
-				continue
+				return nil, fmt.Errorf("provider-item report identity is empty or duplicated")
 			}
 			seen[id] = true
+			found := false
 			for _, block := range result.Response.Blocks {
 				if block.ProviderItemID != id || block.ProviderPhase != "final_answer" {
 					continue
 				}
+				found = true
 				if block.Type == seam.ContentBlockText {
 					content.Blocks = append(content.Blocks, block)
 				} else if block.Type == seam.ContentBlockImage && imageReferenceCount(content.Blocks) < MaxReportImages {
@@ -75,13 +77,16 @@ func AssistantReportContent(result *seam.Result) (*seam.Content, error) {
 					}
 				}
 			}
+			if !found {
+				return nil, fmt.Errorf("referenced final provider item was not retained")
+			}
 		}
 		if len(content.Blocks) == 0 {
-			return nil, nil
+			return nil, fmt.Errorf("referenced provider items have no report content")
 		}
 		return &content, nil
 	default:
-		return nil, nil
+		return nil, fmt.Errorf("assistant report reference kind is unsupported")
 	}
 }
 
