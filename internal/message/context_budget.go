@@ -8,9 +8,8 @@ import (
 )
 
 var (
-	errContextBudgetTarget    = errors.New("context_budget_target_unavailable")
-	errContextBudgetAmbiguous = errors.New("context_budget_active_owner_ambiguous")
-	errContextBudgetSettings  = errors.New("context_budget_settings_unavailable")
+	errContextBudgetTarget   = errors.New("context_budget_target_unavailable")
+	errContextBudgetSettings = errors.New("context_budget_settings_unavailable")
 )
 
 // ReadContextBudget returns the exact accepted settings while work is active.
@@ -130,8 +129,6 @@ func (a *Authority) readContextBudgetConfig(ctx context.Context) (seam.ConfigRev
 // ContextBudgetFailureReason maps reader failures to a fixed, body-free code.
 func ContextBudgetFailureReason(err error) string {
 	switch {
-	case errors.Is(err, errContextBudgetAmbiguous):
-		return "active_owner_ambiguous"
 	case errors.Is(err, errContextBudgetSettings):
 		return "budget_settings_unavailable"
 	case errors.Is(err, errContextBudgetTarget):
@@ -153,10 +150,9 @@ func (a *Authority) acceptedContextBudget(target seam.ContextWindowTarget) (seam
 		if op == nil || op.conversationID != target.ConversationID || !contextBudgetSelectionMatches(op, target) {
 			continue
 		}
-		if match != nil {
-			return seam.ContextBudgetSnapshot{}, true, errContextBudgetAmbiguous
+		if match == nil || op.acceptedAt.After(match.acceptedAt) { // the newest accepted work owns the budget
+			match = op
 		}
-		match = op
 	}
 	if match == nil {
 		return seam.ContextBudgetSnapshot{}, false, nil

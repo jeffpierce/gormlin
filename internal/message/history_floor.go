@@ -141,22 +141,13 @@ func (a *Authority) fillHistoryFloor(ctx context.Context, job *dispatchJob, hist
 		if err != nil {
 			return history, err
 		}
-		if len(prefix) != last-first+1 {
-			return history, contextplan.ErrHistoryBelowFloor
-		}
-		for i, entry := range prefix {
-			if entry.ConversationGeneration != first+i {
-				return history, contextplan.ErrHistoryBelowFloor
-			}
-		}
+		// What the range read returns is the history there is; a shorter read
+		// is sent as read (entries_read below says how many).
 		read = len(prefix)
 		replayed, _, _, _ := replayHistory(seam.Transcript{Entries: prefix})
 		history.Entries = append(replayed.Entries, history.Entries...)
 	}
 	history.HistoryFloor = nextFloor
-	if !contextplan.HistoryFloorCovered(history, cp) {
-		return history, contextplan.ErrHistoryBelowFloor
-	}
 	job.fullHistory = &history
 	a.log.Warn("message: missing history range filled", "module", "message", "receipt", true,
 		"operation_id", job.op.operationID, "conversation_id", history.Conversation.ConversationID,

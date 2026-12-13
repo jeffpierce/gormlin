@@ -59,13 +59,8 @@ func (a *Authority) prepareNativeContext(ctx context.Context, job *dispatchJob, 
 		return req, fmt.Errorf("native context compaction was not confirmed: %w", err)
 	}
 	decision := result.Decision
-	if decision.SourceHead != prior.SourceHead || decision.SourceGeneration != prior.SourceGeneration {
-		return req, errors.New("native compaction qualification changed the source head")
-	}
 	if decision.Mode == seam.ContinuationImport || decision.Mode == seam.ContinuationEmpty {
-		if result.Observation != nil || decision.Session != nil || decision.NativeContextCheckpointID != "" {
-			return req, errors.New("native import qualification returned conflicting compaction evidence")
-		}
+		decision.Session, decision.NativeContextCheckpointID = nil, "" // an import starts a new thread
 		control := *req.Continuation
 		control.Decision = decision
 		req.Continuation = &control
@@ -88,26 +83,32 @@ func (a *Authority) prepareNativeContext(ctx context.Context, job *dispatchJob, 
 		return req, errors.New("native compaction did not return a resume decision with an observation")
 	}
 	observation := *result.Observation
-	if observation.Session.ProviderTurnID == "" || observation.ItemID == "" || observation.ObservedAt.IsZero() {
-		return req, errors.New("native context compaction returned incomplete provider coordinates")
-	}
 	target := nativeCompactionTarget(job)
 	control, failure := a.continuationControl(ctx, job, req.History, req.Credential, a.logWith(job.op.operationID, job.op.traceID))
 	if failure != nil {
 		return req, *failure
 	}
-	if control == nil || control.Decision.NativeContextCheckpointID == "" || control.Decision.NativeContextCheckpointID == prior.NativeContextCheckpointID {
-		return req, errors.New("native compaction record was not selected for the current conversation head")
+	if control != nil {
+		req.Continuation = control
 	}
-	req.Continuation = control
-	req.Keyframe = strings.ReplaceAll(req.Keyframe, "context trimmed: unknown", "native context compacted: provider-confirmed; checkpoint "+string(control.Decision.NativeContextCheckpointID))
+	compacted := "native context compacted: provider-confirmed"
+	if id := req.Continuation.Decision.NativeContextCheckpointID; id != "" && id != prior.NativeContextCheckpointID {
+		compacted += "; checkpoint " + string(id)
+	} else {
+		// The provider compacted the thread but no new checkpoint was recorded:
+		// the request goes on with the continuation decision in hand.
+		a.log.Info("message: native compaction has no new checkpoint; continuing with the current continuation decision", "module", "message",
+			"operation_id", job.op.operationID, "conversation_id", target.ConversationID, "decision_mode", req.Continuation.Decision.Mode,
+			"decision_reason", req.Continuation.Decision.Reason, "turn_id", observation.Session.ProviderTurnID, "item_id", observation.ItemID)
+	}
+	req.Keyframe = strings.ReplaceAll(req.Keyframe, "context trimmed: unknown", compacted)
 	req.Keyframe += " | Native compaction has completed. Occupancy above describes the previous provider request; the next usage observation will refresh it."
 	a.mu.Lock()
 	job.op.forceContextSummary = false
 	a.mu.Unlock()
 	a.log.Info("message: native context compaction retained", "module", "message", "receipt", true, "operation_id", job.op.operationID,
 		"conversation_id", target.ConversationID, "trigger", pressure.trigger,
-		"checkpoint_id", control.Decision.NativeContextCheckpointID, "thread_id", observation.Session.ProviderSessionID,
+		"checkpoint_id", req.Continuation.Decision.NativeContextCheckpointID, "thread_id", observation.Session.ProviderSessionID,
 		"turn_id", observation.Session.ProviderTurnID, "item_id", observation.ItemID)
 	prepared, err := contextplan.Project(req, nil)
 	if err == nil {

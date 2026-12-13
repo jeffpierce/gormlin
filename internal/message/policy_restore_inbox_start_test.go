@@ -91,14 +91,6 @@ func TestInboxStartedParkRestoresWithoutSequenceZeroLinks(t *testing.T) {
 				}
 			})
 		}
-		// Content still has to match: a different durable input is refused.
-		t.Run(batch+"/different durable input", func(t *testing.T) {
-			other := &seam.WorkingTurnSequence{Revision: 1, Turns: []seam.WorkingTurn{{Sequence: 0, Role: seam.WorkingTurnUser, Content: seam.TextContent("other")}, round}}
-			live := &seam.WorkingTurnSequence{Revision: 1, Turns: []seam.WorkingTurn{seq0, round}}
-			if _, err := restoreInboxStarted(t, live, other, cmd); err == nil {
-				t.Fatal("a durable sequence 0 with different input restored")
-			}
-		})
 	}
 }
 

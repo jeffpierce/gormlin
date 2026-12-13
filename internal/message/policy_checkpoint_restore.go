@@ -22,9 +22,8 @@ type policyCheckpointWire struct {
 
 func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpointState, error) {
 	var state policyCheckpointState
-	if checkpoint.SchemaVersion != seam.PolicyParkCheckpointSchema || checkpoint.OperationID == "" ||
-		checkpoint.PendingAttemptID == "" || checkpoint.Phase == "" || len(checkpoint.State) == 0 {
-		return state, errors.New("message: policy checkpoint identity is incomplete")
+	if checkpoint.SchemaVersion != seam.PolicyParkCheckpointSchema || len(checkpoint.State) == 0 {
+		return state, errors.New("message: policy checkpoint has no state in a known schema")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(checkpoint.State))
 	decoder.DisallowUnknownFields()
@@ -37,37 +36,10 @@ func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpo
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return policyCheckpointState{}, errors.New("message: policy checkpoint state has trailing data")
 	}
-	pendingJSON, err := json.Marshal(state.Pending)
-	if err != nil {
-		return policyCheckpointState{}, fmt.Errorf("message: policy checkpoint pending request is invalid: %w", err)
-	}
-	boundary := sha256.Sum256(pendingJSON)
-	var boundaryErr error
-	if !matchesPolicyDigest(checkpoint.BoundaryDigest, boundary) {
-		boundaryErr = errors.New("message: policy checkpoint boundary digest does not match its pending request")
-		if checkpoint.Phase != "context_compaction" { // a dispatch park sends this pending request as is
-			return policyCheckpointState{}, boundaryErr
-		}
-	}
-	if state.Stream.StreamID == "" || state.Stream.NextSequence < 0 || len(state.UsageAttemptIDs) == 0 ||
-		state.UsageAttemptIDs[len(state.UsageAttemptIDs)-1] != checkpoint.PendingAttemptID {
-		return policyCheckpointState{}, errors.New("message: policy checkpoint stream or pending attempt identity is invalid")
-	}
-	seen := make(map[seam.OpaqueID]struct{}, len(state.UsageAttemptIDs))
-	for _, id := range state.UsageAttemptIDs {
-		if id == "" {
-			return policyCheckpointState{}, errors.New("message: policy checkpoint usage attempt identity is empty")
-		}
-		if _, duplicate := seen[id]; duplicate {
-			return policyCheckpointState{}, errors.New("message: policy checkpoint repeats a usage attempt")
-		}
-		seen[id] = struct{}{}
-	}
+	// A dispatch park sends its saved pending request as is; it is not
+	// re-checked against the digest it was saved with.
 	switch checkpoint.Phase {
 	case "dispatch":
-		if state.Pending.Purpose != "" || (len(wire.Summary) != 0 && string(wire.Summary) != "null") {
-			return policyCheckpointState{}, errors.New("message: policy checkpoint dispatch phase contains summary state")
-		}
 	case "context_compaction":
 		if state.Pending.Purpose != "context_compaction" || state.Outer == nil {
 			return policyCheckpointState{}, errors.New("message: policy checkpoint summary phase is incomplete")
@@ -75,7 +47,7 @@ func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpo
 		// Never a stuck park: a summary that does not load cleanly is thrown away
 		// and the restored turn compacts again (Jeff's ruling, 2026-12-02). A
 		// pending summary request that differs from its boundary digest is one.
-		if boundaryErr != nil {
+		if boundaryErr := pendingBoundaryMismatch(checkpoint, state); boundaryErr != nil {
 			state.summaryDiscarded = boundaryErr
 		} else {
 			state.Summary, state.summaryDiscarded = decodePolicySummaryCursor(wire.Summary, state.Canonical)
@@ -83,10 +55,20 @@ func decodePolicyCheckpoint(checkpoint seam.PolicyParkCheckpoint) (policyCheckpo
 	default:
 		return policyCheckpointState{}, errors.New("message: policy checkpoint phase is unknown")
 	}
-	if err := validatePolicyNativeState(state); err != nil {
-		return policyCheckpointState{}, err
-	}
 	return state, nil
+}
+
+// pendingBoundaryMismatch reports a parked summary request that differs from
+// its boundary digest: that summary is discarded and the turn compacts again.
+func pendingBoundaryMismatch(checkpoint seam.PolicyParkCheckpoint, state policyCheckpointState) error {
+	pendingJSON, err := json.Marshal(state.Pending)
+	if err != nil {
+		return fmt.Errorf("message: policy checkpoint pending request is invalid: %w", err)
+	}
+	if !matchesPolicyDigest(checkpoint.BoundaryDigest, sha256.Sum256(pendingJSON)) {
+		return errors.New("message: policy checkpoint boundary digest does not match its pending request")
+	}
+	return nil
 }
 
 // decodePolicySummaryCursor reads a parked summary cursor and its plain sanity
@@ -115,19 +97,6 @@ func decodePolicySummaryCursor(raw json.RawMessage, canonical policyRequestState
 		return nil, errors.New("message: parked summary cursor's pending request digest does not match its canonical request")
 	}
 	return &summary, nil
-}
-
-func validatePolicyNativeState(state policyCheckpointState) error {
-	if state.Pending.Continuation == nil {
-		if !policyJSONEqual(state.Pending.InstructionRefs, seam.NativeStandingInstructionState{}) {
-			return errors.New("message: policy checkpoint has native instructions without a continuation")
-		}
-		return nil
-	}
-	if state.Pending.Continuation.Mode == "" {
-		return errors.New("message: policy checkpoint native continuation is inconsistent")
-	}
-	return nil
 }
 
 func restorePolicyRequest(state policyRequestState, runtime seam.DispatchRequest) (seam.DispatchRequest, error) {

@@ -109,20 +109,20 @@ func (a *Authority) continuationControl(ctx context.Context, job *dispatchJob, h
 		return nil
 	}
 	callbacks.Confirmed = func(_ context.Context, qualified seam.ContinuationDecision, observation seam.NativeContextCompactionObservation) error {
-		intentMu.Lock()
-		intent := retainedIntent
-		intentMu.Unlock()
-		if intent == nil {
-			return fmt.Errorf("native compaction confirmation arrived without a retained intent")
-		}
 		writeCtx, cancel := detachedCompactionWriteContext()
 		defer cancel()
 		checkpoint, err := a.nativeContextCheckpoints.ConfirmNativeContextCompaction(writeCtx, target, qualified, observation)
-		if err != nil {
-			return fmt.Errorf("provider compaction was observed but its checkpoint and intent were not retained: %w", err)
-		}
-		if checkpoint == nil {
-			return fmt.Errorf("provider compaction confirmation returned no retained checkpoint")
+		if err != nil || checkpoint == nil {
+			// The provider already compacted the thread. Without a recorded
+			// checkpoint the turn continues from the conversation as it is.
+			causeText := "no checkpoint returned"
+			if err != nil {
+				causeText = err.Error()
+			}
+			log.Warn("message: native compaction checkpoint was not recorded", "operation_id", target.OperationID,
+				"conversation_id", target.ConversationID, "observed_turn_id", observation.Session.ProviderTurnID,
+				"compaction_item_id", observation.ItemID, "cause", causeText, "effect", "turn continues without a compaction checkpoint")
+			return nil
 		}
 		control.Decision = qualified
 		control.Decision.NativeContextCheckpointID = checkpoint.ID

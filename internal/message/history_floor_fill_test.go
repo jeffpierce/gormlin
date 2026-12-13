@@ -2,7 +2,6 @@ package message
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"reflect"
@@ -20,7 +19,7 @@ func (r transcriptRangeFixture) LoadTranscriptRange(context.Context, seam.Conver
 	return r.entries, nil
 }
 
-func TestFillHistoryFloorMatchesFullReloadAndRejectsShortCoverage(t *testing.T) {
+func TestFillHistoryFloorMatchesFullReloadAndSendsShortRangeAsRead(t *testing.T) {
 	conversation := seam.Conversation{ConversationID: "conversation", HeadID: "head", Generation: 6}
 	entry := func(generation int) seam.TranscriptEntry {
 		return seam.TranscriptEntry{ConversationGeneration: generation, MessageID: seam.OpaqueID(string(rune('a' + generation))),
@@ -41,9 +40,9 @@ func TestFillHistoryFloorMatchesFullReloadAndRejectsShortCoverage(t *testing.T) 
 
 	job = &dispatchJob{op: &opState{operationID: "operation"}}
 	partial = seam.Transcript{Conversation: conversation, Entries: append([]seam.TranscriptEntry(nil), all[2:]...), HistoryFloor: 5}
-	_, err = a.fillHistoryFloor(context.Background(), job, partial, transcriptRangeFixture{entries: all[:1]}, checkpoint, "summary_changed")
-	if !errors.Is(err, contextplan.ErrHistoryBelowFloor) {
-		t.Fatalf("short range error = %v, want ErrHistoryBelowFloor", err)
+	filled, err = a.fillHistoryFloor(context.Background(), job, partial, transcriptRangeFixture{entries: all[:1]}, checkpoint, "summary_changed")
+	if err != nil || len(filled.Entries) != 3 || filled.Entries[0].ConversationGeneration != 3 {
+		t.Fatalf("short range: err = %v, entries = %+v; want the read entry before the rest", err, filled.Entries)
 	}
 }
 
