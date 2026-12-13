@@ -82,23 +82,20 @@ func (s *Store) loadLocked() error {
 		if err == nil {
 			// A saved trigger is read back in its normalized form; its
 			// NextDueAt is kept as saved (zero: not due; set: fired, not
-			// claimed yet, so it is claimed once).
+			// claimed yet, so it is claimed once). The rest of a saved schedule
+			// was checked when it was created and is used as saved.
 			saved.Trigger = timing.Trigger()
-			err = validateScheduleInput(saved.StandingAgentID, saved.Destination, saved.Binding, saved.RouteModel, saved.ExpectedConfigRevision, timing, saved.Prompt, saved.NextDueAt)
 		}
 		if err != nil {
 			return fmt.Errorf("heartbeat: saved schedule %q: %w", saved.ScheduleID, err)
 		}
 		loaded[string(saved.ScheduleID)] = &saved
 	}
-	if err := validateSavedClaims(loaded, doc.Claims); err != nil {
-		return err
-	}
 	s.schedules, s.loaded = loaded, true
 	s.rebuilt = make(map[string]bool)
 	rebuilt, interrupted := 0, 0
 	for _, item := range s.schedules {
-		if ok, unrun := s.rebuildLastSnapshot(item, doc.Claims[string(item.ScheduleID)]); ok {
+		if ok, unrun := s.rebuildLastSnapshot(item, savedClaimFor(item, doc.Claims)); ok {
 			rebuilt++
 			if unrun {
 				interrupted++
