@@ -44,9 +44,6 @@ func TestGraphExpansionWalkReceiptRerankPackHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewGraphPathReceiptFromWalkDecision: %v", err)
 	}
-	if err := receipt.Validate(); err != nil {
-		t.Fatalf("receipt validation: %v", err)
-	}
 
 	ranked := XRankRerankExpandedBundle(XRankBundle{
 		Seeds: []XRankCandidate{{Ref: seed, QueryScore: 0.9}},

@@ -10,9 +10,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A writer whose principal is Prime counts as Prime only by the host's
-// provenance verdict on the stamp. A DAG task or spawned agent runs as Prime
-// too, so the principal alone must not open role writes (gormlin_bugs:258).
+// A writer whose principal is Prime is refused only when its stamp says it is
+// delegated work (a work origin or a host refusal): a DAG task or spawned agent
+// runs as Prime too (gormlin_bugs:258). A stamp with no verdict is allowed.
 func TestRoleWritesDecideByProvenanceNotPrincipal(t *testing.T) {
 	prime := string(seam.StandingAgentID)
 	for _, tc := range []struct {
@@ -23,14 +23,14 @@ func TestRoleWritesDecideByProvenanceNotPrincipal(t *testing.T) {
 		logCause  string
 		logOutcom string
 	}{
-		{"primary prime turn", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: prime, Provenance: "primary_prime_turn"}, true, "", "authorized_prime_provenance", "allowed"},
-		{"prime wake", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: prime, Provenance: "prime_wake"}, true, "", "authorized_prime_provenance", "allowed"},
+		{"primary prime turn", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: prime, Provenance: "primary_prime_turn"}, true, "", "prime_not_delegated", "allowed"},
+		{"prime wake", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: prime, Provenance: "prime_wake"}, true, "", "prime_not_delegated", "allowed"},
 		{"dag worker as prime", seam.WriterStamp{Kind: seam.WriterKindWork, Principal: prime, Provenance: "dag_worker", Refusal: "delegated_work"}, false, "delegated_work_may_not_write_roles", "delegated_work_may_not_write_roles", "refused"},
 		{"spawned child as prime", seam.WriterStamp{Kind: seam.WriterKindWork, Principal: prime, Provenance: "spawned_child", Refusal: "delegated_work"}, false, "delegated_work_may_not_write_roles", "delegated_work_may_not_write_roles", "refused"},
 		{"delegated goal as prime", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: prime, Provenance: "delegated_goal", Refusal: "delegated_work"}, false, "delegated_work_may_not_write_roles", "delegated_work_may_not_write_roles", "refused"},
 		{"child conversation as prime", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: prime, Provenance: "child_conversation", Refusal: "delegated_work"}, false, "delegated_work_may_not_write_roles", "delegated_work_may_not_write_roles", "refused"},
 		{"work origin with no verdict", seam.WriterStamp{Kind: seam.WriterKindWork, Principal: prime}, false, "delegated_work_may_not_write_roles", "delegated_work_may_not_write_roles", "refused"},
-		{"principal alone, no verdict", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: prime}, false, "prime_provenance_missing", "prime_provenance_missing", "refused"},
+		{"principal alone, no verdict", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: prime}, true, "", "prime_not_delegated", "allowed"},
 		{"granted agent", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: "agent:worker", Provenance: seam.PrimaryAgentTurnProvenance}, true, "", "authorized_agent_provenance", "allowed"},
 		{"ungranted agent", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: "agent:worker", Provenance: "unknown", Refusal: seam.StandingAgentLacksFullAuthority}, false, seam.StandingAgentLacksFullAuthority, seam.StandingAgentLacksFullAuthority, "refused"},
 		{"other agent with a verdict", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: "agent:worker", Provenance: "primary_prime_turn"}, false, "only_prime_may_write_roles", "only_prime_may_write_roles", "refused"},

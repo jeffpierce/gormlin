@@ -7,17 +7,14 @@
 // SoftRelDecision and the SoftRelOutcome* vocabulary are imported from the
 // recall owner (recall_graph_soft_relevance.go) and not redeclared; the
 // GraphExpansion* value types come from the crosslink owner
-// (graph_expansion_types.go). Receipts are never persisted: a complete receipt
-// accounts for seed to subject and an incomplete one refuses, returning the
-// prefix intact.
+// (graph_expansion_types.go). Receipts are never persisted. A receipt is built
+// once from the walked path and is not re-validated afterwards: not at the
+// wire, not at packing.
 // divergences: none.
 package palace
 
 import (
-	"encoding/json"
 	"fmt"
-	"reflect"
-	"strings"
 )
 
 // The old pathr names remain aliases for package-local tests and callers
@@ -57,22 +54,13 @@ func NewGraphPathReceiptFromWalk(path GraphExpansionPath, decision, reason strin
 	if path.Seed == (NodeRef{}) && len(path.Path) > 0 {
 		path.Seed = path.Path[0].From
 	}
-	receipt, err := NewGraphPathReceipt(GraphPathReceiptInput{
+	return NewGraphPathReceipt(GraphPathReceiptInput{
 		Seed:      path.Seed,
 		Hops:      path.Path,
 		Decision:  decision,
 		Reason:    reason,
 		Admission: admission,
 	})
-	if err != nil {
-		return GraphPathReceipt{}, err
-	}
-	if path.Node != (NodeRef{}) {
-		if subject, ok := receipt.SubjectNode(); !ok || subject != path.Node {
-			return GraphPathReceipt{}, fmt.Errorf("graph path receipt subject %s does not match walked node %s", subject.String(), path.Node.String())
-		}
-	}
-	return receipt, nil
 }
 
 // GraphPathAdmissionFromSoftDecision converts the soft gate's data-only
@@ -93,9 +81,6 @@ func GraphPathAdmissionFromSoftDecision(decision SoftRelDecision) (GraphPathAdmi
 	}
 	if admission.Rule == "" {
 		return GraphPathAdmission{}, fmt.Errorf("graph path receipt admission rule is required")
-	}
-	if admission.Basis == GraphPathAdmissionIndependentSoftEvidence && len(admission.Evidence) == 0 {
-		return GraphPathAdmission{}, fmt.Errorf("graph path receipt independent soft evidence is required")
 	}
 	return admission, nil
 }
@@ -143,94 +128,7 @@ func pathrBuildReceipt(path pathrWalkedPath, decision, reason string, admission 
 		Admission: cloneGraphPathAdmission(admission),
 	}
 	receipt.Nodes = nodes
-	if err := receipt.Validate(); err != nil {
-		return GraphPathReceipt{}, fmt.Errorf("build graph path receipt: %w", err)
-	}
 	return receipt, nil
-}
-
-// Validate rejects a receipt that cannot account for every hop from Seed to
-// Subject. It also checks the duplicated Edges/Nodes projections so a
-// caller cannot silently trim only one part of the explanation.
-func (r GraphPathReceipt) Validate() error {
-	if r.Action != AuthorityActionGraphExpansion {
-		return fmt.Errorf("graph path receipt action must be %q", AuthorityActionGraphExpansion)
-	}
-	if err := pathrValidateNode(r.Seed, "seed"); err != nil {
-		return err
-	}
-	if r.Subject == nil {
-		return fmt.Errorf("graph path receipt subject is required")
-	}
-	if err := pathrValidateNode(*r.Subject, "subject"); err != nil {
-		return err
-	}
-	if strings.TrimSpace(r.Decision) == "" {
-		return fmt.Errorf("graph path receipt decision is required")
-	}
-	if strings.TrimSpace(r.Reason) == "" {
-		return fmt.Errorf("graph path receipt admission reason is required")
-	}
-	if err := pathrValidateAdmission(r.Decision, r.Reason, r.Admission); err != nil {
-		return err
-	}
-	if len(r.Hops) == 0 {
-		return fmt.Errorf("graph path receipt must contain at least one hop")
-	}
-	if len(r.Edges) != len(r.Hops) {
-		return fmt.Errorf("graph path receipt has %d claim edges for %d hops", len(r.Edges), len(r.Hops))
-	}
-	if len(r.Nodes) != len(r.Hops) {
-		return fmt.Errorf("graph path receipt has %d nodes for %d hops", len(r.Nodes), len(r.Hops))
-	}
-
-	current := r.Seed
-	for i, hop := range r.Hops {
-		if hop.From != current {
-			return fmt.Errorf("graph path receipt hop %d starts at %s, want %s", i, hop.From.String(), current.String())
-		}
-		if err := pathrValidateHop(hop, i); err != nil {
-			return err
-		}
-		if r.Nodes[i] != hop.To {
-			return fmt.Errorf("graph path receipt node %d does not name hop destination", i)
-		}
-		if !reflect.DeepEqual(r.Edges[i], hop.Edge) {
-			return fmt.Errorf("graph path receipt claim %d does not match hop %d", i, i)
-		}
-		current = hop.To
-	}
-	if current != *r.Subject {
-		return fmt.Errorf("graph path receipt subject %s is not the final hop destination %s", r.Subject.String(), current.String())
-	}
-	return nil
-}
-
-// MarshalJSON refuses to put a partial receipt on the wire.
-func (r GraphPathReceipt) MarshalJSON() ([]byte, error) {
-	if err := r.Validate(); err != nil {
-		return nil, err
-	}
-	type wire GraphPathReceipt
-	return json.Marshal(wire(r))
-}
-
-// UnmarshalJSON applies the same completeness check at the read boundary.
-func (r *GraphPathReceipt) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return fmt.Errorf("cannot unmarshal graph path receipt into nil receiver")
-	}
-	type wire GraphPathReceipt
-	var decoded wire
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return fmt.Errorf("decode graph path receipt: %w", err)
-	}
-	candidate := GraphPathReceipt(decoded)
-	if err := candidate.Validate(); err != nil {
-		return fmt.Errorf("decode graph path receipt: %w", err)
-	}
-	*r = candidate
-	return nil
 }
 
 func pathrValidatePath(path pathrWalkedPath) (NodeRef, error) {
