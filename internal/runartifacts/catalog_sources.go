@@ -9,7 +9,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -118,14 +117,6 @@ func (s *Store) logExportFiles(rows []LogExportRow, err error, run seam.OpaqueID
 		name := fmt.Sprintf("transition-log-r%d-%s.json", revision, shortIdentity(seam.OpaqueID(receipt)))
 		file := seam.RunArtifactFile{ArtifactID: logicalArtifactID(location, path), Group: seam.RunArtifactEvidence, Kind: "log", LocationID: location, Path: path, DisplayPath: name, State: "retained", VersionID: seam.OpaqueID(receipt), Sources: []seam.RunArtifactSourceRef{ref}, Action: &seam.RunArtifactAction{Kind: "open", SourceID: ref.SourceID, VersionID: ref.SourceID, Path: name}}
 		out.Files = mergeFile(out.Files, file)
-	}
-	if errors.Is(err, dag.ErrLegacyLogExportsUnverified) {
-		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "dag_logs", Code: "legacy_exports_unverified"})
-		return nil
-	}
-	if errors.Is(err, dag.ErrLogExportTailIncomplete) {
-		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "dag_logs", Identity: run, Code: "log_export_tail_incomplete"})
-		return nil
 	}
 	return err
 }

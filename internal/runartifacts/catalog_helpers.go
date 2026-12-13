@@ -92,7 +92,7 @@ func fileMembershipIncomplete(issues []seam.RunArtifactIssue, sources ...string)
 			continue
 		}
 		switch issue.Code {
-		case "source_read_failed", "legacy_exports_unverified", "log_export_tail_incomplete", "current_state_unobserved", "commit_association_unobserved", "landing_receipt_unavailable", "repository_landing_unavailable":
+		case "source_read_failed", "current_state_unobserved", "commit_association_unobserved", "landing_receipt_unavailable", "repository_landing_unavailable":
 			return true
 		}
 	}
