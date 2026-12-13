@@ -201,17 +201,9 @@ func (s *Service) ListArchived() (ArchivedPage, error) {
 		row := ArchivedJob{ID: j.ID, Kind: j.Kind, Title: j.Title, State: j.State, Cause: j.Cause,
 			CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt, OwnerConversationID: j.Owner.ConversationID}
 		if reviewer, ok := owners[j.Kind].(ArchivedDeliveryReviewer); ok {
-			review, reviewErr := reviewer.ArchivedJobDeliveryReview(ctx, j)
-			if reviewErr != nil {
-				review = "Result delivery could not be verified. Inspect the parent conversation before sending it again."
-				if j.Kind == "child" {
-					row.OwnerConversationID = ""
-				}
+			if review, reviewErr := reviewer.ArchivedJobDeliveryReview(ctx, j); reviewErr == nil {
+				row.DeliveryReview = review
 			}
-			row.DeliveryReview = review
-		} else if j.Kind == "child" {
-			row.DeliveryReview = "Child result delivery could not be verified. Inspect the parent conversation before sending it again."
-			row.OwnerConversationID = ""
 		}
 		out = append(out, row)
 	}

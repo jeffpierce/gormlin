@@ -215,17 +215,9 @@ func (s *Service) ListArchivedPage(ctx context.Context, principal seam.OpaqueID,
 			row.ArchivedAt = &at // a job archived before the stamp existed has no archive time
 		}
 		if reviewer, ok := owners[job.Kind].(ArchivedDeliveryReviewer); ok {
-			review, reviewErr := reviewer.ArchivedJobDeliveryReview(reviewCtx, job)
-			if reviewErr != nil {
-				review = "Result delivery could not be verified. Inspect the parent conversation before sending it again."
-				if job.Kind == "child" {
-					row.OwnerConversationID = ""
-				}
+			if review, reviewErr := reviewer.ArchivedJobDeliveryReview(reviewCtx, job); reviewErr == nil {
+				row.DeliveryReview = review
 			}
-			row.DeliveryReview = review
-		} else if job.Kind == "child" {
-			row.DeliveryReview = "Child result delivery could not be verified. Inspect the parent conversation before sending it again."
-			row.OwnerConversationID = ""
 		}
 		out.Jobs = append(out.Jobs, row)
 	}
