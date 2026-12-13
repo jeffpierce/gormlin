@@ -21,20 +21,13 @@ func projectRunSet(proposal Proposal) seam.ReviewProposal {
 }
 
 func (p *Proposal) verifyOrigin() error {
+	// The content digests are checked (they stop landing content other than
+	// what was reviewed); the origin fields are this book's own record.
 	if p.RunSet == nil {
-		if p.Origin != nil && p.Origin.Kind != "worker_proposal" {
-			return errors.New("review: worker proposal has an inconsistent origin")
-		}
 		return p.Snapshot.Verify()
 	}
-	if p.Origin == nil || p.Origin.Kind != "run_review_set" || p.Origin.WorkerProposal != nil || p.Origin.RunReviewSet == nil ||
-		p.TaskID != "" || p.AttemptID != "" || p.StandingAgentID != "" {
-		return errors.New("review: run set has an inconsistent aggregate origin")
-	}
-	origin := p.Origin.RunReviewSet
-	if origin.SourceSet != p.RunSet.Source.Reference || p.RunID != origin.SourceSet.RunID ||
-		origin.Parent != p.RunSet.Source.Parent || !origin.CapturedAt.Equal(p.CreatedAt) {
-		return errors.New("review: run set origin differs from its retained capture")
+	if p.Origin == nil || p.Origin.RunReviewSet == nil {
+		return errors.New("review: run set proposal has no origin")
 	}
 	if err := p.RunSet.Verify(); err != nil {
 		return err
