@@ -53,9 +53,6 @@ func (s *Store) PublishRunArtifacts(ctx context.Context, caller seam.RunArtifact
 	if err != nil {
 		return seam.RunArtifactPublication{}, err
 	}
-	if err = s.requalify(ctx, qualified); err != nil {
-		return seam.RunArtifactPublication{}, err
-	}
 	for _, resource := range request.Resources {
 		if err = s.validateResource(ctx, qualified, resource); err != nil {
 			return seam.RunArtifactPublication{}, err

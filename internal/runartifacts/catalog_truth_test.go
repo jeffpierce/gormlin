@@ -43,9 +43,6 @@ type truthTranscripts struct{ missing bool }
 func (s *truthTranscripts) ResolveRunTranscriptTargets(context.Context, seam.OpaqueID) ([]seam.RunTranscriptTarget, error) {
 	return []seam.RunTranscriptTarget{{RunID: "r", ConversationID: "first", StandingAgentID: "a"}, {RunID: "r", ConversationID: "later", StandingAgentID: "a"}}, nil
 }
-func (*truthTranscripts) ValidateRunTranscriptTarget(context.Context, seam.RunTranscriptTarget) error {
-	return nil
-}
 func (s *truthTranscripts) ArtifactTranscript(_ context.Context, c seam.ConversationCoordinate) (seam.ConversationCoordinate, int64, error) {
 	if c.ConversationID == "first" && s.missing {
 		return c, 0, os.ErrNotExist

@@ -154,6 +154,13 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 	if originalTitleRunes > 200 {
 		cmd.Definition.Title = truncateDAGTitle(cmd.Definition.Title, 200)
 	}
+	cmd.Definition.Tasks = append([]seam.DAGTaskSpec(nil), cmd.Definition.Tasks...)
+	for i, spec := range cmd.Definition.Tasks {
+		if n := utf8.RuneCountInString(spec.Title); n > 200 {
+			cmd.Definition.Tasks[i].Title = truncateDAGTitle(spec.Title, 200)
+			s.log.Info("DAG task title truncated", "module", "dag", "run_id", runID, "task_key", spec.Key, "original_runes", n, "kept_runes", 200)
+		}
+	}
 	definitionJSON, _ := json.Marshal(cmd.Definition)
 	run := &runDoc{RunID: runID, Principal: string(cmd.Endpoint.PrincipalID), Endpoint: cmd.Endpoint,
 		AttachmentID: string(attachment.AttachmentID), AttachmentRevision: int64(attachment.Revision), Parent: parent, OperatorGrant: grant,
