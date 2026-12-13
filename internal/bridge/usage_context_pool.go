@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"errors"
-	"reflect"
 	"strings"
 	"time"
 
@@ -16,27 +15,12 @@ import (
 
 // poolMemberWindow applies the pool window rule to the members the chooser
 // would use. member is nil when none is admissible; the scope says why.
-type poolBudgetCapture struct {
-	reader           seam.UsageContextPoolBudgetReader
-	routes           []seam.RouteModelIntent
-	read             seam.ContextPoolBudgetRead
-	validateEvidence func(context.Context) bool
-}
-
-func (c *poolBudgetCapture) unchanged(ctx context.Context, id seam.OpaqueID) bool {
-	if !c.validateEvidence(ctx) {
-		return false
-	}
-	current, err := c.reader.ReadContextPoolBudgets(ctx, id, c.routes)
-	return err == nil && reflect.DeepEqual(current, c.read)
-}
-
-func poolMemberWindow(ctx context.Context, deps Deps, reader seam.UsageContextReader, id seam.OpaqueID, choice seam.RouteModelIntent) (*seam.RouteModelIntent, seam.ContextWindowMeasurement, seam.ContextWindowScope, *poolBudgetCapture) {
+func poolMemberWindow(ctx context.Context, deps Deps, reader seam.UsageContextReader, id seam.OpaqueID, choice seam.RouteModelIntent) (*seam.RouteModelIntent, seam.ContextWindowMeasurement, seam.ContextWindowScope) {
 	started := time.Now()
 	scope := seam.ContextWindowScope{PoolID: choice.PoolID, Rule: seam.ContextWindowRuleTightestUsable}
 	if deps.RoutePools == nil {
 		scope.Reason = "route pools are unavailable"
-		return nil, seam.ContextWindowMeasurement{}, scope, nil
+		return nil, seam.ContextWindowMeasurement{}, scope
 	}
 	pool, members, err := deps.RoutePools.Members(ctx, choice)
 	if err != nil {
@@ -45,7 +29,7 @@ func poolMemberWindow(ctx context.Context, deps Deps, reader seam.UsageContextRe
 		if errors.As(err, &refusal) {
 			scope.Reason = refusal.Message
 		}
-		return nil, seam.ContextWindowMeasurement{}, scope, nil
+		return nil, seam.ContextWindowMeasurement{}, scope
 	}
 	scope.PoolID, scope.PoolName, scope.Members = pool.ID, pool.Name, len(members)
 	var routes []seam.RouteModelIntent
@@ -64,12 +48,12 @@ func poolMemberWindow(ctx context.Context, deps Deps, reader seam.UsageContextRe
 		if len(causes) > 0 {
 			scope.Reason += " (" + strings.Join(causes, "; ") + ")"
 		}
-		return nil, seam.ContextWindowMeasurement{}, scope, nil
+		return nil, seam.ContextWindowMeasurement{}, scope
 	}
 	budgets, ok := deps.Authority.(seam.UsageContextPoolBudgetReader)
 	if !ok {
 		scope.Reason = "pool budget reader unavailable"
-		return nil, seam.ContextWindowMeasurement{}, scope, nil
+		return nil, seam.ContextWindowMeasurement{}, scope
 	}
 	read, err := budgets.ReadContextPoolBudgets(ctx, id, routes)
 	if err != nil || len(read.Snapshots) != len(routes) {
@@ -77,12 +61,12 @@ func poolMemberWindow(ctx context.Context, deps Deps, reader seam.UsageContextRe
 		if err != nil {
 			scope.Reason = message.ContextBudgetFailureReason(err)
 		}
-		return nil, seam.ContextWindowMeasurement{}, scope, nil
+		return nil, seam.ContextWindowMeasurement{}, scope
 	}
 	views, err := contextwindow.PoolWindowEvidence(ctx, reader, id)
 	if err != nil {
 		scope.Reason = "pool request window evidence unavailable"
-		return nil, seam.ContextWindowMeasurement{}, scope, nil
+		return nil, seam.ContextWindowMeasurement{}, scope
 	}
 	var best *seam.RouteModelIntent
 	var denominator seam.ContextWindowMeasurement
@@ -90,7 +74,7 @@ func poolMemberWindow(ctx context.Context, deps Deps, reader seam.UsageContextRe
 		candidate := contextwindow.PoolCandidate(id, eligible[i], read.Snapshots[i], views)
 		if candidate.UsableTokens == nil || *candidate.UsableTokens <= 0 || candidate.WindowTokens == nil || *candidate.WindowTokens <= 0 {
 			scope.Reason = "pool member usable budget unavailable: " + candidate.BudgetReason
-			return nil, seam.ContextWindowMeasurement{}, scope, nil
+			return nil, seam.ContextWindowMeasurement{}, scope
 		}
 		if best == nil || *candidate.UsableTokens < *denominator.UsableTokens {
 			route := eligible[i].Route
@@ -111,15 +95,7 @@ func poolMemberWindow(ctx context.Context, deps Deps, reader seam.UsageContextRe
 			"model_id", best.VendorModelID, "members", scope.Members, "admissible", scope.Admissible,
 			"window_tokens", scope.WindowTokens, "usable_tokens", scope.UsableTokens, "elapsed_ms", time.Since(started).Milliseconds())
 	}
-	validate := func(ctx context.Context) bool {
-		confirmedPool, confirmedMembers, err := deps.RoutePools.Members(ctx, choice)
-		if err != nil || !reflect.DeepEqual(pool, confirmedPool) || !reflect.DeepEqual(members, confirmedMembers) {
-			return false
-		}
-		confirmedViews, err := contextwindow.PoolWindowEvidence(ctx, reader, id)
-		return err == nil && reflect.DeepEqual(views, confirmedViews)
-	}
-	return best, denominator, scope, &poolBudgetCapture{reader: budgets, routes: routes, read: read, validateEvidence: validate}
+	return best, denominator, scope
 }
 
 // inputOnly is the reading when no window applies (no admissible pool member):

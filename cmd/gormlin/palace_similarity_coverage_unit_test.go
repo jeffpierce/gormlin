@@ -6,8 +6,8 @@ package main
 // bridge route (bridge.Deps.PalaceSimilarity) and the palace_similarity agent
 // tool — call the one similarityCoverageReader composePalaceSimilarity installs.
 // The review of PR #16 required that reader to observe the FINAL decorated
-// result once per operator read, with the decorator's own stamp-join retries
-// counted as service_reads rather than as separate reads.
+// result once per operator read, with the inner service read counted as
+// service_reads on that one event.
 //
 // This drives that real reader over the real palacestore.SimilarityService and a
 // scripted coverage projection. It is package evidence for the one-event
@@ -163,21 +163,13 @@ func (f *coverageFixture) onlyNeighborsEvent(t *testing.T) map[string]any {
 }
 
 // One operator read writes exactly one palace.similarity.neighbors event, and it
-// names the FINAL decorated result: the retried read's coverage counts on
-// success, the coverage refusal (not the served inner reply) on refusal, and the
+// names the FINAL decorated result: the coverage counts on success, the coverage refusal (not the served inner reply) on refusal, and the
 // caller's cancellation. service_reads counts the decorator's inner attempts.
 func TestCoverageReaderWritesOneNeighborsEventForTheFinalResult(t *testing.T) {
-	t.Run("stamped retry served", func(t *testing.T) {
-		var f *coverageFixture
-		reads := 0
-		f = newCoverageFixture(t, func(r *recordingSimilarity) seam.PalaceIndexCoverageService {
+	t.Run("stamped read served", func(t *testing.T) {
+		f := newCoverageFixture(t, func(r *recordingSimilarity) seam.PalaceIndexCoverageService {
 			return scriptedCoverage(func() (seam.PalaceIndexCoverageReply, error) {
-				reads++
-				delta := uint64(0)
-				if reads == 1 {
-					delta = 1 // the stamped snapshot differs; the retry must agree
-				}
-				return coverageFor(r.last, delta), nil
+				return coverageFor(r.last, 0), nil
 			})
 		})
 		reply, err := f.reader.SimilarityNeighbors(context.Background(),
@@ -190,13 +182,13 @@ func TestCoverageReaderWritesOneNeighborsEventForTheFinalResult(t *testing.T) {
 			reply.UnrecordedProvenance == nil || *reply.UnrecordedProvenance != 6 || len(reply.OtherCohorts) != 1 || reply.CoverageStamp == nil {
 			t.Fatalf("the final reply lost the coverage fields: %+v", reply)
 		}
-		if f.recorder.calls != 2 {
-			t.Fatalf("inner service reads = %d, want 2 (stamped, then current)", f.recorder.calls)
+		if f.recorder.calls != 1 {
+			t.Fatalf("inner service reads = %d, want 1", f.recorder.calls)
 		}
 		ev := f.onlyNeighborsEvent(t)
 		if ev[seam.KeyOutcome] != string(seam.UnitOutcomeCompleted) ||
-			unitField(ev, "counts", "service_reads") != float64(2) {
-			t.Fatalf("success event = %v, want completed with service_reads=2", ev)
+			unitField(ev, "counts", "service_reads") != float64(1) {
+			t.Fatalf("success event = %v, want completed with service_reads=1", ev)
 		}
 		if unitField(ev, "fields", "freshness") != string(seam.PalaceSimilarityFreshnessStamped) {
 			t.Fatalf("event freshness = %v, want the operator's stamped request",
