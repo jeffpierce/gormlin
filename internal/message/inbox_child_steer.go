@@ -32,6 +32,11 @@ func (a *Authority) steerPendingChildResults(conversation, operation seam.Opaque
 	if len(candidates) == 0 {
 		return
 	}
+	// Child results are woken work: while the goal that started this
+	// conversation holds it, they stay queued and untried for the goal to let go.
+	if a.goalHoldsRunningTurnWork(ctx, conversation, operation, "", "native_steer") {
+		return
+	}
 	waitTurnEnd := func(cause string, items []seam.InboxItem) {
 		a.log.Info("message: child results wait for turn end", "module", "message", "conversation_id", conversation,
 			"operation_id", operation, "boundary", "turn_end", "result_count", len(items), "cause", cause)

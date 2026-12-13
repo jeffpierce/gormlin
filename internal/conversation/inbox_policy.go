@@ -11,10 +11,10 @@ import (
 // pendingInbox lists the pending batch of one conversation. The goal source
 // policy runs outside the state lock because it may call back into the store.
 func (s *Store) pendingInbox(ctx context.Context, conversationID seam.OpaqueID, boundaryOnly bool) ([]seam.InboxItem, bool, error) {
-	return s.qualifyPendingInbox(ctx, conversationID, boundaryOnly, false)
+	return s.qualifyPendingInbox(ctx, conversationID, boundaryOnly, false, seam.InboxScopeAll)
 }
 
-func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.OpaqueID, boundaryOnly, toolRound bool) ([]seam.InboxItem, bool, error) {
+func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.OpaqueID, boundaryOnly, toolRound bool, scope seam.InboxScope) ([]seam.InboxItem, bool, error) {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
 	f := s.flight()
@@ -38,7 +38,7 @@ func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.Opa
 		f.mu.Unlock()
 		return nil, false, err
 	}
-	items := itemsOf(f.pendingOrdered(conversationID, boundaryOnly))
+	items := itemsOf(f.pendingInScope(conversationID, boundaryOnly, scope))
 	f.mu.Unlock()
 	if toolRound {
 		items = withoutNextTurnNotices(items)

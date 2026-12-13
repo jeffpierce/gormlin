@@ -26,6 +26,12 @@ func (f *flightMemory) prepareInboxItemsLocked(ctx context.Context, items []seam
 // working turn. No observed inventory or generation from a submitter
 // participates in this host-owned delivery.
 func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTarget, revision uint64) (batch seam.InboxBatch, err error) {
+	return s.PrepareInboxTurnScoped(ctx, target, revision, seam.InboxScopeAll)
+}
+
+// PrepareInboxTurnScoped is PrepareInboxTurn drawing the batch from only the
+// pending items scope takes; the rest stay pending and unclaimed.
+func (s *Store) PrepareInboxTurnScoped(ctx context.Context, target seam.LiveControlTarget, revision uint64, scope seam.InboxScope) (batch seam.InboxBatch, err error) {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
 	// A top-level prime takes only the operator's input and child results at a
@@ -48,7 +54,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 		if err = ctx.Err(); err != nil {
 			return batch, err
 		}
-		items, _, err = s.qualifyPendingInbox(ctx, target.Conversation.ConversationID, onlyOperator, true)
+		items, _, err = s.qualifyPendingInbox(ctx, target.Conversation.ConversationID, onlyOperator, true, scope)
 		if err != nil || len(items) == 0 {
 			return batch, err
 		}
@@ -61,7 +67,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 			f.mu.Unlock()
 			return batch, err
 		}
-		if sameJSON(withoutNextTurnNotices(itemsOf(f.pendingOrdered(target.Conversation.ConversationID, onlyOperator))), items) {
+		if sameJSON(withoutNextTurnNotices(itemsOf(f.pendingInScope(target.Conversation.ConversationID, onlyOperator, scope))), items) {
 			break
 		}
 		f.mu.Unlock()
@@ -93,7 +99,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 	for i := range items {
 		items[i] = f.inbox[items[i].ItemID].item
 	}
-	s.log.Info("conversation.inbox.prepared", "module", "conversation", "conversation_id", target.Conversation.ConversationID, "operation_id", target.OperationID, "boundary", "tool_round", "item_count", len(items), "sequence", turn.Sequence, "model_delivery", false)
+	s.log.Info("conversation.inbox.prepared", "module", "conversation", "conversation_id", target.Conversation.ConversationID, "operation_id", target.OperationID, "boundary", "tool_round", "item_count", len(items), "sequence", turn.Sequence, "inbox_scope", inboxScopeName(scope), "model_delivery", false)
 	return seam.InboxBatch{Items: items, Turn: &turn, Revision: turn.Sequence}, nil
 }
 
@@ -283,4 +289,12 @@ func (s *Store) persistInboxDelivery(ctx context.Context, item seam.InboxItem, d
 		return err
 	}
 	return s.supersedeJobWake(ctx, item)
+}
+
+// inboxScopeName names a delivery's scope in its log line.
+func inboxScopeName(scope seam.InboxScope) string {
+	if scope == seam.InboxScopeAll {
+		return "all"
+	}
+	return string(scope)
 }

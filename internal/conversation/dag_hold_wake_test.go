@@ -30,7 +30,7 @@ func TestDAGHoldWakeUsesMainAndSharedReplay(t *testing.T) {
 	}
 
 	restartInboxForReplayTest(t, s)
-	if items, _, err := s.qualifyPendingInbox(ctx, main.ConversationID, false, true); err != nil || len(items) != 0 {
+	if items, _, err := s.qualifyPendingInbox(ctx, main.ConversationID, false, true, seam.InboxScopeAll); err != nil || len(items) != 0 {
 		t.Fatalf("hold leaked into the active turn: %+v, %v", items, err)
 	}
 	item := requireSingleReplayItem(t, s, main.ConversationID, queue.ItemID)

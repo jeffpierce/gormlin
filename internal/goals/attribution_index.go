@@ -26,7 +26,8 @@ type attribution struct {
 	built   bool
 	attempt map[seam.OpaqueID]attemptOwner
 	origin  map[seam.OpaqueID]seam.OpaqueID
-	valid   map[revisionKey]struct{} // goal revisions already confirmed to exist
+	conv    map[seam.OpaqueID][]convOwner // child conversation -> the child records it was recorded on
+	valid   map[revisionKey]struct{}      // goal revisions already confirmed to exist
 	pending map[seam.OpaqueID][]membershipRecord
 	timers  map[seam.OpaqueID]*time.Timer
 }
@@ -54,6 +55,7 @@ func (s *Store) ensureAttributionIndex() error {
 	}
 	attempts := map[seam.OpaqueID]attemptOwner{}
 	origins := map[seam.OpaqueID]seam.OpaqueID{}
+	convs := map[seam.OpaqueID][]convOwner{}
 	for _, g := range goals {
 		for _, m := range g.body.Memberships {
 			if _, dup := attempts[m.AttemptID]; !dup {
@@ -64,15 +66,18 @@ func (s *Store) ensureAttributionIndex() error {
 			if _, dup := origins[c.WorkOriginID]; !dup {
 				origins[c.WorkOriginID] = g.id()
 			}
+			for _, conv := range c.ConversationIDs {
+				convs[conv] = addConvOwner(convs[conv], convOwner{goal: g.id(), origin: c.WorkOriginID})
+			}
 		}
 	}
 	s.attr.mu.Lock()
-	s.attr.attempt, s.attr.origin, s.attr.built = attempts, origins, true
+	s.attr.attempt, s.attr.origin, s.attr.conv, s.attr.built = attempts, origins, convs, true
 	if s.attr.valid == nil {
 		s.attr.valid = map[revisionKey]struct{}{}
 	}
 	s.attr.mu.Unlock()
-	s.logEvent("goal attribution index built", "goals", len(goals), "attempts", len(attempts), "origins", len(origins), "elapsed_ms", time.Since(started).Milliseconds())
+	s.logEvent("goal attribution index built", "goals", len(goals), "attempts", len(attempts), "origins", len(origins), "child_conversations", len(convs), "elapsed_ms", time.Since(started).Milliseconds())
 	return nil
 }
 

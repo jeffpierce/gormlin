@@ -180,7 +180,8 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	req.WorkingTurns = canonicalWorking
 	canonicalRequest.Binding, canonicalRequest.RouteModel, canonicalRequest.Credential = req.Binding, req.RouteModel, req.Credential
 	job.currentUsageAttemptID = id
-	a.attributeGoalUsage(ctx, job, id) // goal_usage.go: a failed write is logged, never refuses
+	// goal_usage.go: a request whose goal accounting cannot be written goes unsent.
+	goalErr := a.attributeGoalUsage(ctx, job, id)
 	// The Palace writer stamp's model and route are the SAME binding the usage
 	// attribution just admitted (no second lookup).
 	job.currentAttemptModel, job.currentAttemptRoute = attemptModelRoute(attribution.SelectedBinding)
@@ -225,10 +226,15 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	var hooks *seam.ProviderLiveControlHooks
 	finishLive := func(seam.DispatchOutcome) {}
 	var liveErr error
-	if !preparingContext {
+	if !preparingContext && goalErr == nil {
 		hooks, finishLive, liveErr = a.beginLiveInvocation(job, attribution, canonicalRequest)
 	}
-	if liveErr != nil {
+	if goalErr != nil {
+		started := false
+		typed := goalAccountingFailure(job, goalErr)
+		result.Started, result.Failure = &started, &typed
+		err = goalErr
+	} else if liveErr != nil {
 		started := false
 		result.Started = &started
 		err = liveErr

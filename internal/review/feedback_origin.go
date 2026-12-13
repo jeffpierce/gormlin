@@ -215,7 +215,7 @@ func qualifyFeedbackAcceptance(ctx context.Context, store *Store, id seam.DAGWor
 		return target, "", err
 	}
 	if delivery.Item.ItemID != resource.Delivery.WorkOriginID || delivery.Item.ConversationID != target.Child.ConversationID ||
-		delivery.Item.Origin != "operator" || delivery.Item.SourceRef != "review feedback" ||
+		delivery.Item.Origin != "operator" || delivery.Item.SourceRef != seam.InboxSourceReviewFeedback ||
 		delivery.Item.OperationID != id.OperationID || delivery.Accepted == nil {
 		return fail()
 	}

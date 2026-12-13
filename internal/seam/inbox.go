@@ -72,6 +72,49 @@ const (
 	InboxOriginDAGHold  InboxOrigin = "dag_hold"
 )
 
+// InboxSourceReviewFeedback is the source of review feedback the host queues
+// for the work that proposed a change. It keeps the operator origin (the
+// review replay contract reads it), but it is woken work, not the person
+// typing into that conversation.
+const InboxSourceReviewFeedback = "review feedback"
+
+// IsDirectOperatorInput reports whether the person typed this item into the
+// conversation themselves. The operator origin alone does not say so: review
+// feedback is queued by the host with that origin.
+func (item InboxItem) IsDirectOperatorInput() bool {
+	return item.Origin == InboxOriginOperator && item.SourceRef != InboxSourceReviewFeedback
+}
+
+// InboxScope says which pending items one delivery takes from a conversation.
+type InboxScope string
+
+const (
+	// InboxScopeAll takes every pending item, as a delivery always has.
+	InboxScopeAll InboxScope = ""
+	// InboxScopeDirectOperator takes only what the person typed there: the
+	// conversation's woken work waits (a goal holds it).
+	InboxScopeDirectOperator InboxScope = "direct_operator"
+)
+
+// Takes reports whether a delivery in this scope takes the item.
+func (s InboxScope) Takes(item InboxItem) bool {
+	return s != InboxScopeDirectOperator || item.IsDirectOperatorInput()
+}
+
+// InScope keeps the items a delivery in this scope takes, in order.
+func (s InboxScope) InScope(items []InboxItem) []InboxItem {
+	if s == InboxScopeAll {
+		return items
+	}
+	out := make([]InboxItem, 0, len(items))
+	for _, item := range items {
+		if s.Takes(item) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 // InboxState is where an inbox item is in its delivery.
 type InboxState string
 
@@ -191,6 +234,12 @@ type InboxStore interface {
 	FinishInbox(context.Context, []OpaqueID, OpaqueID, InboxState, string) error
 	BindInboxAttempt(context.Context, []OpaqueID, OpaqueID, OpaqueID) error
 	RecoverInbox(context.Context, OpaqueID, []OpaqueID) error
+}
+
+// InboxScopedTurnStore prepares a tool round's inbox batch from only the
+// items a scope takes; PrepareInboxTurn is the same with InboxScopeAll.
+type InboxScopedTurnStore interface {
+	PrepareInboxTurnScoped(context.Context, LiveControlTarget, uint64, InboxScope) (InboxBatch, error)
 }
 
 // InboxInterruptStore durably binds a Send-now interrupt to the exact batch

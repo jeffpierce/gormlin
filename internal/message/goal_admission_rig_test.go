@@ -37,6 +37,7 @@ type goalAdmissionRig struct {
 	adapter  *fakeAdapter
 	terminal chan seam.OpaqueID
 	goal     seam.GoalReceipt
+	cfg      Config
 	endpoint seam.AttachmentCoordinate
 	heads    map[seam.OpaqueID]seam.OpaqueID
 	// next is the usage the stub provider reports for its next request.
@@ -83,12 +84,13 @@ func newGoalAdmissionRig(t *testing.T, budgets []seam.GoalBudget) *goalAdmission
 		t.Fatal(err)
 	}
 	metadata := seam.UsageBindingMetadata{VendorID: "anthropic", BillingLaneID: "payer", IntendedClass: providerconfig.BillingMeteredAPI}
-	r.a = New(Config{Runtime: providers, Store: r.store, Journal: &boundedFrameJournal{}, UsageStore: r.usage, Classifier: fakeClassifier{}, ConfigRevision: seam.ConfigRevisionInt(1),
+	r.cfg = Config{Runtime: providers, Store: r.store, Journal: &boundedFrameJournal{}, UsageStore: r.usage, Classifier: fakeClassifier{}, ConfigRevision: seam.ConfigRevisionInt(1),
 		ReadRouteModelChoice: func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError) {
 			return r.choice, metadata, nil
 		},
 		GoalExecutions: r.goals, GoalContinuations: r.goals, GoalUsage: r.goals, DAGGoalSources: r.jobs,
-		OnTerminal: func(op seam.OpaqueID) { r.terminal <- op }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		OnTerminal: func(op seam.OpaqueID) { r.terminal <- op }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	r.a = New(r.cfg)
 	t.Cleanup(r.a.Close)
 	r.endpoint.Endpoint = seam.SurfaceEndpoint{EndpointID: "endpoint", PrincipalID: "p1"}
 	r.endpoint.AttachmentID, r.endpoint.AttachmentRevision = "attachment", 1
@@ -100,6 +102,34 @@ func newGoalAdmissionRig(t *testing.T, budgets []seam.GoalBudget) *goalAdmission
 	}
 	r.goal = r.createGoal("goal-conversation", "lead", budgets)
 	return r
+}
+
+// restart closes the message authority, as the process exiting does, and
+// opens a new one over the same stores. What the old one held only in memory
+// is gone.
+func (r *goalAdmissionRig) restart() {
+	r.t.Helper()
+	r.a.Close()
+	r.a = New(r.cfg)
+	r.t.Cleanup(r.a.Close)
+}
+
+// countSends counts the requests the stub provider is handed from now on.
+func (r *goalAdmissionRig) countSends() func() int {
+	var mu sync.Mutex
+	n := 0
+	inner := r.adapter.behavior
+	r.adapter.behavior = func(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
+		mu.Lock()
+		n++
+		mu.Unlock()
+		return inner(ctx, req, sink)
+	}
+	return func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return n
+	}
 }
 
 // createGoal sets a goal for an agent's conversation, as the person does.
@@ -343,10 +373,20 @@ func (s *goalAdmissionStore) RecoverInbox(context.Context, seam.OpaqueID, []seam
 	return nil
 }
 
-func (s *goalAdmissionStore) RecordConversationNotice(_ context.Context, coord seam.AttachmentCoordinate, notice seam.ConversationNotice, _ seam.OpaqueID) (seam.ConversationNotice, error) {
+// RecordConversationNotice keeps each notice with its event, and records one
+// event once, as the conversation store does.
+func (s *goalAdmissionStore) RecordConversationNotice(_ context.Context, coord seam.AttachmentCoordinate, notice seam.ConversationNotice, eventID seam.OpaqueID) (seam.ConversationNotice, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, n := range s.notices {
+		for _, o := range n.Occurrences {
+			if n.ConversationID == coord.ConversationID && o.EventID == eventID {
+				return n, nil
+			}
+		}
+	}
 	notice.NoticeID, notice.ConversationID = seam.NewOpaqueID(), coord.ConversationID
+	notice.Occurrences = []seam.ConversationNoticeOccurrence{{EventID: eventID, ObservedAt: time.Now().UTC()}}
 	s.notices = append(s.notices, notice)
 	return notice, nil
 }

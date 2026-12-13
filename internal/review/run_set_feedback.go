@@ -77,7 +77,7 @@ func (a *FeedbackAuthority) requestRunChanges(ctx context.Context, endpoint seam
 		return seam.ReviewActionReceipt{}, err
 	}
 	wake, err := a.conversations.AdmitInboxWake(ctx, producer, seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1,
-		InboxOrigin: "operator", InboxSourceRef: "review feedback", Source: destination, Destination: destination,
+		InboxOrigin: "operator", InboxSourceRef: seam.InboxSourceReviewFeedback, Source: destination, Destination: destination,
 		Binding: source.Binding, RouteModel: source.RouteModel, ExpectedConfigRevision: configRevision, Input: runFeedbackContent(resource)})
 	if err != nil {
 		undo()

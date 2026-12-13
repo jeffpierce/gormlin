@@ -91,6 +91,11 @@ func (f *flightMemory) nextInboxSequence() int64 {
 // tool boundary of its running turn: the operator's input and unedited child
 // results (gormlin_bugs:114). f.mu must be held.
 func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID, boundaryOnly bool) []*inboxRecord {
+	return f.pendingInScope(conversation, boundaryOnly, seam.InboxScopeAll)
+}
+
+// pendingInScope is pendingOrdered narrowed to the items a delivery in scope takes.
+func (f *flightMemory) pendingInScope(conversation seam.OpaqueID, boundaryOnly bool, scope seam.InboxScope) []*inboxRecord {
 	var out []*inboxRecord
 	for _, r := range f.inbox {
 		// An item a delivery has claimed is that delivery's, not waiting input.
@@ -98,6 +103,9 @@ func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID, boundaryOnly b
 			continue
 		}
 		if boundaryOnly && r.item.Origin != "operator" && !boundaryChildResult(r.item) {
+			continue
+		}
+		if !scope.Takes(r.item) {
 			continue
 		}
 		out = append(out, r)

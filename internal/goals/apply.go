@@ -157,6 +157,9 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		s.recordSavedMove(ctx, receipt, movedFrom, g.body.Original)
 	} else if before != receipt.State {
 		s.logCommandStateChange(receipt, before, g.body.Blocker)
+		if seam.GoalEnded(receipt.State) {
+			s.recheckEndedGoalChildWork(g.id(), receipt)
+		}
 	} else {
 		s.logApply(receipt, "applied", nil)
 	}

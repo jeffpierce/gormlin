@@ -40,6 +40,15 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 		}
 	}
 	defer cancel()
+	// The goal may pause or stop after the inbox batch was claimed. Return
+	// that batch to the queue before any provider request can start.
+	if len(wokenInboxItems(cmd.InboxBatch)) > 0 && a.goalHoldsRunningTurnWork(dispatchCtx, op.conversationID, op.operationID, op.traceID, "dispatch") {
+		stamp(&timing)
+		hold := seam.GoalNotActiveHold("", "")
+		hold.Message = "Automatic work stays in the inbox while the goal holds it or its state cannot be checked."
+		a.recordNonCompleted(job, nil, nil, seam.DispatchOutcome{}, hold, timing, nil, "", log)
+		return
+	}
 	if failure := a.checkWorkOperatorGrant(dispatchCtx, job); failure != nil {
 		stamp(&timing)
 		a.recordNonCompleted(job, nil, nil, seam.DispatchOutcome{}, *failure, timing, nil, "", log)

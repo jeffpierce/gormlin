@@ -21,8 +21,9 @@ import (
 //
 // A hard kill loses at most the last attributionFlushEvery of rows. Nothing budget-critical depends on them:
 // budget checks read through the overlay in this process, a boundary decision saves the goal and so writes the
-// staged rows with it, and attempts are still recorded by the usage store, from which accounting recovery
-// (accounting_recovery.go, attribution_recovery_*.go) reattributes on the next boot.
+// staged rows with it, and first child invocations can be reattributed from
+// the usage store on the next boot. Later child turns bypass staging because
+// that recovery only has evidence for the first invocation.
 //
 // The same index answers "which goal owns this attempt / child origin" without decoding every goal. It is
 // built once, lazily, from the goals the store holds; after that it follows the writes made here. Lock order:

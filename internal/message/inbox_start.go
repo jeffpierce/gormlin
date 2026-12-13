@@ -43,6 +43,12 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 			a.settleChildResults(ctx, store, coord.ConversationID, len(items))
 			continue
 		}
+		// A goal that holds this conversation's woken work leaves it queued;
+		// only what the person typed here starts (inbox_goal_hold.go).
+		items, scope := a.goalChildInboxScope(ctx, coord, items)
+		if len(items) == 0 {
+			return
+		}
 		ids := inboxIDs(items)
 		if items[0].Send == nil {
 			failure := seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "The saved input has no dispatch context.", UnderlyingCause: seam.UnderlyingCause{Source: "message.inbox", Type: "inbox_send_context_missing"}}
@@ -54,6 +60,7 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 		cmd.CommandID, cmd.MessageID = seam.NewOpaqueID(), seam.NewOpaqueID()
 		cmd.InboxItems = ids
 		cmd.InboxBatch = items
+		cmd.InboxScope = scope
 		cmd.Input = seam.InboxContent(items)
 		cmd.Origin = &seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: coord}
 		cmd.Origin.Transport = inboxTransport(items)
