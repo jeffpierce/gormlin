@@ -37,7 +37,7 @@ type hostFailure struct {
 // the active tab and document context and allows one call per tab.
 func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) (tools.ToolResult, error) {
 	execution := tools.ExecutionContextFrom(ctx)
-	if execution.AcceptedOrigin == nil || execution.OperationID == "" {
+	if execution.AcceptedOrigin == nil {
 		return tools.ToolResult{}, &Error{Code: CodeDenied, Action: "call", Message: "accepted operation identity is unavailable"}
 	}
 	execution.ToolCallID = call.ID

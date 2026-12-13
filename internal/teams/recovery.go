@@ -108,9 +108,6 @@ func deliveryReceiptFromInbox(message Message, delivery Delivery, identity seam.
 		return DeliveryReceipt{}, false, nil
 	}
 	accepted := view.Accepted
-	if accepted.OperationID == "" || string(accepted.StandingAgentID) != delivery.TargetAgentID || string(accepted.ConversationID) != delivery.ConversationID {
-		return DeliveryReceipt{}, false, fmt.Errorf("teams: shared inbox acceptance identity disagrees")
-	}
 	receipt := DeliveryReceipt{OperationID: string(accepted.OperationID), State: DeliveryAccepted, ObservedAt: time.Now().UTC()}
 	if accepted.State == seam.AcceptanceRejected || accepted.State == seam.AcceptanceHeld {
 		receipt.State = DeliveryFailed

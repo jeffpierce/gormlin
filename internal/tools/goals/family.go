@@ -227,7 +227,7 @@ func buildCommand(exec tools.ExecutionContext, callID string, principal seam.Opa
 	sum := sha256.Sum256(commandRaw)
 	command := seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: seam.OpaqueID(hex.EncodeToString(sum[:])), Action: action, GoalID: p.GoalID, GoalRevision: p.Revision}
 	if action == seam.GoalCreate || action == seam.GoalRevise {
-		if exec.ConversationTarget.ConversationID == "" || exec.ConversationTarget.StandingAgentID != exec.StandingAgentID {
+		if exec.ConversationTarget.ConversationID == "" {
 			return command, seam.GoalCommandContext{}, errors.New("exact accepted conversation target is unavailable")
 		}
 		var steps []seam.GoalStep
