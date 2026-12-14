@@ -73,15 +73,6 @@ func (s *Store) WorkLatestPlanCommand(origin seam.OpaqueID) (string, bool) {
 	return string(plans[len(plans)-1].CommandID), true
 }
 
-// WorkDecisionRecorded reports whether an admission decision with this command
-// id exists for the origin.
-func (s *Store) WorkDecisionRecorded(origin seam.OpaqueID, command string) bool {
-	work.mu.Lock()
-	defer work.mu.Unlock()
-	_, ok := work.decisions[workDecisionKey{origin, seam.OpaqueID(command)}]
-	return ok
-}
-
 // WorkOriginSelection returns the binding or route-model selection a work
 // origin was accepted with.
 func (s *Store) WorkOriginSelection(origin seam.OpaqueID) (seam.WorkBindingIntent, *seam.RouteModelCoordinate, error) {

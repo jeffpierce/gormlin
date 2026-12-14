@@ -152,14 +152,9 @@ func (a *preparedAdmissionAction) finish() {
 	}
 }
 
-// checkPreparedAdmissionRun keeps recovery from inferring a task's outcome
-// while its first start is still in flight. A held record whose durable
-// attempt no longer names that exact admission is spent: the run file already
-// settled it, so the record is disposed here (once) and recovery proceeds to
-// the run's finished children. Keeping it made every pass refuse the whole run
-// as admission_effect_unconfirmed, so saved child results never reached the
-// run. An attempt that still names the admission is left pending: its child
-// may exist, so no replacement is started for it.
+// Only a settled attempt releases its held Jobs use. An unfinished start or
+// a worktree created before the attempt still owns its slot, so no second
+// child or worktree can be started while siblings are reconciled.
 func (s *Store) checkPreparedAdmissionRun(ctx context.Context, run *runDoc) error {
 	jobs, err := s.jobs()
 	if err != nil {
@@ -170,38 +165,32 @@ func (s *Store) checkPreparedAdmissionRun(ctx context.Context, run *runDoc) erro
 		return err
 	}
 	var spent []*preparedAdmissionAction
-	var causes []string
+	var busy bool
 	preparedAdmissions.Lock()
 	for key, action := range preparedAdmissions.items {
 		if key.root != root || key.run != string(run.RunID) {
 			continue
 		}
 		if !action.held {
-			preparedAdmissions.Unlock()
-			return admissionGuardOnce(s.admissionLogger(ctx), run.RunID, seam.OpaqueID(key.task), "admission_busy", "The first start of this task is still in progress.", "attempt_id", action.attempt)
+			busy = true
+			continue
 		}
 		task, attempt := run.attempt(seam.OpaqueID(action.attempt))
-		cause := "attempt_replaced"
-		if task != nil && attempt != nil && string(task.ID) == key.task {
-			switch {
-			case attempt.AdmissionPending == nil:
-				cause = "attempt_settled"
-			case string(attempt.AdmissionPending.CommandID) != action.command:
-				cause = "command_replaced"
-			default:
-				continue // the durable attempt still names this admission: hold only its task
-			}
+		if attempt == nil || task == nil || string(task.ID) != key.task || attempt.AdmissionPending != nil {
+			continue
 		}
 		delete(preparedAdmissions.items, key)
 		preparedAdmissions.gitBytes -= action.gitBytes
 		spent = append(spent, action)
-		causes = append(causes, cause)
 	}
 	preparedAdmissions.Unlock()
-	for i, action := range spent {
+	for _, action := range spent {
 		action.use.finish()
 		s.admissionLogger(ctx).Info("DAG admission record released", "module", "dag", "run_id", action.key.run, "task_id", action.key.task,
-			"attempt_id", action.attempt, "command_id", action.command, "cause", causes[i], "effect", "the durable run already settled this admission, so recovery continues without a second start")
+			"attempt_id", action.attempt, "command_id", action.command, "cause", "attempt_settled")
+	}
+	if busy {
+		return admissionBusy("A task in this run is still starting.")
 	}
 	return nil
 }

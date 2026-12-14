@@ -13,10 +13,7 @@ import (
 // Run it before cancellation so a crash between attempt and origin writes
 // cannot strand Stop behind a missing child assignment.
 //
-// It is one unit (dag.admission.recover) for callers that run it on its own,
-// as the DAG controller does before Reconcile: what it saved or why it failed
-// is on that event, since the Reconcile that follows (or never runs, after a
-// failure) cannot see it. Reconcile's own recovery stage counts on its pass.
+// A standalone recovery reports its writes on dag.admission.recover.
 func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) (err error) {
 	ctx, unit := startDAGUnit(ctx, s.log, unitAdmissionRecover)
 	unit.Set("run_id", string(runID))
@@ -93,7 +90,7 @@ func (s *Store) recoverAdmissionsCounted(ctx context.Context, runID seam.OpaqueI
 			if attempt.QueuedRetryCommandID != "" && attempt.Admission == nil {
 				continue // Exact queued recovery recorded its outcome above.
 			}
-			pending = pending || attempt.AdmissionPending != nil
+			pending = pending || (attempt.AdmissionPending != nil && attempt.Admission != nil)
 		}
 	}
 	if !pending {
@@ -108,24 +105,22 @@ func (s *Store) recoverAdmissionsCounted(ctx context.Context, runID seam.OpaqueI
 			if a.AdmissionPending == nil || a.Admission == nil {
 				continue // none pending, or an unknown effect: only that task stays held
 			}
-			settled := false
-			if a.Admission != nil {
-				wrote, err := s.conversations.RestoreRetainedChildOrigin(ctx, producer, *a.AdmissionPending, *a.Admission)
-				rec.assignment(wrote)
-				if err != nil {
-					return rec, err
-				}
-				observation, err := s.effectiveAttempt(ctx, producer, run, t.ID, a.ID)
-				if err != nil {
-					return rec, err
-				}
-				settled = observation.ResultID != "" && terminalAttempt(string(observation.Outcome))
+			assignment, err := s.conversations.RestoreRetainedChildOrigin(ctx, producer, *a.AdmissionPending, *a.Admission)
+			rec.assignment(assignment)
+			if err != nil {
+				return rec, err
 			}
-			wrote := false
+			observation, err := s.effectiveAttempt(ctx, producer, run, t.ID, a.ID)
+			if err != nil {
+				return rec, err
+			}
+			settled := observation.ResultID != "" && terminalAttempt(string(observation.Outcome))
+			var wrote, releaseHeld bool
 			if err := s.admissionMutate(ctx, runID, func(r *runDoc) error {
 				wrote = false
 				task, attempt := r.attempt(a.ID)
 				if attempt == nil || attempt.AdmissionPending == nil {
+					releaseHeld = attempt != nil
 					return errNoChange
 				}
 				if attempt.WorkOriginID != a.WorkOriginID || !reflect.DeepEqual(attempt.Admission, a.Admission) || !reflect.DeepEqual(attempt.AdmissionPending, a.AdmissionPending) {
@@ -147,17 +142,13 @@ func (s *Store) recoverAdmissionsCounted(ctx context.Context, runID seam.OpaqueI
 			}); err != nil {
 				return rec, err
 			}
+			if wrote || releaseHeld {
+				s.releasePreparedAdmission(ctx, runID, t.ID, a.ID, a.AdmissionPending.CommandID)
+			}
 			if wrote {
 				rec.runs++
+				noteAdmissionRecovered(s.admissionLogger(ctx), run, a)
 			}
-			// The attempt's admission is settled on the run, so its held
-			// process-local record is spent whether this pass wrote the
-			// settlement or another writer already did. Kept, it no longer matched
-			// the attempt (AdmissionPending is cleared), and every later recovery
-			// refused the whole run as admission_effect_unconfirmed: run 1947018d
-			// stayed "running" after stop_run (gormlin_bugs:547).
-			s.releasePreparedAdmission(ctx, runID, t.ID, a.ID, a.AdmissionPending.CommandID)
-			noteAdmissionRecovered(s.admissionLogger(ctx), run, a)
 		}
 	}
 	return rec, nil

@@ -2,7 +2,6 @@ package dag
 
 import (
 	"log/slog"
-	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -26,20 +25,4 @@ func admissionGuardError(typ, msg string) error {
 	return seam.TypedError{Code: seam.CodeDAGHeld, Phase: seam.PhaseValidation, Retryability: seam.RetryNever,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationTransient,
 		Message: msg, UnderlyingCause: seam.UnderlyingCause{Source: "internal/dag", Type: typ}}
-}
-
-// guardLogged remembers which run/task/cause the recovery pass already logged,
-// so a guard that holds across many passes is reported when it starts, not on
-// every pass over the run.
-var guardLogged sync.Map
-
-type guardKey struct{ run, task, cause string }
-
-// admissionGuardOnce is admissionGuard for a check repeated on every recovery
-// pass: the first sighting of a cause is logged, repeats only return the error.
-func admissionGuardOnce(log *slog.Logger, run, task seam.OpaqueID, typ, msg string, attrs ...any) error {
-	if _, seen := guardLogged.LoadOrStore(guardKey{string(run), string(task), typ}, struct{}{}); seen {
-		return admissionGuardError(typ, msg)
-	}
-	return admissionGuard(log, typ, msg, append([]any{"run_id", run, "task_id", task}, attrs...)...)
 }

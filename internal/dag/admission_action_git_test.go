@@ -64,8 +64,12 @@ func TestAdmissionRetainsOriginalFailedGitAttempt(t *testing.T) {
 	if !errors.As(err, &refusal) || refusal.UnderlyingCause.Type != "admission_busy" {
 		t.Fatalf("same-task retry was not refused before provisioning: %v", err)
 	}
-	if err = s.RecoverAdmissions(ctx, run.RunID); !errors.As(err, &refusal) || refusal.UnderlyingCause.Type != "admission_effect_unconfirmed" {
-		t.Fatalf("no-pending recovery did not hold the original Git effect: %v", err)
+	if err = s.RecoverAdmissions(ctx, run.RunID); err != nil {
+		t.Fatalf("a held workspace blocked recovery of the run: %v", err)
+	}
+	_, err = s.beginPreparedAdmission(ctx, "run", "task", "new", "new-command")
+	if !taskAdmissionBusy(err) {
+		t.Fatalf("recovery allowed a second workspace for the same task: %v", err)
 	}
 	drain := s.BeginAdmissionDrain()
 	select {
