@@ -135,6 +135,7 @@ export interface JobResolveResourcesCommand {
 export type JobResultDeliveryState = 'pending' | 'held' | 'wake_enrolled' | 'delivered' | 'dismissed';
 
 export interface JobResultOutboxRecord {
+  readonly inbox_item_id?: string;
   readonly result_id: string;
   readonly revision: number;
   readonly result: JobTerminalResult;
