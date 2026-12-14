@@ -30,7 +30,7 @@ func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueI
 	if limit < 1 {
 		return out, fmt.Errorf("work result: page limit must be at least 1")
 	}
-	owned, err := loadOriginForIdentity(ctx, producer, origin)
+	owned, err := loadWorkOrigin(origin)
 	if err != nil {
 		return out, err
 	}

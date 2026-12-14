@@ -58,7 +58,7 @@ func (s *Store) ReadWorkAdmissionDecision(ctx context.Context, producer *WorkPro
 	if !boundedIdentity(string(origin), 512) || !boundedIdentity(string(command), 512) {
 		return seam.WorkAdmissionDecision{}, admissionProtocol("decision_identity", "The decision coordinates are invalid.")
 	}
-	if _, err := loadOriginForIdentity(ctx, producer.identity, origin); err != nil {
+	if _, err := loadWorkOrigin(origin); err != nil {
 		return seam.WorkAdmissionDecision{}, err
 	}
 	stored, err := readWorkDecision(ctx, origin, command)

@@ -25,14 +25,14 @@ func (w *WorkDispatch) CompleteRetainedWorkDispatch(operation seam.OpaqueID) err
 		b.mu.Lock()
 		pending := b.pending
 		if pending == nil {
-			ok := b.lastAcknowledged == operation && b.lastCommand == w.command.CommandID && b.lastProducer == w.producer.identity
+			ok := b.lastAcknowledged == operation && b.lastCommand == w.command.CommandID
 			b.mu.Unlock()
 			if ok {
 				return nil
 			}
 			return admissionConflict("work_handoff_identity", "The original work handoff is not retained.")
 		}
-		if pending.operation != operation || pending.producer != w.producer.identity || pending.entry.CommandJSON != string(encoded) {
+		if pending.operation != operation || pending.entry.CommandJSON != string(encoded) {
 			b.mu.Unlock()
 			return admissionConflict("work_handoff_identity", "The work handoff belongs to another operation or request.")
 		}

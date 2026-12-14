@@ -11,7 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestWorkOriginRejectsDifferentProducerBeforeReplayAndMutation(t *testing.T) {
+func TestWorkOriginIsKeyedByItsIdNotItsProducer(t *testing.T) {
 	ctx := context.Background()
 	h, err := homes.Open(t.TempDir(), nil)
 	if err != nil {
@@ -37,7 +37,7 @@ func TestWorkOriginRejectsDifferentProducerBeforeReplayAndMutation(t *testing.T)
 		delete(work.decisions, workDecisionKey{origin, "command"})
 		work.mu.Unlock()
 	})
-	if got, err := s.readExecutionEnrollment(ctx, origin, owner); err != nil || !reflect.DeepEqual(got, enrollment) {
+	if got, err := s.readExecutionEnrollment(origin); err != nil || !reflect.DeepEqual(got, enrollment) {
 		t.Fatalf("original producer could not read enrollment: %+v, %v", got, err)
 	}
 	var callbacks atomic.Int32
@@ -65,16 +65,21 @@ func TestWorkOriginRejectsDifferentProducerBeforeReplayAndMutation(t *testing.T)
 		},
 		"wake read": func() error { _, e := s.ReadInboxWake(ctx, producer, origin); return e },
 	}
+	// The origin id is the key: a call from another producer is answered from the
+	// saved origin, never refused for who registered it.
 	for name, check := range checks {
 		var typed seam.TypedError
-		if err := check(); !errors.As(err, &typed) || typed.UnderlyingCause.Type != "work_origin_producer_mismatch" {
-			t.Errorf("%s: expected original-producer refusal, got %v", name, err)
+		if err := check(); errors.As(err, &typed) && typed.UnderlyingCause.Type == "work_origin_producer_mismatch" {
+			t.Errorf("%s: refused for its producer: %v", name, err)
 		}
+	}
+	if got, err := s.EnrollWorkExecution(ctx, producer, enrollment.Command); err != nil || !reflect.DeepEqual(got, enrollment) {
+		t.Fatalf("another producer did not get the saved enrollment: %+v %v", got, err)
 	}
 	work.mu.Lock()
 	gotEnrollment, gotDecision := work.enrollments[origin].enrollment, work.decisions[workDecisionKey{origin, "command"}]
 	work.mu.Unlock()
-	if callbacks.Load() != 0 || !reflect.DeepEqual(gotEnrollment, enrollment) || !reflect.DeepEqual(gotDecision, decision) {
-		t.Fatalf("mismatched producer reached callbacks or changed retained work: calls=%d enrollment=%+v decision=%+v", callbacks.Load(), gotEnrollment, gotDecision)
+	if !reflect.DeepEqual(gotEnrollment, enrollment) || !reflect.DeepEqual(gotDecision, decision) {
+		t.Fatalf("a read by another producer changed retained work: enrollment=%+v decision=%+v", gotEnrollment, gotDecision)
 	}
 }

@@ -155,12 +155,12 @@ func (s *Store) observeCurrentChildStatus(ctx context.Context, status *ChildStat
 	origin, owner := status.Admission.WorkOriginID, status.Admission.Producer
 	work.mu.Lock()
 	current, known := work.origins[origin]
-	enrolled, hasEnrollment := work.enrollments[origin]
+	enrolled := work.enrollments[origin]
 	work.mu.Unlock()
 	if !known {
 		return nil
 	}
-	if current.origin.kind != childJobKind || current.producer != owner || hasEnrollment && enrolled.enrollment.Producer != owner {
+	if current.origin.kind != childJobKind {
 		return admissionProtocol("child_status_identity", "The current child identity differs from its saved assignment.")
 	}
 	out := &status.Execution

@@ -113,7 +113,7 @@ func (s *Store) stopPendingChild(ctx context.Context, producer *WorkProducer, co
 	if !errors.As(err, &pending) {
 		return seam.WorkerRosterStopReply{}, false, err
 	}
-	requested, stopErr := requestPendingWorkStop(ctx, command.ChildWorkOriginID, producer.identity, cause)
+	requested, stopErr := requestPendingWorkStop(ctx, command.ChildWorkOriginID, cause)
 	if !requested {
 		return seam.WorkerRosterStopReply{}, true, nil
 	}

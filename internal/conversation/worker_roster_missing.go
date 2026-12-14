@@ -36,7 +36,7 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission
 	if err != nil {
 		return nil, err
 	}
-	enrollment, err := s.readExecutionEnrollment(ctx, admission.WorkOriginID, admission.Producer)
+	enrollment, err := s.readExecutionEnrollment(admission.WorkOriginID)
 	if isExecutionEnrollmentMissing(err) {
 		return operatorStop, nil
 	}

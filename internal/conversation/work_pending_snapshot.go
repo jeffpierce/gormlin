@@ -18,7 +18,7 @@ func (s *Store) ReadPendingWorkAdmission(ctx context.Context, producer *WorkProd
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	if _, err := loadOriginForIdentity(ctx, producer.identity, origin); err != nil {
+	if _, err := loadWorkOrigin(origin); err != nil {
 		return out, err
 	}
 	b := workAdmissionBoundaryFor(origin)
@@ -26,10 +26,6 @@ func (s *Store) ReadPendingWorkAdmission(ctx context.Context, producer *WorkProd
 	if b.pending == nil {
 		b.mu.Unlock()
 		return out, conversationMissing("work_admission_missing")
-	}
-	if b.pending.producer != producer.identity {
-		b.mu.Unlock()
-		return out, admissionProtocol("work_origin_producer_mismatch", "The work origin belongs to a different producer.")
 	}
 	raw := b.pending.entry.CommandJSON
 	b.mu.Unlock()
@@ -93,7 +89,7 @@ func (w *WorkDispatch) pendingWorkRequestError() error {
 	if b.pending == nil {
 		return nil
 	}
-	if b.pending.producer != w.producer.identity || b.pending.entry.CommandJSON != string(requested) {
+	if b.pending.entry.CommandJSON != string(requested) {
 		return admissionConflict("work_replay_changed", "The work origin has a different unsettled request.")
 	}
 	cause := b.pending.stopErr

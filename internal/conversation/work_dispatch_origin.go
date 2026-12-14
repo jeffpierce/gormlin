@@ -46,19 +46,18 @@ func (w *WorkDispatch) WorkTraceParent(ctx context.Context) (traceID seam.Opaque
 }
 
 func (w *WorkDispatch) loadOrigin(ctx context.Context) (out dispatchOrigin, err error) {
-	return loadOriginForIdentity(ctx, w.producer.identity, w.command.WorkOriginID)
+	return loadWorkOrigin(w.command.WorkOriginID)
 }
 
-func loadOriginForIdentity(_ context.Context, identity seam.WorkProducerIdentity, originID seam.OpaqueID) (out dispatchOrigin, err error) {
+// loadWorkOrigin reads the work origin registered under originID. The origin id
+// is the key: which producer registered it is not asked.
+func loadWorkOrigin(originID seam.OpaqueID) (out dispatchOrigin, err error) {
 	work.mu.Lock()
 	entry, ok := work.origins[originID]
 	work.mu.Unlock()
 	if !ok {
 		slog.Debug("work origin not found", "module", "conversation", "work_origin_id", originID, "known", ok)
 		return out, conversationMissing("work_origin_missing")
-	}
-	if entry.producer != identity {
-		return out, admissionProtocol("work_origin_producer_mismatch", "The work origin belongs to a different producer.")
 	}
 	return entry.origin, nil
 }

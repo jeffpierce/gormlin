@@ -57,10 +57,9 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, adm
 	if err := p.validFor(s); err != nil {
 		return zero, invocation, err
 	}
-	_, err := loadOriginForIdentity(ctx, p.identity, origin)
-	if err != nil {
-		return zero, invocation, err
-	}
+	// The stop addresses the origin's latest invocation. Which producer the
+	// in-memory origin was registered under is not asked: the retained
+	// assignment the caller read names the child.
 	if saved, readErr := readWorkOperatorStop(ctx, p, origin); readErr != nil {
 		return zero, invocation, readErr
 	} else if saved != nil {

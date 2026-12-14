@@ -233,9 +233,6 @@ func commitUnadmittedStop(ctx context.Context, st *childState, producer *WorkPro
 				return seam.ChildStopReply{}, false, admissionProtocol("child_control_guard_missing", "The child control revision is unavailable.")
 			}
 		}
-		if b.pending.producer != producer.identity {
-			return seam.ChildStopReply{}, false, admissionProtocol("work_origin_producer_mismatch", "The work origin belongs to a different producer.")
-		}
 		return seam.ChildStopReply{}, false, unsettledWorkAdmission(b.pending.operation, errors.New("the child admission is still settling"))
 	}
 	prior, err := readQualifiedChildStopReceipt(ctx, st, producer.identity, origin)

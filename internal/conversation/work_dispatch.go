@@ -58,7 +58,7 @@ func (w *WorkDispatch) valid() error {
 	if err := w.producer.validFor(w.store); err != nil {
 		return err
 	}
-	_, err := loadOriginForIdentity(context.Background(), w.producer.identity, w.command.WorkOriginID)
+	_, err := loadWorkOrigin(w.command.WorkOriginID)
 	return err
 }
 func (w *WorkDispatch) Prepare(ctx context.Context) (seam.SendCommand, *seam.Accepted, error) {

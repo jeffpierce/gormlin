@@ -13,7 +13,7 @@ func (s *Store) readRetainedWorkDecision(ctx context.Context, producer *WorkProd
 	var zero seam.WorkAdmissionDecision
 	var in seam.OpaqueID
 	if producer != nil {
-		if owned, err := loadOriginForIdentity(ctx, producer.identity, origin); err == nil {
+		if owned, err := loadWorkOrigin(origin); err == nil {
 			in = owned.target.ConversationID
 		}
 	}

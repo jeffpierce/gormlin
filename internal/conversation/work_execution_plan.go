@@ -24,7 +24,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	if err := p.validFor(s); err != nil {
 		return zero, err
 	}
-	en, err := s.readExecutionEnrollment(ctx, r.WorkOriginID, p.identity)
+	en, err := s.readExecutionEnrollment(r.WorkOriginID)
 	if err != nil {
 		return zero, err
 	}
