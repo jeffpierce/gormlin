@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -13,9 +12,7 @@ type inboxRehomeAttempt struct {
 	from, to seam.OpaqueID
 	item     seam.InboxItem
 	phase    string
-	snapshot []byte
 	ioBusy   bool
-	ioPanic  bool
 }
 
 func inboxRehomePending() error {
@@ -75,28 +72,6 @@ func validateInboxRehomeLocked(f *flightMemory, r *inboxRecord, a *inboxRehomeAt
 		return inboxRehomePending()
 	}
 	return nil
-}
-
-func snapshotInboxRehome(f *flightMemory, r *inboxRecord) ([]byte, error) {
-	type wakeSnapshot struct {
-		Admission          seam.WakeAdmission
-		Command            seam.WakeCreateCommand
-		OriginalAttachment *seam.AttachmentCoordinate
-		OriginalEndpoint   *seam.SurfaceEndpoint
-		QueueSequence      int64
-		Stop               *seam.WakeStopReceipt
-	}
-	var wake *wakeSnapshot
-	if w := f.wakes[r.item.ItemID]; w != nil {
-		wake = &wakeSnapshot{Admission: w.admission, Command: w.command, OriginalAttachment: w.command.OriginalAttachment, QueueSequence: w.queueSequence, Stop: w.stop}
-		if w.command.OriginalAttachment != nil {
-			wake.OriginalEndpoint = &w.command.OriginalAttachment.Endpoint
-		}
-	}
-	return json.Marshal(struct {
-		Inbox *inboxRecordSnapshot
-		Wake  *wakeSnapshot
-	}{snapshotInboxRecord(r), wake})
 }
 
 // The wake reservation's closure acquires flight.mu itself.
