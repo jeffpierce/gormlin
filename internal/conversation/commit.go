@@ -17,21 +17,20 @@ import (
 // ExpectedGeneration is the generation read by the caller; commitPairCore
 // compares it with the transcript's head before writing.
 type CommitRequest struct {
-	Outcome                   string
-	ConversationID            string
-	OperationID               string
-	CommandID                 string
-	ExpectedGeneration        int64
-	UserMessage               Message
-	AssistantMessage          Message
-	Receipt                   json.RawMessage
-	Result                    json.RawMessage
-	SentKeyframe              *string
-	HostPromptAppends         []seam.HostPromptAppend
-	RecoverySourceOperationID string
-	ReceiptID                 string
-	ConfigRevision            uint64
-	TranscriptFiles           *TranscriptFiles
+	Outcome            string
+	ConversationID     string
+	OperationID        string
+	CommandID          string
+	ExpectedGeneration int64
+	UserMessage        Message
+	AssistantMessage   Message
+	Receipt            json.RawMessage
+	Result             json.RawMessage
+	SentKeyframe       *string
+	HostPromptAppends  []seam.HostPromptAppend
+	ReceiptID          string
+	ConfigRevision     uint64
+	TranscriptFiles    *TranscriptFiles
 }
 
 // CommitResult contains the head before and after the atomic commit.
@@ -53,20 +52,6 @@ func (e *StaleGenerationError) Error() string {
 		return "conversation: stale generation"
 	}
 	return fmt.Sprintf("conversation: stale generation: expected=%d current=%d", e.Expected, e.Current)
-}
-
-// DuplicateCommandError means that command identity was already used by a
-// different operation. Command identity is the idempotency fence; it is not
-// safe to replay a second operation under the same command ID.
-type DuplicateCommandError struct {
-	CommandID string
-}
-
-func (e *DuplicateCommandError) Error() string {
-	if e == nil {
-		return "conversation: duplicate command"
-	}
-	return fmt.Sprintf("conversation: duplicate command_id %q", e.CommandID)
 }
 
 // CommitCompleted prepares the pair and publishes its terminal result line.
@@ -94,15 +79,6 @@ func commitPair(ctx context.Context, l *homes.Homes, log *slog.Logger, req Commi
 // readHead is the conversation's current head, from its transcript file.
 func readHead(ctx context.Context, conversationID string) (Head, error) {
 	return transcriptHead(ctx, defaultTranscriptFiles(), conversationID)
-}
-
-func terminalOperationState(state string) bool {
-	switch state {
-	case "completed", "failed", "cancelled", "held", "interrupted":
-		return true
-	default:
-		return false
-	}
 }
 
 func makeHead(conversationID, headID string, generation int64, messageID string, committedAt time.Time) Head {

@@ -21,7 +21,7 @@ func TestPartialCommitStorageFailureShowsCause(t *testing.T) {
 	store := newFakeStore()
 	store.seed(seam.Conversation{ConversationID: conversationID, HeadID: headID, Generation: 1, StandingAgentID: seam.StandingAgentID})
 	const storageCause = "read conversations/c1.jsonl: The process cannot access the file because another process has locked a portion of the file."
-	store.commitPartialErr = fmt.Errorf("conversation: look up result: %w", errors.New(storageCause))
+	store.commitPartialErr = fmt.Errorf("conversation: read head: %w", errors.New(storageCause))
 
 	adapter := &fakeAdapter{bindingID: testBindingID}
 	adapter.behavior = func(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
@@ -41,7 +41,7 @@ func TestPartialCommitStorageFailureShowsCause(t *testing.T) {
 		t.Fatalf("errors = %+v, results = %+v; want one of each", errs, results)
 	}
 	shown := errs[0].Error.UnderlyingCause
-	want := "conversation: look up result: " + storageCause
+	want := "conversation: read head: " + storageCause
 	if !strings.Contains(shown.Message, want) {
 		t.Fatalf("shown underlying_cause.message = %q; want it to contain the storage cause %q", shown.Message, want)
 	}

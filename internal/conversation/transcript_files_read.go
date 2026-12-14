@@ -6,22 +6,6 @@ import (
 	"sort"
 )
 
-func (f *TranscriptFiles) FindResult(ctx context.Context, conversationID, operationID string, generation int64) (json.RawMessage, bool, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, false, err
-	}
-	defer f.lockConv(conversationID, "find_result")()
-	state, _, _, err := f.state(conversationID)
-	if err != nil {
-		return nil, false, err
-	}
-	line, ok := state.byID[resultEntryID(conversationID, operationID, generation)]
-	if !ok {
-		return nil, false, nil
-	}
-	return append(json.RawMessage(nil), line.Result...), true, nil
-}
-
 // Lines returns a stable ordered view for standalone inspection.
 func (f *TranscriptFiles) Lines(ctx context.Context, conversationID string) ([]json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {

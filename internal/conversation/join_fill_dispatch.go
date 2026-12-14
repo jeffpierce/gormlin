@@ -115,19 +115,6 @@ func joinAbandonDispatch(_ context.Context, operation, head seam.OpaqueID, gener
 	return abandonIntentAtHead(operation, head, generation, "orphan_owner_released", at)
 }
 
-// requireNoSiblingDispatch fails with a conversation-busy error when any other
-// accepted operation is active in the conversation.
-func requireNoSiblingDispatch(ctx context.Context, conversation, operation seam.OpaqueID) error {
-	competing, err := joinCompetingActiveDispatches(ctx, conversation, operation)
-	if err != nil {
-		return err
-	}
-	if competing != 0 {
-		return journalError(seam.CodeConversationBusy, "recovery_owned_by_sibling", "Another accepted operation owns this conversation.")
-	}
-	return nil
-}
-
 // removeInboxWorkingTurn rolls back the unconsumed working turn linked to
 // this item. An inline steer may share a sequence with an unrelated turn.
 func removeInboxWorkingTurn(operation seam.OpaqueID, sequence uint64, item seam.OpaqueID) {

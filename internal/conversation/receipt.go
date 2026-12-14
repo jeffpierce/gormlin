@@ -27,9 +27,6 @@ func recordNonCompleted(ctx context.Context, l *homes.Homes, log *slog.Logger, o
 	if outcome == "completed" {
 		return errors.New("conversation: a non-completed outcome is required")
 	}
-	if err := guardOriginalDispatch(ctx, operationID); err != nil {
-		return err
-	}
 	files, _, err := transcriptFilesForAuthority(ctx, l)
 	if err != nil {
 		return err
