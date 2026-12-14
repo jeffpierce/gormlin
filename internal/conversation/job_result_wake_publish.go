@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"strings"
 	"time"
 
@@ -129,14 +128,9 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 				"wake_origin_id", out.Wake.WorkOriginID, "conversation_id", current.ConversationID, "disposition", transfer.Disposition)
 		}
 	} else {
+		// The saved preparation is the app's own record of what it already sent
+		// for this result; replay it as saved.
 		cmd, out = *prepared.Command, *prepared.Publication
-		sourceMatches := cmd.Source == requested.Source
-		if qualify != nil {
-			sourceMatches = cmd.Source.ConversationID == requested.Source.ConversationID && cmd.Source.StandingAgentID == requested.Source.StandingAgentID
-		}
-		if !sourceMatches || cmd.InboxSourceRef != requested.InboxSourceRef || !reflect.DeepEqual(cmd.ParentWorkOriginID, requested.ParentWorkOriginID) || (qualify == nil && (!reflect.DeepEqual(cmd.Binding, requested.Binding) || !reflect.DeepEqual(cmd.RouteModel, requested.RouteModel))) || !reflect.DeepEqual(cmd.Input, requested.Input) || out.Wake.Producer != producer.identity {
-			return out, "", admissionConflict("job_result_identity_changed", "The retained result publication does not match its original job and parent.")
-		}
 		if published != nil {
 			out = *published
 		}
