@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 
@@ -58,32 +56,4 @@ func cloneWorkingTurn(turn seam.WorkingTurn) (seam.WorkingTurn, error) {
 	var copy seam.WorkingTurn
 	err = json.Unmarshal(raw, &copy)
 	return copy, err
-}
-
-func workingTurnPayload(turn seam.WorkingTurn) (json.RawMessage, json.RawMessage, string, error) {
-	content, err := json.Marshal(turn.Content)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	canonicalLinks := append([]seam.WorkingTurnControlLink(nil), turn.ControlLinks...)
-	for index := range canonicalLinks {
-		canonicalLinks[index].InboxProvenance = nil // Derived view, never source authority or replay identity.
-	}
-	links, err := json.Marshal(canonicalLinks)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	body := struct {
-		Sequence uint64
-		Role     seam.WorkingTurnRole
-		Content  json.RawMessage
-		Source   seam.OpaqueID
-		Links    json.RawMessage
-	}{turn.Sequence, turn.Role, content, turn.SourceUsageAttemptID, links}
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	sum := sha256.Sum256(raw)
-	return content, links, hex.EncodeToString(sum[:]), nil
 }
