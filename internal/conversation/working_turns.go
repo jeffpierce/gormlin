@@ -10,9 +10,11 @@ import (
 const maxWorkingTurnsPerAppend = 64
 
 // AppendWorkingTurns appends immutable, contiguous host-owned context. The
-// live target is qualified before it is appended; the turns are kept as the
-// host wrote them. No append can dispatch or cold-resume work.
-func (s *Store) AppendWorkingTurns(ctx context.Context, request seam.WorkingTurnAppend) (uint64, error) {
+// host wrote the target, so the append records the turns without looking the
+// operation up again. A sequence that is already retained is a replay: it is
+// skipped without comparing content, so repeating an append is a no-op. No
+// append can dispatch or cold-resume work.
+func (s *Store) AppendWorkingTurns(_ context.Context, request seam.WorkingTurnAppend) (uint64, error) {
 	if err := validateLiveControlTarget(request.Target); err != nil {
 		return 0, err
 	}
@@ -21,9 +23,6 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, request seam.WorkingTurn
 	}
 	workAdmitMu.Lock()
 	defer workAdmitMu.Unlock()
-	if _, err := s.qualifyLiveControlTarget(ctx, request.Target); err != nil {
-		return 0, err
-	}
 	work.mu.Lock()
 	saved := appendWorkingSnapshot(work.turns[request.Target.OperationID])
 	work.mu.Unlock()
@@ -36,50 +35,17 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, request seam.WorkingTurn
 	if request.ExpectedRevision > uint64(current) {
 		return 0, admissionConflict("working_turn_revision", "The working-turn revision is ahead of retained context.")
 	}
-	exact := true
+	var pending []storedWorkingTurn
 	for i, turn := range request.Turns {
 		want := request.ExpectedRevision + uint64(i) + 1
 		if turn.Sequence != want || turn.Sequence == 0 {
 			return 0, admissionConflict("working_turn_sequence", "Working turns must use the next contiguous positive sequence.")
 		}
-		_, _, identity, marshalErr := workingTurnPayload(turn)
-		if marshalErr != nil {
-			return 0, marshalErr
-		}
-		if turn.Sequence > uint64(len(saved)) {
-			if hasWorkingInboxLink(turn) {
-				return 0, admissionProtocol("working_turn_inbox_owner", "Inbox delivery links are recorded by the host inbox owner.")
-			}
-			if err := validateWorkingTurn(turn); err != nil {
-				return 0, err
-			}
-			exact = false
-		} else {
-			_, _, retained, err := workingTurnPayload(saved[turn.Sequence-1].turn)
-			if err != nil {
-				return 0, err
-			}
-			if retained != identity {
-				return 0, admissionConflict("working_turn_payload", "The occupied working-turn sequence contains different context.")
-			}
-			if err := validateWorkingTurn(turn); err != nil {
-				return 0, err
-			}
-		}
-	}
-	if exact {
-		work.mu.Lock()
-		unchanged := sameStoredWorking(work.turns[request.Target.OperationID], saved)
-		work.mu.Unlock()
-		if !unchanged {
-			return 0, admissionConflict("working_turn_revision", "Retained context changed during replay qualification.")
-		}
-		return uint64(current), nil
-	}
-	var pending []storedWorkingTurn
-	for _, turn := range request.Turns {
 		if turn.Sequence <= uint64(current) {
-			continue
+			continue // Already retained: a replay is a no-op, never a comparison.
+		}
+		if err := validateWorkingTurn(turn); err != nil {
+			return 0, err
 		}
 		copy, err := cloneWorkingTurn(turn)
 		if err != nil {
@@ -91,6 +57,11 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, request seam.WorkingTurn
 		}
 		pending = append(pending, storedWorkingTurn{turn: copy, frameCutoff: cutoff})
 	}
+	if len(pending) == 0 {
+		s.log.Debug("conversation.working_turns.replayed", "module", "conversation", "operation_id", request.Target.OperationID,
+			"turns", len(request.Turns), "revision", current)
+		return uint64(current), nil
+	}
 	work.mu.Lock()
 	if !sameStoredWorking(work.turns[request.Target.OperationID], saved) {
 		work.mu.Unlock()
@@ -99,17 +70,8 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, request seam.WorkingTurn
 	work.turns[request.Target.OperationID] = append(saved, pending...)
 	work.mu.Unlock()
 	s.log.Debug("conversation.working_turns.appended", "module", "conversation", "operation_id", request.Target.OperationID,
-		"turns", len(request.Turns), "revision", request.ExpectedRevision+uint64(len(request.Turns)))
-	return request.ExpectedRevision + uint64(len(request.Turns)), nil
-}
-
-func hasWorkingInboxLink(turn seam.WorkingTurn) bool {
-	for _, link := range turn.ControlLinks {
-		if link.InboxItemID != "" {
-			return true
-		}
-	}
-	return false
+		"turns", len(request.Turns), "appended", len(pending), "revision", current+int64(len(pending)))
+	return uint64(current) + uint64(len(pending)), nil
 }
 
 // validateWorkingTurn refuses only a turn of a role the provider has no
