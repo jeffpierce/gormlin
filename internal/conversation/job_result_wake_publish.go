@@ -145,7 +145,7 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		return out, "withdrawn", nil
 	}
 	f.mu.Lock()
-	existing, identityErr := wakePublicationReplay(f, out.Wake, cmd)
+	existing, identityErr := wakePublicationReplay(f, out.Wake)
 	inFlight := false
 	if r := f.inbox[out.Wake.WorkOriginID]; qualify != nil && r != nil {
 		inFlight = r.claim != nil || r.item.State == "pending"
@@ -196,7 +196,7 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		}
 	}
 	f.mu.Lock()
-	alreadyQueued, guardErr := wakePublicationReplay(f, out.Wake, cmd)
+	alreadyQueued, guardErr := wakePublicationReplay(f, out.Wake)
 	if guardErr != nil {
 		f.mu.Unlock()
 		return out, "", guardErr

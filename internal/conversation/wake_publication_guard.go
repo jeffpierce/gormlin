@@ -5,7 +5,7 @@ import "github.com/jeffpierce/gormlin/internal/seam"
 // wakePublicationReplay says whether the wake is already queued, while flight.mu
 // is held: a wake saved under this origin id is replayed as saved. An inbox item,
 // submission or move that holds the id for another request is refused.
-func wakePublicationReplay(f *flightMemory, wake seam.WakeAdmission, cmd seam.WakeCreateCommand) (bool, error) {
+func wakePublicationReplay(f *flightMemory, wake seam.WakeAdmission) (bool, error) {
 	if f.wakes[wake.WorkOriginID] != nil {
 		return true, nil
 	}

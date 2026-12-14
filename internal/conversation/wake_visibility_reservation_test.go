@@ -181,7 +181,7 @@ func TestWakePublicationRejectsExistingInboxIdentity(t *testing.T) {
 	f.mu.Lock()
 	original := f.inbox[wake.WorkOriginID]
 	delete(f.wakes, wake.WorkOriginID)
-	replay, err := wakePublicationReplay(f, wake, seam.WakeCreateCommand{})
+	replay, err := wakePublicationReplay(f, wake)
 	retained := f.inbox[wake.WorkOriginID]
 	f.mu.Unlock()
 	if err == nil || replay || retained != original {
@@ -190,10 +190,10 @@ func TestWakePublicationRejectsExistingInboxIdentity(t *testing.T) {
 	f.mu.Lock()
 	delete(f.inbox, wake.WorkOriginID)
 	f.inboxSubmissions = map[seam.OpaqueID]*inboxSubmissionAttempt{wake.WorkOriginID: {}}
-	_, submissionErr := wakePublicationReplay(f, wake, seam.WakeCreateCommand{})
+	_, submissionErr := wakePublicationReplay(f, wake)
 	delete(f.inboxSubmissions, wake.WorkOriginID)
 	f.rehomeAttempts = map[seam.OpaqueID]*inboxRehomeAttempt{wake.WorkOriginID: {}}
-	_, rehomeErr := wakePublicationReplay(f, wake, seam.WakeCreateCommand{})
+	_, rehomeErr := wakePublicationReplay(f, wake)
 	f.mu.Unlock()
 	if submissionErr == nil || rehomeErr == nil {
 		t.Fatalf("reserved identity was not protected: submission=%v rehome=%v", submissionErr, rehomeErr)

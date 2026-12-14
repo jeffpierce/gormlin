@@ -184,7 +184,7 @@ func (s *Store) admitWakeWithHook(ctx context.Context, producer *WorkProducer, c
 		}
 	}
 	f.mu.Lock()
-	replay, guardErr := wakePublicationReplay(f, out, cmd)
+	replay, guardErr := wakePublicationReplay(f, out)
 	if guardErr != nil {
 		f.mu.Unlock()
 		s.log.Error("conversation.wake.bound_publication_conflict", "module", "conversation", "work_origin_id", out.WorkOriginID, "command_id", cmd.CommandID,

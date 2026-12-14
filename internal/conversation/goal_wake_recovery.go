@@ -226,7 +226,7 @@ func (s *Store) RestoreGoalWake(ctx context.Context, target seam.GoalTarget, goa
 	}
 	f := s.flight()
 	f.mu.Lock()
-	replay, guardErr := wakePublicationReplay(f, wake, cmd)
+	replay, guardErr := wakePublicationReplay(f, wake)
 	if guardErr != nil {
 		f.mu.Unlock()
 		s.log.Error("conversation.wake.recovery_publication_conflict", "module", "conversation", "work_origin_id", wake.WorkOriginID, "command_id", commandID,

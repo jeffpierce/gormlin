@@ -137,7 +137,7 @@ func (s *Store) activatePreparedWake(ctx context.Context, producer *WorkProducer
 	if f.wakes[wake.WorkOriginID] != nil {
 		return nil
 	}
-	if _, err := wakePublicationReplay(f, wake, cmd); err != nil {
+	if _, err := wakePublicationReplay(f, wake); err != nil {
 		return err
 	}
 	// Every wake, agent messages included, gets a queued line in the inbox
