@@ -28,45 +28,46 @@ func childScopeUnavailable(cause error) error {
 	return fmt.Errorf("child successor authority cannot be verified; refresh and retry: %w", cause)
 }
 
-// stageChildSuccessorScope lets a conversation that continued the child's
-// parent act on that child: it follows the committed rollover links the host
-// holds from the caller's conversation back to the owner's. A caller the links
-// do not lead from is not the owner's continuation.
+// stageChildSuccessorScope lets the conversation that the child's saved owner
+// currently leads to act on that child. The owner conversation is read from the
+// child assignment; the destination is the last committed successor of that
+// conversation. Only that destination, or the owner itself, is the child's
+// chat. No ancestor is walked from the caller.
 func (s *Store) stageChildSuccessorScope(ctx context.Context, caller, owner seam.WorkProducerIdentity) (*childSuccessorScope, error) {
 	if caller.PrincipalID == "" || caller.PrincipalID != owner.PrincipalID || caller.StandingAgentID == "" || caller.StandingAgentID != owner.StandingAgentID {
 		return nil, producerUnavailable("child_parent_scope")
 	}
-	seen := map[seam.OpaqueID]bool{}
-	for current := caller.ConversationID; current != owner.ConversationID; {
+	ids := map[string]bool{string(owner.ConversationID): true}
+	if caller.ConversationID != owner.ConversationID {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		seen[current] = true
-		link, found := committedRolloverInto(current)
-		cause := ""
-		switch {
-		case !found:
-			cause = "no committed rollover continues into this conversation"
-		case link.Endpoint.PrincipalID != "" && link.Endpoint.PrincipalID != caller.PrincipalID:
-			cause = "the rollover into this conversation was made by a different principal"
-		case seen[link.Predecessor.ConversationID]:
-			cause = "the recorded links return to a conversation already walked"
+		scope, chain, err := s.retainedDecisionScope(ctx, seam.ConversationCoordinate{ConversationID: owner.ConversationID, StandingAgentID: owner.StandingAgentID})
+		if err != nil {
+			return nil, err
 		}
-		if cause != "" {
+		destination := owner.ConversationID
+		if len(chain) != 0 && chain[len(chain)-1].Successor != nil {
+			destination = chain[len(chain)-1].Successor.ConversationID
+		}
+		if destination != caller.ConversationID {
 			slog.Default().Info("conversation.child.successor_scope_refused", "module", string(seam.ModuleConversation),
-				"caller_conversation_id", caller.ConversationID, "owner_conversation_id", owner.ConversationID, "ended_at", current,
-				"rollover_command_id", link.CommandID, "cause", cause, "effect", "the caller is not the owner's continuation and cannot act on its child")
+				"caller_conversation_id", caller.ConversationID, "owner_conversation_id", owner.ConversationID,
+				"destination_conversation_id", destination, "cause", "the caller is not the child owner's current successor destination",
+				"effect", "the caller is a different chat and cannot act on this child")
 			return nil, producerUnavailable("child_parent_scope")
 		}
-		current = link.Predecessor.ConversationID
+		for id := range scope {
+			ids[string(id)] = true
+		}
 	}
-	seen[owner.ConversationID] = true
-	scope := &childSuccessorScope{store: s}
-	for id := range seen {
-		scope.ids = append(scope.ids, string(id))
+	ordered := make([]string, 0, len(ids))
+	for id := range ids {
+		ordered = append(ordered, id)
 	}
-	sort.Strings(scope.ids)
+	sort.Strings(ordered)
+	scope := &childSuccessorScope{store: s, ids: ordered}
 	slog.Default().Info("conversation.child.successor_scope_staged", "module", string(seam.ModuleConversation),
-		"caller_conversation_id", caller.ConversationID, "owner_conversation_id", owner.ConversationID, "conversations", len(scope.ids))
+		"caller_conversation_id", caller.ConversationID, "owner_conversation_id", owner.ConversationID, "conversations", len(ordered))
 	return scope, nil
 }

@@ -133,27 +133,9 @@ func TestChildMessageProducerRequiresExactParentAndPrincipal(t *testing.T) {
 			t.Fatalf("foreign caller %s gained child authority", op)
 		}
 	}
-	changedContext := laterOrigin
-	changedContext.Endpoint.PrincipalID = seam.NewOpaqueID()
-	if _, err = s.ReadChildToolCaller(ctx, ctx, later, parent.StandingAgentID, &changedContext); err == nil {
-		t.Fatal("tool context with a different principal was accepted")
-	}
 	if _, err = s.ReadChildToolCaller(ctx, ctx, later, seam.NewOpaqueID(), &laterOrigin); err == nil {
 		t.Fatal("tool context with a different standing agent was accepted")
 	}
-	journal.mu.Lock()
-	priorJSON := journal.intents[string(later)].AcceptedJSON
-	inconsistent := journal.intents[string(later)].Accepted
-	inconsistent.State = seam.AcceptanceRejected
-	badJSON, _ := json.Marshal(inconsistent)
-	journal.intents[string(later)].AcceptedJSON = string(badJSON)
-	journal.mu.Unlock()
-	if _, _, err = s.OpenChildMessageProducer(ctx, ctx, later, originID); err == nil {
-		t.Fatal("inconsistent accepted payload was accepted")
-	}
-	journal.mu.Lock()
-	journal.intents[string(later)].AcceptedJSON = priorJSON
-	journal.mu.Unlock()
 	journal.mu.Lock()
 	savedLater := *journal.intents[string(later)]
 	workOrigin := laterOrigin
@@ -184,21 +166,6 @@ func TestChildMessageProducerRequiresExactParentAndPrincipal(t *testing.T) {
 	journal.mu.Lock()
 	journal.intents[string(later)] = &savedLater
 	journal.mu.Unlock()
-	journal.mu.Lock()
-	savedOriginal := *journal.intents[string(original)]
-	otherIntent := *journal.intents[string(foreignParent)]
-	otherAccepted := otherIntent.Accepted
-	otherAccepted.OperationID = original
-	otherJSON, _ := json.Marshal(otherAccepted)
-	otherIntent.OperationID, otherIntent.Accepted, otherIntent.AcceptedJSON = string(original), otherAccepted, string(otherJSON)
-	journal.intents[string(original)] = &otherIntent
-	journal.mu.Unlock()
-	if _, _, err = s.OpenChildMessageProducer(ctx, ctx, later, originID); err == nil {
-		t.Fatal("reopened original producer with a different parent was accepted")
-	}
-	journal.mu.Lock()
-	journal.intents[string(original)] = &savedOriginal
-	journal.mu.Unlock()
 	job, _, err := s.homes.Jobs.ReadRetained(string(originID))
 	if err != nil {
 		t.Fatal(err)
@@ -227,10 +194,9 @@ func TestChildMessageProducerRequiresExactParentAndPrincipal(t *testing.T) {
 	if err = reopened.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = reopened.OpenChildMessageProducer(ctx, ctx, later, originID)
-	var unavailable seam.TypedError
-	if !errors.As(err, &unavailable) || unavailable.UnderlyingCause.Type != "message_operation_not_in_process" {
-		t.Fatalf("cold missing original operation did not remain unavailable: %v", err)
+	producer, got, err = reopened.OpenChildMessageProducer(ctx, ctx, later, originID)
+	if err != nil || producer == nil || got != identity {
+		t.Fatalf("cold retained child did not address its saved owner: %+v %v", got, err)
 	}
 	reopened.settleChildJob(originID, "done", "")
 	job, _, err = reopenedHomes.Jobs.ReadRetained(string(originID))

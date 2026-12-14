@@ -16,17 +16,12 @@ func (s *Store) OpenGoalCommandWorkProducer(ctx, lifetime context.Context, princ
 	if target.ConversationID == "" || target.StandingAgentID == "" || commandID == "" || !boundedIdentity(string(commandID), 512) {
 		return nil, identity, producerUnavailable("goal_command_producer_identity")
 	}
-	current, err := readCoordinate(ctx, target.ConversationID)
-	if err != nil {
-		return nil, identity, err
-	}
-	if current.StandingAgentID != target.StandingAgentID {
-		return nil, identity, producerUnavailable("goal_command_producer_scope")
-	}
 	identity = seam.WorkProducerIdentity{Kind: GoalCommandWorkProducerKind, ResourceID: commandID,
 		PrincipalID: principal, StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID}
-	validator := func(ctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
-		if revision != 1 || got != identity {
+	// The target's standing agent is the actual append destination, so it is
+	// checked when the command is admitted, not when this capability is built.
+	validator := func(ctx context.Context, _ seam.WorkProducerIdentity, revision int64) error {
+		if revision != 1 {
 			return producerUnavailable("goal_command_producer_revision")
 		}
 		current, err := readCoordinate(ctx, identity.ConversationID)
