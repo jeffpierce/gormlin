@@ -5,6 +5,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/providergeneration"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
@@ -54,7 +55,7 @@ type ProviderCommand struct {
 	TargetRoutes        []string
 	Excluded            map[string]providerruntime.RouteUnavailable
 	// QuietRepeat marks a background route-recovery retry of a failure its
-	// owner already reported at WARN (providerhost/route_recovery_state.go).
+	// owner already reported (providerhost/route_recovery_state.go).
 	// This command's own failure logs drop to DEBUG; no decision changes.
 	QuietRepeat bool
 	control     *config.PreparedControlChange
@@ -71,6 +72,7 @@ type providerPreparation struct {
 	attempt         seam.OpaqueID
 	runtimeExpected uint64
 	bootstrap       bool
+	retry           *diag.RetryScope // the try this is prepared in (diag.WithRetry), or nil
 	reservedRoutes  map[string]bool
 	handoff         config.ProviderCommandHandoff
 	credentialBatch *credentialauthority.PreparedActivationBatch

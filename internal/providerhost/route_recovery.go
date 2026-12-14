@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/statewatch"
@@ -165,7 +166,12 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 		r.log.Log(r.ctx, level, "provider route recovery started", "module", "providerhost", "route_instance_id", id,
 			"route_type_id", row.RouteTypeID, "generation", row.Generation, "command_id", row.CommandID,
 			"recovery_attempt_id", attemptID, "account_id", row.AccountID, "cause", row.Cause, "repeat", quiet)
-		a.err = r.reactivate(r.ctx, id, quiet)
+		// Each attempt is one try: this loop tries the route again until it
+		// recovers (parked after the retry bound, still retried), so a failure
+		// under it is INFO, not ERROR, and these lines name it (diag.WithRetry).
+		tryCtx, try := diag.WithRetry(r.ctx)
+		a.err = r.reactivate(tryCtx, id, quiet)
+		try.Done()
 		cause := startupCause(a.err)
 		dependencyPath := ""
 		if cause == "binary_unavailable" && row.RouteTypeID == "RT-OPENAI-SUBSCRIPTION-APPSERVER" {
@@ -174,7 +180,7 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 		var note recoveryNote
 		r.mu.Lock()
 		delete(r.running, id)
-		priorFailures := r.streaks[id].failures
+		priorFailures, first := r.streaks[id].failures, r.streaks[id].first
 		if a.err == nil {
 			delete(r.next, id)
 			delete(r.backoff, id)
@@ -182,7 +188,7 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 			delete(r.invalid, id)
 			delete(r.streaks, id)
 		} else {
-			note = r.recordRecoveryFailure(id, row, cause, dependencyPath, a.err)
+			note = r.recordRecoveryFailure(id, row, cause, dependencyPath, a.err, diag.Failure("failure", try, a.err))
 		}
 		close(a.done)
 		r.mu.Unlock()
@@ -190,9 +196,7 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 		if a.err != nil {
 			r.logRecoveryFailure(id, row, attemptID, cause, time.Since(started), note)
 		} else {
-			r.log.Info("provider route recovered", "module", "providerhost", "route_instance_id", id,
-				"route_type_id", row.RouteTypeID, "generation", row.Generation, "command_id", row.CommandID,
-				"recovery_attempt_id", attemptID, "elapsed_ms", time.Since(started).Milliseconds(), "prior_failures", priorFailures)
+			r.logRecovered(id, row, attemptID, time.Since(started), priorFailures, first, try)
 		}
 	}()
 	return a

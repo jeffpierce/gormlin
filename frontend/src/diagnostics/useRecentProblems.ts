@@ -45,12 +45,17 @@ export function useRecentProblems(client: HostClient, active: boolean,
   shown.current = visible;
 
   useLayoutEffect(() => {
+    // The badge needs only the problem counts, which every reply carries. Reading
+    // every section would observe the credential sources again (an Ollama probe):
+    // a failed probe is a new problem row, whose push re-read the badge and
+    // probed again, every few seconds for as long as Ollama was down.
+    const sections = active ? {} : { sections: ['session'] as const };
     const controller = createPushedReadController(client, 'diagnostics', async guard => {
       try {
         const previous = seen.current;
         const cursor = previous ? Math.max(previous.seq, storedSeen(previous.session)) : 0;
         let result = await client.hostDiagnostics({
-          after_seq: 0, limit: active ? 200 : 0, count_errors_after_seq: cursor,
+          after_seq: 0, limit: active ? 200 : 0, count_errors_after_seq: cursor, ...sections,
         });
         guard.check();
         const changedSession = !previous || previous.session !== result.session_id;
@@ -60,7 +65,7 @@ export function useRecentProblems(client: HostClient, active: boolean,
         // Recount even when the new session's stored cursor is zero.
         if (!active && changedSession && nextSeen.seq !== cursor) {
           result = await client.hostDiagnostics({
-            after_seq: 0, limit: 0, count_errors_after_seq: nextSeen.seq,
+            after_seq: 0, limit: 0, count_errors_after_seq: nextSeen.seq, ...sections,
           });
           guard.check();
           if (result.session_id !== nextSeen.session) throw new ReadInvalidated();

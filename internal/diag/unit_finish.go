@@ -45,8 +45,8 @@ type UnitEvent struct {
 	Durable bool
 	// MustRecord: written whatever the log floor (failure, timeout, partial or
 	// unknown outcome, unknown effect, panic, or an operator-actionable or
-	// durable end).
-	// Otherwise the event follows the floor.
+	// durable end), except a failure inside a try its owner makes again
+	// (unit_retry.go). Otherwise the event follows the floor.
 	MustRecord bool
 	Level      slog.Level
 	Dropped    int
@@ -123,10 +123,10 @@ func (u *Unit) buildGuarded(err error, p any, ended time.Time) (ev UnitEvent, ro
 }
 
 // build resolves the event. Severity depends only on the outcome, the effect,
-// a panic and the operator mark, so it is decided first; the cause and the
-// fields, which run producer code (Error, LogValue, String), are built only
-// when someone will see them: the record will be written (unitRouteFor) or a
-// listener is installed. A routine event the floor drops costs no LazyValue.
+// a panic, the operator mark and a try in progress, so it is decided first;
+// the cause and the fields, which run producer code (Error, LogValue, String),
+// are built only when someone will see them: the record will be written
+// (unitRouteFor), a listener is installed, or a try keeps the failure.
 func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 	u.mu.Lock()
 	setOutcome, setEffect, setCause, causeRef := u.outcome, u.effect, u.cause, u.causeRef
@@ -163,11 +163,15 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 		// effect, never a must-record failure a parent names (unit_cancel.go).
 		ev.MustRecord, ev.Level = false, slog.LevelInfo
 	}
+	// A failure its owner tries again is no ERROR (unit_retry.go).
+	scope := RetryScopeFrom(u.ctx)
+	lowered := retryLevel(scope, &ev, actionable)
 	if durable && !ev.MustRecord {
 		ev.MustRecord = true // at its own level: a durable mark never raises one
 	}
 	route := unitRouteFor(u.log, ev)
-	if route == routeDrop && unitListener.Load() == nil {
+	kept := scope.keeps(ev.Outcome) // the try needs the cause even when the floor drops the record
+	if route == routeDrop && unitListener.Load() == nil && !kept {
 		return ev, routeDrop
 	}
 
@@ -197,6 +201,12 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 		ev.Cause = u.unrequestedCancelCause(ev.Cause)
 	}
 	ev.Cause = boundCause(ev.Cause)
+	if lowered {
+		ev.Fields = append(ev.Fields, slog.Bool(KeyWillRetry, true))
+	}
+	if kept {
+		scope.keep(ev) // after the cause is resolved and bounded
+	}
 	if !ev.Panicked {
 		ev.CauseEventID = causeEventFor(ev.Level, causeRef)
 	}

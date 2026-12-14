@@ -5,6 +5,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 )
 
@@ -38,6 +39,14 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	if a.providers == nil {
 		return config.ProviderCommandReceipt{}, failure("providers_not_installed")
 	}
+	if automatic {
+		// An automatic activation is one try (diag.WithRetry): its owner (startup,
+		// legacy adoption, the late login environment) runs a failed one again,
+		// and route recovery retries each route it publishes unavailable.
+		var try *diag.RetryScope
+		ctx, try = diag.WithRetry(ctx)
+		defer try.Done()
+	}
 	if a.pending != nil {
 		if _, err := a.reconcileControl(ctx); err != nil {
 			return config.ProviderCommandReceipt{}, err
@@ -67,7 +76,7 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	}
 	p, err := a.prepareProvider(ctx, cmd, bootstrap, automatic)
 	if err != nil {
-		a.logProviderFailure("prepare", cmd, "", err)
+		a.logProviderFailure(ctx, "prepare", cmd, "", err)
 		return config.ProviderCommandReceipt{}, err
 	}
 	p.runtimeExpected = p.prior.Revision
@@ -94,7 +103,7 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	}
 	a.releaseProviderReservation(p, string(state))
 	if state != providerruntime.Committed {
-		a.logProviderFailure("publication", cmd, p.attempt, activationErr)
+		a.logProviderFailure(ctx, "publication", cmd, p.attempt, activationErr)
 		_ = a.runtime.Abort(context.Background(), p.candidate)
 		discardProviderCredentials(p)
 		return receipt, activationErr

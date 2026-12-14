@@ -1,14 +1,31 @@
 package onboardinglocal
 
 import (
+	"log/slog"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// daemonWaitWarnAfter is the failed poll of a daemon that does not answer
+// (one a second) that writes the one WARN while the wait goes on.
+const daemonWaitWarnAfter = 30
+
+// waitForDaemon polls the daemon every second until it answers, the managed
+// process ends or the operation stops. Each poll is a try (diag.WithRetry):
+// a refused connection while the daemon starts is INFO, not ERROR. A failed
+// poll's own error (such as a reply that does not decode) and the first unit
+// that failed under it are kept: the first poll's and the last one's are
+// named on the WARN that ends the wait when the managed process ends
+// (daemon_start_failed), on the one WARN after daemonWaitWarnAfter failed
+// polls, and on the INFO written at every level when the daemon answers after
+// failed polls.
 func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	var first, last slog.Attr
+	failed := 0
 	for {
 		if op.ctx.Err() != nil {
 			m.interrupted(op)
@@ -23,22 +40,36 @@ func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 			}
 			return false
 		}
+		if !setupConsentMatches(op.consent, revision, endpoint, model) {
+			m.fail(op, "setup_changed")
+			return false
+		}
+		m.updateTarget(op, revision, endpoint, model)
+		tryCtx, try := diag.WithRetry(op.ctx)
+		_, err = m.tagsAt(tryCtx, endpoint)
+		try.Done()
 		if err == nil {
-			if !setupConsentMatches(op.consent, revision, endpoint, model) {
-				m.fail(op, "setup_changed")
-				return false
+			if failed > 0 {
+				diag.LogDurable(m.log, "onboarding local daemon answered", "operation_id", op.id, "receipt", true,
+					"failed_polls", failed, first, last)
 			}
-			m.updateTarget(op, revision, endpoint, model)
-			if _, err = m.tagsAt(op.ctx, endpoint); err == nil {
-				return true
-			}
+			return true
+		}
+		failed++
+		last = diag.Failure("last_failure", try, err)
+		if failed == 1 {
+			first = diag.Failure("first_failure", try, err)
+		}
+		if failed == daemonWaitWarnAfter {
+			m.log.Warn("onboarding local daemon not answering", "operation_id", op.id, "failed_polls", failed,
+				first, last, diag.KeyWillRetry, true, "effect", "setup waits for the Ollama server; it is polled every second until it answers or setup stops")
 		}
 		if managedServe {
 			m.mu.Lock()
 			processEnded := op.process == nil
 			m.mu.Unlock()
 			if processEnded {
-				m.fail(op, "daemon_start_failed")
+				m.fail(op, "daemon_start_failed", "failed_polls", failed, first, last)
 				return false
 			}
 		}

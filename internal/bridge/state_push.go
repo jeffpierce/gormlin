@@ -28,9 +28,13 @@ type stateSeq struct {
 	at       time.Time
 }
 
+// pendingState is one retained change. failures counts its failed posts;
+// firstCause and lastCause are the first and the latest one's error text.
 type pendingState struct {
-	revision int64
-	failures uint64
+	revision   int64
+	failures   uint64
+	firstCause string
+	lastCause  string
 }
 
 // statePublisher retains one invalidation per (topic, scope) until its post

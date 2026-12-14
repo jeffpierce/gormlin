@@ -32,6 +32,10 @@ type read struct {
 	// last is the latest attempt's unit, for the reference a failed Do
 	// returns (failure_ref.go).
 	last *diag.Unit
+	// superseded counts the attempts retried after a failure; retried is the
+	// first one's cause, which every later attempt names (retried_cause).
+	superseded int
+	retried    seam.Cause
 }
 
 // attempt is one GET: it waits for the origin's pace slot, sends, and settles
@@ -53,6 +57,11 @@ func (r *read) attempt(n int) (response *http.Response, retry bool, err error) {
 	// hand returns the final answer to the caller: its event waits for the
 	// body to be read and closed (attempt_body.go).
 	hand := func() (*http.Response, bool, error) {
+		if r.superseded > 0 && !retryStatus(response.StatusCode) {
+			// Answered after a failure that was retried: the retried cause goes
+			// to the retained log at every level, never a problem row.
+			unit.MarkDurable()
+		}
 		if response.Body != nil {
 			holdUntilClose(r.ctx, unit, response, r.route)
 			held = true
@@ -63,6 +72,10 @@ func (r *read) attempt(n int) (response *http.Response, retry bool, err error) {
 	unit.Set("origin", r.origin)
 	unit.Set("attempt", n)
 	unit.Set("max_attempts", maxAttempts)
+	if r.superseded > 0 {
+		unit.Set("retried_attempts", r.superseded)
+		unit.Set("retried_cause", r.retried.Type+": "+r.retried.Detail)
+	}
 
 	stopQueue := unit.Stage("queue")
 	_, err = r.gate.wait(ctx)
@@ -81,12 +94,17 @@ func (r *read) attempt(n int) (response *http.Response, retry bool, err error) {
 	stopSend()
 	if sendErr != nil {
 		unit.SetEffect(seam.EffectNone)
-		unit.SetCause(transportCause(r.route, sendErr))
+		// The origin (scheme://host:port, never a path or query) goes with the
+		// cause, so a retrying owner that names this failure says where.
+		cause := transportCause(r.route, sendErr)
+		cause.Chain = append(cause.Chain, "origin="+r.origin)
+		unit.SetCause(cause)
 		// Keep the connection error under ErrTransport so a caller can tell a
 		// refused or unresolvable connection from one that failed after the
 		// request was written.
 		err = fmt.Errorf("%w: %w", ErrTransport, sendErr)
 		if r.ctx.Err() == nil && r.backoff(unit, n, retryDelay(n)) {
+			r.noteSuperseded(cause)
 			return nil, true, err
 		}
 		if ctxErr := r.ctx.Err(); ctxErr != nil {
@@ -135,7 +153,17 @@ func (r *read) attempt(n int) (response *http.Response, retry bool, err error) {
 		err = r.ctx.Err()
 		return nil, false, err
 	}
+	r.noteSuperseded(statusCause)
 	return nil, true, nil
+}
+
+// noteSuperseded counts an attempt retried after a failure and keeps the
+// first one's cause.
+func (r *read) noteSuperseded(cause seam.Cause) {
+	if r.superseded == 0 {
+		r.retried = cause
+	}
+	r.superseded++
 }
 
 // backoff settles an attempt whose send failed: it is superseded when another

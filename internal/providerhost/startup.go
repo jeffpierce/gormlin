@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -177,9 +178,12 @@ func (s *StartupSession) NoteStarting(stage string, err error, attempt int, next
 	status := s.status
 	s.mu.Unlock()
 	if err != nil {
-		s.log.Warn("startup stage failed", "effect", "provider startup stage did not finish; it is retried and providers stay unavailable until it does", "module", "providerhost", "startup_id", status.StartupID,
+		// The outer host retries the stage (cmd/gormlin startAutomaticStartup),
+		// so a failed attempt is INFO; that loop writes the one WARN when the
+		// failure persists and names the first failure when it recovers.
+		s.log.Info("startup stage failed", "effect", "provider startup stage did not finish; it is retried and providers stay unavailable until it does", "module", "providerhost", "startup_id", status.StartupID,
 			"command_id", status.CommandID, "configuration_revision", status.ConfigRevision, "stage", stage, "attempt", attempt,
-			"cause", cause, "errno", startupErrno(err), "next_retry_at", nextRetryAt)
+			"cause", cause, "errno", startupErrno(err), "next_retry_at", nextRetryAt, diag.KeyWillRetry, true)
 	}
 }
 

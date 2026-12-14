@@ -50,7 +50,9 @@ func (m *Manager) progress(op *operation, digest string, completed, total int64)
 	}
 }
 
-func (m *Manager) fail(op *operation, cause string) {
+// fail ends op failed. detail is what the failing step adds to its WARN, such
+// as the daemon polls' first and last failure (setup_run_state.go).
+func (m *Manager) fail(op *operation, cause string, detail ...any) {
 	m.mu.Lock()
 	if op.cancelRequested || (op.ctx != nil && op.ctx.Err() != nil) {
 		m.mu.Unlock()
@@ -72,7 +74,8 @@ func (m *Manager) fail(op *operation, cause string) {
 		m.changedOperation(op)
 	}
 	_ = m.persistSetup(op)
-	m.log.Warn("onboarding local model pull failed", "effect", "the model was not downloaded; the operator sees the failure and can retry", "operation_id", op.id, "cause", cause, "receipt", true)
+	m.log.Warn("onboarding local model pull failed", append([]any{"effect", "the model was not downloaded; the operator sees the failure and can retry",
+		"operation_id", op.id, "cause", cause, "receipt", true}, detail...)...)
 }
 
 func (m *Manager) cancelled(op *operation) {

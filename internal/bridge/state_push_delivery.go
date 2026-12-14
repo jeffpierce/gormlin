@@ -5,12 +5,17 @@ import (
 	"io"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const (
 	stateRetryInitial = 250 * time.Millisecond
 	stateRetryMaximum = 5 * time.Second
+	// statePushWarnAfter is the failed post of one change after which its
+	// backoff is at stateRetryMaximum (250 ms doubling, ~8 s of failing): the
+	// one WARN for a page that keeps refusing it.
+	statePushWarnAfter = 6
 )
 
 // No idle timer survives an empty queue. New changes cannot bypass a failed
@@ -104,8 +109,11 @@ func (p *statePublisher) deliver(key stateKey, value pendingState) bool {
 		"sequence", push.Sequence, "revision", push.Revision}
 	if err == nil {
 		if value.failures > 0 {
-			p.log.Info("state.push.recovered", append(fields, "receipt", true,
-				"failed_attempts", value.failures, "decision", "post_accepted")...)
+			// The failures were retried until the page took the change: their
+			// causes reach the retained log here, at every level.
+			diag.LogDurable(p.log, "state.push.recovered", append(fields, "receipt", true,
+				"failed_attempts", value.failures, "decision", "post_accepted",
+				"first_cause", value.firstCause, "last_cause", value.lastCause)...)
 		} else {
 			p.log.Debug("state.push.posted", fields...)
 		}
@@ -127,14 +135,32 @@ func (p *statePublisher) deliver(key stateKey, value pendingState) bool {
 	if !replaced {
 		latest = value
 	}
+	cause := err.Error()
 	latest.failures = max(latest.failures, value.failures+1)
+	latest.firstCause = value.firstCause
+	if latest.firstCause == "" {
+		latest.firstCause = cause
+	}
+	latest.lastCause = cause
 	p.pending[key] = latest
 	p.mu.Unlock()
-	fields = append(fields, "cause", err.Error(), "failed_attempts", latest.failures,
-		"decision", "retained_for_retry")
-	if value.failures == 0 {
-		p.log.Error("state.push.failed", fields...)
-	} else {
+	fields = append(fields, "cause", cause, "failed_attempts", latest.failures,
+		"decision", "retained_for_retry", diag.KeyWillRetry, true)
+	// The change is retained and posted again on backoff until the page takes
+	// it (state.push.recovered) or closes, so a failed post is no ERROR: the
+	// first and any with a new cause are INFO, the same cause again is DEBUG,
+	// and a page that keeps refusing it is one WARN once the backoff is at its
+	// maximum. At window start the usual cause is the shell renderer not
+	// active yet.
+	switch {
+	case latest.failures == statePushWarnAfter:
+		p.log.Warn("state.push.failed", append(fields, "first_cause", latest.firstCause,
+			"effect", "the page has not taken this change; it is posted again every 5 s until it does or closes")...)
+	case value.failures == 0:
+		p.log.Info("state.push.failed", fields...)
+	case cause != value.lastCause:
+		p.log.Info("state.push.retry_failed", append(fields, "previous_cause", value.lastCause)...)
+	default:
 		p.log.Debug("state.push.retry_failed", fields...)
 	}
 	return true

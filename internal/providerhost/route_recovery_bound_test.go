@@ -24,7 +24,7 @@ func TestRecoveryFailureStreakIsBoundedAndQuiet(t *testing.T) {
 		if quiet := r.repeating("route-1", row); quiet != (attempt > 1) {
 			t.Fatalf("attempt %d quiet=%t", attempt, quiet)
 		}
-		note := r.recordRecoveryFailure("route-1", row, "metadata_generation_unavailable", "", nil)
+		note := r.recordRecoveryFailure("route-1", row, "metadata_generation_unavailable", "", nil, slog.Attr{})
 		r.logRecoveryFailure("route-1", row, uint64(attempt), "metadata_generation_unavailable", 0, note)
 		if note.bound != (attempt == recoveryRetryBound) {
 			t.Fatalf("attempt %d bound=%t", attempt, note.bound)
