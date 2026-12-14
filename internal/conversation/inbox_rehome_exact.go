@@ -1,8 +1,8 @@
 package conversation
 
 import (
-	"bytes"
 	"encoding/json"
+	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -22,14 +22,9 @@ func inboxRehomePending() error {
 	return journalError(seam.CodeConversationBusy, "inbox_rehome_pending", "This message is being moved to the continued conversation. Retry after the move is resolved.")
 }
 
-func inboxRehomeOutcomeUnknown() error {
-	return journalError(seam.CodeConversationBusy, "inbox_rehome_io_unknown", "The saved message move outcome is unknown. Review the conversation before retrying.")
-}
-
-func inboxRehomeStatus(a *inboxRehomeAttempt) error {
-	if a != nil && a.ioPanic {
-		return inboxRehomeOutcomeUnknown()
-	}
+// inboxRehomeStatus is the one answer a message with a move in flight has: the
+// move is not done yet, so retry once it is.
+func inboxRehomeStatus(_ *inboxRehomeAttempt) error {
 	return inboxRehomePending()
 }
 
@@ -37,17 +32,11 @@ func (f *flightMemory) checkInboxRehome(conversation seam.OpaqueID) error {
 	pending := false
 	for _, a := range f.rehomeAttempts {
 		if a.from == conversation || a.to == conversation {
-			if a.ioPanic {
-				return inboxRehomeOutcomeUnknown()
-			}
 			pending = true
 		}
 	}
 	for _, r := range f.inbox {
 		if r.rehome != nil && (r.rehome.from == conversation || r.rehome.to == conversation) {
-			if r.rehome.ioPanic {
-				return inboxRehomeOutcomeUnknown()
-			}
 			pending = true
 		}
 	}
@@ -81,15 +70,8 @@ func (s *Store) rehomeInboxExact(f *flightMemory, r *inboxRecord, from, to seam.
 }
 
 func validateInboxRehomeLocked(f *flightMemory, r *inboxRecord, a *inboxRehomeAttempt) error {
-	if a != nil && a.ioPanic {
-		return inboxRehomeOutcomeUnknown()
-	}
 	if a == nil || a.ioBusy || f.inbox[a.item.ItemID] != r || r.rehome != a || f.rehomeAttempts[a.item.ItemID] != a || r.claim != nil ||
 		r.item.ConversationID != a.from || r.item.State != "pending" || (a.phase != "queue" && a.phase != "done") {
-		return inboxRehomePending()
-	}
-	raw, err := snapshotInboxRehome(f, r)
-	if err != nil || !bytes.Equal(raw, a.snapshot) {
 		return inboxRehomePending()
 	}
 	return nil
@@ -135,8 +117,15 @@ func inboxRehomeIO(f *flightMemory, a *inboxRehomeAttempt, io func() error) (err
 		f.mu.Lock()
 		a.ioBusy = false
 		if panicValue != nil {
-			a.ioPanic = true
-			panic(panicValue)
+			// A panicked write is a failed write: drop the move so the next
+			// attempt marks the item again, and report the failure to the caller.
+			if r := f.inbox[a.item.ItemID]; r != nil && r.rehome == a {
+				r.rehome = nil
+			}
+			if f.rehomeAttempts[a.item.ItemID] == a {
+				delete(f.rehomeAttempts, a.item.ItemID)
+			}
+			err = fmt.Errorf("conversation: the move of inbox item %s panicked while writing: %v", a.item.ItemID, panicValue)
 		}
 	}()
 	return io()
