@@ -20,7 +20,7 @@ func (s *Store) readGoalChildAttributionDurable(ctx context.Context, parentOpera
 	if !ok || adm.Child.ConversationID == "" {
 		return out, producerUnavailable("goal_child_admission_missing")
 	}
-	files, err := settledFiles(s.transcriptFiles)
+	files, err := s.archiveTranscriptView(adm.Child.ConversationID)
 	if err != nil {
 		return out, err
 	}

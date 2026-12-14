@@ -15,15 +15,18 @@ import (
 // conversation is visible. A nil Grant is a known helper with no authority,
 // never evidence that the conversation is an ordinary operator conversation.
 type conversationChildAuthority struct {
-	WorkOriginID seam.OpaqueID               `json:"work_origin_id"`
-	Grant        *seam.OperatorGrantSnapshot `json:"grant,omitempty"`
+	Grant *seam.OperatorGrantSnapshot `json:"grant,omitempty"`
 }
 
-// ReadDelegatedConversationGrant is the operator grant a helper conversation
-// was created with: its root names it, or the root of the conversation it
-// continues does. A conversation whose roots name no helper is an ordinary
-// chat (false). Helpers made before roots named them are found in the child
-// book loaded at start, then in the first lines of their transcript.
+// IsDelegatedConversation and operator-grant selection share the same
+// authority. A helper stays a helper even when its grant is nil.
+func (s *Store) IsDelegatedConversation(ctx context.Context, id seam.OpaqueID) (bool, error) {
+	_, delegated, err := s.ReadDelegatedConversationGrant(ctx, id)
+	return delegated, err
+}
+
+// New helpers and successors carry their grant at creation. Older successors
+// only stored a pointer to the conversation holding the permission ceiling.
 func (s *Store) ReadDelegatedConversationGrant(ctx context.Context, id seam.OpaqueID) (*seam.OperatorGrantSnapshot, bool, error) {
 	seen := make(map[seam.OpaqueID]bool)
 	for id != "" && !seen[id] {
@@ -40,16 +43,16 @@ func (s *Store) ReadDelegatedConversationGrant(ctx context.Context, id seam.Opaq
 			return nil, false, operatorGrantTranscriptUnavailable(err)
 		}
 		switch {
-		case predecessor != "":
-			id = predecessor
-			continue
 		case root.ChildAuthority != nil:
 			return root.ChildAuthority.Grant.Clone(), true, nil
 		case root.RolloverPredecessor != "":
 			id = root.RolloverPredecessor
 			continue
 		case root.OperatorGrantCoverage != 0:
-			return nil, false, nil // its writer marked helpers at creation; this is not one
+			return nil, false, nil
+		case predecessor != "":
+			id = predecessor
+			continue
 		}
 		if grant, known := s.legacyChildAssignmentGrant(id); known {
 			return grant, true, nil
@@ -60,11 +63,11 @@ func (s *Store) ReadDelegatedConversationGrant(ctx context.Context, id seam.Opaq
 		}
 		id = predecessor
 	}
-	return nil, false, nil
+	return nil, false, operatorGrantTranscriptUnavailable(errors.New("conversation has no readable grant destination"))
 }
 
-// readGrantRoot reads the conversation's first line: its root, or, for a
-// conversation made by a rollover, the conversation it continues.
+// The first record carries the permission ceiling for either a fresh
+// conversation or a successor. Only older rollovers need their previous home.
 func (f *TranscriptFiles) readGrantRoot(id seam.OpaqueID) (ConversationRoot, seam.OpaqueID, error) {
 	var root ConversationRoot
 	path, transcriptID, err := f.path(string(id))
@@ -78,28 +81,32 @@ func (f *TranscriptFiles) readGrantRoot(id seam.OpaqueID) (ConversationRoot, sea
 	defer stream.Close()
 	reader := bufio.NewReaderSize(io.LimitReader(stream, windowHeadMaxBytes), 4096)
 	head, _ := reader.Peek(512)
-	if kind := lineKind(head); kind == "message" || kind == "admission" || kind == "result" {
+	if kind := lineKind(head); kind != "" && kind != factKinds {
 		return root, "", nil
 	}
 	raw, err := reader.ReadBytes('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
+	if err != nil {
 		return root, "", err
 	}
 	line, err := decodeTranscriptLine(raw, 1, string(id), transcriptID)
 	if err != nil {
-		return root, "", nil // an unreadable first line names nothing
+		return root, "", err
 	}
-	if line.Kind == factKinds && line.Fact == factRollover {
+	switch line.Fact {
+	case factRoot:
+		err = json.Unmarshal(line.Value, &root)
+	case factRollover:
 		var fact rolloverFact
-		if json.Unmarshal(line.Value, &fact) == nil {
+		if err = json.Unmarshal(line.Value, &fact); err != nil {
+			return root, "", err
+		}
+		if fact.Authority == nil {
 			return root, fact.View.Predecessor.ConversationID, nil
 		}
-		return root, "", nil
+		root.ChildAuthority = fact.Authority.Child
+		root.OperatorGrantCoverage = 1
 	}
-	if line.Kind == factKinds && line.Fact == factRoot {
-		_ = json.Unmarshal(line.Value, &root)
-	}
-	return root, "", nil
+	return root, "", err
 }
 
 // legacyChildAssignmentGrant is the grant of the child the boot-loaded child
@@ -151,8 +158,11 @@ func (f *TranscriptFiles) legacyDelegatedGrant(ctx context.Context, id seam.Opaq
 			break
 		}
 		raw, err := reader.ReadBytes('\n')
-		if err != nil {
+		if errors.Is(err, io.EOF) {
 			break
+		}
+		if err != nil {
+			return nil, false, "", operatorGrantTranscriptUnavailable(err)
 		}
 		line, err := decodeTranscriptLine(raw, number, string(id), transcriptID)
 		if err != nil {
@@ -169,7 +179,7 @@ func (f *TranscriptFiles) legacyDelegatedGrant(ctx context.Context, id seam.Opaq
 				return nil, false, rollover.View.Predecessor.ConversationID, nil
 			}
 		case line.Kind == "admission":
-			if line.Origin != nil && line.Origin.Work != nil && line.Origin.Work.OriginKind == "child" {
+			if line.Origin != nil && line.Origin.Work != nil && (line.Origin.Work.OriginKind != "wake" || line.Origin.Work.Producer.Kind == seam.DAGRunWorkProducerKind) {
 				return line.OperatorGrant.Clone(), true, "", nil
 			}
 		}

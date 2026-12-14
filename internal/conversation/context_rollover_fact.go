@@ -24,6 +24,13 @@ type rolloverFact struct {
 	// successor whose own facts did not land after this fact.
 	Title       string `json:"title,omitempty"`
 	TitleSource string `json:"title_source,omitempty"`
+	// Store the successor's permission ceiling with the handoff, before
+	// setup or archival can separate it from its predecessor.
+	Authority *rolloverAuthority `json:"authority,omitempty"`
+}
+
+type rolloverAuthority struct {
+	Child *conversationChildAuthority `json:"child,omitempty"`
 }
 
 // rebuildCommittedRollovers refills the context hub's rollover books from the

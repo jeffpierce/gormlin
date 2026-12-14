@@ -1,40 +1,69 @@
 package conversation
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// goalChildInvocation is the operation of the first admission in the child
-// conversation's read window whose work origin is the child admission's.
+// The first work admission names the operation whose usage belongs to the
+// child. Its operation differs from the assignment's creation operation.
+// Recovery needs neither later turns nor the current context window.
 func (f *TranscriptFiles) goalChildInvocation(ctx context.Context, child seam.ChildAdmission) (seam.OpaqueID, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	conversationID := string(child.Child.ConversationID)
-	defer f.lockConv(conversationID, "goal_child_invocation")()
-	state, _, _, err := f.state(conversationID)
+	id := string(child.Child.ConversationID)
+	path, _, err := f.path(id)
 	if err != nil {
 		return "", err
 	}
-	for _, line := range state.ordered {
-		if line.Kind != "admission" || line.Origin == nil || line.Origin.Work == nil || line.Origin.Work.WorkOriginID != child.WorkOriginID {
+	file, _, err := openTranscriptScanStream(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	bounded := &io.LimitedReader{R: file, N: windowHeadMaxBytes}
+	reader := bufio.NewReader(bounded)
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		head, _ := reader.Peek(512)
+		kind := lineKind(head)
+		if kind == "message" || kind == "result" {
+			break
+		}
+		raw, err := reader.ReadBytes('\n')
+		if errors.Is(err, io.EOF) {
+			if bounded.N == 0 {
+				return "", fmt.Errorf("conversation %s: opening admission exceeds %d bytes", id, windowHeadMaxBytes)
+			}
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if kind != "admission" {
 			continue
 		}
-		var accepted seam.Accepted
-		if json.Unmarshal(line.Accepted, &accepted) == nil && accepted.OperationID != "" {
-			return accepted.OperationID, nil
+		var row struct {
+			OperationID seam.OpaqueID       `json:"operation_id"`
+			Origin      seam.AcceptedOrigin `json:"origin"`
+		}
+		if err := json.Unmarshal(raw, &row); err != nil {
+			return "", fmt.Errorf("read opening admission of %s: %w", id, err)
+		}
+		if row.Origin.Work != nil && row.Origin.Work.WorkOriginID == child.WorkOriginID && row.OperationID != "" {
+			return row.OperationID, nil
 		}
 	}
 	return "", producerUnavailable("goal_child_invocation_not_retained")
 }
 
-// lineKind is the "kind" an encoded transcript line states in its envelope,
-// read without decoding the line: the envelope is written before any body, so
-// the key is in the first few hundred bytes. "" means it was not found there.
 func lineKind(line []byte) string {
 	head := line[:min(len(line), 512)]
 	const key = `"kind":"`
