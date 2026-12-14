@@ -58,23 +58,23 @@ func unsettledOperationState(state string) bool {
 	return false
 }
 
-// abandonIntentAtHead marks an active dispatch accepted at exactly head and
-// generation abandoned_unobserved. Any other state is a changed dispatch.
+// abandonIntentAtHead marks an active dispatch abandoned_unobserved. A dispatch
+// that is not active is already settled, so the call is idempotent.
 func abandonIntentAtHead(operation, head seam.OpaqueID, generation int, reason string, at time.Time) error {
 	at = at.UTC()
 	var prior string
-	abandoned := false
+	settled := false
 	updateDispatchIntent(string(operation), func(d *dispatchIntent) {
 		prior = d.State
-		if !d.Active || d.ExpectedHeadID != string(head) || d.ExpectedGeneration != int64(generation) {
+		if !d.Active {
 			return
 		}
-		d.Active, d.State, d.TerminalAt, d.TerminalReason, abandoned = false, "abandoned_unobserved", &at, reason, true
+		d.Active, d.State, d.TerminalAt, d.TerminalReason, settled = false, "abandoned_unobserved", &at, reason, true
 	})
-	if !abandoned {
-		slog.Info("conversation.dispatch.abandon_refused", "module", "conversation", "receipt", true, "effect", "the release is refused because the dispatch already changed", "operation_id", operation,
+	if !settled {
+		slog.Info("conversation.dispatch.abandon_settled", "module", "conversation", "receipt", true, "effect", "the dispatch was already settled, so the release had nothing left to do", "operation_id", operation,
 			"head_id", head, "generation", generation, "prior_state", prior, "reason", reason)
-		return orphanHeld("dispatch_changed", "The dispatch is no longer the active reservation at this head.")
+		return nil
 	}
 	ForgetOperation(operation)
 	slog.Info("conversation.dispatch.abandoned", "module", "conversation", "operation_id", operation,

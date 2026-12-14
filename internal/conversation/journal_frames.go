@@ -25,11 +25,6 @@ func appendFrame(ctx context.Context, frame seam.ConversationFrame, _ ...*Transc
 	if err := validateCanonicalFrame(frame); err != nil {
 		return frame, err
 	}
-	intent, ok := dispatchIntentFor(string(frame.OperationID))
-	if !ok {
-		return frame, journalError(seam.CodeProtocolUnqualified, "frame_operation_unknown", "The frame names an operation this process did not accept.")
-	}
-	_ = intent
 	if existing, replay := journalFrameFor(frame.OperationID, frame.EventKey); replay {
 		return existing, nil
 	}
