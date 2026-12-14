@@ -24,6 +24,7 @@ func TestExternalFileChangeIsReloadedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, ours)
 	first := engineTestSave(t, ours, "ours-1", "ours", "written by this store")
 	if _, err := ours.ReadMemory(ctx, "main", first); err != nil {
 		t.Fatal(err)
@@ -33,6 +34,7 @@ func TestExternalFileChangeIsReloadedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, theirs)
 	second := engineTestSave(t, theirs, "theirs-1", "theirs", "written behind this store's back")
 	for i := 0; i < 3; i++ {
 		got, err := ours.ReadMemory(ctx, "main", second)
@@ -83,6 +85,7 @@ func TestViewKeepsItsGenerationAcrossASave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	first := engineTestSave(t, store, "v-1", "before", "saved before the view")
 	before, err := store.AcquireView(ctx, "main")
 	if err != nil {

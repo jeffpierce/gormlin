@@ -20,6 +20,7 @@ func TestSavedMemoryAutoEmbeddingSurvivesReopenAndReportsVectorCommit(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	mutation := seam.PalaceMemoryMutation{CommandID: "save-auto-1", Database: "main", Action: "save",
 		Memory: seam.PalaceMemory{MemoryType: "note", Subject: "subject", Content: "body"}}
 	saved, err := store.MutateMemory(ctx, mutation)
@@ -30,6 +31,7 @@ func TestSavedMemoryAutoEmbeddingSurvivesReopenAndReportsVectorCommit(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/tags":
@@ -73,6 +75,7 @@ func TestAutomaticEmbeddingFailureDoesNotClaimIndexed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	mutation := seam.PalaceMemoryMutation{CommandID: "save-failed-embed", Database: "main", Action: "save",
 		Memory: seam.PalaceMemory{MemoryType: "note", Content: "saved despite provider failure"}}
 	saved, err := store.MutateMemory(ctx, mutation)

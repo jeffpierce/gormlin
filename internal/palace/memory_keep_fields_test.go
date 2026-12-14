@@ -15,6 +15,7 @@ func TestMutateMemoryKeepFieldsOnArchiveFlip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	created, err := store.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "kf-create", Database: "main", Action: "save",
 		Memory: seam.PalaceMemory{MemoryType: "note", Subject: "s", Content: "c", Keywords: []string{"k1", "k2"}, Tags: []string{"t1"}, Foundational: true}})
 	if err != nil {

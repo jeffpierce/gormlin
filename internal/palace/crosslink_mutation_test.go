@@ -26,14 +26,26 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func crosslinkFixture(t *testing.T) (context.Context, *Store, string) {
+// crosslinkOpen opens a store on dir and closes it when the test ends. Every
+// store this file opens is closed: an open store can still write dir after the
+// test body returns (the citation sweep and its retry loop write the catalog,
+// _gormlin-meta.gob, on a goroutine), which races t.TempDir's removal and fails
+// the test with "directory not empty". Close stops that work.
+func crosslinkOpen(t *testing.T, ctx context.Context, dir string) *Store {
 	t.Helper()
-	ctx := context.Background()
-	dir := t.TempDir()
 	store, err := Open(ctx, dir, "prime", slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = store.Close() })
+	return store
+}
+
+func crosslinkFixture(t *testing.T) (context.Context, *Store, string) {
+	t.Helper()
+	ctx := context.Background()
+	dir := t.TempDir()
+	store := crosslinkOpen(t, ctx, dir)
 	citationCreateDatabase(t, store, "vault")
 	citationSaveMemory(t, ctx, store, "m1", "prime", 0, "", "prime root", "body")
 	citationSaveMemory(t, ctx, store, "m2", "vault", 0, "", "vault root", "body")
@@ -99,10 +111,7 @@ func TestCrosslinkLinkPersistsRevisionAndLeavesSnapshotsUntouched(t *testing.T) 
 		t.Fatal("a crosslink write rewrote a per-database snapshot")
 	}
 
-	reopened, err := Open(ctx, dir, "prime", slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := crosslinkOpen(t, ctx, dir)
 	reopened.mu.Lock()
 	state := reopened.crosslinkStateLocked()
 	rows, revision, next := state.count(), state.revision, state.nextID
@@ -135,10 +144,7 @@ func TestCrosslinkRepeatedCommandIDReplaysOrConflicts(t *testing.T) {
 	if got, want := store.crosslinks.replay[key].RequestDigest, fmt.Sprintf("%x", sha256.Sum256([]byte(oldPayload))); got != want {
 		t.Fatalf("persisted replay digest = %s, historical digest = %s", got, want)
 	}
-	store, err = Open(ctx, dir, "prime", slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
+	store = crosslinkOpen(t, ctx, dir)
 	again, err := store.MutateCrosslink(ctx, crosslinkLink("c1", 0, 0.5))
 	if err != nil || again.Added != first.Added || again.SavedAt != first.SavedAt || again.CrosslinkRevision != first.CrosslinkRevision {
 		t.Fatalf("replay changed original result: %+v %v", again, err)
@@ -157,10 +163,7 @@ func TestCrosslinkAnnotationSurvivesReopenAndUnlinks(t *testing.T) {
 		t.Fatalf("annotation link = %+v, %v", added, err)
 	}
 
-	store, err = Open(ctx, dir, "prime", slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
+	store = crosslinkOpen(t, ctx, dir)
 	service := NewCrosslinkService(store, store, slog.Default())
 	page, err := service.QueryCrosslinks(ctx, seam.PalaceCrosslinkQuery{Database: link.SourceDB, MemoryID: link.SourceID})
 	if err != nil || len(page.Rows) != 1 || page.Rows[0].Class != int(EdgeClassUnclassified) || page.Rows[0].RelationType != link.RelationType {

@@ -34,6 +34,7 @@ func newOccurrenceFixture(t *testing.T, subjects ...string) *occurrenceFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	for i, subject := range subjects {
 		if _, err := store.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: fmt.Sprintf("occ-seed-%d", i),
 			Database: "main", Action: "save",

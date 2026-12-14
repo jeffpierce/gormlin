@@ -39,6 +39,7 @@ func newGraphContextFixture(t *testing.T) *graphContextFixture {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	closeOnCleanup(t, store)
 	return &graphContextFixture{t: t, ctx: ctx, store: store}
 }
 

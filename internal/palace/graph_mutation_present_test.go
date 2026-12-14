@@ -19,6 +19,7 @@ func TestGraphLinkRepeatIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	f := &graphContextFixture{t: t, ctx: ctx, store: store}
 	a, b := f.memory("a"), f.memory("b")
 	link := func(id string, bidirectional bool) seam.PalaceGraphReceipt {

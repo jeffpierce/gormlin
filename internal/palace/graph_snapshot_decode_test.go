@@ -102,6 +102,7 @@ func TestGraphQueryOpensUnsignedLegacySnapshotWithoutRewrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	page, err := store.QueryGraph(context.Background(), seam.PalaceGraphQuery{Database: "legacy", MemoryID: 1, Direction: "outgoing"})
 	if err != nil {
 		t.Fatal(err)
@@ -140,6 +141,7 @@ func TestGraphQuerySignedUnknownAndCorruptControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	page, err := store.QueryGraph(context.Background(), seam.PalaceGraphQuery{Database: "signed", MemoryID: 1, Direction: "outgoing"})
 	if err != nil {
 		t.Fatal(err)

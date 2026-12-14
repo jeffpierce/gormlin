@@ -48,6 +48,7 @@ func TestCitationProjectionResolvesDanglingAndOutOfScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	citationCreateDatabase(t, store, "handoff")
 	citationCreateDatabase(t, store, "vault")
 
@@ -172,6 +173,7 @@ func TestCitationProjectionStaleTransitionRebuildsAtNewGeneration(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	r1 := citationSaveMemory(t, ctx, store, "s1", "prime", 0, "", "root memory", "body")
 	r2 := citationSaveMemory(t, ctx, store, "s2", "prime", 0, "", "no citation yet", "body")
 
@@ -213,6 +215,7 @@ func TestCitationServiceRejectsUnqualifiedRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	service := NewCitationsService(store, slog.Default())
 
 	cases := []seam.PalaceCitationsQuery{

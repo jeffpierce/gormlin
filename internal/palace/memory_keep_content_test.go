@@ -16,6 +16,7 @@ func TestMutateMemoryKeepContentOnArchiveFlip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	body := strings.Repeat("body é😀 ", 400)
 	created, err := store.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "keep-create", Database: "main", Action: "save",
 		Memory: seam.PalaceMemory{MemoryType: "note", Subject: "keep me", Content: body}})
