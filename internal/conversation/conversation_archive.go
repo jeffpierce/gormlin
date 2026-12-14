@@ -121,7 +121,8 @@ func (s *Store) archiveQuiet(ctx context.Context, cmd seam.ConversationArchiveCo
 // UnarchiveConversation moves the transcript back; the catalog lists it again,
 // work held for it resumes, and the messages it had queued are in its queue
 // for review (archive held them; conversation_archive_memory.go). One that is
-// already active is answered as unarchived.
+// already active is answered as unarchived; an inbox queue log that cannot be
+// read refuses it.
 func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
 	// The catalog push goes out after hub.action is released (deferred calls run last-in first).
 	ctx, flushNotifications := stateNotificationScope(ctx)
@@ -147,10 +148,14 @@ func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.Conversation
 		return rep, nil
 	}
 	// Its held messages come back for review, not for delivery: put the queue
-	// log back while it is still archived (once per process).
+	// log back while it is still archived (once per process), so the restore
+	// holds them. A log that cannot be read refuses the unarchive: moved back
+	// first, the restore that reads the log later finds the conversation
+	// listed and sends a message an archive before the boot restore left there.
 	if err := s.RestoreDurableInbox(ctx); err != nil {
 		s.log.Warn("conversation.inbox.unarchive_restore_failed", "module", "conversation", "conversation_id", cmd.ConversationID,
-			"cause", err.Error(), "effect", "its held messages come back when the inbox is next put back")
+			"cause", err.Error(), "effect", "the unarchive is refused and the conversation stays archived until the inbox queue log can be read")
+		return s.refuseArchive("unarchive", cmd, fmt.Errorf("the conversation stays archived: its saved queued messages could not be read to keep them held for review (%w)", err))
 	}
 	// Match archive/delete placement ordering: the action lock is acquired
 	// first, then the exact conversation's lifecycle lease. Release the lease

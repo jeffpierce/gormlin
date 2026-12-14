@@ -139,15 +139,18 @@ func (s *Store) releaseInterruptSubmission(pending *inboxSubmissionAttempt, reme
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	id := pending.item.ItemID
-	delete(f.inboxSubmissions, id)
 	delete(f.appending, id)
 	if pending.queued && f.inbox[id] == nil {
 		// Its line was written before the turn was cancelled, but the message
-		// was not queued after all: a restart must not bring it back.
+		// was not queued after all: a restart must not bring it back. The
+		// settle line is written while the reservation still holds the id, so
+		// a same-ID retry (refused as still being queued until then) cannot
+		// queue a line first that this settle would close.
 		f.mu.Unlock()
 		s.settleInboxQueued([]seam.InboxItem{pending.item}, "not_queued")
 		f.mu.Lock()
 	}
+	delete(f.inboxSubmissions, id)
 	if !remember || f.inbox[id] != nil {
 		delete(f.interruptRetries, id)
 		return

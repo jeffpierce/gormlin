@@ -15,10 +15,13 @@ import (
 // shows it to a goal runtime that is settling the cancelled turn), flight.mu is
 // released, the queue line is appended to the inbox queue log, then onQueued
 // runs (it cancels the running turn) and the item becomes a claimable inbox
-// record. A line that did not save refuses the message and cancels nothing
-// (writeInboxQueueLine). An exact Send now that already wrote its whole line
-// and cancelled the turn (pending.queued, signalReservedInterrupt) writes no
-// second line: that one holds the message.
+// record. A line that did not save refuses the message (writeInboxQueueLine)
+// and onQueued is not called. On the non-exact route the message's grace
+// timer (interruptCancelGrace, internal/message) cancels the turn when this
+// write takes longer, even before it returns: a write that then fails leaves
+// the turn cancelled and the message refused to its sender. An exact Send now
+// that already wrote its whole line and cancelled the turn (pending.queued,
+// signalReservedInterrupt) writes no second line: that one holds the message.
 func (s *Store) finishInterruptSubmission(ctx context.Context, f *flightMemory, pending *inboxSubmissionAttempt, onQueued func()) (seam.InboxItem, error) {
 	item := pending.item
 	if f.appending == nil {
@@ -58,7 +61,9 @@ func (s *Store) finishInterruptSubmission(ctx context.Context, f *flightMemory, 
 }
 
 // appendingInterruptItems lists the Send-now items of one conversation that are
-// recorded in memory and not yet on disk. f.mu must be held.
+// recorded in memory but not yet claimable inbox records: their queue line is
+// being written, or is already written (an exact Send now writes it before it
+// cancels the turn, signalReservedInterrupt). f.mu must be held.
 func (f *flightMemory) appendingInterruptItems(conversation seam.OpaqueID) []seam.InboxItem {
 	var out []seam.InboxItem
 	for _, item := range f.appending {

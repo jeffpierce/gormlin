@@ -30,7 +30,8 @@ func (s *Store) requeueQueueLog(line inboxQueueLine) error {
 
 // writeInboxQueueLine appends the queued line of a message the person or a
 // steer just sent. A message whose line did not save is not queued: the
-// caller refuses it before anything else happens (Send now cancels nothing),
+// caller refuses it before anything else happens (Send now cancels nothing,
+// unless the non-exact route's grace timer already cancelled the turn),
 // so the sender keeps the message (the page puts it back in the composer, to
 // send again) instead of losing it at the next restart.
 func (s *Store) writeInboxQueueLine(item seam.InboxItem, replay *inboxReplay, route string) error {
