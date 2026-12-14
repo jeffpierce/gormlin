@@ -57,7 +57,7 @@ func TestGoalWakeClaimVersusWithdrawal(t *testing.T) {
 				t.Fatal(err)
 			}
 			goalTarget := seam.GoalTarget{StandingAgentID: target.StandingAgentID, Original: target, Current: target, ChainState: "current"}
-			observation, err := reopened.InspectGoalWakeRecovery(ctx, goalTarget, "goal", wake.CommandID, wake.WorkOriginID)
+			observation, err := reopened.InspectGoalWakeRecovery(ctx, goalTarget, "goal", wake.CommandID)
 			want := "settled"
 			if item.State == seam.InboxStatePreparing {
 				want = "claimed"
@@ -65,7 +65,7 @@ func TestGoalWakeClaimVersusWithdrawal(t *testing.T) {
 			if err != nil || observation.State != want {
 				t.Fatalf("reopened %s: %+v %v", want, observation, err)
 			}
-			if _, err = reopened.RestoreGoalWake(ctx, goalTarget, "goal", wake.CommandID, wake.WorkOriginID,
+			if _, err = reopened.RestoreGoalWake(ctx, goalTarget, "goal", wake.CommandID,
 				func(context.Context, seam.WakeAdmission) error { t.Fatal("terminal wake rebound"); return nil }); err == nil {
 				t.Fatal("terminal wake restored")
 			}

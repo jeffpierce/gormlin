@@ -24,43 +24,32 @@ func (s *Store) mayRule(ctx context.Context, run seam.ConversationCoordinate, ac
 	execution := tools.ExecutionContextFrom(ctx)
 	if execution.AcceptedOrigin != nil && execution.AcceptedOrigin.ConversationID == accepted.ConversationID &&
 		execution.StandingAgentID == accepted.StandingAgentID && execution.OperationID == accepted.OperationID {
-		provenance, refusal := tools.PrimeMutationAuthority(ctx)
-		s.log.Info("DAG full authority checked", "module", "dag", "receipt", true,
-			"standing_agent_id", accepted.StandingAgentID, "conversation_id", accepted.ConversationID,
-			"operation_id", execution.OperationID, "provenance", provenance, "provenance_cause", refusal, "allowed", refusal == "")
-		if refusal == "" && provenance != "tool_face" {
-			return true, provenance, nil
+		access, refusal := tools.PrimeMutationAuthority(ctx)
+		if refusal == "" && access != "tool_face" {
+			return true, access, nil
 		}
 	}
 	seen := map[seam.OpaqueID]bool{}
 	cur := run
 	for depth := 0; depth < maxSpawnChain && cur.ConversationID != "" && !seen[cur.ConversationID]; depth++ {
 		seen[cur.ConversationID] = true
-		lineage, lineageErr := s.conversations.ReadInboxLineageWrite(ctx, cur)
-		if lineageErr != nil {
-			if depth == 0 {
-				return false, "", lineageErr
-			}
-			// An ancestor that can no longer be read cannot vouch for the caller; keep climbing.
-			s.log.Warn("DAG spawn chain ancestor unreadable", "module", "dag", "ancestor_conversation_id", cur.ConversationID, "depth", depth, "cause", diagnosticCause(lineageErr),
-				"effect", "this ancestor is skipped; the walk continues above it")
-			lineage = []seam.ConversationCoordinate{cur}
+		chats, err := s.conversations.InboxConversations(ctx, cur)
+		if err != nil {
+			return false, "", err
 		}
-		ids := []seam.OpaqueID{cur.ConversationID}
-		for _, c := range lineage {
-			if accepted.StandingAgentID == cur.StandingAgentID && accepted.ConversationID != "" && c.ConversationID == accepted.ConversationID {
+		for _, c := range chats {
+			if accepted.StandingAgentID == cur.StandingAgentID && accepted.StandingAgentID == c.StandingAgentID && c.ConversationID == accepted.ConversationID {
 				if depth == 0 {
 					return true, "submitter", nil
 				}
 				return true, "ancestor", nil
 			}
-			ids = append(ids, c.ConversationID)
 		}
 		var next seam.ConversationCoordinate
 		found := false
-		for _, id := range ids {
+		for _, c := range chats {
 			var spawnErr error
-			if next, found, spawnErr = s.readSpawnParent(ctx, id); spawnErr != nil {
+			if next, found, spawnErr = s.readSpawnParent(ctx, c.ConversationID); spawnErr != nil {
 				return false, "", spawnErr
 			}
 			if found {

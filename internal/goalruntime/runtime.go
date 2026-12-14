@@ -123,13 +123,6 @@ func (r *Runtime) SetCommandKickoff(kickoff func(context.Context, seam.GoalRecei
 	}
 }
 
-func (r *Runtime) TargetResolver(reader interface {
-	ReadContextSuccessor(context.Context, seam.OpaqueID) (seam.ContextRollover, error)
-	ReadConversationCoordinate(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, error)
-}) seam.GoalTargetResolver {
-	return targetResolver{reader: reader}
-}
-
 func (r *Runtime) ReadGoal(ctx context.Context, q seam.GoalReadQuery) (seam.GoalReadReply, error) {
 	if r == nil || r.store == nil {
 		return seam.GoalReadReply{}, fmt.Errorf("goal runtime is unavailable")

@@ -74,7 +74,7 @@ func TestRetainedRolloverSettlesFromArchivedPredecessor(t *testing.T) {
 	}
 }
 
-func TestRetainedRolloverHistoricalLineageAcrossArchive(t *testing.T) {
+func TestRetainedRolloverDestinationsAcrossArchive(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	h, err := homes.Open(root, nil)
@@ -85,22 +85,22 @@ func TestRetainedRolloverHistoricalLineageAcrossArchive(t *testing.T) {
 	if err = s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
 		t.Fatal(err)
 	}
-	a := retainedRolloverCoordinate(t, s.transcriptFiles, "lineage-a")
-	b := retainedRolloverCoordinate(t, s.transcriptFiles, "lineage-b")
-	c := retainedRolloverCoordinate(t, s.transcriptFiles, "lineage-c")
-	retainedRolloverLink(t, s.transcriptFiles, "lineage-ab", a, b)
-	retainedRolloverLink(t, s.transcriptFiles, "lineage-bc", b, c)
+	a := retainedRolloverCoordinate(t, s.transcriptFiles, "destinations-a")
+	b := retainedRolloverCoordinate(t, s.transcriptFiles, "destinations-b")
+	c := retainedRolloverCoordinate(t, s.transcriptFiles, "destinations-c")
+	retainedRolloverLink(t, s.transcriptFiles, "destinations-ab", a, b)
+	retainedRolloverLink(t, s.transcriptFiles, "destinations-bc", b, c)
 	if err = s.transcriptFiles.moveToArchive(string(b.ConversationID)); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.rebuildCommittedRollovers(ctx, s.transcriptFiles); err != nil {
 		t.Fatal(err)
 	}
-	lineage, err := s.ReadInboxLineageRead(ctx, a)
-	if err != nil || len(lineage) != 3 || lineage[0].ConversationID != a.ConversationID || lineage[1].ConversationID != b.ConversationID || lineage[2].ConversationID != c.ConversationID {
-		t.Fatalf("historical lineage=%+v err=%v", lineage, err)
+	destinations, err := s.InboxConversations(ctx, a)
+	if err != nil || len(destinations) != 3 || destinations[0].ConversationID != a.ConversationID || destinations[1].ConversationID != b.ConversationID || destinations[2].ConversationID != c.ConversationID {
+		t.Fatalf("historical destinations=%+v err=%v", destinations, err)
 	}
-	if _, err = s.ResolveInboxDestinationRead(ctx, a); err == nil {
+	if _, err = s.ResolveInboxDestination(ctx, a); err == nil {
 		t.Fatal("active delivery silently traversed an archived successor")
 	}
 }

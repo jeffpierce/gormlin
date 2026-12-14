@@ -24,37 +24,41 @@ func (s *Store) replayChildAdmission(ctx context.Context, origin seam.OpaqueID, 
 	if err != nil {
 		return seam.ChildAdmission{}, err
 	}
-	// Assignments written before the stable key used random origin IDs.
-	// Match active legacy commands, then verify the exact retained envelope.
-	var known seam.OpaqueID
-	st.mu.Lock()
-	for id, rec := range st.origins {
-		if rec.Admission.CommandID != command.CommandID {
-			continue
-		}
-		if known != "" {
-			st.mu.Unlock()
-			return seam.ChildAdmission{}, admissionConflict("child_command_ambiguous", "More than one child owns this command.")
-		}
-		known = id
-	}
-	st.mu.Unlock()
-	if known != "" {
-		origin = known
-	}
+	// The stable key wins, including archived jobs. For pre-key assignments
+	// use the first admission of the command in a deterministic order.
 	if s.childCreationOriginPending(origin) {
 		return seam.ChildAdmission{}, admissionConflict("child_admission_unsettled", "The original child admission is still settling.")
 	}
 	job, _, err := s.homes.Jobs.ReadRetained(string(origin))
-	if jobfiles.IsMissing(err) && known == "" {
-		return seam.ChildAdmission{}, nil
+	if jobfiles.IsMissing(err) {
+		var first seam.ChildAdmission
+		st.mu.Lock()
+		for id, rec := range st.origins {
+			a := rec.Admission
+			if a.CommandID == command.CommandID && (first.WorkOriginID == "" || a.CreatedAt.Before(first.CreatedAt) ||
+				a.CreatedAt.Equal(first.CreatedAt) && id < first.WorkOriginID) {
+				first = a
+			}
+		}
+		st.mu.Unlock()
+		if first.WorkOriginID == "" {
+			return seam.ChildAdmission{}, nil
+		}
+		origin = first.WorkOriginID
+		if s.childCreationOriginPending(origin) {
+			return seam.ChildAdmission{}, admissionConflict("child_admission_unsettled", "The original child admission is still settling.")
+		}
+		job, _, err = s.homes.Jobs.ReadRetained(string(origin))
 	}
 	if err != nil {
-		return seam.ChildAdmission{}, fmt.Errorf("read retained child admission: %w", err)
+		return seam.ChildAdmission{}, fmt.Errorf("read retained child admission %s: %w", origin, err)
 	}
 	var record childOriginRecord
-	if job.Kind != childJobKind || json.Unmarshal(job.Body, &record) != nil {
-		return seam.ChildAdmission{}, admissionConflict("child_command_identity", "The original child assignment cannot be read.")
+	if job.Kind != childJobKind {
+		return seam.ChildAdmission{}, admissionConflict("child_command_identity", "The command belongs to another kind of job.")
+	}
+	if err := json.Unmarshal(job.Body, &record); err != nil {
+		return seam.ChildAdmission{}, fmt.Errorf("read retained child admission %s: %w", origin, err)
 	}
 	matchesDelivery := binding == nil && route == nil
 	if record.Delivery != nil {

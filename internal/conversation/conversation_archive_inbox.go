@@ -40,7 +40,7 @@ func (s *Store) archiveTranscriptView(id seam.OpaqueID) (*TranscriptFiles, error
 		return nil, fmt.Errorf("conversation %s has transcripts in both active and archive homes", id)
 	}
 	if activeErr != nil && !archived {
-		return nil, fmt.Errorf("conversation %s transcript is unavailable in both homes", id)
+		return nil, &NotFoundError{ConversationID: string(id)}
 	}
 	if activeErr != nil {
 		files, err = files.archiveView()

@@ -104,11 +104,7 @@ func (r *Runtime) recoverChildJobWake(ctx, lifetime context.Context, store comma
 		}
 		return movedChildWakeHeld(candidate, *d, target)
 	}
-	var expected seam.OpaqueID
-	if d.InboxBinding != nil {
-		expected = d.InboxBinding.InboxItemID
-	}
-	observed, err := recovery.InspectGoalWakeRecovery(ctx, target, candidate.GoalID, d.ContinuationCommand, expected)
+	observed, err := recovery.InspectGoalWakeRecovery(ctx, target, candidate.GoalID, d.ContinuationCommand)
 	if err != nil {
 		return err
 	}
@@ -125,10 +121,7 @@ func (r *Runtime) recoverChildJobWake(ctx, lifetime context.Context, store comma
 	if observed.State != "safe" {
 		return fmt.Errorf("goal child wake delivery is %s; inspect it before retrying", observed.State)
 	}
-	_, err = recovery.RestoreGoalWake(ctx, target, candidate.GoalID, d.ContinuationCommand, expected, func(bindCtx context.Context, wake seam.WakeAdmission) error {
-		if wake.CommandID != d.ContinuationCommand || (expected != "" && wake.WorkOriginID != expected) {
-			return fmt.Errorf("goal child wake prepared identity changed")
-		}
+	_, err = recovery.RestoreGoalWake(ctx, target, candidate.GoalID, d.ContinuationCommand, func(bindCtx context.Context, wake seam.WakeAdmission) error {
 		return r.store.RestoreChildJobWakeBinding(bindCtx, candidate, d.DecisionID, wake.WorkOriginID, wake.CommandID)
 	})
 	if err != nil {

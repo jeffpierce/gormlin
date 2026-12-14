@@ -77,11 +77,11 @@ func TestGoalWakeRecoveryAndVisibilityCursor(t *testing.T) {
 		t.Fatalf("continued page: %+v %v", page, err)
 	}
 	secondCursor := page.ThroughSequence
-	obs, err := store.InspectGoalWakeRecovery(ctx, target, "goal", first.CommandID, original.WorkOriginID)
+	obs, err := store.InspectGoalWakeRecovery(ctx, target, "goal", first.CommandID)
 	if err != nil || obs.State != "safe" || !obs.Published {
 		t.Fatalf("reopened preparation = %+v %v", obs, err)
 	}
-	restored, err := store.RestoreGoalWake(ctx, target, "goal", first.CommandID, original.WorkOriginID, func(context.Context, seam.WakeAdmission) error { return nil })
+	restored, err := store.RestoreGoalWake(ctx, target, "goal", first.CommandID, func(context.Context, seam.WakeAdmission) error { return nil })
 	if err != nil || !reflect.DeepEqual(restored, original) {
 		t.Fatalf("restored = %+v original=%+v err=%v", restored, original, err)
 	}
@@ -104,11 +104,11 @@ func TestGoalWakeRecoveryAndVisibilityCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	store = restart()
-	obs, err = store.InspectGoalWakeRecovery(ctx, target, "goal", first.CommandID, original.WorkOriginID)
+	obs, err = store.InspectGoalWakeRecovery(ctx, target, "goal", first.CommandID)
 	if err != nil || obs.State != "claimed" {
 		t.Fatalf("next-turn claim after restart = %+v %v", obs, err)
 	}
-	if _, err = store.RestoreGoalWake(ctx, target, "goal", first.CommandID, original.WorkOriginID, func(context.Context, seam.WakeAdmission) error { t.Fatal("claimed wake rebound"); return nil }); err == nil {
+	if _, err = store.RestoreGoalWake(ctx, target, "goal", first.CommandID, func(context.Context, seam.WakeAdmission) error { t.Fatal("claimed wake rebound"); return nil }); err == nil {
 		t.Fatal("claimed wake restored")
 	}
 	// A distinct goal wake claimed by an existing operation's tool round is
@@ -118,7 +118,7 @@ func TestGoalWakeRecoveryAndVisibilityCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	third := command("goal")
-	wake, err := store.AdmitWake(ctx, producer, third, func(context.Context, seam.WakeAdmission) error { return nil })
+	_, err = store.AdmitWake(ctx, producer, third, func(context.Context, seam.WakeAdmission) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestGoalWakeRecoveryAndVisibilityCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	store = restart()
-	obs, err = store.InspectGoalWakeRecovery(ctx, target, "goal", third.CommandID, wake.WorkOriginID)
+	obs, err = store.InspectGoalWakeRecovery(ctx, target, "goal", third.CommandID)
 	if err != nil || obs.State != "claimed" {
 		t.Fatalf("tool-round claim after restart = %+v %v", obs, err)
 	}
@@ -144,11 +144,11 @@ func TestGoalWakeRecoveryAndVisibilityCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	store = restart()
-	obs, err = store.InspectGoalWakeRecovery(ctx, target, "goal", fourth.CommandID, withdrawn.WorkOriginID)
+	obs, err = store.InspectGoalWakeRecovery(ctx, target, "goal", fourth.CommandID)
 	if err != nil || obs.State != "settled" {
 		t.Fatalf("withdrawal after restart = %+v %v", obs, err)
 	}
-	if _, err = store.RestoreGoalWake(ctx, target, "goal", fourth.CommandID, withdrawn.WorkOriginID, func(context.Context, seam.WakeAdmission) error { t.Fatal("withdrawn wake rebound"); return nil }); err == nil {
+	if _, err = store.RestoreGoalWake(ctx, target, "goal", fourth.CommandID, func(context.Context, seam.WakeAdmission) error { t.Fatal("withdrawn wake rebound"); return nil }); err == nil {
 		t.Fatal("withdrawn wake restored")
 	}
 }
@@ -201,7 +201,7 @@ func TestGoalWakeRecoveryUsesNewestSavedCopy(t *testing.T) {
 	if err = store.appendGoalWakeFact(ctx, coordinate.ConversationID, goalWakeFact{Phase: "published", GoalID: "goal", CommandID: first.CommandID, ItemID: original.WorkOriginID, Wake: &newest}); err != nil {
 		t.Fatal(err)
 	}
-	obs, err := store.InspectGoalWakeRecovery(ctx, target, "goal", first.CommandID, "an-older-item")
+	obs, err := store.InspectGoalWakeRecovery(ctx, target, "goal", first.CommandID)
 	if err != nil {
 		t.Fatalf("inspect with duplicate receipts: %v", err)
 	}

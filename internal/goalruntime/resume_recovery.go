@@ -10,12 +10,12 @@ import (
 )
 
 type resumeWakeRecovery interface {
-	InspectGoalWakeRecovery(context.Context, seam.GoalTarget, seam.OpaqueID, seam.OpaqueID, seam.OpaqueID) (conversation.GoalWakeRecovery, error)
-	RestoreGoalWake(context.Context, seam.GoalTarget, seam.OpaqueID, seam.OpaqueID, seam.OpaqueID, conversation.WakeAdmissionCommitHook) (seam.WakeAdmission, error)
+	InspectGoalWakeRecovery(context.Context, seam.GoalTarget, seam.OpaqueID, seam.OpaqueID) (conversation.GoalWakeRecovery, error)
+	RestoreGoalWake(context.Context, seam.GoalTarget, seam.OpaqueID, seam.OpaqueID, conversation.WakeAdmissionCommitHook) (seam.WakeAdmission, error)
 }
 
 // ReconcileResumeContinuation restores only the saved unclaimed wake. handled
-// is false when goal-owned history proves there was no prior wake intent, or
+// is false when no prior wake is saved, or
 // when the saved continuation can never finish: operations and inbox items end
 // with the process, so a decision from a previous process, or one aimed off the
 // goal's current conversation chain, is superseded and Resume binds a fresh
@@ -50,20 +50,13 @@ func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeW
 		// the chat the goal left is withdrawn at delivery (goals.InboxLifecycleCause), so nothing runs twice.
 		return false, r.supersedeDeadContinuation(ctx, receipt, *d, "saved_continuation_target_not_on_current_chain")
 	}
-	var expected seam.OpaqueID
-	if d.InboxBinding != nil {
-		expected = d.InboxBinding.InboxItemID
-	}
-	observed, err := store.InspectGoalWakeRecovery(ctx, target, receipt.GoalID, d.ContinuationCommand, expected)
+	observed, err := store.InspectGoalWakeRecovery(ctx, target, receipt.GoalID, d.ContinuationCommand)
 	if err != nil {
 		return true, err
 	}
 	switch observed.State {
 	case "safe":
-		wake, err := store.RestoreGoalWake(ctx, target, receipt.GoalID, d.ContinuationCommand, expected, func(bindCtx context.Context, admitted seam.WakeAdmission) error {
-			if admitted.CommandID != d.ContinuationCommand || (expected != "" && admitted.WorkOriginID != expected) {
-				return fmt.Errorf("goal resume recovery: prepared wake identity changed")
-			}
+		wake, err := store.RestoreGoalWake(ctx, target, receipt.GoalID, d.ContinuationCommand, func(bindCtx context.Context, admitted seam.WakeAdmission) error {
 			return r.store.RestoreResumeBinding(bindCtx, principal, receipt, d.DecisionID, admitted.WorkOriginID, admitted.CommandID)
 		})
 		if err == nil {
@@ -80,8 +73,7 @@ func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeW
 	case "live":
 		return true, resumeAlreadyRunning(receipt, *d, "the saved continuation is queued")
 	case "settled":
-		// A durable withdrawal before any claim proves that exact wake had no
-		// effect. Resume may create a new continuation without replaying it.
+		// Resume can replace a withdrawn wake.
 		return false, nil
 	default:
 		return true, fmt.Errorf("goal resume recovery: unrecognized wake recovery state %q", observed.State)

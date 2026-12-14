@@ -110,7 +110,7 @@ func (s *Store) admitWakeWithHook(ctx context.Context, producer *WorkProducer, c
 	var retainedPublished bool
 	if cmd.InboxOrigin == "goal" {
 		target := seam.GoalTarget{StandingAgentID: cmd.Destination.StandingAgentID, Original: cmd.Destination, Current: cmd.Destination, ChainState: "current"}
-		observation, fact, inspectErr := s.inspectGoalWake(ctx, target, seam.OpaqueID(cmd.InboxSourceRef), cmd.CommandID, "")
+		observation, fact, inspectErr := s.inspectGoalWake(ctx, target, seam.OpaqueID(cmd.InboxSourceRef), cmd.CommandID)
 		if inspectErr != nil {
 			return retained, inspectErr
 		}
