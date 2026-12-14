@@ -10,10 +10,9 @@ import (
 )
 
 type inboxClaimStep struct {
-	name               string
-	claim, abort       any
-	claimed, aborted   bool
-	claimErr, abortErr error
+	name             string
+	claim, abort     any
+	claimed, aborted bool
 }
 
 // A process-local pre-exposure transaction. A next-turn claim stays attached
@@ -138,10 +137,6 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 		}
 		writeErr = inboxClaimIO(ctx, f, a, func() error { return files.AppendFact(ctx, string(conversation), step.name, step.claim) })
 		step.claimed = writeErr == nil
-		var attempted *TranscriptAppendError
-		if errors.As(writeErr, &attempted) {
-			step.claimErr = writeErr
-		}
 	}
 	if writeErr != nil {
 		s.log.Warn("conversation.inbox.claim_write_failed", "module", "conversation", "conversation_id", conversation,

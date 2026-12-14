@@ -11,10 +11,11 @@ import (
 
 // AppendCopiedMessages writes a new conversation's copied history (Branch)
 // with one open, one write and one Sync for the whole set, instead of a
-// synced append per message. Each line is validated and keyed exactly like
-// AppendMessage (conversation/generation/role); a retry that finds an
-// identical line reuses it. The messages carry no operation: they were
-// committed by the source conversation, not by a turn of this one.
+// synced append per message. Each line is keyed like AppendMessage
+// (conversation/generation/role) and written without looking at the lines
+// before it, as AppendMessage is: a retry writes the lines again. The
+// messages carry no operation: they were committed by the source
+// conversation, not by a turn of this one.
 func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversationID string, messages []Message) ([]TranscriptFileRef, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -46,13 +47,6 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 			Role: message.Role, At: message.CreatedAt.UTC(), Message: &entry}
 		if err := validateTranscriptLine(line, conversationID, transcriptID); err != nil {
 			return nil, fmt.Errorf("copied transcript message %s: %w", message.MessageID, err)
-		}
-		if prior, exists := state.byID[line.EntryID]; exists {
-			if !sameTranscriptLine(prior, line) {
-				return nil, fmt.Errorf("copied transcript entry %s conflicts with retained history", line.EntryID)
-			}
-			refs[i] = transcriptRef(prior)
-			continue
 		}
 		data, err := json.Marshal(line)
 		if err != nil {

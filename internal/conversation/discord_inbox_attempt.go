@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"sync"
 
@@ -21,7 +20,6 @@ type discordInboxAttempt struct {
 	event       discordEventLine
 	reservation *inboxSubmissionAttempt
 	eventDone   bool
-	eventCause  error
 	finished    bool
 }
 
@@ -62,28 +60,6 @@ func discordItemEndpoint(item seam.InboxItem) *seam.SurfaceEndpoint {
 	return &item.Send.Origin.Endpoint
 }
 
-// appendDiscordAttemptFact retries only after exact readback and a successful
-// Sync have resolved any earlier uncertain append of this same fact.
-func appendDiscordAttemptFact(ctx context.Context, files *TranscriptFiles, conversation seam.OpaqueID, kind string, value any, cause *error) error {
-	if *cause != nil {
-		confirmed, err := reconcileTranscriptFact(context.WithoutCancel(ctx), string(conversation), kind, value, *cause, files)
-		if err != nil {
-			return errors.Join(*cause, err)
-		}
-		*cause = nil
-		if confirmed {
-			notifyActivityContext(ctx, string(conversation))
-			return nil
-		}
-	}
-	err := files.AppendFact(context.WithoutCancel(ctx), string(conversation), kind, value)
-	var attempted *TranscriptAppendError
-	if errors.As(err, &attempted) {
-		*cause = err
-	}
-	return err
-}
-
 func (s *Store) finishDiscordInbox(ctx context.Context, admission seam.DiscordInboxAdmission, key [2]string, a *discordInboxAttempt) (seam.DiscordInboxReceipt, error) {
 	var out seam.DiscordInboxReceipt
 	identity, err := discordAdmissionIdentity(admission)
@@ -108,7 +84,7 @@ func (s *Store) finishDiscordInbox(ctx context.Context, admission seam.DiscordIn
 		return out, err
 	}
 	if !a.eventDone {
-		if err = appendDiscordAttemptFact(ctx, files, a.item.ConversationID, factDiscordEventAdmitted, a.event, &a.eventCause); err != nil {
+		if err = files.AppendFact(context.WithoutCancel(ctx), string(a.item.ConversationID), factDiscordEventAdmitted, a.event); err != nil {
 			return out, err
 		}
 		a.eventDone = true

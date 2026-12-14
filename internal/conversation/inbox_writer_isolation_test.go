@@ -44,14 +44,14 @@ func TestInboxMutationWriteFailureReleasesExactRecord(t *testing.T) {
 	_, err := s.EditInbox(ctx, request, true)
 	transcriptFileWrite = original
 	var typed *TranscriptAppendError
-	if !errors.As(err, &typed) || !errors.Is(err, cause) || typed.MayHaveWritten || typed.ConversationID != string(target.ConversationID) {
+	if !errors.As(err, &typed) || !errors.Is(err, cause) || typed.ConversationID != string(target.ConversationID) {
 		t.Fatalf("mutation result lost exact typed write failure: %v", err)
 	}
 	current, _ := s.ReadInboxItem(goal.ItemID)
 	if !sameJSON(current, goal) {
 		t.Fatalf("failed withdrawal published a change: %+v", current)
 	}
-	t.Logf("failed withdrawal returned %T with may_have_written=%t and left the original row pending", typed, typed.MayHaveWritten)
+	t.Logf("failed withdrawal returned %T and left the original row pending", typed)
 	removed, err := s.EditInbox(ctx, request, true)
 	if err != nil || removed.State != "removed" || removed.Revision != goal.Revision+1 {
 		t.Fatalf("withdrawal did not recover: %+v %v", removed, err)

@@ -116,10 +116,6 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 			a.finalize(job, wireOutcome, &typedErr)
 			return
 		}
-		if localCommitUncertain(err) {
-			a.finishCommitFailure(job, result, receipt, err, log)
-			return
-		}
 		job.op.turn.Set("partial_commit_cause", operatorText(err.Error())) // its kind joins the cause chain below
 		job.op.turn.SetEffect(seam.EffectUnknown)
 		result.PartialCommitted = false

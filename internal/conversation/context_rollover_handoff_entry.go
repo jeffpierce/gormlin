@@ -11,8 +11,8 @@ const rolloverHandoffAck = "Handoff recorded by the host. Continuing from it."
 
 type rolloverHandoffIDs struct{ user, assistant string }
 
-// rolloverHandoffEntryIDs are deterministic so a retried commit finds the
-// entry it already wrote and its head names the same assistant message.
+// rolloverHandoffEntryIDs are deterministic so a retried commit's head names
+// the same assistant message.
 func rolloverHandoffEntryIDs(successorID string) rolloverHandoffIDs {
 	return rolloverHandoffIDs{
 		user:      digestID(successorID + "\x00rollover-handoff\x00user"),

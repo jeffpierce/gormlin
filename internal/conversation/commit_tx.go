@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -24,19 +25,17 @@ func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult
 	}
 	req.TranscriptFiles = files
 	defer files.lockCommit(req.ConversationID, "commit_pair")()
-	if err := validateCommitPayload(req); err != nil {
-		return result, err
+	// The result line is what commits the turn (appendCommittedResult writes
+	// none for an empty result): without it the pair would be written and
+	// nothing committed.
+	if len(req.Result) == 0 {
+		return result, errors.New("conversation commit requires its terminal result")
 	}
 	newGeneration := req.ExpectedGeneration + 1
 	prior, found, err := files.FindResult(ctx, req.ConversationID, req.OperationID, newGeneration)
 	if err != nil {
-		return result, uncertainCommitError(err)
+		return result, fmt.Errorf("conversation: look up result: %w", err)
 	}
-	defer func() {
-		if found && err != nil {
-			err = uncertainCommitError(err)
-		}
-	}()
 	if !found {
 		if err := validateDispatchCommit(ctx, req); err != nil {
 			return result, err
@@ -44,7 +43,7 @@ func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult
 	}
 	old, err := transcriptHead(ctx, files, req.ConversationID)
 	if err != nil {
-		return result, uncertainCommitError(fmt.Errorf("conversation: read head: %w", err))
+		return result, fmt.Errorf("conversation: read head: %w", err)
 	}
 	result.OldHead = old
 	if old.Generation != req.ExpectedGeneration && !found {
@@ -103,7 +102,7 @@ func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult
 		}
 	}
 	if err := appendCommittedResult(ctx, req, result); err != nil {
-		return result, commitPublicationError(err)
+		return result, err
 	}
 	// The batch route reader holds commitMu as well as the catalog action
 	// owner. Publish head invalidation before releasing this commit boundary.
@@ -112,19 +111,19 @@ func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult
 	}
 	// Return the canonical committed metadata, not this invocation's clock.
 	// The exact historical head may no longer be the newest head on a retry.
+	// The result line is written, so the turn is committed: a failed read here
+	// is logged and the head this call made is returned.
 	heads, err := headHistory(ctx, files, seam.OpaqueID(req.ConversationID))
 	if err != nil {
-		return result, uncertainCommitError(fmt.Errorf("read committed head metadata: %w", err))
+		slog.Warn("conversation committed result; head metadata read failed", "module", "conversation", "receipt", true,
+			"conversation_id", req.ConversationID, "operation_id", req.OperationID, "head_id", newHead.HeadID, "cause", err.Error(),
+			"effect", "the commit returns the head it made, stamped with this call's clock")
 	}
-	retained := false
 	for _, head := range heads {
 		if head.HeadID == newHead.HeadID && head.Generation == newHead.Generation && head.MessageID == newHead.MessageID {
-			newHead, result.NewHead, retained = head, head, true
+			newHead, result.NewHead = head, head
 			break
 		}
-	}
-	if !retained {
-		return result, uncertainCommitError(fmt.Errorf("committed result has no exact retained head metadata"))
 	}
 	// Result is now the durable authority. Derived head facts and in-process
 	// bookkeeping must never turn a successful commit into a reported rollback.
