@@ -8,8 +8,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// maxShownCauseBytes is as much of underlying_cause.message as the chat shows
-// (frontend/src/shell/typedFailureDetails.ts cuts it at 1024).
+// maxShownCauseBytes bounds underlying_cause.message so the chat shows all of
+// it: frontend/src/shell/typedFailureDetails.ts cuts at 1024 UTF-16 code
+// units, and 1024 UTF-8 bytes are never more code units than that.
 const maxShownCauseBytes = 1024
 
 // notePartialCommitFailure adds a failed partial save to the provider's typed

@@ -32,8 +32,9 @@ func (s *Store) armInboxRolloverClaimFence(ctx context.Context, conversation, co
 	return nil
 }
 
-// An uncertain fact or incomplete committed settlement keeps the fence across
-// retries. No current caller may use it as permission to resume after restart.
+// A rollover fact whose append failed and waits for its retry
+// (context_rollover_pending.go), or a committed settlement still in progress,
+// keeps the fence across retries. No current caller may use it as permission to resume after restart.
 func (s *Store) releaseInboxRolloverClaimFence(conversation, command seam.OpaqueID, record *rolloverRecord) {
 	hub.mu.Lock()
 	keep := record.pendingErr != nil || record.settling

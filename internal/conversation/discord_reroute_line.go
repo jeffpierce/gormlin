@@ -26,7 +26,8 @@ type discordRerouteLine struct {
 }
 
 // appendDiscordRerouteLine makes the transcript fact durable. A failed append
-// returns its error; nothing was written.
+// returns its error; its bytes are cut back out of the file, and if that cleanup
+// fails too it is logged (transcript_append_write.go).
 func appendDiscordRerouteLine(old seam.OpaqueID, next seam.DiscordDelivery, commandID seam.OpaqueID, cursorStart int64, final bool) error {
 	return appendDiscordRerouteLineContext(context.Background(), old, next, commandID, cursorStart, final)
 }

@@ -107,9 +107,9 @@ func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {
 	}
 }
 
-// An admission whose event line was not saved is retried: a concurrent retry
-// is refused while it runs, a changed event is refused, and the same event
-// finishes it with the same item.
+// A Discord admission whose event line the first admission already wrote is
+// retried: a concurrent retry is refused while it runs, a changed event is
+// refused, and the same event finishes it with the same item.
 func TestDiscordAdmissionBusyAndExactRetry(t *testing.T) {
 	ctx := context.Background()
 	s, target, _ := rehomeFixture(t)
