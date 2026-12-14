@@ -116,6 +116,9 @@ func (f *TranscriptFiles) moveToArchiveWith(conversationID string, pre *precompr
 	if err := archiveStepFails("compressed_copy_in_place"); err != nil {
 		return archiveSizes{}, err
 	}
+	if err := f.archiveDiscordFacts(conversationID); err != nil {
+		return archiveSizes{}, err
+	}
 	if err := os.Remove(from); err != nil {
 		return archiveSizes{}, fmt.Errorf("archive transcript of conversation %s: compressed copy is in place but the active file could not be removed (a repeat finishes it): %w", conversationID, err)
 	}
@@ -126,11 +129,15 @@ func (f *TranscriptFiles) moveToArchiveWith(conversationID string, pre *precompr
 }
 
 // moveFromArchive puts an archived transcript back among the active ones: a compressed one is expanded
-// to a temporary name, synced and renamed to its active name, then the compressed file is removed, so
-// the restored transcript is byte for byte what was archived. A crash between the last two steps leaves
-// both; the active one is the conversation's and UnarchiveConversation removes the compressed leftover.
-// An archive made before compression is renamed back as it is.
+// to a temporary name and renamed, then its compressed copy is removed; a pre-compression archive is
+// renamed back as it is. A crash between the last steps leaves both, and the active one wins.
 func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
+	restoredFacts := false
+	defer func() {
+		if restoredFacts {
+			f.reloadDiscordFacts(conversationID)
+		}
+	}()
 	defer f.lockCommit(conversationID, "unarchive")()
 	to, _, err := f.path(conversationID)
 	if err != nil {
@@ -170,6 +177,11 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 	default:
 		return fmt.Errorf("unarchive transcript of conversation %s: no archived transcript file: %w", conversationID, os.ErrNotExist)
 	}
+	moved, err := f.restoreDiscordFacts(conversationID)
+	if err != nil {
+		return err
+	}
+	restoredFacts = moved
 	f.dropExpanded(conversationID)
 	forgetSummary(f.root, conversationID)
 	forgetSummary(f.archiveRoot(), conversationID)
@@ -179,8 +191,7 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 }
 
 // dropArchivedDuplicate removes the compressed archive copy of a conversation whose active transcript
-// exists: what an interrupted unarchive leaves. It reports whether one was removed. The active transcript
-// is the newer, so the compressed copy is never the one to keep.
+// exists: what an interrupted unarchive leaves. The active transcript is newer, so it is never dropped.
 func (f *TranscriptFiles) dropArchivedDuplicate(conversationID string) (bool, error) {
 	defer f.lockCommit(conversationID, "archive_duplicate")()
 	active, _, err := f.path(conversationID)
@@ -195,16 +206,21 @@ func (f *TranscriptFiles) dropArchivedDuplicate(conversationID string) (bool, er
 	if _, err = os.Stat(active); err != nil {
 		return false, nil
 	}
+	removed := false
 	if err = os.Remove(archived + gzSuffix); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
+		if !errors.Is(err, os.ErrNotExist) {
+			return false, err
 		}
-		return false, err
+	} else {
+		removed = true
+		forgetSummary(f.archiveRoot(), conversationID)
+		f.dropExpanded(conversationID)
+		forgetArchivedMonth(f.archiveRoot(), conversationID)
 	}
-	forgetSummary(f.archiveRoot(), conversationID)
-	f.dropExpanded(conversationID)
-	forgetArchivedMonth(f.archiveRoot(), conversationID)
-	return true, nil
+	if err := f.dropArchivedDiscordFacts(conversationID); err != nil {
+		return removed, err
+	}
+	return removed, nil
 }
 
 // removeTranscript deletes the conversation's file, active or archived (plain or
@@ -215,6 +231,13 @@ func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool
 }
 
 func (f *TranscriptFiles) removeTranscriptFiles(conversationID string, archivedOnly bool) (archived bool, err error) {
+	discordRemoved := false
+	defer func() {
+		if err == nil || discordRemoved {
+			markDiscordConversationGone(conversationID)
+			forgetDiscordConversationFacts(conversationID)
+		}
+	}()
 	defer f.lockCommit(conversationID, "delete")()
 	active, _, err := f.path(conversationID)
 	if err != nil {
@@ -258,6 +281,12 @@ func (f *TranscriptFiles) removeTranscriptFiles(conversationID string, archivedO
 			removedActive = true
 			forgetSummary(f.root, conversationID)
 		}
+	}
+	if discordRemoved, err = f.removeDiscordFactFiles(conversationID, archivedOnly); err != nil {
+		return false, err
+	}
+	if discordRemoved || removedActive || removedArchive {
+		markDiscordConversationGone(conversationID)
 	}
 	if !removedActive && !removedArchive {
 		return false, &NotFoundError{ConversationID: conversationID}

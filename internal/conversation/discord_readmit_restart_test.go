@@ -7,8 +7,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A legacy event (its line has no saved item) that is readmitted under a new
-// item has two event lines in its transcript. After a restart the later line
+// An event (its line has no saved item) that is readmitted under a new item
+// has two event lines in its Discord fact file. After a restart the later line
 // wins, so a redelivery is answered with the replacement and queues nothing.
 func TestDiscordReadmittedEventSurvivesRestart(t *testing.T) {
 	ctx := context.Background()
@@ -27,8 +27,8 @@ func TestDiscordReadmittedEventSurvivesRestart(t *testing.T) {
 	if err := s.transcriptFiles.AppendFact(ctx, string(target.ConversationID), factDiscordEventAdmitted, legacy); err != nil {
 		t.Fatal(err)
 	}
-	// restart rebuilds the Discord books from the transcript on disk, as boot
-	// does; the inbox stays as its queue log would put it back.
+	// restart rebuilds the Discord books from its own fact file on disk, as
+	// boot does; the inbox stays as its queue log would put it back.
 	restart := func() {
 		t.Helper()
 		resetDiscordBooks()

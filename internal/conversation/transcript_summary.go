@@ -58,10 +58,8 @@ type transcriptSummary struct {
 	// Rollovers are the values of every rollover fact line, in order: the
 	// links this transcript records as a successor.
 	Rollovers []json.RawMessage `json:"rollovers,omitempty"`
-	// DiscordFacts counts Discord fact lines; Wake is the last wake sequence
-	// fact's value.
-	DiscordFacts int             `json:"discord_facts,omitempty"`
-	Wake         json.RawMessage `json:"wake,omitempty"`
+	// Wake is the last wake sequence fact's value.
+	Wake json.RawMessage `json:"wake,omitempty"`
 }
 
 // summaryFactsError is why a transcript states no conversation (Missing names

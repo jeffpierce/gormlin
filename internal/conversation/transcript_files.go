@@ -259,6 +259,7 @@ func (f *TranscriptFiles) stateParsed(conversationID string) (*transcriptFileSta
 	f.putOpen(conversationID, state, bytes)
 	if !f.quiet && !reread {
 		noteDiscordDeliveredLines(conversationID, state)
+		f.noteDiscordFactLines(conversationID)
 	}
 	return state, path, transcriptID, true, nil
 }

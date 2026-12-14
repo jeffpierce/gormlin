@@ -12,10 +12,10 @@ import (
 )
 
 // Besides the delivered reply (discord_delivered), two more Discord facts live
-// in the conversation's own transcript, so the routing books are the same
-// after a restart as before one: the Discord thread bound to the conversation,
-// and the inbound event admitted into it (which keeps a redelivered event from
-// being admitted twice).
+// in the conversation's own Discord fact file (discord_fact_file.go), so the
+// routing books are the same after a restart as before one: the Discord thread
+// bound to the conversation, and the inbound event admitted into it (which
+// keeps a redelivered event from being admitted twice).
 const (
 	factDiscordThreadBound   = "discord_thread_bound"
 	factDiscordEventAdmitted = "discord_event_admitted"
@@ -59,6 +59,9 @@ func isDiscordFact(name string) bool { return strings.HasPrefix(name, discordFac
 // the same event (sourceFromLine).
 func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, value json.RawMessage) (discordRebuilt, error) {
 	var out discordRebuilt
+	if discordConversationGone(string(conversation)) {
+		return out, nil
+	}
 	switch fact {
 	case factDiscordDelivered:
 		var dl discordDeliveredLine
