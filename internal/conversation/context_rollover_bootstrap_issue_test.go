@@ -23,10 +23,10 @@ func TestRolloverBootstrapReadsRecordedLinks(t *testing.T) {
 	if err := s.rebuildCommittedRollovers(ctx, s.transcriptFiles); err != nil {
 		t.Fatal(err)
 	}
-	if boot, err := s.ReadContextBootstrap(ctx, unrelated.ConversationID); err != nil || boot != "" {
-		t.Fatalf("unread record: bootstrap=%q err=%v", boot, err)
+	if boot := s.ReadContextBootstrap(ctx, unrelated.ConversationID); boot != "" {
+		t.Fatalf("unread record: bootstrap=%q", boot)
 	}
-	if boot, err := s.ReadContextBootstrap(ctx, succ.ConversationID); err != nil || boot != "served handoff" {
-		t.Fatalf("recorded successor: bootstrap=%q err=%v", boot, err)
+	if boot := s.ReadContextBootstrap(ctx, succ.ConversationID); boot != "served handoff" {
+		t.Fatalf("recorded successor: bootstrap=%q", boot)
 	}
 }

@@ -125,26 +125,9 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 	// an unrelated short wrapper deadline made every real lookup expire before
 	// it could finish. Stop cancels this same context, including those reads.
 	bootstrap := turn.fresh
-	bootstrapUnavailable := false
-	const unavailable = `{"untrusted_data":true,"bootstrap_status":"unavailable","bootstrap_cause":"rollover_evidence_unavailable"}`
-	reserve := 0
-	noticeRecorded := false
 	if store, ok := a.store.(seam.ContextRolloverStore); ok && bootstrap {
-		// Controlled handoff already captured its explicit orientation. Do not
-		// append another session bootstrap to that same fresh conversation.
-		retained, err := store.ReadContextBootstrap(ctx, turn.cmd.ConversationID)
-		bootstrap = err == nil && retained == ""
-		if err != nil && ctx.Err() == nil {
-			// The marker rides after the context inside the same bound, so the
-			// context is cut the normal way to leave it room (w2miss).
-			bootstrapUnavailable, reserve = true, len(unavailable)+1
-			log.Log(ctx, level, "message: rollover bootstrap evidence unavailable", "decision_point", "palace_context",
-				"conversation_id", turn.cmd.ConversationID, "cause_type", "rollover_evidence_unavailable", "effect", "chat continues with an incomplete context indication", "estimate", estimate)
-			if !estimate && turn.whiffIncomplete != nil {
-				turn.whiffIncomplete()
-				noticeRecorded = true
-			}
-		}
+		// A controlled handoff supplies its own bootstrap.
+		bootstrap = store.ReadContextBootstrap(ctx, turn.cmd.ConversationID) == ""
 	}
 	started := time.Now()
 	prompt, truncated, sensitivity := palaceHumanPromptBounded(turn.cmd)
@@ -166,14 +149,13 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 		ConversationID: turn.cmd.ConversationID, StandingAgentID: turn.cmd.StandingAgentID,
 		ConfigRevision: turn.configRevision, Database: database, WorkspaceRoot: turn.workspaceRoot,
 		Bootstrap: bootstrap, Prompt: prompt, PersonalDatabaseFailure: turn.personalFailure, Estimate: estimate, Previous: previous,
-		ReserveBytes: reserve,
 	})
 	if err != nil {
 		log.Log(ctx, level, "message: automatic Palace context read incomplete", "decision_point", "palace_context", "database", database,
 			"cause_type", "context_read_unavailable", "routing_status", result.RoutingStatus,
 			"missing_role_count", result.MissingRoleCount, "elapsed_ms", time.Since(started).Milliseconds(), "estimate", estimate)
 		var incomplete interface{ ContextIncomplete() bool }
-		if !estimate && !noticeRecorded && ctx.Err() == nil && turn.whiffIncomplete != nil && errors.As(err, &incomplete) && incomplete.ContextIncomplete() {
+		if !estimate && ctx.Err() == nil && turn.whiffIncomplete != nil && errors.As(err, &incomplete) && incomplete.ContextIncomplete() {
 			turn.whiffIncomplete()
 		}
 	}
@@ -193,19 +175,6 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 		log.Log(ctx, dropped, "message: automatic Palace context dropped", "decision_point", "palace_context", "database", database,
 			"conversation_id", turn.cmd.ConversationID, "cause_type", "context_invalid_or_over_limit", "bytes", len(result.Text),
 			"limit_bytes", limit, "valid_utf8", utf8.ValidString(result.Text), "effect", "this turn is sent without its Palace context", "estimate", estimate)
-	}
-	if bootstrapUnavailable {
-		if len(text)+len(unavailable)+1 > limit {
-			// Only a context service that ignored ReserveBytes gets here.
-			log.Log(ctx, dropped, "message: automatic Palace context dropped", "decision_point", "palace_context", "database", database,
-				"conversation_id", turn.cmd.ConversationID, "cause_type", "rollover_marker_over_limit", "bytes", len(text),
-				"reserve_bytes", reserve, "limit_bytes", limit, "effect", "this turn is sent with only the rollover-evidence marker", "estimate", estimate)
-			text = ""
-		}
-		if text != "" {
-			text += "\n"
-		}
-		text += unavailable
 	}
 	log.Log(ctx, level, "message: automatic Palace context prepared", "decision_point", "palace_context", "database", database,
 		"bootstrap_requested", bootstrap, "bootstrap_read", result.BootstrapRead, "whiff_count", result.WhiffCount,
