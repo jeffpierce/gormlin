@@ -80,6 +80,20 @@ func (s *Store) beginSummaryWork() bool {
 	return true
 }
 
+// beginIndexWork admits the full index build this store starts for its own boot.
+// It is the same shape as beginSummaryWork: the build is the store's work, so
+// Close refuses new ones and waits for the admitted one instead of reporting a
+// caller's operation.
+func (s *Store) beginIndexWork() bool {
+	s.lifeMu.Lock()
+	defer s.lifeMu.Unlock()
+	if s.closed || s.closing {
+		return false
+	}
+	s.indexWork.Add(1)
+	return true
+}
+
 // Close detaches only this wrapper. It refuses while a caller's operation or
 // deferred notification still uses it; unresolved authority holds remain
 // registered. A background refresh the store started itself is waited for
@@ -104,6 +118,13 @@ func (s *Store) Close() error {
 	// here.
 	s.log.Debug("jobs close joined the dag summary refresh", "module", "jobs",
 		"elapsed_us", time.Since(started).Microseconds())
+	// A full index build this store started is its own work too (it adopts the
+	// active set and can kick a save), so join it before the flush below rather
+	// than leave it writing while the caller tears the root down.
+	indexStarted := time.Now()
+	s.indexWork.Wait()
+	s.log.Debug("jobs close joined the background index build", "module", "jobs",
+		"elapsed_us", time.Since(indexStarted).Microseconds())
 	// Transferred releases are retried without waiting while this wrapper and
 	// its profile still own the root. Active owner reservations remain busy.
 	_ = s.TryDrainFinalizationReleases()
