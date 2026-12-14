@@ -190,4 +190,3 @@ func (s *Store) validateRetainedChildCapture(producer *WorkProducer, command sea
 	}
 	return nil
 }
-
