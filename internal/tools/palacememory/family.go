@@ -44,7 +44,7 @@ func Definition() tools.ToolDefinition {
 			"Omit database to use your personal database, then the global default. Saving to a database name that does not exist creates it (1-64 letters, digits, _ or -, starting with a letter or digit). " +
 			"save without memory_id creates a memory and returns its id; content is required. save with memory_id updates it: subject, memory_type, content, keywords, tags and foundational you leave out stay as they are. archived is always applied (leaving it out saves false). Send an empty list to clear keywords or tags, foundational false to unset it. Content may not be empty and may be up to 8 MiB. " +
 			"get returns up to max_bytes (default 65536) of content from offset_bytes, with the total size and the next offset. " +
-			"A new memory may come back linked occurrence_of an existing one (keyword and meaning agreed) or with possible occurrences listed; unlink with palace graph if the link is wrong.",
+			"A save or delete receipt reports what the write set in motion: occurrence (a new memory only) is linked, suggested, none or unavailable, and embedding_state is queued (automatic embedding admitted), failed (embedding_cause says why), not_queued or not_applicable - the admission, not a wait for the vector. A new memory may come back linked occurrence_of an existing one (keyword and meaning agreed) or with possible occurrences listed; unlink with palace graph if the link is wrong.",
 		InputSchema: []byte(schema),
 	}
 }
@@ -117,7 +117,7 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 				return tools.ToolResult{}, serviceErrorFor(ctx, service, callErr)
 			}
 			if p.Action != "edit" && p.Action != "copy_forward" {
-				return boundedJSON(mutationResult{Database: receipt.Database, MemoryID: receipt.Memory.ID, CitationEdges: receipt.CitationEdges, Occurrence: receipt.Occurrence})
+				return boundedJSON(mutationResult{Database: receipt.Database, MemoryID: receipt.Memory.ID, CitationEdges: receipt.CitationEdges, Occurrence: receipt.Occurrence, EmbeddingState: receipt.EmbeddingState, EmbeddingCause: receipt.EmbeddingCause})
 			}
 			before := len([]byte(receipt.Memory.Content))
 			prior := receipt.ReplacedUpdatedAt
@@ -196,6 +196,11 @@ type mutationResult struct {
 	// Occurrence is what the save-time occurrence check decided for a new
 	// memory (see internal/toolface/occurrence_on_save.go); absent on delete.
 	Occurrence *seam.PalaceOccurrenceOutcome `json:"occurrence,omitempty"`
+	// EmbeddingState and EmbeddingCause restate the store's automatic-embedding
+	// admission for this save: queued, failed (with the cause), not_queued or
+	// not_applicable. The vector may land later; this does not wait for it.
+	EmbeddingState seam.PalaceEmbeddingState `json:"embedding_state,omitempty"`
+	EmbeddingCause string                    `json:"embedding_cause,omitempty"`
 }
 
 type editCopyResult struct {
