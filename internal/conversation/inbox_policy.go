@@ -64,6 +64,7 @@ func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.Opa
 			}
 		}
 		if s.inboxSourcePolicy == nil || item.Origin != "goal" || item.EditedBy != "" {
+			s.withdrawalSettled(item, "no_longer_withdrawn")
 			retained = append(retained, item)
 			continue
 		}
@@ -72,6 +73,7 @@ func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.Opa
 			return nil, changed, nil, policyErr
 		}
 		if cause == "" {
+			s.withdrawalSettled(item, "no_longer_withdrawn")
 			retained = append(retained, item)
 			continue
 		}
@@ -90,7 +92,10 @@ func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.Opa
 			held[item.ItemID] = true
 			continue
 		}
-		if !cancelled {
+		if cancelled {
+			s.withdrawalSettled(item, "withdrawn")
+		} else {
+			s.withdrawalSettled(item, "item_changed")
 			s.log.Info("conversation.inbox.goal_policy_deferred", "module", "conversation", "conversation_id", item.ConversationID,
 				"item_id", item.ItemID, "policy_cause", cause, "effect", "left out of this batch; the next gather decides it again")
 		}
@@ -122,9 +127,7 @@ func (s *Store) cancelPendingInbox(ctx context.Context, item seam.InboxItem, cau
 	// Archive and rollover share this conversation's placement lease.
 	lease, err := s.homes.ConversationLifecycle().Acquire(ctx, string(item.ConversationID))
 	if err != nil {
-		s.log.Warn("conversation.wake.supersede_failed", "module", "conversation", "item_id", item.ItemID,
-			"conversation_id", item.ConversationID, "cause", err.Error(), "will_retry", true,
-			"effect", "the wake stays pending and out of this batch; the next gather withdraws it again")
+		s.withdrawalFailed(item, "lease", err)
 		return false, err
 	}
 	defer lease.Release()
@@ -136,9 +139,7 @@ func (s *Store) cancelPendingInbox(ctx context.Context, item seam.InboxItem, cau
 		return false, nil
 	}
 	if err := inboxMutationIO(f, r, func() error { return s.supersedeGoalWake(ctx, item) }); err != nil {
-		s.log.Info("conversation.wake.supersede_failed", "module", "conversation", "item_id", item.ItemID,
-			"conversation_id", item.ConversationID, "cause", err.Error(), "will_retry", true,
-			"effect", "the wake stays pending and out of this batch; the next gather withdraws it again")
+		s.withdrawalFailed(item, "write", err)
 		return false, err
 	}
 	if f.inbox[item.ItemID] != r || !sameJSON(r.item, item) {

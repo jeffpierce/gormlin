@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -49,6 +52,41 @@ func TestFailedGoalWithdrawalKeepsTheNextTurnBatch(t *testing.T) {
 	}
 	if err := s.claimInboxStart(ctx, claimCommand(target, pending), seam.NewOpaqueID()); err != nil {
 		t.Fatalf("next-turn claim after a failed withdrawal: %v (failed_writes=%d)", err, failed.Load())
+	}
+}
+
+// At --log-level error a withdrawal that keeps failing still leaves its cause:
+// one retried INFO per failed write, one WARN per failing wait, and the
+// recovered receipt when the withdrawal lands; never an ERROR.
+func TestFailedGoalWithdrawalLogsAtEveryLevel(t *testing.T) {
+	s, target, goal, _, failed, failing := withdrawalFailureFixture(t)
+	var buf bytes.Buffer
+	h := diag.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	h.SetLevel(slog.LevelError)
+	s.log = slog.New(h)
+	count := func(level, msg string) int {
+		return strings.Count(buf.String(), `"level":"`+level+`","msg":"`+msg+`"`)
+	}
+	ctx := context.Background()
+	for range 5 {
+		if _, err := s.PrepareInboxStart(ctx, target.ConversationID); err != nil {
+			t.Fatalf("gather during the failing wait: %v", err)
+		}
+	}
+	failing.Store(false)
+	if _, err := s.PrepareInboxStart(ctx, target.ConversationID); err != nil {
+		t.Fatalf("gather after the write works: %v", err)
+	}
+	if got, ok := s.ReadInboxItem(goal.ItemID); !ok || got.State != "cancelled" {
+		t.Fatalf("goal wake after the write works: %+v", got)
+	}
+	if n := failed.Load(); n != 5 || count("INFO", "conversation.wake.supersede_failed") != 5 ||
+		count("WARN", "conversation.wake.supersede_still_failing") != 1 || count("INFO", "conversation.wake.supersede_recovered") != 1 ||
+		strings.Count(buf.String(), `"cause":"`) < 6 || strings.Contains(buf.String(), `"level":"ERROR"`) {
+		t.Fatalf("failed writes=%d: want 5 retried INFO with causes, 1 WARN, 1 recovered, no ERROR:\n%s", n, buf.String())
+	}
+	if !strings.Contains(buf.String(), `"outcome":"withdrawn"`) || !strings.Contains(buf.String(), `"failed_withdrawals":5`) {
+		t.Fatalf("recovered receipt: want outcome withdrawn after 5 failures:\n%s", buf.String())
 	}
 }
 
