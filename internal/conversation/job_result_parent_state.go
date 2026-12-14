@@ -15,20 +15,20 @@ import (
 const ParentArchivedCause = "conversation_archived"
 
 // parentMissingCause tells an archived parent from a deleted one when the
-// active-folder read says the conversation is missing. Any other error, and a
-// conversation in neither folder, is returned as it was. An archive that could
-// not be read returns that error, so the caller retries instead of deciding the
-// chat is gone.
-func parentMissingCause(ctx context.Context, parent seam.OpaqueID, err error) error {
+// active-folder read says the conversation is missing. Any other error is
+// returned as it was. A placement that cannot be read returns that error, so
+// the caller retries instead of deciding the chat is gone.
+func parentMissingCause(ctx context.Context, s *Store, parent seam.OpaqueID, err error) error {
 	var typed seam.TypedError
 	if !errors.As(err, &typed) || typed.Code != seam.CodeConversationMissing {
 		return err
 	}
-	if _, archivedErr := readHistoricalCoordinate(ctx, parent); archivedErr != nil {
-		if isConversationMissing(archivedErr) {
-			return err
-		}
-		return archivedErr
+	placement, placeErr := s.PlaceConversation(ctx, parent)
+	if placeErr != nil {
+		return placeErr
+	}
+	if placement == ConversationPlacementMissing {
+		return err
 	}
 	return catalogError(seam.CodeConversationMissing, ParentArchivedCause, "The conversation is archived.")
 }

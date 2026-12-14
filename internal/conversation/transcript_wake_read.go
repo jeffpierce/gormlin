@@ -121,7 +121,7 @@ func (f *TranscriptFiles) committedInboxMessageID(ctx context.Context, conversat
 func (s *Store) HoldsInboxSource(ctx context.Context, parent seam.OpaqueID, sourceRef string) (bool, error) {
 	current, err := readCoordinate(ctx, parent)
 	if err != nil {
-		return false, parentMissingCause(ctx, parent, err) // archived and deleted parents differ (job_result_parent_state.go)
+		return false, parentMissingCause(ctx, s, parent, err) // archived and deleted parents differ (job_result_parent_state.go)
 	}
 	_, _, successors, err := childResultDestination(ctx, current)
 	if err != nil {
