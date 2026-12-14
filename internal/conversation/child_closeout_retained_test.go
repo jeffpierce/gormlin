@@ -98,10 +98,11 @@ func TestCloseoutScansArchivedRetainedResults(t *testing.T) {
 	}
 }
 
-// A projected result that no retained child file holds is not a closeout
-// failure: a missing row has nothing to close, so preparation goes ahead and
-// nothing is published as a closeout.
-func TestCloseoutIgnoresProjectedResultWithoutRetainedRow(t *testing.T) {
+// A completed result that only this process holds (its job file write did not
+// land) is saved with its closeout marker when the rollover starts, so the
+// background retry that may still hold it cannot write it unstamped. A child
+// with no job file at all has nothing to close.
+func TestCloseoutSavesProjectedResultWithItsMarker(t *testing.T) {
 	ctx := context.Background()
 	h, err := homes.Open(t.TempDir(), nil)
 	if err != nil {
@@ -112,20 +113,41 @@ func TestCloseoutIgnoresProjectedResultWithoutRetainedRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	operation, rollover := seam.NewOpaqueID(), seam.NewOpaqueID()
+	operation, rollover, origin := seam.NewOpaqueID(), seam.NewOpaqueID(), seam.NewOpaqueID()
+	if err = s.saveChildOrigin(childOriginRecord{Admission: seam.ChildAdmission{WorkOriginID: origin}}); err != nil {
+		t.Fatal(err)
+	}
 	obs := seam.ChildResultObservation{SchemaVersion: seam.ChildResultSchema, ResultID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), ResultSequence: 1,
-		ChildWorkOriginID: seam.NewOpaqueID(), Outcome: seam.OutcomeCompleted,
+		ChildWorkOriginID: origin, Outcome: seam.OutcomeCompleted,
 		Source: seam.ChildResultSource{Kind: childSourceConversation, OperationID: operation, ReceiptID: seam.NewOpaqueID()}}
+	orphan := obs
+	orphan.ResultID, orphan.ChildWorkOriginID = seam.NewOpaqueID(), seam.NewOpaqueID()
 	st.mu.Lock()
 	st.results[obs.ResultID] = obs
+	st.results[orphan.ResultID] = orphan
 	st.mu.Unlock()
 	childCloseoutMu.Lock()
 	err = s.markCloseoutRollover(ctx, operation, rollover)
 	childCloseoutMu.Unlock()
 	if err != nil {
-		t.Fatalf("a projected result with no retained row failed closeout: %v", err)
+		t.Fatalf("closeout with a memory-only result: %v", err)
 	}
-	if _, marked := s.ChildResultCloseoutRollover(obs.ResultID); marked {
-		t.Fatal("a result with no retained row was published as a closeout")
+	if got, marked := s.ChildResultCloseoutRollover(obs.ResultID); !marked || got != rollover {
+		t.Fatalf("projection marker: %s %v", got, marked)
+	}
+	if _, marked := s.ChildResultCloseoutRollover(orphan.ResultID); marked {
+		t.Fatal("a result of a child with no job file was published as a closeout")
+	}
+	job, _, err := h.Jobs.ReadRetained(string(origin))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec childOriginRecord
+	if err = json.Unmarshal(job.Body, &rec); err != nil || len(rec.Results) != 1 || rec.Results[0].ResultID != obs.ResultID || rec.Results[0].CloseoutRolloverCommandID != rollover {
+		t.Fatalf("saved row: %+v %v", rec.Results, err)
+	}
+	// The retry that held the unstamped copy finds the row and writes nothing.
+	if written, err := s.persistChildResult(ctx, obs); err != nil || written {
+		t.Fatalf("retry after closeout: written=%v err=%v", written, err)
 	}
 }

@@ -3,9 +3,11 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -44,7 +46,14 @@ func (s *Store) qualifyCapturedCloseout(ctx context.Context, st *childState, obs
 		return seam.ChildResultObservation{}, fmt.Errorf("save child result %s closeout: %w", obs.ResultID, err)
 	}
 	if marker == "" {
-		// The retained record no longer holds the result: nothing to close.
+		// The result is in memory and the retained record does not hold it:
+		// save it with its marker rather than leave an unstamped copy behind.
+		marker, err = s.saveUnsavedCloseout(ctx, obs, command)
+		if err != nil {
+			return seam.ChildResultObservation{}, fmt.Errorf("save child result %s closeout: %w", obs.ResultID, err)
+		}
+	}
+	if marker == "" {
 		return obs, nil
 	}
 	st.mu.Lock()
@@ -86,6 +95,42 @@ func (s *Store) markCloseoutRollover(ctx context.Context, operation, command sea
 		}
 		return marked[i].ResultID < marked[j].ResultID
 	})
+	// A completed result of the operation that only this process holds (its job
+	// file write has not landed) is saved now, with its marker, so a later
+	// retry cannot write it unstamped.
+	saved := make(map[seam.OpaqueID]bool, len(marked))
+	for _, r := range marked {
+		saved[r.ResultID] = true
+	}
+	var unsaved []seam.ChildResultObservation
+	st.mu.Lock()
+	for _, r := range st.results {
+		if r.Source.OperationID == operation && r.Outcome == seam.OutcomeCompleted && !saved[r.ResultID] {
+			unsaved = append(unsaved, r)
+		}
+	}
+	st.mu.Unlock()
+	sort.Slice(unsaved, func(i, j int) bool { return unsaved[i].ResultID < unsaved[j].ResultID })
+	for _, r := range unsaved {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		marker, saveErr := s.saveUnsavedCloseout(ctx, r, command)
+		if saveErr != nil {
+			return fmt.Errorf("save child result %s closeout: %w", r.ResultID, saveErr)
+		}
+		if marker == "" {
+			continue
+		}
+		st.mu.Lock()
+		if current, exists := st.results[r.ResultID]; exists {
+			current.CloseoutRolloverCommandID = marker
+			st.results[r.ResultID] = current
+		}
+		st.mu.Unlock()
+		s.log.Info("conversation.child.closeout_marked", "module", "conversation", "result_id", r.ResultID, "child_origin_id", r.ChildWorkOriginID,
+			"operation_id", operation, "command_id", marker, "saved_with_marker", true)
+	}
 	var finish []func()
 	defer func() {
 		for i := len(finish) - 1; i >= 0; i-- {
@@ -126,6 +171,21 @@ func (s *Store) markCloseoutRollover(ctx context.Context, operation, command sea
 			"operation_id", operation, "command_id", marker)
 	}
 	return nil
+}
+
+// saveUnsavedCloseout writes a result the retained record does not hold, with
+// the rollover it closed out, and returns the marker the file then holds. An
+// archived child takes no records and a child with no job file has no record to
+// write into, so those have nothing to close.
+func (s *Store) saveUnsavedCloseout(ctx context.Context, obs seam.ChildResultObservation, command seam.OpaqueID) (seam.OpaqueID, error) {
+	obs.CloseoutRolloverCommandID = command
+	if _, err := s.persistChildResult(ctx, obs); err != nil {
+		if errors.Is(err, errChildJobArchived) || jobfiles.IsMissing(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	return s.persistCloseoutMarker(ctx, obs, command)
 }
 
 // persistCloseoutMarker records command as the rollover the result closed out,
