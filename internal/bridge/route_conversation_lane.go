@@ -97,7 +97,7 @@ func (r *Router) runConversation(ctx context.Context, env Envelope, deps Deps, l
 			switch sendTypedError(err).UnderlyingCause.Type {
 			case "inbox_item_identity_conflict":
 				message = "Gormlin refused this send because it conflicts with a saved message."
-			case "inbox_rehome_io_unknown", "inbox_rehome_pending":
+			case "inbox_rehome_pending":
 				message = "This message is pending."
 			}
 		}

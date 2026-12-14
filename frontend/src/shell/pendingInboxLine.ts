@@ -45,7 +45,7 @@ export function stateWordShown(item: ItemState): boolean {
   return item.state !== 'preparing';
 }
 
-const MOVING_CAUSES: readonly string[] = ['rollover_settlement_pending', 'rollover_io_unknown'];
+const MOVING_CAUSES: readonly string[] = ['rollover_settlement_pending'];
 
 /** The newest of the person's own messages still queued on the host, not yet
  * taken for a turn: the one Esc takes back after the composer's hold. */
