@@ -178,8 +178,11 @@ func legacyReferenceKind(snapshot config.Snapshot, ref providerconfig.Credential
 	return "", false
 }
 
-// legacyAdoptionFailing tracks refs reported as failing, so a retry loop warns once
-// on the transition (or a changed cause) and logs repeats at debug.
+// legacyAdoptionFailing tracks refs reported as failing. Every pass runs in
+// startLegacyAdoption's retry loop, which tries again until every ref is
+// adopted, so the line that opens a ref's failure (or a changed cause) is
+// that loop's one start-failing WARN for the ref, written at every level
+// (FailRetried, like diag.LogRetryWarn); repeats are DEBUG.
 var legacyAdoptionFailing diag.Transition
 
 func logLegacyAdoption(log *slog.Logger, state, kind string, ref providerconfig.CredentialReference, cause string) {
@@ -190,5 +193,5 @@ func logLegacyAdoption(log *slog.Logger, state, kind string, ref providerconfig.
 		}
 		return
 	}
-	legacyAdoptionFailing.Fail(log, slog.LevelWarn, ref.ID, sanitizeCause(cause), "legacy source adoption "+state, "module", "providerhost", "effect", "the legacy credential is not carried into the new account model; the account may stay without its credential", "kind", kind, "account_id", ref.AccountID, "reference_id", ref.ID, "source_id", ref.SourceID, "cause", sanitizeCause(cause))
+	legacyAdoptionFailing.FailRetried(log, ref.ID, sanitizeCause(cause), "legacy source adoption "+state, "module", "providerhost", "effect", "the legacy credential is not carried into the new account model; the account may stay without its credential", "kind", kind, "account_id", ref.AccountID, "reference_id", ref.ID, "source_id", ref.SourceID, "cause", sanitizeCause(cause), diag.KeyWillRetry, true)
 }
