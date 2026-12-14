@@ -10,20 +10,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// One child admission that cannot be verified holds only its own task: the
-// run is still reconciled, its other tasks stay eligible to advance, and the
-// task is reported once, not on every pass.
-func TestOneUnverifiedAdmissionDoesNotHoldTheRun(t *testing.T) {
+// One child admission whose effect is unknown holds only its own task: the
+// run is still reconciled, its other tasks stay eligible to advance, and no
+// second child is started for it.
+func TestOneUncertainAdmissionDoesNotHoldTheRun(t *testing.T) {
 	f := newGoalHoldFixture(t, "a", "b")
-	// The reported reason is remembered per attempt process-wide
-	// (unverifiedAdmissions), so each run of this test holds its own attempt
-	// (go test -count=N reruns it in one process).
-	attemptID := seam.NewOpaqueID()
 	if err := f.s.mutate(f.run.RunID, func(r *runDoc) error {
 		task := r.task("a")
 		command := seam.ChildCreateCommand{CommandID: "admission-command"}
-		task.Attempts = append(task.Attempts, &attemptDoc{ID: attemptID, Ordinal: 1, State: "pending", Reason: "admission_incomplete", AdmissionPending: &command})
-		task.Current, task.State, task.Reason = attemptID, "pending", "admission_incomplete"
+		task.Attempts = append(task.Attempts, &attemptDoc{ID: "attempt-2", Ordinal: 1, State: "pending", Reason: "admission_incomplete", AdmissionPending: &command})
+		task.Current, task.State, task.Reason = "attempt-2", "pending", "admission_incomplete"
 		r.touch()
 		return nil
 	}); err != nil {
@@ -31,11 +27,8 @@ func TestOneUnverifiedAdmissionDoesNotHoldTheRun(t *testing.T) {
 	}
 	for pass := 1; pass <= 2; pass++ {
 		if err := f.s.Reconcile(f.ctx, f.run.RunID); err != nil {
-			t.Fatalf("pass %d: one unverified admission held the whole run: %v\n%s", pass, err, f.logs.String())
+			t.Fatalf("pass %d: one uncertain admission held the whole run: %v\n%s", pass, err, f.logs.String())
 		}
-	}
-	if n := strings.Count(f.logs.String(), "DAG task held: child admission unverified"); n != 1 {
-		t.Fatalf("the held task was reported %d times in two passes, want once:\n%s", n, f.logs.String())
 	}
 	var pending bool
 	var ready []seam.OpaqueID
@@ -46,7 +39,7 @@ func TestOneUnverifiedAdmissionDoesNotHoldTheRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !pending {
-		t.Fatal("the unverified attempt was settled; it must stay pending so no second child is started for it")
+		t.Fatal("the uncertain attempt was settled; it must stay pending so no second child is started for it")
 	}
 	ready, err := f.s.readyTaskIDs(f.run.RunID)
 	if err != nil {

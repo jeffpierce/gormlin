@@ -70,7 +70,9 @@ func (s *Store) settleStoppedUnadmitted(ctx context.Context, run *runDoc) (bool,
 		if task != nil {
 			taskID = task.ID
 		}
-		s.releasePreparedAdmission(ctx, run.RunID, taskID, attempt)
+		if attempt != nil && attempt.AdmissionPending != nil {
+			s.releasePreparedAdmission(ctx, run.RunID, taskID, id, attempt.AdmissionPending.CommandID)
+		}
 		s.admissionLogger(ctx).Info("DAG attempt cancelled: its admission ended without a child after the run was stopped", "module", "dag", "receipt", true,
 			"run_id", run.RunID, "task_id", taskID, "attempt_id", id, "run_state", runState, "cause", reasonAdmissionStopped,
 			"effect", "no child was retained, so nothing runs for the attempt; the task is cancelled and the run can end")
@@ -78,11 +80,18 @@ func (s *Store) settleStoppedUnadmitted(ctx context.Context, run *runDoc) (bool,
 	return len(settled) > 0, nil
 }
 
-// releasePreparedAdmission frees the process-local record of a failed admission the run no longer
-// needs: its attempt is settled, so the task can be retried and its slot is returned.
-func (s *Store) releasePreparedAdmission(ctx context.Context, runID, taskID seam.OpaqueID, attempt *attemptDoc) {
+// releasePreparedAdmission frees the process-local record of one exact
+// admission (its attempt and command) once the run has settled it: a stopped
+// attempt cancelled without a child, a queued retry settled before its child,
+// or a retained admission whose recovery write landed. A different attempt or
+// command in the task's slot is another admission and is left untouched, so a
+// real in-flight effect is never released.
+func (s *Store) releasePreparedAdmission(ctx context.Context, runID, taskID, attemptID, commandID seam.OpaqueID) {
+	if attemptID == "" || commandID == "" {
+		return
+	}
 	jobs, err := s.jobs()
-	if err != nil || attempt == nil || attempt.AdmissionPending == nil {
+	if err != nil {
 		return
 	}
 	root, err := jobs.TryAuthorityID(ctx)
@@ -92,7 +101,7 @@ func (s *Store) releasePreparedAdmission(ctx context.Context, runID, taskID seam
 	key := preparedAdmissionKey{root: root, run: string(runID), task: string(taskID)}
 	preparedAdmissions.Lock()
 	a := preparedAdmissions.items[key]
-	if a == nil || !a.held || a.attempt != string(attempt.ID) {
+	if a == nil || !a.held || a.attempt != string(attemptID) || a.command != string(commandID) {
 		preparedAdmissions.Unlock()
 		return
 	}

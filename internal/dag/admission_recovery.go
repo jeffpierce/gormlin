@@ -67,12 +67,8 @@ func (s *Store) recoverAdmissionsCounted(ctx context.Context, runID seam.OpaqueI
 			return rec, err
 		}
 	}
-	// An attempt whose child admission may have been retained but whose exact
-	// identity cannot be verified stays pending, and its task is the only thing
-	// held (no replacement child is started for it: the duplicate-child guard in
-	// admission_action.go). The rest of the run is recovered and advanced: each
-	// write below changes one attempt of a fresh copy of the run, so it cannot
-	// replace the unverified attempt's record.
+	// A queued retry whose child admission may have been retained is settled
+	// from the exact queued command before the run is advanced.
 	for _, task := range run.Tasks {
 		a := run.currentAttempt(task)
 		if a != nil && a.QueuedRetryCommandID != "" && a.AdmissionPending != nil && a.Admission == nil {
@@ -85,6 +81,12 @@ func (s *Store) recoverAdmissionsCounted(ctx context.Context, runID seam.OpaqueI
 			}
 		}
 	}
+	// An attempt whose child admission may have been retained but whose exact
+	// identity is not recorded on the attempt stays pending, and its task is the
+	// only thing held (no replacement child is started for it: the duplicate-child
+	// guard in admission_action.go). The rest of the run is recovered and advanced:
+	// each write below changes one attempt of a fresh copy of the run, so it cannot
+	// replace that attempt's record.
 	pending := false
 	for _, task := range run.Tasks {
 		for _, attempt := range task.Attempts {
@@ -92,15 +94,6 @@ func (s *Store) recoverAdmissionsCounted(ctx context.Context, runID seam.OpaqueI
 				continue // Exact queued recovery recorded its outcome above.
 			}
 			pending = pending || attempt.AdmissionPending != nil
-			if attempt.AdmissionPending == nil || attempt.Admission != nil {
-				unverifiedAdmissions.Delete(attempt.ID)
-				continue
-			}
-			reason := "a child admission may have been retained, but its exact identity cannot yet be verified"
-			if summary, ok := s.preparedAdmissionEvidence(ctx, runID, task.ID, attempt.ID, attempt.AdmissionPending.CommandID); ok && summary.Failed {
-				reason = preparedAdmissionDescription(summary)
-			}
-			s.noteUnverifiedAdmission(runID, task.ID, attempt.ID, reason)
 		}
 	}
 	if !pending {
@@ -113,7 +106,7 @@ func (s *Store) recoverAdmissionsCounted(ctx context.Context, runID seam.OpaqueI
 	for _, t := range run.Tasks {
 		for _, a := range t.Attempts {
 			if a.AdmissionPending == nil || a.Admission == nil {
-				continue // none pending, or unverified: held above, only that task
+				continue // none pending, or an unknown effect: only that task stays held
 			}
 			settled := false
 			if a.Admission != nil {
@@ -157,14 +150,13 @@ func (s *Store) recoverAdmissionsCounted(ctx context.Context, runID seam.OpaqueI
 			if wrote {
 				rec.runs++
 			}
-			if a.QueuedRetryCommandID != "" || wrote {
-				// This attempt's admission is settled on the run, so its held
-				// process-local record is spent. Kept, it no longer matched the
-				// attempt (AdmissionPending is cleared), and every later recovery
-				// refused the whole run as admission_effect_unconfirmed: run
-				// 1947018d stayed "running" after stop_run (gormlin_bugs:547).
-				s.releasePreparedAdmission(ctx, runID, t.ID, a)
-			}
+			// The attempt's admission is settled on the run, so its held
+			// process-local record is spent whether this pass wrote the
+			// settlement or another writer already did. Kept, it no longer matched
+			// the attempt (AdmissionPending is cleared), and every later recovery
+			// refused the whole run as admission_effect_unconfirmed: run 1947018d
+			// stayed "running" after stop_run (gormlin_bugs:547).
+			s.releasePreparedAdmission(ctx, runID, t.ID, a.ID, a.AdmissionPending.CommandID)
 			noteAdmissionRecovered(s.admissionLogger(ctx), run, a)
 		}
 	}

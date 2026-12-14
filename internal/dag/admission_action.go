@@ -152,30 +152,14 @@ func (a *preparedAdmissionAction) finish() {
 	}
 }
 
-// preparedAdmissionEvidence never resolves an action and does not permit a
-// retry. Missing, in-flight or mismatched original evidence remains unknown.
-func (s *Store) preparedAdmissionEvidence(ctx context.Context, runID, taskID, attemptID, commandID seam.OpaqueID) (conversation.PreparedAgentRecovery, bool) {
-	jobs, err := s.jobs()
-	if err != nil {
-		return conversation.PreparedAgentRecovery{}, false
-	}
-	root, err := jobs.TryAuthorityID(ctx)
-	if err != nil {
-		return conversation.PreparedAgentRecovery{}, false
-	}
-	key := preparedAdmissionKey{root: root, run: string(runID), task: string(taskID)}
-	preparedAdmissions.Lock()
-	a := preparedAdmissions.items[key]
-	if a == nil || !a.held || !a.returned || a.attempt != string(attemptID) || a.command != string(commandID) {
-		preparedAdmissions.Unlock()
-		return conversation.PreparedAgentRecovery{}, false
-	}
-	preparedAdmissions.Unlock()
-	return a.selection.Snapshot()
-}
-
-// A peer recovery must not infer absence from a run snapshot while an action
-// is still active or its worktree effect predates the retained attempt.
+// checkPreparedAdmissionRun keeps recovery from inferring a task's outcome
+// while its first start is still in flight. A held record whose durable
+// attempt no longer names that exact admission is spent: the run file already
+// settled it, so the record is disposed here (once) and recovery proceeds to
+// the run's finished children. Keeping it made every pass refuse the whole run
+// as admission_effect_unconfirmed, so saved child results never reached the
+// run. An attempt that still names the admission is left pending: its child
+// may exist, so no replacement is started for it.
 func (s *Store) checkPreparedAdmissionRun(ctx context.Context, run *runDoc) error {
 	jobs, err := s.jobs()
 	if err != nil {
@@ -185,19 +169,39 @@ func (s *Store) checkPreparedAdmissionRun(ctx context.Context, run *runDoc) erro
 	if err != nil {
 		return err
 	}
+	var spent []*preparedAdmissionAction
+	var causes []string
 	preparedAdmissions.Lock()
-	defer preparedAdmissions.Unlock()
 	for key, action := range preparedAdmissions.items {
 		if key.root != root || key.run != string(run.RunID) {
 			continue
 		}
 		if !action.held {
+			preparedAdmissions.Unlock()
 			return admissionGuardOnce(s.admissionLogger(ctx), run.RunID, seam.OpaqueID(key.task), "admission_busy", "The first start of this task is still in progress.", "attempt_id", action.attempt)
 		}
 		task, attempt := run.attempt(seam.OpaqueID(action.attempt))
-		if task == nil || string(task.ID) != key.task || attempt == nil || attempt.AdmissionPending == nil || string(attempt.AdmissionPending.CommandID) != action.command {
-			return admissionGuardOnce(s.admissionLogger(ctx), run.RunID, seam.OpaqueID(key.task), "admission_effect_unconfirmed", "The first start of this task could not be confirmed, so no second copy was started.", "attempt_id", action.attempt, "command_id", action.command)
+		cause := "attempt_replaced"
+		if task != nil && attempt != nil && string(task.ID) == key.task {
+			switch {
+			case attempt.AdmissionPending == nil:
+				cause = "attempt_settled"
+			case string(attempt.AdmissionPending.CommandID) != action.command:
+				cause = "command_replaced"
+			default:
+				continue // the durable attempt still names this admission: hold only its task
+			}
 		}
+		delete(preparedAdmissions.items, key)
+		preparedAdmissions.gitBytes -= action.gitBytes
+		spent = append(spent, action)
+		causes = append(causes, cause)
+	}
+	preparedAdmissions.Unlock()
+	for i, action := range spent {
+		action.use.finish()
+		s.admissionLogger(ctx).Info("DAG admission record released", "module", "dag", "run_id", action.key.run, "task_id", action.key.task,
+			"attempt_id", action.attempt, "command_id", action.command, "cause", causes[i], "effect", "the durable run already settled this admission, so recovery continues without a second start")
 	}
 	return nil
 }
