@@ -89,6 +89,10 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 		if r.State != seam.JobTerminal || w == nil || w.State != seam.JobWaiterTerminal || w.TransferCommandID == "" ||
 			(b.Delivery != nil && b.Delivery.State == seam.JobResultEnrolled && (b.DeliveryEpoch == s.deliveryEpoch || b.Delivery.Publication != nil)) {
 			// An enrolled result with its saved publication is delivered, from this process or an earlier one: its receipt and state stand.
+			if b.Delivery != nil && b.Delivery.State == seam.JobResultEnrolled && b.Delivery.Publication != nil && b.DeliveryEpoch != s.deliveryEpoch {
+				s.log.Debug("job result recovery keeps an earlier run's enrolled wake as saved", "module", "jobs", "job_id", r.JobID,
+					"result_id", b.Delivery.ResultID, "receipt_id", b.Delivery.Publication.ReceiptID, "effect", "not queued for publication again")
+			}
 			continue
 		}
 		if b.Delivery != nil && b.Delivery.State == seam.JobResultHeld && JobResultHoldIsFinal(b.Delivery.ReasonCode) {

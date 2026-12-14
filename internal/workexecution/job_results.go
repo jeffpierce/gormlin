@@ -53,7 +53,18 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 		if err := ctx.Err(); err != nil {
 			return held
 		}
-		pub, deliveryErr := e.jobPublisher.PublishJobResult(ctx, row.ResultID, revision)
+		var pub seam.JobResultPublication
+		var deliveryErr error
+		if row.Publication != nil {
+			// The wake was already published and its receipt saved; it is not sent
+			// again. The saved receipt is what the delivery records.
+			pub = *row.Publication
+			e.log.Info("job result already published; the saved receipt is kept", "module", "workexecution", "result_id", row.ResultID,
+				"job_id", row.Result.Source.JobID, "wake_origin_id", pub.Wake.WorkOriginID, "receipt_id", pub.ReceiptID, "queued_state", row.State,
+				"effect", "no second wake is published; the delivery is recorded as enrolled with the saved receipt")
+		} else {
+			pub, deliveryErr = e.jobPublisher.PublishJobResult(ctx, row.ResultID, revision)
+		}
 		delivery := seam.JobResultDelivery{State: seam.JobResultEnrolled, Publication: &pub}
 		if deliveryErr != nil {
 			delivery.State, delivery.ReasonCode, delivery.Publication = seam.JobResultHeld, jobDeliveryReason("publication", deliveryErr), row.Publication

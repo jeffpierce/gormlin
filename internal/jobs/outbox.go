@@ -132,11 +132,15 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 	// A prior receipt is immutable evidence, including when the current
 	// delivery becomes uncertain. Never replace or erase it during recovery.
 	if current.Publication != nil {
-		if delivery.Publication == nil && delivery.State == seam.JobResultHeld {
-			delivery.Publication = current.Publication
-		} else if !reflect.DeepEqual(current.Publication, delivery.Publication) {
-			return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "job result publication identity changed")
+		if delivery.Publication != nil && !reflect.DeepEqual(current.Publication, delivery.Publication) {
+			savedReceipt, offeredReceipt := current.Publication.ReceiptID, delivery.Publication.ReceiptID
+			s.afterMutation(func() {
+				s.log.Info("job result delivery keeps its saved publication receipt", "module", "jobs", "result_id", resultID, "job_id", jobID,
+					"saved_receipt_id", savedReceipt, "offered_receipt_id", offeredReceipt,
+					"effect", "the saved receipt stands; the offered one is not recorded")
+			})
 		}
+		delivery.Publication = current.Publication
 	}
 	if (current.State == seam.JobResultEnrolled || queued.State == seam.JobResultEnrolled) && delivery.State != seam.JobResultEnrolled {
 		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "job result wake already sent; not sent again")
