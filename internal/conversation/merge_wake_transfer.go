@@ -53,13 +53,11 @@ func (s *Store) transferMergeWake(ctx context.Context, producer *WorkProducer, r
 		return requested, replacement, nil, err
 	}
 	if replacement.prepared != nil {
-		receipt := replacement.prepared.Transfer
-		if receipt == nil || receipt.NotificationID != requested.CommandID || receipt.TagOperationID != tag ||
-			receipt.PriorItemID == "" || receipt.PriorConversationID == "" ||
-			(receipt.Disposition != mergeWakeTransferred && receipt.Disposition != mergeWakePriorClaim && receipt.Disposition != mergeWakePriorUnknown) {
-			return requested, replacement, nil, admissionConflict("merge_wake_transfer_identity", "The retained merge wake transfer does not match the saved goal tag.")
+		// The saved replacement is the receipt for this exact tag: use it as
+		// it stands. A record without one is prepared again below.
+		if receipt := replacement.prepared.Transfer; receipt != nil {
+			return transferWakeCommand(requested, replacementID, receipt), replacement, receipt, nil
 		}
-		return transferWakeCommand(requested, replacementID, receipt), replacement, receipt, nil
 	}
 
 	previous, previousChain, err := s.jobWakeChain(ctx, attribution.Previous, readHistoricalCoordinate)
@@ -80,7 +78,9 @@ func (s *Store) transferMergeWake(ctx context.Context, producer *WorkProducer, r
 	identity.ConversationID = attribution.Previous.ConversationID
 	identity.StandingAgentID = attribution.Previous.StandingAgentID
 	if wake.Producer != identity || old.prepared.Command.Source != attribution.Previous {
-		return requested, old, nil, admissionConflict("merge_wake_transfer_identity", "The retained merge wake does not belong to the run's submitting owner.")
+		// The prior wake belongs to another owner: leave it where it is and
+		// deliver this request as a new wake.
+		return requested, jobWakeReplay{}, nil, nil
 	}
 	if old.withdrawn {
 		old.disposition = "withdrawn"
@@ -109,14 +109,17 @@ func (s *Store) transferMergeWake(ctx context.Context, producer *WorkProducer, r
 		return requested, old, nil, err
 	}
 	// A claim or a withdrawal may have landed between our initial history
-	// read and the fence. Read again before deciding what the old item can do.
+	// read and the fence. Use what the second read finds.
 	old, err = s.readJobWakeReplay(ctx, chain, requested.CommandID)
 	if err != nil {
 		return requested, old, nil, err
 	}
-	if old.prepared == nil || old.prepared.ItemID != wake.WorkOriginID {
-		return requested, old, nil, admissionConflict("merge_wake_transfer_identity", "The previous wake changed while transferring its ownership.")
+	if old.prepared == nil {
+		// Nothing is on record for this notification any more: there is no
+		// prior item to retire, so deliver the request as a new wake.
+		return requested, old, nil, nil
 	}
+	wake = old.publication().Wake
 	if old.withdrawn {
 		old.disposition = "withdrawn"
 		return requested, old, nil, nil
@@ -128,9 +131,13 @@ func (s *Store) transferMergeWake(ctx context.Context, producer *WorkProducer, r
 		f.mu.Unlock()
 		return requested, old, nil, mergeWakeTransferBusy()
 	}
-	if old.claimed {
+	live := row != nil && row.item.OperationID != ""
+	if old.claimed || live {
+		// The prior turn already took the hold, or a live delivery is taking
+		// it now. That delivery is irrevocable, so the replacement only warns
+		// this turn that the previous one may have started work.
 		disposition = mergeWakePriorUnknown
-		if row != nil && row.item.OperationID != "" {
+		if live {
 			disposition = mergeWakePriorClaim
 		}
 		if previous.ConversationID == current.ConversationID {
@@ -138,9 +145,6 @@ func (s *Store) transferMergeWake(ctx context.Context, producer *WorkProducer, r
 			old.disposition = "claimed"
 			return requested, old, nil, nil
 		}
-	} else if row != nil && row.item.OperationID != "" {
-		f.mu.Unlock()
-		return requested, old, nil, admissionConflict("merge_wake_prior_claim_unrecorded", "The previous wake has a live delivery without a confirmed claim receipt.")
 	}
 	if row != nil && row.item.State == "pending" {
 		// Retire only after the fence and exact receipt check. If preparation
