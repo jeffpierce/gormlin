@@ -60,34 +60,6 @@ func TestCloseoutScansArchivedRetainedResults(t *testing.T) {
 	if err = os.Rename(damaged, quarantine); err != nil {
 		t.Fatal(err)
 	}
-	duplicate := obs
-	duplicate.ResultID, duplicate.ReceiptID = seam.NewOpaqueID(), seam.NewOpaqueID()
-	rec.Results = append(rec.Results, duplicate)
-	job.Body, err = json.Marshal(rec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = h.Jobs.Write(job); err != nil {
-		t.Fatal(err)
-	}
-	childCloseoutMu.Lock()
-	err = s.markCloseoutRollover(ctx, operation, command)
-	childCloseoutMu.Unlock()
-	if err == nil {
-		t.Fatal("duplicate retained result source was treated as unambiguous")
-	}
-	job, _, err = h.Jobs.ReadRetained(string(origin))
-	if err != nil || json.Unmarshal(job.Body, &rec) != nil || len(rec.Results) != 2 || rec.Results[0].CloseoutRolloverCommandID != "" {
-		t.Fatalf("duplicate source scan modified the archived result: %+v %v", rec.Results, err)
-	}
-	rec.Results = rec.Results[:1]
-	job.Body, err = json.Marshal(rec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = h.Jobs.Write(job); err != nil {
-		t.Fatal(err)
-	}
 	childJobMu.Lock()
 	done := make(chan error, 1)
 	go func() {

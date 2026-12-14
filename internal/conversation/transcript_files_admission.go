@@ -40,8 +40,8 @@ func (f *TranscriptFiles) AppendAdmission(ctx context.Context, conversationID, o
 		Accepted: append(json.RawMessage(nil), accepted...), Origin: &origin, OperatorGrant: admissionOperatorGrant(grant)})
 }
 
-// AppendWorkAdmission keeps the frozen work command on the same deterministic
-// admission line as its acceptance. Retrying the exact line rechecks Sync.
+// AppendWorkAdmission keeps the frozen work command on the same admission line
+// as its acceptance.
 func (f *TranscriptFiles) AppendWorkAdmission(ctx context.Context, conversationID, operationID string, generation int64, accepted json.RawMessage, origin seam.AcceptedOrigin, command seam.WorkDispatchCommand, grant ...*seam.OperatorGrantSnapshot) (TranscriptFileRef, error) {
 	if err := ctx.Err(); err != nil {
 		return TranscriptFileRef{}, err
@@ -49,9 +49,6 @@ func (f *TranscriptFiles) AppendWorkAdmission(ctx context.Context, conversationI
 	payload := &workReplayPayload{Version: 1, Sequence: normalizedWorkSequence(command.Sequence), Command: command}
 	line := transcriptFileLine{EntryID: admissionEntryID(conversationID, operationID), Kind: "admission", ConversationID: conversationID,
 		ConversationGeneration: generation, OperationID: operationID, At: time.Now().UTC(), Accepted: append(json.RawMessage(nil), accepted...), Origin: &origin, WorkReplay: payload, OperatorGrant: admissionOperatorGrant(grant)}
-	if err := validateWorkReplayLine(line); err != nil {
-		return TranscriptFileRef{}, err
-	}
 	return f.appendLineContext(ctx, conversationID, line)
 }
 

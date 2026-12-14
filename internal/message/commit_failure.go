@@ -35,11 +35,15 @@ func notePartialCommitFailure(typed *seam.TypedError, err error) {
 	typed.UnderlyingCause.Message = shown
 }
 
+// finishCommitFailure ends an operation whose completed reply could not be
+// saved. The storage cause is shown redacted and bounded the same way as a
+// failed partial save (policyCauseText), so it stays in the chat's view.
 func (a *Authority) finishCommitFailure(job *dispatchJob, result seam.Result, receipt seam.Receipt, cause error, log *slog.Logger) {
+	_, shown, _ := policyCauseText(cause)
 	typed := seam.TypedError{Code: seam.CodeDispatchJournalFailed, Phase: seam.PhaseCommit,
 		Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
 		Presentation: seam.PresentationOperatorAttention, Message: "The provider finished, but Gormlin could not save the reply. Check the conversation before sending again.",
-		UnderlyingCause: seam.UnderlyingCause{Source: "seam.MessageStore", Type: "transcript_commit_failed", Message: cause.Error()}}
+		UnderlyingCause: seam.UnderlyingCause{Source: "seam.MessageStore", Type: "transcript_commit_failed", Message: shown}}
 	var existing seam.TypedError
 	if errors.As(cause, &existing) {
 		typed = existing

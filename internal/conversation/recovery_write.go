@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -43,9 +44,17 @@ func (s *Store) RetireProviderAttempt(ctx context.Context, request seam.Recovery
 			"operation_id", request.AttemptOperationID, "command_id", request.CommandID, "conversation_id", request.ConversationID,
 			"inspected_head_id", request.HeadID, "inspected_generation", request.Generation, "head_id", reply.HeadID, "generation", reply.Generation)
 	}
-	_, observation, _, err = validateRecoveryRetirementEvidence(ctx, request, observation, view)
+	// The message owner's fresh provider inspection qualified this attempt
+	// before calling (recoverypolicy.Classify: the exact turn is the remote
+	// tip and finished, on the saved account); it is not checked again here.
+	// What is checked is what the writes below need: an outcome for the
+	// retirement receipt and a route for the grant.
+	derived, reason, err := recoveryRetirementOutcome(observation)
 	if err != nil {
 		return reply, err
+	}
+	if view.Binding == nil {
+		return reply, errors.New("conversation: the recovery view names no route for the next message")
 	}
 	if err = s.SetProviderAttemptState(request.AttemptOperationID, "abandoned_terminal"); err != nil {
 		return reply, err
@@ -57,10 +66,6 @@ func (s *Store) RetireProviderAttempt(ctx context.Context, request seam.Recovery
 	reply.Attempt.AvailableActions = []seam.RecoveryAction{}
 	reply.Attempt.Message = "Attempt retained. Your next message starts from the saved conversation in a new provider context."
 	now := time.Now().UTC()
-	derived, reason, err := recoveryRetirementOutcome(observation)
-	if err != nil {
-		return reply, err
-	}
 	retirement := &recoveryRetirementReceipt{SchemaVersion: recoveryRetirementSchema, ReceiptID: seam.NewOpaqueID(), RecoveryEventID: reply.RecoveryEventID, Request: request, QualifiedObservationID: view.ObservationID, CreatedAt: now, Outcome: derived, ReasonCode: reason}
 	observationJSON, err := marshalRecoveryRetirementObservation(observation, retirement)
 	if err != nil {

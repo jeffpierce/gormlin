@@ -33,9 +33,6 @@ func appendFrame(ctx context.Context, frame seam.ConversationFrame, _ ...*Transc
 	if existing, replay := journalFrameFor(frame.OperationID, frame.EventKey); replay {
 		return existing, nil
 	}
-	if err := guardOriginalDispatch(ctx, string(frame.OperationID)); err != nil {
-		return frame, err
-	}
 	stored, err := storeJournalFrameContext(ctx, frame)
 	if err == nil {
 		noteToolStartedFrame(stored)

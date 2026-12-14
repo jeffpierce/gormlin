@@ -45,11 +45,12 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 	// the batch; if it raced an edit, gather again instead of failing the turn.
 	f := s.flight()
 	var items []seam.InboxItem
+	var held map[seam.OpaqueID]bool
 	for {
 		if err = ctx.Err(); err != nil {
 			return batch, err
 		}
-		items, _, err = s.qualifyPendingInbox(ctx, target.Conversation.ConversationID, onlyOperator, true)
+		items, _, held, err = s.qualifyPendingInbox(ctx, target.Conversation.ConversationID, onlyOperator, true)
 		if err != nil || len(items) == 0 {
 			return batch, err
 		}
@@ -62,7 +63,9 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 			f.mu.Unlock()
 			return batch, err
 		}
-		if sameJSON(withoutNextTurnNotices(itemsOf(f.pendingOrdered(target.Conversation.ConversationID, onlyOperator))), items) {
+		// A goal wake whose withdrawal failed stays pending; it is not a change
+		// to gather again for, and its withdrawal is retried at the next boundary.
+		if sameJSON(withoutHeld(withoutNextTurnNotices(itemsOf(f.pendingOrdered(target.Conversation.ConversationID, onlyOperator))), held), items) {
 			break
 		}
 		f.mu.Unlock()

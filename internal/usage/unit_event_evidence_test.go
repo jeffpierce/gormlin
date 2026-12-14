@@ -3,7 +3,6 @@ package usage
 import (
 	"bytes"
 	"context"
-	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -101,9 +100,9 @@ func TestAdmitEventCarriesOnlyTheFinalPolicyPass(t *testing.T) {
 }
 
 // Admission and settlement that end before their main work still name what
-// the attempt already knew. A fenced settlement keeps the reserved effect,
-// dispatch and destination, stays a routine refusal at INFO, and the ledger
-// is not written.
+// the attempt already knew. A settlement that conflicts with the reserved
+// effect keeps the effect, dispatch and destination on its event, writes no
+// ledger line and leaves the attempt open.
 func TestEarlyEndsKeepTheKnownEvidence(t *testing.T) {
 	ctx := context.Background()
 	s, buf := unitStore(t, slog.LevelInfo)
@@ -112,7 +111,7 @@ func TestEarlyEndsKeepTheKnownEvidence(t *testing.T) {
 	if err := s.BeginAttempt(ctx, incomplete); err == nil {
 		t.Fatal("an attribution without its vendor is refused")
 	}
-	a := unitAttribution("att-fenced-settle")
+	a := unitAttribution("att-conflicting-settle")
 	if err := s.BeginAttempt(ctx, a); err != nil {
 		t.Fatal(err)
 	}
@@ -122,10 +121,9 @@ func TestEarlyEndsKeepTheKnownEvidence(t *testing.T) {
 	if err := s.MarkDispatched(ctx, a.AttemptID, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	fenced := errors.New("conversation is recovering")
-	s.SetDispatchGuard(func(context.Context, seam.OpaqueID) error { return fenced })
-	if err := s.FinishAttempt(ctx, a.AttemptID, seam.UsageAttemptResult{Outcome: "completed"}); !errors.Is(err, fenced) {
-		t.Fatalf("the fence's error is returned unchanged: %v", err)
+	conflict := s.FinishAttempt(ctx, a.AttemptID, seam.UsageAttemptResult{Outcome: "cancelled", NoEffectQualified: true})
+	if conflict == nil || !strings.Contains(conflict.Error(), "conflicts with reserved effect") {
+		t.Fatalf("a no-effect settlement of a reserved effect is refused: %v", conflict)
 	}
 	got := records(t, buf)
 	if len(got) != 3 {
@@ -142,14 +140,14 @@ func TestEarlyEndsKeepTheKnownEvidence(t *testing.T) {
 		}
 	}
 	if f := group(settle, "fields"); f["vendor_model_id"] != "gpt-6-luna" {
-		t.Fatalf("a fenced settlement names its model: %v", f)
+		t.Fatalf("an early settlement end names its model: %v", f)
 	}
-	if settle["outcome"] != "refused" || settle["level"] != "INFO" || settle["effect_state"] != "none" {
-		t.Fatalf("a fenced settlement is a routine refusal that wrote nothing: %v", settle)
+	if settle["outcome"] != "failed" || !strings.Contains(group(settle, "cause")["detail"].(string), "reserved effect") {
+		t.Fatalf("a conflicting settlement fails with its cause: %v", settle)
 	}
 	f := group(settle, "fields")
 	if f["effect_marked"] != true || f["dispatch_marked"] != true || f["observed_destination"] != "remote" || f["attempt_outcome"] != "effect_attempted" {
-		t.Fatalf("a fenced settlement keeps the effect, dispatch and destination: %v", f)
+		t.Fatalf("an early settlement end keeps the effect, dispatch and destination: %v", f)
 	}
 	stages := group(settle, "stage_ms")
 	for _, name := range []string{"admitted_to_effect", "effect_to_dispatch"} {
@@ -158,10 +156,10 @@ func TestEarlyEndsKeepTheKnownEvidence(t *testing.T) {
 		}
 	}
 	if _, ok := stages["ledger_append"]; ok {
-		t.Fatalf("a fenced settlement does not reach the ledger: %v", stages)
+		t.Fatalf("a conflicting settlement does not reach the ledger: %v", stages)
 	}
 	if v := s.attempts.mustView(t, a.AttemptID); v.FinishedAt != nil {
-		t.Fatalf("the fenced attempt stays open: %+v", v)
+		t.Fatalf("the attempt stays open: %+v", v)
 	}
 }
 

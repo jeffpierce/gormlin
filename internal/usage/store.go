@@ -28,7 +28,6 @@ type Store struct {
 	attempts         *book
 	budget           *budgetTotals
 	requirePolicy    bool
-	dispatchGuard    func(context.Context, seam.OpaqueID) error
 	attemptObserver  seam.UsageAttemptChangeObserver
 	usageSink        atomic.Pointer[usageSinkBox]
 	timeActivity     seam.UsageAttemptActivity
@@ -40,12 +39,6 @@ type Store struct {
 	// unpricedWarned: the models and lanes already warned as held without a
 	// price (noteMoneyPrice). Guarded by opMu.
 	unpricedWarned map[unpricedLane]bool
-}
-
-// SetDispatchGuard installs the conversation owner's recovery fence before the
-// store is shared. The check composes inside the same write as admission/effect.
-func (s *Store) SetDispatchGuard(guard func(context.Context, seam.OpaqueID) error) {
-	s.dispatchGuard = guard
 }
 
 // RequirePolicy enables opted-in limit checks. Isolated callers stay
@@ -119,12 +112,6 @@ func (s *Store) admitCapturedAttempt(ctx context.Context, a seam.UsageAttributio
 		return err
 	}
 	unit := diag.UnitFrom(ctx)
-	if s.dispatchGuard != nil {
-		if err := s.dispatchGuard(ctx, a.OperationID); err != nil {
-			unit.SetOutcome(seam.UnitOutcomeRefused)
-			return err
-		}
-	}
 	if exists, err := s.existingAttempt(ctx, a, preparation); exists {
 		return err
 	}

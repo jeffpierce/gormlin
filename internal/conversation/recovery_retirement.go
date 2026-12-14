@@ -10,6 +10,17 @@ import (
 
 const recoveryRetirementSchema = "gormlin.message.recovery-retirement.v1"
 
+const recoveryUnconfirmed = "The provider has not confirmed that this reply ended, so continuing could run it twice. Check its state again."
+
+// recoveryRefused is a Continue refusal the person can act on: a real code,
+// plain words on screen, and the reason code for the log.
+func recoveryRefused(code seam.Code, reason, message string) error {
+	return seam.TypedError{Code: code, Phase: seam.PhaseValidation,
+		Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
+		Presentation: seam.PresentationUserAction, Message: message,
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation.recovery", Type: reason}}
+}
+
 // recoveryRetirementReceipt is deliberately conversation-private. It is a
 // receipt for a local recovery action, never a provider operation receipt.
 type recoveryRetirementReceipt struct {

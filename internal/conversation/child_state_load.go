@@ -44,6 +44,10 @@ func (s *Store) loadChildren(st *childState) (*childState, error) {
 			childLog(s).Error("conversation.child.job_unreadable", "module", "conversation", "job_id", job.ID, "state", job.State)
 			continue
 		}
+		if dropped := rec.collapseResultRows(); dropped > 0 {
+			childLog(s).Info("conversation.child.result_rows_collapsed", "module", "conversation", "job_id", job.ID, "rows_dropped", dropped,
+				"effect", "a result written twice is read as its last row with any closeout marker; the next write of this job stores one row per result")
+		}
 		st.mu.Lock()
 		// Every result read here was captured by an earlier process.
 		results, publications, unread := st.adoptChildRecords(&rec, true)

@@ -35,7 +35,7 @@ func (s *Store) settleDiscordOutcomes() {
 	defer discordSettleWG.Done()
 	started := time.Now()
 	for attempt := 0; ; attempt++ {
-		err := s.reconcilePendingDiscordOutcomes(context.Background())
+		err := s.savePendingDiscordOutcomes(context.Background())
 		discordRerouteBook.mu.Lock()
 		left := len(discordRerouteBook.outcomes)
 		if left == 0 || attempt >= len(discordSettleBackoff) {
@@ -64,7 +64,7 @@ func (s *Store) startDiscordRerouteFactSettle(reservation *discordRerouteReserva
 		defer discordSettleWG.Done()
 		for attempt := 0; attempt < len(discordSettleBackoff); attempt++ {
 			time.Sleep(discordSettleBackoff[attempt])
-			err := reconcileDiscordRerouteFact(context.Background(), reservation)
+			err := saveDiscordRerouteFact(context.Background(), reservation)
 			if err == nil {
 				s.log.Info("conversation.discord.reroute_line_saved", "module", "conversation", "delivery_id", reservation.delivery.DeliveryID,
 					"old_delivery_id", reservation.line.OldDeliveryID, "attempts", attempt+1)
@@ -79,9 +79,9 @@ func (s *Store) startDiscordRerouteFactSettle(reservation *discordRerouteReserva
 	}()
 }
 
-// reconcileDiscordOutcome retries only the local transcript fact. It never
+// saveDiscordOutcome retries only the local transcript fact. It never
 // calls the REST sender and appends the fact value whose earlier write failed.
-func reconcileDiscordOutcome(ctx context.Context, reservation *discordOutcomeReservation) error {
+func saveDiscordOutcome(ctx context.Context, reservation *discordOutcomeReservation) error {
 	if reservation == nil || reservation.err == nil {
 		return nil
 	}
@@ -105,7 +105,7 @@ func reconcileDiscordOutcome(ctx context.Context, reservation *discordOutcomeRes
 	return nil
 }
 
-func reconcileDiscordRerouteFact(ctx context.Context, reservation *discordRerouteReservation) error {
+func saveDiscordRerouteFact(ctx context.Context, reservation *discordRerouteReservation) error {
 	if reservation == nil {
 		return fmt.Errorf("conversation: Discord reroute reservation is unavailable")
 	}
@@ -121,9 +121,9 @@ func reconcileDiscordRerouteFact(ctx context.Context, reservation *discordRerout
 	return nil
 }
 
-// reconcilePendingDiscordOutcomes saves every outcome line that is still owed.
+// savePendingDiscordOutcomes saves every outcome line that is still owed.
 // It works on copies so the shared reservation is only touched under the lock.
-func (s *Store) reconcilePendingDiscordOutcomes(ctx context.Context) error {
+func (s *Store) savePendingDiscordOutcomes(ctx context.Context) error {
 	discordRerouteBook.mu.Lock()
 	pending := make(map[seam.OpaqueID]*discordOutcomeReservation, len(discordRerouteBook.outcomes))
 	copies := make(map[seam.OpaqueID]discordOutcomeReservation, len(discordRerouteBook.outcomes))
@@ -134,7 +134,7 @@ func (s *Store) reconcilePendingDiscordOutcomes(ctx context.Context) error {
 	var failed error
 	for id, outcome := range pending {
 		work := copies[id]
-		if err := reconcileDiscordOutcome(ctx, &work); err != nil {
+		if err := saveDiscordOutcome(ctx, &work); err != nil {
 			failed = errors.Join(failed, fmt.Errorf("conversation: save Discord outcome line %s: %w", id, err))
 			discordRerouteBook.mu.Lock()
 			if discordRerouteBook.outcomes[id] == outcome {

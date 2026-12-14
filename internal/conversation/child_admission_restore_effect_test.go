@@ -8,8 +8,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// restoreChildAssignment says what it wrote even when a later step fails: a
-// created assignment is committed. Real job store.
+// restoreChildAssignment says what it wrote: a created assignment is
+// committed, also when this process already holds a different live copy of
+// that origin (the live copy is kept; the two are not compared). Real job
+// store.
 func TestRestoreReportsTheAssignmentItWrote(t *testing.T) {
 	ctx := context.Background()
 	h, err := homes.Open(t.TempDir(), nil)
@@ -27,8 +29,8 @@ func TestRestoreReportsTheAssignmentItWrote(t *testing.T) {
 	if wrote, err := s.restoreChildAssignment(ctx, fresh); err != nil || wrote != seam.EffectCommitted {
 		t.Fatalf("fresh restore: wrote=%s err=%v", wrote, err)
 	}
-	// The assignment is created on disk, then the live copy in this process
-	// differs: the restore fails after its write, which must stay committed.
+	// The assignment is created on disk while the live copy in this process
+	// differs: the restore succeeds, reports its write and keeps the live copy.
 	conflicted := record()
 	st, err := s.children()
 	if err != nil {
@@ -45,11 +47,16 @@ func TestRestoreReportsTheAssignmentItWrote(t *testing.T) {
 		st.mu.Unlock()
 	})
 	wrote, err := s.restoreChildAssignment(ctx, conflicted)
-	if err == nil || wrote != seam.EffectCommitted {
-		t.Fatalf("restore that failed after its create: wrote=%s err=%v", wrote, err)
+	if err != nil || wrote != seam.EffectCommitted {
+		t.Fatalf("restore beside a different live copy: wrote=%s err=%v", wrote, err)
 	}
 	if _, _, readErr := h.Jobs.ReadRetained(string(conflicted.Admission.WorkOriginID)); readErr != nil {
 		t.Fatalf("created assignment is not on disk: %v", readErr)
 	}
-	t.Logf("failed after create: wrote=%s err=%v", wrote, err)
+	st.mu.Lock()
+	kept := st.origins[conflicted.Admission.WorkOriginID].Admission.ReceiptID
+	st.mu.Unlock()
+	if kept != other.Admission.ReceiptID {
+		t.Fatalf("restore replaced the live copy: receipt %s, want %s", kept, other.Admission.ReceiptID)
+	}
 }

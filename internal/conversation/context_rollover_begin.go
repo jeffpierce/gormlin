@@ -96,7 +96,9 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 			return seam.ContextRollover{}, catalogError(seam.CodeCatalogStale, "context_rollover_source_operation", "The named active operation was admitted against another predecessor head.")
 		}
 	}
-	childCloseoutMu.Lock()
+	if err = s.lockChildCloseout(ctx, "rollover_begin", "command_id", safeLogID(in.CommandID)); err != nil {
+		return seam.ContextRollover{}, err
+	}
 	defer childCloseoutMu.Unlock()
 	hub.mu.Lock()
 	for _, id := range hub.rolloverOrder {

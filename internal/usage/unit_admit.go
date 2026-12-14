@@ -38,8 +38,7 @@ func (s *Store) startAdmitUnit(ctx context.Context, a seam.UsageAttribution) (co
 	unit.Set("vendor_id", a.Metadata.VendorID)
 	unit.Set("intended_class", a.Metadata.IntendedClass)
 	// The scope is known from the attribution alone, so an admission that
-	// ends early (incomplete identity, the recovery fence, a duplicate, a
-	// policy error) still names its account, route, model and billing lane.
+	// ends early (incomplete identity, a duplicate, a policy error) still names its account, route, model and billing lane.
 	scope := policyScope(a)
 	unit.Set("account_id", scope.AccountID)
 	unit.Set("route_instance_id", scope.RouteInstanceID)

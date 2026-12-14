@@ -39,7 +39,6 @@ type discordEventLine struct {
 	ItemID          seam.OpaqueID            `json:"item_id"`
 	Destination     *seam.DiscordDestination `json:"output_destination,omitempty"`
 	OutputStart     int64                    `json:"output_start,omitempty"`
-	RequestDigest   string                   `json:"request_digest,omitempty"`
 	PendingItem     *seam.InboxItem          `json:"pending_item,omitempty"`
 	PendingSend     *seam.SendCommand        `json:"pending_send,omitempty"`
 	PendingOrigin   *seam.AcceptedOrigin     `json:"pending_origin,omitempty"`
@@ -56,7 +55,8 @@ func (r *discordRebuilt) add(o discordRebuilt) {
 func isDiscordFact(name string) bool { return strings.HasPrefix(name, discordFactPrefix) }
 
 // applyDiscordFact restores one Discord fact line into the routing books. A
-// fact the books already hold changes nothing.
+// fact the books already hold changes nothing, except a later event line for
+// the same event (sourceFromLine).
 func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, value json.RawMessage) (discordRebuilt, error) {
 	var out discordRebuilt
 	switch fact {
@@ -120,7 +120,9 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 		st := discordState
 		st.mu.Lock()
 		key := [2]string{string(el.IntegrationID), el.EventID}
-		if _, ok := st.sources[key]; !ok {
+		prior, held := st.sources[key]
+		replaces := held && sourceFromLine(prior, el.ItemID, at)
+		if !held || replaces {
 			if el.PendingItem != nil && el.PendingSend != nil {
 				el.PendingItem.Send = el.PendingSend
 				el.PendingSend.Origin = el.PendingOrigin
@@ -128,7 +130,7 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 					el.PendingOrigin.Endpoint = *el.PendingEndpoint
 				}
 			}
-			st.sources[key] = discordSource{bot: el.BotID, operator: el.OperatorID, channel: el.DMChannelID, item: el.ItemID, conversation: conversation, rebuilt: true, requestDigest: el.RequestDigest, pendingItem: el.PendingItem}
+			st.sources[key] = discordSource{bot: el.BotID, operator: el.OperatorID, channel: el.DMChannelID, item: el.ItemID, conversation: conversation, rebuilt: true, lineAt: at, pendingItem: el.PendingItem}
 			if el.Destination != nil {
 				x := st.sources[key]
 				x.destination, x.outputStart, x.outputPinned = *el.Destination, el.OutputStart, true
@@ -137,8 +139,25 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 			out.events++
 		}
 		st.mu.Unlock()
+		if replaces {
+			slog.Info("discord event source replaced by a later line", "module", "discord", "integration_id", el.IntegrationID, "event_id", el.EventID,
+				"item_id", el.ItemID, "conversation_id", conversation, "replaced_item_id", prior.item, "replaced_conversation_id", prior.conversation,
+				"cause", "event_readmitted_under_a_new_item", "effect", "a redelivery of this event is answered with the later item")
+		}
 	}
 	return out, nil
+}
+
+// sourceFromLine reports whether an event line for item, written at at,
+// replaces the source the books hold for its event. A readmission whose earlier
+// item was not found writes a second line under a new item, possibly in another
+// conversation (discord_inbox.go), so the later line wins over one an earlier
+// line rebuilt. A line never replaces a source this process admitted, nor its
+// own item again: a loaded transcript's lines are applied again
+// (registerLoadedDiscordRoutes), and that must keep what the books learned
+// since.
+func sourceFromLine(prior discordSource, item seam.OpaqueID, at time.Time) bool {
+	return prior.rebuilt && prior.item != item && !at.Before(prior.lineAt)
 }
 
 func appendDiscordFactLine(conversation seam.OpaqueID, fact string, value any) error {

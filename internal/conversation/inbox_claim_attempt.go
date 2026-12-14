@@ -10,9 +10,12 @@ import (
 )
 
 type inboxClaimStep struct {
-	name             string
-	claim, abort     any
-	claimed, aborted bool
+	name         string
+	claim, abort any
+	// attempted: the claim write began and did not return an error, so its line
+	// may be in the transcript even when the write panicked. A write that
+	// returned an error left nothing in the file (writeTranscriptBytes).
+	attempted, claimed, aborted bool
 }
 
 // A process-local pre-exposure transaction. A next-turn claim stays attached
@@ -135,8 +138,9 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 			s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "claim_items_changed")
 			return nil, err
 		}
+		step.attempted = true
 		writeErr = inboxClaimIO(ctx, f, a, func() error { return files.AppendFact(ctx, string(conversation), step.name, step.claim) })
-		step.claimed = writeErr == nil
+		step.claimed, step.attempted = writeErr == nil, writeErr == nil
 	}
 	if writeErr != nil {
 		s.log.Warn("conversation.inbox.claim_write_failed", "module", "conversation", "conversation_id", conversation,

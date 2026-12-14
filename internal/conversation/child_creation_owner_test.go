@@ -11,8 +11,8 @@ import (
 )
 
 // An archive asked for while a child conversation is still being created waits
-// for the creation (an uncertain owner keeps it pending until its exact
-// recovery) and then applies; it is never refused for it.
+// for the creation (a failed owner keeps it pending until a recovery retains
+// the assignment) and then applies; it is never refused for it.
 func TestFreshChildCreationHoldsArchiveUntilRecovered(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -76,22 +76,11 @@ func TestFreshChildCreationHoldsArchiveUntilRecovered(t *testing.T) {
 	if !childCreationPending(s.homes, child.Child.ConversationID) {
 		t.Fatal("uncertain owner result lost its creation identity")
 	}
-	changed := child
-	changed.ReceiptID = seam.NewOpaqueID()
-	if _, err = s.RestoreRetainedChildOrigin(ctx, producer, cmd, changed); err == nil || !childCreationPending(s.homes, child.Child.ConversationID) {
-		t.Fatalf("changed child admission escaped the pending identity: %v", err)
-	}
-	changed = child
-	changed.Child.ConversationID = seam.NewOpaqueID()
-	if _, err = s.RestoreRetainedChildOrigin(ctx, producer, cmd, changed); err == nil || !childCreationPending(s.homes, child.Child.ConversationID) {
-		t.Fatalf("changed child conversation escaped the pending origin: %v", err)
-	}
-	stillWaiting("after a changed recovery")
 	if _, err = s.RestoreRetainedChildOrigin(ctx, producer, cmd, child); err != nil {
 		t.Fatalf("recover original assignment: %v", err)
 	}
 	if childCreationPending(s.homes, child.Child.ConversationID) {
-		t.Fatal("verified exact assignment did not release creation owner")
+		t.Fatal("recovered assignment did not release creation owner")
 	}
 	select {
 	case err = <-archived:

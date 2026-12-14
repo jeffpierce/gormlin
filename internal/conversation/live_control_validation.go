@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -33,17 +32,6 @@ func validateLiveControlTarget(target seam.LiveControlTarget) error {
 		return admissionProtocol("live_control_target", "The live-control target generation is invalid.")
 	}
 	return nil
-}
-
-func sameLiveControlTarget(a, b seam.LiveControlTarget) bool {
-	left, lerr := json.Marshal(comparableLiveControlTarget(a))
-	right, rerr := json.Marshal(comparableLiveControlTarget(b))
-	return lerr == nil && rerr == nil && string(left) == string(right)
-}
-
-func comparableLiveControlTarget(target seam.LiveControlTarget) seam.LiveControlTarget {
-	target.ForegroundWaiters = nil
-	return target
 }
 
 func zeroLiveControlTarget(target seam.LiveControlTarget) bool {

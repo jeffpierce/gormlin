@@ -19,11 +19,6 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 		return err
 	}
 	v := st.view
-	if s.dispatchGuard != nil {
-		if err := s.dispatchGuard(ctx, v.Attribution.OperationID); err != nil {
-			return refusedBeforeEffect(v, err)
-		}
-	}
 	if err := s.guardPolicyEffect(ctx, v); err != nil {
 		return refusedBeforeEffect(v, err)
 	}
@@ -133,12 +128,6 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 		}
 		unit.SetOutcome(seam.UnitOutcomeNoop) // already settled with the same result
 		return nil
-	}
-	if s.dispatchGuard != nil {
-		if err := s.dispatchGuard(ctx, v.Attribution.OperationID); err != nil {
-			unit.SetOutcome(seam.UnitOutcomeRefused)
-			return err
-		}
 	}
 	if result.NoEffectQualified && v.EffectAt != nil {
 		return errors.New("usage no-effect qualification conflicts with reserved effect")

@@ -1,49 +1,22 @@
 package conversation
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
-	"fmt"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// discordInboxAttempt is one event's admission in this process. A redelivery
+// of the same event while it is unfinished finishes it with the same item.
 type discordInboxAttempt struct {
-	mu          sync.Mutex
-	identity    []byte
-	target      seam.ConversationCoordinate
-	attachment  seam.ConversationAttachment
-	item        seam.InboxItem
-	event       discordEventLine
-	reservation *inboxSubmissionAttempt
-	eventDone   bool
-	finished    bool
-}
-
-func discordAdmissionIdentity(a seam.DiscordInboxAdmission) ([]byte, error) {
-	return json.Marshal(struct {
-		Principal seam.OpaqueID
-		Source    seam.DiscordSourceEvent
-		Content   seam.Content
-	}{a.Endpoint.PrincipalID, a.Source, a.Content})
-}
-
-func discordAttemptDigest(identity []byte, item seam.InboxItem) (string, error) {
-	raw, err := json.Marshal(struct {
-		Identity json.RawMessage       `json:"identity"`
-		Item     seam.InboxItem        `json:"item"`
-		Send     *seam.SendCommand     `json:"send"`
-		Origin   *seam.AcceptedOrigin  `json:"origin"`
-		Endpoint *seam.SurfaceEndpoint `json:"endpoint"`
-	}{identity, item, item.Send, discordItemOrigin(item), discordItemEndpoint(item)})
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(raw)
-	return fmt.Sprintf("%x", sum), nil
+	mu         sync.Mutex
+	target     seam.ConversationCoordinate
+	attachment seam.ConversationAttachment
+	item       seam.InboxItem
+	event      discordEventLine
+	eventDone  bool
+	finished   bool
 }
 
 func discordItemOrigin(item seam.InboxItem) *seam.AcceptedOrigin {
@@ -62,13 +35,6 @@ func discordItemEndpoint(item seam.InboxItem) *seam.SurfaceEndpoint {
 
 func (s *Store) finishDiscordInbox(ctx context.Context, admission seam.DiscordInboxAdmission, key [2]string, a *discordInboxAttempt) (seam.DiscordInboxReceipt, error) {
 	var out seam.DiscordInboxReceipt
-	identity, err := discordAdmissionIdentity(admission)
-	if err != nil {
-		return out, err
-	}
-	if !bytes.Equal(identity, a.identity) {
-		return out, inboxIdentityConflict()
-	}
 	if !a.mu.TryLock() {
 		return out, admissionConflict("discord_admission_pending", "This Discord event is still being admitted. Retry after it finishes.")
 	}
@@ -77,7 +43,7 @@ func (s *Store) finishDiscordInbox(ctx context.Context, admission seam.DiscordIn
 		discordState.mu.Lock()
 		source := discordState.sources[key]
 		discordState.mu.Unlock()
-		return s.readDiscordDuplicate(ctx, admission.Endpoint, source)
+		return s.readDiscordAdmitted(ctx, admission.Endpoint, source)
 	}
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
@@ -92,10 +58,6 @@ func (s *Store) finishDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	f := s.flight()
 	f.mu.Lock()
 	id := a.item.ItemID
-	if f.inboxSubmissions[id] != a.reservation || f.inbox[id] != nil || f.rehomeAttempts[id] != nil || f.wakes[id] != nil || f.live[id] != nil {
-		f.mu.Unlock()
-		return out, inboxIdentityConflict()
-	}
 	replay := &inboxReplay{Kind: "discord", Principal: admission.Endpoint.PrincipalID}
 	if err = s.appendQueueLog(a.item, replay); err != nil {
 		f.mu.Unlock()

@@ -20,7 +20,7 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	if len(cmd.InboxItems) == 0 {
 		return nil
 	}
-	all, sourceChanged, err := s.pendingInbox(ctx, cmd.ConversationID, false)
+	all, sourceChanged, held, err := s.qualifyPendingInbox(ctx, cmd.ConversationID, false, false)
 	if err != nil {
 		return err
 	}
@@ -41,7 +41,8 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	}
 	// The batch is claimed here, by the admission of the turn it starts; an
 	// item that changed since it was gathered sends the pump to gather again.
-	if err = validatePendingInboxSnapshot(itemsOf(f.pendingOrdered(cmd.ConversationID, false)), cmd.InboxItems, cmd.InboxBatch); err != nil {
+	// A goal wake whose withdrawal failed stays pending and is not a change.
+	if err = validatePendingInboxSnapshot(withoutHeld(itemsOf(f.pendingOrdered(cmd.ConversationID, false)), held), cmd.InboxItems, cmd.InboxBatch); err != nil {
 		return err
 	}
 	items := make([]seam.InboxItem, 0, len(cmd.InboxItems))

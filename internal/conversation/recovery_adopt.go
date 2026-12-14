@@ -10,39 +10,22 @@ import (
 )
 
 // Adoption is one local commit under a NEW operation/command. The original
-// failed/uncertain operation stays as it was.
+// failed/uncertain operation stays as it was. The message owner decided the
+// adoption before calling (recoverypolicy.ClassifyAdoption, the preview digest,
+// the accepted head, the attempt still pending, with the conversation reserved
+// against sends); this writes it.
 func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.RecoveryAdoptionCommit) (seam.RecoveryAdoptReply, error) {
 	r, snapshot, attempt := adoption.Request, adoption.Snapshot, adoption.Attempt
 	reply := seam.RecoveryAdoptReply{CommandID: r.CommandID, Outcome: "held", ConversationID: r.ConversationID, Attempt: adoption.View}
-	if attempt.Command == nil || attempt.Authority == nil || !snapshot.Recovered.Complete || snapshot.Recovered.Response == nil {
-		return reply, errors.New("adoption requires original input and complete response")
-	}
-	observed := snapshot.Recovered.Observation
-	if !observed.Qualified || observed.State != "completed" || observed.CompletedAt == nil || *observed.CompletedAt <= 0 {
-		return reply, errors.New("adoption requires explicit provider completion metadata")
-	}
-	if adoption.EventID == "" || adoption.Receipt.OperationID == "" || adoption.Receipt.OperationID == attempt.OperationID || r.CommandID == attempt.Command.CommandID || adoption.Receipt.CommandID != r.CommandID {
-		return reply, errors.New("adoption requires distinct local operation and command identity")
+	// The original request is the user half of the pair written below.
+	if attempt.Command == nil {
+		return reply, errors.New("conversation: adoption has no original request to save the reply under")
 	}
 	head, err := readHead(ctx, string(r.ConversationID))
 	if err != nil {
 		return reply, err
 	}
 	reply.HeadID, reply.Generation = seam.OpaqueID(head.HeadID), int(head.Generation)
-	if head.HeadID != string(r.ExpectedHeadID) || head.HeadID != string(attempt.AcceptedHead) || head.Generation != int64(r.ExpectedGeneration) || head.Generation != int64(attempt.Command.ExpectedConversationGeneration) {
-		return reply, errors.New("adoption requires the original accepted conversation head")
-	}
-	f := s.flight()
-	f.mu.Lock()
-	preview, havePreview := f.previews[r.SnapshotID]
-	recorded := f.attempts[r.AttemptOperationID]
-	valid := havePreview && recorded != nil && recorded.State == "pending" && preview.AttemptOperationID == r.AttemptOperationID &&
-		string(preview.ConversationID) == head.ConversationID && string(preview.HeadID) == head.HeadID && preview.Generation == int(head.Generation) &&
-		preview.ObservationID == r.ObservationID
-	f.mu.Unlock()
-	if !valid {
-		return reply, errors.New("adoption snapshot is stale or attempt is already resolved")
-	}
 	userJSON, err := encodeContent(&attempt.Command.Input)
 	if err != nil {
 		return reply, err
@@ -67,8 +50,7 @@ func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.Recover
 		return reply, err
 	}
 	committed, err := commitCompleted(ctx, CommitRequest{ConversationID: head.ConversationID,
-		RecoverySourceOperationID: string(r.AttemptOperationID),
-		OperationID:               string(adoption.Receipt.OperationID), CommandID: string(r.CommandID), ExpectedGeneration: head.Generation,
+		OperationID: string(adoption.Receipt.OperationID), CommandID: string(r.CommandID), ExpectedGeneration: head.Generation,
 		UserMessage:      Message{MessageID: string(attempt.Command.MessageID), Content: userJSON},
 		AssistantMessage: Message{MessageID: string(seam.NewOpaqueID()), Content: responseJSON}, Receipt: receiptJSON, Result: resultJSON,
 		ReceiptID: string(adoption.Receipt.ReceiptID), ConfigRevision: revisionValue(adoption.Receipt.ConfigRevision)})
@@ -94,6 +76,7 @@ func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.Recover
 	if err != nil {
 		return reply, err
 	}
+	f := s.flight()
 	f.mu.Lock()
 	f.events = append(f.events, &recoveryEvent{ID: reply.RecoveryEventID, Operation: r.AttemptOperationID, Conversation: seam.OpaqueID(head.ConversationID), Head: seam.OpaqueID(head.HeadID),
 		Generation: int(head.Generation), Kind: "adopt_completed", Observation: string(evidence), CreatedAt: time.Now().UTC(), ActionCommand: r.CommandID, Result: string(body)})

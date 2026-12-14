@@ -5,14 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// Orders rollover intent publication and result capture through their durable
-// child-job writes. No producer or owner callback is invoked under this lock.
-var childCloseoutMu sync.Mutex
 
 // A completed result whose source operation started a context rollover is a
 // handoff closeout, not the work origin's result. Rollover intents that have
@@ -146,6 +141,8 @@ func (s *Store) persistCloseoutMarker(ctx context.Context, obs seam.ChildResultO
 	if job.Kind != childJobKind || rec.Admission.WorkOriginID != obs.ChildWorkOriginID || rec.Admission.Producer != obs.Producer || rec.Admission.Child != obs.Child || rec.Admission.Destination != obs.Parent {
 		return fmt.Errorf("child assignment identity changed")
 	}
+	// A result written twice is stamped and stored as one row.
+	rec.collapseResultRows()
 	for i := range rec.Results {
 		r := &rec.Results[i]
 		if r.ResultID != obs.ResultID {

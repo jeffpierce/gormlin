@@ -42,6 +42,7 @@ type Store struct {
 	rosterChecks               rosterBodyChecks
 	rosterFlights              rosterFlights // worker_roster_budget.go
 	inboxSourcePolicy          InboxSourcePolicy
+	withdrawals                withdrawalFailures // inbox_policy_withdraw_log.go
 	currentEndpoint            *seam.SurfaceEndpoint
 	globalWorkMu               sync.Mutex
 	globalWorkJobReasons       string

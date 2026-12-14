@@ -39,13 +39,14 @@ type discordSource struct {
 	item, conversation     seam.OpaqueID
 	// rebuilt marks a source restored from the transcript at start: its inbox
 	// item belongs to an earlier process and may be gone.
-	rebuilt          bool
+	rebuilt bool
+	// lineAt is when the event line a rebuilt source came from was written.
+	lineAt           time.Time
 	destination      seam.DiscordDestination
 	outputStart      int64
 	outputPinned     bool
 	outputUnobserved bool
 	attempt          *discordInboxAttempt
-	requestDigest    string
 	pendingItem      *seam.InboxItem
 }
 

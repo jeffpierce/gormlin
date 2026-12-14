@@ -99,9 +99,6 @@ func (s *Store) restoreRetainedChildOrigin(ctx context.Context, producer *WorkPr
 		child.Source != child.Destination || !childParentMatches(producer.identity, child.Source) {
 		return wrote, admissionProtocol("retained_child_identity", "The retained child does not match its owning command.")
 	}
-	if err := qualifyChildCreationRecovery(s.homes, child); err != nil {
-		return wrote, err
-	}
 	var accepted canonicalChildCommand
 	if err := json.Unmarshal(body, &accepted); err != nil {
 		return wrote, err
@@ -110,6 +107,6 @@ func (s *Store) restoreRetainedChildOrigin(ctx context.Context, producer *WorkPr
 	if wrote, err = s.restoreChildAssignment(ctx, childOriginRecord{Admission: child, Command: accepted, Delivery: delivery}); err != nil {
 		return wrote, err
 	}
-	s.confirmRecoveredChildCreation(ctx, child, qualifiedAt.Sub(started))
+	s.completeRecoveredChildCreation(ctx, child, qualifiedAt.Sub(started))
 	return wrote, nil
 }

@@ -54,7 +54,7 @@ func (s *Store) CaptureChildResult(ctx context.Context, producer *WorkProducer, 
 		if err != nil {
 			return seam.ChildResultObservation{}, err
 		}
-		finish, err := s.beginChildCaptureOperation(ctx, root, producer, command)
+		finish, err := s.beginChildCaptureOperation(ctx, producer, command)
 		if err != nil {
 			return seam.ChildResultObservation{}, err
 		}
@@ -104,7 +104,7 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 	if err != nil {
 		return empty, err
 	}
-	existing, found, err := s.replayCapturedChildResult(ctx, producer, st, command)
+	existing, found, err := s.replayCapturedChildResult(ctx, st, command)
 	if err != nil {
 		return existing, err
 	}
@@ -138,46 +138,13 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 			childCloseoutMu.Unlock()
 		}
 	}()
-	for {
-		pending, found, pendingErr := tryClaimPendingChildCapture(ctx, root, producer.identity, command)
-		if pending != nil {
-			pending.release()
-		}
-		if found && pendingErr != nil {
-			if err = s.waitForPendingChildCapture(ctx, root, producer.identity, command); err != nil {
-				return empty, err
-			}
-			continue
-		}
-		if pendingErr != nil {
-			return empty, pendingErr
-		}
-		if found {
-			return empty, pendingCaptureConflict()
-		}
-
-		childCloseoutMu.Lock()
-		locked = true
-		pending, found, pendingErr = tryClaimPendingChildCapture(ctx, root, producer.identity, command)
-		if pending != nil {
-			pending.release()
-		}
-		if found && pendingErr != nil {
-			childCloseoutMu.Unlock()
-			locked = false
-			if err = s.waitForPendingChildCapture(ctx, root, producer.identity, command); err != nil {
-				return empty, err
-			}
-			continue
-		}
-		if pendingErr != nil {
-			return empty, pendingErr
-		}
-		if found {
-			return empty, pendingCaptureConflict()
-		}
-		break
+	// Captures write their job file under childCloseoutMu, so a capture of the
+	// same origin that is still writing finishes before this one goes on, unless
+	// this capture's context ends first.
+	if err = s.lockChildCloseout(ctx, "capture_write", "child_origin_id", safeLogID(command.ChildWorkOriginID), "command_id", safeLogID(command.CommandID)); err != nil {
+		return empty, err
 	}
+	locked = true
 	obs.CloseoutRolloverCommandID, err = closeoutRolloverFor(ctx, obs)
 	if err != nil {
 		return empty, err
@@ -187,9 +154,9 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 		st.mu.Unlock()
 		childCloseoutMu.Unlock()
 		locked = false
-		current, found, replayErr := s.replayCapturedChildResult(ctx, producer, st, command)
+		current, found, replayErr := s.replayCapturedChildResult(ctx, st, command)
 		if !found && replayErr == nil {
-			return empty, journalError(seam.CodeRouteUnavailable, "child_result_changed", "The saved child result changed during verification; retry.")
+			return empty, journalError(seam.CodeRouteUnavailable, "child_result_changed", "The saved child result was dropped while this capture read it; retry.")
 		}
 		return current, replayErr
 	}

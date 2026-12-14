@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"reflect"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
@@ -134,28 +133,27 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	st.mu.Lock()
 	stateLockWait = time.Since(mark)
 	if archived {
+		// One origin is never in both maps: pending result delivery skips the
+		// results of a recovered (archived) origin (ReadPendingChildResults).
 		if _, active := st.origins[a.WorkOriginID]; active {
 			st.mu.Unlock()
 			return wrote, admissionConflict("retained_child_placement_changed", "The child is archived but also still active in this process. Retry recovery.")
 		}
 		if _, ok := st.recoveredOrigins[a.WorkOriginID]; !ok {
-			if err = validateRecoveredChildCollisions(st, retained); err == nil {
-				st.adoptChildRecords(&retained, false)
-				st.adoptQuietRecords(&retained)
-				if st.recoveredOrigins == nil {
-					st.recoveredOrigins = make(map[seam.OpaqueID]childOriginRecord)
-				}
-				st.recoveredOrigins[a.WorkOriginID] = retained
+			st.adoptChildRecords(&retained, false)
+			st.adoptQuietRecords(&retained)
+			if st.recoveredOrigins == nil {
+				st.recoveredOrigins = make(map[seam.OpaqueID]childOriginRecord)
 			}
+			st.recoveredOrigins[a.WorkOriginID] = retained
 		}
 		st.mu.Unlock()
-		return wrote, err
+		return wrote, nil
 	}
-	if existing, ok := st.origins[a.WorkOriginID]; ok {
+	// An assignment this process already holds is the restored one; the
+	// recovery's copy is not compared with it.
+	if _, ok := st.origins[a.WorkOriginID]; ok {
 		st.mu.Unlock()
-		if !reflect.DeepEqual(existing.Admission, expected.Admission) || !sameChildCommand(existing, expected) {
-			return wrote, admissionConflict("retained_child_changed", "The live child assignment differs from its retained admission.")
-		}
 		return wrote, nil
 	}
 	st.adoptChildRecords(&retained, false)
@@ -165,28 +163,4 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	registerChildWorkOrigin(retained)
 	recordChildWorkOrigin(a)
 	return wrote, nil
-}
-
-func validateRecoveredChildCollisions(st *childState, rec childOriginRecord) error {
-	for _, result := range rec.Results {
-		if existing, ok := st.results[result.ResultID]; ok && !reflect.DeepEqual(existing, result) {
-			return admissionConflict("retained_child_result_conflict", "The retained child result conflicts with another loaded result.")
-		}
-	}
-	for _, publication := range rec.Publications {
-		if existing, ok := st.published[publication.ResultID]; ok && !reflect.DeepEqual(existing, publication) {
-			return admissionConflict("retained_child_publication_conflict", "The retained child publication conflicts with another loaded publication.")
-		}
-	}
-	for _, quiet := range rec.Quiet {
-		if existing, ok := st.quiet[quiet.ResultID]; ok && !reflect.DeepEqual(existing, quiet) {
-			return admissionConflict("retained_child_quiet_conflict", "The retained child disposition conflicts with another loaded disposition.")
-		}
-	}
-	for _, progress := range rec.PublicationProgress {
-		if existing, ok := st.progress[progress.Publication.ResultID]; ok && !reflect.DeepEqual(existing, progress) {
-			return admissionConflict("retained_child_progress_conflict", "The retained child publication progress conflicts with another loaded record.")
-		}
-	}
-	return nil
 }

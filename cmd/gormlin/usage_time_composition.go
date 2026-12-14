@@ -23,7 +23,6 @@ func configureWindowUsage(store *conversation.Store, usageStore *usage.Store) er
 	if usageStore == nil {
 		return errors.New("boot usage store is not initialized")
 	}
-	usageStore.SetDispatchGuard(conversation.GuardDispatchEffect)
 	usageStore.RequirePolicy()
 	return configureUsagePolicyAdmission(store, usageStore)
 }

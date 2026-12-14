@@ -21,10 +21,13 @@ type rolloverRecord struct {
 	view        seam.ContextRollover
 	start       seam.ContextRolloverStart
 	pendingFact *rolloverFact
-	pendingErr  error
 	// settling keeps a committed successor visible to the in-process recovery
 	// loop until its setup and pending-inbox rehome have both finished.
 	settling bool
+	// retryPending is set when the successor's rollover fact append failed and
+	// cleared when a retry's append lands. The retry reads the predecessor's
+	// active transcript, so archive waits for it (rolloverSettlementPending).
+	retryPending bool
 	// preparing prevents advancement until child closeout markers are durable.
 	preparing bool
 	setupFact *rolloverSetupFactAttempt

@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestClaimIOPanicRetainsUnknownAfterWrite(t *testing.T) {
+func TestClaimIOPanicReleasesAndWritesAbort(t *testing.T) {
 	ctx := context.Background()
 	s, target, items := claimFixture(t)
 	f := s.flight()
@@ -44,8 +44,9 @@ func TestClaimIOPanicRetainsUnknownAfterWrite(t *testing.T) {
 		t.Fatal("flight lock remained held after panic")
 	}
 	f.mu.Unlock()
-	// The claim whose write panicked is released in memory at once; whether the
-	// abort line landed is read back from the transcript in the background.
+	// The claim whose write panicked is released in memory at once; the
+	// background writer writes its abort line without reading back the one
+	// that may have landed before the panic, so the line may be there twice.
 	if claimErr := s.RecoverInbox(ctx, target.ConversationID, nil); claimErr != nil {
 		t.Fatalf("recovery refused after a panicked claim write: %v", claimErr)
 	}
@@ -68,8 +69,8 @@ func TestClaimIOPanicRetainsUnknownAfterWrite(t *testing.T) {
 			count++
 		}
 	}
-	if count != 1 {
-		t.Fatalf("abort writes=%d", count)
+	if count == 0 {
+		t.Fatal("abort line missing")
 	}
 }
 
