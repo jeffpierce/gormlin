@@ -60,6 +60,6 @@ func queueLogOpen(t *testing.T, s *Store, item seam.OpaqueID) bool {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.loadLocked()
+	q.loadLocked("test")
 	return q.open[item]
 }

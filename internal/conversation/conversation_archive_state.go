@@ -51,13 +51,15 @@ func dropConversationState(id seam.OpaqueID, forever bool) (droppedState, error)
 
 	flight, dropped, archived := dropFlightMemory(id, forever)
 	out.memory = dropDiscordMemory(id) + flight
-	// A deleted conversation's queued items leave with it. An archived one's
-	// waiting messages stay in the inbox queue log, held for review, and come
-	// back with it; a restart meanwhile holds them the same way, since their
-	// conversation is not in the list (inbox_restore_boot.go).
+	// A deleted conversation's queued items leave with it (items the inbox
+	// queue log holds that are not in memory yet are settled by the restore,
+	// which finds no transcript for them). An archived one's waiting messages
+	// stay in the inbox queue log, held for review, and come back with it; a
+	// restart meanwhile holds them the same way, since their conversation is
+	// archived (inbox_restore_boot.go).
 	cause := inboxCauseArchived
 	if forever {
-		cause = "conversation_deleted"
+		cause = inboxCauseDeleted
 	}
 	hs, _ := hub.homes()
 	settleQueuedInbox(slog.Default(), hs, dropped, cause)

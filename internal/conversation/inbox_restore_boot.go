@@ -15,19 +15,23 @@ import (
 // with no settle line) back in the inbox, once per process and before the
 // normal inbox activation enumerates pending owners. They go back in the
 // order they first arrived: each queued line carries its item's arrival
-// sequence, which the next sequence continues past, so the order does not
-// depend on which of two concurrent writers reached the file first. A pending
+// sequence, which follows the clock (nextInboxSequence), so the order does not
+// depend on which of two concurrent writers reached the file first, nor on
+// whether this restore ran before a message sent since the start. A pending
 // item goes back on the conversation it was queued for, or on the one a
 // committed rollover continued that conversation in (a crash can land between
 // the rollover and the move of its queue), as a live rollover moves only
 // pending items. A failed item comes back failed, for review, on the
-// conversation it was failed in. A pending item whose conversation is not in
-// the list (archived) is held for review, failed with conversation_archived,
-// and the log is told so, so it stays held after the conversation comes back.
-// Goal and job wakes are put back by their owners, never from the log. Only a
-// log file that cannot be read is an error: it is logged with the path and
-// cause and returned, and the inbox is not marked put back, so the next call
-// (the work executor's retry, an archive check) reads the file again. A torn
+// conversation it was failed in. A pending item whose conversation is archived
+// is held for review, failed with conversation_archived, and the log is told
+// so, so it stays held after the conversation comes back. An item whose
+// conversation has no transcript at all, active or archived (deleted before
+// this restore ran), is settled as conversation_deleted, as a delete settles
+// the items it finds in memory. Goal and job wakes are put back by their
+// owners, never from the log. Only a log file that cannot be read is an error:
+// the read logs it with the path and cause (inbox_queue_log.go), it is
+// returned, and the inbox is not marked put back, so the next call (the work
+// executor's retry, an archive check, a delete) reads the file again. A torn
 // last line is skipped.
 func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
@@ -49,33 +53,28 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	}
 	lines, read := q.takeReplay()
 	if read.err != nil {
-		s.log.Error("conversation.inbox.queue_read_failed", "module", "conversation", "path", q.path, "cause", read.err.Error(),
-			"effect", "messages queued before this start are not put back yet; the next inbox restore reads the file again")
 		return fmt.Errorf("read inbox queue log: %w", read.err)
-	}
-	if read.compactErr != nil {
-		s.log.Warn("conversation.inbox.queue_compact_failed", "module", "conversation", "path", q.path, "cause", read.compactErr.Error(),
-			"effect", "the settled lines stay in the file; the open ones are still put back")
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Item.ArrivalSequence < lines[j].Item.ArrivalSequence })
 	// Where each item goes is read before flight.mu is taken.
 	targets := make([]seam.OpaqueID, len(lines))
-	listed := make([]bool, len(lines))
+	places := make([]conversationPlace, len(lines))
 	for i, line := range lines {
 		targets[i] = line.Item.ConversationID
 		if line.Item.State != seam.InboxStateFailed {
 			targets[i] = s.rolloverTarget(ctx, targets[i])
 		}
-		listed[i] = s.conversationListed(targets[i])
+		places[i] = s.conversationPlaceOf(targets[i])
 	}
 	ctx, flush := stateNotificationScope(ctx)
 	defer flush()
-	n, holds := s.replayInbox(ctx, f, q, lines, targets, listed)
+	n, holds, deleted := s.replayInbox(ctx, f, q, lines, targets, places)
 	// Held because its conversation is archived: the log says so, so the
 	// message stays held for review after the conversation comes back.
 	holdArchivedInbox(s.homes, holds)
+	s.settleInboxQueued(deleted, inboxCauseDeleted)
 	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "replayed", n.replayed,
-		"held_for_review", n.held, "followed_rollover", n.followed, "settled", read.settled,
+		"held_for_review", n.held, "followed_rollover", n.followed, "settled", read.settled, "conversation_deleted", len(deleted),
 		"source_owned", n.sourceOwned, "already_live", n.alreadyLive, "skipped_lines", read.skipped, "lines", read.lines, "bytes_read", read.bytes,
 		"read_ms", read.elapsed.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds(), "path", q.path)
 	return nil
@@ -85,18 +84,23 @@ type inboxReplayCounts struct{ replayed, held, followed, alreadyLive, sourceOwne
 
 // replayInbox puts the lines, in arrival order, into the inbox under
 // flight.mu and returns the hold lines to write for items whose conversation
-// is archived.
-func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueLog, lines []inboxQueueLine, targets []seam.OpaqueID, listed []bool) (inboxReplayCounts, []inboxQueueLine) {
+// is archived and the items to settle because their conversation is deleted.
+func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueLog, lines []inboxQueueLine, targets []seam.OpaqueID, places []conversationPlace) (inboxReplayCounts, []inboxQueueLine, []seam.InboxItem) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.restored = true
 	f.bootInboxOrder = make(map[seam.OpaqueID]int)
 	var n inboxReplayCounts
 	var holds []inboxQueueLine
+	var deleted []seam.InboxItem
 	for i, line := range lines {
 		f.inboxSeq = max(f.inboxSeq, line.Item.ArrivalSequence)
 		if line.Replay != nil && line.Replay.SourceOwned {
 			n.sourceOwned++ // its goal or job owner puts it back, or withdrew it
+			continue
+		}
+		if places[i] == placeGone {
+			deleted = append(deleted, *line.Item)
 			continue
 		}
 		item := *line.Item
@@ -116,7 +120,7 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 		case line.Send == nil: // nothing to send it with: shown for review, never failing the batch it would join
 			item.State, item.Cause = seam.InboxStateFailed, inboxDeliveryUnknown
 			n.held++
-		case !listed[i]:
+		case places[i] == placeArchived:
 			item.State, item.Cause = seam.InboxStateFailed, inboxCauseArchived
 			hold := replayQueueLine(item, line.Replay)
 			hold.Item.State, hold.Item.Cause = item.State, item.Cause
@@ -141,25 +145,51 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 		f.inbox[item.ItemID] = &inboxRecord{item: item, principal: principal, durable: q.holds(item.ItemID), replay: line.Replay}
 		notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
 		n.replayed++
-		s.logInboxReoffered(item, kind, "queued_in", from, "state", item.State, "cause", item.Cause)
+		if item.State == seam.InboxStateFailed {
+			s.log.Info("conversation.inbox.held_for_review", "module", "conversation", "receipt", true, "conversation_id", item.ConversationID,
+				"producer_kind", kind, "item_id", item.ItemID, "queued_at", item.CreatedAt, "queued_in", from, "cause", item.Cause)
+		} else {
+			s.logInboxReoffered(item, kind, "queued_in", from)
+		}
 	}
-	return n, holds
+	return n, holds, deleted
 }
 
-// conversationListed reports whether id has its transcript in the active
-// folder, the conversation list. Only a transcript known to be absent is not
-// listed.
-func (s *Store) conversationListed(id seam.OpaqueID) bool {
+// inboxCauseDeleted settles a queued item whose conversation was deleted.
+const inboxCauseDeleted = "conversation_deleted"
+
+// conversationPlace is where a conversation's transcript is.
+type conversationPlace int
+
+const (
+	placeListed   conversationPlace = iota // the active folder: the conversation list
+	placeArchived                          // the archive
+	placeGone                              // neither: the conversation was deleted
+)
+
+// conversationPlaceOf says where id's transcript is. A check that fails
+// counts as the nearer place, so only a transcript known to be absent from
+// both folders makes the conversation gone.
+func (s *Store) conversationPlaceOf(id seam.OpaqueID) conversationPlace {
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
-		return true
+		return placeListed
 	}
 	path, _, err := files.path(string(id))
 	if err != nil {
-		return true
+		return placeListed
 	}
-	_, err = os.Stat(path)
-	return !errors.Is(err, os.ErrNotExist)
+	if _, err = os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		return placeListed
+	}
+	archive, err := files.archivePath(string(id))
+	if err != nil {
+		return placeArchived
+	}
+	if plain, gz, err := archivedForms(archive); err != nil || plain || gz {
+		return placeArchived
+	}
+	return placeGone
 }
 
 func restoreInboxWake(f *flightMemory, item seam.InboxItem, replay *inboxReplay) {

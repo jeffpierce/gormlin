@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -87,9 +88,14 @@ var processFlight = &flightMemory{inbox: map[seam.OpaqueID]*inboxRecord{}, live:
 
 func (s *Store) flight() *flightMemory { return processFlight }
 
-// nextInboxSequence is called with f.mu held.
+// nextInboxSequence is called with f.mu held. Sequences follow the clock, in
+// microseconds and always rising within a process, so an item queued now sorts
+// after every item an earlier run queued even when the boot restore has not
+// read the inbox queue log yet (it runs on the work executor's first pass). A
+// clock set back across a restart can swap two queued messages: harmless, and
+// simpler than making every send wait for the restore.
 func (f *flightMemory) nextInboxSequence() int64 {
-	f.inboxSeq++
+	f.inboxSeq = max(f.inboxSeq+1, time.Now().UnixMicro())
 	return f.inboxSeq
 }
 

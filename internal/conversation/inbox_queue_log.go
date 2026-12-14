@@ -35,10 +35,11 @@ import (
 //
 // An append opens the file for append and writes the line. A torn last line
 // (a crash or a failed write mid-line) is skipped when the file is read, and
-// the next append starts on a new line so its own line stays whole. The first
-// read rewrites the file with only the open items, and the file is emptied
-// when the last open item settles. A file that cannot be read is read again
-// by the next call, so boot can try again (RestoreDurableInbox).
+// the next append starts on a new line so its own line stays whole. While any
+// item is open the file is only appended to; it is emptied when a read finds
+// every item settled and when the last open item settles. A read that fails
+// is logged with the path and cause where it happens, and the next call reads
+// the file again, so boot can try again (RestoreDurableInbox).
 const inboxQueueFile = "context/inbox_queue.jsonl"
 
 type inboxQueueLog struct {
@@ -61,7 +62,7 @@ type inboxQueueRead struct {
 	bytes                   int64
 	lines, skipped, settled int
 	elapsed                 time.Duration
-	err, compactErr         error
+	err                     error
 }
 
 // inboxQueueAt is the queue log of data root h for this process.
@@ -92,7 +93,7 @@ func (s *Store) inboxQueue() (*inboxQueueLog, error) { return s.flight().inboxQu
 func (q *inboxQueueLog) queued(lines ...inboxQueueLine) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.loadLocked()
+	q.loadLocked("enqueue")
 	if err := q.appendLocked(lines...); err != nil {
 		return err
 	}
@@ -110,7 +111,7 @@ func (q *inboxQueueLog) queued(lines ...inboxQueueLine) error {
 func (q *inboxQueueLog) requeued(line inboxQueueLine) (bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.loadLocked()
+	q.loadLocked("requeue")
 	if !q.open[line.ItemID] && q.read.err == nil {
 		return false, nil
 	}
@@ -129,7 +130,7 @@ func (q *inboxQueueLog) requeued(line inboxQueueLine) (bool, error) {
 func (q *inboxQueueLog) settled(item seam.OpaqueID, cause string) (bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.loadLocked()
+	q.loadLocked("settle")
 	if !q.open[item] && q.read.err == nil {
 		return false, nil
 	}
@@ -139,31 +140,42 @@ func (q *inboxQueueLog) settled(item seam.OpaqueID, cause string) (bool, error) 
 	delete(q.open, item)
 	// A file that could not be read is never emptied: it may hold items.
 	if len(q.open) == 0 && q.read.err == nil {
-		if err := os.Truncate(q.path, 0); err != nil {
-			slog.Default().Warn("conversation.inbox.queue_empty_failed", "module", "conversation", "path", q.path, "item_id", item,
-				"cause", err.Error(), "effect", "the settled lines stay in the file until the next start rewrites it")
-		} else {
-			q.torn = false
-		}
+		q.emptyLocked("last_item_settled")
 	}
 	return true, nil
+}
+
+// emptyLocked truncates the file once no item in it is open. A failure is
+// logged and leaves the settled lines in place: they are read as settled.
+func (q *inboxQueueLog) emptyLocked(when string) {
+	if err := os.Truncate(q.path, 0); err != nil {
+		slog.Default().Warn("conversation.inbox.queue_empty_failed", "module", "conversation", "path", q.path, "when", when,
+			"cause", err.Error(), "effect", "the settled lines stay in the file and are read as settled; it is emptied when no item is open again")
+		return
+	}
+	q.torn = false
 }
 
 // holds reports whether the log holds item open.
 func (q *inboxQueueLog) holds(item seam.OpaqueID) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.loadLocked()
+	q.loadLocked("lookup")
 	return q.open[item]
 }
 
-// takeReplay hands the items the file held open at its first read to boot,
-// once, with what that read found.
+// takeReplay hands the items the file held open at its first read, and still
+// holds open, to boot, once, with what that read found.
 func (q *inboxQueueLog) takeReplay() ([]inboxQueueLine, inboxQueueRead) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.loadLocked()
-	out := q.replay
+	q.loadLocked("restore")
+	var out []inboxQueueLine
+	for _, line := range q.replay {
+		if q.open[line.ItemID] {
+			out = append(out, line)
+		}
+	}
 	q.replay = nil
 	return out, q.read
 }
@@ -200,11 +212,12 @@ func (q *inboxQueueLog) appendLocked(lines ...inboxQueueLine) error {
 }
 
 // loadLocked reads the file once: the latest queued line of every item with
-// no settle line after it, in the order the items first arrived. A read that
-// failed is tried again by the next call; until one succeeds the open set is
+// no settle line after it, in the order the items first arrived. during names
+// the call that read it. A read that fails is logged here, with the path and
+// cause, and tried again by the next call; until one succeeds the open set is
 // unknown, so requeue and settle lines are written anyway and the file is
 // never emptied.
-func (q *inboxQueueLog) loadLocked() {
+func (q *inboxQueueLog) loadLocked(during string) {
 	if q.loaded {
 		return
 	}
@@ -215,6 +228,8 @@ func (q *inboxQueueLog) loadLocked() {
 	q.read.bytes = int64(len(data))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		q.read.err, q.torn = err, true // not loaded: the next call reads it again
+		slog.Default().Error("conversation.inbox.queue_read_failed", "module", "conversation", "path", q.path, "during", during,
+			"cause", err.Error(), "effect", "messages queued before this start are not put back yet; the next inbox queue call reads the file again")
 		return
 	}
 	q.loaded = true
@@ -251,30 +266,7 @@ func (q *inboxQueueLog) loadLocked() {
 			q.replay = append(q.replay, latest[id])
 		}
 	}
-	if q.read.lines > len(q.replay) || q.torn {
-		if q.read.compactErr = q.rewriteLocked(); q.read.compactErr == nil {
-			q.torn = false
-		}
+	if len(q.replay) == 0 && len(data) > 0 {
+		q.emptyLocked("read_found_all_settled")
 	}
-}
-
-// rewriteLocked replaces the file with the queued lines of the open items: a
-// temporary file renamed over it, or an empty file when nothing is open.
-func (q *inboxQueueLog) rewriteLocked() error {
-	if len(q.replay) == 0 {
-		return os.Truncate(q.path, 0)
-	}
-	var buf bytes.Buffer
-	for _, line := range q.replay {
-		data, err := json.Marshal(line)
-		if err != nil {
-			return err
-		}
-		buf.Write(append(data, '\n'))
-	}
-	tmp := q.path + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, q.path)
 }

@@ -135,7 +135,9 @@ type InboxDelivery struct {
 
 type InboxActivationStore interface {
 	ListPendingInboxOwners(context.Context, SurfaceEndpoint) ([]AttachmentCoordinate, error)
-	AdoptLegacyInbox(context.Context, SurfaceEndpoint) error
+	// RestoreDurableInbox puts the saved inbox queue's waiting items back
+	// once per process, before the pending owners are listed.
+	RestoreDurableInbox(context.Context) error
 }
 
 type InboxSubmit struct {

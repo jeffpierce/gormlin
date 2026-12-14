@@ -212,6 +212,14 @@ func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCom
 	defer flushNotifications()
 	hub.action.Lock()
 	defer hub.action.Unlock()
+	// The inbox queue log's items go back in memory first (once per process,
+	// before any conversation lock, as unarchive does), so the delete settles
+	// them with the rest; a log that cannot be read yet is settled by the
+	// restore that reads it, which finds no transcript for them.
+	if restoreErr := s.RestoreDurableInbox(ctx); restoreErr != nil {
+		s.log.Info("conversation.inbox.delete_before_restore", "module", "conversation", "conversation_id", cmd.ConversationID, "cause", restoreErr.Error(),
+			"effect", "its saved queued messages are settled as conversation_deleted when the inbox queue log is next put back")
+	}
 	files, err := s.archiveFiles()
 	if err != nil {
 		return s.refuseArchive("delete", cmd, err)
