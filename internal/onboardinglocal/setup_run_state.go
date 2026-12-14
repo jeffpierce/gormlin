@@ -11,9 +11,11 @@ import (
 )
 
 // daemonWaitWarnAfter is the failed poll of a daemon that does not answer
-// that writes the one WARN while the wait goes on. A poll starts a second
-// after the last one began, or as soon as it ended when its read took longer
-// (a read may take up to 5 s, tagsAt), so 30 failed polls take 30 s or more.
+// that writes the one WARN while the wait goes on. The first poll is
+// immediate; each later one starts a second after the one before it began,
+// or as soon as that one ended when its read took longer (a read may take up
+// to 5 s, tagsAt), so the 30th failed poll starts 29 s or more after the
+// first.
 const daemonWaitWarnAfter = 30
 
 // probeTags reads the server's model list as one try of the running setup
@@ -120,7 +122,8 @@ func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 			}
 		}
 		if failed == daemonWaitWarnAfter {
-			m.log.Warn("onboarding local daemon not answering", "operation_id", op.id, "failed_polls", failed,
+			// Written at every level, like the polls it sums up.
+			diag.LogRetryWarn(m.log, "onboarding local daemon not answering", "operation_id", op.id, "failed_polls", failed,
 				first, last, diag.KeyWillRetry, true, "effect", "setup waits for the Ollama server; it is polled again about a second after each failed read until it answers or setup stops")
 		} else {
 			diag.LogRetried(m.log, "onboarding local daemon poll failed", "operation_id", op.id, "failed_polls", failed, failure)
@@ -132,6 +135,15 @@ func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 		case <-ticker.C:
 		}
 	}
+}
+
+// lastRead marks op past its last read of the server: from here on the
+// setup page's read of that endpoint is its own one read, not a try of this
+// setup (setupSnapshot), and logs its failure as before.
+func (m *Manager) lastRead(op *operation) {
+	m.mu.Lock()
+	op.readsDone = true
+	m.mu.Unlock()
 }
 
 func (m *Manager) setStage(op *operation, stage string, revision uint64, endpoint, model string) {

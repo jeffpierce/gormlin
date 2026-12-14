@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -51,7 +52,9 @@ func (m *Manager) progress(op *operation, digest string, completed, total int64)
 }
 
 // fail ends op failed. detail is what the failing step adds to its WARN, such
-// as the daemon polls' first and last failure (setup_run_state.go).
+// as the daemon polls' first and last failure (setup_run_state.go). A WARN
+// with detail is setup giving up after reads it made as tries, whose lines
+// are written at every level: so is this one (diag.LogRetryWarn).
 func (m *Manager) fail(op *operation, cause string, detail ...any) {
 	m.mu.Lock()
 	if op.cancelRequested || (op.ctx != nil && op.ctx.Err() != nil) {
@@ -74,8 +77,13 @@ func (m *Manager) fail(op *operation, cause string, detail ...any) {
 		m.changedOperation(op)
 	}
 	_ = m.persistSetup(op)
-	m.log.Warn("onboarding local model pull failed", append([]any{"effect", "the model was not downloaded; the operator sees the failure and can retry",
-		"operation_id", op.id, "cause", cause, "receipt", true}, detail...)...)
+	args := append([]any{"effect", "the model was not downloaded; the operator sees the failure and can retry",
+		"operation_id", op.id, "cause", cause, "receipt", true}, detail...)
+	if len(detail) > 0 {
+		diag.LogRetryWarn(m.log, "onboarding local model pull failed", args...)
+		return
+	}
+	m.log.Warn("onboarding local model pull failed", args...)
 }
 
 func (m *Manager) cancelled(op *operation) {

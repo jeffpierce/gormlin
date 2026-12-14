@@ -1,6 +1,9 @@
 package seam
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
 
 // PageChannel decouples the bridge from the shell: the shell posts typed
 // messages to the page and registers a handler for messages coming back.
@@ -21,4 +24,14 @@ type PageChannel interface {
 	// content is untrusted input: the handler validates kind and raw before
 	// acting on either.
 	OnPageMessage(handler func(kind string, raw json.RawMessage))
+}
+
+// ContextPageChannel is a PageChannel that also takes the context of one
+// post. Only one thing is read from it: whether the caller runs the post as
+// one try of work it makes again (diag.WithRetry), so the transport's own
+// line for a failed post is a retried try, not a WARN. Its cancellation is
+// not used.
+type ContextPageChannel interface {
+	PageChannel
+	PostToPageContext(ctx context.Context, module ModuleName, kind string, payload any) error
 }

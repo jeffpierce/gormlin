@@ -3,6 +3,7 @@
 package shell
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -35,10 +37,12 @@ type cefPageState struct {
 	// loads counts main-frame load starts. The load-end replay names the load it
 	// belongs to, so a replay for an older document never reactivates a newer one.
 	loads uint64
+	// replay is the run of failed replays of held state (cef_page_replay_log.go).
+	replay replayFailures
 }
 
 type cefPagePoster interface {
-	PostShellMessage(handle cef.Handle, message string, module seam.ModuleName) error
+	PostShellMessage(ctx context.Context, handle cef.Handle, message string, module seam.ModuleName) error
 	WindowClosing() <-chan struct{}
 	WindowClosed() <-chan struct{}
 }
@@ -121,8 +125,14 @@ func cefWindowClosing(host cefPagePoster) bool {
 	}
 }
 
-// post sends one page message. module is the debug module its dispatch lines log under.
-func (p *cefPageState) post(module seam.ModuleName, host cefPagePoster, handle cef.Handle, kind, message string, receipt func(string, ...any)) error {
+// post sends one page message. module is the debug module its dispatch lines
+// log under; ctx says whether its caller posts it again if it fails (a try,
+// diag.WithRetry), as a retained state push or a startup repost does. Latest
+// state the renderer refuses as not active yet is held here and replayed on
+// activation, so that refusal alone is retried (cef.RetryNotReady); any other
+// failure goes back to its producer, nothing here posts it again, and the
+// dispatch line and the producer's own line report it as before.
+func (p *cefPageState) post(ctx context.Context, module seam.ModuleName, host cefPagePoster, handle cef.Handle, kind, message string, receipt func(string, ...any)) error {
 	if schema, operationID := deferredCEFStateIdentity(kind, message); schema != "" {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -135,7 +145,7 @@ func (p *cefPageState) post(module seam.ModuleName, host cefPagePoster, handle c
 			p.deferStateLocked(schema, operationID, handle, message, receipt)
 			return nil
 		}
-		if err := host.PostShellMessage(handle, message, seam.ModuleBrowser); err != nil {
+		if err := host.PostShellMessage(cef.RetryNotReady(ctx), handle, message, seam.ModuleBrowser); err != nil {
 			if cefWindowClosing(host) {
 				p.retired = true
 				p.pending = nil
@@ -156,7 +166,7 @@ func (p *cefPageState) post(module seam.ModuleName, host cefPagePoster, handle c
 		p.retire()
 		return cefPageChannelClosedError(kind)
 	}
-	if err := host.PostShellMessage(handle, message, module); err != nil {
+	if err := host.PostShellMessage(ctx, handle, message, module); err != nil {
 		if p.isRetired() || cefWindowClosing(host) {
 			p.retire()
 			return cefPageChannelClosedError(kind)
@@ -229,7 +239,12 @@ func (p *cefPageState) flushLocked(host cefPagePoster, handle cef.Handle, receip
 		if message == "" {
 			continue
 		}
-		if err := host.PostShellMessage(handle, message, seam.ModuleBrowser); err != nil {
+		// A replay that fails stays held and is replayed again on the next
+		// load or activation, whatever failed: a try (diag.WithRetry).
+		tryCtx, try := diag.WithRetry(context.Background())
+		err := host.PostShellMessage(tryCtx, handle, message, seam.ModuleBrowser)
+		try.Done()
+		if err != nil {
 			if cefWindowClosing(host) {
 				p.retired = true
 				p.pending = nil
@@ -257,11 +272,16 @@ func (p *cefPageState) flushLocked(host cefPagePoster, handle cef.Handle, receip
 					p.pending[deferredSchema] = deferredMessage
 				}
 			}
-			return fmt.Errorf("shell: CEF PageChannel state replay %q: %w", schema, err)
+			// Held for the next replay, which retries it: this owner logs the
+			// failure (one WARN per run, then retried tries) and its caller
+			// does not, as for a not-ready refusal.
+			p.replay.failed(schema, handle, message, err)
+			return nil
 		}
 		_, operationID := deferredCEFStateIdentity("event", message)
 		receipt("shell.cef.page.replayed", "schema", schema, "handle", handle,
 			"op_id", operationID, "decision", "replayed", "cause", "renderer_activated")
 	}
+	p.replay.recovered(handle)
 	return nil
 }

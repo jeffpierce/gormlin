@@ -83,7 +83,8 @@ func (s *StartupSession) Bootstrap(ctx context.Context, options BootstrapOptions
 	s.NoteStarting("providers", nil, status.Attempt+1, time.Time{})
 	snapshot, err := s.bootstrapAttempt(ctx, options)
 	if err != nil {
-		s.NoteStarting("providers", err, status.Attempt+1, time.Time{})
+		// The caller that retries this attempt writes its one failure line
+		// (the window loop's NoteStarting, the headless loop's retry line).
 		return config.Snapshot{}, err
 	}
 	s.mu.Lock()

@@ -3,6 +3,7 @@
 package shell
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +36,12 @@ func (s *Shell) cefShell() (*cef.Host, cef.Handle, bool) {
 }
 
 func (s *Shell) PostToPage(module seam.ModuleName, kind string, payload any) error {
+	return s.PostToPageContext(context.Background(), module, kind, payload)
+}
+
+// PostToPageContext is PostToPage for a caller that says whether it posts the
+// message again if it fails (seam.ContextPageChannel).
+func (s *Shell) PostToPageContext(ctx context.Context, module seam.ModuleName, kind string, payload any) error {
 	message, err := marshalPageEnvelope(kind, payload)
 	if err != nil {
 		return err
@@ -49,7 +56,7 @@ func (s *Shell) PostToPage(module seam.ModuleName, kind string, payload any) err
 	if s.pageChannelRetired.Load() {
 		return cefPageChannelClosedError(kind)
 	}
-	return s.pageState.post(module, host, handle, kind, message, s.logReceipt)
+	return s.pageState.post(ctx, module, host, handle, kind, message, s.logReceipt)
 }
 
 // RetireCEFPageChannel fences sends and discards retained state as soon as the

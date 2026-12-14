@@ -11,6 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/jobcontrol"
@@ -175,7 +176,16 @@ func (w *windowStartup) finalize(ctx context.Context) (err error) {
 	return nil
 }
 
-func (w *windowStartup) repost() {
+func (w *windowStartup) repost() { w.repostState(false) }
+
+// repostRetried is the startup loop's repost before it tries startup again
+// (window_automatic_startup.go): the loop posts the state again after its
+// next attempt, so each post here is one try (diag.WithRetry) and a failed
+// one, here and on its CEF dispatch line, is INFO with its cause written at
+// every level, not an ERROR. The final ready post keeps its ERROR.
+func (w *windowStartup) repostRetried() { w.repostState(true) }
+
+func (w *windowStartup) repostState(retried bool) {
 	w.mu.Lock()
 	if w.closing {
 		w.mu.Unlock()
@@ -196,10 +206,21 @@ func (w *windowStartup) repost() {
 		w.postNormal(normal)
 		return
 	}
-	if err := w.gate.PostState(w.startup.Status()); err != nil {
-		w.log.Error("startup state post failed", "module", "bridge", "receipt", true, "cause_type", "page_state_post_failed", "cause", err.Error(), "effect", "page_shows_stale_startup_state")
+	ctx := context.Background()
+	if retried {
+		var try *diag.RetryScope
+		ctx, try = diag.WithRetry(ctx)
+		defer try.Done()
 	}
-	w.postChatReady()
+	if err := w.gate.PostStateContext(ctx, w.startup.Status()); err != nil {
+		args := []any{"module", "bridge", "receipt", true, "cause_type", "page_state_post_failed", "cause", err.Error(), "effect", "page_shows_stale_startup_state"}
+		if retried {
+			diag.LogRetried(w.log, "startup state post failed", args...)
+		} else {
+			w.log.Error("startup state post failed", args...)
+		}
+	}
+	w.postChatReady(ctx)
 }
 
 func (w *windowStartup) postNormal(normal *windowNormal) {

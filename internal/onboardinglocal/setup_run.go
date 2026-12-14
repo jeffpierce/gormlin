@@ -48,6 +48,7 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 		}
 		if observeErr == nil {
 			if present, digest := embeddingPresent(models, model); present {
+				m.lastRead(op)
 				currentRevision, currentEndpoint, currentModel, configErr := m.embeddingConfig(op.ctx)
 				if configErr != nil {
 					m.fail(op, typedCause(configErr, "config_unavailable"))
@@ -186,6 +187,7 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 			return
 		}
 		if fresh.EmbeddingState == "present" {
+			m.lastRead(op)
 			if !m.setupStillApproved(op) {
 				return
 			}
@@ -220,6 +222,7 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 		}
 		m.setStage(op, "verify", latestRevision, latestEndpoint, latestModel)
 		verified, models, err := m.inspectTarget(op.ctx, latestEndpoint, latestModel)
+		m.lastRead(op)
 		if err != nil || verified.DaemonState != "reachable" {
 			if err == nil {
 				err = &Error{Cause: "endpoint_unavailable"}

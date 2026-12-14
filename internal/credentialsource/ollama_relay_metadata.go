@@ -46,7 +46,15 @@ func relayMetadata(ctx context.Context, client *http.Client, endpoint, method, p
 	if err != nil {
 		unit.SetEffect(seam.EffectNone)
 		if requestCtx.Err() != nil {
-			return requestCtx.Err()
+			// Out of time, or the caller left: the HTTP attempt's own error,
+			// which wraps the context's (errors.Is finds it) and keeps the
+			// request URL and transport detail, and a GET names readhttp's
+			// attempt event, as below: never the bare context error, which
+			// says only that time ran out.
+			if method == http.MethodGet {
+				unit.SetCauseFrom(readhttp.ErrorRef(err))
+			}
+			return err
 		}
 		// Go's connection error, not the daemon's text.
 		failed := relayFailed(unit, "transport_failed", seam.PhaseTransport, err)

@@ -64,7 +64,7 @@ func (a *Authority) prepareActivationOne(ctx context.Context, plan ActivationPla
 	observed, err := adapter.Resolve(ctx, adapterSource)
 	defer func() { wipeFingerprintInput(observed.PrivateFingerprintInput) }()
 	if err != nil {
-		return nil, prepareUnavailable(sourceObservationFailure(err))
+		return nil, prepareFailure(sourceObservationError(err), "unavailable", "")
 	}
 	if observed.Subject != nil {
 		copied := *observed.Subject

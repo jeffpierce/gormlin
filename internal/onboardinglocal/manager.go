@@ -60,7 +60,7 @@ type operation struct {
 	ctx                                                                   context.Context
 	cancel                                                                context.CancelFunc
 	seq                                                                   uint64
-	cancelRequested                                                       bool
+	cancelRequested, readsDone                                            bool
 	lastProgress                                                          time.Time
 	view                                                                  seam.LocalModelOperation
 	process                                                               seam.JobProcess

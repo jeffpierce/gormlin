@@ -22,7 +22,9 @@ import (
 // failed or timed out, or a failure no unit ended with (RetriedFailure, such
 // as a reply that answered 200 and said no). A later failure replaces an
 // earlier one, and a parent that ends failed after its child replaces the
-// child, so the try names what it finally failed on. An attempt readhttp
+// child, so the try names what it finally failed on; a parent that ended with
+// nothing but a context's own error (bareEnd) keeps the child's. The owner's
+// one WARN is written at every level too (LogRetryWarn). An attempt readhttp
 // supersedes is not kept: the read went on. The owner names the kept failure
 // (Failure) on its own lines: the one WARN it writes when it gives up, and the
 // receipt it writes at every level when the work recovers (LogDurable). A read
@@ -117,16 +119,26 @@ func (s *RetryScope) keeps(outcome seam.UnitOutcome) bool {
 
 // keep records one failure (a unit's kind and its resolved, bounded cause) in
 // every try of the chain still in progress, in place of the one it kept
-// before: the try names its last failure.
-func (s *RetryScope) keep(kind string, cause seam.Cause) {
+// before: the try names its last failure. A bare end (a unit that ended with
+// nothing but a context's own error, bareEnd) never replaces a failure a try
+// already kept, such as the HTTP attempt under it that timed out with its
+// address: the try goes on naming what timed out.
+func (s *RetryScope) keep(kind string, cause seam.Cause, bare bool) {
 	for ; s != nil; s = s.parent {
 		s.mu.Lock()
-		if !s.done {
+		if !s.done && !(bare && s.last.set) {
 			s.last = retriedFailure{set: true, kind: kind, cause: cause}
 			s.last.cause.Chain = append([]string(nil), cause.Chain...)
 		}
 		s.mu.Unlock()
 	}
+}
+
+// bareEnd reports whether a unit ended with only context.DeadlineExceeded or
+// context.Canceled itself and no cause of its own (setCause): its cause says
+// that time ran out or the caller left, not what failed.
+func bareEnd(err error, setCause seam.Cause) bool {
+	return setCause.IsZero() && (err == context.DeadlineExceeded || err == context.Canceled)
 }
 
 // retryLevel lowers a failed or timed-out unit end under a try in progress

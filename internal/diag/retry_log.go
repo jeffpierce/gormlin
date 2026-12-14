@@ -17,7 +17,7 @@ type everyLevelKey struct{}
 // cleared reaches the retained log at the WARN default too. Like a durable
 // unit end it is never a Recent problems row.
 func LogDurable(log *slog.Logger, msg string, args ...any) {
-	logEveryLevel(log, msg, append(args, "durable", true))
+	logEveryLevel(log, slog.LevelInfo, msg, append(args, "durable", true))
 }
 
 // LogRetried writes one failure its owner tries again (a failed attempt, poll
@@ -26,7 +26,16 @@ func LogDurable(log *slog.Logger, msg string, args ...any) {
 // and its cause is never left out of the retained log. Never a Recent problems
 // row. The owner's one WARN, when it gives up or keeps failing, is its own.
 func LogRetried(log *slog.Logger, msg string, args ...any) {
-	logEveryLevel(log, msg, append(args, KeyWillRetry, true))
+	logEveryLevel(log, slog.LevelInfo, msg, append(args, KeyWillRetry, true))
+}
+
+// LogRetryWarn writes the one WARN of work that retries on its own, when it
+// starts failing for good or gives up, naming the last real failure. Like the
+// retried lines it sums up (LogRetried), it is written whatever the log
+// floor, so a floor above WARN (--log-level error) never keeps the details
+// and drops the summary. It is a Recent problems row like any WARN.
+func LogRetryWarn(log *slog.Logger, msg string, args ...any) {
+	logEveryLevel(log, slog.LevelWarn, msg, args)
 }
 
 // RetriedFailure is a failure no unit ended failed with, such as a reply that
@@ -42,21 +51,21 @@ func RetriedFailure(ctx context.Context, log *slog.Logger, msg, kind string, cau
 		return false
 	}
 	cause = boundCause(cause)
-	scope.keep(kind, cause)
+	scope.keep(kind, cause, false)
 	LogRetried(log, msg, append(args, slog.String(seam.KeyUnitKind, kind), causeGroup(cause))...)
 	return true
 }
 
-func logEveryLevel(log *slog.Logger, msg string, args []any) {
+func logEveryLevel(log *slog.Logger, level slog.Level, msg string, args []any) {
 	if log == nil {
 		log = slog.Default()
 	}
 	ctx := context.WithValue(context.Background(), everyLevelKey{}, true)
-	log.Log(ctx, slog.LevelInfo, msg, args...)
+	log.Log(ctx, level, msg, args...)
 }
 
-// everyLevelRecord reports whether ctx came from LogDurable or LogRetried
-// (handler.go): the record is written whatever the floor.
+// everyLevelRecord reports whether ctx came from LogDurable, LogRetried or
+// LogRetryWarn (handler.go): the record is written whatever the floor.
 func everyLevelRecord(ctx context.Context) bool {
 	return ctx != nil && ctx.Value(everyLevelKey{}) != nil
 }

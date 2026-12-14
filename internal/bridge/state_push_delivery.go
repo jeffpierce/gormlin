@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"context"
 	"errors"
 	"io"
 	"time"
@@ -110,7 +111,12 @@ func (p *statePublisher) deliver(key stateKey, value pendingState) bool {
 	}
 	corr := string(seam.NewOpaqueID())
 	kind, payload := OutboundWire(KindEvent, seam.SchemaStateChanged, corr, push)
-	err := p.ch.PostToPage(seam.ModulePoll, kind, payload)
+	// The change is retained and posted again until the page takes it: each
+	// post is one try (diag.WithRetry), so the transport's own line for a
+	// failed one is INFO with its cause, not a WARN (cef dispatch_settled_log.go).
+	tryCtx, try := diag.WithRetry(context.Background())
+	err := postToPageContext(tryCtx, p.ch, seam.ModulePoll, kind, payload)
+	try.Done()
 	fields := []any{"module", string(seam.ModulePoll), "op_id", corr,
 		"topic", string(push.Topic), "scope", push.Scope,
 		"sequence", push.Sequence, "revision", push.Revision}
@@ -157,12 +163,12 @@ func (p *statePublisher) deliver(key stateKey, value pendingState) bool {
 	// it (state.push.recovered) or closes, so a failed post is no ERROR: each
 	// is one INFO line with its cause and will_retry=true, written at every
 	// level, and a page that keeps refusing it is one WARN once the backoff is
-	// at its maximum. At window start the usual cause is the shell renderer not
-	// active yet (cef: shell renderer not ready; the CEF dispatch line for that
-	// refusal is INFO, dispatch_settled_log.go).
+	// at its maximum, written at every level too (diag.LogRetryWarn). At window
+	// start the usual cause is the shell renderer not active yet (cef: shell
+	// renderer not ready); the CEF dispatch line for any failed try is INFO.
 	switch {
 	case latest.failures == statePushWarnAfter:
-		p.log.Warn("state.push.failed", append(fields, diag.KeyWillRetry, true, "first_cause", latest.firstCause,
+		diag.LogRetryWarn(p.log, "state.push.failed", append(fields, diag.KeyWillRetry, true, "first_cause", latest.firstCause,
 			"retry_ms", stateRetryMaximum.Milliseconds(),
 			"effect", "the page has not taken this change; it is posted again every "+stateRetryMaximum.String()+" until it does or closes")...)
 	case value.failures == 0:

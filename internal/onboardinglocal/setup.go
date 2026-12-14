@@ -84,12 +84,13 @@ func (m *Manager) setupSnapshot(ctx context.Context, operationID string, revisio
 	}
 	// The page reads this on every change of a running setup, once a second
 	// while setup waits for the server. While a setup runs against this same
-	// endpoint the read is one more try of that setup (probeTags): setup reads
-	// the server again or gives up and names its own failure. Any other read,
-	// such as one of a different endpoint than the setup's, is the page's one
-	// read and logs its failure as before.
+	// endpoint and will still read it (not past its last read, readsDone) the
+	// read is one more try of that setup (probeTags): setup reads the server
+	// again or gives up and names its own failure. Any other read (setup ended
+	// or past its last read, or another endpoint) is the page's one read and
+	// logs its failure as before.
 	read := m.tagsAt
-	if op != nil && op.view.Status == seam.LocalModelRunning && op.endpoint == endpoint {
+	if op != nil && op.view.Status == seam.LocalModelRunning && op.endpoint == endpoint && !op.readsDone {
 		read = m.probeTags
 	}
 	m.mu.Unlock()

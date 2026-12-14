@@ -45,7 +45,7 @@ func (w *windowStartup) startAutomaticStartup() {
 				warned = true
 				w.startupStillFailing("startup still failing", attempt, stage, err, first)
 			}
-			w.repost()
+			w.repostRetried()
 			if !waitStartupRetry(w.ctx, delay) {
 				return
 			}
@@ -59,9 +59,10 @@ func (w *windowStartup) startAutomaticStartup() {
 
 // startupStillFailing is the one WARN of a retried startup step that keeps
 // failing: written when the wait between attempts first reaches its maximum,
-// naming this attempt's cause and the first one's.
+// naming this attempt's cause and the first one's, at every level like the
+// retried lines it sums up (diag.LogRetryWarn).
 func (w *windowStartup) startupStillFailing(msg string, attempt int, stage string, err error, first slog.Attr) {
-	w.log.Warn(msg, append([]any{"module", "providerhost", "attempt", attempt, "stage", stage,
+	diag.LogRetryWarn(w.log, msg, append([]any{"module", "providerhost", "attempt", attempt, "stage", stage,
 		"retry_ms", startupRetryMaximum.Milliseconds(), diag.KeyWillRetry, true,
 		"effect", "providers stay unavailable; Gormlin keeps retrying every 10 s"},
 		append(providerStartupFailureAttributes(err), first)...)...)

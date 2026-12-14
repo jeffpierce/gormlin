@@ -205,7 +205,7 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 		ev.Fields = append(ev.Fields, slog.Bool(KeyWillRetry, true))
 	}
 	if kept {
-		scope.keep(ev.Kind, ev.Cause) // after the cause is resolved and bounded
+		scope.keep(ev.Kind, ev.Cause, bareEnd(err, setCause)) // after the cause is resolved and bounded
 	}
 	if !ev.Panicked {
 		ev.CauseEventID = causeEventFor(ev.Level, causeRef)

@@ -200,6 +200,7 @@ func (w *windowStartup) routeShellContextMenuCommand(handle cef.Handle, ev cef.E
 	token, index, label := ev.ContextFrameID, ev.ContextMenuIndex, ev.ContextTarget
 	requestID := fmt.Sprintf("shell-context-menu-%d-%d", token, index)
 	cause := "command_event_published"
+	var postErr error
 	performed := token > 0 && index >= 0 && label != ""
 	if !performed {
 		cause = "menu_token_unavailable"
@@ -221,7 +222,7 @@ func (w *windowStartup) routeShellContextMenuCommand(handle cef.Handle, ev cef.E
 			w.mu.Unlock()
 			performed = false
 			cause = "page_channel_unavailable"
-		} else if err := w.sh.PostToPage(seam.ModuleBrowser, kind, body); err != nil {
+		} else if postErr = w.sh.PostToPage(seam.ModuleBrowser, kind, body); postErr != nil {
 			w.mu.Lock()
 			delete(w.pendingClipboard, requestID)
 			w.mu.Unlock()
@@ -233,6 +234,13 @@ func (w *windowStartup) routeShellContextMenuCommand(handle cef.Handle, ev cef.E
 		"operation_id", requestID, "handle", handle, "token", token,
 		"index", index, "item_label", label, "performed", performed,
 		"decision", map[bool]string{true: "published", false: "rejected"}[performed], "cause", cause}
+	if postErr != nil {
+		// Nothing posts this command again (it is no held page state), so
+		// its failure is a WARN with the post's error.
+		w.log.Warn("shell.context_menu.command", append(args, "error", postErr.Error(),
+			"effect", "the menu command did not run; choose it again")...)
+		return
+	}
 	w.log.Info("shell.context_menu.command", args...)
 }
 
