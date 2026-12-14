@@ -15,11 +15,15 @@ import (
 // task is reported once, not on every pass.
 func TestOneUnverifiedAdmissionDoesNotHoldTheRun(t *testing.T) {
 	f := newGoalHoldFixture(t, "a", "b")
+	// The reported reason is remembered per attempt process-wide
+	// (unverifiedAdmissions), so each run of this test holds its own attempt
+	// (go test -count=N reruns it in one process).
+	attemptID := seam.NewOpaqueID()
 	if err := f.s.mutate(f.run.RunID, func(r *runDoc) error {
 		task := r.task("a")
 		command := seam.ChildCreateCommand{CommandID: "admission-command"}
-		task.Attempts = append(task.Attempts, &attemptDoc{ID: "attempt-a2", Ordinal: 1, State: "pending", Reason: "admission_incomplete", AdmissionPending: &command})
-		task.Current, task.State, task.Reason = "attempt-a2", "pending", "admission_incomplete"
+		task.Attempts = append(task.Attempts, &attemptDoc{ID: attemptID, Ordinal: 1, State: "pending", Reason: "admission_incomplete", AdmissionPending: &command})
+		task.Current, task.State, task.Reason = attemptID, "pending", "admission_incomplete"
 		r.touch()
 		return nil
 	}); err != nil {
