@@ -92,7 +92,7 @@ func continuationLine(text string, limit int) string {
 func continuationTrigger(g *goal, decision seam.GoalContinuationDecision) string {
 	switch decision.Reason {
 	case seam.GoalBoundaryReasonCheckIn:
-		return "Goal check-in after being idle. Check for finished or stuck work. If everything is running as expected, say so in one line."
+		return "Goal check-in after being idle. Check the actual state of the work and act on anything finished or stuck."
 	case seam.GoalBoundaryReasonProviderRetry:
 		return "The wait before retrying the model provider ended."
 	case seam.GoalBoundaryReasonHostRestart:
