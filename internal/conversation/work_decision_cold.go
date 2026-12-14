@@ -6,18 +6,22 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// readRetainedWorkDecision is the saved work decision of a command, read from
-// the read windows of the conversations whose lines named it in this process
-// (work_replay_window.go).
-func (s *Store) readRetainedWorkDecision(ctx context.Context, producer *WorkProducer, origin, command seam.OpaqueID) (seam.WorkAdmissionDecision, error) {
+// A continuation can save its decision in the successor it actually ran in.
+func (s *Store) readRetainedWorkDecision(ctx context.Context, target, origin, command seam.OpaqueID) (seam.WorkAdmissionDecision, error) {
 	var zero seam.WorkAdmissionDecision
-	var in seam.OpaqueID
-	if producer != nil {
-		if owned, err := loadWorkOrigin(origin); err == nil {
-			in = owned.target.ConversationID
+	occurrence, err := s.readRetainedWorkCommand(ctx, target, command)
+	if err == nil && !occurrence.Found {
+		_, chain, scopeErr := s.retainedDecisionScope(ctx, seam.ConversationCoordinate{ConversationID: target})
+		if scopeErr != nil {
+			return zero, scopeErr
+		}
+		for _, link := range chain {
+			occurrence, err = s.readRetainedWorkCommand(ctx, link.Successor.ConversationID, command)
+			if err != nil || occurrence.Found {
+				break
+			}
 		}
 	}
-	occurrence, err := s.scanRetainedWorkCommand(ctx, command, in)
 	if err != nil {
 		return zero, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_decision_history", "Gormlin could not read the work decision's conversation.")
 	}

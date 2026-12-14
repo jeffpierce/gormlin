@@ -72,12 +72,13 @@ func (s *Store) ReadWorkAdmissionDecision(ctx context.Context, producer *WorkPro
 	if !boundedIdentity(string(origin), 512) || !boundedIdentity(string(command), 512) {
 		return seam.WorkAdmissionDecision{}, admissionProtocol("decision_identity", "The decision coordinates are invalid.")
 	}
-	if _, err := loadWorkOrigin(origin); err != nil {
+	owned, err := loadWorkOrigin(origin)
+	if err != nil {
 		return seam.WorkAdmissionDecision{}, err
 	}
 	stored, err := readWorkDecision(ctx, origin, command)
 	if isWorkDecisionMissing(err) {
-		decision, coldErr := s.readRetainedWorkDecision(ctx, producer, origin, command)
+		decision, coldErr := s.readRetainedWorkDecision(ctx, owned.target.ConversationID, origin, command)
 		if coldErr != nil {
 			return seam.WorkAdmissionDecision{}, coldErr
 		}

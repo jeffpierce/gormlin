@@ -265,7 +265,6 @@ func (f *TranscriptFiles) removeTranscriptFiles(conversationID string, archivedO
 	if removedArchive {
 		forgetArchivedMonth(f.archiveRoot(), conversationID)
 	}
-	workCommandIndexFor(f).forget(conversationID) // the file is gone, so none of its lines is evidence now
 	f.dropOpen(conversationID)
 	return removedArchive && !removedActive, nil
 }

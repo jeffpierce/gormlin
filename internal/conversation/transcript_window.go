@@ -232,7 +232,8 @@ func readTranscriptTail(path, conversationID string) ([]transcriptFileLine, bool
 		return nil, false, err
 	}
 	size := info.Size()
-	for want := int64(liteTailBytes); want <= liteTailMaxBytes; want *= 4 {
+	var torn bool
+	for want := int64(liteTailBytes); ; want = min(want*4, liteTailMaxBytes) {
 		start := size - want
 		if start < 0 {
 			start = 0
@@ -241,13 +242,17 @@ func readTranscriptTail(path, conversationID string) ([]transcriptFileLine, bool
 		if _, err := file.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
 			return nil, false, err
 		}
-		torn := len(buf) > 0 && buf[len(buf)-1] != '\n'
+		torn = len(buf) > 0 && buf[len(buf)-1] != '\n'
 		if torn {
 			buf = buf[:bytes.LastIndexByte(buf, '\n')+1]
 		}
 		if start > 0 {
 			first := bytes.IndexByte(buf, '\n')
 			if first < 0 || first == len(buf)-1 {
+				if want == liteTailMaxBytes {
+					slog.Warn("conversation tail has no complete line", "module", "conversation", "conversation_id", conversationID, "bytes", want)
+					return nil, torn, nil
+				}
 				continue // no whole line yet
 			}
 			buf = buf[first+1:]
@@ -265,7 +270,6 @@ func readTranscriptTail(path, conversationID string) ([]transcriptFileLine, bool
 		}
 		return lines, torn, nil
 	}
-	return nil, false, nil
 }
 
 // logUnreadableLine reports a line that is not JSON the host can read. The

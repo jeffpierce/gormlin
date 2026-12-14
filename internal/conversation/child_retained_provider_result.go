@@ -2,55 +2,69 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// readColdChildProviderResult discovers the original command without trusting
-// a caller-provided replacement. A missing or changed source remains unknown.
-// A caller that pinned the history (withWorkReplayPin) reads one instant of
-// it: what this reads (the result source, its admission and its terminal
-// result) is never rewritten once retained, so lines appended meanwhile cannot
-// change its answer and do not fail it.
-func (s *Store) readColdChildProviderResult(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID, source seam.ChildResultSource) (seam.Result, seam.OpaqueID, error) {
-	var zero seam.Result
-	after := ""
-	var candidate *retainedWorkResultSource
-	for {
-		page, err := s.scanRetainedWorkResults(ctx, origin, producer.identity, after, 100)
-		if err != nil {
-			return zero, "", err
+// A restarted child no longer has a live invocation. The caller already
+// names the operation. Take its result and its invocation ID from the same
+// window, including a turn that ran in a successor conversation.
+func (s *Store) readColdChildProviderResult(ctx context.Context, origin seam.OpaqueID, source seam.ChildResultSource) (seam.Result, seam.OpaqueID, error) {
+	owned, err := loadWorkOrigin(origin)
+	if err != nil {
+		return seam.Result{}, "", err
+	}
+	_, chain, err := s.retainedDecisionScope(ctx, owned.target)
+	if err != nil {
+		return seam.Result{}, "", err
+	}
+	id := owned.target.ConversationID
+	for n := 0; n <= len(chain); n++ {
+		if n > 0 {
+			id = chain[n-1].Successor.ConversationID
 		}
-		for i := range page.Sources {
-			item := page.Sources[i]
-			if item.Source.Source.ReceiptID != source.ReceiptID {
+		lines, err := s.workReplayWindow(ctx, id)
+		if err != nil {
+			return seam.Result{}, "", err
+		}
+		var result *transcriptFileLine
+		for i := len(lines) - 1; i >= 0; i-- {
+			line := &lines[i]
+			if line.OperationID != string(source.OperationID) {
 				continue
 			}
-			candidate = &item // the newest saved copy of this source wins
+			switch line.Kind {
+			case "result":
+				if result == nil {
+					result = line
+				}
+			case "admission":
+				// An operation elsewhere in the chat is not this child's turn.
+				if result != nil && line.Origin != nil && line.Origin.Work != nil && line.Origin.Work.WorkOriginID == origin {
+					out, err := retainedChildResult(result)
+					return out, line.Origin.Work.InvocationID, err
+				}
+			}
 		}
-		if !page.HasMore {
-			break
-		}
-		if len(page.Sources) == 0 {
-			return zero, "", fmt.Errorf("child result discovery did not advance")
-		}
-		after = page.Sources[len(page.Sources)-1].Source.Key
 	}
-	if candidate == nil {
-		return zero, "", conversationMissing("child_result_provider_result_missing")
+	return seam.Result{}, "", conversationMissing("child_result_provider_result_missing")
+}
+
+func retainedChildResult(line *transcriptFileLine) (seam.Result, error) {
+	var result seam.Result
+	if len(line.Result) > seam.MaxJournalPayload {
+		return result, fmt.Errorf("work result: the result of operation %s is %d bytes, more than a journal payload carries (%d)", line.OperationID, len(line.Result), seam.MaxJournalPayload)
 	}
-	occurrence, err := s.scanRetainedWorkCommand(ctx, candidate.CommandID)
-	if err != nil {
-		return zero, "", err
+	if err := json.Unmarshal(line.Result, &result); err != nil {
+		return seam.Result{}, fmt.Errorf("work result: decode result of operation %s: %w", line.OperationID, err)
 	}
-	entry := occurrence.Admission
-	if !occurrence.Found || entry == nil || entry.Origin.Work == nil {
-		return zero, "", conversationMissing("child_result_provider_result_missing")
+	if line.SentKeyframe != nil {
+		result.SentKeyframe = line.SentKeyframe
 	}
-	result, err := s.readRetainedWorkFullResult(ctx, producer, entry.Command, source.OperationID, source.ReceiptID)
-	if err != nil {
-		return zero, "", err
+	if len(line.HostPromptAppends) > 0 {
+		result.HostPromptAppends = line.HostPromptAppends
 	}
-	return result, entry.Origin.Work.InvocationID, nil
+	return result, nil
 }

@@ -3,60 +3,59 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
-	"os"
-	"path/filepath"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// FindOperationOutcome is the outcome on the result line of an operation, in
-// the read window of an active conversation whose lines named the operation
-// in this process (work_command_index.go). An operation it does not find is
-// not known. One with an admission line and no result line that this process
-// did not admit was cut off by an earlier process: it is interrupted, as of
-// its admission (interrupted_result.go).
-func (f *TranscriptFiles) FindOperationOutcome(ctx context.Context, operationID string) (string, time.Time, bool, error) {
-	if operationID == "" {
-		return "", time.Time{}, false, nil
+// Goals ask for the outcome of a specific operation, without a conversation
+// ID. Remember where this process saw a result. No command, message, or
+// admission is indexed and no transcript is opened to populate the map.
+func (f *TranscriptFiles) noteResults(id string, lines []transcriptFileLine) {
+	if f.quiet {
+		return
 	}
-	for _, id := range workCommandIndexFor(f).names(indexKey{operation: true, id: seam.OpaqueID(operationID)}) {
-		if _, err := os.Stat(filepath.Join(f.root, transcriptFileName(id))); err != nil {
-			continue // archived or deleted since
+	f.mapMu.Lock()
+	defer f.mapMu.Unlock()
+	for i := range lines {
+		line := &lines[i]
+		if line.Kind != "result" || line.OperationID == "" {
+			continue
 		}
-		results, _, admissions, err := f.TerminalResults(ctx, id)
-		if err != nil {
-			return "", time.Time{}, false, err
+		if f.resultChats == nil {
+			f.resultChats = make(map[string]string)
 		}
-		if admission, admitted := admissions[operationID]; admitted && !admittedByThisProcess(operationID) && !hasResultFor(results, operationID) {
-			slog.Debug("conversation operation outcome read as interrupted", "module", string(seam.ModuleConversation), "conversation_id", id,
-				"operation_id", operationID, "cause", "admission_without_result", "admitted_at", admission.At)
-			return string(seam.OutcomeInterrupted), admission.At, true, nil
-		}
-		for _, line := range results {
-			if line.OperationID != operationID {
-				continue
-			}
-			var result struct {
-				Outcome string `json:"outcome"`
-			}
-			if err := json.Unmarshal(line.Result, &result); err != nil {
-				return "", time.Time{}, false, err
-			}
-			if result.Outcome != "" {
-				return result.Outcome, line.At, true, nil
-			}
-		}
+		f.resultChats[line.OperationID] = id
 	}
-	return "", time.Time{}, false, nil
 }
 
-func hasResultFor(results []TerminalResultLine, operationID string) bool {
-	for _, line := range results {
-		if line.OperationID == operationID {
-			return true
-		}
+// FindOperationOutcome reads only the named result from its active window.
+// An operation the app has not seen is unknown.
+func (f *TranscriptFiles) FindOperationOutcome(ctx context.Context, operationID string) (string, time.Time, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return "", time.Time{}, false, err
 	}
-	return false
+	f.mapMu.Lock()
+	id := f.resultChats[operationID]
+	f.mapMu.Unlock()
+	if id == "" {
+		return "", time.Time{}, false, nil
+	}
+	defer f.lockConv(id, "operation_outcome")()
+	state, _, _, err := f.state(id)
+	if err != nil {
+		return "", time.Time{}, false, err
+	}
+	for i := len(state.ordered) - 1; i >= 0; i-- {
+		line := &state.ordered[i]
+		if line.Kind != "result" || line.OperationID != operationID {
+			continue
+		}
+		var result struct {
+			Outcome string `json:"outcome"`
+		}
+		if err := json.Unmarshal(line.Result, &result); err != nil {
+			return "", time.Time{}, false, err
+		}
+		return result.Outcome, line.At, result.Outcome != "", nil
+	}
+	return "", time.Time{}, false, nil
 }

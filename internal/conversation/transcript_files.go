@@ -96,9 +96,7 @@ type transcriptFileState struct {
 	catalog               *catalogFactsMemo
 	summary               *summaryFold
 	loadedInboxIdentities map[seam.OpaqueID]struct{}
-	// tailUncertain: the file may hold bytes this state does not, a torn final
-	// line its parse skipped or a write that failed after it. A reader that must
-	// prove absence (strictInboxClaimHistory) reads the file strictly instead.
+	// The read skipped an unterminated record left by an interrupted write.
 	tailUncertain bool
 	// carryFloor is set on a read window whose context floor was written
 	// before floors carried the sticky facts; carryBefore is the offset of its
@@ -116,10 +114,11 @@ type TranscriptFiles struct {
 	// locks are the per-conversation commit and state locks
 	// (transcript_conv_locks.go); there is no store-wide transcript lock.
 	locks convLocks
-	// mapMu guards open, cache and syncing and nothing else. It is held for map
+	// mapMu guards open, cache, resultChats and syncing. It is held for map
 	// operations only, never across I/O or a conversation lock; use the
 	// accessors in transcript_conv_locks.go.
-	mapMu sync.Mutex
+	mapMu       sync.Mutex
+	resultChats map[string]string // operation to active conversation, for FindOperationOutcome
 	// open is the parse cache: transcripts parsed in this process, bounded by
 	// transcript bytes (transcript_parse_cache.go). A cached state is exactly
 	// its file's lines, so a dropped one is parsed again when next asked for.
@@ -228,6 +227,17 @@ func (f *TranscriptFiles) stateParsed(conversationID string) (*transcriptFileSta
 	if err != nil {
 		return nil, "", "", false, err
 	}
+	if state.tailUncertain && !f.quiet {
+		if err := finishTornTranscriptLine(conversationID, path); err != nil {
+			return nil, "", "", false, err
+		}
+		var rereadBytes int64
+		state, rereadBytes, err = f.readTranscriptWindow(context.Background(), path, conversationID, transcriptID)
+		if err != nil {
+			return nil, "", "", false, err
+		}
+		bytes += rereadBytes
+	}
 	if state.carryFloor > 0 && !f.quiet {
 		if carryErr := f.carryOlderStickyFactsHeld(conversationID, path, state, state.carryFloor, state.carryBefore); carryErr != nil {
 			slog.Default().Warn("conversation sticky facts could not be carried past the context floor", "module", string(seam.ModuleConversation),
@@ -244,7 +254,7 @@ func (f *TranscriptFiles) stateParsed(conversationID string) (*transcriptFileSta
 	} else {
 		indexLoadedInboxIdentities(state)
 	}
-	noteWindowLines(f, conversationID, state)
+	f.noteResults(conversationID, state.ordered)
 	f.logParsed(conversationID, bytes, state, time.Since(parseStarted), cacheOutcome)
 	f.putOpen(conversationID, state, bytes)
 	if !f.quiet && !reread {

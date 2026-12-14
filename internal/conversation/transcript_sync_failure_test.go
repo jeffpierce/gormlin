@@ -211,7 +211,7 @@ func TestArchiveWhileSyncRetryHandleOpen(t *testing.T) {
 }
 
 // Building work history after a failed Sync reads what is there: the admission read
-// and the command scan both succeed.
+// and the command lookup both succeed.
 func TestWorkReplayBuildsHistoryAfterSyncFailure(t *testing.T) {
 	ctx := context.Background()
 	s, files, cmd, accepted, origin := workReplayFixture(t)
@@ -225,9 +225,9 @@ func TestWorkReplayBuildsHistoryAfterSyncFailure(t *testing.T) {
 	if err != nil || !got.Found {
 		t.Fatalf("admission read = %+v, %v", got, err)
 	}
-	found, err := s.scanRetainedWorkCommand(ctx, "cmd")
+	found, err := s.readRetainedWorkCommand(ctx, "conv", "cmd")
 	if err != nil || !found.Found {
-		t.Fatalf("command scan = %+v, %v", found, err)
+		t.Fatalf("command lookup = %+v, %v", found, err)
 	}
 	failing.Store(false)
 	waitSyncRetryDone(t, files, "conv")

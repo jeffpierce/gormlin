@@ -2,6 +2,8 @@ package conversation
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"time"
@@ -32,45 +34,41 @@ var transcriptSyncBackoff = []time.Duration{time.Second, 5 * time.Second, 30 * t
 //     state like any other append, and the Sync is retried in the background
 //     (syncTranscriptInBackground). Nothing reads the file back or re-parses it.
 //
-// at is where the bytes start in the file (-1 when the size could not be
-// read). The caller holds the conversation's state lock.
+// at is the offset for history cursors and rollback on a failed write.
+// The caller holds the conversation lock.
 func (f *TranscriptFiles) writeTranscriptBytes(conversationID, path, entry string, body []byte) (at int64, err error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return -1, err
 	}
-	before := int64(-1)
-	if info, statErr := file.Stat(); statErr == nil {
-		before = info.Size()
+	info, err := file.Stat()
+	if err != nil {
+		return -1, errors.Join(err, file.Close())
 	}
-	_, writeErr := transcriptFileWrite(file, body)
+	before := info.Size()
+	n, writeErr := transcriptFileWrite(file, body)
+	if writeErr == nil && n != len(body) {
+		writeErr = io.ErrShortWrite
+	}
 	var syncErr error
 	if writeErr == nil {
 		syncErr = transcriptFileSync(file)
 	}
 	closeErr := file.Close()
 	if writeErr != nil {
-		f.cutFailedWrite(conversationID, path, entry, before, writeErr)
-		return -1, writeErr
+		cutErr := os.Truncate(path, before)
+		if cutErr != nil {
+			cutErr = fmt.Errorf("remove partial transcript line: %w", cutErr)
+		}
+		cause := errors.Join(writeErr, closeErr, cutErr)
+		slog.Default().Warn("conversation transcript write failed", "module", string(seam.ModuleConversation),
+			"conversation_id", conversationID, "entry_id", entry, "cause", cause.Error(), "rolled_back", cutErr == nil)
+		return -1, cause
 	}
 	if durable := errors.Join(syncErr, closeErr); durable != nil {
 		f.syncTranscriptInBackground(conversationID, path, entry, durable)
 	}
 	return before, nil
-}
-
-// cutFailedWrite removes whatever a failed write left in the file, so the next
-// append starts from the same bytes this process still holds in memory.
-func (f *TranscriptFiles) cutFailedWrite(conversationID, path, entry string, before int64, cause error) {
-	var cutErr error
-	if before >= 0 {
-		cutErr = os.Truncate(path, before)
-	} else {
-		cutErr = repairTornTranscriptTail(path)
-	}
-	slog.Default().Warn("conversation transcript write failed; the line is not in the file", "module", string(seam.ModuleConversation),
-		"conversation_id", conversationID, "entry_id", entry, "cause", cause.Error(), "cut_error", transcriptErrText(cutErr),
-		"effect", "the line was not recorded; the next append writes normally")
 }
 
 // syncTranscriptInBackground is called when the bytes are written and only the
@@ -117,11 +115,4 @@ func (f *TranscriptFiles) syncTranscriptInBackground(conversationID, path, entry
 			}
 		}
 	}()
-}
-
-func transcriptErrText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }

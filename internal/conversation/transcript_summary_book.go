@@ -75,6 +75,21 @@ func (f *TranscriptFiles) buildSummary(id, path string) (*transcriptSummary, err
 	if err != nil {
 		return nil, err
 	}
+	// Open windows include facts that lie outside a short listing tail.
+	if f.openState(id) != nil {
+		unlock := f.lockConv(id, "summarize_window")
+		if state := f.openState(id); state != nil {
+			defer unlock()
+			info, err := statTranscript(path)
+			if err != nil {
+				return nil, err
+			}
+			sum := summarizeState(id, state)
+			sum.Size, sum.ModTime = info.Size(), info.ModTime().UnixNano()
+			return sum, nil
+		}
+		unlock()
+	}
 	info, err := statTranscript(path)
 	if err != nil {
 		return nil, err
@@ -83,24 +98,40 @@ func (f *TranscriptFiles) buildSummary(id, path string) (*transcriptSummary, err
 	if err != nil {
 		return nil, err
 	}
+	// Boot already reads the tail of every active file. Separate any
+	// interrupted record now, before a cold append can join it.
+	if state.tailUncertain && !f.quiet {
+		unlock := f.lockConv(id, "recover_torn_line")
+		defer unlock()
+		err := finishTornTranscriptLine(id, path)
+		if err != nil {
+			return nil, err
+		}
+		state, err = readTranscriptLite(path, id, transcriptID)
+		if err != nil {
+			return nil, err
+		}
+		info, err = statTranscript(path)
+		if err != nil {
+			return nil, err
+		}
+	}
 	sum := summarizeState(id, state)
 	sum.Size, sum.ModTime = info.Size(), info.ModTime().UnixNano()
 	return sum, nil
 }
 
-// noteAppendedLocked keeps the conversation's summary in step with the read
-// window an append just added a line to. The caller holds the conversation
-// lock.
+// Keep the summary of a freshly read window for use after eviction.
 func (f *TranscriptFiles) noteAppendedLocked(id, path string, state *transcriptFileState) {
 	b := f.book()
-	info, err := os.Stat(path)
+	info, err := statTranscript(path)
+	sum := summarizeState(id, state)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err != nil {
 		delete(b.entries, id)
 		return
 	}
-	sum := summarizeState(id, state)
 	sum.Size, sum.ModTime = info.Size(), info.ModTime().UnixNano()
 	b.entries[id] = sum
 }
