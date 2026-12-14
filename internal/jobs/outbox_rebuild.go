@@ -87,7 +87,8 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 		st.examined = examined
 		w, r := b.Waiter, b.Record
 		if r.State != seam.JobTerminal || w == nil || w.State != seam.JobWaiterTerminal || w.TransferCommandID == "" ||
-			(b.Delivery != nil && b.Delivery.State == seam.JobResultEnrolled && b.DeliveryEpoch == s.deliveryEpoch) {
+			(b.Delivery != nil && b.Delivery.State == seam.JobResultEnrolled && (b.DeliveryEpoch == s.deliveryEpoch || b.Delivery.Publication != nil)) {
+			// An enrolled result with its saved publication is delivered, from this process or an earlier one: its receipt and state stand.
 			continue
 		}
 		if b.Delivery != nil && b.Delivery.State == seam.JobResultHeld && JobResultHoldIsFinal(b.Delivery.ReasonCode) {
@@ -187,7 +188,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 				if active < maxRebuildQueued && loadErr == nil && !queued && fresh.Record.State == seam.JobTerminal && fresh.Record.ReceiptID == r.ReceiptID &&
 					fresh.Waiter != nil && fresh.Waiter.WaiterID == w.WaiterID && fresh.Waiter.TransferCommandID == w.TransferCommandID &&
 					fresh.Waiter.TransferReceiptID == w.TransferReceiptID && reflect.DeepEqual(fresh.Waiter.Parent, w.Parent) &&
-					!(fresh.Delivery != nil && fresh.Delivery.State == seam.JobResultEnrolled && fresh.DeliveryEpoch == s.deliveryEpoch) {
+					!(fresh.Delivery != nil && fresh.Delivery.State == seam.JobResultEnrolled && (fresh.DeliveryEpoch == s.deliveryEpoch || fresh.Delivery.Publication != nil)) {
 					if fresh.Delivery == nil {
 						result.Outcome, result.ReasonCode, result.Exit, result.ObservedAt = fresh.Record.Outcome, fresh.Record.ReasonCode, cloneExit(fresh.Record.Exit), fresh.Record.UpdatedAt
 						fresh.Delivery = &seam.JobResultOutboxRecord{ResultID: resultIdentity(result), Result: result,
@@ -196,8 +197,8 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 					}
 					if loadErr == nil {
 						row := *fresh.Delivery
-						// A prior host's enrolled wake must be reconciled before this
-						// host treats it as delivered; the publisher owns that proof.
+						// An enrolled row reaching here has no saved publication, so
+						// there is no receipt to keep: it is published again.
 						if row.State == seam.JobResultEnrolled {
 							row.State = seam.JobResultPending
 						}

@@ -115,3 +115,47 @@ func TestRecoveryIgnoresArchivedDelivery(t *testing.T) {
 		t.Fatalf("recovered %d archived rows: %v", len(rows), err)
 	}
 }
+
+// A wake an earlier run enrolled keeps its saved receipt and state: recovery
+// does not queue it for publication again, even though the parent transcript
+// shows no item for it.
+func TestRecoveryLeavesAnEarlierRunsEnrolledWakeAlone(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h, err := homes.Open(t.TempDir(), log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(h, log)
+	stamp := time.Now().UTC()
+	id := seam.OpaqueID("enrolled")
+	target := seam.JobTarget{JobID: id, JobAttemptID: "attempt"}
+	b := body{Record: seam.JobRecord{JobTarget: target, ReceiptID: "receipt", State: seam.JobTerminal, Outcome: seam.JobInterrupted, ReasonCode: "interrupted", CreatedAt: stamp, UpdatedAt: stamp}, Waiter: &seam.JobWaiter{JobWaiterTarget: seam.JobWaiterTarget{JobWaiterIdentity: seam.JobWaiterIdentity{JobTarget: target, WaiterID: "waiter"}}, State: seam.JobWaiterTerminal, TransferCommandID: "transfer", JobForegroundIntent: seam.JobForegroundIntent{Parent: seam.JobParent{Conversation: seam.ConversationCoordinate{ConversationID: "parent"}}}}}
+	if err = s.save(b); err != nil {
+		t.Fatal(err)
+	}
+	notShown := func(context.Context, seam.OpaqueID, string) (bool, error) { return false, nil }
+	if _, err = s.RebuildOutbox(ctx, notShown); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.PendingJobResults(ctx, 10)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("the unsent result was not queued: %v %v", rows, err)
+	}
+	row := rows[0]
+	pub := seam.JobResultPublication{ResultID: row.ResultID, ReceiptID: "publication", Wake: seam.WakeAdmission{SchemaVersion: seam.WakeAdmissionSchema, WorkOriginID: "wake", CommandID: "command", OperationID: "operation", TraceID: "trace", ReceiptID: "wake-receipt", ProducerRevision: 1, WakeSequence: 1, Frame: seam.FrameCoordinate{FrameID: "frame"}}}
+	if _, err = s.RecordJobResultDelivery(ctx, row.ResultID, row.Revision, seam.JobResultDelivery{State: seam.JobResultEnrolled, Publication: &pub}); err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewStore(h, log)
+	if _, err = restarted.RebuildOutbox(ctx, notShown); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err = restarted.PendingJobResults(ctx, 10); err != nil || len(rows) != 0 {
+		t.Fatalf("an enrolled wake was queued again: %v %v", rows, err)
+	}
+	kept, err := restarted.loadRetained(target)
+	if err != nil || kept.Delivery == nil || kept.Delivery.State != seam.JobResultEnrolled || kept.Delivery.Publication == nil || kept.Delivery.Publication.ReceiptID != "publication" {
+		t.Fatalf("the saved receipt did not stand: %+v %v", kept.Delivery, err)
+	}
+}
