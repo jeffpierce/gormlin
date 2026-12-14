@@ -3,6 +3,7 @@ package goalruntime
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -52,13 +53,19 @@ func resolveGoalTarget(ctx context.Context, principal, standing seam.OpaqueID, o
 		if err != nil {
 			return seam.GoalTarget{}, fmt.Errorf("read committed goal successor: %w", err)
 		}
-		if rollover.CommandID == "" {
+		// Follow the chat the goal's conversation actually continues into. Only a committed rollover
+		// names a successor; one still being prepared leaves the goal in the chat it is in now.
+		if rollover.Successor == nil || rollover.Successor.ConversationID == "" {
 			break
 		}
-		if rollover.Phase != "committed" || rollover.Successor == nil ||
-			rollover.Predecessor.ConversationID != current.ConversationID || rollover.Predecessor.StandingAgentID != standing ||
-			rollover.Successor.ConversationID == "" || rollover.Successor.StandingAgentID != standing || seen[rollover.Successor.ConversationID] {
-			return seam.GoalTarget{}, fmt.Errorf("goal target successor chain is not an exact committed chain")
+		if rollover.Successor.StandingAgentID != standing {
+			return seam.GoalTarget{}, fmt.Errorf("the goal's chat %s continues into a chat of another agent", current.ConversationID)
+		}
+		if seen[rollover.Successor.ConversationID] {
+			slog.Default().Warn("goal target successor chain returns to a chat already walked", "module", "goals",
+				"conversation_id", current.ConversationID, "returns_to", rollover.Successor.ConversationID,
+				"effect", "the goal follows the chats walked so far")
+			break
 		}
 		links = append(links, seam.GoalTargetSuccessor{RolloverCommandID: rollover.CommandID, Predecessor: rollover.Predecessor, Successor: *rollover.Successor, CommittedAt: rollover.UpdatedAt})
 		current = *rollover.Successor
@@ -71,8 +78,8 @@ func resolveGoalTarget(ctx context.Context, principal, standing seam.OpaqueID, o
 		}
 		return seam.GoalTarget{}, fmt.Errorf("read current goal target: %w", err)
 	}
-	if latest.ConversationID != current.ConversationID || latest.StandingAgentID != standing {
-		return seam.GoalTarget{}, fmt.Errorf("current goal target identity changed")
+	if latest.StandingAgentID != standing {
+		return seam.GoalTarget{}, fmt.Errorf("the goal's chat %s belongs to another agent", current.ConversationID)
 	}
 	state := "current"
 	if len(links) > 0 {

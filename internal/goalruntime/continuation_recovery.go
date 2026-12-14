@@ -61,15 +61,17 @@ func (r *Runtime) recoverContinuation(ctx, lifetime context.Context, store comma
 		return r.recordRecovery(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "superseded", CauseCode: "goal_not_active",
 			Cause: "The goal is no longer active.", Target: d.Target.Current})
 	}
+	if view.Target.ChainState == "unavailable" {
+		return r.recordRecoveryFailure(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "target_unavailable", CauseCode: "target_chain_unavailable",
+			Cause: boundedRecoveryCause(view.Target.ChainReason), Target: view.Target.Current})
+	}
 	if !continuationTargetOnCurrentChain(d, view.Target, principal, standing) {
-		// Decided before the goal was moved: it cannot run in the chat the goal left (its wake would be withdrawn
-		// at delivery), and the goal's next decision in its new chat carries it on, so it is settled, not retried.
-		if r.continuationLineage(d.GoalID, d, view.Target, standing) == lineageMovedFrom {
-			return r.recordRecovery(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "superseded", CauseCode: "goal_moved",
-				Cause: "The goal was moved to another chat after this continuation was decided; its next decision there continues it.", Target: view.Target.Current})
-		}
-		return r.recordRecoveryFailure(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "target_unavailable", CauseCode: "target_chain_mismatch",
-			Cause: "The saved continuation target is not present on the exact current committed target chain.", Target: view.Target.Current})
+		// The decision was made in a chat the goal no longer lives in (a move): it cannot run there, its wake
+		// would be withdrawn at delivery, and the goal's next decision in its current chat carries it on, so it
+		// is settled, not retried.
+		return r.recordRecovery(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "superseded", CauseCode: "goal_moved",
+			Cause:  "The goal now continues in another chat after a move; this saved continuation was decided in a chat the goal left.",
+			Target: view.Target.Current})
 	}
 	route, configRevision, err := selectCurrent(ctx, view.Target)
 	if err != nil {
@@ -139,9 +141,13 @@ func (r *Runtime) recordRecovery(ctx context.Context, decision seam.GoalContinua
 	return r.store.RecordContinuationRecoveryObservation(ctx, decision.DecisionID, observation)
 }
 
+// continuationTargetOnCurrentChain reports whether the decision's chat is where the goal lives now: the
+// goal's original chat, or one its committed compaction links lead to (target.go stops the walk at a cycle).
+// A decision made in a chat the goal has left is not on it, so it is settled instead of replayed there. The
+// goal's principal and standing agent stay its own.
 func continuationTargetOnCurrentChain(decision seam.GoalContinuationDecision, current seam.GoalTarget, principal, standing seam.OpaqueID) bool {
-	if current.ChainState == "unavailable" || decision.Target.StandingAgentID != standing || current.StandingAgentID != standing || decision.Target.Original != current.Original ||
-		decision.Target.Current.StandingAgentID != standing || decision.Target.Current.ConversationID == "" {
+	if current.ChainState == "unavailable" || current.PrincipalID != principal || current.StandingAgentID != standing ||
+		decision.Target.StandingAgentID != standing || decision.Target.Current.StandingAgentID != standing || decision.Target.Current.ConversationID == "" {
 		return false
 	}
 	return goalTargetIncludes(current, decision.Target.Current.ConversationID)

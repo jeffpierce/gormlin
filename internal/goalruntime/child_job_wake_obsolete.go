@@ -15,7 +15,7 @@ import (
 // is carried there. The wake itself can never be restored, so it is finished, marked on its decision so it is
 // not listed again, and logged. done is false when the goal has not moved past it.
 func (r *Runtime) finishIfObsolete(ctx context.Context, candidate goals.ChildJobWakeCandidate, d seam.GoalContinuationDecision,
-	target seam.GoalTarget, lineage continuationLineage, observed string) (done bool, err error) {
+	target seam.GoalTarget, observed string) (done bool, err error) {
 	why, obsolete, err := r.store.ChildWakeObsolete(ctx, candidate.GoalID, d.DecisionID)
 	if err != nil || !obsolete {
 		return false, err
@@ -31,12 +31,12 @@ func (r *Runtime) finishIfObsolete(ctx context.Context, candidate goals.ChildJob
 	// inbox item ended unadmitted) is the decision's end; this only finishes the wake.
 	if !why.Recorded {
 		err = r.recordRecovery(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "superseded", CauseCode: goals.ChildWakeObsoleteCauseCode,
-			Cause: "The child job's wake was finished: the goal had already moved past it (" + why.Cause + ", " + string(lineage) + ").", Target: target.Current})
+			Cause: "The child job's wake was finished: the goal had already moved past it (" + why.Cause + ").", Target: target.Current})
 	}
 	slog.Default().Info("goal child wake finished as obsolete", "module", "goals", "receipt", true, "goal_id", candidate.GoalID,
 		"job_id", candidate.Job.JobID, "job_attempt_id", candidate.Job.JobAttemptID, "decision_id", d.DecisionID, "decision_goal_revision", d.GoalRevision,
 		"from_conversation_id", d.Target.Current.ConversationID, "from_original_conversation_id", d.Target.Original.ConversationID,
-		"to_conversation_id", to, "lineage", lineage, "cause", why.Cause, "delivery", observed, "later_decision_id", why.Later,
+		"to_conversation_id", to, "cause", why.Cause, "delivery", observed, "later_decision_id", why.Later,
 		"later_outcome", why.LaterOutcome, "already_recorded", why.Recorded, "record_failed", err != nil,
 		"effect", "no wake replayed; the goal's later decision carries it on in its current chat")
 	return true, err

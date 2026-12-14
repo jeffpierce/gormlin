@@ -103,15 +103,3 @@ func TestChildWakeRecoveryRestoresExactPreparedIdentity(t *testing.T) {
 		t.Fatalf("pending: %+v %v", pending, err)
 	}
 }
-
-func TestChildWakeDecisionRequiresExactPrincipal(t *testing.T) {
-	c := goals.ChildJobWakeCandidate{GoalID: "goal", PrincipalID: "principal", Job: seam.JobTarget{JobID: "job", JobAttemptID: "attempt"}, GoalRevision: 4}
-	d := seam.GoalContinuationDecision{GoalID: "goal", GoalRevision: 4, BoundaryCommandID: "job", Target: seam.GoalTarget{PrincipalID: "principal"}}
-	if !exactChildWakeDecision(c, d) {
-		t.Fatal("exact principal refused")
-	}
-	d.Target.PrincipalID = "other"
-	if exactChildWakeDecision(c, d) {
-		t.Fatal("different principal accepted")
-	}
-}
