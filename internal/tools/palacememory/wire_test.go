@@ -66,14 +66,16 @@ func TestPalaceMemoryGetUTF8Ranges(t *testing.T) {
 	}
 }
 
-// A save tells the caller where the memory landed and its id, nothing else.
-func TestPalaceMemorySaveResultIsDatabaseAndID(t *testing.T) {
+// A save tells the caller where the memory landed, its id, and what the save
+// set in motion for automatic embedding; occurrence stays absent when the
+// service in front of the store did not run the check (a plain store, as here).
+func TestPalaceMemorySaveResultReportsEmbeddingAdmission(t *testing.T) {
 	service := memoryServiceStub{receipt: seam.PalaceMemoryReceipt{CommandID: "save-1", Database: "main", Action: "save", SavedAt: "now",
-		Memory: seam.PalaceMemory{ID: 9, UpdatedAt: "v2", Subject: "s", Content: "body"}}}
+		Memory: seam.PalaceMemory{ID: 9, UpdatedAt: "v2", Subject: "s", Content: "body"}, EmbeddingState: seam.PalaceEmbeddingQueued}}
 	result := callTool(t, Handler(service), `{"action":"save","database":"main","memory":{"subject":"s","content":"body"}}`)
 	var wire map[string]any
 	decodeJSONBlock(t, result, &wire)
-	if len(wire) != 2 || wire["database"] != "main" || wire["memory_id"] != float64(9) {
+	if len(wire) != 3 || wire["database"] != "main" || wire["memory_id"] != float64(9) || wire["embedding_state"] != "queued" {
 		t.Fatalf("save result = %#v", wire)
 	}
 }

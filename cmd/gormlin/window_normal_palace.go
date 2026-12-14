@@ -42,9 +42,11 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
+	"github.com/jeffpierce/gormlin/internal/toolface"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	toolspalace "github.com/jeffpierce/gormlin/internal/tools/palace"
 	toolspalaceindex "github.com/jeffpierce/gormlin/internal/tools/palaceindex"
+	toolspalacememory "github.com/jeffpierce/gormlin/internal/tools/palacememory"
 )
 
 // palaceComposition is every Palace surface one open store owes this host, in one
@@ -78,6 +80,17 @@ func composeWindowPalace(registry *tools.Registry, palace *palacestore.Store,
 	out.surfaces = composePalaceSurfaces(registry, palace, d.cfg.MemoryDefaultDatabase, log)
 	// palace_recall, below its service so both actions are callable (palace_recall.go).
 	out.surfaces.recall.registerRecallTool(registry, log)
+	// palace_memory gets the same save-time occurrence check the outside tool face
+	// mounts (internal/toolface/occurrence_on_save.go): a create asks recall whether
+	// the new memory is another occurrence of a stored one, and the receipt says
+	// linked/suggested/none. The Store is recall's projection source and both graph
+	// halves, and recall is composed just above, so the check can run; where either
+	// is absent OccurrenceCheckedMemory leaves the plain store, the same rule the
+	// tool face applies.
+	if palace != nil {
+		toolspalacememory.Register(registry, toolface.OccurrenceCheckedMemory(palace,
+			out.surfaces.recall.recallService(), palace, palace))
+	}
 	// maintenance and coverage share recall's AuthorityProjection; palace_maintenance.go says why.
 	out.maintenance = composePalaceMaintenance(palace, out.surfaces.recall.Authority,
 		d.cfg.MemoryEmbeddingModel, d.rev.Revision, configEmbeddingPin(d.configAuthority), log)
