@@ -50,8 +50,10 @@ type flightMemory struct {
 	rehomeAttempts   map[seam.OpaqueID]*inboxRehomeAttempt
 	rehomeBusy       map[seam.OpaqueID]bool
 	inboxSeq         int64
-	// restored is set once the durable inbox has been put back after boot.
+	// restored is set once the durable inbox has been put back after boot;
+	// restoreMu serializes that, which reads files without holding mu.
 	restored              bool
+	restoreMu             sync.Mutex
 	bootInboxOrder        map[seam.OpaqueID]int // includes wakes restored by their source owners
 	live                  map[seam.OpaqueID]*liveRecord
 	wakes                 map[seam.OpaqueID]*wakeRecord
@@ -250,7 +252,7 @@ func (s *Store) movePendingInbox(ctx context.Context, from, to seam.OpaqueID) (i
 				}
 			}
 			if r.durable {
-				if err = s.rehomeInboxExact(ctx, f, r, from, to); err != nil {
+				if err = s.rehomeInboxExact(f, r, from, to); err != nil {
 					finishRehomeVisibilityLocked(f, finishVisibility)
 					s.log.Error("conversation.inbox.rehome_durable_failed", "module", "conversation", "item_id", a.item.ItemID,
 						"from_conversation_id", from, "to_conversation_id", to, "phase", a.phase, "cause", err.Error(), "effect", "item remains held; retry rollover settlement")

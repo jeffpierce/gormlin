@@ -132,12 +132,17 @@ func (s *Store) persistInboxMutation(ctx context.Context, original, item seam.In
 	if !durable {
 		return nil
 	}
-	// The person who made the change hears about a write that failed.
+	// The person who made the change hears about a write that failed. An edit
+	// does not reopen an item that settled meanwhile (a stopped wake): the
+	// changed record below answers it as a conflict.
 	q, err := s.inboxQueue()
-	if err == nil && remove {
+	if err != nil {
+		return err
+	}
+	if remove {
 		_, err = q.settled(item.ItemID, "removed")
-	} else if err == nil {
-		err = q.queued(replayQueueLine(item, replay))
+	} else {
+		_, err = q.requeued(replayQueueLine(item, replay))
 	}
 	return err
 }

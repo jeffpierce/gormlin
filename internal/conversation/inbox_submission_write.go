@@ -20,13 +20,19 @@ func (s *Store) finishInboxSubmission(ctx context.Context, f *flightMemory, pend
 	if pending.control != nil {
 		route = "live_control"
 	}
-	durable := s.persistInboxSubmission(ctx, f, pending, route)
+	if err := s.persistInboxSubmission(f, pending, route); err != nil {
+		// Not queued: a retry of the same item starts a new submission.
+		if f.inboxSubmissions[item.ItemID] == pending {
+			delete(f.inboxSubmissions, item.ItemID)
+		}
+		return seam.InboxItem{}, err
+	}
 	if f.inboxSubmissions[item.ItemID] != pending || f.inbox[item.ItemID] != nil || f.live[item.ItemID] != nil ||
 		f.rehomeAttempts[item.ItemID] != nil || f.wakes[item.ItemID] != nil || f.interruptRetries[item.ItemID] != nil {
 		return seam.InboxItem{}, inboxIdentityConflict()
 	}
 	delete(f.inboxSubmissions, item.ItemID)
-	f.inbox[item.ItemID] = &inboxRecord{item: item, principal: pending.principal, mode: pending.mode, requestIdentity: pending.requestIdentity, durable: durable, replay: submissionReplay(pending)}
+	f.inbox[item.ItemID] = &inboxRecord{item: item, principal: pending.principal, mode: pending.mode, requestIdentity: pending.requestIdentity, durable: true, replay: submissionReplay(pending)}
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
 	s.log.Info("conversation.inbox.submitted", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
 		"origin", item.Origin, "state", "pending", "mode", pending.mode, "arrival_sequence", item.ArrivalSequence, "route", route, "append_ms", time.Since(started).Milliseconds())
@@ -49,7 +55,7 @@ func (f *flightMemory) inboxWritingLocked(conversation seam.OpaqueID) bool {
 	return false
 }
 
-func (s *Store) persistInboxSubmission(ctx context.Context, f *flightMemory, pending *inboxSubmissionAttempt, route string) bool {
+func (s *Store) persistInboxSubmission(f *flightMemory, pending *inboxSubmissionAttempt, route string) error {
 	pending.writing = true
 	f.mu.Unlock()
 	defer func() {
@@ -57,5 +63,5 @@ func (s *Store) persistInboxSubmission(ctx context.Context, f *flightMemory, pen
 		pending.writing = false
 		announceQuietChange()
 	}()
-	return s.writeInboxQueueLine(ctx, pending.item, submissionReplay(pending), route)
+	return s.writeInboxQueueLine(pending.item, submissionReplay(pending), route)
 }

@@ -163,7 +163,7 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 			if _, err := s.SubmitInbox(ctx, sibling); err != nil {
 				t.Fatalf("ordinary same-ID replay: %v", err)
 			}
-			assertInboxQueueFactCount(t, s, other.ConversationID, sibling.ItemID, 1)
+			assertInboxQueueLineCount(t, s, other.ConversationID, sibling.ItemID, 1)
 			assertLive(distinct, "other conversation")
 			items, err := s.ListPendingInboxForConversation(ctx, from.ConversationID, "")
 			if err != nil || len(items) != 1 || items[0].ItemID != cmd.ItemID || items[0].InterruptOperationID != original {

@@ -19,11 +19,11 @@ import (
 // context/inbox_queue.jsonl in the data root, beside the context checkpoints.
 // An input queued for a later turn (a message, a wake, a Discord message) gets
 // a "queued" line holding what it takes to put it back after a restart; a later
-// "queued" line for the same item (an edit, a move to a rollover successor)
-// replaces it and keeps its place. A "settled" line says it left the queue:
-// delivered to the model, removed, cancelled, failed, or its conversation
-// archived. Boot puts every item with no settle line back in the inbox as
-// pending, in arrival order (RestoreDurableInbox).
+// "queued" line for the same open item (an edit, a move to a rollover
+// successor, its conversation archived) replaces it and keeps its place. A
+// "settled" line says it left the queue: delivered to the model, removed,
+// cancelled, failed, stopped or its conversation deleted. Boot puts every item
+// with no settle line back in the inbox, in arrival order (RestoreDurableInbox).
 //
 // The settle line is written after the delivery, so a crash between the two
 // replays the message and it can be delivered twice. That is deliberate: a
@@ -31,9 +31,10 @@ import (
 // mechanism to guard a harmless edge case (docs/manual/chat.md).
 //
 // An append opens the file for append and writes the line. A torn last line
-// (a crash mid-write) is skipped when the file is read. The first read
-// rewrites the file with only the open items, and the file is emptied when
-// the last open item settles.
+// (a crash or a failed write mid-line) is skipped when the file is read, and
+// the next append starts on a new line so its own line stays whole. The first
+// read rewrites the file with only the open items, and the file is emptied
+// when the last open item settles.
 const inboxQueueFile = "context/inbox_queue.jsonl"
 
 type inboxQueueLog struct {
@@ -45,13 +46,19 @@ type inboxQueueLog struct {
 	// order; RestoreDurableInbox takes it once.
 	replay []inboxQueueLine
 	read   inboxQueueRead
+	// torn says the file may end inside a line; the next append writes a
+	// newline first.
+	torn bool
 }
 
-// inboxQueueRead is what the first read of the file found.
+// inboxQueueRead is what the first read of the file found. absent says there
+// was no file yet: the first start of a version with the queue log
+// (inbox_queue_legacy.go).
 type inboxQueueRead struct {
 	bytes                   int64
 	lines, skipped, settled int
 	elapsed                 time.Duration
+	absent                  bool
 	err, compactErr         error
 }
 
@@ -79,7 +86,7 @@ func (f *flightMemory) inboxQueueAt(h *homes.Homes) (*inboxQueueLog, error) {
 
 func (s *Store) inboxQueue() (*inboxQueueLog, error) { return s.flight().inboxQueueAt(s.homes) }
 
-// queued appends the item's queued line.
+// queued appends the queued line of a new item.
 func (q *inboxQueueLog) queued(line inboxQueueLine) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -91,8 +98,29 @@ func (q *inboxQueueLog) queued(line inboxQueueLine) error {
 	return nil
 }
 
+// requeued appends a new queued line for an item the log holds open (an
+// edit, a rollover move, its conversation archived) and reports whether it
+// wrote one. An item that settled meanwhile (a stop, a delivery) is not
+// reopened. When the file could not be read the open set is unknown and the
+// line is written.
+func (q *inboxQueueLog) requeued(line inboxQueueLine) (bool, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.loadLocked()
+	if !q.open[line.ItemID] && q.read.err == nil {
+		return false, nil
+	}
+	if err := q.appendLocked(line); err != nil {
+		return false, err
+	}
+	q.open[line.ItemID] = true
+	return true, nil
+}
+
 // settled appends the settle line of an item the log holds open and reports
-// whether it wrote one. The last open item settling empties the file.
+// whether it wrote one. The last open item settling empties the file; a
+// failure to empty it is logged and leaves the settle line in place, so the
+// item stays settled either way.
 func (q *inboxQueueLog) settled(item seam.OpaqueID, cause string) (bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -107,7 +135,10 @@ func (q *inboxQueueLog) settled(item seam.OpaqueID, cause string) (bool, error) 
 	// A file that could not be read is never emptied: it may hold items.
 	if len(q.open) == 0 && q.read.err == nil {
 		if err := os.Truncate(q.path, 0); err != nil {
-			return true, fmt.Errorf("empty inbox queue log %s: %w", q.path, err)
+			slog.Default().Warn("conversation.inbox.queue_empty_failed", "module", "conversation", "path", q.path, "item_id", item,
+				"cause", err.Error(), "effect", "the settled lines stay in the file until the next start rewrites it")
+		} else {
+			q.torn = false
 		}
 	}
 	return true, nil
@@ -124,10 +155,28 @@ func (q *inboxQueueLog) takeReplay() ([]inboxQueueLine, inboxQueueRead) {
 	return out, q.read
 }
 
+// create makes the file, empty, when it does not exist yet.
+func (q *inboxQueueLog) create() error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(q.path), 0o700); err != nil {
+		return fmt.Errorf("create folder for inbox queue log %s: %w", q.path, err)
+	}
+	file, err := os.OpenFile(q.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("create inbox queue log %s: %w", q.path, err)
+	}
+	return file.Close()
+}
+
 func (q *inboxQueueLog) appendLocked(line inboxQueueLine) error {
 	data, err := json.Marshal(line)
 	if err != nil {
 		return fmt.Errorf("encode inbox queue line: %w", err)
+	}
+	data = append(data, '\n')
+	if q.torn {
+		data = append([]byte{'\n'}, data...)
 	}
 	if err = os.MkdirAll(filepath.Dir(q.path), 0o700); err != nil {
 		return fmt.Errorf("create folder for inbox queue log %s: %w", q.path, err)
@@ -136,13 +185,15 @@ func (q *inboxQueueLog) appendLocked(line inboxQueueLine) error {
 	if err != nil {
 		return fmt.Errorf("open inbox queue log %s: %w", q.path, err)
 	}
-	_, err = file.Write(append(data, '\n'))
+	_, err = file.Write(data)
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
+		q.torn = true // part of the line may be in the file
 		return fmt.Errorf("append inbox queue log %s: %w", q.path, err)
 	}
+	q.torn = false
 	return nil
 }
 
@@ -158,11 +209,14 @@ func (q *inboxQueueLog) loadLocked() {
 	data, err := os.ReadFile(q.path)
 	q.read.bytes = int64(len(data))
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			q.read.err = err
+		if errors.Is(err, os.ErrNotExist) {
+			q.read.absent = true
+		} else {
+			q.read.err, q.torn = err, true
 		}
 		return
 	}
+	q.torn = len(data) > 0 && data[len(data)-1] != '\n'
 	latest := make(map[seam.OpaqueID]inboxQueueLine)
 	var order []seam.OpaqueID
 	for _, raw := range bytes.Split(data, []byte{'\n'}) {
@@ -172,7 +226,7 @@ func (q *inboxQueueLog) loadLocked() {
 		q.read.lines++
 		var line inboxQueueLine
 		if json.Unmarshal(raw, &line) != nil || line.ItemID == "" || (line.Op == inboxLineQueue && line.Item == nil) {
-			q.read.skipped++ // a torn last line from a crash mid-write
+			q.read.skipped++ // a torn line from a crash mid-write
 			continue
 		}
 		switch line.Op {
@@ -195,8 +249,10 @@ func (q *inboxQueueLog) loadLocked() {
 			q.replay = append(q.replay, latest[id])
 		}
 	}
-	if q.read.lines > len(q.replay) {
-		q.read.compactErr = q.rewriteLocked()
+	if q.read.lines > len(q.replay) || q.torn {
+		if q.read.compactErr = q.rewriteLocked(); q.read.compactErr == nil {
+			q.torn = false
+		}
 	}
 }
 
@@ -219,43 +275,4 @@ func (q *inboxQueueLog) rewriteLocked() error {
 		return err
 	}
 	return os.Rename(tmp, q.path)
-}
-
-// appendQueueLog writes the queued line of item; the caller logs a failure.
-func (s *Store) appendQueueLog(item seam.InboxItem, replay *inboxReplay) error {
-	q, err := s.inboxQueue()
-	if err != nil {
-		return err
-	}
-	return q.queued(replayQueueLine(item, replay))
-}
-
-// settleQueuedInbox writes that the items left the queue. A failed write is
-// logged: the item can be offered again after a restart.
-func settleQueuedInbox(log *slog.Logger, h *homes.Homes, items []seam.InboxItem, cause string) {
-	if len(items) == 0 {
-		return
-	}
-	q, err := processFlight.inboxQueueAt(h)
-	for _, item := range items {
-		wrote := false
-		if q != nil {
-			wrote, err = q.settled(item.ItemID, cause)
-		}
-		switch {
-		case err != nil && wrote:
-			log.Warn("conversation.inbox.queue_empty_failed", "module", "conversation", "conversation_id", item.ConversationID,
-				"item_id", item.ItemID, "cause", err.Error(), "effect", "the settled lines stay in the file until the next start rewrites it")
-		case err != nil:
-			log.Warn("conversation.inbox.queue_settle_failed", "module", "conversation", "conversation_id", item.ConversationID,
-				"item_id", item.ItemID, "settle_cause", cause, "cause", err.Error(), "effect", "the message can be offered again after a restart")
-		case wrote:
-			log.Debug("conversation.inbox.queue_settled", "module", "conversation", "conversation_id", item.ConversationID,
-				"item_id", item.ItemID, "settle_cause", cause)
-		}
-	}
-}
-
-func (s *Store) settleInboxQueued(items []seam.InboxItem, cause string) {
-	settleQueuedInbox(s.log, s.homes, items, cause)
 }

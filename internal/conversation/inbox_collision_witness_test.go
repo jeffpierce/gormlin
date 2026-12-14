@@ -34,7 +34,7 @@ func TestInboxControlCollision(t *testing.T) {
 	if _, err = s.SubmitInboxControl(ctx, changed); err == nil {
 		t.Fatal("accepted changed replay")
 	}
-	assertInboxQueueFactCount(t, s, first.Item.ConversationID, req.CommandID, 1)
+	assertInboxQueueLineCount(t, s, first.Item.ConversationID, req.CommandID, 1)
 }
 
 func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {

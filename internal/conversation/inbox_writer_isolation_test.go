@@ -9,9 +9,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// assertInboxQueueFactCount counts the inbox queue log lines (queued and
+// assertInboxQueueLineCount counts the inbox queue log lines (queued and
 // settled) of one item.
-func assertInboxQueueFactCount(t *testing.T, s *Store, _, item seam.OpaqueID, want int) {
+func assertInboxQueueLineCount(t *testing.T, s *Store, _, item seam.OpaqueID, want int) {
 	t.Helper()
 	count := 0
 	for _, line := range queueLogLines(t, s) {
@@ -76,7 +76,7 @@ func TestLiveControlAndEditWritersLeaveInboxReadable(t *testing.T) {
 	if err != nil || replay.Command.ReceiptID != first.Command.ReceiptID || replay.Item.Send.MessageID != first.Item.Send.MessageID {
 		t.Fatalf("control replay did not retain item and receipt: %+v %v", replay, err)
 	}
-	assertInboxQueueFactCount(t, s, first.Item.ConversationID, req.CommandID, 1)
+	assertInboxQueueLineCount(t, s, first.Item.ConversationID, req.CommandID, 1)
 	mutation := seam.InboxMutation{AttachmentCoordinate: first.Owner, ItemID: req.CommandID, ExpectedRevision: first.Item.Revision,
 		Content: seam.TextContent("edited control")}
 	if _, err := s.EditInbox(ctx, mutation, false); err != nil {
@@ -85,7 +85,7 @@ func TestLiveControlAndEditWritersLeaveInboxReadable(t *testing.T) {
 	if item, _ := s.ReadInboxItem(req.CommandID); item.Revision != 2 || item.Content.Blocks[0].Text != "edited control" {
 		t.Fatalf("edit was not published: %+v", item)
 	}
-	assertInboxQueueFactCount(t, s, first.Item.ConversationID, req.CommandID, 2)
+	assertInboxQueueLineCount(t, s, first.Item.ConversationID, req.CommandID, 2)
 	mutation.ExpectedRevision = 2
 	if _, err := s.EditInbox(ctx, mutation, true); err != nil {
 		t.Fatal(err)

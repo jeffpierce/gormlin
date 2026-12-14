@@ -21,9 +21,9 @@ func localGateCommand(id seam.OpaqueID) seam.InboxSubmit {
 	return seam.InboxSubmit{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: id}, ItemID: seam.NewOpaqueID(), Content: seam.TextContent("retained input"), Mode: "accumulate"}
 }
 
-// A message waiting in the queue does not stop an archive or delete: it leaves
-// with the conversation (settled in the inbox queue log), and unarchive does
-// not bring it back.
+// A message waiting in the queue does not stop an archive or delete: archive
+// holds it for review (open in the inbox queue log) and unarchive brings it
+// back; delete removes it with the conversation.
 func TestLocalArchiveAppliesWithQueuedMessage(t *testing.T) {
 	for _, action := range []string{"archive", "delete"} {
 		t.Run(action, func(t *testing.T) {
@@ -45,12 +45,12 @@ func TestLocalArchiveAppliesWithQueuedMessage(t *testing.T) {
 				return
 			}
 			localFinish(t, func() error { _, err := s.ArchiveConversation(ctx, cmd); return err })
-			if _, found := s.ReadInboxItem(item.ItemID); found || queueLogOpen(t, s, item.ItemID) {
-				t.Fatal("archived conversation kept its queued message")
+			if held, found := s.ReadInboxItem(item.ItemID); !found || held.State != seam.InboxStateFailed || held.Cause != inboxCauseArchived || !queueLogOpen(t, s, item.ItemID) {
+				t.Fatalf("archive did not hold the queued message for review: %+v found=%v", held, found)
 			}
 			localFinish(t, func() error { _, err := s.UnarchiveConversation(ctx, cmd); return err })
-			if _, found := s.ReadInboxItem(item.ItemID); found {
-				t.Fatal("unarchive brought a settled message back")
+			if back, found := s.ReadInboxItem(item.ItemID); !found || back.State != seam.InboxStateFailed {
+				t.Fatal("unarchive did not bring the queued message back for review")
 			}
 		})
 	}

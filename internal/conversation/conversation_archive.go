@@ -91,8 +91,8 @@ func (s *Store) refuseArchive(action string, cmd seam.ConversationArchiveCommand
 // ArchiveConversation moves the transcript into transcripts/archive/ and drops
 // the conversation from every in-process index at once. While a reply, a
 // message delivery, a rollover or the conversation's own creation is writing
-// into it, the archive waits for that and then applies. Messages queued in it
-// travel with its transcript. Work the conversation started that is still out
+// into it, the archive waits for that and then applies. Messages waiting in its
+// queue stay in the inbox queue log, held for review. Work the conversation started that is still out
 // (jobs, Jobs runs, child results) keeps its results for it: they are held
 // while it is archived and delivered when it comes back. An agent whose Main
 // it is gets a new Main.
@@ -118,9 +118,10 @@ func (s *Store) archiveQuiet(ctx context.Context, cmd seam.ConversationArchiveCo
 	return s.archiveQuietSized(ctx, cmd, lineage, &sizes)
 }
 
-// UnarchiveConversation moves the transcript back; the catalog lists it again
-// and work held for it resumes. Messages it had queued were settled when it
-// was archived. One that is already active is answered as unarchived.
+// UnarchiveConversation moves the transcript back; the catalog lists it again,
+// work held for it resumes, and the messages it had queued are in its queue
+// for review (archive held them; conversation_archive_memory.go). One that is
+// already active is answered as unarchived.
 func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
 	// The catalog push goes out after hub.action is released (deferred calls run last-in first).
 	ctx, flushNotifications := stateNotificationScope(ctx)
@@ -144,6 +145,12 @@ func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.Conversation
 		}
 		s.logArchive("unarchive applied", cmd, rep, "decision", "already_active", "cause", "transcript_in_active_folder", "stale_archive_copy_removed", removed)
 		return rep, nil
+	}
+	// Its held messages come back for review, not for delivery: put the queue
+	// log back while it is still archived (once per process).
+	if err := s.RestoreDurableInbox(ctx); err != nil {
+		s.log.Warn("conversation.inbox.unarchive_restore_failed", "module", "conversation", "conversation_id", cmd.ConversationID,
+			"cause", err.Error(), "effect", "its held messages come back when the inbox is next put back")
 	}
 	// Match archive/delete placement ordering: the action lock is acquired
 	// first, then the exact conversation's lifecycle lease. Release the lease

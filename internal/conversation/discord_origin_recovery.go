@@ -18,7 +18,10 @@ func (s *Store) enqueueDurableDiscordOrigin(ctx context.Context, endpoint seam.S
 	if err != nil {
 		return nil, err
 	}
-	operation := ""
+	// A crash between a delivery and its settle line replays the item, so one
+	// item can have admitted two turns (docs/manual/chat.md). The newest one
+	// answers it.
+	operation, matched := "", 0
 	for id, admission := range admissions {
 		var accepted seam.Accepted
 		if err := json.Unmarshal(admission.Accepted, &accepted); err != nil {
@@ -29,11 +32,15 @@ func (s *Store) enqueueDurableDiscordOrigin(ctx context.Context, endpoint seam.S
 			match = match || item.ItemID == source.item
 		}
 		if match {
-			if operation != "" && operation != id {
-				return nil, fmt.Errorf("Discord origin has multiple admitted operations")
+			matched++
+			if operation == "" || newerAdmission(admission, admissions[operation]) {
+				operation = id
 			}
-			operation = id
 		}
+	}
+	if matched > 1 {
+		s.log.Info("conversation.discord.origin_replayed", "module", "conversation", "item_id", source.item, "admissions", matched,
+			"operation_id", operation, "cause", "item_delivered_again_after_restart", "effect", "the newest turn answers the Discord message")
 	}
 	if operation == "" {
 		s.noteDiscordOriginUnobserved(source)
@@ -100,6 +107,18 @@ func (s *Store) enqueueDurableDiscordOrigin(ctx context.Context, endpoint seam.S
 	}
 	s.log.Info("conversation.discord.origin_output_restored", "module", "conversation", "item_id", source.item, "operation_id", operation, "delivery_id", d.DeliveryID, "effect", "original terminal reply queued from durable admission and result")
 	return []seam.DiscordDelivery{d}, nil
+}
+
+// newerAdmission orders two admissions of one conversation: the later time,
+// then the later generation and entry.
+func newerAdmission(a, b AdmissionLine) bool {
+	if !a.At.Equal(b.At) {
+		return a.At.After(b.At)
+	}
+	if a.Generation != b.Generation {
+		return a.Generation > b.Generation
+	}
+	return a.EntryID > b.EntryID
 }
 
 // Missing/unknown terminal metadata is not permission to send a completed reply.

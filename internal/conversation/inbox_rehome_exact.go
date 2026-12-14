@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -60,9 +59,9 @@ func (f *flightMemory) checkInboxRehome(conversation seam.OpaqueID) error {
 
 // rehomeInboxExact writes the item's queued line again with the successor as
 // its conversation; the latest queued line of an item is the one a restart
-// puts back. Caller holds flight.mu on entry and return; it is released for
-// the write.
-func (s *Store) rehomeInboxExact(_ context.Context, f *flightMemory, r *inboxRecord, from, to seam.OpaqueID) error {
+// puts back. An item that settled meanwhile is not reopened. Caller holds
+// flight.mu on entry and return; it is released for the write.
+func (s *Store) rehomeInboxExact(f *flightMemory, r *inboxRecord, from, to seam.OpaqueID) error {
 	a := r.rehome
 	if a == nil || a.from != from || a.to != to {
 		return inboxRehomePending()
@@ -74,7 +73,7 @@ func (s *Store) rehomeInboxExact(_ context.Context, f *flightMemory, r *inboxRec
 		return err
 	}
 	item, replay := a.item, r.replay
-	if err := inboxRehomeIO(f, a, func() error { return s.appendQueueLog(item, replay) }); err != nil {
+	if err := inboxRehomeIO(f, a, func() error { return s.requeueQueueLog(replayQueueLine(item, replay)) }); err != nil {
 		return err
 	}
 	a.phase = "done"

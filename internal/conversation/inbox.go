@@ -168,8 +168,8 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 		f.inboxSubmissions = make(map[seam.OpaqueID]*inboxSubmissionAttempt)
 	}
 	if cmd.Mode == "interrupt" {
-		// Send now: the running turn is cancelled (cmd.OnQueued) before the queue
-		// line is written, and the write does not hold flight.mu.
+		// Send now: the queue line is written without holding flight.mu, then
+		// the running turn is cancelled (cmd.OnQueued).
 		if reserved == nil {
 			f.inboxSubmissions[cmd.ItemID] = pending
 			defer delete(f.inboxSubmissions, cmd.ItemID)
