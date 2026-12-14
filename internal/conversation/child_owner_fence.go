@@ -95,7 +95,8 @@ func (s *Store) validateRetainedParentChild(id seam.OpaqueID, parent seam.Conver
 
 // beginChildCaptureOperation covers capture, permanent-refusal settlement,
 // and their callbacks. A capture of the same origin that is writing its result
-// holds childCloseoutMu until the write returns, so taking the lock waits for it.
+// holds childCloseoutMu until the write returns, so taking the lock waits for
+// it, or until ctx ends: then the operation is finished and ctx.Err() returned.
 func (s *Store) beginChildCaptureOperation(ctx context.Context, producer *WorkProducer, command seam.ChildResultCaptureCommand) (func(), error) {
 	if s.homes == nil || s.homes.Jobs == nil {
 		return nil, fmt.Errorf("child assignment storage is unavailable")
@@ -104,8 +105,11 @@ func (s *Store) beginChildCaptureOperation(ctx context.Context, producer *WorkPr
 	if err != nil {
 		return nil, err
 	}
+	if err = s.lockChildCloseout(ctx, "capture_check", "child_origin_id", safeLogID(command.ChildWorkOriginID), "command_id", safeLogID(command.CommandID)); err != nil {
+		finish()
+		return nil, err
+	}
 	projectionChanged := false
-	childCloseoutMu.Lock()
 	err = s.validateRetainedChildCapture(producer, command, &projectionChanged)
 	childCloseoutMu.Unlock()
 	if projectionChanged {

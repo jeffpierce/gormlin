@@ -42,7 +42,9 @@ func (s *Store) PreparePendingContextRollovers(ctx context.Context) error {
 // prepareContextRollover requires hub.action, but does not hold hub.mu while
 // the child job is written. The retained start is the retry authority.
 func (s *Store) prepareContextRollover(ctx context.Context, id seam.OpaqueID) error {
-	childCloseoutMu.Lock()
+	if err := s.lockChildCloseout(ctx, "rollover_prepare", "command_id", safeLogID(id)); err != nil {
+		return err
+	}
 	defer childCloseoutMu.Unlock()
 	hub.mu.Lock()
 	record := hub.rollovers[id]

@@ -10,7 +10,9 @@ import (
 // already has a result with that saved result. The retry is not compared
 // with it: the saved result is the answer.
 func (s *Store) replayCapturedChildResult(ctx context.Context, st *childState, command seam.ChildResultCaptureCommand) (seam.ChildResultObservation, bool, error) {
-	childCloseoutMu.Lock()
+	if err := s.lockChildCloseout(ctx, "capture_replay", "child_origin_id", safeLogID(command.ChildWorkOriginID), "command_id", safeLogID(command.CommandID)); err != nil {
+		return seam.ChildResultObservation{}, false, err
+	}
 	defer childCloseoutMu.Unlock()
 	saved, found := st.resultForSource(command.ChildWorkOriginID, command.Source)
 	if !found {

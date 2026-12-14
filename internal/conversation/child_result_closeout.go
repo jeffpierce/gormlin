@@ -5,14 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// Orders rollover intent publication and result capture through their durable
-// child-job writes. No producer or owner callback is invoked under this lock.
-var childCloseoutMu sync.Mutex
 
 // A completed result whose source operation started a context rollover is a
 // handoff closeout, not the work origin's result. Rollover intents that have

@@ -139,8 +139,11 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 		}
 	}()
 	// Captures write their job file under childCloseoutMu, so a capture of the
-	// same origin that is still writing finishes before this one goes on.
-	childCloseoutMu.Lock()
+	// same origin that is still writing finishes before this one goes on, unless
+	// this capture's context ends first.
+	if err = s.lockChildCloseout(ctx, "capture_write", "child_origin_id", safeLogID(command.ChildWorkOriginID), "command_id", safeLogID(command.CommandID)); err != nil {
+		return empty, err
+	}
 	locked = true
 	obs.CloseoutRolloverCommandID, err = closeoutRolloverFor(ctx, obs)
 	if err != nil {
