@@ -12,7 +12,7 @@ import (
 )
 
 // An unchanged recovery failure retried every ~10 s forever, three WARNs a try
-// (2026-11-03 witness). It is WARN once, DEBUG while it repeats, WARN once at
+// (2026-11-03 witness). Each try is one INFO line with its cause, WARN once at
 // the bound, then parked; a changed route row releases the park.
 func TestRecoveryFailureStreakIsBoundedAndQuiet(t *testing.T) {
 	var out bytes.Buffer

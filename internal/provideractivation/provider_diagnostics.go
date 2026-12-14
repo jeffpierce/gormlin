@@ -16,8 +16,8 @@ import (
 
 // logProviderFailure writes one failed command. Inside a try its owner makes
 // again (route recovery, an automatic activation: diag.Retrying) it is INFO
-// with will_retry and names the last unit that failed under the try; the
-// owner writes the WARN when it gives up. A route whose settings are invalid
+// with will_retry, written at every level (diag.LogRetried), and names the
+// last failure under the try; the owner writes the WARN when it gives up. A route whose settings are invalid
 // is not retried, so that failure stays a WARN.
 func (a *Authority) logProviderFailure(ctx context.Context, phase string, command ProviderCommand, attempt seam.OpaqueID, err error) {
 	cmd := command.Config
@@ -52,8 +52,8 @@ func (a *Authority) logProviderFailure(ctx context.Context, phase string, comman
 		// Not a failure to act on: applyProviders re-applies the delta next.
 		level = slog.LevelInfo
 	case diag.Retrying(ctx) && cause != "route_settings_invalid":
-		level = slog.LevelInfo
-		args = append(args, diag.KeyWillRetry, true, diag.Failure("failure", diag.RetryScopeFrom(ctx), nil))
+		diag.LogRetried(a.log, "provider command failed", append(args, diag.Failure("failure", diag.RetryScopeFrom(ctx), nil))...)
+		return
 	}
 	a.log.Log(context.Background(), level, "provider command failed", args...)
 }

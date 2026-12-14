@@ -82,8 +82,18 @@ func (m *Manager) setupSnapshot(ctx context.Context, operationID string, revisio
 	} else if operationID != "" {
 		snapshot.OperationError = "operation_not_found"
 	}
+	// The page reads this on every change of a running setup, once a second
+	// while setup waits for the server. While a setup runs against this same
+	// endpoint the read is one more try of that setup (probeTags): setup reads
+	// the server again or gives up and names its own failure. Any other read,
+	// such as one of a different endpoint than the setup's, is the page's one
+	// read and logs its failure as before.
+	read := m.tagsAt
+	if op != nil && op.view.Status == seam.LocalModelRunning && op.endpoint == endpoint {
+		read = m.probeTags
+	}
 	m.mu.Unlock()
-	models, err := m.tagsAt(ctx, endpoint)
+	models, err := read(ctx, endpoint)
 	if err != nil {
 		state.DaemonState, state.EmbeddingState = "unreachable", "unavailable"
 		if state.Cause == "" || state.Cause == "observation_pending" {

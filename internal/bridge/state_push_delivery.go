@@ -152,23 +152,23 @@ func (p *statePublisher) deliver(key stateKey, value pendingState) bool {
 	p.pending[key] = latest
 	p.mu.Unlock()
 	fields = append(fields, "cause", cause, "failed_attempts", latest.failures,
-		"decision", "retained_for_retry", diag.KeyWillRetry, true)
+		"decision", "retained_for_retry")
 	// The change is retained and posted again on backoff until the page takes
-	// it (state.push.recovered) or closes, so a failed post is no ERROR: the
-	// first and any with a new cause are INFO, the same cause again is DEBUG,
-	// and a page that keeps refusing it is one WARN once the backoff is at its
-	// maximum. At window start the usual cause is the shell renderer not
-	// active yet.
+	// it (state.push.recovered) or closes, so a failed post is no ERROR: each
+	// is one INFO line with its cause and will_retry=true, written at every
+	// level, and a page that keeps refusing it is one WARN once the backoff is
+	// at its maximum. At window start the usual cause is the shell renderer not
+	// active yet (cef: shell renderer not ready; the CEF dispatch line for that
+	// refusal is INFO, dispatch_settled_log.go).
 	switch {
 	case latest.failures == statePushWarnAfter:
-		p.log.Warn("state.push.failed", append(fields, "first_cause", latest.firstCause,
-			"effect", "the page has not taken this change; it is posted again every 5 s until it does or closes")...)
+		p.log.Warn("state.push.failed", append(fields, diag.KeyWillRetry, true, "first_cause", latest.firstCause,
+			"retry_ms", stateRetryMaximum.Milliseconds(),
+			"effect", "the page has not taken this change; it is posted again every "+stateRetryMaximum.String()+" until it does or closes")...)
 	case value.failures == 0:
-		p.log.Info("state.push.failed", fields...)
-	case cause != value.lastCause:
-		p.log.Info("state.push.retry_failed", append(fields, "previous_cause", value.lastCause)...)
+		diag.LogRetried(p.log, "state.push.failed", fields...)
 	default:
-		p.log.Debug("state.push.retry_failed", fields...)
+		diag.LogRetried(p.log, "state.push.retry_failed", append(fields, "previous_cause", value.lastCause)...)
 	}
 	return true
 }

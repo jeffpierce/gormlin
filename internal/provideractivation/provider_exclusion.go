@@ -153,15 +153,16 @@ func (a *Authority) excludeProviderRoute(p *providerPreparation, route providerc
 		"errno", diagnosticErrno(err), "error_type", fmt.Sprintf("%T", err), "target", target, "repeat", repeat, "effect", "route unavailable until its cause is fixed"}
 	switch {
 	case repeat:
-		level = slog.LevelDebug
+		a.log.Log(context.Background(), slog.LevelDebug, message, args...)
 	case p.retry != nil && row.Cause != "route_settings_invalid":
 		// Prepared inside a try (route recovery, an automatic activation): route
 		// recovery tries this route again, all but one whose settings are
-		// invalid, and writes the WARN when it reaches its retry bound.
-		level = slog.LevelInfo
-		args = append(args, diag.KeyWillRetry, true, diag.Failure("failure", p.retry, nil))
+		// invalid, and writes the WARN when it reaches its retry bound. This
+		// line is INFO with its failure, written at every level.
+		diag.LogRetried(a.log, message, append(args, diag.Failure("failure", p.retry, nil))...)
+	default:
+		a.log.Log(context.Background(), level, message, args...)
 	}
-	a.log.Log(context.Background(), level, message, args...)
 	if target {
 		return routeFailure(row, err)
 	}

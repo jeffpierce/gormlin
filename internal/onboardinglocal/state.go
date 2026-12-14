@@ -103,12 +103,14 @@ func (m *Manager) cancelled(op *operation) {
 	_ = m.persistSetup(op)
 }
 
+// interruptedOrFailed ends op cancelled when it was stopped, else failed with
+// err's cause; a failed read of the server (probeTags) is named on the WARN.
 func (m *Manager) interruptedOrFailed(op *operation, err error) {
 	if op.ctx.Err() != nil {
 		m.interrupted(op)
 		return
 	}
-	m.fail(op, cause(err))
+	m.fail(op, cause(err), probeFailed(err)...)
 }
 
 func (m *Manager) interrupted(op *operation) { m.cancelled(op) }

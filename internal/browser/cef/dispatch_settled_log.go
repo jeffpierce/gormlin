@@ -19,6 +19,11 @@ const slowDispatchSettle = time.Second
 // settles one, so a completed, fast dispatch is Debug. A dispatch that failed
 // is a Warn naming the error (a cancelled or timed-out one is the caller
 // leaving, so Info), and a slow one is an Info with cause slow_elapsed_ms.
+// A shell page post the renderer refused because it is not active yet
+// (ErrShellNotReady) is an Info with cause shell_not_ready: the refusal goes
+// back to the post's caller, which holds the message and posts it again (a
+// retained state push, a deferred startup state; each logs its own retry and
+// its one WARN) or reports the failure on its own line (a reply).
 func (h *Host) logSettled(r *doRequest, err error, started bool) {
 	elapsed := time.Since(r.queuedAt)
 	outcome := "completed"
@@ -36,6 +41,10 @@ func (h *Host) logSettled(r *doRequest, err error, started bool) {
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			h.log.Info("cef.dispatch.settled", append(attrs, "cause", "caller_gave_up")...)
+			return
+		}
+		if errors.Is(err, ErrShellNotReady) {
+			h.log.Info("cef.dispatch.settled", append(attrs, "cause", "shell_not_ready", "decision", "returned_to_caller")...)
 			return
 		}
 		h.log.Warn("Browser action failed; retry it. If it keeps failing, restart the browser.",

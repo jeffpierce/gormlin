@@ -79,8 +79,10 @@ func TestEachGetAttemptWritesOneEventOnOneTrace(t *testing.T) {
 	if first.TraceID == "" || first.TraceID != last.TraceID || first.UnitID == last.UnitID {
 		t.Fatalf("attempts not on one trace: %q %q", first.TraceID, last.TraceID)
 	}
-	if first.MustRecord {
-		t.Fatal("a retried attempt must follow the floor, not reach Recent problems")
+	// A retried attempt is INFO written at every level with its cause and
+	// will_retry=true, never a Recent problems row.
+	if retry, _ := field(first, "will_retry"); !first.MustRecord || first.Level != slog.LevelInfo || retry != "true" {
+		t.Fatalf("retried attempt: must=%v level=%s will_retry=%q", first.MustRecord, first.Level, retry)
 	}
 	// Answered after a retried failure: the retried cause is written at every
 	// level (durable INFO), still never a Recent problems row.

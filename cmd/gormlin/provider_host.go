@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -48,8 +49,10 @@ func startHostProviders(ctx context.Context, authority *config.Authority, db *ho
 }
 
 // providerStartupFailureAttributes names a provider startup failure for a retry
-// line on both boot paths. A typed error gives its typed cause fields only; an
-// untyped one gives its type and text.
+// line on both boot paths. A typed error gives its typed cause fields and its
+// whole text (error: diag.ErrorText), which includes what it wraps, such as
+// the settings read under startup_read_failed; an untyped one gives its type
+// and text.
 func providerStartupFailureAttributes(err error) []any {
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
@@ -58,9 +61,9 @@ func providerStartupFailureAttributes(err error) []any {
 		if typed.Phase != "" {
 			attributes = append(attributes, "cause_stage", typed.Phase)
 		}
-		return attributes
+		return append(attributes, "error", diag.ErrorText(err))
 	}
-	return []any{"cause_type", fmt.Sprintf("%T", err), "cause", err.Error()}
+	return []any{"cause_type", fmt.Sprintf("%T", err), "cause", diag.ErrorText(err)}
 }
 
 // This is an optional legacy/default discovery hint. Each normalized route

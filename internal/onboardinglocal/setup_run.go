@@ -62,12 +62,14 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 				return
 			}
 		}
+		// Every read of the server below is one try of this setup (probeTags);
+		// a give-up right after a failed one names its failure (probeFailed).
 		if !authorized {
 			if setupAction(state) != op.consent.Action {
 				if state.Cause == "owned_endpoint_unsupported" || state.Cause == "macos_custom_endpoint_manual" {
-					m.fail(op, state.Cause)
+					m.fail(op, state.Cause, probeFailed(observeErr)...)
 				} else {
-					m.fail(op, "setup_changed")
+					m.fail(op, "setup_changed", probeFailed(observeErr)...)
 				}
 				return
 			}
@@ -75,11 +77,11 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 		}
 		if scope == "local" && !installed && state.InstallState == "missing" && state.DaemonState != "reachable" {
 			if op.consent.Action != "install" {
-				m.fail(op, "setup_changed")
+				m.fail(op, "setup_changed", probeFailed(observeErr)...)
 				return
 			}
 			if !state.InstallAvailable {
-				m.fail(op, state.Cause)
+				m.fail(op, state.Cause, probeFailed(observeErr)...)
 				return
 			}
 			currentRevision, currentEndpoint, currentModel, configErr := m.embeddingConfig(op.ctx)
@@ -93,13 +95,13 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 			}
 			m.updateTarget(op, currentRevision, currentEndpoint, currentModel)
 			// Recheck immediately before the installation side effect.
-			fresh, _, _ := m.inspectTarget(op.ctx, currentEndpoint, currentModel)
+			fresh, _, freshErr := m.inspectTarget(op.ctx, currentEndpoint, currentModel)
 			if op.ctx.Err() != nil {
 				m.interrupted(op)
 				return
 			}
 			if setupAction(fresh) != "install" {
-				m.fail(op, "setup_changed")
+				m.fail(op, "setup_changed", probeFailed(freshErr)...)
 				return
 			}
 			if !m.setupStillApproved(op) {
@@ -123,7 +125,7 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 		}
 		if scope == "local" && !startedApp && state.InstallState == "installed" && state.DaemonState != "reachable" && state.AppPath != "" {
 			if op.consent.Action != "start" && !(op.consent.Action == "install" && installed) {
-				m.fail(op, "setup_changed")
+				m.fail(op, "setup_changed", probeFailed(observeErr)...)
 				return
 			}
 			if !m.setupStillApproved(op) {
@@ -139,8 +141,8 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 				return
 			}
 			if err := startErr; err != nil {
-				if _, probeErr := m.tagsAt(op.ctx, endpoint); probeErr != nil {
-					m.fail(op, typedCause(err, "install_launch_failed"))
+				if _, probeErr := m.probeTags(op.ctx, endpoint); probeErr != nil {
+					m.fail(op, typedCause(err, "install_launch_failed"), probeFailed(probeErr)...)
 					return
 				}
 			}
@@ -148,7 +150,7 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 		}
 		if state.DaemonState != "reachable" {
 			if op.consent.Action == "pull" {
-				m.fail(op, "setup_changed")
+				m.fail(op, "setup_changed", probeFailed(observeErr)...)
 				return
 			}
 			m.setStage(op, "reconnect", revision, endpoint, model)
@@ -180,7 +182,7 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 			return
 		}
 		if freshErr != nil || fresh.DaemonState != "reachable" {
-			m.fail(op, "setup_changed")
+			m.fail(op, "setup_changed", probeFailed(freshErr)...)
 			return
 		}
 		if fresh.EmbeddingState == "present" {
@@ -257,7 +259,7 @@ func (m *Manager) inspectTarget(ctx context.Context, endpoint, model string) (*s
 		obs.state, obs.available = "not_applicable", false
 	}
 	state := m.setupMetadata(endpoint, model, 0, obs, "")
-	models, err := m.tagsAt(ctx, endpoint)
+	models, err := m.probeTags(ctx, endpoint)
 	if err != nil {
 		state.DaemonState, state.EmbeddingState, state.Cause = "unreachable", "unavailable", "endpoint_unavailable"
 		markOwnedEndpointUnavailable(state, endpoint)

@@ -45,8 +45,8 @@ type UnitEvent struct {
 	Durable bool
 	// MustRecord: written whatever the log floor (failure, timeout, partial or
 	// unknown outcome, unknown effect, panic, or an operator-actionable or
-	// durable end), except a failure inside a try its owner makes again
-	// (unit_retry.go). Otherwise the event follows the floor.
+	// durable end); a failure inside a try its owner makes again is INFO and
+	// written whatever the floor (unit_retry.go). Else it follows the floor.
 	MustRecord bool
 	Level      slog.Level
 	Dropped    int
@@ -205,7 +205,7 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 		ev.Fields = append(ev.Fields, slog.Bool(KeyWillRetry, true))
 	}
 	if kept {
-		scope.keep(ev) // after the cause is resolved and bounded
+		scope.keep(ev.Kind, ev.Cause) // after the cause is resolved and bounded
 	}
 	if !ev.Panicked {
 		ev.CauseEventID = causeEventFor(ev.Level, causeRef)

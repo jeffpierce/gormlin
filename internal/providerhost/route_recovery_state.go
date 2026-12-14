@@ -14,12 +14,13 @@ import (
 // of every 10 s, so a dependency that appears later is still found. A changed
 // row (a config edit, a new cause), a success, or a request that leases the
 // route (foreground recovery) ends the park. Each attempt is a try
-// (diag.WithRetry): what fails under it is INFO, not ERROR. The first failure
-// is an INFO receipt and repeats are DEBUG, and so are a repeat's own provider
-// command failure logs (ProviderCommand.QuietRepeat). Each line names its
-// attempt's failure (failure: its error and the last unit that failed under
-// it, such as a connection refused at the route's origin). Reaching the bound
-// is the one WARN and names the streak's first failure (first_failure); so
+// (diag.WithRetry): what fails under it is INFO, not ERROR. Each failed
+// attempt is one INFO receipt written at every level (diag.LogRetried; a
+// repeat says repeat=true) naming its failure (failure: its error and the last
+// failure under it, such as a connection refused at the route's origin or a
+// reply that said cloud is disabled); a repeat's own provider command failure
+// logs are DEBUG (ProviderCommand.QuietRepeat). Reaching the bound is the one
+// WARN and names the streak's first failure (first_failure) and this one; so
 // does the recovered receipt after failures, written at every level. A failure
 // that is not retried (route settings invalid) is a WARN. A route that waits
 // for its saved executable makes no attempt until the file exists, so it never
@@ -124,7 +125,7 @@ func (r *routeRecovery) logRecoveryFailure(id string, row providerruntime.RouteU
 			"executable_path", note.waiting, "recheck_ms", recoveryDependencyRecheck.Milliseconds(),
 			"effect", "the route stays unavailable until this executable exists; recovery looks for it every 10 s and when the route is used or changed")...)
 	case note.repeat:
-		r.log.Debug("provider route recovery failed", append(args, "repeat", true)...)
+		diag.LogRetried(r.log, "provider route recovery failed", append(args, "receipt", true, "repeat", true)...)
 	case cause == "route_settings_invalid":
 		// Not tried again until the route changes (recordRecoveryFailure): the
 		// one line for this failure.
@@ -133,7 +134,7 @@ func (r *routeRecovery) logRecoveryFailure(id string, row providerruntime.RouteU
 	default:
 		// A first failed attempt is recovery in progress, not yet a defect: the
 		// retry bound below is what raises the warning.
-		r.log.Info("provider route recovery failed", append(args, "receipt", true)...)
+		diag.LogRetried(r.log, "provider route recovery failed", append(args, "receipt", true)...)
 	}
 	if note.bound {
 		r.log.Warn("provider route recovery retry bound reached", append(args, note.first, "effect", "the route stays unavailable and is retried only on route change, route use, or the parked retry", "retry_bound", recoveryRetryBound,

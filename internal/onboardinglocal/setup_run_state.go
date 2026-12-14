@@ -1,6 +1,8 @@
 package onboardinglocal
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -9,19 +11,65 @@ import (
 )
 
 // daemonWaitWarnAfter is the failed poll of a daemon that does not answer
-// (one a second) that writes the one WARN while the wait goes on.
+// that writes the one WARN while the wait goes on. A poll starts a second
+// after the last one began, or as soon as it ended when its read took longer
+// (a read may take up to 5 s, tagsAt), so 30 failed polls take 30 s or more.
 const daemonWaitWarnAfter = 30
 
-// waitForDaemon polls the daemon every second until it answers, the managed
-// process ends or the operation stops. Each poll is a try (diag.WithRetry):
-// a refused connection while the daemon starts is INFO, not ERROR. A failed
-// poll that is polled again is one INFO line with will_retry and its failure:
-// its own error (such as a reply that does not decode after HTTP 200) and the
-// last unit that failed under it. The first poll's failure and the last one's
-// are named on the WARN that ends the wait when the managed process has ended
-// (daemon_start_failed, the only line for that poll), on the one WARN after
-// daemonWaitWarnAfter failed polls, and on the INFO written at every level
-// when the daemon answers after failed polls.
+// probeTags reads the server's model list as one try of the running setup
+// (diag.WithRetry): setup reads it again (the next poll or inspection) or
+// gives up, and a give-up names this read's failure (probeFailed). So a
+// refused connection while the server starts is no ERROR of its own; its unit
+// ends INFO with its cause, written at every level.
+func (m *Manager) probeTags(ctx context.Context, endpoint string) ([]seam.LocalModel, error) {
+	tryCtx, try := diag.WithRetry(ctx)
+	models, err := m.tagsAt(tryCtx, endpoint)
+	try.Done()
+	if err != nil {
+		return nil, &probeError{err: err, failure: diag.Failure("failure", try, err)}
+	}
+	return models, nil
+}
+
+// probeError is a failed probeTags read: the read's error, and its failure
+// for the line that gives up on it (its error and the last unit that failed
+// under it, such as a refused connection at the endpoint).
+type probeError struct {
+	err     error
+	failure slog.Attr
+}
+
+func (e *probeError) Error() string { return e.err.Error() }
+func (e *probeError) Unwrap() error { return e.err }
+
+// probeFailure is a failed probeTags read's failure, or the empty attribute.
+func probeFailure(err error) slog.Attr {
+	var probe *probeError
+	if errors.As(err, &probe) {
+		return probe.failure
+	}
+	return slog.Attr{}
+}
+
+// probeFailed is what a give-up after a failed probeTags read adds to its
+// WARN (fail): that read's failure. Nothing for any other error or none.
+func probeFailed(err error) []any {
+	if failure := probeFailure(err); failure.Key != "" {
+		return []any{failure}
+	}
+	return nil
+}
+
+// waitForDaemon polls the daemon until it answers, the managed process ends
+// or the operation stops. Each poll is a try (probeTags): a refused
+// connection while the daemon starts is INFO, not ERROR. A failed poll that
+// is polled again is one INFO line with will_retry and its failure, written at
+// every level: its own error (such as a reply that does not decode after HTTP
+// 200) and the last unit that failed under it. The first poll's failure and
+// the last one's are named on the WARN that ends the wait when the managed
+// process has ended (daemon_start_failed, the only line for that poll), on the
+// one WARN after daemonWaitWarnAfter failed polls, and on the INFO written at
+// every level when the daemon answers after failed polls.
 func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -46,9 +94,7 @@ func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 			return false
 		}
 		m.updateTarget(op, revision, endpoint, model)
-		tryCtx, try := diag.WithRetry(op.ctx)
-		_, err = m.tagsAt(tryCtx, endpoint)
-		try.Done()
+		_, err = m.probeTags(op.ctx, endpoint)
 		if err == nil {
 			if failed > 0 {
 				diag.LogDurable(m.log, "onboarding local daemon answered", "operation_id", op.id, "receipt", true,
@@ -57,7 +103,7 @@ func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 			return true
 		}
 		failed++
-		failure := diag.Failure("failure", try, err)
+		failure := probeFailure(err)
 		last = failure
 		last.Key = "last_failure"
 		if failed == 1 {
@@ -75,10 +121,9 @@ func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 		}
 		if failed == daemonWaitWarnAfter {
 			m.log.Warn("onboarding local daemon not answering", "operation_id", op.id, "failed_polls", failed,
-				first, last, diag.KeyWillRetry, true, "effect", "setup waits for the Ollama server; it is polled every second until it answers or setup stops")
+				first, last, diag.KeyWillRetry, true, "effect", "setup waits for the Ollama server; it is polled again about a second after each failed read until it answers or setup stops")
 		} else {
-			m.log.Info("onboarding local daemon poll failed", "operation_id", op.id, "failed_polls", failed,
-				failure, diag.KeyWillRetry, true)
+			diag.LogRetried(m.log, "onboarding local daemon poll failed", "operation_id", op.id, "failed_polls", failed, failure)
 		}
 		select {
 		case <-op.ctx.Done():

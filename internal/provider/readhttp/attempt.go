@@ -177,7 +177,10 @@ func (r *read) backoff(unit *diag.Unit, n int, delay time.Duration) bool {
 
 // backoffWait waits before the next attempt. It reports false when the budget
 // ended first; the caller then returns the budget's error, which the unit
-// records as cancelled or timed out.
+// records as cancelled or timed out. An attempt the next one supersedes is a
+// failure this read tries again: INFO with will_retry=true and its cause,
+// written at every level (MarkDurable), so no retried attempt's cause is
+// left out of the retained log.
 func (r *read) backoffWait(unit *diag.Unit, delay time.Duration) bool {
 	unit.Set("backoff_ms", delay.Milliseconds())
 	stop := unit.Stage("backoff")
@@ -185,6 +188,8 @@ func (r *read) backoffWait(unit *diag.Unit, delay time.Duration) bool {
 	stop()
 	if ok {
 		unit.SetOutcome(seam.UnitOutcomeSuperseded)
+		unit.Set(diag.KeyWillRetry, true)
+		unit.MarkDurable()
 	}
 	return ok
 }

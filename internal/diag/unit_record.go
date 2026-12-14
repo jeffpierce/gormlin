@@ -161,8 +161,8 @@ func (u *Unit) SetCause(c seam.Cause) {
 // cancellation known to have done nothing. An effect set to an unnamed state
 // is unknown too. Failed, timeout, partial and unknown outcomes and panics
 // are ERROR at every floor and need no mark, except a failure or timeout
-// inside a try its owner makes again, which follows the floor at INFO
-// (unit_retry.go); this mark keeps it ERROR.
+// inside a try its owner makes again (unit_retry.go): INFO, or WARN with an
+// unknown effect, still written at every floor; a panic or this mark keeps it ERROR.
 func (u *Unit) MarkOperatorActionable() {
 	if u == nil {
 		return

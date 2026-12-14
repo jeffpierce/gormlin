@@ -155,13 +155,10 @@ func (w *windowStartup) watchLateEnvironment() {
 					warned = true
 					w.startupStillFailing("late login environment preparation still failing", attempt, "late_login_environment", err, first)
 				}
-				// It is tried again: the first failure is INFO, the repeats DEBUG.
-				level := slog.LevelDebug
-				if attempt == 1 {
-					level = slog.LevelInfo
-				}
-				w.log.Log(w.ctx, level, "late login environment preparation retry", append([]any{"effect", "provider_login_environment_not_ready_retrying",
-					"module", "providerhost", "attempt", attempt, "retry_ms", delay.Milliseconds(), diag.KeyWillRetry, true}, providerStartupFailureAttributes(err)...)...)
+				// It is tried again: each failure is one INFO line with its cause,
+				// written at every level.
+				diag.LogRetried(w.log, "late login environment preparation retry", append([]any{"effect", "provider_login_environment_not_ready_retrying",
+					"module", "providerhost", "attempt", attempt, "retry_ms", delay.Milliseconds()}, providerStartupFailureAttributes(err)...)...)
 				if !waitStartupRetry(w.ctx, delay) {
 					return
 				}

@@ -29,10 +29,11 @@ func startHeadlessProviders(ctx context.Context, authority *config.Authority, db
 type headlessProviderStart func(context.Context) (*providerhost.Resources, error)
 
 // retryHeadlessProviderStartup starts providers until it succeeds. A failed
-// start is tried again, so it is no ERROR: the first is INFO and the repeats
-// DEBUG; the one WARN is written when the backoff reaches its maximum (the
-// start keeps failing) and names the first failure; after failures the
-// recovered receipt names it too, at every level.
+// start is tried again, so it is no ERROR: each is one INFO line with its
+// cause, written at every level (diag.LogRetried); the one WARN is written
+// when the backoff reaches its maximum (the start keeps failing) and names the
+// first failure; after failures the recovered receipt names it too, at every
+// level.
 func retryHeadlessProviderStartup(ctx context.Context, log *slog.Logger, currentRevision func() uint64, start headlessProviderStart) (*providerhost.Resources, error) {
 	delay := headlessStartupInitialRetry
 	var first slog.Attr
@@ -57,20 +58,18 @@ func retryHeadlessProviderStartup(ctx context.Context, log *slog.Logger, current
 		if attempt == 1 {
 			first = slog.Group("first_failure", attributes...)
 		}
-		level := slog.LevelDebug
-		switch {
-		case delay >= headlessStartupMaximumRetry && !warned:
-			level, warned = slog.LevelWarn, true
-			attributes = append(attributes, first)
-		case attempt == 1:
-			level = slog.LevelInfo
-		}
-		log.Log(ctx, level, "headless provider startup will retry", append([]any{
+		args := append([]any{
 			"module", string(seam.ModuleProviderHost), "receipt", true,
 			"stage", "provider-host-startup", "attempt", attempt,
 			"configuration_revision", currentRevision(), "retry_ms", delay.Milliseconds(),
-			"effect", "headless_provider_calls_unavailable_until_start_succeeds", diag.KeyWillRetry, true,
-		}, attributes...)...)
+			"effect", "headless_provider_calls_unavailable_until_start_succeeds",
+		}, attributes...)
+		if delay >= headlessStartupMaximumRetry && !warned {
+			warned = true
+			log.Log(ctx, slog.LevelWarn, "headless provider startup will retry", append(args, diag.KeyWillRetry, true, first)...)
+		} else {
+			diag.LogRetried(log, "headless provider startup will retry", args...)
+		}
 		if !waitStartupRetry(ctx, delay) {
 			return nil, ctx.Err()
 		}

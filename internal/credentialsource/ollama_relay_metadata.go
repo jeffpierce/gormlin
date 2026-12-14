@@ -72,7 +72,7 @@ func relayMetadata(ctx context.Context, client *http.Client, endpoint, method, p
 	unit.Set("status", resp.StatusCode)
 	if resp.StatusCode != http.StatusOK {
 		shared = method == http.MethodGet && resp.StatusCode >= 400
-		return relayStatusRejected(unit, method, path, resp.StatusCode)
+		return relayStatusRejected(ctx, unit, method, path, resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, ollamaRelayMetadataLimit+1))
 	unit.Set("body_bytes", len(raw))
@@ -115,19 +115,33 @@ func (e *relayStatusError) Error() string {
 func (e *relayStatusError) Unwrap() error { return errRelayStatus }
 
 // relayStatusRejected ends a read the daemon answered with a status other
-// than 200: a 4xx is the daemon refusing the read, any other status a failed
-// read. The status is kept on the event and on the returned error.
-func relayStatusRejected(unit *diag.Unit, method, path string, status int) error {
+// than 200: a 4xx is the daemon refusing the read (relayRefused), any other
+// status a failed read. The status is kept on the event and on the returned
+// error.
+func relayStatusRejected(ctx context.Context, unit *diag.Unit, method, path string, status int) error {
 	c := seam.Cause{Source: "credential.ollama_relay", Type: errRelayStatus.reason, Phase: seam.PhaseProvider,
 		Detail: "Ollama answered HTTP " + strconv.Itoa(status) + " to " + method + " " + path + ".",
 		Chain:  []string{"http_status=" + strconv.Itoa(status)}}
 	if status >= 400 && status < 500 {
 		unit.SetOutcome(seam.UnitOutcomeRefused)
 		c.Retryability = seam.RetryExplicitPolicyOnly
+		relayRefused(ctx, c)
 	} else {
 		unit.SetOutcome(seam.UnitOutcomeFailed)
 		c.Retryability = seam.RetrySafeAfterBackoff
 	}
 	unit.SetCause(c)
 	return &relayStatusError{status: status}
+}
+
+// relayRefused is a relay read the daemon answered that still said no: a 4xx,
+// or a 200 whose content refuses the observation (cloud disabled, no account
+// id). No unit ends failed with it, so inside a try that is made again (route
+// recovery, an automatic activation) its reason is kept as the try's failure
+// and written at every level (diag.RetriedFailure): the WARN its owner writes
+// when it gives up names it, not only source_observation_failed. Outside a try
+// (the Diagnostics probe) this writes nothing; the caller reports it.
+func relayRefused(ctx context.Context, c seam.Cause) {
+	diag.RetriedFailure(ctx, nil, "Ollama relay refused the observation", UnitKindRelayMetadata, c,
+		"module", string(seam.ModuleCredential))
 }
