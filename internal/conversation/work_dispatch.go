@@ -232,7 +232,7 @@ func (w *WorkDispatch) beginWorkDispatch(ctx context.Context, cmd seam.SendComma
 		return nil, err
 	}
 	if w.command.Sequence > 1 {
-		if err = w.store.validateWorkContinuation(ctx, w.command, origin.operationID); err != nil {
+		if err = w.store.validateWorkContinuation(ctx, w.command); err != nil {
 			if errors.Is(err, errInboxLifecycleChanged) {
 				return nil, journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 			}

@@ -11,6 +11,11 @@ import (
 // CompleteRetainedWorkDispatch acknowledges that the original message owner
 // has queued the exact job. The owner must invoke it outside its own locks.
 // The first pending Stop is delivered before the boundary is released.
+//
+// The acknowledgement belongs to the exact retained operation and request. An
+// operation that is no longer the retained one is refused rather than matched
+// against a remembered earlier handoff, so an old operation cannot acknowledge
+// a newer pending dispatch.
 func (w *WorkDispatch) CompleteRetainedWorkDispatch(operation seam.OpaqueID) error {
 	if w == nil || w.store == nil || w.producer == nil || operation == "" {
 		return admissionProtocol("work_handoff_identity", "The original work handoff is unavailable.")
@@ -25,11 +30,11 @@ func (w *WorkDispatch) CompleteRetainedWorkDispatch(operation seam.OpaqueID) err
 		b.mu.Lock()
 		pending := b.pending
 		if pending == nil {
-			ok := b.lastAcknowledged == operation && b.lastCommand == w.command.CommandID
+			// Nothing is retained to acknowledge: the admission settled, was
+			// released, or never reached this boundary. A settled owner keeps its
+			// own acknowledgement state; a second one here would speak for work
+			// this boundary no longer holds.
 			b.mu.Unlock()
-			if ok {
-				return nil
-			}
 			return admissionConflict("work_handoff_identity", "The original work handoff is not retained.")
 		}
 		if pending.operation != operation || pending.entry.CommandJSON != string(encoded) {
@@ -59,7 +64,6 @@ func (w *WorkDispatch) CompleteRetainedWorkDispatch(operation seam.OpaqueID) err
 			deliverPendingWorkStop(context.Background(), w.command.WorkOriginID)
 			continue
 		}
-		b.lastAcknowledged, b.lastCommand, b.lastProducer = operation, w.command.CommandID, w.producer.identity
 		b.pending = nil
 		signalWorkAdmissionBoundaryLocked(b)
 		b.mu.Unlock()

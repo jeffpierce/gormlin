@@ -66,11 +66,7 @@ func (w *WorkDispatch) replay(ctx context.Context) (*seam.Accepted, error) {
 	if err := w.pendingWorkRequestError(); err != nil {
 		return nil, err
 	}
-	sequence := normalizedWorkSequence(w.command.Sequence)
-	stored, _, found, err := readWorkInvocationSequence(ctx, w.command.WorkOriginID, sequence)
-	if err != nil {
-		return nil, err
-	}
+	stored, found := readWorkInvocationSequence(w.command.WorkOriginID, normalizedWorkSequence(w.command.Sequence))
 	if !found {
 		return nil, nil // not an invocation this process holds: new work
 	}

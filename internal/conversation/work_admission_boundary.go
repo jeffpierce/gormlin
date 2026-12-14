@@ -18,9 +18,6 @@ type workAdmissionBoundary struct {
 	changed            chan struct{}
 	controlWaitCeiling time.Duration
 	pending            *pendingWorkAdmission
-	lastAcknowledged   seam.OpaqueID
-	lastCommand        seam.OpaqueID
-	lastProducer       seam.WorkProducerIdentity
 }
 
 type pendingWorkAdmission struct {

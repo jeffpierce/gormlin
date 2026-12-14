@@ -85,24 +85,24 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 			return zero, childStopRefusal()
 		}
 	}
+	// An accepted invocation was already returned above, so an existing plan
+	// here is unaccepted intent. A plan nothing has answered yet is still the
+	// same intent and is returned as it is; naming an answered plan asks for a
+	// new command, whatever its refusal said.
 	old, oldSeq, err := readExecutionPlan(ctx, r.WorkOriginID)
 	if err != nil {
 		return zero, err
 	}
-	if old != nil {
-		if continuationSequence <= 1 {
-			decision, e := s.checkedExecutionDecision(ctx, p, old)
-			if e != nil {
-				return zero, e
-			}
-			if decision == nil || decision.Observation.Error == nil || !allowedPlanReplacement(decision.Observation.Error.Code) {
-				return *old, nil
-			}
-			if r.PreviousCommandID == "" {
-				return *old, nil
-			}
+	if old != nil && continuationSequence == 0 {
+		decision, e := s.checkedExecutionDecision(ctx, p, old)
+		if e != nil {
+			return zero, e
 		}
-	} else if r.PreviousCommandID != "" {
+		if decision == nil || decision.Observation.Error == nil || r.PreviousCommandID == "" {
+			return *old, nil
+		}
+	}
+	if old == nil && r.PreviousCommandID != "" {
 		return zero, admissionConflict("execution_plan_cas", "The requested previous plan does not exist.")
 	}
 	if err = p.validator(ctx, p.identity, r.ProducerRevision); err != nil {
@@ -161,7 +161,4 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	}
 	s.log.Info("conversation.work.execution_planned", "module", "conversation", "work_origin_id", cmd.WorkOriginID, "command_id", cmd.CommandID, "previous_command_id", r.PreviousCommandID, "attempt_sequence", oldSeq+1, "conversation_id", cmd.Target.ConversationID, "generation", cmd.Target.Generation, "config_revision", cmd.ExpectedConfigRevision)
 	return cmd, nil
-}
-func allowedPlanReplacement(code seam.Code) bool {
-	return code == seam.CodeGenerationStale || code == seam.CodeConfigStale || code == seam.CodeConversationBusy
 }
