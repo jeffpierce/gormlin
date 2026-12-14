@@ -16,7 +16,7 @@ Warnings and errors kept by this host session, newest first. Each row shows:
 - **Technical details**, a fold-out with the raw fields.
 - A **Previous session** mark on rows carried over from before the last restart.
 
-The footer says how many older entries rolled off, the full log path, and the session id. Warnings and errors are kept whether or not any debug module is on.
+The footer says how many older entries rolled off, the full log path, and the session id. Warnings and errors are kept whether or not any debug module is on. A new row refreshes this list while the page is open; the other parts keep what they read when the page opened, so a new problem never starts another credential-source check.
 
 ### Build and host
 

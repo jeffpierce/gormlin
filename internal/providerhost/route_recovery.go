@@ -180,7 +180,7 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 		var note recoveryNote
 		r.mu.Lock()
 		delete(r.running, id)
-		priorFailures, first := r.streaks[id].failures, r.streaks[id].first
+		priorFailures, first, waited := r.streaks[id].failures, r.streaks[id].first, r.blocked[id].path
 		if a.err == nil {
 			delete(r.next, id)
 			delete(r.backoff, id)
@@ -196,7 +196,7 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 		if a.err != nil {
 			r.logRecoveryFailure(id, row, attemptID, cause, time.Since(started), note)
 		} else {
-			r.logRecovered(id, row, attemptID, time.Since(started), priorFailures, first, try)
+			r.logRecovered(id, row, attemptID, time.Since(started), priorFailures, first, waited, try)
 		}
 	}()
 	return a

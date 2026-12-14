@@ -12,11 +12,18 @@ import (
 const (
 	stateRetryInitial = 250 * time.Millisecond
 	stateRetryMaximum = 5 * time.Second
-	// statePushWarnAfter is the failed post of one change after which its
-	// backoff is at stateRetryMaximum (250 ms doubling, ~8 s of failing): the
-	// one WARN for a page that keeps refusing it.
-	statePushWarnAfter = 6
 )
+
+// statePushWarnAfter is the failed post of one change after which its backoff
+// (stateRetryInitial, doubling after each failure) has reached
+// stateRetryMaximum: the one WARN for a page that keeps refusing it.
+var statePushWarnAfter = func() uint64 {
+	n, delay := uint64(1), stateRetryInitial
+	for delay < stateRetryMaximum {
+		n, delay = n+1, delay*2
+	}
+	return n
+}()
 
 // No idle timer survives an empty queue. New changes cannot bypass a failed
 // batch's backoff, and only this worker owns timers and synchronous posts.

@@ -17,11 +17,14 @@ import (
 // attempt readhttp supersedes, with will_retry=true; its cause stays on the
 // record. An unknown effect keeps the WARN every unknown effect gets. A panic,
 // an operator-actionable end and a partial or unknown outcome keep their
-// level. Every try in progress keeps the first unit end under it that failed,
-// timed out or was superseded with a cause (the innermost: a child ends
-// before its parent), whatever its level, and the owner names it (Failure) on
-// its own lines: the one WARN it writes when it gives up, and the INFO it
-// writes at every level when the work recovers (LogDurable). A read nobody
+// level. Every try in progress keeps the last unit end under it that failed
+// or timed out, whatever its level: a later failure replaces an earlier one,
+// and a parent that ends failed after its child replaces the child, so the
+// try names what it finally failed on, such as a reply that did not decode
+// after a retried 503. An attempt readhttp supersedes is not kept: the read
+// went on. The owner names the kept end (Failure) on its own lines: the one
+// WARN it writes when it gives up, and the INFO it writes at every level when
+// the work recovers (LogDurable). A read nobody
 // tries again runs under no try and logs its failure as before. Work started
 // during a try can outlive it: after Done nothing under it is lowered.
 
@@ -34,7 +37,7 @@ type RetryScope struct {
 	parent *RetryScope
 	mu     sync.Mutex
 	done   bool
-	first  retriedFailure
+	last   retriedFailure
 }
 
 type retriedFailure struct {
@@ -78,15 +81,14 @@ func (s *RetryScope) Done() {
 	s.mu.Unlock()
 }
 
-// Failed reports whether a unit failed, timed out or was superseded with a
-// cause under s.
+// Failed reports whether a unit failed or timed out under s.
 func (s *RetryScope) Failed() bool {
 	if s == nil {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.first.set
+	return s.last.set
 }
 
 // active reports whether a try in s's chain is still in progress.
@@ -105,23 +107,20 @@ func (s *RetryScope) active() bool {
 // keeps reports whether a unit with this outcome is kept by a try in s's chain.
 func (s *RetryScope) keeps(outcome seam.UnitOutcome) bool {
 	switch outcome {
-	case seam.UnitOutcomeFailed, seam.UnitOutcomeTimeout, seam.UnitOutcomeSuperseded:
+	case seam.UnitOutcomeFailed, seam.UnitOutcomeTimeout:
 		return s.active()
 	}
 	return false
 }
 
-// keep records a unit end in every try of the chain still in progress that
-// has kept none yet. A superseded end without a cause is not a failure.
+// keep records a unit end in every try of the chain still in progress, in
+// place of the one it kept before: the try names its last failure.
 func (s *RetryScope) keep(ev UnitEvent) {
-	if ev.Outcome == seam.UnitOutcomeSuperseded && ev.Cause.IsZero() {
-		return
-	}
 	for ; s != nil; s = s.parent {
 		s.mu.Lock()
-		if !s.done && !s.first.set {
-			s.first = retriedFailure{set: true, kind: ev.Kind, cause: ev.Cause}
-			s.first.cause.Chain = append([]string(nil), ev.Cause.Chain...)
+		if !s.done {
+			s.last = retriedFailure{set: true, kind: ev.Kind, cause: ev.Cause}
+			s.last.cause.Chain = append([]string(nil), ev.Cause.Chain...)
 		}
 		s.mu.Unlock()
 	}
@@ -144,7 +143,7 @@ func retryLevel(scope *RetryScope, ev *UnitEvent, actionable bool) bool {
 }
 
 // Failure names one failed try for its owner's line, as one group under key:
-// the try's own error (error: redacted, at most 512 bytes) and the first unit
+// the try's own error (error: redacted, at most 512 bytes) and the last unit
 // end that failed under it (unit_kind and cause), each when there is one.
 // With neither it is the empty attribute, which no handler writes.
 func Failure(key string, try *RetryScope, err error) slog.Attr {
@@ -155,10 +154,10 @@ func Failure(key string, try *RetryScope, err error) slog.Attr {
 	}
 	if try != nil {
 		try.mu.Lock()
-		first := try.first
+		last := try.last
 		try.mu.Unlock()
-		if first.set {
-			parts = append(parts, slog.String(seam.KeyUnitKind, first.kind), causeGroup(first.cause))
+		if last.set {
+			parts = append(parts, slog.String(seam.KeyUnitKind, last.kind), causeGroup(last.cause))
 		}
 	}
 	if len(parts) == 0 {
@@ -171,8 +170,8 @@ type durableRecordKey struct{}
 
 // LogDurable writes one INFO record whatever the log floor, with
 // durable=true: the plain-record counterpart of Unit.MarkDurable. A retrying
-// owner writes it when the work recovers after failed tries, naming the first
-// failure (Failure), so the cause of a failure that was retried and then
+// owner writes it when the work recovers after failed tries, naming what
+// failed (Failure), so the cause of a failure that was retried and then
 // cleared reaches the retained log at the WARN default too. Like a durable
 // unit end it is never a Recent problems row.
 func LogDurable(log *slog.Logger, msg string, args ...any) {

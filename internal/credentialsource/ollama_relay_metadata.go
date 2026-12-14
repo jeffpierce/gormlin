@@ -26,14 +26,14 @@ func relayMetadata(ctx context.Context, client *http.Client, endpoint, method, p
 	unit.Set("path", path)
 	if client == nil || endpoint == "" || (method != http.MethodGet && method != http.MethodPost) {
 		unit.SetEffect(seam.EffectNone)
-		return relayFailed(unit, errRelayMetadata, "invalid_metadata_request", seam.PhaseValidation, nil)
+		return relayFailed(unit, "invalid_metadata_request", seam.PhaseValidation, nil)
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, ollamaRelayTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(requestCtx, method, endpoint+path, bytes.NewReader(body))
 	if err != nil {
 		unit.SetEffect(seam.EffectNone)
-		return relayFailed(unit, errRelayMetadata, "request_build_failed", seam.PhaseValidation, nil)
+		return relayFailed(unit, "request_build_failed", seam.PhaseValidation, nil)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -49,13 +49,13 @@ func relayMetadata(ctx context.Context, client *http.Client, endpoint, method, p
 			return requestCtx.Err()
 		}
 		// Go's connection error, not the daemon's text.
-		relayFailed(unit, errRelayMetadata, "transport_failed", seam.PhaseTransport, err)
+		failed := relayFailed(unit, "transport_failed", seam.PhaseTransport, err)
 		if method == http.MethodGet {
 			// readhttp's last attempt recorded this connection failure: this read
 			// stays failed and names that event, so the failure pages once.
 			unit.SetCauseFrom(readhttp.ErrorRef(err))
 		}
-		return errRelayMetadata
+		return failed
 	}
 	// shared is a failure the GET's own attempt event (readhttp) also recorded
 	// (a 5xx, a broken or stopped body read): once the body is closed this read
@@ -79,18 +79,21 @@ func relayMetadata(ctx context.Context, client *http.Client, endpoint, method, p
 	switch {
 	case err != nil:
 		shared = method == http.MethodGet // the body is readhttp's held answer
-		return relayFailed(unit, errRelayMetadata, "body_read_failed", seam.PhaseTransport, err)
+		return relayFailed(unit, "body_read_failed", seam.PhaseTransport, err)
 	case len(raw) > ollamaRelayMetadataLimit:
-		return relayFailed(unit, errRelayMetadata, "body_too_large", seam.PhaseProvider, nil)
+		return relayFailed(unit, "body_too_large", seam.PhaseProvider, nil)
 	case json.Unmarshal(raw, target) != nil:
-		return relayFailed(unit, errRelayMetadata, "invalid_json", seam.PhaseProvider, nil)
+		return relayFailed(unit, "invalid_json", seam.PhaseProvider, nil)
 	}
 	return nil
 }
 
 // relayFailed ends the read failed with a named cause; goErr (a Go connection
-// or read error, never the daemon's body) stays in the chain.
-func relayFailed(unit *diag.Unit, returned *relayObservationError, cause string, phase seam.Phase, goErr error) error {
+// or read error, never the daemon's body) stays in the chain. The returned
+// error's observation reason is that cause (such as invalid_json after an
+// HTTP 200), not metadata_unavailable, so the observer's held receipt and
+// the error it returns name it.
+func relayFailed(unit *diag.Unit, cause string, phase seam.Phase, goErr error) error {
 	c := seam.Cause{Source: "credential.ollama_relay", Type: cause, Phase: phase,
 		Detail: "Reading Ollama's relay metadata failed (" + cause + ")."}
 	if goErr != nil {
@@ -98,7 +101,7 @@ func relayFailed(unit *diag.Unit, returned *relayObservationError, cause string,
 	}
 	unit.SetOutcome(seam.UnitOutcomeFailed)
 	unit.SetCause(c)
-	return returned
+	return &relayObservationError{reason: cause}
 }
 
 // relayStatusError is a relay read answered with a status other than 200. It

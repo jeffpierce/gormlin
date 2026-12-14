@@ -49,7 +49,7 @@ func startHostProviders(ctx context.Context, authority *config.Authority, db *ho
 
 // providerStartupFailureAttributes names a provider startup failure for a retry
 // line on both boot paths. A typed error gives its typed cause fields only; an
-// untyped one gives its type and text, as startHostProviders already logs it.
+// untyped one gives its type and text.
 func providerStartupFailureAttributes(err error) []any {
 	var typed seam.TypedError
 	if errors.As(err, &typed) {

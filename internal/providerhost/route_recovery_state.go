@@ -21,7 +21,10 @@ import (
 // it, such as a connection refused at the route's origin). Reaching the bound
 // is the one WARN and names the streak's first failure (first_failure); so
 // does the recovered receipt after failures, written at every level. A failure
-// that is not retried (route settings invalid) is a WARN.
+// that is not retried (route settings invalid) is a WARN. A route that waits
+// for its saved executable makes no attempt until the file exists, so it never
+// reaches the bound: starting that wait is its one WARN, naming the path, and
+// the receipt when it recovers is written at every level.
 const (
 	recoveryRetryBound  = 8
 	recoveryParkedRetry = 5 * time.Minute
@@ -44,6 +47,7 @@ type recoveryNote struct {
 	retry    time.Duration
 	failure  slog.Attr // this attempt's failure (diag.Failure)
 	first    slog.Attr // the streak's first failure
+	waiting  string    // the saved executable this route starts waiting for
 }
 
 func (r *routeRecovery) recordRecoveryFailure(id string, row providerruntime.RouteUnavailable,
@@ -82,6 +86,9 @@ func (r *routeRecovery) recordRecoveryFailure(id string, row providerruntime.Rou
 	if dependencyPath == "" {
 		return note
 	}
+	if prior, ok := r.blocked[id]; !ok || prior.path != dependencyPath || prior.generation != row.Generation {
+		note.waiting = dependencyPath
+	}
 	r.blocked[id] = recoveryDependency{path: dependencyPath, generation: row.Generation, cause: cause, err: failure}
 	return note
 }
@@ -110,6 +117,12 @@ func (r *routeRecovery) logRecoveryFailure(id string, row providerruntime.RouteU
 		"recovery_attempt_id", attemptID, "cause", cause, "elapsed_ms", elapsed.Milliseconds(),
 		"consecutive_failures", note.failures, "next_retry_ms", note.retry.Milliseconds(), note.failure}
 	switch {
+	case note.waiting != "":
+		// The loop looks for the file instead of trying the route again
+		// (route_recovery_loop.go), so the retry bound below is never reached.
+		r.log.Warn("provider route recovery waiting for its executable", append(args, "receipt", true,
+			"executable_path", note.waiting, "recheck_ms", recoveryDependencyRecheck.Milliseconds(),
+			"effect", "the route stays unavailable until this executable exists; recovery looks for it every 10 s and when the route is used or changed")...)
 	case note.repeat:
 		r.log.Debug("provider route recovery failed", append(args, "repeat", true)...)
 	case cause == "route_settings_invalid":
@@ -128,16 +141,20 @@ func (r *routeRecovery) logRecoveryFailure(id string, row providerruntime.RouteU
 	}
 }
 
-// logRecovered writes the recovered receipt. After failed attempts, or a
-// failure under this attempt, it names the first failure and is written at
-// every level (diag.LogDurable), so the cause of a failure that was retried
-// until it cleared reaches the retained log.
+// logRecovered writes the recovered receipt. After failed attempts, a wait
+// for the route's executable (waited, its path) or a failure under this
+// attempt, it names the first failure and is written at every level
+// (diag.LogDurable), so the cause of a failure that was retried until it
+// cleared reaches the retained log.
 func (r *routeRecovery) logRecovered(id string, row providerruntime.RouteUnavailable, attemptID uint64,
-	elapsed time.Duration, priorFailures int, first slog.Attr, try *diag.RetryScope) {
+	elapsed time.Duration, priorFailures int, first slog.Attr, waited string, try *diag.RetryScope) {
 	args := []any{"module", "providerhost", "route_instance_id", id,
 		"route_type_id", row.RouteTypeID, "generation", row.Generation, "command_id", row.CommandID,
 		"recovery_attempt_id", attemptID, "elapsed_ms", elapsed.Milliseconds(), "prior_failures", priorFailures}
-	if priorFailures == 0 {
+	if waited != "" {
+		args = append(args, "waited_for_executable", waited)
+	}
+	if priorFailures == 0 && waited == "" {
 		if !try.Failed() {
 			r.log.Info("provider route recovered", args...)
 			return

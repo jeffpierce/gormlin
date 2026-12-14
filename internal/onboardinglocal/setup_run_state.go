@@ -15,12 +15,13 @@ const daemonWaitWarnAfter = 30
 // waitForDaemon polls the daemon every second until it answers, the managed
 // process ends or the operation stops. Each poll is a try (diag.WithRetry):
 // a refused connection while the daemon starts is INFO, not ERROR. A failed
-// poll's own error (such as a reply that does not decode) and the first unit
-// that failed under it are kept: the first poll's and the last one's are
-// named on the WARN that ends the wait when the managed process ends
-// (daemon_start_failed), on the one WARN after daemonWaitWarnAfter failed
-// polls, and on the INFO written at every level when the daemon answers after
-// failed polls.
+// poll that is polled again is one INFO line with will_retry and its failure:
+// its own error (such as a reply that does not decode after HTTP 200) and the
+// last unit that failed under it. The first poll's failure and the last one's
+// are named on the WARN that ends the wait when the managed process has ended
+// (daemon_start_failed, the only line for that poll), on the one WARN after
+// daemonWaitWarnAfter failed polls, and on the INFO written at every level
+// when the daemon answers after failed polls.
 func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -56,13 +57,12 @@ func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 			return true
 		}
 		failed++
-		last = diag.Failure("last_failure", try, err)
+		failure := diag.Failure("failure", try, err)
+		last = failure
+		last.Key = "last_failure"
 		if failed == 1 {
-			first = diag.Failure("first_failure", try, err)
-		}
-		if failed == daemonWaitWarnAfter {
-			m.log.Warn("onboarding local daemon not answering", "operation_id", op.id, "failed_polls", failed,
-				first, last, diag.KeyWillRetry, true, "effect", "setup waits for the Ollama server; it is polled every second until it answers or setup stops")
+			first = failure
+			first.Key = "first_failure"
 		}
 		if managedServe {
 			m.mu.Lock()
@@ -72,6 +72,13 @@ func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 				m.fail(op, "daemon_start_failed", "failed_polls", failed, first, last)
 				return false
 			}
+		}
+		if failed == daemonWaitWarnAfter {
+			m.log.Warn("onboarding local daemon not answering", "operation_id", op.id, "failed_polls", failed,
+				first, last, diag.KeyWillRetry, true, "effect", "setup waits for the Ollama server; it is polled every second until it answers or setup stops")
+		} else {
+			m.log.Info("onboarding local daemon poll failed", "operation_id", op.id, "failed_polls", failed,
+				failure, diag.KeyWillRetry, true)
 		}
 		select {
 		case <-op.ctx.Done():
