@@ -17,10 +17,12 @@ var (
 
 // inboxClaimOwesFacts reports what the transcript record of a claim still
 // lacks: a claim fact never written, or the abort fact of a claim that was
-// undone. A write that panicked counts as not written, like a failed one.
+// undone. An undone claim owes an abort for every step whose claim write
+// began, including one that panicked after its line may have landed; an
+// abort with no claim before it is ignored by recovery (inboxClaimHistory).
 func inboxClaimOwesFacts(a *inboxClaimAttempt) bool {
 	for _, step := range a.steps {
-		if (!step.claimed && !a.abortOwed) || (a.abortOwed && step.claimed && !step.aborted) {
+		if (!step.claimed && !a.abortOwed) || (a.abortOwed && step.attempted && !step.aborted) {
 			return true
 		}
 	}
@@ -109,17 +111,16 @@ func (s *Store) settleInboxClaimFactsLocked(ctx context.Context, f *flightMemory
 	}
 	for i := range a.steps {
 		step := &a.steps[i]
-		if !step.claimed {
-			if a.abortOwed {
-				continue // never reached the transcript: nothing to undo
-			}
-			if err = s.writeClaimStep(ctx, f, a, files, step, step.claim); err != nil {
+		if !step.claimed && !a.abortOwed {
+			step.attempted = true
+			err = s.writeClaimStep(ctx, f, a, files, step, step.claim)
+			step.claimed, step.attempted = err == nil, err == nil
+			if err != nil {
 				return err
 			}
-			step.claimed = true
 		}
-		if !a.abortOwed || step.aborted {
-			continue
+		if !a.abortOwed || step.aborted || !step.attempted {
+			continue // nothing to undo, or its claim write never began or failed
 		}
 		if err = s.writeClaimStep(ctx, f, a, files, step, step.abort); err != nil {
 			return err
