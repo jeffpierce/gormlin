@@ -10,11 +10,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// loadCoordinate reads only what a conversation's coordinate needs: the head it
-// states and the root fact (owner). It never reads the messages or continuation
-// evidence, so the scoped reads that only need the coordinate (frames, notices,
-// model choice, inbox, context status) stay cheap however long the conversation
-// is.
+// loadCoordinate reads the destination head and owner without loading the
+// conversation's context or listing other chats.
 func loadCoordinate(ctx context.Context, l *homes.Homes, conversationID string) (headID string, generation int64, standingAgentID string, err error) {
 	files, _, err := transcriptFilesForAuthority(ctx, l)
 	if err != nil {
@@ -37,7 +34,7 @@ func loadCoordinateFrom(ctx context.Context, files *TranscriptFiles, conversatio
 	if err := ctx.Err(); err != nil {
 		return "", 0, "", err
 	}
-	head, owner, err := files.coordinate(conversationID)
+	head, owner, err := files.coordinate(ctx, conversationID)
 	if err != nil {
 		return "", 0, "", err
 	}
@@ -49,7 +46,7 @@ func loadCoordinateFrom(ctx context.Context, files *TranscriptFiles, conversatio
 // A transcript this process parsed answers from that state; one it read before answers from the
 // coordinate it read then; otherwise the file's two ends are read (readCoordinate) and the answer
 // is kept for the next read.
-func (f *TranscriptFiles) coordinate(conversationID string) (Head, string, error) {
+func (f *TranscriptFiles) coordinate(ctx context.Context, conversationID string) (Head, string, error) {
 	unlock := f.lockConv(conversationID, "coordinate")
 	defer unlock()
 	if state := f.openState(conversationID); state != nil {
@@ -60,7 +57,7 @@ func (f *TranscriptFiles) coordinate(conversationID string) (Head, string, error
 		return head, owner, nil
 	}
 	started := time.Now()
-	head, owner, bytes, source, found, err := f.readCoordinate(conversationID)
+	head, owner, bytes, source, found, err := f.readCoordinate(ctx, conversationID)
 	if err != nil {
 		return Head{}, "", err
 	}

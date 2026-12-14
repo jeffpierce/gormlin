@@ -14,7 +14,7 @@ func skipGzipArchiveBeforeBound(archive, sourceRef string, notBefore time.Time) 
 		return false, nil
 	}
 	if _, err := os.Stat(archive); err == nil {
-		return false, nil // legacy plain archives remain readable and are not seek-costly gzip streams
+		return false, nil // plain archives support seeking directly
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}

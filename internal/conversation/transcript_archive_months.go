@@ -15,7 +15,7 @@ import (
 )
 
 // Archived conversations are kept by month (ruling gormlin:198): transcripts/archive/<YYYY-MM>/gen-<hex>.jsonl.gz,
-// with its saved summary in transcripts/archive/<YYYY-MM>/summaries/. The month is the local calendar month of the
+// with plain JSONL accepted for older archives. The month is the local calendar month of the
 // conversation's last activity (its last turn, conversationFacts.UpdatedAt), the same rule and folder name the jobs
 // archive uses (jobfiles.MonthOf), so a person can delete a whole month of old chats by hand and the Archived list
 // groups by that month. Chats archived before months existed lie flat in transcripts/archive/ until the boot mover

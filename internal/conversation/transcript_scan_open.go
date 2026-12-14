@@ -32,3 +32,65 @@ func openTranscriptScanStream(path string) (io.ReadCloser, bool, error) {
 	}
 	return &gzipReadCloser{Reader: reader, file: gz}, true, nil
 }
+
+// transcriptRange uses uncompressed byte offsets for both active and archived
+// JSONL. Windows readers share delete access so an open view survives a move.
+type transcriptRange struct {
+	io.ReaderAt
+	io.Closer
+	size   int64
+	source string
+}
+
+func openTranscriptRange(path string) (*transcriptRange, error) {
+	file, err := transcriptScanOpenFile(path)
+	if err == nil {
+		return plainRange(file)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	file, err = transcriptScanOpenFile(path + gzSuffix)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err == nil {
+		blocks, size, blockErr := openArchiveBlocks(file, info.Size())
+		if blockErr == nil {
+			return &transcriptRange{blocks, file, size, "archive_blocks"}, nil
+		}
+		err = blockErr
+	}
+	return nil, errors.Join(err, file.Close())
+}
+
+func plainRange(file *os.File) (*transcriptRange, error) {
+	info, err := file.Stat()
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return &transcriptRange{file, file, info.Size(), "head_tail"}, nil
+}
+
+// Old single-stream archives have no seek points. Only a request for the
+// contents of that transcript may expand one. Lists never do this.
+func openTranscriptBody(path string) (*transcriptRange, error) {
+	file, err := openTranscriptRange(path)
+	if !errors.Is(err, errSequentialGzip) {
+		return file, err
+	}
+	expanded, err := expandedTranscript(path + gzSuffix)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := transcriptScanOpenFile(expanded)
+	if err != nil {
+		return nil, err
+	}
+	file, err = plainRange(plain)
+	if err == nil {
+		file.source = "legacy_archive_copy"
+	}
+	return file, err
+}

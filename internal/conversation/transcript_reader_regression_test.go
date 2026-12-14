@@ -89,7 +89,7 @@ func TestHistoricalSnapshotReadsWhileTranscriptStateLockIsHeld(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		stats, err := files.scanTranscriptNewest(context.Background(), id, transcript, "lock_free_test", time.Time{}, func(transcriptFileLine, bool) bool { return false })
+		stats, err := files.scanTranscriptNewest(context.Background(), id, transcript, "lock_free_test", time.Time{}, func(transcriptFileLine) bool { return false })
 		done <- outcome{stats, err}
 	}()
 	select {
@@ -129,14 +129,14 @@ func TestTranscriptScanIgnoresTornTailByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	var seen []string
-	stats, err := files.scanTranscriptNewest(context.Background(), id, transcript, "torn_tail", time.Time{}, func(line transcriptFileLine, _ bool) bool {
+	stats, err := files.scanTranscriptNewest(context.Background(), id, transcript, "torn_tail", time.Time{}, func(line transcriptFileLine) bool {
 		seen = append(seen, line.EntryID)
 		return true
 	})
 	if err != nil || len(seen) != 1 || seen[0] != "complete" || stats.stop != "start" || !stats.tornTailIgnored {
 		t.Fatalf("default scan = %v stats=%+v err=%v; want complete lines only", seen, stats, err)
 	}
-	if _, err := files.scanTranscriptNewest(context.Background(), id, transcript, "strict_torn_tail", time.Time{}, func(transcriptFileLine, bool) bool { return true }, true); !errors.Is(err, io.ErrUnexpectedEOF) {
+	if _, err := files.scanTranscriptNewest(context.Background(), id, transcript, "strict_torn_tail", time.Time{}, func(transcriptFileLine) bool { return true }, true); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("strict scan error = %v, want incomplete tail", err)
 	}
 }
@@ -206,8 +206,8 @@ func TestGzipHistoricalWakeKeepsNewestDuplicateSource(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("gzip wake = %+v stats=%+v err=%v; want newest %+v", got, stats, err, want)
 	}
-	if stats.direction != "forward_gzip" || stats.stop != "eof" || gzipFiles.openState(id) != nil {
-		t.Fatalf("gzip scan stopped early or populated cache: %+v cache=%v", stats, gzipFiles.openState(id))
+	if stats.direction != "backward" || stats.stop != "visitor" || gzipFiles.openState(id) != nil {
+		t.Fatalf("gzip scan missed the newest answer or populated cache: %+v cache=%v", stats, gzipFiles.openState(id))
 	}
 }
 
@@ -246,8 +246,8 @@ func TestHistoricalWakeLogsWhenMarginStopsTheScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.stop != "visitor" {
-		t.Fatalf("scan stop = %q, want visitor at the time margin", stats.stop)
+	if stats.stop != "time_bound" {
+		t.Fatalf("scan stop = %q, want a time bound at the time margin", stats.stop)
 	}
 	records := logs.records("conversation transcript scan stopped at time bound")
 	if len(records) != 1 || records[0]["source_ref"] != "absent-source" || records[0]["cause"] != "line_older_than_margin" {

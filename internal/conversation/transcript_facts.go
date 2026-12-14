@@ -160,15 +160,11 @@ func transcriptHead(ctx context.Context, files *TranscriptFiles, conversationID 
 	if files == nil {
 		return Head{}, errors.New("conversation transcript files are not open")
 	}
-	var head Head
-	found, err := files.ReadFact(ctx, conversationID, factHead, &head)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return Head{}, err
 	}
-	if !found {
-		return Head{}, &NotFoundError{ConversationID: conversationID}
-	}
-	return head, nil
+	head, _, err := files.coordinate(ctx, conversationID)
+	return head, err
 }
 
 // settledFileSet is the transcript files used by functions that no longer

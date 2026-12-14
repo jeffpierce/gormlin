@@ -17,7 +17,7 @@ import (
 // (transcript_window.go). strict refuses a missing file and a torn tail.
 func readTranscriptFile(path, conversationID, transcriptID string, strict bool) (*transcriptFileState, error) {
 	state := &transcriptFileState{byID: make(map[string]transcriptFileLine)}
-	file, _, err := openTranscriptStream(path)
+	file, _, err := openTranscriptScanStream(path)
 	if errors.Is(err, os.ErrNotExist) && !strict {
 		return state, nil
 	}

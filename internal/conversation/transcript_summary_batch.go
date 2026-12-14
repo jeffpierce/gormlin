@@ -103,9 +103,8 @@ func listTranscriptEntries(dir string, entries []os.DirEntry) []listedTranscript
 }
 
 // summaries returns the summary of every transcript in the folder, in the
-// folder's order. Summaries this process holds are used as they are; the
-// rest are read from their saved files or made from their transcripts, many
-// at once. A transcript removed meanwhile is left out.
+// folder's order. Reuse entries in memory and refresh changed files from
+// their heads and tails in parallel. A transcript removed meanwhile is left out.
 func (f *TranscriptFiles) summaries(ctx context.Context) ([]summaryEntry, error) {
 	started := time.Now()
 	listed, err := f.listTranscripts(ctx)

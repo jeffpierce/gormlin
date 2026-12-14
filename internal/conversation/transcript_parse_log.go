@@ -17,13 +17,11 @@ import (
 //
 // caller is the lock site of the asker (the exact function that needed the
 // parse); reason groups it: open_ui (the hydrate reply of a chat a person
-// opened, and only that), snapshot_read (a whole committed read for a turn, an
+// opened, and only that), snapshot_read (a committed window for a turn, an
 // export or a tool), child_result (a child run read for a result), recovery
 // (the start and recovery passes that read result and admission lines),
 // result_ref (a result line's address), inbox_wake (an inbox source lookup),
-// commit (a turn's own appends and reads), coordinate (a head/owner read the
-// summary could not answer), meta (a title/lineage read the summary could not
-// answer, meta_read.go), boot_pass:<site> (a restart pass), other.
+// commit (a turn's appends and reads), boot_pass:<site> (a restart pass), other.
 //
 // A parse is one INFO line only when it is big or slow or waited on a lock;
 // the rest are DEBUG, and every one is counted in the per-caller summary line
@@ -71,10 +69,6 @@ const (
 
 func parseReason(site string) string {
 	switch site {
-	case "coordinate":
-		return "coordinate"
-	case "read_meta":
-		return "meta"
 	case "hydrate":
 		return "open_ui"
 	case "committed_snapshot", "committed_snapshot_after", "historical_export":

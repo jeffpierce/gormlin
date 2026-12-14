@@ -1,11 +1,11 @@
 package conversation
 
 import (
-	"compress/gzip"
 	"context"
 	"errors"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -76,9 +76,12 @@ func artifactTranscriptStat(path string) (os.FileInfo, error) {
 	return info, err
 }
 
-// ReadArtifactTranscript reads only a display page. Archived gzip is streamed
-// and skipped in constant memory to the requested decompressed offset.
+// ReadArtifactTranscript returns a UTF-8 display page at an uncompressed
+// byte offset, including after a conversation has been archived.
 func (s *Store) ReadArtifactTranscript(ctx context.Context, id seam.OpaqueID, offset int64) ([]byte, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	if offset < 0 {
 		return nil, false, errors.New("negative transcript offset")
 	}
@@ -92,26 +95,22 @@ func (s *Store) ReadArtifactTranscript(ctx context.Context, id seam.OpaqueID, of
 		unlock()
 		return nil, false, err
 	}
-	reader, err := openArtifactTranscript(path)
+	reader, err := openTranscriptBody(strings.TrimSuffix(path, gzSuffix))
 	unlock()
 	if err != nil {
 		return nil, false, err
 	}
 	defer reader.Close()
-	r := artifactContextReader{ctx, reader}
-	if file, ok := reader.(io.Seeker); ok {
-		_, err = file.Seek(offset, io.SeekStart)
-	} else {
-		_, err = io.CopyN(io.Discard, r, offset)
-	}
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
 	const limit = 32 << 10
-	page, err := io.ReadAll(io.LimitReader(r, limit+1))
-	if err != nil {
+	page := make([]byte, limit+1)
+	n, err := reader.ReadAt(page, offset)
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, false, err
 	}
+	page = page[:n]
 	if len(page) <= limit {
 		return page, false, nil
 	}
@@ -120,31 +119,4 @@ func (s *Store) ReadArtifactTranscript(ctx context.Context, id seam.OpaqueID, of
 		end--
 	}
 	return page[:end], true, nil
-}
-
-func openArtifactTranscript(path string) (io.ReadCloser, error) {
-	file, err := openArtifactTranscriptFile(path)
-	if err != nil {
-		return nil, err
-	}
-	if !isGzipPath(path) {
-		return file, nil
-	}
-	decoded, err := gzip.NewReader(file)
-	if err != nil {
-		return nil, errors.Join(err, file.Close())
-	}
-	return &gzipReadCloser{Reader: decoded, file: file}, nil
-}
-
-type artifactContextReader struct {
-	ctx    context.Context
-	source io.Reader
-}
-
-func (r artifactContextReader) Read(p []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return r.source.Read(p)
 }

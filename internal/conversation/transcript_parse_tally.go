@@ -16,8 +16,8 @@ const parseTallyWindow = 30 * time.Second
 
 // How a transcript read was served, for the tally.
 const (
-	readParsed  = "parsed"  // the whole file parsed into memory and kept open
-	readScanned = "scanned" // the file streamed through and nothing kept
+	readParsed  = "parsed"  // the head and current context window decoded
+	readScanned = "scanned" // a scan that retained no open state
 	readAvoided = "avoided" // no file read: an open parse, a prefilter or a saved answer served it
 )
 
@@ -40,7 +40,7 @@ var parseTally = struct {
 }{kinds: map[string]*parseKind{}}
 
 // noteTranscriptRead counts one read for its caller kind (the lock site of the
-// asker). bytes is the file size and elapsed the read's time; both are zero for
+// asker). bytes counts the read and elapsed the read's time; both are zero for
 // an avoided read that touched no file. by names what served an avoided read.
 func noteTranscriptRead(caller, how, by string, bytes int64, elapsed time.Duration) {
 	parseTally.mu.Lock()

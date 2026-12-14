@@ -36,9 +36,8 @@ func listConversationFacts(ctx context.Context) ([]conversationFacts, error) {
 // listConversationFactsTraced is listConversationFacts counting, in trace,
 // what it did with each transcript. The directory is listed every time, so a
 // transcript another process added or removed is in or out of the next list.
-// A conversation this process holds parsed is answered from the facts kept
-// on its lines; every other one from its saved summary, made from its
-// transcript when missing or out of date (transcript_summary_book.go).
+// Open chats use the facts in their current windows. Closed chats use the
+// head and tail when the in-memory list entry needs refreshing.
 func listConversationFactsTraced(ctx context.Context, trace *catalogTrace) ([]conversationFacts, error) {
 	files, err := settledFiles()
 	if err != nil {

@@ -76,7 +76,7 @@ func (f *TranscriptFiles) readGrantRoot(id seam.OpaqueID) (ConversationRoot, sea
 		return root, "", err
 	}
 	defer stream.Close()
-	reader := bufio.NewReaderSize(stream, 4096)
+	reader := bufio.NewReaderSize(io.LimitReader(stream, windowHeadMaxBytes), 4096)
 	head, _ := reader.Peek(512)
 	if kind := lineKind(head); kind == "message" || kind == "admission" || kind == "result" {
 		return root, "", nil

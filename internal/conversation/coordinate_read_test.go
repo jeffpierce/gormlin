@@ -29,7 +29,11 @@ func coldFiles(t *testing.T, root string) *TranscriptFiles {
 // loadCoordinateParsedForTest is the coordinate read as it was before the
 // summary could answer it: the head fact and the root fact from the parse.
 func loadCoordinateParsedForTest(ctx context.Context, files *TranscriptFiles, id string) (string, int64, string, error) {
-	head, err := transcriptHead(ctx, files, id)
+	var head Head
+	found, err := files.ReadFact(ctx, id, factHead, &head)
+	if !found && err == nil {
+		err = &NotFoundError{ConversationID: id}
+	}
 	if err != nil {
 		return "", 0, "", err
 	}
@@ -67,7 +71,7 @@ func checkColdCoordinate(t *testing.T, dir, id string) (firstMS, secondMS int64)
 		t.Fatalf("%s: second read %q %d %q (%v), first read %q %d %q", id, head2, generation2, owner2, err, head, generation, owner)
 	}
 	if loads := second.loads.Load(); loads != 0 {
-		t.Fatalf("%s: the coordinate of a cold transcript with a saved summary parsed it (%d loads)", id, loads)
+		t.Fatalf("%s: the coordinate of a cold transcript with a held coordinate parsed it (%d loads)", id, loads)
 	}
 	return firstMS, secondMS
 }
@@ -104,6 +108,9 @@ func TestCoordinateOfACompressedArchiveIsReadWithoutAParse(t *testing.T) {
 	b := &corpusBuilder{id: "archived-chat"}
 	b.start()
 	b.turn(1)
+	for i := 0; i < 240; i++ {
+		b.fact("padding", strings.Repeat("a", 8<<10))
+	}
 	b.turn(2)
 	writeCorpusFile(t, root, b.id, b.lines)
 	info, err := os.Stat(transcriptPath(t, root, b.id))
@@ -134,11 +141,11 @@ func TestCoordinateOfACompressedArchiveIsReadWithoutAParse(t *testing.T) {
 		t.Fatalf("the archive was parsed for its coordinate: loads=%d cached=%v", view.loads.Load(), view.openState(b.id) != nil)
 	}
 	records := buf.records("conversation coordinate read")
-	if len(records) != 1 || records[0]["source"] != "archive_stream" {
-		t.Fatalf("first archive coordinate read: %v, want one archive_stream record", records)
+	if len(records) != 1 || records[0]["source"] != "archive_blocks" {
+		t.Fatalf("first archive coordinate read: %v, want one archive_blocks record", records)
 	}
-	if bytes, _ := records[0]["bytes"].(float64); bytes < float64(info.Size()) {
-		t.Fatalf("the archive stream read %v bytes of a %d byte transcript", bytes, info.Size())
+	if bytes, _ := records[0]["bytes"].(float64); bytes <= 0 || bytes > float64(info.Size())/8 {
+		t.Fatalf("the archive coordinate read %v bytes of a %d byte transcript", bytes, info.Size())
 	}
 	second, err := files.archiveView()
 	if err != nil {
@@ -232,7 +239,6 @@ func TestCoordinateOfALastResultWithNoTrailingHeadFact(t *testing.T) {
 	}
 }
 
-// GORMLIN_FOLD_EQUIV_DIR; summaries are saved beside the copies.
 // TestCoordinateMatchesTheWholeReadOfEveryCorpusTranscript: the bounded coordinate read answers
 // what a whole read of the same file answers (a head and an owner, or no head at all), for the
 // line shapes the transcript corpus covers. Two shapes answer differently on purpose: those are
