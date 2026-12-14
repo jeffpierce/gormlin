@@ -57,13 +57,19 @@ func (s *Store) ArchivedJobDeliveryReview(ctx context.Context, job jobfiles.Job)
 			publications[pub.ResultID] = pub
 		}
 	}
-	pending := false
+	// A result's last progress row is its state: a prepared row that a later row
+	// for the same result moved on is not awaiting delivery.
+	lastPhase := make(map[seam.OpaqueID]string, len(rec.PublicationProgress))
 	for _, p := range rec.PublicationProgress {
 		if p.Publication.ResultID == "" {
 			continue
 		}
 		publications[p.Publication.ResultID] = p.Publication
-		pending = pending || p.Phase == "prepared"
+		lastPhase[p.Publication.ResultID] = p.Phase
+	}
+	pending := false
+	for _, phase := range lastPhase {
+		pending = pending || phase == "prepared"
 	}
 	if err := ctx.Err(); err != nil {
 		return "Child result delivery could not be checked. Inspect the parent conversation before sending it again.", nil
