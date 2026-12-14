@@ -11,8 +11,8 @@ import (
 // ordinary inbox item. ItemID is persisted by the job owner before this call,
 // so an uncertain reply replays the same inbox identity.
 func (s *Store) DeliverHeldJobResult(ctx context.Context, record seam.JobResultOutboxRecord, itemID seam.OpaqueID) (seam.InboxItem, error) {
-	if itemID == "" || record.ResultID == "" || record.Result.Source.JobID == "" {
-		return seam.InboxItem{}, admissionProtocol("job_result_manual_identity", "The held result delivery identity is incomplete.")
+	if itemID == "" {
+		return seam.InboxItem{}, admissionProtocol("job_result_manual_identity", "The held result delivery needs its inbox identity.")
 	}
 	content, err := jobResultInput(record.Result)
 	if err != nil {

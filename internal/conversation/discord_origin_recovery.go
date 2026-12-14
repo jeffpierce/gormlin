@@ -41,7 +41,6 @@ func (s *Store) enqueueDurableDiscordOrigin(ctx context.Context, endpoint seam.S
 			"operation_id", operation, "cause", "item_delivered_again_after_restart", "effect", "the newest turn answers the Discord message")
 	}
 	if operation == "" {
-		s.noteDiscordOriginUnobserved(source)
 		return nil, nil
 	}
 	var terminal *TerminalResultLine
@@ -63,7 +62,6 @@ func (s *Store) enqueueDurableDiscordOrigin(ctx context.Context, endpoint seam.S
 			"cause", "admission_without_result", "effect", "the reply says the turn was interrupted")
 	}
 	if terminal == nil {
-		s.noteDiscordOriginUnobserved(source)
 		return nil, nil
 	}
 	st := discordState

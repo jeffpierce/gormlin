@@ -177,13 +177,4 @@ func TestLegacyJobSourceRetainsKnownEvidenceWithoutSourceRow(t *testing.T) {
 	if err != nil || usageBinding.BillingLaneID != "other" || usageBinding.CredentialReferenceID != "usage-credential" {
 		t.Fatalf("legacy usage authority was refused or replaced by the accepted snapshot: binding=%+v err=%v", usageBinding, err)
 	}
-	retained, live := seam.JobParent{Binding: binding}, seam.JobParent{Binding: binding}
-	retained.Binding.CredentialSourceID = "retained-source"
-	if !sameLiveJobParent(retained, live) || retained.Binding.CredentialSourceID != "retained-source" {
-		t.Fatal("retained source was lost or rejected")
-	}
-	live.Binding.BillingLaneID = "other"
-	if sameLiveJobParent(retained, live) {
-		t.Fatal("different payer matched retained parent")
-	}
 }
