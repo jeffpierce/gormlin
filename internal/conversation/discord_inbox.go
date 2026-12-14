@@ -199,7 +199,7 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 		BotID: admission.Source.BotID, OperatorID: admission.Source.OperatorID, DMChannelID: admission.Source.DMChannelID,
 		ItemID: itemID, OutputStart: outputStart, Destination: &source.destination, PendingItem: &item,
 		PendingSend: item.Send, PendingOrigin: discordItemOrigin(item), PendingEndpoint: discordItemEndpoint(item)}
-	attempt := &discordInboxAttempt{target: target, attachment: attachment, item: item, event: event, reservation: reservation, eventDone: lost != nil}
+	attempt := &discordInboxAttempt{target: target, attachment: attachment, item: item, event: event, eventDone: lost != nil}
 	st.mu.Lock()
 	source.outputStart, source.outputPinned = outputStart, true
 	source.pendingItem = &item

@@ -140,7 +140,7 @@ func TestDiscordAdmissionBusyAndRetry(t *testing.T) {
 		t.Fatal("missing initial exact event fact")
 	}
 	pending := &inboxSubmissionAttempt{item: seam.InboxItem{ItemID: first.Item.ItemID, ConversationID: target.ConversationID}}
-	attempt := &discordInboxAttempt{target: first.Conversation, attachment: first.Attachment, item: first.Item, event: event, reservation: pending}
+	attempt := &discordInboxAttempt{target: first.Conversation, attachment: first.Attachment, item: first.Item, event: event}
 	f := s.flight()
 	f.mu.Lock()
 	delete(f.inbox, first.Item.ItemID)

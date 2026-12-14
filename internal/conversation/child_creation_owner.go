@@ -97,19 +97,21 @@ func (s *Store) childCreationOriginPending(origin seam.OpaqueID) bool {
 // completeRecoveredChildCreation ends the creation owner of a child whose
 // assignment this recovery has just retained, so an archive waiting on that
 // creation goes ahead. The recovery's admission is not compared with the one
-// the creation recorded. A creation that has not ended yet (not possible) is
-// left to finish or complete itself.
+// the creation recorded. possible is set by markPossible before the creation's
+// first job write or owner callback, not when the creation ends: an owner
+// without it has written nothing and is left to finish or complete itself;
+// an owner with it is completed here even if its creation has not returned.
 func (s *Store) completeRecoveredChildCreation(ctx context.Context, admission seam.ChildAdmission, qualification time.Duration) {
 	started := time.Now()
 	childCreations.Lock()
 	owner := childCreations.byKey[childCreationKey{s.homes, admission.Child.ConversationID}]
-	ended := owner != nil && owner.possible
+	possible := owner != nil && owner.possible
 	childCreations.Unlock()
 	outcome, cause := "completed", ""
 	switch {
 	case owner == nil:
 		outcome, cause = "skipped", "no_creation_owner"
-	case !ended:
+	case !possible:
 		outcome, cause = "skipped", "creation_still_running"
 	default:
 		owner.complete()

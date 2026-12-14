@@ -10,14 +10,13 @@ import (
 // discordInboxAttempt is one event's admission in this process. A redelivery
 // of the same event while it is unfinished finishes it with the same item.
 type discordInboxAttempt struct {
-	mu          sync.Mutex
-	target      seam.ConversationCoordinate
-	attachment  seam.ConversationAttachment
-	item        seam.InboxItem
-	event       discordEventLine
-	reservation *inboxSubmissionAttempt
-	eventDone   bool
-	finished    bool
+	mu         sync.Mutex
+	target     seam.ConversationCoordinate
+	attachment seam.ConversationAttachment
+	item       seam.InboxItem
+	event      discordEventLine
+	eventDone  bool
+	finished   bool
 }
 
 func discordItemOrigin(item seam.InboxItem) *seam.AcceptedOrigin {
