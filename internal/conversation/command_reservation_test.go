@@ -131,12 +131,11 @@ func TestCommandReservationResumesUncertainClaim(t *testing.T) {
 	work.mu.Unlock()
 	t.Cleanup(func() { work.mu.Lock(); delete(work.pendingDecisions, id); work.mu.Unlock() })
 	claim.Finish(false)
-	if _, err = resumeOwnedCommand(commandOwnerOrphan, id, request, op); err == nil {
+	if _, err = resumeOwnedCommand(commandOwnerOrphan, id); err == nil {
 		t.Fatal("another action's claim resumed")
 	}
-	// The retry resumes this id's kept claim; its own request and operation are
-	// not compared against the earlier attempt's.
-	resumed, err := resumeOwnedCommand(commandOwnerDispatch, id, struct{ Value string }{"changed"}, "wrong-operation")
+	// The retry resumes this id's kept claim.
+	resumed, err := resumeOwnedCommand(commandOwnerDispatch, id)
 	if err != nil || resumed != claim {
 		t.Fatalf("kept claim did not resume: %v", err)
 	}
@@ -147,7 +146,7 @@ func TestCommandReservationResumesUncertainClaim(t *testing.T) {
 		t.Fatalf("wrong operation effect state %q", got)
 	}
 	// A claim that is still running is the busy answer, not a resume.
-	if _, err = resumeOwnedCommand(commandOwnerDispatch, id, request, op); err == nil {
+	if _, err = resumeOwnedCommand(commandOwnerDispatch, id); err == nil {
 		t.Fatal("a running claim resumed")
 	}
 }

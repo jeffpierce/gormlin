@@ -187,7 +187,7 @@ func (c *commandClaim) markCommitted() {
 // resumeOwnedCommand resumes the kept claim for a command id and kind. The
 // retry's own request and operation are not compared: the claim is the one the
 // earlier attempt left, and it is resumed to finish that attempt's decision.
-func resumeOwnedCommand(kind string, id seam.OpaqueID, _ any, _ seam.OpaqueID) (*commandClaim, error) {
+func resumeOwnedCommand(kind string, id seam.OpaqueID) (*commandClaim, error) {
 	pendingCommands.Lock()
 	defer pendingCommands.Unlock()
 	claim := pendingCommands.entries[id]
