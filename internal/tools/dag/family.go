@@ -120,8 +120,8 @@ func validateCallerRunHint(ctx context.Context, actor seam.LiveControlActor, p p
 
 func caller(ctx context.Context, call tools.ToolCall) (seam.LiveControlActor, error) {
 	e := tools.ExecutionContextFrom(ctx)
-	if call.ID == "" || e.OperationID == "" || e.AcceptedOrigin == nil || e.StandingAgentID == "" || e.ConfigRevision.IsZero() || (e.ToolCallID != "" && e.ToolCallID != call.ID) {
-		return seam.LiveControlActor{}, errors.New("accepted Jobs system caller provenance missing")
+	if e.AcceptedOrigin == nil {
+		return seam.LiveControlActor{}, errors.New("Jobs system tool has no host conversation context")
 	}
 	origin := *e.AcceptedOrigin
 	principal := origin.Endpoint.PrincipalID

@@ -129,12 +129,6 @@ func (s *IndexService) ReadIndexActivity(ctx context.Context) (seam.PalaceIndexA
 			s.activityUnavailable("run_unavailable", "database", parts[0], "run_id", parts[1])
 			return out, fmt.Errorf("Palace index run %q/%q is unavailable", parts[0], parts[1])
 		}
-		if run.Database != parts[0] || run.RunID != parts[1] {
-			out.Available = false
-			s.activityUnavailable("runtime_failure_identity_mismatch", "database", parts[0], "run_id", parts[1],
-				"native_database", run.Database, "native_run_id", run.RunID)
-			return out, fmt.Errorf("Palace index runtime failure identity does not match its native run")
-		}
 		seen[key] = struct{}{}
 		if stateIsLive(run.State) {
 			out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: parts[0], RunID: parts[1], Attempt: run.Attempt, State: "failed", Observed: now})

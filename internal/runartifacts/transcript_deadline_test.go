@@ -24,9 +24,6 @@ func (e *expiringTranscriptTargets) ResolveRunTranscriptTargets(context.Context,
 		{RunID: "r", ConversationID: "conv0002", StandingAgentID: "a"},
 	}, nil
 }
-func (*expiringTranscriptTargets) ValidateRunTranscriptTarget(context.Context, seam.RunTranscriptTarget) error {
-	return nil
-}
 func (e *expiringTranscriptTargets) ArtifactTranscript(_ context.Context, c seam.ConversationCoordinate) (seam.ConversationCoordinate, int64, error) {
 	e.loads++
 	e.cancel()

@@ -23,8 +23,8 @@ type runWriteAttempt struct {
 }
 
 func preparePinnedRunAttempt(ctx context.Context, jobs *jobfiles.Store, expected jobfiles.Job, before, after *runDoc) (attempt *runWriteAttempt, err error) {
-	if ctx == nil || jobs == nil || before == nil || after == nil || before.RunID == "" || before.RunID != after.RunID || hasUnretainedRunFields(reflect.ValueOf(after), make(map[uintptr]bool)) {
-		return nil, errors.New("the run's live identity cannot be retained exactly")
+	if ctx == nil || jobs == nil || before == nil || after == nil || before.RunID == "" || before.RunID != after.RunID {
+		return nil, errors.New("the run write target is incomplete")
 	}
 	if err = ctx.Err(); err != nil {
 		return nil, err
@@ -49,11 +49,9 @@ func preparePinnedRunAttempt(ctx context.Context, jobs *jobfiles.Store, expected
 	if archived {
 		return nil, errors.New("the run is archived")
 	}
+	// Compare-and-swap: another writer changed the saved run since it was read.
 	if !reflect.DeepEqual(job, expected) {
 		return nil, errors.New("the exact retained run envelope changed")
-	}
-	if err = retainedRunMatches(expected, before); err != nil {
-		return nil, err
 	}
 	if err = ctx.Err(); err != nil {
 		return nil, err

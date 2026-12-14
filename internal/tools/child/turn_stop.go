@@ -34,12 +34,9 @@ func observeTurnChildFinished(ctx context.Context, cfg Config, parentOperationID
 	if ctx == nil || cfg.Store == nil || cfg.Lifetime == nil {
 		return false, errors.New("child state authority unavailable")
 	}
-	producer, identity, err := cfg.Store.OpenChildMessageProducer(ctx, cfg.Lifetime, parentOperationID, originID)
+	producer, _, err := cfg.Store.OpenChildMessageProducer(ctx, cfg.Lifetime, parentOperationID, originID)
 	if err != nil {
 		return false, err
-	}
-	if identity.ResourceID != parentOperationID {
-		return false, errors.New("child state producer does not match its parent turn")
 	}
 	snapshot, err := cfg.Store.ReadWorkExecution(ctx, producer, originID)
 	if err != nil {
@@ -72,12 +69,9 @@ func stopTurnChild(ctx context.Context, cfg Config, parentOperationID, originID 
 	if ctx == nil || cfg.Store == nil || cfg.Messages == nil || cfg.Lifetime == nil {
 		return "", errors.New("child stop authority unavailable")
 	}
-	producer, identity, err := cfg.Store.OpenChildMessageProducer(ctx, cfg.Lifetime, parentOperationID, originID)
+	producer, _, err := cfg.Store.OpenChildMessageProducer(ctx, cfg.Lifetime, parentOperationID, originID)
 	if err != nil {
 		return "", err
-	}
-	if identity.ResourceID != parentOperationID {
-		return "", errors.New("child stop producer does not match its parent turn")
 	}
 	return stopTurnChildByOrigin(ctx, cfg, producer, parentOperationID, originID, cause)
 }
@@ -97,9 +91,6 @@ func observeTurnChildStop(ctx context.Context, cfg Config, originID seam.OpaqueI
 	case "stop_requested":
 		return message.ChildStopCancelRequested, nil
 	case "stopped":
-		if stopped.Stop == nil || stopped.Stop.StopID == "" || stopped.Stop.OperationID == "" || stopped.Stop.ReceiptID == "" || stopped.Stop.Command.ChildWorkOriginID != originID {
-			return "", errors.New("child stop has no qualified pre-admission receipt")
-		}
 		return message.ChildStopStopped, nil
 	case "already_finished":
 		if stopped.Invocation == nil || stopped.Invocation.WorkOriginID != originID || !observedTerminalChildInvocation(stopped.Invocation) {

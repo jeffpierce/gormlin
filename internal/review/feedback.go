@@ -101,8 +101,8 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	if target.AttemptID != proposal.AttemptID || target.RunID != proposal.RunID || target.TaskID != proposal.TaskID || target.Child.ConversationID == "" {
-		return seam.ReviewActionReceipt{}, errors.New("review: proposing work no longer matches the retained proposal")
+	if target.Child.ConversationID == "" {
+		return seam.ReviewActionReceipt{}, errors.New("review: the proposing worker's conversation is unknown")
 	}
 	root, err := a.store.rootReviewIdentity(ctx, identity)
 	if err != nil {
@@ -118,9 +118,6 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	current, err := a.conversations.ReadConversationCoordinate(ctx, target.Child.ConversationID)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
-	}
-	if current.StandingAgentID != target.Child.StandingAgentID {
-		return seam.ReviewActionReceipt{}, errors.New("review: proposing conversation identity changed")
 	}
 
 	task := seam.NewOpaqueID()
@@ -180,15 +177,8 @@ func (a *FeedbackAuthority) openProducer(ctx context.Context, task seam.OpaqueID
 		if err != nil {
 			return err
 		}
-		if resource.Producer != got || resource.Delivery.WorkOriginID != "" {
+		if resource.Delivery.WorkOriginID != "" {
 			return errors.New("review: feedback resource unavailable")
-		}
-		target, _, err := a.store.qualifyReviewOrigin(vctx, resource.Identity)
-		if err != nil {
-			return err
-		}
-		if target != resource.Target {
-			return errors.New("review: feedback target is no longer accepted")
 		}
 		return nil
 	}
@@ -229,15 +219,8 @@ func (a *FeedbackAuthority) producerForResource(lifetime context.Context, resour
 		if err != nil {
 			return err
 		}
-		if current.Producer != got || current.Delivery.WorkOriginID == "" {
+		if current.Delivery.WorkOriginID == "" {
 			return errors.New("review: feedback resource unavailable")
-		}
-		target, _, err := a.store.qualifyReviewOrigin(vctx, current.Identity)
-		if err != nil {
-			return err
-		}
-		if target != current.Target {
-			return errors.New("review: feedback target is no longer accepted")
 		}
 		return nil
 	}

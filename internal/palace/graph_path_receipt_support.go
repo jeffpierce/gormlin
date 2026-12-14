@@ -27,14 +27,6 @@ func pathrValidateAdmission(decision, reason string, admission pathrAdmission) e
 	if strings.TrimSpace(admission.Rule) == "" {
 		return fmt.Errorf("graph path receipt admission rule is required")
 	}
-	for i, evidence := range admission.Evidence {
-		if strings.TrimSpace(evidence) == "" {
-			return fmt.Errorf("graph path receipt admission evidence %d is empty", i)
-		}
-	}
-	if admission.Basis == pathrAdmissionIndependentSoftEvidence && len(admission.Evidence) == 0 {
-		return fmt.Errorf("graph path receipt independent soft evidence is required")
-	}
 	return nil
 }
 

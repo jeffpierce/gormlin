@@ -29,9 +29,6 @@ func (m *movingTranscripts) ResolveRunTranscriptTargets(context.Context, seam.Op
 	m.heads++
 	return []seam.RunTranscriptTarget{{RunID: "r", ConversationID: "conv0001", StandingAgentID: "a", HeadID: seam.OpaqueID("head" + string(rune('a'+m.heads))), Generation: 1}}, nil
 }
-func (*movingTranscripts) ValidateRunTranscriptTarget(context.Context, seam.RunTranscriptTarget) error {
-	return nil
-}
 func (m *movingTranscripts) ArtifactTranscript(_ context.Context, c seam.ConversationCoordinate) (seam.ConversationCoordinate, int64, error) {
 	m.reads++
 	return c, 195 << 20, nil

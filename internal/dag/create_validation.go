@@ -2,6 +2,7 @@ package dag
 
 import (
 	"encoding/json"
+	"fmt"
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -44,8 +45,12 @@ func validateCreate(cmd seam.DAGCreateCommand) error {
 			return invalid("task_key", "DAG task keys must be unique and bounded")
 		}
 		seen[t.Key] = true
-		if !utf8.ValidString(t.Title) || utf8.RuneCountInString(t.Title) > 200 || t.StandingAgentID == "" || !boundedDAGText(string(t.StandingAgentID), 512) || ((t.RouteModel == nil) == (t.ModelBindingID == "")) || (t.ModelBindingID != "" && !boundedDAGText(string(t.ModelBindingID), 512)) || t.Instructions == "" || !utf8.ValidString(t.Instructions) || len(t.Instructions) > 64<<10 {
-			return invalid("task_spec", "DAG task metadata is incomplete or oversized")
+		// An over-long title is cut at create (create.go), not refused.
+		if !utf8.ValidString(t.Title) || t.StandingAgentID == "" || !boundedDAGText(string(t.StandingAgentID), 512) || ((t.RouteModel == nil) == (t.ModelBindingID == "")) || (t.ModelBindingID != "" && !boundedDAGText(string(t.ModelBindingID), 512)) || t.Instructions == "" || !utf8.ValidString(t.Instructions) {
+			return invalid("task_spec", fmt.Sprintf("DAG task %q metadata is incomplete", t.Key))
+		}
+		if len(t.Instructions) > 64<<10 {
+			return invalid("task_instructions_bound", fmt.Sprintf("DAG task %q instructions are %d bytes; the limit is %d.", t.Key, len(t.Instructions), 64<<10))
 		}
 		if t.Effort != "" && !seam.ValidReasoningEffort(t.Effort) {
 			return invalid("task_effort", "DAG task effort is not a valid native effort token")

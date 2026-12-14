@@ -31,16 +31,10 @@ func Caller(ctx context.Context, call tools.ToolCall) (tools.ExecutionContext, s
 		execution = tools.ExecutionContextFrom(ctx)
 	}
 	accepted := execution.AcceptedOrigin
-	if accepted == nil || accepted.Kind == "" || execution.OperationID == "" || call.ID == "" {
-		return execution, seam.JobControlActor{}, tools.Origin{}, &Error{CodeOriginMissing, "accepted job caller coordinates are unavailable"}
+	if accepted == nil {
+		return execution, seam.JobControlActor{}, tools.Origin{}, &Error{CodeOriginMissing, "the job tool has no host conversation context"}
 	}
 	ep := accepted.Endpoint
-	if accepted.ConversationID == "" {
-		return execution, seam.JobControlActor{}, tools.Origin{}, &Error{CodeOriginMissing, "accepted job origin is incomplete"}
-	}
-	if execution.ToolCallID != "" && execution.ToolCallID != call.ID {
-		return execution, seam.JobControlActor{}, tools.Origin{}, &Error{seam.CodeJobConflict, "host tool call coordinate does not match dispatch"}
-	}
 	actor := seam.JobControlActor{Endpoint: ep, OperationID: execution.OperationID, ToolCallID: seam.OpaqueID(call.ID)}
 	origin := tools.Origin{Kind: accepted.Kind, ID: string(accepted.AttachmentID)}
 	if accepted.Kind == "work" && accepted.Work != nil {
@@ -55,9 +49,6 @@ func Producer(ctx context.Context, call tools.ToolCall) (seam.JobProducer, tools
 	execution, actor, origin, err := Caller(ctx, call)
 	if err != nil {
 		return seam.JobProducer{}, origin, err
-	}
-	if execution.StandingAgentID == "" || execution.ConfigRevision.IsZero() {
-		return seam.JobProducer{}, origin, &Error{CodeOriginMissing, "accepted standing agent or configuration revision is unavailable"}
 	}
 	accepted := *execution.AcceptedOrigin
 	return seam.JobProducer{

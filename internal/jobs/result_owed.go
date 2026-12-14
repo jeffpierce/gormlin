@@ -55,17 +55,11 @@ func (s *Store) ResultOwed(ctx context.Context, job jobfiles.Job) (owed bool, wh
 	if err != nil {
 		return false, "", fmt.Errorf("read command job %s: %w", job.ID, err)
 	}
-	if err := validateResultIdentity(b); err != nil {
-		return false, "", err
-	}
 	switch disp, reason := resultDisposition(b); disp {
 	case owesNothing:
 		return false, "", nil
 	case unsettled:
 		return true, reason, nil
-	}
-	if err := validateTransferredResult(b); err != nil {
-		return false, "", err
 	}
 	d := b.Delivery
 	if d.Resolution != nil && d.Resolution.State == seam.JobResultResolutionSettled &&

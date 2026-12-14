@@ -50,11 +50,11 @@ func TestDelegatedConversationWakeAndOperatorTurnCannotMintNewGrant(t *testing.T
 				}
 				if source == "work_wake" {
 					// A stamped callback cannot override the conversation's
-					// retained owner, even with an internally valid grant.
+					// retained owner: the retained grant is the one used.
 					c.OperatorGrant = retained.Clone()
 					c.OperatorGrant.ConversationID = "different-parent"
-					if got, err := a.admitOperatorGrant(context.Background(), c, &tier, &workspace); got != nil || err == nil {
-						t.Fatalf("mismatched grant=%+v err=%v", got, err)
+					if got, err := a.admitOperatorGrant(context.Background(), c, &tier, &workspace); err != nil || got == nil || got.ConversationID != "parent" {
+						t.Fatalf("stamped grant=%+v err=%v; want the retained parent grant", got, err)
 					}
 					c.OperatorGrant = nil
 				}

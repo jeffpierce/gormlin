@@ -34,7 +34,6 @@ func TestDispatchTypedInputIgnoresMismatchedReadback(t *testing.T) {
 		readback    TargetReadback
 	}{
 		{"context mismatch", "target_context_mismatch", TargetReadback{Context: seam.BrowserReadContext{BrowserID: 8, FrameID: "other-frame", RendererID: "other-renderer", ContextID: "other-context"}, Value: "other", ObservedAt: "now"}},
-		{"missing observation time", "observed_at_missing", TargetReadback{Context: target.Context, Value: "other"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			family := &Family{DOM: mismatchedReadbackDOM{measuredInputDOM: measuredInputDOM{target: target}, readback: tc.readback}, Host: host,

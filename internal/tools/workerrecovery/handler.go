@@ -64,28 +64,18 @@ func Handler(recovery seam.WorkerRecovery) tools.RichHandler {
 
 func actorFrom(ctx context.Context, callID string) (seam.LiveControlActor, error) {
 	execution := tools.ExecutionContextFrom(ctx)
-	if callID == "" || execution.AcceptedOrigin == nil {
-		return seam.LiveControlActor{}, errors.New("accepted worker_recovery caller provenance is missing")
+	if execution.AcceptedOrigin == nil {
+		return seam.LiveControlActor{}, errors.New("worker_recovery has no host conversation context")
 	}
 	origin := *execution.AcceptedOrigin
+	if origin.Kind != "local-gui" && origin.Kind != "work" {
+		return seam.LiveControlActor{}, errors.New("worker_recovery requires accepted local-gui or work origin")
+	}
+	principal := origin.Endpoint.PrincipalID
 	if origin.Work != nil {
 		work := *origin.Work
 		origin.Work = &work
-	}
-	var principal seam.OpaqueID
-	switch origin.Kind {
-	case "local-gui":
-		if origin.Work != nil {
-			return seam.LiveControlActor{}, errors.New("worker_recovery origin is inconsistent")
-		}
-		principal = origin.Endpoint.PrincipalID
-	case "work":
-		if origin.Work == nil {
-			return seam.LiveControlActor{}, errors.New("accepted worker_recovery work origin is missing")
-		}
-		principal = origin.Work.Producer.PrincipalID
-	default:
-		return seam.LiveControlActor{}, errors.New("worker_recovery requires accepted local-gui or work origin")
+		principal = work.Producer.PrincipalID
 	}
 	return seam.LiveControlActor{PrincipalID: principal, OperationID: execution.OperationID,
 		ToolCallID: callID, StandingAgentID: execution.StandingAgentID,

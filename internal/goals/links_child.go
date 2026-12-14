@@ -82,9 +82,8 @@ func (s *Store) linkChildRecordRev(goalID seam.OpaqueID, link childRecord, atCur
 	return added, revision, err
 }
 
-// checkChildOwner reads which goal already owns the child origin. linked is true when it is this goal with the
-// same provenance (nothing to add); another goal, or different provenance, is an error, never a relink. The
-// caller holds the link lock.
+// checkChildOwner reads which goal already owns the child origin. linked is true when it is this goal (nothing
+// to add); another goal is an error, never a relink. The caller holds the link lock.
 func (s *Store) checkChildOwner(goalID seam.OpaqueID, link childRecord) (linked bool, err error) {
 	if err = s.ensureAttributionIndex(); err != nil {
 		return false, err
@@ -107,13 +106,11 @@ func (s *Store) checkChildOwner(goalID seam.OpaqueID, link childRecord) (linked 
 		s.forgetOrigin(link.WorkOriginID)
 		return false, nil
 	}
-	c := owner.body.Children[idx]
 	if owner.id() != goalID {
 		return false, fmt.Errorf("goals: child work origin already belongs to another goal")
 	}
-	if link.ParentOperationID != "" && (c.GoalRevision != link.GoalRevision || c.ParentOperationID != link.ParentOperationID) ||
-		c.Kind != link.Kind || c.JobAttemptID != link.JobAttemptID {
-		return false, fmt.Errorf("goals: child origin already has different goal provenance")
+	if c := owner.body.Children[idx]; c.Kind != link.Kind || c.JobAttemptID != link.JobAttemptID {
+		return false, fmt.Errorf("goals: child origin is already linked as another kind or job attempt")
 	}
 	return true, nil
 }

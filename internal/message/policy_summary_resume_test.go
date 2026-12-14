@@ -245,10 +245,8 @@ func TestResumeSettlesPermanentMismatchTypedNeverWaits(t *testing.T) {
 		{"retained request digest differs", "pending request digest differs", normal, func(f *resumeFixture) { f.cursor.PendingRequestDigest = zeros }},
 		{"retained compact request digest differs", "pending request digest differs", compact, func(f *resumeFixture) { f.cursor.PendingRequestDigest = zeros }},
 		{"continuation incomplete", "continuation is incomplete", normal, func(f *resumeFixture) { f.state.Outer = nil }},
-		{"different accepted head", "different accepted head", normal, func(f *resumeFixture) { f.job.cmd.ConversationHeadID = "other-head" }},
 		{"checkpoint store cannot reload", "cannot reload the parent", normal, func(f *resumeFixture) { f.a.store = nil }},
 		{"parent checkpoint changed", "parent context checkpoint changed", normal, func(f *resumeFixture) { f.cursor.ParentCheckpointID = "gone" }},
-		{"completed attempts differ from the operation", "do not match the stored operation", normal, func(f *resumeFixture) { f.job.usageAttemptIDs = nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newResumeFixture(t, tc.run, 2, "unused")

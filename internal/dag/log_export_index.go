@@ -14,9 +14,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ErrLogExportTailIncomplete preserves an uncertain receipt for recovery.
-var ErrLogExportTailIncomplete = errors.New("the final transition-log export index record is incomplete")
-
 // The index is an append-only job sidecar. The jobfiles placement lock keeps
 // reads and appends ordered with archive, unarchive, and deletion.
 func (s *Store) withLogExportIndex(run seam.OpaqueID, fn func(string) error) error {
@@ -42,46 +39,48 @@ func ensureLogExportIndex(path string) error {
 	return err
 }
 
-// appendLogExport refuses a torn tail instead of silently truncating evidence.
-// A complete line left by an uncertain write can be found by command replay.
-func appendLogExport(path string, receipt seam.DAGLogExportReceipt) error {
+// appendLogExport appends one receipt line. A final line left unterminated by
+// an interrupted write is closed with a newline first, so it stays one
+// unreadable line that readers skip; closedTail reports that it happened.
+func appendLogExport(path string, receipt seam.DAGLogExportReceipt) (closedTail bool, err error) {
+	raw, err := json.Marshal(receipt)
+	if err != nil {
+		return false, err
+	}
+	if len(raw) > filestore.MaxLineBytes {
+		return false, fmt.Errorf("log export index record exceeds the line bound")
+	}
 	f, err := os.OpenFile(path, os.O_RDWR, 0o600)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if info.Size() > 0 {
 		var last [1]byte
 		if _, err = f.ReadAt(last[:], info.Size()-1); err != nil {
-			return err
+			return false, err
 		}
 		if last[0] != '\n' {
-			return ErrLogExportTailIncomplete
+			raw, closedTail = append([]byte{'\n'}, raw...), true
 		}
 	}
-	raw, err := json.Marshal(receipt)
-	if err != nil {
-		return err
-	}
-	if len(raw) > filestore.MaxLineBytes {
-		return fmt.Errorf("log export index record exceeds the line bound")
-	}
 	if _, err = f.Seek(0, io.SeekEnd); err != nil {
-		return err
+		return closedTail, err
 	}
 	if _, err = f.Write(append(raw, '\n')); err != nil {
-		return err
+		return closedTail, err
 	}
-	return f.Sync()
+	return closedTail, f.Sync()
 }
 
 // readLogExportPage uses a byte cursor, so the index is never loaded whole.
-// A partial or malformed record is an error, never an apparently complete page.
-func readLogExportPage(path string, run seam.OpaqueID, offset, cutoff int64, limit int, required bool) ([]seam.DAGLogExportReceipt, int64, bool, error) {
+// A line that does not decode to a receipt, and an unterminated final line,
+// are skipped.
+func readLogExportPage(path string, _ seam.OpaqueID, offset, cutoff int64, limit int, required bool) ([]seam.DAGLogExportReceipt, int64, bool, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) && !required {
 		if offset != 0 {
@@ -127,12 +126,12 @@ func readLogExportPage(path string, run seam.OpaqueID, offset, cutoff int64, lim
 		if readErr != nil {
 			return rows, next, false, readErr
 		}
+		next += int64(len(line)) + 1
 		var receipt seam.DAGLogExportReceipt
-		if err = json.Unmarshal(line, &receipt); err != nil || receipt.RunID != run || receipt.CommandID == "" || receipt.ReceiptID == "" || receipt.Digest == "" {
-			return rows, next, false, fmt.Errorf("log export index contains an invalid record")
+		if json.Unmarshal(line, &receipt) != nil || receipt.CommandID == "" || receipt.ReceiptID == "" || receipt.Digest == "" {
+			continue
 		}
 		rows = append(rows, receipt)
-		next += int64(len(line)) + 1
 	}
 	_, err = reader.Peek(1)
 	if errors.Is(err, io.EOF) {
@@ -144,8 +143,7 @@ func readLogExportPage(path string, run seam.OpaqueID, offset, cutoff int64, lim
 	return rows, next, true, nil
 }
 
-// logExportIndexEnd freezes the byte boundary before a catalog read. The page
-// reader reports any torn tail after retaining the earlier verified records.
+// logExportIndexEnd freezes the byte boundary before a catalog read.
 func logExportIndexEnd(path string, required bool) (int64, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) && !required {
@@ -162,8 +160,9 @@ func logExportIndexEnd(path string, required bool) (int64, error) {
 	return info.Size(), nil
 }
 
-// readLatestLogExport reads only the final bounded record for the run header.
-func readLatestLogExport(path string, run seam.OpaqueID, required bool) (*seam.DAGLogExportReceipt, error) {
+// readLatestLogExport reads only the final complete record for the run
+// header; an unterminated or undecodable final line gives no latest export.
+func readLatestLogExport(path string, _ seam.OpaqueID, required bool) (*seam.DAGLogExportReceipt, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) && !required {
 		return nil, nil
@@ -176,100 +175,49 @@ func readLatestLogExport(path string, run seam.OpaqueID, required bool) (*seam.D
 	if err != nil || info.Size() == 0 {
 		return nil, err
 	}
-	var last [1]byte
-	if _, err = f.ReadAt(last[:], info.Size()-1); err != nil {
+	end, err := lastNewline(f, info.Size())
+	if err != nil || end < 0 {
 		return nil, err
 	}
-	if last[0] != '\n' {
-		return nil, ErrLogExportTailIncomplete
+	start, err := lastNewline(f, end)
+	if err != nil {
+		return nil, err
 	}
-	end, start := info.Size()-1, info.Size()-1
-	for start > 0 && info.Size()-1-start <= filestore.MaxLineBytes {
-		start -= 4096
-		if start < 0 {
-			start = 0
-		}
-		part := make([]byte, end-start)
-		if _, err = f.ReadAt(part, start); err != nil {
-			return nil, err
-		}
-		for i := len(part) - 1; i >= 0; i-- {
-			if part[i] == '\n' {
-				start += int64(i + 1)
-				goto found
-			}
-		}
-		end = start
-	}
-found:
-	if info.Size()-1-start > filestore.MaxLineBytes {
+	start++
+	if end-start > filestore.MaxLineBytes {
 		return nil, fmt.Errorf("log export index record exceeds the line bound")
 	}
-	buf := make([]byte, info.Size()-1-start)
+	buf := make([]byte, end-start)
 	if _, err = f.ReadAt(buf, start); err != nil {
 		return nil, err
 	}
 	var receipt seam.DAGLogExportReceipt
-	if err = json.Unmarshal(buf, &receipt); err != nil || receipt.RunID != run || receipt.CommandID == "" || receipt.ReceiptID == "" || receipt.Digest == "" {
-		return nil, fmt.Errorf("log export index contains an invalid final record")
+	if json.Unmarshal(buf, &receipt) != nil || receipt.Digest == "" {
+		return nil, nil
 	}
 	return &receipt, nil
 }
 
-// recoverLogExportTail repairs only a complete, valid JSON receipt whose
-// terminating newline was interrupted. A partial record is never truncated:
-// its command or receipt may have been acknowledged before damage occurred.
-func recoverLogExportTail(path string, run seam.OpaqueID, required bool, verify func(seam.DAGLogExportReceipt) error) (*seam.DAGLogExportReceipt, error) {
-	f, err := os.OpenFile(path, os.O_RDWR, 0o600)
-	if errors.Is(err, os.ErrNotExist) && !required {
-		return nil, nil
+// lastNewline is the offset of the last '\n' before end, searched back at
+// most one line bound; -1 when there is none.
+func lastNewline(f *os.File, end int64) (int64, error) {
+	limit := max(end-int64(filestore.MaxLineBytes)-1, 0)
+	for pos := end; pos > limit; {
+		from := max(pos-4096, limit)
+		part := make([]byte, pos-from)
+		if _, err := f.ReadAt(part, from); err != nil {
+			return -1, err
+		}
+		if i := bytes.LastIndexByte(part, '\n'); i >= 0 {
+			return from + int64(i), nil
+		}
+		pos = from
 	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || info.Size() == 0 {
-		return nil, err
-	}
-	var last [1]byte
-	if _, err = f.ReadAt(last[:], info.Size()-1); err != nil {
-		return nil, err
-	}
-	if last[0] == '\n' {
-		return nil, nil
-	}
-	start := info.Size() - int64(filestore.MaxLineBytes) - 1
-	if start < 0 {
-		start = 0
-	}
-	tail := make([]byte, info.Size()-start)
-	if _, err = f.ReadAt(tail, start); err != nil {
-		return nil, err
-	}
-	at := bytes.LastIndexByte(tail, '\n')
-	if at < 0 && start != 0 {
-		return nil, ErrLogExportTailIncomplete
-	}
-	var receipt seam.DAGLogExportReceipt
-	if err = json.Unmarshal(tail[at+1:], &receipt); err != nil || receipt.SchemaVersion != seam.DAGLogExportedSchema || receipt.RunID != run || receipt.CommandID == "" || receipt.ReceiptID == "" || receipt.Digest == "" || receipt.MediaType == "" || receipt.Path == "" || receipt.CreatedAt.IsZero() {
-		return nil, ErrLogExportTailIncomplete
-	}
-	if err = verify(receipt); err != nil {
-		return nil, err
-	}
-	if _, err = f.Seek(0, io.SeekEnd); err != nil {
-		return nil, err
-	}
-	if _, err = f.Write([]byte{'\n'}); err != nil {
-		return nil, err
-	}
-	if err = f.Sync(); err != nil {
-		return nil, err
-	}
-	return &receipt, nil
+	return -1, nil
 }
 
+// readLogExportLine reads one terminated line; an unterminated final line
+// reads as the end of the index.
 func readLogExportLine(reader *bufio.Reader) ([]byte, error) {
 	var line []byte
 	for {
@@ -281,8 +229,8 @@ func readLogExportLine(reader *bufio.Reader) ([]byte, error) {
 		if errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
-		if errors.Is(err, io.EOF) && len(line) > 0 {
-			return nil, ErrLogExportTailIncomplete
+		if errors.Is(err, io.EOF) {
+			return nil, io.EOF
 		}
 		if err != nil {
 			return nil, err

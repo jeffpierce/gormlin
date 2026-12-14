@@ -54,7 +54,7 @@ func submit(ctx context.Context, cfg Config, call tools.ToolCall, p params, acto
 			if refusal != nil {
 				return out, refusal
 			}
-			if !seam.SameRouteModelSelection(choice.RouteModelIntent, *selected) || !choice.ProvenanceValid() {
+			if !seam.SameRouteModelSelection(choice.RouteModelIntent, *selected) {
 				return out, errors.New("Jobs system route qualification changed the selected account, route, payer, model or mode")
 			}
 			spec.RouteModel = seam.CloneRouteModelCoordinate(&choice)

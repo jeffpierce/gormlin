@@ -2,59 +2,13 @@ package dag
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) recoverLogExportIndexTail(ctx context.Context, run seam.OpaqueID) (string, error) {
-	var required bool
-	if err := s.read(run, func(r *runDoc) error { required = r.LogExportIndex; return nil }); err != nil {
-		return "", err
-	}
-	indexPath := fmt.Sprintf("jobs/dag/%s.logexports or jobs/archive/dag/<YYYY-MM>/%s.logexports", run, run)
-	repaired := false
-	err := s.withLogExportIndex(run, func(path string) error {
-		indexPath = path
-		recovered, err := recoverLogExportTail(path, run, required, func(receipt seam.DAGLogExportReceipt) error {
-			if s.objects == nil {
-				return fmt.Errorf("the object store is unavailable for receipt recovery")
-			}
-			ref := objects.Ref{Digest: receipt.Digest, MediaType: receipt.MediaType, Size: receipt.Size}
-			canonical, pathErr := s.objects.Path(ref)
-			if pathErr != nil || canonical != receipt.Path || s.objects.URI(ref) != receipt.URI {
-				return fmt.Errorf("the retained receipt object identity cannot be verified")
-			}
-			raw, readErr := s.objects.Read(ctx, ref)
-			if readErr != nil {
-				return fmt.Errorf("verify retained receipt object: %w", readErr)
-			}
-			var document logExportDocument
-			if json.Unmarshal(raw, &document) != nil || document.SchemaVersion != "gormlin.dag.log.document.v1" || document.RunID != receipt.RunID ||
-				document.RunRevision != receipt.RunRevision || document.FirstSequence != receipt.FirstSequence || document.LastSequence != receipt.LastSequence ||
-				document.PrunedThrough != receipt.PrunedThrough || document.EntryCount != receipt.EntryCount || len(document.Entries) != receipt.EntryCount {
-				return fmt.Errorf("retained transition-log object does not match its receipt")
-			}
-			return nil
-		})
-		if err == nil && recovered != nil {
-			repaired = true
-			s.log.Info("dag.run.log_export_tail_recovered", "module", "dag", "run_id", run, "command_id", recovered.CommandID,
-				"receipt_id", recovered.ReceiptID, "digest", recovered.Digest, "effect", "verified complete receipt newline restored")
-		}
-		return err
-	})
-	if repaired {
-		if jobs, err := s.jobs(); err == nil {
-			jobs.SidecarChanged(kindDAG)
-		}
-	}
-	return indexPath, err
-}
-
-// findLogExportLocked finds an exact command in both legacy and indexed data.
+// findLogExportLocked finds an exact command in both legacy and indexed data;
+// when one command has more than one receipt, the newest is the answer.
 func (s *Store) findLogExportLocked(r *runDoc, command seam.OpaqueID) (seam.DAGLogExportReceipt, bool, error) {
 	var found seam.DAGLogExportReceipt
 	cursor := ""
@@ -66,9 +20,6 @@ func (s *Store) findLogExportLocked(r *runDoc, command seam.OpaqueID) (seam.DAGL
 		for _, row := range rows {
 			if row.CommandID != command {
 				continue
-			}
-			if found.ReceiptID != "" && found.ReceiptID != row.ReceiptID {
-				return found, false, fmt.Errorf("log export command has conflicting retained receipts")
 			}
 			found = row
 		}
@@ -139,8 +90,16 @@ func (s *Store) keepLogExport(receipt seam.DAGLogExportReceipt) (seam.DAGLogExpo
 		s.mu.Unlock()
 		r = updated
 	}
-	if err = s.withLogExportIndex(receipt.RunID, func(path string) error { return appendLogExport(path, receipt) }); err != nil {
+	closedTail := false
+	if err = s.withLogExportIndex(receipt.RunID, func(path string) (appendErr error) {
+		closedTail, appendErr = appendLogExport(path, receipt)
+		return appendErr
+	}); err != nil {
 		return seam.DAGLogExportReceipt{}, err
+	}
+	if closedTail {
+		s.log.Info("dag.run.log_export_tail_closed", "module", "dag", "run_id", receipt.RunID, "command_id", receipt.CommandID,
+			"effect", "an unterminated earlier index line was closed with a newline and is skipped by readers")
 	}
 	s.mu.Lock()
 	s.reg.catalog++

@@ -10,7 +10,7 @@ import (
 )
 
 func collectLineageEvidence(ctx context.Context, goals seam.GoalAuthority, specs seam.GoalSpecRevisionReader,
-	receipts seam.GoalCompletionReceiptReader, chain []seam.GoalEfficiencyAcceptanceEvent) ([]seam.GoalAccountingSnapshot, []seam.GoalAttemptAccounting, string, string) {
+	chain []seam.GoalEfficiencyAcceptanceEvent) ([]seam.GoalAccountingSnapshot, []seam.GoalAttemptAccounting, string, string) {
 	allSnapshots := make([]seam.GoalAccountingSnapshot, 0)
 	attempts := make([]seam.GoalAttemptAccounting, 0)
 	state, reason := "complete", ""
@@ -25,14 +25,6 @@ func collectLineageEvidence(ctx context.Context, goals seam.GoalAuthority, specs
 				return allSnapshots, attempts, "unavailable", "Exact linked specification, completion receipt, or accounting is unavailable."
 			}
 		} else {
-			spec, err := specs.ReadGoalSpecRevision(ctx, accepted.PrincipalID, accepted.GoalID, accepted.GoalRevision)
-			if err != nil || spec.SpecDigest != accepted.SpecDigest {
-				return allSnapshots, attempts, "unavailable", "An exact linked specification fingerprint is unavailable."
-			}
-			receipt, err := receipts.CompletionReceipt(ctx, accepted.PrincipalID, accepted.GoalID, accepted.CompletionReceiptID)
-			if err != nil || receipt.Revision != accepted.GoalRevision {
-				return allSnapshots, attempts, "unavailable", "An exact linked completion receipt is unavailable."
-			}
 			page, err := goals.ReadGoal(ctx, seam.GoalReadQuery{GoalID: accepted.GoalID, PrincipalID: accepted.PrincipalID, Limit: 1})
 			if err != nil || len(page.Goals) != 1 {
 				return allSnapshots, attempts, "unavailable", "A linked goal accounting projection is unavailable."

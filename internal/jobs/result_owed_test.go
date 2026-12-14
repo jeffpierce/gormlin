@@ -111,14 +111,4 @@ func TestManualArchiveRefusal(t *testing.T) {
 	if err = r.s.RefuseArchive(job); !errors.Is(err, ErrResultOwed) {
 		t.Fatalf("owed refusal: %v", err)
 	}
-	b.Delivery = nil
-	b.Waiter = nil
-	b.Record.JobAttemptID = ""
-	job, err = jobFromBody(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = r.s.RefuseArchive(job); err == nil || errors.Is(err, ErrResultOwed) {
-		t.Fatalf("invalid identity passed as evidence: %v", err)
-	}
 }

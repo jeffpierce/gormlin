@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -21,7 +20,7 @@ func (s *Store) qualifyWorktreeFeedback(ctx context.Context, resource FeedbackRe
 		return seam.DAGWorkerTarget{}, errors.New("review: retained worktree feedback source unavailable")
 	}
 	t := resource.Target
-	target, binding, model, err := source.WorktreeFeedbackSource(ctx, t.RunID, t.TaskID, t.AttemptID)
+	target, _, _, err := source.WorktreeFeedbackSource(ctx, t.RunID, t.TaskID, t.AttemptID)
 	if err != nil {
 		return target, err
 	}
@@ -29,8 +28,8 @@ func (s *Store) qualifyWorktreeFeedback(ctx context.Context, resource FeedbackRe
 	if err != nil {
 		return target, err
 	}
-	if target != t || origin == nil || resource.Worktree == nil || *origin != *resource.Worktree || binding != resource.Binding || !reflect.DeepEqual(model, resource.RouteModel) {
-		return target, errors.New("review: retained worktree feedback ownership or selection changed")
+	if origin == nil {
+		return target, fmt.Errorf("review: task %s attempt %s has no worktree", t.TaskID, t.AttemptID)
 	}
 	if s.conversations == nil {
 		return target, errors.New("review: worktree conversation authority unavailable")
@@ -69,15 +68,9 @@ func (a *FeedbackAuthority) requestWorktreeChanges(ctx context.Context, endpoint
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	if target.PrincipalID != endpoint.PrincipalID || target.StandingAgentID != p.StandingAgentID {
-		return seam.ReviewActionReceipt{}, errors.New("review: worktree feedback principal or agent changed")
-	}
 	current, err := a.conversations.ReadConversationCoordinate(ctx, target.Child.ConversationID)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
-	}
-	if current.StandingAgentID != target.Child.StandingAgentID {
-		return seam.ReviewActionReceipt{}, errors.New("review: worktree feedback conversation changed")
 	}
 	task := seam.NewOpaqueID()
 	identity := seam.WorkProducerIdentity{Kind: "review.feedback", ResourceID: task, PrincipalID: target.PrincipalID, StandingAgentID: current.StandingAgentID, ConversationID: current.ConversationID}
@@ -94,8 +87,7 @@ func (a *FeedbackAuthority) requestWorktreeChanges(ctx context.Context, endpoint
 		undo()
 		return seam.ReviewActionReceipt{}, err
 	}
-	// The old wake registry is process-only. Retained lineage is proved above
-	// and carried by the new operator message's upstream task coordinate.
+	// The new operator message carries the upstream task coordinate.
 	input := reviewFeedbackContent(command)
 	input.Blocks[0].Text += fmt.Sprintf("\n\nRevise the task worktree at %s on branch %s. Publish the full replacement changeset with feedback_item_id from this inbox item.", p.Worktree.Path, p.Worktree.Branch)
 	wake, err := a.conversations.AdmitInboxWake(ctx, producer, seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1, InboxOrigin: "operator", InboxSourceRef: "review feedback", Source: current, Destination: current, Binding: binding, RouteModel: model, ExpectedConfigRevision: revision, Upstream: &seam.UpstreamWorkCoordinate{RunID: p.RunID, TaskID: p.TaskID, AttemptID: p.AttemptID}, Input: input})
@@ -120,18 +112,17 @@ func (a *FeedbackAuthority) worktreeFeedbackProducer(ctx context.Context, identi
 		if err != nil {
 			return err
 		}
-		if resource.Producer != identity || resource.Worktree == nil || resource.Delivery.ExecutionState == "interrupted" {
-			return errors.New("review: worktree feedback resource unavailable")
+		if resource.Delivery.ExecutionState == "interrupted" {
+			return errors.New("review: worktree feedback was interrupted")
 		}
-		_, err = a.store.qualifyWorktreeFeedback(ctx, resource)
-		return err
+		return nil
 	})
 }
 
 func readWorktreeFeedbackResource(id seam.OpaqueID, resource FeedbackResource, command seam.ReviewCommand, row *proposalRow, state string) (FeedbackResource, error) {
 	p := row.Proposal
-	if resource.Command != command || p.Worktree == nil || *p.Worktree != *resource.Worktree || resource.Target.RunID != p.RunID || resource.Target.TaskID != p.TaskID || resource.Target.AttemptID != p.AttemptID || resource.Producer.ResourceID != id || resource.Producer.Kind != "review.feedback" || resource.Producer.PrincipalID != seam.OpaqueID(row.Principal) || resource.Producer.ConversationID != resource.Target.Child.ConversationID || resource.Producer.StandingAgentID != resource.Target.Child.StandingAgentID || state != "queued" || p.State != "changes_requested" || p.Revision != command.Revision+1 {
-		return FeedbackResource{}, errors.New("review: worktree feedback resource no longer matches its proposal")
+	if state != "queued" || p.State != "changes_requested" || p.Revision != command.Revision+1 {
+		return FeedbackResource{}, errors.New("review: worktree feedback resource is not queued for this proposal revision")
 	}
 	return resource, nil
 }

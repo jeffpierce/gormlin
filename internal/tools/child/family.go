@@ -61,9 +61,6 @@ func Handler(cfg Config) tools.RichHandler {
 			return tools.ToolResult{}, errors.New("trailing child arguments")
 		}
 		execution := tools.ExecutionContextFrom(ctx)
-		if call.ID == "" || execution.OperationID == "" || execution.StandingAgentID == "" || (execution.ToolCallID != "" && execution.ToolCallID != call.ID) {
-			return tools.ToolResult{}, errors.New("accepted child caller provenance missing")
-		}
 		if p.Action == "status" {
 			if p.OriginID == "" || p.OperationID != "" || p.StandingAgentID != "" || p.BindingID != "" || p.RouteModel != nil || p.Title != "" || p.Effort != "" || p.Input != "" {
 				return tools.ToolResult{}, errors.New("status requires a child work_origin_id")
@@ -79,7 +76,7 @@ func Handler(cfg Config) tools.RichHandler {
 			return tools.ToolResult{}, errors.New("child authority unavailable")
 		}
 		if execution.AcceptedOrigin == nil {
-			return tools.ToolResult{}, errors.New("accepted child caller provenance missing")
+			return tools.ToolResult{}, errors.New("child tool has no host conversation context")
 		}
 		accepted, err := cfg.Store.ReadChildToolCaller(ctx, cfg.Lifetime, execution.OperationID, execution.StandingAgentID, execution.AcceptedOrigin)
 		if err != nil {

@@ -29,9 +29,6 @@ func validateCommand(c seam.GoalCommand, caller seam.GoalCommandContext) error {
 	if c.Action == seam.GoalMove && caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest {
 		return refuse(seam.CodeJobInvalid, "goals: moving a goal to another chat needs the operator's request in the current message")
 	}
-	if caller.Actor == seam.GoalActorPrimaryAgent && caller.DirectHumanRequest && caller.SourceHumanMessageID == "" {
-		return refuse(seam.CodeJobInvalid, "goals: direct human command needs host message provenance")
-	}
 	return nil
 }
 
@@ -93,8 +90,8 @@ func validateSpec(spec seam.GoalSpec, principal seam.OpaqueID, kept []seam.GoalB
 	if strings.TrimSpace(spec.Objective) == "" || spec.Target.StandingAgentID == "" {
 		return refuse(seam.CodeJobInvalid, "goals: objective and exact standing-agent target are required")
 	}
-	if spec.Target.Original.ConversationID == "" || spec.Target.Original.Generation < 0 || spec.Target.Original.HeadID == "" || spec.Target.Original.StandingAgentID != spec.Target.StandingAgentID {
-		return refuse(seam.CodeJobInvalid, "goals: target needs exact conversation, generation, and head provenance")
+	if spec.Target.Original.ConversationID == "" || spec.Target.Original.StandingAgentID != spec.Target.StandingAgentID {
+		return refuse(seam.CodeJobInvalid, "goals: target needs the conversation and its standing agent")
 	}
 	if err := validateSteps(spec.Steps); err != nil {
 		return err

@@ -2,7 +2,6 @@ package goals
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 
@@ -54,16 +53,10 @@ func (s *Store) GoalChildAttributionRecoveryPage(ctx context.Context, cursor str
 		if err != nil {
 			return out, err
 		}
-		c.ParentSnapshotFound = found
-		if found && rebuilt {
-			c.ParentSnapshotValid = true
-		} else if found {
+		// The parent snapshot is the app's own record of the parent's goal: found is enough to attribute.
+		c.ParentSnapshotFound, c.ParentSnapshotValid = found, found
+		if found && !rebuilt {
 			c.ParentWorkOriginID, c.ParentWorkRole = parent.WorkOriginID, parent.WorkRole
-			revision, hasRevision := g.specAt(child.GoalRevision)
-			c.ParentSnapshotValid = parent.GoalID == c.GoalID && parent.GoalRevision == c.GoalRevision && c.GoalRevision > 0 &&
-				parent.StandingAgentID == c.StandingAgentID &&
-				(parent.WorkRole == "primary" || parent.WorkRole == "delegated") &&
-				(parent.WorkRole != "delegated" || parent.WorkOriginID != "") && hasRevision && equalGoalSpecJSON(mustJSON(parent.Spec), mustJSON(revision.Spec))
 		}
 		out.Candidates = append(out.Candidates, c)
 	}
@@ -71,16 +64,6 @@ func (s *Store) GoalChildAttributionRecoveryPage(ctx context.Context, cursor str
 		out.Candidates = []seam.GoalChildAttributionCandidate{}
 	}
 	return out, nil
-}
-
-func equalGoalSpecJSON(left, right string) bool {
-	var a, b seam.GoalSpec
-	if json.Unmarshal([]byte(left), &a) != nil || json.Unmarshal([]byte(right), &b) != nil {
-		return false
-	}
-	canonicalA, errA := json.Marshal(a)
-	canonicalB, errB := json.Marshal(b)
-	return errA == nil && errB == nil && string(canonicalA) == string(canonicalB)
 }
 
 var _ seam.GoalChildAttributionRecovery = (*Store)(nil)

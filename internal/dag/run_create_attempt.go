@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
@@ -22,11 +21,11 @@ type runCreateAttempt struct {
 	entered  bool
 }
 
-// preparePinnedRunCreate runs outside registry/owner locks. Live-only fields
-// cannot be reconstructed from a job, so never silently serialize them away.
+// preparePinnedRunCreate runs outside registry/owner locks. Live-only
+// (json:"-") fields stay in memory and are not saved.
 func preparePinnedRunCreate(ctx context.Context, jobs *jobfiles.Store, run *runDoc) (*runCreateAttempt, error) {
 	if ctx == nil || jobs == nil || run == nil || run.RunID == "" || run.Sequence <= 0 ||
-		parseTime(run.CreatedAt).IsZero() || hasUnretainedRunFields(reflect.ValueOf(run), make(map[uintptr]bool)) {
+		parseTime(run.CreatedAt).IsZero() {
 		return nil, errors.New("the new run's exact retained identity is unavailable")
 	}
 	if err := ctx.Err(); err != nil {
@@ -49,9 +48,6 @@ func preparePinnedRunCreate(ctx context.Context, jobs *jobfiles.Store, run *runD
 	prepared := jobfiles.PrepareAbsentJob(jobfiles.Job{ID: string(frozen.RunID), Kind: kindDAG, Title: frozen.Title,
 		State: state, Cause: runCause(frozen, state), CreatedAt: parseTime(frozen.CreatedAt),
 		Owner: jobfiles.Owner{ConversationID: string(frozen.Parent.ConversationID), StandingAgentID: string(frozen.Parent.StandingAgentID)}, Body: body})
-	if err = retainedRunMatches(prepared, frozen); err != nil {
-		return nil, err
-	}
 	pin, err := jobs.BeginFinalization(prepared.ID)
 	if err != nil {
 		return nil, err

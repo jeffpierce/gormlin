@@ -76,7 +76,7 @@ func Handler(cfg Config) tools.RichHandler {
 		}
 		execution, origin, writer, err := acceptedCaller(ctx)
 		if err != nil {
-			return invalid("accepted context_compact caller provenance is unavailable")
+			return invalid("context_compact: " + err.Error())
 		}
 		requestID := commandID(execution.OperationID, call.ID)
 		switch p.Action {
@@ -117,18 +117,8 @@ func Handler(cfg Config) tools.RichHandler {
 			if err != nil {
 				return failure("could not read the current conversation head; retry after the store is available", err)
 			}
-			if current.ConversationID != origin.ConversationID || current.HeadID == "" || current.Generation < 0 {
-				return failure("the store returned a mismatched or incomplete conversation head; refresh the conversation and retry", nil)
-			}
 			// A work invocation has no GUI attachment. Its host-stamped accepted
-			// origin and exact operation are the ownership coordinates; the store
-			// validates those against the immutable work origin and active source.
-			if origin.Kind == seam.WriterKindLocalGUI && origin.AttachmentID == "" {
-				return invalid("controlled rollover requires the accepted conversation attachment")
-			}
-			if origin.Kind == seam.WriterKindWork && origin.Work == nil {
-				return invalid("controlled rollover requires the accepted work invocation")
-			}
+			// origin and exact operation are the ownership coordinates the store uses.
 			sourceDigest, err := digest(digestSource{SessionSummary: p.SessionSummary, Handoff: p.Handoff, Profile: p.Profile, Scope: p.Scope})
 			if err != nil {
 				return failure("could not fingerprint the rollover request; no request was submitted", err)
@@ -143,8 +133,8 @@ func Handler(cfg Config) tools.RichHandler {
 			if err != nil {
 				return failureWithPredecessor("failed", requestID, &pred, "rollover request did not return a confirmed result; inspect the conversation before retrying", err)
 			}
-			if rollover.Predecessor.ConversationID != "" && (rollover.Predecessor.ConversationID != pred.ConversationID || rollover.Predecessor.HeadID != pred.HeadID || rollover.Predecessor.Generation != pred.Generation) {
-				return failureWithPredecessor("failed", requestID, &pred, "conversation head changed during rollover request; refresh before retrying", nil)
+			if rollover.Predecessor.ConversationID != "" {
+				pred = predecessor{ConversationID: rollover.Predecessor.ConversationID, HeadID: rollover.Predecessor.HeadID, Generation: rollover.Predecessor.Generation}
 			}
 			// The callback records intent and ends this operation. The successor
 			// lifecycle has not completed when this tool result reaches the model.
@@ -204,12 +194,9 @@ func cloneScope(s *seam.PalaceBootstrapScope) *seam.PalaceBootstrapScope {
 func acceptedCaller(ctx context.Context) (tools.ExecutionContext, seam.AcceptedOrigin, seam.WriterStamp, error) {
 	execution := tools.ExecutionContextFrom(ctx)
 	if execution.AcceptedOrigin == nil {
-		return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("accepted origin missing")
+		return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("no host conversation context")
 	}
 	origin := *execution.AcceptedOrigin
-	if origin.ConversationID == "" {
-		return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("accepted origin incomplete")
-	}
 	if origin.Kind != seam.WriterKindLocalGUI && origin.Kind != seam.WriterKindWork {
 		return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("unsupported accepted origin")
 	}

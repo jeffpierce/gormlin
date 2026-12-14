@@ -110,18 +110,28 @@ func transitionAgentDefinition(engine *snapshotData, id seam.OpaqueID, retiring 
 	if len(defs) == 0 {
 		return Memory{}, seam.StandingAgentBody{}, lifecycleError(seam.CodeAgentUnavailable, "agent_not_found", fmt.Sprintf("%s has no agent_def in the requested lifecycle state.", id))
 	}
-	if len(defs) > 1 {
-		if retiring {
-			return Memory{}, seam.StandingAgentBody{}, duplicateAgentDefs(id, defs)
-		}
-		return Memory{}, seam.StandingAgentBody{}, lifecycleError(seam.CodeAgentUnavailable, "retired_def_ambiguous", fmt.Sprintf("%s has %d archived agent_def entries; unarchive the right one in the Memory Bank.", id, len(defs)))
+	if len(defs) > 1 && retiring {
+		return Memory{}, seam.StandingAgentBody{}, duplicateAgentDefs(id, defs)
 	}
-	def := defs[0]
+	// Restoring an agent retired more than once brings back its newest
+	// definition; the older archived ones stay archived.
+	def := newestAgentDef(defs)
 	body, err := standingagent.DecodeAgentDef([]byte(def.Content))
 	if err != nil {
 		return def, body, agentEntryError("agent_def_unreadable", fmt.Sprintf("agents entry #%d cannot be read: %v", def.ID, err))
 	}
 	return def, body, nil
+}
+
+// newestAgentDef is the most recently updated entry, the higher ID on a tie.
+func newestAgentDef(defs []Memory) Memory {
+	newest := defs[0]
+	for _, def := range defs[1:] {
+		if def.UpdatedAt.After(newest.UpdatedAt) || (def.UpdatedAt.Equal(newest.UpdatedAt) && def.ID > newest.ID) {
+			newest = def
+		}
+	}
+	return newest
 }
 
 func validateRetiringReferences(ctx context.Context, engine *snapshotData, def Memory, entries []int64) error {

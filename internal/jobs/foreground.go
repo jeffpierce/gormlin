@@ -3,7 +3,6 @@ package jobs
 import (
 	"context"
 	"sort"
-	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -38,7 +37,7 @@ func validateForeground(intent seam.JobStartIntent, foreground seam.JobForegroun
 	p := foreground.Parent
 	if p.OperationID == "" || p.CommandID == "" || p.UsageAttemptID == "" || p.Conversation.ConversationID == "" || p.Conversation.StandingAgentID == "" ||
 		!validForegroundSelection(p) || p.ConfigRevision.IsZero() {
-		return jobErr(seam.CodeJobInvalid, "foreground parent provenance is incomplete")
+		return jobErr(seam.CodeJobInvalid, "foreground parent is incomplete")
 	}
 	if foreground.ExecutionTimeout < 0 {
 		return jobErr(seam.CodeJobInvalid, "foreground execution timeout must be zero or positive")
@@ -57,9 +56,7 @@ func validForegroundSelection(p seam.JobParent) bool {
 	if p.RouteModel == nil {
 		return p.Binding.ModelBindingID != ""
 	}
-	return p.Binding == (seam.WorkBindingIntent{}) && p.RouteModel.RouteModelIntent.Complete() &&
-		p.RouteModel.ProvenanceValid() && p.RouteModel.ConfigurationRevision > 0 &&
-		p.ConfigRevision.String() == strconv.FormatUint(p.RouteModel.ConfigurationRevision, 10)
+	return p.Binding == (seam.WorkBindingIntent{}) && p.RouteModel.RouteModelIntent.Complete()
 }
 
 func validateWaiterIdentity(target seam.JobWaiterIdentity) error {

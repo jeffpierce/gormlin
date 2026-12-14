@@ -30,9 +30,9 @@ func decodeDAGSelection(raw string) (dagSelection, error) {
 }
 func validDAGRouteChoice(choice *seam.RouteModelCoordinate) bool {
 	if choice != nil && choice.IsPool() {
-		return boundedDAGText(choice.PoolID, 128) && choice.ProvenanceValid()
+		return boundedDAGText(choice.PoolID, 128)
 	}
-	if choice == nil || !choice.RouteModelIntent.Complete() || !choice.ProvenanceValid() || !utf8.ValidString(choice.VendorModelID) || len(choice.VendorModelID) > 512 {
+	if choice == nil || !choice.RouteModelIntent.Complete() || !utf8.ValidString(choice.VendorModelID) || len(choice.VendorModelID) > 512 {
 		return false
 	}
 	for _, value := range []string{string(choice.AccountID), string(choice.RouteInstanceID), string(choice.RouteTypeID), string(choice.CredentialReference), string(choice.BillingLaneID)} {
@@ -153,6 +153,13 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 	originalTitleRunes := utf8.RuneCountInString(cmd.Definition.Title)
 	if originalTitleRunes > 200 {
 		cmd.Definition.Title = truncateDAGTitle(cmd.Definition.Title, 200)
+	}
+	cmd.Definition.Tasks = append([]seam.DAGTaskSpec(nil), cmd.Definition.Tasks...)
+	for i, spec := range cmd.Definition.Tasks {
+		if n := utf8.RuneCountInString(spec.Title); n > 200 {
+			cmd.Definition.Tasks[i].Title = truncateDAGTitle(spec.Title, 200)
+			s.log.Info("DAG task title truncated", "module", "dag", "run_id", runID, "task_key", spec.Key, "original_runes", n, "kept_runes", 200)
+		}
 	}
 	definitionJSON, _ := json.Marshal(cmd.Definition)
 	run := &runDoc{RunID: runID, Principal: string(cmd.Endpoint.PrincipalID), Endpoint: cmd.Endpoint,

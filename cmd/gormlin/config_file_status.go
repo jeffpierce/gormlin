@@ -213,10 +213,6 @@ func previewReadFailureStatus(digest, cause string) configFileStatus {
 		Message: "Could not read current settings for gormlin.json (" + cause + ")."}
 }
 
-func legacyFileProvenanceMessage() string {
-	return "Legacy gormlin.json values were preserved; no per-key history is available."
-}
-
 func configApplyCause(err error, code seam.Code) string {
 	if code != "" {
 		return string(code)
@@ -229,23 +225,6 @@ func configApplyCause(err error, code seam.Code) string {
 		return string(typed.Code)
 	}
 	return "apply_failed"
-}
-
-func legacyFileProvenanceOnly(preview config.FileApplyPreview) bool {
-	if len(preview.Changed) == 0 || len(preview.Skipped) == 0 {
-		return false
-	}
-	changed := make(map[string]bool, len(preview.Changed))
-	for _, key := range preview.Changed {
-		changed[key] = true
-	}
-	for _, issue := range preview.Skipped {
-		if issue.Cause != "legacy_file_provenance_unknown" {
-			return false
-		}
-		delete(changed, issue.Key)
-	}
-	return len(changed) == 0
 }
 
 func fileIssueKeys(issues []config.FileIssue) []string {

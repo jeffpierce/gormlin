@@ -177,31 +177,23 @@ func harmlessUnusedField(field string) bool {
 
 func actorFrom(ctx context.Context, call tools.ToolCall) (seam.LiveControlActor, error) {
 	execution := tools.ExecutionContextFrom(ctx)
-	if execution.OperationID == "" || execution.ToolCallID == "" || execution.ToolCallID != call.ID || execution.StandingAgentID == "" || execution.ConfigRevision.IsZero() || execution.AcceptedOrigin == nil {
-		return seam.LiveControlActor{}, errors.New("accepted worker_control caller provenance is missing")
+	if execution.AcceptedOrigin == nil {
+		return seam.LiveControlActor{}, errors.New("worker_control has no host conversation context")
 	}
 	origin := *execution.AcceptedOrigin
-	var principal seam.OpaqueID
-	switch origin.Kind {
-	case "local-gui":
-		if origin.Work != nil {
-			return seam.LiveControlActor{}, errors.New("worker_control origin is inconsistent")
-		}
-		principal = origin.Endpoint.PrincipalID
-	case "work":
-		if origin.Work == nil {
-			return seam.LiveControlActor{}, errors.New("accepted worker_control work origin is missing")
-		}
+	if origin.Kind != "local-gui" && origin.Kind != "work" {
+		return seam.LiveControlActor{}, errors.New("worker_control requires accepted local-gui or work origin")
+	}
+	principal := origin.Endpoint.PrincipalID
+	if origin.Work != nil {
 		work := *origin.Work
 		origin.Work = &work
 		principal = work.Producer.PrincipalID
-	default:
-		return seam.LiveControlActor{}, errors.New("worker_control requires accepted local-gui or work origin")
 	}
 	// Endpoint stays nil: this is an AI actor, requiring durable accepted-operation
 	// qualification by the service, not the GUI endpoint authorization branch.
 	return seam.LiveControlActor{PrincipalID: principal, OperationID: execution.OperationID,
-		ToolCallID: execution.ToolCallID, StandingAgentID: execution.StandingAgentID,
+		ToolCallID: call.ID, StandingAgentID: execution.StandingAgentID,
 		ConfigRevision: execution.ConfigRevision, Origin: origin}, nil
 }
 

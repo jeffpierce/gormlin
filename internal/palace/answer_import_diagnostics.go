@@ -12,7 +12,7 @@ func (s *Store) invalidateAnswerCache(database string) {
 
 func (s *Store) answerFailure(code, database, source string, err error) error {
 	if s.log != nil {
-		s.log.Warn("palace answer operation failed", "module", "palace", "effect", "browser answer outcome could not be verified", "action", "browser_answer", "database", database, "source_key", source, "reason", code)
+		s.log.Warn("palace answer operation failed", "module", "palace", "effect", "the browser answer was not saved", "action", "browser_answer", "database", database, "source_key", source, "reason", code, "cause", err.Error())
 	}
 	return err
 }

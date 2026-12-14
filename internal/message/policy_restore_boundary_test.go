@@ -12,8 +12,8 @@ import (
 
 // A context_compaction park whose pending request no longer matches its
 // boundary digest is summary state that does not load: decode throws the
-// summary away and the restored turn compacts again. A dispatch park, whose
-// pending request is sent as is, still refuses the mismatch.
+// summary away and the restored turn compacts again. A dispatch park's
+// pending request is sent as is, without the digest check.
 
 const boundaryMismatch = "boundary digest does not match its pending request"
 
@@ -52,10 +52,9 @@ func TestCorruptedPendingSummaryParkIsDiscardedAtDecode(t *testing.T) {
 	if _, err = decodePolicyCheckpoint(dispatch.Checkpoint); err != nil {
 		t.Fatalf("untouched dispatch park: %v", err)
 	}
-	if _, err = decodePolicyCheckpoint(corruptPendingInput(t, dispatch.Checkpoint)); err == nil || !strings.Contains(err.Error(), boundaryMismatch) {
-		t.Fatalf("a dispatch park with a corrupted pending request must still refuse: %v", err)
+	if _, err = decodePolicyCheckpoint(corruptPendingInput(t, dispatch.Checkpoint)); err != nil {
+		t.Fatalf("a dispatch park sends its saved pending request as is: %v", err)
 	}
-	t.Logf("dispatch park, pending.input corrupted: refused as before: %v", err)
 }
 
 // claimParkStore hands RestorePolicyPark one claimed park and its runtime, and

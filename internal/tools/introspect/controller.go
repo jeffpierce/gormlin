@@ -38,7 +38,7 @@ type Turn struct {
 
 func (c *Controller) Thinking(ctx context.Context, params map[string]interface{}) (interface{}, error) {
 	exec := tools.ExecutionContextFrom(ctx)
-	if exec.OperationID == "" || exec.ToolCallID == "" || exec.ConversationTarget.ConversationID == "" {
+	if exec.ConversationTarget.ConversationID == "" {
 		return nil, fmt.Errorf("accepted caller conversation identity is unavailable")
 	}
 	mode := strings.ToLower(strings.TrimSpace(stringParam(params, "mode")))

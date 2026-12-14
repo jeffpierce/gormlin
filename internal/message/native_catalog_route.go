@@ -26,7 +26,7 @@ func (a *Authority) nativeCatalogSnapshotForQuery(ctx context.Context, query sea
 	if failure != nil {
 		return seam.NativeCatalogSnapshot{}, failure
 	}
-	if !sameSelectedRouteModel(choice.RouteModelIntent, query.RouteModel) || !choice.ProvenanceValid() {
+	if !sameSelectedRouteModel(choice.RouteModelIntent, query.RouteModel) {
 		return seam.NativeCatalogSnapshot{}, nativeCatalogError("The selected native account, route, payer, or model is no longer available.")
 	}
 	numeric := choice.ConfigurationRevision

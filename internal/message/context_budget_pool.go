@@ -101,24 +101,19 @@ func (a *Authority) poolActiveBudgets(id seam.OpaqueID, routes []seam.RouteModel
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := poolActiveSnapshot{revision: a.poolOwnerRevision, owners: make(map[seam.OpaqueID]*opState), snapshots: make([]*seam.ContextBudgetSnapshot, len(routes))}
+	// The newest accepted work in the conversation owns the budget.
+	var newest *opState
 	for _, op := range a.inFlight {
-		if op == nil || op.conversationID != id {
-			continue
+		if op != nil && op.conversationID == id && op.operationID != "" && (newest == nil || op.acceptedAt.After(newest.acceptedAt)) {
+			newest = op
 		}
-		if op.operationID == "" {
-			return out, errContextBudgetAmbiguous
-		}
+	}
+	if op := newest; op != nil {
 		out.owners[op.operationID] = op
-		if len(out.owners) > 1 {
-			return out, errContextBudgetAmbiguous
-		}
 		for i := range routes {
 			target := seam.ContextWindowTarget{ConversationID: id, RouteModel: &routes[i]}
 			if !contextBudgetSelectionMatches(op, target) {
 				continue
-			}
-			if out.snapshots[i] != nil {
-				return out, errContextBudgetAmbiguous
 			}
 			if op.requestSettings == nil || op.requestSettings.MaxTokens < 1 || op.configRevision.String() == "" || op.standingAgentID == "" {
 				return out, errContextBudgetSettings

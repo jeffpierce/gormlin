@@ -126,10 +126,7 @@ export function projectRetainedComposerInventory(view: ProviderTopology, route: 
     const coordinate = coordinateOf(route), snapshot = retained.snapshot;
     const refuse = (cause: string): never => { throw new ComposerModelsReadFailure(cause, coordinate, retained); };
     if (retained.read_cause !== undefined) refuse(retained.read_cause);
-    if (!sameCoordinate(snapshot.requested_route, coordinate)
-        || snapshot.requested_configuration_revision !== view.config_revision
-        || snapshot.observed_configuration_revision !== view.config_revision)
-        refuse('route_or_config_identity_mismatch');
+    if (!sameCoordinate(snapshot.requested_route, coordinate)) refuse('route_mismatch');
     const resource = view.resources.find(item => item.route_instance_id === route.route_instance_id
         && item.generation === route.generation && item.active);
     const qualified = (observation: RouteObservation) =>
@@ -138,7 +135,6 @@ export function projectRetainedComposerInventory(view: ProviderTopology, route: 
         && Boolean(observation.observation_id) && observation.credential_generation > 0
         && (!resource?.credential_generation || observation.credential_generation === resource.credential_generation);
     const success = snapshot.last_success;
-    if (snapshot.latest_attempt && !qualified(snapshot.latest_attempt)) refuse('attempt_identity_mismatch');
     if (success && (!qualified(success) || success.outcome !== 'success' || !success.finished_at
         || !Number.isFinite(Date.parse(success.finished_at))
         || success.model_count !== (success.models ?? []).length)) refuse('success_observation_unqualified');
