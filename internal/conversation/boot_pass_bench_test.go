@@ -13,8 +13,8 @@ import (
 )
 
 // bootFixture writes n synthetic conversations of linesPer message lines each
-// through the real TranscriptFiles writers: a root fact, a tenth with Discord
-// and inbox facts, one in fifty with an unfinished admission.
+// through the real TranscriptFiles writers: a root fact, a tenth with a Discord
+// fact, one in fifty with an unfinished admission.
 func bootFixture(tb testing.TB, root string, n, linesPer int) {
 	tb.Helper()
 	ctx := context.Background()
@@ -47,10 +47,6 @@ func bootFixture(tb testing.TB, root string, n, linesPer int) {
 		if i%10 == 0 {
 			ev := discordEventLine{IntegrationID: "int", EventID: "ev-" + id, BotID: "bot", OperatorID: "op", DMChannelID: "dm", ItemID: seam.OpaqueID("item-" + id)}
 			if err = files.AppendFact(ctx, id, factDiscordEventAdmitted, ev); err != nil {
-				tb.Fatal(err)
-			}
-			item := seam.InboxItem{ItemID: seam.OpaqueID("q-" + id), ConversationID: seam.OpaqueID(id), Origin: "operator", Content: seam.TextContent("hi"), State: "pending", CreatedAt: at}
-			if err = files.AppendFact(ctx, id, factInboxQueue, inboxQueueLine{Op: "queue", ItemID: item.ItemID, Item: &item}); err != nil {
 				tb.Fatal(err)
 			}
 		}
@@ -95,11 +91,6 @@ func BenchmarkBootPasses(b *testing.B) {
 				pass("discord", func() error { _, _, _, e := files.RebuildDiscordRoutes(); return e })
 				pass("rollovers", func() error { return store.rebuildCommittedRollovers(ctx, files) })
 				pass("holds", func() error { return store.rebuildPolicyHolds(ctx, files) })
-				pass("admissions", func() error {
-					_, _, e := files.SettleUnfinishedAdmissions(ctx, func(string) bool { return true })
-					return e
-				})
-				pass("inbox", func() error { _, _, _, e := files.UnclaimedInboxItems(ctx); return e })
 				pass("catalog", func() error {
 					ids, e := files.ConversationIDs(ctx)
 					for _, id := range ids {

@@ -73,7 +73,9 @@ func TestJobSourceQualificationWithoutOldConfiguration(t *testing.T) {
 	}
 }
 
-func TestLegacyJobSourceDoesNotInventSourceFromLaterConfiguration(t *testing.T) {
+// Configuration reads return the live settings, so a legacy job source takes
+// its credential source row from the configuration as it is now.
+func TestLegacyJobSourceUsesLiveConfigurationSource(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	log := slog.New(slog.DiscardHandler)
@@ -142,8 +144,8 @@ func TestLegacyJobSourceDoesNotInventSourceFromLaterConfiguration(t *testing.T) 
 	if err != nil {
 		t.Fatalf("qualify legacy producer: %v", err)
 	}
-	if parent.Binding.CredentialSourceID != "" {
-		t.Fatalf("later configuration invented historical credential source %q", parent.Binding.CredentialSourceID)
+	if parent.Binding.CredentialSourceID != "LATER-SOURCE" {
+		t.Fatalf("credential source = %q, want the live configuration's LATER-SOURCE", parent.Binding.CredentialSourceID)
 	}
 }
 

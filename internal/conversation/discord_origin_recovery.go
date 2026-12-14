@@ -45,6 +45,18 @@ func (s *Store) enqueueDurableDiscordOrigin(ctx context.Context, endpoint seam.S
 			terminal = &results[i]
 		}
 	}
+	if terminal == nil && !admittedByThisProcess(operation) {
+		// An earlier process was cut off during this turn: its answer is the
+		// interrupted result (interrupted_result.go).
+		admission := admissions[operation]
+		payload, err := interruptedResultPayload(string(source.conversation), admission, interruptedStop{})
+		if err != nil {
+			return nil, fmt.Errorf("Discord origin interrupted result: %w", err)
+		}
+		terminal = &TerminalResultLine{EntryID: digestID(admission.EntryID + "\x00interrupted"), OperationID: operation, Result: payload, At: admission.At}
+		s.log.Info("conversation.discord.origin_interrupted", "module", "conversation", "item_id", source.item, "operation_id", operation,
+			"cause", "admission_without_result", "effect", "the reply says the turn was interrupted")
+	}
 	if terminal == nil {
 		s.noteDiscordOriginUnobserved(source)
 		return nil, nil

@@ -4,20 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// inboxRehomeAttempt retains each exact fact until its outcome is known. It is
-// process-local. Boot qualifies the retained queue copies independently.
+// inboxRehomeAttempt is one item moving to a rollover successor. It is
+// process-local.
 type inboxRehomeAttempt struct {
 	from, to seam.OpaqueID
 	item     seam.InboxItem
 	phase    string
-	cause    error
 	snapshot []byte
-	queueRaw json.RawMessage
 	ioBusy   bool
 	ioPanic  bool
 }
@@ -61,77 +58,27 @@ func (f *flightMemory) checkInboxRehome(conversation seam.OpaqueID) error {
 	return nil
 }
 
-// Caller holds flight.mu on entry and return. Exact bytes and retained attempt
-// identity are frozen before releasing the lock for each disk operation.
-func (s *Store) rehomeInboxExact(ctx context.Context, files *TranscriptFiles, f *flightMemory, r *inboxRecord, from, to seam.OpaqueID) error {
+// rehomeInboxExact writes the item's queued line again with the successor as
+// its conversation; the latest queued line of an item is the one a restart
+// puts back. Caller holds flight.mu on entry and return; it is released for
+// the write.
+func (s *Store) rehomeInboxExact(_ context.Context, f *flightMemory, r *inboxRecord, from, to seam.OpaqueID) error {
 	a := r.rehome
 	if a == nil || a.from != from || a.to != to {
 		return inboxRehomePending()
 	}
-	for a.phase != "done" {
-		if err := validateInboxRehomeLocked(f, r, a); err != nil {
-			return err
-		}
-		conversation := a.to
-		value := replayQueueLine(a.item, r.replay)
-		if a.phase == "settle" {
-			conversation = a.from
-			value = inboxQueueLine{Op: inboxLineSettle, ItemID: a.item.ItemID, Cause: "rolled_over"}
-		}
-		var raw []byte
-		var err error
-		if a.phase == "queue" && a.queueRaw != nil {
-			raw = a.queueRaw
-		} else {
-			raw, err = json.Marshal(value)
-			if err != nil {
-				return err
-			}
-			if a.phase == "queue" {
-				a.queueRaw = append(json.RawMessage(nil), raw...)
-			}
-		}
-		cause, phase := a.cause, a.phase
-		found := false
-		reconcileFailed := false
-		err = inboxRehomeIO(f, a, func() error {
-			if cause != nil {
-				found, err = reconcileTranscriptFact(context.WithoutCancel(ctx), string(conversation), factInboxQueue, json.RawMessage(raw), cause, files)
-				if err != nil {
-					reconcileFailed = true
-					return errors.Join(cause, err)
-				}
-			}
-			if !found {
-				return files.AppendFact(ctx, string(conversation), factInboxQueue, json.RawMessage(raw))
-			}
-			return nil
-		})
-		if err != nil {
-			var attempted *TranscriptAppendError
-			if reconcileFailed {
-				a.cause = cause
-			} else if errors.As(err, &attempted) {
-				a.cause = err
-			} else {
-				a.cause = nil
-			}
-			return err
-		}
-		a.cause = nil
-		if phase == "queue" {
-			a.phase = "settle"
-		} else {
-			a.phase = "done"
-		}
-		if found {
-			notifyActivityContext(ctx, string(conversation))
-		}
-		if err := validateInboxRehomeLocked(f, r, a); err != nil {
-			return err
-		}
+	if a.phase == "done" {
+		return nil
 	}
-	return nil
+	if err := validateInboxRehomeLocked(f, r, a); err != nil {
+		return err
+	}
+	item, replay := a.item, r.replay
+	if err := inboxRehomeIO(f, a, func() error { return s.appendQueueLog(item, replay) }); err != nil {
+		return err
+	}
+	a.phase = "done"
+	return validateInboxRehomeLocked(f, r, a)
 }
 
 func validateInboxRehomeLocked(f *flightMemory, r *inboxRecord, a *inboxRehomeAttempt) error {
@@ -139,7 +86,7 @@ func validateInboxRehomeLocked(f *flightMemory, r *inboxRecord, a *inboxRehomeAt
 		return inboxRehomeOutcomeUnknown()
 	}
 	if a == nil || a.ioBusy || f.inbox[a.item.ItemID] != r || r.rehome != a || f.rehomeAttempts[a.item.ItemID] != a || r.claim != nil ||
-		r.item.ConversationID != a.from || r.item.State != "pending" || (a.phase != "queue" && a.phase != "settle" && a.phase != "done") {
+		r.item.ConversationID != a.from || r.item.State != "pending" || (a.phase != "queue" && a.phase != "done") {
 		return inboxRehomePending()
 	}
 	raw, err := snapshotInboxRehome(f, r)

@@ -66,13 +66,6 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 				return coord
 			}
 			fromAttachment, otherAttachment := attach(from.ConversationID), attach(other.ConversationID)
-			retainedID := seam.NewOpaqueID()
-			if err := appendInboxQueuedContext(ctx, s.transcriptFiles, seam.InboxItem{ItemID: retainedID,
-				ConversationID: from.ConversationID, Origin: "operator", Content: seam.TextContent("from the previous host")}); err != nil {
-				t.Fatal(err)
-			}
-			// Reopen from disk without putting the earlier item in processFlight.
-			s.transcriptFiles.dropOpen(string(from.ConversationID))
 			awaitTurn := func(id seam.OpaqueID) interruptWitnessTurn {
 				t.Helper()
 				select {
@@ -121,46 +114,18 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 			}
 			assertLive(running, "original after endpoint refusal")
 
-			plainReplay := cmd
-			plainReplay.ItemID, plainReplay.Mode = retainedID, "accumulate"
-			var typed seam.TypedError
-			if _, err := a.SubmitInbox(ctx, plainReplay); !errors.As(err, &typed) || typed.UnderlyingCause.Type != "inbox_item_identity_conflict" {
-				t.Fatalf("ordinary replay of a retained item was eligible for delivery: %v", err)
-			}
-			assertLive(running, "original after ordinary replay refusal")
-
 			sibling := seam.InboxSubmit{AttachmentCoordinate: otherAttachment, ExactTarget: true, ItemID: seam.NewOpaqueID(),
 				Content: seam.TextContent("sibling queue writer"), Mode: "accumulate"}
-			entered, release := make(chan struct{}), make(chan struct{})
-			var releaseOnce sync.Once
-			unblock := func() { releaseOnce.Do(func() { close(release) }) }
-			held := holdSiblingInboxSync(t, s, other.ConversationID, entered, release)
-			defer held()
-			defer unblock()
-			siblingDone := make(chan error, 1)
-			go func() {
-				_, err := s.SubmitInbox(ctx, sibling)
-				siblingDone <- err
-			}()
-			select {
-			case <-entered:
-			case err := <-siblingDone:
-				t.Fatalf("sibling writer returned before reaching fsync: %v", err)
-			case <-time.After(5 * time.Second):
-				t.Fatal("sibling writer did not reach fsync")
+			if _, err := s.SubmitInbox(ctx, sibling); err != nil {
+				t.Fatal(err)
 			}
 
+			var typed seam.TypedError
 			writer, err := s.homes.ConversationLifecycle().Acquire(ctx, string(from.ConversationID))
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer writer.Release()
-			retained := cmd
-			retained.ItemID = retainedID
-			if _, err := a.SubmitInbox(ctx, retained); !errors.As(err, &typed) || typed.UnderlyingCause.Type != "inbox_item_identity_conflict" {
-				t.Fatalf("saved identity from an earlier host was eligible to signal: %v", err)
-			}
-			assertLive(running, "original after retained identity refusal")
 			submitCtx, cancelSubmit := context.WithCancel(ctx)
 			defer cancelSubmit()
 			type submission struct {
@@ -181,7 +146,6 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("live target still running with lifecycle writer held")
 			}
-			t.Logf("exact cancellation also preceded sibling inbox AppendFact/fsync release")
 			readDone := make(chan error, 1)
 			go func() {
 				_, err := s.ListInbox(ctx, otherAttachment)
@@ -192,13 +156,9 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				t.Log("ordinary sibling inbox observer returned during held fsync")
+				t.Log("ordinary sibling inbox observer returned while the exact submission waited")
 			case <-time.After(time.Second):
-				t.Fatal("inbox observer blocked behind sibling fsync")
-			}
-			unblock()
-			if err := <-siblingDone; err != nil {
-				t.Fatal(err)
+				t.Fatal("inbox observer blocked behind the exact submission")
 			}
 			if _, err := s.SubmitInbox(ctx, sibling); err != nil {
 				t.Fatalf("ordinary same-ID replay: %v", err)

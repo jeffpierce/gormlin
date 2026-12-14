@@ -20,12 +20,7 @@ func (s *Store) finishInboxSubmission(ctx context.Context, f *flightMemory, pend
 	if pending.control != nil {
 		route = "live_control"
 	}
-	durable, err := s.persistInboxSubmission(ctx, f, pending, route)
-	if err != nil {
-		s.log.Warn("conversation.inbox.queue_reconcile_failed", "module", "conversation", "conversation_id", item.ConversationID,
-			"item_id", item.ItemID, "route", route, "cause", err.Error())
-		return seam.InboxItem{}, err
-	}
+	durable := s.persistInboxSubmission(ctx, f, pending, route)
 	if f.inboxSubmissions[item.ItemID] != pending || f.inbox[item.ItemID] != nil || f.live[item.ItemID] != nil ||
 		f.rehomeAttempts[item.ItemID] != nil || f.wakes[item.ItemID] != nil || f.interruptRetries[item.ItemID] != nil {
 		return seam.InboxItem{}, inboxIdentityConflict()
@@ -54,8 +49,7 @@ func (f *flightMemory) inboxWritingLocked(conversation seam.OpaqueID) bool {
 	return false
 }
 
-func (s *Store) persistInboxSubmission(ctx context.Context, f *flightMemory, pending *inboxSubmissionAttempt, route string) (bool, error) {
-	item, cause := pending.item, pending.cause
+func (s *Store) persistInboxSubmission(ctx context.Context, f *flightMemory, pending *inboxSubmissionAttempt, route string) bool {
 	pending.writing = true
 	f.mu.Unlock()
 	defer func() {
@@ -63,14 +57,5 @@ func (s *Store) persistInboxSubmission(ctx context.Context, f *flightMemory, pen
 		pending.writing = false
 		announceQuietChange()
 	}()
-	if cause != nil {
-		// A retained attempt may already have its exact fact. Never replay that
-		// append under a fresh entry identity.
-		line := replayQueueLine(item, submissionReplay(pending))
-		found, err := reconcileTranscriptFact(ctx, string(item.ConversationID), factInboxQueue, line, cause, s.transcriptFiles)
-		if err != nil || found {
-			return found, err
-		}
-	}
-	return s.writeInboxQueueLine(ctx, item, submissionReplay(pending), route), nil
+	return s.writeInboxQueueLine(ctx, pending.item, submissionReplay(pending), route)
 }

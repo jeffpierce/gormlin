@@ -181,10 +181,11 @@ func newWindowState(newest []transcriptFileLine) *transcriptFileState {
 }
 
 // historyGroupsOf selects up to limit groups published before line
-// beforeLine (1-based, exclusive) of a chunk's state, oldest first.
-func historyGroupsOf(ctx context.Context, conversationID string, state *transcriptFileState, beforeLine, limit int) ([]historyGroup, error) {
+// beforeLine (1-based, exclusive) of a chunk's state, oldest first. atEnd
+// says the chunk reaches the end of the file.
+func historyGroupsOf(ctx context.Context, conversationID string, state *transcriptFileState, beforeLine, limit int, atEnd bool) ([]historyGroup, error) {
 	state.committed, state.summary = nil, nil
-	return selectHistoryGroups(ctx, state.ordered, state.committedOf(conversationID), state.summaryOf(), beforeLine, limit)
+	return selectHistoryGroups(ctx, state.ordered, state.committedOf(conversationID), state.summaryOf(), beforeLine, limit, atEnd)
 }
 
 // readHistoryPage reads the groups of one page: up to limit groups published
@@ -197,7 +198,7 @@ func (f *TranscriptFiles) readHistoryPage(ctx context.Context, conversationID st
 	var groups []historyGroup
 	var selectErr error
 	chunk, err := f.readHistoryChunk(ctx, conversationID, before, func(chunk historyChunk) bool {
-		groups, selectErr = historyGroupsOf(ctx, conversationID, chunk.state, len(chunk.state.ordered)+1, limit+1)
+		groups, selectErr = historyGroupsOf(ctx, conversationID, chunk.state, len(chunk.state.ordered)+1, limit+1, before <= 0)
 		return selectErr != nil || len(groups) > limit || chunk.read >= historySelectBytes && len(wholeGroups(groups, chunk.atStart)) > 0
 	})
 	stats := historyReadStats{source: "chunk", fileBytes: chunk.size, decodedLines: chunk.lines, decodedBytes: chunk.read}
@@ -244,7 +245,7 @@ func (f *TranscriptFiles) readHistoryEntryGroup(ctx context.Context, conversatio
 				break
 			}
 		}
-		groups, err := historyGroupsOf(ctx, conversationID, chunk.state, position+1, 2)
+		groups, err := historyGroupsOf(ctx, conversationID, chunk.state, position+1, 2, true)
 		if err != nil {
 			selectErr = err
 			return true

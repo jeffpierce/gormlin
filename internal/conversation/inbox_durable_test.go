@@ -1,8 +1,8 @@
 package conversation
 
 import (
-	"context"
-	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -10,23 +10,11 @@ import (
 )
 
 // Queued items come back after a restart in their original order, except the
-// settled one. Open admission and raw message tails remain delivery-unknown.
-// An edit replaces content.
-func TestUnclaimedInboxItemsAfterRestart(t *testing.T) {
-	ctx := context.Background()
-	files, err := NewTranscriptFiles(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	transcriptFileRegistry.Lock()
-	prior := transcriptFileRegistry.last
-	transcriptFileRegistry.last = files
-	transcriptFileRegistry.Unlock()
-	t.Cleanup(func() {
-		transcriptFileRegistry.Lock()
-		transcriptFileRegistry.last = prior
-		transcriptFileRegistry.Unlock()
-	})
+// settled one; an edit replaces content and keeps the place; a torn last line
+// is skipped.
+func TestInboxQueueLogReplayAfterRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "context", "inbox_queue.jsonl")
+	log := &inboxQueueLog{path: path}
 	const conv = "conv-inbox"
 	now := time.Now().UTC()
 	mk := func(id string, n int) seam.InboxItem {
@@ -34,42 +22,35 @@ func TestUnclaimedInboxItemsAfterRestart(t *testing.T) {
 			State: "pending", ArrivalSequence: int64(n), CreatedAt: now.Add(time.Duration(n) * time.Second)}
 	}
 	for i, id := range []string{"a", "b", "c", "d", "e"} {
-		if err = appendInboxQueued(conv, mk(id, i+1)); err != nil {
+		if err := log.queued(replayQueueLine(mk(id, i+1), &inboxReplay{Kind: "operator"})); err != nil {
 			t.Fatal(err)
 		}
 	}
 	edited := mk("e", 5)
 	edited.Content = seam.TextContent("e edited")
-	if err = appendInboxQueued(conv, edited); err != nil {
+	if err := log.queued(replayQueueLine(edited, &inboxReplay{Kind: "operator"})); err != nil {
 		t.Fatal(err)
 	}
-	if err = appendInboxSettled(conv, "b", "removed"); err != nil {
+	if _, err := log.settled("b", "removed"); err != nil {
 		t.Fatal(err)
 	}
-	accepted, _ := json.Marshal(seam.Accepted{Envelope: seam.Envelope{OperationID: "op1"}, InboxItems: []seam.InboxItem{mk("c", 3)}})
-	if _, err = files.AppendAdmission(ctx, conv, "op1", 1, accepted, seam.AcceptedOrigin{Kind: "local-gui"}); err != nil {
-		t.Fatal(err)
-	}
-	msg := Message{MessageID: "m1", ConversationID: conv, Content: json.RawMessage(`{"blocks":[]}`), InboxItems: []seam.InboxItem{mk("a", 1)}}
-	if _, _, err = files.AppendMessage(ctx, msg, 1, "user", "op2"); err != nil {
-		t.Fatal(err)
-	}
-	fresh, err := NewTranscriptFiles(files.root)
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	items, scanned, failed, err := fresh.UnclaimedInboxItems(ctx)
-	if err != nil || failed != 0 || scanned != 1 || len(items) != 4 {
-		t.Fatalf("items=%+v scanned=%d failed=%d err=%v", items, scanned, failed, err)
+	_, _ = file.WriteString(`{"op":"queued","item_id":"torn`)
+	_ = file.Close()
+
+	lines, read := (&inboxQueueLog{path: path}).takeReplay()
+	if read.err != nil || read.compactErr != nil || read.settled != 1 || read.skipped != 1 || len(lines) != 4 {
+		t.Fatalf("read=%+v lines=%+v", read, lines)
 	}
-	for _, item := range items {
-		if item.State != seam.InboxStateFailed || item.Cause != "host_interrupted_delivery_unknown" {
-			t.Fatalf("prior-process queue became executable without handoff proof: %+v", item)
-		}
+	if lines[0].ItemID != "a" || lines[1].ItemID != "c" || lines[2].ItemID != "d" || lines[3].ItemID != "e" ||
+		lines[3].Item.Content.Blocks[0].Text != "e edited" || lines[3].Item.ConversationID != conv {
+		t.Fatalf("restored items = %+v", lines)
 	}
-	if items[0].ItemID != "a" || items[0].OperationID != "op2" ||
-		items[1].ItemID != "c" || items[1].OperationID != "op1" || items[2].ItemID != "d" ||
-		items[3].ItemID != "e" || items[3].Content.Blocks[0].Text != "e edited" || items[3].ConversationID != conv {
-		t.Fatalf("restored items = %+v", items)
+	again, read := (&inboxQueueLog{path: path}).takeReplay()
+	if len(again) != 4 || read.lines != 4 {
+		t.Fatalf("the first read did not rewrite the file to its open items: read=%+v lines=%d", read, len(again))
 	}
 }

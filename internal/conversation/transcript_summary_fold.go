@@ -16,32 +16,20 @@ type summaryFold struct {
 	seen int
 	// lastFact is the index of the last line of each fact name.
 	lastFact map[string]int
-	// Admissions and results, by operation.
-	admitted      []string
+	// The first admission line and whether a result line came, by operation.
 	admissionLine map[string]int
 	closed        map[string]bool
 	// Policy holds, as foldHoldFacts folds them; holdsUnread is its refusal.
 	holds       map[seam.OpaqueID]bool // park id -> settled
 	holdOrder   []seam.OpaqueID
 	holdsUnread string
-	// Inbox queue, as unclaimedInConversation reads it.
-	queued           map[seam.OpaqueID]bool
-	queueOrder       []seam.OpaqueID
-	queueCounts      map[seam.OpaqueID]int
-	queuePositions   map[seam.OpaqueID]int
-	latestQueueEpoch map[seam.OpaqueID]seam.OpaqueID
-	settled          map[seam.OpaqueID]bool
-	listedBy         map[seam.OpaqueID][]string // message entries that name an item
-	inboxUnread      string
-	rollovers        []json.RawMessage
-	discord          int
+	rollovers   []json.RawMessage
+	discord     int
 }
 
 func newSummaryFold() *summaryFold {
 	return &summaryFold{lastFact: map[string]int{}, admissionLine: map[string]int{}, closed: map[string]bool{},
-		holds: map[seam.OpaqueID]bool{}, queued: map[seam.OpaqueID]bool{}, settled: map[seam.OpaqueID]bool{},
-		queueCounts: map[seam.OpaqueID]int{}, queuePositions: map[seam.OpaqueID]int{},
-		latestQueueEpoch: map[seam.OpaqueID]seam.OpaqueID{}, listedBy: map[seam.OpaqueID][]string{}}
+		holds: map[seam.OpaqueID]bool{}}
 }
 
 // summaryOf is the state's summary fold through its last line. The caller
@@ -64,8 +52,6 @@ func (f *summaryFold) add(index int, line transcriptFileLine) {
 		switch {
 		case line.Fact == factPolicyHold:
 			f.addHold(line)
-		case line.Fact == factInboxQueue:
-			f.addQueue(index, line)
 		case line.Fact == factRollover:
 			f.rollovers = append(f.rollovers, append(json.RawMessage(nil), line.Value...))
 		case isDiscordFact(line.Fact):
@@ -73,53 +59,10 @@ func (f *summaryFold) add(index int, line transcriptFileLine) {
 		}
 	case line.Kind == "admission":
 		if _, admitted := f.admissionLine[line.OperationID]; !admitted {
-			f.admitted = append(f.admitted, line.OperationID)
 			f.admissionLine[line.OperationID] = index
 		}
-
 	case line.Kind == "result":
 		f.closed[line.OperationID] = true
-	case line.Kind == "message" && line.Message != nil:
-		for _, item := range line.Message.InboxItems {
-			f.listedBy[item.ItemID] = append(f.listedBy[item.ItemID], line.EntryID)
-		}
-		if line.Message.WorkingTurns != nil {
-			for _, turn := range line.Message.WorkingTurns.Turns {
-				for _, link := range turn.ControlLinks {
-					if link.InboxItemID != "" {
-						f.listedBy[link.InboxItemID] = append(f.listedBy[link.InboxItemID], line.EntryID)
-					}
-				}
-			}
-		}
-	}
-}
-
-func (f *summaryFold) inboxFault(cause string) {
-	if f.inboxUnread == "" {
-		f.inboxUnread = cause
-	}
-}
-
-func (f *summaryFold) addQueue(index int, line transcriptFileLine) {
-	var q inboxQueueLine
-	if err := json.Unmarshal(line.Value, &q); err != nil {
-		f.inboxFault(fmt.Sprintf("decode inbox_queue line %s: %v", line.EntryID, err))
-		return
-	}
-	if q.Op == inboxLineSettle {
-		f.settled[q.ItemID] = true
-	} else if q.Item != nil {
-		f.queueCounts[q.ItemID]++
-		if !f.queued[q.ItemID] {
-			f.queued[q.ItemID] = true
-			f.queuePositions[q.ItemID] = len(f.queueOrder)
-			f.queueOrder = append(f.queueOrder, q.ItemID)
-		}
-		f.latestQueueEpoch[q.ItemID] = ""
-		if q.Replay != nil {
-			f.latestQueueEpoch[q.ItemID] = q.Replay.Epoch
-		}
 	}
 }
 
@@ -187,32 +130,10 @@ func summarizeState(id string, state *transcriptFileState) *transcriptSummary {
 		head := committed.p.heads[len(committed.p.heads)-1]
 		out.Head = &head
 	}
-	for _, op := range fold.admitted {
-		if !fold.closed[op] {
-			out.OpenAdmissions = append(out.OpenAdmissions, op)
-		}
-	}
 	out.HoldsUnread = fold.holdsUnread
 	for _, park := range fold.holdOrder {
 		if !fold.holds[park] {
 			out.OpenHolds = append(out.OpenHolds, string(park))
-		}
-	}
-	out.WaitingInbox, out.InboxUnread = fold.waiting(committed)
-	out.InboxQueueCounts = make(map[string]int, len(fold.queueCounts))
-	for id, n := range fold.queueCounts {
-		out.InboxQueueCounts[string(id)] = n
-	}
-	out.InboxQueuePositions = make(map[string]int, len(fold.queuePositions))
-	out.InboxReplayEpochPositions = make(map[string]int)
-	for id, pos := range fold.queuePositions {
-		out.InboxQueuePositions[string(id)] = pos
-	}
-	for _, id := range fold.queueOrder {
-		if epoch := fold.latestQueueEpoch[id]; epoch != "" {
-			if _, exists := out.InboxReplayEpochPositions[string(epoch)]; !exists {
-				out.InboxReplayEpochPositions[string(epoch)] = fold.queuePositions[id]
-			}
 		}
 	}
 	out.Rollovers = append([]json.RawMessage(nil), fold.rollovers...)
@@ -220,30 +141,4 @@ func summarizeState(id string, state *transcriptFileState) *transcriptSummary {
 		out.Wake = append(json.RawMessage(nil), state.ordered[i].Value...)
 	}
 	return out
-}
-
-// waiting is unclaimedInConversation's answer read from the fold: queued
-// items that no settle line or committed message took. A queue
-// that could not be read is named so the start pass reads it and reports why.
-func (f *summaryFold) waiting(committed *committedFold) ([]string, string) {
-	if len(f.queueOrder) == 0 {
-		return nil, ""
-	}
-	if f.inboxUnread != "" {
-		return nil, f.inboxUnread
-	}
-	if committed.err != nil {
-		return nil, committed.err.Error()
-	}
-	var out []string
-	for _, id := range f.queueOrder {
-		gone := f.settled[id]
-		for _, entry := range f.listedBy[id] {
-			gone = gone || committed.p.entries[entry]
-		}
-		if !gone {
-			out = append(out, string(id))
-		}
-	}
-	return out, ""
 }

@@ -42,22 +42,8 @@ func TestLocalInboxExactRetryWitness(t *testing.T) {
 	if _, err = s.SubmitInbox(ctx, wrong); err == nil {
 		t.Fatal("different fallback account reused item ID")
 	}
-	files := s.transcriptFiles
-	unlockConv1 := files.lockConv(string(from.ConversationID), "test")
-	state, _, _, err := files.state(string(from.ConversationID))
-	if err != nil {
-		unlockConv1()
-		t.Fatal(err)
-	}
-	count := 0
-	for _, line := range state.ordered {
-		if line.Kind == factKinds && line.Fact == factInboxQueue {
-			count++
-		}
-	}
-	unlockConv1()
-	if count != 1 {
-		t.Fatalf("queue facts before reconciliation: %d", count)
+	if count := len(queuedLinesFor(t, s, from.ConversationID)); count != 1 {
+		t.Fatalf("queue lines before the edit: %d", count)
 	}
 	edited, err := s.EditInbox(ctx, seam.InboxMutation{AttachmentCoordinate: cmd.AttachmentCoordinate, ItemID: cmd.ItemID, ExpectedRevision: first.Revision, Content: seam.TextContent("edited")}, false)
 	if err != nil {

@@ -55,14 +55,17 @@ func dropDiscordMemory(id seam.OpaqueID) int {
 
 // dropFlightMemory removes the inbox items, recovery events and grants held for
 // id. A running turn is refused before this runs, so live controls, wakes and
-// provider attempts are already finished. It returns how many it removed.
-func dropFlightMemory(id seam.OpaqueID) int {
+// provider attempts are already finished. It returns how many it removed and
+// the inbox items among them.
+func dropFlightMemory(id seam.OpaqueID) (int, []seam.InboxItem) {
 	f := processFlight
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	n := 0
+	var items []seam.InboxItem
 	for k, r := range f.inbox {
 		if r.item.ConversationID == id {
+			items = append(items, r.item)
 			if meta := r.item.AgentMessage; meta != nil && r.item.State == seam.InboxStatePending {
 				slog.Warn("conversation.inbox.agent_message_refused", "module", "conversation", "receipt", true,
 					"conversation_id", id, "item_id", k, "sender_id", meta.SenderID, "target_id", meta.TargetID, "cause", "agent_main_conversation_removed")
@@ -89,5 +92,5 @@ func dropFlightMemory(id seam.OpaqueID) int {
 		kept = append(kept, e)
 	}
 	f.events = kept
-	return n
+	return n, items
 }

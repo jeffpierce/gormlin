@@ -148,6 +148,12 @@ func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command se
 	}
 	w.stop = &receipt
 	s.log.Info("conversation.wake.stopped", "module", "conversation", "work_origin_id", command.WakeWorkOriginID, "from_state", item.State, "stop_id", receipt.StopID)
+	// Withdrawn: a restart does not offer it again. The deferred unlock needs
+	// the lock held on return.
+	withdrawn := r.item
+	f.mu.Unlock()
+	s.settleInboxQueued([]seam.InboxItem{withdrawn}, "source_withdrawn")
+	f.mu.Lock()
 	return seam.WakeStopReply{Disposition: "stopped", Stop: &receipt}, nil
 }
 

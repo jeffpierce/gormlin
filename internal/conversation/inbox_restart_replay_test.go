@@ -2,15 +2,18 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// A restart offers every queued input with no settle line again, operator
+// first and in arrival order, with its original attribution: also one that
+// was being delivered and one that was claimed, since neither was delivered.
+// A delivered one is settled and stays delivered.
 func TestInboxRestartReoffersProvenBatchOnce(t *testing.T) {
 	ctx := context.Background()
-	s, target, archived := rehomeFixture(t)
+	s, target, _ := rehomeFixture(t)
 	identity := seam.WorkProducerIdentity{Kind: "heartbeat.occurrence", ResourceID: seam.NewOpaqueID(),
 		PrincipalID: "sender", StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID}
 	producer, err := s.NewWorkProducer(ctx, identity, func(context.Context, seam.WorkProducerIdentity, int64) error { return nil })
@@ -30,70 +33,63 @@ func TestInboxRestartReoffersProvenBatchOnce(t *testing.T) {
 		}
 		return item
 	}
-	inFlight, waiting, archivedItem := enqueue(target.ConversationID), enqueue(target.ConversationID), enqueue(archived.ConversationID)
-	missing := waiting
-	missing.ItemID, missing.ConversationID = seam.NewOpaqueID(), seam.NewOpaqueID()
-	if err := s.transcriptFiles.AppendFact(ctx, string(missing.ConversationID), factInboxQueue, replayQueueLine(missing, &inboxReplay{Kind: "operator"})); err != nil {
-		t.Fatal(err)
-	}
-	op := seam.NewOpaqueID()
-	if ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, op, inFlight.ItemID); err != nil || !ok {
+	inFlight, waiting := enqueue(target.ConversationID), enqueue(target.ConversationID)
+	if ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, seam.NewOpaqueID(), inFlight.ItemID); err != nil || !ok {
 		t.Fatalf("reserve steer: %v %v", ok, err)
-	}
-	raw, err := json.Marshal(seam.Accepted{Envelope: seam.Envelope{OperationID: op}, InboxItems: []seam.InboxItem{inFlight}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.transcriptFiles.AppendAdmission(ctx, string(target.ConversationID), string(op), 0, raw, seam.AcceptedOrigin{Kind: "local-gui"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := s.transcriptFiles.SettleUnfinishedAdmissions(ctx, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.transcriptFiles.moveToArchive(string(archived.ConversationID)); err != nil {
-		t.Fatal(err)
 	}
 	files, err := NewTranscriptFiles(s.transcriptFiles.root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	restart := func() {
+	restart := func() []seam.InboxItem {
 		t.Helper()
 		processFlight = &flightMemory{inbox: map[seam.OpaqueID]*inboxRecord{}, wakes: map[seam.OpaqueID]*wakeRecord{}}
 		s.transcriptFiles = files
-		if err := s.RestoreDurableInbox(ctx); err != nil {
+		for range 2 {
+			if err := s.RestoreDurableInbox(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		items, err := s.PrepareInboxStart(ctx, target.ConversationID)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.RestoreDurableInbox(ctx); err != nil {
-			t.Fatal(err)
-		}
+		return items
 	}
-	restart()
-	items, err := s.PrepareInboxStart(ctx, target.ConversationID)
-	if err != nil || len(items) != 2 || items[0].ItemID != waiting.ItemID || items[1].ItemID != wake.WorkOriginID ||
-		items[1].SourceRef != "original sender" || !items[1].CreatedAt.Equal(wake.CreatedAt) {
-		t.Fatalf("expected one operator-first batch with original attribution: %+v %v", items, err)
+	items := restart()
+	if len(items) != 3 || items[0].ItemID != inFlight.ItemID || items[1].ItemID != waiting.ItemID || items[2].ItemID != wake.WorkOriginID ||
+		items[2].SourceRef != "original sender" || !items[2].CreatedAt.Equal(wake.CreatedAt) {
+		t.Fatalf("expected one operator-first batch with original attribution: %+v", items)
 	}
-	if got, _ := s.ReadInboxItem(inFlight.ItemID); got.State != seam.InboxStateFailed || got.Cause != inboxDeliveryUnknown || got.OperationID != op {
-		t.Fatalf("in-flight input: %+v", got)
-	}
-	if got, _ := s.ReadInboxItem(archivedItem.ItemID); got.State != seam.InboxStateFailed || got.Cause != "conversation_archived" {
-		t.Fatalf("archived input: %+v", got)
-	}
-	if got, _ := s.ReadInboxItem(missing.ItemID); got.State != seam.InboxStateFailed || got.Cause != "conversation_missing" {
-		t.Fatalf("orphaned input: %+v", got)
-	}
-	restart()
-	items, err = s.PrepareInboxStart(ctx, target.ConversationID)
-	if err != nil || len(items) != 2 {
-		t.Fatalf("second boot before claim: %+v %v", items, err)
+	if items = restart(); len(items) != 3 {
+		t.Fatalf("second boot before claim: %+v", items)
 	}
 	if err := s.claimInboxStart(ctx, claimCommand(target, items), seam.NewOpaqueID()); err != nil {
 		t.Fatal(err)
 	}
-	restart()
-	items, err = s.PrepareInboxStart(ctx, target.ConversationID)
-	if err != nil || len(items) != 0 {
-		t.Fatalf("boot after durable claim: %+v %v", items, err)
+	if items = restart(); len(items) != 3 {
+		t.Fatalf("boot after a claim that was never delivered: %+v", items)
 	}
+	op := seam.NewOpaqueID()
+	if err := s.claimInboxStart(ctx, claimCommand(target, items), op); err != nil {
+		t.Fatal(err)
+	}
+	ids := inboxIDsOf(items)
+	if err := s.settleInboxClaimAdmission(ctx, ids, op, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishInbox(ctx, ids, op, seam.InboxStateDelivered, ""); err != nil {
+		t.Fatal(err)
+	}
+	if items = restart(); len(items) != 0 {
+		t.Fatalf("boot after delivery: %+v", items)
+	}
+}
+
+func inboxIDsOf(items []seam.InboxItem) []seam.OpaqueID {
+	ids := make([]seam.OpaqueID, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.ItemID)
+	}
+	return ids
 }

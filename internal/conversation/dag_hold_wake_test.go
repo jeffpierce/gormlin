@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -19,14 +18,13 @@ func TestDAGHoldWakeUsesMainAndSharedReplay(t *testing.T) {
 	text := "Hold on run Example (run) task build/task: Which branch should I use?"
 	s.AdmitDAGHoldWake(ctx, ctx, "test", other, 1, hold, seam.TextContent(text))
 
-	rows, err := s.transcriptFiles.FactHistory(ctx, string(main.ConversationID), factInboxQueue)
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("want one queue fact in Main, got %s, %v", rows, err)
+	rows := queuedLinesFor(t, s, main.ConversationID)
+	if len(rows) != 1 {
+		t.Fatalf("want one queue line for Main, got %+v", rows)
 	}
-	var queue inboxQueueLine
-	if err := json.Unmarshal(rows[0], &queue); err != nil || queue.Replay == nil ||
-		queue.Replay.Kind != dagHoldWakeProducer || queue.Replay.SourceOwned {
-		t.Fatalf("want shared replay queue fact, got %s, %v", rows[0], err)
+	queue := rows[0]
+	if queue.Replay == nil || queue.Replay.Kind != dagHoldWakeProducer || queue.Replay.SourceOwned {
+		t.Fatalf("want shared replay queue line, got %+v", queue)
 	}
 
 	restartInboxForReplayTest(t, s)

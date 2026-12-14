@@ -21,9 +21,9 @@ func localGateCommand(id seam.OpaqueID) seam.InboxSubmit {
 	return seam.InboxSubmit{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: id}, ItemID: seam.NewOpaqueID(), Content: seam.TextContent("retained input"), Mode: "accumulate"}
 }
 
-// A message waiting in the queue does not stop an archive or delete: archive
-// carries its queue line with the transcript and unarchive brings it back for
-// review; delete removes it with the conversation.
+// A message waiting in the queue does not stop an archive or delete: it leaves
+// with the conversation (settled in the inbox queue log), and unarchive does
+// not bring it back.
 func TestLocalArchiveAppliesWithQueuedMessage(t *testing.T) {
 	for _, action := range []string{"archive", "delete"} {
 		t.Run(action, func(t *testing.T) {
@@ -34,28 +34,23 @@ func TestLocalArchiveAppliesWithQueuedMessage(t *testing.T) {
 				t.Fatal(err)
 			}
 			cmd := seam.ConversationArchiveCommand{ConversationID: from.ConversationID}
+			if !queueLogOpen(t, s, item.ItemID) {
+				t.Fatal("queued message has no open queue log line")
+			}
 			if action == "delete" {
 				localFinish(t, func() error { _, err := s.DeleteConversation(ctx, cmd); return err })
-				if _, found := s.ReadInboxItem(item.ItemID); found {
+				if _, found := s.ReadInboxItem(item.ItemID); found || queueLogOpen(t, s, item.ItemID) {
 					t.Fatal("deleted conversation kept its queued message")
 				}
 				return
 			}
 			localFinish(t, func() error { _, err := s.ArchiveConversation(ctx, cmd); return err })
-			if _, found := s.ReadInboxItem(item.ItemID); found {
-				t.Fatal("archived conversation kept its queued message in memory")
-			}
-			view, err := s.transcriptFiles.archiveView()
-			if err != nil {
-				t.Fatal(err)
-			}
-			retained, err := view.unclaimedInConversation(ctx, string(from.ConversationID))
-			if err != nil || len(retained) != 1 || retained[0].ItemID != item.ItemID {
-				t.Fatalf("archived queue line retained=%+v err=%v", retained, err)
+			if _, found := s.ReadInboxItem(item.ItemID); found || queueLogOpen(t, s, item.ItemID) {
+				t.Fatal("archived conversation kept its queued message")
 			}
 			localFinish(t, func() error { _, err := s.UnarchiveConversation(ctx, cmd); return err })
-			if _, found := s.ReadInboxItem(item.ItemID); !found {
-				t.Fatal("unarchive did not bring the queued message back")
+			if _, found := s.ReadInboxItem(item.ItemID); found {
+				t.Fatal("unarchive brought a settled message back")
 			}
 		})
 	}

@@ -46,8 +46,8 @@ type ArchiveCandidate struct {
 	// AppendedRecently: its transcript was appended to after the idle cutoff the sweep asked for (set by the
 	// check made under the archive locks; the listing only returns conversations that are idle by construction).
 	AppendedRecently bool
-	// Unverified: its transcript summary could not be read or made, so its queued messages and open holds
-	// are unknown and it is left alone.
+	// Unverified: its transcript summary could not be read or made, so its open holds are unknown and it
+	// is left alone.
 	Unverified bool
 	// CheckErr is why this one conversation could not be checked; the rest of the list is still good.
 	CheckErr error
@@ -187,10 +187,14 @@ func (s *Store) archiveCandidate(ctx context.Context, c ArchiveCandidate, sum *t
 		c.Running = true
 	}
 	if sum != nil {
-		c.QueuedInbox = c.QueuedInbox || len(sum.WaitingInbox) > 0
 		c.OpenHold = len(sum.OpenHolds) > 0
 	}
-	c.Unverified = sum == nil || sum.Unreadable != "" // no summary means the queue and holds are unknown, not empty
+	c.Unverified = sum == nil || sum.Unreadable != "" // no summary means the holds are unknown, not empty
+	// The inbox queue log's open items are put back in memory once per process
+	// (RestoreDurableInbox); after that the inbox in memory is the whole queue.
+	if err := s.RestoreDurableInbox(ctx); err != nil {
+		return c, fmt.Errorf("read inbox queue: %w", err)
+	}
 	f := s.flight()
 	f.mu.Lock()
 	for _, record := range f.inbox {

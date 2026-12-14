@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"fmt"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -48,7 +49,16 @@ func dropConversationState(id seam.OpaqueID, forever bool) (droppedState, error)
 	delete(frameStore.byID, string(id))
 	frameStore.mu.Unlock()
 
-	out.memory = dropDiscordMemory(id) + dropFlightMemory(id)
+	flight, dropped := dropFlightMemory(id)
+	out.memory = dropDiscordMemory(id) + flight
+	// The queued items leave with the conversation: a restart does not put them
+	// back into a conversation that is no longer in the list.
+	cause := "conversation_archived"
+	if forever {
+		cause = "conversation_deleted"
+	}
+	hs, _ := hub.homes()
+	settleQueuedInbox(slog.Default(), hs, dropped, cause)
 
 	hub.mu.Lock()
 	defer hub.mu.Unlock()

@@ -148,7 +148,7 @@ func TestRehomeIOPanicRetainsUnknownAfterWrite(t *testing.T) {
 	func() {
 		defer func() { observed = recover() }()
 		_ = inboxRehomeIO(f, a, func() error {
-			if err := appendInboxQueuedContext(ctx, s.transcriptFiles, rehomed); err != nil {
+			if err := s.appendQueueLog(rehomed, r.replay); err != nil {
 				return err
 			}
 			panic(marker)
@@ -172,21 +172,7 @@ func TestRehomeIOPanicRetainsUnknownAfterWrite(t *testing.T) {
 	if !ok || got.Cause != "rollover_io_unknown" || got.ConversationID != from.ConversationID {
 		t.Fatalf("move status: %+v", got)
 	}
-	files := s.transcriptFiles
-	unlockConv1 := files.lockConv(string(to.ConversationID), "test")
-	state, _, _, err := files.state(string(to.ConversationID))
-	if err != nil {
-		unlockConv1()
-		t.Fatal(err)
-	}
-	count := 0
-	for _, line := range state.ordered {
-		if line.Fact == factInboxQueue {
-			count++
-		}
-	}
-	unlockConv1()
-	if count != 1 {
+	if count := len(queuedLinesFor(t, s, to.ConversationID)); count != 1 {
 		t.Fatalf("destination queue writes=%d", count)
 	}
 }

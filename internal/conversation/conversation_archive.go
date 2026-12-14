@@ -118,9 +118,9 @@ func (s *Store) archiveQuiet(ctx context.Context, cmd seam.ConversationArchiveCo
 	return s.archiveQuietSized(ctx, cmd, lineage, &sizes)
 }
 
-// UnarchiveConversation moves the transcript back; the catalog lists it again,
-// work held for it resumes, and the messages it had queued come back for review.
-// One that is already active is answered as unarchived.
+// UnarchiveConversation moves the transcript back; the catalog lists it again
+// and work held for it resumes. Messages it had queued were settled when it
+// was archived. One that is already active is answered as unarchived.
 func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
 	// The catalog push goes out after hub.action is released (deferred calls run last-in first).
 	ctx, flushNotifications := stateNotificationScope(ctx)
@@ -160,8 +160,7 @@ func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.Conversation
 		return s.refuseArchive("unarchive", cmd, err)
 	}
 	hub.bumpCatalog(ctx)
-	restored := s.restoreConversationInbox(ctx, files, cmd.ConversationID)
-	s.logArchive("unarchived", cmd, rep, "inbox_items_restored", restored)
+	s.logArchive("unarchived", cmd, rep)
 	signalWork(WorkChangeUnarchive)
 	return rep, nil
 }
