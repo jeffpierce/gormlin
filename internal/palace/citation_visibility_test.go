@@ -28,6 +28,7 @@ func TestCitationProjectionUsesVisibleVocabularyAcrossSameScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	citationCreateDatabase(t, store, "hiddenDB")
 	citationSaveMemory(t, ctx, store, "source", "prime", 0, "", "visible source", "This cites hiddenDB:7.")
 	service := NewCitationsService(store, slog.Default())

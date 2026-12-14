@@ -29,6 +29,7 @@ func TestReviewPublishedEnginesSurviveEveryWriterAndReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	store.ConfigureEmbedding(EmbeddingConfig{Revision: 1, OllamaURL: engineTestServer(t).URL, Model: "test-embed:latest", TimeoutSeconds: 10})
 	store.mu.Lock()
 	err = store.createLocked("second", "review")

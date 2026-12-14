@@ -19,6 +19,7 @@ func TestBackupCopiesTheDataRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	if _, err := store.Set(ctx, "main", seam.PalaceMemory{Subject: "s", Content: "c"}); err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +57,7 @@ func TestWriteRecoversAfterAnUncertainJournal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	first, err := store.Set(ctx, "main", seam.PalaceMemory{Subject: "one", Content: "a"})
 	if err != nil {
 		t.Fatal(err)

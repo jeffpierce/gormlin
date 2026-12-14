@@ -26,6 +26,7 @@ func TestBackupExcludesOnlySimilarityTemporaryDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	temporary := filepath.Join(root, similarityTemporaryDirName)
 	other := filepath.Join(root, similarityTemporaryDirName+"-other")
 	for _, dir := range []string{temporary, other} {

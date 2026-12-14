@@ -20,6 +20,7 @@ func TestMemoryOperatorNamesMissingMemoryAndDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	cause := func(err error) (seam.TypedError, string) {
 		var typed seam.TypedError
 		if !errors.As(err, &typed) {
