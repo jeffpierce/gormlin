@@ -143,8 +143,8 @@ func (s *Store) activatePreparedWake(ctx context.Context, producer *WorkProducer
 	if _, err := wakePublicationReplay(f, wake, cmd); err != nil {
 		return err
 	}
-	// Every wake, agent messages included, gets the replay_v1 queue record so a
-	// restart can re-offer it while it is still proven unclaimed.
+	// Every wake, agent messages included, gets a queued line in the inbox
+	// queue log, so a restart offers it again until its settle line is written.
 	if err := s.persistWakeInboxLocked(f, record, wake, cmd, false); err != nil {
 		return err
 	}

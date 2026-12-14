@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"sort"
 	"time"
 
@@ -15,17 +16,19 @@ import (
 // normal inbox activation enumerates pending owners. They go back in the
 // order they first arrived: each queued line carries its item's arrival
 // sequence, which the next sequence continues past, so the order does not
-// depend on which of two concurrent writers reached the file first. An item
-// goes back pending on the conversation it was queued for, or on the one a
+// depend on which of two concurrent writers reached the file first. A pending
+// item goes back on the conversation it was queued for, or on the one a
 // committed rollover continued that conversation in (a crash can land between
-// the rollover and the move of its queue). A failed item comes back failed,
-// for review. An item whose conversation is not in the list (archived) is held
-// for review, failed with conversation_archived, and the log is told so, so
-// it stays held after the conversation comes back. Goal and job wakes are put
-// back by their owners, never from the log. Only a log file that cannot be
-// read is an error in the log; a torn last line is skipped. The first start
-// of this version carries what earlier versions left waiting in the
-// transcripts into the log (inbox_queue_legacy.go).
+// the rollover and the move of its queue), as a live rollover moves only
+// pending items. A failed item comes back failed, for review, on the
+// conversation it was failed in. A pending item whose conversation is not in
+// the list (archived) is held for review, failed with conversation_archived,
+// and the log is told so, so it stays held after the conversation comes back.
+// Goal and job wakes are put back by their owners, never from the log. Only a
+// log file that cannot be read is an error in the log; a torn last line is
+// skipped. The first start of this version carries what earlier versions left
+// waiting in the transcripts into the log (inbox_queue_legacy.go); a carried
+// message goes back only once that import finished.
 func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -53,14 +56,26 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 		s.log.Warn("conversation.inbox.queue_compact_failed", "module", "conversation", "path", q.path, "cause", read.compactErr.Error(),
 			"effect", "the settled lines stay in the file; the open ones are still put back")
 	}
-	imported := s.importLegacyInbox(ctx, q)
+	imported, carried := s.importLegacyInbox(ctx, q, read.err)
+	waiting := 0
+	if !carried { // the upgrade import did not finish: its lines wait in the log for the start that finishes it
+		lines = slices.DeleteFunc(lines, func(line inboxQueueLine) bool {
+			if line.Legacy {
+				waiting++
+			}
+			return line.Legacy
+		})
+	}
 	lines = append(lines, imported...)
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Item.ArrivalSequence < lines[j].Item.ArrivalSequence })
 	// Where each item goes is read before flight.mu is taken.
 	targets := make([]seam.OpaqueID, len(lines))
 	listed := make([]bool, len(lines))
 	for i, line := range lines {
-		targets[i] = s.rolloverTarget(ctx, line.Item.ConversationID)
+		targets[i] = line.Item.ConversationID
+		if line.Item.State != seam.InboxStateFailed {
+			targets[i] = s.rolloverTarget(ctx, targets[i])
+		}
 		listed[i] = s.conversationListed(targets[i])
 	}
 	ctx, flush := stateNotificationScope(ctx)
@@ -70,7 +85,7 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	// message stays held for review after the conversation comes back.
 	holdArchivedInbox(s.homes, holds)
 	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "replayed", n.replayed,
-		"held_for_review", n.held, "followed_rollover", n.followed, "legacy_imported", len(imported), "settled", read.settled,
+		"held_for_review", n.held, "followed_rollover", n.followed, "legacy_imported", len(imported), "legacy_waiting", waiting, "settled", read.settled,
 		"source_owned", n.sourceOwned, "already_live", n.alreadyLive, "skipped_lines", read.skipped, "lines", read.lines, "bytes_read", read.bytes,
 		"read_ms", read.elapsed.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds(), "path", q.path)
 	return nil
@@ -108,6 +123,9 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 		switch {
 		case line.Item.State == seam.InboxStateFailed:
 			n.held++ // failed, or held while its conversation was archived
+		case line.Send == nil: // nothing to send it with: shown for review, never failing the batch it would join
+			item.State, item.Cause = seam.InboxStateFailed, inboxDeliveryUnknown
+			n.held++
 		case !listed[i]:
 			item.State, item.Cause = seam.InboxStateFailed, inboxCauseArchived
 			hold := replayQueueLine(item, line.Replay)

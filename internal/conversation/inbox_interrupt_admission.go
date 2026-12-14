@@ -3,6 +3,7 @@ package conversation
 import (
 	"bytes"
 	"context"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -63,10 +64,12 @@ func (s *Store) reserveInterruptSubmission(ctx context.Context, cmd *seam.InboxS
 // It cancels the exact turn the item interrupts before SubmitInbox stores the
 // item only when that turn is running now (the dispatch journal says so), and
 // only after the item's queued line is in the inbox queue log: a line that did
-// not save refuses the message and cancels nothing. SubmitInbox writes the
-// fuller line after it, which replaces this one. Otherwise it returns false and
-// SubmitInbox stores the item first, checking retained identities there
-// (checkRetainedInboxIdentity).
+// not save refuses the message and cancels nothing. The line is the whole
+// message, its send command (with the running turn's owner and head) and its
+// place in the arrival order, so a restart after the cancel puts it back ready
+// to send; SubmitInbox keeps that place and writes no second line. Otherwise
+// it returns false and SubmitInbox stores the item first, checking retained
+// identities there (checkRetainedInboxIdentity).
 func (s *Store) signalReservedInterrupt(ctx context.Context, cmd *seam.InboxSubmit, pending *inboxSubmissionAttempt) (bool, error) {
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
@@ -77,6 +80,13 @@ func (s *Store) signalReservedInterrupt(ctx context.Context, cmd *seam.InboxSubm
 	}
 	target, liveTarget := dispatchIntentFor(string(cmd.InterruptOperationID))
 	if !liveTarget || !target.Active || target.ConversationID != string(cmd.ConversationID) {
+		return false, nil
+	}
+	owner := target.Accepted.StandingAgentID
+	if owner == "" {
+		s.log.Info("conversation.inbox.interrupt_not_released_early", "module", "conversation",
+			"conversation_id", cmd.ConversationID, "item_id", cmd.ItemID, "target_operation_id", cmd.InterruptOperationID,
+			"cause", "running_turn_owner_unknown", "effect", "the turn is interrupted by the normal Send-now path after the conversation checks")
 		return false, nil
 	}
 	// The running turn pins its conversation in the parse cache
@@ -98,11 +108,19 @@ func (s *Store) signalReservedInterrupt(ctx context.Context, cmd *seam.InboxSubm
 		f.appending = make(map[seam.OpaqueID]seam.InboxItem)
 	}
 	f.appending[cmd.ItemID] = pending.item
+	sequence := f.nextInboxSequence()
 	f.mu.Unlock()
 	if err := s.checkExactInboxTarget(ctx, cmd); err != nil {
 		return false, err
 	}
-	if err := s.writeInboxQueueLine(pending.item, submissionReplay(pending), "send_now_exact"); err != nil {
+	coord := seam.ConversationCoordinate{ConversationID: cmd.ConversationID, StandingAgentID: owner,
+		HeadID: seam.OpaqueID(target.ExpectedHeadID), Generation: int(target.ExpectedGeneration)}
+	item := submittedInboxItem(*cmd, coord, sequence, time.Now().UTC())
+	f.mu.Lock()
+	pending.item = item
+	f.appending[cmd.ItemID] = item
+	f.mu.Unlock()
+	if err := s.writeInboxQueueLine(item, submissionReplay(pending), "send_now_exact"); err != nil {
 		return false, err
 	}
 	pending.queued = true

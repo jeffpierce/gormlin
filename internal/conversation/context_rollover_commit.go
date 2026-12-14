@@ -144,8 +144,9 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 		return seam.ContextRollover{}, catalogError(seam.CodeConversationActionConflict, "context_rollover_handoff_missing", "Palace references and bootstrap must be retained before the successor is minted.")
 	}
 	// A message still being added to the predecessor does not hold the rollover
-	// back: queued messages live in memory and only pending ones move. A queue
-	// line that did not save is a missing review copy, not a reason to wait.
+	// back: queued messages live in memory and only pending ones move. A
+	// message whose queue line did not save is refused to its sender, so there
+	// is nothing to wait for.
 	f := s.flight()
 	f.mu.Lock()
 	adding := 0

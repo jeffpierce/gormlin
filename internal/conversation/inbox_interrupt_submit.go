@@ -16,9 +16,9 @@ import (
 // released, the queue line is appended to the inbox queue log, then onQueued
 // runs (it cancels the running turn) and the item becomes a claimable inbox
 // record. A line that did not save refuses the message and cancels nothing
-// (writeInboxQueueLine). An exact Send now that already wrote its line and
-// cancelled the turn (pending.queued, signalReservedInterrupt) keeps the
-// message when this fuller line fails: the earlier one holds it.
+// (writeInboxQueueLine). An exact Send now that already wrote its whole line
+// and cancelled the turn (pending.queued, signalReservedInterrupt) writes no
+// second line: that one holds the message.
 func (s *Store) finishInterruptSubmission(ctx context.Context, f *flightMemory, pending *inboxSubmissionAttempt, onQueued func()) (seam.InboxItem, error) {
 	item := pending.item
 	if f.appending == nil {
@@ -34,13 +34,13 @@ func (s *Store) finishInterruptSubmission(ctx context.Context, f *flightMemory, 
 		}
 	}()
 	appendStarted := time.Now()
-	err := s.writeInboxQueueLine(item, submissionReplay(pending), "send_now")
-	appendMS := time.Since(appendStarted).Milliseconds()
-	if err != nil && pending.queued {
-		s.log.Warn("conversation.inbox.send_now_kept_on_first_line", "module", "conversation", "conversation_id", item.ConversationID,
-			"item_id", item.ItemID, "cause", err.Error(), "effect", "the turn was already interrupted; the message stays queued on the line written before it")
-		err = nil
+	var err error
+	route := "send_now_exact"
+	if !pending.queued {
+		route = "send_now"
+		err = s.writeInboxQueueLine(item, submissionReplay(pending), route)
 	}
+	appendMS := time.Since(appendStarted).Milliseconds()
 	if err == nil && onQueued != nil {
 		onQueued()
 	}
@@ -53,7 +53,7 @@ func (s *Store) finishInterruptSubmission(ctx context.Context, f *flightMemory, 
 	f.inbox[item.ItemID] = &inboxRecord{item: item, principal: pending.principal, mode: pending.mode, requestIdentity: pending.requestIdentity, durable: true, replay: submissionReplay(pending)}
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
 	s.log.Info("conversation.inbox.submitted", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID, "origin", "operator",
-		"state", "pending", "mode", pending.mode, "arrival_sequence", item.ArrivalSequence, "route", "send_now", "append_ms", appendMS)
+		"state", "pending", "mode", pending.mode, "arrival_sequence", item.ArrivalSequence, "route", route, "append_ms", appendMS)
 	return item, nil
 }
 

@@ -24,7 +24,9 @@ import (
 // keeps its place. A "settled" line says it left the queue: delivered to the
 // model, removed, cancelled, stopped or its conversation deleted. Boot puts
 // every item with no settle line back in the inbox, in arrival order
-// (RestoreDurableInbox): pending, or failed for review.
+// (RestoreDurableInbox): pending, or failed for review. A line the upgrade
+// import carried over from a transcript waits until that import finished
+// (inbox_queue_legacy.go).
 //
 // The settle line is written after the delivery, so a crash between the two
 // replays the message and it can be delivered twice. That is deliberate: a
@@ -85,15 +87,17 @@ func (f *flightMemory) inboxQueueAt(h *homes.Homes) (*inboxQueueLog, error) {
 
 func (s *Store) inboxQueue() (*inboxQueueLog, error) { return s.flight().inboxQueueAt(s.homes) }
 
-// queued appends the queued line of a new item.
-func (q *inboxQueueLog) queued(line inboxQueueLine) error {
+// queued appends the queued lines of new items in one write.
+func (q *inboxQueueLog) queued(lines ...inboxQueueLine) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.loadLocked()
-	if err := q.appendLocked(line); err != nil {
+	if err := q.appendLocked(lines...); err != nil {
 		return err
 	}
-	q.open[line.ItemID] = true
+	for _, line := range lines {
+		q.open[line.ItemID] = true
+	}
 	return nil
 }
 
@@ -163,16 +167,19 @@ func (q *inboxQueueLog) takeReplay() ([]inboxQueueLine, inboxQueueRead) {
 	return out, q.read
 }
 
-func (q *inboxQueueLog) appendLocked(line inboxQueueLine) error {
-	data, err := json.Marshal(line)
-	if err != nil {
-		return fmt.Errorf("encode inbox queue line: %w", err)
-	}
-	data = append(data, '\n')
+func (q *inboxQueueLog) appendLocked(lines ...inboxQueueLine) error {
+	var data []byte
 	if q.torn {
-		data = append([]byte{'\n'}, data...)
+		data = append(data, '\n')
 	}
-	if err = os.MkdirAll(filepath.Dir(q.path), 0o700); err != nil {
+	for _, line := range lines {
+		encoded, err := json.Marshal(line)
+		if err != nil {
+			return fmt.Errorf("encode inbox queue line: %w", err)
+		}
+		data = append(append(data, encoded...), '\n')
+	}
+	if err := os.MkdirAll(filepath.Dir(q.path), 0o700); err != nil {
 		return fmt.Errorf("create folder for inbox queue log %s: %w", q.path, err)
 	}
 	file, err := os.OpenFile(q.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
