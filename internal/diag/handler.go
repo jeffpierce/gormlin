@@ -104,7 +104,7 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 		// A missing module is itself a diagnostic defect. Keep the original
 		// record (never drop it), and emit one warning describing the defect.
 		h.warnMissingModule(ctx, r.Message)
-	} else if !h.admit(state, r.Level) && !CrashEvidence(r.Message) {
+	} else if !h.admit(state, r.Level) && !CrashEvidence(r.Message) && !everyLevelRecord(ctx) {
 		return h.hold.keep(ctx, h, r, state) // held only while the boot waits for the configured level
 	}
 

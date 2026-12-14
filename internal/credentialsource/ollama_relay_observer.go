@@ -116,6 +116,8 @@ func observeRelayCloud(ctx context.Context, client *http.Client, endpoint string
 		return err
 	}
 	if reply.Cloud == nil || reply.Cloud.Disabled == nil || *reply.Cloud.Disabled {
+		relayRefused(ctx, seam.Cause{Source: "credential.ollama_relay", Type: errRelayCloudDisabled.reason, Phase: seam.PhaseProvider,
+			Detail: "Ollama answered HTTP 200 to GET /api/status without cloud enabled (cloud.disabled is true or missing)."})
 		return errRelayCloudDisabled
 	}
 	return nil
@@ -127,6 +129,8 @@ func observeRelayAccount(ctx context.Context, client *http.Client, endpoint stri
 		return "", err
 	}
 	if reply.ID == "" || len(reply.ID) > 256 || !utf8.ValidString(reply.ID) || strings.IndexFunc(reply.ID, unicode.IsControl) >= 0 {
+		relayRefused(ctx, seam.Cause{Source: "credential.ollama_relay", Type: errRelayAccountID.reason, Phase: seam.PhaseProvider,
+			Detail: "Ollama answered HTTP 200 to POST /api/me without a usable account id."})
 		return "", errRelayAccountID
 	}
 	return reply.ID, nil

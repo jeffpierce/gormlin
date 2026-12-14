@@ -41,16 +41,28 @@ export function useRecentProblems(client: HostClient, active: boolean,
   const [stale, setStale] = useState(true);
   const seen = useRef<{ session: string; seq: number } | null>(null);
   const owner = useRef<PushedReadController | null>(null);
+  // full: the open panel's next read is every section, the components
+  // (credential sources, an Ollama probe) included. Only opening the panel or
+  // a refresh sets it, never a ring push.
+  const full = useRef(false);
   const shown = useRef(visible);
   shown.current = visible;
 
   useLayoutEffect(() => {
     const controller = createPushedReadController(client, 'diagnostics', async guard => {
+      // A ring push (a new problem row) reads only the problem sections, which
+      // every reply carries; the open panel keeps its other sections from its
+      // last full read. Reading the components would observe the credential
+      // sources again: a failed probe is a new problem row, whose push read and
+      // probed again, every few seconds for as long as Ollama was down.
+      const every = active && full.current;
+      full.current = false;
+      const sections = every ? {} : { sections: ['session'] as const };
       try {
         const previous = seen.current;
         const cursor = previous ? Math.max(previous.seq, storedSeen(previous.session)) : 0;
         let result = await client.hostDiagnostics({
-          after_seq: 0, limit: active ? 200 : 0, count_errors_after_seq: cursor,
+          after_seq: 0, limit: active ? 200 : 0, count_errors_after_seq: cursor, ...sections,
         });
         guard.check();
         const changedSession = !previous || previous.session !== result.session_id;
@@ -60,7 +72,7 @@ export function useRecentProblems(client: HostClient, active: boolean,
         // Recount even when the new session's stored cursor is zero.
         if (!active && changedSession && nextSeen.seq !== cursor) {
           result = await client.hostDiagnostics({
-            after_seq: 0, limit: 0, count_errors_after_seq: nextSeen.seq,
+            after_seq: 0, limit: 0, count_errors_after_seq: nextSeen.seq, ...sections,
           });
           guard.check();
           if (result.session_id !== nextSeen.session) throw new ReadInvalidated();
@@ -80,13 +92,15 @@ export function useRecentProblems(client: HostClient, active: boolean,
           setUnseen(previous => guard.isCurrent() ? count : previous);
         }
         const observed = result;
-        setReply(previous => guard.isCurrent() ? observed : previous);
+        setReply(previous => !guard.isCurrent() ? previous
+          : every || !active || previous?.session_id !== observed.session_id ? observed : { ...previous, ...observed });
         setError(previous => guard.isCurrent() ? null : previous);
         setStale(previous => guard.isCurrent() ? false : previous);
         if (guard.recovery) console.info('host.pane.reader_recovered', {
           pane: 'admin', reader: 'admin.recent-problems', epoch: guard.epoch, selection: active ? 'diagnostics' : 'badge',
         });
       } catch (cause) {
+        if (every) full.current = true; // the next read is the full one again
         console.warn('host.pane.reader_failed', {
           pane: 'admin', reader: 'admin.recent-problems', epoch: guard.epoch,
           selection: active ? 'diagnostics' : 'badge',
@@ -115,13 +129,15 @@ export function useRecentProblems(client: HostClient, active: boolean,
 
   useLayoutEffect(() => {
     setStale(true);
-    if (!visible) owner.current?.invalidate();
-    else if (!isBrowserView() || client.lastReady()) void owner.current?.refresh().catch(() => undefined);
+    if (!visible) { owner.current?.invalidate(); return; }
+    full.current = true; // the panel opened or was shown again
+    if (!isBrowserView() || client.lastReady()) void owner.current?.refresh().catch(() => undefined);
   }, [client, active, visible]);
 
   const refresh = useCallback(async (_epoch: number, context: RecoveryContext) => {
     const controller = owner.current;
     if (!controller) throw new ReadInvalidated();
+    full.current = true;
     await controller.refresh(context);
   }, []);
   const invalidate = useCallback(() => {

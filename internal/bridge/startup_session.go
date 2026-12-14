@@ -169,9 +169,7 @@ func (s *StartupSession) Depth() int {
 }
 
 func (s *StartupSession) PostState(status seam.StartupStatus) error {
-	corr := string(seam.NewOpaqueID())
-	kind, payload := OutboundWire(KindEvent, seam.SchemaStartupStatus, corr, status)
-	return s.router.postState(kind, payload, corr)
+	return s.PostStateContext(context.Background(), status)
 }
 func (s *StartupSession) PostReady(ready hostwire.HostReady) error { return s.router.PostReady(ready) }
 

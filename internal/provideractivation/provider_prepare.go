@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -21,6 +22,9 @@ func (a *Authority) prepareProvider(ctx context.Context, cmd ProviderCommand, bo
 	}
 	inferProviderTargets(&cmd, prior, automatic)
 	p := &providerPreparation{command: cmd, prior: prior, bootstrap: bootstrap, attempt: seam.NewOpaqueID()}
+	if diag.Retrying(ctx) {
+		p.retry = diag.RetryScopeFrom(ctx)
+	}
 	transferred := false
 	defer func() {
 		if !transferred {

@@ -51,8 +51,7 @@ type operation struct {
 	setupAdmissionPin                                                     *setupPinnedAttempt
 	setupAdmissionRelease                                                 *jobfiles.FinalizationRelease
 	cleanupPreviousCause                                                  string
-	id, model, endpoint                                                   string
-	pullModel                                                             string
+	id, model, endpoint, pullModel                                        string
 	kind, stage                                                           string
 	bindingID                                                             string
 	consent                                                               seam.LocalModelSetupConsent
@@ -60,7 +59,8 @@ type operation struct {
 	ctx                                                                   context.Context
 	cancel                                                                context.CancelFunc
 	seq                                                                   uint64
-	cancelRequested                                                       bool
+	cancelRequested, readsDone                                            bool
+	pageReads                                                             setupPageReads // setup.go setupSnapshot
 	lastProgress                                                          time.Time
 	view                                                                  seam.LocalModelOperation
 	process                                                               seam.JobProcess

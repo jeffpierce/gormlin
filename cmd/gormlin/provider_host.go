@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -17,20 +18,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/usage"
 )
 
-// startHostProviders is shared by window and headless startup. It returns only
-// after the runtime and durable configuration agree and CLI writers are admitted.
-func startHostProviders(ctx context.Context, authority *config.Authority, db *homes.Homes, usageStore *usage.Store, flags cliFlags, log *slog.Logger, registry *tools.Registry, startConfig func() error) (_ *providerhost.Resources, err error) {
-	defer func() {
-		if err == nil {
-			return
-		}
-		var typed seam.TypedError
-		if errors.As(err, &typed) {
-			log.Error("provider host startup retry failed", "effect", "provider_calls_unavailable", "module", "config", "receipt", true, "code", typed.Code, "phase", typed.Phase, "cause_source", typed.UnderlyingCause.Source, "cause_type", typed.UnderlyingCause.Type)
-		} else {
-			log.Error("provider host startup retry failed", "module", "config", "receipt", true, "cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
-		}
-	}()
+// startHostProviders is headless startup's one attempt. It returns only after
+// the runtime and durable configuration agree and CLI writers are admitted.
+// A failure is logged once by its retry loop (retryHeadlessProviderStartup),
+// which tries again, so it writes no failure line of its own.
+func startHostProviders(ctx context.Context, authority *config.Authority, db *homes.Homes, usageStore *usage.Store, flags cliFlags, log *slog.Logger, registry *tools.Registry, startConfig func() error) (*providerhost.Resources, error) {
 	resources, options, err := openHostProviderResources(ctx, authority, db, usageStore, flags, log, registry)
 	if err != nil {
 		return nil, err
@@ -57,8 +49,10 @@ func startHostProviders(ctx context.Context, authority *config.Authority, db *ho
 }
 
 // providerStartupFailureAttributes names a provider startup failure for a retry
-// line on both boot paths. A typed error gives its typed cause fields only; an
-// untyped one gives its type and text, as startHostProviders already logs it.
+// line on both boot paths. A typed error gives its typed cause fields and its
+// whole text (error: diag.ErrorText), which includes what it wraps, such as
+// the settings read under startup_read_failed; an untyped one gives its type
+// and text.
 func providerStartupFailureAttributes(err error) []any {
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
@@ -67,9 +61,9 @@ func providerStartupFailureAttributes(err error) []any {
 		if typed.Phase != "" {
 			attributes = append(attributes, "cause_stage", typed.Phase)
 		}
-		return attributes
+		return append(attributes, "error", diag.ErrorText(err))
 	}
-	return []any{"cause_type", fmt.Sprintf("%T", err), "cause", err.Error()}
+	return []any{"cause_type", fmt.Sprintf("%T", err), "cause", diag.ErrorText(err)}
 }
 
 // This is an optional legacy/default discovery hint. Each normalized route

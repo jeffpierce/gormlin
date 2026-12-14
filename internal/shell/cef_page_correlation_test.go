@@ -3,9 +3,11 @@
 package shell
 
 import (
+	"context"
+	"testing"
+
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"testing"
 )
 
 func TestCEFDeferredTruthPreservesActualWireCorrelation(t *testing.T) {
@@ -24,7 +26,7 @@ func TestCEFDeferredTruthPreservesActualWireCorrelation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = state.post(seam.ModuleBrowser, host, 1, kind, wire, receipt); err != nil {
+	if err = state.post(context.Background(), seam.ModuleBrowser, host, 1, kind, wire, receipt); err != nil {
 		t.Fatal(err)
 	}
 	if err = state.flush(host, 1, receipt); err != nil {
