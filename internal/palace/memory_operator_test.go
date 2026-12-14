@@ -19,6 +19,7 @@ func TestMemoryOperatorDurabilityBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	create := seam.PalaceMemoryMutation{CommandID: "create-1", Database: "main", Action: "save", Memory: seam.PalaceMemory{
 		MemoryType: "note", Subject: "Pinned source", Content: "original content",
 	}}
@@ -54,6 +55,7 @@ func TestMemoryOperatorDurabilityBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, reopened)
 	edit := seam.PalaceMemoryMutation{CommandID: "instruction-edit", Database: "main", Action: "save", Memory: updated.Memory}
 	edit.Memory.Content = "new source content"
 	edited, err := reopened.MutateMemory(ctx, edit)

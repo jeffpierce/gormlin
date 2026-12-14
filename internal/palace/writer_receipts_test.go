@@ -42,6 +42,7 @@ func TestTwoPrincipalsSameCommandIDMakeTwoMemories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	faceReceipt, err := store.MutateMemory(writerCtx(faceCodex), saveMutation("same-command"))
 	if err != nil {
 		t.Fatalf("face save = %+v, %v", faceReceipt, err)
@@ -80,6 +81,7 @@ func TestNoStampRecordsHostAPINeverAnAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	receipt, err := store.MutateMemory(context.Background(), saveMutation("unstamped"))
 	if err != nil || receipt.WrittenBy == nil || receipt.WrittenBy.Kind != seam.WriterKindHostAPI || receipt.WrittenBy.Principal != "" {
 		t.Fatalf("unstamped save = %+v, %v", receipt.WrittenBy, err)
@@ -139,6 +141,7 @@ func TestSnapshotFromBeforeStampsOpensWithEdgeTagsIntact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	store.mu.Lock()
 	engine, err := store.readExistingEngineLocked("main")
 	var tags []string
@@ -169,6 +172,7 @@ func TestIndexRunIDIsNeverTheCommandID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/tags":

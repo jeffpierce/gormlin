@@ -23,6 +23,7 @@ func reviewStore(t *testing.T, dir string, logs *syncBuffer) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	return store
 }
 

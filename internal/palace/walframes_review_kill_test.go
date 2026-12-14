@@ -184,6 +184,7 @@ func TestWalframesReviewKillChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	store.ConfigureEmbedding(EmbeddingConfig{Revision: 1, OllamaURL: engineTestServer(t).URL, Model: "test-embed:latest", TimeoutSeconds: 10})
 	// freeze runs with store.mu held: it writes the published engine's image,
 	// says where it is, and keeps the lock until the parent kills it.

@@ -15,6 +15,7 @@ func TestGraphQueryMissingMemoryUsesMemoryNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	_, err = store.QueryGraph(context.Background(), seam.PalaceGraphQuery{Database: "main", MemoryID: 999999})
 	var got seam.TypedError
 	if !errors.As(err, &got) || got.Code != seam.CodeProtocolUnqualified || got.Message != "memory 999999 does not exist in main" {
@@ -40,6 +41,7 @@ func TestGraphQueryBothHandlesIncomingBeforeSelfAndPreservesDuplicates(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	page, err := store.QueryGraph(context.Background(), seam.PalaceGraphQuery{Database: "self", MemoryID: 1, Direction: "both", Limit: 100})
 	if err != nil {
 		t.Fatal(err)

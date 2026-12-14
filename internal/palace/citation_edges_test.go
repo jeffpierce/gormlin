@@ -115,6 +115,7 @@ func TestCitationEdgesFollowSaveEditDeleteAndSpareManualRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, reopened)
 	if citations, _ = citationEdgeRows(t, ctx, reopened, "prime", src); strings.Join(citations, ",") != "prime:1" {
 		t.Fatalf("after reopen: citations %v, want [prime:1]", citations)
 	}
@@ -187,6 +188,7 @@ func TestCitationEdgesPendingWhileTargetUnavailableThenLand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, reopened)
 	reopened.mu.Lock()
 	pending := len(reopened.cite.pending)
 	for i := 0; i < citationRetryWarnAttempts; i++ {

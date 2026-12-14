@@ -52,6 +52,7 @@ func poolStore(t *testing.T, logs *bytes.Buffer, url string) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	store.ConfigureEmbedding(EmbeddingConfig{Revision: 1, OllamaURL: url, Model: "fixture:latest", KeepAlive: "0", TimeoutSeconds: 10})
 	return store
 }

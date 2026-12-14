@@ -32,6 +32,7 @@ func TestIndexRunSavesArePushed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/tags":
@@ -75,6 +76,7 @@ func TestIndexInMemoryStateAndGlobalWorkArePushed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	owner := NewIndexService(context.Background(), store)
 	defer owner.Close()
 	sink := &indexSink{}

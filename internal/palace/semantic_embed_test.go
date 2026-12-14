@@ -20,6 +20,7 @@ func TestEmbedMissingMemoryUsesMemoryNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	_, err = store.EmbedMemory(context.Background(), seam.PalaceEmbedRequest{CommandID: "missing", Database: "main", MemoryID: 999999})
 	var got seam.TypedError
 	if !errors.As(err, &got) || got.Code != seam.CodeProtocolUnqualified || got.Message != "memory 999999 does not exist in main" {
@@ -34,6 +35,7 @@ func TestExplicitEmbedEmbedsNewestVersionWhenMemoryIsSavedDuringProviderCall(t *
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	mutation := seam.PalaceMemoryMutation{CommandID: "create", Database: "main", Action: "save",
 		Memory: seam.PalaceMemory{MemoryType: "note", Subject: "subject", Content: "old body"}}
 	saved, err := store.MutateMemory(ctx, mutation)
