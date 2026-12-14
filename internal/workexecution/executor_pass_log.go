@@ -44,12 +44,21 @@ func (e *Executor) passFailed(err error) {
 	}
 }
 
-// passWorked ends the failing wait once a pass worked and no work or inbox
-// step it retries is still failing (a pass that ran other steps does not end
-// it), with the recovered receipt at every level (diag.LogDurable).
+// passWorked ends the failing wait once a pass worked, no work or inbox step
+// it retries is still failing and the last configuration read came back clean
+// (a pass that ran other steps does not end it: an inbox-only pass reads no
+// configuration, and a read that failed on a jobs or recovery pass armed only
+// the recovery retry), with the recovered receipt at every level
+// (diag.LogDurable).
 func (e *Executor) passWorked() {
 	f := &e.failedPasses
-	if f.count == 0 || e.retry.failing(owed{work: true, inbox: true}) {
+	if f.count == 0 {
+		return
+	}
+	retrying, config := e.retry.failing(owed{work: true, inbox: true}), e.retry.configFailing()
+	if retrying || config {
+		e.log.Debug("reconcile pass worked; the failing wait goes on", "failed_passes", f.count,
+			"work_or_inbox_retry_armed", retrying, "config_read_failing", config)
 		return
 	}
 	diag.LogDurable(e.log, "reconcile recovered", "receipt", true, "failed_passes", f.count, "warned", f.warned,
