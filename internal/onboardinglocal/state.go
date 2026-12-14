@@ -57,6 +57,7 @@ func (m *Manager) progress(op *operation, digest string, completed, total int64)
 // are written at every level: so is this one (diag.LogRetryWarn).
 func (m *Manager) fail(op *operation, cause string, detail ...any) {
 	m.mu.Lock()
+	m.endReadsLocked(op) // it ends: no further read of the server
 	if op.cancelRequested || (op.ctx != nil && op.ctx.Err() != nil) {
 		m.mu.Unlock()
 		m.cancelled(op)
@@ -88,6 +89,7 @@ func (m *Manager) fail(op *operation, cause string, detail ...any) {
 
 func (m *Manager) cancelled(op *operation) {
 	m.mu.Lock()
+	m.endReadsLocked(op) // it ends: no further read of the server
 	changed := false
 	if op.view.Status != "cancelled" {
 		interruptCause := "interrupted"

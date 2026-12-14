@@ -162,19 +162,20 @@ func (p *statePublisher) deliver(key stateKey, value pendingState) bool {
 	// The change is retained and posted again on backoff until the page takes
 	// it (state.push.recovered) or closes, so a failed post is no ERROR: each
 	// is one INFO line with its cause and will_retry=true, written at every
-	// level, and a page that keeps refusing it is one WARN once the backoff is
-	// at its maximum, written at every level too (diag.LogRetryWarn). At window
-	// start the usual cause is the shell renderer not active yet (cef: shell
-	// renderer not ready); the CEF dispatch line for any failed try is INFO.
-	switch {
-	case latest.failures == statePushWarnAfter:
-		diag.LogRetryWarn(p.log, "state.push.failed", append(fields, diag.KeyWillRetry, true, "first_cause", latest.firstCause,
+	// level, and a page that keeps refusing it adds one WARN besides that line
+	// once the backoff is at its maximum, written at every level too
+	// (diag.LogRetryWarn). At window start the usual cause is the shell
+	// renderer not active yet (cef: shell renderer not ready); the CEF dispatch
+	// line for any failed try is INFO.
+	if value.failures == 0 {
+		diag.LogRetried(p.log, "state.push.failed", fields...)
+	} else {
+		diag.LogRetried(p.log, "state.push.retry_failed", append(fields, "previous_cause", value.lastCause)...)
+	}
+	if latest.failures == statePushWarnAfter {
+		diag.LogRetryWarn(p.log, "state.push.still_failing", append(fields, diag.KeyWillRetry, true, "first_cause", latest.firstCause,
 			"retry_ms", stateRetryMaximum.Milliseconds(),
 			"effect", "the page has not taken this change; it is posted again every "+stateRetryMaximum.String()+" until it does or closes")...)
-	case value.failures == 0:
-		diag.LogRetried(p.log, "state.push.failed", fields...)
-	default:
-		diag.LogRetried(p.log, "state.push.retry_failed", append(fields, "previous_cause", value.lastCause)...)
 	}
 	return true
 }

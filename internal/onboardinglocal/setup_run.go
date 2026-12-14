@@ -12,6 +12,7 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 	defer func() { m.mu.Lock(); close(op.done); m.bumpSetupProjection(); m.mu.Unlock() }()
 	defer op.cancel()
 	defer m.cleanupFailedSetup(op)
+	defer m.lastRead(op) // however it ends, it reads the server no more
 	defer m.recoverSetupWorkerPanic(op)
 	m.setStatus(op, "running", "")
 	installed := false
@@ -114,6 +115,9 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 				return
 			}
 			installErr := m.installer.install(op.ctx, m, op)
+			if installErr != nil {
+				m.lastRead(op) // a failed install ends setup: no further read
+			}
 			if !m.setupEffectFinished(op, installErr) {
 				return
 			}
@@ -204,6 +208,9 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 			return
 		}
 		pullErr := m.pull(op)
+		if pullErr != nil {
+			m.lastRead(op) // a failed pull ends setup: no further read
+		}
 		if !m.setupEffectFinished(op, pullErr) {
 			return
 		}

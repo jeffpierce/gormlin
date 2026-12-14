@@ -227,7 +227,7 @@ func (w *windowStartup) routeShellContextMenuCommand(handle cef.Handle, ev cef.E
 			delete(w.pendingClipboard, requestID)
 			w.mu.Unlock()
 			performed = false
-			cause = "page_channel_unavailable"
+			cause = "dispatch_refused" // the refusal itself is its error
 		}
 	}
 	args := []any{"module", string(seam.ModuleShell), "receipt", true,

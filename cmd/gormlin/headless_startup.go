@@ -31,9 +31,10 @@ type headlessProviderStart func(context.Context) (*providerhost.Resources, error
 // retryHeadlessProviderStartup starts providers until it succeeds. A failed
 // start is tried again, so it is no ERROR: each is one INFO line with its
 // cause, written at every level (diag.LogRetried); the one WARN is written
-// when the backoff reaches its maximum (the start keeps failing), names the
-// first failure and is written at every level too (diag.LogRetryWarn); after
-// failures the recovered receipt names it, at every level.
+// besides it when the backoff reaches its maximum (the start keeps failing),
+// names this failure and the first and is written at every level too
+// (diag.LogRetryWarn); after failures the recovered receipt names the first,
+// at every level.
 func retryHeadlessProviderStartup(ctx context.Context, log *slog.Logger, currentRevision func() uint64, start headlessProviderStart) (*providerhost.Resources, error) {
 	delay := headlessStartupInitialRetry
 	var first slog.Attr
@@ -64,11 +65,10 @@ func retryHeadlessProviderStartup(ctx context.Context, log *slog.Logger, current
 			"configuration_revision", currentRevision(), "retry_ms", delay.Milliseconds(),
 			"effect", "headless_provider_calls_unavailable_until_start_succeeds",
 		}, attributes...)
+		diag.LogRetried(log, "headless provider startup will retry", args...)
 		if delay >= headlessStartupMaximumRetry && !warned {
 			warned = true
-			diag.LogRetryWarn(log, "headless provider startup will retry", append(args, diag.KeyWillRetry, true, first)...)
-		} else {
-			diag.LogRetried(log, "headless provider startup will retry", args...)
+			diag.LogRetryWarn(log, "headless provider startup still failing", append(args, diag.KeyWillRetry, true, first)...)
 		}
 		if !waitStartupRetry(ctx, delay) {
 			return nil, ctx.Err()

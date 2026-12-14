@@ -64,14 +64,18 @@ func probeFailed(err error) []any {
 
 // waitForDaemon polls the daemon until it answers, the managed process ends
 // or the operation stops. Each poll is a try (probeTags): a refused
-// connection while the daemon starts is INFO, not ERROR. A failed poll that
-// is polled again is one INFO line with will_retry and its failure, written at
-// every level: its own error (such as a reply that does not decode after HTTP
-// 200) and the last unit that failed under it. The first poll's failure and
-// the last one's are named on the WARN that ends the wait when the managed
-// process has ended (daemon_start_failed, the only line for that poll), on the
-// one WARN after daemonWaitWarnAfter failed polls, and on the INFO written at
-// every level when the daemon answers after failed polls.
+// connection while the daemon starts is INFO, not ERROR. Every failed poll
+// that is polled again is one INFO line with will_retry and its failure,
+// written at every level: its own error (such as a reply that does not decode
+// after HTTP 200) and the last unit that failed under it. The wait writes at
+// most two WARNs, each naming the first poll's failure and the last one's,
+// both at every level: the start-failing line ("not answering"), besides the
+// daemonWaitWarnAfter-th poll's own line, while the wait goes on; and the one
+// give-up line when the managed process ends (daemon_start_failed, the only
+// line for that poll, which is not polled again). A daemon that ends after
+// the start-failing line gets both, the intended two; never two give-up
+// lines, since the give-up ends the wait. The line when the daemon answers
+// after failed polls names them too.
 func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -117,16 +121,18 @@ func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 			processEnded := op.process == nil
 			m.mu.Unlock()
 			if processEnded {
+				// The give-up line, after the start-failing one if that was
+				// written: the intended two.
 				m.fail(op, "daemon_start_failed", "failed_polls", failed, first, last)
 				return false
 			}
 		}
+		diag.LogRetried(m.log, "onboarding local daemon poll failed", "operation_id", op.id, "failed_polls", failed, failure)
 		if failed == daemonWaitWarnAfter {
-			// Written at every level, like the polls it sums up.
+			// The start-failing line, written at every level like the polls
+			// it sums up.
 			diag.LogRetryWarn(m.log, "onboarding local daemon not answering", "operation_id", op.id, "failed_polls", failed,
 				first, last, diag.KeyWillRetry, true, "effect", "setup waits for the Ollama server; it is polled again about a second after each failed read until it answers or setup stops")
-		} else {
-			diag.LogRetried(m.log, "onboarding local daemon poll failed", "operation_id", op.id, "failed_polls", failed, failure)
 		}
 		select {
 		case <-op.ctx.Done():
@@ -137,13 +143,29 @@ func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
 	}
 }
 
-// lastRead marks op past its last read of the server: from here on the
-// setup page's read of that endpoint is its own one read, not a try of this
-// setup (setupSnapshot), and logs its failure as before.
+// setupPageReads are the setup page's reads of a running setup's endpoint
+// still in flight, each one more try of that setup (setupSnapshot).
+type setupPageReads map[*diag.RetryScope]struct{}
+
+// lastRead marks op past its last read of the server (endReadsLocked).
 func (m *Manager) lastRead(op *operation) {
 	m.mu.Lock()
-	op.readsDone = true
+	m.endReadsLocked(op)
 	m.mu.Unlock()
+}
+
+// endReadsLocked marks op past its last read of the server: setup ended or
+// will not read it again. From here on the setup page's read of that
+// endpoint is its own one read, not a try of this setup (setupSnapshot), and
+// logs its failure as before; so does a page read still in flight, whose try
+// ends here, since a unit's level is decided when it ends. The caller holds
+// m.mu.
+func (m *Manager) endReadsLocked(op *operation) {
+	op.readsDone = true
+	for try := range op.pageReads {
+		try.Done()
+	}
+	op.pageReads = nil
 }
 
 func (m *Manager) setStage(op *operation, stage string, revision uint64, endpoint, model string) {

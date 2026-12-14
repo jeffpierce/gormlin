@@ -19,14 +19,15 @@ import (
 // repeat says repeat=true) naming its failure (failure: its error and the last
 // failure under it, such as a connection refused at the route's origin or a
 // reply that said cloud is disabled); a repeat's own provider command failure
-// logs are DEBUG (ProviderCommand.QuietRepeat). Reaching the bound is the one
-// WARN and names the streak's first failure (first_failure) and this one,
-// written at every level like the retried lines (diag.LogRetryWarn); so does
-// the recovered receipt after failures, written at every level. A failure
-// that is not retried (route settings invalid) is a WARN. A route that waits
-// for its saved executable makes no attempt until the file exists, so it never
-// reaches the bound: starting that wait is its one WARN, naming the path, and
-// the receipt when it recovers is written at every level.
+// logs are DEBUG (ProviderCommand.QuietRepeat). Reaching the bound adds the
+// one WARN to that attempt's line, naming the streak's first failure
+// (first_failure) and this one, written at every level like the retried lines
+// (diag.LogRetryWarn); the recovered receipt after failures names the first
+// too, written at every level. A failure that is not retried (route settings
+// invalid) is a WARN. A route that waits for its saved executable makes no
+// attempt until the file exists, so it never reaches the bound: starting that
+// wait adds its one WARN, naming the path, and the receipt when it recovers is
+// written at every level.
 const (
 	recoveryRetryBound  = 8
 	recoveryParkedRetry = 5 * time.Minute
@@ -119,12 +120,6 @@ func (r *routeRecovery) logRecoveryFailure(id string, row providerruntime.RouteU
 		"recovery_attempt_id", attemptID, "cause", cause, "elapsed_ms", elapsed.Milliseconds(),
 		"consecutive_failures", note.failures, "next_retry_ms", note.retry.Milliseconds(), note.failure}
 	switch {
-	case note.waiting != "":
-		// The loop looks for the file instead of trying the route again
-		// (route_recovery_loop.go), so the retry bound below is never reached.
-		diag.LogRetryWarn(r.log, "provider route recovery waiting for its executable", append(args, "receipt", true,
-			"executable_path", note.waiting, "recheck_ms", recoveryDependencyRecheck.Milliseconds(),
-			"effect", "the route stays unavailable until this executable exists; recovery looks for it every 10 s and when the route is used or changed")...)
 	case note.repeat:
 		diag.LogRetried(r.log, "provider route recovery failed", append(args, "receipt", true, "repeat", true)...)
 	case cause == "route_settings_invalid":
@@ -136,6 +131,14 @@ func (r *routeRecovery) logRecoveryFailure(id string, row providerruntime.RouteU
 		// A first failed attempt is recovery in progress, not yet a defect: the
 		// retry bound below is what raises the warning.
 		diag.LogRetried(r.log, "provider route recovery failed", append(args, "receipt", true)...)
+	}
+	// The one WARN of a retried route is written besides that attempt's line.
+	if note.waiting != "" {
+		// The loop looks for the file instead of trying the route again
+		// (route_recovery_loop.go), so the retry bound below is never reached.
+		diag.LogRetryWarn(r.log, "provider route recovery waiting for its executable", append(args, "receipt", true,
+			"executable_path", note.waiting, "recheck_ms", recoveryDependencyRecheck.Milliseconds(),
+			"effect", "the route stays unavailable until this executable exists; recovery looks for it every 10 s and when the route is used or changed")...)
 	}
 	if note.bound {
 		diag.LogRetryWarn(r.log, "provider route recovery retry bound reached", append(args, note.first, "effect", "the route stays unavailable and is retried only on route change, route use, or the parked retry", "retry_bound", recoveryRetryBound,

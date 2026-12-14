@@ -15,7 +15,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
-	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -239,12 +238,10 @@ func (p *cefPageState) flushLocked(host cefPagePoster, handle cef.Handle, receip
 		if message == "" {
 			continue
 		}
-		// A replay that fails stays held and is replayed again on the next
-		// load or activation, whatever failed: a try (diag.WithRetry).
-		tryCtx, try := diag.WithRetry(context.Background())
-		err := host.PostShellMessage(tryCtx, handle, message, seam.ModuleBrowser)
-		try.Done()
-		if err != nil {
+		// A not-ready refusal is held for the renderer's activation, which
+		// replays it: that refusal alone is retried (cef.RetryNotReady). Any
+		// other refusal keeps its WARN (replayFailures).
+		if err := host.PostShellMessage(cef.RetryNotReady(context.Background()), handle, message, seam.ModuleBrowser); err != nil {
 			if cefWindowClosing(host) {
 				p.retired = true
 				p.pending = nil
@@ -272,9 +269,9 @@ func (p *cefPageState) flushLocked(host cefPagePoster, handle cef.Handle, receip
 					p.pending[deferredSchema] = deferredMessage
 				}
 			}
-			// Held for the next replay, which retries it: this owner logs the
-			// failure (one WARN per run, then retried tries) and its caller
-			// does not, as for a not-ready refusal.
+			// Held for a later page load or activation, which may never come:
+			// this owner logs every such refusal as a WARN with its cause
+			// (replayFailures) and its caller does not.
 			p.replay.failed(schema, handle, message, err)
 			return nil
 		}

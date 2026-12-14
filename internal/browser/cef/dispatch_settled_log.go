@@ -23,13 +23,13 @@ const slowDispatchSettle = time.Second
 // leaving, so Info), and a slow one is an Info with cause slow_elapsed_ms.
 // The caller decides whether a failure is retried, never the error alone
 // (retriedDispatch): a failed post its caller posts again (a retained state
-// push, a startup repost, a held-state replay; and a held latest state the
-// renderer refused as not active yet, RetryNotReady) is an Info with
-// will_retry and its cause (shell_not_ready when the renderer is not active
-// yet), written at every level, and the caller writes the one WARN if it
-// keeps failing. Any other failed post, such as a menu command nothing posts
-// again or a held latest state the shell refused for another reason, keeps
-// the Warn, not-ready refusals included.
+// push, a startup repost; and latest state, posted or replayed, that the
+// renderer refused as not active yet and the shell holds for its activation,
+// RetryNotReady) is an Info with will_retry and its cause (shell_not_ready
+// when the renderer is not active yet), written at every level, and the
+// caller writes the one WARN if it keeps failing. Any other failed post, such
+// as a menu command nothing posts again or latest state the shell refused for
+// another reason, keeps the Warn, not-ready refusals included.
 func (h *Host) logSettled(r *doRequest, err error, started bool) {
 	elapsed := time.Since(r.queuedAt)
 	outcome := "completed"

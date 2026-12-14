@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -85,16 +86,27 @@ func (m *Manager) setupSnapshot(ctx context.Context, operationID string, revisio
 	// The page reads this on every change of a running setup, once a second
 	// while setup waits for the server. While a setup runs against this same
 	// endpoint and will still read it (not past its last read, readsDone) the
-	// read is one more try of that setup (probeTags): setup reads the server
-	// again or gives up and names its own failure. Any other read (setup ended
-	// or past its last read, or another endpoint) is the page's one read and
-	// logs its failure as before.
-	read := m.tagsAt
+	// read is one more try of that setup (diag.WithRetry): setup reads the
+	// server again or gives up and names its own failure. The try ends when
+	// setup stops reading (endReadsLocked), even mid-read. Any other read
+	// (setup ended or past its last read, or another endpoint) is the page's
+	// one read and logs its failure as before.
+	var try *diag.RetryScope
 	if op != nil && op.view.Status == seam.LocalModelRunning && op.endpoint == endpoint && !op.readsDone {
-		read = m.probeTags
+		ctx, try = diag.WithRetry(ctx)
+		if op.pageReads == nil {
+			op.pageReads = setupPageReads{}
+		}
+		op.pageReads[try] = struct{}{}
 	}
 	m.mu.Unlock()
-	models, err := read(ctx, endpoint)
+	models, err := m.tagsAt(ctx, endpoint)
+	if try != nil {
+		m.mu.Lock()
+		delete(op.pageReads, try)
+		m.mu.Unlock()
+		try.Done()
+	}
 	if err != nil {
 		state.DaemonState, state.EmbeddingState = "unreachable", "unavailable"
 		if state.Cause == "" || state.Cause == "observation_pending" {
