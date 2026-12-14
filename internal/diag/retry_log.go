@@ -24,16 +24,18 @@ func LogDurable(log *slog.Logger, msg string, args ...any) {
 // or post of a loop that runs it again) as one INFO line with will_retry=true,
 // whatever the log floor: like a failed unit end inside a try, it is no ERROR,
 // and its cause is never left out of the retained log. Never a Recent problems
-// row. The owner's one WARN, when it gives up or keeps failing, is its own.
+// row. The owner's WARNs, at most one start-failing WARN and one give-up WARN
+// per wait, are its own (LogRetryWarn).
 func LogRetried(log *slog.Logger, msg string, args ...any) {
 	logEveryLevel(log, slog.LevelInfo, msg, append(args, KeyWillRetry, true))
 }
 
-// LogRetryWarn writes the one WARN of work that retries on its own, when it
-// starts failing for good or gives up, naming the last real failure. Like the
-// retried lines it sums up (LogRetried), it is written whatever the log
-// floor, so a floor above WARN (--log-level error) never keeps the details
-// and drops the summary. It is a Recent problems row like any WARN.
+// LogRetryWarn writes a WARN of work that retries on its own, at most one
+// start-failing WARN and one give-up WARN per wait, naming the last real
+// failure. Like the retried lines it sums up (LogRetried), it is written
+// whatever the log floor, so a floor above WARN (--log-level error) never
+// keeps the details and drops the summary. It is a Recent problems row like
+// any WARN.
 func LogRetryWarn(log *slog.Logger, msg string, args ...any) {
 	logEveryLevel(log, slog.LevelWarn, msg, args)
 }

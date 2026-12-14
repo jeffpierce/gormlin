@@ -24,10 +24,12 @@ import (
 // earlier one, and a parent that ends failed after its child replaces the
 // child, so the try names what it finally failed on; a parent that ended with
 // nothing but a context's own error (bareEnd) keeps the child's. The owner's
-// one WARN is written at every level too (LogRetryWarn). An attempt readhttp
-// supersedes is not kept: the read went on. The owner names the kept failure
-// (Failure) on its own lines: the one WARN it writes when it gives up, and the
-// receipt it writes at every level when the work recovers (LogDurable). A read
+// WARNs, at most one start-failing WARN and one give-up WARN per wait, are
+// written at every level too (LogRetryWarn). An attempt readhttp supersedes
+// is not kept: the read went on. The owner names the kept failure (Failure)
+// on its own lines: the WARN it writes when it starts failing or gives up,
+// and the receipt it writes at every level when the work recovers
+// (LogDurable). A read
 // nobody tries again runs under no try and logs its failure as before. Work
 // started during a try can outlive it: after Done nothing under it is lowered.
 
