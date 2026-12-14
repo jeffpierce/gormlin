@@ -45,7 +45,6 @@ type discordSource struct {
 	outputPinned     bool
 	outputUnobserved bool
 	attempt          *discordInboxAttempt
-	requestDigest    string
 	pendingItem      *seam.InboxItem
 }
 

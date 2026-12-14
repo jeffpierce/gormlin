@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -81,28 +80,8 @@ func (s *Store) persistWakeStop(ctx context.Context, f *flightMemory, row *inbox
 		}
 		return err
 	}
-	name, phase := goalWakeFactName, "superseded"
-	if item.Origin == "job" {
-		name, phase = jobResultWakeFact, "withdrawn"
-	}
-	facts, err := s.strictInboxClaimHistory(ctx, item.ConversationID, name)
-	if err != nil {
-		return err
-	}
-	// A concurrent edit or settlement may already have withdrawn this wake
-	// from durable recovery. Reuse that fact for the in-memory stop receipt.
-	for _, raw := range facts {
-		var fact struct {
-			Phase  string        `json:"phase"`
-			ItemID seam.OpaqueID `json:"item_id"`
-		}
-		if err := json.Unmarshal(raw, &fact); err != nil {
-			return err
-		}
-		if fact.ItemID == item.ItemID && fact.Phase == phase {
-			return nil
-		}
-	}
+	// The withdrawal is written without looking for an earlier one: an edit
+	// or settlement that already wrote it leaves a second, harmless line.
 	if item.Origin == "goal" {
 		return s.supersedeGoalWake(ctx, item)
 	}

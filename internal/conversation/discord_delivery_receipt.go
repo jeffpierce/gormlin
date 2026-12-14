@@ -12,7 +12,7 @@ import (
 // attempt. What Discord did is known here, so the outcome and remote IDs are
 // recorded in memory first and are never sent again; the local transcript line
 // is written after, and a line that cannot be saved is retried in the
-// background (discord_delivery_reconcile.go) without holding anything else up.
+// background (discord_delivery_save.go) without holding anything else up.
 func (s *Store) recordDiscordDelivery(ctx context.Context, endpoint seam.SurfaceEndpoint, observed seam.DiscordDelivery) error {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
@@ -34,7 +34,7 @@ func (s *Store) recordDiscordDelivery(ctx context.Context, endpoint seam.Surface
 	if pending := discordRerouteBook.outcomes[observed.DeliveryID]; pending != nil {
 		// This post's earlier result is saved first so its transcript lines stay
 		// in order. Only this post waits, and only for that one line.
-		settleErr := reconcileDiscordOutcome(ctx, pending)
+		settleErr := saveDiscordOutcome(ctx, pending)
 		if settleErr == nil {
 			delete(discordRerouteBook.outcomes, observed.DeliveryID)
 			applyDiscordObservedOutcome(st, discordRerouteBook.to, discordRerouteBook.byOld, discordRerouteBook.starts,

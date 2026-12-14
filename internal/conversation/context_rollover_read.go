@@ -21,7 +21,6 @@ type rolloverRecord struct {
 	view        seam.ContextRollover
 	start       seam.ContextRolloverStart
 	pendingFact *rolloverFact
-	pendingErr  error
 	// settling keeps a committed successor visible to the in-process recovery
 	// loop until its setup and pending-inbox rehome have both finished.
 	settling bool

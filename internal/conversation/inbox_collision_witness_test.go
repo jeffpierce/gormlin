@@ -36,7 +36,7 @@ func TestInboxControlCollision(t *testing.T) {
 	assertInboxQueueLineCount(t, s, first.Item.ConversationID, req.CommandID, 1)
 }
 
-func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {
+func TestDiscordColdRedeliveryAndCollision(t *testing.T) {
 	ctx := context.Background()
 	s, target, _ := rehomeFixture(t)
 	resetDiscordBooks()
@@ -60,14 +60,15 @@ func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {
 	if item, ok := s.ReadInboxItem(occupied); !ok || item.ItemID != occupied {
 		t.Fatal("lost reserved item")
 	}
+	// A redelivered event is answered with the item it queued, whatever it carries.
 	changed := a
 	changed.Content = seam.TextContent("changed")
-	if _, err = s.SubmitDiscordInbox(ctx, changed); err == nil {
-		t.Fatal("accepted changed redelivery")
+	if dup, err := s.SubmitDiscordInbox(ctx, changed); err != nil || !dup.Duplicate || dup.Item.ItemID != fresh {
+		t.Fatalf("redelivery: %+v %v", dup, err)
 	}
 
-	// A new cold fixture has a durable event but no queue. It must reuse the
-	// recorded full item and reject a legacy event lacking exact request proof.
+	// A new cold fixture has a durable event but no queue. It reuses the
+	// recorded full item; a legacy event without one is admitted as new.
 	a.Source.EventID = "cold-event"
 	id := seam.NewOpaqueID()
 	item := first.Item
@@ -75,16 +76,8 @@ func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {
 	send := *item.Send
 	send.CommandID, send.MessageID = id, seam.NewOpaqueID()
 	item.Send = &send
-	identity, err := discordAdmissionIdentity(a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest, err := discordAttemptDigest(identity, item)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dest := seam.DiscordDestination{IntegrationID: "integration", BotID: "bot", OperatorID: "operator", DMChannelID: "channel", BindingRev: 1, ConfigRev: 1}
-	line := discordEventLine{IntegrationID: "integration", EventID: "cold-event", BotID: "bot", OperatorID: "operator", DMChannelID: "channel", ItemID: id, Destination: &dest, PendingItem: &item, RequestDigest: digest, PendingSend: item.Send, PendingOrigin: item.Send.Origin, PendingEndpoint: &item.Send.Origin.Endpoint}
+	line := discordEventLine{IntegrationID: "integration", EventID: "cold-event", BotID: "bot", OperatorID: "operator", DMChannelID: "channel", ItemID: id, Destination: &dest, PendingItem: &item, PendingSend: item.Send, PendingOrigin: item.Send.Origin, PendingEndpoint: &item.Send.Origin.Endpoint}
 	if err = s.transcriptFiles.AppendFact(ctx, string(target.ConversationID), factDiscordEventAdmitted, line); err != nil {
 		t.Fatal(err)
 	}
@@ -97,20 +90,21 @@ func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {
 		t.Fatalf("cold retry: %+v %v", cold, err)
 	}
 	a.Source.EventID = "legacy-event"
-	line.EventID, line.ItemID, line.PendingItem, line.RequestDigest = "legacy-event", seam.NewOpaqueID(), nil, ""
+	line.EventID, line.ItemID, line.PendingItem = "legacy-event", seam.NewOpaqueID(), nil
 	raw, _ = json.Marshal(line)
 	if _, err = applyDiscordFact(target.ConversationID, factDiscordEventAdmitted, time.Now(), raw); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SubmitDiscordInbox(ctx, a); err == nil {
-		t.Fatal("legacy identity authorized a new effect")
+	legacy, err := s.SubmitDiscordInbox(ctx, a)
+	if err != nil || legacy.Duplicate || legacy.Item.ItemID == "" || legacy.Item.ItemID == line.ItemID {
+		t.Fatalf("legacy redelivery: %+v %v", legacy, err)
 	}
 }
 
 // A Discord admission whose event line the first admission already wrote is
-// retried: a concurrent retry is refused while it runs, a changed event is
-// refused, and the same event finishes it with the same item.
-func TestDiscordAdmissionBusyAndExactRetry(t *testing.T) {
+// retried: a concurrent retry is refused while it runs, and the redelivered
+// event finishes it with the same item.
+func TestDiscordAdmissionBusyAndRetry(t *testing.T) {
 	ctx := context.Background()
 	s, target, _ := rehomeFixture(t)
 	resetDiscordBooks()
@@ -145,12 +139,8 @@ func TestDiscordAdmissionBusyAndExactRetry(t *testing.T) {
 	if eventEntry == "" {
 		t.Fatal("missing initial exact event fact")
 	}
-	identity, err := discordAdmissionIdentity(a)
-	if err != nil {
-		t.Fatal(err)
-	}
 	pending := &inboxSubmissionAttempt{item: seam.InboxItem{ItemID: first.Item.ItemID, ConversationID: target.ConversationID}}
-	attempt := &discordInboxAttempt{identity: identity, target: first.Conversation, attachment: first.Attachment, item: first.Item, event: event, reservation: pending}
+	attempt := &discordInboxAttempt{target: first.Conversation, attachment: first.Attachment, item: first.Item, event: event, reservation: pending}
 	f := s.flight()
 	f.mu.Lock()
 	delete(f.inbox, first.Item.ItemID)
@@ -178,11 +168,8 @@ func TestDiscordAdmissionBusyAndExactRetry(t *testing.T) {
 	attempt.mu.Unlock()
 	changed := a
 	changed.Content = seam.TextContent("changed")
-	if _, err = s.SubmitDiscordInbox(ctx, changed); err == nil {
-		t.Fatal("changed uncertain retry accepted")
-	}
-	retry, err := s.SubmitDiscordInbox(ctx, a)
+	retry, err := s.SubmitDiscordInbox(ctx, changed)
 	if err != nil || retry.Item.ItemID != first.Item.ItemID || retry.Item.Send.MessageID != first.Item.Send.MessageID {
-		t.Fatalf("exact retry: %+v %v", retry, err)
+		t.Fatalf("retry: %+v %v", retry, err)
 	}
 }

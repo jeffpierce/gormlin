@@ -2,23 +2,21 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// prepareRolloverFact runs while catalog/wake admission is locked. A failed
-// append keeps the attempted candidate and fact; the retry appends that fact again.
+// prepareRolloverFact runs while catalog/wake admission is locked. It builds
+// the fact from the predecessor as it is now; candidate is the successor of
+// an earlier attempt whose append failed (record.pendingFact), so a retry
+// writes the same successor again.
 func (s *Store) prepareRolloverFact(ctx context.Context, commandID seam.OpaqueID, record *rolloverRecord, view seam.ContextRollover, start seam.ContextRolloverStart, candidate seam.ConversationCoordinate) (rolloverFact, *TranscriptFiles, error) {
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
 		return rolloverFact{}, nil, err
 	}
-	hub.mu.Lock()
-	pending := record.pendingFact
-	hub.mu.Unlock()
 	current, err := readCoordinate(ctx, view.Predecessor.ConversationID)
 	if err != nil {
 		return rolloverFact{}, nil, err
@@ -26,39 +24,23 @@ func (s *Store) prepareRolloverFact(ctx context.Context, commandID seam.OpaqueID
 	if err = rolloverHeadFence(ctx, start, current); err != nil {
 		return rolloverFact{}, nil, retainRolloverFailure(ctx, commandID, err)
 	}
-	var fact rolloverFact
-	if pending != nil {
-		if pending.View.Predecessor != current {
-			return rolloverFact{}, nil, admissionConflict("context_rollover_pending_head_changed", "The predecessor changed after a rollover write failed. Review the rollover before retrying.")
-		}
-		fact = *pending
-	} else {
-		facts, err := readConversationFacts(ctx, current.ConversationID)
-		if err != nil {
-			return rolloverFact{}, nil, err
-		}
-		candidate.StandingAgentID = current.StandingAgentID
-		committed := view
-		committed.Phase, committed.Successor, committed.Predecessor, committed.UpdatedAt = "committed", &candidate, current, time.Now().UTC()
-		// One suffix, however many times the conversation continued.
-		base := facts.Title
-		for strings.HasSuffix(base, " (continued)") {
-			base = strings.TrimSuffix(base, " (continued)")
-		}
-		fact = rolloverFact{View: committed, Start: start, Title: base + " (continued)", TitleSource: facts.TitleSource}
-		hub.mu.Lock()
-		record.pendingFact = &fact
-		hub.mu.Unlock()
+	facts, err := readConversationFacts(ctx, current.ConversationID)
+	if err != nil {
+		return rolloverFact{}, nil, err
 	}
+	candidate.StandingAgentID = current.StandingAgentID
+	committed := view
+	committed.Phase, committed.Successor, committed.Predecessor, committed.UpdatedAt = "committed", &candidate, current, time.Now().UTC()
+	// One suffix, however many times the conversation continued.
+	base := facts.Title
+	for strings.HasSuffix(base, " (continued)") {
+		base = strings.TrimSuffix(base, " (continued)")
+	}
+	fact := rolloverFact{View: committed, Start: start, Title: base + " (continued)", TitleSource: facts.TitleSource}
+	hub.mu.Lock()
+	record.pendingFact = &fact
+	hub.mu.Unlock()
 	if err = files.AppendFact(ctx, string(candidate.ConversationID), factRollover, fact); err != nil {
-		var attempted *TranscriptAppendError
-		hub.mu.Lock()
-		if errors.As(err, &attempted) {
-			record.pendingErr = err
-		} else {
-			record.pendingErr = nil
-		}
-		hub.mu.Unlock()
 		return rolloverFact{}, nil, err
 	}
 	return fact, files, nil

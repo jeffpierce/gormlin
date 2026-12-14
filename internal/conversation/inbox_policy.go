@@ -73,8 +73,12 @@ func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.Opa
 		if len(cause) > 128 {
 			return nil, changed, fmt.Errorf("conversation: inbox source policy cause exceeds its bound")
 		}
+		// Cancelled or not, the item is left out of this batch and the batch
+		// counts as changed. An item edited, taken or not cancelled meanwhile
+		// is decided again at the next gather.
 		if !s.cancelPendingInbox(ctx, item, cause) {
-			return nil, changed, journalError(seam.CodeGenerationStale, "inbox_policy_changed", "A pending message changed while its source was being checked. Refresh before delivery.")
+			s.log.Info("conversation.inbox.goal_policy_deferred", "module", "conversation", "conversation_id", item.ConversationID,
+				"item_id", item.ItemID, "policy_cause", cause, "effect", "left out of this batch; the next gather decides it again")
 		}
 		changed = true
 	}

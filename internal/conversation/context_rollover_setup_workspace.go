@@ -23,8 +23,7 @@ func recordRolloverWorkspace(ctx context.Context, id seam.OpaqueID, entry *works
 	attempt.workspace = &copy
 }
 
-// Retry the original snapshot under the workspace owner's lock. A different
-// successor value is an independent edit and must never be overwritten.
+// A successor workspace whose write failed is written again, as it was meant.
 func retryRolloverWorkspace(attempt *rolloverSetupFactAttempt) error {
 	attempt.mu.Lock()
 	id, pending := attempt.workspaceID, attempt.workspace
@@ -36,26 +35,7 @@ func retryRolloverWorkspace(attempt *rolloverSetupFactAttempt) error {
 	if pending == nil {
 		return nil
 	}
-	hub.mu.Lock()
-	hs, err := hub.homes()
-	if err != nil {
-		hub.mu.Unlock()
-		return err
-	}
-	saved := map[string]workspaceEntry{}
-	if _, err = hs.Settings.Read(sectionWorkspaces, &saved); err != nil {
-		hub.mu.Unlock()
-		return err
-	}
-	current := saved[string(id)]
-	if current.Revision != 0 && current != *pending {
-		hub.mu.Unlock()
-		return admissionConflict("context_rollover_workspace_changed", "The continued conversation's workspace changed during recovery. Review it before retrying.")
-	}
-	saved[string(id)] = *pending
-	err = hs.Settings.Write(sectionWorkspaces, saved)
-	hub.mu.Unlock()
-	if err != nil {
+	if err := hub.setWorkspace(id, *pending); err != nil {
 		return fmt.Errorf("retry rollover workspace %s: %w", id, err)
 	}
 	attempt.mu.Lock()

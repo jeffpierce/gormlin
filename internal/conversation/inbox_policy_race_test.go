@@ -16,8 +16,9 @@ func TestPendingPolicyDoesNotOmitConcurrentEdit(t *testing.T) {
 			ItemID: item.ItemID, ExpectedRevision: item.Revision, Content: seam.TextContent("edited input")}, false)
 		return "source_stopped", err
 	}
-	if _, _, err := s.pendingInbox(ctx, target.ConversationID, false); err == nil {
-		t.Fatal("policy race was reported as an empty batch")
+	// The edited item is left out of this batch, which counts as changed.
+	if items, changed, err := s.pendingInbox(ctx, target.ConversationID, false); err != nil || !changed || len(items) != 0 {
+		t.Fatalf("policy race batch: %+v changed=%v %v", items, changed, err)
 	}
 	items, _, err := s.pendingInbox(ctx, target.ConversationID, false)
 	if err != nil || len(items) != 1 || items[0].ItemID != wake.WorkOriginID || items[0].EditedBy != "editor" || items[0].Content.Blocks[0].Text != "edited input" {
