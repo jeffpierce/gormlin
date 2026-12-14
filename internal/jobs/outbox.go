@@ -15,8 +15,6 @@ var errStaleOutboxRow = jobErr(seam.CodeJobConflict, "the queued result is no lo
 var _ seam.JobResultOutbox = (*Store)(nil)
 
 // The bounded in-process queue is refilled from retained job delivery records.
-// Parent transcript evidence is checked outside the job store lock; unreadable
-// parents stay retained and are reconsidered on later scans.
 
 func (s *Store) outboxRecord(id seam.OpaqueID) (seam.JobResultOutboxRecord, error) {
 	r, ok := s.outbox[id]
@@ -152,29 +150,16 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 		return seam.JobResultOutboxRecord{}, err
 	}
 	if deliverySettled(&current) {
-		// The operator's resolution settled it (delivered or dismissed): a late
-		// publisher cannot reopen it.
+		// A late publisher gets the saved outcome and retires its stale row.
 		s.dropQueuedResultLocked(resultID, queued.Result.Source)
 		return current, nil
 	}
 	if !ok {
 		r = &queued // not in the queue any more: the retained record is the state to extend
 	}
-	// A prior receipt is immutable evidence, including when the current
-	// delivery becomes uncertain. Never replace or erase it during recovery.
+	// Keep the first publication through a retry after an interrupted save.
 	if current.Publication != nil {
-		if delivery.Publication != nil && !reflect.DeepEqual(current.Publication, delivery.Publication) {
-			savedReceipt, offeredReceipt := current.Publication.ReceiptID, delivery.Publication.ReceiptID
-			s.afterMutation(func() {
-				s.log.Info("job result delivery keeps its saved publication receipt", "module", "jobs", "result_id", resultID, "job_id", jobID,
-					"saved_receipt_id", savedReceipt, "offered_receipt_id", offeredReceipt,
-					"effect", "the saved receipt stands; the offered one is not recorded")
-			})
-		}
 		delivery.Publication = current.Publication
-	}
-	if (current.State == seam.JobResultEnrolled || queued.State == seam.JobResultEnrolled) && delivery.State != seam.JobResultEnrolled {
-		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "job result wake already sent; not sent again")
 	}
 	next := current
 	if sameHeldDelivery(current, delivery) {

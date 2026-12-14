@@ -86,9 +86,9 @@ func TestOutboxDeliveryDoesNotUnsendAnEnrolledWake(t *testing.T) {
 	}
 	stale := row // a queue row that still says pending, revision 0
 	s.outbox[id], s.outboxByJob[target] = &stale, id
-	_, err := s.RecordJobResultDelivery(context.Background(), id, 0, seam.JobResultDelivery{State: seam.JobResultHeld, ReasonCode: "job_result_publication_held"})
-	if err == nil || !strings.Contains(err.Error(), "already sent; not sent again") {
-		t.Fatalf("enrolled wake was recorded as unsent: %v", err)
+	got, err := s.RecordJobResultDelivery(context.Background(), id, 0, seam.JobResultDelivery{State: seam.JobResultHeld, ReasonCode: "job_result_publication_held"})
+	if err != nil || got.State != seam.JobResultEnrolled || got.Publication == nil || got.Publication.ReceiptID != pub.ReceiptID || s.outbox[id] != nil {
+		t.Fatalf("stale wake was not retired with its original publication: %+v %v", got, err)
 	}
 	retained, err := s.loadRetained(target)
 	if err != nil || retained.Delivery == nil || retained.Delivery.State != seam.JobResultEnrolled {

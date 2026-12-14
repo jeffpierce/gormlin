@@ -29,5 +29,10 @@ func (s *Store) openWorkerRosterProducer(ctx context.Context, wanted seam.WorkPr
 	if err = producer.validFor(s); err != nil {
 		return nil, err
 	}
+	// The host chooses the live operation to cancel. A callback that opened
+	// another parent would stop the wrong worker even for the same operator.
+	if producer.identity != wanted {
+		return nil, admissionProtocol("worker_roster_stop_target", "The live worker belongs to a different assignment. Refresh the roster before stopping it.")
+	}
 	return producer, nil
 }
