@@ -21,9 +21,10 @@ func rolloverHandoffEntryIDs(successorID string) rolloverHandoffIDs {
 }
 
 // writeRolloverHandoff records the retained handoff (with the Palace
-// orientation it carried) once, as generation 1 of the successor: the first
+// orientation it carried) as generation 1 of the successor: the first
 // transcript entry, so the model keeps seeing it as ordinary history and a later
-// compaction summarizes it like any turn. The 2 MiB cap is enforced when the
+// compaction summarizes it like any turn. A retried commit writes the pair
+// again, with the same entry ids. The 2 MiB cap is enforced when the
 // handoff is retained; the receipt is written here with the entry it became.
 func (s *Store) writeRolloverHandoff(ctx context.Context, files *TranscriptFiles, fact rolloverFact) (string, error) {
 	succ := fact.View.Successor

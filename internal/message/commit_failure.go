@@ -3,9 +3,36 @@ package message
 import (
 	"errors"
 	"log/slog"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+// maxShownCauseBytes is as much of underlying_cause.message as the chat shows
+// (frontend/src/shell/typedFailureDetails.ts cuts it at 1024).
+const maxShownCauseBytes = 1024
+
+// notePartialCommitFailure adds a failed partial save to the provider's typed
+// error. The storage cause, redacted and bounded, follows the provider's own
+// cause in underlying_cause.message, where the chat shows it; the provider's
+// cause stays first and is cut only to leave the storage cause in view.
+func notePartialCommitFailure(typed *seam.TypedError, err error) {
+	typed.UnderlyingCause.CauseChain = append(typed.UnderlyingCause.CauseChain, "partial_commit_failed: "+typedCauseType(err))
+	typed.Message += " Partial work could not be saved locally."
+	_, storage, _ := policyCauseText(err)
+	shown, provider := "partial work not saved: "+storage, typed.UnderlyingCause.Message
+	if provider != "" {
+		if room := maxShownCauseBytes - len("; ") - len(shown); len(provider) > room {
+			cut := max(room, 0)
+			for cut > 0 && !utf8.RuneStart(provider[cut]) {
+				cut--
+			}
+			provider = provider[:cut]
+		}
+		shown = provider + "; " + shown
+	}
+	typed.UnderlyingCause.Message = shown
+}
 
 func (a *Authority) finishCommitFailure(job *dispatchJob, result seam.Result, receipt seam.Receipt, cause error, log *slog.Logger) {
 	typed := seam.TypedError{Code: seam.CodeDispatchJournalFailed, Phase: seam.PhaseCommit,

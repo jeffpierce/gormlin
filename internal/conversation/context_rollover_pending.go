@@ -29,7 +29,7 @@ func (s *Store) prepareRolloverFact(ctx context.Context, commandID seam.OpaqueID
 	var fact rolloverFact
 	if pending != nil {
 		if pending.View.Predecessor != current {
-			return rolloverFact{}, nil, admissionConflict("context_rollover_pending_head_changed", "The predecessor changed while a rollover write was being checked. Review the rollover before retrying.")
+			return rolloverFact{}, nil, admissionConflict("context_rollover_pending_head_changed", "The predecessor changed after a rollover write failed. Review the rollover before retrying.")
 		}
 		fact = *pending
 	} else {

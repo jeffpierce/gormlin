@@ -121,8 +121,7 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 		result.PartialCommitted = false
 		result.ConversationHeadID = cmd.ConversationHeadID
 		result.ConversationGeneration = cmd.ExpectedConversationGeneration
-		typedErr.UnderlyingCause.CauseChain = append(typedErr.UnderlyingCause.CauseChain, "partial_commit_failed: "+typedCauseType(err))
-		typedErr.Message += " Partial work could not be saved locally."
+		notePartialCommitFailure(&typedErr, err)
 		result.Error = &typedErr
 		receipt.Error = &typedErr
 	}
