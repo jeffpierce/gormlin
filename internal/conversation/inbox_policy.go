@@ -84,8 +84,13 @@ func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.Opa
 		// written holds the wake pending without changing the batch, so no
 		// caller gathers again at once; an item cancelled, or edited or taken
 		// meanwhile, changes the batch and is decided again at the next gather.
+		// A caller whose context ended (waiting on the placement lease or the
+		// write) stops the gather: nothing more is prepared under it.
 		cancelled, writeErr := s.cancelPendingInbox(ctx, item, cause)
 		if writeErr != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, changed, nil, ctxErr
+			}
 			if held == nil {
 				held = map[seam.OpaqueID]bool{}
 			}
@@ -127,7 +132,7 @@ func (s *Store) cancelPendingInbox(ctx context.Context, item seam.InboxItem, cau
 	// Archive and rollover share this conversation's placement lease.
 	lease, err := s.homes.ConversationLifecycle().Acquire(ctx, string(item.ConversationID))
 	if err != nil {
-		s.withdrawalFailed(item, "lease", err)
+		s.withdrawalFailed(ctx, item, "lease", err)
 		return false, err
 	}
 	defer lease.Release()
@@ -139,7 +144,7 @@ func (s *Store) cancelPendingInbox(ctx context.Context, item seam.InboxItem, cau
 		return false, nil
 	}
 	if err := inboxMutationIO(f, r, func() error { return s.supersedeGoalWake(ctx, item) }); err != nil {
-		s.withdrawalFailed(item, "write", err)
+		s.withdrawalFailed(ctx, item, "write", err)
 		return false, err
 	}
 	if f.inbox[item.ItemID] != r || !sameJSON(r.item, item) {

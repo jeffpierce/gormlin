@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"context"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -29,8 +30,15 @@ type withdrawalWait struct {
 // withdraws it again. So each failure is one INFO line with its cause and
 // will_retry=true, written whatever the log floor (diag.LogRetried), and the
 // withdrawalWarnAfter-th failure in a row adds one WARN, also at every level
-// (diag.LogRetryWarn): one per failing wait, not one per gather.
-func (s *Store) withdrawalFailed(item seam.InboxItem, stage string, err error) {
+// (diag.LogRetryWarn): one per failing wait, not one per gather. An attempt
+// whose caller's context ended is the gather stopping, not a failed
+// withdrawal: it is not counted and is logged at DEBUG.
+func (s *Store) withdrawalFailed(ctx context.Context, item seam.InboxItem, stage string, err error) {
+	if ctx.Err() != nil {
+		s.log.Debug("conversation.wake.supersede_stopped", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
+			"stage", stage, "cause", diag.ErrorText(err), "effect", "the gather stops; the wake stays pending for the next one")
+		return
+	}
 	w := &s.withdrawals
 	w.mu.Lock()
 	if w.items == nil {
