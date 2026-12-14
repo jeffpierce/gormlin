@@ -34,7 +34,6 @@ type Store struct {
 	objects            objects.Store
 	artifactManifests  string
 	callers            seam.RunArtifactCallerQualifier
-	callerWriter       RunArtifactCallerRequalifier
 	review             ReviewDiffReader
 	transcripts        TranscriptReader
 	transcriptTargets  TranscriptTargetResolver
@@ -85,13 +84,8 @@ type TranscriptReader interface {
 	ReadArtifactTranscript(context.Context, seam.OpaqueID, int64) ([]byte, bool, error)
 }
 
-type RunArtifactCallerRequalifier interface {
-	ValidateRunArtifactCaller(context.Context, seam.RunArtifactCaller) error
-}
-
 type TranscriptTargetResolver interface {
 	ResolveRunTranscriptTargets(context.Context, seam.OpaqueID) ([]seam.RunTranscriptTarget, error)
-	ValidateRunTranscriptTarget(context.Context, seam.RunTranscriptTarget) error
 }
 
 type AttemptWorktreeReader interface {
@@ -123,12 +117,6 @@ func (s *Store) SetTranscriptReader(reader TranscriptReader) {
 func (s *Store) SetTranscriptTargetResolver(reader TranscriptTargetResolver) {
 	if s != nil && s.transcriptTargets == nil {
 		s.transcriptTargets = reader
-	}
-}
-
-func (s *Store) SetCallerWriter(reader RunArtifactCallerRequalifier) {
-	if s != nil && s.callerWriter == nil {
-		s.callerWriter = reader
 	}
 }
 

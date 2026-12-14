@@ -13,9 +13,9 @@ func (s *Store) proposedTarget(ctx context.Context, endpoint seam.SurfaceEndpoin
 	return s.reviewTarget(ctx, endpoint, command, false)
 }
 
-// reviewTarget proves the command names the exact current proposal, then proves
-// outside the book lock that its source (worker attempt or run source set) is
-// still current.
+// reviewTarget checks the command names the exact current proposal, then
+// outside the book lock that its worktree or run source set still holds the
+// reviewed content.
 func (s *Store) reviewTarget(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, retry bool) (proposalRow, error) {
 	var target proposalRow
 	err := s.book.with(func() error {
@@ -29,35 +29,12 @@ func (s *Store) reviewTarget(ctx context.Context, endpoint seam.SurfaceEndpoint,
 		return target, err
 	}
 	if target.Proposal.RunSet == nil {
-		if err := s.verifyCurrentAttempt(ctx, target); err != nil {
-			return target, err
-		}
 		return target, target.Proposal.checkWorktreeCurrent(ctx)
 	}
 	if s.runCatalog == nil {
 		return target, errors.New("review: aggregate origin authority is unavailable or inconsistent")
 	}
 	return target, s.revalidateRunSet(ctx, endpoint, target.Proposal.RunSet.Source)
-}
-
-// verifyCurrentAttempt requalifies the proposing worker with the DAG and
-// requires its attempt to still be the one that proposed.
-func (s *Store) verifyCurrentAttempt(ctx context.Context, row proposalRow) error {
-	if row.Proposal.Worktree != nil || len(row.Identity) == 0 {
-		return s.verifyWorktreeAttempt(row)
-	}
-	id, err := s.book.identity(&row)
-	if err != nil {
-		return err
-	}
-	target, _, err := s.qualifyPublication(ctx, id, "")
-	if err != nil {
-		return err
-	}
-	if target.AttemptID != row.Proposal.AttemptID {
-		return errors.New("review: proposing worker attempt changed")
-	}
-	return nil
 }
 
 // reviewTargetLocked is the book-only half of reviewTarget; the caller holds

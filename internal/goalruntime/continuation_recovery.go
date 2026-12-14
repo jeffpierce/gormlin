@@ -76,18 +76,14 @@ func (r *Runtime) recoverContinuation(ctx, lifetime context.Context, store comma
 		return r.recordRecoveryFailure(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "selection_failed", CauseCode: "current_route_selection_failed",
 			Cause: boundedRecoveryCause(err.Error()), Target: view.Target.Current})
 	}
-	if configRevision == 0 || !route.ProvenanceValid() {
+	if configRevision == 0 {
 		return r.recordRecoveryFailure(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "selection_failed", CauseCode: "current_route_selection_incomplete",
 			Cause: "The current conversation route and model selection was incomplete.", Target: view.Target.Current, Route: recoveryRoute(route)})
 	}
-	producer, identity, err := store.OpenGoalCommandWorkProducer(ctx, lifetime, principal, view.Target.Current, d.ContinuationCommand)
+	producer, _, err := store.OpenGoalCommandWorkProducer(ctx, lifetime, principal, view.Target.Current, d.ContinuationCommand)
 	if err != nil {
 		return r.recordRecoveryFailure(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "admission_failed", CauseCode: "goal_wake_producer_unavailable",
 			Cause: boundedRecoveryCause(err.Error()), Target: view.Target.Current, Route: recoveryRoute(route)})
-	}
-	if identity.StandingAgentID != standing || identity.ConversationID != view.Target.Current.ConversationID {
-		return r.recordRecoveryFailure(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "target_unavailable", CauseCode: "producer_target_mismatch",
-			Cause: "The wake producer did not match the exact current goal target.", Target: view.Target.Current, Route: recoveryRoute(route)})
 	}
 	_, err = r.admitContinuation(ctx, store, producer, d.GoalID, d, view.Target.Current, seam.WorkBindingIntent{}, &route, configRevision, nil)
 	if errors.Is(err, goals.ErrContinuationInactive) {

@@ -21,23 +21,15 @@ func liveAuthority(cause string) (*Authority, error) {
 	return a, nil
 }
 
-// ReadActiveRevision returns configuration only when the requested revision is
-// still active. Callers use it to recover provenance from the accepted
-// snapshot; a later revision must not supply historical identity.
+// ReadActiveRevision returns the live configuration for work accepted at
+// revision. A moved revision is logged by readCurrent, never refused: the
+// newest settings are the ones this app runs on.
 func ReadActiveRevision(_ context.Context, revision uint64) (Snapshot, error) {
 	a, err := liveAuthority("revision_authority_unopened")
 	if err != nil {
 		return Snapshot{}, err
 	}
-	snapshot, err := a.activeSnapshot()
-	if err != nil {
-		return Snapshot{}, err
-	}
-	if revision == 0 || snapshot.Revision != revision {
-		a.log.Debug("configuration revision not live", "module", "config", "wanted_revision", revision, "live_revision", snapshot.Revision)
-		return Snapshot{}, configError(seam.CodePolicyUnavailable, "revision_unavailable", "The accepted configuration revision is unavailable.")
-	}
-	return snapshot, nil
+	return a.readCurrent(revision, "accepted revision read")
 }
 
 // ReadCurrent returns the live configuration for work that was started against

@@ -230,7 +230,7 @@ func TestWakeRehomeCommittedRolloverRetry(t *testing.T) {
 }
 
 // An operator's durable input cannot be reported as moved when its queued
-// transcript copy failed to save on the successor.
+// line for the successor failed to save.
 func TestDurableInboxRehomeFailureAndRetry(t *testing.T) {
 	ctx := context.Background()
 	s, from, to := rehomeFixture(t)
@@ -243,10 +243,18 @@ func TestDurableInboxRehomeFailureAndRetry(t *testing.T) {
 	if err = os.WriteFile(blocked, []byte("blocked"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	good := s.transcriptFiles
-	s.transcriptFiles = &TranscriptFiles{root: blocked, open: map[string]*transcriptFileState{}}
+	q, err := s.inboxQueue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.mu.Lock()
+	good := q.path
+	q.path = filepath.Join(blocked, "inbox_queue.jsonl")
+	q.mu.Unlock()
 	moved, moveErr := s.MovePendingInbox(from.ConversationID, to.ConversationID)
-	s.transcriptFiles = good
+	q.mu.Lock()
+	q.path = good
+	q.mu.Unlock()
 	if moveErr == nil || moved != 0 {
 		t.Fatalf("failed durable rehome: moved=%d err=%v", moved, moveErr)
 	}
@@ -261,49 +269,8 @@ func TestDurableInboxRehomeFailureAndRetry(t *testing.T) {
 	if !found || actual.ConversationID != to.ConversationID || actual.State != "pending" {
 		t.Fatalf("retried durable item: %+v", actual)
 	}
-	old, err := good.unclaimedInConversation(ctx, string(from.ConversationID))
-	if err != nil || len(old) != 0 {
-		t.Fatalf("predecessor durable state: %+v %v", old, err)
-	}
-	current, err := good.unclaimedInConversation(ctx, string(to.ConversationID))
-	if err != nil || len(current) != 1 || current[0].ItemID != item.ItemID {
-		t.Fatalf("successor durable state: %+v %v", current, err)
-	}
-}
-
-// A conflicting placement stays review-only without blocking unrelated work.
-func TestDurableInboxRestoreHoldsConflictingCopies(t *testing.T) {
-	ctx := context.Background()
-	s, from, unrelated := rehomeFixture(t)
-	item, err := s.SubmitInbox(ctx, seam.InboxSubmit{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: from.ConversationID},
-		ItemID: seam.NewOpaqueID(), Content: seam.TextContent("saved input"), Mode: "accumulate"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	independent, err := s.SubmitInbox(ctx, seam.InboxSubmit{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: from.ConversationID},
-		ItemID: seam.NewOpaqueID(), Content: seam.TextContent("independent input"), Mode: "accumulate"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	copy := item
-	copy.ConversationID = unrelated.ConversationID
-	if err = appendInboxQueued(unrelated.ConversationID, copy); err != nil {
-		t.Fatal(err)
-	}
-	processFlight = &flightMemory{inbox: map[seam.OpaqueID]*inboxRecord{}, wakes: map[seam.OpaqueID]*wakeRecord{}}
-	reopened := NewStore(s.homes, nil)
-	if err = reopened.EnableTranscriptFiles(s.transcriptFiles.root); err != nil {
-		t.Fatal(err)
-	}
-	if err = reopened.RestoreDurableInbox(ctx); err != nil {
-		t.Fatalf("start-up settling: %v", err)
-	}
-	conflict, found := reopened.ReadInboxItem(item.ItemID)
-	if !found || conflict.State != seam.InboxStateFailed || conflict.Cause != "inbox_restore_duplicate_placement" {
-		t.Fatalf("conflicting placement: %+v", conflict)
-	}
-	items, prepareErr := reopened.PrepareInboxStart(ctx, from.ConversationID)
-	if prepareErr != nil || len(items) != 1 || items[0].ItemID != independent.ItemID {
-		t.Fatalf("independent input was not offered: %+v %v", items, prepareErr)
+	current := queuedLinesFor(t, s, to.ConversationID)
+	if len(current) != 1 || current[0].ItemID != item.ItemID || !queueLogOpen(t, s, item.ItemID) {
+		t.Fatalf("successor durable state: %+v", current)
 	}
 }

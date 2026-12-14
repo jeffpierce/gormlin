@@ -239,7 +239,6 @@ func (h *Host) saveReceipt(ctx context.Context, task string, receipt LandingRece
 	if err != nil {
 		return err
 	}
-	var row proposalRow
 	if err = h.book.with(func() error {
 		a, e := h.book.actionByTask(task)
 		if e != nil {
@@ -252,12 +251,8 @@ func (h *Host) saveReceipt(ctx context.Context, task string, receipt LandingRece
 		if a.State != "running" || p.Proposal.State != "landing" {
 			return errors.New("review: approved attempt changed before landing effect")
 		}
-		row = *p
 		return nil
 	}); err != nil {
-		return err
-	}
-	if err = h.verifyCurrentAttempt(ctx, row); err != nil {
 		return err
 	}
 	return h.book.with(func() error {

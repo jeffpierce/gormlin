@@ -11,8 +11,8 @@ package main
 // numbers for one snapshot.
 //
 // When composition supplies the concrete coverage owner, similarity can attach
-// its canonical result from the exact held view. Otherwise this decorator joins
-// the independently supplied service by matching stamps. It caches nothing and
+// its canonical result from the exact held view. Otherwise this decorator reads
+// the coverage service once and attaches its counts. It caches nothing and
 // never computes a second set of coverage counts.
 
 import (
@@ -41,11 +41,10 @@ var _ seam.PalaceSimilarityService = (*similarityCoverageReader)(nil)
 // composePalaceSimilarity installs. It wraps the whole decorated body in the
 // exported palacestore.ObserveSimilarityNeighbors, so ONE operator read writes
 // ONE palace.similarity.neighbors event naming the FINAL decorated reply or
-// refusal, however many inner service reads the stamp join needed — each of
-// those increments service_reads on that same event
+// refusal; the inner service read increments service_reads on that same event
 // (internal/palace/similarity_service_unit.go). Without this wrapper the inner
-// service owned the unit, so a stamped->current retry wrote one event per
-// attempt and a coverage refusal wrote no event for the read the operator got.
+// service owned the unit, so a coverage refusal wrote no event for the read
+// the operator got.
 func (s *similarityCoverageReader) SimilarityNeighbors(ctx context.Context,
 	in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
 	return palacestore.ObserveSimilarityNeighbors(ctx, s.log, in,
@@ -54,103 +53,46 @@ func (s *similarityCoverageReader) SimilarityNeighbors(ctx context.Context,
 		})
 }
 
-// neighborsWithCoverage attaches counts only when independent observations agree
-// on database, generation, cohort and configuration revision. A stamped
-// mismatch retries both observations as current. Generation races retry while
-// observations advance; a repeated mismatch keeps the neighbors and omits coverage
-// counts, so their zero values cannot be mistaken for observed counts.
+// neighborsWithCoverage returns the neighbors with the index-coverage counts.
+// A reply the similarity service already stamped carries its own counts; any
+// other reply gets the coverage projection's counts at the same freshness.
+// A stamped read with no built index is read again as current, which builds it.
+// A failed coverage read is returned as the error (no zero counts are shown).
 func (s *similarityCoverageReader) neighborsWithCoverage(ctx context.Context,
 	in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
-	var reply seam.PalaceSimilarityNeighborsReply
-	var coverage seam.PalaceIndexCoverageReply
-	request := in
-	var previous similarityCoverageObservation
-	havePrevious := false
-	for attempts := 1; ; attempts++ {
-		if err := ctx.Err(); err != nil {
-			return seam.PalaceSimilarityNeighborsReply{}, err
-		}
-		var err error
-		reply, err = s.inner.SimilarityNeighbors(ctx, request)
-		if err != nil {
-			return seam.PalaceSimilarityNeighborsReply{}, err
-		}
-		if err := ctx.Err(); err != nil {
-			return seam.PalaceSimilarityNeighborsReply{}, err
-		}
-		if reply.CoverageStamp != nil {
-			stamp := reply.CoverageStamp
-			attached := seam.PalaceIndexCoverageReply{Database: reply.Database, Generation: stamp.Generation,
-				Cohort: stamp.Cohort, ConfigRevision: stamp.ConfigRevision, State: stamp.State}
-			pinUsable := request.Freshness != seam.PalaceSimilarityFreshnessCurrent ||
-				(stamp.PinStatus != "unverified" && stamp.PinStatus != "different")
-			if pinUsable && similarityCoverageMatches(reply, attached) {
-				return reply, nil
-			}
-			if request.Freshness != seam.PalaceSimilarityFreshnessCurrent {
-				request.Freshness = seam.PalaceSimilarityFreshnessCurrent
-				s.logCoverageReread(in.Database, attempts, "retrying with current similarity read")
-				continue
-			}
-			// Keep the neighborhood and stamp, but do not present counts from a
-			// coverage observation that describes another snapshot.
-			s.logCoverageReread(in.Database, attempts, "returned neighbors without coverage counts")
-			s.logCoverageMismatch(in.Database, reply, attached, attempts)
-			return omitSimilarityCoverageCounts(reply), nil
-		}
-		if s.coverage == nil {
-			return seam.PalaceSimilarityNeighborsReply{}, similarityCoverageUnavailable("coverage_unwired")
-		}
-		coverage, err = s.coverage.ReadIndexCoverage(ctx, seam.PalaceIndexCoverageQuery{
-			Database: request.Database, Freshness: similarityCoverageFreshness(request.Freshness)})
-		if err != nil {
-			return seam.PalaceSimilarityNeighborsReply{}, err
-		}
-		if err := ctx.Err(); err != nil {
-			return seam.PalaceSimilarityNeighborsReply{}, err
-		}
-		pinUsable := request.Freshness != seam.PalaceSimilarityFreshnessCurrent ||
-			(coverage.PinStatus != "unverified" && coverage.PinStatus != "different")
-		if pinUsable && similarityCoverageMatches(reply, coverage) {
-			return attachSimilarityCoverage(reply, coverage), nil
-		}
-		if request.Freshness != seam.PalaceSimilarityFreshnessCurrent {
-			request.Freshness = seam.PalaceSimilarityFreshnessCurrent
-			s.logCoverageReread(in.Database, attempts, "retrying with current similarity and coverage reads")
-			continue
-		}
-		observation := similarityCoverageObservation{
-			simDatabase: reply.Database, simGeneration: reply.Generation, simCohort: reply.Cohort,
-			simRevision: reply.ConfigRevision, simState: reply.State,
-			coverageDatabase: coverage.Database, coverageGeneration: coverage.Generation, coverageCohort: coverage.Cohort,
-			coverageRevision: coverage.ConfigRevision, coverageState: coverage.State, pinStatus: coverage.PinStatus,
-		}
-		// A current dependency refusal or unusable pin is not evidence of a
-		// generation race. Neither is an identical mismatch on the next read.
-		if attempts >= 2 || !pinUsable || !coverageCompleted(reply.State) || !coverageCompleted(coverage.State) ||
-			(havePrevious && observation == previous) {
-			s.logCoverageReread(in.Database, attempts, "returned neighbors without coverage counts")
-			s.logCoverageMismatch(in.Database, reply, coverage, attempts)
-			return omitSimilarityCoverageCounts(attachSimilarityCoverage(reply, coverage)), nil
-		}
-		previous, havePrevious = observation, true
+	reply, err := s.inner.SimilarityNeighbors(ctx, in)
+	if err != nil {
+		return seam.PalaceSimilarityNeighborsReply{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return seam.PalaceSimilarityNeighborsReply{}, err
+	}
+	if in.Freshness != seam.PalaceSimilarityFreshnessCurrent && !coverageCompleted(reply.State) {
+		s.logStampedUnbuilt(in.Database, reply.State)
+		in.Freshness = seam.PalaceSimilarityFreshnessCurrent
+		if reply, err = s.inner.SimilarityNeighbors(ctx, in); err != nil {
+			return seam.PalaceSimilarityNeighborsReply{}, err
+		}
+		if err := ctx.Err(); err != nil {
+			return seam.PalaceSimilarityNeighborsReply{}, err
+		}
+	}
+	if reply.CoverageStamp != nil {
+		return reply, nil
+	}
+	if s.coverage == nil {
+		return seam.PalaceSimilarityNeighborsReply{}, similarityCoverageUnavailable("coverage_unwired")
+	}
+	coverage, err := s.coverage.ReadIndexCoverage(ctx, seam.PalaceIndexCoverageQuery{
+		Database: in.Database, Freshness: similarityCoverageFreshness(in.Freshness)})
+	if err != nil {
+		return seam.PalaceSimilarityNeighborsReply{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return seam.PalaceSimilarityNeighborsReply{}, err
+	}
+	return attachSimilarityCoverage(reply, coverage), nil
 }
-
-type similarityCoverageObservation struct {
-	simDatabase        string
-	simGeneration      seam.PalaceSimilarityGeneration
-	simCohort          seam.PalaceSimilarityCohort
-	simRevision        uint64
-	simState           string
-	coverageDatabase   string
-	coverageGeneration seam.PalaceIndexCoverageGeneration
-	coverageCohort     seam.PalaceIndexCoverageCohort
-	coverageRevision   uint64
-	coverageState      string
-	pinStatus          string
-}
-
 func attachSimilarityCoverage(reply seam.PalaceSimilarityNeighborsReply, coverage seam.PalaceIndexCoverageReply) seam.PalaceSimilarityNeighborsReply {
 	memories, archived, unrecorded := coverage.Embedded, coverage.EmbeddedArchived, coverage.LegacyUnrecorded
 	reply.CohortMemories = &memories
@@ -169,20 +111,6 @@ func attachSimilarityCoverage(reply seam.PalaceSimilarityNeighborsReply, coverag
 	reply.CoverageStamp = &seam.PalaceSimilarityCoverageStamp{Generation: coverage.Generation, Cohort: coverage.Cohort,
 		ConfigRevision: coverage.ConfigRevision, State: coverage.State, BuiltAt: coverage.BuiltAt,
 		PinStatus: coverage.PinStatus, PinCause: coverage.PinCause}
-	return reply
-}
-
-func omitSimilarityCoverageCounts(reply seam.PalaceSimilarityNeighborsReply) seam.PalaceSimilarityNeighborsReply {
-	reply.CohortMemories, reply.CohortArchived = nil, nil
-	reply.OtherCohorts, reply.UnrecordedProvenance = nil, nil
-	// The stamp describes the counts just dropped and may name another
-	// generation than this reply's; the mismatch is already logged by the caller.
-	reply.CoverageStamp = nil
-	// The stamp describes the counts just dropped and may name another
-	// generation than this reply's; the mismatch is already logged by the caller.
-	reply.CoverageUnavailable = &seam.PalaceSimilarityCoverageUnavailable{
-		Note: "coverage counts unavailable", Cause: "coverage_stamp_mismatch",
-	}
 	return reply
 }
 

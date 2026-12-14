@@ -54,10 +54,9 @@ func (s *Service) ReadArchivedChildReview(ctx context.Context, principal seam.Op
 	if at := placement.ArchivedAt; !at.IsZero() {
 		row.ArchivedAt = &at
 	}
-	if reviewErr != nil {
-		row.DeliveryReview = "Child result delivery could not be verified. Inspect the parent conversation before sending it again."
-	} else {
-		row.DeliveryReview, row.OwnerConversationID = review, job.Owner.ConversationID
+	row.OwnerConversationID = job.Owner.ConversationID
+	if reviewErr == nil {
+		row.DeliveryReview = review
 	}
 	out.Job = row
 	return out, nil

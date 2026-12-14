@@ -12,24 +12,7 @@ func (s *Service) saveRecord(ctx context.Context, conversation string, r Record)
 	line := planLine{ToolCallID: r.ToolCallID, State: string(r.State), At: r.At, Plan: r.Plan, Objective: r.Objective, Steps: r.Steps,
 		EditedPlan: r.EditedPlan, EditedObjective: r.EditedObjective, EditedSteps: r.EditedSteps, Reason: r.Reason,
 		GoalID: r.GoalID, GoalError: r.GoalError, Replaced: r.Replaced, Approval: r.Approval}
-	err := s.facts.Append(ctx, conversation, "plan", line)
-	if err == nil {
-		return nil
-	}
-	if reconciler, ok := s.facts.(interface {
-		Reconcile(context.Context, string, string, any, error) (bool, error)
-	}); ok {
-		check, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer cancel()
-		written, reconcileErr := reconciler.Reconcile(check, conversation, "plan", line, err)
-		if reconcileErr != nil {
-			return fmt.Errorf("plan fact durability is uncertain: %w", reconcileErr)
-		}
-		if written {
-			return nil
-		}
-	}
-	return err
+	return s.facts.Append(ctx, conversation, "plan", line)
 }
 
 func (s *Service) resumeApproval(ctx context.Context, in DecideInput, rec *Record, tiers TierSetter, goals GoalMaker) (Decided, error) {

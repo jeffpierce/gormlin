@@ -47,9 +47,9 @@ func (s *Service) deliverMergeConflictWakes(ctx context.Context, runID seam.Opaq
 
 func (s *Service) deliverMergeConflictWake(ctx context.Context, notice dag.MergeConflictNotification) error {
 	cfg, owner := s.cfg.MergeConflictWake, notice.Owner
-	principal := seam.OpaqueID(owner.Principal)
-	if principal == "" || principal != cfg.Principal || owner.Parent.ConversationID == "" || owner.Parent.StandingAgentID == "" || cfg.ConfigRevision == nil {
-		return mergeWakeRefusal("merge_wake_principal_unqualified")
+	principal := cfg.Principal
+	if principal == "" || owner.Parent.ConversationID == "" || owner.Parent.StandingAgentID == "" || cfg.ConfigRevision == nil {
+		return mergeWakeRefusal("merge_wake_owner_incomplete")
 	}
 	source := owner.Parent
 	if owner.GoalID != "" {
@@ -152,11 +152,10 @@ func (cfg *MergeConflictWakeConfig) goalTarget(ctx context.Context, owner dag.Me
 	if err != nil {
 		return target, err
 	}
-	if target.PrincipalID != seam.OpaqueID(owner.Principal) ||
-		(target.ChainState != "current" && target.ChainState != "committed_successors") ||
-		target.StandingAgentID == "" || target.Original.StandingAgentID != target.StandingAgentID ||
-		target.Current.StandingAgentID != target.StandingAgentID || target.Current.ConversationID == "" {
-		return seam.GoalTarget{}, mergeWakeRefusal("merge_wake_goal_target_unqualified")
+	// The goal's current conversation is where the owner is woken; its chain
+	// and agent fields are the goal owner's record and are not cross-checked.
+	if target.Current.ConversationID == "" {
+		return seam.GoalTarget{}, mergeWakeRefusal("merge_wake_goal_conversation_unknown")
 	}
 	return target, nil
 }

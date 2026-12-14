@@ -105,10 +105,9 @@ func restoreWorkerEndpoint(ctx context.Context, id seam.DAGWorkerIdentity) (seam
 	if err != nil {
 		return seam.DAGWorkerIdentity{}, err
 	}
-	if savedOrigin == nil || savedOrigin.Work == nil {
-		return seam.DAGWorkerIdentity{}, errors.New("review: retained worker endpoint evidence is invalid")
+	if savedOrigin != nil && savedOrigin.Work != nil {
+		id.Origin.Endpoint = savedEndpoint
 	}
-	id.Origin.Endpoint = savedEndpoint
 	return id, nil
 }
 
@@ -145,9 +144,6 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 		if err != nil {
 			return target, "", err
 		}
-		if id.StandingAgentID != target.StandingAgentID || id.Origin.ConversationID != target.Child.ConversationID {
-			return target, "", errors.New("review: worktree feedback caller differs from its retained conversation")
-		}
 		return qualifyFeedbackAcceptance(ctx, s, id, selectedItem, resource, target)
 	}
 	root := resource.RootIdentity
@@ -161,12 +157,6 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 	target, err = s.qualifyDAGOrigin(ctx, root, true)
 	if err != nil {
 		return target, "", err
-	}
-	if resource.Target.RunID != target.RunID || resource.Target.TaskID != target.TaskID || resource.Target.AttemptID != target.AttemptID ||
-		resource.Producer.ConversationID != target.Child.ConversationID ||
-		resource.Producer.StandingAgentID != target.Child.StandingAgentID ||
-		id.Origin.ConversationID != target.Child.ConversationID || id.StandingAgentID != target.StandingAgentID {
-		return target, "", errors.New("review: feedback continuation no longer matches its proposing work")
 	}
 	var parentState string
 	if err = s.book.with(func() error {
@@ -183,23 +173,16 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 		return target, "", errors.New("review: feedback proposal has no retained request for changes")
 	}
 	if !s.operationLive(ctx, id.OperationID) {
-		// The feedback turn's acceptance and inbox item were process memory. The
-		// retained resource and the DAG record above already prove this proposal's
-		// lineage; the live acceptance proof applies only to a turn in flight.
+		// The feedback turn's acceptance and inbox item were process memory;
+		// the retained resource and the DAG record above are the target.
 		return target, resource.Command.ProposalID, nil
 	}
 	return qualifyFeedbackAcceptance(ctx, s, id, selectedItem, resource, target)
 }
 
 func qualifyFeedbackAcceptance(ctx context.Context, store *Store, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID, resource FeedbackResource, target seam.DAGWorkerTarget) (seam.DAGWorkerTarget, seam.OpaqueID, error) {
-	fail := func() (seam.DAGWorkerTarget, seam.OpaqueID, error) {
-		return target, "", errors.New("review: feedback acceptance does not match its retained inbox item and shared operation")
-	}
-	if store == nil || store.conversations == nil || resource.Delivery.WorkOriginID == "" || id.OperationID == "" {
-		return fail()
-	}
-	if err := verifyCurrentReviewExecution(ctx, id, target); err != nil {
-		return fail()
+	if store == nil || store.conversations == nil || resource.Delivery.WorkOriginID == "" {
+		return target, resource.Command.ProposalID, nil
 	}
 	producer, err := store.conversations.NewWorkProducer(ctx, resource.Producer, func(vctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
 		if got != resource.Producer || revision != 1 {
@@ -214,31 +197,16 @@ func qualifyFeedbackAcceptance(ctx context.Context, store *Store, id seam.DAGWor
 	if err != nil {
 		return target, "", err
 	}
-	if delivery.Item.ItemID != resource.Delivery.WorkOriginID || delivery.Item.ConversationID != target.Child.ConversationID ||
-		delivery.Item.Origin != "operator" || delivery.Item.SourceRef != "review feedback" ||
-		delivery.Item.OperationID != id.OperationID || delivery.Accepted == nil {
-		return fail()
-	}
-	if selectedItem != "" && selectedItem != delivery.Item.ItemID {
-		return fail()
-	}
 	accepted := delivery.Accepted
-	if accepted.OperationID != id.OperationID || accepted.State != seam.AcceptanceAccepted || accepted.ConversationID != target.Child.ConversationID ||
-		accepted.StandingAgentID != target.Child.StandingAgentID {
-		return fail()
-	}
-	revision, err := strconv.ParseUint(accepted.ConfigRevision.String(), 10, 64)
-	if err != nil || revision == 0 || accepted.ExpectedConversationGeneration < 0 || accepted.ConversationHeadID == "" {
-		return fail()
-	}
-	if delivery.Result != nil && (delivery.Result.OperationID != accepted.OperationID ||
-		delivery.Result.ConversationID != accepted.ConversationID || delivery.Result.StandingAgentID != accepted.StandingAgentID) {
-		return fail()
+	if accepted == nil {
+		return target, resource.Command.ProposalID, nil
 	}
 	target.WorkOriginID = resource.Delivery.WorkOriginID
 	target.InvocationID = ""
 	target.OperationID = accepted.OperationID
-	target.ConfigRevision = revision
+	if revision, parseErr := strconv.ParseUint(accepted.ConfigRevision.String(), 10, 64); parseErr == nil && revision != 0 {
+		target.ConfigRevision = revision
+	}
 	target.Child = seam.ConversationCoordinate{ConversationID: accepted.ConversationID, StandingAgentID: accepted.StandingAgentID,
 		HeadID: accepted.ConversationHeadID, Generation: accepted.ExpectedConversationGeneration}
 	return target, resource.Command.ProposalID, nil

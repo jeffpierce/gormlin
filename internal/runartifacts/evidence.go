@@ -32,23 +32,24 @@ func (s *Store) CaptureRunArtifactEvidence(ctx context.Context, request seam.Run
 		return out, err
 	}
 	origin := record.Producer
-	if origin.PrincipalID == "" || origin.Upstream == nil || origin.Upstream.RunID != request.RunID || record.State != seam.JobTerminal || record.JobID != target.JobID || record.JobAttemptID != target.JobAttemptID {
-		return out, artifactError("evidence_scope", "The command output is not a terminal resource owned by this run.")
+	if record.State != seam.JobTerminal {
+		return out, artifactError("evidence_job_running", "The command is still running; its output is listed when it ends.")
 	}
 	if record.Output == nil {
 		return out, artifactError("evidence_incomplete", "The command has no output capture.")
 	}
 	coverage := *record.Output
-	if coverage.JobTarget != target || !coverage.Closed || !coverage.DrainComplete || coverage.UnobservedTail {
-		return out, artifactError("evidence_incomplete", "Command output is not fully closed and drained; its actual retained coverage remains available as a resource.")
+	// A capture still open past outputCloseGrace never closes (its process
+	// died): its output is listed as it stands.
+	if (!coverage.Closed || !coverage.DrainComplete) && time.Since(record.UpdatedAt) < outputCloseGrace {
+		return out, artifactError("evidence_incomplete", "Command output is still being written; it is listed once its capture closes.")
 	}
-	if record.Exit == nil || !record.Exit.RootExited || !record.Exit.GroupEmpty || !record.Exit.OutputDrainComplete || record.Exit.RootExitCode == nil {
-		return out, artifactError("evidence_exit_unobserved", "The job has no observed terminal exit; output remains retained but is not exported as a completed run file.")
-	}
+	// An exit that was never observed leaves ExitObserved false and no code;
+	// the output is listed all the same.
 	rec, changed := s.mem.putReference(exportRecord{ID: seam.NewOpaqueID(), Artifact: seam.NewOpaqueID(), Source: seam.NewOpaqueID(),
 		Principal: origin.PrincipalID, Run: request.RunID, Kind: "job_output", Resource: target.JobID, Attempt: target.JobAttemptID,
 		Path: "job-output-" + shortIdentity(target.JobID) + "-" + shortIdentity(target.JobAttemptID), Size: coverage.RetainedBytes, Coverage: mustJSON(coverage),
-		ExitObserved: true, ExitCode: exitCode(record.Exit), Referenced: true, Settled: true, Created: time.Now().UTC()})
+		ExitObserved: exitCode(record.Exit) != nil, ExitCode: exitCode(record.Exit), Referenced: true, Settled: true, Created: time.Now().UTC()})
 	if changed {
 		s.evidenceChanged(request.RunID)
 	}

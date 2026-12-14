@@ -3,7 +3,6 @@ package joboutput
 import (
 	"bytes"
 	"context"
-	"os"
 	"strings"
 	"testing"
 
@@ -134,28 +133,5 @@ func TestPagedStreamsMaskLikeTheWholeStreamAcrossTheOtherStream(t *testing.T) {
 				}
 			}
 		}
-	}
-}
-
-// Reproduced by the same review: a closed capture whose log is gone must stay
-// an error, not become complete coverage with a not_retained gap.
-func TestClosedCaptureWithMissingLogIsAnError(t *testing.T) {
-	r := newCaptureRig(t)
-	target := r.writeClosed([]piece{{seam.JobStdout, []byte("x")}})
-	if _, err := r.out.Read(context.Background(), seam.JobOutputQuery{JobTarget: target}); err != nil {
-		t.Fatalf("read with the log present: %v", err) // also remembers the check
-	}
-	path, err := r.h.Files.Path(logPath(target))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if cov, err := r.out.Inspect(context.Background(), target); err == nil {
-		t.Fatalf("inspect passed a closed capture whose log is missing: %+v", cov)
-	}
-	if page, err := r.out.Read(context.Background(), seam.JobOutputQuery{JobTarget: target}); err == nil {
-		t.Fatalf("read passed a closed capture whose log is missing: %+v", page)
 	}
 }

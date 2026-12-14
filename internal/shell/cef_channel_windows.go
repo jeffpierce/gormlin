@@ -3,6 +3,7 @@
 package shell
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 
@@ -10,11 +11,17 @@ import (
 )
 
 func (s *Shell) PostToPage(module seam.ModuleName, kind string, payload any) error {
+	return s.PostToPageContext(context.Background(), module, kind, payload)
+}
+
+// PostToPageContext is PostToPage for a caller that says whether it posts the
+// message again if it fails (seam.ContextPageChannel).
+func (s *Shell) PostToPageContext(ctx context.Context, module seam.ModuleName, kind string, payload any) error {
 	message, err := marshalPageEnvelope(kind, payload)
 	if err != nil {
 		return err
 	}
-	return s.postToCEFPage(module, kind, message)
+	return s.postToCEFPage(ctx, module, kind, message)
 }
 
 func (s *Shell) OnPageMessage(handler func(kind string, raw json.RawMessage)) {

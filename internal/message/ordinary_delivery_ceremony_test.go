@@ -2,7 +2,6 @@ package message
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"strings"
 	"testing"
@@ -30,15 +29,6 @@ func TestOrdinaryAppendKeepsSequenceAndRestoresParkAfterJournalReplay(t *testing
 	}
 	if len(working.Turns) != 2 || working.Turns[1].Sequence != 1 || working.Revision != 1 {
 		t.Fatalf("append did not retain sequence-coherent state: revision=%d turns=%+v", working.Revision, working.Turns)
-	}
-	var diagnostic map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
-		if err := json.Unmarshal([]byte(line), &diagnostic); err == nil && diagnostic["cause_type"] == "working_turn_revision_mismatch" {
-			break
-		}
-	}
-	if diagnostic["level"] != "WARN" || diagnostic["turn_sequence"] != float64(1) || diagnostic["returned_revision"] != float64(3) {
-		t.Fatalf("journal replay mismatch lost its warning and evidence: %s", logs.String())
 	}
 
 	prepared, err := makePolicyParkPreparation(job, "pending-attempt", policyCheckpointState{

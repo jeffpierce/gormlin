@@ -16,7 +16,6 @@ const (
 	lossStalled        = "publisher_stalled"
 	lossJobQuota       = "job_quota"
 	lossPublication    = "publication_failed"
-	lossUnconfirmed    = "publication_unconfirmed"
 	lossInvalid        = "invalid_source"
 	lossUnobservedTail = "unobserved_tail"
 )
@@ -50,13 +49,9 @@ type capture struct {
 	finishDrain     bool
 	finishCoverage  seam.JobOutputCoverage
 	ownerDone       func()
-	uncertainBefore bool // the tail was already unobserved before the attempt in flight
-	// unconfirmed holds chunks whose append returned an error: read back once at
-	// the end. unconfirmedTotal counts all of them, kept or not. Only the worker
-	// goroutine adds; mu guards the fields.
-	unconfirmed      []outputChunk
-	unconfirmedTotal int
-	lastRecorded     time.Time // when the envelope last got coverage from this capture
+	uncertainBefore bool      // the tail was already unobserved before the attempt in flight
+	appendFailures  int       // appends that returned an error; mu guards it
+	lastRecorded    time.Time // when the envelope last got coverage from this capture
 
 	// Back-pressure (Offer waits for queue room). room shares mu; dequeued
 	// counts chunks the worker has taken, so a waiter can tell a slow worker
@@ -337,7 +332,6 @@ func (c *capture) publishLoop() {
 			firstErr = err
 		}
 	}
-	c.readBackUnconfirmed()
 	c.logBackPressure()
 	if _, err := c.finishCapture(firstErr != nil); err != nil {
 		c.store.log.Error("job final output coverage not persisted", "job_id", c.target.JobID, "cause", err.Error(), "effect", "capture and capacity retained for persistence retry")

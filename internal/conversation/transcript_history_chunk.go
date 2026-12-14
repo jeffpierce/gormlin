@@ -181,23 +181,25 @@ func newWindowState(newest []transcriptFileLine) *transcriptFileState {
 }
 
 // historyGroupsOf selects up to limit groups published before line
-// beforeLine (1-based, exclusive) of a chunk's state, oldest first.
-func historyGroupsOf(ctx context.Context, conversationID string, state *transcriptFileState, beforeLine, limit int) ([]historyGroup, error) {
+// beforeLine (1-based, exclusive) of a chunk's state, oldest first. atEnd
+// says the chunk reaches the end of the file; stopOp is the operation of the
+// line it stops before (selectHistoryGroups).
+func historyGroupsOf(ctx context.Context, conversationID string, state *transcriptFileState, beforeLine, limit int, atEnd bool, stopOp string) ([]historyGroup, error) {
 	state.committed, state.summary = nil, nil
-	return selectHistoryGroups(ctx, state.ordered, state.committedOf(conversationID), state.summaryOf(), beforeLine, limit)
+	return selectHistoryGroups(ctx, state.ordered, state.committedOf(conversationID), state.summaryOf(), beforeLine, limit, atEnd, stopOp)
 }
 
 // readHistoryPage reads the groups of one page: up to limit groups published
 // before the byte offset before (the newest when before is 0). It reads back
 // until it has one group more than the page, or historySelectBytes and a whole
 // group, or the file start. older is the next page's cursor, 0 when nothing
-// is older.
-func (f *TranscriptFiles) readHistoryPage(ctx context.Context, conversationID string, before int64, limit int) ([]historyGroup, int64, historyReadStats, error) {
+// is older. stopOp is the operation of the line at before (historyCursor).
+func (f *TranscriptFiles) readHistoryPage(ctx context.Context, conversationID string, before int64, stopOp string, limit int) ([]historyGroup, int64, historyReadStats, error) {
 	began := time.Now()
 	var groups []historyGroup
 	var selectErr error
 	chunk, err := f.readHistoryChunk(ctx, conversationID, before, func(chunk historyChunk) bool {
-		groups, selectErr = historyGroupsOf(ctx, conversationID, chunk.state, len(chunk.state.ordered)+1, limit+1)
+		groups, selectErr = historyGroupsOf(ctx, conversationID, chunk.state, len(chunk.state.ordered)+1, limit+1, before <= 0, stopOp)
 		return selectErr != nil || len(groups) > limit || chunk.read >= historySelectBytes && len(wholeGroups(groups, chunk.atStart)) > 0
 	})
 	stats := historyReadStats{source: "chunk", fileBytes: chunk.size, decodedLines: chunk.lines, decodedBytes: chunk.read}
@@ -244,7 +246,7 @@ func (f *TranscriptFiles) readHistoryEntryGroup(ctx context.Context, conversatio
 				break
 			}
 		}
-		groups, err := historyGroupsOf(ctx, conversationID, chunk.state, position+1, 2)
+		groups, err := historyGroupsOf(ctx, conversationID, chunk.state, position+1, 2, true, "")
 		if err != nil {
 			selectErr = err
 			return true

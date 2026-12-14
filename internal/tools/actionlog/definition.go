@@ -42,7 +42,7 @@ func Handler() tools.RichHandler {
 			return tools.ToolResult{}, fmt.Errorf("ERR-ACTION-LOG-INVALID: trailing data")
 		}
 		execution := tools.ExecutionContextFrom(ctx)
-		if execution.OperationID == "" || execution.ToolCallID != call.ID {
+		if execution.OperationID == "" {
 			return tools.ToolResult{}, fmt.Errorf("ERR-ACTION-LOG-UNAVAILABLE: accepted caller identity is unavailable")
 		}
 		switch req.Action {

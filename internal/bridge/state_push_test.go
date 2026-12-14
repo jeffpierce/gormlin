@@ -70,7 +70,9 @@ func TestStatePublisherCoalescesAndAdvancesSequence(t *testing.T) {
 	}
 }
 
-func TestStatePublisherLogsFailedPostAsError(t *testing.T) {
+// A failed post is retained and posted again, so it is an INFO with its cause
+// and will_retry=true, not an ERROR.
+func TestStatePublisherLogsFailedPostAsRetried(t *testing.T) {
 	var out bytes.Buffer
 	ch := &pushChannel{err: errors.New("renderer gone")}
 	p := newStatePublisher(ch, slog.New(slog.NewTextHandler(&out, nil)))
@@ -79,7 +81,9 @@ func TestStatePublisherLogsFailedPostAsError(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	p.Close()
 	line := out.String()
-	if !strings.Contains(line, "level=ERROR") || !strings.Contains(line, "topic=conversation.inbox") || !strings.Contains(line, "scope=c9") || !strings.Contains(line, "sequence=1") {
-		t.Fatalf("failed post log = %q, want ERROR with topic, scope and sequence", line)
+	if strings.Contains(line, "level=ERROR") || !strings.Contains(line, "level=INFO msg=state.push.failed") ||
+		!strings.Contains(line, "topic=conversation.inbox") || !strings.Contains(line, "scope=c9") || !strings.Contains(line, "sequence=1") ||
+		!strings.Contains(line, `cause="renderer gone"`) || !strings.Contains(line, "will_retry=true") {
+		t.Fatalf("failed post log = %q, want INFO will_retry with topic, scope, sequence and cause", line)
 	}
 }

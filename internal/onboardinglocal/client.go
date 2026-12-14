@@ -107,9 +107,9 @@ func (m *Manager) tagsAt(ctx context.Context, endpoint string) ([]seam.LocalMode
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return nil, fmt.Errorf("tags status %d", response.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, 8<<20+1))
-	if err != nil || len(raw) > 8<<20 {
-		return nil, fmt.Errorf("model inventory exceeds limit")
+	raw, err := readInventory(response.Body)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := ollamatags.Decode(raw)
 	if err != nil {
@@ -139,9 +139,9 @@ func (m *Manager) tags(ctx context.Context, endpoint string) ([]seam.LocalModel,
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return nil, fmt.Errorf("tags status %d", response.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, 8<<20+1))
-	if err != nil || len(raw) > 8<<20 {
-		return nil, fmt.Errorf("model inventory exceeds limit")
+	raw, err := readInventory(response.Body)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := ollamatags.Decode(raw)
 	if err != nil {
@@ -153,6 +153,19 @@ func (m *Manager) tags(ctx context.Context, endpoint string) ([]seam.LocalModel,
 			RemoteModel: item.RemoteModel, RemoteHost: item.RemoteHost})
 	}
 	return models, nil
+}
+
+// readInventory reads a /api/tags body of at most 8 MiB. A body that broke
+// off is a read error with its cause; only a body over the limit says so.
+func readInventory(body io.Reader) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(body, 8<<20+1))
+	if err != nil {
+		return nil, fmt.Errorf("model inventory read failed: %w", err)
+	}
+	if len(raw) > 8<<20 {
+		return nil, fmt.Errorf("model inventory exceeds limit")
+	}
+	return raw, nil
 }
 
 func invalidToken(value string, limit int) bool {

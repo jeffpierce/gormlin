@@ -51,23 +51,10 @@ type transcriptSummary struct {
 	// summary that has it (coordinate_read.go).
 	Owner *string `json:"owner,omitempty"`
 
-	// OpenAdmissions are operations admitted with no result line.
-	OpenAdmissions []string `json:"open_admissions,omitempty"`
 	// OpenHolds are policy holds opened and not settled; HoldsUnread is why
 	// the hold facts do not fold.
 	OpenHolds   []string `json:"open_holds,omitempty"`
 	HoldsUnread string   `json:"holds_unread,omitempty"`
-	// WaitingInbox are queued messages with no settlement; InboxUnread is why
-	// the queue cannot be read.
-	WaitingInbox []string `json:"waiting_inbox,omitempty"`
-	InboxUnread  string   `json:"inbox_unread,omitempty"`
-	// InboxQueueCounts lets restore stop after reaching each waiting item's
-	// oldest queue line, where its first-arrival order and earlier evidence are known.
-	InboxQueueCounts map[string]int `json:"inbox_queue_counts,omitempty"`
-	// InboxQueuePositions and InboxReplayEpochPositions preserve the old
-	// queue-order semantics when restore reads only still-waiting items.
-	InboxQueuePositions       map[string]int `json:"inbox_queue_positions"`
-	InboxReplayEpochPositions map[string]int `json:"inbox_replay_epoch_positions"`
 	// Rollovers are the values of every rollover fact line, in order: the
 	// links this transcript records as a successor.
 	Rollovers []json.RawMessage `json:"rollovers,omitempty"`

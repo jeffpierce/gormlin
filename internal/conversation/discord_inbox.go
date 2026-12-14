@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -56,6 +57,12 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 			}
 		} else if !old.rebuilt {
 			return out, admissionConflict("discord_admission_pending", "This Discord event is still being admitted. Retry after it finishes.")
+		}
+		// An earlier run's event is looked for only once the inbox queue log is
+		// back in memory: until then an edit or a rollover move of its message
+		// is only in the log, and readmitting the event would replace it.
+		if err := s.awaitDiscordRestore(ctx, admission, old); err != nil {
+			return out, err
 		}
 		receipt, dupErr := s.readDiscordDuplicate(ctx, admission.Endpoint, old)
 		if !errors.Is(dupErr, errDiscordItemLost) {
@@ -244,32 +251,45 @@ func validateDiscordAdmission(a seam.DiscordInboxAdmission) error {
 // the inbox and not in a committed message of the conversation.
 var errDiscordItemLost = errors.New("conversation: Discord source mapping points at an inbox item that no longer exists")
 
+// readDiscordDuplicate answers a redelivered event with the item its first
+// delivery queued. A rollover moves a waiting message to the successor and
+// the turn that takes it is admitted there, so the item is looked for along
+// the rollover chain of the conversation the event was queued in: in the
+// inbox, then (after a restart) in each conversation's committed messages.
 func (s *Store) readDiscordDuplicate(ctx context.Context, endpoint seam.SurfaceEndpoint, source discordSource) (seam.DiscordInboxReceipt, error) {
 	var out seam.DiscordInboxReceipt
-	target, err := readCoordinate(ctx, source.conversation)
-	if err != nil {
-		return out, err
-	}
-	attachment, err := openAttachment(ctx, endpoint, target.ConversationID)
-	if err != nil {
-		return out, err
-	}
+	chain := s.rolloverChain(ctx, source.conversation)
 	item, ok := s.ReadInboxItem(source.item)
-	if ok && (item.ConversationID != source.conversation || item.Transport != "discord" || item.Send == nil || item.Send.CommandID != source.item) {
+	if ok && (!slices.Contains(chain, item.ConversationID) || item.Transport != "discord" || item.Send == nil || item.Send.CommandID != source.item) {
 		return out, inboxIdentityConflict()
 	}
-	if !ok && source.rebuilt && s.transcriptFiles != nil {
+	holder := item.ConversationID
+	for i := 0; !ok && source.rebuilt && s.transcriptFiles != nil && i < len(chain); i++ {
 		// The item was committed by an earlier process; its message keeps it.
 		var lookupErr error
-		if item, ok, lookupErr = s.transcriptFiles.committedInboxItem(ctx, string(source.conversation), source.item); lookupErr != nil {
+		if item, ok, lookupErr = s.transcriptFiles.committedInboxItem(ctx, string(chain[i]), source.item); lookupErr != nil {
 			return out, lookupErr
 		}
+		holder = chain[i]
 	}
 	if !ok && source.rebuilt {
 		return out, errDiscordItemLost
 	}
 	if !ok {
 		return out, fmt.Errorf("conversation: Discord source mapping points at an inbox item that is gone")
+	}
+	if holder != source.conversation {
+		s.log.Info("conversation.discord.duplicate_followed_rollover", "module", "conversation", "item_id", source.item,
+			"from_conversation_id", source.conversation, "to_conversation_id", holder,
+			"cause", "message_moved_to_rollover_successor", "effect", "the redelivered event is answered with the item the successor holds")
+	}
+	target, err := readCoordinate(ctx, holder)
+	if err != nil {
+		return out, err
+	}
+	attachment, err := openAttachment(ctx, endpoint, target.ConversationID)
+	if err != nil {
+		return out, err
 	}
 	return seam.DiscordInboxReceipt{Item: item, Conversation: target, Attachment: attachment, Duplicate: true}, nil
 }

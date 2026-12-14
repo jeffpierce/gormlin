@@ -14,26 +14,31 @@ func (s *Store) enqueueDurableDiscordOrigin(ctx context.Context, endpoint seam.S
 	if err != nil {
 		return nil, err
 	}
-	results, _, admissions, err := files.TerminalResults(ctx, string(source.conversation))
-	if err != nil {
-		return nil, err
-	}
-	operation := ""
-	for id, admission := range admissions {
-		var accepted seam.Accepted
-		if err := json.Unmarshal(admission.Accepted, &accepted); err != nil {
-			return nil, fmt.Errorf("Discord origin admission unreadable: %w", err)
+	// The message may have moved to a rollover successor before a turn took
+	// it; the turn that answers it is then admitted there.
+	var results []TerminalResultLine
+	var admissions map[string]AdmissionLine
+	operation, matched := "", 0
+	for _, conversation := range s.rolloverChain(ctx, source.conversation) {
+		if results, _, admissions, err = files.TerminalResults(ctx, string(conversation)); err != nil {
+			return nil, err
 		}
-		match := accepted.CommandID == source.item
-		for _, item := range accepted.InboxItems {
-			match = match || item.ItemID == source.item
+		if operation, matched, err = discordOriginAdmission(admissions, source.item); err != nil {
+			return nil, err
 		}
-		if match {
-			if operation != "" && operation != id {
-				return nil, fmt.Errorf("Discord origin has multiple admitted operations")
+		if operation != "" {
+			if conversation != source.conversation {
+				s.log.Info("conversation.discord.origin_followed_rollover", "module", "conversation", "item_id", source.item,
+					"from_conversation_id", source.conversation, "to_conversation_id", conversation, "operation_id", operation,
+					"cause", "message_moved_to_rollover_successor", "effect", "the reply is read from the successor that answered it")
+				source.conversation = conversation
 			}
-			operation = id
+			break
 		}
+	}
+	if matched > 1 {
+		s.log.Info("conversation.discord.origin_replayed", "module", "conversation", "item_id", source.item, "admissions", matched,
+			"operation_id", operation, "cause", "item_delivered_again_after_restart", "effect", "the newest turn answers the Discord message")
 	}
 	if operation == "" {
 		s.noteDiscordOriginUnobserved(source)
@@ -44,6 +49,18 @@ func (s *Store) enqueueDurableDiscordOrigin(ctx context.Context, endpoint seam.S
 		if results[i].OperationID == operation {
 			terminal = &results[i]
 		}
+	}
+	if terminal == nil && !admittedByThisProcess(operation) {
+		// An earlier process was cut off during this turn: its answer is the
+		// interrupted result (interrupted_result.go).
+		admission := admissions[operation]
+		payload, err := interruptedResultPayload(string(source.conversation), admission, interruptedStop{})
+		if err != nil {
+			return nil, fmt.Errorf("Discord origin interrupted result: %w", err)
+		}
+		terminal = &TerminalResultLine{EntryID: digestID(admission.EntryID + "\x00interrupted"), OperationID: operation, Result: payload, At: admission.At}
+		s.log.Info("conversation.discord.origin_interrupted", "module", "conversation", "item_id", source.item, "operation_id", operation,
+			"cause", "admission_without_result", "effect", "the reply says the turn was interrupted")
 	}
 	if terminal == nil {
 		s.noteDiscordOriginUnobserved(source)
@@ -88,6 +105,43 @@ func (s *Store) enqueueDurableDiscordOrigin(ctx context.Context, endpoint seam.S
 	}
 	s.log.Info("conversation.discord.origin_output_restored", "module", "conversation", "item_id", source.item, "operation_id", operation, "delivery_id", d.DeliveryID, "effect", "original terminal reply queued from durable admission and result")
 	return []seam.DiscordDelivery{d}, nil
+}
+
+// discordOriginAdmission is the operation whose admission names item and how
+// many do. A crash between a delivery and its settle line replays the item, so
+// one item can have admitted two turns (docs/manual/chat.md); the newest one
+// answers it.
+func discordOriginAdmission(admissions map[string]AdmissionLine, item seam.OpaqueID) (string, int, error) {
+	operation, matched := "", 0
+	for id, admission := range admissions {
+		var accepted seam.Accepted
+		if err := json.Unmarshal(admission.Accepted, &accepted); err != nil {
+			return "", 0, fmt.Errorf("Discord origin admission unreadable: %w", err)
+		}
+		match := accepted.CommandID == item
+		for _, inbox := range accepted.InboxItems {
+			match = match || inbox.ItemID == item
+		}
+		if match {
+			matched++
+			if operation == "" || newerAdmission(admission, admissions[operation]) {
+				operation = id
+			}
+		}
+	}
+	return operation, matched, nil
+}
+
+// newerAdmission orders two admissions of one conversation: the later time,
+// then the later generation and entry.
+func newerAdmission(a, b AdmissionLine) bool {
+	if !a.At.Equal(b.At) {
+		return a.At.After(b.At)
+	}
+	if a.Generation != b.Generation {
+		return a.Generation > b.Generation
+	}
+	return a.EntryID > b.EntryID
 }
 
 // Missing/unknown terminal metadata is not permission to send a completed reply.

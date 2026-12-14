@@ -1,9 +1,7 @@
 package message
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"path/filepath"
 
@@ -31,19 +29,14 @@ func (a *Authority) admitOperatorGrant(ctx context.Context, cmd seam.SendCommand
 			if retained == nil {
 				return nil, errHelperGrantMissing
 			}
-			if saved != nil && !sameOperatorGrant(saved, retained) {
-				return nil, errors.New("dispatch grant differs from the saved helper assignment")
-			}
-			saved = retained
+			saved = retained // the saved helper assignment is the grant; a copy on the command is not compared
 		} else if saved != nil || isChildDispatch(cmd) {
 			return nil, errHelperGrantMissing
 		}
 	}
 	if saved != nil {
-		if cmd.Origin == nil || !saved.Valid() || principal != saved.PrincipalID ||
-			(cmd.Origin.Work != nil && cmd.Origin.Work.Producer.PrincipalID != saved.PrincipalID) ||
-			(a.readDelegatedGrant == nil && cmd.OperatorGrant != nil && cmd.Origin.Work == nil) {
-			return nil, errors.New("retained helper grant has invalid provenance")
+		if cmd.Origin == nil || !saved.Valid() || (a.readDelegatedGrant == nil && cmd.OperatorGrant != nil && cmd.Origin.Work == nil) {
+			return nil, errors.New("retained helper grant is invalid for this command")
 		}
 		grant := saved.Clone()
 		cap, err := seam.NarrowPermissionTier(grant.PermissionCeiling, tier.Tier)
@@ -57,9 +50,6 @@ func (a *Authority) admitOperatorGrant(ctx context.Context, cmd seam.SendCommand
 			lineage[n-1] = worker
 		} else {
 			grant.WorkerConstraints = append(lineage, worker)
-		}
-		if !grant.Valid() {
-			return nil, errors.New("retained helper has no qualified worker identity")
 		}
 		if tier.Tier != cap {
 			*tier = grant.PermissionTier
@@ -112,22 +102,11 @@ func (a *Authority) admitOperatorGrant(ctx context.Context, cmd seam.SendCommand
 	if err != nil {
 		return nil, err
 	}
-	if !captured.Valid() || captured.PrincipalID != principal || captured.ConversationID != cmd.ConversationID ||
-		captured.StandingAgentID != cmd.StandingAgentID || captured.PermissionTier.Tier != tier.Tier || captured.PermissionTier.Source != tier.Source ||
-		captured.PermissionTier.ConfigRevision.String() != tier.ConfigRevision.String() || captured.ExecutionWorkspaceRoot != "" || captured.PermissionCeiling != tier.Tier || captured.WorkspaceRoot != root {
-		return nil, errors.New("captured operator grant changed the accepted scope")
-	}
 	return captured.Clone(), nil
 }
 
 func isChildDispatch(cmd seam.SendCommand) bool {
 	return cmd.Origin != nil && cmd.Origin.Work != nil && cmd.Origin.Work.OriginKind == "child"
-}
-
-func sameOperatorGrant(a, b *seam.OperatorGrantSnapshot) bool {
-	left, lerr := json.Marshal(a)
-	right, rerr := json.Marshal(b)
-	return lerr == nil && rerr == nil && bytes.Equal(left, right)
 }
 
 func unavailableDelegatedGrantReader(context.Context, seam.SendCommand) (*seam.OperatorGrantSnapshot, bool, error) {

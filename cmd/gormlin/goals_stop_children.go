@@ -30,13 +30,9 @@ func goalChildStopper(lifetime context.Context, store *conversation.Store, messa
 				failures = errors.Join(failures, fmt.Errorf("goal child origin lacks exact retained parent operation: %s", origin))
 				continue
 			}
-			producer, identity, err := store.OpenChildMessageProducer(ctx, lifetime, parent, origin)
+			producer, _, err := store.OpenChildMessageProducer(ctx, lifetime, parent, origin)
 			if err != nil {
 				failures = errors.Join(failures, err)
-				continue
-			}
-			if identity.ResourceID != parent {
-				failures = errors.Join(failures, fmt.Errorf("goal child producer identity changed for parent operation %s", parent))
 				continue
 			}
 			key, _ := json.Marshal([]string{"goal-child-stop-v1", string(goal), string(origin)})
@@ -51,17 +47,16 @@ func goalChildStopper(lifetime context.Context, store *conversation.Store, messa
 				// Admission owns the accepted stop request and will report its outcome.
 				continue
 			case "stopped":
-				if stopped.Stop == nil || stopped.Stop.StopID == "" || stopped.Stop.OperationID == "" || stopped.Stop.ReceiptID == "" || stopped.Stop.Command.ChildWorkOriginID != origin || runtime == nil {
-					failures = errors.Join(failures, fmt.Errorf("goal child %s has no qualified stop receipt or outcome observer", origin))
+				if runtime == nil {
+					failures = errors.Join(failures, fmt.Errorf("goal child %s has no outcome observer", origin))
 					continue
 				}
 				failures = errors.Join(failures, runtime.RecordGoalChildOriginOutcome(ctx, goal, origin, "canceled", time.Now().UTC()))
 			case "already_finished":
-				if stopped.Invocation == nil || stopped.Invocation.WorkOriginID != origin || !observedGoalChildTerminal(stopped.Invocation) {
-					failures = errors.Join(failures, fmt.Errorf("goal child %s lacks its observed terminal invocation", origin))
-				}
+				// Nothing is running for this origin; nothing to stop.
 			case "cancel_requested":
-				if stopped.Invocation == nil || stopped.WorkStop == nil || stopped.WorkStop.StopID == "" || stopped.WorkStop.CommandID == "" || stopped.Invocation.WorkOriginID != origin || stopped.WorkStop.WorkOriginID != origin || stopped.WorkStop.LatestOperationID != stopped.Invocation.Accepted.OperationID || stopped.WorkStop.InvocationSequence != stopped.Invocation.Sequence {
+				// The operation to cancel must be the invocation's latest one.
+				if stopped.Invocation == nil || stopped.WorkStop == nil || stopped.WorkStop.LatestOperationID != stopped.Invocation.Accepted.OperationID || stopped.WorkStop.InvocationSequence != stopped.Invocation.Sequence {
 					failures = errors.Join(failures, fmt.Errorf("goal child %s has no matching latest-operation stop receipt", origin))
 					continue
 				}
@@ -86,18 +81,6 @@ func recordGoalChildStopUncertainty(ctx context.Context, runtime *goalruntime.Ru
 		GoalID: goal, OperationID: unsettled.OperationID, State: "dispatch_pending",
 		Cause: "A child was still being started when Stop arrived; it may still start. Check the child jobs and stop it there if it did.", ObservedAt: time.Now().UTC(),
 	})
-}
-
-func observedGoalChildTerminal(inv *seam.WorkInvocation) bool {
-	if inv == nil || inv.Accepted.OperationID == "" || inv.Result == nil || inv.Result.OperationID != inv.Accepted.OperationID {
-		return false
-	}
-	switch inv.Result.Outcome {
-	case seam.OutcomeCompleted, seam.OutcomeFailed, seam.OutcomeCancelled, seam.OutcomeHeld, seam.OutcomeInterrupted:
-		return true
-	default:
-		return false
-	}
 }
 
 func cancelGoalChild(ctx context.Context, goal, op seam.OpaqueID, messages goalruntime.Canceler, runtime *goalruntime.Runtime) error {

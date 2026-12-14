@@ -25,6 +25,7 @@ func (e *Executor) reconcile(ctx context.Context, steps owed) error {
 	configured := true
 	if steps.work || steps.jobs || steps.recovery {
 		snapshot, err := e.readConfig(ctx)
+		e.retry.configRead(err)
 		if err != nil {
 			e.retry.arm(owed{work: steps.work, recovery: steps.jobs || steps.recovery})
 			failures, configured = append(failures, at("read_live_config", err)), false

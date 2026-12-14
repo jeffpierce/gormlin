@@ -5,6 +5,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 )
 
@@ -38,6 +39,14 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	if a.providers == nil {
 		return config.ProviderCommandReceipt{}, failure("providers_not_installed")
 	}
+	var try *diag.RetryScope
+	if automatic {
+		// An automatic activation is one try (diag.WithRetry): its owner (startup,
+		// legacy adoption, the late login environment) runs a failed one again,
+		// and route recovery retries each route it publishes unavailable.
+		ctx, try = diag.WithRetry(ctx)
+		defer try.Done()
+	}
 	if a.pending != nil {
 		if _, err := a.reconcileControl(ctx); err != nil {
 			return config.ProviderCommandReceipt{}, err
@@ -67,7 +76,7 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	}
 	p, err := a.prepareProvider(ctx, cmd, bootstrap, automatic)
 	if err != nil {
-		a.logProviderFailure("prepare", cmd, "", err)
+		a.logProviderFailure(ctx, "prepare", cmd, "", err)
 		return config.ProviderCommandReceipt{}, err
 	}
 	p.runtimeExpected = p.prior.Revision
@@ -94,7 +103,7 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	}
 	a.releaseProviderReservation(p, string(state))
 	if state != providerruntime.Committed {
-		a.logProviderFailure("publication", cmd, p.attempt, activationErr)
+		a.logProviderFailure(ctx, "publication", cmd, p.attempt, activationErr)
 		_ = a.runtime.Abort(context.Background(), p.candidate)
 		discardProviderCredentials(p)
 		return receipt, activationErr
@@ -108,11 +117,19 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	if err = a.config.ObserveProviderCommit(ctx, receipt); err != nil {
 		return receipt, err
 	}
-	a.log.Info("provider command applied", "module", "config", "component", "provider-activation",
+	args := []any{"module", "config", "component", "provider-activation",
 		"command_id", cmd.Config.CommandID, "attempt_id", p.attempt,
 		"receipt_id", receipt.ReceiptID, "prior_revision", receipt.PriorRevision,
 		"resulting_revision", receipt.ResultingRevision,
-		"routes_published", len(p.candidate.Snapshot().Routes), "routes_unavailable", len(p.command.Excluded))
+		"routes_published", len(p.candidate.Snapshot().Routes), "routes_unavailable", len(p.command.Excluded)}
+	if try.Failed() {
+		// Something failed under this automatic activation and was written at
+		// INFO because it is retried (a route published unavailable goes to
+		// route recovery): its cause reaches the retained log here, at every level.
+		diag.LogDurable(a.log, "provider command applied", append(args, diag.Failure("retried_failure", try, nil))...)
+		return receipt, nil
+	}
+	a.log.Info("provider command applied", args...)
 	return receipt, nil
 }
 

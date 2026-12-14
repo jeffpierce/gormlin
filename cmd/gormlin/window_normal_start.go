@@ -8,7 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/onboardinglocal"
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	toolspalacememory "github.com/jeffpierce/gormlin/internal/tools/palacememory"
 	toolspalacesemantic "github.com/jeffpierce/gormlin/internal/tools/palacesemantic"
 )
 
@@ -44,7 +43,6 @@ func (w *windowStartup) configureNormalPalace(d windowDeps, normal *windowNormal
 		// A hosted embedder (MemoryEmbeddingAccountID) sends through this.
 		palace.SetRemoteEmbedder(providerhost.NewPalaceEmbedder(d.configAuthority, w.providers, w.log))
 	}
-	toolspalacememory.Register(w.registry, palace)
 	toolspalacesemantic.Register(w.registry, palace)
 	// The boot recovery scan decodes every Palace file (about 0.45 s); it runs after the
 	// first window is published (startAfterPublish, palace_index_recovery).

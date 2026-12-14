@@ -30,6 +30,15 @@ type stickyCarriedFact struct {
 	At                time.Time `json:"at"`
 }
 
+// appendContextFloor writes the compaction boundary a window read stops at,
+// and carries the sticky facts past it.
+func (f *TranscriptFiles) appendContextFloor(ctx context.Context, conversationID string, covered int64, checkpointID string) error {
+	if err := f.AppendFact(ctx, conversationID, factContextFloor, contextFloorFact{CoveredGeneration: covered, CheckpointID: checkpointID, At: time.Now().UTC()}); err != nil {
+		return err
+	}
+	return f.carryStickyFacts(ctx, conversationID, covered)
+}
+
 // carryStickyFacts writes, after a context floor covering covered, the last
 // value of each sticky fact in the read window, then the marker.
 func (f *TranscriptFiles) carryStickyFacts(ctx context.Context, conversationID string, covered int64) error {

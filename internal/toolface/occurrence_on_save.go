@@ -13,10 +13,13 @@ package toolface
 // must SEE what happened, which is why the receipt and the route log both
 // carry the outcome.
 //
-// This decorator is mounted by the palace_memory entry in families_mounters.go
-// only when both Recall and GraphMutation are present; the graph link path
-// accepts any nonblank relation type, so the literal "occurrence_of" is a
-// plain semantic edge today. The decision rules live in occurrence_evidence.go.
+// This decorator is mounted in two places that must agree: the palace_memory
+// entry in families_mounters.go (the outside MCP face) and the window's agent
+// registry (cmd/gormlin/window_normal_palace.go). Both mount it only when
+// Recall and GraphMutation are present, through OccurrenceCheckedMemory below;
+// the graph link path accepts any nonblank relation type, so the literal
+// "occurrence_of" is a plain semantic edge today. The decision rules live in
+// occurrence_evidence.go.
 //
 // The save itself is untouched: the inner service runs first, its error is
 // returned unchanged, and every step here can only add the occurrence field to
@@ -46,6 +49,21 @@ type occurrenceOnSave struct {
 
 func newOccurrenceOnSave(inner seam.PalaceMemoryService, recall seam.PalaceRecallService, graph seam.PalaceGraphMutationService, graphRead seam.PalaceGraphService) *occurrenceOnSave {
 	return &occurrenceOnSave{inner: inner, recall: recall, graph: graph, graphRead: graphRead}
+}
+
+// OccurrenceCheckedMemory is the one rule every face applies when it decorates a
+// Palace memory service: with recall and graph mutation present, a create also
+// runs the save-time occurrence check; with either absent, the plain service is
+// what the face gets. Exported for the window's own agent registry
+// (cmd/gormlin/window_normal_palace.go), which has the same Store, recall service
+// and graph halves the tool face mounts, so the app's agents and an outside MCP
+// face cannot answer a create differently. graphRead is optional and nil-safe:
+// it only serves the one-hop rule.
+func OccurrenceCheckedMemory(inner seam.PalaceMemoryService, recall seam.PalaceRecallService, graph seam.PalaceGraphMutationService, graphRead seam.PalaceGraphService) seam.PalaceMemoryService {
+	if inner == nil || recall == nil || graph == nil {
+		return inner
+	}
+	return newOccurrenceOnSave(inner, recall, graph, graphRead)
 }
 
 func (o *occurrenceOnSave) QueryMemories(ctx context.Context, query seam.PalaceMemoryQuery) (seam.PalaceMemoryPage, error) {

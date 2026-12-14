@@ -179,16 +179,6 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 				lastFailureDigest, lastPublishedDigest = "", ""
 			}
 			preview := config.PreviewBootstrapFileInput(rawDesired.Config, &input)
-			if legacyFileProvenanceOnly(preview) {
-				status := appliedStatus(configFileStatus{FileDigest: input.Digest}, preview, report.Keys, &rawDesired.Revision)
-				status.Message = legacyFileProvenanceMessage()
-				lastSeenDigest, lastFailureDigest = input.Digest, ""
-				log.Warn("configuration file values preserved because legacy per-key history is unavailable", "effect", "file_keys_not_reapplied_saved_values_preserved",
-					"module", "config", "cause", "legacy_file_provenance_unknown", "file_digest", input.Digest,
-					"skipped_keys", strings.Join(fileIssueKeys(status.Skipped), ","), "revision", revisionText(&rawDesired.Revision))
-				publish(status)
-				return false
-			}
 			lastSeenDigest = input.Digest
 			command := seam.ConfigApplyCommand{CommandID: seam.OpaqueID("file-" + strings.TrimPrefix(input.Digest, "sha256:") + "-" + string(seam.NewOpaqueID())),
 				Source: "file", FileInput: &input}

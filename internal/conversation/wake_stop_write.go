@@ -80,7 +80,11 @@ func (s *Store) persistWakeStop(ctx context.Context, f *flightMemory, row *inbox
 		return err
 	}
 	if row.replay != nil && !row.replay.SourceOwned {
-		return appendInboxSettledContext(ctx, s.transcriptFiles, item.ConversationID, item.ItemID, "stopped")
+		q, err := s.inboxQueue()
+		if err == nil {
+			_, err = q.settled(item.ItemID, "stopped")
+		}
+		return err
 	}
 	name, phase := goalWakeFactName, "superseded"
 	if item.Origin == "job" {

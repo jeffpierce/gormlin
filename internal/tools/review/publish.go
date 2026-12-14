@@ -43,7 +43,7 @@ func Handler(publisher Publisher, root workspace.Root, policy tools.Policy) tool
 			return tools.ToolResult{}, refused("Malformed review publication request.")
 		}
 		execution := tools.ExecutionContextFrom(ctx)
-		if execution.OperationID == "" || execution.ToolCallID == "" || execution.ToolCallID != call.ID || execution.AcceptedOrigin == nil || execution.EnterTool == nil {
+		if execution.AcceptedOrigin == nil || execution.EnterTool == nil {
 			return tools.ToolResult{}, refused("Review publication requires a live tool call from an accepted conversation operation.")
 		}
 		pinnedRoot, pinned := workspace.PinnedRoot(ctx)
@@ -54,7 +54,7 @@ func Handler(publisher Publisher, root workspace.Root, policy tools.Policy) tool
 			return tools.ToolResult{}, refused("Review publication workspace is unavailable.")
 		}
 		proposal, err := publisher.Publish(ctx, seam.DAGWorkerIdentity{
-			OperationID: execution.OperationID, ToolCallID: execution.ToolCallID,
+			OperationID: execution.OperationID, ToolCallID: call.ID,
 			StandingAgentID: execution.StandingAgentID, ConfigRevision: execution.ConfigRevision,
 			Origin: *execution.AcceptedOrigin,
 		}, pinnedRoot.Path, request.PublishRequest)

@@ -128,11 +128,11 @@ func qualifyMergeOwner(ctx context.Context, cfg Config, actor seam.LiveControlAc
 	return nil
 }
 
-// ReadMergeGoalTarget verifies the same attributed owner for the tool and
+// ReadMergeGoalTarget reads the run's attributed goal owner for the tool and
 // for host composition of the conflict wake.
 func ReadMergeGoalTarget(ctx context.Context, goals mergeGoalReader, owner dagcore.MergeConflictOwner, requireActive bool) (seam.GoalTarget, error) {
 	principal := seam.OpaqueID(owner.Principal)
-	if goals == nil || principal == "" || owner.GoalID == "" || owner.GoalRevision == 0 {
+	if goals == nil || principal == "" || owner.GoalID == "" {
 		return seam.GoalTarget{}, mergeOwnerRefusal("merge_conflict_goal_unavailable", "The run's attributed goal authority is unavailable.")
 	}
 	page, err := goals.ReadGoal(ctx, seam.GoalReadQuery{
@@ -141,8 +141,8 @@ func ReadMergeGoalTarget(ctx context.Context, goals mergeGoalReader, owner dagco
 	if err != nil {
 		return seam.GoalTarget{}, errors.Join(mergeOwnerRefusal("merge_conflict_goal_unavailable", "The exact attributed goal could not be read."), err)
 	}
-	if len(page.Goals) != 1 || page.Goals[0].GoalID != owner.GoalID || page.Goals[0].Revision < owner.GoalRevision {
-		return seam.GoalTarget{}, mergeOwnerRefusal("merge_conflict_goal_unverified", "The exact attributed goal and its revision could not be verified.")
+	if len(page.Goals) == 0 {
+		return seam.GoalTarget{}, mergeOwnerRefusal("merge_conflict_goal_unavailable", "The run's attributed goal was not found.")
 	}
 	goal := page.Goals[0]
 	if requireActive && goal.State != seam.GoalActive {
@@ -156,14 +156,6 @@ func ReadMergeGoalTarget(ctx context.Context, goals mergeGoalReader, owner dagco
 		if err != nil {
 			return seam.GoalTarget{}, err
 		}
-		if t.Original != goal.Target.Original {
-			return seam.GoalTarget{}, mergeOwnerRefusal("merge_conflict_goal_unverified", "The goal owner changed while checking the conflict.")
-		}
-	}
-	if t.PrincipalID != principal || (t.ChainState != "current" && t.ChainState != "committed_successors") ||
-		t.StandingAgentID == "" || t.Original.StandingAgentID != t.StandingAgentID || t.Current.StandingAgentID != t.StandingAgentID ||
-		t.Original.ConversationID == "" || t.Current.ConversationID == "" || t.Current.HeadID == "" {
-		return seam.GoalTarget{}, mergeOwnerRefusal("merge_conflict_goal_unverified", "The attributed goal's resolved target could not be verified.")
 	}
 	return t, nil
 }

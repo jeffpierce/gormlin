@@ -25,8 +25,7 @@ func (a *Authority) selectRouteModelProvider(ctx context.Context, revision seam.
 	if failure != nil {
 		return seam.BindingCoordinate{}, providerSnapshot{}, nil, failure
 	}
-	if !sameSelectedRouteModel(choice.RouteModelIntent, *cmd.RouteModel) ||
-		!choice.ProvenanceValid() || metadata.BillingLaneID != string(choice.BillingLaneID) {
+	if !sameSelectedRouteModel(choice.RouteModelIntent, *cmd.RouteModel) || metadata.BillingLaneID != string(choice.BillingLaneID) {
 		return routeModelRefusal("route_model_authority_mismatch")
 	}
 	if (choice.ConfigurationRevision == 0 || strconv.FormatUint(choice.ConfigurationRevision, 10) != revision.String()) && a.log != nil {

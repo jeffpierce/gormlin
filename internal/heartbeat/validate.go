@@ -21,7 +21,7 @@ func validBinding(b seam.WorkBindingIntent) bool {
 }
 
 func validRouteModel(choice *seam.RouteModelCoordinate) bool {
-	return choice != nil && choice.RouteModelIntent.Complete() && choice.ProvenanceValid() &&
+	return choice != nil && choice.RouteModelIntent.Complete() &&
 		len(choice.VendorModelID) <= maxIdentitySize
 }
 

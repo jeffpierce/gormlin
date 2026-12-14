@@ -9,18 +9,22 @@ import (
 
 // historyCursor is where the next older history page starts: the byte offset
 // of a line in the conversation's transcript. The file is only appended to,
-// so the offset stays good.
+// so the offset stays good. Operation is the operation of the group that line
+// published (the newer page's oldest): the older page shows a turn with no
+// result line before the cursor as cut off unless it is that operation, whose
+// result is the cursor line (empty in a cursor from an earlier version).
 type historyCursor struct {
 	TranscriptID string `json:"t"`
 	BeforeByte   int64  `json:"o"`
+	Operation    string `json:"p,omitempty"`
 }
 
 // encodeHistoryCursor is the older cursor of a page; empty when nothing is older.
-func encodeHistoryCursor(transcriptID string, before int64) (string, error) {
+func encodeHistoryCursor(transcriptID string, before int64, operation string) (string, error) {
 	if before <= 0 {
 		return "", nil
 	}
-	payload, err := json.Marshal(historyCursor{TranscriptID: transcriptID, BeforeByte: before})
+	payload, err := json.Marshal(historyCursor{TranscriptID: transcriptID, BeforeByte: before, Operation: operation})
 	if err != nil {
 		return "", err
 	}

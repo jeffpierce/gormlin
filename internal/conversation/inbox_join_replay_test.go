@@ -2,13 +2,14 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// A claimed message the provider never took has no settle line: a restart
+// offers it again (a possible double delivery, by design).
 func TestOperatorInboxRestartAfterClaim(t *testing.T) {
 	ctx := context.Background()
 	s, target, _ := rehomeFixture(t)
@@ -27,7 +28,7 @@ func TestOperatorInboxRestartAfterClaim(t *testing.T) {
 		t.Fatalf("write admission: %v", err)
 	}
 	restartInboxForReplayTest(t, s)
-	requireReplayReview(t, s, item, op)
+	requireSingleReplayItem(t, s, target.ConversationID, item.ItemID)
 }
 
 func TestAgentMainMessageRestartBeforeAndAfterClaim(t *testing.T) {
@@ -60,32 +61,16 @@ func TestAgentMainMessageRestartBeforeAndAfterClaim(t *testing.T) {
 	if err := s.claimInboxStart(ctx, claimCommand(main, []seam.InboxItem{got}), op); err != nil {
 		t.Fatal(err)
 	}
+	// Claimed, never delivered: no settle line, so the restart offers it again.
 	restartInboxForReplayTest(t, s)
-	requireReplayClaim(t, s, sent, op, false)
-	requireReplayReview(t, s, sent, op)
+	requireSingleReplayItem(t, s, main.ConversationID, sent.ItemID)
 
-	// The scanner can coalesce repeated queue facts for an ID in one transcript.
-	// Count the persisted placements as well as checking the runnable batch.
-	ids, err := s.transcriptFiles.ConversationIDs(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	placements := 0
-	for _, id := range ids {
-		rows, err := s.transcriptFiles.FactHistory(ctx, id, factInboxQueue)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, raw := range rows {
-			var row inboxQueueLine
-			if err := json.Unmarshal(raw, &row); err != nil {
-				t.Fatal(err)
-			}
-			if row.Op == inboxLineQueue && row.ItemID == sent.ItemID {
-				placements++
-				if id != string(main.ConversationID) || row.Replay == nil || row.Replay.Kind != agentMainMessageProducer || row.Replay.SourceOwned {
-					t.Fatalf("unexpected queue placement in %s: %s", id, raw)
-				}
+	for _, row := range queueLogLines(t, s) {
+		if row.Op == inboxLineQueue && row.ItemID == sent.ItemID {
+			placements++
+			if row.Item.ConversationID != main.ConversationID || row.Replay == nil || row.Replay.Kind != agentMainMessageProducer || row.Replay.SourceOwned {
+				t.Fatalf("unexpected queue placement: %+v", row)
 			}
 		}
 	}
@@ -117,44 +102,4 @@ func requireSingleReplayItem(t *testing.T, s *Store, conversation, item seam.Opa
 		t.Fatalf("want one pending item %s, got batch %+v, item %+v, error %v", item, batch, current, err)
 	}
 	return batch[0]
-}
-
-func requireReplayReview(t *testing.T, s *Store, item seam.InboxItem, operation seam.OpaqueID) {
-	t.Helper()
-	got, found := s.ReadInboxItem(item.ItemID)
-	if !found || got.State != seam.InboxStateFailed || got.Cause != "host_interrupted_delivery_unknown" || got.OperationID != operation {
-		t.Fatalf("want review-only item %s for operation %s, got %+v (found=%t)", item.ItemID, operation, got, found)
-	}
-	if batch, err := s.PrepareInboxStart(context.Background(), item.ConversationID); err != nil || len(batch) != 0 {
-		t.Fatalf("review-only item yielded a runnable batch: %+v, error %v", batch, err)
-	}
-}
-
-func requireReplayClaim(t *testing.T, s *Store, item seam.InboxItem, operation seam.OpaqueID, aborted bool) {
-	t.Helper()
-	rows, err := s.transcriptFiles.FactHistory(context.Background(), string(item.ConversationID), factInboxClaim)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantPhases := []string{""}
-	if aborted {
-		wantPhases = append(wantPhases, "claim_aborted")
-	}
-	if len(rows) != len(wantPhases) {
-		t.Fatalf("want %d claim facts for item %s, got %s", len(wantPhases), item.ItemID, rows)
-	}
-	var claimID seam.OpaqueID
-	for i, raw := range rows {
-		var fact inboxClaimFact
-		if err := json.Unmarshal(raw, &fact); err != nil {
-			t.Fatal(err)
-		}
-		if i == 0 {
-			claimID = fact.ClaimID
-		}
-		if claimID == "" || fact.ClaimID != claimID || fact.Operation != operation || fact.Phase != wantPhases[i] ||
-			len(fact.Items) != 1 || fact.Items[0] != item.ItemID {
-			t.Fatalf("unexpected claim fact: %s", raw)
-		}
-	}
 }

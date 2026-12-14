@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -27,8 +28,17 @@ func startHeadlessProviders(ctx context.Context, authority *config.Authority, db
 
 type headlessProviderStart func(context.Context) (*providerhost.Resources, error)
 
+// retryHeadlessProviderStartup starts providers until it succeeds. A failed
+// start is tried again, so it is no ERROR: each is one INFO line with its
+// cause, written at every level (diag.LogRetried); the one WARN is written
+// besides it when the backoff reaches its maximum (the start keeps failing),
+// names this failure and the first and is written at every level too
+// (diag.LogRetryWarn); after failures the recovered receipt names the first,
+// at every level.
 func retryHeadlessProviderStartup(ctx context.Context, log *slog.Logger, currentRevision func() uint64, start headlessProviderStart) (*providerhost.Resources, error) {
 	delay := headlessStartupInitialRetry
+	var first slog.Attr
+	warned := false
 	for attempt := uint64(1); ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -36,8 +46,8 @@ func retryHeadlessProviderStartup(ctx context.Context, log *slog.Logger, current
 		resources, err := start(ctx)
 		if err == nil {
 			if attempt > 1 {
-				log.Info("headless provider startup recovered", "module", string(seam.ModuleProviderHost), "receipt", true,
-					"stage", "provider-host-startup", "attempts", attempt, "configuration_revision", currentRevision())
+				diag.LogDurable(log, "headless provider startup recovered", "module", string(seam.ModuleProviderHost), "receipt", true,
+					"stage", "provider-host-startup", "attempts", attempt, "configuration_revision", currentRevision(), first)
 			}
 			return resources, nil
 		}
@@ -46,17 +56,20 @@ func retryHeadlessProviderStartup(ctx context.Context, log *slog.Logger, current
 		}
 
 		attributes := providerStartupFailureAttributes(err)
-		// Warn once on the transition to failing; the identical retries that follow are DEBUG.
-		level := slog.LevelDebug
 		if attempt == 1 {
-			level = slog.LevelWarn
+			first = slog.Group("first_failure", attributes...)
 		}
-		log.Log(ctx, level, "headless provider startup will retry", append([]any{
+		args := append([]any{
 			"module", string(seam.ModuleProviderHost), "receipt", true,
 			"stage", "provider-host-startup", "attempt", attempt,
 			"configuration_revision", currentRevision(), "retry_ms", delay.Milliseconds(),
 			"effect", "headless_provider_calls_unavailable_until_start_succeeds",
-		}, attributes...)...)
+		}, attributes...)
+		diag.LogRetried(log, "headless provider startup will retry", args...)
+		if delay >= headlessStartupMaximumRetry && !warned {
+			warned = true
+			diag.LogRetryWarn(log, "headless provider startup still failing", append(args, diag.KeyWillRetry, true, first)...)
+		}
 		if !waitStartupRetry(ctx, delay) {
 			return nil, ctx.Err()
 		}

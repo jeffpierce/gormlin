@@ -120,7 +120,6 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		return out, err
 	}
 	defer resp.Body.Close()
-	seam.ObserveProviderHandoff(ctx, req.UsageObserver)
 	requestID := boundedRequestID(resp.Header.Get("x-request-id"))
 	obs.received(ctx, resp, requestID)
 	out.Evidence = []seam.Evidence{{Source: source, ProviderRequestID: requestID, ProviderStatus: strconv.Itoa(resp.StatusCode), RetryAfterMS: retryafter.FromHeaders(resp.Header, time.Now()), RedactionStatus: "body_excluded"}}
@@ -168,6 +167,9 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		obs.ended(ctx, out, rejectErr)
 		return out, rejectErr
 	}
+	// Only an accepted request hands the inbox input over; a rejected one
+	// leaves it undelivered.
+	seam.ObserveProviderHandoff(ctx, req.UsageObserver)
 	var result seam.DispatchOutcome
 	var dispatchErr error
 	if responses {

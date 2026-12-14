@@ -53,17 +53,9 @@ func valueUsageAttempt(view seam.UsageAttemptView, values map[seam.OpaqueID]seam
 	if selected := view.Attribution.SelectedRouteModel; selected != nil {
 		model, account, route = selected.VendorModelID, selected.AccountID, selected.RouteInstanceID
 	}
+	// The valuation is keyed by this attempt's id; it is this attempt's estimate.
 	item, found := values[view.Attribution.AttemptID]
 	estimate := item.Estimate
-	identityMismatch := false
-	if found && estimate != nil {
-		expectedVendor, supported := seam.PricingSourceVendorID(vendor)
-		if item.AttemptID != view.Attribution.AttemptID || estimate.AttemptID != view.Attribution.AttemptID ||
-			estimate.VendorModelID != model || estimate.AccountID != account || estimate.RouteInstanceID != route ||
-			!supported || estimate.VendorID != expectedVendor {
-			found, estimate, identityMismatch = false, nil, true
-		}
-	}
 	currency, displayName := "", ""
 	if found && estimate != nil {
 		currency, displayName, tier = valueOf(estimate.Currency), estimate.ModelDisplayName, estimate.ServiceTier
@@ -71,9 +63,7 @@ func valueUsageAttempt(view seam.UsageAttemptView, values map[seam.OpaqueID]seam
 	key := usageModelKey{vendor, string(account), string(route), model, class, kind, tier, currency}
 	if !found || item.State != seam.UsageValuationEstimated || estimate == nil {
 		reason := item.Reason
-		if identityMismatch {
-			reason = "attempt_estimate_identity_mismatch"
-		} else if !found && reason == "" {
+		if !found && reason == "" {
 			reason = "attempt_estimate_missing"
 		}
 		return key, displayName, usageAttemptValue{reasons: []string{reason}}, true

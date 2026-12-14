@@ -15,13 +15,17 @@ export function inboxDeliveryUncertain(item: ItemState): boolean {
   return ['host_interrupted_delivery_unknown', 'provider_handoff_unconfirmed'].includes(item.cause ?? '');
 }
 
+// The host could not save the message, so it kept nothing: the message goes
+// back to the composer or is sent again as it is.
+const NOT_SAVED = 'ERR-DISPATCH-JOURNAL-FAILED';
+
 // Bridge error codes describe host replies. Transport errors leave the row
 // queued unless the transport knows it never posted the request.
 export function submissionFailure(code: string, unsent: boolean, earlierReplyMissing = false) {
   const refused = code.startsWith('ERR-') && !['ERR-ROUTE-UNAVAILABLE', 'ERR-UNSAFE-RETRY', 'ERR-CONVERSATION-BUSY'].includes(code);
   const replyMissing = earlierReplyMissing || (!unsent && !refused);
-  const restorable = !replyMissing && (unsent || ['ERR-PROTOCOL-UNQUALIFIED', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING'].includes(code));
-  return { refused, replyMissing, restorable, retryable: !refused };
+  const restorable = !replyMissing && (unsent || ['ERR-PROTOCOL-UNQUALIFIED', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING', NOT_SAVED].includes(code));
+  return { refused, replyMissing, restorable, retryable: !refused || code === NOT_SAVED };
 }
 
 /** "Queued" for as long as the item waits to be delivered, whatever the host

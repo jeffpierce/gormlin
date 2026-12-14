@@ -35,6 +35,11 @@ func (s *Store) enqueueDiscordOrigins(ctx context.Context, endpoint seam.Surface
 		}
 		operation, start := discordOriginOperation(source)
 		if operation == "" {
+			if moved, op, from, ok := s.discordOriginFollowed(ctx, source); ok {
+				source, operation, start = moved, op, from
+			}
+		}
+		if operation == "" {
 			if source.rebuilt {
 				d, err := s.enqueueDurableDiscordOrigin(ctx, endpoint, source)
 				if err != nil {

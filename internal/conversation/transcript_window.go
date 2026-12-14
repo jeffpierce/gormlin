@@ -22,8 +22,8 @@ import (
 // whole, so its window is the whole file.
 
 const (
-	// windowHeadMaxBytes bounds the forward read of a file's head; it stops
-	// earlier at the first message line.
+	// windowHeadMaxBytes bounds a head's forward read; it stops earlier at the
+	// first message, or a plain file's first admission, result or turn fact.
 	windowHeadMaxBytes = 1 << 20
 	// factContextFloor marks a saved compaction: the turns at or below its
 	// generation are covered by a summary and never read back for the model.
@@ -84,6 +84,12 @@ func (f *TranscriptFiles) readTranscriptWindow(ctx context.Context, path, conver
 	if err != nil {
 		return nil, 0, err
 	}
+	// Past a context floor the head and the newest lines may not meet. A
+	// plain file's head ends before its first turn line (readTranscriptHead),
+	// so it holds facts only: the window's turns (admissions, results) all
+	// run unbroken to the end of the file and a result missing from them is
+	// missing from the file (transcript_interrupted_turns.go). A compressed
+	// file is read whole, so its head and newest lines always meet.
 	for _, line := range head {
 		state.byID[line.EntryID] = line
 		state.ordered = append(state.ordered, line)
@@ -125,9 +131,15 @@ func floorOfFact(line transcriptFileLine) int64 {
 }
 
 // readTranscriptHead reads the file forward until its first message line or
-// windowHeadMaxBytes: the facts a conversation states when it is made.
+// windowHeadMaxBytes: the facts a conversation states when it is made. A
+// plain file's head can stop earlier, at its first admission, result or turn
+// fact (opensTurnState): the lines that close a turn follow it and the head
+// never reads them, so an admission or queued item whose closing line lies
+// between the head and the newest lines would read as still open. A compressed
+// file has no tail read (readTranscriptLite), so its head keeps the turn lines
+// before the first message; its readers stream the whole file and settle them.
 func readTranscriptHead(path, conversationID, transcriptID string) ([]transcriptFileLine, int64, error) {
-	file, _, err := openTranscriptStream(path)
+	file, compressed, err := openTranscriptStream(path)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -140,12 +152,14 @@ func readTranscriptHead(path, conversationID, transcriptID string) ([]transcript
 		start := read
 		read += int64(len(raw))
 		if len(raw) > 0 && raw[len(raw)-1] == '\n' {
-			if lineKind(raw) == "message" {
+			if kind := lineKind(raw); kind == "message" || !compressed && kind != factKinds {
 				break
 			}
 			line, decodeErr := decodeTranscriptLine(raw, -int(start)-1, conversationID, transcriptID)
 			if decodeErr != nil {
 				logUnreadableLine(conversationID, "head", decodeErr)
+			} else if !compressed && opensTurnState(line) {
+				break
 			} else {
 				line.offset = start
 				lines = append(lines, line)
@@ -159,6 +173,14 @@ func readTranscriptHead(path, conversationID, transcriptID string) ([]transcript
 		}
 	}
 	return lines, read, nil
+}
+
+// opensTurnState reports a turn's fact line: a policy hold, which summaryFold
+// folds as open state a later line settles, or an inbox item an earlier
+// version queued in the transcript (no longer read as a queue). Admissions,
+// results and messages stop the head before decoding.
+func opensTurnState(line transcriptFileLine) bool {
+	return line.Fact == factInboxQueue || line.Fact == factPolicyHold
 }
 
 // liteTailBytes is how much of a file's end readTranscriptLite reads first;
@@ -275,13 +297,4 @@ func (f *TranscriptFiles) operationMessages(ctx context.Context, conversationID,
 		return pair[0].MessageID == "" || pair[1].MessageID == ""
 	})
 	return pair, err
-}
-
-// appendContextFloor writes the compaction boundary a window read stops at,
-// and carries the sticky facts past it (transcript_sticky_facts.go).
-func (f *TranscriptFiles) appendContextFloor(ctx context.Context, conversationID string, covered int64, checkpointID string) error {
-	if err := f.AppendFact(ctx, conversationID, factContextFloor, contextFloorFact{CoveredGeneration: covered, CheckpointID: checkpointID, At: time.Now().UTC()}); err != nil {
-		return err
-	}
-	return f.carryStickyFacts(ctx, conversationID, covered)
 }

@@ -66,7 +66,6 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 		artifacts.SetTranscriptReader(w.store)
 		artifacts.SetTranscriptTargetResolver(workers)
 		artifacts.SetAttemptWorktreeReader(workers)
-		artifacts.SetCallerWriter(workers)
 		w.registry.MustMountFamily(tools.DAGFamily, tools.Member{Prefix: "run_artifacts_", Def: toolsrunartifacts.Definition(), Handler: toolsrunartifacts.Handler(artifacts)})
 		w.registry.MustMountFamily(tools.DAGFamily, tools.Member{Prefix: "review_", Def: toolsreview.Definition(), Handler: toolsreview.Handler(store, root, toolsreview.WorkerPolicy{Log: w.log})})
 		retained.feedback = review.NewFeedbackAuthority(store, w.store, d.configAuthority.Read, w.ctx)

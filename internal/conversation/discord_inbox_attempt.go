@@ -22,7 +22,6 @@ type discordInboxAttempt struct {
 	reservation *inboxSubmissionAttempt
 	eventDone   bool
 	eventCause  error
-	queueCause  error
 	finished    bool
 }
 
@@ -121,9 +120,8 @@ func (s *Store) finishDiscordInbox(ctx context.Context, admission seam.DiscordIn
 		f.mu.Unlock()
 		return out, inboxIdentityConflict()
 	}
-	replay := &inboxReplay{Epoch: inboxReplayEpoch, Kind: "discord", Principal: admission.Endpoint.PrincipalID}
-	line := replayQueueLine(a.item, replay)
-	if err = appendDiscordAttemptFact(ctx, files, a.item.ConversationID, factInboxQueue, line, &a.queueCause); err != nil {
+	replay := &inboxReplay{Kind: "discord", Principal: admission.Endpoint.PrincipalID}
+	if err = s.appendQueueLog(a.item, replay); err != nil {
 		f.mu.Unlock()
 		return out, err
 	}

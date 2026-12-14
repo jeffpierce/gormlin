@@ -72,8 +72,8 @@ func (s *Store) qualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 		if err != nil {
 			return seam.JobProducer{}, parent, err
 		}
-		// A still-active original snapshot can add the original source row ID.
-		// Never use a later configuration to invent historical provenance.
+		// The configuration read is the live settings: when they still hold this
+		// binding with the same credential and payer, their source row ID is added.
 		if snapshot, readErr := config.ReadActiveRevision(ctx, revision); readErr == nil {
 			full, lookupErr := config.WorkBindingIntentFor(snapshot.Config, accepted.SelectedBinding.ModelBindingID)
 			if lookupErr == nil && compareAcceptedBinding(accepted.SelectedBinding, full) == nil &&

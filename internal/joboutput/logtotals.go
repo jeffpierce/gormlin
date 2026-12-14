@@ -18,9 +18,6 @@ func (s *Store) fromLog(ctx context.Context, target seam.JobTarget, row *capture
 type logReader func(context.Context, seam.JobTarget, bool, func([]byte) error) error
 
 func (s *Store) totalsFromLog(ctx context.Context, target seam.JobTarget, row *captureRow, read logReader) (int64, error) {
-	if row.target != target || row.reservedBytes < 0 || row.reservedChunks < 0 || row.retainedBytes < 0 || row.droppedBytes < 0 || row.durableThrough < 0 || row.reservedBytes > seam.JobOutputPerJobBytes {
-		return 0, outputErr(seam.CodeJobInvalid, "retained output coverage is invalid")
-	}
 	var lines, retained, through int64
 	err := read(ctx, target, row.retainedBytes > 0, func(raw []byte) error {
 		if err := ctx.Err(); err != nil {
@@ -35,9 +32,6 @@ func (s *Store) totalsFromLog(ctx context.Context, target seam.JobTarget, row *c
 		}
 		lines++
 		retained += line.End - line.Start
-		if retained > seam.JobOutputPerJobBytes {
-			return fmt.Errorf("job %s retained log exceeds capture limits", target.JobID)
-		}
 		if line.End > through {
 			through = line.End
 		}
@@ -45,9 +39,6 @@ func (s *Store) totalsFromLog(ctx context.Context, target seam.JobTarget, row *c
 	})
 	if err != nil {
 		return 0, err
-	}
-	if retained < row.retainedBytes {
-		return 0, fmt.Errorf("job %s retained output bytes are missing", target.JobID)
 	}
 	row.durableThrough, row.retainedBytes = max(row.durableThrough, through), retained
 	row.reservedBytes, row.reservedChunks = max(row.reservedBytes, retained), max(row.reservedChunks, lines)

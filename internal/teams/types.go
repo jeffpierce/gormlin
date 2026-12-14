@@ -74,7 +74,7 @@ func (t DeliveryTarget) AdmissionBinding() (seam.WorkBindingIntent, bool) {
 
 func (t DeliveryTarget) AdmissionRouteModel() (*seam.RouteModelCoordinate, bool) {
 	if t.RouteModel == nil || !t.RouteModel.RouteModelIntent.Complete() ||
-		!t.RouteModel.ProvenanceValid() || t.ExpectedConfigRevision != t.RouteModel.ConfigurationRevision ||
+		t.ExpectedConfigRevision != t.RouteModel.ConfigurationRevision ||
 		t.Binding.ModelBindingID != "" || t.ExpectedBinding != nil {
 		return nil, false
 	}

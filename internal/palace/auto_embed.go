@@ -25,8 +25,13 @@ func autoEmbedCommandID(database string, id int64, updated string) string {
 	return "palace-auto-" + hex.EncodeToString(sum[:])
 }
 
+// autoEmbedReceiptState is the automatic-embedding admission a mutation
+// receipt reports: the job a save, an edit or a copy_forward queued for this
+// revision (memoryMutation queues one for each); a delete has none.
 func autoEmbedReceiptState(engine *snapshotData, receipt memoryMutationReceipt) (string, string) {
-	if receipt.Action != "save" {
+	switch receipt.Action {
+	case "save", "edit", "copy_forward":
+	default:
 		return "not_applicable", ""
 	}
 	job, ok := engine.AutoEmbeds[receipt.Memory.ID]

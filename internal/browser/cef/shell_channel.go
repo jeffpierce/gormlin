@@ -84,7 +84,9 @@ func (h *Host) BindShellChannel(handle Handle,
 // and generation again at send time; this refuses a stale or navigated-away
 // shell.
 // module names the debug module the dispatch lines of this message log under.
-func (h *Host) PostShellMessage(handle Handle, message string, module seam.ModuleName) error {
+// ctx says whether the caller posts this message again if it fails (a try,
+// diag.WithRetry); only that is read from it (retriedDispatch).
+func (h *Host) PostShellMessage(ctx context.Context, handle Handle, message string, module seam.ModuleName) error {
 	if h == nil || !utf8.ValidString(message) || len(message) > 128<<20 {
 		return fmt.Errorf("cef: invalid or oversized shell message")
 	}
@@ -99,7 +101,7 @@ func (h *Host) PostShellMessage(handle Handle, message string, module seam.Modul
 	if len(units) > maxShellWireUnits {
 		return fmt.Errorf("cef: shell message exceeds shared-memory wire limit: units=%d", len(units))
 	}
-	err := h.doDuringShutdown(withDispatchModule(context.Background(), string(module)), func() error {
+	err := h.doDuringShutdown(withDispatchModule(retriedDispatch(ctx), string(module)), func() error {
 		rc := C.shim_shell_post(C.int(handle), u16ptr(units), C.int(len(units)))
 		if rc != 0 {
 			if rc == 2 {

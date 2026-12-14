@@ -5,20 +5,21 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// inboxRecord is one live inbox item. A durable queue record can restore it
-// after restart when the transcript proves it never crossed a claim barrier.
+// inboxRecord is one live inbox item. Its queued line in the inbox queue log
+// puts it back after a restart until a settle line follows it.
 type inboxRecord struct {
 	item            seam.InboxItem
 	principal       seam.OpaqueID
 	mode            string
 	requestIdentity []byte
 	attempt         seam.OpaqueID
-	// durable marks an item whose copy is an inbox_queue line in its
-	// conversation's transcript (inbox_durable.go).
+	// durable marks an item with a queued line in the inbox queue log
+	// (inbox_queue_log.go).
 	durable         bool
 	replay          *inboxReplay
 	parkedMergeWake bool
@@ -33,10 +34,12 @@ type inboxSubmissionAttempt struct {
 	principal       seam.OpaqueID
 	mode            string
 	requestIdentity []byte
-	cause           error
 	control         *inboxControlAttempt
 	interrupt       *seam.InboxSubmit
 	writing         bool
+	// queued: an exact Send now wrote this item's queued line before it
+	// cancelled the running turn (signalReservedInterrupt).
+	queued bool
 }
 
 // flightMemory is the mutex-guarded in-process state of the inbox, live
@@ -51,9 +54,12 @@ type flightMemory struct {
 	rehomeAttempts   map[seam.OpaqueID]*inboxRehomeAttempt
 	rehomeBusy       map[seam.OpaqueID]bool
 	inboxSeq         int64
-	// restored is set once the durable inbox has been put back after boot.
+	// restored is set once the durable inbox was put back after boot, restoreTried once a
+	// restore ran at all (awaitInboxRestore); restoreMu serializes it, reading files without mu.
 	restored              bool
-	bootInboxOrder        map[seam.OpaqueID]int // includes wakes restored by their source owners
+	restoreTried          bool
+	restoreMu             sync.Mutex
+	bootInboxOrder        map[seam.OpaqueID]int // the inbox queue log's items put back at boot, in arrival order
 	live                  map[seam.OpaqueID]*liveRecord
 	wakes                 map[seam.OpaqueID]*wakeRecord
 	wakeSequenceMu        sync.Mutex
@@ -68,6 +74,9 @@ type flightMemory struct {
 	// appending holds Send-now items queued in memory while their queue line is
 	// being written (inbox_interrupt_submit.go). Not claimable.
 	appending map[seam.OpaqueID]seam.InboxItem
+	// queues are the inbox queue logs this process opened, by path.
+	queueMu sync.Mutex
+	queues  map[string]*inboxQueueLog
 }
 
 // processFlight is the one in-process state. Operation, command and item
@@ -80,9 +89,13 @@ var processFlight = &flightMemory{inbox: map[seam.OpaqueID]*inboxRecord{}, live:
 
 func (s *Store) flight() *flightMemory { return processFlight }
 
-// nextInboxSequence is called with f.mu held.
+// nextInboxSequence is called with f.mu held. Sequences follow the clock, in
+// microseconds and always rising within a process, so an item queued now sorts
+// after every item an earlier run queued; nothing is delivered before the boot
+// restore put those back (awaitInboxRestore). A clock set back across a
+// restart can swap two queued messages: accepted, for simplicity.
 func (f *flightMemory) nextInboxSequence() int64 {
-	f.inboxSeq++
+	f.inboxSeq = max(f.inboxSeq+1, time.Now().UnixMicro())
 	return f.inboxSeq
 }
 
@@ -156,10 +169,7 @@ func (s *Store) movePendingInbox(ctx context.Context, from, to seam.OpaqueID) (i
 	}
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
-	files, err := settledFiles(s.transcriptFiles)
-	if err != nil {
-		return 0, err
-	}
+	var err error
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -251,7 +261,7 @@ func (s *Store) movePendingInbox(ctx context.Context, from, to seam.OpaqueID) (i
 				}
 			}
 			if r.durable {
-				if err = s.rehomeInboxExact(ctx, files, f, r, from, to); err != nil {
+				if err = s.rehomeInboxExact(f, r, from, to); err != nil {
 					finishRehomeVisibilityLocked(f, finishVisibility)
 					s.log.Error("conversation.inbox.rehome_durable_failed", "module", "conversation", "item_id", a.item.ItemID,
 						"from_conversation_id", from, "to_conversation_id", to, "phase", a.phase, "cause", err.Error(), "effect", "item remains held; retry rollover settlement")

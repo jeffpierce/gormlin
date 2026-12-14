@@ -48,7 +48,10 @@ func TestCreateDAGDerivesParentRouteFromAcceptedWorkerCaller(t *testing.T) {
 	if err != nil {
 		t.Fatalf("provider route metadata: %v", err)
 	}
-	accepted := seam.Accepted{Envelope: seam.Envelope{SchemaVersion: seam.SchemaAccepted, OperationID: "accepted-parent",
+	// The accepted operation is recorded process-wide, so each run of this
+	// test names its own (go test -count=N reruns it in one process).
+	parentOperation := seam.NewOpaqueID()
+	accepted := seam.Accepted{Envelope: seam.Envelope{SchemaVersion: seam.SchemaAccepted, OperationID: parentOperation,
 		CreatedAt: time.Now().UTC(), ConfigRevision: seam.ConfigRevisionInt(int64(selected.ConfigurationRevision))},
 		ReceiptID: seam.NewOpaqueID(), CommandID: command.CommandID, ConversationID: command.Target.ConversationID,
 		StandingAgentID: command.Target.StandingAgentID, ConversationHeadID: command.Target.HeadID,
@@ -59,7 +62,7 @@ func TestCreateDAGDerivesParentRouteFromAcceptedWorkerCaller(t *testing.T) {
 	if _, err := dispatch.BeginWorkDispatch(f.ctx, send, accepted); err != nil {
 		t.Fatalf("record accepted caller invocation: %v", err)
 	}
-	actor := seam.LiveControlActor{OperationID: "accepted-parent", ToolCallID: "child-submit",
+	actor := seam.LiveControlActor{OperationID: parentOperation, ToolCallID: "child-submit",
 		PrincipalID: f.endpoint.PrincipalID, StandingAgentID: command.Target.StandingAgentID,
 		ConfigRevision: seam.ConfigRevisionInt(int64(command.ExpectedConfigRevision)), Origin: *send.Origin}
 	conversation.RecordToolStarted(actor.OperationID, actor.ToolCallID)

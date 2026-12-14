@@ -32,11 +32,9 @@ const maxWholeOutputs = 2
 // was read at. The remembered output is used only while every part still holds.
 type wholeState struct {
 	durable int64
-	// finished: the capture closed with nothing unobserved, and check names
-	// the remembered check of its log (closedCoverage), which recognises the
-	// log by its bytes. Any change to the log is a new check.
+	// finished: the capture closed with nothing unobserved; its log is no
+	// longer written, so the output up to durable is the same at every look.
 	finished bool
-	check    uint64
 	// running: the capture is live in this process. Its log is only appended
 	// to, so the output up to durable is the same at every later look.
 	running bool
@@ -45,7 +43,7 @@ type wholeState struct {
 }
 
 func (a wholeState) same(b wholeState) bool {
-	return a.durable == b.durable && a.finished == b.finished && a.check == b.check && a.running == b.running && a.log.same(b.log)
+	return a.durable == b.durable && a.finished == b.finished && a.running == b.running && a.log.same(b.log)
 }
 
 // wholeOutput is one job's output masked whole and the state it was read at.
@@ -65,10 +63,10 @@ func masksWhole(row captureRow) bool {
 // piece (a stream that follows unretained output is masked as a fragment, as
 // in a window). It is read and masked once per state of the output, not once
 // per page, and a page is cut from the remembered lines only while the log
-// they were decoded from is known to be the same bytes (wholeState). A log
-// that changed in any way is read again, and its damage fails the read as it
-// did when every page read the log. When the log's state cannot be named
-// (unreadable, torn, or too large to hash), nothing is remembered and every
+// they were decoded from is known to be the same bytes (wholeState): a
+// finished or running capture's log is only ever appended past durable, and
+// any other log is recognised by its bytes. When that log's state cannot be
+// named (unreadable or too large to hash), nothing is remembered and every
 // page reads it.
 func (s *Store) wholeProjection(ctx context.Context, target seam.JobTarget, w pageWindow) (projection, error) {
 	state := wholeState{durable: w.durable, finished: w.finished}
@@ -77,9 +75,8 @@ func (s *Store) wholeProjection(ctx context.Context, target seam.JobTarget, w pa
 	case s.liveCapture(target) != nil: // also the moment between closing and leaving the live set
 		state.running = true
 	case w.finished:
-		state.check, known = s.verifiedBytes(target)
 	default:
-		state.log, known = s.logState(target, false)
+		state.log, known = s.logState(target)
 		known = known && state.log.hashed
 	}
 	if known {

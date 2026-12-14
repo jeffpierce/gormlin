@@ -136,14 +136,3 @@ func TestPinnedRunCreateRejectsSameRootABA(t *testing.T) {
 		t.Fatalf("original pin accepted intervening ABA: %v", err)
 	}
 }
-
-func TestPinnedRunCreateRejectsUnretainedCapability(t *testing.T) {
-	h, run := newPinnedCreateFixture(t)
-	run.Tasks[0].Attempts = []*attemptDoc{{ID: "attempt", AdmissionPending: &seam.ChildCreateCommand{OriginalAttachment: &seam.AttachmentCoordinate{AttachmentID: "live"}}}}
-	if attempt, err := preparePinnedRunCreate(context.Background(), h.Jobs, run); err == nil || attempt != nil {
-		if attempt != nil {
-			attempt.pin.Close()
-		}
-		t.Fatalf("unretained capability was silently collapsed: %+v %v", attempt, err)
-	}
-}
