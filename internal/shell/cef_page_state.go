@@ -36,8 +36,6 @@ type cefPageState struct {
 	// loads counts main-frame load starts. The load-end replay names the load it
 	// belongs to, so a replay for an older document never reactivates a newer one.
 	loads uint64
-	// replay is the run of failed replays of held state (cef_page_replay_log.go).
-	replay replayFailures
 }
 
 type cefPagePoster interface {
@@ -240,7 +238,9 @@ func (p *cefPageState) flushLocked(host cefPagePoster, handle cef.Handle, receip
 		}
 		// A not-ready refusal is held for the renderer's activation, which
 		// replays it: that refusal alone is retried (cef.RetryNotReady). Any
-		// other refusal keeps its WARN (replayFailures).
+		// other refusal is no retried try: nothing replays it unless another
+		// load or activation comes, so it goes back to the caller, which logs
+		// it as an ERROR with its cause, and its dispatch line keeps its WARN.
 		if err := host.PostShellMessage(cef.RetryNotReady(context.Background()), handle, message, seam.ModuleBrowser); err != nil {
 			if cefWindowClosing(host) {
 				p.retired = true
@@ -269,16 +269,11 @@ func (p *cefPageState) flushLocked(host cefPagePoster, handle cef.Handle, receip
 					p.pending[deferredSchema] = deferredMessage
 				}
 			}
-			// Held for a later page load or activation, which may never come:
-			// this owner logs every such refusal as a WARN with its cause
-			// (replayFailures) and its caller does not.
-			p.replay.failed(schema, handle, message, err)
-			return nil
+			return fmt.Errorf("shell: CEF PageChannel state replay %q: %w", schema, err)
 		}
 		_, operationID := deferredCEFStateIdentity("event", message)
 		receipt("shell.cef.page.replayed", "schema", schema, "handle", handle,
 			"op_id", operationID, "decision", "replayed", "cause", "renderer_activated")
 	}
-	p.replay.recovered(handle)
 	return nil
 }

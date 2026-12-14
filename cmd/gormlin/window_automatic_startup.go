@@ -13,9 +13,10 @@ import (
 const startupRetryMaximum = 10 * time.Second
 
 // startAutomaticStartup runs startup until it succeeds. A failed attempt is
-// tried again, so its stage line (NoteStarting) is INFO; the one WARN names
-// the first failure once the wait reaches its maximum, and after failures the
-// recovered receipt names it at every level.
+// tried again, so its stage line (NoteStarting) is INFO; once the wait
+// reaches its maximum the one WARN (startupStillFailing) names that attempt's
+// failure and the first, and after failures the recovered receipt names the
+// first, both at every level.
 func (w *windowStartup) startAutomaticStartup() {
 	w.workers.Add(1)
 	go func() {
