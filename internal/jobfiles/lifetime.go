@@ -3,6 +3,7 @@ package jobfiles
 import (
 	"errors"
 	"sync"
+	"time"
 )
 
 var ErrStoreClosed = errors.New("jobs store is closed")
@@ -66,12 +67,43 @@ func (s *Store) RetainAuthority() (func(), error) {
 	return func() { once.Do(func() { releaseRoot(root) }) }, nil
 }
 
-// Close detaches only this wrapper. It refuses while an operation or deferred
-// notification still uses it; unresolved authority holds remain registered.
+// beginSummaryWork admits one background refresh this store starts for its own
+// catalog. Close refuses new ones and then waits for the admitted ones, because
+// the refresh is the store's work, not a caller's operation.
+func (s *Store) beginSummaryWork() bool {
+	s.lifeMu.Lock()
+	defer s.lifeMu.Unlock()
+	if s.closed || s.closing {
+		return false
+	}
+	s.dagSummary.workers.Add(1)
+	return true
+}
+
+// Close detaches only this wrapper. It refuses while a caller's operation or
+// deferred notification still uses it; unresolved authority holds remain
+// registered. A background refresh the store started itself is waited for
+// rather than reported as busy work with an owner.
 func (s *Store) Close() error {
 	if s == nil {
 		return nil
 	}
+	s.lifeMu.Lock()
+	if s.closed {
+		s.lifeMu.Unlock()
+		return nil
+	}
+	// No refresh may start from here, so the wait below covers every one that
+	// is already running and nothing that begins after it.
+	s.closing = true
+	s.lifeMu.Unlock()
+	started := time.Now()
+	s.dagSummary.workers.Wait()
+	// elapsed_us tells whether this close actually joined a refresh: a refresh
+	// still finishing its bookkeeping after it published its rows is measured
+	// here.
+	s.log.Debug("jobs close joined the dag summary refresh", "module", "jobs",
+		"elapsed_us", time.Since(started).Microseconds())
 	// Transferred releases are retried without waiting while this wrapper and
 	// its profile still own the root. Active owner reservations remain busy.
 	_ = s.TryDrainFinalizationReleases()
@@ -82,6 +114,7 @@ func (s *Store) Close() error {
 		return nil
 	}
 	if s.uses != 0 {
+		s.closing = false
 		s.lifeMu.Unlock()
 		return ErrStoreBusy
 	}

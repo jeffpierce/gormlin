@@ -70,6 +70,7 @@ type Store struct {
 	lifeMu                sync.Mutex
 	uses                  int
 	releaseSlots          map[*FinalizationRelease]struct{}
+	closing               bool // set once a close is waiting for this store's own background work
 	closed                bool
 	cleanup               runtime.Cleanup
 }
