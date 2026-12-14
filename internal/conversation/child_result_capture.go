@@ -176,7 +176,8 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 	if err != nil {
 		childCloseoutMu.Unlock()
 		locked = false
-		s.log.Error("conversation.child.result_record_failed", "module", "conversation", "result_id", obs.ResultID, "child_origin_id", obs.ChildWorkOriginID, "cause", err.Error())
+		s.log.Error("conversation.child.result_record_failed", "module", "conversation", "result_id", obs.ResultID, "child_origin_id", obs.ChildWorkOriginID, "cause", err.Error(),
+			"effect", "the result is not saved, so it is not published; the capture returns this error and can be retried")
 		return empty, err
 	}
 	defer lease.release()
