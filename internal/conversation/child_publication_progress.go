@@ -20,21 +20,12 @@ type childPublicationProgress struct {
 }
 
 func (s *Store) saveChildPublicationProgress(ctx context.Context, st *childState, origin seam.OpaqueID, p childPublicationProgress) error {
-	// The result is in memory; the job file may not hold it yet (its capture
-	// write failed). Write it first, and if that fails too, judge the progress
-	// against the result in memory.
-	st.mu.Lock()
-	memory, inMemory := st.results[p.Publication.ResultID]
-	st.mu.Unlock()
-	if inMemory && memory.ChildWorkOriginID == origin {
-		s.keepChildResultRetained(ctx, memory)
-	}
 	if err := s.updateChildJobBodyCheckedContext(ctx, origin, func(rec *childOriginRecord) error {
-		// The record holds one row per result id (collapseResultRows).
-		found := inMemory && memory.ChildWorkOriginID == origin
+		found := false
 		for i := range rec.Results {
 			if rec.Results[i].ResultID == p.Publication.ResultID {
 				found = true
+				break
 			}
 		}
 		if !found {

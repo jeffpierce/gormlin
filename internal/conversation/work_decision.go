@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -37,9 +38,22 @@ func (w *WorkDispatch) checkedDecision(ctx context.Context) (*seam.WorkAdmission
 	if err = w.valid(); err != nil {
 		return nil, err
 	}
-	// The decision saved for this origin and command id is the answer; the
-	// retry's request is not compared with the one that was decided.
+	if err := w.matchWorkRequest(d.Command); err != nil {
+		return nil, err
+	}
 	return &d, nil
+}
+
+// NewWorkDispatch freezes requests through JSON. Sequence zero and one both
+// name the first invocation, including on older saved decisions.
+func (w *WorkDispatch) matchWorkRequest(saved seam.WorkDispatchCommand) error {
+	request := w.command
+	request.Sequence = normalizedWorkSequence(request.Sequence)
+	saved.Sequence = normalizedWorkSequence(saved.Sequence)
+	if !reflect.DeepEqual(request, saved) {
+		return journalError(seam.CodeConversationActionConflict, "command_identity_conflict", "This command belongs to a different request or action.")
+	}
+	return nil
 }
 
 func (w *WorkDispatch) replayDecision(ctx context.Context) (*seam.Accepted, error) {

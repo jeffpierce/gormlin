@@ -56,9 +56,9 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	if err != nil {
 		return out, err
 	}
-	// A result whose job file write failed is written now; when that fails
-	// too, publication goes on from memory and the write is retried later.
-	s.keepChildResultRetained(ctx, obs)
+	if err := s.keepChildResultRetained(ctx, obs); err != nil {
+		return out, err
+	}
 	// A result already published stays published: answer with that publication.
 	// A result already recorded without a wake keeps that disposition.
 	st.mu.Lock()

@@ -7,12 +7,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // A captured result lives in memory the moment it is captured, and in the
 // child's job file once a write of that file succeeds. When the write fails the
-// result stays in memory, capture and publication carry on, and the same record
+// result stays in memory, publication waits for a successful save, and the same record
 // is written again here. The result id is the dedupe key: a retry that finds the
 // id already in the file (the failed write landed after all) writes nothing, so
 // the file never holds a second record of one result.
@@ -22,6 +23,10 @@ var childResultPersistDelays = []time.Duration{250 * time.Millisecond, time.Seco
 var childResultPersisting sync.Map
 
 var errChildJobChangedDuringRecord = errors.New("the child job changed while the result was being recorded")
+
+// Only a missing assignment on the initial read leaves nothing to close.
+// A missing temporary file during replacement is a failed write.
+var errChildAssignmentMissing = errors.New("child assignment missing")
 
 // errChildJobArchived is final for a record: an archived child job takes no
 // new records, so trying again cannot help.
@@ -35,6 +40,9 @@ func (s *Store) persistChildResult(ctx context.Context, obs seam.ChildResultObse
 	childJobMu.Lock()
 	defer childJobMu.Unlock()
 	job, archived, err := s.homes.Jobs.ReadRetained(string(obs.ChildWorkOriginID))
+	if jobfiles.IsMissing(err) {
+		return false, fmt.Errorf("%w: %w", errChildAssignmentMissing, err)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -153,18 +161,20 @@ func waitOrStop(d time.Duration, stop <-chan struct{}) bool {
 
 // keepChildResultRetained is the foreground form for a caller that is about to
 // rely on the job file holding obs: one attempt now, and on failure a WARN and
-// the background retry. It never fails the caller; the result is in memory.
-func (s *Store) keepChildResultRetained(ctx context.Context, obs seam.ChildResultObservation) {
+// the background retry. Publication needs the saved result before activation.
+func (s *Store) keepChildResultRetained(ctx context.Context, obs seam.ChildResultObservation) error {
 	if _, err := s.persistChildResult(ctx, obs); err != nil {
 		if errors.Is(err, errChildJobArchived) {
 			// An archived child takes no new records; the result stays in memory.
 			s.log.Info("conversation.child.result_record_skipped", "module", "conversation", "result_id", safeLogID(obs.ResultID),
 				"child_origin_id", safeLogID(obs.ChildWorkOriginID), "effect", "the child job is archived; the result stays in memory only")
-			return
+			return err
 		}
 		s.log.Warn("conversation.child.result_record_failed", "module", "conversation", "result_id", safeLogID(obs.ResultID),
 			"child_origin_id", safeLogID(obs.ChildWorkOriginID), "cause", err.Error(),
-			"effect", "carrying on from memory; the job file write is retried in the background")
+			"effect", "publication stopped; the job file write is retried in the background")
 		s.persistChildResultLater(obs)
+		return err
 	}
+	return nil
 }

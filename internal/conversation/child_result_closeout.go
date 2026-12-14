@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -180,7 +179,7 @@ func (s *Store) markCloseoutRollover(ctx context.Context, operation, command sea
 func (s *Store) saveUnsavedCloseout(ctx context.Context, obs seam.ChildResultObservation, command seam.OpaqueID) (seam.OpaqueID, error) {
 	obs.CloseoutRolloverCommandID = command
 	if _, err := s.persistChildResult(ctx, obs); err != nil {
-		if errors.Is(err, errChildJobArchived) || jobfiles.IsMissing(err) {
+		if errors.Is(err, errChildJobArchived) || errors.Is(err, errChildAssignmentMissing) {
 			return "", nil
 		}
 		return "", err

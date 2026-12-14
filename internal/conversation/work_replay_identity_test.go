@@ -8,9 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A saved acceptance is replayed only for the exact frozen command. A saved
-// decision (refusal or hold) answers any later command with its command id:
-// the retry is not compared with the command that was decided.
+// A saved acceptance or refusal is replayed only for the original command.
 func TestWorkReplayRequiresExactFrozenCommand(t *testing.T) {
 	for _, kind := range []string{"invocation", "decision"} {
 		t.Run(kind, func(t *testing.T) {
@@ -43,15 +41,6 @@ func TestWorkReplayRequiresExactFrozenCommand(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, replay, err = other.Prepare(ctx)
-			if kind == "decision" {
-				if err != nil || replay == nil || replay.OperationID != accepted.OperationID {
-					t.Fatalf("changed command did not get the saved decision: %+v %v", replay, err)
-				}
-				if _, claim, err = other.ReserveWorkCommand(ctx); claim != nil || !errors.As(err, &ready) {
-					t.Fatalf("changed command with a saved decision did not require replay: %v", err)
-				}
-				return
-			}
 			var typed seam.TypedError
 			if replay != nil || !errors.As(err, &typed) || typed.Code != seam.CodeConversationActionConflict {
 				t.Fatalf("changed command was replayed: %+v %v", replay, err)
