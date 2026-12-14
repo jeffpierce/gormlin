@@ -79,7 +79,6 @@ export interface GoalEfficiencyAssessment {
   readonly completion_receipt_id: string;
   readonly comparable_scope_key: string;
   readonly complexity_label: string;
-  readonly evidence_fingerprint: string;
   readonly linked_completions: readonly GoalEfficiencyCompletion[];
   readonly eligibility: GoalEfficiencyState;
   readonly eligibility_reason?: string;

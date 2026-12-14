@@ -76,15 +76,6 @@ func (s *Store) EfficiencyCompletionCurrent(_ context.Context, principal seam.Op
 	if err != nil {
 		return false, err
 	}
-	matched := false
-	for _, receipt := range g.body.Receipts {
-		if receipt.ReceiptID == completion.CompletionReceiptID && receipt.Revision == completion.GoalRevision && receipt.Action == seam.GoalComplete {
-			matched = true
-		}
-	}
-	if !matched {
-		return false, fmt.Errorf("goals: exact completion receipt is unavailable")
-	}
 	var latest *seam.GoalAccountingSnapshot
 	for i := range g.body.Accounting {
 		snapshot := &g.body.Accounting[i]

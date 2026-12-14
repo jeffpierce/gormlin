@@ -134,7 +134,6 @@ type GoalEfficiencyAssessment struct {
 	CompletionReceiptID OpaqueID                   `json:"completion_receipt_id"`
 	ComparableScope     string                     `json:"comparable_scope_key"`
 	Complexity          string                     `json:"complexity_label"`
-	EvidenceFingerprint string                     `json:"evidence_fingerprint"`
 	LinkedCompletions   []GoalEfficiencyCompletion `json:"linked_completions"`
 	Eligibility         GoalEfficiencyState        `json:"eligibility"`
 	EligibilityReason   string                     `json:"eligibility_reason,omitempty"`

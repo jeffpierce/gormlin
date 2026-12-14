@@ -6,62 +6,20 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// Goal accounting appends complete replacements. The newest snapshot of
+// the selected completion already includes any corrections to earlier ones.
 func terminalSnapshots(all []seam.GoalAccountingSnapshot, a seam.GoalEfficiencyAcceptanceEvent) ([]seam.GoalAccountingSnapshot, string, string) {
-	byID := map[seam.OpaqueID]seam.GoalAccountingSnapshot{}
-	for _, s := range all {
-		if s.GoalID == a.GoalID && s.GoalRevision == a.GoalRevision && s.CompletionReceiptID == a.CompletionReceiptID {
-			byID[s.SnapshotID] = s
+	for i := len(all) - 1; i >= 0; i-- {
+		s := all[i]
+		if s.GoalID != a.GoalID || s.GoalRevision != a.GoalRevision || s.CompletionReceiptID != a.CompletionReceiptID {
+			continue
 		}
-	}
-	if len(byID) == 0 {
-		return nil, "unavailable", "No retained completion accounting snapshot matches the accepted receipt and revision."
-	}
-	children := map[seam.OpaqueID]int{}
-	for _, s := range byID {
-		if s.PreviousSnapshotID != "" {
-			if _, ok := byID[s.PreviousSnapshotID]; ok {
-				children[s.PreviousSnapshotID]++
-			}
+		if s.State != "settled" {
+			return all[i : i+1], "incomplete", "The latest completion accounting snapshot is provisional."
 		}
+		return all[i : i+1], "complete", ""
 	}
-	var terminals []seam.GoalAccountingSnapshot
-	for id, s := range byID {
-		if children[id] == 0 {
-			terminals = append(terminals, s)
-		}
-	}
-	if len(terminals) != 1 {
-		return nil, "unavailable", "Accounting snapshot lineage is branched or cyclic."
-	}
-	terminal := terminals[0]
-	seen := map[seam.OpaqueID]bool{}
-	for terminal.PreviousSnapshotID != "" {
-		if seen[terminal.SnapshotID] {
-			return nil, "unavailable", "Accounting snapshot lineage contains a cycle."
-		}
-		seen[terminal.SnapshotID] = true
-		prior, ok := byID[terminal.PreviousSnapshotID]
-		if !ok {
-			return nil, "unavailable", "Accounting snapshot lineage has a missing predecessor."
-		}
-		terminal = prior
-	}
-	var chain []seam.GoalAccountingSnapshot
-	cur := terminals[0]
-	for {
-		chain = append(chain, cur)
-		if cur.PreviousSnapshotID == "" {
-			break
-		}
-		cur = byID[cur.PreviousSnapshotID]
-	}
-	if len(chain) != len(byID) {
-		return chain, "unavailable", "Accounting snapshot lineage contains a disconnected cycle or branch."
-	}
-	if terminals[0].State != "settled" {
-		return chain, "incomplete", "The latest completion accounting snapshot is provisional."
-	}
-	return chain, "complete", ""
+	return nil, "unavailable", "This completion has no saved usage."
 }
 
 func stateForEvidence(state string) seam.GoalEfficiencyState {
