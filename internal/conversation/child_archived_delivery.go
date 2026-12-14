@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -13,15 +12,8 @@ import (
 // ArchivedChildPrincipal reads only the identity retained by the original admission.
 func ArchivedChildPrincipal(job jobfiles.Job) (seam.OpaqueID, error) {
 	var rec childOriginRecord
-	if job.Kind != childJobKind || json.Unmarshal(job.Body, &rec) != nil || rec.Admission.WorkOriginID == "" || string(rec.Admission.WorkOriginID) != job.ID || rec.Admission.Producer.PrincipalID == "" {
+	if job.Kind != childJobKind || json.Unmarshal(job.Body, &rec) != nil || rec.Admission.Producer.PrincipalID == "" {
 		return "", fmt.Errorf("child principal is unavailable")
-	}
-	adm := rec.Admission
-	if (adm.Source.ConversationID != "" && adm.Producer.ConversationID != "" && adm.Source.ConversationID != adm.Producer.ConversationID) ||
-		(adm.Source.StandingAgentID != "" && adm.Producer.StandingAgentID != "" && adm.Source.StandingAgentID != adm.Producer.StandingAgentID) ||
-		(job.Owner.ConversationID != "" && adm.Source.ConversationID != "" && job.Owner.ConversationID != string(adm.Source.ConversationID)) ||
-		(job.Owner.StandingAgentID != "" && adm.Child.StandingAgentID != "" && job.Owner.StandingAgentID != string(adm.Child.StandingAgentID)) {
-		return "", fmt.Errorf("child owner is inconsistent")
 	}
 	return rec.Admission.Producer.PrincipalID, nil
 }
@@ -31,7 +23,6 @@ func ArchivedChildPrincipal(job jobfiles.Job) (seam.OpaqueID, error) {
 func (s *Store) AuthorizeArchivedChildReview(_ context.Context, job jobfiles.Job, principal seam.OpaqueID) error {
 	var rec childOriginRecord
 	if principal == "" || job.Kind != childJobKind || json.Unmarshal(job.Body, &rec) != nil ||
-		rec.Admission.WorkOriginID == "" || string(rec.Admission.WorkOriginID) != job.ID ||
 		rec.Admission.Producer.PrincipalID == "" || rec.Admission.Producer.PrincipalID != principal {
 		return seam.TypedError{Code: seam.CodeJobMissing, Message: "The archived child could not be verified for this operator."}
 	}
@@ -44,61 +35,38 @@ func (s *Store) AuthorizeArchivedChildReview(_ context.Context, job jobfiles.Job
 // receipt is read as the delivery it records.
 func (s *Store) ArchivedJobDeliveryReview(ctx context.Context, job jobfiles.Job) (string, error) {
 	var rec childOriginRecord
-	if job.Kind != childJobKind || json.Unmarshal(job.Body, &rec) != nil || rec.Admission.WorkOriginID == "" || string(rec.Admission.WorkOriginID) != job.ID ||
-		rec.Admission.Source.ConversationID == "" || string(rec.Admission.Source.ConversationID) != job.Owner.ConversationID || rec.Admission.Source.ConversationID != rec.Admission.Producer.ConversationID || rec.Admission.Source.StandingAgentID != rec.Admission.Producer.StandingAgentID {
-		return "", fmt.Errorf("retained child assignment identity is unavailable")
+	if job.Kind != childJobKind {
+		return "", fmt.Errorf("job %s is not a child assignment", job.ID)
+	}
+	if err := json.Unmarshal(job.Body, &rec); err != nil {
+		return "", fmt.Errorf("read retained child assignment %s: %w", job.ID, err)
 	}
 	if rec.RestartSettled != nil {
 		return "", nil
 	}
+	rec.collapseResultRows()
 	results := make(map[seam.OpaqueID]seam.ChildResultObservation, len(rec.Results))
 	for _, obs := range rec.Results {
-		if obs.ResultID == "" || obs.ChildWorkOriginID != rec.Admission.WorkOriginID || obs.Producer != rec.Admission.Producer || obs.Parent.ConversationID != rec.Admission.Source.ConversationID || obs.Parent.StandingAgentID != rec.Admission.Source.StandingAgentID {
-			return "", fmt.Errorf("retained child result identity is unavailable")
+		if obs.ResultID != "" {
+			results[obs.ResultID] = obs
 		}
-		if _, exists := results[obs.ResultID]; exists {
-			return "", fmt.Errorf("retained child result identity is ambiguous")
-		}
-		results[obs.ResultID] = obs
 	}
-	progress := make(map[seam.OpaqueID]childPublicationProgress, len(rec.PublicationProgress))
-	for _, p := range rec.PublicationProgress {
-		obs, exists := results[p.Publication.ResultID]
-		if !exists || validateChildPublicationProgress(p, obs, rec.Admission.Producer) != nil {
-			return "", fmt.Errorf("retained child publication progress is unavailable")
-		}
-		if _, exists := progress[obs.ResultID]; exists {
-			return "", fmt.Errorf("retained child publication progress is ambiguous")
-		}
-		progress[obs.ResultID] = p
-	}
-	publications := make(map[seam.OpaqueID]seam.ChildResultPublication, len(rec.Publications)+len(progress))
+	publications := make(map[seam.OpaqueID]seam.ChildResultPublication, len(rec.Publications)+len(rec.PublicationProgress))
 	for _, pub := range rec.Publications {
-		if pub.ResultID == "" {
-			return "", fmt.Errorf("retained child publication identity is unavailable")
+		if pub.ResultID != "" {
+			publications[pub.ResultID] = pub
 		}
-		if _, exists := publications[pub.ResultID]; exists {
-			return "", fmt.Errorf("retained child publication identity is ambiguous")
-		}
-		publications[pub.ResultID] = pub
-	}
-	for id, p := range progress {
-		if pub, exists := publications[id]; exists && !reflect.DeepEqual(pub, p.Publication) {
-			return "", fmt.Errorf("retained child publication evidence conflicts")
-		}
-		publications[id] = p.Publication
 	}
 	pending := false
-	for id := range publications {
-		if err := ctx.Err(); err != nil {
-			return "Child result delivery could not be verified. Inspect the parent conversation before sending it again.", nil
+	for _, p := range rec.PublicationProgress {
+		if p.Publication.ResultID == "" {
+			continue
 		}
-		if _, exists := results[id]; !exists {
-			return "", fmt.Errorf("retained child publication has no exact result")
-		}
-		if p, exists := progress[id]; exists && p.Phase == "prepared" {
-			pending = true
-		}
+		publications[p.Publication.ResultID] = p.Publication
+		pending = pending || p.Phase == "prepared"
+	}
+	if err := ctx.Err(); err != nil {
+		return "Child result delivery could not be checked. Inspect the parent conversation before sending it again.", nil
 	}
 	quiet := make(map[seam.OpaqueID]bool, len(rec.Quiet))
 	for _, q := range rec.Quiet {
@@ -109,7 +77,7 @@ func (s *Store) ArchivedJobDeliveryReview(ctx context.Context, job jobfiles.Job)
 			continue
 		}
 		if _, hasPublication := publications[id]; !hasPublication {
-			return "Child result delivery could not be verified. Inspect the parent conversation before sending it again.", nil
+			return "Child result delivery could not be checked. Inspect the parent conversation before sending it again.", nil
 		}
 	}
 	if pending {

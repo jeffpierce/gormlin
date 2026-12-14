@@ -27,8 +27,8 @@ func (s *Store) updateChildJobBodyChecked(origin seam.OpaqueID, mutate func(*chi
 }
 
 // Publication passes a notification scope so sinks run after its outer locks.
-// The exact active preimage is compared once; a job that changed under the
-// caller is returned as such, never blindly overwritten.
+// A job that changed between the read and the write is returned as such, never
+// blindly overwritten.
 func (s *Store) updateChildJobBodyCheckedContext(ctx context.Context, origin seam.OpaqueID, mutate func(*childOriginRecord) error) error {
 	return s.updateChildJobBodyPrepared(ctx, origin, mutate, nil)
 }
@@ -114,9 +114,9 @@ func (s *Store) recordChildPublicationDurable(ctx context.Context, origin seam.O
 // adoptChildRecords moves the results and publications stored in a job body
 // into the in-process books; the origin book keeps only the assignment. A
 // result written twice is read as one row (collapseResultRows); otherwise the
-// record is read as it is: a publication progress record that does not match
-// its captured result is not used (counted as unread), and the child and its
-// results load either way. Results of a job loaded at start (earlier), or of a
+// record is read as it is: a publication progress record with no captured
+// result is not used (counted as unread), and the child and its results load
+// either way. Results of a job loaded at start (earlier), or of a
 // child settled at an earlier start, belong to an earlier process: they stay
 // available on the child and this process never delivers them to a parent.
 func (st *childState) adoptChildRecords(rec *childOriginRecord, earlier bool) (results, publications, unread int) {
@@ -137,8 +137,7 @@ func (st *childState) adoptChildRecords(rec *childOriginRecord, earlier bool) (r
 		results++
 	}
 	for _, progress := range rec.PublicationProgress {
-		obs, exists := incoming[progress.Publication.ResultID]
-		if !exists || obs.ChildWorkOriginID != rec.Admission.WorkOriginID || validateChildPublicationProgress(progress, obs, rec.Admission.Producer) != nil {
+		if _, exists := incoming[progress.Publication.ResultID]; !exists {
 			unread++
 			continue
 		}
