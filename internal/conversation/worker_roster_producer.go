@@ -13,13 +13,6 @@ func (s *Store) SetWorkerRosterProducerOpener(open func(context.Context, context
 	s.workerRosterProducer = open
 }
 
-func validWorkerRosterAdmission(admission seam.ChildAdmission) bool {
-	identity := admission.Producer
-	return validProducerIdentity(identity) && boundedIdentity(string(identity.PrincipalID), 512) && admission.ProducerRevision > 0 &&
-		boundedIdentity(string(admission.WorkOriginID), 512) && boundedIdentity(string(admission.Child.ConversationID), 512) && boundedIdentity(string(admission.Child.StandingAgentID), 512) && !admission.CreatedAt.IsZero() &&
-		admission.Source.ConversationID == identity.ConversationID && admission.Source.StandingAgentID == identity.StandingAgentID
-}
-
 func (s *Store) openWorkerRosterProducer(ctx context.Context, wanted seam.WorkProducerIdentity) (*WorkProducer, error) {
 	var producer *WorkProducer
 	var err error

@@ -23,9 +23,6 @@ func readWorkOperatorStopForIdentity(ctx context.Context, identity seam.WorkProd
 		return nil, nil
 	}
 	receipt := entry.receipt
-	if receipt.Producer != identity {
-		return nil, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
-	}
 	latest, err := readLatestWorkInvocation(ctx, origin)
 	if err != nil {
 		return nil, err
@@ -60,13 +57,9 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, adm
 	if err := p.validFor(s); err != nil {
 		return zero, invocation, err
 	}
-	registered, err := loadOriginForIdentity(ctx, p.identity, origin)
+	_, err := loadOriginForIdentity(ctx, p.identity, origin)
 	if err != nil {
 		return zero, invocation, err
-	}
-	revision, known := workOriginRevision(origin)
-	if !known || revision != admission.ProducerRevision || registered.kind != "child" || registered.operationID != admission.OperationID {
-		return zero, invocation, admissionProtocol("child_stop_admission_identity", "The live work origin does not match the child assignment.")
 	}
 	if saved, readErr := readWorkOperatorStop(ctx, p, origin); readErr != nil {
 		return zero, invocation, readErr

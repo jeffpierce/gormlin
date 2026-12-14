@@ -43,9 +43,6 @@ func (s *Store) StopChildForOperator(ctx context.Context, principal, originID se
 	if identity.PrincipalID != principal {
 		return out, conversationMissing("worker_roster_origin_missing")
 	}
-	if !validWorkerRosterAdmission(admission) || admission.WorkOriginID != originID {
-		return out, admissionProtocol("worker_roster_producer_identity", "This worker's saved producer identity is incomplete or inconsistent.")
-	}
 	// Earlier terminal children have no operation in this process.
 	if !live && assignment.boot && childJobStateFinished(assignment.state) {
 		childLog(s).Info("conversation.child.stop_already_finished", "module", "conversation", "child_work_origin_id", originID, "job_state", assignment.state,
