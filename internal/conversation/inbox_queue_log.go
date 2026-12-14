@@ -38,8 +38,9 @@ import (
 // the next append starts on a new line so its own line stays whole. While any
 // item is open the file is only appended to; it is emptied when a read finds
 // every item settled and when the last open item settles. A read that fails
-// is logged with the path and cause where it happens, and the next call reads
-// the file again, so boot can try again (RestoreDurableInbox).
+// is tried again by the next call, and boot's restore is retried until one
+// works (RestoreDurableInbox), so a failed read is a retried failure, logged
+// where it happens with the path and cause (inbox_queue_read_log.go).
 const inboxQueueFile = "context/inbox_queue.jsonl"
 
 type inboxQueueLog struct {
@@ -55,6 +56,10 @@ type inboxQueueLog struct {
 	// torn says the file may end inside a line; the next append writes a
 	// newline first.
 	torn bool
+	// failedReads counts the reads that failed since the last one that
+	// worked, with the first and last cause (inbox_queue_read_log.go).
+	failedReads                   int
+	firstReadCause, lastReadCause string
 }
 
 // inboxQueueRead is what the read of the file found (the failed one, until a
@@ -215,9 +220,9 @@ func (q *inboxQueueLog) appendLocked(lines ...inboxQueueLine) error {
 // loadLocked reads the file once: the latest queued line of every item with
 // no settle line after it, in the order its first line was appended. during names
 // the call that read it. A read that fails is logged here, with the path and
-// cause, and tried again by the next call; until one succeeds the open set is
-// unknown, so requeue and settle lines are written anyway and the file is
-// never emptied.
+// cause, as a retried failure, and tried again by the next call; until one
+// succeeds the open set is unknown, so requeue and settle lines are written
+// anyway and the file is never emptied.
 func (q *inboxQueueLog) loadLocked(during string) {
 	if q.loaded {
 		return
@@ -229,11 +234,11 @@ func (q *inboxQueueLog) loadLocked(during string) {
 	q.read.bytes = int64(len(data))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		q.read.err, q.torn = err, true // not loaded: the next call reads it again
-		slog.Default().Error("conversation.inbox.queue_read_failed", "module", "conversation", "path", q.path, "during", during,
-			"cause", err.Error(), "effect", "messages queued before this start are not put back yet; the next inbox queue call reads the file again")
+		q.readFailedLocked(during, err)
 		return
 	}
 	q.loaded = true
+	q.readWorkedLocked(during)
 	q.torn = len(data) > 0 && data[len(data)-1] != '\n'
 	latest := make(map[seam.OpaqueID]inboxQueueLine)
 	var order []seam.OpaqueID
