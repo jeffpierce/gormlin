@@ -17,7 +17,7 @@ import (
 // (diag.WithRetry): what fails under it is INFO, not ERROR. The first failure
 // is an INFO receipt and repeats are DEBUG, and so are a repeat's own provider
 // command failure logs (ProviderCommand.QuietRepeat). Each line names its
-// attempt's failure (failure: its error and the first unit that failed under
+// attempt's failure (failure: its error and the last unit that failed under
 // it, such as a connection refused at the route's origin). Reaching the bound
 // is the one WARN and names the streak's first failure (first_failure); so
 // does the recovered receipt after failures, written at every level. A failure

@@ -16,7 +16,7 @@ import (
 
 // logProviderFailure writes one failed command. Inside a try its owner makes
 // again (route recovery, an automatic activation: diag.Retrying) it is INFO
-// with will_retry and names the first unit that failed under the try; the
+// with will_retry and names the last unit that failed under the try; the
 // owner writes the WARN when it gives up. A route whose settings are invalid
 // is not retried, so that failure stays a WARN.
 func (a *Authority) logProviderFailure(ctx context.Context, phase string, command ProviderCommand, attempt seam.OpaqueID, err error) {
