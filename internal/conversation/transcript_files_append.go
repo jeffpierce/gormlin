@@ -47,9 +47,8 @@ func (f *TranscriptFiles) appendLineHeld(conversationID string, line transcriptF
 		return TranscriptFileRef{}, err
 	}
 	line.Version, line.TranscriptID, line.ConversationID = transcriptFileVersion, transcriptID, conversationID
-	if err := validateTranscriptLine(line, conversationID, transcriptID); err != nil {
-		return TranscriptFileRef{}, err
-	}
+	// A crash can leave the file ending in half a line; a line appended to it
+	// would be glued onto that half and be unreadable too, so the half is cut.
 	if err := repairTornTranscriptTail(path); err != nil {
 		return TranscriptFileRef{}, err
 	}

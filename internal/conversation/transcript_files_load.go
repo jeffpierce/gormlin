@@ -36,8 +36,10 @@ func decodeTranscriptLine(raw []byte, lineNumber int, conversationID, transcript
 	return line, nil
 }
 
-// validateTranscriptLine refuses only a line the readers cannot use: a
-// message line without its message, or a line with no entry id.
+// validateTranscriptLine is the readers' skip of a line they cannot use, as
+// for one that is not JSON: every reader keys lines by entry id (state.byID),
+// and the committed fold reads a message line's message with no nil check
+// (committedFold.step). Appends do not run it on the lines they write.
 func validateTranscriptLine(line transcriptFileLine, _, _ string) error {
 	if line.EntryID == "" {
 		return errors.New("line has no entry id")

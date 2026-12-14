@@ -2,13 +2,17 @@ package conversation
 
 import (
 	"encoding/json"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Loaded inbox identities are immutable after the parsed state is published.
-// They reserve retained input from earlier hosts without requiring Send now to
-// take the transcript writer's lock. Current submissions are in flightMemory.
+// They are the ids of items earlier hosts delivered, so an item sent again
+// under the same id after a restart is the item, not a second message: a
+// host image note's id is derived from its image and cause and the page
+// reports the same failure again on every open (QueueImagePresentationNotice).
+// Current submissions are in flightMemory.
 func indexLoadedInboxIdentities(state *transcriptFileState) {
 	for _, line := range state.ordered {
 		switch {
@@ -23,15 +27,18 @@ func indexLoadedInboxIdentities(state *transcriptFileState) {
 					}
 				}
 			}
-		case line.Kind == "admission":
+		case line.Kind == "admission" && len(line.Accepted) > 0:
 			var entry struct {
 				InboxItems []struct {
 					ItemID seam.OpaqueID `json:"item_id"`
 				} `json:"inbox_items"`
 			}
 			if err := json.Unmarshal(line.Accepted, &entry); err != nil {
-				state.loadedInboxIdentityError = err
-				return
+				// Skipped like an unreadable line; the conversation's sends go on.
+				slog.Default().Warn("conversation admission line's inbox items could not be read; they are skipped", "module", string(seam.ModuleConversation),
+					"conversation_id", line.ConversationID, "entry_id", line.EntryID, "operation_id", line.OperationID, "cause", err.Error(),
+					"effect", "an item of this turn sent again under its id is taken as a new message")
+				continue
 			}
 			for _, item := range entry.InboxItems {
 				state.noteLoadedInboxIdentity(item.ItemID)
@@ -51,9 +58,6 @@ func (state *transcriptFileState) noteLoadedInboxIdentity(id seam.OpaqueID) {
 }
 
 func (state *transcriptFileState) checkLoadedInboxIdentity(id seam.OpaqueID) error {
-	if state.loadedInboxIdentityError != nil {
-		return state.loadedInboxIdentityError
-	}
 	if _, seen := state.loadedInboxIdentities[id]; seen {
 		return inboxIdentityConflict()
 	}

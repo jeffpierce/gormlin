@@ -90,13 +90,12 @@ type transcriptFileLine struct {
 // list facts (transcript_catalog_facts.go) and the summary fold
 // (transcript_summary_fold.go).
 type transcriptFileState struct {
-	byID                     map[string]transcriptFileLine
-	ordered                  []transcriptFileLine
-	committed                *committedFold
-	catalog                  *catalogFactsMemo
-	summary                  *summaryFold
-	loadedInboxIdentities    map[seam.OpaqueID]struct{}
-	loadedInboxIdentityError error
+	byID                  map[string]transcriptFileLine
+	ordered               []transcriptFileLine
+	committed             *committedFold
+	catalog               *catalogFactsMemo
+	summary               *summaryFold
+	loadedInboxIdentities map[seam.OpaqueID]struct{}
 	// tailUncertain: the file may hold bytes this state does not, a torn final
 	// line its parse skipped or a write that failed after it. A reader that must
 	// prove absence (strictInboxClaimHistory) reads the file strictly instead.
@@ -241,7 +240,7 @@ func (f *TranscriptFiles) stateParsed(conversationID string) (*transcriptFileSta
 	cacheOutcome := parseKept
 	if reread {
 		cacheOutcome = parseKeptAgain
-		state.loadedInboxIdentities, state.loadedInboxIdentityError = memo.inboxIDs, memo.inboxErr
+		state.loadedInboxIdentities = memo.inboxIDs
 	} else {
 		indexLoadedInboxIdentities(state)
 	}
