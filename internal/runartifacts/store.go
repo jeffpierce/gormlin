@@ -120,10 +120,6 @@ func (s *Store) SetTranscriptTargetResolver(reader TranscriptTargetResolver) {
 	}
 }
 
-// SetCallerWriter is kept for composition's call; a publication is no longer
-// requalified after its caller was qualified once.
-func (s *Store) SetCallerWriter(any) {}
-
 // SetReviewDiffReader connects exact diff actions to the existing review authority.
 func (s *Store) SetReviewDiffReader(review ReviewDiffReader) {
 	if s != nil && s.review == nil {

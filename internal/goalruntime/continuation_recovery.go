@@ -76,7 +76,7 @@ func (r *Runtime) recoverContinuation(ctx, lifetime context.Context, store comma
 		return r.recordRecoveryFailure(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "selection_failed", CauseCode: "current_route_selection_failed",
 			Cause: boundedRecoveryCause(err.Error()), Target: view.Target.Current})
 	}
-	if configRevision == 0 || !route.ProvenanceValid() {
+	if configRevision == 0 {
 		return r.recordRecoveryFailure(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "selection_failed", CauseCode: "current_route_selection_incomplete",
 			Cause: "The current conversation route and model selection was incomplete.", Target: view.Target.Current, Route: recoveryRoute(route)})
 	}

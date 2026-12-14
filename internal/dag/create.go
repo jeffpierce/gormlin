@@ -30,9 +30,9 @@ func decodeDAGSelection(raw string) (dagSelection, error) {
 }
 func validDAGRouteChoice(choice *seam.RouteModelCoordinate) bool {
 	if choice != nil && choice.IsPool() {
-		return boundedDAGText(choice.PoolID, 128) && choice.ProvenanceValid()
+		return boundedDAGText(choice.PoolID, 128)
 	}
-	if choice == nil || !choice.RouteModelIntent.Complete() || !choice.ProvenanceValid() || !utf8.ValidString(choice.VendorModelID) || len(choice.VendorModelID) > 512 {
+	if choice == nil || !choice.RouteModelIntent.Complete() || !utf8.ValidString(choice.VendorModelID) || len(choice.VendorModelID) > 512 {
 		return false
 	}
 	for _, value := range []string{string(choice.AccountID), string(choice.RouteInstanceID), string(choice.RouteTypeID), string(choice.CredentialReference), string(choice.BillingLaneID)} {
