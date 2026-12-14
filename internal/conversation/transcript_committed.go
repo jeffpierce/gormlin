@@ -162,8 +162,9 @@ func (f *TranscriptFiles) legacyCommittedMessagesAfter(ctx context.Context, conv
 	if interrupted {
 		if turns := interruptedTurns(conversationID, state, fold); len(turns) > 0 {
 			lines = withInterruptedTurns(p.lines, fold.pairLines, turns)
-			slog.Default().Debug("conversation interrupted turns kept in the history", "module", string(seam.ModuleConversation),
-				"conversation_id", conversationID, "interrupted_turns", len(turns), "site", site)
+			slog.Default().Info("conversation interrupted turns kept in the history", "module", string(seam.ModuleConversation),
+				"conversation_id", conversationID, "interrupted_turns", len(turns), "floor_generation", floor, "site", site,
+				"effect", "each turn Gormlin stopped in before it replied reaches the model with its message and a marker")
 		}
 	}
 	if len(lines) > 0 {

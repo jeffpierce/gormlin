@@ -29,25 +29,49 @@ func (s *Store) requeueQueueLog(line inboxQueueLine) error {
 }
 
 // writeInboxQueueLine appends the queued line of a message the person or a
-// steer just sent and reports whether it saved. The message is queued from
-// this process's memory either way, so a failed write is logged and never
-// returned: the sender's message is not refused for it.
-func (s *Store) writeInboxQueueLine(item seam.InboxItem, replay *inboxReplay, route string) bool {
+// steer just sent. A message whose line did not save is not queued: the
+// caller refuses it before anything else happens (Send now cancels nothing),
+// so the sender keeps the message (the page puts it back in the composer, to
+// send again) instead of losing it at the next restart.
+func (s *Store) writeInboxQueueLine(item seam.InboxItem, replay *inboxReplay, route string) error {
 	err := s.appendQueueLog(item, replay)
 	if err == nil {
-		return true
+		return nil
 	}
 	s.log.Warn("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
-		"route", route, "cause", err.Error(), "effect", "the message is queued from memory; a restart before it is delivered loses it")
-	return false
+		"route", route, "cause", err.Error(), "effect", "the message is not queued; the sender keeps it to send again")
+	return seam.TypedError{Code: seam.CodeDispatchJournalFailed, Phase: seam.PhaseCommit, Retryability: seam.RetrySafeNow,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
+		Message:         "This message could not be saved, so it was not queued. Send it again.",
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: "inbox_queue_write_failed", Message: err.Error()}}
 }
 
-// writeInboxOutcome records in the inbox queue log what a finished delivery
-// did to a saved item, before memory changes: delivered, cancelled and removed
-// settle it; failed keeps it, failed, so a restart shows it for review instead
-// of losing its content. pending and preparing write nothing. The caller
-// returns a failed write to whoever finished the item and leaves the item as
-// it was, so the delivery's recovery tries again (inbox_recovery.go).
+// queueInboxOutcome records in the inbox queue log what a finished delivery
+// did to a saved item (writeInboxOutcome). It runs after memory changed: a
+// failed write is logged with the path and cause, and the item can be offered
+// again after a restart, the accepted double delivery (docs/manual/chat.md).
+func (s *Store) queueInboxOutcome(f *flightMemory, item seam.InboxItem, state seam.InboxState, cause string) {
+	f.mu.Lock()
+	r := f.inbox[item.ItemID]
+	durable, replay := r != nil && r.durable, (*inboxReplay)(nil)
+	if r != nil {
+		replay = r.replay
+	}
+	f.mu.Unlock()
+	if !durable {
+		return
+	}
+	if err := s.writeInboxOutcome(item, replay, state, cause); err != nil {
+		s.log.Warn("conversation.inbox.queue_settle_failed", "module", "conversation", "conversation_id", item.ConversationID,
+			"item_id", item.ItemID, "state", state, "settle_cause", cause, "cause", err.Error(),
+			"effect", "the message can be offered again after a restart")
+	}
+}
+
+// writeInboxOutcome writes what a finished delivery did to a saved item:
+// delivered, cancelled and removed settle it; failed keeps it, failed, so a
+// restart shows it for review instead of losing its content. pending and
+// preparing write nothing.
 func (s *Store) writeInboxOutcome(item seam.InboxItem, replay *inboxReplay, state seam.InboxState, cause string) error {
 	q, err := s.inboxQueue()
 	if err != nil {

@@ -36,6 +36,9 @@ type inboxSubmissionAttempt struct {
 	control         *inboxControlAttempt
 	interrupt       *seam.InboxSubmit
 	writing         bool
+	// queued: an exact Send now wrote this item's queued line before it
+	// cancelled the running turn (signalReservedInterrupt).
+	queued bool
 }
 
 // flightMemory is the mutex-guarded in-process state of the inbox, live

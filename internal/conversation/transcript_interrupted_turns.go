@@ -15,6 +15,10 @@ import (
 const interruptedTurnMarker = "[Gormlin stopped while this turn was running, before I replied. The message above was " +
 	"received; nothing I did in this turn was saved. The next message says what to do now.]"
 
+// interruptedReplyMarker follows the part of a reply the transcript holds for
+// a turn Gormlin stopped in.
+const interruptedReplyMarker = "[Gormlin stopped during this turn; the reply above is what was saved of it.]"
+
 // interruptedTurn is one turn the read window holds no committed messages
 // for although it was taken: its admission line and the message pair the
 // model reads in its place.
@@ -49,7 +53,7 @@ func interruptedTurns(conversationID string, state *transcriptFileState, fold *c
 			continue
 		}
 		taken[line.OperationID] = true
-		pair, ok := interruptedPair(conversationID, line)
+		pair, ok := interruptedPair(conversationID, line, fold.bodies.assistants[line.OperationID])
 		if !ok {
 			continue
 		}
@@ -66,9 +70,12 @@ func interruptedOutcome(result transcriptFileLine) bool {
 	return json.Unmarshal(result.Result, &r) == nil && r.Outcome == seam.OutcomeInterrupted
 }
 
-// interruptedPair is the user message the admission accepted and the marker
-// that answers it, at the admission's generation.
-func interruptedPair(conversationID string, admission transcriptFileLine) ([2]transcriptFileLine, bool) {
+// interruptedPair is the user message the admission accepted and what answers
+// it, at the admission's generation: the newest reply body the transcript
+// holds for the turn followed by a marker (the process stopped between writing
+// it and the result line), else the marker alone. Message lines are written
+// when a turn commits, so a turn cut off while it ran has no reply body.
+func interruptedPair(conversationID string, admission transcriptFileLine, replies []transcriptFileLine) ([2]transcriptFileLine, bool) {
 	var accepted seam.Accepted
 	if err := json.Unmarshal(admission.Accepted, &accepted); err != nil {
 		slog.Default().Warn("conversation interrupted turn left out of the history", "module", string(seam.ModuleConversation),
@@ -84,6 +91,12 @@ func interruptedPair(conversationID string, admission transcriptFileLine) ([2]tr
 		return [2]transcriptFileLine{}, false
 	}
 	marker := seam.TextContent(interruptedTurnMarker)
+	if len(replies) > 0 {
+		if saved, decodeErr := decodeContent(sharedMessage(replies[len(replies)-1].Message)); decodeErr == nil && len(saved.Blocks) > 0 {
+			saved.Blocks = append(saved.Blocks, seam.TextContent(interruptedReplyMarker).Blocks...)
+			marker = saved
+		}
+	}
 	reply, err := encodeContent(&marker)
 	if err != nil {
 		return [2]transcriptFileLine{}, false

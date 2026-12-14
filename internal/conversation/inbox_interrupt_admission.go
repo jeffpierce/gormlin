@@ -60,10 +60,13 @@ func (s *Store) reserveInterruptSubmission(ctx context.Context, cmd *seam.InboxS
 // signalReservedInterrupt runs outside the inbox lock. The item is visible to
 // the goal's terminal read while the exact turn is being cancelled.
 //
-// It releases the item before its queue line is written only when the exact
-// turn it interrupts is running now (the dispatch journal says so). Otherwise
-// it returns false and SubmitInbox stores the item first, checking retained
-// identities there (checkRetainedInboxIdentity).
+// It cancels the exact turn the item interrupts before SubmitInbox stores the
+// item only when that turn is running now (the dispatch journal says so), and
+// only after the item's queued line is in the inbox queue log: a line that did
+// not save refuses the message and cancels nothing. SubmitInbox writes the
+// fuller line after it, which replaces this one. Otherwise it returns false and
+// SubmitInbox stores the item first, checking retained identities there
+// (checkRetainedInboxIdentity).
 func (s *Store) signalReservedInterrupt(ctx context.Context, cmd *seam.InboxSubmit, pending *inboxSubmissionAttempt) (bool, error) {
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
@@ -99,6 +102,10 @@ func (s *Store) signalReservedInterrupt(ctx context.Context, cmd *seam.InboxSubm
 	if err := s.checkExactInboxTarget(ctx, cmd); err != nil {
 		return false, err
 	}
+	if err := s.writeInboxQueueLine(pending.item, submissionReplay(pending), "send_now_exact"); err != nil {
+		return false, err
+	}
+	pending.queued = true
 	onQueued := cmd.OnQueued
 	cmd.OnQueued = nil
 	onQueued()
@@ -116,6 +123,13 @@ func (s *Store) releaseInterruptSubmission(pending *inboxSubmissionAttempt, reme
 	id := pending.item.ItemID
 	delete(f.inboxSubmissions, id)
 	delete(f.appending, id)
+	if pending.queued && f.inbox[id] == nil {
+		// Its line was written before the turn was cancelled, but the message
+		// was not queued after all: a restart must not bring it back.
+		f.mu.Unlock()
+		s.settleInboxQueued([]seam.InboxItem{pending.item}, "not_queued")
+		f.mu.Lock()
+	}
 	if !remember || f.inbox[id] != nil {
 		delete(f.interruptRetries, id)
 		return
