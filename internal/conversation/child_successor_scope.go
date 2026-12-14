@@ -25,7 +25,7 @@ type childSuccessorScope struct {
 }
 
 func childScopeUnavailable(cause error) error {
-	return fmt.Errorf("child successor authority cannot be verified; refresh and retry: %w", cause)
+	return fmt.Errorf("opening the child assignment for its successor: %w", cause)
 }
 
 // stageChildSuccessorScope lets the conversation that the child's saved owner
@@ -34,7 +34,7 @@ func childScopeUnavailable(cause error) error {
 // conversation. Only that destination, or the owner itself, is the child's
 // chat. No ancestor is walked from the caller.
 func (s *Store) stageChildSuccessorScope(ctx context.Context, caller, owner seam.WorkProducerIdentity) (*childSuccessorScope, error) {
-	if caller.PrincipalID == "" || caller.PrincipalID != owner.PrincipalID || caller.StandingAgentID == "" || caller.StandingAgentID != owner.StandingAgentID {
+	if !childMessageOwnerMatches(caller, owner) {
 		return nil, producerUnavailable("child_parent_scope")
 	}
 	ids := map[string]bool{string(owner.ConversationID): true}

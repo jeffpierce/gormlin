@@ -64,7 +64,7 @@ func (s *Store) ReadScopedChildStatus(ctx context.Context, operation, standing, 
 		return out, fmt.Errorf("decode child assignment: %w", err)
 	}
 	owner := record.Admission.Producer
-	if owner.Kind != MessageWorkProducerKind || caller.PrincipalID != owner.PrincipalID || caller.StandingAgentID != owner.StandingAgentID {
+	if !childMessageOwnerMatches(caller, owner) {
 		decision = "foreign_parent"
 		return out, childStatusOutsideScope()
 	}

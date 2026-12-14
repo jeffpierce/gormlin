@@ -38,10 +38,13 @@ func liveMessageCaller(ctx context.Context, operation seam.OpaqueID) (seam.WorkP
 // owner conversation acting as the same principal and standing agent. A chat
 // of the same agent is not this child's owner.
 func childOwnerCallerMatches(caller, owner seam.WorkProducerIdentity) bool {
+	return caller.ConversationID == owner.ConversationID && childMessageOwnerMatches(caller, owner)
+}
+
+func childMessageOwnerMatches(caller, owner seam.WorkProducerIdentity) bool {
 	return owner.Kind == MessageWorkProducerKind && caller.Kind == MessageWorkProducerKind &&
 		caller.PrincipalID != "" && caller.PrincipalID == owner.PrincipalID &&
-		caller.StandingAgentID != "" && caller.StandingAgentID == owner.StandingAgentID &&
-		caller.ConversationID == owner.ConversationID
+		caller.StandingAgentID != "" && caller.StandingAgentID == owner.StandingAgentID
 }
 
 func (s *Store) openLiveChildMessageProducer(ctx, lifetime context.Context, callerOperation seam.OpaqueID, admission seam.ChildAdmission) (*WorkProducer, seam.WorkProducerIdentity, error) {

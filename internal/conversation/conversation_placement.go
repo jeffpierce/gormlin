@@ -42,6 +42,9 @@ func (s *Store) PlaceConversation(ctx context.Context, id seam.OpaqueID) (Conver
 	if err != nil {
 		return "", err
 	}
+	// Unarchive installs the active file before removing the archive. Seeing
+	// opposite sides of that move would permanently dismiss a pending result.
+	defer files.lockConv(string(id), "placement")()
 	if found, err := transcriptPresent(active); err != nil {
 		return "", fmt.Errorf("conversation: read the active transcript of %s: %w", id, err)
 	} else if found {

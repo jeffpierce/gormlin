@@ -44,9 +44,11 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) 
 	rec, err = s.recoverAdmissionsCounted(ctx, runID)
 	stop()
 	rec.count(unit)
-	if err != nil && !taskAdmissionBusy(err) {
-		return err
+	if ctx.Err() != nil {
+		return errors.Join(err, ctx.Err())
 	}
+	// observeRun skips pending admissions. Even if one assignment could not be
+	// restored, save known terminal siblings and return the recovery error.
 	recoveryErr := err
 	stop = unit.Stage("observe")
 	run, seen, observeErr := s.observeRun(ctx, runID)
