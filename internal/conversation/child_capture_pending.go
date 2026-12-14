@@ -14,9 +14,8 @@ import (
 )
 
 const (
-	maxPendingChildCaptures  = 64
-	maxPendingCaptureAliases = 1024
-	maxPendingCaptureBytes   = 2*filestore.MaxFileBytes + (17 << 20)
+	maxPendingChildCaptures = 64
+	maxPendingCaptureBytes  = 2*filestore.MaxFileBytes + (17 << 20)
 )
 
 // A pending entry exists only while a capture's job write is running. When the
@@ -34,7 +33,6 @@ type pendingChildCapture struct {
 	stateKnown  bool
 	hold        *pendingCaptureHold
 	bytes       int
-	aliases     map[seam.OpaqueID]int64
 	busy        bool
 	wake        chan struct{}
 }
@@ -42,11 +40,9 @@ type pendingChildCapture struct {
 var childCapturePending = struct {
 	sync.Mutex
 	origins  map[string]*pendingChildCapture
-	commands map[string]*pendingChildCapture
 	controls map[string]int
 	bytes    int
-	aliases  int
-}{origins: map[string]*pendingChildCapture{}, commands: map[string]*pendingChildCapture{}, controls: map[string]int{}}
+}{origins: map[string]*pendingChildCapture{}, controls: map[string]int{}}
 
 type childCapturePendingLease struct {
 	entry *pendingChildCapture
@@ -115,26 +111,25 @@ func reservePendingChildCapture(root string, producer seam.WorkProducerIdentity,
 	retainedBytes := len(payload) + pendingCaptureJobBytes(expected) + pendingCaptureJobBytes(next)
 	childCapturePending.Lock()
 	defer childCapturePending.Unlock()
-	commandKey, originKey := pendingCaptureMapKey(root, command.CommandID), pendingCaptureMapKey(root, command.ChildWorkOriginID)
+	originKey := pendingCaptureMapKey(root, command.ChildWorkOriginID)
 	if childCapturePending.controls[originKey] != 0 {
 		return nil, pendingChildControlConflict()
 	}
 	if childCapturePending.origins[originKey] != nil || len(childCapturePending.origins) >= maxPendingChildCaptures ||
-		childCapturePending.aliases >= maxPendingCaptureAliases || retainedBytes > maxPendingCaptureBytes-childCapturePending.bytes {
+		retainedBytes > maxPendingCaptureBytes-childCapturePending.bytes {
 		return nil, pendingCaptureConflict()
 	}
 	entry := &pendingChildCapture{root: root, command: command, producer: producer, resultID: observation.ResultID, originalOp: observation.OriginalOperationID, observation: payload,
 		expected: clonePendingCaptureJob(expected), attempted: clonePendingCaptureJob(next), stateKnown: stateKnown, bytes: retainedBytes,
-		aliases: map[seam.OpaqueID]int64{command.CommandID: command.ProducerRevision}, busy: true, wake: make(chan struct{})}
+		busy: true, wake: make(chan struct{})}
 	if len(holds) == 1 {
 		entry.hold = holds[0]
 		if entry.hold != nil {
 			entry.hold.retained.Store(true)
 		}
 	}
-	childCapturePending.origins[originKey], childCapturePending.commands[commandKey] = entry, entry
+	childCapturePending.origins[originKey] = entry
 	childCapturePending.bytes += retainedBytes
-	childCapturePending.aliases++
 	return &childCapturePendingLease{entry: entry, claim: entry.wake}, nil
 }
 
@@ -167,10 +162,6 @@ func (lease *childCapturePendingLease) finish(remove bool) (cleanup func()) {
 		}
 		if remove {
 			delete(childCapturePending.origins, pendingCaptureMapKey(entry.root, entry.command.ChildWorkOriginID))
-			for id := range entry.aliases {
-				delete(childCapturePending.commands, pendingCaptureMapKey(entry.root, id))
-				childCapturePending.aliases--
-			}
 			childCapturePending.bytes -= entry.bytes
 			if entry.hold != nil {
 				entry.hold.retained.Store(false)
