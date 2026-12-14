@@ -90,7 +90,7 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 	// The child creation owner and retained job carry any possible effect.
 	defer claim.finish(true)
 	origin := childAdmissionOrigin(cmd.CommandID)
-	prior, err := s.replayChildAdmission(ctx, producer.identity, origin, accepted, parentBinding, parentRouteModel)
+	prior, err := s.replayChildAdmission(ctx, origin, accepted, parentBinding, parentRouteModel)
 	if err != nil || prior.WorkOriginID != "" {
 		return prior, err
 	}

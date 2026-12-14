@@ -19,7 +19,7 @@ func childAdmissionOrigin(commandID seam.OpaqueID) seam.OpaqueID {
 	return seam.OpaqueID(hex.EncodeToString(sum[:16]))
 }
 
-func (s *Store) replayChildAdmission(ctx context.Context, producer seam.WorkProducerIdentity, origin seam.OpaqueID, command canonicalChildCommand, binding *seam.WorkBindingIntent, route *seam.RouteModelCoordinate) (seam.ChildAdmission, error) {
+func (s *Store) replayChildAdmission(ctx context.Context, origin seam.OpaqueID, command canonicalChildCommand, binding *seam.WorkBindingIntent, route *seam.RouteModelCoordinate) (seam.ChildAdmission, error) {
 	st, err := s.children()
 	if err != nil {
 		return seam.ChildAdmission{}, err
@@ -60,8 +60,8 @@ func (s *Store) replayChildAdmission(ctx context.Context, producer seam.WorkProd
 	if record.Delivery != nil {
 		matchesDelivery = reflect.DeepEqual(record.Delivery.ParentBinding, binding) && seam.EqualRouteModelCoordinates(record.Delivery.ParentRouteModel, route)
 	}
-	if record.Admission.Producer != producer || !childCommandsMatch(record.Command, record.InputKept, command, nil) || !matchesDelivery {
-		return seam.ChildAdmission{}, admissionConflict("child_command_changed", "The child command already belongs to another request or producer.")
+	if !childCommandsMatch(record.Command, record.InputKept, command, nil) || !matchesDelivery {
+		return seam.ChildAdmission{}, admissionConflict("child_command_changed", "The child command already belongs to another request.")
 	}
 	childLog(s).InfoContext(ctx, "conversation.child.admission_replayed", "module", "conversation",
 		"command_id", command.CommandID, "work_origin_id", record.Admission.WorkOriginID, "operation_id", record.Admission.OperationID,
