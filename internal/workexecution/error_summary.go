@@ -45,7 +45,12 @@ func boundedError(err error) string {
 				visit(child, depth+1)
 			}
 		case interface{ Unwrap() error }:
-			visit(e.Unwrap(), depth+1)
+			// An error that wraps nothing (the job store's refusals) still says what it is.
+			if inner := e.Unwrap(); inner != nil {
+				visit(inner, depth+1)
+			} else {
+				parts = append(parts, fmt.Sprintf("type=%T cause=%s", current, current.Error()))
+			}
 		case interface{ Code() int }:
 			parts = append(parts, fmt.Sprintf("type=%T code=%d", e, e.Code()))
 		default:

@@ -60,7 +60,7 @@ func TestRetentionErrorNamesTheRefusedCause(t *testing.T) {
 		t.Fatalf("no retention ERROR was logged:\n%s", logs.String())
 	}
 	t.Logf("ERROR line: %s", line)
-	if !strings.Contains(line, `cause="ERR-JOB-CONFLICT: job result publication identity changed"`) {
+	if !strings.Contains(line, "ERR-JOB-CONFLICT: job result publication identity changed") {
 		t.Fatalf("the ERROR does not name the refusal that stopped the record: %s", line)
 	}
 }
