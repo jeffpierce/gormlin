@@ -175,9 +175,10 @@ func readTranscriptHead(path, conversationID, transcriptID string) ([]transcript
 	return lines, read, nil
 }
 
-// opensTurnState reports a fact line that summaryFold folds as open state
-// only a later line can settle: a queued inbox item or a policy hold.
-// Admissions, results and messages stop the head before decoding.
+// opensTurnState reports a turn's fact line: a policy hold, which summaryFold
+// folds as open state a later line settles, or an inbox item an earlier
+// version queued in the transcript (no longer read as a queue). Admissions,
+// results and messages stop the head before decoding.
 func opensTurnState(line transcriptFileLine) bool {
 	return line.Fact == factInboxQueue || line.Fact == factPolicyHold
 }
