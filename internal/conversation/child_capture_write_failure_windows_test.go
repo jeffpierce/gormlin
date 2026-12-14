@@ -6,8 +6,8 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -37,13 +37,10 @@ func holdJobFile(t *testing.T, p *restartProfile, origin seam.OpaqueID) func() {
 	return release
 }
 
-// The worker's result is captured and published although the write of its job
-// file failed: the result is in memory, the failure is a WARN, and the job file
-// is written again afterwards without a second record of the result.
-func TestChildResultPublishesAfterItsJobWriteFailed(t *testing.T) {
-	old := childResultPersistDelays
-	childResultPersistDelays = []time.Duration{50 * time.Millisecond, 100 * time.Millisecond}
-	t.Cleanup(func() { childResultPersistDelays = old })
+// A capture whose job-file write failed is a failed capture: the caller gets
+// the write's cause, nothing is readable or publishable from memory, and the
+// same capture after the file is free saves exactly one result.
+func TestChildCaptureReturnsItsJobWriteFailure(t *testing.T) {
 	ctx := context.Background()
 	p := newRestartProfile(t, ctx)
 	logs := &recordedLog{}
@@ -57,49 +54,38 @@ func TestChildResultPublishesAfterItsJobWriteFailed(t *testing.T) {
 	source := seam.ChildResultSource{Kind: childSourceProvider, OperationID: c.accepted.OperationID, ReceiptID: c.accepted.ReceiptID}
 	command := seam.ChildResultCaptureCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1, ChildWorkOriginID: origin, Source: source}
 	obs, err := p.s.CaptureChildResult(ctx, producer, command)
-	if err != nil || obs.ResultID == "" {
-		t.Fatalf("capture after a failed job write: %+v %v", obs, err)
+	if err == nil {
+		t.Fatalf("capture succeeded although its job file write failed: %+v", obs)
+	}
+	if !strings.Contains(err.Error(), "save child result") {
+		t.Fatalf("the failure does not name the write: %v", err)
 	}
 	if rec, _ := savedChildResults(t, p, origin); len(rec.Results) != 0 {
 		t.Fatalf("the failed write reached the file (%d results); the failure was not injected", len(rec.Results))
 	}
-	warn, ok := logs.find("conversation.child.result_write_failed")
-	if !ok || warn["result_id"] == "" || warn["cause"] == "" {
-		t.Fatalf("no WARN naming the failed write: %v %v", warn, ok)
+	if line, ok := logs.find("conversation.child.result_record_failed"); !ok || line["cause"] == "" {
+		t.Fatalf("no ERROR naming the failed write: %v %v", line, ok)
 	}
 	if err = checkPendingChildCaptureOrigin(mustRoot(t, p), origin); err != nil {
 		t.Fatalf("the failed write left the capture pending: %v", err)
 	}
-	if page, err := p.s.ReadPendingChildResults(ctx, producer, 0, 25); err != nil || len(page.Results) != 1 {
-		t.Fatalf("the captured result is not readable: %+v %v", page, err)
-	}
-	// The same source again is the same result, not a second one.
-	again, err := p.s.CaptureChildResult(ctx, producer, seam.ChildResultCaptureCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1, ChildWorkOriginID: origin, Source: source})
-	if err != nil || again.ResultID != obs.ResultID {
-		t.Fatalf("replay after a failed write: %+v %v", again, err)
+	if page, err := p.s.ReadPendingChildResults(ctx, producer, 0, 25); err != nil || len(page.Results) != 0 {
+		t.Fatalf("a result the job file does not hold is readable: %+v %v", page, err)
 	}
 	release()
 
+	obs, err = p.s.CaptureChildResult(ctx, producer, seam.ChildResultCaptureCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1, ChildWorkOriginID: origin, Source: source})
+	if err != nil || obs.ResultID == "" {
+		t.Fatalf("capture after the file was free: %+v %v", obs, err)
+	}
+	if rec, state := savedChildResults(t, p, origin); len(rec.Results) != 1 || rec.Results[0].ResultID != obs.ResultID || state == jobfiles.StateRunning {
+		t.Fatalf("job file holds %d results in state %s, want exactly the captured one with its state", len(rec.Results), state)
+	}
 	if _, err = p.s.PublishChildResult(ctx, producer, seam.ChildResultPublishCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1,
 		ResultID: obs.ResultID, Parent: p.parent, ExpectedConfigRevision: 1, Binding: restartFixtureBinding}); err != nil {
-		t.Fatalf("publish after a failed job write: %v", err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		rec, state := savedChildResults(t, p, origin)
-		if len(rec.Results) == 1 && rec.Results[0].ResultID == obs.ResultID {
-			if state == jobfiles.StateRunning {
-				t.Fatalf("the job file holds the result but not its state: %s", state)
-			}
-			break
-		}
-		if len(rec.Results) > 1 || time.Now().After(deadline) {
-			t.Fatalf("job file holds %d results, want exactly the one captured", len(rec.Results))
-		}
-		time.Sleep(20 * time.Millisecond)
+		t.Fatalf("publish after a saved capture: %v", err)
 	}
 }
-
 func mustRoot(t *testing.T, p *restartProfile) string {
 	t.Helper()
 	root, err := p.s.childCapturePendingRoot()

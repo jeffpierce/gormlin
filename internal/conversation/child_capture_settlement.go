@@ -11,9 +11,9 @@ import (
 
 // captureResultInJob saves a new observation and any safe state transition in
 // one replacement. A job state that later control already changed is left as it
-// is; the observation is saved either way. If the replacement fails after it
-// reached storage, the observation is kept in memory and the same record is
-// written again in the background (persistChildResultLater).
+// is; the observation is saved either way. A replacement that fails is returned
+// to the caller with its cause and nothing is kept in memory: a result is
+// captured only once the job file holds it.
 func (s *Store) captureResultInJob(ctx context.Context, root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand, obs seam.ChildResultObservation, hold *pendingCaptureHold) (known bool, lease *childCapturePendingLease, resultErr error) {
 	if hold == nil || hold.pin == nil || !s.homes.Jobs.SameAuthority(hold.store) {
 		return false, nil, pendingCaptureConflict()
@@ -75,21 +75,21 @@ func (s *Store) captureResultInJob(ctx context.Context, root string, producer se
 		}
 		matched, attempted, err := s.homes.Jobs.ReplaceActiveIfUnchangedPinned(ctx, job, next, hold.pin, &notify)
 		if err != nil {
-			if !attempted {
-				lease.finishDetached()
-				lease = nil
-				return false, nil, err
-			}
-			// The file holds the old or the new bytes; this process knows the result it
-			// meant to save. Capture succeeds from memory and the job file catches up.
-			if s.log != nil {
-				s.log.Warn("conversation.child.result_write_failed", "module", "conversation", "result_id", safeLogID(obs.ResultID),
-					"child_origin_id", safeLogID(obs.ChildWorkOriginID), "cause", err.Error(),
-					"effect", "result kept in memory and captured; the job file write is retried in the background")
-			}
-			s.persistChildResultLater(obs)
 			lease.finishDetached()
-			return stateKnown, lease, nil
+			lease = nil
+			if attempted {
+				// The file may hold the new bytes after all. If it holds this
+				// result the capture is saved; otherwise the write failed and
+				// the caller gets that failure, so nothing is published from a
+				// result the job file does not hold.
+				if job2, _, readErr := s.homes.Jobs.ReadRetained(string(obs.ChildWorkOriginID)); readErr == nil {
+					if _, _, saved, evErr := captureSettlementEvidence(job2, obs); evErr == nil && saved {
+						return stateKnown, nil, nil
+					}
+				}
+				return false, nil, fmt.Errorf("save child result %s in its job file: %w", safeLogID(obs.ResultID), err)
+			}
+			return false, nil, err
 		}
 		if matched {
 			return stateKnown, lease, nil
