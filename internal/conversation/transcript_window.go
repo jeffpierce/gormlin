@@ -22,8 +22,8 @@ import (
 // whole, so its window is the whole file.
 
 const (
-	// windowHeadMaxBytes bounds the forward read of a file's head; it stops
-	// earlier at the first message line.
+	// windowHeadMaxBytes bounds a head's forward read; it stops earlier at the
+	// first message, or a plain file's first admission, result or turn fact.
 	windowHeadMaxBytes = 1 << 20
 	// factContextFloor marks a saved compaction: the turns at or below its
 	// generation are covered by a summary and never read back for the model.
@@ -131,12 +131,12 @@ func floorOfFact(line transcriptFileLine) int64 {
 }
 
 // readTranscriptHead reads the file forward until its first message line or
-// windowHeadMaxBytes: the facts a conversation states when it is made.
-// In a plain file the head stops at its first turn line (opensTurnState):
-// the lines that close a turn follow it and the head never reads them, so an
-// admission whose result, or a queued item whose settling line, lies between
-// the head and the newest lines would read as still open. A compressed file
-// has no tail read (readTranscriptLite), so its head keeps the turn lines
+// windowHeadMaxBytes: the facts a conversation states when it is made. A
+// plain file's head can stop earlier, at its first admission, result or turn
+// fact (opensTurnState): the lines that close a turn follow it and the head
+// never reads them, so an admission or queued item whose closing line lies
+// between the head and the newest lines would read as still open. A compressed
+// file has no tail read (readTranscriptLite), so its head keeps the turn lines
 // before the first message; its readers stream the whole file and settle them.
 func readTranscriptHead(path, conversationID, transcriptID string) ([]transcriptFileLine, int64, error) {
 	file, compressed, err := openTranscriptStream(path)

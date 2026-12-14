@@ -34,7 +34,7 @@ import (
 // the read logs it with the path and cause as a retried failure (INFO, one
 // WARN when it keeps failing, a recovered receipt when a read works:
 // inbox_queue_read_log.go), it is returned as an InboxQueueReadError, so the
-// executor's retry adds no WARN of its own, and the inbox is not marked put
+// executor's retry adds no line of its own above DEBUG, and the inbox is not marked put
 // back, so the next call (the work executor's retry, an archive check, a
 // delete) reads the file again; a delivery waits for the first try only. A
 // torn last line is skipped.

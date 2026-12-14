@@ -19,8 +19,9 @@ import (
 
 // A failed owed pass is retried, so at --log-level error it is one INFO per
 // pass with its cause, one WARN per failing wait whatever the later causes,
-// no WARN when its only failure is the inbox queue read (that read writes its
-// own), no ERROR, and the recovered receipt only once the failing step works.
+// no ERROR, and the recovered receipt only once the failing step works. A
+// pass whose only failure is the inbox queue read writes none of these: that
+// read writes its own, so its outage has one recovered receipt, the queue's.
 func TestFailedPassesAreRetriedFailures(t *testing.T) {
 	var buf bytes.Buffer
 	h := diag.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -32,14 +33,25 @@ func TestFailedPassesAreRetriedFailures(t *testing.T) {
 
 	queueRead := at("resume_pending_inbox", errors.Join(&conversation.InboxQueueReadError{Err: errors.New("Incorrect function.")}))
 	for range 5 {
-		e.retry.arm(owed{inbox: true})
-		e.passFailed(queueRead)
+		e.retry.arm(owed{inbox: true}) // as resumeInbox does
+		e.passFailed(errors.Join(queueRead))
 	}
-	if count("INFO", "reconcile pass failed") != 5 || count("WARN", "reconcile still failing") != 0 || strings.Contains(buf.String(), `"level":"ERROR"`) {
-		t.Fatalf("inbox queue read passes: want 5 INFO, no WARN, no ERROR:\n%s", buf.String())
-	}
-	e.retry.disarm(owed{inbox: true})
+	e.retry.disarm(owed{inbox: true}) // the read works again
 	e.passWorked()
+	if count("INFO", "reconcile pass failed") != 0 || count("WARN", "reconcile still failing") != 0 || count("INFO", "reconcile recovered") != 0 ||
+		e.failedPasses.count != 0 || strings.Contains(buf.String(), `"level":"ERROR"`) {
+		t.Fatalf("an inbox queue read outage: want no reconcile INFO, WARN, recovered or ERROR (failed_passes=%d):\n%s", e.failedPasses.count, buf.String())
+	}
+
+	for range 3 { // a pass that failed another step too still counts
+		e.retry.arm(owed{work: true, inbox: true})
+		e.passFailed(errors.Join(at("list_enrolled_work", errors.New("disk busy")), queueRead))
+	}
+	e.retry.disarm(owed{work: true, inbox: true})
+	e.passWorked()
+	if count("INFO", "reconcile pass failed") != 3 || count("WARN", "reconcile still failing") != 1 || count("INFO", "reconcile recovered") != 1 {
+		t.Fatalf("mixed passes: want 3 INFO, 1 WARN, 1 recovered:\n%s", buf.String())
+	}
 
 	buf.Reset()
 	for i := range 6 {

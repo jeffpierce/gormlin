@@ -25,11 +25,19 @@ type passFailures struct {
 // every level (diag.LogRetried). The wait failing reconcileWarnAfter passes in
 // a row adds one WARN, at every level too (diag.LogRetryWarn), and no more
 // until it ends, whatever the later causes. A pass whose only failure is a
-// read of the inbox queue log writes no WARN: that read writes its own
-// (conversation.InboxQueueReadError).
+// read of the inbox queue log is left to that read, which writes its own
+// INFO, WARN and recovered receipt (conversation.InboxQueueReadError): it is
+// not counted into the failing wait, so it writes no INFO, no WARN and, when
+// the read works, no second recovered receipt; one DEBUG line says so. A pass
+// that also failed another step counts as any failed pass.
 func (e *Executor) passFailed(err error) {
 	f := &e.failedPasses
 	cause := boundedError(err)
+	if inboxQueueReadOnly(err) {
+		e.log.Debug("reconcile pass failed only at the inbox queue read; left to the queue log's own lines",
+			"cause", cause, "failed_passes", f.count, diag.KeyWillRetry, true)
+		return
+	}
 	f.count++
 	f.last = cause
 	if f.count == 1 {
@@ -38,7 +46,7 @@ func (e *Executor) passFailed(err error) {
 	args := []any{"cause", cause, "failed_passes", f.count,
 		"effect", "work results and enrolled work wait; retried when the cause is due or a change arrives"}
 	diag.LogRetried(e.log, "reconcile pass failed", args...)
-	if !f.warned && f.count >= reconcileWarnAfter && !inboxQueueReadOnly(err) {
+	if !f.warned && f.count >= reconcileWarnAfter {
 		f.warned = true
 		diag.LogRetryWarn(e.log, "reconcile still failing", append(args, diag.KeyWillRetry, true, "first_cause", f.first)...)
 	}

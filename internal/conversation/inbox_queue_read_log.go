@@ -14,7 +14,7 @@ const inboxQueueReadWarnAfter = 3
 // RestoreDurableInbox returns. The read already wrote it as a retried failure
 // with its own start-failing WARN and recovered receipt (readFailedLocked,
 // readWorkedLocked), so the work executor, which retries the restore, writes
-// no WARN of its own for it.
+// no INFO, WARN or recovered receipt of its own for it (one DEBUG line).
 type InboxQueueReadError struct{ Err error }
 
 func (e *InboxQueueReadError) Error() string { return "read inbox queue log: " + e.Err.Error() }
