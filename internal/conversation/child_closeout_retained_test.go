@@ -97,3 +97,35 @@ func TestCloseoutScansArchivedRetainedResults(t *testing.T) {
 		t.Fatalf("damaged evidence was not preserved: %q %v", data, err)
 	}
 }
+
+// A projected result that no retained child file holds is not a closeout
+// failure: a missing row has nothing to close, so preparation goes ahead and
+// nothing is published as a closeout.
+func TestCloseoutIgnoresProjectedResultWithoutRetainedRow(t *testing.T) {
+	ctx := context.Background()
+	h, err := homes.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(h, nil)
+	st, err := s.children()
+	if err != nil {
+		t.Fatal(err)
+	}
+	operation, rollover := seam.NewOpaqueID(), seam.NewOpaqueID()
+	obs := seam.ChildResultObservation{SchemaVersion: seam.ChildResultSchema, ResultID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), ResultSequence: 1,
+		ChildWorkOriginID: seam.NewOpaqueID(), Outcome: seam.OutcomeCompleted,
+		Source: seam.ChildResultSource{Kind: childSourceConversation, OperationID: operation, ReceiptID: seam.NewOpaqueID()}}
+	st.mu.Lock()
+	st.results[obs.ResultID] = obs
+	st.mu.Unlock()
+	childCloseoutMu.Lock()
+	err = s.markCloseoutRollover(ctx, operation, rollover)
+	childCloseoutMu.Unlock()
+	if err != nil {
+		t.Fatalf("a projected result with no retained row failed closeout: %v", err)
+	}
+	if _, marked := s.ChildResultCloseoutRollover(obs.ResultID); marked {
+		t.Fatal("a result with no retained row was published as a closeout")
+	}
+}
