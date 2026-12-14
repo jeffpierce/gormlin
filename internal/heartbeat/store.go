@@ -39,7 +39,9 @@ type Store struct {
 	loaded      bool
 	schedules   map[string]*seam.HeartbeatSchedule
 	occurrences map[string]*seam.HeartbeatOccurrence
-	rebuilt     map[string]bool
+	// restored names the occurrences reconstructed from a schedule's saved
+	// record at load; any wake they name belonged to the earlier process.
+	restored    map[string]bool
 	savePending bool
 }
 
@@ -92,7 +94,7 @@ func (s *Store) loadLocked() error {
 		loaded[string(saved.ScheduleID)] = &saved
 	}
 	s.schedules, s.loaded = loaded, true
-	s.rebuilt = make(map[string]bool)
+	s.restored = make(map[string]bool)
 	rebuilt, interrupted := 0, 0
 	for _, item := range s.schedules {
 		if ok, unrun := s.rebuildLastSnapshot(item, savedClaimFor(item, doc.Claims)); ok {
@@ -116,9 +118,7 @@ func (s *Store) persistLocked() error {
 		saved.Revision, saved.Listening = 0, nil // Listening is a read-time projection, never saved
 		doc.Schedules = append(doc.Schedules, saved)
 		if o := s.occurrences[string(item.LastOccurrenceID)]; o != nil {
-			if exact, restarted := s.rebuilt[string(o.OccurrenceID)]; !restarted || exact {
-				doc.Claims[string(item.ScheduleID)] = snapshotClaim(*o)
-			}
+			doc.Claims[string(item.ScheduleID)] = snapshotClaim(*o)
 		}
 	}
 	sort.Slice(doc.Schedules, func(i, j int) bool { return doc.Schedules[i].ScheduleID < doc.Schedules[j].ScheduleID })
