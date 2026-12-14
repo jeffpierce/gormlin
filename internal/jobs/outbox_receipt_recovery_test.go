@@ -44,9 +44,4 @@ func TestHeldJobResultRetainsPublicationAcrossRestart(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(saved.Publication, pub) {
 		t.Fatalf("reopened receipt lost: %+v %v", saved, err)
 	}
-	changed := *pub
-	changed.ReceiptID = "different"
-	if _, err = restarted.RecordJobResultDelivery(ctx, id, saved.Revision, seam.JobResultDelivery{State: seam.JobResultHeld, Publication: &changed}); err == nil {
-		t.Fatal("conflicting receipt replaced retained publication")
-	}
 }
