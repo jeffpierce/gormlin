@@ -39,11 +39,11 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	if a.providers == nil {
 		return config.ProviderCommandReceipt{}, failure("providers_not_installed")
 	}
+	var try *diag.RetryScope
 	if automatic {
 		// An automatic activation is one try (diag.WithRetry): its owner (startup,
 		// legacy adoption, the late login environment) runs a failed one again,
 		// and route recovery retries each route it publishes unavailable.
-		var try *diag.RetryScope
 		ctx, try = diag.WithRetry(ctx)
 		defer try.Done()
 	}
@@ -117,11 +117,19 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	if err = a.config.ObserveProviderCommit(ctx, receipt); err != nil {
 		return receipt, err
 	}
-	a.log.Info("provider command applied", "module", "config", "component", "provider-activation",
+	args := []any{"module", "config", "component", "provider-activation",
 		"command_id", cmd.Config.CommandID, "attempt_id", p.attempt,
 		"receipt_id", receipt.ReceiptID, "prior_revision", receipt.PriorRevision,
 		"resulting_revision", receipt.ResultingRevision,
-		"routes_published", len(p.candidate.Snapshot().Routes), "routes_unavailable", len(p.command.Excluded))
+		"routes_published", len(p.candidate.Snapshot().Routes), "routes_unavailable", len(p.command.Excluded)}
+	if try.Failed() {
+		// Something failed under this automatic activation and was written at
+		// INFO because it is retried (a route published unavailable goes to
+		// route recovery): its cause reaches the retained log here, at every level.
+		diag.LogDurable(a.log, "provider command applied", append(args, diag.Failure("retried_failure", try, nil))...)
+		return receipt, nil
+	}
+	a.log.Info("provider command applied", args...)
 	return receipt, nil
 }
 
