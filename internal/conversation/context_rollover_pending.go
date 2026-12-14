@@ -11,7 +11,8 @@ import (
 // prepareRolloverFact runs while catalog/wake admission is locked. It builds
 // the fact from the predecessor as it is now; candidate is the successor of
 // an earlier attempt whose append failed (record.pendingFact), so a retry
-// writes the same successor again.
+// writes the same successor again. A failed append marks the record
+// retryPending until a retry's append lands (CommitContextRollover).
 func (s *Store) prepareRolloverFact(ctx context.Context, commandID seam.OpaqueID, record *rolloverRecord, view seam.ContextRollover, start seam.ContextRolloverStart, candidate seam.ConversationCoordinate) (rolloverFact, *TranscriptFiles, error) {
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
@@ -41,6 +42,12 @@ func (s *Store) prepareRolloverFact(ctx context.Context, commandID seam.OpaqueID
 	record.pendingFact = &fact
 	hub.mu.Unlock()
 	if err = files.AppendFact(ctx, string(candidate.ConversationID), factRollover, fact); err != nil {
+		hub.mu.Lock()
+		record.retryPending = true
+		hub.mu.Unlock()
+		s.log.Info("conversation.context_rollover.retry_pending", "module", "conversation", "command_id", commandID,
+			"predecessor_conversation_id", current.ConversationID, "successor_conversation_id", candidate.ConversationID,
+			"effect", "archive of these conversations waits until a retry writes the successor's rollover fact")
 		return rolloverFact{}, nil, err
 	}
 	return fact, files, nil
