@@ -32,8 +32,8 @@ func (o *OllamaLocalAccountObserver) Resolve(ctx context.Context, source credent
 		logProviderHold(oLogger(o), source, OllamaLocalAccountSource, reason)
 		return credentialauthority.ObservedCredential{}, providerHTTPFailure(reason)
 	}
-	if ctx == nil || ctx.Err() != nil {
-		return fail("source_observation_cancelled")
+	if reason := observationEnded(ctx); reason != "" {
+		return fail(reason)
 	}
 	if !validProviderSource(source, OllamaLocalAccountSource) || source.Locator.Kind != "endpoint" || source.Locator.EnvName != "" {
 		return fail("explicit_observer_source_required")
@@ -51,8 +51,8 @@ func (o *OllamaLocalAccountObserver) Resolve(ctx context.Context, source credent
 	if err != nil {
 		return fail("account_subject_invalid")
 	}
-	if ctx.Err() != nil {
-		return fail("source_observation_cancelled")
+	if reason := observationEnded(ctx); reason != "" {
+		return fail(reason)
 	}
 	handle := &ollamaRelayCredentialHandle{endpoint: endpoint, subject: subject, client: client}
 	logProviderObserved(oLogger(o), source, OllamaLocalAccountSource)
@@ -143,9 +143,16 @@ var (
 	errRelayStatus        = &relayObservationError{reason: "metadata_status_rejected"}
 )
 
-type relayObservationError struct{ reason string }
+// relayObservationError is a relay read that failed for reason. err, when
+// set, is the Go error under it (relayFailed), kept in the chain so
+// relayObservationReason sees a deadline or a cancellation under a body read.
+type relayObservationError struct {
+	reason string
+	err    error
+}
 
 func (e *relayObservationError) Error() string { return e.reason }
+func (e *relayObservationError) Unwrap() error { return e.err }
 
 func relayObservationReason(err error) string {
 	if err == nil {

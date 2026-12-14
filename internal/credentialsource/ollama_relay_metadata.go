@@ -97,10 +97,12 @@ func relayMetadata(ctx context.Context, client *http.Client, endpoint, method, p
 }
 
 // relayFailed ends the read failed with a named cause; goErr (a Go connection
-// or read error, never the daemon's body) stays in the chain. The returned
-// error's observation reason is that cause (such as invalid_json after an
-// HTTP 200), not metadata_unavailable, so the observer's held receipt and
-// the error it returns name it.
+// or read error, never the daemon's body) stays in the chain, on the event
+// and wrapped by the returned error. The returned error's observation reason
+// is that cause (such as invalid_json after an HTTP 200), not
+// metadata_unavailable, so the observer's held receipt and the error it
+// returns name it, unless goErr is the request's deadline or cancellation (a
+// body read the 5 s limit cut off): then relayObservationReason names that.
 func relayFailed(unit *diag.Unit, cause string, phase seam.Phase, goErr error) error {
 	c := seam.Cause{Source: "credential.ollama_relay", Type: cause, Phase: phase,
 		Detail: "Reading Ollama's relay metadata failed (" + cause + ")."}
@@ -109,7 +111,7 @@ func relayFailed(unit *diag.Unit, cause string, phase seam.Phase, goErr error) e
 	}
 	unit.SetOutcome(seam.UnitOutcomeFailed)
 	unit.SetCause(c)
-	return &relayObservationError{reason: cause}
+	return &relayObservationError{reason: cause, err: goErr}
 }
 
 // relayStatusError is a relay read answered with a status other than 200. It
