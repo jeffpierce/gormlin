@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"sort"
 	"time"
@@ -18,7 +17,7 @@ import (
 // sequence, which follows the clock (nextInboxSequence), so the order does not
 // depend on which of two concurrent writers reached the file first, and no
 // delivery starts before this restore ran (awaitInboxRestore), nor is a
-// redelivered Discord event looked for (awaitDiscordRestore). A pending
+// redelivered Discord event looked for (SubmitDiscordInbox). A pending
 // item goes back on the conversation it was queued for, or on the one a
 // committed rollover continued that conversation in (a crash can land between
 // the rollover and the move of its queue), as a live rollover moves only
@@ -29,8 +28,7 @@ import (
 // conversation is known to have no transcript at all, active or archived
 // (deleted before this restore ran), is settled as conversation_deleted, as a
 // delete settles the items it finds in memory; one an unlisted archive folder
-// may hold is held as archived (conversationPlaceOf). Goal and job wakes are
-// put back by their owners, never from the log. Only a log file that cannot be read is an error:
+// may hold is held as archived (conversationPlaceOf). If the log cannot be read,
 // the read logs it with the path and cause as a retried failure (INFO, one
 // WARN when it keeps failing, a recovered receipt when a read works:
 // inbox_queue_read_log.go), it is returned as an InboxQueueReadError, so the
@@ -43,6 +41,8 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	ctx, flush := stateNotificationScope(ctx)
+	defer flush()
 	f := s.flight()
 	f.restoreMu.Lock()
 	defer f.restoreMu.Unlock()
@@ -69,6 +69,7 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 			"effect", "items still in the queue log are not put back yet; input already in memory still activates and the next restore reads the log again")
 		return &InboxQueueReadError{Err: read.err}
 	}
+	lines, discordErr := s.repairDiscordQueue(ctx, q, lines)
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Item.ArrivalSequence < lines[j].Item.ArrivalSequence })
 	// The conversation each item goes on is read before flight.mu is taken;
 	// whether that conversation is listed, archived or gone is read under it
@@ -80,9 +81,7 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 			targets[i] = s.rolloverTarget(ctx, targets[i])
 		}
 	}
-	ctx, flush := stateNotificationScope(ctx)
-	defer flush()
-	n, holds, deleted := s.replayInbox(ctx, f, q, lines, targets)
+	n, holds, deleted := s.replayInbox(ctx, f, q, lines, targets, discordErr == nil)
 	// Held because its conversation is archived: the log says so, so the
 	// message stays held for review after the conversation comes back.
 	holdArchivedInbox(s.homes, holds)
@@ -90,8 +89,8 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "replayed", n.replayed,
 		"held_for_review", n.held, "followed_rollover", n.followed, "settled", read.settled, "conversation_deleted", len(deleted),
 		"source_owned", n.sourceOwned, "already_live", n.alreadyLive, "skipped_lines", read.skipped, "lines", read.lines, "bytes_read", read.bytes,
-		"read_ms", read.elapsed.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds(), "path", q.path)
-	return nil
+		"read_ms", read.elapsed.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds(), "path", q.path, "complete", discordErr == nil)
+	return discordErr
 }
 
 type inboxReplayCounts struct{ replayed, held, followed, alreadyLive, sourceOwned int }
@@ -108,11 +107,13 @@ type inboxReplayCounts struct{ replayed, held, followed, alreadyLive, sourceOwne
 // held for review) or finds the item in memory afterwards and holds it
 // itself; a delete likewise settles it either way. No item lands pending on a
 // conversation archived or deleted after it was looked at.
-func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueLog, lines []inboxQueueLine, targets []seam.OpaqueID) (inboxReplayCounts, []inboxQueueLine, []seam.InboxItem) {
+func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueLog, lines []inboxQueueLine, targets []seam.OpaqueID, complete bool) (inboxReplayCounts, []inboxQueueLine, []seam.InboxItem) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.restored = true
-	f.bootInboxOrder = make(map[seam.OpaqueID]int)
+	f.restored = complete
+	if f.bootInboxOrder == nil {
+		f.bootInboxOrder = make(map[seam.OpaqueID]int)
+	}
 	var n inboxReplayCounts
 	var holds []inboxQueueLine
 	var deleted []seam.InboxItem
@@ -209,26 +210,6 @@ func (s *Store) awaitInboxRestore(ctx context.Context) {
 		s.log.Info("conversation.inbox.delivered_without_restore", "module", "conversation", "cause", err.Error(),
 			"effect", "the inbox in memory is delivered; items still in the queue log come back when a restore reads it")
 	}
-}
-
-// awaitDiscordRestore puts the inbox queue log back in memory before a
-// redelivered Discord event of an earlier run is looked for
-// (SubmitDiscordInbox). The log holds the event's message as it is now,
-// edited or moved to a rollover successor, so the redelivery is answered with
-// that item and never admitted again over it. A log that cannot be read
-// refuses the redelivery: the message stays in the log and comes back with
-// the restore that reads it.
-func (s *Store) awaitDiscordRestore(ctx context.Context, admission seam.DiscordInboxAdmission, source discordSource) error {
-	if !source.rebuilt {
-		return nil
-	}
-	if err := s.RestoreDurableInbox(ctx); err != nil {
-		s.log.Info("conversation.discord.redelivery_waits_for_restore", "module", "conversation", "event_id", admission.Source.EventID,
-			"item_id", source.item, "conversation_id", source.conversation, "cause", err.Error(),
-			"effect", "the redelivered event is refused; its message comes back when the inbox queue log is read")
-		return fmt.Errorf("conversation: a redelivered Discord event waits for the inbox queue log: %w", err)
-	}
-	return nil
 }
 
 // conversationPlaceOf says where id's transcript is; replayInbox calls it with

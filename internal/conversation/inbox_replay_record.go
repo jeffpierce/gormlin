@@ -7,6 +7,7 @@ import (
 // inboxReplay is what a restart needs besides the item to queue it again: who
 // produced it and, for a wake, its admission and command.
 type inboxReplay struct {
+	Discord   *discordEventLine       `json:"discord_event,omitempty"`
 	Kind      string                  `json:"producer_kind"`
 	Principal seam.OpaqueID           `json:"principal_id,omitempty"`
 	Admission *seam.WakeAdmission     `json:"wake_admission,omitempty"`

@@ -31,6 +31,7 @@ type discordThreadLine struct {
 }
 
 type discordEventLine struct {
+	Queued          bool                     `json:"queued,omitempty"`
 	IntegrationID   seam.OpaqueID            `json:"integration_id"`
 	EventID         string                   `json:"event_id"`
 	BotID           string                   `json:"bot_id"`
@@ -125,6 +126,10 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 		key := [2]string{string(el.IntegrationID), el.EventID}
 		prior, held := st.sources[key]
 		replaces := held && sourceFromLine(prior, el.ItemID, at)
+		if held && prior.rebuilt && prior.item == el.ItemID && el.Queued {
+			prior.queued = true
+			st.sources[key] = prior
+		}
 		if !held || replaces {
 			if el.PendingItem != nil && el.PendingSend != nil {
 				el.PendingItem.Send = el.PendingSend
@@ -133,7 +138,7 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 					el.PendingOrigin.Endpoint = *el.PendingEndpoint
 				}
 			}
-			st.sources[key] = discordSource{bot: el.BotID, operator: el.OperatorID, channel: el.DMChannelID, item: el.ItemID, conversation: conversation, rebuilt: true, lineAt: at, pendingItem: el.PendingItem}
+			st.sources[key] = discordSource{bot: el.BotID, operator: el.OperatorID, channel: el.DMChannelID, item: el.ItemID, conversation: conversation, rebuilt: true, queued: el.Queued, lineAt: at, pendingItem: el.PendingItem}
 			if el.Destination != nil {
 				x := st.sources[key]
 				x.destination, x.outputStart, x.outputPinned = *el.Destination, el.OutputStart, true

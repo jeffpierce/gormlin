@@ -30,10 +30,14 @@ func failTranscriptSync(t *testing.T) *atomic.Bool {
 
 func waitSyncRetryDone(t *testing.T, files *TranscriptFiles, id string) {
 	t.Helper()
+	path, _, err := files.path(id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		files.mapMu.Lock()
-		running := files.syncing[id]
+		running := files.syncing[path]
 		files.mapMu.Unlock()
 		if !running {
 			return

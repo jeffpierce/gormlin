@@ -11,7 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// factDiscordDelivered is the transcript line of a delivered Discord reply. It
+// factDiscordDelivered is the journal line of a delivered Discord reply. It
 // carries the remote message ids, so a reply to one of them routes back to
 // this conversation after a restart, and the identity the delivery history
 // shows for it.
@@ -44,7 +44,7 @@ type discordDeliveredLine struct {
 	FinalProjection        bool          `json:"final_projection,omitempty"`
 }
 
-// appendDiscordDeliveredLine appends the transcript line that records a
+// appendDiscordDeliveredLine appends the journal line that records a
 // delivered Discord reply with its remote message ids. It is durable when it
 // returns.
 func appendDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs []string, cursorStart int64, cursorStartKnown bool, final ...bool) error {
@@ -117,6 +117,8 @@ func noteDiscordDeliveredLines(conversationID string, state *transcriptFileState
 // hold the Discord lock. A fact for a conversation deleted since it was queued
 // is skipped: a delayed replay cannot recreate a deleted route.
 func registerLoadedDiscordRoutes() error {
+	discordReplayMu.Lock()
+	defer discordReplayMu.Unlock()
 	discordLoadedFacts.mu.Lock()
 	pending := discordLoadedFacts.pending
 	discordLoadedFacts.pending = nil

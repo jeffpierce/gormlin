@@ -80,8 +80,8 @@ func (f *TranscriptFiles) syncTranscriptInBackground(conversationID, path, entry
 	if f.syncing == nil {
 		f.syncing = map[string]bool{}
 	}
-	running := f.syncing[conversationID]
-	f.syncing[conversationID] = true
+	running := f.syncing[path]
+	f.syncing[path] = true
 	f.mapMu.Unlock()
 	if running {
 		return
@@ -92,7 +92,7 @@ func (f *TranscriptFiles) syncTranscriptInBackground(conversationID, path, entry
 	go func() {
 		defer func() {
 			f.mapMu.Lock()
-			delete(f.syncing, conversationID)
+			delete(f.syncing, path)
 			f.mapMu.Unlock()
 		}()
 		for attempt, wait := range transcriptSyncBackoff {

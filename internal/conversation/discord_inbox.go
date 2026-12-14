@@ -34,6 +34,14 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	}
 	frozen.Endpoint = admission.Endpoint
 	admission = frozen
+	// Apply records from explicitly opened legacy history before looking for
+	// this event, including when it has no reply or thread destination.
+	if err := s.RestoreDurableInbox(ctx); err != nil {
+		return out, err
+	}
+	if err := registerLoadedDiscordRoutes(); err != nil {
+		return out, err
+	}
 	st := discordState
 	sourceKey := [2]string{string(admission.Source.IntegrationID), admission.Source.EventID}
 	st.mu.Lock()
@@ -46,12 +54,6 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 		}
 		if old.pendingItem == nil && !old.rebuilt {
 			return out, admissionConflict("discord_admission_pending", "This Discord event is still being admitted. Retry after it finishes.")
-		}
-		// An earlier run's event is looked for only once the inbox queue log is
-		// back in memory: until then an edit or a rollover move of its message
-		// is only in the log, and readmitting the event would replace it.
-		if err := s.awaitDiscordRestore(ctx, admission, old); err != nil {
-			return out, err
 		}
 		receipt, found, dupErr := s.readDiscordDuplicate(ctx, admission.Endpoint, old)
 		if dupErr != nil || found {
@@ -172,8 +174,6 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 		ConversationHeadID: target.HeadID, ExpectedConversationGeneration: int(target.Generation),
 		MessageID: seam.NewOpaqueID(), MessageGeneration: seam.FirstMessageGeneration,
 		Input: admission.Content, Stream: true, Origin: &seam.AcceptedOrigin{AttachmentCoordinate: coord, Kind: "local-gui", Transport: "discord"}}
-	// The event is recorded in the conversation's transcript before its item
-	// is queued, so a failed write queues nothing.
 	outputStart, err := discordFramesHead(ctx, target.ConversationID)
 	if err != nil {
 		return out, err
@@ -196,9 +196,8 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	}
 	event := discordEventLine{IntegrationID: admission.Source.IntegrationID, EventID: admission.Source.EventID,
 		BotID: admission.Source.BotID, OperatorID: admission.Source.OperatorID, DMChannelID: admission.Source.DMChannelID,
-		ItemID: itemID, OutputStart: outputStart, Destination: &source.destination, PendingItem: &item,
-		PendingSend: item.Send, PendingOrigin: discordItemOrigin(item), PendingEndpoint: discordItemEndpoint(item)}
-	attempt := &discordInboxAttempt{target: target, attachment: attachment, item: item, event: event, eventDone: lost != nil}
+		ItemID: itemID, OutputStart: outputStart, Destination: &source.destination, Queued: true}
+	attempt := &discordInboxAttempt{target: target, attachment: attachment, item: item, event: event}
 	st.mu.Lock()
 	source.outputStart, source.outputPinned = outputStart, true
 	source.pendingItem = &item
@@ -243,6 +242,13 @@ func (s *Store) readDiscordDuplicate(ctx context.Context, endpoint seam.SurfaceE
 	chain := s.rolloverChain(ctx, source.conversation)
 	item, ok := s.ReadInboxItem(source.item)
 	holder := item.ConversationID
+	if !ok && source.queued {
+		// This event was queued and its row has already left the inbox.
+		// No older transcript window is needed to deduplicate it.
+		holder = chain[len(chain)-1]
+		item = seam.InboxItem{ItemID: source.item, ConversationID: holder, Origin: "operator", Transport: "discord"}
+		ok = true
+	}
 	for i := 0; !ok && source.rebuilt && s.transcriptFiles != nil && i < len(chain); i++ {
 		// The item was committed by an earlier process; its message keeps it.
 		var lookupErr error

@@ -62,6 +62,12 @@ func (f *TranscriptFiles) moveToArchiveSized(conversationID string) (archiveSize
 // pre nil it compresses here, as an operator's archive always has. The transcript goes into the month folder of
 // lastActivity (the conversation's last turn; the archive time when zero).
 func (f *TranscriptFiles) moveToArchiveWith(conversationID string, pre *precompressed, lastActivity time.Time) (archiveSizes, error) {
+	var moved bool
+	defer func() {
+		if moved {
+			forgetDiscordConversationFacts(conversationID)
+		}
+	}()
 	defer f.lockCommit(conversationID, "archive")()
 	from, _, err := f.path(conversationID)
 	if err != nil {
@@ -116,12 +122,10 @@ func (f *TranscriptFiles) moveToArchiveWith(conversationID string, pre *precompr
 	if err := archiveStepFails("compressed_copy_in_place"); err != nil {
 		return archiveSizes{}, err
 	}
-	if err := f.archiveDiscordFacts(conversationID); err != nil {
-		return archiveSizes{}, err
-	}
 	if err := os.Remove(from); err != nil {
 		return archiveSizes{}, fmt.Errorf("archive transcript of conversation %s: compressed copy is in place but the active file could not be removed (a repeat finishes it): %w", conversationID, err)
 	}
+	moved = true
 	forgetSummary(f.root, conversationID)
 	forgetSummary(f.archiveRoot(), conversationID)
 	f.dropOpen(conversationID)
@@ -177,11 +181,7 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 	default:
 		return fmt.Errorf("unarchive transcript of conversation %s: no archived transcript file: %w", conversationID, os.ErrNotExist)
 	}
-	moved, err := f.restoreDiscordFacts(conversationID)
-	if err != nil {
-		return err
-	}
-	restoredFacts = moved
+	restoredFacts = true
 	f.dropExpanded(conversationID)
 	forgetSummary(f.root, conversationID)
 	forgetSummary(f.archiveRoot(), conversationID)
@@ -217,9 +217,6 @@ func (f *TranscriptFiles) dropArchivedDuplicate(conversationID string) (bool, er
 		f.dropExpanded(conversationID)
 		forgetArchivedMonth(f.archiveRoot(), conversationID)
 	}
-	if err := f.dropArchivedDiscordFacts(conversationID); err != nil {
-		return removed, err
-	}
 	return removed, nil
 }
 
@@ -231,10 +228,9 @@ func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool
 }
 
 func (f *TranscriptFiles) removeTranscriptFiles(conversationID string, archivedOnly bool) (archived bool, err error) {
-	discordRemoved := false
+	removed := false
 	defer func() {
-		if err == nil || discordRemoved {
-			markDiscordConversationGone(conversationID)
+		if removed {
 			forgetDiscordConversationFacts(conversationID)
 		}
 	}()
@@ -282,18 +278,23 @@ func (f *TranscriptFiles) removeTranscriptFiles(conversationID string, archivedO
 			forgetSummary(f.root, conversationID)
 		}
 	}
-	if discordRemoved, err = f.removeDiscordFactFiles(conversationID, archivedOnly); err != nil {
-		return false, err
-	}
-	if discordRemoved || removedActive || removedArchive {
+	removed = removedActive || removedArchive
+	if removed {
 		markDiscordConversationGone(conversationID)
+		f.dropOpen(conversationID)
 	}
-	if !removedActive && !removedArchive {
+	facts, factErr := f.discordFactPath(conversationID)
+	if factErr != nil {
+		return false, factErr
+	}
+	if err := os.Remove(facts); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("delete Discord facts of conversation %s: %w", conversationID, err)
+	}
+	if !removed {
 		return false, &NotFoundError{ConversationID: conversationID}
 	}
 	if removedArchive {
 		forgetArchivedMonth(f.archiveRoot(), conversationID)
 	}
-	f.dropOpen(conversationID)
 	return removedArchive && !removedActive, nil
 }

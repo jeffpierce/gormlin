@@ -13,8 +13,7 @@ import (
 // message id against its conversation, each bound thread, each admitted event
 // and each delivered reply in the delivery history. It opens no transcript, so
 // a fact in the middle of a big chat is not lost and a context floor does not
-// hide it. An archived conversation is not read: its routes come back when it
-// is restored or opened.
+// hide it. Restoring an archived conversation also restores its routes.
 func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err error) {
 	started := time.Now()
 	ids, err := f.listDiscordFactConversations()
@@ -29,7 +28,7 @@ func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err 
 		lines, routes = lines+l, routes+r.routes
 		total.add(r)
 		if scanErr != nil {
-			// One bad file must not stop the window from starting; its routes
+			// One bad file must not stop the window from starting. Its routes
 			// are missing until the conversation is opened.
 			failed++
 			slog.Error("discord route rebuild failed for one fact file", "module", "discord",
@@ -50,11 +49,15 @@ func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err 
 // scanDiscordFacts applies one conversation's own Discord fact lines, in the
 // order they were written.
 func (f *TranscriptFiles) scanDiscordFacts(conversation seam.OpaqueID) (lines int, rebuilt discordRebuilt, err error) {
+	discordReplayMu.Lock()
+	defer discordReplayMu.Unlock()
 	path, pathErr := f.discordFactPath(string(conversation))
 	if pathErr != nil {
 		return 0, rebuilt, pathErr
 	}
+	unlock := f.lockConv(string(conversation), "discord_rebuild")
 	found, size, err := readDiscordFactPath(path, string(conversation))
+	unlock()
 	if err != nil {
 		return 0, rebuilt, fmt.Errorf("conversation: read Discord fact file: %w", err)
 	}

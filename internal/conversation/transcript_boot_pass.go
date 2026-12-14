@@ -123,8 +123,6 @@ func bootPassForOpenReason(reason string) string {
 	switch reason {
 	case "rollover_successor":
 		return "rollovers"
-	case "discord":
-		return "discord"
 	case "policy_hold":
 		return "interrupted_turns"
 	default:

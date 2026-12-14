@@ -209,6 +209,12 @@ func (f *TranscriptFiles) readHistoryPage(ctx context.Context, conversationID st
 	if err != nil {
 		return nil, 0, stats, err
 	}
+	// An explicit request for this page is also the backfill for old Discord
+	// records between the context floor and the first page. Use the lines
+	// already in hand without reading any other part of the conversation.
+	if !f.quiet {
+		noteDiscordDeliveredLines(conversationID, chunk.state)
+	}
 	// The group past the page only says an older page exists; a group whose
 	// messages begin before the chunk is read whole by the next page.
 	var older int64

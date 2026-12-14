@@ -13,12 +13,12 @@ import (
 // stable logical conversation id; the app never reuses one.
 var goneDiscordConversations sync.Map
 
+// Draining and removing use the same lock. A drained batch cannot add its
+// last route after a delete has removed the other ones.
+var discordReplayMu sync.Mutex
+
 func markDiscordConversationGone(conversationID string) {
 	goneDiscordConversations.Store(conversationID, struct{}{})
-}
-
-func clearDiscordConversationGone(conversationID string) {
-	goneDiscordConversations.Delete(conversationID)
 }
 
 func discordConversationGone(conversationID string) bool {
@@ -58,6 +58,8 @@ func discardQueuedDiscordFacts(conversation seam.OpaqueID) {
 // It must run after the transcript locks are released (removeTranscriptFiles
 // defers it), because a Discord append may take the transcript lock.
 func forgetDiscordConversationFacts(conversationID string) {
+	discordReplayMu.Lock()
+	defer discordReplayMu.Unlock()
 	conversation := seam.OpaqueID(conversationID)
 	discardQueuedDiscordFacts(conversation)
 	st := discordState
@@ -98,6 +100,8 @@ func forgetDiscordConversationFacts(conversationID string) {
 		}
 	}
 	st.mu.Unlock()
-	slog.Default().Info("discord routes forgotten with a deleted conversation", "module", "discord",
-		"conversation_id", conversationID, "rows", removed)
+	if removed != 0 {
+		slog.Default().Info("discord routes removed with conversation", "module", "discord",
+			"conversation_id", conversationID, "rows", removed)
+	}
 }
