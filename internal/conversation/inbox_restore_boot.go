@@ -17,7 +17,8 @@ import (
 // order they first arrived: each queued line carries its item's arrival
 // sequence, which follows the clock (nextInboxSequence), so the order does not
 // depend on which of two concurrent writers reached the file first, and no
-// delivery starts before this restore ran (awaitInboxRestore). A pending
+// delivery starts before this restore ran (awaitInboxRestore), nor is a
+// redelivered Discord event looked for (awaitDiscordRestore). A pending
 // item goes back on the conversation it was queued for, or on the one a
 // committed rollover continued that conversation in (a crash can land between
 // the rollover and the move of its queue), as a live rollover moves only
@@ -63,19 +64,19 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 		return fmt.Errorf("read inbox queue log: %w", read.err)
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Item.ArrivalSequence < lines[j].Item.ArrivalSequence })
-	// Where each item goes is read before flight.mu is taken.
+	// The conversation each item goes on is read before flight.mu is taken;
+	// whether that conversation is listed, archived or gone is read under it
+	// (replayInbox).
 	targets := make([]seam.OpaqueID, len(lines))
-	places := make([]conversationPlace, len(lines))
 	for i, line := range lines {
 		targets[i] = line.Item.ConversationID
 		if line.Item.State != seam.InboxStateFailed {
 			targets[i] = s.rolloverTarget(ctx, targets[i])
 		}
-		places[i] = s.conversationPlaceOf(targets[i])
 	}
 	ctx, flush := stateNotificationScope(ctx)
 	defer flush()
-	n, holds, deleted := s.replayInbox(ctx, f, q, lines, targets, places)
+	n, holds, deleted := s.replayInbox(ctx, f, q, lines, targets)
 	// Held because its conversation is archived: the log says so, so the
 	// message stays held for review after the conversation comes back.
 	holdArchivedInbox(s.homes, holds)
@@ -92,7 +93,16 @@ type inboxReplayCounts struct{ replayed, held, followed, alreadyLive, sourceOwne
 // replayInbox puts the lines, in arrival order, into the inbox under
 // flight.mu and returns the hold lines to write for items whose conversation
 // is archived and the items to settle because their conversation is deleted.
-func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueLog, lines []inboxQueueLine, targets []seam.OpaqueID, places []conversationPlace) (inboxReplayCounts, []inboxQueueLine, []seam.InboxItem) {
+//
+// Where each conversation's transcript is (conversationPlaceOf) is read under
+// flight.mu, in the same hold as the insert. Archive and delete move or
+// remove the transcript first and then take the conversation's items out of
+// memory under flight.mu (dropFlightMemory), so an archive that finishes while
+// this runs either moved the transcript before the look here (the item is
+// held for review) or finds the item in memory afterwards and holds it
+// itself; a delete likewise settles it either way. No item lands pending on a
+// conversation archived or deleted after it was looked at.
+func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueLog, lines []inboxQueueLine, targets []seam.OpaqueID) (inboxReplayCounts, []inboxQueueLine, []seam.InboxItem) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.restored = true
@@ -106,7 +116,8 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 			n.sourceOwned++ // its goal or job owner puts it back, or withdrew it
 			continue
 		}
-		if places[i] == placeGone {
+		place := s.conversationPlaceOf(targets[i])
+		if place == placeGone {
 			deleted = append(deleted, *line.Item)
 			continue
 		}
@@ -127,7 +138,7 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 		case line.Send == nil: // nothing to send it with: shown for review, never failing the batch it would join
 			item.State, item.Cause = seam.InboxStateFailed, inboxDeliveryUnknown
 			n.held++
-		case places[i] == placeArchived:
+		case place == placeArchived:
 			item.State, item.Cause = seam.InboxStateFailed, inboxCauseArchived
 			hold := replayQueueLine(item, line.Replay)
 			hold.Item.State, hold.Item.Cause = item.State, item.Cause
@@ -194,10 +205,34 @@ func (s *Store) awaitInboxRestore(ctx context.Context) {
 	}
 }
 
-// conversationPlaceOf says where id's transcript is. A check that fails
-// counts as the nearer place, so only a transcript known to be absent from
-// both folders makes the conversation gone; so does an archive folder the
-// month index could not list, as it may hold the transcript.
+// awaitDiscordRestore puts the inbox queue log back in memory before a
+// redelivered Discord event of an earlier run is looked for
+// (SubmitDiscordInbox). The log holds the event's message as it is now,
+// edited or moved to a rollover successor, so the redelivery is answered with
+// that item and never admitted again over it. A log that cannot be read
+// refuses the redelivery: the message stays in the log and comes back with
+// the restore that reads it.
+func (s *Store) awaitDiscordRestore(ctx context.Context, admission seam.DiscordInboxAdmission, source discordSource) error {
+	if !source.rebuilt {
+		return nil
+	}
+	if err := s.RestoreDurableInbox(ctx); err != nil {
+		s.log.Info("conversation.discord.redelivery_waits_for_restore", "module", "conversation", "event_id", admission.Source.EventID,
+			"item_id", source.item, "conversation_id", source.conversation, "cause", err.Error(),
+			"effect", "the redelivered event is refused; its message comes back when the inbox queue log is read")
+		return fmt.Errorf("conversation: a redelivered Discord event waits for the inbox queue log: %w", err)
+	}
+	return nil
+}
+
+// conversationPlaceOf says where id's transcript is; replayInbox calls it with
+// flight.mu held. A check that fails counts as the nearer place: an active
+// path that cannot be checked is listed, an archive path that cannot be
+// checked is archived. The conversation is gone only when its transcript is
+// known to be in neither folder. When the archive's month index could not
+// list every month folder, the transcript may be in one it missed, so the
+// conversation counts as archived: its message is held for review, never
+// settled as deleted.
 func (s *Store) conversationPlaceOf(id seam.OpaqueID) conversationPlace {
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {

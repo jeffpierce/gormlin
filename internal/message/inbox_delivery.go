@@ -3,6 +3,7 @@ package message
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -37,6 +38,48 @@ func (a *Authority) prepareInboxBoundary(ctx context.Context, job *dispatchJob, 
 		}
 	}
 	return nil
+}
+
+// inboxSettlesAtFinalize says an attempt that ended without a completed turn
+// leaves its inbox input for finalize to settle: it was sent and the provider
+// did not accept it (no handoff), so a retry the provider accepts may still
+// hand it over. When the provider answered with an error status (a 401, a
+// 429, a 400) it took nothing: the attempt no longer counts as one that may
+// have reached it, so finalize fails the input with the turn's own cause and
+// the person can restore it to the composer. provider_handoff_unconfirmed is
+// kept for a send whose answer never came.
+func (a *Authority) inboxSettlesAtFinalize(job *dispatchJob, delivered bool, out seam.DispatchOutcome) bool {
+	if delivered || !job.currentAttemptEffect {
+		return false
+	}
+	if status := refusedStatus(out); status != 0 {
+		job.currentAttemptEffect = false
+		if n := len(job.op.inboxStartItems) + len(job.inboxBoundaryItems); n > 0 {
+			a.log.Info("message: provider refused the inbox input", "module", "message", "operation_id", job.op.operationID,
+				"provider_status", status, "items", n, "cause", "provider_answered_error_status",
+				"effect", "unless a retry is accepted, the input is failed with the turn's cause and can be restored to the composer")
+		}
+	}
+	return true
+}
+
+// refusedStatus is the HTTP status the provider answered the attempt with when
+// it is not a success, else 0. A transport failure (no answer) is not a
+// status: its evidence reads transport_error:<kind>.
+func refusedStatus(out seam.DispatchOutcome) int {
+	statuses := make([]string, 0, len(out.Evidence)+1)
+	for _, ev := range out.Evidence {
+		statuses = append(statuses, ev.ProviderStatus)
+	}
+	if out.Failure != nil {
+		statuses = append(statuses, out.Failure.UnderlyingCause.ProviderStatus)
+	}
+	for _, s := range statuses {
+		if code, err := strconv.Atoi(s); err == nil && code >= 300 && code <= 599 {
+			return code
+		}
+	}
+	return 0
 }
 
 // settleInboxDispatch consumes this dispatch's inbox batch once, even if

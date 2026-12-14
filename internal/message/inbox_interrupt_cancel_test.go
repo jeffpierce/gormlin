@@ -11,8 +11,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A Send now whose queue line cannot be written still cancels the running turn:
-// the cancel is issued when the message is queued in memory, before the write.
+// Send now cancels the running turn when the store calls OnQueued (the real
+// store does so once the queue line is saved), and the cancel stands when the
+// store then fails the submission.
 type sendNowWriteFailsStore struct {
 	seam.MessageStore
 	seam.InboxStore
@@ -26,7 +27,7 @@ func (s *sendNowWriteFailsStore) SubmitInbox(_ context.Context, cmd seam.InboxSu
 	return seam.InboxItem{}, errors.New("disk full")
 }
 
-func TestSendNowCancelsBeforeTheQueueLineIsWritten(t *testing.T) {
+func TestSendNowCancelsWhenTheStoreSaysQueued(t *testing.T) {
 	var cancelled, cancelledAtWrite atomic.Bool
 	op := &opState{conversationID: "conv", operationID: "running", cancelFunc: func() { cancelled.Store(true) }}
 	a := &Authority{store: &sendNowWriteFailsStore{cancelledAtWrite: &cancelledAtWrite, cancelled: &cancelled}, log: slog.New(slog.NewTextHandler(io.Discard, nil)),

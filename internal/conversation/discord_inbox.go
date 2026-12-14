@@ -58,6 +58,12 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 		} else if !old.rebuilt {
 			return out, admissionConflict("discord_admission_pending", "This Discord event is still being admitted. Retry after it finishes.")
 		}
+		// An earlier run's event is looked for only once the inbox queue log is
+		// back in memory: until then an edit or a rollover move of its message
+		// is only in the log, and readmitting the event would replace it.
+		if err := s.awaitDiscordRestore(ctx, admission, old); err != nil {
+			return out, err
+		}
 		receipt, dupErr := s.readDiscordDuplicate(ctx, admission.Endpoint, old)
 		if !errors.Is(dupErr, errDiscordItemLost) {
 			return receipt, dupErr

@@ -57,12 +57,12 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 				// must never cancel a turn that started since the first press.
 				cmd.OnQueued = func() {
 					interrupt = a.newInterruptCancel(ctx, "send_now", cmd.ConversationID, cmd.ItemID, cmd.InterruptOperationID, arrivedAt)
-					interrupt.fire("queued_in_memory")
+					interrupt.fire("queue_line_saved")
 				}
 			} else {
 				interrupt = a.newInterruptCancel(ctx, "send_now", cmd.ConversationID, cmd.ItemID, cmd.InterruptOperationID, arrivedAt)
 				defer interrupt.release()
-				cmd.OnQueued = func() { interrupt.fire("queued_in_memory") }
+				cmd.OnQueued = func() { interrupt.fire("queue_line_saved") }
 			}
 		}
 	}
