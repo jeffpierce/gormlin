@@ -45,7 +45,7 @@ func (s *Store) attemptObservations(ctx context.Context, producer *conversation.
 	if a.WorkOriginID == "" {
 		return nil, nil
 	}
-	ids, err := s.joinChildResultIDs(ctx, producerIdentityForRun(r).identity, a.WorkOriginID)
+	ids, err := s.joinChildResultIDs(ctx, producerIdentityForRun(r), a.WorkOriginID)
 	if err != nil {
 		return nil, err
 	}
