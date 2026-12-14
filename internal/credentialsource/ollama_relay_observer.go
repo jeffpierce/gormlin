@@ -151,8 +151,11 @@ func relayObservationReason(err error) string {
 	if err == nil {
 		return ""
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.Canceled) {
 		return "source_observation_cancelled"
+	}
+	if errors.Is(err, context.DeadlineExceeded) { // the relay read's own limit or the caller's deadline ran out
+		return "deadline_exceeded"
 	}
 	var known *relayObservationError
 	if errors.As(err, &known) {
