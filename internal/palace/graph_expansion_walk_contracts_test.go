@@ -52,6 +52,7 @@ func newExpansionFixture(t *testing.T) *expansionFixture {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	closeOnCleanup(t, store)
 	return &expansionFixture{t: t, ctx: ctx, store: store,
 		service: NewGraphContextService(store, slog.Default())}
 }

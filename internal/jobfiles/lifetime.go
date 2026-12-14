@@ -3,6 +3,7 @@ package jobfiles
 import (
 	"errors"
 	"sync"
+	"time"
 )
 
 var ErrStoreClosed = errors.New("jobs store is closed")
@@ -66,12 +67,64 @@ func (s *Store) RetainAuthority() (func(), error) {
 	return func() { once.Do(func() { releaseRoot(root) }) }, nil
 }
 
-// Close detaches only this wrapper. It refuses while an operation or deferred
-// notification still uses it; unresolved authority holds remain registered.
+// beginSummaryWork admits one background refresh this store starts for its own
+// catalog. Close refuses new ones and then waits for the admitted ones, because
+// the refresh is the store's work, not a caller's operation.
+func (s *Store) beginSummaryWork() bool {
+	s.lifeMu.Lock()
+	defer s.lifeMu.Unlock()
+	if s.closed || s.closing {
+		return false
+	}
+	s.dagSummary.workers.Add(1)
+	return true
+}
+
+// beginIndexWork admits the full index build this store starts for its own boot.
+// It is the same shape as beginSummaryWork: the build is the store's work, so
+// Close refuses new ones and waits for the admitted one instead of reporting a
+// caller's operation.
+func (s *Store) beginIndexWork() bool {
+	s.lifeMu.Lock()
+	defer s.lifeMu.Unlock()
+	if s.closed || s.closing {
+		return false
+	}
+	s.indexWork.Add(1)
+	return true
+}
+
+// Close detaches only this wrapper. It refuses while a caller's operation or
+// deferred notification still uses it; unresolved authority holds remain
+// registered. A background refresh the store started itself is waited for
+// rather than reported as busy work with an owner.
 func (s *Store) Close() error {
 	if s == nil {
 		return nil
 	}
+	s.lifeMu.Lock()
+	if s.closed {
+		s.lifeMu.Unlock()
+		return nil
+	}
+	// No refresh may start from here, so the wait below covers every one that
+	// is already running and nothing that begins after it.
+	s.closing = true
+	s.lifeMu.Unlock()
+	started := time.Now()
+	s.dagSummary.workers.Wait()
+	// elapsed_us tells whether this close actually joined a refresh: a refresh
+	// still finishing its bookkeeping after it published its rows is measured
+	// here.
+	s.log.Debug("jobs close joined the dag summary refresh", "module", "jobs",
+		"elapsed_us", time.Since(started).Microseconds())
+	// A full index build this store started is its own work too (it adopts the
+	// active set and can kick a save), so join it before the flush below rather
+	// than leave it writing while the caller tears the root down.
+	indexStarted := time.Now()
+	s.indexWork.Wait()
+	s.log.Debug("jobs close joined the background index build", "module", "jobs",
+		"elapsed_us", time.Since(indexStarted).Microseconds())
 	// Transferred releases are retried without waiting while this wrapper and
 	// its profile still own the root. Active owner reservations remain busy.
 	_ = s.TryDrainFinalizationReleases()
@@ -82,6 +135,7 @@ func (s *Store) Close() error {
 		return nil
 	}
 	if s.uses != 0 {
+		s.closing = false
 		s.lifeMu.Unlock()
 		return ErrStoreBusy
 	}

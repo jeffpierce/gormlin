@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -38,7 +39,8 @@ type dagSummaryProjector func(Job) (seam.DAGRunSummary, error)
 type dagSummaryState struct {
 	published  atomic.Pointer[dagSummaryView]
 	running    atomic.Bool
-	blocked    atomic.Bool // a failed refresh waits for a relevant run change or a fresh root
+	workers    sync.WaitGroup // a refresh this store started; Close waits for it
+	blocked    atomic.Bool    // a failed refresh waits for a relevant run change or a fresh root
 	project    dagSummaryProjector
 	generation uint64
 	failedID   string // under mu, empty if the failure cannot be attributed to a particular job
@@ -117,13 +119,12 @@ func (s *Store) kickDAGSummary(project dagSummaryProjector) {
 		d.running.Store(false)
 		return
 	}
-	finish, err := s.beginUse()
-	if err != nil {
+	if !s.beginSummaryWork() {
 		d.running.Store(false)
 		return
 	}
 	go func() {
-		defer finish()
+		defer d.workers.Done()
 		s.refreshDAGSummary(project)
 	}()
 }

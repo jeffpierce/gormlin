@@ -42,6 +42,7 @@ func answerReadsStore(t *testing.T) (context.Context, *Store, *lockedBuffer, str
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	for i := range 5 {
 		if _, err := store.Set(ctx, "main", seam.PalaceMemory{MemoryType: "note", Subject: fmt.Sprintf("n%d", i), Content: "body"}); err != nil {
 			t.Fatal(err)

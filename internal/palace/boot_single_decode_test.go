@@ -83,9 +83,13 @@ func writeBootSession(t *testing.T, dir string) {
 	}
 }
 
-// bootDecodes opens dir the way the app boots and returns the engine-load
-// lines per database, plus the recovered store and the log.
-func bootDecodes(t *testing.T, dir string) (map[string][]string, []map[string]any, *Store) {
+// bootDecodes opens dir the way the app boots and returns the run state
+// RecoverAtBoot left, the engine-load lines per database, and the citation
+// sweep receipts. It closes the store before collecting them: Open's citation
+// sweep runs on its own goroutine behind pr #128 and Close waits for it,
+// while on main it ran inline in Open, so after Close every boot decode and
+// sweep receipt has landed on both.
+func bootDecodes(t *testing.T, dir string) (indexRun, map[string][]string, []map[string]any) {
 	t.Helper()
 	logs := new(bootLogBuffer)
 	store, err := Open(context.Background(), dir, "main", slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
@@ -94,6 +98,15 @@ func bootDecodes(t *testing.T, dir string) (map[string][]string, []map[string]an
 	}
 	index := NewIndexService(context.Background(), store)
 	t.Cleanup(func() { _ = index.Close(); _ = store.Close() })
+	store.mu.RLock()
+	run := store.engines["second"].IndexRuns["run"]
+	store.mu.RUnlock()
+	if err := index.Close(); err != nil {
+		t.Fatalf("close the index service after boot: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close the store after boot: %v", err)
+	}
 	loads, sweeps := map[string][]string{}, []map[string]any(nil)
 	for _, ev := range logs.lines() {
 		if ev["msg"] == "palace citation edges sweep" {
@@ -105,7 +118,7 @@ func bootDecodes(t *testing.T, dir string) (map[string][]string, []map[string]an
 			loads[database] = append(loads[database], cause)
 		}
 	}
-	return loads, sweeps, store
+	return run, loads, sweeps
 }
 
 // restampBootFiles gives every database file a new modification time, as the
@@ -136,7 +149,7 @@ func TestBootDecodesEachDatabaseOnce(t *testing.T) {
 		if restamp {
 			restampBootFiles(t, dir)
 		}
-		loads, sweeps, store := bootDecodes(t, dir)
+		run, loads, sweeps := bootDecodes(t, dir)
 		for _, database := range []string{"main", "second"} {
 			if len(loads[database]) != 1 {
 				t.Errorf("restamp=%v: boot decoded %q %d times (causes %v), want once", restamp, database, len(loads[database]), loads[database])
@@ -145,9 +158,6 @@ func TestBootDecodesEachDatabaseOnce(t *testing.T) {
 		if len(sweeps) != 1 || sweeps[0]["databases_scanned"] != float64(2) || sweeps[0]["edge_write_outcome"] != "unchanged" {
 			t.Errorf("restamp=%v: citation sweep receipts = %v, want one that scanned both databases and settled unchanged", restamp, sweeps)
 		}
-		store.mu.RLock()
-		run := store.engines["second"].IndexRuns["run"]
-		store.mu.RUnlock()
 		if run.State != indexStateInterrupted {
 			t.Errorf("restamp=%v: owner-loss reconciliation left run state %q, want %q", restamp, run.State, indexStateInterrupted)
 		}

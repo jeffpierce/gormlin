@@ -42,6 +42,7 @@ func TestMaintenanceAuditKeepsLegacyEdgeEvidenceInBoundedDiagnostic(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	var log bytes.Buffer
 	service := NewMaintenanceService(store, nil, nil, slog.New(slog.NewJSONHandler(&log,
 		&slog.HandlerOptions{Level: slog.LevelDebug})))

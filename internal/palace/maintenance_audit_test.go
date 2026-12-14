@@ -37,6 +37,7 @@ func newMaintenanceFixture(t *testing.T) *maintenanceFixture {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	closeOnCleanup(t, store)
 	return &maintenanceFixture{t: t, ctx: ctx, store: store,
 		service: NewMaintenanceService(store, nil, nil, slog.New(slog.DiscardHandler))}
 }

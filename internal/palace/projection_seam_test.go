@@ -23,6 +23,7 @@ func TestProjectionViewGenerationAndRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	names, err := store.DatabaseNames(ctx)
 	if err != nil || len(names) != 1 || names[0] != "main" {
 		t.Fatalf("DatabaseNames = %v, %v", names, err)
@@ -125,6 +126,7 @@ func TestProjectionViewSetIsAllOrNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	if _, err := store.AcquireViews(ctx, nil); err == nil {
 		t.Fatal("an empty view set was accepted")
 	}

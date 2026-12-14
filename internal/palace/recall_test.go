@@ -28,6 +28,7 @@ func recallTestStore(t *testing.T) (*Store, context.Context) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	rows := []struct {
 		subject      string
 		content      string

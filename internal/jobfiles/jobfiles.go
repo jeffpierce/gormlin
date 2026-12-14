@@ -69,7 +69,9 @@ type Store struct {
 	sink                  *stateSinkRef
 	lifeMu                sync.Mutex
 	uses                  int
+	indexWork             sync.WaitGroup // the full index build this store started; Close waits for it
 	releaseSlots          map[*FinalizationRelease]struct{}
+	closing               bool // set once a close is waiting for this store's own background work
 	closed                bool
 	cleanup               runtime.Cleanup
 }
