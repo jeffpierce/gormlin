@@ -27,9 +27,6 @@ func (s *Store) FinalizePolicyAdmission(_ context.Context, view seam.UsageAttemp
 		return nil
 	}
 	hold, g := policyHolds.holds[qualified.SourceParkID], policyHolds.rulings[qualified.RulingCommandID]
-	if hold == nil || g == nil || hold.state != "ready" || g.receipt.State != "ready" {
-		return policyParkMalformed("policy_ruling_state_changed", nil)
-	}
 	candidate := g.receipt
 	candidate.AuthorizedAttemptID = view.Attribution.AttemptID
 	candidate.State, candidate.Cause = "resuming", ""

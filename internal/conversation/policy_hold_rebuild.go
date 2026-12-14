@@ -42,17 +42,6 @@ func (s *Store) rebuildPolicyHolds(ctx context.Context, files *TranscriptFiles) 
 		case sum.Unreadable != "":
 			scanErr = errors.New(sum.Unreadable)
 		case len(sum.OpenHolds) > 0 || sum.HoldsUnread != "":
-			if files.openState(id) == nil {
-				path, _, pathErr := files.path(id)
-				bytes := int64(0)
-				if pathErr == nil {
-					bytes = transcriptFileBytes(path)
-				}
-				s.log.Info("conversation policy hold boot pass needs whole transcript projection", "module", "conversation",
-					"conversation_id", id, "reason", "the summary keeps open hold ids but not ruling history or committed operation membership",
-					"open_holds", len(sum.OpenHolds), "holds_unread", sum.HoldsUnread != "", "transcript_bytes", bytes,
-					"effect", "folding hold history and terminal outcomes opens this transcript")
-			}
 			files.noteOpened(id, "policy_hold")
 			scanErr = s.rebuildConversationHolds(ctx, files, id)
 		}
@@ -184,8 +173,6 @@ func (s *Store) rebuildOpenHold(ctx context.Context, files *TranscriptFiles, con
 	stop := ""
 	switch {
 	case !hasAdmission:
-		s.log.Error("conversation.policy_hold.admission_missing", "module", "conversation", "park_id", h.id,
-			"operation_id", op, "conversation_id", conversationID)
 		stop = holdStopAfterProviderStep
 	case h.opened.Checkpoint == nil:
 		stop = h.opened.StopCause
