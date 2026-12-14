@@ -47,8 +47,9 @@ type inboxQueueLog struct {
 	path   string
 	loaded bool
 	open   map[seam.OpaqueID]bool
-	// replay is what the file held open when it was first read, in arrival
-	// order; RestoreDurableInbox takes it once.
+	// replay is what the file held open when it was first read, in the order
+	// the items' first lines were appended; RestoreDurableInbox takes it once
+	// and sorts it by each item's saved arrival sequence.
 	replay []inboxQueueLine
 	read   inboxQueueRead
 	// torn says the file may end inside a line; the next append writes a
@@ -212,7 +213,7 @@ func (q *inboxQueueLog) appendLocked(lines ...inboxQueueLine) error {
 }
 
 // loadLocked reads the file once: the latest queued line of every item with
-// no settle line after it, in the order the items first arrived. during names
+// no settle line after it, in the order its first line was appended. during names
 // the call that read it. A read that fails is logged here, with the path and
 // cause, and tried again by the next call; until one succeeds the open set is
 // unknown, so requeue and settle lines are written anyway and the file is

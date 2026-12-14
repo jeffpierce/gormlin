@@ -37,9 +37,11 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		if preparingContext || job.policySuspended {
 			return
 		}
-		// Adapters normally settle when the provider acknowledges handoff.
-		// A completed turn also qualifies adapters that emit no handoff hook.
+		// Adapters settle when the provider accepts the request; a completed turn qualifies those with no hook.
 		delivered := returned.TerminalEventType == seam.StreamMessageCompleted
+		if !delivered && job.currentAttemptEffect {
+			return // sent, not accepted: a retry the provider accepts hands it over, else finalize fails it
+		}
 		cause := typedCauseType(returnedErr)
 		if !isTypedError(returnedErr) && returned.Failure != nil {
 			cause = typedCauseType(*returned.Failure)

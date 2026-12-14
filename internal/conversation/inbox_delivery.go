@@ -26,6 +26,7 @@ func (f *flightMemory) prepareInboxItemsLocked(ctx context.Context, items []seam
 // working turn. No observed inventory or generation from a submitter
 // participates in this host-owned delivery.
 func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTarget, revision uint64) (batch seam.InboxBatch, err error) {
+	s.awaitInboxRestore(ctx)
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
 	// A top-level prime takes only the operator's input and child results at a
@@ -98,6 +99,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 }
 
 func (s *Store) PrepareInboxStart(ctx context.Context, conversationID seam.OpaqueID) ([]seam.InboxItem, error) {
+	s.awaitInboxRestore(ctx)
 	items, _, err := s.pendingInbox(ctx, conversationID, false)
 	return items, err
 }

@@ -140,13 +140,13 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		return out, sendErr
 	}
 	defer resp.Body.Close()
-	seam.ObserveProviderHandoff(ctx, req.UsageObserver)
 	requestID := boundedHeader(resp.Header.Get("x-request-id"))
 	obs.received(ctx, resp.StatusCode, requestID)
 	out.Evidence = []seam.Evidence{{Source: source, ProviderRequestID: requestID, ProviderStatus: strconv.Itoa(resp.StatusCode), RetryAfterMS: retryafter.FromHeaders(resp.Header, time.Now()), RedactionStatus: "body_excluded"}}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return a.rejected(ctx, req, sink, resp, out, requestID, obs)
 	}
+	seam.ObserveProviderHandoff(ctx, req.UsageObserver) // only an accepted request hands the inbox input over
 	d := newDecoder(req, sink, a.binding, requestID)
 	d.onPartRefused = func(refusal *protocolError) { obs.partRefused(ctx, refusal) }
 	decodeErr := d.run(ctx, resp.Body)

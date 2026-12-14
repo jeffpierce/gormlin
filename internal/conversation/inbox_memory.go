@@ -54,9 +54,10 @@ type flightMemory struct {
 	rehomeAttempts   map[seam.OpaqueID]*inboxRehomeAttempt
 	rehomeBusy       map[seam.OpaqueID]bool
 	inboxSeq         int64
-	// restored is set once the durable inbox has been put back after boot;
-	// restoreMu serializes that, which reads files without holding mu.
+	// restored is set once the durable inbox was put back after boot, restoreTried once a
+	// restore ran at all (awaitInboxRestore); restoreMu serializes it, reading files without mu.
 	restored              bool
+	restoreTried          bool
 	restoreMu             sync.Mutex
 	bootInboxOrder        map[seam.OpaqueID]int // the inbox queue log's items put back at boot, in arrival order
 	live                  map[seam.OpaqueID]*liveRecord
@@ -90,10 +91,9 @@ func (s *Store) flight() *flightMemory { return processFlight }
 
 // nextInboxSequence is called with f.mu held. Sequences follow the clock, in
 // microseconds and always rising within a process, so an item queued now sorts
-// after every item an earlier run queued even when the boot restore has not
-// read the inbox queue log yet (it runs on the work executor's first pass). A
-// clock set back across a restart can swap two queued messages: harmless, and
-// simpler than making every send wait for the restore.
+// after every item an earlier run queued; nothing is delivered before the boot
+// restore put those back (awaitInboxRestore). A clock set back across a
+// restart can swap two queued messages: accepted, for simplicity.
 func (f *flightMemory) nextInboxSequence() int64 {
 	f.inboxSeq = max(f.inboxSeq+1, time.Now().UnixMicro())
 	return f.inboxSeq

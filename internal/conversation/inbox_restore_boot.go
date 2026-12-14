@@ -16,8 +16,8 @@ import (
 // normal inbox activation enumerates pending owners. They go back in the
 // order they first arrived: each queued line carries its item's arrival
 // sequence, which follows the clock (nextInboxSequence), so the order does not
-// depend on which of two concurrent writers reached the file first, nor on
-// whether this restore ran before a message sent since the start. A pending
+// depend on which of two concurrent writers reached the file first, and no
+// delivery starts before this restore ran (awaitInboxRestore). A pending
 // item goes back on the conversation it was queued for, or on the one a
 // committed rollover continued that conversation in (a crash can land between
 // the rollover and the move of its queue), as a live rollover moves only
@@ -25,13 +25,15 @@ import (
 // conversation it was failed in. A pending item whose conversation is archived
 // is held for review, failed with conversation_archived, and the log is told
 // so, so it stays held after the conversation comes back. An item whose
-// conversation has no transcript at all, active or archived (deleted before
-// this restore ran), is settled as conversation_deleted, as a delete settles
-// the items it finds in memory. Goal and job wakes are put back by their
-// owners, never from the log. Only a log file that cannot be read is an error:
+// conversation is known to have no transcript at all, active or archived
+// (deleted before this restore ran), is settled as conversation_deleted, as a
+// delete settles the items it finds in memory; one an unlisted archive folder
+// may hold is held as archived (conversationPlaceOf). Goal and job wakes are
+// put back by their owners, never from the log. Only a log file that cannot be read is an error:
 // the read logs it with the path and cause (inbox_queue_log.go), it is
 // returned, and the inbox is not marked put back, so the next call (the work
-// executor's retry, an archive check, a delete) reads the file again. A torn
+// executor's retry, an archive check, a delete) reads the file again; a
+// delivery waits for the first try only. A torn
 // last line is skipped.
 func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
@@ -40,6 +42,11 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	f := s.flight()
 	f.restoreMu.Lock()
 	defer f.restoreMu.Unlock()
+	defer func() { // tried, whatever came of it: awaitInboxRestore waits no more
+		f.mu.Lock()
+		f.restoreTried = true
+		f.mu.Unlock()
+	}()
 	f.mu.Lock()
 	done := f.restored
 	f.mu.Unlock()
@@ -167,9 +174,30 @@ const (
 	placeGone                              // neither: the conversation was deleted
 )
 
+// awaitInboxRestore runs the boot restore first when none has run yet, so no
+// turn start, tool-round batch or steer takes from the inbox before the queue
+// log's waiting items are back in it: a message sent since the start cannot go
+// ahead of an older one still in the log. A restore that failed
+// counts as run, so a broken log never holds up what is in memory; the read
+// logs its own failure and the work executor tries the restore again.
+func (s *Store) awaitInboxRestore(ctx context.Context) {
+	f := s.flight()
+	f.mu.Lock()
+	tried := f.restoreTried
+	f.mu.Unlock()
+	if tried {
+		return
+	}
+	if err := s.RestoreDurableInbox(ctx); err != nil {
+		s.log.Info("conversation.inbox.delivered_without_restore", "module", "conversation", "cause", err.Error(),
+			"effect", "the inbox in memory is delivered; items still in the queue log come back when a restore reads it")
+	}
+}
+
 // conversationPlaceOf says where id's transcript is. A check that fails
 // counts as the nearer place, so only a transcript known to be absent from
-// both folders makes the conversation gone.
+// both folders makes the conversation gone; so does an archive folder the
+// month index could not list, as it may hold the transcript.
 func (s *Store) conversationPlaceOf(id seam.OpaqueID) conversationPlace {
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
@@ -187,6 +215,11 @@ func (s *Store) conversationPlaceOf(id seam.OpaqueID) conversationPlace {
 		return placeArchived
 	}
 	if plain, gz, err := archivedForms(archive); err != nil || plain || gz {
+		return placeArchived
+	}
+	if gap := archiveIndexGap(files.archiveRoot()); gap != "" {
+		s.log.Info("conversation.inbox.place_unknown", "module", "conversation", "conversation_id", id, "cause", gap,
+			"effect", "its saved message is held for review, not settled as deleted")
 		return placeArchived
 	}
 	return placeGone
