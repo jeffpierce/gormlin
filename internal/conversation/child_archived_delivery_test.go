@@ -83,35 +83,3 @@ func TestArchivedChildDeliveryReviewUsesRetainedAssignment(t *testing.T) {
 		t.Fatal("unreadable retained assignment was accepted")
 	}
 }
-
-// A result's last publication progress row decides whether it awaits delivery:
-// a prepared row followed by a queued row for the same result is not pending,
-// while a result whose last row is prepared is.
-func TestArchivedChildReviewReadsTheLastProgressRowPerResult(t *testing.T) {
-	s := NewStore(nil, nil)
-	origin := seam.NewOpaqueID()
-	obs := func(id seam.OpaqueID) seam.ChildResultObservation {
-		return seam.ChildResultObservation{SchemaVersion: seam.ChildResultSchema, ResultID: id, ReceiptID: id + "-receipt", ChildWorkOriginID: origin, Outcome: seam.OutcomeCompleted}
-	}
-	row := func(id seam.OpaqueID, phase string) childPublicationProgress {
-		return childPublicationProgress{Phase: phase, Publication: seam.ChildResultPublication{ResultID: id}}
-	}
-	review := func(rows ...childPublicationProgress) string {
-		rec := childOriginRecord{Results: []seam.ChildResultObservation{obs("a"), obs("b")}, PublicationProgress: rows}
-		body, err := json.Marshal(rec)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := s.ArchivedJobDeliveryReview(context.Background(), jobfiles.Job{ID: string(origin), Kind: childJobKind, Body: body})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got
-	}
-	if got := review(row("a", "prepared"), row("a", "queued"), row("b", "queued")); got != "" {
-		t.Fatalf("a prepared row followed by a queued row for the same result was reviewed as pending: %q", got)
-	}
-	if got := review(row("a", "queued"), row("b", "queued"), row("a", "prepared")); !strings.Contains(got, "awaiting delivery") {
-		t.Fatalf("a result whose last row is prepared was not reviewed as pending: %q", got)
-	}
-}

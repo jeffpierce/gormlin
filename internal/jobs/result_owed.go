@@ -46,8 +46,10 @@ func resultDisposition(b body) (disposition, string) {
 // (gormlin_bugs:196). The job file is the evidence, not the in-process queue: the delivery is written into
 // the same file write that ends the waiter, so a queue that is full, late or capped cannot hide it.
 //
-// A delivery that is pending or held is owed. One recorded as enrolled, by this run of the app or an earlier
-// one, is delivered. An error means the evidence could not be read; the caller leaves the job alone.
+// A delivery that is pending or held is owed. One recorded as enrolled by this run of the app is delivered.
+// One recorded as enrolled by an earlier run is delivered only when the parent's transcript holds its item:
+// that is the proof the recovery pass asks for too (outbox_rebuild.go), and until it is shown the result is
+// owed. An error means the evidence could not be read; the caller leaves the job alone.
 func (s *Store) ResultOwed(ctx context.Context, job jobfiles.Job) (owed bool, why string, err error) {
 	b, err := decodeBody(job, seam.JobTarget{})
 	if err != nil {
@@ -67,7 +69,23 @@ func (s *Store) ResultOwed(ctx context.Context, job jobfiles.Job) (owed bool, wh
 	if d.State != seam.JobResultEnrolled {
 		return true, "result delivery is " + string(d.State), nil
 	}
-	// Enrolled means the wake was published; its saved receipt stands, from this run or an earlier one.
+	if b.DeliveryEpoch == s.deliveryEpoch {
+		return false, "", nil
+	}
+	s.observerMu.RLock()
+	committed := s.committed
+	s.observerMu.RUnlock()
+	if committed == nil {
+		return true, "its wake was enrolled by an earlier run and the parent transcript cannot be checked yet", nil
+	}
+	parent := b.Waiter.Parent.Conversation.ConversationID
+	done, err := committed(ctx, parent, JobResultSourceRef(b.Record.JobID))
+	switch {
+	case err != nil:
+		return false, "", fmt.Errorf("check the parent transcript of command job %s: %w", job.ID, err)
+	case !done:
+		return true, "its wake was enrolled by an earlier run and the parent transcript holds no committed item", nil
+	}
 	return false, "", nil
 }
 

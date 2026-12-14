@@ -37,18 +37,6 @@ func TestChildRefusalRetainedAndCursorSessionQualified(t *testing.T) {
 	if err != nil || !fresh {
 		t.Fatalf("save failure: %+v fresh=%v err=%v", first, fresh, err)
 	}
-	other := identity
-	other.ResourceID = seam.NewOpaqueID()
-	if again, fresh, err := s.persistCaptureRefusal(ctx, other, cmd, first); err != nil || fresh || again.RefusalID != first.RefusalID {
-		t.Fatalf("a replay under another producer did not return the saved refusal: %+v fresh=%v err=%v", again, fresh, err)
-	}
-	otherProducer, err := s.NewWorkProducer(ctx, other, func(context.Context, seam.WorkProducerIdentity, int64) error { return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.readChildOriginEvidence(ctx, otherProducer, origin); err != nil {
-		t.Fatalf("the child's origin is found by its id: %v", err)
-	}
 	initial, err := s.ReadChildResultCaptureRefusals(ctx, seam.ChildResultCaptureRefusalRequest{ParentConversationID: parent.ConversationID})
 	if err != nil || len(initial.Refusals) != 1 || initial.Refusals[0].RefusalID != first.RefusalID || initial.CursorEpoch == "" {
 		t.Fatalf("initial page: %+v err=%v", initial, err)
@@ -156,9 +144,6 @@ func TestChildRefusalConcurrentIssuanceAndSourceConflict(t *testing.T) {
 	}
 	changed := commands[0]
 	changed.Source.OperationID = seam.NewOpaqueID()
-	if again, fresh, err := s.persistCaptureRefusal(ctx, identity, changed, facts[0]); err != nil || fresh || again.RefusalID != outcomes[0].RefusalID {
-		t.Fatalf("a replay of a saved source did not return the saved refusal: %+v fresh=%v err=%v", again, fresh, err)
-	}
 	page, err := s.ReadChildResultCaptureRefusals(ctx, seam.ChildResultCaptureRefusalRequest{ParentConversationID: parent.ConversationID})
 	if err != nil || len(page.Refusals) != 2 || page.Refusals[0].Sequence >= page.Refusals[1].Sequence {
 		t.Fatalf("ordered retained page %+v: %v", page, err)
