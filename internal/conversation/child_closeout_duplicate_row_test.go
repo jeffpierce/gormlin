@@ -10,8 +10,8 @@ import (
 )
 
 // A completed result whose row was written twice keeps its closeout marker
-// after a restart: a reload keeps the last row of a result id, so stamping
-// only the first one would read the handoff back as the task's result.
+// after a restart: the marker write stores the result as one stamped row, so
+// a reload never reads an unstamped copy back as the task's result.
 func TestCloseoutMarkerSurvivesReloadOfDuplicatedResultRow(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
@@ -50,8 +50,8 @@ func TestCloseoutMarkerSurvivesReloadOfDuplicatedResultRow(t *testing.T) {
 	if err = json.Unmarshal(job.Body, &rec); err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.Results) != 2 {
-		t.Fatalf("job file holds %d result rows, want the 2 written", len(rec.Results))
+	if len(rec.Results) != 1 {
+		t.Fatalf("job file holds %d result rows, want the 2 written stored as 1", len(rec.Results))
 	}
 	for i, r := range rec.Results {
 		if r.CloseoutRolloverCommandID != command {

@@ -158,13 +158,16 @@ func (s *Store) checkCapturedResultSettlement(obs seam.ChildResultObservation) e
 
 // captureSettlementEvidence validates result identity and sequence inside one
 // retained envelope. Sequence orders captured observations, not later Stops.
+// A result written twice is read as one row (collapseResultRows), and the
+// returned record is what a capture writes back.
 func captureSettlementEvidence(job jobfiles.Job, expected seam.ChildResultObservation) (childOriginRecord, *seam.ChildResultObservation, bool, error) {
 	var rec childOriginRecord
 	if job.Kind != childJobKind || json.Unmarshal(job.Body, &rec) != nil || rec.Admission.WorkOriginID != expected.ChildWorkOriginID ||
 		rec.Admission.Producer != expected.Producer || rec.Admission.Child != expected.Child || rec.Admission.Destination != expected.Parent {
 		return rec, nil, false, fmt.Errorf("retained child assignment identity changed")
 	}
-	ids, sequences, sources := map[seam.OpaqueID]bool{}, map[int64]bool{}, map[string]bool{}
+	rec.collapseResultRows()
+	sequences, sources := map[int64]bool{}, map[string]bool{}
 	var latest *seam.ChildResultObservation
 	found := false
 	for i := range rec.Results {
@@ -172,10 +175,10 @@ func captureSettlementEvidence(job jobfiles.Job, expected seam.ChildResultObserv
 		key := obs.Source.Kind + "\x00" + string(obs.Source.ReceiptID)
 		if obs.SchemaVersion != seam.ChildResultSchema || obs.ResultID == "" || obs.ReceiptID == "" || obs.ResultSequence < 1 ||
 			obs.ChildWorkOriginID != expected.ChildWorkOriginID || obs.Producer != expected.Producer || obs.Child != expected.Child || obs.Parent != expected.Parent ||
-			!validChildOutcome(obs.Outcome) || validateChildResultSource(obs.Source) != nil || ids[obs.ResultID] || sequences[obs.ResultSequence] || sources[key] {
+			!validChildOutcome(obs.Outcome) || validateChildResultSource(obs.Source) != nil || sequences[obs.ResultSequence] || sources[key] {
 			return rec, nil, false, fmt.Errorf("retained child results have inconsistent identity or ordering")
 		}
-		ids[obs.ResultID], sequences[obs.ResultSequence], sources[key] = true, true, true
+		sequences[obs.ResultSequence], sources[key] = true, true
 		if latest == nil || obs.ResultSequence > latest.ResultSequence {
 			latest = obs
 		}

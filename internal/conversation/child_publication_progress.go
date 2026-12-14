@@ -30,12 +30,10 @@ func (s *Store) saveChildPublicationProgress(ctx context.Context, st *childState
 		s.keepChildResultRetained(ctx, memory)
 	}
 	if err := s.updateChildJobBodyCheckedContext(ctx, origin, func(rec *childOriginRecord) error {
+		// The record holds one row per result id (collapseResultRows).
 		var saved *seam.ChildResultObservation
 		for i := range rec.Results {
 			if rec.Results[i].ResultID == p.Publication.ResultID {
-				if saved != nil {
-					return admissionConflict("child_publication_result_changed", "The retained child result is duplicated; publication needs repair.")
-				}
 				saved = &rec.Results[i]
 			}
 		}

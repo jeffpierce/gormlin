@@ -25,6 +25,8 @@ func (s *Store) retainedCloseoutResults(ctx context.Context, st *childState, ope
 		if json.Unmarshal(job.Body, &rec) != nil || string(rec.Admission.WorkOriginID) != job.ID {
 			return nil, fmt.Errorf("retained child assignment %s has unreadable or inconsistent identity", job.ID)
 		}
+		// A result written twice is read as the one result it records.
+		rec.collapseResultRows()
 		for _, obs := range rec.Results {
 			if obs.SchemaVersion != seam.ChildResultSchema || obs.ResultID == "" || obs.ReceiptID == "" || obs.ResultSequence < 1 ||
 				obs.ChildWorkOriginID != rec.Admission.WorkOriginID || obs.Source.OperationID == "" || obs.Source.ReceiptID == "" ||
@@ -34,8 +36,6 @@ func (s *Store) retainedCloseoutResults(ctx context.Context, st *childState, ope
 			if err := validateChildResultSource(obs.Source); err != nil {
 				return nil, fmt.Errorf("retained child result %s has invalid source: %w", obs.ResultID, err)
 			}
-			// A record written twice (a retried write that had landed) is
-			// read as the one result it records; markers dedupe on ResultID.
 			byID[obs.ResultID] = obs
 			if obs.Source.OperationID == operation && obs.Outcome == seam.OutcomeCompleted {
 				matches = append(matches, obs)

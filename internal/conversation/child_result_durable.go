@@ -49,6 +49,10 @@ func (s *Store) updateChildJobBodyPrepared(ctx context.Context, origin seam.Opaq
 	if err = json.Unmarshal(job.Body, &rec); err != nil {
 		return fmt.Errorf("conversation: decoding child job %s: %w", origin, err)
 	}
+	if dropped := rec.collapseResultRows(); dropped > 0 {
+		childLog(s).Info("conversation.child.result_rows_collapsed", "module", "conversation", "child_origin_id", safeLogID(origin), "rows_dropped", dropped,
+			"effect", "a result written twice is kept as its last row with any closeout marker; this write stores one row per result")
+	}
 	if err = mutate(&rec); err != nil {
 		return err
 	}
@@ -108,13 +112,15 @@ func (s *Store) recordChildPublicationDurable(ctx context.Context, origin seam.O
 }
 
 // adoptChildRecords moves the results and publications stored in a job body
-// into the in-process books; the origin book keeps only the assignment. The
+// into the in-process books; the origin book keeps only the assignment. A
+// result written twice is read as one row (collapseResultRows); otherwise the
 // record is read as it is: a publication progress record that does not match
 // its captured result is not used (counted as unread), and the child and its
 // results load either way. Results of a job loaded at start (earlier), or of a
 // child settled at an earlier start, belong to an earlier process: they stay
 // available on the child and this process never delivers them to a parent.
 func (st *childState) adoptChildRecords(rec *childOriginRecord, earlier bool) (results, publications, unread int) {
+	rec.collapseResultRows()
 	if st.earlier == nil {
 		st.earlier = make(map[seam.OpaqueID]struct{})
 	}

@@ -141,9 +141,8 @@ func (s *Store) persistCloseoutMarker(ctx context.Context, obs seam.ChildResultO
 	if job.Kind != childJobKind || rec.Admission.WorkOriginID != obs.ChildWorkOriginID || rec.Admission.Producer != obs.Producer || rec.Admission.Child != obs.Child || rec.Admission.Destination != obs.Parent {
 		return fmt.Errorf("child assignment identity changed")
 	}
-	// A result written twice keeps both rows, and a reload keeps the last one
-	// (adoptChildRecords), so every row of the result gets the marker.
-	found, stamped := 0, 0
+	// A result written twice is stamped and stored as one row.
+	rec.collapseResultRows()
 	for i := range rec.Results {
 		r := &rec.Results[i]
 		if r.ResultID != obs.ResultID {
@@ -153,33 +152,19 @@ func (s *Store) persistCloseoutMarker(ctx context.Context, obs seam.ChildResultO
 			r.Source != obs.Source || r.Outcome != obs.Outcome || r.Producer != obs.Producer || r.Child != obs.Child || r.Parent != obs.Parent {
 			return fmt.Errorf("retained child result identity changed")
 		}
-		found++
 		if r.CloseoutRolloverCommandID != "" {
 			if r.CloseoutRolloverCommandID != command {
 				return fmt.Errorf("child result already names a different rollover")
 			}
-			continue
+			return nil
 		}
 		r.CloseoutRolloverCommandID = command
-		stamped++
+		if job.Body, err = json.Marshal(rec); err != nil {
+			return err
+		}
+		return s.homes.Jobs.WriteDeferred(job, &notify)
 	}
-	if found == 0 {
-		return fmt.Errorf("retained child result is missing")
-	}
-	if stamped == 0 {
-		return nil
-	}
-	if job.Body, err = json.Marshal(rec); err != nil {
-		return err
-	}
-	if err = s.homes.Jobs.WriteDeferred(job, &notify); err != nil {
-		return err
-	}
-	if found > 1 {
-		s.log.Info("conversation.child.closeout_rows_marked", "module", "conversation", "result_id", obs.ResultID, "child_origin_id", obs.ChildWorkOriginID,
-			"command_id", command, "rows", found, "stamped", stamped)
-	}
-	return nil
+	return fmt.Errorf("retained child result is missing")
 }
 
 // ChildResultCloseoutRollover reads the rollover a retained result closed out,
