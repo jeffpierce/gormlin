@@ -10,6 +10,16 @@ import (
 // fail before the one WARN that says it keeps failing.
 const inboxQueueReadWarnAfter = 3
 
+// InboxQueueReadError is the failed read of the inbox queue log that
+// RestoreDurableInbox returns. The read already wrote it as a retried failure
+// with its own start-failing WARN and recovered receipt (readFailedLocked,
+// readWorkedLocked), so the work executor, which retries the restore, writes
+// no WARN of its own for it.
+type InboxQueueReadError struct{ Err error }
+
+func (e *InboxQueueReadError) Error() string { return "read inbox queue log: " + e.Err.Error() }
+func (e *InboxQueueReadError) Unwrap() error { return e.Err }
+
 // readFailedLocked logs one failed read of the inbox queue log. Nothing gives
 // up on it: the next inbox queue call reads the file again, and the work
 // executor retries boot's inbox restore at 2, 4, 8, 16 s and on, up to once a

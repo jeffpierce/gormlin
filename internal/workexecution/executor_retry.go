@@ -65,6 +65,18 @@ func (r *retryBook) disarm(steps owed) {
 	}
 }
 
+// failing reports whether a retry of steps still carries a backoff: a step that failed has not worked since.
+func (r *retryBook) failing(steps owed) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, s := range r.slot(steps) {
+		if s.delay > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // next is the earliest armed retry, or zero.
 func (r *retryBook) next() time.Time {
 	r.mu.Lock()

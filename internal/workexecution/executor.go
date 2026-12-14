@@ -77,10 +77,11 @@ type Executor struct {
 
 	restartDone chan struct{} // closed when the start settlement of earlier children ends (restart_settle.go)
 
-	wake        wakeBook     // what a pass is owed, and the channel that wakes the loop (executor_wake.go)
-	retry       retryBook    // job-result and inbox retries armed for a known time (executor_retry.go)
-	passes      atomic.Int64 // passes run by the loop, for diagnostics and checks
-	unsubscribe []func()
+	wake         wakeBook     // what a pass is owed, and the channel that wakes the loop (executor_wake.go)
+	retry        retryBook    // job-result and inbox retries armed for a known time (executor_retry.go)
+	passes       atomic.Int64 // passes run by the loop, for diagnostics and checks
+	failedPasses passFailures // the failing wait of the owed passes (executor_pass_log.go)
+	unsubscribe  []func()
 
 	mu           sync.Mutex
 	cursor       int64
@@ -185,17 +186,19 @@ func (e *Executor) runPass(ctx context.Context, steps owed) error {
 
 // tick runs one owed pass and reports its outcome. A pass that lost an
 // ownership race (another owner took the same admission and does the work)
-// is reported at DEBUG; a pass that leaves work undelivered is an ERROR, once
-// per cause.
+// is reported at DEBUG. A pass that leaves work undelivered armed the retry
+// of the step that failed, so it is a retried failure: INFO with its cause,
+// one WARN when the wait keeps failing, and a recovered receipt when it ends
+// (executor_pass_log.go).
 func (e *Executor) tick(steps owed) {
 	err := e.runPass(e.ctx, steps)
 	switch {
 	case err == nil:
-		e.notes.Recover(e.log, "tick", "reconcile recovered")
+		e.passWorked()
 	case errors.Is(err, context.Canceled):
 	case message.OwnerRaceOnly(err):
 		e.log.Debug("reconcile pass left an admission to its current owner", "cause", boundedError(err))
 	default:
-		e.notes.Fail(e.log, slog.LevelError, "tick", boundedError(err), "reconcile failed", "effect", "work results and enrolled work wait; retried when the cause is due or a change arrives", "cause", boundedError(err))
+		e.passFailed(err)
 	}
 }

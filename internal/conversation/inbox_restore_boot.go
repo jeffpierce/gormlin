@@ -33,7 +33,8 @@ import (
 // put back by their owners, never from the log. Only a log file that cannot be read is an error:
 // the read logs it with the path and cause as a retried failure (INFO, one
 // WARN when it keeps failing, a recovered receipt when a read works:
-// inbox_queue_read_log.go), it is returned, and the inbox is not marked put
+// inbox_queue_read_log.go), it is returned as an InboxQueueReadError, so the
+// executor's retry adds no WARN of its own, and the inbox is not marked put
 // back, so the next call (the work executor's retry, an archive check, a
 // delete) reads the file again; a delivery waits for the first try only. A
 // torn last line is skipped.
@@ -62,7 +63,7 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	}
 	lines, read := q.takeReplay()
 	if read.err != nil {
-		return fmt.Errorf("read inbox queue log: %w", read.err)
+		return &InboxQueueReadError{Err: read.err}
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Item.ArrivalSequence < lines[j].Item.ArrivalSequence })
 	// The conversation each item goes on is read before flight.mu is taken;
