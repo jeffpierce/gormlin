@@ -127,9 +127,9 @@ func (s *Store) signalReservedInterrupt(ctx context.Context, cmd *seam.InboxSubm
 	onQueued := cmd.OnQueued
 	cmd.OnQueued = nil
 	onQueued()
-	s.log.Info("conversation.inbox.interrupt_released_before_storage", "module", "conversation",
+	s.log.Info("conversation.inbox.interrupt_released_after_queue_line", "module", "conversation",
 		"conversation_id", cmd.ConversationID, "item_id", cmd.ItemID, "target_operation_id", cmd.InterruptOperationID,
-		"cause", "exact_live_dispatch_and_reserved_item")
+		"cause", "queue_line_saved_and_target_turn_running", "effect", "the running turn is cancelled before the message is stored in the inbox")
 	return true, nil
 }
 

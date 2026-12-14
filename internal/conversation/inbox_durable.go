@@ -9,6 +9,9 @@ import (
 const (
 	inboxLineQueue  = "queued"
 	inboxLineSettle = "settled"
+	// inboxDeliveryUnknown marks a queued line with no send command: there is
+	// nothing to send it with, so boot puts it back failed, for review.
+	inboxDeliveryUnknown = "host_interrupted_delivery_unknown"
 )
 
 // inboxQueueLine is one line of the inbox queue log. A later queued line for
@@ -21,7 +24,4 @@ type inboxQueueLine struct {
 	Send       *seam.SendCommand          `json:"send,omitempty"`
 	Replay     *inboxReplay               `json:"replay_v1,omitempty"`
 	Credential seam.CredentialReferenceID `json:"expected_credential_reference,omitempty"`
-	// Legacy marks a message the upgrade import carried over from a transcript
-	// (inbox_queue_legacy.go): it is put back only once the import finished.
-	Legacy bool `json:"legacy,omitempty"`
 }

@@ -24,9 +24,9 @@ import (
 // keeps its place. A "settled" line says it left the queue: delivered to the
 // model, removed, cancelled, stopped or its conversation deleted. Boot puts
 // every item with no settle line back in the inbox, in arrival order
-// (RestoreDurableInbox): pending, or failed for review. A line the upgrade
-// import carried over from a transcript waits until that import finished
-// (inbox_queue_legacy.go).
+// (RestoreDurableInbox): pending, or failed for review. Messages an older
+// version left queued in its transcripts are not carried over: an upgrade
+// starts with this file empty (docs/manual/chat.md).
 //
 // The settle line is written after the delivery, so a crash between the two
 // replays the message and it can be delivered twice. That is deliberate: a
@@ -37,7 +37,8 @@ import (
 // (a crash or a failed write mid-line) is skipped when the file is read, and
 // the next append starts on a new line so its own line stays whole. The first
 // read rewrites the file with only the open items, and the file is emptied
-// when the last open item settles.
+// when the last open item settles. A file that cannot be read is read again
+// by the next call, so boot can try again (RestoreDurableInbox).
 const inboxQueueFile = "context/inbox_queue.jsonl"
 
 type inboxQueueLog struct {
@@ -54,8 +55,8 @@ type inboxQueueLog struct {
 	torn bool
 }
 
-// inboxQueueRead is what the first read of the file found. A file that is
-// not there yet reads as empty.
+// inboxQueueRead is what the read of the file found (the failed one, until a
+// read succeeds). A file that is not there yet reads as empty.
 type inboxQueueRead struct {
 	bytes                   int64
 	lines, skipped, settled int
@@ -199,22 +200,24 @@ func (q *inboxQueueLog) appendLocked(lines ...inboxQueueLine) error {
 }
 
 // loadLocked reads the file once: the latest queued line of every item with
-// no settle line after it, in the order the items first arrived.
+// no settle line after it, in the order the items first arrived. A read that
+// failed is tried again by the next call; until one succeeds the open set is
+// unknown, so requeue and settle lines are written anyway and the file is
+// never emptied.
 func (q *inboxQueueLog) loadLocked() {
 	if q.loaded {
 		return
 	}
-	q.loaded, q.open = true, make(map[seam.OpaqueID]bool)
+	q.open, q.replay, q.read = make(map[seam.OpaqueID]bool), nil, inboxQueueRead{}
 	started := time.Now()
 	defer func() { q.read.elapsed = time.Since(started) }()
 	data, err := os.ReadFile(q.path)
 	q.read.bytes = int64(len(data))
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			q.read.err, q.torn = err, true
-		}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		q.read.err, q.torn = err, true // not loaded: the next call reads it again
 		return
 	}
+	q.loaded = true
 	q.torn = len(data) > 0 && data[len(data)-1] != '\n'
 	latest := make(map[seam.OpaqueID]inboxQueueLine)
 	var order []seam.OpaqueID

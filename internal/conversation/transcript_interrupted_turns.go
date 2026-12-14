@@ -71,10 +71,13 @@ func interruptedOutcome(result transcriptFileLine) bool {
 }
 
 // interruptedPair is the user message the admission accepted and what answers
-// it, at the admission's generation: the newest reply body the transcript
-// holds for the turn followed by a marker (the process stopped between writing
-// it and the result line), else the marker alone. Message lines are written
-// when a turn commits, so a turn cut off while it ran has no reply body.
+// it: the newest reply body the transcript holds for the turn followed by a
+// marker (the process stopped between writing it and the result line), else
+// the marker alone. Message lines are written when a turn commits, so a turn
+// cut off while it ran has no reply body. The pair is at the generation its
+// turn would have committed at, one past the head it was admitted on: a saved
+// summary covers at most the head it was made at, so one made before the turn
+// never covers it.
 func interruptedPair(conversationID string, admission transcriptFileLine, replies []transcriptFileLine) ([2]transcriptFileLine, bool) {
 	var accepted seam.Accepted
 	if err := json.Unmarshal(admission.Accepted, &accepted); err != nil {
@@ -101,7 +104,7 @@ func interruptedPair(conversationID string, admission transcriptFileLine, replie
 	if err != nil {
 		return [2]transcriptFileLine{}, false
 	}
-	at, generation, op := admission.At, admission.ConversationGeneration, admission.OperationID
+	at, generation, op := admission.At, admission.ConversationGeneration+1, admission.OperationID
 	userID := string(accepted.MessageID)
 	if userID == "" {
 		userID = digestID(op + "\x00interrupted_input")

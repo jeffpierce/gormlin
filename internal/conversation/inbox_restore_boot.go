@@ -3,8 +3,8 @@ package conversation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
-	"slices"
 	"sort"
 	"time"
 
@@ -25,10 +25,10 @@ import (
 // the list (archived) is held for review, failed with conversation_archived,
 // and the log is told so, so it stays held after the conversation comes back.
 // Goal and job wakes are put back by their owners, never from the log. Only a
-// log file that cannot be read is an error in the log; a torn last line is
-// skipped. The first start of this version carries what earlier versions left
-// waiting in the transcripts into the log (inbox_queue_legacy.go); a carried
-// message goes back only once that import finished.
+// log file that cannot be read is an error: it is logged with the path and
+// cause and returned, and the inbox is not marked put back, so the next call
+// (the work executor's retry, an archive check) reads the file again. A torn
+// last line is skipped.
 func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -50,23 +50,13 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	lines, read := q.takeReplay()
 	if read.err != nil {
 		s.log.Error("conversation.inbox.queue_read_failed", "module", "conversation", "path", q.path, "cause", read.err.Error(),
-			"effect", "messages queued before this start are not put back; the file is kept as it is")
+			"effect", "messages queued before this start are not put back yet; the next inbox restore reads the file again")
+		return fmt.Errorf("read inbox queue log: %w", read.err)
 	}
 	if read.compactErr != nil {
 		s.log.Warn("conversation.inbox.queue_compact_failed", "module", "conversation", "path", q.path, "cause", read.compactErr.Error(),
 			"effect", "the settled lines stay in the file; the open ones are still put back")
 	}
-	imported, carried := s.importLegacyInbox(ctx, q, read.err)
-	waiting := 0
-	if !carried { // the upgrade import did not finish: its lines wait in the log for the start that finishes it
-		lines = slices.DeleteFunc(lines, func(line inboxQueueLine) bool {
-			if line.Legacy {
-				waiting++
-			}
-			return line.Legacy
-		})
-	}
-	lines = append(lines, imported...)
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Item.ArrivalSequence < lines[j].Item.ArrivalSequence })
 	// Where each item goes is read before flight.mu is taken.
 	targets := make([]seam.OpaqueID, len(lines))
@@ -85,7 +75,7 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	// message stays held for review after the conversation comes back.
 	holdArchivedInbox(s.homes, holds)
 	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "replayed", n.replayed,
-		"held_for_review", n.held, "followed_rollover", n.followed, "legacy_imported", len(imported), "legacy_waiting", waiting, "settled", read.settled,
+		"held_for_review", n.held, "followed_rollover", n.followed, "settled", read.settled,
 		"source_owned", n.sourceOwned, "already_live", n.alreadyLive, "skipped_lines", read.skipped, "lines", read.lines, "bytes_read", read.bytes,
 		"read_ms", read.elapsed.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds(), "path", q.path)
 	return nil

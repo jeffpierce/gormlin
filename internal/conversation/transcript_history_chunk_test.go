@@ -106,7 +106,7 @@ func TestHistoryPagesReadBackFromTheEnd(t *testing.T) {
 	var pages [][]historyGroup
 	before := int64(0)
 	for page := 0; page < 50; page++ {
-		groups, older, read, err := files.readHistoryPage(ctx, id, before, 5)
+		groups, older, read, err := files.readHistoryPage(ctx, id, before, "", 5)
 		if err != nil {
 			t.Fatal(err)
 		}

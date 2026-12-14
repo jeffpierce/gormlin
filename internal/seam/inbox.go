@@ -92,7 +92,7 @@ const (
 )
 
 // Inbox messages belong to a conversation, never an observed operation generation.
-// Boot re-offers durable pending items only when the transcript proves they are unclaimed.
+// Boot puts back the items the inbox queue log holds open (queued, with no settle line).
 // Preparing is an immutable reservation, not evidence of model receipt.
 type InboxItem struct {
 	Provenance           *TranscriptProvenance `json:"provenance,omitempty"`

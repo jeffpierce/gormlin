@@ -192,8 +192,10 @@ func (s *Store) archiveCandidate(ctx context.Context, c ArchiveCandidate, sum *t
 	c.Unverified = sum == nil || sum.Unreadable != "" // no summary means the holds are unknown, not empty
 	// The inbox queue log's open items are put back in memory once per process
 	// (RestoreDurableInbox); after that the inbox in memory is the whole queue.
+	// Until the log has been read (RestoreDurableInbox logged why) it may hold
+	// messages for this conversation, so it counts as queued.
 	if err := s.RestoreDurableInbox(ctx); err != nil {
-		return c, fmt.Errorf("read inbox queue: %w", err)
+		c.QueuedInbox = true
 	}
 	f := s.flight()
 	f.mu.Lock()
