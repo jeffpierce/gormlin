@@ -148,32 +148,3 @@ func (r artifactContextReader) Read(p []byte) (int, error) {
 	}
 	return r.source.Read(p)
 }
-
-// ArtifactTranscriptLineage follows committed rollovers from the run's
-// qualified parent without reading or requalifying from transcript bodies.
-func (s *Store) ArtifactTranscriptLineage(ctx context.Context, parent seam.ConversationCoordinate) ([]seam.ConversationCoordinate, error) {
-	out := []seam.ConversationCoordinate{parent}
-	seen := map[seam.OpaqueID]bool{parent.ConversationID: true}
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		command, found, err := joinRolloverCommandFor(ctx, parent.ConversationID)
-		if err != nil {
-			return nil, err
-		}
-		if !found {
-			return out, nil
-		}
-		record, err := readContextRollover(ctx, command)
-		if err != nil {
-			return nil, err
-		}
-		if record.Phase != "committed" || record.Successor == nil || record.Successor.ConversationID == "" || seen[record.Successor.ConversationID] {
-			return out, nil
-		}
-		parent = *record.Successor
-		seen[parent.ConversationID] = true
-		out = append(out, parent)
-	}
-}

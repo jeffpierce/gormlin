@@ -50,9 +50,6 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission
 		}
 		return nil, err
 	}
-	if target.StandingAgentID != enrollment.Target.StandingAgentID {
-		return nil, generationStale("execution_target_identity")
-	}
 	row.CurrentTarget = &target
 	commandID, phase, successorJSON, found, err := joinRolloverForSourceOperation(ctx, seam.OpaqueID(inv.OperationID))
 	if err != nil {
@@ -65,7 +62,7 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission
 			row.RolloverPending = true
 		case "committed":
 			var committed seam.ConversationCoordinate
-			if json.Unmarshal([]byte(successorJSON), &committed) != nil || committed.ConversationID == "" || committed.StandingAgentID != enrollment.Target.StandingAgentID {
+			if json.Unmarshal([]byte(successorJSON), &committed) != nil || committed.ConversationID == "" {
 				return nil, admissionProtocol("work_rollover_successor", "The committed work successor is invalid.")
 			}
 			successor, err := readCoordinate(ctx, committed.ConversationID)
@@ -75,18 +72,8 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission
 				}
 				return nil, err
 			}
-			if successor.StandingAgentID != committed.StandingAgentID {
-				return nil, admissionProtocol("work_rollover_successor", "The committed work successor is unavailable.")
-			}
 			row.CurrentTarget = &successor
 		}
-	}
-	plan, _, err := readExecutionPlan(ctx, admission.WorkOriginID)
-	if err != nil {
-		return nil, err
-	}
-	if plan != nil && (plan.ProducerRevision != enrollment.Command.ProducerRevision || plan.Target.StandingAgentID != row.CurrentTarget.StandingAgentID) {
-		return nil, admissionProtocol("execution_plan_scope", "The plan is outside its enrollment scope.")
 	}
 	return operatorStop, nil
 }

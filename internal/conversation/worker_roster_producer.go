@@ -26,9 +26,6 @@ func (s *Store) openWorkerRosterProducer(ctx context.Context, wanted seam.WorkPr
 	if err != nil {
 		return nil, err
 	}
-	if producer == nil || producer.identity != wanted {
-		return nil, admissionProtocol("worker_roster_producer_identity", "This worker's saved producer does not match its current owner. Refresh and inspect the assignment.")
-	}
 	if err = producer.validFor(s); err != nil {
 		return nil, err
 	}
