@@ -67,12 +67,15 @@ func TestInboxSettlementRetryPreservesWorkingHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkWorking(1)
-	if queueLogOpen(t, s, id) {
-		t.Fatal("the failed message is still open in the inbox queue log")
+	// A failed message is kept, failed, so a restart shows it for review.
+	lines := queuedLinesFor(t, s, target.ConversationID)
+	if !queueLogOpen(t, s, id) || len(lines) == 0 || lines[len(lines)-1].Item.State != seam.InboxStateFailed ||
+		lines[len(lines)-1].Item.Cause != "provider_refused" {
+		t.Fatalf("the failed message is not kept failed in the inbox queue log: %+v", lines)
 	}
 	after := readCommitted()
 	if after.coordinate != before.coordinate || !reflect.DeepEqual(after.groups, before.groups) {
 		t.Fatal("settling changed the earlier committed transcript segment")
 	}
-	t.Log("settling removed only the linked working turn and settled the message in the inbox queue log")
+	t.Log("settling removed only the linked working turn and kept the failed message in the inbox queue log for review")
 }

@@ -1,8 +1,6 @@
 package conversation
 
 import (
-	"context"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -38,7 +36,7 @@ func replayQueueLine(item seam.InboxItem, replay *inboxReplay) inboxQueueLine {
 // Reserve the identity while writing without holding the shared flight lock.
 // The caller holds the conversation placement/visibility reservation and
 // publishes the row immediately after this returns under the same flight lock.
-func (s *Store) persistWakeInboxLocked(ctx context.Context, f *flightMemory, item *inboxRecord, wake seam.WakeAdmission, cmd seam.WakeCreateCommand, sourceOwned bool) error {
+func (s *Store) persistWakeInboxLocked(f *flightMemory, item *inboxRecord, wake seam.WakeAdmission, cmd seam.WakeCreateCommand, sourceOwned bool) error {
 	if f.inboxSubmissions == nil {
 		f.inboxSubmissions = make(map[seam.OpaqueID]*inboxSubmissionAttempt)
 	}

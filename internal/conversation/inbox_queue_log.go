@@ -20,10 +20,11 @@ import (
 // An input queued for a later turn (a message, a wake, a Discord message) gets
 // a "queued" line holding what it takes to put it back after a restart; a later
 // "queued" line for the same open item (an edit, a move to a rollover
-// successor, its conversation archived) replaces it and keeps its place. A
-// "settled" line says it left the queue: delivered to the model, removed,
-// cancelled, failed, stopped or its conversation deleted. Boot puts every item
-// with no settle line back in the inbox, in arrival order (RestoreDurableInbox).
+// successor, a failed delivery, its conversation archived) replaces it and
+// keeps its place. A "settled" line says it left the queue: delivered to the
+// model, removed, cancelled, stopped or its conversation deleted. Boot puts
+// every item with no settle line back in the inbox, in arrival order
+// (RestoreDurableInbox): pending, or failed for review.
 //
 // The settle line is written after the delivery, so a crash between the two
 // replays the message and it can be delivered twice. That is deliberate: a
@@ -51,14 +52,12 @@ type inboxQueueLog struct {
 	torn bool
 }
 
-// inboxQueueRead is what the first read of the file found. absent says there
-// was no file yet: the first start of a version with the queue log
-// (inbox_queue_legacy.go).
+// inboxQueueRead is what the first read of the file found. A file that is
+// not there yet reads as empty.
 type inboxQueueRead struct {
 	bytes                   int64
 	lines, skipped, settled int
 	elapsed                 time.Duration
-	absent                  bool
 	err, compactErr         error
 }
 
@@ -118,14 +117,15 @@ func (q *inboxQueueLog) requeued(line inboxQueueLine) (bool, error) {
 }
 
 // settled appends the settle line of an item the log holds open and reports
-// whether it wrote one. The last open item settling empties the file; a
-// failure to empty it is logged and leaves the settle line in place, so the
-// item stays settled either way.
+// whether it wrote one; when the file could not be read the line is written.
+// The last open item settling empties the file; a failure to empty it is
+// logged and leaves the settle line in place, so the item stays settled
+// either way.
 func (q *inboxQueueLog) settled(item seam.OpaqueID, cause string) (bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.loadLocked()
-	if !q.open[item] {
+	if !q.open[item] && q.read.err == nil {
 		return false, nil
 	}
 	if err := q.appendLocked(inboxQueueLine{Op: inboxLineSettle, ItemID: item, Cause: cause}); err != nil {
@@ -144,6 +144,14 @@ func (q *inboxQueueLog) settled(item seam.OpaqueID, cause string) (bool, error) 
 	return true, nil
 }
 
+// holds reports whether the log holds item open.
+func (q *inboxQueueLog) holds(item seam.OpaqueID) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.loadLocked()
+	return q.open[item]
+}
+
 // takeReplay hands the items the file held open at its first read to boot,
 // once, with what that read found.
 func (q *inboxQueueLog) takeReplay() ([]inboxQueueLine, inboxQueueRead) {
@@ -153,20 +161,6 @@ func (q *inboxQueueLog) takeReplay() ([]inboxQueueLine, inboxQueueRead) {
 	out := q.replay
 	q.replay = nil
 	return out, q.read
-}
-
-// create makes the file, empty, when it does not exist yet.
-func (q *inboxQueueLog) create() error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(q.path), 0o700); err != nil {
-		return fmt.Errorf("create folder for inbox queue log %s: %w", q.path, err)
-	}
-	file, err := os.OpenFile(q.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fmt.Errorf("create inbox queue log %s: %w", q.path, err)
-	}
-	return file.Close()
 }
 
 func (q *inboxQueueLog) appendLocked(line inboxQueueLine) error {
@@ -209,9 +203,7 @@ func (q *inboxQueueLog) loadLocked() {
 	data, err := os.ReadFile(q.path)
 	q.read.bytes = int64(len(data))
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			q.read.absent = true
-		} else {
+		if !errors.Is(err, os.ErrNotExist) {
 			q.read.err, q.torn = err, true
 		}
 		return

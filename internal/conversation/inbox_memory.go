@@ -54,7 +54,7 @@ type flightMemory struct {
 	// restoreMu serializes that, which reads files without holding mu.
 	restored              bool
 	restoreMu             sync.Mutex
-	bootInboxOrder        map[seam.OpaqueID]int // includes wakes restored by their source owners
+	bootInboxOrder        map[seam.OpaqueID]int // the inbox queue log's items put back at boot, in arrival order
 	live                  map[seam.OpaqueID]*liveRecord
 	wakes                 map[seam.OpaqueID]*wakeRecord
 	wakeSequenceMu        sync.Mutex

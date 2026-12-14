@@ -4,22 +4,28 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sort"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // RestoreDurableInbox puts the items the inbox queue log holds open (queued,
-// with no settle line) back in the inbox, in their arrival order, once per
-// process and before the normal inbox activation enumerates pending owners.
-// An item goes back pending on the conversation it was queued for, or on the
-// one a committed rollover continued that conversation in (a crash can land
-// between the rollover and the move of its queue). An item whose conversation
-// is not in the list (archived) is held for review, failed with
-// conversation_archived, and comes back with it. Only a log file that cannot
-// be read is an error in the log; a torn last line is skipped. The first
-// start with no queue log carries what earlier versions left waiting in the
-// transcripts into it (inbox_queue_legacy.go).
+// with no settle line) back in the inbox, once per process and before the
+// normal inbox activation enumerates pending owners. They go back in the
+// order they first arrived: each queued line carries its item's arrival
+// sequence, which the next sequence continues past, so the order does not
+// depend on which of two concurrent writers reached the file first. An item
+// goes back pending on the conversation it was queued for, or on the one a
+// committed rollover continued that conversation in (a crash can land between
+// the rollover and the move of its queue). A failed item comes back failed,
+// for review. An item whose conversation is not in the list (archived) is held
+// for review, failed with conversation_archived, and the log is told so, so
+// it stays held after the conversation comes back. Goal and job wakes are put
+// back by their owners, never from the log. Only a log file that cannot be
+// read is an error in the log; a torn last line is skipped. The first start
+// of this version carries what earlier versions left waiting in the
+// transcripts into the log (inbox_queue_legacy.go).
 func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -47,12 +53,9 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 		s.log.Warn("conversation.inbox.queue_compact_failed", "module", "conversation", "path", q.path, "cause", read.compactErr.Error(),
 			"effect", "the settled lines stay in the file; the open ones are still put back")
 	}
-	legacy := 0
-	if read.absent {
-		imported := s.importLegacyInbox(ctx, q)
-		legacy = len(imported)
-		lines = append(lines, imported...)
-	}
+	imported := s.importLegacyInbox(ctx, q)
+	lines = append(lines, imported...)
+	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Item.ArrivalSequence < lines[j].Item.ArrivalSequence })
 	// Where each item goes is read before flight.mu is taken.
 	targets := make([]seam.OpaqueID, len(lines))
 	listed := make([]bool, len(lines))
@@ -62,12 +65,35 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	}
 	ctx, flush := stateNotificationScope(ctx)
 	defer flush()
+	n, holds := s.replayInbox(ctx, f, q, lines, targets, listed)
+	// Held because its conversation is archived: the log says so, so the
+	// message stays held for review after the conversation comes back.
+	holdArchivedInbox(s.homes, holds)
+	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "replayed", n.replayed,
+		"held_for_review", n.held, "followed_rollover", n.followed, "legacy_imported", len(imported), "settled", read.settled,
+		"source_owned", n.sourceOwned, "already_live", n.alreadyLive, "skipped_lines", read.skipped, "lines", read.lines, "bytes_read", read.bytes,
+		"read_ms", read.elapsed.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds(), "path", q.path)
+	return nil
+}
+
+type inboxReplayCounts struct{ replayed, held, followed, alreadyLive, sourceOwned int }
+
+// replayInbox puts the lines, in arrival order, into the inbox under
+// flight.mu and returns the hold lines to write for items whose conversation
+// is archived.
+func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueLog, lines []inboxQueueLine, targets []seam.OpaqueID, listed []bool) (inboxReplayCounts, []inboxQueueLine) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.restored = true
 	f.bootInboxOrder = make(map[seam.OpaqueID]int)
-	var replayed, held, followed, alreadyLive int
+	var n inboxReplayCounts
+	var holds []inboxQueueLine
 	for i, line := range lines {
+		f.inboxSeq = max(f.inboxSeq, line.Item.ArrivalSequence)
+		if line.Replay != nil && line.Replay.SourceOwned {
+			n.sourceOwned++ // its goal or job owner puts it back, or withdrew it
+			continue
+		}
 		item := *line.Item
 		item.Send = line.Send
 		if item.Send != nil {
@@ -77,54 +103,39 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 		from := item.ConversationID
 		if targets[i] != from {
 			item.ConversationID = targets[i]
-			followed++
+			n.followed++
 		}
 		switch {
+		case line.Item.State == seam.InboxStateFailed:
+			n.held++ // failed, or held while its conversation was archived
 		case !listed[i]:
 			item.State, item.Cause = seam.InboxStateFailed, inboxCauseArchived
-			held++
-		case line.Item.State == seam.InboxStateFailed:
-			held++ // held for review when its conversation was archived
+			hold := replayQueueLine(item, line.Replay)
+			hold.Item.State, hold.Item.Cause = item.State, item.Cause
+			holds = append(holds, hold)
+			n.held++
 		default:
 			item.State, item.Cause = seam.InboxStatePending, ""
 		}
 		if inboxIdentityTakenLocked(f, item.ItemID) || f.appending[item.ItemID].ItemID != "" {
-			alreadyLive++
+			n.alreadyLive++
 			continue
 		}
 		kind := string(item.Origin)
 		var principal seam.OpaqueID
 		if line.Replay != nil {
 			kind, principal = line.Replay.Kind, line.Replay.Principal
-			restoreInboxWake(f, item, line.Replay)
+			if item.State == seam.InboxStatePending {
+				restoreInboxWake(f, item, line.Replay)
+			}
 		}
-		item.ArrivalSequence = f.nextInboxSequence()
 		f.bootInboxOrder[item.ItemID] = i + 1
-		f.inbox[item.ItemID] = &inboxRecord{item: item, principal: principal, durable: true, replay: line.Replay}
+		f.inbox[item.ItemID] = &inboxRecord{item: item, principal: principal, durable: q.holds(item.ItemID), replay: line.Replay}
 		notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
-		replayed++
+		n.replayed++
 		s.logInboxReoffered(item, kind, "queued_in", from, "state", item.State, "cause", item.Cause)
 	}
-	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "replayed", replayed,
-		"held_for_review", held, "followed_rollover", followed, "legacy_imported", legacy, "settled", read.settled,
-		"already_live", alreadyLive, "skipped_lines", read.skipped, "lines", read.lines, "bytes_read", read.bytes,
-		"read_ms", read.elapsed.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds(), "path", q.path)
-	return nil
-}
-
-// rolloverTarget is the conversation a pending item of id is delivered in:
-// id, or the end of the rollover chain leaving it, the way the inbox pump
-// follows it before it selects items (message/context_inbox.go).
-func (s *Store) rolloverTarget(ctx context.Context, id seam.OpaqueID) seam.OpaqueID {
-	seen := map[seam.OpaqueID]bool{id: true}
-	for {
-		rollover, err := s.ReadContextSuccessor(ctx, id)
-		if err != nil || rollover.CommandID == "" || rollover.Successor == nil || seen[rollover.Successor.ConversationID] {
-			return id
-		}
-		id = rollover.Successor.ConversationID
-		seen[id] = true
-	}
+	return n, holds
 }
 
 // conversationListed reports whether id has its transcript in the active

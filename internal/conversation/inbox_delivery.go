@@ -117,14 +117,6 @@ func (s *Store) FinishInbox(ctx context.Context, ids []seam.OpaqueID, operationI
 		if !finished {
 			continue
 		}
-		if state != seam.InboxStatePending && state != seam.InboxStatePreparing {
-			// Written after the delivery: a crash in between offers it again.
-			settle := cause
-			if settle == "" {
-				settle = string(state)
-			}
-			s.settleInboxQueued([]seam.InboxItem{appended}, settle)
-		}
 		if appended.AgentMessage != nil {
 			s.logAgentMainDelivery(appended, len(ids))
 		}
@@ -224,17 +216,31 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 	if !ownsInboxDelivery(r, operationID) {
 		return false, seam.InboxItem{}, nil
 	}
-	item := r.item
+	item, replay := r.item, r.replay
 	started := time.Now()
-	if state == "failed" || state == "cancelled" || state == "removed" {
+	// The queue log line is written before memory changes, and after the
+	// delivery itself: a crash in between offers the item again
+	// (docs/manual/chat.md). A failed write leaves the item as it was.
+	withdraw := state == "failed" || state == "cancelled" || state == "removed"
+	record := r.durable && state != seam.InboxStatePending && state != seam.InboxStatePreparing
+	if withdraw || record {
 		err := inboxMutationIO(f, r, func() error {
-			return s.persistInboxDelivery(ctx, item)
+			if withdraw {
+				if err := s.persistInboxDelivery(ctx, item); err != nil {
+					return err
+				}
+			}
+			if !record {
+				return nil
+			}
+			return s.writeInboxOutcome(item, replay, state, cause)
 		})
 		if err != nil {
 			if !seam.HasInboxDeliveryDiagnosticOwner(ctx) {
 				s.log.Warn("conversation.inbox.delivery_write_failed", "module", "conversation", "conversation_id", item.ConversationID,
 					"item_id", id, "operation_id", operationID, "delivery_attempt_id", r.attempt, "state", state,
-					"delivery_cause", cause, "cause", err.Error(), "append_ms", time.Since(started).Milliseconds())
+					"delivery_cause", cause, "cause", err.Error(), "append_ms", time.Since(started).Milliseconds(),
+					"effect", "the item keeps its state; the delivery's recovery or the next action on it writes again")
 			}
 			return false, seam.InboxItem{}, err
 		}
@@ -271,7 +277,7 @@ func ownsInboxDelivery(r *inboxRecord, operationID seam.OpaqueID) bool {
 
 // persistInboxDelivery runs with the exact row reserved and flight.mu free:
 // a goal or job wake that will not be delivered is withdrawn from its owner's
-// recovery. FinishInbox writes the inbox queue settle line.
+// recovery. finishOneInbox writes the inbox queue log line (writeInboxOutcome).
 func (s *Store) persistInboxDelivery(ctx context.Context, item seam.InboxItem) error {
 	if err := s.supersedeGoalWake(ctx, item); err != nil {
 		return err

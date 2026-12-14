@@ -47,13 +47,15 @@ func loadTranscriptWithFiles(ctx context.Context, conversationID string, files *
 
 // loadTranscript builds the transcript from files (or, when files is nil,
 // from the default transcript folder): the committed messages as copies the
-// caller owns, and the continuation evidence a provider request is built from.
+// caller owns, with each turn Gormlin stopped in before it replied in its
+// place (modelMessagesAfter), and the continuation evidence a provider
+// request is built from.
 func loadTranscript(ctx context.Context, conversationID string, fileSets ...*TranscriptFiles) (Transcript, error) {
 	files, err := settledFiles(fileSets...)
 	if err != nil {
 		return Transcript{}, err
 	}
-	head, messages, err := files.committedSnapshot(ctx, conversationID)
+	head, messages, _, err := files.modelMessagesAfter(ctx, conversationID, 0)
 	if err != nil {
 		return Transcript{}, err
 	}

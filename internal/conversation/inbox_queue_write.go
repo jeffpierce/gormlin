@@ -29,17 +29,43 @@ func (s *Store) requeueQueueLog(line inboxQueueLine) error {
 }
 
 // writeInboxQueueLine appends the queued line of a message the person or a
-// steer just sent. A message whose line did not save is not queued: the
-// caller refuses it, so the sender sees it was not taken instead of losing it
-// at the next restart.
-func (s *Store) writeInboxQueueLine(item seam.InboxItem, replay *inboxReplay, route string) error {
+// steer just sent and reports whether it saved. The message is queued from
+// this process's memory either way, so a failed write is logged and never
+// returned: the sender's message is not refused for it.
+func (s *Store) writeInboxQueueLine(item seam.InboxItem, replay *inboxReplay, route string) bool {
 	err := s.appendQueueLog(item, replay)
 	if err == nil {
-		return nil
+		return true
 	}
 	s.log.Warn("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
-		"route", route, "cause", err.Error(), "effect", "the message is not queued; the sender is told to send it again")
-	return journalError(seam.CodeDispatchJournalFailed, "inbox_queue_write_failed", "This message could not be saved, so it was not queued. Send it again.")
+		"route", route, "cause", err.Error(), "effect", "the message is queued from memory; a restart before it is delivered loses it")
+	return false
+}
+
+// writeInboxOutcome records in the inbox queue log what a finished delivery
+// did to a saved item, before memory changes: delivered, cancelled and removed
+// settle it; failed keeps it, failed, so a restart shows it for review instead
+// of losing its content. pending and preparing write nothing. The caller
+// returns a failed write to whoever finished the item and leaves the item as
+// it was, so the delivery's recovery tries again (inbox_recovery.go).
+func (s *Store) writeInboxOutcome(item seam.InboxItem, replay *inboxReplay, state seam.InboxState, cause string) error {
+	q, err := s.inboxQueue()
+	if err != nil {
+		return err
+	}
+	switch state {
+	case seam.InboxStateFailed:
+		line := replayQueueLine(item, replay)
+		line.Item.State, line.Item.Cause = seam.InboxStateFailed, cause
+		_, err = q.requeued(line)
+	case seam.InboxStatePending, seam.InboxStatePreparing:
+	default:
+		if cause == "" {
+			cause = string(state)
+		}
+		_, err = q.settled(item.ItemID, cause)
+	}
+	return err
 }
 
 // settleQueuedInbox writes that the items left the queue. A failed write is

@@ -84,7 +84,15 @@ func (f *TranscriptFiles) readTranscriptWindow(ctx context.Context, path, conver
 	if err != nil {
 		return nil, 0, err
 	}
+	// Past a context floor the head and the newest lines may not meet: only
+	// the head's facts are kept, so the window's turns (admissions, results)
+	// all run unbroken to the end of the file and a result missing from them
+	// is missing from the file (transcript_interrupted_turns.go).
+	gap := stats.stop == "context_floor"
 	for _, line := range head {
+		if gap && line.Kind != factKinds {
+			continue
+		}
 		state.byID[line.EntryID] = line
 		state.ordered = append(state.ordered, line)
 	}

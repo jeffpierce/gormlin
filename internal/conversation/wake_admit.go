@@ -195,7 +195,7 @@ func (s *Store) admitWakeWithHook(ctx context.Context, producer *WorkProducer, c
 		f.mu.Unlock()
 		return out, nil
 	}
-	if err = s.persistWakeInboxLocked(context.WithoutCancel(ctx), f, item, out, cmd, cmd.InboxOrigin == "goal"); err != nil {
+	if err = s.persistWakeInboxLocked(f, item, out, cmd, cmd.InboxOrigin == "goal"); err != nil {
 		f.mu.Unlock()
 		return out, err
 	}

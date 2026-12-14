@@ -3,6 +3,9 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // This is a projection of the transcript, never another durable authority.
@@ -124,10 +127,21 @@ func (f *TranscriptFiles) committedMessagesAfter(ctx context.Context, conversati
 	if err := ctx.Err(); err != nil {
 		return Head{}, nil, 0, err
 	}
-	return f.legacyCommittedMessagesAfter(ctx, conversationID, detach, site, floor, 0, "")
+	return f.legacyCommittedMessagesAfter(ctx, conversationID, detach, site, floor, 0, false)
 }
 
-func (f *TranscriptFiles) legacyCommittedMessagesAfter(ctx context.Context, conversationID string, detach bool, site string, floor, through int64, headID string) (Head, []Message, int, error) {
+// modelMessagesAfter is committedMessagesAfter as the model reads the
+// conversation: each turn Gormlin stopped in before it replied keeps its
+// message, answered by a marker, in its place (transcript_interrupted_turns.go).
+// Each message is a copy the caller owns.
+func (f *TranscriptFiles) modelMessagesAfter(ctx context.Context, conversationID string, floor int64) (Head, []Message, int, error) {
+	if err := ctx.Err(); err != nil {
+		return Head{}, nil, 0, err
+	}
+	return f.legacyCommittedMessagesAfter(ctx, conversationID, true, "model_history", floor, 0, true)
+}
+
+func (f *TranscriptFiles) legacyCommittedMessagesAfter(ctx context.Context, conversationID string, detach bool, site string, floor, through int64, interrupted bool) (Head, []Message, int, error) {
 	defer f.lockConv(conversationID, site)()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
@@ -144,10 +158,18 @@ func (f *TranscriptFiles) legacyCommittedMessagesAfter(ctx context.Context, conv
 
 	var messages []Message // nil, not empty, for a conversation with no messages
 	keep := keptFloorGeneration(p.lines, floor)
-	if len(p.lines) > 0 {
-		messages = make([]Message, 0, keptLineCount(p.lines, floor, keep))
+	lines := p.lines
+	if interrupted {
+		if turns := interruptedTurns(conversationID, state, fold); len(turns) > 0 {
+			lines = withInterruptedTurns(p.lines, fold.pairLines, turns)
+			slog.Default().Debug("conversation interrupted turns kept in the history", "module", string(seam.ModuleConversation),
+				"conversation_id", conversationID, "interrupted_turns", len(turns), "site", site)
+		}
 	}
-	for _, line := range p.lines {
+	if len(lines) > 0 {
+		messages = make([]Message, 0, keptLineCount(lines, floor, keep))
+	}
+	for _, line := range lines {
 		if floor > 0 && line.Message.Generation <= floor && line.Message.Generation != keep {
 			continue
 		}

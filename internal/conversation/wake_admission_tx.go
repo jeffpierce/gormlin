@@ -145,7 +145,7 @@ func (s *Store) activatePreparedWake(ctx context.Context, producer *WorkProducer
 	}
 	// Every wake, agent messages included, gets the replay_v1 queue record so a
 	// restart can re-offer it while it is still proven unclaimed.
-	if err := s.persistWakeInboxLocked(ctx, f, record, wake, cmd, false); err != nil {
+	if err := s.persistWakeInboxLocked(f, record, wake, cmd, false); err != nil {
 		return err
 	}
 	if !record.durable {
