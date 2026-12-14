@@ -11,11 +11,8 @@ import (
 
 var _ seam.JobSourceAuthority = (*Store)(nil)
 
-// QualifyJobProducer re-reads accepted operation, source provenance, exact
-// producing usage, and the immutable authority captured at acceptance, and
-// stamps a DAG task's command job with its run, task and attempt. Only job
-// admission calls it; recovery uses qualifyJobProducer, which keeps the
-// job's recorded upstream.
+// QualifyJobProducer binds a new job to the active tool call, payer and DAG task.
+// Recovery uses the producer and parent recorded when the job was admitted.
 func (s *Store) QualifyJobProducer(ctx context.Context, input seam.JobProducer) (seam.JobProducer, seam.JobParent, error) {
 	var out seam.JobParent
 	if s == nil {

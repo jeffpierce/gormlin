@@ -73,8 +73,7 @@ func (s *Store) persistWakeStop(ctx context.Context, f *flightMemory, row *inbox
 	if _, err := readCoordinate(ctx, item.ConversationID); err != nil {
 		return err
 	}
-	// An ordinary wake also leaves the common inbox queue; the owner fact is what stops its recovery from
-	// publishing it again, so it is written for a durable job wake too.
+	// A queue-owned wake is withdrawn by settling its pending line.
 	var settleErr error
 	if row.replay != nil && !row.replay.SourceOwned {
 		q, err := s.inboxQueue()
@@ -90,7 +89,7 @@ func (s *Store) persistWakeStop(ctx context.Context, f *flightMemory, row *inbox
 	case "goal":
 		return errors.Join(settleErr, s.supersedeGoalWake(ctx, item))
 	case "job":
-		return errors.Join(settleErr, s.supersedeJobWake(ctx, item))
+		return errors.Join(settleErr, s.supersedeJobWake(ctx, item, row.replay))
 	}
 	return settleErr
 }

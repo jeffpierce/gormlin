@@ -166,7 +166,7 @@ func (f *TranscriptFiles) fillSummaries(ctx context.Context, listed []listedTran
 					out[i] = summaryEntry{t.id, sum}
 				case errors.Is(err, os.ErrNotExist), ctx.Err() != nil:
 				default:
-					out[i] = summaryEntry{t.id, &transcriptSummary{Version: transcriptSummaryVersion, Unreadable: err.Error()}}
+					out[i] = summaryEntry{t.id, &transcriptSummary{Unreadable: err.Error()}}
 				}
 				f.noteSummaryProgress(int(done.Add(1)), len(misses), rebuiltBefore, started)
 			}

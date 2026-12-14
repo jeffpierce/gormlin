@@ -89,7 +89,7 @@ func newHeldFixture(t *testing.T) heldFixture {
 		JobWaiterIdentity: seam.JobWaiterIdentity{JobTarget: target, WaiterID: "waiter"}},
 		JobForegroundIntent: seam.JobForegroundIntent{Parent: parent}, State: seam.JobWaiterTerminal,
 		TransferCommandID: "transfer"}
-	if err := store.save(body{Record: record, Waiter: waiter, SourceQualified: true, Delivery: &delivery}); err != nil {
+	if err := store.save(body{Record: record, Waiter: waiter, Delivery: &delivery}); err != nil {
 		t.Fatal(err)
 	}
 	reader := &heldStatusReader{status: seam.JobResultParentStatus{

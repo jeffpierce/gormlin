@@ -73,7 +73,15 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 			// refusal, so it is held for review rather than retried every backoff.
 			held = held || !(conversationMissing(deliveryErr) || jobs.JobResultHoldIsFinal(delivery.ReasonCode))
 		}
-		_, recordErr := e.jobResults.RecordJobResultDelivery(ctx, row.ResultID, row.Revision, delivery)
+		var recordErr error
+		var retention *seam.JobResultRetentionError
+		if errors.As(deliveryErr, &retention) {
+			recordErr = retention.Err
+		} else if deliveryErr != nil || row.Publication != nil {
+			// A new wake has already enrolled before activation. Legacy receipts
+			// and holds have no queue write to finish the handoff.
+			_, recordErr = e.jobResults.RecordJobResultDelivery(ctx, row.ResultID, row.Revision, delivery)
+		}
 		parentStatus := seam.JobResultParentStatus{State: seam.JobResultParentUnreadable, Cause: "parent_status_reader_unavailable"}
 		parentRecheckAvailable := false
 		if recordErr == nil && deliveryErr != nil && jobs.JobResultHoldIsFinal(delivery.ReasonCode) {

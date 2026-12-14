@@ -27,10 +27,12 @@ func (o *refusingOutbox) RecordJobResultDelivery(context.Context, seam.OpaqueID,
 	return seam.JobResultOutboxRecord{}, o.err
 }
 
-type publishingPublisher struct{}
+type publishingPublisher struct{ outbox *refusingOutbox }
 
-func (publishingPublisher) PublishJobResult(_ context.Context, id seam.OpaqueID, _ uint64) (seam.JobResultPublication, error) {
-	return seam.JobResultPublication{ResultID: id}, nil
+func (p publishingPublisher) PublishJobResult(ctx context.Context, id seam.OpaqueID, _ uint64) (seam.JobResultPublication, error) {
+	pub := seam.JobResultPublication{ResultID: id}
+	_, err := p.outbox.RecordJobResultDelivery(ctx, id, 1, seam.JobResultDelivery{State: seam.JobResultEnrolled, Publication: &pub})
+	return pub, &seam.JobResultRetentionError{Err: err}
 }
 
 // A delivery write refused by the job store logs the refusal that stopped it.
@@ -45,7 +47,7 @@ func TestRetentionErrorNamesTheRefusedCause(t *testing.T) {
 			Result: seam.JobTerminalResult{Source: seam.JobTarget{JobID: "job-1"}}},
 		err: &jobs.Error{Code: seam.CodeJobConflict, Message: "job result publication identity changed"},
 	}
-	e := &Executor{jobResults: outbox, jobPublisher: publishingPublisher{},
+	e := &Executor{jobResults: outbox, jobPublisher: publishingPublisher{outbox},
 		log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
 	e.wake.init()
 	e.deliverJobResults(context.Background(), 1)

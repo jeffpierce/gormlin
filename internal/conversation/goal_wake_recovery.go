@@ -227,7 +227,7 @@ func (s *Store) RestoreGoalWake(ctx context.Context, target seam.GoalTarget, goa
 		f.mu.Unlock()
 		return wake, nil
 	}
-	if err = s.persistWakeInboxLocked(f, item, wake, cmd, true); err != nil {
+	if err = s.persistWakeInboxLocked(ctx, f, item, wake, cmd, true); err != nil {
 		f.mu.Unlock()
 		return wake, err
 	}

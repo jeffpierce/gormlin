@@ -32,8 +32,7 @@ type body struct {
 	retained     *jobfiles.Job
 	archivedHome bool
 	// The host qualified producer and parent together before foreground admission.
-	SourceQualified bool                        `json:"source_qualified,omitempty"`
-	Delivery        *seam.JobResultOutboxRecord `json:"result_delivery,omitempty"`
+	Delivery *seam.JobResultOutboxRecord `json:"result_delivery,omitempty"`
 	// Last admission, committed with the job state, settles a prepared journal record after interruption.
 	ActionAnchor *seam.JobAction `json:"action_anchor,omitempty"`
 }

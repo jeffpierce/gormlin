@@ -13,8 +13,7 @@ import "github.com/jeffpierce/gormlin/internal/seam"
 // are not the run's. A wake into the worker's chat (a job result, review feedback) is its own work origin; it is
 // not stamped either.
 //
-// Called at admission only (QualifyJobProducer); recovery re-qualifies with the inner qualifyJobProducer, which
-// keeps a job's recorded upstream, so a job admitted before this stamp existed is never rewritten.
+// Admission stamps the job once. Recovery uses the saved upstream.
 func (s *Store) jobUpstream(origin *seam.AcceptedOrigin, operation seam.OpaqueID) *seam.JobUpstream {
 	if origin == nil || origin.Work == nil || origin.Work.Producer.Kind != seam.DAGRunWorkProducerKind || origin.Work.Producer.ResourceID == "" {
 		return nil

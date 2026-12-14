@@ -33,8 +33,14 @@ func (s *Store) appendJobWakeFact(ctx context.Context, conversation seam.OpaqueI
 	return files.AppendFact(ctx, string(conversation), jobResultWakeFact, fact)
 }
 
-func (s *Store) supersedeJobWake(ctx context.Context, item seam.InboxItem) error {
-	if item.Origin != "job" {
+// Only source-owned job wakes (merge notifications and legacy wake facts)
+// need a transcript claim or withdrawal. The ordinary queue settles its own items.
+func jobWakeUsesFacts(item seam.InboxItem, replay *inboxReplay) bool {
+	return item.Origin == "job" && (replay == nil || replay.Job == nil)
+}
+
+func (s *Store) supersedeJobWake(ctx context.Context, item seam.InboxItem, replay *inboxReplay) error {
+	if !jobWakeUsesFacts(item, replay) {
 		return nil
 	}
 	return s.appendJobWakeFact(ctx, item.ConversationID, jobWakeFact{Phase: "withdrawn", ItemID: item.ItemID})

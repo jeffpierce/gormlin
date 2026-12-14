@@ -64,7 +64,6 @@ type flightMemory struct {
 	wakes                 map[seam.OpaqueID]*wakeRecord
 	wakeSequenceMu        sync.Mutex
 	wakeSeq               int64
-	wakeSequenceRoots     map[string]bool
 	wakeVisibilityPending map[seam.OpaqueID]int
 	stops                 map[seam.OpaqueID]*seam.RecoveryStopIntent
 	previews              map[seam.OpaqueID]seam.RecoveryPreviewSnapshot

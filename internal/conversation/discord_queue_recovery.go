@@ -9,20 +9,50 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Only the queue can name an event whose journal write was interrupted.
-// Restore each affected chat once and finish that write before offering the
-// item. Failure keeps just that item for the next restore.
-func (s *Store) repairDiscordQueue(ctx context.Context, q *inboxQueueLog, lines []inboxQueueLine) ([]inboxQueueLine, error) {
+// A failed transfer blocks another attempt at that same source. It does not
+// prevent an unrelated job or Discord event from entering a readable queue.
+type inboxTransferError struct {
+	cause   error
+	pending []inboxQueueLine
+}
+
+func (e *inboxTransferError) Error() string { return e.cause.Error() }
+func (e *inboxTransferError) Unwrap() error { return e.cause }
+
+func (s *Store) restoreBeforeTransfer(ctx context.Context, same func(*inboxReplay) bool) error {
+	err := s.RestoreDurableInbox(ctx)
+	failed, ok := err.(*inboxTransferError)
+	if !ok {
+		return err
+	}
+	for _, row := range failed.pending {
+		if same(row.Replay) {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+// Finish any interrupted source write before activating its queue item.
+// On a real write failure, retain that line and restore the others.
+func (s *Store) finishInboxTransfers(ctx context.Context, q *inboxQueueLog, lines []inboxQueueLine) ([]inboxQueueLine, error) {
 	var retry []inboxQueueLine
 	var cause error
 	ready := lines[:0]
 	loaded := make(map[seam.OpaqueID]error)
 	for _, line := range lines {
-		if line.Replay != nil && line.Replay.Discord != nil && s.conversationPlaceOf(line.Item.ConversationID) == placeListed {
-			if err := s.restoreDiscordEvent(ctx, line, loaded); err != nil {
+		var err error
+		if line.Replay != nil {
+			switch {
+			case line.Replay.Job != nil:
+				err = s.enrollInboxResult(ctx, line.Replay)
+			case line.Replay.Discord != nil && s.conversationPlaceOf(line.Item.ConversationID) == placeListed:
+				err = s.restoreDiscordEvent(ctx, line, loaded)
+			}
+			if err != nil {
 				retry = append(retry, line)
 				cause = errors.Join(cause, err)
-				s.log.Warn("conversation.discord.inbox_recovery_failed", "module", "conversation", "item_id", line.ItemID,
+				s.log.Warn("conversation.inbox.source_write_failed", "module", "conversation", "item_id", line.ItemID,
 					"conversation_id", line.Item.ConversationID, "cause", err.Error(), "effect", "the item stays in the queue for the next restore")
 				continue
 			}
@@ -33,8 +63,9 @@ func (s *Store) repairDiscordQueue(ctx context.Context, q *inboxQueueLog, lines 
 		q.mu.Lock()
 		q.replay = retry
 		q.mu.Unlock()
+		return ready, &inboxTransferError{cause: cause, pending: retry}
 	}
-	return ready, cause
+	return ready, nil
 }
 
 func (s *Store) restoreDiscordEvent(ctx context.Context, line inboxQueueLine, loaded map[seam.OpaqueID]error) error {

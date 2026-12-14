@@ -47,9 +47,6 @@ type JobForegroundIntent struct {
 	ExecutionDeadline time.Time     `json:"execution_deadline"`
 	ExecutionTimeout  time.Duration `json:"execution_timeout_ns,omitempty"`
 	ParentDeadline    time.Time     `json:"parent_deadline,omitzero"`
-	// SourceQualified is set only by the host authority after checking the
-	// accepted operation and its exact parent; it is never read from a client.
-	SourceQualified bool `json:"-"`
 }
 type JobWaiter struct {
 	JobWaiterTarget

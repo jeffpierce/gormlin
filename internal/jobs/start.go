@@ -19,7 +19,6 @@ func (s *Store) admitLocked(intent seam.JobStartIntent, waiter *seam.JobWaiter, 
 	if waiter != nil {
 		waiter.JobWaiterTarget = seam.JobWaiterTarget{JobWaiterIdentity: seam.JobWaiterIdentity{JobTarget: record.JobTarget, WaiterID: seam.NewOpaqueID()}, Revision: 1}
 		waiter.State, waiter.CreatedAt = seam.JobWaiterAttached, created
-		b.SourceQualified = waiter.SourceQualified
 		b.Waiter = waiter
 	}
 	if err := s.saveNew(b); err != nil {

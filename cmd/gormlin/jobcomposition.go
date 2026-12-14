@@ -76,7 +76,7 @@ func commandJobResults(ctx context.Context, authority *jobcontrol.Authority, con
 		return nil, nil, fmt.Errorf("command jobs: result store is unavailable")
 	}
 	store.SetJobResultResolutionDependencies(jobResultParentStatusReader{conversations: conversations, dag: dagStore}, conversations)
-	return store, conversation.NewJobResultPublisher(conversations, store.ReadJobResultSource), nil
+	return store, conversation.NewJobResultPublisher(conversations, store), nil
 }
 
 // recoverCommandJobResults runs the bounded recovery pass for results owed from before this start: for up

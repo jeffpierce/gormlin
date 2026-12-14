@@ -40,7 +40,7 @@ func TestHeldJobResultRetainsPublicationAcrossRestart(t *testing.T) {
 	if _, err = restarted.RebuildOutbox(ctx); err != nil {
 		t.Fatal(err)
 	}
-	saved, _, _, err := restarted.ReadJobResultSource(ctx, id)
+	saved, _, err := restarted.ReadJobResultSource(ctx, id)
 	if err != nil || !reflect.DeepEqual(saved.Publication, pub) {
 		t.Fatalf("reopened receipt lost: %+v %v", saved, err)
 	}

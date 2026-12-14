@@ -18,7 +18,7 @@ func (s *Store) DeliverHeldJobResult(ctx context.Context, record seam.JobResultO
 	if err != nil {
 		return seam.InboxItem{}, err
 	}
-	parent, _, err := s.jobResultChain(ctx, record.Result.Parent.Conversation)
+	parent, err := s.ResolveInboxDestination(ctx, record.Result.Parent.Conversation)
 	if err != nil {
 		return seam.InboxItem{}, err
 	}

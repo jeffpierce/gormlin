@@ -290,10 +290,3 @@ func (s *Store) RecoverJobResults(ctx context.Context) (queued, unreadable int, 
 		"queued", queued, "retained", st.retained, "effect", "final holds wait for the operator in Jobs; archived-parent results are delivered when their chat comes back")
 	return queued, 0, nil
 }
-
-// parentGone reports whether a parent read failed because the conversation no longer exists in the active
-// folder; such a result waits for the conversation to come back instead of being retried on a timer.
-func parentGone(err error) bool {
-	var typed seam.TypedError
-	return errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing
-}

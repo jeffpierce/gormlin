@@ -69,7 +69,7 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 			"effect", "items still in the queue log are not put back yet; input already in memory still activates and the next restore reads the log again")
 		return &InboxQueueReadError{Err: read.err}
 	}
-	lines, discordErr := s.repairDiscordQueue(ctx, q, lines)
+	lines, transferErr := s.finishInboxTransfers(ctx, q, lines)
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Item.ArrivalSequence < lines[j].Item.ArrivalSequence })
 	// The conversation each item goes on is read before flight.mu is taken;
 	// whether that conversation is listed, archived or gone is read under it
@@ -81,7 +81,7 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 			targets[i] = s.rolloverTarget(ctx, targets[i])
 		}
 	}
-	n, holds, deleted := s.replayInbox(ctx, f, q, lines, targets, discordErr == nil)
+	n, holds, deleted := s.replayInbox(ctx, f, q, lines, targets, transferErr == nil)
 	// Held because its conversation is archived: the log says so, so the
 	// message stays held for review after the conversation comes back.
 	holdArchivedInbox(s.homes, holds)
@@ -89,8 +89,8 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "replayed", n.replayed,
 		"held_for_review", n.held, "followed_rollover", n.followed, "settled", read.settled, "conversation_deleted", len(deleted),
 		"source_owned", n.sourceOwned, "already_live", n.alreadyLive, "skipped_lines", read.skipped, "lines", read.lines, "bytes_read", read.bytes,
-		"read_ms", read.elapsed.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds(), "path", q.path, "complete", discordErr == nil)
-	return discordErr
+		"read_ms", read.elapsed.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds(), "path", q.path, "complete", transferErr == nil)
+	return transferErr
 }
 
 type inboxReplayCounts struct{ replayed, held, followed, alreadyLive, sourceOwned int }
@@ -254,7 +254,11 @@ func restoreInboxWake(f *flightMemory, item seam.InboxItem, replay *inboxReplay)
 	wake, cmd := *replay.Admission, *replay.Command
 	registerWorkOrigin(wake.WorkOriginID, wake.Producer, cmd.ProducerRevision, dispatchOrigin{kind: wakeActionDiscriminator,
 		operationID: wake.OperationID, target: wake.Destination, binding: cmd.Binding, routeModel: cmd.RouteModel, input: cmd.Input})
-	f.wakes[item.ItemID] = &wakeRecord{admission: wake, command: cmd, queueSequence: wake.WakeSequence}
+	sequence := max(wake.WakeSequence, item.ArrivalSequence)
+	f.wakeSequenceMu.Lock()
+	f.wakeSeq = max(f.wakeSeq, sequence)
+	f.wakeSequenceMu.Unlock()
+	f.wakes[item.ItemID] = &wakeRecord{admission: wake, command: cmd, queueSequence: sequence}
 }
 
 func (s *Store) logInboxReoffered(item seam.InboxItem, kind string, extra ...any) {

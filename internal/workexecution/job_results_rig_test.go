@@ -170,7 +170,7 @@ func (p rigParents) ReadJobResultParentStatus(_ context.Context, parent seam.Job
 type rigPublisher struct{ r *recoveryRig }
 
 func (p rigPublisher) PublishJobResult(ctx context.Context, id seam.OpaqueID, _ uint64) (seam.JobResultPublication, error) {
-	row, _, _, err := p.r.store.ReadJobResultSource(ctx, id)
+	row, _, err := p.r.store.ReadJobResultSource(ctx, id)
 	if err != nil {
 		return seam.JobResultPublication{}, err
 	}
@@ -181,9 +181,10 @@ func (p rigPublisher) PublishJobResult(ctx context.Context, id seam.OpaqueID, _ 
 			Message: "The parent conversation is archived.", UnderlyingCause: seam.UnderlyingCause{Type: "conversation_archived"}}
 	}
 	p.r.published[id]++
-	return seam.JobResultPublication{ResultID: id, ReceiptID: "publication-" + id, Wake: seam.WakeAdmission{SchemaVersion: seam.WakeAdmissionSchema,
+	pub := seam.JobResultPublication{ResultID: id, ReceiptID: "publication-" + id, Wake: seam.WakeAdmission{SchemaVersion: seam.WakeAdmissionSchema,
 		WorkOriginID: "wake", CommandID: "command", OperationID: "operation", TraceID: "trace", ReceiptID: "wake-receipt",
-		ProducerRevision: 1, WakeSequence: 1, Frame: seam.FrameCoordinate{FrameID: "frame"}}}, nil
+		ProducerRevision: 1, WakeSequence: 1, Frame: seam.FrameCoordinate{FrameID: "frame"}}}
+	return pub, p.r.store.EnrollQueuedJobResult(ctx, row.Result.Source, pub)
 }
 
 // recordLog keeps every record, with its attributes, for the counts above.

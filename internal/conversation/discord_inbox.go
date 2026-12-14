@@ -36,7 +36,9 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	admission = frozen
 	// Apply records from explicitly opened legacy history before looking for
 	// this event, including when it has no reply or thread destination.
-	if err := s.RestoreDurableInbox(ctx); err != nil {
+	if err := s.restoreBeforeTransfer(ctx, func(r *inboxReplay) bool {
+		return r.Discord != nil && r.Discord.EventID == admission.Source.EventID && r.Discord.IntegrationID == admission.Source.IntegrationID
+	}); err != nil {
 		return out, err
 	}
 	if err := registerLoadedDiscordRoutes(); err != nil {

@@ -67,7 +67,7 @@ func TestDetachedResultRecoveryRefillsAndRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	expected := resultIdentity(seam.JobTerminalResult{Source: seam.JobTarget{JobID: "j0000", JobAttemptID: "attempt"}, SourceReceiptID: "receipt", WaiterID: "waiter"})
-	held, _, _, err := restarted.ReadJobResultSource(ctx, expected)
+	held, _, err := restarted.ReadJobResultSource(ctx, expected)
 	if err == nil || held.ResultID != "" {
 		t.Fatalf("delivered result was queued again: %+v %v", held, err)
 	}

@@ -13,8 +13,7 @@ func (s *Store) admitWake(ctx context.Context, producer *WorkProducer, cmd seam.
 	return s.admitWakeWithSource(ctx, producer, cmd, false)
 }
 
-// admitWakeWithSource permits an original-parent source and a proven
-// controlled-rollover destination only for the child-result publication owner.
+// A child result can address its parent's current rollover destination.
 func (s *Store) admitWakeWithSource(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand, rolloverSuccessor bool) (seam.WakeAdmission, error) {
 	out, err := s.prepareWakeWithSource(ctx, producer, cmd, rolloverSuccessor, seam.WakeAdmission{})
 	if err != nil {
@@ -40,7 +39,7 @@ func (s *Store) prepareWakeIdentity(ctx context.Context, producer *WorkProducer,
 		return out, frame, err
 	}
 	if emptyWakeSelection(cmd) && producer.identity.Kind != "heartbeat.occurrence" && producer.identity.Kind != agentMainMessageProducer && producer.identity.Kind != dagHoldWakeProducer {
-		return out, frame, admissionProtocol("wake_selection_missing", "This wake source has no provider selection provenance.")
+		return out, frame, admissionProtocol("wake_selection_missing", "This wake has no provider selection.")
 	}
 	if err = producer.validator(ctx, producer.identity, cmd.ProducerRevision); err != nil {
 		return out, frame, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The producer resource is unavailable.")
@@ -63,17 +62,24 @@ func (s *Store) prepareWakeIdentity(ctx context.Context, producer *WorkProducer,
 	if err = validateParentOrigin(ctx, cmd.ParentWorkOriginID, parentCoordinate); err != nil {
 		return out, frame, err
 	}
-	// Observed head, selection and attachment are provenance. The common inbox
-	// dispatch resolves the conversation's current choice when it consumes a batch.
+	return s.makeWake(ctx, producer, cmd, retained, "")
+}
+
+// Detached jobs have a target, payer and item ID saved at admission. Build
+// their frame with that ID even after a retry before the first queue write.
+func (s *Store) makeWake(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand, retained seam.WakeAdmission, itemID seam.OpaqueID) (out seam.WakeAdmission, frame seam.ConversationFrame, err error) {
 	created := time.Now().UTC()
 	if retained.WorkOriginID != "" {
 		out = retained
 	} else {
-		out = seam.WakeAdmission{SchemaVersion: seam.WakeAdmissionSchema, WorkOriginID: seam.NewOpaqueID(), CommandID: cmd.CommandID,
+		if itemID == "" {
+			itemID = seam.NewOpaqueID()
+		}
+		out = seam.WakeAdmission{SchemaVersion: seam.WakeAdmissionSchema, WorkOriginID: itemID, CommandID: cmd.CommandID,
 			OperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), Producer: producer.identity,
 			ProducerRevision: cmd.ProducerRevision, ParentWorkOriginID: cmd.ParentWorkOriginID, Source: cmd.Source, Destination: cmd.Destination,
 			Binding: cmd.Binding, RouteModel: cmd.RouteModel, ConfigRevision: cmd.ExpectedConfigRevision, Upstream: cmd.Upstream, CreatedAt: created}
-		out.WakeSequence, err = s.nextWakeVisibilitySequence(ctx, cmd.Destination.ConversationID)
+		out.WakeSequence, err = s.nextWakeVisibilitySequence(ctx)
 		if err != nil {
 			return out, frame, err
 		}
@@ -142,7 +148,7 @@ func (s *Store) activatePreparedWake(ctx context.Context, producer *WorkProducer
 	}
 	// Every wake, agent messages included, gets a queued line in the inbox
 	// queue log, so a restart offers it again until its settle line is written.
-	if err := s.persistWakeInboxLocked(f, record, wake, cmd, false); err != nil {
+	if err := s.persistWakeInboxLocked(ctx, f, record, wake, cmd, false); err != nil {
 		return err
 	}
 	if !record.durable {

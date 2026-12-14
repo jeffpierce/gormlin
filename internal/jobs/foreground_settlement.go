@@ -29,7 +29,7 @@ func settleWaiter(b *body) *seam.JobTerminalResult {
 		Exit: cloneExit(record.Exit), ObservedAt: record.UpdatedAt,
 	}
 	if b.Delivery == nil {
-		b.Delivery = &seam.JobResultOutboxRecord{ResultID: resultIdentity(*result), Result: *result,
+		b.Delivery = &seam.JobResultOutboxRecord{InboxItemID: seam.NewOpaqueID(), ResultID: resultIdentity(*result), Result: *result,
 			State: seam.JobResultPending, CreatedAt: record.UpdatedAt, UpdatedAt: record.UpdatedAt}
 	}
 	return result

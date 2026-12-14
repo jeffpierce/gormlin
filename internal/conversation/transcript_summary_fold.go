@@ -102,7 +102,7 @@ func (f *summaryFold) addHold(line transcriptFileLine) {
 // the caller's: they name the file the lines were read from.
 func summarizeState(id string, state *transcriptFileState) *transcriptSummary {
 	fold := state.summaryOf()
-	out := &transcriptSummary{Version: transcriptSummaryVersion, Lines: len(state.ordered)}
+	out := &transcriptSummary{Lines: len(state.ordered)}
 	facts, err := state.catalogOf(seam.OpaqueID(id))
 	if err != nil {
 		out.FactsErr = factsErrorOf(err)
@@ -134,8 +134,5 @@ func summarizeState(id string, state *transcriptFileState) *transcriptSummary {
 		}
 	}
 	out.Rollovers = append([]json.RawMessage(nil), fold.rollovers...)
-	if i, ok := fold.lastFact[wakeSequenceFact]; ok {
-		out.Wake = append(json.RawMessage(nil), state.ordered[i].Value...)
-	}
 	return out
 }

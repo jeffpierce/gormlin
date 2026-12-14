@@ -14,12 +14,11 @@ import (
 )
 
 // stickyFacts are the facts whose last value is part of what a conversation
-// is now: its title, its model choice, its native session, its plan, its wake
-// sequence. A read stops at the context floor (transcript_window.go), so a
+// is now: its title, its model choice, its native session and its plan. A read stops at the context floor (transcript_window.go), so a
 // compaction boundary carries their last values past itself: right after the
 // floor is written, each one is written again with the value it has, and
 // factStickyCarried says the floor is covered.
-var stickyFacts = []string{factMeta, modelChoiceFactName, factNativeSession, FactPlan, FactPlanReturn, wakeSequenceFact}
+var stickyFacts = []string{factMeta, modelChoiceFactName, factNativeSession, FactPlan, FactPlanReturn}
 
 // factStickyCarried marks that the sticky facts written before a context
 // floor were written again after it.
