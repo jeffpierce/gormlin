@@ -142,6 +142,15 @@ func (p *cefPageState) post(ctx context.Context, module seam.ModuleName, host ce
 			p.deferStateLocked(schema, operationID, handle, message, receipt)
 			return nil
 		}
+		// Active with this schema still held: a replay refused it for a reason
+		// other than not-ready (flushLocked). This newer state supersedes it,
+		// so the next load or activation never replays the older one over it.
+		if held := p.pending[schema]; held != "" {
+			delete(p.pending, schema)
+			_, heldID := deferredCEFStateIdentity(kind, held)
+			receipt("shell.cef.page.held_superseded", "schema", schema, "handle", handle, "op_id", operationID,
+				"held_op_id", heldID, "decision", "older_held_state_dropped", "cause", "newer_post_of_same_schema")
+		}
 		if err := host.PostShellMessage(cef.RetryNotReady(ctx), handle, message, seam.ModuleBrowser); err != nil {
 			if cefWindowClosing(host) {
 				p.retired = true
