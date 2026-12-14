@@ -44,7 +44,7 @@ func Definition() tools.ToolDefinition {
 			"Omit database to use your personal database, then the global default. Saving to a database name that does not exist creates it (1-64 letters, digits, _ or -, starting with a letter or digit). " +
 			"save without memory_id creates a memory and returns its id; content is required. save with memory_id updates it: subject, memory_type, content, keywords, tags and foundational you leave out stay as they are. archived is always applied (leaving it out saves false). Send an empty list to clear keywords or tags, foundational false to unset it. Content may not be empty and may be up to 8 MiB. " +
 			"get returns up to max_bytes (default 65536) of content from offset_bytes, with the total size and the next offset. " +
-			"A save or delete receipt reports what the write set in motion: occurrence (a new memory only) is linked, suggested, none or unavailable, and embedding_state is queued (automatic embedding admitted), failed (embedding_cause says why), not_queued or not_applicable - the admission, not a wait for the vector. A new memory may come back linked occurrence_of an existing one (keyword and meaning agreed) or with possible occurrences listed; unlink with palace graph if the link is wrong.",
+			"A save, delete, edit or copy_forward receipt reports what the write set in motion: occurrence (a new memory only) is linked, suggested, none or unavailable, and embedding_state is queued (automatic embedding admitted), failed (embedding_cause says why), not_queued or not_applicable - the admission, not a wait for the vector. A new memory may come back linked occurrence_of an existing one (keyword and meaning agreed) or with possible occurrences listed; unlink with palace graph if the link is wrong.",
 		InputSchema: []byte(schema),
 	}
 }
@@ -129,12 +129,12 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			if p.Action == "edit" {
 				editsApplied = len(edits)
 			}
-			slog.InfoContext(ctx, "Palace memory tool receipt", "module", "tools", "family", FamilyName, "receipt", true, "action", p.Action, "database", receipt.Database, "memory_id", *p.MemoryID, "new_memory_id", receipt.Memory.ID, "edits_applied", editsApplied, "content_bytes_before", before, "content_bytes_after", len([]byte(receipt.Memory.Content)), "prior_version", prior)
+			slog.InfoContext(ctx, "Palace memory tool receipt", "module", "tools", "family", FamilyName, "receipt", true, "action", p.Action, "database", receipt.Database, "memory_id", *p.MemoryID, "new_memory_id", receipt.Memory.ID, "edits_applied", editsApplied, "content_bytes_before", before, "content_bytes_after", len([]byte(receipt.Memory.Content)), "prior_version", prior, "embedding_state", receipt.EmbeddingState, "embedding_cause", receipt.EmbeddingCause)
 			sourceID := int64(0)
 			if p.Action == "copy_forward" {
 				sourceID = *p.MemoryID
 			}
-			return boundedJSON(editCopyResult{Database: receipt.Database, MemoryID: receipt.Memory.ID, SourceMemoryID: sourceID, EditsApplied: editsApplied, ContentBytesBefore: before, ContentBytesAfter: len([]byte(receipt.Memory.Content)), PriorVersion: prior, CitationEdges: receipt.CitationEdges})
+			return boundedJSON(editCopyResult{Database: receipt.Database, MemoryID: receipt.Memory.ID, SourceMemoryID: sourceID, EditsApplied: editsApplied, ContentBytesBefore: before, ContentBytesAfter: len([]byte(receipt.Memory.Content)), PriorVersion: prior, CitationEdges: receipt.CitationEdges, EmbeddingState: receipt.EmbeddingState, EmbeddingCause: receipt.EmbeddingCause})
 		default:
 			return tools.ToolResult{}, &Error{Code: seam.CodeProtocolUnqualified, Message: "unknown Palace memory action"}
 		}
@@ -212,6 +212,9 @@ type editCopyResult struct {
 	ContentBytesAfter  int                             `json:"content_bytes_after"`
 	PriorVersion       string                          `json:"prior_version,omitempty"`
 	CitationEdges      *seam.PalaceCitationEdgeOutcome `json:"citation_edges,omitempty"`
+	// The automatic-embedding admission, as on mutationResult.
+	EmbeddingState seam.PalaceEmbeddingState `json:"embedding_state,omitempty"`
+	EmbeddingCause string                    `json:"embedding_cause,omitempty"`
 }
 
 func contentBytesBefore(after string, edits []seam.PalaceMemoryEdit) int {

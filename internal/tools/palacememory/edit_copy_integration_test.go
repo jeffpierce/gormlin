@@ -17,8 +17,7 @@ import (
 )
 
 type mutationResult struct {
-	Database string `json:"database"`
-	MemoryID int64  `json:"memory_id"`
+	MemoryID int64 `json:"memory_id"`
 }
 type editCopyResult struct {
 	Database           string `json:"database"`
@@ -27,6 +26,7 @@ type editCopyResult struct {
 	ContentBytesBefore int    `json:"content_bytes_before"`
 	ContentBytesAfter  int    `json:"content_bytes_after"`
 	PriorVersion       string `json:"prior_version"`
+	EmbeddingState     string `json:"embedding_state"`
 }
 type getResult struct {
 	Memory seam.PalaceMemory `json:"memory"`
@@ -97,7 +97,7 @@ func TestMemoryEditAndCopyForwardRegisteredToolProbe(t *testing.T) {
 	id := saved.MemoryID
 	var edited editCopyResult
 	decode(call(fmt.Sprintf(`{"action":"edit","database":"main","memory_id":%d,"edits":[{"search":"alpha","replace":"ALPHA"},{"search":"omega","replace":"OMEGA"}]}`, id)), &edited)
-	if edited.MemoryID != id || edited.EditsApplied != 2 || edited.ContentBytesBefore != 18 || edited.ContentBytesAfter != 18 || edited.PriorVersion == "" {
+	if edited.MemoryID != id || edited.EditsApplied != 2 || edited.ContentBytesBefore != 18 || edited.ContentBytesAfter != 18 || edited.PriorVersion == "" || edited.EmbeddingState != "queued" {
 		t.Fatalf("edit receipt=%+v", edited)
 	}
 	var read getResult
@@ -111,7 +111,7 @@ func TestMemoryEditAndCopyForwardRegisteredToolProbe(t *testing.T) {
 	decode(call(fmt.Sprintf(`{"action":"save","database":"main","memory":{"subject":"large copy probe","memory_type":"note","content":%q,"keywords":["large-key"],"tags":["large-tag"]}}`, large)), &largeSaved)
 	var copied editCopyResult
 	decode(call(fmt.Sprintf(`{"action":"copy_forward","database":"main","memory_id":%d}`, largeSaved.MemoryID)), &copied)
-	if copied.MemoryID == 0 || copied.MemoryID == largeSaved.MemoryID || copied.ContentBytesAfter != len([]byte(large)) || copied.PriorVersion == "" {
+	if copied.MemoryID == 0 || copied.MemoryID == largeSaved.MemoryID || copied.ContentBytesAfter != len([]byte(large)) || copied.PriorVersion == "" || copied.EmbeddingState != "queued" {
 		t.Fatalf("copy receipt=%+v", copied)
 	}
 	var copyRead getResult
