@@ -19,7 +19,6 @@ func TestEnsurePersonalDatabaseCreatesAndReplaysAsExisting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	closeOnCleanup(t, store)
 	agent := seam.OpaqueID("agent:prime:main")
 	first, err := store.EnsurePersonalDatabase(personalWriter(t.Context(), string(agent), "op-1"), agent)
 	if err != nil || !first.Created || first.Database != personalDatabaseName(agent) || len(first.Database) != 62 {
@@ -36,7 +35,6 @@ func TestEnsurePersonalDatabaseSerializesConcurrentFirstUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	closeOnCleanup(t, store)
 	const count = 8
 	results := make(chan seam.PalacePersonalDatabase, count)
 	errors := make(chan error, count)
@@ -82,7 +80,6 @@ func TestEnsurePersonalDatabaseReturnsTargetAndRefusesCorruptExisting(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	closeOnCleanup(t, store)
 	agent := seam.OpaqueID("agent:writer")
 	name := personalDatabaseName(agent)
 	if got, err := store.EnsurePersonalDatabase(t.Context(), agent); err != nil || got.Database != name || !got.Created {
