@@ -36,7 +36,7 @@ type withdrawalWait struct {
 // waited) is the gather stopping, not a failed withdrawal: it is not counted
 // and is logged at DEBUG. Any other error is a failed withdrawal with its
 // cause, even when the context also ended meanwhile.
-func (s *Store) withdrawalFailed(_ context.Context, item seam.InboxItem, stage string, err error) {
+func (s *Store) withdrawalFailed(item seam.InboxItem, stage string, err error) {
 	if contextEnded(err) {
 		s.log.Debug("conversation.wake.supersede_stopped", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
 			"stage", stage, "cause", diag.ErrorText(err), "effect", "the gather stops; the wake stays pending for the next one")

@@ -137,7 +137,7 @@ func (s *Store) cancelPendingInbox(ctx context.Context, item seam.InboxItem, cau
 	// Archive and rollover share this conversation's placement lease.
 	lease, err := s.homes.ConversationLifecycle().Acquire(ctx, string(item.ConversationID))
 	if err != nil {
-		s.withdrawalFailed(ctx, item, "lease", err)
+		s.withdrawalFailed(item, "lease", err)
 		return false, err
 	}
 	defer lease.Release()
@@ -149,7 +149,7 @@ func (s *Store) cancelPendingInbox(ctx context.Context, item seam.InboxItem, cau
 		return false, nil
 	}
 	if err := inboxMutationIO(f, r, func() error { return s.supersedeGoalWake(ctx, item) }); err != nil {
-		s.withdrawalFailed(ctx, item, "write", err)
+		s.withdrawalFailed(item, "write", err)
 		return false, err
 	}
 	if f.inbox[item.ItemID] != r || !sameJSON(r.item, item) {
