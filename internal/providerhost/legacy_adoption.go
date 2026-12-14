@@ -12,37 +12,43 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// AdoptLegacySources makes one pass through the canonical pending legacy refs.
-// Failed enrollment never becomes a done marker. Existing authority locators
-// stay private and untouched; removed/disabled desired rows are never recreated.
-func AdoptLegacySources(ctx context.Context, r *Resources, a *config.Authority, _ seam.SurfaceEndpoint, log *slog.Logger) (bool, error) {
+// AdoptLegacySources makes one pass through the canonical pending legacy refs
+// and reports whether every ref is adopted and the cause of the last ref that
+// failed in this pass (empty when none did). Failed enrollment never becomes
+// a done marker. Existing authority locators stay private and untouched;
+// removed/disabled desired rows are never recreated.
+func AdoptLegacySources(ctx context.Context, r *Resources, a *config.Authority, _ seam.SurfaceEndpoint, log *slog.Logger) (bool, string, error) {
 	if err := contextErr(ctx); err != nil {
-		return false, err
+		return false, "", err
 	}
 	if r == nil || r.Credentials == nil || r.Runtime == nil || r.Activation == nil || a == nil {
-		return false, startupError(seam.CodePolicyUnavailable, "provider_resources_unavailable", "Provider startup resources are unavailable.")
+		return false, "", startupError(seam.CodePolicyUnavailable, "provider_resources_unavailable", "Provider startup resources are unavailable.")
 	}
 	if log == nil {
 		log = slog.Default()
 	}
 	if err := settleStartupPublication(ctx, r, log); err != nil {
-		return false, err
+		return false, "", err
 	}
 	initial, err := a.Read(ctx)
 	if err != nil {
-		return false, startupMap(err, "legacy_adoption_read_failed")
+		return false, "", startupMap(err, "legacy_adoption_read_failed")
 	}
 	if initial.Config.ProviderOrigin != config.LegacyAdoptedProviderOrigin || initial.Config.Providers == nil {
-		return true, nil
+		return true, "", nil
 	}
-	complete := true
+	complete, failure := true, ""
+	failed := func(kind string, ref providerconfig.CredentialReference, cause string) {
+		complete, failure = false, sanitizeCause(cause)
+		logLegacyAdoption(log, "failed", kind, ref, cause)
+	}
 	for _, reference := range initial.Config.Providers.Desired.Credentials {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return false, "", err
 		}
 		current, err := a.Read(ctx)
 		if err != nil {
-			return false, startupMap(err, "legacy_adoption_read_failed")
+			return false, "", startupMap(err, "legacy_adoption_read_failed")
 		}
 		ref, found := legacyDesiredReference(current, reference.ID)
 		if !found {
@@ -54,14 +60,12 @@ func AdoptLegacySources(ctx context.Context, r *Resources, a *config.Authority, 
 		}
 		state, err := r.Credentials.ReadEnrollmentState(ctx, ref.SourceID, ref.ID)
 		if err != nil {
-			complete = false
-			logLegacyAdoption(log, "failed", kind, ref, startupCause(err))
+			failed(kind, ref, startupCause(err))
 			continue
 		}
 		if state.SourceExists && (state.Source.AccountID != ref.AccountID || !state.Source.Enabled) ||
 			state.ReferenceExists && (state.Reference.AccountID != ref.AccountID || state.Reference.SourceID != ref.SourceID || !state.Reference.Enabled) {
-			complete = false
-			logLegacyAdoption(log, "failed", kind, ref, "legacy_enrollment_identity_unavailable")
+			failed(kind, ref, "legacy_enrollment_identity_unavailable")
 			continue
 		}
 		if state.SourceExists && state.ReferenceExists {
@@ -71,7 +75,7 @@ func AdoptLegacySources(ctx context.Context, r *Resources, a *config.Authority, 
 
 		command, err := buildLegacyRetryCommand(ctx, current, r.Credentials, ref, state, log)
 		if err != nil {
-			logLegacyAdoption(log, "failed", kind, ref, startupCause(err))
+			failed(kind, ref, startupCause(err))
 			continue
 		}
 		rebuild := func(ctx context.Context, live config.Snapshot) (provideractivation.ProviderCommand, error) {
@@ -82,12 +86,12 @@ func AdoptLegacySources(ctx context.Context, r *Resources, a *config.Authority, 
 			if r.Runtime.Diagnostics().Held {
 				_ = settleStartupPublication(ctx, r, log)
 			}
-			logLegacyAdoption(log, "failed", kind, ref, startupCause(err))
+			failed(kind, ref, startupCause(err))
 			continue
 		}
 		logLegacyAdoption(log, "adopted", kind, ref, "")
 	}
-	return complete, nil
+	return complete, failure, nil
 }
 
 func buildLegacyRetryCommand(ctx context.Context, snapshot config.Snapshot, credentials *credentialauthority.Authority, ref providerconfig.CredentialReference, state credentialauthority.EnrollmentState, log *slog.Logger) (provideractivation.ProviderCommand, error) {
@@ -178,20 +182,17 @@ func legacyReferenceKind(snapshot config.Snapshot, ref providerconfig.Credential
 	return "", false
 }
 
-// legacyAdoptionFailing tracks refs reported as failing. Every pass runs in
+// logLegacyAdoption writes one ref's outcome. Every pass runs in
 // startLegacyAdoption's retry loop, which tries again until every ref is
-// adopted, so the line that opens a ref's failure (or a changed cause) is
-// that loop's one start-failing WARN for the ref, written at every level
-// (FailRetried, like diag.LogRetryWarn); repeats are DEBUG.
-var legacyAdoptionFailing diag.Transition
-
+// adopted, so a ref that failed is a retried failure: one INFO line with its
+// cause per pass, written at every level (diag.LogRetried). The loop writes
+// its failing wait's one WARN (legacyAdoptionWait).
 func logLegacyAdoption(log *slog.Logger, state, kind string, ref providerconfig.CredentialReference, cause string) {
+	args := []any{"module", "providerhost", "kind", kind, "account_id", ref.AccountID, "reference_id", ref.ID, "source_id", ref.SourceID}
 	if state == "adopted" {
-		adopted := []any{"module", "providerhost", "kind", kind, "account_id", ref.AccountID, "reference_id", ref.ID, "source_id", ref.SourceID}
-		if !legacyAdoptionFailing.Recover(log, ref.ID, "legacy source adopted", adopted...) {
-			log.Info("legacy source adopted", adopted...)
-		}
+		log.Info("legacy source adopted", append(args, "receipt", true)...)
 		return
 	}
-	legacyAdoptionFailing.FailRetried(log, ref.ID, sanitizeCause(cause), "legacy source adoption "+state, "module", "providerhost", "effect", "the legacy credential is not carried into the new account model; the account may stay without its credential", "kind", kind, "account_id", ref.AccountID, "reference_id", ref.ID, "source_id", ref.SourceID, "cause", sanitizeCause(cause), diag.KeyWillRetry, true)
+	diag.LogRetried(log, "legacy source adoption "+state, append(args, "cause", sanitizeCause(cause),
+		"effect", "the legacy credential is not carried into the new account model until a later pass adopts it")...)
 }

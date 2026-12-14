@@ -43,20 +43,6 @@ func NewTransition(bound int) *Transition { return &Transition{bound: bound} }
 // the key has only one); it is not logged, so attrs carry it. Fail adds
 // "prior_cause" when the cause changed and "repeat" on a repeat.
 func (t *Transition) Fail(log *slog.Logger, level slog.Level, key, cause, msg string, attrs ...any) {
-	t.fail(log, level, context.Background(), key, cause, msg, attrs)
-}
-
-// FailRetried is Fail for a failure its owner tries again on its own (a retry
-// loop): the line that opens an episode, the first failure or a changed
-// cause, is that loop's one start-failing WARN, written at every log level
-// like LogRetryWarn. Repeats stay DEBUG and Recover is unchanged.
-func (t *Transition) FailRetried(log *slog.Logger, key, cause, msg string, attrs ...any) {
-	t.fail(log, slog.LevelWarn, context.WithValue(context.Background(), everyLevelKey{}, true), key, cause, msg, attrs)
-}
-
-// fail writes the line that opens an episode (or an untracked key's line)
-// with ctx; a repeat is DEBUG under no special context.
-func (t *Transition) fail(log *slog.Logger, level slog.Level, opening context.Context, key, cause, msg string, attrs []any) {
 	repeat, prior, tracked, boundHit := t.record(key, cause)
 	ctx := context.Background()
 	if boundHit {
@@ -65,14 +51,14 @@ func (t *Transition) fail(log *slog.Logger, level slog.Level, opening context.Co
 	}
 	switch {
 	case !tracked:
-		log.Log(opening, level, msg, attrs...)
+		log.Log(ctx, level, msg, attrs...)
 	case repeat > 0:
 		log.Log(ctx, slog.LevelDebug, msg, append(attrs, "repeat", repeat)...)
 	default:
 		if prior != "" {
 			attrs = append(attrs, "prior_cause", prior)
 		}
-		log.Log(opening, level, msg, attrs...)
+		log.Log(ctx, level, msg, attrs...)
 	}
 }
 
