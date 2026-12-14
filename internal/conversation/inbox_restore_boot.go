@@ -37,7 +37,8 @@ import (
 // executor's retry adds no line of its own above DEBUG, and the inbox is not marked put
 // back, so the next call (the work executor's retry, an archive check, a
 // delete) reads the file again; a delivery waits for the first try only. A
-// torn last line is skipped.
+// torn last line is skipped. A plain wake is in this log; only a merge or goal
+// wake is restored by its own source owner and skipped here.
 func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -63,6 +64,9 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	}
 	lines, read := q.takeReplay()
 	if read.err != nil {
+		s.log.Info("conversation.inbox.restore_failed", "module", "conversation", "path", q.path, "cause", read.err.Error(),
+			"bytes_read", read.bytes, "lines", read.lines, "skipped_lines", read.skipped,
+			"effect", "items still in the queue log are not put back yet; input already in memory still activates and the next restore reads the log again")
 		return &InboxQueueReadError{Err: read.err}
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Item.ArrivalSequence < lines[j].Item.ArrivalSequence })
@@ -115,7 +119,7 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 	for i, line := range lines {
 		f.inboxSeq = max(f.inboxSeq, line.Item.ArrivalSequence)
 		if line.Replay != nil && line.Replay.SourceOwned {
-			n.sourceOwned++ // its goal or job owner puts it back, or withdrew it
+			n.sourceOwned++ // its merge or goal owner puts it back, or withdrew it
 			continue
 		}
 		place := s.conversationPlaceOf(targets[i])

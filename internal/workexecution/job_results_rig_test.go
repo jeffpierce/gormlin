@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,20 +24,18 @@ type recoveryRig struct {
 	e     *Executor
 	logs  *recordLog
 
-	mu        sync.Mutex
-	lookups   map[string]int  // parent transcript lookups, by job id
-	archived  map[string]bool // parent conversations in the archive
-	failing   map[string]int  // job id: transient transcript failures left
-	committed map[string]bool // job id: the parent transcript holds its item
-	published map[seam.OpaqueID]int
-	ended     map[string]bool // parent chats whose work ended
-	statusErr map[string]int  // parent chat: parent-status read failures left
+	mu         sync.Mutex
+	archived   map[string]bool // parent conversations in the archive
+	statusRead int             // parent-status reads
+	published  map[seam.OpaqueID]int
+	ended      map[string]bool // parent chats whose work ended
+	statusErr  map[string]int  // parent chat: parent-status read failures left
 }
 
 func newRecoveryRig(t *testing.T) *recoveryRig {
 	t.Helper()
-	r := &recoveryRig{t: t, logs: &recordLog{}, lookups: map[string]int{}, archived: map[string]bool{}, failing: map[string]int{},
-		committed: map[string]bool{}, published: map[seam.OpaqueID]int{}, ended: map[string]bool{}, statusErr: map[string]int{}}
+	r := &recoveryRig{t: t, logs: &recordLog{}, archived: map[string]bool{},
+		published: map[seam.OpaqueID]int{}, ended: map[string]bool{}, statusErr: map[string]int{}}
 	log := slog.New(&recordHandler{root: r.logs})
 	h, err := homes.Open(t.TempDir(), log)
 	if err != nil {
@@ -50,49 +47,26 @@ func newRecoveryRig(t *testing.T) *recoveryRig {
 	return r
 }
 
-// restart is a new process on the same files: a new store (new delivery epoch) and a new executor.
+// restart is a new process on the same files: a new store and a new executor.
 func (r *recoveryRig) restart() {
 	log := slog.New(&recordHandler{root: r.logs})
 	r.store = jobs.NewStore(r.h, log)
-	if err := r.store.InstallResultObserver(r.transcript); err != nil {
-		r.t.Fatal(err)
-	}
 	r.store.SetJobResultResolutionDependencies(rigParents{r}, nil)
 	r.e = &Executor{jobResults: r.store, jobPublisher: rigPublisher{r}, log: log}
 	r.e.wake.init()
 }
 
-func (r *recoveryRig) transcript(_ context.Context, chat seam.OpaqueID, ref string) (bool, error) {
-	id := strings.TrimPrefix(ref, "job ")
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.lookups[id]++
-	if r.failing[id] > 0 {
-		r.failing[id]--
-		return false, fmt.Errorf("transcript of %s is locked by another reader", chat)
-	}
-	if r.archived[string(chat)] {
-		return false, seam.TypedError{Code: seam.CodeConversationMissing, Message: "The conversation is archived.",
-			UnderlyingCause: seam.UnderlyingCause{Type: "conversation_archived"}}
-	}
-	return r.committed[id], nil
-}
-
 func (r *recoveryRig) totalLookups() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	n := 0
-	for _, c := range r.lookups {
-		n += c
-	}
-	return n
+	return r.statusRead
 }
 
 // Kinds of retained job the rig writes.
 const (
 	plainJob     = iota // answered in line: no transferred waiter, owes nothing
-	deliveredJob        // delivered by an earlier run; the parent transcript holds it
-	owedJob             // delivered by an earlier run, but the parent transcript lacks it: owed across the restart
+	deliveredJob        // enrolled with its saved publication: delivered by an earlier run
+	owedJob             // enrolled without its publication: an incomplete delivery owed across the restart
 	finalHeldJob        // wake outcome unknown: held for the operator, parent chat active
 	archivedJob         // finished while its parent chat was archived
 )
@@ -112,7 +86,6 @@ func (r *recoveryRig) write(id string, kind int) {
 		Record   seam.JobRecord              `json:"record"`
 		Waiter   *seam.JobWaiter             `json:"waiter,omitempty"`
 		Delivery *seam.JobResultOutboxRecord `json:"result_delivery,omitempty"`
-		Epoch    seam.OpaqueID               `json:"result_delivery_epoch,omitempty"`
 	}{Record: rec}
 	if kind != plainJob {
 		b.Waiter = &seam.JobWaiter{JobWaiterTarget: seam.JobWaiterTarget{JobWaiterIdentity: seam.JobWaiterIdentity{JobTarget: target, WaiterID: "waiter"}},
@@ -120,10 +93,11 @@ func (r *recoveryRig) write(id string, kind int) {
 	}
 	result := seam.JobTerminalResult{SchemaVersion: seam.JobTerminalResultSchema, Source: target, SourceReceiptID: "receipt", WaiterID: "waiter", Parent: parent, Outcome: seam.JobSucceeded, ObservedAt: at}
 	switch kind {
-	case deliveredJob, owedJob:
+	case deliveredJob:
 		b.Delivery = &seam.JobResultOutboxRecord{ResultID: seam.OpaqueID("job-result-" + id), Result: result, State: seam.JobResultEnrolled, Revision: 1, CreatedAt: at, UpdatedAt: at}
-		b.Epoch = "an-earlier-run"
-		r.committed[id] = kind == deliveredJob
+		b.Delivery.Publication = &seam.JobResultPublication{ResultID: b.Delivery.ResultID, ReceiptID: "publication-" + b.Delivery.ResultID}
+	case owedJob:
+		b.Delivery = &seam.JobResultOutboxRecord{ResultID: seam.OpaqueID("job-result-" + id), Result: result, State: seam.JobResultEnrolled, Revision: 1, CreatedAt: at, UpdatedAt: at}
 	case finalHeldJob:
 		b.Delivery = &seam.JobResultOutboxRecord{ResultID: seam.OpaqueID("job-result-" + id), Result: result, State: seam.JobResultHeld,
 			ReasonCode: "job_result_delivery_unknown", Revision: 1, CreatedAt: at, UpdatedAt: at}
@@ -138,7 +112,7 @@ func (r *recoveryRig) write(id string, kind int) {
 }
 
 // pass runs one recovery pass the way the loop does and returns what it read: jobs examined by the recovery
-// scan, jobs listed by store-wide scans, and parent transcript lookups.
+// scan, jobs listed by store-wide scans, and parent status lookups.
 func (r *recoveryRig) pass() (examined, listed, lookups int) {
 	mark, before := r.logs.len(), r.totalLookups()
 	r.e.recoverJobResults(context.Background(), 1)
@@ -181,6 +155,7 @@ func (p rigParents) ReadJobResultParentStatus(_ context.Context, parent seam.Job
 	chat := string(parent.Conversation.ConversationID)
 	p.r.mu.Lock()
 	defer p.r.mu.Unlock()
+	p.r.statusRead++
 	if p.r.statusErr[chat] > 0 {
 		p.r.statusErr[chat]--
 		return seam.JobResultParentStatus{State: seam.JobResultParentUnreadable, Cause: "conversation_lookup_failed"}, fmt.Errorf("catalog of %s is busy", chat)
@@ -191,7 +166,7 @@ func (p rigParents) ReadJobResultParentStatus(_ context.Context, parent seam.Job
 	return seam.JobResultParentStatus{State: seam.JobResultParentActive, EvidenceSource: "conversation_lookup", Cause: "primary_conversation_present"}, nil
 }
 
-// rigPublisher wakes the parent the way the conversation publisher does: its transcript then holds the item.
+// rigPublisher wakes the parent the way the conversation publisher does.
 type rigPublisher struct{ r *recoveryRig }
 
 func (p rigPublisher) PublishJobResult(ctx context.Context, id seam.OpaqueID, _ uint64) (seam.JobResultPublication, error) {
@@ -200,9 +175,12 @@ func (p rigPublisher) PublishJobResult(ctx context.Context, id seam.OpaqueID, _ 
 		return seam.JobResultPublication{}, err
 	}
 	p.r.mu.Lock()
+	defer p.r.mu.Unlock()
+	if p.r.archived[string(row.Result.Parent.Conversation.ConversationID)] {
+		return seam.JobResultPublication{}, seam.TypedError{Code: seam.CodeConversationMissing, Phase: seam.PhaseValidation,
+			Message: "The parent conversation is archived.", UnderlyingCause: seam.UnderlyingCause{Type: "conversation_archived"}}
+	}
 	p.r.published[id]++
-	p.r.committed[string(row.Result.Source.JobID)] = true
-	p.r.mu.Unlock()
 	return seam.JobResultPublication{ResultID: id, ReceiptID: "publication-" + id, Wake: seam.WakeAdmission{SchemaVersion: seam.WakeAdmissionSchema,
 		WorkOriginID: "wake", CommandID: "command", OperationID: "operation", TraceID: "trace", ReceiptID: "wake-receipt",
 		ProducerRevision: 1, WakeSequence: 1, Frame: seam.FrameCoordinate{FrameID: "frame"}}}, nil

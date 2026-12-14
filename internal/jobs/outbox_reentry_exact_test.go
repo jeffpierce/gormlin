@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"sync/atomic"
@@ -100,53 +99,5 @@ func TestOutboxRecordsOverDifferentRetainedStateOfSameResult(t *testing.T) {
 	retained, err := s.loadRetained(target)
 	if err != nil || retained.Delivery == nil || retained.Delivery.ReasonCode != "latest" || retained.Delivery.Revision != 1 {
 		t.Fatalf("retained delivery: %+v %v", retained.Delivery, err)
-	}
-}
-
-type unreadableReentryLog struct {
-	store  *Store
-	called atomic.Bool
-	count  chan int
-	err    chan error
-}
-
-func (h *unreadableReentryLog) Enabled(context.Context, slog.Level) bool { return true }
-func (h *unreadableReentryLog) WithAttrs([]slog.Attr) slog.Handler       { return h }
-func (h *unreadableReentryLog) WithGroup(string) slog.Handler            { return h }
-func (h *unreadableReentryLog) Handle(ctx context.Context, record slog.Record) error {
-	if record.Message == "job result not queued: parent transcript unreadable" && h.called.CompareAndSwap(false, true) {
-		rows, err := h.store.PendingJobResults(ctx, 10)
-		h.count <- len(rows)
-		h.err <- err
-	}
-	return nil
-}
-
-func TestOutboxFailureLogReentryCanRetrySameJob(t *testing.T) {
-	s, h := observerFixture(t)
-	defer h.Close()
-	if err := s.save(observerJob(true)); err != nil {
-		t.Fatal(err)
-	}
-	logger := &unreadableReentryLog{store: s, count: make(chan int, 1), err: make(chan error, 1)}
-	s.log = slog.New(logger)
-	var attempts atomic.Int64
-	observerFinish(t, func() error {
-		_, err := s.RebuildOutbox(context.Background(), func(context.Context, seam.OpaqueID, string) (bool, error) {
-			if attempts.Add(1) == 1 {
-				return false, errors.New("synthetic unreadable transcript")
-			}
-			return false, nil
-		})
-		return err
-	})
-	if !logger.called.Load() {
-		t.Fatal("failure log was not delivered")
-	}
-	if err := <-logger.err; err != nil {
-		t.Fatal(err)
-	}
-	if count := <-logger.count; count != 1 {
-		t.Fatalf("same-job retry was suppressed by the old claim: %d", count)
 	}
 }

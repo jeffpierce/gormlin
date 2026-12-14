@@ -36,6 +36,12 @@ func TestJobResultWakeRestartClaimAndWithdrawal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A plain job wake is durable in the common inbox queue before its enrollment is reported:
+	// a reboot restores it even though jobs never republishes an enrolled result.
+	q, err := s.inboxQueue()
+	if err != nil || q == nil || !q.holds(first.Wake.WorkOriginID) {
+		t.Fatalf("job result wake is not in the common inbox queue: %v", err)
+	}
 	oldFlight, oldFrames := processFlight, frameStore
 	oldRollovers, oldOrder, oldBootstraps := hub.rollovers, hub.rolloverOrder, hub.bootstraps
 	t.Cleanup(func() {
@@ -49,6 +55,9 @@ func TestJobResultWakeRestartClaimAndWithdrawal(t *testing.T) {
 		return makeStore()
 	}
 	s = restart()
+	if q, err := s.inboxQueue(); err != nil || q == nil || !q.holds(first.Wake.WorkOriginID) {
+		t.Fatalf("job result wake did not survive a restart in the inbox queue: %v", err)
+	}
 	replay, err := s.publishDurableJobResult(ctx, record, producer, parent, 2)
 	if err != nil || !reflect.DeepEqual(first, replay) {
 		t.Fatalf("replay=%+v original=%+v err=%v", replay, first, err)

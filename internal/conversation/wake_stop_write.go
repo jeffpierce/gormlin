@@ -73,19 +73,26 @@ func (s *Store) persistWakeStop(ctx context.Context, f *flightMemory, row *inbox
 	if _, err := readCoordinate(ctx, item.ConversationID); err != nil {
 		return err
 	}
+	// An ordinary wake also leaves the common inbox queue; the owner fact is what stops its recovery from
+	// publishing it again, so it is written for a durable job wake too.
+	var settleErr error
 	if row.replay != nil && !row.replay.SourceOwned {
 		q, err := s.inboxQueue()
 		if err == nil {
-			_, err = q.settled(item.ItemID, "stopped")
+			_, settleErr = q.settled(item.ItemID, "stopped")
+		} else {
+			settleErr = err
 		}
-		return err
 	}
 	// The withdrawal is written without looking for an earlier one: an edit
 	// or settlement that already wrote it leaves a second, harmless line.
-	if item.Origin == "goal" {
-		return s.supersedeGoalWake(ctx, item)
+	switch item.Origin {
+	case "goal":
+		return errors.Join(settleErr, s.supersedeGoalWake(ctx, item))
+	case "job":
+		return errors.Join(settleErr, s.supersedeJobWake(ctx, item))
 	}
-	return s.supersedeJobWake(ctx, item)
+	return settleErr
 }
 
 func wakeStopWriteError() error {

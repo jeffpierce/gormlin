@@ -11,7 +11,7 @@ type inboxReplay struct {
 	Principal seam.OpaqueID           `json:"principal_id,omitempty"`
 	Admission *seam.WakeAdmission     `json:"wake_admission,omitempty"`
 	Command   *seam.WakeCreateCommand `json:"wake_command,omitempty"`
-	// Goal and job owners restore their own wakes, so the inbox queue log
+	// Merge and goal owners restore their own wakes, so the inbox queue log
 	// holds no line for them.
 	SourceOwned bool `json:"source_owned,omitempty"`
 }

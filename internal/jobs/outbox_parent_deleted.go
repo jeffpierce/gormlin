@@ -50,8 +50,8 @@ func (s *Store) settleParentDeleted(ctx context.Context, snapshot body, parent s
 	if fresh.Delivery != nil && fresh.Delivery.Resolution != nil && fresh.Delivery.Resolution.State == seam.JobResultResolutionPrepared {
 		return nil
 	}
-	if fresh.Delivery != nil && fresh.Delivery.State == seam.JobResultEnrolled && fresh.DeliveryEpoch == s.deliveryEpoch {
-		return nil // this run published it; nothing to settle
+	if deliverySettled(fresh.Delivery) {
+		return nil // its wake is delivered or the operator settled it; nothing to settle
 	}
 	prior := "none"
 	if fresh.Delivery == nil {
@@ -67,7 +67,6 @@ func (s *Store) settleParentDeleted(ctx context.Context, snapshot body, parent s
 	fresh.Delivery.Resolution = &seam.JobResultResolution{Choice: seam.JobResultChoiceDismiss, Actor: "system",
 		State: seam.JobResultResolutionSettled, Cause: "parent_ended", CreatedAt: settledAt, ResolvedAt: settledAt}
 	fresh.Delivery.Revision++
-	fresh.DeliveryEpoch = ""
 	if err := s.saveMutation(fresh); err != nil {
 		return err
 	}

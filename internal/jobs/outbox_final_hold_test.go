@@ -60,11 +60,10 @@ func TestFinalHeldJobResultIsNotRewrittenOrRequeued(t *testing.T) {
 		t.Fatal("same hold left the result in the queue")
 	}
 
-	// A recovery scan leaves it held and does not read the parent transcript.
-	reads := 0
-	n, err := s.RebuildOutbox(ctx, func(context.Context, seam.OpaqueID, string) (bool, error) { reads++; return false, nil })
-	if err != nil || n != 0 || reads != 0 {
-		t.Fatalf("rebuild queued=%d reads=%d err=%v", n, reads, err)
+	// A recovery scan leaves it held and does not queue or read it again.
+	n, err := s.RebuildOutbox(ctx)
+	if err != nil || n != 0 {
+		t.Fatalf("rebuild queued=%d err=%v", n, err)
 	}
 	if _, queued := s.outboxByJob[target]; queued {
 		t.Fatal("recovery re-queued a result whose wake outcome is unknown")
@@ -79,7 +78,7 @@ func TestFinalHeldJobResultIsNotRewrittenOrRequeued(t *testing.T) {
 	if _, err = s.RecordJobResultDelivery(ctx, id, second.Revision, transient); err != nil {
 		t.Fatal(err)
 	}
-	if n, err = s.RebuildOutbox(ctx, func(context.Context, seam.OpaqueID, string) (bool, error) { return false, nil }); err != nil || n != 1 {
+	if n, err = s.RebuildOutbox(ctx); err != nil || n != 1 {
 		t.Fatalf("transient hold not re-queued: n=%d err=%v", n, err)
 	}
 }

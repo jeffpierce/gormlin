@@ -69,25 +69,20 @@ func closeCommandJobs(authority *jobcontrol.Authority, log *slog.Logger) error {
 }
 
 // Both authorities share the jobs home.
-// The transcript observer is installed here, not at recovery, because the parents'
-// transcripts it consults belong to the conversation store. Installing it is cheap and
-// synchronous. The recovery pass that reads parent transcripts is recoverCommandJobResults,
-// which composition starts in the background once the host is published.
+// The result recovery pass runs once the host is published (recoverCommandJobResults).
 func commandJobResults(ctx context.Context, authority *jobcontrol.Authority, conversations *conversation.Store, dagStore *dag.Store) (seam.JobResultOutbox, seam.JobResultPublisher, error) {
 	store, ok := authority.Store.(*jobs.Store)
 	if !ok {
 		return nil, nil, fmt.Errorf("command jobs: result store is unavailable")
-	}
-	if err := store.InstallResultObserver(conversations.HoldsInboxSource); err != nil {
-		return nil, nil, fmt.Errorf("command jobs: result observer: %w", err)
 	}
 	store.SetJobResultResolutionDependencies(jobResultParentStatusReader{conversations: conversations, dag: dagStore}, conversations)
 	return store, conversation.NewJobResultPublisher(conversations, store.ReadJobResultSource), nil
 }
 
 // recoverCommandJobResults runs the bounded recovery pass for results owed from before this start: for up
-// to 64 retained terminal jobs without a delivery row it asks the parent transcript whether the result was
-// committed and queues the ones that were not. It blocks until the pass ends, so start it with `go` after
+// to 64 retained terminal jobs whose delivery is not settled (pending, held that can change, or enrolled
+// without its saved publication) it queues the result. An enrolled result with its saved publication is
+// delivered and is neither read nor queued again. It blocks until the pass ends, so start it with `go` after
 // Publish, passing the outbox commandJobResults returned. It logs its own outcome
 // (INFO "job result rebuild complete" or WARN "job result rebuild failed"); a failure leaves the
 // delivery pump working, since the pump's own recovery pass covers the same ground. When the pass ends it warms the

@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
@@ -11,8 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// jobResultChain fences publication with rollover and requires the entire
-// committed chain; an ambiguous link must never be interpreted as absence.
+// jobResultChain follows the parent's committed rollover links to the conversation that now owns its inbox.
 func (s *Store) jobResultChain(ctx context.Context, original seam.ConversationCoordinate) (seam.ConversationCoordinate, []seam.OpaqueID, error) {
 	return s.jobWakeChain(ctx, original, readCoordinate)
 }
@@ -22,9 +20,6 @@ func (s *Store) jobWakeChain(ctx context.Context, original seam.ConversationCoor
 	if err != nil {
 		return current, nil, err
 	}
-	if current.StandingAgentID != original.StandingAgentID {
-		return current, nil, generationStale("job_result_standing")
-	}
 	ids := []seam.OpaqueID{current.ConversationID}
 	seen := map[seam.OpaqueID]bool{current.ConversationID: true}
 	for {
@@ -32,21 +27,19 @@ func (s *Store) jobWakeChain(ctx context.Context, original seam.ConversationCoor
 		if err != nil {
 			return current, nil, err
 		}
-		if link.CommandID == "" || link.Phase != "committed" {
+		if link.CommandID == "" || link.Phase != "committed" || link.Successor == nil {
 			return current, ids, nil
 		}
-		if link.Predecessor.ConversationID != current.ConversationID || link.Predecessor.StandingAgentID != original.StandingAgentID || link.Successor == nil || link.Successor.ConversationID == "" || link.Successor.StandingAgentID != original.StandingAgentID || seen[link.Successor.ConversationID] {
-			return current, nil, fmt.Errorf("job result: invalid committed successor chain")
+		next := link.Successor.ConversationID
+		if next == "" || seen[next] {
+			return current, ids, nil // nothing usable to follow; a cycle stops here
 		}
-		current, err = read(ctx, link.Successor.ConversationID)
+		current, err = read(ctx, next)
 		if err != nil {
 			return current, nil, err
 		}
-		if current.StandingAgentID != original.StandingAgentID {
-			return current, nil, generationStale("job_result_successor_standing")
-		}
-		seen[current.ConversationID] = true
-		ids = append(ids, current.ConversationID)
+		seen[next] = true
+		ids = append(ids, next)
 	}
 }
 
@@ -205,7 +198,7 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		f.mu.Unlock()
 		return out, "pending", nil
 	}
-	if err = s.persistWakeInboxLocked(f, item, out.Wake, cmd, true); err != nil {
+	if err = s.persistWakeInboxLocked(f, item, out.Wake, cmd, qualify != nil); err != nil {
 		f.mu.Unlock()
 		return out, "", err
 	}

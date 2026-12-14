@@ -26,6 +26,32 @@ func (s *Store) outboxRecord(id seam.OpaqueID) (seam.JobResultOutboxRecord, erro
 	return *r, nil
 }
 
+// deliverySettled is the one rule for a result that is done: its wake is
+// enrolled with the saved publication (delivered, even across a restart), or
+// the operator's resolution settled it as delivered or dismissed. A pending,
+// held or incomplete (enrolled without a publication) result is not settled,
+// and neither is a saved publication alone while its delivery is held.
+func deliverySettled(d *seam.JobResultOutboxRecord) bool {
+	if d == nil {
+		return false
+	}
+	if d.State == seam.JobResultEnrolled && d.Publication != nil {
+		return true
+	}
+	return d.Resolution != nil && d.Resolution.State == seam.JobResultResolutionSettled &&
+		(d.State == seam.JobResultDelivered || d.State == seam.JobResultDismissed)
+}
+
+// dropQueuedResultLocked removes a result's stale in-process queue row. Caller holds s.mu.
+func (s *Store) dropQueuedResultLocked(id seam.OpaqueID, target seam.JobTarget) {
+	delete(s.outbox, id)
+	delete(s.outboxOrder.seq, id)
+	delete(s.outboxOrder.reads, id)
+	if s.outboxByJob[target] == id {
+		delete(s.outboxByJob, target)
+	}
+}
+
 // retainedOutboxRow returns the job file's delivery for a queue row: the file
 // is the record, the queue row only mirrors it. Caller holds s.mu.
 func (s *Store) retainedOutboxRow(row seam.JobResultOutboxRecord) (body, seam.JobResultOutboxRecord, error) {
@@ -37,10 +63,9 @@ func (s *Store) retainedOutboxRow(row seam.JobResultOutboxRecord) (body, seam.Jo
 		return body{}, seam.JobResultOutboxRecord{}, errStaleOutboxRow
 	}
 	current := *b.Delivery
-	// An enrolled receipt from a previous host remains subject to transcript
-	// reconciliation; the queue may retry that exact receipt, not invent one.
-	if current.State == seam.JobResultEnrolled && b.DeliveryEpoch != s.deliveryEpoch &&
-		row.State == seam.JobResultPending && row.Revision == current.Revision && reflect.DeepEqual(row.Publication, current.Publication) {
+	if current.State == seam.JobResultEnrolled && current.Publication == nil {
+		// Enrolled without its saved publication is an incomplete transfer: the wake never reached
+		// the inbox queue, so the result is offered for publication again under the same identity.
 		current.State = seam.JobResultPending
 	}
 	return b, current, nil
@@ -126,6 +151,12 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 	if err != nil {
 		return seam.JobResultOutboxRecord{}, err
 	}
+	if deliverySettled(&current) {
+		// The operator's resolution settled it (delivered or dismissed): a late
+		// publisher cannot reopen it.
+		s.dropQueuedResultLocked(resultID, queued.Result.Source)
+		return current, nil
+	}
 	if !ok {
 		r = &queued // not in the queue any more: the retained record is the state to extend
 	}
@@ -156,11 +187,6 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 		next.State, next.ReasonCode, next.Publication, next.UpdatedAt = delivery.State, delivery.ReasonCode, delivery.Publication, now()
 		next.Revision++
 		b.Delivery = &next
-		if delivery.State == seam.JobResultEnrolled {
-			b.DeliveryEpoch = s.deliveryEpoch
-		} else {
-			b.DeliveryEpoch = ""
-		}
 		if err := s.saveMutation(b); err != nil {
 			return seam.JobResultOutboxRecord{}, err
 		}
