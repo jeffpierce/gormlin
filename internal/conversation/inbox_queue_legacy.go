@@ -11,11 +11,14 @@ import (
 // Versions before the inbox queue log kept each queued message as an
 // "inbox_queue" fact line in its conversation's transcript; a "settled" line,
 // an "inbox_claim_v1" claim fact or a turn naming the item retired it. Those
-// versions looked for waiting messages in the head and tail of each transcript
-// (the window the conversation list reads). The first start that finds no
-// queue log reads that same window of each listed transcript once, carries
+// versions looked for waiting messages in the head and the newest 256 KiB of
+// each transcript (the window the conversation list reads). The first start
+// that finds no queue log reads the newest part of that window, once, carries
 // every message still waiting there into the queue log, and creates the file,
-// so no later start reads a transcript for the inbox.
+// so no later start reads a transcript for the inbox. Only the newest lines
+// are read: they run to the end of the file, so whatever retired a message
+// queued in them is in them too; a message queued in the head may have been
+// delivered in the unread middle and is not carried over.
 const (
 	legacyInboxQueueFact = "inbox_queue"
 	legacyInboxClaimFact = "inbox_claim_v1"
@@ -42,18 +45,18 @@ func (s *Store) importLegacyInbox(ctx context.Context, q *inboxQueueLog) []inbox
 		if ctx.Err() != nil {
 			break
 		}
-		path, transcriptID, pathErr := files.path(t.id)
+		path, _, pathErr := files.path(t.id)
 		if pathErr != nil {
 			continue
 		}
-		state, readErr := readTranscriptLite(path, t.id, transcriptID)
+		newest, _, readErr := readTranscriptTail(path, t.id)
 		if readErr != nil {
 			s.log.Warn("conversation.inbox.legacy_transcript_unread", "module", "conversation", "conversation_id", t.id, "path", path,
 				"cause", readErr.Error(), "effect", "messages an earlier version left queued in it are not carried over")
 			continue
 		}
 		read++
-		out = append(out, legacyWaitingInbox(t.id, state)...)
+		out = append(out, legacyWaitingInbox(t.id, newest)...)
 	}
 	written := 0
 	for _, line := range out {
@@ -75,15 +78,16 @@ func (s *Store) importLegacyInbox(ctx context.Context, q *inboxQueueLog) []inbox
 	return out
 }
 
-// legacyWaitingInbox is the queued items of one transcript window that nothing
-// retired, each with its latest content, in the order they were first queued.
-func legacyWaitingInbox(conversationID string, state *transcriptFileState) []inboxQueueLine {
+// legacyWaitingInbox is the queued items of a transcript's newest lines that
+// nothing retired, each with its latest content, in the order they were first
+// queued.
+func legacyWaitingInbox(conversationID string, lines []transcriptFileLine) []inboxQueueLine {
 	queued := map[seam.OpaqueID]inboxQueueLine{}
 	var order []seam.OpaqueID
 	gone := map[seam.OpaqueID]bool{}
 	review := map[seam.OpaqueID]string{} // held for review when it was unarchived
 	claims := map[seam.OpaqueID][]seam.OpaqueID{}
-	for _, line := range state.ordered {
+	for _, line := range lines {
 		switch {
 		case line.Kind == factKinds && line.Fact == legacyInboxQueueFact:
 			var q inboxQueueLine
