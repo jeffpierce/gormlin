@@ -134,10 +134,7 @@ func (s *Store) activatePreparedWake(ctx context.Context, producer *WorkProducer
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if old := f.wakes[wake.WorkOriginID]; old != nil {
-		if old.admission.CommandID != wake.CommandID || old.admission.OperationID != wake.OperationID || old.admission.Destination != wake.Destination || old.admission.Producer != wake.Producer {
-			return admissionConflict("wake_identity_changed", "The retained wake already belongs to a different admission.")
-		}
+	if f.wakes[wake.WorkOriginID] != nil {
 		return nil
 	}
 	if _, err := wakePublicationReplay(f, wake, cmd); err != nil {
