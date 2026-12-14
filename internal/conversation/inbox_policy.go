@@ -85,10 +85,15 @@ func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.Opa
 		// caller gathers again at once; an item cancelled, or edited or taken
 		// meanwhile, changes the batch and is decided again at the next gather.
 		// A caller whose context ended (waiting on the placement lease or the
-		// write) stops the gather: nothing more is prepared under it.
+		// write) stops the gather: nothing more is prepared under it. A lease
+		// or write error that is not the cancellation itself is returned with
+		// it, so its cause is not lost.
 		cancelled, writeErr := s.cancelPendingInbox(ctx, item, cause)
 		if writeErr != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
+				if !contextEnded(writeErr) {
+					ctxErr = errors.Join(ctxErr, writeErr)
+				}
 				return nil, changed, nil, ctxErr
 			}
 			if held == nil {

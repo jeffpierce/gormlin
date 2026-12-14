@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -31,10 +32,12 @@ type withdrawalWait struct {
 // will_retry=true, written whatever the log floor (diag.LogRetried), and the
 // withdrawalWarnAfter-th failure in a row adds one WARN, also at every level
 // (diag.LogRetryWarn): one per failing wait, not one per gather. An attempt
-// whose caller's context ended is the gather stopping, not a failed
-// withdrawal: it is not counted and is logged at DEBUG.
-func (s *Store) withdrawalFailed(ctx context.Context, item seam.InboxItem, stage string, err error) {
-	if ctx.Err() != nil {
+// that failed with the cancellation itself (its caller's context ended while it
+// waited) is the gather stopping, not a failed withdrawal: it is not counted
+// and is logged at DEBUG. Any other error is a failed withdrawal with its
+// cause, even when the context also ended meanwhile.
+func (s *Store) withdrawalFailed(_ context.Context, item seam.InboxItem, stage string, err error) {
+	if contextEnded(err) {
 		s.log.Debug("conversation.wake.supersede_stopped", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
 			"stage", stage, "cause", diag.ErrorText(err), "effect", "the gather stops; the wake stays pending for the next one")
 		return
@@ -62,6 +65,11 @@ func (s *Store) withdrawalFailed(ctx context.Context, item seam.InboxItem, stage
 	if failures == withdrawalWarnAfter {
 		diag.LogRetryWarn(s.log, "conversation.wake.supersede_still_failing", append(args, diag.KeyWillRetry, true, "first_cause", first)...)
 	}
+}
+
+// contextEnded reports an error that is a context's cancellation or deadline.
+func contextEnded(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // withdrawalSettled ends a goal wake's failing wait, if it has one: outcome

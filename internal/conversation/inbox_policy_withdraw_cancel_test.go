@@ -5,12 +5,46 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+// A withdrawal write that fails for its own reason while the gather's context
+// also ends keeps its cause: the failed withdrawal is logged with it at every
+// log level, and the gather returns the cancellation joined with it.
+func TestWithdrawalWriteErrorDuringCancellationKeepsItsCause(t *testing.T) {
+	s, target, goal, _, failed, _ := withdrawalFailureFixture(t)
+	var buf bytes.Buffer
+	h := diag.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	h.SetLevel(slog.LevelError)
+	s.log = slog.New(h)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	refusing := transcriptFileWrite
+	transcriptFileWrite = func(file *os.File, body []byte) (int, error) {
+		if bytes.Contains(body, []byte(`"phase":"superseded"`)) {
+			cancel() // the context ends while the write fails for its own reason
+		}
+		return refusing(file, body)
+	}
+	t.Cleanup(func() { transcriptFileWrite = refusing })
+	_, err := s.PrepareInboxTurn(ctx, seam.LiveControlTarget{OperationID: seam.NewOpaqueID(), Conversation: target}, 0)
+	if failed.Load() != 1 || !errors.Is(err, context.Canceled) || err == nil || !strings.Contains(err.Error(), "withdrawal write refused") {
+		t.Fatalf("gather err=%v failed_writes=%d; want the cancellation joined with the write's cause", err, failed.Load())
+	}
+	if got, ok := s.ReadInboxItem(goal.ItemID); !ok || got.State != "pending" {
+		t.Fatalf("goal wake after the failed withdrawal: %+v", got)
+	}
+	log := buf.String()
+	if !strings.Contains(log, `"msg":"conversation.wake.supersede_failed"`) || !strings.Contains(log, "withdrawal write refused") {
+		t.Fatalf("at --log-level error the failed withdrawal's cause is not in the log:\n%s", log)
+	}
+}
 
 // A tool-round gather whose context ends while a goal wake's withdrawal waits
 // on the placement lease stops there: it returns the cancellation, prepares
