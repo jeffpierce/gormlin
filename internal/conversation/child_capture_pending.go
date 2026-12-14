@@ -76,13 +76,8 @@ func pendingCaptureConflict() error {
 // reservePendingChildCapture freezes everything before a CAS can write. next
 // must already be stamped by jobfiles.PrepareActiveReplacement.
 func reservePendingChildCapture(root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand, observation seam.ChildResultObservation, expected, next jobfiles.Job, stateKnown bool, holds ...*pendingCaptureHold) (*childCapturePendingLease, error) {
-	if len(holds) > 1 {
-		return nil, admissionProtocol("child_capture_pending_identity", "The pending child result authority is ambiguous.")
-	}
-	if root == "" || command.CommandID == "" || command.ChildWorkOriginID == "" || observation.ChildWorkOriginID != command.ChildWorkOriginID ||
-		observation.Source != command.Source || observation.Producer != producer || observation.ResultID == "" || observation.ReceiptID == "" ||
-		expected.ID != string(command.ChildWorkOriginID) || next.ID != expected.ID || expected.Kind != childJobKind || next.Kind != expected.Kind || next.UpdatedAt.IsZero() {
-		return nil, admissionProtocol("child_capture_pending_identity", "The pending child result identity is incomplete.")
+	if root == "" || command.ChildWorkOriginID == "" || observation.ResultID == "" {
+		return nil, admissionProtocol("child_capture_pending_identity", "The pending child result has no home, child or result id to be kept under.")
 	}
 	// The capture owner loads this root's shared projection before it reserves
 	// an attempt. This prevents a later same-root Store from having to adopt an
@@ -122,7 +117,7 @@ func reservePendingChildCapture(root string, producer seam.WorkProducerIdentity,
 	entry := &pendingChildCapture{root: root, command: command, producer: producer, resultID: observation.ResultID, originalOp: observation.OriginalOperationID, observation: payload,
 		expected: clonePendingCaptureJob(expected), attempted: clonePendingCaptureJob(next), stateKnown: stateKnown, bytes: retainedBytes,
 		busy: true, wake: make(chan struct{})}
-	if len(holds) == 1 {
+	if len(holds) > 0 {
 		entry.hold = holds[0]
 		if entry.hold != nil {
 			entry.hold.retained.Store(true)

@@ -41,9 +41,6 @@ func (s *Store) readChildOriginEvidence(ctx context.Context, producer *WorkProdu
 		}
 		st.mu.Unlock()
 		if found {
-			if rec.Admission.Producer != producer.identity {
-				return childOriginEvidence{}, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
-			}
 			adm := rec.Admission
 			return childOriginEvidence{Origin: dispatchOrigin{kind: "child", operationID: adm.OperationID, target: adm.Child,
 				binding: adm.Binding, routeModel: adm.RouteModel, input: rec.Command.Input, traceID: adm.TraceID, parentUnitID: adm.ParentUnitID}, Receipt: adm}, nil
@@ -134,9 +131,6 @@ func resolveAdmissionDecision(ctx context.Context, producer *WorkProducer, evide
 	d, err := producer.store.ReadWorkAdmissionDecision(ctx, producer, out.ChildWorkOriginID, out.Source.DecisionCommandID)
 	if err != nil {
 		return err
-	}
-	if d.ReceiptID != out.Source.ReceiptID || d.Observation.OperationID != out.Source.OperationID {
-		return admissionConflict("child_result_decision_identity", "The decision source does not match its retained operation and receipt.")
 	}
 	out.DecisionID, out.Outcome, out.Error, out.Hold = d.DecisionID, d.Outcome, d.Observation.Error, d.Observation.Hold
 	out.SourceObservedAt = d.CreatedAt

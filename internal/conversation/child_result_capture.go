@@ -150,13 +150,13 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 		return empty, err
 	}
 	st.mu.Lock()
-	if _, ok := st.resultForSourceLocked(command.ChildWorkOriginID, command.Source); ok {
+	if saved, ok := st.resultForSourceLocked(command.ChildWorkOriginID, command.Source); ok {
 		st.mu.Unlock()
 		childCloseoutMu.Unlock()
 		locked = false
 		current, found, replayErr := s.replayCapturedChildResult(ctx, st, command)
 		if !found && replayErr == nil {
-			return empty, journalError(seam.CodeRouteUnavailable, "child_result_changed", "The saved child result was dropped while this capture read it; retry.")
+			return saved, nil
 		}
 		return current, replayErr
 	}

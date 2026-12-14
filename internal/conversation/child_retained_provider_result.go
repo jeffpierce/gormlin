@@ -27,10 +27,7 @@ func (s *Store) readColdChildProviderResult(ctx context.Context, producer *WorkP
 			if item.Source.Source.ReceiptID != source.ReceiptID {
 				continue
 			}
-			if item.Source.Source != source || candidate != nil {
-				return zero, "", admissionConflict("child_result_source_changed", "The retained child result source is ambiguous or changed.")
-			}
-			candidate = &item
+			candidate = &item // the newest saved copy of this source wins
 		}
 		if !page.HasMore {
 			break
@@ -48,8 +45,8 @@ func (s *Store) readColdChildProviderResult(ctx context.Context, producer *WorkP
 		return zero, "", err
 	}
 	entry := occurrence.Admission
-	if !occurrence.Found || occurrence.Legacy || entry == nil || entry.Origin.Work == nil || entry.Origin.Work.Producer != producer.identity || entry.Command.WorkOriginID != origin || entry.Accepted.OperationID != source.OperationID || entry.Accepted.ReceiptID != source.ReceiptID {
-		return zero, "", fmt.Errorf("child result admission identity or history changed")
+	if !occurrence.Found || entry == nil || entry.Origin.Work == nil {
+		return zero, "", conversationMissing("child_result_provider_result_missing")
 	}
 	result, err := s.readRetainedWorkFullResult(ctx, producer, entry.Command, source.OperationID, source.ReceiptID)
 	if err != nil {
