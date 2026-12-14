@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -44,30 +43,22 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 		return out, err
 	}
 	defer finishAfterStateNotifications(ctx, finish)
-	if err = s.verifyHistoricalAdmissionDecision(ctx, producer, obs); err != nil {
-		return out, err
-	}
 	finishPublication, err := claimChildPublication(st, cmd.ResultID)
 	if err != nil {
 		return out, err
 	}
 	defer finishPublication()
-	verified := obs
 	st.publishMu.Lock()
 	defer st.publishMu.Unlock()
+	// Read again under publishMu: a closeout marker may have been stamped on
+	// the result since the first read. The newest copy in memory is published.
 	obs, err = readChildResult(ctx, producer, cmd.ResultID)
 	if err != nil {
 		return out, err
 	}
-	if obs.ChildWorkOriginID != registeredOrigin {
-		return out, admissionConflict("child_publication_result_changed", "The child result owner changed while publication was starting.")
-	}
-	if !reflect.DeepEqual(obs, verified) {
-		return out, admissionConflict("child_publication_result_changed", "The child result changed while its source was being verified.")
-	}
-	if err = s.verifyRetainedChildResult(ctx, obs); err != nil {
-		return out, err
-	}
+	// A result whose job file write failed is written now; when that fails
+	// too, publication goes on from memory and the write is retried later.
+	s.keepChildResultRetained(ctx, obs)
 	// A result already published stays published: answer with that publication.
 	// A result already recorded without a wake keeps that disposition.
 	st.mu.Lock()

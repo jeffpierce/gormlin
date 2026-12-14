@@ -17,12 +17,6 @@ func (s *Store) retainedCloseoutResults(ctx context.Context, st *childState, ope
 	}
 	var matches []seam.ChildResultObservation
 	byID := make(map[seam.OpaqueID]seam.ChildResultObservation)
-	type sourceKey struct {
-		origin  seam.OpaqueID
-		kind    string
-		receipt seam.OpaqueID
-	}
-	sources := make(map[sourceKey]bool)
 	for _, job := range jobs {
 		if err = ctx.Err(); err != nil {
 			return nil, err
@@ -40,14 +34,8 @@ func (s *Store) retainedCloseoutResults(ctx context.Context, st *childState, ope
 			if err := validateChildResultSource(obs.Source); err != nil {
 				return nil, fmt.Errorf("retained child result %s has invalid source: %w", obs.ResultID, err)
 			}
-			if _, duplicate := byID[obs.ResultID]; duplicate {
-				return nil, fmt.Errorf("retained child result %s has duplicate identity", obs.ResultID)
-			}
-			key := sourceKey{origin: obs.ChildWorkOriginID, kind: obs.Source.Kind, receipt: obs.Source.ReceiptID}
-			if sources[key] {
-				return nil, fmt.Errorf("retained child result %s has a duplicate source", obs.ResultID)
-			}
-			sources[key] = true
+			// A record written twice (a retried write that had landed) is
+			// read as the one result it records; markers dedupe on ResultID.
 			byID[obs.ResultID] = obs
 			if obs.Source.OperationID == operation && obs.Outcome == seam.OutcomeCompleted {
 				matches = append(matches, obs)

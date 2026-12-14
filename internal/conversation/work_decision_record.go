@@ -126,8 +126,8 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 	}()
 	workAdmitMu.Unlock()
 	locked = false
-	if err = w.persistWorkDecision(ctx, d); err != nil {
-		return nil, nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_decision_pending", "The original work decision could not be verified.")
+	if err = w.persistWorkDecision(ctx, w.producer.identity, d); err != nil {
+		return nil, nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_decision_pending", "The original work decision could not be saved.")
 	}
 	work.mu.Lock()
 	if work.pendingDecisions[d.Command.CommandID] != pending {

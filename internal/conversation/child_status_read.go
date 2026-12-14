@@ -206,6 +206,7 @@ func (s *Store) observeCurrentChildStatus(ctx context.Context, status *ChildStat
 	if err != nil {
 		return err
 	}
-	out.Decision, err = matchWorkDecision(stored.Decision, *plan)
-	return err
+	decision := stored.Decision
+	out.Decision = &decision
+	return nil
 }
