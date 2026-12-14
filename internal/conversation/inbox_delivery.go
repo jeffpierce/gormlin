@@ -26,6 +26,7 @@ func (f *flightMemory) prepareInboxItemsLocked(ctx context.Context, items []seam
 // working turn. No observed inventory or generation from a submitter
 // participates in this host-owned delivery.
 func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTarget, revision uint64) (batch seam.InboxBatch, err error) {
+	s.awaitInboxRestore(ctx)
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
 	// A top-level prime takes only the operator's input and child results at a
@@ -98,6 +99,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 }
 
 func (s *Store) PrepareInboxStart(ctx context.Context, conversationID seam.OpaqueID) ([]seam.InboxItem, error) {
+	s.awaitInboxRestore(ctx)
 	items, _, err := s.pendingInbox(ctx, conversationID, false)
 	return items, err
 }
@@ -117,6 +119,9 @@ func (s *Store) FinishInbox(ctx context.Context, ids []seam.OpaqueID, operationI
 		if !finished {
 			continue
 		}
+		// Written after the delivery: a crash in between offers it again
+		// (docs/manual/chat.md).
+		s.queueInboxOutcome(f, appended, state, cause)
 		if appended.AgentMessage != nil {
 			s.logAgentMainDelivery(appended, len(ids))
 		}
@@ -216,11 +221,11 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 	if !ownsInboxDelivery(r, operationID) {
 		return false, seam.InboxItem{}, nil
 	}
-	item, durable := r.item, r.durable
+	item := r.item
 	started := time.Now()
 	if state == "failed" || state == "cancelled" || state == "removed" {
 		err := inboxMutationIO(f, r, func() error {
-			return s.persistInboxDelivery(ctx, item, durable, state, cause)
+			return s.persistInboxDelivery(ctx, item)
 		})
 		if err != nil {
 			if !seam.HasInboxDeliveryDiagnosticOwner(ctx) {
@@ -261,24 +266,10 @@ func ownsInboxDelivery(r *inboxRecord, operationID seam.OpaqueID) bool {
 	return r != nil && ((r.item.State == "preparing" && r.item.OperationID == operationID) || (r.item.State == "pending" && operationID == ""))
 }
 
-// persistInboxDelivery runs with the exact row reserved and flight.mu free.
-func (s *Store) persistInboxDelivery(ctx context.Context, item seam.InboxItem, durable bool, state seam.InboxState, cause string) error {
-	if durable {
-		if cause == "" {
-			cause = string(state)
-		}
-		files, err := settledFiles(s.transcriptFiles)
-		if err != nil {
-			return err
-		}
-		if inboxDeliveryUncertain(cause) {
-			if err := files.AppendFact(ctx, string(item.ConversationID), factInboxQueue, inboxQueueLine{Op: inboxLineReview, ItemID: item.ItemID, Cause: inboxDeliveryUnknown}); err != nil {
-				return err
-			}
-		} else if err := appendInboxSettledContext(ctx, files, item.ConversationID, item.ItemID, cause); err != nil {
-			return err
-		}
-	}
+// persistInboxDelivery runs with the exact row reserved and flight.mu free:
+// a goal or job wake that will not be delivered is withdrawn from its owner's
+// recovery. FinishInbox writes the inbox queue log line (queueInboxOutcome).
+func (s *Store) persistInboxDelivery(ctx context.Context, item seam.InboxItem) error {
 	if err := s.supersedeGoalWake(ctx, item); err != nil {
 		return err
 	}

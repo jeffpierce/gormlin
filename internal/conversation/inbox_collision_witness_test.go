@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestInboxControlCollisionAndLostAcknowledgement(t *testing.T) {
+func TestInboxControlCollision(t *testing.T) {
 	ctx := context.Background()
 	s, target, items := workingTurnInboxFixture(t)
 	endpoint := seam.SurfaceEndpoint{EndpointID: "endpoint", PrincipalID: "principal"}
@@ -34,40 +34,7 @@ func TestInboxControlCollisionAndLostAcknowledgement(t *testing.T) {
 	if _, err = s.SubmitInboxControl(ctx, changed); err == nil {
 		t.Fatal("accepted changed replay")
 	}
-	files := s.transcriptFiles
-	unlockConv1 := files.lockConv(string(first.Item.ConversationID), "test")
-	state, _, _, err := files.state(string(first.Item.ConversationID))
-	if err != nil {
-		unlockConv1()
-		t.Fatal(err)
-	}
-	var entry string
-	for _, line := range state.ordered {
-		if line.Kind != factKinds || line.Fact != factInboxQueue {
-			continue
-		}
-		var q inboxQueueLine
-		if json.Unmarshal(line.Value, &q) == nil && q.ItemID == req.CommandID {
-			entry = line.EntryID
-		}
-	}
-	unlockConv1()
-	if entry == "" {
-		t.Fatal("missing queue fact")
-	}
-	f := s.flight()
-	f.mu.Lock()
-	delete(f.inbox, req.CommandID)
-	delete(f.live, req.CommandID)
-	f.inboxSubmissions[req.CommandID] = &inboxSubmissionAttempt{item: first.Item, principal: "principal", mode: req.Mode,
-		control: &inboxControlAttempt{request: req, command: first.Command, interrupt: first.Interrupt},
-		cause:   &TranscriptAppendError{ConversationID: string(first.Item.ConversationID), EntryID: entry, MayHaveWritten: true, Err: errors.New("synthetic lost acknowledgement")}}
-	f.mu.Unlock()
-	replayed, err := s.SubmitInboxControl(ctx, req)
-	if err != nil || replayed.Item.Send.MessageID != first.Item.Send.MessageID || replayed.Command.ReceiptID != first.Command.ReceiptID {
-		t.Fatalf("exact reconciliation: %+v %v", replayed, err)
-	}
-	assertInboxQueueFactCount(t, s, first.Item.ConversationID, req.CommandID, 1)
+	assertInboxQueueLineCount(t, s, first.Item.ConversationID, req.CommandID, 1)
 }
 
 func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {
@@ -163,28 +130,19 @@ func TestDiscordAdmissionLostAcknowledgementsAndBusyRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	var event discordEventLine
-	var eventEntry, queueEntry string
+	var eventEntry string
 	for _, line := range state.ordered {
-		if line.Kind != factKinds {
-			continue
-		}
-		if line.Fact == factDiscordEventAdmitted {
+		if line.Kind == factKinds && line.Fact == factDiscordEventAdmitted {
 			var e discordEventLine
 			if json.Unmarshal(line.Value, &e) == nil && e.EventID == a.Source.EventID {
 				event, eventEntry = e, line.EntryID
 			}
 		}
-		if line.Fact == factInboxQueue {
-			var q inboxQueueLine
-			if json.Unmarshal(line.Value, &q) == nil && q.ItemID == first.Item.ItemID {
-				queueEntry = line.EntryID
-			}
-		}
 	}
 	count := len(state.ordered)
 	unlockConv2()
-	if eventEntry == "" || queueEntry == "" {
-		t.Fatal("missing initial exact facts")
+	if eventEntry == "" {
+		t.Fatal("missing initial exact event fact")
 	}
 	identity, err := discordAdmissionIdentity(a)
 	if err != nil {
@@ -192,8 +150,7 @@ func TestDiscordAdmissionLostAcknowledgementsAndBusyRetry(t *testing.T) {
 	}
 	pending := &inboxSubmissionAttempt{item: seam.InboxItem{ItemID: first.Item.ItemID, ConversationID: target.ConversationID}}
 	attempt := &discordInboxAttempt{identity: identity, target: first.Conversation, attachment: first.Attachment, item: first.Item, event: event, reservation: pending,
-		eventCause: &TranscriptAppendError{ConversationID: string(target.ConversationID), EntryID: eventEntry, MayHaveWritten: true, Err: errors.New("event acknowledgement lost")},
-		queueCause: &TranscriptAppendError{ConversationID: string(target.ConversationID), EntryID: queueEntry, MayHaveWritten: true, Err: errors.New("queue acknowledgement lost")}}
+		eventCause: &TranscriptAppendError{ConversationID: string(target.ConversationID), EntryID: eventEntry, MayHaveWritten: true, Err: errors.New("event acknowledgement lost")}}
 	f := s.flight()
 	f.mu.Lock()
 	delete(f.inbox, first.Item.ItemID)

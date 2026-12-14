@@ -49,7 +49,7 @@ type Store struct {
 	globalWorkFailures         map[string]string
 	transcriptFiles            *TranscriptFiles
 	browserLibrary             *browserlibrary.Store
-	admissionSweepDone         atomic.Bool
+	holdRebuildDone            atomic.Bool
 }
 
 // SetStandingAgentAuthority is installed before the production store is

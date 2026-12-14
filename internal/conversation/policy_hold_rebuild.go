@@ -19,13 +19,6 @@ const maxHoldFactsPerConversion = 20000
 
 type interruptedStop struct{ Type, Message string }
 
-// holdKeepsOperation reports whether an open hold owns the operation's turn.
-func (s *Store) holdKeepsOperation(operationID string) bool {
-	policyHolds.mu.Lock()
-	defer policyHolds.mu.Unlock()
-	return policyHolds.activeForOperation(seam.OpaqueID(operationID)) != nil
-}
-
 // rebuildPolicyHolds settles historical open holds as interrupted. Four-homes
 // makes running holds process-local: transcript facts are evidence, not grants
 // to restart a previous process's provider work. Only a transcript whose

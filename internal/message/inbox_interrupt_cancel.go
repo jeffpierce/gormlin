@@ -8,22 +8,25 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// interruptCancelGrace is how long an interrupt waits for its message to be
-// recorded in memory before it cancels the running turn anyway.
+// interruptCancelGrace is how long a non-exact interrupt waits for its
+// message's queue line before it cancels the running turn anyway.
 //
-// Why the cancel normally follows the in-memory record, by microseconds: when
-// a cancelled goal turn ends, the goal runtime lists the pending inbox to tell
-// "the operator replaced this turn" from "the operator stopped it" and blocks
-// the goal on the second. The record must therefore exist when the turn ends.
-// Recording it touches only memory, so the wait is not felt. If something
-// holds it up (a lock, a successor lookup), the operator's press wins at this
-// mark: the turn is cancelled, the goal may read it as a plain stop, and the
-// log says so.
+// Why the cancel normally follows the queue line: the store calls OnQueued
+// once the message's line is appended to the inbox queue log, so a restart
+// after the cancel puts the message back, and a line that did not save
+// cancels nothing. When a cancelled goal turn ends, the goal runtime lists the
+// pending inbox to tell "the operator replaced this turn" from "the operator
+// stopped it" and blocks the goal on the second; the message is listed from
+// before the append (flight appending) until it is queued. The append is one
+// small line, so the wait is not felt. If something holds it up (a slow disk,
+// a lock, a successor lookup), the operator's press wins at this mark: the
+// turn is cancelled, the goal may read it as a plain stop, and the log says
+// so.
 const interruptCancelGrace = 150 * time.Millisecond
 
 // interruptCancel issues the cancel of one interrupt target exactly once, from
-// whichever comes first: the caller's "message is queued in memory" point or
-// the grace timer. It never waits on a durable write.
+// whichever comes first: the store's "queue line saved" point (OnQueued) or,
+// on the non-exact route, the grace timer.
 type interruptCancel struct {
 	a            *Authority
 	ctx          context.Context
@@ -60,7 +63,7 @@ func (c *interruptCancel) fire(trigger string) (seam.CancelOutcome, error) {
 		case c.err != nil:
 			c.a.log.Error("message: interrupt cancel failed", append(attrs, "cause", c.err.Error())...)
 		case trigger == "admission_slow":
-			c.a.log.Warn("message: interrupt cancel issued", append(attrs, "effect", "the turn was cancelled before the message was queued in memory; a goal may read this as a plain stop")...)
+			c.a.log.Warn("message: interrupt cancel issued", append(attrs, "effect", "the turn was cancelled before the message's queue line was saved; a goal may read this as a plain stop")...)
 		default:
 			c.a.log.Info("message: interrupt cancel issued", attrs...)
 		}

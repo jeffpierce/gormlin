@@ -129,25 +129,20 @@ func (s *Store) persistInboxMutation(ctx context.Context, original, item seam.In
 	if err := s.supersedeJobWake(ctx, original); err != nil {
 		return err
 	}
-	if durable {
-		var durableErr error
-		files, filesErr := settledFiles(s.transcriptFiles)
-		if filesErr != nil {
-			durableErr = filesErr
-		} else if remove {
-			durableErr = appendInboxSettledContext(ctx, files, item.ConversationID, item.ItemID, "removed")
-		} else {
-			durableErr = files.AppendFact(ctx, string(item.ConversationID), factInboxQueue, replayQueueLine(item, replay))
-		}
-		if durableErr != nil {
-			if replay != nil {
-				return durableErr
-			}
-			// The change is the person's and is made in memory; the saved copy is a
-			// review record, and a restart settles a stale one (inbox_durable_restore.go).
-			s.log.Warn("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
-				"remove", remove, "cause", durableErr.Error(), "effect", "the change is made; the saved copy of the message still shows the old text")
-		}
+	if !durable {
+		return nil
 	}
-	return nil
+	// The person who made the change hears about a write that failed. An edit
+	// does not reopen an item that settled meanwhile (a stopped wake): the
+	// changed record below answers it as a conflict.
+	q, err := s.inboxQueue()
+	if err != nil {
+		return err
+	}
+	if remove {
+		_, err = q.settled(item.ItemID, "removed")
+	} else {
+		_, err = q.requeued(replayQueueLine(item, replay))
+	}
+	return err
 }

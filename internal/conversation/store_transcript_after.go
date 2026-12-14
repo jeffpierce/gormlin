@@ -59,11 +59,11 @@ func loadTranscriptAfter(ctx context.Context, conversationID string, floor int64
 	return t, total, nil
 }
 
-// committedSnapshotAfter is committedSnapshot for the generations a request
-// still uses, each message a copy the caller owns. total counts every
-// committed message, read or not, for the receipt.
+// committedSnapshotAfter is the model's history (modelMessagesAfter) for the
+// generations a request still uses, each message a copy the caller owns.
+// total counts every committed message, read or not, for the receipt.
 func (f *TranscriptFiles) committedSnapshotAfter(ctx context.Context, conversationID string, floor int64) (Head, []Message, int, error) {
-	return f.committedMessagesAfter(ctx, conversationID, true, "committed_snapshot_after", floor)
+	return f.modelMessagesAfter(ctx, conversationID, floor)
 }
 
 // keptFloorGeneration is the newest generation at or below floor among the

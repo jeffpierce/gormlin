@@ -62,7 +62,7 @@ func (f *TranscriptFiles) captureHistory(ctx context.Context, attachment seam.Co
 			return out, err
 		}
 	}
-	out.groups, out.older, out.read, err = f.readHistoryPage(ctx, conversationID, cursor.BeforeByte, historyLimit(ctx))
+	out.groups, out.older, out.read, err = f.readHistoryPage(ctx, conversationID, cursor.BeforeByte, cursor.Operation, historyLimit(ctx))
 	out.read.ms = time.Since(began).Milliseconds()
 	return out, err
 }
@@ -96,7 +96,7 @@ func (f *TranscriptFiles) firstHistoryWindow(ctx context.Context, attachment sea
 	if !out.legacy {
 		return false, nil
 	}
-	out.groups, err = selectHistoryGroups(ctx, state.ordered, fold, summary, len(state.ordered)+1, len(state.ordered)+1)
+	out.groups, err = selectHistoryGroups(ctx, state.ordered, fold, summary, len(state.ordered)+1, len(state.ordered)+1, true, "")
 	out.read = historyReadStats{source: "window", decodedLines: len(state.ordered), ms: time.Since(began).Milliseconds()}
 	return true, err
 }
@@ -104,10 +104,19 @@ func (f *TranscriptFiles) firstHistoryWindow(ctx context.Context, attachment sea
 // selectHistoryGroups takes up to limit groups published before line
 // beforeLine (1-based, exclusive), newest first, and gives them oldest first.
 // The pair positions come from the committed fold and the admission lookup
-// uses the same lines.
-func selectHistoryGroups(ctx context.Context, lines []transcriptFileLine, fold *committedFold, summary *summaryFold, beforeLine, limit int) ([]historyGroup, error) {
+// uses the same lines. A turn with no result line is shown as cut off only
+// where its result would be seen: atEnd (the lines reach the end of the file),
+// a later turn's admission follows it, or the lines stop before a line of
+// another operation, stopOp (an older page's cursor line: the turns of a
+// conversation run one at a time, so only that line's own turn can have its
+// result past it).
+func selectHistoryGroups(ctx context.Context, lines []transcriptFileLine, fold *committedFold, summary *summaryFold, beforeLine, limit int, atEnd bool, stopOp string) ([]historyGroup, error) {
 	groups := make([]historyGroup, 0, min(limit, 64))
 	pair := sort.SearchInts(fold.pairLines, beforeLine) - 1
+	latestAdmission := -1
+	for _, index := range summary.admissionLine {
+		latestAdmission = max(latestAdmission, index)
+	}
 	for position := beforeLine - 1; position >= 1 && len(groups) < limit; position-- {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -134,6 +143,13 @@ func selectHistoryGroups(ctx context.Context, lines []transcriptFileLine, fold *
 			if index, found := summary.admissionLine[line.OperationID]; found {
 				group.admission = lines[index]
 			}
+		case cutOffAdmission(line, position-1, summary, atEnd || position-1 < latestAdmission || (stopOp != "" && line.OperationID != stopOp)):
+			// No result line followed this turn: it is shown as interrupted.
+			result, err := cutOffResultLine(fold.conversationID, line)
+			if err != nil {
+				continue
+			}
+			group.line, group.admission = result, line
 		default:
 			continue
 		}

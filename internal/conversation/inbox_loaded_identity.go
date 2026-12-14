@@ -12,15 +12,6 @@ import (
 func indexLoadedInboxIdentities(state *transcriptFileState) {
 	for _, line := range state.ordered {
 		switch {
-		case line.Kind == factKinds && line.Fact == factInboxQueue:
-			var entry struct {
-				ItemID seam.OpaqueID `json:"item_id"`
-			}
-			if err := json.Unmarshal(line.Value, &entry); err != nil {
-				state.loadedInboxIdentityError = err
-				return
-			}
-			state.noteLoadedInboxIdentity(entry.ItemID)
 		case line.Kind == "message" && line.Message != nil:
 			for _, item := range line.Message.InboxItems {
 				state.noteLoadedInboxIdentity(item.ItemID)

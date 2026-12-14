@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -60,15 +59,14 @@ func TestAgentMainMessageBatchesAtTurnEnd(t *testing.T) {
 	if !strings.Contains(input.Blocks[1].Text, "Message from Prime ("+string(seam.StandingAgentID)+"), another standing agent. Urgency: normal. Sent: ") {
 		t.Fatalf("missing host attribution: %+v", input.Blocks[1])
 	}
-	var saved inboxQueueLine
-	facts, err := s.transcriptFiles.FactHistory(ctx, string(main.ConversationID), factInboxQueue)
-	if err != nil || len(facts) != 4 {
-		t.Fatalf("queue facts: %d, %v", len(facts), err)
+	facts := queuedLinesFor(t, s, main.ConversationID)
+	if len(facts) != 4 {
+		t.Fatalf("queue lines: %d", len(facts))
 	}
-	if err := json.Unmarshal(facts[0], &saved); err != nil || saved.Send == nil || saved.Item == nil || saved.Item.AgentMessage == nil ||
+	if saved := facts[0]; saved.Send == nil || saved.Item == nil || saved.Item.AgentMessage == nil ||
 		saved.Item.ItemID != first.ItemID || !saved.Item.CreatedAt.Equal(first.CreatedAt) || saved.Item.AgentMessage.TargetID != main.StandingAgentID ||
 		saved.Item.Content.Blocks[0].Text != "handoff" {
-		t.Fatalf("replay metadata missing from queue fact: %+v, %v", saved, err)
+		t.Fatalf("replay metadata missing from queue line: %+v", saved)
 	}
 	if err := s.claimInboxStart(ctx, seam.SendCommand{ConversationID: main.ConversationID, InboxItems: ids, InboxBatch: items, Input: input}, "follow-up"); err != nil {
 		t.Fatal(err)

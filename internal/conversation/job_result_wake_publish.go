@@ -211,7 +211,7 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		f.mu.Unlock()
 		return out, "pending", nil
 	}
-	if err = s.persistWakeInboxLocked(ctx, f, item, out.Wake, cmd, true); err != nil {
+	if err = s.persistWakeInboxLocked(f, item, out.Wake, cmd, true); err != nil {
 		f.mu.Unlock()
 		return out, "", err
 	}

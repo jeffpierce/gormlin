@@ -31,8 +31,10 @@ func (f *TranscriptFiles) hasFact(conversationID, fact string) (bool, error) {
 
 // bootPassNames are the restart passes every boot runs over the transcripts;
 // the boot receipt is written when all of them have reported. The Discord pass
-// runs only with an integration and writes its own receipt.
-var bootPassNames = [...]string{"rollovers", "interrupted_turns", "inbox"}
+// runs only with an integration and writes its own receipt. The inbox is put
+// back from its own queue log (inbox_queue_log.go), not from the transcripts;
+// interrupted_turns is the policy hold pass.
+var bootPassNames = [...]string{"rollovers", "interrupted_turns"}
 
 type bootPassTimes struct {
 	mu        sync.Mutex
@@ -85,9 +87,7 @@ func (f *TranscriptFiles) notePass(name string, started time.Time, files int) {
 		"rollovers_ms", b.took["rollovers"].Milliseconds(), "rollovers_bytes_read", b.bytesRead["rollovers"],
 		"rollovers_lines_decoded", b.linesRead["rollovers"],
 		"interrupted_turns_ms", b.took["interrupted_turns"].Milliseconds(), "interrupted_turns_bytes_read", b.bytesRead["interrupted_turns"],
-		"interrupted_turns_lines_decoded", b.linesRead["interrupted_turns"],
-		"inbox_ms", b.took["inbox"].Milliseconds(), "inbox_bytes_read", b.bytesRead["inbox"],
-		"inbox_lines_decoded", b.linesRead["inbox"], "discord_bytes_read", b.bytesRead["discord"],
+		"interrupted_turns_lines_decoded", b.linesRead["interrupted_turns"], "discord_bytes_read", b.bytesRead["discord"],
 		"discord_lines_decoded", b.linesRead["discord"], "total_ms", total.Milliseconds())
 }
 
@@ -123,10 +123,6 @@ func bootPassForOpenReason(reason string) string {
 	switch reason {
 	case "rollover_successor":
 		return "rollovers"
-	case "interrupted_turn":
-		return "interrupted_turns"
-	case "waiting_message":
-		return "inbox"
 	case "discord":
 		return "discord"
 	case "policy_hold":

@@ -51,8 +51,9 @@ func (o *dispatchUsageObserver) DispatchStarted(ctx context.Context, at time.Tim
 	return writer.MarkDispatched(capture, o.id, at)
 }
 
-// ObserveProviderHandoff is called synchronously by the adapter after a real
-// provider response, before it handles output or invokes native host tools.
+// ObserveProviderHandoff is called synchronously by the adapter once the
+// provider accepted the request, before it handles output or invokes native
+// host tools.
 func (o *dispatchUsageObserver) ObserveProviderHandoff(ctx context.Context) {
 	if notify := o.onHandoff; notify != nil {
 		o.onHandoff = nil

@@ -18,8 +18,8 @@ type inboxClaimStep struct {
 
 // A process-local pre-exposure transaction. A next-turn claim stays attached
 // while admission is decided; a tool-round claim ends at working-turn insert.
-// The durable claim must precede handoff. Abort records from failed claims
-// are retried in the background.
+// A goal or job wake's claim fact (its owner's recovery record) must precede
+// handoff. Abort records from failed claims are retried in the background.
 type inboxClaimAttempt struct {
 	id, conversation, operation seam.OpaqueID
 	boundary                    seam.InboxBoundary
@@ -114,9 +114,6 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 				abort: jobWakeFact{Phase: "claim_aborted", ItemID: item.ItemID, OperationID: operation, Boundary: boundary, Sequence: sequence, ClaimID: a.id}})
 		}
 	}
-	a.steps = append(a.steps, inboxClaimStep{name: factInboxClaim,
-		claim: inboxClaimFact{ClaimID: a.id, Items: a.items, Operation: operation, Boundary: boundary, Sequence: sequence},
-		abort: inboxClaimFact{Phase: "claim_aborted", ClaimID: a.id, Items: a.items, Operation: operation, Boundary: boundary, Sequence: sequence}})
 	mergeWake := false
 	for _, id := range a.items {
 		f.inbox[id].claim = a

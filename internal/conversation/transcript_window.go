@@ -84,6 +84,12 @@ func (f *TranscriptFiles) readTranscriptWindow(ctx context.Context, path, conver
 	if err != nil {
 		return nil, 0, err
 	}
+	// Past a context floor the head and the newest lines may not meet. A
+	// plain file's head ends before its first turn line (readTranscriptHead),
+	// so it holds facts only: the window's turns (admissions, results) all
+	// run unbroken to the end of the file and a result missing from them is
+	// missing from the file (transcript_interrupted_turns.go). A compressed
+	// file is read whole, so its head and newest lines always meet.
 	for _, line := range head {
 		state.byID[line.EntryID] = line
 		state.ordered = append(state.ordered, line)
@@ -290,13 +296,4 @@ func (f *TranscriptFiles) operationMessages(ctx context.Context, conversationID,
 		return pair[0].MessageID == "" || pair[1].MessageID == ""
 	})
 	return pair, err
-}
-
-// appendContextFloor writes the compaction boundary a window read stops at,
-// and carries the sticky facts past it (transcript_sticky_facts.go).
-func (f *TranscriptFiles) appendContextFloor(ctx context.Context, conversationID string, covered int64, checkpointID string) error {
-	if err := f.AppendFact(ctx, conversationID, factContextFloor, contextFloorFact{CoveredGeneration: covered, CheckpointID: checkpointID, At: time.Now().UTC()}); err != nil {
-		return err
-	}
-	return f.carryStickyFacts(ctx, conversationID, covered)
 }

@@ -59,6 +59,7 @@ func (x *transcriptArchiveIndex) readMonthDirsLocked(archiveRoot string) []strin
 	entries, err := os.ReadDir(archiveRoot)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		slog.Default().Info("conversation archive months could not be listed", "module", string(seam.ModuleConversation), "cause", err.Error())
+		x.gap = err.Error()
 		return nil
 	}
 	var dirs []string
@@ -90,6 +91,7 @@ type transcriptArchiveIndex struct {
 	loaded bool
 	where  map[string]string // gen-<hex>.jsonl -> YYYY-MM
 	months map[string]bool
+	gap    string // why a folder could not be listed: a transcript in it may be missing from where
 }
 
 var transcriptArchiveIndexes sync.Map // summaryBookKey(archive root) -> *transcriptArchiveIndex
@@ -117,6 +119,7 @@ func (x *transcriptArchiveIndex) loadLocked(archiveRoot string) {
 				x.forgetMonthLocked(filepath.Base(dir))
 			} else {
 				slog.Default().Info("conversation archive month could not be listed", "module", string(seam.ModuleConversation), "month", filepath.Base(dir), "cause", err.Error())
+				x.gap = err.Error()
 			}
 			continue
 		}
@@ -197,6 +200,15 @@ func indexedArchiveDir(archiveRoot, name string) string {
 		return archiveRoot
 	}
 	return dir
+}
+
+// archiveIndexGap is why the index may not know every archived transcript of archiveRoot ("" when it does).
+func archiveIndexGap(archiveRoot string) string {
+	x := archiveIndexFor(archiveRoot)
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.loadLocked(archiveRoot)
+	return x.gap
 }
 
 // noteArchivedMonth records that conversationID's archived transcript is (or is going) in month.

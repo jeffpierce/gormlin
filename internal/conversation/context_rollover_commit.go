@@ -144,8 +144,9 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 		return seam.ContextRollover{}, catalogError(seam.CodeConversationActionConflict, "context_rollover_handoff_missing", "Palace references and bootstrap must be retained before the successor is minted.")
 	}
 	// A message still being added to the predecessor does not hold the rollover
-	// back: queued messages live in memory and only pending ones move. A queue
-	// line that did not save is a missing review copy, not a reason to wait.
+	// back: queued messages live in memory and only pending ones move. A
+	// message whose queue line did not save is refused to its sender, so there
+	// is nothing to wait for.
 	f := s.flight()
 	f.mu.Lock()
 	adding := 0
@@ -204,11 +205,13 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	return view, nil
 }
 
-// finishRolloverLive does the two successor steps that exist only in this
-// process: the tab's pin and mute, and the move of still-pending inbox items.
-// The pin and mute are written to the window's durable state; a pending item
-// has no durable copy (its producer re-derives it along the committed rollover
-// chain). A retried commit runs both again; both are idempotent.
+// finishRolloverLive does the two successor steps that run after the commit:
+// the tab's pin and mute, and the move of still-pending inbox items. The pin
+// and mute are written to the window's durable state; a moved item's queued
+// line in the inbox queue log names the successor, and a restart puts an item
+// that did not move on the end of the committed rollover chain
+// (inbox_restore_boot.go). A retried commit runs both again; both are
+// idempotent.
 func (s *Store) finishRolloverLive(start seam.ContextRolloverStart, predecessor, successor seam.OpaqueID) error {
 	return s.finishRolloverLiveContext(context.Background(), start, predecessor, successor)
 }

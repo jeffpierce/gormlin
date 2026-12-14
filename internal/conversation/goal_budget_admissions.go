@@ -65,15 +65,10 @@ func (s *Store) WithGoalAcceptedWorkStart(ctx context.Context, goalID seam.Opaqu
 		return commit("")
 	}
 	start := goalAcceptedWorkStart{Version: 1, GoalID: goalID, Token: seam.NewOpaqueID(), Target: target}
-	seen := make(map[string]bool)
-	for _, id := range openAdmissions(files, string(target.ConversationID)) {
-		seen[id] = true
-		start.Overlapping = append(start.Overlapping, id)
-	}
+	// The operations running now are this process's: an admission line with no
+	// result line from an earlier process is a turn that was cut off.
 	for _, in := range activeIntentsFor(string(target.ConversationID)) {
-		if !seen[in.OperationID] {
-			start.Overlapping = append(start.Overlapping, in.OperationID)
-		}
+		start.Overlapping = append(start.Overlapping, in.OperationID)
 	}
 	if err = files.AppendFact(ctx, string(target.ConversationID), factGoalAcceptedWorkStart, start); err != nil {
 		s.log.Warn("goal.accepted_work.start_unavailable", "module", "conversation", "goal_id", goalID,
@@ -81,33 +76,6 @@ func (s *Store) WithGoalAcceptedWorkStart(ctx context.Context, goalID seam.Opaqu
 		return commit("")
 	}
 	return commit(start.Token)
-}
-
-// openAdmissions are the operations the conversation's read window admitted
-// with no result yet.
-func openAdmissions(files *TranscriptFiles, conversation string) []string {
-	defer files.lockConv(conversation, "goal_open_admissions")()
-	state, _, _, err := files.state(conversation)
-	if err != nil {
-		return nil
-	}
-	admitted, closed := map[string]bool{}, map[string]bool{}
-	for _, line := range state.ordered {
-		switch line.Kind {
-		case "admission":
-			admitted[line.OperationID] = true
-		case "result":
-			closed[line.OperationID] = true
-		}
-	}
-	var out []string
-	for id := range admitted {
-		if !closed[id] {
-			out = append(out, id)
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 type goalAcceptedOperation struct {

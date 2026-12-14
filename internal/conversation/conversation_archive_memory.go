@@ -55,12 +55,17 @@ func dropDiscordMemory(id seam.OpaqueID) int {
 
 // dropFlightMemory removes the inbox items, recovery events and grants held for
 // id. A running turn is refused before this runs, so live controls, wakes and
-// provider attempts are already finished. It returns how many it removed.
-func dropFlightMemory(id seam.OpaqueID) int {
+// provider attempts are already finished. It returns how many it removed and
+// the inbox items among them. Archiving (not forever) keeps the saved queued
+// messages instead, failed for review (archivedInboxLine); their new queue
+// lines are returned for the caller to write.
+func dropFlightMemory(id seam.OpaqueID, forever bool) (int, []seam.InboxItem, []inboxQueueLine) {
 	f := processFlight
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	n := 0
+	var items []seam.InboxItem
+	var archived []inboxQueueLine
 	for k, r := range f.inbox {
 		if r.item.ConversationID == id {
 			if meta := r.item.AgentMessage; meta != nil && r.item.State == seam.InboxStatePending {
@@ -70,6 +75,15 @@ func dropFlightMemory(id seam.OpaqueID) int {
 			if hold := r.item.DAGHold; hold != nil && r.item.State == seam.InboxStatePending {
 				dagHoldLog(slog.Default(), *hold, id, k).Warn("DAG hold inbox refused", "cause", "main_conversation_removed")
 			}
+			if !forever {
+				if line, keep := archivedInboxLine(r); keep {
+					if line != nil {
+						archived = append(archived, *line)
+					}
+					continue
+				}
+			}
+			items = append(items, r.item)
 			delete(f.inbox, k)
 			n++
 		}
@@ -89,5 +103,28 @@ func dropFlightMemory(id seam.OpaqueID) int {
 		kept = append(kept, e)
 	}
 	f.events = kept
-	return n
+	return n, items, archived
+}
+
+// inboxCauseArchived marks a queued message of an archived conversation: it
+// is held for review, not delivered, and comes back with the conversation.
+const inboxCauseArchived = "conversation_archived"
+
+// archivedInboxLine says whether archiving keeps the record: a saved message
+// still waiting (or already held for review). A pending one turns failed for
+// review and gets the queued line that says so; f.mu is held.
+func archivedInboxLine(r *inboxRecord) (*inboxQueueLine, bool) {
+	if !r.durable || (r.replay != nil && r.replay.SourceOwned) {
+		return nil, false
+	}
+	switch r.item.State {
+	case seam.InboxStateFailed:
+		return nil, true
+	case seam.InboxStatePending:
+		r.item.State, r.item.Cause, r.item.Revision = seam.InboxStateFailed, inboxCauseArchived, r.item.Revision+1
+		line := replayQueueLine(r.item, r.replay)
+		line.Item.State, line.Item.Cause = seam.InboxStateFailed, inboxCauseArchived
+		return &line, true
+	}
+	return nil, false
 }

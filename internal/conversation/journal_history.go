@@ -89,12 +89,19 @@ func (s *Store) historyPage(conversationID seam.OpaqueID, snapshot historySnapsh
 		kept++
 	}
 	page.Items = append(page.Items, items[len(groups)-kept:]...)
-	older := snapshot.older
+	// The older cursor is the line of this page's oldest group (the snapshot's
+	// oldest, or the oldest kept), with that group's operation.
+	older, oldest := snapshot.older, 0
 	if stats.shortened {
-		older = groups[len(groups)-kept].line.offset
+		oldest = len(groups) - kept
+		older = groups[oldest].line.offset
+	}
+	op := ""
+	if older > 0 && oldest < len(groups) {
+		op = groups[oldest].line.OperationID
 	}
 	var err error
-	if page.OlderCursor, err = encodeHistoryCursor(snapshot.transcriptID, older); err != nil {
+	if page.OlderCursor, err = encodeHistoryCursor(snapshot.transcriptID, older, op); err != nil {
 		return page, err
 	}
 	s.logHistoryPage(conversationID, snapshot, page, stats, time.Since(began))
