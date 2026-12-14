@@ -9,26 +9,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// prepareRolloverFact runs while catalog/wake admission is locked. A failed acknowledgement keeps
-// the attempted candidate and fact; only exact readback plus Sync can confirm it.
+// prepareRolloverFact runs while catalog/wake admission is locked. A failed
+// append keeps the attempted candidate and fact; the retry appends that fact again.
 func (s *Store) prepareRolloverFact(ctx context.Context, commandID seam.OpaqueID, record *rolloverRecord, view seam.ContextRollover, start seam.ContextRolloverStart, candidate seam.ConversationCoordinate) (rolloverFact, *TranscriptFiles, error) {
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
 		return rolloverFact{}, nil, err
 	}
 	hub.mu.Lock()
-	pending, cause := record.pendingFact, record.pendingErr
+	pending := record.pendingFact
 	hub.mu.Unlock()
-	if pending != nil && cause != nil {
-		found, err := reconcileTranscriptFact(context.WithoutCancel(ctx), string(candidate.ConversationID), factRollover, *pending, cause, files)
-		if err != nil {
-			return rolloverFact{}, nil, errors.Join(cause, err)
-		}
-		if found {
-			notifyActivityContext(ctx, string(candidate.ConversationID))
-			return *pending, files, nil
-		}
-	}
 	current, err := readCoordinate(ctx, view.Predecessor.ConversationID)
 	if err != nil {
 		return rolloverFact{}, nil, err
@@ -39,7 +29,7 @@ func (s *Store) prepareRolloverFact(ctx context.Context, commandID seam.OpaqueID
 	var fact rolloverFact
 	if pending != nil {
 		if pending.View.Predecessor != current {
-			return rolloverFact{}, nil, admissionConflict("context_rollover_pending_head_changed", "The predecessor changed while a rollover write was being checked. Review the rollover before retrying.")
+			return rolloverFact{}, nil, admissionConflict("context_rollover_pending_head_changed", "The predecessor changed after a rollover write failed. Review the rollover before retrying.")
 		}
 		fact = *pending
 	} else {

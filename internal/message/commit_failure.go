@@ -3,13 +3,36 @@ package message
 import (
 	"errors"
 	"log/slog"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func localCommitUncertain(err error) bool {
-	var typed seam.TypedError
-	return errors.As(err, &typed) && typed.UnderlyingCause.Type == "transcript_commit_uncertain"
+// maxShownCauseBytes bounds underlying_cause.message so the chat shows all of
+// it: frontend/src/shell/typedFailureDetails.ts cuts at 1024 UTF-16 code
+// units, and 1024 UTF-8 bytes are never more code units than that.
+const maxShownCauseBytes = 1024
+
+// notePartialCommitFailure adds a failed partial save to the provider's typed
+// error. The storage cause, redacted and bounded, follows the provider's own
+// cause in underlying_cause.message, where the chat shows it; the provider's
+// cause stays first and is cut only to leave the storage cause in view.
+func notePartialCommitFailure(typed *seam.TypedError, err error) {
+	typed.UnderlyingCause.CauseChain = append(typed.UnderlyingCause.CauseChain, "partial_commit_failed: "+typedCauseType(err))
+	typed.Message += " Partial work could not be saved locally."
+	_, storage, _ := policyCauseText(err)
+	shown, provider := "partial work not saved: "+storage, typed.UnderlyingCause.Message
+	if provider != "" {
+		if room := maxShownCauseBytes - len("; ") - len(shown); len(provider) > room {
+			cut := max(room, 0)
+			for cut > 0 && !utf8.RuneStart(provider[cut]) {
+				cut--
+			}
+			provider = provider[:cut]
+		}
+		shown = provider + "; " + shown
+	}
+	typed.UnderlyingCause.Message = shown
 }
 
 func (a *Authority) finishCommitFailure(job *dispatchJob, result seam.Result, receipt seam.Receipt, cause error, log *slog.Logger) {
@@ -22,29 +45,17 @@ func (a *Authority) finishCommitFailure(job *dispatchJob, result seam.Result, re
 		typed = existing
 	}
 	result.Outcome = seam.OutcomeFailed
-	uncertain := localCommitUncertain(cause)
-	if uncertain {
-		result.Outcome = seam.OutcomeInterrupted
-	}
 	result.Error, result.PartialCommitted = &typed, false
 	result.ConversationHeadID, result.ConversationGeneration = job.cmd.ConversationHeadID, job.cmd.ExpectedConversationGeneration
 	receipt.Outcome, receipt.Error = result.Outcome, &typed
 	// The provider finished: its work was seen, but the transcript does not
-	// hold it, or nobody can say whether it does.
+	// hold it.
 	turn := job.op.turn
-	turn.Set("commit_uncertain", uncertain)
 	turn.Set("commit_cause", operatorText(cause.Error()))
 	turn.SetEffect(seam.EffectObserved)
-	if uncertain {
-		turn.SetEffect(seam.EffectUnknown)
+	if err := a.recordTerminal(receipt, result); err != nil {
+		log.Error("message: terminal failure retention failed", "operation_id", result.OperationID, "cause", err)
 	}
-	if !uncertain {
-		if err := a.recordTerminal(receipt, result); err != nil {
-			log.Error("message: terminal failure retention failed", "operation_id", result.OperationID, "cause", err)
-		}
-	}
-	// An uncertain result write may already be committed. Do not write a second
-	// terminal outcome at the old head, or run the provider again to discover it.
 	a.emitResultAndError(job, result, &typed, log)
 	a.finalize(job, result.Outcome, &typed)
 }

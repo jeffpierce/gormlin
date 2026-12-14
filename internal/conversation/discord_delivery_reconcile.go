@@ -80,8 +80,7 @@ func (s *Store) startDiscordRerouteFactSettle(reservation *discordRerouteReserva
 }
 
 // reconcileDiscordOutcome retries only the local transcript fact. It never
-// calls the REST sender and keeps the exact fact value that previously lacked
-// a durable acknowledgement.
+// calls the REST sender and appends the fact value whose earlier write failed.
 func reconcileDiscordOutcome(ctx context.Context, reservation *discordOutcomeReservation) error {
 	if reservation == nil || reservation.err == nil {
 		return nil
@@ -95,25 +94,12 @@ func reconcileDiscordOutcome(ctx context.Context, reservation *discordOutcomeRes
 	} else {
 		return fmt.Errorf("conversation: the Discord delivery record has no attempt or result to save")
 	}
-	conversationID := string(reservation.observed.ConversationID)
-	if confirmed, err := reconcileTranscriptFact(ctx, conversationID, name, value, reservation.err); err != nil || confirmed {
-		if confirmed && err == nil {
-			notifyActivityContext(ctx, conversationID)
-		}
-		return err
-	}
 	files, err := settledFiles()
 	if err != nil {
 		return err
 	}
-	if err := files.AppendFact(ctx, conversationID, name, value); err != nil {
+	if err := files.AppendFact(ctx, string(reservation.observed.ConversationID), name, value); err != nil {
 		reservation.err = err
-		if confirmed, reconcileErr := reconcileTranscriptFact(ctx, conversationID, name, value, err); confirmed && reconcileErr == nil {
-			notifyActivityContext(ctx, conversationID)
-			return nil
-		} else if reconcileErr != nil {
-			return errors.Join(err, reconcileErr)
-		}
 		return err
 	}
 	return nil
@@ -123,31 +109,12 @@ func reconcileDiscordRerouteFact(ctx context.Context, reservation *discordRerout
 	if reservation == nil {
 		return fmt.Errorf("conversation: Discord reroute reservation is unavailable")
 	}
-	conversationID := string(reservation.delivery.ConversationID)
-	if reservation.err != nil {
-		var attempted *TranscriptAppendError
-		if errors.As(reservation.err, &attempted) {
-			confirmed, err := reconcileTranscriptFact(ctx, conversationID, factDiscordRerouted, reservation.line, reservation.err)
-			if err != nil || confirmed {
-				if confirmed && err == nil {
-					notifyActivityContext(ctx, conversationID)
-				}
-				return err
-			}
-		}
-	}
 	files, err := settledFiles()
 	if err != nil {
 		return err
 	}
-	if err := files.AppendFact(ctx, conversationID, factDiscordRerouted, reservation.line); err != nil {
+	if err := files.AppendFact(ctx, string(reservation.delivery.ConversationID), factDiscordRerouted, reservation.line); err != nil {
 		reservation.err = err
-		if confirmed, reconcileErr := reconcileTranscriptFact(ctx, conversationID, factDiscordRerouted, reservation.line, err); confirmed && reconcileErr == nil {
-			notifyActivityContext(ctx, conversationID)
-			return nil
-		} else if reconcileErr != nil {
-			return errors.Join(err, reconcileErr)
-		}
 		return err
 	}
 	reservation.err = nil

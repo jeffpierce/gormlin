@@ -11,10 +11,12 @@ import (
 
 // AppendCopiedMessages writes a new conversation's copied history (Branch)
 // with one open, one write and one Sync for the whole set, instead of a
-// synced append per message. Each line is validated and keyed exactly like
-// AppendMessage (conversation/generation/role); a retry that finds an
-// identical line reuses it. The messages carry no operation: they were
-// committed by the source conversation, not by a turn of this one.
+// synced append per message. Each line is keyed like AppendMessage
+// (conversation/generation/role) and is not compared with the lines already in
+// the file: a retry writes the lines again. The conversation's read window is
+// loaded first (a new conversation's is empty) so the written lines join it.
+// The messages carry no operation: they were committed by the source
+// conversation, not by a turn of this one.
 func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversationID string, messages []Message) ([]TranscriptFileRef, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -26,10 +28,9 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 	}
 	refs := make([]TranscriptFileRef, len(messages))
 	pending := make([]transcriptFileLine, 0, len(messages))
-	pendingIndex := make([]int, 0, len(messages))
 	sizes := make([]int64, 0, len(messages))
 	var body []byte
-	for i, message := range messages {
+	for _, message := range messages {
 		if message.ConversationID != conversationID || message.MessageID == "" || (message.Role != "user" && message.Role != "assistant") {
 			return nil, errors.New("copied transcript message identity is incomplete")
 		}
@@ -47,13 +48,6 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 		if err := validateTranscriptLine(line, conversationID, transcriptID); err != nil {
 			return nil, fmt.Errorf("copied transcript message %s: %w", message.MessageID, err)
 		}
-		if prior, exists := state.byID[line.EntryID]; exists {
-			if !sameTranscriptLine(prior, line) {
-				return nil, fmt.Errorf("copied transcript entry %s conflicts with retained history", line.EntryID)
-			}
-			refs[i] = transcriptRef(prior)
-			continue
-		}
 		data, err := json.Marshal(line)
 		if err != nil {
 			return nil, fmt.Errorf("encode copied transcript entry: %w", err)
@@ -65,7 +59,6 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 		body = append(append(body, data...), '\n')
 		sizes = append(sizes, int64(len(data))+1)
 		pending = append(pending, retained)
-		pendingIndex = append(pendingIndex, i)
 	}
 	if len(pending) == 0 {
 		return refs, nil
@@ -85,7 +78,7 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 		}
 		state.byID[line.EntryID] = line
 		state.ordered = append(state.ordered, line)
-		refs[pendingIndex[n]] = transcriptRef(line)
+		refs[n] = transcriptRef(line)
 	}
 	f.noteAppendedLocked(conversationID, path, state)
 	return refs, nil

@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
@@ -108,7 +107,10 @@ func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {
 	}
 }
 
-func TestDiscordAdmissionLostAcknowledgementsAndBusyRetry(t *testing.T) {
+// A Discord admission whose event line the first admission already wrote is
+// retried: a concurrent retry is refused while it runs, a changed event is
+// refused, and the same event finishes it with the same item.
+func TestDiscordAdmissionBusyAndExactRetry(t *testing.T) {
 	ctx := context.Background()
 	s, target, _ := rehomeFixture(t)
 	resetDiscordBooks()
@@ -139,7 +141,6 @@ func TestDiscordAdmissionLostAcknowledgementsAndBusyRetry(t *testing.T) {
 			}
 		}
 	}
-	count := len(state.ordered)
 	unlockConv2()
 	if eventEntry == "" {
 		t.Fatal("missing initial exact event fact")
@@ -149,8 +150,7 @@ func TestDiscordAdmissionLostAcknowledgementsAndBusyRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending := &inboxSubmissionAttempt{item: seam.InboxItem{ItemID: first.Item.ItemID, ConversationID: target.ConversationID}}
-	attempt := &discordInboxAttempt{identity: identity, target: first.Conversation, attachment: first.Attachment, item: first.Item, event: event, reservation: pending,
-		eventCause: &TranscriptAppendError{ConversationID: string(target.ConversationID), EntryID: eventEntry, MayHaveWritten: true, Err: errors.New("event acknowledgement lost")}}
+	attempt := &discordInboxAttempt{identity: identity, target: first.Conversation, attachment: first.Attachment, item: first.Item, event: event, reservation: pending}
 	f := s.flight()
 	f.mu.Lock()
 	delete(f.inbox, first.Item.ItemID)
@@ -184,16 +184,5 @@ func TestDiscordAdmissionLostAcknowledgementsAndBusyRetry(t *testing.T) {
 	retry, err := s.SubmitDiscordInbox(ctx, a)
 	if err != nil || retry.Item.ItemID != first.Item.ItemID || retry.Item.Send.MessageID != first.Item.Send.MessageID {
 		t.Fatalf("exact retry: %+v %v", retry, err)
-	}
-	unlockConv3 := files.lockConv(string(target.ConversationID), "test")
-	state, _, _, err = files.state(string(target.ConversationID))
-	if err != nil {
-		unlockConv3()
-		t.Fatal(err)
-	}
-	after := len(state.ordered)
-	unlockConv3()
-	if after != count {
-		t.Fatalf("reconciliation appended new facts: before %d after %d", count, after)
 	}
 }

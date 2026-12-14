@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -60,14 +59,6 @@ func appendDiscordDeliveredLineContext(ctx context.Context, delivery seam.Discor
 	}
 	line := newDiscordDeliveredLine(delivery, remoteMessageIDs, cursorStart, cursorStartKnown, final...)
 	if err := files.AppendFact(ctx, string(delivery.ConversationID), factDiscordDelivered, line); err != nil {
-		if confirmed, reconcileErr := reconcileTranscriptFact(ctx, string(delivery.ConversationID), factDiscordDelivered, line, err, files); confirmed && reconcileErr == nil {
-			notifyActivityContext(ctx, string(delivery.ConversationID))
-			slog.Warn("discord delivered line append reconciled", "module", "conversation", "receipt", true, "delivery_id", delivery.DeliveryID,
-				"conversation_id", delivery.ConversationID, "remote_message_count", len(remoteMessageIDs))
-			return nil
-		} else if reconcileErr != nil {
-			return errors.Join(fmt.Errorf("conversation: record delivered Discord reply %s: %w", delivery.DeliveryID, err), reconcileErr)
-		}
 		return fmt.Errorf("conversation: record delivered Discord reply %s: %w", delivery.DeliveryID, err)
 	}
 	slog.Debug("discord delivered line appended", "module", "conversation", "delivery_id", delivery.DeliveryID,

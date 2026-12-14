@@ -31,16 +31,7 @@ func (s *Store) appendJobWakeFact(ctx context.Context, conversation seam.OpaqueI
 	if err != nil {
 		return err
 	}
-	if err = files.AppendFact(ctx, string(conversation), jobResultWakeFact, fact); err != nil {
-		confirmed, reconcileErr := reconcileTranscriptFact(ctx, string(conversation), jobResultWakeFact, fact, err, files)
-		if reconcileErr != nil {
-			return reconcileErr
-		}
-		if !confirmed {
-			return err
-		}
-	}
-	return nil
+	return files.AppendFact(ctx, string(conversation), jobResultWakeFact, fact)
 }
 
 func (s *Store) supersedeJobWake(ctx context.Context, item seam.InboxItem) error {

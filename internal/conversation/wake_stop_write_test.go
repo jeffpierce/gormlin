@@ -220,79 +220,41 @@ func TestWakeStopDuringHeldEdit(t *testing.T) {
 	}
 }
 
+// A stop whose recovery record could not be written keeps the wake withdrawn
+// and returns the write's cause; the next stop writes the record once and
+// returns the original receipt.
 func TestWakeStopWriteFailureRecovery(t *testing.T) {
-	for _, uncertain := range []bool{false, true} {
-		name := "write_failure"
-		if uncertain {
-			name = "panicked_write"
-		}
-		t.Run(name, func(t *testing.T) {
-			ctx := context.Background()
-			s, from, _ := rehomeFixture(t)
-			producer, cmd := retainedStopWake(t, s, from)
-			diskErr := errors.New("injected transcript write failure")
-			previous := transcriptFileWrite
-			defer func() { transcriptFileWrite = previous }()
-			transcriptFileWrite = func(file *os.File, body []byte) (int, error) {
-				if uncertain {
-					// Lose the outcome after issuing the real write. Close the
-					// test handle before panicking so Windows can clean up.
-					_, writeErr := previous(file, body)
-					if err := errors.Join(writeErr, file.Close()); err != nil {
-						panic(err)
-					}
-					panic(diskErr)
-				}
-				return 0, diskErr
-			}
-			if uncertain {
-				func() {
-					defer func() {
-						if recover() != diskErr {
-							t.Error("writer panic did not propagate")
-						}
-					}()
-					_, _ = s.StopWake(ctx, producer, cmd)
-				}()
-			} else {
-				_, err := s.StopWake(ctx, producer, cmd)
-				assertWakeStopCause(t, err, "wake_stop_write_failed")
-				if !errors.Is(err, diskErr) {
-					t.Fatalf("storage cause lost: %v", err)
-				}
-			}
-			assertWakeWithdrawn(t, s, producer, cmd)
-			if receipt, err := s.ReadWakeStop(ctx, producer, cmd.WakeWorkOriginID); receipt != nil || err != nil {
-				t.Fatalf("unconfirmed receipt: %+v %v", receipt, err)
-			}
-			f := s.flight()
-			f.mu.Lock()
-			original := f.wakes[cmd.WakeWorkOriginID].stopping.receipt
-			f.mu.Unlock()
-			writes := 0
-			transcriptFileWrite = func(file *os.File, body []byte) (int, error) {
-				writes++
-				return previous(file, body)
-			}
-			reply, err := s.StopWake(ctx, producer, cmd)
-			if uncertain {
-				assertWakeStopCause(t, err, "wake_stop_write_unknown")
-				newCommand := cmd
-				newCommand.CommandID = seam.NewOpaqueID()
-				_, err := s.StopWake(ctx, producer, newCommand)
-				assertWakeStopCause(t, err, "wake_stop_write_unknown")
-				if writes != 0 {
-					t.Fatal("an uncertain write was replayed")
-				}
-				return
-			}
-			if err != nil || reply.Stop == nil || *reply.Stop != original {
-				t.Fatalf("retry did not preserve exact receipt: %+v %v", reply, err)
-			}
-			assertWakeStopReceipt(t, s, producer, cmd, reply)
-			if writes != 1 {
-				t.Fatalf("recovery wrote %d facts, want one", writes)
-			}
-		})
+	ctx := context.Background()
+	s, from, _ := rehomeFixture(t)
+	producer, cmd := retainedStopWake(t, s, from)
+	diskErr := errors.New("injected transcript write failure")
+	previous := transcriptFileWrite
+	defer func() { transcriptFileWrite = previous }()
+	transcriptFileWrite = func(_ *os.File, _ []byte) (int, error) { return 0, diskErr }
+	_, err := s.StopWake(ctx, producer, cmd)
+	assertWakeStopCause(t, err, "wake_stop_write_failed")
+	if !errors.Is(err, diskErr) {
+		t.Fatalf("storage cause lost: %v", err)
+	}
+	assertWakeWithdrawn(t, s, producer, cmd)
+	if receipt, err := s.ReadWakeStop(ctx, producer, cmd.WakeWorkOriginID); receipt != nil || err != nil {
+		t.Fatalf("receipt before its record was written: %+v %v", receipt, err)
+	}
+	f := s.flight()
+	f.mu.Lock()
+	original := f.wakes[cmd.WakeWorkOriginID].stopping.receipt
+	f.mu.Unlock()
+	writes := 0
+	transcriptFileWrite = func(file *os.File, body []byte) (int, error) {
+		writes++
+		return previous(file, body)
+	}
+	reply, err := s.StopWake(ctx, producer, cmd)
+	if err != nil || reply.Stop == nil || *reply.Stop != original {
+		t.Fatalf("retry did not preserve exact receipt: %+v %v", reply, err)
+	}
+	assertWakeStopReceipt(t, s, producer, cmd, reply)
+	if writes != 1 {
+		t.Fatalf("recovery wrote %d facts, want one", writes)
 	}
 }

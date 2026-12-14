@@ -11,10 +11,9 @@ import (
 )
 
 // A successor whose own facts say something other than the rollover would
-// have written keeps its link. A step it already states is not rewritten, and
-// a handoff entry that differs is left as it is.
+// have written keeps its link. A step it already states is not rewritten.
 func TestRolloverSetupDisagreementKeepsLink(t *testing.T) {
-	for _, damage := range []string{"wrong_owner", "wrong_head", "wrong_handoff"} {
+	for _, damage := range []string{"wrong_owner", "wrong_head"} {
 		t.Run(damage, func(t *testing.T) {
 			ctx := context.Background()
 			s, parent, successor := rehomeFixture(t)
@@ -25,14 +24,8 @@ func TestRolloverSetupDisagreementKeepsLink(t *testing.T) {
 			if damage == "wrong_head" {
 				successor.HeadID = "different-head"
 			}
-			if damage == "wrong_handoff" {
-				successor = seam.ConversationCoordinate{ConversationID: "new-successor", StandingAgentID: parent.StandingAgentID, HeadID: "new-head", Generation: 1}
-			}
 			at := time.Now().UTC()
 			view := seam.ContextRollover{CommandID: "setup-conflict", Phase: "committed", Predecessor: parent, Successor: &successor, UpdatedAt: at}
-			if damage == "wrong_handoff" {
-				view.Bootstrap = "expected handoff"
-			}
 			fact := rolloverFact{View: view, Title: "continued", TitleSource: "manual"}
 			files := s.transcriptFiles
 			if err := files.AppendFact(ctx, string(successor.ConversationID), factRollover, fact); err != nil {
@@ -43,40 +36,10 @@ func TestRolloverSetupDisagreementKeepsLink(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if damage == "wrong_handoff" {
-				if err := files.AppendFact(ctx, string(successor.ConversationID), factRoot, ConversationRoot{StandingAgentID: string(parent.StandingAgentID)}); err != nil {
-					t.Fatal(err)
-				}
-				content, err := encodeContent(contentPtr("different handoff"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				id := string(successor.ConversationID)
-				_, err = files.AppendCopiedMessages(ctx, id, []Message{{MessageID: rolloverHandoffEntryIDs(id).user, ConversationID: id, Generation: 1, Role: "user", Outcome: seam.OutcomeCompleted,
-					CreatedAt: at, Content: content, Provenance: &seam.TranscriptProvenance{Kind: seam.TranscriptSourceAutomated, ProducerKind: "context.rollover", ConversationID: parent.ConversationID}}})
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			path, _, err := files.path(string(successor.ConversationID))
-			if err != nil {
-				t.Fatal(err)
-			}
-			before, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err = s.rebuildCommittedRollovers(ctx, files); err != nil {
+			if err := s.rebuildCommittedRollovers(ctx, files); err != nil {
 				t.Fatal(err)
 			}
 			assertRolloverSuccessor(t, s, parent.ConversationID, successor.ConversationID)
-			if damage == "wrong_handoff" {
-				after, err := os.ReadFile(path)
-				if err != nil || !bytes.Equal(before, after) {
-					t.Fatalf("a differing handoff entry was overwritten: %v", err)
-				}
-				return
-			}
 			var head Head
 			if found, err := files.ReadFact(ctx, string(successor.ConversationID), factHead, &head); err != nil || !found || head.HeadID != string(ownHead) {
 				t.Fatalf("the successor's own head changed: %+v found=%v err=%v", head, found, err)

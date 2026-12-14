@@ -20,6 +20,8 @@ type fakeStore struct {
 	partialResults      []seam.Result
 	partialReceipts     []seam.Receipt
 	forceCommitConflict bool
+	// commitPartialErr, when set, is CommitPartial's storage failure.
+	commitPartialErr error
 }
 
 func newFakeStore() *fakeStore {
@@ -64,6 +66,9 @@ func (s *fakeStore) CommitCompleted(ctx context.Context, res seam.Result, rec se
 func (s *fakeStore) CommitPartial(ctx context.Context, res seam.Result, rec seam.Receipt, input seam.Content) (seam.Commit, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.commitPartialErr != nil {
+		return seam.Commit{}, s.commitPartialErr
+	}
 	c := s.conversations[res.ConversationID]
 	c.HeadID = seam.NewOpaqueID()
 	c.Generation = res.ConversationGeneration + 1

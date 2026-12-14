@@ -112,8 +112,8 @@ func TestAppendWriteFailureLeavesFileUnchanged(t *testing.T) {
 	t.Cleanup(func() { transcriptFileWrite = oldWrite })
 	err = files.AppendFact(ctx, "conv", FactPlan, map[string]string{"n": "1"})
 	var attempted *TranscriptAppendError
-	if !errors.As(err, &attempted) || attempted.MayHaveWritten {
-		t.Fatalf("failed write = %v; want a TranscriptAppendError that says nothing was written", err)
+	if !errors.As(err, &attempted) {
+		t.Fatalf("failed write = %v; want a TranscriptAppendError", err)
 	}
 	if got := fileSize(t, path); got != sizeBefore {
 		t.Fatalf("file is %d bytes after a failed write, was %d", got, sizeBefore)

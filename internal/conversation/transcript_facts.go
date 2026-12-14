@@ -56,7 +56,6 @@ func (f *TranscriptFiles) AppendFact(ctx context.Context, conversationID, name s
 	_, err = f.appendLineDurable(conversationID, transcriptFileLine{EntryID: newUUID(), Kind: factKinds, Fact: name,
 		At: time.Now().UTC(), Value: raw})
 	if err != nil {
-		recordRolloverSetupFactFailure(ctx, conversationID, name, raw, err)
 		return fmt.Errorf("append conversation fact %q for %s: %w", name, conversationID, err)
 	}
 	notifyActivityContext(ctx, conversationID)

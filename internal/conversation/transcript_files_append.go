@@ -78,7 +78,7 @@ func (f *TranscriptFiles) appendLineHeld(conversationID string, line transcriptF
 				"conversation_id", conversationID, "entry_id", line.EntryID, "command_id", indexed, "cause", err.Error(),
 				"effect", "a lookup of the command reads this transcript, finds no line and logs it")
 		}
-		return TranscriptFileRef{}, &TranscriptAppendError{conversationID, line.EntryID, false, err}
+		return TranscriptFileRef{}, &TranscriptAppendError{conversationID, line.EntryID, err}
 	}
 	retained.offset = at
 	if state != nil {
