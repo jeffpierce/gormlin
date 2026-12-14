@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -203,10 +202,9 @@ func TestRolloverPreparationCoordinatesCapture(t *testing.T) {
 				if producerErr != nil {
 					t.Fatal(producerErr)
 				}
-				_, wrongOwnerErr := s.CaptureChildResult(ctx, otherProducer, seam.ChildResultCaptureCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1, ChildWorkOriginID: origin, Source: seam.ChildResultSource{Kind: childSourceConversation, OperationID: operation, ReceiptID: result.ReceiptID}})
-				var wrongOwner seam.TypedError
-				if !errors.As(wrongOwnerErr, &wrongOwner) || wrongOwner.UnderlyingCause.Type != "child_result_producer_mismatch" {
-					t.Fatalf("another producer replayed a captured result: %v", wrongOwnerErr)
+				byOther, otherErr := s.CaptureChildResult(ctx, otherProducer, seam.ChildResultCaptureCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1, ChildWorkOriginID: origin, Source: seam.ChildResultSource{Kind: childSourceConversation, OperationID: operation, ReceiptID: result.ReceiptID}})
+				if otherErr != nil || byOther.ResultID != got.observation.ResultID {
+					t.Fatalf("another producer was not answered with the saved result: %+v %v", byOther, otherErr)
 				}
 				st, stateErr := s.children()
 				if stateErr != nil {

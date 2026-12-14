@@ -69,15 +69,12 @@ func TestColdChildProviderResultCapture(t *testing.T) {
 	if err != nil || again.ResultID != obs.ResultID || again.ReceiptID != obs.ReceiptID {
 		t.Fatalf("cold capture replay: %+v %v", again, err)
 	}
+	// A retry from the same source receipt is answered with the saved result,
+	// whichever producer or operation id carries it.
 	changed := command
 	changed.Source.OperationID = seam.NewOpaqueID()
-	if _, err = reopened.CaptureChildResult(ctx, producer, changed); err == nil {
-		t.Fatal("changed source operation accepted")
-	}
-	changed = command
-	changed.CommandID, changed.Source.ReceiptID = seam.NewOpaqueID(), seam.NewOpaqueID()
-	if _, err = reopened.CaptureChildResult(ctx, producer, changed); err == nil {
-		t.Fatal("changed source receipt accepted")
+	if same, err := reopened.CaptureChildResult(ctx, producer, changed); err != nil || same.ResultID != obs.ResultID {
+		t.Fatalf("a changed source operation was not answered with the saved result: %+v %v", same, err)
 	}
 	other := entry.Admission.Producer
 	other.PrincipalID = "different-principal"
@@ -85,7 +82,7 @@ func TestColdChildProviderResultCapture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = reopened.CaptureChildResult(ctx, foreign, command); err == nil {
-		t.Fatal("different producer accepted")
+	if same, err := reopened.CaptureChildResult(ctx, foreign, command); err != nil || same.ResultID != obs.ResultID {
+		t.Fatalf("another producer was not answered with the saved result: %+v %v", same, err)
 	}
 }

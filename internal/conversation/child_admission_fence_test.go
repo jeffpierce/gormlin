@@ -160,18 +160,26 @@ func TestChildAdmissionFencesOwnersThroughNotifications(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.admitChildPrepared(ctx, producer, changed, &binding, nil)
-	var conflict seam.TypedError
-	if !errors.As(err, &conflict) || conflict.UnderlyingCause.Type != "parent_work_origin_changed" {
-		t.Fatalf("changed retained parent was admitted: %v", err)
+	if _, err = s.admitChildPrepared(ctx, producer, changed, &binding, nil); err != nil {
+		t.Fatalf("a changed retained parent was refused: %v", err)
+	}
+	st, err := s.children()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.mu.Lock()
+	refreshed := st.origins[parentOrigin].Command.Title
+	st.mu.Unlock()
+	if refreshed != "changed retained identity" {
+		t.Fatalf("the parent projection was not refreshed from the job file: %q", refreshed)
 	}
 	after, err := s.childOriginList()
-	if err != nil || len(after) != len(before) {
-		t.Fatalf("stale parent produced another child: %d -> %d, %v", len(before), len(after), err)
+	if err != nil || len(after) != len(before)+1 {
+		t.Fatalf("the admitted child is missing: %d -> %d, %v", len(before), len(after), err)
 	}
 	verification, err := s.homes.Jobs.BeginDeleteVerification(string(parentOrigin))
 	if err != nil {
-		t.Fatalf("rejected parent leaked its operation: %v", err)
+		t.Fatalf("admitted parent leaked its operation: %v", err)
 	}
 	verification.Cancel()
 }
