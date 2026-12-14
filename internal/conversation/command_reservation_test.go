@@ -102,7 +102,7 @@ func TestCompletedOrphanAndNativeCommandsReplayOnlyExactRequest(t *testing.T) {
 	}
 }
 
-func TestCommandReservationRequiresExactOperationForUncertainResume(t *testing.T) {
+func TestCommandReservationResumesUncertainClaim(t *testing.T) {
 	id, op := seam.NewOpaqueID(), seam.NewOpaqueID()
 	request := struct{ Value string }{"original"}
 	claim, err := reserveOwnedCommand(commandOwnerDispatch, id, request)
@@ -119,8 +119,8 @@ func TestCommandReservationRequiresExactOperationForUncertainResume(t *testing.T
 	if got := claim.EffectState(op); got != "no_effect" {
 		t.Fatalf("bound pre-effect state %q", got)
 	}
-	if err = claim.BindOperation("different-operation"); err == nil {
-		t.Fatal("changed operation bound")
+	if err = claim.BindOperation("different-operation"); err != nil {
+		t.Fatalf("binding another operation: %v", err)
 	}
 	if err = claim.MarkPossibleEffect(op); err != nil {
 		t.Fatal(err)
@@ -131,21 +131,24 @@ func TestCommandReservationRequiresExactOperationForUncertainResume(t *testing.T
 	work.mu.Unlock()
 	t.Cleanup(func() { work.mu.Lock(); delete(work.pendingDecisions, id); work.mu.Unlock() })
 	claim.Finish(false)
-	if _, err = resumeOwnedCommand(commandOwnerDispatch, id, request, "wrong-operation"); err == nil {
-		t.Fatal("wrong operation resumed")
+	if _, err = resumeOwnedCommand(commandOwnerOrphan, id, request, op); err == nil {
+		t.Fatal("another action's claim resumed")
 	}
-	if _, err = resumeOwnedCommand(commandOwnerDispatch, id, struct{ Value string }{"changed"}, op); err == nil {
-		t.Fatal("changed request resumed")
-	}
-	resumed, err := resumeOwnedCommand(commandOwnerDispatch, id, request, op)
+	// The retry resumes this id's kept claim; its own request and operation are
+	// not compared against the earlier attempt's.
+	resumed, err := resumeOwnedCommand(commandOwnerDispatch, id, struct{ Value string }{"changed"}, "wrong-operation")
 	if err != nil || resumed != claim {
-		t.Fatalf("exact operation did not resume: %v", err)
+		t.Fatalf("kept claim did not resume: %v", err)
 	}
 	if got := resumed.EffectState(op); got != "possible_effect" {
 		t.Fatalf("effect state %q", got)
 	}
 	if got := resumed.EffectState("other"); got != "unknown" {
 		t.Fatalf("wrong operation effect state %q", got)
+	}
+	// A claim that is still running is the busy answer, not a resume.
+	if _, err = resumeOwnedCommand(commandOwnerDispatch, id, request, op); err == nil {
+		t.Fatal("a running claim resumed")
 	}
 }
 
