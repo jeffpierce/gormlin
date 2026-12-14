@@ -18,6 +18,7 @@ var _ seam.JobResultPublisher = (*JobResultPublisher)(nil)
 
 func NewJobResultPublisher(store *Store, source *jobs.Store) *JobResultPublisher {
 	store.enrollJobResult = source.EnrollQueuedJobResult
+	source.SetLegacyJobWakeImporter(store.importLegacyJobWake)
 	return &JobResultPublisher{store: store, jobs: source}
 }
 

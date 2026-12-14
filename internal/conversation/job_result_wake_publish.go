@@ -104,6 +104,8 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 	var replay jobWakeReplay
 	if qualify != nil && attribution.TagOperationID != "" && attribution.Previous.ConversationID != requested.Source.ConversationID {
 		requested, replay, transfer, err = s.transferMergeWake(ctx, producer, requested, current, chain, attribution, qualify)
+	} else if job != nil && job.Publication != nil {
+		replay, err = s.legacyJobWakeReplay(ctx, chain, job.Publication)
 	} else if !direct {
 		replay, err = s.readJobWakeReplay(ctx, chain, requested.CommandID)
 	}
@@ -241,6 +243,9 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 	f.mu.Unlock()
 	if published != nil {
 		s.logInboxReoffered(queued, out.Wake.Producer.Kind)
+		if job != nil && job.Publication != nil {
+			return out, "pending", nil
+		}
 	}
 	if qualify != nil {
 		notificationID := requested.CommandID

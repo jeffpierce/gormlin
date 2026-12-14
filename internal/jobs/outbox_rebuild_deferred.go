@@ -5,9 +5,8 @@ import (
 	"time"
 )
 
-// RebuildOutbox performs one bounded recovery pass in the caller. Recovery no longer consults a parent
-// transcript: the job file's delivery (enrolled with its saved publication) is the record that the wake
-// reached the inbox queue, and a pending/held/incomplete delivery is queued again.
+// RebuildOutbox runs one bounded recovery pass. Pre-queue publications are
+// imported once. Ordinary enrollments need no transcript lookup.
 func (s *Store) RebuildOutbox(ctx context.Context) (int, error) {
 	return s.refillOutbox(ctx)
 }

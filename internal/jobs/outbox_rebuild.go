@@ -11,8 +11,7 @@ import (
 const maxRebuildQueued = 500
 const maxRebuildExamined = 64
 
-// JobResultSourceRef is the source reference the inbox item of a job's result
-// carries; the conversation publisher writes it and the rebuild looks for it.
+// JobResultSourceRef labels a job's result in the conversation inbox.
 func JobResultSourceRef(job seam.OpaqueID) string { return "job " + string(job) }
 
 func (s *Store) refillOutbox(ctx context.Context) (int, error) {
@@ -75,9 +74,17 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 		examined++
 		st.examined = examined
 		w, r := b.Waiter, b.Record
-		if r.State != seam.JobTerminal || w == nil || w.State != seam.JobWaiterTerminal || w.TransferCommandID == "" || deliverySettled(b.Delivery) {
-			// Enrolled with its saved publication is delivered (this run or an earlier one); a settled
-			// delivered/dismissed result is done. Neither is queued or read again.
+		if r.State != seam.JobTerminal || w == nil || w.State != seam.JobWaiterTerminal || w.TransferCommandID == "" {
+			continue
+		}
+		if deliverySettled(b.Delivery) {
+			if d := b.Delivery; d.State == seam.JobResultEnrolled && d.InboxItemID == "" && d.Publication.Wake.WorkOriginID != "" {
+				if err := s.importLegacyJobWake(ctx, *d); err != nil {
+					unreadable++
+					s.log.Warn("legacy job wake migration failed", "module", "jobs", "job_id", r.JobID, "item_id", d.Publication.Wake.WorkOriginID,
+						"cause", err.Error(), "effect", "the saved publication is retained for the next recovery pass")
+				}
+			}
 			continue
 		}
 		if b.Delivery != nil && b.Delivery.State == seam.JobResultHeld && JobResultHoldIsFinal(b.Delivery.ReasonCode) {

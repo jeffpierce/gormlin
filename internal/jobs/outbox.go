@@ -128,7 +128,7 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 // on restart before the outbox has been rebuilt. Deleting an already enrolled
 // job does not remove the independently queued message.
 func (s *Store) EnrollQueuedJobResult(ctx context.Context, source seam.JobTarget, pub seam.JobResultPublication) error {
-	row := seam.JobResultOutboxRecord{ResultID: pub.ResultID, Result: seam.JobTerminalResult{Source: source}}
+	row := seam.JobResultOutboxRecord{InboxItemID: pub.Wake.WorkOriginID, ResultID: pub.ResultID, Result: seam.JobTerminalResult{Source: source}}
 	_, err := s.recordDelivery(ctx, row, 0, seam.JobResultDelivery{State: seam.JobResultEnrolled, Publication: &pub})
 	var missing *Error
 	if errors.As(err, &missing) && missing.Code == seam.CodeJobMissing {
@@ -152,7 +152,9 @@ func (s *Store) recordDelivery(ctx context.Context, snapshot seam.JobResultOutbo
 	if err != nil {
 		return seam.JobResultOutboxRecord{}, err
 	}
-	if deliverySettled(&current) {
+	// A pre-queue enrollment still needs to remember the inbox item once.
+	imported := current.State == seam.JobResultEnrolled && current.InboxItemID == "" && snapshot.InboxItemID != "" && delivery.State == seam.JobResultEnrolled
+	if deliverySettled(&current) && !imported {
 		// A late publisher gets the saved outcome and retires its stale row.
 		s.dropQueuedResultLocked(resultID, snapshot.Result.Source)
 		return current, nil
@@ -173,6 +175,9 @@ func (s *Store) recordDelivery(ctx context.Context, snapshot seam.JobResultOutbo
 			s.log.Debug("job result delivery unchanged; not rewritten", "module", "jobs", "result_id", resultID, "job_id", jobID, "reason", delivery.ReasonCode)
 		})
 	} else {
+		if delivery.State == seam.JobResultEnrolled && snapshot.InboxItemID != "" {
+			next.InboxItemID = snapshot.InboxItemID
+		}
 		next.State, next.ReasonCode, next.Publication, next.UpdatedAt = delivery.State, delivery.ReasonCode, delivery.Publication, now()
 		next.Revision++
 		b.Delivery = &next

@@ -55,6 +55,7 @@ type Store struct {
 	resolutionMu  sync.RWMutex
 	parentStatus  seam.JobResultParentStatusReader
 	manualInbox   seam.JobResultManualInbox
+	importWake    func(context.Context, seam.JobResultOutboxRecord) error
 	queued        resultObservers // told when a result enters the outbox (outbox_signal.go)
 
 	skipped sync.Map // job id to the last decode error logged for it
