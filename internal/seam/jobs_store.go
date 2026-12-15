@@ -12,6 +12,9 @@ type JobCancelAdmission struct {
 	// Disposition says what this stop found: JobCancelStopping (it began the
 	// stop), JobCancelAlreadyStopping (an earlier stop was under way) or
 	// JobCancelAlreadyEnded (the job had finished). Every one is a success.
+	// JobCancelStopFailed: the stop was tried first, but its terminate request
+	// failed and nothing confirms the job is stopping; pressing Stop again
+	// tries again.
 	Disposition string `json:"disposition,omitempty"`
 	// Replayed is read by jobcontrol.Authority.Cancel to skip a second cancel execution; never on the wire.
 	Replayed bool `json:"-"`
@@ -21,6 +24,7 @@ const (
 	JobCancelStopping        = "stopping"
 	JobCancelAlreadyStopping = "already_stopping"
 	JobCancelAlreadyEnded    = "already_ended"
+	JobCancelStopFailed      = "stop_failed"
 )
 
 type JobListQuery struct {

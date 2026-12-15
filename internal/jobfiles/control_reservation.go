@@ -69,8 +69,10 @@ func (s *Store) TryReserveControlWrite(ctx context.Context, expected, next Job) 
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > filestore.MaxFileBytes {
-		return nil, fmt.Errorf("control envelope exceeds the retained size bound")
+	// The frozen envelope's file on disk, checked as PrepareJSON will check it when the reservation writes.
+	// The aggregate quota below still charges the body alone, exactly as before.
+	if _, err := filestore.CheckJSONFile(fmt.Sprintf("job %s control envelope", next.ID), data); err != nil {
+		return nil, err
 	}
 	if !s.lifeMu.TryLock() {
 		return nil, ErrFinalizationBusy
