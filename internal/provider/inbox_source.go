@@ -23,18 +23,15 @@ func HostContextInstructions(req seam.DispatchRequest) string {
 	if len(req.HostGoalControlEvents) > 0 || hasHostGoalControlHistory(req.HostGoalControlHistory) {
 		control = HostGoalControlInstructions()
 	}
-	return strings.TrimSpace(strings.Join([]string{preparation, contextPreparationNoEffectInstructions(req), contextCheckpointInstructions(req), PermissionTierInstructions(req.PermissionTier), control,
-		worktreeInstructions(req.AssignedWorktree), req.GoalInstructions, RelatedGoalContextInstructions(req.RelatedGoalContext), media, req.SkillsIndex}, "\n\n"))
-}
-
-// Task keys can repeat across runs. Use the checkout pinned at admission
-// even when the worker wakes again with only an inbox item as input.
-func worktreeInstructions(root string) string {
-	if root == "" {
-		return ""
+	parts := []string{preparation, contextPreparationNoEffectInstructions(req), contextCheckpointInstructions(req),
+		PermissionTierInstructions(req.PermissionTier), control}
+	// Even an empty section adds a separator and changes parked summary chunk boundaries.
+	if req.AssignedWorktree != "" {
+		parts = append(parts, "Your assigned Git worktree is "+strconv.Quote(req.AssignedWorktree)+
+			". Use relative file paths and omit exec workdir to work there. Keep edits and commits on its branch. Other runs can have the same task name.")
 	}
-	return "Your assigned Git worktree is " + strconv.Quote(root) +
-		". Use relative file paths and omit exec workdir to work there. Keep edits and commits on its branch. Other runs can have the same task name."
+	parts = append(parts, req.GoalInstructions, RelatedGoalContextInstructions(req.RelatedGoalContext), media, req.SkillsIndex)
+	return strings.TrimSpace(strings.Join(parts, "\n\n"))
 }
 
 // PermissionTierInstructions states the host-tool boundary without implying
