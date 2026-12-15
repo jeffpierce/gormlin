@@ -52,7 +52,7 @@ func admitHeldTurn(t *testing.T, store *Store, before bool) (conversation, opera
 	view := seam.UsageAttemptView{Outcome: "held", Reason: "request_limit", Attribution: seam.UsageAttribution{
 		AttemptID: park, OperationID: operation, ConversationID: conversation, AdmittedAt: time.Now().UTC()}}
 	checkpoint := seam.PolicyParkCheckpoint{OperationID: operation, PendingAttemptID: park, Phase: "dispatch", BeforeProviderRequest: before}
-	if err = store.CreatePolicyPark(ctx, view, seam.PolicyParkPreparation{Checkpoint: checkpoint}); err != nil {
+	if err = store.CreatePolicyPark(ctx, view, seam.PolicyParkPreparation{Checkpoint: checkpoint, Command: &seam.SendCommand{}, Accepted: &accepted}); err != nil {
 		t.Fatal(err)
 	}
 	return conversation, operation, park

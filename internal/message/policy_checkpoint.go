@@ -189,7 +189,7 @@ type policyCheckpointState struct {
 	summaryDiscarded error
 }
 
-// makePolicyParkPreparation is not yet a dispatch/resume path. The caller owns
+// makePolicyParkPreparation snapshots the pending boundary. The caller owns
 // the worker state and must supply the actual phase, stream and summary cursor.
 // Marshaling this typed allowlist detaches it before usage opens its writer.
 func makePolicyParkPreparation(job *dispatchJob, attemptID seam.OpaqueID, state policyCheckpointState) (seam.PolicyParkPreparation, error) {
@@ -244,6 +244,7 @@ func makePolicyParkPreparation(job *dispatchJob, attemptID seam.OpaqueID, state 
 		return out, err
 	}
 	boundary := sha256.Sum256(pendingRaw)
+	out.Command, out.Accepted = &job.cmd, job.policyAccepted
 	out.Checkpoint = seam.PolicyParkCheckpoint{SchemaVersion: seam.PolicyParkCheckpointSchema,
 		OperationID: job.op.operationID, PendingAttemptID: attemptID, Phase: phase,
 		WorkingRevision: revision, BoundaryDigest: hex.EncodeToString(boundary[:]), State: raw,

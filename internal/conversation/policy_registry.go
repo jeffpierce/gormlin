@@ -75,6 +75,7 @@ func (h *policyHold) touch(state string) {
 	h.state, h.updated = state, time.Now().UTC()
 	h.revision++
 	if !policyParkIsActive(state) {
+		h.command, h.accepted = nil, nil
 		h.persistSettled()
 	}
 	policyParkChanged()

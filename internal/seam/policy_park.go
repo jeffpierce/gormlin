@@ -13,6 +13,10 @@ const PolicyParkCheckpointSchema = "gormlin.message.policy-checkpoint.v1"
 // message owner's explicitly projected continuation, never a DispatchRequest,
 // credential handle, or resolved standing/persona/role instruction snapshot.
 type PolicyParkPreparation struct {
+	// Borrowed from the dispatch job during admission. Only an actual hold
+	// copies these sources, in process, outside the durable checkpoint.
+	Command    *SendCommand `json:"-"`
+	Accepted   *Accepted    `json:"-"`
 	Checkpoint PolicyParkCheckpoint
 	Resume     *PolicyParkResume
 	Provider   *PolicyProviderContinuation

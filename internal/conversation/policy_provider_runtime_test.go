@@ -38,10 +38,7 @@ func TestResumedHeldTurnKeepsItsAccountAcrossASettingsChange(t *testing.T) {
 			CredentialReferenceID: "credential", CredentialGeneration: 2, EffectiveAuthClass: seam.AuthClassAPIKey, Metadata: payer}}
 	view := seam.UsageAttemptView{Outcome: "held", Reason: "request_limit",
 		Attribution: seam.UsageAttribution{AttemptID: park, OperationID: operation, ConversationID: seam.NewOpaqueID(), AdmittedAt: time.Now().UTC()}}
-	if err = store.CreatePolicyPark(ctx, view, seam.PolicyParkPreparation{}); err != nil {
-		t.Fatal(err)
-	}
-	if err = store.AttachPolicyParkSource(park, seam.SendCommand{}, accepted); err != nil {
+	if err = store.CreatePolicyPark(ctx, view, seam.PolicyParkPreparation{Command: &seam.SendCommand{}, Accepted: &accepted}); err != nil {
 		t.Fatal(err)
 	}
 

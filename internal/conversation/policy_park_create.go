@@ -35,6 +35,10 @@ func (s *Store) createPolicyParkLocked(view seam.UsageAttemptView, preparation s
 	if policyHolds.activeForOperation(a.OperationID) != nil {
 		return journalError(seam.CodeConversationBusy, "operation_already_parked", "This accepted operation already has a pending policy hold.")
 	}
+	if preparation.Command == nil || preparation.Accepted == nil || preparation.Accepted.OperationID != a.OperationID {
+		return policyParkMalformed("policy_park_source_missing_or_mismatched", nil)
+	}
+	command, accepted := *preparation.Command, *preparation.Accepted
 	opened := policyHoldOpened{Reason: view.Reason, Created: a.AdmittedAt.UTC(), Owner: owner, Usage: view}
 	if preparation.Checkpoint.BeforeProviderRequest {
 		cp := preparation.Checkpoint
@@ -50,26 +54,11 @@ func (s *Store) createPolicyParkLocked(view seam.UsageAttemptView, preparation s
 	}
 	policyHolds.holds[parkID] = &policyHold{id: parkID, principal: owner.PrincipalID, conversation: a.ConversationID, operation: a.OperationID,
 		state: "parked", reason: view.Reason, revision: 1, created: a.AdmittedAt.UTC(), updated: a.AdmittedAt.UTC(),
-		checkpoint: preparation.Checkpoint, owner: owner, usage: view, store: s}
+		checkpoint: preparation.Checkpoint, owner: owner, usage: view, store: s, command: &command, accepted: &accepted}
 	policyParkChanged()
 	s.log.Info("conversation.policy_park.created", "module", "conversation", "park_id", parkID, "operation_id", a.OperationID,
 		"conversation_id", a.ConversationID, "reason", view.Reason, "phase", preparation.Checkpoint.Phase,
 		"before_provider_request", preparation.Checkpoint.BeforeProviderRequest, "durable", true)
-	return nil
-}
-
-// AttachPolicyParkSource gives a hold the original command and acceptance its
-// continuation returns to the executor. The message host calls it once, when
-// it parks the turn.
-func (s *Store) AttachPolicyParkSource(parkID seam.OpaqueID, command seam.SendCommand, accepted seam.Accepted) error {
-	policyHolds.mu.Lock()
-	defer policyHolds.mu.Unlock()
-	h := policyHolds.holds[parkID]
-	if h == nil || !policyParkIsActive(h.state) || h.operation != accepted.OperationID {
-		return catalogError(seam.CodeConversationMissing, "policy_park_missing", "The pending policy park is no longer available.")
-	}
-	h.command, h.accepted = &command, &accepted
-	policyParkChanged()
 	return nil
 }
 
