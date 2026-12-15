@@ -56,7 +56,10 @@ type childState struct {
 	loaded      bool
 	// loadMu serializes the full load of the assignment jobs (loadChildren) without
 	// holding mu, which package-level lookups take: they never wait for a load.
-	loadMu sync.Mutex
+	loadMu              sync.Mutex
+	lightMu             sync.Mutex
+	lightLoaded         bool
+	goalChildAdmissions map[seam.OpaqueID]map[seam.OpaqueID]seam.ChildAdmission
 	// light holds the admitted children read before the full load (child_light.go):
 	// the assignment and the command only, no results. Guarded by mu; dropped when
 	// the full load finishes.
@@ -257,6 +260,7 @@ func (s *Store) saveChildOriginContext(ctx context.Context, rec childOriginRecor
 	registerChildWorkOrigin(rec)
 	st.mu.Lock()
 	st.origins[adm.WorkOriginID] = rec
+	st.indexGoalChildAdmission(adm)
 	st.mu.Unlock()
 	recordChildWorkOrigin(adm)
 	return nil

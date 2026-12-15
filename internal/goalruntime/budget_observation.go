@@ -33,10 +33,13 @@ func (r *Runtime) budgetObservations(ctx context.Context, view seam.GoalView, at
 }
 
 func (r *Runtime) tokenBudget(ctx context.Context, selected seam.GoalBudget, view seam.GoalView, at time.Time) seam.GoalBudgetObservation {
-	if len(view.UsageAttemptIDs) == 0 {
+	if len(view.UsageAttemptIDs) == 0 && len(view.UnallocatedUsageAttemptIDs) == 0 {
 		observation := emptyUsageObservation(selected, at)
 		observation.Counts = seam.GoalTokenBudgetCounts
 		return observation
+	}
+	if len(view.UsageAttemptIDs) == 0 {
+		return tokenBudgetObservation(selected, nil, view.UnallocatedUsageAttemptIDs, nil, nil, at, r.reportCounterFault)
 	}
 	var attempts []seam.UsageAttemptView
 	var readErr error

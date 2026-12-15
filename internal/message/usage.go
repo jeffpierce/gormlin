@@ -140,6 +140,10 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	// next request, then clone it only for the adapter snapshot below.
 	req.WorkingTurns = canonicalWorking
 	if a.usageStore == nil {
+		if err := a.checkChildWakeDispatch(ctx, job); err != nil {
+			started := false
+			return seam.DispatchOutcome{Started: &started}, err
+		}
 		if a.live != nil {
 			started := false
 			return seam.DispatchOutcome{Started: &started}, errors.New("live control requires usage accounting")
@@ -182,7 +186,12 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	req.WorkingTurns = canonicalWorking
 	canonicalRequest.Binding, canonicalRequest.RouteModel, canonicalRequest.Credential = req.Binding, req.RouteModel, req.Credential
 	job.currentUsageAttemptID = id
-	a.attributeGoalUsage(ctx, job, id) // goal_usage.go: a failed write is logged, never refuses
+	if err := a.checkChildWakeDispatch(ctx, job); err != nil {
+		return a.endUnsentChildAttempt(ctx, job, id, err)
+	}
+	if err := a.attributeGoalUsage(ctx, job, id); err != nil {
+		return a.endUnsentChildAttempt(ctx, job, id, err)
+	}
 	// The Palace writer stamp's model and route are the SAME binding the usage
 	// attribution just admitted (no second lookup).
 	job.currentAttemptModel, job.currentAttemptRoute = attemptModelRoute(attribution.SelectedBinding)
@@ -286,15 +295,4 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		}
 	}
 	return result, err
-}
-
-func (a *Authority) receiptBilling(job *dispatchJob) seam.Billing {
-	b := unobservedBilling()
-	if m := job.provider.metadata; job.provider.hasMetadata {
-		b.BillingLaneID = m.BillingLaneID
-		b.IntendedClass = m.IntendedClass
-		b.IntendedLane = m.IntendedClass
-		b.EvidenceKind = "intended_lane_only"
-	}
-	return b
 }

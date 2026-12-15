@@ -42,6 +42,7 @@ type Runtime struct {
 	runs                     seam.GoalRunLister
 	tag                      jobTagDeps
 	counterFaults            sync.Map // request ids whose cache-read count fault was reported
+	nonGoalDAGChildren       sync.Map // exact worker admissions whose run had no submission goal
 }
 
 // SetRunLister connects the Jobs run list shown on goal views.
@@ -241,6 +242,11 @@ func (r *Runtime) GoalControlEventsForOperations(ctx context.Context, ids []seam
 	return r.store.GoalControlEventsForOperations(ctx, ids)
 }
 func (r *Runtime) CaptureGoalExecution(ctx context.Context, c seam.GoalExecutionCapture) (seam.GoalExecutionCaptureReply, error) {
+	if c.WorkRole == "primary" {
+		if err := r.recoverChildConversation(ctx, c.ConversationID); err != nil {
+			return seam.GoalExecutionCaptureReply{}, err
+		}
+	}
 	return r.store.CaptureGoalExecution(ctx, c)
 }
 func (r *Runtime) GoalExecutionForOperation(ctx context.Context, id seam.OpaqueID) (seam.GoalExecutionCaptureReply, error) {

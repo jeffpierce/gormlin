@@ -30,6 +30,7 @@ type goalHoldState struct {
 	mu       sync.Mutex
 	waiting  map[seam.OpaqueID]seam.OpaqueID // conversation -> goal
 	shown    map[seam.OpaqueID]seam.OpaqueID // conversation -> notice event id
+	retryAt  map[seam.OpaqueID]time.Time
 	watching bool
 	kick     chan struct{}
 }
@@ -51,6 +52,12 @@ func (a *Authority) goalChildInboxScope(ctx context.Context, coord seam.Attachme
 	holds := a.childHolds()
 	if holds == nil || len(woken) == 0 {
 		return items, seam.InboxScopeAll
+	}
+	a.goalHolds.mu.Lock()
+	retrying := time.Now().Before(a.goalHolds.retryAt[coord.ConversationID])
+	a.goalHolds.mu.Unlock()
+	if retrying {
+		return seam.InboxScopeDirectOperator.InScope(items), seam.InboxScopeDirectOperator
 	}
 	goalID, state, held, err := holds.HoldGoalChildConversation(ctx, coord.ConversationID)
 	log := a.log.With("module", "message", "conversation_id", coord.ConversationID, "goal_id", goalID, "goal_state", state,
@@ -153,6 +160,12 @@ func (a *Authority) waitForGoal(holds goalChildHolds, conversation, goalID seam.
 	defer st.mu.Unlock()
 	if st.waiting == nil {
 		st.waiting, st.kick = map[seam.OpaqueID]seam.OpaqueID{}, make(chan struct{}, 1)
+		st.retryAt = map[seam.OpaqueID]time.Time{}
+	}
+	if state == "" {
+		st.retryAt[conversation] = time.Now().Add(time.Second)
+	} else {
+		delete(st.retryAt, conversation)
 	}
 	st.waiting[conversation] = goalID
 	if st.watching {
@@ -172,6 +185,12 @@ func (a *Authority) watchGoalHolds(holds goalChildHolds, kick <-chan struct{}) {
 	signal := holds.SubscribeGoalWrites()
 	defer signal.Close()
 	for a.releaseGoalHolds(holds) {
+		var retry <-chan time.Time
+		a.goalHolds.mu.Lock()
+		if len(a.goalHolds.retryAt) != 0 {
+			retry = time.After(time.Second)
+		}
+		a.goalHolds.mu.Unlock()
 		select {
 		case <-a.stopCh:
 			a.goalHolds.mu.Lock()
@@ -180,6 +199,7 @@ func (a *Authority) watchGoalHolds(holds goalChildHolds, kick <-chan struct{}) {
 			return
 		case <-signal.C():
 		case <-kick:
+		case <-retry:
 		}
 	}
 }
@@ -189,18 +209,30 @@ func (a *Authority) releaseGoalHolds(holds goalChildHolds) bool {
 	st := &a.goalHolds
 	st.mu.Lock()
 	waiting := maps.Clone(st.waiting)
+	retryAt := maps.Clone(st.retryAt)
 	st.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for conversation, goalID := range waiting {
+		if time.Now().Before(retryAt[conversation]) {
+			continue
+		}
 		decider, state, held, err := holds.HoldGoalChildConversation(ctx, conversation)
 		if held && state != seam.GoalStopped {
+			st.mu.Lock()
+			if err != nil {
+				st.retryAt[conversation] = time.Now().Add(time.Second)
+			} else {
+				delete(st.retryAt, conversation)
+			}
+			st.mu.Unlock()
 			continue
 		}
 		st.mu.Lock()
 		if st.waiting[conversation] == goalID {
 			delete(st.waiting, conversation)
 			delete(st.shown, conversation)
+			delete(st.retryAt, conversation)
 		}
 		st.mu.Unlock()
 		log := a.log.With("module", "message", "conversation_id", conversation, "goal_id", goalID, "decided_by_goal_id", decider,
@@ -208,6 +240,7 @@ func (a *Authority) releaseGoalHolds(holds goalChildHolds) bool {
 		switch {
 		case held:
 			log.Info("message: held work stays queued; the goal was stopped", "effect", "the queued work is not sent and is not watched")
+			a.scheduleInbox(conversation) // Re-scope the queue to record the Stop notice.
 			continue
 		case err != nil:
 			log.Warn("message: goal child hold check failed; held work released", "cause_type", typedCauseType(err), "cause", err.Error())

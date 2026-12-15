@@ -3,8 +3,6 @@ package goals
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"slices"
 	"time"
 
@@ -27,9 +25,20 @@ func addGoalID(ids []seam.OpaqueID, id seam.OpaqueID) []seam.OpaqueID {
 	return append(ids, id)
 }
 
-// childConversationGoals names the goals whose children ran in the
+// ChildConversationGoals names the goals whose children ran in the
 // conversation. It reads the attribution index only, never the goal files.
-func (s *Store) childConversationGoals(conversation seam.OpaqueID) ([]seam.OpaqueID, error) {
+func (s *Store) ChildConversationGoals(conversation seam.OpaqueID) ([]seam.OpaqueID, error) {
+	owners, err := s.childConversationOwners(conversation)
+	var ids []seam.OpaqueID
+	for _, owner := range owners {
+		ids = addGoalID(ids, owner.goal)
+	}
+	return ids, err
+}
+
+type childConversationOwner struct{ goal, origin seam.OpaqueID }
+
+func (s *Store) childConversationOwners(conversation seam.OpaqueID) ([]childConversationOwner, error) {
 	if err := s.ensureAttributionIndex(); err != nil {
 		return nil, err
 	}
@@ -38,60 +47,22 @@ func (s *Store) childConversationGoals(conversation seam.OpaqueID) ([]seam.Opaqu
 	return slices.Clone(s.attr.conv[conversation]), nil
 }
 
-func (s *Store) indexChildConversation(conversation, goalID seam.OpaqueID) {
+func (s *Store) indexChildConversation(conversation seam.OpaqueID, owner childConversationOwner) {
 	s.attr.mu.Lock()
-	if s.attr.conv != nil {
-		s.attr.conv[conversation] = addGoalID(s.attr.conv[conversation], goalID)
+	if !slices.Contains(s.attr.conv[conversation], owner) {
+		s.attr.conv[conversation] = append(s.attr.conv[conversation], owner)
 	}
+	delete(s.attr.legacyChildren, owner.origin)
 	s.attr.mu.Unlock()
 }
 
-// noteChildConversation records, after a delegated capture, the conversation
-// the child's work runs in. The goal file is written once per goal and
-// conversation. A failed write leaves the capture as it was and is logged:
-// this process still knows the conversation, a restart does not.
+// The saved child admission can retry a failed link on a later wake.
 func (s *Store) noteChildConversation(reply seam.GoalExecutionCaptureReply, err error) (seam.GoalExecutionCaptureReply, error) {
 	snap := reply.Snapshot
-	if err != nil || !reply.Selected || snap.WorkRole != "delegated" || snap.WorkOriginID == "" || snap.ConversationID == "" {
-		return reply, err
+	if err == nil && reply.Selected && snap.WorkRole == "delegated" && snap.WorkOriginID != "" && snap.ConversationID != "" {
+		// Link failures carry a durable source for retry and are logged by the writer.
+		_ = s.recordChildConversation(snap.GoalID, snap.WorkOriginID, snap.ConversationID, "delegated_capture")
 	}
-	if known, indexErr := s.childConversationGoals(snap.ConversationID); indexErr != nil || slices.Contains(known, snap.GoalID) {
-		return reply, err
-	}
-	own := false
-	writeErr := s.mutate(snap.GoalID, func(g *goal) error {
-		if snap.ConversationID == g.body.Original.ConversationID || slices.Contains(g.body.MovedFrom, snap.ConversationID) {
-			own = true
-			return errNothingToSave
-		}
-		idx := -1
-		for i, c := range g.body.Children {
-			if slices.Contains(c.ConversationIDs, snap.ConversationID) {
-				return errNothingToSave
-			}
-			if c.WorkOriginID == snap.WorkOriginID {
-				idx = i
-			}
-		}
-		if idx < 0 {
-			return fmt.Errorf("goals: child work origin %s is not linked to goal %s", snap.WorkOriginID, snap.GoalID)
-		}
-		c := &g.body.Children[idx]
-		c.ConversationIDs = append(c.ConversationIDs, snap.ConversationID)
-		g.trigger = "child_conversation"
-		return nil
-	})
-	if own {
-		return reply, err
-	}
-	s.indexChildConversation(snap.ConversationID, snap.GoalID)
-	attrs := []any{"receipt", true, "goal_id", snap.GoalID, "work_origin_id", snap.WorkOriginID, "conversation_id", snap.ConversationID, "operation_id", snap.OperationID}
-	if writeErr != nil && !errors.Is(writeErr, errNothingToSave) {
-		s.logWarn("goal child conversation not saved", append(attrs, "cause", writeErr.Error(),
-			"effect", "this process counts and holds later turns there; after a restart they are not the goal's")...)
-		return reply, err
-	}
-	s.logEvent("goal child conversation linked", attrs...)
 	return reply, err
 }
 
@@ -100,7 +71,7 @@ func (s *Store) noteChildConversation(reply seam.GoalExecutionCaptureReply, err 
 // false when the conversation is no goal's child conversation. The caller
 // holds the operation's lock (CaptureGoalExecution).
 func (s *Store) captureChildConversation(request seam.GoalExecutionCapture) (seam.GoalExecutionCaptureReply, bool, error) {
-	goalIDs, err := s.childConversationGoals(request.ConversationID)
+	goalIDs, err := s.ChildConversationGoals(request.ConversationID)
 	if err != nil || len(goalIDs) == 0 {
 		return seam.GoalExecutionCaptureReply{}, err != nil, err
 	}
@@ -120,7 +91,7 @@ func (s *Store) captureChildConversation(request seam.GoalExecutionCapture) (sea
 	if err != nil {
 		return seam.GoalExecutionCaptureReply{}, true, err
 	}
-	if state := g.body.State; (state != seam.GoalActive && state != seam.GoalBlocked) || s.goalStopping(g.id()) {
+	if state := g.body.State; childGoalHeld(g) || (state != seam.GoalActive && state != seam.GoalBlocked) || s.goalStopping(g.id()) {
 		return notCounted("child_goal_not_active", "goal_state", state)
 	}
 	idx := -1
@@ -151,12 +122,11 @@ func (s *Store) captureChildConversation(request seam.GoalExecutionCapture) (sea
 // GoalChildConversationHold reports whether automatic work queued in the
 // conversation waits for the goal whose child ran there: a paused goal, one
 // out of budget, and a stopped one hold it. goalID and state name the goal
-// that decided. A conversation no goal's child ran in is not held. err from
-// the index leaves the work unheld; err reading a known goal holds it.
+// that decided. An unreadable index or owner holds the automatic work.
 func (s *Store) GoalChildConversationHold(ctx context.Context, conversation seam.OpaqueID) (seam.OpaqueID, seam.GoalState, bool, error) {
-	goalIDs, err := s.childConversationGoals(conversation)
+	goalIDs, err := s.ChildConversationGoals(conversation)
 	if err != nil {
-		return "", "", false, err
+		return "", "", true, err
 	}
 	var lastID seam.OpaqueID
 	var last seam.GoalState
@@ -173,6 +143,12 @@ func (s *Store) GoalChildConversationHold(ctx context.Context, conversation seam
 		}
 		if state == seam.GoalPaused || state == seam.GoalBudgetExhausted || state == seam.GoalStopped {
 			return id, state, true, nil
+		}
+		if state == seam.GoalBlocked {
+			g, err := s.load(id)
+			if err != nil || childGoalHeld(g) {
+				return id, state, true, err
+			}
 		}
 		lastID, last = id, state
 	}

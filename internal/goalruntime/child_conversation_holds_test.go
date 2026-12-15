@@ -57,6 +57,12 @@ func TestGoalChildConversationSurvivesRestart(t *testing.T) {
 	if !woken.Selected || woken.Snapshot.GoalID != created.GoalID || woken.Snapshot.WorkRole != "delegated" || woken.Snapshot.WorkOriginID != "origin-child" {
 		t.Fatalf("after restart, a woken child turn: %+v, want the goal's delegated work for origin-child", woken)
 	}
+	if err := restarted.AttributeWokenChildUsage(ctx, woken.Snapshot, "wake-attempt"); err != nil {
+		t.Fatal(err)
+	}
+	// Open another goal store without a shutdown flush. The wake membership
+	// must already be durable even if the process exits before settlement.
+	restarted = New(goals.NewStore(h, originalTarget{}, nil), nil)
 	if _, _, held, _ := restarted.HoldGoalChildConversation(ctx, "other-conversation"); held {
 		t.Fatal("a conversation no child of the goal ran in is held")
 	}
@@ -64,6 +70,9 @@ func TestGoalChildConversationSurvivesRestart(t *testing.T) {
 	page, err := restarted.ReadGoal(ctx, seam.GoalReadQuery{GoalID: created.GoalID, PrincipalID: "p1", Limit: 1})
 	if err != nil || len(page.Goals) != 1 {
 		t.Fatalf("read: %v", err)
+	}
+	if len(page.Goals[0].UsageMemberships) != 1 || page.Goals[0].UsageMemberships[0].AttemptID != "wake-attempt" || page.Goals[0].UsageMemberships[0].WorkRole != "delegated" {
+		t.Fatalf("reopened usage memberships: %+v", page.Goals[0].UsageMemberships)
 	}
 	if _, err := restarted.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "pause", Action: seam.GoalPause,
 		GoalID: created.GoalID, GoalRevision: page.Goals[0].Revision}, operator); err != nil {

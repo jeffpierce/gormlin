@@ -24,6 +24,10 @@ func (r *Runtime) spendBudgetObservation(ctx context.Context, selected seam.Goal
 	if len(ids) == 0 {
 		observation := emptyUsageObservation(selected, at)
 		observation.Counts = spendCounts
+		if len(view.UnallocatedUsageAttemptIDs) != 0 {
+			observation.Coverage = "partial"
+			observation.Reason = "Some requests could not be attributed to the goal."
+		}
 		return observation
 	}
 	capturedValuator, priced := r.valuator.(seam.UsageCapturedValuator)

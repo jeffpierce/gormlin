@@ -21,15 +21,18 @@ type revisionKey struct {
 }
 
 type attribution struct {
-	buildMu sync.Mutex // serializes the one-time index build (file reads); never held with mu
-	mu      sync.Mutex // guards everything below; held only for map operations
-	built   bool
-	attempt map[seam.OpaqueID]attemptOwner
-	origin  map[seam.OpaqueID]seam.OpaqueID
-	conv    map[seam.OpaqueID][]seam.OpaqueID // child conversation -> goals whose children ran there
-	valid   map[revisionKey]struct{}          // goal revisions already confirmed to exist
-	pending map[seam.OpaqueID][]membershipRecord
-	timers  map[seam.OpaqueID]*time.Timer
+	buildMu             sync.Mutex // serializes the one-time index build (file reads); never held with mu
+	childRecoveryMu     sync.Mutex
+	mu                  sync.Mutex // guards everything below; held only for map operations
+	built               bool
+	attempt             map[seam.OpaqueID]attemptOwner
+	origin              map[seam.OpaqueID]seam.OpaqueID
+	conv                map[seam.OpaqueID][]childConversationOwner
+	legacyChildren      map[seam.OpaqueID]seam.OpaqueID
+	legacyChildFailures map[seam.OpaqueID]map[seam.OpaqueID]error // conversation -> exact origins
+	valid               map[revisionKey]struct{}                  // goal revisions already confirmed to exist
+	pending             map[seam.OpaqueID][]membershipRecord
+	timers              map[seam.OpaqueID]*time.Timer
 }
 
 // ensureAttributionIndex builds the attempt and origin indexes from the goals on first use.
@@ -55,7 +58,8 @@ func (s *Store) ensureAttributionIndex() error {
 	}
 	attempts := map[seam.OpaqueID]attemptOwner{}
 	origins := map[seam.OpaqueID]seam.OpaqueID{}
-	convs := map[seam.OpaqueID][]seam.OpaqueID{}
+	convs := map[seam.OpaqueID][]childConversationOwner{}
+	legacy := map[seam.OpaqueID]seam.OpaqueID{}
 	for _, g := range goals {
 		for _, m := range g.body.Memberships {
 			if _, dup := attempts[m.AttemptID]; !dup {
@@ -66,13 +70,17 @@ func (s *Store) ensureAttributionIndex() error {
 			if _, dup := origins[c.WorkOriginID]; !dup {
 				origins[c.WorkOriginID] = g.id()
 			}
+			if c.Kind == "" && len(c.ConversationIDs) == 0 {
+				legacy[c.WorkOriginID] = g.id()
+			}
 			for _, conversation := range c.ConversationIDs {
-				convs[conversation] = addGoalID(convs[conversation], g.id())
+				convs[conversation] = append(convs[conversation], childConversationOwner{g.id(), c.WorkOriginID})
 			}
 		}
 	}
 	s.attr.mu.Lock()
 	s.attr.attempt, s.attr.origin, s.attr.conv, s.attr.built = attempts, origins, convs, true
+	s.attr.legacyChildren = legacy
 	if s.attr.valid == nil {
 		s.attr.valid = map[revisionKey]struct{}{}
 	}

@@ -102,6 +102,9 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 	state := seam.InboxStateDelivered
 	if !dispatched {
 		state = seam.InboxStateFailed
+		if job.childWakeDeferred {
+			state = seam.InboxStatePending
+		}
 		if job.currentAttemptEffect {
 			state, cause = seam.InboxStateFailed, "provider_handoff_unconfirmed"
 		}

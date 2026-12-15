@@ -102,6 +102,7 @@ func (s *Store) JobRestored(job jobfiles.Job) error {
 	delete(st.recoveredOrigins, rec.Admission.WorkOriginID)
 	registerChildWorkOrigin(rec)
 	st.origins[rec.Admission.WorkOriginID] = rec
+	st.indexGoalChildAdmission(rec.Admission)
 	st.mu.Unlock()
 	recordChildWorkOrigin(rec.Admission)
 	childLog(s).Info("conversation.child.assignment_restored", "module", "conversation", "job_id", job.ID)
