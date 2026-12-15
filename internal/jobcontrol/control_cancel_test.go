@@ -112,6 +112,43 @@ func TestCancelKillsBeforeRecordAndRepeatSucceeds(t *testing.T) {
 	}
 }
 
+// A pending record can only hold up its own replay. A distinct command
+// reaches the process immediately, even while the first writer is blocked.
+func TestCancelConcurrentReplayAndFreshStop(t *testing.T) {
+	store := &gatedStore{entered: make(chan struct{}, 4), release: make(chan struct{})}
+	a, p, target := cancelRig(store)
+	done := make(chan error, 3)
+	stop := func(id string) {
+		_, err := a.Cancel(context.Background(), stopper(target, id))
+		done <- err
+	}
+	go stop("one")
+	select {
+	case <-store.entered:
+	case <-time.After(5 * time.Second):
+		close(store.release)
+		t.Fatal("first request never reached the store")
+	}
+	go stop("one")
+	go stop("two")
+	select {
+	case <-store.entered:
+	case <-time.After(5 * time.Second):
+		close(store.release)
+		t.Fatal("fresh stop blocked on another command")
+	}
+	close(store.release)
+	for range 3 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.controls.Wait()
+	if got := p.calls.Load(); got != 2 {
+		t.Fatalf("two commands and a replay issued %d requests", got)
+	}
+}
+
 // A record that cannot be written does not turn an effective stop into an error.
 func TestCancelRecordFailureAfterKillStillSucceeds(t *testing.T) {
 	store := &gatedStore{entered: make(chan struct{}, 4), release: make(chan struct{}), err: errors.New("disk busy")}

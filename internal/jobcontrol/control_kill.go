@@ -35,19 +35,20 @@ func (r termResult) String() string {
 // killFirst ends the owned process group before anything is recorded. It only
 // looks at what is already published, so it never waits: a job still launching
 // is left to the worker that runs after the record.
-func (a *Authority) killFirst(e *execution, commandID seam.OpaqueID) termResult {
+// The second result identifies a prior issued or uncertain request.
+func (a *Authority) killFirst(e *execution, commandID seam.OpaqueID) (termResult, bool) {
 	select {
 	case <-e.ready:
 	default:
-		return termPending
+		return termPending, false
 	}
 	select {
 	case <-e.done:
-		return termAlreadyEnded
+		return termAlreadyEnded, false
 	default:
 	}
 	if e.process == nil {
-		return termAlreadyEnded
+		return termAlreadyEnded, false
 	}
 	return a.sendTerminate(e, commandID)
 }
@@ -64,21 +65,21 @@ func (a *Authority) terminate(e *execution, commandID seam.OpaqueID) termResult 
 			return termRequested
 		}
 	}
-	return a.sendTerminate(e, commandID)
+	result, _ := a.sendTerminate(e, commandID)
+	return result
 }
 
-// sendTerminate sends the kill to the owned process group. Every stop sends it: a
+// sendTerminate sends the kill to the owned process group. Every fresh stop sends it: a
 // repeat cannot hurt the group (it is ending already), while skipping it would
 // leave a stop whose first request was unconfirmed (a panic or an unknown
 // native outcome) with no request at all. The caller decides what a repeat is
 // called (already_stopping); this function only reports what the request did.
-func (a *Authority) sendTerminate(e *execution, commandID seam.OpaqueID) termResult {
+func (a *Authority) sendTerminate(e *execution, commandID seam.OpaqueID) (termResult, bool) {
 	probe, stopProbe := context.WithCancel(context.Background())
 	stopProbe()
 	if observed, _ := e.process.Wait(probe); observed.RootExited && observed.GroupEmpty {
-		return termAlreadyEnded
+		return termAlreadyEnded, false
 	}
-	repeat := e.killSent.Swap(true)
 	started := time.Now()
 	ctx, cancel := durableContext()
 	err := terminateOwned(ctx, e.process)
@@ -86,6 +87,7 @@ func (a *Authority) sendTerminate(e *execution, commandID seam.OpaqueID) termRes
 	elapsed := time.Since(started).Milliseconds()
 	if err == nil {
 		e.terminationEvidenceMu.Lock()
+		repeat := e.killSent.Swap(true)
 		cleared := len(e.terminationUnconfirmed)
 		e.terminationUnconfirmed = nil // a confirmed request settles the earlier unknown one
 		e.terminationEvidenceMu.Unlock()
@@ -93,12 +95,13 @@ func (a *Authority) sendTerminate(e *execution, commandID seam.OpaqueID) termRes
 			a.note(slog.LevelInfo, "job terminate re-sent", "receipt", true, "job_id", e.job.JobID, "job_attempt_id", e.job.JobAttemptID,
 				"command_id", commandID, "decision", "terminate_requested", "earlier_unconfirmed", cleared, "elapsed_ms", elapsed)
 		}
-		return termRequested
+		return termRequested, repeat
 	}
 	if terminationRequestUnconfirmed(err) {
 		// The native request may already have happened. Say so, keep the
 		// cause, and leave the next stop free to send it again.
 		e.terminationEvidenceMu.Lock()
+		repeat := e.killSent.Swap(true)
 		if e.terminationUnconfirmed == nil {
 			e.terminationUnconfirmed = make(map[seam.OpaqueID]error)
 		}
@@ -108,13 +111,10 @@ func (a *Authority) sendTerminate(e *execution, commandID seam.OpaqueID) termRes
 		a.note(slog.LevelWarn, "job terminate unconfirmed", "receipt", true, "job_id", e.job.JobID, "job_attempt_id", e.job.JobAttemptID,
 			"command_id", commandID, "repeat", repeat, "cause", err.Error(), "elapsed_ms", elapsed,
 			"effect", "the group may already be ending; the next stop sends the request again")
-		return termUnconfirmed
-	}
-	if !repeat {
-		e.killSent.Store(false) // nothing was issued
+		return termUnconfirmed, repeat
 	}
 	a.recordProcessError(e, "terminate_request", err)
-	return termFailed
+	return termFailed, false
 }
 
 // note logs one receipt. A logging failure must never undo or interrupt a control that has

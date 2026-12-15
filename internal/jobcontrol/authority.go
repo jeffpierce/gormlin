@@ -61,6 +61,7 @@ type execution struct {
 	cleanupEvidencePending   bool
 	cleanupCloseErr          error // original close failure, retained with the owner
 	terminationEvidenceMu    sync.Mutex
+	stopCommands             map[seam.OpaqueID]*liveStop
 	terminationUnconfirmed   map[seam.OpaqueID]error // bounded by admitted actions
 	launchCancel             context.CancelFunc
 	ready, done              chan struct{}

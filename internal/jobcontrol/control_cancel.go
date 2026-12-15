@@ -5,12 +5,13 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Cancel stops a job at once and records the stop afterward. It acts first:
-// the owned process group is ended before any durable write, so a slow or busy
-// job store can never delay a stop. No revision or expected id is compared; the
+// Cancel issues a fresh stop before recording it. If the live replay index
+// fills, the action journal distinguishes new commands from replays before
+// another effect is issued. No revision or expected id is compared. The
 // job is named by JobID and its current attempt is resolved here. A repeat (the
 // job already stopping or ended) is a success whose Disposition says so. The one
 // authority check kept is that the actor is the job's own principal; any of its endpoints (the desktop, the phone)
@@ -19,6 +20,9 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 	arrived := time.Now()
 	if command.JobID == "" {
 		return seam.JobCancelAdmission{}, problem(seam.CodeJobInvalid, "job_id is required")
+	}
+	if command.CommandID == "" {
+		return seam.JobCancelAdmission{}, problem(seam.CodeJobInvalid, "cancel command identity is invalid")
 	}
 	if a.closing.Load() {
 		a.note(slog.LevelInfo, "job cancel not applied", "receipt", true, "job_id", command.JobID, "command_id", command.CommandID,
@@ -52,61 +56,97 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 		first  = true
 		killed = termPending
 		killMS int64
+		stop   *liveStop
+		fresh  bool
 	)
 	if e != nil {
+		stop, fresh = e.reserveStop(command.CommandID)
+		if stop != nil && !fresh {
+			if killed, err = stop.previousResult(ctx); err != nil {
+				return seam.JobCancelAdmission{}, err
+			}
+		}
 		// Held shared until the record is written: the owner's settlement waits
 		// for it, so the outcome it reads includes this stop.
 		e.recordMu.RLock()
-		first = !e.cancelIntent.Swap(true)
-		e.launchCancel() // Stops creation only if native creation has not happened.
-		started := time.Now()
-		killed = a.killFirst(e, command.CommandID)
-		killMS = time.Since(started).Milliseconds()
-		a.note(slog.LevelInfo, "job stop issued", "receipt", true, "job_id", command.JobID, "job_attempt_id", command.JobAttemptID,
-			"command_id", command.CommandID, "operation_id", actor.OperationID, "decision", killDecision(killed, first),
-			"qualify_ms", qualifyMS, "kill_ms", killMS)
+		if fresh {
+			killed, first, killMS = a.issueStop(e, command, qualifyMS)
+			stop.result = killed
+		}
 	}
 	started := time.Now()
 	recordCtx, cancel := durableContext() // The stop does not depend on the caller's request staying open.
+	command.LiveStopIndexFull = e != nil && stop == nil
 	admission, err := a.Store.AdmitCancel(recordCtx, command)
 	cancel()
 	recordMS := time.Since(started).Milliseconds()
 	if e != nil {
+		if stop == nil {
+			// The journal alone can identify fresh commands after the index fills.
+			if err != nil {
+				a.note(slog.LevelWarn, "job cancel blocked by full live stop index", "receipt", true,
+					"job_id", command.JobID, "job_attempt_id", command.JobAttemptID, "command_id", command.CommandID,
+					"limit", seam.JobMaxActionsPerJob, "cause", err.Error(), "cause_code", errorCode(err),
+					"effect", "no native stop issued without journal admission")
+			} else if !admission.Replayed && admission.Job.State != seam.JobTerminal {
+				a.note(slog.LevelWarn, "live stop index full", "job_id", command.JobID, "command_id", command.CommandID,
+					"limit", seam.JobMaxActionsPerJob, "effect", "journal admitted a fresh stop")
+				killed, first, killMS = a.issueStop(e, command, qualifyMS)
+			}
+		}
 		e.recordMu.RUnlock()
+		if fresh {
+			// Count the follow-up before releasing replays. Shutdown can
+			// otherwise leave a replay waiting for a worker it prevented.
+			if err != nil && a.beginControl() {
+				stop.unrecorded = &stopFollowUp{done: make(chan struct{})}
+				go a.followUnrecordedStop(e, command.CommandID, stop.unrecorded)
+			}
+			close(stop.recorded)
+		}
 	}
 	recorded := err == nil
 	if err != nil {
-		if e == nil {
+		if stop == nil {
 			return seam.JobCancelAdmission{}, err
 		}
-		// The stop already took effect; failing the caller now would only hide that.
+		// The stop was attempted before the record; failing the caller now would hide whatever it did. The reply
+		// and this line say what the native request did and what is known of the receipt, nothing more.
 		a.note(slog.LevelWarn, "job cancel record failed after the stop", "receipt", true, "job_id", command.JobID,
-			"command_id", command.CommandID, "cause", err.Error(), "cause_code", errorCode(err),
-			"effect", "the job was stopped; its action receipt was not saved")
-		admission = unrecordedStop(e, command)
+			"command_id", command.CommandID, "decision", killed.String(), "cause", err.Error(), "cause_code", errorCode(err),
+			"effect", unrecordedStopEffect(killed, err))
+		admission = unrecordedStop(e, command, killed, err)
 	}
-	if !first && admission.Disposition == seam.JobCancelStopping {
+	// The store reports the stop intent. Only the execution owner knows
+	// whether the native request failed. Keep the recorded action intact
+	// for executeCancel, which reports the outcome of the follow-up.
+	if admission.Replayed && admission.Job.State != seam.JobTerminal {
+		if admission.Action.State == seam.JobActionFailed || (admission.Action.State == seam.JobActionAdmitted && killed == termFailed) {
+			admission.Disposition = seam.JobCancelStopFailed
+		}
+	} else if killed == termFailed && admission.Job.State != seam.JobTerminal {
+		admission.Disposition = seam.JobCancelStopFailed
+	} else if first && killed == termRequested && admission.Disposition == seam.JobCancelAlreadyStopping {
+		admission.Disposition = seam.JobCancelStopping
+	} else if !first && admission.Disposition == seam.JobCancelStopping {
 		admission.Disposition = seam.JobCancelAlreadyStopping
 	}
 	a.note(slog.LevelInfo, "job cancel served", "receipt", true, "job_id", admission.Job.JobID, "job_attempt_id", admission.Job.JobAttemptID,
 		"command_id", command.CommandID, "operation_id", actor.OperationID, "disposition", admission.Disposition,
 		"replayed", admission.Replayed, "recorded", recorded, "qualify_ms", qualifyMS, "kill_ms", killMS, "record_ms", recordMS,
 		"total_ms", time.Since(arrived).Milliseconds())
-	if admission.Replayed || admission.Job.State == seam.JobTerminal || !a.beginControl() {
+	if stop != nil && !fresh {
+		if recorded && admission.Job.State != seam.JobTerminal {
+			a.recoverStopProgress(e, admission, stop.unrecorded)
+		}
 		return admission, nil
 	}
-	// Each stop's remaining work (a kill that had to wait for launch, and the
-	// action's progress) runs on its own worker; no caller waits for it.
+	if !recorded || admission.Replayed || admission.Job.State == seam.JobTerminal || !a.beginControl() {
+		return admission, nil
+	}
 	go func() {
 		defer a.controls.Done()
-		if recorded {
-			a.executeCancel(admission)
-		} else if e != nil {
-			<-e.ready
-			if e.process != nil {
-				a.terminate(e, command.CommandID)
-			}
-		}
+		a.executeCancel(admission)
 	}()
 	return admission, nil
 }
@@ -167,14 +207,64 @@ func (a *Authority) resolveTarget(ctx context.Context, target seam.JobTarget) (s
 	return record.JobTarget, nil
 }
 
-// unrecordedStop is the reply for a stop that took effect but could not be saved.
-func unrecordedStop(e *execution, command seam.JobCancelCommand) seam.JobCancelAdmission {
+// Reason codes of a stop whose receipt the store did not confirm saved.
+const (
+	// reasonReceiptNotSaved: the store refused to write the receipt for the job file's size; the action carries that
+	// size and the bound (ReceiptNotSaved).
+	reasonReceiptNotSaved = "receipt_not_saved"
+	// reasonRecordUnavailable: the record failed some other way (a read, a busy store, a failed write); whether the
+	// receipt was saved is unknown.
+	reasonRecordUnavailable = "record_unavailable"
+)
+
+// unrecordedStop is the reply for a stop whose receipt the store did not confirm. It is a success, because the stop
+// was attempted first, but its state is what the native request did: termination_requested only when a terminate
+// request was issued, failed when the request failed, and admitted while it is unconfirmed or waits for launch. A
+// group that had already ended is already_ended. Only a typed write refusal says the receipt was not saved, with
+// the size and the bound; any other cause says its status is unknown. Nothing else of the cause goes on the wire.
+func unrecordedStop(e *execution, command seam.JobCancelCommand, killed termResult, cause error) seam.JobCancelAdmission {
 	job := e.job
 	job.CancelRequested = true
 	created := time.Now().UTC()
-	return seam.JobCancelAdmission{Job: job, Disposition: seam.JobCancelStopping, Action: seam.JobAction{
+	state, disposition := seam.JobActionAdmitted, seam.JobCancelStopping
+	switch killed {
+	case termRequested:
+		state = seam.JobActionRequested
+	case termFailed:
+		state = seam.JobActionFailed
+	case termAlreadyEnded:
+		disposition = seam.JobCancelAlreadyEnded
+	}
+	admission := seam.JobCancelAdmission{Job: job, Disposition: disposition, Action: seam.JobAction{
 		Receipt: seam.JobActionReceipt{JobTarget: job.JobTarget, CommandID: command.CommandID, Actor: command.Actor, CreatedAt: created},
-		State:   seam.JobActionRequested, ReasonCode: "record_unavailable", UpdatedAt: created}}
+		State:   state, ReasonCode: reasonRecordUnavailable, UpdatedAt: created}}
+	if overBound, ok := filestore.WriteRefusal(cause); ok {
+		admission.Action.ReasonCode = reasonReceiptNotSaved
+		admission.Action.ReceiptNotSaved = &seam.JobFileOverBound{FileBytes: overBound.Bytes, FileBound: overBound.Bound}
+	}
+	return admission
+}
+
+// unrecordedStopEffect is the log's effect for a stop whose receipt the store did not confirm: what the native
+// request did, then what is known of the receipt.
+func unrecordedStopEffect(killed termResult, cause error) string {
+	var stop string
+	switch killed {
+	case termRequested:
+		stop = "a terminate request was issued to the job's processes"
+	case termAlreadyEnded:
+		stop = "the job's processes had already ended"
+	case termUnconfirmed:
+		stop = "the terminate request is unconfirmed (it may have happened); the follow-up sends it again"
+	case termFailed:
+		stop = "the terminate request failed; the follow-up tries once more"
+	default:
+		stop = "the job had not launched; its launch was cancelled and the follow-up stops it after launch"
+	}
+	if _, ok := filestore.WriteRefusal(cause); ok {
+		return stop + "; its action receipt was not saved"
+	}
+	return stop + "; whether its action receipt was saved is unknown"
 }
 
 func killDecision(result termResult, first bool) string {
@@ -183,6 +273,8 @@ func killDecision(result termResult, first bool) string {
 		return "already_ended"
 	case result == termPending:
 		return "kill_after_launch"
+	case result == termFailed, result == termUnconfirmed:
+		return result.String()
 	case !first:
 		return "already_stopping"
 	}

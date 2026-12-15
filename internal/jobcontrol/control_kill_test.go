@@ -78,10 +78,10 @@ func TestStopRetriesFailedAndPanickedTerminate(t *testing.T) {
 		e := a.live[target]
 		p := &scriptedProcess{answers: []error{first}}
 		e.process = p
-		if got := a.killFirst(e, "one"); got != termFailed && got != termUnconfirmed {
+		if got, _ := a.killFirst(e, "one"); got != termFailed && got != termUnconfirmed {
 			t.Fatalf("%s: first request = %v", name, got)
 		}
-		if got := a.killFirst(e, "two"); got != termRequested {
+		if got, _ := a.killFirst(e, "two"); got != termRequested {
 			t.Fatalf("%s: repeat request = %v, want terminate_requested", name, got)
 		}
 		if p.calls.Load() != 2 {

@@ -27,18 +27,8 @@ func (a *Authority) executeCancel(admission seam.JobCancelAdmission) {
 	}
 	e.launchCancel() // Stops creation only if native creation has not happened.
 	<-e.ready
-	select {
-	case <-e.done:
-		ctx, cancel := durableContext()
-		current, err := a.Store.Get(ctx, job.JobTarget)
-		cancel()
-		if err == nil && current.State == seam.JobTerminal {
-			a.finishActions(current)
-		} else if err == nil {
-			a.action(current, action.Receipt.CommandID, seam.JobActionUnavailable, "cleanup_recovery_pending")
-		}
+	if a.cancelOwnerDone(e, job, action.Receipt.CommandID) {
 		return
-	default:
 	}
 	if e.process == nil {
 		<-e.done
@@ -46,21 +36,44 @@ func (a *Authority) executeCancel(admission seam.JobCancelAdmission) {
 	}
 	killStart := time.Now()
 	result := a.terminate(e, action.Receipt.CommandID)
-	killMS := time.Since(killStart).Milliseconds()
+	a.recordCancelProgress(job, action.Receipt.CommandID, result, time.Since(killStart).Milliseconds())
+}
+
+// cancelOwnerDone handles actions admitted while their execution owner was ending.
+func (a *Authority) cancelOwnerDone(e *execution, job seam.JobRecord, commandID seam.OpaqueID) bool {
+	select {
+	case <-e.done:
+		ctx, cancel := durableContext()
+		current, err := a.Store.Get(ctx, job.JobTarget)
+		cancel()
+		if err != nil {
+			a.recordError(e, "read_cancel_owner_outcome", err)
+		} else if current.State == seam.JobTerminal {
+			a.finishActions(current)
+		} else {
+			a.action(current, commandID, seam.JobActionUnavailable, "cleanup_recovery_pending")
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *Authority) recordCancelProgress(job seam.JobRecord, commandID seam.OpaqueID, result termResult, killMS int64) {
 	recordStart := time.Now()
 	switch result {
 	case termAlreadyEnded, termUnconfirmed:
 		// Leave control admission pending for the execution owner's settlement
 		// instead of publishing a competing claim from this observation.
-		a.note(slog.LevelInfo, "job stop progress left to the owner", "receipt", true, "job_id", job.JobID, "command_id", action.Receipt.CommandID,
+		a.note(slog.LevelInfo, "job stop progress left to the owner", "receipt", true, "job_id", job.JobID, "command_id", commandID,
 			"decision", result.String(), "kill_ms", killMS)
 		return
 	case termFailed:
-		a.action(job, action.Receipt.CommandID, seam.JobActionFailed, "termination_request_failed")
+		a.action(job, commandID, seam.JobActionFailed, "termination_request_failed")
 	case termRequested:
-		a.action(job, action.Receipt.CommandID, seam.JobActionRequested, "termination_requested")
+		a.action(job, commandID, seam.JobActionRequested, "termination_requested")
 	}
-	a.note(slog.LevelInfo, "job stop progress recorded", "receipt", true, "job_id", job.JobID, "command_id", action.Receipt.CommandID,
+	a.note(slog.LevelInfo, "job stop progress recorded", "receipt", true, "job_id", job.JobID, "command_id", commandID,
 		"decision", result.String(), "kill_ms", killMS, "record_ms", time.Since(recordStart).Milliseconds())
 	// Group observation and action settlement belong to the execution owner.
 	// This worker ends promptly after the native request, freeing its resources.

@@ -51,7 +51,7 @@ func (a *Authority) fenceForeground(e *execution, target seam.JobWaiterIdentity,
 		e.cancelIntent.Store(true)
 		e.launchCancel()
 		started := time.Now()
-		killed = a.killFirst(e, seam.OpaqueID("fence:"+cause))
+		killed, _ = a.killFirst(e, seam.OpaqueID("fence:"+cause))
 		killMS = time.Since(started).Milliseconds()
 		a.note(slog.LevelInfo, "job stop issued", "receipt", true, "job_id", e.job.JobID, "job_attempt_id", e.job.JobAttemptID,
 			"waiter_id", target.WaiterID, "cause", cause, "decision", killDecision(killed, true), "kill_ms", killMS,
