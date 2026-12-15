@@ -125,6 +125,8 @@ func (h *Host) ReadAXTree(ctx context.Context, handle Handle) ([]byte, int32, AX
 		code := "unavailable"
 		if response.Cause == "window_stale_or_invalid" {
 			code = "closed"
+		} else if response.Cause == "stale_context" {
+			code = "stale_context"
 		}
 		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_inspect",
 			&ReadError{Code: code, Cause: cause})

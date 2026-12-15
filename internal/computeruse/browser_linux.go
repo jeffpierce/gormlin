@@ -59,8 +59,11 @@ func linuxBrowserInspect(req Request) Response {
 	if f != nil {
 		return f.response()
 	}
-	if after.Bounds != child.Bounds || owner.ID != shell.ID || owner.ProcessID != shell.ProcessID {
-		return fail("window_stale_or_invalid", "browser moved during accessibility read").response()
+	if owner.ID != shell.ID || owner.ProcessID != shell.ProcessID {
+		return fail("window_stale_or_invalid", "browser owner changed during accessibility read").response()
+	}
+	if after.Bounds != child.Bounds {
+		return fail("stale_context", "browser bounds changed during accessibility read").response()
 	}
 	return result
 }

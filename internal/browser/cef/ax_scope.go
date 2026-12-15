@@ -20,7 +20,8 @@ func (target platformAXTarget) checkGeometry(ctx context.Context, h *Host, handl
 		return err
 	}
 	if after != target {
-		return fmt.Errorf("browser geometry changed during accessibility read (%d to %d)", target.geometryRevision, after.geometryRevision)
+		return &ReadError{Code: "stale_context", Cause: fmt.Sprintf(
+			"browser geometry changed during accessibility read (%d to %d)", target.geometryRevision, after.geometryRevision)}
 	}
 	return nil
 }
