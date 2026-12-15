@@ -72,29 +72,8 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 			}
 		}
 	}
-	ids := []seam.OpaqueID{}
-	if out.Run != nil {
-		ids = append(ids, out.Run.Parent.StandingAgentID)
-		for _, task := range out.Run.Tasks {
-			ids = append(ids, task.Spec.StandingAgentID)
-		}
-	}
-	out.ConfigurationRevision, out.Agents, err = s.configuration.SnapshotDAGAgents(ctx, ids)
-	if err != nil {
-		return seam.DAGSnapshot{}, err
-	}
-	if out.Run != nil {
-		for i := range out.Agents {
-			meta, e := s.laneDismissal(ctx, seam.OpaqueID(principal), out.Run, out.Agents[i])
-			if e != nil {
-				s.log.Warn("DAG run read refused: lane activity unreadable", "module", "dag", "receipt", true, "run_id", out.Run.RunID,
-					"standing_agent_id", out.Agents[i].StandingAgentID, "parent_conversation_id", out.Run.Parent.ConversationID, "cause", diagnosticCause(e))
-				return seam.DAGSnapshot{}, e
-			}
-			out.Agents[i].Dismissal = meta
-		}
-	}
-	out.Agents, err = s.configuration.HydrateDAGAgents(ctx, out.ConfigurationRevision, out.Agents)
+	out.ConfigurationRevision = s.configuration.Current().Revision
+	out.Agents, err = s.runAgents(ctx, out.Run, out.ConfigurationRevision)
 	if err != nil {
 		return seam.DAGSnapshot{}, err
 	}

@@ -1,81 +1,96 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"sort"
+	"slices"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// BoardLaneActivity is the durable conversation portion of Board dismissal.
-// It deliberately reports only bounded provenance, never transcript content.
+// BoardLaneActivity is the conversation portion of Board dismissal.
+// It reports counts and identity through a digest, never transcript content.
 type BoardLaneActivity struct {
 	Allowed       bool
 	Reason        string
 	ActivityToken string
 }
 
+const laneActivityBatch = 257
+
 type boardConversationActivity struct {
-	id, agent              string
-	generation             int
-	dispatches, operations int
-	unsettled              int
+	generation, dispatches, operations int
 }
 
-// ReadBoardLaneActivity verifies the exact conversations retained by one
-// selected lane. The caller has checked the DAG run scope.
+// ReadBoardLaneActivity reads the exact conversations of a selected lane.
+// Retries can put more than one batch on a lane. Sort and deduplicate across
+// the entire selection so batch boundaries never enter its dismissal token.
 func (s *Store) ReadBoardLaneActivity(ctx context.Context, coordinates []seam.ConversationCoordinate) (BoardLaneActivity, error) {
-	if len(coordinates) > 257 {
-		return BoardLaneActivity{}, fmt.Errorf("conversation: board lane conversation bound exceeded")
-	}
-	ordered := append([]seam.ConversationCoordinate(nil), coordinates...)
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ConversationID < ordered[j].ConversationID })
-	seen := make(map[seam.OpaqueID]struct{}, len(ordered))
-	rows := make([]boardConversationActivity, 0, len(ordered))
-	for _, coordinate := range ordered {
-		if coordinate.ConversationID == "" || coordinate.Generation < 0 {
+	ordered := slices.Clone(coordinates)
+	slices.SortFunc(ordered, func(a, b seam.ConversationCoordinate) int {
+		return cmp.Compare(a.ConversationID, b.ConversationID)
+	})
+	for i, c := range ordered {
+		if c.ConversationID == "" || c.Generation < 0 {
 			return BoardLaneActivity{}, fmt.Errorf("conversation: board lane conversation identity is invalid")
 		}
-		if _, ok := seen[coordinate.ConversationID]; ok {
+		if i > 0 && ordered[i-1].ConversationID == c.ConversationID && ordered[i-1].StandingAgentID != c.StandingAgentID {
+			return BoardLaneActivity{}, fmt.Errorf("conversation: board lane conversation has conflicting agents")
+		}
+	}
+	ordered = slices.CompactFunc(ordered, func(a, b seam.ConversationCoordinate) bool {
+		return a.ConversationID == b.ConversationID
+	})
+	h := sha256.New()
+	out := BoardLaneActivity{Allowed: true, Reason: "settled"}
+	for batch := range slices.Chunk(ordered, laneActivityBatch) {
+		rows := make(map[string]*boardConversationActivity, len(batch))
+		for _, c := range batch {
+			if err := ctx.Err(); err != nil {
+				return BoardLaneActivity{}, err
+			}
+			// A finished run can outlive the live catalog entry for its chat.
+			head, err := readHistoricalCoordinate(ctx, c.ConversationID)
+			if err != nil {
+				return BoardLaneActivity{}, err
+			}
+			if head.StandingAgentID != c.StandingAgentID {
+				return BoardLaneActivity{}, fmt.Errorf("conversation: board lane conversation belongs to a different agent")
+			}
+			rows[string(c.ConversationID)] = &boardConversationActivity{generation: head.Generation}
+		}
+		if !countLaneActivity(rows) {
+			out.Allowed, out.Reason = false, "work_unsettled"
+		}
+		for _, c := range batch {
+			row := rows[string(c.ConversationID)]
+			fmt.Fprintf(h, "%s\x00%s\x00%d\x00%d\x00%d\x00", c.ConversationID, c.StandingAgentID, row.generation, row.dispatches, row.operations)
+		}
+	}
+	out.ActivityToken = hex.EncodeToString(h.Sum(nil))
+	return out, nil
+}
+
+// Count the batch in one pass. No transcript I/O or sorting under the lock.
+func countLaneActivity(rows map[string]*boardConversationActivity) bool {
+	journal.mu.Lock()
+	defer journal.mu.Unlock()
+	settled := true
+	for _, in := range journal.intents {
+		row := rows[in.ConversationID]
+		if row == nil {
 			continue
 		}
-		seen[coordinate.ConversationID] = struct{}{}
-		// A finished run outlives its chats: the operator may archive the parent or a worker chat
-		// and still open the run on the Board, so an archived conversation is read from the archive.
-		head, err := readHistoricalCoordinate(ctx, coordinate.ConversationID)
-		if err != nil {
-			return BoardLaneActivity{}, err
+		row.dispatches++
+		if !in.Active {
+			row.operations++
 		}
-		row := boardConversationActivity{id: string(head.ConversationID), agent: string(head.StandingAgentID), generation: head.Generation}
-		row.dispatches, row.operations, row.unsettled, err = conversationActivityCounts(ctx, head.ConversationID)
-		if err != nil {
-			return BoardLaneActivity{}, err
-		}
-		rows = append(rows, row)
-	}
-	var tokenInput string
-	for _, row := range rows {
-		tokenInput += fmt.Sprintf("%s\x00%s\x00%d\x00%d\x00%d\x00", row.id, row.agent, row.generation, row.dispatches, row.operations)
-	}
-	digest := sha256.Sum256([]byte(tokenInput))
-	return BoardLaneActivity{Allowed: allSettled(rows), Reason: activityReason(rows), ActivityToken: hex.EncodeToString(digest[:])}, nil
-}
-
-func allSettled(rows []boardConversationActivity) bool {
-	for _, row := range rows {
-		if row.unsettled != 0 {
-			return false
+		if in.Active || unsettledOperationState(in.State) {
+			settled = false
 		}
 	}
-	return true
-}
-
-func activityReason(rows []boardConversationActivity) string {
-	if !allSettled(rows) {
-		return "work_unsettled"
-	}
-	return "settled"
+	return settled
 }

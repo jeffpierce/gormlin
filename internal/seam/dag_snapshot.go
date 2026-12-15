@@ -121,6 +121,9 @@ type DAGTaskCounts struct {
 	Interrupted int `json:"interrupted"`
 }
 
+// DAGAgentBatchSize bounds distinct Palace lookups in one projection.
+const DAGAgentBatchSize = 33
+
 // Definition metadata is current at ConfigurationRevision, not historical intent.
 type DAGAgentSummary struct {
 	Dismissal          *DAGLaneDismissal     `json:"dismissal,omitempty"`
