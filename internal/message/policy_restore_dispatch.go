@@ -153,7 +153,8 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 	}
 	settings := seam.CloneModelRequestSettings(job.op.requestSettings)
 	req := seam.DispatchRequest{Command: job.cmd, History: canonical.History, WorkingTurns: job.working,
-		StreamID: state.Stream.StreamID, Binding: job.binding, RouteModel: job.routeModel,
+		AssignedWorktree: job.op.assignedWorktree(),
+		StreamID:         state.Stream.StreamID, Binding: job.binding, RouteModel: job.routeModel,
 		AgentDefinition: job.agentDefinition, RequestSettings: settings, MaxTokens: settings.MaxTokens,
 		Temperature: settings.Temperature, ReasoningEffort: settings.Effort, WorkspaceRoot: job.op.workspaceRoot,
 		PermissionTier:   job.op.permissionTier,

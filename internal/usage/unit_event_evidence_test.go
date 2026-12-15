@@ -22,6 +22,8 @@ import (
 // elapsed time, while the retry itself is still counted.
 func TestAdmitEventCarriesOnlyTheFinalPolicyPass(t *testing.T) {
 	now, ctx := time.Now().UTC(), context.Background()
+	command, accepted := &seam.SendCommand{}, &seam.Accepted{}
+	state := []byte("{}")
 	cfg, route := compatCeilingLane(t, providerconfig.CompatSettings{HostKind: compatdialect.KindOpenRouter, PriceSource: compatdialect.PriceListing})
 	var buf bytes.Buffer
 	s := &Store{attempts: newBook(), log: slog.New(slog.NewJSONHandler(&buf, nil)), requirePolicy: true}
@@ -51,7 +53,13 @@ func TestAdmitEventCarriesOnlyTheFinalPolicyPass(t *testing.T) {
 		Prepare: func(context.Context, seam.UsageAttribution, seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error) {
 			return nil, nil
 		},
-		Finalize: func(context.Context, seam.UsageAttemptView, seam.PolicyParkPreparation) error {
+		Finalize: func(_ context.Context, _ seam.UsageAttemptView, p seam.PolicyParkPreparation) error {
+			if p.Command != command || p.Accepted != accepted {
+				t.Fatal("admission copied the borrowed turn before a hold was opened")
+			}
+			if len(p.Checkpoint.State) != len(state) || &p.Checkpoint.State[0] == &state[0] {
+				t.Fatal("admission did not detach the checkpoint")
+			}
 			finalized++
 			if finalized > 1 {
 				return nil
@@ -64,8 +72,8 @@ func TestAdmitEventCarriesOnlyTheFinalPolicyPass(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	p := seam.PolicyParkPreparation{Checkpoint: seam.PolicyParkCheckpoint{SchemaVersion: seam.PolicyParkCheckpointSchema,
-		OperationID: a.OperationID, PendingAttemptID: a.AttemptID, Phase: "before_request"}}
+	p := seam.PolicyParkPreparation{Command: command, Accepted: accepted, Checkpoint: seam.PolicyParkCheckpoint{
+		SchemaVersion: seam.PolicyParkCheckpointSchema, State: state, OperationID: a.OperationID, PendingAttemptID: a.AttemptID, Phase: "before_request"}}
 	if err := s.BeginPreparedAttempt(ctx, a, p); err != nil {
 		t.Fatalf("the recaptured admission is admitted: %v\n%s", err, &buf)
 	}

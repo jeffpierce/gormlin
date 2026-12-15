@@ -174,6 +174,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 		seam.ApplyAccountRequestPolicies(settings, op.generalSettings, binding.AccountID, "")
 	}
 	req := seam.DispatchRequest{Command: providerCommand, History: history, WorkingTurns: workingTurns,
+		AssignedWorktree:      op.assignedWorktree(),
 		GoalInstructions:      acceptedGoalInstructions(op.goalExecution),
 		SkillsIndex:           skillsIndex(job.skills),
 		RelatedGoalContext:    cloneRelatedGoalContexts(op.relatedGoalContext),

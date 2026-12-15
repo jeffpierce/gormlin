@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"bytes"
 	"context"
 	"errors"
 
@@ -19,6 +20,11 @@ func (s *Store) BeginPreparedAttempt(ctx context.Context, attribution seam.Usage
 		checkpoint.PendingAttemptID != attribution.AttemptID {
 		return errors.New("usage: pending policy checkpoint does not match the exact attempt")
 	}
+	// Detach the policy data, keeping the original command and acceptance
+	// borrowed until the conversation store actually opens a hold.
+	preparation.Checkpoint.State = bytes.Clone(checkpoint.State)
+	preparation.Resume = cloneUsageData(preparation.Resume)
+	preparation.Provider = cloneUsageData(preparation.Provider)
 	return s.beginAttempt(ctx, attribution, &preparation)
 }
 

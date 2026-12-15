@@ -7,26 +7,13 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// SetHoldAnswerer installs the Jobs authority's answer to a worker waiting on
-// a hold. It is set before work execution starts.
-func (a *Authority) SetHoldAnswerer(answer func(context.Context, seam.OpaqueID, string) (bool, error)) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.holdAnswers = answer
-}
-
-// steerNow delivers a steer to the addressed operation at once, the way a
-// steer is meant to work: into the hold the worker is waiting on when it is
-// waiting on one, otherwise into the provider's running turn when the
-// provider can take input mid-turn. It reports false when neither applies or
-// the provider definitely refused; the caller then queues the text for the
-// operation's next boundary. A steer that may have reached the provider is
-// never also queued, so it cannot arrive twice.
+// steerNow targets the running provider turn. Only an explicit DAG ruling
+// answers a hold. Return false for the caller to queue a correction only
+// when we know the provider did not take it.
 func (a *Authority) steerNow(ctx context.Context, req seam.LiveControlBegin) (seam.LiveControlCommand, bool) {
 	operation := req.Target.OperationID
 	a.mu.Lock()
 	prior, replay := a.steersNow[req.CommandID]
-	answer := a.holdAnswers
 	live := a.live
 	a.mu.Unlock()
 	if replay {
@@ -46,17 +33,6 @@ func (a *Authority) steerNow(ctx context.Context, req seam.LiveControlBegin) (se
 		return seam.LiveControlCommand{}, false
 	}
 	log := a.logWith(operation, qualified.TraceID)
-	if answer != nil {
-		answered, answerErr := answer(ctx, operation, req.Text)
-		if answered {
-			log.Info("steer delivered", "receipt", true, "control_command_id", req.CommandID, "delivery", "hold_answer",
-				"effect", "the worker's hold call returns with this text")
-			return a.rememberSteerNow(req, qualified, seam.LiveControlAcknowledged, "hold_answered", true, seam.ProviderLiveResult{}), true
-		}
-		if answerErr != nil {
-			log.Debug("steer: hold answer unavailable", "control_command_id", req.CommandID, "cause", answerErr.Error())
-		}
-	}
 	if handle == nil || !current.Provider.CanSteer {
 		log.Info("steer queued for the next boundary", "receipt", true, "control_command_id", req.CommandID,
 			"provider_can_steer", handle != nil && current.Provider.CanSteer, "provider_phase", current.Provider.Phase)

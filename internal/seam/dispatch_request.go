@@ -37,6 +37,9 @@ type DispatchRequest struct {
 	// message admission. Provider adapters pass it only where their protocol
 	// supports a cwd coordinate.
 	WorkspaceRoot string
+	// AssignedWorktree names the checkout for a worker, including inbox
+	// turns whose triggering command has no grant. It conveys no permission.
+	AssignedWorktree string `json:"-"`
 	// Command is the accepted command. Its identity coordinates are read-only
 	// to the adapter.
 	Command SendCommand

@@ -101,8 +101,6 @@ func (c *normalComposition) heartbeatTools(ctx context.Context) error {
 
 func (c *normalComposition) dagRuntime(ctx context.Context) error {
 	c.normal.dag = c.w.startupDAG
-	// A steer addressed to a worker waiting on a hold answers that hold.
-	c.normal.authority.SetHoldAnswerer(c.normal.dag.AnswerHeldOperation)
 	return nil
 }
 

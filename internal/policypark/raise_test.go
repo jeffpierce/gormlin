@@ -69,7 +69,8 @@ func TestRaiseReadiesTheHeldTurnUnderTheRaisedRule(t *testing.T) {
 		Attribution:        seam.UsageAttribution{AttemptID: park, OperationID: operation, ConversationID: conversationID, AdmittedAt: time.Now().UTC()},
 		PolicyDecision:     &seam.RequestPolicyDecision{PolicyID: held.PolicyID, Outcome: "held", Rule: &held},
 		TimePolicyDecision: &seam.TimePolicyDecision{PolicyID: heldTime.PolicyID, Outcome: "held", Rule: &heldTime}}
-	if err = store.CreatePolicyPark(ctx, view, seam.PolicyParkPreparation{}); err != nil {
+	accepted := seam.Accepted{Envelope: seam.Envelope{OperationID: operation}}
+	if err = store.CreatePolicyPark(ctx, view, seam.PolicyParkPreparation{Command: &seam.SendCommand{}, Accepted: &accepted}); err != nil {
 		t.Fatal(err)
 	}
 
