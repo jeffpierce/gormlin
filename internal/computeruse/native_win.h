@@ -46,7 +46,7 @@ int cu_input_desktop_available(void);
 int cu_windows(CUWindow *out, int cap, int *count, int *truncated);
 int cu_validate_window(const char *id, CUWindow *out);
 int cu_foreground_window(CUWindow *out);
-int cu_inspect(const char *window_id, int max_nodes, CUElement *out, int *count, int *truncated, char *cause, size_t cause_cap);
+int cu_inspect(const char *window_id, int max_nodes, CUElement *out, int *count, int *truncated, char *cause, size_t cause_cap, int browser_semantics);
 int cu_inspect_text(const char *window_id, const char *element_id, char *out, size_t out_cap, int *truncated);
 int cu_screenshot(const char *window_id, unsigned char **pixels, int *width, int *height, CUWindow *window, char *cause, size_t cause_cap);
 void cu_free(void *p);

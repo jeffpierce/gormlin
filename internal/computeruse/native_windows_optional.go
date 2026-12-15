@@ -15,6 +15,13 @@ func nativeOptionalBool(present, value C.int) *bool {
 	return &b
 }
 
+func nativeFlag(value bool) C.int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
 func nativeOptionalInt(present C.int, value int) *int {
 	if present == 0 {
 		return nil

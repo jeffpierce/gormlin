@@ -40,10 +40,10 @@ func ExecuteNative(req Request) Response {
 	case "windows":
 		return nativeListWindows()
 	case "inspect":
-		return nativeInspect(req)
-	case "inspect_stable":
+		return nativeInspect(req, false)
+	case "inspect_stable": // the browser accessibility read: raw view, browser roles, no text read
 		req.Action = "inspect"
-		return inspectStable(req, nativeInspect)
+		return inspectStable(req, func(r Request) Response { return nativeInspect(r, true) })
 	case "screenshot":
 		return nativeScreenshot(req.WindowID)
 	case "window_rect":
@@ -102,7 +102,7 @@ func nativeListWindows() Response {
 	return Response{OK: true, Windows: out, Truncated: truncated != 0 || textTruncated}
 }
 
-func nativeInspect(req Request) Response {
+func nativeInspect(req Request, browserSemantics bool) Response {
 	// Grow the native fixed-size records until the tree fits, capped at 256 MiB.
 	most := maxInspectNodes
 	if fit := int((256 << 20) / unsafe.Sizeof(C.CUElement{})); fit < most {
@@ -122,7 +122,7 @@ func nativeInspect(req Request) Response {
 	defer freeID()
 	for {
 		buf = make([]C.CUElement, limit)
-		if C.cu_inspect(id, C.int(limit), &buf[0], &count, &truncated, &cause[0], C.size_t(len(cause))) == 0 {
+		if C.cu_inspect(id, C.int(limit), &buf[0], &count, &truncated, &cause[0], C.size_t(len(cause)), nativeFlag(browserSemantics)) == 0 {
 			return Response{Cause: goString(&cause[0], "uia_inspect_failed")}
 		}
 		if !whole || int(count) < limit || limit >= most {
@@ -139,7 +139,7 @@ func nativeInspect(req Request) Response {
 		elements = append(elements, Element{ID: C.GoString(&e.id[0]), ParentID: C.GoString(&e.parent_id[0]), Name: C.GoString(&e.name[0]), Description: C.GoString(&e.description[0]), Role: C.GoString(&e.role[0]), RoleSource: C.GoString(&e.role_source[0]), AutomationID: C.GoString(&e.automation_id[0]), ClassName: C.GoString(&e.class_name[0]), Value: C.GoString(&e.value[0]), Patterns: patterns, Bounds: Rect{X: int(e.x), Y: int(e.y), Width: int(e.width), Height: int(e.height)}, Enabled: e.enabled != 0, Focused: e.focused != 0, Focusable: nativeOptionalBool(e.has_focusable, e.focusable), Offscreen: e.offscreen != 0, Password: e.password != 0, ToggleState: C.GoString(&e.toggle_state[0]), Selected: nativeOptionalBool(e.has_selected, e.selected), ExpandState: C.GoString(&e.expand_state[0]), ReadOnly: nativeOptionalBool(e.has_read_only, e.read_only), Required: nativeOptionalBool(e.has_required, e.required), Multiline: nativeOptionalBool(e.has_multiline, e.multiline), Level: nativeOptionalInt(e.has_level, level)})
 	}
 	textTarget := req.ElementID
-	if textTarget == "" {
+	if textTarget == "" && !browserSemantics {
 		textTarget = nativeDefaultTextTarget(elements)
 	}
 	var textOut string
