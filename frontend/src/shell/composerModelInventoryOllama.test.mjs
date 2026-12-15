@@ -79,7 +79,8 @@ test('hung Ollama listing keeps the host-retained models for the same route, the
   assert.equal(failed.reply.credential_generation, 2);
   assert.equal(failed.retainedStatus, 'stale');
   assert.equal(failed.retry, true);
-  assert.match(failed.unavailableReason, /.+/);
+  assert.match(failed.unavailableReason, /timed out/i);
+  assert.doesNotMatch(failed.unavailableReason, /\d+\s*s\b/, 'refresh_timeout does not identify which deadline expired');
 
   const recovered = (await observeComposerModels(scripted.client, refresh, new Map([['route', failed]]), true)).inventories.get('route');
   assert.equal(scripted.calls.read, 1, 'a successful listing does not read the retained inventory');

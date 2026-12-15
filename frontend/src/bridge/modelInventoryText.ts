@@ -20,7 +20,7 @@ const detailText: Readonly<Record<string, string>> = {
   provider_unreachable: 'The provider could not be reached to list models (no HTTP answer).',
   provider_unavailable: 'The provider could not be reached to list models.',
   provider_request_failed: 'The model-listing request failed before any provider status was observed.',
-  refresh_timeout: 'The provider did not finish the model listing within 20 s.',
+  refresh_timeout: 'The model list request timed out.',
   refresh_cancelled: 'The model listing was cancelled before it finished.',
   route_busy: 'Another model listing for this route is still running.',
   refresh_capacity: 'Too many model listings are running at once; this one was not started.',
