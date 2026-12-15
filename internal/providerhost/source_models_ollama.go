@@ -67,7 +67,11 @@ func listOllamaModels(ctx context.Context, endpoint, credential string, cloud bo
 		Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	response, err := readhttp.Do(client, request, "ollama.models")
+	read := readhttp.Do
+	if loopback {
+		read = readhttp.DoObserved
+	}
+	response, err := read(client, request, "ollama.models")
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -82,7 +86,12 @@ func listOllamaModels(ctx context.Context, endpoint, credential string, cloud bo
 		return nil, listingFailure(seam.SourceModelsCauseProviderUnavailable)
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, sourceModelsBodyLimit+1))
-	if err != nil || len(raw) > sourceModelsBodyLimit {
+	if err != nil {
+		// A slow /api/tags body that broke off or ran out of budget is an
+		// unavailable daemon, not an invalid inventory.
+		return nil, listingFailure(seam.SourceModelsCauseProviderUnavailable)
+	}
+	if len(raw) > sourceModelsBodyLimit {
 		return nil, listingFailure(seam.SourceModelsCauseInventoryInvalid)
 	}
 	models, err := decodeOllamaTags(raw, cloud)

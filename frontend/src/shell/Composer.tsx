@@ -30,6 +30,7 @@ import type { FieldStructure } from './composer/composerFieldTypes';
 import { interruptHintFor, structureHintFor } from './composer/composerHints';
 import { useTouchEnter } from './composer/useTouchEnter';
 import { dispatchComposerSend } from './composerSendAdmission';
+import { useComposerHistory } from './composer/useComposerHistory';
 
 const emptyDraftSnapshot = () => '';
 const emptyDraftSubscribe = () => () => undefined;
@@ -102,6 +103,8 @@ export const Composer = memo(function Composer({
   // Phone view on a touch screen: a soft keyboard has no Shift, so Enter is a newline and the buttons send.
   const touchEnter = useTouchEnter();
   const interruptHintText = interruptHintFor(touchEnter);
+  const history = useComposerHistory(draft, updateValue);
+  const editDraft = (next: string) => { history.clear(); updateValue(next); };
 
   const hasText = draft.trim().length > 0;
   const hasReadyImage = images.some((image) => image.state === 'ready' && image.canonical !== undefined);
@@ -148,18 +151,20 @@ export const Composer = memo(function Composer({
     const trimmed = draft.trim();
     if ((trimmed.length === 0 && !hasReadyImage) || noHost || sendDisabled) return;
     if (!dispatchComposerSend(onSend, draft, interrupt)) return;
+    history.record(draft);
     if (controlledValue === undefined) updateValue('');
   }
 
-  const slash = useSlashMenu({ draft, disabled: noHost, setDraft: updateValue, run: (text) => {
+  const slash = useSlashMenu({ draft, disabled: noHost || history.recalling, setDraft: editDraft, run: (text) => {
     if (sendDisabled) return false;
     if (!dispatchComposerSend(onSend, text, false)) return false;
+    history.record(text);
     if (controlledValue === undefined) updateValue('');
     return true;
   } });
 
   /** True when the key was the composer's. In a list or code block plain Enter is the editor's (new item, new line). */
-  function handleKeyDown(event: KeyboardEvent, inStructure: FieldStructure): boolean {
+  function handleKeyDown(event: KeyboardEvent, inStructure: FieldStructure, atEdge: (direction: 'up' | 'down') => boolean): boolean {
     if (!inputProbe.current.keySeen) {
       inputProbe.current.keySeen = true;
       recordDiagnosticMetadata('composer.key.received', { focused: document.activeElement === fieldRef.current,
@@ -169,6 +174,7 @@ export const Composer = memo(function Composer({
     if (inputMethodOwnsKey(event, 'composer', 'chat')) return false;
     if (slash.onKeyDown(event)) return true;
     if (event.key === 'Escape' && inbox?.escape()) { event.preventDefault(); event.stopPropagation(); return true; }
+    if (history.onKeyDown(event, atEdge)) return true;
     if (event.key !== 'Enter' || event.shiftKey) return false;
     const withModifier = event.ctrlKey || event.metaKey;
     // Plain Enter is the editor's (a newline) on a touch phone and inside any structure (list, code, quote, heading).
@@ -195,7 +201,7 @@ export const Composer = memo(function Composer({
         <div className="gormlinComposer__field" data-state={fieldState}>
           <ComposerField
             value={draft}
-            onChange={updateValue}
+            onChange={editDraft}
             disabled={noHost}
             placeholder={noHost ? 'No agent host connected.' : placeholder}
             describedBy={sendDescribedBy}

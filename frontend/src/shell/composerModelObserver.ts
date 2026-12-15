@@ -1,5 +1,5 @@
 import type { HostClient } from '../bridge/client';
-import { observeComposerModels, newerInventory, type Inventory } from './composerModelInventory';
+import { observeComposerModels, newerInventory, inventoryMatches, type Inventory } from './composerModelInventory';
 import { ReadInvalidated } from '../bridge/stateTopic';
 import { transportDropCause } from '../bridge/transportDropCause';
 import { createPersistentFailureProbe, type PersistentFailureProbe } from '../diagnostic/persistentFailure';
@@ -46,7 +46,21 @@ export class ComposerModelObserver {
         this.working = true;
         this.busy(true);
         try {
-            const next = await observeComposerModels(this.client, this.refreshTopology, this.inventories, force);
+            const next = await observeComposerModels(this.client, this.refreshTopology, this.inventories, force,
+                (view, config, route, value) => {
+                    if (!this.live) return;
+                    const id = route.route_instance_id;
+                    const current = this.inventories.get(id);
+                    if (current?.reply?.inventory_observed && inventoryMatches(current.reply, route, view)) {
+                        if (value.retained) return;
+                        value = newerInventory(current, value);
+                        if (value === current) return;
+                    }
+                    const inventories = new Map(this.inventories);
+                    inventories.set(id, value);
+                    this.inventories = inventories;
+                    this.observed({ view, config, inventories, retry: true });
+                });
             if (!this.live)
                 return;
             for (const [id, value] of next.inventories) {
