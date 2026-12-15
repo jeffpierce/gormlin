@@ -44,6 +44,7 @@ type axPending struct {
 type axReadState struct {
 	mu      sync.Mutex
 	pending map[int32]*axPending
+	enabled map[Handle]int // in-flight reads holding platform accessibility on
 }
 
 var axSequence atomic.Int32
@@ -99,10 +100,10 @@ func (h *Host) ReadAXTree(ctx context.Context, handle Handle) ([]byte, int32, AX
 	}()
 	h.log.Info("cef.ax.reserved", "module", moduleBrowser, "receipt", true,
 		"request_id", id, "handle", handle, "read_kind", "accessibility_tree", "route", "platform_accessibility")
-	if err := h.enablePlatformAccessibility(readCtx, handle); err != nil {
+	if err := h.holdPlatformAccessibility(readCtx, id, handle); err != nil {
 		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "cef_accessibility_enable", err)
 	}
-	defer h.restorePlatformAccessibilityDefault(id, handle)
+	defer h.releasePlatformAccessibility(id, handle)
 	target, err := nativeAXTarget(readCtx, h, handle)
 	if err != nil {
 		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_target", err)
@@ -176,7 +177,7 @@ func (h *Host) ReadAXTree(ctx context.Context, handle Handle) ([]byte, int32, AX
 		stateCount += len(node.Properties)
 	}
 	h.log.Info("cef.ax.states.mapped", "module", moduleBrowser, "receipt", true,
-		"request_id", id, "source", "windows_uia", "cause", "uia_properties_to_accessibility_state_names",
+		"request_id", id, "source", nativeAXSource(), "cause", "platform_properties_to_accessibility_state_names",
 		"node_count", len(nodes), "state_count", stateCount)
 	raw, err := json.Marshal(struct {
 		Nodes            []nativeAXNode    `json:"nodes"`
