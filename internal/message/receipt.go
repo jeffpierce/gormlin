@@ -228,6 +228,7 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 	}
 	op := job.op
 	now := time.Now().UTC()
+	a.observeChildTurnBudget(job)
 	settleTurn(job, outcome, failure, job.partialCommitted, now)
 	a.settleInboxDispatch(context.Background(), job, false, string(errCode))
 	a.mu.Lock()

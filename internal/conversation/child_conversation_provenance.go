@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -82,22 +83,24 @@ func recordedConversationPredecessors(_ context.Context, active seam.OpaqueID) (
 	if active == "" {
 		return nil, nil
 	}
-	rollovers := readCommittedRollovers()
-	seen := map[seam.OpaqueID]bool{active: true}
+	// The hub indexes committed successors when it publishes their bootstraps.
+	// Walk only this lineage under the lock, including the usual one-chat case.
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
 	chain := []seam.OpaqueID{active}
 	for current := active; ; {
-		record, exists := rollovers.successors[current]
-		if !exists {
+		entry := hub.rollovers[hub.bootstraps[current].command]
+		if entry == nil || entry.view.Phase != "committed" {
 			return chain, nil
 		}
+		record := entry.view
 		next := record.Predecessor.ConversationID
-		if seen[next] {
+		if slices.Contains(chain, next) {
 			noteRolloverOnce(slog.LevelWarn, "predecessor_cycle\x00"+string(active)+"\x00"+string(next), "conversation.context_rollover.chain_returns",
 				"conversation_id", active, "ended_at", current, "returns_to", next, "command_id", record.CommandID,
 				"effect", "the predecessors walked so far are used; the walk ends where the links return")
 			return chain, nil
 		}
-		seen[next] = true
 		chain = append(chain, next)
 		current = next
 	}

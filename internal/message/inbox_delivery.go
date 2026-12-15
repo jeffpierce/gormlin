@@ -13,8 +13,11 @@ func (a *Authority) prepareInboxBoundary(ctx context.Context, job *dispatchJob, 
 	if !ok || working == nil || job == nil {
 		return nil
 	}
-	job.inboxBoundaryHumanInput = ""
-	batch, err := store.PrepareInboxTurn(ctx, currentOrdinaryTarget(a, job), working.Revision)
+	batch, err := a.goalScopedInboxTurn(ctx, store, job, working.Revision)
+	return a.retainInboxBoundary(job, working, batch, err)
+}
+
+func (a *Authority) retainInboxBoundary(job *dispatchJob, working *seam.WorkingTurnSequence, batch seam.InboxBatch, err error) error {
 	if err != nil {
 		var typed seam.TypedError
 		if errors.As(err, &typed) && typed.UnderlyingCause.Type == "inbox_claim_write_failed" {
@@ -25,11 +28,11 @@ func (a *Authority) prepareInboxBoundary(ctx context.Context, job *dispatchJob, 
 	if batch.Turn == nil {
 		return nil
 	}
-	a.mergeToolRoundGoalControlEvents(ctx, job, batch.Items)
 	working.Turns = append(working.Turns, *batch.Turn)
 	working.Revision = batch.Revision
 	job.inboxBoundaryItems = inboxIDs(batch.Items)
-	a.logChildResultDelivery(job.op.conversationID, job.op.operationID, "tool_boundary", batch.Items)
+	job.inboxBoundaryBatch = batch.Items
+	job.inboxBoundaryHumanInput = ""
 	a.noteSummaryWork(job.op, "delivered_input", "")
 	a.observeCompactionInboxIntent(job, batch.Items)
 	for _, item := range batch.Items {
@@ -102,6 +105,9 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 	state := seam.InboxStateDelivered
 	if !dispatched {
 		state = seam.InboxStateFailed
+		if job.childWakeDeferred {
+			state, cause = seam.InboxStatePending, seam.CauseGoalNotActive
+		}
 		if job.currentAttemptEffect {
 			state, cause = seam.InboxStateFailed, "provider_handoff_unconfirmed"
 		}
@@ -111,12 +117,22 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 	capture := context.WithoutCancel(ctx)
 	start, boundary := job.op.inboxStartItems, job.inboxBoundaryItems
 	if dispatched {
+		items := job.inboxBoundaryBatch
+		if len(items) == 0 {
+			for _, id := range boundary {
+				if item, ok := a.readInboxClaim(id); ok {
+					items = append(items, item)
+				}
+			}
+		}
+		a.mergeToolRoundGoalControlEvents(ctx, job, items)
+		a.logChildResultDelivery(job.op.conversationID, job.op.operationID, "tool_boundary", items)
 		// The provider took this input even if persisting that fact fails.
 		if id := deliveredHumanInboxID(job); id != "" {
 			job.setLatestHumanInputID(id)
 		}
 	}
-	job.op.inboxStartItems, job.inboxBoundaryItems = nil, nil
+	job.op.inboxStartItems, job.inboxBoundaryItems, job.inboxBoundaryBatch = nil, nil, nil
 	var startErr, boundaryErr error
 	if len(start) > 0 {
 		startErr = store.FinishInbox(capture, start, job.op.operationID, state, cause)

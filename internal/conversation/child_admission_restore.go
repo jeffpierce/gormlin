@@ -159,6 +159,7 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	st.adoptChildRecords(&retained, false)
 	st.adoptQuietRecords(&retained)
 	st.origins[a.WorkOriginID] = retained
+	st.indexGoalChildAdmission(a)
 	st.mu.Unlock()
 	registerChildWorkOrigin(retained)
 	recordChildWorkOrigin(a)

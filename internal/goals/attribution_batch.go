@@ -1,6 +1,7 @@
 package goals
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -30,6 +31,18 @@ import (
 
 // attributionFlushEvery is the longest a staged membership waits before it is written.
 var attributionFlushEvery = 30 * time.Second
+
+// First-invocation recovery cannot reconstruct a later child wake. Flush this
+// goal before handoff, using only its own lock during the disk write.
+func (s *Store) AttributeWokenChildUsage(ctx context.Context, snapshot seam.GoalExecutionSnapshot, attempt seam.OpaqueID) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := s.AttributeUsageAttempt(ctx, snapshot.GoalID, snapshot.GoalRevision, attempt, snapshot.WorkRole); err != nil {
+		return err
+	}
+	return s.flushGoalAttribution(snapshot.GoalID, "woken_child_before_dispatch")
+}
 
 // stageMembership records the attempt as attributed to the goal now, in memory, and arms the flush timer. The
 // row reaches the file with the goal's next save or the timer, whichever is first.

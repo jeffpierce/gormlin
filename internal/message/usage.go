@@ -19,7 +19,7 @@ func attemptModelRoute(binding seam.BindingCoordinate) (model, route string) {
 }
 
 // Each adapter invocation is its own accounting attempt, including tool loops.
-func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter, req seam.DispatchRequest, sink seam.StreamSink) (returned seam.DispatchOutcome, returnedErr error) {
+func (a *Authority) dispatchUsageAttempt(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter, req seam.DispatchRequest, sink seam.StreamSink) (returned seam.DispatchOutcome, returnedErr error) {
 	// Sampling (sampling.go) is detached like the summary and never claims the live attempt.
 	sampling := req.Purpose == seam.PurposeMCPSampling
 	preparingContext := req.Purpose == seam.PurposeContextCompaction || sampling
@@ -34,7 +34,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	job.currentAttemptEffect = false
 	job.currentAttemptEffectAt = time.Time{}
 	defer func() {
-		if preparingContext || job.policySuspended {
+		if preparingContext || job.policySuspended || returnedErr == errChildBoundaryRescoped {
 			return
 		}
 		// Adapters settle when the provider accepts the request; a completed turn qualifies those with no hook.
@@ -140,6 +140,10 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	// next request, then clone it only for the adapter snapshot below.
 	req.WorkingTurns = canonicalWorking
 	if a.usageStore == nil {
+		if err := a.checkChildProviderInput(ctx, job, preparingContext, "before_attribution"); err != nil {
+			started := false
+			return seam.DispatchOutcome{Started: &started}, err
+		}
 		if a.live != nil {
 			started := false
 			return seam.DispatchOutcome{Started: &started}, errors.New("live control requires usage accounting")
@@ -182,7 +186,12 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	req.WorkingTurns = canonicalWorking
 	canonicalRequest.Binding, canonicalRequest.RouteModel, canonicalRequest.Credential = req.Binding, req.RouteModel, req.Credential
 	job.currentUsageAttemptID = id
-	a.attributeGoalUsage(ctx, job, id) // goal_usage.go: a failed write is logged, never refuses
+	if err := a.checkChildProviderInput(ctx, job, preparingContext, "before_attribution"); err != nil {
+		return a.endUnsentChildAttempt(ctx, job, id, err)
+	}
+	if err := a.attributeGoalUsage(ctx, job, id); err != nil {
+		return a.endUnsentChildAttempt(ctx, job, id, err)
+	}
 	// The Palace writer stamp's model and route are the SAME binding the usage
 	// attribution just admitted (no second lookup).
 	job.currentAttemptModel, job.currentAttemptRoute = attemptModelRoute(attribution.SelectedBinding)
@@ -204,16 +213,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		}
 		a.mu.Unlock()
 	}()
-	observer := &dispatchUsageObserver{store: a.usageStore, retention: a.usageRetention, id: id, nativeTurnReady: make(chan struct{}), onEffect: func(at time.Time) {
-		rememberPolicyEffect(job, req.Credential)
-		if !job.currentAttemptEffect {
-			job.currentAttemptEffect = true
-			job.currentAttemptEffectAt = at
-		}
-	}}
-	if !preparingContext {
-		observer.onHandoff = func(ctx context.Context) { a.settleInboxDispatch(ctx, job, true, "") }
-	}
+	observer := a.newDispatchUsageObserver(job, req, id, preparingContext)
 	var result seam.DispatchOutcome
 	var err error
 	streamedOut := &streamedOutput{}
@@ -248,6 +248,13 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		counted, streamed := countStreamedOutput(sink)
 		streamedOut = streamed
 		result, err = a.dispatchObservedModel(ctx, job, adapter, req, counted)
+		if observer.preIssueErr != nil {
+			// The adapter can replace the observer error with a transport error.
+			// The observer owns the refusal and no effect marker was attempted.
+			unsent, holdErr := a.endUnsentChildAttempt(ctx, job, id, observer.preIssueErr)
+			finishLive(unsent)
+			return unsent, holdErr
+		}
 		a.observeImageReplayAfterDispatch(ctx, req, images)
 		var refused seam.UsageEffectRefusal
 		if errors.As(err, &refused) && refused.NoEffectQualified() && !observer.effectAttempted {
@@ -286,15 +293,4 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		}
 	}
 	return result, err
-}
-
-func (a *Authority) receiptBilling(job *dispatchJob) seam.Billing {
-	b := unobservedBilling()
-	if m := job.provider.metadata; job.provider.hasMetadata {
-		b.BillingLaneID = m.BillingLaneID
-		b.IntendedClass = m.IntendedClass
-		b.IntendedLane = m.IntendedClass
-		b.EvidenceKind = "intended_lane_only"
-	}
-	return b
 }

@@ -59,6 +59,7 @@ func (s *Store) loadChildren(st *childState) (*childState, error) {
 		nQuiet += st.adoptQuietRecords(&rec)
 		registerChildWorkOrigin(rec)
 		st.origins[rec.Admission.WorkOriginID] = rec
+		st.indexGoalChildAdmission(rec.Admission)
 		st.bootOrigins[rec.Admission.WorkOriginID] = struct{}{}
 		recordChildWorkOrigin(rec.Admission)
 		st.mu.Unlock()

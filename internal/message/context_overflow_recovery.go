@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -18,10 +19,47 @@ type contextOverflowRecovery struct {
 	targetSource    string
 	replyAllowance  int64
 	checkpointID    seam.OpaqueID
+	prepared        *overflowPreparation
 	estimatedBefore int64
 	estimatedAfter  int64
 	failure         string
 	notice          noticeReceipt
+}
+
+// The completed compaction belongs to this recovery, including any reprepare
+// before its retry can send. Retain the exact checkpoint and fit budget it used.
+type overflowPreparation struct {
+	checkpoint seam.ContextCheckpoint
+	budget     seam.DispatchContextBudget
+	fitLimit   int64
+	toolTokens int64
+	keyframe   string
+}
+
+func (a *Authority) reprojectOverflowCheckpoint(ctx context.Context, job *dispatchJob, req seam.DispatchRequest,
+	budgeted **seam.DispatchContextBudget, saved *overflowPreparation) (seam.DispatchRequest, error) {
+	if err := a.ensureHistoryFloor(ctx, job, &req, &saved.checkpoint, "applied_summary_does_not_cover_floor"); err != nil {
+		return req, prepStep(prepStepProjectContext, err)
+	}
+	projected, err := contextplan.Project(req, &saved.checkpoint)
+	if err != nil {
+		return req, prepStep(prepStepProjectCheckpoint, err)
+	}
+	projected.Keyframe = saved.keyframe
+	job.preserveSentHarnessKeyframe(&projected)
+	appendCompletedContextCheckpoint(job, &projected, saved.checkpoint)
+	budget := saved.budget
+	*budgeted = &budget
+	estimate := contextplan.Estimate(projected) + saved.toolTokens
+	a.logWith(job.op.operationID, job.op.traceID).Info("message: overflow checkpoint reprojected", "receipt", true,
+		"conversation_id", job.cmd.ConversationID, "checkpoint_id", saved.checkpoint.ID, "window_tokens", budget.WindowTokens,
+		"estimated_input_tokens", estimate, "fit_limit_tokens", saved.fitLimit, "fits", estimate <= saved.fitLimit)
+	if estimate > saved.fitLimit {
+		return req, contextStillTooLarge{estimated: estimate, budget: saved.fitLimit, window: budget.WindowTokens, route: req.Binding.RouteTypeID}
+	}
+	job.preparedEstimate = estimate
+	a.logPreparedContext(job, req, projected, &saved.checkpoint, "dispatch")
+	return projected, nil
 }
 
 // overflowGuardSink records whether the attempt produced visible output. A

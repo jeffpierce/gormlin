@@ -106,6 +106,7 @@ type Authority struct {
 	goalContinuations        seam.GoalContinuationAuthority
 	goalUsage                seam.GoalUsageMembershipWriter
 	goals                    seam.GoalAuthority
+	goalHolds                goalHoldState // inbox_goal_hold.go
 	onGoalTerminal           func(context.Context, seam.GoalExecutionSnapshot, seam.SendCommand, seam.BindingCoordinate, seam.WorkBindingIntent, *seam.RouteModelCoordinate, seam.Outcome, *seam.TypedError, bool, seam.OpaqueID) error
 	recoveryReservations     map[seam.OpaqueID]bool
 

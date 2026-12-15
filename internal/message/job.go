@@ -11,12 +11,14 @@ import (
 
 // dispatchJob is exactly what the worker needs to run one accepted operation.
 type dispatchJob struct {
-	lastFailurePaced bool
-	lastPacedRoute   providerRouteKey
+	childWakeDeferred bool
+	lastFailurePaced  bool
+	lastPacedRoute    providerRouteKey
 	// outputMediaDecision is the last logged image-output capability, so a
 	// tool loop's redispatches log a change, not every round.
 	outputMediaDecision     string
 	inboxBoundaryItems      []seam.OpaqueID
+	inboxBoundaryBatch      []seam.InboxItem
 	inboxBoundaryHumanInput seam.OpaqueID
 	latestHumanInput        atomic.Pointer[string]
 	working                 *seam.WorkingTurnSequence

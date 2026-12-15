@@ -105,6 +105,9 @@ func restoredPolicyJob(claim seam.PolicyParkContinuation, state policyCheckpoint
 		// sequence zero has none: the saved request's working turns stand in.
 		runtime.WorkingTurns = canonical.WorkingTurns
 	}
+	if len(cmd.InboxBatch) == 0 {
+		cmd.InboxBatch = canonical.InboxBatch
+	}
 	settings := runtime.GeneralSettings
 	settings.WorkspaceRoot = accepted.Workspace.Path
 	op := &opState{configRevision: accepted.ConfigRevision, permissionTier: accepted.PermissionTier, operatorGrant: accepted.OperatorGrant.Clone(), operationID: accepted.OperationID, traceID: accepted.TraceID,

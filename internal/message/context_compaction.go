@@ -35,6 +35,9 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 		}
 		return prepared, err
 	}
+	if recovery := job.contextOverflow; recovery != nil && recovery.prepared != nil {
+		return a.reprojectOverflowCheckpoint(ctx, job, req, budgeted, recovery.prepared)
+	}
 	target := seam.ContextCheckpointTarget{ConversationID: job.cmd.ConversationID,
 		HeadID: job.cmd.ConversationHeadID, Generation: job.cmd.ExpectedConversationGeneration,
 		OperationID: job.op.operationID}
@@ -267,7 +270,6 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 		return req, prepStep(prepStepSaveCheckpoint, fmt.Errorf("save prepared conversation context: %w", err))
 	}
 	job.preparedEstimate = created.EstimatedTokensAfter
-	a.noteContextOverflowCompacted(ctx, job, created)
 	appendCompletedContextCheckpoint(job, &prepared, created)
 	prepared.Keyframe = candidate.Keyframe
 	a.mu.Lock()
@@ -278,6 +280,11 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 		prepared.Keyframe = strings.ReplaceAll(prepared.Keyframe, "context trimmed: unknown", "context compacted: yes; checkpoint "+string(created.ID))
 		job.replaceUnsentHarnessKeyframe(&prepared, prepared.Keyframe)
 	}
+	if recovery := job.contextOverflow; recovery != nil {
+		recovery.prepared = &overflowPreparation{checkpoint: created, budget: **budgeted, fitLimit: fitLimit,
+			toolTokens: toolTokens, keyframe: prepared.Keyframe}
+	}
+	a.noteContextOverflowCompacted(ctx, job, created)
 	a.log.Info("message: conversation context compacted", "module", "message", "operation_id", job.op.operationID,
 		"conversation_id", target.ConversationID, "checkpoint_id", created.ID, "summary_bytes", len(summary),
 		"summary_source_view", plan.SourceView, "source_bytes", len(plan.Source),

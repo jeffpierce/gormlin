@@ -95,12 +95,19 @@ func (s *Store) BeginGoalStop(goalID seam.OpaqueID, caller seam.GoalCommandConte
 // EndGoalStop clears the mark BeginGoalStop set, once the Stop's save has succeeded or failed.
 func (s *Store) EndGoalStop(goalID seam.OpaqueID) {
 	s.ctl.mu.Lock()
-	defer s.ctl.mu.Unlock()
-	if s.ctl.stopping[goalID] <= 1 {
-		delete(s.ctl.stopping, goalID)
+	remaining := s.ctl.stopping[goalID]
+	if remaining > 1 {
+		s.ctl.stopping[goalID]--
+		s.ctl.mu.Unlock()
 		return
 	}
-	s.ctl.stopping[goalID]--
+	delete(s.ctl.stopping, goalID)
+	s.ctl.mu.Unlock()
+	if remaining == 1 {
+		// A failed Stop has no file write to wake the held child inboxes.
+		s.logEvent("goal stop mark cleared", "goal_id", goalID, "receipt", true)
+		s.watch.WakeAll()
+	}
 }
 
 // stoppingDecision is the answer to a continuation boundary that arrives while a Stop is in flight:

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -26,6 +27,12 @@ func (f *flightMemory) prepareInboxItemsLocked(ctx context.Context, items []seam
 // working turn. No observed inventory or generation from a submitter
 // participates in this host-owned delivery.
 func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTarget, revision uint64) (batch seam.InboxBatch, err error) {
+	return s.PrepareInboxTurnScoped(ctx, target, revision, seam.InboxScopeAll)
+}
+
+// PrepareInboxTurnScoped is PrepareInboxTurn drawing the batch from only the
+// pending items scope takes; the rest stay pending and unclaimed.
+func (s *Store) PrepareInboxTurnScoped(ctx context.Context, target seam.LiveControlTarget, revision uint64, scope seam.InboxScope) (batch seam.InboxBatch, err error) {
 	s.awaitInboxRestore(ctx)
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
@@ -51,6 +58,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 			return batch, err
 		}
 		items, _, held, err = s.qualifyPendingInbox(ctx, target.Conversation.ConversationID, onlyOperator, true)
+		items = scope.InScope(items)
 		if err != nil || len(items) == 0 {
 			return batch, err
 		}
@@ -65,7 +73,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 		}
 		// A goal wake whose withdrawal failed stays pending; it is not a change
 		// to gather again for, and its withdrawal is retried at the next boundary.
-		if sameJSON(withoutHeld(withoutNextTurnNotices(itemsOf(f.pendingOrdered(target.Conversation.ConversationID, onlyOperator))), held), items) {
+		if sameJSON(scope.InScope(withoutHeld(withoutNextTurnNotices(itemsOf(f.pendingOrdered(target.Conversation.ConversationID, onlyOperator))), held)), items) {
 			break
 		}
 		f.mu.Unlock()
@@ -97,7 +105,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 	for i := range items {
 		items[i] = f.inbox[items[i].ItemID].item
 	}
-	s.log.Info("conversation.inbox.prepared", "module", "conversation", "conversation_id", target.Conversation.ConversationID, "operation_id", target.OperationID, "boundary", "tool_round", "item_count", len(items), "sequence", turn.Sequence, "model_delivery", false)
+	s.log.Info("conversation.inbox.prepared", "module", "conversation", "conversation_id", target.Conversation.ConversationID, "operation_id", target.OperationID, "boundary", "tool_round", "item_count", len(items), "sequence", turn.Sequence, "inbox_scope", inboxScopeName(scope), "model_delivery", false)
 	return seam.InboxBatch{Items: items, Turn: &turn, Revision: turn.Sequence}, nil
 }
 
@@ -138,8 +146,12 @@ func (s *Store) FinishInbox(ctx context.Context, ids []seam.OpaqueID, operationI
 			}
 			// The frame shares the owning operation and is replayed by the
 			// normal journal. Item identity, not text, identifies the inline input.
+			eventKey := "inbox:" + string(id) + ":" + string(state)
+			if state == seam.InboxStatePending {
+				eventKey += ":" + strconv.FormatInt(appended.Revision, 10)
+			}
 			if _, err = appendCanonicalFrame(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{FrameID: seam.NewOpaqueID(), ConversationID: appended.ConversationID},
-				OperationID: operationID, SchemaVersion: seam.InboxChangedSchema, EventKey: "inbox:" + string(id) + ":" + string(state),
+				OperationID: operationID, SchemaVersion: seam.InboxChangedSchema, EventKey: eventKey,
 				Payload: raw, CreatedAt: time.Now().UTC()}, nil); err != nil {
 				return err
 			}
@@ -226,10 +238,8 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 	}
 	item := r.item
 	started := time.Now()
-	if state == "failed" || state == "cancelled" || state == "removed" {
-		err := inboxMutationIO(f, r, func() error {
-			return s.persistInboxDelivery(ctx, item, r.replay)
-		})
+	if write := s.inboxDeliveryWrite(ctx, r, item, state, cause); write != nil {
+		err := inboxMutationIO(f, r, write)
 		if err != nil {
 			if !seam.HasInboxDeliveryDiagnosticOwner(ctx) {
 				s.log.Warn("conversation.inbox.delivery_write_failed", "module", "conversation", "conversation_id", item.ConversationID,
@@ -254,6 +264,7 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 		removeInboxWorkingTurn(operationID, item.Sequence, id)
 	}
 	r.item.State, r.item.OperationID, r.item.Cause, r.item.Revision = state, operationID, cause, item.Revision+1
+	r.deliveryClaimID = ""
 	if state == "pending" {
 		r.item.OperationID, r.item.Boundary, r.item.Sequence, r.attempt = "", "", 0, ""
 	}
