@@ -14,7 +14,7 @@ func (a *Authority) prepareInboxBoundary(ctx context.Context, job *dispatchJob, 
 		return nil
 	}
 	job.inboxBoundaryHumanInput = ""
-	batch, err := store.PrepareInboxTurn(ctx, currentOrdinaryTarget(a, job), working.Revision)
+	batch, err := a.goalScopedInboxTurn(ctx, store, job, working.Revision)
 	if err != nil {
 		var typed seam.TypedError
 		if errors.As(err, &typed) && typed.UnderlyingCause.Type == "inbox_claim_write_failed" {

@@ -29,7 +29,7 @@ func (a *Authority) steerPendingChildResults(conversation, operation seam.Opaque
 		return
 	}
 	candidates := a.untriedChildResults(st, pending)
-	if len(candidates) == 0 {
+	if len(candidates) == 0 || a.goalHoldsRunningTurn(ctx, conversation, operation, "", "native_steer") {
 		return
 	}
 	waitTurnEnd := func(cause string, items []seam.InboxItem) {

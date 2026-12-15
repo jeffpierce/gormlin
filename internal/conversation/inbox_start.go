@@ -27,7 +27,9 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	if sourceChanged {
 		return errInboxLifecycleChanged
 	}
-	if err = validatePendingInboxSnapshot(all, cmd.InboxItems, cmd.InboxBatch); err != nil {
+	// A scoped start (the person's own input while a goal holds the woken work
+	// queued with it) claims only the items in its scope; the rest stay queued.
+	if err = validatePendingInboxSnapshot(cmd.InboxScope.InScope(all), cmd.InboxItems, cmd.InboxBatch); err != nil {
 		return err
 	}
 	f := s.flight()
@@ -42,7 +44,7 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	// The batch is claimed here, by the admission of the turn it starts; an
 	// item that changed since it was gathered sends the pump to gather again.
 	// A goal wake whose withdrawal failed stays pending and is not a change.
-	if err = validatePendingInboxSnapshot(withoutHeld(itemsOf(f.pendingOrdered(cmd.ConversationID, false)), held), cmd.InboxItems, cmd.InboxBatch); err != nil {
+	if err = validatePendingInboxSnapshot(cmd.InboxScope.InScope(withoutHeld(itemsOf(f.pendingOrdered(cmd.ConversationID, false)), held)), cmd.InboxItems, cmd.InboxBatch); err != nil {
 		return err
 	}
 	items := make([]seam.InboxItem, 0, len(cmd.InboxItems))
@@ -70,7 +72,7 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	if claim != nil {
 		claim.preparing = true
 	}
-	s.log.Info("conversation.inbox.claimed", "module", "conversation", "conversation_id", cmd.ConversationID, "operation_id", operationID, "item_count", len(items), "boundary", "next_turn")
+	s.log.Info("conversation.inbox.claimed", "module", "conversation", "conversation_id", cmd.ConversationID, "operation_id", operationID, "item_count", len(items), "boundary", "next_turn", "inbox_scope", inboxScopeName(cmd.InboxScope))
 	return nil
 }
 
@@ -99,4 +101,12 @@ func validatePendingInboxSnapshot(current []seam.InboxItem, ids []seam.OpaqueID,
 		}
 	}
 	return nil
+}
+
+// inboxScopeName names a delivery's scope in its log line.
+func inboxScopeName(scope seam.InboxScope) string {
+	if scope == seam.InboxScopeAll {
+		return "all"
+	}
+	return string(scope)
 }
