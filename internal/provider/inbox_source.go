@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -23,7 +24,17 @@ func HostContextInstructions(req seam.DispatchRequest) string {
 		control = HostGoalControlInstructions()
 	}
 	return strings.TrimSpace(strings.Join([]string{preparation, contextPreparationNoEffectInstructions(req), contextCheckpointInstructions(req), PermissionTierInstructions(req.PermissionTier), control,
-		req.GoalInstructions, RelatedGoalContextInstructions(req.RelatedGoalContext), media, req.SkillsIndex}, "\n\n"))
+		worktreeInstructions(req.Command.OperatorGrant), req.GoalInstructions, RelatedGoalContextInstructions(req.RelatedGoalContext), media, req.SkillsIndex}, "\n\n"))
+}
+
+// Task keys can repeat across runs. Use the checkout pinned at admission
+// even when the worker wakes again with only an inbox item as input.
+func worktreeInstructions(grant *seam.OperatorGrantSnapshot) string {
+	if grant == nil || grant.ExecutionWorkspaceRoot == "" {
+		return ""
+	}
+	return "Your assigned Git worktree is " + strconv.Quote(grant.ExecutionWorkspaceRoot) +
+		". Use relative file paths and omit exec workdir to work there. Keep edits and commits on its branch. Other runs can have the same task name."
 }
 
 // PermissionTierInstructions states the host-tool boundary without implying

@@ -18,6 +18,7 @@ const routeSchema = `{"anyOf":[{"type":"object","description":"A saved route poo
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{Name: "dag", Description: "Run multi-task jobs. spec_submit takes title and tasks; each task has a unique key, title, standing_agent_id (see agents action=list), instructions and depends_on (task keys; empty for roots). " +
 		"Roots run in parallel; a dependent starts after all its predecessors succeed and receives their results. " +
+		"Give each worker the smallest independent change, one file when possible. Keep coupled edits together and review after integration. In Git the run starts from the workspace HEAD. Each attempt gets its own worktree. Use relative paths in briefs. Only committed changes reach dependents. " +
 		"Optional per task: effort (an effort/thinking token its model supports; default from the agent and Admin) and route_model (pick one from introspect action=list_models, or pass only pool_id to use a saved route pool, which picks a member per attempt). A top-level route_model is the run default: a task without its own route_model or model_binding_id uses it, and with neither the task keeps this conversation's account and model. " +
 		"spec_submit returns a run receipt and the run continues in the background. " +
 		"status with run_id returns a compact view per task: task_id, state, current_attempt_id, outcome or cause, the logged reports, review_hold, and blocked (why it is waiting); detail=true returns the full snapshot. Without run_id it lists recent runs. " +
