@@ -18,6 +18,28 @@ typedef struct {
 
 static branding_page_t g_branding_pages[BRANDING_PAGE_SLOTS];
 
+/* Renderer receipts name only the browser. A subframe's own browser
+ * connection may still be settling while its context is created; sending on
+ * it from there ended the page renderer at a CEF check in about one of four
+ * branding probe runs. Carry receipts on the main frame when it is local to
+ * this renderer. An out-of-process frame's renderer has no local main frame
+ * and keeps its own. Returns an owned reference, or NULL. */
+cef_frame_t* shim_branding_receipt_frame(cef_browser_t* browser,
+                                         cef_frame_t* frame) {
+  cef_frame_t* main = NULL;
+  if (frame != NULL && frame->is_main != NULL && frame->is_main(frame)) {
+    frame->base.add_ref(&frame->base);
+    return frame;
+  }
+  if (browser != NULL && browser->get_main_frame != NULL)
+    main = browser->get_main_frame(browser);
+  if (main != NULL && main->is_valid != NULL && main->is_valid(main) &&
+      main->send_process_message != NULL) return main;
+  if (main != NULL) main->base.release(&main->base);
+  if (frame != NULL) frame->base.add_ref(&frame->base);
+  return frame;
+}
+
 void shim_branding_policy_report(cef_browser_t* browser, cef_frame_t* frame,
                                 const char* cause) {
   cef_process_message_t* message = NULL;
@@ -26,6 +48,7 @@ void shim_branding_policy_report(cef_browser_t* browser, cef_frame_t* frame,
   int i = 0, id = browser != NULL && browser->get_identifier != NULL
                        ? browser->get_identifier(browser) : -1;
   if (cause == NULL) cause = "renderer_policy_failure";
+  frame = shim_branding_receipt_frame(browser, frame);
   if (browser == NULL || frame == NULL || frame->send_process_message == NULL)
     goto failed;
   while (cause[i] != 0 && i < 127) {
@@ -44,10 +67,12 @@ void shim_branding_policy_report(cef_browser_t* browser, cef_frame_t* frame,
   }
   list->base.release(&list->base);
   frame->send_process_message(frame, PID_BROWSER, message);
+  frame->base.release(&frame->base);
   message = NULL;
   return;
 failed:
   if (message != NULL) message->base.release(&message->base);
+  if (frame != NULL) frame->base.release(&frame->base);
   fprintf(stderr,
       "Gormlin UA branding renderer outcome=failed browser_id=%d cause=%s\n",
       id, cause);

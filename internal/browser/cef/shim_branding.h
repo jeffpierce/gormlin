@@ -21,6 +21,8 @@ void shim_branding_frame_policy(cef_browser_t* browser, cef_frame_t* frame);
 void shim_branding_render_retire(int browser_id);
 void shim_branding_policy_report(cef_browser_t* browser, cef_frame_t* frame,
                                 const char* cause);
+cef_frame_t* shim_branding_receipt_frame(cef_browser_t* browser,
+                                         cef_frame_t* frame);
 int shim_branding_page_from_extra_info(cef_browser_t* browser,
                                        cef_dictionary_value_t* extra_info);
 int shim_branding_context_pending(cef_browser_t* browser, cef_frame_t* frame,
