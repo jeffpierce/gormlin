@@ -52,11 +52,16 @@ void shim_branding_render_created(cef_browser_t* browser, cef_frame_t* frame,
   cef_v8exception_t* exception = NULL;
   int id = browser != NULL && browser->get_identifier != NULL
                ? browser->get_identifier(browser) : -1;
-  int enabled = 0, ok = 0;
+  int enabled = 0, ok = 0, kind = 0;
   const char* cause = NULL;
+  if (browser != NULL) kind = shim_webmcp_browser_kind(browser);
   if (browser == NULL || frame == NULL || context == NULL)
     cause = "renderer_context_unavailable";
-  else if (shim_webmcp_browser_kind(browser) != WEBMCP_KIND_PAGE) return;
+  else if (kind != 0 && kind != WEBMCP_KIND_PAGE) return;
+  /* The WebMCP table forgets a page's kind when CEF destroys the old browser
+   * object after its replacement exists. Branding's own page registry, which
+   * only page browsers enter, still answers for that ID. */
+  else if (kind == 0 && !shim_branding_page_allowed(browser)) return;
   else if (!shim_branding_page_config(browser, &enabled, suffix)) {
     if (!shim_branding_context_pending(browser, frame, context)) {
       shim_branding_policy_report(browser, frame,

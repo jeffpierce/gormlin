@@ -9,6 +9,8 @@ extern int goCefBrandBuildVersion(char* dest, int capacity);
 extern int goCefBrandFullOverride(void);
 extern void goCefBrandUserAgent(char* value, int full_override);
 extern void goCefBrandRequestRetire(int browser_id);
+extern void goCefBrandRequestOutcome(int browser_id, int navigation,
+                                     int client_hints, const char* cause);
 
 cef_value_t* (*p_cef_parse_json_buffer)(const void*, size_t,
                                         cef_json_parser_options_t);
@@ -57,11 +59,22 @@ void shim_branding_started(void) {
     goCefBrandUserAgent(shim_branding_user_agent, goCefBrandFullOverride());
 }
 
-void shim_branding_create(int handle) { (void)handle; }
+/* UI thread, once a page browser has its ID: publish it for the IO-thread
+ * request and worker hooks (shim_branding_page_ids.c). */
+void shim_branding_create(int handle) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  if (slot == NULL || slot->retiring || !shim_branding_page_enabled ||
+      !shim_kind_is_page(slot->context_kind) || slot->browser_id <= 0) return;
+  if (!shim_branding_page_id_add(slot->browser_id))
+    goCefBrandRequestOutcome(slot->browser_id, 0, 0,
+                             "page_request_registry_full");
+}
 void shim_branding_load(int handle, cef_frame_t* frame) {
   (void)handle; (void)frame;
 }
 void shim_branding_retire(int handle) {
   shim_slot_t* slot = shim_slot_get(handle);
-  if (slot != NULL) goCefBrandRequestRetire(slot->browser_id);
+  if (slot == NULL) return;
+  shim_branding_page_id_remove(slot->browser_id);
+  goCefBrandRequestRetire(slot->browser_id);
 }

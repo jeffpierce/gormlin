@@ -10,9 +10,14 @@
 #define BRANDING_PAGE_SLOTS 128
 #define BRANDING_SUFFIX_CAP 128
 
+/* refs counts this renderer's live browser objects for the ID. CEF creates
+ * the replacement browser before destroying the old one with the same ID
+ * (seen on reload: the parent was branded, every child created afterwards
+ * was not), so one OnBrowserDestroyed must not drop the live entry. */
 typedef struct {
   int browser_id;
   int enabled;
+  int refs;
   char suffix[BRANDING_SUFFIX_CAP];
 } branding_page_t;
 
@@ -92,10 +97,11 @@ static int branding_suffix_valid(const char* value) {
 }
 
 static int branding_page_store(int browser_id, int enabled,
-                                const char* suffix) {
+                                const char* suffix, int created) {
   int i, free_slot = -1;
   for (i = 0; i < BRANDING_PAGE_SLOTS; i++) {
     if (g_branding_pages[i].browser_id == browser_id) {
+      g_branding_pages[i].refs += created;
       g_branding_pages[i].enabled = enabled;
       g_branding_pages[i].suffix[0] = 0;
       if (enabled) strcpy(g_branding_pages[i].suffix, suffix);
@@ -105,6 +111,7 @@ static int branding_page_store(int browser_id, int enabled,
   }
   if (free_slot < 0 || browser_id <= 0) return 0;
   g_branding_pages[free_slot].browser_id = browser_id;
+  g_branding_pages[free_slot].refs = created;
   g_branding_pages[free_slot].enabled = enabled;
   if (enabled) strcpy(g_branding_pages[free_slot].suffix, suffix);
   return 1;
@@ -133,7 +140,7 @@ int shim_branding_page_from_extra_info(cef_browser_t* browser,
   value[suffix->length] = 0;
   if (enabled && !branding_suffix_valid(value)) goto done;
   id = browser->get_identifier(browser);
-  ok = branding_page_store(id, enabled, value);
+  ok = branding_page_store(id, enabled, value, 1);
   if (ok) shim_branding_context_policy_updated(id);
 done:
   if (suffix != NULL && p_cef_string_userfree_utf16_free != NULL)
@@ -187,7 +194,7 @@ int shim_branding_render_message(cef_browser_t* browser, cef_frame_t* frame,
     suffix[length] = 0;
     if (!branding_suffix_valid(suffix)) goto invalid;
   }
-  if (!branding_page_store(id, enabled, suffix)) {
+  if (!branding_page_store(id, enabled, suffix, 0)) {
     shim_branding_policy_report(browser, frame, "renderer_policy_registry_full");
     goto done;
   }
@@ -196,7 +203,7 @@ int shim_branding_render_message(cef_browser_t* browser, cef_frame_t* frame,
 invalid:
   enabled = 0;
   suffix[0] = 0;
-  if (id > 0) branding_page_store(id, 0, suffix);
+  if (id > 0) branding_page_store(id, 0, suffix, 0);
   shim_branding_policy_report(browser, frame, "renderer_policy_message_invalid");
 done:
   free(wide);
@@ -206,8 +213,13 @@ done:
 
 void shim_branding_render_retire(int browser_id) {
   int i;
-  for (i = 0; i < BRANDING_PAGE_SLOTS; i++)
-    if (g_branding_pages[i].browser_id == browser_id)
-      memset(&g_branding_pages[i], 0, sizeof(g_branding_pages[i]));
+  for (i = 0; i < BRANDING_PAGE_SLOTS; i++) {
+    if (g_branding_pages[i].browser_id != browser_id) continue;
+    if (g_branding_pages[i].refs > 1) {
+      g_branding_pages[i].refs--; /* a replacement browser still lives */
+      return;
+    }
+    memset(&g_branding_pages[i], 0, sizeof(g_branding_pages[i]));
+  }
   shim_branding_context_retire(browser_id);
 }

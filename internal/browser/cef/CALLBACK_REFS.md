@@ -48,7 +48,8 @@ it: DEBUG `cef.browser.freed_after_close`; still shared after 10 s: WARN
 Not covered: the Objective-C callbacks in `*.m` (macOS) are outside this table.
 
 | Callback (file:line) | Argument | Reached | Class | Release | Evidence (pinned SDK) |
-|---|---|---|---|---|---|| context_readiness.c:39 `request_context_initialized` | `request_context` | direct (struct handed straight to CEF; no proxy) | OWNED (fixed) | released here (added, gormlin_bugs:591) | cpptoc request_context_handler_cpptoc.cc:44 wraps `request_context` |
+|---|---|---|---|---|---|
+| context_readiness.c:39 `request_context_initialized` | `request_context` | direct (struct handed straight to CEF; no proxy) | OWNED (fixed) | released here (added, gormlin_bugs:591) | cpptoc request_context_handler_cpptoc.cc:44 wraps `request_context` |
 | shim_browser_close.c:9 `shim_on_do_close` | `browser` | proxy: CEF calls shim_lifecycle_client.c do_close, which calls this hook at :83 and releases at :84 | BORROWED | not released (proxy owns it) | cpptoc life_span_handler_cpptoc.cc:358 wraps `browser` |
 | shim_browser_close_darwin.c:17 `shim_on_do_close` | `browser` | proxy: CEF calls shim_lifecycle_client.c do_close, which calls this hook at :83 and releases at :84 | BORROWED | not released (proxy owns it) | cpptoc life_span_handler_cpptoc.cc:358 wraps `browser` |
 | shim_browser_close_linux.c:10 `shim_on_do_close` | `browser` | proxy: CEF calls shim_lifecycle_client.c do_close, which calls this hook at :83 and releases at :84 | BORROWED | not released (proxy owns it) | cpptoc life_span_handler_cpptoc.cc:358 wraps `browser` |

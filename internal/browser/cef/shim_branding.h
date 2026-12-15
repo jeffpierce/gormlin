@@ -39,6 +39,9 @@ int shim_branding_browser_message(cef_browser_t* browser, cef_frame_t* frame,
 int shim_branding_request_headers(int browser_id, cef_frame_t* frame,
                                   cef_request_t* request, int navigation);
 int shim_branding_request_is_page(int browser_id);
+int shim_branding_page_id_add(int browser_id);
+void shim_branding_page_id_remove(int browser_id);
+int shim_branding_page_id_registered(int browser_id);
 cef_response_filter_t* CEF_CALLBACK shim_branding_worker_filter(
     cef_resource_request_handler_t* self, cef_browser_t* browser,
     cef_frame_t* frame, cef_request_t* request, cef_response_t* response);

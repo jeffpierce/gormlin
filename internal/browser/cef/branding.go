@@ -68,7 +68,7 @@ func goCefBrandOutcome(browserID, captureOnly C.int, cause *C.char) {
 var brandingRequestReceipts sync.Map
 
 //export goCefBrandRequestOutcome
-func goCefBrandRequestOutcome(browserID, navigation C.int, cause *C.char) {
+func goCefBrandRequestOutcome(browserID, navigation, clientHints C.int, cause *C.char) {
 	h := getActiveHost()
 	if h == nil {
 		return
@@ -85,8 +85,15 @@ func goCefBrandRequestOutcome(browserID, navigation C.int, cause *C.char) {
 	if _, loaded := brandingRequestReceipts.LoadOrStore(int(browserID), true); loaded {
 		return
 	}
+	// Sec-CH-UA is branded only when Chromium sent it (secure origin, hint
+	// allowed); otherwise the request keeps Chromium's choice to omit it.
+	secCHUA := "branded"
+	if clientHints == 0 {
+		secCHUA = "not_sent_by_chromium"
+	}
 	h.log.Debug("browser UA-CH request headers applied", "module", moduleBrowser,
-		"browser_id", int(browserID), "source", "cef_resource_request_handler")
+		"browser_id", int(browserID), "sec_ch_ua", secCHUA,
+		"source", "cef_resource_request_handler")
 }
 
 //export goCefBrandRequestRetire

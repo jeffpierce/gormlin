@@ -183,14 +183,12 @@ cef_response_filter_t* CEF_CALLBACK shim_branding_worker_filter(
   worker_filter_t* f = NULL;
   int id = browser != NULL && browser->get_identifier != NULL
                ? browser->get_identifier(browser) : -1;
-  int handle = id > 0 ? shim_table_find_by_browser_id(id) : 0;
-  shim_slot_t* slot = shim_slot_get(handle);
   cef_resource_type_t type = request != NULL && request->get_resource_type != NULL
                                  ? request->get_resource_type(request)
                                  : RT_SUB_RESOURCE;
   (void)self;
   if (type != RT_WORKER) goto done;
-  if (slot == NULL || !shim_kind_is_page(slot->context_kind)) {
+  if (!shim_branding_page_id_registered(id)) { /* IO thread: no slot table */
     goCefBrandWorkerOutcome(id, "skipped", "worker_page_context_missing");
     goto done;
   }
