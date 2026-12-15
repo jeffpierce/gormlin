@@ -31,6 +31,11 @@ func TestCancelledAXEnableReleasesLastHold(t *testing.T) {
 		t.Fatalf("after first release: %d holders", got)
 	}
 	cancel()
+	// Do not service the restore until the cancelled call has returned.
+	// Its native cleanup must be queued without extending the read deadline.
+	if err := dispatchReply(t, done); !errors.Is(err, context.Canceled) {
+		t.Fatalf("lost cancellation: %v", err)
+	}
 	select {
 	case restore := <-h.cmdCh:
 		h.executeRequest(enable)
@@ -40,12 +45,7 @@ func TestCancelledAXEnableReleasesLastHold(t *testing.T) {
 		// No live native browser in this dispatch test.
 		h.cancelQueued(restore, context.Canceled)
 		h.executeRequest(restore)
-	case err := <-done:
-		t.Fatalf("second read returned without dispatching restore: %v", err)
-	case <-time.After(2 * time.Second):
-		t.Fatal("restore never dispatched")
-	}
-	if err := dispatchReply(t, done); !errors.Is(err, context.Canceled) {
-		t.Fatalf("lost cancellation: %v", err)
+	default:
+		t.Fatal("second read returned without dispatching restore")
 	}
 }

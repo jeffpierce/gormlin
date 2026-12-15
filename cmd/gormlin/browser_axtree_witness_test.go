@@ -21,10 +21,9 @@ import (
 	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
-// gormlin_bugs:584 witness in real CEF (no CDP): read_accessibility_tree on a
-// page whose DevTools session already carried the UA-CH branding methods, as
-// every page of the running app does. It runs in a throwaway profile (the
-// private access witness's temp dir), never the operator's data:
+// gormlin_bugs:584 witness in real CEF. Read the platform accessibility
+// tree and capture the native viewport with page branding enabled.
+// The private access witness gives this run its own temporary profile.
 //
 //	$env:CGO_CFLAGS = "-I<pinned CEF SDK root>"
 //	go test -tags ceftrustedinput -c -o out\axwitness.exe ./cmd/gormlin
@@ -114,17 +113,15 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 		if err := b.switchTab(ctx, id); err != nil {
 			t.Fatal(err)
 		}
-		// The live condition: Gormlin's UA-CH branding has already executed
-		// its DevTools methods (ids 0x50000001..) on this page's session.
 		select {
 		case outcome := <-branded:
-			t.Logf("page DevTools session before the read: %s", outcome)
+			t.Logf("branding observation before the read: %s", outcome)
 		case <-time.After(20 * time.Second):
-			t.Fatal("no UA-CH override outcome: the page's DevTools branding session did not run")
+			t.Fatal("no UA-CH override outcome within 20 seconds")
 		}
 		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 			for _, tab := range b.listToolTabs().Tabs {
-				if tab.ID == id && !tab.Loading && tab.Title != "" {
+				if tab.ID == id && tab.Active && !tab.Loading && tab.URL == url && tab.Title != "" && tab.Title != "New tab" {
 					t.Logf("tab loaded: %q", tab.Title)
 					return id
 				}
@@ -154,14 +151,14 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 		t.Fatalf("cursor page of the same snapshot: err=%v content=%s", err, next)
 	}
 	t.Log("cursor page served from the same snapshot")
-	// The screenshot shares the native submission path (shim_ax_read.c).
 	b.mu.Lock()
 	handle := b.activeHandle
 	b.mu.Unlock()
-	if shot, err := w.host.CaptureRenderer(ctx, handle); err != nil || shot.Width <= 0 {
-		t.Fatalf("viewport screenshot through the same DevTools observer: %v", err)
+	shot, err := w.host.CaptureRenderer(ctx, handle)
+	if err != nil || shot.Width <= 0 || shot.Height <= 0 {
+		t.Fatalf("native viewport screenshot %dx%d: %v", shot.Width, shot.Height, err)
 	}
-	t.Log("viewport screenshot through the same DevTools observer succeeded")
+	t.Logf("native viewport screenshot %dx%d", shot.Width, shot.Height)
 	axRef := trackBrowserRef(t, w, "AX read and screenshot", axTab)
 	controlRef := trackBrowserRef(t, w, "control (no AX read)", open(server.URL+"/?control"))
 
@@ -176,7 +173,7 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 	var typed *browsertools.Error
 	switch {
 	case err == nil:
-		t.Logf("huge page %s: whole tree served in %d ms (%d bytes)", big, elapsed, len(content))
+		t.Logf("huge page %s: first result served in %d ms (%d bytes)", big, elapsed, len(content))
 	case errors.As(err, &typed) && (typed.Code == browsertools.CodeTimeBudget || typed.Code == browsertools.CodeSizeLimit):
 		t.Logf("huge page %s: typed refusal in %d ms: %s: %s", big, elapsed, typed.Code, typed.Message)
 	default:

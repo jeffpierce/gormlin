@@ -43,7 +43,7 @@ func ExecuteNative(req Request) Response {
 		return nativeInspect(req, false)
 	case "inspect_stable": // the browser accessibility read: raw view, browser roles, no text read
 		req.Action = "inspect"
-		return inspectStable(req, func(r Request) Response { return nativeInspect(r, true) })
+		return inspectStable(req, inspectBrowserPage)
 	case "screenshot":
 		return nativeScreenshot(req.WindowID)
 	case "window_rect":

@@ -53,5 +53,6 @@ func nativeAXTarget(ctx context.Context, h *Host, handle Handle) (platformAXTarg
 func nativeAXSource() string { return "windows_uia" }
 
 func selectPlatformAX(response computeruse.Response, _ platformAXTarget) ([]computeruse.Element, error) {
-	return selectDocumentSubtree(response.Elements)
+	// The Windows helper scopes each observation before deciding readiness.
+	return response.Elements, nil
 }

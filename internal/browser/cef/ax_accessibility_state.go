@@ -73,10 +73,9 @@ func (h *Host) releasePlatformAccessibility(requestID int32, handle Handle) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
 	var outcome C.int
 	skipped := false
-	err := h.DoContext(ctx, func() error {
+	ticket := h.Dispatch(ctx, DispatchOrdinary, nil, func() error {
 		// Re-checked on the UI thread: a read that took a hold after the
 		// count reached zero has its enable queued behind this closure.
 		if h.platformAccessibilityHolders(handle) > 0 {
@@ -86,12 +85,21 @@ func (h *Host) releasePlatformAccessibility(requestID int32, handle Handle) {
 		outcome = C.shim_ax_set_accessibility_state(C.int(handle), C.int(0))
 		return nil
 	})
-	if err != nil {
-		h.log.Warn("cef.ax.accessibility_state_restore_failed", "module", moduleBrowser, "receipt", true,
-			"request_id", requestID, "handle", handle, "state", "default",
-			"cause", "cef_state_default_dispatch", "error", err.Error())
-		return
-	}
+	// Enqueue before returning, but never extend the caller's read deadline
+	// by the cleanup budget. Only the UI thread touches the native browser.
+	go func() {
+		defer cancel()
+		if _, err := ticket.Wait(ctx); err != nil {
+			h.log.Warn("cef.ax.accessibility_state_restore_failed", "module", moduleBrowser, "receipt", true,
+				"request_id", requestID, "handle", handle, "state", "default",
+				"cause", "cef_state_default_dispatch", "error", err.Error())
+			return
+		}
+		h.logAXRestore(requestID, handle, skipped, int(outcome))
+	}()
+}
+
+func (h *Host) logAXRestore(requestID int32, handle Handle, skipped bool, outcome int) {
 	if skipped {
 		h.log.Info("cef.ax.accessibility_state_kept", "module", moduleBrowser, "receipt", true,
 			"request_id", requestID, "handle", handle, "state", "enabled",
@@ -101,7 +109,7 @@ func (h *Host) releasePlatformAccessibility(requestID int32, handle Handle) {
 	if outcome != 0 {
 		h.log.Warn("cef.ax.accessibility_state_restore_failed", "module", moduleBrowser, "receipt", true,
 			"request_id", requestID, "handle", handle, "state", "default",
-			"cause", "cef_state_default_refused", "outcome", int(outcome))
+			"cause", "cef_state_default_refused", "outcome", outcome)
 		return
 	}
 	h.log.Info("cef.ax.accessibility_state_restored", "module", moduleBrowser, "receipt", true,
