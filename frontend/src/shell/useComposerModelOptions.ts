@@ -6,10 +6,9 @@ import type { ProviderTopologyObservation } from '../admin/providerTopologyObser
 import type { ComposerManualRoute, ComposerModelOption } from './composerModelOptionTypes';
 import { subscribeRouteModelInventory } from '../bridge/routeModelInventoryEvents';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
-import { modelInventoryReuseText } from '../bridge/modelInventoryText';
 import { unverifiedRouteChoiceFor } from '../bridge/routeModelChoices';
 import { sameRouteModel, sameRouteModelSelection, type RouteModelChoice } from './routeModelChoice';
-import { inventoryScope, inventoryMatches, newerInventory, routeCause, causeText, failureText, type Inventory } from './composerModelInventory';
+import { inventoryScope, inventoryMatches, pushedInventory, routeCause, failureText, type Inventory } from './composerModelInventory';
 import type { AgentModelPreference } from './agentModelPreference';
 import { useComposerAgentPreference } from './useComposerAgentPreference';
 import { activateComposerModelOption, composerModelOption, composerModelOptionKey as optionKey, MODEL_PROVIDER_DISABLED_NOTICE, MODEL_PROVIDER_REMOVED_NOTICE, MODEL_ROUTE_REMOVED_NOTICE } from './composerModelOption';
@@ -43,20 +42,11 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
         if (!view || listedScope !== currentScope)
             return;
         const route = view.routes.find((item) => item.route_instance_id === reply.route_instance_id);
-        if (!route || reply.account_id !== route.account_id
-            || reply.route_type_id !== route.route_type_id || reply.route_generation !== route.generation
-            || reply.credential_reference_id !== route.credential_reference_id || !reply.credential_generation
-            || !reply.observation_id)
+        if (!route || !inventoryMatches(reply, route, view))
             return;
         setInventories((prior) => {
             const next = new Map(prior);
-            const old = prior.get(route.route_instance_id);
-            const incoming: Inventory = reply.inventory_observed
-                ? newerInventory(old, { reply, lastListedAt: Date.now(), reuseNote: modelInventoryReuseText(reply) })
-                : { ...old, reply: old?.reply?.inventory_observed ? old.reply : reply,
-                    reuseNote: modelInventoryReuseText(reply), unavailableReason: causeText(reply.cause_type, reply.cause_detail),
-                    retainedStatus: old?.reply?.inventory_observed ? 'stale' : 'unavailable', retry: true };
-            next.set(route.route_instance_id, incoming);
+            next.set(route.route_instance_id, pushedInventory(prior.get(route.route_instance_id), reply, route, view));
             inventoryRef.current = next;
             observer.current?.accept(next);
             return next;

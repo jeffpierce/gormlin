@@ -16,7 +16,7 @@ async function moduleURL(path, imports = {}) {
 const stateTopic = await moduleURL('../bridge/stateTopic.ts', {
   './generated/stateChanged.gen': await moduleURL('../bridge/generated/stateChanged.gen.ts'),
 });
-const { observeComposerModels } = await import(await moduleURL('./composerModelInventory.ts', {
+const { observeComposerModels, pushedInventory, inventoryMatches } = await import(await moduleURL('./composerModelInventory.ts', {
   '../bridge/modelInventoryText': await moduleURL('../bridge/modelInventoryText.ts'),
   '../bridge/stateTopic': stateTopic,
 }));
@@ -52,6 +52,21 @@ function client(listings, snapshot) {
     readSourceModels: async (request) => { calls.read++; assert.deepEqual(request.route, coordinate); return snapshot; } } };
 }
 const refresh = async () => view;
+
+test('failed pushes keep only models observed for the same credential generation', () => {
+  const old = { reply: fresh };
+  const stale = pushedInventory(old, timedOut, route, view);
+  assert.equal(stale.retainedStatus, 'stale');
+  assert.equal(stale.reply, fresh);
+  assert.equal(pushedInventory(stale, fresh, route, view).retry, undefined);
+  const changed = { ...view, resources: [{ ...view.resources[0], credential_generation: 3 }] };
+  assert.equal(inventoryMatches(timedOut, route, changed), false);
+  const failed = { ...timedOut, credential_generation: 3 };
+  const current = pushedInventory(old, failed, route, changed);
+  assert.equal(current.retainedStatus, 'unavailable');
+  assert.equal(current.reply, failed);
+  assert.deepEqual(current.reply.models, []);
+});
 
 test('hung Ollama listing keeps the host-retained models for the same route, then a listing recovers', async () => {
   const scripted = client([timedOut, fresh], retained());

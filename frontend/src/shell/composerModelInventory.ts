@@ -36,6 +36,17 @@ export function inventoryMatches(reply: SourceModelsReply, route: ProviderTopolo
         && Boolean(reply.credential_generation && reply.observation_id)
         && (!resource?.credential_generation || resource.credential_generation === reply.credential_generation);
 }
+export function pushedInventory(old: Inventory | undefined, reply: SourceModelsReply,
+    route: ProviderTopologyRoute, view: ProviderTopology): Inventory {
+    const reuseNote = modelInventoryReuseText(reply);
+    if (reply.inventory_observed)
+        return newerInventory(old, { reply, lastListedAt: Date.now(), reuseNote });
+    const retained = old?.reply?.inventory_observed && inventoryMatches(old.reply, route, view)
+        && old.reply.credential_generation === reply.credential_generation ? old : undefined;
+    return { ...retained, reply: retained?.reply ?? reply, reuseNote, retry: true,
+        unavailableReason: causeText(reply.cause_type, reply.cause_detail),
+        retainedStatus: retained ? 'stale' : 'unavailable' };
+}
 export function newerInventory(prior: Inventory | undefined, next: Inventory): Inventory {
     const a = prior?.reply, b = next.reply;
     const sameIdentity = a && b && a.account_id === b.account_id && a.route_instance_id === b.route_instance_id

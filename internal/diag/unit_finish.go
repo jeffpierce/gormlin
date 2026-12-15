@@ -276,11 +276,6 @@ func resolveEffect(set seam.EffectState, outcome seam.UnitOutcome) seam.EffectSt
 	return seam.EffectUnknown
 }
 
-// unitSeverity: humans see the symptom's level; the floor decides only for
-// predictable ends. A refusal is predictable (validation saying no is the
-// system working) and follows the floor at INFO unless its producer marked
-// it operator-actionable; then, like an unknown effect, it is a WARN that
-// every floor writes.
 func hostShutdownCancellation(err error) bool {
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
@@ -290,6 +285,7 @@ func hostShutdownCancellation(err error) bool {
 	return errors.As(err, &pointer) && pointer != nil && pointer.Code == seam.CodeCancelled && pointer.UnderlyingCause.Type == seam.HostShutdownCauseType
 }
 
+// Routine refusals stay at INFO. Actionable refusals and unknown effects always warn.
 func unitSeverity(o seam.UnitOutcome, e seam.EffectState, panicked, actionable, shutdownCancellation bool) (must bool, level slog.Level) {
 	if shutdownCancellation && o == seam.UnitOutcomeCancelled && !actionable && e.Valid() && e != seam.EffectUnknown {
 		return false, slog.LevelDebug
