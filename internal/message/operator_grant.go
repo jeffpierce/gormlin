@@ -11,6 +11,13 @@ import (
 
 var errHelperGrantMissing = errors.New("helper has no saved operator grant")
 
+func (op *opState) assignedWorktree() string {
+	if op.operatorGrant == nil {
+		return ""
+	}
+	return op.operatorGrant.ExecutionWorkspaceRoot
+}
+
 func (a *Authority) admitOperatorGrant(ctx context.Context, cmd seam.SendCommand, tier *seam.ResolvedPermissionTier, selected *seam.AcceptedWorkspace) (*seam.OperatorGrantSnapshot, error) {
 	var principal seam.OpaqueID
 	if cmd.Origin != nil {

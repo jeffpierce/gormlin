@@ -9,15 +9,14 @@ import (
 )
 
 func TestHostContextNamesOnlyAssignedWorktree(t *testing.T) {
-	grant := &seam.OperatorGrantSnapshot{WorkspaceRoot: "/repo"}
-	req := seam.DispatchRequest{Command: seam.SendCommand{OperatorGrant: grant}}
+	req := seam.DispatchRequest{WorkspaceRoot: "/repo"}
 	if got := HostContextInstructions(req); got != "" {
 		t.Fatalf("ordinary workspace got worktree instructions: %q", got)
 	}
 	for _, root := range []string{`C:\work trees\first\command-aaaa-a1`, `C:\work trees\second\command-bbbb-a1`} {
-		grant.ExecutionWorkspaceRoot = root
+		req.AssignedWorktree = root
 		got := HostContextInstructions(req)
-		if !strings.Contains(got, strconv.Quote(root)) || strings.Contains(got, grant.WorkspaceRoot) {
+		if !strings.Contains(got, strconv.Quote(root)) || strings.Contains(got, req.WorkspaceRoot) {
 			t.Fatalf("wrong checkout in host instructions: %q", got)
 		}
 	}
