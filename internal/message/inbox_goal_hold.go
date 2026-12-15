@@ -28,11 +28,15 @@ type goalChildHolds interface {
 // goal that can release it, and the hold notice each was last shown.
 type goalHoldState struct {
 	mu       sync.Mutex
-	waiting  map[seam.OpaqueID]seam.OpaqueID // conversation -> goal
+	waiting  map[seam.OpaqueID]*goalInboxHold
 	shown    map[seam.OpaqueID]seam.OpaqueID // conversation -> notice event id
-	retryAt  map[seam.OpaqueID]time.Time
 	watching bool
 	kick     chan struct{}
+}
+
+type goalInboxHold struct {
+	goal  seam.OpaqueID
+	state seam.GoalState
 }
 
 func (a *Authority) childHolds() goalChildHolds {
@@ -54,9 +58,9 @@ func (a *Authority) goalChildInboxScope(ctx context.Context, coord seam.Attachme
 		return items, seam.InboxScopeAll
 	}
 	a.goalHolds.mu.Lock()
-	retrying := time.Now().Before(a.goalHolds.retryAt[coord.ConversationID])
+	wait := a.goalHolds.waiting[coord.ConversationID]
 	a.goalHolds.mu.Unlock()
-	if retrying {
+	if wait != nil && wait.state == "" {
 		return seam.InboxScopeDirectOperator.InScope(items), seam.InboxScopeDirectOperator
 	}
 	goalID, state, held, err := holds.HoldGoalChildConversation(ctx, coord.ConversationID)
@@ -76,12 +80,11 @@ func (a *Authority) goalChildInboxScope(ctx context.Context, coord seam.Attachme
 	return kept, seam.InboxScopeDirectOperator
 }
 
-// goalHoldsRunningTurn reports whether a goal holds the automatic work that a
-// running turn would take before it ends (tool round, native steer).
-func (a *Authority) goalHoldsRunningTurn(ctx context.Context, conversation, operation, trace seam.OpaqueID, boundary string) bool {
+// runningTurnGoalHold reports a hold on automatic input to a running turn.
+func (a *Authority) runningTurnGoalHold(ctx context.Context, conversation, operation, trace seam.OpaqueID, boundary string) error {
 	holds := a.childHolds()
 	if holds == nil {
-		return false
+		return nil
 	}
 	goalID, state, held, err := holds.HoldGoalChildConversation(ctx, conversation)
 	if err != nil {
@@ -91,8 +94,9 @@ func (a *Authority) goalHoldsRunningTurn(ctx context.Context, conversation, oper
 	if held {
 		a.logWith(operation, trace).Debug("message: running turn leaves automatic work queued; the goal holds it", "decision_point", "goal_child_hold",
 			"conversation_id", conversation, "boundary", boundary, "goal_id", goalID, "goal_state", state)
+		return seam.GoalNotActiveHold(goalID, state)
 	}
-	return held
+	return err
 }
 
 // goalScopedInboxTurn prepares a tool round's batch: only the person's input
@@ -100,7 +104,7 @@ func (a *Authority) goalHoldsRunningTurn(ctx context.Context, conversation, oper
 func (a *Authority) goalScopedInboxTurn(ctx context.Context, store seam.InboxStore, job *dispatchJob, revision uint64) (seam.InboxBatch, error) {
 	target := currentOrdinaryTarget(a, job)
 	scoped, ok := a.store.(seam.InboxScopedTurnStore)
-	if !ok || !a.goalHoldsRunningTurn(ctx, job.op.conversationID, job.op.operationID, job.op.traceID, "tool_round") {
+	if !ok || a.runningTurnGoalHold(ctx, job.op.conversationID, job.op.operationID, job.op.traceID, "tool_round") == nil {
 		return store.PrepareInboxTurn(ctx, target, revision)
 	}
 	return scoped.PrepareInboxTurnScoped(ctx, target, revision, seam.InboxScopeDirectOperator)
@@ -141,6 +145,8 @@ func goalChildHeldMessage(state seam.GoalState) string {
 	switch state {
 	case seam.GoalBudgetExhausted:
 		return "Held: the goal that started this is out of budget. It picks up when the goal has budget again."
+	case seam.GoalStopping:
+		return "Held: Stop is in progress for the goal that started this."
 	case seam.GoalStopped:
 		return "Held: the goal that started this was stopped. The waiting work stays in this inbox."
 	case "":
@@ -159,15 +165,9 @@ func (a *Authority) waitForGoal(holds goalChildHolds, conversation, goalID seam.
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.waiting == nil {
-		st.waiting, st.kick = map[seam.OpaqueID]seam.OpaqueID{}, make(chan struct{}, 1)
-		st.retryAt = map[seam.OpaqueID]time.Time{}
+		st.waiting, st.kick = map[seam.OpaqueID]*goalInboxHold{}, make(chan struct{}, 1)
 	}
-	if state == "" {
-		st.retryAt[conversation] = time.Now().Add(time.Second)
-	} else {
-		delete(st.retryAt, conversation)
-	}
-	st.waiting[conversation] = goalID
+	st.waiting[conversation] = &goalInboxHold{goal: goalID, state: state}
 	if st.watching {
 		select {
 		case st.kick <- struct{}{}:
@@ -184,13 +184,8 @@ func (a *Authority) waitForGoal(holds goalChildHolds, conversation, goalID seam.
 func (a *Authority) watchGoalHolds(holds goalChildHolds, kick <-chan struct{}) {
 	signal := holds.SubscribeGoalWrites()
 	defer signal.Close()
-	for a.releaseGoalHolds(holds) {
-		var retry <-chan time.Time
-		a.goalHolds.mu.Lock()
-		if len(a.goalHolds.retryAt) != 0 {
-			retry = time.After(time.Second)
-		}
-		a.goalHolds.mu.Unlock()
+	goalChanged := false
+	for a.releaseGoalHolds(holds, goalChanged) {
 		select {
 		case <-a.stopCh:
 			a.goalHolds.mu.Lock()
@@ -198,44 +193,44 @@ func (a *Authority) watchGoalHolds(holds goalChildHolds, kick <-chan struct{}) {
 			a.goalHolds.mu.Unlock()
 			return
 		case <-signal.C():
+			goalChanged = true
 		case <-kick:
-		case <-retry:
+			goalChanged = false
 		}
 	}
 }
 
 // releaseGoalHolds reports whether any conversation is still held.
-func (a *Authority) releaseGoalHolds(holds goalChildHolds) bool {
+func (a *Authority) releaseGoalHolds(holds goalChildHolds, goalChanged bool) bool {
 	st := &a.goalHolds
 	st.mu.Lock()
 	waiting := maps.Clone(st.waiting)
-	retryAt := maps.Clone(st.retryAt)
 	st.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	for conversation, goalID := range waiting {
-		if time.Now().Before(retryAt[conversation]) {
+	for conversation, wait := range waiting {
+		// Recheck lifecycle holds after subscription to catch a concurrent state
+		// change. A failed budget/read check waits for a goal signal, so an active
+		// goal with unreadable accounting cannot spin the inbox pump.
+		if wait.state == "" && !goalChanged {
 			continue
 		}
 		decider, state, held, err := holds.HoldGoalChildConversation(ctx, conversation)
 		if held && state != seam.GoalStopped {
-			st.mu.Lock()
 			if err != nil {
-				st.retryAt[conversation] = time.Now().Add(time.Second)
-			} else {
-				delete(st.retryAt, conversation)
+				a.log.Warn("message: goal child hold recheck failed", "module", "message", "conversation_id", conversation, "goal_id", wait.goal, "cause", err)
 			}
-			st.mu.Unlock()
 			continue
 		}
 		st.mu.Lock()
-		if st.waiting[conversation] == goalID {
-			delete(st.waiting, conversation)
-			delete(st.shown, conversation)
-			delete(st.retryAt, conversation)
+		if st.waiting[conversation] != wait {
+			st.mu.Unlock()
+			continue
 		}
+		delete(st.waiting, conversation)
+		delete(st.shown, conversation)
 		st.mu.Unlock()
-		log := a.log.With("module", "message", "conversation_id", conversation, "goal_id", goalID, "decided_by_goal_id", decider,
+		log := a.log.With("module", "message", "conversation_id", conversation, "goal_id", wait.goal, "decided_by_goal_id", decider,
 			"goal_state", state, "decision_point", "goal_child_release", "receipt", true)
 		switch {
 		case held:

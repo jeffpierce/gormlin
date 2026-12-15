@@ -23,6 +23,11 @@ func (a *Authority) attributeGoalUsage(ctx context.Context, job *dispatchJob, at
 	if role == "primary" && available && (goal == nil || goal.WorkRole == "delegated") {
 		owners, err := wakes.GoalChildConversationGoals(job.op.conversationID)
 		if err != nil {
+			if goal == nil && a.directOperatorInput(job) {
+				a.logWith(job.op.operationID, job.op.traceID).Warn("message: child usage lookup unavailable for operator input", "receipt", true,
+					"conversation_id", job.op.conversationID, "attempt_id", attempt, "cause", err)
+				return nil
+			}
 			return err
 		}
 		if len(owners) > 1 || len(owners) == 1 && (goal == nil || goal.GoalID != owners[0]) {

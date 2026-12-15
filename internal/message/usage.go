@@ -19,7 +19,7 @@ func attemptModelRoute(binding seam.BindingCoordinate) (model, route string) {
 }
 
 // Each adapter invocation is its own accounting attempt, including tool loops.
-func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter, req seam.DispatchRequest, sink seam.StreamSink) (returned seam.DispatchOutcome, returnedErr error) {
+func (a *Authority) dispatchUsageAttempt(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter, req seam.DispatchRequest, sink seam.StreamSink) (returned seam.DispatchOutcome, returnedErr error) {
 	// Sampling (sampling.go) is detached like the summary and never claims the live attempt.
 	sampling := req.Purpose == seam.PurposeMCPSampling
 	preparingContext := req.Purpose == seam.PurposeContextCompaction || sampling
@@ -34,7 +34,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	job.currentAttemptEffect = false
 	job.currentAttemptEffectAt = time.Time{}
 	defer func() {
-		if preparingContext || job.policySuspended {
+		if preparingContext || job.policySuspended || returnedErr == errChildBoundaryRescoped {
 			return
 		}
 		// Adapters settle when the provider accepts the request; a completed turn qualifies those with no hook.
@@ -140,7 +140,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	// next request, then clone it only for the adapter snapshot below.
 	req.WorkingTurns = canonicalWorking
 	if a.usageStore == nil {
-		if err := a.checkChildWakeDispatch(ctx, job); err != nil {
+		if err := a.checkChildProviderInput(ctx, job, preparingContext); err != nil {
 			started := false
 			return seam.DispatchOutcome{Started: &started}, err
 		}
@@ -186,7 +186,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	req.WorkingTurns = canonicalWorking
 	canonicalRequest.Binding, canonicalRequest.RouteModel, canonicalRequest.Credential = req.Binding, req.RouteModel, req.Credential
 	job.currentUsageAttemptID = id
-	if err := a.checkChildWakeDispatch(ctx, job); err != nil {
+	if err := a.checkChildProviderInput(ctx, job, preparingContext); err != nil {
 		return a.endUnsentChildAttempt(ctx, job, id, err)
 	}
 	if err := a.attributeGoalUsage(ctx, job, id); err != nil {

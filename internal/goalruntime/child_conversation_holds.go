@@ -74,9 +74,8 @@ func (r *Runtime) recoverDAGChild(ctx context.Context, conversation seam.OpaqueI
 	return nil
 }
 
-// SubscribeGoalWrites returns a signal raised after every goal file write.
-// Every change of a goal's state is one, so a holder of work that waits for a
-// goal rechecks it on this signal instead of on a clock.
+// SubscribeGoalWrites wakes after goal file writes and when an in-flight Stop
+// clears. Either event can change whether a goal holds automatic child input.
 func (r *Runtime) SubscribeGoalWrites() *statewatch.Signal {
 	if r == nil || r.store == nil {
 		return statewatch.NewSignal()

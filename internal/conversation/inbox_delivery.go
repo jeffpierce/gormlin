@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -145,8 +146,12 @@ func (s *Store) FinishInbox(ctx context.Context, ids []seam.OpaqueID, operationI
 			}
 			// The frame shares the owning operation and is replayed by the
 			// normal journal. Item identity, not text, identifies the inline input.
+			eventKey := "inbox:" + string(id) + ":" + string(state)
+			if state == seam.InboxStatePending {
+				eventKey += ":" + strconv.FormatInt(appended.Revision, 10)
+			}
 			if _, err = appendCanonicalFrame(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{FrameID: seam.NewOpaqueID(), ConversationID: appended.ConversationID},
-				OperationID: operationID, SchemaVersion: seam.InboxChangedSchema, EventKey: "inbox:" + string(id) + ":" + string(state),
+				OperationID: operationID, SchemaVersion: seam.InboxChangedSchema, EventKey: eventKey,
 				Payload: raw, CreatedAt: time.Now().UTC()}, nil); err != nil {
 				return err
 			}
@@ -233,10 +238,8 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 	}
 	item := r.item
 	started := time.Now()
-	if state == "failed" || state == "cancelled" || state == "removed" {
-		err := inboxMutationIO(f, r, func() error {
-			return s.persistInboxDelivery(ctx, item, r.replay)
-		})
+	if write := s.inboxDeliveryWrite(ctx, r, item, state, cause); write != nil {
+		err := inboxMutationIO(f, r, write)
 		if err != nil {
 			if !seam.HasInboxDeliveryDiagnosticOwner(ctx) {
 				s.log.Warn("conversation.inbox.delivery_write_failed", "module", "conversation", "conversation_id", item.ConversationID,
@@ -261,6 +264,7 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 		removeInboxWorkingTurn(operationID, item.Sequence, id)
 	}
 	r.item.State, r.item.OperationID, r.item.Cause, r.item.Revision = state, operationID, cause, item.Revision+1
+	r.deliveryClaimID = ""
 	if state == "pending" {
 		r.item.OperationID, r.item.Boundary, r.item.Sequence, r.attempt = "", "", 0, ""
 	}

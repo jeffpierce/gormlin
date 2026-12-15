@@ -28,6 +28,7 @@ import (
 type goalAdmissionRig struct {
 	t        *testing.T
 	ctx      context.Context
+	root     string
 	a        *Authority
 	goals    *goalruntime.Runtime
 	store    *goalAdmissionStore
@@ -53,11 +54,12 @@ func goalAdmissionCents(tokens int64) int { return int(tokens / 100) }
 func newGoalAdmissionRig(t *testing.T, budgets []seam.GoalBudget) *goalAdmissionRig {
 	t.Helper()
 	ctx := context.Background()
-	h, err := homestest.Open(t, t.TempDir(), nil)
+	root := t.TempDir()
+	h, err := homestest.Open(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &goalAdmissionRig{t: t, ctx: ctx, goals: goalruntime.New(goals.NewStore(h, sameTarget{}, nil), nil),
+	r := &goalAdmissionRig{t: t, ctx: ctx, root: root, goals: goalruntime.New(goals.NewStore(h, sameTarget{}, nil), nil),
 		store: &goalAdmissionStore{pendingWorkTestStore: &pendingWorkTestStore{newFakeStore()}, items: map[seam.OpaqueID][]seam.InboxItem{}},
 		usage: &goalAdmissionUsage{views: map[seam.OpaqueID]*seam.UsageAttemptView{}},
 		jobs:  goalAdmissionJobs{mu: &sync.Mutex{}, callers: map[seam.OpaqueID]seam.DAGGoalSource{}}, terminal: make(chan seam.OpaqueID, 16), heads: map[seam.OpaqueID]seam.OpaqueID{}}

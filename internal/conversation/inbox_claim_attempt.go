@@ -179,6 +179,9 @@ func (s *Store) finishInboxClaimLocked(ctx context.Context, f *flightMemory, a *
 	a.ended = true
 	for _, id := range a.items {
 		if r := f.inbox[id]; r != nil && r.claim == a {
+			if r.item.Origin == seam.InboxOriginGoal || jobWakeUsesFacts(r.item, r.replay) {
+				r.deliveryClaimID = a.id
+			}
 			r.claim = nil
 		}
 	}

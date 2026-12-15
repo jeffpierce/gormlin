@@ -18,6 +18,7 @@ type inboxRecord struct {
 	mode            string
 	requestIdentity []byte
 	attempt         seam.OpaqueID
+	deliveryClaimID seam.OpaqueID // durably claimed goal/job wake, until its delivery settles
 	// durable marks an item with a queued line in the inbox queue log
 	// (inbox_queue_log.go).
 	durable         bool

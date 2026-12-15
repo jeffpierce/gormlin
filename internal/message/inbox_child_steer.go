@@ -29,7 +29,7 @@ func (a *Authority) steerPendingChildResults(conversation, operation seam.Opaque
 		return
 	}
 	candidates := a.untriedChildResults(st, pending)
-	if len(candidates) == 0 || a.goalHoldsRunningTurn(ctx, conversation, operation, "", "native_steer") {
+	if len(candidates) == 0 || a.runningTurnGoalHold(ctx, conversation, operation, "", "native_steer") != nil {
 		return
 	}
 	waitTurnEnd := func(cause string, items []seam.InboxItem) {
@@ -77,13 +77,19 @@ func (a *Authority) steerPendingChildResults(conversation, operation seam.Opaque
 		return
 	}
 	native, applyErr := handle.Apply(ctx, seam.ProviderLiveCommand{CommandID: seam.NewOpaqueID(), Expected: current.Provider,
-		Action: seam.ProviderLiveSteer, Text: text}, func(context.Context) error { return nil })
+		Action: seam.ProviderLiveSteer, Text: text}, func(before context.Context) error {
+		return a.runningTurnGoalHold(before, conversation, operation, current.TraceID, "native_steer_before_issue")
+	})
 	// As for operator steer: text the provider may have taken is never left
 	// queued, or it would arrive a second time at turn end.
 	delivered := native.Acknowledged || (native.Issued && native.Reason != "steer_rejected")
 	if !delivered {
 		settle(seam.InboxStatePending)
 		reason := native.Reason
+		if _, state, held := seam.GoalNotActiveOf(applyErr); held {
+			waitTurnEnd("goal_hold:"+string(state), prepared)
+			return
+		}
 		if applyErr != nil && reason == "" {
 			reason = applyErr.Error()
 		}

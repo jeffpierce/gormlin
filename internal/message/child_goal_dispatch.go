@@ -17,7 +17,7 @@ func (a *Authority) checkChildWakeDispatch(ctx context.Context, job *dispatchJob
 	if holds == nil {
 		return nil
 	}
-	first := a.firstAutomaticClaim(job)
+	first := a.firstAutomaticClaim(job.op.inboxStartItems, job.cmd.InboxBatch)
 	if first == "" {
 		return nil
 	}
@@ -57,13 +57,12 @@ func (a *Authority) checkChildWakeDispatch(ctx context.Context, job *dispatchJob
 	return failure
 }
 
-func (a *Authority) firstAutomaticClaim(job *dispatchJob) seam.OpaqueID {
-	ids := job.op.inboxStartItems
+func (a *Authority) firstAutomaticClaim(ids []seam.OpaqueID, items []seam.InboxItem) seam.OpaqueID {
 	if len(ids) == 0 {
 		return ""
 	}
-	if len(job.cmd.InboxBatch) != 0 {
-		for _, item := range job.cmd.InboxBatch {
+	if len(items) != 0 {
+		for _, item := range items {
 			if !seam.InboxScopeDirectOperator.Takes(item) {
 				return item.ItemID
 			}
@@ -71,18 +70,57 @@ func (a *Authority) firstAutomaticClaim(job *dispatchJob) seam.OpaqueID {
 		return ""
 	}
 	// On checkpoint restore only the exact claim IDs are retained.
-	reader, ok := a.store.(interface {
-		ReadInboxItem(seam.OpaqueID) (seam.InboxItem, bool)
-	})
-	if !ok {
-		return ids[0]
-	}
 	for _, id := range ids {
-		if item, found := reader.ReadInboxItem(id); !found || !seam.InboxScopeDirectOperator.Takes(item) {
+		if item, found := a.readInboxClaim(id); !found || !seam.InboxScopeDirectOperator.Takes(item) {
 			return id
 		}
 	}
 	return ""
+}
+
+func (a *Authority) readInboxClaim(id seam.OpaqueID) (seam.InboxItem, bool) {
+	reader, ok := a.store.(interface {
+		ReadInboxItem(seam.OpaqueID) (seam.InboxItem, bool)
+	})
+	if !ok {
+		return seam.InboxItem{}, false
+	}
+	return reader.ReadInboxItem(id)
+}
+
+// Only a direct send or an entirely operator-authored inbox batch can proceed
+// with unreadable child ownership. Mixed batches and review feedback cannot.
+func (a *Authority) directOperatorInput(job *dispatchJob) bool {
+	if a.firstAutomaticClaim(job.inboxBoundaryItems, job.inboxBoundaryBatch) != "" {
+		return false
+	}
+	if len(job.cmd.InboxBatch) != 0 {
+		return directOperatorBatch(job.cmd.InboxBatch)
+	}
+	if len(job.op.inboxStartItems) != 0 {
+		var items []seam.InboxItem
+		for _, id := range job.op.inboxStartItems {
+			item, found := a.readInboxClaim(id)
+			if !found {
+				return false
+			}
+			items = append(items, item)
+		}
+		return directOperatorBatch(items)
+	}
+	origin := job.cmd.Origin
+	return (origin == nil || origin.InboxOperator == nil) && seam.ProvenanceOf(origin).Kind == seam.TranscriptSourceHuman
+}
+
+func directOperatorBatch(items []seam.InboxItem) bool {
+	human := false
+	for _, item := range items {
+		if !seam.InboxScopeDirectOperator.Takes(item) {
+			return false
+		}
+		human = human || item.IsDirectOperatorInput()
+	}
+	return human
 }
 
 func (a *Authority) observeChildTurnBudget(job *dispatchJob) {

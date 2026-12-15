@@ -131,6 +131,7 @@ func (s *Store) GoalChildConversationHold(ctx context.Context, conversation seam
 	var lastID seam.OpaqueID
 	var last seam.GoalState
 	for _, id := range goalIDs {
+		stopping := s.goalStopping(id)
 		state, err := s.currentGoalState(id)
 		if isMissingGoal(err) {
 			continue
@@ -138,8 +139,8 @@ func (s *Store) GoalChildConversationHold(ctx context.Context, conversation seam
 		if err != nil {
 			return id, "", true, err
 		}
-		if s.goalStopping(id) {
-			state = seam.GoalStopped
+		if state != seam.GoalStopped && (stopping || s.goalStopping(id)) {
+			return id, seam.GoalStopping, true, nil
 		}
 		if state == seam.GoalPaused || state == seam.GoalBudgetExhausted || state == seam.GoalStopped {
 			return id, state, true, nil
