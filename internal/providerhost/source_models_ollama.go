@@ -86,7 +86,12 @@ func listOllamaModels(ctx context.Context, endpoint, credential string, cloud bo
 		return nil, listingFailure(seam.SourceModelsCauseProviderUnavailable)
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, sourceModelsBodyLimit+1))
-	if err != nil || len(raw) > sourceModelsBodyLimit {
+	if err != nil {
+		// A slow /api/tags body that broke off or ran out of budget is an
+		// unavailable daemon, not an invalid inventory.
+		return nil, listingFailure(seam.SourceModelsCauseProviderUnavailable)
+	}
+	if len(raw) > sourceModelsBodyLimit {
 		return nil, listingFailure(seam.SourceModelsCauseInventoryInvalid)
 	}
 	models, err := decodeOllamaTags(raw, cloud)

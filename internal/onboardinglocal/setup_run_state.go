@@ -13,9 +13,9 @@ import (
 // daemonWaitWarnAfter is the failed poll of a daemon that does not answer
 // that writes the one WARN while the wait goes on. The first poll is
 // immediate; each later one starts a second after the one before it began,
-// or as soon as that one ended when its read took longer (a read may take up
-// to 5 s, tagsAt), so the 30th failed poll starts 29 s or more after the
-// first.
+// or as soon as that one ended when its read took longer (a loopback read may
+// take up to readhttp's 15 s budget, an external one 5 s; tagsAt), so the 30th
+// failed poll starts 29 s or more after the first.
 const daemonWaitWarnAfter = 30
 
 // probeTags reads the server's model list as one try of the running setup
