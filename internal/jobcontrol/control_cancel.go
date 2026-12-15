@@ -76,6 +76,7 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 	}
 	started := time.Now()
 	recordCtx, cancel := durableContext() // The stop does not depend on the caller's request staying open.
+	command.LiveStopIndexFull = e != nil && stop == nil
 	admission, err := a.Store.AdmitCancel(recordCtx, command)
 	cancel()
 	recordMS := time.Since(started).Milliseconds()

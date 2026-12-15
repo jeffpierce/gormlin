@@ -89,8 +89,9 @@ type JobRepository interface {
 	Settle(ctx context.Context, target JobTarget, owner HostProcessIdentity, evidence JobSettlement) (JobRecord, error)
 	// AdmitCancel validates the actor's principal/host and resolves the job by
 	// JobID (the current attempt). Exact replay of a command id returns the first
-	// receipt; a repeat cancel is a success. It records the stop; the caller has
-	// already ended the process (act first, record after).
+	// receipt. The owner normally requests termination first. With a full live
+	// index it needs a fresh admission before acting, so refuse an uncertain
+	// identity before recording intent on an active job.
 	AdmitCancel(context.Context, JobCancelCommand) (JobCancelAdmission, error)
 	// SetAction advances separate observable control progress; it cannot rewrite
 	// receipt identity or terminal job evidence. Repeating the same state is safe.

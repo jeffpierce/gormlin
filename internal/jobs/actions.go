@@ -59,6 +59,9 @@ func (s *Store) AdmitCancel(ctx context.Context, command seam.JobCancelCommand) 
 	if err != nil {
 		return seam.JobCancelAdmission{}, err
 	}
+	if command.LiveStopIndexFull && job.State != seam.JobTerminal && len(uncertainties) != 0 {
+		return seam.JobCancelAdmission{}, jobErr(seam.CodeJobConflict, "Stop was not sent because the job history cannot distinguish this command from a replay")
+	}
 	admittedRevision := job.ControlRevision
 	if job.State != seam.JobTerminal && !job.CancelRequested {
 		b.Record.CancelRequested, b.Record.UpdatedAt = true, now()

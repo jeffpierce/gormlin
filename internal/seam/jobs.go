@@ -121,6 +121,8 @@ type JobCancelCommand struct {
 	JobTarget
 	CommandID OpaqueID        `json:"command_id"`
 	Actor     JobControlActor `json:"-"`
+	// Only the execution owner can tell when the journal is the sole replay check.
+	LiveStopIndexFull bool `json:"-"`
 }
 
 // Admission fields are immutable. The separate action-state projection reports

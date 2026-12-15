@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,14 +15,39 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestOverflowStopRequiresFreshJournalAdmission(t *testing.T) {
-	process := &recordingProcess{}
-	rig := newLiveStopRig(t, process)
-	e := rig.a.live[rig.target]
+func fillLiveStopIndex(e *execution) {
 	for i := range seam.JobMaxActionsPerJob {
 		stop, _ := e.reserveStop(seam.OpaqueID(fmt.Sprintf("indexed-%d", i)))
 		close(stop.recorded)
 	}
+}
+
+func TestOverflowStopWithUnknownHistory(t *testing.T) {
+	process := &recordingProcess{}
+	rig := newLiveStopRig(t, process)
+	e := rig.a.live[rig.target]
+	fillLiveStopIndex(e)
+	root := filepath.Dir(filepath.Dir(filepath.Dir(rig.file)))
+	createDamagedActionHistory(t, root, rig.target)
+	ctx := context.Background()
+	for range 2 {
+		_, err := rig.a.Cancel(ctx, stopper(rig.target, "unknown-stop"))
+		if err == nil || errorCode(err) != seam.CodeJobConflict {
+			t.Errorf("expected ambiguous Stop refusal, got %v", err)
+		}
+	}
+	rig.a.controls.Wait()
+	job, err := rig.a.Store.Get(ctx, rig.target)
+	if err != nil || job.CancelRequested || e.cancelIntent.Load() || process.calls.Load() != 0 {
+		t.Fatalf("stored=%t live=%t calls=%d err=%v", job.CancelRequested, e.cancelIntent.Load(), process.calls.Load(), err)
+	}
+}
+
+func TestOverflowStopRequiresFreshJournalAdmission(t *testing.T) {
+	process := &recordingProcess{}
+	rig := newLiveStopRig(t, process)
+	e := rig.a.live[rig.target]
+	fillLiveStopIndex(e)
 	command := stopper(rig.target, "overflow")
 	func() {
 		defer filestore.SetFileBoundForTest(int(rig.fileSize(t)))()
