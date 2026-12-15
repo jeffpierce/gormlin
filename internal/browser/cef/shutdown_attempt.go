@@ -91,7 +91,11 @@ func (a *ShutdownAttempt) Advance(ctx context.Context) (ShutdownObservation, err
 	if a.pending != nil {
 		o, _ := a.pending.Observe()
 		if o.Settled {
-			a.pending = nil
+			// PermitShell can finish native shutdown in this very step.
+			// Rejoin its result once the UI thread has retired.
+			if final, _ := a.Observe(); !final.NativeReturned {
+				a.pending = nil
+			}
 		}
 	}
 	if a.pending == nil {
