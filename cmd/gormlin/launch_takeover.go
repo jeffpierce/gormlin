@@ -25,9 +25,10 @@ const (
 // waits; an ordinary second launch forwards its activation and exits, but when
 // the owner answers shutting_down it waits for the owner to release instead.
 type takeoverMode struct {
-	prefix  string // log message prefix: app.restart or app.launch
-	restart bool
-	payload string // ordinary launch: what to forward
+	prefix     string // log message prefix: app.restart or app.launch
+	restart    bool
+	payload    string // ordinary launch: what to forward
+	unattended bool   // the diagnostic timer starts only after startup
 }
 
 // takeoverDeps are the effects the decision logic uses; tests inject them.

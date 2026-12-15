@@ -15,6 +15,12 @@ import (
 // only if the person presses Yes, and only if the pid is still a Gormlin
 // process. Nothing here kills silently.
 func (d *takeoverDeps) giveUp(ctx context.Context, mode takeoverMode, started time.Time, ownerPID uint32, cause string) (*singleinstance.Holder, bool, error) {
+	if mode.unattended {
+		d.log.Warn(mode.prefix+".gave_up", "module", "singleinstance", "receipt", true, "cause", cause,
+			"elapsed_ms", d.now().Sub(started).Milliseconds(), "owner_pid", ownerPID,
+			"effect", "timed_launch_exited_without_prompt_or_ending_owner")
+		return nil, false, fmt.Errorf("timed launch could not acquire the profile within %s: %s", takeoverWaitBudget, cause)
+	}
 	source := "forward_greeting"
 	if ownerPID == 0 {
 		if pid, err := d.probe(2 * time.Second); pid != 0 {

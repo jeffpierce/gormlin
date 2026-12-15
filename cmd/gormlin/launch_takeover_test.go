@@ -105,6 +105,24 @@ func TestRestartWaitsWhenOwnerAnswersShuttingDownThenAcquires(t *testing.T) {
 	}
 }
 
+func TestTimedLaunchDeadlineLeavesOwnerAlone(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		r := newTakeoverRig(t)
+		if !restart {
+			r.deps.forward = func(string, time.Duration) (uint32, error) { return 4242, singleinstance.ErrOwnerShuttingDown }
+		}
+		confirmations := 0
+		r.deps.confirm = func(nativealert.Alert) (bool, error) { confirmations++; return false, nil }
+		mode := cliFlags{restartRunning: restart, exitAfterSeconds: 5}.takeoverMode()
+		holder, forwarded, err := claimTakeover(context.Background(), mode, r.deps)
+		if holder != nil || forwarded || err == nil || errors.Is(err, errTakeoverHandled) ||
+			confirmations != 0 || len(r.alerts) != 0 || len(r.ended) != 0 || !r.owner.Primary() ||
+			!strings.Contains(r.logs.String(), "timed_launch_exited_without_prompt_or_ending_owner") {
+			t.Errorf("restart=%t err=%v confirms=%d alerts=%d ended=%v logs=%s", restart, err, confirmations, len(r.alerts), r.ended, r.logs)
+		}
+	}
+}
+
 func TestRestartDeadlineAsksAndEndsOwnerOnlyWhenPersonSaysYes(t *testing.T) {
 	r := newTakeoverRig(t)
 	var prompt nativealert.Alert
