@@ -57,7 +57,13 @@ static inline int gormlin_timed_launch(int argc, wchar_t** argv) {
     const wchar_t* arg = argv[i];
     if (wcscmp(arg, L"--") == 0) break;
     const wchar_t* name = arg[0] != L'-' ? NULL : arg[1] == L'-' ? arg + 2 : arg + 1;
-    if (!name || wcsncmp(name, flag, n) != 0 || (name[n] != 0 && name[n] != L'=')) continue;
+    if (!name) continue;
+    /* alertEarlyFailureArgs consumes this value even if it looks like a flag. */
+    if (wcscmp(name, L"data-root") == 0) {
+      if (i + 1 < argc) ++i;
+      continue;
+    }
+    if (wcsncmp(name, flag, n) != 0 || (name[n] != 0 && name[n] != L'=')) continue;
     const wchar_t* value = name + n + 1;
     if (name[n] == 0) {
       if (i + 1 >= argc) continue;

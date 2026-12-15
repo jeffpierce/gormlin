@@ -29,9 +29,9 @@ static void shim_windows_host_refusal(const char* launch, const char* stage, con
   if (err && err != INVALID_HANDLE_VALUE &&
       WriteFile(err, receipt, (DWORD)n, &wrote, NULL) && wrote == (DWORD)n) return;
   OutputDebugStringA(receipt);
-  /* --exit-after-seconds: nobody dismisses a modal and the Go timer never
-   * started. The receipt file and debug string above are the diagnosis. */
-  if (strcmp(launch, "timed") == 0) return;
+  /* Before Go starts, an unreadable command line can also be a timed run.
+   * Only a known interactive launch can wait for someone to dismiss a modal. */
+  if (strcmp(launch, "interactive") != 0) return;
   char message[768];
   snprintf(message, sizeof(message),
            "Gormlin couldn't start safely. Repair or reinstall the current package.\r\n\r\n"
