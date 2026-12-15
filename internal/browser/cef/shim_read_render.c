@@ -20,24 +20,6 @@ int render_browser_id(cef_browser_t* browser) {
              : -1;
 }
 
-static int render_frame_id(cef_frame_t* frame, unsigned short* out) {
-  cef_string_userfree_t value;
-  size_t n;
-  if (frame == NULL || frame->get_identifier == NULL) return 0;
-  value = frame->get_identifier(frame);
-  if (value == NULL) return 0;
-  if (value->length > READ_FRAME_CAP) {
-    if (p_cef_string_userfree_utf16_free != NULL)
-      p_cef_string_userfree_utf16_free((void*)value);
-    return -1;
-  }
-  n = value->length;
-  if (n != 0) memcpy(out, value->str, n * sizeof(unsigned short));
-  if (p_cef_string_userfree_utf16_free != NULL)
-    p_cef_string_userfree_utf16_free((void*)value);
-  return (int)n;
-}
-
 static int render_same_frame(const read_context_slot_t* slot,
                              const unsigned short* frame, int length) {
   return slot != NULL && slot->frame_len == length &&
