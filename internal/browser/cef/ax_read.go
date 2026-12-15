@@ -41,10 +41,18 @@ type axPending struct {
 	failedCode string
 }
 
+const maxAXReads = 64
+
+type axHold struct {
+	readers   int
+	restoreID int32 // nonzero while one restore is queued for this handle
+}
+
 type axReadState struct {
-	mu      sync.Mutex
-	pending map[int32]*axPending
-	enabled map[Handle]int // in-flight reads holding platform accessibility on
+	mu       sync.Mutex
+	pending  map[int32]*axPending
+	enabled  map[Handle]axHold
+	restores chan Handle
 }
 
 var axSequence atomic.Int32
@@ -75,7 +83,7 @@ func (h *Host) ReadAXTree(ctx context.Context, handle Handle) ([]byte, int32, AX
 	defer cancel()
 	state := &h.axReads
 	state.mu.Lock()
-	if len(state.pending) >= 64 {
+	if len(state.pending) >= maxAXReads {
 		state.mu.Unlock()
 		return nil, id, AXReadMetadata{}, &ReadError{Code: "busy", Cause: "native accessibility read limit reached"}
 	}

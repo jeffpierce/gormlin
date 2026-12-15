@@ -7,10 +7,7 @@ package cef
 */
 import "C"
 
-import (
-	"context"
-	"time"
-)
+import "context"
 
 // holdPlatformAccessibility enables CEF platform accessibility for one native
 // read. Reads of the same browser share the enabled state: the count is taken
@@ -20,10 +17,16 @@ func (h *Host) holdPlatformAccessibility(ctx context.Context, requestID int32, h
 	state := &h.axReads
 	state.mu.Lock()
 	if state.enabled == nil {
-		state.enabled = make(map[Handle]int)
+		state.enabled = make(map[Handle]axHold)
 	}
-	state.enabled[handle]++
-	holders := state.enabled[handle]
+	hold, exists := state.enabled[handle]
+	if !exists && len(state.enabled) >= maxAXReads {
+		state.mu.Unlock()
+		return &ReadError{Code: "busy", Cause: "native accessibility restore limit reached"}
+	}
+	hold.readers++
+	state.enabled[handle] = hold
+	holders := hold.readers
 	state.mu.Unlock()
 	if holders > 1 {
 		h.log.Info("cef.ax.accessibility_state_shared", "module", moduleBrowser, "receipt", true,
@@ -35,7 +38,7 @@ func (h *Host) holdPlatformAccessibility(ctx context.Context, requestID int32, h
 		// left accessibility on for us. Only a native target refusal tells
 		// us there is no readable browser left to restore.
 		if _, refused := err.(*ReadError); refused {
-			h.dropPlatformAccessibilityHold(handle)
+			h.dropPlatformAccessibilityHold(0, handle)
 		} else {
 			h.releasePlatformAccessibility(requestID, handle)
 		}
@@ -44,68 +47,55 @@ func (h *Host) holdPlatformAccessibility(ctx context.Context, requestID int32, h
 	return nil
 }
 
-func (h *Host) dropPlatformAccessibilityHold(handle Handle) int {
+// Each admitted handle reserves one cleanup slot until the UI consumes it.
+// A zero request ID drops a refused enable without requesting a new restore.
+func (h *Host) dropPlatformAccessibilityHold(requestID int32, handle Handle) int {
 	state := &h.axReads
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	if state.enabled[handle] <= 1 {
-		delete(state.enabled, handle)
-		return 0
+	hold := state.enabled[handle]
+	hold.readers--
+	if hold.readers == 0 && hold.restoreID == 0 {
+		if requestID == 0 {
+			delete(state.enabled, handle)
+			return 0
+		}
+		hold.restoreID = requestID
+		state.restores <- handle
 	}
-	state.enabled[handle]--
-	return state.enabled[handle]
+	state.enabled[handle] = hold
+	return hold.readers
 }
 
-func (h *Host) platformAccessibilityHolders(handle Handle) int {
-	state := &h.axReads
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	return state.enabled[handle]
-}
-
-// releasePlatformAccessibility ends one read's hold and restores CEF's default
-// accessibility state only when no other read of that browser still holds it.
 func (h *Host) releasePlatformAccessibility(requestID int32, handle Handle) {
-	if remaining := h.dropPlatformAccessibilityHold(handle); remaining > 0 {
+	if remaining := h.dropPlatformAccessibilityHold(requestID, handle); remaining > 0 {
 		h.log.Info("cef.ax.accessibility_state_kept", "module", moduleBrowser, "receipt", true,
 			"request_id", requestID, "handle", handle, "state", "enabled", "holders", remaining,
 			"cause", "concurrent_native_read_in_flight")
-		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	var outcome C.int
-	skipped := false
-	ticket := h.Dispatch(ctx, DispatchOrdinary, nil, func() error {
-		// Re-checked on the UI thread: a read that took a hold after the
-		// count reached zero has its enable queued behind this closure.
-		if h.platformAccessibilityHolders(handle) > 0 {
-			skipped = true
-			return nil
-		}
-		outcome = C.shim_ax_set_accessibility_state(C.int(handle), C.int(0))
-		return nil
-	})
-	// Enqueue before returning, but never extend the caller's read deadline
-	// by the cleanup budget. Only the UI thread touches the native browser.
-	go func() {
-		defer cancel()
-		if _, err := ticket.Wait(ctx); err != nil {
-			h.log.Warn("cef.ax.accessibility_state_restore_failed", "module", moduleBrowser, "receipt", true,
-				"request_id", requestID, "handle", handle, "state", "default",
-				"cause", "cef_state_default_dispatch", "error", err.Error())
-			return
-		}
-		h.logAXRestore(requestID, handle, skipped, int(outcome))
-	}()
 }
 
-func (h *Host) logAXRestore(requestID int32, handle Handle, skipped bool, outcome int) {
-	if skipped {
+// Only the UI thread consumes restores. A reader arriving after this check
+// must still pass its enable through the same thread before inspecting.
+func (h *Host) restorePlatformAccessibility(handle Handle) {
+	state := &h.axReads
+	state.mu.Lock()
+	hold := state.enabled[handle]
+	requestID := hold.restoreID
+	if hold.readers == 0 {
+		delete(state.enabled, handle)
+	} else {
+		hold.restoreID = 0
+		state.enabled[handle] = hold
+	}
+	state.mu.Unlock()
+	if hold.readers > 0 {
 		h.log.Info("cef.ax.accessibility_state_kept", "module", moduleBrowser, "receipt", true,
-			"request_id", requestID, "handle", handle, "state", "enabled",
+			"request_id", requestID, "handle", handle, "state", "enabled", "holders", hold.readers,
 			"cause", "native_read_started_before_restore")
 		return
 	}
+	outcome := int(C.shim_ax_set_accessibility_state(C.int(handle), C.int(0)))
 	if outcome != 0 {
 		h.log.Warn("cef.ax.accessibility_state_restore_failed", "module", moduleBrowser, "receipt", true,
 			"request_id", requestID, "handle", handle, "state", "default",
