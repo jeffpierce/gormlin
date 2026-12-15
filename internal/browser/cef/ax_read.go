@@ -28,11 +28,8 @@ type AXReadMetadata struct {
 }
 
 type platformAXTarget struct {
-	windowID string
-	childX   int
-	childY   int
-	width    int
-	height   int
+	windowID         string
+	geometryRevision uint64
 }
 
 type axPending struct {
@@ -131,6 +128,9 @@ func (h *Host) ReadAXTree(ctx context.Context, handle Handle) ([]byte, int32, AX
 		}
 		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_inspect",
 			&ReadError{Code: code, Cause: cause})
+	}
+	if err := target.checkGeometry(readCtx, h, handle); err != nil {
+		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_recheck", err)
 	}
 	if response.Truncated {
 		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_tree_truncated",

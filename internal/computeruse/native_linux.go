@@ -22,8 +22,7 @@ func ExecuteNative(req Request) Response {
 	case "inspect":
 		response = linuxInspect(req)
 	case "inspect_stable":
-		req.Action = "inspect"
-		response = inspectStable(req, linuxInspect)
+		response = linuxBrowserInspect(req)
 	case "screenshot":
 		response = linuxScreenshot(req.WindowID)
 	case "window_rect":

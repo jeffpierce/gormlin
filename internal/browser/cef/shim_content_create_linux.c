@@ -145,7 +145,8 @@ int shim_linux_create_content(int x, int y, int w, int h,
     return shim_creation_fail("cef_content_child_parent_readback_mismatch");
   }
   XUnmapWindow(display, state->browser);
-  XMoveResizeWindow(display, state->browser, x, y, (unsigned int)w, (unsigned int)h);
+  XMoveResizeWindow(display, state->browser, shim_linux_browser_x(state), y,
+                    (unsigned int)w, (unsigned int)h);
   if (!shim_linux_apply_region(state)) {
     cef_browser_host_t* closing = browser->get_host(browser);
     if (closing) { closing->close_browser(closing, 1); closing->base.release(&closing->base); }
