@@ -2,55 +2,61 @@
 
 package cef
 
-import (
-	"encoding/json"
-	"testing"
-)
+import "testing"
 
-func TestDecodePageCanvasScheme(t *testing.T) {
-	const reply = `{"id":3,"result":{"result":{"type":"number","value":2}}}`
-	t.Run("CDP wire reply as forwarded by CEF", func(t *testing.T) {
-		if got := decodePageCanvasScheme(unwrapCanvasCDPResult(t, reply)); got != 2 {
-			t.Fatalf("scheme = %d, want 2 (first paint dark)", got)
-		}
-	})
-
-	for _, tc := range []struct {
-		name    string
-		payload string
-		want    int
+func TestPageCanvasFailureCauseNames(t *testing.T) {
+	tests := []struct {
+		code int
+		want string
 	}{
-		{"CEF method result", `{"result":{"type":"number","value":2}}`, 2},
-		{"first paint light", `{"result":{"type":"number","value":1}}`, 1},
-		{"post-load light", `{"result":{"type":"number","value":3}}`, 3},
-		{"post-load dark", `{"result":{"type":"number","value":4}}`, 4},
-		{"wire reply passed directly", reply, 0},
-		{"malformed", `{"result":`, 0},
-		{"missing value", `{"result":{"type":"number"}}`, 0},
-		{"wrong type", `{"result":{"type":"object","value":2}}`, 0},
-		{"out of range", `{"result":{"type":"number","value":5}}`, 0},
-		{"exception", `{"result":{"type":"number","value":2},"exceptionDetails":{"text":"Uncaught"}}`, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := decodePageCanvasScheme([]byte(tc.payload)); got != tc.want {
-				t.Fatalf("scheme = %d, want %d", got, tc.want)
-			}
-		})
+		{1, "renderer_context_unavailable"},
+		{2, "renderer_handler_allocation_failed"},
+		{3, "renderer_report_function_create_failed"},
+		{4, "renderer_script_too_long"},
+		{5, "renderer_script_evaluation_failed"},
+		{6, "renderer_runner_function_create_failed"},
+		{7, "renderer_report_function_missing"},
+		{8, "renderer_invalid_scheme"},
+		{9, "renderer_probe_exception"},
+		{10, "renderer_probe_execution_failed"},
+		{11, "renderer_probe_request_limit"},
+		{12, "renderer_bad_probe_request"},
+		{99, "renderer_unknown_cause"},
+	}
+	for _, test := range tests {
+		if got := pageCanvasRendererCause(test.code); got != test.want {
+			t.Errorf("cause %d = %q, want %q", test.code, got, test.want)
+		}
 	}
 }
 
-// CEF's protocol parser strips the outer result before calling
-// on_dev_tools_method_result. Reproduce that boundary for the wire fixture.
-func unwrapCanvasCDPResult(t *testing.T, reply string) []byte {
-	t.Helper()
-	var envelope struct {
-		Result json.RawMessage `json:"result"`
+func TestPageCanvasExceptionMessageIsBounded(t *testing.T) {
+	input := make([]uint16, 200)
+	for i := range input {
+		input[i] = 'x'
 	}
-	if err := json.Unmarshal([]byte(reply), &envelope); err != nil {
-		t.Fatal(err)
+	if got := pageCanvasMessage(input); len([]rune(got)) != 128 {
+		t.Fatalf("message has %d runes, want 128", len([]rune(got)))
 	}
-	if len(envelope.Result) == 0 {
-		t.Fatal("wire fixture is missing its result payload")
+	if got := pageCanvasMessage([]uint16{'b', 'a', 'd', 0xD800}); got != "bad�" {
+		t.Fatalf("invalid UTF-16 decoded as %q", got)
 	}
-	return envelope.Result
+}
+
+func TestPageCanvasTimeoutIsWarnAndCloseIsDebug(t *testing.T) {
+	tests := []struct {
+		outcome int
+		event   string
+		level   int
+	}{
+		{5, "cef.page_canvas.probe_abandoned", -4},
+		{7, "cef.page_canvas.probe_timeout", 4},
+	}
+	for _, test := range tests {
+		event, level := pageCanvasOutcomeLog(test.outcome)
+		if event != test.event || int(level) != test.level {
+			t.Errorf("outcome %d = (%q, %d), want (%q, %d)",
+				test.outcome, event, level, test.event, test.level)
+		}
+	}
 }

@@ -3,6 +3,7 @@
 #include "shim_internal.h"
 #include "shim_read_render_private.h"
 #include "shim_shell_menu.h"
+#include "shim_page_canvas_bridge.h"
 
 #include <wchar.h>
 
@@ -69,6 +70,7 @@ done:
 
 void shim_shell_render_created(cef_browser_t* browser, cef_frame_t* frame,
                                cef_v8context_t* context) {
+  shim_page_canvas_render_context_created(browser, frame, context);
   cef_v8handler_t* handler;
   cef_v8value_t *global = NULL, *native_post = NULL, *value = NULL;
   cef_v8exception_t* error = NULL;

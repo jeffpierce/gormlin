@@ -6,6 +6,7 @@
  * enforces the type table and caps; nothing here parses a body. */
 
 #include "shim_internal.h"
+#include "shim_page_canvas_bridge.h"
 #include "shim_read_render_private.h"
 #include "shim_webmcp_render_private.h"
 
@@ -209,6 +210,7 @@ cef_v8handler_t* shim_webmcp_post_handler(void) {
 }
 
 void shim_webmcp_render_released(cef_browser_t* browser, cef_v8context_t* context) {
+  shim_page_canvas_render_context_released(context);
   int i, bid = render_browser_id(browser);
   for (i = 0; i < WEBMCP_CONTEXT_SLOTS; i++) {
     wm_context_t* entry = &g_wm_contexts[i];
