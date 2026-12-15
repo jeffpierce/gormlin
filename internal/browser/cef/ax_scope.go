@@ -3,10 +3,28 @@
 package cef
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/computeruse"
 )
+
+// A hidden X11 tab can return to the same bounds while the worker reads
+// its sibling. The native geometry revision changes on both transitions.
+func (target platformAXTarget) checkGeometry(ctx context.Context, h *Host, handle Handle) error {
+	if target.geometryRevision == 0 {
+		return nil
+	}
+	after, err := nativeAXTarget(ctx, h, handle)
+	if err != nil {
+		return err
+	}
+	if after != target {
+		return &ReadError{Code: "stale_context", Cause: fmt.Sprintf(
+			"browser geometry changed during accessibility read (%d to %d)", target.geometryRevision, after.geometryRevision)}
+	}
+	return nil
+}
 
 // selectDocumentSubtree keeps the page's document subtree from a platform
 // window tree: the "document" node (UIA Document, macOS AXWebArea) with the

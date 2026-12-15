@@ -27,6 +27,13 @@ typedef struct shim_linux_native_t {
   unsigned long long geometry_revision;
 } shim_linux_native_t;
 
+/* XUnmapWindow hides the XID, but Chromium still reports its frame as
+ * showing to AT-SPI. Keep unmapped frames out of the live page's bounds.
+ * Only the physical X changes. Presentation keeps the requested rectangle. */
+static inline int shim_linux_browser_x(const shim_linux_native_t* state) {
+  return state->visible ? state->x : shim_linux_coord(-state->width);
+}
+
 shim_linux_native_t* shim_linux_native(int handle);
 int shim_linux_create_content(int x, int y, int w, int h,
                               const unsigned short* url, int len, int kind);
