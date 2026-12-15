@@ -123,10 +123,13 @@ func setupSyntheticWait(t *testing.T, manager *Manager, id string) seam.LocalMod
 	if op == nil {
 		t.Fatal("operation not found")
 	}
+	// The transport is synthetic, but op.done also waits for real job-file
+	// writes. Windows CI took 4.96s to record a correct remote refusal.
+	const settleLimit = 10 * time.Second
 	select {
 	case <-op.done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("operation did not settle")
+	case <-time.After(settleLimit):
+		t.Fatalf("setup %q did not settle within %s", id, settleLimit)
 	}
 	manager.mu.Lock()
 	result := op.view
@@ -157,7 +160,7 @@ func TestSetupRemoteRowDoesNotPull(t *testing.T) {
 	}
 	result := setupSyntheticWait(t, manager, "remote")
 	if result.Status != "failed" || result.Cause != "embedding_remote" || transport.pulls.Load() != 0 || installer.installs.Load() != 0 {
-		t.Fatalf("result=%+v", result)
+		t.Fatalf("result=%+v pulls=%d installs=%d", result, transport.pulls.Load(), installer.installs.Load())
 	}
 }
 
