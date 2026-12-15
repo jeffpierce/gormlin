@@ -94,4 +94,41 @@ test('cold Ollama picker offers the qualified saved list while live discovery is
   }
 });
 
+test('an unrelated slow route cannot hide Ollama rows after discovery fails or succeeds', async () => {
+  const local = { ...route, route_type_id: 'RT-OLLAMA-LOCAL-PROXY' };
+  const other = { ...route, route_instance_id: 'route-b' };
+  const source = { ...topology, view: { ...view, routes: [local, other],
+    credentials: [{ account_id: 'account-a', credential_reference_id: 'credential-a', source_id: 'source-a' }],
+    resources: [{ route_instance_id: 'route-a', generation: 2, active: true, credential_generation: 3 }] } };
+  const coordinate = { account_id: 'account-a', route_instance_id: 'route-a', route_type_id: local.route_type_id,
+    route_generation: 2, credential_reference_id: 'credential-a' };
+  const root = createRoot(document.getElementById('root'));
+  try {
+    for (const success of [false, true]) {
+      let releaseSaved, releaseOther;
+      const saved = new Promise(resolve => { releaseSaved = resolve; });
+      const sibling = new Promise(resolve => { releaseOther = resolve; });
+      const host = { ...client, readSourceModels: () => saved, listSourceModels: async request => {
+        if (request.route_instance_id === other.route_instance_id) return sibling;
+        if (!success) throw new Error('Ollama offline');
+        return { ...coordinate, config_revision: 8, credential_generation: 3,
+          source_id: 'source-a', observation_id: 'live', observed_at: '2026-10-16T20:00:00Z',
+          inventory_observed: true, models: [{ id: 'live:latest' }] };
+      } };
+      await act(async () => root.render(React.createElement(PickerHarness, { key: String(success), host, source })));
+      await act(async () => releaseSaved({ inventory_observed: true, snapshot: {
+        requested_route: coordinate, stale: true, current: false, last_success: {
+          route: coordinate, configuration_revision: 8, credential_generation: 3,
+          outcome: 'success', observation_id: 'saved', finished_at: '2026-10-16T19:00:00Z',
+          model_count: 1, models: [{ id: 'saved:latest' }] } } }));
+      const rows = document.getElementById('root').textContent;
+      assert.match(rows, success ? /live:latest/ : /saved:latest/);
+      assert.doesNotMatch(rows, success ? /saved:latest/ : /live:latest/);
+      await act(async () => releaseOther({ ...await client.listSourceModels(), route_instance_id: other.route_instance_id }));
+    }
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 test.after(async () => { await vite.close(); dom.window.close(); });

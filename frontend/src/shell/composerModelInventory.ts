@@ -96,10 +96,10 @@ export async function observeComposerModels(client: HostClient, refresh: () => P
         };
         // A cold picker can show saved models while discovery is in flight.
         // A slow retained read must never delay or replace a successful listing.
-        let settled = false;
+        let listed = false;
         const pending = ollama && preview && !old?.reply?.inventory_observed ? readRetained() : undefined;
         if (pending && preview) void pending.then(value => {
-            if (!settled && value.reply && config.revision === view.config_revision)
+            if (!listed && value.reply && config.revision === view.config_revision)
                 preview(view, config, route, value);
         });
         const failed = async (fallback: Inventory): Promise<readonly [string, Inventory]> => {
@@ -124,13 +124,15 @@ export async function observeComposerModels(client: HostClient, refresh: () => P
             if (!reply.inventory_observed)
                 return failed({ ...old, reply: old?.reply?.inventory_observed ? old.reply : reply, retry: true,
                     reuseNote: modelInventoryReuseText(reply), unavailableReason: causeText(reply.cause_type, reply.cause_detail) });
-            return [route.route_instance_id, newerInventory(old, { reply, lastListedAt: Date.now(),
-                reuseNote: modelInventoryReuseText(reply) })];
+            const value = newerInventory(old, { reply, lastListedAt: Date.now(),
+                reuseNote: modelInventoryReuseText(reply) });
+            listed = true;
+            if (pending && config.revision === view.config_revision)
+                preview?.(view, config, route, value);
+            return [route.route_instance_id, value];
         }
         catch (error) {
             return failed({ ...old, retry: true, unavailableReason: failureText(error) });
-        } finally {
-            settled = true;
         }
     }));
     const inventories = new Map<string, Inventory>(rows);
