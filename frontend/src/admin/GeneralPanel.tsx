@@ -25,7 +25,6 @@ interface GeneralSection { readonly title: string; readonly description: string;
 type Toggles = Record<ToggleKey, boolean | null>;
 type LoggingObservation = HostDiagnosticsReply['recent']['logging'];
 const NO_TOGGLES: Toggles = { showThinking: null, sidebarCollapsed: null, privateTabAgentAccess: null, blockPrivatePopups: null };
-const TOGGLE_SECTION: Record<ToggleKey, string> = { showThinking: 'Thinking', sidebarCollapsed: 'Browser', privateTabAgentAccess: 'Browser', blockPrivatePopups: 'Browser' };
 const OTHER_THINKING = '__other__';
 const OPTION_LABELS: Readonly<Record<string, string>> = { provider_default: 'Model default' };
 const optionLabel = (option: string): string => OPTION_LABELS[option] ?? option;
@@ -98,29 +97,28 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
   const [savedCompaction, setSavedCompaction] = useState<CompactionDraft | null>(null);
   const compactionChanged = compaction !== null && savedCompaction !== null && compactionDirty(compaction, savedCompaction);
   const replayChanged = replayDraft.totalMiB !== replaySaved.totalMiB || replayDraft.records !== replaySaved.records || replayDraft.perRunMiB !== replaySaved.perRunMiB;
-  const dirty = toggleDirty('showThinking') || toggleDirty('sidebarCollapsed') || toggleDirty('privateTabAgentAccess') || toggleDirty('blockPrivatePopups') || draft.homepage !== saved.homepage || draft.searchPrefix !== saved.searchPrefix || draft.sidebarWidth !== saved.sidebarWidth || draft.downloadFolder !== saved.downloadFolder || draft.loggingLevel !== saved.loggingLevel || draft.loggingFormat !== saved.loggingFormat || draft.loggingFilePath !== saved.loggingFilePath || draft.loggingRetentionMiB !== saved.loggingRetentionMiB || draft.loggingRetentionDays !== saved.loggingRetentionDays || draft.sessionMode !== saved.sessionMode || draft.sessionBudget !== saved.sessionBudget || draft.maxTokens !== saved.maxTokens || draft.thinkingLevel !== saved.thinkingLevel || draft.temperature !== saved.temperature || draft.memoryDirectory !== saved.memoryDirectory || draft.memoryDatabase !== saved.memoryDatabase || draft.embeddingURL !== saved.embeddingURL || draft.embeddingModel !== saved.embeddingModel || draft.embeddingKeepAlive !== saved.embeddingKeepAlive || draft.embeddingTimeout !== saved.embeddingTimeout || draft.embeddingAccount !== saved.embeddingAccount || draft.embeddingContext !== saved.embeddingContext || draft.routingKeepAlive !== saved.routingKeepAlive || compactionChanged;
-  const dirtyFields = useMemo(() => [
-    ...(draft.homepage !== saved.homepage ? ['Homepage'] : []),
-    ...(draft.searchPrefix !== saved.searchPrefix ? ['Search engine'] : []),
-    ...(draft.sidebarWidth !== saved.sidebarWidth ? ['Sidebar width'] : []),
-    ...(draft.downloadFolder !== saved.downloadFolder ? ['Download folder'] : []),
-    ...(draft.loggingLevel !== saved.loggingLevel ? ['Level'] : []),
-    ...(draft.loggingFormat !== saved.loggingFormat ? ['Format'] : []),
-    ...(draft.loggingFilePath !== saved.loggingFilePath ? ['File path'] : []),
-    ...(draft.loggingRetentionMiB !== saved.loggingRetentionMiB ? ['Retention budget (MiB)'] : []), ...(draft.loggingRetentionDays !== saved.loggingRetentionDays ? ['Keep logs for (days)'] : []),
-    ...(draft.sessionMode !== saved.sessionMode ? ['Default mode'] : []),
-    ...(draft.sessionBudget !== saved.sessionBudget ? ['Session token budget'] : []),
-    ...(draft.maxTokens !== saved.maxTokens ? ['Max tokens'] : []),
-    ...(draft.thinkingLevel !== saved.thinkingLevel ? ['Default thinking level'] : []),
-    ...(draft.temperature !== saved.temperature ? ['Temperature'] : []),
-    ...(draft.memoryDirectory !== saved.memoryDirectory ? ['Database directory'] : []), ...(draft.memoryDatabase !== saved.memoryDatabase ? ['Default database'] : []), ...(draft.embeddingURL !== saved.embeddingURL ? ['Embedding ollama URL'] : []), ...(draft.embeddingModel !== saved.embeddingModel ? ['Embedding model'] : []), ...(draft.embeddingKeepAlive !== saved.embeddingKeepAlive ? ['Embedding keep-alive'] : []), ...(draft.embeddingTimeout !== saved.embeddingTimeout ? ['Embedding timeout (s)'] : []), ...(draft.embeddingAccount !== saved.embeddingAccount ? ['Embedder account'] : []), ...(draft.embeddingContext !== saved.embeddingContext ? ['Embedding context (tokens)'] : []), ...(draft.routingKeepAlive !== saved.routingKeepAlive ? ['Auto router keep-alive'] : []),
-    ...(toggles.showThinking !== savedToggles.showThinking ? ['Show thinking by default'] : []), ...(toggles.sidebarCollapsed !== savedToggles.sidebarCollapsed ? ['Sidebar collapsed by default'] : []),
-    ...(toggles.privateTabAgentAccess !== savedToggles.privateTabAgentAccess ? ['Agents can read private tabs'] : []),
-    ...(toggles.blockPrivatePopups !== savedToggles.blockPrivatePopups ? ['Block popups in private tabs'] : []),
-  ], [toggles, savedToggles, draft.homepage, saved.homepage, draft.searchPrefix, saved.searchPrefix, draft.sidebarWidth, saved.sidebarWidth, draft.downloadFolder, saved.downloadFolder, draft.loggingLevel, saved.loggingLevel, draft.loggingFormat, saved.loggingFormat, draft.loggingFilePath, saved.loggingFilePath, draft.loggingRetentionMiB, saved.loggingRetentionMiB, draft.loggingRetentionDays, saved.loggingRetentionDays, draft.sessionMode, saved.sessionMode, draft.sessionBudget, saved.sessionBudget, draft.maxTokens, saved.maxTokens, draft.thinkingLevel, saved.thinkingLevel, draft.temperature, saved.temperature, draft.memoryDirectory, saved.memoryDirectory, draft.memoryDatabase, saved.memoryDatabase, draft.embeddingURL, saved.embeddingURL, draft.embeddingModel, saved.embeddingModel, draft.embeddingKeepAlive, saved.embeddingKeepAlive, draft.embeddingTimeout, saved.embeddingTimeout, draft.embeddingAccount, saved.embeddingAccount, draft.embeddingContext, saved.embeddingContext, draft.routingKeepAlive, saved.routingKeepAlive]);
-  const sectionDirty = useMemo(() => new Set([...(Object.keys(TOGGLE_SECTION) as ToggleKey[]).filter((key) => toggles[key] !== savedToggles[key]).map((key) => TOGGLE_SECTION[key]), ...(draft.homepage !== saved.homepage || draft.searchPrefix !== saved.searchPrefix || draft.sidebarWidth !== saved.sidebarWidth || draft.downloadFolder !== saved.downloadFolder ? ['Browser'] : []), ...(draft.loggingLevel !== saved.loggingLevel || draft.loggingFormat !== saved.loggingFormat || draft.loggingFilePath !== saved.loggingFilePath || draft.loggingRetentionMiB !== saved.loggingRetentionMiB || draft.loggingRetentionDays !== saved.loggingRetentionDays ? ['Logging'] : []), ...(draft.sessionMode !== saved.sessionMode || draft.sessionBudget !== saved.sessionBudget ? ['Session'] : []), ...(draft.maxTokens !== saved.maxTokens || draft.temperature !== saved.temperature ? ['Model defaults'] : []), ...(draft.thinkingLevel !== saved.thinkingLevel ? ['Thinking'] : []), ...(draft.memoryDirectory !== saved.memoryDirectory || draft.memoryDatabase !== saved.memoryDatabase || draft.embeddingURL !== saved.embeddingURL || draft.embeddingModel !== saved.embeddingModel || draft.embeddingKeepAlive !== saved.embeddingKeepAlive || draft.embeddingTimeout !== saved.embeddingTimeout || draft.embeddingAccount !== saved.embeddingAccount || draft.embeddingContext !== saved.embeddingContext || draft.routingKeepAlive !== saved.routingKeepAlive ? ['Memory palace'] : [])]), [toggles, savedToggles, draft.homepage, saved.homepage, draft.searchPrefix, saved.searchPrefix, draft.sidebarWidth, saved.sidebarWidth, draft.downloadFolder, saved.downloadFolder, draft.loggingLevel, saved.loggingLevel, draft.loggingFormat, saved.loggingFormat, draft.loggingFilePath, saved.loggingFilePath, draft.loggingRetentionMiB, saved.loggingRetentionMiB, draft.loggingRetentionDays, saved.loggingRetentionDays, draft.sessionMode, saved.sessionMode, draft.sessionBudget, saved.sessionBudget, draft.maxTokens, saved.maxTokens, draft.thinkingLevel, saved.thinkingLevel, draft.temperature, saved.temperature, draft.memoryDirectory, saved.memoryDirectory, draft.memoryDatabase, saved.memoryDatabase, draft.embeddingURL, saved.embeddingURL, draft.embeddingModel, saved.embeddingModel, draft.embeddingKeepAlive, saved.embeddingKeepAlive, draft.embeddingTimeout, saved.embeddingTimeout, draft.embeddingAccount, saved.embeddingAccount, draft.embeddingContext, saved.embeddingContext, draft.routingKeepAlive, saved.routingKeepAlive]);
+  const { dirtyFields, sectionDirty } = useMemo(() => {
+    const dirtyFields: string[] = [];
+    const sectionDirty = new Set<string>();
+    for (const section of sections) {
+      const before = dirtyFields.length;
+      for (const { draftKey: key, label } of section.fields) {
+        if (key && draft[key] !== saved[key]) dirtyFields.push(label);
+      }
+      for (const { key, label } of section.toggles ?? []) {
+        if (key && toggles[key] !== savedToggles[key]) dirtyFields.push(label);
+      }
+      // The embedder picker also edits two values outside the field list.
+      if (section.title === 'Memory palace') {
+        if (draft.embeddingAccount !== saved.embeddingAccount) dirtyFields.push('Embedder account');
+        if (draft.embeddingContext !== saved.embeddingContext) dirtyFields.push('Embedding context (tokens)');
+      }
+      if (dirtyFields.length > before) sectionDirty.add(section.title);
+    }
+    return { dirtyFields, sectionDirty };
+  }, [draft, saved, toggles, savedToggles]);
   const personChanged = personDraft !== personSaved;
-  const hasUnsaved = dirty || compactionChanged || replayChanged || personChanged;
+  const hasUnsaved = dirtyFields.length > 0 || compactionChanged || replayChanged || personChanged;
   useEffect(() => { onUnsavedChange?.(hasUnsaved); return () => onUnsavedChange?.(false); }, [hasUnsaved, onUnsavedChange]);
 
   const owner = useRef<PushedReadController | null>(null);
@@ -185,7 +183,7 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
     await owner.current.refresh();
   };
   const save = async (retryLogging = false) => {
-    if (!config || (!dirty && !replayChanged && !personChanged && !retryLogging)) return;
+    if (!config || (!hasUnsaved && !retryLogging)) return;
     const replayError = replayChanged ? dagReplayCapacityError(replayDraft) : null;
     if (replayError) { setError(replayError); return; }
     const personProblem = personChanged ? personNameProblem(personDraft) : '';
