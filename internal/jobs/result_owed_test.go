@@ -27,6 +27,16 @@ func owedFixture() body {
 	}, Delivery: &seam.JobResultOutboxRecord{ResultID: resultIdentity(result), Result: result, State: seam.JobResultEnrolled}}
 }
 
+func enrolledWithPublication(b *body) {
+	b.Delivery.State = seam.JobResultEnrolled
+	b.Delivery.Publication = &seam.JobResultPublication{ResultID: b.Delivery.ResultID, ReceiptID: "publication"}
+}
+
+func settledResolution(b *body, state seam.JobResultDeliveryState) {
+	b.Delivery.State = state
+	b.Delivery.Resolution = &seam.JobResultResolution{Choice: seam.JobResultChoiceDismiss, State: seam.JobResultResolutionSettled}
+}
+
 // Manual archive classifies a retained foreground result.
 func TestResultOwedClassifiesTheRetainedResult(t *testing.T) {
 	files, err := filestore.New(t.TempDir(), nil)
@@ -45,7 +55,13 @@ func TestResultOwedClassifiesTheRetainedResult(t *testing.T) {
 		{"a delivery for a waiter never handed over", func(b *body) { b.Waiter.TransferCommandID = "" }, true},
 		{"delivery pending", func(b *body) { b.Delivery.State = seam.JobResultPending }, true},
 		{"delivery held", func(b *body) { b.Delivery.State = seam.JobResultHeld }, true},
-		{"enrolled by this run", func(b *body) { b.DeliveryEpoch = s.deliveryEpoch }, false},
+		{"held with a saved publication", func(b *body) {
+			b.Delivery.State, b.Delivery.Publication = seam.JobResultHeld, &seam.JobResultPublication{ResultID: b.Delivery.ResultID, ReceiptID: "publication"}
+		}, true},
+		{"enrolled without its publication", func(b *body) { b.Delivery.State = seam.JobResultEnrolled }, true},
+		{"enrolled with its saved publication", enrolledWithPublication, false},
+		{"delivered with a settled resolution", func(b *body) { settledResolution(b, seam.JobResultDelivered) }, false},
+		{"dismissed with a settled resolution", func(b *body) { settledResolution(b, seam.JobResultDismissed) }, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -61,43 +77,6 @@ func TestResultOwedClassifiesTheRetainedResult(t *testing.T) {
 				t.Fatalf("owed=%v why=%q err=%v, want owed=%v", owed, why, err, tc.owed)
 			}
 		})
-	}
-}
-
-// An earlier run's enrolled wake counts as delivered only when the parent's transcript shows it.
-func TestAWakeEnrolledByAnEarlierRunIsOwedUntilTheParentShowsIt(t *testing.T) {
-	files, err := filestore.New(t.TempDir(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := newStore(files, jobfiles.New(files, nil), nil)
-	b := owedFixture()
-	b.DeliveryEpoch = "an-earlier-run"
-	raw, _ := json.Marshal(b)
-	job := jobfiles.Job{ID: "job", Kind: Kind, State: jobfiles.StateDone, Body: raw}
-	ask := func() (bool, error) { owed, _, err := s.ResultOwed(context.Background(), job); return owed, err }
-	if owed, err := ask(); err != nil || !owed {
-		t.Fatalf("with no transcript check available it must be owed: %v %v", owed, err)
-	}
-	for _, tc := range []struct {
-		name    string
-		done    bool
-		err     error
-		owed    bool
-		wantErr bool
-	}{
-		{"the parent shows it", true, nil, false, false},
-		{"the parent does not show it", false, nil, true, false},
-		{"the parent cannot be read", false, errors.New("disk said no"), false, true},
-		{"the parent conversation is gone", false, seam.TypedError{Code: seam.CodeConversationMissing, Message: "gone"}, false, true},
-	} {
-		s.observerMu.Lock()
-		s.committed = func(context.Context, seam.OpaqueID, string) (bool, error) { return tc.done, tc.err }
-		s.observerMu.Unlock()
-		owed, err := ask()
-		if owed != tc.owed || (err != nil) != tc.wantErr {
-			t.Errorf("%s: owed=%v err=%v", tc.name, owed, err)
-		}
 	}
 }
 

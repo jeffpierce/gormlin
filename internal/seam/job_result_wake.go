@@ -32,6 +32,8 @@ type JobTerminalResult struct {
 	ObservedAt      time.Time       `json:"observed_at"`
 }
 type JobResultOutboxRecord struct {
+	// The job allocates the queue item with its result. Older rows recover it from the original wake.
+	InboxItemID OpaqueID               `json:"inbox_item_id,omitempty"`
 	ResultID    OpaqueID               `json:"result_id"`
 	Revision    int64                  `json:"revision"`
 	Result      JobTerminalResult      `json:"result"`
@@ -54,17 +56,23 @@ type JobResultDelivery struct {
 	Publication *JobResultPublication  `json:"publication,omitempty"`
 }
 
-// Publication is unique by ResultID in the SAME writer as genuine wake
-// admission. Replaying after an uncertain reply returns that existing wake,
-// even if the parent head later moved; no changing retry command is minted.
-// The publisher re-reads the job-owned source through its reader.
+// PublishJobResult saves the inbox item, records its enrollment in the job,
+// then makes the item runnable. On interrupted enrollment the queue carries
+// the same publication through the next restore.
 type JobResultPublisher interface {
 	// currentConfigRevision is the revision that authorizes this newly-created
 	// wake. The result/source keeps its original accepted revision separately.
 	PublishJobResult(context.Context, OpaqueID, uint64) (JobResultPublication, error)
 }
 
-// Publication atomically queues the exact source in the conversation inbox.
+// JobResultRetentionError means the inbox accepted the result but saving
+// enrollment failed. Keep the same item for retry instead of recording a hold.
+type JobResultRetentionError struct{ Err error }
+
+func (e *JobResultRetentionError) Error() string { return e.Err.Error() }
+func (e *JobResultRetentionError) Unwrap() error { return e.Err }
+
+// Pending and previously published results can also be settled directly.
 // The historical wake_enrolled wire label denotes that retained publication,
 // never a separate model dispatch. Shared batch acceptance/result is delivery.
 type JobResultOutbox interface {

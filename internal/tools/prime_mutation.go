@@ -94,7 +94,10 @@ func PrimeMutationAuthority(ctx context.Context) (provenance, refusal string) {
 	// A child receiving inbox input can therefore carry no Work on this turn.
 	delegated, err := exec.IsDelegatedConversation(ctx)
 	if err != nil {
-		return "attached_turn", "conversation_provenance_unavailable"
+		cause, _ := diag.RedactOperatorSummary(err.Error())
+		slog.WarnContext(ctx, "could not read the helper's operator grant", "module", "tools", "operation_id", exec.OperationID, "cause", cause,
+			"effect", "the tool could not use full operator permissions")
+		return "attached_turn", "conversation_grant_read_failed"
 	}
 	if delegated {
 		return "child_conversation", "delegated_work"

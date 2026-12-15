@@ -14,7 +14,6 @@ export interface GoalAccountingSnapshot {
   readonly completion_receipt_id: string;
   readonly goal_revision: number;
   readonly evidence_fingerprint: string;
-  readonly previous_snapshot_id?: string;
   readonly state: string;
   readonly reason?: string;
   readonly created_at: string;

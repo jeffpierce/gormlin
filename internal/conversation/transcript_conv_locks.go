@@ -174,6 +174,11 @@ func (f *TranscriptFiles) dropOpen(id string) {
 	delete(f.open, id)
 	f.cache.dropLocked(id)
 	delete(f.cache.evicted, id)
+	for operation, chat := range f.resultChats {
+		if chat == id {
+			delete(f.resultChats, operation)
+		}
+	}
 }
 
 // dropOpenIf drops the parsed state only while it is still the one the caller

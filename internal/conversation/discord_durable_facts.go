@@ -12,10 +12,10 @@ import (
 )
 
 // Besides the delivered reply (discord_delivered), two more Discord facts live
-// in the conversation's own transcript, so the routing books are the same
-// after a restart as before one: the Discord thread bound to the conversation,
-// and the inbound event admitted into it (which keeps a redelivered event from
-// being admitted twice).
+// in the conversation's own Discord fact file (discord_fact_file.go), so the
+// routing books are the same after a restart as before one: the Discord thread
+// bound to the conversation, and the inbound event admitted into it (which
+// keeps a redelivered event from being admitted twice).
 const (
 	factDiscordThreadBound   = "discord_thread_bound"
 	factDiscordEventAdmitted = "discord_event_admitted"
@@ -31,6 +31,7 @@ type discordThreadLine struct {
 }
 
 type discordEventLine struct {
+	Queued          bool                     `json:"queued,omitempty"`
 	IntegrationID   seam.OpaqueID            `json:"integration_id"`
 	EventID         string                   `json:"event_id"`
 	BotID           string                   `json:"bot_id"`
@@ -59,6 +60,9 @@ func isDiscordFact(name string) bool { return strings.HasPrefix(name, discordFac
 // the same event (sourceFromLine).
 func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, value json.RawMessage) (discordRebuilt, error) {
 	var out discordRebuilt
+	if discordConversationGone(string(conversation)) {
+		return out, nil
+	}
 	switch fact {
 	case factDiscordDelivered:
 		var dl discordDeliveredLine
@@ -122,6 +126,10 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 		key := [2]string{string(el.IntegrationID), el.EventID}
 		prior, held := st.sources[key]
 		replaces := held && sourceFromLine(prior, el.ItemID, at)
+		if held && prior.rebuilt && prior.item == el.ItemID && el.Queued {
+			prior.queued = true
+			st.sources[key] = prior
+		}
 		if !held || replaces {
 			if el.PendingItem != nil && el.PendingSend != nil {
 				el.PendingItem.Send = el.PendingSend
@@ -130,7 +138,7 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 					el.PendingOrigin.Endpoint = *el.PendingEndpoint
 				}
 			}
-			st.sources[key] = discordSource{bot: el.BotID, operator: el.OperatorID, channel: el.DMChannelID, item: el.ItemID, conversation: conversation, rebuilt: true, lineAt: at, pendingItem: el.PendingItem}
+			st.sources[key] = discordSource{bot: el.BotID, operator: el.OperatorID, channel: el.DMChannelID, item: el.ItemID, conversation: conversation, rebuilt: true, queued: el.Queued, lineAt: at, pendingItem: el.PendingItem}
 			if el.Destination != nil {
 				x := st.sources[key]
 				x.destination, x.outputStart, x.outputPinned = *el.Destination, el.OutputStart, true

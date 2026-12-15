@@ -37,6 +37,7 @@ type Store struct {
 	modelAgentPreferenceReader seam.ConversationAgentPreferenceReader
 	activityReader             seam.AgentActivityReader
 	commandJobActivity         seam.CommandJobActivityReader
+	enrollJobResult            func(context.Context, seam.JobTarget, seam.JobResultPublication) error
 	workerRosterProducer       func(context.Context, context.Context, seam.WorkProducerIdentity) (*WorkProducer, error)
 	workerRosterDAGRun         func(context.Context, seam.WorkProducerIdentity) (seam.WorkerRosterRunStatus, error)
 	rosterChecks               rosterBodyChecks

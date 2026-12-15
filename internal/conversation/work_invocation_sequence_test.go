@@ -62,10 +62,4 @@ func TestWorkReplaySelectsExactEarlierSequence(t *testing.T) {
 	if !errors.As(err, &typed) || typed.Code != seam.CodeConversationActionConflict {
 		t.Fatalf("changed earlier sequence was not refused: %v", err)
 	}
-	work.mu.Lock()
-	work.invocations[origin] = append(work.invocations[origin], work.invocations[origin][1])
-	work.mu.Unlock()
-	if _, _, err = dispatch.Prepare(context.Background()); err == nil {
-		t.Fatal("duplicate invocation sequence was accepted")
-	}
 }

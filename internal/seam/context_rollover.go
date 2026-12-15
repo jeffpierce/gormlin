@@ -61,7 +61,7 @@ type ContextRolloverStore interface {
 	RetainContextRolloverHandoff(context.Context, ContextRolloverCommit) (ContextRollover, error)
 	CommitContextRollover(context.Context, OpaqueID) (ContextRollover, error)
 	ReadContextSuccessor(context.Context, OpaqueID) (ContextRollover, error)
-	ReadContextBootstrap(context.Context, OpaqueID) (string, error)
+	ReadContextBootstrap(context.Context, OpaqueID) string
 	ListPendingContextRollovers(context.Context) ([]ContextRollover, error)
 }
 

@@ -56,17 +56,11 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 	if len(pending) == 0 {
 		return refs, nil
 	}
-	if err := repairTornTranscriptTail(path); err != nil {
-		return nil, err
-	}
-	state := f.openState(conversationID)
 	at, err := f.writeTranscriptBytes(conversationID, path, pending[0].EntryID, body)
 	if err != nil {
-		if state != nil {
-			state.tailUncertain = true
-		}
 		return nil, fmt.Errorf("append copied conversation history: %w", err)
 	}
+	state := f.openState(conversationID)
 	for n, line := range pending {
 		if at >= 0 {
 			line.offset = at
@@ -77,9 +71,6 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 			state.ordered = append(state.ordered, line)
 		}
 		refs[n] = transcriptRef(line)
-	}
-	if state != nil {
-		f.noteAppendedLocked(conversationID, path, state)
 	}
 	return refs, nil
 }

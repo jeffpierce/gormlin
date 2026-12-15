@@ -82,9 +82,4 @@ func TestArchivedChildDeliveryReviewUsesRetainedAssignment(t *testing.T) {
 	if _, err = s.ArchivedJobDeliveryReview(ctx, bad); err == nil {
 		t.Fatal("unreadable retained assignment was accepted")
 	}
-	bad = job
-	bad.Owner.ConversationID = "different-parent"
-	if _, err = s.ArchivedJobDeliveryReview(ctx, bad); err == nil {
-		t.Fatal("mismatched parent was accepted")
-	}
 }

@@ -48,7 +48,7 @@ func TestRolloverAndFailedTurnComeBackFromTranscriptFiles(t *testing.T) {
 	if err = s.rebuildCommittedRollovers(ctx, files); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.ReadContextBootstrap(ctx, seam.OpaqueID(successor)); got != "handoff text" {
+	if got := s.ReadContextBootstrap(ctx, seam.OpaqueID(successor)); got != "handoff text" {
 		t.Fatalf("bootstrap after restart = %q", got)
 	}
 	if got, _ := s.ReadContextSuccessor(ctx, seam.OpaqueID(predecessor)); got.Successor == nil || got.Successor.ConversationID != seam.OpaqueID(successor) {

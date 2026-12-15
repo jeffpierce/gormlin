@@ -110,7 +110,7 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 		}
 	}
 	for _, item := range items {
-		if item.Origin == "job" {
+		if jobWakeUsesFacts(item, f.inbox[item.ItemID].replay) {
 			a.steps = append(a.steps, inboxClaimStep{name: jobResultWakeFact,
 				claim: jobWakeFact{Phase: "claimed", ItemID: item.ItemID, OperationID: operation, Boundary: boundary, Sequence: sequence, ClaimID: a.id},
 				abort: jobWakeFact{Phase: "claim_aborted", ItemID: item.ItemID, OperationID: operation, Boundary: boundary, Sequence: sequence, ClaimID: a.id}})

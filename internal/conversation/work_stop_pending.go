@@ -10,17 +10,13 @@ import (
 
 // requestPendingWorkStop records the exact request without waiting on the
 // admission writer. The writer delivers it after releasing its global lock.
-func requestPendingWorkStop(ctx context.Context, origin seam.OpaqueID, identity seam.WorkProducerIdentity, cause seam.WorkStopCause) (bool, error) {
+func requestPendingWorkStop(ctx context.Context, origin seam.OpaqueID, cause seam.WorkStopCause) (bool, error) {
 	b := workAdmissionBoundaryFor(origin)
 	b.mu.Lock()
 	pending := b.pending
 	if pending == nil {
 		b.mu.Unlock()
 		return false, nil
-	}
-	if pending.producer != identity {
-		b.mu.Unlock()
-		return true, admissionProtocol("work_origin_producer_mismatch", "The work origin belongs to a different producer.")
 	}
 	if pending.stopCause == "" {
 		pending.stopCause = cause

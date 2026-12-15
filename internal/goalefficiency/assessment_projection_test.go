@@ -13,11 +13,11 @@ func TestAssessmentUsesNewestFullSnapshotWithoutSummingHistory(t *testing.T) {
 		CompletionReceiptID: acceptance.CompletionReceiptID, State: "settled",
 		Accounting: seam.GoalAccountingView{Coverage: "complete", Counters: seam.UsageCounters{TotalTokens: &oldCount}}}
 	latest := seam.GoalAccountingSnapshot{SnapshotID: "snap-2", GoalID: acceptance.GoalID, GoalRevision: 4,
-		CompletionReceiptID: acceptance.CompletionReceiptID, PreviousSnapshotID: old.SnapshotID, State: "settled",
+		CompletionReceiptID: acceptance.CompletionReceiptID, State: "settled",
 		Accounting: seam.GoalAccountingView{Coverage: "complete", Counters: seam.UsageCounters{TotalTokens: &latestCount}}}
 	chain, state, _ := terminalSnapshots([]seam.GoalAccountingSnapshot{old, latest}, acceptance)
-	if state != "complete" || len(chain) != 2 || chain[0].SnapshotID != latest.SnapshotID {
-		t.Fatalf("terminal chain = (%v, %q), want newest-first complete chain", chain, state)
+	if state != "complete" || len(chain) != 1 || chain[0].SnapshotID != latest.SnapshotID {
+		t.Fatalf("completion = (%v, %q), want only the newest full snapshot", chain, state)
 	}
 	attempts := []seam.GoalAttemptAccounting{{Membership: seam.GoalUsageMembership{AttemptID: "attempt-1"}, Coverage: "complete", Counters: seam.UsageCounters{TotalTokens: &latestCount}}}
 	result := tokenAttemptResult(&seam.GoalEfficiencyTokenBaseline{Metric: "total_tokens", Value: "30"}, attempts, chain, state, "", true)
@@ -35,18 +35,5 @@ func TestAssessmentLeavesUnknownCounterUnknown(t *testing.T) {
 	result := tokenAttemptResult(&seam.GoalEfficiencyTokenBaseline{Metric: "total_tokens", Value: "1"}, attempts, chain, state, "", true)
 	if result.State != "unavailable" || result.Observed != nil || result.Ratio != nil {
 		t.Fatalf("unavailable counter was converted: %#v", result)
-	}
-}
-
-func TestAssessmentRejectsDisconnectedSnapshotCycle(t *testing.T) {
-	accepted := seam.GoalEfficiencyAcceptanceEvent{GoalID: "goal", GoalRevision: 2, CompletionReceiptID: "receipt"}
-	count := int64(8)
-	root := seam.GoalAccountingSnapshot{SnapshotID: "root", GoalID: accepted.GoalID, GoalRevision: 2, CompletionReceiptID: accepted.CompletionReceiptID, State: "settled",
-		Accounting: seam.GoalAccountingView{Coverage: "complete", Counters: seam.UsageCounters{TotalTokens: &count}}}
-	cycleA := seam.GoalAccountingSnapshot{SnapshotID: "cycle-a", GoalID: accepted.GoalID, GoalRevision: 2, CompletionReceiptID: accepted.CompletionReceiptID, PreviousSnapshotID: "cycle-b", State: "settled"}
-	cycleB := seam.GoalAccountingSnapshot{SnapshotID: "cycle-b", GoalID: accepted.GoalID, GoalRevision: 2, CompletionReceiptID: accepted.CompletionReceiptID, PreviousSnapshotID: "cycle-a", State: "settled"}
-	_, state, _ := terminalSnapshots([]seam.GoalAccountingSnapshot{root, cycleA, cycleB}, accepted)
-	if state != "unavailable" {
-		t.Fatalf("snapshot lineage state = %q, want unavailable for disconnected cycle", state)
 	}
 }

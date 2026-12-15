@@ -32,6 +32,10 @@ type rootAuthority struct {
 	kindHints  sync.Map      // id -> kind, lock-free, so an exact read looks in that kind's folders first (read_offlock.go)
 	placement  placementGens // per-job placement generation: moving while a mover renames its files (placement_generation.go)
 
+	// A Windows replace cannot proceed while our own read handle is open.
+	// Share the job stripes across all wrappers of the same data root.
+	sidecarHandles [placementStripeCount]sync.RWMutex
+
 	mu                  sync.Mutex
 	active              map[string]Job         // active envelopes of the kinds in indexedKinds
 	builds              map[string]*indexBuild // per kind: the cold index build in flight (index_build.go)

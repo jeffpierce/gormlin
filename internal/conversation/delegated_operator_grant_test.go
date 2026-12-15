@@ -43,7 +43,7 @@ func TestDelegatedConversationGrantReopensWithoutAnActiveAssignment(t *testing.T
 	grant := &seam.OperatorGrantSnapshot{PrincipalID: "operator", ConversationID: "original-parent", StandingAgentID: "parent-agent",
 		PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierPlan, ConfigRevision: seam.ConfigRevisionInt(1)}, PermissionCeiling: seam.PermissionTierPlan, WorkspaceRoot: dir}
 	if stage == "write" {
-		if _, err = createRootWithTitleSourceAt(ctx, child, "Known helper", "explicit", conversationChildAuthority{WorkOriginID: "original-assignment", Grant: grant}); err != nil {
+		if _, err = createRootWithTitleSourceAt(ctx, child, "Known helper", "explicit", conversationChildAuthority{Grant: grant}); err != nil {
 			t.Fatal(err)
 		}
 		files := store.transcriptFiles

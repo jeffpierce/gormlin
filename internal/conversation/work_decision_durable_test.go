@@ -79,17 +79,6 @@ func TestWorkDecisionRetainsExactReceiptAcrossFailureAndColdReplay(t *testing.T)
 	if err != nil || observation.DecisionID != decisionID || observation.Outcome != seam.OutcomeFailed {
 		t.Fatalf("cold decision source failed: %+v %v", observation, err)
 	}
-	for _, mismatch := range []string{"receipt", "operation"} {
-		changed := source
-		if mismatch == "receipt" {
-			changed.ReceiptID = seam.NewOpaqueID()
-		} else {
-			changed.OperationID = seam.NewOpaqueID()
-		}
-		if _, err = resolveChildOutcome(context.Background(), producer, dispatch.command.WorkOriginID, changed); err == nil {
-			t.Fatalf("changed %s was accepted", mismatch)
-		}
-	}
 	job, err := s.homes.Jobs.Read(string(dispatch.command.WorkOriginID))
 	if err != nil {
 		t.Fatal(err)

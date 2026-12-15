@@ -1,35 +1,37 @@
 package heartbeatruntime
 
 import (
-	"context"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Service) observeRestartedExecution(ctx context.Context, o seam.HeartbeatOccurrence, exact bool, now time.Time) *seam.HeartbeatExecutionObservation {
-	if !exact {
-		return executionObservation("held", "restart_historical_provenance_unavailable", now)
+// restoredExecution reports an occurrence this process reconstructed from the
+// schedule's saved record at load. There is no live inbox item to observe and
+// no history to re-read: the occurrence's own saved resolution is the record,
+// and an unresolved one keeps the interrupted status the load gave it.
+func restoredExecution(o seam.HeartbeatOccurrence, now time.Time) *seam.HeartbeatExecutionObservation {
+	state, reason := "held", o.HoldReason
+	switch o.Resolution {
+	case seam.HeartbeatResolutionCompleted:
+		state = "completed"
+		reason = "saved_result"
+	case seam.HeartbeatResolutionFailed:
+		state = "failed"
+	case seam.HeartbeatResolutionCancelled:
+		state = "cancelled"
+	case seam.HeartbeatResolutionHeld:
+		state = "held"
+	case seam.HeartbeatResolutionInterrupted:
+		state = "interrupted"
+	case seam.HeartbeatResolutionOperatorReleased:
+		state = "stopped"
+		reason = "operator_released"
 	}
-	wake, err := s.Conversations.ReadHistoricalTranscriptWakeSince(ctx, o.Destination, heartbeatInboxSourceRef(o), o.CreatedAt.Add(-conversation.HistoricalTranscriptWakeMargin))
-	if err != nil {
-		s.transcriptReadFailed(string(o.OccurrenceID), err)
-		return executionObservation("observation_failed", "restart_transcript_read_failed", now)
-	}
-	s.transcriptRead.recovered(s.Logger, string(o.OccurrenceID))
-	if wake == nil || wake.Result == nil {
-		return executionObservation("held", "restart_operator_release_available", now)
-	}
-	state, ok := terminalExecution(wake.Result.Outcome)
-	if !ok || wake.Result.ReceiptID == "" {
-		return executionObservation("observation_failed", "restart_result_invalid", now)
-	}
-	reason := "restart_operator_release_available"
-	if state == "completed" {
-		reason = "restart_committed_result"
+	if reason == "" {
+		reason = "saved_resolution"
 	}
 	out := executionObservation(state, reason, now)
-	out.OperationID, out.ReceiptID = wake.OperationID, wake.Result.ReceiptID
+	out.ReceiptID = o.ResolutionReferenceID
 	return out
 }

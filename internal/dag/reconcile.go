@@ -32,7 +32,7 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, rec *transitions, r *r
 		known[obs.ResultID] = true
 		changed = true
 	}
-	if o.operation != a.OperationID {
+	if o.operation != "" && o.operation != a.OperationID {
 		a.OperationID = o.operation
 		changed = true
 	}

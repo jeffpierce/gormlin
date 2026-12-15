@@ -2,14 +2,13 @@ package dag
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // ReadWorkerRosterRun resolves a retained DAG parent after the active producer
-// lookup misses. It proves placement and owner without opening an execution
+// lookup misses. It reports placement without opening an execution
 // capability for a run that has left the active registry.
 func (s *Store) ReadWorkerRosterRun(ctx context.Context, wanted seam.WorkProducerIdentity) (seam.WorkerRosterRunStatus, error) {
 	if err := ctx.Err(); err != nil {
@@ -26,12 +25,8 @@ func (s *Store) ReadWorkerRosterRun(ctx context.Context, wanted seam.WorkProduce
 	if err != nil {
 		return "", err
 	}
-	run, err := decodeRun(job)
-	if err != nil {
+	if _, err := decodeRun(job); err != nil {
 		return "", err
-	}
-	if producerIdentityForRun(run).identity != wanted {
-		return "", fmt.Errorf("retained DAG run does not match the saved producer identity")
 	}
 	if archived {
 		return seam.WorkerRosterRunArchived, nil

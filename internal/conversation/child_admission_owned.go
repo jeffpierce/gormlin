@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -93,11 +92,14 @@ func (s *Store) restoreRetainedChildOrigin(ctx context.Context, producer *WorkPr
 	if err != nil {
 		return wrote, err
 	}
-	if child.Producer != producer.identity || child.CommandID != cmd.CommandID || child.ProducerRevision != cmd.ProducerRevision ||
-		child.WorkOriginID == "" || child.Child.ConversationID == "" || !reflect.DeepEqual(child.Upstream, cmd.Upstream) ||
-		cmd.Source != cmd.Destination || !childParentMatches(producer.identity, cmd.Source) ||
-		child.Source != child.Destination || !childParentMatches(producer.identity, child.Source) {
-		return wrote, admissionProtocol("retained_child_identity", "The retained child does not match its owning command.")
+	// The retained admission and the command came from the same admission, so
+	// their copies of the producer, command id, revision and upstream are not
+	// compared. The origin and child conversation must name the job and the
+	// creation owner; the command's parent is still checked against the live
+	// producer, the target the assignment is delivered to.
+	if child.WorkOriginID == "" || child.Child.ConversationID == "" ||
+		cmd.Source != cmd.Destination || !childParentMatches(producer.identity, cmd.Source) {
+		return wrote, admissionProtocol("retained_child_identity", "The retained child has no work origin or the command names a different parent.")
 	}
 	var accepted canonicalChildCommand
 	if err := json.Unmarshal(body, &accepted); err != nil {

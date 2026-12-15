@@ -228,7 +228,7 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 	started := time.Now()
 	if state == "failed" || state == "cancelled" || state == "removed" {
 		err := inboxMutationIO(f, r, func() error {
-			return s.persistInboxDelivery(ctx, item)
+			return s.persistInboxDelivery(ctx, item, r.replay)
 		})
 		if err != nil {
 			if !seam.HasInboxDeliveryDiagnosticOwner(ctx) {
@@ -272,9 +272,9 @@ func ownsInboxDelivery(r *inboxRecord, operationID seam.OpaqueID) bool {
 // persistInboxDelivery runs with the exact row reserved and flight.mu free:
 // a goal or job wake that will not be delivered is withdrawn from its owner's
 // recovery. FinishInbox writes the inbox queue log line (queueInboxOutcome).
-func (s *Store) persistInboxDelivery(ctx context.Context, item seam.InboxItem) error {
+func (s *Store) persistInboxDelivery(ctx context.Context, item seam.InboxItem, replay *inboxReplay) error {
 	if err := s.supersedeGoalWake(ctx, item); err != nil {
 		return err
 	}
-	return s.supersedeJobWake(ctx, item)
+	return s.supersedeJobWake(ctx, item, replay)
 }

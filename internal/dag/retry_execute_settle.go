@@ -81,7 +81,7 @@ func (s *Store) settleQueuedRetry(ctx context.Context, e *queuedExecution, cause
 	})
 	if err == nil && stage != "" {
 		if released != nil {
-			s.releasePreparedAdmission(ctx, e.key.RunID, e.key.TaskID, released)
+			s.releasePreparedAdmission(ctx, e.key.RunID, e.key.TaskID, released.ID, released.AdmissionPending.CommandID)
 		}
 		e.log(ctx, s, stage, reason)
 	}
@@ -133,7 +133,7 @@ func (s *Store) recoverQueuedChild(ctx context.Context, runID, taskID, attemptID
 	})
 	if err == nil && commandID != "" {
 		if released != nil {
-			s.releasePreparedAdmission(ctx, runID, taskID, released)
+			s.releasePreparedAdmission(ctx, runID, taskID, released.ID, released.AdmissionPending.CommandID)
 		}
 		s.admissionLogger(ctx).Info("DAG queued retry child recovered", "module", "dag", "run_id", runID, "task_id", taskID,
 			"command_id", commandID, "attempt_id", attemptID, "child_command_id", childCommandID, "cause", cause)

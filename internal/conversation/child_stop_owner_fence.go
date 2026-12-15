@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -15,8 +14,9 @@ type childStopAssignment struct {
 	boot, archived bool
 }
 
-// readChildStopAssignment qualifies one retained assignment against this
-// Store's projection, when present. Cold control does not adopt result bodies.
+// readChildStopAssignment reads one retained assignment for Stop. The job file
+// is the saved record; the Store's projection only says whether the child
+// predates this process (boot), which settlement uses.
 func (s *Store) readChildStopAssignment(st *childState, origin seam.OpaqueID) (childStopAssignment, error) {
 	var out childStopAssignment
 	if err := checkPendingChildCaptureOrigin(st.root, origin); err != nil {
@@ -30,26 +30,21 @@ func (s *Store) readChildStopAssignment(st *childState, origin seam.OpaqueID) (c
 	if job.Kind != childJobKind || json.Unmarshal(job.Body, &retained) != nil || retained.Admission.WorkOriginID != origin || retained.Admission.ProducerRevision <= 0 {
 		return out, admissionConflict("child_stop_assignment_unavailable", "The retained child assignment is unreadable or has a different identity.")
 	}
-	st.mu.Lock()
-	projected, found := st.origins[origin]
-	full := found
-	_, boot := st.bootOrigins[origin]
-	loaded := st.loaded
-	if !found {
-		projected, found = st.light[origin]
-		boot = found
-	}
-	if archived {
-		projected, found = st.recoveredOrigins[origin]
-		full = found
-	}
-	st.mu.Unlock()
 	if err := checkPendingChildCaptureOrigin(st.root, origin); err != nil {
 		return out, err
 	}
-	if (found && (!reflect.DeepEqual(projected.Admission, retained.Admission) || (full && !sameChildCommand(projected, retained)))) || (!archived && loaded && !found) {
-		return out, admissionConflict("child_stop_assignment_changed", "The retained child assignment differs from its loaded owner. Refresh and retry.")
+	st.mu.Lock()
+	_, inOrigins := st.origins[origin]
+	_, boot := st.bootOrigins[origin]
+	_, inLight := st.light[origin]
+	if !inOrigins {
+		boot = inLight
 	}
+	found := inOrigins || inLight
+	if archived {
+		_, found = st.recoveredOrigins[origin]
+	}
+	st.mu.Unlock()
 	return childStopAssignment{admission: retained.Admission, state: job.State, boot: boot || !found, archived: archived}, nil
 }
 

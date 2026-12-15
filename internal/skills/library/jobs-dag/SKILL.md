@@ -9,6 +9,16 @@ Three different things; do not mix them up.
 - `jobs`: inspects retained background `exec` commands (`exec background:true`). Not the Jobs system.
 - `spawn_agent`: one independent conversation. Read or stop it with `jobs` actions `spawn_status` and `spawn_cancel`.
 
+## Planning a run (before spec_submit)
+Most failed runs fail here, not in the workers. Do this before you write a single task.
+- Start from the right base. Check out the commit you mean to build on in the main checkout first; the run's base is that checkout's HEAD.
+- Follow every change downstream. For each function, check or file you plan to change or delete, `git grep` its callers and what depends on it. Write down what each check actually protects and what else protects it. A change that breaks a caller in a file no task owns is a planning bug, not a worker bug.
+- A task is one seam: the thing being changed plus the callers that must change with it. Keep tasks as small as that allows, one file when the seam is one file. Never split one invariant across two tasks (for example, a write path and the read path that relies on its failure behavior).
+- Known related defects go into the same run. Do not park something you already found for a later run.
+- Seat models by role: cheap builders for leaf tasks, a mid-tier integrator for the join, the strongest model for review and for hard joins. Name `route_model` on every task; inheriting your own model is rarely what you want for builders.
+- Have the plan checked before you spend: give the task list and the caller evidence to a reviewer before submitting. A plan reviewed for cross-file effects costs one call; the same defects found after the build cost a full retry.
+- If a brief needs "hold if reality does not match", the research is not done yet. Do it first.
+
 ## dag
 - `spec_submit` with `title` and `tasks` (one or more; a run has as many tasks as its work needs). Each task: unique `key`, `title`, `standing_agent_id`, `instructions`, `depends_on` (task keys; roots use `[]`). Find agents first; never invent an id.
 - Independent roots run in parallel; a dependent starts only when ALL predecessors succeed and receives their actual results. Write instructions that stand alone: the worker sees only its instructions and predecessor results.

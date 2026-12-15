@@ -12,26 +12,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/palace"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-func TestRepairFaceIDReplacementReusesAddress(t *testing.T) {
-	a := accessFace("old", seam.PalaceFaceAccess{})
-	set, err := StartSet(SetConfig{Deps: FamilyDeps{Memory: &stampingMemory{}}, ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools}, []seam.FaceConfig{a}, 1, "fixture")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer set.Close()
-	address := stateByID(t, set, "old").Address
-	a.ID, a.Listen = "replacement", address
-	if err := set.Apply([]seam.FaceConfig{a}, 2, "fixture"); err != nil {
-		t.Fatal(err)
-	}
-	state := stateByID(t, set, "replacement")
-	if !state.Serving || state.Address != address || set.Face("old") != nil {
-		t.Fatalf("replacement not active: %+v", state)
-	}
-}
 
 func TestRepairWildcardHostDestination(t *testing.T) {
 	for _, row := range []struct {

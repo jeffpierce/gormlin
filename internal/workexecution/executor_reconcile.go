@@ -168,14 +168,21 @@ func (e *Executor) parkMissingParent(ctx context.Context, enrollment seam.WorkEx
 	if waiting == 0 || logged {
 		return true
 	}
-	state := "gone"
-	if _, historicalErr := e.store.ReadHistoricalConversationCoordinate(ctx, enrollment.Producer.ConversationID); historicalErr == nil {
+	state, placeCause := "gone", ""
+	switch placement, placeErr := e.store.PlaceConversation(ctx, enrollment.Producer.ConversationID); {
+	case placeErr != nil:
+		state, placeCause = "unreadable", boundedError(placeErr)
+	case placement != conversation.ConversationPlacementMissing:
 		state = "archived"
 	}
-	e.log.Info("enrolled work parked: its parent conversation is not active", "receipt", true, "work_origin_id", safeID(origin),
+	attrs := []any{"receipt", true, "work_origin_id", safeID(origin),
 		"parent_conversation_id", safeID(enrollment.Producer.ConversationID), "parent_state", state, "waiting", waiting,
 		"cause", boundedError(err),
-		"effect", "nothing is delivered to it; it is tried again when a conversation comes back from the archive")
+		"effect", "nothing is delivered to it; it is tried again when a conversation comes back from the archive"}
+	if placeCause != "" {
+		attrs = append(attrs, "archive_lookup_cause", placeCause)
+	}
+	e.log.Info("enrolled work parked: its parent conversation is not active", attrs...)
 	return true
 }
 

@@ -6,22 +6,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Child keeps its immutable admission coordinate. The source invocation can
-// execute on a recorded successor; its accepted Target qualifies that source.
-func readChildSourceInvocation(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, source seam.ChildResultSource) (workInvocationStored, error) {
-	origin := evidence.Receipt.WorkOriginID
-	stored, err := readExactWorkInvocation(ctx, origin, source.OperationID, producer.store.transcriptFiles)
-	if err != nil {
-		return stored, err
-	}
-	first, err := readWorkInvocation(ctx, origin)
-	if err != nil {
-		return stored, err
-	}
-	initial, selected := first.Invocation.Command.Target, stored.Invocation.Command.Target
-	if initial.ConversationID != evidence.Receipt.Child.ConversationID || initial.StandingAgentID != evidence.Receipt.Child.StandingAgentID ||
-		selected.StandingAgentID != initial.StandingAgentID || stored.Invocation.Accepted.OperationID != source.OperationID {
-		return stored, admissionProtocol("child_result_provider_operation", "The source operation does not belong to this exact child work chain.")
-	}
-	return stored, nil
+// The invocation book is keyed by origin. Select the requested operation
+// directly, including a later turn running in a successor chat.
+func readChildSourceInvocation(ctx context.Context, evidence childOriginEvidence, source seam.ChildResultSource) (workInvocationStored, error) {
+	return readExactWorkInvocation(ctx, evidence.Receipt.WorkOriginID, source.OperationID)
 }

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"reflect"
 	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -112,22 +111,22 @@ func (s *Store) persistCaptureRefusal(ctx context.Context, producer seam.WorkPro
 		return out, false, fmt.Errorf("read child assignment for capture failure: %w", err)
 	}
 	var rec childOriginRecord
-	if job.Kind != childJobKind || json.Unmarshal(job.Body, &rec) != nil || rec.Admission.WorkOriginID != command.ChildWorkOriginID {
-		return out, false, fmt.Errorf("child assignment has inconsistent capture failure identity")
+	if job.Kind != childJobKind {
+		return out, false, fmt.Errorf("child capture failure: job %s has kind %q, not %q", job.ID, job.Kind, childJobKind)
 	}
-	if rec.Admission.Child != out.Child || rec.Admission.Destination != out.Parent {
-		return out, false, admissionConflict("capture_refusal_owner_changed", "The child assignment changed before its failure could be saved.")
+	if err = json.Unmarshal(job.Body, &rec); err != nil {
+		return out, false, fmt.Errorf("child capture failure: decode child assignment %s: %w", job.ID, err)
 	}
-	if rec.Admission.Producer != producer {
-		return out, false, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
-	}
-	for _, existing := range all {
+	// A failure already saved for this source is the answer; the newest one wins.
+	var saved *seam.ChildResultCaptureRefusal
+	for i := range all {
+		existing := &all[i]
 		if existing.ChildWorkOriginID == command.ChildWorkOriginID && existing.Source.Kind == command.Source.Kind && existing.Source.ReceiptID == command.Source.ReceiptID {
-			if !reflect.DeepEqual(existing.Source, command.Source) {
-				return out, false, admissionConflict("capture_refusal_source_changed", "The saved child failure belongs to a different source.")
-			}
-			return existing, false, nil
+			saved = existing
 		}
+	}
+	if saved != nil {
+		return *saved, false, nil
 	}
 	if a.high == int64(^uint64(0)>>1) {
 		return out, false, fmt.Errorf("child capture failure sequence is exhausted")

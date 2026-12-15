@@ -8,8 +8,8 @@ import (
 
 // RestartHoldReason is the hold on an occurrence that was claimed (and perhaps
 // queued) by an earlier process and had no resolution when that process ended.
-// Its queued wake lived in that process's inbox, so the fire did not run unless
-// the destination transcript says otherwise.
+// Its queued wake lived in that process's inbox; the occurrence stays held and
+// interrupted until the operator releases it explicitly.
 const RestartHoldReason = "process_restart_before_run"
 
 // rebuildLast restores the schedule's last occurrence from the fields saved
@@ -30,10 +30,10 @@ func (s *Store) rebuildLastSnapshot(saved *seam.HeartbeatSchedule, claim claimSn
 		ScheduleID: saved.ScheduleID, DueSequence: saved.LastDueSequence,
 		WakeOriginID: saved.LastWakeOriginID, EnrollmentSequence: saved.LastEnrollmentSequence, HoldReason: saved.LastHoldReason,
 		UpdatedAt: saved.UpdatedAt}
-	if s.rebuilt == nil {
-		s.rebuilt = make(map[string]bool)
+	if s.restored == nil {
+		s.restored = make(map[string]bool)
 	}
-	s.rebuilt[string(o.OccurrenceID)] = claim.OccurrenceID != ""
+	s.restored[string(o.OccurrenceID)] = true
 	claim.apply(&o)
 	switch {
 	case saved.LastResolution != "":

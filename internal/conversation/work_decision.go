@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -37,9 +38,22 @@ func (w *WorkDispatch) checkedDecision(ctx context.Context) (*seam.WorkAdmission
 	if err = w.valid(); err != nil {
 		return nil, err
 	}
-	// The decision saved for this origin and command id is the answer; the
-	// retry's request is not compared with the one that was decided.
+	if err := w.matchWorkRequest(d.Command); err != nil {
+		return nil, err
+	}
 	return &d, nil
+}
+
+// NewWorkDispatch freezes requests through JSON. Sequence zero and one both
+// name the first invocation, including on older saved decisions.
+func (w *WorkDispatch) matchWorkRequest(saved seam.WorkDispatchCommand) error {
+	request := w.command
+	request.Sequence = normalizedWorkSequence(request.Sequence)
+	saved.Sequence = normalizedWorkSequence(saved.Sequence)
+	if !reflect.DeepEqual(request, saved) {
+		return journalError(seam.CodeConversationActionConflict, "command_identity_conflict", "This command belongs to a different request or action.")
+	}
+	return nil
 }
 
 func (w *WorkDispatch) replayDecision(ctx context.Context) (*seam.Accepted, error) {
@@ -58,12 +72,13 @@ func (s *Store) ReadWorkAdmissionDecision(ctx context.Context, producer *WorkPro
 	if !boundedIdentity(string(origin), 512) || !boundedIdentity(string(command), 512) {
 		return seam.WorkAdmissionDecision{}, admissionProtocol("decision_identity", "The decision coordinates are invalid.")
 	}
-	if _, err := loadOriginForIdentity(ctx, producer.identity, origin); err != nil {
+	owned, err := loadWorkOrigin(origin)
+	if err != nil {
 		return seam.WorkAdmissionDecision{}, err
 	}
 	stored, err := readWorkDecision(ctx, origin, command)
 	if isWorkDecisionMissing(err) {
-		decision, coldErr := s.readRetainedWorkDecision(ctx, producer, origin, command)
+		decision, coldErr := s.readRetainedWorkDecision(ctx, owned.target.ConversationID, origin, command)
 		if coldErr != nil {
 			return seam.WorkAdmissionDecision{}, coldErr
 		}

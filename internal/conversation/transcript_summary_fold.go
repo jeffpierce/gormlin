@@ -24,7 +24,6 @@ type summaryFold struct {
 	holdOrder   []seam.OpaqueID
 	holdsUnread string
 	rollovers   []json.RawMessage
-	discord     int
 }
 
 func newSummaryFold() *summaryFold {
@@ -54,8 +53,6 @@ func (f *summaryFold) add(index int, line transcriptFileLine) {
 			f.addHold(line)
 		case line.Fact == factRollover:
 			f.rollovers = append(f.rollovers, append(json.RawMessage(nil), line.Value...))
-		case isDiscordFact(line.Fact):
-			f.discord++
 		}
 	case line.Kind == "admission":
 		if _, admitted := f.admissionLine[line.OperationID]; !admitted {
@@ -105,7 +102,7 @@ func (f *summaryFold) addHold(line transcriptFileLine) {
 // the caller's: they name the file the lines were read from.
 func summarizeState(id string, state *transcriptFileState) *transcriptSummary {
 	fold := state.summaryOf()
-	out := &transcriptSummary{Version: transcriptSummaryVersion, Lines: len(state.ordered), DiscordFacts: fold.discord}
+	out := &transcriptSummary{Lines: len(state.ordered)}
 	facts, err := state.catalogOf(seam.OpaqueID(id))
 	if err != nil {
 		out.FactsErr = factsErrorOf(err)
@@ -137,8 +134,5 @@ func summarizeState(id string, state *transcriptFileState) *transcriptSummary {
 		}
 	}
 	out.Rollovers = append([]json.RawMessage(nil), fold.rollovers...)
-	if i, ok := fold.lastFact[wakeSequenceFact]; ok {
-		out.Wake = append(json.RawMessage(nil), state.ordered[i].Value...)
-	}
 	return out
 }

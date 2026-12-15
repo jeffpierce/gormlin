@@ -12,10 +12,6 @@ import (
 // stops at the first conversation with no committed successor, or where the
 // links return to a conversation already walked (logged). No route/Main lookup.
 func childResultDestination(ctx context.Context, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, bool, map[seam.OpaqueID]struct{}, error) {
-	return childResultDestinationWith(ctx, parent, readCoordinate)
-}
-
-func childResultDestinationWith(ctx context.Context, parent seam.ConversationCoordinate, read func(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, error)) (seam.ConversationCoordinate, bool, map[seam.OpaqueID]struct{}, error) {
 	current, moved := parent, false
 	chain := make(map[seam.OpaqueID]struct{})
 	seen := map[seam.OpaqueID]bool{parent.ConversationID: true}
@@ -41,7 +37,7 @@ func childResultDestinationWith(ctx context.Context, parent seam.ConversationCoo
 			break
 		}
 		chain[successorID] = struct{}{}
-		if current, err = read(ctx, successorID); err != nil {
+		if current, err = readCoordinate(ctx, successorID); err != nil {
 			return seam.ConversationCoordinate{}, false, nil, err
 		}
 		seen[successorID] = true

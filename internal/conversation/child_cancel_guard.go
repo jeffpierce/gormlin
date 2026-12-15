@@ -31,7 +31,7 @@ func (s *Store) GuardLatestChildWorkCancellation(ctx context.Context, producer *
 			if !live || admission.WorkOriginID != origin || admission.Producer != producer.identity {
 				return nil, admissionConflict("child_control_latest_changed", "The requested operation is not the exact latest child invocation.")
 			}
-			if _, err := loadOriginForIdentity(ctx, producer.identity, origin); err != nil {
+			if _, err := loadWorkOrigin(origin); err != nil {
 				return nil, err
 			}
 			finish, err := beginPendingSensitiveChildControl(st.root, origin)

@@ -126,7 +126,7 @@ func (s *Store) persistInboxMutation(ctx context.Context, original, item seam.In
 	if err := s.supersedeGoalWake(ctx, original); err != nil {
 		return err
 	}
-	if err := s.supersedeJobWake(ctx, original); err != nil {
+	if err := s.supersedeJobWake(ctx, original, replay); err != nil {
 		return err
 	}
 	if !durable {

@@ -20,7 +20,7 @@ func (s *Store) retainedDecisionScope(ctx context.Context, target seam.Conversat
 		if err != nil {
 			return nil, nil, err
 		}
-		if rollover.Phase != "committed" || rollover.Successor == nil {
+		if rollover.Phase != "committed" || rollover.Successor == nil || rollover.Successor.ConversationID == "" {
 			return scope, chain, nil
 		}
 		next := rollover.Successor.ConversationID

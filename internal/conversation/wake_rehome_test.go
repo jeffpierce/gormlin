@@ -115,14 +115,15 @@ func TestWakeRehomeFailureRetryAndCursor(t *testing.T) {
 		t.Fatalf("successor page: %+v %v", page, err)
 	}
 	cursor := page.ThroughSequence
-	good := s.transcriptFiles
-	blocked := filepath.Join(t.TempDir(), "not-a-directory")
-	if err = os.WriteFile(blocked, []byte("blocked"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	s.transcriptFiles = &TranscriptFiles{root: blocked, open: map[string]*transcriptFileState{}}
+	f := s.flight()
+	f.wakeSequenceMu.Lock()
+	good := f.wakeSeq
+	f.wakeSeq = math.MaxInt64
+	f.wakeSequenceMu.Unlock()
 	moved, moveErr := s.MovePendingInbox(from.ConversationID, to.ConversationID)
-	s.transcriptFiles = good
+	f.wakeSequenceMu.Lock()
+	f.wakeSeq = good
+	f.wakeSequenceMu.Unlock()
 	if moveErr == nil || moved != 0 {
 		t.Fatalf("failed rehome: moved=%d err=%v", moved, moveErr)
 	}
@@ -204,14 +205,22 @@ func TestWakeRehomeCommittedRolloverRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	good := s.transcriptFiles
+	q, err := s.inboxQueue()
+	if err != nil {
+		t.Fatal(err)
+	}
 	blocked := filepath.Join(t.TempDir(), "not-a-directory")
 	if err = os.WriteFile(blocked, []byte("blocked"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s.transcriptFiles = &TranscriptFiles{root: blocked, open: map[string]*transcriptFileState{}}
+	q.mu.Lock()
+	good := q.path
+	q.path = filepath.Join(blocked, "inbox_queue.jsonl")
+	q.mu.Unlock()
 	err = s.finishRolloverLive(start, from.ConversationID, committed.Successor.ConversationID)
-	s.transcriptFiles = good
+	q.mu.Lock()
+	q.path = good
+	q.mu.Unlock()
 	if err == nil {
 		t.Fatal("failed rollover settlement was reported as successful")
 	}

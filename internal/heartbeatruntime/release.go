@@ -30,8 +30,8 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 	if o.Resolution == seam.HeartbeatResolutionCompleted || o.Resolution == seam.HeartbeatResolutionOperatorReleased {
 		return o, nil
 	}
-	if restarted, exact := s.Store.RestartProvenance(endpoint.PrincipalID, o.OccurrenceID); restarted {
-		return s.releaseRestarted(ctx, endpoint, cmd, o, exact, trace)
+	if s.Store.RestoredOccurrence(endpoint.PrincipalID, o.OccurrenceID) {
+		return s.releaseRestored(ctx, endpoint, cmd, o, trace)
 	}
 	var actual *seam.Result
 	var producer *conversation.WorkProducer

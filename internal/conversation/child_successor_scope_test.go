@@ -117,16 +117,16 @@ func TestChildSuccessorRetainedScopeAndRevision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an unrelated transcript write stopped the guarded check: %v", err)
 	}
-	wrong := identity
-	wrong.PrincipalID = seam.NewOpaqueID()
-	callerIdentity := wrong
-	callerIdentity.ConversationID = successor.ConversationID
-	if _, err = s.stageChildSuccessorScope(ctx, callerIdentity, wrong); err == nil {
-		t.Fatal("rollover with a different retained principal was accepted")
+	// The caller's own principal and standing agent must be the owner's.
+	wrongCaller := identity
+	wrongCaller.PrincipalID = seam.NewOpaqueID()
+	wrongCaller.ConversationID = successor.ConversationID
+	if _, err = s.stageChildSuccessorScope(ctx, wrongCaller, identity); err == nil {
+		t.Fatal("a caller with a different principal was accepted")
 	}
 	// A torn final line in the successor's transcript does not remove its link.
 	tearTranscriptTail(t, s.transcriptFiles, string(successor.ConversationID))
-	callerIdentity = identity
+	callerIdentity := identity
 	callerIdentity.ConversationID = successor.ConversationID
 	if _, err = s.stageChildSuccessorScope(ctx, callerIdentity, identity); err != nil {
 		t.Fatalf("a torn tail in the successor refused the scope: %v", err)

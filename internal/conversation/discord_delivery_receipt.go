@@ -28,9 +28,6 @@ func (s *Store) recordDiscordDelivery(ctx context.Context, endpoint seam.Surface
 		return conversationMissing("discord_delivery_missing")
 	}
 	saved := rec.delivery
-	if !sameDiscordDeliveryIdentity(saved, observed) {
-		return catalogError(seam.CodeConversationActionConflict, "discord_delivery_identity", "The Discord observation does not match the immutable delivery projection.")
-	}
 	if pending := discordRerouteBook.outcomes[observed.DeliveryID]; pending != nil {
 		// This post's earlier result is saved first so its transcript lines stay
 		// in order. Only this post waits, and only for that one line.
@@ -53,7 +50,7 @@ func (s *Store) recordDiscordDelivery(ctx context.Context, endpoint seam.Surface
 		}
 	}
 	if observed.Status == "sending" {
-		if saved.Status == "sending" && saved.AttemptID == observed.AttemptID && sameDiscordAttemptStart(saved, observed) {
+		if saved.Status == "sending" && saved.AttemptID == observed.AttemptID {
 			return nil
 		}
 		if saved.Status != "pending" || (!saved.NextAttemptAt.IsZero() && saved.NextAttemptAt.After(time.Now())) {
@@ -87,7 +84,7 @@ func (s *Store) recordDiscordDelivery(ctx context.Context, endpoint seam.Surface
 		return nil
 	}
 	if (saved.Status != "sending" && saved.Status != "interrupted") || saved.AttemptID != observed.AttemptID ||
-		!sameDiscordAttemptMetadata(saved, observed) || !discordRemoteIDsExtend(saved.RemoteMessageIDs, observed.RemoteMessageIDs) {
+		!discordRemoteIDsExtend(saved.RemoteMessageIDs, observed.RemoteMessageIDs) {
 		return catalogError(seam.CodeConversationActionConflict, "discord_delivery_attempt_stale", "The Discord observation does not match the active delivery attempt.")
 	}
 	if observed.Status == "delivered" && (len(observed.RemoteMessageIDs) < len(saved.Chunks) || hasEmptyDiscordID(observed.RemoteMessageIDs)) {
@@ -137,18 +134,8 @@ func sameDiscordDeliveryIdentity(a, b seam.DiscordDelivery) bool {
 		a.Destination == b.Destination && a.ProjectionRev == b.ProjectionRev && a.ThroughSequence == b.ThroughSequence && reflect.DeepEqual(a.Chunks, b.Chunks)
 }
 
-func sameDiscordAttemptStart(a, b seam.DiscordDelivery) bool {
-	return a.ObservedConfigRevision == b.ObservedConfigRevision && a.CredentialGeneration == b.CredentialGeneration &&
-		a.AttemptedAt.Equal(b.AttemptedAt) && discordRemoteIDsExtend(a.RemoteMessageIDs, b.RemoteMessageIDs) &&
-		discordRemoteIDsExtend(b.RemoteMessageIDs, a.RemoteMessageIDs)
-}
-
-func sameDiscordAttemptMetadata(a, b seam.DiscordDelivery) bool {
-	return a.ObservedConfigRevision == b.ObservedConfigRevision && a.CredentialGeneration == b.CredentialGeneration
-}
-
 func sameDiscordObservedOutcome(a, b seam.DiscordDelivery) bool {
-	if a.Cause != b.Cause || !sameDiscordAttemptMetadata(a, b) || !a.NextAttemptAt.Equal(b.NextAttemptAt) ||
+	if a.Cause != b.Cause || !a.NextAttemptAt.Equal(b.NextAttemptAt) ||
 		!discordRemoteIDsExtend(a.RemoteMessageIDs, b.RemoteMessageIDs) || !discordRemoteIDsExtend(b.RemoteMessageIDs, a.RemoteMessageIDs) {
 		return false
 	}
@@ -251,17 +238,6 @@ func updateDiscordCursor(st *discordMemory, starts map[seam.OpaqueID]int64, endp
 		if cursor.attachment == "" {
 			cursor.attachment = delivery.AttachmentID
 		}
-	}
-}
-
-func validDiscordTransition(old, next string) bool {
-	switch old {
-	case "pending":
-		return next == "sending"
-	case "sending", "interrupted":
-		return next == "pending" || next == "delivered" || next == "failed" || next == "interrupted"
-	default:
-		return false
 	}
 }
 

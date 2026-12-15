@@ -8,8 +8,8 @@ import (
 
 // resolveNativeAbandonChild projects the original immutable local action.
 // It never interprets abandonment as provider termination or successful work.
-func resolveNativeAbandonChild(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
-	stored, err := readChildSourceInvocation(ctx, producer, evidence, out.Source)
+func resolveNativeAbandonChild(ctx context.Context, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
+	stored, err := readChildSourceInvocation(ctx, evidence, out.Source)
 	if err != nil {
 		return err
 	}

@@ -123,7 +123,7 @@ func TestBootKnowsEarlierChildrenFromTheirHeadsBeforeTheFullLoad(t *testing.T) {
 		if parent, found, err := s.ReadSpawnParent(ctx, c.admission.Child.ConversationID); err != nil || !found || parent != p.parent {
 			t.Fatalf("spawn parent of %s = %+v %v %v", c.admission.Child.ConversationID, parent, found, err)
 		}
-		origin, err := loadOriginForIdentity(ctx, producer, c.admission.WorkOriginID)
+		origin, err := loadWorkOrigin(c.admission.WorkOriginID)
 		if err != nil || !reflect.DeepEqual(origin.input, seam.TextContent("synthetic task")) {
 			t.Fatalf("work origin %s after the head load: %+v %v", c.admission.WorkOriginID, origin, err)
 		}

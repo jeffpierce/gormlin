@@ -89,7 +89,7 @@ func collectGoalAdmissions(ctx context.Context, files *TranscriptFiles, conversa
 	if err != nil {
 		return err
 	}
-	_, err = files.scanTranscriptNewest(ctx, string(conversation), transcriptID, "goal_admissions", time.Time{}, func(line transcriptFileLine, _ bool) bool {
+	_, err = files.scanTranscriptNewest(ctx, string(conversation), transcriptID, "goal_admissions", time.Time{}, func(line transcriptFileLine) bool {
 		if (line.Kind == "admission" || line.Kind == "message") && line.ConversationGeneration < from {
 			return false
 		}
@@ -113,7 +113,7 @@ func coveredGoalAdmissions(ctx context.Context, files *TranscriptFiles, target s
 	if err != nil {
 		return err
 	}
-	_, err = files.scanTranscriptNewest(ctx, conversation, transcriptID, "goal_covered_admissions", time.Time{}, func(line transcriptFileLine, _ bool) bool {
+	_, err = files.scanTranscriptNewest(ctx, conversation, transcriptID, "goal_covered_admissions", time.Time{}, func(line transcriptFileLine) bool {
 		if original && line.Kind == factKinds && line.Fact == factGoalAcceptedWorkStart {
 			var start goalAcceptedWorkStart
 			if json.Unmarshal(line.Value, &start) == nil && start.Token == token {

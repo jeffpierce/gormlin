@@ -78,16 +78,14 @@ func (s *Store) resultQueued() {
 }
 
 // QueuedJobResults is PendingJobResults without the recovery scan: the results already in the in-process
-// outbox, oldest first. A newly finished job's result is put there when its file is written, so delivering it
-// needs no read of the other job files.
+// outbox, oldest first. A finished job queues its own result when its file is written.
 func (s *Store) QueuedJobResults(ctx context.Context, limit int) ([]seam.JobResultOutboxRecord, error) {
 	rows, _, readErr, err := s.queuedJobResults(ctx, limit)
 	return rows, errors.Join(err, readErr)
 }
 
-// QueuedJobResultsForDelivery returns a partial page even while a retained
-// result is unreadable. retry requests another recovery pass: for that row, or
-// for a result whose parent boot's deferred recovery could not read.
+// QueuedJobResultsForDelivery returns a partial page even while a retained result is unreadable. retry
+// requests another recovery pass for that row or one boot's deferred recovery could not read.
 func (s *Store) QueuedJobResultsForDelivery(ctx context.Context, limit int) ([]seam.JobResultOutboxRecord, bool, error) {
 	rows, retry, _, err := s.queuedJobResults(ctx, limit)
 	return rows, s.queued.retry.Swap(false) || retry, err
@@ -176,7 +174,7 @@ func (s *Store) queuedRowsLocked(limit int) (pending []seam.JobResultOutboxRecor
 			// Only the in-process projection is stale. Don't edit the retained
 			// result, receipt, or delivery state using disproven evidence. The
 			// Jobs view still reads the original; recovery reconciles the
-			// authoritative retained result under the usual transcript checks.
+			// authoritative retained result.
 			delete(s.outbox, id)
 			delete(s.outboxOrder.seq, id)
 			delete(s.outboxOrder.reads, id)
@@ -202,6 +200,12 @@ func (s *Store) queuedRowsLocked(limit int) (pending []seam.JobResultOutboxRecor
 					"job_attempt_id", target.JobAttemptID, "result_id", id, "cause", err.Error(), "failures", failures,
 					"effect", "this row waits for retry; other job results remain deliverable")
 			})
+			continue
+		}
+		if deliverySettled(&current) {
+			// A settled result is never offered again.
+			s.dropQueuedResultLocked(id, target)
+			freed = true
 			continue
 		}
 		if streak, ok := s.outboxOrder.reads[id]; ok {
@@ -251,11 +255,9 @@ func (s *Store) noteUnreadableOutboxRowLocked(id seam.OpaqueID, at time.Time) (s
 	return level, streak.failures
 }
 
-// RecoverJobResults examines every retained command job once and queues each result its parent's transcript
-// does not hold: the catch-up at boot, the delivery after an unarchive, and the retry. unreadable counts what time
-// may change: parent transcripts and final-hold parent statuses that failed to read. Only that, or a held
-// delivery, arms the executor's retry. A final hold whose parent is active and a result waiting on an archived
-// chat arm nothing (the operator settles the first in Jobs, an unarchive the second), so idle reads no job.
+// RecoverJobResults examines every retained command job once and queues each result that is not settled:
+// a pending or held delivery that can change, or an enrolled one without its saved publication. unreadable
+// counts final-hold parent status reads that failed; only that or a held delivery arms the executor's retry.
 func (s *Store) RecoverJobResults(ctx context.Context) (queued, unreadable int, err error) {
 	if _, err = s.SettleEndedHeldJobResults(ctx); err != nil {
 		return 0, 0, err
@@ -284,14 +286,7 @@ func (s *Store) RecoverJobResults(ctx context.Context) (queued, unreadable int, 
 		return queued, unreadable, nil
 	}
 	// The executor logs the idle INFO once delivery leaves nothing armed (workexecution/job_results.go).
-	s.log.Debug("job result recovery owes no read retry", "module", "jobs", "final_held", len(st.finalParents), "archived_parent_waiting", st.archived,
+	s.log.Debug("job result recovery owes no read retry", "module", "jobs", "final_held", len(st.finalParents),
 		"queued", queued, "retained", st.retained, "effect", "final holds wait for the operator in Jobs; archived-parent results are delivered when their chat comes back")
 	return queued, 0, nil
-}
-
-// parentGone reports whether a parent read failed because the conversation no longer exists in the active
-// folder; such a result waits for the conversation to come back instead of being retried on a timer.
-func parentGone(err error) bool {
-	var typed seam.TypedError
-	return errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing
 }

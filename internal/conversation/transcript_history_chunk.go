@@ -1,14 +1,11 @@
 package conversation
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -33,140 +30,62 @@ type historyChunk struct {
 	lines   int                  // lines decoded
 }
 
-// readHistoryChunk reads the lines that start before `before` (the whole file
+// readHistoryChunk reads the lines that start before `before` (from the end
 // when before is 0), newest first, historyChunkBytes at a time. After each
 // step enough is asked with the lines read so far in file order; the read
-// stops when it says so or at the file's first line. A compressed (archived)
-// transcript cannot be read from its end; it is read forward once and keeps
-// the lines before `before`. A transcript with no file gives an empty chunk.
+// stops when it says so or at the file's first line. A missing transcript gives an empty chunk.
 func (f *TranscriptFiles) readHistoryChunk(ctx context.Context, conversationID string, before int64, enough func(chunk historyChunk) bool) (historyChunk, error) {
 	out := historyChunk{state: newWindowState(nil)}
 	path, transcriptID, err := f.path(conversationID)
 	if err != nil {
 		return out, err
 	}
-	stream, compressed, err := openTranscriptScanStream(path)
-	if errors.Is(err, os.ErrNotExist) {
+	file, err := openTranscriptBody(path)
+	if errors.Is(err, errTranscriptAbsent) {
 		out.atStart = true
 		return out, nil
 	}
 	if err != nil {
 		return out, err
 	}
-	defer stream.Close()
-	if compressed {
-		return readHistoryForward(ctx, stream, conversationID, transcriptID, before)
+	defer file.Close()
+	out.size = file.size
+	cursor := file.backward(before)
+	out.atStart = cursor.pos == 0
+	var newest []transcriptFileLine
+	var stats transcriptScanStats
+	decode := func(raw []byte, off int64) bool {
+		if len(bytes.TrimSpace(raw)) == 0 {
+			return true
+		}
+		line, decodeErr := decodeTranscriptLine(raw, -int(off)-1, conversationID, transcriptID)
+		if decodeErr != nil {
+			logUnreadableLine(conversationID, "history", decodeErr)
+			return true
+		}
+		line.offset = off
+		newest = append(newest, line)
+		out.lines++
+		return true
 	}
-	file := stream.(*os.File)
-	info, err := file.Stat()
-	if err != nil {
-		return out, err
-	}
-	out.size = info.Size()
-	end := out.size
-	if before > 0 && before < end {
-		end = before
-	}
-	var newest []transcriptFileLine // newest first
-	var carry []byte                // the start of a line whose beginning is in an older chunk
-	trimTorn := before <= 0 || before >= out.size
-	for cursor := end; cursor > 0; {
+	for cursor.pos > 0 {
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
-		start := max(cursor-historyChunkBytes, 0)
-		buf := make([]byte, cursor-start)
-		n, readErr := file.ReadAt(buf, start)
-		out.read += int64(n)
-		if readErr = transcriptReadAtError(n, len(buf), readErr); readErr != nil {
-			return out, readErr
+		_, err := cursor.step(historyChunkBytes, &stats, decode)
+		out.read = stats.bytes
+		if err != nil {
+			return out, err
 		}
-		cursor = start
-		if trimTorn {
-			// The file's last line is not whole until its newline is written.
-			last := bytes.LastIndexByte(buf, '\n')
-			if last < 0 {
-				continue
-			}
-			buf, trimTorn = buf[:last+1], false
-		}
-		data := append(buf, carry...)
-		carry = nil
-		for e := len(data); e > 0; {
-			i := bytes.LastIndexByte(data[:e-1], '\n')
-			if i < 0 && start > 0 {
-				carry = append([]byte(nil), data[:e]...)
-				break
-			}
-			raw := data[i+1 : e]
-			e = i + 1
-			if len(bytes.TrimSpace(raw)) == 0 {
-				continue
-			}
-			line, decodeErr := decodeTranscriptLine(raw, -int(start+int64(i+1))-1, conversationID, transcriptID)
-			if decodeErr != nil {
-				logUnreadableLine(conversationID, "history", decodeErr)
-				continue
-			}
-			line.offset = start + int64(i+1)
-			newest = append(newest, line)
-			out.lines++
-		}
-		out.atStart = cursor == 0
+		out.atStart = cursor.pos == 0
 		out.state = newWindowState(newest)
 		if enough(out) {
 			break
 		}
 	}
-	if end == 0 {
-		out.atStart = true
-	}
 	return out, nil
 }
 
-// readHistoryForward is readHistoryChunk for a compressed transcript.
-func readHistoryForward(ctx context.Context, stream io.Reader, conversationID, transcriptID string, before int64) (historyChunk, error) {
-	out := historyChunk{atStart: true}
-	reader := bufio.NewReaderSize(stream, 1<<20)
-	var lines []transcriptFileLine
-	var offset int64
-	for {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		raw, readErr := reader.ReadBytes('\n')
-		start := offset
-		offset += int64(len(raw))
-		out.read += int64(len(raw))
-		if before > 0 && start >= before {
-			break
-		}
-		if len(raw) > 0 && raw[len(raw)-1] == '\n' && len(bytes.TrimSpace(raw)) > 0 {
-			line, err := decodeTranscriptLine(raw, -int(start)-1, conversationID, transcriptID)
-			if err != nil {
-				logUnreadableLine(conversationID, "history", err)
-			} else {
-				line.offset = start
-				lines = append(lines, line)
-				out.lines++
-			}
-		}
-		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
-				break
-			}
-			return out, readErr
-		}
-	}
-	out.size = offset
-	for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
-		lines[i], lines[j] = lines[j], lines[i]
-	}
-	out.state = newWindowState(lines)
-	return out, nil
-}
-
-// newWindowState is a transcript state of lines given newest first.
 func newWindowState(newest []transcriptFileLine) *transcriptFileState {
 	state := &transcriptFileState{byID: make(map[string]transcriptFileLine, len(newest)), ordered: make([]transcriptFileLine, 0, len(newest))}
 	for n := len(newest) - 1; n >= 0; n-- {
@@ -208,6 +127,12 @@ func (f *TranscriptFiles) readHistoryPage(ctx context.Context, conversationID st
 	}
 	if err != nil {
 		return nil, 0, stats, err
+	}
+	// An explicit request for this page is also the backfill for old Discord
+	// records between the context floor and the first page. Use the lines
+	// already in hand without reading any other part of the conversation.
+	if !f.quiet {
+		noteDiscordDeliveredLines(conversationID, chunk.state)
 	}
 	// The group past the page only says an older page exists; a group whose
 	// messages begin before the chunk is read whole by the next page.

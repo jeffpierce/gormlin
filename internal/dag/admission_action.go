@@ -152,30 +152,9 @@ func (a *preparedAdmissionAction) finish() {
 	}
 }
 
-// preparedAdmissionEvidence never resolves an action and does not permit a
-// retry. Missing, in-flight or mismatched original evidence remains unknown.
-func (s *Store) preparedAdmissionEvidence(ctx context.Context, runID, taskID, attemptID, commandID seam.OpaqueID) (conversation.PreparedAgentRecovery, bool) {
-	jobs, err := s.jobs()
-	if err != nil {
-		return conversation.PreparedAgentRecovery{}, false
-	}
-	root, err := jobs.TryAuthorityID(ctx)
-	if err != nil {
-		return conversation.PreparedAgentRecovery{}, false
-	}
-	key := preparedAdmissionKey{root: root, run: string(runID), task: string(taskID)}
-	preparedAdmissions.Lock()
-	a := preparedAdmissions.items[key]
-	if a == nil || !a.held || !a.returned || a.attempt != string(attemptID) || a.command != string(commandID) {
-		preparedAdmissions.Unlock()
-		return conversation.PreparedAgentRecovery{}, false
-	}
-	preparedAdmissions.Unlock()
-	return a.selection.Snapshot()
-}
-
-// A peer recovery must not infer absence from a run snapshot while an action
-// is still active or its worktree effect predates the retained attempt.
+// Only a settled attempt releases its held Jobs use. An unfinished start or
+// a worktree created before the attempt still owns its slot, so no second
+// child or worktree can be started while siblings are reconciled.
 func (s *Store) checkPreparedAdmissionRun(ctx context.Context, run *runDoc) error {
 	jobs, err := s.jobs()
 	if err != nil {
@@ -185,19 +164,33 @@ func (s *Store) checkPreparedAdmissionRun(ctx context.Context, run *runDoc) erro
 	if err != nil {
 		return err
 	}
+	var spent []*preparedAdmissionAction
+	var busy bool
 	preparedAdmissions.Lock()
-	defer preparedAdmissions.Unlock()
 	for key, action := range preparedAdmissions.items {
 		if key.root != root || key.run != string(run.RunID) {
 			continue
 		}
 		if !action.held {
-			return admissionGuardOnce(s.admissionLogger(ctx), run.RunID, seam.OpaqueID(key.task), "admission_busy", "The first start of this task is still in progress.", "attempt_id", action.attempt)
+			busy = true
+			continue
 		}
 		task, attempt := run.attempt(seam.OpaqueID(action.attempt))
-		if task == nil || string(task.ID) != key.task || attempt == nil || attempt.AdmissionPending == nil || string(attempt.AdmissionPending.CommandID) != action.command {
-			return admissionGuardOnce(s.admissionLogger(ctx), run.RunID, seam.OpaqueID(key.task), "admission_effect_unconfirmed", "The first start of this task could not be confirmed, so no second copy was started.", "attempt_id", action.attempt, "command_id", action.command)
+		if attempt == nil || task == nil || string(task.ID) != key.task || attempt.AdmissionPending != nil {
+			continue
 		}
+		delete(preparedAdmissions.items, key)
+		preparedAdmissions.gitBytes -= action.gitBytes
+		spent = append(spent, action)
+	}
+	preparedAdmissions.Unlock()
+	for _, action := range spent {
+		action.use.finish()
+		s.admissionLogger(ctx).Info("DAG admission record released", "module", "dag", "run_id", action.key.run, "task_id", action.key.task,
+			"attempt_id", action.attempt, "command_id", action.command, "cause", "attempt_settled")
+	}
+	if busy {
+		return admissionBusy("A task in this run is still starting.")
 	}
 	return nil
 }

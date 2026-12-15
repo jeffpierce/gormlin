@@ -56,9 +56,6 @@ func (s *Store) prepareWorkExecution(ctx context.Context, producer *WorkProducer
 	work.mu.Unlock()
 	if exists {
 		previous := existing.enrollment
-		if previous.Producer != producer.identity {
-			return out, admissionProtocol("work_origin_producer_mismatch", "The work origin belongs to a different producer.")
-		}
 		return preparedWorkExecution{existing: &previous}, nil
 	}
 	if origin.kind != "child" {
@@ -111,9 +108,6 @@ func (s *Store) publishPreparedWorkExecution(ctx context.Context, prepared prepa
 	if existing, exists := work.enrollments[command.WorkOriginID]; exists {
 		work.mu.Unlock()
 		b.mu.Unlock()
-		if existing.enrollment.Producer != producer.identity {
-			return out, admissionProtocol("work_origin_producer_mismatch", "The work origin belongs to a different producer.")
-		}
 		return existing.enrollment, nil
 	}
 	work.mu.Unlock()

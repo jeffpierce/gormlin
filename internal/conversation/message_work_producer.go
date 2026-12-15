@@ -81,77 +81,51 @@ func (s *Store) OpenChildMessageProducer(ctx, lifetime context.Context, callerOp
 	if err != nil {
 		return nil, seam.WorkProducerIdentity{}, err
 	}
-	if admission, live := s.liveChildStopAdmission(st, originID); live {
-		return s.openLiveChildMessageProducer(ctx, lifetime, callerOperation, admission)
-	}
-	_, caller, _, err := s.openQualifiedChildCaller(ctx, lifetime, callerOperation)
+	caller, _, err := liveMessageCaller(ctx, callerOperation)
 	if err != nil {
 		return nil, seam.WorkProducerIdentity{}, err
 	}
-	job, archived, err := s.homes.Jobs.ReadRetained(string(originID))
-	if err != nil {
-		return nil, seam.WorkProducerIdentity{}, fmt.Errorf("read retained child assignment: %w", err)
-	}
-	if archived {
-		return nil, seam.WorkProducerIdentity{}, admissionConflict("child_archived_recovery", "The child assignment is archived. Unarchive it before requesting child control.")
-	}
-	var record childOriginRecord
-	if job.Kind != childJobKind || json.Unmarshal(job.Body, &record) != nil {
-		return nil, seam.WorkProducerIdentity{}, producerUnavailable("child_assignment_unreadable")
-	}
-	wanted := record.Admission.Producer
-	if known, kind, readErr := readWorkOriginProducer(ctx, originID); readErr == nil && (kind != "child" || known != wanted) {
-		return nil, wanted, producerUnavailable("child_original_producer_changed")
-	}
-	if !childMessageCallerMatches(caller, record.Admission) {
-		return nil, wanted, producerUnavailable("child_parent_scope")
-	}
-	producer, reopened, _, err := s.openQualifiedChildCaller(ctx, lifetime, wanted.ResourceID)
-	if err != nil {
-		return nil, wanted, err
-	}
-	if reopened != wanted {
-		return nil, wanted, producerUnavailable("child_original_producer_changed")
-	}
-	return producer, wanted, nil
-}
-
-// openQualifiedChildCaller verifies the process-local accepted actor rather
-// than treating a reconstructed resource ID as proof of its principal.
-func (s *Store) openQualifiedChildCaller(ctx, lifetime context.Context, operation seam.OpaqueID) (*WorkProducer, seam.WorkProducerIdentity, seam.Accepted, error) {
-	producer, identity, accepted, err := s.OpenMessageWorkProducer(ctx, lifetime, operation)
-	if err != nil {
-		return nil, identity, accepted, err
-	}
-	actual, origin, err := readAcceptedDispatch(ctx, operation)
-	if err != nil {
-		return nil, identity, accepted, err
-	}
-	if err := qualifyChildMessageAcceptance(accepted, actual, origin, identity); err != nil {
-		return nil, identity, accepted, err
-	}
-	return producer, identity, actual, nil
-}
-
-func qualifyChildMessageAcceptance(accepted, actual seam.Accepted, origin seam.AcceptedOrigin, identity seam.WorkProducerIdentity) error {
-	if accepted.SchemaVersion != actual.SchemaVersion || accepted.State != actual.State || accepted.OperationID != actual.OperationID ||
-		accepted.CommandID != actual.CommandID || accepted.ReceiptID != actual.ReceiptID || accepted.MessageID != actual.MessageID ||
-		accepted.ConversationID != actual.ConversationID || accepted.StandingAgentID != actual.StandingAgentID || accepted.ConversationHeadID != actual.ConversationHeadID ||
-		accepted.ExpectedConversationGeneration != actual.ExpectedConversationGeneration ||
-		actual.ConversationID != identity.ConversationID || actual.StandingAgentID != identity.StandingAgentID {
-		return producerUnavailable("child_caller_acceptance_changed")
-	}
-	principal := origin.Endpoint.PrincipalID
-	if origin.Kind == "work" && origin.Work != nil {
-		principal = origin.Work.Producer.PrincipalID
-		if origin.Endpoint.PrincipalID != "" && origin.Endpoint.PrincipalID != principal {
-			return producerUnavailable("child_caller_principal")
+	var owner seam.WorkProducerIdentity
+	if admission, live := s.liveChildStopAdmission(st, originID); live {
+		owner = admission.Producer
+	} else {
+		job, archived, err := s.homes.Jobs.ReadRetained(string(originID))
+		if err != nil {
+			return nil, owner, fmt.Errorf("read retained child assignment: %w", err)
 		}
+		if archived {
+			return nil, owner, admissionConflict("child_archived_recovery", "The child assignment is archived. Unarchive it before requesting child control.")
+		}
+		var record childOriginRecord
+		if job.Kind != childJobKind || json.Unmarshal(job.Body, &record) != nil {
+			return nil, owner, producerUnavailable("child_assignment_unreadable")
+		}
+		owner = record.Admission.Producer
 	}
-	if principal == "" || principal != identity.PrincipalID {
-		return producerUnavailable("child_caller_principal")
+	if !childOwnerCallerMatches(caller, owner) {
+		return nil, owner, producerUnavailable("child_parent_scope")
 	}
-	return nil
+	producer, err := s.openProducerForIdentity(lifetime, owner)
+	return producer, owner, err
+}
+
+// openQualifiedChildCaller reads the process's accepted record for the caller
+// and returns its capability, identity and acceptance. The record is the
+// caller proof; it is not compared with a second copy of itself.
+func (s *Store) openQualifiedChildCaller(ctx, lifetime context.Context, operation seam.OpaqueID) (*WorkProducer, seam.WorkProducerIdentity, seam.Accepted, error) {
+	identity, accepted, err := liveMessageCaller(ctx, operation)
+	if err != nil {
+		return nil, identity, accepted, err
+	}
+	producer, err := s.openProducerForIdentity(lifetime, identity)
+	return producer, identity, accepted, err
+}
+
+// openProducerForIdentity builds a capability for an identity this Store
+// already holds in process: a child assignment's saved owner or the accepted
+// caller. The identity addresses the resource; nothing reads it again.
+func (s *Store) openProducerForIdentity(lifetime context.Context, identity seam.WorkProducerIdentity) (*WorkProducer, error) {
+	return s.NewWorkProducer(lifetime, identity, func(context.Context, seam.WorkProducerIdentity, int64) error { return nil })
 }
 
 // ReadMessageWorkOrigin returns the exact accepted work origin attached to a

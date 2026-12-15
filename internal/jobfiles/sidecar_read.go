@@ -11,17 +11,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
-// readSidecarUnlocked is ReadSidecar's read. The jobs-home mutex is held only for the placement (where the job's
-// envelope and this sidecar are: a few stats); the file is opened sharing delete, read whole and closed outside it,
-// and decoded after the handle is closed. A run's review sidecar is up to ~10 MB and its decode took 50-200 ms
-// under the mutex at boot, so every archived job read and control write queued behind the review book's load.
-//
-// Outside the mutex a concurrent move (archive, unarchive) may rename the file between the placement and the
-// open; the read then finds nothing and asks for the placement once more. Once open, sharing delete lets the move
-// rename it under the handle, and the read returns that one whole version. A replace (WriteSidecar) renames a temp
-// file over this one, so the reader sees the old or the new version, never a mix; on Windows that rename is refused
-// while this handle is open, and the writer retries it for a bounded time and logs that it waited
-// (filestore replaceRetry): the handle is open only for the read of the bytes, not their decode.
+// Read and decode outside the Jobs mutex. A move can rename the open
+// share-delete handle, so it still yields one complete version. A replace
+// on Windows must wait for the handle to close. Only the open and read
+// share the job's sidecar gate with WriteSidecar. JSON decoding can overlap
+// a subsequent write.
 //
 // A placement that comes back "this job has no envelope", or the open's not-exist, is a move's gap unless the job's
 // placement generation was still and unchanged across the look (placement_generation.go): the gap is between the
@@ -46,7 +40,10 @@ func (s *Store) readSidecarUnlocked(id, ext string, v any) (err error) {
 				hook()
 			}
 			readFrom := time.Now()
+			gate := &s.sidecarHandles[placementStripe(id)]
+			gate.RLock()
 			data, err = s.readSidecarFile(rel)
+			gate.RUnlock()
 			read += time.Since(readFrom)
 		}
 		if err == nil {

@@ -30,10 +30,14 @@ func failTranscriptSync(t *testing.T) *atomic.Bool {
 
 func waitSyncRetryDone(t *testing.T, files *TranscriptFiles, id string) {
 	t.Helper()
+	path, _, err := files.path(id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		files.mapMu.Lock()
-		running := files.syncing[id]
+		running := files.syncing[path]
 		files.mapMu.Unlock()
 		if !running {
 			return
@@ -211,7 +215,7 @@ func TestArchiveWhileSyncRetryHandleOpen(t *testing.T) {
 }
 
 // Building work history after a failed Sync reads what is there: the admission read
-// and the command scan both succeed.
+// and the command lookup both succeed.
 func TestWorkReplayBuildsHistoryAfterSyncFailure(t *testing.T) {
 	ctx := context.Background()
 	s, files, cmd, accepted, origin := workReplayFixture(t)
@@ -225,9 +229,9 @@ func TestWorkReplayBuildsHistoryAfterSyncFailure(t *testing.T) {
 	if err != nil || !got.Found {
 		t.Fatalf("admission read = %+v, %v", got, err)
 	}
-	found, err := s.scanRetainedWorkCommand(ctx, "cmd")
+	found, err := s.readRetainedWorkCommand(ctx, "conv", "cmd")
 	if err != nil || !found.Found {
-		t.Fatalf("command scan = %+v, %v", found, err)
+		t.Fatalf("command lookup = %+v, %v", found, err)
 	}
 	failing.Store(false)
 	waitSyncRetryDone(t, files, "conv")

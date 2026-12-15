@@ -9,8 +9,7 @@ import (
 )
 
 // A decision whose transcript write failed stays here with the producer and
-// claim that made it. The next call with the same command id writes that
-// decision and is answered with it; the call's own request is not compared.
+// claim that made it. Only a retry of that request can finish the write.
 type pendingWorkDecision struct {
 	producer  seam.WorkProducerIdentity
 	decision  seam.WorkAdmissionDecision
@@ -26,6 +25,10 @@ func (w *WorkDispatch) reconcilePendingDecision(ctx context.Context) (*seam.Acce
 	if pending == nil {
 		work.mu.Unlock()
 		return nil, nil
+	}
+	if err := w.matchWorkRequest(pending.decision.Command); err != nil {
+		work.mu.Unlock()
+		return nil, err
 	}
 	// Another call is writing this decision right now; two writers would
 	// append it twice and race on the claim.
@@ -44,7 +47,7 @@ func (w *WorkDispatch) reconcilePendingDecision(ctx context.Context) (*seam.Acce
 	}()
 	// The kept claim is resumed with the identity it was reserved under, the
 	// pending decision's own command and producer.
-	claim, err := resumeOwnedCommand(pending.claimKind, w.command.CommandID, workCommandReservationIdentity(pending.decision.Command, pending.producer), pending.decision.Observation.OperationID)
+	claim, err := resumeOwnedCommand(pending.claimKind, w.command.CommandID)
 	if err != nil {
 		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_decision_pending", "Gormlin could not resume the command claim for this work.")
 	}

@@ -82,41 +82,6 @@ func (s *Store) workReplayWindow(ctx context.Context, conversation seam.OpaqueID
 	return files.windowLines(ctx, string(conversation))
 }
 
-// scanRetainedWorkCommand finds a command's admission or decision in the
-// conversations whose lines named it in this process (work_command_index.go),
-// newest first. in names the conversations the command was sent to, when the
-// caller knows them: their read windows are loaded first, so a command sent
-// before this start is found after a restart.
-func (s *Store) scanRetainedWorkCommand(ctx context.Context, command seam.OpaqueID, in ...seam.OpaqueID) (workReplayCommandRead, error) {
-	var out workReplayCommandRead
-	if command == "" {
-		return out, nil
-	}
-	files, err := s.archiveFiles()
-	if err != nil {
-		return out, err
-	}
-	for _, conversation := range in {
-		if conversation == "" {
-			continue
-		}
-		if _, err := s.workReplayWindow(ctx, conversation); err != nil {
-			return out, err
-		}
-	}
-	names := workCommandIndexFor(files).names(indexKey{id: command})
-	for i := len(names) - 1; i >= 0; i-- {
-		found, err := s.readRetainedWorkCommand(ctx, seam.OpaqueID(names[i]), command)
-		if err != nil {
-			return out, err
-		}
-		if found.Found {
-			return found, nil
-		}
-	}
-	return out, nil
-}
-
 // readRetainedWorkCommand is the newest admission or decision of command in
 // one conversation's read window.
 func (s *Store) readRetainedWorkCommand(ctx context.Context, conversation, command seam.OpaqueID) (workReplayCommandRead, error) {

@@ -64,7 +64,6 @@ type flightMemory struct {
 	wakes                 map[seam.OpaqueID]*wakeRecord
 	wakeSequenceMu        sync.Mutex
 	wakeSeq               int64
-	wakeSequenceRoots     map[string]bool
 	wakeVisibilityPending map[seam.OpaqueID]int
 	stops                 map[seam.OpaqueID]*seam.RecoveryStopIntent
 	previews              map[seam.OpaqueID]seam.RecoveryPreviewSnapshot
@@ -150,9 +149,6 @@ func visibleInboxItem(r *inboxRecord) seam.InboxItem {
 	item := r.item
 	if r.rehome != nil {
 		item.Cause = "rollover_settlement_pending"
-		if r.rehome.ioPanic {
-			item.Cause = "rollover_io_unknown"
-		}
 	}
 	return item
 }
@@ -230,12 +226,6 @@ func (s *Store) movePendingInbox(ctx context.Context, from, to seam.OpaqueID) (i
 			}
 			if old := f.rehomeAttempts[r.item.ItemID]; old != nil && old != a {
 				return moved, inboxRehomePending()
-			}
-			if a.snapshot == nil {
-				a.snapshot, err = snapshotInboxRehome(f, r)
-				if err != nil {
-					return moved, err
-				}
 			}
 			f.rehomeAttempts[r.item.ItemID] = a
 		}

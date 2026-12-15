@@ -155,61 +155,34 @@ func conflict(typ, msg string) error {
 }
 func held(typ, msg string) error { return typed(seam.CodeDAGHeld, seam.PhaseValidation, typ, msg) }
 
+// The run owns its immutable producer. A task stop also has a live
+// attempt check, installed by OpenStopTargetProducer.
 func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
-	return s.openWorkProducer(ctx, lifetime, runID, s.admissionRead, "")
-}
-
-// OpenReconcileProducer reads child results for a run. Reconciliation can
-// settle retained host state without requiring the parent conversation to keep
-// the same standing-agent metadata it had at admission.
-func (s *Store) OpenReconcileProducer(ctx, lifetime context.Context, runID seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
-	return s.openWorkProducer(ctx, lifetime, runID, s.admissionRead, "reconcile")
-}
-
-func (s *Store) openWorkProducer(ctx, lifetime context.Context, runID seam.OpaqueID, read func(context.Context, seam.OpaqueID, func(*runDoc) error) error, maintenanceAction string) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
-	var proof runProducerIdentity
-	if err := read(ctx, runID, func(r *runDoc) error {
-		proof = producerIdentityForRun(r)
+	var id seam.WorkProducerIdentity
+	if err := s.admissionRead(ctx, runID, func(r *runDoc) error {
+		id = producerIdentityForRun(r)
 		return nil
 	}); err != nil {
-		return nil, seam.WorkProducerIdentity{}, err
+		return nil, id, err
 	}
-	p, err := s.newWorkProducer(ctx, lifetime, proof, read, maintenanceAction)
-	return p, proof.identity, err
+	p, err := s.newWorkProducer(lifetime, id, checkRunContext)
+	return p, id, err
 }
 
-type runProducerIdentity struct {
-	identity   seam.WorkProducerIdentity
-	definition string
+func producerIdentityForRun(r *runDoc) seam.WorkProducerIdentity {
+	return seam.WorkProducerIdentity{Kind: producerKind, ResourceID: r.RunID, PrincipalID: seam.OpaqueID(r.Principal),
+		StandingAgentID: r.Parent.StandingAgentID, ConversationID: r.Parent.ConversationID}
 }
 
-func producerIdentityForRun(r *runDoc) runProducerIdentity {
-	return runProducerIdentity{
-		identity: seam.WorkProducerIdentity{Kind: producerKind, ResourceID: r.RunID, PrincipalID: seam.OpaqueID(r.Principal),
-			StandingAgentID: r.Parent.StandingAgentID, ConversationID: r.Parent.ConversationID},
-		definition: r.DefinitionDigest,
-	}
+func checkRunContext(ctx context.Context, _ seam.WorkProducerIdentity, _ int64) error {
+	return ctx.Err()
 }
 
-func (s *Store) newWorkProducer(ctx, lifetime context.Context, proof runProducerIdentity, read func(context.Context, seam.OpaqueID, func(*runDoc) error) error, maintenanceAction string) (*conversation.WorkProducer, error) {
-	// The producer is the run's own saved parent; the parent conversation is
-	// not re-read to compare its standing agent.
-	id := proof.identity
-	validator := func(ctx context.Context, got seam.WorkProducerIdentity, rev int64) error {
-		if rev != producerRevision || got != id {
-			return invalid("producer_revision", "DAG producer revision is immutable")
-		}
-		return read(ctx, id.ResourceID, func(r *runDoc) error {
-			if producerIdentityForRun(r) != proof {
-				return invalid("producer_identity", "DAG run producer identity changed")
-			}
-			return nil
-		})
-	}
+func (s *Store) newWorkProducer(lifetime context.Context, id seam.WorkProducerIdentity, check conversation.WorkProducerValidator) (*conversation.WorkProducer, error) {
 	if lifetime == nil {
 		lifetime = s.lifetime
 	}
-	return s.conversations.NewWorkProducer(lifetime, id, validator)
+	return s.conversations.NewWorkProducer(lifetime, id, check)
 }
 
 var _ seam.DAGControl = (*Store)(nil)

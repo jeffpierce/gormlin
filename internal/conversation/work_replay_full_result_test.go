@@ -54,7 +54,7 @@ func TestRetainedWorkFullResultExactAndArchived(t *testing.T) {
 	if err = s.LoadChildOrigins(); err != nil {
 		t.Fatal(err)
 	}
-	producer := childOwnProducer(t, ctx, s, entry.Admission)
+
 	response := seam.TextContent("exact retained response")
 	result := seam.Result{Envelope: seam.Envelope{SchemaVersion: seam.SchemaResult, OperationID: entry.Accepted.OperationID, Causal: seam.Causal{CommandID: entry.Command.CommandID}},
 		ConversationID: entry.Accepted.ConversationID, StandingAgentID: entry.Accepted.StandingAgentID, MessageID: entry.Accepted.MessageID,
@@ -75,7 +75,7 @@ func TestRetainedWorkFullResultExactAndArchived(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		got, readErr := s.readRetainedWorkFullResult(ctx, producer, entry.Command, result.OperationID, result.ReceiptID)
+		got, _, readErr := s.readColdChildProviderResult(ctx, entry.Command.WorkOriginID, seam.ChildResultSource{OperationID: result.OperationID, ReceiptID: result.ReceiptID})
 		if readErr != nil || !reflect.DeepEqual(got, result) {
 			t.Fatalf("archived=%v got=%+v err=%v", archived, got, readErr)
 		}

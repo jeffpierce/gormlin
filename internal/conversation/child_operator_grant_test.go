@@ -71,7 +71,7 @@ func TestChildPermissionCapSurvivesProcessRestart(t *testing.T) {
 		if err = store.LoadChildOrigins(); err != nil {
 			t.Fatal(err)
 		}
-		origin, readErr := loadOriginForIdentity(ctx, identity, id)
+		origin, readErr := loadWorkOrigin(id)
 		if readErr != nil {
 			t.Fatal(readErr)
 		}

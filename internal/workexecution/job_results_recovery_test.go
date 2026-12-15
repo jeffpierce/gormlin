@@ -93,28 +93,23 @@ func TestArchivedParentResultIsDeliveredOnceOnUnarchive(t *testing.T) {
 	}
 }
 
-// A parent read that fails for a transient reason (a transcript, or the parent status of a final hold) keeps the
-// retry armed at its backoff; each retry is a full pass (Prime's ruling, 18:28 PT). Once the reads succeed the result
-// is delivered once, recovery logs one idle INFO, and no timer is left.
+// A parent status read that fails for a transient reason (a final hold's parent) keeps the retry armed at its
+// backoff; each retry is a full pass (Prime's ruling, 18:28 PT). Once the read succeeds the result is delivered
+// once, recovery logs one idle INFO, and no timer is left.
 func TestTransientParentReadIsRetriedAtBackoffThenIdle(t *testing.T) {
 	r := newRecoveryRig(t)
 	r.add("plain", 20, plainJob)
 	r.add("final", 2, finalHeldJob)
 	r.add("owed", 1, owedJob)
-	r.failing["owed-000"] = 2
-	r.statusErr["chat-final-000"] = 1000
+	r.statusErr["chat-final-000"] = 2
 	r.pass()
 	if len(r.idleInfos()) != 0 {
-		t.Fatal("recovery said idle while reads were failing")
+		t.Fatal("recovery said idle while a parent status read was failing")
 	}
-	first := r.fire() // the transcript fails again
-	r.mu.Lock()
-	r.statusErr["chat-final-000"] = 0
-	r.mu.Unlock()
-	second := r.fire() // both reads succeed: the result is queued and delivered
-	t.Logf("retries fired after %v and %v; published %v", first, second, r.publishedCounts())
-	if first != 2*time.Second || second != 4*time.Second {
-		t.Errorf("retry delays %v, %v; want the 2s, 4s backoff", first, second)
+	first := r.fire() // the status read succeeds: the result is delivered and recovery settles
+	t.Logf("retry fired after %v; published %v", first, r.publishedCounts())
+	if first != 2*time.Second {
+		t.Errorf("retry delay %v; want the 2s backoff", first)
 	}
 	if got := r.publishedCounts()["job-result-owed-000"]; got != 1 || len(r.publishedCounts()) != 1 {
 		t.Errorf("published %v; want job-result-owed-000 once", r.publishedCounts())

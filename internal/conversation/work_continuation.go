@@ -7,6 +7,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// validateWorkContinuationScope checks the live facts a successor command
+// carries: it is a successor, its origin is not stopped, the named rollover is
+// committed and belongs to the named predecessor, and its destination is that
+// rollover's real successor.
 func validateWorkContinuationScope(ctx context.Context, cmd seam.WorkDispatchCommand) error {
 	if cmd.Sequence < 2 || cmd.PreviousOperationID == "" || cmd.RolloverCommandID == "" {
 		return admissionProtocol("work_continuation_shape", "The successor invocation is missing its rollover coordinates.")
@@ -18,16 +22,11 @@ func validateWorkContinuationScope(ctx context.Context, cmd seam.WorkDispatchCom
 	if err != nil {
 		return err
 	}
-	work.mu.Lock()
-	latest, ok := work.latestInvocationLocked(cmd.WorkOriginID)
-	work.mu.Unlock()
-	if !ok {
-		return conversationMissing("work_invocation_missing")
-	}
-	if latest.OperationID != string(cmd.PreviousOperationID) || string(rollover.SourceOperationID) != latest.OperationID {
+	if string(rollover.SourceOperationID) != string(cmd.PreviousOperationID) {
 		slog.Info("work continuation refused", "module", "conversation", "work_origin_id", cmd.WorkOriginID,
-			"reason", "predecessor", "latest_operation_id", latest.OperationID, "previous_operation_id", cmd.PreviousOperationID)
-		return admissionConflict("work_continuation_predecessor", "The successor does not follow the exact latest accepted invocation.")
+			"reason", "rollover_source", "rollover_command_id", cmd.RolloverCommandID,
+			"source_operation_id", rollover.SourceOperationID, "previous_operation_id", cmd.PreviousOperationID)
+		return admissionConflict("work_continuation_predecessor", "The rollover does not belong to the successor's predecessor.")
 	}
 	if rollover.Phase != "committed" || rollover.Successor == nil {
 		return admissionConflict("work_continuation_rollover", "The exact predecessor rollover has not committed.")
@@ -42,7 +41,10 @@ func validateWorkContinuationScope(ctx context.Context, cmd seam.WorkDispatchCom
 	return nil
 }
 
-func (s *Store) validateWorkContinuation(ctx context.Context, cmd seam.WorkDispatchCommand, originalOperation seam.OpaqueID) error {
+// validateWorkContinuation is the admission fence: the successor must follow
+// the latest accepted invocation of its origin, at the next sequence, with the
+// inbox batch it planned.
+func (s *Store) validateWorkContinuation(ctx context.Context, cmd seam.WorkDispatchCommand) error {
 	if err := validateWorkContinuationScope(ctx, cmd); err != nil {
 		return err
 	}
@@ -55,7 +57,9 @@ func (s *Store) validateWorkContinuation(ctx context.Context, cmd seam.WorkDispa
 	if latest.Invocation.Sequence+1 != cmd.Sequence {
 		return admissionConflict("work_continuation_order", "A prior successor invocation changed.")
 	}
-	if latest.OperationID != string(cmd.PreviousOperationID) || (latest.OperationID == string(originalOperation) && cmd.Sequence != 2) {
+	if latest.OperationID != string(cmd.PreviousOperationID) {
+		slog.Info("work continuation refused", "module", "conversation", "work_origin_id", cmd.WorkOriginID,
+			"reason", "predecessor", "latest_operation_id", latest.OperationID, "previous_operation_id", cmd.PreviousOperationID)
 		return admissionConflict("work_continuation_predecessor", "The successor does not follow the latest accepted invocation.")
 	}
 	items, sourceChanged, err := s.pendingInbox(ctx, cmd.Target.ConversationID, false)

@@ -97,7 +97,6 @@ type GoalAccountingSnapshot struct {
 	CompletionReceiptID OpaqueID           `json:"completion_receipt_id"`
 	GoalRevision        uint64             `json:"goal_revision"`
 	EvidenceFingerprint string             `json:"evidence_fingerprint"`
-	PreviousSnapshotID  OpaqueID           `json:"previous_snapshot_id,omitempty"`
 	State               string             `json:"state"`
 	Reason              string             `json:"reason,omitempty"`
 	CreatedAt           time.Time          `json:"created_at"`

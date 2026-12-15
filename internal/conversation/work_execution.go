@@ -42,7 +42,7 @@ func (s *Store) ReadWorkExecution(ctx context.Context, p *WorkProducer, origin s
 	if err = p.validFor(s); err != nil {
 		return out, err
 	}
-	out.Enrollment, err = s.readExecutionEnrollment(ctx, origin, p.identity)
+	out.Enrollment, err = s.readExecutionEnrollment(origin)
 	if err != nil {
 		return out, err
 	}

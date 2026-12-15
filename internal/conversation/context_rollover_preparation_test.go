@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestRolloverPreparationRetriesDurableCloseout(t *testing.T) {
+func TestRolloverPreparationStampsTheSavedResultRow(t *testing.T) {
 	ctx := context.Background()
 	h, err := homes.Open(t.TempDir(), nil)
 	if err != nil {
@@ -42,21 +42,6 @@ func TestRolloverPreparationRetriesDurableCloseout(t *testing.T) {
 		}
 		hub.mu.Unlock()
 	})
-	if err := s.PreparePendingContextRollovers(ctx); err == nil {
-		t.Fatal("missing retained child did not fail preparation")
-	}
-	if _, marked := s.ChildResultCloseoutRollover(obs.ResultID); marked {
-		t.Fatal("failed write was published as a closeout")
-	}
-	pending, err := s.ListPendingContextRollovers(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, item := range pending {
-		if item.CommandID == id {
-			t.Fatal("incomplete preparation was made actionable")
-		}
-	}
 	if err := s.saveChildOrigin(childOriginRecord{Admission: seam.ChildAdmission{WorkOriginID: origin}}); err != nil {
 		t.Fatal(err)
 	}

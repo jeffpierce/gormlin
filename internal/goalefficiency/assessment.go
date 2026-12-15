@@ -23,11 +23,7 @@ func (s *Service) Assess(ctx context.Context, command seam.GoalEfficiencyAssessC
 	if !ok {
 		return seam.GoalEfficiencyAssessment{}, fmt.Errorf("accepted completion unavailable")
 	}
-	chain, chainErr := loadAcceptanceLineage(all, first)
-	lineageState, lineageReason := acceptanceLineageStatus(all, chain)
-	if chainErr != nil {
-		lineageState, lineageReason = "unavailable", "Linked acceptance history is unavailable or cyclic."
-	}
+	chain, acceptedState, acceptedReason := acceptedWork(all, first)
 	rubrics, err := s.readRubrics()
 	if err != nil {
 		return seam.GoalEfficiencyAssessment{}, err
@@ -49,8 +45,8 @@ func (s *Service) Assess(ctx context.Context, command seam.GoalEfficiencyAssessC
 			comparable = false
 		}
 	}
-	snapshots, attempts, evidenceState, evidenceReason := collectLineageEvidence(ctx, s.goals, s.specs, chain)
-	state, reason := mergeEvidenceState(lineageState, lineageReason, evidenceState, evidenceReason)
+	snapshots, attempts, evidenceState, evidenceReason := completionUsage(ctx, s.goals, s.specs, chain)
+	state, reason := mergeEvidenceState(acceptedState, acceptedReason, evidenceState, evidenceReason)
 	token := tokenAttemptResult(rubric.TokenBaseline, attempts, snapshots, state, reason, comparable)
 	money := moneyAttemptResult(rubric.MoneyBaseline, attempts, snapshots, state, reason, comparable)
 	out := seam.GoalEfficiencyAssessment{
@@ -58,8 +54,8 @@ func (s *Service) Assess(ctx context.Context, command seam.GoalEfficiencyAssessC
 		RubricID: rubric.RubricID, RubricVersion: rubric.Version, GoalID: first.GoalID,
 		GoalRevision: first.GoalRevision, SpecDigest: first.SpecDigest, CompletionReceiptID: first.CompletionReceiptID,
 		ComparableScope: first.ComparableScope, Complexity: first.Complexity,
-		EvidenceFingerprint: fingerprint(chain, rubric, snapshots), LinkedCompletions: linkedCompletions(chain, snapshots),
-		Token: token, Money: money, CreatedAt: now(),
+		LinkedCompletions: linkedCompletions(chain, snapshots),
+		Token:             token, Money: money, CreatedAt: now(),
 	}
 	out.Eligibility, out.EligibilityReason = overall(token, money, rubric.TokenBaseline != nil, rubric.MoneyBaseline != nil)
 	home, err := s.home()

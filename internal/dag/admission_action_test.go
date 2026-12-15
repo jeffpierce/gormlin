@@ -68,9 +68,6 @@ func TestPreparedAdmissionEnteredPanicRetainsOriginalUse(t *testing.T) {
 		a.enter()
 		panic("entered panic")
 	}()
-	if _, ok := s.preparedAdmissionEvidence(ctx, "run", "task", "attempt", "command"); ok {
-		t.Fatal("interrupted admission falsely reported a selected failure")
-	}
 	if _, err = peer.beginPreparedAdmission(ctx, "run", "task", "new-attempt", "new-command"); !admissionNeedsReconciliation(err) {
 		t.Fatalf("interrupted original did not retain ownership: %v", err)
 	}

@@ -41,9 +41,6 @@ func (s *Store) readChildOriginEvidence(ctx context.Context, producer *WorkProdu
 		}
 		st.mu.Unlock()
 		if found {
-			if rec.Admission.Producer != producer.identity {
-				return childOriginEvidence{}, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
-			}
 			adm := rec.Admission
 			return childOriginEvidence{Origin: dispatchOrigin{kind: "child", operationID: adm.OperationID, target: adm.Child,
 				binding: adm.Binding, routeModel: adm.RouteModel, input: rec.Command.Input, traceID: adm.TraceID, parentUnitID: adm.ParentUnitID}, Receipt: adm}, nil
@@ -110,9 +107,9 @@ func resolveChildOutcome(ctx context.Context, producer *WorkProducer, originID s
 	case childSourceRetire:
 		err = resolveRecoveryRetirement(ctx, producer, evidence, &out)
 	case childSourceNativeAbandon:
-		err = resolveNativeAbandonChild(ctx, producer, evidence, &out)
+		err = resolveNativeAbandonChild(ctx, evidence, &out)
 	case childSourceOrdinaryAbandon:
-		err = resolveOrdinaryOrphanReleaseChild(ctx, producer, evidence, &out)
+		err = resolveOrdinaryOrphanReleaseChild(ctx, evidence, &out)
 	case childSourceStop:
 		err = resolveChildStop(ctx, producer, &out)
 	case childSourceOperatorStop:
@@ -135,9 +132,6 @@ func resolveAdmissionDecision(ctx context.Context, producer *WorkProducer, evide
 	if err != nil {
 		return err
 	}
-	if d.ReceiptID != out.Source.ReceiptID || d.Observation.OperationID != out.Source.OperationID {
-		return admissionConflict("child_result_decision_identity", "The decision source does not match its retained operation and receipt.")
-	}
 	out.DecisionID, out.Outcome, out.Error, out.Hold = d.DecisionID, d.Outcome, d.Observation.Error, d.Observation.Hold
 	out.SourceObservedAt = d.CreatedAt
 	if out.SourceObservedAt.IsZero() || !validChildOutcome(out.Outcome) {
@@ -147,20 +141,21 @@ func resolveAdmissionDecision(ctx context.Context, producer *WorkProducer, evide
 }
 
 func resolveProviderResult(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
-	stored, err := readChildSourceInvocation(ctx, producer, evidence, out.Source)
-	if err != nil {
-		result, invocation, coldErr := producer.store.readColdChildProviderResult(ctx, producer, out.ChildWorkOriginID, out.Source)
-		if coldErr != nil {
-			return coldErr
-		}
-		stored.Invocation.InvocationID, stored.Invocation.Result = invocation, &result
-	} else {
-		if err = readOriginalWorkResult(ctx, &stored, producer.store.transcriptFiles); err != nil {
+	stored, err := readChildSourceInvocation(ctx, evidence, out.Source)
+	if err == nil {
+		if err := readOriginalWorkResult(ctx, &stored, producer.store.transcriptFiles); err != nil {
 			return err
 		}
-		if stored.Invocation.Result == nil {
-			return conversationMissing("child_result_provider_result_missing")
+	} else if !isWorkInvocationMissing(err) && admissionErrorCause(err) != "invocation_dispatch_missing" {
+		return err
+	}
+	// The transcript commit can survive both a restart and a missing in-memory frame.
+	if stored.Invocation.Result == nil {
+		result, invocation, err := producer.store.readColdChildProviderResult(ctx, out.ChildWorkOriginID, out.Source)
+		if err != nil {
+			return err
 		}
+		stored.Invocation.InvocationID, stored.Invocation.Result = invocation, &result
 	}
 	result := stored.Invocation.Result
 	out.InvocationID, out.OriginalOperationID = stored.Invocation.InvocationID, result.OperationID

@@ -2,14 +2,13 @@ package goalefficiency
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math/big"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func collectLineageEvidence(ctx context.Context, goals seam.GoalAuthority, specs seam.GoalSpecRevisionReader,
+func completionUsage(ctx context.Context, goals seam.GoalAuthority, specs seam.GoalSpecRevisionReader,
 	chain []seam.GoalEfficiencyAcceptanceEvent) ([]seam.GoalAccountingSnapshot, []seam.GoalAttemptAccounting, string, string) {
 	allSnapshots := make([]seam.GoalAccountingSnapshot, 0)
 	attempts := make([]seam.GoalAttemptAccounting, 0)
@@ -22,7 +21,7 @@ func collectLineageEvidence(ctx context.Context, goals seam.GoalAuthority, specs
 			var err error
 			retained, err = reader.ReadEfficiencyCompletionEvidence(ctx, accepted)
 			if err != nil {
-				return allSnapshots, attempts, "unavailable", "Exact linked specification, completion receipt, or accounting is unavailable."
+				return allSnapshots, attempts, "unavailable", "Could not read usage for a linked completion."
 			}
 		} else {
 			page, err := goals.ReadGoal(ctx, seam.GoalReadQuery{GoalID: accepted.GoalID, PrincipalID: accepted.PrincipalID, Limit: 1})
@@ -51,46 +50,24 @@ func collectLineageEvidence(ctx context.Context, goals seam.GoalAuthority, specs
 		}
 		attempts = append(attempts, latest.Accounting.Attempts...)
 	}
-	unique, conflict := deduplicateAttempts(attempts)
-	if conflict {
-		return allSnapshots, unique, "unavailable", "One canonical attempt ID has conflicting retained evidence."
-	}
-	if len(unique) == 0 && state == "complete" {
-		return allSnapshots, unique, "unavailable", "No attributed attempts provide a measurable workload."
-	}
-	return allSnapshots, unique, state, reason
-}
-
-func deduplicateAttempts(attempts []seam.GoalAttemptAccounting) ([]seam.GoalAttemptAccounting, bool) {
-	byID := make(map[seam.OpaqueID]seam.GoalAttemptAccounting, len(attempts))
-	encoded := make(map[seam.OpaqueID]string, len(attempts))
+	// Newer accepted work was collected first. If a retry or rework
+	// references the same paid attempt, count it once at its newest value.
+	seen := make(map[seam.OpaqueID]bool, len(attempts))
+	unique := attempts[:0]
 	for _, attempt := range attempts {
 		id := attempt.Membership.AttemptID
 		if id == "" {
-			return uniqueAttempts(byID), true
+			return allSnapshots, unique, "incomplete", "An unallocated charge cannot be counted separately."
 		}
-		data, err := json.Marshal(attempt)
-		if err != nil {
-			return uniqueAttempts(byID), true
+		if !seen[id] {
+			seen[id] = true
+			unique = append(unique, attempt)
 		}
-		if prior, exists := encoded[id]; exists {
-			if prior != string(data) {
-				return uniqueAttempts(byID), true
-			}
-			continue
-		}
-		encoded[id] = string(data)
-		byID[id] = attempt
 	}
-	return uniqueAttempts(byID), false
-}
-
-func uniqueAttempts(byID map[seam.OpaqueID]seam.GoalAttemptAccounting) []seam.GoalAttemptAccounting {
-	out := make([]seam.GoalAttemptAccounting, 0, len(byID))
-	for _, item := range byID {
-		out = append(out, item)
+	if len(unique) == 0 && state == "complete" {
+		return allSnapshots, unique, "unavailable", "There are no attributed attempts to measure."
 	}
-	return out
+	return allSnapshots, unique, state, reason
 }
 
 func tokenAttemptResult(b *seam.GoalEfficiencyTokenBaseline, attempts []seam.GoalAttemptAccounting, snapshots []seam.GoalAccountingSnapshot, state, reason string, comparable bool) seam.GoalEfficiencyMetricResult {

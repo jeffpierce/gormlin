@@ -34,7 +34,6 @@ func (a *Authority) StartForeground(ctx, parentLifetime context.Context, intent 
 	if !compatibleJobParent(parent, foreground.Parent) {
 		return seam.JobForegroundAdmission{}, problem(seam.CodeJobConflict, "foreground parent differs from the accepted source")
 	}
-	foreground.SourceQualified = true
 	intent.Producer = producer
 	if err := validateProducer(producer); err != nil {
 		return seam.JobForegroundAdmission{}, err

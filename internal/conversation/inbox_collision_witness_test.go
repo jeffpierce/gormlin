@@ -119,24 +119,22 @@ func TestDiscordAdmissionBusyAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := s.transcriptFiles
-	unlockConv2 := files.lockConv(string(target.ConversationID), "test")
-	state, _, _, err := files.state(string(target.ConversationID))
+	factLines, err := files.discordFactLines(string(target.ConversationID))
 	if err != nil {
-		unlockConv2()
 		t.Fatal(err)
 	}
 	var event discordEventLine
-	var eventEntry string
-	for _, line := range state.ordered {
-		if line.Kind == factKinds && line.Fact == factDiscordEventAdmitted {
-			var e discordEventLine
-			if json.Unmarshal(line.Value, &e) == nil && e.EventID == a.Source.EventID {
-				event, eventEntry = e, line.EntryID
-			}
+	foundEvent := false
+	for _, line := range factLines {
+		if line.Fact != factDiscordEventAdmitted {
+			continue
+		}
+		var e discordEventLine
+		if json.Unmarshal(line.Value, &e) == nil && e.EventID == a.Source.EventID {
+			event, foundEvent = e, true
 		}
 	}
-	unlockConv2()
-	if eventEntry == "" {
+	if !foundEvent {
 		t.Fatal("missing initial exact event fact")
 	}
 	pending := &inboxSubmissionAttempt{item: seam.InboxItem{ItemID: first.Item.ItemID, ConversationID: target.ConversationID}}

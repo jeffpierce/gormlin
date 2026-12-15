@@ -53,7 +53,18 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 		if err := ctx.Err(); err != nil {
 			return held
 		}
-		pub, deliveryErr := e.jobPublisher.PublishJobResult(ctx, row.ResultID, revision)
+		var pub seam.JobResultPublication
+		var deliveryErr error
+		if row.Publication != nil {
+			// The wake was already published and its receipt saved; it is not sent
+			// again. The saved receipt is what the delivery records.
+			pub = *row.Publication
+			e.log.Info("job result already published; the saved receipt is kept", "module", "workexecution", "result_id", row.ResultID,
+				"job_id", row.Result.Source.JobID, "wake_origin_id", pub.Wake.WorkOriginID, "receipt_id", pub.ReceiptID, "queued_state", row.State,
+				"effect", "no second wake is published; the delivery is recorded as enrolled with the saved receipt")
+		} else {
+			pub, deliveryErr = e.jobPublisher.PublishJobResult(ctx, row.ResultID, revision)
+		}
 		delivery := seam.JobResultDelivery{State: seam.JobResultEnrolled, Publication: &pub}
 		if deliveryErr != nil {
 			delivery.State, delivery.ReasonCode, delivery.Publication = seam.JobResultHeld, jobDeliveryReason("publication", deliveryErr), row.Publication
@@ -62,7 +73,15 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 			// refusal, so it is held for review rather than retried every backoff.
 			held = held || !(conversationMissing(deliveryErr) || jobs.JobResultHoldIsFinal(delivery.ReasonCode))
 		}
-		_, recordErr := e.jobResults.RecordJobResultDelivery(ctx, row.ResultID, row.Revision, delivery)
+		var recordErr error
+		var retention *seam.JobResultRetentionError
+		if errors.As(deliveryErr, &retention) {
+			recordErr = retention.Err
+		} else if deliveryErr != nil || row.Publication != nil {
+			// A new wake has already enrolled before activation. Legacy receipts
+			// and holds have no queue write to finish the handoff.
+			_, recordErr = e.jobResults.RecordJobResultDelivery(ctx, row.ResultID, row.Revision, delivery)
+		}
 		parentStatus := seam.JobResultParentStatus{State: seam.JobResultParentUnreadable, Cause: "parent_status_reader_unavailable"}
 		parentRecheckAvailable := false
 		if recordErr == nil && deliveryErr != nil && jobs.JobResultHoldIsFinal(delivery.ReasonCode) {
@@ -84,8 +103,9 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 		}
 		if recordErr != nil {
 			held = true
-			e.notes.Fail(e.log, slog.LevelError, "retain:"+string(row.ResultID), boundedError(recordErr), "job result delivery retention incomplete",
-				"receipt", true, "result_id", row.ResultID, "job_id", row.Result.Source.JobID, "effect", "delivery state not saved; retried at backoff", "cause", boundedError(recordErr))
+			cause := boundedError(recordErr)
+			e.notes.Fail(e.log, slog.LevelError, "retain:"+string(row.ResultID), cause, "job result delivery retention incomplete",
+				"receipt", true, "result_id", row.ResultID, "job_id", row.Result.Source.JobID, "effect", "delivery state not saved; retried at backoff", "cause", cause)
 			continue
 		}
 		e.notes.Recover(e.log, "retain:"+string(row.ResultID), "job result delivery retention recovered", "result_id", row.ResultID)

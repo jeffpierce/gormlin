@@ -100,9 +100,6 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 		if _, err = s.ValidateWorkerRecoveryInvocation(ctx, *req.Recovery, true); err != nil {
 			return seam.OrphanInspection{}, err
 		}
-		if err = validateRecoveryActionArguments(*req.Recovery, "inspect_native", req.OperationID); err != nil {
-			return seam.OrphanInspection{}, err
-		}
 	}
 	view := orphanInspection(req, c, observation)
 	s.log.Info("conversation.orphan.owner_observed", "module", "conversation", "operation_id", req.OperationID, "conversation_id", req.ConversationID, "head_id", req.ExpectedHeadID, "generation", req.ExpectedGeneration, "owner_endpoint_id", c.owner.EndpointID, "owner_state", observation.State, "reason", observation.Reason, "release_allowed", view.ReleaseAllowed, "remote_outcome", "unobserved")

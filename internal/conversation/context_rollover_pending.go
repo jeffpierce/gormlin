@@ -37,7 +37,15 @@ func (s *Store) prepareRolloverFact(ctx context.Context, commandID seam.OpaqueID
 	for strings.HasSuffix(base, " (continued)") {
 		base = strings.TrimSuffix(base, " (continued)")
 	}
-	fact := rolloverFact{View: committed, Start: start, Title: base + " (continued)", TitleSource: facts.TitleSource}
+	grant, delegated, err := s.ReadDelegatedConversationGrant(ctx, current.ConversationID)
+	if err != nil {
+		return rolloverFact{}, nil, err
+	}
+	authority := &rolloverAuthority{}
+	if delegated {
+		authority.Child = &conversationChildAuthority{Grant: grant}
+	}
+	fact := rolloverFact{View: committed, Start: start, Authority: authority, Title: base + " (continued)", TitleSource: facts.TitleSource}
 	hub.mu.Lock()
 	record.pendingFact = &fact
 	hub.mu.Unlock()

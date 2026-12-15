@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,7 +22,7 @@ import (
 
 const (
 	// windowHeadMaxBytes bounds a head's forward read; it stops earlier at the
-	// first message, or a plain file's first admission, result or turn fact.
+	// first message, or the first admission, result or turn fact.
 	windowHeadMaxBytes = 1 << 20
 	// factContextFloor marks a saved compaction: the turns at or below its
 	// generation are covered by a summary and never read back for the model.
@@ -56,14 +55,9 @@ func (f *TranscriptFiles) readTranscriptWindow(ctx context.Context, path, conver
 	}
 	var newest []transcriptFileLine
 	var floor, carried int64
-	forward := false // a compressed (archived) file streams oldest first, whole
+
 	// The scan itself stops at the context floor (transcript_reverse.go).
-	stats, err := f.scanTranscriptNewest(ctx, conversationID, transcriptID, "window", time.Time{}, func(line transcriptFileLine, newestFirst bool) bool {
-		if !newestFirst {
-			forward = true
-			newest = append(newest, line)
-			return true
-		}
+	stats, err := f.scanTranscriptNewest(ctx, conversationID, transcriptID, "window", time.Time{}, func(line transcriptFileLine) bool {
 		if line.Kind == factKinds {
 			if floor == 0 {
 				floor = floorOfFact(line)
@@ -84,21 +78,14 @@ func (f *TranscriptFiles) readTranscriptWindow(ctx context.Context, path, conver
 	if err != nil {
 		return nil, 0, err
 	}
-	// Past a context floor the head and the newest lines may not meet. A
-	// plain file's head ends before its first turn line (readTranscriptHead),
-	// so it holds facts only: the window's turns (admissions, results) all
-	// run unbroken to the end of the file and a result missing from them is
-	// missing from the file (transcript_interrupted_turns.go). A compressed
-	// file is read whole, so its head and newest lines always meet.
+	// The head has only creation facts. Turn records come from the
+	// uninterrupted window after the newest context floor.
 	for _, line := range head {
 		state.byID[line.EntryID] = line
 		state.ordered = append(state.ordered, line)
 	}
 	for n := range newest {
 		line := newest[len(newest)-1-n]
-		if forward {
-			line = newest[n]
-		}
 		if _, seen := state.byID[line.EntryID]; seen {
 			continue
 		}
@@ -130,35 +117,33 @@ func floorOfFact(line transcriptFileLine) int64 {
 	return 0
 }
 
-// readTranscriptHead reads the file forward until its first message line or
-// windowHeadMaxBytes: the facts a conversation states when it is made. A
-// plain file's head can stop earlier, at its first admission, result or turn
-// fact (opensTurnState): the lines that close a turn follow it and the head
-// never reads them, so an admission or queued item whose closing line lies
-// between the head and the newest lines would read as still open. A compressed
-// file has no tail read (readTranscriptLite), so its head keeps the turn lines
-// before the first message; its readers stream the whole file and settle them.
+// Read only the creation facts. A later line may close a turn outside
+// the head, so the head must never supply a pending turn.
 func readTranscriptHead(path, conversationID, transcriptID string) ([]transcriptFileLine, int64, error) {
-	file, compressed, err := openTranscriptStream(path)
+	file, _, err := openTranscriptScanStream(path)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer file.Close()
-	reader := bufio.NewReader(file)
+	reader := bufio.NewReader(io.LimitReader(file, windowHeadMaxBytes))
 	var lines []transcriptFileLine
 	var read int64
 	for read < windowHeadMaxBytes {
+		prefix, _ := reader.Peek(512)
+		if kind := lineKind(prefix); kind != "" && kind != factKinds {
+			break
+		}
 		raw, readErr := reader.ReadBytes('\n')
 		start := read
 		read += int64(len(raw))
 		if len(raw) > 0 && raw[len(raw)-1] == '\n' {
-			if kind := lineKind(raw); kind == "message" || !compressed && kind != factKinds {
+			if lineKind(raw) != factKinds {
 				break
 			}
 			line, decodeErr := decodeTranscriptLine(raw, -int(start)-1, conversationID, transcriptID)
 			if decodeErr != nil {
 				logUnreadableLine(conversationID, "head", decodeErr)
-			} else if !compressed && opensTurnState(line) {
+			} else if opensTurnState(line) {
 				break
 			} else {
 				line.offset = start
@@ -172,7 +157,7 @@ func readTranscriptHead(path, conversationID, transcriptID string) ([]transcript
 			return nil, read, readErr
 		}
 	}
-	return lines, read, nil
+	return lines, read + int64(reader.Buffered()), nil
 }
 
 // opensTurnState reports a turn's fact line: a policy hold, which summaryFold
@@ -191,8 +176,8 @@ const (
 )
 
 // readTranscriptLite is the file's head lines and its newest lines, the way
-// Claude Code's readHeadAndTail reads a session for its list. A compressed
-// (archived) file gives its head only.
+// Claude Code's readHeadAndTail reads a session for its list. Only single-stream
+// legacy archives are listed from their head alone.
 func readTranscriptLite(path, conversationID, transcriptID string) (*transcriptFileState, error) {
 	head, _, err := readTranscriptHead(path, conversationID, transcriptID)
 	if err != nil {
@@ -219,53 +204,39 @@ func readTranscriptLite(path, conversationID, transcriptID string) (*transcriptF
 // transcript file (more when no whole line fits). torn says the file ends in
 // an incomplete line, which is left out.
 func readTranscriptTail(path, conversationID string) ([]transcriptFileLine, bool, error) {
-	file, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
+	file, err := openTranscriptRange(path)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, errSequentialGzip) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, false, err
-	}
-	size := info.Size()
-	for want := int64(liteTailBytes); want <= liteTailMaxBytes; want *= 4 {
-		start := size - want
-		if start < 0 {
-			start = 0
-		}
-		buf := make([]byte, size-start)
-		if _, err := file.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
-			return nil, false, err
-		}
-		torn := len(buf) > 0 && buf[len(buf)-1] != '\n'
-		if torn {
-			buf = buf[:bytes.LastIndexByte(buf, '\n')+1]
-		}
-		if start > 0 {
-			first := bytes.IndexByte(buf, '\n')
-			if first < 0 || first == len(buf)-1 {
-				continue // no whole line yet
-			}
-			buf = buf[first+1:]
-		}
-		var lines []transcriptFileLine
-		for len(buf) > 0 {
-			end := bytes.IndexByte(buf, '\n')
-			line, err := decodeTranscriptLine(buf[:end+1], -1, conversationID, "")
+	cursor := file.backward(0)
+	var stats transcriptScanStats
+	var lines []transcriptFileLine
+	for cursor.pos > 0 && len(lines) == 0 && stats.bytes < liteTailMaxBytes {
+		_, err := cursor.step(min(int64(liteTailBytes), liteTailMaxBytes-stats.bytes), &stats, func(raw []byte, off int64) bool {
+			line, err := decodeTranscriptLine(raw, -int(off)-1, conversationID, "")
 			if err != nil {
 				logUnreadableLine(conversationID, "tail", err)
 			} else {
+				line.offset = off
 				lines = append(lines, line)
 			}
-			buf = buf[end+1:]
+			return true
+		})
+		if err != nil {
+			return nil, false, err
 		}
-		return lines, torn, nil
 	}
-	return nil, false, nil
+	if cursor.pos > 0 && len(lines) == 0 {
+		slog.Warn("conversation tail has no complete line", "module", "conversation", "conversation_id", conversationID, "bytes", stats.bytes)
+	}
+	for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
+		lines[i], lines[j] = lines[j], lines[i]
+	}
+	return lines, stats.tornTailIgnored, nil
 }
 
 // logUnreadableLine reports a line that is not JSON the host can read. The
@@ -284,7 +255,7 @@ func (f *TranscriptFiles) operationMessages(ctx context.Context, conversationID,
 		return [2]Message{}, err
 	}
 	var pair [2]Message
-	_, err = f.scanTranscriptNewest(ctx, conversationID, transcriptID, "operation_messages", time.Time{}, func(line transcriptFileLine, _ bool) bool {
+	_, err = f.scanTranscriptNewest(ctx, conversationID, transcriptID, "operation_messages", time.Time{}, func(line transcriptFileLine) bool {
 		if line.Kind != "message" || line.OperationID != operationID || line.Message == nil {
 			return true
 		}

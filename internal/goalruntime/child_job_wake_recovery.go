@@ -69,9 +69,6 @@ func (r *Runtime) recoverChildJobWake(ctx, lifetime context.Context, store comma
 		return r.store.FinishChildJobWake(ctx, candidate.GoalID, candidate.Job)
 	}
 	d := candidate.Decision
-	if !exactChildWakeDecision(candidate, *d) {
-		return fmt.Errorf("goal child wake decision identity differs")
-	}
 	if d.Outcome != seam.GoalBoundaryContinueReady {
 		switch d.Outcome {
 		case seam.GoalBoundaryJoinInbox, seam.GoalBoundaryAwaitChildren, seam.GoalBoundaryAwaitOperator, seam.GoalBoundaryAwaitProvider, seam.GoalBoundaryNotActive, seam.GoalBoundaryCoverageUnavailable, seam.GoalBoundaryInterruptedByHostShutdown:
@@ -80,8 +77,8 @@ func (r *Runtime) recoverChildJobWake(ctx, lifetime context.Context, store comma
 			return fmt.Errorf("goal child wake decision outcome %q is not recognized; inspect it before retrying", d.Outcome)
 		}
 	}
-	if d.ContinuationCommand == "" || d.Admission != nil {
-		return fmt.Errorf("goal child wake was admitted or has incomplete command evidence; inspect its outcome")
+	if d.Admission != nil {
+		return fmt.Errorf("goal child wake was already admitted; inspect its outcome")
 	}
 	recovery, ok := store.(resumeWakeRecovery)
 	if !ok {
@@ -92,26 +89,22 @@ func (r *Runtime) recoverChildJobWake(ctx, lifetime context.Context, store comma
 		return fmt.Errorf("goal child wake target unavailable: %v", err)
 	}
 	target := page.Goals[0].Target
-	if target.PrincipalID != candidate.PrincipalID || target.StandingAgentID == "" {
-		return fmt.Errorf("goal child wake successor chain unavailable: the goal's target names no principal or agent")
+	if target.ChainState == "unavailable" || target.StandingAgentID == "" {
+		cause := target.ChainReason
+		if cause == "" {
+			cause = "the goal's chat could not be read"
+		}
+		return fmt.Errorf("goal child wake target is unavailable: %s", cause)
 	}
-	// A decision made before the goal was moved is still the goal's (continuation_lineage.go); it cannot run
-	// in the chat the goal left, and the goal's next decision in its new chat makes it obsolete.
-	switch lineage := r.continuationLineage(candidate.GoalID, *d, target, target.StandingAgentID); lineage {
-	case lineageForeign:
-		return fmt.Errorf("goal child wake successor chain unavailable: decision %s aims at chat %s (chain from %s), not on the goal's chain from %s nor a chat the goal was moved from",
-			d.DecisionID, d.Target.Current.ConversationID, d.Target.Original.ConversationID, target.Original.ConversationID)
-	case lineageMovedFrom:
-		if done, err := r.finishIfObsolete(ctx, candidate, *d, target, lineage, "not_inspected_goal_moved"); done || err != nil {
+	// A decision made in a chat the goal has left cannot run there; its wake would be withdrawn at delivery.
+	// Finish it once the goal's next decision in its current chat exists, otherwise hold it for that decision.
+	if !continuationTargetOnCurrentChain(*d, target, candidate.PrincipalID, target.StandingAgentID) {
+		if done, err := r.finishIfObsolete(ctx, candidate, *d, target, "not_inspected_goal_moved"); done || err != nil {
 			return err
 		}
 		return movedChildWakeHeld(candidate, *d, target)
 	}
-	var expected seam.OpaqueID
-	if d.InboxBinding != nil {
-		expected = d.InboxBinding.InboxItemID
-	}
-	observed, err := recovery.InspectGoalWakeRecovery(ctx, target, candidate.GoalID, d.ContinuationCommand, expected)
+	observed, err := recovery.InspectGoalWakeRecovery(ctx, target, candidate.GoalID, d.ContinuationCommand)
 	if err != nil {
 		return err
 	}
@@ -122,24 +115,17 @@ func (r *Runtime) recoverChildJobWake(ctx, lifetime context.Context, store comma
 	}
 	// A wake whose decision the goal has moved past can never be restored (claimed by a turn that never
 	// recorded its admission, settled, or prepared and then overtaken): finish it instead of holding it.
-	if done, err := r.finishIfObsolete(ctx, candidate, *d, target, lineageCurrent, observed.State); done || err != nil {
+	if done, err := r.finishIfObsolete(ctx, candidate, *d, target, observed.State); done || err != nil {
 		return err
 	}
 	if observed.State != "safe" {
 		return fmt.Errorf("goal child wake delivery is %s; inspect it before retrying", observed.State)
 	}
-	_, err = recovery.RestoreGoalWake(ctx, target, candidate.GoalID, d.ContinuationCommand, expected, func(bindCtx context.Context, wake seam.WakeAdmission) error {
-		if wake.CommandID != d.ContinuationCommand || (expected != "" && wake.WorkOriginID != expected) {
-			return fmt.Errorf("goal child wake prepared identity changed")
-		}
+	_, err = recovery.RestoreGoalWake(ctx, target, candidate.GoalID, d.ContinuationCommand, func(bindCtx context.Context, wake seam.WakeAdmission) error {
 		return r.store.RestoreChildJobWakeBinding(bindCtx, candidate, d.DecisionID, wake.WorkOriginID, wake.CommandID)
 	})
 	if err != nil {
 		return err
 	}
 	return r.store.FinishChildJobWake(ctx, candidate.GoalID, candidate.Job)
-}
-
-func exactChildWakeDecision(candidate goals.ChildJobWakeCandidate, d seam.GoalContinuationDecision) bool {
-	return candidate.PrincipalID != "" && d.GoalID == candidate.GoalID && d.GoalRevision == candidate.GoalRevision && d.BoundaryOperationID == "" && d.BoundaryCommandID == candidate.Job.JobID && d.Target.PrincipalID == candidate.PrincipalID
 }

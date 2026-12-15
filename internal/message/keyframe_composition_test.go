@@ -26,8 +26,8 @@ func (*keyframeContextStore) SaveContextCheckpoint(context.Context, seam.Context
 	return fmt.Errorf("below-threshold request must not create a checkpoint")
 }
 
-func (s *keyframeContextStore) ReadContextBootstrap(context.Context, seam.OpaqueID) (string, error) {
-	return s.bootstrap, nil
+func (s *keyframeContextStore) ReadContextBootstrap(context.Context, seam.OpaqueID) string {
+	return s.bootstrap
 }
 
 // Exercise production appenders and ordinary preparation across two requests:

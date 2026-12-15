@@ -7,10 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A decision whose transcript write failed answers the next call with its
-// command id, also when that call's request differs from the decided one: the
-// kept claim is resumed under the decided request, and nothing is compared.
-func TestPendingWorkDecisionAnswersAChangedRetry(t *testing.T) {
+func TestPendingWorkDecisionSurvivesAChangedRetry(t *testing.T) {
 	s, producer, dispatch, send, accepted := workStopFixture(t)
 	accepted.State = seam.AcceptanceRejected
 	accepted.Error = &seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "synthetic refusal"}
@@ -25,8 +22,15 @@ func TestPendingWorkDecisionAnswersAChangedRetry(t *testing.T) {
 	}
 	ctx, saves := seam.WithWorkDecisionSaves(context.Background())
 	_, replay, err := retry.Prepare(ctx)
+	if replay != nil || admissionErrorCause(err) != "command_identity_conflict" {
+		t.Fatalf("changed retry got the pending decision: %+v %v", replay, err)
+	}
+	if _, saved := saves.SavedFor(accepted.OperationID); saved {
+		t.Fatal("changed retry wrote the decision")
+	}
+	_, replay, err = dispatch.Prepare(ctx)
 	if err != nil || replay == nil || replay.OperationID != accepted.OperationID || replay.State != seam.AcceptanceRejected {
-		t.Fatalf("changed retry did not get the pending decision: %+v %v", replay, err)
+		t.Fatalf("original retry did not get the pending decision: %+v %v", replay, err)
 	}
 	if _, saved := saves.SavedFor(accepted.OperationID); !saved {
 		t.Fatal("the call that wrote the pending decision did not say so")

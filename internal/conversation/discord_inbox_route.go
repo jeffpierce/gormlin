@@ -14,9 +14,6 @@ func discordTarget(ctx context.Context, a seam.DiscordInboxAdmission) (seam.Conv
 		main, err := readStandingRoute(ctx)
 		return main.Target, err
 	}
-	if err := registerLoadedDiscordRoutes(); err != nil {
-		return seam.ConversationCoordinate{}, err
-	}
 	st := discordState
 	st.mu.Lock()
 	thread, haveThread := st.threads[discordRouteKey{string(a.Source.IntegrationID), a.Source.BotID, a.Source.DMChannelID, intent.RemoteThreadID}]
@@ -38,7 +35,7 @@ func discordTarget(ctx context.Context, a seam.DiscordInboxAdmission) (seam.Conv
 }
 
 // bindDiscordThread maps the event's thread to its conversation, recording the
-// binding in the conversation's transcript first. A mapped thread is left as is.
+// binding in the conversation's journal first. A mapped thread is left as is.
 func bindDiscordThread(source seam.DiscordSourceEvent, target seam.ConversationCoordinate, attachment seam.ConversationAttachment) error {
 	return bindDiscordThreadContext(context.Background(), source, target, attachment)
 }

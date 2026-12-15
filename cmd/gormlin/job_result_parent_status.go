@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
@@ -18,13 +17,12 @@ func (r jobResultParentStatusReader) ReadJobResultParentStatus(ctx context.Conte
 	if r.conversations == nil {
 		return seam.JobResultParentStatus{State: seam.JobResultParentUnreadable, Cause: "conversation_reader_unavailable"}, nil
 	}
-	_, err := r.conversations.ReadHistoricalConversationCoordinate(ctx, parent.Conversation.ConversationID)
+	placement, err := r.conversations.PlaceConversation(ctx, parent.Conversation.ConversationID)
 	if err != nil {
-		var typed seam.TypedError
-		if errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
-			return seam.JobResultParentStatus{State: seam.JobResultParentConversationGone, EvidenceSource: "conversation_lookup", Cause: "conversation_missing"}, nil
-		}
 		return seam.JobResultParentStatus{State: seam.JobResultParentUnreadable, Cause: "conversation_lookup_failed"}, err
+	}
+	if placement == conversation.ConversationPlacementMissing {
+		return seam.JobResultParentStatus{State: seam.JobResultParentConversationGone, EvidenceSource: "conversation_lookup", Cause: "conversation_missing"}, nil
 	}
 	if parent.ParentWorkOriginID == nil {
 		// A primary chat (no work origin) never ends while the conversation

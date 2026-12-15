@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,9 +11,9 @@ import (
 
 // captureResultInJob saves a new observation and any safe state transition in
 // one replacement. A job state that later control already changed is left as it
-// is; the observation is saved either way. If the replacement fails after it
-// reached storage, the observation is kept in memory and the same record is
-// written again in the background (persistChildResultLater).
+// is; the observation is saved either way. A replacement that fails is returned
+// to the caller with its cause and nothing is kept in memory: a result is
+// captured only once the job file holds it.
 func (s *Store) captureResultInJob(ctx context.Context, root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand, obs seam.ChildResultObservation, hold *pendingCaptureHold) (known bool, lease *childCapturePendingLease, resultErr error) {
 	if hold == nil || hold.pin == nil || !s.homes.Jobs.SameAuthority(hold.store) {
 		return false, nil, pendingCaptureConflict()
@@ -33,59 +32,76 @@ func (s *Store) captureResultInJob(ctx context.Context, root string, producer se
 	invocationLive := workInvocationPresent(obs.ChildWorkOriginID)
 	childJobMu.Lock()
 	defer childJobMu.Unlock()
-	job, archived, err := s.homes.Jobs.ReadRetained(string(obs.ChildWorkOriginID))
-	if err != nil {
-		return false, nil, fmt.Errorf("read child assignment for result: %w", err)
-	}
-	if archived {
-		return false, nil, admissionConflict("child_archived_recovery", "The child assignment is archived. Unarchive it before capturing a new result.")
-	}
-	rec, latest, _, err := captureSettlementEvidence(job, obs)
-	if err != nil {
-		return false, nil, err
-	}
-	if latest != nil && latest.ResultSequence >= obs.ResultSequence {
-		return false, nil, fmt.Errorf("retained child result order changed; retry")
-	}
-	next, stateKnown, err := captureNextJob(job, rec, latest, obs, invocationLive)
-	if err != nil {
-		return false, nil, err
-	}
-	lease, err = reservePendingChildCapture(root, producer, command, obs, job, next, stateKnown, hold)
-	if err != nil {
-		return false, nil, err
-	}
+	// A lease still held on the way out belongs to an attempt that failed or
+	// panicked before the caller took it; release it.
 	defer func() {
 		if value := recover(); value != nil {
-			lease.release()
+			if lease != nil {
+				lease.release()
+			}
 			panic(value)
 		}
-		if resultErr != nil {
+		if lease != nil && resultErr != nil {
 			lease.release()
 		}
 	}()
-	matched, attempted, err := s.homes.Jobs.ReplaceActiveIfUnchangedPinned(ctx, job, next, hold.pin, &notify)
-	if err != nil {
-		if !attempted {
-			lease.finishDetached()
+	for attempt := 0; ; attempt++ {
+		job, archived, err := s.homes.Jobs.ReadRetained(string(obs.ChildWorkOriginID))
+		if err != nil {
+			return false, nil, fmt.Errorf("read child assignment for result: %w", err)
+		}
+		if archived {
+			return false, nil, admissionConflict("child_archived_recovery", "The child assignment is archived. Unarchive it before capturing a new result.")
+		}
+		rec, latest, found, err := captureSettlementEvidence(job, obs)
+		if err != nil {
 			return false, nil, err
 		}
-		// The file holds the old or the new bytes; this process knows the result it
-		// meant to save. Capture succeeds from memory and the job file catches up.
-		if s.log != nil {
-			s.log.Warn("conversation.child.result_write_failed", "module", "conversation", "result_id", safeLogID(obs.ResultID),
-				"child_origin_id", safeLogID(obs.ChildWorkOriginID), "cause", err.Error(),
-				"effect", "result kept in memory and captured; the job file write is retried in the background")
+		if found {
+			// Another writer saved this result while the capture was reading.
+			// The file already holds it; there is nothing to add.
+			return false, nil, nil
 		}
-		s.persistChildResultLater(obs)
+		if latest != nil && latest.ResultSequence >= obs.ResultSequence {
+			return false, nil, fmt.Errorf("retained child result order changed; retry")
+		}
+		next, stateKnown, err := captureNextJob(job, rec, latest, obs, invocationLive)
+		if err != nil {
+			return false, nil, err
+		}
+		lease, err = reservePendingChildCapture(root, producer, command, obs, job, next, stateKnown, hold)
+		if err != nil {
+			return false, nil, err
+		}
+		matched, attempted, err := s.homes.Jobs.ReplaceActiveIfUnchangedPinned(ctx, job, next, hold.pin, &notify)
+		if err != nil {
+			lease.finishDetached()
+			lease = nil
+			if attempted {
+				// The file may hold the new bytes after all. If it holds this
+				// result the capture is saved; otherwise the write failed and
+				// the caller gets that failure, so nothing is published from a
+				// result the job file does not hold.
+				if job2, _, readErr := s.homes.Jobs.ReadRetained(string(obs.ChildWorkOriginID)); readErr == nil {
+					if _, _, saved, evErr := captureSettlementEvidence(job2, obs); evErr == nil && saved {
+						return stateKnown, nil, nil
+					}
+				}
+				return false, nil, fmt.Errorf("save child result %s in its job file: %w", safeLogID(obs.ResultID), err)
+			}
+			return false, nil, err
+		}
+		if matched {
+			return stateKnown, lease, nil
+		}
+		// The retained record changed between the read and the write. Read it
+		// again and capture into what is there now, instead of failing.
 		lease.finishDetached()
-		return stateKnown, lease, nil
+		lease = nil
+		if attempt >= 2 {
+			return false, nil, journalError(seam.CodeRouteUnavailable, "child_result_job_changed", "The child assignment kept changing during result capture; retry.")
+		}
 	}
-	if !matched {
-		lease.finishDetached()
-		return false, nil, journalError(seam.CodeRouteUnavailable, "child_result_job_changed", "The child assignment changed during result capture; retry.")
-	}
-	return stateKnown, lease, nil
 }
 
 // captureNextJob builds the replacement that adds obs to the child's job file.
@@ -156,42 +172,38 @@ func (s *Store) checkCapturedResultSettlement(obs seam.ChildResultObservation) e
 	return nil
 }
 
-// captureSettlementEvidence validates result identity and sequence inside one
-// retained envelope. Sequence orders captured observations, not later Stops.
-// A result written twice is read as one row (collapseResultRows), and the
-// returned record is what a capture writes back.
+// captureSettlementEvidence reads the child record a capture settles into. It
+// answers three questions only: the record as a capture writes it back (one
+// row per result id), the latest result by sequence, and whether this result
+// id is already saved. Sequence orders captured observations, not later Stops.
+// A row with no result id or no ordering is skipped, never refused; two rows
+// of one result id are read as the last row (collapseResultRows). A job of
+// another kind and a body that does not decode are real read errors and are
+// returned as such.
 func captureSettlementEvidence(job jobfiles.Job, expected seam.ChildResultObservation) (childOriginRecord, *seam.ChildResultObservation, bool, error) {
 	var rec childOriginRecord
-	if job.Kind != childJobKind || json.Unmarshal(job.Body, &rec) != nil || rec.Admission.WorkOriginID != expected.ChildWorkOriginID ||
-		rec.Admission.Producer != expected.Producer || rec.Admission.Child != expected.Child || rec.Admission.Destination != expected.Parent {
-		return rec, nil, false, fmt.Errorf("retained child assignment identity changed")
+	if job.Kind != childJobKind {
+		return rec, nil, false, fmt.Errorf("child result capture: job %s has kind %q, not %q", job.ID, job.Kind, childJobKind)
+	}
+	if err := json.Unmarshal(job.Body, &rec); err != nil {
+		return rec, nil, false, fmt.Errorf("child result capture: decode child assignment %s: %w", job.ID, err)
 	}
 	rec.collapseResultRows()
-	sequences, sources := map[int64]bool{}, map[string]bool{}
 	var latest *seam.ChildResultObservation
 	found := false
 	for i := range rec.Results {
 		obs := &rec.Results[i]
-		key := obs.Source.Kind + "\x00" + string(obs.Source.ReceiptID)
-		if obs.SchemaVersion != seam.ChildResultSchema || obs.ResultID == "" || obs.ReceiptID == "" || obs.ResultSequence < 1 ||
-			obs.ChildWorkOriginID != expected.ChildWorkOriginID || obs.Producer != expected.Producer || obs.Child != expected.Child || obs.Parent != expected.Parent ||
-			!validChildOutcome(obs.Outcome) || validateChildResultSource(obs.Source) != nil || sequences[obs.ResultSequence] || sources[key] {
-			return rec, nil, false, fmt.Errorf("retained child results have inconsistent identity or ordering")
-		}
-		sequences[obs.ResultSequence], sources[key] = true, true
-		if latest == nil || obs.ResultSequence > latest.ResultSequence {
-			latest = obs
+		if obs.ResultID == "" {
+			continue // a row with no result id cannot name a saved result
 		}
 		if obs.ResultID == expected.ResultID {
-			want, wantErr := json.Marshal(expected)
-			got, gotErr := json.Marshal(*obs)
-			if wantErr != nil || gotErr != nil || !bytes.Equal(want, got) {
-				return rec, nil, false, fmt.Errorf("the retained child result differs from its captured identity")
-			}
 			found = true
 		}
-		if obs.Source.Kind == expected.Source.Kind && obs.Source.ReceiptID == expected.Source.ReceiptID && obs.ResultID != expected.ResultID {
-			return rec, nil, false, fmt.Errorf("the child result source already has another retained identity")
+		if obs.ResultSequence < 1 {
+			continue // a row with no ordering cannot be the latest
+		}
+		if latest == nil || obs.ResultSequence > latest.ResultSequence {
+			latest = obs
 		}
 	}
 	return rec, latest, found, nil

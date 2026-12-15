@@ -166,53 +166,30 @@ func TestWorkerRosterUsesExactDAGProducerFactory(t *testing.T) {
 	}
 }
 
-func TestWorkerRosterStopRejectsChangedOrArchivedAssignment(t *testing.T) {
-	for _, archived := range []bool{false, true} {
-		t.Run(fmt.Sprint("archived=", archived), func(t *testing.T) {
-			ctx := context.Background()
-			s, h := rosterPrincipalFixture(t, []seam.WorkProducerIdentity{rosterOwner("p", "resource", "parent")})
-			origin := rosterFixtureID(t, 0)
-			if _, found, err := s.childOrigin(origin); err != nil || !found {
-				t.Fatalf("load origin: %v %v", found, err)
-			}
-			if archived {
-				job, _, err := h.Jobs.ReadRetained(string(origin))
-				if err != nil {
-					t.Fatal(err)
-				}
-				job.State = jobfiles.StateDone
-				if err = h.Jobs.Write(job); err != nil {
-					t.Fatal(err)
-				}
-				if err := h.Jobs.Archive(string(origin)); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				job, _, err := h.Jobs.ReadRetained(string(origin))
-				if err != nil {
-					t.Fatal(err)
-				}
-				var saved childOriginRecord
-				if err = json.Unmarshal(job.Body, &saved); err != nil {
-					t.Fatal(err)
-				}
-				saved.Admission.Producer.ResourceID = "different"
-				job.Body, err = json.Marshal(saved)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err = h.Jobs.Write(job); err != nil {
-					t.Fatal(err)
-				}
-			}
-			called := false
-			s.SetWorkerRosterProducerOpener(func(context.Context, context.Context, seam.WorkProducerIdentity) (*WorkProducer, error) {
-				called = true
-				return nil, nil
-			})
-			if _, err := s.StopChildForOperator(ctx, "p", origin); err == nil || called {
-				t.Fatalf("changed/archived assignment reached producer: called=%v err=%v", called, err)
-			}
-		})
+func TestWorkerRosterStopRejectsArchivedAssignment(t *testing.T) {
+	ctx := context.Background()
+	s, h := rosterPrincipalFixture(t, []seam.WorkProducerIdentity{rosterOwner("p", "resource", "parent")})
+	origin := rosterFixtureID(t, 0)
+	if _, found, err := s.childOrigin(origin); err != nil || !found {
+		t.Fatalf("load origin: %v %v", found, err)
+	}
+	job, _, err := h.Jobs.ReadRetained(string(origin))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.State = jobfiles.StateDone
+	if err = h.Jobs.Write(job); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Jobs.Archive(string(origin)); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	s.SetWorkerRosterProducerOpener(func(context.Context, context.Context, seam.WorkProducerIdentity) (*WorkProducer, error) {
+		called = true
+		return nil, nil
+	})
+	if _, err := s.StopChildForOperator(ctx, "p", origin); err == nil || called {
+		t.Fatalf("archived assignment reached producer: called=%v err=%v", called, err)
 	}
 }

@@ -38,9 +38,6 @@ func (s *Store) SendMainMessage(ctx, lifetime context.Context, principal, sender
 		}
 		return item, err
 	}
-	if route.Target.StandingAgentID != target {
-		return item, catalogError(seam.CodeAgentUnavailable, "agent_route_owner_mismatch", "The saved Main belongs to a different agent.")
-	}
 	senderDefinition, err := s.verifyAgentDefinition(ctx, revision, sender, nil)
 	if err != nil {
 		return item, err

@@ -2,13 +2,12 @@ package heartbeat
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// claimSnapshot is the last schedule fire's immutable provenance in settings.
+// claimSnapshot is the last schedule fire's saved claim in settings.
 // It is not a delivery ledger: wakes, revisions and resolution history stay local.
 type claimSnapshot struct {
 	OccurrenceID            seam.OpaqueID               `json:"occurrence_id"`
@@ -49,17 +48,17 @@ func savedClaimFor(s *seam.HeartbeatSchedule, claims map[string]claimSnapshot) c
 	return c
 }
 
-// RestartProvenance is process-local proof, not a guessed missing wake handle.
-// exact is false for older settings whose claim-time coordinates were not saved.
-func (s *Store) RestartProvenance(principal, occurrence seam.OpaqueID) (restarted, exact bool) {
+// RestoredOccurrence reports whether this process reconstructed the occurrence
+// from a schedule's saved record at load, so any wake handle it names belonged
+// to the earlier process. It is memory ownership, not a re-qualification.
+func (s *Store) RestoredOccurrence(principal, occurrence seam.OpaqueID) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o := s.occurrences[string(occurrence)]
 	if o == nil || o.PrincipalID != principal {
-		return false, false
+		return false
 	}
-	exact, restarted = s.rebuilt[string(occurrence)]
-	return restarted, exact
+	return s.restored[string(occurrence)]
 }
 
 // RetryPendingSave catches up settings without re-admitting work. The exact
@@ -74,20 +73,4 @@ func (s *Store) RetryPendingSave(ctx context.Context) error {
 		return nil
 	}
 	return s.persistLocked()
-}
-
-// RememberRestartedWake adopts the committed transcript's wake ID for the
-// occurrence. The caller has matched the occurrence source reference.
-func (s *Store) RememberRestartedWake(principal, occurrence, wake seam.OpaqueID) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	o := s.occurrences[string(occurrence)]
-	if o == nil || o.PrincipalID != principal || !validID(wake) {
-		return fmt.Errorf("heartbeat: restarted occurrence %q was not found", occurrence)
-	}
-	o.WakeOriginID = wake
-	if schedule := s.schedules[string(o.ScheduleID)]; schedule != nil && schedule.LastOccurrenceID == occurrence {
-		schedule.LastWakeOriginID = wake
-	}
-	return nil
 }

@@ -10,7 +10,7 @@ import (
 
 // Discord cursors, stream projections and live delivery attempts are in process;
 // the routing books (reply routes, bound threads, admitted events) and the delivered
-// history are rebuilt from fact lines of the conversation transcripts (see
+// history are rebuilt from per-conversation Discord journals (see
 // discord_durable_facts.go).
 
 type discordCursorKey struct {
@@ -37,17 +37,17 @@ type discordRoute struct{ conversation, attachment seam.OpaqueID }
 type discordSource struct {
 	bot, operator, channel string
 	item, conversation     seam.OpaqueID
-	// rebuilt marks a source restored from the transcript at start: its inbox
+	// rebuilt marks a source restored from the journal at start: its inbox
 	// item belongs to an earlier process and may be gone.
 	rebuilt bool
+	queued  bool // the journal records admission after the inbox write
 	// lineAt is when the event line a rebuilt source came from was written.
-	lineAt           time.Time
-	destination      seam.DiscordDestination
-	outputStart      int64
-	outputPinned     bool
-	outputUnobserved bool
-	attempt          *discordInboxAttempt
-	pendingItem      *seam.InboxItem
+	lineAt       time.Time
+	destination  seam.DiscordDestination
+	outputStart  int64
+	outputPinned bool
+	attempt      *discordInboxAttempt
+	pendingItem  *seam.InboxItem
 }
 
 type discordRecord struct {
@@ -107,6 +107,8 @@ func RegisterDiscordRoute(integration seam.OpaqueID, bot, channel, remoteMessage
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	key := discordRouteKey{string(integration), bot, channel, remoteMessage}
-	d.messages[key] = discordRoute{conversation: conversation, attachment: attachment}
+	if _, exists := d.messages[key]; !exists {
+		d.messages[key] = discordRoute{conversation: conversation, attachment: attachment}
+	}
 	return nil
 }

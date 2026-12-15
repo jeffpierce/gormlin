@@ -69,8 +69,11 @@ func (s *Service) unobservedExecution(occurrence seam.HeartbeatOccurrence, state
 
 func (s *Service) observeOccurrenceExecution(ctx context.Context, occurrence seam.HeartbeatOccurrence) *seam.HeartbeatExecutionObservation {
 	now := time.Now().UTC()
-	if restarted, exact := s.Store.RestartProvenance(occurrence.PrincipalID, occurrence.OccurrenceID); restarted {
-		return s.observeRestartedExecution(ctx, occurrence, exact, now)
+	if s.Store.RestoredOccurrence(occurrence.PrincipalID, occurrence.OccurrenceID) {
+		// Reconstructed from the schedule's saved record at load: its wake
+		// handle, if any, belonged to the previous process. Its own saved
+		// resolution is the record. Nothing is re-read and nothing is assumed.
+		return restoredExecution(occurrence, now)
 	}
 	if occurrence.WakeOriginID == "" {
 		if occurrence.State == seam.HeartbeatOccurrenceHeld {

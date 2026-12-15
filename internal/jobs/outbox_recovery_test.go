@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -34,21 +33,10 @@ func TestDetachedResultRecoveryRefillsAndRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := map[seam.OpaqueID]bool{}
-	unreadable := true
-	observe := func(_ context.Context, id seam.OpaqueID, _ string) (bool, error) {
-		if id == "j0000" && unreadable {
-			return false, errors.New("transcript unavailable")
-		}
-		return done[id], nil
-	}
-	if _, err := s.RebuildOutbox(ctx, observe); err != nil {
+	if _, err := s.RebuildOutbox(ctx); err != nil {
 		t.Fatal(err)
 	}
-	unreadableBody, err := s.loadRetained(seam.JobTarget{JobID: "j0000"})
-	if err != nil || unreadableBody.Delivery == nil || unreadableBody.Delivery.ReasonCode != "job_result_source_evidence_unavailable" {
-		t.Fatalf("unreadable cause was not retained: %v", err)
-	}
-	for pass := 0; pass < 300 && len(done) < 503; pass++ {
+	for pass := 0; pass < 300 && len(done) < 504; pass++ {
 		rows, err := s.PendingJobResults(ctx, 100)
 		if err != nil {
 			t.Fatal(err)
@@ -65,53 +53,26 @@ func TestDetachedResultRecoveryRefillsAndRetries(t *testing.T) {
 	if len(s.outbox) != 0 || len(s.outboxByJob) != 0 {
 		t.Fatalf("settled entries remained in bounded queue: %d/%d", len(s.outbox), len(s.outboxByJob))
 	}
-	if len(done) != 503 {
-		t.Fatalf("expected 503 readable results, got %d", len(done))
-	}
-	unreadable = false
-	for pass := 0; pass < 20 && !done["j0000"]; pass++ {
-		rows, err := s.PendingJobResults(ctx, 100)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, row := range rows {
-			if row.Result.Source.JobID == "j0000" {
-				done["j0000"] = true
-			}
-		}
-	}
-	if !done["j0000"] {
-		t.Fatal("unreadable parent was not retried")
+	if len(done) != 504 {
+		t.Fatalf("expected 504 readable results, got %d", len(done))
 	}
 	archived, err := s.loadRetained(seam.JobTarget{JobID: "j0001"})
 	if err != nil || archived.Delivery != nil || done["j0001"] {
 		t.Fatalf("archived job unexpectedly entered recovery: %v", err)
 	}
-	delete(done, "j0000") // The parent still lacks the result on restart.
+	// An enrolled result with its saved publication is delivered across a restart: it is not queued
+	// again, and the job file keeps its stable result identity.
 	restarted := NewStore(h, log)
-	if _, err := restarted.RebuildOutbox(ctx, observe); err != nil {
+	if _, err := restarted.RebuildOutbox(ctx); err != nil {
 		t.Fatal(err)
 	}
 	expected := resultIdentity(seam.JobTerminalResult{Source: seam.JobTarget{JobID: "j0000", JobAttemptID: "attempt"}, SourceReceiptID: "receipt", WaiterID: "waiter"})
-	held, _, _, err := restarted.ReadJobResultSource(ctx, expected)
-	if err != nil || held.ResultID != expected {
+	held, _, err := restarted.ReadJobResultSource(ctx, expected)
+	if err == nil || held.ResultID != "" {
+		t.Fatalf("delivered result was queued again: %+v %v", held, err)
+	}
+	saved, err := restarted.loadRetained(seam.JobTarget{JobID: "j0000"})
+	if err != nil || saved.Delivery == nil || saved.Delivery.ResultID != expected {
 		t.Fatalf("stable result identity lost: %v", err)
-	}
-}
-
-func TestRecoveryIgnoresArchivedDelivery(t *testing.T) {
-	r := newArchiveRig(t)
-	b := owedFixture()
-	b.Delivery.State = seam.JobResultPending
-	if err := r.s.save(b); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.h.Jobs.Archive("job"); err != nil {
-		t.Fatal(err)
-	}
-	r.s.committed = func(context.Context, seam.OpaqueID, string) (bool, error) { return false, nil }
-	rows, err := r.s.PendingJobResults(context.Background(), 10)
-	if err != nil || len(rows) != 0 {
-		t.Fatalf("recovered %d archived rows: %v", len(rows), err)
 	}
 }

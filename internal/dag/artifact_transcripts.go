@@ -6,10 +6,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ResolveRunTranscriptTargets lists the run's transcripts: its parent
-// conversation (and context-rollover successors) and each admitted worker's
-// accepted invocations. A worker whose invocations are not in this process,
-// or not readable, is listed by the child conversation its admission names.
+// ResolveRunTranscriptTargets lists the run's transcripts: its recorded parent
+// conversation, committed successors and admitted worker invocations. A worker whose
+// invocations are not in this process, or not readable, is listed by the child
+// conversation its admission names.
 func (s *Store) ResolveRunTranscriptTargets(ctx context.Context, run seam.OpaqueID) ([]seam.RunTranscriptTarget, error) {
 	if s == nil || run == "" {
 		return nil, invalid("artifact_transcript_run", "A retained Jobs run is required.")
@@ -18,13 +18,13 @@ func (s *Store) ResolveRunTranscriptTargets(ctx context.Context, run seam.Opaque
 	if err != nil {
 		return nil, err
 	}
-	lineage, err := s.conversations.ArtifactTranscriptLineage(ctx, doc.Parent)
+	parents, err := s.conversations.InboxConversations(ctx, doc.Parent)
 	if err != nil {
 		return nil, err
 	}
-	out := []seam.RunTranscriptTarget{}
-	for _, c := range lineage {
-		out = append(out, seam.RunTranscriptTarget{RunID: run, ConversationID: c.ConversationID, StandingAgentID: c.StandingAgentID, HeadID: c.HeadID, Generation: c.Generation})
+	var out []seam.RunTranscriptTarget
+	for _, parent := range parents {
+		out = append(out, seam.RunTranscriptTarget{RunID: run, ConversationID: parent.ConversationID, StandingAgentID: parent.StandingAgentID, HeadID: parent.HeadID, Generation: parent.Generation})
 	}
 	for _, t := range doc.Tasks {
 		for _, a := range t.Attempts {

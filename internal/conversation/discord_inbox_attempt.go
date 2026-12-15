@@ -15,22 +15,8 @@ type discordInboxAttempt struct {
 	attachment seam.ConversationAttachment
 	item       seam.InboxItem
 	event      discordEventLine
-	eventDone  bool
+	queued     bool
 	finished   bool
-}
-
-func discordItemOrigin(item seam.InboxItem) *seam.AcceptedOrigin {
-	if item.Send == nil {
-		return nil
-	}
-	return item.Send.Origin
-}
-
-func discordItemEndpoint(item seam.InboxItem) *seam.SurfaceEndpoint {
-	if item.Send == nil || item.Send.Origin == nil {
-		return nil
-	}
-	return &item.Send.Origin.Endpoint
 }
 
 func (s *Store) finishDiscordInbox(ctx context.Context, admission seam.DiscordInboxAdmission, key [2]string, a *discordInboxAttempt) (seam.DiscordInboxReceipt, error) {
@@ -49,20 +35,21 @@ func (s *Store) finishDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	if err != nil {
 		return out, err
 	}
-	if !a.eventDone {
-		if err = files.AppendFact(context.WithoutCancel(ctx), string(a.item.ConversationID), factDiscordEventAdmitted, a.event); err != nil {
+	id := a.item.ItemID
+	// Publish the event to the journal only once its input survives a
+	// restart. If the process stops between writes the queue owns recovery.
+	replay := &inboxReplay{Kind: "discord", Principal: admission.Endpoint.PrincipalID, Discord: &a.event}
+	if !a.queued {
+		if err = s.appendQueueLog(a.item, replay); err != nil {
 			return out, err
 		}
-		a.eventDone = true
+		a.queued = true
+	}
+	if err = files.AppendFact(context.WithoutCancel(ctx), string(a.item.ConversationID), factDiscordEventAdmitted, a.event); err != nil {
+		return out, err
 	}
 	f := s.flight()
 	f.mu.Lock()
-	id := a.item.ItemID
-	replay := &inboxReplay{Kind: "discord", Principal: admission.Endpoint.PrincipalID}
-	if err = s.appendQueueLog(a.item, replay); err != nil {
-		f.mu.Unlock()
-		return out, err
-	}
 	f.inbox[id] = &inboxRecord{item: a.item, durable: true, replay: replay}
 	delete(f.inboxSubmissions, id)
 	f.mu.Unlock()
@@ -70,6 +57,7 @@ func (s *Store) finishDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	source := discordState.sources[key]
 	if source.attempt == a {
 		source.attempt = nil
+		source.queued = true
 		discordState.sources[key] = source
 	}
 	discordState.mu.Unlock()

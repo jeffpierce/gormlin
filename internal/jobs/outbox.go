@@ -2,7 +2,7 @@ package jobs
 
 import (
 	"context"
-	"reflect"
+	"errors"
 	"strings"
 	"unicode/utf8"
 
@@ -15,8 +15,6 @@ var errStaleOutboxRow = jobErr(seam.CodeJobConflict, "the queued result is no lo
 var _ seam.JobResultOutbox = (*Store)(nil)
 
 // The bounded in-process queue is refilled from retained job delivery records.
-// Parent transcript evidence is checked outside the job store lock; unreadable
-// parents stay retained and are reconsidered on later scans.
 
 func (s *Store) outboxRecord(id seam.OpaqueID) (seam.JobResultOutboxRecord, error) {
 	r, ok := s.outbox[id]
@@ -24,6 +22,32 @@ func (s *Store) outboxRecord(id seam.OpaqueID) (seam.JobResultOutboxRecord, erro
 		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobMissing, "job result was not found")
 	}
 	return *r, nil
+}
+
+// deliverySettled is the one rule for a result that is done: its wake is
+// enrolled with the saved publication (delivered, even across a restart), or
+// the operator's resolution settled it as delivered or dismissed. A pending,
+// held or incomplete (enrolled without a publication) result is not settled,
+// and neither is a saved publication alone while its delivery is held.
+func deliverySettled(d *seam.JobResultOutboxRecord) bool {
+	if d == nil {
+		return false
+	}
+	if d.State == seam.JobResultEnrolled && d.Publication != nil {
+		return true
+	}
+	return d.Resolution != nil && d.Resolution.State == seam.JobResultResolutionSettled &&
+		(d.State == seam.JobResultDelivered || d.State == seam.JobResultDismissed)
+}
+
+// dropQueuedResultLocked removes a result's stale in-process queue row. Caller holds s.mu.
+func (s *Store) dropQueuedResultLocked(id seam.OpaqueID, target seam.JobTarget) {
+	delete(s.outbox, id)
+	delete(s.outboxOrder.seq, id)
+	delete(s.outboxOrder.reads, id)
+	if s.outboxByJob[target] == id {
+		delete(s.outboxByJob, target)
+	}
 }
 
 // retainedOutboxRow returns the job file's delivery for a queue row: the file
@@ -37,10 +61,9 @@ func (s *Store) retainedOutboxRow(row seam.JobResultOutboxRecord) (body, seam.Jo
 		return body{}, seam.JobResultOutboxRecord{}, errStaleOutboxRow
 	}
 	current := *b.Delivery
-	// An enrolled receipt from a previous host remains subject to transcript
-	// reconciliation; the queue may retry that exact receipt, not invent one.
-	if current.State == seam.JobResultEnrolled && b.DeliveryEpoch != s.deliveryEpoch &&
-		row.State == seam.JobResultPending && row.Revision == current.Revision && reflect.DeepEqual(row.Publication, current.Publication) {
+	if current.State == seam.JobResultEnrolled && current.Publication == nil {
+		// Enrolled without its saved publication is an incomplete transfer: the wake never reached
+		// the inbox queue, so the result is offered for publication again under the same identity.
 		current.State = seam.JobResultPending
 	}
 	return b, current, nil
@@ -48,22 +71,22 @@ func (s *Store) retainedOutboxRow(row seam.JobResultOutboxRecord) (body, seam.Jo
 
 // ReadJobResultSource returns a pending result and the immutable producer of
 // its job, for the conversation publisher.
-func (s *Store) ReadJobResultSource(_ context.Context, resultID seam.OpaqueID) (seam.JobResultOutboxRecord, seam.JobProducer, bool, error) {
+func (s *Store) ReadJobResultSource(_ context.Context, resultID seam.OpaqueID) (seam.JobResultOutboxRecord, seam.JobProducer, error) {
 	if resultID == "" {
-		return seam.JobResultOutboxRecord{}, seam.JobProducer{}, false, jobErr(seam.CodeJobInvalid, "job result identity is invalid")
+		return seam.JobResultOutboxRecord{}, seam.JobProducer{}, jobErr(seam.CodeJobInvalid, "job result identity is invalid")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record, err := s.outboxRecord(resultID)
 	if err != nil {
-		return record, seam.JobProducer{}, false, err
+		return record, seam.JobProducer{}, err
 	}
 	b, record, err := s.retainedOutboxRow(record)
 	if err != nil {
-		return seam.JobResultOutboxRecord{}, seam.JobProducer{}, false, err
+		return seam.JobResultOutboxRecord{}, seam.JobProducer{}, err
 	}
 	*s.outbox[resultID] = record
-	return record, b.Record.Producer, b.SourceQualified, nil
+	return record, b.Record.Producer, nil
 }
 
 func (s *Store) PendingJobResults(ctx context.Context, limit int) ([]seam.JobResultOutboxRecord, error) {
@@ -98,6 +121,24 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 	}
 	snapshot := *r
 	s.mu.Unlock()
+	return s.recordDelivery(ctx, snapshot, expectedRevision, delivery)
+}
+
+// EnrollQueuedJobResult finishes the handoff from the durable inbox, including
+// on restart before the outbox has been rebuilt. Deleting an already enrolled
+// job does not remove the independently queued message.
+func (s *Store) EnrollQueuedJobResult(ctx context.Context, source seam.JobTarget, pub seam.JobResultPublication) error {
+	row := seam.JobResultOutboxRecord{InboxItemID: pub.Wake.WorkOriginID, ResultID: pub.ResultID, Result: seam.JobTerminalResult{Source: source}}
+	_, err := s.recordDelivery(ctx, row, 0, seam.JobResultDelivery{State: seam.JobResultEnrolled, Publication: &pub})
+	var missing *Error
+	if errors.As(err, &missing) && missing.Code == seam.CodeJobMissing {
+		return nil
+	}
+	return err
+}
+
+func (s *Store) recordDelivery(ctx context.Context, snapshot seam.JobResultOutboxRecord, expectedRevision int64, delivery seam.JobResultDelivery) (seam.JobResultOutboxRecord, error) {
+	resultID := snapshot.ResultID
 	finish, err := s.beginMutation(ctx, snapshot.Result.Source.JobID)
 	if err != nil {
 		return seam.JobResultOutboxRecord{}, err
@@ -105,41 +146,26 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 	s.mu.Lock()
 	defer s.unlockMutation(finish)
 	jobID := snapshot.Result.Source.JobID
-	// The latest state wins: a stale expected revision, a queue row another call already recorded and
-	// freed, or a queue row that moved while this call waited, are not reasons to refuse. The delivery is
-	// recorded against the retained record, which the queue row only mirrors. One INFO line says which
-	// happened. The two guards below stay: a recorded wake is never recorded as unsent, and a recorded
-	// publication receipt is never replaced.
-	r, ok = s.outbox[resultID]
-	queued := snapshot
-	if ok {
-		queued = *r
-	}
-	if !ok || !reflect.DeepEqual(queued, snapshot) || queued.Revision != expectedRevision {
-		queuedRevision, inQueue := queued.Revision, ok
-		s.afterMutation(func() {
-			s.log.Info("job result delivery recorded against its latest state", "result_id", resultID, "job_id", jobID,
-				"expected_revision", expectedRevision, "queued_revision", queuedRevision, "still_queued", inQueue, "state", delivery.State, "reason", delivery.ReasonCode)
-		})
-	}
-	b, current, err := s.retainedOutboxRow(queued)
+	// Only the job owner can settle a transfer. A stale in-memory row
+	// cannot replace the retained publication or undo an operator decision.
+	b, current, err := s.retainedOutboxRow(snapshot)
 	if err != nil {
 		return seam.JobResultOutboxRecord{}, err
 	}
-	if !ok {
-		r = &queued // not in the queue any more: the retained record is the state to extend
+	// A pre-queue enrollment still needs to remember the inbox item once.
+	imported := current.State == seam.JobResultEnrolled && current.InboxItemID == "" && snapshot.InboxItemID != "" && delivery.State == seam.JobResultEnrolled
+	if deliverySettled(&current) && !imported {
+		// A late publisher gets the saved outcome and retires its stale row.
+		s.dropQueuedResultLocked(resultID, snapshot.Result.Source)
+		return current, nil
 	}
-	// A prior receipt is immutable evidence, including when the current
-	// delivery becomes uncertain. Never replace or erase it during recovery.
+	if expectedRevision != 0 && current.Revision != expectedRevision {
+		s.log.Info("job result delivery recorded against its latest state", "result_id", resultID, "job_id", jobID,
+			"expected_revision", expectedRevision, "retained_revision", current.Revision, "state", delivery.State, "reason", delivery.ReasonCode)
+	}
+	// Keep the first publication through a retry after an interrupted save.
 	if current.Publication != nil {
-		if delivery.Publication == nil && delivery.State == seam.JobResultHeld {
-			delivery.Publication = current.Publication
-		} else if !reflect.DeepEqual(current.Publication, delivery.Publication) {
-			return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "job result publication identity changed")
-		}
-	}
-	if (current.State == seam.JobResultEnrolled || queued.State == seam.JobResultEnrolled) && delivery.State != seam.JobResultEnrolled {
-		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "job result wake already sent; not sent again")
+		delivery.Publication = current.Publication
 	}
 	next := current
 	if sameHeldDelivery(current, delivery) {
@@ -149,28 +175,23 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 			s.log.Debug("job result delivery unchanged; not rewritten", "module", "jobs", "result_id", resultID, "job_id", jobID, "reason", delivery.ReasonCode)
 		})
 	} else {
+		if delivery.State == seam.JobResultEnrolled && snapshot.InboxItemID != "" {
+			next.InboxItemID = snapshot.InboxItemID
+		}
 		next.State, next.ReasonCode, next.Publication, next.UpdatedAt = delivery.State, delivery.ReasonCode, delivery.Publication, now()
 		next.Revision++
 		b.Delivery = &next
-		if delivery.State == seam.JobResultEnrolled {
-			b.DeliveryEpoch = s.deliveryEpoch
-		} else {
-			b.DeliveryEpoch = ""
-		}
 		if err := s.saveMutation(b); err != nil {
 			return seam.JobResultOutboxRecord{}, err
 		}
-		*r = next
 		s.afterMutation(func() {
 			s.log.Info("job result delivery recorded", "result_id", resultID, "job_id", jobID,
 				"state", delivery.State, "reason", delivery.ReasonCode)
 		})
 	}
 	if delivery.State == seam.JobResultHeld || delivery.State == seam.JobResultEnrolled {
-		// The durable record remains inspectable; free the bounded queue slot.
-		// A held parent retries later; enrollment is reconciled after restart.
-		delete(s.outbox, resultID)
-		delete(s.outboxByJob, r.Result.Source)
+		// The durable job remains inspectable after its queue slot is freed.
+		s.dropQueuedResultLocked(resultID, current.Result.Source)
 		if s.queued.overflow.Load() {
 			s.afterMutation(s.resultQueued) // a slot is free for a result that found the queue full
 		}

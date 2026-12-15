@@ -3,8 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"reflect"
 	"strings"
 	"time"
 
@@ -12,19 +10,19 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// jobResultChain fences publication with rollover and requires the entire
-// committed chain; an ambiguous link must never be interpreted as absence.
+// jobResultChain follows the parent's committed rollover links to the conversation that now owns its inbox.
 func (s *Store) jobResultChain(ctx context.Context, original seam.ConversationCoordinate) (seam.ConversationCoordinate, []seam.OpaqueID, error) {
-	return s.jobWakeChain(ctx, original, readCoordinate)
+	target, ids, err := s.jobWakeChain(ctx, original, readCoordinate)
+	if err == nil && target.StandingAgentID != original.StandingAgentID {
+		return target, nil, generationStale("wake_coordinate_stale")
+	}
+	return target, ids, err
 }
 
 func (s *Store) jobWakeChain(ctx context.Context, original seam.ConversationCoordinate, read func(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, error)) (seam.ConversationCoordinate, []seam.OpaqueID, error) {
 	current, err := read(ctx, original.ConversationID)
 	if err != nil {
 		return current, nil, err
-	}
-	if current.StandingAgentID != original.StandingAgentID {
-		return current, nil, generationStale("job_result_standing")
 	}
 	ids := []seam.OpaqueID{current.ConversationID}
 	seen := map[seam.OpaqueID]bool{current.ConversationID: true}
@@ -33,50 +31,76 @@ func (s *Store) jobWakeChain(ctx context.Context, original seam.ConversationCoor
 		if err != nil {
 			return current, nil, err
 		}
-		if link.CommandID == "" || link.Phase != "committed" {
+		if link.CommandID == "" || link.Phase != "committed" || link.Successor == nil {
 			return current, ids, nil
 		}
-		if link.Predecessor.ConversationID != current.ConversationID || link.Predecessor.StandingAgentID != original.StandingAgentID || link.Successor == nil || link.Successor.ConversationID == "" || link.Successor.StandingAgentID != original.StandingAgentID || seen[link.Successor.ConversationID] {
-			return current, nil, fmt.Errorf("job result: invalid committed successor chain")
+		next := link.Successor.ConversationID
+		if next == "" || seen[next] {
+			return current, ids, nil // nothing usable to follow; a cycle stops here
 		}
-		current, err = read(ctx, link.Successor.ConversationID)
+		current, err = read(ctx, next)
 		if err != nil {
 			return current, nil, err
 		}
-		if current.StandingAgentID != original.StandingAgentID {
-			return current, nil, generationStale("job_result_successor_standing")
-		}
-		seen[current.ConversationID] = true
-		ids = append(ids, current.ConversationID)
+		seen[next] = true
+		ids = append(ids, next)
 	}
 }
 
 // publishDurableJobResult wakes the parent conversation with a job's result.
 // A result whose wake was already claimed into a turn, or withdrawn by the
 // operator, is done: it is not published again and is not an error.
-func (s *Store) publishDurableJobResult(ctx context.Context, record seam.JobResultOutboxRecord, qualified seam.JobProducer, parent seam.JobParent, revision uint64) (seam.JobResultPublication, error) {
+func (s *Store) publishDurableJobResult(ctx context.Context, record seam.JobResultOutboxRecord, source seam.JobProducer, parent seam.JobParent, revision uint64) (seam.JobResultPublication, error) {
+	if record.Publication != nil {
+		return *record.Publication, nil
+	}
 	input, err := jobResultInput(record.Result)
 	if err != nil {
 		return seam.JobResultPublication{}, err
 	}
-	producer, err := s.resultProducer(ctx, qualified)
+	producer, err := s.resultProducer(ctx, source)
 	if err != nil {
 		return seam.JobResultPublication{}, err
 	}
 	cmd := seam.WakeCreateCommand{CommandID: record.ResultID, ProducerRevision: 1, ParentWorkOriginID: parent.ParentWorkOriginID,
 		Source: parent.Conversation, Binding: parent.Binding, RouteModel: parent.RouteModel, ExpectedConfigRevision: revision,
 		Input: input, InboxOrigin: "job", InboxSourceRef: jobs.JobResultSourceRef(record.Result.Source.JobID)}
-	out, _, err := s.publishDurableJobWake(ctx, producer, cmd, true, MergeWakeAttribution{}, nil)
+	out, disposition, err := s.publishDurableJobWake(ctx, producer, cmd, true, MergeWakeAttribution{}, nil, &record)
+	if err == nil && disposition != "pending" && s.enrollJobResult != nil {
+		// A legacy handoff already claimed or withdrawn has no open queue line.
+		if err = s.enrollJobResult(ctx, record.Result.Source, out); err != nil {
+			return out, &seam.JobResultRetentionError{Err: err}
+		}
+	}
 	return out, err
 }
 
-func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProducer, requested seam.WakeCreateCommand, followSuccessors bool, attribution MergeWakeAttribution, qualify MergeWakeQualifier) (seam.JobResultPublication, string, error) {
+func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProducer, requested seam.WakeCreateCommand, followSuccessors bool, attribution MergeWakeAttribution, qualify MergeWakeQualifier, job *seam.JobResultOutboxRecord) (seam.JobResultPublication, string, error) {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
 	wakeHookAdmissionMu.Lock()
 	defer wakeHookAdmissionMu.Unlock()
 	var out seam.JobResultPublication
-	current, chain, err := s.jobResultChain(ctx, requested.Source)
+	direct := job != nil && job.InboxItemID != ""
+	var current seam.ConversationCoordinate
+	var chain []seam.OpaqueID
+	var err error
+	var replay jobWakeReplay
+	legacy := job != nil && job.Publication != nil
+	if legacy {
+		replay, err = s.legacyJobWakeReplay(ctx, requested.Source, job.Publication)
+		if err != nil {
+			return out, "", err
+		}
+		if replay.disposition != "" {
+			return replay.publication(), replay.disposition, nil
+		}
+	}
+	if direct || legacy {
+		current, err = s.ResolveInboxDestination(ctx, requested.Source)
+	} else {
+		current, chain, err = s.jobResultChain(ctx, requested.Source)
+	}
 	if err != nil {
 		return out, "", err
 	}
@@ -91,10 +115,9 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 	}
 	f.mu.Unlock()
 	var transfer *mergeWakeTransfer
-	var replay jobWakeReplay
 	if qualify != nil && attribution.TagOperationID != "" && attribution.Previous.ConversationID != requested.Source.ConversationID {
 		requested, replay, transfer, err = s.transferMergeWake(ctx, producer, requested, current, chain, attribution, qualify)
-	} else {
+	} else if !direct && !legacy {
 		replay, err = s.readJobWakeReplay(ctx, chain, requested.CommandID)
 	}
 	if err != nil {
@@ -113,14 +136,20 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		if err != nil {
 			return out, "", err
 		}
-		out.Wake, frame, err = s.prepareWakeIdentity(ctx, producer, cmd, cmd.Source.ConversationID != cmd.Destination.ConversationID, seam.WakeAdmission{})
+		if direct {
+			out.Wake, frame, err = s.makeWake(ctx, producer, cmd, seam.WakeAdmission{}, job.InboxItemID)
+		} else {
+			out.Wake, frame, err = s.prepareWakeIdentity(ctx, producer, cmd, cmd.Source.ConversationID != cmd.Destination.ConversationID, seam.WakeAdmission{})
+		}
 		if err != nil {
 			return out, "", err
 		}
 		out.ResultID, out.ReceiptID, out.CreatedAt = requested.CommandID, seam.NewOpaqueID(), time.Now().UTC()
-		fact := jobWakeFact{Phase: "prepared", ResultID: requested.CommandID, ItemID: out.Wake.WorkOriginID, Command: &cmd, Publication: &out, Transfer: transfer}
-		if err = s.appendJobWakeFact(ctx, cmd.Destination.ConversationID, fact); err != nil {
-			return out, "", err
+		if !direct {
+			fact := jobWakeFact{Phase: "prepared", ResultID: requested.CommandID, ItemID: out.Wake.WorkOriginID, Command: &cmd, Publication: &out, Transfer: transfer}
+			if err = s.appendJobWakeFact(ctx, cmd.Destination.ConversationID, fact); err != nil {
+				return out, "", err
+			}
 		}
 		if transfer != nil {
 			s.log.Info("conversation.merge_wake.owner_transferred", "module", "conversation", "receipt", true,
@@ -129,17 +158,9 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 				"wake_origin_id", out.Wake.WorkOriginID, "conversation_id", current.ConversationID, "disposition", transfer.Disposition)
 		}
 	} else {
-		cmd, out = *prepared.Command, *prepared.Publication
-		sourceMatches := cmd.Source == requested.Source
-		if qualify != nil {
-			sourceMatches = cmd.Source.ConversationID == requested.Source.ConversationID && cmd.Source.StandingAgentID == requested.Source.StandingAgentID
-		}
-		if !sourceMatches || cmd.InboxSourceRef != requested.InboxSourceRef || !reflect.DeepEqual(cmd.ParentWorkOriginID, requested.ParentWorkOriginID) || (qualify == nil && (!reflect.DeepEqual(cmd.Binding, requested.Binding) || !reflect.DeepEqual(cmd.RouteModel, requested.RouteModel))) || !reflect.DeepEqual(cmd.Input, requested.Input) || out.Wake.Producer != producer.identity {
-			return out, "", admissionConflict("job_result_identity_changed", "The retained result publication does not match its original job and parent.")
-		}
-		if published != nil {
-			out = *published
-		}
+		// The saved preparation is the app's own record of what it already sent
+		// for this result; replay it as saved.
+		cmd, out = *prepared.Command, replay.publication()
 		event := seam.WorkQueuedEvent{SchemaVersion: seam.WorkQueuedSchema, WorkOriginID: out.Wake.WorkOriginID, OperationID: out.Wake.OperationID, ReceiptID: out.Wake.ReceiptID, Producer: out.Wake.Producer, Source: out.Wake.Source, Destination: out.Wake.Destination, WakeSequence: out.Wake.WakeSequence, Input: cmd.Input}
 		payload, marshalErr := json.Marshal(event)
 		if marshalErr != nil {
@@ -151,7 +172,7 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		return out, "withdrawn", nil
 	}
 	f.mu.Lock()
-	existing, identityErr := wakePublicationReplay(f, out.Wake, cmd)
+	existing, identityErr := wakePublicationReplay(f, out.Wake)
 	inFlight := false
 	if r := f.inbox[out.Wake.WorkOriginID]; qualify != nil && r != nil {
 		inFlight = r.claim != nil || r.item.State == "pending"
@@ -190,8 +211,10 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		if err != nil {
 			return out, "", err
 		}
-		if err = s.appendJobWakeFact(context.WithoutCancel(ctx), cmd.Destination.ConversationID, jobWakeFact{Phase: "published", ResultID: requested.CommandID, ItemID: out.Wake.WorkOriginID, Publication: &out}); err != nil {
-			return out, "", err
+		if !direct {
+			if err = s.appendJobWakeFact(context.WithoutCancel(ctx), cmd.Destination.ConversationID, jobWakeFact{Phase: "published", ResultID: requested.CommandID, ItemID: out.Wake.WorkOriginID, Publication: &out}); err != nil {
+				return out, "", err
+			}
 		}
 	} else {
 		registerWorkOrigin(out.Wake.WorkOriginID, out.Wake.Producer, cmd.ProducerRevision, dispatchOrigin{kind: wakeActionDiscriminator, operationID: out.Wake.OperationID, target: cmd.Destination, binding: cmd.Binding, routeModel: cmd.RouteModel, input: cmd.Input})
@@ -202,7 +225,7 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		}
 	}
 	f.mu.Lock()
-	alreadyQueued, guardErr := wakePublicationReplay(f, out.Wake, cmd)
+	alreadyQueued, guardErr := wakePublicationReplay(f, out.Wake)
 	if guardErr != nil {
 		f.mu.Unlock()
 		return out, "", guardErr
@@ -211,7 +234,10 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		f.mu.Unlock()
 		return out, "pending", nil
 	}
-	if err = s.persistWakeInboxLocked(f, item, out.Wake, cmd, true); err != nil {
+	if job != nil && s.enrollJobResult != nil {
+		item.replay = &inboxReplay{Job: &queuedJobResult{Source: job.Result.Source, ReceiptID: out.ReceiptID, CreatedAt: out.CreatedAt}}
+	}
+	if err = s.persistWakeInboxLocked(ctx, f, item, out.Wake, cmd, qualify != nil); err != nil {
 		f.mu.Unlock()
 		return out, "", err
 	}
@@ -225,6 +251,9 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 	f.mu.Unlock()
 	if published != nil {
 		s.logInboxReoffered(queued, out.Wake.Producer.Kind)
+		if job != nil && job.Publication != nil {
+			return out, "pending", nil
+		}
 	}
 	if qualify != nil {
 		notificationID := requested.CommandID

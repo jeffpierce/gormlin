@@ -64,7 +64,7 @@ func (s *Store) ReadScopedChildStatus(ctx context.Context, operation, standing, 
 		return out, fmt.Errorf("decode child assignment: %w", err)
 	}
 	owner := record.Admission.Producer
-	if owner.Kind != MessageWorkProducerKind || caller.PrincipalID != owner.PrincipalID || caller.StandingAgentID != owner.StandingAgentID {
+	if !childMessageOwnerMatches(caller, owner) {
 		decision = "foreign_parent"
 		return out, childStatusOutsideScope()
 	}
@@ -98,9 +98,6 @@ func (s *Store) ReadScopedChildStatus(ctx context.Context, operation, standing, 
 		}
 		if len(chain) != 0 {
 			target := chain[len(chain)-1].Successor
-			if target.StandingAgentID != record.Admission.Child.StandingAgentID {
-				return out, admissionProtocol("child_status_successor", "The saved child successor belongs to another agent.")
-			}
 			out.Execution.CurrentTarget = *target
 		}
 	}
@@ -152,16 +149,13 @@ func childStatusOutsideScope() error {
 }
 
 func (s *Store) observeCurrentChildStatus(ctx context.Context, status *ChildStatus) error {
-	origin, owner := status.Admission.WorkOriginID, status.Admission.Producer
+	origin := status.Admission.WorkOriginID
 	work.mu.Lock()
-	current, known := work.origins[origin]
-	enrolled, hasEnrollment := work.enrollments[origin]
+	_, known := work.origins[origin]
+	enrolled := work.enrollments[origin]
 	work.mu.Unlock()
 	if !known {
 		return nil
-	}
-	if current.origin.kind != childJobKind || current.producer != owner || hasEnrollment && enrolled.enrollment.Producer != owner {
-		return admissionProtocol("child_status_identity", "The current child identity differs from its saved assignment.")
 	}
 	out := &status.Execution
 	out.Enrollment = enrolled.enrollment
@@ -189,9 +183,6 @@ func (s *Store) observeCurrentChildStatus(ctx context.Context, status *ChildStat
 	stop, stopped := children.stops[origin]
 	children.mu.Unlock()
 	if stopped {
-		if stop.Producer != owner || stop.Command.ChildWorkOriginID != origin {
-			return admissionProtocol("child_status_stop_identity", "The saved stop belongs to another child assignment.")
-		}
 		out.Stop = &stop
 		return nil
 	}

@@ -74,10 +74,10 @@ func (s *Store) ReadContextSuccessor(_ context.Context, predecessorID seam.Opaqu
 
 // ReadContextBootstrap returns the handoff a successor was seeded with; empty
 // when no recorded link names it.
-func (s *Store) ReadContextBootstrap(_ context.Context, successorID seam.OpaqueID) (string, error) {
+func (s *Store) ReadContextBootstrap(_ context.Context, successorID seam.OpaqueID) string {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	return hub.bootstraps[successorID].content, nil
+	return hub.bootstraps[successorID].content
 }
 
 func (s *Store) ListPendingContextRollovers(context.Context) ([]seam.ContextRollover, error) {

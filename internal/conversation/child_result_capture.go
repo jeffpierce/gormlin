@@ -150,13 +150,13 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 		return empty, err
 	}
 	st.mu.Lock()
-	if _, ok := st.resultForSourceLocked(command.ChildWorkOriginID, command.Source); ok {
+	if saved, ok := st.resultForSourceLocked(command.ChildWorkOriginID, command.Source); ok {
 		st.mu.Unlock()
 		childCloseoutMu.Unlock()
 		locked = false
 		current, found, replayErr := s.replayCapturedChildResult(ctx, st, command)
 		if !found && replayErr == nil {
-			return empty, journalError(seam.CodeRouteUnavailable, "child_result_changed", "The saved child result was dropped while this capture read it; retry.")
+			return saved, nil
 		}
 		return current, replayErr
 	}
@@ -176,7 +176,8 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 	if err != nil {
 		childCloseoutMu.Unlock()
 		locked = false
-		s.log.Error("conversation.child.result_record_failed", "module", "conversation", "result_id", obs.ResultID, "child_origin_id", obs.ChildWorkOriginID, "cause", err.Error())
+		s.log.Error("conversation.child.result_record_failed", "module", "conversation", "result_id", obs.ResultID, "child_origin_id", obs.ChildWorkOriginID, "cause", err.Error(),
+			"effect", "the result is not saved, so it is not published; the capture returns this error and can be retried")
 		return empty, err
 	}
 	defer lease.release()

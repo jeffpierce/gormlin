@@ -27,7 +27,7 @@ func TestPrimeMutationAuthority(t *testing.T) {
 		{name: "DAG", role: seam.StandingAgentID, origin: "work", work: "child", producer: seam.DAGRunWorkProducerKind, wantProvenance: "dag_worker", wantRefusal: "delegated_work"},
 		{name: "unknown work", role: seam.StandingAgentID, origin: "work", work: "other", wantProvenance: "work", wantRefusal: "unsupported_work_origin"},
 		{name: "child inbox", role: seam.StandingAgentID, origin: "local-gui", inboxOperator: &notOperator, delegated: true, wantProvenance: "child_conversation", wantRefusal: "delegated_work"},
-		{name: "unreadable lineage", role: seam.StandingAgentID, origin: "local-gui", unreadable: true, wantProvenance: "attached_turn", wantRefusal: "conversation_provenance_unavailable"},
+		{name: "unreadable operator grant", role: seam.StandingAgentID, origin: "local-gui", unreadable: true, wantProvenance: "attached_turn", wantRefusal: "conversation_grant_read_failed"},
 		{name: "role only", role: seam.StandingAgentID, origin: "local-gui", noAccepted: true, wantProvenance: "unknown", wantRefusal: "not_an_attached_turn"},
 		{name: "other role", role: "agent:worker:main", origin: "local-gui", wantProvenance: "unknown", wantRefusal: seam.StandingAgentLacksFullAuthority},
 		{name: "granted primary", role: "agent:worker:main", origin: "local-gui", granted: true, wantProvenance: "primary_agent_turn"},

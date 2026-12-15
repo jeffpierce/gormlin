@@ -32,9 +32,7 @@ type body struct {
 	retained     *jobfiles.Job
 	archivedHome bool
 	// The host qualified producer and parent together before foreground admission.
-	SourceQualified bool                        `json:"source_qualified,omitempty"`
-	Delivery        *seam.JobResultOutboxRecord `json:"result_delivery,omitempty"`
-	DeliveryEpoch   seam.OpaqueID               `json:"result_delivery_epoch,omitempty"`
+	Delivery *seam.JobResultOutboxRecord `json:"result_delivery,omitempty"`
 	// Last admission, committed with the job state, settles a prepared journal record after interruption.
 	ActionAnchor *seam.JobAction `json:"action_anchor,omitempty"`
 }
@@ -54,12 +52,10 @@ type Store struct {
 	outboxOrder   outboxOrder // guarded by mu; the order results entered the outbox (outbox_signal.go)
 	rebuildMu     sync.Mutex
 	rebuildAt     int
-	observerMu    sync.RWMutex
-	committed     ResultCommitted
 	resolutionMu  sync.RWMutex
 	parentStatus  seam.JobResultParentStatusReader
 	manualInbox   seam.JobResultManualInbox
-	deliveryEpoch seam.OpaqueID
+	importWake    func(context.Context, seam.JobResultOutboxRecord) error
 	queued        resultObservers // told when a result enters the outbox (outbox_signal.go)
 
 	skipped sync.Map // job id to the last decode error logged for it
@@ -91,7 +87,6 @@ func newStore(files *filestore.Store, jobs *jobfiles.Store, log *slog.Logger) *S
 		active:  map[seam.JobTarget]struct{}{},
 		actions: map[seam.JobTarget][]seam.JobAction{},
 		outbox:  map[seam.OpaqueID]*seam.JobResultOutboxRecord{}, outboxByJob: map[seam.JobTarget]seam.OpaqueID{},
-		deliveryEpoch: seam.NewOpaqueID(),
 	}
 }
 

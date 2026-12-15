@@ -15,7 +15,7 @@ func (s *Store) rolloverChain(ctx context.Context, id seam.OpaqueID) []seam.Opaq
 	seen := map[seam.OpaqueID]bool{id: true}
 	for {
 		rollover, err := s.ReadContextSuccessor(ctx, id)
-		if err != nil || rollover.CommandID == "" || rollover.Successor == nil || seen[rollover.Successor.ConversationID] {
+		if err != nil || rollover.Phase != "committed" || rollover.Successor == nil || rollover.Successor.ConversationID == "" || seen[rollover.Successor.ConversationID] {
 			return chain
 		}
 		id = rollover.Successor.ConversationID

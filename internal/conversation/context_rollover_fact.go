@@ -24,6 +24,13 @@ type rolloverFact struct {
 	// successor whose own facts did not land after this fact.
 	Title       string `json:"title,omitempty"`
 	TitleSource string `json:"title_source,omitempty"`
+	// Store the successor's permission ceiling with the handoff, before
+	// setup or archival can separate it from its predecessor.
+	Authority *rolloverAuthority `json:"authority,omitempty"`
+}
+
+type rolloverAuthority struct {
+	Child *conversationChildAuthority `json:"child,omitempty"`
 }
 
 // rebuildCommittedRollovers refills the context hub's rollover books from the
@@ -63,8 +70,8 @@ func (s *Store) rebuildCommittedRollovers(ctx context.Context, files *Transcript
 			}
 			s.log.Info("conversation rollover boot pass needs successor state", "module", "conversation",
 				"conversation_id", successorID, "command_id", entry.fact.View.CommandID,
-				"reason", "the summary does not prove every rollover setup write is present; settlement reads the successor facts before appending missing setup",
-				"transcript_bytes", bytes, "effect", "the incomplete successor is opened to preserve idempotent setup")
+				"reason", "the successor's summary leaves a setup step out; settlement writes only what it lacks",
+				"transcript_bytes", bytes)
 		}
 		files.noteOpened(string(entry.fact.View.Successor.ConversationID), "rollover_successor")
 		if err := s.settleRetainedRollover(ctx, files, entry.fact); err != nil {

@@ -10,9 +10,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// AppendMessage durably prepares or exactly reuses one operation-scoped body.
-// The result line publishes its pair. A retry retains the first assistant ID;
-// a different operation can never inherit an abandoned generation's content.
+// AppendMessage prepares one body. The result line publishes the pair.
+// Return the message just written without opening the conversation to read it back.
 func (f *TranscriptFiles) AppendMessage(ctx context.Context, message Message, generation int64, role, operationID string) (Message, TranscriptFileRef, error) {
 	if err := ctx.Err(); err != nil {
 		return Message{}, TranscriptFileRef{}, err
@@ -38,8 +37,7 @@ func (f *TranscriptFiles) AppendMessage(ctx context.Context, message Message, ge
 	if err != nil {
 		return Message{}, TranscriptFileRef{}, err
 	}
-	retained, err := f.preparedMessage(ctx, message.ConversationID, ref)
-	return retained, ref, err
+	return sharedMessage(&entry), ref, nil
 }
 
 // AppendResult stores a complete terminal result as a JSONL body entry. The

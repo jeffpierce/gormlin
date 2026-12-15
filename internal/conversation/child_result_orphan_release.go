@@ -17,8 +17,8 @@ func readOrdinaryOrphanReleaseAction(_ context.Context, sourceOperationID, recei
 	return rec.Reply, nil
 }
 
-func resolveOrdinaryOrphanReleaseChild(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
-	stored, err := readChildSourceInvocation(ctx, producer, evidence, out.Source)
+func resolveOrdinaryOrphanReleaseChild(ctx context.Context, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
+	stored, err := readChildSourceInvocation(ctx, evidence, out.Source)
 	if err != nil {
 		return err
 	}

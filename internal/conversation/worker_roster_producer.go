@@ -13,13 +13,6 @@ func (s *Store) SetWorkerRosterProducerOpener(open func(context.Context, context
 	s.workerRosterProducer = open
 }
 
-func validWorkerRosterAdmission(admission seam.ChildAdmission) bool {
-	identity := admission.Producer
-	return validProducerIdentity(identity) && boundedIdentity(string(identity.PrincipalID), 512) && admission.ProducerRevision > 0 &&
-		boundedIdentity(string(admission.WorkOriginID), 512) && boundedIdentity(string(admission.Child.ConversationID), 512) && boundedIdentity(string(admission.Child.StandingAgentID), 512) && !admission.CreatedAt.IsZero() &&
-		admission.Source.ConversationID == identity.ConversationID && admission.Source.StandingAgentID == identity.StandingAgentID
-}
-
 func (s *Store) openWorkerRosterProducer(ctx context.Context, wanted seam.WorkProducerIdentity) (*WorkProducer, error) {
 	var producer *WorkProducer
 	var err error
@@ -33,11 +26,13 @@ func (s *Store) openWorkerRosterProducer(ctx context.Context, wanted seam.WorkPr
 	if err != nil {
 		return nil, err
 	}
-	if producer == nil || producer.identity != wanted {
-		return nil, admissionProtocol("worker_roster_producer_identity", "This worker's saved producer does not match its current owner. Refresh and inspect the assignment.")
-	}
 	if err = producer.validFor(s); err != nil {
 		return nil, err
+	}
+	// The host chooses the live operation to cancel. A callback that opened
+	// another parent would stop the wrong worker even for the same operator.
+	if producer.identity != wanted {
+		return nil, admissionProtocol("worker_roster_stop_target", "The live worker belongs to a different assignment. Refresh the roster before stopping it.")
 	}
 	return producer, nil
 }

@@ -24,7 +24,7 @@ type catalogTrace struct {
 	loaded    int // transcripts parsed from disk by this read
 	computed  int // conversations whose facts were derived again
 	kept      int // conversations answered from facts kept at the same line count
-	summaries int // conversations answered from their saved summary
+	summaries int // conversations answered from an in-memory list entry
 }
 
 func (t *catalogTrace) note(loaded, kept bool) {
@@ -53,8 +53,8 @@ func (s *transcriptFileState) catalogOf(id seam.OpaqueID) (conversationFacts, er
 }
 
 // conversationFacts reads one conversation's facts: from its parsed
-// transcript when this process holds it, otherwise from its saved summary,
-// which is made from the transcript when missing or out of date.
+// transcript when this process holds it, otherwise from its in-memory list entry,
+// refreshed from the head and tail when the file changes.
 func (f *TranscriptFiles) conversationFacts(ctx context.Context, id seam.OpaqueID, trace *catalogTrace) (conversationFacts, error) {
 	if err := ctx.Err(); err != nil {
 		return conversationFacts{}, err

@@ -13,10 +13,14 @@ import (
 // r is a private copy: this reads the conversation store and must not run
 // under the registry mutex.
 func (s *Store) effectiveAttempt(ctx context.Context, producer *conversation.WorkProducer, r *runDoc, taskID, attemptID seam.OpaqueID) (seam.ChildResultObservation, error) {
-	all, err := s.qualifiedAttemptObservations(ctx, producer, r, taskID, attemptID)
+	all, err := s.attemptObservations(ctx, producer, r, taskID, attemptID)
 	if err != nil {
 		return seam.ChildResultObservation{}, err
 	}
+	return s.effectiveObservation(ctx, all)
+}
+
+func (s *Store) effectiveObservation(ctx context.Context, all []seam.ChildResultObservation) (seam.ChildResultObservation, error) {
 	best := seam.ChildResultObservation{}
 	for _, obs := range all {
 		ok, err := s.effectiveSource(ctx, obs.Producer, obs.ChildWorkOriginID, obs)
@@ -30,7 +34,7 @@ func (s *Store) effectiveAttempt(ctx context.Context, producer *conversation.Wor
 	return best, nil
 }
 
-func (s *Store) qualifiedAttemptObservations(ctx context.Context, producer *conversation.WorkProducer, r *runDoc, taskID, attemptID seam.OpaqueID) ([]seam.ChildResultObservation, error) {
+func (s *Store) attemptObservations(ctx context.Context, producer *conversation.WorkProducer, r *runDoc, taskID, attemptID seam.OpaqueID) ([]seam.ChildResultObservation, error) {
 	t, a := r.attempt(attemptID)
 	if a == nil || t.ID != taskID {
 		return nil, invalid("attempt_missing", "The DAG attempt does not belong to this task.")
@@ -38,17 +42,10 @@ func (s *Store) qualifiedAttemptObservations(ctx context.Context, producer *conv
 	if a.Admission == nil && (a.AdmissionPending != nil || a.AdmissionAborted) {
 		return nil, nil
 	}
-	ad := a.Admission
-	if ad == nil || a.WorkOriginID == "" {
-		return nil, invalid("origin_missing", "The DAG attempt has no admitted child origin.")
+	if a.WorkOriginID == "" {
+		return nil, nil
 	}
-	if ad.WorkOriginID != a.WorkOriginID {
-		return nil, invalid("origin_receipt", "The retained child admission is inconsistent")
-	}
-	if ad.Upstream == nil || ad.Upstream.RunID != r.RunID || ad.Upstream.TaskID != taskID || ad.Upstream.AttemptID != attemptID {
-		return nil, invalid("upstream_scope", "The child upstream tuple does not name this attempt")
-	}
-	ids, err := s.joinChildResultIDs(ctx, ad.Producer, a.WorkOriginID)
+	ids, err := s.joinChildResultIDs(ctx, producerIdentityForRun(r), a.WorkOriginID)
 	if err != nil {
 		return nil, err
 	}
@@ -58,59 +55,26 @@ func (s *Store) qualifiedAttemptObservations(ctx context.Context, producer *conv
 		if e != nil {
 			return nil, e
 		}
-		ok, e := s.qualifiesSource(ctx, ad.Producer, a.WorkOriginID, obs)
-		if e != nil {
-			return nil, e
-		}
-		if ok {
-			out = append(out, obs)
-		}
+		out = append(out, obs)
 	}
 	return out, nil
 }
 
-func (s *Store) qualifiesSource(ctx context.Context, id seam.WorkProducerIdentity, origin seam.OpaqueID, obs seam.ChildResultObservation) (bool, error) {
-	if _, err := s.conversations.WorkInvocationPresence(origin); err != nil {
-		return false, err
-	}
-	switch obs.Source.Kind {
-	case "provider_result", "recovered_completion", "recovery_retirement", "native_local_abandon", "ordinary_local_abandon", "operator_work_stop":
-		leftBehind, err := s.invocationsLeftBehind(origin)
-		if err != nil {
-			return false, err
-		}
-		if leftBehind {
-			return true, nil
-		}
-		_, found, err := readDAGInvocation(ctx, s.conversations, id, origin, obs.Source.OperationID)
-		return found, err
-	case "restart_interrupted":
-		// The child's assignment job is the retained fact; the invocations of
-		// the run that ended are gone with it.
-		return true, nil
-	case "unadmitted_stop":
-		has, err := s.joinOriginHasInvocation(ctx, origin)
-		return !has, err
-	case "admission_decision":
-		return s.joinDecisionRecorded(ctx, origin, string(obs.Source.DecisionCommandID))
-	default:
-		return false, nil
-	}
-}
-
+// A saved observation belongs to the assignment that supplied it. Selection
+// only needs the live invocation or plan that can supersede that outcome.
 func (s *Store) effectiveSource(ctx context.Context, id seam.WorkProducerIdentity, origin seam.OpaqueID, obs seam.ChildResultObservation) (bool, error) {
-	if _, err := s.conversations.WorkInvocationPresence(origin); err != nil {
-		return false, err
+	if sourceRank(obs) == 0 {
+		return false, nil
 	}
 	if obs.Source.Kind == "restart_interrupted" {
 		return true, nil
 	}
 	if obs.Source.Kind != "admission_decision" {
-		leftBehind, err := s.invocationsLeftBehind(origin)
+		active, err := s.conversations.WorkInvocationPresence(origin)
 		if err != nil {
 			return false, err
 		}
-		if leftBehind {
+		if !active {
 			closeout, err := s.leftBehindRolloverCloseout(ctx, obs)
 			return !closeout && err == nil, err
 		}
@@ -145,16 +109,6 @@ func (s *Store) invocationOperation(ctx context.Context, id seam.WorkProducerIde
 		return "", err
 	}
 	return string(latest.Invocation.Accepted.OperationID), nil
-}
-
-// invocationsLeftBehind reports that this process holds no invocation of the
-// child origin at all: its invocations ran in an earlier boot and are not
-// retained across a restart. The result captured in the child's job file is
-// then the retained fact, as with restart_interrupted. An origin that has any
-// invocation in this process is still checked against it exactly.
-func (s *Store) invocationsLeftBehind(origin seam.OpaqueID) (bool, error) {
-	has, err := s.conversations.WorkInvocationPresence(origin)
-	return !has, err
 }
 
 // leftBehindRolloverCloseout applies the live rule to a result whose

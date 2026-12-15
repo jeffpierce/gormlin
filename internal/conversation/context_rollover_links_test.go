@@ -155,8 +155,8 @@ func TestRetainedRolloverUnreadableRecordLeavesOnlyItsLink(t *testing.T) {
 	if _, found, err := joinRolloverCommandBySource(ctx, "absent-operation"); err != nil || found {
 		t.Fatalf("absent source: found=%v err=%v", found, err)
 	}
-	if boot, err := s.ReadContextBootstrap(ctx, b.ConversationID); err != nil || boot != "" {
-		t.Fatalf("bootstrap of the unread record: %q %v", boot, err)
+	if boot := s.ReadContextBootstrap(ctx, b.ConversationID); boot != "" {
+		t.Fatalf("bootstrap of the unread record: %q", boot)
 	}
 	if prior, err := s.ReadContextPredecessor(ctx, e.ConversationID); err != nil || prior.Predecessor.ConversationID != d.ConversationID {
 		t.Fatalf("predecessor of the sound link: %+v %v", prior, err)

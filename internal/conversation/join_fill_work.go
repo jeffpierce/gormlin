@@ -113,19 +113,6 @@ func joinConversationResultAnchor(_ context.Context, origin seam.OpaqueID, later
 	return anchor, anchorSequence, laterSequence, found, nil
 }
 
-// readWorkOriginProducer returns the producer identity and origin kind of a
-// registered work origin.
-func readWorkOriginProducer(_ context.Context, originID seam.OpaqueID) (seam.WorkProducerIdentity, string, error) {
-	work.mu.Lock()
-	entry, ok := work.origins[originID]
-	work.mu.Unlock()
-	if !ok {
-		slog.Debug("work origin producer: origin not registered", "module", "conversation", "work_origin_id", originID)
-		return seam.WorkProducerIdentity{}, "", conversationMissing("work_origin_missing")
-	}
-	return entry.producer, entry.origin.kind, nil
-}
-
 // registeredOperationsLocked is every operation id that is a work invocation.
 // The caller holds work.mu.
 func registeredOperationsLocked() map[seam.OpaqueID]bool {

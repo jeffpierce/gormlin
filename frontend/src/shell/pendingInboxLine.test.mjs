@@ -3,7 +3,7 @@ import test from 'node:test';
 // Node strips the module's types itself; it has no runtime imports.
 import { submissionFailure, queuedFirstLine, queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord, QUEUED_LINE_LIMIT, newestQueuedMessage, stateWordShown } from './pendingInboxLine.ts';
 
-const WAITING_CAUSES = [undefined, 'rollover_settlement_pending', 'rollover_io_unknown'];
+const WAITING_CAUSES = [undefined, 'rollover_settlement_pending'];
 
 test('a waiting item says Queued whatever the host is checking about it', () => {
   for (const state of ['pending', 'preparing']) for (const cause of WAITING_CAUSES) {
@@ -24,7 +24,7 @@ test('Esc takes back the newest of the person\'s own queued messages, never one 
     { item_id: 'a', origin: 'operator', state: 'pending' },
     { item_id: 'b', origin: 'operator', state: 'pending' },
     { item_id: 'c', origin: 'operator', state: 'preparing' },
-    { item_id: 'd', origin: 'operator', state: 'pending', cause: 'rollover_io_unknown' },
+    { item_id: 'd', origin: 'operator', state: 'pending', cause: 'rollover_settlement_pending' },
   ];
   assert.equal(newestQueuedMessage(inbox)?.item_id, 'b');
   assert.equal(newestQueuedMessage([{ item_id: 'c', origin: 'operator', state: 'preparing' }]), undefined);

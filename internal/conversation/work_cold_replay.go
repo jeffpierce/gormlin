@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -26,32 +25,27 @@ func (w *WorkDispatch) prepareRetainedWork(ctx context.Context, origin dispatchO
 	return w.retainedWorkReplay(ctx, origin)
 }
 
-// retainedWorkReplay looks for the command in the read windows of the
-// conversations whose lines named it in this process (work_replay_window.go).
+// retainedWorkReplay looks for the command in the target conversation.
 // The same request found there is a replay: its saved acceptance or decision
-// is the answer. Anything else is new work.
+// is the answer. A different request cannot reuse the same command id.
 func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, _ dispatchOrigin) (*seam.Accepted, error) {
-	occurrence, err := w.store.scanRetainedWorkCommand(ctx, w.command.CommandID, w.command.Target.ConversationID)
+	occurrence, err := w.store.readRetainedWorkCommand(ctx, w.command.Target.ConversationID, w.command.CommandID)
 	if err != nil {
 		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_replay_unavailable", "Gormlin could not read this work's conversation.")
 	}
 	if !occurrence.Found || occurrence.Legacy {
 		return nil, nil
 	}
-	requested, err := json.Marshal(w.command)
-	if err != nil {
-		return nil, err
-	}
 	switch {
 	case occurrence.Admission != nil:
-		if retained, err := json.Marshal(occurrence.Admission.Command); err != nil || string(retained) != string(requested) {
-			return nil, nil
+		if err := w.matchWorkRequest(occurrence.Admission.Command); err != nil {
+			return nil, err
 		}
 		value := occurrence.Admission.Accepted
 		return &value, nil
 	case occurrence.Decision != nil:
-		if retained, err := json.Marshal(occurrence.Decision.Decision.Command); err != nil || string(retained) != string(requested) {
-			return nil, nil
+		if err := w.matchWorkRequest(occurrence.Decision.Decision.Command); err != nil {
+			return nil, err
 		}
 		value := occurrence.Decision.Decision.Observation
 		return &value, nil

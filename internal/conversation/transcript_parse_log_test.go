@@ -46,7 +46,7 @@ func captureLog(t *testing.T) *recordBuffer {
 }
 
 func TestParseReasonGroupsCallers(t *testing.T) {
-	for site, want := range map[string]string{"coordinate": "coordinate", "hydrate": "open_ui", "committed_snapshot": "snapshot_read", "child_run_read": "child_result", "terminal_results": "recovery", "read_ref": "result_ref",
+	for site, want := range map[string]string{"hydrate": "open_ui", "committed_snapshot": "snapshot_read", "child_run_read": "child_result", "terminal_results": "recovery", "read_ref": "result_ref",
 		"wake_by_source": "inbox_wake", "goal_child_invocation": "boot_pass:goal_child_invocation",
 		"append": "commit", "append_copied": "commit", "has_line": "boot_pass:has_line", "work_replay_pin": "boot_pass:work_replay_pin",
 		"goal_strict_coverage": "boot_pass:goal_strict_coverage", "read_fact": "other", "": "other"} {
@@ -90,8 +90,3 @@ func TestHydrateReadsTheCommittedTranscriptWithoutContinuationOrCopies(t *testin
 		t.Fatalf("view read twice: %v %+v", err, again)
 	}
 }
-
-// checkColdCoordinate reads id's coordinate from a cold view over dir twice.
-// The first read may parse (no summary has been saved for a transcript copied
-// in by hand) and must save one; the second must read the summary and parse
-// nothing. It returns the milliseconds each took.

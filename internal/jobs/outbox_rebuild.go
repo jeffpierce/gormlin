@@ -11,13 +11,7 @@ import (
 const maxRebuildQueued = 500
 const maxRebuildExamined = 64
 
-// ResultCommitted says whether the parent conversation's transcript holds a
-// committed inbox item with sourceRef. The transcript is the only record that
-// a job result reached its parent.
-type ResultCommitted func(ctx context.Context, conversation seam.OpaqueID, sourceRef string) (bool, error)
-
-// JobResultSourceRef is the source reference the inbox item of a job's result
-// carries; the conversation publisher writes it and the rebuild looks for it.
+// JobResultSourceRef labels a job's result in the conversation inbox.
 func JobResultSourceRef(job seam.OpaqueID) string { return "job " + string(job) }
 
 func (s *Store) refillOutbox(ctx context.Context) (int, error) {
@@ -25,11 +19,11 @@ func (s *Store) refillOutbox(ctx context.Context) (int, error) {
 	return n, err
 }
 
-// refillStats counts what one recovery pass did, for the pass's completion line. finalParents and archived are
-// the results it left waiting on something other than time (RecoverJobResults).
+// refillStats counts what one recovery pass did, for the pass's completion line. finalParents are the
+// results it left waiting on the operator.
 type refillStats struct {
-	retained, examined, transcripts, archived int
-	finalParents                              []seam.JobParent
+	retained, examined int
+	finalParents       []seam.JobParent
 }
 
 // refillOutboxBounded examines at most bound retained jobs (every one when bound is 0) from the rotating
@@ -46,12 +40,6 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 	defer func() {
 		flushMutationNotices(notices)
 	}()
-	s.observerMu.RLock()
-	committed := s.committed
-	s.observerMu.RUnlock()
-	if committed == nil {
-		return 0, 0, false, nil
-	}
 	all, err := s.all()
 	s.mu.Lock()
 	active := 0
@@ -86,13 +74,22 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 		examined++
 		st.examined = examined
 		w, r := b.Waiter, b.Record
-		if r.State != seam.JobTerminal || w == nil || w.State != seam.JobWaiterTerminal || w.TransferCommandID == "" ||
-			(b.Delivery != nil && b.Delivery.State == seam.JobResultEnrolled && b.DeliveryEpoch == s.deliveryEpoch) {
+		if r.State != seam.JobTerminal || w == nil || w.State != seam.JobWaiterTerminal || w.TransferCommandID == "" {
+			continue
+		}
+		if deliverySettled(b.Delivery) {
+			if d := b.Delivery; legacyJobWake(d) {
+				if err := s.importLegacyJobWake(ctx, *d); err != nil {
+					unreadable++
+					s.log.Warn("legacy job wake migration failed", "module", "jobs", "job_id", r.JobID, "item_id", d.Publication.Wake.WorkOriginID,
+						"cause", err.Error(), "effect", "the saved publication is retained for the next recovery pass")
+				}
+			}
 			continue
 		}
 		if b.Delivery != nil && b.Delivery.State == seam.JobResultHeld && JobResultHoldIsFinal(b.Delivery.ReasonCode) {
-			// Retrying cannot change this outcome and would read the parent transcript each pass;
-			// it was logged with its cause when it was held and waits for review.
+			// Retrying cannot change this outcome: it waits for the operator, and is settled when its
+			// parent work ends.
 			st.finalParents = append(st.finalParents, b.Delivery.Result.Parent)
 			s.log.Debug("job result not re-queued: its held outcome is final and not retried", "module", "jobs",
 				"job_id", r.JobID, "result_id", b.Delivery.ResultID, "reason", b.Delivery.ReasonCode)
@@ -111,45 +108,17 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 		func() {
 			defer releaseClaim()
 			parent := w.Parent.Conversation.ConversationID
-			st.transcripts++
-			done, err := committed(ctx, parent, JobResultSourceRef(r.JobTarget.JobID))
-			if err != nil {
-				cause := err.Error()
-				if parentDeleted(err) {
-					// A deleted chat never comes back: settle once, never look again (outbox_parent_deleted.go).
-					if settleErr := s.settleParentDeleted(ctx, b, parent, cause, &notices); settleErr != nil {
-						settleCause := settleErr.Error()
-						notices = append(notices, func() {
-							s.log.Warn("job result for a deleted conversation not settled", "module", "jobs", "job_id", r.JobID,
-								"conversation_id", parent, "cause", settleCause, "effect", "result remains retained; the next recovery pass settles it")
-						})
-					}
-					return
-				}
-				if !parentGone(err) {
-					unreadable++ // an archived parent is not retried on a timer; unarchive starts a recovery pass
-				}
-				if retainErr := s.retainUnreadableParent(ctx, b, &notices); retainErr != nil {
-					retainCause := retainErr.Error()
+			// A deleted chat never comes back: settle once instead of queueing a wake for it. An archived
+			// parent still exists (the status reader reads the archive too) and is queued normally; the
+			// publisher's conversation miss holds it without a timer until the chat returns.
+			if status := s.parentStatusFor(ctx, w.Parent); status.State == seam.JobResultParentConversationGone {
+				if settleErr := s.settleParentDeleted(ctx, b, parent, "conversation_gone", &notices); settleErr != nil {
+					cause := settleErr.Error()
 					notices = append(notices, func() {
-						s.log.Warn("job result recovery cause could not be retained", "job_id", r.JobID, "cause", retainCause)
+						s.log.Warn("job result for a deleted conversation not settled", "module", "jobs", "job_id", r.JobID,
+							"conversation_id", parent, "cause", cause, "effect", "result remains retained; the next recovery pass settles it")
 					})
 				}
-				if parentArchived(err) {
-					st.archived++
-					notices = append(notices, func() {
-						s.log.Debug("job result waits: its parent conversation is archived", "module", "jobs", "job_id", r.JobTarget.JobID,
-							"conversation_id", parent, "effect", "result remains retained; delivered when the chat comes back from the archive")
-					})
-					return
-				}
-				notices = append(notices, func() {
-					s.log.Debug("job result not queued: parent transcript unreadable", "module", "jobs", "job_id", r.JobTarget.JobID,
-						"conversation_id", parent, "cause", cause, "effect", "result remains retained; a later scan retries")
-				})
-				return
-			}
-			if done {
 				return
 			}
 			result := seam.JobTerminalResult{
@@ -184,10 +153,11 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 						active++
 					}
 				}
+				heldFinal := fresh.Delivery != nil && fresh.Delivery.State == seam.JobResultHeld && JobResultHoldIsFinal(fresh.Delivery.ReasonCode)
 				if active < maxRebuildQueued && loadErr == nil && !queued && fresh.Record.State == seam.JobTerminal && fresh.Record.ReceiptID == r.ReceiptID &&
 					fresh.Waiter != nil && fresh.Waiter.WaiterID == w.WaiterID && fresh.Waiter.TransferCommandID == w.TransferCommandID &&
 					fresh.Waiter.TransferReceiptID == w.TransferReceiptID && reflect.DeepEqual(fresh.Waiter.Parent, w.Parent) &&
-					!(fresh.Delivery != nil && fresh.Delivery.State == seam.JobResultEnrolled && fresh.DeliveryEpoch == s.deliveryEpoch) {
+					!deliverySettled(fresh.Delivery) && !heldFinal {
 					if fresh.Delivery == nil {
 						result.Outcome, result.ReasonCode, result.Exit, result.ObservedAt = fresh.Record.Outcome, fresh.Record.ReasonCode, cloneExit(fresh.Record.Exit), fresh.Record.UpdatedAt
 						fresh.Delivery = &seam.JobResultOutboxRecord{ResultID: resultIdentity(result), Result: result,
@@ -196,8 +166,9 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 					}
 					if loadErr == nil {
 						row := *fresh.Delivery
-						// A prior host's enrolled wake must be reconciled before this
-						// host treats it as delivered; the publisher owns that proof.
+						// An enrolled row reaching here has no saved publication, so
+						// there is no receipt to keep: it is published again under the
+						// same result identity.
 						if row.State == seam.JobResultEnrolled {
 							row.State = seam.JobResultPending
 						}
@@ -219,7 +190,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 			}
 			if enqueued {
 				notices = append(notices, func() {
-					s.log.Info("job result re-queued: parent transcript has no committed item", "receipt", true,
+					s.log.Info("job result re-queued: its delivery is not enrolled with a saved publication", "receipt", true,
 						"job_id", r.JobTarget.JobID, "conversation_id", parent)
 				})
 			}
@@ -231,7 +202,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 	s.rebuildMu.Lock()
 	cursor := s.rebuildAt
 	s.rebuildMu.Unlock()
-	s.log.Debug("job result recovery pass", "module", "jobs", "examined", examined, "retained", len(all), "queued", n, "unreadable", unreadable,
+	s.log.Debug("job result recovery pass", "module", "jobs", "examined", examined, "retained", len(all), "queued", n,
 		"queue_depth", active, "cursor", cursor, "effect", "remaining sources are revisited on later scans")
 	return n, unreadable, active >= maxRebuildQueued, nil
 }

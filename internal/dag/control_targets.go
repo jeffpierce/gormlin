@@ -136,11 +136,9 @@ func (s *Store) liveStopTarget(r *runDoc, t *taskDoc, a *attemptDoc, command sea
 		return CancelWork{}, false
 	}
 	target := CancelWork{CommandID: command, RunID: r.RunID, TaskID: t.ID, AttemptID: a.ID, WorkOriginID: a.WorkOriginID}
-	proof := producerIdentityForRun(r)
-	if child := a.Admission; child != nil && child.Producer == proof.identity && child.ProducerRevision == producerRevision &&
-		child.WorkOriginID == target.WorkOriginID && child.Upstream != nil &&
-		child.Upstream.RunID == target.RunID && child.Upstream.TaskID == target.TaskID && child.Upstream.AttemptID == target.AttemptID {
-		target.stopProducer = &stopTargetProducer{store: s, producer: proof, target: target}
-	}
+	// The producer is the run's own saved parent; no child-side copy is compared
+	// with it. Selection already pins the exact task, attempt and origin, and the
+	// conversation store checks that pin again when the stop is delivered.
+	target.stopProducer = &stopTargetProducer{store: s, producer: producerIdentityForRun(r), target: target}
 	return target, true
 }

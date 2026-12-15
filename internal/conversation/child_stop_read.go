@@ -53,9 +53,9 @@ func readChildStopForIdentity(ctx context.Context, s *Store, identity seam.WorkP
 		return nil, err
 	}
 	st.mu.Lock()
-	rec, found := st.origins[origin]
+	_, found := st.origins[origin]
 	if !found {
-		rec, found = st.recoveredOrigins[origin]
+		_, found = st.recoveredOrigins[origin]
 	}
 	st.mu.Unlock()
 	if err = checkPendingChildCaptureOrigin(root, origin); err != nil {
@@ -64,9 +64,6 @@ func readChildStopForIdentity(ctx context.Context, s *Store, identity seam.WorkP
 	if !found {
 		return nil, conversationMissing("work_origin_missing")
 	}
-	if rec.Admission.Producer != identity {
-		return nil, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
-	}
 	return readQualifiedChildStopReceipt(ctx, st, identity, origin)
 }
 
@@ -74,9 +71,6 @@ func readQualifiedChildStopReceipt(ctx context.Context, st *childState, identity
 	stop := st.childStopReceipt(origin)
 	if stop == nil {
 		return nil, nil
-	}
-	if stop.Producer != identity {
-		return nil, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
 	}
 	_, invocationErr := readWorkInvocation(ctx, origin)
 	if invocationErr == nil {

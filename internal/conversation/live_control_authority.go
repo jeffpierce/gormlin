@@ -34,15 +34,9 @@ func (s *Store) qualifyLiveControlTarget(ctx context.Context, target seam.LiveCo
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := readTargetUsage(ctx, target.UsageAttemptID, target.OperationID); err != nil {
-		return nil, err
-	}
 	var dag *seam.DAGWorkerTarget
 	if target.Origin.Work != nil {
-		kind, originKind, err := readWorkProducerAuthority(ctx, target.Origin.Work.WorkOriginID, target.Origin.Work.OriginOperationID, target.Origin.Work.Producer)
-		if err != nil {
-			return nil, err
-		}
+		kind, originKind := readWorkProducerAuthority(target.Origin.Work.WorkOriginID)
 		requiresDAGWorker := requiresDAGWorkerQualifier(kind, originKind)
 		s.log.Debug("conversation.live_control.target_source", "module", "conversation", "operation_id", safeLogID(target.OperationID),
 			"work_origin_id", safeLogID(target.Origin.Work.WorkOriginID), "producer_kind", kind, "origin_kind", originKind,
@@ -64,14 +58,18 @@ func (s *Store) qualifyLiveControlTarget(ctx context.Context, target seam.LiveCo
 	return dag, nil
 }
 
-func readWorkProducerAuthority(ctx context.Context, originID, originOperation seam.OpaqueID, producer seam.WorkProducerIdentity) (string, string, error) {
+// readWorkProducerAuthority reads the producer kinds this process recorded for
+// an accepted work origin. An origin it no longer knows (the child ended, or
+// the record predates this process) is not a refusal: the control proceeds
+// with no DAG target instead of parking the command on a missing lookup.
+func readWorkProducerAuthority(originID seam.OpaqueID) (string, string) {
 	factsMu.Lock()
 	known, ok := workOriginsKnown[originID]
 	factsMu.Unlock()
 	if !ok {
-		return "", "", admissionProtocol("live_control_work_origin_missing", "The accepted work origin is unavailable.")
+		return "", ""
 	}
-	return known.producerKind, known.originKind, nil
+	return known.producerKind, known.originKind
 }
 
 func requiresDAGWorkerQualifier(producerKind, originKind string) bool {
