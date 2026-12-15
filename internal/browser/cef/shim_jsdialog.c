@@ -36,6 +36,7 @@ typedef struct {
   int browser_id;
   int handle;
   int close_prompt; /* a tab page's beforeunload for leaving, not a reload or a popup */
+  int unload; /* any beforeunload, reload and popup included */
   uint64_t key,attempt;
   int popup;
   cef_jsdialog_callback_t* callback; /* owned */
@@ -97,6 +98,7 @@ static int raise(cef_browser_t* browser, int kind, int reload, const cef_string_
   d->browser_id = browser->get_identifier(browser);
   d->handle = owner;
   d->close_prompt = kind == 4 && !reload;
+  d->unload = kind == 4;
   d->popup=popup;
   shim_lifecycle_browser_t* entry=shim_lifecycle_find_browser(browser);
   if(entry){d->key=entry->token;d->attempt=entry->close_attempt;}
@@ -128,6 +130,14 @@ static int CEF_CALLBACK on_jsdialog(cef_jsdialog_handler_t* self, cef_browser_t*
 
 static int CEF_CALLBACK on_before_unload_dialog(cef_jsdialog_handler_t* self, cef_browser_t* browser,
     const cef_string_t* message_text, int is_reload, cef_jsdialog_callback_t* callback) {
+  /* A signed-out secure profile's pages cannot keep it: Leave, here, before
+   * any owner sees the prompt (popups and DevTools included). */
+  if (callback != NULL && shim_profile_forces_leave(browser)) {
+    callback->cont(callback, 1, NULL);
+    (void)self;
+    release_args(browser, callback, 0);
+    return 1;
+  }
   int kept = raise(browser, 4, is_reload != 0, NULL, message_text, NULL, callback);
   (void)self;
   release_args(browser, callback, kept);
@@ -198,6 +208,22 @@ void shim_jsdialog_decline_attempt(uint64_t epoch,uint64_t attempt) {
     int handle=d->handle;
     if(shim_jsdialog_respond(ids[i],0,NULL,0))goCefJSDialogReset(handle,ids[i],4);
   }
+}
+
+/* A forced retirement of generation began: every leave prompt its browsers
+ * already hold is answered Leave. cause 5 tells Go it was answered so. */
+void shim_jsdialog_leave_profile(uint64_t generation) {
+  unsigned long long ids[JSD_MAX];
+  int handles[JSD_MAX], count = 0;
+  for (int i = 0; i < JSD_MAX; i++) {
+    dialog_t* d = &g_dialogs[i];
+    if (d->callback == NULL || !d->unload) continue;
+    shim_lifecycle_browser_t* e = shim_lifecycle_find(d->key);
+    if (e == NULL || e->retired || e->profile != generation) continue;
+    ids[count] = d->id; handles[count] = d->handle; count++;
+  }
+  for (int i = 0; i < count; i++)
+    if (shim_jsdialog_respond(ids[i], 1, NULL, 0)) goCefJSDialogReset(handles[i], ids[i], 5);
 }
 
 /* The browser is closing: its dialog can no longer be answered. */

@@ -10,22 +10,27 @@ int shim_lifecycle_close(uint64_t key,uint64_t attempt,int cleanup) {
  if(!e || e->retired)return 0;
  if(!e->created || !e->browser)return -1;
  if(!attempt)attempt=(UINT64_C(1)<<63)|++native_attempt;
- if(e->closing){e->join_attempt=attempt;return 1;}
- if(e->declined && e->close_attempt==attempt)return -2;
+ int forced=cleanup==2;
+ /* A close already asked is not asked twice: a forced retirement answers its
+  * pending leave prompt Leave (shim_jsdialog_leave_profile) and CEF finishes it. */
+ if(e->closing){if(forced)e->forced_close=1;e->join_attempt=attempt;return 1;}
+ if(!forced && e->declined && e->close_attempt==attempt)return -2;
  if(e->is_shell && !shim_lifecycle_shell_permitted)return -3;
  cef_browser_t* browser=e->browser;browser->base.add_ref(&browser->base);
  cef_browser_host_t* host=browser->get_host(browser);
  if(!host){browser->base.release(&browser->base);return -4;}
- e->close_attempt=attempt;e->join_attempt=attempt;e->closing=1;e->declined=0;
+ e->close_attempt=attempt;e->join_attempt=attempt;e->closing=1;e->declined=0;if(forced)e->forced_close=1;
  int rc=1;
  if(e->is_shell){
   if(g_window)g_window->close(g_window);else host->close_browser(host,0);
- }else if(e->handle>0 && shim_kind_is_page(e->kind) && !cleanup){
+ }else if(e->handle>0 && shim_kind_is_page(e->kind) && cleanup!=1){
+  /* Forced too: the page's own close path tears its window down, and its
+   * leave prompt never reaches the person (shim_profile_forces_leave). */
   rc=shim_close_ask(e->handle);
  }else{
   /* Creation failure is not proof that an ordinary native window was never
    * visible. Only explicitly windowless internal families bypass beforeunload. */
-  int force=e->kind==SHIM_CONTEXT_FETCH || e->kind==SHIM_CONTEXT_AGENT;
+  int force=forced || e->kind==SHIM_CONTEXT_FETCH || e->kind==SHIM_CONTEXT_AGENT;
   host->close_browser(host,force);
  }
  if(rc<=0 && !e->retired && !e->declined)e->closing=0;

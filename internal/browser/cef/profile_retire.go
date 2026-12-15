@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 )
 
 type ProfileRetireObservation struct {
@@ -25,6 +26,8 @@ type ProfileRetireTicket struct {
 	advanceMu sync.Mutex
 	running   bool
 	retry     bool
+	// forced: a sign-out retires this profile and no page may keep it (RetireSecureForced). Once set it stays.
+	forced atomic.Bool
 }
 
 func (t *ProfileRetireTicket) Observe() (ProfileRetireObservation, <-chan struct{}) {
@@ -41,6 +44,17 @@ func (t *ProfileRetireTicket) Wait(ctx context.Context) (ProfileRetireObservatio
 	return o, o.Error
 }
 func (h *Host) RetireSecure(g SecureGeneration) *ProfileRetireTicket {
+	return h.retireSecure(g, false)
+}
+
+// RetireSecureForced retires the secure profile for a sign-out: no page may keep it. Its pages' leave prompts are
+// answered Leave natively, before any owner sees them (popups and DevTools included), and a close a page declined
+// earlier is closed again. A retirement already under way becomes forced.
+func (h *Host) RetireSecureForced(g SecureGeneration) *ProfileRetireTicket {
+	return h.retireSecure(g, true)
+}
+
+func (h *Host) retireSecure(g SecureGeneration, forced bool) *ProfileRetireTicket {
 	h.initLifecycle()
 	h.life.mu.Lock()
 	p := h.profileState(g)
@@ -48,7 +62,11 @@ func (h *Host) RetireSecure(g SecureGeneration) *ProfileRetireTicket {
 		o, _ := old.Observe()
 		if !o.Declined {
 			h.life.mu.Unlock()
-			if o.Error != nil {
+			if forced && !old.forced.Swap(true) {
+				// The native retirement runs again, forced: a running drive is woken to it, an idle one restarts.
+				old.Advance()
+				h.wakeLifecycle()
+			} else if o.Error != nil {
 				old.Advance()
 			}
 			return old
@@ -60,6 +78,7 @@ func (h *Host) RetireSecure(g SecureGeneration) *ProfileRetireTicket {
 		attempt = h.life.attempt.id.sequence
 	}
 	t := &ProfileRetireTicket{host: h, attempt: attempt}
+	t.forced.Store(forced)
 	t.state.value = ProfileRetireObservation{Generation: g, Native: NativePending}
 	p.retire = t
 	h.life.mu.Unlock()
@@ -108,7 +127,11 @@ func (t *ProfileRetireTicket) run(g SecureGeneration) {
 		h.life.mu.Unlock()
 		ticket := h.Dispatch(context.Background(), DispatchLifecycle, nil, func() error {
 			h.flushProfileReleases()
-			state := int(C.shim_profile_retire(C.uint64_t(g.epoch), C.uint64_t(g.token), C.uint64_t(t.attempt)))
+			forced := C.int(0)
+			if t.forced.Load() {
+				forced = 1
+			}
+			state := int(C.shim_profile_retire(C.uint64_t(g.epoch), C.uint64_t(g.token), C.uint64_t(t.attempt), forced))
 			t.state.update(func(o *ProfileRetireObservation) {
 				switch state {
 				case 2:

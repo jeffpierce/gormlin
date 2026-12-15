@@ -56,6 +56,11 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 	}
 	full := len(b.pageAccess.dialogs) >= maxJSDialogs
 	b.mu.Unlock()
+	if secure && req.Kind == cef.JSDialogBeforeUnload && b.secureSignOutForcesLeave() {
+		// Sign-out is closing the secure session: a page may not keep it open by asking.
+		b.forceSecureLeave(req.DialogID, ev.Handle)
+		return
+	}
 	if !ok {
 		origin = "" // about:blank, file: and other host-less origins
 	}

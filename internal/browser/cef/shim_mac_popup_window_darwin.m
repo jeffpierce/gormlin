@@ -201,9 +201,12 @@ static int popup_native_window_create(shim_lifecycle_browser_t* entry,
     view->base.base.add_ref(&view->base.base); /* add_child_view consumes this ref */
     window->base.add_child_view(&window->base, &view->base);
   }
-  if (!popup->destroyed) window->show(window);
+  /* The native show gate: a popup or DevTools window of a profile a sign-out
+   * has hidden is never ordered in, before or after its bind, and is closed. */
+  int show_allowed = shim_profile_show_allowed(entry->profile);
+  if (!popup->destroyed && show_allowed) window->show(window);
   if (!popup->destroyed) shim_lifecycle_bind_browser_window(entry);
-  if (!popup->destroyed && entry->retired) {
+  if (!popup->destroyed && (entry->retired || !show_allowed)) {
     popup->closing = 1;
     popup_close_window(popup);
   }

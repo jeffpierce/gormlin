@@ -38,6 +38,10 @@ func (b *browserWiring) switchTab(ctx context.Context, tabID string) error {
 		b.mu.Unlock()
 		return fmt.Errorf("browser tab not found")
 	}
+	if err := b.secureHiddenLocked(target.Handle, target.Key); err != nil {
+		b.mu.Unlock()
+		return err
+	}
 	old := b.activeHandle
 	if old == target.Handle && b.attached {
 		b.mu.Unlock()

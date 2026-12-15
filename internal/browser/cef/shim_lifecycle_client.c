@@ -95,6 +95,8 @@ static int before_popup_impl(cef_life_span_handler_t* self,cef_browser_t* browse
    shim_private_popup_refused(p->entry->handle,url,"private_opener_unavailable");
   return 1;
  }
+ // The native show gate: a profile a sign-out has hidden opens no popup.
+ if(!shim_profile_show_allowed(opener->profile))return 1;
  int private_popup=opener->kind==SHIM_CONTEXT_PRIVATE;
  uint64_t started=private_popup?GetTickCount64():0;
  if(private_popup && !shim_private_popup_admitted(opener,browser,url,disposition))return 1;
@@ -187,7 +189,14 @@ static void before_devtools_impl(cef_life_span_handler_t* self,cef_browser_t* br
  if(!opener)opener=p->entry;
  shim_lifecycle_browser_t* e=shim_lifecycle_reserve_native(opener->kind,opener->profile,opener->browser_id);
  if(e)e->popup_capacity_reserved=1;
+ // The native show gate: a DevTools window of a profile a sign-out has hidden
+ // cannot be vetoed here, so it is created hidden where the platform allows
+ // (Windows), hidden on bind everywhere (shim_lifecycle_window_bind), and closed
+ // as soon as it exists.
+ int devtools_hidden=!shim_profile_show_allowed(opener->profile);
+ if(e && devtools_hidden)e->close_on_created=1;
 #if defined(_WIN32)
+ if(devtools_hidden && wi)wi->style&=~WS_VISIBLE;
  if(e){
   e->root_window_token=shim_lifecycle_window_reserve(SHIM_WINDOW_POPUP);
   shim_lifecycle_window_profile(e->root_window_token,e->profile);
