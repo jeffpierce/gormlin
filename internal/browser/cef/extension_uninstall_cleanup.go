@@ -11,7 +11,6 @@ import "C"
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 )
 
@@ -24,7 +23,7 @@ func (h *Host) logExtensionUninstallDialogIdentity(handle Handle, native *C.shim
 	if shown < 0 {
 		h.log.Warn("cef.extensions.uninstall_dialog_identity", "module", moduleBrowser, "receipt", true,
 			"handle", handle, "outcome", "ambiguous", "candidates", uint(native.dialog_candidates),
-			"effect", "control_browser_retired_no_popup_messaged")
+			"effect", "no_popup_messaged")
 		return errExtensionUninstallDialogAmbiguous
 	}
 	if before == 0 && native.dialog != 0 {
@@ -63,24 +62,8 @@ func (h *Host) logExtensionUninstallClick(operationID string, handle Handle, id 
 		"cause", extUninstallClickObservationCause(observed, witness, err))
 }
 
-func (h *Host) closeExtensionUninstallNativeDialog(owner C.ulonglong, native *C.shim_ext_uninstall_t, operationID string, handle Handle, id, stage string) error {
-	result := C.int(0)
-	err := h.Do(func() error {
-		result = C.int(C.shim_ext_uninstall_close_dialog(owner, native))
-		return nil
-	})
-	h.log.Info("cef.extensions.uninstall_dialog_close", "module", moduleBrowser, "receipt", true,
-		"operation_id", operationID, "handle", handle, "extension_id", id, "stage", stage,
-		"found", result != 0, "closed", result == 1, "recorded_dialog", uint64(native.dialog), "error", err)
-	if err != nil {
-		return fmt.Errorf("close Chrome uninstall confirmation at %s: %w", stage, err)
-	}
-	if result < 0 {
-		return fmt.Errorf("Chrome uninstall confirmation was found but could not be closed at %s", stage)
-	}
-	return nil
-}
-
+// An owned popup on the same thread can still belong to another operation.
+// Retire the control browser and leave dismissal of its dialog to Chrome.
 func (h *Host) closeExtensionUninstallControl(handle Handle, cause string) error {
 	x := extControl
 	x.mu.Lock()
@@ -89,8 +72,6 @@ func (h *Host) closeExtensionUninstallControl(handle Handle, cause string) error
 	}
 	delete(x.loaded, handle)
 	x.mu.Unlock()
-	h.log.Warn("cef.extensions.control.dropped", "effect", "extension_control_page_closed", "module", moduleBrowser,
-		"handle", handle, "cause", cause)
 	h.extUnbind(handle)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -99,5 +80,7 @@ func (h *Host) closeExtensionUninstallControl(handle Handle, cause string) error
 			"handle", handle, "error", err)
 		return err
 	}
+	h.log.Info("cef.extensions.control.dropped", "effect", "extension_control_page_closed", "module", moduleBrowser,
+		"handle", handle, "cause", cause)
 	return nil
 }

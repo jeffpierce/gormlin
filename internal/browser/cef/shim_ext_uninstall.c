@@ -139,30 +139,19 @@ int shim_ext_uninstall_dialog_shown(unsigned long long owner, shim_ext_uninstall
 #endif
 }
 
-int shim_ext_uninstall_close_dialog(unsigned long long owner, shim_ext_uninstall_t* state) {
+int shim_ext_uninstall_park(int handle, shim_ext_uninstall_t* state) {
 #if defined(_WIN32)
-  /* Only the confirmation recorded by dialog_shown. Without one (never seen,
-   * renderer-drawn or ambiguous) nothing is messaged; the caller retires the
-   * control browser instead. */
-  HWND dialog = recorded_dialog((HWND)(uintptr_t)owner, state);
-  if (!dialog) return 0;
-  DWORD_PTR result = 0;
-  if (SendMessageTimeoutW(dialog, WM_CLOSE, 0, 0,
-      SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &result) == 0) return -1;
-  return !IsWindow(dialog) || !IsWindowVisible(dialog) ? 1 : -1;
+  cef_browser_t* browser = shim_ext_is_control(handle) ? shim_table_get(handle) : NULL;
+  if (!browser || browser->get_identifier(browser) != state->browser_id) return 0;
+  cef_browser_host_t* host = browser->get_host(browser);
+  if (!host) return 0;
+  HWND child = host->get_window_handle(host);
+  host->base.release(&host->base);
+  return child && child == (HWND)(uintptr_t)state->child && IsWindow(child) &&
+      SetWindowPos(child, NULL, state->x, state->y, 0, 0,
+                   SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
 #else
-  (void)owner; (void)state;
-  return 0;
-#endif
-}
-
-int shim_ext_uninstall_park(shim_ext_uninstall_t* state) {
-#if defined(_WIN32)
-  HWND child = (HWND)(uintptr_t)state->child;
-  return child && IsWindow(child) && SetWindowPos(child, NULL, state->x, state->y, 0, 0,
-      SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
-#else
-  (void)state;
+  (void)handle; (void)state;
   return 0;
 #endif
 }
@@ -178,16 +167,7 @@ int shim_ext_uninstall_owner_visible(unsigned long long owner) {
 }
 
 void shim_ext_uninstall_end(int handle, shim_ext_uninstall_t* state) {
-#if defined(_WIN32)
-  cef_browser_t* browser = shim_table_get(handle);
-  if (state->child && browser && browser->get_identifier(browser) == state->browser_id) {
-    HWND child = (HWND)(uintptr_t)state->child;
-    state->restore_failed = !SetWindowPos(child, NULL, state->x, state->y, 0, 0,
-                                         SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
-  }
-#else
-  (void)handle;
-#endif
+  if (state->child) state->restore_failed = !shim_ext_uninstall_park(handle, state);
   state->child = 0;
 }
 

@@ -184,9 +184,6 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 		if errors.Is(dialogErr, errExtensionUninstallDialogMissing) {
 			notice, _ = h.readExtensionUninstallNotice(ctx, handle)
 		}
-		if closeErr := h.closeExtensionUninstallNativeDialog(owner, &native, operationID, handle, id, "observation_failure"); closeErr != nil {
-			return false, chromeUninstallOutcomeUnknown(closeErr.Error())
-		}
 		if closeErr := h.closeExtensionUninstallControl(handle, "uninstall_confirmation_unavailable"); closeErr != nil {
 			staged = false
 			return false, chromeUninstallOutcomeUnknown(fmt.Sprintf("close Chrome uninstall confirmation after observation failure: %v", closeErr))
@@ -233,13 +230,10 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 		"outcome", "shown", "dialog_kind", dialogSource)
 	if dialogSource == "native_owned_dialog" {
 		parked := C.int(0)
-		parkErr := h.Do(func() error { parked = C.int(C.shim_ext_uninstall_park(&native)); return nil })
+		parkErr := h.Do(func() error { parked = C.int(C.shim_ext_uninstall_park(C.int(handle), &native)); return nil })
 		if parkErr != nil || parked == 0 {
 			h.log.Warn("cef.extensions.uninstall_control_park_failed", "module", moduleBrowser, "receipt", true,
 				"operation_id", operationID, "handle", handle, "error", parkErr)
-			if closeErr := h.closeExtensionUninstallNativeDialog(owner, &native, operationID, handle, id, "control_page_park_failed"); closeErr != nil {
-				return false, chromeUninstallOutcomeUnknown(closeErr.Error())
-			}
 			if closeErr := h.closeExtensionUninstallControl(handle, "control_page_park_failed"); closeErr != nil {
 				staged = false
 				return false, chromeUninstallOutcomeUnknown(fmt.Sprintf("close Chrome confirmation after control page park failure: %v", closeErr))
@@ -252,9 +246,6 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 			"no_activate", true, "native_confirmation_visible", true)
 	}
 	if _, err := h.waitForExtensionUninstallDialog(ctx, handle, owner, &native, false); err != nil {
-		if closeErr := h.closeExtensionUninstallNativeDialog(owner, &native, operationID, handle, id, "confirmation_timeout"); closeErr != nil {
-			return false, chromeUninstallOutcomeUnknown(closeErr.Error())
-		}
 		cause := "uninstall_confirmation_timed_out"
 		if ctx.Err() != nil {
 			cause = "uninstall_context_cancelled"

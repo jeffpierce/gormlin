@@ -154,47 +154,7 @@ static HMODULE load_host(start_failure_t* failure) {
   return module;
 }
 
-static const char* g_launch = "unknown"; /* timed | interactive, from argv */
-
-/* Last startup failure, independent of the Go data root and stderr. Do not
- * log arguments, document names, paths from argv, or DLL contents. A GUI
- * launch with no error stream still gets a diagnosis and a repair action. */
-static void shim_windows_host_refusal(const char* stage, const char* cause, DWORD error, DWORD status) {
-  char receipt[512];
-  int n = snprintf(receipt, sizeof(receipt), "CEF_SANDBOX|host|outcome=refused|stage=%s|cause=%s"
-                   "|launch=%s|win32_error=%lu|ntstatus=0x%08lx|pid=%lu\r\n",
-                   stage, cause, g_launch, error, status, GetCurrentProcessId());
-  if (n <= 0 || (size_t)n >= sizeof(receipt)) return;
-  WCHAR path[1024];
-  DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", path, sizeof(path)/sizeof(*path));
-  DWORD wrote;
-  BOOL saved = FALSE;
-  if (len > 0 && len + sizeof(L"\\Gormlin\\windows-bootstrap.log")/sizeof(WCHAR) <= sizeof(path)/sizeof(*path)) {
-    wcscat(path, L"\\Gormlin");
-    CreateDirectoryW(path, NULL);
-    wcscat(path, L"\\windows-bootstrap.log");
-    HANDLE log = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS,
-                             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
-    if (log != INVALID_HANDLE_VALUE) {
-      saved = WriteFile(log, receipt, (DWORD)n, &wrote, NULL) && wrote == (DWORD)n;
-      CloseHandle(log);
-    }
-  }
-  HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
-  if (err && err != INVALID_HANDLE_VALUE &&
-      WriteFile(err, receipt, (DWORD)n, &wrote, NULL) && wrote == (DWORD)n) return;
-  OutputDebugStringA(receipt);
-  /* --exit-after-seconds: nobody dismisses a modal and the Go timer never
-   * started. The receipt file and debug string above are the diagnosis. */
-  if (strcmp(g_launch, "timed") == 0) return;
-  char message[768];
-  snprintf(message, sizeof(message),
-           "Gormlin couldn't start safely. Repair or reinstall the current package.\r\n\r\n"
-           "Support code: %s (%lu, 0x%08lx).%s", cause, error, status,
-           saved ? "\r\nDetails: %LOCALAPPDATA%\\Gormlin\\windows-bootstrap.log" :
-                   "\r\nThe startup diagnostic file could not be written.");
-  MessageBoxA(NULL, message, "Gormlin startup failed", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
-}
+#include "bootstrap-refusal.h"
 
 static int refuse_child(int code, const char* stage, const char* cause, DWORD error) {
   shim_windows_sandbox_observation("refused", stage, cause, error, 0, 0, 0);
@@ -269,11 +229,10 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR command_line,
   WCHAR** argv = CommandLineToArgvW(raw, &argc);
   if (!argv) {
     DWORD e = GetLastError();
-    shim_windows_host_refusal("parse_command_line", "command_line_unavailable", e, 0);
+    shim_windows_host_refusal("unknown", "parse_command_line", "command_line_unavailable", e, 0);
     return 70;
   }
   shim_windows_role_t role = shim_windows_role(argc, argv);
-  g_launch = gormlin_timed_launch(argc, argv) ? "timed" : "interactive";
   if (role.types) {
     const char* cause = shim_windows_child_refusal(role);
     int exempt = shim_windows_child_exempt(role);
@@ -296,19 +255,20 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR command_line,
     }
     return run_cef_child(instance, sandbox_info, exempt, token);
   }
+  const char* launch = gormlin_timed_launch(argc, argv) ? "timed" : "interactive";
   LocalFree(argv);
   if (role.disable_sandbox || role.disable_gpu_sandbox) {
-    shim_windows_host_refusal("sandbox_policy", "sandbox_disabled_by_switch", 0, 0);
+    shim_windows_host_refusal(launch, "sandbox_policy", "sandbox_disabled_by_switch", 0, 0);
     return 77;
   }
   if (!compatible(version_info)) {
-    shim_windows_host_refusal("bootstrap_abi", "bootstrap_sandbox_abi_mismatch", 0, 0);
+    shim_windows_host_refusal(launch, "bootstrap_abi", "bootstrap_sandbox_abi_mismatch", 0, 0);
     return 77;
   }
   sandbox_services_t services = {0};
   if (sandbox_info) memcpy(&services, sandbox_info, sizeof(services));
   if (!services.broker || services.target) {
-    shim_windows_host_refusal("bootstrap_context", "broker_services_missing", 0, 0);
+    shim_windows_host_refusal(launch, "bootstrap_context", "broker_services_missing", 0, 0);
     return 77;
   }
   start_failure_t failure = {0};
@@ -317,7 +277,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR command_line,
   if (module && !host)
     failure = (start_failure_t){"go_host_exports", "host_entry_missing", GetLastError(), 0};
   if (!host) {
-    shim_windows_host_refusal(failure.stage, failure.cause, failure.error, (DWORD)failure.status);
+    shim_windows_host_refusal(launch, failure.stage, failure.cause, failure.error, (DWORD)failure.status);
     return 70;
   }
   return host(instance, command_line, show, sandbox_info, version_info);
