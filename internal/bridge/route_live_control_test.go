@@ -71,14 +71,14 @@ func TestLiveControlReplyShowsOnlyTheCause(t *testing.T) {
 
 // routeHistory stands in for the history owner with what the real one keeps:
 // at most seam.LiveControlMaxHistory (128) receipts per read, each with the
-// steer text it was given. 128 steers of 192 KiB are about 24 MiB, more than
-// the route's 16 MiB reply bound, so the route has to trim to answer.
+// steer text it was given. A 32 KiB steer fits ingress. JSON escapes each
+// '<' as six bytes, so 128 receipts exceed the 16 MiB reply bound.
 type routeHistory struct {
 	seam.LiveWorkerControl
 	asked chan int
 }
 
-const routeHistoryText = 192 << 10
+const routeHistoryText = 32 << 10
 
 func (h routeHistory) LiveControlHistory(_ context.Context, _ seam.LiveControlActor, query seam.LiveControlHistoryQuery) ([]seam.LiveControlReceipt, error) {
 	h.asked <- query.Limit
@@ -94,7 +94,7 @@ func historyReceipts(count, textBytes int) []seam.LiveControlReceipt {
 			OperationID: "operation", TraceID: "trace",
 			ReceiptID: seam.OpaqueID(fmt.Sprintf("receipt-%03d", i)), CommandID: seam.OpaqueID(fmt.Sprintf("command-%03d", i)),
 			Action: seam.LiveControlSteer, State: seam.LiveControlTerminal,
-			Digest: strings.Repeat(fmt.Sprintf("%x", i%16), 64), Text: strings.Repeat("s", textBytes),
+			Digest: strings.Repeat(fmt.Sprintf("%x", i%16), 64), Text: strings.Repeat("<", textBytes),
 			Target: seam.LiveControlTarget{OperationID: "operation"}, CreatedAt: at, UpdatedAt: at, FinishedAt: at,
 		}
 	}
