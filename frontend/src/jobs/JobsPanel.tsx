@@ -243,14 +243,12 @@ export function useJobsPanel(client: HostClient | undefined, visible = true): Re
       const reply = await client.jobsCancel({ job_id: target.job_id, job_attempt_id: target.job_attempt_id, command_id: commandId });
       void client.uiEvent({ level: 'info', event: 'jobs.cancel_receipt', surface: 'jobs', fields: { job_id: target.job_id, command_id: commandId, receipt_id: reply.action.receipt.receipt_id || '', disposition: reply.disposition ?? '', action_state: reply.action.state } }).catch(() => undefined);
       if (!mountedRef.current) return;
-      // A stop whose terminate request failed is not a stop under way: say so, as a failure, so it can be pressed again.
       if (reply.disposition === 'stop_failed') { setNotice(null); setCancelError('the stop request failed. Press Cancel command to try again.'); }
       else setNotice(reply.disposition === 'already_ended' ? 'The command had already finished.' : reply.disposition === 'already_stopping' ? 'The command was already being stopped.' : 'Stop sent.');
       await Promise.all([refreshList(), isCurrent(target, generation) ? requestDetail(target, generation, true) : Promise.resolve()]);
     } catch (cause: unknown) { if (mountedRef.current) { setNotice(null); setCancelError(messageOf(cause)); } }
     finally { if (mountedRef.current) setPendingCancel((current) => current === key ? null : current); }
   };
-
   const selectedJob = selected === null ? undefined : jobs.find((job) => targetKey(job) === targetKey(selected)); const statusMatches = status !== null && selected !== null && targetKey(status.job) === targetKey(selected); const selectedStatus = statusMatches ? status : null; const shownJob = selectedStatus?.job || selectedJob;
   const hostUnavailable = client === undefined || client.hostState() === 'no-host'; const listState: ObservationState = listObservation.state;
   const detailIdentity = selected === null ? null : targetKey(selected); const detailState: ObservationState = detailIdentity !== null && detailObservation.requestedIdentity === detailIdentity ? detailObservation.state : 'loading';
@@ -287,7 +285,7 @@ export function useJobsPanel(client: HostClient | undefined, visible = true): Re
           <JobActionHistory key={targetKey(shownJob)} client={client} target={{ job_id: shownJob.job_id, job_attempt_id: shownJob.job_attempt_id }} status={selectedStatus} current={detailCurrent} refresh={() => { const target = selectedRef.current; if (target) void requestDetail(target, generationRef.current, true, []); }} />
           {canCancel ? <button type="button" className="jobs__cancel" onClick={() => void cancel()}>{pendingCurrent ? 'Requesting cancellation.' : 'Cancel command'}</button> : null}
           {canResolveFromLastStatus ? <p className="jobs__action-state" role="status">Resource recovery uses the last observed revision. The host rechecks owner death, process state and output, and refuses a changed revision.</p> : null}
-          <JobResourceResolution key={targetKey(shownJob)} client={client} job={shownJob} status={statusClientRef.current === client && !hostUnavailable ? selectedStatus : null} refresh={async () => { await Promise.all([refreshList(), selectedRef.current ? requestDetail(selectedRef.current, generationRef.current, true) : Promise.resolve()]); }} />
+          <JobResourceResolution key={`resource:${targetKey(shownJob)}`} client={client} job={shownJob} status={statusClientRef.current === client && !hostUnavailable ? selectedStatus : null} refresh={async () => { await Promise.all([refreshList(), selectedRef.current ? requestDetail(selectedRef.current, generationRef.current, true) : Promise.resolve()]); }} />
           {selectedStatus?.output_error ? <p className="jobs__notice jobs__notice--error" role="status">Retained output could not be inspected ({selectedStatus.output_error}). It is not known to be empty or complete.</p> : null}
           {detailCurrent ? <JobGoalTag client={client} jobId={shownJob.job_id} running={shownJob.state !== 'terminal'} /> : <p className="jobs__muted">Goal actions wait for a current job-status observation.</p>}
           <JobsOutput page={output} coverage={coverage} sourceText={sourceText} clipped={outputClipped} busy={busy} canQuery={outputCanQuery} hasMore={outputHasMore} observation={outputDisplayState} hideObservation={hostUnavailable} onMore={() => void loadOutput('next')} onReload={() => void loadOutput('reload')} />

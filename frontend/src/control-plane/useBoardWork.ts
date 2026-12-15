@@ -168,8 +168,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
       } else if (request.kind === 'dag-run') {
         // A repeat is a success said in plain words: already stopping, already stopped.
         const reply = await client.stopDAGRun({ command_id: crypto.randomUUID(), action: 'stop_run', run_id: request.run.run_id });
-        if (reply.disposition === 'stop_failed') notice = 'Stop failed: the stop request did not go through. Press Stop to try again.';
-        else if (reply.disposition?.startsWith('already_')) notice = controlDispositionText(reply.disposition);
+        if (reply.disposition?.startsWith('already_')) notice = controlDispositionText(reply.disposition);
       }
       else if (request.kind === 'embedding-setup') {
         let command = setupStopCommands.current.get(row.key);
@@ -180,9 +179,9 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
         const outcome = await client.applyGoal(request.goal.scope, goalCommand('stop', request.goal));
         if (outcome.follow_up_failure) notice = `Stop saved; follow-up failed: ${outcome.follow_up_failure.cause}`;
       } else {
-        // The Stop was saved; what it did is seen by the job stopping. The host's notes on its replay bookkeeping are not news.
         const reply = await client.jobsCancel({ job_id: request.job.job_id, job_attempt_id: request.job.job_attempt_id, command_id: crypto.randomUUID() });
-        if (reply.disposition?.startsWith('already_')) notice = controlDispositionText(reply.disposition);
+        if (reply.disposition === 'stop_failed') notice = 'The stop request failed. Press Stop to try again.';
+        else if (reply.disposition?.startsWith('already_')) notice = controlDispositionText(reply.disposition);
       }
       if (notice) setStopErrors((current) => ({ ...current, [row.key]: notice }));
       await Promise.all([read(), refreshRoster('stop')]); refreshRuns();
