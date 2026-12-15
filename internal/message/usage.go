@@ -140,7 +140,7 @@ func (a *Authority) dispatchUsageAttempt(ctx context.Context, job *dispatchJob, 
 	// next request, then clone it only for the adapter snapshot below.
 	req.WorkingTurns = canonicalWorking
 	if a.usageStore == nil {
-		if err := a.checkChildProviderInput(ctx, job, preparingContext); err != nil {
+		if err := a.checkChildProviderInput(ctx, job, preparingContext, "before_attribution"); err != nil {
 			started := false
 			return seam.DispatchOutcome{Started: &started}, err
 		}
@@ -186,7 +186,7 @@ func (a *Authority) dispatchUsageAttempt(ctx context.Context, job *dispatchJob, 
 	req.WorkingTurns = canonicalWorking
 	canonicalRequest.Binding, canonicalRequest.RouteModel, canonicalRequest.Credential = req.Binding, req.RouteModel, req.Credential
 	job.currentUsageAttemptID = id
-	if err := a.checkChildProviderInput(ctx, job, preparingContext); err != nil {
+	if err := a.checkChildProviderInput(ctx, job, preparingContext, "before_attribution"); err != nil {
 		return a.endUnsentChildAttempt(ctx, job, id, err)
 	}
 	if err := a.attributeGoalUsage(ctx, job, id); err != nil {

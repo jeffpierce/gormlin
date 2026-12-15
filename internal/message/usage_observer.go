@@ -37,10 +37,10 @@ func (a *Authority) newDispatchUsageObserver(job *dispatchJob, req seam.Dispatch
 	}}
 	if !preparingContext {
 		observer.onHandoff = func(ctx context.Context) { a.settleInboxDispatch(ctx, job, true, "") }
-		if req.Binding.ExecutionMode == seam.ExecutionModeOrdinary {
-			observer.preIssue = func(ctx context.Context) error {
-				return a.checkChildBoundaryInput(ctx, job, "before_effect")
-			}
+	}
+	if req.Binding.ExecutionMode == seam.ExecutionModeOrdinary {
+		observer.preIssue = func(ctx context.Context) error {
+			return a.checkChildProviderInput(ctx, job, preparingContext, "before_effect")
 		}
 	}
 	return observer

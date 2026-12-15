@@ -12,7 +12,7 @@ import (
 
 // A claimed inbox batch can wait for provider preparation or a policy ruling.
 // Recheck at the first paid effect, including a context preparation request.
-func (a *Authority) checkChildWakeDispatch(ctx context.Context, job *dispatchJob) error {
+func (a *Authority) checkChildWakeDispatch(ctx context.Context, job *dispatchJob, decisionPoint string) error {
 	holds := a.childHolds()
 	if holds == nil {
 		return nil
@@ -23,7 +23,9 @@ func (a *Authority) checkChildWakeDispatch(ctx context.Context, job *dispatchJob
 	}
 	conversation, operation := job.op.conversationID, job.op.operationID
 	id, state, held, err := holds.HoldGoalChildConversation(ctx, conversation)
-	if !held && err == nil && id != "" && state != seam.GoalCompleted && !job.segmentProviderEffect {
+	// The budget was evaluated before attribution. At the effect marker only
+	// reread the hold, so attribution cannot hide a concurrent Pause or Stop.
+	if decisionPoint == "before_attribution" && !held && err == nil && id != "" && state != seam.GoalCompleted && !job.segmentProviderEffect {
 		budgets, ok := a.goalExecutions.(seam.GoalChildWakeAuthority)
 		switch {
 		case a.usageStore == nil || !ok:
@@ -51,7 +53,8 @@ func (a *Authority) checkChildWakeDispatch(ctx context.Context, job *dispatchJob
 	a.waitForGoal(holds, conversation, id, state)
 	a.showGoalHeld(ctx, coord, id, state, first)
 	a.logWith(operation, job.op.traceID).Info("message: automatic child dispatch held", "receipt", true, "goal_id", id,
-		"goal_state", state, "conversation_id", conversation, "item_id", first, "cause", err)
+		"goal_state", state, "conversation_id", conversation, "item_id", first, "attempt_id", job.currentUsageAttemptID,
+		"decision_point", decisionPoint, "cause", err)
 	failure := seam.GoalNotActiveHold(id, state)
 	failure.Message = goalChildHeldMessage(state)
 	return failure

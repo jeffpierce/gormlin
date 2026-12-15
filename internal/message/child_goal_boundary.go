@@ -19,8 +19,8 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	return outcome, err
 }
 
-func (a *Authority) checkChildProviderInput(ctx context.Context, job *dispatchJob, preparingContext bool) error {
-	if err := a.checkChildWakeDispatch(ctx, job); err != nil {
+func (a *Authority) checkChildProviderInput(ctx context.Context, job *dispatchJob, preparingContext bool, decisionPoint string) error {
+	if err := a.checkChildWakeDispatch(ctx, job, decisionPoint); err != nil {
 		return err
 	}
 	// Context preparation only summarizes delivered cohorts. A preparing
@@ -28,7 +28,7 @@ func (a *Authority) checkChildProviderInput(ctx context.Context, job *dispatchJo
 	if preparingContext {
 		return nil
 	}
-	return a.checkChildBoundaryInput(ctx, job, "before_attribution")
+	return a.checkChildBoundaryInput(ctx, job, decisionPoint)
 }
 
 func (a *Authority) checkChildBoundaryInput(ctx context.Context, job *dispatchJob, decisionPoint string) error {

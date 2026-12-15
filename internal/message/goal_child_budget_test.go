@@ -33,6 +33,51 @@ func TestClaimedChildWakeReturnsToQueueWhenGoalPauses(t *testing.T) {
 	}
 }
 
+func TestFirstChildWakeHeldAfterAttribution(t *testing.T) {
+	for _, action := range []seam.GoalAction{seam.GoalPause, seam.GoalStop} {
+		t.Run(string(action), func(t *testing.T) {
+			r := childRedispatchRig(t)
+			queue := &lateWakeInbox{childBoundaryInbox: &childBoundaryInbox{goalAdmissionStore: r.store}}
+			r.a.store = queue
+			usage := &childBoundaryUsage{goalWakeUsageRecorder: goalWakeUsageRecorder{goalAdmissionUsage: r.usage}}
+			r.a.usageStore = usage
+			queue.afterBind = func() { r.apply("hold-after-bind", action) }
+			coord, item := queueFrom(r, "child-conversation", "helper", seam.InboxOriginAgent, "")
+			r.a.startInboxTurn(coord)
+			waitTurn(r, "automatic start held after attribution")
+			r.a.activeWG.Wait()
+			if len(usage.effects) != 0 || len(usage.results) != 1 || !usage.results[0].NoEffectQualified ||
+				usage.results[0].Outcome != string(seam.OutcomeHeld) || queue.attempt == "" || usage.finished[0] != queue.attempt {
+				t.Fatalf("bound=%s effects=%v settlements=%+v", queue.attempt, usage.effects, usage.results)
+			}
+			pending, err := queue.PrepareInboxStart(r.ctx, coord.ConversationID)
+			if err != nil || len(pending) != 1 || pending[0].ItemID != item || pending[0].State != seam.InboxStatePending {
+				t.Fatalf("expected pending %s, got %v err=%v", item, inboxIDs(pending), err)
+			}
+			t.Logf("%s after binding attempt %s left item %s pending with no provider effect", action, queue.attempt, item)
+		})
+	}
+}
+
+type lateWakeInbox struct {
+	*childBoundaryInbox
+	attempt   seam.OpaqueID
+	afterBind func()
+}
+
+func (s *lateWakeInbox) BindInboxAttempt(_ context.Context, ids []seam.OpaqueID, _, attempt seam.OpaqueID) error {
+	s.mu.Lock()
+	for i, row := range s.items["child-conversation"] {
+		if slices.Contains(ids, row.ItemID) {
+			s.items["child-conversation"][i].State = seam.InboxStatePreparing
+		}
+	}
+	s.mu.Unlock()
+	s.attempt = attempt
+	s.afterBind()
+	return nil
+}
+
 type goalWakeInboxRecorder struct {
 	*goalAdmissionStore
 	returned []seam.OpaqueID
