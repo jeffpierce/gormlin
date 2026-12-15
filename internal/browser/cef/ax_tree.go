@@ -61,12 +61,8 @@ func nativeAXNodes(elements []computeruse.Element) ([]nativeAXNode, error) {
 		add := func(name string, value any) {
 			node.Properties = append(node.Properties, nativeAXProperty{Name: name, Value: nativeAXValue{Value: value}})
 		}
-		// Only states the platform reported: invalid, modal and a column
-		// header's readonly/required are not read from UIA, so they are absent
-		// rather than a constant false that contradicts aria-invalid/aria-modal.
-		if role == "combobox" && element.ExpandState != "" {
-			add("haspopup", "menu")
-		}
+		// ExpandState tells us whether a control is expanded. The popup
+		// role (listbox, menu, tree, etc.) is unavailable from that state.
 		if !element.Enabled {
 			add("disabled", true)
 		}

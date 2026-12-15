@@ -31,7 +31,14 @@ func (h *Host) holdPlatformAccessibility(ctx context.Context, requestID int32, h
 			"cause", "concurrent_native_read_same_browser")
 	}
 	if err := h.enablePlatformAccessibility(ctx, handle); err != nil {
-		h.dropPlatformAccessibilityHold(handle)
+		// A cancelled dispatch can be the last holder after another reader
+		// left accessibility on for us. Only a native target refusal tells
+		// us there is no readable browser left to restore.
+		if _, refused := err.(*ReadError); refused {
+			h.dropPlatformAccessibilityHold(handle)
+		} else {
+			h.releasePlatformAccessibility(requestID, handle)
+		}
 		return err
 	}
 	return nil
