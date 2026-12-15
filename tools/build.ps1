@@ -229,8 +229,8 @@ try {
                 Set-Content -LiteralPath (Join-Path $work 'gormlin_host_hash.h') -Encoding ascii
             $shimRoot = Join-Path $repoRoot 'internal/browser/cef'
             $rendererSources = @(
-                'shim_read_common.c', 'shim_read_render.c', 'shim_page_canvas_render.c',
                 'shim_read_common.c', 'shim_read_render.c', 'shim_read_render_eval.c',
+                'shim_page_canvas_render.c',
                 'shim_branding_policy_render.c',
                 'shim_branding_script.c',
                 'shim_branding_context_queue.c',
