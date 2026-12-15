@@ -2,11 +2,16 @@ package message
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/goalruntime"
+	"github.com/jeffpierce/gormlin/internal/goals"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -183,9 +188,22 @@ func TestUnreadableChildOwnershipAllowsOnlyDirectInput(t *testing.T) {
 			}
 		})
 	}
+	homes, err := homestest.Open(t, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := homes.Jobs.Write(jobfiles.Job{ID: "unrelated-goal", Kind: goals.KindGoal, State: jobfiles.StateHeld, Body: json.RawMessage(`[]`)}); err != nil {
+		t.Fatal(err)
+	}
+	runtime := goalruntime.New(goals.NewStore(homes, sameTarget{}, nil), nil)
+	if _, err := runtime.GoalChildConversationGoals(op.conversationID); err == nil || !strings.Contains(err.Error(), "unrelated-goal") {
+		t.Fatalf("expected an unreadable unrelated goal, got %v", err)
+	}
+	r.a.goalExecutions = runtime
 	before := r.adapter.callCount()
 	r.turn("other-conversation", "lead")
 	if r.adapter.callCount() != before+1 {
 		t.Fatal("the direct send did not reach the provider")
 	}
+	t.Log("the direct send reached the provider with an unrelated unreadable goal in the retained store")
 }

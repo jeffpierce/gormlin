@@ -3,7 +3,7 @@ package seam
 import "context"
 
 // GoalStopping is a child hold while Stop is in flight. It is never saved as a goal state.
-const GoalStopping GoalState = "stopping"
+const GoalStopping = "stopping"
 
 // GoalChildWakeAuthority gates automatic child work and preserves its usage
 // evidence across a restart.
