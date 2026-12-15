@@ -8,12 +8,19 @@
 extern int goCefBrandBuildVersion(char* dest, int capacity);
 extern int goCefBrandFullOverride(void);
 extern void goCefBrandUserAgent(char* value, int full_override);
+extern void goCefBrandRequestRetire(int browser_id);
+
+cef_value_t* (*p_cef_parse_json_buffer)(const void*, size_t,
+                                        cef_json_parser_options_t);
 
 char shim_branding_user_agent[512];
-static unsigned short user_agent_units[512];
+int shim_branding_page_enabled;
+static unsigned short full_user_agent_units[512];
 
 void shim_branding_settings(cef_settings_t* settings) {
   char build[256];
+  int full_override = goCefBrandFullOverride();
+  shim_branding_page_enabled = 0;
   if (!goCefBrandBuildVersion(build, sizeof(build))) return;
   /* Chromium's reduced desktop UA freezes the OS and the version triplet.
    * The macOS token is Intel even on Apple Silicon. */
@@ -32,17 +39,29 @@ void shim_branding_settings(cef_settings_t* settings) {
     shim_branding_user_agent[0] = 0;
     return;
   }
-  /* A full cef_settings_t.user_agent override strips Chromium's high-entropy
-   * UA metadata, including opted-in HTTP headers. Only the witness uses it
-   * to demonstrate that behavior. Production applies both values together
-   * through per-page DevTools emulation. */
-  if (!goCefBrandFullOverride()) return;
-  for (int i = 0; i < length; i++)
-    user_agent_units[i] = (unsigned char)shim_branding_user_agent[i];
-  shim_set_str(&settings->user_agent, user_agent_units, length);
+  shim_branding_page_enabled = !full_override;
+  /* Leave Chromium's default product metadata intact. The page-specific
+   * request and renderer hooks carry branding without changing workers or
+   * other browser contexts. */
+  if (full_override) {
+    for (int i = 0; i < length; i++)
+      full_user_agent_units[i] =
+          (unsigned short)(unsigned char)shim_branding_user_agent[i];
+    full_user_agent_units[length] = 0;
+    shim_set_str(&settings->user_agent, full_user_agent_units, length);
+  }
 }
 
 void shim_branding_started(void) {
   if (shim_branding_user_agent[0])
     goCefBrandUserAgent(shim_branding_user_agent, goCefBrandFullOverride());
+}
+
+void shim_branding_create(int handle) { (void)handle; }
+void shim_branding_load(int handle, cef_frame_t* frame) {
+  (void)handle; (void)frame;
+}
+void shim_branding_retire(int handle) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  if (slot != NULL) goCefBrandRequestRetire(slot->browser_id);
 }
