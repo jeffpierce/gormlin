@@ -9,22 +9,36 @@ import "C"
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"sync"
 	"sync/atomic"
-	"unsafe"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/computeruse"
 )
 
-type axReply struct {
-	value []byte
-	err   error
+type AXReadMetadata struct {
+	Source                string
+	IgnoredNodesAvailable bool
+	IgnoredNodesCause     string
+	UnavailableRoles      map[string]string
+}
+
+type platformAXTarget struct {
+	windowID string
+	childX   int
+	childY   int
+	width    int
+	height   int
 }
 
 type axPending struct {
-	handle Handle
-	done   chan axReply
-	limit  int
-	kind   string
+	handle     Handle
+	cancel     context.CancelFunc
+	failedCode string
 }
 
 type axReadState struct {
@@ -34,8 +48,178 @@ type axReadState struct {
 
 var axSequence atomic.Int32
 
-// observedReadByteLimit mirrors AX_RESULT_CAP in shim_ax_read.c.
-const observedReadByteLimit = 48 * 1024 * 1024
+// ReadAXTree reads the exact browser's platform accessibility subtree. CEF
+// exposes the native tree when accessibility is enabled for a windowed view;
+// Chromium's renderer API does not provide ignored state or reasons.
+func (h *Host) ReadAXTree(ctx context.Context, handle Handle) ([]byte, int32, AXReadMetadata, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, 0, AXReadMetadata{}, &ReadError{Code: readCodeForContext(err), Cause: err.Error()}
+	}
+	if h == nil || handle <= 0 {
+		return nil, 0, AXReadMetadata{}, &ReadError{Code: "unavailable", Cause: "invalid CEF browser handle"}
+	}
+	if _, gone := h.RendererGone(handle); gone {
+		return nil, 0, AXReadMetadata{}, &ReadError{Code: RendererGoneCode, Cause: "CEF renderer has exited"}
+	}
+	id := axSequence.Add(1)
+	if id <= 0 {
+		return nil, id, AXReadMetadata{}, &ReadError{Code: "unavailable", Cause: "accessibility request id exhausted"}
+	}
+	callCtx, deadlineCancel := readDeadline(ctx)
+	defer deadlineCancel()
+	readCtx, cancel := context.WithCancel(callCtx)
+	defer cancel()
+	state := &h.axReads
+	state.mu.Lock()
+	if len(state.pending) >= 64 {
+		state.mu.Unlock()
+		return nil, id, AXReadMetadata{}, &ReadError{Code: "busy", Cause: "native accessibility read limit reached"}
+	}
+	if state.pending == nil {
+		state.pending = make(map[int32]*axPending)
+	}
+	state.pending[id] = &axPending{handle: handle, cancel: cancel}
+	state.mu.Unlock()
+	defer func() {
+		state.mu.Lock()
+		delete(state.pending, id)
+		state.mu.Unlock()
+	}()
+	go func() {
+		select {
+		case <-h.stopCh:
+			h.failObservedRendererReads(handle, "closed")
+		case <-h.doneCh:
+			h.failObservedRendererReads(handle, "closed")
+		case <-readCtx.Done():
+		}
+	}()
+	h.log.Info("cef.ax.reserved", "module", moduleBrowser, "receipt", true,
+		"request_id", id, "handle", handle, "read_kind", "accessibility_tree", "route", "platform_accessibility")
+	if err := h.enablePlatformAccessibility(readCtx, handle); err != nil {
+		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "cef_accessibility_enable", err)
+	}
+	defer h.restorePlatformAccessibilityDefault(id, handle)
+	target, err := nativeAXTarget(readCtx, h, handle)
+	if err != nil {
+		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_target", err)
+	}
+	response, err := h.inspectPlatformAX(readCtx, target)
+	if err != nil {
+		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_inspect", err)
+	}
+	if !response.OK {
+		cause := response.Cause
+		if response.Message != "" {
+			cause += ": " + response.Message
+		}
+		code := "unavailable"
+		if response.Cause == "window_stale_or_invalid" {
+			code = "closed"
+		}
+		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_inspect",
+			&ReadError{Code: code, Cause: cause})
+	}
+	if response.Truncated {
+		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_tree_truncated",
+			&ReadError{Code: "result_too_large", Cause: "native accessibility provider truncated the tree"})
+	}
+	platformNodeCount := len(response.Elements)
+	documentRootCount := 0
+	for _, element := range response.Elements {
+		if element.Role == "document" {
+			documentRootCount++
+		}
+	}
+	response.Elements, err = selectPlatformAX(response, target)
+	if err != nil {
+		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "browser_subtree_match", err)
+	}
+	rootID, rootRole := "", ""
+	for _, element := range response.Elements {
+		if element.Role == "document" && element.ParentID == "" {
+			rootID, rootRole = element.ID, element.Role
+			break
+		}
+	}
+	h.log.Info("cef.ax.scope.selected", "module", moduleBrowser, "receipt", true,
+		"request_id", id, "handle", handle, "source", nativeAXSource(),
+		"root_id", rootID, "root_role", rootRole, "cause", "cef_document_subtree",
+		"document_root_candidates", documentRootCount,
+		"platform_node_count", platformNodeCount, "page_node_count", len(response.Elements),
+		"excluded_node_count", platformNodeCount-len(response.Elements))
+	roleSources := map[string]int{"aria_role": 0, "heading_level": 0, "landmark_type": 0, "localized_landmark_type": 0, "control_type": 0}
+	for _, element := range response.Elements {
+		roleSources[element.RoleSource]++
+	}
+	h.log.Info("cef.ax.roles.selected", "module", moduleBrowser, "receipt", true,
+		"request_id", id, "cause", "aria_role_then_heading_then_landmark_then_control_type",
+		"aria_role_count", roleSources["aria_role"], "heading_level_count", roleSources["heading_level"],
+		"landmark_type_count", roleSources["landmark_type"],
+		"localized_landmark_type_count", roleSources["localized_landmark_type"],
+		"control_type_count", roleSources["control_type"])
+	nodes, err := nativeAXNodes(response.Elements)
+	if err != nil {
+		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_tree_shape",
+			&ReadError{Code: "result_type", Cause: err.Error()})
+	}
+	if derived := len(nodes) - len(response.Elements); derived > 0 {
+		h.log.Info("cef.ax.names.derived", "module", moduleBrowser, "receipt", true,
+			"request_id", id, "source", "uia_value_pattern", "cause", "control_value_exposed_as_accessible_text",
+			"derived_node_count", derived)
+	}
+	stateCount := 0
+	for _, node := range nodes {
+		stateCount += len(node.Properties)
+	}
+	h.log.Info("cef.ax.states.mapped", "module", moduleBrowser, "receipt", true,
+		"request_id", id, "source", "windows_uia", "cause", "uia_properties_to_accessibility_state_names",
+		"node_count", len(nodes), "state_count", stateCount)
+	raw, err := json.Marshal(struct {
+		Nodes            []nativeAXNode    `json:"nodes"`
+		UnavailableRoles map[string]string `json:"unavailable_roles,omitempty"`
+	}{Nodes: nodes, UnavailableRoles: nativeAXUnavailableRoles(nativeAXSource())})
+	if err != nil {
+		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "platform_tree_encode",
+			&ReadError{Code: "result_type", Cause: err.Error()})
+	}
+	if failed := h.axFailedRead(id); failed != "" {
+		return nil, id, AXReadMetadata{}, h.nativeAXRefused(id, handle, "accessibility_tree", "renderer_lifecycle",
+			&ReadError{Code: failed, Cause: "renderer or browser lifecycle ended during native accessibility read"})
+	}
+	meta := AXReadMetadata{Source: nativeAXSource(), IgnoredNodesCause: "windowed_platform_tree"}
+	meta.UnavailableRoles = nativeAXUnavailableRoles(meta.Source)
+	h.log.Info("cef.ax.reply", "module", moduleBrowser, "receipt", true, "request_id", id,
+		"handle", handle, "read_kind", "accessibility_tree", "success", true,
+		"source", meta.Source, "ignored_nodes_available", false, "node_count", len(nodes),
+		"unavailable_roles", meta.UnavailableRoles, "result_bytes", len(raw), "outcome", "observed")
+	return raw, id, meta, nil
+}
+
+func nativeAXUnavailableRoles(source string) map[string]string {
+	if source != "windows_uia" {
+		return nil
+	}
+	return map[string]string{
+		"InlineTextBox":                   "Chromium text-run nodes are absent from the UIA RawView; text is exposed as ControlType Text.",
+		"MenuListPopup":                   "the collapsed select exposes a combobox Value pattern; its popup subtree is absent from UIA RawView.",
+		"paragraph":                       "the fixture paragraphs are exposed as generic elements with text children; UIA provides no paragraph role or level.",
+		"StaticText (button descendants)": "UIA folds button content into the button Name and exposes no descendant text node.",
+	}
+}
+
+func (h *Host) axFailedRead(id int32) string {
+	state := &h.axReads
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if pending := state.pending[id]; pending != nil {
+		return pending.failedCode
+	}
+	return ""
+}
 
 func (h *Host) failObservedRendererReads(handle Handle, code string) {
 	state := &h.axReads
@@ -45,184 +229,61 @@ func (h *Host) failObservedRendererReads(handle Handle, code string) {
 		if pending.handle != handle {
 			continue
 		}
-		select {
-		case pending.done <- axReply{err: &ReadError{Code: code}}:
-			h.log.Info("cef.ax.reply", "module", moduleBrowser, "receipt", true,
-				"request_id", id, "handle", handle, "read_kind", pending.kind, "outcome", code)
-		default:
-		}
+		pending.failedCode = code
+		pending.cancel()
+		h.log.Info("cef.ax.reply", "module", moduleBrowser, "receipt", true,
+			"request_id", id, "handle", handle, "read_kind", "accessibility_tree",
+			"success", false, "outcome", code, "cause", "renderer_or_browser_lifecycle")
 	}
 }
 
-// ReadAXTree asks Chromium for its computed accessibility tree for the root
-// document. The CEF observer copies only a bounded DevTools result; Go never
-// waits on the CEF host thread for the renderer to answer.
-func (h *Host) ReadAXTree(ctx context.Context, handle Handle) ([]byte, int32, error) {
-	return h.observedRendererRead(ctx, handle, false)
-}
-
-// Only the computed AX tree and viewport screenshot are admitted here. Method
-// names and screenshot parameters are fixed in the native shim.
-func (h *Host) observedRendererRead(ctx context.Context, handle Handle, screenshot bool) ([]byte, int32, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, 0, &ReadError{Code: readCodeForContext(err)}
-	}
-	if h == nil || handle <= 0 {
-		return nil, 0, &ReadError{Code: "unavailable"}
-	}
-	if _, gone := h.RendererGone(handle); gone {
-		return nil, 0, &ReadError{Code: RendererGoneCode}
-	}
-	id := axSequence.Add(1)
-	if id <= 0 {
-		return nil, 0, &ReadError{Code: "unavailable"}
-	}
-	state := &h.axReads
-	state.mu.Lock()
-	if state.pending == nil {
-		state.pending = make(map[int32]*axPending)
-	}
-	if len(state.pending) >= 64 {
-		state.mu.Unlock()
-		return nil, id, &ReadError{Code: "busy"}
-	}
-	// Both kinds share the native observer cap (AX_RESULT_CAP). The tree's raw
-	// CDP JSON runs ~350 bytes per node, so a real page is megabytes; the
-	// 2,000-node bound is applied while parsing, not by refusing the bytes.
-	limit, kind := observedReadByteLimit, "accessibility_tree"
-	if screenshot {
-		kind = "viewport_screenshot"
-	}
-	pending := &axPending{handle: handle, done: make(chan axReply, 1), limit: limit, kind: kind}
-	state.pending[id] = pending
-	state.mu.Unlock()
-	defer func() {
-		state.mu.Lock()
-		delete(state.pending, id)
-		state.mu.Unlock()
-	}()
-	callCtx, cancel := readDeadline(ctx)
-	defer cancel()
-	h.log.Info("cef.ax.reserved", "module", moduleBrowser, "receipt", true,
-		"request_id", id, "handle", handle, "read_kind", kind)
-	// The dispatch runs the shim on the CEF UI thread; a shim refusal is
-	// decided and logged after it returns (ax_refusal.go).
-	var outcome, returned C.int
-	err := h.DoContext(callCtx, func() error {
-		if screenshot {
-			outcome = C.shim_renderer_capture(C.int(handle), C.int(id), &returned)
-		} else {
-			outcome = C.shim_ax_read(C.int(handle), C.int(id), &returned)
-		}
+func (h *Host) enablePlatformAccessibility(ctx context.Context, handle Handle) error {
+	var outcome C.int
+	err := h.DoContext(ctx, func() error {
+		outcome = C.shim_ax_enable_accessibility(C.int(handle))
 		return nil
 	})
-	if err == nil && outcome != 0 {
-		return nil, id, h.observedReadRefused(id, handle, kind, int(outcome), int(returned))
-	}
 	if err != nil {
-		var readErr *ReadError
-		if errors.As(err, &readErr) {
-			return nil, id, readErr
-		}
-		code := "unavailable"
-		switch {
-		case errors.Is(err, context.DeadlineExceeded):
-			code = "timeout"
-		case errors.Is(err, context.Canceled):
-			code = "cancelled"
-		case errors.Is(err, ErrHostBusy):
-			code = "busy"
-		case errors.Is(err, ErrHostClosed):
-			code = "closed"
-		}
-		return nil, id, &ReadError{Code: code}
+		return err
 	}
-	select {
-	case reply := <-pending.done:
-		if reply.err != nil {
-			return nil, id, reply.err
-		}
-		return reply.value, id, nil
-	case <-callCtx.Done():
-		return nil, id, &ReadError{Code: readCodeForContext(callCtx.Err())}
-	case <-h.stopCh:
-		return nil, id, &ReadError{Code: "closed"}
-	case <-h.doneCh:
-		return nil, id, &ReadError{Code: "closed"}
+	if outcome != 0 {
+		return mapAXEnableOutcome(int(outcome))
+	}
+	return nil
+}
+
+func mapAXEnableOutcome(outcome int) error {
+	switch outcome {
+	case 1:
+		return &ReadError{Code: "closed", Cause: "tab_not_live"}
+	case 3:
+		return &ReadError{Code: "unavailable", Cause: "context_not_host_readable"}
+	default:
+		return &ReadError{Code: "unavailable", Cause: fmt.Sprintf("CEF set_accessibility_state refused: outcome=%d", outcome)}
 	}
 }
 
-//export goCefAXResult
-func goCefAXResult(handle C.int, messageID C.int, success C.int,
-	result *C.char, resultLen C.int, tooLarge C.int) {
-	h := getActiveHost()
-	if h == nil {
-		return
+func (h *Host) inspectPlatformAX(ctx context.Context, target platformAXTarget) (computeruse.Response, error) {
+	started := time.Now()
+	executable, err := os.Executable()
+	if err != nil {
+		return computeruse.Response{}, fmt.Errorf("current executable unavailable: %w", err)
 	}
-	id := int32(messageID)
-	state := &h.axReads
-	state.mu.Lock()
-	pending := state.pending[id]
-	if pending == nil || pending.handle != Handle(handle) {
-		state.mu.Unlock()
-		// A late reply, or one for an id this host never reserved (another
-		// observer's method on the same DevTools session).
-		h.log.Debug("cef.ax.reply.dropped", "module", moduleBrowser, "request_id", id, "handle", int(handle),
-			"success", success != 0, "raw_bytes", int(resultLen), "reason", "no_matching_pending_request")
-		return
+	dataRoot, err := os.MkdirTemp("", "gormlin-browser-ax-")
+	if err != nil {
+		return computeruse.Response{}, fmt.Errorf("private worker directory unavailable: %w", err)
 	}
-	reply := axReply{}
-	refusedBy := ""
-	switch {
-	case tooLarge != 0:
-		refusedBy = "native_observer_cap"
-		reply.err = &ReadError{Code: "result_too_large", ObservedBytes: int(resultLen), LimitBytes: observedReadByteLimit}
-	case int(resultLen) > pending.limit:
-		refusedBy = "host_read_limit"
-		reply.err = &ReadError{Code: "result_too_large", ObservedBytes: int(resultLen), LimitBytes: pending.limit}
-	case resultLen < 0 || result == nil:
-		reply.err = &ReadError{Code: "result_type"}
-	case success == 0:
-		reply.err = &ReadError{Code: "evaluation_failed"}
-	default:
-		reply.value = C.GoBytes(unsafe.Pointer(result), resultLen)
+	backend := computeruse.NewWorkerBackend(executable, dataRoot, h.log)
+	response, runErr := backend.Execute(ctx, computeruse.Request{Action: "inspect_stable", WindowID: target.windowID})
+	closeErr := backend.Close()
+	removeErr := os.RemoveAll(dataRoot)
+	h.log.Info("cef.ax.worker.completed", "module", moduleBrowser, "receipt", true,
+		"cause", "one_fresh_computer_use_helper_per_read", "worker_processes", 1,
+		"tree_observations", response.InspectAttempts, "tree_wait_ms", response.InspectWaitMS,
+		"tree_ready_cause", response.InspectReadyCause,
+		"node_count", len(response.Elements), "elapsed_ms", time.Since(started).Milliseconds())
+	if runErr != nil || closeErr != nil || removeErr != nil {
+		return response, errors.Join(runErr, closeErr, removeErr)
 	}
-	code := "observed"
-	if readErr, ok := reply.err.(*ReadError); ok {
-		code = readErr.Code
-	}
-	attrs := []any{"module", moduleBrowser, "receipt", true,
-		"request_id", id, "handle", handle, "read_kind", pending.kind, "success", reply.err == nil,
-		"result_bytes", len(reply.value), "raw_bytes", int(resultLen), "limit_bytes", pending.limit, "outcome", code}
-	if refusedBy != "" {
-		h.log.Warn("cef.ax.reply", append(attrs, "refused_by", refusedBy)...)
-	} else {
-		h.log.Info("cef.ax.reply", attrs...)
-	}
-	select {
-	case pending.done <- reply:
-	default:
-	}
-	state.mu.Unlock()
-}
-
-//export goCefAXLifecycle
-func goCefAXLifecycle(handle C.int, browserID C.int, phase C.int) {
-	h := getActiveHost()
-	if h == nil {
-		return
-	}
-	name := "attached"
-	if phase == 2 {
-		name = "detached"
-	}
-	h.log.Info("cef.ax.agent", "module", moduleBrowser, "receipt", true,
-		"handle", int(handle), "browser_id", int(browserID), "phase", name)
-	if phase != 2 {
-		return
-	}
-	h.failObservedRendererReads(Handle(handle), "agent_detached")
+	return response, nil
 }

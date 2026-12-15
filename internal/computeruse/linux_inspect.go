@@ -183,7 +183,7 @@ func (a *atspi) element(r atspiRef, parent string) (Element, bool) {
 		linuxTrace("state of %s unreadable: %v", elementID(r), err)
 	}
 	ifaces := a.interfaces(r)
-	e := Element{ID: elementID(r), ParentID: parent, Name: a.name(r), Role: a.roleName(r),
+	e := Element{ID: elementID(r), ParentID: parent, Name: a.name(r), Description: a.description(r), Role: a.roleName(r),
 		Enabled: hasState(bits, stEnabled), Focused: hasState(bits, stFocused), Password: false}
 	e.Password = e.Role == "password_text"
 	if ifaces[ifaceComponent] {

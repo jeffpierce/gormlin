@@ -36,8 +36,8 @@ jsdialog, permission, context-menu and command callbacks are called by CEF
 directly. Browsers Chrome creates itself use the extension default client
 (`shim_extension_window.c`), which is not proxied.
 
-**Counts** (225 rows, 139 callbacks; `shim_focus_trace_window_key_fallback`
-has three platform variants in one row): OWNED 120, OWNED (fixed) 78 (7 of them
+**Counts** (220 rows, 134 callbacks; `shim_focus_trace_window_key_fallback`
+has three platform variants in one row): OWNED 115, OWNED (fixed) 78 (7 of them
 darwin/linux only, not compiled on Windows), BORROWED 17, STORED 4, OUT 6.
 
 **Live signal.** `shim_browser_watch.c` (Windows) holds each closed tab's slot
@@ -49,11 +49,6 @@ Not covered: the Objective-C callbacks in `*.m` (macOS) are outside this table.
 
 | Callback (file:line) | Argument | Reached | Class | Release | Evidence (pinned SDK) |
 |---|---|---|---|---|---|| context_readiness.c:39 `request_context_initialized` | `request_context` | direct (struct handed straight to CEF; no proxy) | OWNED (fixed) | released here (added, gormlin_bugs:591) | cpptoc request_context_handler_cpptoc.cc:44 wraps `request_context` |
-| shim_ax_read.c:32 `ax_message` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:50 wraps `browser` |
-| shim_ax_read.c:42 `ax_event` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:112 wraps `browser` |
-| shim_ax_read.c:49 `ax_agent_attached` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:134 wraps `browser` |
-| shim_ax_read.c:60 `ax_agent_detached` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:156 wraps `browser` |
-| shim_ax_read.c:71 `ax_method_result` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:80 wraps `browser` |
 | shim_branding_cdp.c:112 `method_result` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:80 wraps `browser` |
 | shim_branding_cdp.c:174 `message` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:50 wraps `browser` |
 | shim_branding_cdp.c:181 `event` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:112 wraps `browser` |

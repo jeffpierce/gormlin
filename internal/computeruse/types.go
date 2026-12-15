@@ -47,20 +47,26 @@ type Element struct {
 	ID           string   `json:"id"`
 	ParentID     string   `json:"parent_id,omitempty"`
 	Name         string   `json:"name,omitempty"`
+	Description  string   `json:"description,omitempty"`
 	Role         string   `json:"role"`
 	AutomationID string   `json:"automation_id,omitempty"`
 	ClassName    string   `json:"class_name,omitempty"`
 	Value        string   `json:"value,omitempty"`
+	RoleSource   string   `json:"role_source,omitempty"`
 	Patterns     []string `json:"patterns,omitempty"`
 	Bounds       Rect     `json:"bounds"`
 	Enabled      bool     `json:"enabled"`
 	Focused      bool     `json:"focused"`
 	Offscreen    bool     `json:"offscreen"`
+	Focusable    *bool    `json:"focusable,omitempty"`
 	Password     bool     `json:"password"`
 	ToggleState  string   `json:"toggle_state,omitempty"`
 	Selected     *bool    `json:"selected,omitempty"`
 	ExpandState  string   `json:"expand_state,omitempty"`
 	ReadOnly     *bool    `json:"read_only,omitempty"`
+	Required     *bool    `json:"required,omitempty"`
+	Multiline    *bool    `json:"multiline,omitempty"`
+	Level        *int     `json:"level,omitempty"`
 }
 
 // Request has no owner/session selector supplied by the model. ObservationID is
@@ -98,13 +104,16 @@ type Response struct {
 	Window        *Window `json:"window,omitempty"`
 	// Requested is what a window_* action asked for, beside Window (what the
 	// platform reported afterward), so the model sees both. Nil for window_rect.
-	Requested        *WindowRequest `json:"requested,omitempty"`
-	ForegroundWindow *Window        `json:"foreground_window,omitempty"`
-	Windows          []Window       `json:"windows,omitempty"`
-	Elements         []Element      `json:"elements,omitempty"`
-	Text             string         `json:"text,omitempty"`
-	Screenshot       []byte         `json:"screenshot_png,omitempty"`
-	Truncated        bool           `json:"truncated,omitempty"`
+	Requested         *WindowRequest `json:"requested,omitempty"`
+	ForegroundWindow  *Window        `json:"foreground_window,omitempty"`
+	Windows           []Window       `json:"windows,omitempty"`
+	Elements          []Element      `json:"elements,omitempty"`
+	InspectAttempts   int            `json:"inspect_attempts,omitempty"`
+	InspectWaitMS     int64          `json:"inspect_wait_ms,omitempty"`
+	InspectReadyCause string         `json:"inspect_ready_cause,omitempty"`
+	Text              string         `json:"text,omitempty"`
+	Screenshot        []byte         `json:"screenshot_png,omitempty"`
+	Truncated         bool           `json:"truncated,omitempty"`
 	// EffectPossible is true when the action may have reached its target,
 	// including failures/timeouts after admission. Never silently retry it.
 	EffectPossible     bool `json:"effect_possible,omitempty"`

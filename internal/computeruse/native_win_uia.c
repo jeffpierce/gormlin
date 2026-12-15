@@ -25,26 +25,65 @@ static void cu_wide_copy(char *out,size_t cap,BSTR value,UINT chars,int *truncat
 }
 static void cu_wide(char *out,size_t cap,BSTR value,int *truncated){if(value){cu_wide_copy(out,cap,value,SysStringLen(value),truncated);SysFreeString(value);}else if(cap)out[0]=0;}
 static int cu_rect(RECT r,int *x,int *y,int *w,int *h){*x=r.left;*y=r.top;*w=r.right-r.left;*h=r.bottom-r.top;return 1;}
-static const char *cu_role(int t){
+static const char *cu_control_role(int t){
     switch(t){
-    case UIA_ButtonControlTypeId:return"button"; case UIA_EditControlTypeId:return"edit";
-    case UIA_TextControlTypeId:return"text"; case UIA_CheckBoxControlTypeId:return"checkbox";
+    case UIA_ButtonControlTypeId:return"button"; case UIA_EditControlTypeId:return"textbox";
+    case UIA_TextControlTypeId:return"StaticText"; case UIA_CheckBoxControlTypeId:return"checkbox";
     case UIA_RadioButtonControlTypeId:return"radio"; case UIA_ComboBoxControlTypeId:return"combobox";
     case UIA_ListControlTypeId:return"list"; case UIA_ListItemControlTypeId:return"listitem";
     case UIA_MenuControlTypeId:return"menu"; case UIA_MenuItemControlTypeId:return"menuitem";
     case UIA_TabControlTypeId:return"tab"; case UIA_TabItemControlTypeId:return"tabitem";
     case UIA_StatusBarControlTypeId:return"statusbar";
     case UIA_WindowControlTypeId:return"window"; case UIA_DocumentControlTypeId:return"document";
-    case UIA_PaneControlTypeId:return"pane"; case UIA_TreeControlTypeId:return"tree";
+    case UIA_PaneControlTypeId:case UIA_GroupControlTypeId:case UIA_CustomControlTypeId:return"generic";
+    case UIA_TreeControlTypeId:return"tree";
     case UIA_TreeItemControlTypeId:return"treeitem"; case UIA_SliderControlTypeId:return"slider";
     case UIA_ProgressBarControlTypeId:return"progress"; case UIA_HyperlinkControlTypeId:return"link";
-    default:return"element";
+    case UIA_ImageControlTypeId:return"image"; case UIA_TableControlTypeId:return"table";
+    case UIA_DataGridControlTypeId:return"grid"; case UIA_HeaderItemControlTypeId:return"columnheader";
+    case UIA_SeparatorControlTypeId:return"separator";
+    default:return"generic";
     }
 }
 static HRESULT cu_cached(IUIAutomationElement *e,PROPERTYID id,VARIANT *value){VariantInit(value);return IUIAutomationElement_GetCachedPropertyValue(e,id,value);}
 static int cu_cached_bool(IUIAutomationElement *e,PROPERTYID id,BOOL *out){VARIANT v;HRESULT hr=cu_cached(e,id,&v);int ok=SUCCEEDED(hr)&&V_VT(&v)==VT_BOOL;if(ok)*out=V_BOOL(&v)!=VARIANT_FALSE;VariantClear(&v);return ok;}
 static int cu_cached_int(IUIAutomationElement *e,PROPERTYID id,int *out){VARIANT v;HRESULT hr=cu_cached(e,id,&v);int ok=SUCCEEDED(hr)&&(V_VT(&v)==VT_I4||V_VT(&v)==VT_INT);if(ok)*out=V_I4(&v);VariantClear(&v);return ok;}
 static void cu_cached_bstr(IUIAutomationElement *e,PROPERTYID id,char *out,size_t cap,int *truncated){VARIANT v;HRESULT hr=cu_cached(e,id,&v);if(SUCCEEDED(hr)&&V_VT(&v)==VT_BSTR)cu_wide_copy(out,cap,V_BSTR(&v),SysStringLen(V_BSTR(&v)),truncated);VariantClear(&v);}
+static int cu_aria_bool(const char *properties,const char *name,BOOL *out){size_t n=strlen(name);for(const char *p=properties;*p;){while(*p==' '||*p==';')p++;if(_strnicmp(p,name,n)||p[n]!='='){while(*p&&*p!=';')p++;continue;}p+=n+1;if(!_strnicmp(p,"true",4)){*out=TRUE;return 1;}if(!_strnicmp(p,"false",5)){*out=FALSE;return 1;}while(*p&&*p!=';')p++;}return 0;}
+static int cu_cached_level(IUIAutomationElement *e,int *out){
+    VARIANT v;HRESULT hr=cu_cached(e,UIA_LevelPropertyId,&v);int ok=0;
+    if(SUCCEEDED(hr)&&V_VT(&v)==VT_I4){*out=V_I4(&v);ok=1;}
+    else if(SUCCEEDED(hr)&&V_VT(&v)==VT_BSTR){char text[32]={0};cu_wide_copy(text,sizeof(text),V_BSTR(&v),SysStringLen(V_BSTR(&v)),NULL);char *end=NULL;long level=strtol(text,&end,10);if(end!=text&&!*end){*out=(int)level;ok=1;}}
+    VariantClear(&v);return ok;
+}
+static const char *cu_landmark_role(int value){
+    switch(value){case UIA_FormLandmarkTypeId:return"form";case UIA_MainLandmarkTypeId:return"main";case UIA_NavigationLandmarkTypeId:return"navigation";case UIA_SearchLandmarkTypeId:return"search";default:return NULL;}
+}
+static const char *cu_localized_landmark(const char *value){
+    if(!_stricmp(value,"form")||!_stricmp(value,"form landmark"))return"form";
+    if(!_stricmp(value,"main")||!_stricmp(value,"main landmark"))return"main";
+    if(!_stricmp(value,"navigation")||!_stricmp(value,"navigation landmark"))return"navigation";
+    if(!_stricmp(value,"search")||!_stricmp(value,"search landmark"))return"search";
+    return NULL;
+}
+static void cu_role(IUIAutomationElement *e,int control,CUElement *o){
+    char aria[CU_NAME]={0},localized[CU_NAME]={0};int level=0,landmark=0,truncated=0;
+    cu_cached_bstr(e,UIA_AriaRolePropertyId,aria,sizeof(aria),&truncated);
+    if(cu_cached_level(e,&level)){o->level=level;o->has_level=1;}
+    if(aria[0]){
+        const char *role=!_stricmp(aria,"img")?"image":!_stricmp(aria,"presentation")?"none":aria;
+        strncpy(o->role,role,sizeof(o->role)-1);strcpy(o->role_source,"aria_role");return;
+    }
+    if(o->has_level&&level>0){strcpy(o->role,"heading");strcpy(o->role_source,"heading_level");return;}
+    if(cu_cached_int(e,UIA_LandmarkTypePropertyId,&landmark)){
+        const char *role=cu_landmark_role(landmark);
+        if(role){strncpy(o->role,role,sizeof(o->role)-1);strcpy(o->role_source,"landmark_type");return;}
+    }
+    cu_cached_bstr(e,UIA_LocalizedLandmarkTypePropertyId,localized,sizeof(localized),&truncated);
+    const char *role=cu_localized_landmark(localized);
+    if(role){strncpy(o->role,role,sizeof(o->role)-1);strcpy(o->role_source,"localized_landmark_type");return;}
+    strncpy(o->role,cu_control_role(control),sizeof(o->role)-1);strcpy(o->role_source,"control_type");
+}
 static int cu_has(IUIAutomationElement *e,PROPERTYID property){BOOL value=FALSE;return cu_cached_bool(e,property,&value)&&value;}
 static void cu_add_pattern(char *out,size_t cap,const char *name){if(out[0])strncat(out,",",cap-strlen(out)-1);strncat(out,name,cap-strlen(out)-1);}
 static void cu_patterns(IUIAutomationElement *e,char *out,size_t cap){
@@ -68,12 +107,17 @@ static void cu_element(IUIAutomationElement *e,const char *parent,CUElement *o){
     memset(o,0,sizeof(*o));cu_cached_id(e,o->id,sizeof(o->id));strncpy(o->parent_id,parent,sizeof(o->parent_id)-1);
     BSTR b=NULL;int value=0;BOOL flag=FALSE,password=TRUE;RECT r={0};o->password=TRUE;
     if(SUCCEEDED(IUIAutomationElement_get_CachedName(e,&b)))cu_wide(o->name,sizeof(o->name),b,&o->text_truncated);
-    if(SUCCEEDED(IUIAutomationElement_get_CachedControlType(e,&value)))strncpy(o->role,cu_role(value),sizeof(o->role)-1);
+    cu_cached_bstr(e,UIA_FullDescriptionPropertyId,o->description,sizeof(o->description),&o->text_truncated);
+    if(!o->description[0])cu_cached_bstr(e,UIA_HelpTextPropertyId,o->description,sizeof(o->description),&o->text_truncated);
+    if(SUCCEEDED(IUIAutomationElement_get_CachedControlType(e,&value)))cu_role(e,value,o);
     if(SUCCEEDED(IUIAutomationElement_get_CachedAutomationId(e,&b)))cu_wide(o->automation_id,sizeof(o->automation_id),b,&o->text_truncated);
     if(SUCCEEDED(IUIAutomationElement_get_CachedClassName(e,&b)))cu_wide(o->class_name,sizeof(o->class_name),b,&o->text_truncated);
     if(SUCCEEDED(IUIAutomationElement_get_CachedIsEnabled(e,&flag)))o->enabled=flag;
     if(SUCCEEDED(IUIAutomationElement_get_CachedHasKeyboardFocus(e,&flag)))o->focused=flag;
+    if(cu_cached_bool(e,UIA_IsKeyboardFocusablePropertyId,&flag)){o->has_focusable=1;o->focusable=flag;}
     if(SUCCEEDED(IUIAutomationElement_get_CachedIsOffscreen(e,&flag)))o->offscreen=flag;
+    if(cu_cached_bool(e,UIA_IsRequiredForFormPropertyId,&flag)){o->has_required=1;o->required=flag;}
+    if(!strcmp(o->role,"textbox")){char properties[CU_NAME]={0};cu_cached_bstr(e,UIA_AriaPropertiesPropertyId,properties,sizeof(properties),&o->text_truncated);o->has_multiline=1;o->multiline=cu_aria_bool(properties,"multiline",&flag)&&flag;}
     if(SUCCEEDED(IUIAutomationElement_get_CachedIsPassword(e,&password)))o->password=password;
     if(SUCCEEDED(IUIAutomationElement_get_CachedBoundingRectangle(e,&r)))cu_rect(r,&o->x,&o->y,&o->width,&o->height);
     cu_patterns(e,o->patterns,sizeof(o->patterns));
@@ -84,17 +128,17 @@ static void cu_element(IUIAutomationElement *e,const char *parent,CUElement *o){
 }typedef struct{IUIAutomationElement *e;char parent[CU_ID];} CUNode;
 
 static int cu_create(IUIAutomation **out,char *cause,size_t cap){HRESULT hr=CoCreateInstance(&cu_clsid,NULL,CLSCTX_INPROC_SERVER,&IID_IUIAutomation,(void**)out);if(FAILED(hr)){cu_err(cause,cap,"uia_unavailable");return 0;}return 1;}
-/* subtree=1 prefetches the whole control-view subtree in ONE cross-process
+/* subtree=1 prefetches the whole raw-view subtree in ONE cross-process
  * call; the walk then reads cached children locally. Walking with a
  * TreeWalker costs two cross-process calls per node, which took 11.7-15 s on
  * a CEF window. */
 static int cu_create_inspect_cache(IUIAutomation *a,IUIAutomationCacheRequest **out,int subtree){
     if(FAILED(IUIAutomation_CreateCacheRequest(a,out))||!*out)return 0;
-    PROPERTYID properties[]={UIA_RuntimeIdPropertyId,UIA_NamePropertyId,UIA_ControlTypePropertyId,UIA_AutomationIdPropertyId,UIA_ClassNamePropertyId,UIA_IsEnabledPropertyId,UIA_HasKeyboardFocusPropertyId,UIA_IsOffscreenPropertyId,UIA_IsPasswordPropertyId,UIA_BoundingRectanglePropertyId,UIA_IsInvokePatternAvailablePropertyId,UIA_IsValuePatternAvailablePropertyId,UIA_IsTogglePatternAvailablePropertyId,UIA_IsSelectionItemPatternAvailablePropertyId,UIA_IsExpandCollapsePatternAvailablePropertyId,UIA_IsScrollItemPatternAvailablePropertyId,UIA_IsScrollPatternAvailablePropertyId,UIA_IsTextPatternAvailablePropertyId,UIA_ValueValuePropertyId,UIA_ValueIsReadOnlyPropertyId,UIA_ToggleToggleStatePropertyId,UIA_SelectionItemIsSelectedPropertyId,UIA_ExpandCollapseExpandCollapseStatePropertyId};
+    PROPERTYID properties[]={UIA_RuntimeIdPropertyId,UIA_NamePropertyId,UIA_FullDescriptionPropertyId,UIA_HelpTextPropertyId,UIA_ControlTypePropertyId,UIA_AriaRolePropertyId,UIA_AriaPropertiesPropertyId,UIA_LevelPropertyId,UIA_LandmarkTypePropertyId,UIA_LocalizedLandmarkTypePropertyId,UIA_AutomationIdPropertyId,UIA_ClassNamePropertyId,UIA_IsEnabledPropertyId,UIA_HasKeyboardFocusPropertyId,UIA_IsKeyboardFocusablePropertyId,UIA_IsRequiredForFormPropertyId,UIA_IsOffscreenPropertyId,UIA_IsPasswordPropertyId,UIA_BoundingRectanglePropertyId,UIA_IsInvokePatternAvailablePropertyId,UIA_IsValuePatternAvailablePropertyId,UIA_IsTogglePatternAvailablePropertyId,UIA_IsSelectionItemPatternAvailablePropertyId,UIA_IsExpandCollapsePatternAvailablePropertyId,UIA_IsScrollItemPatternAvailablePropertyId,UIA_IsScrollPatternAvailablePropertyId,UIA_IsTextPatternAvailablePropertyId,UIA_ValueValuePropertyId,UIA_ValueIsReadOnlyPropertyId,UIA_ToggleToggleStatePropertyId,UIA_SelectionItemIsSelectedPropertyId,UIA_ExpandCollapseExpandCollapseStatePropertyId};
     if(FAILED(IUIAutomationCacheRequest_put_TreeScope(*out,subtree?TreeScope_Subtree:TreeScope_Element)))goto failed;
     if(subtree){
         IUIAutomationCondition *view=NULL;
-        if(FAILED(IUIAutomation_get_ControlViewCondition(a,&view))||!view)goto failed;
+        if(FAILED(IUIAutomation_get_RawViewCondition(a,&view))||!view)goto failed;
         HRESULT hr=IUIAutomationCacheRequest_put_TreeFilter(*out,view);IUIAutomationCondition_Release(view);
         if(FAILED(hr))goto failed;
     }
@@ -138,7 +182,7 @@ int cu_inspect(const char *id,int max,CUElement *out,int *count,int *truncated,c
     IUIAutomationCacheRequest *cache=NULL;if(!cu_create_inspect_cache(a,&cache,0)){IUIAutomation_Release(a);cu_err(cause,cap,"uia_cache_request_failed");return 0;}
     IUIAutomationElement *root=NULL;HRESULT hr=IUIAutomation_ElementFromHandleBuildCache(a,(HWND)(uintptr_t)_strtoui64(id,NULL,10),cache,&root);
     if(FAILED(hr)||!root){IUIAutomationCacheRequest_Release(cache);IUIAutomation_Release(a);cu_err(cause,cap,"window_element_unavailable");return 0;}
-    IUIAutomationTreeWalker *walker=NULL;hr=IUIAutomation_get_ControlViewWalker(a,&walker);
+    IUIAutomationTreeWalker *walker=NULL;hr=IUIAutomation_get_RawViewWalker(a,&walker);
     if(FAILED(hr)||!walker){IUIAutomationElement_Release(root);IUIAutomationCacheRequest_Release(cache);IUIAutomation_Release(a);cu_err(cause,cap,"uia_tree_walker_unavailable");return 0;}
     CUNode *stack=calloc((size_t)max,sizeof(*stack));
     if(!stack){IUIAutomationElement_Release(root);IUIAutomationTreeWalker_Release(walker);IUIAutomationCacheRequest_Release(cache);IUIAutomation_Release(a);cu_err(cause,cap,"uia_traversal_allocation_failed");return 0;}
