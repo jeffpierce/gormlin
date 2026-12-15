@@ -51,6 +51,7 @@ test('up and down walk the history and never replace a draft or an edited recall
 test('a textarea caret is at the up edge on the first line and the down edge on the last', () => {
   const at = (value, start, end = start) => ({ value, selectionStart: start, selectionEnd: end });
   assert.equal(textareaAtEdge(at('', 0), 'up'), true);
+  assert.equal(textareaAtEdge(at('\na', 0), 'up'), true, 'empty first line');
   assert.equal(textareaAtEdge(at('', 0), 'down'), true);
   assert.equal(textareaAtEdge(at('ab\ncd', 2), 'up'), true, 'end of line one');
   assert.equal(textareaAtEdge(at('ab\ncd', 2), 'down'), false);

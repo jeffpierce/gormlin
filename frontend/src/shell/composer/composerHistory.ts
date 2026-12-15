@@ -77,28 +77,22 @@ export function stepHistory(browse: HistoryBrowse | null, draft: string, directi
   return { browse: { entries: browse.entries, index }, show: browse.entries[index]! };
 }
 
-function browserStorage(): HistoryStorage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /** The saved entries, oldest first, read fresh so every chat window sees the others' sends. */
 export function loadComposerHistory(): readonly string[] {
-  return parseHistory(browserStorage()?.getItem(COMPOSER_HISTORY_KEY) ?? null);
+  return parseHistory(globalThis.localStorage.getItem(COMPOSER_HISTORY_KEY));
 }
 
-/** Records one sent message, keeping the newest `limit`. */
-export function recordComposerHistory(text: string, limit: number): void {
-  const storage = browserStorage();
-  if (storage === null) return;
-  saveHistory(storage, appendHistory(loadComposerHistory(), text, limit));
+/** Records one sent message and returns the number of entries dropped after a refused write. */
+export function recordComposerHistory(text: string, limit: number): number {
+  const storage = globalThis.localStorage;
+  const entries = appendHistory(parseHistory(storage.getItem(COMPOSER_HISTORY_KEY)), text, limit);
+  return entries.length - saveHistory(storage, entries).length;
 }
 
 /** Whether a textarea's caret is on its first (up) or last (down) line, counting newlines only: a soft-wrapped line counts as one. */
 export function textareaAtEdge(el: { readonly value: string; readonly selectionStart: number; readonly selectionEnd: number }, direction: 'up' | 'down'): boolean {
   if (el.selectionStart !== el.selectionEnd) return false;
-  return direction === 'up' ? el.value.lastIndexOf('\n', el.selectionStart - 1) === -1 : el.value.indexOf('\n', el.selectionEnd) === -1;
+  return direction === 'up'
+    ? el.selectionStart === 0 || el.value.lastIndexOf('\n', el.selectionStart - 1) === -1
+    : el.value.indexOf('\n', el.selectionEnd) === -1;
 }

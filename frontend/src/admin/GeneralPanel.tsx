@@ -1,3 +1,4 @@
+import { fieldID, ObservedField, UnavailableField, type GeneralField } from './GeneralReadOnlyField';
 import { useOllamaSetup } from '../onboarding/useOllamaSetup';
 import { OllamaSetupPanel } from '../onboarding/OllamaSetupPanel';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -19,10 +20,8 @@ import { DAGReplayCapacityFields, dagReplayCapacityError, type DAGReplayCapacity
 import { PersonNameFields } from './PersonNameFields';
 import { normalizePersonName, personNameProblem } from '../onboarding/personName';
 import './generalPanel.css';
-type FieldKind = 'text' | 'select' | 'toggle';
 type Draft = { homepage: string; composerHistory: string; searchPrefix: string; sidebarWidth: string; downloadFolder: string; loggingLevel: string; loggingFormat: string; loggingFilePath: string; loggingRetentionMiB: string; loggingRetentionDays: string; sessionMode: string; maxTokens: string; sessionBudget: string; thinkingLevel: string; temperature: string; memoryDirectory: string; memoryDatabase: string; embeddingURL: string; embeddingModel: string; embeddingKeepAlive: string; embeddingTimeout: string; embeddingAccount: string; embeddingContext: string; routingKeepAlive: string };
-interface Field { readonly label: string; readonly span: 1 | 2 | 3 | 6; readonly kind?: FieldKind; readonly help?: string; /** The longer explanation: the help line’s tooltip, never on the page. */ readonly detail?: string; readonly options?: readonly string[]; readonly draftKey?: keyof Draft; readonly supported?: boolean; /** Paths and URLs are shown in the mono face. */ readonly mono?: boolean }
-interface GeneralSection { readonly title: string; readonly description: string; readonly fields: readonly Field[]; readonly toggles?: readonly GeneralToggleSpec[] }
+interface GeneralSection { readonly title: string; readonly description: string; readonly fields: readonly GeneralField<Draft>[]; readonly toggles?: readonly GeneralToggleSpec[] }
 type Toggles = Record<ToggleKey, boolean | null>;
 type LoggingObservation = HostDiagnosticsReply['recent']['logging'];
 const NO_TOGGLES: Toggles = { showThinking: null, sidebarCollapsed: null, privateTabAgentAccess: null, blockPrivatePopups: null };
@@ -64,26 +63,7 @@ const sections: readonly GeneralSection[] = [
   { title: 'Session', description: 'Boot behaviour for the chat session manager.', fields: [{ label: 'Default mode', span: 2, kind: 'select', options: SELECTS.mode, draftKey: 'sessionMode', supported: true, help: 'auto = resume last session; manual = blank slate.', detail: 'auto resumes the standing-route target; manual opens a fresh root on the next shell start.' }, { label: 'Session token budget', span: 2, draftKey: 'sessionBudget', supported: true, help: 'Warns at 80% and 100%. Empty means no budget.', detail: 'Input plus output tokens one conversation may use. Leave empty for no budget. A warning (in-app and toast) is raised once at 80% and once at 100%; it never holds or stops a turn. Takes effect on the next request.' }, { label: 'Message history', span: 2, draftKey: 'composerHistory', supported: true, help: 'Sent messages Up/Down recalls. Default 1024.', detail: 'How many sent messages the chat box keeps for Up and Down recall, 1 to 65536. Kept in this app’s local storage, shared by all chats. Lowering it drops the oldest at the next send.' }] },
 ];
 const errorText = (cause: unknown): string => adminErrorText(cause, 'The settings host reply was unavailable.');
-const fieldID = (section: string, label: string): string => `general-${section}-${label}`.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 const savedDraft = (config: ConfigView): Draft => ({ homepage: config.general.browser_homepage, composerHistory: String(config.general.composer_history_entries), searchPrefix: config.general.browser_search_url_prefix, sidebarWidth: String(config.general.browser_sidebar_width || ''), downloadFolder: config.general.browser_download_directory ?? '', loggingLevel: config.general.logging_level, loggingFormat: config.general.logging_format, loggingFilePath: config.general.logging_file_path, loggingRetentionMiB: String(Math.round(config.general.logging_retention_budget_bytes / MIB)), loggingRetentionDays: String(config.general.logging_retention_days), sessionMode: config.general.session_mode, maxTokens: String(config.general.max_tokens || ''), sessionBudget: String(config.general.session_budget_tokens || ''), thinkingLevel: config.general.thinking_level, temperature: String(config.general.temperature), memoryDirectory: config.general.memory_database_directory, memoryDatabase: config.general.memory_default_database, embeddingURL: config.general.memory_embedding_ollama_url, embeddingModel: config.general.memory_embedding_model, embeddingKeepAlive: config.general.memory_embedding_keep_alive, embeddingTimeout: String(config.general.memory_embedding_timeout || ''), embeddingAccount: config.general.memory_embedding_account_id ?? '', embeddingContext: String(config.general.memory_embedding_context_tokens || ''), routingKeepAlive: config.general.routing_decision_keep_alive });
-
-function UnavailableField({ field, section }: { readonly field: Field; readonly section: string }) {
-  const options = field.options ?? [];
-  return <div className="generalPanel__field" style={{ gridColumn: `span ${field.span}` }}>
-    <label className="generalPanel__label" htmlFor={fieldID(section, field.label)}>{field.label}<span className="generalPanel__dirty" aria-hidden="true" /></label>
-    {field.kind === 'select' ? <select id={fieldID(section, field.label)} className="generalPanel__control" disabled value="" aria-label={`${field.label} unavailable`} onChange={() => undefined}><option value="">Unavailable</option>{options.map((option) => <option key={option} value={option}>{option}</option>)}</select> : <input id={fieldID(section, field.label)} className="generalPanel__control" disabled value="" placeholder="Unavailable" aria-label={`${field.label} unavailable`} readOnly />}
-    {field.help && <span className="generalPanel__help" title={field.detail}>{field.help}</span>}
-  </div>;
-}
-
-function ObservedField({ field, section, value, help }: { readonly field: Field; readonly section: string; readonly value: string | null; readonly help: string }) {
-  const id = fieldID(section, field.label);
-  return <div className="generalPanel__field" style={{ gridColumn: `span ${field.span}` }}>
-    <label className="generalPanel__label" htmlFor={id}>{field.label}<span className="generalPanel__dirty" aria-hidden="true" /></label>
-    <input id={id} className="generalPanel__control" value={value ?? ''} placeholder={value === null ? 'Unavailable' : undefined} aria-label={`${field.label}${value === null ? ' unavailable' : ''}`} readOnly disabled={value === null} />
-    <span className="generalPanel__help">{help}</span>
-  </div>;
-}
 
 export interface GeneralPanelProps {
   readonly client: HostClient;

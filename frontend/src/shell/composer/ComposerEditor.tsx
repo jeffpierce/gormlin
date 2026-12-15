@@ -21,7 +21,7 @@ function editorAtEdge(view: EditorView, direction: 'up' | 'down'): boolean {
   if (!selection.empty) return false;
   const edge = direction === 'up' ? Selection.atStart(doc) : Selection.atEnd(doc);
   if (edge.$from.start() !== selection.$from.start()) return false;
-  try { return view.endOfTextblock(direction); } catch { return true; }
+  return view.endOfTextblock(direction);
 }
 
 function structureOf(editor: Editor): FieldStructure {

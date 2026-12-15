@@ -75,7 +75,8 @@ export async function refreshDisplayDefaults(client: HostClient, reason: string)
       reporter.report({ level: 'debug', event: 'shell.display_defaults.applied', surface: 'shell', fields: {
         reason, config_revision: next.revision, show_thinking_by_default: next.showThinkingByDefault,
         browser_sidebar_collapsed_by_default: next.browserSidebarCollapsedByDefault,
-        browser_sidebar_width: next.browserSidebarWidth, browser_search_url_prefix_configured: Boolean(next.browserSearchURLPrefix) } });
+        browser_sidebar_width: next.browserSidebarWidth, composer_history_entries: next.composerHistoryEntries,
+        browser_search_url_prefix_configured: Boolean(next.browserSearchURLPrefix) } });
     }
   } catch (cause) {
     if (attempt !== generation) return;
