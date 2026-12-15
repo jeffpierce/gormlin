@@ -111,6 +111,11 @@ static HWND recorded_dialog(HWND main, shim_ext_uninstall_t* state) {
       GetAncestor(dialog, GA_ROOTOWNER) != main || !dialog_class(dialog)) return NULL;
   return dialog;
 }
+#else
+/* cgo links the shared wrapper even where ExtensionUninstall refuses before dispatch. */
+void shim_ext_uninstall_snapshot_popups(unsigned long long owner, shim_ext_uninstall_t* state) {
+  (void)owner; (void)state;
+}
 #endif
 
 int shim_ext_uninstall_dialog_shown(unsigned long long owner, shim_ext_uninstall_t* state) {
