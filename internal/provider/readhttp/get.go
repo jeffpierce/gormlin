@@ -45,6 +45,16 @@ func (b *cancellingBody) Close() error {
 // Each GET on the wire is one unit (attempt.go) whose canonical event is
 // written when that attempt is settled: answered, retried, or given up.
 func Do(client *http.Client, request *http.Request, route string) (*http.Response, error) {
+	return do(client, request, route, false)
+}
+
+// DoObserved keeps wire failures at INFO when the caller owns the health report.
+// Pacing, the caller's context, the shared budget and retry policy are identical to Do.
+func DoObserved(client *http.Client, request *http.Request, route string) (*http.Response, error) {
+	return do(client, request, route, true)
+}
+
+func do(client *http.Client, request *http.Request, route string, observed bool) (*http.Response, error) {
 	var origin string
 	var validOrigin bool
 	if request != nil {
@@ -58,7 +68,7 @@ func Do(client *http.Client, request *http.Request, route string) (*http.Respons
 	// Credentials must not follow a redirect to a different destination.
 	safeClient := *client
 	safeClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	r := &read{ctx: ctx, client: &safeClient, request: request, route: route, origin: origin, gate: gateFor(origin)}
+	r := &read{ctx: ctx, client: &safeClient, request: request, route: route, origin: origin, gate: gateFor(origin), failureReportedByCaller: observed}
 	if diag.UnitFrom(ctx) == nil {
 		r.trace = seam.NewOpaqueID()
 	}

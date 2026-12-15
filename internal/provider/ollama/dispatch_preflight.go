@@ -28,7 +28,7 @@ func (a *Adapter) qualifyDispatch(ctx context.Context, log *slog.Logger, c seam.
 			return facts, err
 		}
 	}
-	models, _, inventoryErr := a.list(ctx, c)
+	models, _, inventoryErr := a.list(ctx, c, false)
 	var selected *ollamatags.Model
 	if inventoryErr != nil {
 		if ctx.Err() != nil {

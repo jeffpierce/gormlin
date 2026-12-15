@@ -54,7 +54,8 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
             const incoming: Inventory = reply.inventory_observed
                 ? newerInventory(old, { reply, lastListedAt: Date.now(), reuseNote: modelInventoryReuseText(reply) })
                 : { ...old, reply: old?.reply?.inventory_observed ? old.reply : reply,
-                    reuseNote: modelInventoryReuseText(reply), unavailableReason: causeText(reply.cause_type, reply.cause_detail), retry: true };
+                    reuseNote: modelInventoryReuseText(reply), unavailableReason: causeText(reply.cause_type, reply.cause_detail),
+                    retainedStatus: old?.reply?.inventory_observed ? 'stale' : 'unavailable', retry: true };
             next.set(route.route_instance_id, incoming);
             inventoryRef.current = next;
             observer.current?.accept(next);
@@ -132,7 +133,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
                         continue;
                     }
                     result.push(cause ? {
-                        ...option, modelNote: cause
+                        ...option, modelNote: inventory?.retainedStatus === 'stale' ? `Using a stale model list. ${cause}` : cause
                     } : inventory?.reuseNote ? { ...option, modelNote: inventory.reuseNote } : option);
                 }
         }

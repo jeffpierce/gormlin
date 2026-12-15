@@ -3,6 +3,7 @@ package ollama
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -17,7 +18,11 @@ import (
 // an unreadable body or Ollama's own error envelope is the read's outcome, not
 // a completed attempt.
 func (a *Adapter) metadata(ctx context.Context, method, endpoint string, body []byte, c seam.CredentialHandle, target any) (requestID string, err error) {
-	ctx, unit := diag.StartUnit(ctx, a.log, diag.UnitSpec{Kind: UnitKindMetadata})
+	return a.metadataRead(ctx, method, endpoint, body, c, target, false)
+}
+
+func (a *Adapter) metadataRead(ctx context.Context, method, endpoint string, body []byte, c seam.CredentialHandle, target any, localInventory bool) (requestID string, err error) {
+	ctx, unit := diag.StartUnit(ctx, a.log, diag.UnitSpec{Kind: UnitKindMetadata, FailureReportedByCaller: localInventory})
 	defer unit.End(&err)
 	unit.Set("endpoint", endpoint)
 	unit.Set("method", method)
@@ -28,7 +33,9 @@ func (a *Adapter) metadata(ctx context.Context, method, endpoint string, body []
 		return "", err
 	}
 	var resp *http.Response
-	if method == http.MethodGet {
+	if localInventory {
+		resp, err = readhttp.DoObserved(a.client, r, metadataRoute(endpoint))
+	} else if method == http.MethodGet {
 		resp, err = readhttp.Do(a.client, r, metadataRoute(endpoint))
 	} else {
 		resp, err = a.client.Do(r) // POST metadata is not a read-only GET; one try.
@@ -48,6 +55,9 @@ func (a *Adapter) metadata(ctx context.Context, method, endpoint string, body []
 			// readhttp's last attempt recorded this connection failure: this read
 			// stays failed and names that event, so the failure pages once.
 			unit.SetCauseFrom(readhttp.ErrorRef(err))
+		}
+		if localInventory && errors.Is(err, context.DeadlineExceeded) {
+			return "", errors.Join(failure, context.DeadlineExceeded)
 		}
 		return "", failure
 	}
@@ -82,7 +92,11 @@ func (a *Adapter) metadata(ctx context.Context, method, endpoint string, body []
 	unit.Set("body_bytes", len(raw))
 	if err != nil {
 		shared = method == http.MethodGet // the body is readhttp's held answer
-		return "", metadataFailed(unit, "metadata_read_failed", seam.PhaseTransport, err)
+		failure := metadataFailed(unit, "metadata_read_failed", seam.PhaseTransport, err)
+		if localInventory && errors.Is(err, context.DeadlineExceeded) {
+			return "", errors.Join(failure, context.DeadlineExceeded)
+		}
+		return "", failure
 	}
 	if len(raw) > metadataLimit {
 		return "", metadataFailed(unit, "metadata_size_exceeded", seam.PhaseProvider, nil)
