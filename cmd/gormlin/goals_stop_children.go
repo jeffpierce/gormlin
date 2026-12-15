@@ -30,14 +30,9 @@ func goalChildStopper(lifetime context.Context, store *conversation.Store, messa
 				failures = errors.Join(failures, fmt.Errorf("goal child origin lacks exact retained parent operation: %s", origin))
 				continue
 			}
-			producer, _, err := store.OpenChildMessageProducer(ctx, lifetime, parent, origin)
-			if err != nil {
-				failures = errors.Join(failures, err)
-				continue
-			}
 			key, _ := json.Marshal([]string{"goal-child-stop-v1", string(goal), string(origin)})
 			sum := sha256.Sum256(key)
-			stopped, stopErr := store.StopChildWorkForOrigin(ctx, producer, seam.OpaqueID(hex.EncodeToString(sum[:])), origin)
+			stopped, stopErr := store.StopGoalChild(ctx, lifetime, parent, origin, seam.OpaqueID(hex.EncodeToString(sum[:])))
 			if stopErr != nil {
 				failures = errors.Join(failures, stopErr, recordGoalChildStopUncertainty(ctx, runtime, goal, origin, stopErr))
 				continue

@@ -163,7 +163,7 @@ func (s *Store) stopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 // of an earlier run whose job had already ended keeps how it ended: a Stop in
 // this process stopped nothing of it.
 func (s *Store) settleStoppedChildAssignment(ctx context.Context, origin seam.OpaqueID, assignment childStopAssignment) error {
-	if assignment.boot && childJobStateFinished(assignment.state) {
+	if assignment.finishedBeforeRestart() {
 		childLog(s).Info("conversation.child.stop_kept_finished_job", "module", "conversation", "child_work_origin_id", origin, "job_state", assignment.state,
 			"effect", "the stop is recorded in this process; the job keeps its ended state")
 		return nil
