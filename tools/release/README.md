@@ -3,7 +3,26 @@
 These sources render private, unpublished npm and Chocolatey packages from exact
 release URLs, versions and SHA256 values. Rendering is not publication or proof
 that an artifact has been qualified. Windows ZIP production remains in
-`package-windows.ps1`; it includes the complete CEF runtime and license notices.
+`package-windows.ps1`. It includes the complete CEF runtime and license notices.
+
+## Upgrading profiles that used Discord
+
+Before first launch with per-conversation Discord journals, stop Gormlin and
+run the following command once from the source tree for each profile that
+used Discord. Supply the profile's transcripts directory.
+
+```text
+go run ./tools/importdiscord "<path to transcripts>"
+```
+
+The offline conversion streams active and archived files, including older
+gzip archives. It copies Discord records in order into `transcripts/discord`
+and preserves newer journal entries. Original transcripts stay intact.
+Repeating the command skips imported records. If conversion fails, fix the
+reported file and rerun before launch. The affected journal stays intact.
+
+Startup reads the journals. Without this step, replies and threads recorded
+only in the middle of older chats can be unavailable after the upgrade.
 
 ## Windows installation and launch
 
