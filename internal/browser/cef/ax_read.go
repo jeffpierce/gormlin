@@ -207,7 +207,7 @@ func nativeAXUnavailableRoles(source string) map[string]string {
 	return map[string]string{
 		"InlineTextBox":                   "Chromium text-run nodes are absent from the UIA RawView; text is exposed as ControlType Text.",
 		"MenuListPopup":                   "the collapsed select exposes a combobox Value pattern; its popup subtree is absent from UIA RawView.",
-		"paragraph":                       "the fixture paragraphs are exposed as generic elements with text children; UIA provides no paragraph role or level.",
+		"paragraph":                       "paragraphs are exposed as generic elements with text children; UIA provides no paragraph role or level.",
 		"StaticText (button descendants)": "UIA folds button content into the button Name and exposes no descendant text node.",
 	}
 }
