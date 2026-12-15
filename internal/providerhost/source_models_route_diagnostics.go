@@ -1,10 +1,13 @@
 package providerhost
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"regexp"
 
 	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
+	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -23,7 +26,13 @@ func (c *SourceModelsCommand) logRouteDiscoveryFailure(request seam.SourceModels
 		cause = observed.Cause
 	}
 	cause = causeToken(cause)
-	c.log.Warn("source models route discovery unavailable", "effect", "the model picker has no fresh model list for this route", "module", "providerhost",
+	level := slog.LevelWarn
+	if observed.FinishedAt != nil && cause == observed.Cause &&
+		(route.RouteTypeID == providerconfig.RouteTypeOllamaLocalProxy || route.RouteTypeID == providerconfig.RouteTypeOllamaSubscriptionLocalRelay) {
+		// The inventory authority owns this route's availability transitions.
+		level = slog.LevelDebug
+	}
+	c.log.Log(context.Background(), level, "source models route discovery unavailable", "effect", "the model picker has no fresh model list for this route", "module", "providerhost",
 		"operation_id", string(request.CommandID), "account_id", route.AccountID,
 		"route_instance_id", route.RouteInstanceID, "route_generation", route.RouteGeneration,
 		"configuration_revision", route.ConfigRevision, "observation_id", observed.ID,
