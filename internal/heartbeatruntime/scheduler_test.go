@@ -105,13 +105,11 @@ func TestSchedulerFiresAtTheDueTimeWithNoOtherEvent(t *testing.T) {
 	due := time.Now().Add(400 * time.Millisecond)
 	id := createSchedule(t, store, principal, due)
 	time.Sleep(150 * time.Millisecond)
-	before, claims := log.read()
-	if !claims[id].IsZero() {
-		t.Fatal("the schedule was claimed before it was due")
-	}
+	// The observer may already be past due. Judge timing by the recorded claim.
+	before, _ := log.read()
 	claimed := waitClaim(t, log, id, 2*time.Second)
-	if late := claimed.Sub(due); late < 0 || late > 250*time.Millisecond {
-		t.Fatalf("claimed %s after the due time", late)
+	if offset := claimed.Sub(due); offset < 0 || offset > 250*time.Millisecond {
+		t.Fatalf("claim offset from due time = %s, want 0 to 250ms", offset)
 	}
 	// The claim is a schedule write, so one more pass reads it; then quiet.
 	time.Sleep(10 * schedulerGap)

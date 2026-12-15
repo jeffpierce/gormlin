@@ -44,10 +44,8 @@ func (s *Store) StopChildForOperator(ctx context.Context, principal, originID se
 		return out, conversationMissing("worker_roster_origin_missing")
 	}
 	// Earlier terminal children have no operation in this process.
-	if !live && assignment.boot && childJobStateFinished(assignment.state) {
-		childLog(s).Info("conversation.child.stop_already_finished", "module", "conversation", "child_work_origin_id", originID, "job_state", assignment.state,
-			"effect", "nothing stopped; the child's record is unchanged")
-		return seam.WorkerRosterStopReply{Disposition: "already_finished"}, nil
+	if !live && assignment.finishedBeforeRestart() {
+		return s.finishedChildStop(originID, assignment), nil
 	}
 	var producer *WorkProducer
 	if live && identity.Kind == MessageWorkProducerKind {
@@ -64,4 +62,39 @@ func (s *Store) StopChildForOperator(ctx context.Context, principal, originID se
 	}
 	digest := sha256.Sum256(key)
 	return s.StopChildWork(ctx, producer, seam.ChildStopCommand{CommandID: seam.OpaqueID(fmt.Sprintf("%x", digest)), ChildWorkOriginID: originID, ProducerRevision: revision})
+}
+
+func (a childStopAssignment) finishedBeforeRestart() bool {
+	return a.boot && childJobStateFinished(a.state)
+}
+
+func (s *Store) finishedChildStop(origin seam.OpaqueID, a childStopAssignment) seam.WorkerRosterStopReply {
+	childLog(s).Info("conversation.child.stop_already_finished", "module", "conversation", "child_work_origin_id", origin, "job_state", a.state,
+		"effect", "nothing stopped; the child's record is unchanged")
+	return seam.WorkerRosterStopReply{Disposition: "already_finished"}
+}
+
+// StopGoalChild handles a goal that still tracks a coordinator while its own
+// children finish. After restart, the original parent no longer has a live
+// dispatch. A finished assignment needs no control capability or new Stop.
+func (s *Store) StopGoalChild(ctx, lifetime context.Context, parent, origin, commandID seam.OpaqueID) (seam.WorkerRosterStopReply, error) {
+	if _, present := dispatchIntentFor(string(parent)); !present && !workInvocationPresent(origin) {
+		st, err := s.childStateEntry()
+		if err != nil {
+			return seam.WorkerRosterStopReply{}, err
+		}
+		a, err := s.readChildStopAssignment(st, origin)
+		if err != nil {
+			return seam.WorkerRosterStopReply{}, err
+		}
+		owner := a.admission.Producer
+		if owner.Kind == MessageWorkProducerKind && owner.ResourceID == parent && a.finishedBeforeRestart() {
+			return s.finishedChildStop(origin, a), nil
+		}
+	}
+	producer, _, err := s.OpenChildMessageProducer(ctx, lifetime, parent, origin)
+	if err != nil {
+		return seam.WorkerRosterStopReply{}, err
+	}
+	return s.StopChildWorkForOrigin(ctx, producer, commandID, origin)
 }
