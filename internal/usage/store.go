@@ -69,7 +69,6 @@ func (s *Store) BeginAttempt(ctx context.Context, a seam.UsageAttribution) error
 
 func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, preparation *seam.PolicyParkPreparation) (err error) {
 	a = cloneUsageData(a)
-	preparation = cloneUsageData(preparation)
 	ctx, unit := s.startAdmitUnit(ctx, a)
 	defer unit.End(&err)
 	unit.Set("prepared", preparation != nil)
