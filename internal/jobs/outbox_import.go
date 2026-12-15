@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -35,4 +36,24 @@ func (s *Store) importLegacyJobWake(ctx context.Context, row seam.JobResultOutbo
 		return nil
 	}
 	return restore(ctx, current)
+}
+
+// LegacyJobResults returns pre-queue publications for the offline inbox
+// upgrade. The result ID, receipt and original item are already assigned.
+func (s *Store) LegacyJobResults() ([]seam.JobResultOutboxRecord, error) {
+	all, err := s.all()
+	if err != nil {
+		return nil, err
+	}
+	var rows []seam.JobResultOutboxRecord
+	for _, b := range all {
+		if legacyJobWake(b.Delivery) {
+			rows = append(rows, *b.Delivery)
+		}
+	}
+	return rows, nil
+}
+
+func legacyJobWake(d *seam.JobResultOutboxRecord) bool {
+	return d != nil && d.State == seam.JobResultEnrolled && d.InboxItemID == "" && d.Publication != nil && d.Publication.Wake.WorkOriginID != ""
 }

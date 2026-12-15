@@ -5,24 +5,29 @@ release URLs, versions and SHA256 values. Rendering is not publication or proof
 that an artifact has been qualified. Windows ZIP production remains in
 `package-windows.ps1`. It includes the complete CEF runtime and license notices.
 
-## Upgrading profiles that used Discord
+## Upgrading an existing inbox
 
-Before first launch with per-conversation Discord journals, stop Gormlin and
-run the following command once from the source tree for each profile that
-used Discord. Supply the profile's transcripts directory.
+Stop Gormlin before the first upgrade from transcript-backed Discord routes
+or job wakes. From the source tree, run the following once per affected
+profile. The directory supplied contains `transcripts` and `jobs`.
 
 ```text
-go run ./tools/importdiscord "<path to transcripts>"
+go run ./tools/upgradeinbox "<path to profile>"
 ```
 
 The offline conversion streams active and archived files, including older
 gzip archives. It copies Discord records in order into `transcripts/discord`
-and preserves newer journal entries. Original transcripts stay intact.
-Repeating the command skips imported records. If conversion fails, fix the
-reported file and rerun before launch. The affected journal stays intact.
+and keeps newer journal entries. It queues outstanding job wakes with their
+original item and receipt IDs. Claimed and withdrawn items stay settled.
 
-Startup reads the journals. Without this step, replies and threads recorded
-only in the middle of older chats can be unavailable after the upgrade.
+Original transcripts stay intact. If a file fails, correct the reported
+problem and repeat the command. It skips completed transfers and preserves
+the affected journal on read failures. An individual line over 64 MiB is
+reported as an error.
+
+Startup reads the journals and queue. It can recover recent pre-queue jobs
+directly. An unindexed reply, thread or job wake deep in an older chat
+requires the offline conversion.
 
 ## Windows installation and launch
 

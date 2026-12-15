@@ -51,6 +51,9 @@ func (s *Store) jobWakeChain(ctx context.Context, original seam.ConversationCoor
 // A result whose wake was already claimed into a turn, or withdrawn by the
 // operator, is done: it is not published again and is not an error.
 func (s *Store) publishDurableJobResult(ctx context.Context, record seam.JobResultOutboxRecord, source seam.JobProducer, parent seam.JobParent, revision uint64) (seam.JobResultPublication, error) {
+	if record.Publication != nil {
+		return *record.Publication, nil
+	}
 	input, err := jobResultInput(record.Result)
 	if err != nil {
 		return seam.JobResultPublication{}, err
@@ -82,7 +85,18 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 	var current seam.ConversationCoordinate
 	var chain []seam.OpaqueID
 	var err error
-	if direct {
+	var replay jobWakeReplay
+	legacy := job != nil && job.Publication != nil
+	if legacy {
+		replay, err = s.legacyJobWakeReplay(ctx, requested.Source, job.Publication)
+		if err != nil {
+			return out, "", err
+		}
+		if replay.disposition != "" {
+			return replay.publication(), replay.disposition, nil
+		}
+	}
+	if direct || legacy {
 		current, err = s.ResolveInboxDestination(ctx, requested.Source)
 	} else {
 		current, chain, err = s.jobResultChain(ctx, requested.Source)
@@ -101,12 +115,9 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 	}
 	f.mu.Unlock()
 	var transfer *mergeWakeTransfer
-	var replay jobWakeReplay
 	if qualify != nil && attribution.TagOperationID != "" && attribution.Previous.ConversationID != requested.Source.ConversationID {
 		requested, replay, transfer, err = s.transferMergeWake(ctx, producer, requested, current, chain, attribution, qualify)
-	} else if job != nil && job.Publication != nil {
-		replay, err = s.legacyJobWakeReplay(ctx, chain, job.Publication)
-	} else if !direct {
+	} else if !direct && !legacy {
 		replay, err = s.readJobWakeReplay(ctx, chain, requested.CommandID)
 	}
 	if err != nil {
@@ -149,10 +160,7 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 	} else {
 		// The saved preparation is the app's own record of what it already sent
 		// for this result; replay it as saved.
-		cmd, out = *prepared.Command, *prepared.Publication
-		if published != nil {
-			out = *published
-		}
+		cmd, out = *prepared.Command, replay.publication()
 		event := seam.WorkQueuedEvent{SchemaVersion: seam.WorkQueuedSchema, WorkOriginID: out.Wake.WorkOriginID, OperationID: out.Wake.OperationID, ReceiptID: out.Wake.ReceiptID, Producer: out.Wake.Producer, Source: out.Wake.Source, Destination: out.Wake.Destination, WakeSequence: out.Wake.WakeSequence, Input: cmd.Input}
 		payload, marshalErr := json.Marshal(event)
 		if marshalErr != nil {

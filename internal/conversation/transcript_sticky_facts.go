@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"log/slog"
 	"os"
 	"time"
@@ -14,10 +12,9 @@ import (
 )
 
 // stickyFacts are the facts whose last value is part of what a conversation
-// is now: its title, its model choice, its native session and its plan. A read stops at the context floor (transcript_window.go), so a
-// compaction boundary carries their last values past itself: right after the
-// floor is written, each one is written again with the value it has, and
-// factStickyCarried says the floor is covered.
+// is now. A read stops at the context floor. Carry the title, model choice,
+// native session and plan forward after each compaction, then write
+// factStickyCarried so the older facts need no further reads.
 var stickyFacts = []string{factMeta, modelChoiceFactName, factNativeSession, FactPlan, FactPlanReturn}
 
 // factStickyCarried marks that the sticky facts written before a context
@@ -152,51 +149,36 @@ var factKindMarker = []byte(`"kind":"fact"`)
 // newest first, until found returns false. Lines that are not facts are
 // recognised from their first bytes and not decoded.
 func scanFactsBackward(path string, before, limit int64, found func(name string, value json.RawMessage) bool) (int64, error) {
-	file, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if before <= 0 {
 		return 0, nil
 	}
+	file, err := os.Open(path)
 	if err != nil {
 		return 0, err
 	}
 	defer file.Close()
-	var read int64
-	var carry []byte
-	for cursor := before; cursor > 0 && read < limit; {
-		start := max(cursor-historyChunkBytes, 0)
-		buf := make([]byte, cursor-start)
-		n, readErr := file.ReadAt(buf, start)
-		read += int64(n)
-		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			return read, readErr
+	body := transcriptRange{ReaderAt: file, size: before}
+	cursor := body.backward(before)
+	var stats transcriptScanStats
+	visit := func(raw []byte, _ int64) bool {
+		if !bytes.Contains(raw[:min(len(raw), 512)], factKindMarker) {
+			return true
 		}
-		cursor = start
-		data := append(buf, carry...)
-		carry = nil
-		for e := len(data); e > 0; {
-			i := bytes.LastIndexByte(data[:e-1], '\n')
-			if i < 0 && start > 0 {
-				carry = append([]byte(nil), data[:e]...)
-				break
-			}
-			raw := data[i+1 : e]
-			e = i + 1
-			head := raw[:min(len(raw), 512)]
-			if !bytes.Contains(head, factKindMarker) {
-				continue
-			}
-			var line struct {
-				Kind  string          `json:"kind"`
-				Fact  string          `json:"fact"`
-				Value json.RawMessage `json:"value"`
-			}
-			if json.Unmarshal(bytes.TrimSpace(raw), &line) != nil || line.Kind != factKinds {
-				continue
-			}
-			if !found(line.Fact, line.Value) {
-				return read, nil
-			}
+		var line struct {
+			Kind  string          `json:"kind"`
+			Fact  string          `json:"fact"`
+			Value json.RawMessage `json:"value"`
+		}
+		if json.Unmarshal(raw, &line) != nil || line.Kind != factKinds {
+			return true
+		}
+		return found(line.Fact, line.Value)
+	}
+	for cursor.pos > 0 && stats.bytes < limit {
+		more, err := cursor.step(min(int64(historyChunkBytes), limit-stats.bytes), &stats, visit)
+		if err != nil || !more {
+			return stats.bytes, err
 		}
 	}
-	return read, nil
+	return stats.bytes, nil
 }

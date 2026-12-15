@@ -12,14 +12,18 @@ import (
 type JobResultPublisher struct {
 	store *Store
 	jobs  *jobs.Store
+	// Only an offline conversion can reach these pre-queue items. Remember
+	// the limit for this run so periodic recovery never repeats that read.
+	offline map[seam.OpaqueID]bool // guarded by jobPublishMu
 }
 
 var _ seam.JobResultPublisher = (*JobResultPublisher)(nil)
 
 func NewJobResultPublisher(store *Store, source *jobs.Store) *JobResultPublisher {
 	store.enrollJobResult = source.EnrollQueuedJobResult
-	source.SetLegacyJobWakeImporter(store.importLegacyJobWake)
-	return &JobResultPublisher{store: store, jobs: source}
+	p := &JobResultPublisher{store: store, jobs: source}
+	source.SetLegacyJobWakeImporter(p.importLegacyJobWake)
+	return p
 }
 
 func (p *JobResultPublisher) PublishJobResult(ctx context.Context, resultID seam.OpaqueID, currentRevision uint64) (out seam.JobResultPublication, err error) {

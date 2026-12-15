@@ -14,9 +14,13 @@ import (
 // already owns the item. Import its outstanding command without publishing a
 // work frame or allocating another item. An archived chat is left cold until
 // unarchive signals the next recovery pass.
-func (s *Store) importLegacyJobWake(ctx context.Context, row seam.JobResultOutboxRecord) error {
+func (p *JobResultPublisher) importLegacyJobWake(ctx context.Context, row seam.JobResultOutboxRecord) error {
 	jobPublishMu.Lock()
 	defer jobPublishMu.Unlock()
+	if p.offline[row.ResultID] {
+		return nil
+	}
+	s := p.store
 	pub := row.Publication
 	dest := pub.Wake.Destination
 	if dest.ConversationID == "" {
@@ -43,6 +47,13 @@ func (s *Store) importLegacyJobWake(ctx context.Context, row seam.JobResultOutbo
 	if err != nil {
 		return err
 	}
+	if disposition == "offline" {
+		if p.offline == nil {
+			p.offline = make(map[seam.OpaqueID]bool)
+		}
+		p.offline[row.ResultID] = true
+		return nil
+	}
 	if disposition != "pending" {
 		if err = s.enrollJobResult(ctx, row.Result.Source, *pub); err != nil {
 			return err
@@ -55,15 +66,20 @@ func (s *Store) importLegacyJobWake(ctx context.Context, row seam.JobResultOutbo
 
 // Only a matching queued command can put a legacy item back. Stop at its
 // preparation, even across a compaction, and fold its claim attempts in order.
-func (s *Store) legacyJobWakeReplay(ctx context.Context, chain []seam.OpaqueID, pub *seam.JobResultPublication) (jobWakeReplay, error) {
+func (s *Store) legacyJobWakeReplay(ctx context.Context, dest seam.ConversationCoordinate, pub *seam.JobResultPublication) (jobWakeReplay, error) {
 	replay := jobWakeReplay{published: pub}
 	f, err := settledFiles(s.transcriptFiles)
 	if err != nil {
 		return replay, err
 	}
+	chain, err := s.InboxConversations(ctx, dest)
+	if err != nil {
+		return replay, err
+	}
 	item := pub.Wake.WorkOriginID
 	var claims inboxClaimHistory
-	for _, id := range chain {
+	for _, coord := range chain {
+		id := coord.ConversationID
 		if err = ctx.Err(); err != nil {
 			return replay, err
 		}
@@ -90,26 +106,36 @@ func (s *Store) legacyJobWakeReplay(ctx context.Context, chain []seam.OpaqueID, 
 		if err != nil {
 			return replay, fmt.Errorf("read legacy job wake in %s: %w", id, err)
 		}
-		if read >= olderFloorReadBytes {
-			s.log.Info("legacy job inbox read reached its limit", "module", "conversation", "conversation_id", id, "item_id", item, "bytes_read", read)
+		if read >= olderFloorReadBytes && read < info.Size() && (len(rows) == 0 || rows[len(rows)-1].Phase != "prepared") {
+			s.log.Warn("legacy inbox exceeds online conversion limit", "module", "conversation", "conversation_id", id, "item_id", item, "bytes_read", read, "effect", "the job retains its original publication. Run tools/upgradeinbox on the stopped profile")
+			replay.disposition = "offline"
+			return replay, nil
 		}
 		slices.Reverse(rows)
 		for _, fact := range rows {
-			switch fact.Phase {
-			case "prepared":
-				if fact.Command != nil {
-					replay.prepared = &fact
-				}
-			case "claimed", "claim_aborted":
-				claims.observe(id, item, fact.OperationID, fact.ClaimID, fact.Boundary, fact.Sequence, fact.Phase == "claim_aborted")
-			case "withdrawn":
-				replay.withdrawn = true
-			}
+			replay.observeLegacy(id, fact, &claims)
 		}
 	}
-	replay.claimed = claims.claimed(item)
-	if replay.prepared == nil {
+	switch {
+	case replay.withdrawn:
+		replay.disposition = "withdrawn"
+	case claims.claimed(item):
+		replay.disposition = "claimed"
+	case replay.prepared == nil:
 		replay.disposition = "retained"
 	}
 	return replay, nil
+}
+
+func (r *jobWakeReplay) observeLegacy(id seam.OpaqueID, fact jobWakeFact, claims *inboxClaimHistory) {
+	switch fact.Phase {
+	case "prepared":
+		if fact.Command != nil && r.prepared == nil {
+			r.prepared = &fact
+		}
+	case "claimed", "claim_aborted":
+		claims.observe(id, fact.ItemID, fact.OperationID, fact.ClaimID, fact.Boundary, fact.Sequence, fact.Phase == "claim_aborted")
+	case "withdrawn":
+		r.withdrawn = true
+	}
 }

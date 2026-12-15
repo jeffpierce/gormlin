@@ -1,12 +1,12 @@
-// Command importdiscord copies pre-journal Discord records into the inbox
-// owner's per-conversation files. Run on the stopped installation once when
-// upgrading a profile that used Discord. No application path invokes it.
+// Command upgradeinbox imports pre-journal Discord routes and pre-queue
+// job wakes once on a stopped profile. No application path invokes it.
 package main
 
 import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,22 +16,40 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
 
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: importdiscord <offline profile's transcripts directory>")
+		fmt.Fprintln(os.Stderr, "usage: upgradeinbox <offline profile directory>")
 		os.Exit(2)
 	}
 	if err := run(os.Args[1]); err != nil {
-		fmt.Fprintln(os.Stderr, "importdiscord:", err)
+		fmt.Fprintln(os.Stderr, "upgradeinbox:", err)
 		os.Exit(1)
 	}
 }
 
-func run(root string) error {
-	root = filepath.Clean(root)
+func run(profile string) (err error) {
+	profile, err = filepath.Abs(profile)
+	if err != nil {
+		return err
+	}
+	root := filepath.Join(profile, "transcripts")
+	if _, err = os.Stat(root); err != nil {
+		return err
+	}
+	h, err := homes.Open(profile, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, h.Close()) }()
+	inbox, err := conversation.OpenLegacyInbox(h)
+	if err != nil {
+		return err
+	}
 	archived := filepath.Join(root, "archive")
 	journal := filepath.Join(root, "discord")
 	files, updated, added := 0, 0, 0
@@ -59,7 +77,7 @@ func run(root string) error {
 			seen[name] = true
 			files++
 			path := filepath.Join(dir, entry.Name())
-			n, err := convert(path, filepath.Join(journal, name))
+			n, err := convert(path, filepath.Join(journal, name), string(id), inbox)
 			if err != nil {
 				return fmt.Errorf("%s: %w", path, err)
 			}
@@ -89,14 +107,18 @@ func run(root string) error {
 			}
 		}
 	}
-	fmt.Printf("Discord upgrade complete. Transcripts visited %d, journals updated %d, records imported %d.\n", files, updated, added)
+	queued, err := inbox.Finish(context.Background())
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Inbox upgrade complete. Transcripts visited %d, Discord journals updated %d, records imported %d, job wakes queued %d.\n", files, updated, added, queued)
 	return nil
 }
 
 // Old fact lines contain the journal's entry_id, at, fact and value fields.
 // Keep those bytes intact. Only the additional transcript fields are ignored
 // by the journal reader. The journal may already have newer records.
-func convert(path, dst string) (int, error) {
+func convert(path, dst, id string, inbox *conversation.LegacyInbox) (int, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return 0, err
@@ -122,19 +144,23 @@ func convert(path, dst string) (int, error) {
 	err = eachLine(input, func(raw []byte) error {
 		// Message bodies and tool results can be large. Ignore them without
 		// unmarshalling them or interpreting quoted JSON as a routing record.
-		if !bytes.Contains(raw, []byte(`"discord_`)) {
+		if !bytes.Contains(raw, []byte(`"discord_`)) && !bytes.Contains(raw, []byte(`"job_result_wake_v1"`)) {
 			return nil
 		}
 		var row struct {
-			Kind string `json:"kind"`
-			ID   string `json:"entry_id"`
-			Fact string `json:"fact"`
+			Kind  string          `json:"kind"`
+			ID    string          `json:"entry_id"`
+			Fact  string          `json:"fact"`
+			Value json.RawMessage `json:"value"`
 		}
 		if err := json.Unmarshal(raw, &row); err != nil {
 			return err
 		}
-		if row.Kind != "fact" || !strings.HasPrefix(row.Fact, "discord_") {
+		if row.Kind != "fact" {
 			return nil
+		}
+		if !strings.HasPrefix(row.Fact, "discord_") {
+			return inbox.Observe(id, row.Fact, row.Value)
 		}
 		if row.ID == "" {
 			return fmt.Errorf("Discord fact %q has no entry_id", row.Fact)

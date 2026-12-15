@@ -78,7 +78,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 			continue
 		}
 		if deliverySettled(b.Delivery) {
-			if d := b.Delivery; d.State == seam.JobResultEnrolled && d.InboxItemID == "" && d.Publication.Wake.WorkOriginID != "" {
+			if d := b.Delivery; legacyJobWake(d) {
 				if err := s.importLegacyJobWake(ctx, *d); err != nil {
 					unreadable++
 					s.log.Warn("legacy job wake migration failed", "module", "jobs", "job_id", r.JobID, "item_id", d.Publication.Wake.WorkOriginID,
