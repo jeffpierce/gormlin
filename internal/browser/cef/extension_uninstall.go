@@ -10,33 +10,21 @@ import "C"
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime"
-	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const extUninstallTimeout = 10 * time.Minute
 
 var (
-	extUninstallSeq     atomic.Uint32
-	extUninstallReplies sync.Map // CDP message id -> chan extUninstallReply
-	extUninstallBusy    atomic.Bool
+	extUninstallSeq  atomic.Uint32
+	extUninstallBusy atomic.Bool
 )
 
-type extUninstallReply struct {
-	success bool
-	payload string
-}
-
-// ExtensionUninstall is the sole gesture-bearing extension operation. The
-// shell bridge supplies the id and Chrome collects the native confirmation.
+// ExtensionUninstall invokes Chrome's uninstall API through the extensions page and awaits confirmation.
 func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) {
 	switch runtime.GOOS {
 	case "linux":
@@ -54,33 +42,64 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-
-	// Private ids on the control target, distinct from branding's 0x50000000 range.
-	messageID := int(0x60000000 + extUninstallSeq.Add(1))
-	request, err := extUninstallRequest(messageID, id)
-	if err != nil {
-		return false, err
-	}
-	replies := make(chan extUninstallReply, 1)
-	extUninstallReplies.Store(messageID, replies)
-	defer extUninstallReplies.Delete(messageID)
-
-	var native C.shim_ext_uninstall_t
-	// Wait for the native start to settle even if ctx is cancelled. Once started, the
-	// operation owns a dialog and its observer and must tear them down.
-	start := h.enqueueDispatch(ctx, DispatchOrdinary, nil, func() error {
-		owner := C.ulonglong(h.opts.ParentHWND)
-		if h.views {
-			owner = C.shim_views_window_handle()
+	operationID := fmt.Sprintf("extension-uninstall-%d", extUninstallSeq.Add(1))
+	staged := false
+	defer func() {
+		if !staged {
+			return
 		}
-		cause := C.shim_ext_uninstall_begin(C.int(handle), owner, C.int(messageID),
-			unsafe.Pointer(&request[0]), C.size_t(len(request)), &native)
-		runtime.KeepAlive(request)
+		if err := h.SetBounds(handle, Rect{X: extParkedAt, Y: extParkedAt, W: 1, H: 1}); err != nil {
+			h.log.Warn("cef.extensions.uninstall_cleanup_failed", "module", moduleBrowser,
+				"operation_id", operationID, "handle", handle, "cause", "control_page_repark_failed", "error", err)
+		}
+		if err := h.Show(handle, false); err != nil {
+			h.log.Warn("cef.extensions.uninstall_cleanup_failed", "module", moduleBrowser,
+				"operation_id", operationID, "handle", handle, "cause", "control_page_hide_failed", "error", err)
+		}
+	}()
+	if err := h.SetBounds(handle, Rect{X: extParkedAt, Y: extParkedAt, W: extUninstallViewWidth, H: extUninstallViewHeight}); err != nil {
+		return false, h.extensionUninstallRefusal(id, "extension_uninstall_view_unavailable", err.Error())
+	}
+	staged = true
+	if err := h.Show(handle, true); err != nil {
+		return false, h.extensionUninstallRefusal(id, "extension_uninstall_view_unavailable", err.Error())
+	}
+	box, err := h.readExtensionUninstallGeometry(ctx, handle, id)
+	if err != nil {
+		if ctx.Err() != nil {
+			h.log.Warn("cef.extensions.uninstall_geometry_read", "module", moduleBrowser, "receipt", true,
+				"operation_id", operationID, "handle", handle, "extension_id", id,
+				"stage", box.Stage, "outcome", "cancelled", "cause", "caller_context_cancelled", "error", ctx.Err())
+			return false, ctx.Err()
+		}
+		cause := "extension_uninstall_geometry_unavailable"
+		if box.Stage != "" {
+			cause = "extension_uninstall_selector_" + box.Stage
+		}
+		h.log.Warn("cef.extensions.uninstall_geometry_read", "module", moduleBrowser, "receipt", true,
+			"operation_id", operationID, "handle", handle, "extension_id", id,
+			"stage", box.Stage, "cause", err.Error())
+		return false, h.extensionUninstallRefusal(id, cause, err.Error())
+	}
+	x, y, err := extUninstallClickPoint(box)
+	if err != nil {
+		return false, h.extensionUninstallRefusal(id, "extension_uninstall_geometry_unavailable", err.Error())
+	}
+	h.log.Info("cef.extensions.uninstall_geometry_read", "module", moduleBrowser, "receipt", true,
+		"operation_id", operationID, "handle", handle, "extension_id", id,
+		"stage", box.Stage, "x", x, "y", y, "width", box.Width, "height", box.Height)
+	var native C.shim_ext_uninstall_t
+	var owner C.ulonglong
+	start := h.enqueueDispatch(ctx, DispatchOrdinary, nil, func() error {
+		owner = C.ulonglong(h.opts.ParentHWND)
+		if h.views {
+			owner = C.ulonglong(C.shim_views_window_handle())
+		}
+		h.log.Info("cef.extensions.uninstall_owner", "module", moduleBrowser, "receipt", true,
+			"operation_id", operationID, "handle", handle, "owner", uint64(owner),
+			"owner_visible", C.shim_ext_uninstall_owner_visible(owner) != 0, "views", h.views)
+		cause := C.shim_ext_uninstall_begin(C.int(handle), owner, &native)
 		if cause != nil {
-			if native.restore_failed != 0 {
-				h.log.Warn("cef.extensions.uninstall_cleanup_failed", "module", moduleBrowser,
-					"handle", handle, "cause", "could not park the extension control window")
-			}
 			message := C.GoString(cause)
 			switch native.anchor_failure {
 			case C.SHIM_EXT_UNINSTALL_OWNER_NOT_VISIBLE:
@@ -91,152 +110,185 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 			return errors.New(message)
 		}
 		h.log.Info("cef.extensions.uninstall_requested", "module", moduleBrowser, "receipt", true,
-			"handle", handle, "extension_id", id, "cdp_message_id", messageID, "owner", uint64(owner),
-			"user_gesture", true, "profile_dark", native.dark != 0)
+			"operation_id", operationID, "handle", handle, "extension_id", id, "owner", uint64(owner),
+			"route", "chrome_extensions_native_input", "user_confirmation", true,
+			"profile_dark", native.dark != 0)
 		return nil
 	})
 	if _, err := start.Wait(context.Background()); err != nil {
 		return false, err
 	}
 	defer h.finishExtensionUninstall(handle, &native)
-
-	timer := time.NewTimer(extUninstallTimeout)
-	defer timer.Stop()
-	select {
-	case reply := <-replies:
-		return extUninstallOutcome(id, reply)
-	case <-ctx.Done():
-		if reply, ready := takeUninstallReply(replies); ready {
-			return extUninstallOutcome(id, reply)
+	clickErr := h.clickExtensionUninstallRemove(ctx, operationID, handle, id, owner, &native, x, y, 0)
+	if clickErr != nil {
+		if ctx.Err() != nil {
+			h.extDrop(handle, "uninstall_context_cancelled")
+			h.log.Warn("cef.extensions.uninstall_input", "module", moduleBrowser, "receipt", true,
+				"operation_id", operationID, "handle", handle, "extension_id", id,
+				"outcome", "cancelled", "cause", "caller_context_cancelled", "error", ctx.Err())
+			return false, ctx.Err()
 		}
-		h.extDrop(handle, "uninstall_context_cancelled")
-		return false, ctx.Err()
-	case <-timer.C:
-		if reply, ready := takeUninstallReply(replies); ready {
-			return extUninstallOutcome(id, reply)
+		return false, h.extensionUninstallRefusal(id, "extension_uninstall_input_failed", clickErr.Error())
+	}
+	dialogSource, dialogErr := h.waitForExtensionUninstallDialog(ctx, handle, owner, &native, true)
+	var lastClick extUninstallClickWitness
+	lastClickObserved := false
+	if errors.Is(dialogErr, errExtensionUninstallDialogMissing) {
+		witness, observed, observeErr := h.readExtensionUninstallClickWitness(ctx, handle)
+		lastClick, lastClickObserved = witness, observed && observeErr == nil
+		h.logExtensionUninstallClick(operationID, handle, id, witness, observed, observeErr, 0)
+		if observeErr == nil && observed && witness.Trusted && !witness.Button {
+			box, err = h.readExtensionUninstallGeometry(ctx, handle, id)
+			if err == nil {
+				x, y, err = extUninstallClickPoint(box)
+				if err != nil {
+					return false, h.extensionUninstallRefusal(id, "extension_uninstall_geometry_unavailable", err.Error())
+				}
+				h.log.Info("cef.extensions.uninstall_geometry_read", "module", moduleBrowser, "receipt", true,
+					"operation_id", operationID, "handle", handle, "extension_id", id,
+					"stage", box.Stage, "x", x, "y", y, "width", box.Width, "height", box.Height,
+					"retry", 1, "cause", "trusted_click_missed_remove_button")
+				clickErr = h.clickExtensionUninstallRemove(ctx, operationID, handle, id, owner, &native, x, y, 1)
+				if clickErr == nil {
+					dialogSource, dialogErr = h.waitForExtensionUninstallDialog(ctx, handle, owner, &native, true)
+					if errors.Is(dialogErr, errExtensionUninstallDialogMissing) {
+						witness, observed, observeErr = h.readExtensionUninstallClickWitness(ctx, handle)
+						lastClick, lastClickObserved = witness, observed && observeErr == nil
+						h.logExtensionUninstallClick(operationID, handle, id, witness, observed, observeErr, 1)
+					}
+				}
+			}
+			if err != nil || clickErr != nil {
+				if ctx.Err() != nil {
+					h.extDrop(handle, "uninstall_context_cancelled")
+					h.log.Warn("cef.extensions.uninstall_retry", "module", moduleBrowser, "receipt", true,
+						"operation_id", operationID, "handle", handle, "extension_id", id,
+						"outcome", "cancelled", "cause", "caller_context_cancelled", "error", ctx.Err())
+					return false, ctx.Err()
+				}
+				cause := "extension_uninstall_geometry_unavailable"
+				message := err
+				if clickErr != nil {
+					cause = "extension_uninstall_input_failed"
+					message = clickErr
+				}
+				h.log.Warn("cef.extensions.uninstall_retry", "module", moduleBrowser, "receipt", true,
+					"operation_id", operationID, "handle", handle, "extension_id", id,
+					"outcome", "refused", "cause", cause, "error", message)
+				return false, h.extensionUninstallRefusal(id, cause, message.Error())
+			}
 		}
-		h.extDrop(handle, "uninstall_confirmation_timed_out")
-		return false, errors.New("Chrome did not finish the extension removal within ten minutes")
 	}
-}
-
-func (h *Host) extensionUninstallRefusal(id, cause, message string) error {
-	h.log.Warn("cef.extensions.uninstall_refused", "module", moduleBrowser, "receipt", true,
-		"extension_id", id, "platform", runtime.GOOS, "cause", cause, "error", message)
-	return seam.TypedError{Code: seam.CodeBrowserExtensionRefused, Message: message,
-		CauseType:       seam.RefusalDependencyUnavailable,
-		UnderlyingCause: seam.UnderlyingCause{Source: "cef.extensions.uninstall", Type: cause}}
-}
-
-// If confirmation and the deadline raced, prefer the effect Chrome reported
-// so that the authority can still remove its managed copy.
-func takeUninstallReply(replies <-chan extUninstallReply) (extUninstallReply, bool) {
-	select {
-	case reply := <-replies:
-		return reply, true
-	default:
-		return extUninstallReply{}, false
-	}
-}
-
-func (h *Host) finishExtensionUninstall(handle Handle, native *C.shim_ext_uninstall_t) {
-	if err := h.Do(func() error {
-		C.shim_ext_uninstall_end(C.int(handle), native)
-		if native.restore_failed != 0 {
-			return errors.New("could not park the extension control window")
+	if dialogErr != nil {
+		var notice string
+		if errors.Is(dialogErr, errExtensionUninstallDialogMissing) {
+			notice, _ = h.readExtensionUninstallNotice(ctx, handle)
 		}
-		return nil
-	}); err != nil {
-		h.log.Warn("cef.extensions.uninstall_cleanup_failed", "module", moduleBrowser,
-			"handle", handle, "error", err)
-	}
-}
-
-//export goCefExtUninstallResult
-func goCefExtUninstallResult(messageID, success C.int, payload *C.char, size C.int) {
-	if waiting, ok := extUninstallReplies.Load(int(messageID)); ok {
-		select {
-		case waiting.(chan extUninstallReply) <- extUninstallReply{success != 0, C.GoStringN(payload, size)}:
-		default:
+		if closeErr := h.closeExtensionUninstallNativeDialog(owner, &native, operationID, handle, id, "observation_failure"); closeErr != nil {
+			return false, chromeUninstallOutcomeUnknown(closeErr.Error())
 		}
-	}
-}
-
-type extUninstallParams struct {
-	Expression    string `json:"expression"`
-	UserGesture   bool   `json:"userGesture"`
-	AwaitPromise  bool   `json:"awaitPromise"`
-	ReturnByValue bool   `json:"returnByValue"`
-}
-
-func extUninstallRequest(messageID int, id string) ([]byte, error) {
-	// Defend the target again inside the evaluation in case the document
-	// changed between the native frame check and the DevTools dispatch.
-	expression := fmt.Sprintf(`(() => {
-		if (location.protocol !== "chrome:" || location.hostname !== "extensions") {
-			throw new Error("The Chrome extension page navigated away.");
+		if closeErr := h.closeExtensionUninstallControl(handle, "uninstall_confirmation_unavailable"); closeErr != nil {
+			staged = false
+			return false, chromeUninstallOutcomeUnknown(fmt.Sprintf("close Chrome uninstall confirmation after observation failure: %v", closeErr))
 		}
-		return new Promise(resolve => {
-			chrome.management.uninstall(%q, {showConfirmDialog: true}, () => {
-				resolve({error: chrome.runtime.lastError?.message ?? ""});
-			});
-		});
-	})()`, id)
-	return json.Marshal(struct {
-		ID     int                `json:"id"`
-		Method string             `json:"method"`
-		Params extUninstallParams `json:"params"`
-	}{messageID, "Runtime.evaluate", extUninstallParams{expression, true, true, true}})
-}
-
-func extUninstallOutcome(id string, reply extUninstallReply) (bool, error) {
-	var result struct {
-		Message string `json:"message"`
-		Result  struct {
-			Value *struct {
-				Error *string `json:"error"`
-			} `json:"value"`
-		} `json:"result"`
-		Exception *struct {
-			Text      string `json:"text"`
-			Exception struct {
-				Description string `json:"description"`
-			} `json:"exception"`
-		} `json:"exceptionDetails"`
-	}
-	if err := json.Unmarshal([]byte(reply.payload), &result); err != nil {
-		return false, fmt.Errorf("Chrome returned an unreadable uninstall result: %w", err)
-	}
-	if !reply.success {
-		return false, chromeUninstallRefused(result.Message)
-	}
-	if result.Exception != nil {
-		message := result.Exception.Exception.Description
-		if message == "" {
-			message = result.Exception.Text
+		staged = false
+		if ctx.Err() != nil {
+			h.log.Warn("cef.extensions.uninstall_dialog", "module", moduleBrowser, "receipt", true,
+				"operation_id", operationID, "handle", handle, "extension_id", id,
+				"outcome", "cancelled", "cause", "caller_context_cancelled", "error", ctx.Err())
+			return false, ctx.Err()
 		}
-		return false, chromeUninstallRefused(message)
+		if notice != "" {
+			h.log.Warn("cef.extensions.uninstall_result", "module", moduleBrowser, "receipt", true,
+				"operation_id", operationID, "handle", handle, "extension_id", id,
+				"outcome", "refused", "cause", "chrome_refusal_notice", "notice", notice)
+			return false, h.extensionUninstallRefusal(id, "chrome_refusal_notice", notice)
+		}
+		cause := "extension_uninstall_confirmation_dialog_not_shown"
+		message := dialogErr.Error()
+		if errors.Is(dialogErr, errExtensionUninstallDialogMissing) && lastClickObserved && lastClick.Trusted && !lastClick.Button {
+			cause = "extension_uninstall_remove_button_not_hit"
+			message = fmt.Sprintf("Chrome's Remove button missed after one fresh-geometry retry (last target=%s at %.0f,%.0f)",
+				lastClick.Target, lastClick.X, lastClick.Y)
+		}
+		if !errors.Is(dialogErr, errExtensionUninstallDialogMissing) {
+			cause = "extension_uninstall_confirmation_observation_failed"
+		}
+		h.log.Warn("cef.extensions.uninstall_dialog", "module", moduleBrowser, "receipt", true,
+			"operation_id", operationID, "handle", handle, "extension_id", id,
+			"outcome", "not_shown", "cause", message,
+			"last_click_observed", lastClickObserved, "last_click_trusted", lastClick.Trusted,
+			"last_remove_button_hit", lastClick.Button, "last_click_target", lastClick.Target,
+			"last_click_x", lastClick.X, "last_click_y", lastClick.Y)
+		return false, h.extensionUninstallRefusal(id, cause, message)
 	}
-	if result.Result.Value == nil || result.Result.Value.Error == nil {
-		return false, errors.New("Chrome returned no uninstall outcome")
+	witness, observed, observeErr := h.readExtensionUninstallClickWitness(ctx, handle)
+	h.log.Info("cef.extensions.uninstall_click_observed", "module", moduleBrowser, "receipt", true,
+		"operation_id", operationID, "handle", handle, "extension_id", id,
+		"observed", observed, "trusted", witness.Trusted, "remove_button_hit", witness.Button,
+		"x", witness.X, "y", witness.Y, "target", witness.Target,
+		"cause", extUninstallClickObservationCause(observed, witness, observeErr))
+	h.log.Info("cef.extensions.uninstall_dialog", "module", moduleBrowser, "receipt", true,
+		"operation_id", operationID, "handle", handle, "extension_id", id,
+		"outcome", "shown", "dialog_kind", dialogSource)
+	if dialogSource == "native_owned_dialog" {
+		parked := C.int(0)
+		parkErr := h.Do(func() error { parked = C.int(C.shim_ext_uninstall_park(&native)); return nil })
+		if parkErr != nil || parked == 0 {
+			h.log.Warn("cef.extensions.uninstall_control_park_failed", "module", moduleBrowser, "receipt", true,
+				"operation_id", operationID, "handle", handle, "error", parkErr)
+			if closeErr := h.closeExtensionUninstallNativeDialog(owner, &native, operationID, handle, id, "control_page_park_failed"); closeErr != nil {
+				return false, chromeUninstallOutcomeUnknown(closeErr.Error())
+			}
+			if closeErr := h.closeExtensionUninstallControl(handle, "control_page_park_failed"); closeErr != nil {
+				staged = false
+				return false, chromeUninstallOutcomeUnknown(fmt.Sprintf("close Chrome confirmation after control page park failure: %v", closeErr))
+			}
+			staged = false
+			return false, h.extensionUninstallRefusal(id, "extension_uninstall_control_park_failed", "could not keep Chrome's extension control page off-screen")
+		}
+		h.log.Info("cef.extensions.uninstall_control_parked", "module", moduleBrowser, "receipt", true,
+			"operation_id", operationID, "handle", handle, "x", native.x, "y", native.y,
+			"no_activate", true, "native_confirmation_visible", true)
 	}
-	message := *result.Result.Value.Error
-	switch message {
-	case "":
-		return false, nil
-	// Chromium 158 management_api_constants.h, kUninstallCanceledError.
-	case "Extension " + id + " uninstall canceled by user.":
+	if _, err := h.waitForExtensionUninstallDialog(ctx, handle, owner, &native, false); err != nil {
+		if closeErr := h.closeExtensionUninstallNativeDialog(owner, &native, operationID, handle, id, "confirmation_timeout"); closeErr != nil {
+			return false, chromeUninstallOutcomeUnknown(closeErr.Error())
+		}
+		cause := "uninstall_confirmation_timed_out"
+		if ctx.Err() != nil {
+			cause = "uninstall_context_cancelled"
+		}
+		if closeErr := h.closeExtensionUninstallControl(handle, cause); closeErr != nil {
+			staged = false
+			return false, chromeUninstallOutcomeUnknown(fmt.Sprintf("close Chrome uninstall confirmation after %s: %v", cause, closeErr))
+		}
+		staged = false
+		h.log.Warn("cef.extensions.uninstall_dialog", "module", moduleBrowser, "receipt", true,
+			"operation_id", operationID, "handle", handle, "extension_id", id,
+			"outcome", "still_open", "cause", err.Error())
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		return false, chromeUninstallConfirmationTimeout(err.Error())
+	}
+	state, notice, err := h.waitForExtensionUninstallOutcome(ctx, handle, id)
+	if err != nil {
+		return false, chromeUninstallOutcomeUnknown(err.Error())
+	}
+	if state {
+		if notice != "" {
+			h.log.Warn("cef.extensions.uninstall_result", "module", moduleBrowser, "receipt", true,
+				"operation_id", operationID, "handle", handle, "extension_id", id, "outcome", "refused", "cause", "chrome_refusal_notice", "notice", notice)
+			return true, chromeUninstallConfirmationRefusal(notice)
+		}
+		h.log.Info("cef.extensions.uninstall_result", "module", moduleBrowser, "receipt", true,
+			"operation_id", operationID, "handle", handle, "extension_id", id, "outcome", "cancelled",
+			"cause", "chrome_confirmation_cancelled_extension_still_present")
 		return true, nil
-	default:
-		return false, chromeUninstallRefused(message)
 	}
-}
-
-func chromeUninstallRefused(message string) error {
-	if message == "" {
-		message = "Chrome refused the uninstall request without a reason"
-	}
-	return seam.TypedError{Code: seam.CodeBrowserExtensionRefused, Message: message,
-		CauseType:       seam.RefusalContentRefused,
-		UnderlyingCause: seam.UnderlyingCause{Source: "chrome.management.uninstall", Type: "chrome_uninstall_refused"}}
+	h.log.Info("cef.extensions.uninstall_result", "module", moduleBrowser, "receipt", true,
+		"operation_id", operationID, "handle", handle, "extension_id", id, "outcome", "confirmed",
+		"cause", "chrome_confirmation_removed_extension_absent")
+	return false, nil
 }
