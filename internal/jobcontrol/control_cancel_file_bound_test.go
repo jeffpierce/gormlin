@@ -127,6 +127,22 @@ func TestLiveStopWhoseReceiptIsOverTheFileBoundSaysSoAndStillStops(t *testing.T)
 	}
 }
 
+func TestLiveStopWhoseReceiptIsSavedStillReportsTerminateFailure(t *testing.T) {
+	process := &refusingProcess{}
+	rig := newLiveStopRig(t, process)
+	for _, id := range []string{"stop", "stop-again"} {
+		got := rig.stop(t, id)
+		if got.Disposition != seam.JobCancelStopFailed || got.Action.State != seam.JobActionAdmitted || got.Action.Receipt.ReceiptID == "" {
+			t.Fatalf("%s: expected stop_failed with its saved admission, got %+v", id, got)
+		}
+		replay := rig.stop(t, id)
+		if !replay.Replayed || replay.Disposition != seam.JobCancelStopFailed || replay.Action.State != seam.JobActionFailed ||
+			replay.Action.Receipt.ReceiptID != got.Action.Receipt.ReceiptID || replay.Action.ReasonCode != "termination_request_failed" {
+			t.Fatalf("%s: replay lost the follow-up failure or original receipt: %+v", id, replay)
+		}
+	}
+}
+
 // Dot's pass-3 probe (a) on PR #59: the process refuses both terminate requests (the stop's own and its follow-up)
 // and the real Jobs store refuses the receipt for the file bound. Nothing was stopped, so neither the reply nor any
 // log line may say it was: the action is failed, not termination_requested, and the stop's decision is
