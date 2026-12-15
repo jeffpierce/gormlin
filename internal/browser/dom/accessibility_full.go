@@ -11,26 +11,29 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// AccessibilityExtraction is Chromium's whole computed tree in one read: every
-// node, names and descriptions unclipped. It is bounded by
+// AccessibilityExtraction is the whole native browser accessibility tree in
+// one read: every exposed node, names and descriptions unclipped. It is bounded by
 // ExtractContentCapBytes over the encoded nodes and ExtractWalkBudget over the
 // parse; either refusal is an *ExtractError with the measurement.
 type AccessibilityExtraction struct {
-	Context      seam.BrowserReadContext `json:"execution_context"`
-	URL          string                  `json:"url"`
-	Title        string                  `json:"title"`
-	Nodes        []AccessibilityNode     `json:"nodes"`
-	NodeCount    int                     `json:"node_count"`
-	ContentBytes int64                   `json:"content_bytes"`
-	RawBytes     int                     `json:"raw_bytes"`
-	ParseMS      int64                   `json:"parse_ms"`
-	TakenAt      time.Time               `json:"taken_at"`
+	Context               seam.BrowserReadContext `json:"execution_context"`
+	URL                   string                  `json:"url"`
+	Title                 string                  `json:"title"`
+	Nodes                 []AccessibilityNode     `json:"nodes"`
+	Source                string                  `json:"source,omitempty"`
+	IgnoredNodesAvailable bool                    `json:"ignored_nodes_available"`
+	IgnoredNodesCause     string                  `json:"ignored_nodes_cause,omitempty"`
+	UnavailableRoles      map[string]string       `json:"unavailable_roles,omitempty"`
+	NodeCount             int                     `json:"node_count"`
+	ContentBytes          int64                   `json:"content_bytes"`
+	RawBytes              int                     `json:"raw_bytes"`
+	ParseMS               int64                   `json:"parse_ms"`
+	TakenAt               time.Time               `json:"taken_at"`
 }
 
-// ParseAccessibilityFull parses the raw Accessibility.getFullAXTree result the
-// host read (cefDOM.ReadAccessibility's treeRaw). selector must be "": the
-// native shim asks for the full tree only (internal/browser/cef/shim.h:88,
-// method fixed in the shim), so there is no node to scope the AX read to.
+// ParseAccessibilityFull parses the raw nodes envelope returned by the CEF
+// host's platform accessibility read. selector must be empty because the
+// platform reader returns a full browser tree rather than a scoped subtree.
 func ParseAccessibilityFull(ctx context.Context, raw []byte, readContext seam.BrowserReadContext, url, title, selector string) (AccessibilityExtraction, error) {
 	started := time.Now()
 	result, err := parseAccessibilityFull(raw, readContext, url, title, selector, started)
@@ -65,6 +68,7 @@ func parseAccessibilityFull(raw []byte, context seam.BrowserReadContext, url, ti
 	url, _ = clip(url, nativeMaxURL)
 	title, _ = clip(title, nativeMaxTitle)
 	out := AccessibilityExtraction{Context: context, URL: url, Title: title, NodeCount: total, RawBytes: len(raw),
+		Source: "platform_accessibility", IgnoredNodesAvailable: true,
 		Nodes: make([]AccessibilityNode, 0, len(sources))}
 	over := false
 	for i, source := range sources {

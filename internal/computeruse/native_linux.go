@@ -21,6 +21,9 @@ func ExecuteNative(req Request) Response {
 		response = linuxListWindows()
 	case "inspect":
 		response = linuxInspect(req)
+	case "inspect_stable":
+		req.Action = "inspect"
+		response = inspectStable(req, linuxInspect)
 	case "screenshot":
 		response = linuxScreenshot(req.WindowID)
 	case "window_rect":

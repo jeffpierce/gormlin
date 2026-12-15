@@ -41,6 +41,9 @@ func ExecuteNative(req Request) Response {
 		return nativeListWindows()
 	case "inspect":
 		return nativeInspect(req)
+	case "inspect_stable":
+		req.Action = "inspect"
+		return inspectStable(req, nativeInspect)
 	case "screenshot":
 		return nativeScreenshot(req.WindowID)
 	case "window_rect":
@@ -72,7 +75,7 @@ func NativeAvailable() bool { return true }
 
 func nativeNeedsDesktop(action string) bool {
 	switch action {
-	case "windows", "inspect", "screenshot", "window_rect", "window_minimize", "window_maximize", "window_restore", "window_move", "window_resize", "invoke", "set_value", "toggle", "select", "expand", "collapse", "scroll_into_view", "focus", "activate", "scroll", "move", "click", "double_click", "right_click", "drag", "type_text", "key":
+	case "windows", "inspect", "inspect_stable", "screenshot", "window_rect", "window_minimize", "window_maximize", "window_restore", "window_move", "window_resize", "invoke", "set_value", "toggle", "select", "expand", "collapse", "scroll_into_view", "focus", "activate", "scroll", "move", "click", "double_click", "right_click", "drag", "type_text", "key":
 		return true
 	default:
 		return false
@@ -100,9 +103,7 @@ func nativeListWindows() Response {
 }
 
 func nativeInspect(req Request) Response {
-	// The native call fills a fixed-size record per element, so the whole tree
-	// is read by growing the buffer until it fits, within maxInspectNodes and
-	// 256 MiB of records.
+	// Grow the native fixed-size records until the tree fits, capped at 256 MiB.
 	most := maxInspectNodes
 	if fit := int((256 << 20) / unsafe.Sizeof(C.CUElement{})); fit < most {
 		most = fit
@@ -134,7 +135,8 @@ func nativeInspect(req Request) Response {
 	for _, e := range buf[:int(count)] {
 		patterns := strings.FieldsFunc(C.GoString(&e.patterns[0]), func(r rune) bool { return r == ',' })
 		textTruncated = textTruncated || e.text_truncated != 0
-		elements = append(elements, Element{ID: C.GoString(&e.id[0]), ParentID: C.GoString(&e.parent_id[0]), Name: C.GoString(&e.name[0]), Role: C.GoString(&e.role[0]), AutomationID: C.GoString(&e.automation_id[0]), ClassName: C.GoString(&e.class_name[0]), Value: C.GoString(&e.value[0]), Patterns: patterns, Bounds: Rect{X: int(e.x), Y: int(e.y), Width: int(e.width), Height: int(e.height)}, Enabled: e.enabled != 0, Focused: e.focused != 0, Offscreen: e.offscreen != 0, Password: e.password != 0, ToggleState: C.GoString(&e.toggle_state[0]), Selected: nativeOptionalBool(e.has_selected, e.selected), ExpandState: C.GoString(&e.expand_state[0]), ReadOnly: nativeOptionalBool(e.has_read_only, e.read_only)})
+		level := int(e.level)
+		elements = append(elements, Element{ID: C.GoString(&e.id[0]), ParentID: C.GoString(&e.parent_id[0]), Name: C.GoString(&e.name[0]), Description: C.GoString(&e.description[0]), Role: C.GoString(&e.role[0]), RoleSource: C.GoString(&e.role_source[0]), AutomationID: C.GoString(&e.automation_id[0]), ClassName: C.GoString(&e.class_name[0]), Value: C.GoString(&e.value[0]), Patterns: patterns, Bounds: Rect{X: int(e.x), Y: int(e.y), Width: int(e.width), Height: int(e.height)}, Enabled: e.enabled != 0, Focused: e.focused != 0, Focusable: nativeOptionalBool(e.has_focusable, e.focusable), Offscreen: e.offscreen != 0, Password: e.password != 0, ToggleState: C.GoString(&e.toggle_state[0]), Selected: nativeOptionalBool(e.has_selected, e.selected), ExpandState: C.GoString(&e.expand_state[0]), ReadOnly: nativeOptionalBool(e.has_read_only, e.read_only), Required: nativeOptionalBool(e.has_required, e.required), Multiline: nativeOptionalBool(e.has_multiline, e.multiline), Level: nativeOptionalInt(e.has_level, level)})
 	}
 	textTarget := req.ElementID
 	if textTarget == "" {
@@ -150,14 +152,6 @@ func nativeInspect(req Request) Response {
 		return w
 	}
 	return Response{OK: true, Window: w.Window, Elements: elements, Text: textOut, Truncated: truncated != 0 || textTruncated || textValueTruncated || w.Truncated}
-}
-
-func nativeOptionalBool(present, value C.int) *bool {
-	if present == 0 {
-		return nil
-	}
-	b := value != 0
-	return &b
 }
 
 func nativeInspectText(windowID, elementID string) (string, bool) {

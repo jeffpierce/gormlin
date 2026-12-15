@@ -105,6 +105,14 @@ func (a *atspi) name(r atspiRef) string {
 	return ""
 }
 
+func (a *atspi) description(r atspiRef) string {
+	if v, err := a.prop(r, ifaceAccessible, "Description"); err == nil {
+		s, _ := v.Value().(string)
+		return s
+	}
+	return ""
+}
+
 func (a *atspi) roleName(r atspiRef) string {
 	var s string
 	if err := a.call(r, ifaceAccessible+".GetRoleName").Store(&s); err != nil {

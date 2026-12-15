@@ -145,7 +145,9 @@ static NSDictionary *elementRecord(AXUIElementRef e, NSString *windowID, NSArray
     // arrive). The value was recorded only for editable fields, so an inbox came back as rows
     // with no words in them (project lead, 2026-11-10).
     NSString *name=axString(e,kAXTitleAttribute); if(!name.length) name=axString(e,kAXDescriptionAttribute);
+    NSString *description=axString(e,kAXHelpAttribute); if(!description.length) description=axString(e,kAXDescriptionAttribute);
     NSMutableDictionary *out = [@{@"id":elementID, @"parent_id":parent ?: @"", @"name":name,
+		@"description":description,
         @"role":roleOf(e), @"automation_id":axString(e,kAXIdentifierAttribute), @"class_name":axString(e,kAXSubroleAttribute),
         @"patterns":patterns, @"bounds":@{@"x":@((int)floor(r.origin.x)), @"y":@((int)floor(r.origin.y)), @"width":@((int)ceil(r.size.width)), @"height":@((int)ceil(r.size.height))},
         @"enabled":@(axFlag(e,kAXEnabledAttribute,YES)), @"focused":@(axFlag(e,kAXFocusedAttribute,NO)),

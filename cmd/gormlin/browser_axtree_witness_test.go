@@ -184,5 +184,4 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 	}
 	// The huge page stays open, so neither close is the final-tab Home.
 	closeAndProbeBrowserRefs(t, w, axRef, controlRef)
-	logAXBrowserRefs(t, w)
 }
