@@ -25,7 +25,7 @@ static void wm_free_user(cef_string_userfree_t value) {
 static wm_browser_t* wm_find_browser(int browser_id) {
   int i;
   for (i = 0; i < WEBMCP_BROWSER_SLOTS; i++)
-    if (g_wm_browsers[i].used && g_wm_browsers[i].browser_id == browser_id)
+    if (g_wm_browsers[i].refs && g_wm_browsers[i].browser_id == browser_id)
       return &g_wm_browsers[i];
   return NULL;
 }
@@ -47,14 +47,17 @@ void CEF_CALLBACK shim_webmcp_on_browser_created(
     if (extra_info->get_type(extra_info, &key) == VTYPE_INT)
       kind = extra_info->get_int(extra_info, &key);
   }
-  if (kind != 0 && wm_find_browser(bid) == NULL) {
+  slot = wm_find_browser(bid);
+  if (slot != NULL) {
+    slot->refs++;
+  } else if (kind != 0) {
     for (i = 0; i < WEBMCP_BROWSER_SLOTS && slot == NULL; i++)
-      if (!g_wm_browsers[i].used) slot = &g_wm_browsers[i];
+      if (!g_wm_browsers[i].refs) slot = &g_wm_browsers[i];
     if (slot == NULL) {
       g_wm_browser_overflow++;
     } else {
       memset(slot, 0, sizeof(*slot));
-      slot->used = 1;
+      slot->refs = 1;
       slot->browser_id = bid;
       slot->kind = kind;
       shim_set_str(&key, SHIM_UTF16_LITERAL("gormlin_script"), 14);
@@ -83,7 +86,7 @@ void CEF_CALLBACK shim_webmcp_on_browser_destroyed(
   wm_browser_t* b = wm_find_browser(render_browser_id(browser));
   (void)self;
   shim_branding_render_retire(render_browser_id(browser));
-  if (b != NULL) {
+  if (b != NULL && --b->refs == 0) {
     free(b->script);
     memset(b, 0, sizeof(*b));
   }

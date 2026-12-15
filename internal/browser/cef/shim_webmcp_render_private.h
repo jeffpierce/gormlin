@@ -5,7 +5,7 @@
  * shim_webmcp_install.c. Both are bounded (WEBMCP_*_SLOTS). */
 
 typedef struct {
-  int used;
+  unsigned int refs; /* live browser objects sharing this ID during replacement */
   int browser_id;
   int kind;
   int script_len;

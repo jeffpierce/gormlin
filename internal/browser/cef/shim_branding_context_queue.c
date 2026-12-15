@@ -17,6 +17,7 @@ static branding_pending_t g_pending[BRANDING_PENDING_CONTEXTS];
 static int pending_same_context(cef_v8context_t* stored,
                                 cef_v8context_t* candidate) {
   if (stored == NULL || candidate == NULL || stored->is_same == NULL) return 0;
+  candidate->base.add_ref(&candidate->base); /* is_same takes this reference */
   return stored->is_same(stored, candidate);
 }
 

@@ -36,7 +36,6 @@ static void paint(cef_browser_t* browser, int phase, int kind, const char* cause
   browser->base.add_ref(&browser->base);
   cef_browser_view_t* view = p_cef_browser_view_get_for_browser(browser);
   if (!view) {
-    browser->base.release(&browser->base);
     goCefPageCanvas(handle, id, phase, kind, UNAVAILABLE, 0, 0, 0,
         "browser_view_not_found", 0, NULL, 0);
     return;
