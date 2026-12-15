@@ -51,8 +51,11 @@ export class ComposerModelObserver {
                     if (!this.live) return;
                     const id = route.route_instance_id;
                     const current = this.inventories.get(id);
-                    if (current?.reply?.inventory_observed && inventoryMatches(current.reply, route, view)
-                        && (!current.retained || value.retained)) return;
+                    if (current?.reply?.inventory_observed && inventoryMatches(current.reply, route, view)) {
+                        if (value.retained) return;
+                        value = newerInventory(current, value);
+                        if (value === current) return;
+                    }
                     const inventories = new Map(this.inventories);
                     inventories.set(id, value);
                     this.inventories = inventories;

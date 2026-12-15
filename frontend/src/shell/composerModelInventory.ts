@@ -127,7 +127,7 @@ export async function observeComposerModels(client: HostClient, refresh: () => P
             const value = newerInventory(old, { reply, lastListedAt: Date.now(),
                 reuseNote: modelInventoryReuseText(reply) });
             listed = true;
-            if (pending && config.revision === view.config_revision)
+            if (ollama && config.revision === view.config_revision)
                 preview?.(view, config, route, value);
             return [route.route_instance_id, value];
         }

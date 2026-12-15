@@ -31,8 +31,9 @@ const client = {
     inventory_observed: false, cause_type: 'provider-unavailable', cause_detail: causeDetail, models: [] }),
 };
 
-function PickerHarness({ host = client, source = topology }) {
+function PickerHarness({ host = client, source = topology, refresh }) {
   const picker = useComposerModelOptions(host, source, async () => source.view, null, async () => undefined, null, null, false);
+  React.useImperativeHandle(refresh, () => picker.load, [picker.load]);
   return React.createElement('div', null, picker.options.map((option) => React.createElement(ComposerModelChoiceRow, {
     key: option.key, option, selected: false, onNavigate: () => undefined, onSelect: () => undefined,
   })));
@@ -128,6 +129,34 @@ test('an unrelated slow route cannot hide Ollama rows after discovery fails or s
     }
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+test('a warm Ollama refresh publishes the newer list before a slow sibling returns', async () => {
+  const local = { ...route, route_type_id: 'RT-OLLAMA-LOCAL-PROXY' };
+  const other = { ...route, route_instance_id: 'route-b' };
+  const source = { ...topology, view: { ...view, routes: [local, other] } };
+  const listing = async (r, id, minute) => ({ ...await client.listSourceModels(),
+    route_instance_id: r.route_instance_id, route_type_id: r.route_type_id,
+    observation_id: id, observed_at: `2026-10-16T20:0${minute}:00Z`,
+    inventory_observed: true, models: [{ id }] });
+  let release, pending;
+  const sibling = new Promise(resolve => { release = resolve; });
+  const host = { ...client, listSourceModels: request => {
+    if (request.route_instance_id === other.route_instance_id)
+      return request.force ? sibling : listing(other, 'other', 1);
+    return request.force ? listing(local, 'warm:latest', 2) : listing(local, 'initial:latest', 1);
+  } };
+  const root = createRoot(document.getElementById('root'));
+  const refresh = React.createRef();
+  try {
+    await act(async () => root.render(React.createElement(PickerHarness, { host, source, refresh })));
+    assert.match(document.getElementById('root').textContent, /initial:latest/);
+    await act(async () => { pending = refresh.current(); });
+    assert.match(document.getElementById('root').textContent, /warm:latest/);
+    assert.doesNotMatch(document.getElementById('root').textContent, /initial:latest/);
+  } finally {
+    await act(async () => { release(await listing(other, 'other', 2)); await pending; root.unmount(); });
   }
 });
 
