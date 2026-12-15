@@ -1,7 +1,9 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_branding.h"
 #include "shim_read_render_private.h"
+#include "shim_page_canvas_bridge.h"
 
 static int render_message_impl(cef_render_process_handler_t* self,
     cef_browser_t* browser, cef_frame_t* frame, cef_process_id_t source,
@@ -24,6 +26,8 @@ static int render_message_impl(cef_render_process_handler_t* self,
   cef_v8exception_t* exception = NULL;
   cef_string_t code, empty;
   (void)self;
+  if (shim_page_canvas_render_message(browser, frame, source, message)) return 1;
+  if (shim_branding_render_message(browser, frame, source, message)) return 1;
   if (shim_input_observe_render_message(browser, frame, source, message)) return 1;
   if (shim_webmcp_render_message(browser, frame, source, message)) return 1;
   if (shim_shell_render_message(browser, frame, source, message)) return 1;

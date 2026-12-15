@@ -86,6 +86,7 @@ func RunMainThread(run func() error) error {
 	glibSummaryAt := time.Now().Add(5 * time.Second)
 	for {
 		var commands, browserStops <-chan *doRequest
+		var restores <-chan Handle
 		var wakes <-chan struct{}
 		var stopping <-chan struct{}
 		var closeAttempt <-chan struct{}
@@ -93,6 +94,7 @@ func RunMainThread(run func() error) error {
 			stopping = h.stopCh
 			if loop.engineState == cefEngineActive {
 				commands, browserStops = h.cmdCh, h.browserStopCh
+				restores = h.axReads.restores
 				wakes = h.pump.wake
 				closeAttempt = h.closeAttemptWake
 			}
@@ -104,6 +106,8 @@ func RunMainThread(run func() error) error {
 			loop.host.executeRequest(req)
 		case req := <-commands:
 			loop.host.executeBeforeOrdinary(req)
+		case handle := <-restores:
+			loop.host.restorePlatformAccessibility(handle)
 		case <-wakes:
 			if loop.host != nil && loop.engineState == cefEngineActive {
 				loop.host.pump.fire()

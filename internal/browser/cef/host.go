@@ -230,6 +230,9 @@ func (h *Host) run(ready chan<- error) {
 		case req := <-h.cmdCh:
 			timer.Stop()
 			h.executeBeforeOrdinary(req)
+		case handle := <-h.axReads.restores:
+			timer.Stop()
+			h.restorePlatformAccessibility(handle)
 		case <-h.pump.wake:
 			timer.Stop()
 			fired = true

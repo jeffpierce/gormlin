@@ -75,7 +75,7 @@ func captureX11(req request) (Result, *Error) {
 		return Result{}, x11Error("capture_failed", "pixel_encoding")
 	}
 	return Result{PNG: png, Width: format.width, Height: format.height, Metadata: Metadata{
-		Source: "linux-xcomposite-window", ShellHWND: uint64(before.window), ChildHWND: req.ChildHWND, OwnerPID: req.OwnerPID,
+		Source: "linux-xcomposite-window", ShellHWND: uint64(before.owner), ChildHWND: uint64(before.window), OwnerPID: req.OwnerPID,
 		Before: before.geometry, After: after.geometry, StartedAt: started, CompletedAt: time.Now(),
 		TimestampBasis: "host_wall_clock_capture_interval", PixelFormat: "png",
 		ColorLimitation:         "X11 TrueColor channels scaled to 8-bit sRGB without color-profile conversion; alpha flattened against black",

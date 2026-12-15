@@ -87,14 +87,3 @@ func probeClosedBrowserRefs(t *testing.T, w privateBrowserWitness, holds ...brow
 		}
 	}
 }
-
-// logAXBrowserRefs checks every AX observer browser reference was the
-// callback's own.
-func logAXBrowserRefs(t *testing.T, w privateBrowserWitness) {
-	t.Helper()
-	released, last, err := w.host.AXBrowserRefsForWitness()
-	t.Logf("AX observer callbacks released %d browser references; %d of those releases freed CEF's wrapper", released, last)
-	if err != nil || released == 0 || last != released {
-		t.Errorf("AX observer browser references: released=%d freed_wrapper=%d err=%v", released, last, err)
-	}
-}

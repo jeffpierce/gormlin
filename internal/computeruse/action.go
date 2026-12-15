@@ -35,10 +35,12 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 		return refused("unknown_action"), nil
 	}
 	read := req.Action == "windows" || req.Action == "inspect" || req.Action == "screenshot" || req.Action == "window_rect"
+	secure, ownTarget := false, ""
 	if !read {
 		if response, refuse := s.promptRefusal(req); refuse {
 			return response, nil
 		}
+		secure = s.secureOpen()
 	}
 	s.mu.Lock()
 	if s.state.Status != "active" {
@@ -55,8 +57,11 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 			return refused("fresh_window_observation_required"), nil
 		}
 		if ownProcessWindow(obs.Window) {
-			s.mu.Unlock()
-			return s.ownWindowRefusal(req.Action, obs.Window.ID), nil
+			if secure {
+				s.mu.Unlock()
+				return s.ownWindowRefusal(req.Action, obs.Window.ID), nil
+			}
+			ownTarget = obs.Window.ID
 		}
 		if req.ElementID != "" {
 			// The model names an element by its outline reference; the platform is given its own identifier.
@@ -119,7 +124,15 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 			return refused("input_intent_unavailable"), err
 		}
 	}
-	response, err := s.backend.Execute(callCtx, req)
+	// A Secure tab can open while we prepare input. Record the refusal
+	// through the normal completion path so it clears the cleanup intent.
+	var response Response
+	var err error
+	if ownTarget != "" && s.secureOpen() {
+		response = s.ownWindowRefusal(req.Action, ownTarget)
+	} else {
+		response, err = s.backend.Execute(callCtx, req)
+	}
 	if err != nil {
 		response.OK = false
 		if response.Message == "" {
@@ -137,6 +150,10 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 	}
 	if read && response.OK {
 		s.hideOwnWindows(req, &response)
+	} else {
+		// An input or failed response can carry the foreground window
+		// (native_windows.go attaches it to an input failure).
+		s.scrubOwnWindows(&response)
 	}
 	s.mu.Lock()
 	if response.CleanupUnconfirmed {

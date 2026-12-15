@@ -129,12 +129,14 @@ func RunMainThread(run func() error) error {
 		// the next iteration, not wait for an unrelated AppKit event.
 		pool := C.shim_mac_main_pool_create()
 		var commands, browserStops <-chan *doRequest
+		var restores <-chan Handle
 		var wakes <-chan struct{}
 		var stopping <-chan struct{}
 		if h := loop.host; h != nil {
 			stopping = h.stopCh
 			if loop.engineState == cefEngineActive {
 				commands, browserStops = h.cmdCh, h.browserStopCh
+				restores = h.axReads.restores
 				wakes = h.pump.wake
 			}
 		}
@@ -150,6 +152,10 @@ func RunMainThread(run func() error) error {
 				loop.executeNativeDispatch(stop)
 			}
 			loop.executeNativeDispatch(req)
+		case handle := <-restores:
+			loop.watch.begin(mainStageCEFWork, nil)
+			loop.host.restorePlatformAccessibility(handle)
+			loop.watch.end()
 		case <-wakes:
 			if loop.host != nil && loop.engineState == cefEngineActive {
 				loop.watch.begin(mainStageCEFWork, nil)

@@ -20,6 +20,8 @@ type ShutdownObservation struct {
 	Declined, ShellPermitted, NonShellClosed      bool
 	NativeCallEntered, NativeReturned             bool
 	PendingCreations, LiveBrowsers, NativeWindows uint32
+	WaitingBrowserID, WaitingHandle, WaitingKind  int
+	WaitingClosing                                bool
 	Error                                         error
 }
 
@@ -67,6 +69,7 @@ type ShutdownAttempt struct {
 
 func (h *Host) initLifecycle() {
 	h.life.once.Do(func() {
+		h.axReads.restores = make(chan Handle, maxAXReads)
 		h.life.epoch = nextHostEpoch.Add(1)
 		h.life.browsers = make(map[Handle]BrowserKey)
 		h.life.creations = make(map[BrowserKey]CreationObservation)

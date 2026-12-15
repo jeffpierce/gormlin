@@ -92,7 +92,16 @@ func (s *FetchSession) Close(ctx context.Context) error {
 			return nil
 		default:
 		}
-		return fmt.Errorf("cef: fetch browser %d close not confirmed: %w", s.handle, ctx.Err())
+		// Join the original failure to the shutdown census even if the
+		// caller stopped waiting long before the app started quitting.
+		owner, _ := s.owner.Observe()
+		if owner.Close == nil {
+			return fmt.Errorf("cef: fetch browser %d close not confirmed (browser_key=%s cleanup_pending): %w",
+				s.handle, s.key.String(), ctx.Err())
+		}
+		closeState, _ := owner.Close.Observe()
+		return fmt.Errorf("cef: fetch browser %d close not confirmed (browser_key=%s attempt=%d requested=%t closed=%t declined=%t close_error=%v): %w",
+			s.handle, s.key.String(), closeState.Attempt, closeState.Requested, closeState.Closed, closeState.Declined, closeState.Error, ctx.Err())
 	}
 }
 

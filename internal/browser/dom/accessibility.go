@@ -25,8 +25,8 @@ const (
 	axTruncatedByteBudget = "byte_budget"
 )
 
-// AccessibilityNode is Chromium's computed semantics, not a DOM approximation.
-// IDs and child IDs are snapshot-local; they are not reusable selectors.
+// AccessibilityNode is browser-platform accessibility semantics, not a DOM
+// approximation. IDs and child IDs are snapshot-local and not selectors.
 type AccessibilityNode struct {
 	ID             string         `json:"id"`
 	ParentID       string         `json:"parent_id,omitempty"`

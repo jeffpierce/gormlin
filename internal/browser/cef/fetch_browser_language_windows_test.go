@@ -52,9 +52,7 @@ func TestFetchBrowserAcceptLanguage(t *testing.T) {
 		shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		if err := host.Shutdown(shutdown); err != nil {
-			// A fetch-only host can report host_unavailable here once its last
-			// windowless browser closed; the witness is the Accept-Language above.
-			t.Logf("shutdown CEF host: %v", err)
+			t.Errorf("shutdown CEF host: %v", err)
 		}
 	}()
 

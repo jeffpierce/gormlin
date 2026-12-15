@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_read_render_private.h"
 
 #include <stdio.h>
 
@@ -9,6 +10,16 @@
 static void read_free_user_string(cef_string_userfree_t value) {
   if (value != NULL && p_cef_string_userfree_utf16_free != NULL)
     p_cef_string_userfree_utf16_free((void*)value);
+}
+
+int render_frame_id(cef_frame_t* frame, unsigned short* out) {
+  if (frame == NULL || frame->get_identifier == NULL) return 0;
+  cef_string_userfree_t value = frame->get_identifier(frame);
+  if (value == NULL) return 0;
+  int n = value->length > READ_FRAME_CAP ? -1 : (int)value->length;
+  if (n > 0) memcpy(out, value->str, (size_t)n * sizeof(unsigned short));
+  read_free_user_string(value);
+  return n;
 }
 
 int shim_read_name_is(cef_process_message_t* message, const char* name) {

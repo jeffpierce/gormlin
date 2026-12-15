@@ -21,6 +21,14 @@ func (b *browserWiring) logCloseWaiting(a *cef.ShutdownAttempt, native cef.Shutd
 	args = append(args, "input_owner_state", owner.State, "input_owner_cause", owner.Cause, "input_owner_revision", owner.Revision)
 	if !native.NonShellClosed {
 		waitingOn = "pages_and_popup_windows"
+		if native.WaitingBrowserID != 0 {
+			waitingOn = "browser_close_request"
+			if native.WaitingClosing {
+				waitingOn = "browser_before_close"
+			}
+			args = append(args, "waiting_browser_id", native.WaitingBrowserID, "waiting_handle", native.WaitingHandle,
+				"waiting_context_kind", native.WaitingKind, "close_requested", native.WaitingClosing)
+		}
 	}
 	if preparation != nil {
 		prepared, _ := preparation.Observe()

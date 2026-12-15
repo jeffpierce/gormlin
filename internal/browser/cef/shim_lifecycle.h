@@ -5,6 +5,7 @@
 typedef struct {
  uint64_t epoch, attempt;
  unsigned int pending, live, windows, callbacks, non_shell;
+ int waiting_browser_id, waiting_handle, waiting_kind, waiting_closing;
  int initialized, native_called, phase, shell_permitted, declined;
 } shim_lifecycle_snapshot_t;
 

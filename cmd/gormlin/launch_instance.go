@@ -26,17 +26,7 @@ func claimWindowInstance(ctx context.Context, flags cliFlags, root string, log *
 		}
 		return holder, false, nil
 	}
-	if flags.restartRunning {
-		return claimRestartInstance(ctx, root, log)
-	}
-	payload := flags.activationURI
-	if payload == "" {
-		payload = singleinstance.FocusPayload
-	}
-	// An owner that is quitting answers shutting_down: wait for it to release
-	// the profile (bounded) and start normally; a still-held profile after the
-	// wait is shown to the person (launch_takeover.go).
-	return claimRestartOrLaunch(ctx, root, log, takeoverMode{prefix: "app.launch", payload: payload})
+	return claimRestartOrLaunch(ctx, root, log, flags.takeoverMode())
 }
 
 // An adoption claim survives directory publication. Transfer it to normal boot

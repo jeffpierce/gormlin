@@ -91,7 +91,11 @@ func (a *ShutdownAttempt) Advance(ctx context.Context) (ShutdownObservation, err
 	if a.pending != nil {
 		o, _ := a.pending.Observe()
 		if o.Settled {
-			a.pending = nil
+			// PermitShell can finish native shutdown in this very step.
+			// Rejoin its result once the UI thread has retired.
+			if final, _ := a.Observe(); !final.NativeReturned {
+				a.pending = nil
+			}
 		}
 	}
 	if a.pending == nil {
@@ -179,6 +183,10 @@ func (a *ShutdownAttempt) publish(s C.shim_lifecycle_snapshot_t) {
 		o.PendingCreations = uint32(s.pending)
 		o.LiveBrowsers = uint32(s.live)
 		o.NativeWindows = uint32(s.windows)
+		o.WaitingBrowserID = int(s.waiting_browser_id)
+		o.WaitingHandle = int(s.waiting_handle)
+		o.WaitingKind = int(s.waiting_kind)
+		o.WaitingClosing = s.waiting_closing != 0
 	})
 }
 func (a *ShutdownAttempt) PermitShell(ctx context.Context) (ShutdownObservation, error) {

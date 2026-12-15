@@ -24,6 +24,8 @@ non-self argument (`is_same`, `cef_browser_view_get_for_browser`,
 - `STORED`: kept past the call (ownership moves into a table); the later
   release is named.
 - `OUT`: a by-ref out value the callee sets; CEF adopts it.
+- `SELF`: the callback receiver; the task runner retains its reference until
+  execution, so the callback does not release it.
 
 **Reach.** Page, shell, popup and devtools browsers are created with a client
 wrapped by `shim_lifecycle_client()` (`shim_contexts.c`, `shim_views_browser.c`,
@@ -36,9 +38,7 @@ jsdialog, permission, context-menu and command callbacks are called by CEF
 directly. Browsers Chrome creates itself use the extension default client
 (`shim_extension_window.c`), which is not proxied.
 
-**Counts** (225 rows, 139 callbacks; `shim_focus_trace_window_key_fallback`
-has three platform variants in one row): OWNED 120, OWNED (fixed) 78 (7 of them
-darwin/linux only, not compiled on Windows), BORROWED 17, STORED 4, OUT 6.
+The table groups all three platform variants of `shim_focus_trace_window_key_fallback` in one row.
 
 **Live signal.** `shim_browser_watch.c` (Windows) holds each closed tab's slot
 reference until `has_one_ref` says nothing else holds the browser, then frees
@@ -48,17 +48,8 @@ it: DEBUG `cef.browser.freed_after_close`; still shared after 10 s: WARN
 Not covered: the Objective-C callbacks in `*.m` (macOS) are outside this table.
 
 | Callback (file:line) | Argument | Reached | Class | Release | Evidence (pinned SDK) |
-|---|---|---|---|---|---|| context_readiness.c:39 `request_context_initialized` | `request_context` | direct (struct handed straight to CEF; no proxy) | OWNED (fixed) | released here (added, gormlin_bugs:591) | cpptoc request_context_handler_cpptoc.cc:44 wraps `request_context` |
-| shim_ax_read.c:32 `ax_message` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:50 wraps `browser` |
-| shim_ax_read.c:42 `ax_event` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:112 wraps `browser` |
-| shim_ax_read.c:49 `ax_agent_attached` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:134 wraps `browser` |
-| shim_ax_read.c:60 `ax_agent_detached` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:156 wraps `browser` |
-| shim_ax_read.c:71 `ax_method_result` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:80 wraps `browser` |
-| shim_branding_cdp.c:112 `method_result` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:80 wraps `browser` |
-| shim_branding_cdp.c:174 `message` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:50 wraps `browser` |
-| shim_branding_cdp.c:181 `event` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:112 wraps `browser` |
-| shim_branding_cdp.c:187 `attached` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:134 wraps `browser` |
-| shim_branding_cdp.c:193 `detached` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:156 wraps `browser` |
+|---|---|---|---|---|---|
+| context_readiness.c:39 `request_context_initialized` | `request_context` | direct (struct handed straight to CEF; no proxy) | OWNED (fixed) | released here (added, gormlin_bugs:591) | cpptoc request_context_handler_cpptoc.cc:44 wraps `request_context` |
 | shim_browser_close.c:9 `shim_on_do_close` | `browser` | proxy: CEF calls shim_lifecycle_client.c do_close, which calls this hook at :83 and releases at :84 | BORROWED | not released (proxy owns it) | cpptoc life_span_handler_cpptoc.cc:358 wraps `browser` |
 | shim_browser_close_darwin.c:17 `shim_on_do_close` | `browser` | proxy: CEF calls shim_lifecycle_client.c do_close, which calls this hook at :83 and releases at :84 | BORROWED | not released (proxy owns it) | cpptoc life_span_handler_cpptoc.cc:358 wraps `browser` |
 | shim_browser_close_linux.c:10 `shim_on_do_close` | `browser` | proxy: CEF calls shim_lifecycle_client.c do_close, which calls this hook at :83 and releases at :84 | BORROWED | not released (proxy owns it) | cpptoc life_span_handler_cpptoc.cc:358 wraps `browser` |
@@ -105,11 +96,6 @@ Not covered: the Objective-C callbacks in `*.m` (macOS) are outside this table.
 | shim_download.c:257 `on_download_updated` | `callback` | direct (handler of the shared client; the proxy getter returns it unchanged, shim_lifecycle_client.c:225-232) | OWNED (fixed) | released here (added, gormlin_bugs:591); cancel_remember add_refs its own copy, released by cancel_forget | cpptoc download_handler_cpptoc.cc:142 wraps `callback` |
 | shim_ext_browser.c:170 `on_file_dialog` | `browser` | direct (handler of the shared client; the proxy getter returns it unchanged, shim_lifecycle_client.c:225-232) | OWNED | released here (before this change) | cpptoc dialog_handler_cpptoc.cc:69 wraps `browser` |
 | shim_ext_browser.c:170 `on_file_dialog` | `callback` | direct (handler of the shared client; the proxy getter returns it unchanged, shim_lifecycle_client.c:225-232) | OWNED | released here (before this change) | cpptoc dialog_handler_cpptoc.cc:71 wraps `callback` |
-| shim_ext_uninstall.c:19 `uninstall_message` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:50 wraps `browser` |
-| shim_ext_uninstall.c:26 `uninstall_result` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:80 wraps `browser` |
-| shim_ext_uninstall.c:41 `uninstall_event` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:112 wraps `browser` |
-| shim_ext_uninstall.c:47 `uninstall_attached` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:134 wraps `browser` |
-| shim_ext_uninstall.c:53 `uninstall_detached` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released (axleak 0268bbe59) | cpptoc dev_tools_message_observer_cpptoc.cc:156 wraps `browser` |
 | shim_extension_window.c:137 `after_created` | `browser` | direct (the extension default client, shim_extension_window.c shim_extension_default_client; not proxied) | OWNED | released here (before this change); shim_lifecycle_created add_refs its own | cpptoc life_span_handler_cpptoc.cc:336 wraps `browser` |
 | shim_extension_window.c:176 `address_change` | `browser` | direct (the extension default client, shim_extension_window.c shim_extension_default_client; not proxied) | OWNED | released here (before this change) | cpptoc display_handler_cpptoc.cc:57 wraps `browser` |
 | shim_extension_window.c:176 `address_change` | `frame` | direct (the extension default client, shim_extension_window.c shim_extension_default_client; not proxied) | OWNED | released here (before this change) | cpptoc display_handler_cpptoc.cc:57 wraps `frame` |
@@ -215,11 +201,6 @@ Not covered: the Objective-C callbacks in `*.m` (macOS) are outside this table.
 | shim_navigation_resource.c:83 `shim_nav_resource_request_handler` | `browser` | direct (handler of the shared client; the proxy getter returns it unchanged, shim_lifecycle_client.c:225-232); IO thread | OWNED (fixed) | released here (added, gormlin_bugs:591) (every exit) | cpptoc request_handler_cpptoc.cc:161 wraps `browser` |
 | shim_navigation_resource.c:83 `shim_nav_resource_request_handler` | `frame` | direct (handler of the shared client; the proxy getter returns it unchanged, shim_lifecycle_client.c:225-232); IO thread | OWNED (fixed) | released here (added, gormlin_bugs:591) (every exit) | cpptoc request_handler_cpptoc.cc:161 wraps `frame` |
 | shim_navigation_resource.c:83 `shim_nav_resource_request_handler` | `request` | direct (handler of the shared client; the proxy getter returns it unchanged, shim_lifecycle_client.c:225-232); IO thread | OWNED (fixed) | released here (added, gormlin_bugs:591) (every exit) | cpptoc request_handler_cpptoc.cc:162 wraps `request` |
-| shim_page_canvas.c:128 `message` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:50 wraps `browser` |
-| shim_page_canvas.c:135 `event` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:112 wraps `browser` |
-| shim_page_canvas.c:142 `attached` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:134 wraps `browser` |
-| shim_page_canvas.c:148 `result` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:80 wraps `browser` |
-| shim_page_canvas.c:169 `detached` | `browser` | direct (struct handed straight to CEF; no proxy) | OWNED | released here (before this change) | cpptoc dev_tools_message_observer_cpptoc.cc:156 wraps `browser` |
 | shim_popup.c:95 `on_before_popup` | `browser` | proxy: CEF calls shim_lifecycle_client.c before_popup, which calls this hook at :108 and releases at :166-168 | BORROWED | proxy releases (:168) | cpptoc life_span_handler_cpptoc.cc:132 wraps `browser` |
 | shim_popup.c:95 `on_before_popup` | `frame` | proxy: CEF calls shim_lifecycle_client.c before_popup, which calls this hook at :108 and releases at :166-168 | BORROWED | proxy releases (:167) | cpptoc life_span_handler_cpptoc.cc:132 wraps `frame` |
 | shim_popup.c:95 `on_before_popup` | `client` | proxy: CEF calls shim_lifecycle_client.c before_popup, which calls this hook at :108 and releases at :166-168 | BORROWED | by-ref, unchanged here; proxy replaces it with its own client | cpptoc life_span_handler_cpptoc.cc:112 (by-ref, CefClientCppToC_Unwrap) wraps `client` |
@@ -273,3 +254,17 @@ Not covered: the Objective-C callbacks in `*.m` (macOS) are outside this table.
 | shim_webmcp_render.c:75 `shim_webmcp_on_browser_destroyed` | `browser` | direct (struct handed straight to CEF; no proxy), renderer process | OWNED | released here (before this change) | cpptoc render_process_handler_cpptoc.cc:84 wraps `browser` |
 | shim_zoom_command.c:42 `on_zoom_command` | `browser` | direct (handler of the shared client; the proxy getter returns it unchanged, shim_lifecycle_client.c:225-232) | OWNED (fixed) | released here (added, gormlin_bugs:591) (after zoom_command, every exit) | cpptoc command_handler_cpptoc.cc:45 wraps `browser` |
 | shim_zoom_command.c:53 `keep_menu_item` | `browser` | direct (handler of the shared client; the proxy getter returns it unchanged, shim_lifecycle_client.c:225-232) (also is_chrome_app_menu_item_enabled) | OWNED (fixed) | released here (added, gormlin_bugs:591) | cpptoc command_handler_cpptoc.cc:71 (visible) and :97 (enabled) wrap `browser` |
+| shim_page_canvas_bridge.c:71 `page_canvas_deadline` | `self` | direct task callback on the browser UI thread | SELF | retained by the task runner until execute; no per-call ref to release | cpptoc task_cpptoc.cc:21-30 calls Execute |
+| shim_page_canvas_render.c:30 `report_scheme` | `object` | direct (struct handed straight to CEF; no proxy), renderer process | OWNED | released here (every exit) | cpptoc v8_handler_cpptoc.cc:81 wraps `object` |
+| shim_page_canvas_render.c:30 `report_scheme` | `values[]` | direct (struct handed straight to CEF; no proxy), renderer process | OWNED | released here (every element, every exit) | cpptoc v8_handler_cpptoc.cc:66 wraps `arguments` |
+| shim_page_canvas_render.c:30 `report_scheme` | `result` | direct (struct handed straight to CEF; no proxy), renderer process | OUT | new undefined value set; CEF adopts it | cpptoc v8_handler_cpptoc.cc:71-73 wraps `retval` |
+| shim_branding_policy_browser.c:12 `shim_branding_frame_attached` | `browser` | direct (frame handler returned by `shim_navigation.c:get_frame_handler`) | OWNED | released at `done` on every exit | cpptoc frame_handler_cpptoc.cc:107 wraps `browser` |
+| shim_branding_policy_browser.c:12 `shim_branding_frame_attached` | `frame` | direct (frame handler returned by `shim_navigation.c:get_frame_handler`) | OWNED | released at `done` on every exit | cpptoc frame_handler_cpptoc.cc:107 wraps `frame` |
+| shim_navigation_resource.c:55 `on_before_resource_load` | `browser` | direct (resource request handler returned by `shim_navigation.c`) | OWNED | released here on every callback | cpptoc resource_request_handler_cpptoc.cc:88 wraps `browser` |
+| shim_navigation_resource.c:55 `on_before_resource_load` | `frame` | direct (resource request handler returned by `shim_navigation.c`) | OWNED | released here on every callback | cpptoc resource_request_handler_cpptoc.cc:88 wraps `frame` |
+| shim_navigation_resource.c:55 `on_before_resource_load` | `request` | direct (resource request handler returned by `shim_navigation.c`) | OWNED | released here on every callback | cpptoc resource_request_handler_cpptoc.cc:88 wraps `request` |
+| shim_navigation_resource.c:55 `on_before_resource_load` | `callback` | direct (resource request handler returned by `shim_navigation.c`) | OWNED | released here on every callback | cpptoc resource_request_handler_cpptoc.cc:88 wraps `callback` |
+| shim_branding_worker_filter.c:180 `shim_branding_worker_filter` (`get_resource_response_filter`) | `browser` | direct (resource request handler returned by `shim_navigation.c`) | OWNED | released at `done` on every exit | cpptoc resource_request_handler_cpptoc.cc:225 wraps `browser` |
+| shim_branding_worker_filter.c:180 `shim_branding_worker_filter` (`get_resource_response_filter`) | `frame` | direct (resource request handler returned by `shim_navigation.c`) | OWNED | released at `done` on every exit | cpptoc resource_request_handler_cpptoc.cc:225 wraps `frame` |
+| shim_branding_worker_filter.c:180 `shim_branding_worker_filter` (`get_resource_response_filter`) | `request` | direct (resource request handler returned by `shim_navigation.c`) | OWNED | released at `done` on every exit | cpptoc resource_request_handler_cpptoc.cc:225 wraps `request` |
+| shim_branding_worker_filter.c:180 `shim_branding_worker_filter` (`get_resource_response_filter`) | `response` | direct (resource request handler returned by `shim_navigation.c`) | OWNED | released at `done` on every exit | cpptoc resource_request_handler_cpptoc.cc:225 wraps `response` |
