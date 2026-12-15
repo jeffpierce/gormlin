@@ -33,23 +33,6 @@ func runningDispatchOf(_ context.Context, conversation seam.OpaqueID) (seam.Opaq
 	return seam.OpaqueID(active[0].OperationID), true, nil
 }
 
-// conversationActivityCounts counts dispatches, settled operations and
-// unsettled work (running, held or uncertain) of one conversation.
-func conversationActivityCounts(_ context.Context, conversation seam.OpaqueID) (dispatches, operations, unsettled int, err error) {
-	for _, in := range intentsWhere(func(in *dispatchIntent) bool { return in.ConversationID == string(conversation) }) {
-		dispatches++
-		if in.Active {
-			unsettled++
-			continue
-		}
-		operations++
-		if unsettledOperationState(in.State) {
-			unsettled++
-		}
-	}
-	return dispatches, operations, unsettled, nil
-}
-
 // settleInactiveWorkOperation settles a work-origin operation the host no
 // longer runs as interrupted.
 func settleInactiveWorkOperation(ctx context.Context, s *Store, op string) error {
