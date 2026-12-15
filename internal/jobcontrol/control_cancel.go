@@ -80,19 +80,33 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 	cancel()
 	recordMS := time.Since(started).Milliseconds()
 	if e != nil {
-		if fresh {
-			close(stop.recorded)
-		} else if stop == nil && !admission.Replayed && admission.Job.State != seam.JobTerminal {
-			// Never evict a known ID and turn a replay into a new effect.
-			a.note(slog.LevelWarn, "live stop index full", "job_id", command.JobID, "limit", seam.JobMaxActionsPerJob,
-				"effect", "checked the action journal before issuing this stop")
-			killed, first, killMS = a.issueStop(e, command, qualifyMS)
+		if stop == nil {
+			// The journal alone can identify fresh commands after the index fills.
+			if err != nil {
+				a.note(slog.LevelWarn, "job cancel blocked by full live stop index", "receipt", true,
+					"job_id", command.JobID, "job_attempt_id", command.JobAttemptID, "command_id", command.CommandID,
+					"limit", seam.JobMaxActionsPerJob, "cause", err.Error(), "cause_code", errorCode(err),
+					"effect", "no native stop issued without journal admission")
+			} else if !admission.Replayed && admission.Job.State != seam.JobTerminal {
+				a.note(slog.LevelWarn, "live stop index full", "job_id", command.JobID, "command_id", command.CommandID,
+					"limit", seam.JobMaxActionsPerJob, "effect", "journal admitted a fresh stop")
+				killed, first, killMS = a.issueStop(e, command, qualifyMS)
+			}
 		}
 		e.recordMu.RUnlock()
+		if fresh {
+			// Count the follow-up before releasing replays. Shutdown can
+			// otherwise leave a replay waiting for a worker it prevented.
+			if err != nil && a.beginControl() {
+				stop.unrecorded = &stopFollowUp{done: make(chan struct{})}
+				go a.followUnrecordedStop(e, command.CommandID, stop.unrecorded)
+			}
+			close(stop.recorded)
+		}
 	}
 	recorded := err == nil
 	if err != nil {
-		if e == nil {
+		if stop == nil {
 			return seam.JobCancelAdmission{}, err
 		}
 		// The stop was attempted before the record; failing the caller now would hide whatever it did. The reply
@@ -120,21 +134,18 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 		"command_id", command.CommandID, "operation_id", actor.OperationID, "disposition", admission.Disposition,
 		"replayed", admission.Replayed, "recorded", recorded, "qualify_ms", qualifyMS, "kill_ms", killMS, "record_ms", recordMS,
 		"total_ms", time.Since(arrived).Milliseconds())
-	if admission.Replayed || (!fresh && stop != nil && !recorded) || admission.Job.State == seam.JobTerminal || !a.beginControl() {
+	if stop != nil && !fresh {
+		if recorded && admission.Job.State != seam.JobTerminal {
+			a.recoverStopProgress(e, admission, stop.unrecorded)
+		}
 		return admission, nil
 	}
-	// Each stop's remaining work (a kill that had to wait for launch, and the
-	// action's progress) runs on its own worker; no caller waits for it.
+	if !recorded || admission.Replayed || admission.Job.State == seam.JobTerminal || !a.beginControl() {
+		return admission, nil
+	}
 	go func() {
 		defer a.controls.Done()
-		if recorded {
-			a.executeCancel(admission)
-		} else if e != nil {
-			<-e.ready
-			if e.process != nil {
-				a.terminate(e, command.CommandID)
-			}
-		}
+		a.executeCancel(admission)
 	}()
 	return admission, nil
 }
