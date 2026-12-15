@@ -116,12 +116,6 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 	if err := callCtx.Err(); err != nil {
 		return refused("session_stopped"), nil
 	}
-	// A secure tab can open while this action is admitted
-	// (browsertab_create_stages.go); input bound for a Gormlin window is checked
-	// again right before it is sent.
-	if ownTarget != "" && s.secureOpen() {
-		return s.ownWindowRefusal(req.Action, ownTarget), nil
-	}
 	started := time.Now()
 	if mayHoldInput(req.Action) {
 		req.RecoveryID = fmt.Sprintf("%s/%d", state.SessionID, state.ActionCount)
@@ -130,7 +124,15 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 			return refused("input_intent_unavailable"), err
 		}
 	}
-	response, err := s.backend.Execute(callCtx, req)
+	// A Secure tab can open while we prepare input. Record the refusal
+	// through the normal completion path so it clears the cleanup intent.
+	var response Response
+	var err error
+	if ownTarget != "" && s.secureOpen() {
+		response = s.ownWindowRefusal(req.Action, ownTarget)
+	} else {
+		response, err = s.backend.Execute(callCtx, req)
+	}
 	if err != nil {
 		response.OK = false
 		if response.Message == "" {
