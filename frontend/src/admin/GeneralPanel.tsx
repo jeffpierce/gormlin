@@ -118,7 +118,11 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
     return { dirtyFields, sectionDirty };
   }, [draft, saved, toggles, savedToggles]);
   const personChanged = personDraft !== personSaved;
-  const hasUnsaved = dirtyFields.length > 0 || compactionChanged || replayChanged || personChanged;
+  const changes = [...dirtyFields];
+  if (personChanged) changes.unshift('What to call you');
+  if (compactionChanged) changes.push('Context compaction');
+  if (replayChanged) changes.push('DAG action history');
+  const hasUnsaved = changes.length > 0;
   useEffect(() => { onUnsavedChange?.(hasUnsaved); return () => onUnsavedChange?.(false); }, [hasUnsaved, onUnsavedChange]);
 
   const owner = useRef<PushedReadController | null>(null);
@@ -275,7 +279,7 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
     {displayControls}
     <TextSizeFields />
     {compaction && savedCompaction && <ContextCompactionFields draft={compaction} saved={savedCompaction} disabled={busy} unsavedBadge={compactionChanged} onChange={setCompaction} />}
-    <footer className="generalPanel__footer"><span className={hasUnsaved ? 'generalPanel__footerDot generalPanel__footerDot--dirty' : 'generalPanel__footerDot'} aria-hidden="true" /><span className="generalPanel__footerText">{hasUnsaved ? `${dirtyFields.length + (compactionChanged ? 1 : 0) + (replayChanged ? 1 : 0) + (personChanged ? 1 : 0)} unsaved changes · ${[...(personChanged ? ['What to call you'] : []), ...dirtyFields, ...(compactionChanged ? ['Context compaction'] : []), ...(replayChanged ? ['DAG action history'] : [])].join(', ')}` : config ? 'All changes saved' : 'Configuration not loaded.'}</span><span className="generalPanel__footerNote" title={config ? `Configuration revision ${config.revision}` : undefined} /><button type="button" onClick={() => { setDraft(saved); setToggles(savedToggles); setCompaction(savedCompaction); setReplayDraft(replaySaved); setPersonDraft(personSaved); setStatus('Draft discarded.'); setError(null); }} disabled={busy || !hasUnsaved}>Discard</button><button type="button" onClick={() => void save()} disabled={busy || !hasUnsaved}>Save changes</button></footer>
+    <footer className="generalPanel__footer"><span className={hasUnsaved ? 'generalPanel__footerDot generalPanel__footerDot--dirty' : 'generalPanel__footerDot'} aria-hidden="true" /><span className="generalPanel__footerText">{hasUnsaved ? `${changes.length} unsaved ${changes.length === 1 ? 'change' : 'changes'} · ${changes.join(', ')}` : config ? 'All changes saved' : 'Configuration not loaded.'}</span><span className="generalPanel__footerNote" title={config ? `Configuration revision ${config.revision}` : undefined} /><button type="button" onClick={() => { setDraft(saved); setToggles(savedToggles); setCompaction(savedCompaction); setReplayDraft(replaySaved); setPersonDraft(personSaved); setStatus('Draft discarded.'); setError(null); }} disabled={busy || !hasUnsaved}>Discard</button><button type="button" onClick={() => void save()} disabled={busy || !hasUnsaved}>Save changes</button></footer>
   </section>;
 }
 export default GeneralPanel;

@@ -57,14 +57,18 @@ export function newerInventory(prior: Inventory | undefined, next: Inventory): I
         return next.reuseNote ? { ...prior!, reuseNote: next.reuseNote } : prior!;
     return next;
 }
-export async function observeComposerModels(client: HostClient, refresh: () => Promise<unknown>, prior: ReadonlyMap<string, Inventory>, force = false) {
+type Preview = (view: ProviderTopology, config: Awaited<ReturnType<HostClient['readConfig']>>,
+    route: ProviderTopologyRoute, value: Inventory) => void;
+export async function observeComposerModels(client: HostClient, refresh: () => Promise<unknown>,
+    prior: ReadonlyMap<string, Inventory>, force = false, preview?: Preview) {
     const [fresh, config] = await Promise.all([refresh(), client.readConfig()]);
     const view = fresh as ProviderTopology;
     const rows = await Promise.all(view.routes.map(async (route): Promise<readonly [
         string,
         Inventory
     ]> => {
-        const old = prior.get(route.route_instance_id);
+        const candidate = prior.get(route.route_instance_id);
+        const old = candidate?.reply && !inventoryMatches(candidate.reply, route, view) ? undefined : candidate;
         const cause = routeCause(route);
         const enabled = view.accounts.some(account => account.account_id === route.account_id && account.enabled) && route.enabled;
         if (!enabled)
@@ -78,22 +82,33 @@ export async function observeComposerModels(client: HostClient, refresh: () => P
         if (!force && old?.reply && !old.retry && inventoryMatches(old.reply, route, view)
             && old.lastListedAt !== undefined && Date.now() - old.lastListedAt < successfulModelRefreshIntervalMs)
             return [route.route_instance_id, old];
-        const failed = async (fallback: Inventory): Promise<readonly [string, Inventory]> => {
-            if (route.route_type_id !== 'RT-OLLAMA-LOCAL-PROXY' && route.route_type_id !== 'RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY')
-                return [route.route_instance_id, fallback];
-            // A newly opened picker can have an empty renderer cache while the
-            // host still holds a qualified inventory for this exact route.
+        const ollama = route.route_type_id === 'RT-OLLAMA-LOCAL-PROXY'
+            || route.route_type_id === 'RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY';
+        const readRetained = async (): Promise<Inventory> => {
             try {
                 const snapshot = await client.readSourceModels({
                     config_revision: view.config_revision, route: coordinateOf(route)
                 });
-                const retained = projectRetainedComposerInventory(view, route, snapshot, old);
-                if (retained.reply)
-                    return [route.route_instance_id, { ...retained,
-                        retainedStatus: 'stale', retry: true, unavailableReason: fallback.unavailableReason }];
+                return projectRetainedComposerInventory(view, route, snapshot, old);
             } catch (error) {
-                fallback = { ...fallback, reuseNote: failureText(error) };
+                return { reuseNote: failureText(error) };
             }
+        };
+        // A cold picker can show saved models while discovery is in flight.
+        // A slow retained read must never delay or replace a successful listing.
+        let settled = false;
+        const pending = ollama && preview && !old?.reply?.inventory_observed ? readRetained() : undefined;
+        if (pending && preview) void pending.then(value => {
+            if (!settled && value.reply && config.revision === view.config_revision)
+                preview(view, config, route, value);
+        });
+        const failed = async (fallback: Inventory): Promise<readonly [string, Inventory]> => {
+            if (!ollama) return [route.route_instance_id, fallback];
+            const retained = await (pending ?? readRetained());
+            if (retained.reply)
+                return [route.route_instance_id, { ...retained,
+                    retainedStatus: 'stale', retry: true, unavailableReason: fallback.unavailableReason }];
+            if (retained.reuseNote) fallback = { ...fallback, reuseNote: retained.reuseNote };
             if (old?.reply?.inventory_observed && inventoryMatches(old.reply, route, view))
                 return [route.route_instance_id, { ...fallback, retainedStatus: 'stale' }];
             return [route.route_instance_id, fallback];
@@ -114,6 +129,8 @@ export async function observeComposerModels(client: HostClient, refresh: () => P
         }
         catch (error) {
             return failed({ ...old, retry: true, unavailableReason: failureText(error) });
+        } finally {
+            settled = true;
         }
     }));
     const inventories = new Map<string, Inventory>(rows);

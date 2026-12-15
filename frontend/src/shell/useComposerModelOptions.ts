@@ -60,7 +60,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
             const account = view.accounts.find((item) => item.account_id === route.account_id);
             const shortname = shortnames.get(route.account_id) ?? account?.label ?? route.account_id;
             const candidate = inventories.get(route.route_instance_id);
-            const inventory = candidate?.reply && (candidate.reply.account_id !== route.account_id || candidate.reply.credential_reference_id !== route.credential_reference_id) ? undefined : candidate;
+            const inventory = candidate?.reply && !inventoryMatches(candidate.reply, route, view) ? undefined : candidate;
             const base = {
                 accountId: route.account_id, shortname, routeId: route.route_instance_id, routeLabel: route.label
             };
