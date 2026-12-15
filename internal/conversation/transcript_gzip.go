@@ -14,11 +14,9 @@ import (
 
 // An archived transcript is stored gzip-compressed as transcripts/archive/<YYYY-MM>/gen-<hex>.jsonl.gz (flat in
 // transcripts/archive/ when it was archived before month folders).
-// Text transcripts compress many times over, and an archived one is never appended to, so nothing
-// needs random access to it: readers that stream (the parse, the byte scan of a work lookup) read
-// through a gzip reader, and the work-replay readers that need a seekable file read an expanded copy
-// kept in archive/expanded/. An archive made before compression is a plain .jsonl in the same folder
-// and stays readable as it is.
+// New archives use independent gzip members (transcript_blocks.go).
+// Legacy plain files stay seekable. A single-stream gzip file can be
+// expanded for an explicit body read without changing the original.
 const (
 	gzSuffix       = ".gz"
 	expandedFolder = "expanded"
@@ -79,38 +77,11 @@ type gzipReadCloser struct {
 
 func (g *gzipReadCloser) Close() error { return errors.Join(g.Reader.Close(), g.file.Close()) }
 
-// openTranscriptStream opens the transcript at path for reading from the start: the file itself, else
-// its compressed archive form path+".gz". compressed says which. A transcript in neither form returns
-// the error opening path gave, so callers keep testing it with errors.Is(err, os.ErrNotExist).
-func openTranscriptStream(path string) (stream io.ReadCloser, compressed bool, err error) {
-	file, err := os.Open(path)
-	if err == nil {
-		return file, false, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, false, err
-	}
-	gz, gzErr := os.Open(path + gzSuffix)
-	if errors.Is(gzErr, os.ErrNotExist) {
-		return nil, false, err
-	}
-	if gzErr != nil {
-		return nil, false, gzErr
-	}
-	reader, readerErr := gzip.NewReader(gz)
-	if readerErr != nil {
-		return nil, true, errors.Join(fmt.Errorf("open compressed transcript %s: %w", filepath.Base(path+gzSuffix), readerErr), gz.Close())
-	}
-	return &gzipReadCloser{Reader: reader, file: gz}, true, nil
-}
-
 // statTranscript is os.Stat of the transcript at path, else of its compressed form.
 func statTranscript(path string) (os.FileInfo, error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		if gzInfo, gzErr := os.Stat(path + gzSuffix); gzErr == nil {
-			return gzInfo, nil
-		}
+		return os.Stat(path + gzSuffix)
 	}
 	return info, err
 }
@@ -215,15 +186,6 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func gzipTransform(w io.Writer, r io.Reader) (int64, error) {
-	zw := gzip.NewWriter(w)
-	n, err := io.Copy(zw, r)
-	if closeErr := zw.Close(); err == nil {
-		err = closeErr
-	}
-	return n, err
-}
-
 func gunzipTransform(w io.Writer, r io.Reader) (int64, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
@@ -251,9 +213,13 @@ func expandedTranscript(gzPath string) (string, error) {
 		return "", fmt.Errorf("create expanded transcript folder: %w", err)
 	}
 	pruneExpanded(dir, expanded)
-	if _, _, err = copyThroughTemp(gzPath, expanded, gunzipTransform); err != nil {
+	start := time.Now()
+	_, size, err := copyThroughTemp(gzPath, expanded, gunzipTransform)
+	if err != nil {
 		return "", fmt.Errorf("expand compressed transcript %s: %w", filepath.Base(gzPath), err)
 	}
+	slog.Default().Info("conversation legacy gzip expanded for random access", "module", "conversation", "archive", filepath.Base(gzPath),
+		"compressed_bytes", gzInfo.Size(), "expanded_bytes", size, "elapsed_ms", time.Since(start).Milliseconds())
 	return expanded, nil
 }
 

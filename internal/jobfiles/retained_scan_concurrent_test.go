@@ -154,14 +154,28 @@ func TestScanReadsOnlyTheEnvelopeOfOtherKinds(t *testing.T) {
 	}
 }
 
+// notYetVisited names a job of the 3-job alpha fixture other than the first one a scan visits. A scan visits
+// entries in directory order, which the filesystem decides (sorted on NTFS, newest first on Linux tmpfs, hash
+// order on ext4), so a test that changes a file "after the listing" must pick one the scan has not reached yet.
+func notYetVisited(first string) string {
+	for _, id := range []string{"alpha-000", "alpha-001", "alpha-002"} {
+		if id != first {
+			return id
+		}
+	}
+	return ""
+}
+
 // A file that vanishes after the listing is left out and counted, not a failure.
 func TestScanLeavesOutAFileDeletedAfterTheListing(t *testing.T) {
 	s := scanFixture(t, map[string]int{"alpha": 3})
-	deleted := false
+	victim := ""
+	var visited []string
 	_, counts, err := s.ScanRetainedKind(context.Background(), "alpha", func(e RetainedEntry) error {
-		if !deleted {
-			deleted = true
-			return s.files.Remove(KindFolder("alpha") + "/alpha-002.json")
+		visited = append(visited, e.ID)
+		if victim == "" {
+			victim = notYetVisited(e.ID)
+			return s.files.Remove(KindFolder("alpha") + "/" + victim + ".json")
 		}
 		return nil
 	})
@@ -169,30 +183,35 @@ func TestScanLeavesOutAFileDeletedAfterTheListing(t *testing.T) {
 		t.Fatalf("scan with a deleted file: %v", err)
 	}
 	if counts.Gone != 1 || counts.Listed != 3 {
-		t.Fatalf("counts: %+v", counts)
+		t.Fatalf("counts: %+v (deleted %s, visited %v)", counts, victim, visited)
+	}
+	for _, id := range visited {
+		if id == victim {
+			t.Fatalf("deleted %s was still visited: %v", victim, visited)
+		}
 	}
 }
 
 // A file that moved to the archive after the listing is read from its new home.
 func TestScanReadsAFileMovedAfterTheListing(t *testing.T) {
 	s := scanFixture(t, map[string]int{"alpha": 3})
-	moved := false
+	victim := ""
 	var archived []string
 	_, counts, err := s.ScanRetainedKind(context.Background(), "alpha", func(e RetainedEntry) error {
 		if e.Archived {
 			archived = append(archived, e.ID)
 		}
-		if !moved {
-			moved = true
-			return s.Archive("alpha-002")
+		if victim == "" {
+			victim = notYetVisited(e.ID)
+			return s.Archive(victim)
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if counts.Moved != 1 || len(archived) != 1 || archived[0] != "alpha-002" {
-		t.Fatalf("moved file: counts %+v archived %v", counts, archived)
+	if counts.Moved != 1 || len(archived) != 1 || archived[0] != victim {
+		t.Fatalf("moved file: counts %+v archived %v (moved %s)", counts, archived, victim)
 	}
 }
 

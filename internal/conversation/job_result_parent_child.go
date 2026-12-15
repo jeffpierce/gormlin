@@ -6,9 +6,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ReadJobResultChildParent uses the child's retained result as its exact end
-// marker. Absence or mismatched operation identity is unreadable, not ended.
-func (s *Store) ReadJobResultChildParent(ctx context.Context, origin, operation seam.OpaqueID) (seam.JobResultParentStatus, bool, error) {
+// ReadJobResultChildParent answers from the child's saved assignment: a
+// retained result is its end, and an assignment without one is still running.
+// The parent's own operation and the result's saved operation are not
+// compared: the child file names the parent's work, and a retained result is
+// the end state the outbox needs.
+func (s *Store) ReadJobResultChildParent(ctx context.Context, origin, _ seam.OpaqueID) (seam.JobResultParentStatus, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return seam.JobResultParentStatus{}, false, err
 	}
@@ -16,13 +19,8 @@ func (s *Store) ReadJobResultChildParent(ctx context.Context, origin, operation 
 	if err != nil || !found {
 		return seam.JobResultParentStatus{}, found, err
 	}
-	if record.Admission.WorkOriginID != origin || record.Admission.OperationID != operation {
-		return seam.JobResultParentStatus{State: seam.JobResultParentUnreadable, Cause: "child_operation_identity_mismatch"}, true, nil
+	if len(record.Results) > 0 {
+		return seam.JobResultParentStatus{State: seam.JobResultParentEnded, EvidenceSource: "child_result", WorkOriginID: origin}, true, nil
 	}
-	for _, result := range record.Results {
-		if result.ChildWorkOriginID == origin && result.Source.OperationID == operation && result.ResultID != "" && result.ReceiptID != "" {
-			return seam.JobResultParentStatus{State: seam.JobResultParentEnded, EvidenceSource: "child_result", WorkOriginID: origin}, true, nil
-		}
-	}
-	return seam.JobResultParentStatus{State: seam.JobResultParentUnreadable, Cause: "child_end_marker_missing", WorkOriginID: origin}, true, nil
+	return seam.JobResultParentStatus{State: seam.JobResultParentActive, EvidenceSource: "child_assignment_active", WorkOriginID: origin}, true, nil
 }

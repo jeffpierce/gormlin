@@ -2,8 +2,8 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -38,22 +38,22 @@ func (w *WorkDispatch) checkedDecision(ctx context.Context) (*seam.WorkAdmission
 	if err = w.valid(); err != nil {
 		return nil, err
 	}
-	return matchWorkDecision(d, w.command)
-}
-
-func matchWorkDecision(d seam.WorkAdmissionDecision, command seam.WorkDispatchCommand) (*seam.WorkAdmissionDecision, error) {
-	if d.WorkOriginID != command.WorkOriginID || d.Command.WorkOriginID != d.WorkOriginID || d.Command.CommandID != command.CommandID {
-		return nil, admissionProtocol("work_decision_evidence", "The retained work decision has inconsistent identity.")
-	}
-	retained, retainedErr := json.Marshal(d.Command)
-	requested, requestedErr := json.Marshal(command)
-	if retainedErr != nil || requestedErr != nil {
-		return nil, admissionProtocol("work_decision_evidence", "The retained work decision cannot be qualified for replay.")
-	}
-	if string(retained) != string(requested) {
-		return nil, admissionConflict("work_decision_replay_changed", "The work command already has a different admission decision.")
+	if err := w.matchWorkRequest(d.Command); err != nil {
+		return nil, err
 	}
 	return &d, nil
+}
+
+// NewWorkDispatch freezes requests through JSON. Sequence zero and one both
+// name the first invocation, including on older saved decisions.
+func (w *WorkDispatch) matchWorkRequest(saved seam.WorkDispatchCommand) error {
+	request := w.command
+	request.Sequence = normalizedWorkSequence(request.Sequence)
+	saved.Sequence = normalizedWorkSequence(saved.Sequence)
+	if !reflect.DeepEqual(request, saved) {
+		return journalError(seam.CodeConversationActionConflict, "command_identity_conflict", "This command belongs to a different request or action.")
+	}
+	return nil
 }
 
 func (w *WorkDispatch) replayDecision(ctx context.Context) (*seam.Accepted, error) {
@@ -72,12 +72,13 @@ func (s *Store) ReadWorkAdmissionDecision(ctx context.Context, producer *WorkPro
 	if !boundedIdentity(string(origin), 512) || !boundedIdentity(string(command), 512) {
 		return seam.WorkAdmissionDecision{}, admissionProtocol("decision_identity", "The decision coordinates are invalid.")
 	}
-	if _, err := loadOriginForIdentity(ctx, producer.identity, origin); err != nil {
+	owned, err := loadWorkOrigin(origin)
+	if err != nil {
 		return seam.WorkAdmissionDecision{}, err
 	}
 	stored, err := readWorkDecision(ctx, origin, command)
 	if isWorkDecisionMissing(err) {
-		decision, coldErr := s.readRetainedWorkDecision(ctx, producer, origin, command)
+		decision, coldErr := s.readRetainedWorkDecision(ctx, owned.target.ConversationID, origin, command)
 		if coldErr != nil {
 			return seam.WorkAdmissionDecision{}, coldErr
 		}

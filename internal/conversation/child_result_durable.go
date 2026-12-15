@@ -27,8 +27,8 @@ func (s *Store) updateChildJobBodyChecked(origin seam.OpaqueID, mutate func(*chi
 }
 
 // Publication passes a notification scope so sinks run after its outer locks.
-// The exact active preimage is compared once; a job that changed under the
-// caller is returned as such, never blindly overwritten.
+// A job that changed between the read and the write is returned as such, never
+// blindly overwritten.
 func (s *Store) updateChildJobBodyCheckedContext(ctx context.Context, origin seam.OpaqueID, mutate func(*childOriginRecord) error) error {
 	return s.updateChildJobBodyPrepared(ctx, origin, mutate, nil)
 }
@@ -38,28 +38,50 @@ func (s *Store) updateChildJobBodyPrepared(ctx context.Context, origin seam.Opaq
 	defer flush()
 	childJobMu.Lock()
 	defer childJobMu.Unlock()
+	// A record that changed between the read and the write is read again and the
+	// change made on what is there now; only a record that keeps changing under
+	// this call is returned as changed.
+	for attempt := 0; ; attempt++ {
+		retry, err := s.updateChildJobBodyOnce(ctx, origin, mutate, beforeWrite)
+		if !retry || err != nil {
+			return err
+		}
+		if attempt >= 2 {
+			return journalError(seam.CodeRouteUnavailable, "child_job_changed", "The child assignment kept changing during publication; retry.")
+		}
+	}
+}
+
+// updateChildJobBodyOnce reads the child record, applies mutate and writes it.
+// retry is true when the file changed between the read and the write. The
+// caller holds childJobMu.
+func (s *Store) updateChildJobBodyOnce(ctx context.Context, origin seam.OpaqueID, mutate func(*childOriginRecord) error, beforeWrite func(jobfiles.Job) error) (retry bool, err error) {
 	job, archived, err := s.homes.Jobs.ReadRetained(string(origin))
 	if err != nil {
-		return fmt.Errorf("conversation: reading child job %s: %w", origin, err)
+		return false, fmt.Errorf("conversation: reading child job %s: %w", origin, err)
 	}
 	if archived {
-		return journalError(seam.CodeRouteUnavailable, "child_job_archived", "The child assignment is archived; retry after recovery.")
+		return false, journalError(seam.CodeRouteUnavailable, "child_job_archived", "The child assignment is archived; retry after recovery.")
 	}
 	var rec childOriginRecord
 	if err = json.Unmarshal(job.Body, &rec); err != nil {
-		return fmt.Errorf("conversation: decoding child job %s: %w", origin, err)
+		return false, fmt.Errorf("conversation: decoding child job %s: %w", origin, err)
+	}
+	if dropped := rec.collapseResultRows(); dropped > 0 {
+		childLog(s).Info("conversation.child.result_rows_collapsed", "module", "conversation", "child_origin_id", safeLogID(origin), "rows_dropped", dropped,
+			"effect", "a result written twice is kept as its last row with any closeout marker; this write stores one row per result")
 	}
 	if err = mutate(&rec); err != nil {
-		return err
+		return false, err
 	}
 	next := job
 	if next.Body, err = json.Marshal(rec); err != nil {
-		return fmt.Errorf("conversation: encoding child job %s: %w", origin, err)
+		return false, fmt.Errorf("conversation: encoding child job %s: %w", origin, err)
 	}
 	next = jobfiles.PrepareActiveReplacement(next)
 	if beforeWrite != nil {
 		if err = beforeWrite(next); err != nil {
-			return err
+			return false, err
 		}
 	}
 	matched, _, notify, err := s.homes.Jobs.ReplaceActiveIfUnchangedDeferred(ctx, job, next)
@@ -67,12 +89,13 @@ func (s *Store) updateChildJobBodyPrepared(ctx context.Context, origin seam.Opaq
 		finishAfterStateNotifications(ctx, notify)
 	}
 	if err != nil {
-		return fmt.Errorf("conversation: writing child job %s: %w", origin, err)
+		return false, fmt.Errorf("conversation: writing child job %s: %w", origin, err)
 	}
 	if !matched {
-		return journalError(seam.CodeRouteUnavailable, "child_job_changed", "The child assignment changed during publication; retry.")
+		// The record changed between the read and the write: read it again.
+		return true, nil
 	}
-	return nil
+	return false, nil
 }
 
 func (s *Store) updateChildJobBodyContext(ctx context.Context, origin seam.OpaqueID, mutate func(*childOriginRecord)) error {
@@ -108,13 +131,15 @@ func (s *Store) recordChildPublicationDurable(ctx context.Context, origin seam.O
 }
 
 // adoptChildRecords moves the results and publications stored in a job body
-// into the in-process books; the origin book keeps only the assignment. The
-// record is read as it is: a publication progress record that does not match
-// its captured result is not used (counted as unread), and the child and its
-// results load either way. Results of a job loaded at start (earlier), or of a
+// into the in-process books; the origin book keeps only the assignment. A
+// result written twice is read as one row (collapseResultRows); otherwise the
+// record is read as it is: a publication progress record with no captured
+// result is not used (counted as unread), and the child and its results load
+// either way. Results of a job loaded at start (earlier), or of a
 // child settled at an earlier start, belong to an earlier process: they stay
 // available on the child and this process never delivers them to a parent.
 func (st *childState) adoptChildRecords(rec *childOriginRecord, earlier bool) (results, publications, unread int) {
+	rec.collapseResultRows()
 	if st.earlier == nil {
 		st.earlier = make(map[seam.OpaqueID]struct{})
 	}
@@ -131,8 +156,7 @@ func (st *childState) adoptChildRecords(rec *childOriginRecord, earlier bool) (r
 		results++
 	}
 	for _, progress := range rec.PublicationProgress {
-		obs, exists := incoming[progress.Publication.ResultID]
-		if !exists || obs.ChildWorkOriginID != rec.Admission.WorkOriginID || validateChildPublicationProgress(progress, obs, rec.Admission.Producer) != nil {
+		if _, exists := incoming[progress.Publication.ResultID]; !exists {
 			unread++
 			continue
 		}

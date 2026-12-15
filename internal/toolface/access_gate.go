@@ -112,7 +112,7 @@ func (g *callGate) Authorize(_ context.Context, req seam.PalaceAccessRequest) er
 			return g.refuse(log, &PalaceAccessError{FaceID: g.faceID, Family: req.Family, Action: req.Action,
 				Class: req.Class, Detail: "the write named no database to check"}, "", "no-database")
 		}
-		log.Info("palace access decision", "receipt", true, "database", "", "level", "n/a",
+		log.Info("palace access decision", "receipt", true, "database", "", "access_level", "n/a",
 			"decision", "allowed", "note", "operation names no database")
 		return nil
 	}
@@ -122,11 +122,11 @@ func (g *callGate) Authorize(_ context.Context, req seam.PalaceAccessRequest) er
 		level := g.snap.access.Level(database)
 		if level.Allows(req.Class) {
 			log.Info("palace access decision", "receipt", true,
-				"database", database, "level", string(level), "decision", "allowed")
+				"database", database, "access_level", string(level), "decision", "allowed")
 			continue
 		}
 		log.Info("palace access decision", "receipt", true,
-			"database", database, "level", string(level), "decision", "refused")
+			"database", database, "access_level", string(level), "decision", "refused")
 		if refusal == nil {
 			refusal = &PalaceAccessError{FaceID: g.faceID, Database: database, Family: req.Family,
 				Action: req.Action, Class: req.Class, Level: level}
@@ -141,7 +141,7 @@ func (g *callGate) Authorize(_ context.Context, req seam.PalaceAccessRequest) er
 // refuse logs a refusal that has no single database level behind it.
 func (g *callGate) refuse(log *slog.Logger, err *PalaceAccessError, database, why string) error {
 	log.Info("palace access decision", "receipt", true, "database", database,
-		"level", "n/a", "decision", "refused", "cause", why)
+		"access_level", "n/a", "decision", "refused", "cause", why)
 	return err
 }
 

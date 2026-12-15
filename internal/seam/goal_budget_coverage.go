@@ -29,10 +29,3 @@ type GoalAcceptedWorkHistory struct {
 type GoalAcceptedWorkReader interface {
 	ReadGoalAcceptedWork(context.Context, GoalAcceptedWorkQuery) (GoalAcceptedWorkHistory, error)
 }
-
-// GoalAcceptedWorkStarter orders the goal file save with accepted admissions.
-// commit is called exactly once; an empty token means the goal may be saved,
-// but its historical accepted-work coverage cannot be proven.
-type GoalAcceptedWorkStarter interface {
-	WithGoalAcceptedWorkStart(context.Context, OpaqueID, ConversationCoordinate, func(OpaqueID) error) error
-}

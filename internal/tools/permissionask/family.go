@@ -59,7 +59,7 @@ func Handler(authority *toolperm.Authority) tools.RichHandler {
 			return tools.ToolResult{}, fmt.Errorf("ERR-PERMISSION-INVALID: summary is required")
 		}
 		execution := tools.ExecutionContextFrom(ctx)
-		if execution.AcceptedOrigin == nil || execution.OperationID == "" || execution.ToolCallID != call.ID {
+		if execution.AcceptedOrigin == nil {
 			return tools.ToolResult{}, fmt.Errorf("ERR-PERMISSION-UNAVAILABLE: this call has no operator conversation to ask")
 		}
 		base := toolperm.Request{Agent: string(execution.StandingAgentID),

@@ -57,6 +57,17 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 	if tool == "" {
 		return seam.MCPCallResult{}, refusedCall("tool_name_missing", seam.PhaseValidation), errors.New("MCP tool name is required")
 	}
+	// Freeze exactly the bytes the reviewed adapter inspected, before asking.
+	arguments = append(json.RawMessage(nil), arguments...)
+	reviewed, err := m.prepareReviewedSend(ctx, s, name, tool, arguments)
+	if err != nil {
+		return seam.MCPCallResult{}, refusedCall("reviewed_send_unresolved", seam.PhaseValidation), err
+	}
+	if reviewed != nil {
+		if err := reviewed.approve(ctx); err != nil {
+			return seam.MCPCallResult{}, refusedCall("exact_send_not_approved", seam.PhaseValidation), err
+		}
+	}
 	callCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	// The session's end stops the call too, marked as such: when the SDK fails
@@ -66,22 +77,45 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 	defer stop()
 	// The SDK request is cancelled only after a stopped call has handed the
 	// server the person's cancel for any question it was still asking.
-	sendCtx, cancelSend := context.WithCancel(context.WithoutCancel(callCtx))
-	defer cancelSend()
+	// It carries the call's cause, so a round can tell the session's end
+	// (errSessionEnded) from the person's stop (authenticationError).
+	sendCtx, cancelSend := context.WithCancelCause(context.WithoutCancel(callCtx))
+	defer cancelSend(nil)
 	unit.Set("call_id", uuid.NewString())
 	execution := tools.ExecutionContextFrom(ctx)
 	// The call is tracked before it is sent: a request the server makes of
 	// Gormlin while serving it belongs to this call's conversation.
 	tracked := s.requests.calls.begin(callCtx, execution)
 	defer s.requests.calls.end(tracked)
-	stopSend := context.AfterFunc(callCtx, func() { s.requests.settle(tracked); cancelSend() })
+	stopSend := context.AfterFunc(callCtx, func() { s.requests.settle(tracked); cancelSend(context.Cause(callCtx)) })
 	defer stopSend()
 	s.requests.announceForCall(tracked)
 	stopStage := unit.Stage("send")
-	outcome := s.callWithInputRounds(callCtx, sendCtx, tracked, tool, arguments)
+	var outcome roundsOutcome
+	if reviewed == nil {
+		outcome = s.callWithInputRounds(callCtx, sendCtx, tracked, tool, arguments)
+	} else {
+		if err := reviewed.check(callCtx); err != nil {
+			stopStage()
+			return seam.MCPCallResult{}, refusedCall("reviewed_send_changed", seam.PhaseValidation), err
+		}
+		if err := tools.CheckExecutionOperatorGrant(callCtx); err != nil {
+			stopStage()
+			return seam.MCPCallResult{}, refusedCall("operator_grant_revoked", seam.PhaseValidation), err
+		}
+		// This route cannot continue an input round, so cancellation can
+		// stop the SDK request immediately rather than via the detached context.
+		outcome = s.sendApprovedOnce(callCtx, tracked, tool, reviewed.args)
+	}
 	stopStage()
 	unit.Count("input_rounds", int64(outcome.rounds))
 	result, end, err := m.settleCall(callCtx, s, tracked, name, tool, outcome)
+	if reviewed != nil {
+		if err != nil && end.effect != seam.EffectNone {
+			end.cause.Retryability = seam.RetryNever
+		}
+		m.rememberReviewedSend(reviewed, end, err)
+	}
 	if err != nil && outcome.answered > 0 {
 		// The server answered an earlier round of this call, so whatever ended
 		// a later one cannot show that nothing ran.

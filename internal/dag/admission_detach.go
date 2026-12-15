@@ -45,6 +45,7 @@ func (s *Store) retainAdmittedChild(ctx context.Context, runID, taskID, attemptI
 
 func detachChildAdmission(child seam.ChildAdmission) seam.ChildAdmission {
 	out := child
+	out.OperatorGrant = child.OperatorGrant.Clone()
 	if child.ParentWorkOriginID != nil {
 		value := *child.ParentWorkOriginID
 		out.ParentWorkOriginID = &value

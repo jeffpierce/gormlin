@@ -62,6 +62,7 @@ export interface Question {
   readonly operation_id: string;
   readonly tool_call_id: string;
   readonly question: string;
+  readonly exact_effect?: string;
   readonly options: readonly Option[];
   readonly freeform_only?: boolean;
   readonly secret?: boolean;

@@ -150,7 +150,7 @@ func TestMergeConflictHandlerQualifiesAcceptedOwnerAndPreservesOutcomes(t *testi
 	commit := strings.Repeat("a", 40)
 	fields := `,"into_commit":"into","predecessor_tip":"tip","resolution_commit":"` + commit + `"`
 	goal.view.Target.PrincipalID = "other"
-	if _, err := call(resolve, fields, current, principal); err == nil || !strings.Contains(err.Error(), "merge_conflict_goal_unverified") {
+	if _, err := call(resolve, fields, current, principal); err == nil || !strings.Contains(err.Error(), "merge_conflict_not_owner") {
 		t.Fatalf("different goal principal: %v", err)
 	}
 	goal.view.Target.PrincipalID = principal

@@ -39,12 +39,6 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	// Policy.Decide is consulted by the fs family dispatcher before this action
 	// is called; no mutation occurs until after the guard and edit validation.
 
-	unlock, err := beginMutation(ctx, "edit")
-	if err != nil {
-		return it.ToolResult{}, err
-	}
-	defer unlock()
-
 	edits, err := parseEdits(params)
 	if err != nil {
 		slog.Default().InfoContext(ctx, "fs edit rejected invalid edits", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)

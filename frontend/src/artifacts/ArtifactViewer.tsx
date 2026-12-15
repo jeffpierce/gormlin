@@ -21,30 +21,34 @@ export function ArtifactViewer({ receipt: selected, client, surface = 'artifacts
   const [offset, setOffset] = useState(0);
   const [sheet, setSheet] = useState('');
   const [page, setPage] = useState(1);
-  useEffect(() => { setReceipt(selected); setPreview(null); setError(''); setOffset(0); setSheet(''); setSlide(0); setPage(1); setSource(false); setZoom(1); }, [selected]);
+  // A failed preview request can be asked again: retry bumps this, and the request effect runs once more.
+  const [retry, setRetry] = useState(0);
+  const [retryable, setRetryable] = useState(false);
+  useEffect(() => { setReceipt(selected); setRetryable(false); setPreview(null); setError(''); setOffset(0); setSheet(''); setSlide(0); setPage(1); setSource(false); setZoom(1); }, [selected]);
   useEffect(() => {
     let active = true;
     void client.preview(receipt, { mode: 'full', row_offset: offset, page, ...(sheet ? { sheet } : {}) }).then((value) => {
       if (!active) return;
-      setError('');
+      setError(''); setRetryable(false);
       setPreview((prior) => value.kind === 'spreadsheet' && prior?.kind === 'spreadsheet' && offset > 0 && prior.sheet === value.sheet
         ? { ...value, row_offset: prior.row_offset, rows: [...prior.rows, ...value.rows], truncated: value.truncated }
         : value);
       if (value.kind === 'spreadsheet' && !sheet) setSheet(value.sheet);
       artifactShown(receipt, surface, 'viewer'); artifactPreviewArrived();
-    }).catch((cause: unknown) => { if (active) setError(artifactFailure(receipt, cause, surface, 'preview')); });
+    }).catch((cause: unknown) => { if (active) { setError(artifactFailure(receipt, cause, surface, 'preview')); setRetryable(true); } });
     return () => { active = false; };
-  }, [client, receipt, offset, sheet, page, surface]);
+  }, [client, receipt, offset, sheet, page, surface, retry]);
+  const tryAgain = (): void => { setError(''); setRetryable(false); setRetry((n) => n + 1); };
   const versions = useMemo(() => Array.from({ length: receipt.version }, (_, index) => receipt.version - index), [receipt.version]);
   async function switchVersion(version: number) {
     try { const next = parseArtifactReceipt(await client.read(receipt.id, version)); if (!next) throw new Error('receipt_invalid'); setReceipt(next); setPreview(null); setPage(1); setOffset(0); setSheet(''); setSource(false); }
-    catch (cause) { setError(artifactFailure({ ...receipt, version }, cause, surface)); }
+    catch (cause) { setRetryable(false); setError(artifactFailure({ ...receipt, version }, cause, surface)); }
   }
   async function more(options: { sheet?: string; row_offset?: number }) {
     setSheet(options.sheet ?? sheet); setOffset(options.row_offset ?? 0);
     if ((options.row_offset ?? 0) === 0) setPreview(null);
   }
-  const actionFailed = (cause: unknown): void => { setError(`${cause instanceof Error && cause.message ? cause.message : 'That could not be done.'} You can still download the file.`); artifactFailure(receipt, cause, surface); };
+  const actionFailed = (cause: unknown): void => { setRetryable(false); setError(`${cause instanceof Error && cause.message ? cause.message : 'That could not be done.'} You can still download the file.`); artifactFailure(receipt, cause, surface); };
   const codePreview = preview?.kind === 'text' && receipt.family === 'code' ? preview : null;
   const body = !preview ? (error ? null : <p role="status">Loading artifact preview…</p>)
     : source ? <ArtifactSource receipt={receipt} preview={preview} surface={surface} />
@@ -66,6 +70,7 @@ export function ArtifactViewer({ receipt: selected, client, surface = 'artifacts
     <ArtifactToolbar receipt={receipt} preview={preview} client={client} zoom={zoom} onZoom={setZoom} page={page} onPage={setPage} source={source} onSource={setSource}
       wrap={wrap} onWrap={setWrap} slide={slide} onSlide={setSlide} onFailure={actionFailed} />
     {error && <p className="gormlinArtifact__error" role="alert">{error}</p>}
+    {error && retryable && <button type="button" className="gormlinArtifact__retry" onClick={tryAgain}>Try again</button>}
     {preview?.kind === 'text' && preview.truncated && <p className="gormlinArtifact__note" role="status">Showing only the start of this {formatArtifactSize(receipt.size)} file. Download it for the rest.</p>}
     {/* CSS zoom scales whatever the family drew; PDF pages scale by width instead. */}
     <div className="gormlinArtifact__viewerBody" style={receipt.family === 'pdf' || source ? undefined : { zoom }}>{body}</div>

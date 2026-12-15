@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -91,9 +92,6 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	if preparing {
 		return seam.ContextRollover{}, admissionConflict("context_rollover_preparing", "The closeout is still being saved. Retry after it is resolved.")
 	}
-	if view.Predecessor.ConversationID == "" || candidate.ConversationID == "" || view.Predecessor.ConversationID == candidate.ConversationID {
-		return seam.ContextRollover{}, admissionConflict("context_rollover_identity", "The saved rollover identities cannot be verified.")
-	}
 	lease, err := s.homes.ConversationLifecycle().Acquire(ctx, string(view.Predecessor.ConversationID), string(candidate.ConversationID))
 	if err != nil {
 		return seam.ContextRollover{}, err
@@ -108,27 +106,41 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 		// finishes that successor; a finished one is untouched.
 		hub.mu.Lock()
 		record.settling = true
+		pending := record.pendingFact
 		hub.mu.Unlock()
 		if view.Successor != nil {
 			files, err := settledFiles(s.transcriptFiles)
 			if err != nil {
 				return seam.ContextRollover{}, err
 			}
-			var fact rolloverFact
-			if found, err := files.ReadFact(ctx, string(view.Successor.ConversationID), factRollover, &fact); err != nil {
+			// The newest saved fact is the link to finish from. When the
+			// successor's transcript holds none yet, the fact this process
+			// retained for it stands, and is written so a restart still finds
+			// the two joined.
+			fact := rolloverFact{View: view}
+			if pending != nil && pending.View.Successor != nil && pending.View.Successor.ConversationID == view.Successor.ConversationID {
+				fact = *pending
+			}
+			found, err := files.ReadFact(ctx, string(view.Successor.ConversationID), factRollover, &fact)
+			if err != nil {
 				return seam.ContextRollover{}, err
-			} else if found && fact.Title != "" {
-				if _, err = s.completeRolloverSuccessorRecorded(ctx, files, fact, record); err != nil {
+			}
+			if !found {
+				if err = files.AppendFact(ctx, string(view.Successor.ConversationID), factRollover, fact); err != nil {
 					return seam.ContextRollover{}, err
 				}
-				if err = s.finishRolloverLiveContext(ctx, start, view.Predecessor.ConversationID, view.Successor.ConversationID); err != nil {
-					return view, err
-				}
-			} else {
-				return view, admissionConflict("context_rollover_fact_missing", "The committed successor's rollover fact is unavailable. Review the saved conversation before retrying.")
 			}
-		} else {
-			return view, admissionConflict("context_rollover_successor_missing", "The committed successor identity is unavailable.")
+			done, err := s.completeRolloverSuccessorRecorded(ctx, files, fact, record)
+			if err != nil {
+				return seam.ContextRollover{}, err
+			}
+			if len(done) > 0 {
+				s.log.Info("conversation.context_rollover.successor_settled", "receipt", true, "module", "conversation",
+					"command_id", commandID, "successor_conversation_id", view.Successor.ConversationID, "steps_written", strings.Join(done, ","))
+			}
+			if err = s.finishRolloverLiveContext(ctx, start, view.Predecessor.ConversationID, view.Successor.ConversationID); err != nil {
+				return view, err
+			}
 		}
 		hub.mu.Lock()
 		record.settling = false
@@ -144,8 +156,9 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 		return seam.ContextRollover{}, catalogError(seam.CodeConversationActionConflict, "context_rollover_handoff_missing", "Palace references and bootstrap must be retained before the successor is minted.")
 	}
 	// A message still being added to the predecessor does not hold the rollover
-	// back: queued messages live in memory and only pending ones move. A queue
-	// line that did not save is a missing review copy, not a reason to wait.
+	// back: queued messages live in memory and only pending ones move. A
+	// message whose queue line did not save is refused to its sender, so there
+	// is nothing to wait for.
 	f := s.flight()
 	f.mu.Lock()
 	adding := 0
@@ -174,7 +187,7 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	hub.mu.Lock()
 	record.view = committed
 	record.settling = true
-	record.pendingFact, record.pendingErr = nil, nil
+	record.pendingFact, record.retryPending = nil, false
 	view = committed
 	hub.bootstraps[successor.ConversationID] = rolloverBootstrap{command: commandID, content: view.Bootstrap}
 	hub.catalogRev++
@@ -204,11 +217,13 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	return view, nil
 }
 
-// finishRolloverLive does the two successor steps that exist only in this
-// process: the tab's pin and mute, and the move of still-pending inbox items.
-// The pin and mute are written to the window's durable state; a pending item
-// has no durable copy (its producer re-derives it along the committed rollover
-// chain). A retried commit runs both again; both are idempotent.
+// finishRolloverLive does the two successor steps that run after the commit:
+// the tab's pin and mute, and the move of still-pending inbox items. The pin
+// and mute are written to the window's durable state; a moved item's queued
+// line in the inbox queue log names the successor, and a restart puts an item
+// that did not move on the end of the committed rollover chain
+// (inbox_restore_boot.go). A retried commit runs both again; both are
+// idempotent.
 func (s *Store) finishRolloverLive(start seam.ContextRolloverStart, predecessor, successor seam.OpaqueID) error {
 	return s.finishRolloverLiveContext(context.Background(), start, predecessor, successor)
 }

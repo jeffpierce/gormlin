@@ -19,12 +19,18 @@ type JobProcessSpec struct {
 	// Confinement is the OS confinement the launcher applies while it creates
 	// the child; empty means none. Only Windows confines this way.
 	Confinement ChildConfinement
+	// BeforeLaunch rechecks the host-admitted action immediately before process
+	// creation. It is never persisted or recovered; recovery cannot relaunch jobs.
+	BeforeLaunch func(context.Context) error `json:"-"`
 	// Release removes launch-scoped resources (the sandbox temp folder). The
 	// authority calls it once, after the process group has ended.
 	Release func()
 	// TempDir is the folder Release removes, recorded so a restart can free it.
 	TempDir string
 }
+
+// JobOperatorGrantRefusedBeforeLaunch means the host proved no command was started.
+const JobOperatorGrantRefusedBeforeLaunch = "operator_grant_refused_before_launch"
 
 type JobOutputSource string
 

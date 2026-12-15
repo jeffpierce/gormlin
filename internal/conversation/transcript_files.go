@@ -1,11 +1,13 @@
 package conversation
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,6 +68,8 @@ type transcriptFileLine struct {
 	// It is the only durable copy of the input of a turn that commits no user
 	// message; a committed turn also keeps its input on its message line.
 	Accepted json.RawMessage `json:"accepted,omitempty"`
+	// OperatorGrant is private host evidence, never an accepted frame field.
+	OperatorGrant *seam.OperatorGrantSnapshot `json:"operator_grant,omitempty"`
 	// WorkReplay is present only on new trusted work admission lines.
 	WorkReplay *workReplayPayload `json:"work_replay,omitempty"`
 	// Origin is the admitted command's origin on an "admission" line (its
@@ -74,6 +78,9 @@ type transcriptFileLine struct {
 	Origin *seam.AcceptedOrigin `json:"origin,omitempty"`
 	Fact   string               `json:"fact,omitempty"`
 	Value  json.RawMessage      `json:"value,omitempty"`
+	// offset is where the line starts in its file, when the reader knew it.
+	// History pages name their older cursor by it (transcript_history_chunk.go).
+	offset int64
 }
 
 // transcriptFileState is one transcript as parsed. Lines are only appended
@@ -83,13 +90,18 @@ type transcriptFileLine struct {
 // list facts (transcript_catalog_facts.go) and the summary fold
 // (transcript_summary_fold.go).
 type transcriptFileState struct {
-	byID                     map[string]transcriptFileLine
-	ordered                  []transcriptFileLine
-	committed                *committedFold
-	catalog                  *catalogFactsMemo
-	summary                  *summaryFold
-	loadedInboxIdentities    map[seam.OpaqueID]struct{}
-	loadedInboxIdentityError error
+	byID                  map[string]transcriptFileLine
+	ordered               []transcriptFileLine
+	committed             *committedFold
+	catalog               *catalogFactsMemo
+	summary               *summaryFold
+	loadedInboxIdentities map[seam.OpaqueID]struct{}
+	// The read skipped an unterminated record left by an interrupted write.
+	tailUncertain bool
+	// carryFloor is set on a read window whose context floor was written
+	// before floors carried the sticky facts; carryBefore is the offset of its
+	// oldest line (transcript_sticky_facts.go).
+	carryFloor, carryBefore int64
 }
 
 // TranscriptFiles implements the earlier implementation's append-only JSONL generation model
@@ -102,10 +114,11 @@ type TranscriptFiles struct {
 	// locks are the per-conversation commit and state locks
 	// (transcript_conv_locks.go); there is no store-wide transcript lock.
 	locks convLocks
-	// mapMu guards open, cache and syncing and nothing else. It is held for map
+	// mapMu guards open, cache, resultChats and syncing. It is held for map
 	// operations only, never across I/O or a conversation lock; use the
 	// accessors in transcript_conv_locks.go.
-	mapMu sync.Mutex
+	mapMu       sync.Mutex
+	resultChats map[string]string // operation to active conversation, for FindOperationOutcome
 	// open is the parse cache: transcripts parsed in this process, bounded by
 	// transcript bytes (transcript_parse_cache.go). A cached state is exactly
 	// its file's lines, so a dropped one is parsed again when next asked for.
@@ -183,8 +196,9 @@ func digestID(value string) string {
 	return hex.EncodeToString(digest[:])
 }
 
-// state is the parsed transcript of one conversation. The caller holds that
-// conversation's state lock, which is what makes a cold parse single-flight:
+// state is the read window of one conversation (transcript_window.go): its
+// head lines and its lines back to the context floor. The caller holds that
+// conversation's state lock, which is what makes a cold read single-flight:
 // a second request for the same conversation waits for the first, and no other
 // conversation waits for either.
 func (f *TranscriptFiles) state(conversationID string) (*transcriptFileState, string, string, error) {
@@ -208,24 +222,44 @@ func (f *TranscriptFiles) stateParsed(conversationID string) (*transcriptFileSta
 		return state, path, transcriptID, false, nil
 	}
 	parseStarted := time.Now()
-	state, err := loadTranscriptFile(path, conversationID, transcriptID)
+	state, bytes, err := f.readTranscriptWindow(context.Background(), path, conversationID, transcriptID)
 	f.loads.Add(1)
 	if err != nil {
 		return nil, "", "", false, err
 	}
-	bytes := transcriptFileBytes(path)
+	if state.tailUncertain && !f.quiet {
+		if err := finishTornTranscriptLine(conversationID, path); err != nil {
+			return nil, "", "", false, err
+		}
+		var rereadBytes int64
+		state, rereadBytes, err = f.readTranscriptWindow(context.Background(), path, conversationID, transcriptID)
+		if err != nil {
+			return nil, "", "", false, err
+		}
+		bytes += rereadBytes
+	}
+	if state.carryFloor > 0 && !f.quiet {
+		if carryErr := f.carryOlderStickyFactsHeld(conversationID, path, state, state.carryFloor, state.carryBefore); carryErr != nil {
+			slog.Default().Warn("conversation sticky facts could not be carried past the context floor", "module", string(seam.ModuleConversation),
+				"conversation_id", conversationID, "covered_generation", state.carryFloor, "cause", carryErr.Error(),
+				"effect", "facts written before the floor (title, model choice) read as unset until the next open tries again")
+		}
+		state.carryFloor, state.carryBefore = 0, 0
+	}
 	memo, reread := f.takeEvicted(conversationID)
 	cacheOutcome := parseKept
 	if reread {
 		cacheOutcome = parseKeptAgain
-		state.loadedInboxIdentities, state.loadedInboxIdentityError = memo.inboxIDs, memo.inboxErr
+		state.loadedInboxIdentities = memo.inboxIDs
 	} else {
 		indexLoadedInboxIdentities(state)
 	}
+	f.noteResults(conversationID, state.ordered)
 	f.logParsed(conversationID, bytes, state, time.Since(parseStarted), cacheOutcome)
 	f.putOpen(conversationID, state, bytes)
 	if !f.quiet && !reread {
 		noteDiscordDeliveredLines(conversationID, state)
+		f.noteDiscordFactLines(conversationID)
 	}
 	return state, path, transcriptID, true, nil
 }

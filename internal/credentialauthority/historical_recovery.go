@@ -42,7 +42,7 @@ func (a *Authority) ObserveHistoricalRecovery(ctx context.Context, request Histo
 	observed, err := adapter.Resolve(ctx, first.source)
 	defer func() { wipeFingerprintInput(observed.PrivateFingerprintInput) }()
 	if err != nil {
-		return PreparedBindingView{}, historicalHold(sourceObservationFailure(err))
+		return PreparedBindingView{}, withSourceCause(historicalHold(sourceObservationFailure(err)).(seam.TypedError), err)
 	}
 	if err := validateHistoricalObservation(a, request, first, observed); err != nil {
 		return PreparedBindingView{}, err

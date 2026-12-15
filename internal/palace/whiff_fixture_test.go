@@ -108,6 +108,7 @@ func newWhiffFixtureOllama(t *testing.T, memories []whiffFixtureMemory, filler i
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	server := httptest.NewServer(ollama)
 	t.Cleanup(server.Close)
 	store.ConfigureEmbedding(EmbeddingConfig{Revision: 1, OllamaURL: server.URL, Model: "fixture:latest", KeepAlive: "5m", TimeoutSeconds: 30})

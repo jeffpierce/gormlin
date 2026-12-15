@@ -8,16 +8,17 @@ import { createPortal } from 'react-dom';
 import type { HostClient } from '../bridge/client';
 import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
 import type { GoalCommandDraft } from '../bridge/goalsClient';
-import type { ConversationCoordinate } from '../bridge/generated/conversation.gen';
+import type { ConversationCatalogEntry, ConversationCoordinate } from '../bridge/generated/conversation.gen';
 import { GoalCard } from './GoalCard';
 import { GoalEfficiencyPanel } from './GoalEfficiencyPanel';
-import { goalIsLive } from './goalSummary';
+import { goalIsLive, goalSourceChat } from './goalSummary';
 import { GoalsEditor, type GoalDraft } from './GoalsEditor';
 import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import { useMovablePanel } from '../primitives/drag/useMovablePanel';
 import './GoalsPanel.css';
 
-type Props = { readonly client: HostClient; readonly coordinate: ConversationCoordinate | null; readonly enabled: boolean };
+type Props = { readonly client: HostClient; readonly coordinate: ConversationCoordinate | null; readonly enabled: boolean;
+  readonly catalog: readonly ConversationCatalogEntry[] };
 type PanelView = { readonly kind: 'list' } | { readonly kind: 'create'; readonly prefill?: GoalView } | { readonly kind: 'edit'; readonly goal: GoalView } | { readonly kind: 'efficiency'; readonly goal: GoalView };
 type Scope = { readonly conversation_id: string; readonly standing_agent_id: string };
 const commandId = (): string => globalThis.crypto.randomUUID();
@@ -27,7 +28,7 @@ function goalBelongsToConversation(goal: GoalView, conversationID: string): bool
   return goal.target.successor_links.some((link) => link.predecessor.conversation_id === conversationID || link.successor.conversation_id === conversationID);
 }
 
-export function GoalsPanel({ client, coordinate, enabled }: Props) {
+export function GoalsPanel({ client, coordinate, enabled, catalog }: Props) {
   const [open, setOpen] = useState(false);
   const [goals, setGoals] = useState<readonly GoalView[]>([]);
   const [error, setError] = useState('');
@@ -55,11 +56,11 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
   if (currentScope.current.key !== scopeKey) currentScope.current = { key: scopeKey, epoch: currentScope.current.epoch + 1 };
   const visibleGoals = goals.filter((goal) => goalBelongsToConversation(goal, scope?.conversation_id ?? ''));
   // Live goals are the current ones, by the same rule the in-chat card uses; completed and stopped goals are earlier ones.
-  const liveGoals = visibleGoals.filter(goalIsLive);
+  const liveGoals = visibleGoals.filter((goal) => goalIsLive(goal) && goal.target.current.conversation_id === scope?.conversation_id);
   const earlierGoals = visibleGoals.filter((goal) => !goalIsLive(goal));
   // Unfinished goals of this agent that live in another chat (or one that was archived): each can be moved here.
   const elsewhereGoals = scope ? goals.filter((goal) => goalIsLive(goal) && goal.target.standing_agent_id === scope.standing_agent_id
-    && !goalBelongsToConversation(goal, scope.conversation_id)) : [];
+    && goal.target.current.conversation_id !== scope.conversation_id) : [];
   const [elsewhereOpen, setElsewhereOpen] = useState(false);
   // The closed trigger's count of current goals; while the panel is open it follows the panel's own list.
   const [closedCount, setClosedCount] = useState(0);
@@ -209,7 +210,7 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
     onEdit={(selected) => { setError(''); setView({ kind: 'edit', goal: selected }); }}
     onReopen={(selected) => { setError(''); setView({ kind: 'create', prefill: selected }); }}
     onEfficiency={(selected) => { setError(''); setView({ kind: 'efficiency', goal: selected }); }} onAction={act}
-    {...(elsewhere ? { onMoveHere: moveHere } : {})} />;
+    {...(elsewhere ? { onMoveHere: moveHere, sourceChat: goalSourceChat(goal, catalog) } : {})} />;
 
   return <>
     <button ref={trigger} type="button" className="goals__trigger target-size" aria-expanded={open} aria-controls="goals-panel"

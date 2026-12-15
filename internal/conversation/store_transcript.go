@@ -32,6 +32,12 @@ func (s *Store) LoadTranscript(ctx context.Context, conversationID seam.OpaqueID
 	return transcriptToSeam(t)
 }
 
+// LoadOrdinaryDispatchTranscript skips native continuation evidence that
+// the ordinary adapter will never consult.
+func (s *Store) LoadOrdinaryDispatchTranscript(ctx context.Context, id seam.OpaqueID, floor int) (seam.Transcript, error) {
+	return s.LoadTranscriptAfter(ctx, id, floor)
+}
+
 // LoadHistoricalTranscript is LoadTranscript that also reads an archived conversation, for retained exports
 // (a Jobs run's transcript evidence) that must keep working after the operator archives the conversation.
 //

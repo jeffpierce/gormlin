@@ -101,26 +101,6 @@ func TestChildSuccessorRetainedScopeAndRevision(t *testing.T) {
 	if err != nil || archived || job.State != "cancelled" {
 		t.Fatalf("guarded stop assignment: state=%s archived=%v err=%v", job.State, archived, err)
 	}
-	savedBody := append([]byte(nil), job.Body...)
-	var changed childOriginRecord
-	if err = json.Unmarshal(job.Body, &changed); err != nil {
-		t.Fatal(err)
-	}
-	changed.Command.Title = "different command"
-	if job.Body, err = json.Marshal(changed); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.homes.Jobs.Write(job); err != nil {
-		t.Fatal(err)
-	}
-	if _, release, err = guard(ctx); err == nil {
-		release()
-		t.Fatal("changed immutable child command was accepted")
-	}
-	job.Body = savedBody
-	if err = s.homes.Jobs.Write(job); err != nil {
-		t.Fatal(err)
-	}
 	// Writes to other conversations between staging and control do not stop it.
 	if err = s.transcriptFiles.AppendFact(ctx, string(unrelated.ConversationID), factMeta, ConversationMeta{Title: "changed"}); err != nil {
 		t.Fatal(err)
@@ -137,16 +117,16 @@ func TestChildSuccessorRetainedScopeAndRevision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an unrelated transcript write stopped the guarded check: %v", err)
 	}
-	wrong := identity
-	wrong.PrincipalID = seam.NewOpaqueID()
-	callerIdentity := wrong
-	callerIdentity.ConversationID = successor.ConversationID
-	if _, err = s.stageChildSuccessorScope(ctx, callerIdentity, wrong); err == nil {
-		t.Fatal("rollover with a different retained principal was accepted")
+	// The caller's own principal and standing agent must be the owner's.
+	wrongCaller := identity
+	wrongCaller.PrincipalID = seam.NewOpaqueID()
+	wrongCaller.ConversationID = successor.ConversationID
+	if _, err = s.stageChildSuccessorScope(ctx, wrongCaller, identity); err == nil {
+		t.Fatal("a caller with a different principal was accepted")
 	}
 	// A torn final line in the successor's transcript does not remove its link.
 	tearTranscriptTail(t, s.transcriptFiles, string(successor.ConversationID))
-	callerIdentity = identity
+	callerIdentity := identity
 	callerIdentity.ConversationID = successor.ConversationID
 	if _, err = s.stageChildSuccessorScope(ctx, callerIdentity, identity); err != nil {
 		t.Fatalf("a torn tail in the successor refused the scope: %v", err)

@@ -3,6 +3,7 @@
 package shell
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,7 +39,7 @@ type cefPageState struct {
 }
 
 type cefPagePoster interface {
-	PostShellMessage(handle cef.Handle, message string, module seam.ModuleName) error
+	PostShellMessage(ctx context.Context, handle cef.Handle, message string, module seam.ModuleName) error
 	WindowClosing() <-chan struct{}
 	WindowClosed() <-chan struct{}
 }
@@ -121,8 +122,14 @@ func cefWindowClosing(host cefPagePoster) bool {
 	}
 }
 
-// post sends one page message. module is the debug module its dispatch lines log under.
-func (p *cefPageState) post(module seam.ModuleName, host cefPagePoster, handle cef.Handle, kind, message string, receipt func(string, ...any)) error {
+// post sends one page message. module is the debug module its dispatch lines
+// log under; ctx says whether its caller posts it again if it fails (a try,
+// diag.WithRetry), as a retained state push or a startup repost does. Latest
+// state the renderer refuses as not active yet is held here and replayed on
+// activation, so that refusal alone is retried (cef.RetryNotReady); any other
+// failure goes back to its producer, nothing here posts it again, and the
+// dispatch line and the producer's own line report it as before.
+func (p *cefPageState) post(ctx context.Context, module seam.ModuleName, host cefPagePoster, handle cef.Handle, kind, message string, receipt func(string, ...any)) error {
 	if schema, operationID := deferredCEFStateIdentity(kind, message); schema != "" {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -135,7 +142,16 @@ func (p *cefPageState) post(module seam.ModuleName, host cefPagePoster, handle c
 			p.deferStateLocked(schema, operationID, handle, message, receipt)
 			return nil
 		}
-		if err := host.PostShellMessage(handle, message, seam.ModuleBrowser); err != nil {
+		// Active with this schema still held: a replay refused it for a reason
+		// other than not-ready (flushLocked). This newer state supersedes it,
+		// so the next load or activation never replays the older one over it.
+		if held := p.pending[schema]; held != "" {
+			delete(p.pending, schema)
+			_, heldID := deferredCEFStateIdentity(kind, held)
+			receipt("shell.cef.page.held_superseded", "schema", schema, "handle", handle, "op_id", operationID,
+				"held_op_id", heldID, "decision", "older_held_state_dropped", "cause", "newer_post_of_same_schema")
+		}
+		if err := host.PostShellMessage(cef.RetryNotReady(ctx), handle, message, seam.ModuleBrowser); err != nil {
 			if cefWindowClosing(host) {
 				p.retired = true
 				p.pending = nil
@@ -156,7 +172,7 @@ func (p *cefPageState) post(module seam.ModuleName, host cefPagePoster, handle c
 		p.retire()
 		return cefPageChannelClosedError(kind)
 	}
-	if err := host.PostShellMessage(handle, message, module); err != nil {
+	if err := host.PostShellMessage(ctx, handle, message, module); err != nil {
 		if p.isRetired() || cefWindowClosing(host) {
 			p.retire()
 			return cefPageChannelClosedError(kind)
@@ -229,7 +245,12 @@ func (p *cefPageState) flushLocked(host cefPagePoster, handle cef.Handle, receip
 		if message == "" {
 			continue
 		}
-		if err := host.PostShellMessage(handle, message, seam.ModuleBrowser); err != nil {
+		// A not-ready refusal is held for the renderer's activation, which
+		// replays it: that refusal alone is retried (cef.RetryNotReady). Any
+		// other refusal is no retried try: nothing replays it unless another
+		// load or activation comes, so it goes back to the caller, which logs
+		// it as an ERROR with its cause, and its dispatch line keeps its WARN.
+		if err := host.PostShellMessage(cef.RetryNotReady(context.Background()), handle, message, seam.ModuleBrowser); err != nil {
 			if cefWindowClosing(host) {
 				p.retired = true
 				p.pending = nil

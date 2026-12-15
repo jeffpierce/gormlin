@@ -2,14 +2,11 @@ package dag
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"sync"
 	"testing"
 
@@ -150,73 +147,29 @@ func TestTransitionLogExportIndexRetainsAndRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// An interrupted write leaves an unterminated final line: readers skip it
+	// and the next export closes it and appends after it.
 	if err = os.WriteFile(indexPath, append(append([]byte(nil), good...), '{'), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	partial, readErr := s.RunLogExports(ctx, r.RunID)
-	if readErr == nil || len(partial) != 55 {
-		t.Fatalf("damaged index returned %d verified rows and error %v", len(partial), readErr)
+	if partial, readErr := s.RunLogExports(ctx, r.RunID); readErr != nil || len(partial) != 55 {
+		t.Fatalf("torn index returned %d rows and error %v", len(partial), readErr)
+	}
+	after, err := s.ExportDAGLog(ctx, seam.DAGLogExportCommand{RunID: r.RunID, CommandID: "after-torn-tail"})
+	if err != nil {
+		t.Fatalf("export after a torn tail: %v", err)
+	}
+	if rows, readErr := s.RunLogExports(ctx, r.RunID); readErr != nil || len(rows) != 56 || !reflect.DeepEqual(rows[55], after) {
+		t.Fatalf("rows after torn tail = %d, %v", len(rows), readErr)
 	}
 	if err = s.read(r.RunID, func(run *runDoc) error {
 		snapshot, readErr := s.snapshotRun(ctx, run)
-		if readErr != nil || snapshot.LogExportIssue == "" || snapshot.LogExport != nil {
-			return fmt.Errorf("damaged latest export was not qualified: %+v %v", snapshot, readErr)
+		if readErr != nil || snapshot.LogExport == nil || !reflect.DeepEqual(*snapshot.LogExport, after) {
+			return fmt.Errorf("run header latest export = %+v, %v", snapshot.LogExport, readErr)
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
-	}
-	_, exportErr := s.ExportDAGLog(ctx, seam.DAGLogExportCommand{RunID: r.RunID, CommandID: "damaged-retry"})
-	if exportErr == nil || !strings.Contains(exportErr.Error(), indexPath) || !strings.Contains(exportErr.Error(), "backup") {
-		t.Fatalf("recovery guidance = %v", exportErr)
-	}
-	untouched, err := os.ReadFile(indexPath)
-	if err != nil || !reflect.DeepEqual(untouched, append(append([]byte(nil), good...), '{')) {
-		t.Fatal("uncertain partial index was changed")
-	}
-	if err = os.WriteFile(indexPath, good, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	check(readAll(s))
-	// A fully formed receipt missing only its final newline is verified against
-	// the object store and replayed with exactly its original identity.
-	pending := last
-	pending.CommandID, pending.ReceiptID = "recover-complete", "recover-receipt"
-	raw, err := json.Marshal(pending)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(indexPath, append(append([]byte(nil), good...), raw...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	recovered, err := s.ExportDAGLog(ctx, seam.DAGLogExportCommand{RunID: r.RunID, CommandID: pending.CommandID})
-	if err != nil || !reflect.DeepEqual(recovered, pending) {
-		t.Fatalf("complete tail recovery = %+v %v", recovered, err)
-	}
-	if rows, readErr := s.RunLogExports(ctx, r.RunID); readErr != nil || len(rows) != 56 {
-		t.Fatalf("recovered rows=%d error=%v", len(rows), readErr)
-	}
-	goodAfterRecovery, err := os.ReadFile(indexPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mismatched := pending
-	mismatched.CommandID, mismatched.ReceiptID = "mismatched-command", "mismatched-receipt"
-	mismatched.RunRevision++
-	badRecord, err := json.Marshal(mismatched)
-	if err != nil {
-		t.Fatal(err)
-	}
-	withMismatch := append(append([]byte(nil), goodAfterRecovery...), badRecord...)
-	if err = os.WriteFile(indexPath, withMismatch, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.ExportDAGLog(ctx, seam.DAGLogExportCommand{RunID: r.RunID, CommandID: mismatched.CommandID}); err == nil {
-		t.Fatal("mismatched object receipt was recovered")
-	}
-	stillUncertain, err := os.ReadFile(indexPath)
-	if err != nil || !reflect.DeepEqual(stillUncertain, withMismatch) {
-		t.Fatal("mismatched record was changed")
 	}
 	if err = os.Remove(indexPath); err != nil {
 		t.Fatal(err)
@@ -226,7 +179,7 @@ func TestTransitionLogExportIndexRetainsAndRecovers(t *testing.T) {
 	}
 }
 
-func TestLegacyLogExportIndexReportsUnknownEarlierHistory(t *testing.T) {
+func TestLegacyLogExportsReadBeforeTheIndex(t *testing.T) {
 	ctx := context.Background()
 	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
@@ -245,7 +198,7 @@ func TestLegacyLogExportIndexReportsUnknownEarlierHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err := s.RunLogExports(ctx, r.RunID)
-	if !errors.Is(err, ErrLegacyLogExportsUnverified) || len(rows) != 51 || rows[0].ReceiptID != "receipt-0" || rows[50].ReceiptID != "new-receipt" {
-		t.Fatalf("legacy evidence rows=%d err=%v", len(rows), err)
+	if err != nil || len(rows) != 51 || rows[0].ReceiptID != "receipt-0" || rows[50].ReceiptID != "new-receipt" {
+		t.Fatalf("legacy rows=%d err=%v", len(rows), err)
 	}
 }

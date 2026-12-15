@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -12,7 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// factDiscordDelivered is the transcript line of a delivered Discord reply. It
+// factDiscordDelivered is the journal line of a delivered Discord reply. It
 // carries the remote message ids, so a reply to one of them routes back to
 // this conversation after a restart, and the identity the delivery history
 // shows for it.
@@ -45,7 +44,7 @@ type discordDeliveredLine struct {
 	FinalProjection        bool          `json:"final_projection,omitempty"`
 }
 
-// appendDiscordDeliveredLine appends the transcript line that records a
+// appendDiscordDeliveredLine appends the journal line that records a
 // delivered Discord reply with its remote message ids. It is durable when it
 // returns.
 func appendDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs []string, cursorStart int64, cursorStartKnown bool, final ...bool) error {
@@ -60,14 +59,6 @@ func appendDiscordDeliveredLineContext(ctx context.Context, delivery seam.Discor
 	}
 	line := newDiscordDeliveredLine(delivery, remoteMessageIDs, cursorStart, cursorStartKnown, final...)
 	if err := files.AppendFact(ctx, string(delivery.ConversationID), factDiscordDelivered, line); err != nil {
-		if confirmed, reconcileErr := reconcileTranscriptFact(ctx, string(delivery.ConversationID), factDiscordDelivered, line, err, files); confirmed && reconcileErr == nil {
-			notifyActivityContext(ctx, string(delivery.ConversationID))
-			slog.Warn("discord delivered line append reconciled", "module", "conversation", "receipt", true, "delivery_id", delivery.DeliveryID,
-				"conversation_id", delivery.ConversationID, "remote_message_count", len(remoteMessageIDs))
-			return nil
-		} else if reconcileErr != nil {
-			return errors.Join(fmt.Errorf("conversation: record delivered Discord reply %s: %w", delivery.DeliveryID, err), reconcileErr)
-		}
 		return fmt.Errorf("conversation: record delivered Discord reply %s: %w", delivery.DeliveryID, err)
 	}
 	slog.Debug("discord delivered line appended", "module", "conversation", "delivery_id", delivery.DeliveryID,
@@ -86,9 +77,10 @@ func newDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs []s
 		CursorStartSequence: cursorStart, CursorStartKnown: cursorStartKnown, NextAttemptAt: delivery.NextAttemptAt, FinalProjection: len(final) > 0 && final[0]}
 }
 
-// Discord facts found while a transcript file loads wait here: the load runs
-// under the transcript lock, and the delivered-line append runs under the
-// Discord lock, so they are applied later, before a reply target is resolved.
+// Discord facts found while a transcript file loads or a conversation's own
+// fact file is read wait here: those reads run under the transcript lock, and
+// the delivered-line append runs under the Discord lock, so the facts are
+// applied later, before a reply target is resolved.
 var discordLoadedFacts struct {
 	mu      sync.Mutex
 	pending []discordLoadedFact
@@ -101,9 +93,10 @@ type discordLoadedFact struct {
 	value        json.RawMessage
 }
 
-// noteDiscordDeliveredLines queues the Discord fact lines (delivered replies,
-// bound threads, admitted events) of a freshly loaded transcript. The caller
-// holds the transcript lock; this takes only the queue's own lock.
+// noteDiscordDeliveredLines queues the Discord fact lines of a freshly loaded
+// transcript (facts written by an older version, before Discord had its own
+// file: delivered replies, bound threads, admitted events). The caller holds
+// the transcript lock; this takes only the queue's own lock.
 func noteDiscordDeliveredLines(conversationID string, state *transcriptFileState) {
 	var found []discordLoadedFact
 	for _, l := range state.ordered {
@@ -121,13 +114,19 @@ func noteDiscordDeliveredLines(conversationID string, state *transcriptFileState
 
 // registerLoadedDiscordRoutes applies every queued Discord fact: reply routes,
 // thread bindings, event sources and delivery history. The caller must not
-// hold the Discord lock.
+// hold the Discord lock. A fact for a conversation deleted since it was queued
+// is skipped: a delayed replay cannot recreate a deleted route.
 func registerLoadedDiscordRoutes() error {
+	discordReplayMu.Lock()
+	defer discordReplayMu.Unlock()
 	discordLoadedFacts.mu.Lock()
 	pending := discordLoadedFacts.pending
 	discordLoadedFacts.pending = nil
 	discordLoadedFacts.mu.Unlock()
 	for i, r := range pending {
+		if discordConversationGone(string(r.conversation)) {
+			continue
+		}
 		if _, err := applyDiscordFact(r.conversation, r.fact, r.at, r.value); err != nil {
 			slog.Warn("discord fact rebuild refused", "effect", "the Discord books stay incomplete until the fact is readable", "module", "conversation", "conversation_id", r.conversation,
 				"fact", r.fact, "cause", err.Error())

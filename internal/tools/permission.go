@@ -40,33 +40,73 @@ func (r *Registry) SetPermissions(authority PermissionAuthority, risk MCPRisk) {
 
 // admitPermission returns nil to run the call or the refusal to return.
 func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution ExecutionContext, origin Origin,
-	family, action string, args map[string]any, resource Resource) *ToolResult {
+	family, action string, args map[string]any, resource Resource, boundApproval *string) *ToolResult {
 	r.mu.RLock()
 	authority, risk := r.permission, r.mcpRisk
 	r.mu.RUnlock()
 	if authority == nil {
 		return nil
 	}
-	req := toolperm.Request{Agent: string(execution.StandingAgentID), Preview: callPreview(call.Name, args),
-		ConversationID: origin.ConversationID, OperationID: origin.OperationID, ToolCallID: call.ID}
+	req := permissionRequest(execution, origin, call, family, action, args, resource)
 	if family == "mcp" && action == "call" {
-		server, tool := resource.Secondary, resource.Primary
-		req.Subjects = toolperm.SubjectChain(family, action, server, tool)
 		if risk == nil {
 			return refusal(call.ID, "remote MCP tools cannot be classified: no review lookup is installed")
 		}
-		req.Risk = risk(server, tool)
-	} else if family == "mcp" && toolperm.ReadsMCPServerContent(action) {
+		req.Risk = risk(resource.Secondary, resource.Primary)
+	}
+	verdict := inheritedVerdict(ctx, execution, authority, req, authority.Evaluate(req))
+	return settleAdmittedPermission(ctx, authority, execution, call, req, verdict, boundApproval)
+}
+
+func settleAdmittedPermission(ctx context.Context, authority PermissionAuthority, execution ExecutionContext, call ToolCall, req toolperm.Request, verdict toolperm.Verdict, boundApproval *string) *ToolResult {
+	var decision toolperm.Decision
+	if refused := settlePermissionDecision(ctx, authority, execution, call, req, verdict, &decision); refused != nil {
+		return refused
+	}
+	boundID := verdict.ConversationApprovalID()
+	if execution.OperatorGrant != nil && verdict.Outcome == toolperm.Ask {
+		if err := checkOperatorGrant(ctx, execution); err != nil {
+			return refusalOf(call.ID, "operator_grant_revoked", "The operator’s permissions changed while this action waited. No action was taken.")
+		}
+		live := inheritedVerdict(ctx, execution, authority, req, authority.Evaluate(req))
+		if live.Outcome == toolperm.Deny {
+			return settlePermission(ctx, authority, execution, call, req, live)
+		}
+		if decision.Choice == toolperm.ChoiceConversation && verdict.HasBoundConversationApproval() {
+			boundID = live.ConversationApprovalID()
+			if boundID == "" || boundID != decision.ConversationGrantID {
+				return refusalOf(call.ID, "operator_grant_revoked", "The operator’s permissions changed while this action waited. No action was taken.")
+			}
+		}
+	}
+	// The main handler uses this exact grant at its effect boundary. Typed
+	// nested access gates make their own decisions and never overwrite it.
+	if boundApproval != nil {
+		*boundApproval = boundID
+	}
+	return nil
+}
+
+func permissionRequest(execution ExecutionContext, origin Origin, call ToolCall, family, action string, args map[string]any, resource Resource) toolperm.Request {
+	req := toolperm.Request{Agent: string(execution.StandingAgentID), Preview: callPreview(call.Name, args),
+		ConversationID: origin.ConversationID, OperationID: origin.OperationID, ToolCallID: call.ID}
+	switch {
+	case family == "mcp" && action == "call":
+		req.Subjects = toolperm.SubjectChain(family, action, resource.Secondary, resource.Primary)
+	case family == "mcp" && toolperm.ReadsMCPServerContent(action):
 		req.Subjects = toolperm.SubjectChain(family, action, resource.Secondary, "")
-	} else {
+	default:
 		req.Subjects = toolperm.SubjectChain(family, action, "", "")
 	}
 	req.Scopes = permissionScopes(resource, origin.WorkspaceRoots)
-	verdict := authority.Evaluate(req)
-	return settlePermission(ctx, authority, execution, call, req, verdict)
+	return req
 }
 
 func settlePermission(ctx context.Context, authority PermissionAuthority, execution ExecutionContext, call ToolCall, req toolperm.Request, verdict toolperm.Verdict) *ToolResult {
+	return settlePermissionDecision(ctx, authority, execution, call, req, verdict, nil)
+}
+
+func settlePermissionDecision(ctx context.Context, authority PermissionAuthority, execution ExecutionContext, call ToolCall, req toolperm.Request, verdict toolperm.Verdict, selected *toolperm.Decision) *ToolResult {
 	switch verdict.Outcome {
 	case toolperm.Allow:
 		slog.DebugContext(ctx, "tool permission allowed", "module", "tools", "operation_id", req.OperationID,
@@ -75,7 +115,11 @@ func settlePermission(ctx context.Context, authority PermissionAuthority, execut
 		return nil
 	case toolperm.Deny:
 		recordPermission(ctx, req, "deny", verdict.RuleKey, verdict.Revision)
-		return refusalOf(call.ID, "permission_rule_denied", verdict.Reason)
+		cause := "permission_rule_denied"
+		if verdict.Source == "operator_grant_revoked" || verdict.Source == "operator_grant_unavailable" {
+			cause = verdict.Source
+		}
+		return refusalOf(call.ID, cause, verdict.Reason)
 	}
 	if execution.EnterTool == nil || execution.AcceptedOrigin == nil {
 		recordPermission(ctx, req, "ask_unraisable", verdict.RuleKey, verdict.Revision)
@@ -94,7 +138,14 @@ func settlePermission(ctx context.Context, authority PermissionAuthority, execut
 	if askErr != nil {
 		return permissionPromptFailed(ctx, call.ID, askErr)
 	}
+	if selected != nil {
+		*selected = decision
+	}
 	if !decision.Allowed {
+		if decision.RefusalCause != "" {
+			recordPermission(ctx, req, decision.RefusalCause, verdict.RuleKey, verdict.Revision)
+			return refusalOf(call.ID, decision.RefusalCause, decision.Reason)
+		}
 		recordPermission(ctx, req, "ask_declined", verdict.RuleKey, verdict.Revision)
 		// The operator's own reply is for the model, not the diagnostic record.
 		result := refusalOf(call.ID, "permission_ask_declined", decision.Reason)

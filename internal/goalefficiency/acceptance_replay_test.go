@@ -164,14 +164,11 @@ func TestAcceptanceReplayAndIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain, err := loadAcceptanceLineage(all, newEvent)
-	if err != nil || len(chain) != 2 {
-		t.Fatalf("retained lineage: %+v %v", chain, err)
+	chain, state, why := acceptedWork(all, newEvent)
+	if state != "complete" || len(chain) != 2 {
+		t.Fatalf("accepted work after replay: %+v %s %s", chain, state, why)
 	}
-	if state, why := acceptanceLineageStatus(all, chain); state != "complete" {
-		t.Fatalf("replay branched lineage: %s %s", state, why)
-	}
-	snapshots, attempts, state, why := collectLineageEvidence(ctx, store2, store2, store2, chain)
+	snapshots, attempts, state, why := completionUsage(ctx, store2, store2, chain)
 	if state != "complete" || len(snapshots) != 2 || len(attempts) != 2 {
 		t.Fatalf("archived completion evidence: state=%s reason=%s snapshots=%d attempts=%d", state, why, len(snapshots), len(attempts))
 	}
@@ -179,11 +176,6 @@ func TestAcceptanceReplayAndIdentity(t *testing.T) {
 	wrongPrincipal.PrincipalID = "another-principal"
 	if _, err := store2.ReadEfficiencyCompletionEvidence(ctx, wrongPrincipal); err == nil {
 		t.Fatal("accepted another principal's retained evidence")
-	}
-	wrongDigest := chain[1]
-	wrongDigest.SpecDigest = "wrong"
-	if _, err := store2.ReadEfficiencyCompletionEvidence(ctx, wrongDigest); err == nil {
-		t.Fatal("accepted altered specification evidence")
 	}
 	// A broken retained envelope must not be silently skipped when checking IDs.
 	if err := os.WriteFile(filepath.Join(root, "jobs", "goal", "broken.json"), []byte("{"), 0600); err != nil {

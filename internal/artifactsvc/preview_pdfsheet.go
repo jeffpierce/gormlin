@@ -3,6 +3,7 @@ package artifactsvc
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/artifactpreview/pdfsheet"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -35,6 +36,23 @@ func (s *Service) previewPDF(ctx context.Context, rc artifact.Receipt, req seam.
 		count = pdfPagesFull
 	}
 	count = min(count, pdfPagesMax)
+	// Renderer startup is once per process and has its own runaway guard, so
+	// the per-preview deadline below measures the render alone and a startup
+	// failure never enters the failure cache. The startup reports itself once
+	// (pdfsheet), so a waiter's failure is not noted as another outage. The
+	// wait is part of this request's reply budget: it never outlasts it, and
+	// a startup still running when the budget ends answers "still starting".
+	wait := s.eng.startupWait
+	if until, ok := ctx.Deadline(); ok {
+		wait = min(wait, time.Until(until))
+	}
+	if err := pdfsheet.WaitPDFRenderer(ctx, wait); err != nil {
+		if budgetSpent(ctx) {
+			return nil, false, newPreviewError("ERR-PREVIEW-PDF-STARTING", friendly("ERR-PREVIEW-PDF-STARTING"),
+				fmt.Errorf("PDF renderer still starting when this request's %s reply budget ran out", s.eng.replyBudget))
+		}
+		return nil, false, asPreviewError(err)
+	}
 	params := fmt.Sprintf("p%d,n%d,w%d", first, count, width)
 	return s.cachedPreview(ctx, rc, "pdf", params, func(ctx context.Context) (result, error) {
 		data, err := s.readSource(ctx, rc, engineInputMax)

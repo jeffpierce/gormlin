@@ -55,9 +55,6 @@ func TestGraphPathReceiptCarriesCompleteOrderedPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewGraphPathReceipt: %v", err)
 	}
-	if err := receipt.Validate(); err != nil {
-		t.Fatalf("Validate: %v", err)
-	}
 	if receipt.Action != AuthorityActionGraphExpansion {
 		t.Fatalf("action = %q, want %q", receipt.Action, AuthorityActionGraphExpansion)
 	}
@@ -109,7 +106,7 @@ func TestGraphPathReceiptRejectsIncompleteOrInconsistentPath(t *testing.T) {
 	}
 }
 
-func TestGraphPathReceiptRequiresAdmissionReasonAndSoftEvidence(t *testing.T) {
+func TestGraphPathReceiptRequiresAdmissionReason(t *testing.T) {
 	node := pathReceiptNode("node")
 	edge := pathReceiptEdge("seed", "node", RelationRelatesTo, EdgeClassSimilarity)
 	base := pathrReceiptInput{
@@ -125,7 +122,6 @@ func TestGraphPathReceiptRequiresAdmissionReasonAndSoftEvidence(t *testing.T) {
 	}{
 		{"missing reason", func(in *pathrReceiptInput) { in.Reason = "" }, "admission reason"},
 		{"missing rule", func(in *pathrReceiptInput) { in.Admission.Rule = "" }, "admission rule"},
-		{"missing soft evidence", func(in *pathrReceiptInput) { in.Admission.Evidence = nil }, "soft evidence"},
 		{"unknown basis", func(in *pathrReceiptInput) { in.Admission.Basis = "popularity" }, "basis"},
 	}
 	for _, test := range tests {
@@ -140,7 +136,7 @@ func TestGraphPathReceiptRequiresAdmissionReasonAndSoftEvidence(t *testing.T) {
 	}
 }
 
-func TestGraphPathReceiptDetachesClaimsAndRejectsPartialWireValues(t *testing.T) {
+func TestGraphPathReceiptDetachesClaims(t *testing.T) {
 	edge := pathReceiptEdge("seed", "neighbor", RelationRelatesTo, EdgeClassSemantic)
 	input := pathrReceiptInput{
 		Seed:     pathReceiptNode("seed"),
@@ -156,13 +152,6 @@ func TestGraphPathReceiptDetachesClaimsAndRejectsPartialWireValues(t *testing.T)
 	input.Admission.Evidence[0] = "mutated input"
 	if receipt.Hops[0].Edge.Evidence[0] == "mutated input" || receipt.Edges[0].Evidence[0] == "mutated input" || receipt.Admission.Evidence[0] == "mutated input" {
 		t.Fatal("receipt aliases mutable input evidence")
-	}
-	receipt.Hops = receipt.Hops[:0]
-	if err := receipt.Validate(); err == nil {
-		t.Fatal("Validate accepted a receipt with all hops removed")
-	}
-	if _, err := json.Marshal(receipt); err == nil {
-		t.Fatal("MarshalJSON accepted a partial receipt")
 	}
 }
 
@@ -192,17 +181,5 @@ func TestGraphPathReceiptJSONRoundTrip(t *testing.T) {
 	}
 	if !reflect.DeepEqual(decoded, receipt) {
 		t.Fatalf("round-trip changed receipt:\n got: %#v\nwant: %#v", decoded, receipt)
-	}
-	var wire map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &wire); err != nil {
-		t.Fatalf("decode wire fixture: %v", err)
-	}
-	delete(wire, "hops")
-	partial, err := json.Marshal(wire)
-	if err != nil {
-		t.Fatalf("encode partial wire fixture: %v", err)
-	}
-	if err := json.Unmarshal(partial, &GraphPathReceipt{}); err == nil {
-		t.Fatal("UnmarshalJSON accepted a receipt with missing hops")
 	}
 }

@@ -72,9 +72,8 @@ func PrimeMutationAuthority(ctx context.Context) (provenance, refusal string) {
 		// and stamps the configured role. Its Ask-card coordinate alone
 		// grants no authority.
 		writer, ok := seam.WriterFrom(ctx)
-		if !ok || writer.Kind != seam.WriterKindToolFace || exec.OperationID == "" ||
-			writer.OperationID != string(exec.OperationID) {
-			return "tool_face", "face_provenance_missing"
+		if !ok || writer.Kind != seam.WriterKindToolFace {
+			return "tool_face", "face_role_missing"
 		}
 		if writer.FaceRole != string(seam.StandingAgentID) || exec.StandingAgentID != seam.StandingAgentID {
 			return "tool_face", "face_role_is_not_prime"
@@ -87,16 +86,18 @@ func PrimeMutationAuthority(ctx context.Context) (provenance, refusal string) {
 		!exec.StandingAgentAuthority.HasStandingAgentFullAuthority(exec.StandingAgentID)) {
 		return "unknown", seam.StandingAgentLacksFullAuthority
 	}
-	if origin.Kind != seam.WriterKindLocalGUI || accepted == nil || accepted.Kind != seam.WriterKindLocalGUI ||
-		accepted.AttachmentID == "" || accepted.ConversationID == "" || exec.OperationID == "" || exec.IsDelegatedConversation == nil {
-		return "unknown", "accepted_turn_provenance_missing"
+	if origin.Kind != seam.WriterKindLocalGUI || accepted == nil || accepted.Kind != seam.WriterKindLocalGUI || exec.IsDelegatedConversation == nil {
+		return "unknown", "not_an_attached_turn"
 	}
 
 	// Idle inbox wakes use the same attachment path as interactive turns.
 	// A child receiving inbox input can therefore carry no Work on this turn.
 	delegated, err := exec.IsDelegatedConversation(ctx)
 	if err != nil {
-		return "attached_turn", "conversation_provenance_unavailable"
+		cause, _ := diag.RedactOperatorSummary(err.Error())
+		slog.WarnContext(ctx, "could not read the helper's operator grant", "module", "tools", "operation_id", exec.OperationID, "cause", cause,
+			"effect", "the tool could not use full operator permissions")
+		return "attached_turn", "conversation_grant_read_failed"
 	}
 	if delegated {
 		return "child_conversation", "delegated_work"

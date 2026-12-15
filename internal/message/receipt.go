@@ -116,17 +116,15 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 			a.finalize(job, wireOutcome, &typedErr)
 			return
 		}
-		if localCommitUncertain(err) {
-			a.finishCommitFailure(job, result, receipt, err, log)
-			return
-		}
 		job.op.turn.Set("partial_commit_cause", operatorText(err.Error())) // its kind joins the cause chain below
-		job.op.turn.SetEffect(seam.EffectUnknown)
+		// The commit failed before its result line, so nothing was committed:
+		// the provider's partial work was seen and the transcript does not
+		// hold it, as in finishCommitFailure.
+		job.op.turn.SetEffect(seam.EffectObserved)
 		result.PartialCommitted = false
 		result.ConversationHeadID = cmd.ConversationHeadID
 		result.ConversationGeneration = cmd.ExpectedConversationGeneration
-		typedErr.UnderlyingCause.CauseChain = append(typedErr.UnderlyingCause.CauseChain, "partial_commit_failed: "+typedCauseType(err))
-		typedErr.Message += " Partial work could not be saved locally."
+		notePartialCommitFailure(&typedErr, err)
 		result.Error = &typedErr
 		receipt.Error = &typedErr
 	}

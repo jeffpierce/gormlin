@@ -45,7 +45,6 @@ type cacheEntry struct {
 
 type evictedMemo struct {
 	inboxIDs map[seam.OpaqueID]struct{}
-	inboxErr error
 }
 
 // The methods named *Locked run with TranscriptFiles.mapMu held.
@@ -77,24 +76,6 @@ func (c *parseCache) dropLocked(id string) {
 	c.bytes -= el.Value.(*cacheEntry).bytes
 	c.order.Remove(el)
 	delete(c.entries, id)
-}
-
-// noteCachedSize sets the transcript bytes of a cached state after an append
-// grew its file. A state that is no longer the cached one is left alone.
-func (f *TranscriptFiles) noteCachedSize(id string, state *transcriptFileState, bytes int64) {
-	f.mapMu.Lock()
-	el := f.cache.entries[id]
-	over := false
-	if el != nil && el.Value.(*cacheEntry).state == state {
-		entry := el.Value.(*cacheEntry)
-		f.cache.bytes += bytes - entry.bytes
-		entry.bytes = bytes
-		over = f.cache.bytes > transcriptCacheBudget
-	}
-	f.mapMu.Unlock()
-	if over {
-		f.startEviction()
-	}
 }
 
 // takeEvicted returns, and forgets, what the cache kept of a conversation it
@@ -203,7 +184,7 @@ func (f *TranscriptFiles) evictLocked(id string, seen *transcriptFileState) bool
 	if f.cache.evicted == nil {
 		f.cache.evicted = map[string]evictedMemo{}
 	}
-	f.cache.evicted[id] = evictedMemo{inboxIDs: seen.loadedInboxIdentities, inboxErr: seen.loadedInboxIdentityError}
+	f.cache.evicted[id] = evictedMemo{inboxIDs: seen.loadedInboxIdentities}
 	return true
 }
 

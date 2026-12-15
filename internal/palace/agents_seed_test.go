@@ -15,6 +15,7 @@ func TestEnsureAgentsDatabaseCreatesOnceAndPreservesExisting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	if err := store.EnsureAgentsDatabase(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -26,6 +27,7 @@ func TestEnsureAgentsDatabaseCreatesOnceAndPreservesExisting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, reopened)
 	if err := reopened.EnsureAgentsDatabase(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -44,6 +46,7 @@ func TestEnsureAgentsDatabaseRefusesMissingExistingSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	if err := store.EnsureAgentsDatabase(t.Context()); err != nil {
 		t.Fatal(err)
 	}

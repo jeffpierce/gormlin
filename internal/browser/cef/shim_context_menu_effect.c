@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_download.h"
 
 #define EFFECT_ID_CAP 128
 #define EFFECT_TEXT_CAP (32 * 1024)
@@ -153,17 +154,20 @@ int shim_context_menu_start_download(int handle, const unsigned short* url,
   cef_browser_host_t* host;
   cef_string_t target = {0};
   if (browser == NULL || slot == NULL || slot->retiring ||
-      /* Downloads are off in secure tabs: Save image never starts one there. */
-      (slot->context_kind != SHIM_CONTEXT_CONTENT && slot->context_kind != SHIM_CONTEXT_SHELL) ||
       url == NULL || url_len <= 0 || url_len > EFFECT_TEXT_CAP ||
       browser->get_host == NULL) goto failed;
+  shim_set_str(&target, url, url_len);
+  int owner, refusal = shim_download_boundary(browser, &owner);
+  if (refusal != SHIM_DOWNLOAD_ALLOWED) {
+    shim_download_report_refusal(refusal, owner, SHIM_DOWNLOAD_MENU, NULL, &target);
+    return SHIM_CONTEXT_DOWNLOAD_POLICY_REFUSED;
+  }
   host = browser->get_host(browser);
   if (host == NULL) goto failed;
   if (host->start_download == NULL) {
     host->base.release(&host->base);
     goto failed;
   }
-  shim_set_str(&target, url, url_len);
   host->start_download(host, &target);
   host->base.release(&host->base);
   return 0;

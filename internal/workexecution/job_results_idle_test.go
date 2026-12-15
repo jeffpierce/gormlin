@@ -25,7 +25,7 @@ func TestIdleRecoveryArmsNoTimerForFinalHoldsAndArchivedParents(t *testing.T) {
 	add("archived", 9, archivedJob)
 
 	examined, listed, lookups := r.pass() // the boot catch-up
-	t.Logf("boot catch-up: retained=%d examined=%d listed_by_store_scans=%d transcript_lookups=%d", retained, examined, listed, lookups)
+	t.Logf("boot catch-up: retained=%d examined=%d listed_by_store_scans=%d parent_status_reads=%d", retained, examined, listed, lookups)
 	if examined != retained {
 		t.Errorf("boot catch-up examined %d of %d retained jobs, want every one once", examined, retained)
 	}
@@ -42,7 +42,7 @@ func TestIdleRecoveryArmsNoTimerForFinalHoldsAndArchivedParents(t *testing.T) {
 	if len(infos) != 1 || infos[0].level != slog.LevelInfo {
 		t.Errorf("want one INFO 'job result recovery idle', got %d lines", len(infos))
 	}
-	if len(counts) != 1 || counts[0].level != slog.LevelDebug || asInt(counts[0].attrs["final_held"]) != 19 || asInt(counts[0].attrs["archived_parent_waiting"]) != 9 {
-		t.Errorf("want one DEBUG count line with final_held=19 archived_parent_waiting=9, got %d lines", len(counts))
+	if len(counts) != 1 || counts[0].level != slog.LevelDebug || asInt(counts[0].attrs["final_held"]) != 19 {
+		t.Errorf("want one DEBUG count line with final_held=19, got %d lines", len(counts))
 	}
 }

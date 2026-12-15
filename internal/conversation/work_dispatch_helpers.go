@@ -94,10 +94,10 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 		// returns success after installing the owner under journal.mu.
 		*admissionAttempted = true
 		if workCommand != nil {
-			_, err := files.AppendWorkAdmission(ctx, string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), acceptedJSON, *cmd.Origin, *workCommand)
+			_, err := files.AppendWorkAdmission(ctx, string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), acceptedJSON, *cmd.Origin, *workCommand, accepted.OperatorGrant)
 			return err
 		}
-		_, err := files.AppendAdmission(ctx, string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), acceptedJSON, *cmd.Origin)
+		_, err := files.AppendAdmission(ctx, string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), acceptedJSON, *cmd.Origin, accepted.OperatorGrant)
 		return err
 	}()
 	if err != nil {
@@ -108,20 +108,16 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 	return s.completeDispatchAdmissionAfterAppend(ctx, cmd, accepted, acceptedJSON, requireGUI)
 }
 
-// completeDispatchAdmissionAfterAppend can resume the exact operation after
-// its admission line is verified. Reused frames must match, not just share a key.
+// completeDispatchAdmissionAfterAppend adds the accepted frame, saves the chosen
+// route, and derives the pending title for the admission the caller appended.
 func (s *Store) completeDispatchAdmissionAfterAppend(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, acceptedJSON []byte, requireGUI bool) error {
 	return s.completeDispatchAdmissionWithChoice(ctx, cmd, accepted, acceptedJSON, requireGUI, false)
 }
 
 func (s *Store) completeDispatchAdmissionWithChoice(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, acceptedJSON []byte, requireGUI, choiceLocked bool) error {
-	stored, err := appendFrame(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID},
-		OperationID: accepted.OperationID, SchemaVersion: seam.SchemaAccepted, EventKey: "accepted", Payload: acceptedJSON, CreatedAt: accepted.CreatedAt})
-	if err != nil {
+	if _, err := appendFrame(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID},
+		OperationID: accepted.OperationID, SchemaVersion: seam.SchemaAccepted, EventKey: "accepted", Payload: acceptedJSON, CreatedAt: accepted.CreatedAt}); err != nil {
 		return err
-	}
-	if stored.ConversationID != cmd.ConversationID || stored.OperationID != accepted.OperationID || stored.SchemaVersion != seam.SchemaAccepted || stored.EventKey != "accepted" || string(stored.Payload) != string(acceptedJSON) {
-		return journalError(seam.CodeProtocolUnqualified, "accepted_frame_changed", "The existing accepted frame does not match the original admission.")
 	}
 	changedTitle, err := setPendingInputTitle(ctx, cmd.ConversationID, dispatchTitleInput(cmd))
 	if err != nil {

@@ -6,11 +6,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Preserve owner/group and discretionary permissions on an existing destination.
-// Failure aborts before publication; never replace a restricted file with the
-// staging directory's inherited, potentially broader permissions.
-const metadataCopiesData = false
-
 func preserveMetadata(source, stage string, info os.FileInfo) error {
 	flags := windows.SECURITY_INFORMATION(windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION)
 	sd, err := windows.GetNamedSecurityInfo(source, windows.SE_FILE_OBJECT, flags)

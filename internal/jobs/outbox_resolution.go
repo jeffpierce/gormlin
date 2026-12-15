@@ -184,7 +184,6 @@ func (s *Store) saveHeldResultResolution(ctx context.Context, command seam.HeldJ
 	if resolution.Choice == seam.JobResultChoiceDismiss {
 		fresh.Delivery.State = seam.JobResultDismissed
 		fresh.Delivery.ReasonCode = resolution.Cause
-		fresh.DeliveryEpoch = ""
 	}
 	if err := s.saveMutation(fresh); err != nil {
 		return body{}, err
@@ -221,7 +220,6 @@ func (s *Store) finishHeldResultDelivery(ctx context.Context, command seam.HeldJ
 	fresh.Delivery.Resolution = &resolution
 	fresh.Delivery.Revision++
 	fresh.Delivery.UpdatedAt = now()
-	fresh.DeliveryEpoch = ""
 	if err := s.saveMutation(fresh); err != nil {
 		return body{}, err
 	}

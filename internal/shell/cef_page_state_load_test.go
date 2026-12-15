@@ -3,6 +3,7 @@
 package shell
 
 import (
+	"context"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
@@ -38,7 +39,7 @@ func TestLateLoadStartAfterActivationIsReplayedWhenThatLoadFinishes(t *testing.T
 	load := state.loadGeneration()
 
 	kind, message := browserStateMessage(t, "tabs-after-late-start")
-	if err := state.post(seam.ModuleBrowser, host, 1, kind, message, receipt); err != nil {
+	if err := state.post(context.Background(), seam.ModuleBrowser, host, 1, kind, message, receipt); err != nil {
 		t.Fatalf("browser state after the late load start: %v", err)
 	}
 	if len(host.messages) != 0 {
@@ -53,7 +54,7 @@ func TestLateLoadStartAfterActivationIsReplayedWhenThatLoadFinishes(t *testing.T
 
 	// The page stays active: the next state goes straight through.
 	kind, next := browserStateMessage(t, "tabs-next")
-	if err := state.post(seam.ModuleBrowser, host, 1, kind, next, receipt); err != nil {
+	if err := state.post(context.Background(), seam.ModuleBrowser, host, 1, kind, next, receipt); err != nil {
 		t.Fatalf("next browser state: %v", err)
 	}
 	if len(host.messages) != 2 || host.messages[1] != next {
@@ -77,7 +78,7 @@ func TestSupersededLoadReplayDoesNotActivateANewerDocument(t *testing.T) {
 	}
 
 	kind, message := browserStateMessage(t, "tabs-held")
-	if err := state.post(seam.ModuleBrowser, host, 1, kind, message, receipt); err != nil {
+	if err := state.post(context.Background(), seam.ModuleBrowser, host, 1, kind, message, receipt); err != nil {
 		t.Fatalf("browser state while loading: %v", err)
 	}
 	if err := state.flushForLoad(older, host, 1, receipt); err != nil {
@@ -104,7 +105,7 @@ func TestLoadReplayBeforeRendererReadyKeepsStateForActivation(t *testing.T) {
 	state.beginActivation()
 	load := state.loadGeneration()
 	kind, message := browserStateMessage(t, "tabs-early")
-	if err := state.post(seam.ModuleBrowser, host, 1, kind, message, receipt); err != nil {
+	if err := state.post(context.Background(), seam.ModuleBrowser, host, 1, kind, message, receipt); err != nil {
 		t.Fatalf("browser state while loading: %v", err)
 	}
 	if err := state.flushForLoad(load, host, 1, receipt); err != nil {

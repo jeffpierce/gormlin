@@ -64,7 +64,6 @@ func searchSelectionURL(prefix, selection string) (string, string) {
 // the web items. The selected text is never logged; a search receipt shows
 // the engine's origin only.
 func (b *browserWiring) openContextMenuItemTab(ev cef.Event) {
-	secure := b.tabSecure(ev.Handle)
 	if ev.Kind == cef.EventContextViewSource {
 		target, refused := viewSourceTarget(ev.ContextTarget)
 		if refused != "" {
@@ -72,7 +71,7 @@ func (b *browserWiring) openContextMenuItemTab(ev cef.Event) {
 				"receipt", true, "handle", ev.Handle, "item", causeViewSource, "reason", refused)
 			return
 		}
-		b.openPageMenuTab(ev.Handle, target, secure, causeViewSource, secureLogURL(secure, ev.ContextTarget))
+		b.openPageMenuTab(ev.Handle, target, causeViewSource, ev.ContextTarget)
 		return
 	}
 	prefix := ""
@@ -91,19 +90,19 @@ func (b *browserWiring) openContextMenuItemTab(ev cef.Event) {
 			"receipt", true, "handle", ev.Handle, "item", causeSearchSelection, "reason", refused)
 		return
 	}
-	b.openPageMenuTab(ev.Handle, target, secure, causeSearchSelection, origin.Of(prefix))
+	b.openPageMenuTab(ev.Handle, target, causeSearchSelection, origin.Of(prefix))
 }
 
 // viewTabSource opens the source of the tab at handle in a new tab, for the
 // keyboard's View page source.
 func (b *browserWiring) viewTabSource(ctx context.Context, handle cef.Handle) error {
-	secure := b.tabSecure(handle)
-	private := b.tabPrivate(handle)
 	page := ""
 	b.mu.Lock()
-	if tab := b.tabs[handle]; tab != nil {
-		page = tab.URL
+	opener := b.tabs[handle]
+	if opener != nil {
+		page = opener.URL
 	}
+	opts := tabOptionsFromOpener(opener, causeViewSource)
 	b.mu.Unlock()
 	target, refused := viewSourceTarget(page)
 	if refused != "" {
@@ -111,15 +110,15 @@ func (b *browserWiring) viewTabSource(ctx context.Context, handle cef.Handle) er
 			"receipt", true, "handle", handle, "reason", refused)
 		return fmt.Errorf("view page source: %s", refused)
 	}
-	tabID, err := b.createTabWith(ctx, target, false, tabCreateOptions{secure: secure, private: private, cause: causeViewSource})
+	tabID, err := b.createTabWith(ctx, target, false, opts)
 	if err != nil {
 		b.log.Warn("browser view source tab failed", "effect", "page_source_not_opened",
 			"module", string(seam.ModuleBrowser), "receipt", true, "handle", handle,
-			"secure", secure, "url", tabLogURL(private, secure, page), "error", err)
+			"secure", opts.secure, "url", tabLogURL(opts.private, opts.secure, page), "error", err)
 		return err
 	}
 	b.log.Info("browser view source tab opened", "module", string(seam.ModuleBrowser),
-		"receipt", true, "source_handle", handle, "tab_id", tabID, "secure", secure,
-		"url", tabLogURL(private, secure, page))
+		"receipt", true, "source_handle", handle, "tab_id", tabID, "secure", opts.secure,
+		"url", tabLogURL(opts.private, opts.secure, page))
 	return nil
 }

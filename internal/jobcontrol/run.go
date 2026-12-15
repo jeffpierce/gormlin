@@ -50,6 +50,24 @@ func (a *Authority) run(launchCtx context.Context, e *execution, spec seam.JobPr
 		a.noProcess(e, "output_unavailable_before_launch", err)
 		return
 	}
+	if spec.BeforeLaunch != nil {
+		recheckErr := spec.BeforeLaunch(launchCtx)
+		// A stop or shutdown may have arrived while the check was in flight.
+		if err := launchCtx.Err(); err != nil {
+			e.publishReady()
+			a.finishOutput(e, true, true)
+			a.noProcess(e, "cancelled_before_creation", err)
+			return
+		}
+		if recheckErr != nil {
+			e.publishReady()
+			a.finishOutput(e, true, true)
+			a.refuseLaunchGrant(e, recheckErr)
+			return
+		}
+		// The guard is single use and belongs to this owner, not the launcher.
+		spec.BeforeLaunch = nil
+	}
 	p, launchErr := a.Launcher.Start(launchCtx, spec, e.capture.Offer)
 	e.process = p
 	if p == nil {

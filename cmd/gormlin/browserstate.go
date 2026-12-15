@@ -4,6 +4,7 @@ import (
 	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -239,29 +240,23 @@ func (b *browserWiring) refreshNavFlagsLocked() {
 func (b *browserWiring) RepostState() { b.postState() }
 
 // recordHistoryAddressLocked is called only after an address callback has
-// arrived. Native before-browse classifies the transition; this function
-// retains every fresh native visit, including traversal and reload. URL
-// equality is only a fallback for an address callback with no new native
-// navigation identity, which fences duplicate engine notifications.
+// arrived. library.DecideVisit says whether it is a new visit: a Secure or
+// Private tab records nothing (sign-in redirect hops included), and a fresh
+// native visit is retained, including traversal and reload.
 // visitor is the agent holding the input when the address was observed (historyVisitor), nil for a person.
 func (b *browserWiring) recordHistoryAddressLocked(tab *browserTabState, address string, visitor *seam.BrowserActor) (string, string, uint64) {
 	if tab == nil {
 		return "", "", 0
 	}
-	kind, requestID := tab.pendingHistoryKind, tab.pendingHistoryRequest
-	hasNativeNavigation := tab.pendingHistoryNavigation
+	requestID := tab.pendingHistoryRequest
+	decision := browserlibrary.DecideVisit(browserlibrary.VisitTab{Secure: tab.Secure, Private: tab.Private,
+		PendingKind: tab.pendingHistoryKind, FreshNavigation: tab.pendingHistoryNavigation, LastAddress: tab.lastHistoryAddress}, address)
 	tab.pendingHistoryKind, tab.pendingHistoryRequest, tab.pendingHistoryNavigation = "", 0, false
-	if tab.Private || address == "" || address == "about:blank" {
-		return "", "", requestID
-	}
-	if tab.Secure && b.secureIncognito() { // an incognito session keeps no history
-		return "secure_incognito_not_recorded", "", requestID
-	}
-	if !hasNativeNavigation && tab.lastHistoryAddress == address {
-		// An address callback without a fresh before-browse identity is a
-		// duplicate notification. This fallback never suppresses a genuine
-		// same-URL navigation, because those receive a new native signal.
-		return "address_duplicate", tab.historyEntryID, requestID
+	if !decision.Record {
+		if decision.Reason == "address_duplicate" {
+			return decision.Reason, tab.historyEntryID, requestID
+		}
+		return decision.Reason, "", requestID
 	}
 	entry := seam.BrowserHistoryEntry{ID: string(seam.NewOpaqueID()), URL: address, Title: tab.Title, ObservedAt: time.Now().UTC()}
 	b.attributeVisitLocked(&entry, tab, visitor)
@@ -269,15 +264,7 @@ func (b *browserWiring) recordHistoryAddressLocked(tab *browserTabState, address
 	tab.historyEntryID = entry.ID
 	tab.lastHistoryAddress = address
 	b.historyStatus.Revision++
-	switch kind {
-	case "traversal":
-		kind = "traversal_visit"
-	case "reload":
-		kind = "reload_visit"
-	case "":
-		kind = "unclassified_visit"
-	}
-	return kind, entry.ID, requestID
+	return decision.Reason, entry.ID, requestID
 }
 
 func (b *browserWiring) updateHistoryTitleLocked(tab *browserTabState, title string) {

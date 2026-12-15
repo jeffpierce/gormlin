@@ -172,8 +172,8 @@ func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRev
 		}
 	}
 	for _, a := range snapshot.Answers {
-		if a.ID == "" || a.TabID == "" || a.ConversationID == "" || a.RequestID == "" || a.OperationID == "" || a.ObservedURL == "" || a.State == "" || a.CreatedAt.IsZero() || a.UpdatedAt.IsZero() {
-			return 0, fmt.Errorf("browser library: invalid answer reference")
+		if a.ID == "" {
+			return 0, fmt.Errorf("browser library: answer reference has no id")
 		}
 	}
 	m := s.mem

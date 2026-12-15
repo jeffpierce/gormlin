@@ -42,7 +42,7 @@ func TestRetainedWorkFullResultPayloadBoundary(t *testing.T) {
 			if err = s.LoadChildOrigins(); err != nil {
 				t.Fatal(err)
 			}
-			producer := childOwnProducer(t, ctx, s, entry.Admission)
+
 			bodySize := seam.MaxJournalPayload - 4096
 			if oversized {
 				bodySize = seam.MaxJournalPayload + 4096
@@ -64,7 +64,7 @@ func TestRetainedWorkFullResultPayloadBoundary(t *testing.T) {
 			if _, err = s.transcriptFiles.AppendResult(ctx, string(result.ConversationID), string(result.OperationID), int64(entry.Command.Target.Generation), raw, nil, nil); err != nil {
 				t.Fatal(err)
 			}
-			got, readErr := s.readRetainedWorkFullResult(ctx, producer, entry.Command, result.OperationID, result.ReceiptID)
+			got, _, readErr := s.readColdChildProviderResult(ctx, entry.Command.WorkOriginID, seam.ChildResultSource{OperationID: result.OperationID, ReceiptID: result.ReceiptID})
 			if oversized {
 				if readErr == nil || got.Response != nil {
 					t.Fatalf("oversized source exposed partial result: err=%v", readErr)

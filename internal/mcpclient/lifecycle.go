@@ -166,11 +166,13 @@ func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 	if failure := unreadableSecret(p.config); failure != nil {
 		return m.finishPreparationFailure(p, *failure)
 	}
+	reviewedLaunches := m.reviewedLaunchMatches(p.config)
 	session, err := openRuntime(p.ctx, m.ctx, p.config, p.operationID, p.generation, p.revision, m.log, m.changed, m.confiner, m.requestDeps())
 	if err != nil {
 		return m.finishPreparationFailure(p, err)
 	}
 
+	session.reviewedLaunches = reviewedLaunches
 	m.mu.Lock()
 	if m.sessions == nil {
 		m.sessions = map[*runtimeSession]struct{}{}

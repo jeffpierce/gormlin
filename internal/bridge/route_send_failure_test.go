@@ -26,7 +26,6 @@ func TestRouterSendGUIGuardErrorPresentation(t *testing.T) {
 		cause    seam.RefusalCause
 	}{
 		{"identity", journal(seam.CodeConversationActionConflict, "command_identity_conflict"), seam.CodeConversationActionConflict, "conflicts with a saved request", seam.RefusalRevisionConflict},
-		{"reconcile identity", journal(seam.CodeConversationActionConflict, "command_reconcile_identity"), seam.CodeConversationActionConflict, "conflicts with a saved request", seam.RefusalRevisionConflict},
 		{"admitted", journal(seam.CodeConversationActionConflict, "command_already_admitted"), seam.CodeConversationActionConflict, "already accepted", seam.RefusalRevisionConflict},
 		{"uncertain", journal(seam.CodeRouteUnavailable, "command_effect_uncertain"), seam.CodeRouteUnavailable, "may already be on its way", seam.RefusalRevisionConflict},
 		{"in progress", journal(seam.CodeRouteUnavailable, "command_in_progress"), seam.CodeRouteUnavailable, "still being sent", seam.RefusalRevisionConflict},

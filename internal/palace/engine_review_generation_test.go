@@ -25,6 +25,7 @@ func TestReviewRetainedCorpusMatchesAFreshServiceAfterEveryWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	store.mu.Lock()
 	err = store.createLocked("second", "review")
 	store.mu.Unlock()

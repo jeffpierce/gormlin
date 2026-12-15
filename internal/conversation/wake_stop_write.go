@@ -2,18 +2,17 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // A retained wake is withdrawn before its recovery fact is written. Keep the
-// original receipt identity until the exact withdrawal is confirmed.
+// original receipt identity until that fact is written; a stop whose write
+// failed writes it again.
 type wakeStopWrite struct {
 	receipt seam.WakeStopReceipt
 	busy    bool
-	unknown bool
 }
 
 // settleWakeStop enters and leaves with f.mu held. Only the exact wake owns
@@ -24,12 +23,8 @@ func (s *Store) settleWakeStop(ctx context.Context, f *flightMemory, w *wakeReco
 		return seam.WakeStopReply{}, journalError(seam.CodeConversationBusy, "wake_stop_recording",
 			"The wake was withdrawn and its recovery record is still being saved.")
 	}
-	if a.unknown {
-		return seam.WakeStopReply{}, wakeStopWriteError(true)
-	}
 	err := func() error {
 		a.busy = true
-		a.unknown = true // If the writer panics, preserve the attempt for review.
 		f.mu.Unlock()
 		defer func() {
 			f.mu.Lock()
@@ -39,12 +34,11 @@ func (s *Store) settleWakeStop(ctx context.Context, f *flightMemory, w *wakeReco
 		flush()
 		return s.persistWakeStop(ctx, f, row, item)
 	}()
-	var attempted *TranscriptAppendError
-	a.unknown = errors.As(err, &attempted) && attempted.MayHaveWritten
 	if err != nil {
 		s.log.Warn("conversation.wake.stop_write_failed", "module", "conversation", "work_origin_id", item.ItemID,
-			"conversation_id", item.ConversationID, "stop_id", a.receipt.StopID, "cause", err.Error(), "outcome_unknown", a.unknown)
-		return seam.WakeStopReply{}, errors.Join(wakeStopWriteError(a.unknown), err)
+			"conversation_id", item.ConversationID, "stop_id", a.receipt.StopID, "cause", err.Error(),
+			"effect", "the wake stays withdrawn; the next stop writes its recovery record again")
+		return seam.WakeStopReply{}, errors.Join(wakeStopWriteError(), err)
 	}
 	w.stop, w.stopping = &a.receipt, nil
 	saved := a.receipt
@@ -79,49 +73,33 @@ func (s *Store) persistWakeStop(ctx context.Context, f *flightMemory, row *inbox
 	if _, err := readCoordinate(ctx, item.ConversationID); err != nil {
 		return err
 	}
+	// A queue-owned wake is withdrawn by settling its pending line.
+	var settleErr error
 	if row.replay != nil && !row.replay.SourceOwned {
-		return appendInboxSettledContext(ctx, s.transcriptFiles, item.ConversationID, item.ItemID, "stopped")
-	}
-	name, phase := goalWakeFactName, "superseded"
-	if item.Origin == "job" {
-		name, phase = jobResultWakeFact, "withdrawn"
-	}
-	facts, err := s.strictInboxClaimHistory(ctx, item.ConversationID, name)
-	if err != nil {
-		return err
-	}
-	// A concurrent edit or settlement may already have withdrawn this wake
-	// from durable recovery. Reuse that fact for the in-memory stop receipt.
-	for _, raw := range facts {
-		var fact struct {
-			Phase  string        `json:"phase"`
-			ItemID seam.OpaqueID `json:"item_id"`
-		}
-		if err := json.Unmarshal(raw, &fact); err != nil {
-			return err
-		}
-		if fact.ItemID == item.ItemID && fact.Phase == phase {
-			return nil
+		q, err := s.inboxQueue()
+		if err == nil {
+			_, settleErr = q.settled(item.ItemID, "stopped")
+		} else {
+			settleErr = err
 		}
 	}
-	if item.Origin == "goal" {
-		return s.supersedeGoalWake(ctx, item)
+	// The withdrawal is written without looking for an earlier one: an edit
+	// or settlement that already wrote it leaves a second, harmless line.
+	switch item.Origin {
+	case "goal":
+		return errors.Join(settleErr, s.supersedeGoalWake(ctx, item))
+	case "job":
+		return errors.Join(settleErr, s.supersedeJobWake(ctx, item, row.replay))
 	}
-	return s.supersedeJobWake(ctx, item)
+	return settleErr
 }
 
-func wakeStopWriteError(unknown bool) error {
-	err := seam.TypedError{
+func wakeStopWriteError() error {
+	return seam.TypedError{
 		Code: seam.CodeDispatchJournalFailed, Phase: seam.PhaseCommit,
 		Retryability: seam.RetrySafeAfterBackoff, Fallback: seam.FallbackNever,
 		Resumption: seam.ResumptionNone, Presentation: seam.PresentationOperatorAttention,
 		Message:         "The wake was withdrawn, but its recovery record could not be saved. Retry this stop.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: "wake_stop_write_failed"},
 	}
-	if unknown {
-		err.Retryability = seam.RetryNever
-		err.Message = "The wake was withdrawn, but the recovery record outcome is unknown."
-		err.UnderlyingCause.Type = "wake_stop_write_unknown"
-	}
-	return err
 }

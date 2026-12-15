@@ -1,4 +1,4 @@
-import { subscribePushedRead } from '../bridge/stateTopic';
+import { createPushedReadController } from '../bridge/stateTopic';
 import { bridgeFailureText } from '../bridge/bridgeFailureText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
@@ -7,8 +7,6 @@ import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
 import { goalIsLive, goalTargets } from '../goals/goalSummary';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { sameGoalProjection } from './goalProjection';
-
-/** Re-read cadence while an operation is live; the read also follows every transcript change. */
 
 export interface ActiveGoal {
   /** The conversation's newest goal that is not completed or stopped, or null when it has none. */
@@ -25,7 +23,7 @@ export interface ActiveGoal {
  * background read keeps the last observed goal; "no goal" is not an error and
  * renders nothing.
  */
-export function useActiveGoal(client: HostClient, ready: boolean, coordinate: ConversationCoordinate | null, revision: string, live: boolean): ActiveGoal {
+export function useActiveGoal(client: HostClient, ready: boolean, coordinate: ConversationCoordinate | null, revision: string): ActiveGoal {
   const conversationId = coordinate?.conversation_id;
   const standingAgentId = coordinate?.standing_agent_id;
   const [loaded, setLoaded] = useState<{ readonly id: string | undefined; readonly goal: GoalView | null }>({ id: conversationId, goal: null });
@@ -39,7 +37,7 @@ export function useActiveGoal(client: HostClient, ready: boolean, coordinate: Co
     const mine = epoch.current;
     try {
       const reply = await client.readGoals({ conversation_id: conversationId, standing_agent_id: standingAgentId },
-        { allPages: true, thisConversation: true, excludeCompleted: true, projection: 'current' });
+        { allPages: true, thisConversation: true, unfinishedOnly: true, projection: 'current' });
       const mineNow = reply.goals.filter((goal) => goalIsLive(goal) && goalTargets(goal, conversationId));
       mineNow.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
       if (epoch.current === mine) {
@@ -60,10 +58,10 @@ export function useActiveGoal(client: HostClient, ready: boolean, coordinate: Co
   useEffect(() => { epoch.current += 1; setError(null); }, [conversationId]);
   useEffect(() => { void refresh(); }, [refresh, revision]);
   useEffect(() => {
-    if (!live) return undefined;
+    if (!ready || !conversationId) return undefined;
     // A goal is a job file plus the work it drives: read it again when either moves.
-    return subscribePushedRead(client, ['jobs', 'global_work'], refresh, { minGapMs: 1000 });
-  }, [client, live, refresh]);
+    return createPushedReadController(client, ['jobs', 'global_work'], refresh, { minGapMs: 1000, initialRead: false }).dispose;
+  }, [client, ready, conversationId, refresh]);
 
   const goal = loaded.id === conversationId ? loaded.goal : null;
   const control = useCallback((action: Extract<GoalAction, 'pause' | 'resume' | 'stop'>) => {

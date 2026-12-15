@@ -91,8 +91,8 @@ func (s *Store) refuseArchive(action string, cmd seam.ConversationArchiveCommand
 // ArchiveConversation moves the transcript into transcripts/archive/ and drops
 // the conversation from every in-process index at once. While a reply, a
 // message delivery, a rollover or the conversation's own creation is writing
-// into it, the archive waits for that and then applies. Messages queued in it
-// travel with its transcript. Work the conversation started that is still out
+// into it, the archive waits for that and then applies. Messages waiting in its
+// queue stay in the inbox queue log, held for review. Work the conversation started that is still out
 // (jobs, Jobs runs, child results) keeps its results for it: they are held
 // while it is archived and delivered when it comes back. An agent whose Main
 // it is gets a new Main.
@@ -119,8 +119,10 @@ func (s *Store) archiveQuiet(ctx context.Context, cmd seam.ConversationArchiveCo
 }
 
 // UnarchiveConversation moves the transcript back; the catalog lists it again,
-// work held for it resumes, and the messages it had queued come back for review.
-// One that is already active is answered as unarchived.
+// work held for it resumes, and the messages it had queued are in its queue
+// for review (archive held them; conversation_archive_memory.go). One that is
+// already active is answered as unarchived; an inbox queue log that cannot be
+// read refuses it.
 func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
 	// The catalog push goes out after hub.action is released (deferred calls run last-in first).
 	ctx, flushNotifications := stateNotificationScope(ctx)
@@ -145,6 +147,16 @@ func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.Conversation
 		s.logArchive("unarchive applied", cmd, rep, "decision", "already_active", "cause", "transcript_in_active_folder", "stale_archive_copy_removed", removed)
 		return rep, nil
 	}
+	// Its held messages come back for review, not for delivery: put the queue
+	// log back while it is still archived (once per process), so the restore
+	// holds them. A log that cannot be read refuses the unarchive: moved back
+	// first, the restore that reads the log later finds the conversation
+	// listed and sends a message an archive before the boot restore left there.
+	if err := s.RestoreDurableInbox(ctx); err != nil {
+		s.log.Warn("conversation.inbox.unarchive_restore_failed", "module", "conversation", "conversation_id", cmd.ConversationID,
+			"cause", err.Error(), "effect", "the unarchive is refused and the conversation stays archived until the inbox queue log can be read")
+		return s.refuseArchive("unarchive", cmd, fmt.Errorf("the conversation stays archived: its saved queued messages could not be read to keep them held for review (%w)", err))
+	}
 	// Match archive/delete placement ordering: the action lock is acquired
 	// first, then the exact conversation's lifecycle lease. Release the lease
 	// as soon as the move completes, before publishing the catalog change.
@@ -160,8 +172,7 @@ func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.Conversation
 		return s.refuseArchive("unarchive", cmd, err)
 	}
 	hub.bumpCatalog(ctx)
-	restored := s.restoreConversationInbox(ctx, files, cmd.ConversationID)
-	s.logArchive("unarchived", cmd, rep, "inbox_items_restored", restored)
+	s.logArchive("unarchived", cmd, rep)
 	signalWork(WorkChangeUnarchive)
 	return rep, nil
 }
@@ -206,6 +217,14 @@ func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCom
 	defer flushNotifications()
 	hub.action.Lock()
 	defer hub.action.Unlock()
+	// The inbox queue log's items go back in memory first (once per process,
+	// before any conversation lock, as unarchive does), so the delete settles
+	// them with the rest; a log that cannot be read yet is settled by the
+	// restore that reads it, which finds no transcript for them.
+	if restoreErr := s.RestoreDurableInbox(ctx); restoreErr != nil {
+		s.log.Info("conversation.inbox.delete_before_restore", "module", "conversation", "conversation_id", cmd.ConversationID, "cause", restoreErr.Error(),
+			"effect", "its saved queued messages are settled as conversation_deleted when the inbox queue log is next put back")
+	}
 	files, err := s.archiveFiles()
 	if err != nil {
 		return s.refuseArchive("delete", cmd, err)

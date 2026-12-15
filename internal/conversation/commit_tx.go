@@ -2,16 +2,14 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Shared commit body: it keeps the normal command/generation guards. Its caller
-// owns the recovery bookkeeping around it.
+// Shared commit body: it writes the pair and the result line at the next
+// generation. Its caller owns the recovery bookkeeping around it.
 func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult, err error) {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
@@ -24,34 +22,23 @@ func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult
 	}
 	req.TranscriptFiles = files
 	defer files.lockCommit(req.ConversationID, "commit_pair")()
-	if err := validateCommitPayload(req); err != nil {
-		return result, err
+	// The result line is what commits the turn (appendCommittedResult writes
+	// none for an empty result): without it the pair would be written and
+	// nothing committed.
+	if len(req.Result) == 0 {
+		return result, errors.New("conversation commit requires its terminal result")
 	}
 	newGeneration := req.ExpectedGeneration + 1
-	prior, found, err := files.FindResult(ctx, req.ConversationID, req.OperationID, newGeneration)
-	if err != nil {
-		return result, uncertainCommitError(err)
-	}
-	defer func() {
-		if found && err != nil {
-			err = uncertainCommitError(err)
-		}
-	}()
-	if !found {
-		if err := validateDispatchCommit(ctx, req); err != nil {
-			return result, err
-		}
-	}
 	old, err := transcriptHead(ctx, files, req.ConversationID)
 	if err != nil {
-		return result, uncertainCommitError(fmt.Errorf("conversation: read head: %w", err))
+		return result, fmt.Errorf("conversation: read head: %w", err)
 	}
 	result.OldHead = old
-	if old.Generation != req.ExpectedGeneration && !found {
+	// The pair is numbered by generation: a second pair at a generation that
+	// is already committed replaces the first in every reader
+	// (committedFold.commit), so a head that moved is refused, not overwritten.
+	if old.Generation != req.ExpectedGeneration {
 		return result, &StaleGenerationError{Expected: req.ExpectedGeneration, Current: old.Generation}
-	}
-	if in, ok := dispatchIntentFor(req.OperationID); ok && !found && !in.Active && terminalOperationState(in.State) {
-		return result, &DuplicateCommandError{CommandID: req.CommandID}
 	}
 
 	if req.UserMessage.Provenance == nil {
@@ -77,19 +64,7 @@ func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult
 	if err != nil {
 		return result, fmt.Errorf("append canonical assistant transcript body: %w", err)
 	}
-	newHeadID := newUUID()
-	if found {
-		var priorResult seam.Result
-		if err := json.Unmarshal(prior, &priorResult); err != nil {
-			return result, err
-		}
-		if string(priorResult.ConversationID) != req.ConversationID || string(priorResult.OperationID) != req.OperationID ||
-			int64(priorResult.ConversationGeneration) != newGeneration || priorResult.ConversationHeadID == "" {
-			return result, fmt.Errorf("retry terminal transcript body has inconsistent commit coordinates")
-		}
-		newHeadID = string(priorResult.ConversationHeadID)
-	}
-	newHead := makeHead(req.ConversationID, newHeadID, newGeneration, req.AssistantMessage.MessageID, time.Now().UTC())
+	newHead := makeHead(req.ConversationID, newUUID(), newGeneration, req.AssistantMessage.MessageID, time.Now().UTC())
 	result.NewHead, result.ReceiptID = newHead, req.ReceiptID
 	native, err := completedNativeSession(req, newHead)
 	if err != nil {
@@ -97,43 +72,22 @@ func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult
 	}
 	// Prepare native continuation before the result boundary. It is qualified by
 	// the exact new head and cannot be used while that head remains uncommitted.
-	if !found {
-		if err := appendNativeSession(ctx, files, req.ConversationID, native); err != nil {
-			return result, err
-		}
+	if err := appendNativeSession(ctx, files, req.ConversationID, native); err != nil {
+		return result, err
 	}
 	if err := appendCommittedResult(ctx, req, result); err != nil {
-		return result, commitPublicationError(err)
+		return result, err
 	}
 	// The batch route reader holds commitMu as well as the catalog action
 	// owner. Publish head invalidation before releasing this commit boundary.
-	if !found {
-		hub.bumpCatalog(ctx)
-	}
-	// Return the canonical committed metadata, not this invocation's clock.
-	// The exact historical head may no longer be the newest head on a retry.
-	heads, err := headHistory(ctx, files, seam.OpaqueID(req.ConversationID))
-	if err != nil {
-		return result, uncertainCommitError(fmt.Errorf("read committed head metadata: %w", err))
-	}
-	retained := false
-	for _, head := range heads {
-		if head.HeadID == newHead.HeadID && head.Generation == newHead.Generation && head.MessageID == newHead.MessageID {
-			newHead, result.NewHead, retained = head, head, true
-			break
-		}
-	}
-	if !retained {
-		return result, uncertainCommitError(fmt.Errorf("committed result has no exact retained head metadata"))
-	}
-	// Result is now the durable authority. Derived head facts and in-process
+	hub.bumpCatalog(ctx)
+	// The result line is written, so the turn is committed and newHead is the
+	// head it wrote; nothing is read back. Derived head facts and in-process
 	// bookkeeping must never turn a successful commit into a reported rollback.
-	if !found {
-		if err := files.AppendFact(ctx, req.ConversationID, factHead, newHead); err != nil {
-			slog.Warn("conversation committed result; trailing head fact unavailable", "module", "conversation", "receipt", true,
-				"conversation_id", req.ConversationID, "operation_id", req.OperationID, "head_id", newHead.HeadID,
-				"effect", "head is reconstructed from the committed result", "cause", err)
-		}
+	if err := files.AppendFact(ctx, req.ConversationID, factHead, newHead); err != nil {
+		slog.Warn("conversation committed result; trailing head fact unavailable", "module", "conversation", "receipt", true,
+			"conversation_id", req.ConversationID, "operation_id", req.OperationID, "head_id", newHead.HeadID,
+			"effect", "head is reconstructed from the committed result", "cause", err)
 	}
 	updateDispatchIntent(req.OperationID, func(d *dispatchIntent) { d.PairCommitted = true })
 	if err := settleDispatchIntent(ctx, req.OperationID, req.Outcome); err != nil {

@@ -25,7 +25,7 @@ func (a *ManagedAdapter) CompactContext(ctx context.Context, req seam.DispatchRe
 	source := *req.Continuation.Decision.Session
 	if source.ProviderSessionID == "" || source.ProviderTurnID == "" || req.Command.OperationID == "" || req.Command.TraceID == "" ||
 		req.Binding != a.binding || req.Continuation.Decision.NativeHome != a.affinity ||
-		(a.routeModel && (req.RouteModel == nil || !req.RouteModel.RouteModelIntent.Complete() || !req.RouteModel.ProvenanceValid() || req.RouteModel.BindingProjection() != a.binding)) ||
+		(a.routeModel && (req.RouteModel == nil || !req.RouteModel.RouteModelIntent.Complete() || req.RouteModel.BindingProjection() != a.binding)) ||
 		(!a.routeModel && req.RouteModel != nil) ||
 		!managedCredentialMatchesRequest(req.Credential, a.admission.Binding, a.affinity) {
 		return result, managedFailure("context_compaction_identity_mismatch")

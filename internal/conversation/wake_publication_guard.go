@@ -1,19 +1,13 @@
 package conversation
 
-import (
-	"reflect"
+import "github.com/jeffpierce/gormlin/internal/seam"
 
-	"github.com/jeffpierce/gormlin/internal/seam"
-)
-
-// wakePublicationReplay checks identity before publication while flight.mu is
-// held. A previously consumed or rehomed wake is never recreated or replaced.
-func wakePublicationReplay(f *flightMemory, wake seam.WakeAdmission, cmd seam.WakeCreateCommand) (bool, error) {
-	if old := f.wakes[wake.WorkOriginID]; old != nil {
-		if reflect.DeepEqual(old.admission, wake) && reflect.DeepEqual(old.command, cmd) {
-			return true, nil
-		}
-		return false, admissionConflict("wake_identity_changed", "The retained wake already belongs to a different admission.")
+// wakePublicationReplay says whether the wake is already queued, while flight.mu
+// is held: a wake saved under this origin id is replayed as saved. An inbox item,
+// submission or move that holds the id for another request is refused.
+func wakePublicationReplay(f *flightMemory, wake seam.WakeAdmission) (bool, error) {
+	if f.wakes[wake.WorkOriginID] != nil {
+		return true, nil
 	}
 	if _, exists := f.inbox[wake.WorkOriginID]; exists {
 		return false, admissionConflict("wake_inbox_identity_exists", "An inbox item already owns this wake identity; it cannot be replaced.")

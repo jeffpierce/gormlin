@@ -17,6 +17,8 @@ type Config struct {
 	MediaObjects              GeneratedMediaWriter // model-produced images (generated_media_store.go)
 	ReadConfigRevision        func(context.Context) (seam.ConfigRevision, error)
 	ReadAdmissionConfig       func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error)
+	CaptureOperatorGrant      func(context.Context, seam.OperatorGrantSnapshot) (*seam.OperatorGrantSnapshot, error)
+	CheckOperatorGrant        func(context.Context, *seam.OperatorGrantSnapshot) error
 	RoutePools                RoutePoolSource // named route pools a choice may reference; nil refuses pool choices
 	ReadRouteModelChoice      func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
 	RecordModelUnavailable    func(context.Context, seam.OpaqueID, seam.RouteModelCoordinate, int, string) error

@@ -15,6 +15,7 @@ func (s *Store) PrepareInboxSteer(ctx context.Context, conversation, operation, 
 	if conversation == "" || operation == "" || item == "" {
 		return false, nil
 	}
+	s.awaitInboxRestore(ctx)
 	ctx, flush := stateNotificationScope(ctx)
 	defer flush()
 	f := s.flight()

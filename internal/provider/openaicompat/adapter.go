@@ -162,7 +162,6 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 		return out, err
 	}
 	defer resp.Body.Close()
-	seam.ObserveProviderHandoff(ctx, req.UsageObserver)
 	unit.SetEffect(seam.EffectObserved) // the host read the request and answered
 	requestID := openai.BoundedRequestID(resp.Header.Get("x-request-id"))
 	unit.Set("status", resp.StatusCode)
@@ -173,6 +172,7 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return r.httpFailure(ctx, resp, out)
 	}
+	seam.ObserveProviderHandoff(ctx, req.UsageObserver) // only an accepted request hands the inbox input over
 	var result seam.DispatchOutcome
 	var dispatchErr error
 	stopReply := unit.Stage("reply")

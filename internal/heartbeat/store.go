@@ -39,7 +39,9 @@ type Store struct {
 	loaded      bool
 	schedules   map[string]*seam.HeartbeatSchedule
 	occurrences map[string]*seam.HeartbeatOccurrence
-	rebuilt     map[string]bool
+	// restored names the occurrences reconstructed from a schedule's saved
+	// record at load; any wake they name belonged to the earlier process.
+	restored    map[string]bool
 	savePending bool
 }
 
@@ -82,23 +84,20 @@ func (s *Store) loadLocked() error {
 		if err == nil {
 			// A saved trigger is read back in its normalized form; its
 			// NextDueAt is kept as saved (zero: not due; set: fired, not
-			// claimed yet, so it is claimed once).
+			// claimed yet, so it is claimed once). The rest of a saved schedule
+			// was checked when it was created and is used as saved.
 			saved.Trigger = timing.Trigger()
-			err = validateScheduleInput(saved.StandingAgentID, saved.Destination, saved.Binding, saved.RouteModel, saved.ExpectedConfigRevision, timing, saved.Prompt, saved.NextDueAt)
 		}
 		if err != nil {
 			return fmt.Errorf("heartbeat: saved schedule %q: %w", saved.ScheduleID, err)
 		}
 		loaded[string(saved.ScheduleID)] = &saved
 	}
-	if err := validateSavedClaims(loaded, doc.Claims); err != nil {
-		return err
-	}
 	s.schedules, s.loaded = loaded, true
-	s.rebuilt = make(map[string]bool)
+	s.restored = make(map[string]bool)
 	rebuilt, interrupted := 0, 0
 	for _, item := range s.schedules {
-		if ok, unrun := s.rebuildLastSnapshot(item, doc.Claims[string(item.ScheduleID)]); ok {
+		if ok, unrun := s.rebuildLastSnapshot(item, savedClaimFor(item, doc.Claims)); ok {
 			rebuilt++
 			if unrun {
 				interrupted++
@@ -119,9 +118,7 @@ func (s *Store) persistLocked() error {
 		saved.Revision, saved.Listening = 0, nil // Listening is a read-time projection, never saved
 		doc.Schedules = append(doc.Schedules, saved)
 		if o := s.occurrences[string(item.LastOccurrenceID)]; o != nil {
-			if exact, restarted := s.rebuilt[string(o.OccurrenceID)]; !restarted || exact {
-				doc.Claims[string(item.ScheduleID)] = snapshotClaim(*o)
-			}
+			doc.Claims[string(item.ScheduleID)] = snapshotClaim(*o)
 		}
 	}
 	sort.Slice(doc.Schedules, func(i, j int) bool { return doc.Schedules[i].ScheduleID < doc.Schedules[j].ScheduleID })

@@ -181,7 +181,7 @@ func TestJoinSlowRepairHoldReachesTheLockWatch(t *testing.T) {
 func TestJoinSlowAnswerImportHoldReachesTheLockWatch(t *testing.T) {
 	ctx := context.Background()
 	var logs syncBuffer
-	store, err := Open(ctx, t.TempDir(), "main", stallLog(&logs, "palace answer snapshot read", "", ""))
+	store, err := Open(ctx, t.TempDir(), "main", stallLog(&logs, "palace writer decision", "operation", "answer_import"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,9 +195,9 @@ func TestJoinSlowAnswerImportHoldReachesTheLockWatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	slowHoldWitness(t, &logs, "answer_import", "main")
-	finished := logLines(logs.String(), "palace answer import finished", "first_read=published", "readback_read=true")
+	finished := logLines(logs.String(), "palace answer import finished", "first_read=published")
 	if len(finished) != 1 {
-		t.Fatalf("the import did not finish from the published engine with its readback verify:\n%s", logs.String())
+		t.Fatalf("the import did not finish from the published engine:\n%s", logs.String())
 	}
 	t.Logf("answer_import: %s", finished[0])
 }

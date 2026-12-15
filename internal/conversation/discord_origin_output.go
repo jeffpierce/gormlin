@@ -35,6 +35,11 @@ func (s *Store) enqueueDiscordOrigins(ctx context.Context, endpoint seam.Surface
 		}
 		operation, start := discordOriginOperation(source)
 		if operation == "" {
+			if moved, op, from, ok := s.discordOriginFollowed(ctx, source); ok {
+				source, operation, start = moved, op, from
+			}
+		}
+		if operation == "" {
 			if source.rebuilt {
 				d, err := s.enqueueDurableDiscordOrigin(ctx, endpoint, source)
 				if err != nil {
@@ -130,25 +135,6 @@ func discordOriginOperation(source discordSource) (seam.OpaqueID, int64) {
 		}
 	}
 	return "", 0
-}
-
-// An original request without a qualified admission/result remains unobserved;
-// never substitute a different turn from the same conversation.
-func (s *Store) noteDiscordOriginUnobserved(source discordSource) {
-	st := discordState
-	st.mu.Lock()
-	report := false
-	for key, current := range st.sources {
-		if current.item == source.item && !current.outputUnobserved {
-			current.outputUnobserved = true
-			st.sources[key] = current
-			report = true
-		}
-	}
-	st.mu.Unlock()
-	if report {
-		s.log.Warn("conversation.discord.origin_output_unobserved", "module", "conversation", "item_id", source.item, "conversation_id", source.conversation, "effect", "original reply is not projected without its accepted operation identity", "cause", "original accepted operation or terminal result is not yet available")
-	}
 }
 
 func sameDiscordOriginDestination(a, b seam.DiscordDestination) bool {

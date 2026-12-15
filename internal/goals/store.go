@@ -22,10 +22,9 @@ var ErrContinuationInactive = errors.New("goal is no longer active")
 // process memory that ends with the process. A goal's file is written under that goal's own lock and
 // nothing else waits for it (goal_locks.go has the whole lock map).
 type Store struct {
-	homes           *homes.Homes
-	resolver        seam.GoalTargetResolver
-	log             *slog.Logger
-	coverageStarter seam.GoalAcceptedWorkStarter
+	homes    *homes.Homes
+	resolver seam.GoalTargetResolver
+	log      *slog.Logger
 	// moveModelChoice gives a moved goal's destination chat a model when it has none (move_model_choice.go).
 	moveModelChoice MoveModelChoiceInheritor
 
@@ -62,13 +61,6 @@ type Store struct {
 	cache goalCache
 	// titles are the child command jobs' titles, read from their files once (job_title_cache.go).
 	titles jobTitles
-}
-
-// SetAcceptedWorkStarter is composed before goal commands are admitted.
-func (s *Store) SetAcceptedWorkStarter(starter seam.GoalAcceptedWorkStarter) {
-	if s != nil {
-		s.coverageStarter = starter
-	}
 }
 
 func NewStore(l *homes.Homes, resolver seam.GoalTargetResolver, log *slog.Logger) *Store {

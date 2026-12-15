@@ -28,11 +28,6 @@ func (s *Store) MarkDispatched(ctx context.Context, id seam.OpaqueID, at time.Ti
 	if v.FinishedAt != nil {
 		return errors.New("usage dispatch marker after terminal attempt")
 	}
-	if s.dispatchGuard != nil {
-		if err := s.dispatchGuard(ctx, v.Attribution.OperationID); err != nil {
-			return err
-		}
-	}
 	if err := s.guardPolicyEffect(ctx, v); err != nil {
 		return err
 	}

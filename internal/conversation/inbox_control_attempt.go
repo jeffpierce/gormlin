@@ -7,7 +7,7 @@ import (
 )
 
 // inboxControlAttempt retains the first control's immutable identity and
-// command while its durable inbox queue line is being reconciled.
+// command while its queued line is appended to the inbox queue log.
 type inboxControlAttempt struct {
 	request   seam.LiveControlBegin
 	command   seam.LiveControlCommand

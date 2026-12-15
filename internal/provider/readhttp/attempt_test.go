@@ -3,6 +3,7 @@ package readhttp
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,8 +79,18 @@ func TestEachGetAttemptWritesOneEventOnOneTrace(t *testing.T) {
 	if first.TraceID == "" || first.TraceID != last.TraceID || first.UnitID == last.UnitID {
 		t.Fatalf("attempts not on one trace: %q %q", first.TraceID, last.TraceID)
 	}
-	if first.MustRecord || last.MustRecord {
-		t.Fatal("a retried or answered attempt must follow the floor, not reach Recent problems")
+	// A retried attempt is INFO written at every level with its cause and
+	// will_retry=true, never a Recent problems row.
+	if retry, _ := field(first, "will_retry"); !first.MustRecord || first.Level != slog.LevelInfo || retry != "true" {
+		t.Fatalf("retried attempt: must=%v level=%s will_retry=%q", first.MustRecord, first.Level, retry)
+	}
+	// Answered after a retried failure: the retried cause is written at every
+	// level (durable INFO), still never a Recent problems row.
+	if !last.Durable || !last.MustRecord || last.Level != slog.LevelInfo {
+		t.Fatalf("answered attempt after a retry: durable=%v must=%v level=%s", last.Durable, last.MustRecord, last.Level)
+	}
+	if cause, _ := field(last, "retried_cause"); !strings.HasPrefix(cause, "retryable_status: HTTP 503") {
+		t.Fatalf("retried_cause = %q, want the first attempt's cause", cause)
 	}
 }
 

@@ -91,10 +91,6 @@ func (r *Runtime) SetValuator(valuator seam.UsageValuator) {
 func (r *Runtime) SetGoalOperationStateReader(reader seam.GoalOperationStateReader) {
 	if r != nil {
 		r.operationStateReader = reader
-		starter, _ := reader.(seam.GoalAcceptedWorkStarter)
-		if r.store != nil {
-			r.store.SetAcceptedWorkStarter(starter)
-		}
 	}
 }
 
@@ -125,13 +121,6 @@ func (r *Runtime) SetCommandKickoff(kickoff func(context.Context, seam.GoalRecei
 	if r != nil {
 		r.kickoff = kickoff
 	}
-}
-
-func (r *Runtime) TargetResolver(reader interface {
-	ReadContextSuccessor(context.Context, seam.OpaqueID) (seam.ContextRollover, error)
-	ReadConversationCoordinate(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, error)
-}) seam.GoalTargetResolver {
-	return targetResolver{reader: reader}
 }
 
 func (r *Runtime) ReadGoal(ctx context.Context, q seam.GoalReadQuery) (seam.GoalReadReply, error) {

@@ -49,16 +49,20 @@ func (s *Store) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query 
 	s.attributeOne(ctx, endpoint, &view)
 	reply := seam.ReviewReply{Proposal: &view}
 	if query.Action == "file" {
+		if query.Digest != "" && query.Digest != view.Digest {
+			return seam.ReviewReply{}, staleDiffPage(query, view)
+		}
 		if proposal.RunSet != nil {
 			diff, err := runSetFile(proposal, query.LocationID, query.Path)
-			reply.Diff = &diff
-			return reply, err
+			if err != nil {
+				reply.Diff = &diff
+				return reply, err
+			}
+			return pagedFileReply(reply, diff, query)
 		}
 		for _, file := range proposal.Snapshot.Files {
 			if file.Path == query.Path {
-				diff := file.Diff
-				reply.Diff = &diff
-				return reply, nil
+				return pagedFileReply(reply, file.Diff, query)
 			}
 		}
 		return seam.ReviewReply{}, errors.New("review: requested file is not in the retained manifest")

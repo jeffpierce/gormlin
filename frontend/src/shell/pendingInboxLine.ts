@@ -15,13 +15,17 @@ export function inboxDeliveryUncertain(item: ItemState): boolean {
   return ['host_interrupted_delivery_unknown', 'provider_handoff_unconfirmed'].includes(item.cause ?? '');
 }
 
+// The host could not save the message, so it kept nothing: the message goes
+// back to the composer or is sent again as it is.
+const NOT_SAVED = 'ERR-DISPATCH-JOURNAL-FAILED';
+
 // Bridge error codes describe host replies. Transport errors leave the row
 // queued unless the transport knows it never posted the request.
 export function submissionFailure(code: string, unsent: boolean, earlierReplyMissing = false) {
   const refused = code.startsWith('ERR-') && !['ERR-ROUTE-UNAVAILABLE', 'ERR-UNSAFE-RETRY', 'ERR-CONVERSATION-BUSY'].includes(code);
   const replyMissing = earlierReplyMissing || (!unsent && !refused);
-  const restorable = !replyMissing && (unsent || ['ERR-PROTOCOL-UNQUALIFIED', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING'].includes(code));
-  return { refused, replyMissing, restorable, retryable: !refused };
+  const restorable = !replyMissing && (unsent || ['ERR-PROTOCOL-UNQUALIFIED', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING', NOT_SAVED].includes(code));
+  return { refused, replyMissing, restorable, retryable: !refused || code === NOT_SAVED };
 }
 
 /** "Queued" for as long as the item waits to be delivered, whatever the host
@@ -30,6 +34,24 @@ export function queuedStateWord(item: ItemState): string {
   if (item.state === 'failed') return STOPPED_CAUSES.includes(item.cause ?? '') ? 'Stopped' : 'Delivery failed';
   if (item.state === 'removed') return 'Removed';
   return item.state === 'cancelled' ? 'Stopped' : 'Queued';
+}
+
+/** Whether a waiting item shows its word. "Queued" means the message can
+ * still be taken back (Esc, or Remove in its menu). Once the host has taken it
+ * for a turn it is sent: it carries no word, so a row never says Queued after
+ * the take-back is gone (gormlin_bugs:653: Jeff counted ten seconds of
+ * "Queued" that Esc could no longer undo). */
+export function stateWordShown(item: ItemState): boolean {
+  return item.state !== 'preparing';
+}
+
+const MOVING_CAUSES: readonly string[] = ['rollover_settlement_pending'];
+
+/** The newest of the person's own messages still queued on the host, not yet
+ * taken for a turn: the one Esc takes back after the composer's hold. */
+export function newestQueuedMessage<T extends ItemState & { readonly origin: string }>(inbox: readonly T[]): T | undefined {
+  const queued = inbox.filter((item) => item.state === 'pending' && queuedInChat(item.origin) && !MOVING_CAUSES.includes(item.cause ?? ''));
+  return queued[queued.length - 1];
 }
 
 /** The glyph beside the word: every waiting item shares the pending glyph. */

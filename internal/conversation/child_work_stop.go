@@ -18,11 +18,11 @@ func (s *Store) StopChildWorkForOrigin(ctx context.Context, producer *WorkProduc
 	if len(causes) > 1 || (cause != seam.WorkStopOperator && cause != seam.WorkStopParent) {
 		return seam.WorkerRosterStopReply{}, admissionProtocol("child_stop_cause", "The child stop cause is invalid.")
 	}
-	return s.stopChildWork(ctx, producer, seam.ChildStopCommand{CommandID: commandID, ChildWorkOriginID: origin}, cause, true)
+	return s.stopChildWork(ctx, producer, seam.ChildStopCommand{CommandID: commandID, ChildWorkOriginID: origin}, cause)
 }
 
 func (s *Store) StopChildWork(ctx context.Context, producer *WorkProducer, command seam.ChildStopCommand) (seam.WorkerRosterStopReply, error) {
-	return s.stopChildWork(ctx, producer, command, seam.WorkStopOperator, false)
+	return s.stopChildWork(ctx, producer, command, seam.WorkStopOperator)
 }
 
 // liveChildStopAdmission reads only this Store's assignment projection and the
@@ -37,13 +37,13 @@ func (s *Store) liveChildStopAdmission(st *childState, origin seam.OpaqueID) (se
 	return rec.Admission, workInvocationPresent(origin)
 }
 
-func (s *Store) stopChildWork(ctx context.Context, producer *WorkProducer, command seam.ChildStopCommand, cause seam.WorkStopCause, deriveRevision bool) (seam.WorkerRosterStopReply, error) {
+func (s *Store) stopChildWork(ctx context.Context, producer *WorkProducer, command seam.ChildStopCommand, cause seam.WorkStopCause) (seam.WorkerRosterStopReply, error) {
 	var out seam.WorkerRosterStopReply
 	if err := producer.validFor(s); err != nil {
 		return out, err
 	}
 	origin := command.ChildWorkOriginID
-	if !boundedIdentity(string(command.CommandID), 512) || !boundedIdentity(string(origin), 512) || (!deriveRevision && command.ProducerRevision <= 0) {
+	if !boundedIdentity(string(command.CommandID), 512) || !boundedIdentity(string(origin), 512) {
 		return out, admissionProtocol("child_stop_shape", "The child stop command is invalid.")
 	}
 	st, err := s.childStateEntry()
@@ -57,10 +57,6 @@ func (s *Store) stopChildWork(ctx context.Context, producer *WorkProducer, comma
 		}
 		admission, live := s.liveChildStopAdmission(st, origin)
 		if live {
-			if admission.WorkOriginID != origin || admission.Producer != producer.identity || admission.ProducerRevision <= 0 ||
-				(!deriveRevision && command.ProducerRevision != admission.ProducerRevision) {
-				return out, admissionProtocol("child_stop_admission_identity", "The child admission does not match the requested control.")
-			}
 			finish, err := beginPendingSensitiveChildControl(st.root, origin)
 			if err != nil {
 				return out, err
@@ -89,14 +85,20 @@ func (s *Store) stopChildWork(ctx context.Context, producer *WorkProducer, comma
 			}
 			continue // admission settled without publishing an invocation
 		}
-		preAdmission, err := s.stopUnadmittedChild(ctx, producer, command, nil, deriveRevision)
+		preAdmission, err := s.stopUnadmittedChild(ctx, producer, command, nil)
 		if err == nil {
 			if preAdmission.Disposition == "already_admitted" {
 				// Admission won while the retained assignment was being checked.
-				if _, live := s.liveChildStopAdmission(st, origin); !live {
-					return out, conversationMissing("work_origin_missing")
+				if _, live := s.liveChildStopAdmission(st, origin); live {
+					continue
 				}
-				continue
+				if preAdmission.Invocation != nil {
+					childLog(s).Info("conversation.child.stop_admitted_from_saved", "module", "conversation",
+						"work_origin_id", origin, "command_id", command.CommandID,
+						"operation_id", preAdmission.Invocation.Accepted.OperationID,
+						"effect", "the saved invocation owns delivery; the child projection was not needed")
+				}
+				return seam.WorkerRosterStopReply{Disposition: preAdmission.Disposition, Invocation: preAdmission.Invocation}, nil
 			}
 			return seam.WorkerRosterStopReply{Disposition: preAdmission.Disposition, Stop: preAdmission.Stop}, nil
 		}
@@ -111,7 +113,7 @@ func (s *Store) stopPendingChild(ctx context.Context, producer *WorkProducer, co
 	if !errors.As(err, &pending) {
 		return seam.WorkerRosterStopReply{}, false, err
 	}
-	requested, stopErr := requestPendingWorkStop(ctx, command.ChildWorkOriginID, producer.identity, cause)
+	requested, stopErr := requestPendingWorkStop(ctx, command.ChildWorkOriginID, cause)
 	if !requested {
 		return seam.WorkerRosterStopReply{}, true, nil
 	}

@@ -2,6 +2,7 @@ package credentialsource
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/url"
 	"os"
@@ -70,8 +71,8 @@ func (o *OllamaLocalPolicyObserver) Resolve(ctx context.Context, source credenti
 		logProviderHold(oLogger(o), source, OllamaLocalPolicySource, reason)
 		return credentialauthority.ObservedCredential{}, providerHTTPFailure(reason)
 	}
-	if ctx == nil || ctx.Err() != nil {
-		return fail("source_observation_cancelled")
+	if reason := observationEnded(ctx); reason != "" {
+		return fail(reason)
 	}
 	if !validProviderSource(source, OllamaLocalPolicySource) ||
 		source.Locator.Kind != "endpoint" || source.Locator.EnvName != "" {
@@ -81,8 +82,8 @@ func (o *OllamaLocalPolicyObserver) Resolve(ctx context.Context, source credenti
 	if !ok {
 		return fail("endpoint_policy_unavailable")
 	}
-	if ctx.Err() != nil {
-		return fail("source_observation_cancelled")
+	if reason := observationEnded(ctx); reason != "" {
+		return fail(reason)
 	}
 	handle := &providerHTTPHandle{provider: providerOllamaLocal, authClass: seam.AuthClassLocalPolicy, endpoint: endpoint}
 	logProviderObserved(oLogger(o), source, OllamaLocalPolicySource)
@@ -110,22 +111,22 @@ func resolveProviderKey(ctx context.Context, source credentialauthority.SourceRe
 		logProviderHold(logger, source, kind, reason)
 		return credentialauthority.ObservedCredential{}, providerHTTPFailure(reason)
 	}
-	if ctx == nil || ctx.Err() != nil {
-		return fail("source_observation_cancelled")
+	if reason := observationEnded(ctx); reason != "" {
+		return fail(reason)
 	}
 	if !validProviderSource(source, kind) || source.Locator.Kind != "environment" ||
 		source.Locator.Path != "" || !validEnvName(source.Locator.EnvName) {
 		return fail("explicit_observer_source_required")
 	}
-	if ctx.Err() != nil {
-		return fail("source_observation_cancelled")
+	if reason := observationEnded(ctx); reason != "" {
+		return fail(reason)
 	}
 	value, present := os.LookupEnv(source.Locator.EnvName)
 	if !present || !validProviderSecret(value) {
 		return fail("credential_unavailable")
 	}
-	if ctx.Err() != nil {
-		return fail("source_observation_cancelled")
+	if reason := observationEnded(ctx); reason != "" {
+		return fail(reason)
 	}
 	// Qualification proves only that the explicitly selected source is
 	// available now. Keep the handle name-bound so each request observes its
@@ -228,6 +229,22 @@ func logProviderObserved(logger *slog.Logger, source credentialauthority.SourceR
 			"account_id", source.AccountID, "source_revision", source.Revision, "source_kind", kind,
 			"mutation_owner", credentialauthority.OwnershipVendorObserver)
 	}
+}
+
+// observationEnded names why ctx ended before an observation finished, as
+// the held receipt's cause_type: deadline_exceeded when its deadline passed
+// (a timeout is a timeout), source_observation_cancelled when the caller
+// cancelled it or gave none; empty while it is live.
+func observationEnded(ctx context.Context) string {
+	switch {
+	case ctx == nil:
+		return "source_observation_cancelled"
+	case ctx.Err() == nil:
+		return ""
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return "deadline_exceeded"
+	}
+	return "source_observation_cancelled"
 }
 
 func providerHTTPFailure(reason string) error {

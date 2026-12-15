@@ -10,14 +10,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// An archived transcript is stored compressed and never changes while it stays
-// archived, yet every historical read (a Jobs run's transcript evidence is
-// read once per run, and many runs name the same conversation) decompressed
-// and parsed the whole file in a throwaway view and dropped it. The seam
-// transcript built from it is kept here for the next read of the same
-// archived file, keyed by the file's path, size and modification time, so a
-// file that is restored, replaced or archived again is read afresh.
-//
+// Jobs can ask about the same archived chat across runs. Reuse its
+// context window while the archived file is unchanged.
 // The cache holds at most historicalCacheBytes of archived file size (the
 // parsed transcript is several times that), least recently used out first,
 // and no single transcript above historicalCacheMaxEntry.

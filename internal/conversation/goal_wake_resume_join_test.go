@@ -66,11 +66,11 @@ func TestResumeWakeBindingFencesNewerPause(t *testing.T) {
 	}
 	g = goals.NewStore(h, resumeTestTarget{}, nil)
 	target := d.Target
-	observed, err := c.InspectGoalWakeRecovery(ctx, target, created.GoalID, d.ContinuationCommand, "")
+	observed, err := c.InspectGoalWakeRecovery(ctx, target, created.GoalID, d.ContinuationCommand)
 	if err != nil || observed.State != "safe" || observed.Wake.WorkOriginID != prepared.WorkOriginID {
 		t.Fatalf("inspect: %+v %v", observed, err)
 	}
-	_, err = c.RestoreGoalWake(ctx, target, created.GoalID, d.ContinuationCommand, "", func(bindCtx context.Context, wake seam.WakeAdmission) error {
+	_, err = c.RestoreGoalWake(ctx, target, created.GoalID, d.ContinuationCommand, func(bindCtx context.Context, wake seam.WakeAdmission) error {
 		_, e := g.ApplyGoal(bindCtx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "new-pause", Action: seam.GoalPause, GoalID: created.GoalID, GoalRevision: resume.Revision}, caller)
 		if e != nil {
 			return e
@@ -91,7 +91,7 @@ func TestResumeWakeBindingFencesNewerPause(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restored, err := c.RestoreGoalWake(ctx, target, created.GoalID, d.ContinuationCommand, "", func(bindCtx context.Context, wake seam.WakeAdmission) error {
+	restored, err := c.RestoreGoalWake(ctx, target, created.GoalID, d.ContinuationCommand, func(bindCtx context.Context, wake seam.WakeAdmission) error {
 		return g.RestoreResumeBinding(bindCtx, "p", resume2, d.DecisionID, wake.WorkOriginID, wake.CommandID)
 	})
 	if err != nil || restored.WorkOriginID != prepared.WorkOriginID {

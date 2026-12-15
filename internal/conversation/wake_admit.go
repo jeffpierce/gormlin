@@ -110,7 +110,7 @@ func (s *Store) admitWakeWithHook(ctx context.Context, producer *WorkProducer, c
 	var retainedPublished bool
 	if cmd.InboxOrigin == "goal" {
 		target := seam.GoalTarget{StandingAgentID: cmd.Destination.StandingAgentID, Original: cmd.Destination, Current: cmd.Destination, ChainState: "current"}
-		observation, fact, inspectErr := s.inspectGoalWake(ctx, target, seam.OpaqueID(cmd.InboxSourceRef), cmd.CommandID, "")
+		observation, fact, inspectErr := s.inspectGoalWake(ctx, target, seam.OpaqueID(cmd.InboxSourceRef), cmd.CommandID)
 		if inspectErr != nil {
 			return retained, inspectErr
 		}
@@ -184,7 +184,7 @@ func (s *Store) admitWakeWithHook(ctx context.Context, producer *WorkProducer, c
 		}
 	}
 	f.mu.Lock()
-	replay, guardErr := wakePublicationReplay(f, out, cmd)
+	replay, guardErr := wakePublicationReplay(f, out)
 	if guardErr != nil {
 		f.mu.Unlock()
 		s.log.Error("conversation.wake.bound_publication_conflict", "module", "conversation", "work_origin_id", out.WorkOriginID, "command_id", cmd.CommandID,
@@ -195,7 +195,7 @@ func (s *Store) admitWakeWithHook(ctx context.Context, producer *WorkProducer, c
 		f.mu.Unlock()
 		return out, nil
 	}
-	if err = s.persistWakeInboxLocked(context.WithoutCancel(ctx), f, item, out, cmd, cmd.InboxOrigin == "goal"); err != nil {
+	if err = s.persistWakeInboxLocked(ctx, f, item, out, cmd, cmd.InboxOrigin == "goal"); err != nil {
 		f.mu.Unlock()
 		return out, err
 	}

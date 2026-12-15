@@ -2,7 +2,10 @@ package dag
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
+	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -41,21 +44,37 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) 
 	rec, err = s.recoverAdmissionsCounted(ctx, runID)
 	stop()
 	rec.count(unit)
-	if err != nil {
-		return err
+	if ctx.Err() != nil {
+		return errors.Join(err, ctx.Err())
 	}
+	// observeRun skips pending admissions. Even if one assignment could not be
+	// restored, save known terminal siblings and return the recovery error.
+	recoveryErr := err
 	stop = unit.Stage("observe")
-	run, seen, err := s.observeRun(ctx, runID)
+	run, seen, observeErr := s.observeRun(ctx, runID)
 	stop()
 	unit.Count("attempts_observed", int64(len(seen)))
-	if err != nil {
-		return err
+	if err = errors.Join(recoveryErr, observeErr); err != nil {
+		// A task starting or an unreadable assignment cannot prevent a
+		// sibling's terminal result from being saved. No start, worktree
+		// offer or retry is issued on an incomplete pass.
+		terminal := seen[:0]
+		for _, o := range seen {
+			if o.latest.ResultID != "" && terminalAttempt(string(o.latest.Outcome)) {
+				terminal = append(terminal, o)
+			}
+		}
+		if len(terminal) == 0 || ctx.Err() != nil {
+			return err
+		}
+		seen = terminal
 	}
 	stop = unit.Stage("commit")
-	saved, err = s.commitReconciledSaved(ctx, runID, seen)
+	var writeErr error
+	saved, writeErr = s.commitReconciledSaved(ctx, runID, seen)
 	stop()
-	if err != nil {
-		return err
+	if writeErr != nil || err != nil {
+		return errors.Join(writeErr, err)
 	}
 	s.armUnstartedAttempts(run, seen)
 	s.armTransientRetries(runID)
@@ -101,7 +120,7 @@ func passCommitted(recovered, saved bool, offers offerCounts) bool {
 // observeRun gathers what the conversation side says about each admitted
 // attempt, outside the registry mutex.
 func (s *Store) observeRun(ctx context.Context, runID seam.OpaqueID) (*runDoc, []observed, error) {
-	producer, identity, err := s.OpenReconcileProducer(ctx, s.lifetime, runID)
+	producer, identity, err := s.OpenWorkProducer(ctx, s.lifetime, runID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -110,28 +129,46 @@ func (s *Store) observeRun(ctx context.Context, runID seam.OpaqueID) (*runDoc, [
 		return nil, nil, err
 	}
 	var seen []observed
+	var failed error
 	for _, t := range run.Tasks {
 		for _, a := range t.Attempts {
 			if a.WorkOriginID == "" || a.AdmissionPending != nil {
 				continue
 			}
-			o := observed{task: t.ID, attempt: a.ID}
-			if o.observations, err = s.qualifiedAttemptObservations(ctx, producer, run, t.ID, a.ID); err != nil {
+			if err := ctx.Err(); err != nil {
 				return run, seen, err
 			}
-			if o.latest, err = s.effectiveAttempt(ctx, producer, run, t.ID, a.ID); err != nil {
-				return run, seen, err
-			}
-			if o.operation, err = s.invocationOperation(ctx, identity, a.WorkOriginID); err != nil {
-				return run, seen, err
-			}
-			if o.latest.ResultID == "" && t.Current == a.ID {
-				if o.invoked, err = s.joinOriginHasInvocation(ctx, a.WorkOriginID); err != nil {
-					return run, seen, err
-				}
+			o, err := s.observeAttempt(ctx, producer, identity, run, t.ID, a)
+			if err != nil {
+				failed = errors.Join(failed, fmt.Errorf("observe attempt %s: %w", a.ID, err))
+				continue
 			}
 			seen = append(seen, o)
 		}
 	}
-	return run, seen, nil
+	return run, seen, failed
+}
+
+func (s *Store) observeAttempt(ctx context.Context, producer *conversation.WorkProducer, identity seam.WorkProducerIdentity, run *runDoc, task seam.OpaqueID, a *attemptDoc) (observed, error) {
+	o := observed{task: task, attempt: a.ID}
+	var err error
+	o.observations, err = s.attemptObservations(ctx, producer, run, task, a.ID)
+	if err != nil {
+		return o, err
+	}
+	o.latest, err = s.effectiveObservation(ctx, o.observations)
+	if err != nil {
+		return o, err
+	}
+	o.operation, err = s.invocationOperation(ctx, identity, a.WorkOriginID)
+	if err != nil {
+		return o, err
+	}
+	if o.operation == "" && o.latest.ResultID != "" {
+		o.operation = string(o.latest.Source.OperationID)
+	}
+	if o.latest.ResultID == "" && run.task(task).Current == a.ID {
+		o.invoked, err = s.joinOriginHasInvocation(ctx, a.WorkOriginID)
+	}
+	return o, err
 }

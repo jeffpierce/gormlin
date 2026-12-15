@@ -15,21 +15,30 @@ type EmbeddingConfig struct {
 	Revision                    uint64
 	OllamaURL, Model, KeepAlive string
 	TimeoutSeconds              int
+	// AccountID selects a provider account as the embedder (OpenAI format,
+	// seam.PalaceRemoteEmbedder); empty is the local Ollama at OllamaURL.
+	AccountID string
+	// ContextTokens is the context window; 0 is the model's own maximum.
+	ContextTokens int
 }
 
 // Memory matches the durable Palace memory record, including fields needed to
 // read existing earlier gob snapshots without dropping their metadata.
 type Memory struct {
-	ID                                              int64
-	CreatedAt, UpdatedAt                            time.Time
-	InstanceID                                      string
-	Project                                         []string
-	MemoryType, Subject, Content                    string
-	Keywords, Tags                                  []string
-	Foundational, IsArchived                        bool
-	AccessCount                                     int64
-	LastAccessed                                    time.Time
-	Vector                                          []float32
+	ID                           int64
+	CreatedAt, UpdatedAt         time.Time
+	InstanceID                   string
+	Project                      []string
+	MemoryType, Subject, Content string
+	Keywords, Tags               []string
+	Foundational, IsArchived     bool
+	AccessCount                  int64
+	LastAccessed                 time.Time
+	Vector                       []float32
+	// PieceVectors are the vectors of pieces 2..n of a memory embedded as
+	// several pieces (embedding_pieces.go); Vector is piece 1's. nil for a
+	// memory that is one piece. Additive gob field: older snapshots decode nil.
+	PieceVectors                                    [][]float32
 	SourceType, SourceContext, SourceSessionID      string
 	ExpiresAt                                       *time.Time
 	Private                                         bool
@@ -76,18 +85,19 @@ const (
 type RelationType = string
 
 const (
-	RelationRelatesTo   RelationType = "relates_to"
-	RelationSupersedes  RelationType = "supersedes"
-	RelationDerivedFrom RelationType = "derived_from"
-	RelationReferences  RelationType = "references"
-	RelationAmends      RelationType = "amends"
-	RelationContradicts RelationType = "contradicts"
-	RelationDuplicateOf RelationType = "duplicate_of"
-	RelationImplements  RelationType = "implements"
-	RelationDependsOn   RelationType = "depends_on"
-	RelationResolves    RelationType = "resolves"
-	RelationCausedBy    RelationType = "caused_by"
-	RelationPartOf      RelationType = "part_of"
+	RelationRelatesTo    RelationType = "relates_to"
+	RelationSupersedes   RelationType = "supersedes"
+	RelationDerivedFrom  RelationType = "derived_from"
+	RelationReferences   RelationType = "references"
+	RelationAmends       RelationType = "amends"
+	RelationContradicts  RelationType = "contradicts"
+	RelationDuplicateOf  RelationType = "duplicate_of"
+	RelationOccurrenceOf RelationType = "occurrence_of"
+	RelationImplements   RelationType = "implements"
+	RelationDependsOn    RelationType = "depends_on"
+	RelationResolves     RelationType = "resolves"
+	RelationCausedBy     RelationType = "caused_by"
+	RelationPartOf       RelationType = "part_of"
 )
 
 // EdgeDirection is the traversal direction of one graph row, always relative

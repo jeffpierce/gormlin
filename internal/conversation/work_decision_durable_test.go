@@ -56,7 +56,6 @@ func TestWorkDecisionRetainsExactReceiptAcrossFailureAndColdReplay(t *testing.T)
 	saved := work.decisions[workDecisionKey{dispatch.command.WorkOriginID, dispatch.command.CommandID}]
 	delete(work.decisions, workDecisionKey{dispatch.command.WorkOriginID, dispatch.command.CommandID})
 	delete(work.decided, dispatch.command.CommandID)
-	delete(work.freshOrigins, dispatch.command.WorkOriginID)
 	delete(work.plans, dispatch.command.WorkOriginID)
 	delete(work.planCommands, dispatch.command.CommandID)
 	work.mu.Unlock()
@@ -79,17 +78,6 @@ func TestWorkDecisionRetainsExactReceiptAcrossFailureAndColdReplay(t *testing.T)
 	observation, err := resolveChildOutcome(context.Background(), producer, dispatch.command.WorkOriginID, source)
 	if err != nil || observation.DecisionID != decisionID || observation.Outcome != seam.OutcomeFailed {
 		t.Fatalf("cold decision source failed: %+v %v", observation, err)
-	}
-	for _, mismatch := range []string{"receipt", "operation"} {
-		changed := source
-		if mismatch == "receipt" {
-			changed.ReceiptID = seam.NewOpaqueID()
-		} else {
-			changed.OperationID = seam.NewOpaqueID()
-		}
-		if _, err = resolveChildOutcome(context.Background(), producer, dispatch.command.WorkOriginID, changed); err == nil {
-			t.Fatalf("changed %s was accepted", mismatch)
-		}
 	}
 	job, err := s.homes.Jobs.Read(string(dispatch.command.WorkOriginID))
 	if err != nil {

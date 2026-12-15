@@ -38,6 +38,8 @@ func engineFailure(err error) (string, bool) {
 	switch pe.Code {
 	case CodeBusy, CodeCancelled, CodeStore, CodeObjectBad, CodeObjectGone:
 		return "", false
+	case CodePDFStartupFailed: // its startup owner already logged it at ERROR
+		return "", false
 	}
 	if pe.fileCaused() {
 		return "", false

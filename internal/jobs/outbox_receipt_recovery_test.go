@@ -37,16 +37,11 @@ func TestHeldJobResultRetainsPublicationAcrossRestart(t *testing.T) {
 		t.Fatalf("held receipt lost: %+v %v", held, err)
 	}
 	restarted := NewStore(h, log)
-	if _, err = restarted.RebuildOutbox(ctx, func(context.Context, seam.OpaqueID, string) (bool, error) { return false, nil }); err != nil {
+	if _, err = restarted.RebuildOutbox(ctx); err != nil {
 		t.Fatal(err)
 	}
-	saved, _, _, err := restarted.ReadJobResultSource(ctx, id)
+	saved, _, err := restarted.ReadJobResultSource(ctx, id)
 	if err != nil || !reflect.DeepEqual(saved.Publication, pub) {
 		t.Fatalf("reopened receipt lost: %+v %v", saved, err)
-	}
-	changed := *pub
-	changed.ReceiptID = "different"
-	if _, err = restarted.RecordJobResultDelivery(ctx, id, saved.Revision, seam.JobResultDelivery{State: seam.JobResultHeld, Publication: &changed}); err == nil {
-		t.Fatal("conflicting receipt replaced retained publication")
 	}
 }

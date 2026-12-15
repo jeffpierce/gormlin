@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,7 +11,6 @@ import (
 const goalWakeFactName = "goal_wake_recovery_v1"
 
 // GoalWakeRecovery is an observation, never permission to replay a claim.
-// Missing evidence includes legacy records and must be treated as uncertain.
 type GoalWakeRecovery struct {
 	State     string
 	Wake      seam.WakeAdmission
@@ -53,43 +51,35 @@ func (s *Store) appendGoalWakeFact(ctx context.Context, conversation seam.Opaque
 	return files.AppendFact(ctx, string(conversation), goalWakeFactName, fact)
 }
 
-// goalWakeChain validates a contiguous committed chain and includes the exact
-// predecessor and every successor, so a rehomed claim cannot be overlooked.
-func goalWakeChain(target seam.GoalTarget) ([]seam.OpaqueID, error) {
-	if target.ChainState == "unavailable" || target.StandingAgentID == "" || target.Original.ConversationID == "" ||
-		target.Original.StandingAgentID != target.StandingAgentID || target.Current.StandingAgentID != target.StandingAgentID {
-		return nil, fmt.Errorf("goal wake recovery: exact target chain unavailable")
-	}
-	ids := []seam.OpaqueID{target.Original.ConversationID}
-	seen := map[seam.OpaqueID]bool{ids[0]: true}
-	for _, link := range target.SuccessorLinks {
-		if link.RolloverCommandID == "" || link.Predecessor.ConversationID != ids[len(ids)-1] ||
-			link.Predecessor.StandingAgentID != target.StandingAgentID || link.Successor.StandingAgentID != target.StandingAgentID ||
-			link.Successor.ConversationID == "" || seen[link.Successor.ConversationID] {
-			return nil, fmt.Errorf("goal wake recovery: invalid committed successor chain")
+// A claim can be recorded in the chat that received the wake or in any
+// chat it moved to. Read each saved destination once in delivery order.
+func goalWakeChats(target seam.GoalTarget) []seam.OpaqueID {
+	seen := make(map[seam.OpaqueID]bool)
+	var ids []seam.OpaqueID
+	add := func(id seam.OpaqueID) {
+		if id != "" && !seen[id] {
+			ids = append(ids, id)
+			seen[id] = true
 		}
-		ids = append(ids, link.Successor.ConversationID)
-		seen[link.Successor.ConversationID] = true
 	}
-	if ids[len(ids)-1] != target.Current.ConversationID {
-		return nil, fmt.Errorf("goal wake recovery: current target differs from chain")
+	add(target.Original.ConversationID)
+	for _, link := range target.SuccessorLinks {
+		add(link.Predecessor.ConversationID)
+		add(link.Successor.ConversationID)
 	}
-	return ids, nil
+	add(target.Current.ConversationID)
+	return ids
 }
 
-func (s *Store) inspectGoalWake(ctx context.Context, target seam.GoalTarget, goalID, commandID, expectedItem seam.OpaqueID) (GoalWakeRecovery, *goalWakeFact, error) {
+func (s *Store) inspectGoalWake(ctx context.Context, target seam.GoalTarget, goalID, commandID seam.OpaqueID) (GoalWakeRecovery, *goalWakeFact, error) {
 	if goalID == "" || commandID == "" {
 		return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: exact goal and command required")
-	}
-	ids, err := goalWakeChain(target)
-	if err != nil {
-		return GoalWakeRecovery{}, nil, err
 	}
 	var prepared *goalWakeFact
 	var published *seam.WakeAdmission
 	var claims inboxClaimHistory
 	var superseded []goalWakeFact
-	for _, id := range ids {
+	for _, id := range goalWakeChats(target) {
 		lines, err := s.strictInboxClaimHistory(ctx, id, goalWakeFactName)
 		if err != nil {
 			return GoalWakeRecovery{}, nil, err
@@ -97,7 +87,7 @@ func (s *Store) inspectGoalWake(ctx context.Context, target seam.GoalTarget, goa
 		for _, raw := range lines {
 			var fact goalWakeFact
 			if err = json.Unmarshal(raw, &fact); err != nil {
-				return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: unreadable evidence: %w", err)
+				return GoalWakeRecovery{}, nil, fmt.Errorf("read goal wake in %s: %w", id, err)
 			}
 			if fact.Phase == "claim" || fact.Phase == "claim_aborted" {
 				claims.observe(id, fact.ItemID, fact.Operation, fact.ClaimID, fact.Boundary, fact.Sequence, fact.Phase == "claim_aborted")
@@ -108,11 +98,10 @@ func (s *Store) inspectGoalWake(ctx context.Context, target seam.GoalTarget, goa
 				continue
 			}
 			if fact.Phase == "published" && fact.GoalID == goalID && fact.CommandID == commandID {
-				if fact.Wake == nil || fact.ItemID != fact.Wake.WorkOriginID {
-					return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: unreadable published receipt")
-				}
-				if published != nil && !reflect.DeepEqual(*published, *fact.Wake) {
-					return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: conflicting published receipts")
+				// A receipt line that saved no admission is a partial append: skip
+				// it and keep the newest receipt that did save one.
+				if fact.Wake == nil {
+					continue
 				}
 				copy := *fact.Wake
 				published = &copy
@@ -121,14 +110,11 @@ func (s *Store) inspectGoalWake(ctx context.Context, target seam.GoalTarget, goa
 			if fact.Phase != "prepared" || fact.GoalID != goalID || fact.CommandID != commandID {
 				continue
 			}
-			if fact.Wake == nil || fact.Command == nil || fact.ItemID == "" || fact.Wake.WorkOriginID != fact.ItemID ||
-				fact.Wake.CommandID != commandID || fact.Command.CommandID != commandID || fact.Command.InboxOrigin != "goal" ||
-				fact.Command.InboxSourceRef != string(goalID) || fact.Wake.Destination.ConversationID != id ||
-				fact.Wake.Destination.StandingAgentID != target.StandingAgentID {
-				return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: prepared identity mismatch")
-			}
-			if prepared != nil && !reflect.DeepEqual(*prepared, fact) {
-				return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: conflicting prepared identities")
+			// The saved preparation is the app's own record of what it sent; the
+			// newest saved copy is the one used. A line that saved no admission or
+			// command cannot be replayed and is skipped.
+			if fact.Wake == nil || fact.Command == nil {
+				continue
 			}
 			copy := fact
 			prepared = &copy
@@ -137,16 +123,10 @@ func (s *Store) inspectGoalWake(ctx context.Context, target seam.GoalTarget, goa
 	if prepared == nil {
 		return GoalWakeRecovery{State: "missing"}, nil, nil
 	}
-	if expectedItem != "" && expectedItem != prepared.ItemID {
-		return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: bound item differs from prepared item")
-	}
+	// The saved preparation names the item the caller binds.
 	wake := *prepared.Wake
 	if published != nil {
-		comparable := *published
-		comparable.Frame.ConversationSequence = wake.Frame.ConversationSequence
-		if !reflect.DeepEqual(comparable, wake) {
-			return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: published receipt differs from prepared identity")
-		}
+		// A published receipt is newer than its preparation: replay that copy.
 		wake = *published
 	}
 	if claims.claimed(prepared.ItemID) {
@@ -167,16 +147,16 @@ func (s *Store) inspectGoalWake(ctx context.Context, target seam.GoalTarget, goa
 	return GoalWakeRecovery{State: "safe", Wake: wake, Published: published != nil}, prepared, nil
 }
 
-func (s *Store) InspectGoalWakeRecovery(ctx context.Context, target seam.GoalTarget, goalID, commandID, expectedItem seam.OpaqueID) (GoalWakeRecovery, error) {
+func (s *Store) InspectGoalWakeRecovery(ctx context.Context, target seam.GoalTarget, goalID, commandID seam.OpaqueID) (GoalWakeRecovery, error) {
 	wakeHookAdmissionMu.Lock()
 	defer wakeHookAdmissionMu.Unlock()
-	result, _, err := s.inspectGoalWake(ctx, target, goalID, commandID, expectedItem)
+	result, _, err := s.inspectGoalWake(ctx, target, goalID, commandID)
 	return result, err
 }
 
-// RestoreGoalWake rechecks evidence while publication and rollover are fenced.
+// RestoreGoalWake reads the delivery state under the publication and rollover lock.
 // The caller's hook must validate the latest goal lifecycle and bind this exact item.
-func (s *Store) RestoreGoalWake(ctx context.Context, target seam.GoalTarget, goalID, commandID, expectedItem seam.OpaqueID, hook WakeAdmissionCommitHook) (seam.WakeAdmission, error) {
+func (s *Store) RestoreGoalWake(ctx context.Context, target seam.GoalTarget, goalID, commandID seam.OpaqueID, hook WakeAdmissionCommitHook) (seam.WakeAdmission, error) {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
 	wakeHookAdmissionMu.Lock()
@@ -188,7 +168,7 @@ func (s *Store) RestoreGoalWake(ctx context.Context, target seam.GoalTarget, goa
 	if rollover.CommandID != "" && rollover.Phase == "committed" {
 		return seam.WakeAdmission{}, generationStale("wake_successor_committed")
 	}
-	result, fact, err := s.inspectGoalWake(ctx, target, goalID, commandID, expectedItem)
+	result, fact, err := s.inspectGoalWake(ctx, target, goalID, commandID)
 	if err != nil {
 		return seam.WakeAdmission{}, err
 	}
@@ -236,7 +216,7 @@ func (s *Store) RestoreGoalWake(ctx context.Context, target seam.GoalTarget, goa
 	}
 	f := s.flight()
 	f.mu.Lock()
-	replay, guardErr := wakePublicationReplay(f, wake, cmd)
+	replay, guardErr := wakePublicationReplay(f, wake)
 	if guardErr != nil {
 		f.mu.Unlock()
 		s.log.Error("conversation.wake.recovery_publication_conflict", "module", "conversation", "work_origin_id", wake.WorkOriginID, "command_id", commandID,

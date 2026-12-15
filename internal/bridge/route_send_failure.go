@@ -26,7 +26,7 @@ func sendFailurePresentation(err error) (seam.Code, string, seam.RefusalCause, s
 	reason := "unclassified"
 	if typed.UnderlyingCause.Source == "conversation.journal" {
 		switch typed.UnderlyingCause.Type {
-		case "command_identity_conflict", "command_operation_changed", "command_reconcile_identity":
+		case "command_identity_conflict":
 			message, reason = "Gormlin refused this send because it conflicts with a saved request.", typed.UnderlyingCause.Type
 		case "answer_already_forwarded":
 			message, reason = "Gormlin already accepted this answer for forwarding.", "answer_already_forwarded"
@@ -42,8 +42,6 @@ func sendFailurePresentation(err error) (seam.Code, string, seam.RefusalCause, s
 			message, reason = "It is unclear whether this message is already on its way.", "command_ownership_ambiguous"
 		case "command_identity", "command_bounds":
 			message, reason = "Gormlin could not validate this send.", typed.UnderlyingCause.Type
-		case "command_operation_missing":
-			message, reason = "It is unclear whether the send started.", "command_operation_missing"
 		case "missing_origin":
 			message, reason = "Open the conversation to send a message.", "missing_origin"
 		}

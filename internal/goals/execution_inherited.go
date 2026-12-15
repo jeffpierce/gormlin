@@ -21,42 +21,15 @@ func (s *Store) captureInheritedGoalExecution(request seam.GoalExecutionCapture)
 		if request.ExplicitGoalID != "" {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: explicit child goal requires a parent goal snapshot")
 		}
-		sel, ok := s.ops.selection(request.InheritedParentOperationID)
-		if !ok {
-			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: parent goal selection unavailable for operation %s", request.InheritedParentOperationID)
-		}
-		if sel.WorkRole != "primary" && sel.WorkRole != "delegated" {
-			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: parent goal selection has an invalid work role")
-		}
-		if sel.WorkRole == "delegated" {
-			if sel.Reason != "inherited_parent_not_goal_attributed" && sel.Reason != "dag_run_without_agent_caller" {
-				return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: delegated parent has an invalid non-selected goal disposition")
-			}
-			if err = s.requireSelectionLineage(request.InheritedParentOperationID); err != nil {
-				return seam.GoalExecutionCaptureReply{}, err
-			}
-		}
+		// The parent runs under no goal, so neither does its child.
 		const reason = "inherited_parent_not_goal_attributed"
-		rec := s.recordSelection(request, reason)
-		rec.ParentOperationID, rec.WorkOriginID, rec.HasLineage = request.InheritedParentOperationID, request.InheritedWorkOriginID, true
-		s.ops.putSelection(request.OperationID, rec)
+		s.recordSelection(request, reason)
 		return seam.GoalExecutionCaptureReply{Reason: reason}, nil
 	}
-	child, ok := s.childOf(request.InheritedWorkOriginID)
-	if !ok {
+	if _, ok := s.childOf(request.InheritedWorkOriginID); !ok {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: child work origin %s is not linked to a goal", request.InheritedWorkOriginID)
 	}
-	if child.parent != request.InheritedParentOperationID || request.ExplicitGoalID != "" && child.goal != request.ExplicitGoalID {
-		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: child work origin does not match exact inherited parent attribution")
-	}
-	owner, err := s.load(child.goal)
-	if err != nil {
-		return seam.GoalExecutionCaptureReply{}, err
-	}
-	if parent.GoalID != child.goal || parent.GoalRevision != child.revision ||
-		parent.StandingAgentID != owner.body.StandingAgentID {
-		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: inherited child origin does not match the parent snapshot")
-	}
+	// The child runs under its parent's goal snapshot.
 	snapshot := parent
 	snapshot.OperationID = request.OperationID
 	snapshot.ConversationID = request.ConversationID
@@ -84,14 +57,4 @@ func (s *Store) childOf(origin seam.OpaqueID) (childLink, bool) {
 		return childLink{goal: g.id(), parent: c.ParentOperationID, revision: c.GoalRevision}, true
 	}
 	return childLink{}, false
-}
-
-func (s *Store) requireSelectionLineage(operation seam.OpaqueID) error {
-	if sel, ok := s.ops.selection(operation); ok && sel.HasLineage && sel.ParentOperationID != "" && sel.WorkOriginID != "" {
-		return nil
-	}
-	if src, ok := s.ops.dagSource(operation); ok && src.RunID != "" && src.WorkOriginID != "" {
-		return nil
-	}
-	return fmt.Errorf("goals: delegated parent selection lineage unavailable for operation %s", operation)
 }

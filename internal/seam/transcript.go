@@ -10,6 +10,12 @@ type Transcript struct {
 	// Recovery is host-origin context for settled attempts at this exact head.
 	// It never becomes a completed transcript entry or page-controlled wire data.
 	Recovery *HarnessRecovery `json:"-"`
+	// HistoryFloor > 0 says this transcript was read after a saved context
+	// summary: entries at or below this generation were not read, except the
+	// newest one, kept so "the last message" stays exact. Such a history may
+	// only reach a provider through a summary that covers at least this
+	// generation; contextplan refuses it otherwise. Zero: every entry was read.
+	HistoryFloor int `json:"history_floor,omitempty"`
 }
 
 type HarnessRecovery struct {

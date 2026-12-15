@@ -66,7 +66,7 @@ func retainedWindow(a seam.UsageAttribution) *windowEvidence {
 		if w.ObservationID != choice.ObservationID {
 			return nil
 		}
-		if choice.ProvenanceValid() && !choice.ObservationAt.IsZero() {
+		if !choice.ObservationAt.IsZero() {
 			stamp := choice.ObservationAt
 			observed = &stamp
 		}

@@ -30,7 +30,7 @@ func registerChildWorkOrigin(rec childOriginRecord) {
 	adm := rec.Admission
 	registerWorkOrigin(adm.WorkOriginID, adm.Producer, adm.ProducerRevision, dispatchOrigin{kind: "child",
 		operationID: adm.OperationID, target: adm.Child, binding: adm.Binding, routeModel: adm.RouteModel, input: rec.Command.Input,
-		traceID: adm.TraceID, parentUnitID: adm.ParentUnitID})
+		traceID: adm.TraceID, parentUnitID: adm.ParentUnitID, operatorGrant: adm.OperatorGrant.Clone()})
 }
 
 // joinChildOutcomeCandidates returns the retained outcome sources of a child
@@ -111,19 +111,6 @@ func joinConversationResultAnchor(_ context.Context, origin seam.OpaqueID, later
 	slog.Debug("conversation result anchor", "module", "conversation", "work_origin_id", origin, "operation_id", later.OperationID,
 		"anchor_operation_id", anchor, "anchor_sequence", anchorSequence, "later_sequence", laterSequence, "found", found)
 	return anchor, anchorSequence, laterSequence, found, nil
-}
-
-// readWorkOriginProducer returns the producer identity and origin kind of a
-// registered work origin.
-func readWorkOriginProducer(_ context.Context, originID seam.OpaqueID) (seam.WorkProducerIdentity, string, error) {
-	work.mu.Lock()
-	entry, ok := work.origins[originID]
-	work.mu.Unlock()
-	if !ok {
-		slog.Debug("work origin producer: origin not registered", "module", "conversation", "work_origin_id", originID)
-		return seam.WorkProducerIdentity{}, "", conversationMissing("work_origin_missing")
-	}
-	return entry.producer, entry.origin.kind, nil
 }
 
 // registeredOperationsLocked is every operation id that is a work invocation.

@@ -2,13 +2,12 @@ package heartbeat
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// claimSnapshot is the last schedule fire's immutable provenance in settings.
+// claimSnapshot is the last schedule fire's saved claim in settings.
 // It is not a delivery ledger: wakes, revisions and resolution history stay local.
 type claimSnapshot struct {
 	OccurrenceID            seam.OpaqueID               `json:"occurrence_id"`
@@ -39,27 +38,27 @@ func (c claimSnapshot) apply(o *seam.HeartbeatOccurrence) {
 	o.ExpectedConfigRevision, o.QualifiedConfigRevision, o.CreatedAt = c.ExpectedConfigRevision, c.QualifiedConfigRevision, c.CreatedAt
 }
 
-func validateSavedClaims(schedules map[string]*seam.HeartbeatSchedule, claims map[string]claimSnapshot) error {
-	for id, c := range claims {
-		s := schedules[id]
-		if s == nil || c.ScheduleID != s.ScheduleID || c.PrincipalID != s.PrincipalID || c.OccurrenceID != s.LastOccurrenceID || c.OccurrenceID == "" || c.DueSequence != s.LastDueSequence || c.ScheduleRevision <= 0 || c.DueAt.IsZero() || c.CreatedAt.IsZero() || !validCoordinate(c.Destination, c.Destination.StandingAgentID) {
-			return fmt.Errorf("heartbeat: last claim provenance does not match schedule %q", id)
-		}
+// savedClaimFor is the saved claim snapshot of a schedule's last occurrence,
+// or none when the saved snapshot belongs to an older occurrence.
+func savedClaimFor(s *seam.HeartbeatSchedule, claims map[string]claimSnapshot) claimSnapshot {
+	c := claims[string(s.ScheduleID)]
+	if c.OccurrenceID == "" || c.OccurrenceID != s.LastOccurrenceID {
+		return claimSnapshot{}
 	}
-	return nil
+	return c
 }
 
-// RestartProvenance is process-local proof, not a guessed missing wake handle.
-// exact is false for older settings whose claim-time coordinates were not saved.
-func (s *Store) RestartProvenance(principal, occurrence seam.OpaqueID) (restarted, exact bool) {
+// RestoredOccurrence reports whether this process reconstructed the occurrence
+// from a schedule's saved record at load, so any wake handle it names belonged
+// to the earlier process. It is memory ownership, not a re-qualification.
+func (s *Store) RestoredOccurrence(principal, occurrence seam.OpaqueID) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o := s.occurrences[string(occurrence)]
 	if o == nil || o.PrincipalID != principal {
-		return false, false
+		return false
 	}
-	exact, restarted = s.rebuilt[string(occurrence)]
-	return restarted, exact
+	return s.restored[string(occurrence)]
 }
 
 // RetryPendingSave catches up settings without re-admitting work. The exact
@@ -74,23 +73,4 @@ func (s *Store) RetryPendingSave(ctx context.Context) error {
 		return nil
 	}
 	return s.persistLocked()
-}
-
-// RememberRestartedWake adopts only the committed transcript's exact wake ID.
-// The caller has matched the immutable occurrence source reference.
-func (s *Store) RememberRestartedWake(principal, occurrence, wake seam.OpaqueID) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	o := s.occurrences[string(occurrence)]
-	if o == nil || o.PrincipalID != principal || !s.rebuilt[string(occurrence)] || !validID(wake) {
-		return fmt.Errorf("heartbeat: restarted wake provenance is unavailable")
-	}
-	if o.WakeOriginID != "" && o.WakeOriginID != wake {
-		return fmt.Errorf("heartbeat: transcript wake conflicts with retained occurrence")
-	}
-	o.WakeOriginID = wake
-	if schedule := s.schedules[string(o.ScheduleID)]; schedule != nil && schedule.LastOccurrenceID == occurrence {
-		schedule.LastWakeOriginID = wake
-	}
-	return nil
 }

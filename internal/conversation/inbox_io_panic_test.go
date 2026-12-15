@@ -3,13 +3,13 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestClaimIOPanicRetainsUnknownAfterWrite(t *testing.T) {
+func TestClaimIOPanicReleasesAndWritesAbort(t *testing.T) {
 	ctx := context.Background()
 	s, target, items := claimFixture(t)
 	f := s.flight()
@@ -44,8 +44,9 @@ func TestClaimIOPanicRetainsUnknownAfterWrite(t *testing.T) {
 		t.Fatal("flight lock remained held after panic")
 	}
 	f.mu.Unlock()
-	// The claim whose write panicked is released in memory at once; whether the
-	// abort line landed is read back from the transcript in the background.
+	// The claim whose write panicked is released in memory at once; the
+	// background writer writes its abort line without reading back the one
+	// that may have landed before the panic, so the line may be there twice.
 	if claimErr := s.RecoverInbox(ctx, target.ConversationID, nil); claimErr != nil {
 		t.Fatalf("recovery refused after a panicked claim write: %v", claimErr)
 	}
@@ -68,8 +69,8 @@ func TestClaimIOPanicRetainsUnknownAfterWrite(t *testing.T) {
 			count++
 		}
 	}
-	if count != 1 {
-		t.Fatalf("abort writes=%d", count)
+	if count == 0 {
+		t.Fatal("abort line missing")
 	}
 }
 
@@ -120,7 +121,9 @@ type claimPanicSink struct{ changed func(seam.StateTopic) }
 
 func (s claimPanicSink) Changed(topic seam.StateTopic, _ string, _ int64) { s.changed(topic) }
 
-func TestRehomeIOPanicRetainsUnknownAfterWrite(t *testing.T) {
+// A panicked rehome write is a failed write: the move is dropped so the next
+// one runs, and the panic comes back to the caller as the failure it was.
+func TestRehomeIOPanicIsFailedWriteAndRetryRuns(t *testing.T) {
 	ctx := context.Background()
 	s, from, to := rehomeFixture(t)
 	item, err := s.SubmitInbox(ctx, localGateCommand(from.ConversationID))
@@ -133,11 +136,6 @@ func TestRehomeIOPanicRetainsUnknownAfterWrite(t *testing.T) {
 	rehomed := r.item
 	rehomed.ConversationID = to.ConversationID
 	a := &inboxRehomeAttempt{from: from.ConversationID, to: to.ConversationID, item: rehomed, phase: "queue"}
-	a.snapshot, err = snapshotInboxRehome(f, r)
-	if err != nil {
-		f.mu.Unlock()
-		t.Fatal(err)
-	}
 	r.rehome = a
 	if f.rehomeAttempts == nil {
 		f.rehomeAttempts = make(map[seam.OpaqueID]*inboxRehomeAttempt)
@@ -145,48 +143,37 @@ func TestRehomeIOPanicRetainsUnknownAfterWrite(t *testing.T) {
 	f.rehomeAttempts[item.ItemID] = a
 	marker := &struct{ label string }{"rehome panic"}
 	var observed any
-	func() {
+	writeErr := func() error {
 		defer func() { observed = recover() }()
-		_ = inboxRehomeIO(f, a, func() error {
-			if err := appendInboxQueuedContext(ctx, s.transcriptFiles, rehomed); err != nil {
+		return inboxRehomeIO(f, a, func() error {
+			if err := s.appendQueueLog(rehomed, r.replay); err != nil {
 				return err
 			}
 			panic(marker)
 		})
 	}()
-	if observed != marker || !a.ioPanic || a.ioBusy || f.rehomeAttempts[item.ItemID] != a {
+	if observed != nil {
 		f.mu.Unlock()
-		t.Fatal("panic or rehome ownership was lost")
+		t.Fatalf("a panicked rehome write escaped: %v", observed)
+	}
+	if writeErr == nil || !strings.Contains(writeErr.Error(), "rehome panic") || a.ioBusy {
+		f.mu.Unlock()
+		t.Fatalf("panicked write: err=%v busy=%v", writeErr, a.ioBusy)
+	}
+	if r.rehome != nil || f.rehomeAttempts[item.ItemID] != nil {
+		f.mu.Unlock()
+		t.Fatal("a panicked write left its move in place")
 	}
 	f.mu.Unlock()
 	if !f.mu.TryLock() {
 		t.Fatal("flight lock remained held after panic")
 	}
 	f.mu.Unlock()
-	_, moveErr := s.MovePendingInbox(from.ConversationID, to.ConversationID)
-	var moveTyped seam.TypedError
-	if !errors.As(moveErr, &moveTyped) || moveTyped.UnderlyingCause.Type != "inbox_rehome_io_unknown" {
-		t.Fatalf("unknown move: %v", moveErr)
+	if moved, err := s.MovePendingInbox(from.ConversationID, to.ConversationID); err != nil || moved != 1 {
+		t.Fatalf("retry after a panicked write: moved=%d err=%v", moved, err)
 	}
 	got, ok := s.ReadInboxItem(item.ItemID)
-	if !ok || got.Cause != "rollover_io_unknown" || got.ConversationID != from.ConversationID {
+	if !ok || got.ConversationID != to.ConversationID || got.State != "pending" {
 		t.Fatalf("move status: %+v", got)
-	}
-	files := s.transcriptFiles
-	unlockConv1 := files.lockConv(string(to.ConversationID), "test")
-	state, _, _, err := files.state(string(to.ConversationID))
-	if err != nil {
-		unlockConv1()
-		t.Fatal(err)
-	}
-	count := 0
-	for _, line := range state.ordered {
-		if line.Fact == factInboxQueue {
-			count++
-		}
-	}
-	unlockConv1()
-	if count != 1 {
-		t.Fatalf("destination queue writes=%d", count)
 	}
 }

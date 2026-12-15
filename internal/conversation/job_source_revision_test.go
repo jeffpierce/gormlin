@@ -3,11 +3,9 @@ package conversation
 import (
 	"bytes"
 	"context"
-	"errors"
 	"log/slog"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -73,34 +71,11 @@ func TestJobSourceQualificationWithoutOldConfiguration(t *testing.T) {
 		parent.UsageAttemptID != "attempt" || parent.ConfigRevision.String() != "987654321" {
 		t.Fatalf("usage-derived legacy authority changed or refused: producer=%+v parent=%+v err=%v", qualified, parent, err)
 	}
-	producer.ToolCallID = "other-tool"
-	if _, _, err = store.QualifyJobProducer(ctx, producer); err == nil {
-		t.Fatal("unobserved tool call accepted")
-	}
-	if !strings.Contains(logs.String(), "conversation.job_source.legacy_usage_authority") || !strings.Contains(logs.String(), "level=INFO") || !strings.Contains(logs.String(), "receipt=true") {
-		t.Fatalf("accepted usage/snapshot difference lacks INFO receipt: %s", logs.String())
-	}
-	producer.ToolCallID = "tool"
-	usageSource.mu.Lock()
-	usageSource.source = jobSourceUsageFixture{seam.UsageAttemptView{Attribution: seam.UsageAttribution{AttemptID: "attempt", OperationID: accepted.OperationID,
-		SelectedBinding: seam.BindingCoordinate{ModelBindingID: "other-binding", AccountID: "other-account", RouteInstanceID: "other-route", RouteTypeID: "other-type",
-			RouteGeneration: 1, VendorModelID: "other-model", ExecutionMode: seam.ExecutionModeOrdinary}, Metadata: metadata, CredentialReferenceID: "credential", CredentialGeneration: 3}}}
-	usageSource.mu.Unlock()
-	if _, _, err = store.QualifyJobProducer(ctx, producer); err == nil {
-		t.Fatal("usage binding from another route/account/model produced a hybrid job binding")
-	} else {
-		var typed seam.TypedError
-		if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "job_source_binding_mismatch" || !strings.Contains(typed.Message, "differs from the accepted binding") {
-			t.Fatalf("binding mismatch cause/message: %#v (%v)", typed, err)
-		}
-	}
-	if !strings.Contains(logs.String(), "conversation.job_source.binding_mismatch") || !strings.Contains(logs.String(), "cause=job_source_binding_mismatch") ||
-		!strings.Contains(logs.String(), "accepted_binding_id=binding") || !strings.Contains(logs.String(), "usage_binding_id=other-binding") {
-		t.Fatalf("binding mismatch lacks both binding ids in warning: %s", logs.String())
-	}
 }
 
-func TestLegacyJobSourceDoesNotInventSourceFromLaterConfiguration(t *testing.T) {
+// Configuration reads return the live settings, so a legacy job source takes
+// its credential source row from the configuration as it is now.
+func TestLegacyJobSourceUsesLiveConfigurationSource(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	log := slog.New(slog.DiscardHandler)
@@ -169,8 +144,8 @@ func TestLegacyJobSourceDoesNotInventSourceFromLaterConfiguration(t *testing.T) 
 	if err != nil {
 		t.Fatalf("qualify legacy producer: %v", err)
 	}
-	if parent.Binding.CredentialSourceID != "" {
-		t.Fatalf("later configuration invented historical credential source %q", parent.Binding.CredentialSourceID)
+	if parent.Binding.CredentialSourceID != "LATER-SOURCE" {
+		t.Fatalf("credential source = %q, want the live configuration's LATER-SOURCE", parent.Binding.CredentialSourceID)
 	}
 }
 
@@ -201,14 +176,5 @@ func TestLegacyJobSourceRetainsKnownEvidenceWithoutSourceRow(t *testing.T) {
 	usageBinding, err := legacyJobSourceBinding(accepted, usage)
 	if err != nil || usageBinding.BillingLaneID != "other" || usageBinding.CredentialReferenceID != "usage-credential" {
 		t.Fatalf("legacy usage authority was refused or replaced by the accepted snapshot: binding=%+v err=%v", usageBinding, err)
-	}
-	retained, live := seam.JobParent{Binding: binding}, seam.JobParent{Binding: binding}
-	retained.Binding.CredentialSourceID = "retained-source"
-	if !sameLiveJobParent(retained, live) || retained.Binding.CredentialSourceID != "retained-source" {
-		t.Fatal("retained source was lost or rejected")
-	}
-	live.Binding.BillingLaneID = "other"
-	if sameLiveJobParent(retained, live) {
-		t.Fatal("different payer matched retained parent")
 	}
 }

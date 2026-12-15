@@ -27,7 +27,7 @@ type goalBody struct {
 	// MovedFrom lists the chats the goal was moved away from (move.go): a turn
 	// still running in one of them hands the goal's next turn to its new chat.
 	MovedFrom         []seam.OpaqueID   `json:"moved_from,omitempty"`
-	AcceptedWorkStart seam.OpaqueID     `json:"accepted_work_start,omitempty"`
+	AcceptedWorkStart seam.OpaqueID     `json:"accepted_work_start,omitempty"` // read from old goal files; no longer written
 	Spec              seam.GoalSpec     `json:"spec"`
 	State             seam.GoalState    `json:"state"`
 	Blocker           *seam.GoalBlocker `json:"blocker,omitempty"`

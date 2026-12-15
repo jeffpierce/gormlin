@@ -21,7 +21,7 @@ type precompressed struct {
 }
 
 func sameTranscript(a, b os.FileInfo) bool {
-	return a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
 // precompress compresses the active transcript to a temporary file in the archive folder. It takes no lock. It

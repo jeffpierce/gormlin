@@ -24,11 +24,9 @@ func preparePinnedBootRepair(ctx context.Context, jobs *jobfiles.Store, expected
 	if expected.State == want && expected.Cause == cause {
 		return nil, errors.New("the run envelope does not need boot repair")
 	}
-	if err := retainedRunMatchesBoot(expected, run); err != nil {
+	if err := runEntriesPresent(run); err != nil {
 		return nil, err
 	}
-	// A validated run has no live-only fields, so this freezes its full
-	// durable meaning without discarding an out-of-band capability.
 	frozen, err := cloneRun(run)
 	if err != nil {
 		return nil, err

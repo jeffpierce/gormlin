@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/providerhost"
 
 	"github.com/jeffpierce/gormlin/internal/onboardinglocal"
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	toolspalacememory "github.com/jeffpierce/gormlin/internal/tools/palacememory"
 	toolspalacesemantic "github.com/jeffpierce/gormlin/internal/tools/palacesemantic"
 )
 
@@ -31,13 +31,18 @@ func (w *windowStartup) openNormalPalace(ctx context.Context, d windowDeps, norm
 }
 
 func (w *windowStartup) configureNormalPalace(d windowDeps, normal *windowNormal, palace *palacestore.Store) (*palacestore.IndexService, palaceComposition) {
-	palace.ConfigureEmbedding(palacestore.EmbeddingConfig{OllamaURL: d.cfg.MemoryEmbeddingOllamaURL, Model: d.cfg.MemoryEmbeddingModel, KeepAlive: d.cfg.MemoryEmbeddingKeepAlive, TimeoutSeconds: d.cfg.MemoryEmbeddingTimeout})
+	palace.ConfigureEmbedding(palacestore.EmbeddingConfig{OllamaURL: d.cfg.MemoryEmbeddingOllamaURL, Model: d.cfg.MemoryEmbeddingModel, KeepAlive: d.cfg.MemoryEmbeddingKeepAlive, TimeoutSeconds: d.cfg.MemoryEmbeddingTimeout,
+		AccountID: d.cfg.MemoryEmbeddingAccountID, ContextTokens: d.cfg.MemoryEmbeddingContextTokens})
 	palace.SetEmbeddingConfigReader(func(ctx context.Context) (palacestore.EmbeddingConfig, error) {
 		snapshot, err := d.configAuthority.Read(ctx)
 		cfg := snapshot.Config
-		return palacestore.EmbeddingConfig{Revision: snapshot.Revision, OllamaURL: cfg.MemoryEmbeddingOllamaURL, Model: cfg.MemoryEmbeddingModel, KeepAlive: cfg.MemoryEmbeddingKeepAlive, TimeoutSeconds: cfg.MemoryEmbeddingTimeout}, err
+		return palacestore.EmbeddingConfig{Revision: snapshot.Revision, OllamaURL: cfg.MemoryEmbeddingOllamaURL, Model: cfg.MemoryEmbeddingModel, KeepAlive: cfg.MemoryEmbeddingKeepAlive, TimeoutSeconds: cfg.MemoryEmbeddingTimeout,
+			AccountID: cfg.MemoryEmbeddingAccountID, ContextTokens: cfg.MemoryEmbeddingContextTokens}, err
 	})
-	toolspalacememory.Register(w.registry, palace)
+	if w.providers != nil {
+		// A hosted embedder (MemoryEmbeddingAccountID) sends through this.
+		palace.SetRemoteEmbedder(providerhost.NewPalaceEmbedder(d.configAuthority, w.providers, w.log))
+	}
 	toolspalacesemantic.Register(w.registry, palace)
 	// The boot recovery scan decodes every Palace file (about 0.45 s); it runs after the
 	// first window is published (startAfterPublish, palace_index_recovery).

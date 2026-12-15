@@ -47,11 +47,6 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 		completed = true
 		return saved, nil
 	}
-	if cmd.Recovery != nil {
-		if err := validateRecoveryActionArguments(*cmd.Recovery, "abandon_native", cmd.OperationID); err != nil {
-			return reply, err
-		}
-	}
 	c, err := loadOrphanTarget(ctx, &cmd.OrphanInspectRequest)
 	if err != nil {
 		return reply, err

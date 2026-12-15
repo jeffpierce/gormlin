@@ -105,11 +105,6 @@ func copyFile(ctx context.Context, source, destination string, overwrite bool) (
 	mode := os.FileMode(0644)
 	if destinationInfo != nil {
 		mode = destinationInfo.Mode() & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
-		if metadataCopiesData {
-			if err = preserveMetadata(destination, stage, destinationInfo); err != nil {
-				return nil, err
-			}
-		}
 	}
 	out, err = os.OpenFile(stage, os.O_WRONLY|os.O_TRUNC, mode)
 	if err != nil {
@@ -120,7 +115,7 @@ func copyFile(ctx context.Context, source, destination string, overwrite bool) (
 	if err == nil {
 		err = out.Chmod(mode)
 	}
-	if err == nil && destinationInfo != nil && !metadataCopiesData {
+	if err == nil && destinationInfo != nil {
 		err = preserveMetadata(destination, stage, destinationInfo)
 	}
 	if err == nil {
@@ -142,6 +137,13 @@ func copyFile(ctx context.Context, source, destination string, overwrite bool) (
 	}
 	if ctx != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if overwrite {
+		// An overwrite destination was resolved by contentTarget above; the
+		// resolved path must still resolve to itself before the stage replaces it.
+		if err := recheckContentTarget(destination); err != nil {
+			return nil, err
+		}
 	}
 	if err := publishReplacement(stage, destination, overwrite && destinationInfo != nil); err != nil {
 		var uncertain *publicationUncertain

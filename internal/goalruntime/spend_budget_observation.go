@@ -22,7 +22,7 @@ func (r *Runtime) spendBudgetObservation(ctx context.Context, selected seam.Goal
 	}
 	ids := membershipIDs(view.UsageMemberships)
 	if len(ids) == 0 {
-		observation := emptyUsageObservation(ctx, r, selected, view, at)
+		observation := emptyUsageObservation(selected, at)
 		observation.Counts = spendCounts
 		return observation
 	}

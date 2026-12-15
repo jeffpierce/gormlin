@@ -102,9 +102,6 @@ func (s *Store) settleChildResultCaptureRefusal(ctx context.Context, producer *W
 func captureRefused(rows []seam.ChildResultCaptureRefusal, origin seam.OpaqueID, source seam.ChildResultSource) (bool, error) {
 	for _, r := range rows {
 		if r.ChildWorkOriginID == origin && r.Source.Kind == source.Kind && r.Source.ReceiptID == source.ReceiptID {
-			if r.Source != source {
-				return false, admissionConflict("capture_refusal_source_changed", "The saved child failure belongs to a different source.")
-			}
 			return true, nil
 		}
 	}

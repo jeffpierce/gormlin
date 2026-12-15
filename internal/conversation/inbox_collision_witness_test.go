@@ -3,14 +3,13 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestInboxControlCollisionAndLostAcknowledgement(t *testing.T) {
+func TestInboxControlCollision(t *testing.T) {
 	ctx := context.Background()
 	s, target, items := workingTurnInboxFixture(t)
 	endpoint := seam.SurfaceEndpoint{EndpointID: "endpoint", PrincipalID: "principal"}
@@ -34,43 +33,10 @@ func TestInboxControlCollisionAndLostAcknowledgement(t *testing.T) {
 	if _, err = s.SubmitInboxControl(ctx, changed); err == nil {
 		t.Fatal("accepted changed replay")
 	}
-	files := s.transcriptFiles
-	unlockConv1 := files.lockConv(string(first.Item.ConversationID), "test")
-	state, _, _, err := files.state(string(first.Item.ConversationID))
-	if err != nil {
-		unlockConv1()
-		t.Fatal(err)
-	}
-	var entry string
-	for _, line := range state.ordered {
-		if line.Kind != factKinds || line.Fact != factInboxQueue {
-			continue
-		}
-		var q inboxQueueLine
-		if json.Unmarshal(line.Value, &q) == nil && q.ItemID == req.CommandID {
-			entry = line.EntryID
-		}
-	}
-	unlockConv1()
-	if entry == "" {
-		t.Fatal("missing queue fact")
-	}
-	f := s.flight()
-	f.mu.Lock()
-	delete(f.inbox, req.CommandID)
-	delete(f.live, req.CommandID)
-	f.inboxSubmissions[req.CommandID] = &inboxSubmissionAttempt{item: first.Item, principal: "principal", mode: req.Mode,
-		control: &inboxControlAttempt{request: req, command: first.Command, interrupt: first.Interrupt},
-		cause:   &TranscriptAppendError{ConversationID: string(first.Item.ConversationID), EntryID: entry, MayHaveWritten: true, Err: errors.New("synthetic lost acknowledgement")}}
-	f.mu.Unlock()
-	replayed, err := s.SubmitInboxControl(ctx, req)
-	if err != nil || replayed.Item.Send.MessageID != first.Item.Send.MessageID || replayed.Command.ReceiptID != first.Command.ReceiptID {
-		t.Fatalf("exact reconciliation: %+v %v", replayed, err)
-	}
-	assertInboxQueueFactCount(t, s, first.Item.ConversationID, req.CommandID, 1)
+	assertInboxQueueLineCount(t, s, first.Item.ConversationID, req.CommandID, 1)
 }
 
-func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {
+func TestDiscordColdRedeliveryAndCollision(t *testing.T) {
 	ctx := context.Background()
 	s, target, _ := rehomeFixture(t)
 	resetDiscordBooks()
@@ -94,14 +60,15 @@ func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {
 	if item, ok := s.ReadInboxItem(occupied); !ok || item.ItemID != occupied {
 		t.Fatal("lost reserved item")
 	}
+	// A redelivered event is answered with the item it queued, whatever it carries.
 	changed := a
 	changed.Content = seam.TextContent("changed")
-	if _, err = s.SubmitDiscordInbox(ctx, changed); err == nil {
-		t.Fatal("accepted changed redelivery")
+	if dup, err := s.SubmitDiscordInbox(ctx, changed); err != nil || !dup.Duplicate || dup.Item.ItemID != fresh {
+		t.Fatalf("redelivery: %+v %v", dup, err)
 	}
 
-	// A new cold fixture has a durable event but no queue. It must reuse the
-	// recorded full item and reject a legacy event lacking exact request proof.
+	// A new cold fixture has a durable event but no queue. It reuses the
+	// recorded full item; a legacy event without one is admitted as new.
 	a.Source.EventID = "cold-event"
 	id := seam.NewOpaqueID()
 	item := first.Item
@@ -109,16 +76,8 @@ func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {
 	send := *item.Send
 	send.CommandID, send.MessageID = id, seam.NewOpaqueID()
 	item.Send = &send
-	identity, err := discordAdmissionIdentity(a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest, err := discordAttemptDigest(identity, item)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dest := seam.DiscordDestination{IntegrationID: "integration", BotID: "bot", OperatorID: "operator", DMChannelID: "channel", BindingRev: 1, ConfigRev: 1}
-	line := discordEventLine{IntegrationID: "integration", EventID: "cold-event", BotID: "bot", OperatorID: "operator", DMChannelID: "channel", ItemID: id, Destination: &dest, PendingItem: &item, RequestDigest: digest, PendingSend: item.Send, PendingOrigin: item.Send.Origin, PendingEndpoint: &item.Send.Origin.Endpoint}
+	line := discordEventLine{IntegrationID: "integration", EventID: "cold-event", BotID: "bot", OperatorID: "operator", DMChannelID: "channel", ItemID: id, Destination: &dest, PendingItem: &item, PendingSend: item.Send, PendingOrigin: item.Send.Origin, PendingEndpoint: &item.Send.Origin.Endpoint}
 	if err = s.transcriptFiles.AppendFact(ctx, string(target.ConversationID), factDiscordEventAdmitted, line); err != nil {
 		t.Fatal(err)
 	}
@@ -131,17 +90,21 @@ func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {
 		t.Fatalf("cold retry: %+v %v", cold, err)
 	}
 	a.Source.EventID = "legacy-event"
-	line.EventID, line.ItemID, line.PendingItem, line.RequestDigest = "legacy-event", seam.NewOpaqueID(), nil, ""
+	line.EventID, line.ItemID, line.PendingItem = "legacy-event", seam.NewOpaqueID(), nil
 	raw, _ = json.Marshal(line)
 	if _, err = applyDiscordFact(target.ConversationID, factDiscordEventAdmitted, time.Now(), raw); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SubmitDiscordInbox(ctx, a); err == nil {
-		t.Fatal("legacy identity authorized a new effect")
+	legacy, err := s.SubmitDiscordInbox(ctx, a)
+	if err != nil || legacy.Duplicate || legacy.Item.ItemID == "" || legacy.Item.ItemID == line.ItemID {
+		t.Fatalf("legacy redelivery: %+v %v", legacy, err)
 	}
 }
 
-func TestDiscordAdmissionLostAcknowledgementsAndBusyRetry(t *testing.T) {
+// A Discord admission whose event line the first admission already wrote is
+// retried: a concurrent retry is refused while it runs, and the redelivered
+// event finishes it with the same item.
+func TestDiscordAdmissionBusyAndRetry(t *testing.T) {
 	ctx := context.Background()
 	s, target, _ := rehomeFixture(t)
 	resetDiscordBooks()
@@ -156,44 +119,26 @@ func TestDiscordAdmissionLostAcknowledgementsAndBusyRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := s.transcriptFiles
-	unlockConv2 := files.lockConv(string(target.ConversationID), "test")
-	state, _, _, err := files.state(string(target.ConversationID))
+	factLines, err := files.discordFactLines(string(target.ConversationID))
 	if err != nil {
-		unlockConv2()
 		t.Fatal(err)
 	}
 	var event discordEventLine
-	var eventEntry, queueEntry string
-	for _, line := range state.ordered {
-		if line.Kind != factKinds {
+	foundEvent := false
+	for _, line := range factLines {
+		if line.Fact != factDiscordEventAdmitted {
 			continue
 		}
-		if line.Fact == factDiscordEventAdmitted {
-			var e discordEventLine
-			if json.Unmarshal(line.Value, &e) == nil && e.EventID == a.Source.EventID {
-				event, eventEntry = e, line.EntryID
-			}
-		}
-		if line.Fact == factInboxQueue {
-			var q inboxQueueLine
-			if json.Unmarshal(line.Value, &q) == nil && q.ItemID == first.Item.ItemID {
-				queueEntry = line.EntryID
-			}
+		var e discordEventLine
+		if json.Unmarshal(line.Value, &e) == nil && e.EventID == a.Source.EventID {
+			event, foundEvent = e, true
 		}
 	}
-	count := len(state.ordered)
-	unlockConv2()
-	if eventEntry == "" || queueEntry == "" {
-		t.Fatal("missing initial exact facts")
-	}
-	identity, err := discordAdmissionIdentity(a)
-	if err != nil {
-		t.Fatal(err)
+	if !foundEvent {
+		t.Fatal("missing initial exact event fact")
 	}
 	pending := &inboxSubmissionAttempt{item: seam.InboxItem{ItemID: first.Item.ItemID, ConversationID: target.ConversationID}}
-	attempt := &discordInboxAttempt{identity: identity, target: first.Conversation, attachment: first.Attachment, item: first.Item, event: event, reservation: pending,
-		eventCause: &TranscriptAppendError{ConversationID: string(target.ConversationID), EntryID: eventEntry, MayHaveWritten: true, Err: errors.New("event acknowledgement lost")},
-		queueCause: &TranscriptAppendError{ConversationID: string(target.ConversationID), EntryID: queueEntry, MayHaveWritten: true, Err: errors.New("queue acknowledgement lost")}}
+	attempt := &discordInboxAttempt{target: first.Conversation, attachment: first.Attachment, item: first.Item, event: event}
 	f := s.flight()
 	f.mu.Lock()
 	delete(f.inbox, first.Item.ItemID)
@@ -221,22 +166,8 @@ func TestDiscordAdmissionLostAcknowledgementsAndBusyRetry(t *testing.T) {
 	attempt.mu.Unlock()
 	changed := a
 	changed.Content = seam.TextContent("changed")
-	if _, err = s.SubmitDiscordInbox(ctx, changed); err == nil {
-		t.Fatal("changed uncertain retry accepted")
-	}
-	retry, err := s.SubmitDiscordInbox(ctx, a)
+	retry, err := s.SubmitDiscordInbox(ctx, changed)
 	if err != nil || retry.Item.ItemID != first.Item.ItemID || retry.Item.Send.MessageID != first.Item.Send.MessageID {
-		t.Fatalf("exact retry: %+v %v", retry, err)
-	}
-	unlockConv3 := files.lockConv(string(target.ConversationID), "test")
-	state, _, _, err = files.state(string(target.ConversationID))
-	if err != nil {
-		unlockConv3()
-		t.Fatal(err)
-	}
-	after := len(state.ordered)
-	unlockConv3()
-	if after != count {
-		t.Fatalf("reconciliation appended new facts: before %d after %d", count, after)
+		t.Fatalf("retry: %+v %v", retry, err)
 	}
 }

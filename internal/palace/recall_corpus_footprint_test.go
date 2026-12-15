@@ -116,6 +116,7 @@ func TestRecallCorpusFootprintOnSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	databases := strings.Split(os.Getenv("GORMLIN_FOOTPRINT_DATABASES"), ",")
 	recall := NewRecallService(store, nil, nil, nil, discard)
 	if _, err := recall.RecallMany(withRecallCorpusCache(context.Background()), seam.PalaceRecallManyRequest{

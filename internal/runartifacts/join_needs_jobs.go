@@ -23,7 +23,7 @@ func (unavailableSources) ReadRun(context.Context, seam.OpaqueID) (RunInfo, erro
 func (unavailableSources) ReviewProposals(context.Context, string, seam.OpaqueID) ([]ProposalRow, error) {
 	return nil, errRunSourcesMissing
 }
-func (unavailableSources) ReviewProposal(context.Context, seam.OpaqueID, string, seam.OpaqueID) (ProposalRow, error) {
+func (unavailableSources) ReviewProposalFile(context.Context, seam.OpaqueID, string, seam.OpaqueID, string) (ProposalRow, error) {
 	return ProposalRow{}, errRunSourcesMissing
 }
 func (unavailableSources) LatestReviewAction(context.Context, seam.OpaqueID, ...string) (ReviewActionRow, bool, error) {
@@ -78,8 +78,8 @@ func (o OwnedRunSources) ReviewProposals(ctx context.Context, principal string, 
 	return out, nil
 }
 
-func (o OwnedRunSources) ReviewProposal(ctx context.Context, proposal seam.OpaqueID, principal string, run seam.OpaqueID) (ProposalRow, error) {
-	r, err := o.Reviews.RunProposal(ctx, proposal, principal, run)
+func (o OwnedRunSources) ReviewProposalFile(ctx context.Context, proposal seam.OpaqueID, principal string, run seam.OpaqueID, path string) (ProposalRow, error) {
+	r, err := o.Reviews.RunProposalFile(ctx, proposal, principal, run, path)
 	if err != nil {
 		return ProposalRow{}, err
 	}

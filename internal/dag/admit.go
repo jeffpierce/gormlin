@@ -75,6 +75,11 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		}
 		return seam.DAGAttemptSnapshot{}, err
 	}
+	plan.Command.OperatorGrant, err = taskOperatorGrant(run, wt)
+	if err != nil {
+		return seam.DAGAttemptSnapshot{}, err
+	}
+	retainedPlan.Command.OperatorGrant = plan.Command.OperatorGrant.Clone()
 	prepared, err := s.conversations.PrepareChildAdmission(ctx, plan.Command)
 	if err != nil {
 		if queued == nil {

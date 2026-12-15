@@ -53,8 +53,7 @@ func (s *Store) applyAttributionRepair(g *goal, repair seam.GoalUsageAttribution
 		if !c.ParentSnapshotValid || g.body.PrincipalID != c.PrincipalID || repair.Source.PrincipalID != c.PrincipalID ||
 			repair.Source.WorkOriginID != c.WorkOriginID || repair.Source.ParentOperationID != c.ParentOperationID || repair.Source.OperationID == "" ||
 			repair.Source.OriginKind != "child" || repair.Source.ConversationID == "" || repair.Source.Target.ConversationID != repair.Source.ConversationID ||
-			repair.Source.Target.StandingAgentID == "" || repair.Source.ProducerStandingAgentID == "" ||
-			(c.ParentWorkOriginID != "" && repair.Source.ParentWorkOriginID != c.ParentWorkOriginID) {
+			repair.Source.Target.StandingAgentID == "" || repair.Source.ProducerStandingAgentID == "" {
 			return repair, false, false, fmt.Errorf("goals: verified source does not match exact child attribution")
 		}
 		productive = qualifyPriorAttribution(g, repair)
@@ -113,7 +112,7 @@ func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttribut
 	c, source := repair.Candidate, repair.Source
 	if source.WorkOriginID != c.WorkOriginID || source.ParentOperationID != c.ParentOperationID ||
 		source.ProducerStandingAgentID == "" || source.ConversationID == "" || source.Target.ConversationID != source.ConversationID || source.Target.StandingAgentID == "" ||
-		c.ParentWorkOriginID != "" && source.ParentWorkOriginID != c.ParentWorkOriginID || source.OriginKind != "child" {
+		source.OriginKind != "child" {
 		return false, false, fmt.Errorf("goals: canonical child source differs from goal link and parent snapshot")
 	}
 	var link childRecord
@@ -126,12 +125,8 @@ func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttribut
 	if err != nil {
 		return false, false, err
 	}
-	if !found || parent.GoalID != c.GoalID || parent.GoalRevision != c.GoalRevision || parent.StandingAgentID != c.StandingAgentID || !c.ParentSnapshotValid {
-		return false, false, fmt.Errorf("goals: exact parent snapshot does not authorize child attribution")
-	}
-	revision, ok := g.specAt(c.GoalRevision)
-	if !ok || !equalGoalSpecJSON(mustJSON(parent.Spec), mustJSON(revision.Spec)) {
-		return false, false, fmt.Errorf("goals: parent snapshot does not match the exact goal revision")
+	if !found {
+		return false, false, fmt.Errorf("goals: the parent operation's goal snapshot is unavailable for child attribution")
 	}
 	if repair.AttemptID == "" {
 		return false, false, fmt.Errorf("goals: exact canonical attempt required")

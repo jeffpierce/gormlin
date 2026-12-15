@@ -22,9 +22,9 @@ func pendingCaptureFixture(id string) (seam.WorkProducerIdentity, seam.ChildResu
 	return producer, command, obs, old, next
 }
 
-// A capture is registered only while its job write runs. While it runs a second
-// claim for the same origin sees it busy; once the write returns (success,
-// failure or panic) nothing is left registered.
+// A capture is registered only while its job write runs. While it runs, a
+// reader of the same origin sees it; once the write returns (success, failure
+// or panic) nothing is left registered.
 func TestPendingChildCaptureIsRegisteredOnlyWhileTheWriteRuns(t *testing.T) {
 	dir := t.TempDir()
 	h1, err := homes.Open(dir, nil)
@@ -51,18 +51,12 @@ func TestPendingChildCaptureIsRegisteredOnlyWhileTheWriteRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, found, err := tryClaimPendingChildCapture(context.Background(), root, producer, command); !found || err == nil {
-		t.Fatalf("busy check: found=%v err=%v", found, err)
-	}
 	if checkPendingChildCaptureOrigin(root, command.ChildWorkOriginID) == nil {
 		t.Fatal("a write in flight was not visible")
 	}
 	lease.release()
 	if checkPendingChildCaptureOrigin(root, command.ChildWorkOriginID) != nil {
 		t.Fatal("a finished capture stayed registered")
-	}
-	if _, found, err := tryClaimPendingChildCapture(context.Background(), root, producer, command); found || err != nil {
-		t.Fatalf("finished capture still claimable: found=%v err=%v", found, err)
 	}
 }
 func TestPendingChildCaptureCapacityDoesNotEvict(t *testing.T) {

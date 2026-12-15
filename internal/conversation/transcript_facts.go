@@ -28,6 +28,10 @@ type ConversationRoot struct {
 	// AdmissionCoverageVersion 1 means this conversation was created by a
 	// writer that durably records every accepted dispatch before its effect.
 	AdmissionCoverageVersion int `json:"admission_coverage_version,omitempty"`
+	// Grant coverage identifies writers that marked delegation at initial publication.
+	OperatorGrantCoverage int                         `json:"operator_grant_coverage,omitempty"`
+	ChildAuthority        *conversationChildAuthority `json:"child_operator_authority,omitempty"`
+	RolloverPredecessor   seam.OpaqueID               `json:"grant_rollover_predecessor,omitempty"`
 }
 
 // ConversationMeta is the title and lineage of a conversation.
@@ -41,6 +45,10 @@ type ConversationMeta struct {
 }
 
 // AppendFact appends one conversation fact line. It is durable when it returns.
+// Discord's routing facts go to the conversation's own Discord fact file
+// (discord_fact_file.go), not to its transcript: a transcript is read from its
+// head and newest lines, and a Discord fact in the middle of a big chat would
+// never be seen again.
 func (f *TranscriptFiles) AppendFact(ctx context.Context, conversationID, name string, value any) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -49,11 +57,17 @@ func (f *TranscriptFiles) AppendFact(ctx context.Context, conversationID, name s
 	if err != nil {
 		return fmt.Errorf("encode conversation fact %q: %w", name, err)
 	}
-	_, err = f.appendLineDurable(conversationID, transcriptFileLine{EntryID: newUUID(), Kind: factKinds, Fact: name,
-		At: time.Now().UTC(), Value: raw})
-	if err != nil {
-		recordRolloverSetupFactFailure(ctx, conversationID, name, raw, err)
-		return fmt.Errorf("append conversation fact %q for %s: %w", name, conversationID, err)
+	at := time.Now().UTC()
+	if isDiscordFact(name) {
+		if err := f.appendDiscordFact(ctx, conversationID, name, at, raw); err != nil {
+			return fmt.Errorf("append conversation fact %q for %s: %w", name, conversationID, err)
+		}
+	} else {
+		_, err = f.appendLineDurable(conversationID, transcriptFileLine{EntryID: newUUID(), Kind: factKinds, Fact: name,
+			At: at, Value: raw})
+		if err != nil {
+			return fmt.Errorf("append conversation fact %q for %s: %w", name, conversationID, err)
+		}
 	}
 	notifyActivityContext(ctx, conversationID)
 	slog.Default().Debug("conversation fact appended", "module", string(seam.ModuleConversation),
@@ -61,40 +75,19 @@ func (f *TranscriptFiles) AppendFact(ctx context.Context, conversationID, name s
 	return nil
 }
 
-// ReadFact decodes the last line of a fact into out. found is false when the
-// conversation has never written that fact.
+// ReadFact decodes the last line of a fact in the conversation's read window
+// (transcript_window.go) into out. found is false when the window has no
+// such fact.
 func (f *TranscriptFiles) ReadFact(ctx context.Context, conversationID, name string, out any) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	unlock := f.lockConv(conversationID, "read_fact")
-	state := f.openState(conversationID)
-	if state != nil || name == factHead || name == factRoot || name == factMeta {
-		if state == nil && (name == factRoot || name == factMeta) {
-			slog.Default().Debug("conversation set-once fact uses parsed transcript state", "module", string(seam.ModuleConversation),
-				"conversation_id", conversationID, "fact", name, "cause", "fact_is_at_transcript_head", "effect", "parse_once_then_reuse_state")
-		}
-		if state == nil {
-			var err error
-			state, _, _, err = f.state(conversationID)
-			if err != nil {
-				unlock()
-				return false, err
-			}
-		}
-		found, err := readStateFact(conversationID, state, name, out)
-		unlock()
-		return found, err
+	defer f.lockConv(conversationID, "read_fact")()
+	state, _, _, err := f.state(conversationID)
+	if err != nil {
+		return false, err
 	}
-	unlock()
-	raw, found, err := f.latestFact(ctx, conversationID, name)
-	if err != nil || !found {
-		return found, err
-	}
-	if err := json.Unmarshal(raw, out); err != nil {
-		return false, fmt.Errorf("decode conversation fact %q for %s: %w", name, conversationID, err)
-	}
-	return true, nil
+	return readStateFact(conversationID, state, name, out)
 }
 
 // readStateFact is ReadFact over a parsed transcript; the caller holds the
@@ -167,15 +160,11 @@ func transcriptHead(ctx context.Context, files *TranscriptFiles, conversationID 
 	if files == nil {
 		return Head{}, errors.New("conversation transcript files are not open")
 	}
-	var head Head
-	found, err := files.ReadFact(ctx, conversationID, factHead, &head)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return Head{}, err
 	}
-	if !found {
-		return Head{}, &NotFoundError{ConversationID: conversationID}
-	}
-	return head, nil
+	head, _, err := files.coordinate(ctx, conversationID)
+	return head, err
 }
 
 // settledFileSet is the transcript files used by functions that no longer

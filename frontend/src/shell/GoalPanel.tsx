@@ -2,9 +2,27 @@ import { CodedMessage } from './CodedMessage';
 import { useState } from 'react';
 import { GoalRuns } from '../goals/GoalRuns';
 import { GoalSteps } from '../goals/GoalSteps';
+import { OtherChatGoals } from '../goals/OtherChatGoals';
 import { currentStep, goalStateText, stepSummary, stepsOf } from '../goals/goalSummary';
+import type { HostClient } from '../bridge/client';
+import type { ConversationCatalogEntry, ConversationCoordinate } from '../bridge/generated/conversation.gen';
 import type { ActiveGoal } from './useActiveGoal';
 import './PlanCard.css';
+
+export function ChatGoals({ active, onOpenRun, client, coordinate, catalog }: {
+  readonly active: ActiveGoal;
+  readonly onOpenRun: (runId: string) => void;
+  readonly client: HostClient;
+  readonly coordinate: ConversationCoordinate | null;
+  readonly catalog: readonly ConversationCatalogEntry[];
+}) {
+  return <>
+    <GoalPanel active={active} onOpenRun={onOpenRun} />
+    {coordinate && <OtherChatGoals key={coordinate.conversation_id} client={client}
+      conversationId={coordinate.conversation_id} standingAgentId={coordinate.standing_agent_id}
+      catalog={catalog} onMoved={active.refresh} />}
+  </>;
+}
 
 /**
  * The goal line above the composer: one line saying what the goal is and where it stands, so the

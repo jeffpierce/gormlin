@@ -37,16 +37,9 @@ func (b *browserWiring) observePrivatePopupOutcome(ev cef.Event) {
 // Caller holds b.mu. If the exact opener has already closed, retain the
 // private context but deny agent access until an operator chooses otherwise.
 func (b *browserWiring) inheritPrivatePopupAccessLocked(tab *browserTabState, p cef.PopupInfo) string {
-	var openerID string
-	tab.Private = true
-	if opener := b.tabs[p.OpenerHandle]; opener != nil && opener.Private && p.OpenerKey.Valid() && opener.Key == p.OpenerKey {
-		openerID = opener.ID
-		tab.AgentReadable = opener.AgentReadable
+	opener := b.tabs[p.OpenerHandle]
+	if opener != nil && (!p.OpenerKey.Valid() || opener.Key != p.OpenerKey) {
+		opener = nil
 	}
-	if !tab.AgentReadable {
-		b.signalPrivateAccessLocked(tab.ID)
-	}
-	b.log.Info("browser private tab agent access changed", "module", "browser", "receipt", true,
-		"tab_id", tab.ID, "opener_tab_id", openerID, "from", "unset", "to", tab.AgentReadable, "source", "popup_opener")
-	return openerID
+	return b.inheritPrivateTabAccessLocked(tab, opener, true, "popup_opener")
 }

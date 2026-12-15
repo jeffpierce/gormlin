@@ -42,7 +42,6 @@ func (s *Store) settleParentEnded(ctx context.Context, snapshot body, status sea
 		State: seam.JobResultResolutionSettled, Cause: "parent_ended", CreatedAt: now, ResolvedAt: now}
 	fresh.Delivery.UpdatedAt = now
 	fresh.Delivery.Revision++
-	fresh.DeliveryEpoch = ""
 	if err := s.saveMutation(fresh); err != nil {
 		return err
 	}

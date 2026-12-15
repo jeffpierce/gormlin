@@ -90,9 +90,16 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 	// The child creation owner and retained job carry any possible effect.
 	defer claim.finish(true)
 	origin := childAdmissionOrigin(cmd.CommandID)
-	prior, err := s.replayChildAdmission(ctx, producer.identity, origin, accepted, parentBinding, parentRouteModel)
+	prior, err := s.replayChildAdmission(ctx, origin, accepted, parentBinding, parentRouteModel)
 	if err != nil || prior.WorkOriginID != "" {
 		return prior, err
+	}
+	operatorGrant, grantErr := childAdmissionGrant(producer, cmd)
+	if grantErr != nil {
+		return out, grantErr
+	}
+	if err = s.freezeChildOperatorCeiling(operatorGrant, cmd.ChildStandingAgentID, cmd.ExpectedConfigRevision); err != nil {
+		return out, err
 	}
 	if err = validateStandingAgent(ctx, cmd.ChildStandingAgentID); err != nil {
 		return out, err
@@ -154,7 +161,7 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 		return out, err
 	}
 	defer creation.finish()
-	child, err = createRootWithTitleSourceAt(ctx, child, title, source)
+	child, err = createRootWithTitleSourceAt(ctx, child, title, source, conversationChildAuthority{Grant: operatorGrant.Clone()})
 	if err != nil {
 		return out, err
 	}
@@ -188,12 +195,10 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 	traceID, parentUnitID := spawnTraceParent(ctx)
 	out = seam.ChildAdmission{SchemaVersion: seam.ChildAdmissionSchema, WorkOriginID: origin,
 		CommandID: cmd.CommandID, OperationID: seam.NewOpaqueID(), TraceID: traceID, ParentUnitID: parentUnitID, ReceiptID: seam.NewOpaqueID(),
-		Producer: producer.identity, ProducerRevision: cmd.ProducerRevision, ParentWorkOriginID: cmd.ParentWorkOriginID,
+		Producer: producer.identity, ProducerRevision: cmd.ProducerRevision, ParentWorkOriginID: cmd.ParentWorkOriginID, OperatorGrant: operatorGrant,
 		Source: parent, Destination: parent, Child: child, RootConversationID: rootID,
 		Binding: cmd.Binding, RouteModel: cmd.RouteModel, ConfigRevision: cmd.ExpectedConfigRevision, Attachment: childAttachment,
 		Upstream: cmd.Upstream, CreatedAt: created}
-	ctx = armFreshWorkOrigin(ctx, out.WorkOriginID, out.OperationID)
-	defer disarmFreshWorkOrigin(ctx, out.WorkOriginID)
 	finishChild, err := s.beginFreshChildOperation(ctx, out.WorkOriginID)
 	if err != nil {
 		return out, err
@@ -207,7 +212,6 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 			return out, err
 		}
 		creation.complete()
-		markFreshWorkOrigin(ctx, out.WorkOriginID)
 		return out, nil
 	}
 	var enroll []seam.WorkExecutionEnroll
@@ -234,7 +238,6 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 		return out, err
 	}
 
-	markFreshWorkOrigin(ctx, out.WorkOriginID)
 	return out, nil
 }
 

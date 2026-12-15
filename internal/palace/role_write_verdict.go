@@ -16,16 +16,15 @@ type roleWriterVerdict struct {
 	provenanceCause string
 }
 
-// Causes the guard reports. Only the first three allow.
+// Causes the guard reports. Only the first four allow.
 const (
-	causeFaceServesPrime   = "face_serves_prime"
-	causePrimeProvenance   = "authorized_prime_provenance"
-	causeAgentProvenance   = "authorized_agent_provenance"
-	causeOperatorRoute     = "operator_route"
-	causeFaceNotPrime      = "only_prime_may_write_roles"
-	causeNotPrime          = "only_prime_may_write_roles"
-	causeDelegatedWork     = "delegated_work_may_not_write_roles"
-	causeProvenanceMissing = "prime_provenance_missing"
+	causeFaceServesPrime = "face_serves_prime"
+	causePrimeTurn       = "prime_not_delegated"
+	causeAgentProvenance = "authorized_agent_provenance"
+	causeOperatorRoute   = "operator_route"
+	causeFaceNotPrime    = "only_prime_may_write_roles"
+	causeNotPrime        = "only_prime_may_write_roles"
+	causeDelegatedWork   = "delegated_work_may_not_write_roles"
 )
 
 // roleWriterVerdictFor decides whether the writer may change role-defining
@@ -38,11 +37,11 @@ const (
 // role is refused. Its principal stays face:<id>, so receipts and labels still
 // say it was a face.
 //
-// A writer whose principal is Prime counts as Prime only by provenance. The
-// Palace tool stamps the host's verdict (tools.PrimeMutationAuthority) into
-// Provenance and Refusal, and a DAG task or spawned agent may run as
-// agent:prime:main, so the principal alone proves nothing: a work origin, a
-// refusal, or no verdict at all is refused (gormlin_bugs:258).
+// A writer whose principal is Prime may write unless the stamp says it is
+// delegated work: a work origin, or a host refusal stamped by the Palace tool
+// (tools.PrimeMutationAuthority), since a DAG task or spawned agent may run as
+// agent:prime:main (gormlin_bugs:258). A stamp with no host verdict is Prime's
+// own write; nothing is refused for want of proof.
 func roleWriterVerdictFor(writer seam.WriterStamp) roleWriterVerdict {
 	if writer.Kind == seam.WriterKindToolFace {
 		if writer.FaceRole == string(seam.StandingAgentID) {
@@ -56,10 +55,8 @@ func roleWriterVerdictFor(writer seam.WriterStamp) roleWriterVerdict {
 			return roleWriterVerdict{cause: causeDelegatedWork, provenanceCause: writer.Refusal}
 		case writer.Kind == seam.WriterKindWork:
 			return roleWriterVerdict{cause: causeDelegatedWork, provenanceCause: "work_origin"}
-		case writer.Provenance == "":
-			return roleWriterVerdict{cause: causeProvenanceMissing, provenanceCause: "no_host_verdict_on_stamp"}
 		}
-		return roleWriterVerdict{allowed: true, cause: causePrimeProvenance}
+		return roleWriterVerdict{allowed: true, cause: causePrimeTurn}
 	}
 	if writer.Principal != "" {
 		switch {
@@ -68,7 +65,7 @@ func roleWriterVerdictFor(writer seam.WriterStamp) roleWriterVerdict {
 		case writer.Kind == seam.WriterKindWork || writer.Refusal == "delegated_work":
 			return roleWriterVerdict{cause: causeDelegatedWork, provenanceCause: writer.Refusal}
 		case writer.Refusal != "":
-			return roleWriterVerdict{cause: causeProvenanceMissing, provenanceCause: writer.Refusal}
+			return roleWriterVerdict{cause: causeNotPrime, provenanceCause: writer.Refusal}
 		case writer.Kind == seam.WriterKindLocalGUI && (writer.Provenance == seam.PrimaryAgentTurnProvenance || writer.Provenance == seam.AgentWakeProvenance):
 			return roleWriterVerdict{allowed: true, cause: causeAgentProvenance}
 		}
@@ -115,10 +112,6 @@ func (v roleWriterVerdict) refusal(what string) error {
 		seam.CodeRoleWriteDenied, what, seam.StandingAgentFullAuthorityHelp)
 	if v.cause == causeFaceNotPrime && v.provenanceCause == "face_role_is_not_prime" {
 		message = fmt.Sprintf("%s: a tool face must serve Prime to %s. Please ask Prime to make the change.", seam.CodeRoleWriteDenied, what)
-	}
-	if v.cause == causeProvenanceMissing {
-		message = fmt.Sprintf("%s: this write did not come with proof of an authorized primary conversation, so it cannot %s. "+
-			"This write was refused; ask Prime to make the change in a primary conversation.", seam.CodeRoleWriteDenied, what)
 	}
 	if v.cause == causeDelegatedWork {
 		message = fmt.Sprintf("%s: delegated work (a DAG task, spawned agent or delegated goal) cannot %s, even when it runs as Prime. "+

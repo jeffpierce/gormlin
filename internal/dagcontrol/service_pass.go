@@ -171,12 +171,10 @@ func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remainin
 		defer stop()
 		return f()
 	}
-	stage := "admission_recovery"
-	err := timed(stage, func() error { return s.cfg.Store.RecoverAdmissions(ctx, run.RunID) })
-	if err == nil {
-		stage = "source_reconcile"
-		err = timed(stage, func() error { return s.cfg.Store.Reconcile(ctx, run.RunID) })
-	}
+	// Reconcile owns admission recovery and can still save other children's
+	// terminal observations when a start is busy.
+	stage := "source_reconcile"
+	err := timed(stage, func() error { return s.cfg.Store.Reconcile(ctx, run.RunID) })
 	state := s.holds[run.RunID]
 	if err == nil && !time.Now().Before(state.until) {
 		// Work held for its goal starts at once, outside the admission pacing below.

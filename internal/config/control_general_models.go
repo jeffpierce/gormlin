@@ -55,8 +55,17 @@ func applyModelAndMemoryGeneral(c Config, general *seam.GeneralPatch) (Config, e
 	if general.MemoryEmbeddingKeepAlive != nil {
 		c.MemoryEmbeddingKeepAlive = *general.MemoryEmbeddingKeepAlive
 	}
+	if general.MemoryEmbeddingAccountID != nil {
+		c.MemoryEmbeddingAccountID = *general.MemoryEmbeddingAccountID
+	}
+	if general.MemoryEmbeddingContextTokens != nil {
+		c.MemoryEmbeddingContextTokens = *general.MemoryEmbeddingContextTokens
+	}
 	if general.MemoryEmbeddingTimeout != nil {
 		c.MemoryEmbeddingTimeout = *general.MemoryEmbeddingTimeout
+	}
+	if general.RoutingDecisionKeepAlive != nil {
+		c.RoutingDecisionKeepAlive = *general.RoutingDecisionKeepAlive
 	}
 	if general.WebSearchBraveKey != nil {
 		if err := validateWebSearchKey(*general.WebSearchBraveKey); err != nil {

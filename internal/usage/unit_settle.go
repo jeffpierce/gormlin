@@ -23,12 +23,11 @@ func (s *Store) startSettleUnit(ctx context.Context, id seam.OpaqueID) (context.
 
 // recordRetained puts on the settle event what the book already knows about
 // the attempt, before finish can return early: its scope, its effect and
-// dispatch timeline, its destination and its evidence. A settlement the
-// recovery fence refuses, or one that conflicts with the retained result,
-// still says what had happened to the attempt. The settle unit's own effect
-// is the usage-log line, which such an end does not write, so the event's
-// effect_state stays none; effect_marked says whether the provider request
-// itself was reserved.
+// dispatch timeline, its destination and its evidence. A settlement that
+// conflicts with the retained result or the reserved effect still says what
+// had happened to the attempt. The settle unit's own effect is the usage-log
+// line, which such an end does not write; effect_marked says whether the
+// provider request itself was reserved.
 func recordRetained(unit *diag.Unit, st attemptState) {
 	if unit == nil {
 		return

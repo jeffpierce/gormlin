@@ -3,6 +3,7 @@
 package shell
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -31,7 +32,7 @@ func (s *Shell) AttachCEFPageChannel() error {
 	return nil
 }
 
-func (s *Shell) postToCEFPage(module seam.ModuleName, kind, message string) error {
+func (s *Shell) postToCEFPage(ctx context.Context, module seam.ModuleName, kind, message string) error {
 	attachMu.Lock()
 	a := attachment
 	attachMu.Unlock()
@@ -44,7 +45,7 @@ func (s *Shell) postToCEFPage(module seam.ModuleName, kind, message string) erro
 	if s.pageChannelRetired.Load() {
 		return cefPageChannelClosedError(kind)
 	}
-	return a.pageState.post(module, a.host, a.shellHandle, kind, message, s.logReceipt)
+	return a.pageState.post(ctx, module, a.host, a.shellHandle, kind, message, s.logReceipt)
 }
 
 // RetireCEFPageChannel fences sends and discards retained state as soon as the

@@ -49,6 +49,7 @@ func TestMaintenanceAuditRouteRereadsAfterAuthorityProjectionMoves(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	if _, err := store.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "b9-authority-memory", Database: "main", Action: "save",
 		Memory: seam.PalaceMemory{MemoryType: "note", Subject: "audited", Content: "content"}}); err != nil {
 		t.Fatal(err)
@@ -234,4 +235,8 @@ func TestIndexCoverageRouteReturnsLastStampedViewAfterRepeatedGenerationMoves(t 
 		!strings.Contains(logs.String(), "receipt=true") {
 		t.Fatalf("last-view receipt missing: %s", logs.String())
 	}
+}
+
+func (indexRunNoop) EstimateIndex(context.Context, seam.PalaceIndexEstimateQuery) (seam.PalaceIndexEstimate, error) {
+	return seam.PalaceIndexEstimate{}, nil
 }

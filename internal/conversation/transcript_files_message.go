@@ -10,9 +10,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// AppendMessage durably prepares or exactly reuses one operation-scoped body.
-// The result line publishes its pair. A retry retains the first assistant ID;
-// a different operation can never inherit an abandoned generation's content.
+// AppendMessage prepares one body. The result line publishes the pair.
+// Return the message just written without opening the conversation to read it back.
 func (f *TranscriptFiles) AppendMessage(ctx context.Context, message Message, generation int64, role, operationID string) (Message, TranscriptFileRef, error) {
 	if err := ctx.Err(); err != nil {
 		return Message{}, TranscriptFileRef{}, err
@@ -38,8 +37,7 @@ func (f *TranscriptFiles) AppendMessage(ctx context.Context, message Message, ge
 	if err != nil {
 		return Message{}, TranscriptFileRef{}, err
 	}
-	retained, err := f.preparedMessage(ctx, message.ConversationID, ref)
-	return retained, ref, err
+	return sharedMessage(&entry), ref, nil
 }
 
 // AppendResult stores a complete terminal result as a JSONL body entry. The
@@ -59,31 +57,22 @@ func (f *TranscriptFiles) AppendResult(ctx context.Context, conversationID, oper
 	return f.appendLineContext(ctx, conversationID, line)
 }
 
-// ReadEntry returns the transcript line a reference names.
+// ReadEntry returns the body of the line a reference names in the
+// conversation's file: what is in the file, or not found.
 func (f *TranscriptFiles) ReadEntry(ctx context.Context, conversationID string, ref TranscriptFileRef) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	defer f.lockConv(conversationID, "read_entry")()
-	state, _, transcriptID, err := f.state(conversationID)
+	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return nil, err
-	}
-	if ref.TranscriptID != transcriptID {
-		return nil, errors.New("conversation transcript reference belongs to another transcript")
 	}
 	line, ok := state.byID[ref.EntryID]
 	if !ok {
 		return nil, fmt.Errorf("conversation transcript entry %s is missing", ref.EntryID)
 	}
 	if line.Kind == "message" && line.Message != nil {
-		projection, err := projectCommitted(conversationID, state.ordered)
-		if err != nil {
-			return nil, err
-		}
-		if !projection.entries[line.EntryID] {
-			return nil, errors.New("conversation transcript message is not committed")
-		}
 		return append(json.RawMessage(nil), line.Message.Content...), nil
 	}
 	if line.Kind == "result" {
@@ -92,30 +81,20 @@ func (f *TranscriptFiles) ReadEntry(ctx context.Context, conversationID string, 
 	return nil, errors.New("conversation transcript reference has an unsupported entry kind")
 }
 
-// ReadMessage returns every field of the committed message line a reference
-// names.
+// ReadMessage returns every field of the message line a reference names in
+// the conversation's file: what is in the file, or not found.
 func (f *TranscriptFiles) ReadMessage(ctx context.Context, conversationID string, ref TranscriptFileRef) (Message, error) {
 	if err := ctx.Err(); err != nil {
 		return Message{}, err
 	}
 	defer f.lockConv(conversationID, "read_message")()
-	state, _, transcriptID, err := f.state(conversationID)
+	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return Message{}, err
-	}
-	if ref.TranscriptID != transcriptID {
-		return Message{}, errors.New("conversation transcript reference belongs to another transcript")
 	}
 	line, ok := state.byID[ref.EntryID]
 	if !ok || line.Kind != "message" || line.Message == nil {
 		return Message{}, fmt.Errorf("conversation transcript message entry %s is missing", ref.EntryID)
-	}
-	projection, err := projectCommitted(conversationID, state.ordered)
-	if err != nil {
-		return Message{}, err
-	}
-	if !projection.entries[line.EntryID] {
-		return Message{}, errors.New("conversation transcript message is not committed")
 	}
 	return detachedMessage(line.Message)
 }

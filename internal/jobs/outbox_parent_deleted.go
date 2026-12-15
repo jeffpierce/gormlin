@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -12,18 +11,6 @@ import (
 // folder nor the archive. A deleted chat never comes back, so the result is settled once as undeliverable,
 // kept in the job, and not looked for again (JobResultHoldIsFinal).
 const jobResultParentDeleted = "job_result_parent_deleted"
-
-// parentArchivedCause matches conversation.ParentArchivedCause: the parent is missing from the active folder
-// but is in the archive, so its result waits for it to come back (unarchive starts a recovery pass).
-const parentArchivedCause = "conversation_archived"
-
-func parentArchived(err error) bool {
-	var typed seam.TypedError
-	return errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing && typed.UnderlyingCause.Type == parentArchivedCause
-}
-
-// parentDeleted: the parent read said missing and the conversation is not in the archive either.
-func parentDeleted(err error) bool { return parentGone(err) && !parentArchived(err) }
 
 // settleParentDeleted records, once, that a job's result cannot be delivered because its parent conversation
 // was deleted. The result stays in the job file (Jobs and Board show it); any earlier publication receipt is
@@ -50,8 +37,8 @@ func (s *Store) settleParentDeleted(ctx context.Context, snapshot body, parent s
 	if fresh.Delivery != nil && fresh.Delivery.Resolution != nil && fresh.Delivery.Resolution.State == seam.JobResultResolutionPrepared {
 		return nil
 	}
-	if fresh.Delivery != nil && fresh.Delivery.State == seam.JobResultEnrolled && fresh.DeliveryEpoch == s.deliveryEpoch {
-		return nil // this run published it; nothing to settle
+	if deliverySettled(fresh.Delivery) {
+		return nil // its wake is delivered or the operator settled it; nothing to settle
 	}
 	prior := "none"
 	if fresh.Delivery == nil {
@@ -67,7 +54,6 @@ func (s *Store) settleParentDeleted(ctx context.Context, snapshot body, parent s
 	fresh.Delivery.Resolution = &seam.JobResultResolution{Choice: seam.JobResultChoiceDismiss, Actor: "system",
 		State: seam.JobResultResolutionSettled, Cause: "parent_ended", CreatedAt: settledAt, ResolvedAt: settledAt}
 	fresh.Delivery.Revision++
-	fresh.DeliveryEpoch = ""
 	if err := s.saveMutation(fresh); err != nil {
 		return err
 	}

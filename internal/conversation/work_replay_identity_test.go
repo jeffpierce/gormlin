@@ -8,6 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// A saved acceptance or refusal is replayed only for the original command.
 func TestWorkReplayRequiresExactFrozenCommand(t *testing.T) {
 	for _, kind := range []string{"invocation", "decision"} {
 		t.Run(kind, func(t *testing.T) {

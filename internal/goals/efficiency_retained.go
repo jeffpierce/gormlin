@@ -2,9 +2,6 @@ package goals
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -49,47 +46,12 @@ func (s *Store) ReadRetainedEfficiencyGoal(ctx context.Context, principal, id se
 	return view, nil
 }
 
-// ReadEfficiencyCompletionEvidence checks the complete immutable identity and
-// returns all retained accounting snapshots, not the bounded goal-history view.
+// ReadEfficiencyCompletionEvidence returns all retained accounting snapshots
+// of the accepted goal, not the bounded goal-history view.
 func (s *Store) ReadEfficiencyCompletionEvidence(_ context.Context, accepted seam.GoalEfficiencyAcceptanceEvent) ([]seam.GoalAccountingSnapshot, error) {
 	g, err := s.retainedEfficiencyGoal(accepted.PrincipalID, accepted.GoalID)
 	if err != nil {
 		return nil, err
-	}
-	record, ok := g.specAt(accepted.GoalRevision)
-	if !ok {
-		return nil, fmt.Errorf("goals: accepted revision is unavailable")
-	}
-	raw, err := json.Marshal(record.Spec)
-	if err != nil {
-		return nil, err
-	}
-	digest := sha256.Sum256(raw)
-	if hex.EncodeToString(digest[:]) != accepted.SpecDigest {
-		return nil, fmt.Errorf("goals: accepted specification digest differs")
-	}
-	matched := false
-	for _, receipt := range g.body.Receipts {
-		if receipt.ReceiptID == accepted.CompletionReceiptID && receipt.Action == seam.GoalComplete && receipt.Revision == accepted.GoalRevision {
-			matched = true
-			break
-		}
-	}
-	if !matched {
-		return nil, fmt.Errorf("goals: exact accepted completion receipt is unavailable")
-	}
-	// An older immutable snapshot must not be treated as current if a later
-	// attribution repair discovered unallocated attempts and snapshot refresh
-	// has not yet recorded that evidence.
-	var latest *seam.GoalAccountingSnapshot
-	for i := range g.body.Accounting {
-		snapshot := &g.body.Accounting[i]
-		if snapshot.CompletionReceiptID == accepted.CompletionReceiptID && snapshot.GoalRevision == accepted.GoalRevision {
-			latest = snapshot
-		}
-	}
-	if latest != nil && snapshotMissesUnallocated(g, *latest) {
-		return nil, fmt.Errorf("goals: completion accounting predates unresolved attribution; refresh the accounting snapshot")
 	}
 	return append([]seam.GoalAccountingSnapshot{}, g.body.Accounting...), nil
 }
@@ -113,15 +75,6 @@ func (s *Store) EfficiencyCompletionCurrent(_ context.Context, principal seam.Op
 	g, err := s.retainedEfficiencyGoal(principal, completion.GoalID)
 	if err != nil {
 		return false, err
-	}
-	matched := false
-	for _, receipt := range g.body.Receipts {
-		if receipt.ReceiptID == completion.CompletionReceiptID && receipt.Revision == completion.GoalRevision && receipt.Action == seam.GoalComplete {
-			matched = true
-		}
-	}
-	if !matched {
-		return false, fmt.Errorf("goals: exact completion receipt is unavailable")
 	}
 	var latest *seam.GoalAccountingSnapshot
 	for i := range g.body.Accounting {

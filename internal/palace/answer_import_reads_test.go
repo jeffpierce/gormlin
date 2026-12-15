@@ -1,8 +1,8 @@
 package palace
 
-// answer_import_reads_test.go - the browser answer import reads the disk once:
-// its first read is the published engine, the readback is the verify
-// (gormlin_bugs:580). The failure paths keep their reasons and still evict.
+// answer_import_reads_test.go - the browser answer import reads no file when the
+// published engine is current, and never reads its write back (gormlin_bugs:580).
+// The failure paths keep their reasons and still evict.
 
 import (
 	"bytes"
@@ -42,6 +42,7 @@ func answerReadsStore(t *testing.T) (context.Context, *Store, *lockedBuffer, str
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	for i := range 5 {
 		if _, err := store.Set(ctx, "main", seam.PalaceMemory{MemoryType: "note", Subject: fmt.Sprintf("n%d", i), Content: "body"}); err != nil {
 			t.Fatal(err)
@@ -75,10 +76,7 @@ func TestAnswerImportReadsTheDiskOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := strings.TrimPrefix(logs.String(), before)
-	if got := strings.Count(out, "palace answer snapshot read"); got != 1 {
-		t.Fatalf("a first import read the snapshot %d times, want 1 (the readback):\n%s", got, out)
-	}
-	if strings.Contains(out, "palace engine loaded from disk") || !strings.Contains(out, "first_read=published") || !strings.Contains(out, "readback_read=true") {
+	if strings.Contains(out, "palace engine loaded from disk") || !strings.Contains(out, "first_read=published") {
 		t.Fatalf("the first read was not the published engine:\n%s", out)
 	}
 	if store.mu.TryLock() {
@@ -99,7 +97,7 @@ func TestAnswerImportReadsTheDiskOnce(t *testing.T) {
 	if again.MemoryID != receipt.MemoryID || again.ReceiptID != receipt.ReceiptID || again.SavedAt != receipt.SavedAt {
 		t.Fatalf("the repeat import returned %+v, want the first receipt %+v", again, receipt)
 	}
-	if strings.Contains(out, "palace answer snapshot read") || strings.Contains(out, "palace engine loaded from disk") || !strings.Contains(out, "readback_read=false") {
+	if strings.Contains(out, "palace engine loaded from disk") {
 		t.Fatalf("a duplicate import read the disk:\n%s", out)
 	}
 	if got, err := store.Get(ctx, "main", receipt.MemoryID); err != nil || got.Subject != browserAnswerSubject {
@@ -129,14 +127,16 @@ func TestAnswerImportReloadsAnExternalChangeOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := strings.TrimPrefix(logs.String(), before)
-	if strings.Count(out, "palace database files changed outside the store; engine reloaded") != 1 || strings.Count(out, "palace answer snapshot read") != 1 {
-		t.Fatalf("an external change was not one reload plus the readback:\n%s", out)
+	if strings.Count(out, "palace database files changed outside the store; engine reloaded") != 1 {
+		t.Fatalf("an external change was not one reload:\n%s", out)
 	}
 
 }
 
-func TestAnswerImportCachedImportMissingOnDisk(t *testing.T) {
-	ctx, store, logs, dir := answerReadsStore(t)
+// An import the disk no longer has (the files were put back) is imported again:
+// the disk is the truth, and the Store's earlier copy is not a reason to refuse.
+func TestAnswerImportMissingOnDiskImportsAgain(t *testing.T) {
+	ctx, store, _, dir := answerReadsStore(t)
 	snapshot, journal := filepath.Join(dir, "main.gob"), filepath.Join(dir, "main.gob.wal")
 	oldSnapshot, oldJournal := mustFileBytes(t, snapshot), mustFileBytes(t, journal)
 	in := answerReadsInput("o1", "m1", "first answer")
@@ -151,17 +151,12 @@ func TestAnswerImportCachedImportMissingOnDisk(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := store.ImportAnswer(ctx, "main", in)
-	if err == nil || !strings.Contains(err.Error(), "cached answer import is absent from disk") {
-		t.Fatalf("err = %v, want the cached import missing from disk", err)
+	receipt, err := store.ImportAnswer(ctx, "main", in)
+	if err != nil {
+		t.Fatalf("the import the disk lacks was refused: %v", err)
 	}
-	if !strings.Contains(logs.String(), "reason=cached_import_missing_on_disk") {
-		t.Fatalf("no reason logged:\n%s", logs.String())
-	}
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	if store.engines["main"] != nil {
-		t.Fatal("the failure did not evict the cache")
+	if got, err := store.Get(ctx, "main", receipt.MemoryID); err != nil || got.Content != "first answer" {
+		t.Fatalf("the re-imported memory: %+v, %v", got, err)
 	}
 }
 

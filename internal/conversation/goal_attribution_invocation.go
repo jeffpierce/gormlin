@@ -1,141 +1,80 @@
 package conversation
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"time"
+	"io"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// invocationLine is the part of a transcript line that finding a child's first
-// accepted invocation reads: the envelope identity, and the root fact and the
-// admission fields. Message and result bodies are not decoded.
-type invocationLine struct {
-	Version        int                  `json:"version"`
-	EntryID        string               `json:"entry_id"`
-	Kind           string               `json:"kind"`
-	ConversationID string               `json:"conversation_id"`
-	TranscriptID   string               `json:"transcript_id"`
-	OperationID    string               `json:"operation_id,omitempty"`
-	Accepted       json.RawMessage      `json:"accepted,omitempty"`
-	Origin         *seam.AcceptedOrigin `json:"origin,omitempty"`
-	Fact           string               `json:"fact,omitempty"`
-	Value          json.RawMessage      `json:"value,omitempty"`
-}
-
-func invocationOf(line transcriptFileLine) invocationLine {
-	return invocationLine{Kind: line.Kind, OperationID: line.OperationID, Accepted: line.Accepted, Origin: line.Origin, Fact: line.Fact, Value: line.Value}
-}
-
-// goalChildInvocation resolves only the accepted invocation whose host-stamped
-// origin matches the durable child admission. Later conversation turns are
-// independent operations, not substitutes for that invocation.
-//
-// It needs the root fact and the admission lines, a few hundred bytes of a
-// transcript that can be megabytes of message bodies. A transcript already
-// parsed in this process is read from memory; otherwise the file is streamed
-// and only the envelope, fact and admission lines are decoded, and nothing is
-// kept open (the first version parsed the whole file into the open cache and
-// then parsed it again strictly).
+// The first work admission names the operation whose usage belongs to the
+// child. Its operation differs from the assignment's creation operation.
+// Recovery needs neither later turns nor the current context window.
 func (f *TranscriptFiles) goalChildInvocation(ctx context.Context, child seam.ChildAdmission) (seam.OpaqueID, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	conversationID := string(child.Child.ConversationID)
-	defer f.lockConv(conversationID, "goal_child_invocation")()
-	path, transcriptID, err := f.path(conversationID)
+	id := string(child.Child.ConversationID)
+	path, _, err := f.path(id)
 	if err != nil {
 		return "", err
 	}
-	fold := invocationFold{child: child}
-	started := time.Now()
-	if state := f.openState(conversationID); state != nil {
-		for _, line := range state.ordered {
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			if err := fold.add(invocationOf(line)); err != nil {
-				return "", err
-			}
-		}
-		noteTranscriptRead("goal_child_invocation", readAvoided, "open_parse", 0, time.Since(started))
-		return fold.result()
+	file, _, err := openTranscriptScanStream(path)
+	if err != nil {
+		return "", err
 	}
-	read, err := scanTranscriptLines(path, transcriptID, func(lineNumber int, raw []byte) error {
+	defer file.Close()
+	bounded := &io.LimitedReader{R: file, N: windowHeadMaxBytes}
+	reader := bufio.NewReader(bounded)
+	for {
 		if err := ctx.Err(); err != nil {
-			return err
+			return "", err
 		}
-		if kind := lineKind(raw); kind == "message" || kind == "result" {
-			return nil
+		head, _ := reader.Peek(512)
+		kind := lineKind(head)
+		if kind == "message" || kind == "result" {
+			break
 		}
-		var line invocationLine
-		if err := json.Unmarshal(raw, &line); err != nil {
-			return fmt.Errorf("decode conversation transcript %q line %d: %w", transcriptID, lineNumber, err)
+		raw, err := reader.ReadBytes('\n')
+		if errors.Is(err, io.EOF) {
+			if bounded.N == 0 {
+				return "", fmt.Errorf("conversation %s: opening admission exceeds %d bytes", id, windowHeadMaxBytes)
+			}
+			break
 		}
-		if line.Version != transcriptFileVersion || line.ConversationID != conversationID || line.TranscriptID != transcriptID || line.EntryID == "" {
-			return fmt.Errorf("validate conversation transcript %q line %d: identity or format version mismatch", transcriptID, lineNumber)
+		if err != nil {
+			return "", err
 		}
-		return fold.add(line)
-	})
-	noteTranscriptRead("goal_child_invocation", readScanned, "", read, time.Since(started))
-	if err != nil {
-		return "", err
+		if kind != "admission" {
+			continue
+		}
+		var row struct {
+			OperationID seam.OpaqueID       `json:"operation_id"`
+			Origin      seam.AcceptedOrigin `json:"origin"`
+		}
+		if err := json.Unmarshal(raw, &row); err != nil {
+			return "", fmt.Errorf("read opening admission of %s: %w", id, err)
+		}
+		if row.Origin.Work != nil && row.Origin.Work.WorkOriginID == child.WorkOriginID && row.OperationID != "" {
+			return row.OperationID, nil
+		}
 	}
-	return fold.result()
+	return "", producerUnavailable("goal_child_invocation_not_retained")
 }
 
-// invocationFold walks a child's lines in order for the first invocation its
-// admission names.
-type invocationFold struct {
-	child     seam.ChildAdmission
-	found     seam.OpaqueID
-	rootFound bool
-}
-
-func (w *invocationFold) add(line invocationLine) error {
-	child := w.child
-	if line.Kind == factKinds && line.Fact == factRoot {
-		var root ConversationRoot
-		if w.rootFound || json.Unmarshal(line.Value, &root) != nil || root.AdmissionCoverageVersion != 1 || root.StandingAgentID != string(child.Child.StandingAgentID) {
-			return producerUnavailable("goal_child_admission_coverage_unavailable")
-		}
-		w.rootFound = true
+func lineKind(line []byte) string {
+	head := line[:min(len(line), 512)]
+	const key = `"kind":"`
+	at := bytes.Index(head, []byte(key))
+	if at < 0 {
+		return ""
 	}
-	if line.Kind != "admission" {
-		return nil
+	rest := head[at+len(key):]
+	end := bytes.IndexByte(rest, '"')
+	if end < 0 {
+		return ""
 	}
-	if !w.rootFound {
-		return producerUnavailable("goal_child_admission_coverage_unavailable")
-	}
-	if line.Origin == nil || (line.Origin.Kind == "work" && (line.Origin.Work == nil || line.Origin.Work.WorkOriginID == "")) {
-		return producerUnavailable("goal_child_admission_origin_unavailable")
-	}
-	if line.Origin.Work == nil || line.Origin.Work.WorkOriginID != child.WorkOriginID {
-		return nil
-	}
-	origin, work := line.Origin, line.Origin.Work
-	var accepted seam.Accepted
-	if json.Unmarshal(line.Accepted, &accepted) != nil || origin.Kind != "work" ||
-		origin.ConversationID != child.Child.ConversationID || work.OriginKind != "child" ||
-		work.OriginOperationID != child.OperationID || work.InvocationID == "" || work.Producer != child.Producer ||
-		accepted.OperationID == "" || string(accepted.OperationID) != line.OperationID ||
-		accepted.State != seam.AcceptanceAccepted || accepted.ConversationID != child.Child.ConversationID || accepted.StandingAgentID != child.Child.StandingAgentID {
-		return producerUnavailable("goal_child_invocation_lineage")
-	}
-	// The versioned root proves all admissions since conversation creation
-	// are retained in append order. Later work-origin invocations are not
-	// the initial invocation, even if their timestamps move backwards.
-	if w.found == "" {
-		w.found = accepted.OperationID
-	}
-	return nil
-}
-
-func (w *invocationFold) result() (seam.OpaqueID, error) {
-	if !w.rootFound || w.found == "" {
-		return "", producerUnavailable("goal_child_invocation_not_retained")
-	}
-	return w.found, nil
+	return string(rest[:end])
 }

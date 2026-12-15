@@ -52,11 +52,10 @@ func (p *pass) holdsFor(all bool) (Holds, error) {
 	return h, nil
 }
 
-// childProducer is the part of a child job's body the sweep reads: which job it is and which DAG run made it.
+// childProducer is the part of a child job's body the sweep reads: which DAG run made it.
 type childProducer struct {
 	Admission struct {
-		WorkOriginID string `json:"work_origin_id"`
-		Producer     struct {
+		Producer struct {
 			Kind       string `json:"kind"`
 			ResourceID string `json:"resource_id"`
 		} `json:"producer"`
@@ -90,9 +89,6 @@ func (p *pass) workRule(cutoff time.Time) func(jobfiles.Job) error {
 			var body childProducer
 			if err := json.Unmarshal(job.Body, &body); err != nil {
 				return refusal{"invalid_body", err}
-			}
-			if body.Admission.WorkOriginID != job.ID {
-				return refusal{"invalid_body", errors.New("child record identity mismatch")}
 			}
 			if body.Admission.Producer.Kind == seam.DAGRunWorkProducerKind && holds.UnfinishedRuns[body.Admission.Producer.ResourceID] {
 				return refusal{code: seam.StorageSkipRunNotTerminal}

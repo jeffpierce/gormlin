@@ -41,7 +41,9 @@ func (h *Homes) CloseWithin(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		h.closeHeld.Store(true)
-		return errors.Join(jobfiles.ErrStoreBusy, ctx.Err())
+		// Background work still running is named here, because the close's
+		// caller may end the process (and its log) before that work can.
+		return errors.Join(jobfiles.ErrStoreBusy, ctx.Err(), h.backgroundStillRunning())
 	case <-attempt.done:
 		if attempt.err == nil {
 			h.closeHeld.Store(false)

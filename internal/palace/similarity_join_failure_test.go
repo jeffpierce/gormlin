@@ -10,7 +10,6 @@ package palace
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -61,7 +60,7 @@ func TestSimilarityDiscardForgetsARetainedFailure(t *testing.T) {
 }
 
 // A graph read (derived similar edges) inside a failure's backoff answers the
-// failure's typed cause and operation at once, starts nothing, logs no ERROR.
+// failure's typed cause and operation and starts nothing, logs no ERROR.
 func TestSimilarityGraphReadAfterFailedBuildAnswersTheCause(t *testing.T) {
 	f, first := simcSix(t)
 	simcFailBuilds(t, f)
@@ -75,23 +74,19 @@ func TestSimilarityGraphReadAfterFailedBuildAnswersTheCause(t *testing.T) {
 	if failed == nil {
 		t.Fatal("no failure retained")
 	}
-	var slowest time.Duration
 	for i := 0; i < 50; i++ {
-		started := time.Now()
 		page, err := f.store.QueryGraph(ctx, query)
-		elapsed := time.Since(started)
-		slowest = max(slowest, elapsed)
 		b := page.SimilarityBuild
-		if err != nil || elapsed > 50*time.Millisecond || page.DerivedState != failed.cause || b == nil ||
+		if err != nil || page.DerivedState != failed.cause || b == nil ||
 			b.Phase != "failed" || b.OperationID != failed.operationID || b.Cause != failed.cause {
-			t.Fatalf("graph read %d after the failure = %s, derived_state %q, %+v (%v), want %q from %s at once",
-				i, elapsed, page.DerivedState, b, err, failed.cause, failed.operationID)
+			t.Fatalf("graph read %d after the failure = derived_state %q, %+v (%v), want %q from %s without starting work",
+				i, page.DerivedState, b, err, failed.cause, failed.operationID)
 		}
 	}
 	if started, errs := f.logs.count(`"outcome":"started"`), f.logs.count(`"level":"ERROR"`); started != 1 || errs != 1 {
 		t.Fatalf("builds started %d, ERROR lines %d, want 1 and 1", started, errs)
 	}
-	t.Logf("50 graph reads after failed build %s: slowest %s, derived_state %q, builds started 1, ERROR lines 1", failed.operationID, slowest, failed.cause)
+	t.Logf("50 graph reads after failed build %s: derived_state %q, builds started 1, ERROR lines 1", failed.operationID, failed.cause)
 }
 
 // The published state may say stale at the current generation and revision

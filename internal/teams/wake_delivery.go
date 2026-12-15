@@ -36,8 +36,8 @@ func (s *Store) queueWake(ctx context.Context, message Message, delivery Deliver
 	}
 	binding, legacy := delivery.Target.AdmissionBinding()
 	route, current := delivery.Target.AdmissionRouteModel()
-	if legacy == current {
-		return fmt.Errorf("teams: delivery provider selection is unavailable or ambiguous")
+	if !legacy && !current {
+		return fmt.Errorf("teams: delivery has no provider selection")
 	}
 	target := deliveryCoordinate(*delivery.Target)
 	identity := seam.WorkProducerIdentity{Kind: teamsDeliveryProducerKind, ResourceID: seam.OpaqueID(delivery.DeliveryID), PrincipalID: seam.OpaqueID(message.OwnerID), StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID}
@@ -85,8 +85,8 @@ func (s *Store) OpenProducer(ctx, lifetime context.Context, resourceID seam.Opaq
 	}
 	s.mu.Unlock()
 	identity := seam.WorkProducerIdentity{Kind: teamsDeliveryProducerKind, ResourceID: resourceID, PrincipalID: seam.OpaqueID(sender), StandingAgentID: seam.OpaqueID(targetAgent), ConversationID: seam.OpaqueID(conversationID)}
-	if err := validateDeliveryResource(sender, targetAgent, conversationID, target, identity); err != nil {
-		return nil, seam.WorkProducerIdentity{}, fmt.Errorf("teams: delivery target is unavailable")
+	if err := validateDeliveryTarget(target); err != nil {
+		return nil, seam.WorkProducerIdentity{}, err
 	}
 	producer, err := s.conversations.NewWorkProducer(lifetime, identity, s.deliveryValidator(identity))
 	return producer, identity, err
@@ -95,29 +95,21 @@ func (s *Store) OpenProducer(ctx, lifetime context.Context, resourceID seam.Opaq
 func (s *Store) deliveryValidator(identity seam.WorkProducerIdentity) conversation.WorkProducerValidator {
 	return func(_ context.Context, _ seam.WorkProducerIdentity, _ int64) error {
 		s.mu.Lock()
-		rec, ok := s.dels[string(identity.ResourceID)]
-		if !ok {
+		if _, ok := s.dels[string(identity.ResourceID)]; !ok {
 			s.mu.Unlock()
 			return fmt.Errorf("teams: delivery resource is missing")
 		}
-		sender, target := rec.m.OwnerID, s.targets[string(identity.ResourceID)]
-		var targetAgent, conversationID string
-		for _, item := range rec.ds {
-			if item.DeliveryID == string(identity.ResourceID) {
-				targetAgent, conversationID = item.TargetAgentID, item.ConversationID
-			}
-		}
+		target := s.targets[string(identity.ResourceID)]
 		s.mu.Unlock()
-		return validateDeliveryResource(sender, targetAgent, conversationID, target, identity)
+		return validateDeliveryTarget(target)
 	}
 }
 
-func validateDeliveryResource(sender, targetAgent, conversationID string, target *DeliveryTarget, identity seam.WorkProducerIdentity) error {
-	if target == nil || !target.Valid() || !target.AdmissionSelectionValid() ||
-		target.StandingAgentID != targetAgent || target.ConversationID != conversationID ||
-		identity.PrincipalID != seam.OpaqueID(sender) || identity.StandingAgentID != seam.OpaqueID(targetAgent) ||
-		identity.ConversationID != seam.OpaqueID(conversationID) {
-		return fmt.Errorf("teams: delivery target evidence is invalid")
+// validateDeliveryTarget keeps the delivery's destination and provider
+// selection exact; the selection decides which account pays for the wake.
+func validateDeliveryTarget(target *DeliveryTarget) error {
+	if target == nil || !target.Valid() || !target.AdmissionSelectionValid() {
+		return fmt.Errorf("teams: delivery target has no destination or provider selection")
 	}
 	return nil
 }

@@ -18,9 +18,10 @@ import (
 // check, so an Admin edit takes effect on the next call.
 type Guard struct {
 	Security func() seam.SecurityConfig
-	// FullAccess reports a call made under the full permission tier. Full
-	// access blocks nothing (project lead, 2026-11-10), so such a call skips every
-	// rule here; nil means no call is treated as full.
+	// FullAccess reports a call made under the Full tier. Full skips the
+	// built-in network policy only when no explicit deny_private or allowlist
+	// policy is configured. User and Admin site rules apply in every tier.
+	// nil means no call is treated as Full.
 	FullAccess func(context.Context) bool
 	Log        *slog.Logger
 	Resolver   *net.Resolver // nil uses the system resolver
@@ -74,15 +75,15 @@ func (g *Guard) checkIP(agent string, mode seam.EgressMode, allow []string, host
 	return nil
 }
 
-// Dialer returns the one dial function for agent-chosen destinations: it
+// Dialer returns a guarded dial function for agent-chosen destinations: it
 // checks the allowlist name, then the address actually being connected to,
 // so a name that resolves differently later cannot slip through.
 func (g *Guard) Dialer(agent string) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if g.full(ctx) {
+		mode, allow := g.policy(agent)
+		if g.skipNetworkPolicy(ctx, mode) {
 			return (&net.Dialer{Timeout: 30 * time.Second, Resolver: g.Resolver}).DialContext(ctx, network, addr)
 		}
-		mode, allow := g.policy(agent)
 		host, portText, err := net.SplitHostPort(addr)
 		if err != nil {
 			return nil, fmt.Errorf("egress: bad dial address: %w", err)
@@ -103,14 +104,19 @@ func (g *Guard) Dialer(agent string) func(ctx context.Context, network, addr str
 	}
 }
 
-// CheckURL is the preflight for a destination a browser will connect to
-// itself: it resolves the host and applies the same rules as Dialer. Schemes
-// that open no network connection (about:, data:, file:) pass.
 // full reports a call under the full permission tier.
 func (g *Guard) full(ctx context.Context) bool { return g.FullAccess != nil && g.FullAccess(ctx) }
 
+func (g *Guard) skipNetworkPolicy(ctx context.Context, mode seam.EgressMode) bool {
+	return mode != seam.EgressDenyPrivate && mode != seam.EgressAllowlist && g.full(ctx)
+}
+
+// CheckURL preflights a browser destination using the same rules as Dialer.
+// It does not bind the browser's subsequent DNS resolution or socket. Schemes
+// that open no network connection (about:, data:, file:) pass.
 func (g *Guard) CheckURL(ctx context.Context, agent, raw string) error {
-	if g.full(ctx) {
+	mode, allow := g.policy(agent)
+	if g.skipNetworkPolicy(ctx, mode) {
 		return nil
 	}
 	u, err := url.Parse(raw)
@@ -122,7 +128,6 @@ func (g *Guard) CheckURL(ctx context.Context, agent, raw string) error {
 	default:
 		return nil
 	}
-	mode, allow := g.policy(agent)
 	host := u.Hostname()
 	port := 0
 	if p := u.Port(); p != "" {

@@ -104,17 +104,10 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 		observation, effectErr = RepairLandingIndex(ctx, proposal, receipt)
 	}
 	if effectErr == nil && observation.State == "merge_available" && command.Action == "reconcile" {
-		var origin proposalRow
 		originErr := h.book.with(func() error {
-			row, e := h.book.proposal(string(proposal.ID), string(endpoint.PrincipalID))
-			if e == nil {
-				origin = *row
-			}
+			_, e := h.book.proposal(string(proposal.ID), string(endpoint.PrincipalID))
 			return e
 		})
-		if originErr == nil {
-			originErr = h.verifyCurrentAttempt(ctx, origin)
-		}
 		if originErr != nil {
 			effectErr = originErr
 		} else {

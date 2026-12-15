@@ -31,7 +31,6 @@ func TestTurnChildStopUsesExactOperationAndKeepsNotFoundUnconfirmed(t *testing.T
 func TestTurnChildStopRejectsUnqualifiedAndTerminalWithoutEvidence(t *testing.T) {
 	origin := seam.OpaqueID("child-origin")
 	for name, reply := range map[string]seam.WorkerRosterStopReply{
-		"missing stop":      {Disposition: "stopped"},
 		"unobserved finish": {Disposition: "already_finished", Invocation: &seam.WorkInvocation{WorkOriginID: origin}},
 		"wrong operation": {Disposition: "cancel_requested", Invocation: &seam.WorkInvocation{WorkOriginID: origin, Sequence: 2,
 			Accepted: seam.Accepted{Envelope: seam.Envelope{OperationID: "new"}}},

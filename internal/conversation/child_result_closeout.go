@@ -3,16 +3,12 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
-	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// Orders rollover intent publication and result capture through their durable
-// child-job writes. No producer or owner callback is invoked under this lock.
-var childCloseoutMu sync.Mutex
 
 // A completed result whose source operation started a context rollover is a
 // handoff closeout, not the work origin's result. Rollover intents that have
@@ -44,13 +40,25 @@ func (s *Store) qualifyCapturedCloseout(ctx context.Context, st *childState, obs
 	if err != nil || command == "" || command == obs.CloseoutRolloverCommandID {
 		return obs, err
 	}
-	if err = s.persistCloseoutMarker(ctx, obs, command); err != nil {
+	marker, err := s.persistCloseoutMarker(ctx, obs, command)
+	if err != nil {
 		return seam.ChildResultObservation{}, fmt.Errorf("save child result %s closeout: %w", obs.ResultID, err)
+	}
+	if marker == "" {
+		// The result is in memory and the retained record does not hold it:
+		// save it with its marker rather than leave an unstamped copy behind.
+		marker, err = s.saveUnsavedCloseout(ctx, obs, command)
+		if err != nil {
+			return seam.ChildResultObservation{}, fmt.Errorf("save child result %s closeout: %w", obs.ResultID, err)
+		}
+	}
+	if marker == "" {
+		return obs, nil
 	}
 	st.mu.Lock()
 	current, found := st.results[obs.ResultID]
 	if found {
-		current.CloseoutRolloverCommandID = command
+		current.CloseoutRolloverCommandID = marker
 		st.results[obs.ResultID] = current
 		obs = current
 	}
@@ -61,7 +69,7 @@ func (s *Store) qualifyCapturedCloseout(ctx context.Context, st *childState, obs
 // markCloseoutRollover stamps the already captured completed results of the
 // operation a rollover started from.
 // The caller holds childCloseoutMu. Each retained marker is committed before
-// its process projection changes; a retry verifies and reuses saved markers.
+// its process projection changes; a marker already saved stands on a retry.
 func (s *Store) markCloseoutRollover(ctx context.Context, operation, command seam.OpaqueID) error {
 	if operation == "" {
 		return nil
@@ -76,7 +84,7 @@ func (s *Store) markCloseoutRollover(ctx context.Context, operation, command sea
 	if err = checkPendingChildCaptureOperation(st.root, operation); err != nil {
 		return err
 	}
-	marked, err := s.retainedCloseoutResults(ctx, st, operation)
+	marked, err := s.retainedCloseoutResults(ctx, operation)
 	if err != nil {
 		return err
 	}
@@ -86,6 +94,42 @@ func (s *Store) markCloseoutRollover(ctx context.Context, operation, command sea
 		}
 		return marked[i].ResultID < marked[j].ResultID
 	})
+	// A completed result of the operation that only this process holds (its job
+	// file write has not landed) is saved now, with its marker, so a later
+	// retry cannot write it unstamped.
+	saved := make(map[seam.OpaqueID]bool, len(marked))
+	for _, r := range marked {
+		saved[r.ResultID] = true
+	}
+	var unsaved []seam.ChildResultObservation
+	st.mu.Lock()
+	for _, r := range st.results {
+		if r.Source.OperationID == operation && r.Outcome == seam.OutcomeCompleted && !saved[r.ResultID] {
+			unsaved = append(unsaved, r)
+		}
+	}
+	st.mu.Unlock()
+	sort.Slice(unsaved, func(i, j int) bool { return unsaved[i].ResultID < unsaved[j].ResultID })
+	for _, r := range unsaved {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		marker, saveErr := s.saveUnsavedCloseout(ctx, r, command)
+		if saveErr != nil {
+			return fmt.Errorf("save child result %s closeout: %w", r.ResultID, saveErr)
+		}
+		if marker == "" {
+			continue
+		}
+		st.mu.Lock()
+		if current, exists := st.results[r.ResultID]; exists {
+			current.CloseoutRolloverCommandID = marker
+			st.results[r.ResultID] = current
+		}
+		st.mu.Unlock()
+		s.log.Info("conversation.child.closeout_marked", "module", "conversation", "result_id", r.ResultID, "child_origin_id", r.ChildWorkOriginID,
+			"operation_id", operation, "command_id", marker, "saved_with_marker", true)
+	}
 	var finish []func()
 	defer func() {
 		for i := len(finish) - 1; i >= 0; i-- {
@@ -108,23 +152,47 @@ func (s *Store) markCloseoutRollover(ctx context.Context, operation, command sea
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		if err = s.persistCloseoutMarker(ctx, r, command); err != nil {
+		marker, err := s.persistCloseoutMarker(ctx, r, command)
+		if err != nil {
 			return fmt.Errorf("save child result %s closeout: %w", r.ResultID, err)
+		}
+		if marker == "" {
+			continue
 		}
 		st.mu.Lock()
 		current, exists := st.results[r.ResultID]
 		if exists {
-			current.CloseoutRolloverCommandID = command
+			current.CloseoutRolloverCommandID = marker
 			st.results[r.ResultID] = current
 		}
 		st.mu.Unlock()
 		s.log.Info("conversation.child.closeout_marked", "module", "conversation", "result_id", r.ResultID, "child_origin_id", r.ChildWorkOriginID,
-			"operation_id", operation, "command_id", command)
+			"operation_id", operation, "command_id", marker)
 	}
 	return nil
 }
 
-func (s *Store) persistCloseoutMarker(ctx context.Context, obs seam.ChildResultObservation, command seam.OpaqueID) error {
+// saveUnsavedCloseout writes a result the retained record does not hold, with
+// the rollover it closed out, and returns the marker the file then holds. An
+// archived child takes no records and a child with no job file has no record to
+// write into, so those have nothing to close.
+func (s *Store) saveUnsavedCloseout(ctx context.Context, obs seam.ChildResultObservation, command seam.OpaqueID) (seam.OpaqueID, error) {
+	obs.CloseoutRolloverCommandID = command
+	if _, err := s.persistChildResult(ctx, obs); err != nil {
+		if errors.Is(err, errChildJobArchived) || errors.Is(err, errChildAssignmentMissing) {
+			return "", nil
+		}
+		return "", err
+	}
+	return s.persistCloseoutMarker(ctx, obs, command)
+}
+
+// persistCloseoutMarker records command as the rollover the result closed out,
+// in the retained child job file. It returns the marker the file now holds;
+// an empty marker means the file no longer holds the result, which has nothing
+// to close out. A marker already saved stands: the saved copy is what a reload
+// reads.
+func (s *Store) persistCloseoutMarker(ctx context.Context, obs seam.ChildResultObservation, command seam.OpaqueID) (seam.OpaqueID, error) {
 	ctx, flush := stateNotificationScope(ctx)
 	defer flush()
 	childJobMu.Lock()
@@ -137,37 +205,29 @@ func (s *Store) persistCloseoutMarker(ctx context.Context, obs seam.ChildResultO
 	}()
 	job, _, err := s.homes.Jobs.ReadRetained(string(obs.ChildWorkOriginID))
 	if err != nil {
-		return err
+		return "", err
 	}
 	var rec childOriginRecord
 	if err = json.Unmarshal(job.Body, &rec); err != nil {
-		return err
+		return "", err
 	}
-	if job.Kind != childJobKind || rec.Admission.WorkOriginID != obs.ChildWorkOriginID || rec.Admission.Producer != obs.Producer || rec.Admission.Child != obs.Child || rec.Admission.Destination != obs.Parent {
-		return fmt.Errorf("child assignment identity changed")
-	}
+	// A result written twice is stamped and stored as one row.
+	rec.collapseResultRows()
 	for i := range rec.Results {
 		r := &rec.Results[i]
 		if r.ResultID != obs.ResultID {
 			continue
 		}
-		if r.ChildWorkOriginID != obs.ChildWorkOriginID || r.ReceiptID != obs.ReceiptID || r.ResultSequence != obs.ResultSequence ||
-			r.Source != obs.Source || r.Outcome != obs.Outcome || r.Producer != obs.Producer || r.Child != obs.Child || r.Parent != obs.Parent {
-			return fmt.Errorf("retained child result identity changed")
-		}
 		if r.CloseoutRolloverCommandID != "" {
-			if r.CloseoutRolloverCommandID != command {
-				return fmt.Errorf("child result already names a different rollover")
-			}
-			return nil
+			return r.CloseoutRolloverCommandID, nil
 		}
 		r.CloseoutRolloverCommandID = command
 		if job.Body, err = json.Marshal(rec); err != nil {
-			return err
+			return "", err
 		}
-		return s.homes.Jobs.WriteDeferred(job, &notify)
+		return command, s.homes.Jobs.WriteDeferred(job, &notify)
 	}
-	return fmt.Errorf("retained child result is missing")
+	return "", nil
 }
 
 // ChildResultCloseoutRollover reads the rollover a retained result closed out,

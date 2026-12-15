@@ -95,7 +95,7 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	if command != nil && command.Process != nil {
 		processID = command.Process.Pid
 	}
-	s := &runtimeSession{client: cs, requests: requests, observer: obs, ctx: baseCtx, cancel: cancel, generation: generation, configRevision: revision, resolvedCommand: resolved, processID: processID, stderr: stderr, protocolVersion: version, closeTransport: closeTransport, changed: changed, serverName: cfg.Name, hidden: hiddenSet(cfg.HiddenTools), offers: newServerOffers(state), done: make(chan struct{}), moved: moved}
+	s := &runtimeSession{client: cs, requests: requests, observer: obs, ctx: baseCtx, cancel: cancel, generation: generation, configRevision: revision, connectedConfig: cloneConfig(cfg), resolvedCommand: resolved, processID: processID, stderr: stderr, protocolVersion: version, closeTransport: closeTransport, changed: changed, serverName: cfg.Name, hidden: hiddenSet(cfg.HiddenTools), offers: newServerOffers(state), done: make(chan struct{}), moved: moved}
 	s.subs = newSessionSubscriptions(baseCtx, cs, cfg.Name, generation, revision, version, log, deps.resources)
 	s.subs.moved = moved
 	obs.listen.setHook(s.subs.listenEnded)

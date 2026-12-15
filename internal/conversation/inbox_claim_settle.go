@@ -2,13 +2,10 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // claimSettleBackoff spaces the background writer's retries. A package value so
@@ -19,14 +16,13 @@ var (
 )
 
 // inboxClaimOwesFacts reports what the transcript record of a claim still
-// lacks: a claim fact never written, a write whose outcome is unknown, or the
-// abort fact of a claim that was undone.
+// lacks: a claim fact never written, or the abort fact of a claim that was
+// undone. An undone claim owes an abort for every step whose claim write
+// began, including one that panicked after its line may have landed; an
+// abort with no claim before it is ignored by recovery (inboxClaimHistory).
 func inboxClaimOwesFacts(a *inboxClaimAttempt) bool {
-	if a.ioPanic {
-		return true
-	}
 	for _, step := range a.steps {
-		if step.claimErr != nil || step.abortErr != nil || (!step.claimed && !a.abortOwed) || (a.abortOwed && step.claimed && !step.aborted) {
+		if (!step.claimed && !a.abortOwed) || (a.abortOwed && step.attempted && !step.aborted) {
 			return true
 		}
 	}
@@ -113,58 +109,20 @@ func (s *Store) settleInboxClaimFactsLocked(ctx context.Context, f *flightMemory
 	if err != nil {
 		return err
 	}
-	if a.ioPanic {
-		// A write panicked: whether its line landed is read from the transcript.
-		if err = s.claimStepsFromTranscript(ctx, f, a); err != nil {
-			return fmt.Errorf("claim %s read back: %w", a.id, err)
-		}
-	}
 	for i := range a.steps {
 		step := &a.steps[i]
-		if step.claimErr != nil {
-			var found bool
-			e := inboxClaimIO(ctx, f, a, func() error {
-				var err error
-				found, err = reconcileTranscriptFact(ctx, string(a.conversation), step.name, step.claim, step.claimErr, files)
-				return err
-			})
-			if e != nil {
-				return fmt.Errorf("claim %s record read back: %w", a.id, e)
-			}
-			step.claimed, step.claimErr = found, nil
-			if found {
-				notifyActivityContext(ctx, string(a.conversation))
-			}
-		}
-		if !step.claimed {
-			if a.abortOwed {
-				continue // never reached the transcript: nothing to undo
-			}
-			if err = s.writeClaimStep(ctx, f, a, files, step, step.claim, &step.claimErr); err != nil {
+		if !step.claimed && !a.abortOwed {
+			step.attempted = true
+			err = s.writeClaimStep(ctx, f, a, files, step, step.claim)
+			step.claimed, step.attempted = err == nil, err == nil
+			if err != nil {
 				return err
 			}
-			step.claimed = true
 		}
-		if !a.abortOwed || step.aborted {
-			continue
+		if !a.abortOwed || step.aborted || !step.attempted {
+			continue // nothing to undo, or its claim write never began or failed
 		}
-		if step.abortErr != nil {
-			var found bool
-			e := inboxClaimIO(ctx, f, a, func() error {
-				var err error
-				found, err = reconcileTranscriptFact(ctx, string(a.conversation), step.name, step.abort, step.abortErr, files)
-				return err
-			})
-			if e != nil {
-				return fmt.Errorf("claim %s abort record read back: %w", a.id, e)
-			}
-			step.abortErr, step.aborted = nil, found
-			if found {
-				notifyActivityContext(ctx, string(a.conversation))
-				continue
-			}
-		}
-		if err = s.writeClaimStep(ctx, f, a, files, step, step.abort, &step.abortErr); err != nil {
+		if err = s.writeClaimStep(ctx, f, a, files, step, step.abort); err != nil {
 			return err
 		}
 		step.aborted = true
@@ -172,64 +130,10 @@ func (s *Store) settleInboxClaimFactsLocked(ctx context.Context, f *flightMemory
 	return nil
 }
 
-func (s *Store) writeClaimStep(ctx context.Context, f *flightMemory, a *inboxClaimAttempt, files *TranscriptFiles, step *inboxClaimStep, value any, unknown *error) error {
+func (s *Store) writeClaimStep(ctx context.Context, f *flightMemory, a *inboxClaimAttempt, files *TranscriptFiles, step *inboxClaimStep, value any) error {
 	err := inboxClaimIO(ctx, f, a, func() error { return files.AppendFact(ctx, string(a.conversation), step.name, value) })
 	if err != nil {
-		var attempted *TranscriptAppendError
-		if errors.As(err, &attempted) {
-			*unknown = err
-		}
 		return fmt.Errorf("claim %s record write: %w", a.id, err)
 	}
 	return nil
-}
-
-// claimStepsFromTranscript settles a claim whose write panicked: the claim and
-// abort facts carrying this claim's id are looked up in the transcript.
-func (s *Store) claimStepsFromTranscript(ctx context.Context, f *flightMemory, a *inboxClaimAttempt) error {
-	type seen struct{ claimed, aborted bool }
-	found := make([]seen, len(a.steps))
-	err := inboxClaimIO(ctx, f, a, func() error {
-		for i, step := range a.steps {
-			rows, err := s.strictInboxClaimHistory(ctx, a.conversation, step.name)
-			if err != nil {
-				return err
-			}
-			for _, raw := range rows {
-				var fact struct {
-					Phase   string        `json:"phase"`
-					ClaimID seam.OpaqueID `json:"claim_id"`
-					ItemID  seam.OpaqueID `json:"item_id"`
-				}
-				if json.Unmarshal(raw, &fact) != nil || fact.ClaimID != a.id || (step.name != factInboxClaim && fact.ItemID != claimStepItem(step.claim)) {
-					continue
-				}
-				if fact.Phase == "claim_aborted" {
-					found[i].aborted = true
-				} else {
-					found[i].claimed = true
-				}
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	for i := range a.steps {
-		a.steps[i].claimed, a.steps[i].aborted = found[i].claimed, found[i].aborted
-		a.steps[i].claimErr, a.steps[i].abortErr = nil, nil
-	}
-	a.ioPanic = false
-	return nil
-}
-
-func claimStepItem(claim any) seam.OpaqueID {
-	switch v := claim.(type) {
-	case goalWakeFact:
-		return v.ItemID
-	case jobWakeFact:
-		return v.ItemID
-	}
-	return ""
 }

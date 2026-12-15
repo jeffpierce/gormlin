@@ -30,7 +30,7 @@ type ChildJobOutcome struct {
 // goal of the exact operation whose tool call started it, by the rules a
 // spawned child follows: the parent snapshot decides the goal and revision, an
 // operation selected without a goal links nothing, and a job already linked
-// with other provenance is an error, not a relink.
+// as another attempt or to another goal is an error, not a relink.
 func (s *Store) LinkGoalChildJobToParentOperation(ctx context.Context, parentOperationID seam.OpaqueID, job seam.JobTarget) (seam.GoalExecutionSnapshot, bool, error) {
 	if parentOperationID == "" || job.JobID == "" || job.JobAttemptID == "" {
 		return seam.GoalExecutionSnapshot{}, false, fmt.Errorf("goals: exact parent operation and command job required")

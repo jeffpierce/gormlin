@@ -42,7 +42,7 @@ func (s *Store) ReadWorkExecution(ctx context.Context, p *WorkProducer, origin s
 	if err = p.validFor(s); err != nil {
 		return out, err
 	}
-	out.Enrollment, err = s.readExecutionEnrollment(ctx, origin, p.identity)
+	out.Enrollment, err = s.readExecutionEnrollment(origin)
 	if err != nil {
 		return out, err
 	}
@@ -157,7 +157,7 @@ func workRolloverSettlementPending(command seam.OpaqueID) bool {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	r := hub.rollovers[command]
-	return r != nil && (r.settling || r.pendingErr != nil)
+	return r != nil && r.settling
 }
 
 func workRolloverSettlementRetry() error {

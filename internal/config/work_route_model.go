@@ -2,7 +2,6 @@ package config
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -11,8 +10,7 @@ import (
 // graph against the live configuration. A retained coordinate is historical provenance;
 // a future dispatch resolves its stable selection against current runtime state.
 func (a *Authority) ValidateWorkRouteModel(_ context.Context, revision uint64, choice seam.RouteModelCoordinate) error {
-	if a == nil || a.homes == nil ||
-		!choice.ProvenanceValid() {
+	if a == nil || a.homes == nil {
 		return workRouteModelMismatch("work_route_model_shape")
 	}
 	snapshot, err := a.activeSnapshot()
@@ -37,7 +35,7 @@ func (a *Authority) ValidateWorkRouteModel(_ context.Context, revision uint64, c
 }
 
 func (a *Authority) ValidateWorkRouteModelDispatch(_ context.Context, _ uint64, choice seam.RouteModelCoordinate, accepted seam.Accepted) error {
-	if a == nil || a.homes == nil || !choice.ProvenanceValid() {
+	if a == nil || a.homes == nil {
 		return workRouteModelMismatch("work_route_model_shape")
 	}
 	snapshot, err := a.activeSnapshot()
@@ -53,8 +51,7 @@ func (a *Authority) ValidateWorkRouteModelDispatch(_ context.Context, _ uint64, 
 		return workRouteModelMismatch("work_route_model_metadata")
 	}
 	selected := accepted.SelectedRouteModel
-	if accepted.State != seam.AcceptanceAccepted || selected == nil || !selected.RouteModelIntent.Complete() || !selected.ProvenanceValid() ||
-		accepted.ConfigRevision.String() != strconv.FormatUint(selected.ConfigurationRevision, 10) ||
+	if accepted.State != seam.AcceptanceAccepted || selected == nil || !selected.RouteModelIntent.Complete() ||
 		!seam.SameRouteModelSelection(selected.RouteModelIntent, current) ||
 		selected.RouteGeneration != current.RouteGeneration ||
 		selected.CredentialReference != current.CredentialReference ||

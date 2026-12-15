@@ -11,11 +11,8 @@ import (
 
 var _ seam.JobSourceAuthority = (*Store)(nil)
 
-// QualifyJobProducer re-reads accepted operation, source provenance, exact
-// producing usage, and the immutable authority captured at acceptance, and
-// stamps a DAG task's command job with its run, task and attempt. Only job
-// admission calls it; recovery uses qualifyJobProducer, which keeps the
-// job's recorded upstream.
+// QualifyJobProducer binds a new job to the active tool call, payer and DAG task.
+// Recovery uses the producer and parent recorded when the job was admitted.
 func (s *Store) QualifyJobProducer(ctx context.Context, input seam.JobProducer) (seam.JobProducer, seam.JobParent, error) {
 	var out seam.JobParent
 	if s == nil {
@@ -43,18 +40,6 @@ func (s *Store) qualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 	}
 	normalized := input
 	normalizedOrigin := origin
-	if err := requireToolStarted(ctx, input.OperationID, string(input.ToolCallID)); err != nil {
-		return seam.JobProducer{}, parent, err
-	}
-	if origin.Work != nil {
-		// This tool belongs to its exact accepted invocation, which may be a
-		// committed successor. The immutable original remains a separate read.
-		invocation, err := readQualifiedWorkInvocation(ctx, origin.Work.WorkOriginID, accepted.OperationID)
-		if err != nil {
-			return seam.JobProducer{}, parent, err
-		}
-		_ = invocation
-	}
 	attribution, projection, err := readTargetUsage(ctx, input.UsageAttemptID, input.OperationID)
 	if err != nil {
 		return seam.JobProducer{}, parent, err
@@ -80,21 +65,12 @@ func (s *Store) qualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 	}
 	var binding seam.WorkBindingIntent
 	if accepted.SelectedRouteModel == nil {
-		if validationAttribution.SelectedBinding != (seam.BindingCoordinate{}) && validationAttribution.SelectedBinding != accepted.SelectedBinding && s.log != nil {
-			s.log.Warn("conversation.job_source.binding_mismatch", "module", "conversation", "operation_id", input.OperationID,
-				"usage_attempt_id", input.UsageAttemptID, "cause", "job_source_binding_mismatch",
-				"accepted_binding_id", accepted.SelectedBinding.ModelBindingID, "usage_binding_id", validationAttribution.SelectedBinding.ModelBindingID)
-		}
-		if legacyJobSourceDiffers(accepted, validationAttribution) && s.log != nil {
-			s.log.Info("conversation.job_source.legacy_usage_authority", "receipt", true, "module", "conversation", "operation_id", input.OperationID,
-				"usage_attempt_id", input.UsageAttemptID, "cause", "legacy_usage_differs_from_provider_snapshot")
-		}
 		binding, err = legacyJobSourceBinding(accepted, validationAttribution)
 		if err != nil {
 			return seam.JobProducer{}, parent, err
 		}
-		// A still-active original snapshot can add the original source row ID.
-		// Never use a later configuration to invent historical provenance.
+		// The configuration read is the live settings: when they still hold this
+		// binding with the same credential and payer, their source row ID is added.
 		if snapshot, readErr := config.ReadActiveRevision(ctx, revision); readErr == nil {
 			full, lookupErr := config.WorkBindingIntentFor(snapshot.Config, accepted.SelectedBinding.ModelBindingID)
 			if lookupErr == nil && compareAcceptedBinding(accepted.SelectedBinding, full) == nil &&
@@ -150,9 +126,6 @@ func (s *Store) qualifyJobActor(ctx context.Context, input seam.JobControlActor)
 	}
 	_, origin, err := readAcceptedDispatch(ctx, input.OperationID)
 	if err != nil {
-		return seam.JobControlActor{}, err
-	}
-	if err := requireToolStarted(ctx, input.OperationID, string(input.ToolCallID)); err != nil {
 		return seam.JobControlActor{}, err
 	}
 	out := input

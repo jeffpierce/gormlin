@@ -10,11 +10,13 @@ import (
 )
 
 // maxRetainedProposalBytes bounds the stored proposal JSON read back for an
-// open. The write-time bound (review.MaxSnapshotBytes) counts raw before/after/
-// index content only; the stored document carries that content base64-encoded
-// (4/3) plus the diff lines (text of before+after) and JSON framing, so the
-// serialized form of a proposal that passed capture can reach about 3x the raw
-// bound. 4x leaves headroom and still refuses an unbounded row.
+// open. An open reads the proposal cut to the one path it opens
+// (RunSources.ReviewProposalFile): that path's after bytes (each at most
+// review.MaxFileBytes, all of a proposal's images within
+// review.MaxSnapshotBytes) base64-encoded, plus its manifest. It never carries
+// diff lines, which capture does not bound and which can make a whole proposal
+// several times its raw bytes (gormlin_bugs:640). So anything capture accepts
+// is well inside this bound, and it still refuses an unbounded row.
 const maxRetainedProposalBytes = 4 * review.MaxSnapshotBytes
 
 // decodeRetainedProposal parses the stored proposal. An over-bound document is

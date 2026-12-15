@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -11,28 +10,26 @@ import (
 
 // AppendCopiedMessages writes a new conversation's copied history (Branch)
 // with one open, one write and one Sync for the whole set, instead of a
-// synced append per message. Each line is validated and keyed exactly like
-// AppendMessage (conversation/generation/role); a retry that finds an
-// identical line reuses it. The messages carry no operation: they were
-// committed by the source conversation, not by a turn of this one.
+// synced append per message. Each line is keyed like AppendMessage
+// (conversation/generation/role) and is not compared with the lines already in
+// the file: a retry writes the lines again. Like appendLineHeld it does not
+// read the file first; a read window the cache holds gets the lines too.
+// The messages carry no operation: they were committed by the source
+// conversation, not by a turn of this one.
 func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversationID string, messages []Message) ([]TranscriptFileRef, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	defer f.saveSummary(conversationID) // runs after the transcript lock is released
 	defer f.lockConv(conversationID, "append_copied")()
-	state, path, transcriptID, err := f.state(conversationID)
+	path, transcriptID, err := f.path(conversationID)
 	if err != nil {
 		return nil, err
 	}
 	refs := make([]TranscriptFileRef, len(messages))
 	pending := make([]transcriptFileLine, 0, len(messages))
-	pendingIndex := make([]int, 0, len(messages))
+	sizes := make([]int64, 0, len(messages))
 	var body []byte
-	for i, message := range messages {
-		if message.ConversationID != conversationID || message.MessageID == "" || (message.Role != "user" && message.Role != "assistant") {
-			return nil, errors.New("copied transcript message identity is incomplete")
-		}
+	for _, message := range messages {
 		entry := TranscriptFileMessage{
 			MessageID: message.MessageID, ConversationID: conversationID, Generation: message.Generation,
 			Role: message.Role, Outcome: message.Outcome, CreatedAt: message.CreatedAt.UTC(),
@@ -44,16 +41,6 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 		line := transcriptFileLine{Version: transcriptFileVersion, EntryID: messageEntryID(conversationID, message.Generation, message.Role),
 			Kind: "message", ConversationID: conversationID, TranscriptID: transcriptID, ConversationGeneration: message.Generation,
 			Role: message.Role, At: message.CreatedAt.UTC(), Message: &entry}
-		if err := validateTranscriptLine(line, conversationID, transcriptID); err != nil {
-			return nil, fmt.Errorf("copied transcript message %s: %w", message.MessageID, err)
-		}
-		if prior, exists := state.byID[line.EntryID]; exists {
-			if !sameTranscriptLine(prior, line) {
-				return nil, fmt.Errorf("copied transcript entry %s conflicts with retained history", line.EntryID)
-			}
-			refs[i] = transcriptRef(prior)
-			continue
-		}
 		data, err := json.Marshal(line)
 		if err != nil {
 			return nil, fmt.Errorf("encode copied transcript entry: %w", err)
@@ -63,23 +50,27 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 			return nil, err
 		}
 		body = append(append(body, data...), '\n')
+		sizes = append(sizes, int64(len(data))+1)
 		pending = append(pending, retained)
-		pendingIndex = append(pendingIndex, i)
 	}
 	if len(pending) == 0 {
 		return refs, nil
 	}
-	if err := repairTornTranscriptTail(path); err != nil {
-		return nil, err
-	}
-	if err := f.writeTranscriptBytes(conversationID, path, pending[0].EntryID, body); err != nil {
+	at, err := f.writeTranscriptBytes(conversationID, path, pending[0].EntryID, body)
+	if err != nil {
 		return nil, fmt.Errorf("append copied conversation history: %w", err)
 	}
+	state := f.openState(conversationID)
 	for n, line := range pending {
-		state.byID[line.EntryID] = line
-		state.ordered = append(state.ordered, line)
-		refs[pendingIndex[n]] = transcriptRef(line)
+		if at >= 0 {
+			line.offset = at
+			at += sizes[n]
+		}
+		if state != nil {
+			state.byID[line.EntryID] = line
+			state.ordered = append(state.ordered, line)
+		}
+		refs[n] = transcriptRef(line)
 	}
-	f.noteAppendedLocked(conversationID, path, state)
 	return refs, nil
 }

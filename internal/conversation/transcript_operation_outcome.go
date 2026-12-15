@@ -3,72 +3,59 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"slices"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// FindOperationOutcome uses terminal result lines only, of active
-// conversations. It parses the transcripts the transcript index names for the
-// operation (work_command_index.go) and, of those the index could not read,
-// the ones whose bytes contain the id; it used to parse every conversation in
-// full and keep each one open (1.1 GB of heap on a long-used profile).
+// Goals ask for the outcome of a specific operation, without a conversation
+// ID. Remember where this process saw a result. No command, message, or
+// admission is indexed and no transcript is opened to populate the map.
+func (f *TranscriptFiles) noteResults(id string, lines []transcriptFileLine) {
+	if f.quiet {
+		return
+	}
+	f.mapMu.Lock()
+	defer f.mapMu.Unlock()
+	for i := range lines {
+		line := &lines[i]
+		if line.Kind != "result" || line.OperationID == "" {
+			continue
+		}
+		if f.resultChats == nil {
+			f.resultChats = make(map[string]string)
+		}
+		f.resultChats[line.OperationID] = id
+	}
+}
+
+// FindOperationOutcome reads only the named result from its active window.
+// An operation the app has not seen is unknown.
 func (f *TranscriptFiles) FindOperationOutcome(ctx context.Context, operationID string) (string, time.Time, bool, error) {
-	if operationID == "" {
+	if err := ctx.Err(); err != nil {
+		return "", time.Time{}, false, err
+	}
+	f.mapMu.Lock()
+	id := f.resultChats[operationID]
+	f.mapMu.Unlock()
+	if id == "" {
 		return "", time.Time{}, false, nil
 	}
-	ids, err := f.operationTranscripts(ctx, operationID)
+	defer f.lockConv(id, "operation_outcome")()
+	state, _, _, err := f.state(id)
 	if err != nil {
 		return "", time.Time{}, false, err
 	}
-	for _, id := range ids {
-		results, _, _, err := f.TerminalResults(ctx, id)
-		if err != nil {
+	for i := len(state.ordered) - 1; i >= 0; i-- {
+		line := &state.ordered[i]
+		if line.Kind != "result" || line.OperationID != operationID {
+			continue
+		}
+		var result struct {
+			Outcome string `json:"outcome"`
+		}
+		if err := json.Unmarshal(line.Result, &result); err != nil {
 			return "", time.Time{}, false, err
 		}
-		for _, line := range results {
-			if line.OperationID != operationID {
-				continue
-			}
-			var result struct {
-				Outcome string `json:"outcome"`
-			}
-			if err := json.Unmarshal(line.Result, &result); err != nil {
-				return "", time.Time{}, false, err
-			}
-			if result.Outcome != "" {
-				return result.Outcome, line.At, true, nil
-			}
-		}
+		return result.Outcome, line.At, result.Outcome != "", nil
 	}
 	return "", time.Time{}, false, nil
-}
-
-// operationTranscripts lists the active conversations that can hold a result
-// line of operationID, in id order: every one when the index was not built.
-func (f *TranscriptFiles) operationTranscripts(ctx context.Context, operationID string) ([]string, error) {
-	look, err := workCommandIndexFor(f).lookup(ctx, indexKey{operation: true, id: seam.OpaqueID(operationID)})
-	if err != nil {
-		return nil, err
-	}
-	if look.unusable != nil {
-		return f.ConversationIDs(ctx)
-	}
-	var ids []string
-	for _, id := range look.conversations {
-		if _, statErr := os.Stat(filepath.Join(f.root, transcriptFileName(id))); statErr == nil {
-			ids = append(ids, id)
-		}
-	}
-	for _, id := range look.unread {
-		path := filepath.Join(f.root, transcriptFileName(id))
-		if _, statErr := os.Stat(path); statErr == nil && !slices.Contains(ids, id) && transcriptMentions(path, operationID) {
-			ids = append(ids, id)
-		}
-	}
-	slices.Sort(ids)
-	return ids, nil
 }

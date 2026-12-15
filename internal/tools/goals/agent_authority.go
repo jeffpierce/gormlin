@@ -81,7 +81,7 @@ func checkAgentGoal(exec tools.ExecutionContext, defs func() []tools.ToolDefinit
 			if !exec.Admitted.Allows(family, action) {
 				return goalRefusal{CodeGoalAgentAuthority, "permission_outside_role", fmt.Sprintf("permission %q names %s, which your role (%s) does not grant", raw, pair, exec.Admitted.Role)}
 			}
-			if ok, why := tools.TierCanReach(tier, family, action); !ok {
+			if ok, why := tools.AcceptedTierCanReach(exec, family, action); !ok {
 				return goalRefusal{CodeGoalAgentAuthority, "permission_outside_access_mode", fmt.Sprintf("permission %q names %s, which this conversation's %s access mode does not allow (%s)", raw, pair, tier, why)}
 			}
 		}

@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -24,7 +23,7 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	if err := validateDiscordAdmission(admission); err != nil {
 		return out, err
 	}
-	// Freeze nested input and route values for exact retry evidence.
+	// Copy nested input and route values so the caller's slices are not shared.
 	raw, err := json.Marshal(admission)
 	if err != nil {
 		return out, err
@@ -35,8 +34,14 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	}
 	frozen.Endpoint = admission.Endpoint
 	admission = frozen
-	identity, err := discordAdmissionIdentity(admission)
-	if err != nil {
+	// Apply records from explicitly opened legacy history before looking for
+	// this event, including when it has no reply or thread destination.
+	if err := s.restoreBeforeTransfer(ctx, func(r *inboxReplay) bool {
+		return r.Discord != nil && r.Discord.EventID == admission.Source.EventID && r.Discord.IntegrationID == admission.Source.IntegrationID
+	}); err != nil {
+		return out, err
+	}
+	if err := registerLoadedDiscordRoutes(); err != nil {
 		return out, err
 	}
 	st := discordState
@@ -49,36 +54,22 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 		if old.attempt != nil {
 			return s.finishDiscordInbox(ctx, admission, sourceKey, old.attempt)
 		}
-		if old.requestDigest != "" && old.pendingItem != nil {
-			digest, digestErr := discordAttemptDigest(identity, *old.pendingItem)
-			if digestErr != nil || digest != old.requestDigest {
-				return out, inboxIdentityConflict()
-			}
-		} else if old.rebuilt {
-			return out, admissionConflict("discord_admission_identity_unavailable", "The earlier Discord admission has no verifiable saved request. Review it before retrying.")
-		} else {
+		if old.pendingItem == nil && !old.rebuilt {
 			return out, admissionConflict("discord_admission_pending", "This Discord event is still being admitted. Retry after it finishes.")
 		}
-		receipt, dupErr := s.readDiscordDuplicate(ctx, admission.Endpoint, old)
-		if !errors.Is(dupErr, errDiscordItemLost) {
+		receipt, found, dupErr := s.readDiscordDuplicate(ctx, admission.Endpoint, old)
+		if dupErr != nil || found {
 			return receipt, dupErr
 		}
-		if old.bot != admission.Source.BotID || old.operator != admission.Source.OperatorID || old.channel != admission.Source.DMChannelID {
-			return out, inboxIdentityConflict()
+		// Nothing of the earlier admission is in the inbox or a committed
+		// message. With its saved item it is admitted again under that item, in
+		// the same conversation; without one it is admitted as a new event.
+		if old.pendingItem != nil {
+			lost = &old
 		}
-		if old.pendingItem == nil || old.requestDigest == "" || old.pendingItem.ItemID != old.item || old.pendingItem.ConversationID != old.conversation ||
-			old.pendingItem.Send == nil || old.pendingItem.Send.CommandID != old.item {
-			return out, admissionConflict("discord_admission_identity_unavailable", "The earlier Discord admission has no verifiable saved request. Review it before retrying.")
-		}
-		digest, digestErr := discordAttemptDigest(identity, *old.pendingItem)
-		if digestErr != nil || digest != old.requestDigest {
-			return out, inboxIdentityConflict()
-		}
-		// Reuse the recorded event and item identity when no queue or committed
-		// message survived. Never retarget a recovered event to the current tab.
 		s.log.Info("conversation.discord.event_readmitted", "module", "conversation", "event_id", admission.Source.EventID,
-			"integration_id", admission.Source.IntegrationID, "lost_item_id", old.item, "conversation_id", old.conversation)
-		lost = &old
+			"integration_id", admission.Source.IntegrationID, "lost_item_id", old.item, "conversation_id", old.conversation,
+			"same_item", lost != nil, "cause", "earlier_item_not_found")
 	}
 	var target seam.ConversationCoordinate
 	if lost != nil {
@@ -134,7 +125,7 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	}
 	st.mu.Lock()
 	other, exists := st.sources[sourceKey]
-	if !exists || (lost != nil && other.item == lost.item && other.rebuilt && other.attempt == nil) {
+	if !exists || (seen && other.item == old.item && other.attempt == nil) {
 		st.sources[sourceKey] = source
 		exists = false
 	}
@@ -146,14 +137,10 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 		if other.attempt != nil {
 			return s.finishDiscordInbox(ctx, admission, sourceKey, other.attempt)
 		}
-		if other.requestDigest == "" || other.pendingItem == nil {
+		if other.pendingItem == nil {
 			return out, admissionConflict("discord_admission_pending", "This Discord event is still being admitted. Retry after it finishes.")
 		}
-		digest, digestErr := discordAttemptDigest(identity, *other.pendingItem)
-		if digestErr != nil || digest != other.requestDigest {
-			return out, inboxIdentityConflict()
-		}
-		return s.readDiscordDuplicate(ctx, admission.Endpoint, other)
+		return s.readDiscordAdmitted(ctx, admission.Endpoint, other)
 	}
 	ready := false
 	defer func() {
@@ -189,8 +176,6 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 		ConversationHeadID: target.HeadID, ExpectedConversationGeneration: int(target.Generation),
 		MessageID: seam.NewOpaqueID(), MessageGeneration: seam.FirstMessageGeneration,
 		Input: admission.Content, Stream: true, Origin: &seam.AcceptedOrigin{AttachmentCoordinate: coord, Kind: "local-gui", Transport: "discord"}}
-	// The event is recorded in the conversation's transcript before its item
-	// is queued, so a failed write queues nothing.
 	outputStart, err := discordFramesHead(ctx, target.ConversationID)
 	if err != nil {
 		return out, err
@@ -211,18 +196,13 @@ func (s *Store) submitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	if lost != nil {
 		item = *lost.pendingItem
 	}
-	digest, err := discordAttemptDigest(identity, item)
-	if err != nil {
-		return out, err
-	}
 	event := discordEventLine{IntegrationID: admission.Source.IntegrationID, EventID: admission.Source.EventID,
 		BotID: admission.Source.BotID, OperatorID: admission.Source.OperatorID, DMChannelID: admission.Source.DMChannelID,
-		ItemID: itemID, OutputStart: outputStart, Destination: &source.destination, RequestDigest: digest, PendingItem: &item,
-		PendingSend: item.Send, PendingOrigin: discordItemOrigin(item), PendingEndpoint: discordItemEndpoint(item)}
-	attempt := &discordInboxAttempt{identity: identity, target: target, attachment: attachment, item: item, event: event, reservation: reservation, eventDone: lost != nil}
+		ItemID: itemID, OutputStart: outputStart, Destination: &source.destination, Queued: true}
+	attempt := &discordInboxAttempt{target: target, attachment: attachment, item: item, event: event}
 	st.mu.Lock()
 	source.outputStart, source.outputPinned = outputStart, true
-	source.requestDigest, source.pendingItem = digest, &item
+	source.pendingItem = &item
 	source.attempt = attempt
 	st.sources[sourceKey] = source
 	st.mu.Unlock()
@@ -242,36 +222,58 @@ func validateDiscordAdmission(a seam.DiscordInboxAdmission) error {
 	return nil
 }
 
-// errDiscordItemLost marks a rebuilt event whose inbox item is nowhere: not in
-// the inbox and not in a committed message of the conversation.
-var errDiscordItemLost = errors.New("conversation: Discord source mapping points at an inbox item that no longer exists")
+// readDiscordAdmitted answers a redelivery that another admission of the same
+// event already handled. It does not admit the event again, so an item that
+// is no longer found (its conversation was archived) is returned as an error.
+func (s *Store) readDiscordAdmitted(ctx context.Context, endpoint seam.SurfaceEndpoint, source discordSource) (seam.DiscordInboxReceipt, error) {
+	receipt, found, err := s.readDiscordDuplicate(ctx, endpoint, source)
+	if err == nil && !found {
+		err = fmt.Errorf("conversation: the message of this Discord event (item %s) is no longer in conversation %s", source.item, source.conversation)
+	}
+	return receipt, err
+}
 
-func (s *Store) readDiscordDuplicate(ctx context.Context, endpoint seam.SurfaceEndpoint, source discordSource) (seam.DiscordInboxReceipt, error) {
+// readDiscordDuplicate answers a redelivered event with the item its first
+// delivery queued. A rollover moves a waiting message to the successor and
+// the turn that takes it is admitted there, so the item is looked for along
+// the rollover chain of the conversation the event was queued in: in the
+// inbox, then (after a restart) in each conversation's committed messages.
+// found is false when it is in neither.
+func (s *Store) readDiscordDuplicate(ctx context.Context, endpoint seam.SurfaceEndpoint, source discordSource) (seam.DiscordInboxReceipt, bool, error) {
 	var out seam.DiscordInboxReceipt
-	target, err := readCoordinate(ctx, source.conversation)
+	chain := s.rolloverChain(ctx, source.conversation)
+	item, ok := s.ReadInboxItem(source.item)
+	holder := item.ConversationID
+	if !ok && source.queued {
+		// This event was queued and its row has already left the inbox.
+		// No older transcript window is needed to deduplicate it.
+		holder = chain[len(chain)-1]
+		item = seam.InboxItem{ItemID: source.item, ConversationID: holder, Origin: "operator", Transport: "discord"}
+		ok = true
+	}
+	for i := 0; !ok && source.rebuilt && s.transcriptFiles != nil && i < len(chain); i++ {
+		// The item was committed by an earlier process; its message keeps it.
+		var lookupErr error
+		if item, ok, lookupErr = s.transcriptFiles.committedInboxItem(ctx, string(chain[i]), source.item); lookupErr != nil {
+			return out, false, lookupErr
+		}
+		holder = chain[i]
+	}
+	if !ok {
+		return out, false, nil
+	}
+	if holder != source.conversation {
+		s.log.Info("conversation.discord.duplicate_followed_rollover", "module", "conversation", "item_id", source.item,
+			"from_conversation_id", source.conversation, "to_conversation_id", holder,
+			"cause", "message_moved_to_rollover_successor", "effect", "the redelivered event is answered with the item the successor holds")
+	}
+	target, err := readCoordinate(ctx, holder)
 	if err != nil {
-		return out, err
+		return out, true, err
 	}
 	attachment, err := openAttachment(ctx, endpoint, target.ConversationID)
 	if err != nil {
-		return out, err
+		return out, true, err
 	}
-	item, ok := s.ReadInboxItem(source.item)
-	if ok && (item.ConversationID != source.conversation || item.Transport != "discord" || item.Send == nil || item.Send.CommandID != source.item) {
-		return out, inboxIdentityConflict()
-	}
-	if !ok && source.rebuilt && s.transcriptFiles != nil {
-		// The item was committed by an earlier process; its message keeps it.
-		var lookupErr error
-		if item, ok, lookupErr = s.transcriptFiles.committedInboxItem(ctx, string(source.conversation), source.item); lookupErr != nil {
-			return out, lookupErr
-		}
-	}
-	if !ok && source.rebuilt {
-		return out, errDiscordItemLost
-	}
-	if !ok {
-		return out, fmt.Errorf("conversation: Discord source mapping points at an inbox item that is gone")
-	}
-	return seam.DiscordInboxReceipt{Item: item, Conversation: target, Attachment: attachment, Duplicate: true}, nil
+	return seam.DiscordInboxReceipt{Item: item, Conversation: target, Attachment: attachment, Duplicate: true}, true, nil
 }

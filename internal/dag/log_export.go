@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -50,7 +49,7 @@ func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportComma
 	defer func() {
 		if err != nil {
 			effect := "no log object was published"
-			if stage == "verify" || stage == "record" {
+			if stage == "locate" || stage == "record" {
 				effect = "the log object was published but its export was not confirmed in the run index"
 			}
 			s.log.Log(ctx, refusalLevel(err), "DAG transition-log export refused", refusalAttrs(err, effect, "module", "dag", "command_id", command.CommandID, "run_id", command.RunID, "phase", stage, "cause", logExportCause(err), "duration_ms", time.Since(started).Milliseconds())...)
@@ -60,17 +59,6 @@ func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportComma
 		return out, invalid("log_export_shape", "Transition-log export requires a command and a run.")
 	}
 	stage = "read_index"
-	indexPath, repairErr := s.recoverLogExportIndexTail(ctx, command.RunID)
-	if repairErr != nil {
-		s.log.Error("DAG transition-log index recovery failed", "module", "dag", "run_id", command.RunID,
-			"command_id", command.CommandID, "index_path", indexPath, "cause", repairErr.Error(), "effect", "index preserved; no new export")
-		if errors.Is(repairErr, ErrLogExportTailIncomplete) {
-			return out, typed(seam.CodeRouteUnavailable, seam.PhaseValidation, "log_export_index_incomplete",
-				fmt.Sprintf("The transition-log index at %s ends with an incomplete record. Preserve that file and restore it from a backup before retrying export.", indexPath))
-		}
-		return out, typed(seam.CodeRouteUnavailable, seam.PhaseValidation, "log_export_index_recovery_failed",
-			fmt.Sprintf("The transition-log index at %s could not be verified. Check the index and its retained object, then retry export.", indexPath))
-	}
 	prior, found, readErr := s.findLogExport(ctx, command.RunID, command.CommandID)
 	if readErr != nil {
 		s.log.Error("DAG transition-log export index unreadable", "module", "dag", "run_id", command.RunID, "command_id", command.CommandID, "cause", readErr.Error())
@@ -100,13 +88,10 @@ func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportComma
 	if err != nil {
 		return out, typed(seam.CodeRouteUnavailable, seam.PhaseCommit, "log_export_publish", "The transition log could not be published.")
 	}
-	stage = "verify"
+	stage = "locate"
 	path, err := s.objects.Path(ref)
 	if err != nil {
 		return out, typed(seam.CodeRouteUnavailable, seam.PhaseCommit, "log_export_path", "The published transition log location is unavailable.")
-	}
-	if err = s.verifyExportObject(ctx, ref, raw); err != nil {
-		return out, err
 	}
 	out = seam.DAGLogExportReceipt{SchemaVersion: seam.DAGLogExportedSchema, CommandID: command.CommandID, ReceiptID: seam.NewOpaqueID(),
 		RunID: command.RunID, RunRevision: doc.RunRevision, CreatedAt: time.Now().UTC(), FirstSequence: doc.FirstSequence, LastSequence: doc.LastSequence,
@@ -133,20 +118,12 @@ func (s *Store) captureLogDocument(command seam.DAGLogExportCommand) (logExportD
 		out = logExportDocument{SchemaVersion: "gormlin.dag.log.document.v1", RunID: r.RunID, RunRevision: r.Revision, State: r.State, Parent: r.Parent,
 			DefinitionDigest: r.DefinitionDigest, CapturedAt: time.Now().UTC(), Entries: []logExportEntry{}}
 		for _, l := range r.Logs {
-			if l.Sequence < 1 {
-				return invalid("log_export_provenance", "A retained transition has invalid sequence provenance.")
-			}
 			e := logExportEntry{Sequence: l.Sequence, TaskID: seam.OpaqueID(l.TaskID), AttemptID: seam.OpaqueID(l.AttemptID), CommandID: seam.OpaqueID(l.CommandID),
 				ReceiptID: seam.OpaqueID(l.ReceiptID), Event: l.Event, Reason: l.Reason, Outcome: seam.Outcome(l.Outcome), CreatedAt: parseTime(l.CreatedAt)}
 			if l.AttemptID != "" {
-				t, a := r.attempt(seam.OpaqueID(l.AttemptID))
-				if a == nil || (l.TaskID != "" && string(t.ID) != l.TaskID) {
-					return invalid("log_export_provenance", "A retained transition has invalid attempt provenance.")
+				if _, a := r.attempt(seam.OpaqueID(l.AttemptID)); a != nil {
+					e.OperationID = seam.OpaqueID(a.OperationID)
 				}
-				e.OperationID = seam.OpaqueID(a.OperationID)
-			}
-			if n := len(out.Entries); n > 0 && e.Sequence != out.Entries[n-1].Sequence+1 {
-				return invalid("log_export_gap", "The retained transition log has an unexplained sequence gap.")
 			}
 			out.Entries = append(out.Entries, e)
 		}

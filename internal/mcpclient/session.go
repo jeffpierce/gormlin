@@ -25,6 +25,7 @@ type runtimeSession struct {
 	cancel          context.CancelFunc
 	generation      uint64
 	configRevision  uint64
+	connectedConfig seam.MCPServerConfig
 	catalog         []seam.MCPRemoteTool
 	offers          *serverOffers
 	subs            *sessionSubscriptions
@@ -49,6 +50,9 @@ type runtimeSession struct {
 	catalogEpoch    uint64
 	catalogAttempt  uint64
 	changedPending  bool
+	// Remember matched reviewed launches even if their path later disappears.
+	// The live path and version still must pass before an effect is sent.
+	reviewedLaunches map[reviewedRouteKey]bool
 	// moved pushes mcp.status when this session's tools, lists or subscriptions change (status_push.go).
 	moved moveFn
 	// waitDone/waitErr/onEnd: the SDK session ended on its own, and the manager's hook for it (session_end.go); under mu.

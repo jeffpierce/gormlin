@@ -84,7 +84,7 @@ func WithWriter(ctx context.Context, stamp WriterStamp) context.Context {
 
 // WriterFrom returns the stamp on ctx. ok is false when no host code stamped
 // this context. A Store write path that gets ok=false records
-// WriterStamp{Kind: WriterKindHostAPI} and logs it, rather than guessing.
+// WriterStamp{Kind: WriterKindHostAPI}.
 func WriterFrom(ctx context.Context) (WriterStamp, bool) {
 	stamp, ok := ctx.Value(writerStampKey{}).(WriterStamp)
 	return stamp, ok

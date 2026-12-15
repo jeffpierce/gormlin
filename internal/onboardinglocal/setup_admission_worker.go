@@ -37,11 +37,14 @@ func (m *Manager) StartEmbeddingSetupForPrincipal(ctx context.Context, principal
 	result := make(chan setupAdmissionResult, 1)
 	go func() {
 		defer m.wg.Done()
+		// Deferred calls run last-registered first: the panic check, then
+		// the notification and the release of the worker reservation, and
+		// only then the answer. A caller that has its answer can start the
+		// next admission at once; it is never told this one is still being
+		// checked.
+		reply := setupAdmissionResult{err: setupAdmissionUnconfirmed()}
+		defer func() { result <- reply }()
 		defer func() {
-			if recover() != nil {
-				m.log.Error("onboarding setup admission outcome is unconfirmed after worker panic", "module", "onboarding.local", "operation_id", commandID, "cause_type", "persistence_unconfirmed")
-				result <- setupAdmissionResult{err: setupAdmissionUnconfirmed()}
-			}
 			// Keep the worker reservation while delivering this notification;
 			// a stalled callback must not permit unbounded successor workers.
 			func() {
@@ -57,8 +60,14 @@ func (m *Manager) StartEmbeddingSetupForPrincipal(ctx context.Context, principal
 			m.bumpSetupProjection()
 			m.mu.Unlock()
 		}()
+		defer func() {
+			if recover() != nil {
+				m.log.Error("onboarding setup admission outcome is unconfirmed after worker panic", "module", "onboarding.local", "operation_id", commandID, "cause_type", "persistence_unconfirmed")
+				reply = setupAdmissionResult{err: setupAdmissionUnconfirmed()}
+			}
+		}()
 		snapshot, err := m.startEmbeddingSetupForPrincipalOwned(workerCtx, principal, commandID, consent)
-		result <- setupAdmissionResult{snapshot: snapshot, err: err}
+		reply = setupAdmissionResult{snapshot: snapshot, err: err}
 	}()
 	select {
 	case reply := <-result:

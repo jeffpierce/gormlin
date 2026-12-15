@@ -32,7 +32,7 @@ func qualifyChildStopProducer(ctx context.Context, producer *WorkProducer, revis
 // StopUnadmittedChild records a pre-admission stop or returns the exact
 // provider invocation that won the admission race.
 func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer, command seam.ChildStopCommand) (out seam.ChildStopReply, err error) {
-	return s.stopUnadmittedChild(ctx, producer, command, nil, false)
+	return s.stopUnadmittedChild(ctx, producer, command, nil)
 }
 
 // StopUnadmittedChildWithGuard qualifies a successor's control authority at
@@ -41,10 +41,10 @@ func (s *Store) StopUnadmittedChildWithGuard(ctx context.Context, producer *Work
 	if guard == nil {
 		return seam.ChildStopReply{}, admissionProtocol("child_control_guard_missing", "The child control authority cannot be verified.")
 	}
-	return s.stopUnadmittedChild(ctx, producer, command, guard, false)
+	return s.stopUnadmittedChild(ctx, producer, command, guard)
 }
 
-func (s *Store) stopUnadmittedChild(ctx context.Context, producer *WorkProducer, command seam.ChildStopCommand, guard ChildControlGuard, deriveRevision bool) (out seam.ChildStopReply, err error) {
+func (s *Store) stopUnadmittedChild(ctx context.Context, producer *WorkProducer, command seam.ChildStopCommand, guard ChildControlGuard) (out seam.ChildStopReply, err error) {
 	defer func() {
 		if err != nil && s != nil && s.log != nil {
 			refusalLog(s.log, err, "conversation.child.stop_refused", "module", "conversation",
@@ -59,7 +59,7 @@ func (s *Store) stopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 	if err = producer.validFor(s); err != nil {
 		return out, err
 	}
-	if !boundedIdentity(string(command.CommandID), 512) || !boundedIdentity(string(command.ChildWorkOriginID), 512) || (!deriveRevision && command.ProducerRevision <= 0) {
+	if !boundedIdentity(string(command.CommandID), 512) || !boundedIdentity(string(command.ChildWorkOriginID), 512) {
 		return out, admissionProtocol("child_stop_shape", "The child stop command is invalid.")
 	}
 	st, err := s.childStateEntry()
@@ -77,21 +77,15 @@ func (s *Store) stopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 		return out, err
 	}
 	admission := assignment.admission
-	if admission.Producer != producer.identity {
-		return out, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
-	}
-	if deriveRevision {
-		command.ProducerRevision = admission.ProducerRevision
-	}
-	if command.ProducerRevision != admission.ProducerRevision {
-		return out, admissionProtocol("child_stop_admission_identity", "The retained child admission does not match the requested control.")
-	}
+	// The saved admission is the control's target; the caller's revision is
+	// not re-qualified against it.
+	command.ProducerRevision = admission.ProducerRevision
 	saved := st.childStopReceipt(origin)
 	if assignment.archived {
 		st.mu.Lock()
 		_, recovered := st.recoveredOrigins[origin]
 		st.mu.Unlock()
-		if !recovered || saved == nil || saved.Producer != producer.identity || assignment.state != jobfiles.StateCancelled {
+		if !recovered || saved == nil || assignment.state != jobfiles.StateCancelled {
 			return out, admissionConflict("child_archived_recovery", "The retained child assignment is archived. Unarchive it before requesting new child control.")
 		}
 		if err := s.checkChildControlGuard(ctx, origin, guard); err != nil {

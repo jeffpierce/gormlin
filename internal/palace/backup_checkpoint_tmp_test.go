@@ -21,6 +21,7 @@ func TestBackupSkipsStaleCheckpointTmp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	clean, err := store.Backup(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +81,7 @@ func TestBackupHoldIsSeenByStoreLockWatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	then := time.Now().Add(-5 * time.Minute)
 	for i := 0; i < 3; i++ {
 		store.lockWatch.observeAt(log, "index_persist_run", "main", 3*time.Second, then.Add(time.Duration(i)*4*time.Second))

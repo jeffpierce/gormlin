@@ -1,0 +1,183 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Work replay reads a conversation's read window (transcript_window.go), the
+// same lines every other reader of that conversation uses: an admission line
+// or a work decision of a command, and the result line of its operation. It
+// opens no file of its own, walks no transcript folder, and proves nothing
+// about lines older than the window: a command it does not find there is new.
+
+type workReplayCommandRead struct {
+	Found          bool
+	Legacy         bool
+	ConversationID seam.OpaqueID
+	Admission      *workReplayRead
+	Decision       *workReplayDecision
+}
+
+// workReplayRead is a retained work admission and, when its operation has
+// ended, the outcome of its result line.
+type workReplayRead struct {
+	Found    bool
+	Legacy   bool
+	Command  seam.WorkDispatchCommand
+	Sequence uint64
+	Accepted seam.Accepted
+	Origin   seam.AcceptedOrigin
+	Result   *workReplayOutcome
+}
+
+// workReplayOutcome is the identity and outcome of a result line, not its body.
+type workReplayOutcome struct {
+	SchemaVersion     string
+	OperationID       seam.OpaqueID
+	CommandID         seam.OpaqueID
+	ConversationID    seam.OpaqueID
+	StandingAgentID   seam.OpaqueID
+	MessageID         seam.OpaqueID
+	MessageGeneration int
+	ReceiptID         seam.OpaqueID
+	Outcome           seam.Outcome
+}
+
+// windowLines is the conversation's read window, from its active home or,
+// when it is archived, from the archive.
+func (f *TranscriptFiles) windowLines(ctx context.Context, conversation string) ([]transcriptFileLine, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	files := f
+	path, _, err := f.path(conversation)
+	if err != nil {
+		return nil, err
+	}
+	if _, statErr := statTranscript(path); errors.Is(statErr, os.ErrNotExist) && !f.quiet {
+		archived, archiveErr := f.archiveView()
+		if archiveErr != nil {
+			return nil, archiveErr
+		}
+		files = archived
+	}
+	defer files.lockConv(conversation, "work_replay")()
+	state, _, _, err := files.state(conversation)
+	if err != nil {
+		return nil, err
+	}
+	return state.ordered[:len(state.ordered):len(state.ordered)], nil
+}
+
+func (s *Store) workReplayWindow(ctx context.Context, conversation seam.OpaqueID) ([]transcriptFileLine, error) {
+	files, err := s.archiveFiles()
+	if err != nil {
+		return nil, err
+	}
+	return files.windowLines(ctx, string(conversation))
+}
+
+// readRetainedWorkCommand is the newest admission or decision of command in
+// one conversation's read window.
+func (s *Store) readRetainedWorkCommand(ctx context.Context, conversation, command seam.OpaqueID) (workReplayCommandRead, error) {
+	out := workReplayCommandRead{ConversationID: conversation}
+	lines, err := s.workReplayWindow(ctx, conversation)
+	if err != nil {
+		return out, err
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		switch {
+		case line.Kind == factKinds && line.Fact == workDecisionFact:
+			var value workReplayDecision
+			if json.Unmarshal(line.Value, &value) != nil || value.Decision.Command.CommandID != command {
+				continue
+			}
+			out.Found, out.Decision = true, &value
+			return out, nil
+		case line.Kind == "admission":
+			var accepted seam.Accepted
+			if json.Unmarshal(line.Accepted, &accepted) != nil || accepted.CommandID != command {
+				continue
+			}
+			out.Found, out.Legacy = true, line.WorkReplay == nil
+			if line.WorkReplay != nil {
+				admission := admissionFromWindow(lines, i, accepted)
+				out.Admission = &admission
+			}
+			return out, nil
+		}
+	}
+	return out, nil
+}
+
+// readRetainedWorkAdmission is the admission of one work origin's sequence in
+// one conversation's read window.
+func (s *Store) readRetainedWorkAdmission(ctx context.Context, conversation, origin, command seam.OpaqueID, sequence uint64) (workReplayRead, error) {
+	lines, err := s.workReplayWindow(ctx, conversation)
+	if err != nil {
+		return workReplayRead{}, err
+	}
+	for i, line := range lines {
+		if line.Kind != "admission" || line.WorkReplay == nil || line.Origin == nil || line.Origin.Work == nil ||
+			line.Origin.Work.WorkOriginID != origin || line.WorkReplay.Sequence != sequence || line.WorkReplay.Command.CommandID != command {
+			continue
+		}
+		var accepted seam.Accepted
+		if json.Unmarshal(line.Accepted, &accepted) != nil {
+			continue
+		}
+		return admissionFromWindow(lines, i, accepted), nil
+	}
+	return workReplayRead{}, nil
+}
+
+// admissionFromWindow is the admission at lines[i] with the outcome of its
+// operation's result line, when one follows it.
+func admissionFromWindow(lines []transcriptFileLine, i int, accepted seam.Accepted) workReplayRead {
+	line := lines[i]
+	out := workReplayRead{Found: true, Command: line.WorkReplay.Command, Sequence: line.WorkReplay.Sequence}
+	accepted.OperatorGrant = line.OperatorGrant.Clone()
+	out.Accepted = accepted
+	if line.Origin != nil {
+		out.Origin = *line.Origin
+	}
+	if result, ok := resultOutcomeAfter(lines[i+1:], line.OperationID); ok {
+		out.Result = &result
+	}
+	return out
+}
+
+// resultOutcomeAfter is the outcome of the first result line of operation.
+func resultOutcomeAfter(lines []transcriptFileLine, operation string) (workReplayOutcome, bool) {
+	for _, line := range lines {
+		if line.Kind != "result" || line.OperationID != operation {
+			continue
+		}
+		var r struct {
+			SchemaVersion string        `json:"schema_version"`
+			OperationID   seam.OpaqueID `json:"operation_id"`
+			Causal        struct {
+				CommandID seam.OpaqueID `json:"command_id"`
+			} `json:"causal"`
+			ConversationID    seam.OpaqueID `json:"conversation_id"`
+			StandingAgentID   seam.OpaqueID `json:"standing_agent_id"`
+			MessageID         seam.OpaqueID `json:"message_id"`
+			MessageGeneration int           `json:"message_generation"`
+			ReceiptID         seam.OpaqueID `json:"receipt_id"`
+			Outcome           seam.Outcome  `json:"outcome"`
+		}
+		if json.Unmarshal(line.Result, &r) != nil {
+			return workReplayOutcome{}, false
+		}
+		return workReplayOutcome{SchemaVersion: r.SchemaVersion, OperationID: r.OperationID, CommandID: r.Causal.CommandID,
+			ConversationID: r.ConversationID, StandingAgentID: r.StandingAgentID, MessageID: r.MessageID,
+			MessageGeneration: r.MessageGeneration, ReceiptID: r.ReceiptID, Outcome: r.Outcome}, true
+	}
+	return workReplayOutcome{}, false
+}

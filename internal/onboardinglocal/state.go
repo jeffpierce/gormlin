@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -50,8 +51,13 @@ func (m *Manager) progress(op *operation, digest string, completed, total int64)
 	}
 }
 
-func (m *Manager) fail(op *operation, cause string) {
+// fail ends op failed. detail is what the failing step adds to its WARN, such
+// as the daemon polls' first and last failure (setup_run_state.go). A WARN
+// with detail is setup giving up after reads it made as tries, whose lines
+// are written at every level: so is this one (diag.LogRetryWarn).
+func (m *Manager) fail(op *operation, cause string, detail ...any) {
 	m.mu.Lock()
+	m.endReadsLocked(op) // it ends: no further read of the server
 	if op.cancelRequested || (op.ctx != nil && op.ctx.Err() != nil) {
 		m.mu.Unlock()
 		m.cancelled(op)
@@ -72,11 +78,18 @@ func (m *Manager) fail(op *operation, cause string) {
 		m.changedOperation(op)
 	}
 	_ = m.persistSetup(op)
-	m.log.Warn("onboarding local model pull failed", "effect", "the model was not downloaded; the operator sees the failure and can retry", "operation_id", op.id, "cause", cause, "receipt", true)
+	args := append([]any{"effect", "the model was not downloaded; the operator sees the failure and can retry",
+		"operation_id", op.id, "cause", cause, "receipt", true}, detail...)
+	if len(detail) > 0 {
+		diag.LogRetryWarn(m.log, "onboarding local model pull failed", args...)
+		return
+	}
+	m.log.Warn("onboarding local model pull failed", args...)
 }
 
 func (m *Manager) cancelled(op *operation) {
 	m.mu.Lock()
+	m.endReadsLocked(op) // it ends: no further read of the server
 	changed := false
 	if op.view.Status != "cancelled" {
 		interruptCause := "interrupted"
@@ -100,12 +113,14 @@ func (m *Manager) cancelled(op *operation) {
 	_ = m.persistSetup(op)
 }
 
+// interruptedOrFailed ends op cancelled when it was stopped, else failed with
+// err's cause; a failed read of the server (probeTags) is named on the WARN.
 func (m *Manager) interruptedOrFailed(op *operation, err error) {
 	if op.ctx.Err() != nil {
 		m.interrupted(op)
 		return
 	}
-	m.fail(op, cause(err))
+	m.fail(op, cause(err), probeFailed(err)...)
 }
 
 func (m *Manager) interrupted(op *operation) { m.cancelled(op) }

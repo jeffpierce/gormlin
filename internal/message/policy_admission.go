@@ -83,6 +83,7 @@ func (a *Authority) admitProviderBoundary(ctx context.Context, job *dispatchJob,
 		// A server's sampling request is never parked for a ruling: a ceiling
 		// that holds it is the server's refusal (sampling.go).
 		parks := a.policyParks && prepared.Purpose != seam.PurposeMCPSampling
+		began, prepareTook := time.Now(), time.Duration(0)
 		if parks {
 			preparation, prepareErr := a.preparePolicyPark(job, id, prepared, canonical)
 			if prepareErr != nil {
@@ -90,10 +91,12 @@ func (a *Authority) admitProviderBoundary(ctx context.Context, job *dispatchJob,
 			}
 			preparation.Resume = job.policyResume
 			preparation.Provider = policyProviderPreparation(job)
+			prepareTook = time.Since(began)
 			err = writer.BeginPreparedAttempt(ctx, attr, preparation)
 		} else {
 			err = a.usageStore.BeginAttempt(ctx, attr)
 		}
+		a.logUsageAttemptOpened(job, id, parks, len(canonical.History.Entries), prepareTook, time.Since(began), err)
 		retained := err == nil || retainedPolicyAttempt(err)
 		if cause := typedCauseType(err); cause == "policy_grant_consumption_unconfirmed" || cause == "policy_grant_replacement_unconfirmed" {
 			// This is an uncertain single-use authorization write, not a

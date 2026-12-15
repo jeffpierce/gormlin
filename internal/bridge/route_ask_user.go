@@ -55,10 +55,21 @@ func (r *Router) routeAskUser(env Envelope, deps Deps, log *slog.Logger) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		var reply any
+		// The opt-in LAN viewer has no local operator identity. Its ordinary
+		// questions keep working, but exact effects never cross that surface.
+		remote := deps.SurfaceKind == "phone"
 		if env.SchemaVersion == SchemaAskUserPending {
-			reply = askuser.PendingReply{Questions: deps.AskUser.Pending()}
+			pending := deps.AskUser.Pending
+			if remote {
+				pending = deps.AskUser.PendingForRemote
+			}
+			reply = askuser.PendingReply{Questions: pending()}
 		} else {
-			result, err := deps.AskUser.Answer(answer)
+			answerQuestion := deps.AskUser.Answer
+			if remote {
+				answerQuestion = deps.AskUser.AnswerFromRemote
+			}
+			result, err := answerQuestion(answer)
 			if err != nil {
 				log.Warn("ask_user response refused", "receipt", true, "question_id", answer.QuestionID,
 					"command_id", answer.CommandID, "cause", err.Error())

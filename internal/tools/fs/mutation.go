@@ -91,6 +91,24 @@ func contentTarget(path string) (string, error) {
 	return "", err
 }
 
+// flushParent flushes the directory holding path. Tests replace it to reach the
+// failure branch, which a healthy filesystem never shows.
+var flushParent = syncParent
+
+// recheckContentTarget re-resolves a target that contentTarget already resolved.
+// The resolved absolute path is what the rename publishes to, so a symlinked
+// ancestor retargeted after resolution would send the write somewhere else.
+// Comparing the fresh resolution with the resolved path refuses that redirect.
+// A create has no resolvable final name; there both calls return the path
+// unchanged, and the write lands in the directory that was resolved to.
+func recheckContentTarget(path string) error {
+	now, err := contentTarget(path)
+	if err == nil && now == path {
+		return nil
+	}
+	return newToolError(CodeHashMismatch, fmt.Sprintf("the write target %q moved after it was resolved; re-read before retrying; no replacement was published", path), err)
+}
+
 func removeStage(path string) {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		slog.Warn("fs staging cleanup failed", "module", fsModule, "path", path, "error", err, "receipt", true)
@@ -118,11 +136,6 @@ func stagedWrite(ctx context.Context, path string, data []byte, overwrite bool, 
 	if err = f.Close(); err != nil {
 		return err
 	}
-	if before != nil && metadataCopiesData {
-		if err = preserveMetadata(path, stage, before.info); err != nil {
-			return err
-		}
-	}
 	f, err = os.OpenFile(stage, os.O_WRONLY|os.O_TRUNC, mode)
 	if err != nil {
 		return err
@@ -131,7 +144,7 @@ func stagedWrite(ctx context.Context, path string, data []byte, overwrite bool, 
 	if err == nil {
 		err = f.Chmod(mode)
 	}
-	if err == nil && before != nil && !metadataCopiesData {
+	if err == nil && before != nil {
 		err = preserveMetadata(path, stage, before.info)
 	}
 	if err == nil {
@@ -144,11 +157,23 @@ func stagedWrite(ctx context.Context, path string, data []byte, overwrite bool, 
 	if closeErr != nil {
 		return closeErr
 	}
-	if ctx != nil && ctx.Err() != nil {
-		return ctx.Err()
+	// Everything above works on a private stage. Only the recheck and the
+	// rename touch the shared path, so only they hold the in-process gate: a
+	// slow read, sync or metadata copy no longer stalls every other fs mutation.
+	unlock, err := beginMutation(ctx, "publish")
+	if err != nil {
+		return err
 	}
+	defer unlock()
 	if before != nil {
 		if err = before.check(path); err != nil {
+			return err
+		}
+	}
+	// path is already resolved whenever an existing file is replaced, so a
+	// retargeted ancestor is detectable here, right before publication.
+	if overwrite {
+		if err = recheckContentTarget(path); err != nil {
 			return err
 		}
 	}

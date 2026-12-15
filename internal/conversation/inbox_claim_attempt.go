@@ -10,16 +10,18 @@ import (
 )
 
 type inboxClaimStep struct {
-	name               string
-	claim, abort       any
-	claimed, aborted   bool
-	claimErr, abortErr error
+	name         string
+	claim, abort any
+	// attempted: the claim write began and did not return an error, so its line
+	// may be in the transcript even when the write panicked. A write that
+	// returned an error left nothing in the file (writeTranscriptBytes).
+	attempted, claimed, aborted bool
 }
 
 // A process-local pre-exposure transaction. A next-turn claim stays attached
 // while admission is decided; a tool-round claim ends at working-turn insert.
-// The durable claim must precede handoff. Abort records from failed claims
-// are retried in the background.
+// A goal or job wake's claim fact (its owner's recovery record) must precede
+// handoff. Abort records from failed claims are retried in the background.
 type inboxClaimAttempt struct {
 	id, conversation, operation seam.OpaqueID
 	boundary                    seam.InboxBoundary
@@ -108,15 +110,12 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 		}
 	}
 	for _, item := range items {
-		if item.Origin == "job" {
+		if jobWakeUsesFacts(item, f.inbox[item.ItemID].replay) {
 			a.steps = append(a.steps, inboxClaimStep{name: jobResultWakeFact,
 				claim: jobWakeFact{Phase: "claimed", ItemID: item.ItemID, OperationID: operation, Boundary: boundary, Sequence: sequence, ClaimID: a.id},
 				abort: jobWakeFact{Phase: "claim_aborted", ItemID: item.ItemID, OperationID: operation, Boundary: boundary, Sequence: sequence, ClaimID: a.id}})
 		}
 	}
-	a.steps = append(a.steps, inboxClaimStep{name: factInboxClaim,
-		claim: inboxClaimFact{ClaimID: a.id, Items: a.items, Operation: operation, Boundary: boundary, Sequence: sequence},
-		abort: inboxClaimFact{Phase: "claim_aborted", ClaimID: a.id, Items: a.items, Operation: operation, Boundary: boundary, Sequence: sequence}})
 	mergeWake := false
 	for _, id := range a.items {
 		f.inbox[id].claim = a
@@ -139,12 +138,9 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 			s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "claim_items_changed")
 			return nil, err
 		}
+		step.attempted = true
 		writeErr = inboxClaimIO(ctx, f, a, func() error { return files.AppendFact(ctx, string(conversation), step.name, step.claim) })
-		step.claimed = writeErr == nil
-		var attempted *TranscriptAppendError
-		if errors.As(writeErr, &attempted) {
-			step.claimErr = writeErr
-		}
+		step.claimed, step.attempted = writeErr == nil, writeErr == nil
 	}
 	if writeErr != nil {
 		s.log.Warn("conversation.inbox.claim_write_failed", "module", "conversation", "conversation_id", conversation,

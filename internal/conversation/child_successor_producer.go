@@ -10,13 +10,14 @@ import (
 
 // OpenScopedChildMessageProducer keeps the original producer identity. A
 // non-nil guard must be applied to the final inspection or control effect.
-// Existing exact-parent callers retain the original unguarded capability.
+// The exact owner conversation gets no guard; the current successor
+// destination of the child's saved owner is addressed by that saved owner.
 func (s *Store) OpenScopedChildMessageProducer(ctx, lifetime context.Context, callerOperation, originID seam.OpaqueID) (*WorkProducer, seam.WorkProducerIdentity, ChildControlGuard, error) {
 	producer, owner, exactErr := s.OpenChildMessageProducer(ctx, lifetime, callerOperation, originID)
 	if exactErr == nil {
 		return producer, owner, nil, nil
 	}
-	_, caller, _, err := s.openQualifiedChildCaller(ctx, lifetime, callerOperation)
+	caller, _, err := liveMessageCaller(ctx, callerOperation)
 	if err != nil {
 		return nil, owner, nil, err
 	}
@@ -31,14 +32,15 @@ func (s *Store) OpenScopedChildMessageProducer(ctx, lifetime context.Context, ca
 	if archived || job.Kind != childJobKind || json.Unmarshal(job.Body, &record) != nil {
 		return nil, owner, nil, exactErr
 	}
-	producer, owner, err = s.OpenChildMessageProducer(ctx, lifetime, record.Admission.Producer.ResourceID, originID)
-	if err != nil {
-		return nil, owner, nil, err
-	}
+	owner = record.Admission.Producer
 	if caller.ConversationID == owner.ConversationID {
 		return nil, owner, nil, exactErr
 	}
 	scope, err := s.stageChildSuccessorScope(ctx, caller, owner)
+	if err != nil {
+		return nil, owner, nil, err
+	}
+	producer, err = s.openProducerForIdentity(lifetime, owner)
 	if err != nil {
 		return nil, owner, nil, err
 	}

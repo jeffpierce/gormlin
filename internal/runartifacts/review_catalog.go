@@ -103,7 +103,7 @@ func hasSourceSet(c catalogSnapshot) bool {
 
 func (s *Store) reviewSourceDigest(ctx context.Context, principal string, run seam.OpaqueID, repository, location, path string, source seam.RunArtifactSourceRef) (string, error) {
 	if source.SourceKind == "review_proposal" {
-		row, err := s.sources.ReviewProposal(ctx, source.SourceID, principal, run)
+		row, err := s.sources.ReviewProposalFile(ctx, source.SourceID, principal, run, path)
 		if err != nil {
 			return "", err
 		}

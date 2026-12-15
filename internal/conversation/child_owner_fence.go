@@ -1,12 +1,11 @@
 package conversation
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -56,6 +55,9 @@ func (s *Store) beginParentChildOperation(ctx context.Context, id seam.OpaqueID,
 	return func() { defer finishControl(); finish() }, nil
 }
 
+// validateRetainedParentChild checks that a new child's parent work origin is
+// an active assignment of this parent conversation. The saved job is the
+// record: the process projection is refreshed from it, never compared to it.
 func (s *Store) validateRetainedParentChild(id seam.OpaqueID, parent seam.ConversationCoordinate) error {
 	root, err := s.childCapturePendingRoot()
 	if err != nil {
@@ -66,11 +68,20 @@ func (s *Store) validateRetainedParentChild(id seam.OpaqueID, parent seam.Conver
 	}
 	job, archived, err := s.homes.Jobs.ReadRetained(string(id))
 	if err != nil {
+		if jobfiles.IsMissing(err) {
+			return conversationMissing("parent_work_origin_unavailable")
+		}
 		return fmt.Errorf("read retained parent child assignment: %w", err)
 	}
+	if archived {
+		return conversationMissing("parent_work_origin_unavailable")
+	}
+	if job.Kind != childJobKind {
+		return fmt.Errorf("retained parent child assignment %s has kind %q", id, job.Kind)
+	}
 	var rec childOriginRecord
-	if archived || job.Kind != childJobKind || json.Unmarshal(job.Body, &rec) != nil || rec.Admission.WorkOriginID != id {
-		return admissionConflict("parent_work_origin_unavailable", "The parent child assignment is not an active, readable retained job.")
+	if err = json.Unmarshal(job.Body, &rec); err != nil {
+		return fmt.Errorf("read retained parent child assignment %s: %w", id, err)
 	}
 	a := rec.Admission
 	if !((a.Destination.ConversationID == parent.ConversationID && a.Destination.StandingAgentID == parent.StandingAgentID) ||
@@ -82,20 +93,25 @@ func (s *Store) validateRetainedParentChild(id seam.OpaqueID, parent seam.Conver
 		return err
 	}
 	st.mu.Lock()
-	projected, found := st.origins[id]
+	if _, ok := st.origins[id]; ok {
+		st.origins[id] = rec
+	} else if _, ok := st.recoveredOrigins[id]; ok {
+		st.recoveredOrigins[id] = rec
+	} else {
+		st.origins[id] = rec
+	}
 	st.mu.Unlock()
 	if err = checkPendingChildCaptureOrigin(root, id); err != nil {
 		return err
-	}
-	if !found || !reflect.DeepEqual(projected.Admission, rec.Admission) || !sameChildCommand(projected, rec) {
-		return admissionConflict("parent_work_origin_changed", "The parent child assignment changed; retry.")
 	}
 	return nil
 }
 
 // beginChildCaptureOperation covers capture, permanent-refusal settlement,
-// and their callbacks. The registration itself does not prove durable closure.
-func (s *Store) beginChildCaptureOperation(ctx context.Context, root string, producer *WorkProducer, command seam.ChildResultCaptureCommand) (func(), error) {
+// and their callbacks. A capture of the same origin that is writing its result
+// holds childCloseoutMu until the write returns, so taking the lock waits for
+// it, or until ctx ends: then the operation is finished and ctx.Err() returned.
+func (s *Store) beginChildCaptureOperation(ctx context.Context, producer *WorkProducer, command seam.ChildResultCaptureCommand) (func(), error) {
 	if s.homes == nil || s.homes.Jobs == nil {
 		return nil, fmt.Errorf("child assignment storage is unavailable")
 	}
@@ -103,52 +119,13 @@ func (s *Store) beginChildCaptureOperation(ctx context.Context, root string, pro
 	if err != nil {
 		return nil, err
 	}
-	projectionChanged := false
-	for {
-		pending, found, pendingErr := tryClaimPendingChildCapture(ctx, root, producer.identity, command)
-		if pending != nil {
-			pending.release()
-		}
-		if found && pendingErr != nil {
-			if err = s.waitForPendingChildCapture(ctx, root, producer.identity, command); err != nil {
-				finish()
-				return nil, err
-			}
-			continue
-		}
-		if pendingErr != nil {
-			finish()
-			return nil, pendingErr
-		}
-		if found {
-			finish()
-			return nil, pendingCaptureConflict()
-		}
-
-		projectionChanged = false
-		childCloseoutMu.Lock()
-		pending, found, pendingErr = tryClaimPendingChildCapture(ctx, root, producer.identity, command)
-		if pending != nil {
-			pending.release()
-		}
-		if found && pendingErr != nil {
-			childCloseoutMu.Unlock()
-			if err = s.waitForPendingChildCapture(ctx, root, producer.identity, command); err != nil {
-				finish()
-				return nil, err
-			}
-			continue
-		}
-		if pendingErr != nil {
-			err = pendingErr
-		} else if found {
-			err = pendingCaptureConflict()
-		} else {
-			err = s.validateRetainedChildCapture(producer, command, &projectionChanged)
-		}
-		childCloseoutMu.Unlock()
-		break
+	if err = s.lockChildCloseout(ctx, "capture_check", "child_origin_id", safeLogID(command.ChildWorkOriginID), "command_id", safeLogID(command.CommandID)); err != nil {
+		finish()
+		return nil, err
 	}
+	projectionChanged := false
+	err = s.validateRetainedChildCapture(command, &projectionChanged)
+	childCloseoutMu.Unlock()
 	if projectionChanged {
 		notifyState(seam.StateTopicJobs, seam.StateScopeGlobal, 0)
 	}
@@ -159,109 +136,63 @@ func (s *Store) beginChildCaptureOperation(ctx context.Context, root string, pro
 	return finish, nil
 }
 
-// validateRetainedChildCapture runs after owner registration. The immutable
-// assignment must match both the exact producer and the process projection.
-func (s *Store) validateRetainedChildCapture(producer *WorkProducer, command seam.ChildResultCaptureCommand, projectionChanged *bool) error {
+// validateRetainedChildCapture runs after owner registration. The saved job is
+// the record for this child: the process projection and the row held for this
+// result source are refreshed from it. A source the file holds twice keeps its
+// last row.
+func (s *Store) validateRetainedChildCapture(command seam.ChildResultCaptureCommand, projectionChanged *bool) error {
 	origin := command.ChildWorkOriginID
 	job, _, err := s.homes.Jobs.ReadRetained(string(origin))
 	if err != nil {
 		return fmt.Errorf("read retained child assignment: %w", err)
 	}
+	if job.Kind != childJobKind {
+		return fmt.Errorf("retained child assignment %s has kind %q", origin, job.Kind)
+	}
 	var retained childOriginRecord
-	if job.Kind != childJobKind || json.Unmarshal(job.Body, &retained) != nil || retained.Admission.WorkOriginID != origin {
-		return fmt.Errorf("retained child assignment has inconsistent identity")
+	if err = json.Unmarshal(job.Body, &retained); err != nil {
+		return fmt.Errorf("read retained child assignment %s: %w", origin, err)
 	}
-	if retained.Admission.Producer != producer.identity {
-		return admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
-	}
+	retained.collapseResultRows()
 	st, err := s.children()
 	if err != nil {
 		return err
 	}
 	st.mu.Lock()
-	projected, found := st.origins[origin]
-	if !found {
-		projected, found = st.recoveredOrigins[origin]
-	}
-	st.mu.Unlock()
-	if !found || !reflect.DeepEqual(projected.Admission, retained.Admission) || !sameChildCommand(projected, retained) {
-		return admissionConflict("retained_child_changed", "The child assignment changed while the result was being captured. Retry after recovery.")
+	if _, ok := st.origins[origin]; ok {
+		st.origins[origin] = retained
+	} else if _, ok := st.recoveredOrigins[origin]; ok {
+		st.recoveredOrigins[origin] = retained
 	}
 	var saved *seam.ChildResultObservation
 	for i := range retained.Results {
 		obs := &retained.Results[i]
-		if obs.Source.Kind != command.Source.Kind || obs.Source.ReceiptID != command.Source.ReceiptID {
-			continue
+		if obs.Source.Kind == command.Source.Kind && obs.Source.ReceiptID == command.Source.ReceiptID {
+			saved = obs
 		}
-		if saved != nil || obs.Source != command.Source || obs.SchemaVersion != seam.ChildResultSchema || obs.ResultID == "" || obs.ReceiptID == "" || obs.ResultSequence < 1 ||
-			obs.ChildWorkOriginID != origin || obs.Producer != producer.identity || obs.Child != retained.Admission.Child || obs.Parent != retained.Admission.Destination || !validChildOutcome(obs.Outcome) {
-			return admissionConflict("retained_child_result_changed", "The retained child result has inconsistent source or owner identity.")
-		}
-		saved = obs
-	}
-	st.mu.Lock()
-	current, inMemory := st.resultForSourceLocked(origin, command.Source)
-	if inMemory && (current.Source != command.Source || (saved != nil && current.ResultID != saved.ResultID)) {
-		st.mu.Unlock()
-		return admissionConflict("retained_child_result_changed", "The child result in memory and the one in the job file are different results for the same source.")
 	}
 	if saved != nil {
-		if current, ok := st.results[saved.ResultID]; ok {
-			left, leftErr := json.Marshal(current)
-			right, rightErr := json.Marshal(*saved)
-			if leftErr != nil || rightErr != nil || !bytes.Equal(left, right) {
-				st.mu.Unlock()
-				return admissionConflict("retained_child_result_changed", "The retained child result differs from its current projection.")
-			}
-		} else {
-			st.results[saved.ResultID] = *saved
-			*projectionChanged = true
-			if saved.ResultSequence > st.resultSeq {
-				st.resultSeq = saved.ResultSequence
+		for id, current := range st.results {
+			if id != saved.ResultID && current.ChildWorkOriginID == origin &&
+				current.Source.Kind == saved.Source.Kind && current.Source.ReceiptID == saved.Source.ReceiptID {
+				delete(st.results, id)
+				*projectionChanged = true
 			}
 		}
+		if _, ok := st.results[saved.ResultID]; !ok {
+			*projectionChanged = true
+		}
+		st.results[saved.ResultID] = *saved
+		if saved.ResultSequence > st.resultSeq {
+			st.resultSeq = saved.ResultSequence
+		}
 	}
+	current, inMemory := st.resultForSourceLocked(origin, command.Source)
 	st.mu.Unlock()
 	if inMemory && saved == nil {
-		// Captured, but its job file write failed earlier. Memory is the truth;
-		// write the record again in the background and carry on.
-		s.log.Info("conversation.child.result_not_in_job_file", "module", "conversation", "result_id", safeLogID(current.ResultID),
-			"child_origin_id", safeLogID(origin), "effect", "capture continues from the result in memory; the job file write is retried in the background")
+		// Captured, but its job file write failed earlier. The result stays in
+		// memory and is written again in the background; capture carries on.
 		s.persistChildResultLater(current)
-	}
-	return nil
-}
-
-// verifyRetainedChildResult compares the full encoded observation, not just a
-// result ID, before any publication effect is prepared or resumed. A result the
-// job file does not hold (its capture write failed) is written first; if that
-// fails too, publication goes on from the result in memory.
-func (s *Store) verifyRetainedChildResult(ctx context.Context, obs seam.ChildResultObservation) error {
-	s.keepChildResultRetained(ctx, obs)
-	job, _, err := s.homes.Jobs.ReadRetained(string(obs.ChildWorkOriginID))
-	if err != nil {
-		return fmt.Errorf("read child result for publication: %w", err)
-	}
-	var rec childOriginRecord
-	if job.Kind != childJobKind || json.Unmarshal(job.Body, &rec) != nil || rec.Admission.WorkOriginID != obs.ChildWorkOriginID || rec.Admission.Producer != obs.Producer {
-		return admissionConflict("child_publication_result_changed", "The retained child assignment no longer matches this result.")
-	}
-	var saved *seam.ChildResultObservation
-	for i := range rec.Results {
-		if rec.Results[i].ResultID == obs.ResultID {
-			if saved != nil {
-				return admissionConflict("child_publication_result_changed", "The retained child result is duplicated; publication needs repair.")
-			}
-			saved = &rec.Results[i]
-		}
-	}
-	if saved == nil {
-		return nil
-	}
-	want, wantErr := json.Marshal(obs)
-	got, gotErr := json.Marshal(*saved)
-	if wantErr != nil || gotErr != nil || !bytes.Equal(want, got) {
-		return admissionConflict("child_publication_result_changed", "The child result in the job file differs from the one being published.")
 	}
 	return nil
 }

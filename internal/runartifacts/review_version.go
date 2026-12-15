@@ -45,7 +45,7 @@ func (s *Store) reviewVersionObject(ctx context.Context, snapshotID seam.OpaqueI
 	if !ok {
 		return objects.Ref{}, errUnretained
 	}
-	row, err := s.sources.ReviewProposal(ctx, action.ProposalID, string(snap.Principal), snap.Snapshot.RunID)
+	row, err := s.sources.ReviewProposalFile(ctx, action.ProposalID, string(snap.Principal), snap.Snapshot.RunID, action.Path)
 	if err != nil {
 		return objects.Ref{}, err
 	}

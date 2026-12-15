@@ -43,8 +43,9 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 		}
 		a.mu.Unlock()
 	}
-	// Send now: the running turn is cancelled as soon as the message is held in
-	// memory, before anything is written to disk (see interruptCancel).
+	// Send now: the running turn is cancelled once the message's line is saved
+	// in the inbox queue log (OnQueued runs after that append), or, on the
+	// non-exact route, when interruptCancelGrace runs out first (interruptCancel).
 	var interrupt *interruptCancel
 	if cmd.Mode == "interrupt" {
 		cmd.InterruptOperationID = a.conversationOperation(cmd.ConversationID)
@@ -56,12 +57,12 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 				// must never cancel a turn that started since the first press.
 				cmd.OnQueued = func() {
 					interrupt = a.newInterruptCancel(ctx, "send_now", cmd.ConversationID, cmd.ItemID, cmd.InterruptOperationID, arrivedAt)
-					interrupt.fire("queued_in_memory")
+					interrupt.fire("queue_line_saved")
 				}
 			} else {
 				interrupt = a.newInterruptCancel(ctx, "send_now", cmd.ConversationID, cmd.ItemID, cmd.InterruptOperationID, arrivedAt)
 				defer interrupt.release()
-				cmd.OnQueued = func() { interrupt.fire("queued_in_memory") }
+				cmd.OnQueued = func() { interrupt.fire("queue_line_saved") }
 			}
 		}
 	}

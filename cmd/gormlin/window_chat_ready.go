@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/hostwire"
@@ -64,13 +65,22 @@ func (w *windowStartup) startupGoalAuthority() seam.GoalAuthority {
 	return startupGoalAuthority{GoalAuthority: w.goalStore, runtime: w.startupGoals}
 }
 
-func (w *windowStartup) postChatReady() {
+// postChatReady posts the saved chat's ready state. A ctx that is a try
+// (diag.WithRetry, repostRetried) means the startup loop posts it again after
+// its next attempt, so a failure is INFO with its cause written at every
+// level, not a WARN.
+func (w *windowStartup) postChatReady(ctx context.Context) {
 	if w.chatReady == nil {
 		return
 	}
-	if err := w.gate.PostReady(*w.chatReady); err != nil {
-		w.log.Warn("saved chat ready post failed", "module", "cli", "receipt", true,
-			"stage", "chat-ready", "cause", err.Error(), "effect", "saved chat waits for a page repost")
+	if err := w.gate.PostReadyContext(ctx, *w.chatReady); err != nil {
+		args := []any{"module", "cli", "receipt", true,
+			"stage", "chat-ready", "cause", err.Error(), "effect", "saved chat waits for a page repost"}
+		if diag.Retrying(ctx) {
+			diag.LogRetried(w.log, "saved chat ready post failed", args...)
+		} else {
+			w.log.Warn("saved chat ready post failed", args...)
+		}
 		return
 	}
 	w.log.Info("window receipt", "module", "cli", "receipt", true, "stage", "chat-ready",

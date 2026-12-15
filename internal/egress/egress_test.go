@@ -2,6 +2,8 @@ package egress
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net"
 	"strings"
 	"testing"
@@ -66,6 +68,88 @@ func TestInternalPages(t *testing.T) {
 		}
 	}
 	if err := g.CheckInternalPage(context.Background(), "other", "https://example.com", tools); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Full differs from Project only when there is no explicit site rule.
+func TestConfiguredEgressInFullAndProject(t *testing.T) {
+	g := guard(
+		seam.AgentEgress{Agent: "listed", Mode: seam.EgressAllowlist, Allow: []string{"192.0.2.10:8443"}},
+		seam.AgentEgress{Agent: "strict", Mode: seam.EgressDenyPrivate},
+		seam.AgentEgress{Agent: "default", Mode: seam.EgressDefault},
+	)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		tier seam.PermissionTier
+		full bool
+	}{{seam.PermissionTierFull, true}, {seam.PermissionTierProject, false}} {
+		t.Run(string(tc.tier), func(t *testing.T) {
+			g.FullAccess = func(context.Context) bool { return tc.full }
+			for _, test := range []struct{ name, agent, url, blockedBy string }{
+				{"off_list", "listed", "https://outside.example/", "is not on the allowlist"},
+				{"on_list", "listed", "https://192.0.2.10:8443/", ""},
+				{"lan", "strict", "https://192.168.0.4/", "is private"},
+				{"non_network", "listed", "about:blank", ""},
+			} {
+				t.Run(test.name, func(t *testing.T) {
+					err := g.CheckURL(ctx, test.agent, test.url)
+					if test.blockedBy == "" {
+						if err != nil {
+							t.Fatal(err)
+						}
+						return
+					}
+					var denied *Denied
+					if !errors.As(err, &denied) || denied.Rule != test.blockedBy {
+						t.Fatalf("want typed refusal %q, got %v", test.blockedBy, err)
+					}
+				})
+			}
+			for _, agent := range []string{"no-row", "default"} {
+				err := g.CheckURL(ctx, agent, "http://[fe80::1]/")
+				if tc.full {
+					if err != nil {
+						t.Fatalf("%s must keep existing Full behavior: %v", agent, err)
+					}
+				} else {
+					var denied *Denied
+					if !errors.As(err, &denied) || denied.Rule != "is link-local" {
+						t.Fatalf("%s must keep Project defaults: %v", agent, err)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestFullDialerChecksSelectedConnectAddress(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var log strings.Builder
+	g := guard(seam.AgentEgress{Agent: "strict", Mode: seam.EgressDenyPrivate})
+	g.Log = slog.New(slog.NewTextHandler(&log, nil))
+	g.FullAccess = func(context.Context) bool { return true }
+	conn, err := g.Dialer("strict")(context.Background(), "tcp4", ln.Addr().String())
+	if conn != nil {
+		conn.Close()
+	}
+	var denied *Denied
+	if !errors.As(err, &denied) || denied.Rule != "is loopback" {
+		t.Fatalf("want typed refusal before connecting, got %v", err)
+	}
+	if !strings.Contains(log.String(), "level=INFO") || !strings.Contains(log.String(), "checked_at=connect") {
+		t.Fatalf("want INFO receipt from the connect check, got %q", log.String())
+	}
+	// Same actual address, but with no configured restriction, must work.
+	conn, err = g.Dialer("other")(context.Background(), "tcp4", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
 }

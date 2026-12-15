@@ -61,9 +61,6 @@ func Handler(cfg Config) tools.RichHandler {
 			return tools.ToolResult{}, errors.New("trailing child arguments")
 		}
 		execution := tools.ExecutionContextFrom(ctx)
-		if call.ID == "" || execution.OperationID == "" || execution.StandingAgentID == "" || (execution.ToolCallID != "" && execution.ToolCallID != call.ID) {
-			return tools.ToolResult{}, errors.New("accepted child caller provenance missing")
-		}
 		if p.Action == "status" {
 			if p.OriginID == "" || p.OperationID != "" || p.StandingAgentID != "" || p.BindingID != "" || p.RouteModel != nil || p.Title != "" || p.Effort != "" || p.Input != "" {
 				return tools.ToolResult{}, errors.New("status requires a child work_origin_id")
@@ -79,7 +76,7 @@ func Handler(cfg Config) tools.RichHandler {
 			return tools.ToolResult{}, errors.New("child authority unavailable")
 		}
 		if execution.AcceptedOrigin == nil {
-			return tools.ToolResult{}, errors.New("accepted child caller provenance missing")
+			return tools.ToolResult{}, errors.New("child tool has no host conversation context")
 		}
 		accepted, err := cfg.Store.ReadChildToolCaller(ctx, cfg.Lifetime, execution.OperationID, execution.StandingAgentID, execution.AcceptedOrigin)
 		if err != nil {
@@ -164,6 +161,13 @@ func spawn(ctx context.Context, cfg Config, call tools.ToolCall, p params, execu
 	}
 	if p.Effort != "" && !seam.ValidReasoningEffort(p.Effort) {
 		return nil, fmt.Errorf("%s: spawn effort is not a valid native effort token", seam.CodeConfigInvalid)
+	}
+	if execution.CheckOperatorGrant != nil && !accepted.OperatorGrant.Valid() {
+		return nil, seam.TypedError{Code: seam.CodePolicyUnavailable, Phase: seam.PhaseValidation,
+			Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
+			Presentation:    seam.PresentationUserAction,
+			Message:         "The parent turn has no saved operator permissions. Start a new turn before delegating this work.",
+			UnderlyingCause: seam.UnderlyingCause{Source: "tools.child", Type: "parent_operator_grant_missing"}}
 	}
 	producer, _, _, err := cfg.Store.OpenMessageWorkProducer(ctx, cfg.Lifetime, execution.OperationID)
 	if err != nil {

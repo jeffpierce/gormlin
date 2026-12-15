@@ -44,6 +44,7 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	var g *goal
 	var err error
 	var before seam.GoalState
+	var movedFrom seam.OpaqueID
 	if command.Action == seam.GoalCreate {
 		// A create looks across goals (one live goal per conversation, one goal per plan origin), so creates
 		// take turns; the new goal's own lock is taken once its id exists. Nothing else waits on this.
@@ -93,7 +94,7 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 			}
 		}
 		if command.Action == seam.GoalMove {
-			if err = s.applyMove(ctx, g, &command, caller); err != nil {
+			if movedFrom, err = s.applyMove(ctx, g, &command, caller); err != nil {
 				return seam.GoalReceipt{}, err
 			}
 		} else if err = s.applyToExisting(g, command, caller); err != nil {
@@ -143,16 +144,12 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	if command.Progress != nil {
 		g.body.Progress = append(g.body.Progress, progressRecord{Revision: revision, Progress: *command.Progress})
 	}
-	save := func(token seam.OpaqueID) error { g.body.AcceptedWorkStart = token; return s.save(g) }
-	if command.Action == seam.GoalCreate && s.coverageStarter != nil {
-		err = s.coverageStarter.WithGoalAcceptedWorkStart(ctx, g.id(), g.body.Original, save)
-	} else {
-		err = s.save(g)
-	}
-	if err != nil {
+	if err = s.save(g); err != nil {
 		return seam.GoalReceipt{}, err
 	}
-	if before != receipt.State {
+	if command.Action == seam.GoalMove {
+		s.recordSavedMove(ctx, receipt, movedFrom, g.body.Original)
+	} else if before != receipt.State {
 		s.logCommandStateChange(receipt, before, g.body.Blocker)
 	} else {
 		s.logApply(receipt, "applied", nil)

@@ -108,7 +108,10 @@ func secureCauseCode(cause string) string {
 	return cause
 }
 
-var secureDownloadStages = map[C.int]string{1: "can_download", 2: "before_download", 3: "download_updated"}
+var secureDownloadStages = map[C.int]string{
+	1: "can_download", 2: "before_download", 3: "download_updated", 6: "save_page",
+	4: "context_menu", 5: "owned_attachment",
+}
 
 //export goCefSecureDownloadRefused
 func goCefSecureDownloadRefused(handle C.int, stage C.int, raw *C.ushort, rawLen C.int) {

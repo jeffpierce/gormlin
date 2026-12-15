@@ -94,3 +94,18 @@ func typedErrorName(err error) string {
 	}
 	return "untyped"
 }
+
+func goalMoveCause(err error) string {
+	switch typedCode(err, seam.CodeRouteUnavailable) {
+	case seam.CodeGoalActiveExists:
+		return "This chat already has an unfinished goal. Finish or stop it before moving another goal here."
+	case seam.CodeConversationMissing:
+		return "Open a chat for the same agent to move this goal."
+	case seam.CodeJobMissing:
+		return "This goal no longer exists."
+	case seam.CodeJobInvalid:
+		return goalCommandCause(err, "The move was refused.")
+	default:
+		return "The goal could not be moved. Try again."
+	}
+}

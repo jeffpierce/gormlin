@@ -42,13 +42,6 @@ func (o *opMemory) dropSelection(operation seam.OpaqueID) {
 	o.mu.Unlock()
 }
 
-func (o *opMemory) dagSource(operation seam.OpaqueID) (seam.DAGGoalSource, bool) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	src, ok := o.dagSources[operation]
-	return src, ok
-}
-
 func (o *opMemory) putDAGSource(operation seam.OpaqueID, src seam.DAGGoalSource) {
 	o.mu.Lock()
 	o.dagSources[operation] = src
@@ -124,30 +117,6 @@ func (o *opMemory) primarySnapshots(goalID seam.OpaqueID) []seam.GoalExecutionSn
 		}
 	}
 	return out
-}
-
-// goalCounts counts the snapshots and selections this process holds for a goal.
-func (o *opMemory) goalCounts(goalID seam.OpaqueID) (snapshots, selections uint64) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	for _, snap := range o.snapshots {
-		if snap.GoalID == goalID {
-			snapshots++
-		}
-	}
-	for _, sel := range o.selections {
-		if sel.ExplicitGoalID == goalID {
-			selections++
-			continue
-		}
-		for _, id := range sel.ExplicitGoalIDs {
-			if id == goalID {
-				selections++
-				break
-			}
-		}
-	}
-	return snapshots, selections
 }
 
 // dagSourceOperations lists the operations whose Jobs source is this exact run, work origin and caller,

@@ -18,7 +18,10 @@ type ChildCreateCommand struct {
 	Effort                 string                  `json:"effort,omitempty"`
 	Input                  Content                 `json:"input"`
 	Upstream               *UpstreamWorkCoordinate `json:"upstream,omitempty"`
-	OriginalAttachment     *AttachmentCoordinate   `json:"-"`
+	// OperatorGrant is trusted input for non-message work owners. Ordinary
+	// message children derive theirs from the accepted parent journal.
+	OperatorGrant      *OperatorGrantSnapshot `json:"-"`
+	OriginalAttachment *AttachmentCoordinate  `json:"-"`
 }
 
 // ChildAdmission is the immutable durable intent receipt. It is not evidence
@@ -33,6 +36,7 @@ type ChildAdmission struct {
 	// spawning tool call or turn), so the child's later turns, sent by the
 	// work executor on its own context, still name it. Empty on admissions
 	// written before it existed or admitted outside any unit.
+	OperatorGrant      *OperatorGrantSnapshot  `json:"operator_grant,omitempty"`
 	ParentUnitID       string                  `json:"parent_unit_id,omitempty"`
 	ReceiptID          OpaqueID                `json:"receipt_id"`
 	Producer           WorkProducerIdentity    `json:"producer"`

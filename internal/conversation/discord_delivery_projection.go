@@ -84,9 +84,9 @@ func readDiscordUnresolved(endpoint seam.SurfaceEndpoint, d seam.DiscordDestinat
 		}
 		found = r // newest first, so the last match is the oldest
 	}
-	// An uncertain reroute append has not published a delivery row yet. Keep
-	// its reserved identity and destination blocking reprojection until the
-	// exact transcript fact is reconciled or the append safely succeeds.
+	// A reserved reroute has not published a delivery row yet. Keep its
+	// reserved identity and destination blocking reprojection until the
+	// reroute is applied or released (discord_reroute_commands.go).
 	for _, reservation := range discordRerouteBook.reservations {
 		x := reservation.delivery
 		if x.EndpointID == "" || x.Destination.IntegrationID != d.IntegrationID || x.Destination.BotID != d.BotID ||

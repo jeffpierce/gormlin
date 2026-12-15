@@ -10,7 +10,9 @@ import (
 
 func TestPrimeMutationConversationProvenance(t *testing.T) {
 	ctx := context.Background()
-	store, child, successor := rehomeFixture(t)
+	store, ordinary, _ := rehomeFixture(t)
+	child := seam.ConversationCoordinate{ConversationID: "legacy-child", StandingAgentID: "agent"}
+	successor := seam.ConversationCoordinate{ConversationID: "legacy-successor", StandingAgentID: "agent"}
 	check := func(id seam.OpaqueID, want bool) {
 		t.Helper()
 		got, err := store.IsDelegatedConversation(ctx, id)
@@ -18,9 +20,9 @@ func TestPrimeMutationConversationProvenance(t *testing.T) {
 			t.Fatalf("conversation %s delegated = %v, err = %v, want %v", id, got, err, want)
 		}
 	}
-	check(successor.ConversationID, false)
+	check(ordinary.ConversationID, false)
 
-	// Keep only the transcript evidence of the child's first accepted work.
+	// Older child transcripts have the initial admission without a root grant.
 	origin := seam.AcceptedOrigin{Kind: "work", Work: &seam.AcceptedWorkOrigin{OriginKind: "child"}}
 	if _, err := store.transcriptFiles.AppendAdmission(ctx, string(child.ConversationID), "child-operation", 0, json.RawMessage(`{}`), origin); err != nil {
 		t.Fatal(err)
@@ -37,6 +39,6 @@ func TestPrimeMutationConversationProvenance(t *testing.T) {
 	check(successor.ConversationID, true)
 
 	if _, err := store.IsDelegatedConversation(ctx, "missing"); err == nil {
-		t.Fatal("missing transcript yielded a provenance decision")
+		t.Fatal("missing transcript yielded an operator role")
 	}
 }

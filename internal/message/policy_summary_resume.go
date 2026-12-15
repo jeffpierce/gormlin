@@ -29,10 +29,6 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		return outerRuntime, summaryResumeMismatch("restore the retained outer request: %v", err)
 	}
 	appendRelatedGoalPrompt(job, &outer)
-	if outer.Command.OperationID != job.cmd.OperationID || outer.Command.ConversationID != job.cmd.ConversationID ||
-		outer.Command.ConversationHeadID != job.cmd.ConversationHeadID || outer.Command.ExpectedConversationGeneration != job.cmd.ExpectedConversationGeneration {
-		return outerRuntime, summaryResumeMismatch("retained context summary belongs to a different accepted head")
-	}
 	store, supported := a.store.(seam.ContextCheckpointStore)
 	if !supported {
 		return outerRuntime, summaryResumeMismatch("the checkpoint store cannot reload the parent context checkpoint")
@@ -62,6 +58,9 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		return outerRuntime, err
 	}
 	keepTail := summaryBudget.KeepTail
+	if err := a.ensureHistoryFloor(ctx, job, &outer, parent, "parked_summary_parent_does_not_cover_floor"); err != nil {
+		return outerRuntime, summaryResumeMismatch("complete the retained outer history: %v", err)
+	}
 	projected, err := contextplan.Project(outer, parent)
 	if err != nil {
 		return outerRuntime, summaryResumeMismatch("project the retained outer request: %v", err)
@@ -77,9 +76,6 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		"legacy_cursor", cursor.SourceView == "", "source_bytes", len(plan.Source),
 		"prepared_source_digest", summaryPreparationDigest(plan.Source))
 	cursor.SourceView, cursor.PreparedSourceDigest = plan.SourceView, summaryPreparationDigest(plan.Source)
-	if err = validateCompletedSummaryAttempts(cursor, state.UsageAttemptIDs, job); err != nil {
-		return outerRuntime, summaryResumeMismatch("%v", err)
-	}
 	job.policyOuterRequest = &outer
 	job.policySummary = &cursor
 	job.policyPendingRequest = &preparedPending
@@ -171,27 +167,6 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		return outerRuntime, err
 	}
 	return prepared, nil
-}
-
-func validateCompletedSummaryAttempts(cursor policySummaryCursor, usageIDs []seam.OpaqueID, job *dispatchJob) error {
-	if cursor.ChunkIndex > len(cursor.CompletedAttemptIDs) || len(cursor.CompletedAttemptIDs) > len(usageIDs) ||
-		(cursor.RetryPending && len(cursor.CompletedAttemptIDs) <= cursor.ChunkIndex) {
-		return errors.New("message: retained context summary attempt cursor is inconsistent")
-	}
-	if !orderedSummaryIDsPresent(cursor.CompletedAttemptIDs, usageIDs) || !orderedSummaryIDsPresent(cursor.CompletedAttemptIDs, job.usageAttemptIDs) {
-		return errors.New("message: completed context summary attempts do not match the stored operation")
-	}
-	return nil
-}
-
-func orderedSummaryIDsPresent(expected, actual []seam.OpaqueID) bool {
-	next := 0
-	for _, id := range actual {
-		if next < len(expected) && expected[next] == id {
-			next++
-		}
-	}
-	return next == len(expected)
 }
 
 func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatchJob, outer seam.DispatchRequest,

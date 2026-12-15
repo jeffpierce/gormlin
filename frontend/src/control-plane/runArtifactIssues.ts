@@ -38,11 +38,9 @@ export function runArtifactIssueLines(issues: readonly RunArtifactIssue[]): read
       continue;
     }
     if (issue.code === 'source_read_failed') lines.add(unreadSource[issue.source] ?? 'Part of this run’s artifact list could not be read.');
-    if (issue.code === 'legacy_exports_unverified') lines.add('Older transition logs may be missing because an earlier version kept only the newest 50.');
-    if (issue.code === 'log_export_tail_incomplete') lines.add('A transition-log index record is incomplete. Retry Export transition log; if it still fails, preserve and restore the run’s .logexports file from a backup.');
   }
   for (const issue of issues) {
-    if (issue.code !== 'source_read_failed' && issue.code !== 'legacy_exports_unverified' && issue.code !== 'log_export_tail_incomplete') lines.add(`Some files are not listed: ${leftOut[issue.code] ?? 'their state could not be checked'}.`);
+    if (issue.code !== 'source_read_failed') lines.add(`Some files are not listed: ${leftOut[issue.code] ?? 'their state could not be checked'}.`);
   }
   return [...lines];
 }

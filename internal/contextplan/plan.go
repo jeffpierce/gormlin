@@ -46,10 +46,16 @@ func Project(req seam.DispatchRequest, cp *seam.ContextCheckpoint) (seam.Dispatc
 func ProjectWithCompatibility(req seam.DispatchRequest, cp *seam.ContextCheckpoint) (seam.DispatchRequest, contextsummary.Result, error) {
 	out := labelInboxItems(projectChildContent(req))
 	if cp == nil {
+		if !HistoryFloorCovered(req.History, nil) {
+			return seam.DispatchRequest{}, contextsummary.Result{}, historyFloorError(req.History, nil)
+		}
 		return projectGoalControlHistory(out), contextsummary.Result{}, nil
 	}
 	compat := contextsummary.Read(cp.Method, cp.Summary)
 	if !compat.Usable() {
+		if !HistoryFloorCovered(req.History, nil) {
+			return seam.DispatchRequest{}, compat, historyFloorError(req.History, cp)
+		}
 		return projectGoalControlHistory(out), compat, nil
 	}
 	if cp.CoveredGeneration < 0 || cp.CoveredGeneration > req.History.Conversation.Generation {
@@ -58,8 +64,13 @@ func ProjectWithCompatibility(req seam.DispatchRequest, cp *seam.ContextCheckpoi
 	if cp.ConversationID != "" && req.Command.ConversationID != "" && cp.ConversationID != req.Command.ConversationID {
 		return seam.DispatchRequest{}, compat, errors.New("checkpoint conversation does not match dispatch")
 	}
+	if !HistoryFloorCovered(req.History, cp) {
+		return seam.DispatchRequest{}, compat, historyFloorError(req.History, cp)
+	}
 	out.ContextSummary = joinSummary(out.ContextSummary, compat.Narrative)
 	out = applyCheckpointCoverage(out, cp)
+	// Every turn left unread is the summary's now; the projected request is complete.
+	out.History.HistoryFloor = 0
 	return projectGoalControlHistory(out), compat, nil
 }
 

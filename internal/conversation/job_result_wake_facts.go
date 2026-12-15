@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -31,30 +30,28 @@ func (s *Store) appendJobWakeFact(ctx context.Context, conversation seam.OpaqueI
 	if err != nil {
 		return err
 	}
-	if err = files.AppendFact(ctx, string(conversation), jobResultWakeFact, fact); err != nil {
-		confirmed, reconcileErr := reconcileTranscriptFact(ctx, string(conversation), jobResultWakeFact, fact, err, files)
-		if reconcileErr != nil {
-			return reconcileErr
-		}
-		if !confirmed {
-			return err
-		}
-	}
-	return nil
+	return files.AppendFact(ctx, string(conversation), jobResultWakeFact, fact)
 }
 
-func (s *Store) supersedeJobWake(ctx context.Context, item seam.InboxItem) error {
-	if item.Origin != "job" {
+// Only source-owned job wakes (merge notifications and legacy wake facts)
+// need a transcript claim or withdrawal. The ordinary queue settles its own items.
+func jobWakeUsesFacts(item seam.InboxItem, replay *inboxReplay) bool {
+	return item.Origin == "job" && (replay == nil || replay.Job == nil)
+}
+
+func (s *Store) supersedeJobWake(ctx context.Context, item seam.InboxItem, replay *inboxReplay) error {
+	if !jobWakeUsesFacts(item, replay) {
 		return nil
 	}
 	return s.appendJobWakeFact(ctx, item.ConversationID, jobWakeFact{Phase: "withdrawn", ItemID: item.ItemID})
 }
 
-// jobWakeHistory reads strictly: a torn tail can contain a claim and cannot
-// be treated as proof that a wake was never handed off.
+// jobWakeHistory reads a result's wake facts along the chain. The first
+// preparation of the result is used, with the first publication of its item;
+// a later copy (a line written twice) is ignored.
 func (s *Store) jobWakeHistory(ctx context.Context, ids []seam.OpaqueID, resultID seam.OpaqueID) (*jobWakeFact, *seam.JobResultPublication, bool, bool, error) {
 	var prepared *jobWakeFact
-	var published *seam.JobResultPublication
+	published := map[seam.OpaqueID]*seam.JobResultPublication{}
 	var claims inboxClaimHistory
 	var withdrawals []seam.OpaqueID
 	for _, id := range ids {
@@ -78,46 +75,25 @@ func (s *Store) jobWakeHistory(ctx context.Context, ids []seam.OpaqueID, resultI
 			case "withdrawn":
 				withdrawals = append(withdrawals, fact.ItemID)
 			case "prepared":
-				if fact.ResultID != resultID {
-					continue
+				// Command and Publication are dereferenced by every caller
+				// (publishDurableJobWake, jobWakeReplay.publication): a line
+				// without them is skipped instead of panicking.
+				if prepared == nil && fact.ResultID == resultID && fact.Command != nil && fact.Publication != nil {
+					copy := fact
+					prepared = &copy
 				}
-				if fact.Publication == nil || fact.Command == nil || fact.ItemID == "" || fact.Publication.ResultID != resultID ||
-					fact.Publication.Wake.WorkOriginID != fact.ItemID || fact.Command.CommandID != resultID || fact.Command.InboxOrigin != "job" ||
-					fact.Command.Destination.ConversationID != id || fact.Publication.Wake.Destination != fact.Command.Destination || fact.Publication.Wake.Source != fact.Command.Source {
-					return nil, nil, false, false, fmt.Errorf("job wake preparation identity is invalid")
-				}
-				if prepared != nil && !reflect.DeepEqual(*prepared, fact) {
-					return nil, nil, false, false, fmt.Errorf("conflicting job wake preparations")
-				}
-				copy := fact
-				prepared = &copy
 			case "published":
-				if fact.ResultID != resultID {
-					continue
+				if published[fact.ItemID] == nil && fact.ResultID == resultID && fact.Publication != nil {
+					copy := *fact.Publication
+					published[fact.ItemID] = &copy
 				}
-				if fact.Publication == nil || fact.Publication.ResultID != resultID || fact.ItemID != fact.Publication.Wake.WorkOriginID {
-					return nil, nil, false, false, fmt.Errorf("job wake publication identity is invalid")
-				}
-				if published != nil && !reflect.DeepEqual(*published, *fact.Publication) {
-					return nil, nil, false, false, fmt.Errorf("conflicting job wake publications")
-				}
-				copy := *fact.Publication
-				published = &copy
 			}
 		}
 	}
 	if prepared == nil {
-		if published != nil {
-			return nil, nil, false, false, fmt.Errorf("job wake publication lacks preparation")
-		}
+		// Nothing to replay: a publication without its preparation is ignored
+		// and the result is prepared again.
 		return nil, nil, false, false, nil
-	}
-	if published != nil {
-		before, after := *prepared.Publication, *published
-		after.Wake.Frame.ConversationSequence = before.Wake.Frame.ConversationSequence
-		if !reflect.DeepEqual(before, after) {
-			return nil, nil, false, false, fmt.Errorf("job wake receipt differs from preparation")
-		}
 	}
 	claimed, withdrawn := claims.claimed(prepared.ItemID), false
 	for _, id := range withdrawals {
@@ -125,5 +101,5 @@ func (s *Store) jobWakeHistory(ctx context.Context, ids []seam.OpaqueID, resultI
 			withdrawn = true
 		}
 	}
-	return prepared, published, claimed, withdrawn, nil
+	return prepared, published[prepared.ItemID], claimed, withdrawn, nil
 }

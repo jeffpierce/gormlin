@@ -15,7 +15,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestLegacyFileWatchPublishesShortAdminMessage(t *testing.T) {
+// An unchanged legacy gormlin.json (no per-key history) is read, its keys
+// become the baseline and no key is reported skipped for want of history.
+func TestLegacyFileWatchRecordsBaselineWithoutSkips(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	filePath := filepath.Join(root, "gormlin.json")
@@ -48,12 +50,12 @@ func TestLegacyFileWatchPublishesShortAdminMessage(t *testing.T) {
 	stop := startConfigFileWatch(ctx, authority, filePath, log)
 	defer stop()
 	got := waitForConfigFileStatus(t, func() seam.HostConfigFileDiagnostics { return readConfigFileAdminRow(t, admin) })
-	want := "Legacy gormlin.json values were preserved; no per-key history is available."
-	if got.Message != want || strings.Contains(got.Message, "To resolve safely") {
+	want := "gormlin.json read; no setting changed."
+	if got.Message != want {
 		t.Fatalf("Admin config-file route message = %q", got.Message)
 	}
-	if !strings.Contains(output.String(), "cause=legacy_file_provenance_unknown") {
-		t.Fatalf("legacy cause is missing from the watcher log: %s", output.String())
+	if strings.Contains(output.String(), "legacy_file_provenance_unknown") {
+		t.Fatalf("watcher still logs the removed legacy skip: %s", output.String())
 	}
 }
 

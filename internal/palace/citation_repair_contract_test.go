@@ -16,6 +16,7 @@ func TestCitationRepairOrderAndResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	citationCreateDatabase(t, store, "vault")
 	citationSaveMemory(t, ctx, store, "target", "prime", 0, "", "target", "body")
 	source := citationSaveMemory(t, ctx, store, "source", "prime", 0, "", "prime:999 prime:1 vault:5", "prime:1")
@@ -52,6 +53,7 @@ func TestCitationCatalogBoundAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	citationCreateDatabase(t, store, "zeta")
 	citationCreateDatabase(t, store, "alpha")
 	count, bytes, err := store.CitationCatalogFootprint(ctx)
@@ -130,6 +132,7 @@ func TestCitationUnsupportedCatalogNameRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	service := NewCitationsService(unsupportedCitationCatalogSource{store}, slog.Default())
 	_, err = service.QueryCitations(ctx, seam.PalaceCitationsQuery{Action: "stats", Databases: []string{"prime"}})
 	if err == nil || errorCause(err) != CauseProjectionUnavailable {

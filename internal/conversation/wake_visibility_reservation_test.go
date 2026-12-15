@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -13,23 +11,6 @@ import (
 type reentrantVisibilitySink struct{ finish func() }
 
 func (s *reentrantVisibilitySink) Changed(seam.StateTopic, string, int64) { s.finish() }
-
-type panickingVisibilitySink struct {
-	f     *flightMemory
-	calls int
-}
-
-func (s *panickingVisibilitySink) Changed(seam.StateTopic, string, int64) {
-	s.f.mu.Lock()
-	s.f.mu.Unlock()
-	s.f.wakeSequenceMu.Lock()
-	s.f.wakeSequenceMu.Unlock()
-	s.calls++
-	if s.calls == 1 {
-		panic("original allocation notification")
-	}
-	panic("cleanup notification")
-}
 
 // A later published wake cannot advance a cursor past an earlier allocation
 // that is still deciding whether it will become visible.
@@ -181,7 +162,7 @@ func TestWakePublicationRejectsExistingInboxIdentity(t *testing.T) {
 	f.mu.Lock()
 	original := f.inbox[wake.WorkOriginID]
 	delete(f.wakes, wake.WorkOriginID)
-	replay, err := wakePublicationReplay(f, wake, seam.WakeCreateCommand{})
+	replay, err := wakePublicationReplay(f, wake)
 	retained := f.inbox[wake.WorkOriginID]
 	f.mu.Unlock()
 	if err == nil || replay || retained != original {
@@ -190,10 +171,10 @@ func TestWakePublicationRejectsExistingInboxIdentity(t *testing.T) {
 	f.mu.Lock()
 	delete(f.inbox, wake.WorkOriginID)
 	f.inboxSubmissions = map[seam.OpaqueID]*inboxSubmissionAttempt{wake.WorkOriginID: {}}
-	_, submissionErr := wakePublicationReplay(f, wake, seam.WakeCreateCommand{})
+	_, submissionErr := wakePublicationReplay(f, wake)
 	delete(f.inboxSubmissions, wake.WorkOriginID)
 	f.rehomeAttempts = map[seam.OpaqueID]*inboxRehomeAttempt{wake.WorkOriginID: {}}
-	_, rehomeErr := wakePublicationReplay(f, wake, seam.WakeCreateCommand{})
+	_, rehomeErr := wakePublicationReplay(f, wake)
 	f.mu.Unlock()
 	if submissionErr == nil || rehomeErr == nil {
 		t.Fatalf("reserved identity was not protected: submission=%v rehome=%v", submissionErr, rehomeErr)
@@ -237,14 +218,9 @@ func TestWakeActivationRejectsReservedInboxIdentity(t *testing.T) {
 func TestWakeVisibilityReservationFailureReleasesTarget(t *testing.T) {
 	ctx := context.Background()
 	s, _, target := rehomeFixture(t)
-	good := s.transcriptFiles
-	blocked := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(blocked, []byte("blocked"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	s.transcriptFiles = &TranscriptFiles{root: blocked, open: map[string]*transcriptFileState{}}
-	_, finish, err := s.reserveWakeVisibility(ctx, target.ConversationID)
-	s.transcriptFiles = good
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, finish, err := s.reserveWakeVisibility(cancelled, target.ConversationID)
 	if err == nil || finish != nil {
 		t.Fatalf("failed allocation: finish=%v err=%v", finish != nil, err)
 	}
@@ -266,41 +242,5 @@ func TestWakeVisibilityReleaseCallbackCanReenter(t *testing.T) {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("reservation callback could not reenter completion")
-	}
-}
-
-// The allocator has already persisted its sequence when this injected sink
-// panics. Cleanup must clear visibility without reusing that number or hiding
-// the original panic, even if the cleanup notification also panics.
-func TestWakeVisibilityAllocationPanicReleasesReservation(t *testing.T) {
-	s, _, target := rehomeFixture(t)
-	f := s.flight()
-	sink := &panickingVisibilitySink{f: f}
-	s.SetStateChangeSink(sink)
-	var observed any
-	func() {
-		defer func() { observed = recover() }()
-		_, _, _ = s.reserveWakeVisibility(context.Background(), target.ConversationID)
-	}()
-	s.SetStateChangeSink(nil)
-	if observed != "original allocation notification" || sink.calls != 2 {
-		t.Fatalf("panic=%v notification calls=%d", observed, sink.calls)
-	}
-	f.mu.Lock()
-	pending := f.wakeVisibilityPending[target.ConversationID]
-	f.mu.Unlock()
-	f.wakeSequenceMu.Lock()
-	consumed := f.wakeSeq
-	f.wakeSequenceMu.Unlock()
-	if pending != 0 || consumed == 0 {
-		t.Fatalf("pending=%d consumed=%d", pending, consumed)
-	}
-	sequence, finish, err := s.reserveWakeVisibility(context.Background(), target.ConversationID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	finish()
-	if sequence <= consumed {
-		t.Fatalf("reused allocated sequence: consumed=%d next=%d", consumed, sequence)
 	}
 }

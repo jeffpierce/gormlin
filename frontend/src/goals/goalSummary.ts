@@ -1,4 +1,5 @@
 import type { GoalStep, GoalView } from '../bridge/generated/goals.gen';
+import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
 
 export const stepsOf = (goal: GoalView): readonly GoalStep[] => goal.spec.steps ?? [];
 export const doneCount = (steps: readonly GoalStep[]): number => steps.filter((step) => step.status === 'done').length;
@@ -35,3 +36,9 @@ export function goalStateText(goal: GoalView): string {
 export const goalIsLive = (goal: GoalView): boolean => goal.state !== 'completed' && goal.state !== 'stopped';
 export const goalTargets = (goal: GoalView, conversationId: string): boolean =>
   goal.target.current.conversation_id === conversationId || goal.target.original.conversation_id === conversationId;
+
+export function goalSourceChat(goal: GoalView, catalog: readonly ConversationCatalogEntry[]): string {
+  const id = goal.target.current.conversation_id;
+  const title = catalog.find((entry) => entry.conversation_id === id)?.title?.trim();
+  return title ? `From “${title}”` : `From chat ${id.slice(0, 8)}`;
+}

@@ -91,7 +91,7 @@ func TestDiscordRerouteNotHeldBehindUnsavedOutcome(t *testing.T) {
 	discordRerouteBook.mu.Lock()
 	discordRerouteBook.starts[waiting.DeliveryID] = 0
 	discordRerouteBook.outcomes[sent.DeliveryID] = &discordOutcomeReservation{observed: sent,
-		err: &TranscriptAppendError{ConversationID: string(from.ConversationID), EntryID: "entry", MayHaveWritten: false, Err: context.DeadlineExceeded}}
+		err: &TranscriptAppendError{ConversationID: string(from.ConversationID), EntryID: "entry", Err: context.DeadlineExceeded}}
 	discordRerouteBook.mu.Unlock()
 	t.Cleanup(func() {
 		discordRerouteBook.mu.Lock()

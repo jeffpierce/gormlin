@@ -30,21 +30,22 @@ func sameEnvelope(a, b Job) bool {
 // call after the first window is published. It returns at once; the channel
 // delivers the build's error (nil on success) and is buffered. A build that is
 // already running or done is joined, not repeated. trigger names the caller in
-// the 'jobs index built' line.
+// the 'jobs index built' line. The build is the store's own background work:
+// Close waits for it (beginIndexWork) instead of reporting a caller's
+// operation, because a build that adopts the index also writes the active set.
 func (s *Store) BuildIndexInBackground(trigger string) <-chan error {
 	done := make(chan error, 1)
+	if !s.beginIndexWork() {
+		done <- ErrStoreClosed
+		return done
+	}
 	go func() {
-		finish, err := s.beginUse()
-		if err != nil {
-			done <- err
-			return
-		}
-		defer finish()
+		defer s.indexWork.Done()
 		s.mu.Lock()
 		if !s.allIndexed && trigger != "" {
 			s.indexTrigger = trigger
 		}
-		err = s.awaitActiveLocked()
+		err := s.awaitActiveLocked()
 		s.mu.Unlock()
 		done <- err
 	}()

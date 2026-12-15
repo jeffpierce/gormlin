@@ -5,7 +5,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -19,13 +22,45 @@ func (s *rehomeSink) Changed(topic seam.StateTopic, scope string, _ int64) {
 	}
 }
 
+// rehomeFixtureHolds marks, per test, a rehome fixture that a worker still runs in
+// (leaveRehomeFixture). Its teardown is then skipped: the shared state is not reset
+// and the directory is not removed under the live worker.
+var rehomeFixtureHolds sync.Map // *testing.T -> *atomic.Bool
+
+func rehomeFixtureHeld(t *testing.T) bool {
+	held, ok := rehomeFixtureHolds.Load(t)
+	return ok && held.(*atomic.Bool).Load()
+}
+
+// leaveRehomeFixture reports a worker that did not finish and leaves the test's
+// rehome fixture in place for it, so the hang is reported as a hang rather than
+// turning into a race with the fixture's teardown.
+func leaveRehomeFixture(t *testing.T, what string) {
+	t.Helper()
+	if held, ok := rehomeFixtureHolds.Load(t); ok {
+		held.(*atomic.Bool).Store(true)
+	}
+	buf := make([]byte, 1<<20)
+	buf = buf[:runtime.Stack(buf, true)]
+	t.Errorf("%s; the rehome fixture is left in place for it (shared state not reset, directory not removed)\n%s", what, buf)
+}
+
 func rehomeFixture(t *testing.T) (*Store, seam.ConversationCoordinate, seam.ConversationCoordinate) {
 	t.Helper()
+	held := &atomic.Bool{}
+	rehomeFixtureHolds.Store(t, held)
+	t.Cleanup(func() { rehomeFixtureHolds.Delete(t) })
 	oldFlight, oldFrames, oldSink := processFlight, frameStore, stateSink.Load()
 	processFlight = &flightMemory{inbox: map[seam.OpaqueID]*inboxRecord{}, wakes: map[seam.OpaqueID]*wakeRecord{}}
 	frameStore = &frameBook{byID: map[string][]seam.ConversationFrame{}, byKey: map[workFrameKey]seam.ConversationFrame{}}
-	t.Cleanup(func() { processFlight, frameStore = oldFlight, oldFrames; stateSink.Store(oldSink) })
-	root, h := openTestHomes(t)
+	t.Cleanup(func() {
+		if held.Load() {
+			return
+		}
+		processFlight, frameStore = oldFlight, oldFrames
+		stateSink.Store(oldSink)
+	})
+	root, h := openTestHomesKept(t, held.Load)
 	s := NewStore(h, nil)
 	if err := s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
 		t.Fatal(err)
@@ -40,7 +75,13 @@ func rehomeFixture(t *testing.T) (*Store, seam.ConversationCoordinate, seam.Conv
 	}
 	// The background record writers use the transcript directory; they finish
 	// before the temporary directory is removed.
-	t.Cleanup(func() { claimSettleWG.Wait(); discordSettleWG.Wait() })
+	t.Cleanup(func() {
+		if held.Load() {
+			return
+		}
+		claimSettleWG.Wait()
+		discordSettleWG.Wait()
+	})
 	return s, from, to
 }
 
@@ -74,14 +115,15 @@ func TestWakeRehomeFailureRetryAndCursor(t *testing.T) {
 		t.Fatalf("successor page: %+v %v", page, err)
 	}
 	cursor := page.ThroughSequence
-	good := s.transcriptFiles
-	blocked := filepath.Join(t.TempDir(), "not-a-directory")
-	if err = os.WriteFile(blocked, []byte("blocked"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	s.transcriptFiles = &TranscriptFiles{root: blocked, open: map[string]*transcriptFileState{}}
+	f := s.flight()
+	f.wakeSequenceMu.Lock()
+	good := f.wakeSeq
+	f.wakeSeq = math.MaxInt64
+	f.wakeSequenceMu.Unlock()
 	moved, moveErr := s.MovePendingInbox(from.ConversationID, to.ConversationID)
-	s.transcriptFiles = good
+	f.wakeSequenceMu.Lock()
+	f.wakeSeq = good
+	f.wakeSequenceMu.Unlock()
 	if moveErr == nil || moved != 0 {
 		t.Fatalf("failed rehome: moved=%d err=%v", moved, moveErr)
 	}
@@ -163,14 +205,22 @@ func TestWakeRehomeCommittedRolloverRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	good := s.transcriptFiles
+	q, err := s.inboxQueue()
+	if err != nil {
+		t.Fatal(err)
+	}
 	blocked := filepath.Join(t.TempDir(), "not-a-directory")
 	if err = os.WriteFile(blocked, []byte("blocked"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s.transcriptFiles = &TranscriptFiles{root: blocked, open: map[string]*transcriptFileState{}}
+	q.mu.Lock()
+	good := q.path
+	q.path = filepath.Join(blocked, "inbox_queue.jsonl")
+	q.mu.Unlock()
 	err = s.finishRolloverLive(start, from.ConversationID, committed.Successor.ConversationID)
-	s.transcriptFiles = good
+	q.mu.Lock()
+	q.path = good
+	q.mu.Unlock()
 	if err == nil {
 		t.Fatal("failed rollover settlement was reported as successful")
 	}
@@ -189,7 +239,7 @@ func TestWakeRehomeCommittedRolloverRetry(t *testing.T) {
 }
 
 // An operator's durable input cannot be reported as moved when its queued
-// transcript copy failed to save on the successor.
+// line for the successor failed to save.
 func TestDurableInboxRehomeFailureAndRetry(t *testing.T) {
 	ctx := context.Background()
 	s, from, to := rehomeFixture(t)
@@ -202,10 +252,18 @@ func TestDurableInboxRehomeFailureAndRetry(t *testing.T) {
 	if err = os.WriteFile(blocked, []byte("blocked"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	good := s.transcriptFiles
-	s.transcriptFiles = &TranscriptFiles{root: blocked, open: map[string]*transcriptFileState{}}
+	q, err := s.inboxQueue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.mu.Lock()
+	good := q.path
+	q.path = filepath.Join(blocked, "inbox_queue.jsonl")
+	q.mu.Unlock()
 	moved, moveErr := s.MovePendingInbox(from.ConversationID, to.ConversationID)
-	s.transcriptFiles = good
+	q.mu.Lock()
+	q.path = good
+	q.mu.Unlock()
 	if moveErr == nil || moved != 0 {
 		t.Fatalf("failed durable rehome: moved=%d err=%v", moved, moveErr)
 	}
@@ -220,49 +278,8 @@ func TestDurableInboxRehomeFailureAndRetry(t *testing.T) {
 	if !found || actual.ConversationID != to.ConversationID || actual.State != "pending" {
 		t.Fatalf("retried durable item: %+v", actual)
 	}
-	old, err := good.unclaimedInConversation(ctx, string(from.ConversationID))
-	if err != nil || len(old) != 0 {
-		t.Fatalf("predecessor durable state: %+v %v", old, err)
-	}
-	current, err := good.unclaimedInConversation(ctx, string(to.ConversationID))
-	if err != nil || len(current) != 1 || current[0].ItemID != item.ItemID {
-		t.Fatalf("successor durable state: %+v %v", current, err)
-	}
-}
-
-// A conflicting placement stays review-only without blocking unrelated work.
-func TestDurableInboxRestoreHoldsConflictingCopies(t *testing.T) {
-	ctx := context.Background()
-	s, from, unrelated := rehomeFixture(t)
-	item, err := s.SubmitInbox(ctx, seam.InboxSubmit{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: from.ConversationID},
-		ItemID: seam.NewOpaqueID(), Content: seam.TextContent("saved input"), Mode: "accumulate"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	independent, err := s.SubmitInbox(ctx, seam.InboxSubmit{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: from.ConversationID},
-		ItemID: seam.NewOpaqueID(), Content: seam.TextContent("independent input"), Mode: "accumulate"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	copy := item
-	copy.ConversationID = unrelated.ConversationID
-	if err = appendInboxQueued(unrelated.ConversationID, copy); err != nil {
-		t.Fatal(err)
-	}
-	processFlight = &flightMemory{inbox: map[seam.OpaqueID]*inboxRecord{}, wakes: map[seam.OpaqueID]*wakeRecord{}}
-	reopened := NewStore(s.homes, nil)
-	if err = reopened.EnableTranscriptFiles(s.transcriptFiles.root); err != nil {
-		t.Fatal(err)
-	}
-	if err = reopened.RestoreDurableInbox(ctx); err != nil {
-		t.Fatalf("start-up settling: %v", err)
-	}
-	conflict, found := reopened.ReadInboxItem(item.ItemID)
-	if !found || conflict.State != seam.InboxStateFailed || conflict.Cause != "inbox_restore_duplicate_placement" {
-		t.Fatalf("conflicting placement: %+v", conflict)
-	}
-	items, prepareErr := reopened.PrepareInboxStart(ctx, from.ConversationID)
-	if prepareErr != nil || len(items) != 1 || items[0].ItemID != independent.ItemID {
-		t.Fatalf("independent input was not offered: %+v %v", items, prepareErr)
+	current := queuedLinesFor(t, s, to.ConversationID)
+	if len(current) != 1 || current[0].ItemID != item.ItemID || !queueLogOpen(t, s, item.ItemID) {
+		t.Fatalf("successor durable state: %+v", current)
 	}
 }

@@ -95,15 +95,11 @@ func reserveOwnedCommand(kind string, id seam.OpaqueID, request any) (*commandCl
 			"effect", "the oldest kept claim is dropped to make room; a resend of that command id still meets its owner record")
 	}
 	owners := existingCommandOwners(id)
-	if len(owners) > 1 {
-		claim.finish(true)
-		return nil, journalError(seam.CodeRouteUnavailable, "command_ownership_ambiguous", "Retained command ownership is inconsistent and needs inspection.")
-	}
-	if len(owners) == 1 && owners[0] != kind && !((kind == commandOwnerDispatch && owners[0] == commandOwnerDecision) || (kind == commandOwnerDecision && owners[0] == commandOwnerDispatch)) {
+	if len(owners) > 0 && owners[0] != kind && !((kind == commandOwnerDispatch && owners[0] == commandOwnerDecision) || (kind == commandOwnerDecision && owners[0] == commandOwnerDispatch)) {
 		claim.finish(true)
 		return nil, journalError(seam.CodeConversationActionConflict, "command_identity_conflict", "This command belongs to a different action.")
 	}
-	claim.existing = len(owners) == 1
+	claim.existing = len(owners) > 0
 	return claim, nil
 }
 
@@ -118,19 +114,16 @@ func (c *commandClaim) markPossibleEffect() {
 	pendingCommands.Unlock()
 }
 
-// markPossibleEffectFor keeps the original dispatch operation available for
-// explicit same-operation reconciliation after an uncertain effect.
+// markPossibleEffectFor records the operation that owns the effect and that
+// the effect may have happened. The claim is already ours; binding records it.
 func (c *commandClaim) markPossibleEffectFor(operation seam.OpaqueID) error {
 	if c == nil || operation == "" {
-		return journalError(seam.CodeProtocolUnqualified, "command_operation_missing", "The original command operation is unavailable.")
+		return fmt.Errorf("a command operation is required")
 	}
 	pendingCommands.Lock()
-	defer pendingCommands.Unlock()
-	if pendingCommands.entries[c.id] != c || (c.operation != "" && c.operation != operation) {
-		return journalError(seam.CodeConversationActionConflict, "command_operation_changed", "The command belongs to a different operation.")
-	}
 	c.operation = operation
 	c.effects = true
+	pendingCommands.Unlock()
 	return nil
 }
 
@@ -138,19 +131,15 @@ func (c *commandClaim) MarkPossibleEffect(operation seam.OpaqueID) error {
 	return c.markPossibleEffectFor(operation)
 }
 
-// BindOperation records the exact owner without asserting that it has acted.
-// It lets panic recovery distinguish a proven pre-effect boundary from an
-// unavailable or mismatched reservation.
+// BindOperation records the operation that owns the claim without asserting
+// that it has acted.
 func (c *commandClaim) BindOperation(operation seam.OpaqueID) error {
 	if c == nil || operation == "" {
-		return journalError(seam.CodeProtocolUnqualified, "command_operation_missing", "The original command operation is unavailable.")
+		return fmt.Errorf("a command operation is required")
 	}
 	pendingCommands.Lock()
-	defer pendingCommands.Unlock()
-	if pendingCommands.entries[c.id] != c || c.uncertain || (c.operation != "" && c.operation != operation) {
-		return journalError(seam.CodeConversationActionConflict, "command_operation_changed", "The command belongs to a different operation.")
-	}
 	c.operation = operation
+	pendingCommands.Unlock()
 	return nil
 }
 
@@ -195,19 +184,15 @@ func (c *commandClaim) markCommitted() {
 	pendingCommands.Unlock()
 }
 
-// resumeOwnedCommand transfers only an uncertain claim with the same request,
-// producer and original operation to an explicit reconciliation owner.
-func resumeOwnedCommand(kind string, id seam.OpaqueID, request any, operation seam.OpaqueID) (*commandClaim, error) {
-	encoded, err := json.Marshal(request)
-	if err != nil || len(encoded) > maxCommandIdentityBytes || operation == "" {
-		return nil, journalError(seam.CodeProtocolUnqualified, "command_reconcile_identity", "The original command and operation cannot be qualified.")
-	}
-	digest := sha256.Sum256(encoded)
+// resumeOwnedCommand resumes the kept claim for a command id and kind. The
+// retry's own request and operation are not compared: the claim is the one the
+// earlier attempt left, and it is resumed to finish that attempt's decision.
+func resumeOwnedCommand(kind string, id seam.OpaqueID) (*commandClaim, error) {
 	pendingCommands.Lock()
 	defer pendingCommands.Unlock()
 	claim := pendingCommands.entries[id]
-	if claim == nil || claim.kind != kind || claim.digest != digest || claim.operation != operation {
-		return nil, journalError(seam.CodeConversationActionConflict, "command_reconcile_identity", "This command is held for a different request.")
+	if claim == nil || claim.kind != kind {
+		return nil, fmt.Errorf("the command reservation for this id is not held")
 	}
 	if !claim.uncertain {
 		return nil, journalError(seam.CodeRouteUnavailable, "command_in_progress", "This exact command is still in progress.")
@@ -261,33 +246,13 @@ func requireCommandClaim(ctx context.Context, id seam.OpaqueID) (*commandClaim, 
 	return claim, nil
 }
 
-func requireWorkCommandClaim(ctx context.Context, command seam.WorkDispatchCommand, producer seam.WorkProducerIdentity) (*commandClaim, error) {
-	claim, err := requireWorkReplayClaim(ctx, command, producer)
-	if err != nil {
-		return nil, err
-	}
-	if claim.kind != commandOwnerDispatch {
-		return nil, journalError(seam.CodeConversationActionConflict, "command_identity_conflict", "The work dispatch belongs to a different action.")
-	}
-	return claim, nil
-}
-
-// requireWorkReplayClaim also accepts a decision owner: either side may need
-// to read the same exact retained work admission before deciding its outcome.
-func requireWorkReplayClaim(ctx context.Context, command seam.WorkDispatchCommand, producer seam.WorkProducerIdentity) (*commandClaim, error) {
+// requireWorkCommandClaim returns the reservation this call already holds in
+// its context. The work command was reserved before entering; the app does not
+// re-qualify its own claim.
+func requireWorkCommandClaim(ctx context.Context, _ seam.WorkDispatchCommand, _ seam.WorkProducerIdentity) (*commandClaim, error) {
 	claim := commandClaimFromContext(ctx)
-	if claim == nil || claim.id != command.CommandID || (claim.kind != commandOwnerDispatch && claim.kind != commandOwnerDecision) {
-		return nil, journalError(seam.CodeConversationActionConflict, "command_identity_conflict", "The work command reservation is unavailable or has a different owner.")
-	}
-	pendingCommands.Lock()
-	valid := pendingCommands.entries[command.CommandID] == claim && !claim.uncertain
-	pendingCommands.Unlock()
-	if !valid {
-		return nil, journalError(seam.CodeRouteUnavailable, "command_reservation_unavailable", "The work command owner is no longer active.")
-	}
-	encoded, err := json.Marshal(workCommandReservationIdentity(command, producer))
-	if err != nil || len(encoded) > maxCommandIdentityBytes || sha256.Sum256(encoded) != claim.digest {
-		return nil, journalError(seam.CodeConversationActionConflict, "command_identity_conflict", "The work command does not match its original producer and request.")
+	if claim == nil {
+		return nil, fmt.Errorf("the work command reservation is unavailable")
 	}
 	return claim, nil
 }

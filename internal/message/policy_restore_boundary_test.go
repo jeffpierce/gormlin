@@ -12,8 +12,8 @@ import (
 
 // A context_compaction park whose pending request no longer matches its
 // boundary digest is summary state that does not load: decode throws the
-// summary away and the restored turn compacts again. A dispatch park, whose
-// pending request is sent as is, still refuses the mismatch.
+// summary away and the restored turn compacts again. A dispatch park's
+// pending request is sent as is, without the digest check.
 
 const boundaryMismatch = "boundary digest does not match its pending request"
 
@@ -52,10 +52,9 @@ func TestCorruptedPendingSummaryParkIsDiscardedAtDecode(t *testing.T) {
 	if _, err = decodePolicyCheckpoint(dispatch.Checkpoint); err != nil {
 		t.Fatalf("untouched dispatch park: %v", err)
 	}
-	if _, err = decodePolicyCheckpoint(corruptPendingInput(t, dispatch.Checkpoint)); err == nil || !strings.Contains(err.Error(), boundaryMismatch) {
-		t.Fatalf("a dispatch park with a corrupted pending request must still refuse: %v", err)
+	if _, err = decodePolicyCheckpoint(corruptPendingInput(t, dispatch.Checkpoint)); err != nil {
+		t.Fatalf("a dispatch park sends its saved pending request as is: %v", err)
 	}
-	t.Logf("dispatch park, pending.input corrupted: refused as before: %v", err)
 }
 
 // claimParkStore hands RestorePolicyPark one claimed park and its runtime, and
@@ -100,15 +99,15 @@ func TestCorruptedPendingSummaryParkCompactsAgainAndCompletes(t *testing.T) {
 	if err := f.a.RestorePolicyPark(context.Background(), job.op.operationID, "park", f.sink); err != nil {
 		t.Fatalf("the park did not restore (the host would log policypark.recovery_pending): %v", err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, _, results, _ := f.sink.snapshot(); len(results) != 0 {
-			break
+	// The operation has ended once the authority says so; its result reaches
+	// the sink earlier, while the turn's end line may still be being written.
+	select {
+	case op := <-f.terminal:
+		if op != job.op.operationID {
+			t.Fatalf("operation %s ended, want the restored %s", op, job.op.operationID)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the restored turn did not finish\n%s", f.logs.String())
-		}
-		time.Sleep(10 * time.Millisecond)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the restored turn did not finish")
 	}
 	summaries, turns, parked := 0, 0, 0
 	for _, req := range f.requests {

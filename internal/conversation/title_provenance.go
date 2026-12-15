@@ -62,14 +62,18 @@ func createRootWithTitleSource(ctx context.Context, agent seam.OpaqueID, title, 
 
 // createRootWithTitleSourceAt lets a composing owner reserve the minted
 // identity before the first transcript fact becomes visible.
-func createRootWithTitleSourceAt(ctx context.Context, c seam.ConversationCoordinate, title, source string) (seam.ConversationCoordinate, error) {
+func createRootWithTitleSourceAt(ctx context.Context, c seam.ConversationCoordinate, title, source string, authority ...conversationChildAuthority) (seam.ConversationCoordinate, error) {
 	files, err := settledFiles()
 	if err != nil {
 		return c, err
 	}
 	id := string(c.ConversationID)
 	now := time.Now().UTC()
-	if err := files.AppendFact(ctx, id, factRoot, ConversationRoot{StandingAgentID: string(c.StandingAgentID), CreatedAt: now, AdmissionCoverageVersion: 1}); err != nil {
+	root := ConversationRoot{StandingAgentID: string(c.StandingAgentID), CreatedAt: now, AdmissionCoverageVersion: 1, OperatorGrantCoverage: 1}
+	if len(authority) > 0 {
+		root.ChildAuthority = &authority[0]
+	}
+	if err := files.AppendFact(ctx, id, factRoot, root); err != nil {
 		return c, err
 	}
 	if err := files.AppendFact(ctx, id, factHead, makeHead(id, string(c.HeadID), 0, "", now)); err != nil {

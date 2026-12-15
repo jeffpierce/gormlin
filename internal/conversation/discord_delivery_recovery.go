@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// RecoverDiscordDeliveries rebuilds transcript-backed routing, marks any
+// RecoverDiscordDeliveries rebuilds routing from the Discord journals, marks any
 // in-flight REST request interrupted, and rehydrates only known pending work.
 // A sending row has an ambiguous external outcome and is never automatically
 // sent again after restart.

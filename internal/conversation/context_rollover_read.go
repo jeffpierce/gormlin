@@ -21,10 +21,13 @@ type rolloverRecord struct {
 	view        seam.ContextRollover
 	start       seam.ContextRolloverStart
 	pendingFact *rolloverFact
-	pendingErr  error
 	// settling keeps a committed successor visible to the in-process recovery
 	// loop until its setup and pending-inbox rehome have both finished.
 	settling bool
+	// retryPending is set when the successor's rollover fact append failed and
+	// cleared when a retry's append lands. The retry reads the predecessor's
+	// active transcript, so archive waits for it (rolloverSettlementPending).
+	retryPending bool
 	// preparing prevents advancement until child closeout markers are durable.
 	preparing bool
 	setupFact *rolloverSetupFactAttempt
@@ -71,10 +74,10 @@ func (s *Store) ReadContextSuccessor(_ context.Context, predecessorID seam.Opaqu
 
 // ReadContextBootstrap returns the handoff a successor was seeded with; empty
 // when no recorded link names it.
-func (s *Store) ReadContextBootstrap(_ context.Context, successorID seam.OpaqueID) (string, error) {
+func (s *Store) ReadContextBootstrap(_ context.Context, successorID seam.OpaqueID) string {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	return hub.bootstraps[successorID].content, nil
+	return hub.bootstraps[successorID].content
 }
 
 func (s *Store) ListPendingContextRollovers(context.Context) ([]seam.ContextRollover, error) {

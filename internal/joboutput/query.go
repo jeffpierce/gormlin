@@ -102,30 +102,22 @@ func (s *Store) inspect(ctx context.Context, target seam.JobTarget) (seam.JobOut
 	if err != nil {
 		return seam.JobOutputCoverage{}, err
 	}
-	if record.Output == nil {
-		row := captureRow{target: target}
-		lines, err := s.fromLog(ctx, target, &row)
-		if err != nil {
-			return seam.JobOutputCoverage{}, err
-		}
-		if lines != 0 {
-			return seam.JobOutputCoverage{}, outputErr(seam.CodeJobInvalid, "retained output exists without capture metadata")
-		}
-		return seam.JobOutputCoverage{}, outputErr(seam.CodeJobMissing, "output capture was not found")
+	if record.Output != nil && record.Output.Closed {
+		// The coverage the capture recorded when it closed is its coverage;
+		// every page of a read comes through here, so the log is not re-read.
+		return rowFromCoverage(*record.Output).coverage(), nil
 	}
-	row := rowFromCoverage(*record.Output)
-	if hasOutputReason(row.lossReasons, lossUnconfirmed) {
-		row.unobservedTail = true
-		return row.coverage(), nil
+	row := captureRow{target: target, lossReasons: []string{}}
+	if record.Output != nil {
+		row = rowFromCoverage(*record.Output)
+		row.target = target
 	}
-	if row.closed {
-		// Every page of a read comes through here and the log can be as large
-		// as the job cap, so a closed capture's log is checked against its job
-		// file once per state of the file, not once per page.
-		return s.closedCoverage(ctx, target, row)
-	}
-	if _, err := s.fromLog(ctx, target, &row); err != nil {
+	lines, err := s.fromLog(ctx, target, &row)
+	if err != nil {
 		return seam.JobOutputCoverage{}, err
+	}
+	if record.Output == nil && lines == 0 {
+		return seam.JobOutputCoverage{}, outputErr(seam.CodeJobMissing, "output capture was not found")
 	}
 	if !row.closed {
 		row.unobservedTail = true

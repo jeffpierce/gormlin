@@ -82,6 +82,7 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 		ExecutionTimeout: timeout, ParentDeadline: parentDeadline}
 	spec := prepared.Spec
 	spec.Release = prepared.Release
+	spec.BeforeLaunch = operatorGrantBeforeLaunch(ctx)
 	admission, err := policyService.StartForeground(ctx, ctx, intent, spec, foreground)
 	if err != nil {
 		return tools.ToolResult{}, err

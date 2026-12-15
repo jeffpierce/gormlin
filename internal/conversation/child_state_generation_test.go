@@ -86,7 +86,7 @@ func TestChildStopReadUsesExactStore(t *testing.T) {
 	if err != nil || got == nil || got.StopID != firstID.ResourceID {
 		t.Fatalf("wrong root stop: %+v %v", got, err)
 	}
-	if _, err = readChildStopForIdentity(ctx, stores[1], firstID, origin); err == nil {
-		t.Fatal("foreign root producer accepted")
+	if got, err = readChildStopForIdentity(ctx, stores[1], secondID, origin); err != nil || got == nil || got.StopID != secondID.ResourceID {
+		t.Fatalf("other root stop: %+v %v", got, err)
 	}
 }

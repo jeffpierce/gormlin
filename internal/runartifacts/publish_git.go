@@ -73,14 +73,3 @@ func (s *Store) captureCommit(ctx context.Context, caller seam.RunArtifactCaller
 	}
 	return out, nil
 }
-
-func (s *Store) requalify(ctx context.Context, caller seam.RunArtifactCaller) error {
-	_, err := s.sources.ReadRun(ctx, caller.RunID)
-	if err != nil {
-		return err
-	}
-	if s.callerWriter == nil {
-		return artifactError("caller_writer_unavailable", "The accepted run artifact caller writer is unavailable.")
-	}
-	return s.callerWriter.ValidateRunArtifactCaller(ctx, caller)
-}

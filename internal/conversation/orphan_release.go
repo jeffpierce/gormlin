@@ -64,8 +64,7 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 		delete(orphanMem.releases, cmd.CommandID)
 		orphanMem.mu.Unlock()
 	}
-	// The release frame goes first: once the dispatch is abandoned the
-	// original-dispatch guard refuses further frames of the operation.
+	// The release frame goes first, before the dispatch is abandoned.
 	if _, err = appendFrame(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID}, OperationID: cmd.OperationID, SchemaVersion: seam.SchemaOrphanReleased, EventKey: orphanReleaseAction + ":" + string(reply.ReceiptID), Payload: raw, CreatedAt: reply.CreatedAt}); err != nil {
 		forget()
 		s.log.Error("conversation.orphan.release_frame_failed", "module", "conversation", "operation_id", cmd.OperationID, "receipt_id", reply.ReceiptID, "cause", err.Error())

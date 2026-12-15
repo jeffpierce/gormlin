@@ -6,89 +6,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ValidateRunArtifactCaller repeats the caller and workspace qualification in
-// the publication writer. It does not reinterpret the run's seed workspace as
-// the accepted operation's workspace.
-func (s *Store) ValidateRunArtifactCaller(ctx context.Context, input seam.RunArtifactCaller) error {
-	if s == nil {
-		return invalid("artifact_writer", "The accepted artifact writer is unavailable.")
-	}
-	run, err := s.copyRun(input.RunID)
-	if err != nil {
-		return err
-	}
-	actor := seam.LiveControlActor{PrincipalID: input.PrincipalID, OperationID: input.OperationID, ToolCallID: input.ToolCallID,
-		StandingAgentID: input.StandingAgentID, ConfigRevision: input.ConfigRevision, Origin: input.Origin}
-	accepted, err := s.conversations.ReadAcceptedToolCaller(ctx, actor)
-	if err != nil {
-		return err
-	}
-	if input.Origin.Kind == "work" && input.Origin.Work != nil {
-		worker := seam.DAGWorkerIdentity{OperationID: input.OperationID, ToolCallID: input.ToolCallID, StandingAgentID: input.StandingAgentID, ConfigRevision: input.ConfigRevision, Origin: input.Origin}
-		target, targetErr := s.QualifyWorkerTarget(ctx, worker)
-		if targetErr != nil {
-			return targetErr
-		}
-		if target.RunID != input.RunID || target.TaskID != input.TaskID || target.AttemptID != input.AttemptID || target.WorkOriginID != input.WorkOriginID {
-			return invalid("artifact_worker_lineage", "The accepted operation no longer matches its exact Jobs attempt.")
-		}
-	} else if err := s.requireParentLineage(ctx, run, accepted); err != nil {
-		return err
-	}
-	if !sameRunWorkspace(run.Workspace, input.RunWorkspace) {
-		return invalid("artifact_run_workspace_changed", "The immutable run workspace snapshot changed.")
-	}
-	if accepted.Workspace != nil {
-		if input.Workspace == nil || input.Workspace.Selection != *accepted.Workspace || input.Workspace.ConfigRevision.String() != accepted.ConfigRevision.String() {
-			return invalid("artifact_caller_workspace", "The publication workspace differs from the exact accepted caller workspace.")
-		}
-	}
-	return nil
-}
-
-// requireParentLineage proves the accepted Prime operation is in the run's
-// retained parent lineage.
-func (s *Store) requireParentLineage(ctx context.Context, run *runDoc, accepted seam.Accepted) error {
-	inside, err := s.parentLineageHas(ctx, run.Parent, accepted)
-	if err != nil {
-		return err
-	}
-	if !inside {
-		return invalid("artifact_parent_lineage", "The accepted Prime operation is outside the run's parent lineage.")
-	}
-	return nil
-}
-
-// parentLineageHas reports whether the accepted operation is the run's parent
-// agent: its standing agent, in the parent conversation or a context-rollover
-// successor of it.
-func (s *Store) parentLineageHas(ctx context.Context, parent seam.ConversationCoordinate, accepted seam.Accepted) (bool, error) {
-	if accepted.StandingAgentID != parent.StandingAgentID || accepted.ConversationID == "" {
-		return false, nil
-	}
-	lineage, err := s.conversations.ReadInboxLineageWrite(ctx, parent)
-	if err != nil {
-		return false, err
-	}
-	for _, coordinate := range lineage {
-		if coordinate.ConversationID == accepted.ConversationID {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func sameRunWorkspace(a, b *seam.DAGRunWorkspace) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return a.Selection == b.Selection && a.ConfigRevision.String() == b.ConfigRevision.String()
-}
-
 // QualifyRunArtifactCaller binds a run selector to the currently accepted
-// tool.started operation. DAG workers qualify through their exact recorded
-// work-invocation chain; a Prime caller qualifies against the run's immutable
-// parent conversation and standing-agent coordinates.
+// tool.started operation. A DAG worker publishes to the run, task and attempt
+// it was admitted for; any other accepted caller publishes to the run it names.
 func (s *Store) QualifyRunArtifactCaller(ctx context.Context, input seam.RunArtifactCaller) (seam.RunArtifactCaller, error) {
 	var out seam.RunArtifactCaller
 	if s == nil || input.RunID == "" || input.OperationID == "" || input.ToolCallID == "" ||
@@ -102,7 +22,6 @@ func (s *Store) QualifyRunArtifactCaller(ctx context.Context, input seam.RunArti
 	actor := seam.LiveControlActor{PrincipalID: input.PrincipalID, OperationID: input.OperationID,
 		ToolCallID: input.ToolCallID, StandingAgentID: input.StandingAgentID,
 		ConfigRevision: input.ConfigRevision, Origin: input.Origin}
-	var accepted seam.Accepted
 	if input.Origin.Kind == "work" && input.Origin.Work != nil {
 		worker := seam.DAGWorkerIdentity{OperationID: input.OperationID, ToolCallID: input.ToolCallID,
 			StandingAgentID: input.StandingAgentID, ConfigRevision: input.ConfigRevision, Origin: input.Origin}
@@ -114,16 +33,10 @@ func (s *Store) QualifyRunArtifactCaller(ctx context.Context, input seam.RunArti
 			return out, invalid("artifact_worker_run", "The accepted worker belongs to a different Jobs run.")
 		}
 		input.TaskID, input.AttemptID, input.WorkOriginID = target.TaskID, target.AttemptID, target.WorkOriginID
-		if accepted, err = s.conversations.ReadAcceptedToolCaller(ctx, actor); err != nil {
-			return out, err
-		}
-	} else {
-		if accepted, err = s.conversations.ReadAcceptedToolCaller(ctx, actor); err != nil {
-			return out, err
-		}
-		if err = s.requireParentLineage(ctx, run, accepted); err != nil {
-			return out, err
-		}
+	}
+	accepted, err := s.conversations.ReadAcceptedToolCaller(ctx, actor)
+	if err != nil {
+		return out, err
 	}
 	input.RunWorkspace = run.Workspace
 	if accepted.Workspace != nil {

@@ -1,9 +1,11 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -139,6 +141,68 @@ func TestReadPagingSchemaAndDescription(t *testing.T) {
 		CodeSelectorUnsupported, "expired", "evicted", "navigated", "closed", "unknown", "8 MiB", "48 MiB"} {
 		if !strings.Contains(def.Description, want) {
 			t.Errorf("description does not name %q", want)
+		}
+	}
+}
+
+type modeSnapshotDOM struct {
+	fixedSnapshotDOM
+	extraction dom.Extraction
+	private    bool
+}
+
+func (d *modeSnapshotDOM) ExtractPage(_ context.Context, req dom.ExtractRequest) (string, dom.Extraction, error) {
+	e := d.extraction
+	e.Kind = req.Kind
+	return "tab:" + e.Context.ContextID, e, nil
+}
+
+func TestReadPageChangeKeepsPrivateURLOutOfDiagnosticsAndNextTab(t *testing.T) {
+	var logs bytes.Buffer
+	original := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(original) })
+	d := &modeSnapshotDOM{private: true, extraction: dom.Extraction{Text: "fixture",
+		URL:     "https://account@private.example.test/first-path?query-fixture#first-frag",
+		Context: seam.BrowserReadContext{BrowserID: 1, FrameID: "frame", ContextID: "private"}}}
+	f := &Family{DOM: d, Snapshots: readsnap.New(readsnap.Options{}), BeginAction: func(ctx context.Context, _, _ string) (context.Context, func() error, error) {
+		if d.private {
+			ctx = WithPrivateReadMetadata(ctx)
+		}
+		return ctx, nil, nil
+	}}
+	call := func() map[string]any {
+		t.Helper()
+		result, err := readPageCall(t, f, map[string]any{"action": "read_page"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if got := call(); got["url"] != d.extraction.URL || got["page_changed"] != nil {
+		t.Fatalf("authorized private read should still return its own URL, no prior page: %+v", got)
+	}
+	d.extraction.URL = "https://private.example.test/second-path?query-fixture#second-frag"
+	if got := call(); got["page_changed"] != "The page changed since your last read." {
+		t.Fatalf("same-document private move should be noted without its former URL: %+v", got)
+	}
+	if got := call(); got["page_changed"] != nil {
+		t.Fatalf("unchanged page should not trigger another note: %+v", got)
+	}
+	d.private = false
+	d.extraction = dom.Extraction{URL: "https://normal.example.test/", Text: "fixture",
+		Context: seam.BrowserReadContext{BrowserID: 2, ContextID: "normal"}}
+	if got := call(); got["page_changed"] != "The page changed since your last read." {
+		t.Fatalf("next tab should not receive Private URL metadata: %+v", got)
+	}
+	captured := logs.String()
+	if !strings.Contains(captured, "previous_url=https://private.example.test") ||
+		!strings.Contains(captured, "url=https://normal.example.test/") {
+		t.Fatalf("missing origin-only transition receipt: %s", captured)
+	}
+	for _, forbidden := range []string{"account@", "first-path", "query-fixture", "first-frag", "second-path", "second-frag"} {
+		if strings.Contains(captured, forbidden) {
+			t.Fatalf("private component %q escaped into diagnostics: %s", forbidden, captured)
 		}
 	}
 }

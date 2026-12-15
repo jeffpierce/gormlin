@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -146,13 +147,22 @@ func (a *Authority) excludeProviderRoute(p *providerPreparation, route providerc
 	if target {
 		message = "provider command failed on target route"
 	}
-	if repeat {
-		level = slog.LevelDebug
-	}
-	a.log.Log(context.Background(), level, message, "module", "config", "component", "provider-activation",
+	args := []any{"module", "config", "component", "provider-activation",
 		"command_id", row.CommandID, "attempt_id", p.attempt, "route_instance_id", row.RouteInstanceID,
 		"account_id", row.AccountID, "route_type_id", row.RouteTypeID, "stage", stage, "cause", row.Cause,
-		"errno", diagnosticErrno(err), "error_type", fmt.Sprintf("%T", err), "target", target, "repeat", repeat, "effect", "route unavailable until its cause is fixed")
+		"errno", diagnosticErrno(err), "error_type", fmt.Sprintf("%T", err), "target", target, "repeat", repeat, "effect", "route unavailable until its cause is fixed"}
+	switch {
+	case repeat:
+		a.log.Log(context.Background(), slog.LevelDebug, message, args...)
+	case p.retry != nil && row.Cause != "route_settings_invalid":
+		// Prepared inside a try (route recovery, an automatic activation): route
+		// recovery tries this route again, all but one whose settings are
+		// invalid, and writes the WARN when it reaches its retry bound. This
+		// line is INFO with its failure, written at every level.
+		diag.LogRetried(a.log, message, append(args, diag.Failure("failure", p.retry, nil))...)
+	default:
+		a.log.Log(context.Background(), level, message, args...)
+	}
 	if target {
 		return routeFailure(row, err)
 	}

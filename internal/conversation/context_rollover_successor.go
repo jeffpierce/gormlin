@@ -12,9 +12,8 @@ import (
 // facts, then the predecessor's model choice and workspace. Each step runs
 // only when the successor does not state it yet, so the commit and the boot
 // settlement of a commit that stopped half-way share this one path. A step the
-// successor already states is left as it is, whatever it says; the handoff
-// append itself refuses an entry that differs from the one it would write. It
-// returns the steps it wrote.
+// successor already states is left as it is, whatever it says. It returns the
+// steps it wrote.
 func (s *Store) completeRolloverSuccessor(ctx context.Context, files *TranscriptFiles, fact rolloverFact) ([]string, error) {
 	succ := fact.View.Successor
 	if succ == nil {
@@ -26,7 +25,8 @@ func (s *Store) completeRolloverSuccessor(ctx context.Context, files *Transcript
 	if found, err := files.ReadFact(ctx, id, factRoot, &root); err != nil {
 		return done, err
 	} else if !found {
-		if err = files.AppendFact(ctx, id, factRoot, ConversationRoot{StandingAgentID: string(succ.StandingAgentID), CreatedAt: at, AdmissionCoverageVersion: 1}); err != nil {
+		root = ConversationRoot{StandingAgentID: string(succ.StandingAgentID), CreatedAt: at, AdmissionCoverageVersion: 1}
+		if err = files.AppendFact(ctx, id, factRoot, root); err != nil {
 			return done, err
 		}
 		done = append(done, "root")

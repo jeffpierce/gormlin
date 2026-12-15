@@ -65,3 +65,4 @@
 .gormlinArtifact__provenance{display:block;font-size:var(--font-size-12);color:var(--color-text-secondary)}
 .gormlinArtifact__source{display:flex;flex-direction:column;gap:6px;align-items:flex-start}.gormlinArtifact__copied{color:var(--color-text-secondary)}
 .gormlinArtifact__toolbar form{display:inline-flex;gap:4px;align-items:center}.gormlinArtifact__toolbar input[type=number]{width:5em}
+.gormlinArtifact__retry{margin:0 8px 8px}

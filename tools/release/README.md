@@ -3,7 +3,31 @@
 These sources render private, unpublished npm and Chocolatey packages from exact
 release URLs, versions and SHA256 values. Rendering is not publication or proof
 that an artifact has been qualified. Windows ZIP production remains in
-`package-windows.ps1`; it includes the complete CEF runtime and license notices.
+`package-windows.ps1`. It includes the complete CEF runtime and license notices.
+
+## Upgrading an existing inbox
+
+Stop Gormlin before the first upgrade from transcript-backed Discord routes
+or job wakes. From the source tree, run the following once per affected
+profile. The directory supplied contains `transcripts` and `jobs`.
+
+```text
+go run ./tools/upgradeinbox "<path to profile>"
+```
+
+The offline conversion streams active and archived files, including older
+gzip archives. It copies Discord records in order into `transcripts/discord`
+and keeps newer journal entries. It queues outstanding job wakes with their
+original item and receipt IDs. Claimed and withdrawn items stay settled.
+
+Original transcripts stay intact. If a file fails, correct the reported
+problem and repeat the command. It skips completed transfers and preserves
+the affected journal on read failures. An individual line over 64 MiB is
+reported as an error.
+
+Startup reads the journals and queue. It can recover recent pre-queue jobs
+directly. An unindexed reply, thread or job wake deep in an older chat
+requires the offline conversion.
 
 ## Windows installation and launch
 

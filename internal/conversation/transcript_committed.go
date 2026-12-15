@@ -3,7 +3,9 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // This is a projection of the transcript, never another durable authority.
@@ -35,9 +37,7 @@ type commitCoordinates struct {
 func projectCommitted(conversationID string, lines []transcriptFileLine) (committedTranscript, error) {
 	fold := newCommittedFold(conversationID)
 	for _, line := range lines {
-		if err := fold.add(line); err != nil {
-			return fold.p, err
-		}
+		fold.add(line)
 	}
 	return fold.p, nil
 }
@@ -49,102 +49,53 @@ func (p committedTranscript) generation() int64 {
 	return p.heads[len(p.heads)-1].Generation
 }
 
-func (p *committedTranscript) addPair(head Head, pair [2]transcriptFileLine) error {
-	if head.Generation <= p.generation() {
-		if p.entries[pair[0].EntryID] && p.entries[pair[1].EntryID] {
-			return nil
-		}
-		return fmt.Errorf("conversation generation %d has conflicting committed pairs", head.Generation)
-	}
-	if head.Generation != p.generation()+1 {
-		return fmt.Errorf("conversation committed generation jumps from %d to %d", p.generation(), head.Generation)
-	}
-	p.heads = append(p.heads, head)
-	p.lines = append(p.lines, pair[0], pair[1])
-	p.entries[pair[0].EntryID], p.entries[pair[1].EntryID] = true, true
-	return nil
-}
-
-func resultPair(bodies transcriptBodyIndex, result transcriptFileLine, r commitCoordinates) ([2]transcriptFileLine, bool, error) {
-	var assistant *transcriptFileLine
+// resultPair is the user and assistant messages a result commits: the newest
+// assistant line of its operation (at its generation when the result names
+// one) and the user line of that generation.
+func resultPair(bodies transcriptBodyIndex, result transcriptFileLine, r commitCoordinates) ([2]transcriptFileLine, bool) {
 	candidates := bodies.assistants[result.OperationID]
-	for i := range candidates {
-		b := &candidates[i]
-		if b.Role != "assistant" || b.OperationID != result.OperationID {
+	for i := len(candidates) - 1; i >= 0; i-- {
+		b := candidates[i]
+		if b.Role != "assistant" || (r.Generation != nil && b.ConversationGeneration != *r.Generation) {
 			continue
 		}
-		if r.Generation != nil && b.ConversationGeneration != *r.Generation {
-			continue
-		}
-		if assistant != nil {
-			return [2]transcriptFileLine{}, false, fmt.Errorf("result %s has ambiguous assistant evidence", result.EntryID)
-		}
-		assistant = b
+		return pairForAssistant(bodies, b)
 	}
-	if assistant == nil {
-		return [2]transcriptFileLine{}, false, nil
-	}
-	pair, found, err := pairForAssistant(bodies, *assistant)
-	if err == nil && found && r.MessageID != "" && r.MessageID != pair[0].Message.MessageID {
-		return pair, false, fmt.Errorf("result %s names a different accepted message", result.EntryID)
-	}
-	if !found && err == nil {
-		err = fmt.Errorf("result %s has an assistant but no exact user message", result.EntryID)
-	}
-	return pair, found, err
+	return [2]transcriptFileLine{}, false
 }
 
-func headPair(bodies transcriptBodyIndex, head Head) ([2]transcriptFileLine, bool, error) {
-	for _, b := range bodies.byMessageID[head.MessageID] {
-		if b.Role == "assistant" && b.ConversationGeneration == head.Generation && b.Message.MessageID == head.MessageID {
-			pair, found, err := pairForAssistant(bodies, b)
-			if err != nil || !found {
-				return pair, found, err
-			}
-			// Branch/rollover copies have no operation. Before result commits were
-			// mandatory, recovery adoption wrote generation/role-keyed bodies and
-			// this exact head fact, with no result. Preserve that affirmative proof.
-			// New operation-keyed bodies can ONLY be published by their result.
-			if b.OperationID != "" {
-				for _, line := range pair {
-					if line.EntryID != messageEntryID(head.ConversationID, head.Generation, line.Role) {
-						return pair, false, fmt.Errorf("head %s cannot commit prepared operation bodies without a result", head.HeadID)
-					}
-				}
-			}
-			return pair, true, nil
+func headPair(bodies transcriptBodyIndex, head Head) ([2]transcriptFileLine, bool) {
+	candidates := bodies.byMessageID[head.MessageID]
+	for i := len(candidates) - 1; i >= 0; i-- {
+		b := candidates[i]
+		if b.Role == "assistant" && b.ConversationGeneration == head.Generation {
+			return pairForAssistant(bodies, b)
 		}
 	}
-	return [2]transcriptFileLine{}, false, nil
+	return [2]transcriptFileLine{}, false
 }
 
-func pairForAssistant(bodies transcriptBodyIndex, assistant transcriptFileLine) ([2]transcriptFileLine, bool, error) {
-	pair := [2]transcriptFileLine{{}, assistant}
-	found := false
-	hasExact := false
-	for _, b := range bodies.users[assistant.ConversationGeneration] {
-		if b.Role == "user" && b.ConversationGeneration == assistant.ConversationGeneration && b.OperationID == assistant.OperationID {
-			hasExact = true
+// pairForAssistant pairs an assistant line with the user line of its
+// generation: the newest one of the same operation, else the newest one.
+func pairForAssistant(bodies transcriptBodyIndex, assistant transcriptFileLine) ([2]transcriptFileLine, bool) {
+	users := bodies.users[assistant.ConversationGeneration]
+	var fallback *transcriptFileLine
+	for i := len(users) - 1; i >= 0; i-- {
+		b := users[i]
+		if b.Role != "user" {
+			continue
+		}
+		if b.OperationID == assistant.OperationID {
+			return [2]transcriptFileLine{b, assistant}, true
+		}
+		if fallback == nil {
+			fallback = &users[i]
 		}
 	}
-	for _, b := range bodies.users[assistant.ConversationGeneration] {
-		if b.Role != "user" || b.ConversationGeneration != assistant.ConversationGeneration {
-			continue
-		}
-		// Older files omitted the user operation; only an unambiguous user at
-		// the matching assistant generation may supply that legacy evidence.
-		if b.OperationID != assistant.OperationID && b.OperationID != "" {
-			continue
-		}
-		if hasExact && b.OperationID != assistant.OperationID {
-			continue
-		}
-		if found {
-			return pair, false, fmt.Errorf("generation %d has ambiguous accepted input", assistant.ConversationGeneration)
-		}
-		pair[0], found = b, true
+	if fallback != nil {
+		return [2]transcriptFileLine{*fallback, assistant}, true
 	}
-	return pair, found, nil
+	return [2]transcriptFileLine{{}, assistant}, false
 }
 
 // committedSnapshot is the committed head and messages, each message a copy
@@ -162,45 +113,81 @@ func (f *TranscriptFiles) committedView(ctx context.Context, conversationID stri
 	return f.committedMessages(ctx, conversationID, false, "hydrate")
 }
 
-// committedViewFor is committedView for a reader that is not an open chat; site
-// names it in the parse log (transcript_parse_log.go).
-func (f *TranscriptFiles) committedViewFor(ctx context.Context, conversationID, site string) (Head, []Message, error) {
-	return f.committedMessages(ctx, conversationID, false, site)
+func (f *TranscriptFiles) committedMessages(ctx context.Context, conversationID string, detach bool, site string) (Head, []Message, error) {
+	head, messages, _, err := f.committedMessagesAfter(ctx, conversationID, detach, site, 0)
+	return head, messages, err
 }
 
-func (f *TranscriptFiles) committedMessages(ctx context.Context, conversationID string, detach bool, site string) (Head, []Message, error) {
+// committedMessagesAfter is committedMessages without the messages a saved
+// summary covers: floor > 0 keeps the generations above it plus the newest
+// generation at or below it (keptFloorGeneration), and copies only those, so
+// the conversation lock is held for the turns a request uses, not for a copy
+// of the whole transcript. total is the number of committed messages.
+func (f *TranscriptFiles) committedMessagesAfter(ctx context.Context, conversationID string, detach bool, site string, floor int64) (Head, []Message, int, error) {
 	if err := ctx.Err(); err != nil {
-		return Head{}, nil, err
+		return Head{}, nil, 0, err
 	}
+	return f.legacyCommittedMessagesAfter(ctx, conversationID, detach, site, floor, 0, false)
+}
+
+// modelMessagesAfter is committedMessagesAfter as the model reads the
+// conversation: each turn Gormlin stopped in before it replied keeps its
+// message, answered by a marker, in its place (transcript_interrupted_turns.go).
+// Each message is a copy the caller owns.
+func (f *TranscriptFiles) modelMessagesAfter(ctx context.Context, conversationID string, floor int64) (Head, []Message, int, error) {
+	if err := ctx.Err(); err != nil {
+		return Head{}, nil, 0, err
+	}
+	return f.legacyCommittedMessagesAfter(ctx, conversationID, true, "model_history", floor, 0, true)
+}
+
+func (f *TranscriptFiles) legacyCommittedMessagesAfter(ctx context.Context, conversationID string, detach bool, site string, floor, through int64, interrupted bool) (Head, []Message, int, error) {
 	defer f.lockConv(conversationID, site)()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
-		return Head{}, nil, err
+		return Head{}, nil, 0, err
 	}
 	fold := state.committedOf(conversationID)
 	if fold.err != nil {
-		return Head{}, nil, fold.err
+		return Head{}, nil, 0, fold.err
 	}
 	p := fold.p
 	if len(p.heads) == 0 {
-		return Head{}, nil, &NotFoundError{ConversationID: conversationID}
+		return Head{}, nil, 0, &NotFoundError{ConversationID: conversationID}
 	}
+
 	var messages []Message // nil, not empty, for a conversation with no messages
-	if len(p.lines) > 0 {
-		messages = make([]Message, 0, len(p.lines))
+	keep := keptFloorGeneration(p.lines, floor)
+	lines := p.lines
+	if interrupted {
+		if turns := interruptedTurns(conversationID, state, fold); len(turns) > 0 {
+			lines = withInterruptedTurns(p.lines, fold.pairLines, turns)
+			slog.Default().Info("conversation interrupted turns kept in the history", "module", string(seam.ModuleConversation),
+				"conversation_id", conversationID, "interrupted_turns", len(turns), "floor_generation", floor, "site", site,
+				"effect", "each turn Gormlin stopped in before it replied reaches the model with its message and a marker")
+		}
 	}
-	for _, line := range p.lines {
+	if len(lines) > 0 {
+		messages = make([]Message, 0, keptLineCount(lines, floor, keep))
+	}
+	for _, line := range lines {
+		if floor > 0 && line.Message.Generation <= floor && line.Message.Generation != keep {
+			continue
+		}
+		if through > 0 && line.Message.Generation > through {
+			break
+		}
 		if !detach {
 			messages = append(messages, sharedMessage(line.Message))
 			continue
 		}
 		m, err := detachedMessage(line.Message)
 		if err != nil {
-			return Head{}, nil, err
+			return Head{}, nil, 0, err
 		}
 		messages = append(messages, m)
 	}
-	return p.heads[len(p.heads)-1], messages, nil
+	return p.heads[len(p.heads)-1], messages, len(p.lines), nil
 }
 
 func detachedMessage(m *TranscriptFileMessage) (Message, error) {

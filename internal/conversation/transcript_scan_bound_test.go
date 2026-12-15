@@ -25,7 +25,7 @@ func TestHistoricalScanSkipsOldGzipArchiveWithoutOpening(t *testing.T) {
 	t.Cleanup(func() { transcriptScanOpenFile = oldOpen })
 
 	logs := captureLog(t)
-	stats, err := files.scanTranscriptNewest(context.Background(), "old-archive", boundTestTranscriptID(t, "old-archive"), "teams:test", bound, func(transcriptFileLine, bool) bool { return true })
+	stats, err := files.scanTranscriptNewest(context.Background(), "old-archive", boundTestTranscriptID(t, "old-archive"), "teams:test", bound, func(transcriptFileLine) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,11 +59,11 @@ func TestHistoricalScanReadsGzipArchiveAtOrAfterBound(t *testing.T) {
 	t.Cleanup(func() { transcriptScanOpenFile = oldOpen })
 
 	var lines int
-	stats, err := files.scanTranscriptNewest(context.Background(), "new-archive", boundTestTranscriptID(t, "new-archive"), "teams:test", bound, func(transcriptFileLine, bool) bool { lines++; return true })
+	stats, err := files.scanTranscriptNewest(context.Background(), "new-archive", boundTestTranscriptID(t, "new-archive"), "teams:test", bound, func(transcriptFileLine) bool { lines++; return true })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opens != 1 || lines != 1 || stats.stop != "eof" {
+	if opens != 1 || lines != 1 || stats.stop != "start" {
 		t.Fatalf("new archive opens=%d lines=%d stats=%+v; want normal gzip scan", opens, lines, stats)
 	}
 }

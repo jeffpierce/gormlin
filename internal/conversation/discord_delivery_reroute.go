@@ -31,7 +31,7 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 		} else if completed != "" {
 			return discordDeliveryByID(completed)
 		} else if reserved != nil {
-			if err := reconcileDiscordRerouteFact(ctx, reserved); err != nil {
+			if err := saveDiscordRerouteFact(ctx, reserved); err != nil {
 				s.warnRerouteLineUnsaved(reserved, err)
 			}
 			return s.applyDiscordReroute(commandID, reserved)
@@ -43,7 +43,7 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 		// finished first, and this one applies to the delivery that now carries
 		// the output.
 		finished[earlier.commandID] = true
-		if err := reconcileDiscordRerouteFact(ctx, earlier.reservation); err != nil {
+		if err := saveDiscordRerouteFact(ctx, earlier.reservation); err != nil {
 			s.warnRerouteLineUnsaved(earlier.reservation, err)
 		}
 		if _, err := s.applyDiscordReroute(earlier.commandID, earlier.reservation); err != nil {

@@ -86,12 +86,9 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	if err != nil {
 		return seam.InboxItem{}, err
 	}
-	if rollover.Phase == "committed" {
+	if rollover.Phase == "committed" && rollover.Successor != nil && rollover.Successor.ConversationID != "" && rollover.Successor.ConversationID != cmd.ConversationID {
 		if cmd.ExactTarget {
 			return seam.InboxItem{}, admissionConflict("inbox_context_ended", "This conversation has ended. Open the new conversation to send your message.")
-		}
-		if rollover.Predecessor.ConversationID != cmd.ConversationID || rollover.Successor == nil || rollover.Successor.ConversationID == "" || rollover.Successor.ConversationID == cmd.ConversationID {
-			return seam.InboxItem{}, admissionConflict("inbox_successor_unavailable", "This conversation's saved successor cannot be verified. Review the conversation before retrying.")
 		}
 		return seam.InboxItem{}, seam.ErrInboxSuccessorChanged
 	}
@@ -116,18 +113,18 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 		if old.rehome != nil {
 			return seam.InboxItem{}, inboxRehomeStatus(old.rehome)
 		}
-		// A restored inbox line carries no principal or submission mode. It is
-		// evidence for operator review, not authority to replay this submission.
-		if len(old.requestIdentity) == 0 || old.item.ConversationID != cmd.ConversationID || !bytes.Equal(old.requestIdentity, identity) {
-			return seam.InboxItem{}, admissionConflict("inbox_item_identity_conflict", "This message identity already has different or unverified retained work. Review the saved message before sending again.")
+		// The same item sent again is the item; a different message under the
+		// same id is a client fault, refused rather than dropped.
+		if old.item.ConversationID != cmd.ConversationID || len(old.requestIdentity) > 0 && !bytes.Equal(old.requestIdentity, identity) {
+			return seam.InboxItem{}, inboxIdentityConflict()
 		}
 		return old.item, nil
 	}
 	if pending := f.inboxSubmissions[cmd.ItemID]; pending != nil && pending != reserved {
-		if pending.interrupt != nil || pending.control != nil || pending.item.ConversationID != cmd.ConversationID || !bytes.Equal(pending.requestIdentity, identity) {
-			return seam.InboxItem{}, admissionConflict("inbox_item_identity_conflict", "This message identity already has different or unverified retained work. Review the saved message before sending again.")
+		if pending.interrupt != nil || pending.control != nil || pending.item.ConversationID != cmd.ConversationID {
+			return seam.InboxItem{}, inboxIdentityConflict() // the id is another submission's
 		}
-		return s.finishInboxSubmission(ctx, f, pending)
+		return s.finishInboxSubmission(ctx, f, pending) // the same item, still being queued
 	}
 	if retainedErr != nil {
 		return seam.InboxItem{}, retainedErr
@@ -135,8 +132,37 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	if reserved == nil && ((cmd.ExactTarget && cmd.Mode == "interrupt") || inboxIdentityTakenLocked(f, cmd.ItemID)) {
 		return seam.InboxItem{}, inboxIdentityConflict()
 	}
-	sequence := f.nextInboxSequence()
-	now := time.Now().UTC()
+	var item seam.InboxItem
+	if reserved != nil && reserved.queued {
+		// Its queued line is written (signalReservedInterrupt): the message
+		// keeps that line's place in the arrival order.
+		item = submittedInboxItem(cmd, coord, reserved.item.ArrivalSequence, reserved.item.CreatedAt)
+	} else {
+		item = submittedInboxItem(cmd, coord, f.nextInboxSequence(), time.Now().UTC())
+	}
+	pending := &inboxSubmissionAttempt{item: item, principal: cmd.Endpoint.PrincipalID, mode: cmd.Mode, requestIdentity: identity}
+	if f.inboxSubmissions == nil {
+		f.inboxSubmissions = make(map[seam.OpaqueID]*inboxSubmissionAttempt)
+	}
+	if cmd.Mode == "interrupt" {
+		// Send now: the queue line is written without holding flight.mu, then
+		// the running turn is cancelled (cmd.OnQueued). An exact Send now may
+		// have written a line and cancelled already (signalReservedInterrupt).
+		if reserved == nil {
+			f.inboxSubmissions[cmd.ItemID] = pending
+			defer delete(f.inboxSubmissions, cmd.ItemID)
+		} else {
+			pending.queued = reserved.queued
+		}
+		return s.finishInterruptSubmission(ctx, f, pending, cmd.OnQueued)
+	}
+	f.inboxSubmissions[cmd.ItemID] = pending
+	return s.finishInboxSubmission(ctx, f, pending)
+}
+
+// submittedInboxItem is the inbox item of a message the person (or the host)
+// sent, with the send command a turn delivers it with.
+func submittedInboxItem(cmd seam.InboxSubmit, coord seam.ConversationCoordinate, sequence int64, now time.Time) seam.InboxItem {
 	operator := true
 	origin := &seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: cmd.AttachmentCoordinate}
 	itemOrigin := seam.InboxOriginOperator
@@ -164,23 +190,8 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 		command.ExecutionMode = command.RouteModel.ExecutionMode
 		command.ModelBindingID = ""
 	}
-	item := seam.InboxItem{ItemID: cmd.ItemID, ConversationID: cmd.ConversationID, Origin: itemOrigin, SourceRef: sourceRef, InterruptOperationID: cmd.InterruptOperationID,
+	return seam.InboxItem{ItemID: cmd.ItemID, ConversationID: cmd.ConversationID, Origin: itemOrigin, SourceRef: sourceRef, InterruptOperationID: cmd.InterruptOperationID,
 		Content: cmd.Content, State: "pending", Revision: 1, ArrivalSequence: sequence, CreatedAt: now, Send: &command}
-	pending := &inboxSubmissionAttempt{item: item, principal: cmd.Endpoint.PrincipalID, mode: cmd.Mode, requestIdentity: identity}
-	if f.inboxSubmissions == nil {
-		f.inboxSubmissions = make(map[seam.OpaqueID]*inboxSubmissionAttempt)
-	}
-	if cmd.Mode == "interrupt" {
-		// Send now: the running turn is cancelled (cmd.OnQueued) before the queue
-		// line is written, and the write does not hold flight.mu.
-		if reserved == nil {
-			f.inboxSubmissions[cmd.ItemID] = pending
-			defer delete(f.inboxSubmissions, cmd.ItemID)
-		}
-		return s.finishInterruptSubmission(ctx, f, pending, cmd.OnQueued)
-	}
-	f.inboxSubmissions[cmd.ItemID] = pending
-	return s.finishInboxSubmission(ctx, f, pending)
 }
 
 func (s *Store) ListInbox(ctx context.Context, coord seam.AttachmentCoordinate) ([]seam.InboxItem, error) {

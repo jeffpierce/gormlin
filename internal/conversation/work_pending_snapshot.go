@@ -18,7 +18,7 @@ func (s *Store) ReadPendingWorkAdmission(ctx context.Context, producer *WorkProd
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	if _, err := loadOriginForIdentity(ctx, producer.identity, origin); err != nil {
+	if _, err := loadWorkOrigin(origin); err != nil {
 		return out, err
 	}
 	b := workAdmissionBoundaryFor(origin)
@@ -26,10 +26,6 @@ func (s *Store) ReadPendingWorkAdmission(ctx context.Context, producer *WorkProd
 	if b.pending == nil {
 		b.mu.Unlock()
 		return out, conversationMissing("work_admission_missing")
-	}
-	if b.pending.producer != producer.identity {
-		b.mu.Unlock()
-		return out, admissionProtocol("work_origin_producer_mismatch", "The work origin belongs to a different producer.")
 	}
 	raw := b.pending.entry.CommandJSON
 	b.mu.Unlock()
@@ -42,14 +38,15 @@ func (s *Store) ReadPendingWorkAdmission(ctx context.Context, producer *WorkProd
 // sendSnapshot carries host-only fields that SendCommand deliberately omits
 // from its public JSON. It is kept in process, never logged or persisted here.
 type workSendSnapshot struct {
-	Command            seam.SendCommand           `json:"command"`
-	Origin             *seam.AcceptedOrigin       `json:"origin"`
-	OriginEndpoint     seam.SurfaceEndpoint       `json:"origin_endpoint"`
-	InboxItems         []seam.OpaqueID            `json:"inbox_items"`
-	InboxBatch         []seam.InboxItem           `json:"inbox_batch"`
-	InboxSends         []*workSendSnapshot        `json:"inbox_sends"`
-	ExpectedCredential seam.CredentialReferenceID `json:"expected_credential"`
-	ChosenFromPool     *seam.RouteModelIntent     `json:"chosen_from_pool"`
+	Command            seam.SendCommand            `json:"command"`
+	Origin             *seam.AcceptedOrigin        `json:"origin"`
+	OperatorGrant      *seam.OperatorGrantSnapshot `json:"operator_grant,omitempty"`
+	OriginEndpoint     seam.SurfaceEndpoint        `json:"origin_endpoint"`
+	InboxItems         []seam.OpaqueID             `json:"inbox_items"`
+	InboxBatch         []seam.InboxItem            `json:"inbox_batch"`
+	InboxSends         []*workSendSnapshot         `json:"inbox_sends"`
+	ExpectedCredential seam.CredentialReferenceID  `json:"expected_credential"`
+	ChosenFromPool     *seam.RouteModelIntent      `json:"chosen_from_pool"`
 }
 
 func freezeWorkSend(cmd seam.SendCommand) (seam.SendCommand, string, error) {
@@ -77,6 +74,7 @@ func freezeWorkAccepted(accepted seam.Accepted) (seam.Accepted, string, error) {
 	if err = json.Unmarshal(raw, &frozen); err != nil {
 		return seam.Accepted{}, "", admissionProtocol("work_accepted_snapshot", "The work acceptance could not be frozen.")
 	}
+	frozen.OperatorGrant = accepted.OperatorGrant.Clone()
 	return frozen, string(raw), nil
 }
 
@@ -91,7 +89,7 @@ func (w *WorkDispatch) pendingWorkRequestError() error {
 	if b.pending == nil {
 		return nil
 	}
-	if b.pending.producer != w.producer.identity || b.pending.entry.CommandJSON != string(requested) {
+	if b.pending.entry.CommandJSON != string(requested) {
 		return admissionConflict("work_replay_changed", "The work origin has a different unsettled request.")
 	}
 	cause := b.pending.stopErr

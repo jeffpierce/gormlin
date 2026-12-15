@@ -96,10 +96,7 @@ func archivedReadPrincipal(ctx context.Context) (seam.OpaqueID, error) {
 		return "", &Error{CodeOriginMissing, "An accepted operation principal is required for archive discovery."}
 	}
 	principal := exec.AcceptedOrigin.Endpoint.PrincipalID
-	if work := exec.AcceptedOrigin.Work; work != nil {
-		if principal != "" && work.Producer.PrincipalID != principal {
-			return "", &Error{CodeOriginMissing, "The accepted principal is inconsistent."}
-		}
+	if work := exec.AcceptedOrigin.Work; work != nil && work.Producer.PrincipalID != "" {
 		principal = work.Producer.PrincipalID
 	}
 	if principal == "" {

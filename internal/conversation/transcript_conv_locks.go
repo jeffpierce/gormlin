@@ -20,7 +20,7 @@ import (
 // The commit lock serializes one conversation's commit from head comparison
 // through result-line publication, and its archive, restore and delete. It is
 // held across calls that take the state lock themselves (AppendMessage,
-// FindResult, AppendFact...), so it has to be a different lock from the state
+// AppendResult, AppendFact...), so it has to be a different lock from the state
 // lock: merging them would make those calls re-lock a held mutex.
 //
 // The state lock guards that conversation's parsed state, its appends and the
@@ -174,6 +174,11 @@ func (f *TranscriptFiles) dropOpen(id string) {
 	delete(f.open, id)
 	f.cache.dropLocked(id)
 	delete(f.cache.evicted, id)
+	for operation, chat := range f.resultChats {
+		if chat == id {
+			delete(f.resultChats, operation)
+		}
+	}
 }
 
 // dropOpenIf drops the parsed state only while it is still the one the caller

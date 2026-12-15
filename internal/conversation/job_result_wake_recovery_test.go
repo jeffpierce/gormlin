@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -37,6 +36,12 @@ func TestJobResultWakeRestartClaimAndWithdrawal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A plain job wake is durable in the common inbox queue before its enrollment is reported:
+	// a reboot restores it even though jobs never republishes an enrolled result.
+	q, err := s.inboxQueue()
+	if err != nil || q == nil || !q.holds(first.Wake.WorkOriginID) {
+		t.Fatalf("job result wake is not in the common inbox queue: %v", err)
+	}
 	oldFlight, oldFrames := processFlight, frameStore
 	oldRollovers, oldOrder, oldBootstraps := hub.rollovers, hub.rolloverOrder, hub.bootstraps
 	t.Cleanup(func() {
@@ -50,6 +55,9 @@ func TestJobResultWakeRestartClaimAndWithdrawal(t *testing.T) {
 		return makeStore()
 	}
 	s = restart()
+	if q, err := s.inboxQueue(); err != nil || q == nil || !q.holds(first.Wake.WorkOriginID) {
+		t.Fatalf("job result wake did not survive a restart in the inbox queue: %v", err)
+	}
 	replay, err := s.publishDurableJobResult(ctx, record, producer, parent, 2)
 	if err != nil || !reflect.DeepEqual(first, replay) {
 		t.Fatalf("replay=%+v original=%+v err=%v", replay, first, err)
@@ -70,10 +78,9 @@ func TestJobResultWakeRestartClaimAndWithdrawal(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = restart()
-	_, err = s.publishDurableJobResult(ctx, record, producer, parent, 2)
-	var typed seam.TypedError
-	if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "job_result_delivery_unknown" {
-		t.Fatalf("claimed wake was replayable: %v", err)
+	// A wake already claimed into a turn is done: publishing it again is not an error.
+	if _, err = s.publishDurableJobResult(ctx, record, producer, parent, 2); err != nil {
+		t.Fatalf("claimed wake: %v", err)
 	}
 	record.ResultID = "other-result"
 	record.Result.Source.JobID = "other-job"
@@ -85,9 +92,9 @@ func TestJobResultWakeRestartClaimAndWithdrawal(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = restart()
-	_, err = s.publishDurableJobResult(ctx, record, producer, parent, 1)
-	if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "job_result_withdrawn" {
-		t.Fatalf("withdrawn wake was replayable: %v", err)
+	// A wake the operator withdrew is done too.
+	if _, err = s.publishDurableJobResult(ctx, record, producer, parent, 1); err != nil {
+		t.Fatalf("withdrawn wake: %v", err)
 	}
 	record.ResultID = "rollover-result"
 	record.Result.Source.JobID = "rollover-job"
@@ -120,9 +127,8 @@ func TestJobResultWakeRestartClaimAndWithdrawal(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = restart()
-	_, err = s.publishDurableJobResult(ctx, record, producer, parent, 3)
-	if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "job_result_delivery_unknown" {
-		t.Fatalf("successor tool-round claim was replayable: %v", err)
+	if _, err = s.publishDurableJobResult(ctx, record, producer, parent, 3); err != nil {
+		t.Fatalf("successor tool-round claim: %v", err)
 	}
 
 }

@@ -37,11 +37,13 @@ type Store struct {
 	modelAgentPreferenceReader seam.ConversationAgentPreferenceReader
 	activityReader             seam.AgentActivityReader
 	commandJobActivity         seam.CommandJobActivityReader
+	enrollJobResult            func(context.Context, seam.JobTarget, seam.JobResultPublication) error
 	workerRosterProducer       func(context.Context, context.Context, seam.WorkProducerIdentity) (*WorkProducer, error)
 	workerRosterDAGRun         func(context.Context, seam.WorkProducerIdentity) (seam.WorkerRosterRunStatus, error)
 	rosterChecks               rosterBodyChecks
 	rosterFlights              rosterFlights // worker_roster_budget.go
 	inboxSourcePolicy          InboxSourcePolicy
+	withdrawals                withdrawalFailures // inbox_policy_withdraw_log.go
 	currentEndpoint            *seam.SurfaceEndpoint
 	globalWorkMu               sync.Mutex
 	globalWorkJobReasons       string
@@ -49,7 +51,7 @@ type Store struct {
 	globalWorkFailures         map[string]string
 	transcriptFiles            *TranscriptFiles
 	browserLibrary             *browserlibrary.Store
-	admissionSweepDone         atomic.Bool
+	holdRebuildDone            atomic.Bool
 }
 
 // SetStandingAgentAuthority is installed before the production store is

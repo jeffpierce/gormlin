@@ -58,7 +58,7 @@ func (w *WorkDispatch) valid() error {
 	if err := w.producer.validFor(w.store); err != nil {
 		return err
 	}
-	_, err := loadOriginForIdentity(context.Background(), w.producer.identity, w.command.WorkOriginID)
+	_, err := loadWorkOrigin(w.command.WorkOriginID)
 	return err
 }
 func (w *WorkDispatch) Prepare(ctx context.Context) (seam.SendCommand, *seam.Accepted, error) {
@@ -119,7 +119,7 @@ func (w *WorkDispatch) prepared(origin dispatchOrigin) (seam.SendCommand, error)
 		inboxBatch = append([]seam.InboxItem(nil), w.command.InboxBatch...)
 	}
 	return seam.SendCommand{Envelope: seam.Envelope{SchemaVersion: seam.SchemaSendCommand, ConfigRevision: seam.ConfigRevisionInt(int64(w.command.ExpectedConfigRevision))},
-		CommandID: w.command.CommandID, StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID,
+		OperatorGrant: origin.operatorGrant.Clone(), CommandID: w.command.CommandID, StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID,
 		ConversationHeadID: target.HeadID, ExpectedConversationGeneration: target.Generation, MessageID: w.messageID, MessageGeneration: seam.FirstMessageGeneration,
 		ModelBindingID: origin.binding.ModelBindingID, ExecutionMode: workSelectionMode(origin), RouteModel: workRouteIntent(origin.routeModel), Input: input, InboxItems: inboxIDs, InboxBatch: inboxBatch, Stream: w.command.Stream, ClientCapabilities: capabilities,
 		Origin: &seam.AcceptedOrigin{Kind: "work", AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: w.owner, ConversationID: target.ConversationID},
@@ -232,7 +232,7 @@ func (w *WorkDispatch) beginWorkDispatch(ctx context.Context, cmd seam.SendComma
 		return nil, err
 	}
 	if w.command.Sequence > 1 {
-		if err = w.store.validateWorkContinuation(ctx, w.command, origin.operationID); err != nil {
+		if err = w.store.validateWorkContinuation(ctx, w.command); err != nil {
 			if errors.Is(err, errInboxLifecycleChanged) {
 				return nil, journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 			}

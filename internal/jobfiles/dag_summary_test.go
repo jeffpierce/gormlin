@@ -237,15 +237,9 @@ func waitDAGSummary(t *testing.T, s *Store, project dagSummaryProjector, want DA
 
 func closeSummaryStore(t *testing.T, s *Store) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		err := s.Close()
-		if err == nil {
-			return
-		}
-		if !errors.Is(err, ErrStoreBusy) || time.Now().After(deadline) {
-			t.Fatal(err)
-		}
-		time.Sleep(5 * time.Millisecond)
+	// Close joins the summary refresh and the index build this store started, so
+	// it is not busy. Polling here would only hide it if that regressed.
+	if err := s.Close(); err != nil {
+		t.Fatalf("close after the store's own background work: %v", err)
 	}
 }

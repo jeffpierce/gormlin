@@ -1,37 +1,17 @@
 package dag
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
 	"reflect"
 	"strings"
-
-	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
 
-// retainedRunMatches compares the saved representation after independently
-// qualifying the run/job owner. Host-only attachment authority is not present
-// in that representation; an unexpected live value cannot be inferred from it.
-func retainedRunMatches(job jobfiles.Job, run *runDoc) error {
-	return compareRetainedRun(job, run, false)
-}
-
-// retainedRunMatchesBoot permits an observed envelope state/cause discrepancy
-// for the existing boot repair; all other identity still requires qualification.
-func retainedRunMatchesBoot(job jobfiles.Job, run *runDoc) error {
-	return compareRetainedRun(job, run, true)
-}
-
-func compareRetainedRun(job jobfiles.Job, run *runDoc, bootRepair bool) error {
-	if run == nil || job.ID != string(run.RunID) || job.Kind != kindDAG || job.Owner.ConversationID != string(run.Parent.ConversationID) || job.Owner.StandingAgentID != string(run.Parent.StandingAgentID) {
-		return fmt.Errorf("the retained DAG run owner differs")
-	}
-	wantState := envelopeState(run)
-	created := parseTime(run.CreatedAt)
-	if job.Title != run.Title || (!bootRepair && (job.State != wantState || job.Cause != runCause(run, wantState))) || created.IsZero() || !job.CreatedAt.Equal(created) || job.UpdatedAt.IsZero() {
-		return fmt.Errorf("the retained DAG run envelope differs")
+// runEntriesPresent refuses a saved run whose task or attempt list holds a
+// null entry: every reader dereferences them. The saved body is otherwise
+// used as decoded; it is not re-compared with the envelope or re-encoded.
+func runEntriesPresent(run *runDoc) error {
+	if run == nil {
+		return fmt.Errorf("the DAG run is unavailable")
 	}
 	for _, task := range run.Tasks {
 		if task == nil {
@@ -43,38 +23,11 @@ func compareRetainedRun(job jobfiles.Job, run *runDoc, bootRepair bool) error {
 			}
 		}
 	}
-	if hasUnretainedRunFields(reflect.ValueOf(run), make(map[uintptr]bool)) {
-		return fmt.Errorf("the run contains live authority or metadata not retained in the job")
-	}
-	var retained runDoc
-	decoder := json.NewDecoder(bytes.NewReader(job.Body))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&retained); err != nil {
-		return fmt.Errorf("decode retained DAG run: %w", err)
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		return fmt.Errorf("the retained DAG run has trailing data")
-	}
-	want, err := json.Marshal(run)
-	if err != nil {
-		return err
-	}
-	got, err := json.Marshal(&retained)
-	if err != nil {
-		return err
-	}
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, job.Body); err != nil || !bytes.Equal(compact.Bytes(), got) {
-		return fmt.Errorf("the retained DAG run has unqualified or noncanonical fields")
-	}
-	if !bytes.Equal(want, got) {
-		return fmt.Errorf("the retained DAG run changed")
-	}
 	return nil
 }
 
-// A nonzero json:"-" field cannot be proven from a job envelope. Traverse
-// the typed run tree rather than assuming a single host-only field is enough.
+// hasUnretainedRunFields reports a nonzero json:"-" field anywhere in the
+// typed run tree (exact_run.go keeps such live fields when it picks a copy).
 func hasUnretainedRunFields(v reflect.Value, seen map[uintptr]bool) bool {
 	if !v.IsValid() {
 		return false

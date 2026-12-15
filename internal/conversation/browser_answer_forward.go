@@ -76,8 +76,7 @@ func forwardOperationState(ctx context.Context, link browserlibrary.AnswerForwar
 	if err != nil {
 		return "", err
 	}
-	if !facts.Found || facts.ConversationID != link.Destination.ConversationID ||
-		facts.ExpectedHeadID != link.Destination.HeadID || facts.ExpectedGeneration != link.Destination.Generation {
+	if !facts.Found {
 		return "", fmt.Errorf("browser answer forward: the linked admission is unavailable")
 	}
 	return facts.State, nil

@@ -12,6 +12,24 @@ import (
 type retryBook struct {
 	mu                    sync.Mutex
 	work, inbox, recovery retryState
+	// configFailed is set while the last configuration read failed. A failed read on a jobs or recovery
+	// pass arms only the recovery retry, which the failing wait does not watch (passWorked), so the wait
+	// keeps this mark until a read comes back clean.
+	configFailed bool
+}
+
+// configRead records how a pass's configuration read came back.
+func (r *retryBook) configRead(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.configFailed = err != nil
+}
+
+// configFailing reports whether the last configuration read failed.
+func (r *retryBook) configFailing() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.configFailed
 }
 
 func (r *retryBook) slot(steps owed) []*retryState {
@@ -63,6 +81,18 @@ func (r *retryBook) disarm(steps owed) {
 	for _, s := range r.slot(steps) {
 		*s = retryState{}
 	}
+}
+
+// failing reports whether a retry of steps still carries a backoff: a step that failed has not worked since.
+func (r *retryBook) failing(steps owed) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, s := range r.slot(steps) {
+		if s.delay > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // next is the earliest armed retry, or zero.

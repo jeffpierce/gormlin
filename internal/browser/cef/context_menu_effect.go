@@ -4,10 +4,12 @@ package cef
 
 /*
 #include "shim.h"
+#include "shim_context_menu_api.h"
 */
 import "C"
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"runtime"
@@ -64,6 +66,10 @@ func (h *Host) ContextMenuClipboard(handle Handle, frameID int64,
 	return err
 }
 
+// ErrDownloadPolicyRefused is returned when the native browser already
+// published a typed, operator-visible refusal for this save.
+var ErrDownloadPolicyRefused = errors.New("download refused by browser policy")
+
 // ContextMenuStartDownload uses CEF's user-initiated Save As path. The
 // existing shim_download.c on_before_download callback continues with
 // show_dialog=1; this method does not add another download handler.
@@ -75,6 +81,9 @@ func (h *Host) ContextMenuStartDownload(handle Handle, contextKind int,
 		rc := C.shim_context_menu_start_download(C.int(handle), u16ptr(units),
 			C.int(len(units)))
 		runtime.KeepAlive(units)
+		if rc == C.SHIM_CONTEXT_DOWNLOAD_POLICY_REFUSED {
+			return ErrDownloadPolicyRefused
+		}
 		if rc != 0 {
 			cause = "cef_start_download_refused"
 			return fmt.Errorf("cef: context menu download refused (rc=%d)", int(rc))
@@ -82,6 +91,9 @@ func (h *Host) ContextMenuStartDownload(handle Handle, contextKind int,
 		cause = "cef_start_download_called"
 		return nil
 	})
+	if errors.Is(err, ErrDownloadPolicyRefused) {
+		return err // the native boundary owns the outcome and notice
+	}
 	decision := "requested"
 	if err != nil {
 		decision = "rejected"

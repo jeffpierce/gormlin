@@ -74,10 +74,14 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 				"conversation_id", req.ConversationID, "took_ms", took.Milliseconds(), "effect", "the goal request waited for its chat's head")
 		}
 		if err != nil {
+			message := err.Error()
 			if req.Command != nil {
-				logGoalCommandRefused(log, logged, "conversation_target", goalCommandCause(err, "The selected conversation is not available for this goal."), err)
+				if logged.Action == seam.GoalMove {
+					message = "This chat is no longer available. Open another chat for the same agent to move the goal."
+				}
+				logGoalCommandRefused(log, logged, "conversation_target", goalCommandCause(err, message), err)
 			}
-			r.replyTypedError(env, err, seam.CodeConversationMissing, err.Error(), log)
+			r.replyTypedError(env, err, seam.CodeConversationMissing, message, log)
 			return
 		}
 		if env.SchemaVersion == SchemaGoalsRead {
@@ -95,11 +99,12 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 			}
 			query := seam.GoalReadQuery{GoalID: req.GoalID, PrincipalID: endpoint.PrincipalID,
 				StandingAgentID: req.StandingAgentID, Limit: limit, Cursor: req.Cursor, Projection: req.Projection, History: req.History,
-				ExcludeCompleted: req.ExcludeCompleted}
+				ExcludeCompleted: req.ExcludeCompleted || req.UnfinishedOnly,
+				UnfinishedOnly:   req.UnfinishedOnly && req.GoalID == "" && req.History == nil}
 			if req.ThisConversation {
 				query.ConversationID = req.ConversationID
-				query.UnfinishedOnly = deps.ChatOnly && req.GoalID == "" && req.History == nil &&
-					req.ExcludeCompleted && req.Projection == seam.GoalReadCurrent
+				query.UnfinishedOnly = query.UnfinishedOnly || (deps.ChatOnly && req.GoalID == "" && req.History == nil &&
+					req.ExcludeCompleted && req.Projection == seam.GoalReadCurrent)
 			}
 			out, err := deps.GoalAuthority.ReadGoal(ctx, query)
 			if err != nil {
@@ -121,6 +126,13 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 				return
 			}
 			command.Spec.Target = target
+		} else if command.Action == seam.GoalMove {
+			if command.MoveTo != req.ConversationID {
+				const cause = "Open the chat you want to move the goal to, then try again."
+				logGoalCommandRefused(log, command, "move_destination", cause, nil)
+				r.replyError(env, seam.CodeJobInvalid, cause, log)
+				return
+			}
 		} else {
 			if command.GoalID == "" {
 				r.replyError(env, seam.CodeProtocolUnqualified, "This goal action requires one goal identity.", log)

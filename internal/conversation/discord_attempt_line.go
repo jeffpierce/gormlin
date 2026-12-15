@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -43,14 +42,6 @@ func appendDiscordAttemptLineContext(ctx context.Context, delivery seam.DiscordD
 	line := discordAttemptLine{discordDeliveredLine: newDiscordDeliveredLine(delivery, remoteIDs, cursorStart, cursorStartKnown, final), State: state, Cause: cause,
 		Final: final, ChunkNonces: append([]string(nil), nonces...)}
 	if err := files.AppendFact(ctx, string(delivery.ConversationID), factDiscordDeliveryAttempt, line); err != nil {
-		if confirmed, reconcileErr := reconcileTranscriptFact(ctx, string(delivery.ConversationID), factDiscordDeliveryAttempt, line, err, files); confirmed && reconcileErr == nil {
-			notifyActivityContext(ctx, string(delivery.ConversationID))
-			slog.Warn("discord attempt line append reconciled", "module", "conversation", "receipt", true, "delivery_id", delivery.DeliveryID,
-				"attempt_id", attemptID, "state", state, "remote_message_count", len(remoteIDs))
-			return nil
-		} else if reconcileErr != nil {
-			return errors.Join(fmt.Errorf("conversation: record %s Discord attempt %s: %w", state, delivery.DeliveryID, err), reconcileErr)
-		}
 		return fmt.Errorf("conversation: record %s Discord attempt %s: %w", state, delivery.DeliveryID, err)
 	}
 	slog.Info("discord delivery attempt line appended", "module", "conversation", "receipt", true, "delivery_id", delivery.DeliveryID,
@@ -81,14 +72,6 @@ func appendDiscordSendingLineContext(ctx context.Context, delivery seam.DiscordD
 		line.ChunkNonces = append(line.ChunkNonces, chunk.Nonce)
 	}
 	if err := files.AppendFact(ctx, string(delivery.ConversationID), factDiscordDeliveryAttempt, line); err != nil {
-		if confirmed, reconcileErr := reconcileTranscriptFact(ctx, string(delivery.ConversationID), factDiscordDeliveryAttempt, line, err, files); confirmed && reconcileErr == nil {
-			notifyActivityContext(ctx, string(delivery.ConversationID))
-			slog.Warn("discord sending line append reconciled", "module", "conversation", "receipt", true, "delivery_id", delivery.DeliveryID,
-				"attempt_id", attemptID, "remote_message_count", len(delivery.RemoteMessageIDs))
-			return nil
-		} else if reconcileErr != nil {
-			return errors.Join(fmt.Errorf("conversation: record sending Discord attempt %s: %w", delivery.DeliveryID, err), reconcileErr)
-		}
 		return fmt.Errorf("conversation: record sending Discord attempt %s: %w", delivery.DeliveryID, err)
 	}
 	slog.Info("discord delivery attempt line appended", "module", "conversation", "receipt", true, "delivery_id", delivery.DeliveryID,

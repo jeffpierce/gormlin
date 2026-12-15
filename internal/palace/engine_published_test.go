@@ -78,6 +78,7 @@ func TestPublishedEngineIsNeverWrittenByAnyMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	store.ConfigureEmbedding(EmbeddingConfig{Revision: 1, OllamaURL: engineTestServer(t).URL, Model: "test-embed:latest", TimeoutSeconds: 10})
 	a := engineTestSave(t, store, "a", "alpha", "alpha body")
 	b := engineTestSave(t, store, "b", "beta", fmt.Sprintf("beta body cites main:%d", a))
@@ -239,6 +240,7 @@ func TestFailedPersistLeavesThePublishedEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeOnCleanup(t, store)
 	store.ConfigureEmbedding(EmbeddingConfig{Revision: 1, OllamaURL: engineTestServer(t).URL, Model: "test-embed:latest", TimeoutSeconds: 10})
 	first := engineTestSave(t, store, "first", "first", "first body")
 	published, record := publishedNow(store, "main")

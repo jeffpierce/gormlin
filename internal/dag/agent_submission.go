@@ -19,9 +19,14 @@ func (s *Store) createParent(ctx context.Context, cmd *seam.DAGCreateCommand) (s
 		if err != nil {
 			return attachment, seam.ConversationCoordinate{}, err
 		}
-		if caller.ConversationID != cmd.ConversationID || caller.ConversationHeadID != cmd.ExpectedHeadID ||
-			caller.ExpectedConversationGeneration != cmd.ExpectedGeneration {
-			return attachment, seam.ConversationCoordinate{}, invalid("agent_parent", "The Jobs system parent differs from this accepted agent operation.")
+		// Only the conversation must agree (results are delivered there); its
+		// head may move, and the current head is used below.
+		if caller.ConversationID != cmd.ConversationID {
+			return attachment, seam.ConversationCoordinate{}, invalid("agent_parent", "The Jobs system parent conversation differs from this accepted agent operation.")
+		}
+		cmd.OperatorGrant = caller.OperatorGrant.Clone()
+		if s.captureOperatorGrant != nil && (!cmd.OperatorGrant.Valid() || cmd.OperatorGrant.PrincipalID != cmd.Endpoint.PrincipalID) {
+			return attachment, seam.ConversationCoordinate{}, held("operator_grant_missing", "The agent that submitted this run has no saved operator permissions. Start a new run.")
 		}
 		selectionChanged := false
 		if caller.SelectedRouteModel != nil {

@@ -56,6 +56,9 @@ func foregroundFailure(observation seam.JobForegroundResult) *tools.Failure {
 		return failure(tools.FailureHost, "", causeJobUnsettled)
 	case job.Outcome == seam.JobCancelled:
 		return failure(tools.FailureCancelled, codeToolCancelled, causeJobCancelled)
+	case reason == seam.JobOperatorGrantRefusedBeforeLaunch:
+		return &tools.Failure{Kind: tools.FailureRefused, Effect: seam.EffectNone,
+			Cause: seam.Cause{Code: "ERR-OPERATOR-GRANT-REVOKED", Source: "tool.exec", Type: reason, Detail: job.Cause}}
 	case job.Outcome == seam.JobInterrupted:
 		return failure(tools.FailureHost, "", causeJobInterrupted)
 	case job.ExternalOutcomeUnconfirmed:

@@ -16,6 +16,9 @@ func (a *Authority) findGrant(req Request) *Grant {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, grant := range a.grants {
+		if _, bound := a.boundGrants[grant.ID]; bound {
+			continue
+		}
 		if grant.ConversationID != req.ConversationID || subjectRank(grant.Subject, req.Subjects) == 0 ||
 			!agentMatches(grant.Agent, req.Agent) || !scopeMatches(grant.Scope, req.Scopes) {
 			continue
@@ -28,11 +31,18 @@ func (a *Authority) findGrant(req Request) *Grant {
 
 // addGrant records "Allow for this conversation". The grant lives in memory
 // only and ends when Gormlin stops or the operator revokes it.
-func (a *Authority) addGrant(req Request, subject, scope string) (Grant, error) {
+func (a *Authority) addGrant(req Request, subject, scope string, binding *conversationGrantBinding) (Grant, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	agent := agentOrStar(req.Agent)
+	if binding != nil {
+		scope = binding.scope
+	}
 	for _, grant := range a.grants {
+		key, bound := a.boundGrants[grant.ID]
+		if (binding == nil && bound) || (binding != nil && (!bound || key != binding.key)) {
+			continue
+		}
 		if grant.ConversationID == req.ConversationID && grant.Agent == agent && grant.Subject == subject && grant.Scope == scope {
 			return grant, nil
 		}
@@ -45,6 +55,9 @@ func (a *Authority) addGrant(req Request, subject, scope string) (Grant, error) 
 	grant := Grant{ID: fmt.Sprintf("grant-%d", a.grantSeq), ConversationID: req.ConversationID, Agent: agent,
 		Subject: subject, Scope: scope, GrantedAt: time.Now().UTC().Format(time.RFC3339)}
 	a.grants[grant.ID] = grant
+	if binding != nil {
+		a.boundGrants[grant.ID] = binding.key
+	}
 	return grant, nil
 }
 
@@ -71,6 +84,7 @@ func (a *Authority) Revoke(id string) error {
 	a.mu.Lock()
 	grant, ok := a.grants[id]
 	delete(a.grants, id)
+	delete(a.boundGrants, id)
 	a.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("grant %q is not held (it may already be revoked or Gormlin restarted)", id)

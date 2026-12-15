@@ -110,11 +110,7 @@ func (s *Service) hasProgressSource(run seam.DAGRunSummary) (bool, *progressProb
 				}
 				continue
 			}
-			status, err := s.cfg.Conversations.ReadJobResultParentOperationStatus(ctx, attempt.OperationID)
-			if err != nil {
-				return false, &progressProbeError{stage: "read_worker_status", operation: attempt.OperationID, err: err}
-			}
-			if status.State == seam.JobResultParentActive {
+			if s.cfg.Conversations.HasActiveDispatch(attempt.OperationID) {
 				return true, nil
 			}
 		}

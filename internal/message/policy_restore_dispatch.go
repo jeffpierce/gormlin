@@ -39,6 +39,11 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 		if err != nil {
 			break
 		}
+		if failure := a.checkWorkOperatorGrant(ctx, job); failure != nil {
+			err = *failure
+			outcome.Failure = failure
+			break
+		}
 		job.policyPendingRequest = nil
 		req, err = a.reconstructPolicyRequest(ctx, job, state)
 		if err == nil {
@@ -118,15 +123,12 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 	if state.Outer != nil {
 		canonical = *state.Outer
 	}
-	history, failure := a.loadDispatchHistory(ctx, &job.cmd, false, a.logWith(job.op.operationID, job.op.traceID))
-	if failure != nil {
-		return zero, *failure
-	}
-	if !policyJSONEqual(history.Entries, canonical.History.Entries) ||
-		history.Conversation.HeadID != canonical.History.Conversation.HeadID ||
-		history.Conversation.Generation != canonical.History.Conversation.Generation {
-		return zero, errors.New("message: retained policy history differs from its durable accepted source")
-	}
+	// The parked request saved the history it was built from; the restored
+	// turn uses it as is, without rereading or comparing the transcript.
+	history := canonical.History
+	a.logWith(job.op.operationID, job.op.traceID).InfoContext(ctx, "message: policy restore uses the parked history", "receipt", true,
+		"decision_point", "policy_restore_history", "conversation_id", job.cmd.ConversationID,
+		"floor_generation", history.HistoryFloor, "entries", len(history.Entries), "head_generation", history.Conversation.Generation)
 	var goalHistory map[seam.OpaqueID][]seam.GoalControlEvent
 	var err error
 	if state.Summary != nil && !state.Summary.WithoutGoalControlHistory {

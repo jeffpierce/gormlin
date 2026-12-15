@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,11 +17,20 @@ func (m *Manager) StartEmbeddingSetup(ctx context.Context, commandID string, con
 	return seam.LocalModelSnapshot{}, &Error{Cause: "principal_required", Message: "Setup requires a qualified operator."}
 }
 
+// ErrEmbeddingAccountSelected is what the embedding config reader returns
+// when a provider account is the embedder. The configured model then names
+// that provider's model, not one on the local Ollama, so setup must neither
+// look for it locally nor pull it.
+var ErrEmbeddingAccountSelected = errors.New("onboardinglocal: embedding account selected")
+
 func (m *Manager) embeddingConfig(ctx context.Context) (uint64, string, string, error) {
 	if m.readEmbeddingConfig == nil {
 		return 0, "", "", &Error{Cause: "config_unavailable", Message: "The configured embedding endpoint and model are unavailable."}
 	}
 	revision, endpoint, model, err := m.readEmbeddingConfig(ctx)
+	if errors.Is(err, ErrEmbeddingAccountSelected) {
+		return 0, "", "", &Error{Cause: "embedding_account_selected", Message: "Embeddings use a provider account, so there is no local Ollama embedding model to set up."}
+	}
 	if err != nil {
 		return 0, "", "", &Error{Cause: "config_unavailable", Message: "The configured embedding endpoint and model could not be read."}
 	}
@@ -73,8 +83,30 @@ func (m *Manager) setupSnapshot(ctx context.Context, operationID string, revisio
 	} else if operationID != "" {
 		snapshot.OperationError = "operation_not_found"
 	}
+	// The page reads this on every change of a running setup, once a second
+	// while setup waits for the server. While a setup runs against this same
+	// endpoint and will still read it (not past its last read, readsDone) the
+	// read is one more try of that setup (diag.WithRetry): setup reads the
+	// server again or gives up and names its own failure. The try ends when
+	// setup stops reading (endReadsLocked), even mid-read. Any other read
+	// (setup ended or past its last read, or another endpoint) is the page's
+	// one read and logs its failure as before.
+	var try *diag.RetryScope
+	if op != nil && op.view.Status == seam.LocalModelRunning && op.endpoint == endpoint && !op.readsDone {
+		ctx, try = diag.WithRetry(ctx)
+		if op.pageReads == nil {
+			op.pageReads = setupPageReads{}
+		}
+		op.pageReads[try] = struct{}{}
+	}
 	m.mu.Unlock()
 	models, err := m.tagsAt(ctx, endpoint)
+	if try != nil {
+		m.mu.Lock()
+		delete(op.pageReads, try)
+		m.mu.Unlock()
+		try.Done()
+	}
 	if err != nil {
 		state.DaemonState, state.EmbeddingState = "unreachable", "unavailable"
 		if state.Cause == "" || state.Cause == "observation_pending" {

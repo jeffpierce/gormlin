@@ -100,12 +100,6 @@ func (r *Runtime) reconcileChildAttribution(ctx context.Context, candidate seam.
 		r.tally.notAttributable(reason)
 		return false, errors.Join(err, recordErr)
 	}
-	if candidate.ParentWorkOriginID != "" && source.ParentWorkOriginID != candidate.ParentWorkOriginID {
-		r.tally.add(func(c *AttributionRecoveryCounts) { c.Conflict++ })
-		r.tally.notAttributable("parent_lineage_conflict")
-		return r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate, Source: source,
-			Disposition: "conflict", Cause: "parent work-origin lineage differs from the goal snapshot", ObservedAt: time.Now().UTC()})
-	}
 	// Reconcile earlier recovery claims against the exact invocation even if
 	// this invocation has no usage rows; the old claim may name a later turn.
 	corrected, err := r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate, Source: source,

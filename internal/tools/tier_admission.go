@@ -3,13 +3,16 @@ package tools
 import "context"
 
 type tierAdmissionKey struct{}
-type tierAdmission struct{ callID, family, action string }
+type tierAdmission struct{ callID, family, action, boundApproval string }
 
-func withTierAdmission(ctx context.Context, callID, family, action string) context.Context {
-	return context.WithValue(ctx, tierAdmissionKey{}, tierAdmission{callID, family, action})
+func withTierAdmission(ctx context.Context, callID, family, action, boundApproval string) context.Context {
+	return context.WithValue(ctx, tierAdmissionKey{}, tierAdmission{callID, family, action, boundApproval})
 }
 
-func tierAdmissionMatches(ctx context.Context, callID, family, action string) bool {
+func matchingTierAdmission(ctx context.Context, callID, family, action string) (tierAdmission, bool) {
 	value, _ := ctx.Value(tierAdmissionKey{}).(tierAdmission)
-	return value.callID == callID && value.family == family && value.action == action
+	if value.callID == callID && value.family == family && value.action == action {
+		return value, true
+	}
+	return tierAdmission{}, false
 }

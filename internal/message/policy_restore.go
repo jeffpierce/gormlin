@@ -93,28 +93,21 @@ func (a *Authority) RestorePolicyPark(ctx context.Context, operationID, parkID s
 
 func restoredPolicyJob(claim seam.PolicyParkContinuation, state policyCheckpointState, runtime seam.PolicyParkRuntime, sink Sink) (*dispatchJob, error) {
 	accepted, cmd := claim.Accepted, claim.Command
-	if accepted.OperationID != claim.Checkpoint.OperationID || claim.ParkID != claim.Checkpoint.PendingAttemptID ||
-		accepted.Workspace == nil || accepted.RequestSettings == nil {
-		return nil, errors.New("message: restored policy acceptance is incomplete")
+	if accepted.Workspace == nil || accepted.RequestSettings == nil {
+		return nil, errors.New("message: restored policy acceptance has no workspace or request settings")
 	}
 	canonical := state.Canonical
 	if state.Outer != nil {
 		canonical = *state.Outer
 	}
-	if runtime.WorkingTurns == nil && canonical.WorkingTurns != nil && canonical.WorkingTurns.Revision == 0 {
-		initial := &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{{Sequence: 0, Role: seam.WorkingTurnUser, Content: cmd.Input}}}
-		if policyJSONEqual(canonical.WorkingTurns, initial) {
-			// Sequence zero is reconstructed from accepted input; durable
-			// ordinary journal rows begin at one.
-			runtime.WorkingTurns = initial
-		}
-	}
-	if !policyJSONEqual(canonical.WorkingTurns, runtime.WorkingTurns) {
-		return nil, errors.New("message: restored working turns differ from their durable source")
+	if runtime.WorkingTurns == nil && canonical.WorkingTurns != nil {
+		// Durable ordinary journal rows begin at one, so a turn parked at
+		// sequence zero has none: the saved request's working turns stand in.
+		runtime.WorkingTurns = canonical.WorkingTurns
 	}
 	settings := runtime.GeneralSettings
 	settings.WorkspaceRoot = accepted.Workspace.Path
-	op := &opState{configRevision: accepted.ConfigRevision, permissionTier: accepted.PermissionTier, operationID: accepted.OperationID, traceID: accepted.TraceID,
+	op := &opState{configRevision: accepted.ConfigRevision, permissionTier: accepted.PermissionTier, operatorGrant: accepted.OperatorGrant.Clone(), operationID: accepted.OperationID, traceID: accepted.TraceID,
 		commandID: accepted.CommandID, conversationID: accepted.ConversationID, standingAgentID: accepted.StandingAgentID,
 		binding: accepted.SelectedBinding, routeModel: seam.CloneRouteModelCoordinate(accepted.SelectedRouteModel),
 		acceptedAt: accepted.CreatedAt, generalSettings: settings, requestSettings: seam.CloneModelRequestSettings(accepted.RequestSettings),

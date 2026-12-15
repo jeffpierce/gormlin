@@ -8,13 +8,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestRetainedWorkResultPagePreservesSources(t *testing.T) {
+func TestRetainedChildResultSelectsEachOperation(t *testing.T) {
 	ctx := context.Background()
 	s, child, parent := rehomeFixture(t)
 	origin, originOp := seam.NewOpaqueID(), seam.NewOpaqueID()
 	producer := seam.WorkProducerIdentity{Kind: MessageWorkProducerKind, ResourceID: seam.NewOpaqueID(), PrincipalID: "principal", StandingAgentID: parent.StandingAgentID, ConversationID: parent.ConversationID}
 	registerWorkOrigin(origin, producer, 1, dispatchOrigin{kind: "child", operationID: originOp, target: child})
 	t.Cleanup(func() { work.mu.Lock(); delete(work.origins, origin); work.mu.Unlock() })
+	var sources []seam.ChildResultSource
 	for i, receipt := range []seam.OpaqueID{"receipt-c", "receipt-a", "receipt-b"} {
 		cmd := seam.WorkDispatchCommand{CommandID: seam.NewOpaqueID(), WorkOriginID: origin, Target: child, Sequence: uint64(i + 1)}
 		accepted := seam.Accepted{Envelope: seam.Envelope{SchemaVersion: seam.SchemaAccepted, OperationID: seam.NewOpaqueID()}, CommandID: cmd.CommandID,
@@ -22,6 +23,7 @@ func TestRetainedWorkResultPagePreservesSources(t *testing.T) {
 			MessageID: seam.NewOpaqueID(), MessageGeneration: 1, ReceiptID: receipt, State: seam.AcceptanceAccepted}
 		workOrigin := seam.AcceptedOrigin{Kind: "work", AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: child.ConversationID},
 			Work: &seam.AcceptedWorkOrigin{WorkOriginID: origin, OriginOperationID: originOp, InvocationID: seam.NewOpaqueID(), OriginKind: "child", Producer: producer}}
+		sources = append(sources, seam.ChildResultSource{OperationID: accepted.OperationID, ReceiptID: receipt})
 		raw, _ := json.Marshal(accepted)
 		if _, err := s.transcriptFiles.AppendWorkAdmission(ctx, string(child.ConversationID), string(accepted.OperationID), int64(child.Generation), raw, workOrigin, cmd); err != nil {
 			t.Fatal(err)
@@ -40,13 +42,11 @@ func TestRetainedWorkResultPagePreservesSources(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		after := ""
-		for i, receipt := range []string{"receipt-a", "receipt-b", "receipt-c"} {
-			page, err := s.scanRetainedWorkResults(ctx, origin, producer, after, 1)
-			if err != nil || len(page.Sources) != 1 || page.Sources[0].CommandID == "" || string(page.Sources[0].Source.Source.ReceiptID) != receipt || page.HasMore != (i < 2) {
-				t.Fatalf("archived=%v page=%d got=%+v err=%v", archived, i, page, err)
+		for _, source := range sources {
+			got, invocation, err := s.readColdChildProviderResult(ctx, origin, source)
+			if err != nil || invocation == "" || got.OperationID != source.OperationID || got.ReceiptID != source.ReceiptID {
+				t.Fatalf("archived=%v op=%s result=%s receipt=%s err=%v", archived, source.OperationID, got.OperationID, got.ReceiptID, err)
 			}
-			after = page.Sources[0].Source.Key
 		}
 	}
 }

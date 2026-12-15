@@ -162,6 +162,9 @@ func TestAccountedInboxWriteFailureDoesNotBlockOrRetrySend(t *testing.T) {
 			var veto = errors.New("started event rejected")
 			wantCalls := 1
 			wantInbox := seam.InboxStateDelivered
+			if fixture.status != 200 {
+				wantInbox = seam.InboxStateFailed // a rejected request hands nothing over
+			}
 			if fixture.rejectStart {
 				wantCalls, wantInbox = 0, seam.InboxStateFailed
 				out, err = a.dispatchWithUsage(ctx, job, adapter, req, inboxRejectStartSink{veto})

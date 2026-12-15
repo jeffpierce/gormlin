@@ -4,17 +4,33 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
+// startupRetryMaximum is the longest wait between two startup attempts. A run
+// of failures whose wait has reached it is the one WARN (startupStillFailing).
+const startupRetryMaximum = 10 * time.Second
+
+// startAutomaticStartup runs startup until it succeeds. A failed attempt is
+// tried again, so its stage line (NoteStarting) is INFO; once the wait
+// reaches its maximum the one WARN (startupStillFailing) names that attempt's
+// failure and the first, and after failures the recovered receipt names the
+// first, both at every level.
 func (w *windowStartup) startAutomaticStartup() {
 	w.workers.Add(1)
 	go func() {
 		defer w.workers.Done()
-		attempt, delay := 0, 250*time.Millisecond
+		attempt, delay, warned := 0, 250*time.Millisecond, false
+		var first slog.Attr
 		for w.ctx.Err() == nil {
 			attempt++
 			stage, err := w.startupAttempt(w.ctx)
 			if err == nil {
+				if attempt > 1 {
+					diag.LogDurable(w.log, "startup recovered", "module", "providerhost", "receipt", true,
+						"attempts", attempt, first)
+				}
 				w.repost()
 				w.watchLateEnvironment()
 				return
@@ -22,17 +38,35 @@ func (w *windowStartup) startAutomaticStartup() {
 			if w.ctx.Err() != nil {
 				return
 			}
+			if attempt == 1 {
+				first = slog.Group("first_failure", append([]any{"stage", stage}, providerStartupFailureAttributes(err)...)...)
+			}
 			w.startup.NoteStarting(stage, err, attempt, time.Now().Add(delay))
-			w.repost()
+			if delay == startupRetryMaximum && !warned {
+				warned = true
+				w.startupStillFailing("startup still failing", attempt, stage, err, first)
+			}
+			w.repostRetried()
 			if !waitStartupRetry(w.ctx, delay) {
 				return
 			}
 			delay *= 2
-			if delay > 10*time.Second {
-				delay = 10 * time.Second
+			if delay > startupRetryMaximum {
+				delay = startupRetryMaximum
 			}
 		}
 	}()
+}
+
+// startupStillFailing is the one WARN of a retried startup step that keeps
+// failing: written when the wait between attempts first reaches its maximum,
+// naming this attempt's cause and the first one's, at every level like the
+// retried lines it sums up (diag.LogRetryWarn).
+func (w *windowStartup) startupStillFailing(msg string, attempt int, stage string, err error, first slog.Attr) {
+	diag.LogRetryWarn(w.log, msg, append([]any{"module", "providerhost", "attempt", attempt, "stage", stage,
+		"retry_ms", startupRetryMaximum.Milliseconds(), diag.KeyWillRetry, true,
+		"effect", "providers stay unavailable; Gormlin keeps retrying every 10 s"},
+		append(providerStartupFailureAttributes(err), first)...)...)
 }
 
 func (w *windowStartup) startupAttempt(ctx context.Context) (string, error) {
@@ -97,7 +131,8 @@ func (w *windowStartup) watchLateEnvironment() {
 				return
 			}
 			w.log.Info("late login environment preparation started", "module", "providerhost", "configuration_revision", w.d.configAuthority.Current().Revision)
-			delay := 250 * time.Millisecond
+			delay, warned := 250*time.Millisecond, false
+			var first slog.Attr
 			for attempt := 1; w.ctx.Err() == nil; attempt++ {
 				attemptCtx, finish, err := w.beginStartupWork(w.ctx)
 				if err == nil {
@@ -105,22 +140,33 @@ func (w *windowStartup) watchLateEnvironment() {
 					finish()
 				}
 				if err == nil {
-					w.log.Info("late login environment preparation completed", "module", "providerhost", "configuration_revision", w.d.configAuthority.Current().Revision, "attempts", attempt)
+					args := []any{"module", "providerhost", "configuration_revision", w.d.configAuthority.Current().Revision, "attempts", attempt}
+					if attempt > 1 {
+						// Retried until it succeeded: the first failure's cause reaches
+						// the retained log at every level.
+						diag.LogDurable(w.log, "late login environment preparation completed", append(args, "receipt", true, first)...)
+					} else {
+						w.log.Info("late login environment preparation completed", args...)
+					}
 					break
 				}
-				// Warn on the transition to failing; the retries that follow are DEBUG.
-				level := slog.LevelDebug
 				if attempt == 1 {
-					level = slog.LevelWarn
+					first = slog.Group("first_failure", providerStartupFailureAttributes(err)...)
 				}
-				w.log.Log(w.ctx, level, "late login environment preparation retry", append([]any{"effect", "provider_login_environment_not_ready_retrying",
+				if delay == startupRetryMaximum && !warned {
+					warned = true
+					w.startupStillFailing("late login environment preparation still failing", attempt, "late_login_environment", err, first)
+				}
+				// It is tried again: each failure is one INFO line with its cause,
+				// written at every level.
+				diag.LogRetried(w.log, "late login environment preparation retry", append([]any{"effect", "provider_login_environment_not_ready_retrying",
 					"module", "providerhost", "attempt", attempt, "retry_ms", delay.Milliseconds()}, providerStartupFailureAttributes(err)...)...)
 				if !waitStartupRetry(w.ctx, delay) {
 					return
 				}
 				delay *= 2
-				if delay > 10*time.Second {
-					delay = 10 * time.Second
+				if delay > startupRetryMaximum {
+					delay = startupRetryMaximum
 				}
 			}
 		}

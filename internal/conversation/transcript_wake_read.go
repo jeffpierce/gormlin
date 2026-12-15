@@ -39,41 +39,9 @@ func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, s
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	unlock := f.lockConv(conversationID, "wake_by_source")
-	defer unlock()
-	if f.openState(conversationID) == nil {
-		if !notBefore.IsZero() {
-			active, _, pathErr := f.path(conversationID)
-			if pathErr != nil {
-				return nil, pathErr
-			}
-			if _, statErr := os.Stat(active); errors.Is(statErr, os.ErrNotExist) {
-				archive, archiveErr := f.archivePath(conversationID)
-				if archiveErr != nil {
-					return nil, archiveErr
-				}
-				skipped, skipErr := skipGzipArchiveBeforeBound(archive, sourceRef, notBefore)
-				if skipErr != nil {
-					return nil, skipErr
-				}
-				if skipped {
-					return nil, nil
-				}
-			} else if statErr != nil {
-				return nil, statErr
-			}
-		}
-		absent, err := f.sourceRefAbsent(conversationID, sourceRef)
-		if err != nil {
-			return nil, err
-		}
-		if absent {
-			return nil, nil
-		}
-	}
-	unlock()
 	// A source ref identifies one committed user message. The reverse reader
-	// finds its exact result/body pair without materializing unrelated history.
+	// finds its result/body pair from the newest line back, no further than
+	// the context floor (transcript_reverse.go).
 	wake, err := f.historicalWake(ctx, conversationID, sourceRef, notBefore)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -92,7 +60,7 @@ func (f *TranscriptFiles) committedInboxItem(ctx context.Context, conversationID
 	if err != nil {
 		return seam.InboxItem{}, false, err
 	}
-	projection, err := projectCommitted(conversationID, state.ordered)
+	projection, err := keptCommitted(state, conversationID)
 	if err != nil {
 		return seam.InboxItem{}, false, err
 	}
@@ -129,7 +97,7 @@ func (f *TranscriptFiles) committedInboxMessageID(ctx context.Context, conversat
 	if err != nil {
 		return "", false, err
 	}
-	projection, err := projectCommitted(conversationID, state.ordered)
+	projection, err := keptCommitted(state, conversationID)
 	if err != nil {
 		return "", false, err
 	}
@@ -144,30 +112,4 @@ func (f *TranscriptFiles) committedInboxMessageID(ctx context.Context, conversat
 		}
 	}
 	return "", false, nil
-}
-
-// HoldsInboxSource reports whether an inbox item with sourceRef was committed
-// in the parent conversation or in a committed rollover successor of it; an
-// item for the parent lands in its newest successor, and one committed before
-// the rollover stays in the predecessor.
-func (s *Store) HoldsInboxSource(ctx context.Context, parent seam.OpaqueID, sourceRef string) (bool, error) {
-	current, err := readCoordinate(ctx, parent)
-	if err != nil {
-		return false, parentMissingCause(ctx, parent, err) // archived and deleted parents differ (job_result_parent_state.go)
-	}
-	_, _, successors, err := childResultDestination(ctx, current)
-	if err != nil {
-		return false, err
-	}
-	ids := append(make([]seam.OpaqueID, 0, len(successors)+1), parent)
-	for id := range successors {
-		ids = append(ids, id)
-	}
-	for _, id := range ids {
-		wake, err := s.ReadTranscriptWake(ctx, id, sourceRef)
-		if err != nil || wake != nil {
-			return wake != nil, err
-		}
-	}
-	return false, nil
 }

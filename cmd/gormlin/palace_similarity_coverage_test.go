@@ -23,8 +23,6 @@ import (
 // the seam's documented zeros. This is the 2e verdict's "cohort_* fields hardcoded 0"
 // turned into an assertion, at the exact seam that fills them.
 func TestCoverageReaderFillsTheFourCohortFieldsFromTheProjection(t *testing.T) {
-	// Counts attach only when both reads name one snapshot: the same generation,
-	// cohort and configuration revision, each in a completed state.
 	inner := &stubSimilarityService{reply: seam.PalaceSimilarityNeighborsReply{
 		Database: "prime", State: "ready", Total: 3, Returned: 1,
 		Generation:     seam.PalaceSimilarityGeneration{Sequence: 12, Digest: "sha256:aa11", GraphRevision: 5},

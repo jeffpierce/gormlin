@@ -7,22 +7,20 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A missing or torn history cannot prove that an earlier delivery was never
-// claimed. Retained predecessors may be in either transcript home.
+// Read queued, claimed and withdrawn items from the retained chat window.
 func (s *Store) strictInboxClaimHistory(ctx context.Context, id seam.OpaqueID, factName string) ([]json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	files, err := s.archiveTranscriptView(id)
+	if isConversationMissing(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer files.lockConv(string(id), "inbox_claim_history")()
-	path, transcriptID, err := files.path(string(id))
-	if err != nil {
-		return nil, err
-	}
-	state, err := readTranscriptFile(path, string(id), transcriptID, true)
+	state, _, _, err := files.state(string(id))
 	if err != nil {
 		return nil, err
 	}

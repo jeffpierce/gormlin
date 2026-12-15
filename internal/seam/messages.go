@@ -47,6 +47,8 @@ type SendCommand struct {
 	InboxBatch []InboxItem `json:"-"`
 	// Origin is supplied by trusted host ingress, never decoded from page JSON.
 	Origin *AcceptedOrigin `json:"-"`
+	// OperatorGrant is stamped by the trusted work owner, never a page.
+	OperatorGrant *OperatorGrantSnapshot `json:"-"`
 	// ExpectedCredentialReference is host-only provenance for a queued legacy
 	// job result. A saved conversation choice may replace that selection.
 	ExpectedCredentialReference CredentialReferenceID `json:"-"`
@@ -183,6 +185,7 @@ type Accepted struct {
 	Envelope
 	RequestSettings      *ModelRequestSettings    `json:"request_settings,omitempty"`
 	PermissionTier       ResolvedPermissionTier   `json:"permission_tier"`
+	OperatorGrant        *OperatorGrantSnapshot   `json:"-"`
 	Workspace            *AcceptedWorkspace       `json:"workspace,omitempty"`
 	NativeCatalogRefresh *NativeCatalogRefreshRef `json:"native_catalog_refresh,omitempty"`
 	AgentDefinition      *AcceptedAgentDefinition `json:"accepted_agent_definition,omitempty"`

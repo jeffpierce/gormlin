@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -26,9 +25,9 @@ type discordRerouteLine struct {
 	Final         bool          `json:"final,omitempty"`
 }
 
-// appendDiscordRerouteLine makes the transcript fact durable. If the append
-// acknowledgement is uncertain, it confirms this exact line instead of
-// creating another delivery identity.
+// appendDiscordRerouteLine makes the transcript fact durable. A failed append
+// returns its error; its bytes are cut back out of the file, and if that cleanup
+// fails too it is logged (transcript_append_write.go).
 func appendDiscordRerouteLine(old seam.OpaqueID, next seam.DiscordDelivery, commandID seam.OpaqueID, cursorStart int64, final bool) error {
 	return appendDiscordRerouteLineContext(context.Background(), old, next, commandID, cursorStart, final)
 }
@@ -44,14 +43,6 @@ func appendDiscordRerouteLineContext(ctx context.Context, old seam.OpaqueID, nex
 		line.ChunkNonces = append(line.ChunkNonces, c.Nonce)
 	}
 	if err := files.AppendFact(ctx, string(next.ConversationID), factDiscordRerouted, line); err != nil {
-		if confirmed, reconcileErr := reconcileTranscriptFact(ctx, string(next.ConversationID), factDiscordRerouted, line, err, files); confirmed && reconcileErr == nil {
-			notifyActivityContext(ctx, string(next.ConversationID))
-			slog.Warn("discord reroute append reconciled", "module", "conversation", "receipt", true, "from_delivery_id", old,
-				"delivery_id", next.DeliveryID, "command_id", commandID)
-			return nil
-		} else if reconcileErr != nil {
-			return errors.Join(fmt.Errorf("conversation: record Discord reroute %s: %w", old, err), reconcileErr)
-		}
 		return fmt.Errorf("conversation: record Discord reroute %s: %w", old, err)
 	}
 	slog.Info("discord reroute line appended", "module", "conversation", "receipt", true, "from_delivery_id", old,

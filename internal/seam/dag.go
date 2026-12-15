@@ -37,14 +37,15 @@ type DAGDefinition struct {
 type DAGCreateCommand struct {
 	AttachmentCoordinate
 	// Agent is supplied by the accepted host tool, never decoded from GUI JSON.
-	Agent                  *DAGAgentSubmission   `json:"-"`
-	CommandID              OpaqueID              `json:"command_id"`
-	ExpectedHeadID         OpaqueID              `json:"expected_head_id"`
-	ExpectedGeneration     int                   `json:"expected_generation"`
-	ExpectedConfigRevision uint64                `json:"expected_config_revision,omitempty"`
-	ParentBindingID        OpaqueID              `json:"parent_binding_id,omitempty"`
-	ParentRouteModel       *RouteModelCoordinate `json:"parent_route_model,omitempty"`
-	Definition             DAGDefinition         `json:"definition"`
+	Agent                  *DAGAgentSubmission    `json:"-"`
+	OperatorGrant          *OperatorGrantSnapshot `json:"-"`
+	CommandID              OpaqueID               `json:"command_id"`
+	ExpectedHeadID         OpaqueID               `json:"expected_head_id"`
+	ExpectedGeneration     int                    `json:"expected_generation"`
+	ExpectedConfigRevision uint64                 `json:"expected_config_revision,omitempty"`
+	ParentBindingID        OpaqueID               `json:"parent_binding_id,omitempty"`
+	ParentRouteModel       *RouteModelCoordinate  `json:"parent_route_model,omitempty"`
+	Definition             DAGDefinition          `json:"definition"`
 }
 
 // DAGAgentSubmission retains the exact accepted caller while route generations

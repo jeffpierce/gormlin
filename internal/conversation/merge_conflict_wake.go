@@ -32,7 +32,7 @@ func (s *Store) AdmitMergeConflictWake(ctx context.Context, principal seam.Opaqu
 	if err != nil {
 		return seam.WakeAdmission{}, "", err
 	}
-	publication, disposition, err := s.publishDurableJobWake(ctx, producer, cmd, followSuccessors, attribution, qualify)
+	publication, disposition, err := s.publishDurableJobWake(ctx, producer, cmd, followSuccessors, attribution, qualify, nil)
 	return publication.Wake, disposition, err
 }
 

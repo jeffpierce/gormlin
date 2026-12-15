@@ -18,4 +18,6 @@ type GoalsRequest struct {
 	ThisConversation bool `json:"this_conversation,omitempty"`
 	// ExcludeCompleted leaves completed goals out of a read.
 	ExcludeCompleted bool `json:"exclude_completed,omitempty"`
+	// UnfinishedOnly leaves completed and stopped goals out of a list read.
+	UnfinishedOnly bool `json:"unfinished_only,omitempty"`
 }

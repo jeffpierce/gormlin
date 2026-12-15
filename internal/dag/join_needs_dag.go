@@ -26,15 +26,6 @@ func (s *Store) joinLatestPlanCommand(_ context.Context, origin seam.OpaqueID) (
 	return command, found, nil
 }
 
-// joinDecisionRecorded: whether a dispatch decision with this command id exists
-// for the origin.
-func (s *Store) joinDecisionRecorded(_ context.Context, origin seam.OpaqueID, command string) (bool, error) {
-	if _, err := s.conversations.WorkInvocationPresence(origin); err != nil {
-		return false, err
-	}
-	return s.conversations.WorkDecisionRecorded(origin, command), nil
-}
-
 // joinInvocationOperations: the operation ids of every accepted invocation of a
 // work origin, first invocation then continuations in sequence order.
 func (s *Store) joinInvocationOperations(_ context.Context, origin seam.OpaqueID) ([]seam.OpaqueID, error) {

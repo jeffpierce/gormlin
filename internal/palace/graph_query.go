@@ -208,12 +208,6 @@ func (s *Store) graphMemoryWire(memory Memory) seam.PalaceGraphMemory {
 func (s *Store) graphEdgeWire(engine *snapshotData, edge *Edge) (seam.PalaceGraphEdge, error) {
 	source, sourceOK := engine.Memories[edge.SourceID]
 	target, targetOK := engine.Memories[edge.TargetID]
-	if sourceOK && source != nil && source.ID != edge.SourceID {
-		return seam.PalaceGraphEdge{}, errors.New("source identity mismatch")
-	}
-	if targetOK && target != nil && target.ID != edge.TargetID {
-		return seam.PalaceGraphEdge{}, errors.New("target identity mismatch")
-	}
 	if sourceOK && source != nil {
 		if err := validGraphMemory(*source); err != nil {
 			return seam.PalaceGraphEdge{}, err
