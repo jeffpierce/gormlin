@@ -9,7 +9,7 @@
 
 extern int goCefBrandFullOverride(void);
 extern void goCefBrandRequestOutcome(int browser_id, int navigation,
-                                     const char* cause);
+                                     int client_hints, const char* cause);
 
 static void ascii_wide(const char* source, unsigned short* target, size_t cap) {
   size_t i = 0;
@@ -68,22 +68,24 @@ static int header_set(cef_request_t* request, const char* name,
   return 1;
 }
 
+/* IO thread: never walk the UI-thread slot table here. */
 int shim_branding_request_is_page(int browser_id) {
-  int handle = shim_table_find_by_browser_id(browser_id);
-  shim_slot_t* slot = handle != 0 ? shim_slot_get(handle) : NULL;
   return shim_branding_user_agent[0] && !goCefBrandFullOverride() &&
-      slot != NULL && shim_kind_is_page(slot->context_kind);
+      shim_branding_page_id_registered(browser_id);
 }
 
+/* Chromium sends no UA client hint to insecure origins, on worker script
+ * fetches, or where Permissions-Policy withholds it. Brand only a hint
+ * Chromium already put on the request; *present says whether it did. */
 static int append_brand(cef_request_t* request, const char* header,
-                        const char* fallback, const char* version) {
+                        const char* version, int* present) {
   char current[1024], next[1400];
   int n;
   if (!header_get(request, header, current, sizeof(current))) return 0;
-  if (strstr(current, "Gormlin Chromium") != NULL) return 1;
-  n = snprintf(next, sizeof(next), "%s%s\"Gormlin Chromium\";v=\"%s\"",
-               current[0] ? current : fallback,
-               current[0] ? ", " : ", ", version);
+  if (present != NULL) *present = current[0] != 0;
+  if (current[0] == 0 || strstr(current, "Gormlin Chromium") != NULL) return 1;
+  n = snprintf(next, sizeof(next), "%s, \"Gormlin Chromium\";v=\"%s\"",
+               current, version);
   if (n <= 0 || n >= (int)sizeof(next)) return 0;
   return header_set(request, header, next);
 }
@@ -104,37 +106,33 @@ static void chromium_full_version(const char* header, const char* fallback,
 
 int shim_branding_request_headers(int browser_id, cef_frame_t* frame,
                                   cef_request_t* request, int navigation) {
-  int handle;
-  shim_slot_t* slot;
   cef_resource_type_t type;
-  char version[32], full_version[64], fallback[128], high_entropy[1024];
+  char version[32], full_version[64], high_entropy[1024];
   const char* cause = NULL;
+  int client_hints = 0;
   (void)frame;
   if (goCefBrandFullOverride() || request == NULL ||
       !shim_branding_user_agent[0]) return 0;
   type = request->get_resource_type != NULL
              ? request->get_resource_type(request) : RT_SUB_RESOURCE;
   if (type == RT_SHARED_WORKER || type == RT_SERVICE_WORKER) return 0;
-  handle = shim_table_find_by_browser_id(browser_id);
-  slot = shim_slot_get(handle);
-  if (slot == NULL || !shim_kind_is_page(slot->context_kind)) return 0;
+  if (!shim_branding_page_id_registered(browser_id)) return 0;
   snprintf(version, sizeof(version), "%d", CHROME_VERSION_MAJOR);
   snprintf(full_version, sizeof(full_version), "%d.%d.%d.%d",
            CHROME_VERSION_MAJOR, CHROME_VERSION_MINOR,
            CHROME_VERSION_BUILD, CHROME_VERSION_PATCH);
-  snprintf(fallback, sizeof(fallback), "\"Chromium\";v=\"%s\"", version);
   if (!header_get(request, "Sec-CH-UA-Full-Version-List", high_entropy,
                   sizeof(high_entropy))) high_entropy[0] = 0;
   if (request->get_header_by_name == NULL || request->set_header_by_name == NULL)
     cause = "request_header_api_unavailable";
   else if (!header_set(request, "User-Agent", shim_branding_user_agent))
     cause = "user_agent_header_update_failed";
-  else if (!append_brand(request, "Sec-CH-UA", fallback, version))
+  else if (!append_brand(request, "Sec-CH-UA", version, &client_hints))
     cause = "low_entropy_header_update_failed";
   else if (high_entropy[0] != 0) {
     chromium_full_version(high_entropy, full_version, version,
                          sizeof(version));
-    if (!append_brand(request, "Sec-CH-UA-Full-Version-List", "", version))
+    if (!append_brand(request, "Sec-CH-UA-Full-Version-List", version, NULL))
       cause = "high_entropy_header_update_failed";
   }
   if (cause == NULL) {
@@ -143,6 +141,6 @@ int shim_branding_request_headers(int browser_id, cef_frame_t* frame,
         strcmp(actual, shim_branding_user_agent) != 0)
       cause = "user_agent_header_readback_mismatch";
   }
-  goCefBrandRequestOutcome(browser_id, navigation, cause);
+  goCefBrandRequestOutcome(browser_id, navigation, client_hints, cause);
   return cause == NULL ? 1 : -1;
 }
