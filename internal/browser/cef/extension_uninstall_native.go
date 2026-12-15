@@ -230,13 +230,17 @@ func (h *Host) readExtensionUninstallGeometry(ctx context.Context, handle Handle
 
 func (h *Host) extensionUninstallDialogShown(ctx context.Context, handle Handle, owner C.ulonglong, native *C.shim_ext_uninstall_t) (bool, string, error) {
 	var shown C.int
+	before := native.dialog
 	if err := h.Do(func() error {
 		shown = C.int(C.shim_ext_uninstall_dialog_shown(owner, native))
 		return nil
 	}); err != nil {
 		return false, "", err
 	}
-	if shown != 0 {
+	if err := h.logExtensionUninstallDialogIdentity(handle, native, before, shown); err != nil {
+		return false, "", err
+	}
+	if shown > 0 {
 		return true, "native_owned_dialog", nil
 	}
 	state, err := h.ReadContextEval(ctx, handle, nil, extUninstallDialogScript)
@@ -250,6 +254,7 @@ func (h *Host) extensionUninstallDialogShown(ctx context.Context, handle Handle,
 		return false, "", err
 	}
 	if page.Shown {
+		native.dialog_settled = 1 // a renderer dialog: no native popup is the confirmation
 		return true, "renderer_dialog", nil
 	}
 	return false, "", nil

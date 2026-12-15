@@ -212,7 +212,7 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 				lastClick.Target, lastClick.X, lastClick.Y)
 		}
 		if !errors.Is(dialogErr, errExtensionUninstallDialogMissing) {
-			cause = "extension_uninstall_confirmation_observation_failed"
+			cause = extUninstallObservationCause(dialogErr)
 		}
 		h.log.Warn("cef.extensions.uninstall_dialog", "module", moduleBrowser, "receipt", true,
 			"operation_id", operationID, "handle", handle, "extension_id", id,
