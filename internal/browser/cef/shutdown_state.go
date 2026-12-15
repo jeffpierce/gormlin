@@ -20,6 +20,8 @@ type ShutdownObservation struct {
 	Declined, ShellPermitted, NonShellClosed      bool
 	NativeCallEntered, NativeReturned             bool
 	PendingCreations, LiveBrowsers, NativeWindows uint32
+	WaitingBrowserID, WaitingHandle, WaitingKind  int
+	WaitingClosing                                bool
 	Error                                         error
 }
 

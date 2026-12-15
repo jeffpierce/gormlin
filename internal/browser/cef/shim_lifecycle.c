@@ -216,6 +216,14 @@ void shim_lifecycle_snapshot(shim_lifecycle_snapshot_t* out) {
  for(shim_lifecycle_browser_t* e=shim_lifecycle_browsers;e;e=e->next) {
   if(e->retired) continue;
   if(!e->is_shell)out->non_shell++;
+  /* Give the wait log one real browser from this census. The shell
+   * intentionally stays open until all other owners have retired. */
+  if(!e->is_shell && e->created && !out->waiting_browser_id) {
+   out->waiting_browser_id=e->browser_id;
+   out->waiting_handle=e->handle;
+   out->waiting_kind=e->kind;
+   out->waiting_closing=e->closing;
+  }
   if(e->created) out->live++; else out->pending++;
  }
 }
