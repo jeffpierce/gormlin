@@ -132,9 +132,11 @@ test('an unrelated slow route cannot hide Ollama rows after discovery fails or s
   }
 });
 
-test('a warm Ollama refresh publishes the newer list before a slow sibling returns', async () => {
-  const local = { ...route, route_type_id: 'RT-OLLAMA-LOCAL-PROXY' };
-  const other = { ...route, route_instance_id: 'route-b' };
+for (const type of ['RT-OLLAMA-LOCAL-PROXY', route.route_type_id])
+test(`a warm ${type} refresh publishes the newer list before a slow sibling returns`, async () => {
+  const local = { ...route, route_type_id: type };
+  const other = { ...route, route_instance_id: 'route-b', route_type_id:
+    type === route.route_type_id ? 'RT-OLLAMA-LOCAL-PROXY' : route.route_type_id };
   const source = { ...topology, view: { ...view, routes: [local, other] } };
   const listing = async (r, id, minute) => ({ ...await client.listSourceModels(),
     route_instance_id: r.route_instance_id, route_type_id: r.route_type_id,
