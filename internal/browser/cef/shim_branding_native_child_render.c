@@ -15,6 +15,7 @@ static void branding_outcome(cef_browser_t* browser, cef_frame_t* frame,
                              const char* cause) {
   cef_process_message_t* message =
       shim_read_message("gormlin.brand.frame.v1", 1);
+  cef_frame_t* carrier = shim_branding_receipt_frame(browser, frame);
   cef_list_value_t* list = NULL;
   unsigned short wide[128];
   int i = 0, id = browser != NULL && browser->get_identifier != NULL
@@ -28,13 +29,15 @@ static void branding_outcome(cef_browser_t* browser, cef_frame_t* frame,
   if (list != NULL && shim_read_set_text(list, 0, wide, i)) {
     list->base.release(&list->base);
     list = NULL;
-    if (frame != NULL && frame->send_process_message != NULL) {
-      frame->send_process_message(frame, PID_BROWSER, message);
+    if (carrier != NULL && carrier->send_process_message != NULL) {
+      carrier->send_process_message(carrier, PID_BROWSER, message);
+      carrier->base.release(&carrier->base);
       return;
     }
   }
   if (list != NULL) list->base.release(&list->base);
   if (message != NULL) message->base.release(&message->base);
+  if (carrier != NULL) carrier->base.release(&carrier->base);
   fprintf(stderr, "Gormlin UA branding renderer outcome=%s browser_id=%d cause=%s\n",
           cause == NULL ? "applied" : "failed", id,
           cause == NULL ? "receipt_transport_unavailable" : cause);

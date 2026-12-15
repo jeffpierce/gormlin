@@ -56,7 +56,7 @@ const brandingProbeImportSource = `
 self.importedUA = navigator.userAgent;
 self.importedBrands = navigator.userAgentData.brands;`
 
-const brandingProbePage = `<!doctype html><meta charset=utf-8><title>branding probe</title>
+const brandingProbePage = `<!doctype html><meta charset=utf-8><title>branding probe</title><body>
 <script>` + brandingProbeMetadata + `
 (async () => {
   const workerSource = __WORKER_SOURCE__;

@@ -11,11 +11,12 @@ extern void goCefBrandOutcome(int browser_id, int capture_only,
 static void send_outcome(cef_browser_t* browser, cef_frame_t* frame,
                          const char* cause) {
   cef_process_message_t* message = shim_read_message("gormlin.brand.frame.v1", 1);
+  cef_frame_t* carrier = shim_branding_receipt_frame(browser, frame);
   cef_list_value_t* list;
   unsigned short text[128];
   int n = 0;
   if (message == NULL || message->get_argument_list == NULL ||
-      frame == NULL || frame->send_process_message == NULL) goto failed;
+      carrier == NULL || carrier->send_process_message == NULL) goto failed;
   list = message->get_argument_list(message);
   if (list == NULL) goto failed;
   while (cause != NULL && cause[n] != 0 && n < 127) {
@@ -27,10 +28,12 @@ static void send_outcome(cef_browser_t* browser, cef_frame_t* frame,
     goto failed;
   }
   list->base.release(&list->base);
-  frame->send_process_message(frame, PID_BROWSER, message);
+  carrier->send_process_message(carrier, PID_BROWSER, message);
+  carrier->base.release(&carrier->base);
   return;
 failed:
   if (message != NULL) message->base.release(&message->base);
+  if (carrier != NULL) carrier->base.release(&carrier->base);
   shim_branding_policy_report(browser, frame,
       cause != NULL ? cause : "renderer_receipt_unavailable");
 }
