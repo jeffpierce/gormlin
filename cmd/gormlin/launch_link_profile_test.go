@@ -86,7 +86,7 @@ func TestLinkNamingAMissingProfileIsRefusedWithItsCause(t *testing.T) {
 	defer primary.Close()
 	link := alerts.ActivationPrefix + url.Values{"profile_root": {filepath.Join(t.TempDir(), "removed")}, "event_id": {"probe"}}.Encode()
 	var stdout, stderr bytes.Buffer
-	if code := boot(cliFlags{dataRoot: running, activationURI: link}, &stdout, &stderr, Gate{}, nil); code == exitOK {
+	if code := boot(cliFlags{dataRoot: running, activationURI: link, exitAfterSeconds: -1}, &stdout, &stderr, Gate{}, nil); code == exitOK {
 		t.Fatalf("a link naming a missing profile was opened: %s", stdout.String())
 	}
 	if len(*shown) != 1 || !strings.Contains((*shown)[0].Body, "cannot be opened") {

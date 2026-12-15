@@ -19,17 +19,34 @@ var (
 	bearerValue      = regexp.MustCompile(`(?i)\bBearer\s+[^\s,;]+`)
 )
 
+// A modal alert waits for a person before the diagnostic run timer starts.
+func (f cliFlags) interactiveBoot() bool {
+	return !f.noWindow && !f.dumpTranscript && f.exitAfterSeconds < 0
+}
+
 func alertEarlyFailure(stage string, err error, flags cliFlags, stderr io.Writer) {
-	if flags.noWindow || flags.dumpTranscript {
+	if !flags.interactiveBoot() {
 		return
 	}
 	showBootAlert(nil, stage, err, "", stderr)
 }
 
 func alertEarlyFailureArgs(stage string, err error, args []string, stderr io.Writer) {
-	var flags cliFlags
+	flags := cliFlags{exitAfterSeconds: -1}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
+		if arg == "--" {
+			break
+		}
+		if name, value, inline := strings.Cut(arg, "="); name == "--exit-after-seconds" || name == "-exit-after-seconds" {
+			if !inline && i+1 < len(args) {
+				i++
+				value = args[i]
+			}
+			if seconds, err := strconv.ParseInt(value, 0, strconv.IntSize); err == nil {
+				flags.exitAfterSeconds = int(seconds)
+			}
+		}
 		if value, ok := boolFlagValue(arg, "--no-window", "-no-window"); ok {
 			flags.noWindow = value
 		}

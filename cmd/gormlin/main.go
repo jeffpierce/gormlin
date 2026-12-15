@@ -135,7 +135,7 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	fs.StringVar(&flags.autorunStage, "autorun-stage", "",
 		"diagnostics only: open the named Stage tab on boot (valid: browser)")
 	fs.IntVar(&flags.exitAfterSeconds, "exit-after-seconds", -1,
-		"diagnostics only: shut down N seconds after boot (0 = immediately; unset = run until interrupted)")
+		"diagnostics only: skip startup error dialogs and shut down N seconds after boot (0 = immediately, unset = interactive)")
 	fs.IntVar(&flags.dumpGoroutinesAfterSeconds, "dump-goroutines-after-seconds", 0,
 		"diagnostics only: write every goroutine's stack to <data-root>/logs/goroutines-<unix>.txt N seconds after boot (0 = never)")
 	fs.IntVar(&flags.cpuProfileAfterSeconds, "cpu-profile-after-seconds", 0,

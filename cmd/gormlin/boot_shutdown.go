@@ -81,7 +81,7 @@ func failBoot(ctx context.Context, log *slog.Logger, stage string, err error, l 
 	}
 	alert := "not_shown"
 	alertStarted := time.Now()
-	if code != exitOK && !flags.noWindow && !flags.dumpTranscript && stage != "window" && stage != "headless" && ctx.Err() == nil && !errors.Is(err, errTakeoverHandled) {
+	if code != exitOK && flags.interactiveBoot() && stage != "window" && stage != "headless" && ctx.Err() == nil && !errors.Is(err, errTakeoverHandled) {
 		logPath := ""
 		if fileSink != nil {
 			_, _, _, logPath, _ = fileSink.State()
