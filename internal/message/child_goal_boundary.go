@@ -28,6 +28,10 @@ func (a *Authority) checkChildProviderInput(ctx context.Context, job *dispatchJo
 	if preparingContext {
 		return nil
 	}
+	return a.checkChildBoundaryInput(ctx, job, "before_attribution")
+}
+
+func (a *Authority) checkChildBoundaryInput(ctx context.Context, job *dispatchJob, decisionPoint string) error {
 	first := a.firstAutomaticClaim(job.inboxBoundaryItems, job.inboxBoundaryBatch)
 	if first == "" {
 		return nil
@@ -53,7 +57,8 @@ func (a *Authority) checkChildProviderInput(ctx context.Context, job *dispatchJo
 	a.showGoalHeld(ctx, coord, id, state, first)
 	log := a.logWith(operation, job.op.traceID)
 	log.Info("message: automatic child boundary input held", "receipt", true, "conversation_id", conversation,
-		"goal_id", id, "goal_state", state, "item_id", first, "cause", err)
+		"goal_id", id, "goal_state", state, "item_id", first, "attempt_id", job.currentUsageAttemptID,
+		"decision_point", decisionPoint, "cause", err)
 
 	// Inbox claims are kept as one working turn. Return the exact batch through
 	// the normal settlement port, then claim only direct input into its place.

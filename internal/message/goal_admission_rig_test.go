@@ -13,6 +13,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/homes/homestest"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -34,6 +35,7 @@ type goalAdmissionRig struct {
 	store    *goalAdmissionStore
 	usage    *goalAdmissionUsage
 	jobs     goalAdmissionJobs
+	goalJobs *jobfiles.Store
 	choice   seam.RouteModelCoordinate
 	adapter  *fakeAdapter
 	terminal chan seam.OpaqueID
@@ -63,6 +65,7 @@ func newGoalAdmissionRig(t *testing.T, budgets []seam.GoalBudget) *goalAdmission
 		store: &goalAdmissionStore{pendingWorkTestStore: &pendingWorkTestStore{newFakeStore()}, items: map[seam.OpaqueID][]seam.InboxItem{}},
 		usage: &goalAdmissionUsage{views: map[seam.OpaqueID]*seam.UsageAttemptView{}},
 		jobs:  goalAdmissionJobs{mu: &sync.Mutex{}, callers: map[seam.OpaqueID]seam.DAGGoalSource{}}, terminal: make(chan seam.OpaqueID, 16), heads: map[seam.OpaqueID]seam.OpaqueID{}}
+	r.goalJobs = h.Jobs
 	r.goals.SetUsageReader(r.usage)
 	r.goals.SetValuator(r.usage)
 	r.choice = seam.RouteModelCoordinate{RouteModelIntent: seam.RouteModelIntent{AccountID: "account", RouteInstanceID: "route", RouteTypeID: "RT-ANTHROPIC-API-MESSAGES", RouteGeneration: 4,

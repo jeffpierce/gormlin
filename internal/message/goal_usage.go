@@ -35,13 +35,24 @@ func (a *Authority) attributeGoalUsage(ctx context.Context, job *dispatchJob, at
 			if len(owners) > 1 {
 				cause = "child_conversation_ambiguous"
 			}
+			log := a.logWith(job.op.operationID, job.op.traceID)
+			var recorded []seam.OpaqueID
 			for _, id := range owners {
 				if err := wakes.RecordUnallocatedUsageAttempt(ctx, id, attempt, cause); err != nil {
-					return err
+					if !a.directOperatorInput(job) {
+						return err
+					}
+					log.Warn("message: child usage attribution gap for operator input", "receipt", true,
+						"conversation_id", job.op.conversationID, "goal_id", id, "attempt_id", attempt,
+						"attribution_cause", cause, "cause", err)
+					continue
 				}
+				recorded = append(recorded, id)
 			}
-			a.logWith(job.op.operationID, job.op.traceID).Info("message: child usage recorded without goal membership",
-				"receipt", true, "conversation_id", job.op.conversationID, "goal_ids", owners, "attempt_id", attempt, "cause", cause)
+			if len(recorded) > 0 {
+				log.Info("message: child usage recorded without goal membership",
+					"receipt", true, "conversation_id", job.op.conversationID, "goal_ids", recorded, "attempt_id", attempt, "cause", cause)
+			}
 			return nil
 		}
 	}

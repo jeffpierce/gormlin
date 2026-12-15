@@ -213,16 +213,7 @@ func (a *Authority) dispatchUsageAttempt(ctx context.Context, job *dispatchJob, 
 		}
 		a.mu.Unlock()
 	}()
-	observer := &dispatchUsageObserver{store: a.usageStore, retention: a.usageRetention, id: id, nativeTurnReady: make(chan struct{}), onEffect: func(at time.Time) {
-		rememberPolicyEffect(job, req.Credential)
-		if !job.currentAttemptEffect {
-			job.currentAttemptEffect = true
-			job.currentAttemptEffectAt = at
-		}
-	}}
-	if !preparingContext {
-		observer.onHandoff = func(ctx context.Context) { a.settleInboxDispatch(ctx, job, true, "") }
-	}
+	observer := a.newDispatchUsageObserver(job, req, id, preparingContext)
 	var result seam.DispatchOutcome
 	var err error
 	streamedOut := &streamedOutput{}
@@ -257,6 +248,13 @@ func (a *Authority) dispatchUsageAttempt(ctx context.Context, job *dispatchJob, 
 		counted, streamed := countStreamedOutput(sink)
 		streamedOut = streamed
 		result, err = a.dispatchObservedModel(ctx, job, adapter, req, counted)
+		if observer.preIssueErr != nil {
+			// The adapter can replace the observer error with a transport error.
+			// The observer owns the refusal and no effect marker was attempted.
+			unsent, holdErr := a.endUnsentChildAttempt(ctx, job, id, observer.preIssueErr)
+			finishLive(unsent)
+			return unsent, holdErr
+		}
 		a.observeImageReplayAfterDispatch(ctx, req, images)
 		var refused seam.UsageEffectRefusal
 		if errors.As(err, &refused) && refused.NoEffectQualified() && !observer.effectAttempted {

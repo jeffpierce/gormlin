@@ -3,9 +3,10 @@ package message
 import (
 	"context"
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"sync"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type dispatchUsageObserver struct {
@@ -16,6 +17,8 @@ type dispatchUsageObserver struct {
 	nativeTurnOnce  sync.Once
 	nativeTurnMu    sync.RWMutex
 	nativeTurnErr   error
+	preIssue        func(context.Context) error
+	preIssueErr     error
 	onEffect        func(time.Time)
 	onHandoff       func(context.Context)
 	// Any ambiguous marker error remains possible effect. Only the usage
@@ -24,9 +27,36 @@ type dispatchUsageObserver struct {
 	failure         error
 }
 
+func (a *Authority) newDispatchUsageObserver(job *dispatchJob, req seam.DispatchRequest, id seam.OpaqueID, preparingContext bool) *dispatchUsageObserver {
+	observer := &dispatchUsageObserver{store: a.usageStore, retention: a.usageRetention, id: id, nativeTurnReady: make(chan struct{}), onEffect: func(at time.Time) {
+		rememberPolicyEffect(job, req.Credential)
+		if !job.currentAttemptEffect {
+			job.currentAttemptEffect = true
+			job.currentAttemptEffectAt = at
+		}
+	}}
+	if !preparingContext {
+		observer.onHandoff = func(ctx context.Context) { a.settleInboxDispatch(ctx, job, true, "") }
+		if req.Binding.ExecutionMode == seam.ExecutionModeOrdinary {
+			observer.preIssue = func(ctx context.Context) error {
+				return a.checkChildBoundaryInput(ctx, job, "before_effect")
+			}
+		}
+	}
+	return observer
+}
+
 func (o *dispatchUsageObserver) BeforeEffect(ctx context.Context, e seam.UsageEffect) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if o.preIssue != nil && !o.effectAttempted {
+		if o.preIssueErr == nil {
+			o.preIssueErr = o.preIssue(ctx)
+		}
+		if o.preIssueErr != nil {
+			return o.preIssueErr
+		}
 	}
 	at := time.Now().UTC()
 	err := o.store.MarkEffect(ctx, o.id, e)

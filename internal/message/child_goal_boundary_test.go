@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -17,70 +18,122 @@ import (
 
 func TestOrdinaryChildRedispatchRescopesLateGoalHold(t *testing.T) {
 	for _, action := range []seam.GoalAction{seam.GoalPause, seam.GoalStop} {
-		t.Run(string(action), func(t *testing.T) {
-			r := childRedispatchRig(t)
-			owner := &childBoundaryInbox{goalAdmissionStore: r.store}
-			r.a.store = owner
-			usage := &childBoundaryUsage{goalWakeUsageRecorder: goalWakeUsageRecorder{goalAdmissionUsage: r.usage}}
-			r.a.usageStore = usage
-			revision := r.accounting().Revision
-			usage.afterBegin = func(ctx context.Context) error {
-				usage.afterBegin = nil
-				_, err := r.goals.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "late-hold",
-					GoalID: r.goal.GoalID, GoalRevision: revision, Action: action}, childHoldOperator())
-				return err
-			}
-			cmd := r.command("child-conversation", "helper", &seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: r.endpoint})
-			cmd.Origin.ConversationID = cmd.ConversationID
-			op := &opState{operationID: seam.NewOpaqueID(), traceID: "00112233445566778899aabbccddeeff", commandID: cmd.CommandID,
-				conversationID: cmd.ConversationID, configRevision: seam.ConfigRevisionInt(1)}
-			cmd.OperationID, cmd.TraceID = op.operationID, op.traceID
-			binding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: r.choice.AccountID, RouteTypeID: r.choice.RouteTypeID,
-				RouteInstanceID: r.choice.RouteInstanceID, RouteGeneration: r.choice.RouteGeneration, VendorModelID: r.choice.VendorModelID,
-				ExecutionMode: seam.ExecutionModeOrdinary}
-			working := &seam.WorkingTurnSequence{Revision: 1, Turns: []seam.WorkingTurn{
-				{Sequence: 1, Role: seam.WorkingTurnAssistant, Content: seam.TextContent("retained prior round")},
-			}}
-			for _, item := range []seam.InboxItem{
-				{ItemID: "automatic", Origin: seam.InboxOriginOperator, SourceRef: seam.InboxSourceReviewFeedback, Content: seam.TextContent("held feedback")},
-				{ItemID: "operator", Origin: seam.InboxOriginOperator, Content: seam.TextContent("direct input")},
-			} {
-				item.ConversationID = cmd.ConversationID
-				r.store.queue(item)
-			}
-			var sent []string
-			adapter := &fakeAdapter{behavior: func(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
-				for _, turn := range req.WorkingTurns.Turns {
-					for _, block := range turn.Content.Blocks {
-						sent = append(sent, block.Text)
+		for _, stage := range []string{"before_attribution", "during_attribution"} {
+			t.Run(string(action)+"/"+stage, func(t *testing.T) {
+				r := childRedispatchRig(t)
+				owner := &childBoundaryInbox{goalAdmissionStore: r.store}
+				r.a.store = owner
+				var sent string
+				adapter := &fakeAdapter{behavior: func(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
+					out, err := r.provide(ctx, req, sink)
+					if err != nil {
+						// Deliberately lose error identity and report a misleading start.
+						started := true
+						return seam.DispatchOutcome{Started: &started}, fmt.Errorf("adapter transport failed: %v", err)
 					}
+					sent += boundaryProviderText(req)
+					return out, nil
+				}}
+				job, req, usage := claimChildRedispatch(t, r, adapter)
+				hold := func() { r.apply("late-hold", action) }
+				calls := 1
+				if stage == "before_attribution" {
+					usage.afterBegin = func(context.Context) error {
+						usage.afterBegin = nil
+						hold()
+						return nil
+					}
+				} else {
+					calls = 2 // The first adapter reaches BeforeEffect, then refuses.
+					r.a.goalExecutions = &childBoundaryAttribution{Runtime: r.goals, onLookup: hold}
 				}
-				return r.provide(ctx, req, sink)
-			}}
-			job := &dispatchJob{op: op, cmd: cmd, binding: binding, working: working, segmentProviderEffect: true,
-				provider: providerSnapshot{adapter: adapter, hasMetadata: true, metadata: seam.UsageBindingMetadata{
-					VendorID: "anthropic", BillingLaneID: "payer", IntendedClass: "metered-api",
-				}}}
-			if err := r.a.prepareInboxBoundary(r.ctx, job, working); err != nil {
-				t.Fatal(err)
-			}
-			req := seam.DispatchRequest{Binding: binding, Command: cmd, WorkingTurns: working, Credential: fakeHandle{ref: "credential", gen: 5}}
-			out, err := r.a.dispatchWithUsage(r.ctx, job, adapter, req, &fakeSink{})
-			if err != nil || out.TerminalEventType != seam.StreamMessageCompleted {
-				t.Fatalf("redispatch: outcome=%+v err=%v", out, err)
-			}
-			if adapter.callCount() != 1 || !strings.Contains(strings.Join(sent, " "), "direct input") ||
-				strings.Contains(strings.Join(sent, " "), "held feedback") || !slices.Equal(finishedItems(r), []seam.OpaqueID{"operator"}) {
-				t.Fatalf("calls=%d provider input=%q delivered=%v", adapter.callCount(), sent, finishedItems(r))
-			}
-			pending, _ := owner.PrepareInboxStart(r.ctx, cmd.ConversationID)
-			if len(pending) != 1 || pending[0].ItemID != "automatic" ||
-				len(usage.results) != 2 || !usage.results[0].NoEffectQualified || usage.results[1].NoEffectQualified {
-				t.Fatalf("pending=%v attempt outcomes=%+v", inboxIDs(pending), usage.results)
-			}
-			t.Logf("%s after claim: automatic row pending, one operator-only provider call, withheld attempt qualified no effect", action)
-		})
+				out, err := r.a.dispatchWithUsage(r.ctx, job, adapter, req, &fakeSink{})
+				if err != nil || out.TerminalEventType != seam.StreamMessageCompleted {
+					t.Fatalf("redispatch: outcome=%+v err=%v", out, err)
+				}
+				if adapter.callCount() != calls || !strings.Contains(sent, "direct input") || strings.Contains(sent, "held feedback") {
+					t.Fatalf("adapter invocations=%d sent input=%q", adapter.callCount(), sent)
+				}
+				checkChildBoundarySettlement(t, r, usage, 1)
+				t.Logf("%s %s: automatic input pending, direct input delivered, one usage effect and two distinct settlements", action, stage)
+			})
+		}
 	}
+}
+
+func claimChildRedispatch(t *testing.T, r *goalAdmissionRig, adapter seam.ProviderAdapter) (*dispatchJob, seam.DispatchRequest, *childBoundaryUsage) {
+	t.Helper()
+	usage := &childBoundaryUsage{goalWakeUsageRecorder: goalWakeUsageRecorder{goalAdmissionUsage: r.usage}}
+	r.a.usageStore = usage
+	cmd := r.command("child-conversation", "helper", &seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: r.endpoint})
+	cmd.Origin.ConversationID = cmd.ConversationID
+	op := &opState{operationID: seam.NewOpaqueID(), traceID: "00112233445566778899aabbccddeeff", commandID: cmd.CommandID,
+		conversationID: cmd.ConversationID, configRevision: seam.ConfigRevisionInt(1),
+		generalSettings: seam.GeneralSettings{ContextCompaction: seam.DefaultContextCompactionSettings()}}
+	cmd.OperationID, cmd.TraceID = op.operationID, op.traceID
+	binding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: r.choice.AccountID, RouteTypeID: r.choice.RouteTypeID,
+		RouteInstanceID: r.choice.RouteInstanceID, RouteGeneration: r.choice.RouteGeneration, VendorModelID: r.choice.VendorModelID,
+		ExecutionMode: seam.ExecutionModeOrdinary}
+	working := &seam.WorkingTurnSequence{Revision: 1, Turns: []seam.WorkingTurn{
+		{Sequence: 1, Role: seam.WorkingTurnAssistant, Content: seam.TextContent("retained prior round")},
+	}}
+	for _, item := range []seam.InboxItem{
+		{ItemID: "automatic", Origin: seam.InboxOriginOperator, SourceRef: seam.InboxSourceReviewFeedback, Content: seam.TextContent("held feedback")},
+		{ItemID: "operator", Origin: seam.InboxOriginOperator, Content: seam.TextContent("direct input")},
+	} {
+		item.ConversationID = cmd.ConversationID
+		r.store.queue(item)
+	}
+	job := &dispatchJob{op: op, cmd: cmd, binding: binding, working: working, segmentProviderEffect: true,
+		provider: providerSnapshot{adapter: adapter, hasMetadata: true, metadata: seam.UsageBindingMetadata{
+			VendorID: "anthropic", BillingLaneID: "payer", IntendedClass: "metered-api",
+		}}}
+	if err := r.a.prepareInboxBoundary(r.ctx, job, working); err != nil {
+		t.Fatal(err)
+	}
+	req := seam.DispatchRequest{Binding: binding, Command: cmd, WorkingTurns: working, Credential: fakeHandle{ref: "credential", gen: 5}}
+	return job, req, usage
+}
+
+func boundaryProviderText(req seam.DispatchRequest) string {
+	var sent strings.Builder
+	for _, turn := range req.WorkingTurns.Turns {
+		for _, block := range turn.Content.Blocks {
+			sent.WriteString(block.Text)
+		}
+	}
+	return sent.String()
+}
+
+func checkChildBoundarySettlement(t *testing.T, r *goalAdmissionRig, usage *childBoundaryUsage, withheld int) {
+	t.Helper()
+	pending, err := r.a.store.(seam.InboxStore).PrepareInboxStart(r.ctx, "child-conversation")
+	if err != nil || !slices.Equal(inboxIDs(pending), []seam.OpaqueID{"automatic"}) ||
+		!slices.Equal(finishedItems(r), []seam.OpaqueID{"operator"}) {
+		t.Fatalf("pending=%v delivered=%v err=%v", inboxIDs(pending), finishedItems(r), err)
+	}
+	if len(usage.results) != withheld+1 || !usage.results[withheld-1].NoEffectQualified ||
+		usage.results[withheld].NoEffectQualified ||
+		slices.Contains(usage.effects, usage.finished[withheld-1]) ||
+		!slices.Contains(usage.effects, usage.finished[withheld]) {
+		t.Fatalf("results=%+v settled=%v effects=%v", usage.results, usage.finished, usage.effects)
+	}
+	if usage.finished[withheld-1] == usage.finished[withheld] {
+		t.Fatalf("one attempt settled twice: %v", usage.finished)
+	}
+}
+
+type childBoundaryAttribution struct {
+	*goalruntime.Runtime
+	onLookup func()
+}
+
+func (r *childBoundaryAttribution) GoalChildConversationGoals(conversation seam.OpaqueID) ([]seam.OpaqueID, error) {
+	if hook := r.onLookup; hook != nil {
+		r.onLookup = nil
+		hook()
+	}
+	return r.Runtime.GoalChildConversationGoals(conversation)
 }
 
 func childRedispatchRig(t *testing.T) *goalAdmissionRig {
@@ -148,10 +201,18 @@ func (s *childBoundaryInbox) FinishInbox(ctx context.Context, ids []seam.OpaqueI
 
 type childBoundaryUsage struct {
 	goalWakeUsageRecorder
-	results []seam.UsageAttemptResult
+	results  []seam.UsageAttemptResult
+	effects  []seam.OpaqueID
+	finished []seam.OpaqueID
 }
 
-func (s *childBoundaryUsage) FinishAttempt(_ context.Context, _ seam.OpaqueID, result seam.UsageAttemptResult) error {
+func (s *childBoundaryUsage) MarkEffect(_ context.Context, id seam.OpaqueID, _ seam.UsageEffect) error {
+	s.effects = append(s.effects, id)
+	return nil
+}
+
+func (s *childBoundaryUsage) FinishAttempt(_ context.Context, id seam.OpaqueID, result seam.UsageAttemptResult) error {
+	s.finished = append(s.finished, id)
 	s.results = append(s.results, result)
 	return nil
 }
