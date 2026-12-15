@@ -92,6 +92,8 @@ func (p *unixProcess) terminateRequest(ctx context.Context) (error, func()) {
 	p.terminateErr = failure("terminate_unconfirmed", seam.ErrJobProcessTerminateUnconfirmed)
 	if err := procgroup.Kill(int(p.id.PID)); err != nil {
 		wrapped := failure("terminate_request", err)
+		// A returned refusal permits another request against this group.
+		p.terminateAttempted = false
 		p.terminateErr = wrapped
 		return wrapped, func() {
 			p.log.Error("job group termination rejected", append([]any{"module", "jobs", "pid", p.id.PID, "pgid", p.id.PID}, errorFields(wrapped)...)...)

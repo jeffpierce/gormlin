@@ -9,9 +9,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Cancel stops a job at once and records the stop afterward. It acts first:
-// the owned process group is ended before any durable write, so a slow or busy
-// job store can never delay a stop. No revision or expected id is compared; the
+// Cancel issues a fresh stop before recording it. If the live replay index
+// fills, the action journal distinguishes new commands from replays before
+// another effect is issued. No revision or expected id is compared. The
 // job is named by JobID and its current attempt is resolved here. A repeat (the
 // job already stopping or ended) is a success whose Disposition says so. The one
 // authority check kept is that the actor is the job's own principal; any of its endpoints (the desktop, the phone)
@@ -20,6 +20,9 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 	arrived := time.Now()
 	if command.JobID == "" {
 		return seam.JobCancelAdmission{}, problem(seam.CodeJobInvalid, "job_id is required")
+	}
+	if command.CommandID == "" {
+		return seam.JobCancelAdmission{}, problem(seam.CodeJobInvalid, "cancel command identity is invalid")
 	}
 	if a.closing.Load() {
 		a.note(slog.LevelInfo, "job cancel not applied", "receipt", true, "job_id", command.JobID, "command_id", command.CommandID,
@@ -53,19 +56,23 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 		first  = true
 		killed = termPending
 		killMS int64
+		stop   *liveStop
+		fresh  bool
 	)
 	if e != nil {
+		stop, fresh = e.reserveStop(command.CommandID)
+		if stop != nil && !fresh {
+			if killed, err = stop.previousResult(ctx); err != nil {
+				return seam.JobCancelAdmission{}, err
+			}
+		}
 		// Held shared until the record is written: the owner's settlement waits
 		// for it, so the outcome it reads includes this stop.
 		e.recordMu.RLock()
-		first = !e.cancelIntent.Swap(true)
-		e.launchCancel() // Stops creation only if native creation has not happened.
-		started := time.Now()
-		killed = a.killFirst(e, command.CommandID)
-		killMS = time.Since(started).Milliseconds()
-		a.note(slog.LevelInfo, "job stop issued", "receipt", true, "job_id", command.JobID, "job_attempt_id", command.JobAttemptID,
-			"command_id", command.CommandID, "operation_id", actor.OperationID, "decision", killDecision(killed, first),
-			"qualify_ms", qualifyMS, "kill_ms", killMS)
+		if fresh {
+			killed, first, killMS = a.issueStop(e, command, qualifyMS)
+			stop.result = killed
+		}
 	}
 	started := time.Now()
 	recordCtx, cancel := durableContext() // The stop does not depend on the caller's request staying open.
@@ -73,6 +80,14 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 	cancel()
 	recordMS := time.Since(started).Milliseconds()
 	if e != nil {
+		if fresh {
+			close(stop.recorded)
+		} else if stop == nil && !admission.Replayed && admission.Job.State != seam.JobTerminal {
+			// Never evict a known ID and turn a replay into a new effect.
+			a.note(slog.LevelWarn, "live stop index full", "job_id", command.JobID, "limit", seam.JobMaxActionsPerJob,
+				"effect", "checked the action journal before issuing this stop")
+			killed, first, killMS = a.issueStop(e, command, qualifyMS)
+		}
 		e.recordMu.RUnlock()
 	}
 	recorded := err == nil
@@ -90,8 +105,14 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 	// The store reports the stop intent. Only the execution owner knows
 	// whether the native request failed. Keep the recorded action intact
 	// for executeCancel, which reports the outcome of the follow-up.
-	if killed == termFailed && admission.Job.State != seam.JobTerminal {
+	if admission.Replayed && admission.Job.State != seam.JobTerminal {
+		if admission.Action.State == seam.JobActionFailed || (admission.Action.State == seam.JobActionAdmitted && killed == termFailed) {
+			admission.Disposition = seam.JobCancelStopFailed
+		}
+	} else if killed == termFailed && admission.Job.State != seam.JobTerminal {
 		admission.Disposition = seam.JobCancelStopFailed
+	} else if first && killed == termRequested && admission.Disposition == seam.JobCancelAlreadyStopping {
+		admission.Disposition = seam.JobCancelStopping
 	} else if !first && admission.Disposition == seam.JobCancelStopping {
 		admission.Disposition = seam.JobCancelAlreadyStopping
 	}
@@ -99,7 +120,7 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 		"command_id", command.CommandID, "operation_id", actor.OperationID, "disposition", admission.Disposition,
 		"replayed", admission.Replayed, "recorded", recorded, "qualify_ms", qualifyMS, "kill_ms", killMS, "record_ms", recordMS,
 		"total_ms", time.Since(arrived).Milliseconds())
-	if admission.Replayed || admission.Job.State == seam.JobTerminal || !a.beginControl() {
+	if admission.Replayed || (!fresh && stop != nil && !recorded) || admission.Job.State == seam.JobTerminal || !a.beginControl() {
 		return admission, nil
 	}
 	// Each stop's remaining work (a kill that had to wait for launch, and the

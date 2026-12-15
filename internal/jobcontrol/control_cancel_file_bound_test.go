@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -124,6 +125,48 @@ func TestLiveStopWhoseReceiptIsOverTheFileBoundSaysSoAndStillStops(t *testing.T)
 	}
 	if strings.Contains(lines, "nothing was stopped") {
 		t.Fatalf("a line says nothing was stopped after the stop was issued:\n%s", lines)
+	}
+}
+
+func TestLiveStopWhoseRefusalIsReplayedThenRetried(t *testing.T) {
+	refusal := errors.New("terminate refused")
+	p := &scriptedProcess{answers: []error{refusal, refusal}}
+	rig := newLiveStopRig(t, p)
+	first := rig.stop(t, "one")
+	if first.Disposition != seam.JobCancelStopFailed || p.calls.Load() != 2 {
+		t.Fatalf("first request and follow-up: %s, calls=%d", first.Disposition, p.calls.Load())
+	}
+	replay := rig.stop(t, "one")
+	if !replay.Replayed || replay.Action.State != seam.JobActionFailed || replay.Disposition != seam.JobCancelStopFailed ||
+		replay.Action.Receipt.ReceiptID != first.Action.Receipt.ReceiptID || p.calls.Load() != 2 {
+		t.Fatalf("replay: %s, action=%s, calls=%d", replay.Disposition, replay.Action.State, p.calls.Load())
+	}
+	retry := rig.stop(t, "two")
+	if retry.Replayed || retry.Disposition != seam.JobCancelStopping || p.calls.Load() != 3 {
+		t.Fatalf("retry: %s, calls=%d", retry.Disposition, p.calls.Load())
+	}
+	if saved := rig.stop(t, "two"); !saved.Replayed || saved.Action.State != seam.JobActionRequested || p.calls.Load() != 3 {
+		t.Fatalf("replayed retry: %s, calls=%d", saved.Action.State, p.calls.Load())
+	}
+	if earlier := rig.stop(t, "one"); earlier.Disposition != seam.JobCancelStopFailed || p.calls.Load() != 3 {
+		t.Fatalf("earlier refusal: %s, calls=%d", earlier.Disposition, p.calls.Load())
+	}
+}
+
+func TestStopReplayAcrossLiveIndexLimit(t *testing.T) {
+	p := &refusingProcess{}
+	rig := newLiveStopRig(t, p)
+	for i := 0; i <= seam.JobMaxActionsPerJob; i++ {
+		if got := rig.stop(t, fmt.Sprintf("stop-%d", i)); got.Disposition != seam.JobCancelStopFailed || got.Replayed {
+			t.Fatalf("stop %d: %+v", i, got)
+		}
+	}
+	calls := p.calls.Load()
+	for _, i := range []int{0, seam.JobMaxActionsPerJob} {
+		got := rig.stop(t, fmt.Sprintf("stop-%d", i))
+		if !got.Replayed || got.Disposition != seam.JobCancelStopFailed || p.calls.Load() != calls {
+			t.Fatalf("replay %d: %s, calls=%d, expected %d", i, got.Disposition, p.calls.Load(), calls)
+		}
 	}
 }
 

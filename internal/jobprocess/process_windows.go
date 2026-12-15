@@ -85,7 +85,7 @@ func (p *process) terminateRequest(ctx context.Context) (error, func()) {
 	if p.terminateAttempted {
 		return p.terminateErr, nil
 	}
-	p.terminateAttempted = true
+	p.terminateAttempted, p.terminateKnown = true, false
 	p.terminateErr = failure("terminate_unconfirmed", seam.ErrJobProcessTerminateUnconfirmed)
 	var err error
 	var spared func()
@@ -102,6 +102,9 @@ func (p *process) terminateRequest(ctx context.Context) (error, func()) {
 	}
 	if err != nil {
 		wrapped := failure("terminate_request", err)
+		// Only a returned refusal permits another request. Success and
+		// an uncertain outcome remain latched.
+		p.terminateAttempted = false
 		p.terminateErr, p.terminateKnown = wrapped, true
 		return wrapped, func() {
 			if spared != nil {
