@@ -34,5 +34,5 @@ func nativeAXTarget(ctx context.Context, h *Host, handle Handle) (platformAXTarg
 func nativeAXSource() string { return "mac_ax" }
 
 func selectPlatformAX(response computeruse.Response, _ platformAXTarget) ([]computeruse.Element, error) {
-	return response.Elements, nil
+	return selectDocumentSubtree(response.Elements)
 }
