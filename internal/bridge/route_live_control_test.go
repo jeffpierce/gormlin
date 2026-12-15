@@ -145,8 +145,13 @@ func TestLiveControlHistoryRemainsBoundedAfterTrimming(t *testing.T) {
 	case <-time.After(historyReplyLimit):
 		t.Fatalf("live control route did not post its bounded reply within %s", historyReplyLimit)
 	}
-	if limit := <-owner.asked; limit != seam.LiveControlMaxHistory {
-		t.Fatalf("history owner was asked for %d rows, want %d", limit, seam.LiveControlMaxHistory)
+	select {
+	case limit := <-owner.asked:
+		if limit != seam.LiveControlMaxHistory {
+			t.Fatalf("history owner was asked for %d rows, want %d", limit, seam.LiveControlMaxHistory)
+		}
+	default:
+		t.Fatal("live control route replied without asking the history owner")
 	}
 	var response struct {
 		Payload struct {
