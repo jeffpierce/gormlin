@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <wchar.h>
 #include "gormlin_host_hash.h"
+#include "bootstrap-timed-launch.h"
 
 fp_string_userfree_free_t p_cef_string_userfree_utf16_free;
 fp_process_message_create_t p_cef_process_message_create;
@@ -153,14 +154,16 @@ static HMODULE load_host(start_failure_t* failure) {
   return module;
 }
 
+static const char* g_launch = "unknown"; /* timed | interactive, from argv */
+
 /* Last startup failure, independent of the Go data root and stderr. Do not
  * log arguments, document names, paths from argv, or DLL contents. A GUI
  * launch with no error stream still gets a diagnosis and a repair action. */
 static void shim_windows_host_refusal(const char* stage, const char* cause, DWORD error, DWORD status) {
   char receipt[512];
   int n = snprintf(receipt, sizeof(receipt), "CEF_SANDBOX|host|outcome=refused|stage=%s|cause=%s"
-                   "|win32_error=%lu|ntstatus=0x%08lx|pid=%lu\r\n",
-                   stage, cause, error, status, GetCurrentProcessId());
+                   "|launch=%s|win32_error=%lu|ntstatus=0x%08lx|pid=%lu\r\n",
+                   stage, cause, g_launch, error, status, GetCurrentProcessId());
   if (n <= 0 || (size_t)n >= sizeof(receipt)) return;
   WCHAR path[1024];
   DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", path, sizeof(path)/sizeof(*path));
@@ -181,6 +184,9 @@ static void shim_windows_host_refusal(const char* stage, const char* cause, DWOR
   if (err && err != INVALID_HANDLE_VALUE &&
       WriteFile(err, receipt, (DWORD)n, &wrote, NULL) && wrote == (DWORD)n) return;
   OutputDebugStringA(receipt);
+  /* --exit-after-seconds: nobody dismisses a modal and the Go timer never
+   * started. The receipt file and debug string above are the diagnosis. */
+  if (strcmp(g_launch, "timed") == 0) return;
   char message[768];
   snprintf(message, sizeof(message),
            "Gormlin couldn't start safely. Repair or reinstall the current package.\r\n\r\n"
@@ -267,6 +273,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR command_line,
     return 70;
   }
   shim_windows_role_t role = shim_windows_role(argc, argv);
+  g_launch = gormlin_timed_launch(argc, argv) ? "timed" : "interactive";
   if (role.types) {
     const char* cause = shim_windows_child_refusal(role);
     int exempt = shim_windows_child_exempt(role);

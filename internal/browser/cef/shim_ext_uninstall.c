@@ -50,7 +50,9 @@ static int anchor(cef_browser_host_t* host, unsigned long long owner, shim_ext_u
 typedef struct {
   HWND main;
   shim_ext_uninstall_t* state;
+  DWORD thread;
   HWND found;
+  unsigned int count;
 } popup_snapshot_t;
 
 static BOOL CALLBACK snapshot_popup(HWND popup, LPARAM data) {
@@ -68,7 +70,11 @@ static BOOL CALLBACK snapshot_popup(HWND popup, LPARAM data) {
 void shim_ext_uninstall_snapshot_popups(unsigned long long owner, shim_ext_uninstall_t* state) {
   state->popup_count = 0;
   state->popup_snapshot_overflow = 0;
-  popup_snapshot_t snapshot = {(HWND)(uintptr_t)owner, state, NULL};
+  state->dialog = 0;
+  state->dialog_thread = 0;
+  state->dialog_candidates = 0;
+  state->dialog_settled = 0;
+  popup_snapshot_t snapshot = {(HWND)(uintptr_t)owner, state, 0, NULL, 0};
   EnumWindows(snapshot_popup, (LPARAM)&snapshot);
 }
 
@@ -78,37 +84,55 @@ static int popup_preexisted(HWND popup, shim_ext_uninstall_t* state) {
   return 0;
 }
 
+static int dialog_class(HWND popup) {
+  wchar_t class_name[128] = {0};
+  GetClassNameW(popup, class_name, (int)(sizeof(class_name) / sizeof(class_name[0])));
+  return wcscmp(class_name, L"#32770") == 0 || wcscmp(class_name, L"Chrome_WidgetWin_1") == 0;
+}
+
+/* Count every candidate instead of taking the first: a confirmation is only
+ * identified when exactly one new dialog-class popup appeared on the thread
+ * that owns the control browser's window. */
 static BOOL CALLBACK find_new_popup(HWND popup, LPARAM data) {
   popup_snapshot_t* snapshot = (popup_snapshot_t*)data;
   if (popup == snapshot->main || !IsWindowVisible(popup) || !GetWindow(popup, GW_OWNER) ||
       GetAncestor(popup, GA_ROOTOWNER) != snapshot->main ||
-      popup_preexisted(popup, snapshot->state)) return TRUE;
-  wchar_t class_name[128] = {0};
-  GetClassNameW(popup, class_name, (int)(sizeof(class_name) / sizeof(class_name[0])));
-  if (wcscmp(class_name, L"#32770") == 0 || wcscmp(class_name, L"Chrome_WidgetWin_1") == 0) {
-    snapshot->found = popup;
-    return FALSE;
-  }
+      popup_preexisted(popup, snapshot->state) ||
+      GetWindowThreadProcessId(popup, NULL) != snapshot->thread || !dialog_class(popup)) return TRUE;
+  snapshot->found = popup;
+  snapshot->count++;
   return TRUE;
 }
 
-static HWND uninstall_dialog(HWND main, shim_ext_uninstall_t* state) {
-  if (state->popup_snapshot_overflow) return NULL;
-  popup_snapshot_t snapshot = {main, state, NULL};
-  /* Find a visible owned popup created after the click. */
-  EnumWindows(find_new_popup, (LPARAM)&snapshot);
-  return snapshot.found;
+/* The recorded confirmation while it is still that window; never a search. */
+static HWND recorded_dialog(HWND main, shim_ext_uninstall_t* state) {
+  HWND dialog = (HWND)(uintptr_t)state->dialog;
+  if (!dialog || !IsWindow(dialog) || GetWindowThreadProcessId(dialog, NULL) != state->dialog_thread ||
+      GetAncestor(dialog, GA_ROOTOWNER) != main || !dialog_class(dialog)) return NULL;
+  return dialog;
 }
 #endif
 
 int shim_ext_uninstall_dialog_shown(unsigned long long owner, shim_ext_uninstall_t* state) {
 #if defined(_WIN32)
   HWND main = (HWND)(uintptr_t)owner;
-  HWND popup = IsWindow(main) ? uninstall_dialog(main, state) : NULL;
-  if (!popup) return 0;
-  wchar_t class_name[128] = {0};
-  GetClassNameW(popup, class_name, (int)(sizeof(class_name) / sizeof(class_name[0])));
-  return wcscmp(class_name, L"#32770") == 0 || wcscmp(class_name, L"Chrome_WidgetWin_1") == 0;
+  if (state->dialog) {
+    HWND dialog = recorded_dialog(main, state);
+    return dialog && IsWindowVisible(dialog);
+  }
+  if (state->dialog_settled || state->popup_snapshot_overflow || !IsWindow(main)) return 0;
+  HWND child = (HWND)(uintptr_t)state->child;
+  popup_snapshot_t snapshot = {main, state, 0, NULL, 0};
+  if (child && IsWindow(child)) snapshot.thread = GetWindowThreadProcessId(child, NULL);
+  if (!snapshot.thread) return 0;
+  EnumWindows(find_new_popup, (LPARAM)&snapshot);
+  state->dialog_candidates = snapshot.count;
+  if (snapshot.count == 0) return 0;
+  state->dialog_settled = 1;
+  if (snapshot.count > 1) return -1;
+  state->dialog = (unsigned long long)(uintptr_t)snapshot.found;
+  state->dialog_thread = snapshot.thread;
+  return 1;
 #else
   (void)owner; (void)state;
   return 0;
@@ -117,11 +141,11 @@ int shim_ext_uninstall_dialog_shown(unsigned long long owner, shim_ext_uninstall
 
 int shim_ext_uninstall_close_dialog(unsigned long long owner, shim_ext_uninstall_t* state) {
 #if defined(_WIN32)
-  HWND dialog = uninstall_dialog((HWND)(uintptr_t)owner, state);
+  /* Only the confirmation recorded by dialog_shown. Without one (never seen,
+   * renderer-drawn or ambiguous) nothing is messaged; the caller retires the
+   * control browser instead. */
+  HWND dialog = recorded_dialog((HWND)(uintptr_t)owner, state);
   if (!dialog) return 0;
-  wchar_t class_name[128] = {0};
-  GetClassNameW(dialog, class_name, (int)(sizeof(class_name) / sizeof(class_name[0])));
-  if (wcscmp(class_name, L"#32770") != 0 && wcscmp(class_name, L"Chrome_WidgetWin_1") != 0) return 0;
   DWORD_PTR result = 0;
   if (SendMessageTimeoutW(dialog, WM_CLOSE, 0, 0,
       SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &result) == 0) return -1;

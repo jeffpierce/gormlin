@@ -15,6 +15,33 @@ import (
 	"time"
 )
 
+var errExtensionUninstallDialogAmbiguous = errors.New("more than one new owned popup could be Chrome's uninstall confirmation")
+
+// logExtensionUninstallDialogIdentity records the decision that fixes which
+// native window is the confirmation. An ambiguous sighting is an error: the
+// caller retires the control browser and no popup is messaged.
+func (h *Host) logExtensionUninstallDialogIdentity(handle Handle, native *C.shim_ext_uninstall_t, before C.ulonglong, shown C.int) error {
+	if shown < 0 {
+		h.log.Warn("cef.extensions.uninstall_dialog_identity", "module", moduleBrowser, "receipt", true,
+			"handle", handle, "outcome", "ambiguous", "candidates", uint(native.dialog_candidates),
+			"effect", "control_browser_retired_no_popup_messaged")
+		return errExtensionUninstallDialogAmbiguous
+	}
+	if before == 0 && native.dialog != 0 {
+		h.log.Info("cef.extensions.uninstall_dialog_identity", "module", moduleBrowser, "receipt", true,
+			"handle", handle, "outcome", "recorded", "dialog", uint64(native.dialog),
+			"thread", uint64(native.dialog_thread), "candidates", uint(native.dialog_candidates))
+	}
+	return nil
+}
+
+func extUninstallObservationCause(err error) string {
+	if errors.Is(err, errExtensionUninstallDialogAmbiguous) {
+		return "extension_uninstall_confirmation_ambiguous"
+	}
+	return "extension_uninstall_confirmation_observation_failed"
+}
+
 func (h *Host) finishExtensionUninstall(handle Handle, native *C.shim_ext_uninstall_t) {
 	if err := h.Do(func() error {
 		C.shim_ext_uninstall_end(C.int(handle), native)
@@ -44,7 +71,7 @@ func (h *Host) closeExtensionUninstallNativeDialog(owner C.ulonglong, native *C.
 	})
 	h.log.Info("cef.extensions.uninstall_dialog_close", "module", moduleBrowser, "receipt", true,
 		"operation_id", operationID, "handle", handle, "extension_id", id, "stage", stage,
-		"found", result != 0, "closed", result == 1, "error", err)
+		"found", result != 0, "closed", result == 1, "recorded_dialog", uint64(native.dialog), "error", err)
 	if err != nil {
 		return fmt.Errorf("close Chrome uninstall confirmation at %s: %w", stage, err)
 	}
