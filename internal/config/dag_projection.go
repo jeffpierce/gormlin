@@ -22,27 +22,20 @@ func (a *Authority) ReadDAGAgents(ctx context.Context, ids []seam.OpaqueID) (uin
 	return revision, rows, err
 }
 
-// maxDAGAgentProjection bounds the distinct agents one projection resolves;
-// each costs a Palace read in HydrateDAGAgents.
-const maxDAGAgentProjection = 33
-
 // SnapshotDAGAgents shares the caller's cold snapshot without delivering config
 // subscribers or exposing instructions, credentials, or binding secrets.
 func (a *Authority) SnapshotDAGAgents(ctx context.Context, ids []seam.OpaqueID) (uint64, []seam.DAGAgentSummary, error) {
 	if a == nil {
-		return 0, nil, agentUnavailable("projection_owner_or_bound")
+		return 0, nil, agentUnavailable("projection_authority_unavailable")
 	}
-	// The bound counts distinct agents, not the caller's list. QueryDAG passes
-	// the parent plus one id per task, so a 119-task run with one worker agent
-	// sends 120 ids naming 2 agents; bounding the raw list refused every
-	// per-run read of a run with more than 32 tasks.
-	unique := make(map[seam.OpaqueID]bool, len(ids))
+	// Hydration makes one cancellable lookup per distinct standing agent.
+	unique := make(map[seam.OpaqueID]bool)
 	for _, id := range ids {
 		if id != "" {
 			unique[id] = true
 		}
 	}
-	if len(unique) > maxDAGAgentProjection {
+	if len(unique) > seam.DAGAgentBatchSize {
 		return 0, nil, agentUnavailable("projection_owner_or_bound")
 	}
 	revision := a.Current().Revision
