@@ -37,7 +37,9 @@ int shim_set_bounds(int handle, int x, int y, int w, int h, unsigned int* error)
   if (shim_linux_native(handle)) return shim_linux_set_bounds(handle, x, y, w, h);
   return shim_views_set_bounds(handle, x, y, w, h);
 }
-void shim_show(int handle, int show) { (void)shim_views_show(handle, show); }
+void shim_show(int handle, int show) {
+  (void)shim_views_show(handle, show && shim_page_profile_show_allowed(handle));
+}
 unsigned long long shim_get_hwnd(int handle) {
   shim_linux_native_t* state = shim_linux_native(handle);
   return state ? (unsigned long long)state->browser : 0;

@@ -1,6 +1,7 @@
 //go:build windows
 
 #include "shim_internal.h"
+#include "shim_secure_capture.h"
 #include "shim_popup_frame_lifetime_windows.h"
 
 /* A page's NEW_FOREGROUND_TAB/NEW_BACKGROUND_TAB popup is created by CEF as a Chrome
@@ -89,7 +90,7 @@ int shim_popup_tab_prepare(int opener_handle, int opener_id, int popup_id, int d
   p->disposition = disposition;
   p->rect = r;
   dpi = shell_dpi(shell);
-  wi->parent_window = shell;
+  wi->parent_window = kind == SHIM_CONTEXT_SECURE ? shim_secure_hidden_parent() : shell;
   wi->style = WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_TABSTOP;
   wi->ex_style = WS_EX_NOACTIVATE; /* CEF shows it unfocused; Gormlin presents and focuses */
   wi->bounds.x = MulDiv(r.left, 96, (int)dpi);
@@ -135,6 +136,31 @@ int shim_popup_tab_adopt(cef_browser_t* browser, int opener_id) {
   int opener_handle = shim_table_find_by_browser_id(opener_id);
   shim_slot_t* slot;
   if (opener_handle == 0) opener_handle = shim_popup_opener_handle(opener_id);
+  shim_lifecycle_browser_t* entry = shim_lifecycle_find_browser(browser);
+  if (p && entry && entry->profile) {
+    /* CEF may already have shown its child. Its hidden ancestor kept it
+     * off screen. Hide the child itself before moving it to the live shell. */
+    const char* cause = NULL;
+    DWORD error = 0;
+    if (!shim_profile_show_allowed(entry->profile)) cause = "secure_signed_out";
+    else if (!hwnd || root != shim_secure_hidden_parent() || !shell) cause = "native_parent_mismatch";
+    else {
+      ShowWindow(hwnd, SW_HIDE);
+      if ((GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_VISIBLE) != 0)
+        cause = "native_hide_unconfirmed";
+      else if (!SetParent(hwnd, shell)) {
+        cause = "native_parent_attach_failed";
+        error = GetLastError();
+      }
+    }
+    if (cause) {
+      shim_secure_surface_receipt("page_window", (char*)cause, "show_refused", entry->profile, id, error);
+      fail_pending_tab(p, TAB_ADOPTION_FAILED, cause);
+      entry->close_on_created = 1;
+      return 1;
+    }
+    root = shell;
+  }
   if (root != NULL && root != shell) {
     if (p == NULL) return 0; /* another exact frame/default window may own this route */
     fail_pending_tab(p, TAB_ADOPTION_FAILED, "exact_popup_window_root_mismatch");

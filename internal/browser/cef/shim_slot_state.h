@@ -12,6 +12,7 @@
 typedef struct shim_slot_t {
   int handle, browser_id, context_kind, retiring;
   int close_detached; /* Windows: page window moved under the close sink */
+  int capture_wanted_shown; /* Windows: Go asked to show this Secure tab; the capture gate may hold it hidden */
   int shell_menu_surface_valid, shell_menu_surface_token, shell_menu_surface_count;
   int shell_menu_open_token, shell_menu_open_count;
   unsigned long long shell_menu_received_tick;

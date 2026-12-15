@@ -136,7 +136,7 @@ func (b *browserWiring) applyStageRect(ctx context.Context, ev bridge.StageRectE
 		if b.stageRect != rect || b.stageVisible != ev.Visible || b.stageZoom != zoom || !sameBrowserOcclusions(b.stageOcclusions, holes) {
 			return errors.New("browser stage geometry superseded")
 		}
-		return nil
+		return b.secureHiddenLocked(handle, key)
 	}
 	_, err := host.host.ApplyBrowserPresentation(ctx, key, rect, renderer, holes, zoom, ev.Visible, geometryGuard).Wait(context.Background())
 	if !b.persistence.stageApply.current(sequence) {

@@ -56,6 +56,9 @@ func (b *browserWiring) reconcileClosedTabExactLocked(handle cef.Handle, expecte
 	}
 	delete(b.tabs, handle)
 	if closed.Secure {
+		if b.adapter != nil {
+			b.adapter.host.ForgetSecureCapture(handle)
+		}
 		b.secureTabRemoved("secure_tab_closed") // ends the session when it was the last
 	}
 	removedIndex := -1

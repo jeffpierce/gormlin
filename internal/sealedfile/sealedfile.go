@@ -7,6 +7,8 @@
 // Layout: <dataRoot>/secure/<name>.key holds the protected key wire string;
 // <dataRoot>/secure/<name>.sealed holds version byte 1, a 12-byte nonce, then
 // the ciphertext, authenticated with AAD "gormlin-sealedfile-v1:"+name.
+// <dataRoot>/secure/<name>.removing marks a Remove that has not finished: until
+// it is gone, Open finishes the removal and never reads what it marks.
 package sealedfile
 
 import (
@@ -21,6 +23,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/secretstore"
 )
@@ -35,15 +38,33 @@ const (
 
 var nameRe = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 
-// File is one sealed file. Safe for sequential use; callers serialize.
+// File is one sealed file. Its methods may run on any goroutine: a Write publishes under the same lock Remove
+// deletes under, so no Write lands after a Remove begins.
 type File struct {
 	name     string
 	dataPath string
 	keyPath  string
+	markPath string
 	wire     string
 	aead     cipher.AEAD
-	removed  bool // set by Remove: the key is gone from disk, so this File may not read or write again
+
+	mu      sync.Mutex
+	removed bool // set by Remove: the key is gone from disk, so this File may not read or write again
 }
+
+// ErrRemovalPending refuses Open while a Remove that did not finish is still marked on disk and cannot be finished
+// now. Nothing it marks is read until it is.
+var ErrRemovalPending = errors.New("sealedfile: an earlier removal is not finished, so the file is not read")
+
+// The secret store, the file removal and the publish point are seams for tests; production uses the OS.
+var (
+	protectKey   = secretstore.Protect
+	unprotectKey = secretstore.Unprotect
+	isProtected  = secretstore.IsProtected
+	deleteKey    = secretstore.Delete
+	removeFile   = os.Remove
+	beforeRename func(path string) // called with the destination just before a write is published
+)
 
 // errRemoved refuses use of a File after Remove. Its key no longer exists on
 // disk, so a Write would seal data that no later Open could read; the caller
@@ -55,27 +76,28 @@ func secretID(name, root string) string {
 	return "gormlin-sealed:" + name + ":" + hex.EncodeToString(sum[:])[:12]
 }
 
-// locate names the secure directory and the two files of name under dataRoot.
-func locate(dataRoot, name string) (root, dir, dataPath, keyPath string, err error) {
+// locate names the secure directory and the files of name under dataRoot.
+func locate(dataRoot, name string) (root, dir, dataPath, keyPath, markPath string, err error) {
 	if !nameRe.MatchString(name) {
-		return "", "", "", "", fmt.Errorf("sealedfile: name %q must match [a-z0-9-]{1,40}", name)
+		return "", "", "", "", "", fmt.Errorf("sealedfile: name %q must match [a-z0-9-]{1,40}", name)
 	}
 	if root, err = filepath.Abs(dataRoot); err != nil {
-		return "", "", "", "", fmt.Errorf("sealedfile: data root: %w", err)
+		return "", "", "", "", "", fmt.Errorf("sealedfile: data root: %w", err)
 	}
 	root = filepath.Clean(root)
 	dir = filepath.Join(root, "secure")
-	return root, dir, filepath.Join(dir, name+".sealed"), filepath.Join(dir, name+".key"), nil
+	return root, dir, filepath.Join(dir, name+".sealed"), filepath.Join(dir, name+".key"), filepath.Join(dir, name+".removing"), nil
 }
 
-// Present reports whether name's data file or key file is on disk, creating
-// nothing, so a caller can skip Open (which creates a key) when nothing exists.
+// Present reports whether name's data file, key file or an unfinished removal is
+// on disk, creating nothing, so a caller can skip Open (which creates a key) when
+// nothing exists.
 func Present(dataRoot, name string) (bool, error) {
-	_, _, dataPath, keyPath, err := locate(dataRoot, name)
+	_, _, dataPath, keyPath, markPath, err := locate(dataRoot, name)
 	if err != nil {
 		return false, err
 	}
-	for _, p := range []string{dataPath, keyPath} {
+	for _, p := range []string{dataPath, keyPath, markPath} {
 		if _, err := os.Stat(p); err == nil {
 			return true, nil
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -88,14 +110,21 @@ func Present(dataRoot, name string) (bool, error) {
 // Open loads or creates the key for name under dataRoot. An error means the
 // file cannot be used safely; it names the cause and never falls back.
 func Open(dataRoot, name string) (*File, error) {
-	root, dir, dataPath, keyPath, err := locate(dataRoot, name)
+	root, dir, dataPath, keyPath, markPath, err := locate(dataRoot, name)
 	if err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("sealedfile: create secure directory: %w", err)
 	}
-	f := &File{name: name, dataPath: dataPath, keyPath: keyPath}
+	if _, err := os.Stat(markPath); err == nil {
+		if err := finishRemoval(dataPath, keyPath, markPath, ""); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrRemovalPending, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %v", ErrRemovalPending, err)
+	}
+	f := &File{name: name, dataPath: dataPath, keyPath: keyPath, markPath: markPath}
 	key, err := f.loadOrCreateKey(secretID(name, root))
 	if err != nil {
 		return nil, err
@@ -115,10 +144,10 @@ func (f *File) loadOrCreateKey(id string) ([]byte, error) {
 	switch {
 	case err == nil:
 		wire := strings.TrimSpace(string(raw))
-		if !secretstore.IsProtected(wire) {
+		if !isProtected(wire) {
 			return nil, errors.New("sealedfile: key file is not protected by the OS secret store; refusing plaintext key")
 		}
-		key, protected, err := secretstore.Unprotect(wire)
+		key, protected, err := unprotectKey(wire)
 		if err != nil {
 			return nil, fmt.Errorf("sealedfile: secret store could not open the key: %w", err)
 		}
@@ -134,11 +163,11 @@ func (f *File) loadOrCreateKey(id string) ([]byte, error) {
 	if _, err := rand.Read(key); err != nil {
 		return nil, fmt.Errorf("sealedfile: generate key: %w", err)
 	}
-	wire, err := secretstore.Protect(id, key)
+	wire, err := protectKey(id, key)
 	if err != nil {
 		return nil, fmt.Errorf("sealedfile: OS secret store unavailable: %w", err)
 	}
-	if !secretstore.IsProtected(wire) {
+	if !isProtected(wire) {
 		return nil, errors.New("sealedfile: secret store returned an unprotected key; refusing")
 	}
 	if err := atomicWrite(f.keyPath, []byte(wire)); err != nil {
@@ -148,8 +177,11 @@ func (f *File) loadOrCreateKey(id string) ([]byte, error) {
 	return key, nil
 }
 
-// Write replaces the sealed file with plain atomically.
+// Write replaces the sealed file with plain atomically. It publishes under the lock Remove holds, so it is
+// refused, never landed, once a Remove has begun.
 func (f *File) Write(plain []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.removed {
 		return errRemoved
 	}
@@ -174,6 +206,8 @@ func (f *File) Write(plain []byte) error {
 // error when the file is tampered with, sealed under another name, or sealed
 // under a different key.
 func (f *File) Read() ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.removed {
 		return nil, errRemoved
 	}
@@ -198,26 +232,6 @@ func (f *File) Read() ([]byte, error) {
 	return plain, nil
 }
 
-// Remove deletes the data file and key file and any keychain item. Missing
-// files are not an error.
-func (f *File) Remove() error {
-	var errs []error
-	for _, p := range []string{f.dataPath, f.keyPath} {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			errs = append(errs, err)
-		}
-	}
-	if err := secretstore.Delete(f.wire); err != nil {
-		errs = append(errs, fmt.Errorf("secret store: %w", err))
-	}
-	f.removed = true
-	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("sealedfile: remove: %w", err)
-	}
-	return nil
-}
-
-// atomicWrite replaces path via a temp file in the same directory, fsync, rename.
 func atomicWrite(path string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -238,6 +252,9 @@ func atomicWrite(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		os.Remove(name)
 		return err
+	}
+	if beforeRename != nil {
+		beforeRename(path)
 	}
 	if err := os.Rename(name, path); err != nil {
 		os.Remove(name)
