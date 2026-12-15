@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"time"
 )
@@ -49,7 +48,7 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 		}
 	}
 	file, err := openTranscriptBody(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, errTranscriptAbsent) {
 		archive, pathErr := f.archivePath(id)
 		if pathErr != nil {
 			return stats, pathErr

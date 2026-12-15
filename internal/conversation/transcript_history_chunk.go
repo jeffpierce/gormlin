@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -42,7 +41,7 @@ func (f *TranscriptFiles) readHistoryChunk(ctx context.Context, conversationID s
 		return out, err
 	}
 	file, err := openTranscriptBody(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, errTranscriptAbsent) {
 		out.atStart = true
 		return out, nil
 	}

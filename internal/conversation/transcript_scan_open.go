@@ -42,6 +42,10 @@ type transcriptRange struct {
 	source string
 }
 
+// Only absence of both source files means an empty history. Opening an
+// existing archive can also return ErrNotExist for its expansion directory.
+var errTranscriptAbsent = fmt.Errorf("no active or compressed transcript: %w", os.ErrNotExist)
+
 func openTranscriptRange(path string) (*transcriptRange, error) {
 	file, err := transcriptScanOpenFile(path)
 	if err == nil {
@@ -51,6 +55,9 @@ func openTranscriptRange(path string) (*transcriptRange, error) {
 		return nil, err
 	}
 	file, err = transcriptScanOpenFile(path + gzSuffix)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errTranscriptAbsent
+	}
 	if err != nil {
 		return nil, err
 	}
