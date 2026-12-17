@@ -127,6 +127,11 @@ func (s *Store) commitContextRolloverInPlace(ctx context.Context, commandID seam
 		if err = files.AppendFact(ctx, string(conversation), factContextHandoff, fact); err != nil {
 			return view, retainRolloverFailure(ctx, commandID, err)
 		}
+		if err = files.carryStickyFacts(ctx, string(conversation), int64(current.Generation)); err != nil {
+			s.log.Warn("conversation.context_rollover.in_place_facts_not_carried", "module", "conversation", "command_id", commandID,
+				"conversation_id", conversation, "cause", err.Error(),
+				"effect", "the next full read of this chat looks for its title and model choice before the handoff")
+		}
 	}
 	// The intent is finished: drop it, so every successor lookup (inbox,
 	// goals, child results, work replay) reads this chat as having none.

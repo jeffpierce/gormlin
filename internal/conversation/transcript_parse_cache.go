@@ -16,6 +16,11 @@ import (
 // parsed until the process ended: the first-boot run evidence export of 121
 // runs left 1.26 GB of parsed transcripts in it (gormlin_bugs:275).
 //
+// Lines appended to a held state are charged as they are added (growLocked).
+// They are most of what a long run holds: for three days they were not
+// charged, and 744 conversations counted as 95 MB held 1.9 GB, with nothing
+// ever dropped.
+//
 // The budget counts transcript file bytes; the parsed state costs a few times
 // that in heap. Conversations in use (liveTranscriptPins: an open chat, a
 // running turn, a waiting inbox item) are never dropped, and count against the
@@ -68,6 +73,18 @@ func (c *parseCache) putLocked(id string, state *transcriptFileState, bytes int6
 	return c.bytes > transcriptCacheBudget
 }
 
+// growLocked charges lines appended to a state the cache holds and says
+// whether the cache is over its budget.
+func (c *parseCache) growLocked(id string, state *transcriptFileState, bytes int64) bool {
+	el := c.entries[id]
+	if el == nil || el.Value.(*cacheEntry).state != state {
+		return false
+	}
+	el.Value.(*cacheEntry).bytes += bytes
+	c.bytes += bytes
+	return c.bytes > transcriptCacheBudget
+}
+
 func (c *parseCache) dropLocked(id string) {
 	el := c.entries[id]
 	if el == nil {
@@ -103,6 +120,36 @@ func (f *TranscriptFiles) forgetEvicted() {
 func (f *TranscriptFiles) startEviction() {
 	if f.cache.evicting.CompareAndSwap(false, true) {
 		go f.evictPass()
+	}
+}
+
+// chargeAppended counts lines an append added to a cached state, and starts an
+// eviction pass when they took the cache over its budget. The caller holds the
+// conversation's lock.
+func (f *TranscriptFiles) chargeAppended(id string, state *transcriptFileState, bytes int64) {
+	f.mapMu.Lock()
+	over := f.cache.growLocked(id, state, bytes)
+	f.mapMu.Unlock()
+	if over {
+		f.startEviction()
+	}
+}
+
+// rewindowHeld drops a cached window once a newer context floor, and the facts
+// carried past it, are in the file: the next read begins at that floor. An open
+// chat is never evicted, so without this it kept every line since the host
+// started, whatever it compacted. The caller holds the conversation's lock.
+func (f *TranscriptFiles) rewindowHeld(id string, state *transcriptFileState) {
+	f.mapMu.Lock()
+	var bytes int64
+	if el := f.cache.entries[id]; el != nil {
+		bytes = el.Value.(*cacheEntry).bytes
+	}
+	f.mapMu.Unlock()
+	if f.evictLocked(id, state) {
+		slog.Default().Debug("conversation transcript window dropped", "module", string(seam.ModuleConversation),
+			"conversation_id", id, "bytes", bytes, "lines", len(state.ordered), "cause", "context_floor_moved",
+			"effect", "the next read begins at the new context floor")
 	}
 }
 
