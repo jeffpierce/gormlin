@@ -58,6 +58,19 @@ func TestParseReadsWhatThePageStates(t *testing.T) {
 	}
 }
 
+func TestParseFixedReasoningEffort(t *testing.T) {
+	const page = "For a fixed [reasoning effort](/api/docs/guides/reasoning#reasoning-effort), choose `low`, `medium`, `high`, `xhigh`, or `max`. Omit reasoning effort when you use persistent reasoning."
+	facts, err := Parse([]byte(page))
+	want := []string{"low", "medium", "high", "xhigh", "max"}
+	if err != nil || !reflect.DeepEqual(facts.EffortLevels, want) || facts.EffortDefault != "" {
+		t.Errorf("levels = %v, default = %q, err = %v", facts.EffortLevels, facts.EffortDefault, err)
+	}
+	malformed := strings.Replace(page, "or `max`", "or sometimes `max`", 1)
+	if levels, def := parseEffort(malformed); levels != nil || def != "" {
+		t.Errorf("malformed list gave levels %v, default %q", levels, def)
+	}
+}
+
 func TestPageIDCoversSnapshotsAndFineTunes(t *testing.T) {
 	for id, want := range map[string]string{
 		"gpt-6.1-sol":                      "gpt-6.1-sol",

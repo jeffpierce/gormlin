@@ -34,8 +34,8 @@ const (
 // state in the form read here. It holds only what Gormlin reads today.
 type Facts struct {
 	InputModalities []string
-	// EffortLevels are the values of the sentence "reasoning.effort supports
-	// ...", in the page's order; EffortDefault is the one marked "(default)".
+	// EffortLevels are the fixed levels in the page's order.
+	// EffortDefault is the one marked "(default)".
 	EffortLevels  []string
 	EffortDefault string
 	// "N context window", "Maximum input tokens: N", "N max output tokens".
@@ -69,7 +69,7 @@ var (
 	snapshotDate = regexp.MustCompile(`-\d{4}-\d{2}-\d{2}$`)
 	pageIDShape  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,95}$`)
 	modalityWord = regexp.MustCompile(`^[a-z]{1,16}$`)
-	// The ways the pages state effort levels (all 107 pages read 2026-11-10):
+	// The ways the pages state effort levels:
 	//   "`reasoning.effort` supports `low`, `medium` (default), and `max`."
 	//   "Reasoning.effort supports: none, low, medium (default), high and xhigh."
 	//   "GPT-5.2 Pro supports reasoning.effort: medium, high, xhigh."
@@ -79,7 +79,9 @@ var (
 		regexp.MustCompile("(?is)reasoning\\.effort`?\\s+supports:?\\s+([^.]*)\\."),
 		regexp.MustCompile("(?is)supports\\)?\\s+`?reasoning\\.effort:\\s*([^.]*)\\."),
 		regexp.MustCompile("(?is)supports\\s+([^.]*?)\\s+reasoning effort settings\\."),
+		regexp.MustCompile(`(?i)for a fixed \[reasoning effort\]\([^)]+\),\s+choose\s+([^.]*)\.`),
 	}
+	finalOr       = regexp.MustCompile(`,? or ([^,]+)$`)
 	effortLevel   = regexp.MustCompile(`^([a-z]{1,16})( \(default\))?$`)
 	contextWindow = regexp.MustCompile(`^- ([0-9][0-9,]*) context window$`)
 	maxInput      = regexp.MustCompile(`^- Maximum input tokens: ([0-9][0-9,]*)$`)
@@ -160,8 +162,9 @@ func parseEffort(text string) ([]string, string) {
 		return nil, ""
 	}
 	// One line first (the sentence wraps before its last level on some pages),
-	// then "x and y" and "x, and y" both become comma-separated.
+	// then normalize "and" and the final "or" to commas.
 	list := strings.Join(strings.Fields(strings.ReplaceAll(found[1], "`", "")), " ")
+	list = finalOr.ReplaceAllString(list, ", $1")
 	list = strings.ReplaceAll(" "+list, " and ", ", ")
 	var levels []string
 	stated := ""
