@@ -129,15 +129,15 @@ func detail(r *Recorder, operationID string, sequence int64) (detailEntry, error
 	}
 	out.action = entry
 	out.Arguments = redactedArguments(start.ToolEvent.Arguments, maxDetailBytes)
-	if completed != nil && completed.ToolEvent != nil && completed.ToolEvent.Result != nil {
-		out.Result, out.ResultTruncated = redactedContent(completed.ToolEvent.Result.Content, maxDetailBytes)
-	} else if completed != nil && completed.ToolEvent != nil && completed.ToolEvent.Error != nil {
-		out.ResultError = summarize(redactText(completed.ToolEvent.Error.Message), maxDetailBytes)
+	if completed != nil && completed.result != nil {
+		out.Result, out.ResultTruncated = completed.result.content, completed.result.truncated
+	} else if completed != nil && completed.event.ToolEvent.Error != nil {
+		out.ResultError = summarize(redactText(completed.event.ToolEvent.Error.Message), maxDetailBytes)
 	}
 	return out, nil
 }
 
-func project(frames []frame, states map[string]string, f frame) (action, seam.StreamEvent, *seam.StreamEvent, error) {
+func project(frames []frame, states map[string]string, f frame) (action, seam.StreamEvent, *frame, error) {
 	state := states[f.op]
 	if state == "" {
 		state = "running"
@@ -159,29 +159,28 @@ func project(frames []frame, states map[string]string, f frame) (action, seam.St
 	entry.CallID, entry.Tool = string(start.ToolEvent.ToolCallID), start.ToolEvent.Name
 	entry.ArgumentsSummary = summarize(redactedArguments(start.ToolEvent.Arguments, 256), 160)
 	complete := completion(frames, f.op, f.seq, entry.CallID)
-	if complete != nil && complete.ToolEvent != nil {
-		if result := complete.ToolEvent.Result; result != nil {
-			if result.IsError {
+	if complete != nil {
+		if result := complete.result; result != nil {
+			if result.isError {
 				entry.ResultState = "error"
 			} else {
 				entry.ResultState = "completed"
 			}
-			entry.ResultSummary = summaryContent(result.Content)
-		} else if complete.ToolEvent.Error != nil {
+			entry.ResultSummary = result.summary()
+		} else if complete.event.ToolEvent.Error != nil {
 			entry.ResultState = "error"
-			entry.ResultSummary = summarize(redactText(complete.ToolEvent.Error.Message), 160)
+			entry.ResultSummary = summarize(redactText(complete.event.ToolEvent.Error.Message), 160)
 		}
 	}
 	return entry, start, complete, nil
 }
 
 // completion finds the first tool.completed of the call after its start.
-func completion(frames []frame, operationID string, sequence int64, callID string) *seam.StreamEvent {
+func completion(frames []frame, operationID string, sequence int64, callID string) *frame {
 	for _, f := range frames {
 		if f.op == operationID && f.seq > sequence && f.event.EventType == seam.StreamToolCompleted &&
 			f.event.ToolEvent != nil && !f.event.ToolEvent.Status && string(f.event.ToolEvent.ToolCallID) == callID {
-			event := f.event
-			return &event
+			return &f
 		}
 	}
 	return nil

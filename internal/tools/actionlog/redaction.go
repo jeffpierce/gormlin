@@ -155,14 +155,3 @@ func redactedContent(content seam.Content, budget int) ([]contentPreview, bool) 
 	}
 	return out, truncated
 }
-
-func summaryContent(content seam.Content) string {
-	blocks, _ := redactedContent(content, 160)
-	if len(blocks) == 0 {
-		return "empty retained result"
-	}
-	if blocks[0].Type == seam.ContentBlockImage {
-		return "[image result]"
-	}
-	return summarize(blocks[0].Text, 160)
-}
