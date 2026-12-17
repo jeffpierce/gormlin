@@ -46,20 +46,27 @@ type Options struct {
 	// EntryID is the saved line the turn is read back from. It goes into each
 	// marker, for a copy that reaches the UI outside a history item.
 	EntryID string
-	// Whole is the one tool call whose output and arguments are not cut.
+	// Whole is the one tool call somebody asked for in full. It is never cut or
+	// left out, and the limits are for the rest of the turn: it does not count
+	// against them, so its own size cannot remove it.
 	Whole seam.OpaqueID
+}
+
+func (o Options) wants(b seam.ContentBlock) bool {
+	return o.Whole != "" && (b.ToolCall != nil && b.ToolCall.ID == o.Whole || b.ToolResult != nil && b.ToolResult.ToolCallID == o.Whole)
 }
 
 // Cut says what one shortening left out.
 type Cut struct {
 	Results, Inputs int
-	Bytes           int // what the copy weighs, about
+	Bytes           int // what the copy weighs, about, without Options.Whole
 	Level           int // how hard it was cut; 0 is the ordinary cut
 }
 
-// Turn returns a turn's response and working turns within about MaxBytes. The
-// inputs are shared with the parsed transcript and are never written: only the
-// slices on the way to a cut block are copied.
+// Turn returns a turn's response and working turns within about MaxBytes, plus
+// the call Options.Whole names. The inputs are shared with the parsed
+// transcript and are never written: only the slices on the way to a cut block
+// are copied.
 func Turn(response *seam.Content, working *seam.WorkingTurnSequence, opt Options) (*seam.Content, *seam.WorkingTurnSequence, Cut) {
 	var cut Cut
 	outResponse, outWorking := response, working
@@ -72,12 +79,12 @@ func Turn(response *seam.Content, working *seam.WorkingTurnSequence, opt Options
 	}
 	if cut.Bytes > hardMaxBytes {
 		cut = Cut{Level: len(levels)}
-		outResponse = withoutTools(outResponse, &cut)
+		outResponse = withoutTools(outResponse, opt, &cut)
 		if outWorking != nil {
 			copied := *outWorking
 			copied.Turns = append([]seam.WorkingTurn(nil), outWorking.Turns...)
 			for i := range copied.Turns {
-				copied.Turns[i].Content = *withoutTools(&copied.Turns[i].Content, &cut)
+				copied.Turns[i].Content = *withoutTools(&copied.Turns[i].Content, opt, &cut)
 			}
 			outWorking = &copied
 		}
@@ -85,13 +92,18 @@ func Turn(response *seam.Content, working *seam.WorkingTurnSequence, opt Options
 	return outResponse, outWorking, cut
 }
 
-// withoutTools is the content with its tool calls counted instead of listed.
-func withoutTools(in *seam.Content, cut *Cut) *seam.Content {
+// withoutTools is the content with its tool calls counted instead of listed,
+// except the one opt asks for.
+func withoutTools(in *seam.Content, opt Options, cut *Cut) *seam.Content {
 	if in == nil {
 		return nil
 	}
 	out, dropped := &seam.Content{}, 0
 	for _, block := range in.Blocks {
+		if opt.wants(block) {
+			out.Blocks = append(out.Blocks, block)
+			continue
+		}
 		switch block.Type {
 		case seam.ContentBlockToolUse:
 			dropped++
@@ -203,7 +215,10 @@ func shortenBlocks(in []seam.ContentBlock, l level, opt Options, cut *Cut) (out 
 			block.ProviderPart = nil
 			set(i, block)
 		}
-		if r := block.ToolResult; block.Type == seam.ContentBlockToolResult && r != nil && (opt.Whole == "" || r.ToolCallID != opt.Whole) {
+		if opt.wants(block) {
+			continue
+		}
+		if r := block.ToolResult; block.Type == seam.ContentBlockToolResult && r != nil {
 			if size := resultBytes(r); size > l.keep {
 				short := shortenedResult(*r, size, l.preview, opt.EntryID)
 				block.ToolResult = &short
@@ -211,7 +226,7 @@ func shortenBlocks(in []seam.ContentBlock, l level, opt Options, cut *Cut) (out 
 				cut.Results++
 			}
 		}
-		if c := block.ToolCall; l.input > 0 && c != nil && len(c.Arguments) > l.input && (opt.Whole == "" || c.ID != opt.Whole) {
+		if c := block.ToolCall; l.input > 0 && c != nil && len(c.Arguments) > l.input {
 			short := *c
 			short.Arguments = shortenedInput(c.Arguments, l.input)
 			block.ToolCall = &short
