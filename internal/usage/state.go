@@ -125,11 +125,15 @@ func views(states []attemptState) []seam.UsageAttemptView {
 
 // replay fills a private book before NewStore shares it with readers.
 func (b *book) replay(log *usagelog.Log) (lines int, coverage usagelog.ReplayCoverage) {
+	share := newReplayShare()
 	coverage = log.ReplayWithCoverage(func(line usagelog.Line) {
 		if line.Kind != usagelog.KindRequest || line.Request == nil {
 			return
 		}
-		b.attempts[line.Attempt] = stateFromLine(line)
+		share.request(line.Request)
+		state := stateFromLine(line)
+		share.state(&state)
+		b.attempts[line.Attempt] = state
 		lines++
 	})
 	return lines, coverage
