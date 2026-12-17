@@ -18,10 +18,13 @@ type CloseObservation struct {
 	Requested, Closed, Declined, EffectStarted bool
 	Error                                      error
 }
+
+// CloseTicket is the outcome of one native close. The host keeps it for as
+// long as it runs, so it must not hold the dispatch that made it: that keeps
+// the caller's context, which for an agent's close is its whole tool call.
 type CloseTicket struct {
-	host     *Host
-	state    retainedObservation[CloseObservation]
-	dispatch *DispatchTicket
+	host  *Host
+	state retainedObservation[CloseObservation]
 }
 
 func (h *Host) Close(ctx context.Context, handle Handle) error {
@@ -72,7 +75,7 @@ func (h *Host) CloseBrowser(ctx context.Context, key BrowserKey, purpose ClosePu
 	}
 	h.life.closes[key] = t
 	h.life.mu.Unlock()
-	t.dispatch = h.Dispatch(ctx, DispatchLifecycle, nil, func() error {
+	dispatch := h.Dispatch(ctx, DispatchLifecycle, nil, func() error {
 		cleanup := 0
 		if purpose == CleanupUnpresented {
 			cleanup = 1
@@ -98,7 +101,7 @@ func (h *Host) CloseBrowser(ctx context.Context, key BrowserKey, purpose ClosePu
 	// A retained dispatch watcher belongs to this Host ticket, not the caller's
 	// deadline. It only publishes settlement and never retries a native effect.
 	go func() {
-		o, err := t.dispatch.Wait(context.Background())
+		o, err := dispatch.Wait(context.Background())
 		if err != nil {
 			t.state.update(func(c *CloseObservation) {
 				// A native refusal already published its precise no-close result. Do not

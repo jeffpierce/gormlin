@@ -90,13 +90,14 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 	if !st.hiddenOutput {
 		offset.track = wrapped // visible output: its sequences continue wherever the stream stands at the first event
 	}
-	attemptSink := &providerAttemptSink{down: offset, hiddenOutput: st.hiddenOutput, startedDelivered: &st.startedDelivered}
+	streamed := new(bool)
+	attemptSink := &providerAttemptSink{down: offset, streamed: streamed, hiddenOutput: st.hiddenOutput, startedDelivered: &st.startedDelivered}
 	ctx = provider.WithHTTPAttempt(ctx, provider.HTTPAttempt{Owner: UnitKindProviderAttempt, Attempt: attempt,
-		ConfigRevision: job.op.configRevision.String(), Record: record, OutputStarted: func() bool { return attemptSink.streamed }})
+		ConfigRevision: job.op.configRevision.String(), Record: record, OutputStarted: func() bool { return *streamed }})
 	stopDispatch := unit.Stage("dispatch")
 	result, dispatchErr = a.dispatchWithUsage(ctx, job, st.adapter, req, attemptSink)
 	stopDispatch()
-	failure, retryable := provider.ClassifyHTTPRetry(req.Binding, result, dispatchErr, attemptSink.streamed)
+	failure, retryable := provider.ClassifyHTTPRetry(req.Binding, result, dispatchErr, *streamed)
 	decision, cause := retryDecision(result, dispatchErr, failure, retryable, attempt, st.retries)
 	var delay time.Duration
 	canRetry := false

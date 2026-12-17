@@ -6,9 +6,12 @@ import "github.com/jeffpierce/gormlin/internal/seam"
 // knows whether this exact request attempt can be retried. Output releases the
 // buffer and permanently closes the retry window for this attempt.
 type providerAttemptSink struct {
-	down         *offsetSink
-	buffered     []seam.StreamEvent
-	streamed     bool
+	down     *offsetSink
+	buffered []seam.StreamEvent
+	// streamed is its own value because the attempt's context reads it, and a
+	// tool call's context, made from that one, can be kept after the turn:
+	// holding the sink there would hold the turn and its whole history.
+	streamed     *bool
 	hiddenOutput bool
 	// startedDelivered is shared by every attempt of one operation so
 	// message.started reaches the UI once, however many retries run.
@@ -16,7 +19,7 @@ type providerAttemptSink struct {
 }
 
 func (s *providerAttemptSink) Emit(ev seam.StreamEvent) error {
-	if s.streamed {
+	if *s.streamed {
 		if ev.EventType.Terminal() {
 			s.buffered = append(s.buffered, ev)
 			return nil
@@ -30,7 +33,7 @@ func (s *providerAttemptSink) Emit(ev seam.StreamEvent) error {
 			}
 		}
 		s.buffered = nil
-		s.streamed = true
+		*s.streamed = true
 		return s.emitDown(ev)
 	}
 	s.buffered = append(s.buffered, ev)
@@ -84,7 +87,7 @@ func (s *providerAttemptSink) finish(card *providerRetryCard, cardText string) e
 		s.buffered = nil
 		return nil
 	}
-	if s.streamed {
+	if *s.streamed {
 		if len(s.buffered) == 0 {
 			return card.close(cardText)
 		}
