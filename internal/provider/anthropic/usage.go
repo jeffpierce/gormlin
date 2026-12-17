@@ -88,7 +88,10 @@ func usageObservation(usage *seam.Usage, session *seam.ProviderSession, requestI
 	cacheWrite5m, cacheWrite5mOK := read("ephemeral_5m_input_tokens")
 	cacheWrite1h, cacheWrite1hOK := read("ephemeral_1h_input_tokens")
 	cacheDurationsMalformed := malformedNumericFact(facts, "ephemeral_5m_input_tokens") || malformedNumericFact(facts, "ephemeral_1h_input_tokens")
-	reasoning, _ := read("reasoning_tokens")
+	reasoning, reasoningOK := read("thinking_tokens")
+	if !reasoningOK {
+		reasoning, _ = read("reasoning_tokens")
+	}
 	providerTotal, providerTotalOK := read("total_tokens")
 	cacheDurationsValid := !cacheDurationsMalformed
 	if (cacheWrite5mOK || cacheWrite1hOK) && !cacheWriteOK {

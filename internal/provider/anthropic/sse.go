@@ -27,6 +27,8 @@ type StreamResult struct {
 	// ThinkingDropped counts replayed thinking blocks Anthropic reported
 	// dropping (input_transformations thinking_dropped) before generating.
 	ThinkingDropped int
+	// ServedModel is the model id message_start reported.
+	ServedModel string
 }
 
 type SSECodec struct {
@@ -182,6 +184,7 @@ type streamState struct {
 	stopReason          string
 	stopCategory        string
 	thinkingDropped     int
+	servedModel         string
 	observedServiceTier string
 	usageFacts          map[string]json.RawMessage
 	tools               toolAccumulatorSet
@@ -224,7 +227,7 @@ func (s *streamState) result() StreamResult {
 	}
 	return StreamResult{ProviderSession: s.providerSession, AssistantContent: content, StopReason: s.stopReason,
 		ToolCalls: append([]ToolCall(nil), s.toolCalls...), Usage: s.usage(), TerminalEventType: s.terminalType,
-		ThinkingDropped: s.thinkingDropped}
+		ThinkingDropped: s.thinkingDropped, ServedModel: s.servedModel}
 }
 
 func (s *streamState) emit(eventType seam.StreamEventType, delta *seam.Content, itemID *string, cause *seam.UnderlyingCause) error {
