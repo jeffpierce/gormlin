@@ -55,6 +55,7 @@ type workFrameKey struct {
 type storedWorkingTurn struct {
 	turn        seam.WorkingTurn
 	frameCutoff int64
+	released    bool // the operation is over: turn has no Content (releaseWorkingTurns)
 }
 
 var work = newWorkRegistry()

@@ -170,17 +170,23 @@ func admitCommandIntent(cmd seam.SendCommand, accepted seam.Accepted) error {
 
 // settleDispatchIntent ends the operation's reservation with its outcome.
 // A late result from the original host must not undo an explicit recovery
-// action, so recovered and abandoned states are left as they are.
+// action, so recovered and abandoned states are left as they are. What the
+// operation kept only while it ran is let go here.
 func settleDispatchIntent(ctx context.Context, operationID, outcome string) error {
 	now := time.Now().UTC()
-	settled := false
+	settled, conversationID := false, ""
 	updateDispatchIntent(operationID, func(d *dispatchIntent) {
+		conversationID = d.ConversationID
 		switch d.State {
 		case "recovered_completed", "abandoned_terminal", "abandoned_unobserved":
 			return
 		}
 		d.Active, d.State, d.TerminalAt, settled = false, outcome, &now, true
 	})
+	if conversationID != "" {
+		releaseSettledStream(conversationID, seam.OpaqueID(operationID))
+		releaseWorkingTurns(seam.OpaqueID(operationID))
+	}
 	if !settled {
 		return nil
 	}

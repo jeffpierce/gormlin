@@ -1,4 +1,4 @@
-package conversation
+package resultview
 
 import (
 	"bytes"
@@ -14,7 +14,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools/artifact"
 )
 
-var updateTrimGolden = flag.Bool("update-trim-golden", false, "rewrite testdata/trim_legacy_teapot.golden.json from the real trimWorkingTurns output")
+var updateTrimGolden = flag.Bool("update-trim-golden", false, "rewrite testdata/trim_legacy_teapot.golden.json from the real Turn output")
 
 // legacyTeapotResult is a pre-id artifact tool result as the Go record encodes
 // it: a Version with only a kind and no family, then the whole document as
@@ -47,10 +47,10 @@ func legacyTeapotResult(t *testing.T) string {
 // legacy result (frontend/src/shell/artifactResultParse.ts recoverCut). This pins
 // the real Go output, so a change to the cut, the marker or the field order
 // shows up here instead of as a card that silently stops rendering.
-func TestTrimWorkingTurnsLegacyTeapotGolden(t *testing.T) {
+func TestTurnLegacyTeapotGolden(t *testing.T) {
 	text := legacyTeapotResult(t)
-	if len(text) <= historyResultKeepBytes {
-		t.Fatalf("fixture is %d bytes, must exceed %d to be cut", len(text), historyResultKeepBytes)
+	if len(text) <= KeepBytes {
+		t.Fatalf("fixture is %d bytes, must exceed %d to be cut", len(text), KeepBytes)
 	}
 	in := &seam.WorkingTurnSequence{Revision: 1, Turns: []seam.WorkingTurn{{
 		Sequence: 1, Role: seam.WorkingTurnUser,
@@ -59,17 +59,17 @@ func TestTrimWorkingTurnsLegacyTeapotGolden(t *testing.T) {
 			Content:    seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: text}}},
 		}}}},
 	}}}
-	out, cut := trimWorkingTurns(in)
-	if cut != 1 {
-		t.Fatalf("cut %d results, want 1", cut)
+	_, out, cut := Turn(nil, in, Options{})
+	if cut.Results != 1 {
+		t.Fatalf("cut %d results, want 1", cut.Results)
 	}
 	if in.Turns[0].Content.Blocks[0].ToolResult.Content.Blocks[0].Text != text {
-		t.Fatal("trimWorkingTurns wrote into its shared input")
+		t.Fatal("Turn wrote into its shared input")
 	}
 	result := out.Turns[0].Content.Blocks[0].ToolResult
 	head := result.Content.Blocks[0].Text
-	if len(head) != historyResultPreviewBytes || head != text[:historyResultPreviewBytes] {
-		t.Fatalf("head is %d bytes, want the first %d of the result", len(head), historyResultPreviewBytes)
+	if len(head) != PreviewBytes || head != text[:PreviewBytes] {
+		t.Fatalf("head is %d bytes, want the first %d of the result", len(head), PreviewBytes)
 	}
 	for _, key := range []string{`"version":1`, `"kind":"svg"`, `"digest":"`, `"conversation":"conv-teapot"`} {
 		if !strings.Contains(head, key) {
@@ -92,9 +92,9 @@ func TestTrimWorkingTurnsLegacyTeapotGolden(t *testing.T) {
 	}
 	want, err := os.ReadFile(golden)
 	if err != nil {
-		t.Fatalf("golden missing (go test ./internal/conversation -run TrimWorkingTurnsLegacyTeapotGolden -update-trim-golden): %v", err)
+		t.Fatalf("golden missing (go test ./internal/resultview -run TurnLegacyTeapotGolden -update-trim-golden): %v", err)
 	}
 	if !bytes.Equal(bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n")), got) {
-		t.Fatalf("trimWorkingTurns output differs from %s (rerun with -update-trim-golden if the change is intended)\ngot:\n%.600s", golden, got)
+		t.Fatalf("Turn output differs from %s (rerun with -update-trim-golden if the change is intended)\ngot:\n%.600s", golden, got)
 	}
 }

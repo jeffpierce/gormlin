@@ -12,6 +12,10 @@ type ConversationHistoryRequest struct {
 	// the page that carried it shortened its long tool results, and this reply
 	// holds that same item with every result in full. It has no older cursor.
 	ExpandEntryID string `json:"expand_entry_id,omitempty"`
+	// ExpandToolCallID, with ExpandEntryID, names the one tool call wanted in
+	// full. The item's other long results stay shortened: a turn with
+	// thousands of calls is tens of megabytes whole.
+	ExpandToolCallID OpaqueID `json:"expand_tool_call_id,omitempty"`
 }
 
 type ConversationHistoryPage struct {

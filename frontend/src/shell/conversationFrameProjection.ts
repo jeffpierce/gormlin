@@ -20,6 +20,7 @@ import { streamTextDeltas } from './conversationStreamDelta';
 import { SchemaStreamEvent, streamDeltaOf } from '../bridge/streamDeltaClient';
 import { withGeneratedImages } from './generatedImage';
 import { CONTEXT_NOTICE_SCHEMA, contextNoticeRow, contextNoticeRows } from './contextOverflowNotice';
+import { markedHistoryRef } from './historyResultExpand';
 import { toolTimings, turnTimings, withRowTimes, withToolAndTurnTimings } from './conversationFrameTiming';
 
 export interface ProjectedOperation {
@@ -32,6 +33,14 @@ export interface ConversationProjection {
   readonly messages: readonly ShellMessage[];
   readonly operations: readonly ProjectedOperation[];
   readonly committedHead: { readonly head_id: string; readonly generation: number } | null;
+}
+/** Gives each shortened output of a finished turn its "Show full output" source. */
+function withSavedRefs(rows: readonly ShellMessage[], conversationId: string): ShellMessage[] {
+  return rows.map((row) => ({ ...row, segments: row.segments.map((segment) => {
+    if (segment.kind !== 'tool-call' || segment.toolCall.kind !== 'live-tool-call') return segment;
+    const historyRef = markedHistoryRef(segment.toolCall.resultMetadata, conversationId);
+    return historyRef === undefined ? segment : { ...segment, toolCall: { ...segment.toolCall, historyRef } };
+  }) }));
 }
 /** Project one operation in isolation. Text equality is never an identity or
  * dedupe signal: two requests or two text blocks may intentionally be equal. */
@@ -62,7 +71,7 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
   if (result !== null && (state === 'completed' || result.partial_committed === true)) {
     const presentation = computerUsePresentation(workingResponseContent(result.working_turns) ?? result.response,
       result.working_turns, result.final_assistant_report, state, computerUse, observedComputerCalls);
-    const response = responseRows(presentation.content, id);
+    const response = withSavedRefs(responseRows(presentation.content, id), frames[0].conversation_id);
     if (computerUse) rows.push(...stableRows(missingInboxFrameRows(frames, [...rows, ...response]), `frame-${id}-controls`, chronology));
     rows.push(...stableRows(response.length > 0 ? response : state === 'completed' && !computerUse
       ? [outcomeRow('completed', 'Completed with no response content.')] : [], `frame-${id}-answer`, chronology));
