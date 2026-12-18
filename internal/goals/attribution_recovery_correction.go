@@ -17,7 +17,7 @@ import (
 // source operation was attributed some other way and is not a recovery claim.
 func qualifyPriorAttribution(g *goal, verified seam.GoalUsageAttributionRepair) bool {
 	changed := false
-	for _, m := range append([]membershipRecord(nil), g.body.Memberships...) {
+	for _, m := range g.body.Memberships {
 		if m.OriginID != verified.Candidate.WorkOriginID || m.SourceOperationID == "" || m.SourceOperationID == verified.Source.OperationID {
 			continue
 		}
