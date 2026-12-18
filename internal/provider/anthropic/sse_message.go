@@ -12,6 +12,7 @@ func (s *streamState) handleMessageStart(data []byte) error {
 	var p struct {
 		Message struct {
 			ID                   string                `json:"id"`
+			Model                string                `json:"model"`
 			StopReason           *string               `json:"stop_reason"`
 			Usage                json.RawMessage       `json:"usage"`
 			InputTransformations []inputTransformation `json:"input_transformations"`
@@ -24,6 +25,7 @@ func (s *streamState) handleMessageStart(data []byte) error {
 		s.message = seam.OpaqueID(p.Message.ID)
 		s.providerSession = &seam.ProviderSession{ProviderSessionID: p.Message.ID}
 	}
+	s.servedModel = servedModelName(p.Message.Model)
 	if p.Message.StopReason != nil {
 		s.stopReason = *p.Message.StopReason
 	}

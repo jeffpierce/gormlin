@@ -54,6 +54,7 @@ func (r *run) decode(ctx context.Context, unit *diag.Unit, resp *http.Response, 
 	unit.Set("terminal_event_type", string(result.TerminalEventType))
 	unit.Set("stop_reason", result.StopReason)
 	unit.Set("tool_calls", len(result.ToolCalls))
+	noteServed(unit, req.Binding.VendorModelID, result.ServedModel, result.Usage)
 	var observeErr error
 	if req.UsageObserver != nil {
 		reason := "complete"

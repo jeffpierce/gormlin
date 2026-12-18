@@ -27,6 +27,8 @@ func (s *streamState) mergeUsage(raw json.RawMessage) error {
 			s.usageFacts[key] = boundedUsageCount(value)
 		case "cache_creation":
 			mergeCacheCreation(s.usageFacts, value)
+		case "output_tokens_details":
+			mergeOutputDetails(s.usageFacts, value)
 		}
 	}
 	return nil
@@ -45,6 +47,19 @@ func mergeCacheCreation(facts map[string]json.RawMessage, raw json.RawMessage) {
 		}
 		facts[duration] = boundedUsageCount(count)
 	}
+}
+
+// mergeOutputDetails keeps the thinking share of output_tokens. A streamed reply
+// carries it only on the final message_delta, so a frame without it changes
+// nothing.
+func mergeOutputDetails(facts map[string]json.RawMessage, raw json.RawMessage) {
+	var details struct {
+		ThinkingTokens json.RawMessage `json:"thinking_tokens"`
+	}
+	if json.Unmarshal(raw, &details) != nil || len(details.ThinkingTokens) == 0 {
+		return
+	}
+	facts["thinking_tokens"] = boundedUsageCount(details.ThinkingTokens)
 }
 
 func boundedUsageCount(raw json.RawMessage) json.RawMessage {
