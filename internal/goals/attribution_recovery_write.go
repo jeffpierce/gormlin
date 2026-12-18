@@ -2,7 +2,6 @@ package goals
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -95,10 +94,9 @@ func (s *Store) applyAttributionRepair(g *goal, repair seam.GoalUsageAttribution
 
 func hasRepairObservation(g *goal, repair seam.GoalUsageAttributionRepair) bool {
 	repair.ObservedAt = time.Time{}
-	want, _ := json.Marshal(repair)
 	for _, old := range g.body.Repairs {
 		old.ObservedAt = time.Time{}
-		if have, _ := json.Marshal(old); string(have) == string(want) {
+		if old == repair {
 			return true
 		}
 	}
