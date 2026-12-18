@@ -26,7 +26,7 @@ func TestLongContextPriceTierCapFollowsTheOptInInForce(t *testing.T) {
 		t.Fatalf("opt-in in force must restore the full window: %+v", opted)
 	}
 	capped := ApplyContextBudget(opted, seam.ContextBudgetSnapshot{Source: seam.ContextBudgetCurrent,
-		RequestSettings: &seam.ModelRequestSettings{MaxTokens: 8192}})
+		RequestSettings: &seam.ModelRequestSettings{MaxTokens: 128_000}})
 	if *capped.WindowTokens != 272_000 || *capped.UsableTokens != 196_800 {
 		t.Fatalf("opt-out in force must cap again: %+v", capped)
 	}

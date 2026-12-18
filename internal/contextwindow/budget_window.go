@@ -25,7 +25,7 @@ func budgetWindow(routeType seam.OpaqueID, modelID string, inventoryLimit int64,
 // accepted-operation or current settings replace it via ApplyContextBudget.
 func attemptBudget(a seam.UsageAttribution, window int64) (*int64, int64) {
 	budget := contextbudget.FromSettings(a.ContextCompaction).ForWindow(
-		contextbudget.LimitWindow(window, a.ContextWindowTokens), a.ReplyMaxTokens)
+		contextbudget.LimitWindow(window, a.ContextWindowTokens))
 	if !budget.Viable {
 		return nil, budget.ReplyReserveTokens
 	}

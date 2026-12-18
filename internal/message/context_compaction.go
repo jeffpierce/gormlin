@@ -82,7 +82,7 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 	measurement, window, observed := a.resolveContextPreparation(ctx, job, req, projected, measurement, checkpoint)
 	window = job.contextOverflowWindow(window) // overflow recovery: size below the provider's limit
 	policy := contextbudget.FromSettings(&job.op.generalSettings.ContextCompaction)
-	budget := policy.ForWindow(window, req.MaxTokens)
+	budget := policy.ForWindow(window)
 	if job.keyframe != nil && !job.keyframe.sent {
 		// Before the first user-facing provider request, refresh from the
 		// same occupancy snapshot that informs preparation. Once dispatched,
@@ -91,7 +91,7 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 			measurement.ConfiguredWindowTokens = req.RequestSettings.ContextWindowTokens
 		}
 		job.setHarnessKeyframe(&projected, formatHarnessKeyframeWithPolicy(time.Now(), req.History, req.Binding,
-			job.op.permissionTier.Tier, req.ReasoningEffort, measurement, policy, req.MaxTokens))
+			job.op.permissionTier.Tier, req.ReasoningEffort, measurement, policy))
 		req.Keyframe = projected.Keyframe
 		a.logPreparedKeyframeMeasurement(job, measurement, budget)
 	}

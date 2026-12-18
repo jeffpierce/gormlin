@@ -16,12 +16,12 @@ import (
 // resolved permission tier, the value the tool gate enforces
 // (tools.ExecutionContext.PermissionTier, set from opState.permissionTier).
 func formatHarnessKeyframe(now time.Time, history seam.Transcript, binding seam.BindingCoordinate, tier seam.PermissionTier, effort string,
-	measurement seam.ContextWindowMeasurement, replyMaxTokens ...int64) string {
-	return formatHarnessKeyframeWithPolicy(now, history, binding, tier, effort, measurement, contextbudget.DefaultPolicy, replyMaxTokens...)
+	measurement seam.ContextWindowMeasurement) string {
+	return formatHarnessKeyframeWithPolicy(now, history, binding, tier, effort, measurement, contextbudget.DefaultPolicy)
 }
 
 func formatHarnessKeyframeWithPolicy(now time.Time, history seam.Transcript, binding seam.BindingCoordinate, tier seam.PermissionTier, effort string,
-	measurement seam.ContextWindowMeasurement, policy contextbudget.Policy, replyMaxTokens ...int64) string {
+	measurement seam.ContextWindowMeasurement, policy contextbudget.Policy) string {
 	model := binding.VendorModelID
 	if model == "" {
 		model = "-"
@@ -34,14 +34,14 @@ func formatHarnessKeyframeWithPolicy(now time.Time, history seam.Transcript, bin
 		fields[0] += " " + keyframeDelta(now.Sub(previous))
 	}
 	fresh := len(history.Entries) == 0 && (history.Recovery == nil || history.Recovery.Previous == nil)
-	fields = append(fields, fmt.Sprintf("%s @%s", model, effort), keyframeContext(measurement, policy, fresh, replyMaxTokens...), keyframeMode(tier))
+	fields = append(fields, fmt.Sprintf("%s @%s", model, effort), keyframeContext(measurement, policy, fresh), keyframeMode(tier))
 	if assets.BuildVersion != "" {
 		fields = append(fields, assets.BuildVersion)
 	}
 	return "[hs " + joinKeyframeFields(fields) + "]"
 }
 
-func keyframeContext(measurement seam.ContextWindowMeasurement, policy contextbudget.Policy, fresh bool, replyMaxTokens ...int64) string {
+func keyframeContext(measurement seam.ContextWindowMeasurement, policy contextbudget.Policy, fresh bool) string {
 	estimated := measurement.Status == "estimated" || measurement.WindowSource == seam.ContextWindowSourcePlannedRequest
 	// Input above the window still renders: an over-full context is exactly
 	// what the reader needs to see. Only missing usage is unknown.
@@ -55,11 +55,7 @@ func keyframeContext(measurement seam.ContextWindowMeasurement, policy contextbu
 		}
 		return "ctx ?"
 	}
-	replyMax := int64(0)
-	if len(replyMaxTokens) > 0 {
-		replyMax = replyMaxTokens[0]
-	}
-	budget := policy.ForWindow(contextbudget.LimitWindow(*measurement.WindowTokens, measurement.ConfiguredWindowTokens), replyMax)
+	budget := policy.ForWindow(contextbudget.LimitWindow(*measurement.WindowTokens, measurement.ConfiguredWindowTokens))
 	percent, ok := budget.Percent(*measurement.InputTokens)
 	if !ok {
 		return "ctx ?"
