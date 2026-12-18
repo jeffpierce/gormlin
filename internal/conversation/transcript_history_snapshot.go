@@ -30,8 +30,9 @@ type historySnapshot struct {
 	// older is the byte offset the next older page reads before; 0 when
 	// nothing is older.
 	older  int64
-	legacy bool // the whole read window, as an older phone reads it: no cap, no shortening
-	full   bool // one group read back whole to expand it: no cap, no shortening
+	legacy bool          // the whole read window, as an older phone reads it: no cap, no shortening
+	full   bool          // one group read back to expand it: no cap
+	whole  seam.OpaqueID // with full, the one tool call to keep whole; empty keeps every one
 	read   historyReadStats
 }
 

@@ -34,9 +34,7 @@ func dispatchToolContextOn(parent context.Context, a *Authority, job *dispatchJo
 	if job.latestHumanInputID() == "" && cmd.Origin != nil && cmd.Origin.Kind == "local-gui" && cmd.Origin.InboxOperator == nil {
 		job.setLatestHumanInputID(cmd.MessageID)
 	}
-	latestHumanInput := func() seam.OpaqueID {
-		return job.latestHumanInputID()
-	}
+	latestHumanInput := job.humanInput().load // not a closure over job: see humanInputMark
 	if job.op.workspaceRoot != "" {
 		ctx = workspace.Override(ctx, job.op.workspaceRoot)
 	}
@@ -58,7 +56,7 @@ func dispatchToolContextOn(parent context.Context, a *Authority, job *dispatchJo
 	ctx = tools.WithExecutionContext(ctx, tools.ExecutionContext{StandingAgentAuthority: authority,
 		IsDelegatedConversation: a.delegatedConversationReader(cmd.ConversationID), OperationID: job.op.operationID,
 		ConfigRevision: job.op.configRevision, PermissionTier: job.op.permissionTier, OperatorGrant: job.op.operatorGrant.Clone(), CheckOperatorGrant: a.checkOperatorGrant,
-		AcceptedOrigin: accepted, StandingAgentID: cmd.StandingAgentID, AcceptedAt: job.acceptedAt, OperationDone: ctx.Done(), EnterTool: a.enterTool(job.op), ParkForOperator: a.parkRunningTool(job.op), Sample: a.sampleForTool(job),
+		AcceptedOrigin: accepted, StandingAgentID: cmd.StandingAgentID, AcceptedAt: job.acceptedAt, OperationDone: ctx.Done(), EnterTool: a.enterTool(job.op), ParkForOperator: a.parkRunningTool(job.op), Sample: a.sampleDuringTurn(ctx, job),
 		LatestHumanInput: latestHumanInput, Writer: writer, PersonalPalaceDatabase: personalDatabase,
 		ExplicitPersonalPalaceDatabase: explicitPersonalDatabase, WorkspaceRoot: job.op.workspaceRoot,
 		GoalExecution: job.op.goalExecution, HumanSourceMessageID: goalHumanSource(job, latestHumanInput()),

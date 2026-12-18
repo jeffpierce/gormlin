@@ -72,5 +72,8 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 		}
 		refs[n] = transcriptRef(line)
 	}
+	if state != nil {
+		f.chargeAppended(conversationID, state, int64(len(body)))
+	}
 	return refs, nil
 }

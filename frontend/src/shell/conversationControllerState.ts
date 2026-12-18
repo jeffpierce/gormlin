@@ -4,6 +4,7 @@ import type { ConversationAttachment, ConversationCoordinate, ConversationFrame,
 import type { ConversationScope } from '../bridge/conversationInboxClient';
 import type { ComposerImage, ComposerOperation } from './composerTypes';
 import { projectConversationFrames } from './conversationFrameProjection';
+import { retainFrames } from './conversationFrameRetention';
 import { historyProjection, hydrateHistory, prependHistory, type ConversationHistoryWindow } from './conversationHistory';
 import type { ShellMessage } from './transcriptModel';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
@@ -165,16 +166,18 @@ export function mergeControllerFrames(item: ConversationController, incoming: re
     if (frame.conversation_id !== item.id || frame.conversation_sequence <= item.snapshotSequence) continue;
     frames.set(frame.frame_id, frame);
   }
-  const frameLog = [...frames.values()].sort((a, b) => a.conversation_sequence - b.conversation_sequence);
+  const ordered = [...frames.values()].sort((a, b) => a.conversation_sequence - b.conversation_sequence);
   // A paged server read confirms complete public coverage through its scan
   // cursor, including durable rows intentionally removed from the projection.
   // Live-only frames still extend coverage only contiguously beyond that read.
-  let through = Math.max(item.snapshotSequence, item.scannedSequence);
-  for (const frame of frameLog) {
+  // Coverage once reached is kept: the frames that proved it may be dropped.
+  let through = Math.max(item.snapshotSequence, item.scannedSequence, item.throughSequence);
+  for (const frame of ordered) {
     if (frame.conversation_sequence <= through) continue;
     if (frame.conversation_sequence !== through + 1) break;
     through = frame.conversation_sequence;
   }
+  const frameLog = retainFrames(ordered, through);
   const visible = frameLog.filter((frame) => frame.conversation_sequence <= through);
   const activeHostOperations = new Set(item.liveOperations.map((operation) => operation.operation_id));
   const history = item.history && historyProjection(item.history, visible);
@@ -224,6 +227,8 @@ export function hydrateController(item: ConversationController, reply: Conversat
     return op.messageId && completed.has(op.messageId) ? { ...op, state: 'completed' as const } : op;
   });
   const currentFrames = item.frameLog.filter((frame) => frame.conversation_sequence > reply.snapshot_sequence);
+  // Live frames can be ahead of this snapshot, with those of ended turns already dropped.
+  const covered = item.hydrated && sameAttachment(item.attachment, reply.attachment) ? Math.max(item.throughSequence, reply.snapshot_sequence) : reply.snapshot_sequence;
   const base: ConversationController = { ...item,
     ...(applyChoice && modelChoice ? observedModelChoice(item, modelChoice) : item),
     modelChoiceInitialized: item.modelChoiceInitialized || applyChoice,
@@ -231,11 +236,19 @@ export function hydrateController(item: ConversationController, reply: Conversat
     modelChoiceEpoch: refreshChoice && !applyChoice && !item.modelChoiceProjectionInvalid ? item.modelChoiceEpoch + 1 : item.modelChoiceEpoch,
     history, frameLog: reply.pending_frames,
     scannedSequence: reply.snapshot_sequence,
-    snapshotSequence: reply.snapshot_sequence, throughSequence: reply.snapshot_sequence,
+    snapshotSequence: reply.snapshot_sequence, throughSequence: covered,
     attachment: reply.attachment, dispatches: (reply.dispatches ?? []).filter((op) => !terminals.has(op.operation_id)).map((op) => ({ ...op, attachment_id: reply.attachment.attachment_id })), localOperations, hydrated: true,
     coordinate: { conversation_id: reply.transcript.conversation_id, standing_agent_id: reply.transcript.standing_agent_id,
       head_id: reply.transcript.head_id, generation: reply.transcript.generation } };
   return mergeControllerFrames(base, currentFrames, true);
+}
+
+/** A dormant tab keeps its name, draft and own notices. Its rows and frames are
+ * read again when it is opened. */
+export function parkController(item: ConversationController): ConversationController {
+  if (item.attachment === null && !item.hydrated) return item;
+  return mergeControllerFrames({ ...item, attachment: null, history: null, hydrated: false,
+    frameLog: [], scannedSequence: 0, snapshotSequence: 0, throughSequence: 0 }, [], true);
 }
 
 // A host read can refresh the current default/last-used projection. A response

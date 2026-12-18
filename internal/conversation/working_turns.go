@@ -95,6 +95,9 @@ func readWorkingTurns(ctx context.Context, operationID string) (*seam.WorkingTur
 	if len(saved) == 0 {
 		return nil, nil
 	}
+	if saved[0].released {
+		return nil, admissionProtocol("working_turns_released", "This turn is over; its working context is in the saved transcript.")
+	}
 	out := &seam.WorkingTurnSequence{}
 	for index, item := range saved {
 		turn, err := cloneWorkingTurn(item.turn)

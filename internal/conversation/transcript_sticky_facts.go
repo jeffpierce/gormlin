@@ -59,8 +59,9 @@ func (f *TranscriptFiles) carryStickyFacts(ctx context.Context, conversationID s
 	return f.writeCarriedFactsHeld(conversationID, state, values, covered, "floor")
 }
 
-// writeCarriedFactsHeld appends the carried values and the marker. The caller
-// holds the conversation's lock.
+// writeCarriedFactsHeld appends the carried values and the marker, and lets go
+// of a cached window that still begins at an older floor. The caller holds the
+// conversation's lock.
 func (f *TranscriptFiles) writeCarriedFactsHeld(conversationID string, state *transcriptFileState, values map[string]json.RawMessage, covered int64, why string) error {
 	now := time.Now().UTC()
 	for _, name := range stickyFacts {
@@ -82,6 +83,7 @@ func (f *TranscriptFiles) writeCarriedFactsHeld(conversationID string, state *tr
 	}
 	slog.Default().Info("conversation sticky facts carried past the context floor", "module", string(seam.ModuleConversation),
 		"conversation_id", conversationID, "covered_generation", covered, "facts", len(values), "why", why)
+	f.rewindowHeld(conversationID, state)
 	return nil
 }
 

@@ -18,7 +18,7 @@ export function mergeJournalPage(item: ConversationController, frames: readonly 
   if (!unchanged) return { controller: mergeControllerFrames(base, frames, advancedCursor), scanOnly: false };
   if (scannedThrough === undefined || scannedThrough <= item.scannedSequence) return { controller: item, scanOnly: false };
 
-  let through = Math.max(item.snapshotSequence, scannedThrough);
+  let through = Math.max(item.snapshotSequence, scannedThrough, item.throughSequence);
   for (const frame of item.frameLog) {
     if (frame.conversation_sequence <= through) continue;
     if (frame.conversation_sequence !== through + 1) break;

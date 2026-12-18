@@ -149,6 +149,7 @@ export interface ConversationHistoryRequest {
   readonly conversation_id: string;
   readonly older_cursor: string;
   readonly expand_entry_id?: string;
+  readonly expand_tool_call_id?: string;
 }
 
 export interface ConversationHydrateRequest {

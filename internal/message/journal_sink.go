@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/resultview"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -26,7 +27,10 @@ func newJournalSink(down Sink, journal seam.DispatchJournal, cmd seam.SendComman
 
 func (s *journalSink) Accepted(ev seam.Accepted) error {
 	return s.persist(seam.SchemaAccepted, "accepted", ev.Envelope.CreatedAt, &ev,
-		func(coord seam.FrameCoordinate) error { ev.Envelope.Delivery = &coord; return s.down.Accepted(ev) })
+		func(stored seam.ConversationFrame) error {
+			ev.Envelope.Delivery = &stored.FrameCoordinate
+			return s.down.Accepted(ev)
+		})
 }
 
 func (s *journalSink) Emit(ev seam.StreamEvent) error {
@@ -44,23 +48,38 @@ func (s *journalSink) Emit(ev seam.StreamEvent) error {
 		delivery.Delta = &content
 	}
 	return s.persist(seam.SchemaStreamEvent, key, ev.Envelope.CreatedAt, &delivery,
-		func(coord seam.FrameCoordinate) error {
-			delivery.Envelope.Delivery = &coord
+		func(stored seam.ConversationFrame) error {
+			delivery.Envelope.Delivery = &stored.FrameCoordinate
 			return s.down.Emit(delivery)
 		})
 }
 
+// Result delivers the result the journal holds, not the one it was handed. A
+// committed turn's frame is already stored as the bounded view of its saved
+// line; a page that got the whole result here would keep every tool output of
+// the turn, and hold a frame that differs from the one it reads back.
 func (s *journalSink) Result(ev seam.Result) error {
-	return s.persist(seam.SchemaResult, "result", ev.Envelope.CreatedAt, &ev,
-		func(coord seam.FrameCoordinate) error { ev.Envelope.Delivery = &coord; return s.down.Result(ev) })
+	view, _ := resultview.Result(ev, resultview.Options{})
+	return s.persist(seam.SchemaResult, "result", ev.Envelope.CreatedAt, &view,
+		func(stored seam.ConversationFrame) error {
+			var held seam.Result
+			if err := json.Unmarshal(stored.Payload, &held); err != nil {
+				return fmt.Errorf("message: decode stored result frame: %w", err)
+			}
+			held.Envelope.Delivery = &stored.FrameCoordinate
+			return s.down.Result(held)
+		})
 }
 
 func (s *journalSink) Error(ev seam.ErrorEvent) error {
 	return s.persist(seam.SchemaErrorEvent, "error", ev.Envelope.CreatedAt, &ev,
-		func(coord seam.FrameCoordinate) error { ev.Envelope.Delivery = &coord; return s.down.Error(ev) })
+		func(stored seam.ConversationFrame) error {
+			ev.Envelope.Delivery = &stored.FrameCoordinate
+			return s.down.Error(ev)
+		})
 }
 
-func (s *journalSink) persist(schema, key string, created time.Time, event any, deliver func(seam.FrameCoordinate) error) error {
+func (s *journalSink) persist(schema, key string, created time.Time, event any, deliver func(seam.ConversationFrame) error) error {
 	if created.IsZero() {
 		created = time.Now().UTC()
 	}
@@ -94,5 +113,5 @@ func (s *journalSink) persist(schema, key string, created time.Time, event any, 
 	if frame.FrameID == "" || frame.ConversationID == "" {
 		return fmt.Errorf("message: %s frame returned no durable coordinate", key)
 	}
-	return deliver(frame.FrameCoordinate)
+	return deliver(frame)
 }

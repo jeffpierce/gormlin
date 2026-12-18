@@ -144,6 +144,13 @@ func writeRuntimeReceipt(log *slog.Logger, trigger string) runtimeReading {
 			"transcript_cache_budget_bytes", cache.BudgetBytes, "transcript_cache_evictions", cache.Evictions,
 			"transcript_cache_evicted_bytes", cache.EvictedBytes)
 	}
+	// What running turns add. Stream frames and working turns end with their
+	// turn, so they fall back to near zero when nothing is running.
+	journal := conversation.ReadJournalStats()
+	attrs = append(attrs, "journal_frames", journal.Frames, "journal_frame_slots", journal.FrameSlots,
+		"journal_payload_bytes", journal.PayloadBytes, "journal_stream_frames", journal.StreamFrames,
+		"journal_stream_bytes", journal.StreamBytes, "working_turn_operations", journal.WorkingOperations,
+		"working_turns", journal.WorkingTurns)
 	if trigger != runtimeTriggerPeriodic {
 		message = "boot receipt" // kept at every level (diag.CrashEvidence), like the other boot stages
 		attrs = append(attrs, "stage", "runtime")

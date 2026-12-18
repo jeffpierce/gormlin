@@ -19,7 +19,8 @@ type frame struct {
 	seq     int64
 	op      string
 	created time.Time
-	event   seam.StreamEvent
+	event   seam.StreamEvent // without the result it completed with
+	result  *heldResult      // a completion's result; nil when it had none
 }
 
 type conversationFrames struct {
@@ -61,6 +62,7 @@ func (r *Recorder) Record(conversationID, operationID string, event seam.StreamE
 		}
 		return
 	}
+	held, result := holdEvent(event)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	c := r.convs[conversationID]
@@ -82,7 +84,7 @@ func (r *Recorder) Record(conversationID, operationID string, event seam.StreamE
 		r.order = append(r.order, conversationID)
 	}
 	c.next++
-	c.frames = append(c.frames, frame{seq: c.next, op: operationID, created: time.Now().UTC(), event: event})
+	c.frames = append(c.frames, frame{seq: c.next, op: operationID, created: time.Now().UTC(), event: held, result: result})
 	if len(c.frames) > maxFramesPerConversation {
 		c.frames = append([]frame(nil), c.frames[len(c.frames)-maxFramesPerConversation:]...)
 	}

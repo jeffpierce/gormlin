@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/message"
+	"github.com/jeffpierce/gormlin/internal/resultview"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -70,7 +71,21 @@ func pageStreamView(ev seam.StreamEvent) seam.PageStreamEvent {
 	if delta != nil && ev.ToolEvent != nil && ev.ToolEvent.Status {
 		delta.Status = true
 	}
-	return seam.NewPageStreamEvent(ev, delta)
+	page := seam.NewPageStreamEvent(ev, delta)
+	if ev.ToolEvent != nil {
+		// The page reads which call this is from tool_event and everything else
+		// from delta. Sending the arguments and the output here too doubled
+		// every tool call a page held.
+		page.ToolEvent = &seam.ToolStreamPayload{ToolCallID: ev.ToolEvent.ToolCallID, Name: ev.ToolEvent.Name,
+			Duration: ev.ToolEvent.Duration, Status: ev.ToolEvent.Status}
+	}
+	if cause := ev.UnderlyingCause; cause != nil && ev.EventType == seam.StreamToolCompleted {
+		// A failed tool's cause repeats its output.
+		short := *cause
+		short.Message = resultview.Text(cause.Message)
+		page.UnderlyingCause = &short
+	}
+	return page
 }
 
 // toolBlockData reads retained legacy host/adapter encodings only when a

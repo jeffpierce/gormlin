@@ -32,6 +32,25 @@ func insertWorkingTurn(_ context.Context, operation seam.OpaqueID, turn seam.Wor
 	return nil
 }
 
+// releaseWorkingTurns drops the content of a finished operation's working
+// turns: the transcript's message and result lines carry it now. The turns'
+// sequence and control links stay, because an inbox claim is settled after the
+// operation and asks whether a turn carried its item (inbox_claim_exposure.go).
+func releaseWorkingTurns(operation seam.OpaqueID) {
+	work.mu.Lock()
+	defer work.mu.Unlock()
+	list := work.turns[operation]
+	if len(list) == 0 || list[0].released {
+		return
+	}
+	kept := make([]storedWorkingTurn, len(list))
+	for i, t := range list {
+		kept[i] = storedWorkingTurn{frameCutoff: t.frameCutoff, released: true,
+			turn: seam.WorkingTurn{Sequence: t.turn.Sequence, Role: t.turn.Role, ControlLinks: t.turn.ControlLinks}}
+	}
+	work.turns[operation] = kept
+}
+
 func appendWorkingSnapshot(turns []storedWorkingTurn) []storedWorkingTurn {
 	return append([]storedWorkingTurn(nil), turns...)
 }
