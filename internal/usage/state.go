@@ -27,11 +27,14 @@ type attemptState struct {
 // book is the in-memory set of attempts, readable by many and written one
 // operation at a time (Store.opMu).
 type book struct {
-	mu       sync.RWMutex
-	attempts map[seam.OpaqueID]attemptState
+	mu          sync.RWMutex
+	attempts    map[seam.OpaqueID]attemptState
+	latestRoute map[ProviderRouteAttemptCoordinate]ProviderRouteAttempt
 }
 
-func newBook() *book { return &book{attempts: map[seam.OpaqueID]attemptState{}} }
+func newBook() *book {
+	return &book{attempts: map[seam.OpaqueID]attemptState{}, latestRoute: make(map[ProviderRouteAttemptCoordinate]ProviderRouteAttempt)}
+}
 
 func (b *book) get(id seam.OpaqueID) (attemptState, bool) {
 	b.mu.RLock()
@@ -52,6 +55,7 @@ func (b *book) identity(id seam.OpaqueID) (operation, trace seam.OpaqueID, ok bo
 func (b *book) put(st attemptState) {
 	b.mu.Lock()
 	b.attempts[st.view.Attribution.AttemptID] = cloneAttemptState(st)
+	b.indexRoute(&st.view)
 	b.mu.Unlock()
 }
 
@@ -136,5 +140,9 @@ func (b *book) replay(log *usagelog.Log) (lines int, coverage usagelog.ReplayCov
 		b.attempts[line.Attempt] = state
 		lines++
 	})
+	// Index the final state per ID, not intermediate records during replay.
+	for _, st := range b.attempts {
+		b.indexRoute(&st.view)
+	}
 	return lines, coverage
 }
