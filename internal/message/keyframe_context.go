@@ -12,7 +12,7 @@ import (
 // request's usage attempt is admitted, so it can describe only earlier turns.
 func (a *Authority) harnessKeyframe(ctx context.Context, now time.Time, history seam.Transcript,
 	conversationID seam.OpaqueID, binding seam.BindingCoordinate, routeModel *seam.RouteModelCoordinate,
-	tier seam.ResolvedPermissionTier, effort string, replyMaxTokens int64, policy seam.ContextCompactionSettings, configuredWindow *int64,
+	tier seam.ResolvedPermissionTier, effort string, policy seam.ContextCompactionSettings, configuredWindow *int64,
 	budgetSnapshot ...seam.ContextBudgetSnapshot) string {
 	measurement := a.contextMeasurement(ctx, conversationID, binding, routeModel)
 	if len(budgetSnapshot) > 0 {
@@ -44,7 +44,7 @@ func (a *Authority) harnessKeyframe(ctx context.Context, now time.Time, history 
 		"target_inventory_id", targetObservation, "target_model_id", binding.VendorModelID,
 		"model_id", measurement.ModelID, "permission_tier", tier.Tier, "permission_tier_source", tier.Source)
 	effort = keyframeEffort(binding, routeModel, effort)
-	return formatHarnessKeyframeWithPolicy(now, history, binding, tier.Tier, effort, measurement, contextbudget.FromSettings(&policy), replyMaxTokens)
+	return formatHarnessKeyframeWithPolicy(now, history, binding, tier.Tier, effort, measurement, contextbudget.FromSettings(&policy))
 }
 
 func observedCounterValue(value *int64) any {

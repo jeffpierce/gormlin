@@ -10,8 +10,7 @@ import (
 
 // DefaultPolicy implements the current operator defaults. Reserve defaults
 // combine the earlier implementation's 48k blorp estimate and 10% window margin;
-// those are defaults, not measurements of this route or operation. A route's
-// reply maximum is incorporated by Reserve and can raise the result.
+// those are defaults, not measurements of this route or operation.
 var DefaultPolicy = FromSettings(nil)
 
 // FromSettings uses the accepted configuration value. Nil or legacy zero
@@ -46,7 +45,7 @@ type Budget struct {
 	ReplyReserveTokens int64
 	UsableTokens       int64
 	Viable             bool
-	// ReserveCapped is true when the policy reserve or reply maximum would
+	// ReserveCapped is true when the policy reserve would
 	// have taken more than half the window and was capped at half.
 	ReserveCapped bool
 }
@@ -67,25 +66,22 @@ func New(inputWindowTokens, replyReserveTokens int64) Budget {
 	return b
 }
 
-// Reserve returns F, the larger of the controlled-compaction reserve and the
-// route's reply maximum, never more than half the window. Uncapped, the 48k
-// default made every window up to ~53k tokens non-viable, so automatic
-// compaction silently never ran there. Capped, every positive window keeps at
-// least half of itself usable; with the defaults, windows from ~120k tokens up
-// (and any reply maximum under half the window) are unchanged. It is a policy
-// default, not a provider observation.
-func (p Policy) Reserve(inputWindowTokens, replyMaxTokens int64) int64 {
-	reserve, _ := p.reserve(inputWindowTokens, replyMaxTokens)
-	return reserve
+// ForWindow withholds the configured fixed amount and percentage, capped
+// at half so small windows retain a usable budget. Output limits are separate.
+func (p Policy) ForWindow(inputWindowTokens int64) Budget {
+	reserve, capped := p.reserve(inputWindowTokens)
+	b := New(inputWindowTokens, reserve)
+	b.ReserveCapped = capped && b.Viable
+	return b
 }
 
-func (p Policy) reserve(inputWindowTokens, replyMaxTokens int64) (int64, bool) {
-	if inputWindowTokens <= 0 || replyMaxTokens < 0 || p.BlorpReserveTokens < 0 ||
+func (p Policy) reserve(inputWindowTokens int64) (int64, bool) {
+	if inputWindowTokens <= 0 || p.BlorpReserveTokens < 0 ||
 		math.IsNaN(p.WindowMarginFraction) || math.IsInf(p.WindowMarginFraction, 0) || p.WindowMarginFraction < 0 {
 		return -1, false
 	}
 	ceiling := inputWindowTokens / 2
-	if p.BlorpReserveTokens > ceiling || replyMaxTokens > ceiling {
+	if p.BlorpReserveTokens > ceiling {
 		return ceiling, true
 	}
 	remaining := ceiling - p.BlorpReserveTokens
@@ -99,16 +95,7 @@ func (p Policy) reserve(inputWindowTokens, replyMaxTokens int64) (int64, bool) {
 	if margin > remaining { // float rounding near int64 boundaries
 		return ceiling, true
 	}
-	return max(p.BlorpReserveTokens+margin, replyMaxTokens), false
-}
-
-// ForWindow combines the raw provider input limit with a reply output maximum
-// and this policy's controlled-compaction reserve.
-func (p Policy) ForWindow(inputWindowTokens, replyMaxTokens int64) Budget {
-	reserve, capped := p.reserve(inputWindowTokens, replyMaxTokens)
-	b := New(inputWindowTokens, reserve)
-	b.ReserveCapped = capped && b.Viable
-	return b
+	return p.BlorpReserveTokens + margin, false
 }
 
 // Percent returns the fill of usable context. It accepts estimates or a
