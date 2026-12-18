@@ -137,13 +137,12 @@ func TestMeasureRequiresExactRouteModelAndObservedLimit(t *testing.T) {
 		measurement.ReserveTokens == nil || *measurement.ReserveTokens != 148000 || measurement.ObservationID != "inventory" {
 		t.Fatalf("exact context measurement missing: %+v", measurement)
 	}
-	// A reply maximum as large as the window is capped at half the window, so
-	// automatic compaction keeps a budget; the raw provider window is kept.
+	// Even a full-window reply limit must not change the input budget.
 	view.Attribution.ReplyMaxTokens = window
 	capped := Measure(context.Background(), attemptReader{view}, inventory, Target{ConversationID: "conversation", RouteModel: &choice})
 	if capped.Status != "observed" || capped.WindowTokens == nil || *capped.WindowTokens != window ||
-		capped.UsableTokens == nil || *capped.UsableTokens != window/2 || capped.ReserveTokens == nil || *capped.ReserveTokens != window/2 {
-		t.Fatalf("capped reserve lost usable context or raw provenance: %+v", capped)
+		capped.UsableTokens == nil || *capped.UsableTokens != 852000 || capped.ReserveTokens == nil || *capped.ReserveTokens != 148000 {
+		t.Fatalf("reply maximum changed the input budget: %+v", capped)
 	}
 	changed := choice
 	changed.RouteGeneration++

@@ -52,13 +52,13 @@ func TestHarnessKeyframeRendersOnlyMeasuredExactContext(t *testing.T) {
 	now := time.Date(2026, 9, 23, 1, 45, 0, 0, time.FixedZone("PDT", -7*3600))
 	used, window := int64(13800), int64(1000000)
 	frame := formatHarnessKeyframe(now, seam.Transcript{}, seam.BindingCoordinate{VendorModelID: "claude-opus-5-5"}, "", "high",
-		seam.ContextWindowMeasurement{Status: "observed", InputTokens: &used, WindowTokens: &window}, 0)
+		seam.ContextWindowMeasurement{Status: "observed", InputTokens: &used, WindowTokens: &window})
 	if !strings.Contains(frame, "ctx 1% used of 852k usable") || strings.Contains(frame, "context trimmed") {
 		t.Fatalf("measured context absent or trim invented: %s", frame)
 	}
 	overFull := int64(1000001)
 	frame = formatHarnessKeyframe(now, seam.Transcript{}, seam.BindingCoordinate{}, "", "",
-		seam.ContextWindowMeasurement{Status: "observed", InputTokens: &overFull, WindowTokens: &window}, 0)
+		seam.ContextWindowMeasurement{Status: "observed", InputTokens: &overFull, WindowTokens: &window})
 	if !strings.Contains(frame, "ctx 117% used of 852k usable") {
 		t.Fatalf("over-full context was hidden instead of shown: %s", frame)
 	}
@@ -69,7 +69,7 @@ func TestKeyframeUsesUsableThresholdAndUnknownReserve(t *testing.T) {
 	used, window := int64(37800), int64(100000)
 	measurement := seam.ContextWindowMeasurement{Status: "observed", InputTokens: &used, WindowTokens: &window}
 	// 48k + 10% would exceed half of a 100k window; the reserve caps at half.
-	frame := formatHarnessKeyframe(now, seam.Transcript{}, seam.BindingCoordinate{}, "", "", measurement, 1000)
+	frame := formatHarnessKeyframe(now, seam.Transcript{}, seam.BindingCoordinate{}, "", "", measurement)
 	if !strings.Contains(frame, "ctx 75% used of 50k usable") || strings.Contains(frame, "COMPACTION") {
 		t.Fatalf("usable context was not kept compact: %s", frame)
 	}

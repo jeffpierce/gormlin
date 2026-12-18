@@ -75,10 +75,10 @@ func TestMeasureNativeWindowRequiresSameCurrentTurn(t *testing.T) {
 		configuredMeasurement.UsableTokens == nil || *configuredMeasurement.UsableTokens != 132000 {
 		t.Fatalf("configured budget replaced provider facts or failed to constrain usable space: %+v", configuredMeasurement)
 	}
-	withReplyReserve := Measure(context.Background(), attemptReader{view}, nil, target)
-	if withReplyReserve.UsableTokens == nil || *withReplyReserve.UsableTokens != 800000 ||
-		withReplyReserve.ReserveTokens == nil || *withReplyReserve.ReserveTokens != 200000 {
-		t.Fatalf("reply maximum was not included in usable budget: %+v", withReplyReserve)
+	largeReply := Measure(context.Background(), attemptReader{view}, nil, target)
+	if largeReply.UsableTokens == nil || *largeReply.UsableTokens != 852000 ||
+		largeReply.ReserveTokens == nil || *largeReply.ReserveTokens != 148000 {
+		t.Fatalf("reply maximum changed the input budget: %+v", largeReply)
 	}
 	badTurn := view
 	badTurn.LastObservation = cloneObservation(view.LastObservation)

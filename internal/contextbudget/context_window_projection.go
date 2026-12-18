@@ -81,9 +81,8 @@ func ApplyContextBudget(m seam.ContextWindowMeasurement, snapshot seam.ContextBu
 	}
 	window := LimitWindow(*m.WindowTokens, snapshot.RequestSettings.ContextWindowTokens)
 	policy := FromSettings(&snapshot.Compaction)
-	reserve := policy.Reserve(window, snapshot.RequestSettings.MaxTokens)
-	m.ReserveTokens = &reserve
-	budget := policy.ForWindow(window, snapshot.RequestSettings.MaxTokens)
+	budget := policy.ForWindow(window)
+	m.ReserveTokens = &budget.ReplyReserveTokens
 	if budget.Viable {
 		usable := budget.UsableTokens
 		m.UsableTokens = &usable

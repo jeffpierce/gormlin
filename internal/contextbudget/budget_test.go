@@ -30,21 +30,21 @@ func TestUnknownAndNonViableBudgetsStayUnknown(t *testing.T) {
 	}
 }
 
-func TestReserveCombinesExplicitDefaultAndReplyMaximum(t *testing.T) {
-	if got := DefaultPolicy.Reserve(1_000_000, 20_000); got != 148_000 {
+func TestReserveUsesFixedAmountAndWindowMargin(t *testing.T) {
+	if got := DefaultPolicy.ForWindow(1_000_000).ReplyReserveTokens; got != 148_000 {
 		t.Fatalf("reserve=%d", got)
 	}
-	if got := DefaultPolicy.Reserve(1_000_000, 200_000); got != 200_000 {
-		t.Fatalf("reply max did not raise reserve: %d", got)
+	if got := (Policy{BlorpReserveTokens: 12_345}).ForWindow(272_000).UsableTokens; got != 259_655 {
+		t.Fatalf("zero margin: %d", got)
 	}
 	// the project lead's ruling (2026-10-21): no window may leave automatic compaction
 	// without a budget. A small window keeps half usable and says so; large
 	// windows keep the historical arithmetic exactly (922k -> 781,800 usable).
-	if b := DefaultPolicy.ForWindow(10_000, 1_000); !b.Viable || b.UsableTokens != 5_000 || !b.ReserveCapped {
+	if b := DefaultPolicy.ForWindow(10_000); !b.Viable || b.UsableTokens != 5_000 || !b.ReserveCapped {
 		t.Fatalf("small window lost its usable budget or its label: %+v", b)
 	}
 	for window, usable := range map[int64]int64{922_000: 781_800, 200_000: 132_000, 131_072: 69_964} {
-		if b := DefaultPolicy.ForWindow(window, 8_192); b.UsableTokens != usable || b.ReserveCapped {
+		if b := DefaultPolicy.ForWindow(window); b.UsableTokens != usable || b.ReserveCapped {
 			t.Fatalf("window %d changed: %+v", window, b)
 		}
 	}

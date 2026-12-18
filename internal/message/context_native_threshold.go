@@ -33,7 +33,7 @@ func (a *Authority) resolveNativeBudget(ctx context.Context, req seam.DispatchRe
 		window = contextbudget.LimitWindow(resolved.Tokens, configured)
 		out.windowSource, out.windowReason = resolved.Source, resolved.Reason
 	}
-	out.budget = out.policy.ForWindow(window, req.MaxTokens)
+	out.budget = out.policy.ForWindow(window)
 	out.autoCompactTokens, _ = out.policy.AutoSummarizeFrom(out.budget)
 }
 
