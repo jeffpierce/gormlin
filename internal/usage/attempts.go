@@ -41,9 +41,20 @@ func (s *Store) AttemptsByOperation(ctx context.Context, operation seam.OpaqueID
 	if operation == "" {
 		return nil, fmt.Errorf("usage: exact operation id required")
 	}
-	states := s.attempts.matching(func(st *attemptState) bool { return st.view.Attribution.OperationID == operation })
-	sort.Slice(states, func(i, j int) bool {
-		return states[i].view.Attribution.AttemptID < states[j].view.Attribution.AttemptID
-	})
-	return views(states), nil
+	b := s.attempts
+	b.mu.RLock()
+	ids := b.byOperation[operation]
+	result := make([]seam.UsageAttemptView, len(ids))
+	for i, id := range ids {
+		result[i] = b.attempts[id].view
+	}
+	b.mu.RUnlock()
+	// Stored views are frozen, so detach outside the lock.
+	for i := range result {
+		result[i] = cloneUsageData(result[i])
+	}
+	if len(result) > 1 {
+		sort.Slice(result, func(i, j int) bool { return result[i].Attribution.AttemptID < result[j].Attribution.AttemptID })
+	}
+	return result, nil
 }

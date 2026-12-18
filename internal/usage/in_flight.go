@@ -72,8 +72,8 @@ func (b *book) operationAdmitted(operation seam.OpaqueID) bool {
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	for _, st := range b.attempts {
-		if st.view.Attribution.OperationID == operation && st.view.Outcome != "held" {
+	for _, id := range b.byOperation[operation] {
+		if b.attempts[id].view.Outcome != "held" {
 			return true
 		}
 	}
