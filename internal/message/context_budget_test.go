@@ -78,8 +78,8 @@ func TestCurrentBudgetReprojectsHistoricalWindowAndKeepsUnknownWindowUnknown(t *
 	m := seam.ContextWindowMeasurement{Status: "observed", Reason: "last_provider_request_historical",
 		InputTokens: &input, WindowTokens: &window, ObservedAt: &observedAt}
 	projected := contextbudget.ApplyContextBudget(m, snapshot)
-	if projected.InputTokens != &input || projected.WindowTokens != &window || projected.UsableTokens == nil || *projected.UsableTokens != 65536 ||
-		projected.ReserveTokens == nil || *projected.ReserveTokens != 65536 || projected.BudgetSource != seam.ContextBudgetCurrent {
+	if projected.InputTokens != &input || projected.WindowTokens != &window || projected.UsableTokens == nil || *projected.UsableTokens != 69964 ||
+		projected.ReserveTokens == nil || *projected.ReserveTokens != 61108 || projected.BudgetSource != seam.ContextBudgetCurrent {
 		t.Fatalf("current budget did not reproject the retained provider evidence: %+v", projected)
 	}
 	unknown := seam.ContextWindowMeasurement{Status: "unavailable", Reason: "model_window_unavailable", InputTokens: nil, WindowTokens: nil}

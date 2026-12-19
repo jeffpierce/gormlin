@@ -36,48 +36,36 @@ func (s *Store) ReadLatestProviderRouteAttempt(ctx context.Context, operationID 
 		route.RouteTypeID == "" || route.RouteGeneration < 1 || route.CredentialReferenceID == "" || route.CredentialGeneration < 1 {
 		return nil, errors.New("usage: exact provider route coordinate required")
 	}
-	if ctx == nil {
-		ctx = context.Background()
+	key := route
+	key.RouteGeneration = 0
+	s.attempts.mu.RLock()
+	last, ok := s.attempts.latestRoute[key]
+	s.attempts.mu.RUnlock()
+	if !ok {
+		s.logRouteReadiness(operationID, route, "not_found", "none", nil)
+		return nil, nil
 	}
-	states := s.attempts.matching(func(st *attemptState) bool {
-		b := st.view.Attribution.SelectedBinding
-		return b.AccountID == route.AccountID && b.RouteInstanceID == route.RouteInstanceID
-	})
-	var latest *ProviderRouteAttempt
-	for _, st := range states {
-		attempt := providerRouteAttempt(st.view, route)
-		if attempt == nil {
-			continue
-		}
-		// Wall-clock pick: attempts carry no finish sequence yet (the book is a
-		// map and replay drops the log's append order), so a clock step between
-		// two replies on one route can pick the older one. Provider readiness
-		// orders this against listings by first sight (providerhost/readiness_order.go).
-		if latest == nil || attempt.FinishedAt.After(latest.FinishedAt) ||
-			(attempt.FinishedAt.Equal(latest.FinishedAt) && attempt.AttemptID > latest.AttemptID) {
-			latest = attempt
-		}
-	}
-	decision := "not_found"
-	if latest != nil {
-		decision = "found"
-	}
-	s.logRouteReadiness(operationID, route, decision, "none", latest)
-	return latest, nil
+	s.logRouteReadiness(operationID, route, "found", "none", &last)
+	return &last, nil
 }
 
-func providerRouteAttempt(v seam.UsageAttemptView, route ProviderRouteAttemptCoordinate) *ProviderRouteAttempt {
-	a := v.Attribution
-	binding := a.SelectedBinding
-	if binding.AccountID != route.AccountID || binding.RouteInstanceID != route.RouteInstanceID ||
-		binding.RouteTypeID != route.RouteTypeID || binding.RouteGeneration < 1 ||
-		a.CredentialReferenceID != route.CredentialReferenceID ||
-		a.CredentialGeneration != route.CredentialGeneration ||
-		v.DispatchedAt == nil || v.FinishedAt == nil || a.OperationID == "" {
-		return nil
+// indexRoute runs under the book write lock or during private replay. A
+// finished attempt's route and finish time are fixed even on late evidence.
+// Keep one scalar result per observed route/credential, never its history.
+func (b *book) indexRoute(v *seam.UsageAttemptView) {
+	a := &v.Attribution
+	binding := &a.SelectedBinding
+	if v.DispatchedAt == nil || v.FinishedAt == nil || a.OperationID == "" || binding.RouteGeneration < 1 {
+		return
 	}
-	return &ProviderRouteAttempt{AttemptID: a.AttemptID, OperationID: a.OperationID,
-		RouteGeneration: binding.RouteGeneration, FinishedAt: v.FinishedAt.UTC(), Outcome: v.Outcome}
+	key := ProviderRouteAttemptCoordinate{AccountID: binding.AccountID, RouteInstanceID: binding.RouteInstanceID,
+		RouteTypeID: binding.RouteTypeID, CredentialReferenceID: a.CredentialReferenceID, CredentialGeneration: a.CredentialGeneration}
+	finished := v.FinishedAt.UTC()
+	last, ok := b.latestRoute[key]
+	if !ok || finished.After(last.FinishedAt) || (finished.Equal(last.FinishedAt) && a.AttemptID > last.AttemptID) {
+		b.latestRoute[key] = ProviderRouteAttempt{AttemptID: a.AttemptID, OperationID: a.OperationID,
+			RouteGeneration: binding.RouteGeneration, FinishedAt: finished, Outcome: v.Outcome}
+	}
 }
 
 func (s *Store) logRouteReadiness(operationID seam.OpaqueID, route ProviderRouteAttemptCoordinate, decision, cause string, last *ProviderRouteAttempt) {

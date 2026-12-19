@@ -8,9 +8,10 @@ import (
 
 // readHistoryEntry answers the history request that names one item: the page
 // that carried it shortened its long tool results, and the operator asked for
-// that item in full. The reply is the same item as the page projects it, with
-// every result and the page's other conventions (no duplicate Response), and
-// no older cursor.
+// one of them in full. The reply is the same item as the page projects it,
+// with that result whole (every result, when the request names no tool call)
+// and the page's other conventions (no duplicate Response), and no older
+// cursor.
 func (s *Store) readHistoryEntry(ctx context.Context, request seam.ConversationHistoryRequest) (seam.ConversationHistoryPage, error) {
 	attachment, err := historyAttachment(request.Endpoint, request.ConversationID, "")
 	if err != nil {
@@ -24,7 +25,7 @@ func (s *Store) readHistoryEntry(ctx context.Context, request seam.ConversationH
 	if err != nil {
 		return seam.ConversationHistoryPage{}, err
 	}
-	snapshot.full = true
+	snapshot.full, snapshot.whole = true, request.ExpandToolCallID
 	return s.historyPage(attachment.ConversationID, snapshot)
 }
 

@@ -4,11 +4,28 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+// sampleDuringTurn is the sampling hook a tool context carries. That context
+// can outlive the turn (an open browser tab keeps its opening call's), so the
+// hook lets go of the job, and the whole history it loaded, when ctx ends.
+func (a *Authority) sampleDuringTurn(ctx context.Context, job *dispatchJob) func(context.Context, seam.MCPSamplingRequest) (seam.MCPSamplingReply, error) {
+	live := &atomic.Pointer[dispatchJob]{}
+	live.Store(job)
+	context.AfterFunc(ctx, func() { live.Store(nil) })
+	return func(call context.Context, in seam.MCPSamplingRequest) (seam.MCPSamplingReply, error) {
+		turn := live.Load()
+		if turn == nil {
+			return seam.MCPSamplingReply{}, errors.New("The turn this server's request belongs to has ended.")
+		}
+		return a.sampleForTool(turn)(call, in)
+	}
+}
 
 // sampleForTool runs a model request an MCP server asked for during one of
 // this turn's tool calls (sampling). The agent's own route pays: the request

@@ -11,17 +11,14 @@ import (
 )
 
 // windowSettings are the conversation's and the standing agent's inputs to a
-// window check, read once per check: the conversation's window choice, the
-// reply maximum and the agent's configured window.
+// window check, read once per check: the conversation's window choice and the agent's configured window.
 type windowSettings struct {
 	choice     string
-	maxTokens  int64
 	configured *int64
 }
 
 // readWindowSettings reads the window inputs for one conversation and agent.
-// An unread choice falls back to the account switch and an unread agent to
-// General's reply maximum, the same fallbacks dispatch applies.
+// An unread choice falls back to the account switch.
 func (a *Authority) readWindowSettings(ctx context.Context, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID,
 	agentID seam.OpaqueID, revision seam.ConfigRevision, general seam.GeneralSettings, log *slog.Logger) windowSettings {
 	var out windowSettings
@@ -38,9 +35,7 @@ func (a *Authority) readWindowSettings(ctx context.Context, endpoint seam.Surfac
 		}
 	}
 	if captured, err := seam.CaptureAcceptedModelRequestSettings(general, agent); err == nil && captured != nil {
-		out.maxTokens, out.configured = captured.MaxTokens, captured.ContextWindowTokens
-	} else {
-		out.maxTokens = seam.CaptureModelRequestSettings(general).MaxTokens
+		out.configured = captured.ContextWindowTokens
 	}
 	return out
 }
@@ -69,7 +64,7 @@ func (a *Authority) routeWindow(ctx context.Context, revision seam.ConfigRevisio
 	resolved, _ := a.preparationWindow(ctx, req, in.configured, full)
 	window := contextbudget.LimitWindow(resolved.Tokens, in.configured)
 	policy := contextbudget.FromSettings(&general.ContextCompaction)
-	budget := policy.ForWindow(window, in.maxTokens)
+	budget := policy.ForWindow(window)
 	return routing.CandidateWindow{Tokens: window, Usable: budget.UsableTokens, Source: resolved.Source,
 		Forces: policy.AutoSummarize(budget, size)}
 }

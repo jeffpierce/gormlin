@@ -22,7 +22,7 @@ func lockTestStore(t *testing.T, log *slog.Logger) *Store {
 	return NewStore(h, originalTarget{}, log)
 }
 
-func lockTestCreate(t *testing.T, s *Store, conversation string) seam.GoalReceipt {
+func lockTestCreate(t testing.TB, s *Store, conversation string) seam.GoalReceipt {
 	t.Helper()
 	spec := seam.GoalSpec{Objective: "goal " + conversation, Steps: []seam.GoalStep{{Text: "one", Status: seam.GoalStepPending}},
 		Target: seam.GoalTarget{StandingAgentID: "agent", Original: seam.ConversationCoordinate{ConversationID: seam.OpaqueID(conversation), StandingAgentID: "agent", HeadID: "h"}}}

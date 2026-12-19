@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/jeffpierce/gormlin/internal/resultview"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -54,11 +55,22 @@ func (s *Store) readColdChildProviderResult(ctx context.Context, origin seam.Opa
 
 func retainedChildResult(line *transcriptFileLine) (seam.Result, error) {
 	var result seam.Result
-	if len(line.Result) > seam.MaxJournalPayload {
-		return result, fmt.Errorf("work result: the result of operation %s is %d bytes, more than a journal payload carries (%d)", line.OperationID, len(line.Result), seam.MaxJournalPayload)
-	}
 	if err := json.Unmarshal(line.Result, &result); err != nil {
 		return seam.Result{}, fmt.Errorf("work result: decode result of operation %s: %w", line.OperationID, err)
+	}
+	// The same view the live result frame carries, under the same limit, so a
+	// long turn's report reaches its parent after a restart too. Only tool
+	// output is ever shortened: a result that is too large without it is refused
+	// whole, never passed on as part of itself.
+	result, _ = resultview.Result(result, resultview.Options{EntryID: line.EntryID})
+	if len(line.Result) > seam.MaxJournalPayload {
+		raw, err := json.Marshal(result)
+		if err != nil {
+			return seam.Result{}, fmt.Errorf("work result: encode result of operation %s: %w", line.OperationID, err)
+		}
+		if len(raw) > seam.MaxJournalPayload {
+			return seam.Result{}, fmt.Errorf("work result: the result of operation %s is %d bytes with its tool output shortened, more than a journal payload carries (%d)", line.OperationID, len(raw), seam.MaxJournalPayload)
+		}
 	}
 	if line.SentKeyframe != nil {
 		result.SentKeyframe = line.SentKeyframe

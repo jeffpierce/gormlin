@@ -14,11 +14,6 @@ const (
 	// choose a page: more than the page can hold once long tool results are
 	// shortened, so the page is full, but not the whole history.
 	historySelectBytes = 8 << 20
-	// A tool result bigger than historyResultKeepBytes goes out as its first
-	// historyResultPreviewBytes plus a marker; the full result is read back on
-	// request (journal_history_expand.go).
-	historyResultKeepBytes    = 16 << 10
-	historyResultPreviewBytes = 4 << 10
 )
 
 // historyReadStats says how a page's groups were read, for the one log line a

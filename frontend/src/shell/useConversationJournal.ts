@@ -7,7 +7,7 @@ import { subscribeViewerFramePages } from './viewerFramePage';
 import { typedErrorOf } from './transcriptModel';
 import { journalContractFault } from './journalContractFault';
 import { mergeJournalPage } from './conversationJournalPage';
-import { hydrateController, mergeControllerFrames, sameAttachment, sameModelChoiceObservation, observedModelChoice, scopeOf, type ConversationController } from './conversationControllerState';
+import { hydrateController, mergeControllerFrames, parkController, sameAttachment, sameModelChoiceObservation, observedModelChoice, scopeOf, type ConversationController } from './conversationControllerState';
 import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
 import { subscribeStateTopic } from '../bridge/stateTopic';
 import { noteOpenTiming } from './conversationOpenTimings';
@@ -43,7 +43,7 @@ export function useConversationJournal(client: HostClient,
       const next = update(previous); return next === previous ? items : { ...items, [id]: next }; }), [write]);
   const loadOlderHistory = useOlderConversationHistory(client, current, mutate, alive, epochs);
   // A tool result a history page shortened is read back whole through this client (ToolCallRow's Show full output).
-  useEffect(() => installHistoryItemReader((ref) => client.conversationHistory({ conversation_id: ref.conversationId, older_cursor: '', expand_entry_id: ref.entryId })), [client]);
+  useEffect(() => installHistoryItemReader((ref, toolCallId) => client.conversationHistory({ conversation_id: ref.conversationId, older_cursor: '', expand_entry_id: ref.entryId, expand_tool_call_id: toolCallId })), [client]);
   const ingest = useCallback((id: string, frames: readonly ConversationFrame[], scannedThrough?: number) => {
     if (current.current[id] === undefined) return;
     const advanced: { coordinate: ConversationController['coordinate'] | null } = { coordinate: null };
@@ -286,7 +286,7 @@ export function useConversationJournal(client: HostClient,
   /** Takes a tab back to dormant: no attachment, nothing hydrated, nothing in flight for it. Its name stays in the strip. */
   const park = useCallback((id: string) => {
     opened.current.delete(id); wanted.current.delete(id); startupChoices.current.delete(id); epochs.current.set(id, (epochs.current.get(id) ?? 0) + 1);
-    mutate(id, (item) => item.attachment === null && !item.hydrated ? item : { ...item, attachment: null, history: null, hydrated: false });
+    mutate(id, parkController);
   }, [mutate]);
   const drainRecovery = useCallback(async (guard: TabEffectGuard) => {
     while (wanted.current.size) {

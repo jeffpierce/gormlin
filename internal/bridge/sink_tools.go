@@ -2,6 +2,8 @@ package bridge
 
 import (
 	"encoding/json"
+
+	"github.com/jeffpierce/gormlin/internal/resultview"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -60,7 +62,10 @@ func canonicalToolDelta(ev seam.StreamEvent) (*seam.PageStreamDelta, bool) {
 		if ev.EventType != seam.StreamToolCompleted || block.ToolResult == nil {
 			continue
 		}
-		result := block.ToolResult
+		// A page holds every event of a running turn, so it gets the start of a
+		// long output, as it does for a saved turn. The journal keeps the rest.
+		shown := resultview.ToolResult(*block.ToolResult)
+		result := &shown
 		callID, isError := string(result.ToolCallID), result.IsError
 		payload := &seam.PageStreamDelta{ToolCallID: &callID, DurationMS: result.DurationMS, IsError: &isError}
 		// An error result still has ordered content. Preserve it for media and

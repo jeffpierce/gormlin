@@ -20,9 +20,13 @@ type frameBook struct {
 	mu    sync.Mutex
 	byID  map[string][]seam.ConversationFrame // by conversation, in sequence order
 	byKey map[workFrameKey]seam.ConversationFrame
+	// last is the newest sequence each conversation was given. It outlives the
+	// frames: a released frame can be the newest one, and its sequence is never
+	// given to another.
+	last map[string]int64
 }
 
-var frameStore = &frameBook{byID: map[string][]seam.ConversationFrame{}, byKey: map[workFrameKey]seam.ConversationFrame{}}
+var frameStore = &frameBook{byID: map[string][]seam.ConversationFrame{}, byKey: map[workFrameKey]seam.ConversationFrame{}, last: map[string]int64{}}
 
 // storeJournalFrame assigns the next conversation sequence to a frame and keeps
 // it. One frame per (operation, event key): a second one is the same event
@@ -40,11 +44,11 @@ func storeJournalFrameContext(ctx context.Context, frame seam.ConversationFrame)
 		return existing, nil
 	}
 	conv := string(frame.ConversationID)
-	var next int64 = 1
-	if list := frameStore.byID[conv]; len(list) > 0 {
-		next = list[len(list)-1].ConversationSequence + 1
+	if frameStore.last == nil {
+		frameStore.last = map[string]int64{}
 	}
-	frame.ConversationSequence = next
+	frameStore.last[conv]++
+	frame.ConversationSequence = frameStore.last[conv]
 	if frame.FrameID == "" {
 		frame.FrameID = seam.NewOpaqueID()
 	}
@@ -64,7 +68,7 @@ func storeJournalFrameContext(ctx context.Context, frame seam.ConversationFrame)
 	if released > 0 {
 		slog.Debug("frames released", "module", "conversation", "operation_id", frame.OperationID,
 			"conversation_id", frame.ConversationID, "released", released, "released_bytes", releasedBytes,
-			"kept", kept, "held_total", heldTotal)
+			"kept", kept, "held_total", heldTotal, "cause", "result_stored")
 	}
 	recordActionFrame(frame)
 	notifyStateContext(ctx, seam.StateTopicConversationFrames, conv, frame.ConversationSequence)
@@ -85,27 +89,48 @@ func storeJournalFrameContext(ctx context.Context, frame seam.ConversationFrame)
 //
 // The kept frames go into a NEW slice. snapshotJournalFrames hands the live
 // slice to a transcript read, so the old backing array must never be rewritten
-// in place. The result frame stays the last element, so the next sequence is
-// still taken past it and no sequence is reused.
+// in place. It is as long as what it keeps: one sized for the frames before the
+// release held 418 MB of empty slots in a day's run.
 //
 // Called with frameStore.mu held.
 func releaseStreamFramesLocked(conv string, operationID seam.OpaqueID) (released, releasedBytes int) {
 	list := frameStore.byID[conv]
-	kept := make([]seam.ConversationFrame, 0, len(list))
+	streamed := func(f seam.ConversationFrame) bool {
+		return f.OperationID == operationID && f.SchemaVersion == seam.SchemaStreamEvent
+	}
 	for _, f := range list {
-		if f.OperationID == operationID && f.SchemaVersion == seam.SchemaStreamEvent {
+		if streamed(f) {
 			delete(frameStore.byKey, workFrameKey{f.OperationID, f.EventKey})
 			released++
 			releasedBytes += len(f.Payload)
-			continue
 		}
-		kept = append(kept, f)
 	}
 	if released == 0 {
 		return 0, 0
 	}
+	kept := make([]seam.ConversationFrame, 0, len(list)-released)
+	for _, f := range list {
+		if !streamed(f) {
+			kept = append(kept, f)
+		}
+	}
 	frameStore.byID[conv] = kept
 	return released, releasedBytes
+}
+
+// releaseSettledStream drops the stream frames of an operation that is over.
+// Its result frame has released them already; this is for an operation whose
+// result frame could not be stored, which kept every frame until exit.
+func releaseSettledStream(conversationID string, operationID seam.OpaqueID) {
+	frameStore.mu.Lock()
+	released, releasedBytes := releaseStreamFramesLocked(conversationID, operationID)
+	heldTotal := len(frameStore.byKey)
+	frameStore.mu.Unlock()
+	if released > 0 {
+		slog.Warn("frames released without a result frame", "module", "conversation", "operation_id", operationID,
+			"conversation_id", conversationID, "released", released, "released_bytes", releasedBytes, "held_total", heldTotal,
+			"cause", "operation_settled", "effect", "an open chat shows this turn's result when it next loads the conversation")
+	}
 }
 
 // journalFrameFor returns the frame an (operation, event key) names.
@@ -134,21 +159,14 @@ func journalFramesAfter(conversationID string, after int64) []seam.ConversationF
 func snapshotJournalFrames(conversationID string) ([]seam.ConversationFrame, int64) {
 	frameStore.mu.Lock()
 	defer frameStore.mu.Unlock()
-	frames := frameStore.byID[conversationID]
-	if len(frames) == 0 {
-		return nil, 0
-	}
-	return frames, frames[len(frames)-1].ConversationSequence
+	return frameStore.byID[conversationID], frameStore.last[conversationID]
 }
 
 // journalLatestSequence is the conversation's newest frame sequence (0: none).
 func journalLatestSequence(conversationID string) int64 {
 	frameStore.mu.Lock()
 	defer frameStore.mu.Unlock()
-	if fs := frameStore.byID[conversationID]; len(fs) > 0 {
-		return fs[len(fs)-1].ConversationSequence
-	}
-	return 0
+	return frameStore.last[conversationID]
 }
 
 // operationFrames returns one operation's frames of a schema, in sequence order.

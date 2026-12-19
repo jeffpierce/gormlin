@@ -14,7 +14,7 @@ import (
 // 185,164 to 222,663 input tokens went out. The thread must carry the host's
 // threshold, also when the turn has no host tool endpoint.
 func TestThreadCarriesHostCompactionThreshold(t *testing.T) {
-	budget := contextbudget.DefaultPolicy.ForWindow(258_400, 32_000)
+	budget := contextbudget.DefaultPolicy.ForWindow(258_400)
 	at, ok := contextbudget.DefaultPolicy.AutoSummarizeFrom(budget)
 	if !ok || budget.UsableTokens != 184_560 || at != 184_561 {
 		t.Fatalf("budget=%+v threshold=%d", budget, at)

@@ -20,7 +20,7 @@ type dispatchJob struct {
 	inboxBoundaryItems      []seam.OpaqueID
 	inboxBoundaryBatch      []seam.InboxItem
 	inboxBoundaryHumanInput seam.OpaqueID
-	latestHumanInput        atomic.Pointer[string]
+	latestHumanInput        atomic.Pointer[humanInputMark]
 	working                 *seam.WorkingTurnSequence
 	// fullHistory is this turn's canonical replayed history, which may have
 	// been read after a saved summary and therefore carry a nonzero HistoryFloor.
@@ -107,15 +107,31 @@ type dispatchJob struct {
 	nativeThreadSeed bool
 }
 
-func (job *dispatchJob) latestHumanInputID() seam.OpaqueID {
-	value := job.latestHumanInput.Load()
+// humanInputMark is the newest human message a turn has received. It is its own
+// object because tool contexts read it and can outlive the turn: computer use
+// keeps its last owner's. A pointer into the job would keep the job, and with
+// it the whole history the turn loaded.
+type humanInputMark struct{ id atomic.Pointer[string] }
+
+func (m *humanInputMark) load() seam.OpaqueID {
+	value := m.id.Load()
 	if value == nil {
 		return ""
 	}
 	return seam.OpaqueID(*value)
 }
 
+func (job *dispatchJob) humanInput() *humanInputMark {
+	if mark := job.latestHumanInput.Load(); mark != nil {
+		return mark
+	}
+	job.latestHumanInput.CompareAndSwap(nil, &humanInputMark{})
+	return job.latestHumanInput.Load()
+}
+
+func (job *dispatchJob) latestHumanInputID() seam.OpaqueID { return job.humanInput().load() }
+
 func (job *dispatchJob) setLatestHumanInputID(id seam.OpaqueID) {
 	value := string(id)
-	job.latestHumanInput.Store(&value)
+	job.humanInput().id.Store(&value)
 }

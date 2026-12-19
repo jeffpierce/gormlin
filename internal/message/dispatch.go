@@ -184,7 +184,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 		MaxTokens: settings.MaxTokens, Temperature: settings.Temperature, WorkspaceRoot: op.workspaceRoot,
 		PermissionTier: op.permissionTier}
 	job.setHarnessKeyframe(&req, a.harnessKeyframe(dispatchCtx, time.Now(), history, cmd.ConversationID, binding,
-		job.routeModel, op.permissionTier, settings.Effort, settings.MaxTokens, op.generalSettings.ContextCompaction, settings.ContextWindowTokens,
+		job.routeModel, op.permissionTier, settings.Effort, op.generalSettings.ContextCompaction, settings.ContextWindowTokens,
 		requestContextBudget(job, req)))
 	appendRelatedGoalPrompt(job, &req)
 	a.addAutomaticPalaceContext(dispatchCtx, job, &req)

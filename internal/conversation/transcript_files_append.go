@@ -64,6 +64,7 @@ func (f *TranscriptFiles) appendLineHeld(conversationID string, line transcriptF
 	if state != nil {
 		state.byID[line.EntryID] = retained
 		state.ordered = append(state.ordered, retained)
+		f.chargeAppended(conversationID, state, int64(len(data))+1)
 	}
 	return transcriptRef(line), nil
 }

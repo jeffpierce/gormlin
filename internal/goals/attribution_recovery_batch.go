@@ -10,7 +10,7 @@ import (
 )
 
 // RecordGoalUsageAttributionRepairs records repairs for one goal and writes
-// the goal file once. Recovery attributes every usage attempt of a child
+// the goal file at most once. Recovery attributes every usage attempt of a child
 // operation; a long child has hundreds, and saving after each one rewrote the
 // whole goal file (and told every reader it changed) once per attempt - 927
 // times in three minutes at the 2026-11-22 04:26 restart. A repair that fails
@@ -89,14 +89,16 @@ func (s *Store) RecordGoalUsageAttributionRepairs(ctx context.Context, repairs [
 	if applied == 0 {
 		return changes, errors.Join(failures...)
 	}
-	if err = s.save(g); err != nil {
-		for i := range changes {
-			changes[i] = false
+	if g.hasPendingRepairWrites() {
+		if err = s.save(g); err != nil {
+			for i := range changes {
+				changes[i] = false
+			}
+			failures = append(failures, err)
+			return changes, errors.Join(failures...)
 		}
-		failures = append(failures, err)
-		return changes, errors.Join(failures...)
+		saved = true
 	}
-	saved = true
 	for _, done := range observed {
 		c := done.Candidate
 		s.logEvent("goal child usage attribution recovery observed", "goal_id", c.GoalID, "goal_revision", c.GoalRevision,
@@ -104,4 +106,15 @@ func (s *Store) RecordGoalUsageAttributionRepairs(ctx context.Context, repairs [
 			"attempt_id", done.AttemptID, "disposition", done.Disposition, "cause_type", done.Cause, "batch_size", len(repairs))
 	}
 	return changes, errors.Join(failures...)
+}
+
+// Repairs only append memberships, unallocated attempts and observations.
+// Compare with committed history, not the loaded goal: load overlays pending
+// memberships, and an observation can be new without changing accounting.
+func (g *goal) hasPendingRepairWrites() bool {
+	e := g.hist
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.legacy || len(g.body.Memberships) != len(e.h.Memberships) ||
+		len(g.body.Unallocated) != len(e.h.Unallocated) || len(g.body.Repairs) != len(e.h.Repairs)
 }
