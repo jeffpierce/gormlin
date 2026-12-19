@@ -179,7 +179,7 @@ int shim_bootstrap(const unsigned short* cef_release_dir, int dir_len) {
   g_app->get_render_process_handler = shim_read_get_render_process_handler;
   g_app->on_register_custom_schemes = shim_home_on_register_custom_schemes;
   g_app->on_before_command_line_processing =
-      shim_app_on_before_command_line_processing; /* disable-gpu */
+      shim_app_on_before_command_line_processing;
 
   cef_main_args_t args;
   memset(&args, 0, sizeof(args));

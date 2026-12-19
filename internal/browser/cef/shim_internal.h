@@ -284,9 +284,7 @@ cef_browser_process_handler_t* shim_browser_process_handler(void);
 cef_browser_process_handler_t* CEF_CALLBACK
 shim_app_get_browser_process_handler(cef_app_t* self);
 
-/* cef_app_t.on_before_command_line_processing callback (shim_handlers.c):
- * appends disable-gpu switches -- see its comment for the observed GPU
- * crash-loop this works around. */
+/* Windows process policy (shim_process_switches.c). */
 void CEF_CALLBACK shim_app_on_before_command_line_processing(
     cef_app_t* self, const cef_string_t* process_type,
     struct _cef_command_line_t* command_line);

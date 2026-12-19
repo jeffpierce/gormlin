@@ -7,17 +7,6 @@
  * The host logs it in the cef.host.start receipt, so a reader can see which
  * Chromium behaviours are off without opening this file.
  *
- * disable-gpu / disable-gpu-compositing: with hardware acceleration on, the
- * GPU process this executable hosts ends itself with 0x80000003 (Chromium's
- * deliberate crash: a failed check) as soon as the first GPU context is
- * created, three times, and Chromium then turns hardware acceleration off for
- * the session; WebGL has no context after that. The site of that check is not
- * known yet. These two switches keep every process on the software path from
- * the start and stay until it is: shim_child_crash_windows.c writes the site
- * into cef.log, and the host logs every GPU process relaunch
- * (cef.gpu_process.relaunch). Screenshots do not depend on them; the capture
- * path is Windows Graphics Capture of the composed window.
- *
  * disable-stack-profiler: CEF >= 128 runs Chrome's startup stack-sampling
  * profiler, which suspends the browser UI thread and walks it with
  * RtlVirtualUnwind from a ThreadPoolForegroundWorker. Our UI thread is a
@@ -30,8 +19,6 @@
  * disable-default-apps: Chrome creates no external extension providers (registry
  * Software\Google\Chrome\Extensions, default apps); only Gormlin installs load. */
 static const char* const k_process_switches[] = {
-    "disable-gpu",
-    "disable-gpu-compositing",
     "disable-stack-profiler",
     "disable-default-apps",
 };
