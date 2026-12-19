@@ -93,7 +93,8 @@ func (f *TranscriptFiles) readTranscriptWindow(ctx context.Context, path, conver
 		state.ordered = append(state.ordered, line)
 	}
 	state.tailUncertain = stats.tornTailIgnored
-	if stats.stop == "context_floor" && carried < floor && len(newest) > 0 {
+	state.beforeWindow = stats.stop == "context_floor"
+	if state.beforeWindow && carried < floor && len(newest) > 0 {
 		// The floor was written before floors carried the sticky facts.
 		state.carryFloor, state.carryBefore = floor, newest[len(newest)-1].offset
 	}
