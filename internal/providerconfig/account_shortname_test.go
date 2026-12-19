@@ -31,6 +31,7 @@ func TestDerivedShortnamesNameTheRouteKind(t *testing.T) {
 		RouteTypeAnthropicSubscriptionMessages: "Claude · subscription",
 		RouteTypeAnthropicAPIMessages:          "Claude · API",
 		RouteTypeOpenAISubscriptionAppServer:   "Codex",
+		RouteTypeOpenAISubscriptionResponses:   "OpenAI · subscription",
 		RouteTypeOpenAIAPIHTTP:                 "OpenAI · API",
 		RouteTypeGeminiAPIGenerateContent:      "Gemini · API",
 		RouteTypeOllamaLocalProxy:              "Ollama · local",

@@ -50,7 +50,8 @@ func (f *routeFactory) Build(ctx context.Context, prep provideractivation.RouteP
 	switch prep.Route.TypeID {
 	case providerconfig.RouteTypeOpenAICompatHTTP:
 		return f.buildCompatHTTP(ctx, prep)
-	case providerconfig.RouteTypeGeminiAPIGenerateContent, providerconfig.RouteTypeOpenAIAPIHTTP, providerconfig.RouteTypeOllamaLocalProxy, providerconfig.RouteTypeOllamaSubscriptionCloudHTTP, providerconfig.RouteTypeOllamaSubscriptionLocalRelay:
+	case providerconfig.RouteTypeGeminiAPIGenerateContent, providerconfig.RouteTypeOpenAIAPIHTTP, providerconfig.RouteTypeOpenAISubscriptionResponses,
+		providerconfig.RouteTypeOllamaLocalProxy, providerconfig.RouteTypeOllamaSubscriptionCloudHTTP, providerconfig.RouteTypeOllamaSubscriptionLocalRelay:
 		return f.buildOrdinaryHTTP(ctx, prep)
 	case providerconfig.RouteTypeAnthropicSubscriptionMessages:
 		baseURL, err := decodeHTTPBaseURL(prep.Route.TypeID, prep.Route.Settings)

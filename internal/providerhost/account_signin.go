@@ -2,13 +2,17 @@ package providerhost
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/applink"
 	"github.com/jeffpierce/gormlin/internal/codexsignin"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
+	"github.com/jeffpierce/gormlin/internal/credentialsource"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/siwc"
 )
 
 // LaunchAccountSignIn opens `codex login` in a visible terminal with
@@ -32,7 +36,11 @@ func (a *AccountAdmin) LaunchAccountSignIn(ctx context.Context, request seam.Pro
 	desired := snapshot.Config.Providers.Desired
 	var route providerconfig.Route
 	for _, candidate := range desired.Routes {
-		if candidate.AccountID == request.AccountID && candidate.TypeID == providerconfig.RouteTypeOpenAISubscriptionAppServer {
+		if candidate.AccountID == request.AccountID && (candidate.TypeID == providerconfig.RouteTypeOpenAISubscriptionAppServer ||
+			candidate.TypeID == providerconfig.RouteTypeOpenAISubscriptionResponses) {
+			if route.ID != "" {
+				return out, accountError(seam.CodeConfigConflict, "account_signin_ambiguous")
+			}
 			route = candidate
 		}
 	}
@@ -50,6 +58,16 @@ func (a *AccountAdmin) LaunchAccountSignIn(ctx context.Context, request seam.Pro
 		return out, accountError(seam.CodeCredentialUnavailable, "account_source_lookup_unavailable")
 	}
 	source, ok := summaries[sourceID]
+	if route.TypeID == providerconfig.RouteTypeOpenAISubscriptionResponses {
+		if !ok || source.AccountID != request.AccountID || source.Kind != credentialsource.OpenAISubscriptionSource {
+			return out, accountError(seam.CodeConfigConflict, "account_credential_missing")
+		}
+		if err := a.resources.signInChatGPT(ctx, sourceID); err != nil {
+			return out, err
+		}
+		return seam.ProviderAccountSignInReply{SchemaVersion: seam.ProviderAccountSignInSchema, CommandID: request.CommandID,
+			AccountID: request.AccountID, State: "signed_in"}, nil
+	}
 	if !ok || source.Class != credentialauthority.SourceClassSignInFile || !filepath.IsAbs(source.Path) {
 		return out, accountError(seam.CodeConfigConflict, "account_credential_missing")
 	}
@@ -81,12 +99,49 @@ func (a *AccountAdmin) LaunchAccountSignIn(ctx context.Context, request seam.Pro
 		AccountID: request.AccountID, State: "launched", SignInLocation: home, CommandLine: plan.CommandLine()}, nil
 }
 
+func (r *Resources) signInChatGPT(ctx context.Context, sourceID string) error {
+	if r.SIWC == nil {
+		return signInError("chatgpt_store_unavailable", "")
+	}
+	if err := r.SIWC.SignIn(ctx, sourceID, applink.Open); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		cause := "chatgpt_signin_failed"
+		switch {
+		case errors.Is(err, siwc.ErrBrowser):
+			cause = "chatgpt_browser_failed"
+		case errors.Is(err, siwc.ErrTimeout):
+			cause = "chatgpt_signin_timeout"
+		case errors.Is(err, siwc.ErrDenied):
+			cause = "chatgpt_signin_denied"
+		case errors.Is(err, siwc.ErrExchange):
+			cause = "chatgpt_exchange_failed"
+		case errors.Is(err, siwc.ErrIdentity):
+			cause = "chatgpt_identity_failed"
+		}
+		return signInError(cause, "")
+	}
+	session, err := r.SIWC.Load(ctx, sourceID)
+	if err != nil {
+		return signInError("chatgpt_store_unavailable", "")
+	}
+	if !session.CanUseDirect() {
+		return signInError("chatgpt_plan_permission_missing", "")
+	}
+	return nil
+}
+
 func signInError(cause, detail string) error {
 	message := "Gormlin could not open the sign-in for this account."
 	code := seam.CodeConfigConflict
 	switch cause {
+	case "chatgpt_signin_failed", "chatgpt_store_unavailable", "chatgpt_browser_failed", "chatgpt_signin_timeout",
+		"chatgpt_signin_denied", "chatgpt_exchange_failed", "chatgpt_identity_failed", "chatgpt_plan_permission_missing":
+		code = seam.CodeCredentialUnavailable
+		message = "ChatGPT sign-in did not complete. Sign in with the selected account and allow plan access."
 	case "account_signin_not_codex":
-		message = "Only Codex accounts sign in from here. A Claude subscription account uses the Claude Code sign-in; a key account uses Replace key."
+		message = "Choose a ChatGPT or Codex subscription account to sign in."
 	case "account_signin_codex_unresolved":
 		code = seam.CodeRouteUnavailable
 		message = "The Codex program this account uses could not be found. Reinstall Codex or add the account again with the Codex you use. Its sign-in home is " + detail + "."

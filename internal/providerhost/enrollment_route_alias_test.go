@@ -27,6 +27,8 @@ func enrollmentPolicyCases() []enrollmentPolicyCase {
 		{route: "anthropic.api.messages", baseURL: "https://api.anthropic.com",
 			emptyKind: "anthropic.protected-api-key.v1", emptyLocator: "protected_material",
 			namedKind: "anthropic.explicit-env-key.v1", namedLocator: "environment"},
+		{route: "openai.subscription.responses", baseURL: "https://api.openai.com",
+			emptyKind: "openai.subscription-siwc.v1", emptyLocator: "protected_material"},
 		{route: "openai.api.http", baseURL: "https://api.openai.com",
 			emptyKind: "openai.protected-api-key.v1", emptyLocator: "protected_material",
 			namedKind: "openai.explicit-env-key.v1", namedLocator: "environment"},

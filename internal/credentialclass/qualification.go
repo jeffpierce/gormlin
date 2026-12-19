@@ -15,6 +15,7 @@ var classes = map[string]Qualification{
 	"anthropic-api-key-ant":                {ExpectedAuthClass: seam.AuthClassAPIKey, HandleKind: "http"},
 	"claude-code-profile":                  {ExpectedAuthClass: seam.AuthClassSubscriptionOAuth, HandleKind: "process"},
 	"openai-api-key":                       {ExpectedAuthClass: seam.AuthClassAPIKey, HandleKind: "http"},
+	"openai-siwc-subscription-session":     {ExpectedAuthClass: seam.AuthClassSubscriptionOAuth, HandleKind: "http"},
 	"codex-chatgpt-subscription-profile":   {ExpectedAuthClass: seam.AuthClassSubscriptionOAuth, HandleKind: "process"},
 	"local-endpoint-policy":                {ExpectedAuthClass: seam.AuthClassLocalPolicy, HandleKind: "http"},
 	"openai-compat-api-key":                {ExpectedAuthClass: seam.AuthClassAPIKey, HandleKind: "http"},

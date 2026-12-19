@@ -47,6 +47,7 @@ type Options struct {
 type Resources struct {
 	Credentials       *credentialauthority.Authority
 	ProtectedMaterial *credentialauthority.ProtectedMaterialStore
+	SIWC              *credentialauthority.SIWCStore
 	OAuthSessions     *credentialauthority.OAuthBundleStore
 	Runtime           *providerruntime.Registry
 	Activation        *provideractivation.Authority
@@ -96,6 +97,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 		log = slog.Default()
 	}
 	protectedMaterial := credentialauthority.NewProtectedMaterialStore(options.Homes)
+	siwcStore := credentialauthority.NewSIWCStore(options.Homes)
 	oauthSessions := credentialauthority.NewOAuthBundleStore(options.Homes, log)
 	readEnvironment := options.NativeEnvironment
 	if readEnvironment == nil {
@@ -107,6 +109,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 		Homes: options.Homes, Logger: log, FingerprintKey: options.FingerprintKey,
 		ConfigValidator: options.Config.ValidateCredentialMutation,
 		Adapters: []credentialauthority.SourceAdapter{
+			&credentialsource.SIWCObserver{Store: siwcStore},
 			&credentialsource.AnthropicObserver{Logger: log, Sessions: oauthSessions},
 			&credentialsource.CodexObserver{Logger: log, RefreshImportedExecutable: newCodexExecutableRefresh(readEnvironment), Logins: codexLogins.asRecords()},
 			&credentialsource.AnthropicEnvTokenObserver{Logger: log},
@@ -141,6 +144,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	gens := providergeneration.New(log)
 	native := newNativeResourceOwner(options, credentials, log)
 	resources := &Resources{
+		SIWC:        siwcStore,
 		Credentials: credentials, ProtectedMaterial: protectedMaterial, OAuthSessions: oauthSessions, Runtime: runtime,
 		ManagedRecovery: native, native: native, Usage: options.Usage, log: log, config: options.Config,
 		operations: newResourceOperations(lifetime), codexLogins: codexLogins,

@@ -51,15 +51,22 @@ export function ProviderAccountActions({ client, row, source, onChanged }: {
     setBusy(true); setError(null); setSignIn(null);
     try {
       const reply = await client.launchProviderAccountSignIn(row.account.account_id);
-      setSignIn(`Codex sign-in opened for ${reply.sign_in_location}. Finish in the browser; the account picks the new sign-in up within a few seconds.`);
+      if (source.siwc) {
+        if (reply.state !== 'signed_in') throw new Error('ChatGPT reauthorization was not confirmed.');
+        setSignIn('ChatGPT account reauthorized.');
+        await onChanged();
+      } else {
+        setSignIn(`Codex sign-in opened for ${reply.sign_in_location}. Finish in the browser; the account picks the new sign-in up within a few seconds.`);
+      }
     } catch (cause) {
       setError(adminErrorText(cause, 'The sign-in could not be opened.'));
     } finally { setBusy(false); }
   };
 
   return <div className="providerAccounts__accountActions">
-    {source.codex && <div className="providerAccounts__actions">
-      <button type="button" disabled={busy} onClick={() => void launchSignIn()}>Sign in</button>
+    {(source.codex || source.siwc) && <div className="providerAccounts__actions">
+      <button type="button" disabled={busy} onClick={() => void launchSignIn()}>{source.siwc ? 'Continue with ChatGPT' : 'Sign in'}</button>
+      {source.siwc && <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage</a>}
       {signIn && <span role="status" className="providerAccounts__meta">{signIn}</span>}
     </div>}
     {/* Every action is visible (project lead, 2026-10-22: "actions are buried in drop down

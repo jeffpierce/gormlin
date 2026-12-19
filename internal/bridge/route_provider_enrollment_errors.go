@@ -23,6 +23,18 @@ func enrollmentText(value string, limit int, required bool) bool {
 
 func providerEnrollmentError(err error) (seam.Code, string) {
 	code := typedCode(err, seam.CodeRouteUnavailable)
+	switch providerEnrollmentCause(err) {
+	case "chatgpt_signin_timeout":
+		return code, "ChatGPT sign-in timed out. Choose Continue with ChatGPT to start again."
+	case "chatgpt_signin_denied", "chatgpt_plan_permission_missing":
+		return code, "ChatGPT plan access was not granted. Allow plan access to use this route."
+	case "chatgpt_browser_failed":
+		return code, "Gormlin could not open the system browser for ChatGPT sign-in."
+	case "chatgpt_exchange_failed":
+		return code, "ChatGPT could not exchange the sign-in code. Start a fresh sign-in."
+	case "chatgpt_identity_failed":
+		return code, "Gormlin could not verify the selected ChatGPT account. Check the account and sign in again."
+	}
 	if message, ok := managedHomeEnrollmentMessage(err); ok {
 		return code, message
 	}

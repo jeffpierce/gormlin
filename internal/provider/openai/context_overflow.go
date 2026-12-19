@@ -36,6 +36,21 @@ var (
 
 // typedFor is typed() with the context-overflow classification applied.
 func (f streamFailure) typedFor(req seam.DispatchRequest) seam.TypedError {
+	if req.Binding.RouteTypeID == SubscriptionRouteType {
+		switch f.Code {
+		case "subscription_sharing_usage_limit_exceeded":
+			t := f.typed()
+			t.Code = seam.CodeRateLimited
+			t.Retryability = seam.RetryNever
+			t.Presentation = seam.PresentationUserAction
+			t.Message = "ChatGPT plan usage limit reached for this app. Open ChatGPT Settings → Usage."
+			return t
+		case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable":
+			t := f.typed()
+			t.Retryability = seam.RetrySafeAfterBackoff
+			return t
+		}
+	}
 	if f.Code == contextLengthExceeded {
 		return overflowTyped(f, req.Binding.VendorModelID)
 	}

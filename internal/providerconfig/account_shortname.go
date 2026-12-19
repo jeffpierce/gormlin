@@ -36,6 +36,7 @@ var accountRouteKind = map[string][2]string{
 	RouteTypeAnthropicAPIMessages:          {"Claude", "API"},
 	RouteTypeAnthropicSubscriptionCLI:      {"Claude", "CLI"},
 	RouteTypeOpenAISubscriptionAppServer:   {"Codex", ""},
+	RouteTypeOpenAISubscriptionResponses:   {"OpenAI", "subscription"},
 	RouteTypeOpenAIAPIHTTP:                 {"OpenAI", "API"},
 	RouteTypeGeminiAPIGenerateContent:      {"Gemini", "API"},
 	RouteTypeOpenAICompatHTTP:              {"Compat", "API"},

@@ -69,6 +69,7 @@ type responsesOutputItem struct {
 	ID               string `json:"id"`
 	Type             string `json:"type"`
 	CallID           string `json:"call_id"`
+	Namespace        string `json:"namespace"`
 	Name             string `json:"name"`
 	Arguments        string `json:"arguments"`
 	EncryptedContent string `json:"encrypted_content"`
@@ -95,7 +96,7 @@ func (a *Adapter) responses(ctx context.Context, req seam.DispatchRequest, sink 
 	obs := obsFrom(ctx)
 	images := newResponsesImages(req)
 	obs.trackImages(images)
-	if !req.Command.Stream {
+	if !req.Command.Stream && req.Binding.RouteTypeID != SubscriptionRouteType {
 		var response responsesWire
 		if err := decodeBoundedSize(body, &response, maxResponsesEventBytes); err != nil {
 			return out, obs.warn(err)
@@ -106,6 +107,7 @@ func (a *Adapter) responses(ctx context.Context, req seam.DispatchRequest, sink 
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 4096), maxResponsesEventBytes)
 	var response *responsesWire
+	terminal := ""
 	text := newResponsesText()
 	emittedReasoning := make(map[string]string)
 	seq := int64(1)
@@ -133,6 +135,9 @@ func (a *Adapter) responses(ctx context.Context, req seam.DispatchRequest, sink 
 		}
 		if json.Unmarshal([]byte(raw), &chunk) != nil {
 			return out, obs.warn(errors.New("openai: invalid responses event"))
+		}
+		if req.Binding.RouteTypeID == SubscriptionRouteType && terminal != "" {
+			return out, obs.warn(errors.New("openai: event after subscription terminal"))
 		}
 		obs.seen(chunk.Type, responsesHandled(chunk.Type) || imageEventType(chunk.Type))
 		if imageEventType(chunk.Type) {
@@ -187,6 +192,7 @@ func (a *Adapter) responses(ctx context.Context, req seam.DispatchRequest, sink 
 				seq++
 			}
 		case "response.completed", "response.incomplete":
+			terminal = chunk.Type
 			var final responsesWire
 			if len(chunk.Response) == 0 || json.Unmarshal(chunk.Response, &final) != nil {
 				return out, obs.warn(errors.New("openai: invalid final responses event"))
@@ -209,6 +215,10 @@ func (a *Adapter) responses(ctx context.Context, req seam.DispatchRequest, sink 
 	}
 	if response == nil {
 		return out, obs.warn(errors.New("openai: responses terminal lost"))
+	}
+	if req.Binding.RouteTypeID == SubscriptionRouteType && (terminal != "response.completed" || response.Status != "completed") {
+		raw, _ := json.Marshal(response)
+		return failStream(req, sink, seq, parseStreamFailure("openai.subscription.responses", terminal, raw), out)
 	}
 	return finishResponses(ctx, req, sink, *response, out, text, emittedReasoning, seq, images)
 }

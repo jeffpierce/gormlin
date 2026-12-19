@@ -31,6 +31,8 @@ func (f *routeFactory) buildOrdinaryHTTP(ctx context.Context, prep provideractiv
 	var discoverer seam.ProviderModelDiscoverer
 	if prep.Route.TypeID == providerconfig.RouteTypeGeminiAPIGenerateContent {
 		discoverer, err = gemini.NewRouteDiscoverer(base, client)
+	} else if prep.Route.TypeID == providerconfig.RouteTypeOpenAISubscriptionResponses {
+		discoverer, err = openai.NewSubscriptionRouteDiscoverer(base, client)
 	} else if prep.Route.TypeID == providerconfig.RouteTypeOpenAIAPIHTTP {
 		discoverer, err = openai.NewRouteDiscoverer(base, client)
 	} else {
@@ -45,6 +47,8 @@ func (f *routeFactory) buildOrdinaryHTTP(ctx context.Context, prep provideractiv
 		switch prep.Route.TypeID {
 		case providerconfig.RouteTypeGeminiAPIGenerateContent:
 			return gemini.NewAdapter(coordinate, base, client, f.definitions, f.log)
+		case providerconfig.RouteTypeOpenAISubscriptionResponses:
+			return openai.NewSubscriptionAdapter(coordinate, base, client, f.definitions, f.log)
 		case providerconfig.RouteTypeOpenAIAPIHTTP:
 			return openai.NewAdapter(coordinate, base, client, f.definitions, f.log)
 		default:
@@ -57,14 +61,7 @@ func (f *routeFactory) buildOrdinaryHTTP(ctx context.Context, prep provideractiv
 			_ = closeOwned(ctx)
 			return provideractivation.PreparedRoute{}, f.failure(prep, "http_binding_coordinate_mismatch")
 		}
-		var adapter seam.ProviderAdapter
-		if prep.Route.TypeID == providerconfig.RouteTypeGeminiAPIGenerateContent {
-			adapter, err = gemini.NewAdapter(binding, base, client, f.definitions, f.log)
-		} else if prep.Route.TypeID == providerconfig.RouteTypeOpenAIAPIHTTP {
-			adapter, err = openai.NewAdapter(binding, base, client, f.definitions, f.log)
-		} else {
-			adapter, err = ollama.NewAdapter(binding, base, client, f.definitions, f.log)
-		}
+		adapter, err := owned.AdapterForModel(binding)
 		if err != nil {
 			_ = closeOwned(ctx)
 			return provideractivation.PreparedRoute{}, f.failure(prep, "http_adapter_preparation_failed")

@@ -47,6 +47,8 @@ type imageOffer struct {
 // (only the Responses API hosts the tool), and the request's purpose.
 func imageGenerationOffer(req seam.DispatchRequest) imageOffer {
 	switch {
+	case req.Binding.RouteTypeID == SubscriptionRouteType:
+		return imageOffer{reason: "subscription_route_unsupported"}
 	case req.Purpose == "context_compaction":
 		return imageOffer{reason: "context_preparation"}
 	case !usesResponsesAPI(req.Binding.VendorModelID):

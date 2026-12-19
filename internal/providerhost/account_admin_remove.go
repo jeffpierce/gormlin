@@ -6,6 +6,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
+	"github.com/jeffpierce/gormlin/internal/credentialsource"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,6 +17,7 @@ import (
 type removedSource struct {
 	sourceID    string
 	accountID   string
+	eraseSIWC   bool
 	erasePasted bool
 	signInHome  string
 	keptSignIn  string
@@ -46,7 +48,9 @@ func (a *AccountAdmin) removedSourceEffects(ctx context.Context, before config.S
 			continue
 		}
 		seen[id] = true
-		item := removedSource{sourceID: id, accountID: summary.AccountID, erasePasted: summary.Class == credentialauthority.SourceClassPastedKey}
+		direct := summary.Kind == credentialsource.OpenAISubscriptionSource
+		item := removedSource{sourceID: id, accountID: summary.AccountID, eraseSIWC: direct,
+			erasePasted: !direct && summary.Class == credentialauthority.SourceClassPastedKey}
 		if summary.Kind == credentialauthority.KindCodexVendorObserver && summary.Class == credentialauthority.SourceClassSignInFile && filepath.IsAbs(summary.Path) {
 			home := filepath.Dir(summary.Path)
 			switch {

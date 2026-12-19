@@ -74,6 +74,8 @@ func enrollmentDefaultSourceFor(canonical string, d providerconfig.RouteTypeDesc
 		return enrollmentRoute{descriptor: d, sourceKind: credentialsource.AnthropicVendorObserver, fileSource: true}, true
 	case providerconfig.RouteTypeAnthropicAPIMessages:
 		return enrollmentRoute{descriptor: d, sourceKind: credentialsource.AnthropicProtectedAPIKeySource, protectedAPI: true}, true
+	case providerconfig.RouteTypeOpenAISubscriptionResponses:
+		return enrollmentRoute{descriptor: d, sourceKind: credentialsource.OpenAISubscriptionSource, protectedAPI: true}, true
 	case providerconfig.RouteTypeOpenAISubscriptionAppServer:
 		return enrollmentRoute{descriptor: d, sourceKind: credentialsource.CodexVendorObserver, fileSource: true, native: true}, true
 	case providerconfig.RouteTypeOpenAIAPIHTTP:
@@ -162,7 +164,7 @@ func enrollmentFixedOrigin(route enrollmentRoute) string {
 		return "https://api.anthropic.com"
 	case providerconfig.RouteTypeOpenAISubscriptionAppServer:
 		return "https://api.openai.com/v1"
-	case providerconfig.RouteTypeOpenAIAPIHTTP:
+	case providerconfig.RouteTypeOpenAIAPIHTTP, providerconfig.RouteTypeOpenAISubscriptionResponses:
 		return "https://api.openai.com"
 	case providerconfig.RouteTypeGeminiAPIGenerateContent:
 		return "https://generativelanguage.googleapis.com"
@@ -179,6 +181,8 @@ func canonicalEnrollmentRouteID(id string) (string, bool) {
 		return providerconfig.RouteTypeAnthropicSubscriptionMessages, true
 	case providerconfig.RouteTypeAnthropicAPIMessages, "anthropic.api.messages":
 		return providerconfig.RouteTypeAnthropicAPIMessages, true
+	case providerconfig.RouteTypeOpenAISubscriptionResponses, "openai.subscription.responses":
+		return providerconfig.RouteTypeOpenAISubscriptionResponses, true
 	case providerconfig.RouteTypeOpenAISubscriptionAppServer, "openai.subscription.app-server":
 		return providerconfig.RouteTypeOpenAISubscriptionAppServer, true
 	case providerconfig.RouteTypeOpenAIAPIHTTP, "openai.api.http":

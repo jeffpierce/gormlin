@@ -64,6 +64,7 @@ export function ProviderAddAccountForm({ account, onDone }: { readonly account: 
     </div>}
     <OnboardingStateRow state={screen.state} line={screen.line} cause={screen.cause} />
     {screen.source?.kind === 'claude-signin-file' && <p className="providerAccounts__keyGuidance">{claudeSessionOwnership}</p>}
+    {account.route.id === 'openai-chatgpt' && <p className="providerAccounts__keyGuidance">Gormlin will open your external browser for authorization. Your ChatGPT plan is used only if the account grants plan access.</p>}
     {account.ollamaLine && <p className="providerAccounts__keyGuidance">{account.ollamaLine}</p>}
     {account.keyChoiceOffered && <KeySourceChoice value={account.keyChoice} onChange={account.setKeyChoice}
       disabled={account.connecting} className="providerAccounts__keyChoice" />}
@@ -122,7 +123,7 @@ export function ProviderAddAccountForm({ account, onDone }: { readonly account: 
       <StatusIndicator state={account.connectErrorState ?? stateFor('failed')} showWord={false} />{account.connectError}</p>}
 
     <div className="providerAccounts__actions">
-      <button type="submit" className="providerAccounts__primary" disabled={!account.canConnect}>{account.connecting ? 'Connecting…' : 'Connect'}</button>
+      <button type="submit" className="providerAccounts__primary" disabled={!account.canConnect}>{account.connecting ? 'Connecting…' : account.route.id === 'openai-chatgpt' ? 'Continue with ChatGPT' : 'Connect'}</button>
       <button type="button" disabled={account.cancelPending}
         onClick={account.connecting ? () => void account.cancelConnect() : onDone}>{account.cancelPending ? 'Requesting cancellation…' : 'Cancel'}</button>
     </div>

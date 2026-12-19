@@ -57,6 +57,11 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 	if err != nil {
 		return out, err
 	}
+	if id, _ := canonicalEnrollmentRouteID(request.RouteTypeID); id == providerconfig.RouteTypeOpenAISubscriptionResponses {
+		if err := a.resources.signInChatGPT(ctx, request.CredentialSourceID); err != nil {
+			return out, err
+		}
+	}
 	command = a.withRouteEnrollmentDelta(command, request, endpoint)
 	started := time.Now()
 	prepared := false

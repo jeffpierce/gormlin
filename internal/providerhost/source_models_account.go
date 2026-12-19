@@ -48,6 +48,8 @@ func sourceModelsArmFor(routeTypeID string) sourceModelsArm {
 	switch routeTypeID {
 	case providerconfig.RouteTypeAnthropicSubscriptionMessages:
 		return sourceModelsArmAnthropicSignIn
+	case providerconfig.RouteTypeOpenAISubscriptionResponses:
+		return sourceModelsArmAccountCredential
 	case providerconfig.RouteTypeOpenAISubscriptionAppServer:
 		return sourceModelsArmCodexAppServer
 	case providerconfig.RouteTypeOllamaLocalProxy, providerconfig.RouteTypeOllamaSubscriptionLocalRelay:
