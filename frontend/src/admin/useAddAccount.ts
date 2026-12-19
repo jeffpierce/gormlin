@@ -45,7 +45,8 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
         lifetime.current++;
         return () => {
             lifetime.current++;
-            if (connectionRunning.current && sourceIntent.current)
+            // ChatGPT opens a browser tab that can unmount Admin. Explicit Cancel still owns cancellation.
+            if (connectionRunning.current && sourceIntent.current && sourceIntent.current.route_type_id !== 'openai.subscription.responses')
                 void client.cancelProviderRouteEnrollment(sourceIntent.current.command_id).catch(() => undefined);
         };
     }, [active, client]);
