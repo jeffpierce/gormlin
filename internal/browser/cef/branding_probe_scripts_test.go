@@ -10,7 +10,11 @@ async function readBranding() {
   const dataDescriptor = Object.getOwnPropertyDescriptor(proto, 'userAgentData');
   const native = fn => typeof fn === 'function' &&
     Function.prototype.toString.call(fn).includes('[native code]');
-  const shape = {ownUA: Object.hasOwn(navigator, 'userAgent'),
+  let iterations = 0, rejectsWrongReceiver = false, acceptsData = false;
+  await data.getHighEntropyValues({*[Symbol.iterator]() { iterations++; yield 'architecture'; }});
+  try { data.toJSON.call({}); } catch (e) { rejectsWrongReceiver = e instanceof TypeError; }
+  try { acceptsData = NavigatorUAData.prototype.toJSON.call(data).platform === data.platform; } catch {}
+  const shape = {iterations, rejectsWrongReceiver, acceptsData, ownUA: Object.hasOwn(navigator, 'userAgent'),
     ownUAData: Object.hasOwn(navigator, 'userAgentData'),
     uaGetter: native(uaDescriptor?.get), dataGetter: native(dataDescriptor?.get),
     stableData: data === navigator.userAgentData,

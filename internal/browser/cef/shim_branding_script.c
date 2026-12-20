@@ -20,22 +20,19 @@ int shim_branding_build_script(const char* suffix, char* code,
       "return v.endsWith(s)?v:v+s}});"
       "Object.defineProperty(p,'userAgent',{...ua,get:userAgent});"
       "if(!ud||!ud.get)return true;"
-      "const cache=new WeakMap(),getter=new Proxy(ud.get,{apply(g,r,a){const d=Reflect.apply(g,r,a);"
-      "if(cache.has(d))return cache.get(d);const major=(d.brands.find(x=>x.brand==='Chromium')||{}).version;"
-      "if(!major)return d;const methods=new WeakMap(),wrapped=new Proxy(d,{get(t,k){"
-      "if(k==='brands')return add(t.brands,major);const v=Reflect.get(t,k,t);"
-      "if(typeof v!=='function')return v;if(methods.has(v))return methods.get(v);"
-      "const m=new Proxy(v,{apply(f,_r,args){if(k==='getHighEntropyValues')"
-      "return Reflect.apply(f,t,[[...new Set([...Array.from(args[0]||[]),'uaFullVersion'])]])"
-      ".then(x=>{const q=Array.from(args[0]||[]),o={...x,brands:add(x.brands||t.brands,major)};"
-      "if(q.includes('fullVersionList')){const z=x.uaFullVersion||"
-      "(x.fullVersionList.find(y=>y.brand==='Chromium')||{}).version;"
-      "if(z)o.fullVersionList=add(x.fullVersionList,z)}"
-      "if(!q.includes('uaFullVersion'))delete o.uaFullVersion;return o});"
-      "const o=Reflect.apply(f,t,args);if(k==='toJSON'&&o&&Array.isArray(o.brands))"
-      "o.brands=add(o.brands,major);return o}});methods.set(v,m);return m}});"
-      "cache.set(d,wrapped);return wrapped}});"
-      "Object.defineProperty(p,'userAgentData',{...ud,get:getter});return true})()";
+      /* Keep the WebIDL object itself. Chromium must validate the original
+       * receiver and consume the caller's hint sequence exactly once. Only
+       * decorate the brand lists Chromium actually returns. */
+      "const proto=Object.getPrototypeOf(n.userAgentData);"
+      "function brand(list){const c=list?.find(x=>x.brand==='Chromium');"
+      "return c?add(list,c.version):list}"
+      "function decorate(o){if(o.brands)o.brands=brand(o.brands);"
+      "if(o.fullVersionList)o.fullVersionList=brand(o.fullVersionList);return o}"
+      "function wrap(key,field,transform){const d=Object.getOwnPropertyDescriptor(proto,key);"
+      "d[field]=new Proxy(d[field],{apply(f,r,args){return transform(Reflect.apply(f,r,args))}});"
+      "Object.defineProperty(proto,key,d)}"
+      "wrap('brands','get',brand);wrap('toJSON','value',decorate);"
+      "wrap('getHighEntropyValues','value',result=>result.then(decorate));return true})()";
   const char* marker = strstr(template, "{SUFFIX}");
   size_t prefix, suffix_len, after;
   if (marker == NULL || suffix == NULL || strncmp(suffix, " Gormlin/", 9) != 0)
