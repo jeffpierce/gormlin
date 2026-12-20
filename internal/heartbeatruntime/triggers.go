@@ -39,15 +39,17 @@ func retryable(st seam.MCPResourceSubscriptionState) bool {
 	return len(st.Cause) > len("listen_refused") && st.Cause[:len("listen_refused")] == "listen_refused"
 }
 
-// triggerLoop keeps the MCP client's wanted set equal to the store's and
-// re-asks on a backoff while a want could recover by itself.
+// triggerLoop keeps the MCP client's wanted set and the browser's watched-tab
+// set equal to the store's, and re-asks the MCP client on a backoff while a
+// want could recover by itself.
 func (s *Service) triggerLoop() {
-	if s.ResourceWants == nil {
+	if s.ResourceWants == nil && s.TabWants == nil {
 		return
 	}
 	changes := s.Store.Subscribe()
 	defer changes.Close()
 	var sent []seam.MCPResourceWant
+	var sentTabs []seam.BrowserTabWant
 	sentOnce := false
 	backoff := triggerRetryFirst
 	timer := time.NewTimer(0)
@@ -61,16 +63,25 @@ func (s *Service) triggerLoop() {
 		}
 		ctx, cancel := context.WithTimeout(s.Lifetime, triggerCallLimit)
 		wants, err := s.Store.TriggerWants(ctx, s.Endpoint.PrincipalID)
+		var tabs []seam.BrowserTabWant
+		var tabErr error
+		if s.TabWants != nil {
+			tabs, tabErr = s.Store.TriggerTabWants(ctx, s.Endpoint.PrincipalID)
+		}
 		cancel()
-		if err != nil {
-			s.Logger.Warn("heartbeat.trigger_wants_failed", "module", "heartbeat", "cause", err.Error(),
-				"effect", "the MCP client keeps its last wanted set; read again on retry")
+		if err != nil || tabErr != nil {
+			cause := err
+			if cause == nil {
+				cause = tabErr
+			}
+			s.Logger.Warn("heartbeat.trigger_wants_failed", "module", "heartbeat", "cause", cause.Error(),
+				"effect", "the MCP client and the browser keep their last wanted sets; read again on retry")
 			timer.Reset(backoff)
 			backoff = min(backoff*2, triggerRetryMax)
 			continue
 		}
 		stale := s.staleWants(wants)
-		if !sentOnce || !slices.Equal(wants, sent) || len(stale) > 0 {
+		if s.ResourceWants != nil && (!sentOnce || !slices.Equal(wants, sent) || len(stale) > 0) {
 			s.ResourceWants(wants)
 			reason := "store_changed"
 			if len(stale) > 0 && sentOnce && slices.Equal(wants, sent) {
@@ -78,8 +89,15 @@ func (s *Service) triggerLoop() {
 			}
 			s.Logger.Info("heartbeat.trigger_wants_sent", "module", "heartbeat", "receipt", true,
 				"wants", len(wants), "reason", reason, "retrying", len(stale), "next_retry_ms", backoff.Milliseconds())
-			sent, sentOnce = slices.Clone(wants), true
+			sent = slices.Clone(wants)
 		}
+		if s.TabWants != nil && (!sentOnce || !slices.Equal(tabs, sentTabs)) {
+			s.TabWants(tabs)
+			s.Logger.Info("heartbeat.trigger_tab_wants_sent", "module", "heartbeat", "receipt", true,
+				"watched_tabs", len(tabs), "reason", "store_changed")
+			sentTabs = slices.Clone(tabs)
+		}
+		sentOnce = true
 		if len(stale) > 0 {
 			timer.Reset(backoff)
 			backoff = min(backoff*2, triggerRetryMax)
@@ -122,6 +140,27 @@ func (s *Service) ResourceUpdated(update seam.MCPResourceUpdate) {
 	}
 	s.Logger.Debug("heartbeat.trigger_notice", "module", "heartbeat", "server", update.Server,
 		"generation", update.Generation, "matched", result.Matched, "observed_at", update.ObservedAt)
+}
+
+// TabChanged is the browser side's notice for a browser_tab trigger: the text
+// of the watched element changed in the tab whose page URL is uri. It sets
+// matching browser_tab schedules due through Fire, the same way ResourceUpdated
+// does for an MCP resource. The notice carries no content.
+func (s *Service) TabChanged(uri string) {
+	if s == nil || s.Lifetime.Err() != nil || uri == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.Lifetime, triggerCallLimit)
+	defer cancel()
+	update := seam.MCPResourceUpdate{Kind: seam.HeartbeatTriggerBrowserTab, URI: uri, ObservedAt: time.Now().UTC()}
+	result, err := s.Store.Fire(ctx, s.Endpoint.PrincipalID, update, func(dest seam.ConversationCoordinate) (bool, string) {
+		return s.conversationBusy(ctx, dest)
+	})
+	if err != nil {
+		s.Logger.Warn("heartbeat.tab_notice_failed", "module", "heartbeat", "cause", err.Error(), "effect", "this notice made nothing due")
+		return
+	}
+	s.Logger.Info("heartbeat.tab_notice", "module", "heartbeat", "receipt", true, "matched", result.Matched, "observed_at", update.ObservedAt)
 }
 
 // conversationBusy reads the activity authority. A read that cannot prove the
