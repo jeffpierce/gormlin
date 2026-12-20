@@ -1,10 +1,11 @@
-import { memo, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { remarkSoftBreaks } from './remarkSoftBreaks';
 import { TranscriptCodeBlock } from './TranscriptCodeBlock';
 import { LocalFileAnchor, keepLocalFileURL } from './LocalFileAnchor';
 import { localFileTarget } from './localFileLink';
+import { clipboardCause, clipboardFailureNotice, writeShellClipboard } from './ShellClipboardEffect';
 import './TranscriptMarkdown.css';
 
 export interface TranscriptMarkdownProps {
@@ -45,8 +46,35 @@ const markdownComponents: Components = {
   table: ({ children }) => <div className="gormlinTranscriptMarkdown__table" tabIndex={0} aria-label="Markdown table"><table>{children}</table></div>,
 };
 
+// GFM turns even bare email addresses into mailto: links. Show exactly
+// what will be copied, never the query string or a hidden recipient.
+function EmailAddress({ address, children }: { address: string; children: ReactNode }) {
+  const [notice, setNotice] = useState('');
+  async function copy() {
+    try {
+      await writeShellClipboard({ request_id: crypto.randomUUID(), action: 'copy_text', text: address });
+      setNotice('Copied');
+    } catch (error) {
+      setNotice(clipboardFailureNotice('copy_text', clipboardCause(error)));
+    }
+  }
+  return <>{children === address ? null : <>{children}: </>}<bdi>{address}</bdi>{' '}
+    <button type="button" className="gormlinTranscriptMarkdown__copyEmail gormlin-focus-ring" aria-label={`Copy email address ${address}`} onClick={copy}>Copy</button>
+    <span role="status">{notice && ` ${notice}`}</span></>;
+}
+
 /** A web link opens in a Browser tab; a full local file path opens the way that kind of file opens (LocalFileAnchor). */
 function transcriptLink(children: ReactNode, href: string | undefined, className: string, onOpenLink: ((url: string) => void) | undefined, image: boolean) {
+  if (!image && href && /^mailto:/i.test(href)) {
+    let address: string;
+    try {
+      address = decodeURIComponent(href.slice(7).split(/[?#]/, 1)[0]);
+    } catch {
+      return unavailableLink(children, 'Invalid email address encoding.');
+    }
+    if (!/^[^@,;\s\p{C}]+@[^@,;\s\p{C}]+$/u.test(address)) return unavailableLink(children, 'Expected a single email address.');
+    return <EmailAddress key={address} address={address}>{children}</EmailAddress>;
+  }
   const url = safeHttpURL(href);
   if (url === null) {
     const file = localFileTarget(href);
