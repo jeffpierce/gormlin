@@ -98,6 +98,8 @@ type transcriptFileState struct {
 	loadedInboxIdentities map[seam.OpaqueID]struct{}
 	// The read skipped an unterminated record left by an interrupted write.
 	tailUncertain bool
+	// The read stopped at a compaction boundary, leaving older turns on disk.
+	beforeWindow bool
 	// carryFloor is set on a read window whose context floor was written
 	// before floors carried the sticky facts; carryBefore is the offset of its
 	// oldest line (transcript_sticky_facts.go).

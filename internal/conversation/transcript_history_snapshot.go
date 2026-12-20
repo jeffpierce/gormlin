@@ -91,7 +91,7 @@ func (f *TranscriptFiles) firstHistoryWindow(ctx context.Context, attachment sea
 	head := fold.p.heads[len(fold.p.heads)-1]
 	out.coordinate = seam.ConversationCoordinate{ConversationID: attachment.ConversationID, StandingAgentID: seam.OpaqueID(root.StandingAgentID),
 		HeadID: seam.OpaqueID(head.HeadID), Generation: int(head.Generation)}
-	if out.pending, err = historyPendingFrames(frames, fold, summary, out.legacy); err != nil {
+	if out.pending, err = historyPendingFrames(frames, fold, summary, out.legacy, state.beforeWindow); err != nil {
 		return true, err
 	}
 	if !out.legacy {
@@ -160,9 +160,30 @@ func selectHistoryGroups(ctx context.Context, lines []transcriptFileLine, fold *
 	return groups, nil
 }
 
-func historyPendingFrames(frames []seam.ConversationFrame, fold *committedFold, summary *summaryFold, legacy bool) ([]seam.ConversationFrame, error) {
+func historyPendingFrames(frames []seam.ConversationFrame, fold *committedFold, summary *summaryFold, legacy, beforeWindow bool) ([]seam.ConversationFrame, error) {
+	// The journal spans this process, not just the latest context window.
+	// A result is published only after its durable line (journal_terminal.go).
+	// If the window has neither admission nor result, the whole settled turn
+	// belongs to older history. Exclude its earlier frames too, not just the
+	// result: replaying the admission alone would resurrect a finished turn.
+	var older map[seam.OpaqueID]bool
+	if beforeWindow {
+		older = make(map[seam.OpaqueID]bool)
+		for _, frame := range frames {
+			if frame.EventKey != "result" {
+				continue
+			}
+			op := string(frame.OperationID)
+			if _, admitted := summary.admissionLine[op]; !admitted && !summary.closed[op] {
+				older[frame.OperationID] = true
+			}
+		}
+	}
 	var pending []seam.ConversationFrame
 	for _, frame := range frames {
+		if older[frame.OperationID] {
+			continue
+		}
 		operation := string(frame.OperationID)
 		published := fold.pairByOp[operation]
 		if published > 0 && !legacyPartialEvidence(legacy, frame, fold, published) {

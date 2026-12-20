@@ -50,7 +50,8 @@ type DefaultBrowserState struct {
 	Method     DefaultBrowserMethod `json:"method"`
 	Registered bool                 `json:"registered"`
 	IsDefault  bool                 `json:"is_default"`
-	// Handler names the current default (a ProgId, bundle id or .desktop file).
+	// Handler is the current default's application name as the OS shows it to
+	// people (e.g. "Google Chrome"), never an internal id such as a ProgId.
 	Handler string `json:"handler"`
 	// Cause is set when the OS could not be read or the host cannot do this.
 	Cause string `json:"cause"`

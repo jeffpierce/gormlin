@@ -25,6 +25,7 @@ const (
 	RouteTypeAnthropicSubscriptionCLI      = "RT-ANTHROPIC-SUBSCRIPTION-CLI"
 	RouteTypeOpenAIAPIHTTP                 = "RT-OPENAI-API-HTTP"
 	RouteTypeOpenAISubscriptionAppServer   = "RT-OPENAI-SUBSCRIPTION-APPSERVER"
+	RouteTypeOpenAISubscriptionResponses   = "RT-OPENAI-SUBSCRIPTION-RESPONSES"
 	RouteTypeOllamaLocalProxy              = "RT-OLLAMA-LOCAL-PROXY"
 	RouteTypeOllamaSubscriptionCloudHTTP   = "RT-OLLAMA-SUBSCRIPTION-CLOUD-HTTP"
 	RouteTypeOllamaSubscriptionLocalRelay  = "RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY"
@@ -62,6 +63,9 @@ func (d RouteTypeDescriptor) ValidateSettings(raw json.RawMessage) error {
 	}
 	switch d.Settings {
 	case SettingsHTTP:
+		if d.ID == RouteTypeOpenAISubscriptionResponses {
+			return validateSubscriptionResponsesSettings(raw)
+		}
 		return validateHTTPSettings(raw, version)
 	case SettingsProcess:
 		return validateProcessSettings(raw, version)
@@ -183,7 +187,7 @@ func registryWithMandatoryRoutes() Registry {
 	// This package adds strict settings schemas instead of copying those rules.
 	for _, id := range []string{RouteTypeAnthropicSubscriptionMessages, RouteTypeAnthropicAPIMessages,
 		RouteTypeAnthropicSubscriptionCLI, RouteTypeOpenAIAPIHTTP,
-		RouteTypeOpenAISubscriptionAppServer, RouteTypeOllamaLocalProxy, RouteTypeOllamaSubscriptionCloudHTTP, RouteTypeOllamaSubscriptionLocalRelay, RouteTypeGeminiAPIGenerateContent, RouteTypeOpenAICompatHTTP} {
+		RouteTypeOpenAISubscriptionAppServer, RouteTypeOpenAISubscriptionResponses, RouteTypeOllamaLocalProxy, RouteTypeOllamaSubscriptionCloudHTTP, RouteTypeOllamaSubscriptionLocalRelay, RouteTypeGeminiAPIGenerateContent, RouteTypeOpenAICompatHTTP} {
 		row, err := catalog.RouteTypeByID(id)
 		if err != nil {
 			panic(err)
@@ -198,7 +202,7 @@ func registryWithMandatoryRoutes() Registry {
 		descriptor := RouteTypeDescriptor{ID: row.RouteTypeID, Name: row.RouteType, VendorID: row.VendorID,
 			Transport: row.Transport, CredentialClass: row.CredentialClass, IntendedBillingClass: row.IntendedBillingLane,
 			AllowedModes: row.AllowedModes, Settings: settings, SettingsVersion: SchemaVersion}
-		if settings == SettingsCustom {
+		if id == RouteTypeOpenAICompatHTTP {
 			descriptor.ValidateCustomSettings = validateCompatSettings
 		}
 		if err := r.Register(descriptor); err != nil {

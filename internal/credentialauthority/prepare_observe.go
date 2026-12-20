@@ -26,6 +26,10 @@ func (a *Authority) prepareActivationOne(ctx context.Context, plan ActivationPla
 	a.mu.RUnlock()
 	qualification, ok := qualifications[plan.Target.ExpectedCredentialClass]
 	if !ok {
+		if a.log != nil {
+			a.log.Error("credential class qualification is absent", "route_type", plan.Target.RouteTypeID,
+				"credential_class", plan.Target.ExpectedCredentialClass, "reference_id", plan.Target.ReferenceID)
+		}
 		return nil, prepareHold(HoldChildMutationFence, HoldCauseCredentialHold, "credential class qualification is absent")
 	}
 

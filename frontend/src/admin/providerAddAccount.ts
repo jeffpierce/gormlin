@@ -129,6 +129,7 @@ const enrollmentRouteIDs: Readonly<Record<string, string>> = {
     'ollama.subscription.local-relay': 'RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY',
     'anthropic.subscription.messages': 'RT-ANTHROPIC-SUBSCRIPTION-MESSAGES',
     'openai.subscription.app-server': 'RT-OPENAI-SUBSCRIPTION-APPSERVER',
+    'openai.subscription.responses': 'RT-OPENAI-SUBSCRIPTION-RESPONSES',
     'anthropic.api.messages': 'RT-ANTHROPIC-API-MESSAGES', 'openai.api.http': 'RT-OPENAI-API-HTTP',
 };
 /** Exact committed desired identity recognizes enrollment even without a current resource. */

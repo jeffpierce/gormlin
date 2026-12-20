@@ -20,6 +20,8 @@ type wirePart struct {
 	Type     string `json:"type"` // "text" or "image"
 	Text     string `json:"text,omitempty"`
 	ImageURL string `json:"image_url,omitempty"`
+	FileData string `json:"file_data,omitempty"`
+	Filename string `json:"filename,omitempty"`
 	// generated marks an earlier model-generated image sent back as user-side
 	// input (request_generated_images.go): not a user attachment, so the
 	// "chat completions user images sent" receipt leaves it out.
@@ -121,7 +123,9 @@ func hasImagePart(parts []wirePart) bool {
 func responsesContent(parts []wirePart) []map[string]any {
 	out := make([]map[string]any, 0, len(parts))
 	for _, p := range parts {
-		if p.Type == "image" {
+		if p.Type == "file" {
+			out = append(out, map[string]any{"type": "input_file", "file_data": p.FileData, "filename": p.Filename})
+		} else if p.Type == "image" {
 			out = append(out, map[string]any{"type": "input_image", "image_url": p.ImageURL})
 		} else if p.Text != "" {
 			out = append(out, map[string]any{"type": "input_text", "text": p.Text})

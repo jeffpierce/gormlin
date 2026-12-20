@@ -5,4 +5,4 @@
  */
 export type EnrollmentRoute = 'gemini.api.generate-content' | 'ollama.local.proxy' | 'ollama.subscription.cloud-http'
   | 'ollama.subscription.local-relay' | 'anthropic.subscription.messages' | 'openai.subscription.app-server'
-  | 'anthropic.api.messages' | 'openai.api.http';
+  | 'anthropic.api.messages' | 'openai.api.http' | 'openai.subscription.responses';

@@ -168,3 +168,62 @@ func checkPartialHistory(t *testing.T, frames []seam.ConversationFrame) {
 		t.Fatalf("partial result lost its saved cause: %+v, %v", result, err)
 	}
 }
+
+func TestHydrateAfterCompactionWithRetainedJournal(t *testing.T) {
+	const id = "retained-journal"
+	ctx := context.Background()
+	root, files := tailFixture(t, id, 4, 100, 1)
+	for i := 5; i <= 10; i++ {
+		appendFixtureTurn(t, files, id, i, 100, 1)
+	}
+	if err := files.appendContextFloor(ctx, id, 9, "saved"); err != nil {
+		t.Fatal(err)
+	}
+	cold := tailColdFiles(t, root)
+	store := &Store{log: slog.Default(), transcriptFiles: cold}
+	endpoint := seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), HostID: "viewer"}
+	live.mu.Lock()
+	live.endpoints[endpoint.EndpointID] = &liveEndpoint{endpoint: endpoint}
+	live.mu.Unlock()
+	attachment, err := openAttachment(ctx, endpoint, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		live.mu.Lock()
+		defer live.mu.Unlock()
+		delete(live.attachments, attachment.AttachmentID)
+		delete(live.endpoints, endpoint.EndpointID)
+	})
+	var frames []seam.ConversationFrame
+	for _, op := range []seam.OpaqueID{"op-1", "failed-0", "live"} {
+		for _, event := range []string{"accepted", "result"} {
+			if op == "live" && event == "result" {
+				continue
+			}
+			frames = append(frames, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: id}, OperationID: op, EventKey: event})
+		}
+	}
+	frameStore.mu.Lock()
+	frameStore.byID[id] = frames
+	frameStore.last[id] = int64(len(frames))
+	frameStore.mu.Unlock()
+	t.Cleanup(func() {
+		frameStore.mu.Lock()
+		defer frameStore.mu.Unlock()
+		delete(frameStore.byID, id)
+		delete(frameStore.last, id)
+	})
+	for _, paged := range []bool{true, false} {
+		h, err := store.HydrateConversation(ctx, seam.ConversationHydrateRequest{AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: endpoint, ConversationID: id, AttachmentID: attachment.AttachmentID, AttachmentRevision: attachment.Revision}, PagedHistory: paged, SkipModelChoice: true})
+		if err != nil {
+			t.Fatalf("paged=%t: %v", paged, err)
+		}
+		if len(h.PendingFrames) != 1 || h.PendingFrames[0].OperationID != "live" || h.SnapshotSequence != int64(len(frames)) {
+			t.Fatalf("paged=%t: %d pending frames through %d, want only live admission", paged, len(h.PendingFrames), h.SnapshotSequence)
+		}
+		if paged && (h.History == nil || len(h.History.Items) == 0) || !paged && len(h.Transcript.Entries) == 0 {
+			t.Fatalf("paged=%t: no saved turns", paged)
+		}
+	}
+}

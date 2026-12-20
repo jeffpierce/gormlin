@@ -10,6 +10,7 @@ import type { ProviderKeyGuidanceId } from '../providers/providerKeyGuidance';
 import type { ProviderAccountRow } from './providerAccounts';
 
 const CODEX_ROUTES = new Set(['RT-OPENAI-SUBSCRIPTION-APPSERVER', 'openai.subscription.app-server']);
+const SIWC_ROUTES = new Set(['RT-OPENAI-SUBSCRIPTION-RESPONSES', 'openai.subscription.responses']);
 
 /** The key guidance a keyed route takes, or undefined for a route with no key (Codex, local Ollama). */
 const KEYED_ROUTES: Readonly<Record<string, ProviderKeyGuidanceId>> = {
@@ -28,6 +29,7 @@ export interface AccountSource {
   readonly detail?: string;
   readonly keyGuidance?: ProviderKeyGuidanceId;
   readonly codex: boolean;
+  readonly siwc: boolean;
   /** A payer problem with this account's sign-in, in one sentence (from the host). */
   readonly notice?: string;
 }
@@ -36,11 +38,13 @@ export function accountSource(view: ProviderTopology | null, row: ProviderAccoun
   const route = row.routes.length === 1 ? row.routes[0].route : undefined;
   const credential = route && view ? view.credentials.find((item) => item.credential_reference_id === route.credential_reference_id) : undefined;
   const codex = route !== undefined && CODEX_ROUTES.has(route.route_type_id);
+  const siwc = route !== undefined && SIWC_ROUTES.has(route.route_type_id);
   // A Claude subscription takes a replacement only for a token already pasted:
   // its sign-in is never converted to a pasted setup token (the project lead's veto).
   const keyed = route ? KEYED_ROUTES[route.route_type_id] : undefined;
   const keyGuidance = keyed === 'anthropic-subscription-token' && credential?.source_class !== 'pasted_key' ? undefined : keyed;
-  const base = { credential, keyGuidance, codex, ...(credential?.sign_in_notice ? { notice: credential.sign_in_notice } : {}) };
+  const base = { credential, keyGuidance, codex, siwc, ...(credential?.sign_in_notice ? { notice: credential.sign_in_notice } : {}) };
+  if (siwc) return { ...base, summary: 'ChatGPT sign-in', detail: 'Gormlin keeps this account’s ChatGPT authorization in its protected credential store. Use Sign in to reauthorize it.' };
   switch (credential?.source_class) {
     case 'environment':
       return { ...base, summary: 'Key from your environment',

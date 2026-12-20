@@ -19,6 +19,7 @@ export function enrollmentSourceKind(route: EnrollmentRoute, environmentName: st
     case 'ollama.local.proxy': return 'ollama.local-endpoint-policy.v1';
     case 'ollama.subscription.local-relay': return 'ollama.local-account-observer.v1';
     case 'openai.subscription.app-server': return 'codex.chatgpt-captured-observer.v1';
+    case 'openai.subscription.responses': return 'openai.subscription-siwc.v1';
     case 'anthropic.subscription.messages': return environmentName === ''
       ? 'anthropic.vendor-oauth-observer.v1' : 'anthropic.explicit-env-oauth-token.v1';
     case 'anthropic.api.messages': return 'anthropic.explicit-env-key.v1';
@@ -45,6 +46,9 @@ export function enrollmentSourcePolicy(route: EnrollmentRoute, environmentName: 
   }
   if (route === 'ollama.subscription.local-relay') {
     return `Source: ${kind}. The host observes and pins the signed-in Ollama account from this daemon via /api/me, then verifies that account before discovery and inference. Cloud models use the local relay and subscription billing; this is not local-only compute and no API key is entered.`;
+  }
+  if (route === 'openai.subscription.responses') {
+    return `Source: ${kind}. Gormlin opens your external browser for ChatGPT authorization. No API key, executable or installation path is needed. ${noClaim}`;
   }
   if (route === 'openai.subscription.app-server') {
     return `Source: ${kind} from the configured Codex home; native executable is the exact literal path ${nativeExecutable || '(not entered)'}. The host checks that this file is available before preparing the route.`;

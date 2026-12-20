@@ -1,7 +1,6 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
-#include "shim_branding.h"
 #include <limits.h>
 #if defined(__APPLE__)
 #include "shim_presentation_mac.h"
@@ -93,7 +92,6 @@ void shim_table_free(int handle) {
   shim_views_before_close(handle);
   shim_owner_forget(handle);
   shim_ax_retire(handle);
-  shim_branding_retire(handle);
   shim_page_canvas_retire(slot);
   cef_browser_t* browser = slot->browser;
   int browser_id = slot->browser_id;

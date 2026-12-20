@@ -64,7 +64,8 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
   const continueAction = flow.step === 'provider' ? () => void flow.continueProvider()
     : flow.step === 'model' ? () => void continueModel() : flow.step === 'ollama' ? flow.finishOllama
       : () => { void onOpenGormlin?.(); };
-  const label = flow.step === 'done' ? 'Open Gormlin' : flow.step === 'ollama' ? ollamaSetupContinueLabel(ollamaSetupAction(ollama.reply?.setup_state)) : 'Continue';
+  const label = flow.step === 'done' ? 'Open Gormlin' : flow.step === 'ollama' ? ollamaSetupContinueLabel(ollamaSetupAction(ollama.reply?.setup_state))
+    : flow.step === 'provider' && flow.account.route.id === 'openai-chatgpt' && !flow.chosenAccount ? 'Continue with ChatGPT' : 'Continue';
   const disabled = flow.step === 'provider' ? flow.busy || !flow.canContinueProvider
     : flow.step === 'model' ? !flow.modelId || !flow.models.observed || primary.saving || person.saving || person.problem !== ''
       : onOpenGormlin === undefined && flow.step !== 'ollama';

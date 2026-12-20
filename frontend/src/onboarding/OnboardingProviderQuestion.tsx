@@ -117,6 +117,7 @@ function OnboardingRouteBody({ account, busy, onVerify, canVerify }: { readonly 
     </span>}
     {route.id === 'ollama-local' ? <p>{OLLAMA_BODY}</p> : account.ollamaLine && <p>{account.ollamaLine}</p>}
     {route.id === 'gemini-api' && <p>{GEMINI_BODY}</p>}
+    {route.id === 'openai-chatgpt' && <p>Continue opens your external browser to authorize your ChatGPT account for Gormlin.</p>}
     {(route.id === 'claude-subscription' || route.id === 'claude-api') && <p>{ANTHROPIC_BODY}</p>}
     {account.keyChoiceOffered && <KeySourceChoice value={account.keyChoice} onChange={account.setKeyChoice}
       disabled={busy} className="setup__field" />}

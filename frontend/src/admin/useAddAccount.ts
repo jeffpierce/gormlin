@@ -45,19 +45,16 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
         lifetime.current++;
         return () => {
             lifetime.current++;
-            if (connectionRunning.current && sourceIntent.current)
+            // ChatGPT opens a browser tab that can unmount Admin. Explicit Cancel still owns cancellation.
+            if (connectionRunning.current && sourceIntent.current && sourceIntent.current.route_type_id !== 'openai.subscription.responses')
                 void client.cancelProviderRouteEnrollment(sourceIntent.current.command_id).catch(() => undefined);
         };
     }, [active, client]);
     const route = providerRoute(routeId);
-    // Closing the form ends the session: the discovery hook drops its rows and stops
-    // reading, and opening it again is a fresh bounded observation, not a stale one.
     const discovery = useRouteDiscovery(client, active);
     const setup = useClaudeCodeSetup(client);
     const codexInstall = useCodexInstall(client, active && routeId === 'openai-codex', discovery.recheck, freshSetup ? 'onboarding' : 'admin');
     const apiKeys: OnboardingAPIKeyController = useOnboardingAPIKeys(client.connectOnboardingAPIKey, freshSetup, client.cancelOnboardingAPIKey, client.uiEvent);
-    // A path the person picked replaces whatever the host's own search found for that
-    // one kind, and is otherwise an ordinary row.
     const sources = useMemo(() => {
         if (!discovery.sources)
             return null;
@@ -65,26 +62,22 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
             return discovery.sources;
         return [...discovery.sources.filter((row) => !(row.provider === picked.provider && row.kind === picked.kind)), picked];
     }, [discovery.sources, picked]);
-    const baseScreen: RouteScreen = useMemo(() => sources ? routeScreen(route, sources)
-        : discovery.failure !== null ? unreadableScreen(discovery.failure) : loadingScreen(), [discovery.failure, route, sources]);
+    const baseScreen: RouteScreen = useMemo(() => routeId === 'openai-chatgpt' ? routeScreen(route, [])
+        : sources ? routeScreen(route, sources)
+        : discovery.failure !== null ? unreadableScreen(discovery.failure) : loadingScreen(), [discovery.failure, route, routeId, sources]);
     const inUseBy = sourceInUse(existing, baseScreen.source);
     const chosenScreen = useMemo(() => effectiveScreen(baseScreen, routeId, keyChoice, inUseBy), [baseScreen, routeId, keyChoice, inUseBy]);
     const endpoint = useOllamaEndpoint(routeId, active, chosenScreen);
     const screen = endpoint.screen;
     const setOllamaEndpoint = useCallback((value: string) => { sourceIntent.current = undefined; endpoint.setText(value); }, [endpoint.setText]);
-    // The Ollama on this computer: its found sign-in (cloud models), and the existing account, if any, that holds it without them.
     const cloud = useMemo(() => ollamaCloudSource(sources, screen.source), [sources, screen.source]);
     const joins = useMemo(() => {
         if (routeId !== 'ollama-local' || !screen.source || endpoint.labelSuffix) return undefined;
         const half = ollamaHalfAccount(existing);
-        // A local-only account gains the cloud route only when this Ollama is signed in; a cloud-only one gains the local route.
         return half && (half.has === 'cloud' || cloud) ? half : undefined;
     }, [cloud, endpoint.labelSuffix, existing, routeId, screen.source]);
     const ollamaLine = routeId === 'ollama-local' && screen.source ? ollamaCloudLine(cloud, joins) : undefined;
-    // The one place a paste field resolves to an api-key provider. A route that
-    // declares none - the Claude subscription route - can never reach one.
     const keyProvider = routeKeyProvider(route, screen);
-    // Opening the form starts a fresh discovery session.
     useEffect(() => {
         if (!active)
             return;
@@ -145,7 +138,7 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
             .finally(() => setFilePickPending(false));
     }, [client, filePickPending]);
     const canConnect = Boolean(!connecting && !cancelPending
-        && setup.panel === 'none' && (screen.source || keyProvider !== undefined && apiKeys.status(keyProvider) !== 'connecting' && apiKeys.value(keyProvider).length > 0));
+        && setup.panel === 'none' && (routeId === 'openai-chatgpt' || screen.source || keyProvider !== undefined && apiKeys.status(keyProvider) !== 'connecting' && apiKeys.value(keyProvider).length > 0));
     const fail = useCallback((line: string) => {
         setConnectError(line);
         setConnectErrorState(stateFor('failed'));
@@ -163,14 +156,15 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
         setConnectError(null);
         setConnectErrorState(undefined);
         try {
-            if (screen.source) {
-                const derived = routeForSource(screen.source);
+            if (screen.source || routeId === 'openai-chatgpt') {
+                const derived = routeId === 'openai-chatgpt'
+                    ? { route: 'openai.subscription.responses' as const, baseUrl: 'https://api.openai.com', environmentName: '', localOnly: false, executionMode: 'ordinary' as const }
+                    : routeForSource(screen.source!);
                 if (!derived) {
                     fail('This source has no known route.');
                     return null;
                 }
                 const choice = providerChoiceForRoute(route);
-                // One Ollama on this computer is one account, named for the service, not for one of its two routes.
                 const ollamaLocal = derived.route === 'ollama.local.proxy';
                 const name = defaultAccountName(choice.label, ollamaLocal ? '' : routeKind(derived.route) || choice.label, taken, endpoint.labelSuffix);
                 const cloudRequest = (account: { readonly account_id: string; readonly label: string }): ProviderRouteEnrollment => ({
@@ -181,7 +175,6 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                     credential_source_id: crypto.randomUUID(), credential_reference_id: crypto.randomUUID(),
                     base_url: derived.baseUrl, environment_name: '', local_only: false
                 });
-                // An account that already holds half of this Ollama gets the other half; nothing is registered twice.
                 const joinsLocal = ollamaLocal && joins?.has === 'cloud' ? joins : undefined;
                 const request: ProviderRouteEnrollment = sourceIntent.current ?? (ollamaLocal && joins?.has === 'local' ? cloudRequest(joins) : {
                     command_id: crypto.randomUUID(),
@@ -199,9 +192,6 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                 });
                 sourceIntent.current = request;
                 const epoch = lifetime.current;
-                // One attempt per press. A failure whose outcome is unknown is reconciled once against the observed topology;
-                // if it did not land, it is shown with its cause and the same intent is kept, so pressing Connect again resends
-                // the same command id. Nothing is retried automatically.
                 if (cancelWanted.current)
                     throw Object.assign(new Error('Cancellation requested. Connect again to retry the same request.'), {
                         code: 'ERR-CANCELLED'
@@ -223,8 +213,6 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                     return null;
                 }
                 sourceIntent.current = undefined;
-                // A signed-in Ollama also serves Ollama's cloud models: its cloud route joins the account just made.
-                // If that step fails, the intent is kept, so pressing Connect again adds only the cloud route.
                 if (cloud && !joinsLocal && request.route_type_id === 'ollama.local.proxy') {
                     const companion = cloudRequest({ account_id: request.account_id, label: request.account_label });
                     sourceIntent.current = companion;
@@ -276,7 +264,7 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                 setConnecting(false);
         }
         return null;
-    }, [apiKeys, canConnect, client, cloud, connecting, fail, joins, keyProvider, refreshTopology, route, screen.source, taken, endpoint.labelSuffix]);
+    }, [apiKeys, canConnect, client, cloud, connecting, fail, joins, keyProvider, refreshTopology, route, routeId, screen.source, taken, endpoint.labelSuffix]);
     const cancelConnect = useCallback(async () => {
         if (cancelPending)
             return;

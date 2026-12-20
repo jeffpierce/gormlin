@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/contextbrief"
+	"github.com/jeffpierce/gormlin/internal/contextplan"
+	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,15 +17,28 @@ import (
 const contextSummaryInstruction = contextbrief.SummaryInstruction
 
 type summarySink struct {
-	text strings.Builder
+	text           strings.Builder
+	estimatedLimit int64
+}
+
+// The direct subscription wire has no output cap. Apply the host's own
+// estimate both to deltas and to final-only content before checkpointing.
+func (s *summarySink) checkSize(size int) error {
+	if size > 256<<10 {
+		return errors.New("context summary exceeds the retained summary bound")
+	}
+	if s.estimatedLimit > 0 && contextplan.EstimateBytes(size) > s.estimatedLimit {
+		return errContextSummaryOutputCapped
+	}
+	return nil
 }
 
 func (s *summarySink) Emit(event seam.StreamEvent) error {
 	if event.EventType == seam.StreamContentDelta && event.Delta != nil {
 		for _, block := range event.Delta.Blocks {
 			if block.Type == seam.ContentBlockText {
-				if s.text.Len()+len(block.Text) > 256<<10 {
-					return errors.New("context summary exceeds the retained summary bound")
+				if err := s.checkSize(s.text.Len() + len(block.Text)); err != nil {
+					return err
 				}
 				s.text.WriteString(block.Text)
 			}
@@ -47,6 +62,12 @@ func (a *Authority) summarizeContextChunk(ctx context.Context, job *dispatchJob,
 		return "", "", errContextSummaryUnavailable
 	}
 	collector := &summarySink{}
+	if req.Binding.RouteTypeID == providerconfig.RouteTypeOpenAISubscriptionResponses {
+		collector.estimatedLimit = req.MaxTokens
+		if collector.estimatedLimit <= 0 {
+			return "", "", errContextSummaryNoSpace
+		}
+	}
 	priorAttempts := len(job.usageAttemptIDs)
 	var result seam.DispatchOutcome
 	var err error
@@ -75,13 +96,19 @@ func (a *Authority) summarizeContextChunk(ctx context.Context, job *dispatchJob,
 	if text == "" && result.AssistantContent != nil {
 		for _, block := range result.AssistantContent.Blocks {
 			if block.Type == seam.ContentBlockText {
-				text += block.Text
+				if err := collector.checkSize(collector.text.Len() + len(block.Text)); err != nil {
+					return "", id, err
+				}
+				collector.text.WriteString(block.Text)
 			}
 		}
-		text = strings.TrimSpace(text)
+		text = strings.TrimSpace(collector.text.String())
 	}
-	if text == "" || len(text) > 256<<10 {
+	if text == "" {
 		return "", id, errContextSummaryUnusable
+	}
+	if err := collector.checkSize(len(text)); err != nil {
+		return "", id, err
 	}
 	return text, id, nil
 }

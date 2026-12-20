@@ -72,7 +72,8 @@ func finishResponses(ctx context.Context, req seam.DispatchRequest, sink seam.St
 				blocks = append(blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: messageText.String(), ProviderItemID: item.ID})
 			}
 		case "function_call":
-			if item.CallID == "" || item.Name == "" || !jsonObject([]byte(item.Arguments)) {
+			if item.CallID == "" || item.Name == "" || !jsonObject([]byte(item.Arguments)) ||
+				(req.Binding.RouteTypeID == SubscriptionRouteType && !validSubscriptionCall(ctx, item)) {
 				return out, obs.warn(rejectResponse("function_call_invalid", "openai: invalid response function call"))
 			}
 			id, source := seam.ToolCallIdentity(item.CallID)
@@ -85,6 +86,9 @@ func finishResponses(ctx context.Context, req seam.DispatchRequest, sink seam.St
 			}
 			seq++
 		case "image_generation_call":
+			if req.Binding.RouteTypeID == SubscriptionRouteType {
+				return out, obs.warn(rejectResponse("unsupported_output", "openai: subscription returned unsupported image generation"))
+			}
 			block, err := images.record(ctx, sink, &seq, item)
 			if err != nil {
 				return out, err

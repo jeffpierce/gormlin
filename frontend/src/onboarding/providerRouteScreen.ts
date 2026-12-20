@@ -131,6 +131,7 @@ export function routeScreen(route: ProviderRoute, sources: readonly DiscoveredCr
   switch (route.id) {
     case 'claude-subscription': return claudeSubscriptionScreen(route, sources);
     case 'openai-codex': return codexScreen(route, sources);
+    case 'openai-chatgpt': return row(stateFor('empty'), route.missing, ['continue']);
     case 'ollama-local': return localScreen(route, sources);
     case 'ollama-signed-in': return localScreen(route, sources);
     default: return keyScreen(route, sources);

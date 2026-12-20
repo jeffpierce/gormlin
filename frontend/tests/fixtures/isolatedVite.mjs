@@ -6,10 +6,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
 
-export async function createIsolatedVite(options = {}) {
+export async function createIsolatedVite() {
   const cacheDir = mkdtempSync(join(tmpdir(), 'gormlin-vite-'));
   const server = await createServer({
-    configFile: './vite.config.ts', appType: 'custom', logLevel: 'silent', ...options,
+    configFile: './vite.config.ts', appType: 'custom', logLevel: 'silent',
+    // These tests only load SSR modules. Client prebundling can outlive close()
+    // and write into the deleted cache. Clear React's explicit includes after config merging.
+    plugins: [{
+      name: 'ssr-tests',
+      configEnvironment(name, config) {
+        if (name === 'client') config.optimizeDeps = { noDiscovery: true, include: [] };
+      },
+    }],
     cacheDir, server: { middlewareMode: true, hmr: false, ws: false },
   });
   const close = server.close.bind(server);

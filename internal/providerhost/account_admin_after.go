@@ -18,6 +18,15 @@ func (a *AccountAdmin) afterApplied(ctx context.Context, request seam.ProviderAc
 	ctx = context.WithoutCancel(ctx)
 	unlinked, notUnlinked := 0, 0
 	for _, item := range plan.removed {
+		if item.eraseSIWC {
+			if a.resources.SIWC == nil || a.resources.SIWC.Remove(ctx, item.sourceID) != nil {
+				out.Notices = append(out.Notices, seam.AccountNoticeSignInNotErased)
+				a.log.Warn("ChatGPT session removal failed", "module", "credential", "command_id", request.CommandID,
+					"account_id", request.AccountID, "effect", "the removed account's protected session may remain on disk")
+			} else {
+				out.Notices = append(out.Notices, seam.AccountNoticeSignInErased)
+			}
+		}
 		if item.erasePasted && a.resources.ProtectedMaterial != nil {
 			if err := a.resources.ProtectedMaterial.DeleteAPIKey(ctx, item.sourceID); err != nil {
 				notUnlinked++

@@ -7,7 +7,6 @@
  * CALLBACK_REFS.md lists every callback's arguments). */
 
 #include "shim_internal.h"
-#include "shim_branding.h"
 #include "shim_presentation_trace.h"
 
 static void release_load_args(cef_browser_t* browser, cef_frame_t* frame) {
@@ -42,7 +41,6 @@ static void CEF_CALLBACK on_load_end(cef_load_handler_t* self,
   h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   shim_page_canvas_load_end(browser, frame);
   if (h != 0) shim_emit_event(h, SHIM_EV_LOADEND, NULL, httpStatusCode);
-  if (h != 0) shim_branding_load(h, frame);
   if (h != 0) shim_ext_load_end(browser, frame, h);
 done:
   release_load_args(browser, frame);

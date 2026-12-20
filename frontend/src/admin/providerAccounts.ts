@@ -38,6 +38,8 @@ export function providerName(routeType: string): string {
         return 'Claude';
     if (routeType === 'openai.subscription.app-server' || routeType === 'RT-OPENAI-SUBSCRIPTION-APPSERVER')
         return 'Codex';
+    if (routeType === 'openai.subscription.responses' || routeType === 'RT-OPENAI-SUBSCRIPTION-RESPONSES')
+        return 'ChatGPT';
     if (routeType.startsWith('openai.') || routeType.startsWith('RT-OPENAI-'))
         return 'OpenAI';
     if (routeType.startsWith('gemini.') || routeType.startsWith('RT-GEMINI-'))
@@ -77,7 +79,7 @@ export function providerRouteReadinessText(row: ProviderRouteRow): string {
         return `Needs attention · ${route.cause ?? 'Provider readiness could not be confirmed.'}`;
     if (route.readiness === 'not_checked')
         return 'Not checked yet';
-    const signIn = credential?.source_class === 'sign_in_file';
+    const signIn = credential?.source_class === 'sign_in_file' || route.route_type_id === 'RT-OPENAI-SUBSCRIPTION-RESPONSES' || route.route_type_id === 'openai.subscription.responses';
     // One Ollama account holds a local route and a cloud route on the same local endpoint: each says which it is.
     const ollamaCloud = route.route_type_id === 'RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY';
     const credentialText = signIn ? 'signed in' : ollamaCloud ? 'cloud models' : credential?.source_class === 'local_endpoint' ? 'local models' : 'credential resolved';

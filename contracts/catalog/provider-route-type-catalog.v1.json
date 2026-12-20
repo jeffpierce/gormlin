@@ -178,6 +178,21 @@
       ]
     },
     {
+      "route_type_id": "RT-OPENAI-SUBSCRIPTION-RESPONSES",
+      "route_type": "openai.subscription.responses",
+      "vendor_id": "VENDOR-OPENAI",
+      "transport": "direct-http",
+      "endpoint_shape": "https://api.openai.com/v1/models and https://api.openai.com/v1/responses",
+      "credential_class": "openai-siwc-subscription-session",
+      "intended_billing_lane": "subscription",
+      "allowed_modes": ["ordinary"],
+      "selection_status": "authorized-parallel-route",
+      "capability_status": "implementation-in-progress-not-live-qualified",
+      "owner": "siwc-direct",
+      "source_evidence": ["Jeff decision 2026-12-18 17:58 PT: direct ordinary subscription Responses alongside Codex until proven"],
+      "unknowns": ["SIWC sign-in, model discovery, billing receipt and end-to-end send have not been witnessed in this worktree."]
+    },
+    {
       "route_type_id": "RT-OLLAMA-LOCAL-PROXY",
       "route_type": "ollama.local.proxy",
       "vendor_id": "VENDOR-OLLAMA",

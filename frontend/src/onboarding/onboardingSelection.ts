@@ -31,6 +31,7 @@ export function onboardingProviderRoute(type: string): ProviderRouteId | undefin
     case 'anthropic.subscription.messages': case 'RT-ANTHROPIC-SUBSCRIPTION-MESSAGES': return 'claude-subscription';
     case 'anthropic.api.messages': case 'RT-ANTHROPIC-API-MESSAGES': return 'claude-api';
     case 'openai.subscription.app-server': case 'RT-OPENAI-SUBSCRIPTION-APPSERVER': return 'openai-codex';
+    case 'openai.subscription.responses': case 'RT-OPENAI-SUBSCRIPTION-RESPONSES': return 'openai-chatgpt';
     case 'openai.api.http': case 'RT-OPENAI-API-HTTP': return 'openai-api';
     case 'gemini.api.generate-content': case 'RT-GEMINI-API-GENERATE-CONTENT': return 'gemini-api';
     case 'ollama.subscription.cloud-http': case 'RT-OLLAMA-SUBSCRIPTION-CLOUD-HTTP': return 'ollama-cloud';

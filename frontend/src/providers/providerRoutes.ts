@@ -30,6 +30,7 @@ export type ProviderRouteId =
   | 'claude-subscription'
   | 'claude-api'
   | 'openai-codex'
+  | 'openai-chatgpt'
   | 'openai-api'
   | 'gemini-api'
   | 'ollama-cloud'
@@ -112,6 +113,13 @@ export const PROVIDER_ROUTES: readonly ProviderRoute[] = [
     kinds: ['env'], envNames: ['ANTHROPIC_API_KEY'], enrollment: 'pasted-key', keyGuidance: 'anthropic', apiKeyProvider: 'anthropic',
     found: 'Key found in your environment',
     missing: 'No Claude key found on this machine',
+  },
+  {
+    cost: { kind: 'subscription', text: 'billed to your plan' },
+    id: 'openai-chatgpt', label: 'Sign in with ChatGPT', discoveryProvider: 'openai',
+    kinds: [], enrollment: 'discovered-source',
+    found: 'ChatGPT account ready',
+    missing: 'Continue with ChatGPT to connect',
   },
   {
     cost: { kind: 'subscription', text: 'billed to your plan' },
