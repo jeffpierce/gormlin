@@ -20,12 +20,12 @@ test('chat copies email addresses without navigating or copying mail headers', a
   navigator.clipboard = { writeText: async text => copied.push(text) };
   const root = createRoot(document.querySelector('#root'));
   t.after(async () => { await act(() => root.unmount()); window.close(); });
-  const text = '**one.two.4729@example.com** [Support](mailto:help+tag@example.com?subject=Hello) [Web](https://example.com)';
+  const text = '**one.two.1234@example.com** [Support](mailto:help+tag@example.com?subject=Hello) [Web](https://example.com)';
   await act(() => root.render(React.createElement(TranscriptMarkdown, { text, onOpenLink: url => opened.push(url) })));
   assert.doesNotMatch(document.body.textContent, /unavailable/);
   assert.match(document.body.textContent, /Support.*help\+tag@example.com/);
   for (const button of document.querySelectorAll('button')) await act(async () => button.click());
-  assert.deepEqual(copied, ['one.two.4729@example.com', 'help+tag@example.com']);
+  assert.deepEqual(copied, ['one.two.1234@example.com', 'help+tag@example.com']);
   assert.deepEqual(opened, []);
   document.querySelector('a').click();
   assert.deepEqual(opened, ['https://example.com/']);
