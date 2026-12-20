@@ -103,7 +103,6 @@ static int load_cef(const unsigned short* dir, int len) {
   LOAD(cef_display_get_nearest_point, fp_display_nearest_point_t);
   LOAD(cef_display_get_primary, fp_display_primary_t);
   LOAD(cef_dictionary_value_create, cef_dictionary_value_t* (*)(void));
-  LOAD(cef_parse_json_buffer, void*);
   p_cef_value_create = (cef_value_t* (*)(void))(void*)dlsym(lib, "cef_value_create");
   /* As on Windows (shim_core_optional_windows.c): favicons, the page
    * permission sweep and extension browsers read CEF string lists. */

@@ -22,7 +22,7 @@ import (
 )
 
 // gormlin_bugs:584 witness in real CEF. Read the platform accessibility
-// tree and capture the native viewport with page branding enabled.
+// tree and capture the native viewport.
 // The private access witness gives this run its own temporary profile.
 //
 //	$env:CGO_CFLAGS = "-I<pinned CEF SDK root>"
@@ -38,29 +38,19 @@ const axWitnessPage = `<!doctype html><meta charset=utf-8><title>AX witness</tit
 <main><button>Press me</button><label>Name <input value="x"></label>
 <ul><li>Alpha</li><li>Beta</li><li>Gamma</li><li>Delta</li></ul></main>`
 
-// axWitnessLog prints INFO and above plus the AX and branding DEBUG receipts,
-// and reports each page's UA-CH override outcome.
-type axWitnessLog struct {
-	slog.Handler
-	branded chan<- string
-}
+// axWitnessLog prints INFO and above plus the AX DEBUG receipts.
+type axWitnessLog struct{ slog.Handler }
 
 func (l axWitnessLog) Enabled(context.Context, slog.Level) bool { return true }
 func (l axWitnessLog) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return axWitnessLog{l.Handler.WithAttrs(attrs), l.branded}
+	return axWitnessLog{l.Handler.WithAttrs(attrs)}
 }
 func (l axWitnessLog) WithGroup(name string) slog.Handler {
-	return axWitnessLog{l.Handler.WithGroup(name), l.branded}
+	return axWitnessLog{l.Handler.WithGroup(name)}
 }
 func (l axWitnessLog) Handle(ctx context.Context, record slog.Record) error {
-	if strings.HasPrefix(record.Message, "browser UA-CH override") {
-		select {
-		case l.branded <- record.Message:
-		default:
-		}
-	}
 	if record.Level < slog.LevelInfo && !strings.HasPrefix(record.Message, "cef.ax") &&
-		!strings.HasPrefix(record.Message, "browser UA-CH") && record.Message != "browser accessibility tree observed" {
+		record.Message != "browser accessibility tree observed" {
 		return nil
 	}
 	return l.Handler.Handle(ctx, record)
@@ -91,8 +81,7 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 		fmt.Fprint(w, axWitnessPage)
 	}))
 	defer server.Close()
-	branded := make(chan string, 16)
-	log := slog.New(axWitnessLog{slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}), branded})
+	log := slog.New(axWitnessLog{slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})})
 	slog.SetDefault(log)
 	w := startPrivateBrowserWitness(t, log)
 	ctx, b := w.ctx, w.browser
@@ -112,12 +101,6 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 		}
 		if err := b.switchTab(ctx, id); err != nil {
 			t.Fatal(err)
-		}
-		select {
-		case outcome := <-branded:
-			t.Logf("branding observation before the read: %s", outcome)
-		case <-time.After(20 * time.Second):
-			t.Fatal("no UA-CH override outcome within 20 seconds")
 		}
 		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 			for _, tab := range b.listToolTabs().Tabs {

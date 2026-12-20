@@ -12,7 +12,6 @@
  */
 
 #include "shim_internal.h"
-#include "shim_branding.h"
 #include "shim_presentation_trace.h"
 #include "shim_download.h"
 #include "shim_find.h"
@@ -180,8 +179,6 @@ static void CEF_CALLBACK on_after_created(cef_life_span_handler_t* self,
     shim_emit_event(g_pending_handle, SHIM_EV_CREATED, NULL,
                     browser->get_identifier(browser));
   }
-  if (browser) shim_branding_create(
-      shim_table_find_by_browser_id(browser->get_identifier(browser)));
 }
 
 static void CEF_CALLBACK on_before_close(cef_life_span_handler_t* self,
