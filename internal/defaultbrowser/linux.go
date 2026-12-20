@@ -163,9 +163,55 @@ func Read(ctx context.Context) State {
 		state.Cause = strings.TrimSpace(state.Cause + " " + err.Error())
 		return state
 	}
-	state.Handler = handler
 	state.IsDefault = state.Registered && handler == desktopID()
+	name, err := desktopName(handler)
+	if err != nil {
+		state.Cause = strings.TrimSpace(state.Cause + " default_browser_unnamed: " + err.Error())
+	}
+	state.Handler = name
 	return state
+}
+
+// desktopName is the Name= the desktop shows for a desktop file ID, read from
+// the first data directory that holds it, in the XDG Base Directory order
+// ($XDG_DATA_HOME, then $XDG_DATA_DIRS, default /usr/local/share:/usr/share).
+// IDs that map to subdirectories (vendor-app.desktop as vendor/app.desktop)
+// are not searched; such a handler is reported unnamed.
+func desktopName(id string) (string, error) {
+	if id == "" || strings.ContainsRune(id, filepath.Separator) {
+		return "", fmt.Errorf("desktop file ID %q is not a file name", id)
+	}
+	dirs := []string{}
+	if home, err := applicationsDir(); err == nil {
+		dirs = append(dirs, home)
+	}
+	data := os.Getenv("XDG_DATA_DIRS")
+	if data == "" {
+		data = "/usr/local/share:/usr/share"
+	}
+	for _, base := range filepath.SplitList(data) {
+		dirs = append(dirs, filepath.Join(base, "applications"))
+	}
+	for _, dir := range dirs {
+		body, err := os.ReadFile(filepath.Join(dir, id))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		group := ""
+		for _, line := range strings.Split(string(body), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "[") {
+				group = line
+			} else if name, ok := strings.CutPrefix(line, "Name="); ok && group == "[Desktop Entry]" {
+				return name, nil
+			}
+		}
+		return "", fmt.Errorf("%s has no Name in [Desktop Entry]", filepath.Join(dir, id))
+	}
+	return "", fmt.Errorf("desktop file %s not found in %v", id, dirs)
 }
 
 // currentHandler asks the one tool the declared desktop selects (see chooseTool);

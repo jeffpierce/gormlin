@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -39,6 +40,11 @@ const (
 )
 
 func progID() string { return identity() + "HTML" }
+
+const (
+	displayName = "Gormlin"
+	description = "Gormlin, an agent workbench with a built-in web browser"
+)
 
 // Register writes the HKCU registration. It is idempotent: each value is read
 // first and only written when it differs, so a normal boot does not churn the
@@ -59,12 +65,17 @@ func Register(executable, dataRoot string) (Registration, error) {
 		{class, "", "Gormlin HTML Document"},
 		{class, "URL Protocol", ""},
 		{class + `\DefaultIcon`, "", executable + ",0"},
+		// Windows names a ProgId's application from this subkey (Settings,
+		// Open with, AssocQueryString); without it Gormlin has no name there.
+		{class + `\Application`, "ApplicationName", displayName},
+		{class + `\Application`, "ApplicationDescription", description},
+		{class + `\Application`, "ApplicationIcon", executable + ",0"},
 		{class + `\shell\open\command`, "", command},
 		{app, "", identity()},
 		{app + `\DefaultIcon`, "", executable + ",0"},
 		{app + `\shell\open\command`, "", `"` + executable + `"`},
-		{caps, "ApplicationName", "Gormlin"},
-		{caps, "ApplicationDescription", "Gormlin, an agent workbench with a built-in web browser"},
+		{caps, "ApplicationName", displayName},
+		{caps, "ApplicationDescription", description},
 		{caps, "ApplicationIcon", executable + ",0"},
 		{caps + `\URLAssociations`, "http", progID()},
 		{caps + `\URLAssociations`, "https", progID()},
@@ -114,7 +125,13 @@ func Read(ctx context.Context) State {
 	}
 	https, httpsErr := getString(fmt.Sprintf(userChoice, "https"), "ProgId")
 	http, httpErr := getString(fmt.Sprintf(userChoice, "http"), "ProgId")
-	state.Handler = https
+	if https != "" {
+		name, err := applicationName(https)
+		if err != nil {
+			state.Cause = fmt.Sprintf("default_browser_unnamed: Windows has no application name for the default handler %q: %v", https, err)
+		}
+		state.Handler = name
+	}
 	if errors.Is(httpsErr, registry.ErrNotExist) && errors.Is(httpErr, registry.ErrNotExist) {
 		state.Cause = "no_user_choice_recorded: Windows has not recorded a default browser choice yet"
 	} else if httpsErr != nil && !errors.Is(httpsErr, registry.ErrNotExist) {
@@ -145,6 +162,27 @@ func MakeDefault(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("defaultbrowser: open %s: %w", uri, err)
 	}
 	return OutcomeSettingsOpened, nil
+}
+
+var assocQueryString = windows.NewLazySystemDLL("shlwapi.dll").NewProc("AssocQueryStringW")
+
+// applicationName asks Windows for the name it shows people for a ProgId
+// (ASSOCSTR_FRIENDLYAPPNAME), e.g. ChromeHTML -> "Google Chrome". 260 UTF-16
+// units bounds the reply; a longer name is reported as an error, not cut.
+func applicationName(progID string) (string, error) {
+	const friendlyAppName = 4
+	assoc, err := windows.UTF16PtrFromString(progID)
+	if err != nil {
+		return "", err
+	}
+	buffer := make([]uint16, 260)
+	size := uint32(len(buffer))
+	hr, _, _ := assocQueryString.Call(0, friendlyAppName, uintptr(unsafe.Pointer(assoc)), 0,
+		uintptr(unsafe.Pointer(&buffer[0])), uintptr(unsafe.Pointer(&size)))
+	if hr != 0 {
+		return "", fmt.Errorf("AssocQueryString HRESULT 0x%08X", uint32(hr))
+	}
+	return windows.UTF16ToString(buffer), nil
 }
 
 func setString(path, name, value string) (bool, error) {
