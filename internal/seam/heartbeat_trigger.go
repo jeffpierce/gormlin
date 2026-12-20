@@ -75,15 +75,18 @@ type BrowserTabWant struct {
 // MCPResourceUpdate is the one narrow notice shape a trigger fires on. For an
 // MCP resource it is the one port out of the MCP client: a server reported
 // notifications/resources/updated for URI on the session with this generation.
-// For a browser tab Kind is HeartbeatTriggerBrowserTab, Server is empty and URI
-// is the watched page's URL. ObservedAt is when this host saw the change. Never
-// carries content.
+// For a browser tab Kind is HeartbeatTriggerBrowserTab, Server is empty, URI is
+// the watched page's URL and Selector names the watched element. ObservedAt is
+// when this host saw the change. Never carries content.
 type MCPResourceUpdate struct {
-	Kind       HeartbeatTriggerKind `json:"kind,omitempty"`
-	Server     string               `json:"server"`
-	URI        string               `json:"uri"`
-	Generation uint64               `json:"generation"`
-	ObservedAt time.Time            `json:"observed_at"`
+	Kind   HeartbeatTriggerKind `json:"kind,omitempty"`
+	Server string               `json:"server"`
+	URI    string               `json:"uri"`
+	// Selector is set for a browser_tab notice: the watched element's CSS
+	// selector, so two watches on one page URL do not fire each other.
+	Selector   string    `json:"selector,omitempty"`
+	Generation uint64    `json:"generation"`
+	ObservedAt time.Time `json:"observed_at"`
 }
 
 // MCPResourceSubscriptionState is the MCP client's own account of one wanted

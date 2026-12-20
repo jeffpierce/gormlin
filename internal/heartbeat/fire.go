@@ -43,12 +43,16 @@ func (s *Store) fireRuleLocked(item *seam.HeartbeatSchedule) (outcome seam.Heart
 
 // triggerNoticeMatches reports whether a notice of kind names t: the kind must
 // agree and the uri must be equal; an mcp_resource notice also names the server
-// (a browser_tab trigger has no server).
+// and a browser_tab notice names the watched element's selector (two watches
+// on one page URL do not fire each other).
 func triggerNoticeMatches(t *seam.HeartbeatTrigger, kind seam.HeartbeatTriggerKind, update seam.MCPResourceUpdate) bool {
 	if t == nil || t.Kind != kind || t.URI != update.URI {
 		return false
 	}
-	return kind == seam.HeartbeatTriggerBrowserTab || t.Server == update.Server
+	if kind == seam.HeartbeatTriggerBrowserTab {
+		return t.Selector == update.Selector
+	}
+	return t.Server == update.Server
 }
 
 // Fire applies one notice (an MCP resource update or a browser tab change) to every

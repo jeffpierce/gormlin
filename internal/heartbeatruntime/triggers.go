@@ -143,16 +143,17 @@ func (s *Service) ResourceUpdated(update seam.MCPResourceUpdate) {
 }
 
 // TabChanged is the browser side's notice for a browser_tab trigger: the text
-// of the watched element changed in the tab whose page URL is uri. It sets
-// matching browser_tab schedules due through Fire, the same way ResourceUpdated
-// does for an MCP resource. The notice carries no content.
-func (s *Service) TabChanged(uri string) {
-	if s == nil || s.Lifetime.Err() != nil || uri == "" {
+// of the element matching selector changed in the tab whose page URL is uri.
+// It sets the matching browser_tab schedules due through Fire (same URL and
+// selector), the same way ResourceUpdated does for an MCP resource. The notice
+// carries no content.
+func (s *Service) TabChanged(uri, selector string) {
+	if s == nil || s.Lifetime.Err() != nil || uri == "" || selector == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(s.Lifetime, triggerCallLimit)
 	defer cancel()
-	update := seam.MCPResourceUpdate{Kind: seam.HeartbeatTriggerBrowserTab, URI: uri, ObservedAt: time.Now().UTC()}
+	update := seam.MCPResourceUpdate{Kind: seam.HeartbeatTriggerBrowserTab, URI: uri, Selector: selector, ObservedAt: time.Now().UTC()}
 	result, err := s.Store.Fire(ctx, s.Endpoint.PrincipalID, update, func(dest seam.ConversationCoordinate) (bool, string) {
 		return s.conversationBusy(ctx, dest)
 	})

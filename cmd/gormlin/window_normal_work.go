@@ -96,7 +96,8 @@ func (c *normalComposition) heartbeats(ctx context.Context) error {
 	if err == nil {
 		attachHeartbeatTriggers(c.normal.mcpClients, c.normal.heartbeats)
 		if watch != nil {
-			watch.BindNotify(c.normal.heartbeats.TabChanged)
+			heartbeats := c.normal.heartbeats
+			watch.BindNotify(func(want seam.BrowserTabWant) { heartbeats.TabChanged(want.URL, want.Selector) })
 		}
 	}
 	return err

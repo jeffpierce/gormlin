@@ -187,11 +187,12 @@ export interface HeartbeatTrigger {
   readonly kind: HeartbeatTriggerKind;
   readonly server: string;
   readonly uri: string;
+  readonly selector?: string;
   readonly min_gap_seconds: number;
   readonly while_busy?: HeartbeatWhileBusy;
 }
 
-export type HeartbeatTriggerKind = 'mcp_resource';
+export type HeartbeatTriggerKind = 'mcp_resource' | 'browser_tab';
 
 export type HeartbeatWhileBusy = 'drop' | 'hold';
 

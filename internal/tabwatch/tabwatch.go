@@ -10,12 +10,16 @@
 //   - a change fires only once it has SETTLED: two consecutive reads that agree
 //     and differ from the last reported text (a streamed answer appends for
 //     seconds and is one message, not a burst of notices);
-//   - text is compared by SHA-256, so the service holds no page text;
-//   - a want whose tab or element is missing does not fire and keeps its
-//     baseline, so a page that comes back is compared, not fired blind.
+//   - a read that failed or found nothing clears the pending change, so a gap
+//     in observation is not the confirmation;
+//   - Read returns a bounded digest, never page text, and the service compares
+//     SHA-256 of that digest, so it holds no page text either;
+//   - a want whose tab or element is missing keeps its baseline, so a page
+//     that comes back is compared, not fired blind.
 //
-// Notify names only the page URL, never content: the heartbeat notice that
-// makes the schedule due carries no text; the woken agent reads the tab itself.
+// Notify names the want (page URL and selector), never content: the heartbeat
+// notice that makes the schedule due carries no text; the woken agent reads
+// the tab itself.
 package tabwatch
 
 import (
@@ -30,16 +34,17 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ReadFunc measures one want: the text of the element matching want.Selector in
-// the open tab whose URL is want.URL (bounded by the implementation; the last
-// part of a long text must be kept, because a chat appends at its end). found is
-// false when no such tab or element is there now; err is a read that failed and
-// says nothing about the page.
-type ReadFunc func(ctx context.Context, want seam.BrowserTabWant) (text string, found bool, err error)
+// ReadFunc measures one want and returns a bounded digest of the watched
+// element's text (length and hashes, never the text itself, so a long or
+// escape-heavy element cannot overflow the renderer reply). found is false
+// when the tab or the element is not there now, or the page was not the want's
+// URL; err is a read that failed and says nothing about the page.
+type ReadFunc func(ctx context.Context, want seam.BrowserTabWant) (digest string, found bool, err error)
 
-// NotifyFunc reports that the watched element's text changed in the tab at uri.
-// It carries no content. Called on the watch goroutine, outside the lock.
-type NotifyFunc func(uri string)
+// NotifyFunc reports that the watched element's text changed: it names the
+// want (page URL and selector), never content. Called on the watch goroutine,
+// outside the lock.
+type NotifyFunc func(want seam.BrowserTabWant)
 
 // Config is the host-owned authority set. Read is required; a nil Notify drops
 // the notice (logged).
@@ -127,7 +132,8 @@ func (s *Service) loop() {
 const readTimeout = 5 * time.Second
 
 // pass reads every current want once and settles what changed. A want whose
-// read failed or found nothing is left exactly as it was.
+// read failed or found nothing keeps its baseline and loses its pending
+// change.
 func (s *Service) pass() {
 	s.mu.Lock()
 	wants := append([]seam.BrowserTabWant(nil), s.wants...)
@@ -148,20 +154,34 @@ func (s *Service) pass() {
 			return
 		}
 		ctx, cancel := context.WithTimeout(s.cfg.Lifetime, readTimeout)
-		text, found, err := s.cfg.Read(ctx, w)
+		digest, found, err := s.cfg.Read(ctx, w)
 		cancel()
 		if err != nil {
 			s.cfg.Log.Debug("tabwatch.read_failed", "url", logURL(w.URL), "selector_bytes", len(w.Selector), "cause", err.Error())
+			s.clearCandidate(w)
 			continue
 		}
 		if !found {
+			s.clearCandidate(w)
 			continue
 		}
-		s.observe(w, sha256.Sum256([]byte(text)))
+		s.observe(w, sha256.Sum256([]byte(digest)))
 	}
 }
 
-// observe applies the change rule to one want's current text hash and calls
+// clearCandidate forgets a change that had not settled yet when a read failed
+// or found nothing: a change is confirmed by two consecutive reads with
+// nothing in between, so a gap in observation does not count as the
+// confirmation.
+func (s *Service) clearCandidate(w seam.BrowserTabWant) {
+	s.mu.Lock()
+	if st := s.seen[wantKey{w.URL, w.Selector}]; st != nil {
+		st.previous = st.reported
+	}
+	s.mu.Unlock()
+}
+
+// observe applies the change rule to one want's current digest hash and calls
 // Notify when a change has settled. The lock is held only to read and write
 // the state, never across Notify.
 func (s *Service) observe(w seam.BrowserTabWant, hash [sha256.Size]byte) {
@@ -196,7 +216,7 @@ func (s *Service) observe(w seam.BrowserTabWant, hash [sha256.Size]byte) {
 		s.cfg.Log.Warn("tabwatch.notify_unavailable", "url", logURL(w.URL), "effect", "the change was observed and dropped")
 		return
 	}
-	notify(w.URL)
+	notify(w)
 }
 
 // BindNotify sets the notice sink once the heartbeat runtime exists. Before it

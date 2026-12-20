@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 
@@ -12,32 +13,44 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tabwatch"
 )
 
-// tabWatchTextLimit bounds the element text a watch hashes: the last 64 KiB of
-// the element's text, because a chat appends at its end (and the hash in
-// tabwatch never holds page text).
-const tabWatchTextLimit = 64 * 1024
+// tabWatchTailUnits is the tail of the element's text the probe hashes (UTF-16
+// units); the full length is returned too, so a change that leaves the tail
+// the same still moves the digest when the length moves.
+const tabWatchTailUnits = 32768
 
 // tabWatchExpression is one read-only measurement of the element matching the
-// want's selector: text only, no input, no dispatch.
+// want's selector. It returns the document's own URL, read in the same
+// renderer expression as the text, so a navigation between the tab lookup and
+// the read cannot feed another page's text into the watch. It returns a digest
+// of the element's text - the full length and two 32-bit hashes of its last
+// tabWatchTailUnits units - never the text itself: the CEF reply cap is 131072
+// units and an escape-heavy text would otherwise outgrow it.
 func tabWatchExpression(selector string) string {
 	quoted, _ := json.Marshal(selector)
+	tail := strconv.Itoa(tabWatchTailUnits)
 	return `(function(){try{var el=document.querySelector(` + string(quoted) + `);` +
-		`if(!el)return JSON.stringify({found:false});` +
-		`var t=String(el.innerText||el.textContent||"");` +
-		`if(t.length>` + strconv.Itoa(tabWatchTextLimit) + `)t=t.slice(-` + strconv.Itoa(tabWatchTextLimit) + `);` +
-		`return JSON.stringify({found:true,text:t});}catch(e){return JSON.stringify({found:false,error:String(e&&e.message||e)});}})()`
+		`if(!el)return JSON.stringify({found:false,url:String(location.href).slice(0,2048)});` +
+		`var t=String(el.innerText||el.textContent||""),n=t.length,s=n>` + tail + `?t.slice(-` + tail + `):t;` +
+		`var a=2166136261>>>0,b=5381>>>0;` +
+		`for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);a=Math.imul(a^c,16777619)>>>0;b=(Math.imul(b,33)^c)>>>0;}` +
+		`return JSON.stringify({found:true,url:String(location.href).slice(0,2048),len:n,h1:a.toString(16),h2:b.toString(16)});}` +
+		`catch(e){return JSON.stringify({found:false,error:String(e&&e.message||e)});}})()`
 }
 
 type tabWatchProbe struct {
 	Found bool   `json:"found"`
-	Text  string `json:"text"`
+	URL   string `json:"url"`
+	Len   int    `json:"len"`
+	H1    string `json:"h1"`
+	H2    string `json:"h2"`
 	Error string `json:"error"`
 }
 
-// readTabWatch is the tabwatch Read port: the text of the element matching
-// want.Selector in the open tab whose URL is exactly want.URL. It never picks
-// another tab, a secure tab, a private tab the agent may not read, or a tab
-// still loading: those are "not found now", not a read error.
+// readTabWatch is the tabwatch Read port: a digest of the element matching
+// want.Selector in the open tab whose URL is want.URL. It never picks another
+// tab, a secure tab, a private tab the agent may not read, or a tab still
+// loading: those are "not found now", not a read error. The page's own URL is
+// part of the same renderer read, and a reply from any other URL is discarded.
 func (b *browserWiring) readTabWatch(ctx context.Context, want seam.BrowserTabWant) (string, bool, error) {
 	b.mu.Lock()
 	var handle cef.Handle
@@ -64,15 +77,16 @@ func (b *browserWiring) readTabWatch(ctx context.Context, want seam.BrowserTabWa
 	if err := json.Unmarshal([]byte(raw), &probe); err != nil {
 		return "", false, errors.New("tab watch probe reply is not JSON")
 	}
-	if probe.Error != "" || !probe.Found {
+	if probe.Error != "" || !probe.Found || probe.URL != want.URL {
 		return "", false, nil
 	}
-	return probe.Text, true, nil
+	return fmt.Sprintf("%d:%s:%s", probe.Len, probe.H1, probe.H2), true, nil
 }
 
 // newTabWatch builds the browser side of the browser_tab trigger join. The
 // heartbeat runtime's trigger loop hands it the enabled browser_tab want set
-// (SetWants); its notice sink is bound after the runtime exists (BindNotify).
+// (SetWants); its notice sink is bound after the runtime exists (BindNotify)
+// and names the want (url, selector) the notice is for.
 func (b *browserWiring) newTabWatch(lifetime context.Context, log *slog.Logger) *tabwatch.Service {
 	return tabwatch.New(tabwatch.Config{Lifetime: lifetime, Log: log, Read: b.readTabWatch})
 }

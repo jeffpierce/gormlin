@@ -60,49 +60,58 @@ func TestTriggerWantsSeparateKinds(t *testing.T) {
 	dest := seam.ConversationCoordinate{ConversationID: "c", StandingAgentID: "a", HeadID: "h"}
 	createTrigger(t, s, ctx, p, dest, &seam.HeartbeatTrigger{Kind: seam.HeartbeatTriggerMCPResource, Server: "srv", URI: "x://r", MinGapSeconds: 5})
 	createTrigger(t, s, ctx, p, dest, &seam.HeartbeatTrigger{Kind: seam.HeartbeatTriggerBrowserTab, URI: "https://chat.example/t", Selector: "#messages", MinGapSeconds: 5})
-	createTrigger(t, s, ctx, p, dest, &seam.HeartbeatTrigger{Kind: seam.HeartbeatTriggerBrowserTab, URI: "https://chat.example/t", Selector: "#messages", MinGapSeconds: 5})
+	createTrigger(t, s, ctx, p, dest, &seam.HeartbeatTrigger{Kind: seam.HeartbeatTriggerBrowserTab, URI: "https://chat.example/t", Selector: "#status", MinGapSeconds: 5})
 
 	wants, err := s.TriggerWants(ctx, p)
 	if err != nil || len(wants) != 1 || wants[0].Server != "srv" || wants[0].URI != "x://r" {
 		t.Fatalf("TriggerWants = %+v, %v", wants, err)
 	}
 	tabs, err := s.TriggerTabWants(ctx, p)
-	if err != nil || len(tabs) != 1 || tabs[0].URL != "https://chat.example/t" || tabs[0].Selector != "#messages" {
+	if err != nil || len(tabs) != 2 || tabs[0].Selector != "#messages" || tabs[1].Selector != "#status" {
 		t.Fatalf("TriggerTabWants = %+v, %v", tabs, err)
 	}
 }
 
-// A browser_tab notice fires only browser_tab schedules of that exact URL; an
-// MCP notice never fires them, and a tab notice never fires an MCP schedule.
-func TestBrowserTabNoticeFiresOnlyItsOwnKind(t *testing.T) {
+// A browser_tab notice fires only the browser_tab schedule of that exact URL
+// AND selector; an MCP notice never fires it, and a tab notice never fires an
+// MCP schedule.
+func TestBrowserTabNoticeFiresOnlyItsOwnWatch(t *testing.T) {
 	s, ctx, p := newTriggerStore(t)
 	dest := seam.ConversationCoordinate{ConversationID: "c", StandingAgentID: "a", HeadID: "h"}
-	tabA := createTrigger(t, s, ctx, p, dest, &seam.HeartbeatTrigger{Kind: seam.HeartbeatTriggerBrowserTab, URI: "https://chat.example/a", Selector: "#m", MinGapSeconds: 0})
-	tabB := createTrigger(t, s, ctx, p, dest, &seam.HeartbeatTrigger{Kind: seam.HeartbeatTriggerBrowserTab, URI: "https://chat.example/b", Selector: "#m", MinGapSeconds: 0})
+	reply := createTrigger(t, s, ctx, p, dest, &seam.HeartbeatTrigger{Kind: seam.HeartbeatTriggerBrowserTab, URI: "https://chat.example/a", Selector: "#reply", MinGapSeconds: 0})
+	status := createTrigger(t, s, ctx, p, dest, &seam.HeartbeatTrigger{Kind: seam.HeartbeatTriggerBrowserTab, URI: "https://chat.example/a", Selector: "#status", MinGapSeconds: 0})
+	other := createTrigger(t, s, ctx, p, dest, &seam.HeartbeatTrigger{Kind: seam.HeartbeatTriggerBrowserTab, URI: "https://chat.example/b", Selector: "#reply", MinGapSeconds: 0})
 	mcp := createTrigger(t, s, ctx, p, dest, &seam.HeartbeatTrigger{Kind: seam.HeartbeatTriggerMCPResource, Server: "srv", URI: "https://chat.example/a", MinGapSeconds: 0})
 
 	// An MCP notice naming the same URI does not fire the tab schedule.
 	if r, err := s.Fire(ctx, p, seam.MCPResourceUpdate{Server: "srv", URI: "https://chat.example/a"}, nil); err != nil || r.Matched != 1 || r.Entries[0].ScheduleID != mcp.ScheduleID {
 		t.Fatalf("mcp notice: %v %+v", err, r)
 	}
-	if got, _ := s.Read(ctx, p, tabA.ScheduleID); !got.NextDueAt.IsZero() {
+	if got, _ := s.Read(ctx, p, reply.ScheduleID); !got.NextDueAt.IsZero() {
 		t.Fatal("an MCP notice made a browser_tab schedule due")
 	}
 
-	notice := seam.MCPResourceUpdate{Kind: seam.HeartbeatTriggerBrowserTab, URI: "https://chat.example/a", ObservedAt: time.Now().UTC()}
+	notice := seam.MCPResourceUpdate{Kind: seam.HeartbeatTriggerBrowserTab, URI: "https://chat.example/a", Selector: "#reply", ObservedAt: time.Now().UTC()}
 	r, err := s.Fire(ctx, p, notice, nil)
-	if err != nil || r.Matched != 1 || r.Entries[0].ScheduleID != tabA.ScheduleID || r.Entries[0].Outcome != seam.HeartbeatFireFired {
+	if err != nil || r.Matched != 1 || r.Entries[0].ScheduleID != reply.ScheduleID || r.Entries[0].Outcome != seam.HeartbeatFireFired {
 		t.Fatalf("tab notice: %v %+v", err, r)
 	}
-	if got, _ := s.Read(ctx, p, tabA.ScheduleID); got.NextDueAt.IsZero() {
+	if got, _ := s.Read(ctx, p, reply.ScheduleID); got.NextDueAt.IsZero() {
 		t.Fatal("the matching browser_tab schedule was not made due")
 	}
-	if got, _ := s.Read(ctx, p, tabB.ScheduleID); !got.NextDueAt.IsZero() {
-		t.Fatal("a browser_tab schedule for another URL was made due")
+	for name, id := range map[string]seam.OpaqueID{"another selector on the same URL": status.ScheduleID, "another URL": other.ScheduleID, "the MCP schedule": mcp.ScheduleID} {
+		if got, _ := s.Read(ctx, p, id); !got.NextDueAt.IsZero() && id != mcp.ScheduleID {
+			t.Fatalf("%s was made due by a #reply notice", name)
+		}
 	}
 
-	// Ten notices are one firing (already due).
+	// A second #reply notice is one firing (already due).
 	if r, err := s.Fire(ctx, p, notice, nil); err != nil || r.Entries[0].Outcome != seam.HeartbeatFireCoalesced {
 		t.Fatalf("second tab notice: %v %+v", err, r)
+	}
+	// The other selector fires on its own notice.
+	other2 := seam.MCPResourceUpdate{Kind: seam.HeartbeatTriggerBrowserTab, URI: "https://chat.example/a", Selector: "#status"}
+	if r, err := s.Fire(ctx, p, other2, nil); err != nil || r.Matched != 1 || r.Entries[0].ScheduleID != status.ScheduleID {
+		t.Fatalf("status notice: %v %+v", err, r)
 	}
 }
