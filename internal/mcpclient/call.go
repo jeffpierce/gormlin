@@ -43,11 +43,28 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 	if err := json.Unmarshal(arguments, &object); err != nil || object == nil {
 		return seam.MCPCallResult{}, refusedCall("invalid_arguments", seam.PhaseValidation), errors.New("MCP tool arguments must be a JSON object")
 	}
-	s, err := m.acquire(name)
+	s, err := m.acquireForCall(ctx, name)
 	if err != nil {
+		var open *laneOpenFailure
+		if errors.As(err, &open) {
+			// Nothing was sent, and the conversation's next call tries to
+			// open its session again. The connection's own cause is kept.
+			end := refusedCall("conversation_session_failed", seam.PhaseRouting)
+			end.cause.Retryability = seam.RetrySafeAfterBackoff
+			unit.Set("session_cause", open.cause)
+			if open.stderr != "" {
+				unit.Set("stderr_tail", open.stderr)
+			}
+			return seam.MCPCallResult{}, end, err
+		}
 		return seam.MCPCallResult{}, refusedCall("server_unavailable", seam.PhaseRouting), err
 	}
 	defer s.release()
+	if s.conversation != "" {
+		unit.Set("session_scope", "conversation")
+	} else {
+		unit.Set("session_scope", "server")
+	}
 	unit.Set("generation", s.generation)
 	unit.Set("connection_config_revision", s.configRevision)
 	unit.Set("protocol_version", s.protocolVersion)

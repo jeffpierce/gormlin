@@ -24,6 +24,7 @@ type serverConfigInput struct {
 	URL                    *string            `json:"url,omitempty"`
 	HeaderEnvironment      *map[string]string `json:"header_environment,omitempty"`
 	BearerTokenEnvironment *string            `json:"bearer_token_environment,omitempty"`
+	Shared                 *bool              `json:"shared,omitempty"`
 }
 
 func decodeServerConfig(raw json.RawMessage) (serverConfigInput, bool, error) {
@@ -112,6 +113,9 @@ func mergeServerConfig(patch *seam.MCPServerPatch, in serverConfigInput) {
 	}
 	if in.BearerTokenEnvironment != nil {
 		c.BearerTokenEnvironment = *in.BearerTokenEnvironment
+	}
+	if in.Shared != nil {
+		c.Shared = *in.Shared
 	}
 }
 

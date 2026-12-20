@@ -53,6 +53,7 @@ func (m *Manager) ApplyConfig(ctx context.Context, configs []seam.MCPServerConfi
 			for session := range entry.sessions {
 				retire[session] = true
 			}
+			clearLanesLocked(entry)
 			delete(m.servers, name)
 		}
 	}
@@ -77,6 +78,7 @@ func (m *Manager) ApplyConfig(ctx context.Context, configs []seam.MCPServerConfi
 			for session := range entry.sessions {
 				retire[session] = true
 			}
+			clearLanesLocked(entry)
 			entry.current, entry.runtimeEnabled = nil, false
 			entry.state, entry.cause, entry.observed = "stopped", "", time.Now().UTC()
 			moved = true
@@ -167,7 +169,7 @@ func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 		return m.finishPreparationFailure(p, *failure)
 	}
 	reviewedLaunches := m.reviewedLaunchMatches(p.config)
-	session, err := openRuntime(p.ctx, m.ctx, p.config, p.operationID, p.generation, p.revision, m.log, m.changed, m.confiner, m.requestDeps())
+	session, err := openRuntime(p.ctx, m.ctx, p.config, p.operationID, p.generation, p.revision, m.log, m.changed, m.confiner, m.requestDeps(), "")
 	if err != nil {
 		return m.finishPreparationFailure(p, err)
 	}
@@ -206,6 +208,9 @@ func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 	session.queueCatalogChange()
 	m.reconcileSession(p.config.Name, session)
 	if old != nil {
+		// The conversations' sessions opened under the replaced connection
+		// go with it; each conversation's next call opens one under this one.
+		m.dropLanesOf(p.entry, old)
 		old.retire(false)
 	}
 	m.log.Info("mcp client connection ready", "module", "mcp.client", "server", p.config.Name, "transport", p.config.Transport, "generation", p.generation, "config_revision", p.revision, "catalog_count", state.CatalogCount, "catalog_stale", state.CatalogStale)
@@ -235,6 +240,7 @@ func (m *Manager) finishPreparationFailure(p *preparation, err error) (seam.MCPS
 	}
 	m.mu.Unlock()
 	if replaced != nil {
+		m.dropLanesOf(p.entry, replaced)
 		replaced.retire(true)
 	}
 	if !currentIntent {

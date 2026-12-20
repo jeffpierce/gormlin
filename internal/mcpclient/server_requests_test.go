@@ -109,7 +109,10 @@ func TestServerQuestionIsAnsweredOnTheCard(t *testing.T) {
 			if got := h.log.lines("kind=elicitation", "outcome=answered", "conversation_id=conversation-1", "operation_id=operation-1"); len(got) != 1 {
 				t.Fatalf("answered receipts = %v", got)
 			}
-			if lines := h.log.lines("capabilities negotiated", "protocol_version="+protocol, "sampling=true", "sampling_tools=false"); len(lines) != 1 {
+			// One receipt for the server's own connection, one for the
+			// conversation's session that served the call.
+			if lines := h.log.lines("capabilities negotiated", "protocol_version="+protocol, "sampling=true", "sampling_tools=false"); len(lines) != 2 ||
+				len(h.log.lines("capabilities negotiated", "session_conversation=conversation-1")) != 1 {
 				t.Fatalf("capability receipt = %v", lines)
 			}
 			if protocol == legacyProtocol {

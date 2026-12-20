@@ -20,6 +20,11 @@ func (s *runtimeSession) listChanged(list string) {
 		s.notifyCatalogChanged()
 		return
 	}
+	if s.conversation != "" {
+		// A conversation's session keeps only its tool list; the server's
+		// own connection hears the same notice for prompts and resources.
+		return
+	}
 	s.offers.changed(list)
 	s.moved.note(list + "_list_changed")
 	s.queueCatalogChange()

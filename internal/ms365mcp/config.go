@@ -63,6 +63,9 @@ func (l Layout) ServerConfig(s Settings) (seam.MCPServerConfig, error) {
 		Name: ServerName, Enabled: true, Transport: seam.MCPTransportStdio,
 		Command: node, Arguments: append([]string{l.Entry()}, scopeArgs()...),
 		WorkingDirectory: l.Root, Environment: l.serverEnv(s), HiddenTools: accountTools,
+		// One signed-in account and its token cache: every conversation's
+		// calls go through the one process that holds them.
+		Shared: true,
 	}, nil
 }
 

@@ -76,6 +76,9 @@ type serverEntry struct {
 	preparing       context.CancelFunc
 	current         *runtimeSession
 	sessions        map[*runtimeSession]struct{}
+	// lanes are the conversations' own sessions on this server
+	// (conversation_sessions.go); each is also in sessions.
+	lanes map[seam.OpaqueID]*conversationLane
 }
 
 var _ seam.MCPGateway = (*Manager)(nil)
@@ -104,7 +107,9 @@ func (m *Manager) refreshChanged(current *runtimeSession) {
 	name := current.serverName
 	m.mu.RLock()
 	e := m.servers[name]
-	if e == nil || !e.runtimeEnabled || e.current != current {
+	// A conversation's session refreshes its own tool list, which a
+	// reviewed send checks; its other lists are the server connection's.
+	if e == nil || !e.runtimeEnabled || !servesLocked(e, current) {
 		m.mu.RUnlock()
 		current.clearChanged()
 		return
@@ -122,7 +127,7 @@ func (m *Manager) refreshChanged(current *runtimeSession) {
 	if current.catalogDirty() {
 		m.refreshToolCatalog(ctx, current)
 	}
-	if current.offers != nil {
+	if current.offers != nil && current.conversation == "" {
 		current.refreshOffersIfChanged(ctx)
 	}
 	current.clearChanged()
@@ -181,6 +186,7 @@ func (m *Manager) stateLocked(name string, e *serverEntry) seam.MCPServerState {
 		}
 		state.ResourcesSubscribed = e.current.subs.listening()
 	}
+	state.ConversationSessions = openLanesLocked(e)
 	return projectAuthentication(state, e)
 }
 

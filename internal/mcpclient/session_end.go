@@ -74,6 +74,7 @@ func (m *Manager) sessionEnded(entry *serverEntry, session *runtimeSession, wait
 		entry.stderrTail = stderrText(session.stderr)
 	}
 	m.mu.Unlock()
+	m.dropLanesOf(entry, session)
 	m.statusMoved(name, "session_ended_unexpectedly")
 	m.log.Warn("mcp client session ended unexpectedly", "module", "mcp.client", "server", name, "generation", session.generation,
 		"config_revision", session.configRevision, "cause", cause, "process_id", session.processID, "wait_error", safeCause(waitErr),
