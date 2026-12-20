@@ -7,6 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/heartbeatruntime"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tabwatch"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	toolsschedule "github.com/jeffpierce/gormlin/internal/tools/schedule"
 	"github.com/jeffpierce/gormlin/internal/workexecution"
@@ -81,12 +82,23 @@ func (c *normalComposition) heartbeats(ctx context.Context) error {
 	}
 	// A heartbeat's wake settles when its conversation's inbox item or turn moves.
 	work := c.normal.stateHub.Subscribe(seam.StateTopicConversationInbox, seam.StateTopicGlobalWork)
-	// A trigger schedule is made due by an MCP resource notice (heartbeat_triggers.go).
+	// A trigger schedule is made due by an MCP resource notice
+	// (heartbeat_triggers.go) or by a browser_tab change (browsertabwatch.go).
 	subscriptions, wants := heartbeatTriggerReaders(c.normal.mcpClients)
+	var watch *tabwatch.Service
+	var tabWants func([]seam.BrowserTabWant)
+	if c.normal.browser != nil {
+		watch = c.normal.browser.newTabWatch(w.ctx, w.log)
+		tabWants = watch.SetWants
+	}
 	c.normal.heartbeats, err = heartbeatruntime.New(ctx, heartbeatruntime.Config{Homes: d.homes, Store: c.heartbeatStore, Conversations: w.store, Configuration: d.configAuthority, Endpoint: w.surface.Endpoint, Lifetime: w.ctx, Logger: w.log, Activity: c.normal.authority,
-		WorkChanges: work.C(), Subscriptions: subscriptions, ResourceWants: wants})
+		WorkChanges: work.C(), Subscriptions: subscriptions, ResourceWants: wants, TabWants: tabWants})
 	if err == nil {
 		attachHeartbeatTriggers(c.normal.mcpClients, c.normal.heartbeats)
+		if watch != nil {
+			heartbeats := c.normal.heartbeats
+			watch.BindNotify(func(want seam.BrowserTabWant) { heartbeats.TabChanged(want.URL, want.Selector) })
+		}
 	}
 	return err
 }

@@ -34,8 +34,11 @@ type request struct {
 	Prompt          *string `json:"prompt"`
 	Enabled         *bool   `json:"enabled"`
 	// The third timing option (trigger.go).
-	TriggerServer        *string `json:"trigger_server"`
-	TriggerURI           *string `json:"trigger_uri"`
+	TriggerServer *string `json:"trigger_server"`
+	TriggerURI    *string `json:"trigger_uri"`
+	// TriggerSelector makes the trigger a browser_tab one: the CSS selector of the
+	// element whose text is watched in the tab at TriggerURI (a page URL).
+	TriggerSelector      *string `json:"trigger_selector"`
 	TriggerMinGapSeconds *int64  `json:"trigger_min_gap_seconds"`
 	TriggerWhileBusy     *string `json:"trigger_while_busy"`
 }

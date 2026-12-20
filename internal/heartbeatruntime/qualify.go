@@ -34,6 +34,10 @@ type Config struct {
 	// ResourceWants hands the MCP client the (server, uri) set the enabled
 	// trigger schedules want (triggers.go). Nil turns the trigger join off.
 	ResourceWants func([]seam.MCPResourceWant)
+	// TabWants hands the browser wiring the (url, selector) set the enabled
+	// browser_tab trigger schedules want watched (triggers.go). Nil turns the
+	// tab trigger join off.
+	TabWants func([]seam.BrowserTabWant)
 }
 
 type Prepared = seam.HeartbeatPrepared

@@ -41,8 +41,22 @@ func (s *Store) fireRuleLocked(item *seam.HeartbeatSchedule) (outcome seam.Heart
 	return "", "", true
 }
 
-// Fire applies one MCP resource notice to every schedule of the principal
-// whose trigger names exactly update.Server and update.URI. It only ever sets
+// triggerNoticeMatches reports whether a notice of kind names t: the kind must
+// agree and the uri must be equal; an mcp_resource notice also names the server
+// and a browser_tab notice names the watched element's selector (two watches
+// on one page URL do not fire each other).
+func triggerNoticeMatches(t *seam.HeartbeatTrigger, kind seam.HeartbeatTriggerKind, update seam.MCPResourceUpdate) bool {
+	if t == nil || t.Kind != kind || t.URI != update.URI {
+		return false
+	}
+	if kind == seam.HeartbeatTriggerBrowserTab {
+		return t.Selector == update.Selector
+	}
+	return t.Server == update.Server
+}
+
+// Fire applies one notice (an MCP resource update or a browser tab change) to every
+// schedule of the principal whose trigger names it. It only ever sets
 // NextDueAt (and LastFiredAt); the scheduler, raised by the save, claims.
 //
 // busy reads the conversation authority, so it is called with the store
@@ -70,9 +84,13 @@ func (s *Store) Fire(ctx context.Context, principal seam.OpaqueID, update seam.M
 		s.mu.Unlock()
 		return out, err
 	}
+	noticeKind := update.Kind
+	if noticeKind == "" {
+		noticeKind = seam.HeartbeatTriggerMCPResource
+	}
 	var cands []fireCandidate
 	for _, item := range s.schedules {
-		if item.PrincipalID != principal || item.Trigger == nil || item.Trigger.Server != update.Server || item.Trigger.URI != update.URI {
+		if item.PrincipalID != principal || !triggerNoticeMatches(item.Trigger, noticeKind, update) {
 			continue
 		}
 		c := fireCandidate{id: item.ScheduleID, revision: item.Revision, destination: item.Destination}
@@ -157,8 +175,9 @@ func (s *Store) applyFireLocked(principal seam.OpaqueID, c *fireCandidate, now t
 }
 
 // TriggerWants is the sorted, deduplicated set of (server, uri) pairs the
-// principal's ENABLED trigger schedules name. The MCP client subscribes to
-// exactly this set.
+// principal's ENABLED mcp_resource trigger schedules name. The MCP client
+// subscribes to exactly this set. browser_tab triggers are not in it
+// (TriggerTabWants names those).
 func (s *Store) TriggerWants(_ context.Context, principal seam.OpaqueID) ([]seam.MCPResourceWant, error) {
 	if err := s.valid(); err != nil {
 		return nil, err
@@ -174,7 +193,7 @@ func (s *Store) TriggerWants(_ context.Context, principal seam.OpaqueID) ([]seam
 	seen := map[seam.MCPResourceWant]bool{}
 	out := []seam.MCPResourceWant{}
 	for _, item := range s.schedules {
-		if item.PrincipalID != principal || !item.Enabled || item.Trigger == nil {
+		if item.PrincipalID != principal || !item.Enabled || item.Trigger == nil || item.Trigger.Kind != seam.HeartbeatTriggerMCPResource {
 			continue
 		}
 		want := seam.MCPResourceWant{Server: item.Trigger.Server, URI: item.Trigger.URI}
@@ -188,6 +207,42 @@ func (s *Store) TriggerWants(_ context.Context, principal seam.OpaqueID) ([]seam
 			return out[i].Server < out[j].Server
 		}
 		return out[i].URI < out[j].URI
+	})
+	return out, nil
+}
+
+// TriggerTabWants is the sorted, deduplicated set of (url, selector) pairs the
+// principal's ENABLED browser_tab trigger schedules want the browser wiring to
+// watch. The MCP client never sees these.
+func (s *Store) TriggerTabWants(_ context.Context, principal seam.OpaqueID) ([]seam.BrowserTabWant, error) {
+	if err := s.valid(); err != nil {
+		return nil, err
+	}
+	if !validID(principal) {
+		return nil, errors.New("heartbeat: trigger wants identity is invalid")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.loadLocked(); err != nil {
+		return nil, err
+	}
+	seen := map[seam.BrowserTabWant]bool{}
+	out := []seam.BrowserTabWant{}
+	for _, item := range s.schedules {
+		if item.PrincipalID != principal || !item.Enabled || item.Trigger == nil || item.Trigger.Kind != seam.HeartbeatTriggerBrowserTab {
+			continue
+		}
+		want := seam.BrowserTabWant{URL: item.Trigger.URI, Selector: item.Trigger.Selector}
+		if !seen[want] {
+			seen[want] = true
+			out = append(out, want)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].URL != out[j].URL {
+			return out[i].URL < out[j].URL
+		}
+		return out[i].Selector < out[j].Selector
 	})
 	return out, nil
 }
