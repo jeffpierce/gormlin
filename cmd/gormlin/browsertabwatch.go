@@ -19,27 +19,29 @@ import (
 const tabWatchTailUnits = 32768
 
 // tabWatchExpression is one read-only measurement of the element matching the
-// want's selector. It returns the document's own URL, read in the same
-// renderer expression as the text, so a navigation between the tab lookup and
-// the read cannot feed another page's text into the watch. It returns a digest
-// of the element's text - the full length and two 32-bit hashes of its last
+// want's selector. It compares the document's own URL with the want's URL in
+// the renderer, before touching the element: a navigation between the tab
+// lookup and the read cannot feed another page's text into the watch, and the
+// comparison is over the full URL, never a clipped one. It returns a digest of
+// the element's text - the full length and two 32-bit hashes of its last
 // tabWatchTailUnits units - never the text itself: the CEF reply cap is 131072
 // units and an escape-heavy text would otherwise outgrow it.
-func tabWatchExpression(selector string) string {
-	quoted, _ := json.Marshal(selector)
+func tabWatchExpression(want seam.BrowserTabWant) string {
+	urlLit, _ := json.Marshal(want.URL)
+	selLit, _ := json.Marshal(want.Selector)
 	tail := strconv.Itoa(tabWatchTailUnits)
-	return `(function(){try{var el=document.querySelector(` + string(quoted) + `);` +
-		`if(!el)return JSON.stringify({found:false,url:String(location.href).slice(0,2048)});` +
+	return `(function(){try{if(String(location.href)!==` + string(urlLit) + `)return JSON.stringify({found:false});` +
+		`var el=document.querySelector(` + string(selLit) + `);` +
+		`if(!el)return JSON.stringify({found:false});` +
 		`var t=String(el.innerText||el.textContent||""),n=t.length,s=n>` + tail + `?t.slice(-` + tail + `):t;` +
 		`var a=2166136261>>>0,b=5381>>>0;` +
 		`for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);a=Math.imul(a^c,16777619)>>>0;b=(Math.imul(b,33)^c)>>>0;}` +
-		`return JSON.stringify({found:true,url:String(location.href).slice(0,2048),len:n,h1:a.toString(16),h2:b.toString(16)});}` +
+		`return JSON.stringify({found:true,len:n,h1:a.toString(16),h2:b.toString(16)});}` +
 		`catch(e){return JSON.stringify({found:false,error:String(e&&e.message||e)});}})()`
 }
 
 type tabWatchProbe struct {
 	Found bool   `json:"found"`
-	URL   string `json:"url"`
 	Len   int    `json:"len"`
 	H1    string `json:"h1"`
 	H2    string `json:"h2"`
@@ -50,7 +52,7 @@ type tabWatchProbe struct {
 // want.Selector in the open tab whose URL is want.URL. It never picks another
 // tab, a secure tab, a private tab the agent may not read, or a tab still
 // loading: those are "not found now", not a read error. The page's own URL is
-// part of the same renderer read, and a reply from any other URL is discarded.
+// checked against want.URL inside the same renderer evaluation as the read.
 func (b *browserWiring) readTabWatch(ctx context.Context, want seam.BrowserTabWant) (string, bool, error) {
 	b.mu.Lock()
 	var handle cef.Handle
@@ -69,7 +71,7 @@ func (b *browserWiring) readTabWatch(ctx context.Context, want seam.BrowserTabWa
 		return "", false, nil
 	}
 	probeCtx := quietNativeReads(withBrowserTarget(ctx, browserTargetBinding{handle: handle, targetID: targetID, generation: generation}))
-	raw, _, err := b.adapter.nativeRead(probeCtx, nil, tabWatchExpression(want.Selector))
+	raw, _, err := b.adapter.nativeRead(probeCtx, nil, tabWatchExpression(want))
 	if err != nil {
 		return "", false, err
 	}
@@ -77,7 +79,7 @@ func (b *browserWiring) readTabWatch(ctx context.Context, want seam.BrowserTabWa
 	if err := json.Unmarshal([]byte(raw), &probe); err != nil {
 		return "", false, errors.New("tab watch probe reply is not JSON")
 	}
-	if probe.Error != "" || !probe.Found || probe.URL != want.URL {
+	if probe.Error != "" || !probe.Found {
 		return "", false, nil
 	}
 	return fmt.Sprintf("%d:%s:%s", probe.Len, probe.H1, probe.H2), true, nil

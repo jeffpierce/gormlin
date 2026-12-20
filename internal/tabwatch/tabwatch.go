@@ -7,9 +7,11 @@
 // Read measures the matching open tab; this package owns the change rule:
 //
 //   - the first observation is a baseline and never fires;
-//   - a change fires only once it has SETTLED: two consecutive reads that agree
-//     and differ from the last reported text (a streamed answer appends for
-//     seconds and is one message, not a burst of notices);
+//   - a change fires only once it has been QUIET FOR TWO SAMPLES: two
+//     consecutive reads that agree and differ from the last reported text. A
+//     streamed answer that pauses for more than one interval and resumes can
+//     still fire once mid-stream; the trigger's min gap and while-busy rule and
+//     the woken agent reading the page as it is now bound that;
 //   - a read that failed or found nothing clears the pending change, so a gap
 //     in observation is not the confirmation;
 //   - Read returns a bounded digest, never page text, and the service compares

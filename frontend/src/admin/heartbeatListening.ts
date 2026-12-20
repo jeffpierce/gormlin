@@ -21,10 +21,10 @@ export function notListeningWords(cause: string | undefined): string {
   return c.replace(/_/g, ' ');
 }
 
-/** The one line a trigger schedule's row shows about listening, or undefined for a clock schedule
- * or a paused trigger schedule the host gave no account of. */
+/** The one line an MCP trigger schedule's row shows about listening, or undefined for a clock
+ * schedule, a browser_tab watch (which has no MCP subscription) or a paused trigger schedule the host gave no account of. */
 export function listeningLine(s: Pick<HeartbeatSchedule, 'trigger' | 'listening' | 'enabled'>): string | undefined {
-  if (!s.trigger) return undefined;
+  if (!s.trigger || s.trigger.kind === 'browser_tab') return undefined;
   const l = s.listening;
   if (!l) return s.enabled ? 'Gormlin has not reported whether it is listening.' : undefined;
   switch (l.state) {
