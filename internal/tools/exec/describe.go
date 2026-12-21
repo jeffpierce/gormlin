@@ -18,7 +18,7 @@ func execDescription() string {
 	default:
 		base += "Script mode uses this host's runtime. "
 	}
-	return base + "To run an executable directly, put it in command and its arguments in a nonempty args array; runtime is then ignored. Foreground runs have no time limit unless you set timeout_seconds. background=true starts a retained job and returns a job receipt (job_id, job_attempt_id, job_state) at once. Background jobs ignore timeout_seconds and keep running after this turn until they end or you cancel them with the jobs tool. Check jobs status and output before reporting a job running or finished. Background commands are separate from the Jobs system (dag)."
+	return base + "To run an executable directly, put it in command and its arguments in a nonempty args array; runtime is then ignored. Foreground runs have no time limit unless you set timeout_seconds. background=true starts a retained job and returns a job receipt (job_id, job_attempt_id, job_state) at once. Background jobs ignore timeout_seconds and keep running after this turn until they end or you cancel them with the jobs tool. When one ends, its result is delivered to this conversation as a job result. Check jobs status and output before reporting a job running or finished. Background commands are separate from the Jobs system (dag)."
 }
 
 func execInputSchema() json.RawMessage {

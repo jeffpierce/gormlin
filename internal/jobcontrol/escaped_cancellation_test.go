@@ -80,7 +80,7 @@ func TestBoundedEscapeCancellationSettlesWithoutReleasingLiveResources(t *testin
 	t.Cleanup(func() { _ = h.Close() })
 	store := jobs.NewStore(h, log)
 	p := &escapedCancellationFixture{done: make(chan struct{})}
-	a, err := New(Options{Store: store, OutputStore: joboutput.NewStore(h, objects.Store{Root: t.TempDir()}, store, log), Launcher: p,
+	a, err := New(Options{Store: store, Sources: testSources{}, OutputStore: joboutput.NewStore(h, objects.Store{Root: t.TempDir()}, store, log), Launcher: p,
 		Owner: seam.HostProcessIdentity{MachineID: "machine", PID: 1, CreationToken: "host"}, Logger: log})
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestRestartDoesNotUseDeadJobObjectToEraseEscapedSurvivorEvidence(t *testing
 		t.Fatal(err)
 	}
 	killed := false
-	a, err := New(Options{Store: store, OutputStore: joboutput.NewStore(h, objects.Store{Root: t.TempDir()}, store, log), Launcher: noLauncher{},
+	a, err := New(Options{Store: store, Sources: testSources{}, OutputStore: joboutput.NewStore(h, objects.Store{Root: t.TempDir()}, store, log), Launcher: noLauncher{},
 		Owner: seam.HostProcessIdentity{MachineID: "machine", PID: 3, CreationToken: "now"}, Logger: log,
 		Observe: func(context.Context, seam.HostProcessIdentity) seam.HostProcessObservation {
 			return seam.HostProcessObservation{State: "dead"}
