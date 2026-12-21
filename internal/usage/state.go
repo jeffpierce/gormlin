@@ -29,11 +29,16 @@ type attemptState struct {
 type book struct {
 	mu          sync.RWMutex
 	attempts    map[seam.OpaqueID]attemptState
+	byOperation map[seam.OpaqueID][]seam.OpaqueID
 	latestRoute map[ProviderRouteAttemptCoordinate]ProviderRouteAttempt
 }
 
 func newBook() *book {
-	return &book{attempts: map[seam.OpaqueID]attemptState{}, latestRoute: make(map[ProviderRouteAttemptCoordinate]ProviderRouteAttempt)}
+	return &book{
+		attempts:    make(map[seam.OpaqueID]attemptState),
+		byOperation: make(map[seam.OpaqueID][]seam.OpaqueID),
+		latestRoute: make(map[ProviderRouteAttemptCoordinate]ProviderRouteAttempt),
+	}
 }
 
 func (b *book) get(id seam.OpaqueID) (attemptState, bool) {
@@ -52,9 +57,18 @@ func (b *book) identity(id seam.OpaqueID) (operation, trace seam.OpaqueID, ok bo
 	return st.view.Attribution.OperationID, st.view.Attribution.TraceID, ok
 }
 
+func (b *book) indexOperation(operation, id seam.OpaqueID) {
+	b.byOperation[operation] = append(b.byOperation[operation], id)
+}
+
 func (b *book) put(st attemptState) {
 	b.mu.Lock()
-	b.attempts[st.view.Attribution.AttemptID] = cloneAttemptState(st)
+	a := &st.view.Attribution
+	// Operation identity is fixed at admission. Updates replace only the state.
+	if _, exists := b.attempts[a.AttemptID]; !exists {
+		b.indexOperation(a.OperationID, a.AttemptID)
+	}
+	b.attempts[a.AttemptID] = cloneAttemptState(st)
 	b.indexRoute(&st.view)
 	b.mu.Unlock()
 }
@@ -141,7 +155,8 @@ func (b *book) replay(log *usagelog.Log) (lines int, coverage usagelog.ReplayCov
 		lines++
 	})
 	// Index the final state per ID, not intermediate records during replay.
-	for _, st := range b.attempts {
+	for id, st := range b.attempts {
+		b.indexOperation(st.view.Attribution.OperationID, id)
 		b.indexRoute(&st.view)
 	}
 	return lines, coverage

@@ -137,13 +137,25 @@ func simcCountLines(logs *simcLogBuffer, parts ...string) int {
 	return n
 }
 
+// Coalesce notifications: the log, not the channel, holds the event count.
+type retryTestLog struct {
+	*simcLogBuffer
+	changed chan struct{}
+}
+
+func (l *retryTestLog) Write(p []byte) (int, error) {
+	n, err := l.simcLogBuffer.Write(p)
+	select {
+	case l.changed <- struct{}{}:
+	default:
+	}
+	return n, err
+}
+
 // Jeff 2026-12-01 14:22/14:27 PT: an embedder outage while saves land is ONE
 // WARN, each retry an INFO receipt, giving up ONE ERROR with the cause, and the
 // first success afterwards one INFO recovered line that re-queues the stuck job.
 func TestAutoEmbedOutageWarnsOnceGivesUpWithOneErrorThenRecovers(t *testing.T) {
-	backoff, giveUp := autoEmbedRetryBackoff, autoEmbedRetryGiveUp
-	autoEmbedRetryBackoff, autoEmbedRetryGiveUp = []time.Duration{40 * time.Millisecond}, 300*time.Millisecond
-	t.Cleanup(func() { autoEmbedRetryBackoff, autoEmbedRetryGiveUp = backoff, giveUp })
 	var up atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -158,7 +170,8 @@ func TestAutoEmbedOutageWarnsOnceGivesUpWithOneErrorThenRecovers(t *testing.T) {
 	defer server.Close()
 	ctx := context.Background()
 	logs := &simcLogBuffer{}
-	store, err := Open(ctx, t.TempDir(), "main", slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	events := &retryTestLog{logs, make(chan struct{}, 1)}
+	store, err := Open(ctx, t.TempDir(), "main", slog.New(slog.NewJSONHandler(events, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,18 +180,41 @@ func TestAutoEmbedOutageWarnsOnceGivesUpWithOneErrorThenRecovers(t *testing.T) {
 	owner := NewIndexService(ctx, store)
 	defer owner.Close()
 	stuck := similarityTestSaveMemory(t, store, "main", "save-stuck", "stuck")
-	deadline := time.Now().Add(10 * time.Second)
-	for simcCountLines(logs, `"outcome":"gave_up"`) == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the outage was never given up")
+	const retry = `"msg":"palace automatic embedding retry"`
+	deadline := time.NewTimer(15 * time.Second)
+	defer deadline.Stop()
+	wait := func(message, outcome string, want int) {
+		t.Helper()
+		for simcCountLines(logs, message, `"outcome":"`+outcome+`"`) < want {
+			select {
+			case <-events.changed:
+			case <-deadline.C:
+				t.Fatalf("waiting for %s event %d", outcome, want)
+			}
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
-	retries := simcCountLines(logs, `"outcome":"requeued"`)
-	time.Sleep(300 * time.Millisecond)
-	retry := `"msg":"palace automatic embedding retry"`
-	if after := simcCountLines(logs, `"outcome":"requeued"`); after != retries || retries < 2 {
-		t.Fatalf("retries before giving up %d, after %d: want >=2 and none after giving up", retries, after)
+	// Fire each real timer only after it is armed. Age the outage before the
+	// second retry so its failure crosses the production give-up threshold.
+	for attempt := 1; attempt <= 2; attempt++ {
+		wait(retry, "scheduled", attempt)
+		owner.mu.Lock()
+		r := owner.autoRetry["main"]
+		if attempt == 2 {
+			r.since = r.since.Add(-autoEmbedRetryGiveUp)
+		}
+		armed := r.timer != nil && r.timer.Reset(0)
+		owner.mu.Unlock()
+		if !armed {
+			t.Fatalf("retry %d not armed", attempt)
+		}
+	}
+	wait(retry, "gave_up", 1)
+	owner.mu.Lock()
+	r := owner.autoRetry["main"]
+	stopped := r.gaveUp && r.timer == nil
+	owner.mu.Unlock()
+	if retries := simcCountLines(logs, retry, `"outcome":"requeued"`); !stopped || retries != 2 {
+		t.Fatalf("want two retries and no armed timer after give-up; retries=%d stopped=%v", retries, stopped)
 	}
 	warns, errs := simcCountLines(logs, retry, `"level":"WARN"`), simcCountLines(logs, retry, `"level":"ERROR"`)
 	if warns != 1 || errs != 1 || simcCountLines(logs, retry, `"level":"INFO"`, `"outcome":"scheduled"`) < 1 {
@@ -192,8 +228,12 @@ func TestAutoEmbedOutageWarnsOnceGivesUpWithOneErrorThenRecovers(t *testing.T) {
 	}
 	up.Store(true)
 	fresh := similarityTestSaveMemory(t, store, "main", "save-fresh", "fresh")
-	simcWaitAutoEmbed(t, store, fresh, "indexed")
-	simcWaitAutoEmbed(t, store, stuck, "indexed")
+	wait(`"msg":"palace automatic embedding"`, "indexed", 2)
+	for _, id := range []int64{fresh, stuck} {
+		if state, cause := autoEmbedState(store, id); state != "indexed" {
+			t.Fatalf("memory %d after recovery: %s (%s)", id, state, cause)
+		}
+	}
 	if got := simcCountLines(logs, retry, `"level":"INFO"`, `"outcome":"recovered"`); got != 1 {
 		t.Fatalf("recovered lines = %d, want 1", got)
 	}
