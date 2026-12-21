@@ -28,7 +28,9 @@ func cloneSnapshot(in *snapshotData) *snapshotData {
 		Memories: maps.Clone(in.Memories), OutEdges: clippedEdgeIndex(in.OutEdges), InEdges: clippedEdgeIndex(in.InEdges),
 		BrowserImports: maps.Clone(in.BrowserImports), InstructionSnapshots: maps.Clone(in.InstructionSnapshots),
 		EmbeddingReceipts: maps.Clone(in.EmbeddingReceipts), IndexRuns: make(map[string]indexRun, len(in.IndexRuns)),
-		GraphReceipts: maps.Clone(in.GraphReceipts), AutoEmbeds: maps.Clone(in.AutoEmbeds)}
+		GraphReceipts: maps.Clone(in.GraphReceipts), AutoEmbeds: maps.Clone(in.AutoEmbeds),
+		LegacyBrowserHistoryCleared: in.LegacyBrowserHistoryCleared,
+	}
 	for runID, run := range in.IndexRuns {
 		out.IndexRuns[runID] = cloneIndexRun(run)
 	}

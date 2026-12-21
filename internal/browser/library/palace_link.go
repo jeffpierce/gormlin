@@ -37,6 +37,7 @@ type Palace interface {
 	Recent(context.Context, string, int) ([]seam.PalaceMemory, error)
 	Set(context.Context, string, seam.PalaceMemory) (seam.PalaceMemory, error)
 	Delete(context.Context, string, int64) error
+	ClearLegacyHistory(context.Context, string, string) error
 	QueryMemories(context.Context, seam.PalaceMemoryQuery) (seam.PalaceMemoryPage, error)
 	ReadMemory(context.Context, string, int64) (seam.PalaceMemory, error)
 }
