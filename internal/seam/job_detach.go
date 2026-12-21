@@ -145,6 +145,9 @@ const (
 // one result outbox row if it had transferred. No callback opens a nested writer.
 type ForegroundJobRepository interface {
 	AdmitForeground(context.Context, JobStartIntent, JobForegroundIntent) (JobForegroundAdmission, error)
+	// AdmitBackground admits with the waiter already transferred to the parent,
+	// so the job's result is delivered to it when the job ends.
+	AdmitBackground(context.Context, JobStartIntent, JobParent) (JobForegroundAdmission, error)
 	ReadWaiter(context.Context, JobWaiterIdentity) (JobWaiter, error)
 	ListWaiters(ctx context.Context, principal, operation OpaqueID) ([]JobWaiter, error)
 	TransferWaiter(context.Context, JobDetachCommand, HostProcessIdentity) (JobDetachAdmission, error)

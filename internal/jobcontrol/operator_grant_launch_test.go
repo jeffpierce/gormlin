@@ -55,7 +55,7 @@ func TestAdmittedBackgroundJobRechecksGrantBeforeLaunch(t *testing.T) {
 		entered:             make(chan struct{}), resume: make(chan struct{}),
 	}
 	launcher := &grantLaunchSpy{}
-	a, err := New(Options{Store: store, OutputStore: output, Launcher: launcher,
+	a, err := New(Options{Store: store, Sources: testSources{}, OutputStore: output, Launcher: launcher,
 		Owner: seam.HostProcessIdentity{MachineID: "machine", PID: 1, CreationToken: "host"}, Logger: log})
 	if err != nil {
 		t.Fatal(err)
