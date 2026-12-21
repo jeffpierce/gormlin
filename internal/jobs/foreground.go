@@ -18,7 +18,28 @@ func (s *Store) AdmitForeground(ctx context.Context, intent seam.JobStartIntent,
 	if err := validateForeground(intent, foreground); err != nil {
 		return seam.JobForegroundAdmission{}, err
 	}
-	waiter := &seam.JobWaiter{JobForegroundIntent: foreground}
+	return s.admitWithWaiter(ctx, intent, &seam.JobWaiter{JobForegroundIntent: foreground, State: seam.JobWaiterAttached})
+}
+
+// AdmitBackground writes a background job's file with its waiter already
+// transferred to parent, in the admission write itself: the job's result is
+// owed to the conversation that started it and travels the same settle,
+// outbox and wake path as a foreground job moved to the background. Admitting
+// first and transferring after would lose the result of a job that ends
+// before the transfer (gormlin_bugs:623: 1268 background jobs, 0 delivered).
+func (s *Store) AdmitBackground(ctx context.Context, intent seam.JobStartIntent, parent seam.JobParent) (seam.JobForegroundAdmission, error) {
+	if err := validateIntent(intent); err != nil {
+		return seam.JobForegroundAdmission{}, err
+	}
+	foreground := seam.JobForegroundIntent{Parent: parent}
+	if err := validateForeground(intent, foreground); err != nil {
+		return seam.JobForegroundAdmission{}, err
+	}
+	return s.admitWithWaiter(ctx, intent, &seam.JobWaiter{JobForegroundIntent: foreground, State: seam.JobWaiterTransferred,
+		TransferCommandID: seam.NewOpaqueID(), TransferReceiptID: seam.NewOpaqueID()})
+}
+
+func (s *Store) admitWithWaiter(ctx context.Context, intent seam.JobStartIntent, waiter *seam.JobWaiter) (seam.JobForegroundAdmission, error) {
 	target := seam.JobTarget{JobID: seam.NewOpaqueID(), JobAttemptID: seam.NewOpaqueID()}
 	finish, err := s.beginMutation(ctx, target.JobID)
 	if err != nil {

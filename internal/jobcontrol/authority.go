@@ -104,13 +104,18 @@ func New(options Options) (*Authority, error) {
 }
 
 func (a *Authority) Start(ctx context.Context, intent seam.JobStartIntent, spec seam.JobProcessSpec) (seam.JobAdmission, error) {
-	if intent.Producer.Kind == "work" {
-		qualified, _, err := a.QualifyJobProducer(ctx, intent.Producer)
-		if err != nil {
-			return seam.JobAdmission{}, err
-		}
-		intent.Producer = qualified
+	// The result is owed to the conversation that started the job: its parent
+	// is qualified here as for a foreground job, and the job file is admitted
+	// with the waiter already transferred to it (gormlin_bugs:623).
+	repo, ok := a.Store.(seam.ForegroundJobRepository)
+	if !ok {
+		return seam.JobAdmission{}, problem(seam.CodeJobInvalid, "background jobs need the foreground job repository to owe their result to a parent")
 	}
+	qualified, parent, err := a.QualifyJobProducer(ctx, intent.Producer)
+	if err != nil {
+		return seam.JobAdmission{}, err
+	}
+	intent.Producer = qualified
 	if err := validateProducer(intent.Producer); err != nil {
 		return seam.JobAdmission{}, err
 	}
@@ -130,10 +135,11 @@ func (a *Authority) Start(ctx context.Context, intent seam.JobStartIntent, spec 
 	}
 	a.starting.Add(1)
 	defer a.starting.Add(-1)
-	admission, err := a.Store.Admit(ctx, intent)
+	admitted, err := repo.AdmitBackground(ctx, intent, parent)
 	if err != nil {
-		return admission, err
+		return admitted.JobAdmission, err
 	}
+	admission := admitted.JobAdmission
 	if err = a.linkAdmitted(ctx, admission.Job); err != nil {
 		return seam.JobAdmission{}, err
 	}
@@ -146,7 +152,8 @@ func (a *Authority) Start(ctx context.Context, intent seam.JobStartIntent, spec 
 	go a.run(launchCtx, e, spec)
 	a.Logger.Info("job admitted to owned execution", "receipt", true, "job_id", e.job.JobID,
 		"job_attempt_id", e.job.JobAttemptID, "operation_id", e.job.Producer.OperationID,
-		"tool_call_id", e.job.Producer.ToolCallID)
+		"tool_call_id", e.job.Producer.ToolCallID, "waiter_id", admitted.Waiter.WaiterID,
+		"result_to_conversation", parent.Conversation.ConversationID)
 	return admission, nil
 }
 

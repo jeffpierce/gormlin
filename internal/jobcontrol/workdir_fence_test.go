@@ -12,17 +12,18 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// admitProbe is a JobRepository whose Admit can be held open, so a start can be
+// admitProbe is a job repository whose AdmitBackground can be held open, so a start can be
 // "in flight" (admitted durably but not yet published) while a fence is taken.
 type admitProbe struct {
 	seam.JobRepository
+	seam.ForegroundJobRepository
 	mu      sync.Mutex
 	workdir []string
 	entered chan struct{}
 	release chan struct{}
 }
 
-func (p *admitProbe) Admit(_ context.Context, intent seam.JobStartIntent) (seam.JobAdmission, error) {
+func (p *admitProbe) AdmitBackground(_ context.Context, intent seam.JobStartIntent, _ seam.JobParent) (seam.JobForegroundAdmission, error) {
 	p.mu.Lock()
 	p.workdir = append(p.workdir, intent.Command.ResolvedWorkdir)
 	p.mu.Unlock()
@@ -30,11 +31,11 @@ func (p *admitProbe) Admit(_ context.Context, intent seam.JobStartIntent) (seam.
 		p.entered <- struct{}{}
 		<-p.release
 	}
-	return seam.JobAdmission{}, errors.New("probe: admission stops here")
+	return seam.JobForegroundAdmission{}, errors.New("probe: admission stops here")
 }
 
 func fenceTestAuthority(p *admitProbe) *Authority {
-	return &Authority{Options: Options{Store: p, Logger: slog.Default()}, live: make(map[seam.JobTarget]*execution), closed: make(chan struct{})}
+	return &Authority{Options: Options{Store: p, Sources: testSources{}, Logger: slog.Default()}, live: make(map[seam.JobTarget]*execution), closed: make(chan struct{})}
 }
 
 func fenceTestStart(a *Authority, workdir string) error {

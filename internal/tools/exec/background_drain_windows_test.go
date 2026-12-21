@@ -85,7 +85,7 @@ func drainAuthority(t *testing.T, w winWorld) (*jobcontrol.Authority, *jobs.Stor
 		t.Fatal(err)
 	}
 	store := jobs.NewStore(h, log)
-	authority, err := jobcontrol.New(jobcontrol.Options{Store: store, OutputStore: joboutput.NewStore(h, objects.Store{Root: t.TempDir()}, store, log),
+	authority, err := jobcontrol.New(jobcontrol.Options{Store: store, Sources: testJobSources{}, OutputStore: joboutput.NewStore(h, objects.Store{Root: t.TempDir()}, store, log),
 		Launcher: jobprocess.NewWithLogger(log), Owner: seam.HostProcessIdentity{MachineID: "m", PID: 1, CreationToken: "t"}, Logger: log})
 	if err != nil {
 		t.Fatal(err)

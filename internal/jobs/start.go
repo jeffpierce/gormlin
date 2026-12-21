@@ -6,8 +6,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// admitLocked writes the accepted job file.
-// The caller holds mu.
+// admitLocked writes the accepted job file. A waiter arrives attached
+// (foreground) or transferred (background); a transferred one is transferred
+// as of admission. The caller holds mu.
 func (s *Store) admitLocked(intent seam.JobStartIntent, waiter *seam.JobWaiter, target seam.JobTarget) (seam.JobRecord, error) {
 	created := now()
 	record := seam.JobRecord{
@@ -18,7 +19,10 @@ func (s *Store) admitLocked(intent seam.JobStartIntent, waiter *seam.JobWaiter, 
 	b := body{Record: record}
 	if waiter != nil {
 		waiter.JobWaiterTarget = seam.JobWaiterTarget{JobWaiterIdentity: seam.JobWaiterIdentity{JobTarget: record.JobTarget, WaiterID: seam.NewOpaqueID()}, Revision: 1}
-		waiter.State, waiter.CreatedAt = seam.JobWaiterAttached, created
+		waiter.CreatedAt = created
+		if waiter.State == seam.JobWaiterTransferred {
+			waiter.TransferredAt = created
+		}
 		b.Waiter = waiter
 	}
 	if err := s.saveNew(b); err != nil {
