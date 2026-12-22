@@ -70,6 +70,9 @@ func cacheEnv(cache string) []string {
 	return []string{
 		"GOCACHE=" + filepath.Join(cache, "go-build"),
 		"GOMODCACHE=" + filepath.Join(cache, "go-mod"),
+		// Go keeps its record of the checksum database here, not in the module
+		// cache, and downloads no new module or toolchain without it.
+		"GOPATH=" + filepath.Join(cache, "go"),
 		"npm_config_cache=" + filepath.Join(cache, "npm"),
 		"PIP_CACHE_DIR=" + filepath.Join(cache, "pip"),
 	}

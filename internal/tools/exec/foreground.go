@@ -108,7 +108,7 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 			// The agent's view first, then bound and retain: the spill copy holds
 			// the same text the transcript shows.
 			stdout, stderr := commandOutput(ctx, preview.Stdout.String(), preview.Stderr.String())
-			result.Notice = strings.TrimSpace(result.Notice + " " + sandboxShellNotice(stdout, stderr) + " " + sharedGitNotice(prepared.sharedGit, stdout, stderr))
+			result.Notice = strings.TrimSpace(result.Notice + " " + sandboxShellNotice(stdout, stderr) + " " + signInNotice(ctx, stdout, stderr) + " " + sharedGitNotice(prepared.sharedGit, stdout, stderr))
 			route, routed := foregroundOutputRoute(&preview, stdout, stderr)
 			if routed {
 				target := admission.Job.JobTarget

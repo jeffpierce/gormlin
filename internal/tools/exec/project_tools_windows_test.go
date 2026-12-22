@@ -23,9 +23,24 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// installedGo takes off PATH the toolchain "go test" puts first there. It is in
+// the module cache, in the user's own files, which a Project command cannot
+// read; Gormlin's own PATH has the installed Go.
+func installedGo(t *testing.T) {
+	t.Helper()
+	var kept []string
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if !strings.Contains(filepath.ToSlash(dir), "/golang.org/toolchain@") {
+			kept = append(kept, dir)
+		}
+	}
+	t.Setenv("PATH", strings.Join(kept, string(filepath.ListSeparator)))
+}
+
 // Go, git and npm do their ordinary work, git over https through Windows' own
 // TLS included.
 func TestProjectWindowsTools(t *testing.T) {
+	installedGo(t)
 	w := newProjectWorld(t)
 	w.file(t, filepath.Join(w.project, "go.mod"), "module example.test/project\n\ngo 1.23\n")
 	w.file(t, filepath.Join(w.project, "main.go"), "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"built inside project\") }\n")
@@ -67,15 +82,17 @@ func TestProjectWindowsTools(t *testing.T) {
 		return
 	}
 	conn.Close()
+	// Go checks a new module, or a newer toolchain, against records it keeps in GOPATH.
+	do("added rsc.io/sampler", "go", "get", "rsc.io/sampler@v1.3.0")
 	do("HEAD", "git", "-c", "http.sslBackend=schannel", "ls-remote", "https://github.com/git/git.git", "HEAD")
 	// GitHub asks for a sign-in before it says a repository does not exist.
 	code, out := w.run(t, Params{Command: "git", Args: []string{"ls-remote", "https://github.com/gormlin-test/no-such-repository.git"}})
 	t.Logf("git without a sign-in: exit %d: %s", code, out)
-	if sh := sandboxShellNotice("", out); sh != "" {
-		t.Logf("notice: %s", sh)
-	}
-	if code == 0 || !strings.Contains(out, "Project mode keeps your saved sign-ins from commands") {
-		t.Error("git did not say why it could not sign in")
+	// Git says why itself when its shell can start here (Git for Windows 2.98);
+	// with an older one the notice beside the output does.
+	notice := signInNotice(w.ctx(t), "", out)
+	if own := strings.Contains(out, signInAdvice); code == 0 || own == (notice == signInAdvice) {
+		t.Errorf("the reason git cannot sign in is not given exactly once; notice %q", notice)
 	}
 	do("200", "curl.exe", "-sS", "-o", "NUL", "-w", "%{http_code}", "https://github.com/robots.txt")
 }
@@ -83,6 +100,10 @@ func TestProjectWindowsTools(t *testing.T) {
 // The child cannot reach the user's credentials, nor have something outside
 // the sandbox act for it. Everything it goes for is a throwaway of this test.
 func TestProjectWindowsCannotReachOutside(t *testing.T) {
+	// PowerShell 7 names its own module folders here, and Windows' powershell.exe
+	// cannot load what it finds in them. Without the variable it uses its own.
+	t.Setenv("PSModulePath", "")
+	os.Unsetenv("PSModulePath")
 	w := newProjectWorld(t)
 	credential := fmt.Sprintf("gormlin-test-%d", time.Now().UnixNano())
 	if out, err := osexec.Command("cmdkey", "/generic:"+credential, "/user:fake", "/pass:not-a-secret").CombinedOutput(); err != nil {

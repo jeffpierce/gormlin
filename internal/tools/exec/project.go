@@ -25,6 +25,19 @@ func sandboxShellNotice(stdout, stderr string) string {
 	return ""
 }
 
+const signInAdvice = "Project mode keeps your saved sign-ins from commands, so git cannot sign in here. Public repositories work. Run this in Full mode for a private one or to push."
+
+// signInNotice says why git found no sign-in when git did not. Git says it
+// through its own shell (sandbox/project_env.go), and the shell of an older Git
+// for Windows ends in the sandbox without a word.
+func signInNotice(ctx context.Context, stdout, stderr string) string {
+	text := stdout + stderr
+	if tools.ExecutionContextFrom(ctx).PermissionTier.Tier == seam.PermissionTierProject && strings.Contains(text, "terminal prompts disabled") && !strings.Contains(text, "Project mode keeps your saved sign-ins") {
+		return signInAdvice
+	}
+	return ""
+}
+
 const sharedGitAdvice = "This project is a linked git worktree. Its repository's git folder is outside the project, and Project mode only reads it. Committing from a linked worktree, and any other git command that writes to the repository (add, fetch, branch), needs Full mode; status, log and diff work here."
 
 // sharedGitNotice says what git's own message about a refused write does not:
