@@ -1,10 +1,12 @@
 //go:build darwin
 
 #include "shim_internal.h"
+#include "shim_webrtc.h"
 #include "shim_branding.h"
 #include "shim_display_loader.h"
 #include "shim_keychain_darwin.h"
 #include "shim_signal.h"
+#include "shim_proxy_relay.h"
 
 #include <crt_externs.h>
 #include <dlfcn.h>
@@ -104,6 +106,10 @@ static int load_cef(const unsigned short* dir, int len) {
   LOAD(cef_display_get_primary, fp_display_primary_t);
   LOAD(cef_dictionary_value_create, cef_dictionary_value_t* (*)(void));
   p_cef_value_create = (cef_value_t* (*)(void))(void*)dlsym(lib, "cef_value_create");
+  LOAD(cef_request_create, void*);
+  LOAD(cef_urlrequest_create, void*);
+  LOAD(cef_post_task, int (*)(cef_thread_id_t, struct _cef_task_t*));
+  LOAD(cef_post_delayed_task, int (*)(cef_thread_id_t, struct _cef_task_t*, int64_t));
   /* As on Windows (shim_core_optional_windows.c): favicons, the page
    * permission sweep and extension browsers read CEF string lists. */
   LOAD(cef_string_list_alloc, fp_string_list_alloc_t);
@@ -335,6 +341,9 @@ int shim_bootstrap(const unsigned short* release_dir, int len) {
      * SHIM_HELPER_EXIT_SANDBOX_REFUSED instead of loading the framework
      * (cef.Bootstrap's return contract; the host names that code in its
      * cef.renderer.terminated receipt, helper_exit.go). */
+    char rules[64];
+    if (chromium_switch(&args, SHIM_RTC_SWITCH, rules, sizeof(rules)) > 0)
+      (void)shim_rtc_shared_open(rules);
     if (init_helper_sandbox(&args) != 0)
       return SHIM_HELPER_EXIT_SANDBOX_REFUSED;
   }
@@ -411,6 +420,7 @@ int shim_start(const unsigned short* content, int content_len,
   if (!shim_mac_app_init()) return -6;
   g_app->base.add_ref(&g_app->base);
   shim_signal_capture();
+  shim_rtc_shared_create();
   goCefInitializeEntering(shim_lifecycle_epoch);
   int initialized = p_cef_initialize(&args, &settings, g_app, NULL);
   shim_signal_restore();

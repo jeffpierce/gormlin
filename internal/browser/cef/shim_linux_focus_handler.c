@@ -1,6 +1,6 @@
 //go:build linux
 
-#include "shim_internal.h"
+#include "shim_linux_private.h"
 #include "shim_window_return.h"
 #include "shim_page_activation.h"
 #include "include/capi/cef_focus_handler_capi.h"
@@ -11,6 +11,23 @@
  * a pointer press inside it also takes X focus from the application window
  * (shim_linux_key_route.c); every other focus callback keeps CEF's default. */
 static cef_focus_handler_t* focus_handler;
+
+/* CEF asks for focus for every navigation it starts, and a page can ask too.
+ * Allowed, CEF gives X focus to its own window inside the page view. While an
+ * agent drives the page that breaks the input gate (shim_linux_owner_ready:
+ * page_holds_x_focus), and the next action on the tab, the agent's or the
+ * operator's, is refused. As on macOS, such a page may not take focus. */
+static int CEF_CALLBACK focus_set(cef_focus_handler_t* self,
+                                  cef_browser_t* browser, cef_focus_source_t source) {
+  int handle;
+  (void)self; (void)source;
+  if (browser == NULL) return 0;
+  handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  browser->base.release(&browser->base); /* as focus_got below */
+  if (handle <= 0 || !shim_linux_owner_active(handle)) return 0;
+  shim_emit_event(handle, SHIM_EV_KEYBOARD_RETURN, NULL, SHIM_KEYBOARD_PAGE_REFUSED);
+  return 1;
+}
 
 static void CEF_CALLBACK focus_got(cef_focus_handler_t* self,
                                    cef_browser_t* browser) {
@@ -46,6 +63,7 @@ void shim_linux_focus_install_client(cef_client_t* client) {
   if (focus_handler == NULL) {
     focus_handler = shim_rc_new(sizeof(*focus_handler));
     if (focus_handler == NULL) return;
+    focus_handler->on_set_focus = focus_set;
     focus_handler->on_got_focus = focus_got;
   }
   client->get_focus_handler = get_focus;

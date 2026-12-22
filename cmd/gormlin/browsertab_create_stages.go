@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
@@ -53,6 +54,11 @@ func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
 		return err
 	}
 	if op.url != "about:blank" {
+		if tools.ExecutionContextFrom(op.ctx).ToolCallID != "" {
+			if err = b.driveSiteTab(op.ctx, o.Handle, "navigate"); err != nil {
+				return fmt.Errorf("new agent tab site rules unavailable: %w", err)
+			}
+		}
 		op.navigate = a.host.NavigateBrowser(op.ctx, a.key, op.url, b.initialTabNavigationGuard(a.key))
 		if _, err = op.navigate.Wait(context.Background()); err != nil {
 			if errors.Is(err, errInitialTabIntentSuperseded) {

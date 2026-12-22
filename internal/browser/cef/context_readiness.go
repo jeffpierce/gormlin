@@ -58,7 +58,12 @@ func (h *Host) waitRequestContexts(parent context.Context) error {
 				"profile_dark", profileDark,
 				"password_reauth", reauth, "password_reauth_cause", reauthCause,
 				"chrome_download_bubble", bubble, "chrome_download_bubble_cause", bubbleCause,
+				"stale_site_relay", staleRelay(),
 				"wait_ms", time.Since(started).Milliseconds()}, secure...)...)
+			if staleRelay() == "not_cleared" {
+				h.log.Error("cef.site_relay.stale_setting_stays", "module", moduleBrowser, "receipt", true,
+					"cause", "chromium_refused_the_default_proxy_setting", "effect", "ordinary_pages_cannot_load")
+			}
 			if !profileDark {
 				h.log.Warn("cef.content_profile.dark_unconfirmed", "module", moduleBrowser,
 					"receipt", true, "context", ContentContext, "cause", "CEF did not report a dark Chrome profile after initialization")

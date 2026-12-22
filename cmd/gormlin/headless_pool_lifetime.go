@@ -15,7 +15,14 @@ import (
 func (p *headlessBrowsers) publishLease(operation seam.OpaqueID, lease *headlessLease, started time.Time) {
 	defer p.workerRetired()
 	o, err := lease.creation.Wait(context.Background())
+	var surface *headlessSurface
+	if err == nil {
+		surface = newHeadlessSurface(o.Session, operation, p.log, p.readSnapshots())
+		p.tellClosedForRules(surface)
+		err = p.driveSites(surface, lease)
+	}
 	p.mu.Lock()
+	lease.surface = surface
 	select {
 	case <-lease.done:
 		lease.closing = true
@@ -26,8 +33,6 @@ func (p *headlessBrowsers) publishLease(operation seam.OpaqueID, lease *headless
 	}
 	lease.err = err
 	if err == nil && !lease.closing {
-		surface := newHeadlessSurface(o.Session, operation, p.log, p.readSnapshots())
-		lease.surface = surface
 		lease.family = &browsertools.Family{
 			AdmitMutation: func(ctx context.Context, _ string) (context.Context, error) {
 				select {
@@ -39,7 +44,8 @@ func (p *headlessBrowsers) publishLease(operation seam.OpaqueID, lease *headless
 			},
 			Navigation: p.wiring.headlessNavigation(surface), NewTab: surface.newTab,
 			Host: surface, DOM: headlessDOM{surface: surface}, Objects: p.objects, Policy: tools.TierPolicy{},
-			Snapshots: p.readSnapshots(),
+			Snapshots:  p.readSnapshots(),
+			SiteBlocks: surface.siteBlocks.take,
 		}
 	}
 	retained, closing := len(p.leases), lease.closing
@@ -95,6 +101,11 @@ func (p *headlessBrowsers) release(operation seam.OpaqueID, lease *headlessLease
 	p.mu.Lock()
 	if p.leases[operation] == lease {
 		delete(p.leases, operation)
+	}
+	select {
+	case <-lease.done:
+		delete(p.closedForRules, operation)
+	default:
 	}
 	retained := len(p.leases)
 	p.mu.Unlock()

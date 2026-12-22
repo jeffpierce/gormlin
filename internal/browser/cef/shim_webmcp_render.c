@@ -6,6 +6,7 @@
  * enforces the type table and caps; nothing here parses a body. */
 
 #include "shim_internal.h"
+#include "shim_webrtc.h"
 #include "shim_page_canvas_bridge.h"
 #include "shim_read_render_private.h"
 #include "shim_webmcp_render_private.h"
@@ -39,6 +40,7 @@ void CEF_CALLBACK shim_webmcp_on_browser_created(
   wm_browser_t* slot = NULL;
   int i, kind = 0, bid = render_browser_id(browser);
   (void)self;
+  shim_rtc_render_browser(bid, extra_info);
   if (extra_info != NULL && bid >= 0) {
     shim_set_str(&key, SHIM_UTF16_LITERAL("gormlin_kind"), 12);
     if (extra_info->get_type(extra_info, &key) == VTYPE_INT)
@@ -80,6 +82,7 @@ void CEF_CALLBACK shim_webmcp_on_browser_destroyed(
     cef_render_process_handler_t* self, cef_browser_t* browser) {
   wm_browser_t* b = wm_find_browser(render_browser_id(browser));
   (void)self;
+  shim_rtc_render_browser_gone(render_browser_id(browser));
   if (b != NULL && --b->refs == 0) {
     free(b->script);
     memset(b, 0, sizeof(*b));

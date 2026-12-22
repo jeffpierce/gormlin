@@ -39,7 +39,9 @@ type headlessBrowsers struct {
 	mu      sync.Mutex
 	leases  map[seam.OpaqueID]*headlessLease
 	workers int
-	changed chan struct{}
+	// closedForRules: operations whose browser closed because site rules came.
+	closedForRules map[seam.OpaqueID]bool
+	changed        chan struct{}
 }
 
 type headlessLease struct {
@@ -49,11 +51,13 @@ type headlessLease struct {
 	ready    chan struct{}
 	done     <-chan struct{}
 	err      error
-	closing  bool // protected, like surface/family/err, by headlessBrowsers.mu
+	agent    string // whose site rules the browser follows
+	closing  bool   // protected, like surface/family/err, by headlessBrowsers.mu
 }
 
 func newHeadlessBrowsers(host *cef.Host, wiring *browserWiring, store *objects.Store, log *slog.Logger) *headlessBrowsers {
-	return &headlessBrowsers{host: host, wiring: wiring, objects: store, log: log, leases: map[seam.OpaqueID]*headlessLease{}, changed: make(chan struct{})}
+	return &headlessBrowsers{host: host, wiring: wiring, objects: store, log: log, leases: map[seam.OpaqueID]*headlessLease{},
+		closedForRules: map[seam.OpaqueID]bool{}, changed: make(chan struct{})}
 }
 
 // Dispatch runs one browser call on the calling operation's invisible browser,
@@ -98,7 +102,7 @@ func (p *headlessBrowsers) lease(ctx context.Context) (*headlessLease, error) {
 		return nil, fmt.Errorf("headless browser: %d browser reservations are still creating, open or closing; retry after one retires", retained)
 	}
 	started := time.Now()
-	lease := &headlessLease{ready: make(chan struct{}), done: execution.OperationDone}
+	lease := &headlessLease{ready: make(chan struct{}), done: execution.OperationDone, agent: browserEgressAgent(ctx)}
 	// Reserve before native admission. Every result, including an interrupted
 	// first waiter, stays charged to this operation until exact retirement.
 	p.leases[execution.OperationID] = lease
@@ -140,7 +144,7 @@ func (p *headlessBrowsers) waitLease(ctx context.Context, lease *headlessLease) 
 	default:
 	}
 	if lease.closing {
-		return nil, errors.New("headless browser: the retained browser is closing")
+		return nil, errors.New("headless browser: the retained browser is closing; call again")
 	}
 	if lease.err != nil {
 		return nil, fmt.Errorf("headless browser: open: %w", lease.err)

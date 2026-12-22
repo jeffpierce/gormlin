@@ -1,4 +1,4 @@
-//go:build windows && (ceftrustedinput || cefcallhome)
+//go:build windows && (ceftrustedinput || cefcallhome || cefsitewitness)
 
 package cef
 

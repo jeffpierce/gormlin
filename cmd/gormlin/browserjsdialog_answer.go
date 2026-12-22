@@ -81,6 +81,10 @@ func (b *browserWiring) answerToolDialog(ctx context.Context, dialogID string, a
 	}
 	r := browsertools.DialogReceipt{OperationID: seam.NewOpaqueID(), ParentOperationID: execution.OperationID,
 		ToolCallID: execution.ToolCallID, ConfigRevision: execution.ConfigRevision, Action: action, DialogID: dialogID, Outcome: "done"}
+	if err := b.driveSiteDialog(ctx, dialogID); err != nil {
+		r.Outcome, r.ErrorCode, r.Error = "rejected", "site_rules_unavailable", err.Error()
+		return r
+	}
 	d, code, err := b.answerJSDialog(dialogID, accept, text, "agent")
 	r.TabID, r.Kind = d.dialog.TabID, string(d.dialog.Kind)
 	if err != nil {

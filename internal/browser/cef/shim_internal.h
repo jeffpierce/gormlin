@@ -198,6 +198,7 @@ typedef cef_browser_view_t* (*fp_create_browser_view_t)(
     cef_dictionary_value_t*, cef_request_context_t*,
     cef_browser_view_delegate_t*);
 typedef cef_browser_view_t* (*fp_get_browser_view_t)(cef_browser_t*);
+extern int (*p_cef_post_task)(cef_thread_id_t, struct _cef_task_t*); /* shim_site_resource.c */
 
 extern fp_execute_process_t p_cef_execute_process;
 extern fp_initialize_t p_cef_initialize;

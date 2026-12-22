@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_webrtc.h"
 #include "shim_page_canvas_bridge.h"
 #include "shim_read_render_private.h"
 
@@ -249,6 +250,8 @@ static int read_client_message_impl(cef_client_t* self, cef_browser_t* browser,
   int handle;
   (void)self;
   if (shim_page_canvas_browser_message(browser, frame, source_process, message))
+    return 1;
+  if (shim_rtc_browser_message(browser, frame, source_process, message))
     return 1;
   if (shim_webmcp_browser_message(browser, frame, source_process, message))
     return 1;

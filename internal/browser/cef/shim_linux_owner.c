@@ -67,6 +67,13 @@ static void destroy_overlays(Display* dpy, shim_linux_native_t* state) {
   state->input_gate = 0;
 }
 
+/* Keeps the condition shim_linux_owner_ready named. */
+static void gate_readback_failed(void) {
+  snprintf(owner_stage_detail, sizeof(owner_stage_detail),
+           "native_owner_gate_readback_failed:%s", owner_stage);
+  owner_stage = owner_stage_detail;
+}
+
 int shim_linux_owner_set(int handle, const unsigned short* label, int len) {
   shim_slot_t* slot = shim_slot_get(handle);
   shim_linux_native_t* state = shim_linux_native(handle);
@@ -108,7 +115,7 @@ int shim_linux_owner_set(int handle, const unsigned short* label, int len) {
     XDestroyWindow(dpy, old_cursor);
     if (old_backing) XFreePixmap(dpy, old_backing);
     free(old_label);
-    return shim_linux_owner_ready(handle) ? 0 : (owner_stage = "native_owner_gate_readback_failed", 6);
+    return shim_linux_owner_ready(handle) ? 0 : (gate_readback_failed(), 6);
   }
   free(old_label);
   int gate_ok = create_input_gate(dpy, parent, state);
@@ -140,7 +147,7 @@ int shim_linux_owner_set(int handle, const unsigned short* label, int len) {
   }
   XSync(dpy, False);
   if (shim_linux_owner_ready(handle)) return 0;
-  owner_stage = "native_owner_gate_readback_failed";
+  gate_readback_failed();
   state->active = 0;
   shim_linux_apply_region(state);
   destroy_overlays(dpy, state);
@@ -148,35 +155,41 @@ int shim_linux_owner_set(int handle, const unsigned short* label, int len) {
   return 6;
 }
 
+/* Names the condition that refused, for the error the caller reports. */
+static int not_ready(const char* cause) { owner_stage = cause; return 0; }
+
 int shim_linux_owner_ready(int handle) {
   Display* dpy = display();
   shim_linux_native_t* state = shim_linux_native(handle);
   if (!dpy || !state || !state->browser || !state->active ||
-      !state->input_gate || !state->cursor) return 0;
+      !state->input_gate || !state->cursor) return not_ready("owner_overlay_missing");
   XWindowAttributes browser, gate, cursor;
   if (!XGetWindowAttributes(dpy, state->browser, &browser) ||
       !XGetWindowAttributes(dpy, state->input_gate, &gate) ||
-      !XGetWindowAttributes(dpy, state->cursor, &cursor)) return 0;
-  if (!state->visible)
-  {
-    Window hidden_focus = 0; int hidden_revert = 0;
-    XGetInputFocus(dpy, &hidden_focus, &hidden_revert);
-    return browser.map_state != IsViewable && gate.map_state != IsViewable &&
-        cursor.map_state != IsViewable && !shim_linux_focus_is_under(dpy, hidden_focus, state->browser);
+      !XGetWindowAttributes(dpy, state->cursor, &cursor)) return not_ready("owner_window_unreadable");
+  Window focus = 0; int revert = 0;
+  XGetInputFocus(dpy, &focus, &revert);
+  int page_focus = shim_linux_focus_is_under(dpy, focus, state->browser);
+  if (!state->visible) {
+    if (browser.map_state == IsViewable || gate.map_state == IsViewable ||
+        cursor.map_state == IsViewable) return not_ready("hidden_owner_window_mapped");
+    if (page_focus) return not_ready("hidden_page_holds_x_focus");
+    owner_stage = "none";
+    return 1;
   }
   int ordering = 0, input_count = -1;
   XRectangle* input_rectangles = XShapeGetRectangles(dpy, state->browser,
       ShapeInput, &input_count, &ordering);
   if (input_rectangles) XFree(input_rectangles);
-  Window focus = 0; int revert = 0;
-  XGetInputFocus(dpy, &focus, &revert);
-  if (browser.map_state != IsViewable || gate.map_state != IsViewable ||
-      cursor.map_state != IsViewable || shim_linux_focus_is_under(dpy, focus, state->browser) ||
-      input_count != 0 ||
-      !shim_linux_owner_stack_ready(dpy,
-                         (Window)(uintptr_t)shim_views_window_handle(),
-                         state->browser, state->input_gate, state->cursor))
-    return 0;
+  if (browser.map_state != IsViewable) return not_ready("page_window_not_viewable");
+  if (gate.map_state != IsViewable) return not_ready("input_gate_not_viewable");
+  if (cursor.map_state != IsViewable) return not_ready("cursor_not_viewable");
+  if (page_focus) return not_ready("page_holds_x_focus");
+  if (input_count != 0) return not_ready("page_input_shape_not_empty");
+  if (!shim_linux_owner_stack_ready(dpy, (Window)(uintptr_t)shim_views_window_handle(),
+                                    state->browser, state->input_gate, state->cursor))
+    return not_ready("owner_window_order_changed");
+  owner_stage = "none";
   return 1;
 }
 

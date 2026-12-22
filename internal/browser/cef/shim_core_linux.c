@@ -1,9 +1,11 @@
 //go:build linux
 
 #include "shim_internal.h"
+#include "shim_webrtc.h"
 #include "shim_branding.h"
 #include "shim_display_loader.h"
 #include "shim_signal.h"
+#include "shim_proxy_relay.h"
 #include "include/capi/cef_task_capi.h"
 
 #include <dlfcn.h>
@@ -137,6 +139,10 @@ static int load_cef(const unsigned short* dir, int len) {
   LOAD_OPTIONAL(cef_display_get_primary, fp_display_primary_t);
   LOAD_OPTIONAL(cef_dictionary_value_create, cef_dictionary_value_t* (*)(void));
   LOAD_OPTIONAL(cef_value_create, cef_value_t* (*)(void));
+  LOAD_OPTIONAL(cef_request_create, void*);
+  LOAD_OPTIONAL(cef_urlrequest_create, void*);
+  LOAD_OPTIONAL(cef_post_task, int (*)(cef_thread_id_t, struct _cef_task_t*));
+  LOAD_OPTIONAL(cef_post_delayed_task, int (*)(cef_thread_id_t, struct _cef_task_t*, int64_t));
   /* As on Windows (shim_core_optional_windows.c): favicons, the page
    * permission sweep and extension browsers read CEF string lists. */
   LOAD_OPTIONAL(cef_string_list_alloc, fp_string_list_alloc_t);
@@ -205,6 +211,7 @@ int shim_bootstrap(const unsigned short* release_dir, int dir_len) {
   g_app->on_register_custom_schemes = shim_home_on_register_custom_schemes;
   g_app->on_before_command_line_processing = shim_app_on_before_command_line_processing;
   if (!helper_process()) return -1;
+  (void)shim_rtc_shared_open(getenv(SHIM_RTC_SWITCH));
   cef_main_args_t args;
   memset(&args, 0, sizeof(args));
   args.argc = g_argc; args.argv = g_argv;
@@ -254,6 +261,7 @@ int shim_start(const unsigned short* content, int content_len,
   args.argc = g_argc; args.argv = g_argv;
   g_app->base.add_ref(&g_app->base);
   shim_signal_capture();
+  shim_rtc_shared_create();
   goCefInitializeEntering(shim_lifecycle_epoch);
   int initialized = p_cef_initialize(&args, &settings, g_app, NULL);
   shim_signal_restore();

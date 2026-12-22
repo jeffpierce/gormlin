@@ -1,5 +1,6 @@
 //go:build windows || darwin || linux
 #include "shim_internal.h"
+#include "shim_webrtc.h"
 #if defined(__APPLE__)
 #include "shim_mac_popup_window.h"
 #endif
@@ -95,7 +96,7 @@ shim_lifecycle_browser_t* shim_lifecycle_find_browser(cef_browser_t* browser) {
  return NULL;
 }
 static void publish(shim_lifecycle_browser_t* e,int state) {
- goCefLifecycleBrowser(e->epoch,e->token,e->handle,e->browser_id,e->kind,e->profile,e->close_attempt,state);
+ goCefLifecycleBrowser(e->epoch,e->token,e->handle,e->browser_id,e->kind,e->popup_id>=0?e->opener_id:-1,e->profile,e->close_attempt,state);
  shim_lifecycle_changed();
 }
 void shim_lifecycle_created(shim_lifecycle_browser_t* e,cef_browser_t* browser) {
@@ -104,6 +105,7 @@ void shim_lifecycle_created(shim_lifecycle_browser_t* e,cef_browser_t* browser) 
  // owned and quarantined rather than discarded with its reservation.
  e->created=1; e->retired=0; e->browser_id=browser->get_identifier(browser);
  browser->base.add_ref(&browser->base); e->browser=browser;
+ shim_rtc_created(e);
  // The default client checks that Chrome chose a separate top-level window
  // before binding its window owner. It may have joined an existing shell.
  if(e->kind!=SHIM_CONTEXT_NATIVE_CHROME)shim_lifecycle_bind_browser_window(e);
@@ -131,6 +133,7 @@ void shim_lifecycle_before_close(cef_browser_t* browser) {
   shim_secure_surface_receipt(e->secure_devtools?"devtools_window":(e->handle>0?"page_window":"popup_window"),
                               "secure_signed_out","browser_closed",e->profile,e->browser_id,0);
  e->retired=1; e->closing=0;
+ shim_rtc_forget(e->browser_id);
  cef_browser_t* owned=e->browser; e->browser=NULL;
  if(owned) owned->base.release(&owned->base);
  shim_private_context_prune(e->kind);

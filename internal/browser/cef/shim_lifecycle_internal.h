@@ -46,6 +46,8 @@ typedef struct shim_lifecycle_browser {
  uint64_t popup_started;
  shim_popup_projection_t popup;
  LONG envelope_released;
+ /* shim_webrtc_browser.c: no page has loaded; one is on its way. */
+ int rtc_fresh, rtc_navigating;
  cef_browser_t* browser; /* census owner until BeforeClose epilogue */
 } shim_lifecycle_browser_t;
 
@@ -57,7 +59,7 @@ extern void goCefLifecycleWake(unsigned long long epoch);
 extern void goCefInitializeEntering(unsigned long long epoch);
 extern void goCefLifecycleNativeEntering(unsigned long long epoch,unsigned long long attempt);
 extern void goCefLifecycleBrowser(unsigned long long epoch, unsigned long long key,
- int handle, int browser_id, int kind, unsigned long long profile,
+ int handle, int browser_id, int kind, int opener_id, unsigned long long profile,
  unsigned long long attempt, int state);
 
 int shim_private_popup_admitted(shim_lifecycle_browser_t* opener, cef_browser_t* browser,

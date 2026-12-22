@@ -17,10 +17,7 @@ func (b *browserWiring) checkAgentDestination(ctx context.Context, url string) e
 	if b.toolbarOrigin.Kind != "" && origin.Kind == b.toolbarOrigin.Kind {
 		return nil
 	}
-	agent := string(tools.ExecutionContextFrom(ctx).StandingAgentID)
-	if agent == "" {
-		agent = origin.ID
-	}
+	agent := browserEgressAgent(ctx)
 	if b.egress == nil {
 		return errors.New("egress: no guard is wired, so the agent's destination cannot be checked")
 	}
@@ -28,6 +25,13 @@ func (b *browserWiring) checkAgentDestination(ctx context.Context, url string) e
 		return err
 	}
 	return b.egress.CheckURL(ctx, agent, url)
+}
+
+func browserEgressAgent(ctx context.Context) string {
+	if agent := tools.ExecutionContextFrom(ctx).StandingAgentID; agent != "" {
+		return string(agent)
+	}
+	return tools.OriginFromContext(ctx).ID
 }
 
 // egressErrorCode names the refusal for the receipt: a policy denial or a

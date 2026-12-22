@@ -98,9 +98,15 @@ func (p webmcpPagePort) Post(ctx context.Context, handle int32, target seam.Brow
 
 func (b *browserWiring) beginWebMCPAgentAction(ctx context.Context, action string) (context.Context, func() error, error) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	handle := b.activeHandle
+	secure := b.tabs[handle] != nil && b.tabs[handle].Secure
 	check, err := b.privateReadLocked(ctx, "browser.webmcp_"+action, b.tabs[handle])
+	b.mu.Unlock()
+	if err == nil && !secure && handle != 0 && action == "call" {
+		if err = b.awaitSiteCommit(ctx, "webmcp_call"); err == nil {
+			err = b.driveSiteTab(ctx, handle, "webmcp_call") // the page's tool acts for the agent
+		}
+	}
 	return webmcp.WithSelectedTab(ctx, int32(handle), check), check, err
 }
 

@@ -47,3 +47,13 @@ func TestRefusalCodesMatchTheReadPageFamily(t *testing.T) {
 		t.Errorf("bridge timeout refusal gives no workable next step: %+v", timeout)
 	}
 }
+
+func TestSiteRefusalNamesTheSite(t *testing.T) {
+	const text = "Blocked by your site rules: other.example is not on the allowlist."
+	for aux, code := range map[int]string{1: codeEgressRefused, 0: codeEgressCheck} {
+		f := new(outcome).apply(Event{Kind: EventSiteRefused, Aux: aux, Text: text})
+		if f == nil || f.code != code || f.message != text {
+			t.Errorf("aux %d: %+v", aux, f)
+		}
+	}
+}

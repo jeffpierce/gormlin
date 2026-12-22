@@ -1,5 +1,6 @@
 //go:build windows || darwin || linux
 #include "shim_internal.h"
+#include "shim_webrtc.h"
 #include "shim_views_private.h"
 #include "shim_home.h"
 #include "shim_secure_capture.h"
@@ -123,6 +124,7 @@ int shim_shutdown_checked(uint64_t epoch,uint64_t attempt) {
   if(!p_cef_shutdown)return -3;
   if(!shim_lifecycle_native_call_enter())return -4;
   p_cef_shutdown();
+  shim_rtc_shared_remove();
  }
 #if defined(_WIN32)
  shim_secure_transients_stop();

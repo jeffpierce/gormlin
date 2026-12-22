@@ -3,6 +3,7 @@
  * and the app's non-CEF command modes use the content-pinned Go host DLL. */
 #include "shim_internal.h"
 #include "shim_read_internal.h"
+#include "shim_webrtc.h"
 #include "shim_child_process_windows.h"
 #include "shim_windows_start_policy.h"
 #include "include/cef_sandbox_win.h"
@@ -205,7 +206,12 @@ static int run_cef_child(HINSTANCE instance, void* sandbox_info, int exempt, tok
   LOAD(p_cef_v8value_create_double, "cef_v8_value_create_double");
   LOAD(p_cef_v8context_get_current_context, "cef_v8_context_get_current_context");
   LOAD(p_cef_shared_message_builder_create, "cef_shared_process_message_builder_create");
+  LOAD(p_cef_post_delayed_task, "cef_post_delayed_task");
 #undef LOAD
+  /* The thread still has its startup token here; the sandbox closes inside CEF. */
+  if (!shim_rtc_shared_open_from_command_line() && strstr(GetCommandLineA(), "--type=renderer"))
+    shim_windows_sandbox_observation("degraded", "webrtc_rules", "shared_memory_not_mapped", GetLastError(),
+        token.integrity, token.restricted, token.appcontainer);
   app = (cef_app_t*)shim_rc_new(sizeof(*app));
   if (!app) return refuse_child(70, "allocate_app", "app_allocation_failed", ERROR_OUTOFMEMORY);
   app->get_render_process_handler = shim_read_get_render_process_handler;

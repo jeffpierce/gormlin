@@ -208,7 +208,7 @@ func (b *browserWiring) keyboardActed(receiptID, action, tabID string) {
 	if b.ownership == nil || uiOnlyShortcut(action) {
 		return
 	}
-	if marked := b.ownership.MarkOperatorActed("keyboard_"+action, tabID); marked != "" {
+	if marked := b.markOperatorBrowserAction("keyboard_"+action, tabID); marked != "" {
 		b.log.Info("browser keyboard shortcut acted while an agent drove", "module", "browser", "receipt", true,
 			"receipt_id", receiptID, "action", action, "tab_id", tabID, "marked_operation_id", marked)
 	}
