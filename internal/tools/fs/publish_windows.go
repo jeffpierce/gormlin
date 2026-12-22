@@ -31,6 +31,15 @@ func publishFile(source, destination string, overwrite bool) error {
 // publishFile's MoveFileEx already passes MOVEFILE_WRITE_THROUGH.
 func syncParent(string) error { return nil }
 
+// syncFolder only closes the folder: the rename through a handle is written
+// through as well (tools.DirHandle.Rename).
+func syncFolder(dir *os.File, err error, _ string) error {
+	if err == nil {
+		_ = dir.Close()
+	}
+	return nil
+}
+
 var replaceFileW = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReplaceFileW")
 
 // ReplaceFile retains destination DACL, owner and named streams not present in

@@ -13,7 +13,7 @@ import (
 // open file, so the entry is confirmed after it moved and put back when it is
 // not the one checked. An overwrite is first renamed inside its own folder,
 // so nothing is replaced before that.
-func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle, toName string, overwrite bool) (ReadVerdict, error) {
+func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle, toName string, overwrite bool, only os.FileInfo) (ReadVerdict, error) {
 	checked, err := d.root.Lstat(name)
 	if err != nil {
 		return verdict, err
@@ -29,6 +29,9 @@ func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle,
 		if checked, err = file.Stat(); err != nil {
 			return verdict, err
 		}
+	}
+	if only != nil && !os.SameFile(only, checked) {
+		return replacedVerdict(raw, verdict.Path, notTheGivenFile), nil
 	}
 	from, err := d.root.Open(".")
 	if err != nil {

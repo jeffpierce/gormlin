@@ -172,6 +172,11 @@ func (g *siteGate) learn(c siteCheck, r siteLookup) {
 			v.err = policy.Addresses(host, port, r.ips)
 		}
 		rules.verdicts.Store(siteHost{d.agent, host, port}, v)
+		if use := d.relay.Load(); use != nil && v.err == nil {
+			use.approve(host, port)
+		} else {
+			use.refuse(host, port)
+		}
 	}
 }
 

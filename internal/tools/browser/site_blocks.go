@@ -32,13 +32,18 @@ type SiteBlock struct {
 	Message string         `json:"message"`
 }
 
-func reportSiteBlocks(ctx context.Context, result tools.ToolResult, actionErr error, blocks []SiteBlock) (tools.ToolResult, error) {
-	if len(blocks) == 0 {
+// SiteBlocks are the refusals since the agent's last call. LeftOut counts those
+// that are not listed.
+type SiteBlocks struct {
+	Blocks  []SiteBlock `json:"site_blocks"`
+	LeftOut int         `json:"site_blocks_left_out,omitempty"`
+}
+
+func reportSiteBlocks(ctx context.Context, result tools.ToolResult, actionErr error, blocks SiteBlocks) (tools.ToolResult, error) {
+	if len(blocks.Blocks) == 0 && blocks.LeftOut == 0 {
 		return result, actionErr
 	}
-	note, err := tools.JSONResult(struct {
-		Blocked []SiteBlock `json:"site_blocks"`
-	}{Blocked: blocks})
+	note, err := tools.JSONResult(blocks)
 	if err != nil {
 		return result, err
 	}

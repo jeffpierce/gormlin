@@ -66,6 +66,9 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	walkRoot := dir
 	if !walkMissing {
 		walkRoot, err = listWalkRoot(ctx, dir, patterns, absolute)
+		if err == nil {
+			err = authorizeListRoot(ctx, dir, walkRoot)
+		}
 		if err != nil {
 			return tools.ToolResult{}, err
 		}

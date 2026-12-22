@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/browser/localfile"
 	"github.com/jeffpierce/gormlin/internal/browser/readsnap"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -23,7 +24,7 @@ func TestProjectActionGatesTheFilesItsPageOpens(t *testing.T) {
 		t.Fatal(err)
 	}
 	var gate func(string, bool) error
-	guard := func(_ context.Context, next func(string, bool) (*os.File, error)) {
+	guard := func(_ context.Context, next func(string, bool) (*localfile.Opened, error)) {
 		if gate = nil; next != nil {
 			gate = func(url string, resource bool) error {
 				file, err := next(url, resource)

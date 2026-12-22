@@ -19,7 +19,11 @@ func TestStagedWriteHoldsGateOnlyToPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- stagedWrite(context.Background(), path, []byte("new"), false, nil) }()
+	go func() {
+		folder, name := byName(path)
+		_, err := stagedWrite(context.Background(), folder, name, []byte("new"), false, nil)
+		done <- err
+	}()
 	staged := false
 	for deadline := time.Now().Add(5 * time.Second); !staged && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		stages, _ := filepath.Glob(filepath.Join(dir, ".gormlin-fs-*"))
@@ -43,4 +47,9 @@ func TestStagedWriteHoldsGateOnlyToPublish(t *testing.T) {
 	if data, _ := os.ReadFile(path); string(data) != "new" {
 		t.Fatalf("content %q", data)
 	}
+}
+
+// byName is the folder of a mutation outside the Project tier.
+func byName(path string) (*mutationFolder, string) {
+	return &mutationFolder{path: filepath.Dir(path)}, filepath.Base(path)
 }

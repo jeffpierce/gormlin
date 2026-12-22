@@ -9,12 +9,12 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/browser/localfile"
 	"github.com/jeffpierce/gormlin/internal/objectserve"
 )
 
@@ -24,7 +24,7 @@ import (
 // holds the page: Chromium then loads the file as it always does.
 func serveGatedFile(browserID int, page filePage, rawURL, rangeHeader string) (out externalOpen, held bool) {
 	gate, run, owner := page.gate()
-	var file *os.File
+	var file *localfile.Opened
 	var err error
 	if gate != nil {
 		file, err = gate(rawURL, true)
@@ -57,7 +57,7 @@ func serveGatedFile(browserID int, page filePage, rawURL, rangeHeader string) (o
 }
 
 // openedFileResponse takes over file: it is closed here or with its stream.
-func openedFileResponse(file *os.File, rawURL, rangeHeader string) (externalOpen, error) {
+func openedFileResponse(file *localfile.Opened, rawURL, rangeHeader string) (externalOpen, error) {
 	info, err := file.Stat()
 	if err != nil {
 		_ = file.Close()
@@ -72,7 +72,7 @@ func openedFileResponse(file *os.File, rawURL, rangeHeader string) (externalOpen
 		_ = file.Close()
 		return externalOpen{}, errors.New("not a regular file")
 	}
-	object := &objectserve.Object{File: file, Size: info.Size()}
+	object := &objectserve.Object{File: file.File, Size: info.Size()}
 	mime := fileMIME(file.Name(), object.Prefix(512))
 	window, satisfiable := objectserve.ParseRange(rangeHeader, object.Size)
 	if !satisfiable {
@@ -121,12 +121,17 @@ func fileMIME(name string, head []byte) string {
 	return sniffed
 }
 
-// folderPage lists a folder read through its open handle.
-func folderPage(folder *os.File, rawURL string) ([]byte, error) {
-	entries, err := folder.ReadDir(-1)
+// folderPage shows the entries of a folder that the gate allows, never the
+// folder's own list, and says how many the gate left out.
+func folderPage(folder *localfile.Opened, rawURL string) ([]byte, error) {
+	if folder.List == nil {
+		return nil, errors.New("the gate did not say which entries may be shown")
+	}
+	listing, err := folder.List()
 	if err != nil {
 		return nil, err
 	}
+	entries := listing.Entries
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	base, _, _ := strings.Cut(rawURL, "?")
 	base, _, _ = strings.Cut(base, "#")
@@ -143,5 +148,8 @@ func folderPage(folder *os.File, rawURL string) ([]byte, error) {
 		fmt.Fprintf(&page, "<li><a href=\"%s\">%s</a>\n", html.EscapeString(link), html.EscapeString(name))
 	}
 	page.WriteString("</ul>\n")
+	if listing.Notice != "" {
+		fmt.Fprintf(&page, "<p>%s</p>\n", html.EscapeString(listing.Notice))
+	}
 	return []byte(page.String()), nil
 }

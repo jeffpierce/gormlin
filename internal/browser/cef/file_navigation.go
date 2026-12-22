@@ -10,10 +10,11 @@ import "C"
 import (
 	"errors"
 	"io/fs"
-	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/browser/localfile"
 )
 
 // FileNavigationGate decides one file: URL a frame is about to open, or
@@ -23,7 +24,7 @@ import (
 // longer holds, and Chromium loads the file itself.
 // It runs on CEF's UI or IO thread inside the callback that asks, so it must
 // not wait on those threads or call back into the Host.
-type FileNavigationGate func(url string, resource bool) (*os.File, error)
+type FileNavigationGate func(url string, resource bool) (*localfile.Opened, error)
 
 // replacedFileKeep bounds how long a file a frame stopped showing is
 // remembered; it covers the longest capture plus the picture's own lag.

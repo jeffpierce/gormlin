@@ -13,7 +13,7 @@ import (
 // rename moves the entry name to the folder to through the entry's own open
 // handle: the file that was checked is the file that moves, whatever its name
 // or its folder's name leads to by then. A link moves as itself.
-func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle, toName string, overwrite bool) (ReadVerdict, error) {
+func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle, toName string, overwrite bool, only os.FileInfo) (ReadVerdict, error) {
 	from, err := d.root.Open(".")
 	if err != nil {
 		return verdict, err
@@ -31,6 +31,9 @@ func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle,
 	defer file.Close()
 	if opened, ok := d.boundary.confirmOpen(file, raw, verdict); !ok {
 		return opened, nil
+	}
+	if info, err := file.Stat(); only != nil && (err != nil || !os.SameFile(only, info)) {
+		return replacedVerdict(raw, verdict.Path, notTheGivenFile), nil
 	}
 	if err := renameOpen(file, into, toName, overwrite); err != nil {
 		return verdict, &os.LinkError{Op: "rename", Old: raw, New: filepath.Join(to.verdict.Path, toName), Err: err}

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/browser/localfile"
 )
 
 // A gated page shows the file the gate opened. Here every path is swapped for
@@ -78,7 +80,7 @@ func TestAgentBrowserShowsTheFileTheGateOpened(t *testing.T) {
 		for range session.Events() {
 		}
 	}()
-	session.SetFileNavigationGate("run", func(raw string, _ bool) (*os.File, error) {
+	session.SetFileNavigationGate("run", func(raw string, _ bool) (*localfile.Opened, error) {
 		parsed, err := url.Parse(raw)
 		if err != nil {
 			return nil, err
@@ -86,7 +88,7 @@ func TestAgentBrowserShowsTheFileTheGateOpened(t *testing.T) {
 		path := filepath.FromSlash(strings.TrimPrefix(parsed.Path, "/"))
 		body, isFile := files[filepath.Base(path)]
 		if !isFile {
-			return os.Open(path)
+			return openedByGate(os.Open(path))
 		}
 		// Opened from a folder holding the checked files; the path the page
 		// names now holds another file, as after a swap.
@@ -95,7 +97,7 @@ func TestAgentBrowserShowsTheFileTheGateOpened(t *testing.T) {
 			os.WriteFile(path, []byte("SWAPPED"), 0o600)); err != nil {
 			return nil, err
 		}
-		return os.Open(checked)
+		return openedByGate(os.Open(checked))
 	})
 	fileURL := func(name string) string { return "file:///" + filepath.ToSlash(project) + "/" + name }
 	shows := func(name, script, want string) {

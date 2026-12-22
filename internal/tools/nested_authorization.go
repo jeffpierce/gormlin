@@ -14,7 +14,7 @@ func (r *Registry) authorizeNestedAction(ctx context.Context, outer ToolCall, ex
 	resource := admissionResource(family, action, args, roots)
 	nestedOrigin := origin
 	nestedOrigin.ToolCallID = outer.ID
-	decision := r.policy.Decide(ctx, nestedOrigin, family, action, resource)
+	decision := r.policy.Decide(boundaryDecides(ctx, family, action, args, resource), nestedOrigin, family, action, resource)
 	if !decision.Allow {
 		return fmt.Errorf("%s: %s", decision.Code, decision.Reason)
 	}

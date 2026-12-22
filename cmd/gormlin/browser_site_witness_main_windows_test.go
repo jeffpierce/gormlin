@@ -15,6 +15,11 @@ import (
 
 const siteWitnessProfileEnv = "GORMLIN_CEF_SITE_WITNESS_PROFILE"
 
+// siteWitnessSwitches are more of CEF's switches, set before the witness starts.
+var siteWitnessSwitches []string
+
+func siteWitnessWith(_ *testing.T, switches ...string) { siteWitnessSwitches = switches }
+
 // GORMLIN_CEF_RELEASE_DIR names the cef folder tools\build.ps1 stages. Each
 // witness runs in a child process, which is also its own CEF subprocess image.
 func init() {
@@ -58,8 +63,8 @@ func siteWitnessRoot(t *testing.T) (root string, supervised bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(executable, "-test.run=^"+t.Name()+"$", "-test.v", "-test.timeout=120s",
-		"witness", "--ignore-certificate-errors") // CEF reads its switches from here: the TLS fixture signs for itself
+	cmd := exec.Command(executable, append([]string{"-test.run=^" + t.Name() + "$", "-test.v", "-test.timeout=120s",
+		"witness", "--ignore-certificate-errors"}, siteWitnessSwitches...)...) // CEF reads its switches from here: the TLS fixture signs for itself
 	cmd.Env = append(os.Environ(), siteWitnessProfileEnv+"="+t.TempDir())
 	output, err := cmd.CombinedOutput()
 	t.Logf("%s", output)

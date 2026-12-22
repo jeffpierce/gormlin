@@ -112,7 +112,7 @@ func (b *browserWiring) applyCaptureExclusion() {
 }
 
 // SecureTextRendered takes the shell's report that it painted state post seq
-// with no secure page's dialog text on screen
+// with none of a secure page's text on screen
 // (gormlin.browser.secure_text.v1). When that is what the exclusion was
 // waiting for, the window may go back into screen capture.
 func (b *browserWiring) SecureTextRendered(seq uint64) {

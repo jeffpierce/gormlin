@@ -26,7 +26,7 @@ var errTooManyLinks = errors.New("too many links to follow")
 // time, each entry opened through the folder handle before it without
 // following it. A link or junction is read from that folder, and its target
 // is refused if it names a network location, before anything there is
-// opened; otherwise the walk starts again at the target. What is finally
+// opened; otherwise the walk goes on at the target. What is finally
 // opened, resolved or read is the entry the walk proved, through the handle it
 // holds, never the name again. Where following a link cannot reach a network
 // share on its own, these are the plain calls.
@@ -67,92 +67,6 @@ type hopOps struct {
 	isNetwork func(string) bool
 }
 
-// hopEnd is where a walk stopped: holding dir open, at the entry name inside
-// it (empty when dir is itself the end), with the names below that do not
-// exist yet. path is the walked path, links followed, as spelled.
-type hopEnd struct {
-	dir     hopDir
-	name    string
-	missing []string
-	path    string
-}
-
-// walkHops walks path one entry at a time through folder handles. A link,
-// junction or other reparse point is read from the folder that holds it; a
-// target that names a network location ends the walk with ErrNetworkPath, and
-// any other target starts the walk again from the target's volume root. An
-// irregular entry whose target cannot be read (a cloud placeholder, say) is
-// data in place, not a redirection; a symlink that cannot be read is an
-// error, never taken by its name. A missing caller-supplied suffix is allowed
-// once every followed link's target has been reached.
-func walkHops(path string, ops *hopOps) (hopEnd, error) {
-	path = filepath.Clean(path)
-	optionalTail := 0
-	for hops := 0; hops <= 64; hops++ {
-		volume := filepath.VolumeName(path)
-		names := []string{}
-		for _, name := range strings.Split(strings.Trim(path[len(volume):], `/\`), string(filepath.Separator)) {
-			if name != "" {
-				names = append(names, name)
-			}
-		}
-		if hops == 0 {
-			optionalTail = len(names)
-		}
-		dir, err := ops.openVolume(volume)
-		if err != nil {
-			return hopEnd{}, err
-		}
-		current := volume + string(filepath.Separator)
-		redirected := false
-		for i, name := range names {
-			entry := filepath.Join(current, name)
-			info, err := dir.Lstat(name)
-			if errors.Is(err, fs.ErrNotExist) && len(names)-i <= optionalTail {
-				return hopEnd{dir: dir, missing: names[i:], path: path}, nil
-			}
-			if err != nil {
-				_ = dir.Close()
-				return hopEnd{}, err
-			}
-			if info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 || isReparsePoint(info) {
-				target, readErr := dir.Readlink(name)
-				if readErr != nil && info.Mode()&fs.ModeSymlink != 0 {
-					_ = dir.Close()
-					return hopEnd{}, readErr
-				}
-				if readErr == nil {
-					_ = dir.Close()
-					target, err := linkTarget(volume, current, target)
-					if err != nil {
-						return hopEnd{}, &os.PathError{Op: "follow", Path: entry, Err: err}
-					}
-					if ops.isNetwork(target) {
-						return hopEnd{}, &os.PathError{Op: "follow", Path: entry, Err: ErrNetworkPath}
-					}
-					optionalTail = min(optionalTail, len(names)-i-1)
-					path = filepath.Clean(filepath.Join(append([]string{target}, names[i+1:]...)...))
-					redirected = true
-					break
-				}
-			}
-			if i == len(names)-1 && !info.IsDir() {
-				return hopEnd{dir: dir, name: name, path: path}, nil
-			}
-			sub, err := dir.OpenDir(name, info)
-			_ = dir.Close()
-			if err != nil {
-				return hopEnd{}, err
-			}
-			dir, current = sub, entry
-		}
-		if !redirected {
-			return hopEnd{dir: dir, path: path}, nil
-		}
-	}
-	return hopEnd{}, &os.PathError{Op: "follow", Path: path, Err: errTooManyLinks}
-}
-
 // linkTarget places a link's target: an absolute target as it is, a
 // root-relative one (\x) on the link's volume, a relative one beside the link.
 // A target relative to another drive's current folder (D:x) names no fixed
@@ -184,11 +98,7 @@ func resolveLocal(path string, ops *hopOps) (string, error) {
 		return "", err
 	}
 	defer end.dir.Close()
-	resolved, err := end.dir.Final()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(append([]string{resolved, end.name}, end.missing...)...), nil
+	return end.final()
 }
 
 func openLocal(path string, ops *hopOps) (*os.File, error) {
@@ -207,10 +117,7 @@ func openLocal(path string, ops *hopOps) (*os.File, error) {
 	if len(end.missing) > 0 {
 		return nil, &os.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
 	}
-	if end.name == "" {
-		return end.dir.Open(".")
-	}
-	return end.dir.Open(end.name)
+	return end.open(path)
 }
 
 func openRootLocal(path string, ops *hopOps) (*os.Root, error) {
@@ -257,15 +164,7 @@ func statLocal(path string, ops *hopOps) (fs.FileInfo, error) {
 	if len(end.missing) > 0 {
 		return nil, &os.PathError{Op: "stat", Path: path, Err: fs.ErrNotExist}
 	}
-	if end.name != "" {
-		return end.dir.Lstat(end.name)
-	}
-	self, err := end.dir.Open(".")
-	if err != nil {
-		return nil, err
-	}
-	defer self.Close()
-	return self.Stat()
+	return end.stat()
 }
 
 func lstatLocal(path string, ops *hopOps) (fs.FileInfo, error) {
@@ -293,7 +192,3 @@ func lstatLocal(path string, ops *hopOps) (fs.FileInfo, error) {
 	}
 	return end.dir.Lstat(name)
 }
-
-// rootHops walks through os.Root handles. An os.Root never follows a link to
-// an absolute target or out of its folder on its own, so a link swapped in
-// after the walk looked at an entry fails the open instead of being followed.

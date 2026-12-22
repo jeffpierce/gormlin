@@ -7,7 +7,21 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/browser/localfile"
 )
+
+// openedByGate is what a gate that checks nothing answers; it lists every
+// entry of a folder.
+func openedByGate(file *os.File, err error) (*localfile.Opened, error) {
+	if err != nil {
+		return nil, err
+	}
+	return &localfile.Opened{File: file, List: func() (localfile.Listing, error) {
+		entries, err := file.ReadDir(-1)
+		return localfile.Listing{Entries: entries}, err
+	}}, nil
+}
 
 // Whose gate opened the document on screen, through the orders in which
 // Chromium allows, loads and commits files. Browser 7 is tab 3.
@@ -71,16 +85,16 @@ func TestFilePageBelongsToTheRunWhoseGateOpenedIt(t *testing.T) {
 
 // What the gate answers decides whose the file is: a released gate is nobody.
 func TestFileGateAnswerNamesTheRun(t *testing.T) {
-	file := func(string, bool) (*os.File, error) { return os.Open(t.TempDir()) }
+	file := func(string, bool) (*localfile.Opened, error) { return openedByGate(os.Open(t.TempDir())) }
 	for name, c := range map[string]struct {
 		gate    FileNavigationGate
 		allowed bool
 		run     string
 	}{
 		"opened":   {file, true, "A"},
-		"missing":  {func(string, bool) (*os.File, error) { return nil, fs.ErrNotExist }, true, "A"},
-		"released": {func(string, bool) (*os.File, error) { return nil, nil }, true, ""},
-		"refused":  {func(string, bool) (*os.File, error) { return nil, fs.ErrPermission }, false, ""},
+		"missing":  {func(string, bool) (*localfile.Opened, error) { return nil, fs.ErrNotExist }, true, "A"},
+		"released": {func(string, bool) (*localfile.Opened, error) { return nil, nil }, true, ""},
+		"refused":  {func(string, bool) (*localfile.Opened, error) { return nil, fs.ErrPermission }, false, ""},
 		"none":     {nil, true, ""},
 	} {
 		fileScopes.mu.Lock()

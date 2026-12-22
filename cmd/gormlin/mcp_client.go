@@ -113,7 +113,13 @@ func (c *externalMCPClients) run() {
 			c.applyCancel = cancel
 			c.activeServers = append([]seam.MCPServerConfig(nil), snapshot.Config.MCPServers...)
 			c.mu.Unlock()
-			err := c.manager.ApplyConfig(applyCtx, snapshot.Config.MCPServers, snapshot.Revision)
+			servers, defaulted := ms365mcp.ShareUnsetEntries(snapshot.Config.MCPServers)
+			if len(defaulted) > 0 {
+				c.log.Info("mcp server entries default to one shared session", "module", "mcp.client", "receipt", true,
+					"config_revision", snapshot.Revision, "servers", defaulted, "decision", "shared",
+					"cause", "microsoft_365_entry_without_shared_setting")
+			}
+			err := c.manager.ApplyConfig(applyCtx, servers, snapshot.Revision)
 			cancel()
 			c.mu.Lock()
 			c.applyCancel = nil

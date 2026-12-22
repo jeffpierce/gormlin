@@ -5,9 +5,9 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
-	"os"
 	"sync"
 
+	"github.com/jeffpierce/gormlin/internal/browser/localfile"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -38,19 +38,29 @@ func (f *Family) guardFileNavigation(ctx context.Context, action string) {
 	// The gate outlives this call: it keeps the call's identity for its log
 	// lines, not its cancellation.
 	gateCtx := context.WithoutCancel(ctx)
-	f.GuardFileNavigation(ctx, func(url string, resource bool) (*os.File, error) {
+	f.GuardFileNavigation(ctx, func(url string, resource bool) (*localfile.Opened, error) {
 		source := "navigation"
 		if resource {
 			source = "page_resource"
 		}
-		file, err := f.openFileDocument(tools.WithReadBoundary(gateCtx, boundary.Renewed()), action, source, url)
+		opening := boundary.Renewed()
+		if path, isFile, err := tools.FileURLPath(url); isFile && err == nil && !resource {
+			opening = boundary.RenewedFor(path) // the page the action was decided about
+		}
+		readCtx := tools.WithReadBoundary(gateCtx, opening)
+		file, err := f.openFileDocument(readCtx, action, source, url)
 		// A page missing one image still loaded, so that is only logged.
 		if err != nil && !resource && !errors.Is(err, fs.ErrNotExist) {
 			f.stopped.mu.Lock()
 			f.stopped.operation, f.stopped.refusal = operation, err
 			f.stopped.mu.Unlock()
 		}
-		return file, err
+		if file == nil {
+			return nil, err
+		}
+		return &localfile.Opened{File: file, List: func() (localfile.Listing, error) {
+			return f.listFolder(readCtx, action, url, file)
+		}}, err
 	})
 }
 

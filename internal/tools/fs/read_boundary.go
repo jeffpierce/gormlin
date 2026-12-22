@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -15,21 +16,52 @@ import (
 // metadata. The actual walk checks again before reading any entries.
 func statRead(ctx context.Context, action, path string) (fs.FileInfo, error) {
 	if boundary := tools.ReadBoundaryFrom(ctx); boundary != nil {
-		verdict := boundary.Check(path)
-		if !verdict.Allowed {
-			return nil, readRefused(ctx, action, verdict)
-		}
-		info, err := boundary.Stat(verdict.Path)
-		if errors.Is(err, pathid.ErrPathChanged) || errors.Is(err, pathid.ErrNetworkPath) {
-			return nil, readRefused(ctx, action, tools.ReadVerdict{
-				PathClass: tools.ReadPathLinkOutside, Rule: tools.ReadRuleBoundary,
-				Cause:  "the metadata path changed after the boundary check: " + err.Error(),
-				Reason: "the metadata path could no longer be proven inside the project folder or an added folder",
-			})
-		}
-		return info, err
+		return statChecked(ctx, action, path, boundary, boundary.CheckDecided(path))
 	}
 	return os.Stat(path)
+}
+
+// statBeside is statRead for a path that only helps to find the one to walk.
+func statBeside(ctx context.Context, action, path string) (fs.FileInfo, error) {
+	if boundary := tools.ReadBoundaryFrom(ctx); boundary != nil {
+		return statChecked(ctx, action, path, boundary, boundary.Check(path))
+	}
+	return os.Stat(path)
+}
+
+func statChecked(ctx context.Context, action, path string, boundary *tools.ReadBoundary, verdict tools.ReadVerdict) (fs.FileInfo, error) {
+	if !verdict.Allowed {
+		return nil, readRefused(ctx, action, verdict)
+	}
+	info, err := boundary.Stat(verdict.Path)
+	if errors.Is(err, pathid.ErrPathChanged) || errors.Is(err, pathid.ErrNetworkPath) {
+		return nil, readRefused(ctx, action, tools.ReadVerdict{
+			PathClass: tools.ReadPathLinkOutside, Rule: tools.ReadRuleBoundary,
+			Cause:  "the metadata path changed after the boundary check: " + err.Error(),
+			Reason: "the metadata path could no longer be proven inside the project folder or an added folder",
+		})
+	}
+	if err == nil && !verdict.Names(info) {
+		return nil, readRefused(ctx, action, verdict.Replaced(path))
+	}
+	return info, err
+}
+
+// authorizeListRoot asks for the decision about the folder the pattern names,
+// when it is not the directory the call was decided about. One below that
+// directory can be a link to a folder with rules of its own. The decision
+// records where the folder is, and the walk opens nothing else.
+func authorizeListRoot(ctx context.Context, dir, root string) error {
+	authorize := tools.ExecutionContextFrom(ctx).AuthorizeAction
+	if tools.ReadBoundaryFrom(ctx) == nil || authorize == nil || filepath.Clean(root) == filepath.Clean(dir) {
+		return nil
+	}
+	if err := authorize(ctx, "fs", "list", map[string]any{"directory": root}); err != nil {
+		slog.InfoContext(ctx, "fs list refused: the folder its pattern names is not permitted", "module", fsModule, "action", "list",
+			"operation_id", string(tools.ExecutionContextFrom(ctx).OperationID), "decision", "refused", "receipt", true, "path", root, "cause", err)
+		return newToolError(CodeDenied, err.Error(), nil)
+	}
+	return nil
 }
 
 func readDenied(err error) bool {
@@ -46,7 +78,7 @@ func OpenRead(ctx context.Context, action, path string) (*os.File, error) {
 	if boundary == nil {
 		return os.Open(path)
 	}
-	file, verdict, err := boundary.Open(path)
+	file, verdict, err := boundary.OpenDecided(path)
 	if err != nil {
 		return nil, err
 	}
@@ -54,20 +86,6 @@ func OpenRead(ctx context.Context, action, path string) (*os.File, error) {
 		return nil, readRefused(ctx, action, verdict)
 	}
 	return file, nil
-}
-
-// publishMove renames source to destination: at the Project tier the file the
-// boundary checked, otherwise by name.
-func publishMove(ctx context.Context, source, destination string, overwrite bool) error {
-	boundary := tools.ReadBoundaryFrom(ctx)
-	if boundary == nil {
-		return publishFile(source, destination, overwrite)
-	}
-	verdict, err := boundary.Move(source, destination, overwrite)
-	if err == nil && !verdict.Allowed {
-		return readRefused(ctx, "move", verdict)
-	}
-	return err
 }
 
 func readRefused(ctx context.Context, action string, verdict tools.ReadVerdict) error {

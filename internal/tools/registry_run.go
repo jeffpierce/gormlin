@@ -50,10 +50,14 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 			ctx = WithReadBoundary(ctx, boundary)
 		}
 	}
+	var folder *decidedFolder
+	if family == "exec" {
+		ctx, folder = decideFolder(ctx, resource.Secondary, workspaceRoots)
+	}
 	admission, matchesTier := matchingTierAdmission(ctx, call.ID, family, action)
 	boundApproval := admission.boundApproval
 	if !matchesTier {
-		decisionCtx := context.WithValue(ctx, tierReadBoundaryKey{}, ReadBoundaryFrom(ctx))
+		decisionCtx := boundaryDecides(ctx, family, action, args, resource)
 		decision := r.policy.Decide(decisionCtx, origin, family, action, resource)
 		if !decision.Allow {
 			resolved := origin.PermissionTier
@@ -83,8 +87,16 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 		execution.AuthorizeAction = func(actionCtx context.Context, nestedFamily, nestedAction string, nestedArgs map[string]any) error {
 			return r.authorizeNestedAction(actionCtx, call, execution, origin, workspaceRoots, nestedFamily, nestedAction, nestedArgs)
 		}
-		req := permissionRequest(execution, origin, call, family, action, args, resource)
-		execution.RecheckActionPermission = r.actionPermissionRecheck(runCtx, execution, req, boundApproval)
+		req := permissionRequest(runCtx, execution, origin, call, family, action, args, resource)
+		recheck := r.actionPermissionRecheck(runCtx, execution, req, boundApproval)
+		execution.RecheckActionPermission = func(launchCtx context.Context) error {
+			if folder != nil {
+				if err := folder.check(launchCtx); err != nil {
+					return err
+				}
+			}
+			return recheck(launchCtx)
+		}
 		runCtx = WithExecutionContext(runCtx, execution)
 		runCtx = r.withEffectApproval(runCtx, execution, origin)
 		return r.invokePermissionHandler(runCtx, h, call, complete, execution, origin, family, args)

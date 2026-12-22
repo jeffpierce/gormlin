@@ -109,11 +109,7 @@ func TestProjectChangesRefuseAFolderSwappedAfterTheDecision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wants := tools.ReadRuleCredential
-			if runtime.GOOS == "windows" && (name == "edit" || name == "append") {
-				wants = "could not resolve " // neither follows a junction at all
-			}
-			requireReadRefused(t, result, keyMaterial, wants)
+			requireReadRefused(t, result, keyMaterial, tools.ReadRuleCredential)
 			if _, err := os.Stat(filepath.Join(f.project, "copied.txt")); !os.IsNotExist(err) {
 				t.Fatalf("the credential was copied into the project: %v", err)
 			}
