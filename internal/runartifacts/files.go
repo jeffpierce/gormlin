@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/procspawn"
+	"github.com/jeffpierce/gormlin/internal/hostgit"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"io"
 	"os"
@@ -62,14 +62,14 @@ func readFile(ctx context.Context, path string) ([]byte, string, error) {
 }
 
 func git(ctx context.Context, root string, args ...string) ([]byte, error) {
-	command := procspawn.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
-	hideProcess(command)
-	command.Env = tools.GitEnvironment(ctx, os.Environ())
-	output, err := command.Output()
+	result, err := hostgit.Run(ctx, hostgit.Request{Dir: root, Env: tools.GitEnvironment(ctx, nil), Args: args})
 	if err != nil {
+		if result.Stderr != "" {
+			err = fmt.Errorf("%w: %s", err, result.Stderr)
+		}
 		return nil, err
 	}
-	return output, nil
+	return result.Stdout, nil
 }
 
 func gitRoot(ctx context.Context, path string) (string, error) {

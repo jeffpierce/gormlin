@@ -82,6 +82,11 @@ func Delete(ctx context.Context, params map[string]any) (tools.ToolResult, error
 	if err := tools.CheckExecutionOperatorGrant(ctx); err != nil {
 		return tools.ToolResult{}, err
 	}
+	if boundary := tools.ReadBoundaryFrom(ctx); boundary != nil {
+		if verdict, refused := boundary.RefuseUnlink(plan.entries[0].info, filepath.Join(plan.parent, plan.leaf)); refused {
+			return tools.ToolResult{}, readRefused(ctx, "delete", verdict)
+		}
+	}
 	slog.DebugContext(ctx, "fs delete starting", "module", fsModule,
 		"action", "delete", "path", path, "recursive", recursive)
 	if removed, err := plan.execute(ctx, plan.external); err != nil {

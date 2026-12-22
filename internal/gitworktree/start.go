@@ -195,5 +195,9 @@ func uncommitted(ctx context.Context, log *slog.Logger, path string) int {
 	if err != nil {
 		return -1
 	}
-	return strings.Count(out, "\x00")
+	inside, err := dirtySubmodules(ctx, log, path)
+	if err != nil {
+		return -1
+	}
+	return strings.Count(out, "\x00") + len(inside)
 }

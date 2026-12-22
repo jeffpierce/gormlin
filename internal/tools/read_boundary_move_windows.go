@@ -3,6 +3,7 @@ package tools
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"unsafe"
@@ -32,11 +33,29 @@ func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle,
 	if opened, ok := d.boundary.confirmOpen(file, raw, verdict); !ok {
 		return opened, nil
 	}
-	if info, err := file.Stat(); only != nil && (err != nil || !os.SameFile(only, info)) {
+	checked, err := file.Stat()
+	if err != nil {
+		return verdict, err
+	}
+	if only != nil && !os.SameFile(only, checked) {
 		return replacedVerdict(raw, verdict.Path, notTheGivenFile), nil
+	}
+	if refused, carries := d.boundary.refuseCarrying(checked, raw, verdict.Path, false); carries {
+		return refused, nil
+	}
+	var placed []placedCredential
+	if !checked.Mode().IsRegular() {
+		placed = d.boundary.placedCredentials()
 	}
 	if err := renameOpen(file, into, toName, overwrite); err != nil {
 		return verdict, &os.LinkError{Op: "rename", Old: raw, New: filepath.Join(to.verdict.Path, toName), Err: err}
+	}
+	if class := displaced(placed); class != "" {
+		place := "it was put back"
+		if err := renameOpen(file, from, name, false); err != nil {
+			place = fmt.Sprintf("it could not be put back (%v) and is at %q", err, filepath.Join(to.verdict.Path, toName))
+		}
+		return carriedVerdict(raw, verdict.Path, class, "a credential location ("+class+") left its place with the entry; "+place), nil
 	}
 	return verdict, nil
 }

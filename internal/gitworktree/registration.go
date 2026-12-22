@@ -68,13 +68,9 @@ func OwnsLinkedCheckout(ctx context.Context, logger *slog.Logger, repo, path str
 	if !filepath.IsAbs(gitDir) {
 		gitDir = filepath.Join(path, gitDir)
 	}
-	common, err := runRaw(ctx, logger, repo, "rev-parse", "--git-common-dir")
+	common, err := commonDir(repo)
 	if err != nil {
 		return false, "", err
-	}
-	common = strings.TrimSpace(common)
-	if !filepath.IsAbs(common) {
-		common = filepath.Join(repo, common)
 	}
 	if !samePath(filepath.Dir(gitDir), filepath.Join(common, "worktrees")) {
 		return false, "gitdir_outside_repository_worktrees", nil
@@ -120,6 +116,15 @@ func registrations(ctx context.Context, logger *slog.Logger, repo string) (Regis
 	}
 	if len(rows) == 0 {
 		return Registration{}, nil, fmt.Errorf("git worktree list --porcelain returned no primary checkout for %q", repo)
+	}
+	// Git names the main checkout after the git folder it was given, which is
+	// hostgit's private one.
+	common, err := commonDir(repo)
+	if err != nil {
+		return Registration{}, nil, err
+	}
+	if rows[0].Path = common; filepath.Base(common) == ".git" {
+		rows[0].Path = filepath.Dir(common)
 	}
 	return rows[0], rows[1:], nil
 }

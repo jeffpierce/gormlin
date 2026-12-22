@@ -193,8 +193,9 @@ func (d *DirHandle) OpenEntry(name, raw string) (*os.File, ReadVerdict, error) {
 // Rename moves the entry name to the folder to. What moves is the entry that
 // was checked: on Windows through its own open handle, elsewhere by its
 // folder's handle and undone when another file was in its place. A file that
-// is also a credential file (a hard link) is refused, and so is one that is
-// not only, when only is given. A refusal is a verdict that is not Allowed and
+// is also a credential file (a hard link) is refused, and so is a folder or
+// link that a credential location is known through, and an entry that is not
+// only, when only is given. A refusal is a verdict that is not Allowed and
 // a nil error. An error that is EXDEV left both sides unchanged.
 func (d *DirHandle) Rename(name, raw string, to *DirHandle, toName string, overwrite bool, only fs.FileInfo) (ReadVerdict, error) {
 	verdict := d.entryVerdict(name)
@@ -207,8 +208,14 @@ func (d *DirHandle) Rename(name, raw string, to *DirHandle, toName string, overw
 	if only != nil && !d.HoldsDecided(name, only) {
 		return replacedVerdict(raw, verdict.Path, notTheDecidedPlace), nil
 	}
-	if info, err := to.root.Lstat(toName); overwrite && err == nil && !to.HoldsDecided(toName, info) {
-		return replacedVerdict(to.entryVerdict(toName).Path, to.verdict.Path, notTheDecidedPlace), nil
+	if info, err := to.root.Lstat(toName); overwrite && err == nil {
+		target := to.entryVerdict(toName).Path
+		if !to.HoldsDecided(toName, info) {
+			return replacedVerdict(target, to.verdict.Path, notTheDecidedPlace), nil
+		}
+		if refused, carries := d.boundary.refuseCarrying(info, target, target, false); carries {
+			return refused, nil // replacing a link takes it away too
+		}
 	}
 	verdict, err := d.rename(name, raw, verdict, to, toName, overwrite, only)
 	if err == nil && verdict.Allowed {

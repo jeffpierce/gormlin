@@ -3,8 +3,9 @@ package gitworktree
 import (
 	"context"
 	"log/slog"
-	"path/filepath"
 	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/hostgit"
 )
 
 // IgnoredPaths lists what the checkout's ignore rules hide, one entry per
@@ -35,14 +36,7 @@ func ReproducibleIgnored(p string) bool {
 
 // commonDir is the repository's shared git directory for the checkout at top,
 // as an absolute path. Branch refs live there and outlive any linked checkout.
-func commonDir(ctx context.Context, log *slog.Logger, top string) (string, error) {
-	dir, err := run(ctx, log, top, "rev-parse", "--git-common-dir")
-	if err != nil {
-		return "", err
-	}
-	dir = filepath.FromSlash(dir)
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(top, dir)
-	}
-	return filepath.Clean(dir), nil
+func commonDir(top string) (string, error) {
+	repository, err := hostgit.Locate(top)
+	return repository.CommonDir, err
 }
