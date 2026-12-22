@@ -21,10 +21,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/egress"
 )
 
-// Declared bounds. maxConnections is an invisible browser's, which shows one
-// agent's pages; a visible profile's owner sets Limit.
+// Declared bounds. Chromium opened about 250 connections at once through one
+// proxy (CEF 158, Windows), so maxConnections leaves room for heavy pages.
 const (
-	maxConnections = 128
+	maxConnections = 1024
 	handshakeTime  = 10 * time.Second
 	resolveTime    = 5 * time.Second
 	dialTime       = 15 * time.Second
@@ -46,8 +46,6 @@ type Options struct {
 	// Probed, when set, hears of each request to the listener's own port, by its
 	// path: relayed when it came through SOCKS (probe.go).
 	Probed func(nonce string, relayed bool)
-	// Limit is how many connections may be open; maxConnections when 0.
-	Limit int
 	// Refused hears of every connection refused, and of every open one closed
 	// because the rules changed. It must not wait.
 	Refused func(host string, port int, open bool, err error)
@@ -82,9 +80,6 @@ func Listen(o Options) (*Listener, error) {
 	inner, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("site check listener: %w", err)
-	}
-	if o.Limit == 0 {
-		o.Limit = maxConnections
 	}
 	l := &Listener{options: o, listener: inner, open: map[*connection]struct{}{}}
 	l.ctx, l.stop = context.WithCancel(context.Background())
@@ -166,12 +161,12 @@ func (l *Listener) admit(c *connection) bool {
 	if l.ctx.Err() != nil {
 		return false
 	}
-	if len(l.open) >= l.options.Limit {
+	if len(l.open) >= maxConnections {
 		l.bounded++
 		if now := time.Now(); now.Sub(l.boundLog) >= boundLogEvery {
 			l.boundLog = now
 			l.options.Log.Warn("browser site listener full", "module", "browser", "receipt", true, "port", l.Port(),
-				"limit", l.options.Limit, "turned_away", l.bounded, "cause", "too_many_open_connections", "effect", "connection_closed")
+				"limit", maxConnections, "turned_away", l.bounded, "cause", "too_many_open_connections", "effect", "connection_closed")
 		}
 		return false
 	}

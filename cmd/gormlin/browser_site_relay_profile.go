@@ -15,9 +15,8 @@ import (
 )
 
 const (
-	relaySettleTime  = 5 * time.Second        // for Chromium to follow the setting
-	relayProbeEvery  = 100 * time.Millisecond // between requests that test it
-	relayConnections = 1024                   // Chromium opened about 250 at once through one proxy (CEF 158, Windows)
+	relaySettleTime = 5 * time.Second        // for Chromium to follow the setting
+	relayProbeEvery = 100 * time.Millisecond // between requests that test it
 )
 
 var errSiteRelayMissing = errors.New("this tab's connections are not under the address check")
@@ -161,7 +160,7 @@ func (s *siteRelays) start(ctx context.Context, p *siteRelayProfile, d *siteDriv
 	r := &siteRelay{log: log, gate: s.gate, policies: s.policies, private: p.private}
 	r.uses.Store(&[]*siteRelayUse{})
 	r.listener, err = sitesocks.Listen(sitesocks.Options{Log: s.gate.log, Resolve: r.resolve, Policies: r.policiesFor, Before: r.awaitRequest,
-		Refused: r.refused, Limit: relayConnections, Probed: r.probed})
+		Refused: r.refused, Probed: r.probed})
 	if err != nil {
 		return nil, err
 	}
