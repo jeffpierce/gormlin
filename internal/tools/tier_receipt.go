@@ -208,6 +208,9 @@ func firstNonEmpty(values ...string) string {
 // readRefusalAdvice says what the operator can do about a Project-tier read
 // refusal. A credential location has no fix below Full access.
 func readRefusalAdvice(family, reason string) string {
+	if strings.Contains(reason, hardLinkUnprovenWords) {
+		return "Ask the operator to put a separate copy of the file in the project folder, or to change the tier to full access."
+	}
 	if strings.HasPrefix(reason, readRefusalPrefix+"no credential locations") {
 		return "Credential locations are never read in project mode; only full access reads them."
 	}

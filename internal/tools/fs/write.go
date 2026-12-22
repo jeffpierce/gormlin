@@ -87,7 +87,7 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 	}
 	var before *fileSnapshot
 	if overwrite && !appendMode {
-		before, err = snapshotFile(path)
+		before, err = snapshotFile(ctx, "write", path)
 		if err != nil && !os.IsNotExist(err) {
 			return it.ToolResult{}, mutationError("could not inspect replacement target", err)
 		}

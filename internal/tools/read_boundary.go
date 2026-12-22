@@ -55,6 +55,7 @@ type ReadBoundary struct {
 
 	mu    sync.Mutex
 	stats map[string]os.FileInfo // per call: ancestors looked at, nil when missing
+	links linkIndex              // per call: credential files with several names
 }
 
 type boundaryFolder struct {

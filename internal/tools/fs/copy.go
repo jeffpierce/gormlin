@@ -59,7 +59,7 @@ func (s *copiedIdentity) check(path string) error {
 
 // Copy to a sibling stage first. No destination is ever opened with O_TRUNC.
 func copyFile(ctx context.Context, source, destination string, overwrite bool) (*copiedIdentity, error) {
-	in, err := os.Open(source)
+	in, err := OpenRead(ctx, "move", source)
 	if err != nil {
 		return nil, err
 	}

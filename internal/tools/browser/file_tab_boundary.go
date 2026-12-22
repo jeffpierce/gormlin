@@ -2,6 +2,8 @@ package browser
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"time"
 
@@ -101,8 +103,22 @@ func (f *Family) refuseFileDocument(ctx context.Context, action, source, url str
 		Reason: "project mode reads only local file URLs that can be resolved to a path"}
 	if parseErr != nil {
 		verdict.Cause = parseErr.Error()
-	} else if verdict = boundary.Check(path); verdict.Allowed {
-		return nil
+	} else {
+		// Opened, not only resolved: a hard link to a credential file is told
+		// by the file, not by its path.
+		file, opened, err := boundary.Open(path)
+		if file != nil {
+			_ = file.Close()
+			return nil
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // the browser shows its own not-found page
+		}
+		if verdict.Cause = opened.Cause; err == nil {
+			verdict = opened
+		} else {
+			verdict.Cause = "the file could not be opened to check what it is: " + err.Error()
+		}
 	}
 	logDocumentRefusal(ctx, action, source, verdict)
 	what := "this tab shows a local file, and "

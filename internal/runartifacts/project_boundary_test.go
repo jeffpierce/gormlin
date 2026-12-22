@@ -36,6 +36,19 @@ func TestProjectArtifactPublishReadBoundary(t *testing.T) {
 	if err := os.WriteFile(ordinary, []byte("ordinary project file"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	profile := t.TempDir()
+	t.Setenv("HOME", profile)
+	t.Setenv("USERPROFILE", profile)
+	key := filepath.Join(profile, ".ssh", "id_test")
+	if err := os.MkdirAll(filepath.Dir(key), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(key, []byte("key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(key, filepath.Join(root, "linked.txt")); err != nil {
+		t.Fatal(err)
+	}
 	boundary := tools.NewReadBoundary([]string{root}, nil, tools.CredentialSources{CodexHome: credentialDir})
 	ctx := tools.WithReadBoundary(context.Background(), boundary)
 	store := &Store{objects: objects.Store{Root: filepath.Join(t.TempDir(), "objects")}}
@@ -46,8 +59,9 @@ func TestProjectArtifactPublishReadBoundary(t *testing.T) {
 	}
 	outsideCredential := filepath.Join(home, ".git-credentials")
 	for name, input := range map[string]seam.RunArtifactFileInput{
-		"outside credentials": {Path: outsideCredential, LocationIntent: "outside"},
-		"project credentials": {Path: filepath.ToSlash(filepath.Join(".codex", "auth.json")), LocationIntent: "workspace"},
+		"outside credentials":      {Path: outsideCredential, LocationIntent: "outside"},
+		"project credentials":      {Path: filepath.ToSlash(filepath.Join(".codex", "auth.json")), LocationIntent: "workspace"},
+		"hard link to credentials": {Path: "linked.txt", LocationIntent: "workspace"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := store.captureFile(ctx, root, input)

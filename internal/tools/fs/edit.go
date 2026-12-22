@@ -48,7 +48,7 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	if err != nil {
 		return it.ToolResult{}, newToolError(CodePath, "could not resolve edit target", err)
 	}
-	before, err := snapshotFile(path)
+	before, err := snapshotFile(ctx, "edit", path)
 	if err != nil {
 		slog.Default().InfoContext(ctx, "fs edit read failed", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be read", rawPath), err)

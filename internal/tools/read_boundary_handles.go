@@ -158,7 +158,7 @@ func (b *ReadBoundary) confirmOpen(file *os.File, raw string, verdict ReadVerdic
 	if err == nil {
 		opened := b.decide(raw, final, final, false)
 		if opened.Allowed {
-			return verdict, true
+			return b.confirmNotCredentialLink(file, raw, verdict)
 		}
 		if opened.Rule == ReadRuleCredential {
 			opened.Cause = "the file opened is inside a credential location (" + opened.PathClass + "): the path changed between the check and the open"
@@ -172,7 +172,7 @@ func (b *ReadBoundary) confirmOpen(file *os.File, raw string, verdict ReadVerdic
 	pathInfo, pathErr := os.Stat(verdict.Path)
 	again, againErr := pathid.Resolve(verdict.Path)
 	if handleErr == nil && pathErr == nil && againErr == nil && again == verdict.Path && os.SameFile(handleInfo, pathInfo) {
-		return verdict, true
+		return b.confirmNotCredentialLink(file, raw, verdict)
 	}
 	return changedVerdict(raw, verdict.Path, "the file opened is not the file checked: the path changed between the check and the open"), false
 }

@@ -36,7 +36,7 @@ func TestStagedWriteKeepsDarwinMetadata(t *testing.T) {
 	if !hasACL() {
 		t.Fatal("test setup: ACL not applied")
 	}
-	before, err := snapshotFile(path)
+	before, err := snapshotFile(context.Background(), "edit", path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestStagedWriteRefusesImmutableDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { unix.Chflags(path, 0) })
-	before, err := snapshotFile(path)
+	before, err := snapshotFile(context.Background(), "edit", path)
 	if err != nil {
 		t.Fatal(err)
 	}
