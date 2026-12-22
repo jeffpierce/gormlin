@@ -17,24 +17,88 @@ static void receipt(const char* cause, const char* effect, uint64_t profile, DWO
 static LRESULT CALLBACK guard_window(HWND hwnd, UINT message, WPARAM wp, LPARAM lp,
                                      UINT_PTR id, DWORD_PTR profile);
 
-/* Chromium can create an Aura menu host without a Win32 owner. Prefer an
- * exact native owner, then treat ambiguous creation on the single CEF UI
- * thread as Secure while a Secure browser is pending or live. */
-static uint64_t transient_profile(HWND parent) {
-  while (parent) {
-    uint64_t profile = (uintptr_t)GetPropW(parent, profile_property);
-    if (profile) return profile;
-    uint64_t owner = shim_lifecycle_native_window_profile((uintptr_t)parent);
-    if (owner) return owner;
-    parent = (GetWindowLongPtrW(parent, GWL_STYLE) & WS_CHILD)
-        ? GetParent(parent) : GetWindow(parent, GW_OWNER);
+/* The page a window belongs to: the first owner or parent that is a guarded
+ * transient or a window the lifecycle knows. */
+static int window_owner(HWND hwnd, uint64_t* profile) {
+  *profile = 0;
+  while (hwnd) {
+    *profile = (uintptr_t)GetPropW(hwnd, profile_property);
+    if (*profile) return SHIM_NATIVE_OWNER_PAGE;
+    int owner = shim_lifecycle_native_window_owner((uintptr_t)hwnd, profile);
+    if (owner != SHIM_NATIVE_OWNER_NONE) return owner;
+    hwnd = (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CHILD)
+        ? GetParent(hwnd) : GetWindow(hwnd, GW_OWNER);
   }
-  uint64_t profile = 0;
-  for (shim_lifecycle_browser_t* e = shim_lifecycle_browsers; e; e = e->next)
-    if (!e->retired && e->profile > profile) profile = e->profile;
-  return profile;
+  return SHIM_NATIVE_OWNER_NONE;
 }
 
+static int visible_under(uintptr_t handle, uintptr_t root) {
+  HWND hwnd = (HWND)handle;
+  return IsWindowVisible(hwnd) && (!root || GetAncestor(hwnd, GA_ROOT) == (HWND)root);
+}
+
+static uint64_t pending_profile(void) {
+  for (shim_lifecycle_browser_t* e = shim_lifecycle_browsers; e; e = e->next)
+    if (e->profile && !e->created && !e->retired && !shim_life_atomic_load(&e->envelope_released))
+      return e->profile;
+  return 0;
+}
+
+static HWND window_under_pointer(void) {
+  DWORD at = GetMessagePos();
+  POINT point = {(short)LOWORD(at), (short)HIWORD(at)};
+  HWND hwnd = WindowFromPoint(point);
+  return hwnd && GetWindowThreadProcessId(hwnd, NULL) == GetCurrentThreadId() ? hwnd : NULL;
+}
+
+/* The Secure profile a new top-level window belongs to, 0 for an ordinary
+ * one; *cause says how it was decided. A native owner settles it. Chromium
+ * creates its menu, list and tooltip hosts with no owner: those belong to the
+ * page being used, the focused one or the one under the pointer. A window that
+ * still can't be placed is Secure only while Secure content is on screen. */
+static uint64_t transient_profile(HWND parent, const char** cause) {
+  uint64_t profile, focused, pointed;
+  int owner = window_owner(parent, &profile);
+  *cause = "native_owner";
+  if (owner == SHIM_NATIVE_OWNER_PAGE) return profile;
+  if (owner == SHIM_NATIVE_OWNER_SHELL) {
+    /* The shell is one capture unit with the page it shows. */
+    *cause = "shell_owner";
+    return shim_lifecycle_window_profile_where(visible_under, (uintptr_t)GetAncestor(parent, GA_ROOT));
+  }
+  *cause = "secure_creation_pending";
+  if ((profile = pending_profile())) return profile;
+  HWND focus = GetFocus();
+  if (!focus) focus = GetActiveWindow();
+  HWND pointer = window_under_pointer();
+  int focus_owner = window_owner(focus, &focused), pointer_owner = window_owner(pointer, &pointed);
+  /* A page hidden by a tab switch can keep the native focus; it is not the
+   * page in use. One hidden by a sign-out still may not show anything. */
+  if (focused && !IsWindowVisible(focus) && shim_profile_show_allowed(focused)) {
+    focused = 0;
+    focus_owner = SHIM_NATIVE_OWNER_NONE;
+  }
+  *cause = "focused_page";
+  if (focused) return focused;
+  *cause = "page_under_pointer";
+  if (pointed) return pointed;
+  *cause = "ordinary_page_in_use";
+  if (focus_owner == SHIM_NATIVE_OWNER_PAGE || pointer_owner == SHIM_NATIVE_OWNER_PAGE) return 0;
+  *cause = "shell_in_use";
+  HWND shell = focus_owner == SHIM_NATIVE_OWNER_SHELL ? focus
+      : pointer_owner == SHIM_NATIVE_OWNER_SHELL ? pointer : NULL;
+  if (!shell) *cause = "owner_unknown";
+  return shim_lifecycle_window_profile_where(visible_under, (uintptr_t)(shell ? GetAncestor(shell, GA_ROOT) : NULL));
+}
+
+/* One line each time the reason windows are left ordinary changes, only while
+ * Secure content is on screen. */
+static void note_ordinary(const char* cause) {
+  static const char* last;
+  uint64_t profile = shim_lifecycle_window_profile_where(visible_under, 0);
+  if (!profile) last = NULL;
+  else if (cause != last) receipt(last = cause, "left_ordinary", profile, 0);
+}
 static int apply_exclusion(HWND hwnd, uint64_t profile) {
   if (!shim_profile_show_allowed(profile)) {
     receipt("secure_signed_out", "show_refused", profile, 0);
@@ -108,9 +172,12 @@ static LRESULT CALLBACK create_window(int code, WPARAM wp, LPARAM lp) {
     CREATESTRUCTW* create = ((CBT_CREATEWNDW*)lp)->lpcs;
     if (!(create->style & WS_CHILD) && create->hwndParent != HWND_MESSAGE &&
         !has_explicit_gate(create->lpszClass)) {
-      uint64_t profile = transient_profile(create->hwndParent);
+      const char* cause;
+      uint64_t profile = transient_profile(create->hwndParent, &cause);
       HWND hwnd = (HWND)wp;
-      if (profile) {
+      if (!profile) note_ordinary(cause);
+      else {
+        receipt(cause, "secure_owner_assigned", profile, 0);
         if (!SetPropW(hwnd, profile_property, (HANDLE)(uintptr_t)profile)) {
           receipt("native_profile_marker_failed", "creation_refused", profile, GetLastError());
           return 1;

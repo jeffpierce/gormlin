@@ -46,6 +46,12 @@ unsigned int shim_profile_hide(uint64_t generation,unsigned int* unconfirmed);
 int shim_window_native_hide(uintptr_t native_handle);
 #if defined(_WIN32)
 void shim_secure_transients_hide(uint64_t generation, unsigned int* confirmed, unsigned int* unconfirmed);
+/* What a native window is: unknown, the shell, or a page, popup or DevTools
+ * window, whose Secure profile is *profile (0: an ordinary page's). */
+enum { SHIM_NATIVE_OWNER_NONE=0, SHIM_NATIVE_OWNER_SHELL=1, SHIM_NATIVE_OWNER_PAGE=2 };
+int shim_lifecycle_native_window_owner(uintptr_t handle,uint64_t* profile);
+/* The profile of a Secure window that match accepts, 0 when none. */
+uint64_t shim_lifecycle_window_profile_where(int (*match)(uintptr_t handle,uintptr_t arg),uintptr_t arg);
 #endif
 uint64_t shim_lifecycle_browser_key(int handle);
 uint64_t shim_lifecycle_creation_key(int handle);

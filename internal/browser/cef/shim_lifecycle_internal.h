@@ -72,9 +72,6 @@ void shim_secure_surface_receipt(char* surface, char* cause, char* effect, uint6
 void shim_lifecycle_native_reservation_failed(void);
 void shim_lifecycle_native_reservation_settled(void);
 void shim_lifecycle_poll_windows(void);
-#if defined(_WIN32)
-uint64_t shim_lifecycle_native_window_profile(uintptr_t handle);
-#endif
 #if defined(_WIN32) || defined(__linux__)
 int shim_devtools_quarantine_ready(void);
 void shim_devtools_stop(void);

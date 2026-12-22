@@ -49,9 +49,18 @@ static void hide_if_hidden(life_window_t* w) {
  * profile) is always allowed. */
 int shim_profile_show_allowed(uint64_t generation) { return !profile_hidden(generation); }
 #if defined(_WIN32)
-uint64_t shim_lifecycle_native_window_profile(uintptr_t handle) {
- if(handle)for(life_window_t* w=windows;w;w=w->next)
-  if(w->native_handle==handle && w->profile)return w->profile;
+int shim_lifecycle_native_window_owner(uintptr_t handle,uint64_t* profile) {
+ int owner=SHIM_NATIVE_OWNER_NONE;*profile=0;
+ if(handle)for(life_window_t* w=windows;w;w=w->next){
+  if(w->native_handle!=handle)continue;
+  owner=w->kind==SHIM_WINDOW_SHELL?SHIM_NATIVE_OWNER_SHELL:SHIM_NATIVE_OWNER_PAGE;
+  if(w->profile){*profile=w->profile;break;}
+ }
+ return owner;
+}
+uint64_t shim_lifecycle_window_profile_where(int (*match)(uintptr_t,uintptr_t),uintptr_t arg) {
+ for(life_window_t* w=windows;w;w=w->next)
+  if(w->profile && w->native_handle && match(w->native_handle,arg))return w->profile;
  return 0;
 }
 #endif
