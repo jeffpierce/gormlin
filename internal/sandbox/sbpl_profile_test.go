@@ -16,7 +16,7 @@ func TestProjectSeatbeltProfile(t *testing.T) {
 	readDeny := strings.Index(profile, "(deny file-read* file-map-executable)")
 	readGrant := strings.Index(profile, "(allow file-read* file-map-executable ")
 	writeGrant := strings.Index(profile, "(allow file-write* ")
-	credentialDeny := strings.Index(profile, `(deny file-read* file-write* file-map-executable (subpath "/project/auth\"file"))`)
+	credentialDeny := strings.Index(profile, `(deny file* (subpath "/project/auth\"file"))`)
 	if !(readDeny >= 0 && readDeny < readGrant && readGrant < writeGrant && writeGrant < credentialDeny) {
 		t.Fatalf("Project rules out of order:\n%s", profile)
 	}

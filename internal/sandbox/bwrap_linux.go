@@ -50,18 +50,19 @@ func (c *Confiner) wrap(l launchSpec, exe string, args []string) (wrapped, error
 		if err != nil {
 			return wrapped{}, err
 		}
-		argv, err := projectBwrapArgs(l)
-		if err != nil {
-			return wrapped{}, err
-		}
 		thread, err := projectLaunchThread()
 		if err != nil {
 			return wrapped{}, fmt.Errorf("%w: %v", ErrNoMechanism, err)
 		}
-		if err := projectSandboxProbe(thread.run, path, l.workspace, append(argv, "/usr/bin/true")); err != nil {
+		argv, release, err := projectBwrapArgs(l)
+		if err != nil {
 			return wrapped{}, err
 		}
-		return wrapped{exe: path, args: append(append(argv, exe), args...), mechanism: "bwrap", launchThread: thread.run, socketGuard: thread.guard}, nil
+		if err := projectSandboxProbe(thread.run, path, l.workspace, append(argv, "/usr/bin/true")); err != nil {
+			release()
+			return wrapped{}, err
+		}
+		return wrapped{exe: path, args: append(append(argv, exe), args...), mechanism: "bwrap", release: release, launchThread: thread.run, socketGuard: thread.guard}, nil
 	}
 	bwrap, err := bwrapPath()
 	if err != nil {
@@ -103,7 +104,7 @@ func bwrapArgs(l launchSpec, exe string, args []string) []string {
 	if l.full {
 		root = "--bind"
 	}
-	out := []string{"--die-with-parent", "--unshare-pid", root, "/", "/", "--proc", "/proc", "--dev", "/dev",
+	out := []string{"--die-with-parent", "--new-session", "--unshare-pid", root, "/", "/", "--proc", "/proc", "--dev", "/dev",
 		"--bind", l.workspace, l.workspace, "--bind", l.temp, l.temp}
 	if l.cache != "" {
 		out = append(out, "--bind", l.cache, l.cache)

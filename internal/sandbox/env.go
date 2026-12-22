@@ -20,7 +20,7 @@ var windowsKeep = []string{
 // folder, GORMLIN_WORKSPACE, then extra (NAME=value) which wins. Nothing else
 // of the host environment crosses.
 func MinimalEnv(host []string, workspace, temp string, extra []string) []string {
-	keep := map[string]bool{"PATH": true, "HOME": true, "LANG": true}
+	keep := map[string]bool{"PATH": true, "HOME": true, "LANG": true, "USER": true, "LOGNAME": true}
 	if runtime.GOOS == "windows" {
 		for _, n := range windowsKeep {
 			keep[n] = true

@@ -13,7 +13,13 @@ type ProjectReadBoundary struct {
 	// SharedGitLink is the same folder as the project's .git file spells it,
 	// when that goes through a link.
 	SharedGitLink string
+	// NoWrite are the places in the project an operator's rule keeps the file
+	// tools from changing; Root itself when a rule covers the whole project.
+	NoWrite []string
 }
+
+// ProjectDeniedByRule is the class of a place an operator's Deny rule closes.
+const ProjectDeniedByRule = "denied_by_rule"
 
 // ProjectDeniedPath pairs one blocked location with a safe diagnostic class.
 type ProjectDeniedPath struct {
