@@ -30,11 +30,11 @@ func (b *browserWiring) publishedSecurePromptLocked(p pendingPagePrompt) (*bridg
 		return nil, "popup_withheld"
 	case p.popupID != 0 && !b.popupProtectedLocked(p.popupID):
 		return nil, "popup_protection_not_confirmed_yet"
-	case p.popupID == 0 && b.identityHeldLocked(tab):
-		return nil, "tab_identity_held"
 	case tab != nil && out.TabID != b.activeTabID:
 		out.Origin, out.Permissions, out.App, out.RecoveryDetail = "", []string{}, "", ""
 		return &out, "tab_not_active"
+	case p.popupID == 0 && b.identityHeldLocked(tab):
+		return nil, "tab_identity_held"
 	case tab == nil && (active == nil || !active.Secure):
 		// The shell draws a closed tab's request over any tab; over a normal
 		// one it would keep the window out of screen capture.

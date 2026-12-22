@@ -90,6 +90,12 @@ func TestSecurePageTextHoldsTheExclusion(t *testing.T) {
 				t.Fatal("the exclusion may be released while the text is drawn")
 			}
 			r.stage("normal")
+			r.b.mu.Lock()
+			row := r.b.tabSnapshotsLocked()[1]
+			r.b.mu.Unlock()
+			if row.Title != secureTabNeutralTitle || row.URL != "" || row.FaviconURL != "" {
+				t.Fatalf("a normal tab is in front and the strip still names the secure page: %+v", row)
+			}
 			page := r.publish()
 			for _, p := range page.prompts {
 				if p.Secure || p.Origin != "" {
