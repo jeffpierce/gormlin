@@ -197,7 +197,7 @@ func TestReleaseUndispatchedPushes(t *testing.T) {
 // Shutdown's release of unresolved work admissions pushes for each conversation.
 func TestReleasePendingWorkOnShutdownPushes(t *testing.T) {
 	op, a := parkingOp()
-	op.pendingWork = &pendingWorkAttempt{job: &dispatchJob{op: op}}
+	op.pendingWork = &pendingWorkAttempt{job: &dispatchJob{op: op}, owner: &retainedWorkPermit{state: &retainedWorkFixture{}}}
 	probe := attachProbe(a)
 	a.releasePendingWorkOnShutdown()
 	pushes, _ := probe.since(0)

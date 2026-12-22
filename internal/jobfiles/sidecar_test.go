@@ -21,6 +21,7 @@ func TestReviewSidecarFollowsItsJobThroughTheLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(files, nil)
+	t.Cleanup(func() { _ = s.Close() }) // its index is written in the background
 	if err := s.WriteSidecar("run1", ReviewExt, map[string]int{"n": 1}); err == nil {
 		t.Fatal("sidecar written for a job with no job file")
 	}

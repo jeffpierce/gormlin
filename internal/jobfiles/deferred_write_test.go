@@ -25,6 +25,7 @@ func TestDeferredWriteFailureKeepsIndexAndNotifiesAfterUnlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := New(files, nil)
+	t.Cleanup(func() { _ = store.Close() }) // its index is written in the background
 	if err = store.Write(Job{ID: "one", Kind: "synthetic", State: StateDone}); err != nil {
 		t.Fatal(err)
 	}
