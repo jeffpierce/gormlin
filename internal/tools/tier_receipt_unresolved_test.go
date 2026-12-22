@@ -31,7 +31,13 @@ func TestTierReceiptUnresolvedPathTextDoesNotSelectChildTierAdvice(t *testing.T)
 }
 
 func TestResolveProjectWritePathJoinsResolverCausesOnceOnOneLine(t *testing.T) {
-	root := t.TempDir()
+	// The walk names each parent by where it really lies, so the entry it could not
+	// follow has the temp folder's long, unlinked name: GitHub's Windows runner has
+	// it as RUNNER~1, macOS behind a link.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	first, second := filepath.Join(root, "L1"), filepath.Join(root, "L2")
 	if err := os.Symlink(second, first); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
