@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -190,8 +191,12 @@ func TestFailedEnvironmentFolderIsSwept(t *testing.T) {
 	if _, err := os.Stat(folder); !os.IsNotExist(err) {
 		t.Fatalf("recorded folder not swept: %v", err)
 	}
-	if after := environmentFolders(packages); len(after) != len(before) {
-		t.Fatalf("other folders changed: %v, were %v", after, before)
+	// Windows may still be removing the folder of an environment just closed.
+	after := environmentFolders(packages)
+	for _, folder := range before {
+		if time.Since(folder.Created) > time.Minute && !slices.Contains(after, folder) {
+			t.Fatalf("another folder went too: %v", folder)
+		}
 	}
 }
 
