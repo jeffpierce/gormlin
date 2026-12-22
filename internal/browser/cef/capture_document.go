@@ -53,17 +53,20 @@ func (h *Host) readCaptureDocument(handle Handle, onUI func(func() error) error)
 	}
 	// The effect sends its answer: a dispatch whose caller stopped waiting can
 	// still run later, and must not write into a returned value.
-	read := make(chan CaptureDocument, 1)
+	type answer struct {
+		doc CaptureDocument
+		err error
+	}
+	read := make(chan answer, 1)
 	if err := onUI(func() error {
 		doc, err := captureDocumentOnUI(handle)
-		if err == nil {
-			read <- doc
-		}
-		return err
+		read <- answer{doc, err}
+		return nil
 	}); err != nil {
 		return CaptureDocument{}, err
 	}
-	return <-read, nil
+	got := <-read
+	return got.doc, got.err
 }
 
 type frameCollector struct {

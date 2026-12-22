@@ -32,8 +32,9 @@ type ReplacedFile struct {
 type DocumentReader func(ctx context.Context) (DocumentIdentity, error)
 
 // GuardFileNavigation has gate decide every local file the bound browser's
-// page is about to open while this action's run drives it. nil removes it.
-type GuardFileNavigation func(ctx context.Context, gate func(url string) error)
+// page is about to open, or (resource) load as an image, style or script,
+// while this action's run drives it. nil removes it.
+type GuardFileNavigation func(ctx context.Context, gate func(url string, resource bool) error)
 
 // replacedPixels is how long a picture can still show a page after another
 // replaced it. Chromium keeps the old page on screen until the new one draws

@@ -90,9 +90,12 @@ cef_resource_request_handler_t* CEF_CALLBACK shim_nav_resource_request_handler(
     cef_request_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
     cef_request_t* request, int is_navigation, int is_download,
     const cef_string_t* request_initiator, int* disable_default_handling) {
-  (void)self, (void)is_download, (void)request_initiator, (void)disable_default_handling;
-  cef_resource_request_handler_t* handler =
-      resource_request_handler(browser, frame, request, is_navigation);
+  (void)self, (void)is_download, (void)request_initiator;
+  cef_resource_request_handler_t* handler = NULL;
+  if (shim_file_resource_refused(browser, request, is_navigation))
+    *disable_default_handling = 1; /* and no handler: CEF cancels the request */
+  else
+    handler = resource_request_handler(browser, frame, request, is_navigation);
   release_resource_args(browser, frame, request, NULL);
   return handler;
 }

@@ -10,8 +10,9 @@
 extern void goCefCaptureFrame(uintptr_t collector, int is_main, unsigned short* id,
                               int id_len, unsigned short* url, int url_len);
 extern void goCefFileFramesChanged(int handle);
-extern int goCefFileNavigationAllowed(int handle, int opener_handle,
+extern int goCefFileNavigationAllowed(int browser_id, int handle, int opener_handle,
                                       unsigned short* url, int url_len);
+extern int goCefFileResourceAllowed(int browser_id, unsigned short* url, int url_len);
 
 static void report_frame(cef_frame_t* frame, uintptr_t collector) {
   cef_string_userfree_t id = frame->get_identifier(frame);
@@ -57,7 +58,7 @@ static int document_readable(shim_slot_t* slot) {
 unsigned long long shim_capture_document(int handle, uintptr_t collector) {
   shim_slot_t* slot = shim_slot_get(handle);
   if (!document_readable(slot) || !report_frames(slot->browser, collector)) return 0;
-  return slot->document_revision;
+  return slot->document_revision + 1; /* 0 is no answer, also before any navigation */
 }
 
 static int file_url(const cef_string_t* url) {
@@ -97,7 +98,7 @@ int shim_file_url_refused(cef_browser_t* browser, const cef_string_t* url) {
   id = browser->get_identifier(browser);
   handle = shim_table_find_by_browser_id(id);
   slot = handle != 0 ? shim_slot_get(handle) : NULL;
-  return !goCefFileNavigationAllowed(handle, slot != NULL ? slot->popup_opener : shim_popup_opener_handle(id),
+  return !goCefFileNavigationAllowed(id, handle, slot != NULL ? slot->popup_opener : shim_popup_opener_handle(id),
                                      (unsigned short*)url->str, (int)url->length);
 }
 
@@ -107,6 +108,19 @@ int shim_file_navigation_refused(cef_browser_t* browser, cef_request_t* request)
   if (request == NULL) return 0;
   url = request->get_url(request);
   refused = shim_file_url_refused(browser, url);
+  if (url != NULL) p_cef_string_userfree_utf16_free(url);
+  return refused;
+}
+/* CEF's IO thread, where no slot may be read: Go knows this browser id from the
+ * file: navigation that made the page. A page can only load a file as an image,
+ * style or script when it is a file itself. */
+int shim_file_resource_refused(cef_browser_t* browser, cef_request_t* request, int is_navigation) {
+  cef_string_userfree_t url;
+  int refused;
+  if (browser == NULL || request == NULL || is_navigation) return 0;
+  url = request->get_url(request);
+  refused = file_url(url) && !goCefFileResourceAllowed(browser->get_identifier(browser),
+                                                       (unsigned short*)url->str, (int)url->length);
   if (url != NULL) p_cef_string_userfree_utf16_free(url);
   return refused;
 }

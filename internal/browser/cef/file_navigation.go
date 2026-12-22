@@ -13,10 +13,11 @@ import (
 	"time"
 )
 
-// FileNavigationGate decides one file: URL a frame is about to load: nil lets
-// it load. It runs on the CEF UI thread inside on_before_browse, so it must not
-// wait on that thread or call back into the Host.
-type FileNavigationGate func(url string) error
+// FileNavigationGate decides one file: URL a frame is about to open, or
+// (resource) an image, style or script a page is about to load: nil lets it.
+// It runs on CEF's UI or IO thread inside the callback that asks, so it must
+// not wait on those threads or call back into the Host.
+type FileNavigationGate func(url string, resource bool) error
 
 // replacedFileKeep bounds how long a file a frame stopped showing is
 // remembered; it covers the longest capture plus the picture's own lag.
@@ -25,12 +26,17 @@ const replacedFileKeep = 30 * time.Second
 // fileScopes holds, per live browser, the gate an agent's Project-mode action
 // set and the local files its frames show. Package-level because exactly one
 // Host runs per process (see activeHost).
-var fileScopes = fileScopeTable{scopes: map[Handle]*fileScope{}}
+var fileScopes = fileScopeTable{scopes: map[Handle]*fileScope{}, pages: map[int]filePage{}}
 
 type fileScopeTable struct {
 	mu     sync.Mutex
 	scopes map[Handle]*fileScope
+	pages  map[int]filePage // by native browser id, for the IO thread
 }
+
+// filePage is a browser that opened a local file: its own handle (0 for a
+// popup window) and its opener's.
+type filePage struct{ handle, opener Handle }
 
 type fileScope struct {
 	gate     FileNavigationGate
@@ -89,7 +95,8 @@ func (t *fileScopeTable) gate(handle Handle) FileNavigationGate {
 
 // SetFileNavigationGate has gate decide every file: URL a frame of this
 // browser, or of a popup its page opens, is about to load: a followed link, a
-// script, history or an iframe alike. nil removes it.
+// script, history or an iframe alike, and every file its pages load as an
+// image, style or script. nil removes it.
 func (h *Host) SetFileNavigationGate(handle Handle, gate FileNavigationGate) {
 	fileScopes.mu.Lock()
 	defer fileScopes.mu.Unlock()
@@ -116,24 +123,44 @@ func isFileURL(url string) bool {
 }
 
 //export goCefFileNavigationAllowed
-func goCefFileNavigationAllowed(handle, opener C.int, raw *C.ushort, rawLen C.int) C.int {
-	owner := Handle(handle)
+func goCefFileNavigationAllowed(browserID, handle, opener C.int, raw *C.ushort, rawLen C.int) C.int {
+	page := filePage{handle: Handle(handle), opener: Handle(opener)}
+	fileScopes.mu.Lock()
+	fileScopes.pages[int(browserID)] = page // before the page can ask for anything
+	fileScopes.mu.Unlock()
+	return page.allowed(decodeUTF16(raw, rawLen), false)
+}
+
+//export goCefFileResourceAllowed
+func goCefFileResourceAllowed(browserID C.int, raw *C.ushort, rawLen C.int) C.int {
+	fileScopes.mu.Lock()
+	page := fileScopes.pages[int(browserID)]
+	fileScopes.mu.Unlock()
+	return page.allowed(decodeUTF16(raw, rawLen), true)
+}
+
+func (p filePage) allowed(url string, resource bool) C.int {
+	owner := p.handle
 	gate := fileScopes.gate(owner)
 	if gate == nil {
-		owner = Handle(opener)
+		owner = p.opener
 		gate = fileScopes.gate(owner)
 	}
 	if gate == nil {
 		return 1
 	}
 	started := time.Now()
-	if gate(decodeUTF16(raw, rawLen)) == nil {
+	if gate(url, resource) == nil {
 		return 1
 	}
 	if h := getActiveHost(); h != nil {
+		effect := "navigation_cancelled_page_unchanged"
+		if resource {
+			effect = "resource_not_loaded"
+		}
 		h.log.Info("cef.file_navigation.refused", "module", moduleBrowser, "receipt", true,
-			"handle", int(handle), "gate_handle", int(owner), "cause", "project_read_boundary",
-			"effect", "navigation_cancelled_page_unchanged", "decision_us", time.Since(started).Microseconds())
+			"handle", int(p.handle), "gate_handle", int(owner), "cause", "project_read_boundary",
+			"effect", effect, "decision_us", time.Since(started).Microseconds())
 	}
 	return 0
 }
@@ -150,5 +177,10 @@ func goCefFileFramesChanged(handle C.int) {
 func goCefFileScopeRetired(handle C.int) {
 	fileScopes.mu.Lock()
 	delete(fileScopes.scopes, Handle(handle))
+	for id, page := range fileScopes.pages {
+		if page.handle == Handle(handle) || page.handle == 0 && page.opener == Handle(handle) {
+			delete(fileScopes.pages, id)
+		}
+	}
 	fileScopes.mu.Unlock()
 }

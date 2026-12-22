@@ -42,7 +42,7 @@ func documentIdentity(doc cef.CaptureDocument) browsertools.DocumentIdentity {
 // guardFileNavigation puts a Project-mode action's gate on the tab it drives.
 // The person's browser is never held to an agent's boundary: the gate ends
 // with the operation, and as soon as the person acts or has the input back.
-func (b *browserWiring) guardFileNavigation(ctx context.Context, gate func(url string) error) {
+func (b *browserWiring) guardFileNavigation(ctx context.Context, gate func(url string, resource bool) error) {
 	binding, ok := browserTargetFromContext(ctx)
 	if !ok {
 		return
@@ -52,7 +52,7 @@ func (b *browserWiring) guardFileNavigation(ctx context.Context, gate func(url s
 		return
 	}
 	done, epoch := tools.ExecutionContextFrom(ctx).OperationDone, b.fileGateEpoch.Load()
-	b.adapter.host.SetFileNavigationGate(binding.handle, func(url string) error {
+	b.adapter.host.SetFileNavigationGate(binding.handle, func(url string, resource bool) error {
 		select {
 		case <-done:
 			return nil
@@ -61,11 +61,11 @@ func (b *browserWiring) guardFileNavigation(ctx context.Context, gate func(url s
 		if b.fileGateEpoch.Load() != epoch {
 			return nil
 		}
-		return gate(url)
+		return gate(url, resource)
 	})
 }
 
 // guardFileNavigation gates this run's own browser, which nobody else uses.
-func (s *headlessSurface) guardFileNavigation(_ context.Context, gate func(url string) error) {
+func (s *headlessSurface) guardFileNavigation(_ context.Context, gate func(url string, resource bool) error) {
 	s.session.SetFileNavigationGate(gate)
 }

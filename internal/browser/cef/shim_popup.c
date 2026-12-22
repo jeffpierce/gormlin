@@ -111,9 +111,9 @@ static int CEF_CALLBACK on_before_popup(
             (as_tab << 22) | (((int)target_disposition & 0x3f) << 23);
   /* Another application's link opens no tab or window, whatever the cap:
    * it is offered on the opener's tab like a same-tab link. */
-  if (shim_popup_opener_kind(handle) != SHIM_CONTEXT_PRIVATE &&
-      shim_app_link_popup_kept(browser, handle, target_url, user_gesture)) return 1;
-  if (shim_file_url_refused(browser, target_url)) return 1;
+  if ((shim_popup_opener_kind(handle) != SHIM_CONTEXT_PRIVATE &&
+       shim_app_link_popup_kept(browser, handle, target_url, user_gesture)) ||
+      shim_file_url_refused(browser, target_url)) return 1;
   if (!as_tab && (popup_count() >= POPUP_MAX || !shim_lifecycle_popup_capacity_reserve_current())) {
     shim_emit_event(handle, SHIM_EV_POPUP_REFUSED, target_url, popup_count());
     return 1;
