@@ -36,8 +36,8 @@ func TestProjectWindowsRefusals(t *testing.T) {
 		t.Log(err)
 	}
 	cmd := Params{Command: "cmd.exe", Args: []string{"/c", "exit"}}
-	refused(filepath.VolumeName(home)+`\`, cmd, "whole drive")
-	refused(filepath.Dir(home), cmd, "contains your user profile")
+	refused(filepath.VolumeName(home)+`\`, cmd, "contains your home folder")
+	refused(filepath.Dir(home), cmd, "contains your home folder")
 	refused(w.project, Params{Command: "wsl.exe", Args: []string{"true"}}, "WSL")
 	refused(w.project, Params{Command: `C:\Program Files\WindowsApps\Some.App_1\pwsh.exe`, Args: []string{"-v"}}, "Microsoft Store")
 	w.rules[0].Scope = "path:" + filepath.Dir(home)
