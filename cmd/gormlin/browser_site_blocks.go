@@ -142,11 +142,16 @@ func (g *siteGate) refuse(c siteCheck, d *siteDriver, err error) {
 }
 
 func (g *siteGate) recordBlock(r cef.SiteRequest, d *siteDriver, err error) {
-	rule, cause := browserSiteBlockFailure(r.URL, err)
-	host, effect := siteURLHost(r.URL), "request_cancelled"
+	effect := "request_cancelled"
 	if r.Hop == cef.SiteHopCommit {
 		effect = "page_replaced_with_blank"
 	}
+	g.recordBlockAs(r, d, err, effect)
+}
+
+func (g *siteGate) recordBlockAs(r cef.SiteRequest, d *siteDriver, err error, effect string) {
+	rule, cause := browserSiteBlockFailure(r.URL, err)
+	host := siteURLHost(r.URL)
 	args := []any{"module", "browser", "receipt", true, "tab_id", d.tabID, "operation_id", d.operation,
 		"agent_id", d.agent, "hop_kind", string(r.Hop), "url_host", host, "rule", rule, "cause", cause,
 		"error", err.Error(), "effect", effect}

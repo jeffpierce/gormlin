@@ -186,6 +186,9 @@ func (b *browserWiring) siteRulesChanged() {
 	}
 	b.adapter.host.ArmWebRTC(b.anySiteRules())
 	for id, d := range *b.siteGate.drivers.Load() {
+		if listener := d.sockets.Load(); listener != nil {
+			listener.Recheck()
+		}
 		if !d.active() || d.webRTC.applied.Load() || !b.siteRulesFor(d.agent) {
 			continue
 		}

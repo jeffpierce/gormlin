@@ -10,6 +10,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/origin"
+	"github.com/jeffpierce/gormlin/internal/browser/sitesocks"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -27,9 +28,10 @@ type siteDriver struct {
 	released     atomic.Bool
 	commit       atomic.Pointer[siteCommit]
 	webRTC       siteWebRTC
-	// A private browser's (browser_site_private.go): what to do when its agent
-	// gets its first site rule; who hears of a refusal before Chromium does, on
-	// CEF's threads.
+	// A private browser's (browser_site_private.go): its listener; what to do
+	// when its agent gets its first site rule; who hears of a refusal before
+	// Chromium does, on CEF's threads.
+	sockets    atomic.Pointer[sitesocks.Listener]
 	onNewRules func()
 	onRefused  func(cef.SiteRequest, error)
 }
