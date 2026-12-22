@@ -51,7 +51,11 @@ func projectThreadPolicyFor(req seam.DispatchRequest, transport Transport, log *
 		return nil, p.refuse("preflight", "project_boundary_unavailable", "The host could not supply the Project-mode read boundary.")
 	}
 	filesystem := map[string]any{":root": "deny", ":minimal": "read", ":tmpdir": "deny", ":slash_tmp": "deny"}
-	if req.Purpose == seam.PurposeContextCompaction {
+	if why := p.boundary.ReadOnly; why != nil {
+		p.log.Warn("Codex Project turn reads its folder and writes nothing there", "project_root", p.boundary.Root,
+			"cause_type", "project_read_only_"+why.Class, "cause", why.Message)
+	}
+	if req.Purpose == seam.PurposeContextCompaction || p.boundary.ReadOnly != nil {
 		filesystem[":workspace_roots"] = map[string]string{".": "read"}
 	} else if info, err := os.Lstat(filepath.Join(p.boundary.Root, ".git")); err != nil || info.IsDir() {
 		// Codex keeps .git read-only unless a rule names it, and then nothing can
@@ -91,7 +95,7 @@ func projectThreadPolicyFor(req seam.DispatchRequest, transport Transport, log *
 	p.id = fmt.Sprintf("%s-%x", projectProfilePrefix, sha256.Sum256(encoded))
 	p.config = map[string]any{"permissions": map[string]any{p.id: map[string]any{
 		"extends": ":workspace", "filesystem": filesystem,
-	}}, "shell_environment_policy": map[string]any{"set": environment}}
+	}}, "shell_environment_policy": map[string]any{"set": environment}, "projects": p.untrusted()}
 	if runtime.GOOS == "windows" {
 		// The unelevated Windows sandbox cannot enforce read denials. MXC can
 		// enforce them without changing machine configuration or prompting.

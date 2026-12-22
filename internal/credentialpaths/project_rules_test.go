@@ -93,4 +93,10 @@ func TestProjectBoundaryRefusesLinksOnTheWayToAProtectedPlace(t *testing.T) {
 			t.Errorf("%s: %v, want the link %q", place, err, wanted)
 		}
 	}
+	// Where nothing is written no link can be pointed elsewhere.
+	if _, err := ProjectBoundary(project, nil, "agent:test", Sources{ProgramDir: project, EnrolledFiles: func() ([]string, error) {
+		return []string{filepath.Join(inside, "sa.json")}, nil
+	}}); err != nil {
+		t.Errorf("a project that is only read: %v", err)
+	}
 }

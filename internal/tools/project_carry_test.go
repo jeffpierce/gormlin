@@ -16,8 +16,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/workspace"
 )
 
-// homeProject is a scratch home folder that is itself the project.
-func homeProject(t *testing.T) (home string, call func(args map[string]any) tools.ToolResult) {
+// homeProject is a project below a scratch home folder, with two credential
+// locations that were moved into it by configuration.
+func homeProject(t *testing.T) (project string, call func(args map[string]any) tools.ToolResult) {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -25,8 +26,13 @@ func homeProject(t *testing.T) (home string, call func(args map[string]any) tool
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	home = filepath.Join(home, "project")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GH_CONFIG_DIR", filepath.Join(home, ".config", "gh"))
 	t.Setenv("CODEX_HOME", "")
-	policy := tools.TierPolicy{DataRoot: filepath.Join(t.TempDir(), "data"), CodexHome: filepath.Join(home, "a long outer folder", "deep", "codex")}
+	policy := tools.TierPolicy{DataRoot: filepath.Join(t.TempDir(), "data"), ClaudeCredentialsPath: filepath.Join(home, "a long outer folder", "deep", "codex", "auth.json")}
 	registry := tools.NewRegistry(policy)
 	registry.RegisterRich(fs.FamilyDefinition(), func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		return fs.Dispatch(workspace.WithDefaultRoot(ctx, workspace.Root{Path: home, Source: "test"}), policy, call.Arguments)

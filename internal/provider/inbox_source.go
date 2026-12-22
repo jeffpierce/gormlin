@@ -35,7 +35,9 @@ func HostContextInstructions(req seam.DispatchRequest) string {
 		parts = append(parts, "Your assigned Git worktree is "+strconv.Quote(req.AssignedWorktree)+
 			". Use relative file paths and omit exec workdir to work there. "+keep+" Other runs can have the same task name.")
 	}
-	if linkedProject {
+	if req.ProjectReadBoundary != nil && req.ProjectReadBoundary.ReadOnly != nil {
+		parts = append(parts, req.ProjectReadBoundary.ReadOnly.Message+" The commands you run yourself, without the exec tool, can read there but not write.")
+	} else if linkedProject {
 		parts = append(parts, "This project is a linked git worktree. Its repository's git folder is outside the project, and your commands can only read it: git status, log and diff work, but committing and any other git command that writes to the repository needs Full mode.")
 	}
 	parts = append(parts, req.GoalInstructions, RelatedGoalContextInstructions(req.RelatedGoalContext), media, req.SkillsIndex)

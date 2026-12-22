@@ -36,8 +36,12 @@ func newReadBoundaryFixture(t *testing.T) *readBoundaryFixture {
 	writeFixtureFile(t, filepath.Join(f.home, "notes", "added.txt"), "added folder text\n")
 	writeFixtureFile(t, filepath.Join(f.home, ".ssh", "id_test"), "PRIVATE KEY MATERIAL\n")
 	policy := tools.TierPolicy{SecurityRules: func() []seam.PermissionRule { return f.rules }, DataRoot: filepath.Join(base, "data")}
-	f.registry = tools.NewRegistry(policy)
-	project := f.project
+	return f.withPolicy(f.project, policy)
+}
+
+// withPolicy points the fixture at another project folder and policy.
+func (f *readBoundaryFixture) withPolicy(project string, policy tools.TierPolicy) *readBoundaryFixture {
+	f.project, f.registry = project, tools.NewRegistry(policy)
 	f.registry.RegisterRich(fs.FamilyDefinition(), func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		ctx = workspace.WithDefaultRoot(ctx, workspace.Root{Path: project, Source: "test"})
 		return fs.Dispatch(ctx, policy, call.Arguments)

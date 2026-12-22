@@ -69,6 +69,9 @@ func (t *Tool) projectBoundary(ctx context.Context, root, cwd string, agent seam
 	if err != nil || boundary == nil || boundary.Root == "" {
 		return nil, projectRefusal(ctx, "project_boundary_unavailable", "The host could not resolve the Project-mode read boundary", err)
 	}
+	if boundary.ReadOnly != nil {
+		return nil, projectRefusal(ctx, "project_read_only_"+boundary.ReadOnly.Class, boundary.ReadOnly.Message, nil)
+	}
 	realCWD, err := filepath.EvalSymlinks(cwd)
 	if err == nil {
 		var rel string

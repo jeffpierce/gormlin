@@ -83,6 +83,9 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 		if host := provider.HostContextInstructions(req); host != "" {
 			instructions += "\n\n" + host
 		}
+		if own := project.projectInstructions(); own != "" {
+			instructions += "\n\n" + own
+		}
 		params := map[string]any{"model": req.Binding.VendorModelID, "developerInstructions": instructions,
 			"approvalPolicy": policy.approval, "sandbox": policy.sandbox}
 		if req.WorkspaceRoot != "" {
