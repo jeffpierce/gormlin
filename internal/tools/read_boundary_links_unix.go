@@ -12,13 +12,15 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/jeffpierce/gormlin/internal/pathid"
 )
 
 // The comparison looks at this many entries of the credential locations, and
 // for this long, at most; past either the read is refused. Tests lower them.
 var (
-	maxCredentialEntries = 1_000_000
-	maxCredentialWalk    = 15 * time.Second
+	maxCredentialEntries = pathid.MaxLinkEntries
+	maxCredentialWalk    = pathid.MaxLinkTime
 )
 
 type linkKey struct{ dev, ino uint64 }
@@ -62,6 +64,59 @@ func (b *ReadBoundary) credentialLinkClass(file *os.File) (string, error) {
 	return "", b.links.err
 }
 
+// walkCredential walks a credential location through its own open folder,
+// which must be the one the boundary was built with: links of the files in
+// another folder under its name say nothing about the credentials.
+func walkCredential(root credentialRoot, fn fs.WalkDirFunc) error {
+	if !root.info.IsDir() {
+		// A tool replaces its credential file when it signs in again, so the
+		// one there now counts.
+		info, err := localFS.stat(root.path)
+		if err != nil {
+			return fn(root.path, nil, err)
+		}
+		return fn(root.path, fs.FileInfoToDirEntry(info), nil)
+	}
+	held, err := localFS.openRoot(root.path)
+	if err != nil {
+		return fn(root.path, nil, err)
+	}
+	defer held.Close()
+	info, err := held.Lstat(".")
+	if err != nil || !os.SameFile(info, root.info) {
+		return errors.Join(fmt.Errorf("the credential location %s was replaced while it was compared", root.path), err)
+	}
+	if err := fn(".", fs.FileInfoToDirEntry(info), nil); err != nil {
+		return err
+	}
+	return walkIn(held, ".", fn)
+}
+
+// walkIn is filepath.WalkDir for the folders and files below path in held.
+func walkIn(held *os.Root, path string, fn fs.WalkDirFunc) error {
+	folder, err := held.Open(path)
+	if err != nil {
+		return fn(path, nil, err)
+	}
+	entries, err := folder.ReadDir(-1)
+	_ = folder.Close()
+	if err != nil {
+		return fn(path, nil, err)
+	}
+	for _, entry := range entries {
+		below := filepath.Join(path, entry.Name())
+		if err := fn(below, entry, nil); err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if err := walkIn(held, below, fn); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (b *ReadBoundary) indexCredentialLinks() linkIndex {
 	index := linkIndex{built: time.Now(), files: map[linkKey]string{}}
 	entries := 0
@@ -71,7 +126,7 @@ func (b *ReadBoundary) indexCredentialLinks() linkIndex {
 			continue
 		}
 		seen[root.path] = true
-		index.err = filepath.WalkDir(root.path, func(path string, entry fs.DirEntry, err error) error {
+		index.err = walkCredential(root, func(_ string, entry fs.DirEntry, err error) error {
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil // gone since its folder was listed
 			}

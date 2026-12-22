@@ -47,7 +47,7 @@ func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution
 	if authority == nil {
 		return nil
 	}
-	req := permissionRequest(execution, origin, call, family, action, args, resource)
+	req := permissionRequest(ctx, execution, origin, call, family, action, args, resource)
 	if family == "mcp" && action == "call" {
 		if risk == nil {
 			return refusal(call.ID, "remote MCP tools cannot be classified: no review lookup is installed")
@@ -55,7 +55,14 @@ func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution
 		req.Risk = risk(resource.Secondary, resource.Primary)
 	}
 	verdict := inheritedVerdict(ctx, execution, authority, req, authority.Evaluate(req))
-	return settleAdmittedPermission(ctx, authority, execution, call, req, verdict, boundApproval)
+	if family == "fs" && action == "list" && answeredInCall(ctx, verdict) {
+		return nil // the operator saw the pattern that names this folder
+	}
+	refused := settleAdmittedPermission(ctx, authority, execution, call, req, verdict, boundApproval)
+	if refused == nil {
+		allowedAgain(ctx, authority, execution, req, verdict)
+	}
+	return refused
 }
 
 func settleAdmittedPermission(ctx context.Context, authority PermissionAuthority, execution ExecutionContext, call ToolCall, req toolperm.Request, verdict toolperm.Verdict, boundApproval *string) *ToolResult {
@@ -87,7 +94,7 @@ func settleAdmittedPermission(ctx context.Context, authority PermissionAuthority
 	return nil
 }
 
-func permissionRequest(execution ExecutionContext, origin Origin, call ToolCall, family, action string, args map[string]any, resource Resource) toolperm.Request {
+func permissionRequest(ctx context.Context, execution ExecutionContext, origin Origin, call ToolCall, family, action string, args map[string]any, resource Resource) toolperm.Request {
 	req := toolperm.Request{Agent: string(execution.StandingAgentID), Preview: callPreview(call.Name, args),
 		ConversationID: origin.ConversationID, OperationID: origin.OperationID, ToolCallID: call.ID}
 	switch {
@@ -98,7 +105,11 @@ func permissionRequest(execution ExecutionContext, origin Origin, call ToolCall,
 	default:
 		req.Subjects = toolperm.SubjectChain(family, action, "", "")
 	}
-	req.Scopes = permissionScopes(resource, origin.WorkspaceRoots)
+	// Where the place was recorded the rules are matched with it, not with where
+	// the path leads by now.
+	if req.Scopes = decidedScopes(ctx, resource, origin.WorkspaceRoots); req.Scopes == nil {
+		req.Scopes = permissionScopes(resource, origin.WorkspaceRoots)
+	}
 	return req
 }
 

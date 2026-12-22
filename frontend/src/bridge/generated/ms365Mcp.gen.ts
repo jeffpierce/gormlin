@@ -23,6 +23,7 @@ export interface MCPServerConfig {
   readonly bearer_token_environment?: string;
   readonly hidden_tools?: readonly string[];
   readonly sandbox?: MCPSandbox;
+  readonly shared?: boolean;
 }
 
 export type MS365Action = 'configure' | 'sign_in' | 'sign_out' | 'verify';

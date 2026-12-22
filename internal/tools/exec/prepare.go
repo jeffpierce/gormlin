@@ -150,6 +150,10 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 				if errors.Is(err, sandbox.ErrNoMechanism) {
 					return Prepared{}, projectRefusal(ctx, "mechanism_unavailable", "The OS could not start a sandbox with the Project-mode read boundary", err)
 				}
+				var links *sandbox.LinkRefusal
+				if errors.As(err, &links) {
+					return Prepared{}, projectRefusal(ctx, links.Cause, "The command was not started", err)
+				}
 				return Prepared{}, projectRefusal(ctx, "policy_setup_failed", "The host could not prepare the Project-mode read boundary", err)
 			}
 			return Prepared{}, fmt.Errorf("exec: %w", err)

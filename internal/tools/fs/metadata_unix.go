@@ -20,7 +20,7 @@ import (
 // the caller's pre-publication check then refuses that swap. If metadata cannot
 // be copied, retain the original file rather than silently weakening it.
 func preserveMetadata(source, stage string, _ os.FileInfo) error {
-	src, err := os.OpenFile(source, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	src, err := os.OpenFile(source, os.O_RDONLY|metadataSourceFlags, 0)
 	if err != nil {
 		return err
 	}
@@ -30,6 +30,13 @@ func preserveMetadata(source, stage string, _ os.FileInfo) error {
 		return err
 	}
 	defer dst.Close()
+	return copyMetadata(src, dst)
+}
+
+const metadataSourceFlags = syscall.O_NONBLOCK | syscall.O_NOFOLLOW
+
+// copyMetadata is preserveMetadata for files that are already open.
+func copyMetadata(src, dst *os.File) error {
 	var from, to unix.Stat_t
 	if err := unix.Fstat(int(src.Fd()), &from); err != nil {
 		return err

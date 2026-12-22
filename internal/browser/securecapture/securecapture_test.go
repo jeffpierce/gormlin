@@ -251,7 +251,8 @@ func TestGateForgetDropsAClosedTab(t *testing.T) {
 }
 
 // A tab's title, icon and address may be shown from its own proven show until
-// it is withheld or closes, also while another tab has the window.
+// it is withheld or closes, also while another secure tab has the window, but
+// never in a window that is back in capture.
 func TestIdentityShownFollowsTheTabsOwnProof(t *testing.T) {
 	g, _, _ := newTestGate("windows")
 	want := func(when string, shown bool) {
@@ -266,10 +267,11 @@ func TestIdentityShownFollowsTheTabsOwnProof(t *testing.T) {
 	g.Observe(winOK)
 	want("protected", true)
 	g.Released()
+	want("the window is back in capture", false)
 	other := winOK
 	other.Handle = 8
 	g.Observe(other)
-	want("another tab on the window", true)
+	want("another secure tab on the window", true)
 	g.Observe(winFail)
 	want("withheld again", false)
 	g.Observe(winOK)

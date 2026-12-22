@@ -2,59 +2,35 @@ package tools
 
 import (
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/pathid"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/jeffpierce/gormlin/internal/pathid"
 )
 
-// CheckEntry decides one entry a list or search walk meets, before the walk
-// descends into it or reads it. parent is the verdict of the folder holding
-// it, and info is the entry's own metadata (not followed), read through that
-// folder's verified handle. A plain file or folder inside an allowed folder is
-// inside it too, so only the credential list is checked; a link, a junction,
-// any other reparse point or an entry with no metadata is resolved and
-// checked in full.
-func (b *ReadBoundary) CheckEntry(parent ReadVerdict, path string, info fs.FileInfo) ReadVerdict {
-	if !parent.Allowed || info == nil || info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 || pathid.IsReparsePoint(info) {
-		return b.Check(path)
-	}
-	resolved := filepath.Join(parent.Path, info.Name())
-	for _, spelling := range []string{resolved, path} {
-		if class, ok := b.credentialBySpelling(spelling); ok {
-			return credentialVerdict(resolved, class)
-		}
-	}
-	for _, root := range b.credentials {
-		if root.info != nil && os.SameFile(info, root.info) {
-			return credentialVerdict(resolved, root.class)
-		}
-	}
-	return ReadVerdict{Allowed: true, Path: resolved, PathClass: parent.PathClass, Rule: parent.Rule, Cause: parent.Cause}
-}
-
-// DirHandle is a folder a walk enumerates, held open and proven inside the
-// boundary by the operating system's own path for its handle. Everything the
-// walk reads below it (the folder's entries, their metadata, the files and
-// folders it opens) is reached through this handle, never by name again, so a
-// folder swapped for a link after the check is not followed.
+// DirHandle is a folder a walk enumerates or a mutation works in, held open
+// and proven inside the boundary by the operating system's own path for its
+// handle. Everything below it (the folder's entries, their metadata, where its
+// links lead, the files and folders opened) is reached through this handle,
+// never by name again, so a folder swapped after the check is not followed.
 type DirHandle struct {
 	boundary *ReadBoundary
 	root     *os.Root
 	verdict  ReadVerdict
+	decided  *decidedEntry // what a mutation in this folder was decided about
 }
 
 // OpenDir opens an allowed verdict's folder and proves the handle.
 func (b *ReadBoundary) OpenDir(verdict ReadVerdict, raw string) (*DirHandle, ReadVerdict, error) {
-	root, err := localFS.openRoot(verdict.Path)
-	if errors.Is(err, pathid.ErrNetworkPath) {
-		return nil, networkAtOpenVerdict(raw, verdict.Path, err), nil
-	}
-	if errors.Is(err, pathid.ErrPathChanged) {
-		return nil, changedVerdict(raw, verdict.Path, err.Error()), nil
+	root, err := (*os.Root)(nil), verdict.missing
+	if err == nil {
+		root, err = localFS.openRoot(verdict.Path)
 	}
 	if err != nil {
-		return nil, verdict, err
+		refused, err := openFailed(raw, verdict, err)
+		return nil, refused, err
 	}
 	return b.proveDir(root, verdict, raw)
 }
@@ -71,10 +47,11 @@ func (b *ReadBoundary) proveDir(root *os.Root, verdict ReadVerdict, raw string) 
 		_ = root.Close()
 		return nil, opened, nil
 	}
-	return &DirHandle{boundary: b, root: root, verdict: verdict}, verdict, nil
+	return &DirHandle{boundary: b, root: root, verdict: opened}, opened, nil
 }
 
-// Verdict is the decision the folder was opened on.
+// Verdict is the decision the folder was opened on. Its path is the operating
+// system's own for the handle.
 func (d *DirHandle) Verdict() ReadVerdict { return d.verdict }
 
 // ReadDir lists the folder through its handle.
@@ -90,6 +67,82 @@ func (d *DirHandle) ReadDir() ([]fs.DirEntry, error) {
 // Lstat reads an entry's own metadata through the folder's handle.
 func (d *DirHandle) Lstat(name string) (fs.FileInfo, error) { return d.root.Lstat(name) }
 
+// Stat is Lstat for what the entry leads to, a link followed from this folder.
+// It decides nothing.
+func (d *DirHandle) Stat(name string) (fs.FileInfo, error) {
+	info, err := d.root.Lstat(name)
+	if err == nil && leadsElsewhere(info) {
+		_, info, err = localFS.statAt(d.root, name)
+	}
+	return info, err
+}
+
+// IsStillAt reports whether path leads to this folder now. It only ever
+// refuses: nothing is reached through path.
+func (d *DirHandle) IsStillAt(path string) bool {
+	verdict := d.boundary.Check(path)
+	self, err := d.root.Lstat(".")
+	return err == nil && verdict.Allowed && verdict.checked != nil && os.SameFile(verdict.checked, self)
+}
+
+// leadsElsewhere is an entry that can lead out of its folder: a link, a
+// junction or any other reparse point.
+func leadsElsewhere(info fs.FileInfo) bool {
+	return info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 || pathid.IsReparsePoint(info)
+}
+
+// CheckChild decides the folder's entry name before it is shown, read or
+// descended into; raw is its path as the caller names it. The metadata (not
+// followed) is read through the folder's handle. A plain file or folder inside
+// an allowed folder is inside it too, so only the credential list is checked;
+// anything that can lead elsewhere is followed from this folder, and where it
+// leads is checked in full. One that cannot be followed is refused. The fs
+// list and search walk and the browser's folder page show an entry only when
+// this allows it, and what is opened on the verdict must be what it was given
+// for.
+func (d *DirHandle) CheckChild(name, raw string) (fs.FileInfo, ReadVerdict, error) {
+	info, err := d.root.Lstat(name)
+	if err != nil {
+		return nil, ReadVerdict{}, err
+	}
+	b, entry := d.boundary, d.entryVerdict(name)
+	for _, spelling := range []string{entry.Path, raw} {
+		if class, ok := b.credentialBySpelling(spelling); ok {
+			return info, credentialVerdict(entry.Path, class), nil
+		}
+	}
+	if leadsElsewhere(info) {
+		if !d.HoldsDecided(name, info) {
+			return info, replacedVerdict(raw, entry.Path, notTheDecidedPlace), nil
+		}
+		return info, d.decidedLink(name, raw, d.checkLink(name, raw)), nil
+	}
+	for _, root := range b.credentials {
+		if root.info != nil && os.SameFile(info, root.info) {
+			return info, credentialVerdict(entry.Path, root.class), nil
+		}
+	}
+	if !d.HoldsDecided(name, info) {
+		return info, replacedVerdict(raw, entry.Path, notTheDecidedPlace), nil
+	}
+	entry.checked = info
+	return info, entry, nil
+}
+
+func (d *DirHandle) checkLink(name, raw string) ReadVerdict {
+	link := filepath.Join(d.verdict.Path, name)
+	path, target, err := localFS.statAt(d.root, name)
+	if errors.Is(err, pathid.ErrNetworkPath) {
+		return networkLinkVerdict(raw, link, err)
+	}
+	if err != nil {
+		return unfollowedVerdict(raw, err)
+	}
+	verdict := d.boundary.decide(raw, link, path, false)
+	verdict.checked = target
+	return verdict
+}
+
 // OpenSubdir opens the entry name, a plain folder, through this folder's
 // handle and proves the new handle. A refusal is a nil handle and nil error.
 func (d *DirHandle) OpenSubdir(name, raw string, verdict ReadVerdict) (*DirHandle, ReadVerdict, error) {
@@ -100,94 +153,43 @@ func (d *DirHandle) OpenSubdir(name, raw string, verdict ReadVerdict) (*DirHandl
 	return d.boundary.proveDir(sub, verdict, raw)
 }
 
-// OpenFile opens the entry name through this folder's handle and confirms the
-// open file, as OpenVerdict does. A refusal is a nil file and nil error.
+// OpenFile opens the entry name through this folder's handle, a link followed
+// from here, and confirms the open file, as OpenVerdict does. A refusal is a
+// nil file and nil error.
 func (d *DirHandle) OpenFile(name, raw string, verdict ReadVerdict) (*os.File, ReadVerdict, error) {
-	file, err := d.root.Open(name)
+	info, err := d.root.Lstat(name)
 	if err != nil {
 		return nil, verdict, err
 	}
-	if opened, ok := d.boundary.confirmOpen(file, raw, verdict); !ok {
+	var file *os.File
+	if leadsElsewhere(info) {
+		file, err = localFS.openAt(d.root, name)
+	} else {
+		file, err = d.root.Open(name)
+	}
+	if err != nil {
+		refused, err := openFailed(raw, verdict, err)
+		return nil, refused, err
+	}
+	opened, ok := d.boundary.confirmOpen(file, raw, verdict)
+	if !ok {
 		_ = file.Close()
 		return nil, opened, nil
 	}
-	return file, verdict, nil
+	return file, opened, nil
 }
 
 // Close releases the folder's handle.
 func (d *DirHandle) Close() error { return d.root.Close() }
 
-// Open checks raw and opens what the verdict allowed, then confirms the open
-// handle is where the check looked: the operating system's own path for the
-// handle must be allowed too. A refusal comes back as a verdict with a nil
-// file and nil error; err is an open failure on an allowed path.
-func (b *ReadBoundary) Open(raw string) (*os.File, ReadVerdict, error) {
-	verdict := b.Check(raw)
-	if !verdict.Allowed {
-		return nil, verdict, nil
+// LeftOutNotice says how many entries a listing left out; empty for none.
+func LeftOutNotice(count int) string {
+	if count == 0 {
+		return ""
 	}
-	return b.OpenVerdict(verdict, raw)
-}
-
-// OpenVerdict opens an allowed verdict's path and confirms the handle, as Open.
-func (b *ReadBoundary) OpenVerdict(verdict ReadVerdict, raw string) (*os.File, ReadVerdict, error) {
-	file, err := localFS.open(verdict.Path)
-	if errors.Is(err, pathid.ErrNetworkPath) {
-		return nil, networkAtOpenVerdict(raw, verdict.Path, err), nil
+	subject := fmt.Sprintf("%d entries lead", count)
+	if count == 1 {
+		subject = "1 entry leads"
 	}
-	if errors.Is(err, pathid.ErrPathChanged) {
-		return nil, changedVerdict(raw, verdict.Path, err.Error()), nil
-	}
-	if err != nil {
-		return nil, verdict, err
-	}
-	if opened, ok := b.confirmOpen(file, raw, verdict); !ok {
-		_ = file.Close()
-		return nil, opened, nil
-	}
-	return file, verdict, nil
-}
-
-func (b *ReadBoundary) confirmOpen(file *os.File, raw string, verdict ReadVerdict) (ReadVerdict, bool) {
-	final, err := finalPathOf(file)
-	if err != nil && !errors.Is(err, pathid.ErrUnsupported) {
-		// The platform can name an open file and failed to: the open is not
-		// proven, so it is refused, never decided by the weaker check below.
-		return changedVerdict(raw, verdict.Path, "the operating system could not name the opened file, so it was not proven inside the boundary: "+err.Error()), false
-	}
-	if err == nil {
-		opened := b.decide(raw, final, final, false)
-		if opened.Allowed {
-			return b.confirmNotCredentialLink(file, raw, verdict)
-		}
-		if opened.Rule == ReadRuleCredential {
-			opened.Cause = "the file opened is inside a credential location (" + opened.PathClass + "): the path changed between the check and the open"
-			return opened, false
-		}
-		return changedVerdict(raw, final, "the file opened is outside every allowed folder: the path changed between the check and the open"), false
-	}
-	// No handle path on this platform: the handle must be the file now at the
-	// checked path, and that path must still resolve to itself.
-	handleInfo, handleErr := file.Stat()
-	pathInfo, pathErr := os.Stat(verdict.Path)
-	again, againErr := pathid.Resolve(verdict.Path)
-	if handleErr == nil && pathErr == nil && againErr == nil && again == verdict.Path && os.SameFile(handleInfo, pathInfo) {
-		return b.confirmNotCredentialLink(file, raw, verdict)
-	}
-	return changedVerdict(raw, verdict.Path, "the file opened is not the file checked: the path changed between the check and the open"), false
-}
-
-// networkAtOpenVerdict is a path that passed the check and, by the time it was
-// opened, led through a link to a network location: the walk refused the hop
-// before anything there was opened.
-func networkAtOpenVerdict(raw, path string, err error) ReadVerdict {
-	return ReadVerdict{Path: path, PathClass: ReadPathLinkOutside, Rule: ReadRuleBoundary,
-		Cause: "the path changed between the check and the open: " + err.Error(),
-		Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) +
-			" changed while it was being opened and now leads to a network location, which is not opened"}
-}
-
-func changedVerdict(raw, path, cause string) ReadVerdict {
-	return ReadVerdict{Path: path, PathClass: ReadPathLinkOutside, Rule: ReadRuleBoundary, Cause: cause,
-		Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " changed while it was being opened and now leads outside them"}
+	return subject + " outside the project folder and the folders the operator added, or into a credential location; project mode did not read them"
 }

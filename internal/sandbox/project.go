@@ -29,6 +29,8 @@ type projectLaunch struct {
 	readOnly []projectMount
 	denied   []seam.ProjectDeniedPath
 	noWrite  []string
+	// protected is denied with the rules closeAroundOwnFolders takes out.
+	protected []seam.ProjectDeniedPath
 }
 
 func (c *Confiner) projectLaunch(l launchSpec, boundary *seam.ProjectReadBoundary, programs []string) (*projectLaunch, error) {
@@ -89,6 +91,7 @@ func (c *Confiner) projectLaunch(l launchSpec, boundary *seam.ProjectReadBoundar
 	}
 	p.readOnly = append(append(p.readOnly, runtimeMounts(programs)...), projectRuntimeMounts()...)
 	p.readOnly = append(p.readOnly, homeProgramMounts(p.denied)...)
+	p.protected = p.denied
 	return p, p.closeAroundOwnFolders(l)
 }
 

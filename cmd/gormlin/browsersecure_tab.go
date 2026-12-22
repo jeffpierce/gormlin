@@ -66,8 +66,8 @@ type secureState struct {
 	earlyHides        []*secureEarlyHide   // hides started at an identity change, one per sign-out to come (FIFO)
 	signOutUnfinished bool                 // a signed-out generation was not confirmed closed: held until restart
 	jarClearPending   bool                 // a sign-out did not confirm the jar's removal: no session restores it
-	// captureText holds the exclusion until the shell reports that no secure
-	// page's dialog text is left on screen (browsersecure_capture.go).
+	// captureText holds the exclusion until the shell reports that none of a
+	// secure page's text is left on screen (browsersecure_text.go).
 	captureText securecapture.TextAck
 }
 

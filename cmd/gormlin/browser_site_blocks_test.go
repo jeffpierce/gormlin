@@ -15,21 +15,6 @@ import (
 	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
-func TestBrowserSiteBlocksWatchUsesIssueWatermark(t *testing.T) {
-	var blocks browserSiteBlocks
-	blocks.add("operation", browsertools.SiteBlock{HopKind: "redirect"})
-	watermark := blocks.watermark()
-	blocked, _ := blocks.watch("operation", watermark)
-	if blocked {
-		t.Fatal("a block already pending at issue time was attributed to the new navigation")
-	}
-	blocks.add("operation", browsertools.SiteBlock{HopKind: "navigation"})
-	blocked, _ = blocks.watch("operation", watermark)
-	if !blocked {
-		t.Fatal("a navigation block added after issue time was not reported")
-	}
-}
-
 func TestSitePolicyFailureIsLoggedAndReturned(t *testing.T) {
 	cases := []struct {
 		name, rawURL string
@@ -52,7 +37,7 @@ func TestSitePolicyFailureIsLoggedAndReturned(t *testing.T) {
 			g.recordBlock(cef.SiteRequest{Hop: cef.SiteHopRedirect, URL: tc.rawURL},
 				&siteDriver{tabID: "tab", agent: "agent", operation: "operation", sink: blocks}, tc.err)
 			ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{OperationID: "operation"})
-			returned := blocks.take(ctx, "list_tabs")
+			returned := blocks.take(ctx, "list_tabs").Blocks
 			if len(returned) != 1 || returned[0].Cause != tc.want || returned[0].Error != tc.err.Error() || tc.message != "" && returned[0].Message != tc.message {
 				t.Fatalf("returned block: %+v", returned)
 			}

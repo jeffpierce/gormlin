@@ -141,7 +141,7 @@ func (m *Manager) prepareReviewedSend(ctx context.Context, s *runtimeSession, na
 	m.mu.RLock()
 	routes := m.reviewedSends // immutable replacement on every installation
 	entry := m.servers[name]
-	current := entry != nil && entry.current == s
+	current := servesLocked(entry, s)
 	config := cloneConfig(s.connectedConfig)
 	m.mu.RUnlock()
 	// A matching launch joins the same review even with a different configured
@@ -265,7 +265,7 @@ func (m *Manager) prepareReviewedSend(ctx context.Context, s *runtimeSession, na
 		}
 		m.mu.RLock()
 		entry := m.servers[name]
-		unchanged := entry != nil && entry.runtimeEnabled && entry.current == s && sameConfig(entry.config, s.connectedConfig) &&
+		unchanged := entry != nil && entry.runtimeEnabled && servesLocked(entry, s) && sameConfig(entry.config, s.connectedConfig) &&
 			len(m.reviewedSends) > 0 && &m.reviewedSends[0] == &routes[0]
 		var currentConfig seam.MCPServerConfig
 		if unchanged {

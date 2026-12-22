@@ -113,10 +113,11 @@ func TestTwoTurnsQuestionsReachTheirOwnConversations(t *testing.T) {
 }
 
 // The older HTTP+SSE transport carries every server message on one stream, so
-// nothing says which call a question was for: it is refused, and each call's
-// result says why in a plain sentence.
+// when two conversations share the server's one session nothing says which
+// call a question was for: it is refused, and each call's result says why in
+// a plain sentence.
 func TestTwoTurnsWithoutARelationRefuseInPlainWords(t *testing.T) {
-	h := newHarness(t, fakeServerSetup{versions: []string{legacyProtocol}, sse: true, tools: func(server *mcp.Server) {
+	h := newHarness(t, fakeServerSetup{versions: []string{legacyProtocol}, sse: true, shared: true, tools: func(server *mcp.Server) {
 		twoTurnTools(server)
 		holdQuestionRepliesUntilBoth(server)
 	}}, "")
@@ -133,6 +134,34 @@ func TestTwoTurnsWithoutARelationRefuseInPlainWords(t *testing.T) {
 	}
 	if lines := h.log.lines("kind=elicitation", "outcome=refused", "cause=unrelated_request_during_several_conversations"); len(lines) != 2 {
 		t.Fatalf("refusal receipts = %v", h.log.lines("server request settled"))
+	}
+	h.receipts()
+}
+
+// Without Shared, each conversation has its own session, so even on the older
+// HTTP+SSE transport each question arrives on the session of the one
+// conversation it is for, and reaches that conversation.
+func TestTwoTurnsOnOwnSessionsReachTheirConversationsOverSSE(t *testing.T) {
+	h := newHarness(t, fakeServerSetup{versions: []string{legacyProtocol}, sse: true, tools: func(server *mcp.Server) {
+		twoTurnTools(server)
+		holdQuestionRepliesUntilBoth(server)
+	}}, "")
+	doneA, doneB := h.callWho("A"), h.callWho("B")
+	for range 2 {
+		h.answerNext(func(q askuser.Question) askuser.Answer {
+			who := strings.TrimPrefix(q.Question, "Question for ")
+			if string(q.ConversationID) != "conversation-"+who || string(q.OperationID) != "operation-"+who {
+				t.Errorf("question for %s shown in %s / %s", who, q.ConversationID, q.OperationID)
+			}
+			return askuser.Answer{QuestionID: q.ID, CommandID: seam.OpaqueID("answer-" + who), Outcome: askuser.OutcomeSubmitted,
+				Values: map[string]askuser.FieldValue{"name": {Text: ptr("name-" + who)}}}
+		})
+	}
+	for who, done := range map[string]<-chan callOutcome{"A": doneA, "B": doneB} {
+		outcome := waitCall(t, done)
+		if want := "who=" + who + " action=accept name=name-" + who; outcome.err != nil || text(outcome.result) != want {
+			t.Fatalf("call %s = %q, %v; want %q", who, text(outcome.result), outcome.err, want)
+		}
 	}
 	h.receipts()
 }

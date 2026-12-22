@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -38,8 +39,12 @@ type siteWitness struct {
 
 	mu       sync.Mutex
 	hits     map[string]int
+	conns    atomic.Int64           // connections to the server
 	reported atomic.Pointer[string] // what a page without a tab found (/rtc-report)
 }
+
+// siteWitnessSeed puts files in the witness's profile folder before it starts.
+var siteWitnessSeed func(root string)
 
 // newSiteWitness returns nil in a parent that ran the witness in a child.
 func newSiteWitness(t *testing.T, pages func(w *siteWitness, rw http.ResponseWriter, r *http.Request) bool) *siteWitness {
@@ -47,6 +52,9 @@ func newSiteWitness(t *testing.T, pages func(w *siteWitness, rw http.ResponseWri
 	root, supervised := siteWitnessRoot(t)
 	if supervised {
 		return nil
+	}
+	if siteWitnessSeed != nil {
+		siteWitnessSeed(root)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 	t.Cleanup(cancel)
@@ -67,6 +75,11 @@ func newSiteWitness(t *testing.T, pages func(w *siteWitness, rw http.ResponseWri
 	w.allowed = "http://" + server.Listener.Addr().String()
 	w.port = w.allowed[strings.LastIndex(w.allowed, ":"):]
 	w.blocked = "http://localhost" + w.port
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			w.conns.Add(1)
+		}
+	}
 	server.Start()
 	t.Cleanup(server.Close)
 	w.b, w.host = startSiteBlockWitness(t, ctx, root)

@@ -19,6 +19,15 @@ import (
 // newer versions. On Windows Gormlin holds them open.
 func (p *projectThreadPolicy) closeProtected(filesystem map[string]any, transport Transport, writable bool) *seam.TypedError {
 	root := p.boundary.Root
+	// Codex closes a place by its path as well, so a file with another name
+	// would stay open there (sandbox/project_links.go).
+	var links *sandbox.LinkRefusal
+	if err := sandbox.RefuseOtherNames(p.log, p.boundary.Denied, p.boundary.NoWrite, sandbox.Reach{Write: []string{root}, Added: p.added,
+		Programs: append(sandbox.ProgramFolders(), systemFolders...)}); errors.As(err, &links) {
+		return p.refuse("preflight", links.Cause, links.Message+".")
+	} else if err != nil {
+		return p.refuse("preflight", "protected_file_names_unproven", "Gormlin could not check whether a protected file has another name (a hard link) a command could read: "+err.Error())
+	}
 	var keep []string
 	for _, path := range p.boundary.NoWrite {
 		if path == root {

@@ -16,9 +16,13 @@ import (
 	"time"
 )
 
+// How long a page has to say whether it can use WebRTC. A new browser's
+// renderer process may still be starting, which took over 3 seconds on a busy
+// machine; a page that is open and does not answer is stuck.
 const (
-	webRTCReplyWait = 3 * time.Second
-	webRTCPoll      = 100 * time.Millisecond
+	WebRTCPageWait       = 3 * time.Second
+	WebRTCNewBrowserWait = 10 * time.Second
+	webRTCPoll           = 100 * time.Millisecond
 )
 
 var errWebRTCUnruled = errors.New("cef: this browser cannot be kept from WebRTC")
@@ -80,7 +84,7 @@ func (h *Host) ArmWebRTC(armed bool) {
 
 // checkWebRTC asks every frame whether its document was made without WebRTC.
 // neutralise also takes it from the ones that were not, as far as that goes.
-func (h *Host) checkWebRTC(ctx context.Context, browserID int, neutralise bool) (bool, error) {
+func (h *Host) checkWebRTC(ctx context.Context, browserID int, neutralise bool, wait time.Duration) (bool, error) {
 	nonce, answers := webRTCNonce.Add(1), make(chan bool, 4096)
 	webRTCChecks.Store(nonce, answers)
 	defer webRTCChecks.Delete(nonce)
@@ -97,7 +101,7 @@ func (h *Host) checkWebRTC(ctx context.Context, browserID int, neutralise bool) 
 	if asked == 0 {
 		return false, errWebRTCUnruled
 	}
-	timer := time.NewTimer(webRTCReplyWait)
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	clean := true
 	for ; asked > 0; asked-- {
@@ -116,7 +120,7 @@ func (h *Host) checkWebRTC(ctx context.Context, browserID int, neutralise bool) 
 // WebRTCFree reports whether every document the browser shows was made without
 // WebRTC. It changes nothing.
 func (h *Host) WebRTCFree(ctx context.Context, browserID int) (bool, error) {
-	return h.checkWebRTC(ctx, browserID, false)
+	return h.checkWebRTC(ctx, browserID, false, WebRTCPageWait)
 }
 
 // DenyWebRTC keeps every document the browser makes from now on from WebRTC.
@@ -131,9 +135,9 @@ func (h *Host) DenyWebRTC(ctx context.Context, browserID int) error {
 
 // SettleWebRTC follows DenyWebRTC. It waits until no document made earlier can
 // come back from Chromium's memory. free is false while the page showing was
-// made earlier: it may hold a connection.
-func (h *Host) SettleWebRTC(ctx context.Context, browserID int) (free bool, err error) {
-	if free, err = h.checkWebRTC(ctx, browserID, true); err != nil {
+// made earlier: it may hold a connection. wait is how long the page has to answer.
+func (h *Host) SettleWebRTC(ctx context.Context, browserID int, wait time.Duration) (free bool, err error) {
+	if free, err = h.checkWebRTC(ctx, browserID, true, wait); err != nil {
 		return false, err
 	}
 	// Renderers look twice a second once armed, and may take a while to notice.

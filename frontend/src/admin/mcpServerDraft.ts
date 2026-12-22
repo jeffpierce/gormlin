@@ -29,14 +29,15 @@ function pairs(raw: string, label: string): Record<string, string> {
 }
 
 /**
- * The whole new value of ONE server, for its add or edit item patch. Hidden tools and read-only are not edited in this
- * panel, so an edit carries the values saved right now. Literal environment values are never sent: the host keeps the
+ * The whole new value of ONE server, for its add or edit item patch. Hidden tools, read-only and shared are not edited
+ * in this panel, so an edit carries the values saved right now. Literal environment values are never sent: the host keeps the
  * saved ones on an edit (MCPServerItemPatch).
  */
 export function serverPatch(row: Draft, saved: Draft | undefined): MCPServerPatch {
   const readOnly = saved ? saved.read_only : row.read_only; const hidden = saved ? saved.hidden_tools : row.hidden_tools;
+  const shared = saved ? saved.shared : row.shared;
   const common = { name: row.name, enabled: row.enabled, transport: row.transport,
-    read_only: readOnly, ...(hidden !== undefined ? { hidden_tools: [...hidden] } : {}) };
+    read_only: readOnly, ...(shared !== undefined ? { shared } : {}), ...(hidden !== undefined ? { hidden_tools: [...hidden] } : {}) };
   if (row.transport === 'stdio') return { ...common, command: row.command ?? '', arguments: row.argumentsText === '' ? [] : row.argumentsText.split(/\r?\n/),
     ...(row.working_directory ? { working_directory: row.working_directory } : {}), environment_from: pairs(row.environmentFromText, 'Environment sources'),
     ...(row.sandbox ? { sandbox: row.sandbox.mode === 'container' ? { mode: 'container', image: row.sandbox.image ?? '' } : { mode: 'os' } } : {}) };

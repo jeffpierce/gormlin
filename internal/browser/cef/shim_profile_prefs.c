@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_proxy_relay.h"
 
 /* Content-profile preferences, applied once when the content request context
  * finishes initializing (UI thread, as set_preference requires). The host logs
@@ -98,6 +99,7 @@ void shim_profile_prefs_apply(cef_request_context_t* context) {
     cef_color_t accent = context->get_chrome_color_scheme_color(context);
     context->set_chrome_color_scheme(context, CEF_COLOR_VARIANT_DARK, accent);
   }
+  shim_proxy_clear_stale(context);
   set_bool_pref(context, "password_manager.biometric_authentication_filling", 1, &g_reauth);
   set_bool_pref(context, "download_bubble.partial_view_enabled", 0, &g_download_bubble);
 }

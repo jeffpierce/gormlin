@@ -62,6 +62,11 @@ func (v *projectView) protect(l launchSpec, path string) error {
 	} else if owner != "" && owner != path {
 		v.freeze(filepath.Dir(FirstMissing(path)))
 	}
+	return v.cover(l, path, held)
+}
+
+// cover puts something empty on top of path.
+func (v *projectView) cover(l launchSpec, path string, held bool) error {
 	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
@@ -122,6 +127,19 @@ func (v *projectView) leaveOut(path string) {
 		v.absent[path] = true
 		v.freeze(dir)
 	}
+}
+
+// closeTarget closes what a link among the sign-in places leads to, where it
+// is. Among the programs it is covered and the folder around it left as it is:
+// that can be as large as /nix/store.
+func (v *projectView) closeTarget(l launchSpec, path string) error {
+	switch owner := v.owner(path); {
+	case owner == "" || owner == path:
+		return nil
+	case v.modes[owner] == "--bind":
+		return v.protect(l, path)
+	}
+	return v.cover(l, path, false)
 }
 
 // maxFrozen keeps the arguments below bubblewrap's own limit of 9000.

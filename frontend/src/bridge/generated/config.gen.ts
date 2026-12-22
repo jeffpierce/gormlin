@@ -173,6 +173,7 @@ export interface MCPServerPatch {
   readonly bearer_token_environment?: string;
   readonly hidden_tools?: readonly string[];
   readonly sandbox?: MCPSandbox;
+  readonly shared?: boolean;
   readonly preserve_url?: boolean;
 }
 
@@ -191,6 +192,7 @@ export interface MCPServerView {
   readonly bearer_token_environment?: string;
   readonly hidden_tools?: readonly string[];
   readonly sandbox?: MCPSandbox;
+  readonly shared?: boolean;
   readonly environment_keys?: readonly string[];
   readonly url_redacted?: boolean;
 }
