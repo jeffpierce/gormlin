@@ -62,7 +62,7 @@ func ProjectBoundary(root string, rules []seam.PermissionRule, agent seam.Opaque
 	}
 	targets := map[string]string{}
 	for _, denied := range boundary.Denied {
-		if link := linkInProject(boundary.Root, denied.Path, targets); link != "" {
+		if link := linkInProject(boundary.Root, denied.Path, targets); link != "" && boundary.ReadOnly == nil {
 			return nil, fmt.Errorf("the way to a protected %s location goes through %s, a link in the project that a command could point elsewhere; replace the link with a folder, or name the location without it", denied.Class, link)
 		}
 		if withinBoundaryPath(boundary.Root, denied.Path) {
