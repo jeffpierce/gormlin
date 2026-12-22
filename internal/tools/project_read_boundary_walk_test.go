@@ -43,7 +43,7 @@ func TestProjectListDoesNotReadMetadataThroughALinkOutside(t *testing.T) {
 	f := newReadBoundaryFixture(t)
 	symlinkOrSkip(t, filepath.Join(f.outside, "outside.txt"), filepath.Join(f.project, "link.txt"))
 	listed := f.run(t, seam.PermissionTierProject, map[string]any{"action": "list", "pattern": "*.txt"})
-	if listed.IsError || strings.Contains(listed.Content, `link.txt","size"`) || !strings.Contains(listed.Content, "inside.txt") ||
+	if listed.IsError || strings.Contains(listed.Content, "link.txt") || !strings.Contains(listed.Content, "inside.txt") ||
 		!strings.Contains(listed.Content, `"denied":1`) || !strings.Contains(listed.Content, "project mode did not read them") {
 		t.Fatalf("list=%+v", listed)
 	}
