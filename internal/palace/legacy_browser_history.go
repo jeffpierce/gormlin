@@ -2,8 +2,18 @@ package palace
 
 import (
 	"context"
+	"maps"
 	"time"
 )
+
+// legacyHistoryWipeKey is the InstructionSnapshots row that says the one-time
+// wipe is complete. It is a row and not a new snapshot field because a build
+// that does not know a field drops it on its next save, and the wipe would run
+// again after a rollback and a second upgrade. Older builds, 33237eb8
+// included, load this map and save it back unchanged. Nothing lists, searches,
+// counts or deletes its rows, so the marker is never a visit and Clear history
+// cannot remove it. The key is durable: never rename it.
+const legacyHistoryWipeKey = "gormlin.browser.legacy-history-wipe.v1"
 
 // ClearLegacyHistory removes the visit rows already present at first Browser
 // startup with the cleanup. The completion marker and deletions share one
@@ -18,8 +28,9 @@ func (s *Store) ClearLegacyHistory(ctx context.Context, database, visitType stri
 	if err != nil {
 		return err
 	}
-	if base.LegacyBrowserHistoryCleared {
-		s.log.Debug("legacy browser history already cleared", "module", "browser", "database", database, "effect", "saved visits kept")
+	if marker, done := base.InstructionSnapshots[legacyHistoryWipeKey]; done {
+		s.log.Debug("legacy browser history already cleared", "module", "browser", "database", database,
+			"cleared_at", marker.SourceUpdatedAt, "marker", legacyHistoryWipeKey, "effect", "saved visits kept")
 		return nil
 	}
 
@@ -49,7 +60,11 @@ func (s *Store) ClearLegacyHistory(ctx context.Context, database, visitType stri
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	c.next.LegacyBrowserHistoryCleared = true
+	// InstructionSnapshots is not an engineCOW map, so it is copied here.
+	c.next.InstructionSnapshots = maps.Clone(c.next.InstructionSnapshots)
+	c.next.InstructionSnapshots[legacyHistoryWipeKey] = instructionSnapshot{Database: database,
+		SourceUpdatedAt: now.Format(time.RFC3339Nano), Subject: "legacy browser history cleared", Content: cause,
+		Digest: legacyHistoryWipeKey}
 	if err := s.commitSnapshotCandidateLocked(database, c.next, "legacy_browser_history"); err != nil {
 		return err
 	}

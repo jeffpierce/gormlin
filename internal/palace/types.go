@@ -161,9 +161,6 @@ type snapshotData struct {
 	// IndexControlReplay (the old index command ledger); gob skips both on
 	// decode and the next save drops them.
 	GraphReceipts map[string]graphMutationReceipt
-
-	// Set in the same checkpoint as the one-time deletion of legacy visit rows.
-	LegacyBrowserHistoryCleared bool
 }
 
 type graphMutationReceipt struct {
@@ -188,7 +185,9 @@ type browserAnswerImport struct {
 
 // instructionSnapshot is Palace-private immutable content selected by an
 // operator. The map key and Digest are the same content address; the digest
-// itself is excluded from the hash input.
+// itself is excluded from the hash input. One row is not selected content:
+// legacyHistoryWipeKey, the one-time history wipe's completion marker
+// (legacy_browser_history.go).
 type instructionSnapshot struct {
 	Database, SourceUpdatedAt, Subject, Content string
 	MemoryID                                    int64
