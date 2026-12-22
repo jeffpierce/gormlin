@@ -86,6 +86,10 @@ func (p *Process) Affinity() seam.NativeHomeAffinity {
 func (p *Process) Notifications() <-chan Event { p.consumed.Store(true); return p.events }
 func (p *Process) Done() <-chan struct{}       { return p.done }
 
+// Ended closes when this process and what it started have ended. Unlike Done it
+// keeps that meaning for a participant of a shared process.
+func (p *Process) Ended() <-chan struct{} { return p.done }
+
 // Failure preserves semantic output loss independently of successful cleanup.
 func (p *Process) Failure() error {
 	if p == nil {

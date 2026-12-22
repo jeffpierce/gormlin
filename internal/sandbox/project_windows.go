@@ -41,12 +41,17 @@ func (c *Confiner) wrapProject(l launchSpec, exe string, args []string) (wrapped
 	if err := c.CloseUserKeys(); err != nil {
 		return wrapped{}, err
 	}
+	letGo, err := HoldFolders(l.foldersToKeep())
+	if err != nil {
+		return wrapped{}, err
+	}
 	env, err := c.createEnvironment(spec, log)
 	if err != nil {
+		letGo()
 		return wrapped{}, fmt.Errorf("create the process security environment: %w", err)
 	}
 	return wrapped{exe: exe, args: args, mechanism: "windows_process_security_environment", confinement: seam.ConfineProject,
-		environment: uintptr(env), release: sync.OnceFunc(func() { psec.Close(env) })}, nil
+		environment: uintptr(env), release: sync.OnceFunc(func() { psec.Close(env); letGo() })}, nil
 }
 
 // CloseUserKeys makes sure no Project command, Gormlin's own or one of a Codex
@@ -84,7 +89,14 @@ func projectSpec(l launchSpec) (psec.Spec, error) {
 		return psec.Spec{}, err
 	}
 	for _, d := range l.project.denied {
-		spec.Deny = append(spec.Deny, deniable(d.Path))
+		spec.Deny = append(spec.Deny, FirstMissing(d.Path)) // Windows refuses a denied path whose parent is missing
+	}
+	for _, path := range l.project.noWrite {
+		if _, err := os.Lstat(path); err != nil {
+			spec.Deny = append(spec.Deny, FirstMissing(path))
+		} else if !belowAny(spec.Deny, path) {
+			spec.ReadOnly = append(spec.ReadOnly, path)
+		}
 	}
 	for _, root := range append([]string{l.workspace}, l.project.added...) {
 		if filepath.Dir(root) == root {
@@ -108,19 +120,6 @@ func projectSpec(l launchSpec) (psec.Spec, error) {
 		spec.ReadOnly = append(spec.ReadOnly, mount.real)
 	}
 	return spec, nil
-}
-
-// deniable is path, or the first folder on the way to it that does not exist:
-// Windows refuses a denied path whose parent is missing. The path cannot be
-// made while the folder it would lie in is denied.
-func deniable(path string) string {
-	for {
-		parent := filepath.Dir(path)
-		if _, err := os.Lstat(parent); parent == path || !errors.Is(err, os.ErrNotExist) {
-			return path
-		}
-		path = parent
-	}
 }
 
 // projectRuntimeMounts are the installed programs on the operator's PATH. A

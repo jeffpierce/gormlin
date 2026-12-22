@@ -31,11 +31,13 @@ type realCodex struct {
 	todo []string
 	call int
 	out  map[string]string
+	// ended closes with the Codex process, as a managed one's does.
+	ended chan struct{}
 }
 
 func startRealCodex(t *testing.T, binary, codexHome string, env []string) *realCodex {
 	t.Helper()
-	c := &realCodex{done: make(chan string, 8), out: map[string]string{}}
+	c := &realCodex{ended: make(chan struct{}), done: make(chan string, 8), out: map[string]string{}}
 	server := httptest.NewServer(http.HandlerFunc(c.answer))
 	t.Cleanup(server.Close)
 	config := fmt.Sprintf(`model = "gpt-5"
@@ -63,7 +65,7 @@ OPERATORS_OWN = "kept"
 		t.Fatal(err)
 	}
 	c.conn = conn
-	t.Cleanup(func() { conn.Close() })
+	t.Cleanup(func() { conn.Close(); close(c.ended) })
 	return c
 }
 
@@ -110,9 +112,9 @@ func (c *realCodex) answer(w http.ResponseWriter, r *http.Request) {
 }
 
 // policy is what a Project turn in root asks this Codex for.
-func (c *realCodex) policy(t *testing.T, root string, sources credentialpaths.Sources) *projectThreadPolicy {
+func (c *realCodex) policy(t *testing.T, root string, sources credentialpaths.Sources, rules ...seam.PermissionRule) *projectThreadPolicy {
 	t.Helper()
-	boundary, err := credentialpaths.ProjectBoundary(root, nil, "agent:test", sources)
+	boundary, err := credentialpaths.ProjectBoundary(root, rules, "agent:test", sources)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +123,7 @@ func (c *realCodex) policy(t *testing.T, root string, sources credentialpaths.So
 		t.Fatal(err)
 	}
 	p, failure := projectThreadPolicyFor(seam.DispatchRequest{WorkspaceRoot: root, ProjectReadBoundary: boundary,
-		PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject}}, projectVersionTransport{version: "0.179.0", files: files}, slog.Default())
+		PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject}}, projectVersionTransport{version: "0.179.0", files: files, ended: c.ended}, slog.Default())
 	if failure != nil {
 		t.Fatal(failure)
 	}

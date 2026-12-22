@@ -60,7 +60,7 @@ Decisions you saved from browser prompts ("Always allow" or "Block"), per site a
 
 ### Agent sandboxes
 
-Agent commands below Full use the OS sandbox by default: writes are limited to the workspace, per-process temp folder and tool cache, and protected roots are hidden. Full commands run without OS confinement and inherit the host environment, including credentials. An explicitly selected container keeps its container boundary. External MCP servers have their own launch mode under Integrations; host mode is unrestricted regardless of conversation tier, and does not hide the data root or credential stores.
+Agent commands below Full use the OS sandbox by default: writes are limited to the workspace, per-process temp folder and tool cache, and protected roots are hidden. Full commands run without OS confinement and inherit the host environment, including credentials. An explicitly selected container keeps its container boundary at Full access; at Project access Gormlin cannot hold a container to the project's limits, so an agent with a container row gets no commands there and the refusal says so. External MCP servers have their own launch mode under Integrations; host mode is unrestricted regardless of conversation tier, and does not hide the data root or credential stores.
 
 **Add a sandbox row**: **Agent**, **Mode** (`OS sandbox` or `Container`) and, for a container, **Image** (for example `registry/name:tag`; required). **Add sandbox row** adds it to the draft; **Remove** drops one. An agent can have only one row.
 
@@ -89,7 +89,7 @@ Under each box Gormlin shows what it holds and what it sees: **Saved desired val
 At **Project** access the operating system holds a command, and everything it starts, to:
 
 - **Write**: the project folder, a private temporary folder and Gormlin's shared build cache.
-- **Read**: the same, the folders you added with an Always allow rule, and the installed programs on your `PATH`.
+- **Read**: the same, the folders you added with an Always allow rule, and the installed programs.
 
 Places that hold credentials are refused even inside those folders: SSH keys, cloud and tool sign-ins, browser profiles, the system's credential store and Gormlin's own data. If the boundary cannot be set up, the command does not start and the message says why. Nothing weaker is tried.
 
@@ -97,10 +97,20 @@ Places that hold credentials are refused even inside those folders: SSH keys, cl
 
 If the project is a **linked git worktree**, commands can also read the git folder it shares with its main repository, so `git status`, `log` and `diff` work, but they cannot write there: committing from a linked worktree needs Full mode. Submodules and repositories made with `--separate-git-dir` do not get this, so Git does not work when one of those is the project folder.
 
+Your **Deny** rules for folders count too, chosen the same way as for the file tools: a folder an agent may not read (`fs.read`) is closed to its commands, and one where it may not write, edit, delete or move is read-only to them. A closed folder is closed as a whole, also when a more exact rule allows something inside it. If a rule denies writing in the whole project, no command runs there. An **Ask first** rule for the file tools does not ask about commands; use a rule for `exec` for that.
+
+When a protected place lies inside the project, the folders above it can be used as usual but not renamed, moved or deleted by a command. A link on the way to such a place is refused, because a command could point it elsewhere. If the place does not exist yet, commands cannot create it; on Linux an empty folder stands there while a command runs, so a program that wants to save its sign-in file there has to wait until the command ends. A Codex turn is also refused when the path of such a place has `*`, `?`, `[` or `]` in it, because Codex reads those as a pattern.
+
+**Programs in your home folder** work when their folder is on `PATH`, for example `~/.cargo/bin`. Commands can read and run that folder and nothing beside it, except that Rust's toolchains (`.rustup`) and, on Linux and macOS, npm's folder next to `node` come along. A `PATH` folder that contains a protected place or a sign-in file such as `credentials.json` or `.npmrc` stays closed; the log says which and why. Put a tool you want commands to use in a `PATH` folder of its own.
+
+**Network**: commands can use the internet and your local network. On Windows they cannot connect to servers on this computer outside the command itself, such as a local database. On Linux and macOS they can, on `127.0.0.1` as well: a local server that needs no sign-in is open to them.
+
+Commands have no terminal. One that insists on asking a question in a terminal ends with an error.
+
 **On Windows** this needs a current Windows 11 (24H2 or later with the August 2026 update). Without it Project commands are refused, and Full mode still works. Also:
 
 - A project or added folder cannot be a whole drive or a folder that contains your user profile.
-- Commands cannot connect to servers running on this computer outside the command itself, such as a local database.
+- While a command runs, Windows also keeps you from renaming or deleting a folder that has a protected place in it. For Codex that lasts until Codex ends, usually when Gormlin closes.
 - `npm` workspaces, `npm link` and `pnpm` need Windows Developer Mode (Settings > System > For developers), because the sandbox cannot create junctions and uses symbolic links.
 - WSL and Microsoft Store programs do not run in the sandbox.
 - If a machine-wide environment variable is named like a key or password, Project commands are refused until you move it to your own user variables: every program can read the machine-wide ones.
@@ -108,7 +118,7 @@ If the project is a **linked git worktree**, commands can also read the git fold
 The first Project command changes the permissions of one registry key, `HKEY_CURRENT_USER\Environment`, where your own environment variables, and often API keys, are kept. App containers may read it by default. After the change, the ones Gormlin starts cannot; other programs notice nothing. The old permissions are saved in `project-exec\registry-permissions.json` in the data root. To undo it, close Gormlin and run this in PowerShell 7, with your own data root if you moved it:
 
 ```powershell
-$saved = Get-Content "$HOME\.gormlin\project-exec\registry-permissions.json" -Raw | ConvertFrom-Json
+$saved = Get-Content "$env:LOCALAPPDATA\Gormlin\project-exec\registry-permissions.json" -Raw | ConvertFrom-Json
 $key = 'HKCU:\Environment'
 $acl = Get-Acl $key
 $acl.SetSecurityDescriptorSddlForm($saved.'HKCU\Environment'.sddl, 'Access')
@@ -119,7 +129,7 @@ The next Project command closes the key again.
 
 **Codex** runs its own commands. At Project access Gormlin gives it the same folders, refusals and git settings, which needs Codex 0.174 or later. If your Codex configuration has a `shell_environment_policy.include_only` list, add `GIT_CONFIG_GLOBAL` to it, or git may not start on Windows.
 
-**On Linux** this needs `bubblewrap`. The programs readable are the system's and the Go toolchain.
+**On Linux** this needs `bubblewrap`. Commands can read `/usr`, `/opt` and `/etc`, and have a `/tmp` of their own. Files and folders in `/etc` that hold sign-ins or keys are left out: password hashes, private TLS, VPN and SSH host keys, Wi-Fi, mail, database and network-drive passwords, the settings of docker, git, npm, pip and Kubernetes, and `/etc/environment` and `/etc/profile.d`, where people keep API keys. A program that keeps its own password in another file every user can read, in `/opt` for example, is not known to Gormlin: add a Deny rule for it. In an added folder, the folder around a protected place is shown as it was when the command started. In the project folder there is one gap: if a program outside the sandbox replaces a protected file with a new one while a command is running, that command can read the new file until it ends. Keep sign-in files that are renewed by themselves out of the project folder.
 
 ### PowerShell for Project commands (Windows)
 
