@@ -15,13 +15,14 @@ import (
 // mayNameGit are the only program files that may hold the word "git" by
 // itself, and why. Everything else reaches git through this package.
 var mayNameGit = map[string]string{
-	"internal/hostgit/run.go":                "the one place that starts git",
-	"internal/hostgit/hostgittest/repo.go":   "test support: plays the sandboxed command",
-	"internal/tools/exec/runtime_bash.go":    "git --exec-path, which reads no repository",
-	"internal/sandbox/project_env.go":        "git config --global, which reads the user's own settings and starts nothing",
-	"internal/sandbox/git_shell_windows.go":  "reads the version of git.exe; starts nothing",
-	"internal/provider/codex/project_git.go": "a folder name; starts nothing",
-	"internal/palace/whiff_eligibility.go":   "a word list; starts nothing",
+	"internal/hostgit/run.go":                       "the one place that starts git",
+	"internal/hostgit/hostgittest/repo.go":          "test support: plays the sandboxed command",
+	"internal/tools/exec/runtime_bash.go":           "git --exec-path, which reads no repository",
+	"internal/sandbox/project_env.go":               "git config --global, which reads the user's own settings and starts nothing",
+	"internal/sandbox/git_shell_windows.go":         "reads the version of git.exe; starts nothing",
+	"internal/provider/codex/project_git.go":        "a folder name; starts nothing",
+	"internal/palace/whiff_eligibility.go":          "a word list; starts nothing",
+	"internal/credentialpaths/project_read_only.go": "looks up where git is; starts nothing",
 }
 
 func TestHostStartsGitOnlyHere(t *testing.T) {
