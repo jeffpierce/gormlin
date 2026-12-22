@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -30,6 +29,7 @@ type walkCall struct {
 	paths     func() []string
 	evaluate  func(paths ...string) toolperm.Verdict
 	operator  func(path string) string // the path the operator's own rules see
+	checkout  string                   // where operator starts to give another path, empty for nowhere
 	operation string
 	action    string
 	answered  []toolperm.Verdict // Asks the operator allowed in this call
@@ -53,6 +53,7 @@ func (r *Registry) withWalkCall(ctx context.Context, execution ExecutionContext,
 	req := permissionRequest(ctx, execution, origin, call, family, action, nil, Resource{})
 	return context.WithValue(ctx, walkCallKey{}, &walkCall{operation: origin.OperationID, action: action,
 		paths:    func() []string { return rules.PathScopes(execution.OperatorGrant, req) },
+		checkout: toolperm.OperatorCheckout(execution.OperatorGrant),
 		operator: func(path string) string { return toolperm.OperatorPath(execution.OperatorGrant, path) },
 		evaluate: func(paths ...string) toolperm.Verdict {
 			at := req
@@ -86,8 +87,9 @@ func HasPathRules(ctx context.Context) bool {
 }
 
 // WalkRules decides the entries of one walk. The decision can only change at
-// a path a rule names, so the authority is asked there and every other entry
-// has the decision of its folder.
+// a path a rule names and at the root of a worker's checkout, where another
+// place is judged, so the authority is asked there and every other entry has
+// the decision of its folder.
 type WalkRules struct {
 	call        *walkCall
 	root        string
@@ -99,7 +101,7 @@ type WalkRules struct {
 	rules       []string
 }
 
-// rulePoint is a path a rule names, compared the way pathid.Covers does: by
+// rulePoint is a path a rule names, or the root of the checkout, compared the way pathid.Covers does: by
 // file identity, or by spelling when nothing is there.
 type rulePoint struct {
 	raw, path string
@@ -125,8 +127,21 @@ func NewWalkRules(ctx context.Context, root, real string) *WalkRules {
 		w.files = w.files || point.info == nil || !point.info.IsDir()
 		w.points = append(w.points, point)
 	}
-	w.files = w.files || w.call.operator(real) != real
+	if checkout := w.call.checkout; checkout != "" {
+		info, _ := os.Stat(checkout)
+		w.points = append(w.points, rulePoint{raw: checkout, path: checkout, info: info})
+		// A name in the checkout can be a file where the operator has a folder.
+		w.files = w.files || w.call.operator(real) != real || w.checkoutBelow(real) != ""
+	}
 	return w
+}
+
+// pathRules is how many paths the rules name.
+func (w *WalkRules) pathRules() int {
+	if w.call.checkout != "" {
+		return len(w.points) - 1
+	}
+	return len(w.points)
 }
 
 // Root is where the walk's root leads.
@@ -169,26 +184,6 @@ func (w *WalkRules) ShowsLink(real string) bool {
 
 // ShowsPath is ShowsLink for a path as the caller names it.
 func (w *WalkRules) ShowsPath(path string) bool { return w.ShowsLink(scopePath(path, nil)) }
-
-// ShownBelow returns the paths inside a folder that is left out which a more
-// exact rule still allows, relative to it. The walk goes to them directly.
-func (w *WalkRules) ShownBelow(real string) []string {
-	var below []string
-	for _, point := range w.points {
-		for _, folder := range []string{real, w.call.operator(real)} {
-			rel, inside := strings.CutPrefix(point.path, strings.TrimSuffix(folder, string(filepath.Separator))+string(filepath.Separator))
-			if inside && rel != "" && point.info != nil && !slices.Contains(below, rel) && w.decide(filepath.Join(real, rel)) {
-				below = append(below, rel)
-			}
-		}
-	}
-	slices.Sort(below)
-	return slices.DeleteFunc(slices.Clone(below), func(rel string) bool {
-		return slices.ContainsFunc(below, func(above string) bool {
-			return strings.HasPrefix(rel, above+string(filepath.Separator))
-		})
-	})
-}
 
 func (w *WalkRules) ruledAt(real string, info fs.FileInfo) bool {
 	if w.namedBy(real, info) {
@@ -256,5 +251,5 @@ func (w *WalkRules) Log(ctx context.Context) {
 	}
 	slog.InfoContext(ctx, "fs walk decided by the operator's permission rules", "module", "tools", "receipt", true,
 		"operation_id", w.call.operation, "action", w.call.action, "left_out", w.left, "unanswered_asks", w.asked,
-		"path_rules", len(w.points), "rules", w.rules, "evaluations", w.evaluated)
+		"path_rules", w.pathRules(), "worker_checkout", boundedTarget(w.call.checkout), "rules", w.rules, "evaluations", w.evaluated)
 }

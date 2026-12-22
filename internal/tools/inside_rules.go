@@ -59,7 +59,7 @@ func CheckInside(ctx context.Context, path string, info os.FileInfo, to string) 
 		nothing = "Nothing was moved."
 	}
 	attrs := []any{"module", "tools", "operation_id", rules.call.operation, "action", rules.call.action, "folder", boundedTarget(w.root),
-		"path_rules", len(w.points)}
+		"path_rules", w.pathRules(), "worker_checkout", boundedTarget(w.call.checkout)}
 	at, verdict, err := w.refused(ctx)
 	attrs = append(attrs, "every_entry", w.walks, "evaluations", w.evaluated)
 	if err != nil {
@@ -172,8 +172,8 @@ func (w *insideRules) ruled() []string {
 		}
 	}
 	for i, point := range w.points {
-		add(w.below(point.path))
-		add(w.below(w.own[i]))
+		add(pathBelow(w.info, point.path))
+		add(pathBelow(w.info, w.own[i]))
 		if w.to != "" { // nothing is there yet, so these are compared by spelling
 			for _, path := range []string{point.raw, point.path} {
 				if rel, inside := strings.CutPrefix(path, w.to+string(filepath.Separator)); inside {
@@ -183,20 +183,6 @@ func (w *insideRules) ruled() []string {
 		}
 	}
 	return rels
-}
-
-// below is path relative to the folder, by the identity of the folders above
-// it; empty when it is not inside.
-func (w *insideRules) below(path string) string {
-	for at := filepath.Dir(path); ; at = filepath.Dir(at) {
-		if info, err := os.Stat(at); err == nil && os.SameFile(info, w.info) {
-			rel, _ := filepath.Rel(at, path)
-			return rel
-		}
-		if filepath.Dir(at) == at {
-			return ""
-		}
-	}
 }
 
 // holds reports an entry of the folder itself, not one behind a link in it.
