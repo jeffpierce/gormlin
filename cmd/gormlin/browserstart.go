@@ -15,6 +15,23 @@ func (b *browserWiring) startFailed(reason string, err error) error {
 	return err
 }
 
+// browserStartFailure is a startup step's error with its own words for the
+// operator. The step loop shows reason instead of its general "could not
+// finish" line; err stays the cause in the log.
+type browserStartFailure struct {
+	reason string
+	err    error
+}
+
+func (e *browserStartFailure) Error() string { return e.err.Error() }
+func (e *browserStartFailure) Unwrap() error { return e.err }
+
+// historyWipeFailed is what the operator reads when the one-time removal of
+// visits saved by older versions fails. The old visits are never loaded instead.
+const historyWipeFailed = "Gormlin could not delete the visit history saved by older versions, so the Browser did not start and none of those visits were loaded. " +
+	"Gormlin keeps retrying. If this stays, check that the disk has free space and that Gormlin can write to its Palace folder, then restart Gormlin. " +
+	"The log line \"browser startup retained\" names the cause"
+
 // readHostSnapshot samples host-owned browser state and ownership separately
 // from the renderer's DOM evaluation. It deliberately makes no document link.
 func (b *browserWiring) readHostSnapshot() browsertools.ReadHostSnapshot {

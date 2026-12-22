@@ -17,8 +17,8 @@ func (b *browserWiring) historyVisitor() *seam.BrowserActor {
 }
 
 // attributeVisitLocked records the visiting agent on a new history entry. A
-// secure tab's history keeps exactly what it recorded before visits were
-// attributed. Caller holds b.mu.
+// secure tab saves no history, so a visit in one is never attributed. Caller
+// holds b.mu.
 func (b *browserWiring) attributeVisitLocked(entry *seam.BrowserHistoryEntry, tab *browserTabState, visitor *seam.BrowserActor) {
 	if visitor == nil {
 		return
