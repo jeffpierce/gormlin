@@ -72,6 +72,9 @@ type JobProcessExit struct {
 	EscapedSeen     []string `json:"escaped_seen,omitempty"`
 	EscapedKilled   []string `json:"escaped_killed,omitempty"`
 	EscapedSurvived []string `json:"escaped_survived,omitempty"`
+	// Notice explains a program of the job that Windows could not start and that
+	// says too little, or nothing, itself. Empty when there was none.
+	Notice string `json:"notice,omitempty"`
 }
 
 const JobPipeDrainTimeout = 2 * time.Second

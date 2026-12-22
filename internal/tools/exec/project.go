@@ -13,18 +13,6 @@ import (
 
 const codeProjectSandboxRefused = seam.CodeProjectReadBoundaryUnavailable
 
-// sandboxShellNotice explains the one failure whose own text helps nobody: the
-// shell of an older Git for Windows cannot start in an app container, so git
-// hooks, git's own shell scripts and Git Bash fail in a Project command.
-func sandboxShellNotice(stdout, stderr string) string {
-	for _, text := range []string{stdout, stderr} {
-		if strings.Contains(text, `\BaseNamedObjects\msys-2.0`) && strings.Contains(text, "0xC0000022") {
-			return "The shell in this version of Git for Windows cannot start in Project mode's sandbox, so Git hooks, Git's own shell scripts and Git Bash do not run here. Git for Windows 2.98 or later can. Until it is updated, run this command in Full mode."
-		}
-	}
-	return ""
-}
-
 const signInAdvice = "Project mode keeps your saved sign-ins from commands, so git cannot sign in here. Public repositories work. Run this in Full mode for a private one or to push."
 
 // signInNotice says why git found no sign-in when git did not. Git says it

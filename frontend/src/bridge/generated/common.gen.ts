@@ -644,6 +644,7 @@ export interface JobProcessExit {
   readonly escaped_seen?: readonly string[];
   readonly escaped_killed?: readonly string[];
   readonly escaped_survived?: readonly string[];
+  readonly notice?: string;
 }
 
 export interface JobProducer {

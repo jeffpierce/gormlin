@@ -108,7 +108,7 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 			// The agent's view first, then bound and retain: the spill copy holds
 			// the same text the transcript shows.
 			stdout, stderr := commandOutput(ctx, preview.Stdout.String(), preview.Stderr.String())
-			result.Notice = strings.TrimSpace(result.Notice + " " + sandboxShellNotice(stdout, stderr) + " " + signInNotice(ctx, stdout, stderr) + " " + sharedGitNotice(prepared.sharedGit, stdout, stderr))
+			result.Notice = strings.TrimSpace(result.Notice + " " + signInNotice(ctx, stdout, stderr) + " " + sharedGitNotice(prepared.sharedGit, stdout, stderr))
 			route, routed := foregroundOutputRoute(&preview, stdout, stderr)
 			if routed {
 				target := admission.Job.JobTarget
@@ -171,17 +171,6 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 	return encoded, nil
 }
 
-func routeDecision(routed, jobsOutputAvailable bool) string {
-	switch {
-	case routed:
-		return "jobs_output_from_cursor"
-	case jobsOutputAvailable:
-		return "jobs_output_after_read"
-	default:
-		return "inline_complete"
-	}
-}
-
 func compactForeground(job seam.JobRecord, observation seam.JobForegroundResult) ForegroundResult {
 	runtimeID := job.Command.Runtime
 	if runtimeID == "" {
@@ -206,6 +195,7 @@ func compactForeground(job seam.JobRecord, observation seam.JobForegroundResult)
 		}
 		if status.Job.Exit != nil {
 			result.ExitCode = status.Job.Exit.RootExitCode
+			result.Notice = strings.TrimSpace(result.Notice + " " + status.Job.Exit.Notice)
 		}
 		duration := max(0, status.Job.UpdatedAt.Sub(job.CreatedAt).Milliseconds())
 		result.DurationMS = &duration
@@ -299,13 +289,4 @@ func foregroundObservationIsError(observation seam.JobForegroundResult) bool {
 		return false
 	}
 	return observation.Status.Job.State != seam.JobTerminal || observation.Status.Job.Outcome != seam.JobSucceeded
-}
-
-// exitStatusCause words a nonzero root exit. A status in the Windows NTSTATUS
-// range (a crash or kill by the system) is also given in hex.
-func exitStatusCause(code int64) string {
-	if code >= 0xC0000000 && code <= 0xFFFFFFFF {
-		return fmt.Sprintf("command exited with status %d (0x%X), terminated abnormally by the system", code, code)
-	}
-	return fmt.Sprintf("command exited with status %d", code)
 }

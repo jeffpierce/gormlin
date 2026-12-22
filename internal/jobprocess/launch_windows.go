@@ -46,14 +46,17 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	if err != nil {
 		return nil, err
 	}
+	var starts *startWatch
 	if project {
 		if err := limitProcesses(job, maxProjectProcesses); err != nil {
 			windows.CloseHandle(job)
 			return nil, err
 		}
+		starts = watchStarts(job, l.log)
 	}
 	io, err := createPipes()
 	if err != nil {
+		starts.finish()
 		windows.CloseHandle(job)
 		return nil, err
 	}
@@ -61,6 +64,7 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	defer func() {
 		retErr = errors.Join(retErr, io.closeChildEnds())
 		if !created {
+			starts.finish()
 			retErr = errors.Join(retErr, io.closeReaders(), windows.CloseHandle(job))
 		}
 	}()
@@ -115,7 +119,7 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 		thread = 0
 	}
 	launchErr = errors.Join(launchErr, io.closeChildEnds())
-	p := newProcess(job, pi.Process, thread, true, id, io, sink, l.log)
+	p := newProcess(job, pi.Process, thread, true, id, io, sink, l.log, starts)
 	fields := append([]any{"module", "jobs", "pid", id.PID, "creation_token", id.CreationToken},
 		contained.logFields(prepared.name)...)
 	fields = append(fields, "membership_confirmed", true,

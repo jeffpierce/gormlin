@@ -21,6 +21,9 @@ func mergeCleanupEvidence(prior *seam.JobProcessExit, next seam.JobProcessExit) 
 		code := *prior.RootExitCode
 		next.RootExitCode = &code
 	}
+	if next.Notice == "" {
+		next.Notice = prior.Notice
+	}
 	return next
 }
 
