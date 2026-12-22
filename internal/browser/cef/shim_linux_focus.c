@@ -39,6 +39,36 @@ int shim_linux_page_focus(int handle, int release) {
   return result;
 }
 
+/* A mouse press sent into a page makes Chromium raise its own window in that
+ * page and give it X focus, before the send returns and without asking
+ * on_set_focus. While an agent drives the page both break the input gate
+ * (shim_linux_owner_ready). So the gate and cursor go back on top, and the
+ * window that held X focus before the press gets it back: the application
+ * window, or another application the operator is typing in. */
+int shim_linux_focus_before_click(int handle, Window* held) {
+  Display* dpy = p_cef_get_xdisplay ? p_cef_get_xdisplay() : NULL;
+  shim_linux_native_t* state = shim_linux_native(handle);
+  int revert = 0;
+  if (!dpy || !state || !state->browser || !state->active) return 0;
+  XGetInputFocus(dpy, held, &revert);
+  return !shim_linux_focus_is_under(dpy, *held, state->browser);
+}
+
+void shim_linux_focus_after_click(int handle, Window held) {
+  Display* dpy = p_cef_get_xdisplay();
+  shim_linux_native_t* state = shim_linux_native(handle);
+  Window focus = 0; int revert = 0;
+  if (!state || !state->browser || !state->active) return;
+  XRaiseWindow(dpy, state->input_gate);
+  XRaiseWindow(dpy, state->cursor);
+  XGetInputFocus(dpy, &focus, &revert);
+  if (!shim_linux_focus_is_under(dpy, focus, state->browser)) return;
+  XSetInputFocus(dpy, held, RevertToParent, CurrentTime);
+  XSync(dpy, False);
+  shim_window_return_note_shell();
+  shim_emit_event(handle, SHIM_EV_KEYBOARD_RETURN, NULL, SHIM_KEYBOARD_PAGE_CLICK_RETURNED);
+}
+
 /* X delivers a key to the deepest window under the pointer that is inside the
  * focus window, so with the pointer over the page view keys reach the page, which
  * is blocked in its dialog, not the shell. While a dialog is pending the page

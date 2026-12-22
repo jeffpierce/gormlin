@@ -29,7 +29,7 @@ func (h *Host) applyPresentationNative(handle Handle, rect Rect, holes []Occlusi
 			return errors.New("cef: Linux content lifetime unavailable")
 		}
 		if C.shim_linux_set_bounds(C.int(handle), C.int(rect.X), C.int(rect.Y), C.int(rect.W), C.int(rect.H)) == 0 {
-			return fmt.Errorf("cef: Linux native content bounds apply failed: handle=%d", handle)
+			return fmt.Errorf("cef: Linux native content bounds apply failed: handle=%d native_stage=%s", handle, C.GoString(C.shim_linux_owner_error_stage()))
 		}
 		var ptr *C.shim_occlusion_rect_t
 		if len(raw) != 0 {
