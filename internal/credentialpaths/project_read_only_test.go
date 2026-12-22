@@ -62,7 +62,12 @@ func TestProjectReadOnlyFolders(t *testing.T) {
 		t.Setenv(name, in("scratch", "temp"))
 	}
 	t.Setenv("GORMLIN_WORKER_TEMP", "")
-	t.Setenv("PATH", strings.Join([]string{filepath.Join(venv, "bin"), filepath.Join(bin, "shims")}, string(filepath.ListSeparator)))
+	// Git stays in reach: a machine with a system configuration needs it asked.
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("PATH", strings.Join([]string{filepath.Join(venv, "bin"), filepath.Join(bin, "shims"), filepath.Dir(git)}, string(filepath.ListSeparator)))
 	sources := Sources{ProgramDir: program, DataRoot: data, HostPrograms: func() []HostProgram {
 		return []HostProgram{{Name: "Codex", Path: filepath.Join(tool, "dist", "codex")}}
 	}}
