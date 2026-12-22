@@ -84,6 +84,39 @@ On Windows, **Project** commands do not use this PowerShell. They run in Gormlin
 
 Under each box Gormlin shows what it holds and what it sees: **Saved desired value**, **Observed state**, **Observed executable**, **Discovery source**, and an **Unresolved cause** if the runtime could not be found. **Refresh runtime state** rereads; **Save runtime settings** saves and reads the result back (`Saved and read back configuration revision N.`).
 
+### What Project commands can reach
+
+At **Project** access the operating system holds a command, and everything it starts, to:
+
+- **Write**: the project folder, a private temporary folder and Gormlin's shared build cache.
+- **Read**: the same, the folders you added with an Always allow rule, and the installed programs on your `PATH`.
+
+Places that hold credentials are refused even inside those folders: SSH keys, cloud and tool sign-ins, browser profiles, the system's credential store and Gormlin's own data. If the boundary cannot be set up, the command does not start and the message says why. Nothing weaker is tried.
+
+**Git** works, commits included, with your name, e-mail and line-ending settings. Your saved sign-ins are kept from commands, so fetching a private repository or pushing needs Full mode; public repositories over HTTPS work. Commit signing is off. On Windows, Git hooks and Git Bash need Git for Windows 2.98 or later.
+
+**On Windows** this needs a current Windows 11 (24H2 or later with the August 2026 update). Without it Project commands are refused, and Full mode still works. Also:
+
+- A project or added folder cannot be a whole drive or a folder that contains your user profile.
+- Commands cannot connect to servers running on this computer outside the command itself, such as a local database.
+- `npm` workspaces, `npm link` and `pnpm` need Windows Developer Mode (Settings > System > For developers), because the sandbox cannot create junctions and uses symbolic links.
+- WSL and Microsoft Store programs do not run in the sandbox.
+- If a machine-wide environment variable is named like a key or password, Project commands are refused until you move it to your own user variables: every program can read the machine-wide ones.
+
+The first Project command changes the permissions of one registry key, `HKEY_CURRENT_USER\Environment`, where your own environment variables, and often API keys, are kept. App containers may read it by default. After the change, the ones Gormlin starts cannot; other programs notice nothing. The old permissions are saved in `project-exec\registry-permissions.json` in the data root. To undo it, close Gormlin and run this in PowerShell 7, with your own data root if you moved it:
+
+```powershell
+$saved = Get-Content "$HOME\.gormlin\project-exec\registry-permissions.json" -Raw | ConvertFrom-Json
+$key = 'HKCU:\Environment'
+$acl = Get-Acl $key
+$acl.SetSecurityDescriptorSddlForm($saved.'HKCU\Environment'.sddl, 'Access')
+Set-Acl $key $acl
+```
+
+The next Project command closes the key again.
+
+**On Linux** this needs `bubblewrap`. The programs readable are the system's and the Go toolchain.
+
 ### PowerShell for Project commands (Windows)
 
 The PowerShell from the Microsoft Store starts programs that Gormlin cannot stop with the command, and it does not run inside the Project sandbox. So the first Project command that needs PowerShell downloads the official portable PowerShell 7 and keeps it:
