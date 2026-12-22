@@ -22,11 +22,12 @@ type projectMount struct {
 // projectLaunch holds host-authorized roots. The runtime list is independent
 // of command arguments and cannot grant the directory of a requested executable.
 type projectLaunch struct {
+	added    []string
 	readOnly []projectMount
 	denied   []seam.ProjectDeniedPath
 }
 
-func (c *Confiner) projectLaunch(l launchSpec, boundary *seam.ProjectReadBoundary) (*projectLaunch, error) {
+func (c *Confiner) projectLaunch(l launchSpec, boundary *seam.ProjectReadBoundary, programs []string) (*projectLaunch, error) {
 	if boundary.Root != l.workspace || boundary.Root == string(filepath.Separator) {
 		return nil, errors.New("Project read boundary does not match a bounded workspace")
 	}
@@ -66,9 +67,10 @@ func (c *Confiner) projectLaunch(l launchSpec, boundary *seam.ProjectReadBoundar
 		if err != nil || real != path || !filepath.IsAbs(real) || real == string(filepath.Separator) {
 			return nil, errors.New("added Project folder changed or is not a bounded canonical path")
 		}
+		p.added = append(p.added, real)
 		p.readOnly = append(p.readOnly, projectMount{path: real, real: real})
 	}
-	p.readOnly = append(p.readOnly, projectRuntimeMounts()...)
+	p.readOnly = append(append(p.readOnly, runtimeMounts(programs)...), projectRuntimeMounts()...)
 	return p, nil
 }
 
@@ -103,6 +105,10 @@ func projectGoMounts() []projectMount {
 	return mounts
 }
 
+func belowAny(roots []string, path string) bool {
+	return slices.ContainsFunc(roots, func(root string) bool { return within(root, path) })
+}
+
 func runtimeMounts(paths []string) []projectMount {
 	var mounts []projectMount
 	for _, path := range paths {
@@ -129,7 +135,7 @@ func projectSandboxProbe(executable, workspace string, args []string) error {
 	return nil
 }
 
-func (l launchSpec) projectStartReceipt(log *slog.Logger, p Policy, mechanism, executable string) func(context.Context, int) {
+func (l launchSpec) projectStartReceipt(log *slog.Logger, p Policy, w wrapped, executable string) func(context.Context, int, seam.JobTarget) {
 	roots := l.writeRoots()
 	for _, mount := range l.project.readOnly {
 		roots = append(roots, mount.real)
@@ -142,9 +148,12 @@ func (l launchSpec) projectStartReceipt(log *slog.Logger, p Policy, mechanism, e
 	}
 	slices.Sort(denied)
 	denied = slices.Compact(denied)
-	return func(ctx context.Context, pid int) {
-		log.InfoContext(ctx, "sandbox Project command launched", "module", "sandbox", "receipt", true,
-			"agent", p.AgentID, "pid", pid, "mechanism", mechanism, "executable", filepath.Base(executable),
-			"read_roots", roots, "write_roots", l.writeRoots(), "denied_classes", denied)
+	fields := []any{"module", "sandbox", "receipt", true, "agent", p.AgentID, "operation_id", p.OperationID, "tool_call_id", p.ToolCallID,
+		"mechanism", w.mechanism, "executable", filepath.Base(executable), "read_roots", roots, "write_roots", l.writeRoots(), "denied_classes", denied}
+	if w.socketGuard != "" {
+		fields = append(fields, "host_socket_guard", w.socketGuard)
+	}
+	return func(ctx context.Context, pid int, job seam.JobTarget) {
+		log.InfoContext(ctx, "sandbox Project command launched", append(fields, "pid", pid, "job_id", job.JobID, "job_attempt_id", job.JobAttemptID)...)
 	}
 }

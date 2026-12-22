@@ -9,8 +9,12 @@ import (
 	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/portablepwsh"
+	"github.com/jeffpierce/gormlin/internal/sandbox"
 	toolsexec "github.com/jeffpierce/gormlin/internal/tools/exec"
 )
+
+// projectGuardedKeys are the registry keys Project commands must not read.
+func projectGuardedKeys() []string { return sandbox.UserEnvironmentKeys }
 
 // projectPwsh is the PowerShell Project commands run in. It sits beside the
 // sandbox tool cache in the OS cache folder: Project commands cannot read the

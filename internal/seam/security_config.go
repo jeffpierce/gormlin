@@ -76,10 +76,9 @@ const (
 	// ConfineRestrictedToken starts the child with a token restricted by its
 	// own SIDs plus the Gormlin sandbox SID, which the data root denies.
 	ConfineRestrictedToken ChildConfinement = "restricted_token"
-	// ConfineLPAC requires a verified less-privileged AppContainer token.
-	ConfineLPAC ChildConfinement = "lpac"
-	// ConfineAppContainer uses the same package SID without LPAC's package opt-out.
-	ConfineAppContainer ChildConfinement = "appcontainer"
+	// ConfineProject starts the child in the launch's own process security
+	// environment, with a token the user's environment key does not answer.
+	ConfineProject ChildConfinement = "project_environment"
 )
 
 // EgressMode is how an agent's own network destinations are filtered.

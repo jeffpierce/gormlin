@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -164,10 +166,36 @@ func (m *Manager) ready() (Runtime, bool) {
 	return rt, true
 }
 
+// createEmptyKey makes the key the hook shows and lets app containers read it,
+// which the Project sandbox is one of. It holds nothing.
 func (m *Manager) createEmptyKey() error {
 	key, _, err := registry.CreateKey(registry.CURRENT_USER, m.hkcuKey, registry.QUERY_VALUE)
 	if err != nil {
 		return err
 	}
-	return key.Close()
+	defer key.Close()
+	name := `CURRENT_USER\` + m.hkcuKey
+	sd, err := windows.GetNamedSecurityInfo(name, windows.SE_REGISTRY_KEY, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(sd.String(), "KR;;;AC)") {
+		return nil
+	}
+	containers, err := windows.StringToSid("S-1-15-2-1") // ALL APPLICATION PACKAGES
+	if err != nil {
+		return err
+	}
+	old, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	dacl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
+		AccessPermissions: windows.KEY_READ, AccessMode: windows.GRANT_ACCESS,
+		Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_WELL_KNOWN_GROUP, TrusteeValue: windows.TrusteeValueFromSID(containers)},
+	}}, old)
+	if err != nil {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(name, windows.SE_REGISTRY_KEY, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }

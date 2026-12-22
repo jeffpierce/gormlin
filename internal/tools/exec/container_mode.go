@@ -36,8 +36,8 @@ func (t *Tool) prepareContainer(ctx context.Context, p Params, workspaceRoot, cw
 		}
 		return Prepared{}, false, nil
 	}
-	if unixProject(execution) {
-		return Prepared{}, true, projectRefusal(ctx, "container_boundary_unavailable", "Project-mode commands require an OS sandbox that can enforce the Project read boundary.", nil)
+	if execution.PermissionTier.Tier == seam.PermissionTierProject {
+		return Prepared{}, true, projectRefusal(ctx, "container_boundary_unavailable", "Project-mode commands require an OS sandbox that can enforce the Project read boundary; set the agent's sandbox row to the OS sandbox in Admin", nil)
 	}
 	// The host runtime table does not apply inside the image: a bare command
 	// runs through the image's sh, and explicit Args run directly.

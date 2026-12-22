@@ -159,7 +159,3 @@ func sortParentsFirst(paths []string) {
 		return cmp.Compare(a, b)
 	})
 }
-
-func belowAny(roots []string, path string) bool {
-	return slices.ContainsFunc(roots, func(root string) bool { return within(root, path) })
-}

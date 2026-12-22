@@ -55,16 +55,24 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	if err = ctx.Err(); err != nil {
 		return nil, failure("before_creation", err)
 	}
-	process, err := procspawn.StartProcess(path, append([]string{spec.Executable}, spec.Args...), &os.ProcAttr{
-		Dir: spec.Workdir, Env: spec.Env, Files: pipes.files(), Sys: procgroup.Attr(),
-	})
+	var process *os.Process
+	start := func() {
+		process, err = procspawn.StartProcess(path, append([]string{spec.Executable}, spec.Args...), &os.ProcAttr{
+			Dir: spec.Workdir, Env: spec.Env, Files: pipes.files(), Sys: procgroup.Attr(),
+		})
+	}
+	if spec.OnLaunchThread != nil {
+		spec.OnLaunchThread(start)
+	} else {
+		start()
+	}
 	if err != nil {
 		return nil, failure("create_process", err)
 	}
 	created = true
 	pipes.closeChildEnds()
 	if spec.OnStarted != nil {
-		spec.OnStarted(ctx, process.Pid)
+		spec.OnStarted(ctx, process.Pid, spec.Job)
 	}
 	id := seam.HostProcessIdentity{MachineID: owner.MachineID, PID: uint32(process.Pid)}
 	token, alive, identityErr := hostprocess.CreationToken(process.Pid)

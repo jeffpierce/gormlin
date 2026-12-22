@@ -142,8 +142,8 @@ func (t *Tool) runPrepared(ctx context.Context, p Params, prepared Prepared) (Re
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if prepared.Spec.Confinement == seam.ConfineLPAC {
-		return Result{}, t.refuseWindowsProjectExec(ctx, tools.ExecutionContextFrom(ctx), errors.New("the Project backend requires a contained job launcher"))
+	if prepared.Spec.Confinement == seam.ConfineProject {
+		return Result{}, projectRefusal(ctx, "job_launcher_required", "Project-mode commands need the job service", nil)
 	}
 	var timeout time.Duration
 	if p.TimeoutSeconds > 0 {
@@ -196,10 +196,15 @@ func (t *Tool) runPrepared(ctx context.Context, p Params, prepared Prepared) (Re
 		slog.String("runtime", prepared.Runtime), slog.String("cwd", prepared.CWD),
 		slog.Int("timeout_seconds", p.TimeoutSeconds), slog.String("deadline_source", deadlineSource(p.TimeoutSeconds)))
 	started := time.Now()
-	runErr := cmd.Start()
+	var runErr error
+	if start := func() { runErr = cmd.Start() }; prepared.Spec.OnLaunchThread != nil {
+		prepared.Spec.OnLaunchThread(start)
+	} else {
+		start()
+	}
 	if runErr == nil {
 		if prepared.Spec.OnStarted != nil {
-			prepared.Spec.OnStarted(ctx, cmd.Process.Pid)
+			prepared.Spec.OnStarted(ctx, cmd.Process.Pid, seam.JobTarget{})
 		}
 		runErr = cmd.Wait()
 	}

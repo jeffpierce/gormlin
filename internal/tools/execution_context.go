@@ -31,9 +31,7 @@ type ExecutionContext struct {
 	ExplicitPersonalPalaceDatabase string
 	// WorkspaceRoot is the host-captured root for this accepted operation. It is
 	// never supplied by model tool arguments.
-	WorkspaceRoot string
-	// ReadProjectBoundary resolves the current host file-read grants and credential exclusions.
-	ReadProjectBoundary  func(context.Context, string, seam.OpaqueID) (*seam.ProjectReadBoundary, error)
+	WorkspaceRoot        string
 	GoalExecution        *seam.GoalExecutionSnapshot
 	HumanSourceMessageID seam.OpaqueID
 	GoalAuthority        seam.GoalAuthority

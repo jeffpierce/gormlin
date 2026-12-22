@@ -5,11 +5,7 @@ package jobprocess
 import (
 	"context"
 	"errors"
-	"fmt"
-	"log/slog"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 	"unsafe"
 
@@ -20,10 +16,6 @@ import (
 )
 
 func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink seam.JobOutputSink) (out seam.JobProcess, retErr error) {
-	return l.start(ctx, spec, sink, true)
-}
-
-func (l *Launcher) start(ctx context.Context, spec seam.JobProcessSpec, sink seam.JobOutputSink, allowFallback bool) (out seam.JobProcess, retErr error) {
 	started := time.Now()
 	if err := ctx.Err(); err != nil {
 		return nil, failure("before_creation", err)
@@ -32,6 +24,11 @@ func (l *Launcher) start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	if err != nil {
 		return nil, err
 	}
+	project := spec.Confinement == seam.ConfineProject
+	if project && spec.WindowsEnvironment == 0 {
+		return nil, seam.ProjectReadUnavailable("The launch carries no process security environment.")
+	}
+	prepared.environment = windows.Handle(spec.WindowsEnvironment)
 	owner, err := hostprocess.Current(ctx)
 	if err != nil {
 		return nil, failure("machine_identity", err)
@@ -39,17 +36,7 @@ func (l *Launcher) start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	// A declared confinement creates the child with the sandbox token; the
 	// child and everything it starts keep that token.
 	var token windows.Token
-	if spec.Confinement == seam.ConfineLPAC {
-		prepared.lpac, err = makeLPACAttributes(spec.WindowsLPAC)
-		if err != nil {
-			return nil, err
-		}
-	} else if spec.Confinement == seam.ConfineAppContainer {
-		prepared.lpac, err = makeRegularAppContainerAttributes(spec.WindowsLPAC)
-		if err != nil {
-			return nil, err
-		}
-	} else if spec.Confinement != "" {
+	if spec.Confinement != "" {
 		if token, err = sandbox.ChildToken(spec.Confinement); err != nil {
 			return nil, failure("sandbox_token", err)
 		}
@@ -58,6 +45,12 @@ func (l *Launcher) start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	job, err := createJob()
 	if err != nil {
 		return nil, err
+	}
+	if project {
+		if err := limitProcesses(job, maxProjectProcesses); err != nil {
+			windows.CloseHandle(job)
+			return nil, err
+		}
 	}
 	io, err := createPipes()
 	if err != nil {
@@ -79,18 +72,12 @@ func (l *Launcher) start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	// was already closed, and the replacement is the one owned from here on.
 	pi, contained, err := createContainedProcess(ctx, prepared, token, &job, io)
 	if err != nil {
-		if allowFallback && shouldFallbackLPAC(spec, err) {
-			cause := lpacFailureCause(err)
-			return l.fallbackRegularAppContainer(ctx, spec, sink, cause)
-		}
-		var refusal seam.TypedError
-		if errors.As(err, &refusal) && refusal.Code == seam.CodeProjectReadBoundaryUnavailable {
-			l.log.Warn("LPAC creation refused", "module", "sandbox", "receipt", true, "mechanism", "lpac",
-				"executable", prepared.name, "cause", refusal.UnderlyingCause.Message,
-				"error_code", refusal.Code, "effect", seam.EffectNone)
-		} else if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			l.log.Warn("job process not created", append(append([]any{"module", "jobs",
 				"confinement", string(spec.Confinement)}, contained.logFields(prepared.name)...), errorFields(err)...)...)
+			if project {
+				err = errors.Join(seam.ProjectReadUnavailable("Windows did not start "+prepared.name+" in it: "+err.Error()), err)
+			}
 		}
 		return nil, err
 	}
@@ -107,11 +94,11 @@ func (l *Launcher) start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	if identityErr != nil {
 		launchErr = failure("root_identity_after_creation", identityErr)
 	}
-	if launchErr == nil && prepared.lpac != nil {
-		if err := prepared.lpac.verify(pi.Process); err != nil {
-			l.log.Warn("LPAC token verification refused", "module", "sandbox", "receipt", true,
-				"pid", id.PID, "mechanism", "lpac", "cause", err, "effect", seam.EffectNone)
-			launchErr = seam.WindowsProjectReadUnavailable(err.Error())
+	if project && launchErr == nil {
+		if err := sandbox.VerifyProjectProcess(pi.Process); err != nil {
+			launchErr = seam.ProjectReadUnavailable(err.Error())
+		} else if !inJob(pi.Process, job) {
+			launchErr = seam.ProjectReadUnavailable("Windows did not put the child in its job, so it could not be stopped.")
 		}
 	}
 	// Membership is already established, at creation or by assignment while
@@ -127,19 +114,6 @@ func (l *Launcher) start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	} else {
 		thread = 0
 	}
-	if allowFallback && shouldProbeLPACStartup(spec) && launchErr == nil {
-		if cause, failed := earlyLPACLoaderFailure(pi.Process, io); failed {
-			_ = windows.TerminateJobObject(job, 1)
-			_, _ = windows.WaitForSingleObject(pi.Process, windows.INFINITE)
-			_ = io.closeChildEnds()
-			_ = io.closeReaders()
-			_ = windows.CloseHandle(pi.Process)
-			_ = windows.CloseHandle(job)
-			created = true
-			fallbackSpec := spec
-			return l.fallbackRegularAppContainer(ctx, fallbackSpec, sink, cause)
-		}
-	}
 	launchErr = errors.Join(launchErr, io.closeChildEnds())
 	p := newProcess(job, pi.Process, thread, true, id, io, sink, l.log)
 	fields := append([]any{"module", "jobs", "pid", id.PID, "creation_token", id.CreationToken},
@@ -152,108 +126,11 @@ func (l *Launcher) start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 		return p, launchErr
 	}
 	l.log.Info("job process created", fields...)
-	if receipt := spec.WindowsLPAC; prepared.lpac != nil && receipt != nil {
-		l.log.Info("Windows Project job launched", "module", "sandbox", "receipt", true, "mechanism", "lpac",
-			"agent", receipt.Agent, "operation_id", receipt.OperationID, "tool_call_id", receipt.ToolCallID,
-			"pid", id.PID, "package_sid", receipt.PackageSID, "read_roots", receipt.ReadRoots,
-			"write_roots", receipt.WriteRoots, "denied_classes", receipt.DeniedClasses)
+	if spec.OnStarted != nil {
+		spec.OnStarted(ctx, int(id.PID), spec.Job)
 	}
 
 	return p, nil
-}
-
-func lpacFailureCause(err error) error {
-	var detail *Error
-	if errors.As(err, &detail) && detail.Cause != nil {
-		return fmt.Errorf("LPAC %s: %w", detail.Stage, detail.Cause)
-	}
-	return err
-}
-
-func (l *Launcher) fallbackRegularAppContainer(ctx context.Context, spec seam.JobProcessSpec, sink seam.JobOutputSink, lpacCause error) (seam.JobProcess, error) {
-	return retryRegularAppContainer(spec, sink, lpacCause, l.log, func(regular seam.JobProcessSpec) (seam.JobProcess, error) {
-		return l.start(ctx, regular, sink, false)
-	})
-}
-
-func retryRegularAppContainer(spec seam.JobProcessSpec, sink seam.JobOutputSink, lpacCause error, log *slog.Logger,
-	launch func(seam.JobProcessSpec) (seam.JobProcess, error)) (seam.JobProcess, error) {
-	regular := spec
-	regular.Confinement = seam.ConfineAppContainer
-	proc, err := launch(regular)
-	if err != nil {
-		return proc, seam.WindowsProjectReadUnavailable(fmt.Sprintf("LPAC start failed: %v; regular AppContainer start failed: %v", lpacCause, err))
-	}
-	if receipt := spec.WindowsLPAC; receipt != nil {
-		log.Warn("project exec fell back to a regular AppContainer", "module", "tools.exec",
-			"operation_id", receipt.OperationID, "tool_call_id", receipt.ToolCallID, "agent", receipt.Agent,
-			"cause", lpacCause, "receipt", true)
-	}
-	if sink != nil {
-		name := "pwsh"
-		if spec.Executable != "" {
-			name = filepath.Base(spec.Executable)
-			name = strings.TrimSuffix(name, filepath.Ext(name))
-		}
-		sink(seam.JobStdout, []byte(fmt.Sprintf("Ran in a regular AppContainer: LPAC could not start %s (%v).\n", name, lpacCause)))
-	}
-	return proc, nil
-}
-
-func lpacCreateRefused(err error) bool {
-	var detail *Error
-	return errors.As(err, &detail) && detail.Stage == "create_process" && detail.Cause != nil
-}
-
-func shouldFallbackLPAC(spec seam.JobProcessSpec, err error) bool {
-	return shouldProbeLPACStartup(spec) && lpacCreateRefused(err)
-}
-
-func shouldProbeLPACStartup(spec seam.JobProcessSpec) bool {
-	name := strings.ToLower(filepath.Base(spec.Executable))
-	return spec.Confinement == seam.ConfineLPAC && (name == "pwsh.exe" || name == "pwsh")
-}
-
-// The Windows loader statuses below mean initialization failed before the
-// executable entry point. Probe only during the initial launch handoff; if
-// the process is still running or emitted any pipe byte, it is not a trigger.
-func earlyLPACLoaderFailure(process windows.Handle, pipes *processPipes) (error, bool) {
-	deadline := time.Now().Add(100 * time.Millisecond)
-	for {
-		if pipeHasBytes(windows.Handle(pipes.out.Fd())) || pipeHasBytes(windows.Handle(pipes.stderr.Fd())) {
-			return nil, false
-		}
-		wait, err := windows.WaitForSingleObject(process, 0)
-		if err != nil || wait == uint32(windows.WAIT_OBJECT_0) {
-			var code uint32
-			if windows.GetExitCodeProcess(process, &code) == nil && loaderFailureStatus(code) {
-				return fmt.Errorf("pwsh exited before producing output with loader status 0x%08X", code), true
-			}
-			return nil, false
-		}
-		if time.Now().After(deadline) {
-			return nil, false
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-func loaderFailureStatus(code uint32) bool {
-	switch code {
-	case 0xC0000142, // STATUS_DLL_INIT_FAILED
-		0xC0000135, // STATUS_DLL_NOT_FOUND
-		0xC0000022: // STATUS_ACCESS_DENIED
-		return true
-	default:
-		return false
-	}
-}
-
-func pipeHasBytes(handle windows.Handle) bool {
-	var available uint32
-	ok, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("PeekNamedPipe").Call(
-		uintptr(handle), 0, 0, 0, uintptr(unsafe.Pointer(&available)), 0)
-	return ok != 0 && available > 0
 }
 
 var procGetPackageFullName = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetPackageFullName")
@@ -264,6 +141,21 @@ func packaged(process windows.Handle) bool {
 	var length uint32
 	r, _, _ := procGetPackageFullName.Call(uintptr(process), uintptr(unsafe.Pointer(&length)), 0)
 	return windows.Errno(r) == windows.ERROR_INSUFFICIENT_BUFFER
+}
+
+// maxProjectProcesses stops a runaway tree. When Gormlin itself runs with a
+// Store app's identity, the shell of Git for Windows 2.98 starts itself over
+// instead of forking inside the sandbox, thousands of times.
+const maxProjectProcesses = 1024
+
+func limitProcesses(job windows.Handle, most uint32) error {
+	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+	limits.BasicLimitInformation.ActiveProcessLimit = most
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+		return failure("job_process_limit", err)
+	}
+	return nil
 }
 
 func createJob() (windows.Handle, error) {

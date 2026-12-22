@@ -56,9 +56,9 @@ func foregroundFailure(observation seam.JobForegroundResult) *tools.Failure {
 		return failure(tools.FailureHost, "", causeJobUnsettled)
 	case job.Outcome == seam.JobCancelled:
 		return failure(tools.FailureCancelled, codeToolCancelled, causeJobCancelled)
-	case reason == seam.CauseWindowsProjectReadUnavailable:
+	case reason == seam.CauseProjectReadUnavailable:
 		return &tools.Failure{Kind: tools.FailureRefused, Effect: seam.EffectNone,
-			Cause: seam.Cause{Code: seam.CodeProjectReadBoundaryUnavailable, Source: "tool.exec", Type: seam.CauseWindowsProjectReadUnavailable, Detail: job.Cause}}
+			Cause: seam.Cause{Code: seam.CodeProjectReadBoundaryUnavailable, Source: "tool.exec", Type: seam.CauseProjectReadUnavailable, Detail: job.Cause}}
 	case reason == seam.JobOperatorGrantRefusedBeforeLaunch:
 		return &tools.Failure{Kind: tools.FailureRefused, Effect: seam.EffectNone,
 			Cause: seam.Cause{Code: "ERR-OPERATOR-GRANT-REVOKED", Source: "tool.exec", Type: reason, Detail: job.Cause}}

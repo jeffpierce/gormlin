@@ -9,7 +9,7 @@ import (
 func creationReason(err error, fallback string) string {
 	var typed seam.TypedError
 	if errors.As(err, &typed) && typed.Code == seam.CodeProjectReadBoundaryUnavailable {
-		return seam.CauseWindowsProjectReadUnavailable
+		return seam.CauseProjectReadUnavailable
 	}
 	return fallback
 }

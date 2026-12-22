@@ -68,6 +68,7 @@ func (a *Authority) run(launchCtx context.Context, e *execution, spec seam.JobPr
 		// The guard is single use and belongs to this owner, not the launcher.
 		spec.BeforeLaunch = nil
 	}
+	spec.Job = e.job.JobTarget
 	p, launchErr := a.Launcher.Start(launchCtx, spec, e.capture.Offer)
 	e.process = p
 	if p == nil {

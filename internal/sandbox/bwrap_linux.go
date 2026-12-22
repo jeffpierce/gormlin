@@ -44,7 +44,7 @@ func bwrapPath() (string, error) {
 	return probePath, probeErr
 }
 
-func wrap(l launchSpec, exe string, args []string) (wrapped, error) {
+func (c *Confiner) wrap(l launchSpec, exe string, args []string) (wrapped, error) {
 	if l.project != nil {
 		path, err := trustedProjectBwrap()
 		if err != nil {

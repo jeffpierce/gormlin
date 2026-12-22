@@ -23,7 +23,8 @@ type preparedSpec struct {
 	// desktopPolicy is the root's desktop-app policy (rootDesktopPolicy);
 	// zero means BREAKAWAY_DISABLE_PROCESS_TREE.
 	desktopPolicy uint32
-	lpac          *lpacAttributes
+	// environment is the process security environment of a Project command.
+	environment windows.Handle
 }
 
 func prepareSpec(spec seam.JobProcessSpec) (preparedSpec, error) {

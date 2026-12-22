@@ -52,7 +52,7 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 	cwd := strings.TrimSpace(p.Workdir)
 	root := workspace.RootFromContext(ctx).Path
 	execution := tools.ExecutionContextFrom(ctx)
-	project := unixProject(execution)
+	project := execution.PermissionTier.Tier == seam.PermissionTierProject
 	if project && execution.WorkspaceRoot != "" {
 		root = execution.WorkspaceRoot
 	}
@@ -65,20 +65,19 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 	}
 	if cwd == "" {
 		if project {
-			return Prepared{}, projectRefusal(ctx, "project_boundary_unavailable", "The host could not supply the Project-mode read boundary.", nil)
+			return Prepared{}, projectRefusal(ctx, "project_boundary_unavailable", "The host could not supply the Project-mode read boundary", nil)
 		}
 		return Prepared{}, fmt.Errorf("exec: no workdir supplied and no workspace root resolvable")
 	}
 
-	windowsProject := runtime.GOOS == "windows" && execution.PermissionTier.Tier == seam.PermissionTierProject
-	if windowsProject {
-		if err := t.checkWindowsProjectRoute(ctx, execution); err != nil {
-			return Prepared{}, err
+	if project {
+		if err := checkMachineSecrets(); err != nil {
+			return Prepared{}, projectRefusal(ctx, "machine_secret_readable", "Project-mode commands cannot run here", err)
 		}
 	}
 
 	// Sandbox mode switch: a container agent never reaches the host runtime table.
-	if !windowsProject && t.containers != nil {
+	if t.containers != nil {
 		// The runtime CLI runs on the host with the credential-filtered environment.
 		hostEnv, _ := filterEnvironment(os.Environ())
 		if prepared, ok, err := t.prepareContainer(ctx, p, root, cwd, hostEnv); ok {
@@ -115,15 +114,18 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		args = r.Argv(p.Command)
 	}
 
-	spec := seam.JobProcessSpec{Executable: executable, Args: args, Env: nil, Workdir: cwd}
-	var release func()
-	if windowsProject {
+	request := sandbox.Request{}
+	if project {
 		var err error
-		release, err = t.prepareWindowsProject(ctx, execution, root, runtimeID, &spec)
-		if err != nil {
+		if request, err = t.projectProgram(ctx, runtimeID, executable); err != nil {
 			return Prepared{}, err
 		}
-	} else if full {
+		executable = request.Executable
+	}
+
+	spec := seam.JobProcessSpec{Executable: executable, Args: args, Env: nil, Workdir: cwd}
+	var release func()
+	if full {
 		scratch, err := procspawn.WorkerTempRoot()
 		if err != nil {
 			return Prepared{}, err
@@ -137,18 +139,19 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 			root = cwd
 		}
 		policy := t.confiner.PolicyFor(string(execution.StandingAgentID), false, root)
-		policy.Project = boundary
-		confined, err := t.confiner.Confine(policy, sandbox.Request{Executable: executable, Args: args})
+		policy.Project, policy.OperationID, policy.ToolCallID = boundary, execution.OperationID, execution.ToolCallID
+		request.Executable, request.Args = executable, args
+		confined, err := t.confiner.Confine(policy, request)
 		if err != nil {
 			if project {
 				if errors.Is(err, sandbox.ErrNoMechanism) {
-					return Prepared{}, projectRefusal(ctx, "mechanism_unavailable", "The OS could not start a sandbox with the Project-mode read boundary.", err)
+					return Prepared{}, projectRefusal(ctx, "mechanism_unavailable", "The OS could not start a sandbox with the Project-mode read boundary", err)
 				}
-				return Prepared{}, projectRefusal(ctx, "policy_setup_failed", "The host could not prepare the Project-mode read boundary.", err)
+				return Prepared{}, projectRefusal(ctx, "policy_setup_failed", "The host could not prepare the Project-mode read boundary", err)
 			}
 			return Prepared{}, fmt.Errorf("exec: %w", err)
 		}
-		spec.OnStarted = confined.OnStarted
+		spec.OnStarted, spec.OnLaunchThread, spec.WindowsEnvironment = confined.OnStarted, confined.OnLaunchThread, confined.Environment
 		spec.Executable, spec.Args, spec.Env, release = confined.Executable, confined.Args, confined.Env, confined.Release
 		spec.Confinement, spec.TempDir = confined.Confinement, confined.Temp
 	}

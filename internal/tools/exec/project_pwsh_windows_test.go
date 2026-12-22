@@ -6,8 +6,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -27,11 +25,13 @@ func TestProjectPwshSelection(t *testing.T) {
 	table.setResolved(Pwsh, Runtime{ID: Pwsh, Path: `C:\table\pwsh.exe`, Argv: argvPwsh})
 	table.setResolved(Cmd, Runtime{ID: Cmd, Path: `C:\table\cmd.exe`, Argv: argvCmd})
 	calls, refuse := 0, error(nil)
-	tool := New(table, nil)
-	tool.projectPwsh = func(context.Context, func(string)) (ProjectShell, error) {
+	tool, w := New(table, nil), newProjectWorld(t)
+	w.tool.runtimes = table
+	w.tool.projectPwsh = func(context.Context, func(string)) (ProjectShell, error) {
 		calls++
 		return ProjectShell{Pwsh: `C:\own\pwsh.exe`}, refuse
 	}
+	tool.projectPwsh = w.tool.projectPwsh
 	for _, c := range []struct {
 		tier    seam.PermissionTier
 		runtime string
@@ -44,19 +44,37 @@ func TestProjectPwshSelection(t *testing.T) {
 		{seam.PermissionTierFull, "pwsh", `C:\table\pwsh.exe`},
 		{seam.PermissionTierPlan, "pwsh", `C:\table\pwsh.exe`},
 	} {
-		got, err := tool.Prepare(agentCtx(context.Background(), ws, c.tier), Params{Command: "x", Runtime: c.runtime})
+		before, tool, ctx := calls, tool, agentCtx(context.Background(), ws, c.tier)
+		if c.tier == seam.PermissionTierProject {
+			tool, ctx = w.tool, w.ctx(t)
+		}
+		got, err := tool.Prepare(ctx, Params{Command: "x", Runtime: c.runtime})
+		if got.Release != nil {
+			got.Release()
+		}
+		if asked := calls > before; asked != (c.tier == seam.PermissionTierProject) {
+			t.Errorf("%s runtime %q: Gormlin's PowerShell asked for: %v", c.tier, c.runtime, asked)
+		}
 		if err != nil || got.Executable != c.want {
 			t.Errorf("%s runtime %q: %q %v, want %q", c.tier, c.runtime, got.Executable, err, c.want)
 		}
 	}
-	if calls != 2 {
-		t.Errorf("Gormlin's PowerShell was asked for %d times, want 2", calls)
-	}
 	refuse = &portablepwsh.Error{Version: "9", Stage: portablepwsh.StageDownload, Cause: errors.New("offline"), Action: "Connect."}
-	got, err := tool.Prepare(agentCtx(context.Background(), ws, seam.PermissionTierProject), Params{Command: "x"})
+	got, err := w.tool.Prepare(w.ctx(t), Params{Command: "x"})
 	var typed *portablepwsh.Error
 	if !errors.As(err, &typed) || got.Executable != "" {
 		t.Errorf("refusal: %q %v", got.Executable, err)
+	}
+}
+
+// keepRegistry leaves this user's registry as it was: portablepwsh makes keys.
+func keepRegistry(t *testing.T) {
+	for _, path := range []string{`Software\Gormlin`, `Software\Gormlin\ProjectHKCU`} {
+		if key, err := registry.OpenKey(registry.CURRENT_USER, path, registry.QUERY_VALUE); err == nil {
+			key.Close()
+		} else {
+			t.Cleanup(func() { registry.DeleteKey(registry.CURRENT_USER, path) })
+		}
 	}
 }
 
@@ -65,27 +83,11 @@ func TestProjectPwshSelection(t *testing.T) {
 // Project command takes, every process it starts stays in the job, carries the
 // sandbox token and ends when the job is terminated.
 func TestProjectPwshTreeStaysInTheJob(t *testing.T) {
-	if os.Getenv("GORMLIN_WITNESS_PORTABLE_PWSH") != "1" {
-		t.Skip("downloads PowerShell from GitHub; set GORMLIN_WITNESS_PORTABLE_PWSH=1 to run it")
-	}
-	w := newWinWorld(t)
-	// portablepwsh creates its key; leave this user's registry as it was.
-	for _, path := range []string{`Software\Gormlin`, `Software\Gormlin\ProjectHKCU`} {
-		if key, err := registry.OpenKey(registry.CURRENT_USER, path, registry.QUERY_VALUE); err == nil {
-			key.Close()
-		} else {
-			defer registry.DeleteKey(registry.CURRENT_USER, path)
-		}
-	}
+	w := newProjectWorld(t)
+	w.realPwsh(t)
 	log := slog.New(slog.NewTextHandler(w.logs, nil))
-	manager := portablepwsh.New(filepath.Join(t.TempDir(), "runtimes"), log)
-	w.tool.projectPwsh = func(ctx context.Context, progress func(string)) (ProjectShell, error) {
-		ready, err := manager.Ensure(ctx, progress)
-		return ProjectShell{Pwsh: ready.Pwsh, HookEnv: ready.HookEnv()}, err
-	}
-	ctx, cancel := context.WithTimeout(agentCtx(context.Background(), w.ws, seam.PermissionTierProject), 5*time.Minute)
-	defer cancel()
-	prepared, err := w.tool.Prepare(ctx, Params{Command: "whoami /groups | findstr S-1-16-; Start-Process ping -ArgumentList '-n 60 127.0.0.1' -NoNewWindow; cmd /c ping -n 60 127.0.0.1", Workdir: w.ws})
+	ctx := w.ctx(t)
+	prepared, err := w.tool.Prepare(ctx, Params{Command: "whoami /groups | findstr S-1-16-; Start-Process pwsh -ArgumentList '-NoProfile -Command Start-Sleep 60' -NoNewWindow; pwsh -NoProfile -Command Start-Sleep 60"})
 	if err != nil {
 		t.Fatalf("prepare: %v", err)
 	}
@@ -102,15 +104,15 @@ func TestProjectPwshTreeStaysInTheJob(t *testing.T) {
 			kill(p)
 		}
 	}()
-	pings := func() (n int) {
+	sleepers := func() (n int) {
 		for _, p := range tree {
-			if strings.EqualFold(p.name, "PING.EXE") {
+			if strings.EqualFold(p.name, "pwsh.exe") {
 				n++
 			}
 		}
 		return n
 	}
-	for deadline := time.Now().Add(45 * time.Second); pings() < 2; time.Sleep(200 * time.Millisecond) {
+	for deadline := time.Now().Add(45 * time.Second); sleepers() < 2; time.Sleep(200 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("tree %v output %q", tree, out)
 		}
