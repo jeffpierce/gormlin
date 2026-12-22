@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -9,6 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/origin"
+	"github.com/jeffpierce/gormlin/internal/browser/securecapture"
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
@@ -20,6 +22,7 @@ const maxPagePrompts = 64
 type pendingPagePrompt struct {
 	requestID uint64
 	handle    cef.Handle
+	popupID   int // the popup that asks, by native browser id; 0 for the tab itself
 	prompt    bridge.BrowserPagePermission
 	asked     time.Time
 	// appLink is the address an app-link prompt opens (browserapplink.go);
@@ -48,7 +51,8 @@ type openPopup struct {
 type pageAccessState struct {
 	prompts                      []pendingPagePrompt
 	popups                       []openPopup
-	dialogs                      []pendingJSDialog // page JavaScript dialogs (browserjsdialog.go)
+	dialogs                      []pendingJSDialog                               // page JavaScript dialogs (browserjsdialog.go)
+	respond                      func(id uint64, accept bool, text string) error // nil: the native host (respondJSDialog)
 	sessionRules                 map[cef.SecureGeneration]map[pageRuleKey]*sessionPageChoice
 	sessionMu                    sync.Mutex // only bounded memory edits, never native/IO/waits
 	sessionPolicy                atomic.Pointer[sessionPagePolicy]
@@ -58,7 +62,8 @@ type pageAccessState struct {
 	operationMu                  sync.Mutex
 	projectionMu                 sync.Mutex // serializes snapshots; never acquired by native memory ports
 	operations                   map[uint64]*pagePermissionOperation
-	recoveries                   []bridge.BrowserPagePermission
+	recoveries                   []pendingPagePrompt
+	promptHeld                   map[uint64]string // why a secure popup's request is off screen, by request id
 	workMu                       sync.Mutex
 	workStop                     func()
 	workDone                     chan struct{}
@@ -153,7 +158,9 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 			"route", route, "target_url", loggedURL)
 	case cef.EventPopupRefused:
 		args = append(args, "target_url", loggedURL)
-		if p.WindowError >= 0 {
+		if p.CaptureWithheld {
+			args = append(args, "cause", securecapture.PopupRetiredCause, "effect", "popup_retired_unshown")
+		} else if p.WindowError >= 0 {
 			args = append(args, "cause", "popup_window_create_failed", "win32_error", p.WindowError)
 		} else {
 			args = append(args, "tracked_popups", p.TrackedAt, "cause", "popup_limit_reached")
@@ -191,12 +198,13 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	}
 	b.mu.Unlock()
 	level := b.log.Info
-	if ev.Kind == cef.EventPopupRefused {
+	if ev.Kind == cef.EventPopupRefused && !p.CaptureWithheld {
 		level = b.log.Warn
 	} else if ev.Kind == cef.EventPopupAddress || ev.Kind == cef.EventPopupTitle {
 		level = b.log.Debug // page-driven and frequent; page titles are never logged
 	}
 	level("browser popup", args...)
+	b.withdrawPopupAppLinks(ev)
 	if changed && !b.browserWindowTearingDown() {
 		b.postState()
 	}
@@ -244,14 +252,10 @@ func (b *browserWiring) closePopupsWithTab(handle cef.Handle, tabID, reason stri
 
 // pageAccessLocked returns the page-access state for a post or reply. Caller holds b.mu.
 func (b *browserWiring) pageAccessLocked() ([]bridge.BrowserPagePermission, []bridge.BrowserPopup, []seam.PagePermissionRule) {
-	prompts := make([]bridge.BrowserPagePermission, 0, len(b.pageAccess.prompts))
-	for _, p := range b.pageAccess.prompts {
-		prompts = append(prompts, p.prompt)
-	}
-	prompts = append(prompts, b.pageAccess.recoveries...)
+	prompts := b.publishedPromptsLocked(slices.Concat(b.pageAccess.prompts, b.pageAccess.recoveries))
 	popups := make([]bridge.BrowserPopup, 0, len(b.pageAccess.popups))
 	for _, p := range b.pageAccess.popups {
-		popups = append(popups, p.BrowserPopup)
+		popups = append(popups, b.publishedPopupLocked(p))
 	}
 	rules := []seam.PagePermissionRule{}
 	if b.pageAccess.current != nil {

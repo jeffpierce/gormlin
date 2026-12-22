@@ -53,7 +53,11 @@ func (b *browserWiring) Shutdown(ctx context.Context) error {
 	}
 	b.mu.Lock()
 	b.shuttingDown = true
+	handles := append([]cef.Handle(nil), b.tabOrder...)
 	b.mu.Unlock()
+	for _, handle := range handles {
+		b.answerWithheldDialogs(handle)
+	}
 	b.postCloseState(a, "closing", "Closing pages and popup windows.", false)
 	if b.ownership != nil {
 		if err := b.ownership.SuspendForClose(); err != nil {

@@ -61,6 +61,7 @@ func (b *browserWiring) requestTabClosePurpose(ctx context.Context, host *cef.Ho
 	tab.Key = key
 	if existing := b.tabCloses[handle]; existing != nil && existing.key == key && !existing.terminal {
 		b.mu.Unlock()
+		b.answerWithheldDialogs(handle)
 		return existing, nil
 	}
 	if b.tabCloses == nil {
@@ -70,6 +71,7 @@ func (b *browserWiring) requestTabClosePurpose(ctx context.Context, host *cef.Ho
 		key: key, purpose: purpose, prompted: make(chan struct{}), declined: make(chan struct{}), closed: make(chan struct{}), failed: make(chan struct{})}
 	b.tabCloses[handle] = req
 	b.mu.Unlock()
+	b.answerWithheldDialogs(handle)
 	nativePurpose := cef.CloseVisible
 	if purpose == tabCloseBlankAppPopup {
 		nativePurpose = cef.CloseBlankAppPopup

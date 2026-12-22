@@ -8,6 +8,8 @@ import { chromeOptionsWire } from './browserDownloadsState';
 import { historyRetryError, historyStatusIsFresh } from './browserHistoryState';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { isBrowserView } from '../bridge/browserRuntime';
+import { secureTextReporter } from './browserSecureText';
 export type { BrowserViewState } from './browserClient';
 export interface BrowserControlApi {
   readonly state: BrowserViewState;
@@ -90,15 +92,34 @@ function acceptState(previous: BrowserViewState, next: BrowserViewState): Browse
   return { ...(observationFresh ? next : previous), input_owner: inputOwner, close, close_revision: closeRevision,
     history: historyFresh ? next.history : previous.history, history_status: historyStatusFresh ? next.history_status : previous.history_status, history_error: previous.history_error };
 }
+function secureTextCorrelation(): string {
+  return typeof globalThis.crypto?.randomUUID === 'function'
+    ? globalThis.crypto.randomUUID()
+    : `secure-text-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
 export function useBrowserControl(): BrowserControlApi {
   const client = useMemo(() => pageHostClient(), []);
   const mounted = useRef(true);
   const [state, setState] = useState<BrowserViewState>(initialBrowserState);
   const [error, setError] = useState('');
-  const applyState = useCallback((next: BrowserViewState): void => {
+  // Reports when no secure page's dialog text is left on screen, so the host
+  // can let the window back into screen capture. A remote viewer never shows
+  // the Browser stage, so it never reports for the window.
+  const secureText = useMemo(() => secureTextReporter((seq) => {
+    if (isBrowserView()) return;
+    void client.sendRaw({ kind: 'event', schema_version: Schema.BrowserSecureText, correlation_id: secureTextCorrelation(), payload: { seq } }).catch((cause: unknown) => {
+      // Unreported, the window simply stays out of screen capture until the next state.
+      reportActiveUIEvent({ level: 'warn', event: 'browser.secure-text.send-failed', surface: 'browser',
+        cause: cause !== null && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string' ? cause.code : 'not_reported', fields: { seq } });
+    });
+  }), [client]);
+  useEffect(() => () => secureText.dispose(), [secureText]);
+  const applyState = useCallback((incoming: BrowserViewState): void => {
+    const next = secureText.accept(incoming);
     if (next.keyboard_shortcut) recordDiagnosticMetadata('browser.keyboard.receipt', { receipt_id: next.keyboard_shortcut.receipt_id, key: next.keyboard_shortcut.key, action: next.keyboard_shortcut.action, target_id: next.keyboard_shortcut.target_id, generation: next.keyboard_shortcut.generation, outcome: next.keyboard_shortcut.outcome, error_code: next.keyboard_shortcut.error_code ?? null });
     setState((previous) => acceptState(previous, next));
-  }, []);
+  }, [secureText]);
   useEffect(() => client.subscribeEvents((event) => {
     if (event.schema_version === Schema.BrowserState) applyState(viewFromEvent(stateEventOf(event.payload)));
   }), [applyState, client]);

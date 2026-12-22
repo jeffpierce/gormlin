@@ -47,6 +47,11 @@ type JSDialogRequest struct {
 	DefaultText  string
 	Popup        bool
 	Secure       bool
+	// PopupID is a popup's own native browser id, 0 for a tab.
+	PopupID int
+	// OperatorClose: the operator closed the popup's window and this
+	// beforeunload is that close asking. Carried from the native close request.
+	OperatorClose bool
 	// Reload is set for beforeunload when the page is being reloaded, not left.
 	Reload bool
 	// ResetCause is set on EventJSDialogReset: "reset" when CEF cancelled the
@@ -56,7 +61,7 @@ type JSDialogRequest struct {
 }
 
 //export goCefJSDialogRaised
-func goCefJSDialogRaised(handle C.int, dialogID C.ulonglong, kind C.int, popup C.int, reload C.int, secure C.int,
+func goCefJSDialogRaised(handle C.int, dialogID C.ulonglong, kind C.int, popupID C.int, operatorClose C.int, reload C.int, secure C.int,
 	origin *C.ushort, originLen C.int, message *C.ushort, messageLen C.int, messageFull C.int,
 	defaultText *C.ushort, defaultLen C.int) {
 	h := getActiveHost()
@@ -66,9 +71,9 @@ func goCefJSDialogRaised(handle C.int, dialogID C.ulonglong, kind C.int, popup C
 	}
 	req := JSDialogRequest{DialogID: uint64(dialogID), Kind: jsDialogKinds[int(kind)], Origin: decodeUTF16(origin, originLen),
 		Message: decodeUTF16(message, messageLen), MessageUnits: int(messageFull), DefaultText: decodeUTF16(defaultText, defaultLen),
-		Popup: popup != 0, Reload: reload != 0, Secure: secure != 0}
+		Popup: popupID != 0, PopupID: int(popupID), OperatorClose: operatorClose != 0, Reload: reload != 0, Secure: secure != 0}
 	h.log.Debug("cef.jsdialog.raised", "module", moduleBrowser, "handle", int(handle), "dialog_id", req.DialogID,
-		"kind", string(req.Kind), "popup", req.Popup, "message_units", req.MessageUnits)
+		"kind", string(req.Kind), "popup", req.Popup, "popup_browser_id", req.PopupID, "operator_close", req.OperatorClose, "message_units", req.MessageUnits)
 	ev := Event{Handle: Handle(handle), Kind: EventJSDialog, JSDialog: req}
 	h.rememberJSDialog(ev)
 	h.dispatchEvent(ev)
@@ -81,7 +86,7 @@ func goCefJSDialogReset(handle C.int, dialogID C.ulonglong, cause C.int) {
 		slog.Warn("cef.jsdialog.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "dialog_id", uint64(dialogID))
 		return
 	}
-	why := map[int]string{1: "reset", 2: "closed", 3: "browser_closed", 4: "quit_declined"}[int(cause)]
+	why := map[int]string{1: "reset", 2: "closed", 3: "browser_closed", 4: "quit_declined", 5: "sign_out_leave"}[int(cause)]
 	h.forgetJSDialog(uint64(dialogID))
 	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventJSDialogReset,
 		JSDialog: JSDialogRequest{DialogID: uint64(dialogID), ResetCause: why}})

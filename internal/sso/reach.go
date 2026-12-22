@@ -134,10 +134,18 @@ func (a *Authority) Decide(origin string) Decision {
 		}
 		in.idp = idpOrigins(policy, authorization)
 	}
+	stale := false
 	if s := a.session; s != nil && s.issuer == policy.issuer && s.clientID == policy.clientID && a.now().Before(s.claims.Expiry) {
 		in.signedIn, in.roles, subject = true, s.claims.Roles, s.subject
+	} else if s != nil && perr == nil && (s.issuer != policy.issuer || s.clientID != policy.clientID) {
+		stale = true
 	}
 	a.mu.Unlock()
+	if stale {
+		// The settings name another provider than the session's: end it now, as a save in Admin would, so what it
+		// opened is retired too. The store's refresh normally does this first.
+		go a.policyRefreshed()
+	}
 	d := decide(in)
 	logged := "invalid"
 	if o, err := ParseOrigin(origin); err == nil {

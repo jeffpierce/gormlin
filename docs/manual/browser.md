@@ -176,15 +176,18 @@ A page with unsaved work, such as a half-filled form or an unsaved editor, can a
 
 ## Secure tabs
 
-A secure tab is for sites you need to keep away from everything else in Gormlin: an internal claims portal, say, that agents must not read or drive. Screen-capture protection depends on the platform, and secure tabs save no visit history. Open one with the lock-with-plus button, Ctrl+Shift+N, or **New secure tab** in the tab menu or Browser menu. It shows a lock icon, a **Secure** badge in the address field, and a status line under the toolbar.
+A secure tab is for sites you need to keep away from everything else in Gormlin: an internal claims portal, say, that agents must not read or drive. Screen-capture protection depends on the platform, as described below. Secure tabs keep no history. Open one with the lock-with-plus button, Ctrl+Shift+N, or **New secure tab** in the tab menu or Browser menu. It shows a lock icon, a **Secure** badge in the address field, and a status line under the toolbar.
 
 ### What a secure tab keeps apart
 
 - **Agents cannot see or drive it.** No read, click, typing, screenshot, tab listing or any other action. An agent that tries gets "This is a secure tab; agents can't read or drive it." The same goes for page text, structure, URL, title and form data.
-- **Separate retention rules.** You cannot bookmark a secure page or ask an agent about it, and secure tabs are not restored after a restart or offered by Reopen closed tab. No secure tab saves visit history. Sealed sessions can save cookies in the encrypted jar; incognito sessions keep no cookie jar. See Cookies and history below.
+- **Separate retention rules.** You cannot bookmark a secure page or ask an agent about it, and secure tabs are not restored after a restart or offered by Reopen closed tab. No secure tab keeps history. Sealed sessions can save cookies in the encrypted jar; incognito sessions have no cookie jar. See Cookies and history below.
 - **No downloads.** If a page tries, you see "Downloads are off in secure tabs."
 - **Its own profile.** A secure tab uses a separate in-memory browser profile. Cookies, site data and caches never touch your disk (except through the sealed cookie jar below). Closing the last secure tab starts retirement of that session and its popups. Gormlin waits for the native profile's actual retirement before saying its data is gone or starting a replacement secure session.
-- **Kept out of screen capture and sharing.** On Windows, the whole Gormlin window is excluded from screen capture while a secure tab is the one on stage. On a Mac only the secure page itself goes blank in a share; see [Sharing your screen on a Mac](#sharing-your-screen-on-a-mac). On Linux this is not available, so do not rely on it.
+- **Screen capture.** It depends on the platform.
+  - Windows: the whole Gormlin window is excluded from screen capture while a secure tab is the one on stage. A secure page is shown only after Windows confirms the exclusion is on, including when you switch to it, restore or bring back the window, and for its popup windows. If Windows can't confirm it, the page area says "This secure page can't be protected from screen capture on this display, so it isn't shown" instead, a popup that can't be protected doesn't open, and the page's own dialogs wait with general wording until the page is protected. Until then the tab strip and address field show only "Secure tab", with no title, icon or address. Closing a tab whose page isn't shown, or quitting, closes it without asking to leave, since you can't see the page's question. DevTools opens for a secure page as it does for any page; its window is protected the same way, and stays closed with the same sentence if it can't be.
+  - Mac: Gormlin asks macOS to leave each secure page window out of capture, but macOS doesn't promise to honor that, so treat it as requested, not proven: a share or recording may still show the page. The page is shown either way. See [Sharing your screen on a Mac](#sharing-your-screen-on-a-mac).
+  - Linux: there is no protection from screen capture. Secure tabs work there, but don't share or record your screen while one is open.
 
 ### Reach (which sites it may open)
 
@@ -204,7 +207,7 @@ A site outside reach does not load; the tab shows a "Blocked in secure tab" page
 
 What a secure session remembers depends on whether SSO is configured, decided when the session starts (the first secure tab opens):
 
-- **SSO configured (sealed):** persistent cookies are saved to a sealed, encrypted jar and restored next time, so you stay signed in to your sites. Pages you visit are not saved in history. If the sealed jar cannot be opened (for example, the OS secret store is unavailable), cannot be read, or its cookies cannot be completely restored into the session, the status line says "Secure tab cookies are kept in memory only and end when the last secure tab closes" and why instead. A partial, oversized or timed-out restoration keeps that whole live session memory-only; late callbacks cannot silently enable jar writes. The old jar is left unchanged and nothing is written in plain text.
+- **SSO configured (sealed):** persistent cookies are saved to a sealed, encrypted jar and restored next time, so you stay signed in to your sites. Pages you visit are not added to history. If the sealed jar cannot be opened (for example, the OS secret store is unavailable), cannot be read, or its cookies cannot be completely restored into the session, the status line says "Secure tab cookies are kept in memory only and end when the last secure tab closes" and why instead. A partial, oversized or timed-out restoration keeps that whole live session memory-only; late callbacks cannot silently enable jar writes. The old jar is left unchanged and nothing is written in plain text.
 - **SSO not configured (incognito):** the status line says "Incognito: nothing from secure tabs is kept; cookies and site data end when the last secure tab closes (SSO not configured)." No history and no cookie jar.
 
 The secure cookie save status describes the last completed snapshot, not a promise that live cookies have not changed since then. An incomplete, capped or failed export does not replace the older sealed jar. A failed save stays visible, with **Retry secure cookie save** while that exact session still accepts new saves. Final retirement fences new retries and joins the writes already admitted before releasing the session. Stay preserves periodic saving for a surviving sealed session. Final close still retires the in-memory profile after its best-effort save; if the newest cookies could not be saved, the status says so and the older jar remains available for the next session. Secure pages are never offered by Reopen closed tab.
@@ -228,7 +231,7 @@ A person reaches the sites of every role they hold. The identity provider's own 
 
 Press **Sign in** in Admin. Gormlin opens the provider's sign-in page in a secure tab and switches you to the Browser; finish it there. The sign-in times out after 5 minutes; **Cancel sign-in** stops it earlier. When it completes, Admin shows your name, username, roles, when the token expires (renewed automatically) and the sites you can reach.
 
-The session stays alive in the background. Gormlin renews it before it expires, and across a restart it renews from a sealed copy of the refresh token. If renewal fails for good you are signed out and the status line changes. **Sign out** clears it and removes the sealed copy. Changing the issuer or client ID signs you out.
+The session stays alive in the background. Gormlin renews it before it expires, and across a restart it renews from a sealed copy of the refresh token. If renewal fails for good you are signed out and the status line changes. **Sign out** clears it and removes the sealed copy. Changing the issuer or client ID signs you out. However the sign-in ends, open secure tabs, their popups and DevTools go off screen at once and close without asking to leave, and their cookies and the sealed cookie jar are cleared. A plain page in each tab's place says you were signed out.
 
 If your company's sign-on passes through another provider (ADFS, Okta, Ping), that provider's address is not an allowed sign-in page yet, so a signed-out secure tab blocks it. There is no setting for extra provider addresses.
 
@@ -277,7 +280,7 @@ A refused address fails the action with the rule that stopped it. This applies t
 
 On macOS each normal page lives in its own window, so a screen-share picker could otherwise offer many Gormlin windows. Gormlin mirrors the shown page into the main window instead. The picker lists one Gormlin window, and sharing it shows whatever you see: Chat or the page. The separate page windows are excluded from capture.
 
-Secure pages are never mirrored. They keep their own excluded window, so a share shows their area blank. If Gormlin cannot mirror a page, that page's own window stays shareable.
+Secure pages are never mirrored. They keep their own window, and Gormlin asks macOS to leave it out of capture. macOS doesn't promise to honor that request, so a share may show the secure page or its area blank; don't rely on it. If Gormlin cannot mirror a page, that page's own window stays shareable.
 
 ## Site tools (WebMCP)
 

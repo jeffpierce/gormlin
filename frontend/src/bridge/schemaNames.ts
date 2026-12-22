@@ -10,6 +10,9 @@ export const Schema = {
   // Browser panel: StageRect page->host,
   // BrowserState host->page. Not yet in envelope.go's schemaTable (join's job).
   StageRect: 'gormlin.stage.rect.v1', BrowserState: 'gormlin.browser.state.v1',
+  // Page->host: the shell painted a browser state with no secure page's dialog
+  // text on screen (browser/browserSecureText.ts).
+  BrowserSecureText: 'gormlin.browser.secure_text.v1',
   // Titlebar window-chrome command (page->host, command lane),
   // reply carries the observed post-action state (internal/bridge/route_windowcontrol.go).
   WindowControl: 'gormlin.window.control.v1',

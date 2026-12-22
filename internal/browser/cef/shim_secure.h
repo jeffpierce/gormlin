@@ -9,9 +9,6 @@ extern int goCefSecureNavigationAllowed(int handle, int popup, unsigned short* u
 /* stage: 1 can_download, 2 on_before_download, 3 on_download_updated. */
 extern void goCefSecureDownloadRefused(int handle, int stage, unsigned short* url, int url_len);
 
-/* A secure tab's popup frame was (applied) or could not be excluded from capture. */
-extern void goCefSecurePopupCapture(int opener_handle, int popup_id, int applied,
-                                    unsigned int win32_error);
 
 /* shim_secure_nav.c */
 int shim_secure_navigation_refused(int handle, int browser_id,
