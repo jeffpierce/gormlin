@@ -44,8 +44,11 @@ type Manager struct {
 	prepWG    sync.WaitGroup
 	loopDone  chan struct{}
 	sessions  map[*runtimeSession]struct{}
-	closeErr  error
-	confiner  *sandbox.Confiner
+	// callers are the tool calls now getting a session, by conversation
+	// (conversation_callers.go).
+	callers  map[seam.OpaqueID]*conversationCallers
+	closeErr error
+	confiner *sandbox.Confiner
 	// asks is what a new session needs to answer a server's own requests:
 	// the question owner and the default workspace folder (manager_requests.go).
 	asksMu sync.Mutex

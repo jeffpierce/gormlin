@@ -68,13 +68,14 @@ func (m *Manager) sessionEnded(entry *serverEntry, session *runtimeSession, wait
 		cause, state, shown = "auth_required", "auth_required", authRequiredMessage
 	}
 	entry.current, entry.runtimeEnabled = nil, false
+	lanes := m.dropLanesLocked(entry, session, laneConnectionGone)
 	// A newer connect in flight owns the displayed state; it ends in connected or failed on its own.
 	if entry.preparing == nil {
 		entry.state, entry.cause, entry.observed = state, shown, time.Now().UTC()
 		entry.stderrTail = stderrText(session.stderr)
 	}
 	m.mu.Unlock()
-	m.dropLanesOf(entry, session)
+	retireAll(lanes)
 	m.statusMoved(name, "session_ended_unexpectedly")
 	m.log.Warn("mcp client session ended unexpectedly", "module", "mcp.client", "server", name, "generation", session.generation,
 		"config_revision", session.configRevision, "cause", cause, "process_id", session.processID, "wait_error", safeCause(waitErr),

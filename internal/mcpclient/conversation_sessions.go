@@ -40,15 +40,20 @@ import (
 var conversationIdle = 30 * time.Minute
 
 // conversationLane is one conversation's session on one server. ready is
-// closed once the open has finished; session, err or replaced is set then.
+// closed once, under the manager's lock: when the open has finished (session
+// or err is set), or before that when the lane is dropped (dropped is set).
+// Calls waiting on a dropped lane look again at once; they do not wait for its
+// open, which is cancelled.
 type conversationLane struct {
 	conversation seam.OpaqueID
 	parent       *runtimeSession
+	openCtx      context.Context
+	cancelOpen   context.CancelFunc
 	ready        chan struct{}
+	settled      bool // ready is closed
+	dropped      string
 	session      *runtimeSession
 	err          error
-	replaced     bool // another connection took over the server during the open
-	ended        bool // the conversation ended (EndConversation)
 	idle         *time.Timer
 }
 
@@ -70,8 +75,14 @@ func conversationOf(execution tools.ExecutionContext) seam.OpaqueID {
 // is Shared or the call carries no conversation.
 func (m *Manager) acquireForCall(ctx context.Context, name string) (*runtimeSession, error) {
 	conversation := conversationOf(tools.ExecutionContextFrom(ctx))
+	callers := m.enterCall(conversation)
+	defer m.leaveCall(conversation, callers)
 	for {
 		m.mu.Lock()
+		if callers.hasEnded() {
+			m.mu.Unlock()
+			return nil, errConversationEnded
+		}
 		e := m.servers[name]
 		if e == nil {
 			m.mu.Unlock()
@@ -96,12 +107,16 @@ func (m *Manager) acquireForCall(ctx context.Context, name string) (*runtimeSess
 		lane := e.lanes[conversation]
 		var stale *runtimeSession
 		if lane != nil && lane.parent != parent {
-			stale = m.dropLaneLocked(e, lane)
+			stale = m.dropLaneLocked(e, lane, laneConnectionReplaced)
 			lane = nil
 		}
 		opener := lane == nil
 		if opener {
 			lane = &conversationLane{conversation: conversation, parent: parent, ready: make(chan struct{})}
+			// The open belongs to the server's connection, not to the call
+			// that started it: other calls of the conversation may be waiting
+			// on it. It stops when that connection or the lane goes.
+			lane.openCtx, lane.cancelOpen = context.WithCancel(parent.ctx)
 			if e.lanes == nil {
 				e.lanes = map[seam.OpaqueID]*conversationLane{}
 			}
@@ -121,8 +136,8 @@ func (m *Manager) acquireForCall(ctx context.Context, name string) (*runtimeSess
 		case <-ctx.Done():
 			return nil, context.Cause(ctx)
 		}
-		if lane.replaced {
-			continue // the next pass opens one under the server's new connection
+		if lane.dropped != "" {
+			continue // the next pass sees what the server and the conversation are now
 		}
 		if lane.err != nil {
 			return nil, lane.err
@@ -147,28 +162,28 @@ func (m *Manager) acquireForCall(ctx context.Context, name string) (*runtimeSess
 // lane behind, so the conversation's next call tries again.
 func (m *Manager) openLane(operationID seam.OpaqueID, e *serverEntry, lane *conversationLane) {
 	defer m.prepWG.Done()
+	defer lane.cancelOpen()
 	parent := lane.parent
 	cfg := cloneConfig(parent.connectedConfig)
-	// The open belongs to the server's connection, not to the call that
-	// started it: other calls of the conversation may be waiting on it.
-	// It stops if that connection is retired meanwhile.
-	session, err := openRuntime(parent.ctx, m.ctx, cfg, operationID, parent.generation, parent.configRevision,
+	session, err := openRuntime(lane.openCtx, m.ctx, cfg, operationID, parent.generation, parent.configRevision,
 		m.log, m.changed, m.confiner, m.requestDeps(), lane.conversation)
 	if err == nil {
 		session.reviewedLaunches = cloneReviewedLaunches(parent.reviewedLaunches)
 	}
 	m.mu.Lock()
-	adopted := err == nil && !m.closed && e.lanes[lane.conversation] == lane && e.current == parent && parent.ctx.Err() == nil
-	lane.replaced = !adopted && !m.closed && !lane.ended && e.current != nil && e.current != parent
+	if lane.settled { // dropped during the open: its calls have moved on
+		m.mu.Unlock()
+		m.log.Info("mcp client conversation session open dropped", "module", "mcp.client", "server", cfg.Name,
+			"conversation_id", lane.conversation, "generation", parent.generation, "reason", lane.dropped,
+			"effect", "no session is kept from this open")
+		if err == nil {
+			session.retire(true)
+		}
+		return
+	}
+	adopted := err == nil && !m.closed && lane.openCtx.Err() == nil
 	switch {
-	case lane.replaced:
-	case err != nil:
-		cause, stderr := failureDetails(err)
-		lane.err = &laneOpenFailure{cause: cause, stderr: stderr,
-			err: fmt.Errorf("MCP server %q could not open a session for this conversation: %s", cfg.Name, cause)}
-	case !adopted:
-		lane.err = errors.New("MCP server connection is closing")
-	default:
+	case adopted:
 		lane.session = session
 		// Armed now: a lane whose waiting calls all gave up still closes.
 		// Each acquire stops it and each last release arms it again.
@@ -179,22 +194,22 @@ func (m *Manager) openLane(operationID seam.OpaqueID, e *serverEntry, lane *conv
 		session.onClose = func() { m.forgetSession(e, session) }
 		m.sessions[session] = struct{}{}
 		e.sessions[session] = struct{}{}
+	case err != nil:
+		cause, stderr := failureDetails(err)
+		lane.err = &laneOpenFailure{cause: cause, stderr: stderr,
+			err: fmt.Errorf("MCP server %q could not open a session for this conversation: %s", cfg.Name, cause)}
+	default:
+		lane.err = errors.New("MCP server connection is closing")
 	}
-	if lane.session == nil && e.lanes[lane.conversation] == lane {
+	if !adopted && e.lanes[lane.conversation] == lane {
 		delete(e.lanes, lane.conversation)
 	}
+	lane.settleLocked()
 	m.mu.Unlock()
-	close(lane.ready)
-	if lane.replaced {
-		m.log.Info("mcp client conversation session open dropped", "module", "mcp.client", "server", cfg.Name,
-			"conversation_id", lane.conversation, "generation", parent.generation, "reason", "connection_replaced",
-			"effect", "calls waiting for it open a session on the server's new connection")
-	}
 	if err == nil && !adopted {
 		session.retire(true)
-		return
 	}
-	if err != nil {
+	if !adopted {
 		return
 	}
 	m.log.Info("mcp client conversation session opened", "module", "mcp.client", "server", cfg.Name,
