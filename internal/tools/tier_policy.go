@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 
+	"github.com/jeffpierce/gormlin/internal/credentialpaths"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -42,6 +43,10 @@ type TierPolicy struct {
 	// the credential authority holds, without reading them; each is refused
 	// at the Project tier. nil: no authority is wired.
 	EnrolledCredentialFiles func() ([]string, error)
+	// ProgramDir and HostPrograms are credentialpaths.Sources' fields: they
+	// decide which project folders are never written.
+	ProgramDir   string
+	HostPrograms func() []credentialpaths.HostProgram
 }
 
 func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action string, resource Resource) Decision {
@@ -89,6 +94,12 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 			decision = Decision{Reason: writeTargetProtected, Code: CodeToolTierDenied}
 			readAttrs = append(readAttrs, "read_path_class", ReadPathGitMetadata, "source_path_class", sourceClass,
 				"destination_path_class", destinationClass, "action", action)
+		}
+	}
+	if decision.Allow && resolved.Tier == seam.PermissionTierProject && class == ActionWorkspaceWrite {
+		if why := p.projectReadOnly(origin.WorkspaceRoots); why != nil {
+			decision = Decision{Reason: why.Message, Code: CodeToolTierDenied}
+			readAttrs = append(readAttrs, "project_read_only", why.Class)
 		}
 	}
 	if decision.Allow {

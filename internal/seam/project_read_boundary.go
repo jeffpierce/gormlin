@@ -6,6 +6,9 @@ type ProjectReadBoundary struct {
 	Root   string
 	Added  []string
 	Denied []ProjectDeniedPath
+	// ReadOnly is set when nothing in the project may be written and Gormlin
+	// runs no command there; nil for an ordinary project.
+	ReadOnly *ProjectReadOnly
 	// SharedGit is the git folder the project, a linked worktree, shares with
 	// its main repository; empty for any other project. It is one of Added:
 	// commands read it and write nothing there.
@@ -20,3 +23,7 @@ type ProjectDeniedPath struct {
 	Path  string
 	Class string
 }
+
+// ProjectReadOnly is why a project folder is not written in Project mode. Class
+// goes to the logs; Message is for the agent and the person, with what to do.
+type ProjectReadOnly struct{ Class, Message string }

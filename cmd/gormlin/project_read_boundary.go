@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialpaths"
@@ -46,7 +47,8 @@ func projectBoundaryReader(authority *config.Authority, fallback config.Config, 
 			}
 			cfg = snapshot.Config
 		}
-		sources := credentialpaths.Sources{DataRoot: cfg.DataRoot, CodexHome: cfg.CodexHome, ClaudeCredentialsPath: cfg.ClaudeCredentialsPath}
+		sources := credentialpaths.Sources{DataRoot: cfg.DataRoot, CodexHome: cfg.CodexHome, ClaudeCredentialsPath: cfg.ClaudeCredentialsPath,
+			HostPrograms: configuredHostPrograms(authority, fallback, slog.Default())}
 		if providers != nil && providers.Credentials != nil {
 			sources.EnrolledFiles = func() ([]string, error) { return providers.Credentials.FileLocators(ctx) }
 		}

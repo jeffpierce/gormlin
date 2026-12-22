@@ -111,6 +111,7 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 		}
 		return false
 	}, DataRoot: cfg.DataRoot, CodexHome: cfg.CodexHome, ClaudeCredentialsPath: cfg.ClaudeCredentialsPath,
+		HostPrograms:            configuredHostPrograms(authority, cfg, log),
 		EnrolledCredentialFiles: enrolledCredentialFiles, SecurityRules: func() []seam.PermissionRule {
 			// Project-tier reads take added folders from the live rules, so an
 			// Admin edit applies to the next call.

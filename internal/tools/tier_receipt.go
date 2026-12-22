@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/credentialpaths"
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -128,6 +129,9 @@ func tierRefusalSentence(origin Origin, tier seam.ResolvedPermissionTier, family
 	}
 	if class == ActionWorkspaceWrite && tier.Tier == seam.PermissionTierPlan {
 		return family + " " + action + " needs the project tier; this conversation is in " + string(tier.Tier) + ". Ask the operator to change the tier."
+	}
+	if strings.HasPrefix(reason, credentialpaths.ReadOnlyPrefix) {
+		return family + " " + action + " is refused: " + reason
 	}
 	if strings.HasPrefix(reason, readRefusalPrefix) {
 		return family + " " + action + " is refused: " + reason + ". " + readRefusalAdvice(family, reason)

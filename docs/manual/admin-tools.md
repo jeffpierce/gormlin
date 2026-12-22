@@ -93,6 +93,8 @@ At **Project** access the operating system holds a command, and everything it st
 
 Places that hold credentials are refused even inside those folders: SSH keys, cloud and tool sign-ins, browser profiles, the system's credential store and Gormlin's own data. If the boundary cannot be set up, the command does not start and the message says why. Nothing weaker is tried.
 
+Project mode writes nothing and runs no commands in a folder that holds programs the computer or Gormlin later runs outside the sandbox: Gormlin's program folder and any folder in or around it, your home folder or one that contains it, and a project that holds Codex, a folder on `PATH`, the temporary folder, or an MCP server that runs from it in `Host (unrestricted)` launch mode, enabled or not. The file tools can still read there; choose another folder for the chat (right-click its tab, **Repository…**, **Choose repository**), set the server's **Launch mode** to `Container`, or use Full access. A path a server only gets as data does not count.
+
 **Git** works, commits included, with your name, e-mail and line-ending settings. Your saved sign-ins are kept from commands, so fetching a private repository or pushing needs Full mode; public repositories over HTTPS work. Commit signing is off. On Windows, Git hooks and Git Bash need Git for Windows 2.98 or later.
 
 If the project is a **linked git worktree**, commands can also read the git folder it shares with its main repository, so `git status`, `log` and `diff` work, but they cannot write there: committing from a linked worktree needs Full mode. Submodules and repositories made with `--separate-git-dir` do not get this, so Git does not work when one of those is the project folder.
@@ -117,7 +119,7 @@ Set-Acl $key $acl
 
 The next Project command closes the key again.
 
-**Codex** runs its own commands. At Project access Gormlin gives it the same folders, refusals and git settings, which needs Codex 0.174 or later. If your Codex configuration has a `shell_environment_policy.include_only` list, add `GIT_CONFIG_GLOBAL` to it, or git may not start on Windows.
+**Codex** runs its own commands. At Project access Gormlin gives it the same folders, refusals and git settings, which needs Codex 0.174 or later. If your Codex configuration has a `shell_environment_policy.include_only` list, add `GIT_CONFIG_GLOBAL` to it, or git may not start on Windows. In a Project turn Codex takes nothing from the project's own `.codex` folder, because a command could name programs there that run outside the sandbox: its settings, MCP servers and hooks work with Full access. The project's `AGENTS.md` still counts. In a folder Project mode does not write in, Codex can still read.
 
 **On Linux** this needs `bubblewrap`. The programs readable are the system's and the Go toolchain.
 

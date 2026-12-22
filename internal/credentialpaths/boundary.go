@@ -25,7 +25,7 @@ func ProjectBoundary(root string, rules []seam.PermissionRule, agent seam.Opaque
 	if !info.IsDir() {
 		return nil, errors.New("project root: expected a directory")
 	}
-	boundary := &seam.ProjectReadBoundary{Root: root}
+	boundary := &seam.ProjectReadBoundary{Root: root, ReadOnly: ProjectReadOnly(root, sources)}
 	subjects := toolperm.SubjectChain("fs", "read", "", "")
 	for _, grant := range toolperm.AddedFolders(rules, subjects, string(agent), false) {
 		resolved, info, err := localPath(grant.Path)

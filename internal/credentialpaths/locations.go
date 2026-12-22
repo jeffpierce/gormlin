@@ -32,6 +32,11 @@ type Sources struct {
 	// source the credential authority holds, the saved places its observers
 	// read sign-ins from, without reading what is in them. nil: none.
 	EnrolledFiles func() ([]string, error)
+	// ProgramDir is Gormlin's program folder; empty means the folder of the
+	// running program. HostPrograms lists the configured programs Gormlin
+	// starts outside the sandbox. Both decide ProjectReadOnly.
+	ProgramDir   string
+	HostPrograms func() []HostProgram
 }
 
 type Location struct {

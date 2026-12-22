@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/jeffpierce/gormlin/internal/credentialpaths"
 	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/toolperm"
@@ -21,8 +22,23 @@ func (p TierPolicy) projectReadBoundary(ctx context.Context, origin Origin, fami
 		added = toolperm.AddedFolders(p.SecurityRules(), toolperm.SubjectChain("fs", "read", "", ""),
 			string(ExecutionContextFrom(ctx).StandingAgentID), includeAsk)
 	}
-	return NewReadBoundary(origin.WorkspaceRoots, added, CredentialSources{DataRoot: p.DataRoot,
-		CodexHome: p.CodexHome, ClaudeCredentialsPath: p.ClaudeCredentialsPath, EnrolledFiles: p.EnrolledCredentialFiles})
+	return NewReadBoundary(origin.WorkspaceRoots, added, p.sources())
+}
+
+func (p TierPolicy) sources() CredentialSources {
+	return CredentialSources{DataRoot: p.DataRoot, CodexHome: p.CodexHome, ClaudeCredentialsPath: p.ClaudeCredentialsPath,
+		EnrolledFiles: p.EnrolledCredentialFiles, ProgramDir: p.ProgramDir, HostPrograms: p.HostPrograms}
+}
+
+// projectReadOnly is why no Project-tier write in these workspace folders is
+// allowed, by the same decision Project commands get; nil when they are.
+func (p TierPolicy) projectReadOnly(roots []string) *seam.ProjectReadOnly {
+	for _, root := range roots {
+		if why := credentialpaths.ProjectReadOnly(root, p.sources()); why != nil {
+			return why
+		}
+	}
+	return nil
 }
 
 // ReadBoundaryPolicy is a Policy that also hands the admitted handler the

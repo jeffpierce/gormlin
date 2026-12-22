@@ -33,6 +33,9 @@ func (c *Confiner) projectLaunch(l launchSpec, boundary *seam.ProjectReadBoundar
 	if boundary.Root != l.workspace || boundary.Root == string(filepath.Separator) {
 		return nil, errors.New("Project read boundary does not match a bounded workspace")
 	}
+	if boundary.ReadOnly != nil {
+		return nil, errors.New(boundary.ReadOnly.Message)
+	}
 	p := &projectLaunch{denied: slices.Clone(boundary.Denied)}
 	for _, path := range credentialStores() {
 		p.denied = append(p.denied, seam.ProjectDeniedPath{Path: path, Class: "os_credential_store"})
