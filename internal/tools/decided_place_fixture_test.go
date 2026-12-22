@@ -36,6 +36,8 @@ type decidedFixture struct {
 	tier  seam.PermissionTier
 	agent seam.OpaqueID
 	grant *seam.OperatorGrantSnapshot
+	// decideOnly ends a call once it is decided.
+	decideOnly bool
 }
 
 type noConfig struct{ seam.ConfigControl }
@@ -79,6 +81,9 @@ func newDecidedFixture(t testing.TB) *decidedFixture {
 	f.registry.RegisterRich(fstools.FamilyDefinition(), func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		if f.afterDecision != nil {
 			f.afterDecision()
+		}
+		if f.decideOnly {
+			return tools.TextResult("decided"), nil
 		}
 		return fstools.Dispatch(workspace.WithDefaultRoot(ctx, workspace.Root{Path: f.project, Source: "test"}), policy, call.Arguments)
 	})

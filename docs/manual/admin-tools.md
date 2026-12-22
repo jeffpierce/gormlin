@@ -43,7 +43,7 @@ A rule has four parts:
 
 The most specific matching rule wins. If two match equally, deny beats ask, and ask beats allow.
 
-**Folders and files in lists and searches.** A folder or file an agent may not list (`fs.list`) or search (`fs.search`) is also left out when the agent lists or searches a folder above it: its name and its text do not appear, and the folder is not opened. A rule for `fs` covers both. This holds in Plan, Project and Full mode. A link is judged by where it leads. If a more specific rule still allows something inside a denied folder, only that is shown. The agent is told how many entries were left out, not which ones.
+**Folders and files in lists and searches.** A folder or file an agent may not list (`fs.list`) or search (`fs.search`) is also left out when the agent lists or searches a folder above it: its name and its text do not appear, and the folder is not opened. A rule for `fs` covers both. This holds in Plan, Project and Full mode. A link is judged by where it leads. If a more specific rule still allows something inside a denied folder, only that is shown. Such a rule has to name the path inside the denied folder; a rule on a second name of the same file (a hard link) somewhere else does not bring it back. The agent is told how many entries were left out, not which ones.
 
 **Ask first** works the same way there: a list or search never stops to ask about something it meets, so that folder or file is left out too. When the agent names the folder itself, you are asked, and after your yes the list or search shows everything that rule covers.
 
