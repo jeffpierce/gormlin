@@ -63,6 +63,7 @@ type Tool struct {
 	resolveTable RuntimeTableResolver
 	envWhitelist []string
 	containers   *ContainerMode
+	projectPwsh  ProjectPwsh
 	// confiner sandboxes every child; nil only for Gormlin's own host-run
 	// commands (the Claude Code installer), never for an agent's.
 	confiner *sandbox.Confiner

@@ -81,15 +81,11 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		// Full access with no runtime named: the operator's own login shell.
 		runtimeID, executable, args = filepath.Base(shell), shell, []string{"-lc", p.Command}
 	} else if len(p.Args) == 0 {
-		table, err := t.tableFor(ctx)
-		if err != nil {
-			return Prepared{}, fmt.Errorf("exec: resolve runtime table: %w", err)
-		}
 		runtimeID = requestedRuntime
 		if runtimeID == "" {
 			runtimeID = string(defaultRuntimeID())
 		}
-		r, err := table.Get(ID(runtimeID))
+		r, err := t.runtimeFor(ctx, ID(runtimeID))
 		if err != nil {
 			return Prepared{}, err
 		}
