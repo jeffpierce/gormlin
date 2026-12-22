@@ -132,7 +132,9 @@ var localFS = struct {
 	openRoot func(string) (*os.Root, error)
 	stat     func(string) (fs.FileInfo, error)
 	lstat    func(string) (fs.FileInfo, error)
-}{pathid.ResolveLocal, pathid.OpenLocal, pathid.OpenRootLocal, pathid.StatLocal, pathid.LstatLocal}
+	statAt   func(*os.Root, string) (string, fs.FileInfo, error)
+	openAt   func(*os.Root, string) (*os.File, error)
+}{pathid.ResolveLocal, pathid.OpenLocal, pathid.OpenRootLocal, pathid.StatLocal, pathid.LstatLocal, pathid.StatAt, pathid.OpenAt}
 
 // Stat reads a path's metadata the way the boundary reaches every path: every
 // link on the way proven local before it is followed. It decides nothing; the

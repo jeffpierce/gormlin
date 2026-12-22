@@ -27,6 +27,9 @@ func statRead(ctx context.Context, action, path string) (fs.FileInfo, error) {
 				Reason: "the metadata path could no longer be proven inside the project folder or an added folder",
 			})
 		}
+		if err == nil && !verdict.Names(info) {
+			return nil, readRefused(ctx, action, verdict.Replaced(path))
+		}
 		return info, err
 	}
 	return os.Stat(path)

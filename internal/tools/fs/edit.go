@@ -44,11 +44,14 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 		slog.Default().InfoContext(ctx, "fs edit rejected invalid edits", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, err
 	}
-	path, err = contentTarget(path)
+	path, err = writeTarget(ctx, "edit", path)
+	if readDenied(err) {
+		return it.ToolResult{}, err // logged where it was decided
+	}
 	if err != nil {
 		return it.ToolResult{}, newToolError(CodePath, "could not resolve edit target", err)
 	}
-	folder, name, err := openFolder(ctx, "edit", path, false)
+	folder, name, err := openFolder(ctx, "edit", path)
 	defer folder.close()
 	var before *fileSnapshot
 	if err == nil {

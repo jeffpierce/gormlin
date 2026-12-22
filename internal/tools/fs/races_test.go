@@ -61,7 +61,7 @@ func TestRetireCopiedSourceRemovesOnlyTheCopiedBytes(t *testing.T) {
 	}
 	retireByName := func(path string, copied *copiedIdentity) error {
 		folder, name := byName(path)
-		return retireCopiedSource(folder, name, copied)
+		return retireCopiedSource(folder, name, copied, nil)
 	}
 	changed := filepath.Join(dir, "changed.txt")
 	if err := os.WriteFile(changed, []byte("original"), 0o600); err != nil {

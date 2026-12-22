@@ -14,49 +14,76 @@ import (
 // once, and every later step names an entry of it relative to that handle. A
 // folder or a file swapped after the check is neither written nor read back.
 
-// OpenWriteFolder opens the folder that holds path, proven to be in the
-// project and outside Git metadata, and names path's entry in it. Reads are
-// also allowed in added folders and in .git; writes are not. A missing folder
-// is an error that is fs.ErrNotExist, or, with create, is made, each folder in
-// the one before it. A refusal is a nil handle, its verdict and a nil error.
-func (b *ReadBoundary) OpenWriteFolder(path string, create bool) (*DirHandle, string, ReadVerdict, error) {
-	path, err := filepath.Abs(path) // on Windows also drops what the system drops from a name's end
-	if err != nil {
-		return nil, "", ReadVerdict{}, err
-	}
-	folder, name := filepath.Dir(path), filepath.Base(path)
-	if folder == path || !filepath.IsLocal(name) {
-		return nil, "", ReadVerdict{}, &os.PathError{Op: "open", Path: path, Err: fs.ErrInvalid}
-	}
-	dir, verdict, err := b.openWriteDir(folder, create)
-	if dir == nil {
-		return nil, "", verdict, err
-	}
-	if refused, ok := dir.writableEntry(name, path); !ok {
-		_ = dir.Close()
-		return nil, "", refused, nil
-	}
-	return dir, name, verdict, nil
+// WriteFolder is the folder a mutation of one entry works in. Missing names
+// the folders on the way that do not exist: Dir is then the last one that
+// does, and Make makes the others from there, so they are made in the folder
+// that was checked and not where its name leads to later.
+type WriteFolder struct {
+	Dir     *DirHandle
+	Name    string // the entry
+	Missing []string
+	path    string
 }
 
-func (b *ReadBoundary) openWriteDir(folder string, create bool) (*DirHandle, ReadVerdict, error) {
-	verdict := b.Check(folder)
-	if !verdict.Allowed {
-		return nil, verdict, nil
+// OpenWriteFolder opens the folder that holds path, proven to be in the
+// project and outside Git metadata. Reads are also allowed in added folders
+// and in .git; writes are not. A refusal is a nil folder, its verdict and a
+// nil error.
+func (b *ReadBoundary) OpenWriteFolder(path string) (*WriteFolder, ReadVerdict, error) {
+	path, err := filepath.Abs(path) // on Windows also drops what the system drops from a name's end
+	if err != nil {
+		return nil, ReadVerdict{}, err
 	}
-	dir, verdict, err := b.OpenDir(verdict, folder)
-	if create && errors.Is(err, fs.ErrNotExist) && filepath.Dir(folder) != folder {
-		parent, verdict, err := b.openWriteDir(filepath.Dir(folder), true)
-		if parent == nil {
+	out := &WriteFolder{Name: filepath.Base(path), path: path}
+	folder := filepath.Dir(path)
+	if folder == path || !filepath.IsLocal(out.Name) {
+		return nil, ReadVerdict{}, &os.PathError{Op: "open", Path: path, Err: fs.ErrInvalid}
+	}
+	for ; ; folder = filepath.Dir(folder) {
+		verdict := b.Check(folder)
+		if !verdict.Allowed {
+			return nil, verdict, nil
+		}
+		dir, verdict, err := b.OpenDir(verdict, folder)
+		if errors.Is(err, fs.ErrNotExist) && filepath.Dir(folder) != folder {
+			out.Missing = append([]string{filepath.Base(folder)}, out.Missing...)
+			continue
+		}
+		if dir != nil {
+			dir, verdict, err = dir.proveWritable(folder)
+		}
+		if dir == nil {
 			return nil, verdict, err
 		}
-		defer parent.Close()
-		return parent.makeSubdir(filepath.Base(folder), folder)
+		out.Dir = dir
+		break
 	}
-	if dir == nil {
-		return nil, verdict, err
+	if len(out.Missing) == 0 {
+		return out.checkEntry()
 	}
-	return dir.proveWritable(folder)
+	return out, out.Dir.verdict, nil
+}
+
+// Make makes the missing folders, each in the one before it. The folder is
+// closed on a refusal or an error, which it returns as OpenWriteFolder does.
+func (w *WriteFolder) Make() (*WriteFolder, ReadVerdict, error) {
+	for len(w.Missing) > 0 {
+		sub, verdict, err := w.Dir.makeSubdir(w.Missing[0], w.path)
+		_ = w.Dir.Close()
+		if sub == nil {
+			return nil, verdict, err
+		}
+		w.Dir, w.Missing = sub, w.Missing[1:]
+	}
+	return w.checkEntry()
+}
+
+func (w *WriteFolder) checkEntry() (*WriteFolder, ReadVerdict, error) {
+	if refused, ok := w.Dir.writableEntry(w.Name, w.path); !ok {
+		_ = w.Dir.Close()
+		return nil, refused, nil
+	}
+	return w, w.Dir.verdict, nil
 }
 
 // makeSubdir makes the folder name, or takes one made meanwhile, and opens it.
@@ -75,6 +102,7 @@ func (d *DirHandle) makeSubdir(name, raw string) (*DirHandle, ReadVerdict, error
 	if !info.IsDir() || pathid.IsReparsePoint(info) {
 		return nil, changedVerdict(raw, verdict.Path, "the folder to make is now a link or a file"), nil
 	}
+	verdict.checked = info
 	sub, opened, err := d.OpenSubdir(name, raw, verdict)
 	if sub == nil {
 		return nil, opened, err
@@ -127,7 +155,7 @@ func (d *DirHandle) writableEntry(name, raw string) (ReadVerdict, bool) {
 
 func (d *DirHandle) entryVerdict(name string) ReadVerdict {
 	verdict := d.verdict
-	verdict.Path = filepath.Join(verdict.Path, name)
+	verdict.Path, verdict.checked, verdict.missing = filepath.Join(verdict.Path, name), nil, nil // not yet known for the entry
 	return verdict
 }
 
@@ -135,9 +163,13 @@ func (d *DirHandle) entryVerdict(name string) ReadVerdict {
 // their own: whatever its entries are swapped for, it does not lead out.
 func (d *DirHandle) Root() *os.Root { return d.root }
 
-// OpenEntry opens the entry name to read it, as OpenFile does.
+// OpenEntry checks the entry name as CheckChild does and opens it to read it.
 func (d *DirHandle) OpenEntry(name, raw string) (*os.File, ReadVerdict, error) {
-	return d.OpenFile(name, raw, d.entryVerdict(name))
+	_, verdict, err := d.CheckChild(name, raw)
+	if err != nil || !verdict.Allowed {
+		return nil, verdict, err
+	}
+	return d.OpenFile(name, raw, verdict)
 }
 
 // Rename moves the entry name to the folder to. What moves is the entry that
@@ -200,7 +232,7 @@ func (b *ReadBoundary) insideProject(path string) bool {
 	}
 }
 
-const notTheWrittenFile = "the entry to publish is not the file that was written: it was replaced meanwhile"
+const notTheGivenFile = "the entry to move or publish is not the file that was checked or written: it was replaced meanwhile"
 
 // privateMoveName is a name nothing else uses for an entry between two renames.
 func privateMoveName() string { return ".gormlin-move-" + rand.Text() }

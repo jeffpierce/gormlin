@@ -31,7 +31,7 @@ func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle,
 		}
 	}
 	if only != nil && !os.SameFile(only, checked) {
-		return changedVerdict(raw, verdict.Path, notTheWrittenFile), nil
+		return replacedVerdict(raw, verdict.Path, notTheGivenFile), nil
 	}
 	from, err := d.root.Open(".")
 	if err != nil {

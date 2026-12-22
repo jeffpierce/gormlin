@@ -17,35 +17,58 @@ import (
 // folder swapped for a link after the check is not followed. At the other
 // tiers dir is nil and the same steps take the entry's path.
 type mutationFolder struct {
-	dir      *tools.DirHandle
-	boundary *tools.ReadBoundary
-	path     string
-	refuse   func(tools.ReadVerdict) error
+	dir    *tools.DirHandle
+	path   string // as the caller names it: for messages, and for the tiers without dir
+	refuse func(tools.ReadVerdict) error
+	// missing is set until make when folders on the way do not exist: it holds
+	// the last one that does, which was checked, and the others are made there.
+	missing *tools.WriteFolder
 }
 
-// openFolder opens the folder that holds path and names path's entry in it.
-// create makes the missing folders. Without it, a missing folder is an error
-// that is fs.ErrNotExist at the Project tier, and shows at the first step at
-// the others. The folder is nil with every error.
-func openFolder(ctx context.Context, action, path string, create bool) (*mutationFolder, string, error) {
+// openFolder opens the folder that holds path and names path's entry in it. A
+// missing folder is an error that is fs.ErrNotExist at the Project tier, with a
+// folder that make can make, and shows at the first step at the others. The
+// folder is nil with every other error.
+func openFolder(ctx context.Context, action, path string) (*mutationFolder, string, error) {
+	f, name := &mutationFolder{path: filepath.Dir(path)}, filepath.Base(path)
 	boundary := tools.ReadBoundaryFrom(ctx)
 	if boundary == nil {
-		if create {
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				return nil, "", err
-			}
-		}
-		return &mutationFolder{path: filepath.Dir(path)}, filepath.Base(path), nil
+		return f, name, nil
 	}
-	refuse := func(verdict tools.ReadVerdict) error { return readRefused(ctx, action, verdict) }
-	dir, name, verdict, err := boundary.OpenWriteFolder(path, create)
+	f.refuse = func(verdict tools.ReadVerdict) error { return readRefused(ctx, action, verdict) }
+	folder, verdict, err := boundary.OpenWriteFolder(path)
 	if err != nil {
 		return nil, "", err
 	}
-	if dir == nil {
-		return nil, "", refuse(verdict)
+	if folder == nil {
+		return nil, "", f.refuse(verdict)
 	}
-	return &mutationFolder{dir: dir, boundary: boundary, path: filepath.Dir(path), refuse: refuse}, name, nil
+	if len(folder.Missing) > 0 {
+		f.missing = folder
+		return f, folder.Name, &os.PathError{Op: "open", Path: f.path, Err: iofs.ErrNotExist}
+	}
+	f.dir = folder.Dir
+	return f, folder.Name, nil
+}
+
+// make makes the folders that are missing. At the Project tier they are made in
+// the folder openFolder checked.
+func (f *mutationFolder) make() error {
+	if f.refuse == nil {
+		return os.MkdirAll(f.path, 0o755)
+	}
+	if f.missing == nil {
+		return nil
+	}
+	folder, verdict, err := f.missing.Make()
+	f.missing = nil
+	if err == nil && folder == nil {
+		err = f.refuse(verdict)
+	}
+	if err == nil {
+		f.dir = folder.Dir
+	}
+	return err
 }
 
 // held reports a folder that is open: it exists and is not opened again.
@@ -55,13 +78,12 @@ func (f *mutationFolder) close() {
 	if f.held() {
 		_ = f.dir.Close()
 	}
+	if f != nil && f.missing != nil {
+		_ = f.missing.Dir.Close()
+	}
 }
 
 func (f *mutationFolder) entry(name string) string { return filepath.Join(f.path, name) }
-
-func isLink(info os.FileInfo) bool {
-	return info.Mode()&(iofs.ModeSymlink|iofs.ModeIrregular) != 0
-}
 
 func (f *mutationFolder) lstat(name string) (os.FileInfo, error) {
 	if f.dir == nil {
@@ -76,28 +98,14 @@ func (f *mutationFolder) stat(name string) (os.FileInfo, error) {
 	if f.dir == nil {
 		return os.Stat(f.entry(name))
 	}
-	info, err := f.dir.Lstat(name)
-	if err == nil && isLink(info) {
-		return f.boundary.Stat(f.entry(name))
-	}
-	return info, err
+	return f.dir.Stat(name)
 }
 
 func (f *mutationFolder) open(name string) (*os.File, error) {
 	if f.dir == nil {
 		return os.Open(f.entry(name))
 	}
-	info, err := f.dir.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	var file *os.File
-	var verdict tools.ReadVerdict
-	if isLink(info) {
-		file, verdict, err = f.boundary.Open(f.entry(name))
-	} else {
-		file, verdict, err = f.dir.OpenEntry(name, f.entry(name))
-	}
+	file, verdict, err := f.dir.OpenEntry(name, f.entry(name))
 	if err == nil && file == nil {
 		err = f.refuse(verdict)
 	}
@@ -177,11 +185,12 @@ func (f *mutationFolder) publish(stage, name string, existing bool, written os.F
 	return f.sync(name)
 }
 
-// takeAside renames the entry to a private name and returns that name.
-func (f *mutationFolder) takeAside(name string) (string, error) {
+// takeAside renames the entry to a private name and returns that name. only is
+// the entry it must still be, known at the Project tier.
+func (f *mutationFolder) takeAside(name string, only os.FileInfo) (string, error) {
 	if f.dir != nil {
 		private := ".gormlin-move-" + rand.Text()
-		return private, f.rename(name, f, private, false, nil)
+		return private, f.rename(name, f, private, false, only)
 	}
 	file, err := os.CreateTemp(f.path, ".gormlin-move-*")
 	if err != nil {

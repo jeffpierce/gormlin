@@ -30,26 +30,26 @@ func requireFile(t *testing.T, path, want string) {
 
 // moveThrough moves source as fs move does: both folders opened, then the entry.
 func moveThrough(b *ReadBoundary, source, destination string, overwrite bool) (ReadVerdict, error) {
-	from, name, verdict, err := b.OpenWriteFolder(source, false)
+	from, verdict, err := b.OpenWriteFolder(source)
 	if from == nil {
 		return verdict, err
 	}
-	defer from.Close()
-	to, toName, verdict, err := b.OpenWriteFolder(destination, false)
+	defer from.Dir.Close()
+	to, verdict, err := b.OpenWriteFolder(destination)
 	if to == nil {
 		return verdict, err
 	}
-	defer to.Close()
-	return from.Rename(name, source, to, toName, overwrite, nil)
+	defer to.Dir.Close()
+	return from.Dir.Rename(from.Name, source, to.Dir, to.Name, overwrite, nil)
 }
 
 func appendThrough(b *ReadBoundary, path string) (*os.File, bool, ReadVerdict, error) {
-	folder, name, verdict, err := b.OpenWriteFolder(path, false)
+	folder, verdict, err := b.OpenWriteFolder(path)
 	if folder == nil {
 		return nil, false, verdict, err
 	}
-	defer folder.Close()
-	return folder.OpenAppend(name, path)
+	defer folder.Dir.Close()
+	return folder.Dir.OpenAppend(folder.Name, path)
 }
 
 // afterOpening runs swap once, right after the boundary has confirmed the
@@ -226,11 +226,8 @@ func TestProjectWriteChecksTheEntryInTheOpenedFolder(t *testing.T) {
 	writeTestFile(t, filepath.Join(home, "sub", "x"), "x")
 	boundary := NewReadBoundary([]string{home}, nil, CredentialSources{})
 	for _, path := range []string{".ssh", ".netrc", ".git", filepath.Join(".ssh", "new", "id"), filepath.Join(".git", "new", "x")} {
-		for _, create := range []bool{false, true} {
-			folder, _, verdict, err := boundary.OpenWriteFolder(filepath.Join(home, path), create)
-			if folder != nil || err == nil && verdict.Allowed || err != nil && !errors.Is(err, fs.ErrNotExist) {
-				t.Errorf("%s create=%t: opened=%t %+v %v", path, create, folder != nil, verdict, err)
-			}
+		if folder, verdict, err := boundary.OpenWriteFolder(filepath.Join(home, path)); folder != nil || err != nil || verdict.Allowed {
+			t.Errorf("%s: opened=%t %+v %v", path, folder != nil, verdict, err)
 		}
 	}
 	for _, made := range []string{filepath.Join(".ssh", "new"), filepath.Join(".git", "new")} {
@@ -238,9 +235,15 @@ func TestProjectWriteChecksTheEntryInTheOpenedFolder(t *testing.T) {
 			t.Errorf("%s was made: %v", made, err)
 		}
 	}
-	folder, name, _, err := boundary.OpenWriteFolder(filepath.Join(home, "sub", "a", "b", "f"), true)
-	if err != nil || folder == nil || name != "f" {
-		t.Fatalf("new folders: %q %v", name, err)
+	folder, verdict, err := boundary.OpenWriteFolder(filepath.Join(home, "sub", "a", "b", "f"))
+	if err != nil || folder == nil || strings.Join(folder.Missing, "/") != "a/b" {
+		t.Fatalf("missing folders: %+v %+v %v", folder, verdict, err)
 	}
-	folder.Close()
+	if folder, verdict, err = folder.Make(); err != nil || folder == nil || folder.Name != "f" || len(folder.Missing) != 0 {
+		t.Fatalf("new folders: %+v %+v %v", folder, verdict, err)
+	}
+	folder.Dir.Close()
+	if info, err := os.Stat(filepath.Join(home, "sub", "a", "b")); err != nil || !info.IsDir() {
+		t.Fatalf("the folders were not made: %v", err)
+	}
 }

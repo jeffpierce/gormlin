@@ -211,6 +211,9 @@ func readRefusalAdvice(family, reason string) string {
 	if strings.Contains(reason, hardLinkUnprovenWords) {
 		return "Ask the operator to put a separate copy of the file in the project folder, or to change the tier to full access."
 	}
+	if strings.Contains(reason, readReplacedWords) {
+		return "Try again; if it happens again, another program is changing that place."
+	}
 	if strings.HasPrefix(reason, readRefusalPrefix+"no credential locations") {
 		return "Credential locations are never read in project mode; only full access reads them."
 	}

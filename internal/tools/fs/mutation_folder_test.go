@@ -25,6 +25,7 @@ type folderSwap struct {
 	t                *testing.T
 	project, outside string
 	folder           string // the one that is swapped
+	target           string // what it is swapped for a link to: outside, or another folder
 	swapped          bool
 	before           string
 }
@@ -38,7 +39,7 @@ func newFolderSwap(t *testing.T, folder string) (*folderSwap, context.Context) {
 	t.Setenv("HOME", filepath.Join(base, "home"))
 	t.Setenv("USERPROFILE", filepath.Join(base, "home"))
 	s := &folderSwap{t: t, project: filepath.Join(base, "project"), outside: filepath.Join(base, "outside")}
-	s.folder = filepath.Join(s.project, folder)
+	s.folder, s.target = filepath.Join(s.project, folder), s.outside
 	utf16Text := []byte{0xff, 0xfe}
 	for _, unit := range utf16.Encode([]rune("inside utf16")) {
 		utf16Text = append(utf16Text, byte(unit), byte(unit>>8))
@@ -74,10 +75,16 @@ func (s *folderSwap) toggle() {
 		if err := os.Remove(s.folder); err != nil {
 			s.t.Fatal(err)
 		}
-		if err := os.Rename(aside, s.folder); err != nil {
+		err := os.Rename(aside, s.folder)
+		if err == nil {
+			s.swapped = false
+			return
+		}
+		if runtime.GOOS != "windows" {
 			s.t.Fatal(err)
 		}
-		s.swapped = false
+		s.t.Logf("not put back: %v", err) // a folder in it is open now
+		s.link()
 		return
 	}
 	if err := os.Rename(s.folder, aside); err != nil {
@@ -87,21 +94,31 @@ func (s *folderSwap) toggle() {
 		}
 		s.t.Fatal(err)
 	}
+	s.link()
+	s.swapped = true
+}
+
+func (s *folderSwap) link() {
+	s.t.Helper()
 	if runtime.GOOS == "windows" { // a junction needs no privilege
-		if out, err := exec.Command("cmd", "/c", "mklink", "/J", s.folder, s.outside).CombinedOutput(); err != nil {
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", s.folder, s.target).CombinedOutput(); err != nil {
 			s.t.Fatalf("mklink /J: %v: %s", err, out)
 		}
-	} else if err := os.Symlink(s.outside, s.folder); err != nil {
+	} else if err := os.Symlink(s.target, s.folder); err != nil {
 		s.t.Fatal(err)
 	}
-	s.swapped = true
 }
 
 // outsideNow is every name, size, time and byte in the outside folder.
 func (s *folderSwap) outsideNow() string {
 	s.t.Helper()
+	return s.everythingIn(s.outside)
+}
+
+func (s *folderSwap) everythingIn(folder string) string {
+	s.t.Helper()
 	var all strings.Builder
-	err := filepath.WalkDir(s.outside, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

@@ -79,14 +79,14 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 	// an allow decision; the first mutation below is MkdirAll.
 
 	if overwrite || appendMode {
-		path, err = contentTarget(path)
+		path, err = writeTarget(ctx, "write", path)
 		if err != nil {
 			return it.ToolResult{}, mutationError("could not resolve write target", err)
 		}
 	}
-	// At the Project tier the folder is opened and checked here, once; a
-	// missing one is made below, after the hash guard.
-	folder, name, err := openFolder(ctx, "write", path, false)
+	// At the Project tier the folder is opened and checked here, once; missing
+	// ones are made below, after the hash guard, in the one that was checked.
+	folder, name, err := openFolder(ctx, "write", path)
 	defer func() { folder.close() }()
 	var before *fileSnapshot
 	if err == nil && overwrite && !appendMode {
@@ -124,13 +124,10 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 	}
 
 	mutationStep("checked")
-	if !folder.held() {
-		folder, name, err = openFolder(ctx, "write", path, true)
-	}
-	if readDenied(err) {
+	if err = folder.make(); readDenied(err) {
 		return it.ToolResult{}, err // logged where it was decided
 	}
-	if !folder.held() && err != nil {
+	if err != nil {
 		slog.Default().ErrorContext(ctx, "fs write parent directory creation failed", "module", fsModule, "action", "write", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the directory for %q could not be created", rawPath), err)
 	}

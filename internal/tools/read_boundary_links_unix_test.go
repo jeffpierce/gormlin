@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,4 +60,26 @@ func TestHardLinkComparisonLimitAndLateLink(t *testing.T) {
 		t.Fatalf("a folder was compared: %+v %v", verdict, err)
 	}
 	file.Close()
+}
+
+// The comparison reads the credential folder the boundary was built with. One
+// put in its place has other files, so a file with several names is refused
+// rather than taken for an ordinary one.
+func TestHardLinkComparisonRefusesAReplacedCredentialFolder(t *testing.T) {
+	base := t.TempDir()
+	home, project := filepath.Join(base, "home"), filepath.Join(base, "project")
+	t.Setenv("HOME", home)
+	key := filepath.Join(home, ".ssh", "id_test")
+	writeTestFile(t, key, "x")
+	writeTestFile(t, filepath.Join(home, "other", "id_test"), "y")
+	writeTestFile(t, filepath.Join(project, "a"), "a")
+	b := NewReadBoundary([]string{project}, nil, CredentialSources{})
+	if err := errors.Join(os.Link(key, filepath.Join(project, "b")), os.Rename(filepath.Join(home, ".ssh"), filepath.Join(home, "ssh-aside")),
+		os.Rename(filepath.Join(home, "other"), filepath.Join(home, ".ssh"))); err != nil {
+		t.Fatal(err)
+	}
+	file, verdict, err := b.Open(filepath.Join(project, "b"))
+	if file != nil || err != nil || verdict.PathClass != ReadPathHardLinkUnproven {
+		t.Fatalf("opened=%t %+v %v", file != nil, verdict, err)
+	}
 }

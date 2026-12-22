@@ -26,20 +26,26 @@ func (b *ReadBoundary) stat(path string, cached bool) os.FileInfo {
 	b.mu.Lock()
 	info, ok := b.stats[path]
 	b.mu.Unlock()
-	if ok {
-		return info
+	if !ok {
+		info, _ = b.identify(path)
 	}
+	return info
+}
+
+// identify reads what a resolved path leads to now, and has the rest of the
+// call decide on the same.
+func (b *ReadBoundary) identify(path string) (os.FileInfo, error) {
 	info, err := localFS.stat(path)
 	if err != nil {
 		info = nil
 	}
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	if b.stats == nil {
 		b.stats = map[string]os.FileInfo{}
 	}
 	b.stats[path] = info
-	b.mu.Unlock()
-	return info
+	return info, err
 }
 
 // untouchable is a Windows device path (\\.\ or \\?\), or a network share

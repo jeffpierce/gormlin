@@ -33,7 +33,7 @@ func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle,
 		return opened, nil
 	}
 	if info, err := file.Stat(); only != nil && (err != nil || !os.SameFile(only, info)) {
-		return changedVerdict(raw, verdict.Path, notTheWrittenFile), nil
+		return replacedVerdict(raw, verdict.Path, notTheGivenFile), nil
 	}
 	if err := renameOpen(file, into, toName, overwrite); err != nil {
 		return verdict, &os.LinkError{Op: "rename", Old: raw, New: filepath.Join(to.verdict.Path, toName), Err: err}

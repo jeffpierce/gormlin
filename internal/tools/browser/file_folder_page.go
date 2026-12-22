@@ -11,6 +11,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
+// testHookBeforeEntries runs once the folder is open and checked, and before
+// its entries are; tests swap the folder there.
+var testHookBeforeEntries func()
+
 // listFolder names the entries the page of an opened folder may show: those
 // the fs tool's list would read, by the same check. An entry it leaves out is
 // logged with its cause and counted, never named on the page.
@@ -38,6 +42,9 @@ func (f *Family) listFolder(ctx context.Context, action, url string, opened *os.
 	}
 	if info, err := opened.Stat(); err != nil || !os.SameFile(checked, info) {
 		return localfile.Listing{}, errors.Join(errors.New("the folder was replaced while its page was made"), err)
+	}
+	if testHookBeforeEntries != nil {
+		testHookBeforeEntries()
 	}
 	entries, err := folder.ReadDir()
 	if err != nil {

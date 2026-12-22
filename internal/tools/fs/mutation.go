@@ -116,8 +116,7 @@ var flushParent = syncParent
 
 // recheckContentTarget re-resolves a target that contentTarget already resolved.
 // The resolved absolute path is what the rename publishes to, so a symlinked
-// ancestor retargeted after resolution would send the write somewhere else
-// (at the Project tier the open folder holds it, and this only says so).
+// ancestor retargeted after resolution would send the write somewhere else.
 // Comparing the fresh resolution with the resolved path refuses that redirect.
 // A create has no resolvable final name; there both calls return the path
 // unchanged, and the write lands in the directory that was resolved to.
@@ -126,7 +125,38 @@ func recheckContentTarget(path string) error {
 	if err == nil && now == path {
 		return nil
 	}
+	return targetMoved(path, err)
+}
+
+func targetMoved(path string, err error) error {
 	return newToolError(CodeHashMismatch, fmt.Sprintf("the write target %q moved after it was resolved; re-read before retrying; no replacement was published", path), err)
+}
+
+// writeTarget is contentTarget; at the Project tier the read boundary follows
+// the links, and one it does not let the agent follow is refused.
+func writeTarget(ctx context.Context, action, path string) (string, error) {
+	boundary := it.ReadBoundaryFrom(ctx)
+	if boundary == nil {
+		return contentTarget(path)
+	}
+	verdict := boundary.Check(path)
+	if !verdict.Allowed {
+		return "", readRefused(ctx, action, verdict)
+	}
+	return verdict.Path, nil
+}
+
+// recheckTarget refuses a replacement whose path leads elsewhere by now. At
+// the Project tier it would still land in the open folder; it is refused so
+// that the caller is not told of a file that is no longer at its path.
+func (f *mutationFolder) recheckTarget(name string) error {
+	if !f.held() {
+		return recheckContentTarget(f.entry(name))
+	}
+	if !f.dir.IsStillAt(f.path) {
+		return targetMoved(f.entry(name), nil)
+	}
+	return nil
 }
 
 func (f *mutationFolder) removeStage(name string) {
@@ -192,7 +222,7 @@ func stagedWrite(ctx context.Context, folder *mutationFolder, name string, data 
 	// retargeted ancestor is detectable here, right before publication.
 	path := folder.entry(name)
 	if overwrite {
-		if err = recheckContentTarget(path); err != nil {
+		if err = folder.recheckTarget(name); err != nil {
 			return nil, err
 		}
 	}
