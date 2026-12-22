@@ -197,6 +197,10 @@ func cloneConfig(c seam.MCPServerConfig) seam.MCPServerConfig {
 		value := *c.Sandbox
 		c.Sandbox = &value
 	}
+	if c.Shared != nil {
+		value := *c.Shared
+		c.Shared = &value
+	}
 	c.Environment = cloneMap(c.Environment)
 	c.EnvironmentFrom = cloneMap(c.EnvironmentFrom)
 	c.HeaderEnvironment = cloneMap(c.HeaderEnvironment)

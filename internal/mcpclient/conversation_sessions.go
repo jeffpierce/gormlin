@@ -80,7 +80,10 @@ func (m *Manager) acquireForCall(ctx context.Context, name string) (*runtimeSess
 			return nil, errors.New("MCP server is not runtime-enabled")
 		}
 		parent := e.current
-		if conversation == "" || e.config.Shared {
+		// The live connection's own setting, not the saved one: an edit is
+		// saved before its connection is up, and until that one takes over
+		// calls go on as this one was opened.
+		if conversation == "" || parent.connectedConfig.SharesSession() {
 			if !parent.acquire() {
 				m.mu.Unlock()
 				return nil, errors.New("MCP server connection is closing")
@@ -200,115 +203,6 @@ type laneOpenFailure struct {
 }
 
 func (f *laneOpenFailure) Error() string { return f.err.Error() }
-
-// dropLaneLocked takes the lane off its server and returns its session for the
-// caller to retire once the manager's lock is released.
-func (m *Manager) dropLaneLocked(e *serverEntry, lane *conversationLane) *runtimeSession {
-	if e.lanes[lane.conversation] == lane {
-		delete(e.lanes, lane.conversation)
-	}
-	if lane.idle != nil {
-		lane.idle.Stop()
-	}
-	return lane.session
-}
-
-// dropLanesOf retires every conversation session opened under parent, letting
-// calls in flight finish. It runs when parent stops being the server's
-// connection.
-func (m *Manager) dropLanesOf(e *serverEntry, parent *runtimeSession) {
-	m.mu.Lock()
-	var sessions []*runtimeSession
-	for _, lane := range e.lanes {
-		if lane.parent != parent {
-			continue
-		}
-		if session := m.dropLaneLocked(e, lane); session != nil {
-			sessions = append(sessions, session)
-		}
-	}
-	m.mu.Unlock()
-	for _, session := range sessions {
-		session.retire(false)
-	}
-}
-
-// laneIdle closes a conversation's session that had no call for
-// conversationIdle. A call that acquired it meanwhile keeps it open.
-func (m *Manager) laneIdle(e *serverEntry, lane *conversationLane) {
-	m.mu.Lock()
-	if e.lanes[lane.conversation] != lane || lane.session == nil || !lane.session.unused() {
-		m.mu.Unlock()
-		return
-	}
-	session := m.dropLaneLocked(e, lane)
-	m.mu.Unlock()
-	m.log.Info("mcp client conversation session closed", "module", "mcp.client", "server", session.serverName,
-		"conversation_id", lane.conversation, "generation", session.generation, "reason", "idle",
-		"idle_after", conversationIdle.String(), "effect", "the conversation's next call to this server opens a fresh session")
-	session.retire(false)
-}
-
-// laneEnded handles a conversation's session that ended on its own. Only that
-// conversation is affected: a call in flight on it fails with its own cause
-// (its mcp.call event carries it), and the conversation's next call opens a
-// fresh session. The server's row stays as it is. An end the manager asked
-// for has already taken the lane off and is left alone.
-func (m *Manager) laneEnded(e *serverEntry, lane *conversationLane, waitErr error) {
-	session := lane.session
-	m.mu.Lock()
-	if m.closed || e.lanes[lane.conversation] != lane || session.isRetired() {
-		m.mu.Unlock()
-		return
-	}
-	m.dropLaneLocked(e, lane)
-	m.mu.Unlock()
-	cause := "connection_lost"
-	if session.processID != 0 {
-		cause = "process_exited"
-	}
-	m.log.Info("mcp client conversation session ended", "module", "mcp.client", "server", session.serverName,
-		"conversation_id", lane.conversation, "generation", session.generation, "config_revision", session.configRevision,
-		"cause", cause, "process_id", session.processID, "wait_error", safeCause(waitErr), "stderr_tail", stderrText(session.stderr),
-		"effect", "the conversation's next call to this server opens a fresh session")
-	session.retire(true)
-}
-
-// EndConversation closes every session the conversation holds, on every
-// server. Calls still in flight finish first. The host calls it when a
-// conversation is archived or deleted.
-func (m *Manager) EndConversation(conversation seam.OpaqueID) {
-	if conversation == "" {
-		return
-	}
-	m.mu.Lock()
-	var sessions []*runtimeSession
-	for _, e := range m.servers {
-		if lane := e.lanes[conversation]; lane != nil {
-			if session := m.dropLaneLocked(e, lane); session != nil {
-				sessions = append(sessions, session)
-			}
-		}
-	}
-	m.mu.Unlock()
-	for _, session := range sessions {
-		m.log.Info("mcp client conversation session closed", "module", "mcp.client", "server", session.serverName,
-			"conversation_id", conversation, "generation", session.generation, "reason", "conversation_ended")
-		session.retire(false)
-	}
-}
-
-// clearLanesLocked forgets every lane of a server whose sessions are being
-// retired with the rest of its sessions (Disable, a disabled or removed
-// configuration).
-func clearLanesLocked(e *serverEntry) {
-	for _, lane := range e.lanes {
-		if lane.idle != nil {
-			lane.idle.Stop()
-		}
-	}
-	e.lanes = nil
-}
 
 // servesLocked reports whether s serves the server now: it is the server's
 // connection, or a session that connection opened for a conversation that

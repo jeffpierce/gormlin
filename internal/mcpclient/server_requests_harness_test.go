@@ -99,7 +99,7 @@ func newHarness(t *testing.T, setup fakeServerSetup, bootRoot string) *harness {
 	manager.SetQuestions(questions)
 	manager.SetWorkspaceRoots(bootRoot, "")
 	name := "asking"
-	cfg := seam.MCPServerConfig{Name: name, Enabled: true, Transport: seam.MCPTransport(transport), URL: listener.URL, Shared: setup.shared}
+	cfg := seam.MCPServerConfig{Name: name, Enabled: true, Transport: seam.MCPTransport(transport), URL: listener.URL, Shared: &setup.shared}
 	if err := manager.ApplyConfig(context.Background(), []seam.MCPServerConfig{cfg}, 1); err != nil {
 		t.Fatalf("connect to the fake server: %v", err)
 	}

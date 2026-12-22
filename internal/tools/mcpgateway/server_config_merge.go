@@ -115,7 +115,8 @@ func mergeServerConfig(patch *seam.MCPServerPatch, in serverConfigInput) {
 		c.BearerTokenEnvironment = *in.BearerTokenEnvironment
 	}
 	if in.Shared != nil {
-		c.Shared = *in.Shared
+		shared := *in.Shared
+		c.Shared = &shared
 	}
 }
 

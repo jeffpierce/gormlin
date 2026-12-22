@@ -162,6 +162,27 @@ func TestEndConversationClosesItsSession(t *testing.T) {
 	}
 }
 
+// The end returns at once and lets a call in flight finish on its session.
+func TestEndConversationLetsACallInFlightFinish(t *testing.T) {
+	h := newSessionHarness(t, false)
+	s, err := h.manager.acquireForCall(inConversation("conversation-A"), h.name)
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	h.manager.EndConversation("conversation-A")
+	h.waitConversationSessions(0)
+	select {
+	case <-s.done:
+		t.Fatal("the session closed under a call in flight")
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.release()
+	select {
+	case <-s.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the ended conversation's session stayed open")
+	}
+}
 func TestIdleConversationSessionCloses(t *testing.T) {
 	old := conversationIdle
 	conversationIdle = 50 * time.Millisecond

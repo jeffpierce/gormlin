@@ -145,6 +145,7 @@ func (s *Store) DeleteArchivedForStorageSweep(ctx context.Context, id seam.Opaqu
 		return 0, err
 	}
 	dropped, err := dropConversationState(id, true)
+	s.conversationEnded(id)
 	hub.bumpCatalog(ctx)
 	s.logArchive("deleted", cmd, seam.ConversationArchiveReply{ConversationID: id, Action: "delete"}, "was_archived", true, "archived_at", now.ModTime().Format(time.RFC3339),
 		"bytes_freed", now.Size(), "tabs_removed", dropped.tabs, "frames_dropped", dropped.frames, "memory_dropped", dropped.memory)

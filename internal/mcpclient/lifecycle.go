@@ -213,7 +213,7 @@ func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 		m.dropLanesOf(p.entry, old)
 		old.retire(false)
 	}
-	m.log.Info("mcp client connection ready", "module", "mcp.client", "server", p.config.Name, "transport", p.config.Transport, "generation", p.generation, "config_revision", p.revision, "catalog_count", state.CatalogCount, "catalog_stale", state.CatalogStale)
+	m.log.Info("mcp client connection ready", "module", "mcp.client", "server", p.config.Name, "transport", p.config.Transport, "generation", p.generation, "config_revision", p.revision, "shared", p.config.SharesSession(), "catalog_count", state.CatalogCount, "catalog_stale", state.CatalogStale)
 	return state, nil
 }
 

@@ -39,9 +39,15 @@ type MCPServerConfig struct {
 	// connection. Off (the default), each conversation that calls the server
 	// gets its own session: its own process for stdio, its own MCP session
 	// for HTTP. Turn it on for a server that holds something only one copy
-	// may hold, such as a signed-in account's token cache or a lock.
-	Shared bool `json:"shared,omitempty"`
+	// may hold, such as a signed-in account's token cache or a lock. Nil is
+	// not set, which an entry known to need one session (Microsoft 365,
+	// internal/ms365mcp) may default to on; a set false is kept as chosen.
+	Shared *bool `json:"shared,omitempty"`
 }
+
+// SharesSession reports whether every conversation's calls go through the
+// server's one connection.
+func (c MCPServerConfig) SharesSession() bool { return c.Shared != nil && *c.Shared }
 
 // MCPSandbox is a stdio server's sandbox choice. SandboxOS lifts the write
 // limit (the server keeps its own state) and keeps the data root unreadable.

@@ -37,7 +37,7 @@ export function serverPatch(row: Draft, saved: Draft | undefined): MCPServerPatc
   const readOnly = saved ? saved.read_only : row.read_only; const hidden = saved ? saved.hidden_tools : row.hidden_tools;
   const shared = saved ? saved.shared : row.shared;
   const common = { name: row.name, enabled: row.enabled, transport: row.transport,
-    read_only: readOnly, ...(shared ? { shared: true } : {}), ...(hidden !== undefined ? { hidden_tools: [...hidden] } : {}) };
+    read_only: readOnly, ...(shared !== undefined ? { shared } : {}), ...(hidden !== undefined ? { hidden_tools: [...hidden] } : {}) };
   if (row.transport === 'stdio') return { ...common, command: row.command ?? '', arguments: row.argumentsText === '' ? [] : row.argumentsText.split(/\r?\n/),
     ...(row.working_directory ? { working_directory: row.working_directory } : {}), environment_from: pairs(row.environmentFromText, 'Environment sources'),
     ...(row.sandbox ? { sandbox: row.sandbox.mode === 'container' ? { mode: 'container', image: row.sandbox.image ?? '' } : { mode: 'os' } } : {}) };
