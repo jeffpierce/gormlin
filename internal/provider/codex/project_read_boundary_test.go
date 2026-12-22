@@ -39,6 +39,7 @@ func (t *projectStartTransport) Do(_ context.Context, method string, params any)
 }
 
 func TestProjectThreadStartsWithSavedFileGrant(t *testing.T) {
+	scratchGitHome(t)
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	previous := slog.Default()
@@ -105,6 +106,7 @@ func TestProjectThreadStartsWithSavedFileGrant(t *testing.T) {
 }
 
 func TestProjectThreadPolicyRequiresObservedSupportedVersion(t *testing.T) {
+	scratchGitHome(t)
 	req := seam.DispatchRequest{PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject},
 		ProjectReadBoundary: &seam.ProjectReadBoundary{Root: t.TempDir()}}
 	for _, test := range []struct{ version, cause string }{
@@ -128,6 +130,7 @@ func TestProjectThreadPolicyRequiresObservedSupportedVersion(t *testing.T) {
 }
 
 func TestProjectThreadPolicyQualifiesExactProfileAndWorkspace(t *testing.T) {
+	scratchGitHome(t)
 	root := t.TempDir()
 	denied := filepath.Join(root, "fixture")
 	req := seam.DispatchRequest{PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject},

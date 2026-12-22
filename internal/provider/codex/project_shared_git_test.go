@@ -14,6 +14,7 @@ import (
 // Codex gets the shared git folder of a linked worktree the way Gormlin's own
 // commands do: read only, with the protected places inside it still refused.
 func TestProjectProfileReadsALinkedWorktreesGitFolder(t *testing.T) {
+	scratchGitHome(t)
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +44,7 @@ func TestProjectProfileReadsALinkedWorktreesGitFolder(t *testing.T) {
 		t.Fatal(failure)
 	}
 	filesystem := policy.config["permissions"].(map[string]any)[policy.id].(map[string]any)["filesystem"].(map[string]any)
-	if filesystem[common] != "read" || filesystem[main] != nil || filesystem[secret] != "deny" || filesystem[":root"] != "deny" {
+	if filesystem[common] != "read" || filesystem[main] != nil || filesystem[secret] != "deny" || filesystem[":root"] != "deny" || filesystem[":workspace_roots"] != nil {
 		t.Errorf("unexpected filesystem profile: %v", filesystem)
 	}
 	if got := provider.HostContextInstructions(req); !strings.Contains(got, "linked git worktree") || !strings.Contains(got, "needs Full mode") {

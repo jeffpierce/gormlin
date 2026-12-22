@@ -117,7 +117,7 @@ Set-Acl $key $acl
 
 The next Project command closes the key again.
 
-**Codex** runs its own commands. At Project access Gormlin gives it the same folders and refusals, which needs Codex 0.174 or later.
+**Codex** runs its own commands. At Project access Gormlin gives it the same folders, refusals and git settings, which needs Codex 0.174 or later. If your Codex configuration has a `shell_environment_policy.include_only` list, add `GIT_CONFIG_GLOBAL` to it, or git may not start on Windows.
 
 **On Linux** this needs `bubblewrap`. The programs readable are the system's and the Go toolchain.
 

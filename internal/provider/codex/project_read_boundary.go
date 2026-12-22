@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -22,6 +24,7 @@ type projectThreadPolicy struct {
 	id, version string
 	boundary    *seam.ProjectReadBoundary
 	added       []string
+	gitConfig   string
 	config      map[string]any
 	log         *slog.Logger
 }
@@ -49,13 +52,17 @@ func projectThreadPolicyFor(req seam.DispatchRequest, transport Transport, log *
 	filesystem := map[string]any{":root": "deny", ":minimal": "read", ":tmpdir": "deny", ":slash_tmp": "deny"}
 	if req.Purpose == seam.PurposeContextCompaction {
 		filesystem[":workspace_roots"] = map[string]string{".": "read"}
+	} else if info, err := os.Lstat(filepath.Join(p.boundary.Root, ".git")); err != nil || info.IsDir() {
+		// Codex keeps .git read-only unless a rule names it, and then nothing can
+		// be committed. Gormlin's own Project commands write there too. The .git
+		// file of a linked worktree stays as it is.
+		filesystem[":workspace_roots"] = map[string]string{".git": "write"}
 	}
 	for _, path := range p.boundary.Added {
 		if path == p.boundary.Root {
 			continue
 		}
-		// Codex 0.174 interprets these characters as a glob in an absolute key.
-		if !utf8.ValidString(path) || strings.ContainsAny(strings.TrimPrefix(path, `\\?\`), "*?[]") {
+		if !utf8.ValidString(path) || !literalCodexPath(path) {
 			p.log.Warn("Codex Project read boundary skipped added path", "path", path,
 				"cause", "path cannot be encoded as a literal Codex filesystem rule", "codex_version", version)
 			continue
@@ -66,16 +73,17 @@ func projectThreadPolicyFor(req seam.DispatchRequest, transport Transport, log *
 	for _, denied := range p.boundary.Denied {
 		filesystem[denied.Path] = "deny"
 	}
+	environment := p.gitEnvironment(filesystem)
 	// Resume can return a warm thread holding its original config. Use a
 	// deterministic name per policy and verify Codex's reported profile.
-	encoded, err := json.Marshal([]any{p.boundary.Root, filesystem})
+	encoded, err := json.Marshal([]any{p.boundary.Root, filesystem, environment})
 	if err != nil {
 		return nil, p.refuse("preflight", "project_profile_encoding_failed", "The host could not encode the Project-mode Codex permission profile.")
 	}
 	p.id = fmt.Sprintf("%s-%x", projectProfilePrefix, sha256.Sum256(encoded))
 	p.config = map[string]any{"permissions": map[string]any{p.id: map[string]any{
 		"extends": ":workspace", "filesystem": filesystem,
-	}}}
+	}}, "shell_environment_policy": map[string]any{"set": environment}}
 	if runtime.GOOS == "windows" {
 		// The unelevated Windows sandbox cannot enforce read denials. MXC can
 		// enforce them without changing machine configuration or prompting.
@@ -154,7 +162,7 @@ func (p *projectThreadPolicy) qualify(ctx context.Context, method string, raw js
 	slices.Sort(classes)
 	p.log.InfoContext(ctx, "Codex Project read boundary applied", "method", method, "thread_id", response.Thread.ID,
 		"project_root", p.boundary.Root, "added_roots", p.added, "denied_classes", slices.Compact(classes),
-		"codex_version", p.version, "profile", p.id)
+		"git_config", p.gitConfig, "codex_version", p.version, "profile", p.id)
 	return nil
 }
 

@@ -1,8 +1,11 @@
 package sandbox
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -53,13 +56,23 @@ func projectEnv(temp string) ([]string, error) {
 // gitConfig is the kept settings as a git configuration file; without git, or
 // without settings, only the sign-in notice.
 func gitConfig(dir string) []byte {
+	config, _ := readGitConfig(dir)
+	return config
+}
+
+// readGitConfig is gitConfig with the reason git's settings could not be read.
+func readGitConfig(dir string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := procspawn.CommandContext(ctx, "git", "config", "--global", "--includes", "--null", "--get-regexp", gitSettings)
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
-		return []byte(gitSignIn)
+		var exit *exec.ExitError
+		if errors.Is(err, exec.ErrNotFound) || errors.As(err, &exit) && exit.ExitCode() == 1 {
+			err = nil // no git, or none of these settings
+		}
+		return []byte(gitSignIn), err
 	}
 	var b strings.Builder
 	b.WriteString(gitSignIn)
@@ -72,5 +85,48 @@ func gitConfig(dir string) []byte {
 		value = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\t", `\t`).Replace(value)
 		b.WriteString("[" + section + "]\n\t" + key + " = \"" + value + "\"\n")
 	}
-	return []byte(b.String())
+	return []byte(b.String()), nil
+}
+
+// noUserGitFiles stops git from looking in the user's home folder for the
+// ignore and attributes files it reads when no setting names them.
+const noUserGitFiles = "[core]\n\texcludesFile =\n\tattributesFile =\n"
+
+// NativeGitConfig keeps the same settings in one file for the commands a
+// native provider runs in its own Project sandbox, which cannot read the
+// user's own git configuration either, and returns its path. The path stays
+// the same, so a provider session that is already open sees a changed setting.
+// The folder must not be writable in any sandbox. An error comes with the path
+// of an earlier file when there is one.
+func NativeGitConfig(dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "project.gitconfig")
+	saved, savedErr := os.ReadFile(path)
+	config, err := readGitConfig(dir)
+	config = append(config, noUserGitFiles...)
+	if savedErr == nil && (err != nil || bytes.Equal(saved, config)) {
+		return path, err
+	}
+	temp, writeErr := os.CreateTemp(dir, "project-*.tmp")
+	if writeErr == nil {
+		defer os.Remove(temp.Name())
+		_, writeErr = temp.Write(config)
+		writeErr = errors.Join(writeErr, temp.Close())
+	}
+	if writeErr == nil {
+		writeErr = os.Rename(temp.Name(), path)
+	}
+	if writeErr != nil {
+		if savedErr != nil {
+			path = ""
+		}
+		return path, writeErr
+	}
+	return path, err
 }
