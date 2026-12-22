@@ -54,7 +54,7 @@ func admissionResource(family, action string, args map[string]any, roots []strin
 		}
 		return resource
 	case "exec":
-		return Resource{Kind: "process", Primary: "command", Secondary: stringValue(args, "workdir")}
+		return Resource{Kind: "process", Primary: "command", Secondary: strings.TrimSpace(stringValue(args, "workdir"))}
 	case "browser":
 		if strings.HasPrefix(action, "webmcp_") {
 			return Resource{Kind: "webmcp", Primary: stringValue(args, "tool")}
@@ -91,7 +91,7 @@ func admissionResource(family, action string, args map[string]any, roots []strin
 // (tool_unit.go) as fields. Decide can also run outside a tool call (a tool
 // face's pre-check, a native approval probe); with no unit in ctx the
 // decision is written as an ordinary INFO line instead, so it is never lost.
-func logToolTierDecision(ctx context.Context, origin Origin, tier seam.ResolvedPermissionTier, family, action string, class ActionClassName, resource Resource, decision Decision) {
+func logToolTierDecision(ctx context.Context, origin Origin, tier seam.ResolvedPermissionTier, family, action string, class ActionClassName, resource Resource, decision Decision, extra ...any) {
 	resource = boundedResource(resource)
 	attrs := []any{"tier", string(tier.Tier), "tier_source", string(tier.Source), "tier_config_revision", tier.ConfigRevision.String(),
 		"conversation_id", origin.ConversationID, "origin_kind", string(origin.Kind), "origin_id", origin.ID,
@@ -99,6 +99,7 @@ func logToolTierDecision(ctx context.Context, origin Origin, tier seam.ResolvedP
 		"class", string(class), "resource_kind", resource.Kind, "resource", resource.Primary,
 		"resource_secondary", resource.Secondary, "tier_allow", decision.Allow,
 		"tier_reason", decision.Reason, "tier_error_code", decision.Code}
+	attrs = append(attrs, extra...)
 	if unit := diag.UnitFrom(ctx); unit != nil {
 		for i := 0; i+1 < len(attrs); i += 2 {
 			if value, isString := attrs[i+1].(string); !isString || value != "" {
@@ -112,6 +113,9 @@ func logToolTierDecision(ctx context.Context, origin Origin, tier seam.ResolvedP
 }
 
 func tierRefusalSentence(origin Origin, tier seam.ResolvedPermissionTier, family, action string, class ActionClassName, reason string) string {
+	if strings.HasPrefix(reason, "workspace write target could not be resolved") {
+		return family + " " + action + " is refused: " + reason + ". The path (or a link or junction on it) could not be followed, so the write was refused."
+	}
 	if family == ComputerUseFamily && strings.HasPrefix(reason, computerUseHolderPrefix) {
 		return reason + "."
 	}
@@ -125,13 +129,34 @@ func tierRefusalSentence(origin Origin, tier seam.ResolvedPermissionTier, family
 	if class == ActionWorkspaceWrite && tier.Tier == seam.PermissionTierPlan {
 		return family + " " + action + " needs the project tier; this conversation is in " + string(tier.Tier) + ". Ask the operator to change the tier."
 	}
-	if reason == "workspace write target is outside this conversation's workspace" || reason == "workspace write target is protected" || strings.HasPrefix(reason, "project tier requires exec cwd") {
+	if strings.HasPrefix(reason, readRefusalPrefix) {
+		return family + " " + action + " is refused: " + reason + ". " + readRefusalAdvice(family, reason)
+	}
+	if reason == writeTargetOutside || reason == writeTargetProtected || strings.HasPrefix(reason, "project tier requires exec cwd") {
 		return family + " " + action + " is refused: " + reason + ". Choose a permitted workspace target or ask the operator to change the tier."
 	}
-	if strings.Contains(reason, "child") || strings.Contains(reason, "DAG") {
+	if reason == subagentTierPending {
 		return family + " " + action + " is refused: " + reason + ". Ask the operator to configure a permitted child tier."
 	}
 	return family + " " + action + " needs " + required + "; this conversation is in " + string(tier.Tier) + ". Ask the operator to change the tier."
+}
+
+// refusedWriteTarget names the path a workspace write was refused for, and why
+// a protected one is.
+func refusedWriteTarget(reason string, resource Resource) string {
+	why := ""
+	switch reason {
+	case writeTargetProtected:
+		why = " Project mode reads .git but never writes in it."
+	case writeTargetOutside:
+	default:
+		return ""
+	}
+	target := quoted(resource.Primary)
+	if resource.Secondary != "" {
+		target += " or " + quoted(resource.Secondary)
+	}
+	return " The refused target is " + target + "." + why
 }
 
 func requiredTierOptions(tier seam.PermissionTier, family, action string, class ActionClassName, reason string) string {
@@ -140,7 +165,7 @@ func requiredTierOptions(tier seam.PermissionTier, family, action string, class 
 	}
 	if tier == seam.PermissionTierProject && (strings.Contains(reason, "outside this conversation's workspace") ||
 		strings.Contains(reason, "workspace write target is protected") || strings.HasPrefix(reason, "project tier requires exec cwd") ||
-		strings.Contains(reason, "child") || strings.Contains(reason, "DAG")) {
+		reason == subagentTierPending) {
 		return "full"
 	}
 	switch class {
@@ -178,4 +203,23 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// readRefusalAdvice says what the operator can do about a Project-tier read
+// refusal. A credential location has no fix below Full access.
+func readRefusalAdvice(family, reason string) string {
+	if strings.Contains(reason, hardLinkUnprovenWords) {
+		return "Ask the operator to put a separate copy of the file in the project folder, or to change the tier to full access."
+	}
+	if strings.Contains(reason, readReplacedWords) {
+		return "Try again; if it happens again, another program is changing that place."
+	}
+	if strings.HasPrefix(reason, readRefusalPrefix+"no credential locations") {
+		return "Credential locations are never read in project mode; only full access reads them."
+	}
+	rule := "Always allow or Ask first"
+	if family == "browser" {
+		rule = "Always allow" // a page cannot raise the operator's Ask
+	}
+	return "Read inside the project folder, or ask the operator to add the folder with a path: permission rule (" + rule + ") or to change the tier."
 }

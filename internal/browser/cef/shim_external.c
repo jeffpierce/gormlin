@@ -66,9 +66,10 @@ static void CEF_CALLBACK external_headers(cef_resource_handler_t* self,
     mime_units[i] = (unsigned short)(unsigned char)resource->mime[i];
   shim_set_str(&mime, mime_units, i);
   response->set_mime_type(response, &mime);
-  external_set_header(response, SHIM_UTF16_LITERAL("Access-Control-Allow-Origin"),
-                      SHIM_UTF16_LITERAL("*"));
-  if (resource->kind == 2 && (resource->status == 200 || resource->status == 206 ||
+  if (resource->kind != 3) /* a local file stays closed to other origins */
+    external_set_header(response, SHIM_UTF16_LITERAL("Access-Control-Allow-Origin"),
+                        SHIM_UTF16_LITERAL("*"));
+  if (resource->kind >= 2 && (resource->status == 200 || resource->status == 206 ||
                               resource->status == 416))
     external_set_header(response, SHIM_UTF16_LITERAL("Accept-Ranges"),
                         SHIM_UTF16_LITERAL("bytes"));
@@ -146,10 +147,9 @@ static void external_destroy(void* self) {
   if (resource->handle != 0) goCefExternalClose(resource->handle, 3);
 }
 
-cef_resource_handler_t* CEF_CALLBACK shim_external_create(
-    cef_scheme_handler_factory_t* self, cef_browser_t* browser,
-    cef_frame_t* frame, const cef_string_t* scheme_name,
-    cef_request_t* request) {
+/* Kind 1 and 2 are the shell's hosts; 3 is a gated page's local file. Takes
+ * over request. */
+static cef_resource_handler_t* external_new(int kind, int browser_id, cef_request_t* request) {
   external_resource_t* resource;
   cef_string_userfree_t raw_url;
   unsigned char* body = NULL;
@@ -159,29 +159,28 @@ cef_resource_handler_t* CEF_CALLBACK shim_external_create(
   unsigned long long handle = 0;
   long long length = 0;
   int body_len = 0, status = 0, ok;
-  int kind = shim_external_factory_kind(self);
-  if (browser != NULL) browser->base.release(&browser->base); /* unused */
-  if (frame != NULL) frame->base.release(&frame->base);       /* unused */
-  (void)scheme_name;
   raw_url = request != NULL && request->get_url != NULL ? request->get_url(request) : NULL;
-  if (raw_url == NULL || raw_url->str == NULL || raw_url->length > 4096) {
+  if (raw_url == NULL || raw_url->str == NULL || (kind != 3 && raw_url->length > 4096)) {
     if (raw_url != NULL && p_cef_string_userfree_utf16_free != NULL)
       p_cef_string_userfree_utf16_free((void*)raw_url);
     if (request != NULL) request->base.release(&request->base);
     return NULL;
   }
-  if (kind == 2) {
+  if (kind >= 2) {
     cef_string_userfree_t range_header = NULL;
     cef_string_t range_name;
     if (request->get_header_by_name != NULL) {
       external_set_str(&range_name, SHIM_UTF16_LITERAL("Range"));
       range_header = request->get_header_by_name(request, &range_name);
     }
-    ok = goCefExternalOpen((const unsigned short*)raw_url->str, (int)raw_url->length,
-                           range_header != NULL ? (const unsigned short*)range_header->str : NULL,
-                           range_header != NULL ? (int)range_header->length : 0, &handle,
-                           &length, &body, &body_len, &mime, &disposition, &content_range,
-                           &status);
+    const unsigned short* range = range_header != NULL ? (const unsigned short*)range_header->str : NULL;
+    int range_len = range_header != NULL ? (int)range_header->length : 0;
+    ok = kind == 3 ? goCefFileOpen(browser_id, (const unsigned short*)raw_url->str, (int)raw_url->length,
+                                   range, range_len, &handle, &length, &body, &body_len, &mime,
+                                   &disposition, &content_range, &status)
+                   : goCefExternalOpen((const unsigned short*)raw_url->str, (int)raw_url->length,
+                                       range, range_len, &handle, &length, &body, &body_len, &mime,
+                                       &disposition, &content_range, &status);
     if (range_header != NULL && p_cef_string_userfree_utf16_free != NULL)
       p_cef_string_userfree_utf16_free((void*)range_header);
   } else {
@@ -235,4 +234,18 @@ cef_resource_handler_t* CEF_CALLBACK shim_external_create(
   resource->handler.read = external_read;
   resource->handler.cancel = external_cancel;
   return &resource->handler;
+}
+
+cef_resource_handler_t* CEF_CALLBACK shim_external_create(
+    cef_scheme_handler_factory_t* self, cef_browser_t* browser,
+    cef_frame_t* frame, const cef_string_t* scheme_name,
+    cef_request_t* request) {
+  if (browser != NULL) browser->base.release(&browser->base); /* unused */
+  if (frame != NULL) frame->base.release(&frame->base);       /* unused */
+  (void)scheme_name;
+  return external_new(shim_external_factory_kind(self), 0, request);
+}
+
+cef_resource_handler_t* shim_external_file(int browser_id, cef_request_t* request) {
+  return external_new(3, browser_id, request);
 }

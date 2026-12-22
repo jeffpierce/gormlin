@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
+
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 const MaxFiles = 64
@@ -86,6 +89,9 @@ func captureFrom(ctx context.Context, repository, base string, paths []string, k
 	if err != nil {
 		return out, err
 	}
+	if ctx, err = tools.WithProjectRepository(ctx, "review", "review_publish", root); err != nil {
+		return out, err
+	}
 	head, err := gitText(ctx, root, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return out, fmt.Errorf("review: read base commit: %w", err)
@@ -109,6 +115,9 @@ func captureFrom(ctx context.Context, repository, base string, paths []string, k
 		canonical, err := literalPath(root, path)
 		if err != nil {
 			return Snapshot{}, err
+		}
+		if err := tools.CheckProjectRead(ctx, "review", "review_publish", filepath.Join(root, filepath.FromSlash(canonical))); err != nil {
+			return out, err
 		}
 		key := pathIdentity(canonical)
 		if seen[key] {
@@ -146,6 +155,9 @@ func captureFrom(ctx context.Context, repository, base string, paths []string, k
 		out.Files = append(out.Files, file)
 	}
 	if err := out.CheckCurrent(ctx); err != nil {
+		return Snapshot{}, err
+	}
+	if err := tools.ConfirmProjectRepository(ctx, "review", "review_publish"); err != nil {
 		return Snapshot{}, err
 	}
 	raw, err := json.Marshal(out)

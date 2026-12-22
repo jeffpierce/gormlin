@@ -12,11 +12,13 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/askuser"
 	"github.com/jeffpierce/gormlin/internal/toolperm"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 type deletePlan struct {
 	rawPath, parent, leaf string
 	parentInfo            os.FileInfo
+	folder                *mutationFolder
 	root                  *os.Root
 	external, recursive   bool
 	entries               []deleteEntry
@@ -31,25 +33,38 @@ type deleteEntry struct {
 // and the approved path is the link itself, not the link's destination.
 func planDelete(ctx context.Context, project, path string, recursive bool) (*deletePlan, error) {
 	clean := filepath.Clean(path)
-	parent, err := filepath.EvalSymlinks(filepath.Dir(clean))
-	if err != nil {
-		return nil, err
-	}
 	if filepath.Dir(clean) == clean {
 		return nil, newToolError(CodeDenied, "The filesystem root cannot be removed.", nil)
 	}
-	root, err := os.OpenRoot(parent)
+	// At the Project tier the read boundary opens the folder and proves it is
+	// in the project; everything below goes through its handle.
+	folder, leaf, err := openFolder(ctx, "delete", clean)
 	if err != nil {
+		folder.close()
 		return nil, err
 	}
-	p := &deletePlan{rawPath: path, parent: parent, leaf: filepath.Base(clean), root: root, recursive: recursive}
+	var parent string
+	var root *os.Root
+	if folder.held() {
+		parent, root = folder.dir.Verdict().Path, folder.dir.Root()
+	} else if parent, err = filepath.EvalSymlinks(filepath.Dir(clean)); err != nil {
+		return nil, err
+	} else if root, err = os.OpenRoot(parent); err != nil {
+		return nil, err
+	} else {
+		folder.path = parent
+	}
+	mutationStep("checked")
+	p := &deletePlan{rawPath: path, parent: parent, leaf: leaf, folder: folder, root: root, recursive: recursive}
 	p.parentInfo, err = root.Lstat(".")
 	if err != nil {
 		p.close()
 		return nil, err
 	}
 
-	if project != "" {
+	if boundary := tools.ReadBoundaryFrom(ctx); project != "" && boundary != nil {
+		project = boundary.Check(project).Path // named as the open folder is
+	} else if project != "" {
 		project, err = filepath.EvalSymlinks(project)
 	}
 	rel, relErr := filepath.Rel(project, filepath.Join(parent, p.leaf))
@@ -59,6 +74,10 @@ func planDelete(ctx context.Context, project, path string, recursive bool) (*del
 	if err != nil {
 		p.close()
 		return nil, err
+	}
+	if folder.held() && !folder.dir.HoldsDecided(p.leaf, p.entries[0].info) {
+		p.close()
+		return nil, folder.refuse(folder.dir.Verdict().Replaced(clean))
 	}
 	return p, nil
 }
@@ -141,12 +160,7 @@ func (p *deletePlan) effect() toolperm.ExactEffect {
 var errDeleteTargetChanged = errors.New("The files selected for deletion changed. Review the current paths and request a new deletion.")
 
 func (p *deletePlan) check(ctx context.Context) error {
-	parent, err := filepath.EvalSymlinks(filepath.Dir(p.rawPath))
-	if err != nil || parent != p.parent {
-		return errDeleteTargetChanged
-	}
-	info, err := os.Stat(parent)
-	if err != nil || !os.SameFile(info, p.parentInfo) {
+	if !p.stillThere() {
 		return errDeleteTargetChanged
 	}
 	entries, err := p.scan(ctx)
@@ -159,6 +173,20 @@ func (p *deletePlan) check(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// stillThere reports whether the path given leads to the open folder now. It
+// only refuses: the deletion goes through the folder's handle.
+func (p *deletePlan) stillThere() bool {
+	if p.folder.held() {
+		return p.folder.dir.IsStillAt(filepath.Dir(filepath.Clean(p.rawPath)))
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(p.rawPath))
+	if err != nil || parent != p.parent {
+		return false
+	}
+	info, err := os.Stat(parent)
+	return err == nil && os.SameFile(info, p.parentInfo)
 }
 
 func sameDeleteEntry(before, now os.FileInfo) bool {
@@ -175,7 +203,11 @@ func (p *deletePlan) execute(ctx context.Context, checked bool) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
+	mutationStep("rechecked")
 	if !p.external && p.entries[0].info.IsDir() {
+		if info, err := p.root.Lstat(p.leaf); err != nil || !sameDeleteEntry(p.entries[0].info, info) {
+			return 0, errDeleteTargetChanged
+		}
 		// RemoveAll can have removed some entries before an error.
 		return -1, p.root.RemoveAll(p.leaf)
 	}

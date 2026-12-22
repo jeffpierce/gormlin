@@ -26,6 +26,14 @@ extern int goCefExternalOpen(const unsigned short* raw_url, int raw_len,
                              unsigned char** body, int* body_len, char** mime,
                              char** disposition, char** content_range,
                              int* status);
+/* The same for a local file of a gated page; 0 leaves it to Chromium. */
+extern int goCefFileOpen(int browser_id, const unsigned short* raw_url, int raw_len,
+                         const unsigned short* range, int range_len,
+                         unsigned long long* handle, long long* length,
+                         unsigned char** body, int* body_len, char** mime,
+                         char** disposition, char** content_range, int* status);
+/* Takes over request. NULL when no gate holds the page. */
+cef_resource_handler_t* shim_external_file(int browser_id, cef_request_t* request);
 extern int goCefExternalRead(unsigned long long handle, void* buf, int n);
 extern void goCefExternalClose(unsigned long long handle, int reason);
 

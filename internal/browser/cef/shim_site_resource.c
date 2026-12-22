@@ -98,34 +98,8 @@ cef_resource_request_handler_t* shim_site_handler(cef_browser_t* browser,
   if (h == NULL) return NULL;
   shim_site_request_init(h, browser, !is_navigation ? SHIM_SITE_RESOURCE :
       frame_is_main(frame) ? SHIM_SITE_NAVIGATION : SHIM_SITE_FRAME, initiator);
+  shim_file_serve(&h->handler); /* CEF asks one handler: a gated page's file comes from it too */
   return &h->handler;
-}
-
-/* --- headless agent client: the site check only, no navigation receipts --- */
-
-static int CEF_CALLBACK site_before_browse(cef_request_handler_t* self,
-    cef_browser_t* browser, cef_frame_t* frame, cef_request_t* request,
-    int user_gesture, int is_redirect) {
-  (void)self; (void)user_gesture;
-  int refused = shim_site_request_refused(browser, frame, request, is_redirect);
-  release_args(browser, frame, request);
-  return refused;
-}
-
-static cef_resource_request_handler_t* CEF_CALLBACK site_resource_handler(
-    cef_request_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
-    cef_request_t* request, int is_navigation, int is_download,
-    const cef_string_t* request_initiator, int* disable_default_handling) {
-  (void)self; (void)is_download; (void)disable_default_handling;
-  cef_resource_request_handler_t* handler =
-      shim_site_handler(browser, frame, is_navigation, request_initiator);
-  release_args(browser, frame, request);
-  return handler;
-}
-
-void shim_site_install_request(cef_request_handler_t* request) {
-  request->on_before_browse = site_before_browse;
-  request->get_resource_request_handler = site_resource_handler;
 }
 
 /* --- request contexts: worker requests --- */

@@ -60,20 +60,47 @@ type Resolver struct {
 
 var _ seam.CredentialResolver = (*Resolver)(nil)
 
+// activeCredentialsPath is the file New reads: the configured one, else the
+// Claude CLI's own rule (CLAUDE_CONFIG_DIR wins, otherwise ~/.claude).
+func activeCredentialsPath(configured string) string {
+	if configured != "" {
+		return configured
+	}
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		return filepath.Join(dir, credentialsFileName)
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".claude", credentialsFileName)
+	}
+	return filepath.Join("~", ".claude", credentialsFileName)
+}
+
+// CredentialLocations is every place the Claude sign-in file may be: the one
+// New would read for this configuration (active) plus CLAUDE_CONFIG_DIR's and
+// the default ~/.claude. Places that are not absolute are left out.
+func CredentialLocations(configuredPath string) []string {
+	paths := []string{activeCredentialsPath(configuredPath)}
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		paths = append(paths, filepath.Join(dir, credentialsFileName))
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		paths = append(paths, filepath.Join(home, ".claude", credentialsFileName))
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, path := range paths {
+		if path != "" && filepath.IsAbs(path) && !seen[path] {
+			seen[path] = true
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
 // New constructs the resolver for the one Anthropic subscription reference.
 // It never reads an API-key environment variable or accepts one as a fallback.
 func New(cfg Config) *Resolver {
-	path := cfg.CredentialsPath
-	if path == "" {
-		// The Claude CLI's own rule: CLAUDE_CONFIG_DIR wins, otherwise ~/.claude.
-		if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-			path = filepath.Join(dir, credentialsFileName)
-		} else if home, err := os.UserHomeDir(); err == nil {
-			path = filepath.Join(home, ".claude", credentialsFileName)
-		} else {
-			path = filepath.Join("~", ".claude", credentialsFileName)
-		}
-	}
+	path := activeCredentialsPath(cfg.CredentialsPath)
 	tokenURL := cfg.TokenURL
 	if tokenURL == "" {
 		tokenURL = defaultOAuthTokenURL

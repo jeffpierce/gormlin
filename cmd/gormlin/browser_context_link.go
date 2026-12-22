@@ -50,6 +50,7 @@ func (b *browserWiring) openPageMenuTab(handle cef.Handle, target, item, logTarg
 	}
 	marked := seam.OpaqueID("")
 	if b.ownership != nil {
+		b.fileGateEpoch.Add(1)
 		marked = b.ownership.MarkOperatorActed(item, sourceTabID)
 	}
 	b.startBrowserSettlement(func() {

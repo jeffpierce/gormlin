@@ -43,7 +43,6 @@ void shim_site_request_init(shim_site_handler_t* h, cef_browser_t* browser,
 /* A handler for a request with no receipts of its own; NULL when inactive. */
 cef_resource_request_handler_t* shim_site_handler(cef_browser_t* browser,
     cef_frame_t* frame, int is_navigation, const cef_string_t* initiator);
-void shim_site_install_request(cef_request_handler_t* request);
 
 /* Requests no browser owns (service and shared workers) reach only their
  * request context's handler. browser_id names the one browser of a headless

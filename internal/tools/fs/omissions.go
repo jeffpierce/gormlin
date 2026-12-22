@@ -48,7 +48,8 @@ const sampleCap = 10
 
 // Skipped records one omission and, while there is room, its path. Ignored
 // paths are counted but not sampled: build output should not bury useful
-// omission evidence.
+// omission evidence. Denied paths are counted but not sampled either: the
+// name of an entry the caller may not read is not the caller's to learn.
 func (o *Omissions) Skipped(kind, path string) {
 	switch kind {
 	case "too_large":
@@ -59,6 +60,7 @@ func (o *Omissions) Skipped(kind, path string) {
 		o.Unreadable++
 	case "denied":
 		o.Denied++
+		return
 	case "ignored":
 		o.Ignored++
 		return

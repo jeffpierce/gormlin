@@ -211,12 +211,24 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 
 func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string, privateAccessCheck func() error) (tools.ToolResult, error) {
 	start := time.Now()
+	// The browser process names the document before and after the capture; the
+	// picture is kept only when both name the same one and every local file it
+	// could show is inside the read boundary.
+	before, tied, err := f.shownDocument(ctx, "screenshot", start.Add(-replacedPixels))
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
 	captured, err := f.Host.Capture(ctx)
 	if err != nil {
 		slog.WarnContext(ctx, "browser capture failed", "module", FamilyModule, "receipt", true,
 			"effect", "no screenshot was returned to the agent",
 			"operation_id", operationID, "tool_call_id", toolCallID, "cause", err)
 		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "browser capture failed: "+err.Error(), err)
+	}
+	if tied {
+		if err := f.confirmCapturedDocument(ctx, "screenshot", before); err != nil {
+			return tools.ToolResult{}, err
+		}
 	}
 	if f.Objects == nil {
 		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "object store is unavailable", nil)
@@ -256,6 +268,9 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string,
 		"capture_path", captured.Metadata.Source, "capture", captured.Metadata,
 		"accepted_origin", execution.AcceptedOrigin, "standing_agent_id", execution.StandingAgentID,
 		"config_revision", execution.ConfigRevision, "elapsed_ms", time.Since(start).Milliseconds()}
+	if tied {
+		audit = append(audit, "document_source", "chromium_committed_main_frame", "document_id", before.Document)
+	}
 	if privateAccessCheck == nil {
 		audit = append(audit, "uri", uri, "object", ref)
 	}
