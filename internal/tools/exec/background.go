@@ -28,9 +28,12 @@ func HandlerWithJobs(policy tools.Policy, table Table, envWhitelist []string, co
 // configuration on every call.
 //
 // confiner is the OS sandbox every host-run child goes through; containers is
-// the container mode switch, nil when no agent can be set to container mode.
-func HandlerWithRuntimeResolver(policy tools.Policy, resolve RuntimeTableResolver, envWhitelist []string, confiner *sandbox.Confiner, containers *ContainerMode, service seam.CommandJobs, retainers ...TextResultRetainer) tools.RichHandler {
-	return handlerWithTool(policy, NewWithRuntimeResolver(resolve, envWhitelist, confiner).WithContainerMode(containers), service, firstRetainer(retainers))
+// the container mode switch, nil when no agent can be set to container mode;
+// projectPwsh is Gormlin's own PowerShell for Project commands, nil off Windows.
+func HandlerWithRuntimeResolver(policy tools.Policy, resolve RuntimeTableResolver, envWhitelist []string, confiner *sandbox.Confiner, containers *ContainerMode, projectPwsh ProjectPwsh, service seam.CommandJobs, retainers ...TextResultRetainer) tools.RichHandler {
+	tool := NewWithRuntimeResolver(resolve, envWhitelist, confiner).WithContainerMode(containers)
+	tool.projectPwsh = projectPwsh
+	return handlerWithTool(policy, tool, service, firstRetainer(retainers))
 }
 
 func firstRetainer(retainers []TextResultRetainer) TextResultRetainer {

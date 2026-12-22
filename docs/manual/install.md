@@ -110,6 +110,8 @@ Everything Gormlin keeps lives under one folder, the data root:
 | Windows | `%LOCALAPPDATA%\Gormlin` (falls back to `<your home>\AppData\Local\Gormlin`) |
 | macOS and Linux | `~/.gormlin` |
 
+On Windows, two folders lie outside it, both under `%LOCALAPPDATA%`: `gormlin-sandbox-cache` (build caches of sandboxed commands) and `gormlin-runtimes` (the PowerShell that Project commands use; see [Tools and Security](admin-tools.md#powershell-for-project-commands-windows)).
+
 Gormlin creates it on first run. It is plain files you can read, copy and back up with Gormlin closed. These are the parts you will meet:
 
 | Path under the data root | What it holds |

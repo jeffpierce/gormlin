@@ -136,7 +136,7 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 	confiner.ReadProjectBoundary = readProjectBoundary
 	execHandler := toolsexec.HandlerWithJobs(policy, table, nil, confiner, jobs, resultMapper)
 	if authority != nil {
-		execHandler = toolsexec.HandlerWithRuntimeResolver(policy, runtimeCache.resolve, nil, confiner, execContainerMode(authority, confiner, log), jobs, resultMapper)
+		execHandler = toolsexec.HandlerWithRuntimeResolver(policy, runtimeCache.resolve, nil, confiner, execContainerMode(authority, confiner, log), projectPwsh(log), jobs, resultMapper)
 	}
 	reg.RegisterRich(toolsexec.Definition(), stamp(execHandler))
 	artifactStore := &toolsartifact.Store{Root: filepath.Join(cfg.DataRoot, "artifact-records"), Objects: objects.Store{Root: filepath.Join(cfg.DataRoot, "objects")}}

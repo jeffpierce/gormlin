@@ -80,7 +80,24 @@ Egress controls where an agent's own network requests can go. It filters only de
 
 Which shell programs agents' commands run under. Four named runtimes are listed: `PowerShell (pwsh)`, `Command Prompt (cmd)`, `Bash (bash)` and `Windows Subsystem for Linux (wsl)`. For each there is an executable override box (placeholder `Host discovery`). Leave it blank to let Gormlin find the program itself. Changes apply to newly accepted work, not to work already running.
 
+On Windows, **Project** commands do not use this PowerShell. They run in Gormlin's own copy, whatever the PowerShell box says; Plan and Full access use the one shown here, and the other runtimes are the same at every access level. See below.
+
 Under each box Gormlin shows what it holds and what it sees: **Saved desired value**, **Observed state**, **Observed executable**, **Discovery source**, and an **Unresolved cause** if the runtime could not be found. **Refresh runtime state** rereads; **Save runtime settings** saves and reads the result back (`Saved and read back configuration revision N.`).
+
+### PowerShell for Project commands (Windows)
+
+The PowerShell from the Microsoft Store starts programs that Gormlin cannot stop with the command, and it does not run inside the Project sandbox. So the first Project command that needs PowerShell downloads the official portable PowerShell 7 and keeps it:
+
+- **What**: PowerShell 7.6.11, the current long-term support release, for x64 or arm64. Gormlin checks the file against a fixed SHA-256 before it unpacks anything, and refuses a file that does not match.
+- **From where**: the PowerShell project's releases on `github.com` (GitHub serves the file from `release-assets.githubusercontent.com`), over HTTPS.
+- **How big**: about 110 MB to download, about 260 MB on disk. Have 500 MB free for the install.
+- **Where**: `%LOCALAPPDATA%\gormlin-runtimes\pwsh\7.6.11-x64-r1` (or `-arm64-r1`). It is outside the data root because Project commands cannot read the data root. Gormlin also creates one empty registry key, `HKEY_CURRENT_USER\Software\Gormlin\ProjectHKCU`.
+
+The command waits and its line in the chat shows the progress. Other chats go on, and other Project commands wait for the same download. It happens once: later commands start at once and need no network. An interrupted download is never used; the next command starts it again.
+
+If the download fails, the command is not run. The error says why and what to do, and starts with `ERR-TOOL-RUNTIME-UNRESOLVED`. Gormlin does not use another PowerShell instead. `cmd`, `bash` and `wsl` commands do not need it.
+
+A Gormlin with a newer PowerShell version installs it beside the old one and removes the old one when no program uses it. You can delete the `gormlin-runtimes` folder while Gormlin is closed; the next Project command downloads it again. Gormlin keeps this PowerShell to itself: it is not on your `PATH` and changes no other PowerShell on the computer.
 
 To choose a scratch directory for local builds, set `GORMLIN_WORKER_TEMP` to an absolute directory in Gormlin's launch environment and restart Gormlin. Host commands, background command jobs, and managed Codex processes use that directory for `GOTMPDIR`, `TEMP`, `TMP`, and `TMPDIR`. OS-confined commands use private subdirectories which Gormlin removes when the command finishes.
 
