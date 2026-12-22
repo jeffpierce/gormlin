@@ -137,6 +137,7 @@ static int load_cef(const unsigned short* dir, int len) {
   LOAD_OPTIONAL(cef_display_get_primary, fp_display_primary_t);
   LOAD_OPTIONAL(cef_dictionary_value_create, cef_dictionary_value_t* (*)(void));
   LOAD_OPTIONAL(cef_value_create, cef_value_t* (*)(void));
+  LOAD_OPTIONAL(cef_post_task, int (*)(cef_thread_id_t, struct _cef_task_t*));
   /* As on Windows (shim_core_optional_windows.c): favicons, the page
    * permission sweep and extension browsers read CEF string lists. */
   LOAD_OPTIONAL(cef_string_list_alloc, fp_string_list_alloc_t);

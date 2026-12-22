@@ -117,7 +117,7 @@ func (h *Host) CloseBrowser(ctx context.Context, key BrowserKey, purpose ClosePu
 }
 
 //export goCefLifecycleBrowser
-func goCefLifecycleBrowser(epoch, key C.ulonglong, handle, browserID, kind C.int, profile, attempt C.ulonglong, state C.int) {
+func goCefLifecycleBrowser(epoch, key C.ulonglong, handle, browserID, kind, openerID C.int, profile, attempt C.ulonglong, state C.int) {
 	owner, ok := nativeHosts.Load(uint64(epoch))
 	if !ok {
 		return
@@ -128,6 +128,7 @@ func goCefLifecycleBrowser(epoch, key C.ulonglong, handle, browserID, kind C.int
 		return
 	}
 	k := BrowserKey{uint64(epoch), uint64(key), Handle(handle)}
+	trackSiteTarget(k, int(browserID), int(openerID), int(state))
 	h.life.mu.Lock()
 	if state == 0 || state == 1 {
 		h.life.nativeProfiles[k.token] = uint64(profile)

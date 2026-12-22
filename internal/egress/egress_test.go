@@ -153,3 +153,54 @@ func TestFullDialerChecksSelectedConnectAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBrowserConfiguredEgressAtCEFHook(t *testing.T) {
+	rows := []seam.AgentEgress{
+		{Agent: "listed", Mode: seam.EgressAllowlist, Allow: []string{"127.0.0.1:8443"}},
+		{Agent: "strict", Mode: seam.EgressDenyPrivate},
+		{Agent: "plain", Mode: seam.EgressDefault},
+	}
+	check := func(agent, raw string) error {
+		policy, ok := ConfiguredFor(rows, agent)
+		if !ok {
+			return nil
+		}
+		host, port, needs, err := policy.Target(raw)
+		if err != nil || !needs {
+			return err
+		}
+		return policy.Addresses(host, port, []net.IPAddr{{IP: net.ParseIP(host)}})
+	}
+	for _, tc := range []struct{ agent, url, rule string }{
+		{"listed", "https://127.0.0.1:8443/image", ""},
+		{"listed", "https://127.0.0.1:8444/image", "is not on the allowlist"},
+		{"listed", "data:text/plain,hello", ""},
+		{"strict", "https://127.0.0.1:8443/redirect", "is loopback"},
+		{"plain", "http://169.254.169.254/", ""},
+		{"unconfigured", "http://169.254.169.254/", ""},
+	} {
+		err := check(tc.agent, tc.url)
+		var denied *Denied
+		if tc.rule == "" && err != nil || tc.rule != "" && (!errors.As(err, &denied) || denied.Rule != tc.rule) {
+			t.Errorf("%s %s: got %v, want rule %q", tc.agent, tc.url, err, tc.rule)
+		}
+	}
+}
+
+// A CEF thread calls Target, so a name must come back undecided, never resolved.
+func TestConfiguredTargetNeedsNoLookup(t *testing.T) {
+	policy, ok := ConfiguredFor([]seam.AgentEgress{{Agent: "a", Mode: seam.EgressAllowlist, Allow: []string{"name.invalid"}}}, "a")
+	if !ok {
+		t.Fatal("explicit policy not found")
+	}
+	host, port, needs, err := policy.Target("https://name.invalid/x")
+	if err != nil || !needs || host != "name.invalid" || port != 443 {
+		t.Fatalf("listed name: host=%q port=%d needs=%t err=%v", host, port, needs, err)
+	}
+	if _, _, needs, err = policy.Target("https://other.invalid/"); err == nil || needs {
+		t.Fatalf("unlisted name was not refused by name alone: needs=%t err=%v", needs, err)
+	}
+	if err = policy.Addresses("name.invalid", 443, []net.IPAddr{{IP: net.ParseIP("169.254.169.254")}}); err == nil {
+		t.Fatal("a listed name that resolves to a metadata address was allowed")
+	}
+}

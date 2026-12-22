@@ -106,6 +106,15 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 	if err := b.ensureRendererViewport(guarded, binding.handle, inputAction); err != nil {
 		return refuse("renderer_viewport_unavailable", err)
 	}
+	switch action {
+	case "new_tab", "switch_tab", "close_tab", "stop", "handle_dialog":
+		// These do not act on the page showing now. A new tab and a dialog's tab
+		// come under the site rules where they are known.
+	default:
+		if err := b.driveSiteTab(guarded, binding.handle); err != nil {
+			return refuse("site_rules_unavailable", err)
+		}
+	}
 	b.log.Info("browser ownership admission", append(receipt, "admitted", true)...)
 	return guarded, nil
 }
@@ -165,6 +174,9 @@ func (b *browserWiring) controlOwnership(ctx context.Context, cmd bridge.Browser
 		}
 	} else {
 		result.Outcome = "accepted"
+		if intervention {
+			b.releaseSiteTabs("operator_"+string(cmd.Action), func(*siteDriver) bool { return true })
+		}
 	}
 	b.logOwnershipControl(cmd, result, resolvedOperation)
 	b.postState()

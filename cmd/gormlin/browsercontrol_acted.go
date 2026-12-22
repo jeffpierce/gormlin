@@ -17,7 +17,7 @@ func (b *browserWiring) operatorActed(action seam.BrowserControlAction, tabID st
 	if b.ownership == nil || !controlMovesPage(action) {
 		return ""
 	}
-	return b.ownership.MarkOperatorActed(string(action), tabID)
+	return b.markOperatorBrowserAction(string(action), tabID)
 }
 
 func controlMovesPage(action seam.BrowserControlAction) bool {

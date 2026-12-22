@@ -1,7 +1,8 @@
 //go:build windows || darwin || linux
 
 /* The main-frame navigation's resource request handler (moved from
- * shim_navigation.c): resource start, redirect and completion receipts. These
+ * shim_navigation.c): resource start, redirect and completion receipts, plus
+ * the site check while an agent drives (shim_site_resource.c). These
  * run on CEF's IO thread. CEF hands each callback its own reference to every
  * ref-counted argument (request_handler / resource_request_handler cpptoc);
  * browser and frame may be NULL for requests no browser owns. Each callback
@@ -53,17 +54,19 @@ static void CEF_CALLBACK on_resource_load_complete(
 
 static cef_resource_request_handler_t* resource_request_handler(
     cef_browser_t* browser, cef_frame_t* frame, cef_request_t* request,
-    int is_navigation) {
+    int is_navigation, const cef_string_t* initiator) {
   nav_resource_handler_t* h;
   int trunc_frame = 0, trunc_url = 0;
   if (request == NULL || browser == NULL) return NULL;
   /* Only main-frame navigations are observed; every other request takes
-   * CEF's default path. */
-  if (!is_navigation || !frame_is_main(frame)) return NULL;
+   * CEF's default path unless an agent drives a browser. */
+  if (!is_navigation || !frame_is_main(frame))
+    return shim_site_handler(browser, frame, is_navigation, initiator);
   int bid = browser_id(browser);
   h = (nav_resource_handler_t*)shim_nav_rc_new(
       sizeof(cef_resource_request_handler_t), sizeof(*h));
   if (h == NULL) return NULL;
+  shim_site_request_init(&h->base, browser, SHIM_SITE_NAVIGATION, initiator);
   h->browser_id = bid;
   h->request_id = request->get_identifier != NULL
                       ? request->get_identifier(request)
@@ -78,21 +81,21 @@ static cef_resource_request_handler_t* resource_request_handler(
                                    &trunc_url)
                    : 0;
   h->truncated = trunc_frame || trunc_url;
-  h->handler.on_resource_redirect = on_resource_redirect;
-  h->handler.on_resource_load_complete = on_resource_load_complete;
+  h->base.handler.on_resource_redirect = on_resource_redirect;
+  h->base.handler.on_resource_load_complete = on_resource_load_complete;
   emit_native(0, SHIM_NAV_RESOURCE_START, h->browser_id, h->request_id, 0,
                 0, h->transition, h->flags, h->frame_id, h->frame_len, h->url,
                 h->url_len, h->truncated);
-  return &h->handler;
+  return &h->base.handler;
 }
 
 cef_resource_request_handler_t* CEF_CALLBACK shim_nav_resource_request_handler(
     cef_request_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
     cef_request_t* request, int is_navigation, int is_download,
     const cef_string_t* request_initiator, int* disable_default_handling) {
-  (void)self, (void)is_download, (void)request_initiator, (void)disable_default_handling;
+  (void)self, (void)is_download, (void)disable_default_handling;
   cef_resource_request_handler_t* handler =
-      resource_request_handler(browser, frame, request, is_navigation);
+      resource_request_handler(browser, frame, request, is_navigation, request_initiator);
   release_resource_args(browser, frame, request, NULL);
   return handler;
 }

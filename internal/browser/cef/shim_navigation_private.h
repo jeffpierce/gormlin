@@ -5,6 +5,7 @@
  * receipts) and shim_navigation_resource.c (the main-frame resource request
  * handler). Moved verbatim from shim_navigation.c. */
 #include "shim_internal.h"
+#include "shim_site_policy.h"
 #include <stdint.h>
 
 #define NAV_TEXT_CAP 512
@@ -13,7 +14,7 @@
 #define NAV_FLAG_MAIN_FRAME 4
 #define NAV_FLAG_NAVIGATION 8
 typedef struct {
-  cef_resource_request_handler_t handler;
+  shim_site_handler_t base; /* first: the site check runs on this prefix */
   int browser_id;
   uint64_t request_id;
   int transition;

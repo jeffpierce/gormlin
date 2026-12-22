@@ -75,6 +75,7 @@ func (b *browserWiring) issueBrowserNavigation(ctx context.Context, action, url 
 		}
 	}
 	var err error
+	var siteWatermark uint64
 	if r.ErrorCode != "" {
 		// Configuration absence is a pre-dispatch refusal, with no native effect.
 	} else if !attached {
@@ -86,6 +87,7 @@ func (b *browserWiring) issueBrowserNavigation(ctx context.Context, action, url 
 		}
 		// Native queue admission is bounded even when a browser callback wedges.
 		dispatchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		siteWatermark = b.siteBlocks.watermark()
 		switch action {
 		case bridge.BrowserActionNavigate, bridge.BrowserActionHome:
 			if retained != nil {
@@ -138,7 +140,7 @@ func (b *browserWiring) issueBrowserNavigation(ctx context.Context, action, url 
 		_ = b.focusNativeTab(ctx, b.adapter.host, b.adapter.currentHandleNow(), tabID, navigationCause(ctx), visible)
 	}
 	if r.Outcome == "issued" && r.ToolCallID != "" && action != bridge.BrowserActionStop {
-		r.ObservationWait = b.waitForBrowserObservation(ctx, r.ExpectedDocumentRevision)
+		r.ObservationWait = b.waitForBrowserObservation(ctx, r.ExpectedDocumentRevision, siteWatermark)
 	}
 	r.SettledAt = time.Now().UTC()
 	b.mu.Lock()
@@ -205,11 +207,15 @@ const titleGrace = 750 * time.Millisecond
 // A bounded observation wait preserves usable sequential tool actions without
 // inventing command correlation. A newer document can belong to another actor;
 // the receipt continues to report not_correlated association even when this wakes.
-func (b *browserWiring) waitForBrowserObservation(ctx context.Context, priorDocument uint64) string {
+func (b *browserWiring) waitForBrowserObservation(ctx context.Context, priorDocument, siteWatermark uint64) string {
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var grace <-chan time.Time
 	for {
+		blocked, siteChanged := b.siteBlocks.watch(tools.ExecutionContextFrom(ctx).OperationID, siteWatermark)
+		if blocked {
+			return "site_blocked"
+		}
 		b.mu.Lock()
 		observed := b.observation.DocumentRevision > priorDocument && !b.loading
 		titlePending := observed && b.titlePendingLocked()
@@ -231,6 +237,7 @@ func (b *browserWiring) waitForBrowserObservation(ctx context.Context, priorDocu
 		}
 		select {
 		case <-changed:
+		case <-siteChanged:
 		case <-grace:
 			b.log.Info("browser navigation wait: settled without the new document's title", "module", "browser",
 				"effect", "receipt_reports_title_observed_false", "reason", "title_not_reported_within_grace",

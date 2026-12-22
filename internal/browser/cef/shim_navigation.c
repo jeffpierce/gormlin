@@ -25,6 +25,7 @@ static int before_browse(cef_browser_t* browser, cef_frame_t* frame,
   uint64_t request_id = 0;
   int transition = 0, flags = NAV_FLAG_MAIN_FRAME;
   int bid, handle;
+  if (shim_site_request_refused(browser, frame, request, is_redirect)) return 1;
   if (shim_artifact_navigation_before_browse(browser, frame, request)) return 1;
   if (shim_app_link_kept(browser, frame, request, user_gesture)) return 1;
   if (!frame_is_main(frame) || request == NULL) return 0;
@@ -153,6 +154,8 @@ void shim_native_address_change(int handle, cef_browser_t* browser,
   unsigned short frame_id[NAV_TEXT_CAP], address[NAV_TEXT_CAP];
   int trunc_frame = 0, trunc_url = 0, frame_len, url_len, bid;
   if (!frame_is_main(frame)) return;
+  /* The one check a page restored from memory or a worker cache reaches. */
+  (void)shim_site_refused(browser, url, SHIM_SITE_COMMIT);
   bid = browser_id(browser);
   frame_len = frame_copy(frame, frame_id, &trunc_frame);
   url_len = copy_string(url, address, &trunc_url);

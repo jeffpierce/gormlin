@@ -21,6 +21,7 @@ import (
 	"log/slog"
 
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
@@ -93,7 +94,10 @@ type browserWiring struct {
 	webmcpConfig webmcp.Config   // durable homes, set before Start (window_normal_browser.go)
 	webmcp       *webmcp.Service // built in Start before any reader runs (browser_webmcp.go)
 	fetchPumps   browserFetchPumps
-	headless     *headlessBrowsers // retained pool publication/cleanup owners
+	siteBlocks   browserSiteBlocks
+	siteGate     *siteGate                 // agent-driven tabs' site rules (browser_site_gate.go)
+	siteRules    atomic.Pointer[siteRules] // kept current by configureSiteRules
+	headless     *headlessBrowsers         // retained pool publication/cleanup owners
 
 	stopFanout         context.CancelFunc
 	fanoutDone         chan struct{}

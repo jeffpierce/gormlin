@@ -73,6 +73,9 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	b.tabs[ev.Handle] = tab
 	b.insertAdoptedTabLocked(ev.Handle, p.OpenerHandle)
 	b.mu.Unlock()
+	if b.siteGate != nil {
+		b.siteGate.adopt(key, tabID)
+	}
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "route", "tab_adopted",
 		"tab_id", tabID, "browser_key", key.String(), "background", background, "secure", secure,
 		"private", private, "target_url", tabLogURL(private, secure, p.URL)}
