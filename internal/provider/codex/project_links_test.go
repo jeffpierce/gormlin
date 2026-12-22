@@ -52,7 +52,7 @@ func TestProjectProfileRefusesProtectedFilesWithOtherNames(t *testing.T) {
 	}
 }
 
-// The same with a real Codex: what its command linked before the rule stays
+// The same with a real Codex: what was linked before the rule stays
 // readable in its sandbox, which is why the next turn must not start.
 func TestRealCodexReadsAHardLinkMadeBeforeProtection(t *testing.T) {
 	codex, home := codexInScratchHome(t)
@@ -64,11 +64,14 @@ func TestRealCodexReadsAHardLinkMadeBeforeProtection(t *testing.T) {
 	if err := os.WriteFile(place, []byte("not yet"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	link := "ln s/k alias"
 	if runtime.GOOS == "windows" {
-		link = `cmd /c mklink /H alias s\k`
+		// Codex's sandbox there makes no hard links, so another program does.
+		if err := os.Link(place, filepath.Join(root, "alias")); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		codex.run(t, codex.thread(t, codex.policy(t, root, credentialpaths.Sources{})), "ln s/k alias")
 	}
-	codex.run(t, codex.thread(t, codex.policy(t, root, credentialpaths.Sources{})), link)
 	if err := os.WriteFile(place, []byte("fixture-secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
