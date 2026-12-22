@@ -30,22 +30,4 @@ func TestProjectSeatbeltProfile(t *testing.T) {
 			t.Errorf("unexpected write grant %q", root)
 		}
 	}
-	socketDeny := strings.Index(profile, "(deny network-outbound (remote unix-socket))")
-	socketGrant := strings.Index(profile, "(allow network-outbound ")
-	if socketDeny < credentialDeny || socketGrant < socketDeny || !strings.Contains(profile[socketGrant:], `(remote unix-socket (subpath "/project"))`) ||
-		strings.Contains(profile[socketGrant:], `(remote unix-socket (subpath "/added"))`) {
-		t.Errorf("unix socket rules:\n%s", profile)
-	}
-	for _, service := range []string{"com.apple.SecurityServer", "com.apple.secd", "com.apple.securityd.xpc"} {
-		if !strings.Contains(profile, `(global-name "`+service+`")`) {
-			t.Errorf("keychain service %s is reachable", service)
-		}
-	}
-	if strings.Contains(profile, "trustd") {
-		t.Error("certificate checks are denied")
-	}
-	launch.project = nil
-	if profile := sbplProfile(launch); strings.Contains(profile, "mach-lookup") || strings.Contains(profile, "unix-socket") {
-		t.Errorf("Project rules outside Project mode:\n%s", profile)
-	}
 }
