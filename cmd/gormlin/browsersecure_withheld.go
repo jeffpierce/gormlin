@@ -94,11 +94,13 @@ func (b *browserWiring) publishedPromptsLocked(prompts []bridge.BrowserPagePermi
 	return kept
 }
 
-// publishedPopupLocked is p's row for the shell, neutral while its opener's
-// identity is held. Caller holds b.mu.
+// publishedPopupLocked is p's row for the shell, neutral until a secure
+// popup's own window is proven protected, and while its opener's identity is
+// held, since the shell window that draws the row is capturable then. Caller
+// holds b.mu.
 func (b *browserWiring) publishedPopupLocked(p openPopup) bridge.BrowserPopup {
 	out := p.BrowserPopup
-	if b.identityHeldLocked(b.tabs[p.opener]) {
+	if b.identityHeldLocked(b.tabs[p.opener]) || (p.context == cef.SecureContext && !b.popupProtectedLocked(int(p.ID))) {
 		out.URL, out.Title = "", securePopupNeutralTitle
 	}
 	return out
@@ -134,7 +136,8 @@ func (b *browserWiring) withheldCloseCauseLocked(handle cef.Handle) string {
 // answerWithheldDialogs answers the dialogs handle's page already waits in when
 // the operator is closing it while it is withheld: Leave to a leave question,
 // dismiss to any other, since none of them is on screen to be answered. It does
-// nothing for a page that is shown or not being closed.
+// nothing for a page that is shown or not being closed, nor for the tab's
+// popups, which are pages of their own.
 func (b *browserWiring) answerWithheldDialogs(handle cef.Handle) {
 	b.mu.Lock()
 	tab := b.tabs[handle]
@@ -145,7 +148,7 @@ func (b *browserWiring) answerWithheldDialogs(handle cef.Handle) {
 	var waiting []pendingJSDialog
 	if cause != "" {
 		for _, d := range b.pageAccess.dialogs {
-			if d.handle == handle {
+			if d.handle == handle && d.popupID == 0 {
 				waiting = append(waiting, d)
 			}
 		}
@@ -154,16 +157,20 @@ func (b *browserWiring) answerWithheldDialogs(handle cef.Handle) {
 	for _, d := range waiting {
 		leave := d.dialog.Kind == seam.BrowserJSDialogBeforeUnload && !d.dialog.Reload
 		_, _, err := b.answerJSDialog(d.dialog.ID, leave, "", "withheld_close")
-		b.logWithheldAnswer(d.dialogID, handle, d.dialog.TabID, string(d.dialog.Kind), cause, leave, err)
+		b.logWithheldAnswer(d.dialogID, handle, 0, d.dialog.TabID, string(d.dialog.Kind), cause, leave, err)
 	}
 }
 
-func (b *browserWiring) logWithheldAnswer(dialogID uint64, handle cef.Handle, tabID, kind, cause string, leave bool, err error) {
+func (b *browserWiring) logWithheldAnswer(dialogID uint64, handle cef.Handle, popupID int, tabID, kind, cause string, leave bool, err error) {
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "tab_id", tabID, "native_handle", handle,
 		"dialog_id", dialogID, "kind", kind, "cause", cause, "leave", leave}
+	page := "tab"
+	if popupID != 0 { // tab_id and native_handle are its opener's
+		page, args = "popup", append(args, "popup_browser_id", popupID)
+	}
 	if err != nil {
-		b.log.Warn("browser.secure.withheld_close", append(args, "effect", "dialog_not_answered_tab_may_stay_open", "error", err)...)
+		b.log.Warn("browser.secure.withheld_close", append(args, "effect", "dialog_not_answered_"+page+"_may_stay_open", "error", err)...)
 		return
 	}
-	b.log.Info("browser.secure.withheld_close", append(args, "effect", "dialog_answered_tab_closes")...)
+	b.log.Info("browser.secure.withheld_close", append(args, "effect", "dialog_answered_"+page+"_closes")...)
 }

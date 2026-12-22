@@ -72,6 +72,21 @@ func (h *Host) SecureCaptureIdentityShown(handle Handle) bool {
 	return h.secureCaptureGate().IdentityShown(int(handle))
 }
 
+// SecurePopupProtected, SecurePopupWithheld and SecureCaptureTopLevelConfirmed
+// answer for a popup by its own window, named by native browser id, and for
+// the top-level window that draws its dialogs (securecapture.Gate).
+func (h *Host) SecurePopupProtected(browserID int) bool {
+	return h.secureCaptureGate().PopupProtected(browserID)
+}
+
+func (h *Host) SecurePopupWithheld(browserID int) bool {
+	return h.secureCaptureGate().PopupWithheld(browserID)
+}
+
+func (h *Host) SecureCaptureTopLevelConfirmed() bool {
+	return h.secureCaptureGate().TopLevelConfirmed()
+}
+
 // ObserveSecureCapture gives h's gate one native read-back and returns whether
 // the surface may be shown. It answers from memory.
 func (h *Host) ObserveSecureCapture(o securecapture.Observation) bool {

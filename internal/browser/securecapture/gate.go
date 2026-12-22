@@ -51,6 +51,9 @@ type Gate struct {
 	// proven holds the tabs whose content was once shown under a proven
 	// exclusion and not withheld since (Windows).
 	proven map[int]bool
+	// popups is, by native browser id, whether a popup window's own last
+	// read-back was excluded (Windows): true may show, false is withheld.
+	popups map[int]bool
 }
 
 // surfaceKey names one surface: the top-level window has handle 0.
@@ -67,7 +70,7 @@ func NewGate(goos string, log *slog.Logger, notify func(Change)) *Gate {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Gate{goos: goos, log: log, notify: notify,
-		paged: map[surfaceKey]map[string]bool{}, withheld: map[surfaceKey]bool{}, proven: map[int]bool{}}
+		paged: map[surfaceKey]map[string]bool{}, withheld: map[surfaceKey]bool{}, proven: map[int]bool{}, popups: map[int]bool{}}
 }
 
 // pagedKey is the surface a cause pages for: the top-level window is one
@@ -119,6 +122,9 @@ func (g *Gate) Observe(o Observation) Decision {
 		} else {
 			g.confirmed = 0
 		}
+	}
+	if o.Surface == SurfacePopupWindow && o.BrowserID != 0 {
+		g.popups[o.BrowserID] = d.Show
 	}
 	if d.Cause == "" {
 		if len(paged) > 0 {
@@ -212,6 +218,46 @@ func (g *Gate) IdentityShown(handle int) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.proven[handle]
+}
+
+// PopupProtected reports whether the popup window of native browser browserID
+// was itself read back as excluded (Windows). Its opener's protection says
+// nothing about it. A missing result is not proof. Elsewhere it is true.
+func (g *Gate) PopupProtected(browserID int) bool {
+	if !Gated(g.goos) {
+		return true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.popups[browserID]
+}
+
+// PopupWithheld reports whether that popup window's own last read-back failed,
+// so it is not on screen.
+func (g *Gate) PopupWithheld(browserID int) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	protected, seen := g.popups[browserID]
+	return Gated(g.goos) && seen && !protected
+}
+
+// TopLevelConfirmed reports whether the top-level window, where a popup's
+// dialogs are drawn, is proven excluded now, whichever secure tab proved it.
+// Elsewhere it is true.
+func (g *Gate) TopLevelConfirmed() bool {
+	if !Gated(g.goos) {
+		return true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.confirmed != 0
+}
+
+// ForgetPopup drops what the gate keeps about a popup window that closed.
+func (g *Gate) ForgetPopup(browserID int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.popups, browserID)
 }
 
 // Released records that the top-level window's exclusion was turned off: no

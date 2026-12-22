@@ -29,6 +29,7 @@ type pendingJSDialog struct {
 	dialog   bridge.BrowserJSDialog
 	raised   time.Time
 	secure   bool
+	popupID  int // the popup that asks, by native browser id; 0 for the tab itself
 }
 
 func clipRunes(s string, limit int) (string, bool) {
@@ -49,13 +50,23 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 		tabID, secure, active = tab.ID, req.Secure || tab.Secure, ev.Handle == b.activeHandle
 	}
 	if !ok && tab != nil { // beforeunload carries no origin: the tab's own page
-		origin, ok = canonicalPageOrigin(tab.URL)
+		page := tab.URL
+		if secure && req.PopupID != 0 { // a secure popup's own page, never its opener's
+			page = ""
+			if popup := b.popupLocked(int64(req.PopupID)); popup != nil {
+				page = popup.URL
+			}
+		}
+		origin, ok = canonicalPageOrigin(page)
 	}
 	full := len(b.pageAccess.dialogs) >= maxJSDialogs
-	withheld := secure && b.captureWithheldHandleLocked(ev.Handle)
+	withheld := secure && b.dialogPageWithheldLocked(ev.Handle, req.PopupID)
 	closeCause := ""
 	if withheld && req.Kind == cef.JSDialogBeforeUnload && !req.Reload {
 		closeCause = b.withheldCloseCauseLocked(ev.Handle)
+		if req.PopupID != 0 {
+			closeCause = b.withheldPopupCloseCauseLocked(req)
+		}
 	}
 	b.mu.Unlock()
 	if secure && req.Kind == cef.JSDialogBeforeUnload && b.secureSignOutForcesLeave() {
@@ -64,7 +75,7 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 		return
 	}
 	if closeCause != "" { // the operator is closing a page they cannot see: that is the answer
-		b.logWithheldAnswer(req.DialogID, ev.Handle, tabID, string(req.Kind), closeCause, true, b.respondJSDialog(req.DialogID, true, ""))
+		b.logWithheldAnswer(req.DialogID, ev.Handle, req.PopupID, tabID, string(req.Kind), closeCause, true, b.respondJSDialog(req.DialogID, true, ""))
 		return
 	}
 	if !ok {
@@ -83,7 +94,7 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 		}
 		err := b.respondJSDialog(req.DialogID, false, "")
 		args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", req.DialogID, "handle", ev.Handle,
-			"kind", string(req.Kind), "origin", origin, "decision", "refused", "source", "automatic", "cause", cause}
+			"popup_browser_id", req.PopupID, "operator_close", req.OperatorClose, "kind", string(req.Kind), "origin", origin, "decision", "refused", "source", "automatic", "cause", cause}
 		if err != nil {
 			b.log.Warn("browser js dialog answer failed", append(args, "error", err.Error())...)
 			return
@@ -98,12 +109,12 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 		Origin: origin, Message: message, Truncated: truncated, DefaultText: defaultText, Popup: req.Popup, Reload: req.Reload}
 	b.mu.Lock()
 	b.pageAccess.dialogs = append(b.pageAccess.dialogs, pendingJSDialog{dialogID: req.DialogID, handle: ev.Handle,
-		dialog: dialog, raised: time.Now(), secure: secure})
+		dialog: dialog, raised: time.Now(), secure: secure, popupID: req.PopupID})
 	b.mu.Unlock()
 	// The message is page content. Keep its actual text in the operator-facing dialog,
 	// but never copy it into diagnostics, including when browser debug is enabled.
 	b.log.Info("browser js dialog raised", "module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", req.DialogID,
-		"tab_id", tabID, "kind", string(req.Kind), "origin", origin, "popup", req.Popup, "reload", req.Reload,
+		"tab_id", tabID, "kind", string(req.Kind), "origin", origin, "popup", req.Popup, "popup_browser_id", req.PopupID, "operator_close", req.OperatorClose, "reload", req.Reload,
 		"tab_active", active, "secure", secure, "message_units", req.MessageUnits, "truncated", truncated,
 		"routes", "operator_modal_or_agent_handle_dialog")
 	b.postState()
@@ -195,7 +206,11 @@ func (b *browserWiring) publishJSDialogsLocked() ([]bridge.BrowserJSDialog, uint
 func (b *browserWiring) jsDialogsLocked() []bridge.BrowserJSDialog {
 	out := make([]bridge.BrowserJSDialog, 0, len(b.pageAccess.dialogs))
 	for _, d := range b.pageAccess.dialogs {
-		if d.secure && (b.secureSignOutForcesLeave() || b.captureWithheldHandleLocked(d.handle)) {
+		if d.secure && (b.secureSignOutForcesLeave() || b.dialogPageWithheldLocked(d.handle, d.popupID)) {
+			continue
+		}
+		if d.secure && d.popupID != 0 {
+			out = append(out, b.publishedSecurePopupDialogLocked(d))
 			continue
 		}
 		if d.secure && (!b.captureConfirmedHandleLocked(d.handle) || b.jsDialogBehindLocked(d.dialog)) {

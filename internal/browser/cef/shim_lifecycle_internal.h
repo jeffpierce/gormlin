@@ -39,6 +39,7 @@ typedef struct shim_lifecycle_browser {
  int forced_close; /* a sign-out's forced profile retirement owns this close: no page may decline it */
  /* forced: the close in progress skips beforeunload (shim_lifecycle_close). */
  int forced;
+ int operator_close; /* the operator closed this popup's window; read with closing */
  /* Secure DevTools on Windows/Linux is a child of a Gormlin-owned frame. */
  int secure_devtools;
  uintptr_t devtools_frame;
@@ -99,6 +100,8 @@ void shim_lifecycle_bind_browser_window(shim_lifecycle_browser_t* entry);
 cef_client_t* shim_lifecycle_client_for(cef_client_t* backing,int handle,int kind);
 void shim_lifecycle_before_close(cef_browser_t* browser);
 void shim_lifecycle_declined(uint64_t key, uint64_t attempt);
+/* 1 while a close the operator asked for on the popup's own window is in progress. */
+int shim_lifecycle_operator_closing(const shim_lifecycle_browser_t* entry);
 void shim_lifecycle_popup_aborted(int opener_id, int popup_id);
 int shim_lifecycle_popup_id(cef_browser_t* browser);
 uint64_t shim_lifecycle_close_attempt(cef_browser_t* browser);

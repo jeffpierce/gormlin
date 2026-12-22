@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"runtime"
 	"slices"
@@ -33,6 +34,8 @@ func newWithheldRig(t *testing.T) *withheldRig {
 	b.url, b.title = b.tabs[2].URL, b.tabs[2].Title
 	r := &withheldRig{b: b, logs: logs}
 	b.pageAccess.respond = func(_ uint64, accept bool, _ string) error { r.left = append(r.left, accept); return nil }
+	// The gate is kept for one host: work left over would swap in this one's.
+	t.Cleanup(func() { _ = b.waitBrowserSettlements(context.Background()) })
 	return r
 }
 

@@ -280,7 +280,16 @@ int shim_popup_frame_close_requested(void* frame, int may_request) {
     if(p->frame!=frame)continue;
     int outcome = p->closing || !may_request ? 2 : 1;
     goCefPopupWindowClose(p->opener_handle, p->browser_id, outcome);
-    if (outcome == 1) close_popup(p, 0); /* runs the page's beforeunload */
+    if (outcome == 1) {
+      /* Marked before the ask, which can raise the page's beforeunload at
+       * once; dropped again if no close is in progress afterwards. */
+      uint64_t key = p->key;
+      shim_lifecycle_browser_t* entry = shim_lifecycle_find(key);
+      if (entry) entry->operator_close = 1;
+      close_popup(p, 0); /* runs the page's beforeunload */
+      entry = shim_lifecycle_find(key);
+      if (entry && !entry->closing) entry->operator_close = 0;
+    }
     return 1;
   }
   goCefPopupWindowClose(0, -1, 3);

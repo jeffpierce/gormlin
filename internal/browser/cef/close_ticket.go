@@ -158,6 +158,9 @@ func goCefLifecycleBrowser(epoch, key C.ulonglong, handle, browserID, kind C.int
 	}
 	t := h.life.closes[k]
 	h.life.mu.Unlock()
+	if state == 2 && browserID > 0 {
+		h.secureCaptureGate().ForgetPopup(int(browserID)) // nothing kept unless it was a secure popup
+	}
 	if t != nil {
 		t.state.update(func(o *CloseObservation) {
 			if state == 2 {

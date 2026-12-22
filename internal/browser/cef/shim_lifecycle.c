@@ -207,13 +207,16 @@ uint64_t shim_lifecycle_creation_key(int handle) {
 uint64_t shim_lifecycle_close_attempt(cef_browser_t* browser) {
  shim_lifecycle_browser_t* e=shim_lifecycle_find_browser(browser); return e?e->close_attempt:0;
 }
+int shim_lifecycle_operator_closing(const shim_lifecycle_browser_t* e) {
+ return e && !e->retired && e->closing && e->operator_close;
+}
 void shim_lifecycle_declined(uint64_t key,uint64_t attempt) {
  shim_lifecycle_browser_t* e=shim_lifecycle_find(key);
  if(!e || e->retired || !attempt || e->close_attempt!=attempt) return;
  /* A Stay that answers the ordinary close a forced close superseded changes
   * nothing: the forced close goes on. */
  if(e->forced) return;
- e->closing=0; e->declined=1;
+ e->closing=0; e->declined=1; e->operator_close=0;
  if((attempt==shim_lifecycle_attempt || e->join_attempt==shim_lifecycle_attempt) && !shim_lifecycle_shell_permitted) {
   declined=1;
   extern void goCefLifecycleDeclined(unsigned long long,unsigned long long);

@@ -22,7 +22,7 @@
  */
 
 extern void goCefJSDialogRaised(int handle, unsigned long long dialog_id, int kind,
-    int popup, int reload, int secure, const unsigned short* origin, int origin_len,
+    int popup_id, int operator_close, int reload, int secure, const unsigned short* origin, int origin_len,
     const unsigned short* message, int message_len, int message_full_len,
     const unsigned short* default_text, int default_len);
 extern void goCefJSDialogReset(int handle, unsigned long long dialog_id, int cause);
@@ -103,7 +103,8 @@ static int raise(cef_browser_t* browser, int kind, int reload, const cef_string_
   shim_lifecycle_browser_t* entry=shim_lifecycle_find_browser(browser);
   if(entry){d->key=entry->token;d->attempt=entry->close_attempt;}
   d->callback = callback;
-  goCefJSDialogRaised(owner, d->id, kind, popup, reload,entry && entry->kind==SHIM_CONTEXT_SECURE,
+  goCefJSDialogRaised(owner, d->id, kind, popup ? d->browser_id : 0,
+      popup && d->close_prompt && shim_lifecycle_operator_closing(entry), reload,entry && entry->kind==SHIM_CONTEXT_SECURE,
       origin != NULL ? (const unsigned short*)origin->str : NULL, clip(origin, JSD_ORIGIN_CAP),
       message != NULL ? (const unsigned short*)message->str : NULL, clip(message, JSD_TEXT_CAP),
       message != NULL ? (int)message->length : 0,
