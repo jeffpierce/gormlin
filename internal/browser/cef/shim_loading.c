@@ -7,6 +7,7 @@
  * CALLBACK_REFS.md lists every callback's arguments). */
 
 #include "shim_internal.h"
+#include "shim_webrtc.h"
 #include "shim_presentation_trace.h"
 
 static void release_load_args(cef_browser_t* browser, cef_frame_t* frame) {
@@ -24,6 +25,7 @@ void CEF_CALLBACK shim_on_loading_state_change(cef_load_handler_t* self,
                                                int can_go_forward) {
   (void)self;
   int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (!is_loading) shim_rtc_loaded(browser);
   if (handle != 0) {
     int flags = (is_loading ? 1 : 0) | (can_go_back ? 2 : 0) |
                 (can_go_forward ? 4 : 0);

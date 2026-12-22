@@ -45,6 +45,8 @@ typedef struct shim_lifecycle_browser {
  uint64_t popup_started;
  shim_popup_projection_t popup;
  LONG envelope_released;
+ /* shim_webrtc_browser.c: no page has loaded; one is on its way. */
+ int rtc_fresh, rtc_navigating;
  cef_browser_t* browser; /* census owner until BeforeClose epilogue */
 } shim_lifecycle_browser_t;
 

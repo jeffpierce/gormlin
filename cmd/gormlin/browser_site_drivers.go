@@ -26,6 +26,10 @@ type siteDriver struct {
 	sink         *browserSiteBlocks
 	released     atomic.Bool
 	commit       atomic.Pointer[siteCommit]
+	webRTC       siteWebRTC
+	// A private browser's (browser_site_private.go): what to do when its agent
+	// gets its first site rule.
+	onNewRules func()
 }
 
 // siteCommit is the address the driven tab shows. err is read after settled.
@@ -102,14 +106,14 @@ func (g *siteGate) drive(id int, d *siteDriver) (bool, error) {
 	g.logDriver(d, id, "driving", "agent_action")
 	g.watchMu.Lock()
 	defer g.watchMu.Unlock()
-	if !g.watched[d.operation] {
-		g.watched[d.operation] = true
+	if !g.watched[d.done] {
+		g.watched[d.done] = true
 		go func() {
 			<-d.done
 			g.watchMu.Lock()
-			delete(g.watched, d.operation)
+			delete(g.watched, d.done)
 			g.watchMu.Unlock()
-			g.release("operation_ended", func(_ int, o *siteDriver) bool { return o.operation == d.operation && !o.active() })
+			g.release("operation_ended", func(_ int, o *siteDriver) bool { return o.done == d.done })
 		}()
 	}
 	return true, nil
@@ -129,6 +133,9 @@ func (g *siteGate) release(cause string, match func(int, *siteDriver) bool) {
 	})
 	for id, d := range gone {
 		d.released.Store(true)
+		if g.onReleased != nil {
+			g.onReleased(id)
+		}
 		g.logDriver(d, id, "released", cause)
 	}
 }
@@ -142,6 +149,7 @@ func (g *siteGate) Opened(id, opener int) {
 	}
 	popup := &siteDriver{key: d.key, tabID: d.tabID, agent: d.agent, operation: d.operation, done: d.done,
 		private: d.private, origins: d.origins, sink: d.sink}
+	popup.webRTC.inherit(&d.webRTC) // CEF gave it its opener's rule
 	g.change(func(m map[int]*siteDriver) { m[id] = popup })
 	g.record(func() { g.logDriver(popup, id, "driving", "opened_by_driven_tab") })
 	if !popup.active() { // the operation ended while its popup opened
@@ -165,6 +173,7 @@ func (g *siteGate) adopt(key cef.BrowserKey, tabID string) {
 		tab := &siteDriver{key: key, tabID: tabID, agent: d.agent, operation: d.operation, done: d.done,
 			private: d.private, origins: d.origins, sink: d.sink}
 		tab.commit.Store(d.commit.Load())
+		tab.webRTC.inherit(&d.webRTC)
 		g.change(func(m map[int]*siteDriver) {
 			if m[id] == d {
 				m[id] = tab

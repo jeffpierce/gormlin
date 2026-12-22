@@ -55,7 +55,7 @@ func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
 	}
 	if op.url != "about:blank" {
 		if tools.ExecutionContextFrom(op.ctx).ToolCallID != "" {
-			if err = b.driveSiteTab(op.ctx, o.Handle); err != nil {
+			if err = b.driveSiteTab(op.ctx, o.Handle, "navigate"); err != nil {
 				return fmt.Errorf("new agent tab site rules unavailable: %w", err)
 			}
 		}

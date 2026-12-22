@@ -56,6 +56,9 @@ func (h *Host) openWindowless(ctx context.Context, url, language string, agent b
 	return o.Session, nil
 }
 
+// Key identifies the browser for the host's own records.
+func (s *FetchSession) Key() BrowserKey { return s.key }
+
 // Events delivers this session's load, refusal, renderer and close events.
 func (s *FetchSession) Events() <-chan Event { return s.events }
 

@@ -216,8 +216,8 @@ void shim_site_decide(void* callback, int allow) {
 
 /* --- frame origins, read once when an agent starts driving a tab --- */
 
-int shim_site_frame_origins(int handle, unsigned long long token) {
-  cef_browser_t* browser = shim_table_get(handle);
+/* visit borrows its frame. */
+int shim_each_frame(cef_browser_t* browser, void (*visit)(cef_frame_t*, void*), void* arg) {
   if (browser == NULL || p_cef_string_list_alloc == NULL ||
       p_cef_string_list_size == NULL || p_cef_string_list_value == NULL ||
       p_cef_string_list_free == NULL) return 0;
@@ -232,13 +232,19 @@ int shim_site_frame_origins(int handle, unsigned long long token) {
     cef_frame_t* frame = browser->get_frame_by_identifier(browser, &id);
     if (id.dtor != NULL) id.dtor(id.str);
     if (frame == NULL) continue;
-    cef_string_userfree_t url = frame->get_url(frame);
-    if (url != NULL) {
-      goCefSiteFrameOrigin(token, (unsigned short*)url->str, (int)url->length);
-      p_cef_string_userfree_utf16_free((void*)url);
-    }
+    visit(frame, arg);
     frame->base.release(&frame->base);
   }
   p_cef_string_list_free(ids);
   return 1;
+}
+
+static void frame_origin(cef_frame_t* frame, void* token) {
+  cef_string_userfree_t url = frame->get_url(frame);
+  if (url == NULL) return;
+  goCefSiteFrameOrigin(*(unsigned long long*)token, (unsigned short*)url->str, (int)url->length);
+  p_cef_string_userfree_utf16_free((void*)url);
+}
+int shim_site_frame_origins(int handle, unsigned long long token) {
+  return shim_each_frame(shim_table_get(handle), frame_origin, &token);
 }

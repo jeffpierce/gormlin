@@ -9,6 +9,7 @@
  * handle instead of touching a process-wide global. */
 
 #include "shim_internal.h"
+#include "shim_webrtc.h"
 #include "include/cef_version.h"
 #include "include/cef_version_info.h"
 #include "shim_branding.h"
@@ -172,6 +173,7 @@ int shim_bootstrap(const unsigned short* cef_release_dir, int dir_len) {
                sizeof(version.sandbox_compat_hash)) != 0) return -1006;
   }
 
+  (void)shim_rtc_shared_open_from_command_line(); /* children only */
   g_app = (cef_app_t*)shim_rc_new(sizeof(cef_app_t));
   if (g_app == NULL) return -1003;
   g_app->get_browser_process_handler = shim_app_get_browser_process_handler;
@@ -232,6 +234,7 @@ int shim_start(const unsigned short* content_dir, int content_len,
    * one g_app reference for the browser-process lifetime. */
   g_app->base.add_ref(&g_app->base);
   shim_child_launch_install(shim_browser_process_handler());
+  shim_rtc_shared_create();
   goCefInitializeEntering(shim_lifecycle_epoch);
   if (!p_cef_initialize(&args, &st, g_app, g_windows_sandbox)) return -2;
   shim_lifecycle_initialized();

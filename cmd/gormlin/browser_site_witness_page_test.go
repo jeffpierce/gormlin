@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,8 +36,9 @@ type siteWitness struct {
 	agentCtx         context.Context
 	endAgent         context.CancelFunc
 
-	mu   sync.Mutex
-	hits map[string]int
+	mu       sync.Mutex
+	hits     map[string]int
+	reported atomic.Pointer[string] // what a page without a tab found (/rtc-report)
 }
 
 // newSiteWitness returns nil in a parent that ran the witness in a child.

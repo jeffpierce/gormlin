@@ -39,7 +39,9 @@ type headlessBrowsers struct {
 	mu      sync.Mutex
 	leases  map[seam.OpaqueID]*headlessLease
 	workers int
-	changed chan struct{}
+	// closedForRules: operations whose browser closed because site rules came.
+	closedForRules map[seam.OpaqueID]bool
+	changed        chan struct{}
 }
 
 type headlessLease struct {
@@ -54,7 +56,8 @@ type headlessLease struct {
 }
 
 func newHeadlessBrowsers(host *cef.Host, wiring *browserWiring, store *objects.Store, log *slog.Logger) *headlessBrowsers {
-	return &headlessBrowsers{host: host, wiring: wiring, objects: store, log: log, leases: map[seam.OpaqueID]*headlessLease{}, changed: make(chan struct{})}
+	return &headlessBrowsers{host: host, wiring: wiring, objects: store, log: log, leases: map[seam.OpaqueID]*headlessLease{},
+		closedForRules: map[seam.OpaqueID]bool{}, changed: make(chan struct{})}
 }
 
 // Dispatch runs one browser call on the calling operation's invisible browser,
@@ -141,7 +144,7 @@ func (p *headlessBrowsers) waitLease(ctx context.Context, lease *headlessLease) 
 	default:
 	}
 	if lease.closing {
-		return nil, errors.New("headless browser: the retained browser is closing")
+		return nil, errors.New("headless browser: the retained browser is closing; call again")
 	}
 	if lease.err != nil {
 		return nil, fmt.Errorf("headless browser: open: %w", lease.err)

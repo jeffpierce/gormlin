@@ -111,7 +111,7 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 		// These do not act on the page showing now. A new tab and a dialog's tab
 		// come under the site rules where they are known.
 	default:
-		if err := b.driveSiteTab(guarded, binding.handle); err != nil {
+		if err := b.driveSiteTab(guarded, binding.handle, action); err != nil {
 			return refuse("site_rules_unavailable", err)
 		}
 	}

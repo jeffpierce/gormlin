@@ -2,13 +2,15 @@
 
 #include "shim_internal.h"
 #include "shim_child_process_windows.h"
+#include "shim_webrtc.h"
 
 /* Browser process: CEF calls this before it starts each child process (on the
  * UI thread for a renderer, on the IO thread for the GPU process). The host
  * learns each child's type and the switches that set the GPU process's mode,
  * so a GPU process that keeps ending (every start after the first is a
  * relaunch) and the mode Chromium falls back to are in the host log instead of
- * only in cef.log. The command line is read, never changed. */
+ * only in cef.log. The command line is read; a renderer's also gets the name of
+ * the memory that holds the WebRTC rules. */
 
 extern void goCefChildLaunch(const unsigned short* type, int type_len, int flags,
                              const unsigned short* use_gl, int use_gl_len,
@@ -70,6 +72,8 @@ static void CEF_CALLBACK on_before_child_process_launch(
   if (has_switch(command_line, "disable-gpu-compositing")) flags |= k_child_disable_gpu_compositing;
   goCefChildLaunch(str_of(type), len_of(type), flags, str_of(use_gl), len_of(use_gl),
                    str_of(use_angle), len_of(use_angle));
+  if (len_of(type) == 8 && memcmp(str_of(type), SHIM_UTF16_LITERAL("renderer"), 16) == 0)
+    shim_rtc_shared_launch(command_line);
   free_value(type);
   free_value(use_gl);
   free_value(use_angle);

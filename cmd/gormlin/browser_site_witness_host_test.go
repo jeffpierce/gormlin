@@ -56,6 +56,7 @@ func startSiteBlockWitness(t *testing.T, ctx context.Context, root string) (*bro
 	if err != nil {
 		t.Fatal(err)
 	}
+	hideSiteWitnessWindows()
 	db, err := homes.Open(root, log)
 	if err != nil {
 		t.Fatal(err)

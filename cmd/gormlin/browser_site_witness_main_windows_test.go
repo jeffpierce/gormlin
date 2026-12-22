@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"testing"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 )
 
@@ -30,6 +32,21 @@ func init() {
 	}
 }
 
+var user32 = windows.NewLazySystemDLL("user32.dll")
+
+// hideSiteWitnessWindows moves this process's windows off the desktop, which
+// someone may be using. They stay shown, so pages behave as in a real window.
+func hideSiteWitnessWindows() {
+	_ = windows.EnumWindows(windows.NewCallback(func(window windows.HWND, _ uintptr) uintptr {
+		var process uint32
+		if _, err := windows.GetWindowThreadProcessId(window, &process); err == nil && process == windows.GetCurrentProcessId() {
+			const noSizeZOrderActivate = 0x1 | 0x4 | 0x10
+			_, _, _ = user32.NewProc("SetWindowPos").Call(uintptr(window), 0, uintptr(20000), uintptr(20000), 0, 0, noSizeZOrderActivate)
+		}
+		return 1
+	}), nil)
+}
+
 // siteWitnessRoot is the profile folder of the running witness. In the parent
 // it runs the child instead; the caller then returns.
 func siteWitnessRoot(t *testing.T) (root string, supervised bool) {
@@ -41,7 +58,8 @@ func siteWitnessRoot(t *testing.T) (root string, supervised bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(executable, "-test.run=^"+t.Name()+"$", "-test.v", "-test.timeout=120s")
+	cmd := exec.Command(executable, "-test.run=^"+t.Name()+"$", "-test.v", "-test.timeout=120s",
+		"witness", "--ignore-certificate-errors") // CEF reads its switches from here: the TLS fixture signs for itself
 	cmd.Env = append(os.Environ(), siteWitnessProfileEnv+"="+t.TempDir())
 	output, err := cmd.CombinedOutput()
 	t.Logf("%s", output)

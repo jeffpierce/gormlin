@@ -24,6 +24,7 @@ extern int g_renderer_len;
 int render_browser_id(cef_browser_t* browser);
 int render_frame_id(cef_frame_t* frame, unsigned short* out);
 void render_renderer_id(void);
+int render_is_main_world(cef_frame_t* frame, cef_v8context_t* context);
 int render_get_actual(cef_browser_t* browser, cef_frame_t* frame,
     cef_v8context_t** context, read_context_slot_t** slot,
     unsigned short* frame_id, int* frame_len);
