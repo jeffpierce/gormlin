@@ -135,6 +135,10 @@ func (b *browserWiring) queueAppLinkPrompt(handle cef.Handle, tabID, origin, per
 		b.logAppLink("not_offered", handle, scheme, link, "cause", "tab_closed_during_lookup", "tab_id", tabID)
 		return
 	}
+	popupID := 0
+	if link.PopupHistory != cef.PopupHistoryBlank && b.popupLocked(int64(link.BrowserID)) != nil {
+		popupID = link.BrowserID // the popup window's own link; a blank popup's is its opener's
+	}
 	for i := range b.pageAccess.prompts {
 		p := &b.pageAccess.prompts[i]
 		if p.appLink != "" && p.handle == handle && p.profile == link.Profile && p.prompt.Origin == origin && len(p.prompt.Permissions) == 1 && p.prompt.Permissions[0] == permission && !p.deciding {
@@ -142,7 +146,7 @@ func (b *browserWiring) queueAppLinkPrompt(handle cef.Handle, tabID, origin, per
 			// to the previous rendered revision cannot authorize this replacement.
 			previousID := p.requestID
 			id, revision := appLinkIDBase+appLinkSeq.Add(1), p.prompt.ContentRevision+1
-			*p = pendingPagePrompt{requestID: id, handle: handle, asked: time.Now(), appLink: link.URL, profile: link.Profile,
+			*p = pendingPagePrompt{requestID: id, handle: handle, popupID: popupID, asked: time.Now(), appLink: link.URL, profile: link.Profile,
 				prompt: bridge.BrowserPagePermission{ID: strconv.FormatUint(id, 10), TabID: tabID, Origin: origin,
 					Permissions: []string{permission}, App: app, Scope: pagePermissionScope(link.Profile), ContentRevision: revision}}
 			b.mu.Unlock()
@@ -157,7 +161,7 @@ func (b *browserWiring) queueAppLinkPrompt(handle cef.Handle, tabID, origin, per
 		return
 	}
 	id := appLinkIDBase + appLinkSeq.Add(1)
-	b.pageAccess.prompts = append(b.pageAccess.prompts, pendingPagePrompt{requestID: id, handle: handle, asked: time.Now(), appLink: link.URL, profile: link.Profile,
+	b.pageAccess.prompts = append(b.pageAccess.prompts, pendingPagePrompt{requestID: id, handle: handle, popupID: popupID, asked: time.Now(), appLink: link.URL, profile: link.Profile,
 		prompt: bridge.BrowserPagePermission{ID: strconv.FormatUint(id, 10), TabID: tabID, Origin: origin,
 			Permissions: []string{permission}, App: app, Scope: pagePermissionScope(link.Profile), ContentRevision: 1}})
 	b.mu.Unlock()

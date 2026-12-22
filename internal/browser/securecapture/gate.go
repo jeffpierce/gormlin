@@ -9,8 +9,8 @@ import (
 
 // Change is a secure surface going from shown to withheld or back. For a page
 // (top-level or page window) Handle is the secure tab; for a popup it is the
-// tab that opened it, and a withheld popup is never shown, so it has no way
-// back.
+// tab that opened it; it comes back only when its close failed and its window
+// is protected again.
 type Change struct {
 	Surface   Surface
 	Handle    int
@@ -124,6 +124,9 @@ func (g *Gate) Observe(o Observation) Decision {
 		}
 	}
 	if o.Surface == SurfacePopupWindow && o.BrowserID != 0 {
+		if protected, seen := g.popups[o.BrowserID]; seen && !protected && d.Show {
+			change = &Change{Surface: o.Surface, Handle: o.Handle, BrowserID: o.BrowserID}
+		}
 		g.popups[o.BrowserID] = d.Show
 	}
 	if d.Cause == "" {

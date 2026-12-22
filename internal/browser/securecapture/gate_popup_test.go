@@ -5,7 +5,7 @@ import "testing"
 // A popup window's protection is its own: neither its opener's nor another
 // popup's stands in for it, and it says nothing about its opener.
 func TestPopupProtectionIsItsOwn(t *testing.T) {
-	g, _, _ := newTestGate("windows")
+	g, _, changes := newTestGate("windows")
 	popup := Observation{Surface: SurfacePopupWindow, Handle: 7, BrowserID: 41, WindowFound: true, Applied: true, Readback: 0x11}
 	want := func(when string, protected, withheld bool) {
 		t.Helper()
@@ -28,6 +28,13 @@ func TestPopupProtectionIsItsOwn(t *testing.T) {
 	popup.Readback = 0
 	g.Observe(popup)
 	want("withheld", false, true)
+	before := len(*changes)
+	popup.Readback = 0x11
+	g.Observe(popup)
+	want("protected again", true, false)
+	if got := *changes; len(got) != before+1 || got[before].Withheld || got[before].BrowserID != 41 {
+		t.Fatalf("no change for the popup that came back: %+v", got)
+	}
 	g.ForgetPopup(41)
 	want("closed", false, false)
 	for _, goos := range []string{"darwin", "linux"} {

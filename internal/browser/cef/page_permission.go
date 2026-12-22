@@ -39,6 +39,7 @@ type PagePermissionRequest struct {
 	Names     []string
 	Media     bool
 	Popup     bool
+	PopupID   int // a popup's own native browser id, 0 for a tab
 	Profile   PagePermissionProfile
 	// WithdrawCause is set on EventPagePermissionWithdrawn: "page_dismissed"
 	// when CEF cancelled the prompt, "browser_closed" when its tab went away.
@@ -82,7 +83,7 @@ func PagePermissionNames(mask uint32, media bool) []string {
 }
 
 //export goCefPagePermissionRequest
-func goCefPagePermissionRequest(handle C.int, requestID C.ulonglong, popup C.int,
+func goCefPagePermissionRequest(handle C.int, requestID C.ulonglong, popupID C.int,
 	media C.int, requested C.uint, origin *C.ushort, originLen C.int, embargo C.int,
 	epoch C.ulonglong, browser C.ulonglong, profile C.ulonglong, kind C.int) C.int {
 	owner, live := nativeHosts.Load(uint64(epoch))
@@ -92,10 +93,10 @@ func goCefPagePermissionRequest(handle C.int, requestID C.ulonglong, popup C.int
 	}
 	h := owner.(*Host)
 	req := PagePermissionRequest{RequestID: uint64(requestID), Origin: decodeUTF16(origin, originLen),
-		Names: PagePermissionNames(uint32(requested), media != 0), Media: media != 0, Popup: popup != 0,
+		Names: PagePermissionNames(uint32(requested), media != 0), Media: media != 0, Popup: popupID != 0, PopupID: int(popupID),
 		Profile: permissionProfile(uint64(epoch), uint64(browser), uint64(profile), int(kind), Handle(handle))}
 	h.log.Info("cef.page_permission.request", "module", moduleBrowser, "receipt", true, "handle", int(handle),
-		"request_id", req.RequestID, "origin", req.Origin, "permissions", req.Names, "media", req.Media, "popup", req.Popup,
+		"request_id", req.RequestID, "origin", req.Origin, "permissions", req.Names, "media", req.Media, "popup", req.Popup, "popup_browser_id", req.PopupID,
 		"host_epoch", uint64(epoch), "native_browser_key", uint64(browser), "profile_generation", uint64(profile), "profile_kind", int(kind),
 		"chromium_embargo_data", embargoOutcome(int(embargo)))
 	reader := h.pagePermissionPolicy.Load()

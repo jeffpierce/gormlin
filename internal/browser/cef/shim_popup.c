@@ -226,11 +226,13 @@ int shim_popup_capture_lost(int browser_id) {
   if (p == NULL || p->withheld) return 0;
   shim_lifecycle_browser_t* entry = shim_lifecycle_find_browser(p->browser);
   if (entry == NULL) return 0;
-  /* Also when an ordinary close is already waiting on Leave/Stay: the forced
-   * close supersedes it (shim_lifecycle_close). */
+  /* Supersedes an ordinary close waiting on Leave/Stay (shim_lifecycle_close). */
   p->closing = 1;
   int rc=shim_lifecycle_close(entry->token, shim_lifecycle_attempt, SHIM_LIFECYCLE_CLOSE_CAPTURE_LOST);
-  if(rc<=0)shim_secure_surface_receipt("popup_window","capture_lost","close_failed",entry->profile,browser_id,rc);
+  if(rc<=0){ /* still open and hidden: drop the latch, so X can close it */
+    shim_secure_surface_receipt("popup_window",rc==-2?"capture_lost_quit_declined":rc==-4?"capture_lost_no_browser_host":"capture_lost_browser_not_open","close_failed",entry->profile,browser_id,rc);
+    if((p=popup_find(browser_id))!=NULL)p->closing=0;
+  }
   return rc>0;
 }
 #endif

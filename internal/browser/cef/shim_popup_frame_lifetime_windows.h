@@ -20,6 +20,8 @@ typedef struct popup_frame_data {
   int pending_index, opener_handle, popup_id, browser_id;
   int destroy_pending, destroy_posted;
   int showing; /* first show already passed the capture gate */
+  int withheld; /* page and title hidden: this window lost capture protection */
+  wchar_t title[256]; /* the page's title while withheld */
 } popup_frame_data_t;
 
 extern pending_frame_t g_frames[FRAME_PENDING_MAX];
@@ -37,6 +39,8 @@ void shim_popup_frame_retry_destroy_pending(void);
 void shim_popup_frame_forget(HWND frame);
 void shim_popup_frame_forget_token(uint64_t token);
 int shim_popup_frame_fit_child(HWND frame);
+/* Hides the page and its title, or brings both back once protected again. */
+void shim_popup_frame_withhold(popup_frame_data_t* data, int withhold);
 int shim_popup_frame_pending(int opener_id, int popup_id);
 
 #endif

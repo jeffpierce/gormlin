@@ -91,7 +91,24 @@ void shim_popup_frame_title(void* frame, const cef_string_t* title) {
   if (n > 255) n = 255;
   if (n > 0) memcpy(text, title->str, n * sizeof(wchar_t));
   text[n] = 0;
-  SetWindowTextW((HWND)frame, text);
+  popup_frame_data_t* data = shim_popup_frame_data((HWND)frame);
+  if (data != NULL && data->withheld) memcpy(data->title, text, sizeof(text));
+  else SetWindowTextW((HWND)frame, text);
+}
+
+void shim_popup_frame_withhold(popup_frame_data_t* data, int withhold) {
+  if (data->withheld == withhold) return;
+  HWND child = GetWindow(data->frame, GW_CHILD);
+  data->withheld = withhold;
+  if (withhold) {
+    GetWindowTextW(data->frame, data->title, 256);
+    SetWindowTextW(data->frame, L"Secure popup");
+  } else {
+    SetWindowTextW(data->frame, data->title);
+  }
+  if (child != NULL) ShowWindow(child, withhold ? SW_HIDE : SW_SHOWNA);
+  shim_secure_surface_receipt("popup_window", withhold ? "capture_lost" : "capture_protected_again",
+                              withhold ? "content_hidden" : "content_shown", data->profile, data->browser_id, 0);
 }
 
 /* Destroyed after the current CEF callback returns, never inside it. */

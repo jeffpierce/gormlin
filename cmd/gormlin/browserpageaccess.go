@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +22,7 @@ const maxPagePrompts = 64
 type pendingPagePrompt struct {
 	requestID uint64
 	handle    cef.Handle
+	popupID   int // the popup that asks, by native browser id; 0 for the tab itself
 	prompt    bridge.BrowserPagePermission
 	asked     time.Time
 	// appLink is the address an app-link prompt opens (browserapplink.go);
@@ -60,7 +62,8 @@ type pageAccessState struct {
 	operationMu                  sync.Mutex
 	projectionMu                 sync.Mutex // serializes snapshots; never acquired by native memory ports
 	operations                   map[uint64]*pagePermissionOperation
-	recoveries                   []bridge.BrowserPagePermission
+	recoveries                   []pendingPagePrompt
+	promptHeld                   map[uint64]string // why a secure popup's request is off screen, by request id
 	workMu                       sync.Mutex
 	workStop                     func()
 	workDone                     chan struct{}
@@ -248,11 +251,7 @@ func (b *browserWiring) closePopupsWithTab(handle cef.Handle, tabID, reason stri
 
 // pageAccessLocked returns the page-access state for a post or reply. Caller holds b.mu.
 func (b *browserWiring) pageAccessLocked() ([]bridge.BrowserPagePermission, []bridge.BrowserPopup, []seam.PagePermissionRule) {
-	prompts := make([]bridge.BrowserPagePermission, 0, len(b.pageAccess.prompts))
-	for _, p := range b.pageAccess.prompts {
-		prompts = append(prompts, p.prompt)
-	}
-	prompts = b.publishedPromptsLocked(append(prompts, b.pageAccess.recoveries...))
+	prompts := b.publishedPromptsLocked(slices.Concat(b.pageAccess.prompts, b.pageAccess.recoveries))
 	popups := make([]bridge.BrowserPopup, 0, len(b.pageAccess.popups))
 	for _, p := range b.pageAccess.popups {
 		popups = append(popups, b.publishedPopupLocked(p))

@@ -29,6 +29,7 @@ func TestPopupOperatorCloseIsCarriedFromTheRequest(t *testing.T) {
 		{"shim_lifecycle.c", "int shim_lifecycle_operator_closing"},
 		{"shim_lifecycle.c", "void shim_lifecycle_declined"},
 		{"shim_popup.c", "static void close_popup"},
+		{"shim_popup.c", "int shim_popup_capture_lost"},
 		{"shim_popup.c", "int shim_popup_frame_close_requested"},
 	} {
 		src, err := os.ReadFile(filepath.Join("..", fn.file))

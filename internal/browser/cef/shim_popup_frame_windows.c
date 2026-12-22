@@ -79,7 +79,11 @@ static LRESULT CALLBACK frame_proc(HWND hwnd, UINT message, WPARAM wparam, LPARA
         shim_secure_capture_popup_frame_message(hwnd, gate->opener_handle, gate->browser_id,
                                                 message, wparam, lparam)) {
       /* The initial show is checked in shim_popup_frame_show. */
+      shim_popup_frame_withhold(gate, 1);
       shim_popup_capture_lost(gate->browser_id);
+    } else if (gate != NULL && gate->withheld &&
+               shim_secure_capture_showing_message(hwnd, message, wparam, lparam)) {
+      shim_popup_frame_withhold(gate, 0); /* its close failed, and the gate passed now */
     }
   }
   /* Dragging or sizing this native frame runs Windows' modal loop; keep CEF serviced. */

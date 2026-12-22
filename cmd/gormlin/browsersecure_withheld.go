@@ -83,14 +83,26 @@ func (b *browserWiring) publishedNavigationLocked(r *seam.BrowserNavigationRecei
 
 // publishedPromptsLocked leaves out the permission requests, which name the
 // site, of tabs whose identity is held; like a withheld page's dialogs they
-// show again with the page. Caller holds b.mu.
-func (b *browserWiring) publishedPromptsLocked(prompts []bridge.BrowserPagePermission) []bridge.BrowserPagePermission {
-	kept := prompts[:0]
+// show again with the page. A secure popup's follow its own window
+// (browsersecure_popup_permission.go). Caller holds b.mu.
+func (b *browserWiring) publishedPromptsLocked(prompts []pendingPagePrompt) []bridge.BrowserPagePermission {
+	kept := make([]bridge.BrowserPagePermission, 0, len(prompts))
+	held := map[uint64]string{}
 	for _, p := range prompts {
-		if !b.identityHeldLocked(b.tabByIDLocked(p.TabID)) {
-			kept = append(kept, p)
+		if p.profile.Secure && p.popupID != 0 {
+			out, cause := b.publishedPopupPromptLocked(p)
+			b.logPopupPromptLocked(p, cause)
+			if cause != "" {
+				held[p.requestID] = cause
+			}
+			if out != nil {
+				kept = append(kept, *out)
+			}
+		} else if !b.identityHeldLocked(b.tabByIDLocked(p.prompt.TabID)) {
+			kept = append(kept, p.prompt)
 		}
 	}
+	b.pageAccess.promptHeld = held
 	return kept
 }
 

@@ -16,6 +16,8 @@ func (b *browserWiring) observeSecureCapture(c securecapture.Change) {
 	if c.Surface == securecapture.SurfacePopupWindow || c.Surface == securecapture.SurfaceDevTools {
 		if c.Withheld {
 			b.postSecureNotice(securecapture.NoticeCode, c.Message, cef.Handle(c.Handle))
+		} else {
+			b.postState() // a popup protected again: what it asks may show
 		}
 		return
 	}

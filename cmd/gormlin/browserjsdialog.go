@@ -51,7 +51,7 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 	}
 	if !ok && tab != nil { // beforeunload carries no origin: the tab's own page
 		page := tab.URL
-		if secure && req.PopupID != 0 { // a secure popup's own page, never its opener's
+		if req.PopupID != 0 { // a popup's own page, never its opener's
 			page = ""
 			if popup := b.popupLocked(int64(req.PopupID)); popup != nil {
 				page = popup.URL
@@ -191,7 +191,7 @@ func (b *browserWiring) publishJSDialogsLocked() ([]bridge.BrowserJSDialog, uint
 	var dialogs []bridge.BrowserJSDialog
 	seq := b.secure.captureText.Publish(func() bool {
 		dialogs = b.jsDialogsLocked()
-		return secureTextShown(dialogs)
+		return secureTextShown(dialogs) || b.securePopupPromptShownLocked()
 	})
 	return dialogs, seq
 }
