@@ -20,7 +20,9 @@ enum {
   SHIM_KEYBOARD_PAGE_KEYS_TO_PAGE = 8,  /* Linux: this page holds the keyboard again and keeps its keys */
   SHIM_KEYBOARD_PAGE_RELEASED = 9,      /* Linux: the shell asked for the keyboard; this page gave up X focus */
   SHIM_KEYBOARD_PAGE_TOOK = 10,         /* Linux: this page gained focus (a click in it, or the host) and took X focus */
-  SHIM_KEYBOARD_PAGE_NOT_TAKEN = 11     /* Linux: this page gained focus while hidden or while another window held X focus */
+  SHIM_KEYBOARD_PAGE_NOT_TAKEN = 11,    /* Linux: this page gained focus while hidden or while another window held X focus */
+  SHIM_KEYBOARD_PAGE_REFUSED = 12,      /* Linux: this page asked for focus while an agent drives it; refused */
+  SHIM_KEYBOARD_PAGE_CLICK_RETURNED = 13 /* Linux: an agent's click gave this page X focus; the window before it has it again */
 };
 
 #if !defined(__APPLE__)

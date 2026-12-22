@@ -84,8 +84,15 @@ int shim_mouse_click(int handle, int x, int y, int button, int up,
   m.x = x;
   m.y = y;
   m.modifiers = (uint32_t)modifiers;
+#if defined(__linux__)
+  Window held = 0;
+  int keep = shim_linux_focus_before_click(handle, &held);
+#endif
   h->send_mouse_click_event(h, &m, (cef_mouse_button_type_t)button, up,
                             click_count);
+#if defined(__linux__)
+  if (keep) shim_linux_focus_after_click(handle, held);
+#endif
   release_ref(&h->base);
   return 1;
 }
