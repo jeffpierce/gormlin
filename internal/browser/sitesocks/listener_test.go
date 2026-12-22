@@ -79,10 +79,13 @@ func newFixture(t *testing.T, rows ...seam.AgentEgress) *fixture {
 	f := &fixture{rows: rows, log: &lockedLog{}, echo: server.Addr().(*net.TCPAddr).Port}
 	f.Listener, err = Listen(Options{
 		Log: slog.New(slog.NewTextHandler(f.log, nil)),
-		Policy: func() (egress.ConfiguredPolicy, bool) {
+		Policies: func(string, int) []egress.ConfiguredPolicy {
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			return egress.ConfiguredFor(f.rows, "agent")
+			if policy, ok := egress.ConfiguredFor(f.rows, "agent"); ok {
+				return []egress.ConfiguredPolicy{policy}
+			}
+			return nil
 		},
 		Resolve: func(_ context.Context, host string) ([]net.IPAddr, error) {
 			if host == "inside.test" {

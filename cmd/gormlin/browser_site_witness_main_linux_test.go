@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -30,6 +31,15 @@ func TestMain(m *testing.M) {
 		os.Exit(2)
 	}
 	os.Exit(code)
+}
+
+// siteWitnessWith names switches the command line has to carry as well.
+func siteWitnessWith(t *testing.T, switches ...string) {
+	for _, s := range switches {
+		if !slices.Contains(os.Args, s) {
+			t.Skipf("run it with %s", s)
+		}
+	}
 }
 
 func hideSiteWitnessWindows() {} // the witness has a display of its own

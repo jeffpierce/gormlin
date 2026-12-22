@@ -155,14 +155,14 @@ func (b *browserWiring) webRTCNews(g *siteGate, e cef.WebRTCEvent) {
 		host = siteURLHost(c.url)
 	}
 	if e.Unruled {
-		effect = "page_replaced_with_blank"
-		message = "Blocked by your site rules: this page was made before they applied and may hold a WebRTC connection, so it was taken away. Navigate to it again."
+		effect = effectPageKeptFromAgent
+		message = "Blocked by your site rules: this page was made before they applied and may hold a WebRTC connection, so you can't use it. Navigate to it again."
 		d.webRTC.free.Store(false)
 	}
 	b.log.Info("browser site blocked", "module", "browser", "receipt", true, "tab_id", d.tabID, "browser_id", e.BrowserID,
 		"operation_id", d.operation, "agent_id", d.agent, "hop_kind", siteHopWebRTC, "url_host", host,
 		"rule", siteRuleWebRTC, "cause", string(browsertools.SiteBlockCauseConfiguredRuleDenied), "effect", effect)
-	d.sink.add(d.operation, browsertools.SiteBlock{TabID: d.tabID, HopKind: siteHopWebRTC, Site: host, Rule: siteRuleWebRTC,
+	g.tell(d, browsertools.SiteBlock{TabID: d.tabID, HopKind: siteHopWebRTC, Site: host, Rule: siteRuleWebRTC,
 		Cause: browsertools.SiteBlockCauseConfiguredRuleDenied, Effect: effect, Message: message})
 	if e.Unruled {
 		b.blankDrivenPage(d, func() bool { return d.active() })
@@ -185,6 +185,7 @@ func (b *browserWiring) siteRulesChanged() {
 		return
 	}
 	b.adapter.host.ArmWebRTC(b.anySiteRules())
+	b.siteRelayRulesChanged()
 	for id, d := range *b.siteGate.drivers.Load() {
 		if listener := d.sockets.Load(); listener != nil {
 			listener.Recheck()

@@ -68,8 +68,8 @@ func waitBlocks(t *testing.T, sink *browserSiteBlocks) []browsertools.SiteBlock 
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		sink.mu.Lock()
 		var blocks []browsertools.SiteBlock
-		for _, e := range sink.pending {
-			blocks = append(blocks, e.block)
+		if queue := sink.operations["operation"]; queue != nil {
+			blocks = append(blocks, queue.pending...)
 		}
 		sink.mu.Unlock()
 		if len(blocks) > 0 {
@@ -214,7 +214,7 @@ func TestSiteGateCommitRefusalHoldsAgentOffPage(t *testing.T) {
 	if c := <-replaced; c.commit == nil || c.commit.err == nil {
 		t.Fatal("the refused page was not handed on for replacement")
 	}
-	if blocks := waitBlocks(t, sink); blocks[0].HopKind != "commit" || blocks[0].Effect != "page_replaced_with_blank" {
+	if blocks := waitBlocks(t, sink); blocks[0].HopKind != "commit" || blocks[0].Effect != effectPageKeptFromAgent {
 		t.Fatalf("commit refusal: %+v", blocks)
 	}
 	if c := d.commit.Load(); c.err == nil {

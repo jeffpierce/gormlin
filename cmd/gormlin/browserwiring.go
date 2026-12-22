@@ -96,6 +96,7 @@ type browserWiring struct {
 	fetchPumps   browserFetchPumps
 	siteBlocks   browserSiteBlocks
 	siteGate     *siteGate                 // agent-driven tabs' site rules (browser_site_gate.go)
+	siteRelays   *siteRelays               // their connections (browser_site_relay_profile.go)
 	siteRules    atomic.Pointer[siteRules] // kept current by configureSiteRules
 	headless     *headlessBrowsers         // retained pool publication/cleanup owners
 

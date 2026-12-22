@@ -8,116 +8,18 @@ import (
 	"net"
 	"net/url"
 	"slices"
-	"sync"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/origin"
 	"github.com/jeffpierce/gormlin/internal/egress"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
-	"github.com/jeffpierce/gormlin/internal/tools"
 	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
-type browserSiteBlocks struct {
-	mu        sync.Mutex
-	operation seam.OpaqueID
-	sequence  uint64
-	pending   []siteBlockEvent
-	changed   chan struct{}
-}
-
-type siteBlockEvent struct {
-	sequence uint64
-	block    browsertools.SiteBlock
-}
-
-func (s *browserSiteBlocks) add(operation seam.OpaqueID, block browsertools.SiteBlock) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.operation != operation {
-		s.operation, s.pending = operation, nil
-	}
-	// Keep the result bounded even if a page requests many blocked resources.
-	if len(s.pending) < 8 {
-		s.sequence++
-		s.pending = append(s.pending, siteBlockEvent{sequence: s.sequence, block: block})
-	}
-	if s.changed != nil {
-		close(s.changed)
-		s.changed = nil
-	}
-}
-
-func (s *browserSiteBlocks) watermark() uint64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.sequence
-}
-
-func (s *browserSiteBlocks) take(ctx context.Context, action string) []browsertools.SiteBlock {
-	operation := tools.ExecutionContextFrom(ctx).OperationID
-	s.mu.Lock()
-	if (s.operation != operation || len(s.pending) == 0) && siteBlockCanFollowDispatch(action) {
-		if s.changed == nil {
-			s.changed = make(chan struct{})
-		}
-		changed := s.changed
-		s.mu.Unlock()
-		// Renderer input/evaluation can reply before CEF sees its request.
-		// Longer-running page work can report on the next call of this operation.
-		timer := time.NewTimer(150 * time.Millisecond)
-		defer timer.Stop()
-		select {
-		case <-changed:
-		case <-timer.C:
-		case <-ctx.Done():
-		}
-		s.mu.Lock()
-	}
-	defer s.mu.Unlock()
-	if s.operation != operation {
-		return nil
-	}
-	blocks := make([]browsertools.SiteBlock, len(s.pending))
-	for i := range s.pending {
-		blocks[i] = s.pending[i].block
-	}
-	s.pending = nil
-	return blocks
-}
-
-func siteBlockCanFollowDispatch(action string) bool {
-	switch action {
-	case "click_selector", "type_into_selector", "evaluate", "select_option", "handle_dialog", "new_tab":
-		return true
-	default:
-		return false
-	}
-}
-
-func (s *browserSiteBlocks) watch(operation seam.OpaqueID, watermark uint64) (bool, <-chan struct{}) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.changed == nil {
-		s.changed = make(chan struct{})
-	}
-	if s.operation == operation {
-		for _, event := range s.pending {
-			if event.sequence > watermark && siteBlockEndsNavigation(event.block.HopKind) {
-				return true, s.changed
-			}
-		}
-	}
-	return false, s.changed
-}
-
-// siteBlockEndsNavigation reports a refusal the navigation wait must return on:
-// no new document will arrive, or the one that did was taken away.
-func siteBlockEndsNavigation(hop string) bool {
-	return hop == string(cef.SiteHopNavigation) || hop == string(cef.SiteHopRedirect) || hop == string(cef.SiteHopCommit)
-}
+// effectPageKeptFromAgent: the refused page may still show, and every call that
+// would act on it is refused.
+const effectPageKeptFromAgent = "page_kept_from_agent"
 
 func (g *siteGate) record(write func()) {
 	select {
@@ -130,6 +32,11 @@ func (g *siteGate) record(write func()) {
 // refuse records one refusal for the log and the agent. Any thread.
 func (g *siteGate) refuse(c siteCheck, d *siteDriver, err error) {
 	c.commit.settle(err)
+	for _, asked := range c.drivers {
+		if host, port, _, _ := (egress.ConfiguredPolicy{}).Target(c.request.URL); host != "" {
+			asked.relay.Load().refuse(host, port)
+		}
+	}
 	if d.onRefused != nil {
 		d.onRefused(c.request, err)
 	}
@@ -144,7 +51,9 @@ func (g *siteGate) refuse(c siteCheck, d *siteDriver, err error) {
 func (g *siteGate) recordBlock(r cef.SiteRequest, d *siteDriver, err error) {
 	effect := "request_cancelled"
 	if r.Hop == cef.SiteHopCommit {
-		effect = "page_replaced_with_blank"
+		// awaitCommit refuses the page from now on. Whether it could be replaced
+		// is known, and logged, later (confirmBlank).
+		effect = effectPageKeptFromAgent
 	}
 	g.recordBlockAs(r, d, err, effect)
 }
@@ -166,10 +75,18 @@ func (g *siteGate) recordBlockAs(r cef.SiteRequest, d *siteDriver, err error, ef
 		args = append(args, "initiator_host", from, "operator_tab_same_origin", shared)
 	}
 	g.log.Info("browser site blocked", args...)
-	d.sink.add(d.operation, browsertools.SiteBlock{
+	g.tell(d, browsertools.SiteBlock{
 		TabID: d.tabID, HopKind: string(r.Hop), Site: host, URL: shell.RedactNavigationURL(r.URL), Rule: rule,
 		Cause: cause, Error: err.Error(), Effect: effect, Message: siteBlockMessage(host, err),
 	})
+}
+
+// tell queues a refusal for the driving agent's next call.
+func (g *siteGate) tell(d *siteDriver, block browsertools.SiteBlock) {
+	if forgot, count := d.sink.add(d.operation, d.done, block); count > 0 {
+		g.log.Warn("browser site blocks forgotten", "module", "browser", "receipt", true, "operation_id", forgot, "count", count,
+			"limit", siteBlockOperations, "cause", "too_many_operations_with_unread_refusals", "effect", "that_agent_is_not_told_of_them")
+	}
 }
 
 // logUnattributed records a request that was allowed because nothing says which
@@ -230,18 +147,16 @@ func browserSiteBlockFailure(rawURL string, err error) (string, browsertools.Sit
 	return rule, browsertools.SiteBlockCausePolicyCheckFailed
 }
 
-func (b *browserWiring) takeSiteBlocks(ctx context.Context, action string) []browsertools.SiteBlock {
-	blocks := b.siteBlocks.take(ctx, action)
-	if len(blocks) == 0 {
-		return nil
-	}
+func (b *browserWiring) takeSiteBlocks(ctx context.Context, action string) browsertools.SiteBlocks {
+	taken := b.siteBlocks.take(ctx, action)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	visible := blocks[:0]
-	for _, block := range blocks {
+	visible := taken.Blocks[:0]
+	for _, block := range taken.Blocks {
 		if tab := b.tabByIDLocked(block.TabID); tab != nil && !tab.Secure && (!tab.Private || tab.AgentReadable) {
 			visible = append(visible, block)
 		}
 	}
-	return visible
+	taken.Blocks = visible
+	return taken
 }

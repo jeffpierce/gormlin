@@ -141,7 +141,7 @@ type Family struct {
 	Policy       tools.Policy
 	// GuardTarget refuses an action aimed at a secure tab (nil: no secure tabs).
 	GuardTarget GuardTarget
-	SiteBlocks  func(context.Context, string) []SiteBlock
+	SiteBlocks  func(context.Context, string) SiteBlocks
 	BeginAction func(context.Context, string, string) (context.Context, func() error, error)
 	// TakeOperatorMark reports the person's browser use since this operation's
 	// last call (operator_took_over.go). nil: no person shares this browser.

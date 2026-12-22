@@ -45,13 +45,8 @@ func (b *browserWiring) guardPrivateBrowser(ctx context.Context, session *cef.Fe
 	}
 	d.webRTC.free.Store(true)
 	listener, err := sitesocks.Listen(sitesocks.Options{Log: b.log, Resolve: b.siteGate.resolve,
-		Policy: func() (egress.ConfiguredPolicy, bool) {
-			if rules := b.siteRules.Load(); rules != nil {
-				return egress.ConfiguredFor(rules.rows, d.agent)
-			}
-			return egress.ConfiguredPolicy{}, false
-		},
-		Refused: func(host string, port int, open bool, err error) { b.socketRefused(id, d, host, port, open, err) }})
+		Policies: func(string, int) []egress.ConfiguredPolicy { return b.policiesOf(d.agent) },
+		Refused:  func(host string, port int, open bool, err error) { b.socketRefused(id, d, host, port, open, err) }})
 	if err != nil {
 		return err
 	}
@@ -102,8 +97,17 @@ func (p *headlessBrowsers) tellClosedForRules(surface *headlessSurface) {
 	delete(p.closedForRules, surface.operation)
 	p.mu.Unlock()
 	if closed {
-		surface.siteBlocks.add(surface.operation, browsertools.SiteBlock{TabID: surface.targetID, HopKind: "browser",
+		surface.siteBlocks.add(surface.operation, nil, browsertools.SiteBlock{TabID: surface.targetID, HopKind: "browser",
 			Rule: "applies from the start of a browser", Cause: browsertools.SiteBlockCauseConfiguredRuleDenied, Effect: "browser_closed",
 			Message: "You got your first site rule while your browser was open, so it was closed. This is a new one, with no page or cookies."})
 	}
+}
+
+func (b *browserWiring) policiesOf(agent string) []egress.ConfiguredPolicy {
+	if rules := b.siteRules.Load(); rules != nil {
+		if policy, ok := egress.ConfiguredFor(rules.rows, agent); ok {
+			return []egress.ConfiguredPolicy{policy}
+		}
+	}
+	return nil
 }

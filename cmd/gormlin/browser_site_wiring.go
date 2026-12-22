@@ -9,6 +9,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/origin"
+	"github.com/jeffpierce/gormlin/internal/browser/systemproxy"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -21,6 +22,8 @@ func (b *browserWiring) newBrowserSiteGate(host *cef.Host) *siteGate {
 	g.operatorTabOn = b.operatorTabOn
 	g.onBlocked = b.siteBlocked
 	g.onReleased = host.ReleaseWebRTC
+	b.siteRelays = newSiteRelays(g, host, b.policiesOf, systemproxy.Configured)
+	g.onDriversGone = func() { go b.siteRelays.settle() }
 	host.SetWebRTCNews(func(e cef.WebRTCEvent) { g.record(func() { b.webRTCNews(g, e) }) })
 	return g
 }
@@ -48,7 +51,7 @@ func (b *browserWiring) driveSiteTab(ctx context.Context, handle cef.Handle, act
 		return errors.New("browser: the tab closed before its site rules applied")
 	}
 	d := &siteDriver{key: tab.Key, tabID: tab.ID, agent: browserEgressAgent(ctx), operation: execution.OperationID,
-		done: execution.OperationDone, private: tab.Private, sink: &b.siteBlocks, origins: &sync.Map{}}
+		done: execution.OperationDone, private: tab.Private, sink: &b.siteBlocks, origins: &sync.Map{}, needsRelay: true}
 	b.mu.Unlock()
 	id, ok := cef.SiteBrowserID(d.key)
 	if !ok {
@@ -57,7 +60,12 @@ func (b *browserWiring) driveSiteTab(ctx context.Context, handle cef.Handle, act
 	if err := b.checkWebRTCBefore(ctx, id, d, action); err != nil {
 		return err
 	}
+	joined, err := b.joinSiteRelay(ctx, id, d)
+	if err != nil {
+		return err
+	}
 	started, err := b.siteGate.drive(id, d)
+	joined()
 	if err == nil {
 		err = b.keepFromWebRTC(ctx, id, action, started)
 	}
@@ -108,33 +116,6 @@ func (p *headlessBrowsers) driveSites(surface *headlessSurface, lease *headlessL
 	return p.wiring.guardPrivateBrowser(ctx, surface.session.FetchSession, &siteDriver{tabID: surface.targetID, agent: lease.agent,
 		operation: surface.operation, done: lease.done, sink: &surface.siteBlocks,
 		onNewRules: func() { p.headlessRulesArrived(surface, lease) }})
-}
-
-// siteBlocked takes a refused page off a driven tab. The address changed before
-// the refusal, so the page came from memory or a worker's cache.
-func (b *browserWiring) siteBlocked(c siteCheck, d *siteDriver) {
-	if c.commit == nil {
-		return
-	}
-	b.blankDrivenPage(d, func() bool { return d.commit.Load() == c.commit && d.active() })
-}
-
-func (b *browserWiring) blankDrivenPage(d *siteDriver, still func() bool) {
-	if d.headless || b.adapter == nil {
-		return
-	}
-	ticket := b.adapter.host.NavigateBrowser(context.Background(), d.key, "about:blank", func() error {
-		if !still() {
-			return errors.New("browser: the tab moved on from the refused page")
-		}
-		return nil
-	})
-	go func() {
-		if _, err := ticket.Wait(context.Background()); err != nil {
-			b.log.Warn("browser blocked page not replaced", "module", "browser", "receipt", true, "tab_id", d.tabID,
-				"operation_id", d.operation, "cause", err.Error(), "effect", "agent_calls_on_this_page_are_refused")
-		}
-	}()
 }
 
 // operatorTabOn reports whether a tab no agent drives shows this origin: a

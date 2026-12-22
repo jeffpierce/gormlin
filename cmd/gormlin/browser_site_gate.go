@@ -42,6 +42,10 @@ type siteGate struct {
 	// operatorTabOn reports a tab no agent drives on this origin.
 	operatorTabOn func(origin string, private bool) bool
 
+	// onDriversGone runs after a driver left, on CEF's threads too.
+	onDriversGone func()
+	relays        siteRelayRefs
+
 	drivers  atomic.Pointer[map[int]*siteDriver] // by CEF browser ID; replaced, never edited
 	requests chan siteCheck
 	results  chan siteLookup
@@ -51,7 +55,14 @@ type siteGate struct {
 	retired  <-chan struct{}
 
 	watchMu sync.Mutex
-	watched map[<-chan struct{}]bool // lifetimes whose end releases their drivers
+	watched map[siteWatch]bool // lifetimes whose end releases their drivers
+}
+
+// siteWatch is one operation's lifetime and one place its refusals wait: an
+// operation can drive visible tabs and an invisible browser, which has its own.
+type siteWatch struct {
+	done <-chan struct{}
+	sink *browserSiteBlocks
 }
 
 // siteCheck is one request waiting for its host. drivers has one entry, or for
@@ -66,7 +77,7 @@ type siteCheck struct {
 func newSiteGate(log *slog.Logger, rules func() *siteRules, retired <-chan struct{}) *siteGate {
 	g := &siteGate{log: log, rules: rules, resolve: net.DefaultResolver.LookupIPAddr, retired: retired,
 		requests: make(chan siteCheck, siteWaitingLimit), results: make(chan siteLookup),
-		records: make(chan func(), 1024), stop: make(chan struct{}), watched: map[<-chan struct{}]bool{}}
+		records: make(chan func(), 1024), stop: make(chan struct{}), watched: map[siteWatch]bool{}}
 	g.drivers.Store(&map[int]*siteDriver{})
 	return g
 }
@@ -91,6 +102,7 @@ func (g *siteGate) start() {
 func (g *siteGate) Check(r cef.SiteRequest) cef.SiteVerdict {
 	drivers := g.driversFor(r)
 	if len(drivers) == 0 {
+		g.relays.askedByPerson(r.URL)
 		return cef.SiteAllow
 	}
 	c := siteCheck{drivers: drivers, request: r, started: time.Now()}
@@ -178,13 +190,22 @@ func (g *siteGate) decide(c siteCheck) (blocked *siteDriver, err error, undecide
 			return d, err, ""
 		}
 		if !needsAddresses {
+			d.relay.Load().allow(host, port)
 			continue
 		}
 		v, ok := rules.verdicts.Load(siteHost{d.agent, host, port})
 		if !ok || time.Now().After(v.(siteVerdict).expires) {
 			undecided = host
+			if use := d.relay.Load(); use != nil {
+				use.ask(host, port)
+			}
 		} else if v.(siteVerdict).err != nil {
 			return d, v.(siteVerdict).err, ""
+		} else if use := d.relay.Load(); d.needsRelay && !use.standing() {
+			return d, errSiteRelayMissing, ""
+		} else if d.needsRelay && !use.covers(host, port) {
+			use.ask(host, port)
+			undecided = host // learn approves the host, off this thread
 		}
 	}
 	return nil, nil, undecided
