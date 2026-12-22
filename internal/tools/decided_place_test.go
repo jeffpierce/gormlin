@@ -167,6 +167,39 @@ func TestFSListPatternFolderIsDecidedAbout(t *testing.T) {
 	}
 }
 
+// A folder the pattern names below the directory has its own decision: it can
+// be a link to a folder with rules of its own, also one put there since.
+func TestFSListPatternBelowTheDirectoryIsDecidedAbout(t *testing.T) {
+	below := map[string]any{"action": "list", "directory": "a", "pattern": "to/d/*.txt"}
+	for _, level := range []seam.PermissionLevel{seam.PermissionDeny, seam.PermissionAsk} {
+		f := newDecidedFixture(t)
+		linkDir(t, f.at("other"), f.at("a/to"))
+		if result := f.call("fs", below); result.IsError || !strings.Contains(result.Content, "y.txt") {
+			t.Fatalf("without a rule: %s", result.Content)
+		}
+		f.rule("fs", f.at("other"), level)
+		result := f.call("fs", below)
+		if level == seam.PermissionDeny && (!result.IsError || strings.Contains(result.Content, "y.txt\"")) {
+			t.Errorf("a denied folder was listed: %s", result.Content)
+		}
+		if level == seam.PermissionAsk && (result.IsError || f.asked != 1) {
+			t.Errorf("asked %d times: %s", f.asked, result.Content)
+		}
+	}
+	f := newDecidedFixture(t)
+	f.rule("fs", f.at("other"), seam.PermissionDeny)
+	f.afterDecision = func() { linkDir(t, f.at("other"), f.at("a/to")) }
+	if result := f.call("fs", below); !result.IsError || strings.Contains(result.Content, "y.txt\"") {
+		t.Errorf("a denied folder linked since the decision was listed: %s", result.Content)
+	}
+	// One Ask rule for both folders is one question.
+	f = newDecidedFixture(t)
+	f.rule("fs", f.at("a"), seam.PermissionAsk)
+	if result := f.call("fs", map[string]any{"action": "list", "directory": "a", "pattern": "d/*.txt"}); result.IsError || f.asked != 1 {
+		t.Errorf("asked %d times: %s", f.asked, result.Content)
+	}
+}
+
 // A delete and a move act on a link itself, so a rule on the folder that holds
 // the link decides them, not only one on where the link leads.
 func TestFSRulesCoverTheLinkThatIsRemoved(t *testing.T) {

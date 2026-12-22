@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -46,11 +47,13 @@ func statChecked(ctx context.Context, action, path string, boundary *tools.ReadB
 	return info, err
 }
 
-// authorizeListRoot asks for the decision about a folder to list that the
-// pattern names itself, outside the directory the call was decided about.
+// authorizeListRoot asks for the decision about the folder the pattern names,
+// when it is not the directory the call was decided about. One below that
+// directory can be a link to a folder with rules of its own. The decision
+// records where the folder is, and the walk opens nothing else.
 func authorizeListRoot(ctx context.Context, dir, root string) error {
 	authorize := tools.ExecutionContextFrom(ctx).AuthorizeAction
-	if tools.ReadBoundaryFrom(ctx) == nil || authorize == nil || withinDirectory(dir, root) {
+	if tools.ReadBoundaryFrom(ctx) == nil || authorize == nil || filepath.Clean(root) == filepath.Clean(dir) {
 		return nil
 	}
 	if err := authorize(ctx, "fs", "list", map[string]any{"directory": root}); err != nil {

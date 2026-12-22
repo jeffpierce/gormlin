@@ -55,6 +55,9 @@ func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution
 		req.Risk = risk(resource.Secondary, resource.Primary)
 	}
 	verdict := inheritedVerdict(ctx, execution, authority, req, authority.Evaluate(req))
+	if family == "fs" && action == "list" && answeredInCall(ctx, verdict) {
+		return nil // the operator saw the pattern that names this folder
+	}
 	refused := settleAdmittedPermission(ctx, authority, execution, call, req, verdict, boundApproval)
 	if refused == nil {
 		allowedAgain(ctx, authority, execution, req, verdict)

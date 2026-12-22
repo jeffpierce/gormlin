@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -88,9 +89,22 @@ func allowedAgain(ctx context.Context, authority PermissionAuthority, execution 
 	if boundary == nil {
 		return
 	}
+	if decided.Outcome == toolperm.Ask {
+		boundary.answered = append(boundary.answered, decided)
+	}
 	boundary.again = append(boundary.again, func() bool {
 		live := inheritedVerdict(ctx, execution, authority, req, authority.Evaluate(req))
-		return live.Outcome == toolperm.Allow ||
-			live.Outcome == toolperm.Ask && decided.Outcome == toolperm.Ask && live.Source == decided.Source && live.RuleKey == decided.RuleKey
+		return live.Outcome == toolperm.Allow || sameAsk(live, decided)
 	})
+}
+
+func sameAsk(a, b toolperm.Verdict) bool {
+	return a.Outcome == toolperm.Ask && b.Outcome == toolperm.Ask && a.Source == b.Source && a.RuleKey == b.RuleKey
+}
+
+// answeredInCall reports an Ask by a rule the operator already answered with
+// yes for this call.
+func answeredInCall(ctx context.Context, verdict toolperm.Verdict) bool {
+	boundary := ReadBoundaryFrom(ctx)
+	return boundary != nil && slices.ContainsFunc(boundary.answered, func(answered toolperm.Verdict) bool { return sameAsk(answered, verdict) })
 }
