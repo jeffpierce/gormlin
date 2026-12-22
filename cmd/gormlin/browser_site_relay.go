@@ -32,8 +32,9 @@ type siteRelay struct {
 	over     atomic.Bool                     // the profile no longer uses it
 	drained  chan struct{}                   // closed when its last connection has ended
 
-	refusals     sync.Map // relayHost -> relayRefusal, the last one
-	personAsked  sync.Map // relayHost -> true
+	refusalMu    sync.Mutex
+	refusals     map[relayHost]relayRefusal // the last one
+	personAsked  sync.Map                   // relayHost -> true
 	personHosts  atomic.Int64
 	nobodyLogged sync.Map // relayHost -> true
 }
@@ -225,26 +226,46 @@ func (r *siteRelay) closeWith(engine <-chan struct{}) {
 	}
 }
 
+// keepRefusal remembers the host's latest refusal, whatever order the
+// connections report in, and says whether the agent is due to hear of it.
+func (r *siteRelay) keepRefusal(key relayHost, turn uint64, err error) (tell bool) {
+	r.refusalMu.Lock()
+	defer r.refusalMu.Unlock()
+	last := r.refusals[key]
+	if turn > last.turn {
+		last.turn, last.err = turn, err
+	}
+	if tell = time.Since(last.told) >= relayTellEvery; tell {
+		last.told = time.Now()
+	}
+	r.refusals[key] = last
+	return tell
+}
+
+// refusedSince returns why a connection to the host was refused after turn.
+func (r *siteRelay) refusedSince(key relayHost, turn uint64) error {
+	r.refusalMu.Lock()
+	defer r.refusalMu.Unlock()
+	if last := r.refusals[key]; last.turn > turn {
+		return last.err
+	}
+	return nil
+}
+
 // refused records a connection the relay did not make, or closed. It cannot tell
 // what the connection was for, so whether it stopped a page is Chromium's to say
 // (mainPageFailed).
 func (r *siteRelay) refused(host string, port int, open bool, err error) {
-	key := newRelayHost(host, port)
+	key, turn := newRelayHost(host, port), r.gate.turns.Add(1)
 	if open {
 		// It may have been the person's, and the agent's next request to the host
 		// opens a new one, so the agent is not told of a refusal.
 		r.log.info("connection_closed", "host", host, "port", port, "cause", err.Error(), "effect", "next_request_connects_again_under_the_check")
 		return
 	}
-	now := time.Now()
-	refusal := relayRefusal{turn: r.gate.turns.Add(1), told: now, err: err}
-	if last, ok := r.refusals.Load(key); ok && now.Sub(last.(relayRefusal).told) < relayTellEvery {
-		// Chromium tries again several times at once; the listener counts them.
-		refusal.told = last.(relayRefusal).told
-		r.refusals.Store(key, refusal)
-		return
+	if !r.keepRefusal(key, turn, err) {
+		return // Chromium tries again several times at once; the listener counts them
 	}
-	r.refusals.Store(key, refusal)
 	for id, d := range *r.gate.drivers.Load() {
 		use := d.relay.Load()
 		if use == nil || use.relay != r || !d.active() {
@@ -272,8 +293,7 @@ func (g *siteGate) mainPageFailed(browserID int, raw string) {
 	if use == nil || page == nil || page.host != newRelayHost(host, port) || !use.approved(page.host) {
 		return
 	}
-	if refusal, ok := use.relay.refusals.Load(page.host); ok && refusal.(relayRefusal).turn > page.turn {
-		g.recordBlockAs(cef.SiteRequest{BrowserID: browserID, Known: true, Hop: cef.SiteHopNavigation, URL: raw}, d,
-			refusal.(relayRefusal).err, "connection_refused")
+	if err := use.relay.refusedSince(page.host, page.turn); err != nil {
+		g.recordBlockAs(cef.SiteRequest{BrowserID: browserID, Known: true, Hop: cef.SiteHopNavigation, URL: raw}, d, err, "connection_refused")
 	}
 }

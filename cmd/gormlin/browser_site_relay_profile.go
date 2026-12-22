@@ -153,7 +153,8 @@ func (s *siteRelays) start(ctx context.Context, p *siteRelayProfile, d *siteDriv
 			"effect", "the_agent_may_not_drive_the_tab")
 		return fmt.Errorf("browser: %w (%s)", errSiteRelayProxy, proxy)
 	}
-	r := &siteRelay{log: log, gate: s.gate, policies: s.policies, private: p.private, drained: make(chan struct{})}
+	r := &siteRelay{log: log, gate: s.gate, policies: s.policies, private: p.private, drained: make(chan struct{}),
+		refusals: map[relayHost]relayRefusal{}}
 	r.uses.Store(&[]*siteRelayUse{})
 	r.listener, err = sitesocks.Listen(sitesocks.Options{Log: s.gate.log, Resolve: r.resolve, Policies: r.policiesFor, Before: r.awaitRequest,
 		Refused: r.refused, Probed: r.probed})

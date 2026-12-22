@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -57,6 +59,24 @@ func TestSiteRelayRefusalEndsAFailedNavigation(t *testing.T) {
 	f.gate.mainPageFailed(7, url)
 	if !ended(refused) {
 		t.Fatal("the navigation did not learn that its connection was refused")
+	}
+}
+
+// Connections are refused side by side, so an older refusal can report last.
+func TestSiteRelayKeepsTheLatestRefusal(t *testing.T) {
+	r := siteRelay{refusals: map[relayHost]relayRefusal{}}
+	key, newest := newRelayHost("rebind.example", 80), errors.New("newest")
+	r.keepRefusal(key, 9, newest)
+	var done sync.WaitGroup
+	for turn := range uint64(9) {
+		done.Go(func() { r.keepRefusal(key, turn, errors.New("older")) })
+	}
+	done.Wait()
+	if got := r.refusedSince(key, 8); got != newest {
+		t.Errorf("a page asked for before the newest refusal got %v", got)
+	}
+	if got := r.refusedSince(key, 9); got != nil {
+		t.Errorf("a page asked for after it got %v", got)
 	}
 }
 
