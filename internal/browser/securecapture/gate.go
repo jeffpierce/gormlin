@@ -211,16 +211,18 @@ func (g *Gate) Confirmed(handle int) bool {
 }
 
 // IdentityShown reports whether handle's title, icon and address may be shown in
-// the shell. On Windows that starts when the tab's own show reads the exclusion
-// back as on, and ends when the tab is withheld. Unlike Confirmed it outlasts
-// another tab taking the stage. Elsewhere nothing is withheld, so it is true.
+// the shell. On Windows that needs the tab's own show to have read the exclusion
+// back as on, and the shell window to be proven excluded now. Unlike Confirmed
+// it outlasts another secure tab taking the stage. It ends when the tab is
+// withheld or the exclusion is released. Elsewhere nothing is withheld, so it
+// is true.
 func (g *Gate) IdentityShown(handle int) bool {
 	if !Gated(g.goos) {
 		return true
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.proven[handle]
+	return g.proven[handle] && g.confirmed != 0
 }
 
 // PopupProtected reports whether the popup window of native browser browserID

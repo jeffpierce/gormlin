@@ -31,6 +31,9 @@ const (
 	// SiteHopWebSocket is a connection of an invisible browser, checked by the
 	// host's own listener (cmd/gormlin/browser_site_private.go).
 	SiteHopWebSocket SiteHop = "websocket"
+	// SiteHopConnection is a connection of a visible tab's profile that the
+	// address check refused (cmd/gormlin/browser_site_relay.go).
+	SiteHopConnection SiteHop = "connection"
 )
 
 var siteHops = map[C.int]SiteHop{

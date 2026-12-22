@@ -4,6 +4,7 @@ import { permissionLabel, permissionOnceNote, securePermissionScopeNote, systemL
 import type { PagePermissionRule, BrowserPagePermission, BrowserPopup } from './browserClient';
 import { BrowserSiteRules, hostOf } from './BrowserSiteRules';
 import { usePermissionFocusOwnership } from './browserInputZone';
+import { SECURE_TEXT_ATTRIBUTE } from './browserSecureText';
 import './BrowserPageAccess.css';
 
 export interface BrowserPageAccessProps {
@@ -148,7 +149,7 @@ export function BrowserPageAccess({ prompts, popups, rules, rulesOpen, onRulesCl
   };
   return <div className="browser-page-access" data-browser-page-access="true">
     <span className="gormlin-visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
-    {mine.map((p, index) => <section key={p.id} ref={(node) => { if (node) regions.current.set(p.id, node); else regions.current.delete(p.id); if (index === 0) firstRef.current = node; }} tabIndex={0} data-page-permission-prompt-id={p.id} className="browser-page-access__prompt" role="region" aria-label={requestText(p)} onFocusCapture={(event) => {
+    {mine.map((p, index) => <section key={p.id} ref={(node) => { if (node) regions.current.set(p.id, node); else regions.current.delete(p.id); if (index === 0) firstRef.current = node; }} tabIndex={0} data-page-permission-prompt-id={p.id} {...(p.secure === true ? { [SECURE_TEXT_ATTRIBUTE]: '' } : {})} className="browser-page-access__prompt" role="region" aria-label={requestText(p)} onFocusCapture={(event) => {
       const previous = event.relatedTarget;
       if (!restoringActionFocus.current && previous instanceof HTMLElement && previous.isConnected && !previous.closest('[data-page-permission-prompt-id]')) promptReturnFocus.current = previous;
     }}>

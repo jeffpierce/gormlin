@@ -1,8 +1,10 @@
-// Package sitesocks is the only way out of an invisible browser under site
-// rules. Chromium sends every connection of the browser's own profile here as
-// SOCKS5 with the name unresolved, WebSockets included, which no request
-// callback sees. Each is checked against the agent's rules as they are now, and
-// goes to an address that passed.
+// Package sitesocks is the way out of a browser profile under site rules.
+// Chromium sends every connection of the profile here as SOCKS5 with the name
+// unresolved, WebSockets included, which no request callback sees. Each is
+// checked against the rules that apply to its host as they are now, and goes to
+// an address that passed. An invisible browser has a profile of its own; a
+// visible tab's profile is the person's too, so there the owner says per host
+// whose rules apply (cmd/gormlin/browser_site_relay.go).
 package sitesocks
 
 import (
@@ -12,7 +14,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,10 +21,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/egress"
 )
 
-// Declared bounds. Chromium opens at most 32 connections of each kind through
-// one proxy, so a browser stays well under maxConnections.
+// Declared bounds. Chromium opened about 250 connections at once through one
+// proxy (CEF 158, Windows), so maxConnections leaves room for heavy pages.
 const (
-	maxConnections = 128
+	maxConnections = 1024
 	handshakeTime  = 10 * time.Second
 	resolveTime    = 5 * time.Second
 	dialTime       = 15 * time.Second
@@ -32,13 +33,19 @@ const (
 	boundLogEvery  = 10 * time.Second
 )
 
-// Options are one browser's rules and the receipts of its refusals.
+// Options are one profile's rules and the receipts of its refusals.
 type Options struct {
 	Log *slog.Logger
-	// Policy is the agent's configured policy now; ok is false when it has none,
-	// and then nothing is refused.
-	Policy  func() (policy egress.ConfiguredPolicy, ok bool)
-	Resolve func(context.Context, string) ([]net.IPAddr, error)
+	// Policies are the rules a connection to the host has to pass now, all of
+	// them. With none it goes wherever the name leads.
+	Policies func(host string, port int) []egress.ConfiguredPolicy
+	Resolve  func(context.Context, string) ([]net.IPAddr, error)
+	// Before, when set, holds a connection until Policies can answer for its
+	// host.
+	Before func(ctx context.Context, host string, port int)
+	// Probed, when set, hears of each request to the listener's own port, by its
+	// path: relayed when it came through SOCKS (probe.go).
+	Probed func(nonce string, relayed bool)
 	// Refused hears of every connection refused, and of every open one closed
 	// because the rules changed. It must not wait.
 	Refused func(host string, port int, open bool, err error)
@@ -57,6 +64,7 @@ type Listener struct {
 	boundLog time.Time
 
 	accepted, refused atomic.Uint64
+	closed            sync.Once
 }
 
 // connection is one accepted connection. host, port and ip are set, under
@@ -90,11 +98,23 @@ func (l *Listener) Close() {
 	for c := range l.open {
 		c.close()
 	}
-	bounded := l.bounded
 	l.mu.Unlock()
+	l.finish()
+}
+
+// Drain takes no new connection and returns once the open ones have ended by
+// themselves.
+func (l *Listener) Drain() {
+	_ = l.listener.Close()
+	l.finish()
+}
+
+func (l *Listener) finish() {
 	l.done.Wait()
-	l.options.Log.Info("browser site listener closed", "module", "browser", "receipt", true, "port", l.Port(),
-		"connections", l.accepted.Load(), "refused", l.refused.Load(), "over_limit", bounded)
+	l.closed.Do(func() {
+		l.options.Log.Info("browser site listener closed", "module", "browser", "receipt", true, "port", l.Port(),
+			"connections", l.accepted.Load(), "refused", l.refused.Load(), "over_limit", l.bounded)
+	})
 }
 
 func (c *connection) close() {
@@ -109,7 +129,7 @@ func (l *Listener) accept() {
 	for {
 		client, err := l.listener.Accept()
 		if err != nil {
-			if l.ctx.Err() != nil {
+			if l.ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				return
 			}
 			l.options.Log.Warn("browser site listener accept failed", "module", "browser", "receipt", true, "port", l.Port(),
@@ -165,14 +185,33 @@ func (l *Listener) forget(c *connection) {
 
 func (l *Listener) serve(c *connection) {
 	_ = c.client.SetDeadline(time.Now().Add(handshakeTime))
-	host, port, err := handshake(c.client)
+	client, asked := l.straight(c.client)
+	if asked {
+		return
+	}
+	host, port, err := handshake(client)
 	if err != nil {
 		if l.ctx.Err() == nil && !errors.Is(err, io.EOF) {
 			l.options.Log.Debug("browser site listener handshake failed", "module", "browser", "port", l.Port(), "cause", err.Error())
 		}
 		return
 	}
-	ips, err := l.check(host, port)
+	if l.ownPort(host, port) {
+		if reply(c.client, replyDone) == nil {
+			l.answer(c.client, true)
+		}
+		return
+	}
+	if l.options.Before != nil {
+		l.options.Before(l.ctx, host, port)
+	}
+	ips, checked, err := l.check(host, port)
+	_ = c.client.SetDeadline(time.Now().Add(handshakeTime))
+	if err != nil && !checked {
+		l.options.Log.Debug("browser site listener lookup failed", "module", "browser", "host", host, "port", port, "cause", err.Error())
+		_ = reply(c.client, replyUnreachable)
+		return
+	}
 	if err != nil {
 		l.refuse(host, port, false, err)
 		_ = reply(c.client, replyNotAllowed)
@@ -201,83 +240,4 @@ func (l *Listener) serve(c *connection) {
 		return
 	}
 	pipe(c.client, server)
-}
-
-func (l *Listener) refuse(host string, port int, open bool, err error) {
-	l.refused.Add(1)
-	l.options.Refused(host, port, open, err)
-}
-
-func target(host string, port int) string {
-	return "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/"
-}
-
-// check returns the addresses the connection may go to. One address the rules
-// refuse refuses the name.
-func (l *Listener) check(host string, port int) ([]net.IPAddr, error) {
-	policy, configured := l.options.Policy()
-	needsAddresses := false
-	if configured {
-		var err error
-		if _, _, needsAddresses, err = policy.Target(target(host, port)); err != nil {
-			return nil, err
-		}
-	}
-	if ip := net.ParseIP(host); ip != nil {
-		ips := []net.IPAddr{{IP: ip}}
-		if needsAddresses {
-			return ips, policy.Addresses(host, port, ips)
-		}
-		return ips, nil
-	}
-	ctx, cancel := context.WithTimeout(l.ctx, resolveTime)
-	defer cancel()
-	ips, err := l.options.Resolve(ctx, host)
-	if err == nil && len(ips) == 0 {
-		err = errors.New("no address")
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%s could not be resolved for the site check: %w", host, err)
-	}
-	if needsAddresses {
-		return ips, policy.Addresses(host, port, ips)
-	}
-	return ips, nil
-}
-
-// allowed applies the rules as they are now to one address already connected.
-func (l *Listener) allowed(host string, port int, ip net.IP) error {
-	policy, configured := l.options.Policy()
-	if !configured {
-		return nil
-	}
-	_, _, needsAddresses, err := policy.Target(target(host, port))
-	if err == nil && needsAddresses {
-		err = policy.Addresses(host, port, []net.IPAddr{{IP: ip}})
-	}
-	return err
-}
-
-// Recheck applies changed rules to the connections already open.
-func (l *Listener) Recheck() {
-	type closed struct {
-		host string
-		port int
-		err  error
-	}
-	var gone []closed
-	l.mu.Lock()
-	for c := range l.open {
-		if c.server == nil {
-			continue // serve checks it once it is connected
-		}
-		if err := l.allowed(c.host, c.port, c.ip); err != nil {
-			c.close()
-			gone = append(gone, closed{c.host, c.port, err})
-		}
-	}
-	l.mu.Unlock()
-	for _, c := range gone {
-		l.refuse(c.host, c.port, true, c.err)
-	}
 }

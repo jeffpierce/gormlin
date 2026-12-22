@@ -185,17 +185,6 @@ func (b *browserWiring) dropJSDialog(id uint64) (gone pendingJSDialog, removed, 
 	return gone, removed, last
 }
 
-// publishJSDialogsLocked checks protection and reserves the text sequence under
-// the same lock the native release uses. Caller holds b.mu.
-func (b *browserWiring) publishJSDialogsLocked() ([]bridge.BrowserJSDialog, uint64) {
-	var dialogs []bridge.BrowserJSDialog
-	seq := b.secure.captureText.Publish(func() bool {
-		dialogs = b.jsDialogsLocked()
-		return secureTextShown(dialogs) || b.securePopupPromptShownLocked()
-	})
-	return dialogs, seq
-}
-
 // jsDialogsLocked is the pending dialogs for a post or reply. A secure page's
 // dialog is left out while that page is withheld from the screen (its window
 // could not be kept out of screen capture), and shows again with the page.
@@ -233,16 +222,6 @@ func (b *browserWiring) jsDialogsLocked() []bridge.BrowserJSDialog {
 func (b *browserWiring) jsDialogBehindLocked(dialog bridge.BrowserJSDialog) bool {
 	return dialog.Kind != seam.BrowserJSDialogBeforeUnload && dialog.TabID != b.activeTabID &&
 		b.tabByIDLocked(dialog.TabID) != nil
-}
-
-// secureTextShown reports whether dialogs carry a secure page's own text.
-func secureTextShown(dialogs []bridge.BrowserJSDialog) bool {
-	for _, d := range dialogs {
-		if d.Secure {
-			return true
-		}
-	}
-	return false
 }
 
 // protectionPendingDialog is dialog without anything the page wrote: no

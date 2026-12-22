@@ -35,7 +35,19 @@ type MCPServerConfig struct {
 	HiddenTools []string `json:"hidden_tools,omitempty"`
 	// Sandbox is how a stdio server's process is confined; nil is SandboxOS.
 	Sandbox *MCPSandbox `json:"sandbox,omitempty"`
+	// Shared sends every conversation's tool calls through the server's one
+	// connection. Off (the default), each conversation that calls the server
+	// gets its own session: its own process for stdio, its own MCP session
+	// for HTTP. Turn it on for a server that holds something only one copy
+	// may hold, such as a signed-in account's token cache or a lock. Nil is
+	// not set, which an entry known to need one session (Microsoft 365,
+	// internal/ms365mcp) may default to on; a set false is kept as chosen.
+	Shared *bool `json:"shared,omitempty"`
 }
+
+// SharesSession reports whether every conversation's calls go through the
+// server's one connection.
+func (c MCPServerConfig) SharesSession() bool { return c.Shared != nil && *c.Shared }
 
 // MCPSandbox is a stdio server's sandbox choice. SandboxOS lifts the write
 // limit (the server keeps its own state) and keeps the data root unreadable.
@@ -90,6 +102,11 @@ type MCPServerState struct {
 	// ResourcesSubscribed is how many resource subscriptions the server
 	// acknowledged on this generation (heartbeat triggers ask for them).
 	ResourcesSubscribed int `json:"resources_subscribed,omitempty"`
+	// ConversationSessions is how many conversations hold a session of their
+	// own on this server right now (MCPServerConfig.Shared off). The row's
+	// other fields describe the server's own connection, which serves the
+	// catalog, prompts, resources and shared calls.
+	ConversationSessions int `json:"conversation_sessions,omitempty"`
 }
 
 type MCPRemoteTool struct {
