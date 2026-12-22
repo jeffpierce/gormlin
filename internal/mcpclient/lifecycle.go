@@ -53,6 +53,7 @@ func (m *Manager) ApplyConfig(ctx context.Context, configs []seam.MCPServerConfi
 			for session := range entry.sessions {
 				retire[session] = true
 			}
+			m.clearLanesLocked(entry)
 			delete(m.servers, name)
 		}
 	}
@@ -77,6 +78,7 @@ func (m *Manager) ApplyConfig(ctx context.Context, configs []seam.MCPServerConfi
 			for session := range entry.sessions {
 				retire[session] = true
 			}
+			m.clearLanesLocked(entry)
 			entry.current, entry.runtimeEnabled = nil, false
 			entry.state, entry.cause, entry.observed = "stopped", "", time.Now().UTC()
 			moved = true
@@ -167,7 +169,7 @@ func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 		return m.finishPreparationFailure(p, *failure)
 	}
 	reviewedLaunches := m.reviewedLaunchMatches(p.config)
-	session, err := openRuntime(p.ctx, m.ctx, p.config, p.operationID, p.generation, p.revision, m.log, m.changed, m.confiner, m.requestDeps())
+	session, err := openRuntime(p.ctx, m.ctx, p.config, p.operationID, p.generation, p.revision, m.log, m.changed, m.confiner, m.requestDeps(), "")
 	if err != nil {
 		return m.finishPreparationFailure(p, err)
 	}
@@ -196,6 +198,12 @@ func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 	p.entry.current, p.entry.gen, p.entry.runtimeEnabled = session, p.generation, true
 	p.entry.state, p.entry.cause, p.entry.observed = "connected", "", time.Now().UTC()
 	p.entry.preparing = nil
+	// The conversations' sessions opened under the replaced connection go with
+	// it; each conversation's next call opens one under this one.
+	var replacedLanes []*runtimeSession
+	if old != nil {
+		replacedLanes = m.dropLanesLocked(p.entry, old, laneConnectionReplaced)
+	}
 	state := m.stateLocked(p.config.Name, p.entry)
 	m.mu.Unlock()
 	m.statusMoved(p.config.Name, "connected")
@@ -206,9 +214,10 @@ func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 	session.queueCatalogChange()
 	m.reconcileSession(p.config.Name, session)
 	if old != nil {
+		retireAll(replacedLanes)
 		old.retire(false)
 	}
-	m.log.Info("mcp client connection ready", "module", "mcp.client", "server", p.config.Name, "transport", p.config.Transport, "generation", p.generation, "config_revision", p.revision, "catalog_count", state.CatalogCount, "catalog_stale", state.CatalogStale)
+	m.log.Info("mcp client connection ready", "module", "mcp.client", "server", p.config.Name, "transport", p.config.Transport, "generation", p.generation, "config_revision", p.revision, "shared", p.config.SharesSession(), "catalog_count", state.CatalogCount, "catalog_stale", state.CatalogStale)
 	return state, nil
 }
 
@@ -217,6 +226,7 @@ func (m *Manager) finishPreparationFailure(p *preparation, err error) (seam.MCPS
 	m.mu.Lock()
 	current := m.servers[p.config.Name]
 	var replaced *runtimeSession
+	var replacedLanes []*runtimeSession
 	if current == p.entry && current.intent == p.intent {
 		current.preparing = nil
 		current.state, current.cause, current.observed, current.stderrTail = "failed", cause, time.Now().UTC(), stderr
@@ -227,6 +237,9 @@ func (m *Manager) finishPreparationFailure(p *preparation, err error) (seam.MCPS
 		// A failed Reconnect must not leave the row saying failed while tool calls still go to the session it was
 		// replacing (acquire serves entry.current while runtimeEnabled): retire that session so both agree.
 		replaced, current.current, current.runtimeEnabled = current.current, nil, false
+		if replaced != nil {
+			replacedLanes = m.dropLanesLocked(p.entry, replaced, laneConnectionGone)
+		}
 	}
 	state := m.stateLocked(p.config.Name, p.entry)
 	currentIntent := current == p.entry && current.intent == p.intent
@@ -235,6 +248,7 @@ func (m *Manager) finishPreparationFailure(p *preparation, err error) (seam.MCPS
 	}
 	m.mu.Unlock()
 	if replaced != nil {
+		retireAll(replacedLanes)
 		replaced.retire(true)
 	}
 	if !currentIntent {

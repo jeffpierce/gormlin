@@ -54,6 +54,7 @@ export interface MCPServerState {
   readonly resource_count?: number;
   readonly resource_template_count?: number;
   readonly resources_subscribed?: number;
+  readonly conversation_sessions?: number;
 }
 
 export interface MCPStatusReply {

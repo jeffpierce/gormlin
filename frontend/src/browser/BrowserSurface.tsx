@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
@@ -71,6 +71,15 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   useEffect(() => {
     if (!editingRef.current && state.url !== undefined) setDraft(state.url);
   }, [state.url]);
+  // What the address field holds in a secure tab, typed text included, never
+  // stays there for another tab: the window can be captured by then.
+  const activeSecure = activeTab?.secure === true;
+  const secureTabId = activeSecure ? state.active_tab_id : '';
+  const leftSecureTab = useRef(secureTabId);
+  useLayoutEffect(() => {
+    if (leftSecureTab.current !== '' && leftSecureTab.current !== secureTabId) setDraft(state.url ?? '');
+    leftSecureTab.current = secureTabId;
+  }, [secureTabId]);
 
   const invoke = (action: BrowserControlAction, url?: string, options?: BrowserControlOptions): void => {
     setBusyActions((previous) => new Set(previous).add(action));

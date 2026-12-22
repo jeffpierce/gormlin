@@ -30,6 +30,10 @@ func cloneMCPServers(servers []seam.MCPServerConfig) []seam.MCPServerConfig {
 		out[i].EnvironmentFrom = cloneStringMap(server.EnvironmentFrom)
 		out[i].HeaderEnvironment = cloneStringMap(server.HeaderEnvironment)
 		out[i].Sandbox = cloneMCPSandbox(server.Sandbox)
+		if server.Shared != nil {
+			shared := *server.Shared
+			out[i].Shared = &shared
+		}
 	}
 	return out
 }

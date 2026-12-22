@@ -1,11 +1,13 @@
 package main
 
 import (
+	"runtime"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/home"
+	"github.com/jeffpierce/gormlin/internal/browser/securecapture"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -23,10 +25,20 @@ const (
 )
 
 // identityHeldLocked reports whether the shell must not receive tab's title,
-// icon or address now. No host to ask is not proof. Caller holds b.mu.
+// icon or address now. No host to ask is not proof. Behind a normal tab it is
+// always held: the shell window goes back into screen capture there. Caller
+// holds b.mu.
 func (b *browserWiring) identityHeldLocked(tab *browserTabState) bool {
-	return tab != nil && tab.Secure &&
-		(b.adapter == nil || b.adapter.host == nil || !b.adapter.host.SecureCaptureIdentityShown(tab.Handle))
+	return tab != nil && tab.Secure && (b.normalTabInFrontLocked() ||
+		b.adapter == nil || b.adapter.host == nil || !b.adapter.host.SecureCaptureIdentityShown(tab.Handle))
+}
+
+// normalTabInFrontLocked reports whether the shell window may be captured now
+// because no secure tab is on stage, on a system that withholds. Caller holds
+// b.mu.
+func (b *browserWiring) normalTabInFrontLocked() bool {
+	active := b.activeTabLocked()
+	return securecapture.Gated(runtime.GOOS) && (active == nil || !active.Secure)
 }
 
 // publishedTabLocked is out, tab's row for the shell, with a neutral label
@@ -37,6 +49,8 @@ func (b *browserWiring) publishedTabLocked(tab *browserTabState, out seam.Browse
 		cause = "capture_protection_not_confirmed_yet"
 		if b.captureWithheldHandleLocked(tab.Handle) {
 			cause = "capture_protection_failed"
+		} else if b.normalTabInFrontLocked() {
+			cause = "normal_tab_in_front"
 		}
 		out.URL, out.Title, out.FaviconURL = "", secureTabNeutralTitle, ""
 	}
@@ -82,24 +96,25 @@ func (b *browserWiring) publishedNavigationLocked(r *seam.BrowserNavigationRecei
 }
 
 // publishedPromptsLocked leaves out the permission requests, which name the
-// site, of tabs whose identity is held; like a withheld page's dialogs they
-// show again with the page. A secure popup's follow its own window
-// (browsersecure_popup_permission.go). Caller holds b.mu.
+// site, of secure pages that may not be shown now; like a withheld page's
+// dialogs they show again with the page (browsersecure_permission.go). Caller
+// holds b.mu.
 func (b *browserWiring) publishedPromptsLocked(prompts []pendingPagePrompt) []bridge.BrowserPagePermission {
 	kept := make([]bridge.BrowserPagePermission, 0, len(prompts))
 	held := map[uint64]string{}
 	for _, p := range prompts {
-		if p.profile.Secure && p.popupID != 0 {
-			out, cause := b.publishedPopupPromptLocked(p)
-			b.logPopupPromptLocked(p, cause)
-			if cause != "" {
-				held[p.requestID] = cause
-			}
-			if out != nil {
-				kept = append(kept, *out)
-			}
-		} else if !b.identityHeldLocked(b.tabByIDLocked(p.prompt.TabID)) {
+		tab := b.tabByIDLocked(p.prompt.TabID)
+		if !p.profile.Secure && (tab == nil || !tab.Secure) {
 			kept = append(kept, p.prompt)
+			continue
+		}
+		out, cause := b.publishedSecurePromptLocked(p)
+		b.logSecurePromptLocked(p, cause)
+		if cause != "" {
+			held[p.requestID] = cause
+		}
+		if out != nil {
+			kept = append(kept, *out)
 		}
 	}
 	b.pageAccess.promptHeld = held
