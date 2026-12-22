@@ -14,7 +14,7 @@ func (b *browserWiring) loadStartupLibrary(ctx context.Context) error {
 	state.historyLoadStarted = time.Now()
 	if b.libraryStore != nil {
 		if err := b.libraryStore.MigrateLegacyHistory(ctx); err != nil {
-			return fmt.Errorf("clear legacy browser history: %w", err)
+			return &browserStartFailure{reason: historyWipeFailed, err: fmt.Errorf("clear legacy browser history: %w", err)}
 		}
 		loaded, loadErr := b.libraryStore.Load(ctx)
 		if loadErr != nil {

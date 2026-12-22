@@ -19,6 +19,7 @@ func (s *Store) ClearLegacyHistory(ctx context.Context, database, visitType stri
 		return err
 	}
 	if base.LegacyBrowserHistoryCleared {
+		s.log.Debug("legacy browser history already cleared", "module", "browser", "database", database, "effect", "saved visits kept")
 		return nil
 	}
 
@@ -52,7 +53,13 @@ func (s *Store) ClearLegacyHistory(ctx context.Context, database, visitType stri
 	if err := s.commitSnapshotCandidateLocked(database, c.next, "legacy_browser_history"); err != nil {
 		return err
 	}
+	// One receipt covers the wipe: a visit no citation row touches has nothing to
+	// settle, and settling it would write one INFO line per saved visit.
+	s.cite.settled(now)
 	for _, stage := range deleted {
+		if _, pending := s.cite.pending[stage.plan.source]; !pending && stage.localRemoved == 0 && !s.citationCrossRowsFor(stage.plan) {
+			continue
+		}
 		s.settleCitationEdgesLocked("", "delete", stage, writer, now)
 	}
 	s.log.Info("legacy browser history cleared", "module", "browser", "receipt", true,
