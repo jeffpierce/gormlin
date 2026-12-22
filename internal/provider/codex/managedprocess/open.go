@@ -133,6 +133,7 @@ func (l *Launcher) open(ctx context.Context, home *managedhome.Home, admission A
 	}
 	p.pid = conn.PID()
 	p.userAgent = conn.Init.UserAgent
+	p.launchedFiles, p.launchedFilesErr = conn.LaunchedFiles()
 	closeFailed := func(cause string) (*Process, error) {
 		p.closed.Store(true)
 		if conn.Close() != nil {

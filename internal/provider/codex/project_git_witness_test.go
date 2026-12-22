@@ -33,12 +33,11 @@ type realCodex struct {
 	out  map[string]string
 }
 
-func startRealCodex(t *testing.T, env []string) *realCodex {
+func startRealCodex(t *testing.T, binary, codexHome string, env []string) *realCodex {
 	t.Helper()
 	c := &realCodex{done: make(chan string, 8), out: map[string]string{}}
 	server := httptest.NewServer(http.HandlerFunc(c.answer))
 	t.Cleanup(server.Close)
-	codexHome := t.TempDir()
 	config := fmt.Sprintf(`model = "gpt-5"
 model_provider = "fixture"
 [model_providers.fixture]
@@ -54,7 +53,7 @@ OPERATORS_OWN = "kept"
 	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	conn, err := appserver.Dial(t.Context(), appserver.Options{Binary: os.Getenv("GORMLIN_WITNESS_CODEX"), Env: append(env, "CODEX_HOME="+codexHome), ClientVersion: "test",
+	conn, err := appserver.Dial(t.Context(), appserver.Options{Binary: binary, Env: append(env, "CODEX_HOME="+codexHome), ClientVersion: "test",
 		Capabilities: &appserver.Capabilities{ExperimentalAPI: true}, OnNotification: func(method string, raw json.RawMessage) {
 			if method == "turn/completed" {
 				c.done <- string(raw)
@@ -108,6 +107,25 @@ func (c *realCodex) answer(w http.ResponseWriter, r *http.Request) {
 		data, _ := json.Marshal(event)
 		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event["type"], data)
 	}
+}
+
+// policy is what a Project turn in root asks this Codex for.
+func (c *realCodex) policy(t *testing.T, root string, sources credentialpaths.Sources) *projectThreadPolicy {
+	t.Helper()
+	boundary, err := credentialpaths.ProjectBoundary(root, nil, "agent:test", sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := c.conn.LaunchedFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, failure := projectThreadPolicyFor(seam.DispatchRequest{WorkspaceRoot: root, ProjectReadBoundary: boundary,
+		PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject}}, projectVersionTransport{version: "0.179.0", files: files}, slog.Default())
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	return p
 }
 
 // thread opens a Project thread the way a turn does.
@@ -192,33 +210,18 @@ func TestRealCodexProjectGit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var rules []seam.PermissionRule
-	if runtime.GOOS == "linux" {
-		// Codex starts itself again inside its sandbox, so a copy outside the
-		// system folders has to be readable there.
-		rules = append(rules, seam.PermissionRule{Subject: "fs.read", Agent: "agent:test", Level: seam.PermissionAlwaysAllow,
-			Scope: "path:" + filepath.Dir(filepath.Dir(os.Getenv("GORMLIN_WITNESS_CODEX")))})
-	}
-	policy := func(root string) *projectThreadPolicy {
-		t.Helper()
-		boundary, err := credentialpaths.ProjectBoundary(root, rules, "agent:test", credentialpaths.Sources{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		p, failure := projectThreadPolicyFor(seam.DispatchRequest{WorkspaceRoot: root, ProjectReadBoundary: boundary,
-			PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject}}, projectVersionTransport{version: "0.179.0"}, slog.Default())
-		if failure != nil {
-			t.Fatal(failure)
-		}
-		return p
-	}
+
 	want := func(out, text string) {
 		t.Helper()
 		if !strings.Contains(out, text) {
 			t.Errorf("output lacks %q: %s", text, out)
 		}
 	}
-	codex := startRealCodex(t, env)
+	codex := startRealCodex(t, os.Getenv("GORMLIN_WITNESS_CODEX"), t.TempDir(), env)
+	policy := func(root string) *projectThreadPolicy {
+		t.Helper()
+		return codex.policy(t, root, credentialpaths.Sources{})
+	}
 
 	without := policy(main)
 	delete(without.config, "shell_environment_policy")

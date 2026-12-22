@@ -25,6 +25,7 @@ type projectThreadPolicy struct {
 	boundary    *seam.ProjectReadBoundary
 	added       []string
 	gitConfig   string
+	selfStart   []string
 	config      map[string]any
 	log         *slog.Logger
 }
@@ -72,6 +73,9 @@ func projectThreadPolicyFor(req seam.DispatchRequest, transport Transport, log *
 	}
 	for _, denied := range p.boundary.Denied {
 		filesystem[denied.Path] = "deny"
+	}
+	if failure := p.grantSelfStart(filesystem, transport); failure != nil {
+		return nil, failure
 	}
 	environment := p.gitEnvironment(filesystem)
 	// Resume can return a warm thread holding its original config. Use a
@@ -162,7 +166,7 @@ func (p *projectThreadPolicy) qualify(ctx context.Context, method string, raw js
 	slices.Sort(classes)
 	p.log.InfoContext(ctx, "Codex Project read boundary applied", "method", method, "thread_id", response.Thread.ID,
 		"project_root", p.boundary.Root, "added_roots", p.added, "denied_classes", slices.Compact(classes),
-		"git_config", p.gitConfig, "codex_version", p.version, "profile", p.id)
+		"git_config", p.gitConfig, "codex_files", p.selfStart, "codex_version", p.version, "profile", p.id)
 	return nil
 }
 

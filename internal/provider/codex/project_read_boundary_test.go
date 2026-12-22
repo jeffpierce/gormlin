@@ -17,9 +17,11 @@ import (
 type projectVersionTransport struct {
 	Transport
 	version string
+	files   []string
 }
 
-func (t projectVersionTransport) ServerUserAgent() string { return "gormlin/" + t.version }
+func (t projectVersionTransport) ServerUserAgent() string          { return "gormlin/" + t.version }
+func (t projectVersionTransport) LaunchedFiles() ([]string, error) { return t.files, nil }
 
 type projectStartTransport struct {
 	projectVersionTransport
