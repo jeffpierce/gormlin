@@ -40,13 +40,15 @@ import (
 var conversationIdle = 30 * time.Minute
 
 // conversationLane is one conversation's session on one server. ready is
-// closed once the open has finished; session or err is set then.
+// closed once the open has finished; session, err or replaced is set then.
 type conversationLane struct {
 	conversation seam.OpaqueID
 	parent       *runtimeSession
 	ready        chan struct{}
 	session      *runtimeSession
 	err          error
+	replaced     bool // another connection took over the server during the open
+	ended        bool // the conversation ended (EndConversation)
 	idle         *time.Timer
 }
 
@@ -119,6 +121,9 @@ func (m *Manager) acquireForCall(ctx context.Context, name string) (*runtimeSess
 		case <-ctx.Done():
 			return nil, context.Cause(ctx)
 		}
+		if lane.replaced {
+			continue // the next pass opens one under the server's new connection
+		}
 		if lane.err != nil {
 			return nil, lane.err
 		}
@@ -154,7 +159,9 @@ func (m *Manager) openLane(operationID seam.OpaqueID, e *serverEntry, lane *conv
 	}
 	m.mu.Lock()
 	adopted := err == nil && !m.closed && e.lanes[lane.conversation] == lane && e.current == parent && parent.ctx.Err() == nil
+	lane.replaced = !adopted && !m.closed && !lane.ended && e.current != nil && e.current != parent
 	switch {
+	case lane.replaced:
 	case err != nil:
 		cause, stderr := failureDetails(err)
 		lane.err = &laneOpenFailure{cause: cause, stderr: stderr,
@@ -173,11 +180,16 @@ func (m *Manager) openLane(operationID seam.OpaqueID, e *serverEntry, lane *conv
 		m.sessions[session] = struct{}{}
 		e.sessions[session] = struct{}{}
 	}
-	if lane.err != nil && e.lanes[lane.conversation] == lane {
+	if lane.session == nil && e.lanes[lane.conversation] == lane {
 		delete(e.lanes, lane.conversation)
 	}
 	m.mu.Unlock()
 	close(lane.ready)
+	if lane.replaced {
+		m.log.Info("mcp client conversation session open dropped", "module", "mcp.client", "server", cfg.Name,
+			"conversation_id", lane.conversation, "generation", parent.generation, "reason", "connection_replaced",
+			"effect", "calls waiting for it open a session on the server's new connection")
+	}
 	if err == nil && !adopted {
 		session.retire(true)
 		return

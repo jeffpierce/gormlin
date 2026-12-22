@@ -90,6 +90,7 @@ func (m *Manager) EndConversation(conversation seam.OpaqueID) {
 	var sessions []*runtimeSession
 	for _, e := range m.servers {
 		if lane := e.lanes[conversation]; lane != nil {
+			lane.ended = true
 			if session := m.dropLaneLocked(e, lane); session != nil {
 				sessions = append(sessions, session)
 			}
