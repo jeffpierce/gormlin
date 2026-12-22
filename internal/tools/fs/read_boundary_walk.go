@@ -3,7 +3,6 @@ package fs
 import (
 	"context"
 	"errors"
-	"fmt"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"io/fs"
 	"os"
@@ -169,7 +168,7 @@ func (w *boundedWalk) walkDir(ctx context.Context, action, path string, entry fs
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	for _, child := range entries {
 		childPath := filepath.Join(path, child.Name())
-		info, err := dir.Lstat(child.Name())
+		info, verdict, err := dir.CheckChild(child.Name(), childPath)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -178,7 +177,6 @@ func (w *boundedWalk) walkDir(ctx context.Context, action, path string, entry fs
 		case err != nil:
 			result = fn(childPath, child, err, walkItem{walk: w, ctx: ctx, action: action, path: childPath})
 		default:
-			verdict := w.boundary.CheckEntry(dir.Verdict(), childPath, info)
 			item := walkItem{walk: w, ctx: ctx, action: action, path: childPath, admitted: verdict.Allowed, verdict: verdict, dir: dir, info: info}
 			if !verdict.Allowed {
 				w.deny(ctx, action, verdict)
@@ -256,13 +254,5 @@ func (w *boundedWalk) notice() string {
 	if w.refused == 0 {
 		return ""
 	}
-	return boundaryNotice(w.refused)
-}
-
-func boundaryNotice(count int) string {
-	subject := fmt.Sprintf("%d entries lead", count)
-	if count == 1 {
-		subject = "1 entry leads"
-	}
-	return subject + " outside the project folder and the folders the operator added, or into a credential location; project mode did not read them (counted as denied)."
+	return tools.LeftOutNotice(w.refused) + " (counted as denied)."
 }

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"errors"
+	"fmt"
 	"github.com/jeffpierce/gormlin/internal/pathid"
 	"io/fs"
 	"os"
@@ -89,6 +90,29 @@ func (d *DirHandle) ReadDir() ([]fs.DirEntry, error) {
 
 // Lstat reads an entry's own metadata through the folder's handle.
 func (d *DirHandle) Lstat(name string) (fs.FileInfo, error) { return d.root.Lstat(name) }
+
+// CheckChild decides the folder's entry name, whose path is raw: on its own
+// metadata, read through the folder's handle. The fs list and search walk and
+// the browser's folder page show an entry only when this allows it.
+func (d *DirHandle) CheckChild(name, raw string) (fs.FileInfo, ReadVerdict, error) {
+	info, err := d.root.Lstat(name)
+	if err != nil {
+		return nil, ReadVerdict{}, err
+	}
+	return info, d.boundary.CheckEntry(d.verdict, raw, info), nil
+}
+
+// LeftOutNotice says how many entries a listing left out; empty for none.
+func LeftOutNotice(count int) string {
+	if count == 0 {
+		return ""
+	}
+	subject := fmt.Sprintf("%d entries lead", count)
+	if count == 1 {
+		subject = "1 entry leads"
+	}
+	return subject + " outside the project folder and the folders the operator added, or into a credential location; project mode did not read them"
+}
 
 // OpenSubdir opens the entry name, a plain folder, through this folder's
 // handle and proves the new handle. A refusal is a nil handle and nil error.

@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/browser/localfile"
 )
 
 // The browser process names what a headless page shows, a gate stops the files
@@ -154,7 +156,7 @@ func TestAgentBrowserFileNavigation(t *testing.T) {
 	// Gated: the same link, a script, history and an iframe open nothing.
 	var mu sync.Mutex
 	var stopped []string
-	session.SetFileNavigationGate("run", func(url string, _ bool) (*os.File, error) {
+	session.SetFileNavigationGate("run", func(url string, _ bool) (*localfile.Opened, error) {
 		if !strings.Contains(url, "/outside/") {
 			return nil, nil // not held: Chromium loads it
 		}
@@ -183,7 +185,7 @@ func TestAgentBrowserFileNavigation(t *testing.T) {
 			}
 			until("outside page for history", at(outside))
 			home()
-			session.SetFileNavigationGate("run", func(url string, _ bool) (*os.File, error) {
+			session.SetFileNavigationGate("run", func(url string, _ bool) (*localfile.Opened, error) {
 				if !strings.Contains(url, "/outside/") {
 					return nil, nil // not held: Chromium loads it
 				}

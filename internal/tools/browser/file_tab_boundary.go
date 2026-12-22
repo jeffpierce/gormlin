@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/browser/localfile"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
@@ -45,7 +46,7 @@ type DocumentReader func(ctx context.Context) (DocumentIdentity, error)
 // page must be given that file's bytes, never the path again; a missing one is
 // an error that is fs.ErrNotExist. No file and no error: not held to the gate.
 // nil removes it.
-type GuardFileNavigation func(ctx context.Context, gate func(url string, resource bool) (*os.File, error))
+type GuardFileNavigation func(ctx context.Context, gate func(url string, resource bool) (*localfile.Opened, error))
 
 // replacedPixels is how long a picture can still show a page after another
 // replaced it. Chromium keeps the old page on screen until the new one draws
