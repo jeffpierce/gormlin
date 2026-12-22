@@ -25,6 +25,9 @@ func (s *Store) captureCommit(ctx context.Context, caller seam.RunArtifactCaller
 	if err != nil {
 		return nil, artifactError("commit_repository", "A commit can only be published from the accepted workspace repository.")
 	}
+	if ctx, err = tools.WithProjectRepository(ctx, "jobs", "run_artifacts_publish", root); err != nil {
+		return nil, err
+	}
 	if strings.HasPrefix(request.Commit, "-") || len(request.Paths) == 0 {
 		return nil, artifactError("commit_shape", "A committed publication requires an exact commit and explicit paths.")
 	}
@@ -74,6 +77,9 @@ func (s *Store) captureCommit(ctx context.Context, caller seam.RunArtifactCaller
 			return nil, err
 		}
 		out = append(out, capturedVersion{input: seam.RunArtifactFileInput{Path: path, LocationIntent: "workspace"}, path: path, repository: root, commit: commit, commitScope: commitScope, mode: fields[0], exists: true, ref: ref})
+	}
+	if err := tools.ConfirmProjectRepository(ctx, "jobs", "run_artifacts_publish"); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

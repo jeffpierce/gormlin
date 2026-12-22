@@ -64,6 +64,7 @@ func readFile(ctx context.Context, path string) ([]byte, string, error) {
 func git(ctx context.Context, root string, args ...string) ([]byte, error) {
 	command := procspawn.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
 	hideProcess(command)
+	command.Env = tools.GitEnvironment(ctx, os.Environ())
 	output, err := command.Output()
 	if err != nil {
 		return nil, err

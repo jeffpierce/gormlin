@@ -17,11 +17,6 @@ import (
 )
 
 func TestProjectArtifactPublishReadBoundary(t *testing.T) {
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	defer slog.SetDefault(previous)
-
 	root := t.TempDir()
 	gitTest(t, root, "init", "-q")
 	credentialDir := filepath.Join(root, ".codex")
@@ -58,14 +53,26 @@ func TestProjectArtifactPublishReadBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	outsideCredential := filepath.Join(home, ".git-credentials")
-	for name, input := range map[string]seam.RunArtifactFileInput{
-		"outside credentials":      {Path: outsideCredential, LocationIntent: "outside"},
-		"project credentials":      {Path: filepath.ToSlash(filepath.Join(".codex", "auth.json")), LocationIntent: "workspace"},
-		"hard link to credentials": {Path: "linked.txt", LocationIntent: "workspace"},
+	for name, c := range map[string]struct {
+		input seam.RunArtifactFileInput
+		class string
+	}{
+		"outside credentials":      {seam.RunArtifactFileInput{Path: outsideCredential, LocationIntent: "outside"}, "cloud_credentials"},
+		"project credentials":      {seam.RunArtifactFileInput{Path: ".codex/auth.json", LocationIntent: "workspace"}, "cloud_credentials"},
+		"hard link to credentials": {seam.RunArtifactFileInput{Path: "linked.txt", LocationIntent: "workspace"}, "ssh_keys"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := store.captureFile(ctx, root, input)
+			err, logs := withRefusalLog(t, func() error {
+				_, err := store.captureFile(ctx, root, c.input)
+				return err
+			})
 			assertProjectReadDenied(t, err)
+			for _, field := range []string{"tool read refused by the project read boundary", "read_rule=project_read_credential_location",
+				"read_path_class=" + c.class, "read_cause="} {
+				if !strings.Contains(logs, field) {
+					t.Fatalf("boundary refusal log lacks %q: %s", field, logs)
+				}
+			}
 		})
 	}
 
@@ -76,12 +83,23 @@ func TestProjectArtifactPublishReadBoundary(t *testing.T) {
 	if item.ref.Digest == "" || item.ref.Size != int64(len("ordinary project file")) {
 		t.Fatalf("ordinary project file was not captured: %+v", item.ref)
 	}
-	for _, field := range []string{"tool read refused by the project read boundary", "read_rule=project_read_credential_location",
-		"read_path_class=cloud_credentials", "read_cause="} {
-		if !strings.Contains(logs.String(), field) {
-			t.Fatalf("boundary refusal log lacks %q: %s", field, logs.String())
-		}
+}
+
+// withRefusalLog runs one refused call with the process logger captured for
+// just that call. The refusal logs through the process-wide logger, so an
+// empty capture can be a missing log line or another logger put in its place
+// meanwhile; it says which.
+func withRefusalLog(t *testing.T, call func() error) (error, string) {
+	t.Helper()
+	var logs bytes.Buffer
+	captured, previous := slog.New(slog.NewTextHandler(&logs, nil)), slog.Default()
+	slog.SetDefault(captured)
+	defer slog.SetDefault(previous)
+	err := call()
+	if slog.Default() != captured {
+		t.Fatal("something else replaced the process logger during the call: the test cannot see the refusal's log")
 	}
+	return err, logs.String()
 }
 
 func assertProjectReadDenied(t *testing.T, err error) {
