@@ -15,12 +15,17 @@ import (
 
 var errSiteGateMissing = errors.New("browser: site rules are not wired, so the agent may not drive a page")
 
-// startSiteGate connects the site rules to the engine before any agent tool can
-// run. host retires it.
-func (b *browserWiring) startSiteGate(host *cef.Host) {
+// newBrowserSiteGate builds the gate for this browser. host retires it.
+func (b *browserWiring) newBrowserSiteGate(host *cef.Host) *siteGate {
 	g := newSiteGate(b.log, b.siteRules.Load, host.Retired())
 	g.operatorTabOn = b.operatorTabOn
 	g.onBlocked = b.siteBlocked
+	return g
+}
+
+// startSiteGate connects the site rules to the engine before any agent tool can
+// run.
+func (b *browserWiring) startSiteGate(host *cef.Host, g *siteGate) {
 	b.siteGate = g
 	g.start()
 	host.SetSiteGate(g)

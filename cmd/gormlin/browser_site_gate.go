@@ -16,6 +16,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// opaqueInitiator is how Chromium writes an origin with no site.
+const opaqueInitiator = "null"
+
 const (
 	siteWaitingLimit = 256
 )
@@ -127,7 +130,9 @@ func (c siteCheck) permitted() {
 
 // driversFor finds who drives the browser behind a request. A shared worker's
 // request names only its origin: it is the agent's while a page of that origin
-// is, or was, in a tab the running operation drives.
+// is, or was, in a tab the running operation drives. A worker with an opaque
+// origin (a data: SharedWorker) could be anyone's, so every agent's rules hold
+// it: allowing it would let a driven page reach any site through one.
 func (g *siteGate) driversFor(r cef.SiteRequest) []*siteDriver {
 	all := *g.drivers.Load()
 	if r.Hop != cef.SiteHopWorker || r.BrowserID != 0 {
@@ -140,14 +145,15 @@ func (g *siteGate) driversFor(r cef.SiteRequest) []*siteDriver {
 		return nil
 	}
 	from, matched := origin.Of(r.Initiator), []*siteDriver(nil)
-	if from == origin.Unreadable {
+	opaque := r.Initiator == opaqueInitiator
+	if from == origin.Unreadable && !opaque {
 		if len(all) > 0 {
 			g.logUnattributed(all, r, "worker_origin_unknown")
 		}
 		return nil
 	}
 	for _, d := range all {
-		if _, ok := d.origins.Load(from); ok && d.active() && !d.headless && d.private == r.PrivateProfile {
+		if _, ok := d.origins.Load(from); (ok || opaque) && d.active() && !d.headless && d.private == r.PrivateProfile {
 			matched = append(matched, d)
 		}
 	}

@@ -1,4 +1,4 @@
-//go:build linux && cefsitewitness
+//go:build cefsitewitness && (linux || windows)
 
 package main
 
@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,10 +23,23 @@ import (
 	"github.com/jeffpierce/gormlin/internal/webmcp"
 )
 
-func startSiteBlockWitness(t *testing.T, ctx context.Context) (*browserWiring, *cef.Host, cef.Handle) {
+// siteWitnessDelay is how long the witness's resolver takes: long enough that a
+// request which did not wait for its verdict would already have left.
+const siteWitnessDelay = 300 * time.Millisecond
+
+// The witness's names resolve in Chromium to this machine (*.localhost). The
+// gate's own resolver answers from here, so a held request can be watched.
+func siteWitnessResolve(_ context.Context, host string) ([]net.IPAddr, error) {
+	time.Sleep(siteWitnessDelay)
+	if host == "metadata.localhost" {
+		return []net.IPAddr{{IP: net.ParseIP("169.254.169.254")}}, nil
+	}
+	return []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}, nil
+}
+
+func startSiteBlockWitness(t *testing.T, ctx context.Context, root string) (*browserWiring, *cef.Host, cef.Handle) {
 	t.Helper()
-	root := t.TempDir()
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	host, err := cef.Start(ctx, cef.Options{Title: "Site block witness", CachePath: filepath.Join(root, "content"), LogPath: filepath.Join(root, "cef.log"), Log: log})
 	if err != nil {
 		t.Fatal(err)
@@ -66,15 +80,14 @@ func startSiteBlockWitness(t *testing.T, ctx context.Context) (*browserWiring, *
 	b.tabOrder = []cef.Handle{created.Handle}
 	b.tabs = map[cef.Handle]*browserTabState{created.Handle: {ID: b.activeTabID, Handle: created.Handle, Key: created.Key}}
 	b.toolbarOrigin = tools.Origin{Kind: "site-witness-operator"}
+	rows := []seam.AgentEgress{{Agent: "site-agent", Mode: seam.EgressAllowlist,
+		Allow: []string{"127.0.0.1", "held.localhost", "metadata.localhost"}}}
+	b.siteRules.Store(&siteRules{rows: rows})
 	b.egress = &egress.Guard{Log: log,
 		FullAccess: func(ctx context.Context) bool {
 			return tools.ExecutionContextFrom(ctx).PermissionTier.Tier == seam.PermissionTierFull
 		},
-		Security: func() seam.SecurityConfig {
-			return seam.SecurityConfig{Egress: []seam.AgentEgress{
-				{Agent: "site-agent", Mode: seam.EgressAllowlist, Allow: []string{"127.0.0.1"}},
-			}}
-		},
+		Security: func() seam.SecurityConfig { return seam.SecurityConfig{Egress: rows} },
 	}
 	pal, err := palace.Open(ctx, filepath.Join(root, "palace"), "gormlin", log)
 	if err != nil {
@@ -95,7 +108,9 @@ func startSiteBlockWitness(t *testing.T, ctx context.Context) (*browserWiring, *
 			t.Error(err)
 		}
 	})
-	host.SetSitePolicy(b.blockBrowserSite)
+	gate := b.newBrowserSiteGate(host)
+	gate.resolve = siteWitnessResolve
+	b.startSiteGate(host, gate)
 	done := make(chan struct{})
 	evCtx, stopEvents := context.WithCancel(ctx)
 	go func() {

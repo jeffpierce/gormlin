@@ -162,6 +162,11 @@ func TestSiteGateWorkerAttributionByOrigin(t *testing.T) {
 			t.Errorf("%s missing from %s", want, line)
 		}
 	}
+	worker.Initiator = "null"
+	if got := g.Check(worker); got != cef.SiteDeny {
+		t.Fatalf("a worker with an opaque origin: verdict %v", got)
+	}
+	log.waitFor(t, "initiator_host=opaque operator_tab_same_origin=unknown")
 	worker.Initiator = "https://mail.example/"
 	if got := g.Check(worker); got != cef.SiteAllow {
 		t.Fatalf("a worker of the operator's own site: verdict %v", got)

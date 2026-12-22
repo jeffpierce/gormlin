@@ -40,7 +40,7 @@ func (b *browserWiring) registerStartupBrowserTools(reg *tools.Registry, dataRoo
 	// own (headless_pool.go); everything else drives the operator's browser.
 	headless := newHeadlessBrowsers(host, b, family.Objects, b.log)
 	b.headless = headless
-	b.startSiteGate(host)
+	b.startSiteGate(host, b.newBrowserSiteGate(host))
 	reg.MustMountFamily(tools.BrowserFamily, tools.Member{Def: browsertools.FamilyDefinition(), Handler: func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		callCtx = tools.WithOriginFallback(callCtx, origin)
 		if usesHeadlessBrowser(tools.ExecutionContextFrom(callCtx)) {

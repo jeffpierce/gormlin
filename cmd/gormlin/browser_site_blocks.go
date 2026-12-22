@@ -148,11 +148,14 @@ func (g *siteGate) recordBlock(r cef.SiteRequest, d *siteDriver, err error) {
 		"agent_id", d.agent, "hop_kind", string(r.Hop), "url_host", host, "rule", rule, "cause", cause,
 		"error", err.Error(), "effect", effect}
 	if r.Hop == cef.SiteHopWorker {
-		from, shared := origin.Of(r.Initiator), false
-		if r.BrowserID == 0 && g.operatorTabOn != nil {
-			shared = g.operatorTabOn(from, r.PrivateProfile)
+		from, shared := siteURLHost(r.Initiator), "false"
+		switch {
+		case r.Initiator == opaqueInitiator:
+			from, shared = "opaque", "unknown"
+		case r.BrowserID == 0 && g.operatorTabOn != nil && g.operatorTabOn(origin.Of(r.Initiator), r.PrivateProfile):
+			shared = "true"
 		}
-		args = append(args, "initiator_host", siteURLHost(from), "operator_tab_same_origin", shared)
+		args = append(args, "initiator_host", from, "operator_tab_same_origin", shared)
 	}
 	g.log.Info("browser site blocked", args...)
 	d.sink.add(d.operation, browsertools.SiteBlock{

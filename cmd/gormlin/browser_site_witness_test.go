@@ -1,246 +1,151 @@
-//go:build linux && cefsitewitness
+//go:build cefsitewitness && (linux || windows)
 
 package main
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"os"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
-	"github.com/jeffpierce/gormlin/internal/browser/cef"
-	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/tools"
-	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
-// Run the cefsitewitness test binary under Xvfb with GORMLIN_CEF_RELEASE_DIR
-// pointing at the pinned Linux CEF package. Its CEF children re-exec this binary.
-func TestMain(m *testing.M) {
-	runtime.LockOSThread()
-	code, err := cef.Bootstrap(os.Getenv("GORMLIN_CEF_RELEASE_DIR"))
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+func siteBlockPages(w *siteWitness, rw http.ResponseWriter, r *http.Request) bool {
+	page := func(title, body string, args ...any) {
+		fmt.Fprintf(rw, "<!doctype html><title>"+title+"</title>"+body, args...)
 	}
-	if code >= 0 {
-		os.Exit(code)
+	switch r.URL.Path {
+	case "/redirect":
+		http.Redirect(rw, r, w.blocked+"/by-redirect", http.StatusFound)
+	case "/second-redirect":
+		http.Redirect(rw, r, w.allowed+"/redirect", http.StatusFound)
+	case "/asset-redirect":
+		http.Redirect(rw, r, w.blocked+"/by-asset-redirect", http.StatusFound)
+	case "/links":
+		page("Links", `<a id="link" href="%[1]s/by-link">Follow link</a>
+			<form action="%[1]s/by-form"><input name="q" id="query"><button>Go</button></form>
+			<a id="popup" style="display:block" target="_blank" href="%[1]s/by-popup">Open popup</a>
+			<a id="popup-ok" style="display:block" target="_blank" href="/images?popup">Open allowed popup</a>`, w.blocked)
+	case "/images":
+		page("Images", `<img src="%s/by-image"><img src="/asset-redirect">`, w.blocked)
+	case "/frame":
+		page("Frame", `<iframe src="%s/by-frame"></iframe>`, w.blocked)
+	default:
+		return false
 	}
-	if err := cef.RunMainThread(func() error { code = m.Run(); return nil }); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
-	os.Exit(code)
+	return true
 }
 
 func TestBrowserSiteBlockWitness(t *testing.T) {
-	witness := make(chan string, 128)
-	var allowed, blocked string
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		if strings.HasPrefix(r.Host, "localhost:") && strings.HasPrefix(r.URL.Path, "/by-") {
-			witness <- r.URL.Path
-		}
-		switch r.URL.Path {
-		case "/redirect":
-			http.Redirect(w, r, blocked+"/by-redirect", http.StatusFound)
-		case "/asset-redirect":
-			http.Redirect(w, r, blocked+"/by-asset-redirect", http.StatusFound)
-		case "/links":
-			fmt.Fprintf(w, `<!doctype html><title>Links</title>
-				<a id="link" href="%s/by-link">Follow link</a>
-				<form action="%s/by-form"><input name="q" id="query"><button>Go</button></form>
-				<a id="popup" target="_blank" href="%s/by-popup">Open popup</a>`, blocked, blocked, blocked)
-		case "/images":
-			fmt.Fprintf(w, `<!doctype html><title>Images</title><img src="%s/by-image"><img src="/asset-redirect">`, blocked)
-		default:
-			fmt.Fprint(w, "<!doctype html><title>Fixture destination</title>")
-		}
-	}))
-	allowed = "http://" + server.Listener.Addr().String()
-	blocked = strings.Replace(allowed, "127.0.0.1", "localhost", 1)
-	server.Start()
-	defer server.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
-	defer cancel()
-	b, host, handle := startSiteBlockWitness(t, ctx)
-	var agentCtx context.Context
-	var releaseAgent context.CancelFunc
-	startAgent := func(operation seam.OpaqueID) {
-		life, cancel := context.WithCancel(ctx)
-		releaseAgent = cancel
-		t.Cleanup(cancel)
-		agentCtx = tools.WithExecutionContext(life, tools.ExecutionContext{
-			OperationID: operation, StandingAgentID: "site-agent",
-			AcceptedOrigin: &seam.AcceptedOrigin{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: "site-conversation"}},
-			AcceptedAt:     time.Now(), OperationDone: life.Done(),
-			PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierFull},
-		})
+	w := newSiteWitness(t, siteBlockPages)
+	if w == nil {
+		return
 	}
-	giveBrowserToOperator := func() {
-		t.Helper()
-		releaseAgent()
-		for b.ownerSnapshot().State != seam.BrowserOwnerHuman {
-			if ctx.Err() != nil {
-				t.Fatal("agent did not release the native browser lease")
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-	startAgent("site-operation")
-	family := &browsertools.Family{
-		AdmitMutation: b.admitBrowserMutation, Navigation: b.issueNavigation, ListTabs: b.listToolTabs,
-		BeginAction: b.beginBrowserAgentAction, Host: b.adapter, DOM: cefDOM{hostAdapter: b.adapter, wiring: b},
-		SiteBlocks: b.takeSiteBlocks, TakeOperatorMark: b.takeOperatorMark,
-	}
-	call := func(action, key, value string) []browsertools.SiteBlock {
-		t.Helper()
-		args := map[string]string{"action": action}
-		if key != "" {
-			args[key] = value
-		}
-		raw, err := json.Marshal(args)
-		if err != nil {
-			t.Fatal(err)
-		}
-		result, err := family.Dispatch(agentCtx, tools.ToolCall{ID: string(seam.NewOpaqueID()), Arguments: raw})
-		if err != nil {
-			t.Fatalf("%s: %v", action, err)
-		}
-		var blocks []browsertools.SiteBlock
-		for _, block := range result.Blocks {
-			var note struct {
-				Blocks []browsertools.SiteBlock `json:"site_blocks"`
-			}
-			if len(block.Data) > 0 && json.Unmarshal(block.Data, &note) == nil {
-				blocks = append(blocks, note.Blocks...)
-			}
-		}
-		return blocks
-	}
-	observeBlock := func(result []browsertools.SiteBlock, path string) []browsertools.SiteBlock {
-		t.Helper()
-		target := blocked + path
-		found := func() bool {
-			for _, block := range result {
-				if block.URL == target && block.Rule == "is not on the allowlist" && block.Effect == "request_cancelled" {
-					t.Logf("agent tool refusal observed: %+v", block)
-					return true
-				}
-			}
-			return false
-		}
-		for limit := time.Now().Add(3 * time.Second); !found(); {
-			if time.Now().After(limit) {
-				t.Fatalf("missing tool refusal for %s: %+v", target, result)
-			}
-			time.Sleep(35 * time.Millisecond)
-			result = append(result, call("list_tabs", "", "")...)
-		}
-		select {
-		case hit := <-witness:
-			t.Fatalf("agent emitted blocked HTTP request %s", hit)
-		default:
-		}
-		return result
-	}
-	operatorControl := func(action seam.BrowserControlAction, target string) {
-		t.Helper()
-		result, err := b.BrowserControl(ctx, bridge.BrowserControlEvent{Action: action, URL: target})
-		if err != nil || result.Navigation == nil || result.Navigation.Outcome != "issued" {
-			t.Fatalf("operator %s: outcome=%+v error=%v", action, result.Navigation, err)
-		}
-	}
-	operatorNavigate := func(path string) {
-		t.Helper()
-		operatorControl(bridge.BrowserActionNavigate, allowed+path)
-	}
-	waitURL := func(target string) {
-		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-			b.mu.Lock()
-			current, loading := b.url, b.loading
-			b.mu.Unlock()
-			if current == target && !loading {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("tab did not finish at %s (current %s, loading %t)", target, current, loading)
-			}
-		}
-	}
-	operatorHits := make(map[string]bool)
-	waitHit := func(path string) {
-		t.Helper()
-		for !operatorHits[path] {
-			select {
-			case hit := <-witness:
-				operatorHits[hit] = true
-				t.Logf("operator HTTP request observed: %s", hit)
-			case <-ctx.Done():
-				t.Fatalf("did not observe operator HTTP request %s", path)
-			}
-		}
-	}
-	observeBlock(call("navigate", "url", allowed+"/redirect"), "/by-redirect")
-	images := observeBlock(call("navigate", "url", allowed+"/images"), "/by-image")
-	observeBlock(images, "/by-asset-redirect")
-	call("navigate", "url", allowed+"/links")
-	observeBlock(call("evaluate", "script", `document.querySelector("form").requestSubmit()`), "/by-form")
-	observeBlock(call("evaluate", "script", `document.querySelector("#link").click()`), "/by-link")
-	giveBrowserToOperator()
-	operatorNavigate("/redirect")
-	waitHit("/by-redirect")
-	operatorNavigate("/images")
-	waitHit("/by-image")
-	waitHit("/by-asset-redirect")
-	operatorNavigate("/links")
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		result, err := host.ReadContextEval(ctx, handle, nil, `document.querySelector("#link")?.id`)
-		if err == nil && strings.Contains(result.Value, "link") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("operator page never showed link: %v", err)
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	if _, err := host.ReadContextEval(ctx, handle, nil, `(() => { document.querySelector("#link").click(); return "clicked" })()`); err != nil {
+	w.startAgent("site-operation")
+	w.refused(w.call("navigate", "url", w.allowed+"/redirect"), w.blocked+"/by-redirect", "redirect")
+	w.refused(w.call("navigate", "url", w.allowed+"/second-redirect"), w.blocked+"/by-redirect", "redirect")
+	images := w.refused(w.call("navigate", "url", w.allowed+"/images"), w.blocked+"/by-image", "resource")
+	// The first load of an image is allowed; only its redirect is not. CEF must
+	// ask again for the redirect or this never appears.
+	w.refused(images, w.blocked+"/by-asset-redirect", "resource")
+	w.refused(w.call("navigate", "url", w.allowed+"/frame"), w.blocked+"/by-frame", "frame")
+	w.call("navigate", "url", w.allowed+"/links")
+	w.refused(w.call("evaluate", "script", `document.querySelector("form").requestSubmit()`), w.blocked+"/by-form", "navigation")
+	w.refused(w.call("evaluate", "script", `document.querySelector("#link").click()`), w.blocked+"/by-link", "navigation")
+
+	// The operator browses the refused site in another tab meanwhile.
+	other, err := w.b.createTabWith(w.ctx, w.blocked+"/by-operator", false, tabCreateOptions{background: true, pageOwner: true})
+	if err != nil {
 		t.Fatal(err)
 	}
-	waitHit("/by-link")
-	waitURL(blocked + "/by-link")
-	drainHits := func() {
-		for len(witness) > 0 {
-			<-witness
-		}
+	w.reached("/by-operator")
+	w.wait("the operator's page", func() bool { return w.title(other) == "Fixture destination" })
+
+	w.stopAgent()
+	for _, step := range []struct{ page, path string }{{"/redirect", "/by-redirect"}, {"/images", "/by-image"}, {"/images", "/by-asset-redirect"}, {"/frame", "/by-frame"}} {
+		w.operator(bridge.BrowserActionNavigate, w.allowed+step.page)
+		w.reached(step.path)
 	}
-	drainHits()
-	startAgent("site-reload")
-	observeBlock(call("reload", "", ""), "/by-link")
-	giveBrowserToOperator()
+}
 
-	operatorNavigate("/links")
-	waitURL(allowed + "/links")
-	startAgent("site-back")
-	observeBlock(call("back", "", ""), "/by-link")
-	giveBrowserToOperator()
+func TestBrowserSiteBlockHistoryWitness(t *testing.T) {
+	w := newSiteWitness(t, siteBlockPages)
+	if w == nil {
+		return
+	}
+	w.operator(bridge.BrowserActionNavigate, w.blocked+"/by-link")
+	w.showing(w.blocked + "/by-link")
+	w.startAgent("site-reload")
+	w.refused(w.call("reload", "", ""), w.blocked+"/by-link", "navigation")
+	w.stopAgent()
 
-	operatorControl(bridge.BrowserActionNavigate, blocked+"/by-forward")
-	waitHit("/by-forward")
-	waitURL(blocked + "/by-forward")
-	operatorControl(bridge.BrowserActionBack, "")
-	waitURL(allowed + "/links")
-	drainHits()
-	startAgent("site-forward")
-	observeBlock(call("forward", "", ""), "/by-forward")
-	giveBrowserToOperator()
+	w.operator(bridge.BrowserActionNavigate, w.allowed+"/links")
+	w.showing(w.allowed + "/links")
+	w.startAgent("site-back")
+	w.refused(w.call("back", "", ""), w.blocked+"/by-link", "navigation")
+	w.stopAgent()
+
+	w.operator(bridge.BrowserActionNavigate, w.blocked+"/by-forward")
+	w.showing(w.blocked + "/by-forward")
+	w.operator(bridge.BrowserActionBack, "")
+	w.showing(w.allowed + "/links")
+	w.startAgent("site-forward")
+	w.refused(w.call("forward", "", ""), w.blocked+"/by-forward", "navigation")
+	w.stopAgent()
+
+	// A page that may be kept in memory, under a listed name that turns out to
+	// be a metadata address: no verdict exists when the agent goes back to it.
+	memory := "http://metadata.localhost" + w.port + "/by-memory"
+	w.operator(bridge.BrowserActionNavigate, memory)
+	w.showing(memory)
+	w.operator(bridge.BrowserActionNavigate, w.allowed+"/links")
+	w.showing(w.allowed + "/links")
+	w.startAgent("site-memory")
+	w.refused(w.call("back", "", ""), memory, "navigation", "commit")
+	if _, content, err := w.try("read_page", "", ""); err == nil && strings.Contains(content, "Fixture destination") {
+		t.Fatalf("the agent read the refused page: %s", content)
+	}
+	w.showing("about:blank")
+}
+
+// A listed name still needs its addresses checked. CEF holds the request while
+// the gate resolves it, then sends or cancels it.
+func TestBrowserSiteBlockHeldRequestWitness(t *testing.T) {
+	w := newSiteWitness(t, siteBlockPages)
+	if w == nil {
+		return
+	}
+	held := "http://held.localhost" + w.port
+	w.startAgent("site-held")
+	started := time.Now()
+	if err := w.navigateHeld(held + "/links"); err != nil {
+		t.Fatal(err)
+	}
+	w.showing(held + "/links")
+	if took := time.Since(started); took < siteWitnessDelay {
+		t.Fatalf("the page loaded in %v, before its host was checked", took)
+	}
+	target := "http://metadata.localhost" + w.port + "/by-metadata"
+	w.refused(w.call("evaluate", "script", fmt.Sprintf(`location.href=%q`, target)), target, "navigation")
+}
+
+// navigateHeld goes around the tool's own preflight, whose resolver does not
+// know the witness's names, straight to the engine.
+func (w *siteWitness) navigateHeld(url string) error {
+	w.call("evaluate", "script", `"driving"`)
+	return w.b.adapter.Navigate(w.agentCtx, url)
+}
+
+func TestBrowserSiteBlockPopupWitness(t *testing.T) {
+	w := newSiteWitness(t, siteBlockPages)
+	if w == nil {
+		return
+	}
+	w.startAgent("site-popup")
+	w.call("navigate", "url", w.allowed+"/links")
+	w.refused(w.call("click_selector", "selector", "#popup"), w.blocked+"/by-popup", "popup")
+	// An allowed popup stays under the same rules from its first request.
+	w.refused(w.call("click_selector", "selector", "#popup-ok"), w.blocked+"/by-image", "resource")
 }
