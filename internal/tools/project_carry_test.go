@@ -32,7 +32,7 @@ func homeProject(t *testing.T) (project string, call func(args map[string]any) t
 	}
 	t.Setenv("GH_CONFIG_DIR", filepath.Join(home, ".config", "gh"))
 	t.Setenv("CODEX_HOME", "")
-	policy := tools.TierPolicy{DataRoot: filepath.Join(t.TempDir(), "data"), CodexHome: filepath.Join(home, "a long outer folder", "deep", "codex")}
+	policy := tools.TierPolicy{DataRoot: filepath.Join(t.TempDir(), "data"), ClaudeCredentialsPath: filepath.Join(home, "a long outer folder", "deep", "codex", "auth.json")}
 	registry := tools.NewRegistry(policy)
 	registry.RegisterRich(fs.FamilyDefinition(), func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		return fs.Dispatch(workspace.WithDefaultRoot(ctx, workspace.Root{Path: home, Source: "test"}), policy, call.Arguments)

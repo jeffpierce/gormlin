@@ -22,6 +22,8 @@ const (
 	ReadOnlyTempFolder    = "temporary_folder"
 	ReadOnlySearchPath    = "program_search_path"
 	ReadOnlyHostProgram   = "host_program"
+	ReadOnlyUserConfig    = "user_configuration"
+	ReadOnlyGitUnknown    = "git_configuration_unknown"
 	ReadOnlyUnknown       = "home_folder_unknown"
 )
 
@@ -45,7 +47,7 @@ type HostProgram struct {
 // links, junctions, 8.3 names and letter case make no difference. root must
 // exist. Gormlin's commands, its file tools and Codex turns all ask here.
 func ProjectReadOnly(root string, sources Sources) *seam.ProjectReadOnly {
-	places := folders{}
+	places := newFolders()
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return readOnly(ReadOnlyUnknown, root, "could not be told apart from your home folder ("+err.Error()+")")
@@ -83,7 +85,7 @@ func ProjectReadOnly(root string, sources Sources) *seam.ProjectReadOnly {
 			return why
 		}
 	}
-	return nil
+	return places.userConfiguration(root, home, sources)
 }
 
 func readOnly(class, root, why string) *seam.ProjectReadOnly {
@@ -106,7 +108,7 @@ func gormlinFolders(sources Sources) []ownFolder {
 		home, _ := os.UserHomeDir()
 		// Gormlin's program lying loose in the home folder does not make every
 		// project there part of Gormlin; its browser folder still is.
-		loose := home != "" && folders{}.covers(dir, home)
+		loose := home != "" && newFolders().covers(dir, home)
 		out = append(out, ownFolder{dir, words, loose}, ownFolder{filepath.Join(dir, "cef"), words, false})
 	}
 	if cache, err := os.UserCacheDir(); err == nil {
@@ -158,13 +160,18 @@ func hostPrograms(sources Sources) []HostProgram {
 
 // folders remembers what one decision has looked at: most paths share their
 // upper folders.
-type folders map[string]fs.FileInfo
+type folders struct {
+	stats map[string]fs.FileInfo
+	links map[string]string // where a link leads; empty for any other entry
+}
+
+func newFolders() folders { return folders{map[string]fs.FileInfo{}, map[string]string{}} }
 
 func (f folders) stat(path string) (fs.FileInfo, error) {
-	info, seen := f[path]
+	info, seen := f.stats[path]
 	if !seen {
 		info, _ = os.Stat(path)
-		f[path] = info
+		f.stats[path] = info
 	}
 	if info == nil {
 		return nil, errors.New("not there")
@@ -172,15 +179,51 @@ func (f folders) stat(path string) (fs.FileInfo, error) {
 	return info, nil
 }
 
-// covers reports that path is outer or lies in it, by its name or by where its
-// links lead: a link inside the project can be replaced there.
+// covers reports that path is outer or lies in it, by its name, by where its
+// links lead, or by a place on the way there: a link inside the project can be
+// replaced there.
 func (f folders) covers(outer, path string) bool {
 	if pathid.IsNetworkPath(path) && !pathid.IsNetworkPath(outer) {
 		return false // a share is not in a local folder, and asking it can take long
 	}
-	if pathid.CoversWith(outer, path, f.stat) {
-		return true
+	if _, err := f.stat(outer); err != nil {
+		if _, err := f.stat(path); err == nil {
+			return false // what exists is not in a folder that does not
+		}
 	}
-	real, err := pathid.ResolveLenient(path)
-	return err == nil && real != filepath.Clean(path) && pathid.CoversWith(outer, real, f.stat)
+	for range 40 { // as many links as a system follows
+		if pathid.CoversWith(outer, path, f.stat) {
+			return true
+		}
+		next := f.follow(path)
+		if next == "" || pathid.IsNetworkPath(next) {
+			return false
+		}
+		path = next
+	}
+	return false
+}
+
+// follow is path with the first link on it replaced by where that leads, or
+// empty when no part of it is a link.
+func (f folders) follow(path string) string {
+	path = filepath.Clean(path)
+	current := filepath.VolumeName(path) + string(filepath.Separator)
+	parts := strings.Split(strings.TrimPrefix(path, current), string(filepath.Separator))
+	for i, part := range parts {
+		entry := filepath.Join(current, part)
+		target, seen := f.links[entry]
+		if !seen {
+			target, _ = os.Readlink(entry)
+			f.links[entry] = target
+		}
+		if target != "" {
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(current, target)
+			}
+			return filepath.Join(append([]string{target}, parts[i+1:]...)...)
+		}
+		current = entry
+	}
+	return ""
 }

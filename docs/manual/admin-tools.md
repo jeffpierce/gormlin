@@ -95,6 +95,16 @@ Places that hold credentials are refused even inside those folders: SSH keys, cl
 
 Project mode writes nothing and runs no commands in a folder that holds programs the computer or Gormlin later runs outside the sandbox: Gormlin's program folder and any folder in or around it, your home folder or one that contains it, and a project that holds Codex, a folder on `PATH`, the temporary folder, or an MCP server that runs from it in `Host (unrestricted)` launch mode, enabled or not. The file tools can still read there; choose another folder for the chat (right-click its tab, **Repository…**, **Choose repository**), set the server's **Launch mode** to `Container`, or use Full access. A path a server only gets as data does not count.
 
+The same holds for a project below your home folder that holds, or lies in, your own configuration of a program Gormlin starts outside the sandbox, because a command could name a program there:
+
+- **Git**: the files Git reads your and the computer's settings from (`~/.gitconfig`, `~/.config/git`, or where `GIT_CONFIG_GLOBAL` or `XDG_CONFIG_HOME` puts them), every file they include, and the hooks folder, attributes file, ignore file and scripts they name. A dotfiles folder your `.gitconfig` includes is one. If Git cannot read these files, Project mode writes nowhere until they are corrected; the message says what Git found.
+- **Node.js, npm and Python**: `~/.npmrc`, npm's cache and global folder, `~/.node_modules`, `~/node_modules`, `~/.local/lib`, uv's folders, and the folders of Volta, asdf and mise.
+- **Shells**: the `PowerShell` and `WindowsPowerShell` folders in Documents, `~/.config/powershell`, `~/.config/fish`, and a folder that a start file such as `~/.bashrc` links to.
+- **Codex and Claude Code**: `~/.codex`, `~/.agents` and `~/.claude`, or where you moved them. Projects in their `worktrees` folder are ordinary ones.
+- **Editors and other programs**: the settings and extension folders of common editors, `~/.local/share/applications` and `mimeapps.list` on Linux, and the settings of Podman and sqlite3.
+
+This includes a folder one of these places is linked through, and a place that does not exist yet: `~/.config` and Documents themselves are read-only, a project folder inside them is not.
+
 **Git** works, commits included, with your name, e-mail and line-ending settings. Your saved sign-ins are kept from commands, so fetching a private repository or pushing needs Full mode; public repositories over HTTPS work. Commit signing is off. On Windows, Git hooks and Git Bash need Git for Windows 2.98 or later.
 
 If the project is a **linked git worktree**, commands can also read the git folder it shares with its main repository, so `git status`, `log` and `diff` work, but they cannot write there: committing from a linked worktree needs Full mode. Submodules and repositories made with `--separate-git-dir` do not get this, so Git does not work when one of those is the project folder.
