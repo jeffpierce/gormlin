@@ -31,7 +31,7 @@ func closeSafeRequest(env Envelope) bool {
 			return decoded && (command.Action == "read" || command.Action == "read_setup")
 		}
 	}
-	if env.Kind == KindEvent && env.SchemaVersion == SchemaStageRect {
+	if env.Kind == KindEvent && (env.SchemaVersion == SchemaStageRect || env.SchemaVersion == SchemaBrowserSecureText) {
 		return true
 	}
 	if env.Kind != KindCommand {

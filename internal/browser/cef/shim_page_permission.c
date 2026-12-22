@@ -22,7 +22,7 @@
  */
 
 extern int goCefPagePermissionRequest(int handle, unsigned long long request_id,
-    int popup, int media, unsigned int requested,
+    int popup_id, int media, unsigned int requested,
     const unsigned short* origin, int origin_len, int embargo,
     unsigned long long epoch, unsigned long long browser_key,
     unsigned long long profile, int kind);
@@ -112,7 +112,7 @@ int shim_page_permission_request(cef_browser_t* browser, int handle,
   int embargo = shim_pp_embargo_clear(p->target.context, p->target.origin, p->target.origin_len);
   unsigned long long id=p->id;
   uint64_t epoch=p->target.epoch;
-  int accepted=goCefPagePermissionRequest(handle, id, popup, media, (unsigned int)requested,
+  int accepted=goCefPagePermissionRequest(handle, id, popup ? p->target.browser_id : 0, media, (unsigned int)requested,
       origin != NULL ? (const unsigned short*)origin->str : NULL,
       origin != NULL ? (int)origin->length : 0, embargo,
       p->target.epoch, p->target.browser_key, p->target.profile, p->target.kind);

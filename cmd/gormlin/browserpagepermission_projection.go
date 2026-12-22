@@ -72,7 +72,7 @@ func (b *browserWiring) projectPagePermissionOperations() {
 			if b.tabs[p.handle] == nil {
 				p.prompt.TabID = ""
 			}
-			b.pageAccess.recoveries = append(b.pageAccess.recoveries, p.prompt)
+			b.pageAccess.recoveries = append(b.pageAccess.recoveries, p)
 		}
 	}
 	sort.SliceStable(b.pageAccess.prompts, func(i, j int) bool { return b.pageAccess.prompts[i].asked.Before(b.pageAccess.prompts[j].asked) })

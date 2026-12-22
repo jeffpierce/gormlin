@@ -21,7 +21,9 @@ func (b *browserWiring) populateLibraryLocked(result *bridge.BrowserControlResul
 	result.Bookmarks = append([]seam.BrowserBookmark(nil), b.bookmarks...)
 	result.Answers = append([]seam.BrowserAnswerReference(nil), b.answers...)
 	b.populateChromeLocked(result)
-	result.Secure = b.secureStatus()
+	result.Secure = b.publishedSecureStatusLocked()
+	result.URL, result.Title = b.publishedPageLocked()
+	result.Navigation = b.publishedNavigationLocked(result.Navigation)
 }
 func (b *browserWiring) switchTab(ctx context.Context, tabID string) error {
 	ctx = b.ordinaryEffectContext(ctx)
@@ -37,6 +39,10 @@ func (b *browserWiring) switchTab(ctx context.Context, tabID string) error {
 	if target == nil || b.adapter == nil {
 		b.mu.Unlock()
 		return fmt.Errorf("browser tab not found")
+	}
+	if err := b.secureHiddenLocked(target.Handle, target.Key); err != nil {
+		b.mu.Unlock()
+		return err
 	}
 	old := b.activeHandle
 	if old == target.Handle && b.attached {

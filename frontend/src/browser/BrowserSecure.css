@@ -9,3 +9,5 @@
 .browser-chrome__secure-status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px; padding: 6px 16px; border-top: 1px solid var(--color-shell-divider); color: var(--color-success-text); font-size: 0.75rem; line-height: 1.4; }
 .browser-chrome__secure-status > span + span { padding-inline-start: 10px; border-inline-start: 2px solid currentColor; }
 .browser-chrome__secure-cookies { color: var(--color-warning-text); }
+.browser-secure-capture-withheld { grid-column: 2; grid-row: 5; z-index: 1; display: flex; align-items: center; justify-content: center; min-height: 0; min-width: 0; padding: var(--space-md); background: var(--color-surface-sunken); color: var(--color-text-primary); }
+.browser-secure-capture-withheld > p { max-width: 32rem; margin: 0; text-align: center; line-height: 1.5; }

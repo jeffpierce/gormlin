@@ -150,7 +150,7 @@ func (b *browserWiring) issueBrowserNavigation(ctx context.Context, action, url 
 		r.ObservedState = seam.BrowserObservation{}
 	}
 	// Value copy: subsequent callbacks cannot rewrite an earlier tool result.
-	b.lastNavigation = &r
+	b.lastNavigation, b.lastNavigationTab = &r, b.tabs[handle]
 	b.mu.Unlock()
 	b.log.Info("browser navigation receipt", "module", "browser", "receipt", true,
 		"operation_id", r.OperationID, "parent_operation_id", r.ParentOperationID,
@@ -184,7 +184,8 @@ func navigationCause(ctx context.Context) string {
 
 func (b *browserWiring) observationLocked() seam.BrowserObservation {
 	value := b.observation
-	value.URL, value.Title, value.Loading = b.url, b.title, b.loading
+	value.URL, value.Title = b.publishedPageLocked()
+	value.Loading = b.loading
 	// A new document that has not yet reported its own title must not be paired
 	// with the previous page's title: report the title unknown instead.
 	value.TitleObserved = !b.titlePendingLocked()

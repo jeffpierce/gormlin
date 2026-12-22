@@ -87,6 +87,9 @@ type BrowserPagePermission struct {
 	// is true when the host can open the system page that changes it.
 	SystemLocation         BrowserSystemLocation `json:"system_location,omitempty"`
 	SystemLocationSettings bool                  `json:"system_location_settings,omitempty"`
+	// Secure: a secure page's request, shown in full. The shell marks it on
+	// screen as it does a secure page's dialog (BrowserJSDialog.Secure).
+	Secure bool `json:"secure,omitempty"`
 }
 
 // BrowserSystemLocation is why the operating system refuses page locations.
@@ -125,6 +128,14 @@ type BrowserJSDialog struct {
 	DefaultText string              `json:"default_text"`
 	Popup       bool                `json:"popup"`
 	Reload      bool                `json:"reload"`
+	// ProtectionPending: a secure page's dialog whose screen-capture
+	// protection is not proven yet. Message, DefaultText and Origin are empty
+	// until it is; the shell shows generic words.
+	ProtectionPending bool `json:"protection_pending,omitempty"`
+	// Secure: Message, DefaultText or Origin is a secure page's own text. The
+	// shell marks it on screen so it can report when none is left there
+	// (gormlin.browser.secure_text.v1).
+	Secure bool `json:"secure,omitempty"`
 }
 
 // BrowserPopup is one open page popup window and the tab that opened it. It
@@ -183,8 +194,12 @@ type BrowserStateEvent struct {
 	JSDialogs       []BrowserJSDialog       `json:"js_dialogs"`
 	PageRules       []PagePermissionRule    `json:"page_permission_rules"`
 	Secure          *BrowserSecureStatus    `json:"secure,omitempty"`
-	Error           string                  `json:"error,omitempty"`
-	Reason          string                  `json:"reason,omitempty"`
+	// SecureTextSeq numbers this post for gormlin.browser.secure_text.v1: the
+	// shell reports the newest one it painted with none of a secure page's
+	// text on screen, and the window stays out of screen capture until then.
+	SecureTextSeq uint64 `json:"secure_text_seq,omitempty"`
+	Error         string `json:"error,omitempty"`
+	Reason        string `json:"reason,omitempty"`
 
 	BlockPopupsInPrivateTabs bool `json:"block_popups_in_private_tabs,omitempty"`
 }

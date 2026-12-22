@@ -27,6 +27,7 @@ type Store struct {
 	// checkedAt reports when the settings files were last confirmed
 	// unchanged on disk (FollowFiles).
 	checkedAt atomic.Pointer[func() time.Time]
+	refreshed atomic.Pointer[func()] // onRefresh
 }
 
 func NewStore(sec Section, log *slog.Logger) *Store {
@@ -89,11 +90,18 @@ type policySnapshot struct {
 // Refresh serializes writers, never memory-only readers.
 func (s *Store) Refresh() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	v := s.readSnapshot()
 	v.observed = time.Now()
 	s.snapshot.Store(&v)
+	s.mu.Unlock()
+	if fn := s.refreshed.Load(); fn != nil {
+		(*fn)()
+	}
 }
+
+// onRefresh has fn run after each Refresh, with no store lock held: the authority ends a session the new
+// settings no longer name.
+func (s *Store) onRefresh(fn func()) { s.refreshed.Store(&fn) }
 
 // FollowFiles makes the snapshot follow hand edits to both settings files:
 // the host's settings files watch calls Refresh when either changed on disk,

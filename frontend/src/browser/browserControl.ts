@@ -8,6 +8,8 @@ import { chromeOptionsWire } from './browserDownloadsState';
 import { historyRetryError, historyStatusIsFresh } from './browserHistoryState';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { isBrowserView } from '../bridge/browserRuntime';
+import { secureTextReporter } from './browserSecureText';
 export type { BrowserViewState } from './browserClient';
 export interface BrowserControlApi {
   readonly state: BrowserViewState;
@@ -70,10 +72,16 @@ function mergeOwner(previous: BrowserOwnership, incomingValue: BrowserOwnership)
   return previous;
 }
 
-function acceptState(previous: BrowserViewState, next: BrowserViewState): BrowserViewState {
+/**
+ * An overtaken state is older than one already applied (secure_text_seq). Its page, tabs, popups, dialogs and the
+ * rest of what the host built with them stay as the newer state left them, whatever its observation revision says.
+ * Only what carries its own revision, and the keyboard receipt, can still be news.
+ */
+function acceptState(previous: BrowserViewState, next: BrowserViewState, overtaken: boolean): BrowserViewState {
   const sameTarget = previous.target_id !== null && previous.target_id === next.target_id
     && previous.generation === next.generation;
   if (!sameTarget) {
+    if (overtaken) return previous;
     if (previous.target_id !== null && next.target_id !== null && previous.generation !== null
       && next.generation !== null && next.generation < previous.generation) return previous;
     return { ...next, input_owner: normalizedOwner(next.input_owner) };
@@ -87,20 +95,44 @@ function acceptState(previous: BrowserViewState, next: BrowserViewState): Browse
   const ownerFresh = inputOwner !== previous.input_owner;
   const historyStatusFresh = historyStatusIsFresh(previous.history_status, next.history_status); const historyFresh = next.history_status === null ? previous.history_status === null && observationFresh : historyStatusFresh;
   if (!observationFresh && !ownerFresh && !historyStatusFresh && !closeFresh) return previous;
-  return { ...(observationFresh ? next : previous), input_owner: inputOwner, close, close_revision: closeRevision,
+  const page = !observationFresh ? previous : !overtaken ? next
+    : { ...previous, keyboard_shortcut: next.keyboard_shortcut ?? previous.keyboard_shortcut };
+  return { ...page, input_owner: inputOwner, close, close_revision: closeRevision,
     history: historyFresh ? next.history : previous.history, history_status: historyStatusFresh ? next.history_status : previous.history_status, history_error: previous.history_error };
 }
+function secureTextCorrelation(): string {
+  return typeof globalThis.crypto?.randomUUID === 'function'
+    ? globalThis.crypto.randomUUID()
+    : `secure-text-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
 export function useBrowserControl(): BrowserControlApi {
   const client = useMemo(() => pageHostClient(), []);
   const mounted = useRef(true);
   const [state, setState] = useState<BrowserViewState>(initialBrowserState);
   const [error, setError] = useState('');
-  const applyState = useCallback((next: BrowserViewState): void => {
+  // Reports when none of a secure page's text is left on screen, so the host
+  // can let the window back into screen capture. A remote viewer never shows
+  // the Browser stage, so it never reports for the window.
+  const secureText = useMemo(() => secureTextReporter((seq) => {
+    if (isBrowserView()) return;
+    void client.sendRaw({ kind: 'event', schema_version: Schema.BrowserSecureText, correlation_id: secureTextCorrelation(), payload: { seq } }).catch((cause: unknown) => {
+      // Unreported, the window simply stays out of screen capture until the next state.
+      reportActiveUIEvent({ level: 'warn', event: 'browser.secure-text.send-failed', surface: 'browser',
+        cause: cause !== null && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string' ? cause.code : 'not_reported', fields: { seq } });
+    });
+  }), [client]);
+  useEffect(() => () => secureText.dispose(), [secureText]);
+  const applyState = useCallback((next: BrowserViewState, source: 'event' | 'reply'): void => {
+    // A remote viewer has no window to protect and outlives a host restart, which starts the numbers again.
+    const newest = isBrowserView() ? 0 : secureText.accept(next);
+    if (newest !== 0) reportActiveUIEvent({ level: 'debug', event: 'browser.state.overtaken', surface: 'browser', cause: 'older_secure_text_seq',
+      fields: { source, seq: next.secure_text_seq ?? 0, newest, effect: 'page_not_applied' } });
     if (next.keyboard_shortcut) recordDiagnosticMetadata('browser.keyboard.receipt', { receipt_id: next.keyboard_shortcut.receipt_id, key: next.keyboard_shortcut.key, action: next.keyboard_shortcut.action, target_id: next.keyboard_shortcut.target_id, generation: next.keyboard_shortcut.generation, outcome: next.keyboard_shortcut.outcome, error_code: next.keyboard_shortcut.error_code ?? null });
-    setState((previous) => acceptState(previous, next));
-  }, []);
+    setState((previous) => acceptState(previous, next, newest !== 0));
+  }, [secureText]);
   useEffect(() => client.subscribeEvents((event) => {
-    if (event.schema_version === Schema.BrowserState) applyState(viewFromEvent(stateEventOf(event.payload)));
+    if (event.schema_version === Schema.BrowserState) applyState(viewFromEvent(stateEventOf(event.payload)), 'event');
   }), [applyState, client]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   /** Applies one control reply to the view. A reply only ever arrives for a request this hook made. */
@@ -120,7 +152,7 @@ export function useBrowserControl(): BrowserControlApi {
       if (result.target_id !== previous.target_id || result.generation !== previous.generation || !historyStatusIsFresh(previous.history_status, historyStatus)) return previous;
       return { ...previous, history_status: historyStatus, history, ...(isHistoryRetry ? { history_error: retryError } : {}) };
     });
-    if (result.action === 'state') applyState(viewFromResult(result));
+    if (result.action === 'state') applyState(viewFromResult(result), 'reply');
   }, [applyState]);
   /** One control request: the page client owns the correlation, the reply schema and the deadline. */
   const call = useCallback(async (payload: BrowserControlEvent): Promise<BrowserControlResult> => {

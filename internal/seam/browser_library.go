@@ -25,6 +25,10 @@ type BrowserTab struct {
 	Private             bool `json:"private,omitempty"`
 	AgentReadable       bool `json:"agent_readable,omitempty"`
 	PrivatePopupBlocked bool `json:"private_popup_blocked,omitempty"`
+	// CaptureWithheld is the sentence the page shows in place of a secure tab's
+	// content while its window cannot be protected from screen capture; empty
+	// when the content is shown. Not saved with the layout.
+	CaptureWithheld string `json:"capture_withheld,omitempty"`
 	// ZoomPercent is the tab's current page zoom as the browser reports it
 	// (100 = unzoomed; absent until observed). Not saved with the layout.
 	ZoomPercent int `json:"zoom_percent,omitempty"`

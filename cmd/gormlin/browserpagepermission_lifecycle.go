@@ -13,7 +13,7 @@ import (
 func (b *browserWiring) admitPagePermissionOperation(req cef.PagePermissionRequest, handle cef.Handle) bool {
 	origin, _ := canonicalPageOrigin(req.Origin)
 	op := &pagePermissionOperation{callback: cef.PagePermissionCallbackHeld, ingressPending: true,
-		base: pendingPagePrompt{requestID: req.RequestID, handle: handle, profile: req.Profile, asked: time.Now(),
+		base: pendingPagePrompt{requestID: req.RequestID, handle: handle, popupID: req.PopupID, profile: req.Profile, asked: time.Now(),
 			prompt: bridge.BrowserPagePermission{ID: strconv.FormatUint(req.RequestID, 10), Origin: origin,
 				Permissions: append([]string(nil), req.Names...), Media: req.Media, Popup: req.Popup, Scope: pagePermissionScope(req.Profile), ContentRevision: 1}}}
 	b.pageAccess.operationMu.Lock()

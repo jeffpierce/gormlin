@@ -102,7 +102,7 @@ export function SecureBrowsingPanel({ client, onOpenBrowser, visible = true }: {
   const saved = draft?.base.sso;
   const dirty = Boolean(draft && saved && (draft.issuer !== saved.issuer || draft.clientId !== saved.client_id || JSON.stringify(reachRules(draft.reach)) !== JSON.stringify(draft.base.reach)));
   return <section className="adminView__section secureBrowsing" aria-labelledby="admin-secure-browsing-heading">
-    <header className="adminView__pageHeader"><h1 id="admin-secure-browsing-heading">Secure browsing</h1><p title="Secure tabs keep nothing on disk except sealed cookies, and history when single sign-on is configured. A single sign-on (SSO) sign-in decides which sites they may open.">Secure tabs store sealed cookies, and history with SSO.</p></header>
+    <header className="adminView__pageHeader"><h1 id="admin-secure-browsing-heading">Secure browsing</h1><p title="Secure tabs keep no history, and nothing on disk except sealed cookies when single sign-on is configured. A single sign-on (SSO) sign-in decides which sites they may open.">Secure tabs store no history. With SSO they store sealed cookies.</p></header>
     {error && <p role="alert" className="secureBrowsing__error"><CodedMessage text={error} /></p>}
     {status && !error && <p role="status" className="secureBrowsing__help">{status}</p>}
     {!view || !draft ? <p className="secureBrowsing__help">Reading secure browsing state…</p> : <>
