@@ -1,5 +1,31 @@
 package sandbox
 
+import (
+	"path/filepath"
+	"slices"
+)
+
+// systemSignInPlaces are the places of systemSignIns, and where a place is a
+// link, also what it leads to. A folder the person added stays open.
+func systemSignInPlaces(added []string) []string {
+	var out []string
+	for _, place := range systemSignIns {
+		out = append(out, place.path)
+	}
+	for _, path := range out {
+		if real, err := filepath.EvalSymlinks(path); err == nil && !belowAny(out, real) {
+			out = append(out, real)
+		}
+	}
+	return slices.DeleteFunc(out, func(path string) bool {
+		return slices.ContainsFunc(added, func(folder string) bool { return within(path, folder) })
+	})
+}
+
+func isSystemSignIn(path string) bool {
+	return slices.ContainsFunc(systemSignIns, func(place struct{ path, holds string }) bool { return place.path == path })
+}
+
 // systemSignIns are the places among the installed programs and in /etc that
 // hold sign-ins or keys, each with what it holds. A Project command sees /etc
 // without them. Most are closed to an ordinary user already; many people open
@@ -11,6 +37,10 @@ var systemSignIns = []struct{ path, holds string }{
 	{"/etc/gshadow-", "password hashes"},
 	{"/etc/security/opasswd", "old password hashes"},
 	{"/etc/krb5.keytab", "Kerberos keys"},
+	{"/etc/sssd", "directory service passwords"},
+	{"/etc/openldap", "directory service passwords"},
+	{"/etc/ldap", "directory service passwords"},
+	{"/etc/ldap.conf", "directory service passwords"},
 	{"/etc/credstore", "systemd credentials"},
 	{"/etc/credstore.encrypted", "systemd credentials"},
 
