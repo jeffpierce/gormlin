@@ -86,7 +86,7 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 			readAttrs = append(verdict.Attrs(), "source_path_class", sourceClass,
 				"destination_path_class", destinationClass, "action", action)
 		} else if sourceClass == ReadPathGitMetadata || destinationClass == ReadPathGitMetadata {
-			decision = Decision{Reason: "workspace write target is protected", Code: CodeToolTierDenied}
+			decision = Decision{Reason: writeTargetProtected, Code: CodeToolTierDenied}
 			readAttrs = append(readAttrs, "read_path_class", ReadPathGitMetadata, "source_path_class", sourceClass,
 				"destination_path_class", destinationClass, "action", action)
 		}

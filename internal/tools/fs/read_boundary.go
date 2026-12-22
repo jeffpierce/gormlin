@@ -59,7 +59,7 @@ func OpenRead(ctx context.Context, action, path string) (*os.File, error) {
 func readRefused(ctx context.Context, action string, verdict tools.ReadVerdict) error {
 	logReadRefusal(ctx, action, verdict)
 	return &Error{Code: CodeDenied, Action: action, Refused: true,
-		Message:       "fs " + action + " is refused: " + verdict.RefusalReason(),
+		Message:       "fs " + action + " is refused: " + verdict.RefusalText("fs"),
 		ReadPathClass: verdict.PathClass, ReadRule: verdict.Rule, ReadCause: verdict.Cause}
 }
 

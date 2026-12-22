@@ -61,7 +61,7 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 				return actionableRefusal(call.ID, CodeToolTierDenied, "tier_missing", CodeToolTierDenied+": "+decision.Reason), nil
 			}
 			class := ActionClass(family, action)
-			return refusedResult(call.ID, CodeToolTierDenied, "tier_denied", CodeToolTierDenied+": "+tierRefusalSentence(origin, resolved, family, action, class, decision.Reason)), nil
+			return refusedResult(call.ID, CodeToolTierDenied, "tier_denied", CodeToolTierDenied+": "+tierRefusalSentence(origin, resolved, family, action, class, decision.Reason)+refusedWriteTarget(decision.Reason, resource)), nil
 		}
 		if refused := r.admitUnresolvedPermission(ctx, call, execution, origin, family, action, args, resource, &boundApproval); refused != nil {
 			return *refused, nil

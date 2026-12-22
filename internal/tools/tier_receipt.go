@@ -132,13 +132,31 @@ func tierRefusalSentence(origin Origin, tier seam.ResolvedPermissionTier, family
 	if strings.HasPrefix(reason, readRefusalPrefix) {
 		return family + " " + action + " is refused: " + reason + ". " + readRefusalAdvice(family, reason)
 	}
-	if reason == "workspace write target is outside this conversation's workspace" || reason == "workspace write target is protected" || strings.HasPrefix(reason, "project tier requires exec cwd") {
+	if reason == writeTargetOutside || reason == writeTargetProtected || strings.HasPrefix(reason, "project tier requires exec cwd") {
 		return family + " " + action + " is refused: " + reason + ". Choose a permitted workspace target or ask the operator to change the tier."
 	}
 	if reason == subagentTierPending {
 		return family + " " + action + " is refused: " + reason + ". Ask the operator to configure a permitted child tier."
 	}
 	return family + " " + action + " needs " + required + "; this conversation is in " + string(tier.Tier) + ". Ask the operator to change the tier."
+}
+
+// refusedWriteTarget names the path a workspace write was refused for, and why
+// a protected one is.
+func refusedWriteTarget(reason string, resource Resource) string {
+	why := ""
+	switch reason {
+	case writeTargetProtected:
+		why = " Project mode reads .git but never writes in it."
+	case writeTargetOutside:
+	default:
+		return ""
+	}
+	target := quoted(resource.Primary)
+	if resource.Secondary != "" {
+		target += " or " + quoted(resource.Secondary)
+	}
+	return " The refused target is " + target + "." + why
 }
 
 func requiredTierOptions(tier seam.PermissionTier, family, action string, class ActionClassName, reason string) string {

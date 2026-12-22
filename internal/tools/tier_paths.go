@@ -12,6 +12,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/pathid"
 )
 
+// Why a Project-tier write target is refused (tierRefusalSentence matches them).
+const (
+	writeTargetProtected = "workspace write target is protected"
+	writeTargetOutside   = "workspace write target is outside this conversation's workspace"
+)
+
 func projectWriteAllowed(roots []string, resource Resource) (bool, string) {
 	paths := []string{resource.Primary}
 	if resource.Secondary != "" {
@@ -19,20 +25,20 @@ func projectWriteAllowed(roots []string, resource Resource) (bool, string) {
 	}
 	for _, raw := range paths {
 		if projectWriteGitMetadataSpelling(raw, roots) {
-			return false, "workspace write target is protected"
+			return false, writeTargetProtected
 		}
 		path, unresolvedEntry, resolveErr := resolveProjectWritePath(raw, roots)
 		if resolveErr != nil {
 			if unresolvedEntry == "" {
-				return false, "workspace write target is outside this conversation's workspace"
+				return false, writeTargetOutside
 			}
 			return false, "workspace write target could not be resolved (entry " + unresolvedEntry + ": " + resolveErr.Error() + ")"
 		}
 		if projectWriteGitMetadataSpelling(path, roots) {
-			return false, "workspace write target is protected"
+			return false, writeTargetProtected
 		}
 		if !withinAnyRoot(path, roots) {
-			return false, "workspace write target is outside this conversation's workspace"
+			return false, writeTargetOutside
 		}
 	}
 	return true, "workspace write is inside this conversation's workspace"

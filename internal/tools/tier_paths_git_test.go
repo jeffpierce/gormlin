@@ -57,6 +57,9 @@ func requireGitProtected(t *testing.T, result tools.ToolResult) {
 	if !result.IsError || !strings.Contains(result.Content, "workspace write target is protected") {
 		t.Fatalf("write was not refused as protected: %+v", result)
 	}
+	if !strings.Contains(result.Content, "The refused target is \"") || !strings.Contains(result.Content, "never writes in it") {
+		t.Fatalf("refusal does not name its target and rule: %s", result.Content)
+	}
 }
 
 func createGitTestSymlink(t *testing.T, target, link string) {
