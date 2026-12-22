@@ -6,75 +6,20 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/jeffpierce/gormlin/internal/pathid"
 )
 
-// The writes that touch an existing file go through the folder handles the
-// boundary proved, as reads do: a folder or a file swapped after the check is
-// neither written nor brought into the project.
+// A mutation works in the folder the boundary proved: the folder is opened
+// once, and every later step names an entry of it relative to that handle. A
+// folder or a file swapped after the check is neither written nor read back.
 
-// Move renames source to destination. What moves is the entry that was
-// checked: on Windows through its own open handle, elsewhere by its folder's
-// handle and undone when another file was in its place. A file that is also a
-// credential file (a hard link) is refused. A refusal is a verdict that is not
-// Allowed and a nil error. An error that is EXDEV left both sides unchanged.
-func (b *ReadBoundary) Move(source, destination string, overwrite bool) (ReadVerdict, error) {
-	from, name, verdict, err := b.openWriteEntry(source)
-	if from == nil {
-		return verdict, err
-	}
-	defer from.Close()
-	to, toName, verdict, err := b.openWriteEntry(destination)
-	if to == nil {
-		return verdict, err
-	}
-	defer to.Close()
-	if info, err := to.root.Lstat(toName); overwrite && err == nil && info.IsDir() {
-		return verdict, &os.LinkError{Op: "rename", Old: source, New: destination, Err: fs.ErrExist}
-	}
-	entry := from.verdict
-	entry.Path = filepath.Join(entry.Path, name)
-	return from.rename(name, source, entry, to, toName, overwrite)
-}
-
-// OpenAppend opens path to append to it, or creates it (created is then true),
-// in the folder that was checked. An existing file that is a credential file
-// by another name is refused before anything is written.
-func (b *ReadBoundary) OpenAppend(path string) (file *os.File, created bool, verdict ReadVerdict, err error) {
-	dir, name, verdict, err := b.openWriteEntry(path)
-	if dir == nil {
-		return nil, false, verdict, err
-	}
-	defer dir.Close()
-	file, err = dir.root.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-	if err == nil {
-		return file, true, verdict, nil
-	}
-	if !errors.Is(err, fs.ErrExist) {
-		return nil, false, verdict, err
-	}
-	if file, err = dir.root.OpenFile(name, os.O_APPEND|os.O_WRONLY, 0); err != nil {
-		return nil, false, verdict, err
-	}
-	verdict.Path = filepath.Join(verdict.Path, name)
-	opened, ok := b.confirmOpen(file, path, verdict)
-	if ok {
-		entry, entryErr := dir.root.Lstat(name)
-		info, infoErr := file.Stat()
-		if entryErr != nil || infoErr != nil || !os.SameFile(entry, info) {
-			opened, ok = changedVerdict(path, verdict.Path, "the file opened to append to is not the entry in the checked folder: it was replaced meanwhile"), false
-		}
-	}
-	if !ok {
-		_ = file.Close()
-		return nil, false, opened, nil
-	}
-	return file, false, verdict, nil
-}
-
-// openWriteEntry opens the folder that holds path, proven to be in the project
-// and outside Git metadata, and names path's entry in it. Reads are also
-// allowed in added folders and in .git; writes are not.
-func (b *ReadBoundary) openWriteEntry(path string) (*DirHandle, string, ReadVerdict, error) {
+// OpenWriteFolder opens the folder that holds path, proven to be in the
+// project and outside Git metadata, and names path's entry in it. Reads are
+// also allowed in added folders and in .git; writes are not. A missing folder
+// is an error that is fs.ErrNotExist, or, with create, is made, each folder in
+// the one before it. A refusal is a nil handle, its verdict and a nil error.
+func (b *ReadBoundary) OpenWriteFolder(path string, create bool) (*DirHandle, string, ReadVerdict, error) {
 	path, err := filepath.Abs(path) // on Windows also drops what the system drops from a name's end
 	if err != nil {
 		return nil, "", ReadVerdict{}, err
@@ -83,29 +28,160 @@ func (b *ReadBoundary) openWriteEntry(path string) (*DirHandle, string, ReadVerd
 	if folder == path || !filepath.IsLocal(name) {
 		return nil, "", ReadVerdict{}, &os.PathError{Op: "open", Path: path, Err: fs.ErrInvalid}
 	}
-	verdict := b.Check(folder)
-	if !verdict.Allowed {
-		return nil, "", verdict, nil
-	}
-	dir, verdict, err := b.OpenDir(verdict, folder)
+	dir, verdict, err := b.openWriteDir(folder, create)
 	if dir == nil {
 		return nil, "", verdict, err
 	}
-	self, err := dir.root.Open(".")
-	if err != nil {
+	if refused, ok := dir.writableEntry(name, path); !ok {
 		_ = dir.Close()
-		return nil, "", verdict, err
+		return nil, "", refused, nil
+	}
+	return dir, name, verdict, nil
+}
+
+func (b *ReadBoundary) openWriteDir(folder string, create bool) (*DirHandle, ReadVerdict, error) {
+	verdict := b.Check(folder)
+	if !verdict.Allowed {
+		return nil, verdict, nil
+	}
+	dir, verdict, err := b.OpenDir(verdict, folder)
+	if create && errors.Is(err, fs.ErrNotExist) && filepath.Dir(folder) != folder {
+		parent, verdict, err := b.openWriteDir(filepath.Dir(folder), true)
+		if parent == nil {
+			return nil, verdict, err
+		}
+		defer parent.Close()
+		return parent.makeSubdir(filepath.Base(folder), folder)
+	}
+	if dir == nil {
+		return nil, verdict, err
+	}
+	return dir.proveWritable(folder)
+}
+
+// makeSubdir makes the folder name, or takes one made meanwhile, and opens it.
+func (d *DirHandle) makeSubdir(name, raw string) (*DirHandle, ReadVerdict, error) {
+	if refused, ok := d.writableEntry(name, raw); !ok {
+		return nil, refused, nil
+	}
+	if err := d.root.Mkdir(name, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return nil, d.verdict, err
+	}
+	info, err := d.root.Lstat(name)
+	if err != nil {
+		return nil, d.verdict, err
+	}
+	verdict := d.entryVerdict(name)
+	if !info.IsDir() || pathid.IsReparsePoint(info) {
+		return nil, changedVerdict(raw, verdict.Path, "the folder to make is now a link or a file"), nil
+	}
+	sub, opened, err := d.OpenSubdir(name, raw, verdict)
+	if sub == nil {
+		return nil, opened, err
+	}
+	return sub.proveWritable(raw)
+}
+
+// proveWritable keeps the folder open if it is in the project and outside Git
+// metadata by the operating system's own path for its handle.
+func (d *DirHandle) proveWritable(raw string) (*DirHandle, ReadVerdict, error) {
+	self, err := d.root.Open(".")
+	if err != nil {
+		_ = d.Close()
+		return nil, d.verdict, err
 	}
 	defer self.Close()
 	final, err := finalPathOf(self)
 	if err != nil {
-		final = verdict.Path // OpenDir proved it the other way
+		final = d.verdict.Path // OpenDir proved it the other way
 	}
-	if gitMetadataBySpelling(final) || !b.insideProject(final) {
-		_ = dir.Close()
-		return nil, "", changedVerdict(path, final, "the folder opened to write in is not in the project, or is Git metadata: the path changed after the write was allowed"), nil
+	if gitMetadataBySpelling(final) || !d.boundary.insideProject(final) {
+		_ = d.Close()
+		return nil, changedVerdict(raw, final, "the folder opened to write in is not in the project, or is Git metadata: the path changed after the write was allowed"), nil
 	}
-	return dir, name, verdict, nil
+	return d, d.verdict, nil
+}
+
+// writableEntry refuses an entry that is a credential location or .git in the
+// folder that was opened. The write was allowed on the path; the folder can be
+// another one of the project by now.
+func (d *DirHandle) writableEntry(name, raw string) (ReadVerdict, bool) {
+	entry := d.entryVerdict(name)
+	if class, ok := d.boundary.credentialBySpelling(entry.Path); ok {
+		return credentialVerdict(entry.Path, class), false
+	}
+	info, err := d.root.Lstat(name)
+	if err != nil {
+		return entry, true // a new name; an entry that cannot be read cannot be opened either
+	}
+	for _, root := range d.boundary.credentials {
+		if root.info != nil && os.SameFile(info, root.info) {
+			return credentialVerdict(entry.Path, root.class), false
+		}
+	}
+	if git, err := d.root.Lstat(".git"); err == nil && os.SameFile(info, git) {
+		return changedVerdict(raw, entry.Path, "the entry to write is Git metadata"), false
+	}
+	return entry, true
+}
+
+func (d *DirHandle) entryVerdict(name string) ReadVerdict {
+	verdict := d.verdict
+	verdict.Path = filepath.Join(verdict.Path, name)
+	return verdict
+}
+
+// Root is the open folder, for the steps of a mutation that need no check of
+// their own: whatever its entries are swapped for, it does not lead out.
+func (d *DirHandle) Root() *os.Root { return d.root }
+
+// OpenEntry opens the entry name to read it, as OpenFile does.
+func (d *DirHandle) OpenEntry(name, raw string) (*os.File, ReadVerdict, error) {
+	return d.OpenFile(name, raw, d.entryVerdict(name))
+}
+
+// Rename moves the entry name to the folder to. What moves is the entry that
+// was checked: on Windows through its own open handle, elsewhere by its
+// folder's handle and undone when another file was in its place. A file that
+// is also a credential file (a hard link) is refused, and so is one that is
+// not only, when only is given. A refusal is a verdict that is not Allowed and
+// a nil error. An error that is EXDEV left both sides unchanged.
+func (d *DirHandle) Rename(name, raw string, to *DirHandle, toName string, overwrite bool, only fs.FileInfo) (ReadVerdict, error) {
+	verdict := d.entryVerdict(name)
+	if info, err := to.root.Lstat(toName); overwrite && err == nil && info.IsDir() {
+		return verdict, &os.LinkError{Op: "rename", Old: raw, New: to.entryVerdict(toName).Path, Err: fs.ErrExist}
+	}
+	return d.rename(name, raw, verdict, to, toName, overwrite, only)
+}
+
+// OpenAppend opens the entry name to append to it, or creates it (created is
+// then true). An existing file that is a credential file by another name is
+// refused before anything is written.
+func (d *DirHandle) OpenAppend(name, raw string) (file *os.File, created bool, verdict ReadVerdict, err error) {
+	verdict = d.entryVerdict(name)
+	file, err = d.root.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err == nil {
+		return file, true, verdict, nil
+	}
+	if !errors.Is(err, fs.ErrExist) {
+		return nil, false, verdict, err
+	}
+	if file, err = d.root.OpenFile(name, os.O_APPEND|os.O_WRONLY, 0); err != nil {
+		return nil, false, verdict, err
+	}
+	opened, ok := d.boundary.confirmOpen(file, raw, verdict)
+	if ok {
+		entry, entryErr := d.root.Lstat(name)
+		info, infoErr := file.Stat()
+		if entryErr != nil || infoErr != nil || !os.SameFile(entry, info) {
+			opened, ok = changedVerdict(raw, verdict.Path, "the file opened to append to is not the entry in the checked folder: it was replaced meanwhile"), false
+		}
+	}
+	if !ok {
+		_ = file.Close()
+		return nil, false, opened, nil
+	}
+	return file, false, verdict, nil
 }
 
 // insideProject reports a resolved path in a workspace root, by identity.
@@ -123,6 +199,8 @@ func (b *ReadBoundary) insideProject(path string) bool {
 		}
 	}
 }
+
+const notTheWrittenFile = "the entry to publish is not the file that was written: it was replaced meanwhile"
 
 // privateMoveName is a name nothing else uses for an entry between two renames.
 func privateMoveName() string { return ".gormlin-move-" + rand.Text() }

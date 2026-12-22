@@ -52,39 +52,48 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 		"action", "move", "source", source, "destination", destination,
 		"copy", copyMode, "overwrite", overwrite)
 
-	// The old tool checked a destination's parent when the destination did not
-	// exist (file_move.go:36-47). Workspace policy is centralized in family.go;
-	// retain the same parent derivation here for the mkdir and diagnostic path.
-	destinationCheck := destination
-	if _, statErr := os.Stat(destination); os.IsNotExist(statErr) {
-		if parent := filepath.Dir(destination); parent != "" {
-			destinationCheck = parent
+	from, fromName, sourceInfo, sourceErr := openMoveSource(ctx, source, copyMode)
+	defer from.close()
+	if readDenied(sourceErr) {
+		return tools.ToolResult{}, sourceErr // logged where it was decided
+	}
+	if sourceErr != nil {
+		slog.InfoContext(ctx, "fs move source unavailable", "module", fsModule, "receipt", true,
+			"source", source, "destination", destination, "error", sourceErr)
+		return tools.ToolResult{}, newToolError(CodePath,
+			fmt.Sprintf("the source file %q could not be found or accessed", rawSource), sourceErr)
+	}
+	parentFailed := func(err error) (tools.ToolResult, error) {
+		if readDenied(err) {
+			return tools.ToolResult{}, err
+		}
+		slog.ErrorContext(ctx, "fs move destination parent failed", "module", fsModule,
+			"destination", destination, "error", err)
+		return tools.ToolResult{}, newToolError(CodePath,
+			fmt.Sprintf("the destination directory for %q could not be created", rawDestination), err)
+	}
+
+	to, toName, err := openFolder(ctx, "move", destination, false)
+	defer func() { to.close() }()
+	if err != nil && !os.IsNotExist(err) {
+		return parentFailed(err)
+	}
+	if err == nil {
+		if sameErr := rejectSameFile(sourceInfo, to, toName); sameErr != nil {
+			slog.InfoContext(ctx, "fs move rejected same file", "module", fsModule, "source", source, "destination", destination, "receipt", true)
+			return tools.ToolResult{}, mutationError("source and destination identify the same file; no bytes changed", sameErr)
+		}
+		if _, statErr := to.lstat(toName); statErr == nil && !overwrite {
+			slog.InfoContext(ctx, "fs move destination exists", "module", fsModule, "receipt", true,
+				"destination", destination)
+			return tools.ToolResult{}, newToolError(CodePath,
+				fmt.Sprintf("the destination %q already exists; pass overwrite:true to replace it", rawDestination), nil)
 		}
 	}
-	if _, statErr := os.Stat(source); statErr != nil {
-		slog.InfoContext(ctx, "fs move source unavailable", "module", fsModule, "receipt", true,
-			"source", source, "destination_check", destinationCheck, "error", statErr)
-		return tools.ToolResult{}, newToolError(CodePath,
-			fmt.Sprintf("the source file %q could not be found or accessed", rawSource), statErr)
-	}
-
-	if sameErr := rejectSameFile(source, destination); sameErr != nil {
-		slog.InfoContext(ctx, "fs move rejected same file", "module", fsModule, "source", source, "destination", destination, "receipt", true)
-		return tools.ToolResult{}, mutationError("source and destination identify the same file; no bytes changed", sameErr)
-	}
-	if _, statErr := os.Lstat(destination); statErr == nil && !overwrite {
-		slog.InfoContext(ctx, "fs move destination exists", "module", fsModule, "receipt", true,
-			"destination", destination)
-		return tools.ToolResult{}, newToolError(CodePath,
-			fmt.Sprintf("the destination %q already exists; pass overwrite:true to replace it", rawDestination), nil)
-	}
-
-	if parent := filepath.Dir(destination); parent != "" {
-		if mkErr := os.MkdirAll(parent, 0o755); mkErr != nil {
-			slog.ErrorContext(ctx, "fs move destination parent failed", "module", fsModule,
-				"destination", destination, "error", mkErr)
-			return tools.ToolResult{}, newToolError(CodePath,
-				fmt.Sprintf("the destination directory for %q could not be created", rawDestination), mkErr)
+	mutationStep("checked")
+	if !to.held() {
+		if to, toName, err = openFolder(ctx, "move", destination, true); err != nil {
+			return parentFailed(err)
 		}
 	}
 
@@ -106,7 +115,7 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 	}
 
 	crossFilesystem := false
-	if renameErr := publishMove(ctx, source, destination, overwrite); renameErr != nil {
+	if renameErr := from.rename(fromName, to, toName, overwrite, nil); renameErr != nil {
 		// file_move.go:87-110 falls back only for a genuine EXDEV. The
 		// platform-specific helper follows file_move_windows.go:15-23 on Windows
 		// and file_move_unix.go:10-17 on Unix; unrelated rename failures surface.
@@ -122,22 +131,23 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 				"source", source, "destination", destination, "error", copyErr)
 			return tools.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be copied to %q for cross-filesystem move", rawSource, rawDestination), copyErr)
 		}
-		if retireErr := retireCopiedSource(source, copiedSource); retireErr != nil {
+		if retireErr := retireCopiedSource(from, fromName, copiedSource); retireErr != nil {
 			slog.ErrorContext(ctx, "fs move source retirement failed", "module", fsModule,
 				"source", source, "destination", destination, "cause", "cross_filesystem_source_retained", "error", retireErr)
 			failure := mutationError(fmt.Sprintf("destination %q was written, but source %q was retained", destination, source), retireErr)
 			return tools.ToolResult{}, tools.WithUncertainEffect(failure)
 		}
 	}
+	mutationStep("published")
 	// Flush both directories the move changed. Cross-filesystem moves already
 	// flushed the destination when the copy was published.
 	if !crossFilesystem {
-		if err := syncParent(destination); err != nil {
+		if err := to.sync(toName); err != nil {
 			return tools.ToolResult{}, mutationError("moved", err)
 		}
 	}
 	if filepath.Dir(source) != filepath.Dir(destination) || crossFilesystem {
-		if err := syncParent(source); err != nil {
+		if err := from.sync(fromName); err != nil {
 			return tools.ToolResult{}, mutationError("moved", err)
 		}
 	}
@@ -152,31 +162,39 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 	})
 }
 
+// openMoveSource opens the folder a move takes its source from. A copy only
+// reads the source, which may be anywhere the agent may read, so it has none.
+func openMoveSource(ctx context.Context, source string, copyMode bool) (*mutationFolder, string, os.FileInfo, error) {
+	if copyMode {
+		info, err := statRead(ctx, "move", source)
+		return nil, "", info, err
+	}
+	folder, name, err := openFolder(ctx, "move", source, false)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	info, err := folder.stat(name)
+	return folder, name, info, err
+}
+
 // retireCopiedSource removes a source whose bytes are already published at the
 // destination, without deleting bytes that changed after the copy. The source
 // is first renamed to a private name in its own directory, so the check and the
 // removal act on the file this move holds, not on whatever a concurrent writer
 // leaves at the public name. A changed source is put back under its own name
 // with a no-replace rename and kept.
-func retireCopiedSource(source string, copied *copiedIdentity) error {
-	private, err := os.CreateTemp(filepath.Dir(source), ".gormlin-move-*")
+func retireCopiedSource(folder *mutationFolder, name string, copied *copiedIdentity) error {
+	mutationStep("copied")
+	private, err := folder.takeAside(name)
 	if err != nil {
 		return err
 	}
-	privateName := private.Name()
-	if closeErr := private.Close(); closeErr != nil {
-		removeStage(privateName)
-		return closeErr
-	}
-	if err := os.Rename(source, privateName); err != nil {
-		removeStage(privateName)
-		return err
-	}
-	if err := copied.check(privateName); err != nil {
-		if restoreErr := publishFile(privateName, source, false); restoreErr != nil {
-			return fmt.Errorf("the source %q changed after it was copied and could not be put back under that name; it is retained at %q: %w: %v", source, privateName, err, restoreErr)
+	source := folder.entry(name)
+	if err := copied.check(func() (*os.File, error) { return folder.open(private) }); err != nil {
+		if restoreErr := folder.rename(private, folder, name, false, nil); restoreErr != nil {
+			return fmt.Errorf("the source %q changed after it was copied and could not be put back under that name; it is retained at %q: %w: %v", source, folder.entry(private), err, restoreErr)
 		}
 		return fmt.Errorf("the source %q changed after it was copied; it was put back and retained: %w", source, err)
 	}
-	return os.Remove(privateName)
+	return folder.remove(private)
 }

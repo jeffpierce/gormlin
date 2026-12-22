@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
+	"github.com/jeffpierce/gormlin/internal/workspace"
 )
 
 // A Project-mode move between file systems still copies and then removes the
@@ -45,5 +46,41 @@ func TestProjectMoveAcrossFileSystems(t *testing.T) {
 		if left, _ := os.ReadDir(here); len(left) != 0 {
 			t.Fatalf("left in the source folder: %v", left)
 		}
+	}
+}
+
+// The source's folder is swapped for a link out of the project once the copy
+// is in place: the source that was copied is retired in the folder that was
+// checked, and the outside file of its name is not even renamed for a moment.
+func TestProjectMoveAcrossFileSystemsRetiresTheCheckedSource(t *testing.T) {
+	there, err := os.MkdirTemp("/dev/shm", "gormlin-move-*")
+	if err != nil {
+		t.Skipf("no second file system: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(there) })
+	s, _ := newFolderSwap(t, "from")
+	ctx := tools.WithReadBoundary(context.Background(), tools.NewReadBoundary([]string{s.project, there}, nil, tools.CredentialSources{}))
+	copied := false
+	testHookMutation = func(step string) {
+		if step == "copied" {
+			copied = true
+			s.toggle()
+		}
+	}
+	t.Cleanup(func() { testHookMutation = nil })
+	destination := filepath.Join(there, "b.txt")
+	_, err = Move(workspace.WithRoot(ctx, workspace.Root{Path: s.project}), map[string]any{"source": filepath.Join(s.project, "from", "a.txt"), "destination": destination})
+	if !copied {
+		t.Skip("/dev/shm is on the same file system")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.requireUntouched("afterwards")
+	if data, err := os.ReadFile(destination); err != nil || string(data) != "inside a" {
+		t.Fatalf("destination: %q %v", data, err)
+	}
+	if left, _ := os.ReadDir(filepath.Join(s.project, "from-aside")); len(left) != 0 {
+		t.Fatalf("left in the source folder: %v", left)
 	}
 }

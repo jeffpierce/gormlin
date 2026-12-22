@@ -8,22 +8,18 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 )
 
-func rejectSameFile(source, destination string) error {
-	src, err := os.Stat(source)
-	if err != nil {
-		return err
-	}
-	dst, err := os.Stat(destination)
+// rejectSameFile refuses a destination entry that is the source by another name.
+func rejectSameFile(source os.FileInfo, folder *mutationFolder, name string) error {
+	dst, err := folder.stat(name)
 	if os.IsNotExist(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if os.SameFile(src, dst) {
+	if os.SameFile(source, dst) {
 		return fmt.Errorf("source and destination refer to the same file (including link aliases)")
 	}
 	return nil
@@ -34,8 +30,8 @@ type copiedIdentity struct {
 	hash string
 }
 
-func (s *copiedIdentity) check(path string) error {
-	f, err := os.Open(path)
+func (s *copiedIdentity) check(open func() (*os.File, error)) error {
+	f, err := open()
 	if err != nil {
 		return err
 	}
@@ -71,9 +67,6 @@ func copyFile(ctx context.Context, source, destination string, overwrite bool) (
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("copy requires a regular source file")
 	}
-	if err := rejectSameFile(source, destination); err != nil {
-		return nil, err
-	}
 	// Copy overwrite follows destination symlinks just as content writes do.
 	if overwrite {
 		destination, err = contentTarget(destination)
@@ -81,45 +74,50 @@ func copyFile(ctx context.Context, source, destination string, overwrite bool) (
 			return nil, err
 		}
 	}
+	folder, name, err := openFolder(ctx, "move", destination, false)
+	if err != nil {
+		return nil, err
+	}
+	defer folder.close()
+	if err := rejectSameFile(info, folder, name); err != nil {
+		return nil, err
+	}
 	var destinationInfo os.FileInfo
 	if overwrite {
-		destinationInfo, err = os.Stat(destination)
+		destinationInfo, err = folder.stat(name)
 		if err != nil && !os.IsNotExist(err) {
 			return nil, err
 		}
 	}
-	out, err := os.CreateTemp(filepath.Dir(destination), ".gormlin-fs-*")
-	if err != nil {
-		return nil, err
-	}
-	stage := out.Name()
-	keepStage := false
-	defer func() {
-		if !keepStage {
-			removeStage(stage)
-		}
-	}()
-	if err = out.Close(); err != nil {
-		return nil, err
-	}
+	mutationStep("checked")
 	mode := os.FileMode(0644)
 	if destinationInfo != nil {
 		mode = destinationInfo.Mode() & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
 	}
-	out, err = os.OpenFile(stage, os.O_WRONLY|os.O_TRUNC, mode)
+	out, stage, err := folder.createStage(mode)
 	if err != nil {
 		return nil, err
 	}
+	keepStage := false
+	defer func() {
+		if !keepStage {
+			folder.removeStage(stage)
+		}
+	}()
 	hash := sha256.New()
 	_, err = io.Copy(io.MultiWriter(out, hash), in)
 	if err == nil {
 		err = out.Chmod(mode)
 	}
 	if err == nil && destinationInfo != nil {
-		err = preserveMetadata(destination, stage, destinationInfo)
+		err = folder.preserveMetadata(name, stage, out, destinationInfo)
 	}
 	if err == nil {
 		err = out.Sync()
+	}
+	var written os.FileInfo
+	if err == nil {
+		written, err = out.Stat()
 	}
 	closeErr := out.Close()
 	if err != nil {
@@ -128,11 +126,12 @@ func copyFile(ctx context.Context, source, destination string, overwrite bool) (
 	if closeErr != nil {
 		return nil, closeErr
 	}
+	mutationStep("staged")
 	copied := &copiedIdentity{info: info, hash: hex.EncodeToString(hash.Sum(nil))}
-	if err := copied.check(source); err != nil {
+	if err := copied.check(func() (*os.File, error) { return OpenRead(ctx, "move", source) }); err != nil {
 		return nil, err
 	}
-	if err := rejectSameFile(source, destination); err != nil {
+	if err := rejectSameFile(info, folder, name); err != nil {
 		return nil, err
 	}
 	if ctx != nil && ctx.Err() != nil {
@@ -145,7 +144,8 @@ func copyFile(ctx context.Context, source, destination string, overwrite bool) (
 			return nil, err
 		}
 	}
-	if err := publishReplacement(stage, destination, overwrite && destinationInfo != nil); err != nil {
+	mutationStep("rechecked")
+	if err := folder.publish(stage, name, overwrite && destinationInfo != nil, written); err != nil {
 		var uncertain *publicationUncertain
 		keepStage = errors.As(err, &uncertain)
 		return nil, err

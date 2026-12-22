@@ -25,6 +25,12 @@ func publishReplacement(stage, destination string, existing bool) error {
 // visible, and only its durability is unknown.
 func syncParent(path string) error {
 	dir, err := os.Open(filepath.Dir(path))
+	return syncFolder(dir, err, path)
+}
+
+// syncFolder is syncParent for a folder that is already open, or whose open
+// failed with err. It closes the folder.
+func syncFolder(dir *os.File, err error, path string) error {
 	if err == nil {
 		err = dir.Sync()
 		if closeErr := dir.Close(); err == nil {

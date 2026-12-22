@@ -38,13 +38,23 @@ func beginMutation(ctx context.Context, action string) (func(), error) {
 	return func() { <-mutationGate }, nil
 }
 
+// testHookMutation runs between a mutation's check and each later step; tests
+// swap the folder there.
+var testHookMutation func(step string)
+
+func mutationStep(step string) {
+	if testHookMutation != nil {
+		testHookMutation(step)
+	}
+}
+
 type fileSnapshot struct {
 	info os.FileInfo
 	data []byte
 }
 
-func snapshotFile(ctx context.Context, action, path string) (*fileSnapshot, error) {
-	f, err := OpenRead(ctx, action, path)
+func snapshotFile(folder *mutationFolder, name string) (*fileSnapshot, error) {
+	f, err := folder.open(name)
 	if err != nil {
 		return nil, err
 	}
@@ -54,29 +64,38 @@ func snapshotFile(ctx context.Context, action, path string) (*fileSnapshot, erro
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%q is not a regular file", path)
+		return nil, fmt.Errorf("%q is not a regular file", folder.entry(name))
 	}
 	data, err := io.ReadAll(f)
 	if err != nil {
 		return nil, err
 	}
 	s := &fileSnapshot{info: info, data: data}
-	if err := s.check(path); err != nil {
+	if err := s.check(folder, name); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *fileSnapshot) check(path string) error {
-	info, err := os.Stat(path)
+func (s *fileSnapshot) check(folder *mutationFolder, name string) error {
+	info, err := folder.stat(name)
 	if err == nil && os.SameFile(s.info, info) && info.Mode() == s.info.Mode() && info.ModTime() == s.info.ModTime() {
-		data, readErr := os.ReadFile(path)
+		data, readErr := folder.readAll(name)
 		if readErr == nil && bytes.Equal(data, s.data) {
 			return nil
 		}
 		err = readErr
 	}
-	return newToolError(CodeHashMismatch, fmt.Sprintf("the file %q changed while preparing replacement; re-read before retrying; no replacement was published", path), err)
+	return newToolError(CodeHashMismatch, fmt.Sprintf("the file %q changed while preparing replacement; re-read before retrying; no replacement was published", folder.entry(name)), err)
+}
+
+func (f *mutationFolder) readAll(name string) ([]byte, error) {
+	file, err := f.open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(file)
 }
 
 // Resolve existing links for content writes; do not replace a symlink itself.
@@ -97,7 +116,8 @@ var flushParent = syncParent
 
 // recheckContentTarget re-resolves a target that contentTarget already resolved.
 // The resolved absolute path is what the rename publishes to, so a symlinked
-// ancestor retargeted after resolution would send the write somewhere else.
+// ancestor retargeted after resolution would send the write somewhere else
+// (at the Project tier the open folder holds it, and this only says so).
 // Comparing the fresh resolution with the resolved path refuses that redirect.
 // A create has no resolvable final name; there both calls return the path
 // unchanged, and the write lands in the directory that was resolved to.
@@ -109,82 +129,82 @@ func recheckContentTarget(path string) error {
 	return newToolError(CodeHashMismatch, fmt.Sprintf("the write target %q moved after it was resolved; re-read before retrying; no replacement was published", path), err)
 }
 
-func removeStage(path string) {
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		slog.Warn("fs staging cleanup failed", "module", fsModule, "path", path, "error", err, "receipt", true)
+func (f *mutationFolder) removeStage(name string) {
+	if err := f.remove(name); err != nil && !os.IsNotExist(err) {
+		slog.Warn("fs staging cleanup failed", "module", fsModule, "path", f.entry(name), "error", err, "receipt", true)
 	}
 }
 
-// stagedWrite never truncates the destination. The last recheck detects observed
-// external changes, but cannot provide compare-and-swap against external writers.
-func stagedWrite(ctx context.Context, path string, data []byte, overwrite bool, before *fileSnapshot) error {
+// stagedWrite never truncates the destination, and returns the file it
+// published. The last recheck detects observed external changes, but cannot
+// provide compare-and-swap against external writers.
+func stagedWrite(ctx context.Context, folder *mutationFolder, name string, data []byte, overwrite bool, before *fileSnapshot) (os.FileInfo, error) {
 	mode := os.FileMode(0644)
 	if before != nil {
 		mode = before.info.Mode() & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".gormlin-fs-*")
+	f, stage, err := folder.createStage(mode)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	stage := f.Name()
 	keepStage := false
 	defer func() {
 		if !keepStage {
-			removeStage(stage)
+			folder.removeStage(stage)
 		}
 	}()
-	if err = f.Close(); err != nil {
-		return err
-	}
-	f, err = os.OpenFile(stage, os.O_WRONLY|os.O_TRUNC, mode)
-	if err != nil {
-		return err
-	}
 	_, err = f.Write(data)
 	if err == nil {
 		err = f.Chmod(mode)
 	}
 	if err == nil && before != nil {
-		err = preserveMetadata(path, stage, before.info)
+		err = folder.preserveMetadata(name, stage, f, before.info)
 	}
 	if err == nil {
 		err = f.Sync()
 	}
+	var written os.FileInfo
+	if err == nil {
+		written, err = f.Stat()
+	}
 	closeErr := f.Close()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if closeErr != nil {
-		return closeErr
+		return nil, closeErr
 	}
+	mutationStep("staged")
 	// Everything above works on a private stage. Only the recheck and the
 	// rename touch the shared path, so only they hold the in-process gate: a
 	// slow read, sync or metadata copy no longer stalls every other fs mutation.
 	unlock, err := beginMutation(ctx, "publish")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer unlock()
 	if before != nil {
-		if err = before.check(path); err != nil {
-			return err
+		if err = before.check(folder, name); err != nil {
+			return nil, err
 		}
 	}
-	// path is already resolved whenever an existing file is replaced, so a
+	// The path is already resolved whenever an existing file is replaced, so a
 	// retargeted ancestor is detectable here, right before publication.
+	path := folder.entry(name)
 	if overwrite {
 		if err = recheckContentTarget(path); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	if err = publishReplacement(stage, path, overwrite); err != nil {
+	mutationStep("rechecked")
+	if err = folder.publish(stage, name, overwrite, written); err != nil {
 		var uncertain *publicationUncertain
 		keepStage = errors.As(err, &uncertain)
-		return err
+		return nil, err
 	}
-	slog.InfoContext(ctx, "fs replacement published", "module", fsModule, "path", path,
+	slog.InfoContext(ctx, "fs replacement published", "module", fsModule, "path", path, "folder_handle", folder.held(),
 		"overwrite", overwrite, "guarded", before != nil, "external_guard", "prepublication_recheck_not_cas", "receipt", true)
-	return nil
+	return written, nil
 }
 
 // Keep the typed mismatch visible through Registry's error-to-transcript path.

@@ -28,6 +28,30 @@ func requireFile(t *testing.T, path, want string) {
 	}
 }
 
+// moveThrough moves source as fs move does: both folders opened, then the entry.
+func moveThrough(b *ReadBoundary, source, destination string, overwrite bool) (ReadVerdict, error) {
+	from, name, verdict, err := b.OpenWriteFolder(source, false)
+	if from == nil {
+		return verdict, err
+	}
+	defer from.Close()
+	to, toName, verdict, err := b.OpenWriteFolder(destination, false)
+	if to == nil {
+		return verdict, err
+	}
+	defer to.Close()
+	return from.Rename(name, source, to, toName, overwrite, nil)
+}
+
+func appendThrough(b *ReadBoundary, path string) (*os.File, bool, ReadVerdict, error) {
+	folder, name, verdict, err := b.OpenWriteFolder(path, false)
+	if folder == nil {
+		return nil, false, verdict, err
+	}
+	defer folder.Close()
+	return folder.OpenAppend(name, path)
+}
+
 // afterOpening runs swap once, right after the boundary has confirmed the
 // open file at path: the moment between a check and the effect it allows.
 func afterOpening(t *testing.T, path string, swap func()) {
@@ -68,7 +92,7 @@ func TestProjectMoveMovesOnlyTheFileThatWasChecked(t *testing.T) {
 				}
 				writeTestFile(t, source, "SWAPPED IN")
 			})
-			verdict, err := NewReadBoundary([]string{base}, nil, CredentialSources{}).Move(source, destination, overwrite)
+			verdict, err := moveThrough(NewReadBoundary([]string{base}, nil, CredentialSources{}), source, destination, overwrite)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +122,7 @@ func TestProjectMoveKeepsOrdinaryMoves(t *testing.T) {
 	at := func(parts ...string) string { return filepath.Join(append([]string{base}, parts...)...) }
 	move := func(from, to string, overwrite bool) error {
 		t.Helper()
-		verdict, err := boundary.Move(from, to, overwrite)
+		verdict, err := moveThrough(boundary, from, to, overwrite)
 		if err == nil && !verdict.Allowed {
 			t.Fatalf("move of %s was refused: %+v", from, verdict)
 		}
@@ -166,16 +190,16 @@ func TestProjectWriteFoldersAreProjectFoldersOutsideGitMetadata(t *testing.T) {
 	added, _ := openBoundaryFolder(filepath.Join(base, "added"), ReadPathAddedFolder, "rule")
 	boundary.folders = append(boundary.folders, added)
 	for _, path := range []string{filepath.Join(project, ".git", "config"), filepath.Join(base, "added", "x.txt"), filepath.Join(base, "x.txt")} {
-		if file, _, verdict, err := boundary.OpenAppend(path); file != nil || err != nil || verdict.Allowed {
+		if file, _, verdict, err := appendThrough(boundary, path); file != nil || err != nil || verdict.Allowed {
 			t.Fatalf("append to %s: %v %+v %v", path, file != nil, verdict, err)
 		}
-		if verdict, err := boundary.Move(filepath.Join(project, "a.txt"), path, true); err != nil || verdict.Allowed {
+		if verdict, err := moveThrough(boundary, filepath.Join(project, "a.txt"), path, true); err != nil || verdict.Allowed {
 			t.Fatalf("move to %s: %+v %v", path, verdict, err)
 		}
 	}
 	requireFile(t, filepath.Join(project, "a.txt"), "a")
 	for _, created := range []bool{true, false} {
-		file, new, _, err := boundary.OpenAppend(filepath.Join(project, "log.txt"))
+		file, new, _, err := appendThrough(boundary, filepath.Join(project, "log.txt"))
 		if err != nil || file == nil || new != created {
 			t.Fatalf("append: created=%t %v", new, err)
 		}
@@ -185,4 +209,38 @@ func TestProjectWriteFoldersAreProjectFoldersOutsideGitMetadata(t *testing.T) {
 		}
 	}
 	requireFile(t, filepath.Join(project, "log.txt"), "line\nline\n")
+}
+
+// The write was allowed on a path; its folder can be another one of the
+// project by the time it is opened. The entry is checked in the folder that
+// was opened: a credential location or .git there is not written.
+func TestProjectWriteChecksTheEntryInTheOpenedFolder(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeTestFile(t, filepath.Join(home, ".git", "config"), "config")
+	writeTestFile(t, filepath.Join(home, ".ssh", "id"), "key")
+	writeTestFile(t, filepath.Join(home, "sub", "x"), "x")
+	boundary := NewReadBoundary([]string{home}, nil, CredentialSources{})
+	for _, path := range []string{".ssh", ".netrc", ".git", filepath.Join(".ssh", "new", "id"), filepath.Join(".git", "new", "x")} {
+		for _, create := range []bool{false, true} {
+			folder, _, verdict, err := boundary.OpenWriteFolder(filepath.Join(home, path), create)
+			if folder != nil || err == nil && verdict.Allowed || err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("%s create=%t: opened=%t %+v %v", path, create, folder != nil, verdict, err)
+			}
+		}
+	}
+	for _, made := range []string{filepath.Join(".ssh", "new"), filepath.Join(".git", "new")} {
+		if _, err := os.Lstat(filepath.Join(home, made)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s was made: %v", made, err)
+		}
+	}
+	folder, name, _, err := boundary.OpenWriteFolder(filepath.Join(home, "sub", "a", "b", "f"), true)
+	if err != nil || folder == nil || name != "f" {
+		t.Fatalf("new folders: %q %v", name, err)
+	}
+	folder.Close()
 }

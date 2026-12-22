@@ -56,20 +56,6 @@ func OpenRead(ctx context.Context, action, path string) (*os.File, error) {
 	return file, nil
 }
 
-// publishMove renames source to destination: at the Project tier the file the
-// boundary checked, otherwise by name.
-func publishMove(ctx context.Context, source, destination string, overwrite bool) error {
-	boundary := tools.ReadBoundaryFrom(ctx)
-	if boundary == nil {
-		return publishFile(source, destination, overwrite)
-	}
-	verdict, err := boundary.Move(source, destination, overwrite)
-	if err == nil && !verdict.Allowed {
-		return readRefused(ctx, "move", verdict)
-	}
-	return err
-}
-
 func readRefused(ctx context.Context, action string, verdict tools.ReadVerdict) error {
 	logReadRefusal(ctx, action, verdict)
 	return &Error{Code: CodeDenied, Action: action, Refused: true,

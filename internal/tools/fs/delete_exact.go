@@ -17,6 +17,7 @@ import (
 type deletePlan struct {
 	rawPath, parent, leaf string
 	parentInfo            os.FileInfo
+	folder                *mutationFolder
 	root                  *os.Root
 	external, recursive   bool
 	entries               []deleteEntry
@@ -38,11 +39,20 @@ func planDelete(ctx context.Context, project, path string, recursive bool) (*del
 	if filepath.Dir(clean) == clean {
 		return nil, newToolError(CodeDenied, "The filesystem root cannot be removed.", nil)
 	}
-	root, err := os.OpenRoot(parent)
+	mutationStep("checked")
+	// At the Project tier the folder is opened by the read boundary, which
+	// proves it is in the project; everything below goes through its handle.
+	folder, leaf, err := openFolder(ctx, "delete", filepath.Join(parent, filepath.Base(clean)), false)
 	if err != nil {
 		return nil, err
 	}
-	p := &deletePlan{rawPath: path, parent: parent, leaf: filepath.Base(clean), root: root, recursive: recursive}
+	var root *os.Root
+	if folder.held() {
+		root = folder.dir.Root()
+	} else if root, err = os.OpenRoot(parent); err != nil {
+		return nil, err
+	}
+	p := &deletePlan{rawPath: path, parent: parent, leaf: leaf, folder: folder, root: root, recursive: recursive}
 	p.parentInfo, err = root.Lstat(".")
 	if err != nil {
 		p.close()
@@ -175,6 +185,7 @@ func (p *deletePlan) execute(ctx context.Context, checked bool) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
+	mutationStep("rechecked")
 	if !p.external && p.entries[0].info.IsDir() {
 		// RemoveAll can have removed some entries before an error.
 		return -1, p.root.RemoveAll(p.leaf)

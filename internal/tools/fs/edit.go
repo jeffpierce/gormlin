@@ -48,11 +48,17 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	if err != nil {
 		return it.ToolResult{}, newToolError(CodePath, "could not resolve edit target", err)
 	}
-	before, err := snapshotFile(ctx, "edit", path)
+	folder, name, err := openFolder(ctx, "edit", path, false)
+	defer folder.close()
+	var before *fileSnapshot
+	if err == nil {
+		before, err = snapshotFile(folder, name)
+	}
 	if err != nil {
 		slog.Default().InfoContext(ctx, "fs edit read failed", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be read", rawPath), err)
 	}
+	mutationStep("checked")
 	data := before.data
 	if expectedHash != "" {
 		actualHash := sha256Hex(data)
@@ -86,7 +92,7 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 		content = strings.ReplaceAll(content, "\n", "\r\n")
 	}
 	encoded := encodeEditedText(content, encoding)
-	if err := stagedWrite(ctx, path, encoded, true, before); err != nil {
+	if _, err := stagedWrite(ctx, folder, name, encoded, true, before); err != nil {
 		slog.Default().ErrorContext(ctx, "fs edit write failed", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, mutationError(fmt.Sprintf("the edited content could not be written to %q", rawPath), err)
 	}
