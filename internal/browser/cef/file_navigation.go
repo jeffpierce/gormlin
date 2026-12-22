@@ -8,16 +8,22 @@ package cef
 import "C"
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"strings"
 	"sync"
 	"time"
 )
 
 // FileNavigationGate decides one file: URL a frame is about to open, or
-// (resource) an image, style or script a page is about to load: nil lets it.
+// (resource) an image, style or script a page is about to load. An allowed
+// file comes back open and the page is served from it (file_serve.go); a
+// missing one is an fs.ErrNotExist error. No file and no error: the gate no
+// longer holds, and Chromium loads the file itself.
 // It runs on CEF's UI or IO thread inside the callback that asks, so it must
 // not wait on those threads or call back into the Host.
-type FileNavigationGate func(url string, resource bool) error
+type FileNavigationGate func(url string, resource bool) (*os.File, error)
 
 // replacedFileKeep bounds how long a file a frame stopped showing is
 // remembered; it covers the longest capture plus the picture's own lag.
@@ -139,18 +145,25 @@ func goCefFileResourceAllowed(browserID C.int, raw *C.ushort, rawLen C.int) C.in
 	return page.allowed(decodeUTF16(raw, rawLen), true)
 }
 
-func (p filePage) allowed(url string, resource bool) C.int {
-	owner := p.handle
-	gate := fileScopes.gate(owner)
-	if gate == nil {
-		owner = p.opener
-		gate = fileScopes.gate(owner)
+// gate is the page's own gate, or its opener's, and whose it is.
+func (p filePage) gate() (FileNavigationGate, Handle) {
+	if gate := fileScopes.gate(p.handle); gate != nil {
+		return gate, p.handle
 	}
+	return fileScopes.gate(p.opener), p.opener
+}
+
+func (p filePage) allowed(url string, resource bool) C.int {
+	gate, owner := p.gate()
 	if gate == nil {
 		return 1
 	}
 	started := time.Now()
-	if gate(url, resource) == nil {
+	file, err := gate(url, resource)
+	if file != nil {
+		_ = file.Close()
+	}
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		return 1
 	}
 	if h := getActiveHost(); h != nil {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -35,8 +36,11 @@ type DocumentReader func(ctx context.Context) (DocumentIdentity, error)
 
 // GuardFileNavigation has gate decide every local file the bound browser's
 // page is about to open, or (resource) load as an image, style or script,
-// while this action's run drives it. nil removes it.
-type GuardFileNavigation func(ctx context.Context, gate func(url string, resource bool) error)
+// while this action's run drives it. An allowed file comes back open, and the
+// page must be given that file's bytes, never the path again; a missing one is
+// an error that is fs.ErrNotExist. No file and no error: not held to the gate.
+// nil removes it.
+type GuardFileNavigation func(ctx context.Context, gate func(url string, resource bool) (*os.File, error))
 
 // replacedPixels is how long a picture can still show a page after another
 // replaced it. Chromium keeps the old page on screen until the new one draws
@@ -91,13 +95,26 @@ func (f *Family) shownDocument(ctx context.Context, action string, since time.Ti
 // refuseFileDocument checks one document URL, one the browser process names
 // or the one a page read reports it walked, against the read boundary.
 func (f *Family) refuseFileDocument(ctx context.Context, action, source, url string) error {
+	file, err := f.openFileDocument(ctx, action, source, url)
+	if file != nil {
+		_ = file.Close()
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // the browser shows its own not-found page
+	}
+	return err
+}
+
+// openFileDocument is refuseFileDocument that keeps an allowed file open, so
+// what was checked is what is read. A missing file is its open error.
+func (f *Family) openFileDocument(ctx context.Context, action, source, url string) (*os.File, error) {
 	boundary := tools.ReadBoundaryFrom(ctx)
 	if boundary == nil {
-		return nil
+		return nil, nil
 	}
 	path, isFile, parseErr := tools.FileURLPath(url)
 	if !isFile {
-		return nil
+		return nil, nil
 	}
 	verdict := tools.ReadVerdict{PathClass: tools.ReadPathUnresolvable, Rule: tools.ReadRuleBoundary,
 		Reason: "project mode reads only local file URLs that can be resolved to a path"}
@@ -107,12 +124,8 @@ func (f *Family) refuseFileDocument(ctx context.Context, action, source, url str
 		// Opened, not only resolved: a hard link to a credential file is told
 		// by the file, not by its path.
 		file, opened, err := boundary.Open(path)
-		if file != nil {
-			_ = file.Close()
-			return nil
-		}
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil // the browser shows its own not-found page
+		if file != nil || errors.Is(err, fs.ErrNotExist) {
+			return file, err
 		}
 		if verdict.Cause = opened.Cause; err == nil {
 			verdict = opened
@@ -128,7 +141,7 @@ func (f *Family) refuseFileDocument(ctx context.Context, action, source, url str
 	case "navigation":
 		what = "the page tried to open a local file and was stopped, so the tab still shows the page it had: "
 	}
-	return newError(CodeDenied, action, "browser "+action+" is refused: "+what+verdict.RefusalText("browser"), parseErr)
+	return nil, newError(CodeDenied, action, "browser "+action+" is refused: "+what+verdict.RefusalText("browser"), parseErr)
 }
 
 // confirmCapturedDocument rejects an image when Chromium's main-frame

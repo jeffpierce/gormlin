@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_external.h"
 
 /* Which documents a browser shows, answered by the browser process on the CEF
  * UI thread. Every URL here is Chromium's committed URL for a frame; nothing
@@ -123,4 +124,34 @@ int shim_file_resource_refused(cef_browser_t* browser, cef_request_t* request, i
                                                        (unsigned short*)url->str, (int)url->length);
   if (url != NULL) p_cef_string_userfree_utf16_free(url);
   return refused;
+}
+
+/* CEF's IO thread: a gated page's file comes from the handle the gate opened. */
+static cef_resource_handler_t* CEF_CALLBACK file_resource(cef_resource_request_handler_t* self,
+    cef_browser_t* browser, cef_frame_t* frame, cef_request_t* request) {
+  cef_resource_handler_t* handler = NULL;
+  cef_string_userfree_t url = request != NULL ? request->get_url(request) : NULL;
+  int served = browser != NULL && file_url(url);
+  (void)self;
+  if (url != NULL) p_cef_string_userfree_utf16_free(url);
+  if (served) handler = shim_external_file(browser->get_identifier(browser), request); /* takes request */
+  else if (request != NULL) request->base.release(&request->base);
+  if (frame != NULL) frame->base.release(&frame->base);
+  if (browser != NULL) browser->base.release(&browser->base);
+  return handler;
+}
+
+void shim_file_serve(cef_resource_request_handler_t* handler) {
+  handler->get_resource_handler = file_resource;
+}
+
+cef_resource_request_handler_t* shim_file_resource_handler(cef_request_t* request) {
+  cef_resource_request_handler_t* handler = NULL;
+  cef_string_userfree_t url = request != NULL ? request->get_url(request) : NULL;
+  if (file_url(url)) {
+    handler = (cef_resource_request_handler_t*)shim_nav_rc_new(sizeof(*handler), sizeof(*handler));
+    if (handler != NULL) shim_file_serve(handler);
+  }
+  if (url != NULL) p_cef_string_userfree_utf16_free(url);
+  return handler;
 }

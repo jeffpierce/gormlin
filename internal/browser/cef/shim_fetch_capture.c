@@ -43,11 +43,13 @@ static cef_resource_request_handler_t* CEF_CALLBACK f_resource_request(
     cef_request_t* request, int is_navigation, int is_download,
     const cef_string_t* request_initiator, int* disable_default_handling) {
   (void)self; (void)is_download; (void)request_initiator;
+  cef_resource_request_handler_t* handler = NULL;
   if (shim_file_resource_refused(browser, request, is_navigation)) *disable_default_handling = 1;
+  else handler = shim_file_resource_handler(request);
   if (request) request->base.release(&request->base);
   if (frame) frame->base.release(&frame->base);
   if (browser) browser->base.release(&browser->base);
-  return NULL; /* the request context's own handler, if any, is asked next */
+  return handler; /* NULL: the request context's own handler, if any, is asked next */
 }
 
 void shim_fetch_capture_hooks(cef_load_handler_t* load, cef_request_handler_t* request) {

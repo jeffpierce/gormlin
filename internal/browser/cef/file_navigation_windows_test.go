@@ -154,14 +154,14 @@ func TestAgentBrowserFileNavigation(t *testing.T) {
 	// Gated: the same link, a script, history and an iframe open nothing.
 	var mu sync.Mutex
 	var stopped []string
-	session.SetFileNavigationGate(func(url string, _ bool) error {
+	session.SetFileNavigationGate(func(url string, _ bool) (*os.File, error) {
 		if !strings.Contains(url, "/outside/") {
-			return nil
+			return nil, nil // not held: Chromium loads it
 		}
 		mu.Lock()
 		stopped = append(stopped, url)
 		mu.Unlock()
-		return errors.New("outside")
+		return nil, errors.New("outside")
 	})
 	for name, act := range map[string]func(){
 		"link":    func() { _ = session.Click(ctx, 50, 50) },
@@ -183,14 +183,14 @@ func TestAgentBrowserFileNavigation(t *testing.T) {
 			}
 			until("outside page for history", at(outside))
 			home()
-			session.SetFileNavigationGate(func(url string, _ bool) error {
+			session.SetFileNavigationGate(func(url string, _ bool) (*os.File, error) {
 				if !strings.Contains(url, "/outside/") {
-					return nil
+					return nil, nil // not held: Chromium loads it
 				}
 				mu.Lock()
 				stopped = append(stopped, url)
 				mu.Unlock()
-				return errors.New("outside")
+				return nil, errors.New("outside")
 			})
 		}
 		time.Sleep(300 * time.Millisecond)

@@ -2,6 +2,8 @@ package browser
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -17,10 +19,27 @@ import (
 func TestProjectActionGatesTheFilesItsPageOpens(t *testing.T) {
 	fx := newFileTabFixture(t)
 	url := fx.inURL
+	if err := os.WriteFile(filepath.Join(fx.project, "page.html"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var gate func(string, bool) error
+	guard := func(_ context.Context, next func(string, bool) (*os.File, error)) {
+		if gate = nil; next != nil {
+			gate = func(url string, resource bool) error {
+				file, err := next(url, resource)
+				if (file != nil) != (err == nil && strings.HasPrefix(url, "file:")) {
+					t.Fatalf("%s: file=%t err=%v", url, file != nil, err)
+				}
+				if file != nil {
+					file.Close()
+				}
+				return err
+			}
+		}
+	}
 	f := &Family{DOM: documentDOM{fixedSnapshotDOM: fixedSnapshotDOM{text: "PAGE TEXT"}, bound: &url}, Document: showing(&url),
 		Snapshots:           readsnap.New(readsnap.Options{}),
-		GuardFileNavigation: func(_ context.Context, next func(string, bool) error) { gate = next },
+		GuardFileNavigation: guard,
 		AdmitMutation:       func(ctx context.Context, _ string) (context.Context, error) { return ctx, nil }}
 	onNavigate := func() {}
 	f.Navigation = func(context.Context, string, string) seam.BrowserNavigationReceipt {

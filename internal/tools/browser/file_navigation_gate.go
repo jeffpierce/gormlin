@@ -2,7 +2,10 @@ package browser
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
+	"os"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -35,19 +38,19 @@ func (f *Family) guardFileNavigation(ctx context.Context, action string) {
 	// The gate outlives this call: it keeps the call's identity for its log
 	// lines, not its cancellation.
 	gateCtx := context.WithoutCancel(ctx)
-	f.GuardFileNavigation(ctx, func(url string, resource bool) error {
+	f.GuardFileNavigation(ctx, func(url string, resource bool) (*os.File, error) {
 		source := "navigation"
 		if resource {
 			source = "page_resource"
 		}
-		err := f.refuseFileDocument(tools.WithReadBoundary(gateCtx, boundary.Renewed()), action, source, url)
+		file, err := f.openFileDocument(tools.WithReadBoundary(gateCtx, boundary.Renewed()), action, source, url)
 		// A page missing one image still loaded, so that is only logged.
-		if err != nil && !resource {
+		if err != nil && !resource && !errors.Is(err, fs.ErrNotExist) {
 			f.stopped.mu.Lock()
 			f.stopped.operation, f.stopped.refusal = operation, err
 			f.stopped.mu.Unlock()
 		}
-		return err
+		return file, err
 	})
 }
 

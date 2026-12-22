@@ -266,6 +266,10 @@ void shim_file_frame_committed(cef_browser_t* browser, cef_frame_t* frame);
 int shim_file_url_refused(cef_browser_t* browser, const cef_string_t* url);
 int shim_file_navigation_refused(cef_browser_t* browser, cef_request_t* request);
 int shim_file_resource_refused(cef_browser_t* browser, cef_request_t* request, int is_navigation);
+/* Serve a gated page's file: requests from the file the gate opened: a new
+ * handler for one request (NULL when it is no file), or added to one. */
+cef_resource_request_handler_t* shim_file_resource_handler(cef_request_t* request);
+void shim_file_serve(cef_resource_request_handler_t* handler);
 
 void shim_native_navigation_install(cef_client_t* client);
 void shim_native_document_commit(int handle, cef_browser_t* browser,
