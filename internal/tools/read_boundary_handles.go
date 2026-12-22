@@ -85,6 +85,9 @@ func (d *DirHandle) IsStillAt(path string) bool {
 	return err == nil && verdict.Allowed && verdict.checked != nil && os.SameFile(verdict.checked, self)
 }
 
+// LeadsElsewhere is leadsElsewhere for the fs walk.
+func LeadsElsewhere(info fs.FileInfo) bool { return leadsElsewhere(info) }
+
 // leadsElsewhere is an entry that can lead out of its folder: a link, a
 // junction or any other reparse point.
 func leadsElsewhere(info fs.FileInfo) bool {

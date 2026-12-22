@@ -48,6 +48,8 @@ func (p *FacePermissions) installed() (tools.PermissionAuthority, RoleConversati
 }
 func (p *FacePermissions) ResumeAfterDeclinedClose() { p.mu.Lock(); p.closing = false; p.mu.Unlock() }
 
+var _ tools.PathRuleAuthority = (*FacePermissions)(nil)
+
 // Risk is the MCP review lookup the registry needs beside the authority.
 func (p *FacePermissions) Risk(server, tool string) toolperm.Risk {
 	p.mu.RLock()
@@ -70,6 +72,16 @@ func (p *FacePermissions) Evaluate(req toolperm.Request) toolperm.Verdict {
 			Reason: "the tool permission authority is not installed yet, so this face call was not run"}
 	}
 	return a.Evaluate(req)
+}
+
+// PathScopes implements tools.PathRuleAuthority. With no authority there is
+// nothing to walk: Evaluate refused the call.
+func (p *FacePermissions) PathScopes(g *seam.OperatorGrantSnapshot, req toolperm.Request) []string {
+	a, _, _ := p.installed()
+	if rules, ok := a.(tools.PathRuleAuthority); ok {
+		return rules.PathScopes(g, req)
+	}
+	return nil
 }
 
 // Ask implements tools.PermissionAuthority.

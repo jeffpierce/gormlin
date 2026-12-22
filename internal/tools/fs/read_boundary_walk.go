@@ -21,6 +21,8 @@ type boundedWalk struct {
 	root     string
 	dirs     map[string]*tools.DirHandle
 	refused  int
+	rules    *tools.WalkRules // nil when no path rule can decide the walk
+	done     bool             // the caller ended the walk
 }
 
 func newBoundedWalk(ctx context.Context, root string) *boundedWalk {
@@ -109,14 +111,20 @@ func (w *boundedWalk) deny(ctx context.Context, action string, verdict tools.Rea
 // into or read. err is an entry the walk could not read.
 func (w *boundedWalk) Walk(ctx context.Context, action string, fn func(path string, entry fs.DirEntry, err error, item walkItem) error) error {
 	if w.boundary == nil {
+		if w.rules = tools.NewWalkRules(ctx, w.root, ""); w.rules != nil {
+			defer w.rules.Log(ctx)
+			return w.walkRuled(ctx, action, w.root, w.rules.Root(), fn)
+		}
 		return filepath.WalkDir(w.root, func(path string, entry fs.DirEntry, err error) error {
 			return fn(path, entry, err, walkItem{walk: w, ctx: ctx, action: action, path: path, admitted: true})
 		})
 	}
+	defer func() { w.rules.Log(ctx) }()
 	verdict := w.boundary.CheckDecided(w.root)
 	if !verdict.Allowed {
 		return readRefused(ctx, action, verdict)
 	}
+	w.rules = tools.NewWalkRules(ctx, w.root, verdict.Path)
 	info, err := w.boundary.Lstat(w.root)
 	if err != nil {
 		return fn(w.root, nil, err, walkItem{walk: w, ctx: ctx, action: action, path: w.root})
@@ -197,38 +205,7 @@ func (w *boundedWalk) walkDir(ctx context.Context, action, path string, entry fs
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	for _, child := range entries {
-		childPath := filepath.Join(path, child.Name())
-		info, verdict, err := dir.CheckChild(child.Name(), childPath)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		var result error
-		switch {
-		case err != nil:
-			result = fn(childPath, child, err, walkItem{walk: w, ctx: ctx, action: action, path: childPath})
-		default:
-			item := walkItem{walk: w, ctx: ctx, action: action, path: childPath, admitted: verdict.Allowed, verdict: verdict, dir: dir, info: info}
-			if !verdict.Allowed {
-				w.deny(ctx, action, verdict)
-				result = fn(childPath, child, nil, item)
-				break
-			}
-			if !(info.IsDir() && info.Mode().Type() == fs.ModeDir) {
-				result = fn(childPath, child, nil, item)
-				break
-			}
-			sub, opened, openErr := dir.OpenSubdir(child.Name(), childPath, verdict)
-			switch {
-			case openErr != nil:
-				result = fn(childPath, child, openErr, walkItem{walk: w, ctx: ctx, action: action, path: childPath})
-			case sub == nil:
-				w.deny(ctx, action, opened)
-				item.admitted, item.verdict = false, opened
-				result = fn(childPath, child, nil, item)
-			default:
-				result = w.walkDir(ctx, action, childPath, child, sub, fn)
-			}
-		}
+		result := w.walkChild(ctx, action, path, child, dir, fn)
 		if result == filepath.SkipDir {
 			if child.IsDir() {
 				continue
@@ -242,36 +219,49 @@ func (w *boundedWalk) walkDir(ctx context.Context, action, path string, entry fs
 	return nil
 }
 
-// ignoreOpener opens a .gitignore the walk's rules come from. At the Project
-// tier a .gitignore that leads outside the boundary is not read; the walk
-// then has no rules from it, and the refusal is logged with its cause.
-func (w *boundedWalk) ignoreOpener(ctx context.Context, action string) func(string) (*os.File, error) {
-	if w.boundary == nil {
-		return os.Open
+func (w *boundedWalk) walkChild(ctx context.Context, action, path string, child fs.DirEntry, dir *tools.DirHandle,
+	fn func(string, fs.DirEntry, error, walkItem) error) error {
+	childPath := filepath.Join(path, child.Name())
+	info, verdict, err := dir.CheckChild(child.Name(), childPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
-	return func(path string) (*os.File, error) {
-		var file *os.File
-		var verdict tools.ReadVerdict
-		var err error
-		if dir, ok := w.dirs[filepath.Dir(path)]; ok {
-			// The folder is open and proven: read its .gitignore through it.
-			file, verdict, err = dir.OpenEntry(filepath.Base(path), path)
-		} else {
-			file, verdict, err = w.boundary.Open(path)
-		}
-		if err != nil {
-			return nil, err
-		}
-		if file == nil {
-			return nil, readRefused(ctx, action, verdict)
-		}
-		return file, nil
+	if err != nil {
+		return fn(childPath, child, err, walkItem{walk: w, ctx: ctx, action: action, path: childPath})
 	}
-}
-
-func (w *boundedWalk) notice() string {
-	if w.refused == 0 {
-		return ""
+	item := walkItem{walk: w, ctx: ctx, action: action, path: childPath, admitted: verdict.Allowed, verdict: verdict, dir: dir, info: info}
+	if !verdict.Allowed {
+		w.deny(ctx, action, verdict)
+		return fn(childPath, child, nil, item)
 	}
-	return tools.LeftOutNotice(w.refused) + " (counted as denied)."
+	plainFolder := info.IsDir() && info.Mode().Type() == fs.ModeDir
+	shown := w.shows(info, verdict.Path)
+	if !shown {
+		w.rules.LeaveOut()
+		item.admitted = false
+		if err := fn(childPath, child, nil, item); err != nil && err != filepath.SkipDir || !plainFolder {
+			return err
+		}
+	}
+	if !plainFolder {
+		return fn(childPath, child, nil, item)
+	}
+	var below []string
+	if !shown {
+		if below = w.rules.ShownBelow(verdict.Path); len(below) == 0 {
+			return nil
+		}
+	}
+	sub, opened, openErr := dir.OpenSubdir(child.Name(), childPath, verdict)
+	switch {
+	case openErr != nil:
+		return fn(childPath, child, openErr, walkItem{walk: w, ctx: ctx, action: action, path: childPath})
+	case sub == nil:
+		w.deny(ctx, action, opened)
+		item.admitted, item.verdict = false, opened
+		return fn(childPath, child, nil, item)
+	case !shown:
+		return w.walkBelow(ctx, action, childPath, child, sub, below, fn)
+	}
+	return w.walkDir(ctx, action, childPath, child, sub, fn)
 }

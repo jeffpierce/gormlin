@@ -3,7 +3,6 @@ package toolperm
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -49,13 +48,8 @@ func (a *Authority) EvaluateOperatorGrant(_ context.Context, g *seam.OperatorGra
 		// paths when a trusted DAG owner gave the worker a dedicated checkout.
 		req.Scopes = slices.Clone(req.Scopes)
 		for i, scope := range req.Scopes {
-			path, ok := strings.CutPrefix(scope, "path:")
-			if !ok {
-				continue
-			}
-			rel, err := filepath.Rel(g.ExecutionWorkspaceRoot, path)
-			if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				req.Scopes[i] = "path:" + filepath.Join(g.WorkspaceRoot, rel)
+			if path, ok := strings.CutPrefix(scope, "path:"); ok {
+				req.Scopes[i] = "path:" + OperatorPath(g, path)
 			}
 		}
 	}
