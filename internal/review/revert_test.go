@@ -16,7 +16,7 @@ func TestInverseCommitPreservesOtherWorkAndRecoversFiles(t *testing.T) {
 	ctx, root := context.Background(), t.TempDir()
 	git := func(args ...string) string {
 		t.Helper()
-		out, err := gitText(ctx, root, args...)
+		out, err := gitFixture(ctx, root, args...)
 		if err != nil {
 			t.Fatal(err)
 		}

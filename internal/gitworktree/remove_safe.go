@@ -40,7 +40,13 @@ func Remove(ctx context.Context, log *slog.Logger, repo, path string) error {
 	if err := guardCheckoutReparsePoints(ctx, log, path, "teardown"); err != nil {
 		return fail("worktree_junction_unlink", "Worktree %q was not removed: a junction inside it could not be unlinked first: %v", path, err)
 	}
-	_, gitErr := run(ctx, log, repo, "worktree", "remove", path)
+	// git's own check of the checkout runs a second git that reads the
+	// configuration of any submodule, so the same check is made here and git is
+	// told to skip its own. A locked worktree is still refused by git.
+	if err := removable(ctx, log, path); err != nil {
+		return fail("worktree_remove", "Cannot remove worktree %q: %v", path, err)
+	}
+	_, gitErr := run(ctx, log, repo, "worktree", "remove", "--force", path)
 	if gitErr == nil {
 		return nil
 	}
@@ -49,7 +55,7 @@ func Remove(ctx context.Context, log *slog.Logger, repo, path string) error {
 	}
 	_, registered, regErr := RegistrationAt(ctx, log, repo, path)
 	if regErr != nil || registered {
-		// git refused before deleting anything (uncommitted work, a lock), or its state cannot be read.
+		// git refused before deleting anything (a lock), or its state cannot be read.
 		return fail("worktree_remove", "Cannot remove worktree %q: %v", path, gitErr)
 	}
 	if err := RemoveLeftover(ctx, log, path); err != nil {
@@ -99,6 +105,9 @@ func OnlyDeletions(ctx context.Context, log *slog.Logger, path string) (bool, er
 			return false, nil
 		}
 		seen++
+	}
+	if inside, err := dirtySubmodules(ctx, log, path); err != nil || len(inside) > 0 {
+		return false, err
 	}
 	return seen > 0, nil
 }

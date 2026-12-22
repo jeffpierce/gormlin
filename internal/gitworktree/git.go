@@ -5,7 +5,6 @@
 package gitworktree
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -13,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/procspawn"
+	"github.com/jeffpierce/gormlin/internal/hostgit"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -42,23 +41,13 @@ func runRaw(ctx context.Context, log *slog.Logger, dir string, args ...string) (
 }
 
 func runRawEnv(ctx context.Context, log *slog.Logger, dir string, env []string, args ...string) (string, error) {
+	return runRequest(ctx, log, hostgit.Request{Dir: dir, Env: env, Args: args})
+}
+
+func runRequest(ctx context.Context, log *slog.Logger, request hostgit.Request) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	// Long paths on for every command: a repository file deep enough to cross
-	// the Windows 260-character limit under a worktree folder would otherwise
-	// fail add, status and remove of that same worktree. Other systems ignore it.
-	cmd := procspawn.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.longpaths=true"}, args...)...)
-	hide(cmd)
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(strings.ToUpper(entry), "GIT_") {
-			cmd.Env = append(cmd.Env, entry)
-		}
-	}
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "LANG=C")
-	cmd.Env = append(cmd.Env, env...)
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	verbArgs := args
+	verbArgs := request.Args
 	if verbArgs[0] == "--no-replace-objects" {
 		verbArgs = verbArgs[1:]
 	}
@@ -66,22 +55,25 @@ func runRawEnv(ctx context.Context, log *slog.Logger, dir string, env []string, 
 		verbArgs = verbArgs[2:]
 	}
 	verb := verbArgs[0]
+	// Long paths on for every command: a repository file deep enough to cross
+	// the Windows 260-character limit under a worktree folder would otherwise
+	// fail add, status and remove of that same worktree. Other systems ignore it.
+	request.Args = append([]string{"-c", "core.longpaths=true"}, request.Args...)
+	request.Env = append([]string{"LC_ALL=C", "LANG=C"}, request.Env...)
+	request.Log = log
 	started := time.Now()
-	err := cmd.Run()
+	result, err := hostgit.Run(ctx, request)
 	if log != nil {
-		log.Debug("git invoked", "module", "gitworktree", "dir", dir, "verb", verb, "duration_ms", time.Since(started).Milliseconds(), "ok", err == nil)
+		log.Debug("git invoked", "module", "gitworktree", "dir", request.Dir, "verb", verb, "duration_ms", time.Since(started).Milliseconds(), "ok", err == nil)
 	}
 	if err != nil {
-		stderr := strings.TrimSpace(errb.String())
+		stderr := result.Stderr
 		if len(stderr) > 1024 {
 			stderr = stderr[:1024]
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
-		}
-		return out.String(), &commandError{verb: verb, cause: err, stderr: stderr}
+		return string(result.Stdout), &commandError{verb: verb, cause: err, stderr: stderr}
 	}
-	return out.String(), nil
+	return string(result.Stdout), nil
 }
 
 // Base is the repository state a run's worktrees branch from.
@@ -126,7 +118,7 @@ func Inspect(ctx context.Context, log *slog.Logger, dir string) (base Base, foun
 	if err != nil {
 		return Base{}, false, discoveryFailure(top, "base_commit_discovery", err)
 	}
-	common, err := commonDir(ctx, log, top)
+	common, err := commonDir(top)
 	if err != nil {
 		return Base{}, false, discoveryFailure(top, "git_common_dir", err)
 	}

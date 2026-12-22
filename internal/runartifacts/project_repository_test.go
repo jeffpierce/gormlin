@@ -151,6 +151,13 @@ func TestProjectCommitPublishReadsOnlyTheProjectsHistory(t *testing.T) {
 			if !strings.Contains(name, "fetched") { // that one is only a missing object
 				assertProjectReadDenied(t, err)
 			}
+			if strings.Contains(name, "fetched") {
+				// No mode fetches: the repository says where from, and with what.
+				if data, err := publishCommit(t, nil, project, "", commit); err == nil {
+					t.Fatalf("fetched %q", data)
+				}
+				return
+			}
 			// Full access is unchanged.
 			if data, err := publishCommit(t, nil, project, "", commit); err != nil || data != "OUTSIDE" {
 				t.Fatalf("with no boundary: %q, %v", data, err)

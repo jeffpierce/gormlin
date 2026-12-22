@@ -6,7 +6,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/hostgit"
 )
 
 // Worktree is one worker attempt's checkout.
@@ -38,7 +41,7 @@ func Create(ctx context.Context, log *slog.Logger, base Base, path, branch strin
 	if err != nil {
 		return Worktree{}, fail("worktree_branch_unreadable", "Cannot read branch %q before creating its worktree: %v", branch, err)
 	}
-	if _, err = run(ctx, log, base.Repo, "worktree", "add", "-b", branch, path, base.Commit); err != nil {
+	if _, err = runRequest(ctx, log, hostgit.Request{Dir: base.Repo, NewWorktree: path, Args: []string{"worktree", "add", "-b", branch, path, base.Commit}}); err != nil {
 		if log != nil {
 			log.Warn("git worktree add failed", "module", "gitworktree", "repo", base.Repo, "branch", branch, "path", path,
 				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error(), "effect", "worktree outcome unconfirmed; cleanup pending")
@@ -75,8 +78,12 @@ func ChangedPaths(ctx context.Context, log *slog.Logger, path, base string) (pat
 	if err != nil {
 		return nil, head, fail("worktree_untracked", "Cannot list the untracked files of worktree %q: %v", path, err)
 	}
+	inside, err := dirtySubmodules(ctx, log, path)
+	if err != nil {
+		return nil, head, fail("worktree_submodules", "Cannot read the submodules of worktree %q: %v", path, err)
+	}
 	seen := map[string]bool{}
-	for _, entry := range strings.Split(tracked+"\x00"+untracked, "\x00") {
+	for _, entry := range append(strings.Split(tracked+"\x00"+untracked, "\x00"), inside...) {
 		if entry != "" && !seen[entry] {
 			seen[entry] = true
 			paths = append(paths, entry)
@@ -109,7 +116,16 @@ func uncommittedPaths(ctx context.Context, log *slog.Logger, path string, allowO
 	if err != nil {
 		return 0, nil, fail("worktree_status", "Cannot read uncommitted paths in worktree %q: %v", path, err)
 	}
+	inside, err := dirtySubmodules(ctx, log, path)
+	if err != nil {
+		return 0, nil, fail("worktree_submodules", "Cannot read the submodules of worktree %q: %v", path, err)
+	}
 	entries := strings.Split(out, "\x00")
+	for _, submodule := range inside {
+		if !slices.ContainsFunc(entries, func(entry string) bool { return len(entry) > 3 && entry[3:] == submodule }) {
+			count++
+		}
+	}
 	for i := 0; i < len(entries); i++ {
 		entry := entries[i]
 		if entry == "" {

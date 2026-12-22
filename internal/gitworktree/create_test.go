@@ -9,13 +9,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/hostgit/hostgittest"
 )
 
 // testRepo is a throwaway repository in t.TempDir with one commit. Its f.txt
-// goes through a required smudge filter, so a checkout fails exactly when the
-// repository's filter.fail.smudge is set to a failing command.
+// goes through a required smudge filter of the user's own, so a checkout fails
+// exactly when filter.fail.smudge is set to a failing command.
 func testRepo(t *testing.T) (Base, func(args ...string) string) {
 	t.Helper()
+	hostgittest.Isolate(t, t.TempDir())
 	repo := t.TempDir()
 	git := func(args ...string) string {
 		t.Helper()
@@ -28,9 +31,9 @@ func testRepo(t *testing.T) (Base, func(args ...string) string) {
 	git("init", "-q", "-b", "main")
 	git("config", "core.hooksPath", filepath.Join(repo, ".git", "test-hooks"))
 	git("config", "core.autocrlf", "false")
-	git("config", "filter.fail.clean", "cat")
-	git("config", "filter.fail.smudge", "cat")
-	git("config", "filter.fail.required", "true")
+	git("config", "--global", "filter.fail.clean", "cat")
+	git("config", "--global", "filter.fail.smudge", "cat")
+	git("config", "--global", "filter.fail.required", "true")
 	for name, body := range map[string]string{"f.txt": "x\n", ".gitattributes": "f.txt filter=fail\n"} {
 		if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -57,7 +60,7 @@ func capturedLog() (*slog.Logger, *strings.Builder) {
 // the base commit, is removed so the attempt name can be used again.
 func TestFailedAddRemovesOnlyTheBranchItCreated(t *testing.T) {
 	base, git := testRepo(t)
-	git("config", "filter.fail.smudge", "false")
+	git("config", "--global", "filter.fail.smudge", "false")
 	git("branch", "gormlin/run/other", base.Commit)
 	path := filepath.Join(t.TempDir(), "run", "alpha-a1")
 	log, logs := capturedLog()
@@ -71,7 +74,7 @@ func TestFailedAddRemovesOnlyTheBranchItCreated(t *testing.T) {
 	if out := git("branch", "--list", "gormlin/run/*"); out != "gormlin/run/other" {
 		t.Fatalf("branches after failed add: %q", out)
 	}
-	git("config", "filter.fail.smudge", "cat")
+	git("config", "--global", "filter.fail.smudge", "cat")
 	if _, err = Create(context.Background(), quietLog(), base, path, "gormlin/run/alpha-a1"); err != nil {
 		t.Fatalf("re-admission with the same name: %v", err)
 	}
@@ -91,21 +94,18 @@ func TestFailedAddLeavesABranchThatAlreadyExisted(t *testing.T) {
 	}
 }
 
-// An add that fails after its worktree was registered (a failing
-// post-checkout hook) keeps the branch: a worktree still has it checked out.
+// An add that fails after its worktree was registered keeps the branch: a
+// worktree still has it checked out.
 func TestFailedAddLeavesABranchWithARegisteredWorktree(t *testing.T) {
 	base, git := testRepo(t)
-	hooks := filepath.Join(base.Repo, ".git", "test-hooks")
-	if err := os.MkdirAll(hooks, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(hooks, "post-checkout"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+	path := filepath.Join(t.TempDir(), "alpha-a1")
+	if _, err := Create(context.Background(), quietLog(), base, path, "gormlin/run/alpha-a1"); err != nil {
 		t.Fatal(err)
 	}
 	log, logs := capturedLog()
-	_, err := Create(context.Background(), log, base, filepath.Join(t.TempDir(), "alpha-a1"), "gormlin/run/alpha-a1")
-	if err == nil || !strings.Contains(logs.String(), "reason=worktree_registered_for_branch") {
-		t.Fatalf("add with a failing post-checkout hook: err=%v\n%s", err, logs)
+	cleanupFailedAdd(context.Background(), log, base, path, "gormlin/run/alpha-a1", false)
+	if !strings.Contains(logs.String(), "reason=worktree_registered_for_branch") {
+		t.Fatalf("cleanup after a failure with the worktree registered:\n%s", logs)
 	}
 	if out := git("branch", "--list", "gormlin/run/alpha-a1"); out == "" {
 		t.Fatal("branch of a registered worktree was deleted")
