@@ -52,6 +52,7 @@ type Store struct {
 	transcriptFiles            *TranscriptFiles
 	browserLibrary             *browserlibrary.Store
 	holdRebuildDone            atomic.Bool
+	endObserver                atomic.Pointer[func(seam.OpaqueID)] // conversation_ended.go
 }
 
 // SetStandingAgentAuthority is installed before the production store is

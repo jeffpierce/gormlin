@@ -92,7 +92,9 @@ func TestLegacyServerIsToldWhenTheWorkspaceChanges(t *testing.T) {
 		t.Fatalf("roots changes seen by the server = %d; receipts %v", changes.Load(), h.log.lines("roots changed"))
 	}
 	h.manager.SetWorkspaceRoots(boot, t.TempDir())
-	if len(h.log.lines("roots changed", "reason=default_workspace_changed")) != 0 {
+	// The conversation's own session follows its folder. The server's own
+	// connection, which never served a call, follows the default.
+	if len(h.log.lines("roots changed", "reason=default_workspace_changed", "session_conversation=conversation-1")) != 0 {
 		t.Fatal("a server following a conversation's own folder was moved by the default")
 	}
 	h.receipts()
