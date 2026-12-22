@@ -15,6 +15,7 @@ func TestArchiveUnarchiveDeleteKeepTheActiveViewTrue(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(files, nil)
+	t.Cleanup(func() { _ = s.Close() }) // its index is written in the background
 	if err := s.Write(Job{ID: "a", Kind: "child", State: StateRunning}); err != nil {
 		t.Fatal(err)
 	}
