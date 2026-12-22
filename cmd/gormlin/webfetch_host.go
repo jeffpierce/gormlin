@@ -13,6 +13,8 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
+	"github.com/jeffpierce/gormlin/internal/egress"
+	"github.com/jeffpierce/gormlin/internal/tools"
 	"github.com/jeffpierce/gormlin/internal/tools/webfetch"
 )
 
@@ -23,11 +25,18 @@ type cefFetchOpener struct {
 }
 
 func (o cefFetchOpener) Open(ctx context.Context, url, language string) (webfetch.Session, error) {
-	session, err := o.host.OpenFetchBrowser(ctx, url, language)
+	s := &cefFetchSession{out: make(chan webfetch.Event, 16), done: make(chan struct{}), retired: make(chan struct{}),
+		refused: make(chan webfetch.Event, 1), log: o.log}
+	session, err := o.host.OpenFetchBrowser(ctx, url, language, func(session *cef.FetchSession) error {
+		return o.wiring.guardPrivateBrowser(ctx, session, &siteDriver{tabID: "fetch:" + session.Key().String(),
+			agent: browserEgressAgent(ctx), operation: tools.ExecutionContextFrom(ctx).OperationID, done: s.done,
+			sink: &browserSiteBlocks{}, onRefused: s.siteRefused, onNewRules: s.rulesArrived})
+	})
 	if err != nil {
+		s.stop.Do(func() { close(s.done) })
 		return nil, err
 	}
-	s := &cefFetchSession{session: session, out: make(chan webfetch.Event, 16), done: make(chan struct{}), retired: make(chan struct{}), log: o.log}
+	s.session = session
 	finish := o.wiring.fetchPumps.start()
 	go func() { defer finish(); s.pump() }()
 	return s, nil
@@ -38,8 +47,34 @@ type cefFetchSession struct {
 	out     chan webfetch.Event
 	done    chan struct{}
 	retired chan struct{}
+	refused chan webfetch.Event // the site rules ended the fetch
 	stop    sync.Once
 	log     *slog.Logger
+}
+
+// siteRefused hears of every request the site rules stop, on CEF's threads and
+// before Chromium does. Only the page itself ends the fetch.
+func (s *cefFetchSession) siteRefused(r cef.SiteRequest, err error) {
+	if !siteBlockEndsNavigation(string(r.Hop)) {
+		return
+	}
+	event := webfetch.Event{Kind: webfetch.EventSiteRefused, Text: siteBlockMessage(siteURLHost(r.URL), err)}
+	var denied *egress.Denied
+	if errors.As(err, &denied) {
+		event.Aux = 1
+	}
+	select {
+	case s.refused <- event:
+	default: // the first refusal is the one that is told
+	}
+}
+
+func (s *cefFetchSession) rulesArrived() {
+	select {
+	case s.refused <- webfetch.Event{Kind: webfetch.EventSiteRefused, Aux: 1,
+		Text: "You got your first site rule while this page was loading. Fetch it again to load it under your rules."}:
+	default:
+	}
 }
 
 // pump translates browser events until the browser is destroyed or Close
@@ -54,6 +89,12 @@ func (s *cefFetchSession) pump() {
 			case cef.EventFetchLoadEnd:
 				kind = webfetch.EventLoadEnd
 			case cef.EventFetchLoadError:
+				select {
+				case refused := <-s.refused: // the refusal is why it failed
+					s.end(refused)
+					return
+				default:
+				}
 				kind = webfetch.EventLoadError
 			case cef.EventFetchDownload:
 				kind = webfetch.EventDownload
@@ -71,9 +112,20 @@ func (s *cefFetchSession) pump() {
 			default:
 				s.log.Warn("web_fetch event dropped", "effect", "fetch_progress_event_lost", "module", "web_fetch", "kind", ev.Kind.String(), "cause", "tool event buffer full")
 			}
+		case refused := <-s.refused:
+			s.end(refused)
+			return
 		case <-s.done:
 			return
 		}
+	}
+}
+
+// end tells the tool the site rules ended the fetch. The tool then closes it.
+func (s *cefFetchSession) end(refused webfetch.Event) {
+	select {
+	case s.out <- refused:
+	case <-s.done:
 	}
 }
 

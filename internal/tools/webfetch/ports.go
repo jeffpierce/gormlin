@@ -15,17 +15,19 @@ import (
 type EventKind int
 
 const (
-	EventLoadEnd    EventKind = iota + 1 // Aux = HTTP status
-	EventLoadError                       // Aux = net error code
-	EventDownload                        // a download was refused
-	EventPopup                           // a popup was refused
-	EventRenderGone                      // renderer process died; Aux = termination status
+	EventLoadEnd     EventKind = iota + 1 // Aux = HTTP status
+	EventLoadError                        // Aux = net error code
+	EventDownload                         // a download was refused
+	EventPopup                            // a popup was refused
+	EventRenderGone                       // renderer process died; Aux = termination status
+	EventSiteRefused                      // the site rules stopped the page; Text says which site and rule; Aux = 1 when a rule decided
 )
 
 // Event is one report from a fetch browser.
 type Event struct {
 	Kind EventKind
 	Aux  int
+	Text string
 }
 
 // Page is the rendered page as read by the shared DOM text reader. It is the

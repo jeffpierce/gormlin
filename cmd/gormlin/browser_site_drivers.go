@@ -28,8 +28,10 @@ type siteDriver struct {
 	commit       atomic.Pointer[siteCommit]
 	webRTC       siteWebRTC
 	// A private browser's (browser_site_private.go): what to do when its agent
-	// gets its first site rule.
+	// gets its first site rule; who hears of a refusal before Chromium does, on
+	// CEF's threads.
 	onNewRules func()
+	onRefused  func(cef.SiteRequest, error)
 }
 
 // siteCommit is the address the driven tab shows. err is read after settled.

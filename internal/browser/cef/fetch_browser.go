@@ -33,21 +33,26 @@ type FetchSession struct {
 	eventsClosed bool // protected by fetchRegistry.mu
 }
 
-// OpenFetchBrowser creates a windowless browser that starts loading url. The
-// native layer verifies its request context is neither profile's and is held
+// OpenFetchBrowser creates a windowless browser and starts loading url in it.
+// The native layer verifies its request context is neither profile's and is held
 // in memory; otherwise the browser is closed and the cause returned. language,
 // when not empty, is set as the Accept-Language of this browser's private
-// request context (an Accept-Language value such as "ja-JP,ja;q=0.9").
-func (h *Host) OpenFetchBrowser(ctx context.Context, url, language string) (*FetchSession, error) {
-	return h.openWindowless(ctx, url, language, false)
-}
-
-// openWindowless creates the shared windowless, in-memory-context browser. An
-// agent browser (headless browsing) additionally keeps its frame and takes
-// input; a web_fetch browser does neither.
-func (h *Host) openWindowless(ctx context.Context, url, language string, agent bool) (*FetchSession, error) {
-	t := h.createWindowless(ctx, url, language, agent)
+// request context (an Accept-Language value such as "ja-JP,ja;q=0.9"). before,
+// when not nil, runs while the browser has made no request yet; its error
+// closes the browser. An agent browser (headless browsing) is the same browser
+// that also keeps its frame and takes input.
+func (h *Host) OpenFetchBrowser(ctx context.Context, url, language string, before func(*FetchSession) error) (*FetchSession, error) {
+	t := h.createWindowless(ctx, "about:blank", false)
 	o, err := t.Wait(ctx)
+	if err == nil && language != "" {
+		err = o.Session.setLanguage(ctx, language)
+	}
+	if err == nil && before != nil {
+		err = before(o.Session)
+	}
+	if err == nil {
+		err = o.Session.load(ctx, url)
+	}
 	if err != nil {
 		// The ticket, not this interrupted waiter, owns any eventual browser.
 		t.Abandon()
@@ -56,20 +61,8 @@ func (h *Host) openWindowless(ctx context.Context, url, language string, agent b
 	return o.Session, nil
 }
 
-// Key identifies the browser for the host's own records.
-func (s *FetchSession) Key() BrowserKey { return s.key }
-
 // Events delivers this session's load, refusal, renderer and close events.
 func (s *FetchSession) Events() <-chan Event { return s.events }
-
-// fetchLanguageForLog caps the Accept-Language copy in logs; the request
-// keeps the full value.
-func fetchLanguageForLog(language string) string {
-	if len(language) > 64 {
-		return language[:64]
-	}
-	return language
-}
 
 // Eval runs expression in the page's main frame and returns its string result
 // with the renderer context that executed it. A non-nil expected pins the

@@ -8,9 +8,9 @@ import (
 	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
-// guardPrivateBrowser holds a browser with a profile of its own (headless) to
-// its agent's site rules, from before its first request until it closes. If the
-// agent gets its first rule while the browser is open, what the browser already
+// guardPrivateBrowser holds a browser with a profile of its own (headless and
+// fetch_page) to its agent's site rules, from before its first request until it
+// closes. If the agent gets its first rule while the browser is open, what the browser already
 // did cannot be taken back, so the browser closes.
 func (b *browserWiring) guardPrivateBrowser(ctx context.Context, session *cef.FetchSession, d *siteDriver) error {
 	if b.siteGate == nil {

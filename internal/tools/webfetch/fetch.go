@@ -124,6 +124,12 @@ func (o *outcome) apply(ev Event) *failure {
 		return &failure{code: "ERR-WEB-FETCH-DOWNLOAD", message: "the URL is a download; downloads are refused"}
 	case EventPopup:
 		o.popupsRefused++
+	case EventSiteRefused:
+		code := codeEgressCheck
+		if ev.Aux != 0 {
+			code = codeEgressRefused
+		}
+		return &failure{code: code, message: ev.Text}
 	case EventRenderGone:
 		return &failure{code: "ERR-WEB-FETCH-RENDERER", message: fmt.Sprintf("the page renderer process died (termination status %d)", ev.Aux)}
 	}

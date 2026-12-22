@@ -225,3 +225,33 @@ func TestSiteGateCommitRefusalHoldsAgentOffPage(t *testing.T) {
 		t.Fatalf("the blank page stayed refused: %v", c.err)
 	}
 }
+
+// A fetched page ends before the operation that asked for it. Its end releases
+// its own browser and hears of a refusal before Chromium does.
+func TestSiteGateReleasesOneLifetime(t *testing.T) {
+	g, _ := testSiteGate(t, allowOnly("allowed.example"))
+	g.start()
+	page, _ := testDriver(make(chan struct{}))
+	closed := make(chan struct{})
+	fetched, _ := testDriver(closed)
+	var told string
+	fetched.onRefused = func(r cef.SiteRequest, err error) { told = siteBlockMessage(siteURLHost(r.URL), err) }
+	for id, d := range map[int]*siteDriver{7: page, 8: fetched} {
+		if _, err := g.drive(id, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if g.Check(cef.SiteRequest{BrowserID: 8, Known: true, Hop: cef.SiteHopRedirect, URL: "https://other.example/"}) != cef.SiteDeny ||
+		told != "Blocked by your site rules: other.example is not on the allowlist." {
+		t.Fatalf("the fetch was told %q", told)
+	}
+	close(closed)
+	for deadline := time.Now().Add(3 * time.Second); (*g.drivers.Load())[8] != nil; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the closed fetch kept its driver")
+		}
+	}
+	if !(*g.drivers.Load())[7].active() {
+		t.Fatal("the end of a fetch released the operation's own tab")
+	}
+}

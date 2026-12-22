@@ -130,6 +130,9 @@ func (g *siteGate) record(write func()) {
 // refuse records one refusal for the log and the agent. Any thread.
 func (g *siteGate) refuse(c siteCheck, d *siteDriver, err error) {
 	c.commit.settle(err)
+	if d.onRefused != nil {
+		d.onRefused(c.request, err)
+	}
 	g.record(func() {
 		g.recordBlock(c.request, d, err)
 		if g.onBlocked != nil {
