@@ -6,6 +6,7 @@
 #include "shim_caption_windows.h"
 #include "shim_window_chrome_windows.h"
 #include "shim_content_close_windows.h"
+#include "shim_secure_capture.h"
 #include <commctrl.h>
 
 void shim_focus_getmessage_install(void);
@@ -25,6 +26,10 @@ static LRESULT CALLBACK taskbar_subclass(HWND hwnd, UINT message,
   (void)id;
   (void)data;
   shim_caption_native_before(hwnd, message, wparam, lparam);
+  /* Before the window comes back on screen (taskbar, Alt+Tab, restore,
+   * maximize): Secure content stays only while the exclusion reads back. */
+  if (taskbar_window == hwnd && shim_secure_capture_showing_message(hwnd, message, wparam, lparam))
+    shim_secure_capture_recheck();
   if (shim_resize_message(hwnd, message, wparam)) return 0;
   if (message == WM_LBUTTONDOWN && taskbar_window == hwnd && g_shell_handle > 0)
     shim_focus_trace_shell_native_click(g_shell_handle);

@@ -79,7 +79,8 @@ func (b *browserWiring) tabSnapshotsLocked() []seam.BrowserTab {
 		}
 		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, Secure: tab.Secure,
 			Private: tab.Private, AgentReadable: tab.AgentReadable, PrivatePopupBlocked: tab.privatePopupBlocked,
-			FaviconURL: tab.FaviconURL, ZoomPercent: tab.ZoomPercent, Bookmarked: tab.bookmark.onFor(tab.URL)})
+			FaviconURL: tab.FaviconURL, ZoomPercent: tab.ZoomPercent, Bookmarked: tab.bookmark.onFor(tab.URL),
+			CaptureWithheld: b.captureWithheldLocked(tab)})
 	}
 	return result
 }

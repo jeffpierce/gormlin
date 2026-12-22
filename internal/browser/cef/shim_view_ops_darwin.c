@@ -35,6 +35,7 @@ int shim_set_bounds(int handle, int x, int y, int w, int h,
   return shim_views_set_bounds(handle, x, y, w, h);
 }
 void shim_show(int handle, int show) {
+  if (show && !shim_page_profile_show_allowed(handle)) show = 0;
   if (shim_mac_content_is_handle(handle)) shim_mac_content_show(handle, show);
   else shim_views_show(handle, show);
 }

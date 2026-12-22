@@ -119,6 +119,7 @@ export interface BrowserControlResult {
   readonly page_permissions?: readonly BrowserPagePermission[];
   readonly popups?: readonly BrowserPopup[];
   readonly js_dialogs?: readonly BrowserJSDialog[];
+  readonly secure_text_seq?: number;
   readonly page_permission_rules?: readonly PagePermissionRule[];
   readonly source_progress?: BrowserSourceProgress;
   readonly secure?: BrowserSecureStatus;
@@ -176,6 +177,8 @@ export interface BrowserJSDialog {
   readonly default_text: string;
   readonly popup: boolean;
   readonly reload: boolean;
+  readonly protection_pending?: boolean;
+  readonly secure?: boolean;
 }
 
 export type BrowserJSDialogKind = 'alert' | 'confirm' | 'prompt' | 'beforeunload';
@@ -360,6 +363,7 @@ export interface BrowserStateEvent {
   readonly js_dialogs: readonly BrowserJSDialog[];
   readonly page_permission_rules: readonly PagePermissionRule[];
   readonly secure?: BrowserSecureStatus;
+  readonly secure_text_seq?: number;
   readonly error?: string;
   readonly reason?: string;
   readonly block_popups_in_private_tabs?: boolean;
@@ -377,6 +381,7 @@ export interface BrowserTab {
   readonly private?: boolean;
   readonly agent_readable?: boolean;
   readonly private_popup_blocked?: boolean;
+  readonly capture_withheld?: string;
   readonly zoom_percent?: number;
   readonly favicon_url?: string;
   readonly bookmarked?: boolean;

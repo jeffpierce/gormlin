@@ -137,4 +137,5 @@ void shim_lifecycle_bind_browser_window(shim_lifecycle_browser_t* entry) {
   /* Success means an observer is installed or the exact XID was already gone.
    * Failure retains the token as a blocker and must not be retried as retirement. */
   entry->window_bound = 1;
+  if (entry->secure_devtools) shim_devtools_present(entry, (uintptr_t)window);
 }

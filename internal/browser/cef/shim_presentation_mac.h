@@ -40,6 +40,7 @@ typedef struct shim_mac_content_t {
   unsigned long paint_count;
   int presentation_ok, retry_scheduled, geometry_pending;
   int ever_shown; /* window ordered in at least once (input preflight) */
+  int capture_withheld; /* secure page kept out: capture exclusion not read back */
   const char* failure;
 } shim_mac_content_t;
 

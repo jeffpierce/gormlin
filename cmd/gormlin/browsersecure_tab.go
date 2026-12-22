@@ -8,6 +8,8 @@ import (
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/home"
 	"github.com/jeffpierce/gormlin/internal/browser/origin"
+	"github.com/jeffpierce/gormlin/internal/browser/securecapture"
+	"github.com/jeffpierce/gormlin/internal/browser/securesignout"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
 )
@@ -54,6 +56,19 @@ type secureState struct {
 	captureMu            sync.Mutex // serializes capture-exclusion changes (browsersecure_capture.go)
 	captureOn            bool       // last applied exclusion
 	captureSet           bool       // an exclusion change has been applied at least once
+	// Sign-out (browsersecure_signout.go). signOut is set once, before the SSO authority starts.
+	signOut           *securesignout.Retirer
+	signingOut        int                  // sign-outs under way: no secure session starts, leave prompts answer Leave
+	discardGeneration cef.SecureGeneration // a signed-out generation: its retirement saves no cookies
+	forcedLeaves      int                  // leave prompts answered Leave in the current sign-out
+	forceLeaveErr     error                // the first Leave answer that failed in it
+	hidden            bool                 // secure pages are off screen and may not be presented (secureHiddenLocked)
+	earlyHides        []*secureEarlyHide   // hides started at an identity change, one per sign-out to come (FIFO)
+	signOutUnfinished bool                 // a signed-out generation was not confirmed closed: held until restart
+	jarClearPending   bool                 // a sign-out did not confirm the jar's removal: no session restores it
+	// captureText holds the exclusion until the shell reports that no secure
+	// page's dialog text is left on screen (browsersecure_capture.go).
+	captureText securecapture.TextAck
 }
 
 // secureReachStateReporter is the optional extension a secureReach gives the
@@ -147,6 +162,7 @@ func (b *browserWiring) postSecureNotice(code, message string, handle cef.Handle
 // leaf wired later is honored). The sealed jar opens at the first sealed
 // session (loadSealedCookies), never at boot.
 func (b *browserWiring) startSecureBrowsing(host *cef.Host, dataRoot string) {
+	host.SetSecureCaptureObserver(func(c securecapture.Change) { go b.observeSecureCapture(c) })
 	host.SetSecureNavigationGate(func(o string) (bool, string) {
 		if b.secureReach == nil { // a wiring defect, never unrestricted reach (CONTRACT: fail closed)
 			b.log.Error("browser.secure.reach_unwired", "module", string(seam.ModuleBrowser), "receipt", true,

@@ -35,6 +35,14 @@ func (b *browserWiring) beginSecureSession(ctx context.Context) (*cef.ProfileLea
 		if s.changed == nil {
 			s.changed = make(chan struct{})
 		}
+		if s.signingOut > 0 {
+			s.mu.Unlock()
+			return nil, fmt.Errorf("%s: sign-out is still clearing the secure session", causeSecureSignOutPending)
+		}
+		if s.signOutUnfinished {
+			s.mu.Unlock()
+			return nil, fmt.Errorf("%s: sign-out did not confirm the secure pages closed; restart Gormlin to finish it", causeSecureSignOutUnfinished)
+		}
 		if s.retiring {
 			ticket := s.retirement
 			s.mu.Unlock()
@@ -109,6 +117,9 @@ func (b *browserWiring) beginSecureSession(ctx context.Context) (*cef.ProfileLea
 	s.saveFinalizing = false
 	s.savingLoopDone = nil
 	s.saveStatus = seam.BrowserSecureSaveStatus{Generation: s.generation.String(), State: "not_applicable"}
+	if s.hidden {
+		(secureSignOutBrowser{b: b}).fenceLiveLocked()
+	}
 	s.mu.Unlock()
 	if mode == secureModeSealed {
 		b.loadSealedCookies(ctx, profile)

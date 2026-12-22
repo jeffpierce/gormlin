@@ -62,6 +62,8 @@ export interface BrowserViewState {
   readonly keyboard_shortcut?: BrowserKeyboardShortcut | null;
   readonly source_progress?: BrowserSourceProgress | null;
   readonly secure?: BrowserSecureStatus | null;
+  /** Numbers this state for the shell's secure-text report (browserSecureText.ts). */
+  readonly secure_text_seq?: number;
   /** Links the OS handed this host; the page shows the Browser stage when it grows. */
   readonly external_open_seq?: number;
 }
@@ -104,5 +106,6 @@ export function viewFromResult(result: BrowserControlResult): BrowserViewState {
     answers: result.answers ?? [], page_permissions: result.page_permissions ?? [], popups: result.popups ?? [], js_dialogs: result.js_dialogs ?? [],
     page_permission_rules: result.page_permission_rules ?? [], downloads: result.downloads ?? [], find: result.find ?? null,
     keyboard_shortcut: result.keyboard_shortcut ?? null, source_progress: result.source_progress ?? null, secure: result.secure ?? null,
+    secure_text_seq: result.secure_text_seq,
   };
 }
