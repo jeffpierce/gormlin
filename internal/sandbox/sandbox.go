@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/procspawn"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -219,6 +218,13 @@ func (c *Confiner) confine(p Policy, r Request) (Confined, launchSpec, wrapped, 
 	if w.release != nil {
 		release = func() { w.release(); _ = os.RemoveAll(temp) }
 	}
+	if p.Project != nil {
+		// Last, because it can take a while.
+		if err := launch.refuseOtherNames(c.Log); err != nil {
+			release()
+			return Confined{}, launchSpec{}, wrapped{}, err
+		}
+	}
 	env := MinimalEnv(os.Environ(), workspace, launch.temp, append(extra, r.ExtraEnv...))
 	return Confined{Executable: w.exe, Args: w.args, Env: env, Temp: launch.temp, Confinement: w.confinement, Release: release,
 		Environment: w.environment, OnLaunchThread: w.launchThread}, launch, w, nil
@@ -291,10 +297,4 @@ func tierName(full bool) string {
 		return "full"
 	}
 	return "write_limited"
-}
-
-// within reports whether child is parent or lies under it.
-func within(parent, child string) bool {
-	rel, err := filepath.Rel(parent, child)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

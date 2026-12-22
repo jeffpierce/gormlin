@@ -5,30 +5,28 @@ package tools
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"path/filepath"
-	"syscall"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/jeffpierce/gormlin/internal/pathid"
 )
 
 // The comparison looks at this many entries of the credential locations, and
 // for this long, at most; past either the read is refused. Tests lower them.
 var (
-	maxCredentialEntries = 1_000_000
-	maxCredentialWalk    = 15 * time.Second
+	maxCredentialEntries = pathid.MaxLinkEntries
+	maxCredentialWalk    = pathid.MaxLinkTime
 )
-
-type linkKey struct{ dev, ino uint64 }
 
 // linkIndex is every credential file with more than one name, by device and
 // inode. Unix cannot list a file's names, so the locations are walked: once
 // per call, when the first file with several names is opened.
 type linkIndex struct {
 	built time.Time // zero: not built
-	files map[linkKey]string
+	files map[pathid.FileID]string
 	err   error
 }
 
@@ -56,46 +54,31 @@ func (b *ReadBoundary) credentialLinkClass(file *os.File) (string, error) {
 	if b.links.built.IsZero() || !changed.Before(b.links.built.Add(-time.Second)) {
 		b.links = b.indexCredentialLinks()
 	}
-	if class, ok := b.links.files[linkKey{uint64(stat.Dev), stat.Ino}]; ok {
+	if class, ok := b.links.files[pathid.FileID{Volume: uint64(stat.Dev), File: stat.Ino}]; ok {
 		return class, nil
 	}
 	return "", b.links.err
 }
 
 func (b *ReadBoundary) indexCredentialLinks() linkIndex {
-	index := linkIndex{built: time.Now(), files: map[linkKey]string{}}
-	entries := 0
+	index := linkIndex{built: time.Now(), files: map[pathid.FileID]string{}}
+	walk := pathid.LinkWalk{MaxEntries: maxCredentialEntries, MaxTime: maxCredentialWalk}
 	seen := map[string]bool{}
+	var mu sync.Mutex
 	for _, root := range b.credentials {
 		if root.info == nil || seen[root.path] {
 			continue
 		}
 		seen[root.path] = true
-		index.err = filepath.WalkDir(root.path, func(path string, entry fs.DirEntry, err error) error {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil // gone since its folder was listed
-			}
-			if err != nil {
-				return err
-			}
-			if entries++; entries > maxCredentialEntries || time.Since(index.built) > maxCredentialWalk {
-				return fmt.Errorf("the credential locations hold more than the comparison's limit (%d entries, %s)", maxCredentialEntries, maxCredentialWalk)
-			}
-			if !entry.Type().IsRegular() {
-				return nil
-			}
-			info, err := entry.Info()
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat.Nlink > 1 {
-				index.files[linkKey{uint64(stat.Dev), stat.Ino}] = root.class
-			}
+		index.err = walk.Files(root.path, func(file pathid.LinkedFile) error {
+			mu.Lock()
+			defer mu.Unlock()
+			index.files[file.ID] = root.class
 			return nil
 		})
+		if errors.Is(index.err, pathid.ErrLinkLimit) {
+			index.err = fmt.Errorf("the credential locations hold more than the comparison's limit (%d entries, %s)", maxCredentialEntries, maxCredentialWalk)
+		}
 		if index.err != nil {
 			return index
 		}
