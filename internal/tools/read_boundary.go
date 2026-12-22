@@ -57,6 +57,11 @@ type ReadBoundary struct {
 	mu    sync.Mutex
 	stats map[string]os.FileInfo // per call: ancestors looked at, nil when missing
 	links linkIndex              // per call: credential files with several names
+
+	decided   []*decidedPlace    // what the call's permission decision was made about
+	again     []func() bool      // each repeats a permission decision of the call
+	answered  []toolperm.Verdict // Asks the operator allowed in this call
+	operation string             // for the logs
 }
 
 type boundaryFolder struct {
@@ -82,6 +87,14 @@ type ReadVerdict struct {
 	Rule      string
 	Cause     string
 	Reason    string
+
+	// checked is the file or folder the path led to when it was checked, and
+	// missing why there was none. What is opened on the verdict must be it.
+	checked os.FileInfo
+	missing error
+	// decided: Path is where the call's permission decision was made about, so
+	// what is opened must also still be there.
+	decided bool
 }
 
 // NewReadBoundary builds the boundary for one call. Relative paths are taken
@@ -152,14 +165,15 @@ func (b *ReadBoundary) Check(raw string) ReadVerdict {
 	}
 	resolved, err := localFS.resolve(lexical)
 	if errors.Is(err, pathid.ErrNetworkPath) {
-		return ReadVerdict{Path: lexical, PathClass: ReadPathLinkOutside, Rule: ReadRuleBoundary, Cause: err.Error(),
-			Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " is a link that leads to a network location, which is not opened"}
+		return networkLinkVerdict(raw, lexical, err)
 	}
 	if err != nil {
-		return ReadVerdict{PathClass: ReadPathUnresolvable, Rule: ReadRuleBoundary, Cause: err.Error(),
-			Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and a link in " + quoted(raw) + " could not be followed to check where it leads"}
+		return unfollowedVerdict(raw, err)
 	}
-	return b.decide(raw, lexical, resolved, true)
+	checked, missing := b.identify(resolved)
+	verdict := b.decide(raw, lexical, resolved, true)
+	verdict.checked, verdict.missing = checked, missing
+	return verdict
 }
 
 // decide classifies a resolved path. Credential locations are matched by
@@ -217,6 +231,16 @@ func (b *ReadBoundary) decide(raw, lexical, resolved string, cached bool) ReadVe
 	return ReadVerdict{Path: resolved, PathClass: ReadPathOutside, Rule: ReadRuleBoundary,
 		Cause:  "the resolved path is outside the project folder and every added folder",
 		Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " is outside them"}
+}
+
+func networkLinkVerdict(raw, path string, err error) ReadVerdict {
+	return ReadVerdict{Path: path, PathClass: ReadPathLinkOutside, Rule: ReadRuleBoundary, Cause: err.Error(),
+		Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " is a link that leads to a network location, which is not opened"}
+}
+
+func unfollowedVerdict(raw string, err error) ReadVerdict {
+	return ReadVerdict{PathClass: ReadPathUnresolvable, Rule: ReadRuleBoundary, Cause: err.Error(),
+		Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and a link in " + quoted(raw) + " could not be followed to check where it leads"}
 }
 
 func credentialVerdict(resolved, class string) ReadVerdict {

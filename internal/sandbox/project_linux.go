@@ -95,9 +95,11 @@ func (v *projectView) closeAll(l launchSpec) error {
 		v.keep(l.workspace, path)
 		v.modes[path] = "--ro-bind"
 	}
-	for _, place := range systemSignIns {
-		if !slices.ContainsFunc(l.project.added, func(added string) bool { return within(place.path, added) }) {
-			v.leaveOut(place.path)
+	for _, path := range systemSignInPlaces(l.project.added) {
+		if isSystemSignIn(path) {
+			v.leaveOut(path)
+		} else if err := v.closeTarget(l, path); err != nil {
+			return fmt.Errorf("close what a sign-in place of the system leads to: %w", err)
 		}
 	}
 	classes := make(map[string]string)

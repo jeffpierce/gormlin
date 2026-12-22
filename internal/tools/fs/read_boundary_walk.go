@@ -3,7 +3,6 @@ package fs
 import (
 	"context"
 	"errors"
-	"fmt"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"io/fs"
 	"os"
@@ -84,7 +83,7 @@ func (it walkItem) Open() (*os.File, bool, error) {
 	var file *os.File
 	var opened tools.ReadVerdict
 	var err error
-	if it.dir != nil && it.info != nil && it.info.Mode().IsRegular() {
+	if it.dir != nil {
 		file, opened, err = it.dir.OpenFile(it.info.Name(), it.path, it.verdict)
 	} else {
 		file, opened, err = w.boundary.OpenVerdict(it.verdict, it.path)
@@ -114,7 +113,7 @@ func (w *boundedWalk) Walk(ctx context.Context, action string, fn func(path stri
 			return fn(path, entry, err, walkItem{walk: w, ctx: ctx, action: action, path: path, admitted: true})
 		})
 	}
-	verdict := w.boundary.Check(w.root)
+	verdict := w.boundary.CheckDecided(w.root)
 	if !verdict.Allowed {
 		return readRefused(ctx, action, verdict)
 	}
@@ -125,7 +124,7 @@ func (w *boundedWalk) Walk(ctx context.Context, action string, fn func(path stri
 	entry := fs.FileInfoToDirEntry(info)
 	item := walkItem{walk: w, ctx: ctx, action: action, path: w.root, admitted: true, verdict: verdict}
 	if !entry.IsDir() {
-		return ignoreSkip(fn(w.root, entry, nil, item))
+		return ignoreSkip(w.walkFile(item, entry, fn))
 	}
 	dir, opened, err := w.boundary.OpenDir(verdict, w.root)
 	if err != nil {
@@ -135,6 +134,36 @@ func (w *boundedWalk) Walk(ctx context.Context, action string, fn func(path stri
 		return readRefused(ctx, action, opened)
 	}
 	return ignoreSkip(w.walkDir(ctx, action, w.root, entry, dir, fn))
+}
+
+// walkFile hands fn a root that is not a folder. It is read through the folder
+// that holds it, as the entries of a walk are, and so are the ignore rules
+// beside it; only a file whose folder may not be read is opened by its path.
+func (w *boundedWalk) walkFile(item walkItem, entry fs.DirEntry, fn func(string, fs.DirEntry, error, walkItem) error) error {
+	folder := filepath.Dir(w.root)
+	parent := w.boundary.Check(folder)
+	if !parent.Allowed {
+		return fn(w.root, entry, nil, item)
+	}
+	dir, opened, err := w.boundary.OpenDir(parent, folder)
+	if err != nil {
+		return fn(w.root, entry, err, walkItem{walk: w, ctx: item.ctx, action: item.action, path: w.root})
+	}
+	if dir == nil {
+		return readRefused(item.ctx, item.action, opened)
+	}
+	defer dir.Close()
+	w.dirs[folder] = dir
+	defer delete(w.dirs, folder)
+	info, verdict, err := dir.CheckChild(filepath.Base(w.root), w.root)
+	if err != nil {
+		return fn(w.root, entry, err, walkItem{walk: w, ctx: item.ctx, action: item.action, path: w.root})
+	}
+	if verdict = item.verdict.Keep(w.root, verdict); !verdict.Allowed {
+		return readRefused(item.ctx, item.action, verdict)
+	}
+	item.verdict, item.dir, item.info = verdict, dir, info
+	return fn(w.root, fs.FileInfoToDirEntry(info), nil, item)
 }
 
 func ignoreSkip(err error) error {
@@ -169,7 +198,7 @@ func (w *boundedWalk) walkDir(ctx context.Context, action, path string, entry fs
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	for _, child := range entries {
 		childPath := filepath.Join(path, child.Name())
-		info, err := dir.Lstat(child.Name())
+		info, verdict, err := dir.CheckChild(child.Name(), childPath)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -178,7 +207,6 @@ func (w *boundedWalk) walkDir(ctx context.Context, action, path string, entry fs
 		case err != nil:
 			result = fn(childPath, child, err, walkItem{walk: w, ctx: ctx, action: action, path: childPath})
 		default:
-			verdict := w.boundary.CheckEntry(dir.Verdict(), childPath, info)
 			item := walkItem{walk: w, ctx: ctx, action: action, path: childPath, admitted: verdict.Allowed, verdict: verdict, dir: dir, info: info}
 			if !verdict.Allowed {
 				w.deny(ctx, action, verdict)
@@ -227,18 +255,7 @@ func (w *boundedWalk) ignoreOpener(ctx context.Context, action string) func(stri
 		var err error
 		if dir, ok := w.dirs[filepath.Dir(path)]; ok {
 			// The folder is open and proven: read its .gitignore through it.
-			info, statErr := dir.Lstat(filepath.Base(path))
-			if statErr != nil {
-				return nil, statErr
-			}
-			entry := w.boundary.CheckEntry(dir.Verdict(), path, info)
-			if !entry.Allowed {
-				file, verdict = nil, entry
-			} else if info.Mode().IsRegular() {
-				file, verdict, err = dir.OpenFile(filepath.Base(path), path, entry)
-			} else {
-				file, verdict, err = w.boundary.OpenVerdict(entry, path)
-			}
+			file, verdict, err = dir.OpenEntry(filepath.Base(path), path)
 		} else {
 			file, verdict, err = w.boundary.Open(path)
 		}
@@ -256,13 +273,5 @@ func (w *boundedWalk) notice() string {
 	if w.refused == 0 {
 		return ""
 	}
-	return boundaryNotice(w.refused)
-}
-
-func boundaryNotice(count int) string {
-	subject := fmt.Sprintf("%d entries lead", count)
-	if count == 1 {
-		subject = "1 entry leads"
-	}
-	return subject + " outside the project folder and the folders the operator added, or into a credential location; project mode did not read them (counted as denied)."
+	return tools.LeftOutNotice(w.refused) + " (counted as denied)."
 }

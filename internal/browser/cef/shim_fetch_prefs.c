@@ -69,26 +69,39 @@ static void put(cef_dictionary_value_t* dict, const char* key, const char* text)
   dict->set_string(dict, &k, &t);
 }
 
-int shim_fetch_set_proxy(int handle, int port) {
-  char server[64];
-  cef_dictionary_value_t* proxy;
-  cef_value_t *value, *never;
-  if (p_cef_value_create == NULL || p_cef_dictionary_value_create == NULL) return 0;
-  value = p_cef_value_create();
-  never = p_cef_value_create();
-  proxy = p_cef_dictionary_value_create();
-  snprintf(server, sizeof(server), "socks5://127.0.0.1:%d", port);
-  if (proxy != NULL && value != NULL) {
-    put(proxy, "mode", "fixed_servers");
-    put(proxy, "server", server);
-    put(proxy, "bypass_list", "<-loopback>"); /* loopback is not left out */
-    value->set_dictionary(value, proxy); /* consumes proxy */
-  }
-  if (never != NULL) never->set_int(never, 2); /* prefetch::NetworkPredictionOptions::kDisabled */
-  int quiet = set_pref(handle, "net.network_prediction_options", never);
-  return set_pref(handle, "proxy", value) && proxy != NULL && quiet;
+static cef_value_t* dictionary_value(cef_dictionary_value_t* dict) {
+  cef_value_t* value = p_cef_value_create();
+  if (value != NULL) value->set_dictionary(value, dict); /* consumes dict */
+  else dict->base.release(&dict->base);
+  return value;
 }
 
+cef_value_t* shim_proxy_mode_value(const char* mode) {
+  if (p_cef_value_create == NULL || p_cef_dictionary_value_create == NULL) return NULL;
+  cef_dictionary_value_t* proxy = p_cef_dictionary_value_create();
+  if (proxy == NULL) return NULL;
+  put(proxy, "mode", mode);
+  return dictionary_value(proxy);
+}
+
+cef_value_t* shim_proxy_socks_value(int port) {
+  char server[64];
+  if (p_cef_value_create == NULL || p_cef_dictionary_value_create == NULL) return NULL;
+  cef_dictionary_value_t* proxy = p_cef_dictionary_value_create();
+  if (proxy == NULL) return NULL;
+  snprintf(server, sizeof(server), "socks5://127.0.0.1:%d", port);
+  put(proxy, "mode", "fixed_servers");
+  put(proxy, "server", server);
+  put(proxy, "bypass_list", "<-loopback>"); /* loopback is not left out */
+  return dictionary_value(proxy);
+}
+
+int shim_fetch_set_proxy(int handle, int port) {
+  cef_value_t* never = p_cef_value_create != NULL ? p_cef_value_create() : NULL;
+  if (never != NULL) never->set_int(never, 2); /* prefetch::NetworkPredictionOptions::kDisabled */
+  int quiet = set_pref(handle, "net.network_prediction_options", never);
+  return set_pref(handle, "proxy", shim_proxy_socks_value(port)) && quiet;
+}
 int shim_fetch_placeholder_url(int handle, const cef_string_t* url) {
   static const unsigned short blank[] = {'a', 'b', 'o', 'u', 't', ':', 'b', 'l', 'a', 'n', 'k'};
   shim_slot_t* slot = shim_slot_get(handle);

@@ -263,6 +263,7 @@ func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCom
 		return s.refuseArchive("delete", cmd, err)
 	}
 	dropped, err := dropConversationState(cmd.ConversationID, true)
+	s.conversationEnded(cmd.ConversationID)
 	hub.bumpCatalog(ctx) // the deleted conversation leaves the list
 	moved, routeErr := s.moveRoutesOff(ctx, cmd.ConversationID, "deleted")
 	s.logArchive("deleted", cmd, rep, "was_archived", archived, "tabs_removed", dropped.tabs, "frames_dropped", dropped.frames,

@@ -58,6 +58,9 @@ type fakeServerSetup struct {
 	// sse serves the older HTTP+SSE transport, where every server message
 	// arrives on one stream.
 	sse bool
+	// shared saves the server as Shared: every conversation's calls go
+	// through its one connection.
+	shared bool
 }
 
 type harness struct {
@@ -96,7 +99,7 @@ func newHarness(t *testing.T, setup fakeServerSetup, bootRoot string) *harness {
 	manager.SetQuestions(questions)
 	manager.SetWorkspaceRoots(bootRoot, "")
 	name := "asking"
-	cfg := seam.MCPServerConfig{Name: name, Enabled: true, Transport: seam.MCPTransport(transport), URL: listener.URL}
+	cfg := seam.MCPServerConfig{Name: name, Enabled: true, Transport: seam.MCPTransport(transport), URL: listener.URL, Shared: &setup.shared}
 	if err := manager.ApplyConfig(context.Background(), []seam.MCPServerConfig{cfg}, 1); err != nil {
 		t.Fatalf("connect to the fake server: %v", err)
 	}

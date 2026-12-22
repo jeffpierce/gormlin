@@ -59,6 +59,10 @@ func TestRetireCopiedSourceRemovesOnlyTheCopiedBytes(t *testing.T) {
 		}
 		return &copiedIdentity{info: info, hash: sha256Hex(data)}
 	}
+	retireByName := func(path string, copied *copiedIdentity) error {
+		folder, name := byName(path)
+		return retireCopiedSource(folder, name, copied, nil)
+	}
 	changed := filepath.Join(dir, "changed.txt")
 	if err := os.WriteFile(changed, []byte("original"), 0o600); err != nil {
 		t.Fatal(err)
@@ -67,7 +71,7 @@ func TestRetireCopiedSourceRemovesOnlyTheCopiedBytes(t *testing.T) {
 	if err := os.WriteFile(changed, []byte("written after the copy"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := retireCopiedSource(changed, copied); err == nil {
+	if err := retireByName(changed, copied); err == nil {
 		t.Fatal("a source changed after its copy was removed")
 	}
 	if data, err := os.ReadFile(changed); err != nil || string(data) != "written after the copy" {
@@ -78,7 +82,7 @@ func TestRetireCopiedSourceRemovesOnlyTheCopiedBytes(t *testing.T) {
 	if err := os.WriteFile(removed, []byte("copied"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := retireCopiedSource(removed, identity(removed)); err != nil {
+	if err := retireByName(removed, identity(removed)); err != nil {
 		t.Fatalf("retire unchanged source: %v", err)
 	}
 	if _, err := os.Stat(removed); !errors.Is(err, os.ErrNotExist) {
@@ -127,7 +131,8 @@ func TestRecheckContentTargetRefusesASwappedAncestor(t *testing.T) {
 	if !errors.As(err, &toolErr) || toolErr.Code != CodeHashMismatch {
 		t.Fatalf("swapped ancestor = %v, want a typed %s refusal", err, CodeHashMismatch)
 	}
-	if err := stagedWrite(context.Background(), resolved, []byte("new"), true, nil); err == nil {
+	folder, name := byName(resolved)
+	if _, err := stagedWrite(context.Background(), folder, name, []byte("new"), true, nil); err == nil {
 		t.Fatal("stagedWrite published through the swapped directory")
 	}
 	if data, err := os.ReadFile(filepath.Join(base, "moved", "f.txt")); err != nil || string(data) != "keep" {

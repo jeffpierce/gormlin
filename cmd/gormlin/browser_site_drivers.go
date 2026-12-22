@@ -11,6 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/origin"
 	"github.com/jeffpierce/gormlin/internal/browser/sitesocks"
+	"github.com/jeffpierce/gormlin/internal/egress"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -28,12 +29,23 @@ type siteDriver struct {
 	released     atomic.Bool
 	commit       atomic.Pointer[siteCommit]
 	webRTC       siteWebRTC
+	// relay is the operation's part in the relay that carries this tab's
+	// connections. A tab that needs one has nothing approved without it.
+	relay      atomic.Pointer[siteRelayUse]
+	needsRelay bool
+	page       atomic.Pointer[sitePage]
 	// A private browser's (browser_site_private.go): its listener; what to do
 	// when its agent gets its first site rule; who hears of a refusal before
 	// Chromium does, on CEF's threads.
 	sockets    atomic.Pointer[sitesocks.Listener]
 	onNewRules func()
 	onRefused  func(cef.SiteRequest, error)
+}
+
+// sitePage is the last main page asked for in a tab.
+type sitePage struct {
+	host relayHost
+	turn uint64 // its place among siteGate.turns
 }
 
 // siteCommit is the address the driven tab shows. err is read after settled.
@@ -74,6 +86,19 @@ func (d *siteDriver) actsFor(r cef.SiteRequest) {
 	}
 }
 
+// heads remembers the main page the tab is asked to load. A page is asked about
+// twice, and the first time, on the UI thread, is when its way begins.
+func (d *siteDriver) heads(r cef.SiteRequest, turns *atomic.Uint64) {
+	if r.Hop != cef.SiteHopNavigation && r.Hop != cef.SiteHopRedirect {
+		return
+	}
+	host, port, _, _ := egress.ConfiguredPolicy{}.Target(r.URL)
+	next, page := newRelayHost(host, port), d.page.Load()
+	if r.Ticket == nil || page == nil || page.host != next {
+		d.page.Store(&sitePage{host: next, turn: turns.Add(1)})
+	}
+}
+
 // change replaces the driver map without a lock: Opened and Closed run on CEF's
 // UI thread. The native switch follows whichever map is current last.
 func (g *siteGate) change(edit func(map[int]*siteDriver)) {
@@ -110,14 +135,15 @@ func (g *siteGate) drive(id int, d *siteDriver) (bool, error) {
 	g.logDriver(d, id, "driving", "agent_action")
 	g.watchMu.Lock()
 	defer g.watchMu.Unlock()
-	if !g.watched[d.done] {
-		g.watched[d.done] = true
+	if watch := (siteWatch{d.done, d.sink}); !g.watched[watch] {
+		g.watched[watch] = true
 		go func() {
 			<-d.done
 			g.watchMu.Lock()
-			delete(g.watched, d.done)
+			delete(g.watched, watch)
 			g.watchMu.Unlock()
 			g.release("operation_ended", func(_ int, o *siteDriver) bool { return o.done == d.done })
+			d.sink.end(d.operation)
 		}()
 	}
 	return true, nil
@@ -142,6 +168,9 @@ func (g *siteGate) release(cause string, match func(int, *siteDriver) bool) {
 		}
 		g.logDriver(d, id, "released", cause)
 	}
+	if len(gone) > 0 && g.onDriversGone != nil {
+		g.onDriversGone()
+	}
 }
 
 // Opened gives a popup its opener's driver before its first request leaves.
@@ -152,7 +181,8 @@ func (g *siteGate) Opened(id, opener int) {
 		return
 	}
 	popup := &siteDriver{key: d.key, tabID: d.tabID, agent: d.agent, operation: d.operation, done: d.done,
-		private: d.private, origins: d.origins, sink: d.sink}
+		private: d.private, origins: d.origins, sink: d.sink, needsRelay: d.needsRelay}
+	popup.relay.Store(d.relay.Load())
 	popup.webRTC.inherit(&d.webRTC) // CEF gave it its opener's rule
 	g.change(func(m map[int]*siteDriver) { m[id] = popup })
 	g.record(func() { g.logDriver(popup, id, "driving", "opened_by_driven_tab") })
@@ -166,6 +196,9 @@ func (g *siteGate) Closed(id int) {
 	if d := (*g.drivers.Load())[id]; d != nil {
 		g.change(func(m map[int]*siteDriver) { delete(m, id) })
 		d.released.Store(true)
+		if g.onDriversGone != nil {
+			g.onDriversGone()
+		}
 		g.record(func() { g.logDriver(d, id, "released", "browser_closed") })
 	}
 }
@@ -175,7 +208,9 @@ func (g *siteGate) adopt(key cef.BrowserKey, tabID string) {
 	id, ok := cef.SiteBrowserID(key)
 	if d := (*g.drivers.Load())[id]; ok && d.active() {
 		tab := &siteDriver{key: key, tabID: tabID, agent: d.agent, operation: d.operation, done: d.done,
-			private: d.private, origins: d.origins, sink: d.sink}
+			private: d.private, origins: d.origins, sink: d.sink, needsRelay: d.needsRelay}
+		tab.relay.Store(d.relay.Load())
+		tab.page.Store(d.page.Load())
 		tab.commit.Store(d.commit.Load())
 		tab.webRTC.inherit(&d.webRTC)
 		g.change(func(m map[int]*siteDriver) {

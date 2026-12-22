@@ -46,7 +46,7 @@ func TestProjectMoveUndoesACredentialLocationThatCameUnderIt(t *testing.T) {
 				}
 				return info, err
 			}
-			verdict, err := boundary.Move(plain, filepath.Join(home, "moved"), overwrite)
+			verdict, err := moveThrough(boundary, plain, filepath.Join(home, "moved"), overwrite)
 			if err != nil || verdict.Allowed || verdict.Rule != ReadRuleCredential || !swapped {
 				t.Fatalf("%+v %v swapped=%t", verdict, err, swapped)
 			}

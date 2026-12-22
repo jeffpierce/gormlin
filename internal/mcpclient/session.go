@@ -59,6 +59,11 @@ type runtimeSession struct {
 	waitDone bool
 	waitErr  error
 	onEnd    func(error)
+	// conversation is set on a session opened for one conversation's calls
+	// (conversation_sessions.go); onIdle runs, outside mu, each time its last
+	// call releases it while it is still in service.
+	conversation seam.OpaqueID
+	onIdle       func()
 }
 
 func (s *runtimeSession) acquire() bool {
@@ -79,10 +84,22 @@ func (s *runtimeSession) release() {
 	if closeNow {
 		s.closing = true
 	}
+	idle := !s.retired && s.refs == 0 && s.onIdle != nil
+	onIdle := s.onIdle
 	s.mu.Unlock()
 	if closeNow {
 		s.close()
 	}
+	if idle {
+		onIdle()
+	}
+}
+
+// unused reports whether no call holds the session.
+func (s *runtimeSession) unused() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.refs == 0
 }
 func (s *runtimeSession) retire(cancelCalls bool) {
 	s.mu.Lock()

@@ -73,6 +73,7 @@ func (m *Manager) Disable(ctx context.Context, name string) (seam.MCPServerState
 	for session := range e.sessions {
 		old[session] = true
 	}
+	m.clearLanesLocked(e)
 	e.current = nil
 	e.runtimeEnabled = false
 	e.runtimeDisabled = true

@@ -34,8 +34,7 @@ type ReadBoundaryPolicy interface {
 }
 
 // ReadBoundary implements ReadBoundaryPolicy at the Project tier for fs reads,
-// fs move, edit and write (each opens an existing file it then changes, moves
-// or copies), fs delete (which asks only about links to credential locations),
+// fs move, edit, write and delete (each works in the folder that was checked),
 // artifacts and review changesets, and the browser (which reads pages that may
 // be local files).
 func (p TierPolicy) ReadBoundary(ctx context.Context, origin Origin, family, action string) *ReadBoundary {
@@ -133,7 +132,9 @@ var localFS = struct {
 	openRoot func(string) (*os.Root, error)
 	stat     func(string) (fs.FileInfo, error)
 	lstat    func(string) (fs.FileInfo, error)
-}{pathid.ResolveLocal, pathid.OpenLocal, pathid.OpenRootLocal, pathid.StatLocal, pathid.LstatLocal}
+	statAt   func(*os.Root, string) (string, fs.FileInfo, error)
+	openAt   func(*os.Root, string) (*os.File, error)
+}{pathid.ResolveLocal, pathid.OpenLocal, pathid.OpenRootLocal, pathid.StatLocal, pathid.LstatLocal, pathid.StatAt, pathid.OpenAt}
 
 // Stat reads a path's metadata the way the boundary reaches every path: every
 // link on the way proven local before it is followed. It decides nothing; the

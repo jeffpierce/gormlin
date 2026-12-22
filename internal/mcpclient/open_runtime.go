@@ -16,9 +16,16 @@ import (
 // once (boot_timeout_retry.go).
 var handshakeTimeout = 15 * time.Second
 
-func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operationID seam.OpaqueID, generation, revision uint64, log *slog.Logger, changed chan<- *runtimeSession, confiner *sandbox.Confiner, deps requestDeps) (*runtimeSession, error) {
+// openRuntime opens one session on the server. conversation is empty for the
+// server's own connection; a session opened for one conversation's calls
+// (conversation_sessions.go) names it, and skips the tool, prompt and resource
+// listings, which the server's own connection keeps.
+func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operationID seam.OpaqueID, generation, revision uint64, log *slog.Logger, changed chan<- *runtimeSession, confiner *sandbox.Confiner, deps requestDeps, conversation seam.OpaqueID) (*runtimeSession, error) {
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
+	}
+	if conversation != "" {
+		log = log.With("session_conversation", conversation)
 	}
 	baseCtx, cancel := context.WithCancel(ownerCtx)
 	stopOnPrepareCancel := context.AfterFunc(ctx, cancel)
@@ -95,7 +102,7 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	if command != nil && command.Process != nil {
 		processID = command.Process.Pid
 	}
-	s := &runtimeSession{client: cs, requests: requests, observer: obs, ctx: baseCtx, cancel: cancel, generation: generation, configRevision: revision, connectedConfig: cloneConfig(cfg), resolvedCommand: resolved, processID: processID, stderr: stderr, protocolVersion: version, closeTransport: closeTransport, changed: changed, serverName: cfg.Name, hidden: hiddenSet(cfg.HiddenTools), offers: newServerOffers(state), done: make(chan struct{}), moved: moved}
+	s := &runtimeSession{client: cs, requests: requests, observer: obs, ctx: baseCtx, cancel: cancel, generation: generation, configRevision: revision, connectedConfig: cloneConfig(cfg), resolvedCommand: resolved, processID: processID, stderr: stderr, protocolVersion: version, closeTransport: closeTransport, changed: changed, serverName: cfg.Name, hidden: hiddenSet(cfg.HiddenTools), offers: newServerOffers(state), done: make(chan struct{}), moved: moved, conversation: conversation}
 	s.subs = newSessionSubscriptions(baseCtx, cs, cfg.Name, generation, revision, version, log, deps.resources)
 	s.subs.moved = moved
 	obs.listen.setHook(s.subs.listenEnded)
@@ -108,7 +115,25 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 			s.retire(true)
 			return nil, connectionFailure{cause: "auth_required", stderr: stderrText(stderr)}
 		}
-		log.Warn("mcp client connected with stale catalog", "module", "mcp.client", "server", cfg.Name, "generation", generation, "config_revision", revision, "cause", safeCause(err), "effect", "MCP tool list may be stale")
+		if conversation != "" {
+			// The server's own connection already warns for a listing that
+			// fails. A conversation's session needs its own list only to
+			// check a reviewed send's schema, which it then refuses.
+			log.Info("mcp client conversation session opened with stale catalog", "module", "mcp.client", "server", cfg.Name,
+				"generation", generation, "config_revision", revision, "cause", safeCause(err),
+				"effect", "reviewed sends on this conversation's session are refused until its list is read again")
+		} else {
+			log.Warn("mcp client connected with stale catalog", "module", "mcp.client", "server", cfg.Name, "generation", generation, "config_revision", revision, "cause", safeCause(err), "effect", "MCP tool list may be stale")
+		}
+	}
+	if conversation != "" {
+		// Prompts and resources are the server connection's to list.
+		if err := ctx.Err(); err != nil {
+			s.retire(true)
+			return nil, err
+		}
+		stopOnPrepareCancel()
+		return s, nil
 	}
 	// Prompts and resources are listed once at connect (their counts show on
 	// the server's row); a failure leaves that list stale with its cause.

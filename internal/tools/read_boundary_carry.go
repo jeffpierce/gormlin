@@ -116,12 +116,8 @@ func displaced(before []placedCredential) string {
 	return ""
 }
 
-// RefuseUnlink refuses to delete the entry at path when it is, or holds, a
+// RefuseUnlink refuses to delete entry, found at path, when it is, or holds, a
 // link through which a credential location is known.
-func (b *ReadBoundary) RefuseUnlink(path string) (ReadVerdict, bool) {
-	info, err := localFS.lstat(path)
-	if err != nil {
-		return ReadVerdict{}, false // the deletion reports it
-	}
-	return b.refuseCarrying(info, path, path, true)
+func (b *ReadBoundary) RefuseUnlink(entry fs.FileInfo, path string) (ReadVerdict, bool) {
+	return b.refuseCarrying(entry, path, path, true)
 }

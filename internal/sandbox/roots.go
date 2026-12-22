@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 )
 
 // maskedRoots are the existing paths a child never reads: the data root,
@@ -49,4 +50,10 @@ func credentialStores() []string {
 		return out
 	}
 	return nil
+}
+
+// within reports whether child is parent or lies under it.
+func within(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

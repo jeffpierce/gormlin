@@ -27,6 +27,7 @@ import { oneFieldVerdict } from './browserOneFieldVerdict';
 import { isStopLoadingCommand, runBrowserCommand } from './browserCommands';
 import { BrowserToolbarActions } from './BrowserToolbarActions';
 import { askablePage } from './browserAskText';
+import { SECURE_TEXT_ATTRIBUTE } from './browserSecureText';
 import { useBrowserTabAnnouncements } from './useBrowserTabAnnouncements';
 import type { BrowserAskTarget } from './useBrowserAnswer';
 import type { BrowserChromeProps } from './BrowserChromeProps';
@@ -208,7 +209,7 @@ export function BrowserChrome({
   const tabItems = buildTabItems(state, answer, onAction, (anchor, tabId) => setTabMenu({ ...anchor, tabId }));
   const activeTabId = answerSelected && answer?.activeAnswerId ? `answer:${answer.activeAnswerId}` : `page:${state.active_tab_id}`;
   return <>
-        <div className="browser-chrome">
+        <div className="browser-chrome" {...(activeSecure ? { [SECURE_TEXT_ATTRIBUTE]: '' } : {})}>
         <BrowserTrail state={state} answer={answer} agentLabel={agentLabel} onAction={onAction} navigationDisabled={navigationDisabled} collapsed={trailCollapsed} width={trailWidth} maxWidth={trailMaxWidth} onToggle={onToggleTrail} onWidthChange={onTrailWidthChange} onWidthCommit={onTrailWidthCommit} />
         <div className="browser-chrome__main">
         <div

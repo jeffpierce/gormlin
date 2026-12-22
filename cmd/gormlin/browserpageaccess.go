@@ -1,7 +1,6 @@
 package main
 
 import (
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -63,7 +62,7 @@ type pageAccessState struct {
 	projectionMu                 sync.Mutex // serializes snapshots; never acquired by native memory ports
 	operations                   map[uint64]*pagePermissionOperation
 	recoveries                   []pendingPagePrompt
-	promptHeld                   map[uint64]string // why a secure popup's request is off screen, by request id
+	promptHeld                   map[uint64]string // why a secure page's request is off screen, by request id
 	workMu                       sync.Mutex
 	workStop                     func()
 	workDone                     chan struct{}
@@ -250,17 +249,12 @@ func (b *browserWiring) closePopupsWithTab(handle cef.Handle, tabID, reason stri
 	}
 }
 
-// pageAccessLocked returns the page-access state for a post or reply. Caller holds b.mu.
-func (b *browserWiring) pageAccessLocked() ([]bridge.BrowserPagePermission, []bridge.BrowserPopup, []seam.PagePermissionRule) {
-	prompts := b.publishedPromptsLocked(slices.Concat(b.pageAccess.prompts, b.pageAccess.recoveries))
-	popups := make([]bridge.BrowserPopup, 0, len(b.pageAccess.popups))
-	for _, p := range b.pageAccess.popups {
-		popups = append(popups, b.publishedPopupLocked(p))
-	}
+// pageRules is the stored permission decisions for a post or reply.
+func (b *browserWiring) pageRules() []seam.PagePermissionRule {
 	rules := []seam.PagePermissionRule{}
 	if b.pageAccess.current != nil {
 		stored, _ := b.pageAccess.current()
 		rules = append(rules, stored...)
 	}
-	return prompts, popups, rules
+	return rules
 }

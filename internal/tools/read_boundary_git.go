@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -20,8 +19,22 @@ const ReadPathGitOutside = "git_repository_outside"
 
 // projectRepository is where one repository keeps its history, each path
 // resolved and checked. Git is given these paths instead of looking the
-// repository up again.
-type projectRepository struct{ root, gitDir, commonDir, objects string }
+// repository up again. Git opens them by name itself, so found, which folders
+// they were, is compared again before anything read from them is kept.
+type projectRepository struct {
+	root, gitDir, commonDir, objects string
+	found                            [4]os.FileInfo
+}
+
+// same reports the same four folders, at the same paths.
+func (r projectRepository) same(other projectRepository) bool {
+	for i, info := range r.found {
+		if info == nil || other.found[i] == nil || !os.SameFile(info, other.found[i]) {
+			return false
+		}
+	}
+	return r.root == other.root && r.gitDir == other.gitDir && r.commonDir == other.commonDir && r.objects == other.objects
+}
 
 type projectRepositoryKey struct{}
 
@@ -53,7 +66,7 @@ func ConfirmProjectRepository(ctx context.Context, module, action string) error 
 		return nil
 	}
 	now, err := ReadBoundaryFrom(ctx).repository(checked.root)
-	if err == nil && now != checked {
+	if err == nil && !now.same(checked) {
 		err = errors.New("its .git now leads to another repository than the one checked")
 	}
 	if err != nil {
@@ -123,6 +136,11 @@ func (b *ReadBoundary) repository(root string) (projectRepository, error) {
 	}
 	if out.objects, err = localFS.resolve(filepath.Join(out.commonDir, "objects")); err != nil {
 		return out, fmt.Errorf("its objects could not be followed: %w", err)
+	}
+	for i, path := range []string{out.root, out.gitDir, out.commonDir, out.objects} {
+		if out.found[i], err = localFS.stat(path); err != nil {
+			return out, fmt.Errorf("its Git folder could not be read: %w", err)
+		}
 	}
 	return out, b.objectStore(out.objects, out.commonDir, 0)
 }
@@ -244,43 +262,4 @@ func (b *ReadBoundary) objectStore(objects, commonDir string, depth int) error {
 		}
 	}
 	return nil
-}
-
-// readGitPath reads one of Git's one-line path files; a relative path starts
-// at base.
-func readGitPath(file, base, prefix string) (string, error) {
-	raw, err := readLocalFile(file)
-	if err != nil {
-		return "", err
-	}
-	path, ok := strings.CutPrefix(strings.TrimRight(raw, "\r\n"), prefix)
-	if !ok || path == "" {
-		return "", fmt.Errorf("%s does not name a Git folder", quoted(file))
-	}
-	if path = filepath.FromSlash(path); !filepath.IsAbs(path) {
-		path = filepath.Join(base, path)
-	}
-	return path, nil
-}
-
-func readLocalFile(path string) (string, error) {
-	const limit = 64 << 10
-	file, err := localFS.open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err == nil && len(raw) > limit {
-		err = fmt.Errorf("%s is too large", quoted(path))
-	}
-	return string(raw), err
-}
-
-func listDir(folder *os.File, err error) ([]fs.DirEntry, error) {
-	if err != nil {
-		return nil, err
-	}
-	defer folder.Close()
-	return folder.ReadDir(-1)
 }

@@ -36,11 +36,12 @@ func TestStagedWriteKeepsDarwinMetadata(t *testing.T) {
 	if !hasACL() {
 		t.Fatal("test setup: ACL not applied")
 	}
-	before, err := snapshotFile(context.Background(), "edit", path)
+	before, err := snapshotFile(byName(path))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stagedWrite(context.Background(), path, []byte("new"), true, before); err != nil {
+	folder, name := byName(path)
+	if _, err := stagedWrite(context.Background(), folder, name, []byte("new"), true, before); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(path); string(data) != "new" {
@@ -71,11 +72,12 @@ func TestStagedWriteRefusesImmutableDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { unix.Chflags(path, 0) })
-	before, err := snapshotFile(context.Background(), "edit", path)
+	before, err := snapshotFile(byName(path))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stagedWrite(context.Background(), path, []byte("new"), true, before); err == nil {
+	folder, name := byName(path)
+	if _, err := stagedWrite(context.Background(), folder, name, []byte("new"), true, before); err == nil {
 		t.Fatal("immutable destination replaced")
 	}
 	if data, _ := os.ReadFile(path); string(data) != "old" {

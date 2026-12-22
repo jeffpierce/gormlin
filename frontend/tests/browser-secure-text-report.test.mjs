@@ -4,15 +4,15 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
 // The host keeps the window out of screen capture until the shell reports,
-// by the state's number, that it painted a state with no secure page's
-// dialog text on screen. The report comes from the document, two frames on.
+// by the state's number, that it painted a state with none of a secure page's
+// text on screen. The report comes from the document, two frames on.
 async function load(path, name) {
   const built = await build({ configFile: false, logLevel: 'silent', esbuild: { jsx: 'automatic' },
     build: { write: false, minify: false, lib: { entry: fileURLToPath(new URL(path, import.meta.url)), formats: ['es'], fileName: name } } });
   const chunk = (Array.isArray(built) ? built : [built]).flatMap((o) => o.output).find((item) => item.type === 'chunk' && item.isEntry);
   return import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 }
-const { secureTextReporter, withoutStaleSecureText } = await load('../src/browser/browserSecureText.ts', 'browsersecuretext');
+const { secureTextReporter } = await load('../src/browser/browserSecureText.ts', 'browsersecuretext');
 
 function frames() {
   let queue = [], next = 1;
@@ -44,22 +44,13 @@ test('nothing is reported while the secure text is still on screen', () => {
   assert.deepEqual(sent, [4], 'the same state is not reported twice');
 });
 
-test('a state that arrives late cannot bring old secure text back', () => {
-  const late = withoutStaleSecureText(view(5, [secureDialog]), 6);
-  assert.equal(late.js_dialogs[0].message, '');
-  assert.equal(late.js_dialogs[0].origin, '');
-  assert.equal(late.js_dialogs[0].protection_pending, true);
-  assert.notEqual(late.js_dialogs[0].secure, true);
-  const current = withoutStaleSecureText(view(6, [secureDialog]), 6);
-  assert.equal(current.js_dialogs[0].message, 'Your code is 4921');
-});
-
-test('the reporter redacts a late state and reports the newest number', () => {
+test('an older state is told apart from the newest, and the newest number is what gets reported', () => {
   const f = frames(); const sent = [];
   const r = secureTextReporter((seq) => sent.push(seq), () => false, f.frame, f.cancel);
-  r.accept(view(8, []));
-  const late = r.accept(view(7, [secureDialog]));
-  assert.equal(late.js_dialogs[0].protection_pending, true);
+  assert.equal(r.accept(view(8, [])), 0);
+  assert.equal(r.accept(view(7, [secureDialog])), 8, 'overtaken by state 8');
+  assert.equal(r.accept(view(8, [])), 0, 'the newest again is not late');
+  assert.equal(r.accept(view(undefined, [])), 0, 'an older host sends no number');
   f.run(); f.run();
   assert.deepEqual(sent, [8]);
 });
