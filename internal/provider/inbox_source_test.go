@@ -22,6 +22,24 @@ func TestHostContextNamesOnlyAssignedWorktree(t *testing.T) {
 	}
 }
 
+// A Project worker in a linked worktree is told once, and the same way, that it
+// cannot commit.
+func TestHostContextAsksOnlyForCommitsTheWorkerCanMake(t *testing.T) {
+	req := seam.DispatchRequest{AssignedWorktree: "/repo/tree"}
+	if got := HostContextInstructions(req); !strings.Contains(got, "commits on its branch") {
+		t.Errorf("a Full worker is not told to commit: %q", got)
+	}
+	req.PermissionTier.Tier = seam.PermissionTierProject
+	req.ProjectReadBoundary = &seam.ProjectReadBoundary{Root: "/repo/tree", SharedGit: "/repo/.git"}
+	got := HostContextInstructions(req)
+	if strings.Contains(got, "commits on its branch") || !strings.Contains(got, "you cannot commit in Project mode") {
+		t.Errorf("a Project worker is asked for commits it cannot make: %q", got)
+	}
+	if strings.Contains(got, "account privileges") || !strings.Contains(got, "needs Full mode") {
+		t.Errorf("the Project tier is described wrongly: %q", got)
+	}
+}
+
 func TestHostContextInstructionsRequireActualGoalControlEvents(t *testing.T) {
 	base := seam.DispatchRequest{}
 	emptyHistory := base

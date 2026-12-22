@@ -26,19 +26,25 @@ func HostContextInstructions(req seam.DispatchRequest) string {
 	parts := []string{preparation, contextPreparationNoEffectInstructions(req), contextCheckpointInstructions(req),
 		PermissionTierInstructions(req.PermissionTier), control}
 	// Even an empty section adds a separator and changes parked summary chunk boundaries.
+	linkedProject := req.ProjectReadBoundary != nil && req.ProjectReadBoundary.SharedGit != ""
 	if req.AssignedWorktree != "" {
+		keep := "Keep edits and commits on its branch."
+		if linkedProject {
+			keep = "Keep edits there, and report them as uncommitted: you cannot commit in Project mode."
+		}
 		parts = append(parts, "Your assigned Git worktree is "+strconv.Quote(req.AssignedWorktree)+
-			". Use relative file paths and omit exec workdir to work there. Keep edits and commits on its branch. Other runs can have the same task name.")
+			". Use relative file paths and omit exec workdir to work there. "+keep+" Other runs can have the same task name.")
 	}
-	if req.ProjectReadBoundary != nil && req.ProjectReadBoundary.SharedGit != "" {
+	if linkedProject {
 		parts = append(parts, "This project is a linked git worktree. Its repository's git folder is outside the project, and your commands can only read it: git status, log and diff work, but committing and any other git command that writes to the repository needs Full mode.")
 	}
 	parts = append(parts, req.GoalInstructions, RelatedGoalContextInstructions(req.RelatedGoalContext), media, req.SkillsIndex)
 	return strings.TrimSpace(strings.Join(parts, "\n\n"))
 }
 
-// PermissionTierInstructions states the host-tool boundary without implying
-// operating-system isolation. It rides the same provider context channel as
+// PermissionTierInstructions states what each tier holds a turn to: Plan gates
+// host tools only, and Project's commands are also held by the operating system
+// (docs/manual/admin-tools.md, What Project commands can reach). It rides the same provider context channel as
 // output-media policy, once for each turn. Full (the default) has no fence to
 // describe, so it adds nothing and full-tier requests stay byte-identical to
 // requests made before tiers existed.
@@ -47,7 +53,7 @@ func PermissionTierInstructions(resolved seam.ResolvedPermissionTier) string {
 	case seam.PermissionTierPlan:
 		return "Permission tier: plan. Gormlin host tools may read; they refuse edits, commands, and other external actions. This gates host tools and is not OS isolation. " + planModeDAGGuidance
 	case seam.PermissionTierProject:
-		return "Permission tier: project. Gormlin file tools may write only inside this conversation's workspace and protected paths are refused; they read only inside the workspace and folders the operator added, and never credential locations. Commands run with your full account privileges; project does not fence what a command can do. This gates host tools and is not OS isolation."
+		return "Permission tier: project. Gormlin file tools may write only inside this conversation's workspace and protected paths are refused; they read only inside the workspace and folders the operator added, and never credential locations. The operating system holds commands, and everything they start, to reading the workspace, added folders and installed programs, and to writing the workspace and temporary folders. Credential locations and saved sign-ins are refused. A command that needs more needs Full mode."
 	default:
 		return ""
 	}
