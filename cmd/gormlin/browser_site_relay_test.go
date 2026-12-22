@@ -225,16 +225,20 @@ func TestSiteRelayIsProvenBeforeTheAgentActs(t *testing.T) {
 	}
 }
 
-func TestSiteRelayLeavesAProxyAlone(t *testing.T) {
+func TestSiteRelayRefusesToDriveBehindAProxy(t *testing.T) {
 	f := newRelayFixture(t)
-	f.proxy = "fixed"
-	f.drive(t, 7, make(chan struct{}))
-	f.drive(t, 8, make(chan struct{}))
-	line := f.log.waitFor(t, "effect=address_check_covers_only_the_lookup")
-	if strings.Count(line, "state=not_used") != 1 || f.browser.set != 0 {
-		t.Fatalf("setting changed %d times: %s", f.browser.set, line)
+	for _, c := range []struct {
+		mode   cef.ProxyMode
+		system string
+	}{{cef.ProxySystem, "fixed"}, {cef.ProxyConfigured, ""}} {
+		f.browser.mode, f.proxy = c.mode, c.system
+		d, _ := testDriver(make(chan struct{}))
+		if _, _, err := f.join(context.Background(), d); !errors.Is(err, errSiteRelayProxy) {
+			t.Errorf("mode %v, system %q: %v", c.mode, c.system, err)
+		}
 	}
-	if got := f.gate.Check(cef.SiteRequest{BrowserID: 7, Known: true, Hop: cef.SiteHopResource, URL: "http://public.example/", Ticket: &cef.SiteTicket{}}); got != cef.SitePending {
-		t.Fatalf("verdict %v, want a lookup", got)
+	f.log.waitFor(t, "cause=proxy_configured")
+	if f.browser.set != 0 {
+		t.Error("the proxy setting was changed")
 	}
 }

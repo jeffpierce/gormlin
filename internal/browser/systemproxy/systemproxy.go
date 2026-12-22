@@ -1,6 +1,6 @@
 // Package systemproxy tells whether the operating system names a proxy for
 // Chromium to use. With one, the proxy picks the address of each connection,
-// and Gormlin leaves the person's traffic to it (cmd/gormlin
+// so an agent with site rules may not drive a visible tab (cmd/gormlin
 // browser_site_relay_profile.go).
 package systemproxy
 

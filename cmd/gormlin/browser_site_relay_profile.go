@@ -19,7 +19,10 @@ const (
 	relayProbeEvery = 100 * time.Millisecond // between requests that test it
 )
 
-var errSiteRelayMissing = errors.New("this tab's connections are not under the address check")
+var (
+	errSiteRelayMissing = errors.New("this tab's connections are not under the address check")
+	errSiteRelayProxy   = errors.New("this browser uses a proxy, which picks the address of every connection, so an agent with site rules may not use its visible tabs")
+)
 
 // relayHostBrowser is what the relays need of cef.Host.
 type relayHostBrowser interface {
@@ -66,7 +69,6 @@ type siteRelayProfile struct {
 	turn    chan struct{}
 	relay   *siteRelay
 	before  cef.ProxyMode // the setting to put back
-	proxied *siteRelayUse // the last operation a proxy kept without a relay
 }
 
 func newSiteRelays(g *siteGate, host relayHostBrowser, policies func(string) []egress.ConfiguredPolicy, systemProxy func(context.Context) (string, error)) *siteRelays {
@@ -102,11 +104,8 @@ func (s *siteRelays) join(ctx context.Context, d *siteDriver) (use *siteRelayUse
 		}
 	}
 	if p.relay == nil {
-		if use, err = s.start(ctx, p, d); err != nil {
+		if err = s.start(ctx, p, d); err != nil {
 			return nil, nil, err
-		}
-		if use != nil {
-			return use, func() {}, nil
 		}
 	}
 	uses := *p.relay.uses.Load()
@@ -129,13 +128,13 @@ func (s *siteRelays) join(ctx context.Context, d *siteDriver) (use *siteRelayUse
 	}, nil
 }
 
-// start sends the profile's connections through a new relay. A use it returns
-// has none, because a proxy already picks the addresses.
-func (s *siteRelays) start(ctx context.Context, p *siteRelayProfile, d *siteDriver) (*siteRelayUse, error) {
+// start sends the profile's connections through a new relay. With a proxy the
+// agent may not drive: the proxy picks the addresses, so none can be checked.
+func (s *siteRelays) start(ctx context.Context, p *siteRelayProfile, d *siteDriver) error {
 	log := &relayLog{log: s.gate.log, private: p.private}
 	mode, err := s.host.ProfileProxy(ctx, p.private)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	proxy := ""
 	switch mode {
@@ -146,26 +145,23 @@ func (s *siteRelays) start(ctx context.Context, p *siteRelayProfile, d *siteDriv
 		fallthrough
 	case cef.ProxySystem:
 		if proxy, err = s.systemProxy(ctx); err != nil {
-			return nil, fmt.Errorf("browser: whether your system uses a proxy could not be read, so this tab's connections cannot be checked: %w", err)
+			return fmt.Errorf("browser: whether your system uses a proxy could not be read, so this tab's connections cannot be checked: %w", err)
 		}
 	}
 	if proxy != "" {
-		if p.proxied == nil || p.proxied.operation != d.operation || p.proxied.agent != d.agent {
-			p.proxied = &siteRelayUse{operation: d.operation, agent: d.agent}
-			log.info("not_used", "operation_id", d.operation, "agent_id", d.agent, "cause", "proxy_configured", "proxy", proxy,
-				"effect", "address_check_covers_only_the_lookup")
-		}
-		return p.proxied, nil
+		log.info("refused", "operation_id", d.operation, "agent_id", d.agent, "cause", "proxy_configured", "proxy", proxy,
+			"effect", "the_agent_may_not_drive_the_tab")
+		return fmt.Errorf("browser: %w (%s)", errSiteRelayProxy, proxy)
 	}
-	r := &siteRelay{log: log, gate: s.gate, policies: s.policies, private: p.private}
+	r := &siteRelay{log: log, gate: s.gate, policies: s.policies, private: p.private, drained: make(chan struct{})}
 	r.uses.Store(&[]*siteRelayUse{})
 	r.listener, err = sitesocks.Listen(sitesocks.Options{Log: s.gate.log, Resolve: r.resolve, Policies: r.policiesFor, Before: r.awaitRequest,
 		Refused: r.refused, Probed: r.probed})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	log.port = r.listener.Port()
-	go func() { <-s.host.Retired(); r.listener.Close() }()
+	go r.closeWith(s.host.Retired())
 	started := time.Now()
 	s.gate.relays.publish(p.private, r)
 	if err = s.host.UseRelay(ctx, p.private, log.port); err == nil {
@@ -176,12 +172,12 @@ func (s *siteRelays) start(ctx context.Context, p *siteRelayProfile, d *siteDriv
 		s.end(p, "not_in_force")
 		log.warn("not_in_force", "operation_id", d.operation, "agent_id", d.agent, "cause", err.Error(),
 			"waited_ms", time.Since(started).Milliseconds(), "effect", "the_action_was_refused")
-		return nil, fmt.Errorf("browser: this tab's connections could not be put under the address check: %w", err)
+		return fmt.Errorf("browser: this tab's connections could not be put under the address check: %w", err)
 	}
 	p.relay, p.before = r, mode
 	log.info("in_force", "operation_id", d.operation, "agent_id", d.agent, "took_ms", time.Since(started).Milliseconds(),
 		"cause", "agent_with_site_rules_drives_a_tab", "effect", "the_profiles_new_connections_go_through_the_relay")
-	return nil, nil
+	return nil
 }
 
 // settle ends what no driven tab needs any more: an operation's use, and with
@@ -234,7 +230,7 @@ func (s *siteRelays) end(p *siteRelayProfile, cause string) {
 		return
 	}
 	r.log.info("ended", "took_ms", time.Since(started).Milliseconds(), "cause", cause, "effect", "earlier_setting_is_back_and_open_connections_go_on")
-	go r.listener.Drain()
+	go func() { r.listener.Drain(); close(r.drained) }()
 }
 
 // await sends requests to the relay's own port until one comes the wanted way.

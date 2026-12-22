@@ -125,7 +125,7 @@ func TestBrowserSiteRebindWitness(t *testing.T) {
 			}
 		}
 		t.Logf("agent told: %s", told)
-		if !strings.Contains(told, "connection connection_refused: Blocked by your site rules: "+name+".test is loopback.") {
+		if !strings.Contains(told, "navigation connection_refused: Blocked by your site rules: "+name+".test is loopback.") {
 			t.Error("the agent was not told why")
 		}
 	}

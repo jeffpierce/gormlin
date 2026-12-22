@@ -30,6 +30,7 @@ type siteRelay struct {
 	uses     atomic.Pointer[[]*siteRelayUse] // replaced, never edited
 	probes   sync.Map                        // nonce -> chan bool: it came through the relay
 	over     atomic.Bool                     // the profile no longer uses it
+	drained  chan struct{}                   // closed when its last connection has ended
 
 	told         sync.Map // relayHost -> time.Time of the last refusal recorded
 	personAsked  sync.Map // relayHost -> true
@@ -42,8 +43,7 @@ type relayHost struct {
 	port int
 }
 
-// siteRelayUse is one operation's part in a relay. relay is nil when a proxy
-// picks the addresses, and then there is nothing to check at a connection.
+// siteRelayUse is one operation's part in a relay.
 type siteRelayUse struct {
 	relay     *siteRelay
 	operation seam.OpaqueID
@@ -72,16 +72,13 @@ func newRelayHost(host string, port int) relayHost {
 }
 
 func (u *siteRelayUse) covers(host string, port int) bool {
-	if u.relay == nil {
-		return true
-	}
 	return u.approved(newRelayHost(host, port)) && u.standing()
 }
 
 // standing reports that connections are still checked as they were when the use
 // began: the relay carries them, and looks at what this use was approved for.
 func (u *siteRelayUse) standing() bool {
-	return u != nil && (u.relay == nil || !u.relay.over.Load() && slices.Contains(*u.relay.uses.Load(), u))
+	return u != nil && !u.relay.over.Load() && slices.Contains(*u.relay.uses.Load(), u)
 }
 
 func (u *siteRelayUse) approved(key relayHost) bool {
@@ -114,9 +111,6 @@ func (u *siteRelayUse) refuse(host string, port int) {
 // too: Chromium reuses a connection the person's tab opened. The approval is
 // stored first, so a connection being made meets it as well.
 func (u *siteRelayUse) approve(host string, port int) {
-	if u.relay == nil {
-		return
-	}
 	if before, _ := u.asked.Swap(newRelayHost(host, port), true); before != true {
 		u.relay.listener.Recheck()
 	}
@@ -205,7 +199,18 @@ func (r *siteRelay) resolve(ctx context.Context, host string) ([]net.IPAddr, err
 	return r.gate.resolve(ctx, host)
 }
 
-// refused records a connection the relay did not make, or closed.
+// closeWith closes the relay with the engine, unless its last connection ends
+// first.
+func (r *siteRelay) closeWith(engine <-chan struct{}) {
+	select {
+	case <-engine:
+		r.listener.Close()
+	case <-r.drained:
+	}
+}
+
+// refused records a connection the relay did not make, or closed. A tab on its
+// way to a page of the host gets no page, so its agent hears of each one.
 func (r *siteRelay) refused(host string, port int, open bool, err error) {
 	key := newRelayHost(host, port)
 	if open {
@@ -214,24 +219,32 @@ func (r *siteRelay) refused(host string, port int, open bool, err error) {
 		r.log.info("connection_closed", "host", host, "port", port, "cause", err.Error(), "effect", "next_request_connects_again_under_the_check")
 		return
 	}
-	if last, ok := r.told.Load(key); ok && time.Since(last.(time.Time)) < relayTellEvery {
-		return // Chromium tries again several times at once; the listener counts them
-	}
-	r.told.Store(key, time.Now())
 	scheme := "http://"
 	if port == 443 {
 		scheme = "https://"
 	}
+	tell := func(id int, d *siteDriver, hop cef.SiteHop) {
+		request := cef.SiteRequest{BrowserID: id, Known: true, Hop: hop, URL: scheme + net.JoinHostPort(host, strconv.Itoa(port)) + "/"}
+		r.gate.record(func() { r.gate.recordBlockAs(request, d, err, "connection_refused") })
+	}
+	stopped, other, otherID := false, (*siteDriver)(nil), 0
 	for id, d := range *r.gate.drivers.Load() {
-		use := d.relay.Load()
-		if use == nil || use.relay != r || !d.active() {
+		if use := d.relay.Load(); use == nil || use.relay != r || !d.active() || !use.approved(key) {
 			continue
 		}
-		if use.approved(key) {
-			request := cef.SiteRequest{BrowserID: id, Known: true, Hop: cef.SiteHopConnection, URL: scheme + net.JoinHostPort(host, strconv.Itoa(port)) + "/"}
-			r.gate.record(func() { r.gate.recordBlockAs(request, d, err, "connection_refused") })
-			return
+		if d.arrived(key) {
+			tell(id, d, cef.SiteHopNavigation)
+			stopped = true
 		}
+		other, otherID = d, id
+	}
+	if last, ok := r.told.Load(key); stopped || ok && time.Since(last.(time.Time)) < relayTellEvery {
+		return // Chromium tries again several times at once; the listener counts them
+	}
+	r.told.Store(key, time.Now())
+	if other != nil {
+		tell(otherID, other, cef.SiteHopConnection)
+		return
 	}
 	r.log.info("connection_refused", "host", host, "port", port, "cause", err.Error(), "effect", "no_driven_tab_left_to_tell")
 }

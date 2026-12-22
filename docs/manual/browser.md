@@ -312,7 +312,7 @@ Your other tabs can still open every site, also private addresses and sites the 
 - The names of sites are looked up with your computer's own DNS settings, even where the browser would have used a secure DNS service.
 - A site you and the agent both have open follows the agent's address check in your tab too. If its name leads to a private address that the agent's rules refuse, your tab can't load it until the agent is done.
 
-**If your computer uses a proxy**, Gormlin doesn't change it. The proxy then looks up names and connects, so only the check before each request is left: a name that leads somewhere else a moment later is not caught. The log says so with `address_check_covers_only_the_lookup`.
+**If your computer uses a proxy**, an agent with site rules can't use your tabs. The proxy looks up names and connects, so Gormlin can't check where a connection goes. The agent is told so, and the log says `proxy_configured`. Agents without site rules, and your own browsing, are not affected.
 
 There is one more side effect: sites share one service worker between tabs, so if you have the same site open as the agent, that site's worker can't reach a blocked address until the agent is done. The log line then says `operator_tab_same_origin=true`. A worker that belongs to no site at all follows the driving agent's rules too.
 

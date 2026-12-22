@@ -11,6 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/origin"
 	"github.com/jeffpierce/gormlin/internal/browser/sitesocks"
+	"github.com/jeffpierce/gormlin/internal/egress"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -32,6 +33,9 @@ type siteDriver struct {
 	// connections. A tab that needs one has nothing approved without it.
 	relay      atomic.Pointer[siteRelayUse]
 	needsRelay bool
+	// page is the host this tab is on its way to: a main page was asked for and
+	// has not come yet.
+	page atomic.Pointer[relayHost]
 	// A private browser's (browser_site_private.go): its listener; what to do
 	// when its agent gets its first site rule; who hears of a refusal before
 	// Chromium does, on CEF's threads.
@@ -76,6 +80,25 @@ func (d *siteDriver) actsFor(r cef.SiteRequest) {
 	if from := origin.Of(page); from != origin.Unreadable {
 		d.origins.Store(from, true)
 	}
+}
+
+// heads follows the main page: where the tab is going, until something came.
+func (d *siteDriver) heads(r cef.SiteRequest) {
+	host, port, _, _ := egress.ConfiguredPolicy{}.Target(r.URL)
+	switch r.Hop {
+	case cef.SiteHopNavigation, cef.SiteHopRedirect:
+		key := newRelayHost(host, port)
+		d.page.Store(&key)
+	case cef.SiteHopCommit:
+		d.arrived(newRelayHost(host, port))
+	}
+}
+
+// arrived ends the way to a page of the host, and reports whether the tab was
+// on one.
+func (d *siteDriver) arrived(key relayHost) bool {
+	page := d.page.Load()
+	return page != nil && *page == key && d.page.CompareAndSwap(page, nil)
 }
 
 // change replaces the driver map without a lock: Opened and Closed run on CEF's
@@ -189,6 +212,7 @@ func (g *siteGate) adopt(key cef.BrowserKey, tabID string) {
 		tab := &siteDriver{key: key, tabID: tabID, agent: d.agent, operation: d.operation, done: d.done,
 			private: d.private, origins: d.origins, sink: d.sink, needsRelay: d.needsRelay}
 		tab.relay.Store(d.relay.Load())
+		tab.page.Store(d.page.Load())
 		tab.commit.Store(d.commit.Load())
 		tab.webRTC.inherit(&d.webRTC)
 		g.change(func(m map[int]*siteDriver) {
