@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jeffpierce/gormlin/internal/credentialpaths"
 	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/toolperm"
 )
@@ -20,11 +21,11 @@ const (
 	ReadPathUnresolvable = "unresolvable"
 	// Credential classes: refused at the Project tier even inside the project
 	// folder or a folder the operator added.
-	ReadPathSSHKeys          = "ssh_keys"
-	ReadPathCredentialStore  = "os_credential_store"
-	ReadPathCloudCredentials = "cloud_credentials"
-	ReadPathBrowserProfile   = "browser_profile"
-	ReadPathGormlinData      = "gormlin_data"
+	ReadPathSSHKeys          = credentialpaths.ReadPathSSHKeys
+	ReadPathCredentialStore  = credentialpaths.ReadPathCredentialStore
+	ReadPathCloudCredentials = credentialpaths.ReadPathCloudCredentials
+	ReadPathBrowserProfile   = credentialpaths.ReadPathBrowserProfile
+	ReadPathGormlinData      = credentialpaths.ReadPathGormlinData
 	ReadPathGitMetadata      = "git_metadata"
 )
 
@@ -69,15 +70,7 @@ type credentialRoot struct {
 
 // CredentialSources names the credential locations whose place is configured
 // rather than fixed. Each owner reports its own active and default places.
-type CredentialSources struct {
-	DataRoot              string
-	CodexHome             string
-	ClaudeCredentialsPath string
-	// EnrolledFiles lists the file locators of every enabled credential
-	// source the credential authority holds, the saved places its observers
-	// read sign-ins from, without reading what is in them. nil: none.
-	EnrolledFiles func() ([]string, error)
-}
+type CredentialSources = credentialpaths.Sources
 
 // ReadVerdict is one read boundary decision. Reason is plain words for the
 // operator and the model; PathClass, Rule and Cause go to the logs.

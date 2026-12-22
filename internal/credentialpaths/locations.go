@@ -1,5 +1,5 @@
 // Package credentialpaths describes the credential locations Project mode
-// refuses to read. Consolidate this copy with the file-tool list in PR #73.
+// refuses to read, for file tools and commands alike.
 package credentialpaths
 
 import (
@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/appdata"
-	"github.com/jeffpierce/gormlin/internal/ms365mcp"
+	credanthropic "github.com/jeffpierce/gormlin/internal/credential/anthropic"
+	credcodex "github.com/jeffpierce/gormlin/internal/credential/codex"
+	"github.com/jeffpierce/gormlin/internal/ms365layout"
 )
 
 const (
@@ -20,17 +22,26 @@ const (
 	ReadPathGormlinData      = "gormlin_data"
 )
 
+// Sources names the credential locations whose place is configured rather than
+// fixed. Each owner reports its own active and default places.
 type Sources struct {
-	DataRoot, CodexHome, ClaudeCredentialsPath string
-	EnrolledFiles                              func() ([]string, error)
+	DataRoot              string
+	CodexHome             string
+	ClaudeCredentialsPath string
+	// EnrolledFiles lists the file locators of every enabled credential
+	// source the credential authority holds, the saved places its observers
+	// read sign-ins from, without reading what is in them. nil: none.
+	EnrolledFiles func() ([]string, error)
 }
 
 type Location struct {
 	Path, Class string
 }
 
-// Locations returns both active and default credential locations. When the
-// credential authority cannot enumerate enrolled sources, callers must refuse.
+// Locations is the fixed list of places the Project tier never reads. When the
+// enrolled sources cannot be listed it returns the error; callers must refuse.
+// Every platform's entries are listed on every platform: a path that does not
+// exist cannot be read either way, and one list is easier to audit.
 func Locations(sources Sources) ([]Location, error) {
 	dataRoot := sources.DataRoot
 	home, _ := os.UserHomeDir()
@@ -54,7 +65,7 @@ func Locations(sources Sources) ([]Location, error) {
 		inHome(".gnome2", "keyrings"), inHome(".config", "gnome-keyring"), inHome(".gnupg"), inHome(".password-store"),
 		inHome("AppData", "Roaming", "Microsoft", "Credentials"), inHome("AppData", "Roaming", "Microsoft", "Vault"),
 		inHome("AppData", "Roaming", "Microsoft", "Protect"), inHome("AppData", "Local", "Microsoft", "Credentials"),
-		inHome("AppData", "Local", "Microsoft", "Vault"))
+		inHome("AppData", "Local", "Microsoft", "Vault"), inHome("AppData", "Local", "Microsoft", "Protect"))
 	if runtime.GOOS == "darwin" {
 		add(ReadPathCredentialStore, "/Library/Keychains")
 	}
@@ -77,8 +88,8 @@ func Locations(sources Sources) ([]Location, error) {
 	add(ReadPathCredentialStore, envPaths("GNUPGHOME", "PASSWORD_STORE_DIR")...)
 	// Model sign-ins Gormlin itself uses: each owner reports its active and
 	// default places, so this list follows the code that reads them.
-	add(ReadPathCloudCredentials, codexLocations(sources.CodexHome, inHome(".codex"))...)
-	add(ReadPathCloudCredentials, claudeLocations(sources.ClaudeCredentialsPath, inHome(".claude", ".credentials.json"))...)
+	add(ReadPathCloudCredentials, credcodex.CredentialLocations(sources.CodexHome)...)
+	add(ReadPathCloudCredentials, credanthropic.CredentialLocations(sources.ClaudeCredentialsPath)...)
 	// Every enabled source enrolled with the credential authority: an
 	// observer reads its saved file locator, whatever the config says now.
 	var enrolledErr error
@@ -115,7 +126,7 @@ func Locations(sources Sources) ([]Location, error) {
 		add(ReadPathGormlinData, root)
 	}
 	// The Microsoft 365 sign-in lives beside the data root, not inside it.
-	add(ReadPathGormlinData, ms365Locations(dataRoot)...)
+	add(ReadPathGormlinData, ms365layout.CredentialLocations(dataRoot)...)
 	return out, enrolledErr
 }
 
@@ -131,33 +142,4 @@ func envPaths(names ...string) []string {
 		}
 	}
 	return out
-}
-
-func codexLocations(configured, defaultHome string) []string {
-	var paths []string
-	for _, home := range []string{configured, os.Getenv("CODEX_HOME"), defaultHome} {
-		if filepath.IsAbs(home) {
-			paths = append(paths, filepath.Join(home, "auth.json"))
-		}
-	}
-	return paths
-}
-
-func claudeLocations(configured, defaultPath string) []string {
-	paths := []string{configured, defaultPath}
-	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(dir) {
-		paths = append(paths, filepath.Join(dir, ".credentials.json"))
-	}
-	return paths
-}
-
-func ms365Locations(configuredRoot string) []string {
-	defaultRoot, _ := appdata.DefaultRoot()
-	var paths []string
-	for _, root := range []string{configuredRoot, defaultRoot} {
-		if filepath.IsAbs(root) {
-			paths = append(paths, ms365mcp.NewLayout(root).AuthDir)
-		}
-	}
-	return paths
 }
