@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -124,13 +125,20 @@ func runtimeMounts(paths []string) []projectMount {
 
 // Probe with the complete policy and a fixed system executable so an unusable
 // wrapper or policy is reported before any job can start.
-func projectSandboxProbe(executable, workspace string, args []string) error {
+func projectSandboxProbe(start func(func()), executable, workspace string, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, executable, args...)
 	cmd.Dir, cmd.Env = workspace, []string{}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("%w: %s preflight: %v: %s", ErrNoMechanism, filepath.Base(executable), err, out)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	var err error
+	start(func() { err = cmd.Start() })
+	if err == nil {
+		err = cmd.Wait()
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %s preflight: %v: %s", ErrNoMechanism, filepath.Base(executable), err, out.String())
 	}
 	return nil
 }

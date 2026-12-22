@@ -54,10 +54,14 @@ func (c *Confiner) wrap(l launchSpec, exe string, args []string) (wrapped, error
 		if err != nil {
 			return wrapped{}, err
 		}
-		if err := projectSandboxProbe(path, l.workspace, append(argv, "/usr/bin/true")); err != nil {
+		thread, err := projectLaunchThread()
+		if err != nil {
+			return wrapped{}, fmt.Errorf("%w: %v", ErrNoMechanism, err)
+		}
+		if err := projectSandboxProbe(thread.run, path, l.workspace, append(argv, "/usr/bin/true")); err != nil {
 			return wrapped{}, err
 		}
-		return wrapped{exe: path, args: append(append(argv, exe), args...), mechanism: "bwrap"}, nil
+		return wrapped{exe: path, args: append(append(argv, exe), args...), mechanism: "bwrap", launchThread: thread.run, socketGuard: thread.guard}, nil
 	}
 	bwrap, err := bwrapPath()
 	if err != nil {

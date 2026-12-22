@@ -3,8 +3,10 @@ package exec
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -117,6 +119,26 @@ func TestProjectBoundaryThroughJobLauncher(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("go build: %s", output)
 	}
+	// An abstract socket of the host, such as a desktop bus, is out of reach.
+	socket := fmt.Sprintf("gormlin-test-%d", time.Now().UnixNano())
+	listener, err := net.Listen("unix", "@"+socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	code, output = run("/usr/bin/python3", "-c", "import socket\ns=socket.socket(socket.AF_UNIX)\ntry:\n s.connect('\\0"+socket+"')\n print('CONNECTED')\nexcept OSError as e:\n print('refused', e)")
+	t.Logf("host abstract socket: exit=%d output=%s", code, output)
+	if strings.Contains(output, "CONNECTED") {
+		t.Fatal("a Project command reached a host abstract socket")
+	}
+	if !strings.Contains(receipts.String(), "host_socket_guard=") || !strings.Contains(receipts.String(), "operation_id=op-1") {
+		t.Fatalf("launch receipt lacks the socket guard or the operation: %s", receipts.String())
+	}
+	if _, err := exec.LookPath("git"); err == nil {
+		if code, output := run("/bin/sh", "-c", "git init -q . && git add main.go && git -c user.name=T -c user.email=t@t commit -qm one && git log --oneline"); code != 0 || !strings.Contains(output, "one") {
+			t.Fatalf("git: exit=%d output=%s", code, output)
+		}
+	}
 	if code, output := run("./fixture", "unused"); code != 0 || output != "built inside project" {
 		t.Fatalf("built Project executable: exit=%d output=%s", code, output)
 	}
@@ -173,6 +195,6 @@ func projectTestContext(t *testing.T, root string) context.Context {
 	t.Cleanup(cancel)
 	return tools.WithExecutionContext(ctx, tools.ExecutionContext{
 		PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject},
-		WorkspaceRoot:  root, StandingAgentID: "agent:test",
+		WorkspaceRoot:  root, StandingAgentID: "agent:test", OperationID: "op-1", ToolCallID: "call-1",
 	})
 }
