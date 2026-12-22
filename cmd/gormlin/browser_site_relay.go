@@ -32,7 +32,7 @@ type siteRelay struct {
 	over     atomic.Bool                     // the profile no longer uses it
 	drained  chan struct{}                   // closed when its last connection has ended
 
-	told         sync.Map // relayHost -> time.Time of the last refusal recorded
+	refusals     sync.Map // relayHost -> relayRefusal, the last one
 	personAsked  sync.Map // relayHost -> true
 	personHosts  atomic.Int64
 	nobodyLogged sync.Map // relayHost -> true
@@ -41,6 +41,22 @@ type siteRelay struct {
 type relayHost struct {
 	host string
 	port int
+}
+
+func (h relayHost) url() string {
+	scheme := "http://"
+	if h.port == 443 {
+		scheme = "https://"
+	}
+	return scheme + net.JoinHostPort(h.host, strconv.Itoa(h.port)) + "/"
+}
+
+// relayRefusal is a host's last refused connection; told is when the agent last
+// heard of one, turn its place among siteGate.turns.
+type relayRefusal struct {
+	turn uint64
+	told time.Time
+	err  error
 }
 
 // siteRelayUse is one operation's part in a relay.
@@ -209,8 +225,9 @@ func (r *siteRelay) closeWith(engine <-chan struct{}) {
 	}
 }
 
-// refused records a connection the relay did not make, or closed. A tab on its
-// way to a page of the host gets no page, so its agent hears of each one.
+// refused records a connection the relay did not make, or closed. It cannot tell
+// what the connection was for, so whether it stopped a page is Chromium's to say
+// (mainPageFailed).
 func (r *siteRelay) refused(host string, port int, open bool, err error) {
 	key := newRelayHost(host, port)
 	if open {
@@ -219,32 +236,44 @@ func (r *siteRelay) refused(host string, port int, open bool, err error) {
 		r.log.info("connection_closed", "host", host, "port", port, "cause", err.Error(), "effect", "next_request_connects_again_under_the_check")
 		return
 	}
-	scheme := "http://"
-	if port == 443 {
-		scheme = "https://"
-	}
-	tell := func(id int, d *siteDriver, hop cef.SiteHop) {
-		request := cef.SiteRequest{BrowserID: id, Known: true, Hop: hop, URL: scheme + net.JoinHostPort(host, strconv.Itoa(port)) + "/"}
-		r.gate.record(func() { r.gate.recordBlockAs(request, d, err, "connection_refused") })
-	}
-	stopped, other, otherID := false, (*siteDriver)(nil), 0
-	for id, d := range *r.gate.drivers.Load() {
-		if use := d.relay.Load(); use == nil || use.relay != r || !d.active() || !use.approved(key) {
-			continue
-		}
-		if d.arrived(key) {
-			tell(id, d, cef.SiteHopNavigation)
-			stopped = true
-		}
-		other, otherID = d, id
-	}
-	if last, ok := r.told.Load(key); stopped || ok && time.Since(last.(time.Time)) < relayTellEvery {
-		return // Chromium tries again several times at once; the listener counts them
-	}
-	r.told.Store(key, time.Now())
-	if other != nil {
-		tell(otherID, other, cef.SiteHopConnection)
+	now := time.Now()
+	refusal := relayRefusal{turn: r.gate.turns.Add(1), told: now, err: err}
+	if last, ok := r.refusals.Load(key); ok && now.Sub(last.(relayRefusal).told) < relayTellEvery {
+		// Chromium tries again several times at once; the listener counts them.
+		refusal.told = last.(relayRefusal).told
+		r.refusals.Store(key, refusal)
 		return
 	}
+	r.refusals.Store(key, refusal)
+	for id, d := range *r.gate.drivers.Load() {
+		use := d.relay.Load()
+		if use == nil || use.relay != r || !d.active() {
+			continue
+		}
+		if use.approved(key) {
+			request := cef.SiteRequest{BrowserID: id, Known: true, Hop: cef.SiteHopConnection, URL: key.url()}
+			r.gate.record(func() { r.gate.recordBlockAs(request, d, err, "connection_refused") })
+			return
+		}
+	}
 	r.log.info("connection_refused", "host", host, "port", port, "cause", err.Error(), "effect", "no_driven_tab_left_to_tell")
+}
+
+// mainPageFailed hears from Chromium that a tab's main page did not load. When
+// the relay refused a connection to its host on the way, that refusal ends the
+// navigation.
+func (g *siteGate) mainPageFailed(browserID int, raw string) {
+	d := (*g.drivers.Load())[browserID]
+	if !d.active() {
+		return
+	}
+	use, page := d.relay.Load(), d.page.Load()
+	host, port, _, _ := egress.ConfiguredPolicy{}.Target(raw)
+	if use == nil || page == nil || page.host != newRelayHost(host, port) || !use.approved(page.host) {
+		return
+	}
+	if refusal, ok := use.relay.refusals.Load(page.host); ok && refusal.(relayRefusal).turn > page.turn {
+		g.recordBlockAs(cef.SiteRequest{BrowserID: browserID, Known: true, Hop: cef.SiteHopNavigation, URL: raw}, d,
+			refusal.(relayRefusal).err, "connection_refused")
+	}
 }

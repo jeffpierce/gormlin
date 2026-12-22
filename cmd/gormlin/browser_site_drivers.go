@@ -33,15 +33,19 @@ type siteDriver struct {
 	// connections. A tab that needs one has nothing approved without it.
 	relay      atomic.Pointer[siteRelayUse]
 	needsRelay bool
-	// page is the host this tab is on its way to: a main page was asked for and
-	// has not come yet.
-	page atomic.Pointer[relayHost]
+	page       atomic.Pointer[sitePage]
 	// A private browser's (browser_site_private.go): its listener; what to do
 	// when its agent gets its first site rule; who hears of a refusal before
 	// Chromium does, on CEF's threads.
 	sockets    atomic.Pointer[sitesocks.Listener]
 	onNewRules func()
 	onRefused  func(cef.SiteRequest, error)
+}
+
+// sitePage is the last main page asked for in a tab.
+type sitePage struct {
+	host relayHost
+	turn uint64 // its place among siteGate.turns
 }
 
 // siteCommit is the address the driven tab shows. err is read after settled.
@@ -82,23 +86,17 @@ func (d *siteDriver) actsFor(r cef.SiteRequest) {
 	}
 }
 
-// heads follows the main page: where the tab is going, until something came.
-func (d *siteDriver) heads(r cef.SiteRequest) {
-	host, port, _, _ := egress.ConfiguredPolicy{}.Target(r.URL)
-	switch r.Hop {
-	case cef.SiteHopNavigation, cef.SiteHopRedirect:
-		key := newRelayHost(host, port)
-		d.page.Store(&key)
-	case cef.SiteHopCommit:
-		d.arrived(newRelayHost(host, port))
+// heads remembers the main page the tab is asked to load. A page is asked about
+// twice, and the first time, on the UI thread, is when its way begins.
+func (d *siteDriver) heads(r cef.SiteRequest, turns *atomic.Uint64) {
+	if r.Hop != cef.SiteHopNavigation && r.Hop != cef.SiteHopRedirect {
+		return
 	}
-}
-
-// arrived ends the way to a page of the host, and reports whether the tab was
-// on one.
-func (d *siteDriver) arrived(key relayHost) bool {
-	page := d.page.Load()
-	return page != nil && *page == key && d.page.CompareAndSwap(page, nil)
+	host, port, _, _ := egress.ConfiguredPolicy{}.Target(r.URL)
+	next, page := newRelayHost(host, port), d.page.Load()
+	if r.Ticket == nil || page == nil || page.host != next {
+		d.page.Store(&sitePage{host: next, turn: turns.Add(1)})
+	}
 }
 
 // change replaces the driver map without a lock: Opened and Closed run on CEF's

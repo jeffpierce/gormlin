@@ -37,6 +37,7 @@ type operationSiteBlocks struct {
 // refusal itself, so a full queue cannot keep the refusal from it.
 type siteNavigationWait struct {
 	operation seam.OpaqueID
+	tabID     string
 	refused   chan struct{}
 }
 
@@ -52,7 +53,7 @@ func (s *browserSiteBlocks) add(operation seam.OpaqueID, done <-chan struct{}, b
 	}
 	ends := siteBlockEndsNavigation(block.HopKind)
 	for wait := range s.waits {
-		if ends && wait.operation == operation {
+		if ends && wait.operation == operation && wait.tabID == block.TabID {
 			close(wait.refused)
 			delete(s.waits, wait)
 		}
@@ -117,9 +118,9 @@ func (s *browserSiteBlocks) end(operation seam.OpaqueID) {
 }
 
 // awaitRefusal returns a channel that closes when a navigation of the operation
-// is refused after this call. stop ends the wait.
-func (s *browserSiteBlocks) awaitRefusal(operation seam.OpaqueID) (refused <-chan struct{}, stop func()) {
-	wait := &siteNavigationWait{operation: operation, refused: make(chan struct{})}
+// in the tab is refused after this call. stop ends the wait.
+func (s *browserSiteBlocks) awaitRefusal(operation seam.OpaqueID, tabID string) (refused <-chan struct{}, stop func()) {
+	wait := &siteNavigationWait{operation: operation, tabID: tabID, refused: make(chan struct{})}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.waits == nil {

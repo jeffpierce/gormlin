@@ -45,6 +45,7 @@ type siteGate struct {
 	// onDriversGone runs after a driver left, on CEF's threads too.
 	onDriversGone func()
 	relays        siteRelayRefs
+	turns         atomic.Uint64 // orders pages asked for and refused connections; clocks can stand still
 
 	drivers  atomic.Pointer[map[int]*siteDriver] // by CEF browser ID; replaced, never edited
 	requests chan siteCheck
@@ -110,7 +111,7 @@ func (g *siteGate) Check(r cef.SiteRequest) cef.SiteVerdict {
 		c.commit = &siteCommit{url: r.URL, settled: make(chan struct{})}
 		drivers[0].commit.Store(c.commit)
 	}
-	drivers[0].heads(r)
+	drivers[0].heads(r, &g.turns)
 	blocked, err, undecided := g.decide(c)
 	if err != nil {
 		g.refuse(c, blocked, err)
