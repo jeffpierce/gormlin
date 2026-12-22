@@ -126,6 +126,7 @@ type browserWiring struct {
 	surfaceVisible      bool
 	observation         seam.BrowserObservation
 	lastNavigation      *seam.BrowserNavigationReceipt
+	lastNavigationTab   *browserTabState // the tab lastNavigation acted on
 	lastKeyboard        *bridge.BrowserKeyboardShortcut
 	chrome              browserChromeState // downloads and find (browserchrome.go)
 	pageAccess          pageAccessState    // page permission prompts and popups (browserpageaccess.go)

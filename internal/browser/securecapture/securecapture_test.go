@@ -249,3 +249,35 @@ func TestGateForgetDropsAClosedTab(t *testing.T) {
 		t.Fatalf("a new tab reusing nothing of the old one should page afresh, got %+v", recs)
 	}
 }
+
+// A tab's title, icon and address may be shown from its own proven show until
+// it is withheld or closes, also while another tab has the window.
+func TestIdentityShownFollowsTheTabsOwnProof(t *testing.T) {
+	g, _, _ := newTestGate("windows")
+	want := func(when string, shown bool) {
+		t.Helper()
+		if got := g.IdentityShown(7); got != shown {
+			t.Fatalf("%s: IdentityShown = %t, want %t", when, got, shown)
+		}
+	}
+	want("never shown", false)
+	g.Observe(winFail)
+	want("withheld", false)
+	g.Observe(winOK)
+	want("protected", true)
+	g.Released()
+	other := winOK
+	other.Handle = 8
+	g.Observe(other)
+	want("another tab on the window", true)
+	g.Observe(winFail)
+	want("withheld again", false)
+	g.Observe(winOK)
+	g.Forget(7)
+	want("closed", false)
+	for _, goos := range []string{"darwin", "linux"} {
+		if free, _, _ := newTestGate(goos); !free.IdentityShown(7) {
+			t.Fatalf("%s holds a secure tab's identity", goos)
+		}
+	}
+}

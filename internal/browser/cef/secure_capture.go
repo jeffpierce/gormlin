@@ -66,6 +66,18 @@ func (h *Host) SecureCaptureConfirmed(handle Handle) bool {
 	return h.secureCaptureGate().Confirmed(int(handle))
 }
 
+// SecureCaptureIdentityShown reports whether handle's title, icon and address
+// may be shown in the shell (securecapture.Gate.IdentityShown).
+func (h *Host) SecureCaptureIdentityShown(handle Handle) bool {
+	return h.secureCaptureGate().IdentityShown(int(handle))
+}
+
+// ObserveSecureCapture gives h's gate one native read-back and returns whether
+// the surface may be shown. It answers from memory.
+func (h *Host) ObserveSecureCapture(o securecapture.Observation) bool {
+	return h.secureCaptureGate().Observe(o).Show
+}
+
 // ForgetSecureCapture drops the gate's memory of a closed tab.
 func (h *Host) ForgetSecureCapture(handle Handle) {
 	h.secureCaptureGate().Forget(int(handle))
@@ -91,7 +103,7 @@ func goCefSecureCaptureDecide(handle, browserID, surface, window, applied C.int,
 		}
 		return 1
 	}
-	if h.secureCaptureGate().Observe(o).Show {
+	if h.ObserveSecureCapture(o) {
 		return 1
 	}
 	return 0

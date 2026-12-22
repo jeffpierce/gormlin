@@ -176,14 +176,15 @@ func (b *browserWiring) postState() {
 	}
 	// Locked helper captures the current epoch and exact target before launch.
 	b.startTabBookmarkReadLocked(b.activeTabLocked(), "active_tab_address_unread")
+	pageURL, pageTitle := b.publishedPageLocked()
 	state := seam.BrowserStateEvent{
 		Close:         b.closeStatus,
 		CloseRevision: b.closeRevision,
 		InputOwner:    owner,
 		Attached:      b.attached, TargetID: b.targetID, Generation: b.generation,
-		URL: b.url, Title: b.title, Loading: b.loading,
+		URL: pageURL, Title: pageTitle, Loading: b.loading,
 		CanGoBack: b.canGoBack, CanGoForward: b.canGoForward,
-		Observation: b.observationLocked(), Navigation: b.lastNavigation,
+		Observation: b.observationLocked(), Navigation: b.publishedNavigationLocked(b.lastNavigation),
 		KeyboardShortcut: b.lastKeyboard,
 		SourceProgress:   b.sourceProgressLocked(),
 		Tabs:             b.tabSnapshotsLocked(), ActiveTabID: b.activeTabID,
@@ -198,7 +199,7 @@ func (b *browserWiring) postState() {
 	stateError := b.stateError
 	if stateError == "" {
 		if tab := b.activeTabLocked(); tab != nil {
-			stateError = tab.LoadError
+			stateError = b.publishedLoadErrorLocked(tab)
 		}
 	}
 	if stateError == "" {
@@ -212,8 +213,8 @@ func (b *browserWiring) postState() {
 	}
 	activeTab := b.activeTabLocked()
 	secureActive := activeTab != nil && activeTab.Secure
+	state.Secure = b.publishedSecureStatusLocked()
 	b.mu.Unlock()
-	state.Secure = b.secureStatus()
 	state.SessionSave = b.sessionSaveStatus()
 	b.reconcileCaptureExclusion(secureActive)
 	if err := b.router.PostBrowserState(state); err != nil {

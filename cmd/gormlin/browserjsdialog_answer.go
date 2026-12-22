@@ -105,6 +105,9 @@ func (b *browserWiring) toolDialogLocked(tabID string) *browsertools.DialogInfo 
 }
 
 func (b *browserWiring) respondJSDialog(id uint64, accept bool, text string) error {
+	if b.pageAccess.respond != nil {
+		return b.pageAccess.respond(id, accept, text)
+	}
 	if b.adapter == nil {
 		return errors.New("browser host is not running")
 	}

@@ -19,6 +19,9 @@ func (b *browserWiring) observeSecureCapture(c securecapture.Change) {
 		}
 		return
 	}
+	if c.Withheld {
+		b.answerWithheldDialogs(cef.Handle(c.Handle))
+	}
 	b.postState()
 }
 

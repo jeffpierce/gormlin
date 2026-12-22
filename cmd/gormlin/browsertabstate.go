@@ -52,6 +52,7 @@ type browserTabState struct {
 	homePrompt     *tabHomeIntent // bounded exact prompt binding until answer/reset/document progress
 	homeAddressSeq uint64
 	pinVersion     uint64
+	heldCause      string // why the shell gets a neutral label, "" while it gets the real one (browsersecure_withheld.go)
 	reopenOrder    uint64
 	// closedAt and closeCause are set when the tab enters the recently closed
 	// list (insertClosedSnapshotLocked) and saved with it; see
@@ -77,10 +78,10 @@ func (b *browserWiring) tabSnapshotsLocked() []seam.BrowserTab {
 		if tab == nil {
 			continue
 		}
-		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, Secure: tab.Secure,
+		result = append(result, b.publishedTabLocked(tab, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, Secure: tab.Secure,
 			Private: tab.Private, AgentReadable: tab.AgentReadable, PrivatePopupBlocked: tab.privatePopupBlocked,
 			FaviconURL: tab.FaviconURL, ZoomPercent: tab.ZoomPercent, Bookmarked: tab.bookmark.onFor(tab.URL),
-			CaptureWithheld: b.captureWithheldLocked(tab)})
+			CaptureWithheld: b.captureWithheldLocked(tab)}))
 	}
 	return result
 }

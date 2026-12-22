@@ -49,7 +49,8 @@ type openPopup struct {
 type pageAccessState struct {
 	prompts                      []pendingPagePrompt
 	popups                       []openPopup
-	dialogs                      []pendingJSDialog // page JavaScript dialogs (browserjsdialog.go)
+	dialogs                      []pendingJSDialog                               // page JavaScript dialogs (browserjsdialog.go)
+	respond                      func(id uint64, accept bool, text string) error // nil: the native host (respondJSDialog)
 	sessionRules                 map[cef.SecureGeneration]map[pageRuleKey]*sessionPageChoice
 	sessionMu                    sync.Mutex // only bounded memory edits, never native/IO/waits
 	sessionPolicy                atomic.Pointer[sessionPagePolicy]
@@ -251,10 +252,10 @@ func (b *browserWiring) pageAccessLocked() ([]bridge.BrowserPagePermission, []br
 	for _, p := range b.pageAccess.prompts {
 		prompts = append(prompts, p.prompt)
 	}
-	prompts = append(prompts, b.pageAccess.recoveries...)
+	prompts = b.publishedPromptsLocked(append(prompts, b.pageAccess.recoveries...))
 	popups := make([]bridge.BrowserPopup, 0, len(b.pageAccess.popups))
 	for _, p := range b.pageAccess.popups {
-		popups = append(popups, p.BrowserPopup)
+		popups = append(popups, b.publishedPopupLocked(p))
 	}
 	rules := []seam.PagePermissionRule{}
 	if b.pageAccess.current != nil {

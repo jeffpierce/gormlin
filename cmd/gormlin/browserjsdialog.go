@@ -53,10 +53,18 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 	}
 	full := len(b.pageAccess.dialogs) >= maxJSDialogs
 	withheld := secure && b.captureWithheldHandleLocked(ev.Handle)
+	closeCause := ""
+	if withheld && req.Kind == cef.JSDialogBeforeUnload && !req.Reload {
+		closeCause = b.withheldCloseCauseLocked(ev.Handle)
+	}
 	b.mu.Unlock()
 	if secure && req.Kind == cef.JSDialogBeforeUnload && b.secureSignOutForcesLeave() {
 		// Sign-out is closing the secure session: a page may not keep it open by asking.
 		b.forceSecureLeave(req.DialogID, ev.Handle)
+		return
+	}
+	if closeCause != "" { // the operator is closing a page they cannot see: that is the answer
+		b.logWithheldAnswer(req.DialogID, ev.Handle, tabID, string(req.Kind), closeCause, true, b.respondJSDialog(req.DialogID, true, ""))
 		return
 	}
 	if !ok {
@@ -105,6 +113,7 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 		b.mu.Unlock()
 		selected := b.closePromptRaised(req.DialogID, ev.Handle, tabID, dialog, active)
 		b.focusShellForDialog(req.DialogID, ev.Handle, closing || tabID == "" || selected)
+		b.answerWithheldDialogs(ev.Handle) // showing the tab for its prompt may have withheld it
 	})
 }
 

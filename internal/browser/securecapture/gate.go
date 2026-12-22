@@ -48,6 +48,9 @@ type Gate struct {
 	// back as excluded (Windows), 0 when none: the window's protection is
 	// proven for that tab until another show, a failure or a release.
 	confirmed int
+	// proven holds the tabs whose content was once shown under a proven
+	// exclusion and not withheld since (Windows).
+	proven map[int]bool
 }
 
 // surfaceKey names one surface: the top-level window has handle 0.
@@ -64,7 +67,7 @@ func NewGate(goos string, log *slog.Logger, notify func(Change)) *Gate {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Gate{goos: goos, log: log, notify: notify,
-		paged: map[surfaceKey]map[string]bool{}, withheld: map[surfaceKey]bool{}}
+		paged: map[surfaceKey]map[string]bool{}, withheld: map[surfaceKey]bool{}, proven: map[int]bool{}}
 }
 
 // pagedKey is the surface a cause pages for: the top-level window is one
@@ -108,6 +111,7 @@ func (g *Gate) Observe(o Observation) Decision {
 	}
 	if o.Surface == SurfaceTopLevel {
 		if d.Cause == "" && d.Protection == ProtectionExcluded {
+			g.proven[o.Handle] = true
 			if g.confirmed != o.Handle {
 				g.confirmed = o.Handle
 				change = &Change{Surface: o.Surface, Handle: o.Handle, BrowserID: o.BrowserID, Confirmed: true}
@@ -148,6 +152,7 @@ func (g *Gate) Observe(o Observation) Decision {
 			if transient || !g.withheld[hk] {
 				if !transient {
 					g.withheld[hk] = true
+					delete(g.proven, o.Handle)
 				}
 				change = &Change{Surface: o.Surface, Handle: o.Handle, BrowserID: o.BrowserID,
 					Withheld: true, Message: WithheldMessage, Cause: d.Cause}
@@ -196,6 +201,19 @@ func (g *Gate) Confirmed(handle int) bool {
 		!g.withheld[surfaceKey{surface: SurfacePageWindow, handle: handle}]
 }
 
+// IdentityShown reports whether handle's title, icon and address may be shown in
+// the shell. On Windows that starts when the tab's own show reads the exclusion
+// back as on, and ends when the tab is withheld. Unlike Confirmed it outlasts
+// another tab taking the stage. Elsewhere nothing is withheld, so it is true.
+func (g *Gate) IdentityShown(handle int) bool {
+	if !Gated(g.goos) {
+		return true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.proven[handle]
+}
+
 // Released records that the top-level window's exclusion was turned off: no
 // tab's protection is proven until the next show reads it back again.
 func (g *Gate) Released() {
@@ -211,6 +229,7 @@ func (g *Gate) Forget(handle int) {
 	if g.confirmed == handle {
 		g.confirmed = 0
 	}
+	delete(g.proven, handle)
 	delete(g.withheld, surfaceKey{surface: SurfacePageWindow, handle: handle})
 	delete(g.paged, surfaceKey{surface: SurfacePageWindow, handle: handle})
 	delete(g.paged, surfaceKey{surface: SurfacePopupWindow, handle: handle})
