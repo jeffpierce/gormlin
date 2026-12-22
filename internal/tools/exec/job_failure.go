@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"fmt"
 	"regexp"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -56,6 +57,9 @@ func foregroundFailure(observation seam.JobForegroundResult) *tools.Failure {
 		return failure(tools.FailureHost, "", causeJobUnsettled)
 	case job.Outcome == seam.JobCancelled:
 		return failure(tools.FailureCancelled, codeToolCancelled, causeJobCancelled)
+	case reason == seam.CauseProjectReadUnavailable:
+		return &tools.Failure{Kind: tools.FailureRefused, Effect: seam.EffectNone,
+			Cause: seam.Cause{Code: seam.CodeProjectReadBoundaryUnavailable, Source: "tool.exec", Type: seam.CauseProjectReadUnavailable, Detail: job.Cause}}
 	case reason == seam.JobOperatorGrantRefusedBeforeLaunch:
 		return &tools.Failure{Kind: tools.FailureRefused, Effect: seam.EffectNone,
 			Cause: seam.Cause{Code: "ERR-OPERATOR-GRANT-REVOKED", Source: "tool.exec", Type: reason, Detail: job.Cause}}
@@ -81,4 +85,13 @@ func runFailure(result Result) *tools.Failure {
 			Cause: seam.Cause{Code: codeToolCancelled, Source: "tool.exec", Type: "context_cancelled", Detail: result.Error}}
 	}
 	return nil
+}
+
+// exitStatusCause words a nonzero root exit. A status in the Windows NTSTATUS
+// range (a crash or kill by the system) is also given in hex.
+func exitStatusCause(code int64) string {
+	if code >= 0xC0000000 && code <= 0xFFFFFFFF {
+		return fmt.Sprintf("command exited with status %d (0x%X), terminated abnormally by the system", code, code)
+	}
+	return fmt.Sprintf("command exited with status %d", code)
 }

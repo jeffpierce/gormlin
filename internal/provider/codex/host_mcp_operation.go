@@ -60,7 +60,14 @@ func (o *hostMCPOperation) openThread(ctx context.Context, transport Transport, 
 		}
 		o.server = server
 	}
-	if config := o.compaction.apply(o.server.threadConfig()); config != nil {
+	config, _ := params["config"].(map[string]any)
+	for key, value := range o.server.threadConfig() {
+		if config == nil {
+			config = make(map[string]any)
+		}
+		config[key] = value
+	}
+	if config = o.compaction.apply(config); config != nil {
 		params["config"] = config
 	}
 	raw, err := transport.Do(ctx, method, params)

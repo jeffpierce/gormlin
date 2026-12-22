@@ -23,6 +23,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/workspace"
 )
 
+// legacyWindowsWriteLimited exercises the Low-integrity path with no tier stamp. Explicit Project access requires a read allowlist.
+const legacyWindowsWriteLimited seam.PermissionTier = ""
+
 // agentCtx is an agent call at tier whose workspace is ws.
 func agentCtx(parent context.Context, ws string, tier seam.PermissionTier) context.Context {
 	ctx := workspace.Override(parent, ws)
@@ -157,7 +160,7 @@ func shortSpelling(t *testing.T, p string) string {
 func (w winWorld) assertGoCacheUnder(t *testing.T, cacheRoot string) string {
 	t.Helper()
 	want := longSpelling(t, cacheRoot)
-	out, code := w.launch(t, seam.PermissionTierProject, "go", "env", "GOCACHE")
+	out, code := w.launch(t, legacyWindowsWriteLimited, "go", "env", "GOCACHE")
 	got := strings.TrimSpace(out)
 	if code != 0 || !strings.HasPrefix(got, want+string(os.PathSeparator)) {
 		t.Fatalf("write-limited go cache is %q (exit %d), want under %q", out, code, want)
@@ -168,7 +171,7 @@ func (w winWorld) assertGoCacheUnder(t *testing.T, cacheRoot string) string {
 
 func TestWindowsSandboxRunsToolsAndHoldsItsBoundaries(t *testing.T) {
 	w := newWinWorld(t)
-	for _, tier := range []seam.PermissionTier{seam.PermissionTierProject, seam.PermissionTierFull} {
+	for _, tier := range []seam.PermissionTier{legacyWindowsWriteLimited, seam.PermissionTierFull} {
 		for _, c := range [][]string{{"git", "--version"}, {"go", "version"}, {"node", "--version"},
 			{"pwsh", "-NoProfile", "-NonInteractive", "-Command", "Write-Output pwsh-ok"}} {
 			if out, code := w.launch(t, tier, c[0], c[1:]...); code != 0 || strings.TrimSpace(out) == "" {
@@ -185,7 +188,7 @@ func TestWindowsSandboxRunsToolsAndHoldsItsBoundaries(t *testing.T) {
 		if _, err := os.Stat(made); err != nil {
 			t.Fatalf("workspace write at %s is not on disk: %v", tier, err)
 		}
-		// Full access blocks nothing (project lead, 2026-11-10); the project tier still hides the data root.
+		// Full access blocks nothing (project lead, 2026-11-10); the legacy sandbox still hides the data root.
 		out, code := w.launch(t, tier, "node", "-e", nodeRead, w.secret)
 		read := code == 0 && strings.Contains(out, "data-root-secret")
 		if tier == seam.PermissionTierFull && !read {
@@ -246,7 +249,7 @@ func TestWindowsSandboxCacheRootShortSpelling(t *testing.T) {
 // The foreground path without a job service (exec.Cmd) carries the token too.
 func TestWindowsSandboxRunPathIsConfined(t *testing.T) {
 	w := newWinWorld(t)
-	ctx := agentCtx(context.Background(), w.ws, seam.PermissionTierProject)
+	ctx := agentCtx(context.Background(), w.ws, legacyWindowsWriteLimited)
 	result, err := w.tool.Run(ctx, Params{Command: "node", Args: []string{"-e", nodeWrite, filepath.Join(w.outside, "run.txt")}, Workdir: w.ws})
 	if err != nil {
 		t.Fatal(err)
@@ -270,10 +273,10 @@ func TestWindowsSandboxGoBuildUsesTheToolCache(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if out, code := w.launch(t, seam.PermissionTierProject, "go", "build", "-o", "hello.exe", "."); code != 0 {
+	if out, code := w.launch(t, legacyWindowsWriteLimited, "go", "build", "-o", "hello.exe", "."); code != 0 {
 		t.Fatalf("sandboxed go build failed: exit %d %s", code, out)
 	}
-	if out, code := w.launch(t, seam.PermissionTierProject, filepath.Join(w.ws, "hello.exe")); code != 0 || !strings.Contains(out, "hello from the sandbox") {
+	if out, code := w.launch(t, legacyWindowsWriteLimited, filepath.Join(w.ws, "hello.exe")); code != 0 || !strings.Contains(out, "hello from the sandbox") {
 		t.Fatalf("built program: exit %d %q", code, out)
 	}
 	if entries, err := os.ReadDir(filepath.Join(w.cache, "go-build")); err != nil || len(entries) == 0 {

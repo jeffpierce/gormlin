@@ -25,7 +25,8 @@ func (t *Tool) prepareContainer(ctx context.Context, p Params, workspaceRoot, cw
 	if t.containers == nil {
 		return Prepared{}, false, nil
 	}
-	agent := string(tools.ExecutionContextFrom(ctx).StandingAgentID)
+	execution := tools.ExecutionContextFrom(ctx)
+	agent := string(execution.StandingAgentID)
 	sandbox, egress := t.containers.Select(ctx, agent)
 	if sandbox.Mode != seam.SandboxContainer {
 		// The OS sandbox (job object, bwrap, SBPL) confines files, not
@@ -34,6 +35,9 @@ func (t *Tool) prepareContainer(ctx context.Context, p Params, workspaceRoot, cw
 			return Prepared{}, true, fmt.Errorf("exec: agent %q has egress mode %s, which the %s sandbox cannot enforce on commands; the command was not run; set the agent's egress row to default or its sandbox row to container in Admin", agent, egress, sandbox.Mode)
 		}
 		return Prepared{}, false, nil
+	}
+	if execution.PermissionTier.Tier == seam.PermissionTierProject {
+		return Prepared{}, true, projectRefusal(ctx, "container_boundary_unavailable", "This agent's commands are set to run in a container, and Gormlin cannot hold a container to the limits of Project mode, so the command was not run; remove the agent's container row in Admin > Tools & Sandbox > Agent sandboxes, or use Full access, where the container is used", nil)
 	}
 	// The host runtime table does not apply inside the image: a bare command
 	// runs through the image's sh, and explicit Args run directly.

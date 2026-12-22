@@ -18,7 +18,7 @@ func TestThreadPolicyMapping(t *testing.T) {
 		wantErr  bool
 	}{
 		{seam.PermissionTierPlan, "", "on-request", "read-only", false},
-		{seam.PermissionTierProject, `C:\w`, "on-request", "workspace-write", false},
+		{seam.PermissionTierProject, `C:\w`, "never", "", false},
 		{seam.PermissionTierProject, "", "", "", true},
 		{seam.PermissionTierFull, "", "never", "danger-full-access", false},
 		{"", "", "", "", true},

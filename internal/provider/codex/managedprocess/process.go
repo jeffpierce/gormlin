@@ -45,6 +45,9 @@ type Process struct {
 	// userAgent is the app-server's initialize userAgent; it names the Codex
 	// version that is answering (receipts quote only its version token).
 	userAgent string
+	// launchedFiles is what Codex runs from, seen before its first turn.
+	launchedFiles    []string
+	launchedFilesErr error
 
 	subscribeRetry func(string) (<-chan appserver.RetryObservation, func())
 }
@@ -65,6 +68,9 @@ func (p *Process) UserAgent() string {
 	return p.userAgent
 }
 
+// LaunchedFiles is appserver.Conn.LaunchedFiles as it was when Codex started.
+func (p *Process) LaunchedFiles() ([]string, error) { return p.launchedFiles, p.launchedFilesErr }
+
 func (p *Process) PID() int {
 	if p == nil {
 		return 0
@@ -79,6 +85,10 @@ func (p *Process) Affinity() seam.NativeHomeAffinity {
 }
 func (p *Process) Notifications() <-chan Event { p.consumed.Store(true); return p.events }
 func (p *Process) Done() <-chan struct{}       { return p.done }
+
+// Ended closes when this process and what it started have ended. Unlike Done it
+// keeps that meaning for a participant of a shared process.
+func (p *Process) Ended() <-chan struct{} { return p.done }
 
 // Failure preserves semantic output loss independently of successful cleanup.
 func (p *Process) Failure() error {

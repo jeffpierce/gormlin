@@ -63,6 +63,7 @@ type Tool struct {
 	resolveTable RuntimeTableResolver
 	envWhitelist []string
 	containers   *ContainerMode
+	projectPwsh  ProjectPwsh
 	// confiner sandboxes every child; nil only for Gormlin's own host-run
 	// commands (the Claude Code installer), never for an agent's.
 	confiner *sandbox.Confiner
@@ -141,6 +142,9 @@ func (t *Tool) runPrepared(ctx context.Context, p Params, prepared Prepared) (Re
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if prepared.Spec.Confinement == seam.ConfineProject {
+		return Result{}, projectRefusal(ctx, "job_launcher_required", "Project-mode commands need the job service", nil)
+	}
 	var timeout time.Duration
 	if p.TimeoutSeconds > 0 {
 		if p.TimeoutSeconds > int((1<<63-1)/int64(time.Second)) {
@@ -192,7 +196,18 @@ func (t *Tool) runPrepared(ctx context.Context, p Params, prepared Prepared) (Re
 		slog.String("runtime", prepared.Runtime), slog.String("cwd", prepared.CWD),
 		slog.Int("timeout_seconds", p.TimeoutSeconds), slog.String("deadline_source", deadlineSource(p.TimeoutSeconds)))
 	started := time.Now()
-	runErr := cmd.Run()
+	var runErr error
+	if start := func() { runErr = cmd.Start() }; prepared.Spec.OnLaunchThread != nil {
+		prepared.Spec.OnLaunchThread(start)
+	} else {
+		start()
+	}
+	if runErr == nil {
+		if prepared.Spec.OnStarted != nil {
+			prepared.Spec.OnStarted(ctx, cmd.Process.Pid, seam.JobTarget{})
+		}
+		runErr = cmd.Wait()
+	}
 	duration := time.Since(started)
 
 	modelDeadline := time.Time{}

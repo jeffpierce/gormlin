@@ -24,6 +24,11 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	if err != nil {
 		return nil, err
 	}
+	project := spec.Confinement == seam.ConfineProject
+	if project && spec.WindowsEnvironment == 0 {
+		return nil, seam.ProjectReadUnavailable("The launch carries no process security environment.")
+	}
+	prepared.environment = windows.Handle(spec.WindowsEnvironment)
 	owner, err := hostprocess.Current(ctx)
 	if err != nil {
 		return nil, failure("machine_identity", err)
@@ -41,8 +46,17 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	if err != nil {
 		return nil, err
 	}
+	var starts *startWatch
+	if project {
+		if err := limitProcesses(job, maxProjectProcesses); err != nil {
+			windows.CloseHandle(job)
+			return nil, err
+		}
+		starts = watchStarts(job, l.log)
+	}
 	io, err := createPipes()
 	if err != nil {
+		starts.finish()
 		windows.CloseHandle(job)
 		return nil, err
 	}
@@ -50,6 +64,7 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	defer func() {
 		retErr = errors.Join(retErr, io.closeChildEnds())
 		if !created {
+			starts.finish()
 			retErr = errors.Join(retErr, io.closeReaders(), windows.CloseHandle(job))
 		}
 	}()
@@ -64,6 +79,9 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			l.log.Warn("job process not created", append(append([]any{"module", "jobs",
 				"confinement", string(spec.Confinement)}, contained.logFields(prepared.name)...), errorFields(err)...)...)
+			if project {
+				err = errors.Join(seam.ProjectReadUnavailable("Windows did not start "+prepared.name+" in it: "+err.Error()), err)
+			}
 		}
 		return nil, err
 	}
@@ -80,6 +98,13 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	if identityErr != nil {
 		launchErr = failure("root_identity_after_creation", identityErr)
 	}
+	if project && launchErr == nil {
+		if err := sandbox.VerifyProjectProcess(pi.Process); err != nil {
+			launchErr = seam.ProjectReadUnavailable(err.Error())
+		} else if !inJob(pi.Process, job) {
+			launchErr = seam.ProjectReadUnavailable("Windows did not put the child in its job, so it could not be stopped.")
+		}
+	}
 	// Membership is already established, at creation or by assignment while
 	// suspended. Suspension now only protects the identity/setup boundary.
 	if launchErr == nil {
@@ -94,7 +119,7 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 		thread = 0
 	}
 	launchErr = errors.Join(launchErr, io.closeChildEnds())
-	p := newProcess(job, pi.Process, thread, true, id, io, sink, l.log)
+	p := newProcess(job, pi.Process, thread, true, id, io, sink, l.log, starts)
 	fields := append([]any{"module", "jobs", "pid", id.PID, "creation_token", id.CreationToken},
 		contained.logFields(prepared.name)...)
 	fields = append(fields, "membership_confirmed", true,
@@ -105,6 +130,9 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 		return p, launchErr
 	}
 	l.log.Info("job process created", fields...)
+	if spec.OnStarted != nil {
+		spec.OnStarted(ctx, int(id.PID), spec.Job)
+	}
 
 	return p, nil
 }
@@ -117,6 +145,21 @@ func packaged(process windows.Handle) bool {
 	var length uint32
 	r, _, _ := procGetPackageFullName.Call(uintptr(process), uintptr(unsafe.Pointer(&length)), 0)
 	return windows.Errno(r) == windows.ERROR_INSUFFICIENT_BUFFER
+}
+
+// maxProjectProcesses stops a runaway tree. When Gormlin itself runs with a
+// Store app's identity, the shell of Git for Windows 2.98 starts itself over
+// instead of forking inside the sandbox, thousands of times.
+const maxProjectProcesses = 1024
+
+func limitProcesses(job windows.Handle, most uint32) error {
+	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+	limits.BasicLimitInformation.ActiveProcessLimit = most
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+		return failure("job_process_limit", err)
+	}
+	return nil
 }
 
 func createJob() (windows.Handle, error) {

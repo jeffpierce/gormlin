@@ -38,12 +38,13 @@ type process struct {
 	rootExit            atomic.Pointer[rootExitFact] // set once when the observer first sees the root exit
 	seq                 uint64                       // creation order among live jobs; 0 when unregistered
 	escapes             *escapeTracker               // descendants that left the job (escape_windows.go)
+	starts              *startWatch                  // Project commands only; nil otherwise
 }
 
-func newProcess(job, root, thread windows.Handle, assigned bool, id seam.HostProcessIdentity, pipes *processPipes, sink seam.JobOutputSink, log *slog.Logger) *process {
+func newProcess(job, root, thread windows.Handle, assigned bool, id seam.HostProcessIdentity, pipes *processPipes, sink seam.JobOutputSink, log *slog.Logger, starts *startWatch) *process {
 	p := &process{job: job, root: root, thread: thread, assigned: assigned, id: id, pipes: pipes, log: log,
 		done: make(chan struct{}), force: make(chan struct{}), readersDone: make(chan struct{}), pipeDone: make(chan pipeResult, 2),
-		escapes: newEscapeTracker(id.PID)}
+		escapes: newEscapeTracker(id.PID), starts: starts}
 	registerJob(p)
 	var readers sync.WaitGroup
 	readers.Add(2)

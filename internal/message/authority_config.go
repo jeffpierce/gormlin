@@ -12,6 +12,7 @@ import (
 // effective boot fallback; accepted operations may pin a different trusted root.
 type Config struct {
 	WorkspaceRoot             string
+	ReadProjectBoundary       func(context.Context, string, seam.OpaqueID) (*seam.ProjectReadBoundary, error)
 	Runtime                   *providerruntime.Registry
 	ImageObjects              ImageObjectReader
 	MediaObjects              GeneratedMediaWriter // model-produced images (generated_media_store.go)

@@ -77,7 +77,7 @@ func TestJobListRefusalFallbackKeepsChildInsideJob(t *testing.T) {
 			output[source] += string(bytes)
 			mu.Unlock()
 		}
-		p := newProcess(held, pi.Process, 0, true, seam.HostProcessIdentity{PID: pi.ProcessId}, pipes, sink, NewWithLogger(nil).log)
+		p := newProcess(held, pi.Process, 0, true, seam.HostProcessIdentity{PID: pi.ProcessId}, pipes, sink, NewWithLogger(nil).log, nil)
 		owned = true
 		t.Cleanup(func() {
 			if err := p.Close(); err != nil {

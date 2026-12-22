@@ -25,6 +25,7 @@ type containment struct {
 	refusal            windows.Errno // the creation-time job list refusal that chose the path
 	refusedJobCloseErr error         // closing the job the refused attempt used
 	alias              bool          // an App Execution Alias, never given the job list
+	environment        bool          // a Project command, whose job list Windows would ignore
 	desktopPolicy      uint32        // the root's desktop-app policy (rootDesktopPolicy)
 }
 
@@ -32,6 +33,9 @@ type containment struct {
 func (c containment) reason() string {
 	if c.alias {
 		return "packaged app alias: created suspended and assigned before its first instruction, so the app's session-wide desktop-app environment is not nested in this job"
+	}
+	if c.environment {
+		return "Project command: created suspended and assigned before its first instruction, because Windows ignores the job list in a process security environment"
 	}
 	if c.path == containmentSuspendedAssign {
 		return "creation-time job list refused; the child is created suspended and assigned to a new job before its first instruction"

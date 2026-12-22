@@ -15,7 +15,12 @@ import (
 //   - full tier: a deny ACE for the sandbox SID on each protected root;
 //   - otherwise: a Medium No-Read-Up label on each protected root and a Low
 //     write label on the workspace, the tool cache and the fresh temp folder.
-func wrap(l launchSpec, exe string, args []string) (wrapped, error) {
+//
+// A Project command gets its own environment instead (wrapProject).
+func (c *Confiner) wrap(l launchSpec, exe string, args []string) (wrapped, error) {
+	if l.project != nil {
+		return c.wrapProject(l, exe, args)
+	}
 	w := wrapped{exe: exe, args: args}
 	record := func(a ace, path string, changed bool, started time.Time) {
 		if changed {

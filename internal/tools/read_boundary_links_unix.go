@@ -12,13 +12,15 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/jeffpierce/gormlin/internal/pathid"
 )
 
 // The comparison looks at this many entries of the credential locations, and
 // for this long, at most; past either the read is refused. Tests lower them.
 var (
-	maxCredentialEntries = 1_000_000
-	maxCredentialWalk    = 15 * time.Second
+	maxCredentialEntries = pathid.MaxLinkEntries
+	maxCredentialWalk    = pathid.MaxLinkTime
 )
 
 type linkKey struct{ dev, ino uint64 }

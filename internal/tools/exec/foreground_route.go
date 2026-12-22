@@ -168,3 +168,14 @@ func (r outputRoute) readAction(job seam.JobTarget) string {
 	b.WriteString(" Pages end on a line end; stdout and stderr parts come in output order; text arrives as text_utf8 and only bytes that are not UTF-8 text as data_base64.")
 	return b.String()
 }
+
+func routeDecision(routed, jobsOutputAvailable bool) string {
+	switch {
+	case routed:
+		return "jobs_output_from_cursor"
+	case jobsOutputAvailable:
+		return "jobs_output_after_read"
+	default:
+		return "inline_complete"
+	}
+}

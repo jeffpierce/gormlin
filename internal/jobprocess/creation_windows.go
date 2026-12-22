@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"unsafe"
 
+	"github.com/jeffpierce/gormlin/internal/psec"
 	"golang.org/x/sys/windows"
 )
 
@@ -47,6 +48,12 @@ func createContained(ctx context.Context, prepared preparedSpec, token windows.T
 		pi, err := assignSuspended(ctx, prepared, token, *job, pipes)
 		return pi, containment{path: containmentSuspendedAssign, alias: true}, err
 	}
+	if prepared.environment != 0 {
+		// Windows ignores the job list for a child of a security environment:
+		// the call succeeds and the child is in no job of ours.
+		pi, err := assignSuspended(ctx, prepared, token, *job, pipes)
+		return pi, containment{path: containmentSuspendedAssign, environment: true}, err
+	}
 	pi, err := createSuspendedProcess(ctx, prepared, token, *job, pipes, true)
 	if err == nil || !jobListRefused(err) {
 		return pi, containment{path: containmentJobList}, err
@@ -84,6 +91,9 @@ func createSuspendedProcess(ctx context.Context, prepared preparedSpec, token wi
 	if withJobList {
 		count = 3
 	}
+	if prepared.environment != 0 {
+		count++
+	}
 	attributes, err := windows.NewProcThreadAttributeList(count)
 	if err != nil {
 		return pi, failure("attribute_list", err)
@@ -101,6 +111,7 @@ func createSuspendedProcess(ctx context.Context, prepared preparedSpec, token wi
 		runtime.KeepAlive(handles)
 		runtime.KeepAlive(jobs)
 		runtime.KeepAlive(&policy)
+		runtime.KeepAlive(&prepared)
 	}()
 	if err = attributes.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), uintptr(len(handles))*unsafe.Sizeof(job)); err != nil {
 		return pi, failure("stdio_handle_list", err)
@@ -120,6 +131,11 @@ func createSuspendedProcess(ctx context.Context, prepared preparedSpec, token wi
 	// rootDesktopPolicy): the root is then created without that identity.
 	if err = attributes.Update(procThreadAttributeDesktopAppPolicy, unsafe.Pointer(&policy), unsafe.Sizeof(policy)); err != nil {
 		return pi, failure("desktop_app_policy", err)
+	}
+	if prepared.environment != 0 {
+		if err = attributes.Update(psec.ThreadAttribute, unsafe.Pointer(&prepared.environment), unsafe.Sizeof(prepared.environment)); err != nil {
+			return pi, failure("security_environment", err)
+		}
 	}
 	si := windows.StartupInfoEx{ProcThreadAttributeList: attributes.List()}
 	si.Cb = uint32(unsafe.Sizeof(si))

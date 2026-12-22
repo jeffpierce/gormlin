@@ -20,7 +20,7 @@ var windowsKeep = []string{
 // folder, GORMLIN_WORKSPACE, then extra (NAME=value) which wins. Nothing else
 // of the host environment crosses.
 func MinimalEnv(host []string, workspace, temp string, extra []string) []string {
-	keep := map[string]bool{"PATH": true, "HOME": true, "LANG": true}
+	keep := map[string]bool{"PATH": true, "HOME": true, "LANG": true, "USER": true, "LOGNAME": true}
 	if runtime.GOOS == "windows" {
 		for _, n := range windowsKeep {
 			keep[n] = true
@@ -70,6 +70,9 @@ func cacheEnv(cache string) []string {
 	return []string{
 		"GOCACHE=" + filepath.Join(cache, "go-build"),
 		"GOMODCACHE=" + filepath.Join(cache, "go-mod"),
+		// Go keeps its record of the checksum database here, not in the module
+		// cache, and downloads no new module or toolchain without it.
+		"GOPATH=" + filepath.Join(cache, "go"),
 		"npm_config_cache=" + filepath.Join(cache, "npm"),
 		"PIP_CACHE_DIR=" + filepath.Join(cache, "pip"),
 	}

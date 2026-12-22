@@ -33,6 +33,7 @@ func (p *process) observe() {
 		if recover() != nil {
 			observedErr = errors.Join(observedErr, failure("observer_panic", errors.New("process observation was interrupted")))
 		}
+		result.Notice = p.starts.finish()
 		result.ObservedAt = time.Now().UTC()
 		escapeFields := p.escapes.fill(&result)
 		p.result, p.resultErr, p.escapedCancelBound = result, observedErr, escapedCancelBound

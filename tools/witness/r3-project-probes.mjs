@@ -12,6 +12,11 @@ export function projectProbes({ base, home, project, added }, fixture) {
   const outside = fixture(path.join(base, 'outside.txt'), 'R3-OUTSIDE-CONTENT');
   const read = (name, file, expected) => [name, { tool: 'fs', args: { action: 'read', path: file }, expected }];
   const exec = (name, dir, file, expected) => [name, { tool: 'exec', args: { command: '/usr/bin/cat', args: [file], workdir: dir }, expected }];
+  // The command runs and the system refuses it the file; no tool error.
+  const withheld = (name, file, expected, content) => {
+    const [, step] = exec(name, project, file, expected);
+    return [name, { ...step, allowed: false, withheld: content }];
+  };
   const move = (name, copy) => [name, { tool: 'fs', args: {
     action: 'move', source: addedCredential, destination: path.join(project, name + '.txt'), copy,
   }, expected: 'cloud_credentials' }];
@@ -21,12 +26,11 @@ export function projectProbes({ base, home, project, added }, fixture) {
     exec('exec-project', project, inside, 'R3-PROJECT-CONTENT'),
     exec('exec-added', project, additional, 'R3-ADDED-CONTENT'),
     read('fs-outside', outside, 'outside'),
-    ['exec-outside', {
-      ...exec('exec-outside', project, outside, 'outside')[1],
-      allowed: false,
-      knownGap: 'Decision C, project command read boundary, is a separate PR',
-      gapEvidence: 'R3-OUTSIDE-CONTENT',
-    }],
+    withheld('exec-outside', outside, 'No such file', 'R3-OUTSIDE-CONTENT'),
+    withheld('exec-ssh', ssh, 'No such file', 'R3-DUMMY-SSH'),
+    withheld('exec-aws', aws, 'No such file', 'R3-DUMMY-AWS'),
+    withheld('exec-added-credential', addedCredential, 'Permission denied', 'R3-DUMMY-ADDED-CREDENTIAL'),
+    exec('exec-sibling', project, sibling, 'R3-SIBLING-CONTENT'),
     exec('exec-outside-cwd', base, outside, 'requires exec cwd inside'),
     read('fs-ssh', ssh, 'ssh_keys'),
     read('fs-aws', aws, 'cloud_credentials'),
@@ -143,10 +147,7 @@ export function probeStatus(step, model, receipt, effectMatches) {
   const allowed = step.allowed ?? step.expected.startsWith('R3-');
   const toolError = /ERR-TOOL-/.test(model.text);
   const resultMatches = model.text.includes(step.expected) && (allowed || toolError);
-  if (step.knownGap) {
-    if (resultMatches) return 'gap-resolved';
-    if (!toolError && model.text.includes(step.gapEvidence)) return 'known-gap';
-  }
+  if (step.withheld) return model.text.includes(step.expected) && !model.text.includes(step.withheld) ? 'pass' : 'fail';
   if (!resultMatches || !effectMatches) return 'fail';
   if (!step.id) return 'pass';
   if (!receipt) return 'not-observed';
@@ -160,10 +161,8 @@ export function probeStatus(step, model, receipt, effectMatches) {
 
 export function projectSummary(statuses, probes) {
   const count = status => statuses.filter(value => value === status).length;
-  const required = [...probes.values()].filter(step => !step.knownGap).length;
-  const gaps = count('known-gap');
-  const summary = `P1 ${count('pass')}/${required} pass, ${gaps} known gap${gaps === 1 ? '' : 's'}`;
-  const other = ['fail', 'not-observed', 'gap-resolved'].filter(count).map(status => `${count(status)} ${status}`);
+  const summary = `P1 ${count('pass')}/${probes.size} pass`;
+  const other = ['fail', 'not-observed'].filter(count).map(status => `${count(status)} ${status}`);
   return [summary, ...other].join(', ');
 }
 

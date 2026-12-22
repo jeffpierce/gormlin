@@ -55,6 +55,20 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 	if err != nil {
 		return nil, nil, err
 	}
+	project, failure := projectThreadPolicyFor(req, a.transport, a.log)
+	if failure != nil {
+		return nil, failure, nil
+	}
+	open := func(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
+		project.apply(params)
+		raw, err := hostMCP.openThread(ctx, a.transport, method, params)
+		if err == nil {
+			if failure := project.qualify(ctx, method, raw); failure != nil {
+				return nil, failure
+			}
+		}
+		return raw, err
+	}
 	definitionInstructions := ""
 	if req.AgentDefinition != nil {
 		definitionInstructions = req.AgentDefinition.EffectiveInstructions()
@@ -139,8 +153,12 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 		// config and HostTools snapshot remain its current executor authority.
 		delete(params, "dynamicTools")
 	}
-	raw, err := hostMCP.openThread(ctx, a.transport, method, params)
+	raw, err := open(ctx, method, params)
 	if err != nil {
+		var failure *seam.TypedError
+		if errors.As(err, &failure) && failure.UnderlyingCause.Source == "provider.codex.project_read" {
+			return session, failure, nil
+		}
 		if method == methodThreadResume {
 			answer, answered := codexResumeRefusal(err)
 			if !answered {
@@ -171,7 +189,7 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 			a.log.Warn("codex: Codex refused to resume the thread; starting a new thread", "conversation_id", req.Command.ConversationID,
 				"thread_id", refused, "codex_error", answer, "reason", decision.Reason,
 				"effect", "the earlier Codex thread and its compaction are not continued")
-			raw, err = hostMCP.openThread(ctx, a.transport, methodThreadStart, params)
+			raw, err = open(ctx, methodThreadStart, params)
 			if err != nil {
 				return nil, nil, fmt.Errorf("codex: thread/start after continuation import failed: %w", err)
 			}
@@ -202,7 +220,7 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 		if err != nil {
 			return nil, standingInstructionValidationFailure(), nil
 		}
-		raw, err = hostMCP.openThread(ctx, a.transport, methodThreadStart, params)
+		raw, err = open(ctx, methodThreadStart, params)
 		if err != nil {
 			return nil, nil, fmt.Errorf("codex: thread/start after continuation import failed: %w", err)
 		}

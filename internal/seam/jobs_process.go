@@ -19,9 +19,19 @@ type JobProcessSpec struct {
 	// Confinement is the OS confinement the launcher applies while it creates
 	// the child; empty means none. Only Windows confines this way.
 	Confinement ChildConfinement
+	// WindowsEnvironment is the process security environment ConfineProject
+	// starts the child in. Release closes it.
+	WindowsEnvironment uintptr `json:"-"`
+	// Job names the job this launch belongs to; the job authority sets it.
+	Job JobTarget `json:"-"`
+	// OnLaunchThread creates the process on a thread whose kernel restrictions
+	// the child inherits (Linux). Nil creates it directly.
+	OnLaunchThread func(func()) `json:"-"`
 	// BeforeLaunch rechecks the host-admitted action immediately before process
 	// creation. It is never persisted or recovered; recovery cannot relaunch jobs.
 	BeforeLaunch func(context.Context) error `json:"-"`
+	// OnStarted records the launch once the process exists: its pid and job.
+	OnStarted func(context.Context, int, JobTarget) `json:"-"`
 	// Release removes launch-scoped resources (the sandbox temp folder). The
 	// authority calls it once, after the process group has ended.
 	Release func()
@@ -62,6 +72,9 @@ type JobProcessExit struct {
 	EscapedSeen     []string `json:"escaped_seen,omitempty"`
 	EscapedKilled   []string `json:"escaped_killed,omitempty"`
 	EscapedSurvived []string `json:"escaped_survived,omitempty"`
+	// Notice explains a program of the job that Windows could not start and that
+	// says too little, or nothing, itself. Empty when there was none.
+	Notice string `json:"notice,omitempty"`
 }
 
 const JobPipeDrainTimeout = 2 * time.Second
