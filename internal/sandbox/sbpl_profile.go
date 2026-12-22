@@ -29,6 +29,16 @@ func sbplProfile(l launchSpec) string {
 		for _, deny := range l.project.denied {
 			b.WriteString("(deny file-read* file-write* file-map-executable (subpath " + sbplQuote(deny.Path) + "))\n")
 		}
+		// The keychain answers over mach, whatever the files say. trustd stays:
+		// it checks certificates and hands out no secrets.
+		b.WriteString("(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.secd\") (global-name \"com.apple.securityd.xpc\"))\n")
+		// Agents listen on unix sockets. A command keeps those it can make
+		// itself, name lookup and the system log.
+		b.WriteString("(deny network-outbound (remote unix-socket))\n(allow network-outbound ")
+		for _, root := range l.writeRoots() {
+			b.WriteString("(remote unix-socket (subpath " + sbplQuote(root) + ")) ")
+		}
+		b.WriteString("(literal \"/private/var/run/mDNSResponder\") (literal \"/private/var/run/syslog\"))\n")
 	} else {
 		for _, m := range l.masked {
 			b.WriteString("(deny file-read* file-write* (subpath " + sbplQuote(m) + "))\n")
