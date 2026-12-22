@@ -28,6 +28,9 @@ func (p *headlessBrowsers) publishLease(operation seam.OpaqueID, lease *headless
 	if err == nil && !lease.closing {
 		surface := newHeadlessSurface(o.Session, operation, p.log, p.readSnapshots())
 		lease.surface = surface
+		if err = p.driveSites(surface, o.Key, lease); err != nil {
+			lease.err = err
+		}
 		lease.family = &browsertools.Family{
 			AdmitMutation: func(ctx context.Context, _ string) (context.Context, error) {
 				select {
@@ -39,7 +42,8 @@ func (p *headlessBrowsers) publishLease(operation seam.OpaqueID, lease *headless
 			},
 			Navigation: p.wiring.headlessNavigation(surface), NewTab: surface.newTab,
 			Host: surface, DOM: headlessDOM{surface: surface}, Objects: p.objects, Policy: tools.TierPolicy{},
-			Snapshots: p.readSnapshots(),
+			Snapshots:  p.readSnapshots(),
+			SiteBlocks: surface.siteBlocks.take,
 		}
 	}
 	retained, closing := len(p.leases), lease.closing

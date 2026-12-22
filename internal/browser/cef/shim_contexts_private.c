@@ -2,6 +2,7 @@
 
 #include "shim_internal.h"
 #include "shim_home.h"
+#include "shim_site_policy.h"
 
 /* UI-thread owned. CEF keeps its own context references for dying browsers;
  * once the final tab retires, no future tab can get this session's context. */
@@ -49,7 +50,9 @@ int shim_private_context_prepare(void) {
   if (!shim_lifecycle_admits_creation() || !p_cef_request_context_create_context) return 0;
   cef_request_context_settings_t settings = {0};
   settings.size = sizeof(settings); /* No cache path and no Secure cookie jar. */
-  cef_request_context_t* context = p_cef_request_context_create_context(&settings, NULL);
+  cef_request_context_handler_t* sites = shim_site_context_handler(1);
+  if (!sites) return 0; /* never a private profile whose workers go unchecked */
+  cef_request_context_t* context = p_cef_request_context_create_context(&settings, sites);
   if (!context) return 0;
   cef_scheme_handler_factory_t* factory = private_context_is_isolated(context)
       ? shim_home_private_factory_new() : NULL;

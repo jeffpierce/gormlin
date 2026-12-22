@@ -276,6 +276,17 @@ Agents never see secure tabs, as above. For other pages, the destinations an age
 
 A refused address fails the action with the rule that stopped it. This applies to what an agent chooses, not to what you type.
 
+The last two rules also follow the page while an agent is driving a tab, in Full mode too. Gormlin checks each address before the request leaves:
+
+- the page itself, every redirect on the way to it, and back, forward and reload;
+- frames, images, scripts and other files the page loads, and redirects of those;
+- popups, and everything the popup loads;
+- requests made by the page's workers, including service workers.
+
+If a refused page comes back from the browser's memory without a request, Gormlin replaces it with a blank page before the agent can use it. The agent is told which site was blocked and why, and the log has a `browser site blocked` line for each refusal. WebSocket, WebTransport and WebRTC connections, and connections a page opens ahead of time, are not covered by this check.
+
+The check ends when the agent's run ends, when you send that tab somewhere yourself, or when you choose **Take the wheel** or **Stop agent**. Your other tabs are not checked. There is one side effect: sites share one service worker between tabs, so if you have the same site open as the agent, that site's worker can't reach a blocked address until the agent is done. The log line then says `operator_tab_same_origin=true`. A worker that belongs to no site at all follows the driving agent's rules too.
+
 ## Sharing your screen on a Mac
 
 On macOS each normal page lives in its own window, so a screen-share picker could otherwise offer many Gormlin windows. Gormlin mirrors the shown page into the main window instead. The picker lists one Gormlin window, and sharing it shows whatever you see: Chat or the page. The separate page windows are excluded from capture.

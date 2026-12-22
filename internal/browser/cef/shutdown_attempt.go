@@ -156,6 +156,9 @@ func (a *ShutdownAttempt) step() error {
 	if err := h.validateNativeRetirement(); err != nil {
 		return err
 	}
+	if !drainSiteGate() {
+		return nil // every held request settles on the IO thread; the next step looks again
+	}
 	h.pump.starve.beginTeardown("native_shutdown")
 	rc = int(C.shim_shutdown_checked(C.uint64_t(a.id.epoch), C.uint64_t(a.id.sequence)))
 	C.shim_lifecycle_snapshot(&s)

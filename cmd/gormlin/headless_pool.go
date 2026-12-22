@@ -49,7 +49,8 @@ type headlessLease struct {
 	ready    chan struct{}
 	done     <-chan struct{}
 	err      error
-	closing  bool // protected, like surface/family/err, by headlessBrowsers.mu
+	agent    string // whose site rules the browser follows
+	closing  bool   // protected, like surface/family/err, by headlessBrowsers.mu
 }
 
 func newHeadlessBrowsers(host *cef.Host, wiring *browserWiring, store *objects.Store, log *slog.Logger) *headlessBrowsers {
@@ -98,7 +99,7 @@ func (p *headlessBrowsers) lease(ctx context.Context) (*headlessLease, error) {
 		return nil, fmt.Errorf("headless browser: %d browser reservations are still creating, open or closing; retry after one retires", retained)
 	}
 	started := time.Now()
-	lease := &headlessLease{ready: make(chan struct{}), done: execution.OperationDone}
+	lease := &headlessLease{ready: make(chan struct{}), done: execution.OperationDone, agent: browserEgressAgent(ctx)}
 	// Reserve before native admission. Every result, including an interrupted
 	// first waiter, stays charged to this operation until exact retirement.
 	p.leases[execution.OperationID] = lease

@@ -4,6 +4,7 @@
 #include "shim_slot_state.h"
 #include "shim_fetch.h"
 #include "shim_fetch_language.h"
+#include "shim_site_policy.h"
 
 /* Windowless browsers for the agent web_fetch tool and for headless agent browsing. Each one gets its own
  * client (so popups, downloads and rendering are decided here and the
@@ -21,6 +22,7 @@ static cef_life_span_handler_t* g_flife = NULL;
 static cef_load_handler_t* g_fload = NULL;
 static cef_download_handler_t* g_fdownload = NULL;
 static cef_request_handler_t* g_frequest = NULL;
+static cef_request_context_handler_t* g_fsites = NULL; /* UI thread; borrowed for one agent browser's creation */
 
 static int fetch_handle(cef_browser_t* browser) {
   if (browser == NULL || browser->get_identifier == NULL) return 0;
@@ -79,17 +81,15 @@ static void CEF_CALLBACK f_after_created(cef_life_span_handler_t* self,
   browser->base.add_ref(&browser->base);
   slot->browser = browser;
   slot->browser_id = browser->get_identifier(browser);
+  shim_site_context_bind(g_fsites, slot->browser_id); /* its context's workers are its own */
 }
 
-static int CEF_CALLBACK f_do_close(cef_life_span_handler_t* self,
-                                   cef_browser_t* browser) {
-  (void)self;
-  (void)browser;
+static int CEF_CALLBACK f_do_close(cef_life_span_handler_t* self, cef_browser_t* browser) {
+  (void)self; (void)browser;
   return 0; /* windowless: CEF destroys it */
 }
 
-static void CEF_CALLBACK f_before_close(cef_life_span_handler_t* self,
-                                        cef_browser_t* browser) {
+static void CEF_CALLBACK f_before_close(cef_life_span_handler_t* self, cef_browser_t* browser) {
   int h;
   (void)self;
   h = fetch_handle(browser);
@@ -196,6 +196,7 @@ static void fetch_client_init(void) {
   g_fdownload->can_download = f_can_download;
   g_fdownload->on_before_download = f_before_download;
   g_frequest->on_render_process_terminated = f_render_gone;
+  shim_site_install_request(g_frequest);
   g_fclient->get_render_handler = f_get_render;
   g_fclient->get_life_span_handler = f_get_life;
   g_fclient->get_load_handler = f_get_load;
@@ -216,16 +217,17 @@ static int create_windowless(const unsigned short* url, int url_len,
   cef_browser_t* browser;
   int handle, previous;
   shim_creation_begin();
-  if (!p_cef_browser_host_create_browser_sync ||
-      !p_cef_request_context_create_context)
+  if (!p_cef_browser_host_create_browser_sync || !p_cef_request_context_create_context)
     return shim_creation_fail("cef_browser_create_api_unavailable");
   fetch_client_init();
   memset(&rs, 0, sizeof(rs));
   rs.size = sizeof(rs); /* cache_path left empty: in memory, nothing persisted */
   language_context = shim_fetch_language_new(language, language_len, url, url_len);
   if (language != NULL && language_len > 0 && language_context == NULL) return shim_creation_fail("fetch_language_handler_allocation_failed");
+  g_fsites = kind == SHIM_CONTEXT_AGENT ? shim_site_context_handler(0) : NULL;
+  if (kind == SHIM_CONTEXT_AGENT && g_fsites == NULL) return shim_creation_fail("site_context_handler_allocation_failed");
   context = p_cef_request_context_create_context(
-      &rs, shim_fetch_language_handler(language_context));
+      &rs, g_fsites != NULL ? g_fsites : shim_fetch_language_handler(language_context));
   if (context == NULL) { shim_fetch_language_drop(language_context); return shim_creation_fail("fetch_context_create_failed"); }
   handle = shim_table_alloc();
   if (handle == 0) {
@@ -252,8 +254,8 @@ static int create_windowless(const unsigned short* url, int url_len,
   g_pending_handle = handle;
   /* CEF consumes the client and context transfer references. Any retained
    * browser/lifespan references now own the reservation's final release. */
-  browser = p_cef_browser_host_create_browser_sync(&wi, client, &u, &bs,
-                                                   NULL, context);
+  browser = p_cef_browser_host_create_browser_sync(&wi, client, &u, &bs, NULL, context);
+  g_fsites = NULL;
   g_pending_handle = previous;
   if (browser == NULL) {
     shim_table_free(handle);
@@ -281,10 +283,8 @@ static int create_windowless(const unsigned short* url, int url_len,
 }
 
 int shim_create_fetch_browser(const unsigned short* url, int url_len,
-                              const unsigned short* language,
-                              int language_len) {
-  return create_windowless(url, url_len, language, language_len,
-                           SHIM_CONTEXT_FETCH);
+                              const unsigned short* language, int language_len) {
+  return create_windowless(url, url_len, language, language_len, SHIM_CONTEXT_FETCH);
 }
 
 int shim_create_agent_browser(const unsigned short* url, int url_len) {

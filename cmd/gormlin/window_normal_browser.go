@@ -40,6 +40,7 @@ func (w *windowStartup) configureNormalBrowser(d windowDeps, browser *browserWir
 	browser.searchPrefix = func() string { return d.configAuthority.Current().Config.BrowserSearchURLPrefix }
 	browser.installDownloadTarget(d.configAuthority)
 	browser.egress = newEgressGuard(d.configAuthority, w.log)
+	browser.configureSiteRules(d.configAuthority)
 	browser.agentTools = agentRoleTools(d.configAuthority)
 	browser.pageAccess.config = d.configAuthority
 	browser.pageAccess.current = d.configAuthority.PagePermissionSnapshot

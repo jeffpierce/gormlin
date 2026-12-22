@@ -1,7 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
-#include "include/capi/cef_request_context_handler_capi.h"
+#include "shim_site_policy.h"
 
 typedef struct {
   cef_request_context_handler_t api;
@@ -58,6 +58,17 @@ done:
     request_context->base.base.release(&request_context->base.base);
 }
 
+/* A service or shared worker of the content profile has no browser; the site
+ * check attributes its requests by origin (shim_site_resource.c). */
+static cef_resource_request_handler_t* CEF_CALLBACK content_worker_request(
+    cef_request_context_handler_t* self, cef_browser_t* browser,
+    cef_frame_t* frame, cef_request_t* request, int is_navigation,
+    int is_download, const cef_string_t* request_initiator,
+    int* disable_default_handling) {
+  (void)self; (void)is_navigation; (void)is_download; (void)disable_default_handling;
+  return shim_site_worker_request(browser, frame, request, request_initiator, 0, 0);
+}
+
 void shim_context_readiness_reset(void) {
   __atomic_store_n(&g_context_readiness, 0u, __ATOMIC_RELEASE);
 }
@@ -96,6 +107,8 @@ cef_request_context_t* shim_context_create_profile(
   handler->kind = kind;
   handler->profile=shim_profile_handler_owner(generation);
   handler->api.on_request_context_initialized = request_context_initialized;
+  if (kind == SHIM_CONTEXT_CONTENT)
+    handler->api.get_resource_request_handler = content_worker_request;
   handler->api.base.add_ref(&handler->api.base);
   cef_request_context_t* context =
       p_cef_request_context_create_context(settings, &handler->api);

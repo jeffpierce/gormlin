@@ -66,7 +66,7 @@ Agent commands below Full use the OS sandbox by default: writes are limited to t
 
 ### Agent egress
 
-Egress controls where an agent's own network requests can go. It filters only destinations an agent chooses. Servers and providers you configured yourself are never filtered. Commands and background jobs cannot be filtered at all, so an agent with a non-default egress row cannot run them.
+Egress controls where an agent's own network requests can go. It filters the destinations an agent chooses and, with either of the last two modes, everything the pages it drives load (see [What agents can reach](browser.md#what-agents-can-reach) for what is covered). Servers and providers you configured yourself are never filtered. Commands and background jobs cannot be filtered at all, so an agent with a non-default egress row cannot run them.
 
 **Mode** choices:
 

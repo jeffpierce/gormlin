@@ -119,21 +119,9 @@ func (g *Guard) CheckURL(ctx context.Context, agent, raw string) error {
 	if g.skipNetworkPolicy(ctx, mode) {
 		return nil
 	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return fmt.Errorf("egress: destination is not a valid URL")
-	}
-	switch strings.ToLower(u.Scheme) {
-	case "http", "https", "ws", "wss", "ftp":
-	default:
-		return nil
-	}
-	host := u.Hostname()
-	port := 0
-	if p := u.Port(); p != "" {
-		port, _ = strconv.Atoi(p)
-	} else {
-		port = map[string]int{"http": 80, "ws": 80, "https": 443, "wss": 443, "ftp": 21}[strings.ToLower(u.Scheme)]
+	host, port, network, err := networkTarget(raw)
+	if err != nil || !network {
+		return err
 	}
 	if err := g.checkHost(agent, mode, allow, host, port, "preflight"); err != nil {
 		return err
@@ -155,4 +143,22 @@ func (g *Guard) CheckURL(ctx context.Context, agent, raw string) error {
 		}
 	}
 	return nil
+}
+
+// networkTarget reads the host and port a URL connects to. network is false
+// for schemes that open no connection.
+func networkTarget(raw string) (host string, port int, network bool, err error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", 0, false, fmt.Errorf("egress: destination is not a valid URL")
+	}
+	defaults := map[string]int{"http": 80, "ws": 80, "https": 443, "wss": 443, "ftp": 21}
+	port, network = defaults[strings.ToLower(u.Scheme)]
+	if !network {
+		return "", 0, false, nil
+	}
+	if p := u.Port(); p != "" {
+		port, _ = strconv.Atoi(p)
+	}
+	return u.Hostname(), port, true, nil
 }

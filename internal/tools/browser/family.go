@@ -84,7 +84,7 @@ func FamilyDefinition() tools.ToolDefinition {
 			"Interactive and root runs drive the operator's visible browser. A spawned child or DAG worker gets its own invisible one-page browser with a fresh profile (no operator logins or tabs), released when its run ends; new_tab, read_accessibility_tree, audit_accessibility and measure_contrast are unavailable there. " +
 			"The operator controls input: after Take the wheel or Stop agent, input actions are refused with the cause until they choose Allow agent again. " +
 			"The operator's own browser clicks and shortcuts always act, even while you drive; your next action after one is not done and returns operator_took_over: re-read the page, then act. " +
-			"navigate (url), back, forward, reload and new_tab (optional url, default about:blank) return when the command is sent, usually before the page finishes loading; call read_page to see the result. " +
+			"navigate (url), back, forward, reload and new_tab (optional url, default about:blank) return when the command is sent, usually before the page finishes loading; call read_page to see the result. A site_blocks entry names a refused request and its rule. A late refusal may appear in a subsequent browser call. " +
 			"read_page format text (default) reads the main/article region, or the body; format elements reads headings, links, buttons, fields and images (tag, role, label, selector, box). A read without cursor takes a fresh snapshot of the WHOLE content in one walk, kept host-side, and returns one page: content, position, end, page_size, exact total_chars (text, UTF-16 units) or total_items (elements), next_cursor (absent on the last page), prev_cursor (absent on the first), snapshot_taken_at, snapshot_age_ms. " +
 			"Pass cursor=next_cursor or prev_cursor (same format) for the neighbouring page of that same snapshot: no new walk, so pages never skip or repeat while the live page changes; read without a cursor to see changes. from_end:true returns the last page (a chat's newest messages); step back with prev_cursor. selector scopes the read to the first match and reports match_count. offset (text) starts the fresh page at that character. limit is the page size: text up to 100000 (default 20000), elements up to 1000 (default 256, about 20000 JSON bytes a page). Snapshots last 10 minutes idle, at most 4 per tab, and a cursor works only on its own tab. Refusals (typed; nothing is cut silently): ERR-BROWSER-CURSOR-STALE (reason expired, evicted, navigated, closed, or unknown when the drop is too old to name) and ERR-BROWSER-CURSOR-INVALID (malformed, version, foreign_store after a restart, signature, wrong_owner, wrong_kind, position): read again without a cursor; ERR-BROWSER-SIZE-LIMIT over 8 MiB of content (measured size and cap given) and ERR-BROWSER-TIME-BUDGET when the walk passes 3 s or the page does not answer a read within 5 s: pass a selector; ERR-BROWSER-SELECTOR-NO-MATCH (no element matches) and ERR-BROWSER-SELECTOR-INVALID (empty, over 1024 bytes, or not CSS). " +
 			"Element form fields show their current value (checked for checkboxes and radios); password, hidden, file, card, one-time-code and masked fields are withheld with value_withheld and the reason. " +
@@ -141,6 +141,7 @@ type Family struct {
 	Policy       tools.Policy
 	// GuardTarget refuses an action aimed at a secure tab (nil: no secure tabs).
 	GuardTarget GuardTarget
+	SiteBlocks  func(context.Context, string) []SiteBlock
 	BeginAction func(context.Context, string, string) (context.Context, func() error, error)
 	// TakeOperatorMark reports the person's browser use since this operation's
 	// last call (operator_took_over.go). nil: no person shares this browser.
@@ -221,6 +222,9 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 		}
 	}
 
+	if f.SiteBlocks != nil {
+		defer func() { result, resultErr = reportSiteBlocks(ctx, result, resultErr, f.SiteBlocks(ctx, action)) }()
+	}
 	f.forgetLastRead(action)
 	logActionDispatch(ctx, action, params)
 
@@ -292,9 +296,4 @@ func requireString(params map[string]any, key string) (string, error) {
 		return "", fmt.Errorf("%s is required", key)
 	}
 	return value, nil
-}
-
-func optionalBool(params map[string]any, key string) bool {
-	value, _ := params[key].(bool)
-	return value
 }

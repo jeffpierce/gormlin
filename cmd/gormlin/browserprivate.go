@@ -181,6 +181,9 @@ func (b *browserWiring) privateStripCheckLocked(ctx context.Context, tool string
 }
 
 func (b *browserWiring) beginBrowserAgentAction(ctx context.Context, action, tabID string) (context.Context, func() error, error) {
+	if err := b.awaitSiteCommit(ctx, action); err != nil {
+		return ctx, nil, err
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	tool := "browser." + action

@@ -26,11 +26,12 @@ import (
 )
 
 type headlessSurface struct {
-	session   *cef.AgentSession
-	log       *slog.Logger
-	operation seam.OpaqueID
-	targetID  string
-	readSnaps *readsnap.Store // read snapshots this page invalidates (browser_readsnap.go)
+	siteBlocks browserSiteBlocks
+	session    *cef.AgentSession
+	log        *slog.Logger
+	operation  seam.OpaqueID
+	targetID   string
+	readSnaps  *readsnap.Store // read snapshots this page invalidates (browser_readsnap.go)
 
 	navMu        sync.Mutex // serializes optimistic loading and refusal rollback
 	mu           sync.Mutex
