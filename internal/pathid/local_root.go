@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 )
 
+// rootHops walks through os.Root handles. An os.Root never follows a link to
+// an absolute target or out of its folder on its own, so a link swapped in
+// after the walk looked at an entry fails the open instead of being followed.
 func rootHops(isNetwork func(string) bool) *hopOps {
 	return &hopOps{
 		openVolume: func(volume string) (hopDir, error) {
