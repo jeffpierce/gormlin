@@ -24,9 +24,9 @@ const machineEnvironment = `SYSTEM\CurrentControlSet\Control\Session Manager\Env
 // secretName matches variable names people give to keys and passwords.
 var secretName = regexp.MustCompile(`(?i)(^|_)(api_?key|key|token|secret|password|passwd|pat)$`)
 
-// checkMachineSecrets refuses while a machine-wide variable looks like a
+// CheckMachineSecrets refuses while a machine-wide variable looks like a
 // secret: every program can read those, and closing them needs an administrator.
-func checkMachineSecrets() error {
+func CheckMachineSecrets() error {
 	names, err := machineSecretNames()
 	if err != nil {
 		return fmt.Errorf("check the machine's environment variables: %w", err)

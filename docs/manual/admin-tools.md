@@ -115,6 +115,8 @@ Set-Acl $key $acl
 
 The next Project command closes the key again.
 
+**Codex** runs its own commands. At Project access Gormlin gives it the same folders and refusals, which needs Codex 0.174 or later.
+
 **On Linux** this needs `bubblewrap`. The programs readable are the system's and the Go toolchain.
 
 ### PowerShell for Project commands (Windows)

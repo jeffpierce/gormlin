@@ -21,7 +21,7 @@ func ChildToken(c seam.ChildConfinement) (windows.Token, error) {
 	case seam.ConfineRestrictedToken:
 		return restrictedToken()
 	case seam.ConfineProject:
-		return projectToken()
+		return ProjectToken()
 	}
 	return 0, fmt.Errorf("sandbox: unknown child confinement %q", c)
 }

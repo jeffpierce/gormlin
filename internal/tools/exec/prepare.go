@@ -71,7 +71,7 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 	}
 
 	if project {
-		if err := checkMachineSecrets(); err != nil {
+		if err := CheckMachineSecrets(); err != nil {
 			return Prepared{}, projectRefusal(ctx, "machine_secret_readable", "Project-mode commands cannot run here", err)
 		}
 	}

@@ -18,6 +18,7 @@ func prepareChildProcess(cmd *procspawn.Cmd) {
 		return
 	}
 	hideChildWindow(cmd)
+	cmd.SysProcAttr.Token = syscall.Token(codexToken())
 	cmd.WaitDelay = childWaitDelay
 	cmd.Cancel = func() error { return killProcessTree(cmd) }
 }

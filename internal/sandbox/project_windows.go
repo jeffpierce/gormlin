@@ -38,19 +38,7 @@ func (c *Confiner) wrapProject(l launchSpec, exe string, args []string) (wrapped
 	if log == nil {
 		log = slog.Default()
 	}
-	if len(c.GuardedKeys) == 0 {
-		return wrapped{}, errors.New("no user environment keys are configured to protect")
-	}
-	// A sign-in without the marker group must not lead to a changed key.
-	token, err := projectToken()
-	if err != nil {
-		return wrapped{}, err
-	}
-	defer token.Close()
-	if err := guardKeys(c.GuardedKeys, c.DataRoot, log); err != nil {
-		return wrapped{}, err
-	}
-	if err := c.proveKeysClosed(token, log); err != nil {
+	if err := c.CloseUserKeys(); err != nil {
 		return wrapped{}, err
 	}
 	env, err := c.createEnvironment(spec, log)
@@ -59,6 +47,32 @@ func (c *Confiner) wrapProject(l launchSpec, exe string, args []string) (wrapped
 	}
 	return wrapped{exe: exe, args: args, mechanism: "windows_process_security_environment", confinement: seam.ConfineProject,
 		environment: uintptr(env), release: sync.OnceFunc(func() { psec.Close(env) })}, nil
+}
+
+// CloseUserKeys makes sure no Project command, Gormlin's own or one of a Codex
+// turn, can read the user's environment variables in the registry. It fails
+// when that cannot be shown, and the command or turn must then be refused.
+func (c *Confiner) CloseUserKeys() error {
+	log := c.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	if len(c.GuardedKeys) == 0 {
+		return errors.New("no user environment keys are configured to protect")
+	}
+	if err := psec.Supported(); err != nil {
+		return err
+	}
+	// A sign-in without the marker group must not lead to a changed key.
+	token, err := ProjectToken()
+	if err != nil {
+		return err
+	}
+	defer token.Close()
+	if err := guardKeys(c.GuardedKeys, c.DataRoot, log); err != nil {
+		return err
+	}
+	return c.proveKeysClosed(token, log)
 }
 
 // projectSpec is the environment's path list. In Windows a grant below a

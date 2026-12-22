@@ -16,6 +16,15 @@ import (
 // projectGuardedKeys are the registry keys Project commands must not read.
 func projectGuardedKeys() []string { return sandbox.UserEnvironmentKeys }
 
+// protectNativeProject holds a native provider's own Project commands to the
+// two rules its file permissions cannot carry on Windows.
+func protectNativeProject(confiner *sandbox.Confiner) error {
+	if err := toolsexec.CheckMachineSecrets(); err != nil {
+		return err
+	}
+	return confiner.CloseUserKeys()
+}
+
 // projectPwsh is the PowerShell Project commands run in. It sits beside the
 // sandbox tool cache in the OS cache folder: Project commands cannot read the
 // data root. Nothing is downloaded until the first Project command needs it.

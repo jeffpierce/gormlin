@@ -21,7 +21,7 @@ import (
 // a deny entry for an app-container SID. So the entries that let app
 // containers in get a condition: the caller's token must hold markerGroup as
 // an enabled group. Every signed-in user's token does; the one Project
-// commands get (projectToken) holds it for deny only.
+// commands get (ProjectToken) holds it for deny only.
 const (
 	markerGroup     = "S-1-5-15" // NT AUTHORITY\This Organization
 	markerCondition = ";(Member_of {SID(" + markerGroup + ")})"

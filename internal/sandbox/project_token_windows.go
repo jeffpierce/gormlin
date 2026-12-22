@@ -13,10 +13,10 @@ import (
 // tokenIsAppContainer is TokenIsAppContainer (winnt.h); x/sys has no name for it.
 const tokenIsAppContainer = 29
 
-// projectToken is Gormlin's own token with markerGroup held for deny only, the
+// ProjectToken is Gormlin's own token with markerGroup held for deny only, the
 // way a filtered administrator token holds Administrators. It has no
 // restricting SIDs: with them Windows refuses the child's TLS credentials.
-func projectToken() (windows.Token, error) {
+func ProjectToken() (windows.Token, error) {
 	var tok windows.Token
 	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_DUPLICATE|windows.TOKEN_QUERY|windows.TOKEN_ASSIGN_PRIMARY|windows.TOKEN_ADJUST_DEFAULT, &tok); err != nil {
 		return 0, fmt.Errorf("sandbox: open process token: %w", err)

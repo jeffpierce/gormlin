@@ -131,7 +131,7 @@ func TestProveKeysClosed(t *testing.T) {
 	if err := psec.Supported(); err != nil {
 		t.Skip(err)
 	}
-	token, err := projectToken()
+	token, err := ProjectToken()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestClosedKeyStaysReadableForOtherAppContainers(t *testing.T) {
 	if err := guardKeys([]string{key}, t.TempDir(), slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
-	project, err := projectToken()
+	project, err := ProjectToken()
 	if err != nil {
 		t.Fatal(err)
 	}

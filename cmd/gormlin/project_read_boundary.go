@@ -23,6 +23,19 @@ func (w *windowStartup) readExecProjectBoundary(ctx context.Context, root string
 	return projectBoundaryReader(w.d.configAuthority, w.d.cfg, providers)(ctx, root, agent)
 }
 
+// readNativeProjectBoundary is the boundary for a turn whose commands the
+// provider runs itself, Codex for one.
+func (w *windowStartup) readNativeProjectBoundary(ctx context.Context, root string, agent seam.OpaqueID) (*seam.ProjectReadBoundary, error) {
+	boundary, err := w.readExecProjectBoundary(ctx, root, agent)
+	if err != nil {
+		return nil, err
+	}
+	if err := protectNativeProject(newSandboxConfiner(w.d.configAuthority, w.d.cfg, w.log)); err != nil {
+		return nil, err
+	}
+	return boundary, nil
+}
+
 func projectBoundaryReader(authority *config.Authority, fallback config.Config, providers *providerhost.Resources) func(context.Context, string, seam.OpaqueID) (*seam.ProjectReadBoundary, error) {
 	return func(ctx context.Context, root string, agent seam.OpaqueID) (*seam.ProjectReadBoundary, error) {
 		cfg := fallback
