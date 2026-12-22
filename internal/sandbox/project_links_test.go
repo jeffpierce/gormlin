@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -40,7 +41,7 @@ func refusalCause(t *testing.T, reach Reach, denied ...string) string {
 	for _, path := range denied {
 		places = append(places, seam.ProjectDeniedPath{Path: path, Class: "test"})
 	}
-	err := RefuseOtherNames(slog.Default(), places, reach)
+	err := RefuseOtherNames(slog.Default(), places, nil, reach)
 	var refusal *LinkRefusal
 	if err != nil && !errors.As(err, &refusal) {
 		t.Fatal(err)
@@ -114,5 +115,28 @@ func TestOtherNamesInOwnFolderBelowAClosedOne(t *testing.T) {
 	}
 	if cause := refusalCause(t, reach, home); cause != "protected_file_has_other_name" {
 		t.Errorf("a name in the cache: %q", cause)
+	}
+}
+
+// A rule can keep a file only from being written. Another name in the project
+// undoes that; one in an added folder, which commands only read, does not.
+func TestOtherNamesOfAFileARuleKeepsFromBeingWritten(t *testing.T) {
+	project, base := linkFixture(t)
+	kept, added := filepath.Join(project, "s"), filepath.Join(base, "added")
+	writeFixture(t, filepath.Join(added, "x"))
+	reach := Reach{Write: []string{project}, Added: []string{added}}
+	check := func() error { return RefuseOtherNames(slog.Default(), nil, []string{kept}, reach) }
+	if err := os.Link(filepath.Join(kept, "k"), filepath.Join(added, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); err != nil {
+		t.Errorf("a name in an added folder: %v", err)
+	}
+	if err := os.Link(filepath.Join(kept, "k"), filepath.Join(project, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	var refusal *LinkRefusal
+	if err := check(); !errors.As(err, &refusal) || refusal.Cause != "protected_file_has_other_name" || !strings.Contains(refusal.Message, "could write it") {
+		t.Errorf("a name in the project: %v", err)
 	}
 }

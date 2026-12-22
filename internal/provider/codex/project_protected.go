@@ -22,7 +22,7 @@ func (p *projectThreadPolicy) closeProtected(filesystem map[string]any, transpor
 	// Codex closes a place by its path as well, so a file with another name
 	// would stay open there (sandbox/project_links.go).
 	var links *sandbox.LinkRefusal
-	if err := sandbox.RefuseOtherNames(p.log, p.boundary.Denied, sandbox.Reach{Write: []string{root}, Added: p.added,
+	if err := sandbox.RefuseOtherNames(p.log, p.boundary.Denied, p.boundary.NoWrite, sandbox.Reach{Write: []string{root}, Added: p.added,
 		Programs: append(sandbox.ProgramFolders(), systemFolders...)}); errors.As(err, &links) {
 		return p.refuse("preflight", links.Cause, links.Message+".")
 	} else if err != nil {

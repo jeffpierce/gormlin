@@ -127,10 +127,11 @@ func (c *linkCheck) search(files linkedFiles) error {
 		if file == nil || c.isClosed(found.Path) || file.signIns && !underAny(c.own, found.Path) {
 			return nil
 		}
-		return refuseReadable(file.path, found.Path)
+		return c.refuse(file.path, found.Path)
 	})
 	if errors.Is(err, pathid.ErrLinkLimit) {
-		return &LinkRefusal{"protected_file_names_unproven", path, fmt.Sprintf("Project mode keeps \"%s\" closed, but the same file has another name (a hard link), and the folders commands may read hold too much to look for it there (more than %d entries, or %s). Make the protected file a separate one: copy it, delete the original and give the copy its name. Then try again, or use Full mode", path, maxLinkEntries, maxLinkTime)}
+		kept, _ := c.wording(path)
+		return &LinkRefusal{"protected_file_names_unproven", path, fmt.Sprintf("%s, but the same file has another name (a hard link), and the folders commands may use hold too much to look for it there (more than %d entries, or %s). Make the protected file a separate one: copy it, delete the original and give the copy its name. Then try again, or use Full mode", kept, maxLinkEntries, maxLinkTime)}
 	}
 	if err == nil {
 		searchedPrograms.Store(key, true)

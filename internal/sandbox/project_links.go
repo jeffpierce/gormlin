@@ -48,8 +48,17 @@ type LinkRefusal struct{ Cause, Path, Message string }
 
 func (r *LinkRefusal) Error() string { return r.Message }
 
-func refuseReadable(path, name string) error {
-	return &LinkRefusal{"protected_file_has_other_name", path, fmt.Sprintf("Project mode keeps \"%s\" closed, but the same file has another name, \"%s\" (a hard link), where a command could read it. Delete \"%s\", or make the protected file a separate one: copy it, delete the original and give the copy its name. Then try again, or use Full mode", path, name, name)}
+func (c *linkCheck) refuse(path, name string) error {
+	kept, reach := c.wording(path)
+	return &LinkRefusal{"protected_file_has_other_name", path, fmt.Sprintf("%s, but the same file has another name, \"%s\" (a hard link), where a command could %s it. Delete \"%s\", or make the protected file a separate one: copy it, delete the original and give the copy its name. Then try again, or use Full mode", kept, name, reach, name)}
+}
+
+// wording is what is done for the file at path, and what another name undoes.
+func (c *linkCheck) wording(path string) (kept, reach string) {
+	if c.writes {
+		return fmt.Sprintf("One of your rules keeps \"%s\" from being written", path), "write"
+	}
+	return fmt.Sprintf("Project mode keeps \"%s\" closed", path), "read"
 }
 
 func refuseUnlisted(path string, err error) error {
@@ -66,23 +75,33 @@ func ProgramFolders() []string {
 }
 
 // RefuseOtherNames returns a LinkRefusal when a file in a protected place has
-// a name a command could read, or when that could not be ruled out.
-func RefuseOtherNames(log *slog.Logger, denied []seam.ProjectDeniedPath, reach Reach) error {
+// a name a command could read, when one in noWrite has a name a command could
+// write, or when that could not be ruled out.
+func RefuseOtherNames(log *slog.Logger, denied []seam.ProjectDeniedPath, noWrite []string, reach Reach) error {
 	c := &linkCheck{Reach: reach, own: slices.Concat(reach.Write, reach.Added), started: time.Now()}
 	for _, deny := range denied {
 		c.closed = append(c.closed, filepath.Clean(deny.Path))
 	}
+	if err := c.report(log); err != nil || len(noWrite) == 0 {
+		return err
+	}
+	c = &linkCheck{Reach: Reach{Write: reach.Write}, own: reach.Write, closed: slices.Clone(noWrite), writes: true, started: time.Now()}
+	return c.report(log)
+}
+
+func (c *linkCheck) report(log *slog.Logger) error {
+	places := len(c.closed)
 	err := c.run()
-	fields := []any{"protected_places", len(denied), "entries", c.entries, "files_with_names_elsewhere", c.elsewhere,
+	fields := []any{"protected_places", places, "from_writing", c.writes, "entries", c.entries, "files_with_names_elsewhere", c.elsewhere,
 		"unreadable", c.unlisted, "elapsed_ms", time.Since(c.started).Milliseconds()}
 	var refusal *LinkRefusal
 	switch {
 	case errors.As(err, &refusal):
 		log.Warn("Project launch refused: a protected file may be open under another name", append(fields, "cause_type", refusal.Cause, "path", refusal.Path, "cause", err.Error())...)
 	case err == nil && (c.elsewhere > 0 || time.Since(c.started) > time.Second):
-		log.Info("protected files have no other name a Project command can read", fields...)
+		log.Info("protected files have no other name a Project command can use", fields...)
 	case err == nil:
-		log.Debug("protected files have no other name a Project command can read", fields...)
+		log.Debug("protected files have no other name a Project command can use", fields...)
 	}
 	return err
 }
@@ -94,12 +113,13 @@ func (l launchSpec) refuseOtherNames(log *slog.Logger) error {
 			reach.Programs = append(reach.Programs, mount.real)
 		}
 	}
-	return RefuseOtherNames(cmp.Or(log, slog.Default()).With("module", "sandbox", "receipt", true), l.project.protected, reach)
+	return RefuseOtherNames(cmp.Or(log, slog.Default()).With("module", "sandbox", "receipt", true), l.project.protected, l.project.noWrite, reach)
 }
 
 type linkCheck struct {
 	Reach
 	own, closed                  []string
+	writes                       bool // closed to writing only
 	started                      time.Time
 	entries, elsewhere, unlisted int
 	mu                           sync.Mutex

@@ -35,7 +35,7 @@ func (c *linkCheck) run() error {
 			}
 			for _, name := range names {
 				if c.isClosed(name) {
-					return refuseReadable(name, file.Path)
+					return c.refuse(name, file.Path)
 				}
 			}
 			return nil
