@@ -7,148 +7,127 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/pathid"
 )
 
+// A command gets a session of its own, so it has no terminal: it could
+// otherwise type into the one Gormlin was started from (TIOCSTI), and that
+// shell would run it outside the sandbox.
 var projectNamespace = []string{
-	"--die-with-parent", "--unshare-user", "--disable-userns",
+	"--die-with-parent", "--new-session", "--unshare-user", "--disable-userns",
 	"--unshare-pid", "--unshare-ipc", "--proc", "/proc", "--dev", "/dev",
 }
 
+// projectRuntimeMounts are the installed programs, as they are, and what they
+// read from /etc. systemSignIns says what is left out. The files named one by
+// one are often links to a place outside these folders.
 func projectRuntimeMounts() []projectMount {
 	return append(runtimeMounts([]string{
+		"/usr", "/opt", "/etc", "/nix/store", "/run/current-system", "/home/linuxbrew/.linuxbrew",
 		"/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32",
-		"/usr/bin", "/usr/sbin", "/usr/lib", "/usr/lib32", "/usr/lib64", "/usr/libexec", "/usr/include",
-		"/usr/local/bin", "/usr/local/lib", "/usr/local/include", "/usr/local/go",
-		"/usr/share/ca-certificates", "/usr/local/share/ca-certificates", "/usr/share/git-core", "/usr/share/locale",
-		"/usr/share/nodejs", "/usr/share/pkgconfig", "/usr/share/terminfo", "/usr/share/zoneinfo",
-		"/etc/alternatives", "/etc/hosts", "/etc/ld.so.cache", "/etc/localtime",
-		"/etc/nsswitch.conf", "/etc/resolv.conf", "/etc/ssl/certs",
+		"/etc/hosts", "/etc/localtime", "/etc/nsswitch.conf", "/etc/resolv.conf",
 	}), projectGoMounts()...)
 }
 
-func projectBwrapArgs(l launchSpec) ([]string, error) {
-	out := slices.Clone(projectNamespace)
-	mounts := make(map[string]string)
+func projectBwrapArgs(l launchSpec) (_ []string, release func(), err error) {
+	v := projectView{modes: map[string]string{}, steps: map[string][]string{}, frozen: map[string]bool{}, absent: map[string]bool{}}
+	release = func() {
+		for _, letGo := range v.holds {
+			letGo()
+		}
+	}
+	defer func() {
+		if err != nil {
+			release()
+		}
+	}()
 	for _, mount := range l.project.readOnly {
-		mounts[mount.real] = "--ro-bind"
+		v.modes[mount.real] = "--ro-bind"
 	}
 	for _, root := range l.writeRoots() {
-		// Mount ancestors before descendants, preserving read-only submounts
-		// inside writable roots and writable submounts inside added roots.
-		mounts[root] = "--bind"
+		// A writable folder may lie inside a read-only one and the reverse.
+		v.modes[root] = "--bind"
 	}
-	roots := make([]string, 0, len(mounts))
-	for root := range mounts {
-		roots = append(roots, root)
-	}
-	sortParentsFirst(roots)
-	for _, root := range roots {
+	for root := range v.modes {
 		if belowAny([]string{"/dev", "/proc", "/sys"}, root) {
-			return nil, errors.New("Project read root overlaps a kernel filesystem")
-		}
-		out = append(out, mounts[root], root, root)
-	}
-	aliased := make(map[string]bool)
-	for _, mount := range l.project.readOnly {
-		if mount.path != mount.real && !aliased[mount.path] && !belowAny(roots, mount.path) {
-			out = append(out, "--symlink", mount.real, mount.path)
-			aliased[mount.path] = true
+			return nil, release, errors.New("Project read root overlaps a kernel filesystem")
 		}
 	}
-	out, err := projectMasks(l, out, roots)
+	for root, mode := range v.modes {
+		if outer := v.owner(filepath.Dir(root)); mode == "--ro-bind" && outer != "" && v.modes[outer] == mode {
+			delete(v.modes, root)
+		}
+	}
+	if v.modes["/tmp"] == "" {
+		private := filepath.Join(l.temp, "tmp")
+		if err := os.MkdirAll(private, 0o700); err != nil {
+			return nil, release, fmt.Errorf("create the command's own /tmp: %w", err)
+		}
+		v.steps["/tmp"] = []string{"--bind", private, "/tmp"}
+	}
+	if err := v.closeAll(l); err != nil {
+		return nil, release, err
+	}
+	mounts, err := v.args()
 	if err != nil {
-		return nil, err
+		return nil, release, err
 	}
-	return append(out, "--remount-ro", "/", "--"), nil
+	out := append(slices.Clone(projectNamespace), mounts...)
+	links := map[string]bool{}
+	for _, mount := range l.project.readOnly {
+		if mount.path != mount.real && !links[mount.path] && v.owner(mount.path) == "" {
+			out = append(out, "--symlink", mount.real, mount.path)
+			links[mount.path] = true
+		}
+	}
+	return append(out, "--remount-ro", "/", "--"), release, nil
 }
 
-func projectMasks(l launchSpec, args, roots []string) ([]string, error) {
-	candidates := make(map[string]string)
-	for _, deny := range l.project.denied {
-		path, err := filepath.EvalSymlinks(deny.Path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
+// closeAll places what a command may not reach on top of what it may.
+func (v *projectView) closeAll(l launchSpec) error {
+	for _, path := range l.project.noWrite {
+		release, _, err := holdPlace(l.workspace, path)
 		if err != nil {
-			return nil, fmt.Errorf("resolve %s mask: %w", deny.Class, err)
+			return fmt.Errorf("hold a folder a rule keeps from being written: %w", err)
 		}
-		for _, root := range roots {
+		v.holds = append(v.holds, release)
+		v.keep(l.workspace, path)
+		v.modes[path] = "--ro-bind"
+	}
+	for _, place := range systemSignIns {
+		if !slices.ContainsFunc(l.project.added, func(added string) bool { return within(place.path, added) }) {
+			v.leaveOut(place.path)
+		}
+	}
+	classes := make(map[string]string)
+	for _, deny := range l.project.denied {
+		path, err := pathid.ResolveLenient(deny.Path)
+		if err != nil {
+			return fmt.Errorf("resolve %s mask: %w", deny.Class, err)
+		}
+		for root := range v.modes {
 			if destination, ok := maskDestination(root, path); ok {
-				candidates[destination] = deny.Class
+				classes[destination] = deny.Class
 			}
 		}
 	}
-	paths := make([]string, 0, len(candidates))
-	for path := range candidates {
+	paths := make([]string, 0, len(classes))
+	for path := range classes {
 		paths = append(paths, path)
 	}
 	sortParentsFirst(paths)
-	var masked []string
-	var emptyFile string
+	var closed []string
 	for _, path := range paths {
-		if belowAny(masked, path) {
+		if belowAny(closed, path) {
 			continue
 		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return nil, fmt.Errorf("inspect %s mask: %w", candidates[path], err)
+		if err := v.protect(l, path); err != nil {
+			return fmt.Errorf("close a protected %s location: %w", classes[path], err)
 		}
-		if info.IsDir() {
-			args = append(args, "--perms", "0000", "--tmpfs", path, "--remount-ro", path)
-		} else {
-			if emptyFile == "" {
-				emptyFile = filepath.Join(l.temp, ".gormlin-denied")
-				file, err := os.OpenFile(emptyFile, os.O_CREATE|os.O_EXCL, 0)
-				if err != nil {
-					return nil, fmt.Errorf("create credential mask: %w", err)
-				}
-				if err := file.Close(); err != nil {
-					return nil, fmt.Errorf("close credential mask: %w", err)
-				}
-				if info, err := os.Stat(emptyFile); err != nil || info.Mode().Perm() != 0 {
-					return nil, errors.New("sandbox temp filesystem cannot enforce credential mask permissions")
-				}
-				// Keep the mask inode immutable at its source inside the temp mount.
-				args = append(args, "--ro-bind", emptyFile, emptyFile)
-			}
-			args = append(args, "--ro-bind", emptyFile, path)
-		}
-		masked = append(masked, path)
+		closed = append(closed, path)
 	}
-	return args, nil
-}
-
-// A Linux mount can use case-insensitive lookup (for example WSL's DrvFS).
-// Rebase a protected path to the mounted spelling only when both prefixes
-// resolve to the same directory. Bubblewrap then finds the path in its view.
-func maskDestination(root, path string) (string, bool) {
-	if within(root, path) || within(path, root) {
-		return path, true
-	}
-	if destination, ok := rebaseCaseAlias(root, path); ok {
-		return destination, true
-	}
-	_, ok := rebaseCaseAlias(path, root)
-	return root, ok
-}
-
-func rebaseCaseAlias(root, path string) (string, bool) {
-	if !within(strings.ToLower(root), strings.ToLower(path)) {
-		return "", false
-	}
-	for prefix := path; prefix != string(filepath.Separator); prefix = filepath.Dir(prefix) {
-		if strings.EqualFold(root, prefix) {
-			a, aErr := os.Stat(root)
-			b, bErr := os.Stat(prefix)
-			if aErr != nil || bErr != nil || !os.SameFile(a, b) {
-				return "", false
-			}
-			rel, err := filepath.Rel(prefix, path)
-			return filepath.Join(root, rel), err == nil
-		}
-	}
-	return "", false
+	return nil
 }
 
 func sortParentsFirst(paths []string) {

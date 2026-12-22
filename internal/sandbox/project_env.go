@@ -26,9 +26,11 @@ const gitSignIn = `[credential]
 	helper = "!f() { test \"$1\" = get && echo 'Gormlin: Project mode keeps your saved sign-ins from commands, so git cannot sign in here. Public repositories work. Run this in Full mode for a private one or to push.' >&2; }; f"
 `
 
-// projectEnv prepares a Project command's own settings under temp, which goes
-// with the command, and returns the variables that point tools at them.
-func projectEnv(temp string) ([]string, error) {
+// projectEnv prepares a Project command's own settings under its temp folder,
+// which goes with the command, and returns the variables that point tools at
+// them.
+func projectEnv(l launchSpec) ([]string, error) {
+	temp := l.temp
 	home := filepath.Join(temp, "home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return nil, err
@@ -37,7 +39,7 @@ func projectEnv(temp string) ([]string, error) {
 	if err := os.WriteFile(config, gitConfig(temp), 0o600); err != nil {
 		return nil, err
 	}
-	env := []string{"GIT_CONFIG_GLOBAL=" + config, "GIT_TERMINAL_PROMPT=0"}
+	env := append(rustEnv(l.cache), "GIT_CONFIG_GLOBAL="+config, "GIT_TERMINAL_PROMPT=0")
 	if runtime.GOOS != "windows" {
 		return env, nil
 	}

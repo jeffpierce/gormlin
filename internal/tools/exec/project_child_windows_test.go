@@ -5,11 +5,14 @@ package exec
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	osexec "os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +66,23 @@ func childAction(action, target string) error {
 		return err
 	case "write":
 		return os.WriteFile(target, []byte("x"), 0o600)
+	case "rename", "link": // from|to
+		from, to, _ := strings.Cut(target, "|")
+		if action == "link" {
+			return os.Link(from, to)
+		}
+		return os.Rename(from, to)
+	case "remove":
+		return os.RemoveAll(target)
+	case "mkdir":
+		return os.MkdirAll(target, 0o700)
+	case "find": // no file below target holds what the vault holds
+		return filepath.WalkDir(target, func(path string, entry fs.DirEntry, err error) error {
+			if data, readErr := os.ReadFile(path); readErr == nil && filepath.Ext(path) != ".exe" && strings.Contains(string(data), "fixture-credential") {
+				return errors.New("found in " + path)
+			}
+			return nil
+		})
 	case "symlink": // a link made inside the sandbox, then read through
 		name := fmt.Sprintf("made%d", time.Now().UnixNano())
 		if err := os.Symlink(target, name); err != nil {

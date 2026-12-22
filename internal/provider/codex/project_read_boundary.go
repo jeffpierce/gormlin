@@ -75,8 +75,12 @@ func projectThreadPolicyFor(req seam.DispatchRequest, transport Transport, log *
 		filesystem[path] = "read"
 		p.added = append(p.added, path)
 	}
-	for _, denied := range p.boundary.Denied {
-		filesystem[denied.Path] = "deny"
+	if slices.Contains(p.boundary.NoWrite, p.boundary.Root) {
+		filesystem[":workspace_roots"] = map[string]string{".": "read"}
+	}
+	roots, _ := filesystem[":workspace_roots"].(map[string]string)
+	if failure := p.closeProtected(filesystem, transport, roots["."] != "read"); failure != nil {
+		return nil, failure
 	}
 	if failure := p.grantSelfStart(filesystem, transport); failure != nil {
 		return nil, failure
@@ -169,7 +173,7 @@ func (p *projectThreadPolicy) qualify(ctx context.Context, method string, raw js
 	}
 	slices.Sort(classes)
 	p.log.InfoContext(ctx, "Codex Project read boundary applied", "method", method, "thread_id", response.Thread.ID,
-		"project_root", p.boundary.Root, "added_roots", p.added, "denied_classes", slices.Compact(classes),
+		"project_root", p.boundary.Root, "added_roots", p.added, "denied_classes", slices.Compact(classes), "no_write", p.boundary.NoWrite,
 		"git_config", p.gitConfig, "codex_files", p.selfStart, "codex_version", p.version, "profile", p.id)
 	return nil
 }

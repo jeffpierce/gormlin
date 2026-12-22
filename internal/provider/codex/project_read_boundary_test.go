@@ -18,10 +18,12 @@ type projectVersionTransport struct {
 	Transport
 	version string
 	files   []string
+	ended   chan struct{}
 }
 
 func (t projectVersionTransport) ServerUserAgent() string          { return "gormlin/" + t.version }
 func (t projectVersionTransport) LaunchedFiles() ([]string, error) { return t.files, nil }
+func (t projectVersionTransport) Ended() <-chan struct{}           { return t.ended }
 
 type projectStartTransport struct {
 	projectVersionTransport

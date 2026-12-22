@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -27,6 +28,7 @@ type projectLaunch struct {
 	added    []string
 	readOnly []projectMount
 	denied   []seam.ProjectDeniedPath
+	noWrite  []string
 }
 
 func (c *Confiner) projectLaunch(l launchSpec, boundary *seam.ProjectReadBoundary, programs []string) (*projectLaunch, error) {
@@ -45,21 +47,27 @@ func (c *Confiner) projectLaunch(l launchSpec, boundary *seam.ProjectReadBoundar
 			p.denied = append(p.denied, seam.ProjectDeniedPath{Path: path, Class: "gormlin_data"})
 		}
 	}
+	if p.noWrite = boundary.NoWrite; slices.Contains(p.noWrite, boundary.Root) {
+		return nil, errors.New("one of your rules denies writing in the project folder, and a command cannot run without writing there")
+	}
 	seenDenied := make(map[string]bool)
 	for _, deny := range p.denied {
 		if !filepath.IsAbs(deny.Path) {
 			return nil, fmt.Errorf("protected %s location is not absolute", deny.Class)
 		}
 		real, err := filepath.EvalSymlinks(deny.Path)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, os.ErrNotExist) {
+			real, err = pathid.ResolveLenient(deny.Path)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("resolve protected %s location: %w", deny.Class, err)
 		}
-		if real != "" && real != deny.Path && !seenDenied[real] {
+		if real != deny.Path && !seenDenied[real] {
 			p.denied = append(p.denied, seam.ProjectDeniedPath{Path: real, Class: deny.Class})
 			seenDenied[real] = true
 		}
 		for _, root := range l.writeRoots() {
-			if within(deny.Path, root) || real != "" && within(real, root) {
+			if (within(deny.Path, root) || within(real, root)) && (root == l.workspace || !l.ownFoldersBelow(deny)) {
 				return nil, fmt.Errorf("write root overlaps a protected %s location", deny.Class)
 			}
 		}
@@ -80,7 +88,8 @@ func (c *Confiner) projectLaunch(l launchSpec, boundary *seam.ProjectReadBoundar
 		p.readOnly = append(p.readOnly, projectMount{path: boundary.SharedGitLink, real: boundary.SharedGit})
 	}
 	p.readOnly = append(append(p.readOnly, runtimeMounts(programs)...), projectRuntimeMounts()...)
-	return p, nil
+	p.readOnly = append(p.readOnly, homeProgramMounts(p.denied)...)
+	return p, p.closeAroundOwnFolders(l)
 }
 
 // Find Go on the host PATH and grant only SDK components. The inferred
@@ -165,7 +174,8 @@ func (l launchSpec) projectStartReceipt(log *slog.Logger, p Policy, w wrapped, e
 	slices.Sort(denied)
 	denied = slices.Compact(denied)
 	fields := []any{"module", "sandbox", "receipt", true, "agent", p.AgentID, "operation_id", p.OperationID, "tool_call_id", p.ToolCallID,
-		"mechanism", w.mechanism, "executable", filepath.Base(executable), "read_roots", roots, "write_roots", l.writeRoots(), "denied_classes", denied}
+		"mechanism", w.mechanism, "executable", filepath.Base(executable), "read_roots", roots, "write_roots", l.writeRoots(), "denied_classes", denied,
+		"no_write", l.project.noWrite, "kept_folders", l.foldersToKeep()}
 	if w.socketGuard != "" {
 		fields = append(fields, "host_socket_guard", w.socketGuard)
 	}

@@ -204,7 +204,7 @@ func (c *Confiner) confine(p Policy, r Request) (Confined, launchSpec, wrapped, 
 	}
 	extra := cacheEnv(launch.cache)
 	if p.Project != nil {
-		project, err := projectEnv(launch.temp)
+		project, err := projectEnv(launch)
 		if err != nil {
 			release()
 			return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: prepare the command's own settings folder: %w", err)

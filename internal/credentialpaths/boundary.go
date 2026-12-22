@@ -43,6 +43,11 @@ func ProjectBoundary(root string, rules []seam.PermissionRule, agent seam.Opaque
 	if err != nil {
 		return nil, fmt.Errorf("list enrolled credential locations: %w", err)
 	}
+	// Commands get the operator's Deny rules for folders, as the file tools do.
+	for _, path := range toolperm.DeniedPaths(rules, subjects, string(agent)) {
+		locations = append(locations, Location{Path: path, Class: seam.ProjectDeniedByRule})
+	}
+	addNoWrite(boundary, rules, agent)
 	for _, location := range locations {
 		if !filepath.IsAbs(location.Path) {
 			continue
@@ -55,8 +60,15 @@ func ProjectBoundary(root string, rules []seam.PermissionRule, agent seam.Opaque
 			return nil, fmt.Errorf("resolve %s path: %w", location.Class, err)
 		}
 	}
+	targets := map[string]string{}
 	for _, denied := range boundary.Denied {
+		if link := linkInProject(boundary.Root, denied.Path, targets); link != "" {
+			return nil, fmt.Errorf("the way to a protected %s location goes through %s, a link in the project that a command could point elsewhere; replace the link with a folder, or name the location without it", denied.Class, link)
+		}
 		if withinBoundaryPath(boundary.Root, denied.Path) {
+			if denied.Class == seam.ProjectDeniedByRule {
+				return nil, errors.New("one of your rules denies reading the project folder")
+			}
 			return nil, fmt.Errorf("project root is inside a protected %s location", denied.Class)
 		}
 	}
