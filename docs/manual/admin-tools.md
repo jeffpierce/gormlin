@@ -95,6 +95,8 @@ Places that hold credentials are refused even inside those folders: SSH keys, cl
 
 **Git** works, commits included, with your name, e-mail and line-ending settings. Your saved sign-ins are kept from commands, so fetching a private repository or pushing needs Full mode; public repositories over HTTPS work. Commit signing is off. On Windows, Git hooks and Git Bash need Git for Windows 2.98 or later.
 
+If the project is a **linked git worktree**, commands can also read the git folder it shares with its main repository, so `git status`, `log` and `diff` work, but they cannot write there: committing from a linked worktree needs Full mode. Submodules and repositories made with `--separate-git-dir` do not get this, so Git does not work when one of those is the project folder.
+
 **On Windows** this needs a current Windows 11 (24H2 or later with the August 2026 update). Without it Project commands are refused, and Full mode still works. Also:
 
 - A project or added folder cannot be a whole drive or a folder that contains your user profile.

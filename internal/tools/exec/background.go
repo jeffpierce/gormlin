@@ -144,6 +144,7 @@ type BackgroundResult struct {
 	State        seam.JobState   `json:"job_state"`
 	Outcome      seam.JobOutcome `json:"outcome,omitempty"`
 	ReasonCode   string          `json:"reason_code,omitempty"`
+	Notice       string          `json:"notice,omitempty"`
 }
 
 func compactBackground(admission seam.JobAdmission) BackgroundResult {
@@ -179,5 +180,10 @@ func startBackground(ctx context.Context, service seam.CommandJobs, producer sea
 			"operation_id", producer.OperationID, "tool_call_id", producer.ToolCallID, "job_id", admission.Job.JobID,
 			"job_attempt_id", admission.Job.JobAttemptID, "receipt_id", admission.Job.ReceiptID, "timeout_seconds", p.TimeoutSeconds)
 	}
-	return tools.JSONResult(compactBackground(admission))
+	result := compactBackground(admission)
+	if prepared.sharedGit != "" {
+		// Its output is read later, without the boundary, so this is said now.
+		result.Notice = sharedGitAdvice
+	}
+	return tools.JSONResult(result)
 }
