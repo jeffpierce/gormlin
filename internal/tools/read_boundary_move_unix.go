@@ -30,6 +30,13 @@ func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle,
 			return verdict, err
 		}
 	}
+	if refused, carries := d.boundary.refuseCarrying(checked, raw, verdict.Path, false); carries {
+		return refused, nil
+	}
+	var placed []placedCredential
+	if !checked.Mode().IsRegular() {
+		placed = d.boundary.placedCredentials()
+	}
 	from, err := d.root.Open(".")
 	if err != nil {
 		return verdict, err
@@ -70,6 +77,9 @@ func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle,
 		refused := changedVerdict(raw, verdict.Path, "the entry that moved is not the file checked: it was replaced between the check and the move; "+place)
 		refused.Reason += "; another file was in its place, and " + place
 		return refused, nil
+	}
+	if class := displaced(placed); class != "" {
+		return carriedVerdict(raw, verdict.Path, class, "a credential location ("+class+") left its place with the entry; "+back()), nil
 	}
 	if overwrite {
 		if err := unix.Renameat(int(from.Fd()), private, int(into.Fd()), toName); err != nil {

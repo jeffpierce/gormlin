@@ -15,7 +15,7 @@ import (
 // Move renames source to destination. What moves is the entry that was
 // checked: on Windows through its own open handle, elsewhere by its folder's
 // handle and undone when another file was in its place. A file that is also a
-// credential file (a hard link) is refused. A refusal is a verdict that is not
+// credential file (a hard link) is refused, and so is a folder or link a is a verdict that is not
 // Allowed and a nil error. An error that is EXDEV left both sides unchanged.
 func (b *ReadBoundary) Move(source, destination string, overwrite bool) (ReadVerdict, error) {
 	from, name, verdict, err := b.openWriteEntry(source)
@@ -28,8 +28,13 @@ func (b *ReadBoundary) Move(source, destination string, overwrite bool) (ReadVer
 		return verdict, err
 	}
 	defer to.Close()
-	if info, err := to.root.Lstat(toName); overwrite && err == nil && info.IsDir() {
-		return verdict, &os.LinkError{Op: "rename", Old: source, New: destination, Err: fs.ErrExist}
+	if info, err := to.root.Lstat(toName); overwrite && err == nil {
+		if info.IsDir() {
+			return verdict, &os.LinkError{Op: "rename", Old: source, New: destination, Err: fs.ErrExist}
+		}
+		if refused, carries := b.refuseCarrying(info, destination, filepath.Join(to.verdict.Path, toName), false); carries {
+			return refused, nil // replacing a link takes it away too
+		}
 	}
 	entry := from.verdict
 	entry.Path = filepath.Join(entry.Path, name)
