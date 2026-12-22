@@ -274,6 +274,7 @@ export interface BrowserPagePermission {
   readonly app?: string;
   readonly system_location?: BrowserSystemLocation;
   readonly system_location_settings?: boolean;
+  readonly secure?: boolean;
 }
 
 export type BrowserPagePermissionScope = 'ordinary_site' | 'secure_session';

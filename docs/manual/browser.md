@@ -99,7 +99,7 @@ The sidebar on the left of the Browser is the **TRAIL**. It lists pages you have
 
 #### The first start clears old history
 
-Versions before December 8, 2026 also saved the pages visited in secure tabs with single sign-on, and those entries look the same as ordinary ones. So the first time you start a version with this cleanup, Gormlin deletes **every** saved visit, ordinary ones included, whichever version saved it. It happens once. Visits after that are kept as usual, and secure tabs save none.
+Versions before December 8, 2026 also saved the pages visited in secure tabs with single sign-on, and those entries look the same as ordinary ones. So the first time you start a version with this cleanup, Gormlin deletes **every** saved visit, ordinary ones included, whichever version saved it. It happens once. Visits after that are kept as usual, and secure tabs save none. If you go back to a version from before December 8, 2026 and use secure tabs with single sign-on there, that version saves those visits again, and a later upgrade does not delete them: use **Clear history**.
 
 Bookmarks, open and recently closed tabs, downloads, answers and settings are not touched. Palace backups you made earlier still contain the old visits; delete those backup folders if you do not want them.
 

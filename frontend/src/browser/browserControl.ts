@@ -103,7 +103,7 @@ export function useBrowserControl(): BrowserControlApi {
   const mounted = useRef(true);
   const [state, setState] = useState<BrowserViewState>(initialBrowserState);
   const [error, setError] = useState('');
-  // Reports when no secure page's dialog text is left on screen, so the host
+  // Reports when none of a secure page's text is left on screen, so the host
   // can let the window back into screen capture. A remote viewer never shows
   // the Browser stage, so it never reports for the window.
   const secureText = useMemo(() => secureTextReporter((seq) => {

@@ -8,8 +8,8 @@ import (
 )
 
 // SchemaBrowserSecureText is the shell's report that it painted one browser
-// state post (BrowserStateEvent.SecureTextSeq) with no secure page's dialog
-// text left on screen. The window stays out of screen capture until then.
+// state post (BrowserStateEvent.SecureTextSeq) with none of a secure
+// page's text left on screen. The window stays out of screen capture until then.
 const SchemaBrowserSecureText = "gormlin.browser.secure_text.v1"
 
 // SecureTextEvent is one decoded gormlin.browser.secure_text.v1 payload.

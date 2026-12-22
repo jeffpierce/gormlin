@@ -35,6 +35,7 @@ func (b *browserWiring) routeChromeEvent(ev cef.Event) bool {
 func (b *browserWiring) addChromeState(state *seam.BrowserStateEvent) {
 	state.Downloads = b.chrome.downloadsCopy()
 	state.Find = b.chrome.findCopy()
-	state.PagePermissions, state.Popups, state.PageRules = b.pageAccessLocked()
-	state.JSDialogs, state.SecureTextSeq = b.publishJSDialogsLocked()
+	state.PageRules = b.pageRules()
+	page := b.publishPageTextLocked()
+	state.PagePermissions, state.Popups, state.JSDialogs, state.SecureTextSeq = page.prompts, page.popups, page.dialogs, page.seq
 }
