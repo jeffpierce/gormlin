@@ -17,7 +17,7 @@ func TestLandingRetainsOnlyApprovedFilesAndUnrelatedIndex(t *testing.T) {
 	ctx, root := context.Background(), t.TempDir()
 	git := func(args ...string) string {
 		t.Helper()
-		value, err := gitText(ctx, root, args...)
+		value, err := gitFixture(ctx, root, args...)
 		if err != nil {
 			t.Fatal(err)
 		}

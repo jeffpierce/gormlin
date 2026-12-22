@@ -4,7 +4,7 @@ package workspace
 import (
 	"context"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/procspawn"
+	"github.com/jeffpierce/gormlin/internal/hostgit"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,7 +54,7 @@ func (e *GarbageError) Unwrap() error {
 // wins; otherwise git is asked for its enclosing top-level directory. Git
 // failures are treated as "not a repository" and fall back to launchDir.
 //
-// The git command is deliberately run with cmd.Dir set to launchDir. This
+// The git command is deliberately started in launchDir. This
 // ports the old application's project-root rule: the operator may start from
 // release\ inside the repository, but tools must still stand at the project
 // root rather than among release artifacts.
@@ -71,12 +71,9 @@ func Resolve(ctx context.Context, launchDir string) (Root, error) {
 		return Root{Path: path, Source: SourceOverride}, nil
 	}
 
-	cmd := procspawn.CommandContext(ctx, "git", "rev-parse", "--show-toplevel")
-	configureProbeProcess(cmd)
-	cmd.Dir = launchDir
-	output, err := cmd.Output()
+	result, err := hostgit.Run(ctx, hostgit.Request{Dir: launchDir, Args: []string{"rev-parse", "--show-toplevel"}})
 	if err == nil {
-		return gitRoot(output)
+		return gitRoot(result.Stdout)
 	}
 	if ctx.Err() != nil {
 		return Root{}, ctx.Err()

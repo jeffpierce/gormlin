@@ -18,7 +18,7 @@ func TestCapturePreservesExplicitManifestAndDetectsStaleFiles(t *testing.T) {
 	ctx := context.Background()
 	git := func(args ...string) string {
 		t.Helper()
-		value, err := gitText(ctx, root, args...)
+		value, err := gitFixture(ctx, root, args...)
 		if err != nil {
 			t.Fatal(err)
 		}

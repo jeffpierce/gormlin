@@ -63,7 +63,7 @@ func TestRetainedDiffReadsPageByPage(t *testing.T) {
 	root, ctx := t.TempDir(), context.Background()
 	git := func(args ...string) {
 		t.Helper()
-		if _, err := gitText(ctx, root, args...); err != nil {
+		if _, err := gitFixture(ctx, root, args...); err != nil {
 			t.Fatal(err)
 		}
 	}

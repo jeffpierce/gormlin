@@ -1,11 +1,10 @@
 package review
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/procspawn"
+	"github.com/jeffpierce/gormlin/internal/hostgit"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,19 +15,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-type boundedOutput struct {
-	bytes.Buffer
-	limit    int
-	exceeded bool
-}
-
-func (b *boundedOutput) Write(p []byte) (int, error) {
-	if len(p) > b.limit-b.Len() {
-		b.exceeded = true
-		return 0, errors.New("review: git output exceeds bound")
-	}
-	return b.Buffer.Write(p)
-}
 func gitBytes(ctx context.Context, root string, args ...string) ([]byte, error) {
 	return gitOutput(ctx, root, MaxFileBytes, args...)
 }
@@ -38,34 +24,22 @@ func gitOutput(ctx context.Context, root string, limit int, args ...string) ([]b
 func gitInvocation(ctx context.Context, root string, limit int, index string, input []byte, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	argv := append([]string{"--literal-pathspecs", "-C", root}, args...)
-	cmd := procspawn.CommandContext(ctx, "git", argv...)
-	hideProcess(cmd)
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(strings.ToUpper(entry), "GIT_") {
-			cmd.Env = append(cmd.Env, entry)
-		}
-	}
-	cmd.Env = tools.GitEnvironment(ctx, append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0"))
+	env := append(tools.GitEnvironment(ctx, nil), "GIT_OPTIONAL_LOCKS=0")
 	if index != "" {
-		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
+		env = append(env, "GIT_INDEX_FILE="+index)
 	}
-	if input != nil {
-		cmd.Stdin = bytes.NewReader(input)
-	}
-	out, stderr := &boundedOutput{limit: limit}, &boundedOutput{limit: 4096}
-	cmd.Stdout, cmd.Stderr = out, stderr
-	runErr := cmd.Run()
-	if out.exceeded || stderr.exceeded {
+	result, err := hostgit.Run(ctx, hostgit.Request{Dir: root, Env: env, Stdin: input, Limit: limit,
+		Args: append([]string{"--literal-pathspecs"}, args...)})
+	if errors.Is(err, hostgit.ErrOutputLimit) {
 		return nil, errors.New("review: git output exceeds bound; complete result unavailable")
 	}
-	if err := runErr; err != nil {
+	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return out.Bytes(), fmt.Errorf("review: git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		return result.Stdout, fmt.Errorf("review: git %s: %w: %s", args[0], err, result.Stderr)
 	}
-	return out.Bytes(), nil
+	return result.Stdout, nil
 }
 func gitText(ctx context.Context, root string, args ...string) (string, error) {
 	data, err := gitBytes(ctx, root, args...)
