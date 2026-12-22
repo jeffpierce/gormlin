@@ -51,6 +51,7 @@ static void CEF_CALLBACK on_load_start(cef_load_handler_t* self,
                                        cef_transition_type_t transitionType) {
   int h;
   (void)self;
+  shim_file_frame_committed(browser, frame);
   if (frame == NULL || !frame->is_main(frame)) goto done;
   shim_page_canvas_apply(browser, frame);
   h = shim_table_find_by_browser_id(browser->get_identifier(browser));
@@ -71,6 +72,7 @@ static void CEF_CALLBACK on_load_error(cef_load_handler_t* self,
                                        const cef_string_t* failedUrl) {
   int h;
   (void)self;
+  shim_file_frame_committed(browser, frame);
   if (frame == NULL || !frame->is_main(frame)) goto done;
   h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) shim_ext_load_error(h, (int)errorCode, errorText);

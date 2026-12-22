@@ -256,6 +256,16 @@ void shim_favicon_install(cef_display_handler_t* handler);
  * safe because every handler callback disambiguates by the cef_browser_t
  * argument CEF passes in, looked up in the slot table by browser id. */
 void shim_client_init(void);
+/* Main-frame revision for windowless agent screenshots. */
+void shim_fetch_capture_navigation(cef_browser_t* browser, cef_frame_t* frame);
+void shim_fetch_capture_hooks(cef_load_handler_t* load, cef_request_handler_t* request);
+/* shim_capture_document.c. A frame committed or failed: keep which files the
+ * browser shows. The others are 1 when a Project-mode agent's gate on this
+ * browser (file_navigation.go) refuses the file: URL. */
+void shim_file_frame_committed(cef_browser_t* browser, cef_frame_t* frame);
+int shim_file_url_refused(cef_browser_t* browser, const cef_string_t* url);
+int shim_file_navigation_refused(cef_browser_t* browser, cef_request_t* request);
+
 void shim_native_navigation_install(cef_client_t* client);
 void shim_native_document_commit(int handle, cef_browser_t* browser,
     cef_frame_t* frame, cef_transition_type_t transition_type);

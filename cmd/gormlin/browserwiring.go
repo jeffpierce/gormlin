@@ -21,6 +21,7 @@ import (
 	"log/slog"
 
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
@@ -94,6 +95,9 @@ type browserWiring struct {
 	webmcp       *webmcp.Service // built in Start before any reader runs (browser_webmcp.go)
 	fetchPumps   browserFetchPumps
 	headless     *headlessBrowsers // retained pool publication/cleanup owners
+	// fileGateEpoch ends every file navigation gate set before it moved
+	// (browser_document.go): the person has the browser again.
+	fileGateEpoch atomic.Uint64
 
 	stopFanout         context.CancelFunc
 	fanoutDone         chan struct{}

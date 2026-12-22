@@ -51,7 +51,7 @@ func TestRegistryEnforcesFrozenPermissionTier(t *testing.T) {
 		t.Fatalf("project outside write result=%+v handler_calls=%d", outside, called)
 	}
 	protected := call(seam.PermissionTierProject, filepath.Join(".git", "config"))
-	if !protected.IsError || !strings.Contains(protected.Content, "protected") || called != 1 {
+	if !protected.IsError || !strings.Contains(protected.Content, "Credential locations are never read in project mode") || called != 1 {
 		t.Fatalf("project protected write result=%+v handler_calls=%d", protected, called)
 	}
 	full := call(seam.PermissionTierFull, filepath.Join(root, "..", "outside.txt"))

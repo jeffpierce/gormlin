@@ -10,6 +10,8 @@
 #include "shim_browser_watch.h"
 #endif
 
+extern void goCefFileScopeRetired(int handle); /* file_navigation.go */
+
 static shim_slot_t* first_slot;
 static shim_slot_t* last_slot;
 static uint64_t next_handle = 1;
@@ -93,6 +95,7 @@ void shim_table_free(int handle) {
   shim_owner_forget(handle);
   shim_ax_retire(handle);
   shim_page_canvas_retire(slot);
+  goCefFileScopeRetired(handle);
   cef_browser_t* browser = slot->browser;
   int browser_id = slot->browser_id;
   slot->browser = NULL;

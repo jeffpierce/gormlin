@@ -55,19 +55,7 @@ var _ seam.CredentialResolver = (*Resolver)(nil)
 // locator so the clean-room configuration remains the source of account
 // selection when the caller has supplied one.
 func New(cfg Config) *Resolver {
-	codexHome := cfg.CodexHome
-	if codexHome == "" {
-		codexHome = os.Getenv("CODEX_HOME")
-	}
-	if codexHome == "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			codexHome = filepath.Join(home, ".codex")
-		} else {
-			// Keep construction non-failing, as the seam constructor has no
-			// error result; Resolve will report the checked path if it is absent.
-			codexHome = filepath.Join("~", ".codex")
-		}
-	}
+	codexHome := activeCodexHome(cfg.CodexHome)
 
 	logger := cfg.Logger
 	if logger == nil {
@@ -80,6 +68,46 @@ func New(cfg Config) *Resolver {
 		authPath:  filepath.Join(codexHome, authFileName),
 		log:       logger.With(seam.LogKeyModule, string(seam.ModuleCredential)),
 	}
+}
+
+// activeCodexHome is the Codex home New reads: the configured one, else
+// CODEX_HOME, else ~/.codex.
+func activeCodexHome(configured string) string {
+	if configured != "" {
+		return configured
+	}
+	if env := os.Getenv("CODEX_HOME"); env != "" {
+		return env
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".codex")
+	}
+	// Keep construction non-failing, as the seam constructor has no error
+	// result; Resolve will report the checked path if it is absent.
+	return filepath.Join("~", ".codex")
+}
+
+// CredentialLocations is every place the Codex sign-in file may be: the one
+// New would read for this configuration (active) plus CODEX_HOME and the
+// default ~/.codex. Places that are not absolute are left out.
+func CredentialLocations(configuredHome string) []string {
+	homes := []string{activeCodexHome(configuredHome), os.Getenv("CODEX_HOME")}
+	if home, err := os.UserHomeDir(); err == nil {
+		homes = append(homes, filepath.Join(home, ".codex"))
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, home := range homes {
+		if home == "" || !filepath.IsAbs(home) {
+			continue
+		}
+		path := filepath.Join(home, authFileName)
+		if !seen[path] {
+			seen[path] = true
+			out = append(out, path)
+		}
+	}
+	return out
 }
 
 // Reference implements seam.CredentialResolver.

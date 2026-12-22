@@ -39,6 +39,7 @@ func (p *headlessBrowsers) publishLease(operation seam.OpaqueID, lease *headless
 			},
 			Navigation: p.wiring.headlessNavigation(surface), NewTab: surface.newTab,
 			Host: surface, DOM: headlessDOM{surface: surface}, Objects: p.objects, Policy: tools.TierPolicy{},
+			Document: surface.pageDocument, GuardFileNavigation: surface.guardFileNavigation,
 			Snapshots: p.readSnapshots(),
 		}
 	}

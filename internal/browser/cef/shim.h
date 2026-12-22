@@ -91,6 +91,10 @@ typedef struct shim_context_readback_t {
 } shim_context_readback_t;
 /* Reads the actual browser host context, not just the requested kind. */
 int shim_context_readback(int handle, shim_context_readback_t* out);
+/* Reports every frame's committed URL to goCefCaptureFrame in one UI-thread step
+ * and returns the main frame's navigation revision, or 0 when the browser or one
+ * of its frames cannot be named (shim_capture_document.c). */
+unsigned long long shim_capture_document(int handle, uintptr_t collector);
 typedef struct shim_capture_target_t {
   int browser_id;
   unsigned long long view;

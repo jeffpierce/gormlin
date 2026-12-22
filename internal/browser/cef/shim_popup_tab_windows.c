@@ -77,6 +77,7 @@ int shim_popup_tab_prepare(int opener_handle, int opener_id, int popup_id, int d
     return refuse(opener_handle, popup_id, TAB_SLOT_FAILED, shim_creation_error());
   }
   shim_slot_get(handle)->context_kind = kind;
+  shim_slot_get(handle)->popup_opener = opener_handle;
   if (*extra_info != NULL) (*extra_info)->base.release(&(*extra_info)->base);
   *extra_info = extra; /* CEF takes this reference; NULL for a secure popup */
   SetRectEmpty(&r);

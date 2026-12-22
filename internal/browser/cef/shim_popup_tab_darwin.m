@@ -56,6 +56,7 @@ int shim_popup_tab_prepare(int opener_handle, int opener_id, int popup_id, int d
     return refuse(opener_handle, popup_id, TAB_SLOT_FAILED, shim_creation_error());
   }
   shim_slot_get(handle)->context_kind = kind;
+  shim_slot_get(handle)->popup_opener = opener_handle;
   shim_mac_content_t* r = shim_mac_content_reserve(handle);
   if (!r) {
     if (extra) extra->base.release(&extra->base);

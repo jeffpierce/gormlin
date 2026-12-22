@@ -68,14 +68,29 @@ func TestPathReadRequiresRoleFsReadAdmission(t *testing.T) {
 
 func TestPathReadEvaluatesFsReadPermissionRule(t *testing.T) {
 	root := t.TempDir()
-	outside := t.TempDir()
-	path := filepath.Join(outside, "source.txt")
+	// Inside the project folder, so the project read boundary admits it and
+	// the operator's fs.read rule is what refuses it.
+	path := filepath.Join(root, "source.txt")
 	if err := os.WriteFile(path, []byte("private file"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	result := registeredCall(t, root, testStore(t), nil, denyArtifactRead{}, map[string]any{"action": "create", "title": "file", "path": path})
 	if !result.IsError || !strings.Contains(result.Content, "ERR-ARTIFACT-PATH") || !strings.Contains(result.Content, "ERR-TOOL-PERMISSION-DENIED") || !strings.Contains(result.Content, "fs.read denied by test rule") {
 		t.Fatalf("fs.read permission denial was not applied: %+v", result)
+	}
+}
+
+// An artifact made from a file reads that file, so at the Project tier the
+// source must be inside the project read boundary.
+func TestPathReadFollowsTheProjectReadBoundary(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "source.txt")
+	if err := os.WriteFile(outside, []byte("outside file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result := registeredCall(t, root, testStore(t), nil, nil, map[string]any{"action": "create", "title": "file", "path": outside})
+	if !result.IsError || !strings.Contains(result.Content, "ERR-ARTIFACT-PATH") || !strings.Contains(result.Content, "ERR-TOOL-TIER-DENIED") || !strings.Contains(result.Content, "is outside them") {
+		t.Fatalf("artifact source outside the project was not refused: %+v", result)
 	}
 }
 

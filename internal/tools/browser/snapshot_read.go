@@ -55,6 +55,9 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		if err != nil {
 			return tools.ToolResult{}, snapshotReadError(ctx, action, kind, "cursor", err)
 		}
+		if err := f.refuseFileDocument(ctx, action, "snapshot", page.Meta.URL); err != nil {
+			return tools.ToolResult{}, err
+		}
 		logPageServed(ctx, action, owner, page, false, started)
 		return f.pageResult(ctx, pagePayload(action, format, "content", page, false))
 	}
@@ -71,6 +74,11 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		owner, extraction, err = reader.ExtractPage(ctx, dom.ExtractRequest{Kind: format, Selector: args.selector})
 		if err != nil {
 			return tools.ToolResult{}, snapshotReadError(ctx, action, kind, "extract", err)
+		}
+		// The URL the walk reports is the document it actually read; one
+		// outside the project read boundary is refused before it is stored.
+		if err := f.refuseFileDocument(ctx, action, "walked_document", extraction.URL); err != nil {
+			return tools.ToolResult{}, err
 		}
 		page, err = putExtraction(store, readsnap.PutRequest{Owner: owner, Kind: kind, Position: args.offset,
 			FromEnd: args.fromEnd, Limit: args.limit, Epoch: epoch, Meta: readsnap.Meta{URL: extraction.URL,

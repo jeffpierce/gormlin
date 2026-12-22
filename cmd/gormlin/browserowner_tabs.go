@@ -12,6 +12,9 @@ import (
 // The browser lease owns the content-tab family. Releasing it restores every
 // surviving tab, including the former active child after an agent creates a tab.
 func (b *browserWiring) setNativeTabOwners(ctx context.Context, label string) error {
+	if label == "" {
+		b.fileGateEpoch.Add(1)
+	}
 	b.mu.Lock()
 	handles := append([]cef.Handle(nil), b.tabOrder...)
 	b.mu.Unlock()
@@ -47,6 +50,9 @@ func (b *browserWiring) inheritTabOwner(ctx context.Context, handle cef.Handle, 
 	applied, err := b.adapter.host.SetInputOwnerIfLiveContext(ctx, handle, label)
 	if err == nil && !applied {
 		err = fmt.Errorf("browser tab retired before owner inheritance")
+	}
+	if binding, ok := browserTargetFromContext(ctx); ok && label != "" {
+		b.adapter.host.CopyFileNavigationGate(binding.handle, handle)
 	}
 	b.log.Info("browser tab owner inherited", "module", "browser", "receipt", true,
 		"handle", handle, "tab_id", tabID, "owner_revision", owner.Revision,

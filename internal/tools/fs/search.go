@@ -79,15 +79,30 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	parent := ctx
 	ctx, cancel := context.WithTimeout(parent, searchDeadline)
 	defer cancel()
-	ignorer := newIgnoreState(dir)
+	info, statErr := statRead(parent, "search", dir)
+	if readDenied(statErr) {
+		return tools.ToolResult{}, statErr
+	}
+	// Every entry is checked before the walk descends into it, reads a
+	// .gitignore from it, reads its metadata or opens it.
+	walk := newBoundedWalk(parent, dir)
+	ignorer := newIgnoreState(dir, statErr == nil && !info.IsDir())
+	ignorer.open = walk.ignoreOpener(parent, "search")
 	slog.DebugContext(ctx, "fs.search starting", "module", fsModule, "pattern", pattern, "directory", dir, "glob", glob,
 		"include_ignored", includeIgnored, "deadline", searchDeadline, "max_files", searchMaxFiles, "max_bytes", searchMaxBytes)
-	walkErr := filepath.WalkDir(dir, func(filePath string, entry os.DirEntry, walkErr error) error {
+	walkErr := walk.Walk(parent, "search", func(filePath string, entry os.DirEntry, walkErr error, item walkItem) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if walkErr != nil {
 			omissions.Skipped("unreadable", filePath)
+			return nil
+		}
+		if !item.Admitted() {
+			omissions.Skipped("denied", filePath)
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if entry.IsDir() {
@@ -127,7 +142,17 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 			omissions.Stopped = "bytes_budget"
 			return filepath.SkipAll
 		}
-		info, statErr := os.Stat(filePath)
+		file, opened, openErr := item.Open()
+		if !opened {
+			omissions.Skipped("denied", filePath)
+			return nil
+		}
+		if openErr != nil {
+			omissions.Skipped("unreadable", filePath)
+			return nil
+		}
+		defer file.Close()
+		info, statErr := file.Stat()
 		if statErr != nil {
 			omissions.Skipped("unreadable", filePath)
 			return nil
@@ -138,7 +163,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 			omissions.Skipped("too_large", filePath)
 			return nil
 		}
-		data, binary, n, readErr := readSearchFile(filePath)
+		data, binary, n, readErr := readSearchFile(file)
 		bytesRead += n
 		if readErr != nil {
 			omissions.Skipped("unreadable", filePath)
@@ -166,6 +191,9 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 		return nil
 	})
 	if walkErr != nil {
+		if readDenied(walkErr) {
+			return tools.ToolResult{}, walkErr
+		}
 		if ctx.Err() == nil {
 			return tools.ToolResult{}, fmt.Errorf("fs.search: walk %q: %w", dir, walkErr)
 		}
@@ -181,6 +209,12 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	if notice := ignoredNotice(&omissions, true, len(matches)); notice != "" {
 		result["notice"] = notice
 	}
+	if notice := walk.notice(); notice != "" {
+		if previous, ok := result["notice"].(string); ok && previous != "" {
+			notice = previous + " " + notice
+		}
+		result["notice"] = notice
+	}
 	if omissions.Stopped != "" {
 		result["bytes_read"] = bytesRead
 		slog.WarnContext(parent, "fs.search stopped early; returning partial results", "module", fsModule, "reason", omissions.Stopped,
@@ -194,12 +228,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 
 // readSearchFile reads the binary-sniff head first and only reads the rest of
 // the file when the head holds no NUL byte. n is the bytes actually read.
-func readSearchFile(filePath string) (data []byte, binary bool, n int64, err error) {
-	file, err := os.Open(filePath)
-	if err != nil {
-		return nil, false, 0, err
-	}
-	defer file.Close()
+func readSearchFile(file *os.File) (data []byte, binary bool, n int64, err error) {
 	head := make([]byte, binarySniffBytes)
 	read, err := io.ReadFull(file, head)
 	n = int64(read)

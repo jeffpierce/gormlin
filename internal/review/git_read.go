@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 type boundedOutput struct {
@@ -148,6 +150,10 @@ func committedImage(ctx context.Context, root, commit, path string) (FileImage, 
 	return FileImage{Exists: true, Mode: fields[0], SHA256: digest(content), Content: content}, nil
 }
 func workingImage(root, path string) (FileImage, error) {
+	return workingImageContext(context.Background(), root, path)
+}
+
+func workingImageContext(ctx context.Context, root, path string) (FileImage, error) {
 	if _, err := literalPath(root, path); err != nil {
 		return FileImage{}, err
 	}
@@ -178,9 +184,21 @@ func workingImage(root, path string) (FileImage, error) {
 		if info.Mode().Perm()&0111 != 0 {
 			mode = "100755"
 		}
-		file, err := os.Open(absolute)
-		if err != nil {
-			return FileImage{}, err
+		var file *os.File
+		if boundary := tools.ReadBoundaryFrom(ctx); boundary != nil {
+			var verdict tools.ReadVerdict
+			file, verdict, err = boundary.Open(absolute)
+			if err != nil {
+				return FileImage{}, err
+			}
+			if file == nil {
+				return FileImage{}, tools.RefuseProjectRead(ctx, "review", "review_publish", verdict)
+			}
+		} else {
+			file, err = os.Open(absolute)
+			if err != nil {
+				return FileImage{}, err
+			}
 		}
 		content, err = io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
 		closeErr := file.Close()

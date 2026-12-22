@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"log/slog"
 	"strings"
 
@@ -22,10 +23,12 @@ const (
 // Error is the filesystem family's typed error. Cause is retained for callers
 // that need errors.Is/errors.As while Error() stays suitable for ToolResult text.
 type Error struct {
-	Code    string
-	Action  string
-	Message string
-	Cause   error
+	Code                               string
+	Action                             string
+	Message                            string
+	Cause                              error
+	Refused                            bool
+	ReadPathClass, ReadRule, ReadCause string
 }
 
 // ToolError is an explicit compatibility name for callers that prefer the
@@ -50,6 +53,15 @@ func (e *Error) Error() string {
 }
 
 func (e *Error) Unwrap() error { return e.Cause }
+
+func (e *Error) ToolFailureEvidence() *tools.Failure {
+	if e == nil || !e.Refused {
+		return nil
+	}
+	return &tools.Failure{Kind: tools.FailureRefused, Cause: seam.Cause{Code: seam.Code(tools.CodeToolTierDenied),
+		Source: "tools.fs", Type: "tier_denied", Detail: e.Error()}, ReadPathClass: e.ReadPathClass,
+		ReadRule: e.ReadRule, ReadCause: e.ReadCause}
+}
 
 func newToolError(code, message string, cause error) *Error {
 	return &Error{Code: code, Message: message, Cause: cause}

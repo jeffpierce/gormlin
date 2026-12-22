@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"github.com/jeffpierce/gormlin/internal/procspawn"
+	"github.com/jeffpierce/gormlin/internal/tools"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +19,31 @@ func digest(data []byte) string {
 }
 
 func readFile(ctx context.Context, path string) ([]byte, string, error) {
+	if boundary := tools.ReadBoundaryFrom(ctx); boundary != nil {
+		file, verdict, err := boundary.Open(path)
+		if err != nil {
+			return nil, "", err
+		}
+		if file == nil {
+			return nil, "", tools.RefuseProjectRead(ctx, "jobs", "run_artifacts_publish", verdict)
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil {
+			return nil, "", err
+		}
+		if !info.Mode().IsRegular() || info.Size() > 32<<20 {
+			return nil, "", fmt.Errorf("run artifacts: file is not a bounded regular file")
+		}
+		data, err := io.ReadAll(io.LimitReader(file, (32<<20)+1))
+		if err != nil {
+			return nil, "", err
+		}
+		if int64(len(data)) > 32<<20 {
+			return nil, "", fmt.Errorf("run artifacts: file exceeded its bound while reading")
+		}
+		return data, info.Mode().Perm().String(), nil
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, "", err

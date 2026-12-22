@@ -1,0 +1,154 @@
+//go:build windows || darwin || linux
+
+package cef
+
+/*
+#include "shim.h"
+*/
+import "C"
+
+import (
+	"strings"
+	"sync"
+	"time"
+)
+
+// FileNavigationGate decides one file: URL a frame is about to load: nil lets
+// it load. It runs on the CEF UI thread inside on_before_browse, so it must not
+// wait on that thread or call back into the Host.
+type FileNavigationGate func(url string) error
+
+// replacedFileKeep bounds how long a file a frame stopped showing is
+// remembered; it covers the longest capture plus the picture's own lag.
+const replacedFileKeep = 30 * time.Second
+
+// fileScopes holds, per live browser, the gate an agent's Project-mode action
+// set and the local files its frames show. Package-level because exactly one
+// Host runs per process (see activeHost).
+var fileScopes = fileScopeTable{scopes: map[Handle]*fileScope{}}
+
+type fileScopeTable struct {
+	mu     sync.Mutex
+	scopes map[Handle]*fileScope
+}
+
+type fileScope struct {
+	gate     FileNavigationGate
+	live     map[string]bool
+	replaced map[string]time.Time
+}
+
+func (t *fileScopeTable) scopeLocked(handle Handle) *fileScope {
+	scope := t.scopes[handle]
+	if scope == nil {
+		scope = &fileScope{live: map[string]bool{}, replaced: map[string]time.Time{}}
+		t.scopes[handle] = scope
+	}
+	return scope
+}
+
+// observe records the files a browser's frames show now and returns those they
+// stopped showing. One that left between two observations is dated now, the
+// latest it can have been on screen.
+func (t *fileScopeTable) observe(handle Handle, files []string, now time.Time) []ReplacedFile {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(files) == 0 && t.scopes[handle] == nil {
+		return nil
+	}
+	scope := t.scopeLocked(handle)
+	live := make(map[string]bool, len(files))
+	for _, url := range files {
+		live[url] = true
+	}
+	for url := range scope.live {
+		if !live[url] {
+			scope.replaced[url] = now
+		}
+	}
+	scope.live = live
+	var replaced []ReplacedFile
+	for url, at := range scope.replaced {
+		if now.Sub(at) > replacedFileKeep {
+			delete(scope.replaced, url)
+			continue
+		}
+		replaced = append(replaced, ReplacedFile{URL: url, At: at})
+	}
+	return replaced
+}
+
+func (t *fileScopeTable) gate(handle Handle) FileNavigationGate {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if scope := t.scopes[handle]; scope != nil {
+		return scope.gate
+	}
+	return nil
+}
+
+// SetFileNavigationGate has gate decide every file: URL a frame of this
+// browser, or of a popup its page opens, is about to load: a followed link, a
+// script, history or an iframe alike. nil removes it.
+func (h *Host) SetFileNavigationGate(handle Handle, gate FileNavigationGate) {
+	fileScopes.mu.Lock()
+	defer fileScopes.mu.Unlock()
+	if gate == nil && fileScopes.scopes[handle] == nil {
+		return
+	}
+	fileScopes.scopeLocked(handle).gate = gate
+}
+
+// CopyFileNavigationGate gives a tab an agent just opened the gate of the tab
+// it was opened from, before the new tab loads anything.
+func (h *Host) CopyFileNavigationGate(from, to Handle) {
+	h.SetFileNavigationGate(to, fileScopes.gate(from))
+}
+
+// SetFileNavigationGate gates this headless browser (Host.SetFileNavigationGate).
+func (s *AgentSession) SetFileNavigationGate(gate FileNavigationGate) {
+	s.host.SetFileNavigationGate(s.handle, gate)
+}
+
+func isFileURL(url string) bool {
+	url = strings.ToLower(url)
+	return strings.HasPrefix(url, "file:") || strings.HasPrefix(url, "view-source:file:")
+}
+
+//export goCefFileNavigationAllowed
+func goCefFileNavigationAllowed(handle, opener C.int, raw *C.ushort, rawLen C.int) C.int {
+	owner := Handle(handle)
+	gate := fileScopes.gate(owner)
+	if gate == nil {
+		owner = Handle(opener)
+		gate = fileScopes.gate(owner)
+	}
+	if gate == nil {
+		return 1
+	}
+	started := time.Now()
+	if gate(decodeUTF16(raw, rawLen)) == nil {
+		return 1
+	}
+	if h := getActiveHost(); h != nil {
+		h.log.Info("cef.file_navigation.refused", "module", moduleBrowser, "receipt", true,
+			"handle", int(handle), "gate_handle", int(owner), "cause", "project_read_boundary",
+			"effect", "navigation_cancelled_page_unchanged", "decision_us", time.Since(started).Microseconds())
+	}
+	return 0
+}
+
+//export goCefFileFramesChanged
+func goCefFileFramesChanged(handle C.int) {
+	if _, err := captureDocumentOnUI(Handle(handle)); err != nil {
+		// Nothing can be named now, so nothing counts as still shown.
+		fileScopes.observe(Handle(handle), nil, time.Now())
+	}
+}
+
+//export goCefFileScopeRetired
+func goCefFileScopeRetired(handle C.int) {
+	fileScopes.mu.Lock()
+	delete(fileScopes.scopes, Handle(handle))
+	fileScopes.mu.Unlock()
+}
