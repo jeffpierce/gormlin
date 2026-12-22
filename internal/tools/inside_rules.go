@@ -88,9 +88,11 @@ func CheckInside(ctx context.Context, path string, info os.FileInfo, to string) 
 // look finds out where the rules can hold in the folder. That is at the rule
 // paths themselves, unless a rule is about a file with more names (hard links),
 // which can be anywhere, or a worker's checkout stands for the operator's
-// project, whose links are not the checkout's. Then every entry is looked at.
+// project, whose links are not the checkout's. Then every entry is looked at,
+// also when the checkout is only a part of the folder, or of where it goes.
 func (w *insideRules) look() {
-	w.walks = w.call.operator(w.root) != w.root || w.to != "" && w.call.operator(w.to) != w.to
+	w.walks = w.call.operator(w.root) != w.root || w.checkoutBelow(w.root) != "" ||
+		w.to != "" && w.call.checkout != "" && (w.call.operator(w.to) != w.to || pathid.Within(w.call.checkout, w.to))
 	for _, point := range w.points {
 		folder, _ := pathid.ResolveLenient(filepath.Dir(point.raw))
 		w.own = append(w.own, filepath.Join(folder, filepath.Base(point.raw)))

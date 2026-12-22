@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/toolperm"
 )
 
 // A move also puts every entry at a new path, where a rule can wait for it.
@@ -52,29 +53,38 @@ func TestCopyOrOverwriteOfAFolderChangesNothing(t *testing.T) {
 
 // A folder goes exactly when a direct call on every entry in it goes through
 // without asking. Random rules on folders, files, second names, missing paths
-// and links that lead to them, also for a worker whose checkout stands for the
-// operator's project folder.
+// links that lead to them and the folders above, also for a worker whose checkout
+// stands for the operator's project folder: around the folder, in it, or where a
+// move puts it.
 func TestFolderGoesExactlyWhenADirectCallOnEachEntryDoes(t *testing.T) {
 	for _, mode := range []struct {
-		tier   seam.PermissionTier
-		worker bool
-		enough int // of each outcome; a Project call takes longer
-	}{{seam.PermissionTierFull, false, 25}, {seam.PermissionTierFull, true, 25}, {seam.PermissionTierProject, false, 1}, {seam.PermissionTierProject, true, 1}} {
+		tier     seam.PermissionTier
+		checkout string // in the project, empty for no worker
+		enough   int    // of each outcome; a Project call takes longer
+	}{{seam.PermissionTierFull, "", 25}, {seam.PermissionTierFull, ".", 25}, {seam.PermissionTierFull, "work/b", 25}, {seam.PermissionTierFull, "moved/b", 15},
+		{seam.PermissionTierProject, "", 1}, {seam.PermissionTierProject, ".", 1}, {seam.PermissionTierProject, "work/b", 1}} {
 		for _, action := range []string{"delete", "move"} {
-			t.Run(fmt.Sprintf("%s/worker %t/%s", mode.tier, mode.worker, action), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/worker %s/%s", mode.tier, mode.checkout, action), func(t *testing.T) {
 				c := &insideCase{decidedFixture: newDecidedFixture(t), action: action}
 				c.tier, c.agent, c.work, c.moved = mode.tier, "sandy", c.at("work"), c.at("moved")
-				operator := filepath.Join(filepath.Dir(c.project), "operator")
+				operator := filepath.Join(filepath.Dir(c.project), "own", "operator")
 				names := []string{"a/c/1.txt", "a/c/2.txt", "a/d/1.txt", "b/c/1.txt", "b/2.txt", "3.txt"}
 				paths := []string{c.in("missing"), c.at("rule-link"), c.at("beside.txt")}
-				for _, root := range []string{c.work, c.moved, filepath.Join(operator, "work"), filepath.Join(operator, "moved")} {
+				for range 4 {
+					paths = append(paths, c.project, filepath.Dir(operator), operator, c.at(mode.checkout))
+				}
+				for _, root := range []string{c.work, c.moved} {
 					for _, name := range names {
 						path := filepath.Join(root, filepath.FromSlash(name))
 						paths = append(paths, path, path, filepath.Dir(path))
+						seen := toolperm.OperatorPath(&seam.OperatorGrantSnapshot{WorkspaceRoot: operator, ExecutionWorkspaceRoot: c.at(mode.checkout)}, path)
+						if mode.checkout != "" && seen != path {
+							paths = append(paths, seen, seen, filepath.Dir(seen))
+							if name != "b/2.txt" && (root == c.work || mode.checkout != ".") { // the operator has not everything
+								writeFixtureFile(t, seen, "operator's")
+							}
+						}
 					}
-				}
-				for _, name := range names {
-					writeFixtureFile(t, filepath.Join(operator, "work", filepath.FromSlash(name)), "operator's")
 				}
 				writeFixtureFile(t, c.at("beside.txt"), "beside")
 				linkDir(t, c.in("a/d"), c.at("rule-link"))
@@ -98,10 +108,8 @@ func TestFolderGoesExactlyWhenADirectCallOnEachEntryDoes(t *testing.T) {
 					if went >= mode.enough { // on to folders that stay
 						c.rule("fs", c.in(pick(names...)), seam.PermissionDeny)
 					}
-					if mode.worker {
-						c.grant = &seam.OperatorGrantSnapshot{PrincipalID: "local", StandingAgentID: "astra", ConversationID: "chat", PermissionCeiling: mode.tier,
-							PermissionTier: seam.ResolvedPermissionTier{Tier: mode.tier, ConfigRevision: seam.ConfigRevisionInt(1)},
-							SecurityRules:  c.rules, WorkspaceRoot: operator, ExecutionWorkspaceRoot: c.project}
+					if mode.checkout != "" {
+						c.asWorker(operator, c.at(mode.checkout))
 					}
 					direct := func(rel string) bool {
 						c.asked, c.decideOnly = 0, true
@@ -125,6 +133,9 @@ func TestFolderGoesExactlyWhenADirectCallOnEachEntryDoes(t *testing.T) {
 					result := c.run()
 					if result.IsError == want {
 						t.Errorf("round %d: refused=%t, but a direct call on %q says otherwise: %s; rules %s", round, result.IsError, denied, result.Content, fmt.Sprint(c.rules))
+						if err := os.RemoveAll(c.work); err != nil {
+							t.Fatal(err)
+						}
 					}
 					if err := os.RemoveAll(c.moved); err != nil {
 						t.Fatal(err)
