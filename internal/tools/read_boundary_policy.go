@@ -34,12 +34,13 @@ type ReadBoundaryPolicy interface {
 }
 
 // ReadBoundary implements ReadBoundaryPolicy at the Project tier for fs reads,
-// fs move and edit (both copy what they read into another file),
+// fs move, edit and write (each opens an existing file it then changes, moves
+// or copies),
 // artifacts and review changesets, and the browser (which reads pages that may
 // be local files).
 func (p TierPolicy) ReadBoundary(ctx context.Context, origin Origin, family, action string) *ReadBoundary {
 	switch {
-	case family == "fs" && (ActionClass(family, action) == ActionRead || action == "move" || action == "edit"), family == "artifact", family == "browser",
+	case family == "fs" && (ActionClass(family, action) == ActionRead || action == "move" || action == "edit" || action == "write"), family == "artifact", family == "browser",
 		family == "dag" && (action == "review_publish" || action == "run_artifacts_publish"):
 		return p.projectReadBoundary(ctx, origin, family)
 	}

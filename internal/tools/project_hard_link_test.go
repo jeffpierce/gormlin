@@ -37,10 +37,13 @@ func TestProjectReadsRefuseAHardLinkToACredentialFile(t *testing.T) {
 	hardLink(t, filepath.Join(f.project, "inside.txt"), filepath.Join(f.outside, "third.txt"))
 
 	for name, args := range map[string]map[string]any{
-		"read":   {"action": "read", "path": "plain.txt"},
-		"nested": {"action": "read", "path": "deep.txt"},
-		"copy":   {"action": "move", "source": "plain.txt", "destination": "copied.txt", "copy": true},
-		"edit":   {"action": "edit", "path": "plain.txt", "edits": []map[string]any{{"search": "PRIVATE", "replace": "PUBLIC"}}},
+		"read":      {"action": "read", "path": "plain.txt"},
+		"nested":    {"action": "read", "path": "deep.txt"},
+		"copy":      {"action": "move", "source": "plain.txt", "destination": "copied.txt", "copy": true},
+		"edit":      {"action": "edit", "path": "plain.txt", "edits": []map[string]any{{"search": "PRIVATE", "replace": "PUBLIC"}}},
+		"move":      {"action": "move", "source": "plain.txt", "destination": "copied.txt"},
+		"append":    {"action": "write", "path": "plain.txt", "content": "ADDED", "append": true},
+		"overwrite": {"action": "write", "path": "plain.txt", "content": "ADDED"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			result := f.run(t, seam.PermissionTierProject, args)
@@ -57,8 +60,10 @@ func TestProjectReadsRefuseAHardLinkToACredentialFile(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.project, "copied.txt")); !os.IsNotExist(err) {
 		t.Fatalf("the refused copy wrote its destination: %v", err)
 	}
-	if after, err := os.ReadFile(filepath.Join(f.project, "plain.txt")); err != nil || !strings.Contains(string(after), keyMaterial) {
-		t.Fatalf("the refused edit changed the file: %q %v", after, err)
+	for _, path := range []string{filepath.Join(f.project, "plain.txt"), filepath.Join(f.home, ".ssh", "id_test")} {
+		if after, err := os.ReadFile(path); err != nil || string(after) != keyMaterial+"\n" {
+			t.Fatalf("a refused change changed %s: %q %v", path, after, err)
+		}
 	}
 
 	searched := f.run(t, seam.PermissionTierProject, map[string]any{"action": "search", "pattern": "KEY MATERIAL|secret-free"})
@@ -75,12 +80,14 @@ func TestProjectReadsRefuseAHardLinkToACredentialFile(t *testing.T) {
 }
 
 // Between the decision and the open, the folder holding the file is replaced
-// with a link into a credential folder: copy and edit read through the
-// boundary's own handle, so neither follows it.
-func TestProjectCopyAndEditRefuseAFolderSwappedAfterTheDecision(t *testing.T) {
+// with a link into a credential folder: copy, edit, move and append go through
+// the boundary's own handles, so none follows it.
+func TestProjectChangesRefuseAFolderSwappedAfterTheDecision(t *testing.T) {
 	for name, args := range map[string]map[string]any{
-		"copy": {"action": "move", "source": "sub/id_test", "destination": "copied.txt", "copy": true},
-		"edit": {"action": "edit", "path": "sub/id_test", "edits": []map[string]any{{"search": "PRIVATE", "replace": "PUBLIC"}}},
+		"copy":   {"action": "move", "source": "sub/id_test", "destination": "copied.txt", "copy": true},
+		"edit":   {"action": "edit", "path": "sub/id_test", "edits": []map[string]any{{"search": "PRIVATE", "replace": "PUBLIC"}}},
+		"move":   {"action": "move", "source": "sub/id_test", "destination": "copied.txt"},
+		"append": {"action": "write", "path": "sub/id_test", "content": "ADDED", "append": true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newReadBoundaryFixture(t)
@@ -103,8 +110,8 @@ func TestProjectCopyAndEditRefuseAFolderSwappedAfterTheDecision(t *testing.T) {
 				t.Fatal(err)
 			}
 			wants := tools.ReadRuleCredential
-			if name == "edit" && runtime.GOOS == "windows" {
-				wants = "could not resolve edit target" // edit does not follow a junction at all
+			if runtime.GOOS == "windows" && (name == "edit" || name == "append") {
+				wants = "could not resolve " // neither follows a junction at all
 			}
 			requireReadRefused(t, result, keyMaterial, wants)
 			if _, err := os.Stat(filepath.Join(f.project, "copied.txt")); !os.IsNotExist(err) {
