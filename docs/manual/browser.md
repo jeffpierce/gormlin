@@ -276,14 +276,27 @@ Agents never see secure tabs, as above. For other pages, the destinations an age
 
 A refused address fails the action with the rule that stopped it. This applies to what an agent chooses, not to what you type.
 
-The last two rules also follow the page while an agent is driving a tab, in Full mode too. Gormlin checks each address before the request leaves:
+The last two rules also follow the page while an agent is driving a tab, in Full mode too. They hold the invisible browsers of spawned agents and of `fetch_page` for as long as those are open. Gormlin checks each address before the request leaves:
 
 - the page itself, every redirect on the way to it, and back, forward and reload;
 - frames, images, scripts and other files the page loads, and redirects of those;
 - popups, and everything the popup loads;
 - requests made by the page's workers, including service workers.
 
-If a refused page comes back from the browser's memory without a request, Gormlin replaces it with a blank page before the agent can use it. The agent is told which site was blocked and why, and the log has a `browser site blocked` line for each refusal. WebSocket, WebTransport and WebRTC connections, and connections a page opens ahead of time, are not covered by this check.
+If a refused page comes back from the browser's memory without a request, Gormlin replaces it with a blank page before the agent can use it. The agent is told which site was blocked and why, and the log has a `browser site blocked` line for each refusal.
+
+Some connections are not requests, so they are handled separately:
+
+| Connection | A tab you can see | An agent's invisible browser, or `fetch_page` |
+| --- | --- | --- |
+| WebRTC (calls, peer-to-peer data) | Blocked | Blocked |
+| WebSocket | **Not checked** | Checked like any other address |
+| WebTransport | **Not checked** | Blocked |
+| Connections opened ahead of time | **Not checked** | None are opened |
+
+- **WebRTC** can't be checked site by site, so a page under these rules doesn't get it. A page that was already open when the agent came may hold a WebRTC connection that can't be taken back. The agent can't act on such a page: it is told to load the page again, or to open the address in a new tab. While it is on its way to another page, the old one keeps running until the new one arrives. Your other tabs keep WebRTC. A page the agent leaves behind gets it back when you reload it or go somewhere else.
+- An invisible browser under these rules makes all its connections through Gormlin, which checks the name and the address it connects to. It doesn't use a proxy set in your system. If you change an agent's rules, open connections the new rules refuse are closed. If you give an agent its first rule while its invisible browser is open, that browser is closed and the agent's next call opens a new one.
+- Another open tab of the same site can still pass things on: a page can talk to it, and that tab isn't checked. Browser extensions aren't checked either.
 
 The check ends when the agent's run ends, when you send that tab somewhere yourself, or when you choose **Take the wheel** or **Stop agent**. Your other tabs are not checked. There is one side effect: sites share one service worker between tabs, so if you have the same site open as the agent, that site's worker can't reach a blocked address until the agent is done. The log line then says `operator_tab_same_origin=true`. A worker that belongs to no site at all follows the driving agent's rules too.
 

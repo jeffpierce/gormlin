@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_webrtc.h"
 
 #define POPUP_MAX 16
 
@@ -85,6 +86,7 @@ static int CEF_CALLBACK on_before_popup(
     return 1;
   }
   shim_popup_request_note(opener, handle, popup_id, target_url);
+  shim_rtc_popup(browser, extra_info);
   if (settings != NULL) settings->background_color = 0xFFFFFFFF; /* web default canvas */
   /* Only a popup adopted as a tab has the address-bar badge; a framed or
    * default popup window keeps Chrome's transient zoom bubble. */

@@ -13,7 +13,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/origin"
 	"github.com/jeffpierce/gormlin/internal/egress"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // opaqueInitiator is how Chromium writes an origin with no site.
@@ -38,6 +37,8 @@ type siteGate struct {
 	resolve func(context.Context, string) ([]net.IPAddr, error)
 	// onBlocked runs off CEF threads for every refusal, after it is recorded.
 	onBlocked func(siteCheck, *siteDriver)
+	// onReleased runs when a browser that is still open leaves the site rules.
+	onReleased func(browserID int)
 	// operatorTabOn reports a tab no agent drives on this origin.
 	operatorTabOn func(origin string, private bool) bool
 
@@ -50,7 +51,7 @@ type siteGate struct {
 	retired  <-chan struct{}
 
 	watchMu sync.Mutex
-	watched map[seam.OpaqueID]bool
+	watched map[<-chan struct{}]bool // lifetimes whose end releases their drivers
 }
 
 // siteCheck is one request waiting for its host. drivers has one entry, or for
@@ -65,7 +66,7 @@ type siteCheck struct {
 func newSiteGate(log *slog.Logger, rules func() *siteRules, retired <-chan struct{}) *siteGate {
 	g := &siteGate{log: log, rules: rules, resolve: net.DefaultResolver.LookupIPAddr, retired: retired,
 		requests: make(chan siteCheck, siteWaitingLimit), results: make(chan siteLookup),
-		records: make(chan func(), 1024), stop: make(chan struct{}), watched: map[seam.OpaqueID]bool{}}
+		records: make(chan func(), 1024), stop: make(chan struct{}), watched: map[<-chan struct{}]bool{}}
 	g.drivers.Store(&map[int]*siteDriver{})
 	return g
 }

@@ -31,6 +31,7 @@ typedef struct {
   shim_site_request_t site;
 } shim_site_handler_t;
 
+int shim_each_frame(cef_browser_t* browser, void (*visit)(cef_frame_t*, void*), void* arg);
 int shim_site_active(void);
 /* UI-thread hooks: 1 when the URL is refused. An undecided name is allowed
  * here; its request or commit is decided later. */

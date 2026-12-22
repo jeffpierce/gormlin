@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_navigation_private.h"
+#include "shim_webrtc.h"
 #include "shim_attachment_download.h"
 #include "shim_secure.h"
 
@@ -50,6 +51,7 @@ static int before_browse(cef_browser_t* browser, cef_frame_t* frame,
   }
   if (shim_secure_navigation_refused(handle, bid, url, url_len, trunc_url))
     return 1; /* outside the secure tab's reach: Go shows the block page */
+  shim_rtc_navigating(browser, request);
   shim_shell_navigation(handle); /* retire the prior renderer generation */
   shim_page_permission_navigation(bid); /* the next document gets no Allow-once grant */
   if (request->get_identifier != NULL) request_id = request->get_identifier(request);
@@ -126,6 +128,7 @@ void shim_native_document_commit(int handle, cef_browser_t* browser,
   int trunc_frame = 0, trunc_url = 0, frame_len, url_len, bid;
   cef_string_userfree_t current_url = NULL;
   if (!frame_is_main(frame)) return;
+  shim_rtc_committed(browser);
   bid = browser_id(browser);
   frame_len = frame_copy(frame, frame_id, &trunc_frame);
   if (frame->get_url != NULL) current_url = frame->get_url(frame);
@@ -194,6 +197,7 @@ void shim_native_navigation_install(cef_client_t* client) {
     if (g_frame != NULL) {
       g_frame->on_frame_created = on_frame_created;
       g_frame->on_frame_destroyed = on_frame_destroyed;
+      g_frame->on_frame_attached = shim_rtc_frame_attached;
     }
   }
   if (client != NULL) {

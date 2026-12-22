@@ -104,7 +104,7 @@ func (b *browserWiring) beginWebMCPAgentAction(ctx context.Context, action strin
 	b.mu.Unlock()
 	if err == nil && !secure && handle != 0 && action == "call" {
 		if err = b.awaitSiteCommit(ctx, "webmcp_call"); err == nil {
-			err = b.driveSiteTab(ctx, handle) // the page's tool acts for the agent
+			err = b.driveSiteTab(ctx, handle, "webmcp_call") // the page's tool acts for the agent
 		}
 	}
 	return webmcp.WithSelectedTab(ctx, int32(handle), check), check, err

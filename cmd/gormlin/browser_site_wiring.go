@@ -20,6 +20,8 @@ func (b *browserWiring) newBrowserSiteGate(host *cef.Host) *siteGate {
 	g := newSiteGate(b.log, b.siteRules.Load, host.Retired())
 	g.operatorTabOn = b.operatorTabOn
 	g.onBlocked = b.siteBlocked
+	g.onReleased = host.ReleaseWebRTC
+	host.SetWebRTCNews(func(e cef.WebRTCEvent) { g.record(func() { b.webRTCNews(g, e) }) })
 	return g
 }
 
@@ -29,11 +31,12 @@ func (b *browserWiring) startSiteGate(host *cef.Host, g *siteGate) {
 	b.siteGate = g
 	g.start()
 	host.SetSiteGate(g)
+	host.ArmWebRTC(b.anySiteRules())
 }
 
 // driveSiteTab puts the tab at handle under the calling operation's site rules
 // before the agent's action reaches it.
-func (b *browserWiring) driveSiteTab(ctx context.Context, handle cef.Handle) error {
+func (b *browserWiring) driveSiteTab(ctx context.Context, handle cef.Handle, action string) error {
 	execution := tools.ExecutionContextFrom(ctx)
 	if b.siteGate == nil {
 		return errSiteGateMissing
@@ -51,7 +54,13 @@ func (b *browserWiring) driveSiteTab(ctx context.Context, handle cef.Handle) err
 	if !ok {
 		return errors.New("browser: the tab has no live page to apply site rules to")
 	}
+	if err := b.checkWebRTCBefore(ctx, id, d, action); err != nil {
+		return err
+	}
 	started, err := b.siteGate.drive(id, d)
+	if err == nil {
+		err = b.keepFromWebRTC(ctx, id, action, started)
+	}
 	if err != nil || !started {
 		return err
 	}
@@ -88,32 +97,34 @@ func (b *browserWiring) driveSiteDialog(ctx context.Context, dialogID string) er
 	if handle == 0 {
 		return nil
 	}
-	return b.driveSiteTab(ctx, handle)
+	return b.driveSiteTab(ctx, handle, "handle_dialog")
 }
 
 // driveSites holds an invisible browser to its agent's site rules for its whole
 // life. Its request context is its own, so its workers are attributed exactly.
-func (p *headlessBrowsers) driveSites(surface *headlessSurface, key cef.BrowserKey, lease *headlessLease) error {
-	if p.wiring.siteGate == nil {
-		return errSiteGateMissing
-	}
-	id, ok := cef.SiteBrowserID(key)
-	if !ok {
-		return errors.New("headless browser: no live page to apply site rules to")
-	}
-	_, err := p.wiring.siteGate.drive(id, &siteDriver{key: key, tabID: surface.targetID, agent: lease.agent,
-		operation: surface.operation, done: lease.done, headless: true, sink: &surface.siteBlocks})
-	return err
+func (p *headlessBrowsers) driveSites(surface *headlessSurface, lease *headlessLease) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return p.wiring.guardPrivateBrowser(ctx, surface.session.FetchSession, &siteDriver{tabID: surface.targetID, agent: lease.agent,
+		operation: surface.operation, done: lease.done, sink: &surface.siteBlocks,
+		onNewRules: func() { p.headlessRulesArrived(surface, lease) }})
 }
 
 // siteBlocked takes a refused page off a driven tab. The address changed before
 // the refusal, so the page came from memory or a worker's cache.
 func (b *browserWiring) siteBlocked(c siteCheck, d *siteDriver) {
-	if c.commit == nil || d.headless || b.adapter == nil {
+	if c.commit == nil {
+		return
+	}
+	b.blankDrivenPage(d, func() bool { return d.commit.Load() == c.commit && d.active() })
+}
+
+func (b *browserWiring) blankDrivenPage(d *siteDriver, still func() bool) {
+	if d.headless || b.adapter == nil {
 		return
 	}
 	ticket := b.adapter.host.NavigateBrowser(context.Background(), d.key, "about:blank", func() error {
-		if d.commit.Load() != c.commit || !d.active() {
+		if !still() {
 			return errors.New("browser: the tab moved on from the refused page")
 		}
 		return nil

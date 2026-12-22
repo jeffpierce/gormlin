@@ -28,6 +28,9 @@ const (
 	SiteHopPopup      SiteHop = "popup"
 	SiteHopCommit     SiteHop = "commit"
 	SiteHopWorker     SiteHop = "worker"
+	// SiteHopWebSocket is a connection of an invisible browser, checked by the
+	// host's own listener (cmd/gormlin/browser_site_private.go).
+	SiteHopWebSocket SiteHop = "websocket"
 )
 
 var siteHops = map[C.int]SiteHop{

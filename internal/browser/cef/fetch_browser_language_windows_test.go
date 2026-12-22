@@ -56,7 +56,7 @@ func TestFetchBrowserAcceptLanguage(t *testing.T) {
 		}
 	}()
 
-	withLanguage, err := host.OpenFetchBrowser(ctx, server.URL, language)
+	withLanguage, err := host.OpenFetchBrowser(ctx, server.URL, language, nil)
 	if err != nil {
 		t.Fatalf("open fetch browser with language: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestFetchBrowserAcceptLanguage(t *testing.T) {
 	// what a site negotiates on, so it is the assertion and navigator is logged.
 	t.Logf("with language: %q navigator.languages=%q", text, navLangs)
 
-	plain, err := host.OpenFetchBrowser(ctx, server.URL, "")
+	plain, err := host.OpenFetchBrowser(ctx, server.URL, "", nil)
 	if err != nil {
 		t.Fatalf("open fetch browser without language: %v", err)
 	}

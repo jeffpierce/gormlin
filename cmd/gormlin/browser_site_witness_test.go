@@ -95,19 +95,20 @@ func TestBrowserSiteBlockHistoryWitness(t *testing.T) {
 	w.refused(w.call("forward", "", ""), w.blocked+"/by-forward", "navigation")
 	w.stopAgent()
 
-	// A page that may be kept in memory, under a listed name that turns out to
-	// be a metadata address: no verdict exists when the agent goes back to it.
+	// A page Chromium kept in memory, under a listed name that turns out to be a
+	// metadata address: no verdict exists when the agent goes back to it. The
+	// page was made before the rules, so it is thrown out and asked for again.
 	memory := "http://metadata.localhost" + w.port + "/by-memory"
 	w.operator(bridge.BrowserActionNavigate, memory)
 	w.showing(memory)
 	w.operator(bridge.BrowserActionNavigate, w.allowed+"/links")
 	w.showing(w.allowed + "/links")
 	w.startAgent("site-memory")
-	w.refused(w.call("back", "", ""), memory, "navigation", "commit")
+	w.refused(w.call("back", "", ""), memory, "navigation")
 	if _, content, err := w.try("read_page", "", ""); err == nil && strings.Contains(content, "Fixture destination") {
 		t.Fatalf("the agent read the refused page: %s", content)
 	}
-	w.showing("about:blank")
+	w.showing(w.allowed + "/links")
 
 	// The person takes the tab back while the operation still runs.
 	free := func() bool { return len(*w.b.siteGate.drivers.Load()) == 0 }
@@ -116,7 +117,7 @@ func TestBrowserSiteBlockHistoryWitness(t *testing.T) {
 	w.wait("the operator's navigation to end the rules", free)
 	w.stopAgent()
 	w.startAgent("site-wheel")
-	w.call("evaluate", "script", "1")
+	w.call("navigate", "url", w.allowed+"/links")
 	if free() {
 		t.Fatal("the agent drove the tab without its site rules")
 	}

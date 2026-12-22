@@ -51,6 +51,7 @@ func (b *browserWiring) configureSiteRules(authority *config.Authority) {
 		if current == nil || !slices.EqualFunc(current.rows, rows, sameEgressRow) {
 			b.siteRules.Store(&siteRules{rows: rows})
 			b.log.Info("browser site rules applied", "module", "browser", "receipt", true, "rows", len(rows))
+			go b.siteRulesChanged()
 		}
 	}
 	apply(authority.Current().Config.Security.Egress)

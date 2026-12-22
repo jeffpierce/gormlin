@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_webrtc.h"
 #ifdef _WIN32
 #include "shim_child_process_windows.h"
 #endif
@@ -135,7 +136,7 @@ void render_send_result(cef_frame_t* frame, const unsigned short* op,
    scripts in isolated worlds that also report a created context; tracking one
    as the page replaced the real page context (WebMCP saw 1 tool instead of 2
    and dropped the page's tool list as context_not_live). */
-static int render_is_main_world(cef_frame_t* frame, cef_v8context_t* context) {
+int render_is_main_world(cef_frame_t* frame, cef_v8context_t* context) {
   cef_v8context_t* main;
   int same;
   if (frame->get_v8_context == NULL) return 0;
@@ -233,12 +234,14 @@ static void CEF_CALLBACK render_context_created(cef_render_process_handler_t* se
   if (InterlockedExchange(&witnessed_context, 1) == 0)
     shim_windows_sandbox_phase("renderer_first_context_created");
 #endif
+  shim_rtc_render_created(browser, frame, context);
   render_context_created_impl(self, browser, frame, context);
   release_context_args(browser, frame, context);
 }
 
 static void CEF_CALLBACK render_context_released(cef_render_process_handler_t* self,
     cef_browser_t* browser, cef_frame_t* frame, cef_v8context_t* context) {
+  shim_rtc_render_released(context);
   render_context_released_impl(self, browser, frame, context);
   release_context_args(browser, frame, context);
 }

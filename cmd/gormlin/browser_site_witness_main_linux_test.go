@@ -12,7 +12,8 @@ import (
 )
 
 // Run one cefsitewitness test per process under Xvfb, with
-// GORMLIN_CEF_RELEASE_DIR naming the pinned Linux CEF runtime folder. Its CEF
+// GORMLIN_CEF_RELEASE_DIR naming the pinned Linux CEF runtime folder and
+// "witness --ignore-certificate-errors" after the test flags. Its CEF
 // children re-exec this binary.
 func TestMain(m *testing.M) {
 	runtime.LockOSThread()
@@ -30,5 +31,7 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(code)
 }
+
+func hideSiteWitnessWindows() {} // the witness has a display of its own
 
 func siteWitnessRoot(t *testing.T) (root string, supervised bool) { return t.TempDir(), false }
