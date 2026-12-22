@@ -67,7 +67,7 @@ func newSiteWitness(t *testing.T, pages func(w *siteWitness, rw http.ResponseWri
 	w.blocked = "http://localhost" + w.port
 	server.Start()
 	t.Cleanup(server.Close)
-	w.b, w.host, _ = startSiteBlockWitness(t, ctx, root)
+	w.b, w.host = startSiteBlockWitness(t, ctx, root)
 	family := &browsertools.Family{
 		AdmitMutation: w.b.admitBrowserMutation, Navigation: w.b.issueNavigation, ListTabs: w.b.listToolTabs,
 		BeginAction: w.b.beginBrowserAgentAction, Host: w.b.adapter, DOM: cefDOM{hostAdapter: w.b.adapter, wiring: w.b},
@@ -126,6 +126,14 @@ func (w *siteWitness) try(action, key, value string) ([]browsertools.SiteBlock, 
 			Blocks []browsertools.SiteBlock `json:"site_blocks"`
 		}
 		if len(block.Data) > 0 && json.Unmarshal(block.Data, &note) == nil {
+			blocks = append(blocks, note.Blocks...)
+		}
+	}
+	if err != nil { // a failed call carries its refusals in the error the agent reads
+		var note struct {
+			Blocks []browsertools.SiteBlock `json:"site_blocks"`
+		}
+		if at := strings.Index(err.Error(), `{"site_blocks"`); at >= 0 && json.NewDecoder(strings.NewReader(err.Error()[at:])).Decode(&note) == nil {
 			blocks = append(blocks, note.Blocks...)
 		}
 	}

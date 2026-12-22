@@ -108,6 +108,22 @@ func TestBrowserSiteBlockHistoryWitness(t *testing.T) {
 		t.Fatalf("the agent read the refused page: %s", content)
 	}
 	w.showing("about:blank")
+
+	// The person takes the tab back while the operation still runs.
+	free := func() bool { return len(*w.b.siteGate.drivers.Load()) == 0 }
+	w.operator(bridge.BrowserActionNavigate, w.blocked+"/by-operator")
+	w.reached("/by-operator")
+	w.wait("the operator's navigation to end the rules", free)
+	w.stopAgent()
+	w.startAgent("site-wheel")
+	w.call("evaluate", "script", "1")
+	if free() {
+		t.Fatal("the agent drove the tab without its site rules")
+	}
+	if result, err := w.b.BrowserControl(w.ctx, bridge.BrowserControlEvent{Action: "take_wheel"}); err != nil || result.Outcome != "accepted" {
+		t.Fatalf("take the wheel: %+v %v", result, err)
+	}
+	w.wait("Take the wheel to end the rules", free)
 }
 
 // A listed name still needs its addresses checked. CEF holds the request while

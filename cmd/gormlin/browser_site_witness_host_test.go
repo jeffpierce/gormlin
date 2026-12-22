@@ -37,7 +37,7 @@ func siteWitnessResolve(_ context.Context, host string) ([]net.IPAddr, error) {
 	return []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}, nil
 }
 
-func startSiteBlockWitness(t *testing.T, ctx context.Context, root string) (*browserWiring, *cef.Host, cef.Handle) {
+func startSiteBlockWitness(t *testing.T, ctx context.Context, root string) (*browserWiring, *cef.Host) {
 	t.Helper()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	host, err := cef.Start(ctx, cef.Options{Title: "Site block witness", CachePath: filepath.Join(root, "content"), LogPath: filepath.Join(root, "cef.log"), Log: log})
@@ -56,10 +56,6 @@ func startSiteBlockWitness(t *testing.T, ctx context.Context, root string) (*bro
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, err := host.CreateBrowserTicket(ctx, "about:blank", rect).Wait(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	db, err := homes.Open(root, log)
 	if err != nil {
 		t.Fatal(err)
@@ -71,14 +67,12 @@ func startSiteBlockWitness(t *testing.T, ctx context.Context, root string) (*bro
 	})
 	b := newBrowserWiring(Gate{}, nil, log)
 	b.webmcp = &webmcp.Service{}
-	b.targetID, b.generation, b.attached = "site-witness", 1, true
+	b.targetID, b.generation = "site-witness", 1
 	b.stageRect, b.stageVisible, b.stageZoom = rect, true, 1
-	b.adapter = &cefBrowserHost{host: host, handle: created.Handle, guard: b.guardHandleRead,
+	b.adapter = &cefBrowserHost{host: host, guard: b.guardHandleRead,
 		beginPrivateRead: b.beginPrivateRead, events: make(chan browsertools.HostEvent, 64)}
 	b.adapter.activeHandle = func() cef.Handle { b.mu.Lock(); defer b.mu.Unlock(); return b.activeHandle }
-	b.activeHandle, b.activeTabID = created.Handle, "witness-tab"
-	b.tabOrder = []cef.Handle{created.Handle}
-	b.tabs = map[cef.Handle]*browserTabState{created.Handle: {ID: b.activeTabID, Handle: created.Handle, Key: created.Key}}
+	b.tabs = map[cef.Handle]*browserTabState{}
 	b.toolbarOrigin = tools.Origin{Kind: "site-witness-operator"}
 	rows := []seam.AgentEgress{{Agent: "site-agent", Mode: seam.EgressAllowlist,
 		Allow: []string{"127.0.0.1", "held.localhost", "metadata.localhost"}}}
@@ -130,7 +124,10 @@ func startSiteBlockWitness(t *testing.T, ctx context.Context, root string) (*bro
 		}
 	}()
 	t.Cleanup(func() { stopEvents(); <-done })
-	return b, host, created.Handle
+	if _, err := b.createTab(ctx, "about:blank", false); err != nil {
+		t.Fatal(err)
+	}
+	return b, host
 }
 
 type siteWitnessPage struct{}
