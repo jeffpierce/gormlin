@@ -40,22 +40,24 @@ func TestSiteBlocksOfTwoOperationsStayApart(t *testing.T) {
 func TestSiteBlocksKeepANavigationPastTheLimit(t *testing.T) {
 	var s browserSiteBlocks
 	s.add("operation", nil, browsertools.SiteBlock{HopKind: "redirect", Site: "before.example"})
-	refused, stop := s.awaitRefusal("operation")
+	refused, stop := s.awaitRefusal("operation", "tab")
 	defer stop()
-	other, stopOther := s.awaitRefusal("other")
+	other, stopOther := s.awaitRefusal("other", "tab")
 	defer stopOther()
+	otherTab, stopOtherTab := s.awaitRefusal("operation", "other tab")
+	defer stopOtherTab()
 	for i := range 20 {
 		s.add("operation", nil, browsertools.SiteBlock{HopKind: "resource", Site: fmt.Sprint(i)})
 	}
 	if isClosed(refused) {
 		t.Fatal("an earlier refusal, or a resource's, ended the navigation wait")
 	}
-	s.add("operation", nil, browsertools.SiteBlock{HopKind: "navigation", Site: "stopped.example"})
+	s.add("operation", nil, browsertools.SiteBlock{TabID: "tab", HopKind: "navigation", Site: "stopped.example"})
 	if !isClosed(refused) {
 		t.Error("the navigation wait did not learn of its refusal")
 	}
-	if isClosed(other) {
-		t.Error("another operation's navigation wait ended")
+	if isClosed(other) || isClosed(otherTab) {
+		t.Error("another operation's or tab's navigation wait ended")
 	}
 	got := takeBlocks(&s, "operation")
 	if len(got.Blocks) != siteBlocksKept || got.Blocks[0].Site != "before.example" || got.Blocks[siteBlocksKept-1].Site != "stopped.example" {

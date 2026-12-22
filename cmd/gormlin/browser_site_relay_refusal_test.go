@@ -10,9 +10,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 )
 
-// The relay's refusal of a main page's connection ends the navigation, also
-// right after another refusal of the same host.
-func TestSiteRelayRefusalEndsTheNavigation(t *testing.T) {
+// A refused connection ends the navigation once Chromium says the page failed,
+// and only if it was refused on the way to that page: the connection may have
+// been a resource's or another tab's.
+func TestSiteRelayRefusalEndsAFailedNavigation(t *testing.T) {
 	f, port := newRelayFixture(t), echoServer(t)
 	d := f.drive(t, 7, make(chan struct{}))
 	f.gate.rules().verdicts.Store(siteHost{"agent", "rebind.example", port}, siteVerdict{expires: time.Now().Add(time.Minute)})
@@ -25,37 +26,37 @@ func TestSiteRelayRefusalEndsTheNavigation(t *testing.T) {
 			t.Fatal("the connection was made")
 		}
 	}
-	ended := func(refused <-chan struct{}) bool {
-		select {
-		case <-refused:
-			return true
-		case <-time.After(500 * time.Millisecond):
-			return false
+	url := fmt.Sprintf("http://rebind.example:%d/", port)
+	navigate := func() {
+		if f.gate.Check(cef.SiteRequest{BrowserID: 7, Known: true, Hop: cef.SiteHopNavigation, URL: url}) != cef.SiteAllow {
+			t.Fatal("the approved page was not let through")
 		}
 	}
-	refused, stop := d.sink.awaitRefusal(d.operation)
+	ended := func(refused <-chan struct{}) bool { // the plain refusal is queued off this thread
+		time.Sleep(50 * time.Millisecond)
+		return isClosed(refused)
+	}
+	refused, stop := d.sink.awaitRefusal(d.operation, d.tabID)
 	defer stop()
-	refuse()
+
+	refuse() // before the navigation: not its connection
+	navigate()
+	f.gate.mainPageFailed(7, url)
 	if ended(refused) {
-		t.Fatal("a resource's refused connection ended the navigation")
+		t.Fatal("a connection refused before the navigation ended it")
 	}
-	url := fmt.Sprintf("http://rebind.example:%d/", port)
-	if f.gate.Check(cef.SiteRequest{BrowserID: 7, Known: true, Hop: cef.SiteHopNavigation, URL: url}) != cef.SiteAllow {
-		t.Fatal("the approved page was not let through")
+	navigate()
+	refuse() // perhaps a resource's: the page may still come over an open connection
+	if ended(refused) {
+		t.Fatal("a refused connection ended a navigation that had not failed")
 	}
-	refuse()
+	f.gate.mainPageFailed(7, "http://other.example/")
+	if ended(refused) {
+		t.Fatal("another page's failure ended the navigation")
+	}
+	f.gate.mainPageFailed(7, url)
 	if !ended(refused) {
 		t.Fatal("the navigation did not learn that its connection was refused")
-	}
-	// A page that came is no longer on its way.
-	again, stopAgain := d.sink.awaitRefusal(d.operation)
-	defer stopAgain()
-	for _, hop := range []cef.SiteHop{cef.SiteHopNavigation, cef.SiteHopCommit} {
-		f.gate.Check(cef.SiteRequest{BrowserID: 7, Known: true, Hop: hop, URL: url})
-	}
-	refuse()
-	if ended(again) {
-		t.Error("a connection refused after the page came ended a navigation")
 	}
 }
 

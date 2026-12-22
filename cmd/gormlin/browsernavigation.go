@@ -43,9 +43,12 @@ func (b *browserWiring) issueBrowserNavigation(ctx context.Context, action, url 
 	if binding, ok := browserTargetFromContext(ctx); ok {
 		handle = binding.handle
 	}
-	private := b.tabs[handle] != nil && b.tabs[handle].Private
+	private, tabID := false, ""
+	if tab := b.tabs[handle]; tab != nil {
+		private, tabID = tab.Private, tab.ID
+	}
 	if retained != nil {
-		r.OperationID = retained.operation
+		r.OperationID, tabID = retained.operation, retained.tabID
 		retained.receipt = r
 	} else if r.ErrorCode == "" {
 		if tab := b.tabs[handle]; tab != nil {
@@ -87,7 +90,7 @@ func (b *browserWiring) issueBrowserNavigation(ctx context.Context, action, url 
 		}
 		// Native queue admission is bounded even when a browser callback wedges.
 		dispatchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		refused, stop := b.siteBlocks.awaitRefusal(execution.OperationID)
+		refused, stop := b.siteBlocks.awaitRefusal(execution.OperationID, tabID)
 		defer stop()
 		siteRefused = refused
 		switch action {
