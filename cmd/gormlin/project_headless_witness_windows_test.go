@@ -142,4 +142,19 @@ func TestProjectHeadlessBrowserFiles(t *testing.T) {
 	served(call(seam.PermissionTierFull, map[string]any{"action": "read_page"}), "OUTSIDE TEXT")
 	refused(call(inProject, map[string]any{"action": "read_page"}))
 	refused(call(inProject, map[string]any{"action": "screenshot"}))
+
+	// A page in the project opened with no gate holding (here in Full mode) is
+	// refused too, and stays open; opened by the Project-mode run it is read.
+	served(call(seam.PermissionTierFull, map[string]any{"action": "navigate", "url": inside}), "issued")
+	time.Sleep(6 * time.Second) // the outside page's pixels are gone
+	for _, action := range []string{"read_page", "screenshot"} {
+		if result := call(inProject, map[string]any{"action": action}); !result.IsError || !strings.Contains(result.Content, "was not opened by this run") {
+			t.Fatalf("%s of a page this run did not open: %s", action, result.Content)
+		}
+	}
+	served(call(seam.PermissionTierFull, map[string]any{"action": "read_page"}), "PROJECT TEXT")
+	served(call(inProject, map[string]any{"action": "navigate", "url": inside}), "issued")
+	served(call(inProject, map[string]any{"action": "read_page"}), "PROJECT TEXT")
+	time.Sleep(6 * time.Second) // so are those of the page the gate did not open
+	served(call(inProject, map[string]any{"action": "screenshot"}), "gormlin-objects://")
 }

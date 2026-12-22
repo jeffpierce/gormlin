@@ -22,15 +22,19 @@ import (
 // file the gate opened and checked. Chromium never opens the path itself, so
 // a name swapped after the check changes nothing. held is false when no gate
 // holds the page: Chromium then loads the file as it always does.
-func serveGatedFile(page filePage, rawURL, rangeHeader string) (out externalOpen, held bool) {
-	gate, owner := page.gate()
-	if gate == nil {
-		return externalOpen{}, false
+func serveGatedFile(browserID int, page filePage, rawURL, rangeHeader string) (out externalOpen, held bool) {
+	gate, run, owner := page.gate()
+	var file *os.File
+	var err error
+	if gate != nil {
+		file, err = gate(rawURL, true)
 	}
-	file, err := gate(rawURL, true)
 	if file == nil && err == nil {
+		// It may have been allowed while a gate still held.
+		fileScopes.loading(browserID, "")
 		return externalOpen{}, false
 	}
+	fileScopes.loading(browserID, run)
 	if err == nil {
 		out, err = openedFileResponse(file, rawURL, rangeHeader)
 	}

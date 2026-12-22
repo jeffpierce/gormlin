@@ -118,7 +118,7 @@ static void CEF_CALLBACK f_load_error(cef_load_handler_t* self,
                                       const cef_string_t* url) {
   int h;
   (void)self; (void)text;
-  shim_fetch_capture_committed(browser, frame);
+  shim_fetch_capture_committed(browser, frame, (int)code);
   if (frame != NULL && frame->is_main(frame)) {
     h = fetch_handle(browser);
     if (h != 0 && !shim_fetch_placeholder_url(h, url)) shim_emit_event(h, SHIM_EV_FETCH_LOADERROR, NULL, (int)code);

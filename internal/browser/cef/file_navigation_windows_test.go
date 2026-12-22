@@ -154,7 +154,7 @@ func TestAgentBrowserFileNavigation(t *testing.T) {
 	// Gated: the same link, a script, history and an iframe open nothing.
 	var mu sync.Mutex
 	var stopped []string
-	session.SetFileNavigationGate(func(url string, _ bool) (*os.File, error) {
+	session.SetFileNavigationGate("run", func(url string, _ bool) (*os.File, error) {
 		if !strings.Contains(url, "/outside/") {
 			return nil, nil // not held: Chromium loads it
 		}
@@ -177,13 +177,13 @@ func TestAgentBrowserFileNavigation(t *testing.T) {
 		mu.Unlock()
 		home()
 		if name == "history" { // the entry before this one is the outside page
-			session.SetFileNavigationGate(nil)
+			session.SetFileNavigationGate("run", nil)
 			if err := session.Navigate(ctx, outside); err != nil {
 				t.Fatal(err)
 			}
 			until("outside page for history", at(outside))
 			home()
-			session.SetFileNavigationGate(func(url string, _ bool) (*os.File, error) {
+			session.SetFileNavigationGate("run", func(url string, _ bool) (*os.File, error) {
 				if !strings.Contains(url, "/outside/") {
 					return nil, nil // not held: Chromium loads it
 				}
@@ -228,7 +228,7 @@ func TestAgentBrowserFileNavigation(t *testing.T) {
 	}
 	image("refused")
 
-	session.SetFileNavigationGate(nil)
+	session.SetFileNavigationGate("run", nil)
 	image("loaded")
 
 	// How long the old page's pixels outlive it when the next page never draws.

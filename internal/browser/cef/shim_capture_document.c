@@ -11,8 +11,9 @@
 extern void goCefCaptureFrame(uintptr_t collector, int is_main, unsigned short* id,
                               int id_len, unsigned short* url, int url_len);
 extern void goCefFileFramesChanged(int handle);
+extern void goCefFileMainCommitted(int browser_id, int handle, int file, int failed);
 extern int goCefFileNavigationAllowed(int browser_id, int handle, int opener_handle,
-                                      unsigned short* url, int url_len);
+                                      int target, unsigned short* url, int url_len);
 extern int goCefFileResourceAllowed(int browser_id, unsigned short* url, int url_len);
 
 static void report_frame(cef_frame_t* frame, uintptr_t collector) {
@@ -77,22 +78,25 @@ static int file_url(const cef_string_t* url) {
   return 0;
 }
 
-void shim_file_frame_committed(cef_browser_t* browser, cef_frame_t* frame) {
+void shim_file_frame_committed(cef_browser_t* browser, cef_frame_t* frame, int error) {
   shim_slot_t* slot;
+  cef_string_userfree_t url;
+  int id, file;
   if (browser == NULL || frame == NULL) return;
-  slot = shim_slot_get(shim_table_find_by_browser_id(browser->get_identifier(browser)));
+  id = browser->get_identifier(browser);
+  slot = shim_slot_get(shim_table_find_by_browser_id(id));
   if (!document_readable(slot)) return;
-  if (!slot->file_frames_seen) {
-    cef_string_userfree_t url = frame->get_url(frame);
-    int seen = file_url(url);
-    if (url != NULL) p_cef_string_userfree_utf16_free(url);
-    if (!seen) return; /* a browser that never showed a file has nothing to track */
-    slot->file_frames_seen = 1;
-  }
+  url = frame->get_url(frame);
+  file = file_url(url);
+  if (url != NULL) p_cef_string_userfree_utf16_free(url);
+  /* An aborted navigation (superseded, stopped, a download) replaced nothing. */
+  if (error != ERR_ABORTED && frame->is_main(frame)) goCefFileMainCommitted(id, slot->handle, file, error != 0);
+  if (file) slot->file_frames_seen = 1;
+  if (!slot->file_frames_seen) return; /* a browser that never showed a file has nothing to track */
   goCefFileFramesChanged(slot->handle);
 }
 
-int shim_file_url_refused(cef_browser_t* browser, const cef_string_t* url) {
+int shim_file_url_refused(cef_browser_t* browser, const cef_string_t* url, int target) {
   int id, handle;
   shim_slot_t* slot;
   if (browser == NULL || !file_url(url)) return 0;
@@ -100,15 +104,16 @@ int shim_file_url_refused(cef_browser_t* browser, const cef_string_t* url) {
   handle = shim_table_find_by_browser_id(id);
   slot = handle != 0 ? shim_slot_get(handle) : NULL;
   return !goCefFileNavigationAllowed(id, handle, slot != NULL ? slot->popup_opener : shim_popup_opener_handle(id),
-                                     (unsigned short*)url->str, (int)url->length);
+                                     target, (unsigned short*)url->str, (int)url->length);
 }
 
-int shim_file_navigation_refused(cef_browser_t* browser, cef_request_t* request) {
+int shim_file_navigation_refused(cef_browser_t* browser, cef_frame_t* frame, cef_request_t* request) {
   cef_string_userfree_t url;
   int refused;
   if (request == NULL) return 0;
   url = request->get_url(request);
-  refused = shim_file_url_refused(browser, url);
+  refused = shim_file_url_refused(browser, url, frame == NULL || frame->is_main(frame)
+                                                   ? SHIM_FILE_MAIN_FRAME : SHIM_FILE_SUBFRAME);
   if (url != NULL) p_cef_string_userfree_utf16_free(url);
   return refused;
 }

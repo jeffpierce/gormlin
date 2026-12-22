@@ -24,6 +24,9 @@ type CaptureDocument struct {
 	ID  string
 	// Files are the file: URLs the live frames show, the main one included.
 	Files []string
+	// FileRun is the run whose gate opened every one of them; "" when any was
+	// loaded with no gate holding, so its bytes were never checked.
+	FileRun string
 	// Replaced are file: URLs a frame stopped showing recently. A picture can
 	// still hold their pixels: Chromium keeps the old page on screen until the
 	// new one draws.
@@ -31,9 +34,10 @@ type CaptureDocument struct {
 	ObservedAt time.Time
 }
 
-// ReplacedFile is a local file a frame showed until At.
+// ReplacedFile is a local file a frame showed until At; Run is its FileRun.
 type ReplacedFile struct {
 	URL string
+	Run string
 	At  time.Time
 }
 
@@ -96,6 +100,7 @@ func captureDocumentOnUI(handle Handle) (CaptureDocument, error) {
 		return CaptureDocument{}, errors.New("cef: the browser process names no committed main-frame document")
 	}
 	now := time.Now()
-	return CaptureDocument{URL: c.url, Files: c.files, Replaced: fileScopes.observe(handle, c.files, now), ObservedAt: now,
+	run, replaced := fileScopes.observe(handle, c.files, now)
+	return CaptureDocument{URL: c.url, Files: c.files, FileRun: run, Replaced: replaced, ObservedAt: now,
 		ID: strconv.Itoa(int(handle)) + "/" + c.id + "/" + strconv.FormatUint(revision, 10)}, nil
 }

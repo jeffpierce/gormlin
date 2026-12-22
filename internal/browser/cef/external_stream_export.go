@@ -58,7 +58,7 @@ func goCefFileOpen(browserID C.int, rawURL *C.ushort, rawLen C.int, rangeHdr *C.
 	fileScopes.mu.Lock()
 	page := fileScopes.pages[int(browserID)]
 	fileScopes.mu.Unlock()
-	res, held := serveGatedFile(page, decodeUTF16(rawURL, rawLen), header)
+	res, held := serveGatedFile(int(browserID), page, decodeUTF16(rawURL, rawLen), header)
 	if !held {
 		return 0
 	}

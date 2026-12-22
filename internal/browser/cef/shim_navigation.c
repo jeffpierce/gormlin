@@ -32,7 +32,7 @@ static int before_browse(cef_browser_t* browser, cef_frame_t* frame,
   int bid, handle;
   if (shim_artifact_navigation_before_browse(browser, frame, request)) return 1;
   if (shim_app_link_kept(browser, frame, request, user_gesture)) return 1;
-  if (shim_file_navigation_refused(browser, request)) return 1; /* any frame, any cause */
+  if (shim_file_navigation_refused(browser, frame, request)) return 1; /* any frame, any cause */
   if (!frame_is_main(frame) || request == NULL) return 0;
   bid = browser_id(browser);
   handle = shim_table_find_by_browser_id(bid);

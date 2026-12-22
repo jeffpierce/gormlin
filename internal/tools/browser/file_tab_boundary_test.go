@@ -2,6 +2,7 @@ package browser
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -79,10 +80,11 @@ func dispatchAction(ctx context.Context, f *Family, action string) (tools.ToolRe
 	return f.Dispatch(ctx, tools.ToolCall{ID: "c", Name: "browser", Arguments: raw})
 }
 
-// showing names *url as the browser process would, whatever it is by then.
+// showing names *url as the browser process would, whatever it is by then,
+// opened by the gate of the run that asks.
 func showing(url *string) DocumentReader {
-	return func(context.Context) (DocumentIdentity, error) {
-		return DocumentIdentity{URL: *url, Document: *url, ObservedAt: time.Now()}, nil
+	return func(ctx context.Context) (DocumentIdentity, error) {
+		return DocumentIdentity{URL: *url, Document: *url, FileRun: snapshotRun(ctx), ObservedAt: time.Now()}, nil
 	}
 }
 
@@ -207,6 +209,8 @@ type shotCase struct {
 	frames      []string
 	replaced    string // a file a frame stopped showing, replacedAgo before each look
 	replacedAgo time.Duration
+	fileRun     string // the run whose gate opened the files; "" is op-1, the run that looks
+	replacedRun string // the same for replaced
 }
 
 func takeShot(t *testing.T, ctx context.Context, c shotCase) (tools.ToolResult, error, int) {
@@ -225,9 +229,9 @@ func takeShot(t *testing.T, ctx context.Context, c shotCase) (tools.ToolResult, 
 			if c.frameURL != "" {
 				url = c.frameURL
 			}
-			shown := DocumentIdentity{URL: url, Document: fmt.Sprint(document), Files: c.frames, ObservedAt: time.Now()}
+			shown := DocumentIdentity{URL: url, Document: fmt.Sprint(document), Files: c.frames, FileRun: cmp.Or(c.fileRun, "op-1"), ObservedAt: time.Now()}
 			if c.replaced != "" {
-				shown.Replaced = []ReplacedFile{{URL: c.replaced, At: time.Now().Add(-c.replacedAgo)}}
+				shown.Replaced = []ReplacedFile{{URL: c.replaced, Run: cmp.Or(c.replacedRun, "op-1"), At: time.Now().Add(-c.replacedAgo)}}
 			}
 			return shown, nil
 		}

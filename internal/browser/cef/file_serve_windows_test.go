@@ -27,7 +27,7 @@ func TestAgentBrowserShowsTheFileTheGateOpened(t *testing.T) {
 	project := filepath.Join(root, "project")
 	files := map[string]string{
 		"page.html": `<title>checked</title><link rel="stylesheet" href="style.css"><p id="text">CHECKED PAGE é</p>
-<img id="image" src="image.svg"><iframe src="frame.html"></iframe><script src="script.js"></script>`,
+<img id="image" src="image.svg"><script src="script.js"></script><iframe src="frame.html"></iframe>`, // the script listens before the frame speaks
 		"frame.html": `<script>parent.postMessage("CHECKED FRAME","*")</script>`,
 		"style.css":  `#text{color:rgb(1,2,3)}`,
 		"script.js":  `window.said="CHECKED SCRIPT";addEventListener("message",e=>{window.framed=e.data})`,
@@ -78,7 +78,7 @@ func TestAgentBrowserShowsTheFileTheGateOpened(t *testing.T) {
 		for range session.Events() {
 		}
 	}()
-	session.SetFileNavigationGate(func(raw string, _ bool) (*os.File, error) {
+	session.SetFileNavigationGate("run", func(raw string, _ bool) (*os.File, error) {
 		parsed, err := url.Parse(raw)
 		if err != nil {
 			return nil, err
@@ -109,6 +109,9 @@ func TestAgentBrowserShowsTheFileTheGateOpened(t *testing.T) {
 			if err == nil {
 				if last = value; strings.Contains(value, want) {
 					t.Logf("%s: %s", name, value)
+					if doc, err := session.ReadCaptureDocument(ctx); err != nil || doc.FileRun != "run" {
+						t.Fatalf("%s: whose gate opened it is lost: %+v, %v", name, doc, err)
+					}
 					return
 				}
 			}

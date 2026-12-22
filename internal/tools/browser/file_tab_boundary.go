@@ -19,14 +19,19 @@ type DocumentIdentity struct {
 	Document string // changes with every main-frame navigation
 	// Files are the local files its frames show; Replaced, those a frame
 	// stopped showing recently, which a picture can still hold.
-	Files      []string
+	Files []string
+	// FileRun is the operation whose navigation gate opened every local file
+	// on the page; "" when any was loaded outside a gate, such as a page the
+	// person opened, so the bytes shown were never checked.
+	FileRun    string
 	Replaced   []ReplacedFile
 	ObservedAt time.Time
 }
 
-// ReplacedFile is a local file a frame showed until At.
+// ReplacedFile is a local file a frame showed until At; Run is its FileRun.
 type ReplacedFile struct {
 	URL string
+	Run string
 	At  time.Time
 }
 
@@ -61,8 +66,10 @@ func fileTabRead(action string) bool {
 // shownDocument names the bound document at the Project tier and refuses it
 // when it, or a frame in it, is a local file outside the read boundary. The
 // navigation gate stops the files an agent's page opens; this covers a file
-// that got there another way, such as the operator's own navigation. A file
-// replaced after since is refused too. bound is false with no boundary: then
+// that got there another way, such as the operator's own navigation. One in
+// the project is refused too when this run's gate did not open it: its path
+// passes the check, but the bytes on screen were never checked. A file
+// replaced after since is held to the same. bound is false with no boundary: then
 // nothing is read. A document that cannot be named is refused, because
 // nothing then proves what a read would show.
 func (f *Family) shownDocument(ctx context.Context, action string, since time.Time) (shown DocumentIdentity, bound bool, err error) {
@@ -80,12 +87,18 @@ func (f *Family) shownDocument(ctx context.Context, action string, since time.Ti
 		if err := f.refuseFileDocument(ctx, action, "browser_process_frame", url); err != nil {
 			return DocumentIdentity{}, true, err
 		}
+		if err := f.refuseUngatedFile(ctx, action, "browser_process_frame", url, shown.FileRun); err != nil {
+			return DocumentIdentity{}, true, err
+		}
 	}
 	for _, file := range shown.Replaced {
 		if file.At.Before(since) {
 			continue
 		}
 		if err := f.refuseFileDocument(ctx, action, "replaced_frame", file.URL); err != nil {
+			return DocumentIdentity{}, true, err
+		}
+		if err := f.refuseUngatedFile(ctx, action, "replaced_frame", file.URL, file.Run); err != nil {
 			return DocumentIdentity{}, true, err
 		}
 	}

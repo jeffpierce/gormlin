@@ -55,7 +55,7 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		if err != nil {
 			return tools.ToolResult{}, snapshotReadError(ctx, action, kind, "cursor", err)
 		}
-		if err := f.refuseFileDocument(ctx, action, "snapshot", page.Meta.URL); err != nil {
+		if err := f.refuseSnapshot(ctx, action, page.Meta.URL, page.Meta.Run); err != nil {
 			return tools.ToolResult{}, err
 		}
 		logPageServed(ctx, action, owner, page, false, started)
@@ -81,7 +81,7 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 			return tools.ToolResult{}, err
 		}
 		page, err = putExtraction(store, readsnap.PutRequest{Owner: owner, Kind: kind, Position: args.offset,
-			FromEnd: args.fromEnd, Limit: args.limit, Epoch: epoch, Meta: readsnap.Meta{URL: extraction.URL,
+			FromEnd: args.fromEnd, Limit: args.limit, Epoch: epoch, Meta: readsnap.Meta{URL: extraction.URL, Run: snapshotRun(ctx),
 				Title: extraction.Title, Selector: args.selector, MatchCount: extraction.MatchCount,
 				Walk: readsnap.WalkStats{VisitedNodes: extraction.Stats.VisitedNodes, WalkMs: extraction.Stats.WalkMS}}}, format, extraction)
 		if err == nil {

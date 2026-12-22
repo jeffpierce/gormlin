@@ -257,14 +257,17 @@ void shim_favicon_install(cef_display_handler_t* handler);
  * argument CEF passes in, looked up in the slot table by browser id. */
 void shim_client_init(void);
 /* shim_fetch_capture.c. A windowless agent page's frame committed or failed. */
-void shim_fetch_capture_committed(cef_browser_t* browser, cef_frame_t* frame);
+void shim_fetch_capture_committed(cef_browser_t* browser, cef_frame_t* frame, int error);
 void shim_fetch_capture_hooks(cef_load_handler_t* load, cef_request_handler_t* request);
-/* shim_capture_document.c. A frame committed or failed: keep which files the
- * browser shows. The others are 1 when a Project-mode agent's gate on this
+/* shim_capture_document.c. A frame committed (error 0) or failed: keep which
+ * files the browser shows. The others are 1 when a Project-mode agent's gate on this
  * browser (file_navigation.go) refuses the file: URL. */
-void shim_file_frame_committed(cef_browser_t* browser, cef_frame_t* frame);
-int shim_file_url_refused(cef_browser_t* browser, const cef_string_t* url);
-int shim_file_navigation_refused(cef_browser_t* browser, cef_request_t* request);
+#define SHIM_FILE_SUBFRAME 0
+#define SHIM_FILE_MAIN_FRAME 1
+#define SHIM_FILE_POPUP 2 /* a window this browser's page asks for, not this browser */
+void shim_file_frame_committed(cef_browser_t* browser, cef_frame_t* frame, int error);
+int shim_file_url_refused(cef_browser_t* browser, const cef_string_t* url, int target);
+int shim_file_navigation_refused(cef_browser_t* browser, cef_frame_t* frame, cef_request_t* request);
 int shim_file_resource_refused(cef_browser_t* browser, cef_request_t* request, int is_navigation);
 /* Serve a gated page's file: requests from the file the gate opened: a new
  * handler for one request (NULL when it is no file), or added to one. */

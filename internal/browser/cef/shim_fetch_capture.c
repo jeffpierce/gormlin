@@ -13,16 +13,16 @@ static void shim_fetch_capture_navigation(cef_browser_t* browser, cef_frame_t* f
     ++slot->document_revision;
 }
 
-void shim_fetch_capture_committed(cef_browser_t* browser, cef_frame_t* frame) {
+void shim_fetch_capture_committed(cef_browser_t* browser, cef_frame_t* frame, int error) {
   shim_fetch_capture_navigation(browser, frame);
-  shim_file_frame_committed(browser, frame);
+  shim_file_frame_committed(browser, frame, error);
 }
 
 static int CEF_CALLBACK f_before_browse(cef_request_handler_t* self,
     cef_browser_t* browser, cef_frame_t* frame, cef_request_t* request,
     int user_gesture, int is_redirect) {
   (void)self; (void)user_gesture; (void)is_redirect;
-  int refused = shim_file_navigation_refused(browser, request);
+  int refused = shim_file_navigation_refused(browser, frame, request);
   if (!refused) shim_fetch_capture_navigation(browser, frame);
   if (request) request->base.release(&request->base);
   if (frame) frame->base.release(&frame->base);
@@ -33,7 +33,7 @@ static int CEF_CALLBACK f_before_browse(cef_request_handler_t* self,
 static void CEF_CALLBACK f_load_start(cef_load_handler_t* self,
     cef_browser_t* browser, cef_frame_t* frame, cef_transition_type_t transition) {
   (void)self; (void)transition;
-  shim_fetch_capture_committed(browser, frame);
+  shim_fetch_capture_committed(browser, frame, 0);
   if (frame) frame->base.release(&frame->base);
   if (browser) browser->base.release(&browser->base);
 }

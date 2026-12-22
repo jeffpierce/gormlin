@@ -33,9 +33,9 @@ func (s *headlessSurface) pageDocument(ctx context.Context) (browsertools.Docume
 }
 
 func documentIdentity(doc cef.CaptureDocument) browsertools.DocumentIdentity {
-	identity := browsertools.DocumentIdentity{URL: doc.URL, Document: doc.ID, Files: doc.Files, ObservedAt: doc.ObservedAt}
+	identity := browsertools.DocumentIdentity{URL: doc.URL, Document: doc.ID, Files: doc.Files, FileRun: doc.FileRun, ObservedAt: doc.ObservedAt}
 	for _, file := range doc.Replaced {
-		identity.Replaced = append(identity.Replaced, browsertools.ReplacedFile{URL: file.URL, At: file.At})
+		identity.Replaced = append(identity.Replaced, browsertools.ReplacedFile{URL: file.URL, Run: file.Run, At: file.At})
 	}
 	return identity
 }
@@ -49,13 +49,13 @@ func (b *browserWiring) guardFileNavigation(ctx context.Context, gate func(url s
 		return
 	}
 	if gate == nil {
-		b.adapter.host.SetFileNavigationGate(binding.handle, nil)
+		b.adapter.host.SetFileNavigationGate(binding.handle, "", nil)
 		return
 	}
-	done, epoch := tools.ExecutionContextFrom(ctx).OperationDone, b.fileGateEpoch.Load()
-	b.adapter.host.SetFileNavigationGate(binding.handle, func(url string, resource bool) (*os.File, error) {
+	execution, epoch := tools.ExecutionContextFrom(ctx), b.fileGateEpoch.Load()
+	b.adapter.host.SetFileNavigationGate(binding.handle, string(execution.OperationID), func(url string, resource bool) (*os.File, error) {
 		select {
-		case <-done:
+		case <-execution.OperationDone:
 			return nil, nil
 		default:
 		}
@@ -67,6 +67,6 @@ func (b *browserWiring) guardFileNavigation(ctx context.Context, gate func(url s
 }
 
 // guardFileNavigation gates this run's own browser, which nobody else uses.
-func (s *headlessSurface) guardFileNavigation(_ context.Context, gate func(url string, resource bool) (*os.File, error)) {
-	s.session.SetFileNavigationGate(gate)
+func (s *headlessSurface) guardFileNavigation(ctx context.Context, gate func(url string, resource bool) (*os.File, error)) {
+	s.session.SetFileNavigationGate(string(tools.ExecutionContextFrom(ctx).OperationID), gate)
 }

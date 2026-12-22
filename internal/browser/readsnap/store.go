@@ -49,6 +49,7 @@ type WalkStats struct {
 // was scoped to a container. TakenAt zero means the store clock at Put.
 type Meta struct {
 	URL                   string
+	Run                   string // the run whose project read boundary the read passed, or ""
 	Title                 string
 	Selector              string
 	MatchCount            int
