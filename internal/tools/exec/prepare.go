@@ -36,6 +36,9 @@ type Prepared struct {
 	// created. The preparing caller owns it until successful job admission;
 	// admitted executions keep it through waiter detach and tool return.
 	Release func()
+	// sharedGit is a linked worktree's shared git folder, which a Project
+	// command reads and cannot write.
+	sharedGit string
 }
 
 // Prepare resolves workspace, runtime, direct-vs-shell argv, and the
@@ -159,7 +162,12 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		// The Windows sandbox changes the token, not the resolved command.
 		spec.WindowsCommandLine = windowsCmdCommandLine(spec.Executable, p.Command)
 	}
+	sharedGit := ""
+	if boundary != nil {
+		sharedGit = boundary.SharedGit
+	}
 	return Prepared{
+		sharedGit:        sharedGit,
 		Spec:             spec,
 		RequestedRuntime: requestedRuntime,
 		Runtime:          runtimeID,

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"time"
 
@@ -70,6 +71,10 @@ func (c *Confiner) projectLaunch(l launchSpec, boundary *seam.ProjectReadBoundar
 		}
 		p.added = append(p.added, real)
 		p.readOnly = append(p.readOnly, projectMount{path: real, real: real})
+	}
+	if boundary.SharedGitLink != "" && runtime.GOOS == "linux" && slices.Contains(p.added, boundary.SharedGit) {
+		// Only here is a link missing from the command's view unless it is made.
+		p.readOnly = append(p.readOnly, projectMount{path: boundary.SharedGitLink, real: boundary.SharedGit})
 	}
 	p.readOnly = append(append(p.readOnly, runtimeMounts(programs)...), projectRuntimeMounts()...)
 	return p, nil

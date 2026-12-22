@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -73,7 +74,31 @@ func ProjectBoundary(root string, rules []seam.PermissionRule, agent seam.Opaque
 		}
 	}
 	boundary.Added = allowed
+	addSharedGit(boundary, agent)
 	return boundary, nil
+}
+
+// addSharedGit lets commands in a linked worktree read the git folder it shares
+// with its main repository. File tools do not get it: they have no use for git's
+// own files, and a read outside the project can ask the operator.
+func addSharedGit(boundary *seam.ProjectReadBoundary, agent seam.OpaqueID) {
+	common, link, refused := sharedGitFolder(boundary.Root)
+	for _, denied := range boundary.Denied {
+		if common != "" && withinBoundaryPath(common, denied.Path) {
+			common, refused = "", "common_folder_in_a_protected_location:"+denied.Class
+		}
+	}
+	if refused != "" {
+		slog.Warn("Project read boundary gives no access to the git folder the project's .git file names", "module", "credentialpaths", "receipt", true,
+			"agent", agent, "project_root", boundary.Root, "cause", refused, "effect", "commands get no folder outside the project for git")
+	}
+	if common == "" {
+		return
+	}
+	boundary.SharedGit, boundary.SharedGitLink = common, link
+	if !slices.Contains(boundary.Added, common) {
+		boundary.Added = append(boundary.Added, common)
+	}
 }
 
 func withinBoundaryPath(path, root string) bool {

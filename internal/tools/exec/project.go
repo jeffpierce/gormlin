@@ -25,6 +25,25 @@ func sandboxShellNotice(stdout, stderr string) string {
 	return ""
 }
 
+const sharedGitAdvice = "This project is a linked git worktree. Its repository's git folder is outside the project, and Project mode only reads it. Committing from a linked worktree, and any other git command that writes to the repository (add, fetch, branch), needs Full mode; status, log and diff work here."
+
+// sharedGitNotice says what git's own message about a refused write does not:
+// which mode the command needs. Git names the file it could not write.
+func sharedGitNotice(sharedGit, stdout, stderr string) string {
+	if sharedGit == "" {
+		return ""
+	}
+	folder := strings.ToLower(filepath.ToSlash(sharedGit))
+	for _, text := range []string{stderr, stdout} {
+		for line := range strings.Lines(strings.ToLower(filepath.ToSlash(text))) {
+			if strings.Contains(line, folder) && (strings.Contains(line, "permission denied") || strings.Contains(line, "read-only file system") || strings.Contains(line, "operation not permitted")) {
+				return sharedGitAdvice
+			}
+		}
+	}
+	return ""
+}
+
 // projectRefusal refuses a Project command before anything runs. The message
 // says what failed and why; no weaker boundary is tried.
 func projectRefusal(ctx context.Context, reason, message string, err error) error {
