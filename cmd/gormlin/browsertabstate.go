@@ -19,7 +19,7 @@ type browserTabState struct {
 	navCanGoBack, navCanGoForward bool // latest native LoadingState observation, also for background tabs
 	Pinned                        bool
 	// Secure is fixed at creation: the tab lives in the in-memory secure profile
-	// (cef.SecureContext), and only history and sealed cookies outlive it.
+	// (cef.SecureContext), and only sealed cookies outlive it; it saves no history.
 	Secure                             bool
 	Private                            bool
 	AgentReadable                      bool

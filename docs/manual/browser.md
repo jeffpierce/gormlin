@@ -97,6 +97,14 @@ The sidebar on the left of the Browser is the **TRAIL**. It lists pages you have
 - **Clear history** asks you to press it again ("Confirm: clear all history") before it deletes everything. There is no undo.
 - Ctrl+H, or the **Show history** button when the sidebar is collapsed, opens it. Drag its edge, or use the arrow keys on the edge, to resize it. Its default width and whether it starts collapsed are Admin settings under General, Browser.
 
+#### The first start clears old history
+
+Versions before December 8, 2026 also saved the pages visited in secure tabs with single sign-on, and those entries look the same as ordinary ones. So the first time you start a version with this cleanup, Gormlin deletes **every** saved visit, ordinary ones included, whichever version saved it. It happens once. Visits after that are kept as usual, and secure tabs save none.
+
+Bookmarks, open and recently closed tabs, downloads, answers and settings are not touched. Palace backups you made earlier still contain the old visits; delete those backup folders if you do not want them.
+
+The log has one receipt with the number removed: `msg="legacy browser history cleared" ... removed=<count>`. If the visits cannot be deleted, the Browser does not start and does not load them. It says why and keeps retrying. Check that the disk has free space and that Gormlin can write to its Palace folder (**Admin > General > Memory palace**), then restart Gormlin.
+
 ### Bookmarks
 
 - The star in the toolbar is filled when the page is bookmarked, however long ago you saved it. Click the empty star (**Bookmark current page**) or press Ctrl+D (Cmd+D on a Mac) to save the page. Ctrl/Cmd+D on a page that is already bookmarked keeps the bookmark; only a click on the filled star (**Remove bookmark**) removes it. A blank page cannot be bookmarked.
@@ -168,12 +176,12 @@ A page with unsaved work, such as a half-filled form or an unsaved editor, can a
 
 ## Secure tabs
 
-A secure tab is for sites you need to keep away from everything else in Gormlin: an internal claims portal, say, that agents must not read or drive. Screen-capture protection depends on the platform, and sealed sessions retain visit history as described below. Open one with the lock-with-plus button, Ctrl+Shift+N, or **New secure tab** in the tab menu or Browser menu. It shows a lock icon, a **Secure** badge in the address field, and a status line under the toolbar.
+A secure tab is for sites you need to keep away from everything else in Gormlin: an internal claims portal, say, that agents must not read or drive. Screen-capture protection depends on the platform, and secure tabs save no visit history. Open one with the lock-with-plus button, Ctrl+Shift+N, or **New secure tab** in the tab menu or Browser menu. It shows a lock icon, a **Secure** badge in the address field, and a status line under the toolbar.
 
 ### What a secure tab keeps apart
 
 - **Agents cannot see or drive it.** No read, click, typing, screenshot, tab listing or any other action. An agent that tries gets "This is a secure tab; agents can't read or drive it." The same goes for page text, structure, URL, title and form data.
-- **Separate retention rules.** You cannot bookmark a secure page or ask an agent about it, and secure tabs are not restored after a restart or offered by Reopen closed tab. Sealed sessions retain visit history and can save cookies in the encrypted jar; incognito sessions retain neither history nor a cookie jar. See Cookies and history below.
+- **Separate retention rules.** You cannot bookmark a secure page or ask an agent about it, and secure tabs are not restored after a restart or offered by Reopen closed tab. No secure tab saves visit history. Sealed sessions can save cookies in the encrypted jar; incognito sessions keep no cookie jar. See Cookies and history below.
 - **No downloads.** If a page tries, you see "Downloads are off in secure tabs."
 - **Its own profile.** A secure tab uses a separate in-memory browser profile. Cookies, site data and caches never touch your disk (except through the sealed cookie jar below). Closing the last secure tab starts retirement of that session and its popups. Gormlin waits for the native profile's actual retirement before saying its data is gone or starting a replacement secure session.
 - **Kept out of screen capture and sharing.** On Windows, the whole Gormlin window is excluded from screen capture while a secure tab is the one on stage. On a Mac only the secure page itself goes blank in a share; see [Sharing your screen on a Mac](#sharing-your-screen-on-a-mac). On Linux this is not available, so do not rely on it.
@@ -196,7 +204,7 @@ A site outside reach does not load; the tab shows a "Blocked in secure tab" page
 
 What a secure session remembers depends on whether SSO is configured, decided when the session starts (the first secure tab opens):
 
-- **SSO configured (sealed):** persistent cookies are saved to a sealed, encrypted jar and restored next time, so you stay signed in to your sites. Pages you visit appear in history. If the sealed jar cannot be opened (for example, the OS secret store is unavailable), cannot be read, or its cookies cannot be completely restored into the session, the status line says "Secure tab cookies are kept in memory only and end when the last secure tab closes" and why instead. A partial, oversized or timed-out restoration keeps that whole live session memory-only; late callbacks cannot silently enable jar writes. The old jar is left unchanged and nothing is written in plain text.
+- **SSO configured (sealed):** persistent cookies are saved to a sealed, encrypted jar and restored next time, so you stay signed in to your sites. Pages you visit are not saved in history. If the sealed jar cannot be opened (for example, the OS secret store is unavailable), cannot be read, or its cookies cannot be completely restored into the session, the status line says "Secure tab cookies are kept in memory only and end when the last secure tab closes" and why instead. A partial, oversized or timed-out restoration keeps that whole live session memory-only; late callbacks cannot silently enable jar writes. The old jar is left unchanged and nothing is written in plain text.
 - **SSO not configured (incognito):** the status line says "Incognito: nothing from secure tabs is kept; cookies and site data end when the last secure tab closes (SSO not configured)." No history and no cookie jar.
 
 The secure cookie save status describes the last completed snapshot, not a promise that live cookies have not changed since then. An incomplete, capped or failed export does not replace the older sealed jar. A failed save stays visible, with **Retry secure cookie save** while that exact session still accepts new saves. Final retirement fences new retries and joins the writes already admitted before releasing the session. Stay preserves periodic saving for a surviving sealed session. Final close still retires the in-memory profile after its best-effort save; if the newest cookies could not be saved, the status says so and the older jar remains available for the next session. Secure pages are never offered by Reopen closed tab.

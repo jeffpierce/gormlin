@@ -144,13 +144,17 @@ func (b *browserWiring) runStartupSteps(ctx, lifetime context.Context, steps []s
 		}
 		if err != nil {
 			state.err = fmt.Errorf("browser startup %s: %w", step.name, err)
-			b.log.Warn("browser startup retained", "module", "browser", "receipt", true,
-				"stage", step.name, "attempt", state.attempt, "cause", err,
-				"effect", "same_browser_owners_retained_for_retry_or_shutdown")
 			reason := "The Browser could not finish " + browserStartupDescription(step.name) + ". Retrying automatically."
+			var failure *browserStartFailure
+			if errors.As(err, &failure) {
+				reason = failure.reason
+			}
 			if errors.Is(err, context.Canceled) {
 				reason = "Browser startup is paused. Its current work is retained for retry."
 			}
+			b.log.Warn("browser startup retained", "module", "browser", "receipt", true,
+				"stage", step.name, "attempt", state.attempt, "cause", err, "shown", reason,
+				"effect", "same_browser_owners_retained_for_retry_or_shutdown")
 			return b.startFailed(reason, state.err)
 		}
 		state.next++
