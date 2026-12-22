@@ -204,6 +204,7 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 		level = b.log.Debug // page-driven and frequent; page titles are never logged
 	}
 	level("browser popup", args...)
+	b.withdrawPopupAppLinks(ev)
 	if changed && !b.browserWindowTearingDown() {
 		b.postState()
 	}

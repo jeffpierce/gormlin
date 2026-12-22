@@ -12,7 +12,7 @@ func (b *browserWiring) routeBeforeClose(ev cef.Event) {
 		return
 	}
 	b.logPopupsClosingWithOpener(ev.Handle)
-	b.withdrawAppLinkPrompts(ev.Handle, "tab_closed")
+	b.withdrawAppLinkPrompts("tab_closed", func(p pendingPagePrompt) bool { return p.handle == ev.Handle })
 	b.presentationMu.Lock()
 	reconciled, presentationErr := b.reconcileClosedTabExactLocked(ev.Handle, ev.Key, "before_close_event")
 	b.presentationMu.Unlock()

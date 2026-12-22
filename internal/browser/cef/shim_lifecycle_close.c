@@ -24,7 +24,8 @@ int shim_lifecycle_close(uint64_t key,uint64_t attempt,int cleanup) {
                  (cleanup==SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN && !e->presented);
   if(must_force && !e->forced && e->browser){
    cef_browser_host_t* host_now=e->browser->get_host(e->browser);
-   if(host_now){e->forced=1;host_now->close_browser(host_now,1);host_now->base.release(&host_now->base);}
+   if(!host_now)return -4; /* nothing was forced: the caller must not wait for it */
+   e->forced=1;host_now->close_browser(host_now,1);host_now->base.release(&host_now->base);
   }
   e->join_attempt=attempt;return 1;
  }

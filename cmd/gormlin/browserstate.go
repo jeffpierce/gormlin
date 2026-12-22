@@ -115,7 +115,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 			b.stateError = ""
 		}
 		b.mu.Unlock()
-		b.withdrawAppLinkPrompts(ev.Handle, "page_navigated")
+		b.withdrawAppLinkPrompts("page_navigated", func(p pendingPagePrompt) bool { return p.handle == ev.Handle && p.popupID == 0 })
 		b.postState()
 	case cef.EventLoadingState:
 		b.mu.Lock()

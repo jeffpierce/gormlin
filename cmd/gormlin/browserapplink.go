@@ -72,9 +72,10 @@ func (b *browserWiring) observeAppLink(ev cef.Event) {
 // the Linux lookup runs a program.
 func (b *browserWiring) offerAppLink(handle cef.Handle, link cef.AppLinkRequest, scheme string) {
 	b.mu.Lock()
-	tabID, pageURL := "", ""
+	tabID, pageURL, popupID := "", "", 0
 	if tab := b.tabs[handle]; tab != nil {
-		tabID, pageURL = tab.ID, tab.URL
+		tabID = tab.ID
+		pageURL, popupID = b.appLinkPageLocked(tab, link)
 	}
 	b.mu.Unlock()
 	if tabID == "" {
@@ -119,13 +120,13 @@ func (b *browserWiring) offerAppLink(handle cef.Handle, link cef.AppLinkRequest,
 	case "invalid":
 		b.logAppLink("not_offered", handle, scheme, link, "cause", "stored_rule_invalid:"+detail, "tab_id", tabID, "origin", origin)
 	default:
-		b.queueAppLinkPrompt(handle, tabID, origin, permission, scheme, app, link, lookupMS)
+		b.queueAppLinkPrompt(handle, popupID, tabID, origin, permission, scheme, app, link, lookupMS)
 	}
 }
 
 // queueAppLinkPrompt shows the prompt on the tab. A tab holds one prompt per
 // scheme: a repeated link replaces the address the pending prompt opens.
-func (b *browserWiring) queueAppLinkPrompt(handle cef.Handle, tabID, origin, permission, scheme, app string, link cef.AppLinkRequest, lookupMS int64) {
+func (b *browserWiring) queueAppLinkPrompt(handle cef.Handle, popupID int, tabID, origin, permission, scheme, app string, link cef.AppLinkRequest, lookupMS int64) {
 	if !b.pagePermissionProfileCurrent(link.Profile) {
 		return
 	}
@@ -135,13 +136,9 @@ func (b *browserWiring) queueAppLinkPrompt(handle cef.Handle, tabID, origin, per
 		b.logAppLink("not_offered", handle, scheme, link, "cause", "tab_closed_during_lookup", "tab_id", tabID)
 		return
 	}
-	popupID := 0
-	if link.PopupHistory != cef.PopupHistoryBlank && b.popupLocked(int64(link.BrowserID)) != nil {
-		popupID = link.BrowserID // the popup window's own link; a blank popup's is its opener's
-	}
 	for i := range b.pageAccess.prompts {
 		p := &b.pageAccess.prompts[i]
-		if p.appLink != "" && p.handle == handle && p.profile == link.Profile && p.prompt.Origin == origin && len(p.prompt.Permissions) == 1 && p.prompt.Permissions[0] == permission && !p.deciding {
+		if p.appLink != "" && p.handle == handle && p.popupID == popupID && p.profile == link.Profile && p.prompt.Origin == origin && len(p.prompt.Permissions) == 1 && p.prompt.Permissions[0] == permission && !p.deciding {
 			// Publish one immutable label/scheme/destination snapshot. A response
 			// to the previous rendered revision cannot authorize this replacement.
 			previousID := p.requestID
@@ -199,14 +196,14 @@ func (b *browserWiring) resolvePagePrompt(p pendingPagePrompt, d cef.PagePermiss
 	return b.openAppLinkCurrent(p, keep, settle != nil, "operator")
 }
 
-// withdrawAppLinkPrompts drops a tab's app-link prompts when the page that
-// asked is gone: a new document committed, or the tab closed.
-func (b *browserWiring) withdrawAppLinkPrompts(handle cef.Handle, cause string) {
+// withdrawAppLinkPrompts drops the app-link prompts whose asking page is gone:
+// a new document committed, or its tab or popup window closed.
+func (b *browserWiring) withdrawAppLinkPrompts(cause string, asker func(pendingPagePrompt) bool) {
 	b.mu.Lock()
 	var gone []pendingPagePrompt
 	kept := b.pageAccess.prompts[:0]
 	for _, p := range b.pageAccess.prompts {
-		if p.appLink != "" && p.handle == handle {
+		if p.appLink != "" && asker(p) {
 			gone = append(gone, p)
 			continue
 		}

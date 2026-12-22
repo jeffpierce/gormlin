@@ -89,6 +89,37 @@ func (b *browserWiring) blankPopupLocked(handle cef.Handle, link cef.AppLinkRequ
 	return p
 }
 
+// appLinkPageLocked is the address of the page a link came from, and its popup
+// window by native browser id (0 for the tab's own page). A popup window's
+// link carries its opener's handle, so the opener's address would ask for, and
+// store, the wrong site. A blank popup's link is its opener's. A popup window
+// that is not tracked has no known site, and "" is not offered. Caller holds
+// b.mu.
+func (b *browserWiring) appLinkPageLocked(tab *browserTabState, link cef.AppLinkRequest) (string, int) {
+	if link.PopupHistory == cef.PopupHistoryBlank || link.BrowserID == tab.NativeBrowserID {
+		return tab.URL, 0
+	}
+	if popup := b.popupLocked(int64(link.BrowserID)); popup != nil {
+		return popup.URL, link.BrowserID
+	}
+	return "", link.BrowserID
+}
+
+// withdrawPopupAppLinks drops a popup window's app-link prompts once it shows
+// another site or has closed.
+func (b *browserWiring) withdrawPopupAppLinks(ev cef.Event) {
+	id := int(ev.Popup.BrowserID)
+	switch ev.Kind {
+	case cef.EventPopupClosed:
+		b.withdrawAppLinkPrompts("popup_closed", func(p pendingPagePrompt) bool { return id != 0 && p.popupID == id })
+	case cef.EventPopupAddress:
+		site, _ := canonicalPageOrigin(ev.Popup.URL)
+		b.withdrawAppLinkPrompts("popup_navigated", func(p pendingPagePrompt) bool {
+			return id != 0 && p.popupID == id && p.prompt.Origin != site
+		})
+	}
+}
+
 // closeBlankPopup closes the popup. A popup tab that is showing first gives
 // way to its opener, where the link's prompt is; it leaves nothing for
 // Reopen closed tab, because it never showed a page.
