@@ -41,6 +41,33 @@ func goCefExternalOpen(rawURL *C.ushort, rawLen C.int, rangeHdr *C.ushort, range
 			"range", header, "partial", res.partial, "streaming", res.handle != 0,
 			"open_streams", streams.open(), "duration_ms", time.Since(started).Milliseconds())
 	}
+	return answerOpen(res, handleOut, lengthOut, bodyOut, bodyLen, mimeOut, dispositionOut, rangeOut, statusOut)
+}
+
+// goCefFileOpen is goCefExternalOpen for a gated page's local file. 0: no gate
+// holds the page, and Chromium loads the file.
+//
+//export goCefFileOpen
+func goCefFileOpen(browserID C.int, rawURL *C.ushort, rawLen C.int, rangeHdr *C.ushort, rangeLen C.int,
+	handleOut *C.ulonglong, lengthOut *C.longlong, bodyOut **C.uchar, bodyLen *C.int,
+	mimeOut **C.char, dispositionOut **C.char, rangeOut **C.char, statusOut *C.int) C.int {
+	header := ""
+	if rangeHdr != nil && rangeLen > 0 && rangeLen <= 512 {
+		header = decodeUTF16(rangeHdr, rangeLen)
+	}
+	fileScopes.mu.Lock()
+	page := fileScopes.pages[int(browserID)]
+	fileScopes.mu.Unlock()
+	res, held := serveGatedFile(int(browserID), page, decodeUTF16(rawURL, rawLen), header)
+	if !held {
+		return 0
+	}
+	return answerOpen(res, handleOut, lengthOut, bodyOut, bodyLen, mimeOut, dispositionOut, rangeOut, statusOut)
+}
+
+// answerOpen hands an answer to the C resource handler, which frees it.
+func answerOpen(res externalOpen, handleOut *C.ulonglong, lengthOut *C.longlong, bodyOut **C.uchar, bodyLen *C.int,
+	mimeOut **C.char, dispositionOut **C.char, rangeOut **C.char, statusOut *C.int) C.int {
 	allocation := res.body
 	if len(allocation) == 0 {
 		allocation = []byte{0} // Stable allocation for a valid zero-byte body.

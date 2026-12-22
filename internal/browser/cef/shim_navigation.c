@@ -9,6 +9,11 @@ void shim_responsive_install(cef_request_handler_t* request); /* shim_responsive
 static cef_request_handler_t* g_request = NULL;
 static cef_frame_handler_t* g_frame = NULL;
 
+static void advance_document_revision(int handle) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  if (slot != NULL) ++slot->document_revision;
+}
+
 /* CEF hands each request- and frame-handler callback its own reference to
  * browser, frame and request (request_handler / frame_handler cpptoc); each
  * releases them once, on every exit (gormlin_bugs:591). */
@@ -29,6 +34,7 @@ static int before_browse(cef_browser_t* browser, cef_frame_t* frame,
   if (shim_site_request_refused(browser, frame, request, is_redirect)) return 1;
   if (shim_artifact_navigation_before_browse(browser, frame, request)) return 1;
   if (shim_app_link_kept(browser, frame, request, user_gesture)) return 1;
+  if (shim_file_navigation_refused(browser, frame, request)) return 1; /* any frame, any cause */
   if (!frame_is_main(frame) || request == NULL) return 0;
   bid = browser_id(browser);
   handle = shim_table_find_by_browser_id(bid);
@@ -51,6 +57,7 @@ static int before_browse(cef_browser_t* browser, cef_frame_t* frame,
   }
   if (shim_secure_navigation_refused(handle, bid, url, url_len, trunc_url))
     return 1; /* outside the secure tab's reach: Go shows the block page */
+  advance_document_revision(handle);
   shim_rtc_navigating(browser, request);
   shim_shell_navigation(handle); /* retire the prior renderer generation */
   shim_page_permission_navigation(bid); /* the next document gets no Allow-once grant */
@@ -128,6 +135,7 @@ void shim_native_document_commit(int handle, cef_browser_t* browser,
   int trunc_frame = 0, trunc_url = 0, frame_len, url_len, bid;
   cef_string_userfree_t current_url = NULL;
   if (!frame_is_main(frame)) return;
+  advance_document_revision(handle);
   shim_rtc_committed(browser);
   bid = browser_id(browser);
   frame_len = frame_copy(frame, frame_id, &trunc_frame);
@@ -144,6 +152,7 @@ void shim_native_document_error(int handle, cef_browser_t* browser,
   unsigned short frame_id[NAV_TEXT_CAP], url[NAV_TEXT_CAP];
   int trunc_frame = 0, trunc_url = 0, frame_len, url_len, bid;
   if (!frame_is_main(frame)) return;
+  advance_document_revision(handle);
   bid = browser_id(browser);
   frame_len = frame_copy(frame, frame_id, &trunc_frame);
   url_len = copy_string(failed_url, url, &trunc_url);
@@ -157,6 +166,7 @@ void shim_native_address_change(int handle, cef_browser_t* browser,
   unsigned short frame_id[NAV_TEXT_CAP], address[NAV_TEXT_CAP];
   int trunc_frame = 0, trunc_url = 0, frame_len, url_len, bid;
   if (!frame_is_main(frame)) return;
+  advance_document_revision(handle);
   /* The one check a page restored from memory or a worker cache reaches. */
   (void)shim_site_refused(browser, url, SHIM_SITE_COMMIT);
   bid = browser_id(browser);

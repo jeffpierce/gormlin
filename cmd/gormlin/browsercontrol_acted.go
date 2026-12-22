@@ -17,6 +17,7 @@ func (b *browserWiring) operatorActed(action seam.BrowserControlAction, tabID st
 	if b.ownership == nil || !controlMovesPage(action) {
 		return ""
 	}
+	b.fileGateEpoch.Add(1)
 	return b.markOperatorBrowserAction(string(action), tabID)
 }
 

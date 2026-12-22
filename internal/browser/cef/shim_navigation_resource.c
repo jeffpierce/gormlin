@@ -81,6 +81,7 @@ static cef_resource_request_handler_t* resource_request_handler(
                                    &trunc_url)
                    : 0;
   h->truncated = trunc_frame || trunc_url;
+  shim_file_serve(&h->base.handler);
   h->base.handler.on_resource_redirect = on_resource_redirect;
   h->base.handler.on_resource_load_complete = on_resource_load_complete;
   emit_native(0, SHIM_NAV_RESOURCE_START, h->browser_id, h->request_id, 0,
@@ -93,9 +94,13 @@ cef_resource_request_handler_t* CEF_CALLBACK shim_nav_resource_request_handler(
     cef_request_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
     cef_request_t* request, int is_navigation, int is_download,
     const cef_string_t* request_initiator, int* disable_default_handling) {
-  (void)self, (void)is_download, (void)disable_default_handling;
-  cef_resource_request_handler_t* handler =
-      resource_request_handler(browser, frame, request, is_navigation, request_initiator);
+  (void)self, (void)is_download;
+  cef_resource_request_handler_t* handler = NULL;
+  if (shim_file_resource_refused(browser, request, is_navigation))
+    *disable_default_handling = 1; /* and no handler: CEF cancels the request */
+  else
+    handler = resource_request_handler(browser, frame, request, is_navigation, request_initiator);
+  if (handler == NULL && !*disable_default_handling) handler = shim_file_resource_handler(request);
   release_resource_args(browser, frame, request, NULL);
   return handler;
 }

@@ -98,6 +98,9 @@ type browserWiring struct {
 	siteGate     *siteGate                 // agent-driven tabs' site rules (browser_site_gate.go)
 	siteRules    atomic.Pointer[siteRules] // kept current by configureSiteRules
 	headless     *headlessBrowsers         // retained pool publication/cleanup owners
+	// fileGateEpoch ends every file navigation gate set before it moved
+	// (browser_document.go): the person has the browser again.
+	fileGateEpoch atomic.Uint64
 
 	stopFanout         context.CancelFunc
 	fanoutDone         chan struct{}

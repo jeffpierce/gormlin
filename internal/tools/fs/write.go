@@ -87,7 +87,7 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 	}
 	var before *fileSnapshot
 	if overwrite && !appendMode {
-		before, err = snapshotFile(path)
+		before, err = snapshotFile(ctx, "write", path)
 		if err != nil && !os.IsNotExist(err) {
 			return it.ToolResult{}, mutationError("could not inspect replacement target", err)
 		}
@@ -132,8 +132,11 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 			return it.ToolResult{}, err
 		}
 		defer unlock()
-		file, created, openErr := openAppend(path)
+		file, created, openErr := openAppend(ctx, path)
 		if openErr != nil {
+			if readDenied(openErr) {
+				return it.ToolResult{}, openErr // logged where it was decided
+			}
 			slog.Default().ErrorContext(ctx, "fs write append open failed", "module", fsModule, "action", "write", "path", path, "error", openErr, "receipt", true)
 			return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be opened for appending", rawPath), openErr)
 		}
@@ -196,7 +199,16 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 // openAppend reports whether this call created the file. Only a create changes
 // the directory, so only a create needs its directory flushed; an append to an
 // existing name must not report a create just because O_CREATE was accepted.
-func openAppend(path string) (*os.File, bool, error) {
+// At the Project tier the read boundary opens it, and refuses a credential file
+// reached by another name before anything is written.
+func openAppend(ctx context.Context, path string) (*os.File, bool, error) {
+	if boundary := it.ReadBoundaryFrom(ctx); boundary != nil {
+		file, created, verdict, err := boundary.OpenAppend(path)
+		if file == nil && err == nil {
+			err = readRefused(ctx, "write", verdict)
+		}
+		return file, created, err
+	}
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if err == nil {
 		return file, true, nil

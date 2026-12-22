@@ -43,8 +43,8 @@ type fileSnapshot struct {
 	data []byte
 }
 
-func snapshotFile(path string) (*fileSnapshot, error) {
-	f, err := os.Open(path)
+func snapshotFile(ctx context.Context, action, path string) (*fileSnapshot, error) {
+	f, err := OpenRead(ctx, action, path)
 	if err != nil {
 		return nil, err
 	}

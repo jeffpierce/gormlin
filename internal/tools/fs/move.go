@@ -106,7 +106,7 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 	}
 
 	crossFilesystem := false
-	if renameErr := publishFile(source, destination, overwrite); renameErr != nil {
+	if renameErr := publishMove(ctx, source, destination, overwrite); renameErr != nil {
 		// file_move.go:87-110 falls back only for a genuine EXDEV. The
 		// platform-specific helper follows file_move_windows.go:15-23 on Windows
 		// and file_move_unix.go:10-17 on Unix; unrelated rename failures surface.
