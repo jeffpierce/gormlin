@@ -115,7 +115,12 @@ func startManagedProcess(opts Options) (*windowsProcessTree, *os.File, *os.File,
 	si.ProcThreadAttributeList = attrs.List()
 	pi := windows.ProcessInformation{}
 	flags := uint32(windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_NO_WINDOW | createUnicodeEnvironment)
-	if err := windows.CreateProcess(nil, cmdLine, nil, nil, true, flags, env, dir, (*windows.StartupInfo)(unsafe.Pointer(&si)), &pi); err != nil {
+	if token := codexToken(); token != 0 {
+		err = windows.CreateProcessAsUser(token, nil, cmdLine, nil, nil, true, flags, env, dir, (*windows.StartupInfo)(unsafe.Pointer(&si)), &pi)
+	} else {
+		err = windows.CreateProcess(nil, cmdLine, nil, nil, true, flags, env, dir, (*windows.StartupInfo)(unsafe.Pointer(&si)), &pi)
+	}
+	if err != nil {
 		return nil, nil, nil, nil, &processTreeError{cause: "process_create"}
 	}
 	created := true

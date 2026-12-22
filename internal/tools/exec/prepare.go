@@ -51,6 +51,11 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 
 	cwd := strings.TrimSpace(p.Workdir)
 	root := workspace.RootFromContext(ctx).Path
+	execution := tools.ExecutionContextFrom(ctx)
+	project := execution.PermissionTier.Tier == seam.PermissionTierProject
+	if project && execution.WorkspaceRoot != "" {
+		root = execution.WorkspaceRoot
+	}
 	if cwd == "" {
 		cwd = root
 	} else if !filepath.IsAbs(cwd) && root != "" {
@@ -59,7 +64,16 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		cwd = filepath.Join(root, cwd)
 	}
 	if cwd == "" {
+		if project {
+			return Prepared{}, projectRefusal(ctx, "project_boundary_unavailable", "The host could not supply the Project-mode read boundary", nil)
+		}
 		return Prepared{}, fmt.Errorf("exec: no workdir supplied and no workspace root resolvable")
+	}
+
+	if project {
+		if err := CheckMachineSecrets(); err != nil {
+			return Prepared{}, projectRefusal(ctx, "machine_secret_readable", "Project-mode commands cannot run here", err)
+		}
 	}
 
 	// Sandbox mode switch: a container agent never reaches the host runtime table.
@@ -71,8 +85,15 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		}
 	}
 
-	execution := tools.ExecutionContextFrom(ctx)
 	full := execution.PermissionTier.Tier == seam.PermissionTierFull
+	var boundary *seam.ProjectReadBoundary
+	if project {
+		var err error
+		boundary, err = t.projectBoundary(ctx, root, cwd, execution.StandingAgentID)
+		if err != nil {
+			return Prepared{}, err
+		}
+	}
 	requestedRuntime := p.Runtime
 	runtimeID := ""
 	executable := p.Command
@@ -81,20 +102,25 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		// Full access with no runtime named: the operator's own login shell.
 		runtimeID, executable, args = filepath.Base(shell), shell, []string{"-lc", p.Command}
 	} else if len(p.Args) == 0 {
-		table, err := t.tableFor(ctx)
-		if err != nil {
-			return Prepared{}, fmt.Errorf("exec: resolve runtime table: %w", err)
-		}
 		runtimeID = requestedRuntime
 		if runtimeID == "" {
 			runtimeID = string(defaultRuntimeID())
 		}
-		r, err := table.Get(ID(runtimeID))
+		r, err := t.runtimeFor(ctx, ID(runtimeID))
 		if err != nil {
 			return Prepared{}, err
 		}
 		executable = r.Path
 		args = r.Argv(p.Command)
+	}
+
+	request := sandbox.Request{}
+	if project {
+		var err error
+		if request, err = t.projectProgram(ctx, runtimeID, executable); err != nil {
+			return Prepared{}, err
+		}
+		executable = request.Executable
 	}
 
 	spec := seam.JobProcessSpec{Executable: executable, Args: args, Env: nil, Workdir: cwd}
@@ -113,10 +139,19 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 			root = cwd
 		}
 		policy := t.confiner.PolicyFor(string(execution.StandingAgentID), false, root)
-		confined, err := t.confiner.Confine(policy, sandbox.Request{Executable: executable, Args: args})
+		policy.Project, policy.OperationID, policy.ToolCallID = boundary, execution.OperationID, execution.ToolCallID
+		request.Executable, request.Args = executable, args
+		confined, err := t.confiner.Confine(policy, request)
 		if err != nil {
+			if project {
+				if errors.Is(err, sandbox.ErrNoMechanism) {
+					return Prepared{}, projectRefusal(ctx, "mechanism_unavailable", "The OS could not start a sandbox with the Project-mode read boundary", err)
+				}
+				return Prepared{}, projectRefusal(ctx, "policy_setup_failed", "The host could not prepare the Project-mode read boundary", err)
+			}
 			return Prepared{}, fmt.Errorf("exec: %w", err)
 		}
+		spec.OnStarted, spec.OnLaunchThread, spec.WindowsEnvironment = confined.OnStarted, confined.OnLaunchThread, confined.Environment
 		spec.Executable, spec.Args, spec.Env, release = confined.Executable, confined.Args, confined.Env, confined.Release
 		spec.Confinement, spec.TempDir = confined.Confinement, confined.Temp
 	}

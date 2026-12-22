@@ -26,5 +26,5 @@ func newSandboxConfiner(authority *config.Authority, cfg config.Config, log *slo
 	} else {
 		cache = filepath.Join(base, "gormlin-sandbox-cache")
 	}
-	return &sandbox.Confiner{Security: security, DataRoot: cfg.DataRoot, CacheRoot: cache, Log: log}
+	return &sandbox.Confiner{Security: security, DataRoot: cfg.DataRoot, CacheRoot: cache, GuardedKeys: projectGuardedKeys(), Log: log}
 }

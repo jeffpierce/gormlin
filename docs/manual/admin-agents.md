@@ -55,7 +55,7 @@ For a saved agent, **Default access** selects Plan, Project, Full, or **Inherit 
 
 This operator-owned setting is kept in configuration, not in agent-writable Palace entries. A watched configuration file can set `standing_agent_permission_tiers`, an object from exact standing agent IDs to `plan`, `project`, or `full`. Omit an agent from that object to inherit Admin; an empty object clears all agent defaults. Existing configurations without this field retain their previous behavior and the Admin default remains Full.
 
-Plan refuses writes and commands. Project limits file tools to the workspace, but commands still use your privileges. Full has no fences. These are host tool policies, not OS isolation.
+Plan refuses writes and commands. Project limits file tools and commands to the workspace and the folders you added; see [what Project commands can reach](admin-tools.md#what-project-commands-can-reach). Full has no fences.
 
 ## Heartbeats
 

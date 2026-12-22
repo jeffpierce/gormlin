@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/provider/codex/appserver"
@@ -14,13 +15,18 @@ import (
 // exact already-qualified source before compact, then re-read its tip so no
 // earlier authorization is reused after a concurrent remote change.
 func qualifyColdCompactionSession(ctx context.Context, req seam.DispatchRequest, source seam.ProviderSession,
-	process managedEndpoint) (seam.ContinuationDecision, bool, error) {
+	process managedEndpoint, log *slog.Logger) (seam.ContinuationDecision, bool, error) {
 	adapter := &Adapter{transport: managedCompactionReader{process: process}}
 	decision := req.Continuation.Decision
 	params, instructions, standingState, err := compactionResumeParams(req, decision)
 	if err != nil {
 		return decision, false, err
 	}
+	project, failure := projectThreadPolicyFor(req, adapter.transport, log)
+	if failure != nil {
+		return decision, false, failure
+	}
+	project.apply(params)
 	params["threadId"] = source.ProviderSessionID
 	// Only the thread's identity is read from the reply. Without this the
 	// resume returns the thread's whole history in one frame, which Codex
@@ -30,6 +36,9 @@ func qualifyColdCompactionSession(ctx context.Context, req seam.DispatchRequest,
 	err = process.Do(ctx, appserver.MethodThreadResume, params, &raw)
 	if err != nil {
 		return reauthorizeCompactionFallback(ctx, req, decision, "thread_resume_failed")
+	}
+	if failure := project.qualify(ctx, appserver.MethodThreadResume+" (host compaction)", raw); failure != nil {
+		return decision, false, failure
 	}
 	var resumed struct {
 		Thread struct {

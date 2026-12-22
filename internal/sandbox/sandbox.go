@@ -8,6 +8,7 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,6 +24,8 @@ import (
 // on every launch so an Admin edit applies to the next child.
 type Confiner struct {
 	Security func() seam.SecurityConfig
+	// ReadProjectBoundary resolves host permissions and protected locations for exec.
+	ReadProjectBoundary func(context.Context, string, seam.OpaqueID) (*seam.ProjectReadBoundary, error)
 	// DataRoot is hidden from confined children, not Full host launches.
 	DataRoot string
 	// DenyRead lists further roots hidden from confined children (browser profile).
@@ -30,7 +33,11 @@ type Confiner struct {
 	// CacheRoot is the tool cache write-limited children use (go-build, Go
 	// modules, npm, pip). It must lie outside DataRoot.
 	CacheRoot string
-	Log       *slog.Logger
+	// GuardedKeys are the HKEY_CURRENT_USER keys closed to Project commands on
+	// Windows (UserEnvironmentKeys). Gormlin changes their permissions, so
+	// tests name scratch keys; with none set Project commands are refused.
+	GuardedKeys []string
+	Log         *slog.Logger
 }
 
 // Policy is the confinement for one child process.
@@ -40,6 +47,10 @@ type Policy struct {
 	Image     string
 	Full      bool
 	Workspace string
+	Project   *seam.ProjectReadBoundary
+	// OperationID and ToolCallID name the call in the Project launch receipt.
+	OperationID seam.OpaqueID
+	ToolCallID  string
 }
 
 // Request is one launch to confine. ExtraEnv entries (NAME=value) are added to
@@ -49,6 +60,9 @@ type Request struct {
 	Executable string
 	Args       []string
 	ExtraEnv   []string
+	// ReadOnly are folders of host-chosen programs a Project command may read,
+	// such as the PowerShell it runs in. The model never supplies them.
+	ReadOnly []string
 }
 
 // Confined is the launch to run instead of the Request. Confinement is set on
@@ -61,6 +75,10 @@ type Confined struct {
 	Temp        string
 	Confinement seam.ChildConfinement
 	Release     func()
+	OnStarted   func(context.Context, int, seam.JobTarget)
+	// Environment and OnLaunchThread are JobProcessSpec's fields of that use.
+	Environment    uintptr
+	OnLaunchThread func(func())
 }
 
 // ErrNoMechanism means this platform has no working confinement; the child is
@@ -102,6 +120,12 @@ func (c *Confiner) Confine(p Policy, r Request) (Confined, error) {
 		log = slog.Default()
 	}
 	confined, launch, w, err := c.confine(p, r)
+	if p.Project != nil {
+		if err == nil {
+			confined.OnStarted = launch.projectStartReceipt(log, p, w, r.Executable)
+		}
+		return confined, err
+	}
 	if err != nil {
 		log.Warn("sandbox child refused", "module", "sandbox", "receipt", true, "agent", p.AgentID,
 			"tier", tierName(p.Full), "mode", string(p.Mode), "executable", filepath.Base(r.Executable), "cause", err.Error(), "effect", "child not started")
@@ -125,6 +149,9 @@ func (c *Confiner) confine(p Policy, r Request) (Confined, launchSpec, wrapped, 
 	default:
 		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: agent %q has unknown sandbox mode %q", p.AgentID, p.Mode)
 	}
+	if p.Full && p.Project != nil {
+		return Confined{}, launchSpec{}, wrapped{}, errors.New("sandbox: a Project boundary requires confined access")
+	}
 	// Full access is unconfined (project lead, 2026-11-10: nothing is blocked under full
 	// access). The child runs as the operator would run it: no OS sandbox, no
 	// hidden data root or credential store, the whole environment. Cost: the
@@ -141,10 +168,16 @@ func (c *Confiner) confine(p Policy, r Request) (Confined, launchSpec, wrapped, 
 	if err != nil {
 		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: workspace: %w", err)
 	}
-	launch := launchSpec{full: p.Full, workspace: workspace, masked: c.maskedRoots()}
+	launch := launchSpec{workspace: workspace}
+	if p.Project == nil {
+		launch.masked = c.maskedRoots()
+	}
 	if !p.Full {
 		if launch.cache, err = c.cacheFolder(); err != nil {
 			return Confined{}, launchSpec{}, wrapped{}, err
+		}
+		if p.Project != nil && !sameSpelling(launch.cache, c.CacheRoot) {
+			return Confined{}, launchSpec{}, wrapped{}, errors.New("sandbox: Project tool cache must not resolve outside its configured path")
 		}
 	}
 	scratch, err := procspawn.WorkerTempRoot()
@@ -160,17 +193,35 @@ func (c *Confiner) confine(p Policy, r Request) (Confined, launchSpec, wrapped, 
 		release()
 		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: temp folder: %w", err)
 	}
-	if err := launch.outsideMasked(); err != nil {
+	if p.Project != nil {
+		launch.project, err = c.projectLaunch(launch, p.Project, r.ReadOnly)
+	} else {
+		err = launch.outsideMasked()
+	}
+	if err != nil {
 		release()
 		return Confined{}, launchSpec{}, wrapped{}, err
 	}
-	w, err := wrap(launch, r.Executable, r.Args)
+	extra := cacheEnv(launch.cache)
+	if p.Project != nil {
+		project, err := projectEnv(launch.temp)
+		if err != nil {
+			release()
+			return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: prepare the command's own settings folder: %w", err)
+		}
+		extra = append(extra, project...)
+	}
+	w, err := c.wrap(launch, r.Executable, r.Args)
 	if err != nil {
 		release()
 		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: %w", err)
 	}
-	env := MinimalEnv(os.Environ(), workspace, launch.temp, append(cacheEnv(launch.cache), r.ExtraEnv...))
-	return Confined{Executable: w.exe, Args: w.args, Env: env, Temp: launch.temp, Confinement: w.confinement, Release: release}, launch, w, nil
+	if w.release != nil {
+		release = func() { w.release(); _ = os.RemoveAll(temp) }
+	}
+	env := MinimalEnv(os.Environ(), workspace, launch.temp, append(extra, r.ExtraEnv...))
+	return Confined{Executable: w.exe, Args: w.args, Env: env, Temp: launch.temp, Confinement: w.confinement, Release: release,
+		Environment: w.environment, OnLaunchThread: w.launchThread}, launch, w, nil
 }
 
 // cacheFolder creates the tool cache on first use.
@@ -196,6 +247,14 @@ type wrapped struct {
 	mechanism   string
 	confinement seam.ChildConfinement
 	changes     []string
+	// environment is the Windows process security environment, release what
+	// to undo after the child has ended, launchThread the Linux thread to
+	// start it from.
+	environment  uintptr
+	release      func()
+	launchThread func(func())
+	// socketGuard names what keeps a Linux Project child off host sockets.
+	socketGuard string
 }
 
 type launchSpec struct {
@@ -204,6 +263,7 @@ type launchSpec struct {
 	temp      string
 	cache     string
 	masked    []string
+	project   *projectLaunch
 }
 
 func (l launchSpec) writeRoots() []string {

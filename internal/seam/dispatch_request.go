@@ -40,6 +40,8 @@ type DispatchRequest struct {
 	// AssignedWorktree names the checkout for a worker, including inbox
 	// turns whose triggering command has no grant. It conveys no permission.
 	AssignedWorktree string `json:"-"`
+	// ProjectReadBoundary is the read policy for a Project-mode native turn.
+	ProjectReadBoundary *ProjectReadBoundary `json:"-"`
 	// Command is the accepted command. Its identity coordinates are read-only
 	// to the adapter.
 	Command SendCommand

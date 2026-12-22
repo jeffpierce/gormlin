@@ -64,7 +64,7 @@ func TestProjectHeadlessBrowserFiles(t *testing.T) {
 	})
 	cfg := config.Defaults().WithDataRoot(data)
 	cfg.Tools.WorkspaceRoot = project
-	reg, _, _, err := buildToolRegistry(ctx, cfg, "project-headless-witness", nil, nil, nil, log)
+	reg, _, _, err := buildToolRegistry(ctx, cfg, "project-headless-witness", nil, nil, nil, log, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

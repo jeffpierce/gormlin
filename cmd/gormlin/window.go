@@ -55,7 +55,11 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	if err != nil {
 		return "", preSurfaceFailure("window-jobs", err)
 	}
-	registry, _, workspaceRoot, err := buildToolRegistry(ctx, d.cfg, string(d.standing.ConversationID), commandJobs, jobFiles, d.configAuthority, log)
+	var w *windowStartup
+	readProjectBoundary := func(ctx context.Context, root string, agent seam.OpaqueID) (*seam.ProjectReadBoundary, error) {
+		return w.readExecProjectBoundary(ctx, root, agent)
+	}
+	registry, _, workspaceRoot, err := buildToolRegistry(ctx, d.cfg, string(d.standing.ConversationID), commandJobs, jobFiles, d.configAuthority, log, readProjectBoundary)
 	if err != nil {
 		return "", preSurfaceFailure("window-tools", err)
 	}
@@ -128,7 +132,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	host, shellHandle := prelude.host, prelude.shellHandle
 	harnessSecure := &harnessSecureProbe{}
 	registerHarnessScreenshot(registry, host, shellHandle, objects, harnessSecure, log)
-	w := &windowStartup{publishedCh: make(chan struct{}), ctx: ctx, cancel: cancel, d: d, startup: startup, computer: computer,
+	w = &windowStartup{publishedCh: make(chan struct{}), ctx: ctx, cancel: cancel, d: d, startup: startup, computer: computer,
 		harnessSecure: harnessSecure,
 		jobs:          commandJobs, jobFiles: jobFiles, registry: registry, store: store,
 		surface: surface, objects: objects, lanes: lanes, sh: sh, log: log}

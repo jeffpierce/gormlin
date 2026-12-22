@@ -52,7 +52,7 @@ func (a *ManagedAdapter) CompactContext(ctx context.Context, req seam.DispatchRe
 	if effective.Mode != seam.ContinuationResume {
 		return result, nil
 	}
-	effective, ready, err := qualifyColdCompactionSession(ctx, req, source, process)
+	effective, ready, err := qualifyColdCompactionSession(ctx, req, source, process, a.log)
 	if err != nil {
 		return result, err
 	}
@@ -154,6 +154,12 @@ func (r managedCompactionReader) Do(ctx context.Context, method string, params a
 }
 func (managedCompactionReader) Notifications() <-chan InboundMessage { return nil }
 func (managedCompactionReader) Close() error                         { return nil }
+func (r managedCompactionReader) ServerUserAgent() string {
+	if p, ok := r.process.(interface{ UserAgent() string }); ok {
+		return p.UserAgent()
+	}
+	return ""
+}
 
 // awaitNativeCompaction waits for Codex to finish the compaction turn. A turn
 // that ends without a compaction item ends the wait with Codex's own error;
