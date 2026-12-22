@@ -99,6 +99,9 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 		}
 	}
 	mutationStep("checked")
+	if err := from.checkInside(ctx, destination); err != nil {
+		return tools.ToolResult{}, err // logged where it was decided
+	}
 	if err := to.make(); err != nil {
 		return parentFailed(err)
 	}

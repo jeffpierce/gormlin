@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -121,6 +122,17 @@ func (w *LinkWalk) Files(root string, found func(LinkedFile) error) error {
 		return failed
 	}
 	return err
+}
+
+// Names is how many names (hard links) the file at path has. A link is not
+// followed.
+func Names(path string) (uint64, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return 0, err
+	}
+	file, err := linkedFile(path, fs.FileInfoToDirEntry(info))
+	return file.Names, err
 }
 
 func (w *LinkWalk) unreadable(path string, err error) error {
