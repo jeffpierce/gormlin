@@ -115,7 +115,7 @@ func (b *browserWiring) keepFromWebRTC(ctx context.Context, id int, action strin
 			return nil
 		}
 		var free bool
-		free, err = b.adapter.host.SettleWebRTC(ctx, id)
+		free, err = b.adapter.host.SettleWebRTC(ctx, id, cef.WebRTCPageWait)
 		d.webRTC.free.Store(err == nil && free)
 		b.log.Info("browser webrtc blocked", "module", "browser", "receipt", true, "tab_id", d.tabID, "browser_id", id,
 			"operation_id", d.operation, "agent_id", d.agent, "action", action, "page_made_under_rules", free, "error", errText(err))

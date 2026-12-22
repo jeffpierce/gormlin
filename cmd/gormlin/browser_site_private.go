@@ -40,7 +40,7 @@ func (b *browserWiring) guardPrivateBrowser(ctx context.Context, session *cef.Fe
 	if err := b.adapter.host.DenyWebRTC(ctx, id); err != nil {
 		return err
 	}
-	if free, err := b.adapter.host.SettleWebRTC(ctx, id); err != nil || !free {
+	if free, err := b.adapter.host.SettleWebRTC(ctx, id, cef.WebRTCNewBrowserWait); err != nil || !free {
 		return errors.Join(errors.New("browser: the new browser could not be kept from WebRTC"), err)
 	}
 	d.webRTC.free.Store(true)
