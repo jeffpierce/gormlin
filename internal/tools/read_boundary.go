@@ -56,6 +56,10 @@ type ReadBoundary struct {
 	mu    sync.Mutex
 	stats map[string]os.FileInfo // per call: ancestors looked at, nil when missing
 	links linkIndex              // per call: credential files with several names
+
+	decided   []*decidedPlace // what the call's permission decision was made about
+	again     []func() bool   // each repeats a permission decision of the call
+	operation string          // for the logs
 }
 
 type boundaryFolder struct {
@@ -94,6 +98,9 @@ type ReadVerdict struct {
 	// missing why there was none. What is opened on the verdict must be it.
 	checked os.FileInfo
 	missing error
+	// decided: Path is where the call's permission decision was made about, so
+	// what is opened must also still be there.
+	decided bool
 }
 
 // NewReadBoundary builds the boundary for one call. Relative paths are taken

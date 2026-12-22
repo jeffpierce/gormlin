@@ -43,7 +43,11 @@ func (f *Family) guardFileNavigation(ctx context.Context, action string) {
 		if resource {
 			source = "page_resource"
 		}
-		readCtx := tools.WithReadBoundary(gateCtx, boundary.Renewed())
+		opening := boundary.Renewed()
+		if path, isFile, err := tools.FileURLPath(url); isFile && err == nil && !resource {
+			opening = boundary.RenewedFor(path) // the page the action was decided about
+		}
+		readCtx := tools.WithReadBoundary(gateCtx, opening)
 		file, err := f.openFileDocument(readCtx, action, source, url)
 		// A page missing one image still loaded, so that is only logged.
 		if err != nil && !resource && !errors.Is(err, fs.ErrNotExist) {

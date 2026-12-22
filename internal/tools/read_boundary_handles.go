@@ -19,6 +19,7 @@ type DirHandle struct {
 	boundary *ReadBoundary
 	root     *os.Root
 	verdict  ReadVerdict
+	decided  *decidedEntry // what a mutation in this folder was decided about
 }
 
 // OpenDir opens an allowed verdict's folder and proves the handle.
@@ -111,12 +112,18 @@ func (d *DirHandle) CheckChild(name, raw string) (fs.FileInfo, ReadVerdict, erro
 		}
 	}
 	if leadsElsewhere(info) {
-		return info, d.checkLink(name, raw), nil
+		if !d.HoldsDecided(name, info) {
+			return info, replacedVerdict(raw, entry.Path, notTheDecidedPlace), nil
+		}
+		return info, d.decidedLink(name, raw, d.checkLink(name, raw)), nil
 	}
 	for _, root := range b.credentials {
 		if root.info != nil && os.SameFile(info, root.info) {
 			return info, credentialVerdict(entry.Path, root.class), nil
 		}
+	}
+	if !d.HoldsDecided(name, info) {
+		return info, replacedVerdict(raw, entry.Path, notTheDecidedPlace), nil
 	}
 	entry.checked = info
 	return info, entry, nil

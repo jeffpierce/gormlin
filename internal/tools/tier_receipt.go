@@ -54,7 +54,7 @@ func admissionResource(family, action string, args map[string]any, roots []strin
 		}
 		return resource
 	case "exec":
-		return Resource{Kind: "process", Primary: "command", Secondary: stringValue(args, "workdir")}
+		return Resource{Kind: "process", Primary: "command", Secondary: strings.TrimSpace(stringValue(args, "workdir"))}
 	case "browser":
 		if strings.HasPrefix(action, "webmcp_") {
 			return Resource{Kind: "webmcp", Primary: stringValue(args, "tool")}

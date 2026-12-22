@@ -23,6 +23,7 @@ type WriteFolder struct {
 	Name    string // the entry
 	Missing []string
 	path    string
+	decided *decidedEntry
 }
 
 // OpenWriteFolder opens the folder that holds path, proven to be in the
@@ -35,6 +36,10 @@ func (b *ReadBoundary) OpenWriteFolder(path string) (*WriteFolder, ReadVerdict, 
 		return nil, ReadVerdict{}, err
 	}
 	out := &WriteFolder{Name: filepath.Base(path), path: path}
+	var ok bool
+	if out.decided, ok = b.decidedWrite(path); !ok {
+		return nil, replacedVerdict(path, path, "the permission decision was not made about this path"), nil
+	}
 	folder := filepath.Dir(path)
 	if folder == path || !filepath.IsLocal(out.Name) {
 		return nil, ReadVerdict{}, &os.PathError{Op: "open", Path: path, Err: fs.ErrInvalid}
@@ -44,6 +49,8 @@ func (b *ReadBoundary) OpenWriteFolder(path string) (*WriteFolder, ReadVerdict, 
 		if !verdict.Allowed {
 			return nil, verdict, nil
 		}
+		verdict.decided = out.decided != nil
+		at := verdict.Path
 		dir, verdict, err := b.OpenDir(verdict, folder)
 		if errors.Is(err, fs.ErrNotExist) && filepath.Dir(folder) != folder {
 			out.Missing = append([]string{filepath.Base(folder)}, out.Missing...)
@@ -56,6 +63,10 @@ func (b *ReadBoundary) OpenWriteFolder(path string) (*WriteFolder, ReadVerdict, 
 			return nil, verdict, err
 		}
 		out.Dir = dir
+		if out.decided != nil && !b.inDecidedFolder(out, at) {
+			_ = dir.Close()
+			return nil, replacedVerdict(path, at, notTheDecidedPlace), nil
+		}
 		break
 	}
 	if len(out.Missing) == 0 {
@@ -82,6 +93,12 @@ func (w *WriteFolder) checkEntry() (*WriteFolder, ReadVerdict, error) {
 	if refused, ok := w.Dir.writableEntry(w.Name, w.path); !ok {
 		_ = w.Dir.Close()
 		return nil, refused, nil
+	}
+	if w.decided != nil {
+		if refused, ok := w.Dir.takeDecided(w.decided, w.path); !ok {
+			_ = w.Dir.Close()
+			return nil, refused, nil
+		}
 	}
 	return w, w.Dir.verdict, nil
 }
@@ -156,6 +173,7 @@ func (d *DirHandle) writableEntry(name, raw string) (ReadVerdict, bool) {
 func (d *DirHandle) entryVerdict(name string) ReadVerdict {
 	verdict := d.verdict
 	verdict.Path, verdict.checked, verdict.missing = filepath.Join(verdict.Path, name), nil, nil // not yet known for the entry
+	verdict.decided = false
 	return verdict
 }
 
@@ -183,7 +201,20 @@ func (d *DirHandle) Rename(name, raw string, to *DirHandle, toName string, overw
 	if info, err := to.root.Lstat(toName); overwrite && err == nil && info.IsDir() {
 		return verdict, &os.LinkError{Op: "rename", Old: raw, New: to.entryVerdict(toName).Path, Err: fs.ErrExist}
 	}
-	return d.rename(name, raw, verdict, to, toName, overwrite, only)
+	if only == nil && d.decided != nil && name == d.decided.name {
+		only = d.decided.spot.info
+	}
+	if only != nil && !d.HoldsDecided(name, only) {
+		return replacedVerdict(raw, verdict.Path, notTheDecidedPlace), nil
+	}
+	if info, err := to.root.Lstat(toName); overwrite && err == nil && !to.HoldsDecided(toName, info) {
+		return replacedVerdict(to.entryVerdict(toName).Path, to.verdict.Path, notTheDecidedPlace), nil
+	}
+	verdict, err := d.rename(name, raw, verdict, to, toName, overwrite, only)
+	if err == nil && verdict.Allowed {
+		to.nowHolds(toName, only)
+	}
+	return verdict, err
 }
 
 // OpenAppend opens the entry name to append to it, or creates it (created is
@@ -193,6 +224,9 @@ func (d *DirHandle) OpenAppend(name, raw string) (file *os.File, created bool, v
 	verdict = d.entryVerdict(name)
 	file, err = d.root.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err == nil {
+		if info, err := file.Stat(); err == nil {
+			d.nowHolds(name, info)
+		}
 		return file, true, verdict, nil
 	}
 	if !errors.Is(err, fs.ErrExist) {
@@ -207,6 +241,8 @@ func (d *DirHandle) OpenAppend(name, raw string) (file *os.File, created bool, v
 		info, infoErr := file.Stat()
 		if entryErr != nil || infoErr != nil || !os.SameFile(entry, info) {
 			opened, ok = changedVerdict(raw, verdict.Path, "the file opened to append to is not the entry in the checked folder: it was replaced meanwhile"), false
+		} else if !d.HoldsDecided(name, info) {
+			opened, ok = replacedVerdict(raw, verdict.Path, notTheDecidedPlace), false
 		}
 	}
 	if !ok {

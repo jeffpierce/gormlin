@@ -115,7 +115,7 @@ func listWalkRoot(ctx context.Context, directory string, patterns []string, abso
 
 func existingDirectoryAncestor(ctx context.Context, candidate string) (string, error) {
 	for {
-		info, err := statRead(ctx, "list", candidate)
+		info, err := statBeside(ctx, "list", candidate)
 		if err == nil {
 			if info.IsDir() {
 				return candidate, nil

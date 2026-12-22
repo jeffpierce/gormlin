@@ -77,14 +77,17 @@ func projectWriteGitMetadataSpelling(raw string, roots []string) bool {
 }
 
 func (p TierPolicy) projectWriteCredentialRefusal(ctx context.Context, origin Origin, family, action string, resource Resource) (ReadVerdict, string, string, bool) {
-	boundary := p.projectReadBoundary(ctx, origin, family)
+	boundary, _ := ctx.Value(tierReadBoundaryKey{}).(*ReadBoundary)
+	if boundary == nil {
+		boundary = p.projectReadBoundary(ctx, origin, family)
+	}
 	paths := []string{resource.Primary}
 	if resource.Secondary != "" {
 		paths = append(paths, resource.Secondary)
 	}
 	verdicts := make([]ReadVerdict, len(paths))
 	for i, raw := range paths {
-		verdicts[i] = boundary.Check(raw)
+		verdicts[i] = boundary.decisionVerdict(raw)
 	}
 	classAt := func(index int) string {
 		if index >= len(verdicts) {

@@ -139,7 +139,7 @@ func writeTarget(ctx context.Context, action, path string) (string, error) {
 	if boundary == nil {
 		return contentTarget(path)
 	}
-	verdict := boundary.Check(path)
+	verdict := boundary.CheckDecided(path)
 	if !verdict.Allowed {
 		return "", readRefused(ctx, action, verdict)
 	}

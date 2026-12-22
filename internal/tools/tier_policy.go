@@ -102,7 +102,7 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 			if boundary == nil {
 				boundary = p.projectReadBoundary(ctx, origin, family)
 			}
-			verdict := boundary.Check(target)
+			verdict := boundary.decisionVerdict(target)
 			readAttrs = verdict.Attrs()
 			if !verdict.Allowed {
 				decision = Decision{Reason: verdict.RefusalReason()}

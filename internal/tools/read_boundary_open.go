@@ -17,6 +17,18 @@ const ReadPathReplaced = "replaced"
 // file and nil error; err is an open failure on an allowed path.
 func (b *ReadBoundary) Open(raw string) (*os.File, ReadVerdict, error) {
 	verdict := b.Check(raw)
+	if lexical, err := b.lexicalPath(raw); err == nil && verdict.Allowed && b.placeOf(lexical) != nil {
+		verdict = b.hold(b.placeOf(lexical), raw, verdict)
+	}
+	if !verdict.Allowed {
+		return nil, verdict, nil
+	}
+	return b.OpenVerdict(verdict, raw)
+}
+
+// OpenDecided is Open for a call that opens only what it was decided about.
+func (b *ReadBoundary) OpenDecided(raw string) (*os.File, ReadVerdict, error) {
+	verdict := b.CheckDecided(raw)
 	if !verdict.Allowed {
 		return nil, verdict, nil
 	}
@@ -56,7 +68,6 @@ func openFailed(raw string, verdict ReadVerdict, err error) (ReadVerdict, error)
 // confirmOpen proves an open file: where the operating system says it is must
 // be allowed, and it must be the file the verdict was given for, if it was
 // given for one. The verdict it returns names the file as the system does.
-
 func (b *ReadBoundary) confirmOpen(file *os.File, raw string, verdict ReadVerdict) (ReadVerdict, bool) {
 	final, err := finalPathOf(file)
 	if err != nil && !errors.Is(err, pathid.ErrUnsupported) {
@@ -69,6 +80,9 @@ func (b *ReadBoundary) confirmOpen(file *os.File, raw string, verdict ReadVerdic
 		if opened.Allowed {
 			if !verdict.isChecked(file) {
 				return replacedVerdict(raw, final, notTheCheckedEntry), false
+			}
+			if verdict.decided && final != verdict.Path && !verdict.stillLeads(file) {
+				return replacedVerdict(raw, final, notTheDecidedPlace), false
 			}
 			verdict.Path = final
 			return b.confirmNotCredentialLink(file, raw, verdict)

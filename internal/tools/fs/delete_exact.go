@@ -75,6 +75,10 @@ func planDelete(ctx context.Context, project, path string, recursive bool) (*del
 		p.close()
 		return nil, err
 	}
+	if folder.held() && !folder.dir.HoldsDecided(p.leaf, p.entries[0].info) {
+		p.close()
+		return nil, folder.refuse(folder.dir.Verdict().Replaced(clean))
+	}
 	return p, nil
 }
 

@@ -113,7 +113,7 @@ func (w *boundedWalk) Walk(ctx context.Context, action string, fn func(path stri
 			return fn(path, entry, err, walkItem{walk: w, ctx: ctx, action: action, path: path, admitted: true})
 		})
 	}
-	verdict := w.boundary.Check(w.root)
+	verdict := w.boundary.CheckDecided(w.root)
 	if !verdict.Allowed {
 		return readRefused(ctx, action, verdict)
 	}
@@ -159,7 +159,7 @@ func (w *boundedWalk) walkFile(item walkItem, entry fs.DirEntry, fn func(string,
 	if err != nil {
 		return fn(w.root, entry, err, walkItem{walk: w, ctx: item.ctx, action: item.action, path: w.root})
 	}
-	if !verdict.Allowed {
+	if verdict = item.verdict.Keep(w.root, verdict); !verdict.Allowed {
 		return readRefused(item.ctx, item.action, verdict)
 	}
 	item.verdict, item.dir, item.info = verdict, dir, info
