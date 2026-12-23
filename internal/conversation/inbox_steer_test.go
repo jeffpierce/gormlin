@@ -43,10 +43,10 @@ func TestInboxSteerDeliversOrReturnsToWaiting(t *testing.T) {
 	s, target, cmd := inboxSteerFixture(t)
 	first, second := cmd.InboxItems[0], cmd.InboxItems[1]
 	operation := seam.NewOpaqueID()
-	if ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, operation, first); err != nil || !ok {
+	if _, ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, operation, first); err != nil || !ok {
 		t.Fatalf("prepare: ok=%v err=%v", ok, err)
 	}
-	if ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, operation, first); err != nil || ok {
+	if _, ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, operation, first); err != nil || ok {
 		t.Fatalf("an item already handed to the turn was handed over again: ok=%v err=%v", ok, err)
 	}
 	if err := s.FinishInbox(ctx, []seam.OpaqueID{first}, operation, seam.InboxStateDelivered, ""); err != nil {
@@ -55,7 +55,7 @@ func TestInboxSteerDeliversOrReturnsToWaiting(t *testing.T) {
 	if item, ok := s.ReadInboxItem(first); !ok || item.State != seam.InboxStateDelivered {
 		t.Fatalf("delivered item: %+v", item)
 	}
-	if ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, operation, second); err != nil || !ok {
+	if _, ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, operation, second); err != nil || !ok {
 		t.Fatalf("prepare second: ok=%v err=%v", ok, err)
 	}
 	if err := s.FinishInbox(ctx, []seam.OpaqueID{second}, operation, seam.InboxStatePending, ""); err != nil {

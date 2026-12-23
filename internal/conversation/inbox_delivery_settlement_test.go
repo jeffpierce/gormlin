@@ -40,7 +40,7 @@ func TestInboxSettlementRetryPreservesWorkingHistory(t *testing.T) {
 		}
 	}
 	defer func() { work.mu.Lock(); delete(work.turns, op); work.mu.Unlock() }()
-	if ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, op, id); err != nil || !ok {
+	if _, ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, op, id); err != nil || !ok {
 		t.Fatalf("prepare: %t %v", ok, err)
 	}
 	f := s.flight()
