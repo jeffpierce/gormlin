@@ -91,11 +91,14 @@ export interface AdminViewProps {
   /** Shows the Browser stage, where a sign-in's secure tab opens. */
   readonly onOpenBrowser?: () => void;
   readonly topology: ProviderTopologyObservation;
+  /** The agent whose heartbeats the Agents section shows next; onAgentFocused clears it once handled. */
+  readonly agentFocus?: string;
+  readonly onAgentFocused?: () => void;
   readonly section?: AdminSection;
   readonly onSectionChange?: (section: AdminSection) => void;
 }
 
-export function AdminView({ displayControls, client, memoryBank, memorySemantic, memoryIndex, memoryGraph, alerts, alertActivation, onOpenAlertEvent, conversationId, ready, bindings = [], onNewAgentConversation, onResumeConversation, conversationArchive, commandJobs, runListObservation, teamsChannels, selectedRunId, onSelectRun, holdsOpen, onHoldsOpenChange, jobRunsOpen, onJobRunsOpenChange, onOpenUsage, onOpenSetup, onOpenBrowser, topology, section, onSectionChange }: AdminViewProps) {
+export function AdminView({ displayControls, client, memoryBank, memorySemantic, memoryIndex, memoryGraph, alerts, alertActivation, onOpenAlertEvent, conversationId, ready, bindings = [], onNewAgentConversation, onResumeConversation, conversationArchive, commandJobs, runListObservation, teamsChannels, selectedRunId, onSelectRun, holdsOpen, onHoldsOpenChange, jobRunsOpen, onJobRunsOpenChange, onOpenUsage, onOpenSetup, onOpenBrowser, topology, agentFocus, onAgentFocused, section, onSectionChange }: AdminViewProps) {
   const [localSection, setLocalSection] = useState<AdminSection>('general');
   const [query, setQuery] = useState('');
   const requestedSection = section ?? localSection;
@@ -139,7 +142,7 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
         <p className="adminView__srOnly" role="status">{searchAnnouncement}</p>
         {keepGeneral && <div hidden={activeSection !== 'general'}><GeneralPanel visible={activeSection === 'general'} onUnsavedChange={onGeneralUnsaved} client={client} displayControls={displayControls} headerAction={onOpenSetup && <div className="adminView__sectionAction"><button type="button" onClick={onOpenSetup}>Open setup wizard</button></div>} /></div>}
         {activeSection === 'providers' && <section className="adminView__section" aria-labelledby="admin-providers-heading"><header className="adminView__pageHeader"><h1 id="admin-providers-heading">Providers</h1></header><ProviderAccountsPanel client={client} observation={topology} /></section>}
-        {keepAgents && <section className="adminView__section" hidden={activeSection !== 'agents'} aria-labelledby="admin-agents-heading"><header className="adminView__pageHeader"><h1 id="admin-agents-heading">Agents</h1><p>Manage standing agent identities and instructions.</p></header><StandingAgentsPanel onUnsavedChange={onAgentsUnsaved} client={client} topology={topology} onNewAgentConversation={onNewAgentConversation} /></section>}
+        {keepAgents && <section className="adminView__section" hidden={activeSection !== 'agents'} aria-labelledby="admin-agents-heading"><header className="adminView__pageHeader"><h1 id="admin-agents-heading">Agents</h1><p>Manage standing agent identities and instructions.</p></header><StandingAgentsPanel focusAgent={agentFocus} onAgentFocused={onAgentFocused} onUnsavedChange={onAgentsUnsaved} client={client} topology={topology} onNewAgentConversation={onNewAgentConversation} /></section>}
         {activeSection === 'teamsChannels' && teamsChannels}
         {activeSection === 'usage' && <section className="adminView__section" aria-labelledby="admin-usage-heading"><header className="adminView__pageHeader"><h1 id="admin-usage-heading">Usage &amp; limits</h1><p title="Review configured request ceilings and observed account attribution.">Review request limits and observed account usage.</p></header>{onOpenUsage && <div className="adminView__sectionAction"><button type="button" onClick={onOpenUsage}>Open usage details</button></div>}<RequestPolicyPanel client={client} /><PricingPanel client={client} /></section>}
         {activeSection === 'alerts' && <AlertsCeilingsSurface client={client} notifications={alerts} activation={alertActivation} onOpenEvent={onOpenAlertEvent} active={activeSection === 'alerts'} onOpenUsage={onOpenUsage} />}

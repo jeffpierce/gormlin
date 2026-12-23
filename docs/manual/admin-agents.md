@@ -70,8 +70,14 @@ Each saved heartbeat shows its instruction, its timing, and `Next due` (or `Save
 
 - **Pause new occurrences** (while it is enabled): stops new occurrences. Work already queued or accepted is unchanged. A schedule paused this way is marked `Paused by Pause all` when applicable.
 - **Edit heartbeat**: loads it into the form below.
-- **Read occurrence history**: shows up to 20 recent occurrences, each with its number, due time and outcome (for example delivery failed or held). When an occurrence is stuck and releasable, **Release occurrence N** frees that exact occurrence so the next one can proceed.
+- **Read occurrence history**: shows up to 20 recent occurrences, each with its number, due time and outcome (for example delivery failed or held). **Release occurrence N** takes back a run that is still queued, or marks a run that is over as dealt with, which clears its reason and its alert. It never runs anything again and leaves the other runs alone.
 - Select **Delete heartbeat**, then **Confirm delete heartbeat**. **Keep heartbeat** closes the confirmation. A heartbeat can fire while confirmation is open. Confirming still deletes that schedule, and work already queued is unchanged.
+
+One run at a time: a run blocks the next due one only while it can still run, that is while it waits to be queued, is queued, or is running (also while it waits for your permission or at a ceiling). A run that ended, however it ended, never blocks the next one.
+
+- If a due run cannot be put in the agent's inbox, for example because Gormlin has only just started, it is tried again for up to 15 minutes, also across a restart. After that it ends as held. A cause that cannot clear by itself, such as a deleted conversation or an agent that is turned off, ends it at once.
+- A run that was queued or running when Gormlin closed ends as interrupted, because it may have partly run.
+- When a run ends as failed, interrupted or held, the heartbeat shows the reason until a run completes or you release that run, and you get one [alert](admin-limits.md#which-events-reach-which-channel) naming the agent, the schedule and the cause. Later bad runs update that alert instead of adding more. **View schedule** on it opens this page at the agent's heartbeats. A run you cancelled or took out of the inbox raises none.
 
 The form below is titled **New heartbeat** (or **Edit heartbeat**, with **Cancel edit**):
 
