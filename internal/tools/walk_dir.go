@@ -13,8 +13,8 @@ import (
 // the rules decide about, and what is listed or read on it must be that entry.
 
 // Judge is CheckChild for an entry as ReadDir gave it. The metadata is nil for
-// a plain file the listing did not identify when identify is false: no rule is
-// about a single file then, and asking about each one takes time.
+// a plain file the listing did not identify when identify is false: a rule can
+// be about it only by its name then, and looking at each one takes time.
 func (d *DirHandle) Judge(entry fs.DirEntry, raw string, identify bool) (fs.FileInfo, ReadVerdict, error) {
 	name := entry.Name()
 	if d.boundary != nil {

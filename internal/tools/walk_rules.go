@@ -87,15 +87,17 @@ type WalkRules struct {
 	root        string
 	place       *walkPlace // nil when a read boundary holds the root, or none was recorded
 	points      []rulePoint
-	files       bool            // a rule can be about a single file
-	shown       map[string]bool // by real path of a folder
+	names       map[string]struct{} // see nameRules
+	files       bool                // a rule was about a single file, or about nothing yet
+	shown       map[string]bool     // by real path of a folder
 	left, asked int
+	byName      int // entries at a rule's path that were not there when the walk began
 	evaluated   int
 	rules       []string
 }
 
-// rulePoint is a path a rule names, or the root of the checkout, compared the way pathid.Covers does: by
-// file identity, or by spelling when nothing is there.
+// rulePoint is a path a rule names, or the root of the checkout, and what was
+// there when the walk began.
 type rulePoint struct {
 	raw, path string
 	info      os.FileInfo
@@ -132,6 +134,7 @@ func NewWalkRules(ctx context.Context, root, real string) *WalkRules {
 		// A name in the checkout can be a file where the operator has a folder.
 		w.files = w.files || w.call.operator(real) != real || w.checkoutBelow(real) != ""
 	}
+	w.nameRules()
 	return w
 }
 
@@ -144,12 +147,16 @@ func (w *WalkRules) pathRules() int {
 }
 
 // JudgesFiles reports whether a plain file can be decided otherwise than the
-// folder that holds it.
+// folder that holds it for which file it is, not only for its name.
 func (w *WalkRules) JudgesFiles() bool { return w != nil && w.files }
 
 // ShowsPlain decides an entry that is no link, in a folder the walk shows.
-// real is its real path.
+// real is its real path. A file is known by its name alone when info is nil,
+// or when no rule was about a file as the walk began.
 func (w *WalkRules) ShowsPlain(real string, info fs.FileInfo) bool {
+	if (info == nil || !info.IsDir() && !w.files) && !w.named(real) {
+		return true
+	}
 	return !w.ruledAt(real, info) || w.decide(real)
 }
 
@@ -183,29 +190,13 @@ func (w *WalkRules) ShowsLink(real string, target fs.FileInfo) bool {
 }
 
 func (w *WalkRules) ruledAt(real string, info fs.FileInfo) bool {
-	if w.namedBy(real, info) {
-		return true
+	if !w.named(real) {
+		return w.identified(real, info)
 	}
-	seen := w.call.operator(real)
-	if seen == real {
-		return false
+	if !w.same(info) {
+		w.byName++
 	}
-	info, _ = os.Stat(seen)
-	return w.namedBy(seen, info)
-}
-
-func (w *WalkRules) namedBy(path string, info fs.FileInfo) bool {
-	for i := range w.points {
-		point := &w.points[i]
-		if point.info == nil {
-			if path == point.raw || path == point.path {
-				return true
-			}
-		} else if info != nil && info.IsDir() == point.info.IsDir() && os.SameFile(info, point.info) {
-			return true
-		}
-	}
-	return false
+	return true
 }
 
 // decide asks the authority. A walk never asks the operator: an Ask holds only
@@ -249,5 +240,5 @@ func (w *WalkRules) Log(ctx context.Context) {
 	}
 	slog.InfoContext(ctx, "fs walk decided by the operator's permission rules", "module", "tools", "receipt", true,
 		"operation_id", w.call.operation, "action", w.call.action, "left_out", w.left, "unanswered_asks", w.asked,
-		"path_rules", w.pathRules(), "worker_checkout", boundedTarget(w.call.checkout), "rules", w.rules, "evaluations", w.evaluated)
+		"path_rules", w.pathRules(), "worker_checkout", boundedTarget(w.call.checkout), "rules", w.rules, "evaluations", w.evaluated, "asked_by_name_only", w.byName)
 }

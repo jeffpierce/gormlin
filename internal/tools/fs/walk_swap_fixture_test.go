@@ -28,6 +28,7 @@ type swapFixture struct {
 	rules    []seam.PermissionRule
 	registry *tools.Registry
 	decided  func()
+	grant    *seam.OperatorGrantSnapshot // of a worker, see asWorker
 }
 
 type noSwapConfig struct{ seam.ConfigControl }
@@ -113,7 +114,8 @@ func (s *swapFixture) needFileLinks() {
 
 func (s *swapFixture) call(tier seam.PermissionTier, args map[string]any) tools.ToolResult {
 	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{OperationID: "op", WorkspaceRoot: s.p,
-		AcceptedOrigin: &seam.AcceptedOrigin{}, PermissionTier: seam.ResolvedPermissionTier{Tier: tier, Source: seam.PermissionTierSourceConversation}})
+		AcceptedOrigin: &seam.AcceptedOrigin{}, OperatorGrant: s.grant, CheckOperatorGrant: grantStands,
+		PermissionTier: seam.ResolvedPermissionTier{Tier: tier, Source: seam.PermissionTierSourceConversation}})
 	raw, _ := json.Marshal(args)
 	result, err := s.registry.Run(ctx, tools.ToolCall{ID: "call", Name: "fs", Arguments: raw})
 	s.check(err)
