@@ -140,7 +140,15 @@ func Estimate(req seam.DispatchRequest) int64 {
 	var b strings.Builder
 	b.WriteString(req.ContextSummary)
 	b.WriteString(req.Keyframe)
-	b.WriteString(seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents, false))
+	for _, addition := range req.HostPromptAppends {
+		b.WriteString(addition.Text)
+	}
+	if req.Binding.ExecutionMode == seam.ExecutionModeOrdinary {
+		req.History = req.History.WithRetainedSentKeyframes()
+	}
+	if seam.SentGoalControlCount(req.HostPromptAppends) == 0 {
+		b.WriteString(seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents))
+	}
 	b.WriteString(provider.HostContextInstructions(req))
 	if req.History.Recovery != nil {
 		b.WriteString(req.History.Recovery.Text)
@@ -189,7 +197,7 @@ func EstimateBytes(n int) int64 { return (int64(n) + 2) / 3 }
 // entries and closed current-operation tool cohorts until the requested tail
 // budget is met (or no safe unit remains).
 func Prepare(req seam.DispatchRequest, cp *seam.ContextCheckpoint, keepTailTokens int64, views ...string) (Plan, error) {
-	view := SourceViewAttributed
+	view := SourceViewOnce
 	if len(views) > 1 {
 		return Plan{}, errors.New("multiple summary source views requested")
 	}

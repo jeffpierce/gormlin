@@ -92,6 +92,17 @@ func captureFrom(ctx context.Context, repository, base string, paths []string, k
 	if ctx, err = tools.WithProjectRepository(ctx, "review", "review_publish", root); err != nil {
 		return out, err
 	}
+	// An isolated task publishes all changes, not only the paths in the
+	// tool request. Decide the complete manifest before reading any image.
+	if tools.HasLocalReadRules(ctx) {
+		var manifest []string
+		for _, path := range paths {
+			manifest = append(manifest, filepath.Join(root, filepath.FromSlash(path)))
+		}
+		if err := tools.AdmitLocalReads(ctx, manifest...); err != nil {
+			return Snapshot{}, err
+		}
+	}
 	head, err := gitText(ctx, root, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return out, fmt.Errorf("review: read base commit: %w", err)
@@ -118,6 +129,9 @@ func captureFrom(ctx context.Context, repository, base string, paths []string, k
 		}
 		if err := tools.CheckProjectRead(ctx, "review", "review_publish", filepath.Join(root, filepath.FromSlash(canonical))); err != nil {
 			return out, err
+		}
+		if err := tools.CheckLocalRead(ctx, filepath.Join(root, filepath.FromSlash(canonical))); err != nil {
+			return Snapshot{}, err
 		}
 		key := pathIdentity(canonical)
 		if seen[key] {

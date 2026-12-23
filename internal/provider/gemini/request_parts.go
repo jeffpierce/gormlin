@@ -184,7 +184,7 @@ func (b *requestBuilder) toolResultContent(r seam.ToolResult, callName, callLabe
 			texts = append(texts, text)
 		}
 	}
-	if supplement := provider.ToolResultSupplement(r.StructuredContent, r.Metadata, r.OriginalResult); supplement != "" {
+	if supplement := provider.ToolResultSupplementWithErrorFlag(r.StructuredContent, r.Metadata, r.OriginalResult); supplement != "" {
 		texts = append(texts, supplement)
 	}
 	return strings.Join(texts, "\n"), media

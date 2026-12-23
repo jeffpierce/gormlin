@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/pathid"
+	"github.com/jeffpierce/gormlin/internal/toolperm"
 )
 
 // CallPlace is where a path of an fs call led when the operator's rules decided
@@ -30,6 +31,8 @@ type CallPlace struct {
 	change      *decidedPlace
 	call        *walkCall
 	paths       []string // every path of the decision; a move has two
+	held        []toolperm.HeldPath
+	reads       []string // the scopes the call takes something from
 	// undecided: no decision was made about it, so the rules are asked when it
 	// is opened.
 	undecided bool
@@ -45,12 +48,15 @@ const readRuledOutWords = " leads to a place the operator's permission rules do 
 // boundary, record where every path it names leads.
 func decidePlaces(ctx context.Context, family, action string, args map[string]any, resource Resource, roots []string) {
 	call := walkCallFrom(ctx)
-	if call == nil || resource.Kind != "path" || ReadBoundaryFrom(ctx) != nil || !HasPathRules(ctx) {
+	if call == nil || resource.Kind != "path" || ReadBoundaryFrom(ctx) != nil {
+		return
+	}
+	unfollowed := actsOnLinks(family, action, args)
+	if !HasPathRules(ctx) {
 		return
 	}
 	known := len(call.places)
 	mutates := ActionClass(family, action) != ActionRead
-	unfollowed := actsOnLinks(family, action, args)
 	for i, raw := range resource.paths() {
 		if lexical := lexicalScope(raw, roots); lexical != "" && call.placeOf(lexical) == nil {
 			place := placeAt(lexical)
@@ -60,9 +66,10 @@ func decidePlaces(ctx context.Context, family, action string, args map[string]an
 			call.places = append(call.places, place) // one call has one decision about a path
 		}
 	}
-	paths := call.decidedPaths(resource, roots)
+	paths, held := call.decidedPaths(resource, roots), decidedHeld(ctx, resource, roots)
+	reads, _ := takenAlong(ctx, family, action, args, resource, roots)
 	for _, place := range call.places[known:] {
-		place.call, place.paths = call, paths
+		place.call, place.paths, place.held, place.reads = call, paths, held, reads
 	}
 }
 
@@ -82,7 +89,7 @@ func (c *walkCall) decidedPaths(resource Resource, roots []string) []string {
 	var paths []string
 	for _, raw := range resource.paths() {
 		if place := c.placeOf(lexicalScope(raw, roots)); place != nil {
-			paths = append(paths, place.matched()...)
+			paths = append(paths, matchedPaths(place)...)
 		} else {
 			paths = append(paths, scopePath(raw, roots))
 		}

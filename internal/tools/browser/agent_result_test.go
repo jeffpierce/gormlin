@@ -18,7 +18,7 @@ func TestAgentResultsOmitProvenance(t *testing.T) {
 		TabChangeReceipt
 		Navigation *navigationResult `json:"navigation,omitempty"`
 	}{TabChangeReceipt: TabChangeReceipt{OperationID: "op", ToolCallID: "tc", Action: "close_tab", TabID: "1", Outcome: "done", Navigation: &nav}}
-	n := viewNavigation(nav)
+	n := viewNavigation(t.Context(), nav)
 	view.Navigation = &n
 	created := TabCreationReceipt{OperationID: "op", ParentOperationID: "parent", ToolCallID: "tc", ConfigRevision: seam.ConfigRevisionString("cfg"),
 		Action: "new_tab", TabID: "2", Outcome: "issued"}

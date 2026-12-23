@@ -31,6 +31,9 @@ func (f *Family) refuseUngatedFile(ctx context.Context, action, source, url, run
 	case "snapshot":
 		advice = "Open the page yourself in a new tab (new_tab with its address) and read it again without a cursor"
 	}
+	if tools.HasLocalReadRules(ctx) {
+		return newError(CodeDenied, action, "This local page was not opened by this run, so its contents cannot be checked against folder rules. "+advice+".", nil)
+	}
 	return newError(CodeDenied, action, "browser "+action+" is refused in project mode: the local page \""+path+
 		"\" was not opened by this run, so what it shows may not be the file that was checked ("+tools.ReadRuleBoundary+", "+pageOutsideGate+
 		"). "+advice+". In an invisible one-page browser, use navigate instead of new_tab. The tab was left as it is.", nil)
@@ -39,7 +42,7 @@ func (f *Family) refuseUngatedFile(ctx context.Context, action, source, url, run
 // snapshotRun marks a stored page read with the run whose boundary it passed;
 // "" when it was taken with none.
 func snapshotRun(ctx context.Context) string {
-	if tools.ReadBoundaryFrom(ctx) == nil {
+	if tools.ReadBoundaryFrom(ctx) == nil && !tools.HasLocalReadRules(ctx) {
 		return ""
 	}
 	return string(tools.ExecutionContextFrom(ctx).OperationID)
@@ -48,7 +51,7 @@ func snapshotRun(ctx context.Context) string {
 // refuseSnapshot holds a stored page read to the boundary that would hold the
 // page itself.
 func (f *Family) refuseSnapshot(ctx context.Context, action, url, run string) error {
-	if tools.ReadBoundaryFrom(ctx) == nil {
+	if tools.ReadBoundaryFrom(ctx) == nil && !tools.HasLocalReadRules(ctx) {
 		return nil
 	}
 	if err := f.refuseFileDocument(ctx, action, "snapshot", url); err != nil {

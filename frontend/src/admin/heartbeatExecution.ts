@@ -3,8 +3,7 @@ import type { HeartbeatOccurrence } from '../bridge/generated/heartbeat.gen';
 const active = new Set(['queued', 'running', 'operator_wait', 'cancelling']);
 
 // restartHold marks an occurrence this host reconstructed from the schedule's
-// saved record at load: it may already have run in the earlier process, so the
-// operator can always release it explicitly.
+// saved record at load: it may already have run in the earlier process.
 const restartHold = (o: HeartbeatOccurrence): boolean => o.execution?.reason === 'process_restart_before_run';
 
 export function executionLabel(o: HeartbeatOccurrence): string | undefined {
@@ -19,8 +18,7 @@ export function executionLabel(o: HeartbeatOccurrence): string | undefined {
     case 'failed': return 'Failed';
     case 'cancelled': return 'Cancelled';
     case 'held': return 'Held';
-    case 'interrupted': return restartHold(o)
-      ? 'Interrupted by restart. It may already have run; releasing it could run it again.' : 'Interrupted';
+    case 'interrupted': return restartHold(o) ? 'Interrupted by restart. It may already have run.' : 'Interrupted';
     case 'stopped': return 'Stopped before dispatch';
     case 'removed': return 'Removed before delivery';
     case 'delivery_failed': return `Delivery failed${o.execution?.reason ? ` — ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
@@ -31,12 +29,12 @@ export function executionLabel(o: HeartbeatOccurrence): string | undefined {
   }
 }
 
+/** A run that ended badly can be released, which clears its reason and alert; one still queued is withdrawn. */
 export function canReleaseOccurrence(o: HeartbeatOccurrence): boolean {
   if (o.resolution === 'completed' || o.resolution === 'operator_released') return false;
-  if (restartHold(o)) return true;
-  if (o.resolution === 'interrupted') return false;
+  if (o.resolution) return true;
   const state = o.execution?.state;
   if (state && (active.has(state) || state === 'unavailable' || state === 'partial' || state === 'observation_failed' || state === 'completed' || state === 'interrupted')) return false;
   if (state === 'failed' || state === 'cancelled' || state === 'held' || state === 'stopped' || state === 'enrolled' || state === 'removed' || state === 'delivery_failed') return true;
-  return o.resolution === 'failed' || o.resolution === 'cancelled' || o.resolution === 'held' || o.state === 'held';
+  return o.state === 'held';
 }

@@ -143,6 +143,10 @@ func cloneGeneralPatch(p *seam.GeneralPatch) *seam.GeneralPatch {
 		value := *v.WebSearchBraveKey
 		v.WebSearchBraveKey = &value
 	}
+	if v.WebSearchDuckDuckGoFallback != nil {
+		value := *v.WebSearchDuckDuckGoFallback
+		v.WebSearchDuckDuckGoFallback = &value
+	}
 	if v.AgentsCanReadPrivateTabs != nil {
 		value := *v.AgentsCanReadPrivateTabs
 		v.AgentsCanReadPrivateTabs = &value

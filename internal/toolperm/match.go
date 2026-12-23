@@ -29,16 +29,20 @@ func scopeMatches(ruleScope string, req Request) bool {
 	if ruleScope == "*" {
 		return true
 	}
-	covers := req.Covers
-	if covers == nil {
-		covers = pathid.Covers
-	}
+	covers := coversOr(req.Covers)
 	for _, scope := range req.Scopes {
 		if scopeCovers(ruleScope, scope, covers) {
 			return true
 		}
 	}
 	return false
+}
+
+func coversOr(covers func(rulePath, callPath string) bool) func(rulePath, callPath string) bool {
+	if covers == nil {
+		return pathid.Covers
+	}
+	return covers
 }
 
 func scopeCovers(ruleScope, scope string, covers func(rulePath, callPath string) bool) bool {
@@ -62,6 +66,9 @@ func bestRule(rules []seam.PermissionRule, req Request) *seam.PermissionRule {
 	bestScore, bestLevel := 0, 0
 	for i := range rules {
 		rule := &rules[i]
+		if req.LocalRead && rule.Scope == "*" {
+			continue
+		}
 		rank := subjectRank(rule.Subject, req.Subjects)
 		if rank == 0 || !agentMatches(rule.Agent, req.Agent) || !scopeMatches(rule.Scope, req) {
 			continue
@@ -89,6 +96,9 @@ func (a *Authority) Evaluate(req Request) Verdict {
 }
 
 func (a *Authority) evaluateScope(rules []seam.PermissionRule, revision uint64, req Request) Verdict {
+	if req.held != nil {
+		return evaluateHeld(rules, revision, req)
+	}
 	verdict := Verdict{Revision: revision, GrantSubject: req.Subject(), GrantScope: "*"}
 	rule := bestRule(rules, req)
 	if rule != nil {

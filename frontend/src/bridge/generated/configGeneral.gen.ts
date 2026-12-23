@@ -45,6 +45,7 @@ export interface GeneralPatch {
   readonly memory_embedding_timeout?: number;
   readonly routing_decision_keep_alive?: string;
   readonly web_search_brave_key?: string;
+  readonly web_search_duckduckgo_fallback?: boolean;
   readonly context_compaction?: ContextCompactionSettings;
 }
 
@@ -91,6 +92,7 @@ export interface GeneralSettings {
   readonly memory_embedding_timeout: number;
   readonly routing_decision_keep_alive: string;
   readonly web_search_brave_key_configured: boolean;
+  readonly web_search_duckduckgo_fallback: boolean;
   readonly context_compaction: ContextCompactionSettings;
   readonly full_input_window_accounts?: readonly string[];
   readonly image_generation_accounts?: readonly string[];

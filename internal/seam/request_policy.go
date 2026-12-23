@@ -62,7 +62,9 @@ type GeneralSettings struct {
 	// loaded, "0": unload after every decision).
 	RoutingDecisionKeepAlive string `json:"routing_decision_keep_alive"`
 	// WebSearchBraveKeyConfigured reports that a Brave key is stored; the key itself is never in the view.
-	WebSearchBraveKeyConfigured bool                      `json:"web_search_brave_key_configured"`
+	WebSearchBraveKeyConfigured bool `json:"web_search_brave_key_configured"`
+	// WebSearchDuckDuckGoFallback: web_search answers from DuckDuckGo when Brave can't.
+	WebSearchDuckDuckGoFallback bool                      `json:"web_search_duckduckgo_fallback"`
 	ContextCompaction           ContextCompactionSettings `json:"context_compaction"`
 	// FullInputWindowAccounts is projected read-only from the provider graph:
 	// the accounts whose operator opted into a model's full documented input
@@ -121,8 +123,9 @@ type GeneralPatch struct {
 	MemoryEmbeddingTimeout       *int                     `json:"memory_embedding_timeout,omitempty"`
 	RoutingDecisionKeepAlive     *string                  `json:"routing_decision_keep_alive,omitempty"`
 	// WebSearchBraveKey is write-only; an empty string clears the stored key.
-	WebSearchBraveKey *string                    `json:"web_search_brave_key,omitempty"`
-	ContextCompaction *ContextCompactionSettings `json:"context_compaction,omitempty"`
+	WebSearchBraveKey           *string                    `json:"web_search_brave_key,omitempty"`
+	WebSearchDuckDuckGoFallback *bool                      `json:"web_search_duckduckgo_fallback,omitempty"`
+	ContextCompaction           *ContextCompactionSettings `json:"context_compaction,omitempty"`
 }
 
 // ConfigView exposes only the implemented, non-secret control surface.
