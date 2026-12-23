@@ -74,7 +74,7 @@ func readRelatedGoals(ctx context.Context, authority seam.GoalAuthority, princip
 			return nil, fmt.Errorf("read goal page: %w", err)
 		}
 		for _, goal := range page.Goals {
-			if goal.State == seam.GoalCompleted ||
+			if goal.State == seam.GoalCompleted || goal.State == seam.GoalStopped ||
 				goal.Target.StandingAgentID != target.StandingAgentID || goal.Target.Current != target {
 				continue
 			}

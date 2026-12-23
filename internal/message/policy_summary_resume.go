@@ -203,6 +203,7 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	if err != nil {
 		return outer, err
 	}
+	job.projectGoalPrompt(&prepared)
 	candidate := prepared
 	candidate.ContextCheckpointFact = created.HostFact()
 	toolTokens, _ := job.deliveredToolTokens(cursor.PreparationWindowTokens)

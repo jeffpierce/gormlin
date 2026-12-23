@@ -26,9 +26,9 @@ func TestSwitchDropsForeignContinuationStateAndKeepsEveryInstruction(t *testing.
 		{Type: seam.ContentBlockText, Text: "visible answer", ProviderPart: &seam.ProviderPartState{Format: seam.GeminiThoughtSignatureV1, Binding: binding, Signature: "own-signature"}},
 	}}
 	req := seam.DispatchRequest{Binding: binding, Command: seam.SendCommand{ModelBindingID: binding.ModelBindingID, ExecutionMode: seam.ExecutionModeOrdinary, Input: seam.TextContent("next")},
-		History:          seam.Transcript{Entries: []seam.TranscriptEntry{{Input: seam.TextContent("first"), Response: &history}}},
-		AgentDefinition:  &seam.StandingAgentDefinition{Instructions: "agent persona"},
-		GoalInstructions: "host goal context"}
+		History:         seam.Transcript{Entries: []seam.TranscriptEntry{{Input: seam.TextContent("first"), Response: &history}}},
+		AgentDefinition: &seam.StandingAgentDefinition{Instructions: "agent persona"},
+		SkillsIndex:     "host skills", GoalInstructions: "host goal context"}
 	raw, plan, err := buildRequest(req, nil)
 	if err != nil {
 		t.Fatalf("foreign continuation state was refused: %v", err)
@@ -47,7 +47,7 @@ func TestSwitchDropsForeignContinuationStateAndKeepsEveryInstruction(t *testing.
 		t.Fatalf("model turn = %#v, want only the visible answer with its own signature", model)
 	}
 	if wire.SystemInstruction == nil || len(wire.SystemInstruction.Parts) != 2 ||
-		!strings.Contains(wire.SystemInstruction.Parts[0].Text, "agent persona") || wire.SystemInstruction.Parts[1].Text != "host goal context" {
+		!strings.Contains(wire.SystemInstruction.Parts[0].Text, "agent persona") || wire.SystemInstruction.Parts[1].Text != "host skills" || strings.Contains(string(raw), "host goal context") {
 		t.Fatalf("system instruction lost a source: %#v", wire.SystemInstruction)
 	}
 	if plan.projection.foreignSignatures != 3 || plan.projection.foreignReasoning != 2 || plan.projection.emptyCarriers != 1 {

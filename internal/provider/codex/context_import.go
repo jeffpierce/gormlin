@@ -18,4 +18,6 @@ type contextImportReport struct {
 	HistoryImageNotes  int
 	// HistoryPartsOmitted counts other providers' opaque parts left off the rows.
 	HistoryPartsOmitted int
+	// HistoryGoalBlocksOmitted counts earlier goal blocks not carried.
+	HistoryGoalBlocksOmitted int
 }
