@@ -81,7 +81,7 @@ func TestANoticeInAFormerMainWaitsUntilItsRunHasIt(t *testing.T) {
 		}
 		lost = append(lost, item)
 		return nil
-	})
+	}, nil)
 	if items, err := s.PrepareInboxStart(ctx, main.ConversationID); err != nil || len(items) != 0 || state() != seam.InboxStatePending {
 		t.Fatalf("a notice its run could not take back: %+v %v %s", items, err, state())
 	}

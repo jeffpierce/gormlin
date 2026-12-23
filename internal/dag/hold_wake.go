@@ -226,6 +226,20 @@ func (s *Store) ParentNoticeLost(_ context.Context, item seam.OpaqueID, hold sea
 	return err
 }
 
+// ParentNoticeOver reports whether what a queued notice tells is no longer so:
+// its hold was ruled, or its task moved on. A notice from before kinds were
+// recorded, or of a run that cannot be read, stays.
+func (s *Store) ParentNoticeOver(hold seam.InboxDAGHold) (over bool) {
+	if hold.Kind == "" {
+		return false
+	}
+	_ = s.read(hold.RunID, func(r *runDoc) error {
+		over = !noticeTrue(r, &holdWake{Meta: hold})
+		return nil
+	})
+	return over
+}
+
 func (s *Store) noticeText(ctx context.Context, run *runDoc, w *holdWake) string {
 	task := run.task(w.Meta.TaskID)
 	if w.Text != "" {

@@ -91,26 +91,26 @@ func cleanupFailedAdd(ctx context.Context, log *slog.Logger, base Base, path, br
 // removeHalfAdded removes the folder and the registration of an add that was
 // cut off. Git keeps such a worktree locked while it makes it, so the removal
 // is forced twice. Only if git cannot (the folder has no .git yet) is the folder
-// deleted here and git told to drop its records of folders that are gone.
+// deleted here and git told to drop its records of folders that are gone. A
+// folder git has no registration for may be somebody else's and is left alone.
 func removeHalfAdded(ctx context.Context, log *slog.Logger, repo, path string) error {
 	_, registered, err := RegistrationAt(ctx, log, repo, path)
 	if err != nil {
 		return err
 	}
-	if registered {
-		if err := guardCheckoutReparsePoints(ctx, log, path, "teardown"); err != nil {
-			return err
-		}
-		_, gitErr := run(ctx, log, repo, "worktree", "remove", "--force", "--force", path)
-		if _, err := os.Lstat(path); gitErr == nil && errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
+	if !registered {
+		log.Info("failed worktree add left no registration", "module", "gitworktree", "path", path, "effect", "a folder at this path is left alone")
+		return nil
+	}
+	if err := guardCheckoutReparsePoints(ctx, log, path, "teardown"); err != nil {
+		return err
+	}
+	_, gitErr := run(ctx, log, repo, "worktree", "remove", "--force", "--force", path)
+	if _, err := os.Lstat(path); gitErr == nil && errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
 	if err := RemoveLeftover(ctx, log, path); err != nil {
 		return err
-	}
-	if !registered {
-		return nil
 	}
 	if _, registered, err = RegistrationAt(ctx, log, repo, path); err != nil || !registered {
 		return err

@@ -55,22 +55,29 @@ func TestAClosedHoldIsNotToldLater(t *testing.T) {
 	allow := r.refuseInbox()
 	close(ask)
 	r.until("a refusal", func() bool { return len(r.logged("DAG hold inbox refused", "kind=hold")) >= 1 })
-	hold := func() seam.DAGHoldSnapshot {
-		snapshot, err := r.store.QueryDAG(r.ctx, seam.DAGQuery{RunID: id, Endpoint: r.endpoint})
-		if err != nil || len(snapshot.Holds) != 1 {
-			t.Fatalf("holds: %v %+v", err, snapshot.Holds)
-		}
-		return snapshot.Holds[0]
-	}()
-	if out, err := r.service.RuleHold(r.ctx, seam.DAGHoldRulingCommand{CommandID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(), RunID: id, TaskID: hold.TaskID, ExpectedAttemptID: hold.AttemptID,
-		HoldID: hold.HoldID, Action: "reply", Reply: "8080"}); err != nil || out.Error != nil {
-		t.Fatalf("rule: %v %+v", err, out)
-	}
+	r.ruleHold(id, "8080")
 	allow()
 	r.untilState(id, "play", "completed")
 	r.until("the result", func() bool { return len(r.noticesRead(r.parent.ConversationID, "Used 8080.")) == 1 })
 	if n := len(r.logged("DAG hold inbox enqueued")); n != 0 {
 		t.Fatalf("a ruled hold was told %d times", n)
+	}
+}
+
+// A hold that was ruled while its notice waited behind the parent's own turn is
+// taken back: the parent gets the result and no turn about the hold.
+func TestAHoldRuledWhileItsNoticeIsQueuedIsNotTold(t *testing.T) {
+	busy := make(chan struct{})
+	r := openTurnRig(t, filepath.Join(t.TempDir(), "data"), map[string][]reply{"parent": {{wait: busy, text: "Started."}},
+		"play": {{calls: []seam.ToolCall{call("dag", holdCall)}}, {calls: []seam.ToolCall{complete("Used 8080.")}}, {text: "Done."}}}, inFolder(""))
+	id := r.submitFromMain(nil, "play")
+	r.until("the queued notice", func() bool { return len(r.logged("DAG hold inbox enqueued", "kind=hold")) == 1 })
+	r.ruleHold(id, "8080")
+	close(busy)
+	r.untilState(id, "play", "completed")
+	r.until("the result", func() bool { return len(r.noticesRead(r.parent.ConversationID, "Used 8080.")) == 1 })
+	if told, back := r.noticesRead(r.parent.ConversationID, "Which port?"), r.logged("DAG hold inbox notice taken back", "run_id="+string(id)); len(told) != 0 || len(back) != 1 {
+		t.Fatalf("told %q, taken back %q", told, back)
 	}
 }
 

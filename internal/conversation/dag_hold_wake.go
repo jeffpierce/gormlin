@@ -9,11 +9,15 @@ import (
 
 const dagHoldWakeProducer = "dag.hold"
 
+// dagNoticeSettled is the cause of a notice taken back before it was read.
+const dagNoticeSettled = "dag_notice_settled"
+
 // SetDAGNoticeOwner installs the Jobs authority that owes the parent its run
 // notices. It is set once, before the store is shared. lost is told of an
-// admitted notice that its reader never got, before the item is settled.
-func (s *Store) SetDAGNoticeOwner(lost func(context.Context, seam.OpaqueID, seam.InboxDAGHold) error) {
-	s.dagNoticeLost = lost
+// admitted notice that its reader never got, before the item is settled. over
+// says that what a queued notice tells is no longer so.
+func (s *Store) SetDAGNoticeOwner(lost func(context.Context, seam.OpaqueID, seam.InboxDAGHold) error, over func(seam.InboxDAGHold) bool) {
+	s.dagNoticeLost, s.dagNoticeOver = lost, over
 }
 
 // AdmitDAGHoldWake puts one notice about a Jobs run in the inbox of the run
@@ -152,6 +156,10 @@ func (s *Store) logDAGHoldDelivery(item seam.InboxItem, batchSize int) {
 	case seam.InboxStateDelivered:
 		log.Info("DAG hold inbox delivered")
 	case seam.InboxStateFailed, seam.InboxStateCancelled, seam.InboxStateRemoved:
+		if item.Cause == dagNoticeSettled {
+			log.Info("DAG hold inbox notice taken back", "cause", item.Cause, "effect", "no turn is started for it")
+			return
+		}
 		log.Warn("DAG hold inbox refused", "cause", item.Cause, "state", item.State)
 	}
 }

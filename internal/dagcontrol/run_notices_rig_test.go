@@ -157,6 +157,20 @@ func (r *turnRig) wantNotice(text string, parts ...string) {
 	}
 }
 
+// ruleHold answers the run's one hold as a person does in Jobs.
+func (r *turnRig) ruleHold(id seam.OpaqueID, reply string) {
+	r.t.Helper()
+	snapshot, err := r.store.QueryDAG(r.ctx, seam.DAGQuery{RunID: id, Endpoint: r.endpoint})
+	if err != nil || len(snapshot.Holds) != 1 {
+		r.t.Fatalf("holds: %v %+v", err, snapshot.Holds)
+	}
+	hold := snapshot.Holds[0]
+	if out, err := r.service.RuleHold(r.ctx, seam.DAGHoldRulingCommand{CommandID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(), RunID: id, TaskID: hold.TaskID, ExpectedAttemptID: hold.AttemptID,
+		HoldID: hold.HoldID, Action: "reply", Reply: reply}); err != nil || out.Error != nil {
+		r.t.Fatalf("rule: %v %+v", err, out)
+	}
+}
+
 func (r *turnRig) control(id seam.OpaqueID, key string, action seam.DAGTaskAction) (seam.DAGMutation, error) {
 	return r.service.ControlDAG(r.ctx, seam.DAGTaskCommand{Endpoint: r.endpoint, CommandID: seam.NewOpaqueID(), Action: action, RunID: id, TaskID: r.task(id, key).TaskID})
 }

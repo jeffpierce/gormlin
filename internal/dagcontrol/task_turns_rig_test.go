@@ -122,7 +122,7 @@ func openTurnRig(t testing.TB, root string, script map[string][]reply, options .
 		}})
 	fatal(err)
 	r.conversations.SetTaskTurnOwner(r.store)
-	r.conversations.SetDAGNoticeOwner(r.store.ParentNoticeLost)
+	r.conversations.SetDAGNoticeOwner(r.store.ParentNoticeLost, r.store.ParentNoticeOver)
 	r.conversations.SetDAGWorkerTargetQualifier(r.store.QualifyWorkerTarget)
 	switch held := r.turns.(type) {
 	case nil:

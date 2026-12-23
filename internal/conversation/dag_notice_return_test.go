@@ -57,7 +57,7 @@ func TestAnUnreadNoticeOfARemovedMainGoesBackToItsRun(t *testing.T) {
 				}
 				returned = append(returned, item)
 				return nil
-			})
+			}, nil)
 			if err := remove(t, s, main.ConversationID); err != nil {
 				t.Fatal(err)
 			}

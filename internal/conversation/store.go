@@ -35,6 +35,7 @@ type Store struct {
 	taskTurns seam.TaskTurnOwner
 	// dagNoticeLost hands an unread run notice back to its run; set by composition.
 	dagNoticeLost func(context.Context, seam.OpaqueID, seam.InboxDAGHold) error
+	dagNoticeOver func(seam.InboxDAGHold) bool
 	// dagNoticeRefused warns once while the inbox keeps refusing one run notice.
 	dagNoticeRefused diag.Transition
 	// dagRunCaller names the operation that submitted a Jobs run; set by composition.
