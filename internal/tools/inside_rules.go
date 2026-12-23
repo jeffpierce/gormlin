@@ -225,6 +225,9 @@ func (w *insideRules) named(rel string, info fs.FileInfo) bool {
 	return false
 }
 
+// namedEntry goes by the path as well as by what was there when the rules were
+// looked at: another program can have put a new file in its place since.
 func (w *insideRules) namedEntry(path string, info fs.FileInfo) bool {
-	return w.namedBy(path, info) || info != nil && slices.ContainsFunc(w.links, func(link os.FileInfo) bool { return os.SameFile(info, link) })
+	_, byName := w.names[foldPath(path)]
+	return byName || w.same(info) || info != nil && slices.ContainsFunc(w.links, func(link os.FileInfo) bool { return os.SameFile(info, link) })
 }
