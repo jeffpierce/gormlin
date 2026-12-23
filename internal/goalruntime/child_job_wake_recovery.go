@@ -10,6 +10,19 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// HeldChildWake is one child-job wake a recovery pass neither delivered nor settled, with the cause.
+type HeldChildWake struct {
+	GoalID seam.OpaqueID
+	Job    seam.JobTarget
+	Err    error
+}
+
+func (h HeldChildWake) Error() string {
+	return fmt.Sprintf("goal %s child job %s attempt %s: %v", h.GoalID, h.Job.JobID, h.Job.JobAttemptID, h.Err)
+}
+
+func (h HeldChildWake) Unwrap() error { return h.Err }
+
 func (r *Runtime) recoverChildJobWakes(ctx, lifetime context.Context, store commandBoundaryStore, selectCurrent GoalContinuationSelection) error {
 	candidates, err := r.store.PendingChildJobWakes(ctx)
 	if err != nil {
@@ -18,7 +31,7 @@ func (r *Runtime) recoverChildJobWakes(ctx, lifetime context.Context, store comm
 	var failures error
 	for _, candidate := range candidates {
 		if err := r.recoverChildJobWake(ctx, lifetime, store, candidate, selectCurrent); err != nil {
-			failures = errors.Join(failures, fmt.Errorf("goal %s child job %s attempt %s: %w", candidate.GoalID, candidate.Job.JobID, candidate.Job.JobAttemptID, err))
+			failures = errors.Join(failures, HeldChildWake{GoalID: candidate.GoalID, Job: candidate.Job, Err: err})
 		}
 	}
 	return failures
@@ -58,6 +71,9 @@ func (r *Runtime) recoverChildJobWake(ctx, lifetime context.Context, store comma
 	if !found {
 		return nil
 	}
+	if settled, err := r.store.SettleChildJobWake(ctx, candidate.GoalID, candidate.Job); settled || err != nil {
+		return err
+	}
 	if candidate.Decision == nil {
 		if err := r.store.StartChildJobWake(ctx, candidate.GoalID, candidate.Job); err != nil {
 			return err
@@ -76,9 +92,6 @@ func (r *Runtime) recoverChildJobWake(ctx, lifetime context.Context, store comma
 		default:
 			return fmt.Errorf("goal child wake decision outcome %q is not recognized; inspect it before retrying", d.Outcome)
 		}
-	}
-	if d.Admission != nil {
-		return fmt.Errorf("goal child wake was already admitted; inspect its outcome")
 	}
 	recovery, ok := store.(resumeWakeRecovery)
 	if !ok {

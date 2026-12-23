@@ -27,7 +27,7 @@ type ChildWakeObsolescence struct {
 // ChildWakeObsolete reports whether the goal moved past the child-job wake decision: a later decision was
 // appended after it (the goal's turn ended, a Resume or the Resume a move sends bound a fresh continuation, a
 // boot recorded its restart), or Resume recorded the decision superseded. Either way the wake can never be
-// restored: RestoreChildJobWakeBinding binds only the goal's latest decision at the wake's own revision.
+// restored: RestoreChildJobWakeBinding binds only the goal's latest decision.
 func (s *Store) ChildWakeObsolete(ctx context.Context, goalID, decisionID seam.OpaqueID) (ChildWakeObsolescence, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return ChildWakeObsolescence{}, false, err
@@ -50,4 +50,69 @@ func (s *Store) ChildWakeObsolete(ctx context.Context, goalID, decisionID seam.O
 		return ChildWakeObsolescence{Cause: "superseded_by_resume", Recorded: true}, true, nil
 	}
 	return ChildWakeObsolescence{}, false, nil
+}
+
+// SettleChildJobWake ends a child-job wake that must not be delivered: the goal was stopped or completed, a turn
+// already took the wake, or, before any decision was made for the job, the goal moved past the boundary it waited
+// at. It is judged and saved under the goal's lock, so a settled wake is never listed again and is logged once.
+func (s *Store) SettleChildJobWake(ctx context.Context, goalID seam.OpaqueID, target seam.JobTarget) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	cause, from := "", ""
+	err := s.mutate(goalID, func(g *goal) error {
+		i := childIndex(g, target.JobID)
+		if i < 0 || g.body.Children[i].JobAttemptID != target.JobAttemptID || g.body.Children[i].JobWake == nil {
+			return fmt.Errorf("goal child wake identity or disposition unavailable")
+		}
+		c := &g.body.Children[i]
+		decided := false
+		for _, d := range g.body.Decisions {
+			if d.BoundaryCommandID == target.JobID {
+				decided = true
+				if d.Admission != nil {
+					cause = "wake_already_admitted"
+				}
+			}
+		}
+		switch {
+		case goalEnded(g):
+			cause = "goal_" + string(g.body.State)
+		case !decided && g.body.State == seam.GoalActive:
+			cause = childWakePassed(g, c)
+		}
+		if cause == "" {
+			return errNothingToSave
+		}
+		from = c.JobWake.State
+		c.JobWake.State, c.JobWake.Reason = "not_required", cause
+		return nil
+	})
+	if err == errNothingToSave {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	s.logEvent("goal child wake settled", "receipt", true, "goal_id", goalID, "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
+		"from_wake_state", from, "cause", cause, "effect", "no wake is delivered for this job's end")
+	return true, nil
+}
+
+// goalEnded reports a stopped or completed goal: neither state can be resumed.
+func goalEnded(g *goal) bool {
+	return g.body.State == seam.GoalStopped || g.body.State == seam.GoalCompleted
+}
+
+// childWakePassed says why an active goal no longer waits for this child's end, "" while it does. A decision made
+// at a later revision than the job's end came from a turn that already saw the job ended, even when that turn left
+// the goal waiting on other work.
+func childWakePassed(g *goal, c *childRecord) string {
+	if waits, why := childJobWake(g); !waits {
+		return why
+	}
+	if g.body.Decisions[len(g.body.Decisions)-1].GoalRevision > c.JobWake.GoalRevision {
+		return "later_goal_boundary"
+	}
+	return ""
 }
