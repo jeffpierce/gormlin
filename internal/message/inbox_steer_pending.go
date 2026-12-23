@@ -2,45 +2,54 @@ package message
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/childreport"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// steerPendingChildResults gives the child results waiting for a running
-// native turn to that turn now, as one steer carrying their digest, through
-// the same reservation and settlement as operator steer input. A batch the
-// provider cannot take stays queued for turn end, and the log says why.
-func (a *Authority) steerPendingChildResults(conversation, operation seam.OpaqueID, st *childSteerState) {
+// steerPendingInbox gives everything waiting for a running native turn to that
+// turn now, as one steer, through the same reservation and settlement as
+// operator steer input. What a steer cannot carry (an image, or text past its
+// size) and a batch the provider cannot take stay queued for turn end, and the
+// log says why.
+func (a *Authority) steerPendingInbox(conversation, operation seam.OpaqueID, st *inboxSteerState) {
 	stopped, stop := a.untilStopped()
 	defer stop()
-	ctx, cancel := context.WithTimeout(stopped, childSteerBudget)
+	ctx, cancel := context.WithTimeout(stopped, inboxSteerBudget)
 	defer cancel()
-	lister, listOK := a.store.(pendingInboxLister)
+	inbox, inboxOK := a.store.(seam.InboxStore)
 	store, steerOK := a.store.(inboxSteerStore)
-	if !listOK || !steerOK || a.live == nil {
+	if !inboxOK || !steerOK || a.live == nil {
 		return
 	}
-	pending, err := lister.ListPendingInboxForConversation(ctx, conversation, operation)
+	waitTurnEnd := func(level slog.Level, cause string, count int) {
+		a.log.Log(ctx, level, "message: inbox waits for turn end", "module", "message", "conversation_id", conversation,
+			"operation_id", operation, "boundary", "turn_end", "item_count", count, "cause", cause)
+	}
+	pending, err := inbox.PrepareInboxStart(ctx, conversation)
 	if err != nil {
-		a.log.Debug("message: child results wait for turn end", "module", "message", "conversation_id", conversation,
-			"operation_id", operation, "boundary", "turn_end", "cause", typedCauseType(err))
+		waitTurnEnd(slog.LevelDebug, typedCauseType(err), 0)
 		return
 	}
-	candidates := a.untriedChildResults(st, pending)
+	var candidates []seam.InboxItem
+	untried := a.untriedInbox(st, pending)
+	for _, item := range untried {
+		if _, ok := steerText(append(candidates, item)); ok {
+			candidates = append(candidates, item)
+		}
+	}
+	if left := len(untried) - len(candidates); left > 0 {
+		waitTurnEnd(slog.LevelDebug, "not_steerable_text", left)
+	}
 	if len(candidates) == 0 || a.runningTurnGoalHold(ctx, conversation, operation, "", "native_steer") != nil {
 		return
-	}
-	waitTurnEnd := func(cause string, items []seam.InboxItem) {
-		a.log.Info("message: child results wait for turn end", "module", "message", "conversation_id", conversation,
-			"operation_id", operation, "boundary", "turn_end", "result_count", len(items), "cause", cause)
 	}
 	_, current, handle, err := a.snapshotLiveInvocation(ctx, operation)
 	if err != nil || handle == nil || !current.Provider.CanSteer {
 		// Not a refusal: the next inbox signal of this turn asks again.
-		a.log.Debug("message: child results wait for turn end", "module", "message", "conversation_id", conversation,
-			"operation_id", operation, "boundary", "turn_end", "result_count", len(candidates), "cause", "provider_cannot_steer_now")
+		waitTurnEnd(slog.LevelDebug, "provider_cannot_steer_now", len(candidates))
 		return
 	}
 	var prepared []seam.InboxItem
@@ -53,14 +62,14 @@ func (a *Authority) steerPendingChildResults(conversation, operation seam.Opaque
 	if len(prepared) == 0 {
 		return
 	}
-	a.markChildResultsTried(st, prepared)
+	a.markInboxTried(st, prepared)
 	settle := func(state seam.InboxState) {
 		settleCtx, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer done()
 		if finishErr := store.FinishInbox(settleCtx, inboxIDs(prepared), operation, state, ""); finishErr != nil {
-			a.log.Error("message: child results sent into the running turn could not be settled", "receipt", true, "module", "message",
+			a.log.Error("message: inbox sent into the running turn could not be settled", "receipt", true, "module", "message",
 				"conversation_id", conversation, "operation_id", operation, "state", state, "cause", finishErr.Error(),
-				"effect", "the queued rows for these results may be out of date")
+				"effect", "the queued rows for these items may be out of date")
 		}
 		if state == seam.InboxStatePending {
 			a.mu.Lock()
@@ -69,13 +78,7 @@ func (a *Authority) steerPendingChildResults(conversation, operation seam.Opaque
 			a.scheduleInbox(conversation)
 		}
 	}
-	// The provider sees what an ordinary turn would: the compact child view.
-	text, ok := textOnly(childreport.CompactProviderView(seam.InboxContent(prepared)))
-	if !ok || len(text) > seam.LiveControlMaxTextBytes {
-		settle(seam.InboxStatePending)
-		waitTurnEnd("not_steerable_text", prepared)
-		return
-	}
+	text, _ := steerText(prepared)
 	native, applyErr := handle.Apply(ctx, seam.ProviderLiveCommand{CommandID: seam.NewOpaqueID(), Expected: current.Provider,
 		Action: seam.ProviderLiveSteer, Text: text}, func(before context.Context) error {
 		return a.runningTurnGoalHold(before, conversation, operation, current.TraceID, "native_steer_before_issue")
@@ -87,17 +90,25 @@ func (a *Authority) steerPendingChildResults(conversation, operation seam.Opaque
 		settle(seam.InboxStatePending)
 		reason := native.Reason
 		if _, state, held := seam.GoalNotActiveOf(applyErr); held {
-			waitTurnEnd("goal_hold:"+string(state), prepared)
+			waitTurnEnd(slog.LevelInfo, "goal_hold:"+string(state), len(prepared))
 			return
 		}
 		if applyErr != nil && reason == "" {
 			reason = applyErr.Error()
 		}
-		waitTurnEnd("provider_refused:"+reason, prepared)
+		waitTurnEnd(slog.LevelInfo, "provider_refused:"+reason, len(prepared))
 		return
 	}
 	settle(seam.InboxStateDelivered)
+	a.adoptDeliveredGoals(ctx, conversation, operation, inboxIDs(prepared))
 	a.logChildResultDelivery(conversation, operation, "tool_boundary", prepared)
-	a.logWith(operation, current.TraceID).Info("message: child results delivered into the running turn", "receipt", true,
-		"module", "message", "route", "native_steer", "acknowledged", native.Acknowledged, "reason", native.Reason, "result_count", len(prepared))
+	a.logWith(operation, current.TraceID).Info("message: inbox delivered into the running turn", "receipt", true,
+		"module", "message", "route", "native_steer", "acknowledged", native.Acknowledged, "reason", native.Reason, "item_count", len(prepared), "item_ids", inboxIDs(prepared))
+}
+
+// steerText is a batch as one steer: what an ordinary turn would show, with the
+// compact child view. ok is false when a steer cannot carry it.
+func steerText(items []seam.InboxItem) (string, bool) {
+	text, ok := textOnly(childreport.CompactProviderView(seam.InboxContent(items)))
+	return text, ok && len(text) <= seam.LiveControlMaxTextBytes
 }

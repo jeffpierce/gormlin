@@ -71,7 +71,7 @@ func TestGoalWakeBindingPrecedesPublication(t *testing.T) {
 	}()
 	staged := <-entered
 	checkInvisible(staged)
-	if items, _, err := s.pendingInbox(ctx, coordinate.ConversationID, false); err != nil || len(items) != 0 {
+	if items, _, err := s.pendingInbox(ctx, coordinate.ConversationID); err != nil || len(items) != 0 {
 		t.Fatalf("inbox pump saw staged wake: %+v, %v", items, err)
 	}
 	close(release)

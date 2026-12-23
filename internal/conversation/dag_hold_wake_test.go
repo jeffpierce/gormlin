@@ -28,9 +28,6 @@ func TestDAGHoldWakeUsesMainAndSharedReplay(t *testing.T) {
 	}
 
 	restartInboxForReplayTest(t, s)
-	if items, _, _, err := s.qualifyPendingInbox(ctx, main.ConversationID, false, true); err != nil || len(items) != 0 {
-		t.Fatalf("hold leaked into the active turn: %+v, %v", items, err)
-	}
 	item := requireSingleReplayItem(t, s, main.ConversationID, queue.ItemID)
 	blocks := seam.InboxContent([]seam.InboxItem{item}).Blocks
 	if item.Origin != seam.InboxOriginDAGHold || item.DAGHold == nil || *item.DAGHold != hold ||

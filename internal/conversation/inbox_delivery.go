@@ -23,8 +23,8 @@ func (f *flightMemory) prepareInboxItemsLocked(ctx context.Context, items []seam
 	}
 }
 
-// PrepareInboxTurn drains the complete boundary batch and retains its exact
-// working turn. No observed inventory or generation from a submitter
+// PrepareInboxTurn takes everything pending in the conversation at a tool
+// boundary, as one batch, and retains its exact working turn. No observed inventory or generation from a submitter
 // participates in this host-owned delivery.
 func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTarget, revision uint64) (batch seam.InboxBatch, err error) {
 	return s.PrepareInboxTurnScoped(ctx, target, revision, seam.InboxScopeAll)
@@ -36,18 +36,6 @@ func (s *Store) PrepareInboxTurnScoped(ctx context.Context, target seam.LiveCont
 	s.awaitInboxRestore(ctx)
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
-	// A top-level prime takes only the operator's input and child results at a
-	// tool boundary; goal, job and other wakes wait for their own turn.
-	onlyOperator := target.Conversation.StandingAgentID == seam.StandingAgentID
-	if onlyOperator {
-		child, e := childConversation(ctx, target.Conversation.ConversationID)
-		if e != nil {
-			return batch, e
-		}
-		if child {
-			onlyOperator = false
-		}
-	}
 	// Source policy runs unlocked. Requalify its exact snapshot before owning
 	// the batch; if it raced an edit, gather again instead of failing the turn.
 	f := s.flight()
@@ -57,7 +45,7 @@ func (s *Store) PrepareInboxTurnScoped(ctx context.Context, target seam.LiveCont
 		if err = ctx.Err(); err != nil {
 			return batch, err
 		}
-		items, _, held, err = s.qualifyPendingInbox(ctx, target.Conversation.ConversationID, onlyOperator, true)
+		items, _, held, err = s.qualifyPendingInbox(ctx, target.Conversation.ConversationID)
 		items = scope.InScope(items)
 		if err != nil || len(items) == 0 {
 			return batch, err
@@ -73,7 +61,7 @@ func (s *Store) PrepareInboxTurnScoped(ctx context.Context, target seam.LiveCont
 		}
 		// A goal wake whose withdrawal failed stays pending; it is not a change
 		// to gather again for, and its withdrawal is retried at the next boundary.
-		if sameJSON(scope.InScope(withoutHeld(withoutNextTurnNotices(itemsOf(f.pendingOrdered(target.Conversation.ConversationID, onlyOperator))), held)), items) {
+		if sameJSON(scope.InScope(withoutHeld(itemsOf(f.pendingOrdered(target.Conversation.ConversationID)), held)), items) {
 			break
 		}
 		f.mu.Unlock()
@@ -111,7 +99,7 @@ func (s *Store) PrepareInboxTurnScoped(ctx context.Context, target seam.LiveCont
 
 func (s *Store) PrepareInboxStart(ctx context.Context, conversationID seam.OpaqueID) ([]seam.InboxItem, error) {
 	s.awaitInboxRestore(ctx)
-	items, _, err := s.pendingInbox(ctx, conversationID, false)
+	items, _, err := s.pendingInbox(ctx, conversationID)
 	return items, err
 }
 
