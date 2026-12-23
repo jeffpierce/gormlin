@@ -9,16 +9,21 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// NewConversation starts a chat on the model of the chat the operator was in
-// (ruling gormlin:190): cmd.FromConversationID, or the standing route's Main
-// as it was before this command when the caller names none. The copy runs
-// after the catalog commit, so an inheritance failure leaves an ordinary new
-// chat with no model (logged) instead of failing the create.
+// NewConversation starts a chat with the same agent and on the same model
+// (ruling gormlin:190) as the chat the operator was in: cmd.FromConversationID,
+// or Prime's Main when the caller names none. It moves no Main; only an agent
+// that has none yet gets this chat as its first. The model copy runs after the
+// catalog commit, so an inheritance failure leaves an ordinary new chat with
+// no model (logged) instead of failing the create.
 func (s *Store) NewConversation(ctx context.Context, cmd seam.NewConversationCommand) (seam.ConversationMutation, error) {
 	from, fromSource := cmd.FromConversationID, "operator_chat"
 	result, err := s.catalogAction(ctx, "new", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
 		if from == "" {
 			from, fromSource = r.StandingRoute.Target.ConversationID, "standing_main"
+		}
+		chat, err := readCoordinate(ctx, from)
+		if err != nil {
+			return err
 		}
 		title := strings.TrimSpace(cmd.Title)
 		if !utf8.ValidString(title) || utf8.RuneCountInString(title) > 200 {
@@ -29,13 +34,11 @@ func (s *Store) NewConversation(ctx context.Context, cmd seam.NewConversationCom
 			title = "New conversation"
 			source = "pending"
 		}
-		c, err := createRootWithTitleSource(ctx, r.StandingRoute.Target.StandingAgentID, title, source)
+		c, err := createRootWithTitleSource(ctx, chat.StandingAgentID, title, source)
 		if err != nil {
 			return err
 		}
-		// The route revision was read under this writer. A UI catalog snapshot
-		// is never a prerequisite for creating a new conversation.
-		if err = selectRoute(ctx, r.StandingRoute, c.ConversationID); err != nil {
+		if err = ensureAgentRouteForConversation(ctx, c); err != nil {
 			return err
 		}
 		a, err := openAttachment(ctx, cmd.Endpoint, c.ConversationID)
@@ -52,7 +55,7 @@ func (s *Store) NewConversation(ctx context.Context, cmd seam.NewConversationCom
 	})
 	if err == nil {
 		_ = s.inheritModelChoice(ctx, from, result.Conversation.ConversationID, inheritCauseNewChat,
-			"command_id", cmd.CommandID, "from_source", fromSource) // logged inside; the chat exists either way
+			"command_id", cmd.CommandID, "from_source", fromSource, "standing_agent_id", result.Conversation.StandingAgentID) // failure logged inside
 	}
 	return result, err
 }
