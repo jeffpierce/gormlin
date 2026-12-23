@@ -106,6 +106,7 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 		partial := retainedPartial(job.partialContent, job.partialToolCalls, typedErr)
 		result.Response = &partial
 		result.PartialCommitted = true
+		a.noteCutTurnInputKept(job, wireOutcome, &typedErr)
 		commit, err := a.store.CommitPartial(context.Background(), result, receipt, cmd.Input)
 		if err == nil {
 			result.ConversationHeadID = commit.HeadID

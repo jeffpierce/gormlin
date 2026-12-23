@@ -52,7 +52,7 @@ func TestAnthropicCodecFinalWireHasIndependentCurrentAndHistoricalControls(t *te
 			receipt = record
 		}
 	}
-	expected := seam.HostGoalControlPrompt("now", req.HostGoalControlEvents, false)
+	expected := seam.HostGoalControlPrompt("now", req.HostGoalControlEvents)
 	if receipt["host_control_exact_user_blocks"] != float64(1) || receipt["host_control_sha256"] != wireContextDigest([]byte(expected)) {
 		t.Fatal("final wire receipt lacks exact current block fingerprint and location proof")
 	}
@@ -64,7 +64,7 @@ func TestAnthropicCodecFinalWireHasIndependentCurrentAndHistoricalControls(t *te
 func TestHostControlWireDiagnosticRejectsQuotedOrNestedMatches(t *testing.T) {
 	req := seam.DispatchRequest{Command: seam.SendCommand{Envelope: seam.Envelope{OperationID: "now"}},
 		HostGoalControlEvents: []seam.GoalControlEvent{{Kind: seam.GoalControlResumed, GoalID: "g"}}}
-	expected := seam.HostGoalControlPrompt("now", req.HostGoalControlEvents, false)
+	expected := seam.HostGoalControlPrompt("now", req.HostGoalControlEvents)
 	body, _ := json.Marshal(map[string]any{"messages": []any{map[string]any{"role": "user", "content": []any{
 		map[string]any{"type": "text", "text": expected},
 		map[string]any{"type": "tool_result", "content": []any{map[string]any{"type": "text", "text": expected}}},
@@ -72,5 +72,43 @@ func TestHostControlWireDiagnosticRejectsQuotedOrNestedMatches(t *testing.T) {
 	facts := inspectAnthropicGoalControlWire(req, body)
 	if facts.CurrentExactBlocks != 1 {
 		t.Fatalf("nested payload was mistaken for independent host control: %+v", facts)
+	}
+}
+
+// A past turn's request keeps the control text it was sent with, although its
+// events gained delivery facts later. The message authority places that text
+// and clears the appends before the codec runs.
+func TestHostControlWireDiagnosticReadsSentHistoricalBlock(t *testing.T) {
+	event := seam.GoalControlEvent{Kind: seam.GoalControlResumed, GoalID: "goal"}
+	sent := seam.HostGoalControlPrompt("old", []seam.GoalControlEvent{event})
+	event.Delivery = &seam.GoalControlDelivery{State: "delivery_unconfirmed"}
+	input, answer := seam.TextContent("old question"), seam.TextContent("old answer")
+	appends := []seam.HostPromptAppend{{AfterSequence: 1, Text: sent, GoalControlCount: 1}}
+	for name, entry := range map[string]seam.TranscriptEntry{
+		"rows": {OperationID: "old", Input: input, Response: &answer, HostPromptAppends: appends},
+		"tool round": {OperationID: "old", HostPromptAppends: appends, WorkingTurns: &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{
+			{Role: seam.WorkingTurnUser, Content: input}, {Sequence: 1, Role: seam.WorkingTurnAssistant, Content: answer}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req, err := contextplan.Project(seam.DispatchRequest{
+				Command:                seam.SendCommand{Envelope: seam.Envelope{OperationID: "now"}, Input: seam.TextContent("new question")},
+				Binding:                seam.BindingCoordinate{VendorModelID: "claude-haiku-5-5"},
+				HostGoalControlHistory: map[seam.OpaqueID][]seam.GoalControlEvent{"old": {event}},
+				History:                seam.Transcript{Entries: []seam.TranscriptEntry{entry}},
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.History = req.History.WithRetainedSentKeyframes()
+			req.History.Entries[0].HostPromptAppends = nil
+			body, err := anthropicRequestCodec{maxTokens: 1024}.EncodeBody(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			facts := inspectAnthropicGoalControlWire(req, body)
+			if facts.HistoryExpected != 1 || facts.HistoryExactBlocks != 1 {
+				t.Fatalf("a sent block was reported missing: %+v", facts)
+			}
+		})
 	}
 }

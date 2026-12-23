@@ -99,12 +99,6 @@ func (a *Authority) dispatchUsageAttempt(ctx context.Context, job *dispatchJob, 
 		return seam.DispatchOutcome{Started: &started, Failure: &typed}, typed
 	}
 	req = prepared
-	if !preparingContext && req.Binding.ExecutionMode == seam.ExecutionModeOrdinary {
-		// Reattach the checkpoint summary once at this retained segment's start,
-		// then its exact sent frames. Canonical history remains untouched.
-		req.History = req.History.WithRetainedContextSummary(req.ContextSummary).WithRetainedSentKeyframes()
-		req.ContextSummary = ""
-	}
 	hydrated, inputErr := req, error(nil)
 	var images imageReplayReport
 	if !resumingPrepared {
@@ -156,8 +150,7 @@ func (a *Authority) dispatchUsageAttempt(ctx context.Context, job *dispatchJob, 
 			job.finalWorkingStart = uint64(len(canonicalWorking.Turns))
 		}
 		if !preparingContext {
-			job.preserveSentHarnessKeyframe(&req)
-			job.freezeHarnessKeyframe(req.Keyframe)
+			job.freezeProviderPrompt(&req)
 		}
 		a.attachOutputMedia(job, adapter, &req)
 		a.observeComputerUseScreenshotTrim(ctx, req, images, job.currentUsageAttemptID)
@@ -240,8 +233,7 @@ func (a *Authority) dispatchUsageAttempt(ctx context.Context, job *dispatchJob, 
 			job.finalWorkingStart = uint64(len(canonicalWorking.Turns))
 		}
 		if !preparingContext {
-			job.preserveSentHarnessKeyframe(&req)
-			job.freezeHarnessKeyframe(req.Keyframe)
+			job.freezeProviderPrompt(&req)
 		}
 		a.attachOutputMedia(job, adapter, &req)
 		a.observeComputerUseScreenshotTrim(ctx, req, images, id)

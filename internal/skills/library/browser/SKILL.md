@@ -4,11 +4,11 @@ description: "Drive the browser tool: the operator's visible browser versus a wo
 ---
 # Browser tool
 
-One tool, `browser`, one `action` per call. Besides the page actions it carries `fetch_page` (a headless read of one public URL) and the `webmcp_list`, `webmcp_call` and `webmcp_sites` actions for tools a page registered. Page actions: navigate, read_page, read_accessibility_tree, audit_accessibility, measure_contrast, click_selector, type_into_selector, select_option, evaluate, scroll, screenshot, new_tab, list_tabs, switch_tab, close_tab, handle_dialog, back, forward, reload, stop, home.
+One tool, `browser`, one `action` per call. Besides the page actions it carries `fetch_page` (a headless read of one public URL) and the `webmcp_list`, `webmcp_call` and `webmcp_sites` actions for tools a page registered. Page actions: navigate, read_page, read_accessibility_tree, audit_accessibility, measure_contrast, click_selector, type_into_selector, select_option, evaluate, scroll, screenshot, batch, new_tab, list_tabs, switch_tab, close_tab, handle_dialog, back, forward, reload, stop, home.
 
 ## Which browser you drive
 - Interactive and root runs drive the operator's visible browser, with their logins and tabs.
-- A spawned child or DAG worker drives its own invisible one-page browser with a fresh profile (no logins, no operator tabs), released when the run ends. There, new_tab, read_accessibility_tree, audit_accessibility and measure_contrast are unavailable.
+- A spawned child or DAG worker drives its own invisible one-page browser with a fresh profile (no logins, no operator tabs), released when the run ends. There, new_tab, read_accessibility_tree, audit_accessibility, measure_contrast, webmcp_list and webmcp_call are unavailable.
 - To read a public page without touching the operator's tabs, use `fetch_page` instead.
 
 ## Working loop
@@ -18,7 +18,10 @@ One tool, `browser`, one `action` per call. Besides the page actions it carries 
 3. Act with `click_selector` / `type_into_selector` (selector, text, optional submit) / `select_option` (option_text and/or option_value, match_mode exact or contains). Then `read_page` again to observe the effect; a receipt is not the effect. `type_into_selector` reports input issuance separately from automatic readback: `observed` includes the value (even when empty), `withheld` includes a safe reason and no value, and `failed` or `unavailable` describes only the readback. Withholding does not mean authorized typing or submit was refused; do not try to retrieve a withheld field value through another read.
 4. `read_accessibility_tree` gives roles, names and states when selectors are fragile.
 
+5. For several steps on one page (a form, a row of cells), send one `batch`: `actions` holds 1 to 20 steps, each the arguments of one single click_selector, type_into_selector, select_option, scroll, evaluate, read_page or screenshot call. End it with a `read_page` to see the outcome.
+
 ## Details that bite
+- `batch` checks every step first and runs nothing if one is invalid. A step waits up to 5 s for its selector to match, then runs with the checks of a single call. It stops at the first failed step and lists each step as done, failed, refused or not_run; what was done stays done, so continue from the failed step and do not resend the whole batch. `ERR-BROWSER-PAGE-REPLACED`: a new document replaced the page (a click that navigated); read it, then send the rest. A click can return before its navigation starts, so make a click that leaves the page the last step.
 - Reads and input act on the current page; there is nothing to pin or pass along. If the page changed since your last read (a link navigated it, a script redirected it), the read result carries `page_changed` with the earlier URL: treat what you read before as stale. Action results are short: `click_selector` and `type_into_selector` say `issued` plus the page URL and, for typing, the value read back.
 - `select_option` is for native select elements. For custom dropdowns click the control, then click the option.
 - `evaluate` runs one JavaScript expression (or an IIFE for several statements) with the page's own authority. Promises are not awaited. A throw is returned as an error; unparseable script fails as `evaluation_failed`. Use it sparingly.

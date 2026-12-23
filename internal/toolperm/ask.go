@@ -109,8 +109,14 @@ func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro strin
 		}
 		return ask.GrantScope
 	})
-	options := cardOptions(v.GrantSubject, agentOrStar(req.Agent), conversation, always)
-	if v.noConversationApproval {
+	subject := v.GrantSubject
+	if req.LocalRead || len(req.Reads) > 0 {
+		subject = strings.Join(v.eachAsked(func(ask Verdict) string { return ask.GrantSubject }), " and ")
+	}
+	options := cardOptions(subject, agentOrStar(req.Agent), conversation, always)
+	if v.onceOnly {
+		options = []cardOption{options[0], options[len(options)-1]}
+	} else if v.noConversationApproval {
 		options = append(options[:1], options[2:]...)
 	} else if b := v.conversationBinding; b != nil && b.helper {
 		options[1].option.Description = "For just this agent, its originating operator, and the shown targets. Until Gormlin stops; revoke in Admin."
@@ -144,7 +150,7 @@ func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro strin
 	a.log.Log(ctx, level, "tool permission asked", "module", "tools", "receipt", true,
 		"operation_id", req.OperationID, "tool_call_id", req.ToolCallID, "conversation_id", req.ConversationID,
 		"subject", req.Subject(), "agent", agentOrStar(req.Agent), "source", v.Source, "rule", v.RuleKey,
-		"scopes", req.Scopes, "asked_scope", v.Scope, "grant_scope", strings.Join(always, ", "),
+		"scopes", req.Targets(), "asked_scope", v.Scope, "grant_scope", strings.Join(always, ", "),
 		"config_revision", v.Revision, "outcome", reply.Outcome, "choice", string(decision.Choice),
 		"wait_ms", time.Since(started).Milliseconds(), "error", errText(err), "cause", decision.RefusalCause)
 	return decision, err
@@ -217,8 +223,11 @@ func (a *Authority) saveAlways(ctx context.Context, req Request, v Verdict) (boo
 		now := eachScope(req, func(one Request) Verdict { return a.evaluateScope(live, 0, one) })
 		return now.Outcome == Allow || now.Outcome == Ask && v.Answers(now)
 	}}
-	for _, scope := range v.eachAsked(func(ask Verdict) string { return ask.GrantScope }) {
-		edit.Rules = append(edit.Rules, seam.PermissionRule{Subject: v.GrantSubject, Agent: agentOrStar(req.Agent), Scope: scope, Level: seam.PermissionAlwaysAllow})
+	for _, ask := range v.asked() {
+		rule := seam.PermissionRule{Subject: ask.GrantSubject, Agent: agentOrStar(req.Agent), Scope: ask.GrantScope, Level: seam.PermissionAlwaysAllow}
+		if !slices.Contains(edit.Rules, rule) {
+			edit.Rules = append(edit.Rules, rule)
+		}
 	}
 	receipt, err := a.deps.Config.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(),
 		Patch: seam.ConfigPatch{AlwaysAllow: &edit}, Source: "permission_card"})

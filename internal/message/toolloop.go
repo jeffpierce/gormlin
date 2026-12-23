@@ -116,7 +116,7 @@ type ToolLoopParams struct {
 //     order.
 //
 // The batch's calls run concurrently (toolloop_batch.go) unless the batch
-// carries a turn-ending call, in which case it keeps the strict serial order.
+// carries a turn-ending call or a disable-then-enable of one MCP server.
 // The parts, the started frames and the repeated-failure observation are in
 // the model's call order in both cases. Each call's started frame, effect and
 // completed retention are also one "tool.call" unit (toolcall_unit.go).

@@ -239,6 +239,8 @@ If your company's sign-on passes through another provider (ADFS, Okta, Ping), th
 
 An agent can browse with these actions: navigate, new tab, back, forward, reload, stop, home, list, switch and close tabs, read the page (text or elements), read the accessibility tree, audit accessibility, measure contrast, click, type into a field, select an option, scroll, screenshot, and run a script. Page text an agent reads is treated as untrusted.
 
+An agent can also send several of these at once, for example to fill in a form or a timesheet: up to 20 clicks, typed fields, selected options, scrolls, page reads, screenshots and scripts, done in order on the page that is showing. This is the `batch` action. Each step follows the same rules as when the agent does it alone, so a step you set to **Ask first** still shows its card and one you deny is still refused. A rule on `browser.batch` covers the batch as a whole. A step waits up to 5 seconds for its field or button to appear. The batch stops at the first step that fails, when a new page loads, or when you use the browser yourself. What was already done stays done. The chat shows how far it got, for example "Did 7 of 9 steps on the page".
+
 When an agent reads the page it sees form fields as they are now, the way you see them: what is typed in a text box or text area (not what the page first put there), the option chosen in a list and whether a checkbox or radio button is ticked. Some fields are never read, so what is in them is never sent to the agent's provider: passwords, hidden fields, file pickers, fields the page marks as card details, one-time codes or passwords, and fields the page shows as dots. The agent is told such a field exists and why it was not read.
 
 After `type_into_selector`, Gormlin reports the readback separately from the typing action. A sensitive or unreadable field returns `readback_status: withheld` with a reason and no value. An ordinary empty field is reported as an observed empty value. If the readback is stale, unavailable or fails, its status explains that; it does not mean the authorized typing or submit was withheld.
@@ -332,7 +334,7 @@ When an agent wants to run a site tool, **Allow this site tool to run?** appears
 - **Always allow on** that site (not offered for tools the site calls consequential, which ask every time).
 - **Deny**, which is remembered for that site and tool.
 
-Escape and clicking outside do not answer. An unanswered prompt expires, the call fails, and nothing is remembered. If a tool changed since you allowed it, the dialog says so and asks again. Site tools only run for an agent while agents are permitted to drive the Browser.
+Escape and clicking outside do not answer. The question has no time limit: it waits until you answer it or the agent's call is stopped. If the call is stopped first, nothing is remembered. If a tool changed since you allowed it, the dialog says so and asks again. Site tools only run for an agent while agents are permitted to drive the Browser. Spawned agents and Jobs workers have an invisible browser of their own, where listing and calling site tools (`webmcp_list` and `webmcp_call`) is not available; they cannot use the tools of the page you have open.
 
 If a page asks you to do something in the Browser itself, a banner "A site needs you in the Browser" appears with **Show browser** and **Decline**.
 

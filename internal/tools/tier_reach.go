@@ -17,7 +17,7 @@ func TierCanReach(tier seam.PermissionTier, family, action string) (bool, string
 		if family == "spawn_agent" && action == "spawn" {
 			return true, "plan can start a helper with the same saved read-only ceiling"
 		}
-		if class == ActionRead {
+		if class == ActionRead || family == "browser" && action == "batch" {
 			return true, "plan tier allows read actions"
 		}
 		return false, "plan tier allows only read actions"

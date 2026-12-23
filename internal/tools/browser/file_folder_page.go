@@ -3,9 +3,12 @@ package browser
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/browser/localfile"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -19,16 +22,11 @@ var testHookBeforeEntries func()
 // the fs tool's list would read, by the same check. An entry it leaves out is
 // logged with its cause and counted, never named on the page.
 func (f *Family) listFolder(ctx context.Context, action, url string, opened *os.File) (localfile.Listing, error) {
-	boundary := tools.ReadBoundaryFrom(ctx)
 	path, _, err := tools.FileURLPath(url)
 	if err != nil {
 		return localfile.Listing{}, err
 	}
-	verdict := boundary.Check(path)
-	if !verdict.Allowed {
-		return localfile.Listing{}, refuseFolderPage(ctx, action, verdict)
-	}
-	folder, verdict, err := boundary.OpenDir(verdict, path)
+	folder, verdict, err := tools.OpenLocalFolder(ctx, path)
 	if err != nil {
 		return localfile.Listing{}, err
 	}
@@ -51,7 +49,8 @@ func (f *Family) listFolder(ctx context.Context, action, url string, opened *os.
 		return localfile.Listing{}, err
 	}
 	var listing localfile.Listing
-	left := 0
+	outside, hidden, unchecked := 0, 0, 0
+	var rules tools.WalkRules
 	for _, entry := range entries {
 		_, verdict, err := folder.CheckChild(entry.Name(), filepath.Join(path, entry.Name()))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -61,14 +60,33 @@ func (f *Family) listFolder(ctx context.Context, action, url string, opened *os.
 			verdict = tools.ReadVerdict{PathClass: tools.ReadPathUnresolvable, Rule: tools.ReadRuleBoundary, Cause: err.Error()}
 		}
 		if !verdict.Allowed {
-			left++
+			if tools.ReadBoundaryFrom(ctx) != nil && err == nil && verdict.Rule != tools.ReadRulePermission {
+				outside++
+			} else {
+				unchecked++
+			}
 			logDocumentRefusal(ctx, action, "folder_entry", verdict)
+			continue
+		}
+		if !tools.LocalEntryAllowed(ctx, verdict) {
+			hidden++
+			rules.LeaveOut()
 			continue
 		}
 		listing.Entries = append(listing.Entries, entry)
 	}
-	if listing.Notice = tools.LeftOutNotice(left); listing.Notice != "" {
-		listing.Notice += "."
+	var notices []string
+	for _, notice := range []string{tools.LeftOutNotice(outside), rules.Notice()} {
+		if notice != "" {
+			notices = append(notices, notice+".")
+		}
+	}
+	if unchecked > 0 {
+		notices = append(notices, fmt.Sprintf("Entries that could not be checked and were left out: %d.", unchecked))
+	}
+	listing.Notice = strings.Join(notices, " ")
+	if listing.Notice != "" {
+		slog.InfoContext(ctx, "browser folder entries omitted", "module", FamilyModule, "receipt", true, "operation_id", tools.ExecutionContextFrom(ctx).OperationID, "action", action, "project_boundary", outside, "permission_rules", hidden, "unchecked", unchecked)
 	}
 	return listing, nil
 }

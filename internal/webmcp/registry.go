@@ -85,7 +85,7 @@ func (s *Service) entryFor(handle int32) (*entry, bool) {
 }
 
 // noneView describes a tab with no live document to report: no entry, or an
-// entry in state none. A cleared entry still names the document that was
+// entry in state none. A cleared entry is still that of the document that was
 // released, so origin and URL come from the tab owner's current URL; the cause
 // is the entry's unless that URL's scheme can never carry the polyfill.
 func (s *Service) noneView(tabURL string, e *entry) (origin, url, cause string) {

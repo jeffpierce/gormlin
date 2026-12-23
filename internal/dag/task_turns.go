@@ -200,6 +200,16 @@ func finishNote(t *taskDoc) string {
 	return "When everything in this brief is done, call task_complete with your report; a turn that ends without it does not finish the task."
 }
 
+// ignoredFilesNote tells a worker which of its files the host does not keep.
+// Whether the run has worktrees is decided at its first admission; before that
+// a run with a workspace may get them.
+func ignoredFilesNote(run *runDoc) string {
+	if run.Workspace == nil || run.Workspace.Selection.Path == "" || run.Isolation == "none" {
+		return ""
+	}
+	return "Files that git ignores are deleted with your git worktree; attach what others need with dag run_artifacts_publish."
+}
+
 // turn is the attempt's current turn number. latest is the newest open turn
 // when the caller has it from the conversation store, which can be ahead of the
 // run file; nil reads the attempt's own saved results.

@@ -13,9 +13,11 @@ import (
 )
 
 type fakeSession struct {
-	events chan Event
-	page   Page
-	closed bool
+	events  chan Event
+	commits int
+	refusal Event
+	page    Page
+	closed  bool
 }
 
 func (f *fakeSession) Extract(_ context.Context, selector string) (dom.Extraction, error) {
@@ -23,6 +25,8 @@ func (f *fakeSession) Extract(_ context.Context, selector string) (dom.Extractio
 }
 
 func (f *fakeSession) Events() <-chan Event               { return f.events }
+func (f *fakeSession) Commits() int                       { return f.commits }
+func (f *fakeSession) SiteRefusal() Event                 { return f.refusal }
 func (f *fakeSession) Read(context.Context) (Page, error) { return f.page, nil }
 func (f *fakeSession) Close(context.Context) error        { f.closed = true; return nil }
 

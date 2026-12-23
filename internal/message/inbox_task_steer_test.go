@@ -78,7 +78,11 @@ func (s *orderedStore) RecordReceipt(ctx context.Context, receipt seam.Receipt) 
 }
 
 func (s *orderedStore) CommitPartial(ctx context.Context, result seam.Result, receipt seam.Receipt, input seam.Content) (seam.Commit, error) {
-	s.wrote = append(s.wrote, "history")
+	kept := "history"
+	if links := result.WorkingTurns.Turns[0].ControlLinks; links[0].InboxDeliveryState == seam.InboxStateDelivered {
+		kept += " with the text"
+	}
+	s.wrote = append(s.wrote, kept)
 	return s.fakeStore.CommitPartial(ctx, result, receipt, input)
 }
 
@@ -91,8 +95,8 @@ func TestACutTurnsInputIsBackBeforeItsResultIsSaved(t *testing.T) {
 		want string
 	}{
 		"not sent":        {by: cancellationCauseSteer, want: "typed pending interrupted_by_steer, result"},
-		"sent":            {left: true, by: cancellationCauseSteer, want: "history, typed delivered kept_in_history"},
-		"stopped, unsent": {by: CancellationCauseOperatorStop, want: "result, typed failed " + string(seam.CodeCancelled)},
+		"sent":            {left: true, by: cancellationCauseSteer, want: "history with the text, typed delivered kept_in_history"},
+		"stopped, unsent": {by: CancellationCauseOperatorStop, want: "result, typed failed ERR-CANCELLED, taken failed ERR-CANCELLED"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			conversation, head := seam.NewOpaqueID(), seam.NewOpaqueID()
@@ -101,7 +105,8 @@ func TestACutTurnsInputIsBackBeforeItsResultIsSaved(t *testing.T) {
 			a := newTestAuthority(t, store.fakeStore, &fakeAdapter{bindingID: testBindingID}, &fakeResolver{}, func(seam.OpaqueID) {})
 			a.store = store
 			job := &dispatchJob{cmd: newTestCommand(conversation, head, 1), sink: &fakeSink{}, receiptID: seam.NewOpaqueID(), possibleProviderEffect: c.left,
-				op: &opState{operationID: seam.NewOpaqueID(), conversationID: conversation, cancelRequested: true, dispatchStarted: true, cancellationCause: c.by, inboxStartItems: []seam.OpaqueID{"typed"}}}
+				op:                 &opState{operationID: seam.NewOpaqueID(), conversationID: conversation, cancelRequested: true, dispatchStarted: true, cancellationCause: c.by, inboxStartItems: []seam.OpaqueID{"typed"}},
+				inboxBoundaryItems: []seam.OpaqueID{"taken"}, working: &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{{Role: seam.WorkingTurnUser, ControlLinks: []seam.WorkingTurnControlLink{{InboxItemID: "taken"}}}}}}
 			a.recordNonCompleted(job, nil, nil, seam.DispatchOutcome{}, seam.TypedError{Code: seam.CodeCancelled, UnderlyingCause: c.by.underlying()}, seam.Timing{}, nil, "", a.log)
 			if got := strings.Join(store.wrote, ", "); got != c.want {
 				t.Fatalf("wrote %q, want %q", got, c.want)

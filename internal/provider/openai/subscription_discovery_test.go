@@ -56,7 +56,7 @@ func TestSubscriptionDiscoverySelectedCredentialAndCatalog(t *testing.T) {
 	if first.InputTokenLimit == nil || *first.InputTokenLimit != 123456 ||
 		first.Capabilities == nil || first.Capabilities.Effort == nil ||
 		first.Capabilities.Effort.Default != "medium" ||
-		len(first.Capabilities.Effort.Levels) != 7 || !seam.AdvertisedEffortLevels(first.Capabilities.Effort).Has("xhigh") {
+		len(first.Capabilities.Effort.Levels) != 5 || !seam.AdvertisedEffortLevels(first.Capabilities.Effort).Has("xhigh") {
 		t.Fatalf("metadata did not carry through: %+v", first)
 	}
 }
@@ -64,5 +64,16 @@ func TestSubscriptionDiscoverySelectedCredentialAndCatalog(t *testing.T) {
 func TestSubscriptionDiscoveryRejectsMissingArray(t *testing.T) {
 	if _, err := decodeSubscriptionModels([]byte(`{"data":[{"id":"api-key-model"}]}`)); err == nil {
 		t.Fatal("API-key inventory must not decode as an empty subscription catalog")
+	}
+}
+
+func TestSubscriptionResponsesFiltersUnsupportedDefault(t *testing.T) {
+	models, err := decodeSubscriptionModels([]byte(`{"models":[{"visibility":"list","slug":"test","display_name":"Test","default_reasoning_level":"persistent","supported_reasoning_levels":[{"effort":"max"},{"effort":"ultra"},{"effort":"persistent"}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := models[0].Capabilities.Effort
+	if e.Default != "" || len(e.Levels) != 1 || !seam.AdvertisedEffortLevels(e).Has("max") {
+		t.Fatalf("unexpected Responses efforts: %+v", e)
 	}
 }

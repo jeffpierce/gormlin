@@ -2,6 +2,7 @@ package goalruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -59,6 +60,10 @@ func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeW
 		wake, err := store.RestoreGoalWake(ctx, target, receipt.GoalID, d.ContinuationCommand, func(bindCtx context.Context, admitted seam.WakeAdmission) error {
 			return r.store.RestoreResumeBinding(bindCtx, principal, receipt, d.DecisionID, admitted.WorkOriginID, admitted.CommandID)
 		})
+		if errors.Is(err, conversation.ErrGoalWakeTaken) {
+			// The child-wake recovery restored the same wake after the inspection above.
+			return true, resumeAlreadyRunning(receipt, *d, "the saved continuation was delivered while this Resume read it")
+		}
 		if err == nil {
 			slog.Default().Info("goal resume continuation bound", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
 				"goal_revision", receipt.Revision, "decision_id", d.DecisionID, "continuation_command_id", d.ContinuationCommand, "operation_id", wake.OperationID,

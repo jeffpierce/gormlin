@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -105,6 +106,22 @@ func (a *Authority) returnCutTurnInput(job *dispatchJob, outcome seam.Outcome, f
 	a.logWith(job.op.operationID, job.op.traceID).Info("forceful steer: the interrupted turn's queued input is settled", "receipt", true,
 		"item_ids", ids, "state", state, "cause", cause, "saved", err == nil)
 	a.reportInboxWrite(ctx, job, "settle", err)
+}
+
+// noteCutTurnInputKept marks the text a cut turn took at a tool round as
+// delivered on the turn that is about to be saved to the history: later turns
+// read it there, and a summary of the history stops at input that is not.
+func (a *Authority) noteCutTurnInputKept(job *dispatchJob, outcome seam.Outcome, failure *seam.TypedError) {
+	if job.working == nil || !seam.CutBySteer(outcome, failure) {
+		return
+	}
+	for i := range job.working.Turns {
+		for j := range job.working.Turns[i].ControlLinks {
+			if link := &job.working.Turns[i].ControlLinks[j]; slices.Contains(job.inboxBoundaryItems, link.InboxItemID) {
+				link.InboxDeliveryState = seam.InboxStateDelivered
+			}
+		}
+	}
 }
 
 // noteCancellationCause keeps the first cause of a cancel, except that a stop

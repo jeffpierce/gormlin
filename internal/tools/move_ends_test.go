@@ -27,6 +27,8 @@ func TestAllowOnAMovedFolderDoesNotOpenADeniedDestination(t *testing.T) {
 		c.rule("fs", c.in("deep/x/one.txt"), seam.PermissionDeny)
 		c.refuses("an Allow on the destination and a denied entry")
 		c.rule("fs.move", c.in("deep/x/one.txt"), seam.PermissionAlwaysAllow)
+		c.refuses("an entry that may be moved and not read")
+		c.rule("fs.read", c.in("deep/x/one.txt"), seam.PermissionAlwaysAllow)
 		c.goesThrough("each end of the entry has its own Allow")
 	})
 }
@@ -72,19 +74,28 @@ func TestFileMoveNeedsBothPlacesAllowed(t *testing.T) {
 	}
 }
 
-// In Project mode a link has two places, its own and where it leads, and the
-// rules on both have to let it go.
+// A link is decided about where it lies. An Allow there lets the link go, and
+// opens nothing of what it leads to.
 func TestAllowOnALinksFolderDoesNotOpenWhereItLeads(t *testing.T) {
 	for _, args := range []map[string]any{{"action": "delete", "path": "other/link"}, {"action": "move", "source": "other/link", "destination": "other/new"}} {
 		f := newDecidedFixture(t)
 		linkDir(t, f.at("a"), f.at("other/link"))
 		f.rule("fs."+args["action"].(string), f.at("other"), seam.PermissionAlwaysAllow)
 		f.rule("fs", f.at("a"), seam.PermissionDeny)
-		if result := f.call("fs", args); !result.IsError {
+		before := contentsOf(t, f.at("a"))
+		for _, below := range []map[string]any{{"action": "delete", "path": "other/link/x.txt"}, {"action": "move", "source": "other/link/x.txt", "destination": "other/new"}} {
+			if result := f.call("fs", below); !result.IsError {
+				t.Errorf("%v below the link: %s", below["action"], result.Content)
+			}
+		}
+		if result := f.call("fs", args); result.IsError {
 			t.Errorf("%v: %s", args["action"], result.Content)
 		}
-		if _, err := os.Lstat(f.at("other/link")); err != nil {
-			t.Errorf("%v: %v", args["action"], err)
+		if _, err := os.Lstat(f.at("other/link")); !os.IsNotExist(err) {
+			t.Errorf("%v: the link is still there: %v", args["action"], err)
+		}
+		if now := contentsOf(t, f.at("a")); now != before {
+			t.Errorf("%v: the denied folder changed:\n%s", args["action"], now)
 		}
 	}
 }

@@ -22,6 +22,27 @@ type inboxReplay struct {
 	TaskOriginID seam.OpaqueID `json:"task_origin_id,omitempty"`
 }
 
+// A release can reach settings before its settle line reaches the queue.
+// Ask the owner outside flight.mu; only a confirmed release retires the item.
+func (s *Store) scheduleWithdrawn(line inboxQueueLine) bool {
+	r := line.Replay
+	if s.scheduleRelease == nil || r == nil || r.Admission == nil || r.Admission.Producer.Kind != "heartbeat.occurrence" {
+		return false
+	}
+	occurrence := r.Admission.Producer.ResourceID
+	schedule, released, err := s.scheduleRelease(occurrence)
+	if err != nil {
+		s.log.Warn("conversation.inbox.schedule_read_failed", "module", "conversation", "occurrence_id", occurrence, "item_id", line.ItemID,
+			"cause", err.Error(), "effect", "the message follows normal inbox restore")
+		return false
+	}
+	if released {
+		s.log.Info("conversation.inbox.schedule_withdrawn", "module", "conversation", "receipt", true, "schedule_id", schedule,
+			"occurrence_id", occurrence, "item_id", line.ItemID, "cause", "source_withdrawn")
+	}
+	return released
+}
+
 func submissionReplay(pending *inboxSubmissionAttempt) *inboxReplay {
 	replay := &inboxReplay{Kind: string(pending.item.Origin), Principal: pending.principal}
 	if pending.control != nil {
