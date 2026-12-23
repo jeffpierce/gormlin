@@ -82,7 +82,7 @@ func (c *walkCall) decidedPaths(resource Resource, roots []string) []string {
 	var paths []string
 	for _, raw := range resource.paths() {
 		if place := c.placeOf(lexicalScope(raw, roots)); place != nil {
-			paths = append(paths, place.matched()...)
+			paths = append(paths, c.matchedPaths(place)...)
 		} else {
 			paths = append(paths, scopePath(raw, roots))
 		}

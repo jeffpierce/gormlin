@@ -18,6 +18,8 @@ import (
 // are about. An authority that wraps another has to pass this on.
 type PathRuleAuthority interface {
 	PathScopes(*seam.OperatorGrantSnapshot, toolperm.Request) []string
+	// ClosingPaths are those of them that a rule at Deny or Ask names.
+	ClosingPaths(*seam.OperatorGrantSnapshot, toolperm.Request) []string
 }
 
 var _ PathRuleAuthority = (*toolperm.Authority)(nil)
@@ -26,7 +28,8 @@ var _ PathRuleAuthority = (*toolperm.Authority)(nil)
 // level: the entries it meets are decided as a direct call of the same action
 // would be.
 type walkCall struct {
-	paths func() []string
+	paths   func() []string
+	closing func() []string // those that a rule at Deny or Ask names
 	// evaluateBy asks the rules about paths, compared by covers.
 	evaluateBy func(covers func(rulePath, callPath string) bool, paths ...string) toolperm.Verdict
 	operator   func(path string) string // the path the operator's own rules see
@@ -59,6 +62,7 @@ func (r *Registry) withWalkCall(ctx context.Context, execution ExecutionContext,
 	req := permissionRequest(ctx, execution, origin, call, family, action, nil, Resource{})
 	return context.WithValue(ctx, walkCallKey{}, &walkCall{operation: origin.OperationID, action: action,
 		paths:    func() []string { return rules.PathScopes(execution.OperatorGrant, req) },
+		closing:  func() []string { return rules.ClosingPaths(execution.OperatorGrant, req) },
 		checkout: toolperm.OperatorCheckout(execution.OperatorGrant),
 		operator: func(path string) string { return toolperm.OperatorPath(execution.OperatorGrant, path) },
 		evaluateBy: func(covers func(string, string) bool, paths ...string) toolperm.Verdict {

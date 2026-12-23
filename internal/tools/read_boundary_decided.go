@@ -137,17 +137,18 @@ func (b *ReadBoundary) decisionVerdict(raw string) ReadVerdict {
 }
 
 // decidedPaths are the real paths a rule must be matched with for raw.
-func (b *ReadBoundary) decidedPaths(raw string, roots []string) []string {
+func (b *ReadBoundary) decidedPaths(call *walkCall, raw string, roots []string) []string {
 	lexical, err := b.lexicalPath(raw)
 	place := b.placeOf(lexical)
 	if err != nil || place == nil {
 		return []string{scopePath(raw, roots)}
 	}
-	var paths []string
+	if place.actsOnLink() {
+		return call.linkScopes(place.entry)
+	}
+	paths := []string{scopePath(raw, roots)}
 	if place.real != nil {
-		paths = append(paths, place.real.path)
-	} else {
-		paths = append(paths, scopePath(raw, roots))
+		paths[0] = place.real.path
 	}
 	if place.unfollowed && place.entry != nil && place.entry.path != paths[0] {
 		paths = append(paths, place.entry.path)

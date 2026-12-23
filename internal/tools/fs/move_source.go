@@ -75,6 +75,18 @@ func (s *moveSource) checkInside(ctx context.Context, destination string) error 
 	return err
 }
 
+// checkLinked refuses to copy what a link leads to where the operator's rules do
+// not allow it: the move was decided about the link.
+func (s *moveSource) checkLinked(ctx context.Context) error {
+	if s.entry == nil || !tools.LeadsElsewhere(s.entry) {
+		return nil
+	}
+	if verdict, ok := tools.MayCopyLinked(ctx, s.path); !ok {
+		return s.folder.refuse(verdict)
+	}
+	return nil
+}
+
 func (s *moveSource) close() {
 	if s == nil {
 		return

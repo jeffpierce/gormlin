@@ -13,23 +13,8 @@ import (
 // change but at the root of a worker's checkout (OperatorCheckout), so a walk
 // asks Evaluate only where it meets one of these. They decide nothing themselves. g is the operator's grant the call runs on, or nil.
 func (a *Authority) PathScopes(g *seam.OperatorGrantSnapshot, req Request) []string {
-	var out []string
-	add := func(scope string) {
-		if path, ok := strings.CutPrefix(scope, "path:"); ok && strings.TrimSpace(path) != "" && !slices.Contains(out, path) {
-			out = append(out, path)
-		}
-	}
-	security, _ := a.security()
-	rules := security.Permissions
-	if g != nil {
-		rules = append(slices.Clone(rules), g.SecurityRules...)
-	}
-	for _, rule := range rules {
-		if subjectRank(rule.Subject, req.Subjects) != 0 &&
-			(agentMatches(rule.Agent, req.Agent) || g != nil && agentMatches(rule.Agent, string(g.StandingAgentID))) {
-			add(rule.Scope)
-		}
-	}
+	out := a.rulePaths(g, req, func(seam.PermissionRule) bool { return true })
+	add := func(scope string) { out = addPath(out, scope) }
 	if g != nil {
 		for _, saved := range g.ConversationGrants {
 			add(saved.Scope)
@@ -43,6 +28,37 @@ func (a *Authority) PathScopes(g *seam.OperatorGrantSnapshot, req Request) []str
 		}
 	}
 	return out
+}
+
+// ClosingPaths are the paths of PathScopes that a rule at Deny or Ask names: the
+// ones the operator wants to keep a call away from.
+func (a *Authority) ClosingPaths(g *seam.OperatorGrantSnapshot, req Request) []string {
+	return a.rulePaths(g, req, func(rule seam.PermissionRule) bool { return rule.Level != seam.PermissionAlwaysAllow })
+}
+
+// rulePaths are the paths of the rules that can decide this call, for its agent
+// or for the operator's.
+func (a *Authority) rulePaths(g *seam.OperatorGrantSnapshot, req Request, wanted func(seam.PermissionRule) bool) []string {
+	var out []string
+	security, _ := a.security()
+	rules := security.Permissions
+	if g != nil {
+		rules = append(slices.Clone(rules), g.SecurityRules...)
+	}
+	for _, rule := range rules {
+		if subjectRank(rule.Subject, req.Subjects) != 0 && wanted(rule) &&
+			(agentMatches(rule.Agent, req.Agent) || g != nil && agentMatches(rule.Agent, string(g.StandingAgentID))) {
+			out = addPath(out, rule.Scope)
+		}
+	}
+	return out
+}
+
+func addPath(paths []string, scope string) []string {
+	if path, ok := strings.CutPrefix(scope, "path:"); ok && strings.TrimSpace(path) != "" && !slices.Contains(paths, path) {
+		return append(paths, path)
+	}
+	return paths
 }
 
 // OperatorCheckout is the root of the worker's checkout that OperatorPath takes
