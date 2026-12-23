@@ -57,15 +57,16 @@ func (a *Authority) guardSecurityEdit(ctx context.Context, cmd seam.ConfigApplyC
 
 // logSecurityApplied is the durable receipt for a committed security change:
 // who asked, the resulting revision and the size of each table, never contents.
-func (a *Authority) logSecurityApplied(cmd seam.ConfigApplyCommand, receipt seam.ConfigApplyReceipt) {
-	if cmd.Patch.Security == nil || receipt.Outcome != "applied" {
+func (a *Authority) logSecurityApplied(fresh *PreparedControlChange) {
+	cmd, receipt := fresh.command, fresh.receipt
+	if (cmd.Patch.Security == nil && cmd.Patch.AlwaysAllow == nil) || receipt.Outcome != "applied" || fresh.next == nil {
 		return
 	}
 	var resulting uint64
 	if receipt.ResultingRevision != nil {
 		resulting = *receipt.ResultingRevision
 	}
-	s := cmd.Patch.Security
+	s := fresh.next.Config.Security
 	a.log.Info("security settings committed", "module", "config", "receipt", true, "source", cmd.Source,
 		"command_id", cmd.CommandID, "resulting_revision", resulting,
 		"rules", len(s.Permissions), "sandboxes", len(s.Sandboxes), "egress", len(s.Egress))

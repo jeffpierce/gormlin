@@ -35,6 +35,8 @@ type contextSummaryBudget struct {
 	KeepTail          int64
 	FinalFitLimit     int64
 	Scale             float64
+	Cuts              int
+	RequestLimit      int64
 	RecoveryBound     bool
 }
 
@@ -64,17 +66,25 @@ func scaledSummaryTokens(tokens int64, scale float64) int64 {
 	return int64(value)
 }
 
+func (b contextSummaryBudget) requestWindow() int64 {
+	if b.RequestLimit > 0 {
+		return min(b.RequestLimit, b.ProviderWindow)
+	}
+	return b.ProviderWindow
+}
+
 func (b contextSummaryBudget) inputLimit(outputTokens int64) int64 {
-	if outputTokens <= 0 || outputTokens >= b.ProviderWindow {
+	if outputTokens <= 0 || outputTokens >= b.requestWindow() {
 		return 0
 	}
-	return scaledSummaryTokens(b.ProviderWindow-outputTokens, b.Scale)
+	return scaledSummaryTokens(b.requestWindow()-outputTokens, b.Scale)
 }
 
 func (b contextSummaryBudget) valid() bool {
 	return b.ProviderWindow >= b.PreparationWindow && b.PreparationWindow > 0 &&
 		b.KeepTail >= 0 && b.KeepTail <= b.PreparationWindow && b.FinalFitLimit > 0 && b.FinalFitLimit <= b.PreparationWindow &&
-		b.Scale >= 1 && b.Scale <= contextSummaryMaxEstimateScale &&
+		b.Cuts >= 0 && b.Cuts <= maxSummaryCuts && b.RequestLimit >= 0 && b.RequestLimit <= b.ProviderWindow &&
+		b.Scale > 0 && b.Scale <= contextSummaryMaxEstimateScale &&
 		!math.IsNaN(b.Scale) && b.Window == scaledSummaryTokens(b.ProviderWindow, b.Scale) &&
-		(!b.RecoveryBound || (b.ProviderWindow == b.PreparationWindow && b.Scale == 1))
+		(!b.RecoveryBound || (b.ProviderWindow == b.PreparationWindow && b.Scale <= 1))
 }

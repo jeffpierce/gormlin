@@ -12,6 +12,7 @@ const vite = await createServer({ configFile: false, server: { middlewareMode: t
 const React = await import('react');
 const { act } = React;
 const { Composer } = await vite.ssrLoadModule('/src/shell/Composer.tsx');
+const { newController } = await vite.ssrLoadModule('/src/shell/conversationControllerState.ts');
 const { useConversationInbox } = await vite.ssrLoadModule('/src/shell/useConversationInbox.ts');
 const { createRoot } = await import('react-dom/client');
 const { flushSync } = await import('react-dom');
@@ -22,19 +23,22 @@ function makeController(accepted) {
     attachment: null, hydrated: false, coordinate: { conversation_id: 'chat', standing_agent_id: 'agent', head_id: 'head', generation: 0 } };
 }
 
-function mount(accepted) {
-  const controller = makeController(accepted);
+function mount(accepted, announce) {
+  const initial = makeController(accepted);
+  const controller = { ...newController(initial.coordinate, null, 'Chat'), ...initial };
   const current = { current: { chat: controller } };
   const activeID = { current: 'chat' };
   const journal = { current, controllers: {}, mutate(id, update) { current.current[id] = update(current.current[id]); }, poll: async () => undefined };
   const client = { subscribeEvents: () => () => undefined, uiEvent: async () => undefined,
+    conversationInboxRemove: async () => { throw { code: 'ERR-PROTOCOL-UNQUALIFIED', cause_type: 'target-not-found', message: 'Gone' }; },
     conversationInboxSubmit: async (id, itemID, content) => ({ item_id: itemID, conversation_id: id, content, state: 'pending', revision: 0, arrival_sequence: 1 }),
   };
   const ref = React.createRef();
   function App() {
-    const inbox = useConversationInbox(client, journal, activeID, undefined, 0);
+    const inbox = useConversationInbox(client, journal, activeID, announce, 0);
     React.useImperativeHandle(ref, () => ({
       refuseWithUnselectedModel() { current.current.chat = { ...current.current.chat, modelChoiceInitialized: true, selectedRouteModel: null }; },
+      inbox, chat: () => current.current.chat,
       draft() { return current.current.chat.draft; },
     }), [inbox]);
     return React.createElement(Composer, { ref: undefined, modelLabel: 'Model', effortLevel: null, effortOverride: '', effortSource: 'fallback',
@@ -49,6 +53,24 @@ function mount(accepted) {
     flushSync(() => button.click());
   } };
 }
+
+test('manual take-back does not duplicate a missing or delivered message', async () => {
+  const item = { item_id: 'm', conversation_id: 'chat', state: 'pending', content: { blocks: [{ type: 'text', text: 'queued' }] } };
+  for (const delivered of [false, true]) {
+    const announcements = [];
+    let view;
+    await act(async () => { view = mount(true, (_, text) => announcements.push(text)); });
+    try {
+      const chat = view.ref.current.chat();
+      chat.inbox = [{ ...item, item_id: delivered ? 'm' : 'other', state: 'delivered' }];
+      await act(async () => view.ref.current.inbox.restore({ item, held: false }, 'queued'));
+      assert.equal(view.ref.current.draft(), 'latest message');
+      assert.equal(announcements.at(-1), delivered ? 'This message was already delivered.'
+        : 'This message is no longer queued. It may already have been delivered.');
+      assert.ok(view.ref.current.chat().notices[0].segments[0].toolCall.message.endsWith('\nqueued'));
+    } finally { await act(async () => view.root.unmount()); }
+  }
+});
 
 test('real Composer and inbox hook preserve a refused draft and clear an admitted send', async () => {
   try {

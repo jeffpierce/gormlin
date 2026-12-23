@@ -50,7 +50,8 @@ func savedClaimFor(s *seam.HeartbeatSchedule, claims map[string]claimSnapshot) c
 
 // RestoredOccurrence reports whether this process reconstructed the occurrence
 // from a schedule's saved record at load, so any wake handle it names belonged
-// to the earlier process. It is memory ownership, not a re-qualification.
+// to the earlier process. It is memory ownership, not a re-qualification. An
+// open one whose wake is back in the inbox is adopted (AdoptOccurrence).
 func (s *Store) RestoredOccurrence(principal, occurrence seam.OpaqueID) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -59,6 +60,14 @@ func (s *Store) RestoredOccurrence(principal, occurrence seam.OpaqueID) bool {
 		return false
 	}
 	return s.restored[string(occurrence)]
+}
+
+// AdoptOccurrence makes a restored occurrence this process's own: its wake is
+// in this process's inbox, so what becomes of it is read there from now on.
+func (s *Store) AdoptOccurrence(occurrence seam.OpaqueID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.restored, string(occurrence))
 }
 
 // RetryPendingSave catches up settings without re-admitting work. The exact

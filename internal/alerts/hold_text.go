@@ -12,6 +12,8 @@ func noticeText(event seam.AlertEvent) (title, body string) {
 		return holdNotice(event.Reason)
 	case seam.AlertGoalBlocked:
 		return goalBlockedNotice(event.Reason)
+	case seam.AlertScheduleRun:
+		return "A scheduled run did not finish", event.Title + ". " + event.Reason
 	}
 	return "", ""
 }

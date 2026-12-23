@@ -160,8 +160,10 @@ func classifyFailure(err error) (string, string) {
 		switch provider.code {
 		case "ERR-WEB-SEARCH-CREDENTIAL":
 			return provider.code, "Brave rejected the API credential or subscription."
+		case "ERR-WEB-SEARCH-QUOTA":
+			return provider.code, provider.quotaMessage + " You can still use the browser tool's fetch_page on a search engine's results page."
 		case "ERR-WEB-SEARCH-RATE-LIMIT":
-			return provider.code, "Brave rate-limited this request; try again later or check the account quota."
+			return provider.code, "Brave is limiting searches. Try again shortly."
 		default:
 			return provider.code, "Brave search is unavailable (HTTP status " + http.StatusText(provider.status) + ")."
 		}
