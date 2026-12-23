@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // The shared flat tool schema exposes fields from seven actions. Reject a
@@ -31,12 +33,12 @@ func validateActionParams(action string, params map[string]any) error {
 		}
 	}
 	sort.Strings(keys)
+	if correction := tools.FSDirectoryRenamed(FamilyName, action, params); correction != "" {
+		return newToolError(CodePath, correction, nil)
+	}
 	for _, key := range keys {
 		if slices.Contains(allowed, key) {
 			continue
-		}
-		if (action == "list" || action == "search") && key == "directory" {
-			return newToolError(CodePath, fmt.Sprintf(`fs %s does not accept directory; use path instead, e.g. {"action":%q,"path":"sub","pattern":"example.txt"}`, action, action), nil)
 		}
 		return newToolError(CodePath, fmt.Sprintf("fs %s does not accept %q; use only %v", action, key, allowed), nil)
 	}

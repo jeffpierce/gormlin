@@ -39,7 +39,7 @@ const probes = new Map(Object.entries({
   'to-denied': move('ask-from/to-denied.txt', 'denied/x.txt'),
   'delete-tree': { tool: 'fs', args: { action: 'delete', path: at('tree'), recursive: true } },
   'move-tree': move('tree', 'tree-moved'),
-  search: { tool: 'fs', args: { action: 'search', directory: at('tree'), pattern: 'needle' } },
+  search: { tool: 'fs', args: { action: 'search', path: at('tree'), pattern: 'needle' } },
 }));
 fs.mkdirSync(at('open'));
 
