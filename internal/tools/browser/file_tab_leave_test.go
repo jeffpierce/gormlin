@@ -125,7 +125,7 @@ func TestBackAndForwardAreDecidedByThePageTheyGoTo(t *testing.T) {
 				}
 				return receipt
 			}
-			if got := p.run(map[string]string{"action": action}); got.IsError || issued != 1 || !strings.Contains(got.Content, "OPEN TITLE") {
+			if got := p.run(map[string]string{"action": action}); got.IsError || issued != 1 || !strings.Contains(got.Content, destination) || strings.Contains(got.Content, "OPEN TITLE") {
 				t.Errorf("%s to an open page under %s: %+v issued=%d", action, level, got, issued)
 			}
 			destination = p.url
@@ -136,17 +136,20 @@ func TestBackAndForwardAreDecidedByThePageTheyGoTo(t *testing.T) {
 	}
 }
 
-// The tab shows what was loaded through a link. Pointing the link at an open
-// folder later does not open what is on screen.
-func TestTabFollowsTheFileItsPageWasLoadedFrom(t *testing.T) {
+// Page text of a local page is never told without reading it: no title and no
+// dialog message, also when the address is open to the agent, because a link in
+// it can lead elsewhere than when the page was loaded.
+func TestALocalPageIsListedByItsAddressOnly(t *testing.T) {
 	for _, level := range protectedLevels {
 		p := newProtectedTab(t, level)
 		public, link := filepath.Join(p.project, "public"), filepath.Join(p.project, "link")
 		if err := os.Mkdir(public, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(public, "private.html"), []byte("open"), 0o600); err != nil {
-			t.Fatal(err)
+		for _, name := range []string{"private.html", "open.html"} {
+			if err := os.WriteFile(filepath.Join(public, name), []byte("open"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		point := func(target string) {
 			t.Helper()
@@ -161,37 +164,54 @@ func TestTabFollowsTheFileItsPageWasLoadedFrom(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		address := filepath.Join(link, "private.html")
-		var loaded string
+		var address, origin string
 		p.f.ListTabs = func() TabList {
-			return TabList{ActiveTabID: "t9", Tabs: []TabInfo{{ID: "t9", URL: fileTabURL(address), Title: "PRIVATE TITLE", File: loaded}}}
+			return TabList{ActiveTabID: "t9", Tabs: []TabInfo{{ID: "t9", URL: address, Title: "PAGE TITLE",
+				Dialog: &DialogInfo{ID: "7", Kind: "prompt", Origin: origin, Message: "PAGE MESSAGE", DefaultText: "PAGE DEFAULT"}}}}
+		}
+		p.f.AnswerDialog = func(_ context.Context, id string, _ bool, _ string) DialogReceipt {
+			return DialogReceipt{Action: "dismiss", DialogID: id, TabID: "t9", Kind: "prompt", Outcome: "done"}
 		}
 		p.f.SwitchTab = func(_ context.Context, id string) TabChangeReceipt {
 			return TabChangeReceipt{Action: "switch_tab", TabID: id, Outcome: "done"}
 		}
 		p.f.Navigation = func(_ context.Context, action, _ string) seam.BrowserNavigationReceipt {
-			receipt := p.issued(action)
-			receipt.ObservedState.URL, receipt.ObservedState.File = fileTabURL(address), loaded
-			return receipt
+			return seam.BrowserNavigationReceipt{Action: action, Outcome: "issued",
+				ObservedState: seam.BrowserObservation{URL: address, Title: "PAGE TITLE"}}
 		}
-
-		point(p.folder)
-		loaded = tools.LocalFilePlace(address)
-		point(public)
-		for _, args := range []map[string]string{{"action": "list_tabs"}, {"action": "stop"}} {
-			if got := p.run(args); got.IsError || leaks(got.Content) || !strings.Contains(got.Content, `"withheld"`) || p.auth.asks != 0 {
-				t.Errorf("%s of a protected page under %s: %+v asks=%d", args["action"], level, got, p.auth.asks)
+		check := func(step string, named bool) {
+			t.Helper()
+			calls := []map[string]string{{"action": "list_tabs"}, {"action": "stop"}}
+			if named {
+				calls = append(calls, map[string]string{"action": "switch_tab", "tab_id": "t9"},
+					map[string]string{"action": "handle_dialog", "tab_id": "t9", "dialog_action": "dismiss"})
+			}
+			for i, args := range calls {
+				got := p.run(args)
+				if got.IsError || strings.Contains(got.Content, "PAGE ") || p.auth.asks != 0 ||
+					i < 2 && (strings.Contains(got.Content, address) != named || strings.Contains(got.Content, `"withheld"`) == named) ||
+					i == 0 && !strings.Contains(got.Content, `"kind":"prompt"`) {
+					t.Errorf("%s, %s under %s: %+v asks=%d", step, args["action"], level, got, p.auth.asks)
+				}
 			}
 		}
-		if got := p.run(map[string]string{"action": "switch_tab", "tab_id": "t9"}); got.IsError != (level == seam.PermissionDeny) ||
-			(p.auth.asks == 1) != (level == seam.PermissionAsk) {
-			t.Errorf("switch_tab to a protected page under %s: %+v asks=%d", level, got, p.auth.asks)
-		}
 
-		loaded = tools.LocalFilePlace(address) // an open page, its link pointed at the protected folder later
+		address = fileTabURL(filepath.Join(public, "open.html"))
+		check("open page", true)
+		address = fileTabURL(filepath.Join(link, "private.html"))
 		point(p.folder)
-		if got := p.run(map[string]string{"action": "list_tabs"}); !strings.Contains(got.Content, "PRIVATE TITLE") {
-			t.Errorf("list_tabs of an open page under %s: %+v", level, got)
+		check("link to the protected folder", false)
+		point(public) // the page on screen is still the protected one
+		check("link repointed after loading", true)
+
+		// A local page's popup window asks on the tab that opened it, wherever
+		// that tab is now. A web page's dialog is told in full.
+		address = "https://x.test/"
+		for _, origin = range []string{"", "x.test"} {
+			got := p.run(map[string]string{"action": "list_tabs"})
+			if got.IsError || !strings.Contains(got.Content, "PAGE TITLE") || strings.Contains(got.Content, "PAGE MESSAGE") != (origin != "") {
+				t.Errorf("dialog from %q on a web page under %s: %+v", origin, level, got)
+			}
 		}
 	}
 }
