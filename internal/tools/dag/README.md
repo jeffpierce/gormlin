@@ -73,10 +73,16 @@ next. Both are stored on the worker attempt in the job file and appear in
 A turn that ends normally without finishing the task leaves it `running`, and the
 host starts another turn in the same worker conversation, on the same route, model
 and effort. Its input is a host message that says the task is still open, or, when
-something is queued for the worker, that input instead. No turn starts after a
-cancel or `stop_run`, while the run's goal is paused or stopped, or while a
+something is queued for the worker, that input instead. An answer to a `task_hold`
+that came after the turn had ended goes with the queued input. No turn starts after
+a cancel or `stop_run`, while the run's goal is paused or stopped, or while a
 `task_hold` is open; a failed or interrupted turn ends the attempt as before. A
 restart between two turns goes on with the next one.
+
+A saved report finishes the task however the closing message after it ends: the
+provider fails, the stream is lost, a limit holds it, Gormlin restarts, or a Stop
+comes after the report. A Stop or cancel that came first wins: `task_complete` and
+`log_verdict` are then refused.
 
 Two limits end an attempt that does not finish. `max_turns`, an optional integer
 per task (1 to 100), caps the attempt's turns, the first included; 1 means a single

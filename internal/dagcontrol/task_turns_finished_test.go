@@ -76,7 +76,7 @@ func TestAStopAfterTheReportLeavesTheTaskFinished(t *testing.T) {
 		"use":   {{calls: []seam.ToolCall{complete("Used it.")}}, {text: "Used."}},
 	})
 	id := r.submit(seam.DAGTaskSpec{Key: "build"}, seam.DAGTaskSpec{Key: "use", DependsOn: []string{"build"}})
-	r.until("the closing message", func() bool { return len(r.provider.seen("build")) == 1 && r.provider.left("build") == 0 })
+	r.until("the closing message", func() bool { return r.provider.took("build", 2) })
 	r.cancel(id, "build")
 	wantFinished(t, r, id, "Built it.")
 	wantOneWake(t, r, 2)

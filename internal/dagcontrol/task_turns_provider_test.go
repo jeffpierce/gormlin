@@ -49,6 +49,7 @@ type scriptedProvider struct {
 	turns  []turnSeen
 	last   map[seam.OpaqueID]seam.OpaqueID // conversation -> message of its running turn
 	onTurn func(turnSeen)
+	handed map[string]int // task key -> requests whose handoff the host has finished with
 }
 
 func (p *scriptedProvider) BindingID() seam.OpaqueID { return "" }
@@ -95,6 +96,12 @@ func (p *scriptedProvider) Dispatch(ctx context.Context, req seam.DispatchReques
 	}
 	if next.fail == nil {
 		seam.ObserveProviderHandoff(ctx, req.UsageObserver) // as an adapter does once the provider took the request
+		p.mu.Lock()
+		if p.handed == nil {
+			p.handed = map[string]int{}
+		}
+		p.handed[key]++
+		p.mu.Unlock()
 	}
 	if next.wait != nil {
 		select {
@@ -187,11 +194,12 @@ func (p *scriptedProvider) seen(key string) []turnSeen {
 	return out
 }
 
-// left is how many scripted replies no request has taken yet.
-func (p *scriptedProvider) left(key string) int {
+// took reports that every scripted reply is being answered with and the host
+// has settled the last request's handoff.
+func (p *scriptedProvider) took(key string, requests int) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return len(p.script[key])
+	return len(p.script[key]) == 0 && p.handed[key] == requests
 }
 
 type rigCredential struct{}

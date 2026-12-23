@@ -42,7 +42,7 @@ func stopDuringTask(root string) {
 		held.release()
 		r.conversations.SignalTaskTurn()
 		r.until("the second turn", func() bool {
-			return len(r.provider.seen("play")) == 2 && r.provider.left("play") == 0
+			return len(r.provider.seen("play")) == 2 && r.provider.took("play", len(script))
 		})
 	}
 	if action, stopped := strings.CutPrefix(os.Getenv(restartWhen), "answered "); stopped {
@@ -154,9 +154,11 @@ func TestACutTurnIsNotResumedBeforeTheStartSettledIt(t *testing.T) {
 	r, id := afterRestart(t, "mid-turn", []reply{{text: "Must not run."}}, func(r *turnRig) {
 		r.early = func(r *turnRig) {
 			runs, _, err := r.store.ScanRuns(r.ctx, 0, 10)
-			if err != nil || len(runs) != 1 || r.store.Reconcile(r.ctx, runs[0].RunID) != nil {
-				t.Fatalf("the pass before the settlement: %v %+v", err, runs)
+			if err != nil || len(runs) != 1 {
+				t.Fatalf("runs before the settlement: %v %+v", err, runs)
 			}
+			// The service's own pass may be on the run at the same moment.
+			r.until("a whole pass before the settlement", func() bool { return r.store.Reconcile(r.ctx, runs[0].RunID) == nil })
 		}
 	})
 	r.untilState(id, "play", "interrupted")
