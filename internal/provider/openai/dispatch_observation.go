@@ -135,7 +135,7 @@ func (o *dispatchObs) ended(ctx context.Context, out seam.DispatchOutcome, err e
 		attrs = append(attrs, "usage_source", out.Usage.Source)
 		var facts map[string]any
 		if json.Unmarshal(out.Usage.Facts, &facts) == nil {
-			for _, key := range []string{"prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens", "cached_tokens"} {
+			for _, key := range []string{"prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens", "cached_tokens", "cache_write_tokens"} {
 				if v, ok := facts[key]; ok {
 					attrs = append(attrs, key, v)
 				}

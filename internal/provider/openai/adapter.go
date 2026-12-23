@@ -93,6 +93,9 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	obs.imageOffer(ctx, offer)
 	obs.temperatureDecision(ctx, req.Temperature, req.ReasoningEffort)
 	obs.preparedRequest(ctx, body)
+	if subscription {
+		obs.promptLayout(ctx, body)
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.base+endpoint, bytes.NewReader(body))
 	if err != nil {
 		return out, err
