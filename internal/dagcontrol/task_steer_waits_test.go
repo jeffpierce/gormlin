@@ -13,7 +13,7 @@ import (
 // native route, so its scripted turn carries the call and its text at once.
 func (s *steerRig) agentSteersNative(id seam.OpaqueID) {
 	s.t.Helper()
-	s.wantInterrupted(s.agentSteers(s.operation(id, "play"), "forceful", newWay))
+	s.wantCut(s.agentSteers(s.operation(id, "play"), newWay))
 }
 
 // wantInterruptedCommandInChat checks that the cut turn's text and call are in
@@ -38,12 +38,12 @@ func (s *steerRig) wantInterruptedCommandInChat(conversation seam.OpaqueID) {
 
 // An open task_hold is withdrawn: the question is on the receipt, the worker
 // gets the steer and nothing waits for a ruling any more.
-func TestForcefulSteerWithdrawsAnOpenHold(t *testing.T) {
+func TestSteerWithdrawsAnOpenHold(t *testing.T) {
 	s := openSteerRig(t, t.TempDir(), map[string][]reply{"play": append([]reply{{calls: []seam.ToolCall{call("dag_hold", `{"question":"Red or blue?"}`)}}}, finishesNewWay()...)})
 	id := s.submit(seam.DAGTaskSpec{Key: "play"})
 	s.untilState(id, "play", "held")
-	got := s.agentSteers(s.operation(id, "play"), "forceful", newWay)
-	s.wantInterrupted(got)
+	got := s.agentSteers(s.operation(id, "play"), newWay)
+	s.wantCut(got)
 	if h := got.Command.WithdrawnHold; h == nil || h.Question != "Red or blue?" || h.HoldID == "" {
 		t.Fatalf("withdrawn hold = %+v", h)
 	}
@@ -75,7 +75,7 @@ func TestSteerWithdrawsAHoldAtOnce(t *testing.T) {
 	s.untilState(id, "play", "running")
 }
 
-func TestCancelAfterAForcefulSteerEndsTheTask(t *testing.T) {
+func TestCancelAfterASteerEndsTheTask(t *testing.T) {
 	never := make(chan struct{})
 	for _, action := range []seam.DAGTaskAction{seam.DAGActionCancel, "stop_run"} {
 		t.Run(string(action), func(t *testing.T) {
@@ -83,7 +83,7 @@ func TestCancelAfterAForcefulSteerEndsTheTask(t *testing.T) {
 			s := openSteerRig(t, t.TempDir(), map[string][]reply{"play": {{wait: never}, {text: "Must not run."}}}, func(r *turnRig) { r.turns = held })
 			id := s.submit(seam.DAGTaskSpec{Key: "play"})
 			s.until("the first turn", func() bool { return len(s.provider.seen("play")) == 1 })
-			s.wantInterrupted(s.agentSteers(s.operation(id, "play"), "forceful", newWay))
+			s.wantCut(s.agentSteers(s.operation(id, "play"), newWay))
 			s.until("the gap between turns", held.wasAsked)
 			command := seam.DAGTaskCommand{Endpoint: s.endpoint, CommandID: seam.NewOpaqueID(), Action: action, RunID: id}
 			if action == seam.DAGActionCancel {
@@ -106,7 +106,7 @@ func TestCancelAfterAForcefulSteerEndsTheTask(t *testing.T) {
 	}
 }
 
-func TestForcefulSteerWaitsForAPausedGoal(t *testing.T) {
+func TestSteerWaitsForAPausedGoal(t *testing.T) {
 	never := make(chan struct{})
 	s := openSteerRig(t, t.TempDir(), map[string][]reply{"play": append([]reply{{wait: never}}, finishesNewWay()...)})
 	goal := &goalStates{state: seam.GoalActive}
@@ -118,7 +118,7 @@ func TestForcefulSteerWaitsForAPausedGoal(t *testing.T) {
 	}
 	operation := s.operation(id, "play")
 	goal.set(seam.GoalPaused)
-	s.wantInterrupted(s.agentSteers(operation, "forceful", newWay))
+	s.wantCut(s.agentSteers(operation, newWay))
 	s.until("the task to wait for its goal", func() bool { return s.task(id, "play").Reason == seam.CauseGoalNotActive })
 	time.Sleep(100 * time.Millisecond)
 	wantTurns(t, s.turnRig, "play", 1)
@@ -132,11 +132,11 @@ func TestForcefulSteerWaitsForAPausedGoal(t *testing.T) {
 	}
 }
 
-func TestForcefulSteerSurvivesARestart(t *testing.T) {
+func TestSteerSurvivesARestart(t *testing.T) {
 	if !ownProcess(t) {
 		return
 	}
-	r, id := afterRestart(t, "forceful", finishesNewWay())
+	r, id := afterRestart(t, "cut", finishesNewWay())
 	r.untilState(id, "play", "completed")
 	turns := wantTurns(t, r, "play", 1)
 	if !strings.Contains(turns[0].input, newWay) || strings.Contains(turns[0].input, stillOpen) || !tools.IsJobsWorker(turns[0].origin) {

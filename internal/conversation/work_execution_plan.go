@@ -111,7 +111,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	cmd := seam.WorkDispatchCommand{CommandID: seam.NewOpaqueID(), WorkOriginID: r.WorkOriginID, ProducerRevision: r.ProducerRevision, Target: r.Target, ExpectedConfigRevision: r.ExpectedConfigRevision, Stream: true,
 		Sequence: next.sequence, PreviousOperationID: next.previous, RolloverCommandID: next.rollover, HostInput: r.HostInput}
 	if next.sequence > 1 {
-		items, _, e := s.pendingInbox(ctx, r.Target.ConversationID, false)
+		items, _, e := s.pendingInbox(ctx, r.Target.ConversationID)
 		if e != nil {
 			return zero, e
 		}

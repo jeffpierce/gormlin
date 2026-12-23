@@ -153,7 +153,7 @@ type Authority struct {
 	// inboxTurnWaited marks a conversation whose queued input waited on its
 	// running turn; the next inbox start reads it as a turn_end delivery.
 	inboxTurnWaited map[seam.OpaqueID]bool
-	childSteers     map[seam.OpaqueID]*childSteerState // by conversation; inbox_child_results.go
+	inboxSteers     map[seam.OpaqueID]*inboxSteerState // by conversation; inbox_child_results.go
 }
 
 // New starts the FIFO admission scheduler. Call Close to stop it.

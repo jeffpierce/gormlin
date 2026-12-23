@@ -14,6 +14,11 @@ func (a *Authority) prepareInboxBoundary(ctx context.Context, job *dispatchJob, 
 		return nil
 	}
 	batch, err := a.goalScopedInboxTurn(ctx, store, job, working.Revision)
+	// An item that changed under the claim (a merge notice already dealt with,
+	// a Main that moved) is gathered again, as when a batch starts a turn.
+	for inboxBatchChanged(err) && ctx.Err() == nil {
+		batch, err = a.goalScopedInboxTurn(ctx, store, job, working.Revision)
+	}
 	return a.retainInboxBoundary(job, working, batch, err)
 }
 

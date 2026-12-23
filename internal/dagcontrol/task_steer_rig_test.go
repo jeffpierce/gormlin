@@ -31,6 +31,7 @@ type steerReply struct {
 		State         string              `json:"state"`
 		Reason        string              `json:"reason"`
 		WithdrawnHold *seam.WithdrawnHold `json:"withdrawn_hold"`
+		MovedJobIDs   []seam.OpaqueID     `json:"moved_job_ids"`
 		SteerDelivery *struct {
 			Boundary string `json:"boundary"`
 		} `json:"steer_delivery"`
@@ -112,10 +113,10 @@ func (s *steerRig) parentIdle() bool {
 // its tool call answered. The parent must be between two turns: a running one
 // takes the message at a tool round and answers it with the reply that carries
 // the call.
-func (s *steerRig) agentSteers(operation seam.OpaqueID, mode, text string) steerReply {
+func (s *steerRig) agentSteers(operation seam.OpaqueID, text string) steerReply {
 	s.t.Helper()
 	s.until("the parent's last turn to end", s.parentIdle)
-	args, _ := json.Marshal(map[string]string{"action": "steer", "operation_id": string(operation), "mode": mode, "text": text})
+	args, _ := json.Marshal(map[string]string{"action": "steer", "operation_id": string(operation), "text": text})
 	s.provider.mu.Lock()
 	s.provider.script[""] = append(s.provider.script[""], reply{calls: []seam.ToolCall{call("worker_control", string(args))}}, reply{text: "Sent."})
 	s.provider.mu.Unlock()
@@ -133,18 +134,18 @@ func (s *steerRig) agentSteers(operation seam.OpaqueID, mode, text string) steer
 	return got
 }
 
-func (s *steerRig) wantInterrupted(got steerReply) {
+func (s *steerRig) wantCut(got steerReply) {
 	s.t.Helper()
-	if got.Error != nil || got.Command == nil || got.Disposition != seam.LiveDispositionInterrupted || got.Command.SteerDelivery == nil || got.Command.SteerDelivery.Boundary != "next_turn" {
+	if got.Error != nil || got.Command == nil || got.Disposition != seam.LiveDispositionCut || got.Command.SteerDelivery == nil || got.Command.SteerDelivery.Boundary != "next_turn" {
 		s.t.Fatalf("receipt = %+v, command %+v, error %+v", got, got.Command, got.Error)
 	}
 }
 
 // steers sends a steer without a model turn of its own, so the steering chat
 // does not wait for the same account as the workers.
-func (s *steerRig) steers(operation seam.OpaqueID, mode, text string) seam.OpaqueID {
+func (s *steerRig) steers(operation seam.OpaqueID, text string) seam.OpaqueID {
 	s.t.Helper()
-	command, err := s.messages.ControlLive(s.ctx, seam.LiveControlBegin{CommandID: seam.NewOpaqueID(), Action: seam.LiveControlSteer, Mode: mode, Text: text,
+	command, err := s.messages.ControlLive(s.ctx, seam.LiveControlBegin{CommandID: seam.NewOpaqueID(), Action: seam.LiveControlSteer, Text: text,
 		Actor: seam.LiveControlActor{PrincipalID: s.endpoint.PrincipalID, Endpoint: &s.endpoint}, Target: seam.LiveControlTarget{OperationID: operation}})
 	if err != nil {
 		s.t.Fatalf("steer %q: %v", text, err)
@@ -209,15 +210,15 @@ func wantOnceInOrder(t *testing.T, input string, parts ...string) {
 	}
 }
 
-// stopAfterForcefulSteer is the process that dies between the interrupted turn
+// stopAfterCut is the process that dies between the interrupted turn
 // and the one that carries the steer.
-func stopAfterForcefulSteer(root string) {
+func stopAfterCut(root string) {
 	t := &processTB{}
 	held := &heldTurns{}
 	s := openSteerRig(t, root, map[string][]reply{"play": {{calls: []seam.ToolCall{call("run_command", `{}`)}}}}, func(r *turnRig) { r.turns = held })
 	id := s.submit(seam.DAGTaskSpec{Key: "play"})
 	s.until("the command", s.commandRuns)
-	s.agentSteers(s.operation(id, "play"), "forceful", "Do it the new way.")
+	s.agentSteers(s.operation(id, "play"), "Do it the new way.")
 	s.until("the gap between turns", func() bool {
 		return held.wasAsked() && strings.Contains(s.logs.String(), "msg=conversation.child.wake_suppressed")
 	})

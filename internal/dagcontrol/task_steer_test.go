@@ -15,9 +15,9 @@ func finishesNewWay() []reply {
 	return []reply{{calls: []seam.ToolCall{complete("Did it the new way.")}}, {text: "Done."}}
 }
 
-// A forceful steer ends the running turn, whatever it waits for, and the same
+// A steer ends the running turn, whatever it waits for, and the same
 // attempt goes on with the steer's text.
-func TestForcefulSteerEndsTheTurnAndNotTheTask(t *testing.T) {
+func TestSteerEndsTheTurnAndNotTheTask(t *testing.T) {
 	never := make(chan struct{})
 	command := reply{text: "Building now.", calls: []seam.ToolCall{call("run_command", `{}`)}}
 	for name, c := range map[string]struct {
@@ -46,7 +46,7 @@ func TestForcefulSteerEndsTheTurnAndNotTheTask(t *testing.T) {
 			if c.native { // the parent of a native run answers with the same scripted agent
 				s.agentSteersNative(id)
 			} else {
-				s.wantInterrupted(s.agentSteers(s.operation(id, "play"), "forceful", newWay))
+				s.wantCut(s.agentSteers(s.operation(id, "play"), newWay))
 			}
 			task := s.untilState(id, "play", "completed")
 			turns := wantTurns(t, s.turnRig, "play", 2)
@@ -72,7 +72,7 @@ func TestForcefulSteerEndsTheTurnAndNotTheTask(t *testing.T) {
 }
 
 // The interrupted turn is a turn, but neither limit ends the attempt on it.
-func TestForcefulSteerAndTheTurnLimits(t *testing.T) {
+func TestSteerAndTheTurnLimits(t *testing.T) {
 	never := make(chan struct{})
 	idle := reply{text: "Later."}
 	t.Run("max_turns", func(t *testing.T) {
@@ -81,7 +81,7 @@ func TestForcefulSteerAndTheTurnLimits(t *testing.T) {
 				s := openSteerRig(t, t.TempDir(), map[string][]reply{"play": append([]reply{first}, finishesNewWay()...)})
 				id := s.submit(seam.DAGTaskSpec{Key: "play", MaxTurns: 1})
 				s.until("the first turn", func() bool { return len(s.provider.seen("play")) == 1 })
-				s.wantInterrupted(s.agentSteers(s.operation(id, "play"), "forceful", newWay))
+				s.wantCut(s.agentSteers(s.operation(id, "play"), newWay))
 				s.untilState(id, "play", "completed")
 				if turns := wantTurns(t, s.turnRig, "play", 2); !strings.Contains(turns[1].input, newWay) {
 					t.Fatalf("second turn = %+v", turns[1])
@@ -93,7 +93,7 @@ func TestForcefulSteerAndTheTurnLimits(t *testing.T) {
 		s := openSteerRig(t, t.TempDir(), map[string][]reply{"play": {{wait: never}, idle, {text: "Must not run."}}})
 		id := s.submit(seam.DAGTaskSpec{Key: "play", MaxTurns: 1})
 		s.until("the first turn", func() bool { return len(s.provider.seen("play")) == 1 })
-		s.agentSteers(s.operation(id, "play"), "forceful", newWay)
+		s.agentSteers(s.operation(id, "play"), newWay)
 		if task := s.untilState(id, "play", "failed"); task.Reason != "not_finished: max_turns" || task.Attempts[0].Turn != 2 {
 			t.Fatalf("reason %q, turn %d", task.Reason, task.Attempts[0].Turn)
 		}
@@ -105,7 +105,7 @@ func TestForcefulSteerAndTheTurnLimits(t *testing.T) {
 		// The parent still names the first turn's operation; the steer reaches the running one.
 		first := s.operation(id, "play")
 		s.until("the third turn", func() bool { return len(s.provider.seen("play")) == 3 })
-		s.wantInterrupted(s.agentSteers(first, "forceful", newWay))
+		s.wantCut(s.agentSteers(first, newWay))
 		task := s.untilState(id, "play", "failed")
 		if turns := wantTurns(t, s.turnRig, "play", 4); task.Reason != "not_finished: no_progress" || !strings.Contains(turns[3].input, newWay) {
 			t.Fatalf("reason %q, fourth turn %+v", task.Reason, turns[3])
@@ -121,7 +121,7 @@ func TestForcefulSteerAndTheTurnLimits(t *testing.T) {
 		id := s.submit(seam.DAGTaskSpec{Key: "play"})
 		first := s.operation(id, "play")
 		s.until("the second turn", func() bool { return len(s.provider.seen("play")) == 2 })
-		s.wantInterrupted(s.agentSteers(first, "forceful", newWay))
+		s.wantCut(s.agentSteers(first, newWay))
 		s.untilState(id, "play", "failed")
 		wantTurns(t, s.turnRig, "play", 4) // turns 1, 3 and 4 are the three
 	})
@@ -134,12 +134,12 @@ func TestSteersBeforeTheNextTurnAreAllDeliveredInOrder(t *testing.T) {
 	id := s.submit(seam.DAGTaskSpec{Key: "play"})
 	s.until("the first turn", func() bool { return len(s.provider.seen("play")) == 1 })
 	operation := s.operation(id, "play")
-	s.wantInterrupted(s.agentSteers(operation, "forceful", "FIRST"))
+	s.wantCut(s.agentSteers(operation, "FIRST"))
 	s.until("the gap between turns", held.wasAsked)
-	if got := s.agentSteers(operation, "forceful", "SECOND"); got.Error != nil || got.Disposition != seam.LiveDispositionBetweenTurns {
+	if got := s.agentSteers(operation, "SECOND"); got.Error != nil || got.Disposition != seam.LiveDispositionDelivered {
 		t.Fatalf("a steer between turns = %+v", got)
 	}
-	s.agentSteers(operation, "graceful", "THIRD")
+	s.agentSteers(operation, "THIRD")
 	held.release()
 	s.conversations.SignalTaskTurn()
 	s.untilState(id, "play", "completed")
@@ -158,9 +158,10 @@ func TestTheInterruptedTurnDoesNotTakeTheSteerItself(t *testing.T) {
 	s := openSteerRig(t, t.TempDir(), map[string][]reply{"play": append([]reply{{calls: []seam.ToolCall{call("web_search", `{}`)}, wait: release}, {text: "Later."}}, finishesNewWay()...)})
 	id := s.submit(seam.DAGTaskSpec{Key: "play"})
 	s.until("the first turn", func() bool { return len(s.provider.seen("play")) == 1 })
-	if _, err := s.conversations.SubmitInboxControl(s.ctx, seam.LiveControlBegin{CommandID: seam.NewOpaqueID(), Action: seam.LiveControlSteer, Mode: "forceful", Text: newWay,
-		Actor: seam.LiveControlActor{PrincipalID: s.endpoint.PrincipalID, Endpoint: &s.endpoint}, Target: seam.LiveControlTarget{OperationID: s.operation(id, "play")}}); err != nil {
-		t.Fatal(err)
+	steer := seam.LiveControlBegin{CommandID: seam.NewOpaqueID(), Action: seam.LiveControlSteer, Text: newWay,
+		Actor: seam.LiveControlActor{PrincipalID: s.endpoint.PrincipalID, Endpoint: &s.endpoint}, Target: seam.LiveControlTarget{OperationID: s.operation(id, "play")}}
+	if _, err := s.conversations.SubmitInboxControl(s.ctx, steer); err != nil || !s.conversations.KeepForNextTurn(steer.CommandID) {
+		t.Fatalf("queue the steer: %v", err)
 	}
 	close(release)
 	s.untilState(id, "play", "completed")
@@ -180,15 +181,14 @@ func TestSteerAfterTaskCompleteIsRefused(t *testing.T) {
 		return len(s.provider.script["play"]) == 1
 	})
 	operation := s.operation(id, "play")
-	refused := func(mode, text, why string) {
+	refused := func(text, why string) {
 		t.Helper()
-		got := s.agentSteers(operation, mode, text)
+		got := s.agentSteers(operation, text)
 		if got.Error == nil || got.Error.Cause != seam.CauseTaskOver || got.Error.PossibleControlEffect || !strings.Contains(got.Error.Message, why) {
-			t.Fatalf("%s steer = %+v, error %+v", mode, got, got.Error)
+			t.Fatalf("steer = %+v, error %+v", got, got.Error)
 		}
 	}
-	refused("forceful", "TOO LATE 1", "already called task_complete")
-	refused("graceful", "TOO LATE 2", "already called task_complete")
+	refused("TOO LATE 1", "already called task_complete")
 	// One that lands in the same moment as the call cuts only the closing message.
 	judged, err := s.store.JudgeTaskTurn(s.ctx, seam.ChildResultObservation{ChildWorkOriginID: s.provider.seen("play")[0].origin.Work.WorkOriginID, Outcome: seam.OutcomeCancelled,
 		Source: seam.ChildResultSource{Kind: "provider_result", OperationID: operation}}, seam.TaskTurnFacts{SteeredBy: "agent:prime:main"})
@@ -199,8 +199,7 @@ func TestSteerAfterTaskCompleteIsRefused(t *testing.T) {
 	s.untilState(id, "play", "completed")
 	wantOneWake(t, s.turnRig, 1)
 	s.until("the parent's turn", func() bool { return strings.Contains(s.parentText(), "Did it.") })
-	refused("forceful", "TOO LATE 3", "already called task_complete")
-	refused("graceful", "TOO LATE 4", "already called task_complete")
+	refused("TOO LATE 2", "already called task_complete")
 	time.Sleep(100 * time.Millisecond)
 	wantTurns(t, s.turnRig, "play", 1)
 	wantOneWake(t, s.turnRig, 1)

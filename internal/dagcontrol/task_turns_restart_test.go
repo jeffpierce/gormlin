@@ -19,8 +19,8 @@ const (
 
 // stopDuringTask is the process that dies: between two turns, or in the second.
 func stopDuringTask(root string) {
-	if os.Getenv(restartWhen) == "forceful" {
-		stopAfterForcefulSteer(root)
+	if os.Getenv(restartWhen) == "cut" {
+		stopAfterCut(root)
 	}
 	t := &processTB{}
 	held := &heldTurns{}

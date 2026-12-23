@@ -22,7 +22,7 @@ func TestWorkersSteeredBeforeTheirFirstRequestKeepTheirBriefs(t *testing.T) {
 	id := s.submit(tasks...)
 	sent := map[string]seam.OpaqueID{}
 	for _, task := range tasks {
-		sent[task.Key] = s.steers(s.unsent(id, task.Key, ""), "forceful", "CORRECTION "+task.Key)
+		sent[task.Key] = s.steers(s.unsent(id, task.Key, ""), "CORRECTION "+task.Key)
 	}
 	s.usage.open()
 	for _, task := range tasks {
@@ -55,8 +55,8 @@ func TestASteerDuringACooldownKeepsTheBrief(t *testing.T) {
 	s.provider.script[stayed] = finishesNewWay()
 	s.provider.mu.Unlock()
 	s.chat(id, stayed)
-	s.steers(first[left], "forceful", newWay)
-	s.steers(first[stayed], "forceful", newWay)
+	s.steers(first[left], newWay)
+	s.steers(first[stayed], newWay)
 	s.untilState(id, left, "completed")
 	s.untilState(id, stayed, "completed")
 	wantOnceInOrder(t, wantTurns(t, s.turnRig, stayed, 1)[0].input, "BRIEF "+stayed+".", newWay)
@@ -74,9 +74,9 @@ func TestASecondSteerKeepsTheFirst(t *testing.T) {
 	s.until("the first turn", func() bool { return len(s.provider.seen("play")) == 1 })
 	s.usage.close()
 	first := s.operation(id, "play")
-	one := s.steers(first, "forceful", "FIRST")
+	one := s.steers(first, "FIRST")
 	second := s.unsent(id, "play", first)
-	two := s.steers(first, "forceful", "SECOND")
+	two := s.steers(first, "SECOND")
 	s.unsent(id, "play", second)
 	s.usage.open()
 	s.untilState(id, "play", "completed")

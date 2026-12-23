@@ -54,6 +54,7 @@ type scriptedProvider struct {
 	script map[string][]reply // task key -> one reply per request, in order
 	keys   map[seam.OpaqueID]string
 	turns  []turnSeen
+	added  map[string]string               // task key -> what its latest request had beyond the turn's input
 	last   map[seam.OpaqueID]seam.OpaqueID // conversation -> message of its running turn
 	onTurn func(turnSeen)
 	handed map[string]int // task key -> requests whose handoff the host has finished with
@@ -91,6 +92,18 @@ func (p *scriptedProvider) Dispatch(ctx context.Context, req seam.DispatchReques
 		}
 		p.turns = append(p.turns, turn)
 		seen = &turn
+	}
+	if req.WorkingTurns != nil {
+		var added strings.Builder
+		for _, turn := range req.WorkingTurns.Turns {
+			for _, b := range turn.Content.Blocks {
+				added.WriteString(b.Text)
+			}
+		}
+		if p.added == nil {
+			p.added = map[string]string{}
+		}
+		p.added[key] = added.String()
 	}
 	next := reply{text: "nothing scripted"}
 	if queue := p.script[key]; len(queue) > 0 {

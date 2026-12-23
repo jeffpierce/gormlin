@@ -30,7 +30,7 @@ func (s *Store) PersonWaits(conversation seam.OpaqueID) bool {
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, r := range f.pendingOrdered(conversation, false) {
+	for _, r := range f.pendingOrdered(conversation) {
 		if r.item.Origin == seam.InboxOriginOperator || r.item.IsAgentSteer() {
 			return true
 		}

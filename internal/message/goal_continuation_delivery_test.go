@@ -125,6 +125,15 @@ func TestGoalContinuationDeliveredToProvider(t *testing.T) {
 
 func continuationTestProvider(t *testing.T, ctx context.Context, requests chan<- seam.DispatchRequest) (seam.RouteModelCoordinate, *providerruntime.Registry) {
 	t.Helper()
+	return routedTestProvider(t, ctx, &fakeAdapter{behavior: func(_ context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
+		requests <- req
+		err := sink.Emit(seam.StreamEvent{EventType: seam.StreamMessageCompleted, MessageID: req.Command.MessageID, Terminal: true})
+		return seam.DispatchOutcome{TerminalEventType: seam.StreamMessageCompleted}, err
+	}})
+}
+
+func routedTestProvider(t *testing.T, ctx context.Context, adapter seam.ProviderAdapter) (seam.RouteModelCoordinate, *providerruntime.Registry) {
+	t.Helper()
 	choice := seam.RouteModelCoordinate{RouteModelIntent: seam.RouteModelIntent{
 		AccountID: "account", RouteInstanceID: "route", RouteTypeID: "RT-ANTHROPIC-API-MESSAGES", RouteGeneration: 1,
 		CredentialReference: "credential", CredentialGeneration: 1, ConfigurationRevision: 1, BillingLaneID: "lane",
@@ -133,11 +142,6 @@ func continuationTestProvider(t *testing.T, ctx context.Context, requests chan<-
 	providers := providerruntime.New(providerruntime.Options{})
 	t.Cleanup(providers.Close)
 	key := providerruntime.ResourceKey{RouteInstanceID: choice.RouteInstanceID, Generation: choice.RouteGeneration}
-	adapter := &fakeAdapter{behavior: func(_ context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
-		requests <- req
-		err := sink.Emit(seam.StreamEvent{EventType: seam.StreamMessageCompleted, MessageID: req.Command.MessageID, Terminal: true})
-		return seam.DispatchOutcome{TerminalEventType: seam.StreamMessageCompleted}, err
-	}}
 	candidate, err := providers.PrepareRoutes(1, nil, []providerruntime.RouteResource{{Key: key, AccountID: choice.AccountID, RouteType: choice.RouteTypeID,
 		CredentialReference: choice.CredentialReference, CredentialGeneration: 1, Credential: fakeHandle{ref: choice.CredentialReference, gen: 1},
 		AdapterForModel: func(seam.BindingCoordinate) (seam.ProviderAdapter, error) { return adapter, nil }}},

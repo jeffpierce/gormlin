@@ -67,7 +67,7 @@ func TestLiveControlAndEditWritersLeaveInboxReadable(t *testing.T) {
 	s, target, _ := workingTurnInboxFixture(t)
 	endpoint := seam.SurfaceEndpoint{EndpointID: "endpoint", PrincipalID: "principal"}
 	req := seam.LiveControlBegin{CommandID: seam.NewOpaqueID(), Action: seam.LiveControlSteer, Target: target,
-		Actor: seam.LiveControlActor{PrincipalID: "principal", Endpoint: &endpoint}, Text: "queued control", Mode: "graceful"}
+		Actor: seam.LiveControlActor{PrincipalID: "principal", Endpoint: &endpoint}, Text: "queued control"}
 	first, err := s.SubmitInboxControl(ctx, req)
 	if err != nil {
 		t.Fatal(err)

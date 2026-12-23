@@ -16,6 +16,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/jobcontrol"
 	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
@@ -53,10 +54,11 @@ type turnRig struct {
 	usage         *heldUsage
 	turns         seam.TaskTurnOwner // what the executor asks; the DAG store unless a test wraps it
 	tools         []func(*tools.Registry)
-	ready         chan struct{}  // holds the executor's first pass, as the host does until it is published
-	parked        string         // a tool call that reads as a worker waiting for an answer
-	early         func(*turnRig) // runs before the work executor starts and settles what a restart left
-	workspace     *rigWorkspace  // the runs' git repository, when a test gives one
+	ready         chan struct{}         // holds the executor's first pass, as the host does until it is published
+	parked        string                // a tool call that reads as a worker waiting for an answer
+	early         func(*turnRig)        // runs before the work executor starts and settles what a restart left
+	commands      *jobcontrol.Authority // runs real commands, when a test registers exec
+	workspace     *rigWorkspace         // the runs' git repository, when a test gives one
 }
 
 type rigOption func(*turnRig)
@@ -184,7 +186,11 @@ func (r *turnRig) startMessages(revision uint64, desc providerconfig.RouteTypeDe
 	for _, add := range r.tools {
 		add(registry)
 	}
-	r.messages = message.New(message.Config{Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: r.usage, Classifier: rigClassifier{}, Tools: registry, Logger: r.log, ReadConversationWorkspace: r.conversations,
+	var foreground seam.ForegroundCommandJobs
+	if r.commands != nil {
+		foreground = r.commands
+	}
+	r.messages = message.New(message.Config{ForegroundJobs: foreground, Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: r.usage, Classifier: rigClassifier{}, Tools: registry, Logger: r.log, ReadConversationWorkspace: r.conversations,
 		ConfigRevision: seam.ConfigRevisionInt(int64(revision)),
 		ReadAdmissionConfig: func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
 			return seam.ConfigRevisionInt(int64(revision)), seam.GeneralSettings{DefaultPermissionTier: r.tier, WorkspaceRoot: r.root}, nil

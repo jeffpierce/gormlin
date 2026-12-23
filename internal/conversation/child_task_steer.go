@@ -195,7 +195,7 @@ func (s *Store) TaskSteerScope(ctx context.Context, conversation seam.OpaqueID) 
 	f := s.flight()
 	origins := map[seam.OpaqueID][]seam.OpaqueID{}
 	f.mu.Lock()
-	for _, r := range f.pendingOrdered(conversation, false) {
+	for _, r := range f.pendingOrdered(conversation) {
 		if r.replay != nil && r.replay.TaskOriginID != "" && r.item.IsAgentSteer() {
 			origins[r.replay.TaskOriginID] = append(origins[r.replay.TaskOriginID], r.item.ItemID)
 		}

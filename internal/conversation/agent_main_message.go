@@ -91,7 +91,9 @@ func checkAgentMain(agent, conversation seam.OpaqueID) error {
 	return nil
 }
 
-func nextTurnMainOwner(item seam.InboxItem) seam.OpaqueID {
+// mainOwner is the agent whose Main an item was sent to: an agent message or a
+// hold notice is delivered only while that chat is still its Main.
+func mainOwner(item seam.InboxItem) seam.OpaqueID {
 	if item.DAGHold != nil {
 		return item.DAGHold.OwnerID
 	}
@@ -99,16 +101,6 @@ func nextTurnMainOwner(item seam.InboxItem) seam.OpaqueID {
 		return item.AgentMessage.TargetID
 	}
 	return ""
-}
-
-func withoutNextTurnNotices(items []seam.InboxItem) []seam.InboxItem {
-	retained := items[:0]
-	for _, item := range items {
-		if nextTurnMainOwner(item) == "" {
-			retained = append(retained, item)
-		}
-	}
-	return retained
 }
 
 func (s *Store) logAgentMainDelivery(item seam.InboxItem, batchSize int) {
