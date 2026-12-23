@@ -11,7 +11,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/browser/readsnap"
 	"github.com/jeffpierce/gormlin/internal/egress"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
@@ -117,10 +116,7 @@ func logRefused(ctx context.Context, fetchID, host string, f *failure, began tim
 
 func refuse(ctx context.Context, fetchID, host string, f *failure, began time.Time) (tools.ToolResult, error) {
 	logRefused(ctx, fetchID, host, f, began)
-	reply := errorReply{Code: f.code, Message: f.message, refusalDetail: f.detail}
-	if f.code == codeEgressRefused {
-		reply.CauseType = string(seam.RefusalPolicyHold)
-	}
+	reply := errorReply{Code: f.code, Message: f.message, CauseType: f.causeType(), refusalDetail: f.detail}
 	result, err := tools.JSONResult(reply)
 	result.IsError = true
 	return result, err

@@ -28,3 +28,11 @@ test('a search DuckDuckGo answered says so and why, and a double failure shows b
   assert.match(toolResultPresentation({ ...call, status: 'error', errorMessage: JSON.stringify({ code: 'ERR-WEB-SEARCH-CREDENTIAL', message }) }).summary,
     /No Brave API key.*DuckDuckGo.*site rules: html\.duckduckgo\.com is denied/);
 });
+
+test('a site rule that stopped the DuckDuckGo search reads as refused, as fetch_page does, with both causes', () => {
+  const call = { kind: 'live-tool-call', toolCallId: 'search', name: 'web_search', arguments: { query: 'test' }, status: 'error' };
+  const message = "Brave reported an account limit or billing problem. Retrying won't help until the account's billing or limits change. DuckDuckGo gave no results either: egress denied: html.duckduckgo.com is not on the allowlist (policy allowlist, agent agent:prime:main).";
+  const show = (fields) => toolResultPresentation({ ...call, errorMessage: JSON.stringify({ code: 'ERR-WEB-SEARCH-QUOTA', message, ...fields }) }).summary;
+  assert.match(show({ fallback_code: 'ERR-WEB-FETCH-EGRESS', cause_type: 'policy-hold' }), /refused: Brave reported an account limit.*DuckDuckGo.*html\.duckduckgo\.com is not on the allowlist/);
+  assert.match(show({ fallback_code: 'ERR-WEB-FETCH-LOAD' }), /failed: Brave/);
+});

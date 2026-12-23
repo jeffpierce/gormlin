@@ -21,13 +21,15 @@ const duckDuckGoPage = "https://html.duckduckgo.com/html/"
 var DuckDuckGoReader string
 
 // PageLoader loads rawURL in the headless fetch browser, under the calling
-// agent's site rules, and returns DuckDuckGoReader's value as JSON text.
-type PageLoader func(ctx context.Context, callID, rawURL string) (string, error)
+// agent's site rules, and returns DuckDuckGoReader's value as JSON text and the
+// address of the document it was read from.
+type PageLoader func(ctx context.Context, callID, rawURL string) (address, text string, err error)
 
 func (cfg handlerConfig) fallsBack() bool { return cfg.fallback != nil && cfg.fallback() }
 
 // searchDuckDuckGo answers a search Brave could not. A failure keeps Brave's
-// code and states both causes.
+// code and states both causes; DuckDuckGo's own code, and a site rule's policy
+// hold, are fields of their own.
 func (cfg handlerConfig) searchDuckDuckGo(ctx context.Context, callID string, p params, code, reason, retry string) (tools.ToolResult, error) {
 	start := time.Now()
 	results, err := duckDuckGoResults(ctx, cfg.loadPage, callID, p.Query, p.Count)
@@ -38,13 +40,23 @@ func (cfg handlerConfig) searchDuckDuckGo(ctx context.Context, callID string, p 
 		return failure(cancelled, message)
 	}
 	if err != nil {
+		reply := errorReply{Code: code}
+		cause := err.Error()
+		var refusal interface {
+			Refusal() (code, causeType, message string)
+		}
+		if errors.As(err, &refusal) {
+			reply.FallbackCode, reply.CauseType, cause = refusal.Refusal()
+		}
 		slog.WarnContext(ctx, "web search failed on Brave and DuckDuckGo", "module", "tools.web_search", "tool_call_id", callID,
-			"effect", "the agent got no search results", "cause", reason, "code", code, "duckduckgo_cause", err.Error(),
+			"effect", "the agent got no search results", "cause", reason, "code", code, "duckduckgo_cause", cause,
+			"duckduckgo_code", reply.FallbackCode, "cause_type", reply.CauseType,
 			"duration_ms", time.Since(start).Milliseconds())
 		if retry != "" {
 			reason += " " + retry
 		}
-		return failure(code, reason+" DuckDuckGo gave no results either: "+strings.TrimSuffix(err.Error(), ".")+".")
+		reply.Message = reason + " DuckDuckGo gave no results either: " + strings.TrimSuffix(cause, ".") + "."
+		return refuse(reply)
 	}
 	slog.WarnContext(ctx, "web search used DuckDuckGo because Brave could not answer", "module", "tools.web_search", "tool_call_id", callID,
 		"effect", "the results come from DuckDuckGo", "cause", reason, "code", code, "result_count", len(results),
@@ -58,9 +70,12 @@ func duckDuckGoResults(ctx context.Context, load PageLoader, callID, query strin
 	if load == nil {
 		return nil, errors.New("the browser that reads its page is not running")
 	}
-	raw, err := load(ctx, callID, duckDuckGoPage+"?"+url.Values{"q": {query}}.Encode())
+	address, raw, err := load(ctx, callID, duckDuckGoPage+"?"+url.Values{"q": {query}}.Encode())
 	if err != nil {
 		return nil, err
+	}
+	if at, err := url.Parse(address); err != nil || at.Scheme != "https" || at.Host != "html.duckduckgo.com" || at.Path != "/html/" {
+		return nil, errors.New("DuckDuckGo showed another page instead of its results")
 	}
 	var page struct {
 		braveResults

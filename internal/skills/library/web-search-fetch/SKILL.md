@@ -10,7 +10,7 @@ Calls share a one-per-second gate and may wait up to 15 s. Errors: `ERR-WEB-SEAR
 
 `ERR-WEB-SEARCH-QUOTA`: don't retry until the monthly reset (date shown when known) or the owner adds credit or adjusts the account limit. Instead use the browser tool's `fetch_page` on a search engine's results page, then fetch the sources directly.
 
-When the operator has turned on **Use DuckDuckGo when Brave can't answer** in Admin > Integrations, the same call returns DuckDuckGo results, with `provider: "duckduckgo"` and `fallback_reason` saying why Brave didn't answer. If DuckDuckGo fails too, the error keeps Brave's code and its message gives both causes.
+When the operator has turned on **Use DuckDuckGo when Brave can't answer** in Admin > Integrations, the same call returns DuckDuckGo results, with `provider: "duckduckgo"` and `fallback_reason` saying why Brave didn't answer. If DuckDuckGo fails too, the error keeps Brave's code and its message gives both causes; `fallback_code` is DuckDuckGo's own error, and `cause_type: "policy-hold"` means a site rule refused it (do not try to bypass it).
 
 ## browser fetch_page
 `action: "fetch_page"` with `url` (absolute http or https). Renders the page in a separate headless browser (JavaScript runs; no cookies, logins or storage; downloads and popups refused), extracts its whole text once into a snapshot, and returns the first page inside an untrusted-content frame with `total_chars` (exact), `position`, `page_chars`, `next_cursor` and `prev_cursor`.

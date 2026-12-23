@@ -149,23 +149,9 @@ func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 // the per-chunk bridge receipts are quiet (DEBUG) unless a step fails.
 func (s *cefFetchSession) Extract(ctx context.Context, selector string) (dom.Extraction, error) {
 	if s.script != "" {
-		return s.runScript(ctx)
+		return webfetch.ExtractScript(ctx, s.session.Eval, s.script)
 	}
 	return dom.NativeExtract(quietNativeReads(ctx), s.session.Eval, dom.ExtractRequest{Kind: dom.ExtractKindText, Selector: selector}, nil)
-}
-
-func (s *cefFetchSession) runScript(ctx context.Context) (dom.Extraction, error) {
-	value, err := dom.NativeEvaluate(ctx, s.session.Eval, s.script)
-	if err != nil {
-		return dom.Extraction{}, err
-	}
-	if value.Error != "" {
-		return dom.Extraction{}, errors.New("the page reader failed: " + value.Error)
-	}
-	if value.Truncated {
-		return dom.Extraction{}, errors.New("the page reader returned more than its size limit")
-	}
-	return dom.Extraction{Text: value.Value}, nil
 }
 
 func (s *cefFetchSession) Close(ctx context.Context) error {

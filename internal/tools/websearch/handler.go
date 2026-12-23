@@ -26,6 +26,9 @@ type params struct {
 type errorReply struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// When DuckDuckGo was asked too: its own code, and policy-hold when a site rule refused it.
+	FallbackCode string `json:"fallback_code,omitempty"`
+	CauseType    string `json:"cause_type,omitempty"`
 }
 
 type successReply struct {
@@ -199,7 +202,11 @@ func classifyFailure(err error) (code, message, retry string) {
 }
 
 func failure(code, message string) (tools.ToolResult, error) {
-	result, err := tools.JSONResult(errorReply{Code: code, Message: message})
+	return refuse(errorReply{Code: code, Message: message})
+}
+
+func refuse(reply errorReply) (tools.ToolResult, error) {
+	result, err := tools.JSONResult(reply)
 	result.IsError = true
 	return result, err
 }
