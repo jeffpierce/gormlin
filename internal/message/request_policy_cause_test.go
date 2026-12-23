@@ -43,10 +43,7 @@ func TestPolicyUnavailableBoundsCause(t *testing.T) {
 	}
 }
 
-// gormlin_bugs:291 (3): evidence only, no internal/diag change. This records
-// CURRENT RedactOperatorSummary behaviour for the refusal path. The bearer
-// token is redacted; a Windows path and a Postgres DSN password survive
-// unchanged. A human decides whether internal/diag should cover them.
+// Preserve actionable paths and DSN endpoints, not passwords.
 func TestPolicyUnavailableRedactionLeavesCauseText(t *testing.T) {
 	const (
 		windowsPath = `C:\Users\someone\AppData\Local\Gormlin\palace\x.db`
@@ -61,8 +58,8 @@ func TestPolicyUnavailableRedactionLeavesCauseText(t *testing.T) {
 	if !strings.Contains(typed.Message, windowsPath) {
 		t.Errorf("Message no longer keeps the Windows path; diag redaction changed, revisit this finding: %q", typed.Message)
 	}
-	if !strings.Contains(typed.Message, dsn) {
-		t.Errorf("Message no longer keeps the Postgres DSN with its password; diag redaction changed, revisit this finding: %q", typed.Message)
+	if strings.Contains(typed.Message, dsn) || !strings.Contains(typed.Message, "postgres://user:<redacted>@host:5432/db") {
+		t.Errorf("DSN password or endpoint masking wrong: %q", typed.Message)
 	}
 	if strings.Contains(typed.Message, token) || strings.Contains(typed.Message, "token-signature") {
 		t.Errorf("Message kept the bearer token: %q", typed.Message)

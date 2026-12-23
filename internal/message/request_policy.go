@@ -95,8 +95,9 @@ func (a *Authority) admissionFailure(job *dispatchJob, err error) seam.TypedErro
 		return typed
 	}
 	if a.log != nil {
+		cause, causeBytes, causeTruncated := policyCauseReceipt(err)
 		a.log.Info("usage admission refused with its own code", "module", "message", "operation_id", job.op.operationID,
-			"conversation_id", job.cmd.ConversationID, "error_code", typed.Code, "cause", err.Error())
+			"conversation_id", job.cmd.ConversationID, "error_code", typed.Code, "cause", cause, "cause_bytes", causeBytes, "cause_truncated", causeTruncated)
 	}
 	return typed
 }

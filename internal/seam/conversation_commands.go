@@ -16,14 +16,14 @@ type CatalogActionOwner struct {
 	Endpoint  SurfaceEndpoint `json:"-"`
 }
 
-// NewConversationCommand starts a conversation on the prime standing route as
-// it is when the host applies it; the window sends no route snapshot.
+// NewConversationCommand starts a conversation with the agent of the chat the
+// operator was in. It moves no agent's Main.
 type NewConversationCommand struct {
 	CatalogActionOwner
 	Title string `json:"title,omitempty"`
 	// FromConversationID is the chat the operator was in when they asked for a
-	// new one; the new chat starts on that chat's saved model. Empty means the
-	// standing route's Main as it was before this command.
+	// new one; the new chat has that chat's agent and starts on its saved model.
+	// Empty means Prime's Main.
 	FromConversationID OpaqueID `json:"from_conversation_id,omitempty"`
 }
 

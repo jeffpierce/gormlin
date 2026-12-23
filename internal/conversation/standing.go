@@ -13,7 +13,7 @@ import (
 )
 
 // EnsureStandingMain preserves the old port while resolving the current route.
-// Explicit New/Promote may change its target; repeated resolution never does.
+// Explicit Promote may change its target; repeated resolution never does.
 func EnsureStandingMain(ctx context.Context, l *homes.Homes, log *slog.Logger) (Standing, error) {
 	r, err := NewStore(l, log).EnsureStandingRoute(ctx)
 	return Standing{StandingAgentID: string(r.Target.StandingAgentID), ConversationID: string(r.Target.ConversationID), HeadID: string(r.Target.HeadID), Generation: int64(r.Target.Generation)}, err
