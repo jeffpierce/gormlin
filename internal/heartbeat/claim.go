@@ -36,7 +36,8 @@ func stableID(kind string, scheduleID seam.OpaqueID, revision, sequence int64) s
 }
 
 // occurrenceOpen reports whether the schedule's latest occurrence still blocks
-// the next due: it can still run (RunEnded).
+// the next due: pending, or enrolled/held without a completed or released
+// resolution.
 func (s *Store) occurrenceOpen(principal, schedule string) bool {
 	var latest *seam.HeartbeatOccurrence
 	for _, o := range s.occurrences {
@@ -44,7 +45,13 @@ func (s *Store) occurrenceOpen(principal, schedule string) bool {
 			latest = o
 		}
 	}
-	return latest != nil && !RunEnded(*latest)
+	if latest == nil {
+		return false
+	}
+	if latest.State == seam.HeartbeatOccurrencePending {
+		return true
+	}
+	return latest.Resolution != seam.HeartbeatResolutionCompleted && latest.Resolution != seam.HeartbeatResolutionOperatorReleased
 }
 
 func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleClaim) (out seam.HeartbeatClaimResult, err error) {
@@ -80,7 +87,7 @@ func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.He
 	}
 	now := time.Now().UTC()
 	dueSequence := schedule.LastDueSequence + 1
-	o := seam.HeartbeatOccurrence{SchemaVersion: seam.HeartbeatOccurrenceSchema, OccurrenceID: stableOccurrenceID(schedule.ScheduleID, schedule.Revision, dueSequence), PrincipalID: principal, ScheduleID: schedule.ScheduleID, ScheduleRevision: schedule.Revision, DueSequence: dueSequence, DueAt: schedule.NextDueAt, Destination: cmd.CurrentDestination, Binding: cmd.CurrentBinding, RouteModel: cmd.CurrentRouteModel, ExpectedConfigRevision: schedule.ExpectedConfigRevision, QualifiedConfigRevision: cmd.QualifiedConfigRevision, Prompt: schedule.Prompt, State: seam.HeartbeatOccurrencePending, CreatedAt: cmd.Now.UTC(), UpdatedAt: now}
+	o := seam.HeartbeatOccurrence{SchemaVersion: seam.HeartbeatOccurrenceSchema, OccurrenceID: stableOccurrenceID(schedule.ScheduleID, schedule.Revision, dueSequence), PrincipalID: principal, ScheduleID: schedule.ScheduleID, ScheduleRevision: schedule.Revision, DueSequence: dueSequence, DueAt: schedule.NextDueAt, Destination: cmd.CurrentDestination, Binding: cmd.CurrentBinding, RouteModel: cmd.CurrentRouteModel, ExpectedConfigRevision: schedule.ExpectedConfigRevision, QualifiedConfigRevision: cmd.QualifiedConfigRevision, Prompt: schedule.Prompt, State: seam.HeartbeatOccurrencePending, CreatedAt: now, UpdatedAt: now}
 	if hold != "" {
 		o.State = seam.HeartbeatOccurrenceHeld
 		o.HoldReason = hold
@@ -99,13 +106,11 @@ func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.He
 	schedule.LastWakeOriginID, schedule.LastEnrollmentSequence, schedule.LastResolution = "", 0, ""
 	stored := o
 	s.occurrences[string(o.OccurrenceID)] = &stored
-	s.noteEndLocked(schedule, &stored)
 	if err = s.persistLocked(); err != nil {
 		*schedule = previous
 		delete(s.occurrences, string(o.OccurrenceID))
 		return out, err
 	}
 	s.log.Info("heartbeat.occurrence_claimed", append([]any{"schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "due_sequence", o.DueSequence, "due_at", o.DueAt, "state", string(o.State), "hold_reason", o.HoldReason, "next_due_at", schedule.NextDueAt, "last_claimed_at", schedule.LastClaimedAt}, timingFields(schedule)...)...)
-	s.warnBadEnd(o)
 	return seam.HeartbeatClaimResult{Claimed: true, Occurrence: &o}, nil
 }

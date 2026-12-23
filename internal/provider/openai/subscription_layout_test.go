@@ -1,11 +1,7 @@
 package openai
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
-	"log/slog"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -57,20 +53,17 @@ func TestSubscriptionChangingHostTextFollowsTheConversation(t *testing.T) {
 		t.Fatalf("top-level instructions are never cached: %q", *plain.Instructions)
 	}
 	if len(plain.Input) != 4 || plain.Input[0].Role != "developer" || !strings.Contains(plain.Input[0].Content, "agent rules") ||
-		plain.Input[1].Role != "developer" || !strings.HasSuffix(plain.Input[1].Content, "skills list") || !strings.Contains(plain.Input[1].Content, "GORMLIN_HOST_CONTROL block") || plain.Input[3].Content != "the question" {
+		plain.Input[1].Role != "developer" || plain.Input[1].Content != "skills list" || plain.Input[3].Content != "the question" {
 		t.Fatalf("stable layout: %+v", plain.Input)
-	}
-	withEvents := layoutRequest()
-	withEvents.HostGoalControlHistory = map[seam.OpaqueID][]seam.GoalControlEvent{"old": {{Kind: seam.GoalControlResumed}}}
-	withControl := layoutOf(t, withEvents)
-	if !slices.Equal(plain.Input, withControl.Input) {
-		t.Error("goal events moved the stable instructions")
 	}
 	for name, change := range map[string]struct {
 		text  string
 		apply func(*seam.DispatchRequest)
 	}{
-		"goal":         {"goal revision 7", func(r *seam.DispatchRequest) { r.GoalInstructions = "goal revision 7" }},
+		"goal": {"goal revision 7", func(r *seam.DispatchRequest) { r.GoalInstructions = "goal revision 7" }},
+		"goal control": {"GORMLIN_HOST_CONTROL block", func(r *seam.DispatchRequest) {
+			r.HostGoalControlHistory = map[seam.OpaqueID][]seam.GoalControlEvent{"old": {{Kind: seam.GoalControlResumed}}}
+		}},
 		"related goal": {"GORMLIN_RELATED_GOAL_REFERENCE_BEGIN", func(r *seam.DispatchRequest) { r.RelatedGoalContext = []seam.GoalReferenceContext{{GoalID: "goal"}} }},
 		"checkpoint": {"GORMLIN_HOST_CONTEXT_CHECKPOINT", func(r *seam.DispatchRequest) {
 			r.ContextCheckpointFact = &seam.ContextCheckpointFact{ID: "cp", ConversationID: r.Command.ConversationID, CreatedByOperationID: "op", CreatedAt: time.Unix(1, 0)}
@@ -141,16 +134,5 @@ func TestSubscriptionPromptCacheKey(t *testing.T) {
 	other.Command.ConversationID = ""
 	if key := layoutOf(t, other).PromptCacheKey; key != nil {
 		t.Errorf("a request with no conversation got key %q", *key)
-	}
-}
-
-func TestPromptLayoutKeyOnlyAtDebug(t *testing.T) {
-	for _, level := range []slog.Level{slog.LevelInfo, slog.LevelDebug} {
-		var logs bytes.Buffer
-		obs := dispatchObs{log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: level}))}
-		obs.promptLayout(context.Background(), []byte(`{"prompt_cache_key":"test-key"}`))
-		if !strings.Contains(logs.String(), `level=INFO msg="openai subscription prompt layout"`) || strings.Contains(logs.String(), "test-key") != (level == slog.LevelDebug) {
-			t.Fatalf("%s: %s", level, logs.String())
-		}
 	}
 }

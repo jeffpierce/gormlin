@@ -14,8 +14,8 @@ func TestRulesJudgeTheFileThatWasSeen(t *testing.T) {
 	const secret = "SECRET inside"
 	actions := map[string]map[string]any{
 		"read":          {"action": "read", "path": "a/alias.txt"},
-		"search a file": {"action": "search", "path": "a/alias.txt", "pattern": "SECRET"},
-		"search":        {"action": "search", "path": "a", "pattern": "SECRET"},
+		"search a file": {"action": "search", "directory": "a/alias.txt", "pattern": "SECRET"},
+		"search":        {"action": "search", "directory": "a", "pattern": "SECRET"},
 		"copy":          {"action": "move", "source": "a/alias.txt", "destination": "from/n.txt", "copy": true},
 		"move":          {"action": "move", "source": "a/alias.txt", "destination": "from/n.txt"},
 		"delete":        {"action": "delete", "path": "a/alias.txt"},

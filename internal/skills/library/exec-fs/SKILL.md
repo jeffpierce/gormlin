@@ -9,7 +9,7 @@ description: "Use exec (foreground and background commands) and fs (read, write,
 - `read` returns line ranges (`offset` default 0, `limit` default 2000) and the whole-file SHA-256 `hash`. Text up to 10 MiB, and PDF text (`pages`, e.g. `2-5`); scanned PDFs with no text layer are refused. PNG, JPEG, GIF and WebP images up to 5 MB come back as an image you can look at (with path, media_type, size and hash). Other binaries fail `ERR-TOOL-BINARY`, which says how to convert them.
 - `edit` takes `path` and `edits[]` of `search` / optional `replace`. Each search must match exactly once. A missing or repeated match names its edit number and writes nothing. Supply `hash` to require the same contents as a prior read or write. A successful edit returns the new hash.
 - `write` replaces or creates; `overwrite:false` creates only; `append:true` appends. `hash` guards replacement. A stale hash fails `ERR-TOOL-HASH-MISMATCH`: re-read, never guess.
-- `list` needs `pattern` (glob), sorted newest first, no cursor. `search` needs a case-sensitive regex `pattern`. Both take an optional `path` for the root (default: workspace). Example: `{"action":"list","path":"src","pattern":"*"}`. Both report examined / complete / omitted counts; read them before saying "none found".
+- `list` needs `pattern` (glob), sorted newest first, no cursor. `search` needs a case-sensitive regex `pattern`. Both report examined / complete / omitted counts; read them before saying "none found".
 - `delete` of a directory needs `recursive:true`. `move` has `copy` and `overwrite` flags, both default false.
 - Errors: `ERR-TOOL-UNKNOWN` bad arguments, `ERR-TOOL-PATH` bad or out-of-bounds path, `ERR-TOOL-DENIED` refused by policy.
 

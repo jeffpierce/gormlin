@@ -14,7 +14,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/goals"
-	"github.com/jeffpierce/gormlin/internal/heartbeat"
 	"github.com/jeffpierce/gormlin/internal/jobcontrol"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/message"
@@ -48,7 +47,6 @@ type windowStartup struct {
 	sh                *shell.Shell
 	gate              *bridge.StartupSession
 	log               *slog.Logger
-	heartbeatStore    *heartbeat.Store
 	goalStore         *goals.Store
 	startupGoals      *goalruntime.Runtime
 	chatReady         *hostReady

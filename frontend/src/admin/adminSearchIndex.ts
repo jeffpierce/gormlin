@@ -15,7 +15,7 @@ export const ADMIN_SEARCH_KEYWORDS: Readonly<Record<AdminSection, readonly strin
   memory: ['Memory Bank', 'Session orientation', 'Bootstrap', 'Profile', 'Role scope', 'Handoff', 'Databases', 'Create database', 'Recall', 'Semantic search', 'Index', 'Graph', 'Relationships', 'Memories', 'Archived'],
   tools: ['Editor executable', 'Editor arguments', 'Exec runtimes', 'Security', 'Sandbox', 'Egress', 'Permissions', 'Site permissions', 'Permission rules', 'Conversation grants', 'Agent sandboxes', 'Agent egress', 'Container runtime', 'Review attribution', 'Co-author', 'Registered tools'],
   secureBrowsing: ['Secure browsing', 'SSO', 'Single sign-on', 'Sign in', 'Sign out', 'Issuer', 'Client ID', 'Redirect URI', 'Entra', 'Roles', 'Reach', 'Origins'],
-  integrations: ['Route pools', 'Pool', 'Fallback', 'Web search (Brave)', 'Brave API key', 'web_search', 'Use DuckDuckGo when Brave can\'t answer', 'Palace tool faces', 'Palace profiles', 'MCP servers', 'Discord', 'Skills directories', 'Providers observed'],
+  integrations: ['Route pools', 'Pool', 'Fallback', 'Web search (Brave)', 'Brave API key', 'web_search', 'Palace tool faces', 'Palace profiles', 'MCP servers', 'Discord', 'Skills directories', 'Providers observed'],
   credentials: ['Credential references', 'Add credential', 'Replace key', 'Remove', 'Secure storage', 'OAuth', 'API key'],
   diagnostics: ['Recent problems', 'Errors', 'Logs', 'Host diagnostics'],
   storage: ['Storage', 'Archive', 'Archived jobs', 'Archived conversations', 'Delete', 'Retention', 'Clean up', 'Run now', 'Disk space', 'Command jobs', 'Conversations', 'Transcripts'],

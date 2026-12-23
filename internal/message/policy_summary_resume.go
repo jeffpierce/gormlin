@@ -124,7 +124,7 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 			// The same fallback a fresh run takes (context_summary_run.go): the compact prompt
 			// under the saved budget, its cursor retained as the chunk's first attempt.
 			candidate, used, lastEstimate, chunkAttempts, sent, summaryErr = a.summarizeUnframedChunk(ctx, job, adapter,
-				chunkBase, plan, summary, &summaryBudget, cursor.OutputTokens, attempts, offset, index+1, retainRetry, unframed)
+				chunkBase, plan, summary, summaryBudget, cursor.OutputTokens, attempts, offset, index+1, retainRetry, unframed)
 		} else {
 			if index != cursor.ChunkIndex {
 				if err = retainPolicySummaryCursor(job, plan, parent, request, remaining, summary, chunkBytes, index,
@@ -133,7 +133,7 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 				}
 			}
 			candidate, used, lastEstimate, chunkAttempts, sent, summaryErr = a.summarizeContextChunkWithRetry(ctx, job, adapter,
-				chunkBase, request, plan.SourceView, summary, plan.Source, offset, &summaryBudget, cursor.OutputTokens,
+				chunkBase, request, plan.SourceView, summary, plan.Source, offset, summaryBudget, cursor.OutputTokens,
 				chunkBytes, estimated, retryAlreadyUsed, attempts, retainRetry, index+1)
 		}
 		attempts = append(attempts, chunkAttempts...)
@@ -161,7 +161,6 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 			break
 		}
 		index++
-		summaryBudget.Cuts = 0
 	}
 	prepared, err := a.saveResumedContextSummary(ctx, job, outer, target, parent, plan, summary, attempts, cursor, usedInstruction)
 	if err != nil {
@@ -203,7 +202,6 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	if err != nil {
 		return outer, err
 	}
-	job.projectGoalPrompt(&prepared)
 	candidate := prepared
 	candidate.ContextCheckpointFact = created.HostFact()
 	toolTokens, _ := job.deliveredToolTokens(cursor.PreparationWindowTokens)

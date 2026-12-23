@@ -12,8 +12,8 @@ func (s *Store) Subscribe() *statewatch.Signal {
 }
 
 // SourceChanged reports that a source the alert list is derived from moved:
-// the jobs home (held, failed and finished DAG runs, blocked goals), the
-// schedules (a bad run) or the usage log (session-budget crossings). Composition calls it from those
+// the jobs home (held, failed and finished DAG runs, blocked goals) or the
+// usage log (session-budget crossings). Composition calls it from those
 // owners' own change reports.
 func (s *Store) SourceChanged() {
 	s.watch.WakeAll()

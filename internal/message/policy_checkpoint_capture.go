@@ -58,7 +58,6 @@ func retainPolicySummaryCursor(job *dispatchJob, plan contextplan.Plan, parent *
 		WindowTokens: budget.Window, BudgetVersion: contextSummaryBudgetVersion,
 		ProviderWindowTokens: budget.ProviderWindow, PreparationWindowTokens: budget.PreparationWindow,
 		KeepTailTokens: budget.KeepTail, FinalFitLimitTokens: budget.FinalFitLimit,
-		SummaryCuts: budget.Cuts, SummaryRequestLimit: budget.RequestLimit,
 		EstimateScale: budget.Scale, RecoveryBound: budget.RecoveryBound,
 		OutputTokens: outputTokens, PendingOutputTokens: request.MaxTokens,
 		RetryPending: request.ContextSummaryRetry, EstimatedTokensBefore: before, ModelWindow: observed,

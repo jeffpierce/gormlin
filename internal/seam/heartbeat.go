@@ -65,31 +65,13 @@ type HeartbeatSchedule struct {
 	LastOccurrenceID       OpaqueID          `json:"last_occurrence_id,omitempty"`
 	LastWakeOriginID       OpaqueID          `json:"last_wake_origin_id,omitempty"`
 	LastEnrollmentSequence int64             `json:"last_enrollment_sequence,omitempty"`
-	// LastHoldReason, as read, is why the last bad run ended (BadRun.Reason); it
-	// stays through later runs until one completes. As saved it is the last
-	// occurrence's own reason, which rebuilds that occurrence after a restart.
-	LastHoldReason string `json:"last_hold_reason,omitempty"`
-	// BadRun is the last run that ended as failed, interrupted or held, kept
-	// until a run completes or the operator releases it.
-	BadRun *HeartbeatBadRun `json:"bad_run,omitempty"`
+	LastHoldReason         string            `json:"last_hold_reason,omitempty"`
 	// LastResolution is how the last occurrence was resolved; empty while it is
 	// unresolved. It is saved with the schedule so that the last occurrence can
 	// be told apart after a restart.
 	LastResolution HeartbeatResolution `json:"last_resolution,omitempty"`
 	CreatedAt      time.Time           `json:"created_at"`
 	UpdatedAt      time.Time           `json:"updated_at"`
-}
-
-// HeartbeatBadRun is a schedule's current streak of runs that ended badly. The
-// first run and Since name the streak, so it raises one alert however many
-// runs follow; the other fields describe its latest run. A value is never
-// changed in place: readers share it.
-type HeartbeatBadRun struct {
-	FirstOccurrenceID OpaqueID            `json:"first_occurrence_id"`
-	Since             time.Time           `json:"since"`
-	OccurrenceID      OpaqueID            `json:"occurrence_id"`
-	Resolution        HeartbeatResolution `json:"resolution"`
-	Reason            string              `json:"reason"`
 }
 
 const (

@@ -13,12 +13,12 @@ import (
 func TestProjectWalkNeverEntersACredentialFolderInsideAnAddedFolder(t *testing.T) {
 	f := newReadBoundaryFixture(t)
 	f.rules = []seam.PermissionRule{{Subject: "fs", Agent: "*", Scope: "path:" + f.home, Level: seam.PermissionAlwaysAllow}}
-	searched := f.run(t, seam.PermissionTierProject, map[string]any{"action": "search", "pattern": "MATERIAL|added folder", "path": f.home})
+	searched := f.run(t, seam.PermissionTierProject, map[string]any{"action": "search", "pattern": "MATERIAL|added folder", "directory": f.home})
 	if searched.IsError || strings.Contains(searched.Content, "PRIVATE KEY MATERIAL") || !strings.Contains(searched.Content, "added folder text") ||
 		!strings.Contains(searched.Content, "project mode did not read them") {
 		t.Fatalf("search of the added folder=%+v", searched)
 	}
-	listed := f.run(t, seam.PermissionTierProject, map[string]any{"action": "list", "pattern": "**/*", "path": f.home, "include_ignored": true})
+	listed := f.run(t, seam.PermissionTierProject, map[string]any{"action": "list", "pattern": "**/*", "directory": f.home, "include_ignored": true})
 	if listed.IsError || strings.Contains(listed.Content, "id_test") || !strings.Contains(listed.Content, "added.txt") ||
 		!strings.Contains(listed.Content, "project mode did not read them") {
 		t.Fatalf("list of the added folder=%+v", listed)

@@ -51,7 +51,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	if err != nil {
 		return tools.ToolResult{}, fmt.Errorf("fs.search: pattern %q is not a valid regular expression: %w", pattern, err)
 	}
-	dir := resolveDirectory(ctx, optionalString(params, "path", ""))
+	dir := resolveDirectory(ctx, optionalString(params, "directory", ""))
 	glob := optionalString(params, "glob", "")
 	limit, err := optionalInt(params, "limit", 50, "fs.search")
 	if err != nil {
@@ -61,12 +61,8 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
-	patterns, err := expandGlobBraces("search", glob)
-	if err != nil {
-		return tools.ToolResult{}, err
-	}
-	for _, candidate := range patterns {
-		if _, err := matchGlob(candidate, ""); err != nil {
+	if glob != "" {
+		if _, err := matchGlob(glob, ""); err != nil {
 			return tools.ToolResult{}, err
 		}
 	}
@@ -92,7 +88,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	walk := newBoundedWalk(parent, dir)
 	ignorer := newIgnoreState(dir, statErr == nil && !info.IsDir())
 	ignorer.open = walk.ignoreOpener(parent, "search", &omissions)
-	slog.DebugContext(ctx, "fs.search starting", "module", fsModule, "pattern", pattern, "path", dir, "glob", glob,
+	slog.DebugContext(ctx, "fs.search starting", "module", fsModule, "pattern", pattern, "directory", dir, "glob", glob,
 		"include_ignored", includeIgnored, "deadline", searchDeadline, "max_files", searchMaxFiles, "max_bytes", searchMaxBytes)
 	walkErr := walk.Walk(parent, "search", func(filePath string, entry os.DirEntry, walkErr error, item walkItem) error {
 		if ctx.Err() != nil {
@@ -126,16 +122,9 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 				omissions.Skipped("unreadable", filePath)
 				return nil
 			}
-			var ok bool
-			for _, candidate := range patterns {
-				matched, matchErr := matchGlob(candidate, relPath)
-				if matchErr != nil {
-					return matchErr
-				}
-				if matched {
-					ok = true
-					break
-				}
+			ok, matchErr := matchGlob(glob, relPath)
+			if matchErr != nil {
+				return matchErr
 			}
 			if !ok {
 				return nil
@@ -229,7 +218,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	if omissions.Stopped != "" {
 		result["bytes_read"] = bytesRead
 		slog.WarnContext(parent, "fs.search stopped early; returning partial results", "module", fsModule, "reason", omissions.Stopped,
-			"path", dir, "count", len(matches), "examined", omissions.Examined, "bytes_read", bytesRead,
+			"directory", dir, "count", len(matches), "examined", omissions.Examined, "bytes_read", bytesRead,
 			"elapsed_ms", time.Since(started).Milliseconds(), "deadline", searchDeadline, "max_files", searchMaxFiles, "max_bytes", searchMaxBytes)
 	}
 	slog.InfoContext(parent, "fs.search complete", "module", fsModule, "count", len(matches), "examined", omissions.Examined, "complete", omissions.Complete(),

@@ -22,11 +22,3 @@ test('the same refusal reads the same when fetch_page arrives as a browser actio
   const refused = toolResultPresentation({ ...folded, result: 'ERR-WEB-FETCH-EGRESS: egress denied: 10.0.0.1 is private' }).summary;
   assert.match(refused, /^Could not fetch a page · refused: /);
 });
-
-test('only the whole refusal code reads refused, as text or as the JSON reply', () => {
-  const word = (result) => / · (refused|failed): /.exec(toolResultPresentation({ ...fetchCall, result }).summary)?.[1];
-  for (const [code, want] of [['ERR-WEB-FETCH-EGRESS', 'refused'], ['ERR-TOOL-DENIED', 'refused'], ['ERR-WEB-FETCH-EGRESS-CHECK', 'failed']]) {
-    assert.equal(word(`${code}: lookup example.com: no such host`), want, `${code} as text`);
-    assert.equal(word(JSON.stringify({ code, message: 'lookup example.com: no such host' })), want, `${code} as JSON`);
-  }
-});

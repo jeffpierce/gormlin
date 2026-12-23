@@ -31,24 +31,3 @@ func NativeThreadSeedRequired(failure *TypedError) bool {
 func NeedsNativeThreadSeed(req DispatchRequest) bool {
 	return len(req.History.Entries) > 0 && !req.NativeThreadSeedPrepared
 }
-
-// NativeSeedHistory is the saved rows as a new native thread receives them,
-// and how many goal blocks were left out. The native route sends the current
-// goal in its own host instructions, so an earlier turn's goal block would be
-// a second, possibly ended, active goal. Every other host append stays.
-func (t Transcript) NativeSeedHistory() (Transcript, int) {
-	omitted := 0
-	t.Entries = append([]TranscriptEntry(nil), t.Entries...)
-	for i := range t.Entries {
-		var kept []HostPromptAppend
-		for _, addition := range t.Entries[i].HostPromptAppends {
-			if addition.GoalPrompt {
-				omitted++
-				continue
-			}
-			kept = append(kept, addition)
-		}
-		t.Entries[i].HostPromptAppends = kept
-	}
-	return t.WithRetainedSentKeyframes(), omitted
-}

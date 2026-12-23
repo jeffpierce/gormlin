@@ -56,7 +56,7 @@ func authorizeListRoot(ctx context.Context, dir, root string) error {
 	if tools.ReadBoundaryFrom(ctx) == nil && !tools.HasPathRules(ctx) || authorize == nil || filepath.Clean(root) == filepath.Clean(dir) {
 		return nil
 	}
-	if err := authorize(ctx, "fs", "list", map[string]any{"path": root}); err != nil {
+	if err := authorize(ctx, "fs", "list", map[string]any{"directory": root}); err != nil {
 		slog.InfoContext(ctx, "fs list refused: the folder its pattern names is not permitted", "module", fsModule, "action", "list",
 			"operation_id", string(tools.ExecutionContextFrom(ctx).OperationID), "decision", "refused", "receipt", true, "path", root, "cause", err)
 		return newToolError(CodeDenied, err.Error(), nil)

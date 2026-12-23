@@ -21,8 +21,7 @@ func (r *Registry) admitUnresolvedPermission(ctx context.Context, call ToolCall,
 // Preserve the already-normalized refusal, including host cancellation metadata.
 type permissionResultError struct{ result ToolResult }
 
-func (e *permissionResultError) Error() string                 { return e.result.Content }
-func (e *permissionResultError) ToolFailureEvidence() *Failure { return e.result.Failure }
+func (e *permissionResultError) Error() string { return e.result.Content }
 
 type palacePermissionGate struct {
 	previous  seam.PalaceGate

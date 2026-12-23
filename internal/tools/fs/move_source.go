@@ -75,30 +75,6 @@ func (s *moveSource) checkInside(ctx context.Context, destination string) error 
 	return err
 }
 
-// checkLinked refuses to copy what a link leads to where the operator's rules do
-// not allow it. A yes to the call was about that too, when it was seen then that
-// the move goes to another file system.
-func (s *moveSource) checkLinked(ctx context.Context) error {
-	entry := s.entry
-	if entry == nil { // no rule is about a path, so none depends on what is there
-		var err error
-		if entry, err = s.folder.lstat(s.name); err != nil {
-			return newToolError(CodePath, fmt.Sprintf("the source %q could not be looked at", s.path), err)
-		}
-	}
-	if !tools.LeadsElsewhere(entry) {
-		return nil
-	}
-	verdict, ok := tools.MayCopyLinked(ctx, s.path)
-	switch {
-	case ok:
-		return nil
-	case s.folder.refuse == nil:
-		return readRefused(ctx, "move", verdict)
-	}
-	return s.folder.refuse(verdict)
-}
-
 func (s *moveSource) close() {
 	if s == nil {
 		return

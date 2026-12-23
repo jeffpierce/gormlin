@@ -26,7 +26,7 @@ const (
 	renderWait      = 5 * time.Second
 	renderPoll      = 100 * time.Millisecond
 	closeTimeout    = 5 * time.Second
-	maxURLBytes     = 8192 // fits a web_search query: 2048 bytes, percent-encoded
+	maxURLBytes     = 4096
 	maxCursorBytes  = 1024
 	maxSelectorLen  = 1024
 	maxLanguageLen  = 256 // an Accept-Language value; also the C shim's buffer

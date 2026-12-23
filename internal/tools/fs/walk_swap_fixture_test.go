@@ -30,7 +30,6 @@ type swapFixture struct {
 	decided   func()
 	grant     *seam.OperatorGrantSnapshot // of a worker, see asWorker
 	authority *toolperm.Authority
-	enterTool func(context.Context, string, bool) (func(context.Context) error, error) // set where cards are answered
 }
 
 type noSwapConfig struct{ seam.ConfigControl }
@@ -116,7 +115,7 @@ func (s *swapFixture) needFileLinks() {
 
 func (s *swapFixture) call(tier seam.PermissionTier, args map[string]any) tools.ToolResult {
 	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{OperationID: "op", WorkspaceRoot: s.p,
-		AcceptedOrigin: &seam.AcceptedOrigin{}, OperatorGrant: s.grant, CheckOperatorGrant: grantStands, EnterTool: s.enterTool,
+		AcceptedOrigin: &seam.AcceptedOrigin{}, OperatorGrant: s.grant, CheckOperatorGrant: grantStands,
 		PermissionTier: seam.ResolvedPermissionTier{Tier: tier, Source: seam.PermissionTierSourceConversation}})
 	raw, _ := json.Marshal(args)
 	result, err := s.registry.Run(ctx, tools.ToolCall{ID: "call", Name: "fs", Arguments: raw})

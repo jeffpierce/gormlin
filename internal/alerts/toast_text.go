@@ -7,12 +7,12 @@ import (
 )
 
 // toastText is the title and body of the OS toast for any event kind: every
-// kind can be switched on, so every kind has words. Holds, blocked goals and
-// schedule runs use the same mapping as the in-app notice (noticeText); a run opens in Jobs
+// kind can be switched on, so every kind has words. Holds and blocked goals
+// use the same mapping as the in-app notice (noticeText); a run opens in Jobs
 // when the toast is clicked, so its body names the run.
 func (d *ToastDelivery) toastText(ctx context.Context, event seam.AlertEvent) (string, string) {
 	switch event.EventKind {
-	case seam.AlertTaskHolding, seam.AlertGoalBlocked, seam.AlertScheduleRun:
+	case seam.AlertTaskHolding, seam.AlertGoalBlocked:
 		return noticeText(event)
 	case seam.AlertAgentNotify:
 		return event.Title, event.Reason

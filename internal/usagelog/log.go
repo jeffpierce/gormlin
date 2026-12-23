@@ -27,10 +27,8 @@ type Log struct {
 	mu    sync.Mutex
 	// held are lines whose month file refused the append even after
 	// filestore's bounded sharing retry. Every later Append retries them, in
-	// arrival order, before writing its own line; WriteHeldAtExit (exit.go) is
-	// their last chance.
-	held   []heldLine
-	closed bool // set by WriteHeldAtExit: nothing is written or held after it
+	// arrival order, before writing its own line.
+	held []heldLine
 }
 
 // heldLine is a line the month file would not take, when it started waiting and
@@ -69,16 +67,13 @@ func Path(at time.Time) string { return "usage/" + at.UTC().Format("2006-01") + 
 // every later Append, so a finished turn is never failed by the bookkeeping
 // (gormlin_bugs:434); written is false and err is nil then, and the held line is
 // recorded once here with its identity. An err means the line could not even be
-// held; after WriteHeldAtExit it is ErrClosed.
+// held.
 func (l *Log) Append(line Line) (written bool, err error) {
 	if line.At.IsZero() {
 		return false, fmt.Errorf("usage line of kind %q has no time", line.Kind)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.closed {
-		return false, l.refuseClosed(line)
-	}
 	if len(l.held) > 0 {
 		if err := l.flushHeld(); err != nil {
 			l.hold(line, err, false)
@@ -104,9 +99,6 @@ func (l *Log) AppendRequired(line Line) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	path := Path(line.At)
-	if l.closed {
-		return &RequiredAppendError{Path: path, Cause: l.refuseClosed(line)}
-	}
 	if len(l.held) > 0 {
 		if err := l.flushHeld(); err != nil {
 			return l.refuseRequired(line, path, err, false)
@@ -186,10 +178,10 @@ func (l *Log) hold(line Line, cause error, uncertain bool) {
 	// A definite refusal left nothing in the month file; an uncertain one may have
 	// landed, so it is neither reported as not written nor as lost on exit.
 	decision := "not_written"
-	effect := "this usage line may or may not be in the month file; it is held in memory and retried before the next usage write or at shutdown, and lost if Gormlin exits first"
+	effect := "this usage line may or may not be in the month file; it is held in memory and retried before the next usage write, and lost if Gormlin exits first"
 	if uncertain {
 		decision = "uncertain"
-		effect = "this usage line may or may not be in the month file; it is held in memory and checked against the file before the next usage write or at shutdown, and if Gormlin exits first it stays unconfirmed"
+		effect = "this usage line may or may not be in the month file; it is held in memory and checked against the file before the next usage write, and if Gormlin exits first it stays unconfirmed"
 	}
 	fields := []any{"module", "usage", "path", Path(line.At), "kind", line.Kind, "decision", decision}
 	fields = append(fields, a.fields()...)
@@ -229,39 +221,32 @@ func (l *Log) hold(line Line, cause error, uncertain bool) {
 // never receives a later line ahead of an earlier one.
 func (l *Log) flushHeld() error {
 	for len(l.held) > 0 {
-		uncertain, err := l.writeHeld(l.held[0])
-		if err != nil {
-			l.held[0].uncertain = uncertain
+		held := l.held[0]
+		path := Path(held.line.At)
+		if held.uncertain {
+			found, err := l.files.ContainsJSONL(path, held.line)
+			if err != nil {
+				return err
+			}
+			if found {
+				l.held = l.held[1:]
+				fields := []any{"module", "usage", "path", path, "kind", held.line.Kind, "decision", "already_present", "cause", held.cause}
+				l.log.Info("usage: uncertain held line already present", append(fields, held.line.identity().fields()...)...)
+				continue
+			}
+		}
+		if err := l.files.AppendJSONL(path, held.line); err != nil {
+			var uncertain *filestore.AppendUncertainError
+			held.uncertain = errors.As(err, &uncertain)
+			l.held[0] = held
 			return err
 		}
 		l.held = l.held[1:]
+		fields := []any{"module", "usage", "path", path, "kind", held.line.Kind, "decision", "written",
+			"outcome", "previously held line written", "held_ms", time.Since(held.at).Milliseconds(), "held_cause", held.cause}
+		l.log.Info("usage: held line appended", append(fields, held.line.identity().fields()...)...)
 	}
 	return nil
-}
-
-// writeHeld writes one held line, or finds that it already landed. uncertain
-// says whether a line it could not write may be in the month file anyway.
-func (l *Log) writeHeld(held heldLine) (uncertain bool, err error) {
-	path := Path(held.line.At)
-	if held.uncertain {
-		found, err := l.files.ContainsJSONL(path, held.line)
-		if err != nil {
-			return true, err
-		}
-		if found {
-			fields := []any{"module", "usage", "path", path, "kind", held.line.Kind, "decision", "already_present", "cause", held.cause}
-			l.log.Info("usage: uncertain held line already present", append(fields, held.line.identity().fields()...)...)
-			return false, nil
-		}
-	}
-	if err := l.files.AppendJSONL(path, held.line); err != nil {
-		var landed *filestore.AppendUncertainError
-		return errors.As(err, &landed), err
-	}
-	fields := []any{"module", "usage", "path", path, "kind", held.line.Kind, "decision", "written",
-		"outcome", "previously held line written", "held_ms", time.Since(held.at).Milliseconds(), "held_cause", held.cause}
-	l.log.Info("usage: held line appended", append(fields, held.line.identity().fields()...)...)
-	return false, nil
 }
 
 // lineIdentity names the record a log line is about, so an operator can tell
@@ -270,15 +255,11 @@ type lineIdentity struct {
 	attempt   string
 	operation string
 	commandID string
-	reportID  string
 }
 
 func (i lineIdentity) fields() []any {
 	if i.commandID != "" {
 		return []any{"command_id", i.commandID}
-	}
-	if i.reportID != "" {
-		return []any{"report_id", i.reportID}
 	}
 	if i.attempt == "" && i.operation == "" {
 		return nil
@@ -289,9 +270,6 @@ func (i lineIdentity) fields() []any {
 func (l Line) identity() lineIdentity {
 	if l.Kind == KindCharge && l.Charge != nil {
 		return lineIdentity{commandID: string(l.Charge.CommandID)}
-	}
-	if l.Kind == KindBilling && l.Billing != nil {
-		return lineIdentity{reportID: string(l.Billing.ID)}
 	}
 	if l.Request == nil {
 		return lineIdentity{}

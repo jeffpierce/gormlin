@@ -145,7 +145,7 @@ func TestProjectReadRefusesJunctionOut(t *testing.T) {
 		t.Fatalf("mklink /J: %v: %s", err, out)
 	}
 	requireReadRefused(t, f.read(t, seam.PermissionTierProject, filepath.Join("junction", "outside.txt")), "outside-only text", "is a link that leads outside them")
-	listed := f.run(t, seam.PermissionTierProject, map[string]any{"action": "list", "pattern": "**/*.txt", "path": "junction"})
+	listed := f.run(t, seam.PermissionTierProject, map[string]any{"action": "list", "pattern": "**/*.txt", "directory": "junction"})
 	requireReadRefused(t, listed, "outside.txt", "is a link that leads outside them")
 }
 
@@ -177,7 +177,7 @@ func TestProjectSearchSkipsLinksOutside(t *testing.T) {
 		!strings.Contains(result.Content, `"denied":1`) || !strings.Contains(result.Content, "project mode did not read them") {
 		t.Fatalf("search result=%+v", result)
 	}
-	outsideSearch := f.run(t, seam.PermissionTierProject, map[string]any{"action": "search", "pattern": "text", "path": f.outside})
+	outsideSearch := f.run(t, seam.PermissionTierProject, map[string]any{"action": "search", "pattern": "text", "directory": f.outside})
 	requireReadRefused(t, outsideSearch, "outside-only text", "is outside them")
 }
 

@@ -79,7 +79,7 @@ try {
   stage="elements";
   if(KIND==="elements"&&!X.timedOut)elements=scope?xelements(scope,true):xelements(document.documentElement||document,false);
   stage="header";
-  var head={url:clip(String(location.href||""),8192),title:clip(String(document.title||""),512),
+  var head={url:clip(String(location.href||""),4096),title:clip(String(document.title||""),512),
     document_ready_state:String(document.readyState||"").slice(0,64),viewport:readViewport(),match_count:match,root_tag:rootTag.slice(0,64),
     stats:{visited_nodes:X.visited,document_elements:document.getElementsByTagName("*").length,walk_ms:Math.round(xnow()-X.t0),
       content_bytes:X.bytes,measured_complete:!X.timedOut,deep_text_nodes_skipped:X.deep,elements:X.returned,root_scan_limited:state.rootScanLimited},

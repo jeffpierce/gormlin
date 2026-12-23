@@ -50,6 +50,8 @@ func admissionResource(family, action string, args map[string]any, roots []strin
 		resource := Resource{Kind: "path", Primary: stringValue(args, "path")}
 		if action == "move" {
 			resource.Primary, resource.Secondary = stringValue(args, "source"), stringValue(args, "destination")
+		} else if resource.Primary == "" {
+			resource.Primary = stringValue(args, "directory")
 		}
 		return resource
 	case "exec":

@@ -9,7 +9,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/shell"
 	"github.com/jeffpierce/gormlin/internal/sso"
 	"github.com/jeffpierce/gormlin/internal/tools"
-	toolswebsearch "github.com/jeffpierce/gormlin/internal/tools/websearch"
 	"github.com/jeffpierce/gormlin/internal/webmcp"
 )
 
@@ -39,9 +38,6 @@ func (w *windowStartup) configureNormalBrowser(d windowDeps, browser *browserWir
 		return snapshot.Config.BrowserHomepage, seam.ConfigRevisionInt(int64(snapshot.Revision))
 	}
 	browser.searchPrefix = func() string { return d.configAuthority.Current().Config.BrowserSearchURLPrefix }
-	browser.webSearch = func(load toolswebsearch.PageLoader) tools.RichHandler {
-		return webSearchHandler(d.configAuthority, w.log, load)
-	}
 	browser.installDownloadTarget(d.configAuthority)
 	browser.egress = newEgressGuard(d.configAuthority, w.log)
 	browser.configureSiteRules(d.configAuthority)

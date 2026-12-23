@@ -8,7 +8,7 @@ One tool, `browser`, one `action` per call. Besides the page actions it carries 
 
 ## Which browser you drive
 - Interactive and root runs drive the operator's visible browser, with their logins and tabs.
-- A spawned child or DAG worker drives its own invisible one-page browser with a fresh profile (no logins, no operator tabs), released when the run ends. There, new_tab, read_accessibility_tree, audit_accessibility, measure_contrast, webmcp_list and webmcp_call are unavailable.
+- A spawned child or DAG worker drives its own invisible one-page browser with a fresh profile (no logins, no operator tabs), released when the run ends. There, new_tab, read_accessibility_tree, audit_accessibility and measure_contrast are unavailable.
 - To read a public page without touching the operator's tabs, use `fetch_page` instead.
 
 ## Working loop

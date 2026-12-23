@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,24 +21,12 @@ func (o outcome) finalURL() string {
 	return o.page.URL
 }
 
-// unfinishedNote is what the model reads about a page whose text was not read
-// after its load event.
-const unfinishedNote = "This page had not finished loading when it was read, so text may be missing, or this may be a check page (such as \"are you a robot?\") instead of the page you asked for."
-
-// statusText never shows 0 as if a server had answered it.
-func statusText(status int) string {
-	if status == 0 {
-		return "unknown"
-	}
-	return strconv.Itoa(status)
-}
-
 // succeed stores the extracted text as a snapshot and returns its first (or,
 // with from_end, last) page. The fetch page is already closed.
 func succeed(ctx context.Context, store *readsnap.Store, fetchID, host, agent string, req request, out outcome, began time.Time) (tools.ToolResult, error) {
 	if f := pdfFailure(out.page); f != nil {
 		slog.InfoContext(ctx, "web_fetch pdf not extracted", "module", module, "fetch_id", fetchID, "host", host,
-			"http_status", out.httpStatus, "http_status_source", out.statusSource, "content_type", mediaType(out.page.ContentType), "body_bytes", out.page.BodyBytes, "text_chars", len([]rune(out.page.Text)))
+			"http_status", out.httpStatus, "content_type", mediaType(out.page.ContentType), "body_bytes", out.page.BodyBytes, "text_chars", len([]rune(out.page.Text)))
 		return refuse(ctx, fetchID, host, f, began)
 	}
 	languageCheck := checkLanguage(req.Language, out.page.NavigatorLanguage)
@@ -48,7 +35,7 @@ func succeed(ctx context.Context, store *readsnap.Store, fetchID, host, agent st
 	if title == "" {
 		title = out.page.Title
 	}
-	meta := readsnap.Meta{URL: out.finalURL(), Title: title, Selector: req.Selector, MatchCount: ex.MatchCount, TakenAt: ex.TakenAt, LoadUnfinished: out.unfinished,
+	meta := readsnap.Meta{URL: out.finalURL(), Title: title, Selector: req.Selector, MatchCount: ex.MatchCount, TakenAt: ex.TakenAt,
 		Walk: readsnap.WalkStats{VisitedNodes: ex.Stats.VisitedNodes, WalkMs: ex.Stats.WalkMS}}
 	p, err := store.PutText(readsnap.PutRequest{Owner: snapshotOwner(agent, fetchID), Kind: snapshotKind, Meta: meta,
 		FromEnd: req.FromEnd, Limit: req.Limit}, ex.Text)
@@ -62,11 +49,11 @@ func succeed(ctx context.Context, store *readsnap.Store, fetchID, host, agent st
 		"selector_present", req.Selector != "", "match_count", ex.MatchCount, "has_next", p.NextCursor != "", "has_prev", p.PrevCursor != "",
 		"walk_ms", ex.Stats.WalkMS, "visited_nodes", ex.Stats.VisitedNodes, "deep_text_nodes_skipped", ex.Stats.DeepTextNodesSkipped,
 		"chunks", ex.Stats.Chunks, "transfer_ms", ex.Stats.TransferMS, "extract_ms", out.extractMS,
-		"http_status", out.httpStatus, "http_status_source", out.statusSource, "unfinished", out.unfinished, "commits", out.commits, "loads", out.loads, "read_without_load_event", out.interactive, "popups_refused", out.popupsRefused,
+		"http_status", out.httpStatus, "loads", out.loads, "read_without_load_event", out.interactive, "popups_refused", out.popupsRefused,
 		"document_ready_state", readyState(out.page.DocumentReadyState), "content_type", mediaType(out.page.ContentType),
 		"load_ms", out.loadMS, "settle_ms", out.settleMS, "render_wait_ms", out.renderWaitMS, "read_ms", out.readMS,
 		"duration_ms", time.Since(began).Milliseconds())
-	head := fmt.Sprintf("source=fetch http_status=%s popups_refused=%d", statusText(out.httpStatus), out.popupsRefused)
+	head := fmt.Sprintf("source=fetch http_status=%d popups_refused=%d", out.httpStatus, out.popupsRefused)
 	if req.Language != "" {
 		head += " language=" + languageForLog(req.Language) + " language_check=" + languageCheck + " navigator_language=" + languageForLog(out.page.NavigatorLanguage)
 	}
@@ -97,9 +84,6 @@ func pageResult(ctx context.Context, fetchID string, p readsnap.Page, head, note
 	}
 	if p.PrevCursor != "" {
 		b.WriteString("\nprev_cursor: " + wrapCursor(fetchID, p.PrevCursor))
-	}
-	if p.Meta.LoadUnfinished {
-		b.WriteString("\nnote: " + unfinishedNote)
 	}
 	if note != "" {
 		b.WriteString("\nnote: " + note)

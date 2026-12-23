@@ -82,8 +82,6 @@ func childWakeColdPhase(t *testing.T, phase string) {
 			t.Fatal(err)
 		}
 		if phase == "queue_kill" {
-			// The queued wake is still the goal's after a progress report and a crash (gormlin_bugs:221).
-			reportChildWakeProgress(t, r, seam.GoalReceipt{GoalID: fixture.Goal, Revision: 1})
 			fmt.Fprintln(os.Stdout, "DURABLE_WAKE_READY")
 			<-time.After(25 * time.Second)
 		}

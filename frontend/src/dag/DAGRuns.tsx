@@ -9,7 +9,6 @@ import type { ConfigView } from '../bridge/configClient';
 import type { DAGCreateCommand, DAGDefinition, DAGMutation, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec } from '../bridge/generated/dag.gen';
 import { routeModelChoices, type HeartbeatChoice } from '../bridge/routeModelChoices';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
-import { revealInNearestScrollOwner } from '../primitives/revealInScrollOwner';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { newestRun } from './newestRun';
@@ -52,6 +51,21 @@ const hasCycle = (tasks: readonly DraftTask[]): boolean => {
   const visit = (key: string): boolean => { if (visiting.has(key)) return true; if (done.has(key)) return false; visiting.add(key); for (const dep of edges.get(key) ?? []) if (visit(dep)) return true; visiting.delete(key); done.add(key); return false; };
   return tasks.some((task) => visit(task.key));
 };
+const revealInNearestScrollOwner = (target: HTMLElement): void => {
+  if (typeof window === 'undefined') return;
+  let owner = target.parentElement;
+  while (owner !== null && owner.tagName !== 'BODY' && owner.tagName !== 'HTML') {
+    const style = window.getComputedStyle(owner);
+    if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && owner.scrollHeight > owner.clientHeight) {
+      const targetRect = target.getBoundingClientRect(); const ownerRect = owner.getBoundingClientRect();
+      const viewportTop = ownerRect.top + owner.clientTop; const viewportBottom = viewportTop + owner.clientHeight;
+      if (targetRect.top < viewportTop || targetRect.top > viewportBottom) owner.scrollTop += targetRect.top - viewportTop;
+      return;
+    }
+    owner = owner.parentElement;
+  }
+};
+
 export interface DAGRunsProps { readonly client: HostClient; readonly ready?: HostReady | null; readonly bindings: HostReady['bindings']; readonly onResumeConversation?: (conversationId: string) => Promise<void>; readonly selectedRunId?: string; readonly onSelectRun?: (runId: string) => void; readonly runListObservation?: DAGJobsRunListObservation; /** Held by the caller, the disclosure is shown as it was left when Admin is opened again. */ readonly open?: boolean; readonly onOpenChange?: (open: boolean) => void }
 
 export function DAGRuns({ client, ready = null, onResumeConversation, selectedRunId: sharedRunId, onSelectRun, runListObservation, open, onOpenChange }: DAGRunsProps) {

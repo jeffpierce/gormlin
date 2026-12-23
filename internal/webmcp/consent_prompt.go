@@ -35,7 +35,7 @@ func (s *Service) openConsent(c *call, changed []string, alwaysOffered bool) (*p
 			DescriptionClipped: descClipped, Kind: p.tool.tool.Kind, Annotations: p.tool.tool.Annotations,
 			Autosubmit: p.tool.tool.Autosubmit, Digest: p.tool.digest},
 		InputPreview: preview, InputPreviewClipped: previewClipped, InputBytes: len(p.input),
-		// No time limit: the prompt waits until it is answered or the call is stopped.
+		// No ExpiresAt: the prompt waits until it is answered or the call is stopped.
 		ChangedFields: changed, AlwaysOffered: alwaysOffered, CreatedAt: now,
 	}
 	s.mu.Lock()
@@ -102,7 +102,7 @@ func (s *Service) AnswerConsent(_ context.Context, a seam.WebMCPConsentAnswer) (
 	// exact prompt. No file I/O runs under the service lock. A claimed write
 	// keeps pc.mu and its call owner until settlement; Close cannot abandon it.
 	s.mu.Lock()
-	live := !s.closing && s.consents[a.ConsentID] == pc && pc.call.postCtx.Err() == nil
+	live := !s.closing && s.consents[a.ConsentID] == pc && pc.call.postCtx.Err() == nil && time.Now().Before(pc.view.ExpiresAt)
 	s.mu.Unlock()
 	if !live {
 		return seam.WebMCPConsentReply{}, s.refuseAnswer(a.CommandID, seam.WebMCPCauseConsentClosed)

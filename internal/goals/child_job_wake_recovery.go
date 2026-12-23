@@ -75,15 +75,8 @@ func (s *Store) PendingChildJobWakes(ctx context.Context) ([]ChildJobWakeCandida
 				candidate.Decision = &d
 			}
 			if c.JobWake.State == "finished" {
-				// A Stop cancels the goal's running job before it saves Stopped, so that job's end decides nothing
-				// (EvaluateGoalBoundary, stop_in_flight). It is listed to be settled (SettleChildJobWake): as an error
-				// it kept every goal's wakes from being read.
 				if candidate.Decision == nil {
-					if !goalEnded(g) {
-						return nil, fmt.Errorf("goal %s child job %s has a finished wake without a boundary decision", g.id(), c.WorkOriginID)
-					}
-					out = append(out, candidate)
-					continue
+					return nil, fmt.Errorf("goal %s child job %s has a finished wake without a boundary decision", g.id(), c.WorkOriginID)
 				}
 				// Admitted, not a continuation, or recorded superseded (finished as obsolete, child_job_wake_obsolete.go;
 				// replaced by Resume; or its item ended unadmitted, inbox_binding_end.go): settled.
@@ -121,20 +114,17 @@ func (s *Store) StartChildJobWake(ctx context.Context, goalID seam.OpaqueID, tar
 		if c.JobWake.State != "pending" && c.JobWake.State != "started" {
 			return fmt.Errorf("goal child wake is %s", c.JobWake.State)
 		}
-		// The goal's own revision is not asked: a progress report moves it and leaves the job's end untold.
-		if g.body.State != seam.GoalActive {
-			return fmt.Errorf("goal child wake lifecycle changed: the goal is %s, so it gets no wake", g.body.State)
+		if g.body.State != seam.GoalActive || g.revision() != c.JobWake.GoalRevision {
+			return fmt.Errorf("goal child wake lifecycle changed; inspect the saved goal before retrying")
 		}
 		for _, d := range g.body.Decisions {
 			if d.BoundaryCommandID == target.JobID {
 				return fmt.Errorf("goal child wake already has a boundary decision; inspect its exact delivery")
 			}
 		}
-		if passed := childWakePassed(g, c); passed != "" {
-			return fmt.Errorf("goal no longer waits at this child boundary (%s); the wake is settled at the next recovery pass", passed)
-		}
-		if s.goalResuming(g) {
-			return errGoalResuming
+		wake, _ := childJobWake(g)
+		if !wake {
+			return fmt.Errorf("goal no longer waits at this child boundary; inspect before retrying")
 		}
 		if c.JobWake.State == "started" {
 			return nil
@@ -155,11 +145,10 @@ func (s *Store) FinishChildJobWake(ctx context.Context, goalID seam.OpaqueID, ta
 			if c.WorkOriginID != target.JobID {
 				continue
 			}
-			if c.Kind != childKindJob || c.JobAttemptID != target.JobAttemptID || c.JobWake == nil || (c.JobWake.State != "started" && c.JobWake.State != "finished" && c.JobWake.State != "not_required") {
+			if c.Kind != childKindJob || c.JobAttemptID != target.JobAttemptID || c.JobWake == nil || (c.JobWake.State != "started" && c.JobWake.State != "finished") {
 				return fmt.Errorf("goal child wake completion identity changed")
 			}
-			// not_required: the job's decision was refused (refuseOvertakenChildWake) and that settled the wake.
-			if c.JobWake.State != "started" {
+			if c.JobWake.State == "finished" {
 				return errNothingToSave
 			}
 			c.JobWake.State = "finished"
@@ -187,16 +176,8 @@ func (s *Store) RestoreChildJobWakeBinding(ctx context.Context, candidate ChildJ
 	if err != nil {
 		return err
 	}
-	// The exact child, attempt and decision below say whose wake this is. The goal's own revision is not asked: a
-	// progress report after the wake was prepared moves it, and the wake was then refused forever (gormlin_bugs:221).
-	if g.body.PrincipalID != candidate.PrincipalID {
-		return fmt.Errorf("goal child wake recovery owner changed")
-	}
-	if g.body.State != seam.GoalActive {
-		return fmt.Errorf("goal child wake recovery lifecycle changed: the goal is %s, so it gets no wake", g.body.State)
-	}
-	if s.goalResuming(g) {
-		return errGoalResuming
+	if g.body.PrincipalID != candidate.PrincipalID || g.body.State != seam.GoalActive || g.revision() != candidate.GoalRevision {
+		return fmt.Errorf("goal child wake recovery lifecycle changed")
 	}
 	var child *childRecord
 	for i := range g.body.Children {
@@ -212,7 +193,7 @@ func (s *Store) RestoreChildJobWakeBinding(ctx context.Context, candidate ChildJ
 		return fmt.Errorf("goal child wake recovery decision unavailable")
 	}
 	d := &g.body.Decisions[len(g.body.Decisions)-1]
-	if d.DecisionID != decisionID || d.GoalID != candidate.GoalID || d.BoundaryCommandID != candidate.Job.JobID || d.ContinuationCommand != commandID || d.Outcome != seam.GoalBoundaryContinueReady || d.Admission != nil {
+	if d.DecisionID != decisionID || d.GoalID != candidate.GoalID || d.GoalRevision != candidate.GoalRevision || d.BoundaryCommandID != candidate.Job.JobID || d.ContinuationCommand != commandID || d.Outcome != seam.GoalBoundaryContinueReady || d.Admission != nil {
 		return fmt.Errorf("goal child wake recovery decision changed or was admitted")
 	}
 	binding := seam.GoalContinuationInboxBinding{GoalID: candidate.GoalID, DecisionID: decisionID, InboxItemID: itemID}

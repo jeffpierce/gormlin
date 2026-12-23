@@ -102,11 +102,6 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 	if err := from.checkInside(ctx, to.real(toName)); err != nil {
 		return tools.ToolResult{}, err // logged where it was decided
 	}
-	if !copyMode && tools.OtherVolume(source, destination) { // before a folder is made for it
-		if err := from.checkLinked(ctx); err != nil {
-			return tools.ToolResult{}, err // logged where it was decided
-		}
-	}
 	mutationStep("judged")
 	if err := to.make(); err != nil {
 		return parentFailed(err)
@@ -144,9 +139,6 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 			return tools.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be moved to %q", rawSource, rawDestination), renameErr)
 		}
 		crossFilesystem = true
-		if err := from.checkLinked(ctx); err != nil {
-			return tools.ToolResult{}, err // logged where it was decided
-		}
 		copiedSource, copyErr := from.copyTo(ctx, to, toName, overwrite)
 		if copyErr != nil {
 			if !ruledOut(copyErr) {

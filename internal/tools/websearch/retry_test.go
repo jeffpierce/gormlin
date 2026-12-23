@@ -54,14 +54,13 @@ func TestSearchRetriesServerFailureThroughSameGate(t *testing.T) {
 	}
 }
 
-func TestSearchHonorsFirstResetOn429(t *testing.T) {
+func TestSearchHonorsRetryAfterOn429(t *testing.T) {
 	var starts []time.Time
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		starts = append(starts, time.Now())
 		if len(starts) == 1 {
-			w.Header().Set("X-RateLimit-Reset", "2, 1419704, 3")
+			w.Header().Set("Retry-After", "2")
 			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = w.Write([]byte(`{"error":{"code":"RATE_LIMITED"}}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"web":{"results":[]}}`))
@@ -69,7 +68,7 @@ func TestSearchHonorsFirstResetOn429(t *testing.T) {
 	defer server.Close()
 	result, err := retryHandler(server)(searchContext(), retryCall())
 	if err != nil || result.IsError || len(starts) != 2 || starts[1].Sub(starts[0]) < 1900*time.Millisecond {
-		t.Fatalf("429 X-RateLimit-Reset was not honored: result=%+v err=%v starts=%v", result, err, starts)
+		t.Fatalf("429 Retry-After was not honored: result=%+v err=%v starts=%v", result, err, starts)
 	}
 }
 

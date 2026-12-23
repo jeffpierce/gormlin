@@ -18,7 +18,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
-	dir := resolveDirectory(ctx, optionalString(params, "path", ""))
+	dir := resolveDirectory(ctx, optionalString(params, "directory", ""))
 	limit, err := optionalInt(params, "limit", 100, "fs.list")
 	if err != nil {
 		return tools.ToolResult{}, err
@@ -41,7 +41,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 		}
 		matchPattern = filepath.ToSlash(matchPattern)
 	}
-	patterns, err := expandGlobBraces("list", matchPattern)
+	patterns, err := expandListBraces(matchPattern)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
@@ -78,7 +78,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	if readDenied(walkStatErr) {
 		return tools.ToolResult{}, walkStatErr
 	}
-	slog.DebugContext(ctx, "fs.list starting", "module", fsModule, "pattern", pattern, "path", dir, "root", walkRoot)
+	slog.DebugContext(ctx, "fs.list starting", "module", fsModule, "pattern", pattern, "directory", dir, "root", walkRoot)
 	var omissions Omissions
 	// The walk proves each entry before descending or reading it.
 	walk := newBoundedWalk(ctx, walkRoot)
@@ -187,7 +187,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	omissions.Report(result)
 	if notice := ignoredNotice(&omissions, false, len(results)); notice != "" {
 		result["notice"] = notice
-		slog.InfoContext(ctx, "fs.list withheld gitignored entries", "module", fsModule, "pattern", pattern, "path", dir,
+		slog.InfoContext(ctx, "fs.list withheld gitignored entries", "module", fsModule, "pattern", pattern, "directory", dir,
 			"ignored", omissions.Ignored, "ignored_matches", omissions.IgnoredMatchCount, "count", len(results))
 	}
 	if notice := walk.notice(); notice != "" {

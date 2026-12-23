@@ -39,7 +39,6 @@ type SitesResult struct {
 	Sites      []SiteSummary `json:"sites"`
 	Total      int           `json:"total"`
 	Unreadable int           `json:"unreadable"`
-	LocalPages string        `json:"local_pages,omitempty"` // host-authored
 	ObservedAt time.Time     `json:"observed_at"`
 }
 
@@ -59,16 +58,13 @@ func (s *Service) Sites(ctx context.Context, query string, limit int) (SitesResu
 	if werr := s.index.ensureDatabase(ctx); werr != nil {
 		return SitesResult{}, werr
 	}
-	memories, total, err := s.matchingSites(ctx, query, limit)
+	page, err := s.cfg.Palace.QueryMemories(ctx, seam.PalaceMemoryQuery{Database: IndexDatabase, Text: query, Limit: limit})
 	if err != nil {
 		s.log.Warn("webmcp.sites.query", "cause", seam.WebMCPCausePalaceUnavailable, "error", err.Error())
 		return SitesResult{}, fail(seam.CodeWebMCPIndexUnavailable, seam.WebMCPCausePalaceUnavailable, err.Error())
 	}
-	out := SitesResult{Sites: []SiteSummary{}, Total: total, ObservedAt: time.Now().UTC()}
-	if localPagesClosed(ctx) {
-		out.LocalPages = localPagesLeftOut
-	}
-	for _, summary := range memories {
+	out := SitesResult{Sites: []SiteSummary{}, Total: page.Total, ObservedAt: time.Now().UTC()}
+	for _, summary := range page.Memories {
 		if summary.MemoryType != indexMemoryType {
 			out.Unreadable++
 			continue

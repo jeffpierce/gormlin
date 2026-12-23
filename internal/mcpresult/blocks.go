@@ -26,7 +26,11 @@ type remoteBlock struct {
 	Resource    json.RawMessage `json:"resource"`
 }
 
-func (m Mapper) block(ctx context.Context, source remoteBlock, index int, original seam.ToolResultArtifactRef, remaining *int) (seam.ContentBlock, error) {
+func (m Mapper) block(ctx context.Context, raw json.RawMessage, index int, original seam.ToolResultArtifactRef, remaining *int) (seam.ContentBlock, error) {
+	var source remoteBlock
+	if err := json.Unmarshal(raw, &source); err != nil {
+		return opaqueBlock("invalid", index, original), nil
+	}
 	metadata := blockMetadata(source, index, original, remaining)
 	block := seam.ContentBlock{Data: metadata, Filename: displayField(source.Name), MediaType: displayField(source.MIMEType)}
 	switch source.Type {
@@ -122,7 +126,7 @@ func (m Mapper) resource(ctx context.Context, source remoteBlock, block seam.Con
 }
 
 func opaqueBlock(_ string, index int, original seam.ToolResultArtifactRef) seam.ContentBlock {
-	metadata, _ := json.Marshal(map[string]any{"block_index": index, "original_result": original, "read_in_supplement": true})
+	metadata, _ := json.Marshal(map[string]any{"block_index": index, "original_result": original})
 	return seam.ContentBlock{Type: seam.ContentBlockOpaque, Text: fmt.Sprintf("Result block %d has an unsupported shape and is retained in the original result.", index+1),
 		URI: original.URI, MediaType: original.MediaType, Size: original.Size, Data: metadata}
 }

@@ -34,7 +34,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
 	"github.com/jeffpierce/gormlin/internal/tools"
-	toolswebsearch "github.com/jeffpierce/gormlin/internal/tools/websearch"
 	"github.com/jeffpierce/gormlin/internal/webmcp"
 )
 
@@ -95,7 +94,6 @@ type browserWiring struct {
 	webmcpConfig webmcp.Config   // durable homes, set before Start (window_normal_browser.go)
 	webmcp       *webmcp.Service // built in Start before any reader runs (browser_webmcp.go)
 	fetchPumps   browserFetchPumps
-	webSearch    func(toolswebsearch.PageLoader) tools.RichHandler // web_search with this browser for its fallback
 	siteBlocks   browserSiteBlocks
 	siteGate     *siteGate                 // agent-driven tabs' site rules (browser_site_gate.go)
 	siteRelays   *siteRelays               // their connections (browser_site_relay_profile.go)

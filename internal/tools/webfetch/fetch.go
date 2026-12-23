@@ -28,11 +28,7 @@ func (f *failure) Error() string { return f.code + ": " + f.message }
 // outcome is what a completed fetch observed besides the page itself.
 type outcome struct {
 	page          Page
-	httpStatus    int    // of the document whose text is returned; 0 = unknown (http_status.go)
-	statusSource  string // where httpStatus came from, or why it is unknown
-	unfinished    bool   // the text was not read after its document's load event
-	current       currentDocument
-	commits       int
+	httpStatus    int
 	loads         int
 	interactive   bool // read without the load event (loadWait)
 	popupsRefused int
@@ -95,32 +91,19 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 		}
 	}
 	out.settleMS = time.Since(settleBegan).Milliseconds()
-	if f := out.takeWaiting(s, events); f != nil {
-		return out, f
-	}
-	before := out.mark(s)
 	page, readMS, waitMS, f := readRenderedPage(ctx, s, renderWait, renderPoll, out.interactive)
 	out.readMS, out.renderWaitMS = readMS, waitMS
 	if f != nil {
 		return out, f
 	}
 	out.page = page
-	if f := out.takeWaiting(s, events); f != nil {
-		return out, f
-	}
 	if pdfFailure(page) != nil {
-		out.resolve(s, before)
 		return out, nil // refused by the caller; the viewer has no text to extract
 	}
-	before = out.mark(s)
 	extractBegan := time.Now()
 	extracted, err := s.Extract(ctx, selector)
 	out.extract = extracted
 	out.extractMS = time.Since(extractBegan).Milliseconds()
-	if f := out.takeWaiting(s, events); f != nil {
-		return out, f
-	}
-	out.resolve(s, before)
 	if err != nil {
 		if ctx.Err() != nil {
 			return out, timeoutFailure(ctx, "extracting the page text")
@@ -132,12 +115,9 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 
 func (o *outcome) apply(ev Event) *failure {
 	switch ev.Kind {
-	case EventCommit:
-		o.commits++
-		o.current = currentDocument{}
 	case EventLoadEnd:
 		o.loads++
-		o.current = currentDocument{status: ev.Aux, finished: true}
+		o.httpStatus = ev.Aux
 	case EventLoadError:
 		return &failure{code: "ERR-WEB-FETCH-LOAD", message: "the page failed to load: " + neterr.Text(ev.Aux)}
 	case EventDownload:

@@ -126,8 +126,8 @@ func (s *Service) observeOccurrenceExecution(ctx context.Context, occurrence sea
 			return s.unobservedExecution(occurrence, "observation_failed", now, "activity_state_"+boundedRaw(string(item.State)), accepted)
 		}
 	}
-	// These are delivery observations, not operation outcomes. The scheduler
-	// ends the run from the same item (runtime_reconcile.go).
+	// These are delivery observations, not operation outcomes. Keep the
+	// occurrence unresolved until the operator explicitly releases it.
 	if view.Item.OperationID == "" && view.Item.State == "removed" {
 		return executionObservation("removed", "inbox_removed", now)
 	}

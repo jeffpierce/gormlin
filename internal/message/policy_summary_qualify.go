@@ -35,7 +35,7 @@ func requalifySummaryView(view string, cursor policySummaryCursor, state policyC
 	pendingBase.ContextSummaryRetry = cursor.RetryPending
 	var pending seam.DispatchRequest
 	var consumed int
-	if !contextplan.LegacySourceView(view) {
+	if view == contextplan.SourceViewAttributed {
 		budget, budgetErr := cursor.summaryBudget()
 		if budgetErr != nil {
 			return plan, seam.DispatchRequest{}, "", budgetErr
@@ -89,7 +89,8 @@ func validatePolicySummaryPlan(cursor policySummaryCursor, plan contextplan.Plan
 	case plan.CoveredGeneration != cursor.CoveredGeneration || plan.CoveredWorkingSequence != cursor.CoveredWorkingSequence ||
 		!policyJSONEqual(plan.SummarizedTurns, cursor.SummarizedTurns):
 		return "covered history differs"
-	case cursor.OutputTokens < 256 || !cursor.reservesFitWindow():
+	case cursor.OutputTokens < 256 || cursor.OutputTokens >= cursor.WindowTokens ||
+		cursor.pendingOutputTokens() <= 0 || cursor.pendingOutputTokens() >= cursor.WindowTokens:
 		return "frozen output budget is out of range"
 	case cursor.SourceOffset >= len(plan.Source) || !utf8.ValidString(plan.Source) ||
 		(cursor.SourceOffset > 0 && !utf8.RuneStart(plan.Source[cursor.SourceOffset])):
@@ -124,7 +125,7 @@ func rebuildAttributedPending(base seam.DispatchRequest, cursor policySummaryCur
 	if err != nil {
 		return seam.DispatchRequest{}, 0, err
 	}
-	pending := contextSummaryRequest(base, cursor.SourceView, cursor.RollingSummary,
+	pending := contextSummaryRequest(base, contextplan.SourceViewAttributed, cursor.RollingSummary,
 		attributedChunkText(source, cursor.SourceOffset, end, spans), out)
 	pending.ContextPreparationInstructions = contextbrief.CompactSummaryInstruction
 	if estimate := contextplan.Estimate(pending); estimate > limit {

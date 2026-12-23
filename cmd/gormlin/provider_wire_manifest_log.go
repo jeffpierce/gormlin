@@ -34,7 +34,7 @@ func logAnthropicFinalWireContext(log *slog.Logger, req seam.DispatchRequest, bo
 	prefixes := anthropicContentPrefixes(body)
 	manifest := observeWireManifest(anthropicManifestScope(req), body, anthropicRequestSections(body))
 	controls := inspectAnthropicGoalControlWire(req, body)
-	controlText := seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents)
+	controlText := seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents, false)
 	host := provider.HostContextInstructions(req)
 	related := provider.RelatedGoalContextInstructions(req.RelatedGoalContext)
 	log.Debug("anthropic final wire host context", "module", "provider.anthropic",

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 
+	"github.com/jeffpierce/gormlin/internal/heartbeat"
 	"github.com/jeffpierce/gormlin/internal/heartbeatruntime"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -76,6 +77,9 @@ func (c *normalComposition) heartbeats(ctx context.Context) error {
 	w := c.w
 	d := c.d
 	var err error
+	if c.heartbeatStore == nil {
+		c.heartbeatStore = heartbeat.NewStore(d.homes, w.log)
+	}
 	// A heartbeat's wake settles when its conversation's inbox item or turn moves.
 	work := c.normal.stateHub.Subscribe(seam.StateTopicConversationInbox, seam.StateTopicGlobalWork)
 	// A trigger schedule is made due by an MCP resource notice
@@ -87,11 +91,9 @@ func (c *normalComposition) heartbeats(ctx context.Context) error {
 		watch = c.normal.browser.newTabWatch(w.ctx, w.log)
 		tabWants = watch.SetWants
 	}
-	c.normal.heartbeats, err = heartbeatruntime.New(ctx, heartbeatruntime.Config{Homes: d.homes, Store: w.heartbeatStore, Conversations: w.store, Configuration: d.configAuthority, Endpoint: w.surface.Endpoint, Lifetime: w.ctx, Logger: w.log, Activity: c.normal.authority,
+	c.normal.heartbeats, err = heartbeatruntime.New(ctx, heartbeatruntime.Config{Homes: d.homes, Store: c.heartbeatStore, Conversations: w.store, Configuration: d.configAuthority, Endpoint: w.surface.Endpoint, Lifetime: w.ctx, Logger: w.log, Activity: c.normal.authority,
 		WorkChanges: work.C(), Subscriptions: subscriptions, ResourceWants: wants, TabWants: tabWants})
 	if err == nil {
-		// Before the alert deliveries start, like the blocked goals.
-		c.toastDelivery.store.AddDerivedEvents(c.normal.heartbeats.ScheduleAlerts)
 		attachHeartbeatTriggers(c.normal.mcpClients, c.normal.heartbeats)
 		if watch != nil {
 			heartbeats := c.normal.heartbeats

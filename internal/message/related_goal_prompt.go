@@ -14,12 +14,6 @@ func appendRelatedGoalPrompt(job *dispatchJob, req *seam.DispatchRequest) {
 	if req == nil {
 		return
 	}
-	// Ordinary replay compares only against the suffix that survived compaction.
-	// The operation owns the snapshot until projectGoalPrompt runs.
-	if req.Binding.ExecutionMode == seam.ExecutionModeOrdinary && job != nil && job.op != nil {
-		req.RelatedGoalContext = nil
-		return
-	}
 	text := provider.RelatedGoalContextInstructions(req.RelatedGoalContext)
 	req.RelatedGoalContext = nil
 	if text == "" {

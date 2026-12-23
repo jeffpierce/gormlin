@@ -92,6 +92,7 @@ export interface WebMCPOpenInteraction {
   readonly origin: string;
   readonly tool: string;
   readonly opened_at: string;
+  readonly expires_at: string;
 }
 
 export interface WebMCPPendingConsent {
@@ -110,6 +111,7 @@ export interface WebMCPPendingConsent {
   readonly changed_fields: readonly string[];
   readonly always_offered: boolean;
   readonly created_at: string;
+  readonly expires_at: string;
 }
 
 export type WebMCPRegistryState = 'none' | 'insecure' | 'ready' | 'degraded';
