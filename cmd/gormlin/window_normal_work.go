@@ -94,6 +94,8 @@ func (c *normalComposition) heartbeats(ctx context.Context) error {
 	c.normal.heartbeats, err = heartbeatruntime.New(ctx, heartbeatruntime.Config{Homes: d.homes, Store: c.heartbeatStore, Conversations: w.store, Configuration: d.configAuthority, Endpoint: w.surface.Endpoint, Lifetime: w.ctx, Logger: w.log, Activity: c.normal.authority,
 		WorkChanges: work.C(), Subscriptions: subscriptions, ResourceWants: wants, TabWants: tabWants})
 	if err == nil {
+		// Before the alert deliveries start, like the blocked goals.
+		c.toastDelivery.store.AddDerivedEvents(c.normal.heartbeats.ScheduleAlerts)
 		attachHeartbeatTriggers(c.normal.mcpClients, c.normal.heartbeats)
 		if watch != nil {
 			heartbeats := c.normal.heartbeats

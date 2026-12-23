@@ -79,6 +79,8 @@ type policySummaryCursor struct {
 	PreparationWindowTokens int64                        `json:"preparation_window_tokens,omitempty"`
 	KeepTailTokens          int64                        `json:"keep_tail_tokens,omitempty"`
 	FinalFitLimitTokens     int64                        `json:"final_fit_limit_tokens,omitempty"`
+	SummaryCuts             int                          `json:"summary_cuts,omitempty"`
+	SummaryRequestLimit     int64                        `json:"summary_request_limit,omitempty"`
 	EstimateScale           float64                      `json:"estimate_scale,omitempty"`
 	RecoveryBound           bool                         `json:"recovery_bound,omitempty"`
 	OutputTokens            int64                        `json:"output_tokens"`
