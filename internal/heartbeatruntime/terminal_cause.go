@@ -15,7 +15,10 @@ func terminalCause(result *seam.Result) string {
 	if result.Error == nil {
 		return string(result.Outcome)
 	}
-	cause := result.Error.Error()
+	return boundCause(result.Error.Error())
+}
+
+func boundCause(cause string) string {
 	if len(cause) > 2048 {
 		cause = cause[:2048]
 		for !utf8.ValidString(cause) {
