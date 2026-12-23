@@ -2,6 +2,7 @@ package fs
 
 import (
 	"encoding/json"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -183,6 +184,32 @@ func TestRuledWalkReadsTheFileTheJudgedLinkLedTo(t *testing.T) {
 			checkSwapped(t, result.Content, swapCase{shown: []string{"keep.txt", "open.txt"}, hidden: []string{"l.txt"}, denied: 1})
 		} else if !strings.Contains(result.Content, "needle fine") {
 			t.Errorf("the link was not followed: %s", result.Content)
+		}
+	}
+}
+
+// Two links lead to one path. The file there is another one when the second is
+// judged: another name of a denied file.
+func TestRuledWalkJudgesWhatEachLinkLedTo(t *testing.T) {
+	for _, tier := range []seam.PermissionTier{seam.PermissionTierPlan, seam.PermissionTierFull} {
+		s := newSwapFixture(t)
+		s.needFileLinks()
+		s.rule("fs.search", "shut/hidden.txt", seam.PermissionDeny)
+		s.rule("fs", "fine.txt", seam.PermissionAlwaysAllow)
+		s.write("fine.txt", "needle fine")
+		s.linkFile("fine.txt", "x/d/l1.txt")
+		s.linkFile("fine.txt", "x/d/l2.txt")
+		swap := func() {
+			s.rename("fine.txt", "aside.txt")
+			s.check(os.Link(s.at("shut/hidden.txt"), s.at("fine.txt")))
+		}
+		s.onJudged("x/d/l1.txt", swap)
+		result := s.call(tier, map[string]any{"action": "search", "directory": "x", "pattern": "needle"})
+		if _, err := os.Stat(s.at("aside.txt")); err != nil {
+			t.Fatalf("%s: nothing was swapped: %s", tier, result.Content)
+		}
+		if strings.Contains(result.Content, "HIDDEN") || !strings.Contains(result.Content, "needle keep") {
+			t.Errorf("%s: %s", tier, result.Content)
 		}
 	}
 }

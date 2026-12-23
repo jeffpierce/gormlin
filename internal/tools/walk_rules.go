@@ -172,12 +172,14 @@ func (w *WalkRules) ShowsPlain(real string, info fs.FileInfo) bool {
 }
 
 // ShowsLink decides what an entry leads to, by the real path of that. target
-// is what is there, nil when it was not looked at.
+// is what is there, nil when it was not looked at. It is decided about anew each
+// time: another file can be at the same path since. Folders keep their decision.
 func (w *WalkRules) ShowsLink(real string, target fs.FileInfo) bool {
 	var passed []string
 	shown := false
 	for at := real; ; at = filepath.Dir(at) {
-		if known, ok := w.shown[at]; ok {
+		seen := at == real && target != nil
+		if known, ok := w.shown[at]; ok && !seen {
 			shown = known
 			break
 		}
@@ -186,8 +188,9 @@ func (w *WalkRules) ShowsLink(real string, target fs.FileInfo) bool {
 			info, _ = os.Stat(at)
 		}
 		if filepath.Dir(at) == at || w.ruledAt(at, info) {
-			shown = w.decide(at, info)
-			w.shown[at] = shown
+			if shown = w.decide(at, info); !seen {
+				w.shown[at] = shown
+			}
 			break
 		}
 		if at != real {
