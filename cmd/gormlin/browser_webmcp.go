@@ -18,6 +18,7 @@ import (
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
+	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 	webmcptools "github.com/jeffpierce/gormlin/internal/tools/webmcp"
 	"github.com/jeffpierce/gormlin/internal/webmcp"
 )
@@ -96,7 +97,16 @@ func (p webmcpPagePort) Post(ctx context.Context, handle int32, target seam.Brow
 	return p.host.WebMCPPost(ctx, cef.Handle(handle), target, callID, body)
 }
 
+// beginWebMCPAgentAction binds list or call to the operator's active tab. A run
+// with an invisible browser of its own (headless_pool.go) is refused before
+// anything of that tab is read.
 func (b *browserWiring) beginWebMCPAgentAction(ctx context.Context, action string) (context.Context, func() error, error) {
+	if execution := tools.ExecutionContextFrom(ctx); usesHeadlessBrowser(execution) {
+		b.log.Info("webmcp action refused", "module", string(seam.ModuleBrowserWebMCP), "receipt", true, "action", action,
+			"operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID, "cause", "run_uses_invisible_browser")
+		return ctx, nil, &webmcptools.Error{Code: browsertools.CodeUnknown, Action: "webmcp_" + action,
+			Message: "this run browses in an invisible browser of its own; webmcp_list and webmcp_call are unavailable there"}
+	}
 	b.mu.Lock()
 	handle := b.activeHandle
 	secure := b.tabs[handle] != nil && b.tabs[handle].Secure
