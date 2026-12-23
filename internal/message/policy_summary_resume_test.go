@@ -21,7 +21,7 @@ var resumeTestBudget = contextSummaryBudget{Window: 200000, ProviderWindow: 2000
 func parkedV2(t *testing.T, compact bool) (contextplan.Plan, seam.DispatchRequest, seam.DispatchRequest, policySummaryCursor, int) {
 	t.Helper()
 	outer := legacyParkFixtureRequest()
-	plan, err := contextplan.Prepare(outer, nil, 1)
+	plan, err := contextplan.Prepare(outer, nil, 1, contextplan.SourceViewAttributed)
 	if err != nil || plan.SourceView != contextplan.SourceViewAttributed {
 		t.Fatalf("plan: view %q err %v", plan.SourceView, err)
 	}

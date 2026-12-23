@@ -11,8 +11,8 @@ import (
 )
 
 // retryChunk fits the smaller retry chunk starting at offset of the whole
-// summary source. A v2 view uses the attributed chunker (row/block attribution
-// repeated before each fragment, at any offset); legacy views, and a v2 source
+// summary source. An attributed view uses the attributed chunker (row/block attribution
+// repeated before each fragment, at any offset); legacy views, and an attributed source
 // that is not whole canonical JSON, use the plain chunker over source[offset:].
 // A non-empty instruction (the compact brief) replaces the standard one after
 // fitting, its size difference reserved from limit.
@@ -29,7 +29,7 @@ func (a *Authority) retryChunk(job *dispatchJob, chunk int, base seam.DispatchRe
 	var used int
 	var estimate int64
 	var err error
-	plain := view != contextplan.SourceViewAttributed
+	plain := contextplan.LegacySourceView(view)
 	if !plain {
 		req, used, estimate, err = nextAttributedSummaryChunk(base, previous, source, offset, limit-delta, outputTokens)
 		if err != nil && !errors.Is(err, errContextSummaryNoSpace) && !errors.Is(err, errContextSummaryFraming) {

@@ -59,7 +59,7 @@ func (a *Authority) sendSummaryChunk(ctx context.Context, job *dispatchJob, adap
 		budget.Cuts++
 		a.log.Info("message: context summary request cut", "module", "message", "receipt", true,
 			"operation_id", job.op.operationID, "chunk", chunk, "cut", budget.Cuts,
-			"source_bytes_before", *consumed, "source_bytes_after", used, "estimated_input_tokens", *estimate,
+			"source_view", view, "source_bytes_before", *consumed, "source_bytes_after", used, "estimated_input_tokens", *estimate,
 			"requested_tokens", overflowCount(over.RequestedTokens), "limit_tokens", overflowCount(over.LimitTokens),
 			"estimate_per_provider_token", budget.Scale)
 		if retain != nil {

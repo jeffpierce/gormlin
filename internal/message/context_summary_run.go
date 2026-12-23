@@ -72,7 +72,7 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 }
 
 // nextSummarySourceChunk prepares one chunk of remaining, the unconsumed tail
-// of source. An attributed-source-v2 view is cut by the attributed chunker,
+// of source. An attributed view is cut by the attributed chunker,
 // which repeats author and time where a cut lands inside a block; the legacy
 // views keep the plain byte chunker their saved offsets were measured with.
 func nextSummarySourceChunk(base seam.DispatchRequest, view, previous, source, remaining string, limit, outputTokens int64) (seam.DispatchRequest, int, int64, error) {
