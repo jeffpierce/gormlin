@@ -97,6 +97,9 @@ about 15 minutes for all). It serves its own small site, so what reached a page 
 requests; `race.json` holds the 40 rounds of a click that leaves the page with a script step after it. It needs `scrot`,
 `xdotool` and `unshare` (Xvfb's socket goes into a private `/tmp/.X11-unix`, because the app's page capture opens it by path).
 
+`node tools/witness/webmcp.mjs <absolute package dir> [1,2,3,4,5,6]` is a separate run for site tools (`webmcp_list`, `webmcp_call`,
+`webmcp_sites`): Allow once, Always allow, Forget and Deny, a question left open and stopped, a Jobs worker, and folder rules on a local page.
+
 Timings printed are the host's own fields (`queue_ms`, `waited_ms`, `kill_ms`, `serve_ms`,
 `save_ms`, `elapsed_ms`, `disposition`, `outcome`, `cause`) next to the client-side
 `click_to_process_gone_ms` (the harness's monotonic clock) and `click_to_record_log_clock_ms`
