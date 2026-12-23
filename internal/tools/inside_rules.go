@@ -54,8 +54,8 @@ var ErrInsideReplaced = errors.New("another folder is at this path now")
 // looked into, through dir. Without a dir, for a rule made after the folder was
 // opened by its path, it is opened by path. It never asks.
 func CheckInside(ctx context.Context, dir *DirHandle, name, path string, info os.FileInfo, to string) error {
-	if !HasPathRules(ctx) {
-		return nil
+	if call := walkCallFrom(ctx); call == nil || !call.ruledByPath() {
+		return nil // a rule about no path decides the same for everything inside
 	}
 	held, opened := dir != nil, error(nil)
 	if !held {
