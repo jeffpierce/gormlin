@@ -25,8 +25,8 @@ const (
 	// that cause; the event ends when the goal is resumed or stopped.
 	AlertGoalBlocked AlertEventKind = "goal:blocked"
 	// AlertScheduleRun is a schedule whose run ended as failed, interrupted or
-	// held. Title names its agent and prompt, Reason says why in plain words.
-	// It is one event until a run completes or the operator releases the run.
+	// held. Title names its prompt, Reason says why in plain words. It lasts
+	// until the next bad run, a run completes or the operator releases a run.
 	AlertScheduleRun AlertEventKind = "schedule:run_failed"
 )
 

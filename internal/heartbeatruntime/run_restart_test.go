@@ -150,8 +150,8 @@ func endsOnce(how seam.HeartbeatResolution, cause string, alerts int) func(*runF
 		if got := f.service.ScheduleAlerts(context.Background()); len(got) != alerts {
 			f.t.Fatalf("alerts = %+v, want %d", got, alerts)
 		}
-		if logs := f.logs.String(); strings.Count(logs, "msg=heartbeat.occurrence_resolved") != 1 || strings.Count(logs, "level=WARN") != alerts {
-			f.t.Fatalf("want one end and %d warnings:\n%s", alerts, logs)
+		if logs := f.logs.String(); strings.Count(logs, "msg=heartbeat.occurrence_resolved") != 1 || strings.Contains(logs, "level=WARN") {
+			f.t.Fatalf("want one end and no warning:\n%s", logs)
 		}
 		f.pass(time.Hour)
 		if next := f.last(); next.DueSequence != 2 || heartbeat.RunEnded(next) || len(f.queued()) != 1 {
@@ -204,13 +204,13 @@ func TestAQueuedRunWhoseItemIsGoneAfterARestart(t *testing.T) {
 		}
 	}
 	t.Run("taken_back", func(t *testing.T) {
-		inProcesses(t, then(settle("removed")), endsOnce(seam.HeartbeatResolutionCancelled, "inbox_removed", 0))
+		inProcesses(t, then(settle("removed")), endsOnce(seam.HeartbeatResolutionInterrupted, heartbeat.RestartHoldReason, 1))
 	})
 	t.Run("not_in_the_file", func(t *testing.T) {
 		inProcesses(t, then(func(string) string { return "" }), endsOnce(seam.HeartbeatResolutionInterrupted, heartbeat.RestartHoldReason, 1))
 	})
 	t.Run("conversation_deleted", func(t *testing.T) {
-		inProcesses(t, then(settle("conversation_deleted")), endsOnce(seam.HeartbeatResolutionInterrupted, "conversation_deleted", 1))
+		inProcesses(t, then(settle("conversation_deleted")), endsOnce(seam.HeartbeatResolutionInterrupted, heartbeat.RestartHoldReason, 1))
 	})
 	fail := func(cause string) func(*runFixture, savedFixture) {
 		return func(f *runFixture, saved savedFixture) {

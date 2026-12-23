@@ -81,7 +81,7 @@ test('the panel keeps the last bad run while a newer run is queued', async () =>
     schema_version: 'gormlin.heartbeat.schedule.v1', schedule_id: 's', principal_id: 'p', revision: 1, standing_agent_id: 'agent', destination: { conversation_id: 'c', standing_agent_id: 'agent' },
     expected_config_revision: 1, interval_seconds: 1800, prompt: { blocks: [{ type: 'text', text: 'Morning report' }] }, enabled: true, next_due_at: '2026-12-12T16:30:00Z',
     last_due_sequence: 2, last_occurrence_id: 'newer', last_hold_reason: 'wake_admission_failed: context deadline exceeded',
-    bad_run: { first_occurrence_id: 'older', since: '2026-12-10T16:45:00Z', occurrence_id: 'older', resolution: 'held', reason: 'wake_admission_failed: context deadline exceeded' },
+    bad_run: { since: '2026-12-10T16:45:00Z', occurrence_id: 'older', resolution: 'held', reason: 'wake_admission_failed: context deadline exceeded' },
     created_at: '2026-12-01T11:00:00Z', updated_at: '2026-12-11T16:30:00Z',
   };
   const client = { heartbeatList: async () => [schedule], heartbeatOccurrences: async () => ({ occurrences: [], has_more: false }), subscribeEvents: () => () => undefined, uiEvent: async () => undefined };

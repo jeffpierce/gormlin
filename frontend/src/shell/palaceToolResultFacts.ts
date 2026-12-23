@@ -27,8 +27,7 @@ export function describePalaceResult(area: string, action: string, raw: string |
   const id = number(obj(receipt.memory), 'id') ?? number(receipt, 'memory_id', 'id');
   if (area === 'memory') {
     if (action === 'save' && id !== null) {
-      const subject = Array.from(clean(obj(receipt.memory)?.subject ?? receipt.subject));
-      const label = subject.length > 96 ? `${subject.slice(0, 95).join('')}…` : subject.join('');
+      const label = clean(obj(receipt.memory)?.subject ?? receipt.subject);
       return `Saved memory${label ? ` ${label}` : ''} #${id}${target}`;
     }
     if (action === 'delete' && id !== null) return `Deleted memory #${id}${target}`;

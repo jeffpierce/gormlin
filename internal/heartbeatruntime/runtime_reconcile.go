@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/heartbeat"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -47,10 +46,6 @@ func (s *Service) reconcile(o seam.HeartbeatOccurrence) {
 		s.notes.Recover(s.Logger, "result:"+string(o.OccurrenceID), "heartbeat.result_read_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
 		return
 	}
-	s.resolveRun(ctx, o, end)
-}
-
-func (s *Service) resolveRun(ctx context.Context, o seam.HeartbeatOccurrence, end seam.HeartbeatOccurrenceResolution) {
 	if end.ReferenceID == "" {
 		end.ReferenceID = o.WakeOriginID
 	}
@@ -74,9 +69,8 @@ func (s *Service) resultUnread(o seam.HeartbeatOccurrence, err error) {
 // result is still running: that is also how one looks that waits on a
 // permission question or is parked at a ceiling, and it can still go on. A run
 // that never reached the model ended when its inbox item was removed (the
-// operator took it back) or failed, or went with its deleted conversation. A
-// run of an earlier process whose item is no longer queued was accepted there:
-// nothing of it runs in this process, so it was cut off.
+// operator took it back) or failed. One whose item is missing was accepted in
+// an earlier process, or went with its deleted conversation: it was cut off.
 func wakeEnd(view seam.InboxDelivery, readErr error) (seam.HeartbeatOccurrenceResolution, bool) {
 	var end seam.HeartbeatOccurrenceResolution
 	if readErr != nil {
@@ -84,15 +78,7 @@ func wakeEnd(view seam.InboxDelivery, readErr error) (seam.HeartbeatOccurrenceRe
 		if !ok || typed.Code != seam.CodeConversationMissing {
 			return end, false
 		}
-		switch typed.UnderlyingCause.Type {
-		case "inbox_item_missing":
-			end.HoldReason = "conversation_deleted"
-		case conversation.WakeGoneAtRestart:
-			end.HoldReason = heartbeat.RestartHoldReason
-		default:
-			return end, false
-		}
-		end.Resolution = seam.HeartbeatResolutionInterrupted
+		end.Resolution, end.HoldReason = seam.HeartbeatResolutionInterrupted, heartbeat.RestartHoldReason
 		return end, true
 	}
 	if view.Accepted != nil && view.Accepted.State == seam.AcceptanceAccepted {

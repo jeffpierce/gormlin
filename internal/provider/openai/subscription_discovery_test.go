@@ -68,12 +68,12 @@ func TestSubscriptionDiscoveryRejectsMissingArray(t *testing.T) {
 }
 
 func TestSubscriptionResponsesFiltersUnsupportedDefault(t *testing.T) {
-	models, err := decodeSubscriptionModels([]byte(`{"models":[{"visibility":"list","slug":"test","display_name":"Test","default_reasoning_level":"persistent","supported_reasoning_levels":[{"effort":"max"},{"effort":"ultra"},{"effort":"persistent"}]}]}`))
+	models, err := decodeSubscriptionModels([]byte(`{"models":[{"visibility":"list","slug":"test","display_name":"Test","default_reasoning_level":"persistent","supported_reasoning_levels":[{"effort":"max"},{"effort":"a_new_level"},{"effort":"ultra"},{"effort":"persistent"}]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	e := models[0].Capabilities.Effort
-	if e.Default != "" || len(e.Levels) != 1 || !seam.AdvertisedEffortLevels(e).Has("max") {
+	if e.Default != "" || len(e.Levels) != 2 || !seam.AdvertisedEffortLevels(e).Has("max") {
 		t.Fatalf("unexpected Responses efforts: %+v", e)
 	}
 }

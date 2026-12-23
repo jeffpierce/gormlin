@@ -45,7 +45,6 @@ func TestPauseStopsUnqueuedRun(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Resume computes the next slot against the wall clock, not the fixture clock.
 			f.pass(f.schedule().NextDueAt.Sub(f.now))
 			if f.last().DueSequence != 2 || len(f.queued()) != 1 {
 				t.Fatal("next due did not run alone")
@@ -68,19 +67,9 @@ func unattached(f *runFixture, _ savedFixture) {
 	}
 }
 
-func TestRestartFindsTakenUnattachedWake(t *testing.T) {
-	inProcesses(t, func(f *runFixture, s savedFixture) { unattached(f, s); accept(f) }, func(f *runFixture, s savedFixture) {
-		f.pass(time.Minute)
-		f.pass(time.Second)
-		if o := f.last(); o.OccurrenceID != s.Occurrence || o.WakeOriginID == "" || len(f.queued()) != 0 || o.Resolution != seam.HeartbeatResolutionInterrupted {
-			t.Fatalf("taken: wake=%s queued=%d resolution=%s", o.WakeOriginID, len(f.queued()), o.Resolution)
-		}
-	})
-}
-
 func TestRestartFindsLateUnattachedWake(t *testing.T) {
 	inProcesses(t, unattached, func(f *runFixture, s savedFixture) {
-		f.pass(queueWindow)
+		f.pass(15 * time.Minute)
 		if o := f.last(); heartbeat.RunEnded(o) || len(f.queued()) != 1 || o.WakeOriginID != f.queued()[0].ItemID || len(f.service.ScheduleAlerts(context.Background())) != 0 {
 			t.Fatalf("late: wake=%s cause=%s", o.WakeOriginID, o.HoldReason)
 		}

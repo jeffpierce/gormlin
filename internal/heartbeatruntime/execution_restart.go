@@ -13,7 +13,7 @@ import (
 // One still open waits for the scheduler to read its item (reconcile).
 func restoredExecution(o seam.HeartbeatOccurrence, now time.Time) *seam.HeartbeatExecutionObservation {
 	if !heartbeat.RunEnded(o) {
-		return executionObservation("unavailable", "inbox_not_read_since_restart", now)
+		return nil
 	}
 	state, reason := "held", o.HoldReason
 	switch o.Resolution {

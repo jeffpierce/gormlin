@@ -78,8 +78,7 @@ func (s *Store) ResolveOccurrence(_ context.Context, principal seam.OpaqueID, cm
 	if cmd.Resolution != seam.HeartbeatResolutionCompleted && cmd.Resolution != seam.HeartbeatResolutionOperatorReleased && cmd.HoldReason == "" {
 		return copyOccurrence(o), errors.New("heartbeat: held resolution requires a cause")
 	}
-	previous := *o
-	now, ended := time.Now().UTC(), RunEnded(*o)
+	now := time.Now().UTC()
 	state, hold := o.State, o.HoldReason
 	if cmd.Resolution != seam.HeartbeatResolutionCompleted {
 		state, hold = seam.HeartbeatOccurrenceHeld, cmd.HoldReason
@@ -90,9 +89,7 @@ func (s *Store) ResolveOccurrence(_ context.Context, principal seam.OpaqueID, cm
 		o.ResolutionHistory = o.ResolutionHistory[len(o.ResolutionHistory)-maxHistory:]
 	}
 	o.State, o.Resolution, o.ResolutionRevision, o.ResolutionReferenceID, o.HoldReason, o.UpdatedAt = state, cmd.Resolution, next, cmd.ReferenceID, hold, now
-	// An older run changes its schedule only when it is the bad run shown there.
-	if schedule, ok := s.schedules[string(o.ScheduleID)]; ok && (schedule.LastOccurrenceID == o.OccurrenceID || namesBadRun(schedule, o)) {
-		before := *schedule
+	if schedule, ok := s.schedules[string(o.ScheduleID)]; ok {
 		schedule.UpdatedAt = now
 		if schedule.LastOccurrenceID == o.OccurrenceID {
 			schedule.LastHoldReason, schedule.LastResolution = "", cmd.Resolution
@@ -102,19 +99,11 @@ func (s *Store) ResolveOccurrence(_ context.Context, principal seam.OpaqueID, cm
 		}
 		s.noteEndLocked(schedule, o)
 		if persistErr := s.persistLocked(); persistErr != nil {
-			if cmd.Resolution == seam.HeartbeatResolutionOperatorReleased {
-				*o, *schedule = previous, before
-				s.log.Warn("heartbeat.release_not_saved", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "cause", persistErr.Error(), "effect", "release rolled back; retry release")
-				return copyOccurrence(o), persistErr
-			}
 			// The resolution holds in this process; the saved record is behind
-			// and the next write catches it up.
+			// and the scheduler writes it again (RetryPendingSave).
 			s.log.Warn("heartbeat.last_resolution_not_saved", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "cause", persistErr.Error(), "effect", "saved schedule record is behind until the next write")
 		}
 	}
 	s.log.Info("heartbeat.occurrence_resolved", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "work_origin_id", o.WakeOriginID, "receipt_id", cmd.ReferenceID, "resolution", string(cmd.Resolution), "resolution_revision", next, "cause", hold, "command_id", cmd.CommandID)
-	if !ended {
-		s.warnBadEnd(*o)
-	}
 	return copyOccurrence(o), nil
 }

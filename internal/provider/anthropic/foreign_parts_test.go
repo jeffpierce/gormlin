@@ -130,16 +130,16 @@ func TestBlankTextJoinsTheTextBesideIt(t *testing.T) {
 }
 
 // Claude's own format on a block that is not thinking, or a format no provider
-// writes, is a damaged history.
-func TestDamagedPartIsStillRefused(t *testing.T) {
+// writes, is left off, and the block itself is sent.
+func TestDamagedPartIsLeftOff(t *testing.T) {
 	for _, format := range []string{seam.AnthropicThinkingSignatureV1, seam.AnthropicRedactedThinkingV1, "", "anthropic.thinking-signature.v0"} {
 		part := &seam.ProviderPartState{Format: format, Binding: switchtest.Binding("anthropic"), Signature: "sealed"}
 		for _, block := range []seam.ContentBlock{{Type: seam.ContentBlockText, Text: "text", ProviderPart: part}, {Type: seam.ContentBlockToolUse,
 			ProviderPart: part, ToolCall: &seam.ToolCall{ID: "call", Name: "lookup", Arguments: json.RawMessage(`{}`)}}} {
 			req := switchtest.Request(part.Binding)
 			req.History.Entries = []seam.TranscriptEntry{{Input: seam.TextContent("hello"), Response: &seam.Content{Blocks: []seam.ContentBlock{block}}}}
-			if _, _, err := encodeChat(req); err == nil || !strings.Contains(err.Error(), "invalid_history_item") {
-				t.Errorf("%s on %s: err = %v, want invalid_history_item", format, block.Type, err)
+			if wire, _, err := encodeChat(req); err != nil || strings.Contains(wire, "sealed") || !strings.Contains(wire, `"type":"`+string(block.Type)+`"`) {
+				t.Errorf("%s on %s: err=%v wire=%s", format, block.Type, err, wire)
 			}
 		}
 	}

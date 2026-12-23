@@ -36,10 +36,8 @@ func (b *contextSummaryBudget) recalibrate(estimated, output int64, over seam.Co
 func (a *Authority) sendSummaryChunk(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
 	base, req seam.DispatchRequest, view, previous, source string, offset, chunk int, budget *contextSummaryBudget,
 	consumed *int, estimate *int64, attempts *[]seam.OpaqueID, retain retainContextSummaryRetry) (string, seam.OpaqueID, error) {
-	var decision summaryCut
-	defer decision.settle(false)
 	for {
-		text, id, err := a.summarizeContextChunk(decision.context(ctx), job, adapter, req)
+		text, id, err := a.summarizeContextChunk(ctx, job, adapter, req)
 		if id != "" {
 			*attempts = append(*attempts, id)
 		}
@@ -69,7 +67,6 @@ func (a *Authority) sendSummaryChunk(ctx context.Context, job *dispatchJob, adap
 				return "", id, e
 			}
 		}
-		decision.settle(true)
 		req, *consumed, *estimate = next, used, fitted
 	}
 }

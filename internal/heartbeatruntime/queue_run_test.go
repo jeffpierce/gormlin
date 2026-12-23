@@ -3,10 +3,8 @@ package heartbeatruntime
 import (
 	"bytes"
 	"context"
-	"errors"
 	"log/slog"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -100,7 +98,6 @@ func (f *runFixture) restart() {
 	f.t.Cleanup(cancel)
 	f.service = &Service{Config: Config{Homes: f.homes, Store: heartbeat.NewStore(f.homes, log), Conversations: f.inbox, Configuration: f.config, Endpoint: f.chat.Endpoint,
 		Lifetime: ctx, Logger: log}, cancel: cancel, ownership: make(chan struct{}, 1), admitWake: f.inbox.AdmitInboxWake}
-	f.inbox.SetScheduleReleaseReader(f.service.Store.SavedRelease)
 }
 
 // pass runs one scheduler pass after the clock moved by d and reports whether
@@ -154,9 +151,6 @@ func TestAnAdmissionThatFailsTwiceQueuesTheRunOnce(t *testing.T) {
 	tries := 0
 	f.service.admitWake = func(ctx context.Context, p *conversation.WorkProducer, wake seam.WakeCreateCommand) (seam.WakeAdmission, error) {
 		tries++
-		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) < admissionTimeout-time.Second {
-			t.Errorf("try %d had until %v, want the admission's own %s", tries, deadline, admissionTimeout)
-		}
 		switch tries {
 		case 1:
 			return seam.WakeAdmission{}, context.DeadlineExceeded
@@ -189,69 +183,34 @@ func TestAnAdmissionThatFailsTwiceQueuesTheRunOnce(t *testing.T) {
 	}
 }
 
-func TestARunNotQueuedInFifteenMinutesEndsAndTheNextOneRuns(t *testing.T) {
-	f := newRunFixture(t)
-	tries := 0
-	f.service.admitWake = func(context.Context, *conversation.WorkProducer, seam.WakeCreateCommand) (seam.WakeAdmission, error) {
-		tries++
-		return seam.WakeAdmission{}, context.DeadlineExceeded
-	}
-	f.pass(0)
-	f.pass(queueWindow - time.Second)
-	if o := f.last(); heartbeat.RunEnded(o) || tries != 2 {
-		t.Fatalf("a second before the window ends: tries=%d %+v", tries, o)
-	}
-	f.pass(time.Second)
-	if o := f.last(); o.Resolution != seam.HeartbeatResolutionHeld || o.HoldReason != "wake_admission_failed: context deadline exceeded" || tries != 2 {
-		t.Fatalf("at the end of the window: tries=%d %+v", tries, o)
-	}
-	if n := strings.Count(f.logs.String(), "level=WARN"); n != 1 || !strings.Contains(f.logs.String(), "level=WARN msg=heartbeat.run_ended_badly") {
-		t.Fatalf("%d warnings for one bad end:\n%s", n, f.logs.String())
-	}
-	f.service.admitWake = f.inbox.AdmitInboxWake
-	f.pass(time.Hour)
-	if items := f.queued(); len(items) != 1 || f.last().DueSequence != 2 {
-		t.Fatalf("the next due run: inbox=%+v run=%+v", items, f.last())
-	}
-}
-
-func TestACauseThatCannotClearEndsTheRunAtOnce(t *testing.T) {
-	f := newRunFixture(t)
-	f.service.admitWake = func(context.Context, *conversation.WorkProducer, seam.WakeCreateCommand) (seam.WakeAdmission, error) {
-		return seam.WakeAdmission{}, seam.TypedError{Code: seam.CodeGenerationStale, Retryability: seam.RetryAfterUserAction, Message: "The conversation changed."}
-	}
-	if f.pass(0) || f.last().Resolution != seam.HeartbeatResolutionHeld {
-		t.Fatalf("a changed destination was kept for a retry: %+v", f.last())
-	}
-}
-
-func TestARestartGoesOnQueueingInTheTimeThatIsLeft(t *testing.T) {
+// A run that cannot be queued is tried until the next one is due, also
+// across a restart, and then makes room for it.
+func TestARunThatCannotBeQueuedIsTriedUntilTheNextOneIsDue(t *testing.T) {
 	f := newRunFixture(t)
 	fail := func(context.Context, *conversation.WorkProducer, seam.WakeCreateCommand) (seam.WakeAdmission, error) {
-		return seam.WakeAdmission{}, errors.New("not ready")
+		return seam.WakeAdmission{}, context.DeadlineExceeded
 	}
 	f.service.admitWake = fail
 	f.pass(0)
 	claimed := f.last()
+	f.pass(20 * time.Minute)
 	f.restart()
-	f.service.admitWake = fail
-	f.pass(10 * time.Minute)
-	if o := f.last(); o.OccurrenceID != claimed.OccurrenceID || heartbeat.RunEnded(o) {
-		t.Fatalf("ten minutes after the claim: %+v", o)
-	}
-	f.restart()
-	f.pass(4 * time.Minute)
+	f.pass(20 * time.Minute)
 	if items, o := f.queued(), f.last(); len(items) != 1 || o.OccurrenceID != claimed.OccurrenceID || o.WakeOriginID != items[0].ItemID {
-		t.Fatalf("the restarted run: inbox=%+v run=%+v", items, o)
+		t.Fatalf("40 minutes after the claim: inbox=%+v run=%+v", items, o)
 	}
 
 	late := newRunFixture(t)
 	late.service.admitWake = fail
 	late.pass(0)
-	late.restart()
-	late.pass(queueWindow)
-	if o := late.last(); o.Resolution != seam.HeartbeatResolutionHeld || o.HoldReason != "not_queued_before_restart" || len(late.queued()) != 0 {
-		t.Fatalf("a restart after the window: %+v", o)
+	late.pass(time.Hour)
+	if o := late.last(); o.Resolution != seam.HeartbeatResolutionHeld || o.HoldReason != "wake_admission_failed: context deadline exceeded" || len(late.service.ScheduleAlerts(context.Background())) != 1 {
+		t.Fatalf("when the next run is due: %+v", o)
+	}
+	late.service.admitWake = late.inbox.AdmitInboxWake
+	late.pass(time.Second)
+	if items := late.queued(); len(items) != 1 || late.last().DueSequence != 2 {
+		t.Fatalf("the next due run: inbox=%+v run=%+v", items, late.last())
 	}
 }
 
@@ -269,16 +228,16 @@ func TestAScheduleHasOneAlertUntilARunCompletes(t *testing.T) {
 	}
 	run(seam.HeartbeatResolutionFailed, "ERR-PROVIDER-REJECTED: The safety filter stopped this reply.")
 	first := alerts()
-	if len(first) != 1 || first[0].EventKind != seam.AlertScheduleRun || !strings.HasSuffix(first[0].Title, `: "Morning report"`) ||
+	if len(first) != 1 || first[0].EventKind != seam.AlertScheduleRun || first[0].Title != `"Morning report"` ||
 		first[0].Reason != "The safety filter stopped this reply." || first[0].StandingAgentID != string(f.schedule().StandingAgentID) {
 		t.Fatalf("alert after a failed run = %+v", first)
 	}
 	run(seam.HeartbeatResolutionInterrupted, heartbeat.RestartHoldReason)
 	f.restart()
 	run(seam.HeartbeatResolutionHeld, "wake_admission_failed: context deadline exceeded")
-	if got := alerts(); len(got) != 1 || got[0].ID != first[0].ID || got[0].ObservedAt != first[0].ObservedAt ||
+	if got := alerts(); len(got) != 1 || got[0].ID == first[0].ID ||
 		got[0].Reason != "Gormlin could not put it in the agent's inbox. The last try got no answer in time." {
-		t.Fatalf("alerts after three bad runs = %+v, want the first one with the latest cause", got)
+		t.Fatalf("alerts after three bad runs = %+v, want one for the latest", got)
 	}
 	run(seam.HeartbeatResolutionCompleted, "")
 	if got := alerts(); len(got) != 0 {

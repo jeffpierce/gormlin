@@ -19,7 +19,6 @@ type blockedRead struct{ deadline time.Time }
 
 func (*blockedRead) Events() <-chan Event { return nil }
 func (*blockedRead) Commits() int         { return 0 }
-func (*blockedRead) SiteRefusal() Event   { return Event{} }
 func (s *blockedRead) Read(ctx context.Context) (Page, error) {
 	s.deadline, _ = ctx.Deadline()
 	<-ctx.Done()
@@ -32,7 +31,6 @@ func (*blockedRead) Extract(context.Context, string) (dom.Extraction, error) {
 
 func (s *renderedSequence) Events() <-chan Event { return nil }
 func (*renderedSequence) Commits() int           { return 0 }
-func (*renderedSequence) SiteRefusal() Event     { return Event{} }
 func (s *renderedSequence) Read(context.Context) (Page, error) {
 	page := s.pages[min(s.index, len(s.pages)-1)]
 	s.index++
@@ -82,7 +80,6 @@ type completeThenStalled struct{ reads int }
 
 func (*completeThenStalled) Events() <-chan Event { return nil }
 func (*completeThenStalled) Commits() int         { return 0 }
-func (*completeThenStalled) SiteRefusal() Event   { return Event{} }
 func (s *completeThenStalled) Read(ctx context.Context) (Page, error) {
 	s.reads++
 	if s.reads == 1 {

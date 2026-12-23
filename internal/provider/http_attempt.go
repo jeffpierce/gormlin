@@ -29,13 +29,6 @@ type HTTPAttempt struct {
 }
 
 type httpAttemptKey struct{}
-type summaryAttemptKey struct{}
-
-// WithSummaryAttempt lets the summary owner settle a typed overflow after
-// deciding whether to send a smaller chunk, even without an HTTP retry loop.
-func WithSummaryAttempt(ctx context.Context, record *AttemptRecord) context.Context {
-	return context.WithValue(ctx, summaryAttemptKey{}, record)
-}
 
 // WithHTTPAttempt marks ctx as running under a, for the adapters below it.
 func WithHTTPAttempt(ctx context.Context, a HTTPAttempt) context.Context {
@@ -115,16 +108,6 @@ func EndAttempt(ctx context.Context, u *diag.Unit, binding seam.BindingCoordinat
 	a, ok := HTTPAttemptFrom(ctx)
 	if ok && a.Record != nil {
 		a.Record.ran(u)
-	}
-	if summary, _ := ctx.Value(summaryAttemptKey{}).(*AttemptRecord); summary != nil && errp != nil && (replayed == nil || !*replayed) {
-		var failure *seam.TypedError
-		if out != nil {
-			failure = out.Failure
-		}
-		if _, overflow := seam.ContextOverflowOf(failure, *errp); overflow {
-			summary.hold(u, *errp)
-			return
-		}
 	}
 	if !ok || a.Record == nil || errp == nil || *errp == nil || (replayed != nil && *replayed) {
 		u.End(errp)

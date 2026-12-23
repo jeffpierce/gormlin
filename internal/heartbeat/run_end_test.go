@@ -46,10 +46,10 @@ func newRunBook(t *testing.T) *runBook {
 func (b *runBook) restart() { b.store = NewStore(b.homes, slog.New(slog.NewTextHandler(&b.logs, nil))) }
 
 // claim tries to claim the due at the clock's time.
-func (b *runBook) claim(cause string) (seam.HeartbeatOccurrence, bool) {
+func (b *runBook) claim(destination seam.ConversationCoordinate) (seam.HeartbeatOccurrence, bool) {
 	b.t.Helper()
 	r, err := b.store.ClaimDue(context.Background(), bookOwner, seam.HeartbeatScheduleClaim{CommandID: "k", ScheduleID: b.id, Now: b.now,
-		CurrentDestination: bookDestination, QualifiedConfigRevision: 1, QualificationCause: cause})
+		CurrentDestination: destination, QualifiedConfigRevision: 1})
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func (b *runBook) claim(cause string) (seam.HeartbeatOccurrence, bool) {
 // moves the clock to the next due.
 func (b *runBook) run(how seam.HeartbeatResolution, cause string) seam.HeartbeatOccurrence {
 	b.t.Helper()
-	o, ok := b.claim("")
+	o, ok := b.claim(bookDestination)
 	if !ok {
 		b.t.Fatal("the due run was not claimed")
 	}
@@ -105,31 +105,31 @@ func TestOnlyARunThatCanStillRunBlocksTheNextDue(t *testing.T) {
 			if due, _, err := b.store.NextWake(context.Background(), bookOwner); err != nil || !due.Equal(b.now) {
 				t.Fatalf("the scheduler waits for %v (%v), want the next due %v", due, err, b.now)
 			}
-			if _, ok := b.claim(""); !ok {
+			if _, ok := b.claim(bookDestination); !ok {
 				t.Fatalf("a run that ended %s blocked the next due", how)
 			}
 		})
 	}
 	t.Run("held at its claim", func(t *testing.T) {
 		b := newRunBook(t)
-		b.claim("destination_changed")
+		b.claim(seam.ConversationCoordinate{ConversationID: "other", StandingAgentID: "a", HeadID: "h"})
 		b.now = b.now.Add(5 * time.Minute)
-		if _, ok := b.claim(""); !ok {
+		if _, ok := b.claim(bookDestination); !ok {
 			t.Fatal("a run held at its claim blocked the next due")
 		}
 	})
 	t.Run("claimed and waiting to be queued", func(t *testing.T) {
 		b := newRunBook(t)
-		b.claim("")
+		b.claim(bookDestination)
 		b.now = b.now.Add(5 * time.Minute)
-		if _, ok := b.claim(""); ok {
+		if _, ok := b.claim(bookDestination); ok {
 			t.Fatal("a second run was claimed beside one that waits to be queued")
 		}
 	})
 	t.Run("queued or running", func(t *testing.T) {
 		b := newRunBook(t)
 		b.run("", "")
-		if _, ok := b.claim(""); ok {
+		if _, ok := b.claim(bookDestination); ok {
 			t.Fatal("a second run was claimed beside a queued or running one")
 		}
 	})
@@ -140,7 +140,7 @@ func TestOnlyARunThatCanStillRunBlocksTheNextDue(t *testing.T) {
 // the scheduler to read its inbox item; it blocks the next due until then.
 func TestARestartEndsNoRunByItself(t *testing.T) {
 	b := newRunBook(t)
-	o, _ := b.claim("")
+	o, _ := b.claim(bookDestination)
 	b.restart()
 	b.schedule()
 	got, err := b.store.ReadOccurrence(context.Background(), bookOwner, o.OccurrenceID)
@@ -157,7 +157,7 @@ func TestARestartEndsNoRunByItself(t *testing.T) {
 		if err != nil || RunEnded(got) || got.WakeOriginID != "w" || !b.store.RestoredOccurrence(bookOwner, o.OccurrenceID) {
 			t.Fatalf("the queued run after a restart = %+v, %v; want it open", got, err)
 		}
-		if _, ok := b.claim(""); ok {
+		if _, ok := b.claim(bookDestination); ok {
 			t.Fatal("a second run was claimed beside the one queued before the restart")
 		}
 	}
@@ -166,20 +166,17 @@ func TestARestartEndsNoRunByItself(t *testing.T) {
 	}
 }
 
-// The panel and the alert read the saved bad run: it names one streak however
-// many runs follow, stays while a newer run waits, and ends with a good run.
+// The panel and the alert read the saved bad run: it names the latest
+// bad run, stays while a newer run waits, and ends with a good run.
 func TestBadRunLastsUntilARunCompletes(t *testing.T) {
 	b := newRunBook(t)
-	first := b.run(seam.HeartbeatResolutionFailed, "first")
+	b.run(seam.HeartbeatResolutionFailed, "first")
 	b.run(seam.HeartbeatResolutionInterrupted, "second")
 	third := b.run(seam.HeartbeatResolutionHeld, "third")
 	b.run(seam.HeartbeatResolutionCancelled, "cancelled")
 	b.restart()
-	if got := b.schedule(); got.BadRun == nil || got.BadRun.FirstOccurrenceID != first.OccurrenceID || got.BadRun.OccurrenceID != third.OccurrenceID || got.LastHoldReason != "third" {
+	if got := b.schedule(); got.BadRun == nil || got.BadRun.OccurrenceID != third.OccurrenceID || got.LastHoldReason != "third" {
 		t.Fatalf("after three bad runs, a cancelled one and a restart: %+v reason %q", got.BadRun, got.LastHoldReason)
-	}
-	if n := strings.Count(b.logs.String(), "msg=heartbeat.run_ended_badly"); n != 3 {
-		t.Fatalf("%d warnings for three bad runs", n)
 	}
 	open := b.run("", "")
 	if got := b.schedule(); got.LastHoldReason != "third" {
@@ -194,8 +191,8 @@ func TestBadRunLastsUntilARunCompletes(t *testing.T) {
 		t.Fatalf("a cancelled run is shown as a bad one: %+v", got.BadRun)
 	}
 	next := b.run(seam.HeartbeatResolutionFailed, "fourth")
-	if got := b.schedule(); got.BadRun == nil || got.BadRun.FirstOccurrenceID != next.OccurrenceID {
-		t.Fatalf("a bad run after a good one = %+v, want a new streak", got.BadRun)
+	if got := b.schedule(); got.BadRun == nil || got.BadRun.OccurrenceID != next.OccurrenceID {
+		t.Fatalf("a bad run after a good one = %+v, want the new one", got.BadRun)
 	}
 }
 
@@ -214,7 +211,7 @@ func TestReleaseOfAnOldRunLeavesTheNewerOneAlone(t *testing.T) {
 	if after.LastOccurrenceID != newer.OccurrenceID || after.LastResolution != "" || !after.NextDueAt.Equal(before.NextDueAt) || after.LastDueSequence != before.LastDueSequence {
 		t.Fatalf("releasing an old run changed the schedule: %+v then %+v", before, after)
 	}
-	if _, ok := b.claim(""); ok {
+	if _, ok := b.claim(bookDestination); ok {
 		t.Fatal("releasing an old run let a second run start beside the newer one")
 	}
 }

@@ -59,9 +59,6 @@ type Session interface {
 	// Commits is how many EventCommit the browser has made so far, counting
 	// one that has not reached Events yet or was dropped on the way.
 	Commits() int
-	// SiteRefusal is the first EventSiteRefused, from the moment the site rules
-	// raised it, also when it has not reached Events yet. The zero Event is none.
-	SiteRefusal() Event
 	Read(ctx context.Context) (Page, error)
 	Extract(ctx context.Context, selector string) (dom.Extraction, error)
 	Close(ctx context.Context) error

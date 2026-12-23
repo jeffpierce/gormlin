@@ -21,10 +21,6 @@ var lostCommit = Event{Kind: -1}
 
 func (s *navigatingSession) report(events []Event) {
 	for _, ev := range events {
-		if ev.Kind == EventSiteRefused {
-			s.refusal = ev // raised, and not on Events yet
-			continue
-		}
 		if ev.Kind == EventCommit || ev == lostCommit {
 			s.commits++
 		}

@@ -88,10 +88,6 @@ func (h *Homes) closeUntil(ctx context.Context, attempt *closeAttempt) {
 	}
 }
 
-// HoldProfile keeps the profile with this process after a close that succeeded:
-// something the close does not wait for can still write under the root.
-func (h *Homes) HoldProfile() { h.closeHeld.Store(true) }
-
 // ProfileReleaseAllowed requires explicit observation after any timed-out or
 // failed close; a late worker completion alone does not release profile scope.
 func (h *Homes) ProfileReleaseAllowed() bool {

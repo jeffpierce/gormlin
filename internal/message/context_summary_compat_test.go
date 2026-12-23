@@ -75,31 +75,3 @@ func TestCompatSummaryCut(t *testing.T) {
 		t.Fatalf("err=%v sizes=%v logs=%s", err, sizes, logs)
 	}
 }
-
-func TestCompatSummaryCutSeverity(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		refusals int
-		final    bool
-	}{{"recovered", 1, false}, {"exhausted", 10, true}} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, sizes, logs, err := compactCompat(t, tc.refusals)
-			var superseded, failures int
-			for line := range strings.SplitSeq(logs, "\n") {
-				if strings.Contains(line, "outcome=superseded") && strings.Contains(line, "level=INFO") {
-					superseded++
-				}
-				if strings.Contains(line, "level=ERROR") {
-					failures++
-				}
-			}
-			cuts := strings.Count(logs, "message: context summary request cut")
-			if superseded != 2*cuts || tc.final && failures != 2 {
-				t.Errorf("cuts=%d superseded at INFO=%d final errors=%d", cuts, superseded, failures)
-			}
-			if (err != nil) != tc.final || len(sizes) < 2 || strings.Contains(logs, "level=ERROR") != tc.final || !strings.Contains(logs, "level=INFO msg=\"message: context summary request cut\"") {
-				t.Fatalf("err=%v calls=%d logs=%s", err, len(sizes), logs)
-			}
-		})
-	}
-}

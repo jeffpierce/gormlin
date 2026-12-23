@@ -134,11 +134,6 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 			due = due.UTC()
 		}
 	}
-	if !item.Enabled && cmd.Enabled && item.IntervalSeconds == cmd.IntervalSeconds && item.Cron == cmd.Cron {
-		if due, err = s.resumeDue(item.ScheduleID, timing, due, time.Now().UTC()); err != nil {
-			return out, err
-		}
-	}
 	previous := *item
 	item.PausedBy = ""
 	if !cmd.Enabled {
@@ -149,7 +144,7 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	item.ExpectedConfigRevision, item.IntervalSeconds, item.Cron, item.Prompt, item.Enabled = configRevision, cmd.IntervalSeconds, cmd.Cron, cmd.Prompt, cmd.Enabled
 	item.Trigger = timing.Trigger()
 	item.NextDueAt, item.UpdatedAt = due, time.Now().UTC()
-	s.alertsMoved = s.alertsMoved || item.BadRun != nil // the alert names the agent and the prompt
+	s.alertsMoved = s.alertsMoved || item.BadRun != nil // the alert names the prompt
 	if err = s.persistLocked(); err != nil {
 		*item = previous
 		return out, err

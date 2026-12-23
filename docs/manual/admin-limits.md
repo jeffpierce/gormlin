@@ -71,7 +71,7 @@ Below the ceilings, **Published model pricing** shows where Gormlin's price esti
 
 ### The badge
 
-A preview of the badge on Gormlin's icon: how many things are waiting on you (`Nothing waiting`, `Waiting for your ruling`, `Dispatch stopped`, or `Waiting state unavailable`). It counts task holds, blocked goals, schedules whose last run did not finish and parked policy ceilings; turning off an event's **Badge** switch below keeps it out of the count. Running agents and other routine outcomes are the normal state and do not add to it.
+A preview of the badge on Gormlin's icon: how many things are waiting on you (`Nothing waiting`, `Waiting for your ruling`, `Dispatch stopped`, or `Waiting state unavailable`). It counts task holds, blocked goals and parked policy ceilings; turning off an event's **Badge** switch below keeps it out of the count. Running agents and other routine outcomes are the normal state and do not add to it.
 
 ### Which events reach which channel
 

@@ -33,7 +33,6 @@ func logAnthropicFinalWireContext(log *slog.Logger, req seam.DispatchRequest, bo
 	facts := inspectAnthropicWireContext(req, body)
 	prefixes := anthropicContentPrefixes(body)
 	manifest := observeWireManifest(anthropicManifestScope(req), body, anthropicRequestSections(body))
-	controls := inspectAnthropicGoalControlWire(req, body)
 	controlText := seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents)
 	host := provider.HostContextInstructions(req)
 	related := provider.RelatedGoalContextInstructions(req.RelatedGoalContext)
@@ -56,10 +55,6 @@ func logAnthropicFinalWireContext(log *slog.Logger, req seam.DispatchRequest, bo
 		"host_context_exact_system_block", facts.HostExactSystemBlock,
 		"host_control_events", len(req.HostGoalControlEvents),
 		"host_control_bytes", len(controlText), "host_control_sha256", wireContextDigest([]byte(controlText)),
-		"host_control_exact_user_blocks", controls.CurrentExactBlocks,
-		"historical_host_control_expected_blocks", controls.HistoryExpected,
-		"historical_host_control_exact_user_blocks", controls.HistoryExactBlocks,
-		"host_control_wire_locations", controls.Locations,
 		"system_blocks", facts.SystemBlocks, "system_text_bytes", facts.SystemTextBytes,
 		"system_block_fingerprints", facts.BlockFingerprints,
 		"request_sections", manifest.Sections, "manifest_limit_reached", len(manifest.Sections) >= 96,

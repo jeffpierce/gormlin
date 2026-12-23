@@ -65,8 +65,7 @@ test('manual take-back does not duplicate a missing or delivered message', async
       chat.inbox = [{ ...item, item_id: delivered ? 'm' : 'other', state: 'delivered' }];
       await act(async () => view.ref.current.inbox.restore({ item, held: false }, 'queued'));
       assert.equal(view.ref.current.draft(), 'latest message');
-      assert.equal(announcements.at(-1), delivered ? 'This message was already delivered.'
-        : 'This message is no longer queued. It may already have been delivered.');
+      assert.equal(announcements.at(-1), 'This message is no longer queued. It may already have been delivered.');
       assert.ok(view.ref.current.chat().notices[0].segments[0].toolCall.message.endsWith('\nqueued'));
     } finally { await act(async () => view.root.unmount()); }
   }
