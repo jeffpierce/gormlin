@@ -83,7 +83,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	// The walk proves each entry before descending or reading it.
 	walk := newBoundedWalk(ctx, walkRoot)
 	ignorer := newIgnoreState(walkRoot, walkStatErr == nil && !walkInfo.IsDir())
-	ignorer.open = walk.ignoreOpener(ctx, "list")
+	ignorer.open = walk.ignoreOpener(ctx, "list", &omissions)
 	newest := newestFiles{limit: limit}
 	var walkErr error
 	if walkStatErr == nil && (!walkInfo.IsDir() && !absolute) {

@@ -47,6 +47,7 @@ func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution
 	if authority == nil {
 		return nil
 	}
+	walkDecides(ctx, resource, origin.WorkspaceRoots)
 	req := permissionRequest(ctx, execution, origin, call, family, action, args, resource)
 	if family == "mcp" && action == "call" {
 		if risk == nil {

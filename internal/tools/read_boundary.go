@@ -58,10 +58,9 @@ type ReadBoundary struct {
 	stats map[string]os.FileInfo // per call: ancestors looked at, nil when missing
 	links linkIndex              // per call: credential files with several names
 
-	decided   []*decidedPlace    // what the call's permission decision was made about
-	again     []func() bool      // each repeats a permission decision of the call
-	answered  []toolperm.Verdict // Asks the operator allowed in this call
-	operation string             // for the logs
+	decided   []*decidedPlace // what the call's permission decision was made about
+	again     []func() bool   // each repeats a permission decision of the call
+	operation string          // for the logs
 }
 
 type boundaryFolder struct {
@@ -95,6 +94,8 @@ type ReadVerdict struct {
 	// decided: Path is where the call's permission decision was made about, so
 	// what is opened must also still be there.
 	decided bool
+	// followed: the entry is a link, so checked is what it led to.
+	followed bool
 }
 
 // NewReadBoundary builds the boundary for one call. Relative paths are taken

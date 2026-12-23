@@ -49,7 +49,7 @@ func (f *readBoundaryFixture) withPolicy(project string, policy tools.TierPolicy
 	return f
 }
 
-func writeFixtureFile(t *testing.T, path, content string) {
+func writeFixtureFile(t testing.TB, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)

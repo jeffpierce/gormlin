@@ -87,7 +87,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	// .gitignore from it, reads its metadata or opens it.
 	walk := newBoundedWalk(parent, dir)
 	ignorer := newIgnoreState(dir, statErr == nil && !info.IsDir())
-	ignorer.open = walk.ignoreOpener(parent, "search")
+	ignorer.open = walk.ignoreOpener(parent, "search", &omissions)
 	slog.DebugContext(ctx, "fs.search starting", "module", fsModule, "pattern", pattern, "directory", dir, "glob", glob,
 		"include_ignored", includeIgnored, "deadline", searchDeadline, "max_files", searchMaxFiles, "max_bytes", searchMaxBytes)
 	walkErr := walk.Walk(parent, "search", func(filePath string, entry os.DirEntry, walkErr error, item walkItem) error {

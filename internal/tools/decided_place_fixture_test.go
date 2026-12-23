@@ -26,12 +26,18 @@ const otherBody = "OTHER FOLDER BYTES inside"
 // duringAsk runs while the operator is asked, afterDecision once the call is
 // decided and before the tool opens anything.
 type decidedFixture struct {
-	t                        *testing.T
+	t                        testing.TB
 	project, added, outside  string
 	rules                    []seam.PermissionRule
 	registry                 *tools.Registry
 	asked                    int
 	duringAsk, afterDecision func()
+	// tier and agent make the calls; Project and none when not set.
+	tier  seam.PermissionTier
+	agent seam.OpaqueID
+	grant *seam.OperatorGrantSnapshot
+	// decideOnly ends a call once it is decided.
+	decideOnly bool
 }
 
 type noConfig struct{ seam.ConfigControl }
@@ -49,7 +55,7 @@ func (a askingRules) Ask(context.Context, toolperm.Request, toolperm.Verdict, st
 	return toolperm.Decision{Allowed: true, Choice: toolperm.ChoiceOnce}, nil
 }
 
-func newDecidedFixture(t *testing.T) *decidedFixture {
+func newDecidedFixture(t testing.TB) *decidedFixture {
 	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -76,6 +82,9 @@ func newDecidedFixture(t *testing.T) *decidedFixture {
 		if f.afterDecision != nil {
 			f.afterDecision()
 		}
+		if f.decideOnly {
+			return tools.TextResult("decided"), nil
+		}
 		return fstools.Dispatch(workspace.WithDefaultRoot(ctx, workspace.Root{Path: f.project, Source: "test"}), policy, call.Arguments)
 	})
 	return f
@@ -91,12 +100,17 @@ func (f *decidedFixture) rule(subject, folder string, level seam.PermissionLevel
 
 func (f *decidedFixture) call(name string, args map[string]any) tools.ToolResult {
 	f.t.Helper()
+	tier := f.tier
+	if tier == "" {
+		tier = seam.PermissionTierProject
+	}
 	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{OperationID: "op", WorkspaceRoot: f.project,
-		AcceptedOrigin: &seam.AcceptedOrigin{},
+		AcceptedOrigin: &seam.AcceptedOrigin{}, StandingAgentID: f.agent,
+		OperatorGrant: f.grant, CheckOperatorGrant: func(context.Context, *seam.OperatorGrantSnapshot) error { return nil },
 		EnterTool: func(context.Context, string, bool) (func(context.Context) error, error) {
 			return func(context.Context) error { return nil }, nil
 		},
-		PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject, Source: seam.PermissionTierSourceConversation}})
+		PermissionTier: seam.ResolvedPermissionTier{Tier: tier, Source: seam.PermissionTierSourceConversation}})
 	raw, _ := json.Marshal(args)
 	result, err := f.registry.Run(ctx, tools.ToolCall{ID: "call", Name: name, Arguments: raw})
 	if err != nil {
@@ -105,7 +119,7 @@ func (f *decidedFixture) call(name string, args map[string]any) tools.ToolResult
 	return result
 }
 
-func linkDir(t *testing.T, target, path string) {
+func linkDir(t testing.TB, target, path string) {
 	t.Helper()
 	if runtime.GOOS != "windows" {
 		if err := os.Symlink(target, path); err != nil {
@@ -138,7 +152,7 @@ func (f *decidedFixture) saveOver(path, body string) func() {
 	}
 }
 
-func contentsOf(t *testing.T, folders ...string) string {
+func contentsOf(t testing.TB, folders ...string) string {
 	t.Helper()
 	var all strings.Builder
 	for _, folder := range folders {

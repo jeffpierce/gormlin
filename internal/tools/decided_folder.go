@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -64,7 +63,13 @@ func decidedScopes(ctx context.Context, resource Resource, roots []string) []str
 		paths = []string{folder.path}
 	case "path":
 		boundary := ReadBoundaryFrom(ctx)
-		if boundary == nil || len(boundary.places()) == 0 {
+		if boundary == nil {
+			if place := walkCallFrom(ctx).placeOf(lexicalScope(resource.Primary, roots)); place != nil {
+				return []string{"path:" + place.path}
+			}
+			return nil
+		}
+		if len(boundary.places()) == 0 {
 			return nil
 		}
 		paths = boundary.decidedPaths(resource.Primary, roots)
@@ -85,12 +90,12 @@ func decidedScopes(ctx context.Context, resource Resource, roots []string) []str
 // just made, on the same recorded paths. An Ask the operator answered stands
 // only for the rule it was asked by.
 func allowedAgain(ctx context.Context, authority PermissionAuthority, execution ExecutionContext, req toolperm.Request, decided toolperm.Verdict) {
+	if call := walkCallFrom(ctx); call != nil && decided.Outcome == toolperm.Ask {
+		call.answered = append(call.answered, decided)
+	}
 	boundary := ReadBoundaryFrom(ctx)
 	if boundary == nil {
 		return
-	}
-	if decided.Outcome == toolperm.Ask {
-		boundary.answered = append(boundary.answered, decided)
 	}
 	boundary.again = append(boundary.again, func() bool {
 		live := inheritedVerdict(ctx, execution, authority, req, authority.Evaluate(req))
@@ -103,8 +108,8 @@ func sameAsk(a, b toolperm.Verdict) bool {
 }
 
 // answeredInCall reports an Ask by a rule the operator already answered with
-// yes for this call.
+// yes for this list or search.
 func answeredInCall(ctx context.Context, verdict toolperm.Verdict) bool {
-	boundary := ReadBoundaryFrom(ctx)
-	return boundary != nil && slices.ContainsFunc(boundary.answered, func(answered toolperm.Verdict) bool { return sameAsk(answered, verdict) })
+	call := walkCallFrom(ctx)
+	return call != nil && call.answeredYes(verdict)
 }

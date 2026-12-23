@@ -53,7 +53,7 @@ func statChecked(ctx context.Context, action, path string, boundary *tools.ReadB
 // records where the folder is, and the walk opens nothing else.
 func authorizeListRoot(ctx context.Context, dir, root string) error {
 	authorize := tools.ExecutionContextFrom(ctx).AuthorizeAction
-	if tools.ReadBoundaryFrom(ctx) == nil || authorize == nil || filepath.Clean(root) == filepath.Clean(dir) {
+	if tools.ReadBoundaryFrom(ctx) == nil && !tools.HasPathRules(ctx) || authorize == nil || filepath.Clean(root) == filepath.Clean(dir) {
 		return nil
 	}
 	if err := authorize(ctx, "fs", "list", map[string]any{"directory": root}); err != nil {
