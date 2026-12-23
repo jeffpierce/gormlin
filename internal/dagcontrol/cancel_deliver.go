@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -35,7 +36,7 @@ const (
 type cancelFlight struct {
 	mu            sync.Mutex
 	inFlight      map[seam.OpaqueID]struct{}
-	delivered     map[seam.OpaqueID]string // attempt -> the response the child's stop returned
+	delivered     map[seam.OpaqueID]string // attempt -> the response the child's stop returned, until the run file holds it
 	stopChildWork func(context.Context, *conversation.WorkProducer, seam.ChildStopCommand) (seam.WorkerRosterStopReply, error)
 }
 
@@ -57,7 +58,7 @@ func (f *cancelFlight) end(attempt seam.OpaqueID, response string) {
 	defer f.mu.Unlock()
 	delete(f.inFlight, attempt)
 	if response != "" {
-		if f.delivered == nil || len(f.delivered) >= 4096 {
+		if f.delivered == nil {
 			f.delivered = make(map[seam.OpaqueID]string)
 		}
 		f.delivered[attempt] = response
@@ -68,6 +69,13 @@ func (f *cancelFlight) response(attempt seam.OpaqueID) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.delivered[attempt]
+}
+
+// drop forgets a response the saved run holds, or that no saved cancel waits for.
+func (f *cancelFlight) drop(attempt seam.OpaqueID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.delivered, attempt)
 }
 
 func stopCommandID(attempt seam.OpaqueID) seam.OpaqueID {
@@ -102,7 +110,7 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 		return decision, stopDelivery{path: stopPathNoChildTarget}, nil
 	}
 	unit.Set("stop_path", stopPathActFirst) // live children are asked to stop before the fence is saved
-	delivery := stopDelivery{path: stopPathActFirst}
+	delivery := stopDelivery{path: stopPathActFirst, done: make(chan struct{})}
 	var wg sync.WaitGroup
 	for _, w := range targets {
 		if !s.flight.begin(w.AttemptID) {
@@ -121,16 +129,39 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 		}
 		unit.Count("stops_started", 1)
 		delivery.started++
+		delivery.asked = append(delivery.asked, w.AttemptID)
 	}
-	done := make(chan struct{})
-	go func() { wg.Wait(); close(done) }()
+	go func() { wg.Wait(); close(delivery.done) }()
 	select {
-	case <-done:
+	case <-delivery.done:
 	case <-time.After(actFirstWait):
 		noteActFirstWaitExceeded(unit)
 	case <-ctx.Done():
 	}
 	return decision, delivery, nil
+}
+
+// dropUnsaved runs once the store has answered the stop. A stop it saved no
+// cancel for (the run was already over, or the cancel already has its response)
+// leaves a response the sweep never records, so it is dropped here.
+func (s *Service) dropUnsaved(run seam.OpaqueID, delivery stopDelivery) {
+	if len(delivery.asked) == 0 {
+		return
+	}
+	s.background.start(func() {
+		<-delivery.done
+		for _, attempt := range delivery.asked {
+			if waiting, err := s.cancelWaits(run, attempt); err != nil || !waiting {
+				s.flight.drop(attempt)
+			}
+		}
+	})
+}
+
+// cancelWaits reports whether a saved cancel of the attempt has no response yet.
+func (s *Service) cancelWaits(run, attempt seam.OpaqueID) (bool, error) {
+	pending, err := s.cfg.Store.PendingCancels(s.ctx, run)
+	return slices.ContainsFunc(pending, func(w dag.CancelWork) bool { return w.AttemptID == attempt }), err
 }
 
 func errCause(err error) string {
@@ -198,7 +229,13 @@ func (s *Service) recordStop(w dag.CancelWork) {
 	if response != "" {
 		s.flight.end(w.AttemptID, "")
 	} else {
-		var err error
+		// The sweep's list may be older than the record: a response recorded since
+		// has left the map, and its child is not asked again.
+		waiting, err := s.cancelWaits(w.RunID, w.AttemptID)
+		if err == nil && !waiting {
+			s.flight.end(w.AttemptID, "")
+			return
+		}
 		if response, err = s.deliverStop(w, "background"); err != nil || response == stopDeliveryPending {
 			return // deliverStop armed the retry
 		}
@@ -209,6 +246,7 @@ func (s *Service) recordStop(w dag.CancelWork) {
 		s.book.armCancelRetry()
 		return
 	}
+	s.flight.drop(w.AttemptID)
 	s.cfg.Logger.Info("DAG cancellation request observed", "receipt", true, "run_id", w.RunID, "task_id", w.TaskID, "attempt_id", w.AttemptID,
 		"work_origin_id", w.WorkOriginID, "request_response", response)
 	s.signal("cancel_progress", false)
