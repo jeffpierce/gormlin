@@ -30,8 +30,8 @@ func TestNativeChildSteerChecksGoalAfterReservation(t *testing.T) {
 	a.store = store
 	r.store.queue(seam.InboxItem{ItemID: "result", ConversationID: "child-conversation", State: seam.InboxStatePending,
 		Origin: seam.InboxOriginWake, Content: seam.TextContent("child result"), ChildResult: &seam.InboxChildResult{ResultID: "result"}})
-	st := &childSteerState{tried: map[seam.OpaqueID]bool{}}
-	a.steerPendingChildResults("child-conversation", "op", st)
+	st := &inboxSteerState{tried: map[seam.OpaqueID]bool{}}
+	a.steerPendingInbox("child-conversation", "op", st)
 	pending, _ := store.PrepareInboxStart(r.ctx, "child-conversation")
 	if !native.called || len(native.texts) != 0 || len(pending) != 1 || pending[0].State != seam.InboxStatePending {
 		t.Fatalf("apply=%v provider input=%q pending=%+v", native.called, native.texts, pending)

@@ -193,22 +193,22 @@ func goalHumanSource(job *dispatchJob, latest seam.OpaqueID) seam.OpaqueID {
 }
 
 // terminalGoalExecution is the goal snapshot an operation's boundary observes:
-// the one captured at dispatch, or, when a goal_create tool call in this
-// operation made the goal, the one the goal owner adopted it under.
+// the one captured at dispatch, or the one the goal owner adopted it under when
+// the operation created the goal or took its wake at a tool boundary.
 func (a *Authority) terminalGoalExecution(op *opState) *seam.GoalExecutionSnapshot {
 	if op.goalExecution != nil || a.goalExecutions == nil {
 		return op.goalExecution
 	}
 	reply, err := a.goalExecutions.GoalExecutionForOperation(context.Background(), op.operationID)
 	if err != nil {
-		a.logWith(op.operationID, op.traceID).Warn("message: goal adoption unreadable at the boundary", "effect", "this operation's boundary is not observed for a goal it created",
+		a.logWith(op.operationID, op.traceID).Warn("message: goal adoption unreadable at the boundary", "effect", "this operation's boundary is not observed for a goal it created or was woken for",
 			"decision_point", "goal_continuation", "cause_type", typedCauseType(err), "cause", err.Error())
 		return nil
 	}
 	if !reply.Selected {
 		return nil
 	}
-	a.logWith(op.operationID, op.traceID).Info("message: goal created by this operation observed at its boundary", "decision_point", "goal_continuation",
+	a.logWith(op.operationID, op.traceID).Info("message: goal adopted by this operation observed at its boundary", "decision_point", "goal_continuation",
 		"goal_id", reply.Snapshot.GoalID, "goal_revision", reply.Snapshot.GoalRevision, "work_role", reply.Snapshot.WorkRole)
 	return &reply.Snapshot
 }

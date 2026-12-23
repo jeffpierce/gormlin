@@ -26,7 +26,7 @@ func (s *Store) CapturePendingInboxInterrupt(ctx context.Context, coord seam.Att
 		return result, err
 	}
 	s.releaseStuckInboxClaimsLocked(ctx, f, coord.ConversationID)
-	for _, r := range f.pendingOrdered(coord.ConversationID, false) {
+	for _, r := range f.pendingOrdered(coord.ConversationID) {
 		result.PendingItemIDs = append(result.PendingItemIDs, r.item.ItemID)
 		if r.mutating {
 			continue
@@ -66,5 +66,5 @@ func (s *Store) ListPendingInboxForConversation(ctx context.Context, conversatio
 	s.releaseStuckInboxClaimsLocked(ctx, f, conversation)
 	// A Send-now message still being written counts: the goal runtime asks this
 	// while settling the turn that message cancelled.
-	return append(itemsOf(f.pendingOrdered(conversation, false)), f.appendingInterruptItems(conversation)...), nil
+	return append(itemsOf(f.pendingOrdered(conversation)), f.appendingInterruptItems(conversation)...), nil
 }
