@@ -53,6 +53,15 @@ test('agent conversation reply settles through the real client parser', async ()
   assert.equal(transport.sent[0].payload.standing_agent_id, 'agent:demo');
 });
 
+test('a new chat request carries the chat it was started from', async () => {
+  const transport = fakeTransport('gormlin.conversation.new.v1');
+  const client = createHostClient({ transport, timeoutMs: 250 });
+  await client.conversationNew({ from_conversation_id: 'assistant-chat' });
+  assert.equal(transport.sent[0].schema_version, 'gormlin.conversation.new.v1');
+  assert.equal(transport.sent[0].payload.from_conversation_id, 'assistant-chat');
+  assert.ok(transport.sent[0].payload.command_id);
+});
+
 test('unexpected agent conversation reply schema is rejected instead of timing out', async () => {
   const client = createHostClient({ transport: fakeTransport('gormlin.config.read.v1'), timeoutMs: 250 });
   await assert.rejects(
