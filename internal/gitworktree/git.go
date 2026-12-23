@@ -18,10 +18,6 @@ import (
 
 const gitTimeout = 60 * time.Second
 
-// addCleanupTimeout bounds the removal of what a failed add left, on a context
-// of its own: the add's may be the reason it failed.
-const addCleanupTimeout = 2 * time.Minute
-
 // Code is the typed cause of every failure here, so a caller reads the cause
 // from the error and never from git's stderr.
 const Code seam.Code = "ERR-WORKTREE"

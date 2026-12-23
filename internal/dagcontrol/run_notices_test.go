@@ -109,9 +109,6 @@ func TestATaskHeldForItsWorktreeIsToldAndRetried(t *testing.T) {
 	id := r.submitFromMain(nil, "play")
 	r.untilState(id, "play", "held")
 	r.wantNotice("could not be made", "smudge filter", "retry", "cancel", "run_id="+string(id), "task_id="+string(r.task(id, "play").TaskID))
-	if branches, trees := git("branch", "--list", "gormlin/*"), git("worktree", "list"); branches != "" || strings.Contains(trees, "gormlin/") {
-		t.Fatalf("left behind: %q\n%s", branches, trees)
-	}
 	time.Sleep(1500 * time.Millisecond)
 	if err := r.store.Reconcile(r.ctx, id); err != nil {
 		t.Fatal(err)
@@ -124,10 +121,6 @@ func TestATaskHeldForItsWorktreeIsToldAndRetried(t *testing.T) {
 		t.Fatalf("retry: %+v %v", out, err)
 	}
 	r.until("the second notice", func() bool { return len(r.noticesRead(r.parent.ConversationID, "could not be made")) == 2 })
-	// A leftover of an earlier start does not stand in the way of this one.
-	_, left, _ := strings.Cut(r.logged("git worktree add failed")[0], " branch=")
-	left, _, _ = strings.Cut(left, " ")
-	git("branch", left)
 	git("config", "--global", "filter.fail.smudge", "cat")
 	command := seam.DAGTaskCommand{Endpoint: r.endpoint, CommandID: seam.NewOpaqueID(), Action: seam.DAGActionRetry, RunID: id, TaskID: r.task(id, "play").TaskID}
 	first, err := r.service.ControlDAG(r.ctx, command)

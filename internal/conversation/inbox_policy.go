@@ -68,14 +68,6 @@ func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.Opa
 				continue
 			}
 		}
-		// A run notice that was answered while it waited here is taken back.
-		if item.DAGHold != nil && item.EditedBy == "" && s.dagNoticeOver != nil && s.dagNoticeOver(*item.DAGHold) {
-			if err := s.FinishInbox(ctx, []seam.OpaqueID{item.ItemID}, "", seam.InboxStateCancelled, dagNoticeSettled); err != nil {
-				return nil, changed, nil, err
-			}
-			changed = true
-			continue
-		}
 		if s.inboxSourcePolicy == nil || item.Origin != "goal" || item.EditedBy != "" {
 			s.withdrawalSettled(item, "no_longer_withdrawn")
 			retained = append(retained, item)

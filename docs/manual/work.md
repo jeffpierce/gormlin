@@ -158,7 +158,7 @@ Each card's status line tells you where it stands: "Waiting for your decision.",
 An agent that started a run gets each task's result, and a notice in its Main when the run needs it:
 
 - a worker is on hold, or a reviewer's reject holds a task;
-- a task is held because its git worktree could not be made (reason `worktree_add`), for its first start or for an attempt a reviewer's reject ordered. Nothing ran and nothing is left behind in the repository. In Jobs, the task's details and its menu offer **Start fresh retry**, which makes a new worktree and starts the task, and **Cancel task**, which ends it. It does not start again by itself. Gormlin gives one checkout 60 seconds, so a large repository on a busy disk can cause this: retry it when the disk is quieter;
+- a task is held because its git worktree could not be made (reason `worktree_add`), for its first start or for an attempt a reviewer's reject ordered. Nothing ran. What the failed checkout left behind, a folder or a branch, stays: Gormlin cannot be sure it is its own. In Jobs, the task's details and its menu offer **Start fresh retry**, which makes a worktree under a new name and starts the task, and **Cancel task**, which ends it. It does not start again by itself. Gormlin gives one checkout 60 seconds, so a large repository on a busy disk can cause this: retry it when the disk is quieter;
 - an attempt was admitted but has not started after three minutes. Time in which Gormlin was closed does not count. It stays pending and can still start late;
 - a finished task's work could not be offered for review. The work is kept: the notice names the branch and the commit that hold it.
 

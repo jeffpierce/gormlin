@@ -145,6 +145,37 @@ func (s *Store) dagNoticeUnread(ctx context.Context, item seam.InboxItem) bool {
 	return true
 }
 
+// takeBackSettledNotices settles the run notices of a new claim that were
+// answered while they waited. It then undoes the claim, and the host gathers
+// again without them. The claim already holds its items when it asks, so no
+// answer can fall between the question and the taking. Caller holds f.mu, which
+// is free while the run is asked and the notice is settled.
+func (s *Store) takeBackSettledNotices(ctx context.Context, f *flightMemory, a *inboxClaimAttempt) error {
+	var over []seam.OpaqueID
+	for _, item := range a.original {
+		if item.DAGHold == nil || item.EditedBy != "" || s.dagNoticeOver == nil {
+			continue
+		}
+		_ = inboxClaimIO(ctx, f, a, func() error {
+			if s.dagNoticeOver(*item.DAGHold) {
+				over = append(over, item.ItemID)
+			}
+			return nil
+		})
+	}
+	if len(over) == 0 {
+		return nil
+	}
+	s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, dagNoticeSettled)
+	f.mu.Unlock()
+	err := s.FinishInbox(ctx, over, "", seam.InboxStateCancelled, dagNoticeSettled)
+	f.mu.Lock()
+	if err != nil {
+		return err
+	}
+	return inboxClaimBatchChanged()
+}
+
 func dagHoldLog(log *slog.Logger, hold seam.InboxDAGHold, conversation, item seam.OpaqueID) *slog.Logger {
 	return log.With("module", "dag", "receipt", true, "run_id", hold.RunID, "task_id", hold.TaskID, "attempt_id", hold.AttemptID,
 		"kind", hold.Kind, "hold_id", hold.HoldID, "generation", hold.Generation, "conversation_id", conversation, "item_id", item)

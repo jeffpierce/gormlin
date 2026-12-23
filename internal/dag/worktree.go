@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 
@@ -79,11 +80,26 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 	if queued != nil {
 		name += fmt.Sprintf("-%.12s", unsafeName.ReplaceAllString(string(queued.queued.AttemptID), "_"))
 	}
-	if h := task.WorktreeHold; h != nil && h.Starts > 0 {
-		name += fmt.Sprintf("-s%d", h.Starts+1)
+	starts := 0
+	if h := task.WorktreeHold; h != nil {
+		starts = h.Starts
 	}
-	path := filepath.Join(root, string(run.RunID), name)
-	branch := fmt.Sprintf("gormlin/%s/%s", run.RunID, name)
+	// A start that failed or was cut off may have left its folder or branch.
+	// Those stay and this start takes the next free name. What cannot be read
+	// here fails the add below, which says why.
+	var path, branch string
+	for first := name; ; starts++ {
+		if starts > 0 {
+			name = fmt.Sprintf("%s-s%d", first, starts+1)
+		}
+		path = filepath.Join(root, string(run.RunID), name)
+		branch = fmt.Sprintf("gormlin/%s/%s", run.RunID, name)
+		_, statErr := os.Lstat(path)
+		tip, _ := gitworktree.BranchTip(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, branch)
+		if statErr != nil && tip == "" {
+			break
+		}
+	}
 	start, parents, err := s.worktreeStart(ctx, run, task)
 	if err != nil {
 		return nil, err

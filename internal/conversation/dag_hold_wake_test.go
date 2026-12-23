@@ -90,3 +90,42 @@ func TestANoticeInAFormerMainWaitsUntilItsRunHasIt(t *testing.T) {
 		t.Fatalf("a notice its run took back: %+v %v %s, lost %v", items, err, state(), lost)
 	}
 }
+
+// A hold answered after its notice was gathered and before it is claimed
+// starts no turn, at a turn's start and at a tool call.
+func TestANoticeAnsweredBeforeItsClaimIsTakenBack(t *testing.T) {
+	for _, boundary := range []string{"next_turn", "tool_round"} {
+		t.Run(boundary, func(t *testing.T) {
+			ctx := context.Background()
+			s, main, _ := rehomeFixture(t)
+			if _, _, err := hub.setRoute(ctx, string(main.StandingAgentID), main.ConversationID); err != nil {
+				t.Fatal(err)
+			}
+			answered := false
+			s.SetDAGNoticeOwner(nil, func(seam.InboxDAGHold) bool { return answered })
+			hold := seam.InboxDAGHold{RunID: "run", TaskID: "task", AttemptID: "attempt", Kind: seam.DAGNoticeHold, HoldID: "hold", OwnerID: main.StandingAgentID}
+			if err := s.AdmitDAGHoldWake(ctx, ctx, "answered-notice", "test", main, 1, hold, seam.TextContent("Which port?")); err != nil {
+				t.Fatal(err)
+			}
+			items, err := s.PrepareInboxStart(ctx, main.ConversationID)
+			if err != nil || len(items) != 1 {
+				t.Fatalf("gathered: %+v %v", items, err)
+			}
+			answered = true
+			if boundary == "next_turn" {
+				err = s.claimInboxStart(ctx, claimCommand(main, items), seam.NewOpaqueID())
+			} else {
+				_, err = s.PrepareInboxTurn(ctx, seam.LiveControlTarget{OperationID: seam.NewOpaqueID(), Conversation: main}, 0)
+			}
+			if err == nil || admissionErrorCause(err) != "inbox_batch_changed" {
+				t.Fatalf("the claim of an answered notice: %v", err)
+			}
+			if item, _ := s.ReadInboxItem("answered-notice"); item.State != seam.InboxStateCancelled || item.Cause != dagNoticeSettled {
+				t.Fatalf("the notice is %s (%s)", item.State, item.Cause)
+			}
+			if items, err = s.PrepareInboxStart(ctx, main.ConversationID); err != nil || len(items) != 0 {
+				t.Fatalf("still queued: %+v %v", items, err)
+			}
+		})
+	}
+}

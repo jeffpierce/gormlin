@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/hostgit/hostgittest"
 )
@@ -51,95 +50,15 @@ func testRepo(t *testing.T) (Base, func(args ...string) string) {
 
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
-func capturedLog() (*slog.Logger, *strings.Builder) {
-	b := &strings.Builder{}
-	return slog.New(slog.NewTextHandler(b, &slog.HandlerOptions{Level: slog.LevelDebug})), b
-}
-
-// A checkout that fails after git created the branch (the 2026-11-03 witness:
-// Windows long path) leaves no worktree; the branch this call made, still at
-// the base commit, is removed so the attempt name can be used again.
-func TestFailedAddRemovesOnlyTheBranchItCreated(t *testing.T) {
-	base, git := testRepo(t)
-	git("config", "--global", "filter.fail.smudge", "false")
-	git("branch", "gormlin/run/other", base.Commit)
-	path := filepath.Join(t.TempDir(), "run", "alpha-a1")
-	log, logs := capturedLog()
-	_, err := Create(context.Background(), log, base, path, "gormlin/run/alpha-a1")
-	if err == nil || !strings.Contains(err.Error(), "path length") {
-		t.Fatalf("Create error = %v", err)
-	}
-	if !strings.Contains(logs.String(), "worktree branch removed after failed add") {
-		t.Fatalf("no cleanup receipt:\n%s", logs)
-	}
-	if out := git("branch", "--list", "gormlin/run/*"); out != "gormlin/run/other" {
-		t.Fatalf("branches after failed add: %q", out)
-	}
-	git("config", "--global", "filter.fail.smudge", "cat")
-	if _, err = Create(context.Background(), quietLog(), base, path, "gormlin/run/alpha-a1"); err != nil {
-		t.Fatalf("re-admission with the same name: %v", err)
-	}
-}
-
-// A branch that existed before the call is never deleted.
+// A failed add names its cause and leaves what is there.
 func TestFailedAddLeavesABranchThatAlreadyExisted(t *testing.T) {
 	base, git := testRepo(t)
 	git("branch", "gormlin/run/alpha-a1", base.Commit)
-	log, logs := capturedLog()
-	_, err := Create(context.Background(), log, base, filepath.Join(t.TempDir(), "alpha-a1"), "gormlin/run/alpha-a1")
-	if err == nil || !strings.Contains(logs.String(), "reason=branch_existed_before_add") {
-		t.Fatalf("add over an existing branch: err=%v\n%s", err, logs)
+	_, err := Create(context.Background(), quietLog(), base, filepath.Join(t.TempDir(), "alpha-a1"), "gormlin/run/alpha-a1")
+	if err == nil || !strings.Contains(err.Error(), "path length") {
+		t.Fatalf("add over an existing branch: %v", err)
 	}
 	if out := git("branch", "--list", "gormlin/run/alpha-a1"); out == "" {
 		t.Fatal("pre-existing branch was deleted")
-	}
-}
-
-// A branch that another worktree has checked out is kept.
-func TestFailedAddLeavesABranchWithARegisteredWorktree(t *testing.T) {
-	base, git := testRepo(t)
-	path := filepath.Join(t.TempDir(), "alpha-a1")
-	if _, err := Create(context.Background(), quietLog(), base, path, "gormlin/run/alpha-a1"); err != nil {
-		t.Fatal(err)
-	}
-	log, logs := capturedLog()
-	cleanupFailedAdd(context.Background(), log, base, path+"-other", "gormlin/run/alpha-a1", false)
-	if !strings.Contains(logs.String(), "reason=worktree_registered_for_branch") {
-		t.Fatalf("cleanup after a failure with the worktree registered:\n%s", logs)
-	}
-	if out := git("branch", "--list", "gormlin/run/alpha-a1"); out == "" {
-		t.Fatal("branch of a registered worktree was deleted")
-	}
-}
-
-// An add cut off at its deadline has a registered, locked, half-written
-// worktree. All of it goes, though the add's context is over, and the name can
-// be used again.
-func TestAddCutOffAtItsDeadlineLeavesNothing(t *testing.T) {
-	base, git := testRepo(t)
-	// A checkout of the person's whose folder is away (an unplugged drive) stays registered.
-	away := filepath.Join(t.TempDir(), "away")
-	git("worktree", "add", "-q", "--detach", away)
-	if err := os.RemoveAll(away); err != nil {
-		t.Fatal(err)
-	}
-	git("config", "--global", "filter.fail.smudge", "sleep 60")
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	path := filepath.Join(t.TempDir(), "run", "alpha-a1")
-	log, logs := capturedLog()
-	_, err := Create(ctx, log, base, path, "gormlin/run/alpha-a1")
-	if err == nil || !strings.Contains(err.Error(), "deadline exceeded") || strings.Contains(err.Error(), "still there") {
-		t.Fatalf("Create error = %v\n%s", err, logs)
-	}
-	if branches, trees := git("branch", "--list", "gormlin/*"), git("worktree", "list", "--porcelain"); branches != "" || strings.Count(trees, "worktree ") != 2 {
-		t.Fatalf("left behind: branches %q, worktrees\n%s\n%s", branches, trees, logs)
-	}
-	if _, err := os.Lstat(path); !os.IsNotExist(err) {
-		t.Fatalf("the folder is still there: %v", err)
-	}
-	git("config", "--global", "filter.fail.smudge", "cat")
-	if _, err = Create(context.Background(), quietLog(), base, path, "gormlin/run/alpha-a1"); err != nil {
-		t.Fatalf("the same name again: %v", err)
 	}
 }
