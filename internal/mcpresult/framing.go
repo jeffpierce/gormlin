@@ -25,12 +25,14 @@ func frameJSON(source string, raw json.RawMessage) (json.RawMessage, untrustedco
 
 func frameBlock(source string, block seam.ContentBlock) (seam.ContentBlock, []untrustedcontent.Frame, error) {
 	frames := make([]untrustedcontent.Frame, 0, 2)
-	text, err := untrustedcontent.Text(source+".text", block.Text)
-	if err != nil {
-		return seam.ContentBlock{}, nil, err
+	if block.Text != "" {
+		text, err := untrustedcontent.Text(source+".text", block.Text)
+		if err != nil {
+			return seam.ContentBlock{}, nil, err
+		}
+		block.Text = text.Text
+		frames = append(frames, text)
 	}
-	block.Text = text.Text
-	frames = append(frames, text)
 
 	if len(block.Data) > 0 {
 		if json.Valid(block.Data) {
