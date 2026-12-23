@@ -20,9 +20,6 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 	}
 	execution := ExecutionContextFrom(ctx)
 	execution.ToolCallID = call.ID
-	if h.jobsWorker && !IsJobsWorker(execution.AcceptedOrigin) {
-		return refusedResult(call.ID, "", "not_a_jobs_worker", fmt.Sprintf("%s is only for a worker inside a Jobs task; this turn is not one.", call.Name)), nil
-	}
 	if err := checkOperatorGrant(ctx, execution); err != nil {
 		return errorToolResultFromError(call.ID, err), nil
 	}

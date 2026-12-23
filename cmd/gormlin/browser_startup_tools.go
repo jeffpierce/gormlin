@@ -66,7 +66,7 @@ func (b *browserWiring) registerStartupBrowserTools(reg *tools.Registry, dataRoo
 	if b.webSearch != nil {
 		// Replaces the web_search registered before the browser existed.
 		reader := cefFetchOpener{host: host, log: b.log, wiring: b, script: toolswebsearch.DuckDuckGoReader}
-		search := b.webSearch(func(ctx context.Context, callID, rawURL string) (string, string, error) {
+		search := b.webSearch(func(ctx context.Context, callID, rawURL string) (string, error) {
 			return webfetch.Read(ctx, reader, siteRules, callID, rawURL)
 		})
 		reg.RegisterRich(toolswebsearch.Definition(), func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {

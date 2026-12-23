@@ -2,7 +2,6 @@ package browser
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -24,33 +23,34 @@ func (f *Family) batch(ctx context.Context, call tools.ToolCall) (tools.ToolResu
 	}
 	run.calls = calls
 	execution := tools.ExecutionContextFrom(ctx)
-	if execution.RunNested == nil {
-		err = newError(CodeDenied, "batch", "the host cannot run steps here. Nothing was run.", nil)
-	} else {
-		err = f.refuseBlockedPage(ctx, "batch")
-	}
 	var document seam.BrowserReadContext
-	if err == nil {
-		document, err = f.shownContext(ctx, "batch")
-	}
-	if err != nil {
-		run.log(ctx, errorCode(err), seam.EffectNone)
-		return tools.ToolResult{}, err
-	}
+	left := false // a step went to another page, or answered a dialog that kept this one from being named
 	tools.SetStopResult(ctx, run.stopped)
 	for index, step := range calls {
 		if ctx.Err() != nil {
 			break
 		}
 		run.begin(index)
+		if !left && !document.Valid() && actsOnPage(step.action) {
+			document, _ = f.shownContext(ctx, step.action) // without a name, Dispatch refuses a step that acts
+		}
 		stepCtx := withBatchStep(ctx, batchStep{document: document, actsLater: actsAfter(calls, index)})
 		stepCall := tools.ToolCall{ID: call.ID, IDSource: call.IDSource, Name: FamilyName, Arguments: step.raw, Index: call.Index}
-		result, err := execution.RunNested(stepCtx, stepCall)
+		var result tools.ToolResult
+		if step.action == "webmcp_call" { // its handler knows no batch
+			err = f.confirmStepDocument(stepCtx, step.action)
+		}
+		if err == nil {
+			result, err = execution.RunNested(stepCtx, stepCall)
+		}
 		if err != nil {
 			result = tools.StoppedResult(call.ID, err)
 		}
 		if run.finish(stepCall, result) {
 			break
+		}
+		if leavesPage(step.action) || step.action == "handle_dialog" && !document.Valid() {
+			left, document = true, seam.BrowserReadContext{}
 		}
 	}
 	if ctx.Err() != nil && run.unfinished() {
@@ -61,12 +61,30 @@ func (f *Family) batch(ctx context.Context, call tools.ToolCall) (tools.ToolResu
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
+	result = f.fitBatch(ctx, result)
 	cause := "all_steps_done"
 	if run.stoppedAt >= 0 {
 		cause = run.steps[run.stoppedAt].Cause
 	}
 	run.log(ctx, cause, run.effect)
 	return result, nil
+}
+
+// actsOnPage is false for a step that does not depend on which page is shown.
+func actsOnPage(action string) bool {
+	switch action {
+	case "navigate", "new_tab", "home", "stop", "list_tabs", "switch_tab", "close_tab", "handle_dialog", "fetch_page", "webmcp_sites":
+		return false
+	}
+	return true
+}
+
+func leavesPage(action string) bool {
+	switch action {
+	case "navigate", "new_tab", "home", "switch_tab", "back", "forward", "reload":
+		return true
+	}
+	return false
 }
 
 func actsAfter(calls []batchCall, index int) bool {
@@ -76,14 +94,6 @@ func actsAfter(calls []batchCall, index int) bool {
 		}
 	}
 	return false
-}
-
-func errorCode(err error) string {
-	var typed *Error
-	if errors.As(err, &typed) {
-		return typed.Code
-	}
-	return "failed"
 }
 
 // log writes the batch's one receipt; each step wrote its own.
