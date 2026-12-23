@@ -28,15 +28,13 @@ func (w *boundedWalk) ruled() bool { return w.boundary == nil && w.rules != nil 
 
 // shows reports whether the operator's rules let the walk show an entry of a
 // folder it shows. A link is judged by where it leads. info is nil for a plain
-// file no rule can be about (DirHandle.Judge).
+// file the walk knows by its name only (DirHandle.Judge).
 func (w *boundedWalk) shows(info fs.FileInfo, verdict tools.ReadVerdict) bool {
 	switch {
-	case w.rules == nil || info == nil:
+	case w.rules == nil:
 		return true
-	case tools.LeadsElsewhere(info):
+	case info != nil && tools.LeadsElsewhere(info):
 		return w.rules.ShowsLink(verdict.Path, verdict.Target())
-	case !info.IsDir() && !w.rules.JudgesFiles():
-		return true
 	}
 	return w.rules.ShowsPlain(verdict.Path, info)
 }
