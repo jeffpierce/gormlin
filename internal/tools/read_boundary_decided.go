@@ -225,8 +225,12 @@ func (b *ReadBoundary) decideAgain(spot *decidedSpot, now os.FileInfo) bool {
 	if spot.renewed || !plain(spot.info) || !plain(now) || spot.holds == nil || !sameEntry(b.stat(spot.folder, false), spot.holds) {
 		return false
 	}
+	seen := b.seen()
+	if delete(seen, spot.path); now != nil {
+		seen[spot.path] = now
+	}
 	for _, allowed := range b.again {
-		if !allowed() {
+		if !allowed(seen) {
 			return false
 		}
 	}

@@ -36,6 +36,8 @@ type decidedFixture struct {
 	duringAsk, afterDecision func()
 	// beforeRules runs once, when a call is about to be matched with the rules.
 	beforeRules func()
+	// whileJudged runs before every match with the rules, what it returns after.
+	whileJudged func() func()
 	// tier and agent make the calls; Project and none when not set.
 	tier  seam.PermissionTier
 	agent seam.OpaqueID
@@ -57,6 +59,9 @@ func (a askingRules) Evaluate(req toolperm.Request) toolperm.Verdict {
 	if hook := a.f.beforeRules; hook != nil {
 		a.f.beforeRules = nil
 		hook()
+	}
+	if a.f.whileJudged != nil {
+		defer a.f.whileJudged()()
 	}
 	return a.Authority.Evaluate(req)
 }

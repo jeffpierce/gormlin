@@ -58,9 +58,9 @@ type ReadBoundary struct {
 	stats map[string]os.FileInfo // per call: ancestors looked at, nil when missing
 	links linkIndex              // per call: credential files with several names
 
-	decided   []*decidedPlace // what the call's permission decision was made about
-	again     []func() bool   // each repeats a permission decision of the call
-	operation string          // for the logs
+	decided   []*decidedPlace          // what the call's permission decision was made about
+	again     []func(seen seenAt) bool // each repeats a permission decision of the call
+	operation string                   // for the logs
 }
 
 type boundaryFolder struct {

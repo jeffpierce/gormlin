@@ -54,7 +54,18 @@ func (p *CallPlace) matched() []string {
 	return []string{p.Path}
 }
 
-func (p *CallPlace) allowedNow() bool { return p.call.allows(p.call.evaluate(p.paths...)) }
+// allowedNow asks the rules about the call again, with now at this path.
+func (p *CallPlace) allowedNow(now os.FileInfo) bool {
+	at, seen := *p, seenAt{}
+	at.Info = now
+	at.addTo(seen)
+	for _, place := range p.call.places {
+		if place != p {
+			place.addTo(seen)
+		}
+	}
+	return p.call.allows(p.call.evaluateBy(seen.covers, p.paths...))
+}
 
 // renew takes a file another program put in the place of the decided one, as
 // savedAnew does, for the decided one from then on.
@@ -125,7 +136,7 @@ func FollowDecided(ctx context.Context, path string) (ReadVerdict, error) {
 		}
 	}
 	now := placeAt(place.lexical)
-	if place.undecided && !place.allowedNow() || now.Path != place.Path || !sameEntry(now.Info, place.Info) && !place.renew(now.Info) {
+	if place.undecided && !place.allowedNow(now.Info) || now.Path != place.Path || !sameEntry(now.Info, place.Info) && !place.renew(now.Info) {
 		return place.refusal(path), nil
 	}
 	return ReadVerdict{Allowed: true, Path: place.Path}, nil
@@ -145,7 +156,7 @@ func OpenDecidedFolder(ctx context.Context, path string) (*WriteFolder, ReadVerd
 	if filepath.Dir(spot.path) == spot.path || !filepath.IsLocal(name) {
 		return nil, ReadVerdict{}, &os.PathError{Op: "open", Path: path, Err: fs.ErrInvalid}
 	}
-	if place.undecided && !place.allowedNow() {
+	if place.undecided && !place.allowedNow(place.Info) {
 		return nil, place.refusal(path), nil
 	}
 	dir, ok, err := openRecorded(spot)

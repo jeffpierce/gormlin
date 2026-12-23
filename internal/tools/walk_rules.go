@@ -27,7 +27,7 @@ var _ PathRuleAuthority = (*toolperm.Authority)(nil)
 // would be.
 type walkCall struct {
 	paths func() []string
-	// evaluateBy is evaluate with the paths compared by covers.
+	// evaluateBy asks the rules about paths, compared by covers.
 	evaluateBy func(covers func(rulePath, callPath string) bool, paths ...string) toolperm.Verdict
 	operator   func(path string) string // the path the operator's own rules see
 	checkout   string                   // where operator starts to give another path, empty for nowhere
@@ -70,8 +70,6 @@ func (r *Registry) withWalkCall(ctx context.Context, execution ExecutionContext,
 			return inheritedVerdict(ctx, execution, authority, at, authority.Evaluate(at))
 		}})
 }
-
-func (c *walkCall) evaluate(paths ...string) toolperm.Verdict { return c.evaluateBy(nil, paths...) }
 
 func walkCallFrom(ctx context.Context) *walkCall {
 	call, _ := ctx.Value(walkCallKey{}).(*walkCall)
@@ -170,7 +168,7 @@ func (w *WalkRules) ShowsPlain(real string, info fs.FileInfo) bool {
 	if (info == nil || !info.IsDir() && !w.files) && !w.named(real) {
 		return true
 	}
-	return !w.ruledAt(real, info) || w.decide(real)
+	return !w.ruledAt(real, info) || w.decide(real, info)
 }
 
 // ShowsLink decides what an entry leads to, by the real path of that. target
@@ -188,7 +186,7 @@ func (w *WalkRules) ShowsLink(real string, target fs.FileInfo) bool {
 			info, _ = os.Stat(at)
 		}
 		if filepath.Dir(at) == at || w.ruledAt(at, info) {
-			shown = w.decide(at)
+			shown = w.decide(at, info)
 			w.shown[at] = shown
 			break
 		}
@@ -212,10 +210,13 @@ func (w *WalkRules) ruledAt(real string, info fs.FileInfo) bool {
 	return true
 }
 
-// decide asks the authority.
-func (w *WalkRules) decide(real string) bool {
+// decide asks the authority about real, where the walk saw info; nil when it
+// did not look.
+func (w *WalkRules) decide(real string, info fs.FileInfo) bool {
 	w.evaluated++
-	verdict := w.call.evaluate(real)
+	seen := seenAt{}
+	seen.add(real, info)
+	verdict := w.call.evaluateBy(seen.covers, real)
 	if w.call.allows(verdict) {
 		return true
 	}

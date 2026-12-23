@@ -173,8 +173,8 @@ func (p *CallPlace) look(path string) (string, os.FileInfo) {
 }
 
 // holds reports whether an open file is what the call was decided about.
-// allowed asks the rules again.
-func (p *CallPlace) holds(file *os.File, allowed func() bool) bool {
+// allowed asks the rules again, about what is there now.
+func (p *CallPlace) holds(file *os.File, allowed func(now os.FileInfo) bool) bool {
 	info, err := file.Stat()
 	if err != nil {
 		return false
@@ -183,7 +183,7 @@ func (p *CallPlace) holds(file *os.File, allowed func() bool) bool {
 	return p.is(real, err, info, allowed)
 }
 
-func (p *CallPlace) is(real string, unnamed error, info os.FileInfo, allowed func() bool) bool {
+func (p *CallPlace) is(real string, unnamed error, info os.FileInfo, allowed func(now os.FileInfo) bool) bool {
 	if unnamed != nil || real != p.Path {
 		// Only a file the system did not name before either can be known by its
 		// identity alone.
@@ -192,7 +192,7 @@ func (p *CallPlace) is(real string, unnamed error, info os.FileInfo, allowed fun
 		}
 	}
 	if p.undecided {
-		return allowed()
+		return allowed(info)
 	}
 	return sameEntry(p.Info, info) || p.savedAnew(info, allowed)
 }
@@ -200,9 +200,9 @@ func (p *CallPlace) is(real string, unnamed error, info os.FileInfo, allowed fun
 // savedAnew is a file another program put in the place of the decided one, as
 // many editors save: in the same folder and still allowed by the rules, it is
 // the file the decision meant.
-func (p *CallPlace) savedAnew(now os.FileInfo, allowed func() bool) bool {
+func (p *CallPlace) savedAnew(now os.FileInfo, allowed func(now os.FileInfo) bool) bool {
 	plain := func(info os.FileInfo) bool { return info == nil || info.Mode().Type()&^fs.ModeIrregular == 0 }
-	if !plain(p.Info) || !plain(now) || !sameEntry(p.FolderInfo, folderIdentity(p.Folder)) || !allowed() {
+	if !plain(p.Info) || !plain(now) || !sameEntry(p.FolderInfo, folderIdentity(p.Folder)) || !allowed(now) {
 		return false
 	}
 	slog.Info("tool file replaced since the permission decision was decided again", "module", "tools", "receipt", true,

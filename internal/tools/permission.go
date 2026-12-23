@@ -115,6 +115,8 @@ func permissionRequest(ctx context.Context, execution ExecutionContext, origin O
 	// the path leads by now.
 	if req.Scopes = decidedScopes(ctx, resource, origin.WorkspaceRoots); req.Scopes == nil {
 		req.Scopes = permissionScopes(resource, origin.WorkspaceRoots)
+	} else {
+		req.Covers = decidedSeen(ctx).covers
 	}
 	return req
 }

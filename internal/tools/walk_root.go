@@ -50,7 +50,7 @@ func (w *WalkRules) LookRoot(raw string) (info os.FileInfo, ok bool, err error) 
 
 func (w *WalkRules) isRoot(file *os.File) bool { return w.place.holds(file, w.decidesRoot) }
 
-func (w *WalkRules) decidesRoot() bool { return w.decide(w.root) }
+func (w *WalkRules) decidesRoot(now os.FileInfo) bool { return w.decide(w.root, now) }
 
 // OpenShown opens a file outside the folders the walk holds open. The rules
 // decide about what was opened, by the system's own path for it.

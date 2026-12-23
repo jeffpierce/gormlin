@@ -94,7 +94,9 @@ func allowedAgain(ctx context.Context, authority PermissionAuthority, execution 
 	if boundary == nil {
 		return
 	}
-	boundary.again = append(boundary.again, func() bool {
+	boundary.again = append(boundary.again, func(seen seenAt) bool {
+		req := req
+		req.Covers = seen.covers
 		live := inheritedVerdict(ctx, execution, authority, req, authority.Evaluate(req))
 		return live.Outcome == toolperm.Allow || decided.Answers(live)
 	})
