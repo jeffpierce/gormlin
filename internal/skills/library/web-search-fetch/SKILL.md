@@ -1,6 +1,6 @@
 ---
 name: web-search-fetch
-description: "Use web_search (Brave results) to find pages and browser action fetch_page (headless rendered text) to read them, with their rate limits, size caps, egress refusals and typed errors. Load before looking anything up on the web."
+description: "Use web_search (Brave results, or DuckDuckGo as a fallback) to find pages and browser action fetch_page (headless rendered text) to read them, with their rate limits, size caps, egress refusals and typed errors. Load before looking anything up on the web."
 ---
 # web_search and browser fetch_page
 
@@ -9,6 +9,8 @@ description: "Use web_search (Brave results) to find pages and browser action fe
 Calls share a one-per-second gate and may wait up to 15 s. Errors: `ERR-WEB-SEARCH-CREDENTIAL` (no Brave key; tell the operator to set it in Admin > Integrations), `ERR-WEB-SEARCH-RATE-LIMIT` (try again shortly), `ERR-WEB-SEARCH-PROVIDER`, `ERR-WEB-SEARCH-INVALID`, `ERR-WEB-SEARCH-CANCELLED`.
 
 `ERR-WEB-SEARCH-QUOTA`: don't retry until the monthly reset (date shown when known) or the owner adds credit or adjusts the account limit. Instead use the browser tool's `fetch_page` on a search engine's results page, then fetch the sources directly.
+
+When the operator has turned on **Use DuckDuckGo when Brave can't answer** in Admin > Integrations, the same call returns DuckDuckGo results, with `provider: "duckduckgo"` and `fallback_reason` saying why Brave didn't answer. If DuckDuckGo fails too, the error keeps Brave's code and its message gives both causes.
 
 ## browser fetch_page
 `action: "fetch_page"` with `url` (absolute http or https). Renders the page in a separate headless browser (JavaScript runs; no cookies, logins or storage; downloads and popups refused), extracts its whole text once into a snapshot, and returns the first page inside an untrusted-content frame with `total_chars` (exact), `position`, `page_chars`, `next_cursor` and `prev_cursor`.

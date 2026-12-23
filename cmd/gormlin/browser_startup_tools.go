@@ -7,6 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 	"github.com/jeffpierce/gormlin/internal/tools/webfetch"
+	toolswebsearch "github.com/jeffpierce/gormlin/internal/tools/websearch"
 	"path/filepath"
 )
 
@@ -52,15 +53,26 @@ func (b *browserWiring) registerStartupBrowserTools(reg *tools.Registry, dataRoo
 	}})
 	// web_fetch loads pages in its own windowless browser on this same CEF host
 	// (isolated in-memory profile); it registers wherever the browser engine does.
-	fetchHandler := webfetch.Handler(cefFetchOpener{host: host, log: b.log, wiring: b}, func(ctx context.Context, agent, rawURL string) error {
+	siteRules := func(ctx context.Context, agent, rawURL string) error {
 		if b.egress == nil {
 			return errors.New("egress: no guard is wired, so the destination cannot be checked")
 		}
 		return b.egress.CheckURL(ctx, agent, rawURL)
-	})
+	}
+	fetchHandler := webfetch.Handler(cefFetchOpener{host: host, log: b.log, wiring: b}, siteRules)
 	reg.MustMountFamily(tools.BrowserFamily, tools.Member{Implicit: "fetch_page", Def: webfetch.Definition(), Handler: func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		return fetchHandler(tools.WithOriginFallback(callCtx, origin), call)
 	}})
+	if b.webSearch != nil {
+		// Replaces the web_search registered before the browser existed.
+		reader := cefFetchOpener{host: host, log: b.log, wiring: b, script: toolswebsearch.DuckDuckGoReader}
+		search := b.webSearch(func(ctx context.Context, callID, rawURL string) (string, error) {
+			return webfetch.Read(ctx, reader, siteRules, callID, rawURL)
+		})
+		reg.RegisterRich(toolswebsearch.Definition(), func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+			return search(tools.WithOriginFallback(callCtx, origin), call)
+		})
+	}
 
 	return nil
 }

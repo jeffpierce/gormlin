@@ -57,16 +57,26 @@ func handler(opener Opener, g *gate, check Egress, store *readsnap.Store) tools.
 	}
 }
 
-// fetchFresh loads the page, extracts its whole text once, closes the page
-// and stores the text as a snapshot; the reply is its first (or last) page.
+// fetchFresh loads the page and stores its text as a snapshot; the reply is
+// its first (or last) page.
 func fetchFresh(ctx context.Context, call tools.ToolCall, opener Opener, g *gate, check Egress, store *readsnap.Store, req request, began time.Time) (tools.ToolResult, error) {
 	fetchID := uuid.NewString()
+	out, f := load(ctx, call.ID, fetchID, opener, g, check, req)
+	if f != nil {
+		return refuse(ctx, fetchID, req.Host, f, began)
+	}
+	return succeed(ctx, store, fetchID, req.Host, callerAgent(ctx), req, out, began)
+}
+
+// load takes a fetch slot, loads the page, extracts it once and closes it,
+// under the calling agent's site rules.
+func load(ctx context.Context, callID, fetchID string, opener Opener, g *gate, check Egress, req request) (outcome, *failure) {
 	t := req.target
 	// No time limit: the call waits for its slot and the page until it is
 	// read or the person or parent agent stops it.
 	agent := callerAgent(ctx)
 	if f := checkEgress(ctx, check, agent, t.URL); f != nil {
-		return refuse(ctx, fetchID, t.Host, f, began)
+		return outcome{}, f
 	}
 	release, waited, depth, err := g.acquire(ctx)
 	if err != nil {
@@ -76,15 +86,15 @@ func fetchFresh(ctx context.Context, call tools.ToolCall, opener Opener, g *gate
 		}
 		slog.InfoContext(ctx, "web_fetch queue refused", "module", module, "fetch_id", fetchID, "host", t.Host,
 			"queue_depth", depth, "queue_limit", maxQueued, "code", f.code)
-		return refuse(ctx, fetchID, t.Host, f, began)
+		return outcome{}, f
 	}
 	defer release()
 	slog.InfoContext(ctx, "web_fetch started", "module", module, "fetch_id", fetchID, "host", t.Host,
-		"queued_ms", waited.Milliseconds(), "queue_depth_at_join", depth, "tool_call_id", call.ID,
+		"queued_ms", waited.Milliseconds(), "queue_depth_at_join", depth, "tool_call_id", callID,
 		"selector_present", req.Selector != "", "from_end", req.FromEnd, "limit", req.Limit, "language", languageForLog(req.Language))
 	session, err := opener.Open(ctx, t.URL, req.Language)
 	if err != nil {
-		return refuse(ctx, fetchID, t.Host, &failure{code: "ERR-WEB-FETCH-BROWSER", message: "the fetch browser was not ready; creation or cleanup may still be settling: " + err.Error()}, began)
+		return outcome{}, &failure{code: "ERR-WEB-FETCH-BROWSER", message: "the fetch browser was not ready; creation or cleanup may still be settling: " + err.Error()}
 	}
 	out, f := run(ctx, session, req.Selector, fetchID, t.URL)
 	closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
@@ -97,15 +107,16 @@ func fetchFresh(ctx context.Context, call tools.ToolCall, opener Opener, g *gate
 		// The browser follows redirects itself; a destination it ended on is checked after the fact and withheld.
 		f = checkEgress(ctx, check, agent, final)
 	}
-	if f != nil {
-		return refuse(ctx, fetchID, t.Host, f, began)
-	}
-	return succeed(ctx, store, fetchID, t.Host, agent, req, out, began)
+	return out, f
+}
+
+func logRefused(ctx context.Context, fetchID, host string, f *failure, began time.Time) {
+	slog.InfoContext(ctx, "web_fetch finished", "module", module, "fetch_id", fetchID, "host", host,
+		"outcome", "refused", "code", f.code, "reason", f.detail.Reason, "cause", f.message, "duration_ms", time.Since(began).Milliseconds())
 }
 
 func refuse(ctx context.Context, fetchID, host string, f *failure, began time.Time) (tools.ToolResult, error) {
-	slog.InfoContext(ctx, "web_fetch finished", "module", module, "fetch_id", fetchID, "host", host,
-		"outcome", "refused", "code", f.code, "reason", f.detail.Reason, "cause", f.message, "duration_ms", time.Since(began).Milliseconds())
+	logRefused(ctx, fetchID, host, f, began)
 	reply := errorReply{Code: f.code, Message: f.message, refusalDetail: f.detail}
 	if f.code == codeEgressRefused {
 		reply.CauseType = string(seam.RefusalPolicyHold)
