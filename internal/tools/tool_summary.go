@@ -134,6 +134,9 @@ func summarizeBrowser(args map[string]any) (string, string) {
 	if strings.HasPrefix(action, "webmcp_") {
 		target = stringValue(args, "tool")
 	}
+	if steps, ok := args["actions"].([]any); ok && action == "batch" {
+		target = strconv.Itoa(len(steps)) + " steps"
+	}
 	return action, target
 }
 

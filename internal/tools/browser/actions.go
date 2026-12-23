@@ -37,6 +37,9 @@ func (f *Family) resolveOrRefuse(ctx context.Context, action, selector string) (
 	if !target.Context.Valid() {
 		return Target{}, newError(CodeTarget, action, "the target's page frame is unknown", nil)
 	}
+	if stepLeftDocument(ctx, target.Context) {
+		return Target{}, pageReplaced(action)
+	}
 	// JOIN RECONCILIATION: the landed measurement script classifies
 	// ARIA combobox widgets as a hazard beyond the trust contract's
 	// covered/off-viewport/disabled set. A combobox is exactly how every
@@ -224,6 +227,9 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string,
 			"effect", "no screenshot was returned to the agent",
 			"operation_id", operationID, "tool_call_id", toolCallID, "cause", err)
 		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "browser capture failed: "+err.Error(), err)
+	}
+	if err := f.confirmStepDocument(ctx, "screenshot"); err != nil {
+		return tools.ToolResult{}, err
 	}
 	if tied {
 		if err := f.confirmCapturedDocument(ctx, "screenshot", before); err != nil {
