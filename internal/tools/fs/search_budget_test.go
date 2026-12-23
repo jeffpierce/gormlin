@@ -17,7 +17,7 @@ func TestListNamesGitignoredMatchesAndIncludeIgnored(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	res, err := List(context.Background(), map[string]interface{}{"pattern": "{CLAUDE.md,AGENTS.md}", "directory": dir})
+	res, err := List(context.Background(), map[string]interface{}{"pattern": "{CLAUDE.md,AGENTS.md}", "path": dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestListNamesGitignoredMatchesAndIncludeIgnored(t *testing.T) {
 	if got["count"] != float64(0) || len(names) != 1 || names[0] != "CLAUDE.md" || !strings.Contains(got["notice"].(string), "include_ignored") {
 		t.Fatalf("zero result must name the gitignored match: %v", got)
 	}
-	res, err = List(context.Background(), map[string]interface{}{"pattern": "CLAUDE.md", "directory": dir, "include_ignored": true})
+	res, err = List(context.Background(), map[string]interface{}{"pattern": "CLAUDE.md", "path": dir, "include_ignored": true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestSearchBudgetReturnsPartialMatches(t *testing.T) {
 	old := searchMaxFiles
 	searchMaxFiles = 2
 	defer func() { searchMaxFiles = old }()
-	res, err := Search(context.Background(), map[string]interface{}{"pattern": "needle", "directory": dir, "limit": 0})
+	res, err := Search(context.Background(), map[string]interface{}{"pattern": "needle", "path": dir, "limit": 0})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestSearchCancelledContextKeepsPartialResult(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	res, err := Search(ctx, map[string]interface{}{"pattern": "needle", "directory": dir})
+	res, err := Search(ctx, map[string]interface{}{"pattern": "needle", "path": dir})
 	if err != nil {
 		t.Fatalf("cancel must return a partial result, not an error: %v", err)
 	}

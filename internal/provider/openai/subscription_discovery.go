@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -123,6 +124,9 @@ func decodeSubscriptionModels(raw []byte) ([]seam.ProviderModel, error) {
 				if !seam.ValidReasoningEffort(option.ReasoningEffort) || option.ReasoningEffort == seam.ProviderDefaultEffort {
 					return nil, errors.New("openai subscription: invalid effort option")
 				}
+				if !subscriptionResponsesEffort(item.Slug, option.ReasoningEffort) {
+					continue
+				}
 				supported := true
 				effort.Levels[option.ReasoningEffort] = seam.ModelCapabilitySupport{Supported: &supported}
 			}
@@ -130,13 +134,25 @@ func decodeSubscriptionModels(raw []byte) ([]seam.ProviderModel, error) {
 				if !seam.ValidReasoningEffort(item.DefaultReasoningEffort) {
 					return nil, errors.New("openai subscription: invalid default effort")
 				}
-				effort.Default = item.DefaultReasoningEffort
+				if subscriptionResponsesEffort(item.Slug, item.DefaultReasoningEffort) {
+					effort.Default = item.DefaultReasoningEffort
+				}
 			}
 			model.Capabilities = &seam.ModelCapabilities{Effort: effort}
 		}
 		out = append(out, model)
 	}
 	return out, nil
+}
+
+// The Codex catalog includes levels the subscription Responses endpoint rejects.
+func subscriptionResponsesEffort(model, level string) bool {
+	switch level {
+	case "none", "minimal", "low", "medium", "high", "xhigh", "max":
+		return true
+	}
+	slog.Debug("subscription Responses excluded unsupported effort", "module", "provider.openai", "model", model, "effort", level)
+	return false
 }
 
 func validSubscriptionText(s string, limit int) bool {

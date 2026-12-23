@@ -161,7 +161,7 @@ func TestProjectSearchOfOneFile(t *testing.T) {
 	s, ctx := newFolderSwap(t, "sub")
 	search := func(name string) string {
 		t.Helper()
-		result, err := Search(ctx, map[string]any{"pattern": "inside", "directory": filepath.Join(s.project, "sub", name)})
+		result, err := Search(ctx, map[string]any{"pattern": "inside", "path": filepath.Join(s.project, "sub", name)})
 		if err != nil {
 			t.Fatal(err)
 		}
