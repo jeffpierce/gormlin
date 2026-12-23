@@ -12,7 +12,6 @@ import "regexp"
 var (
 	summaryCookieHeaderPattern   = regexp.MustCompile(`(?i)(\b(?:cookie|set-cookie)\s*:\s*)[^\r\n]+`)
 	summaryCredentialFlagPattern = regexp.MustCompile(`(?i)((?:--?(?:cookie|password|passwd|token|secret|api[-_]?key|authorization|auth|user(?:name)?|data(?:-raw|-binary)?|body|content|json|input)|-d|-u)(?:\s+|=))("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s]+)`)
-	summaryURLCredentialPattern  = regexp.MustCompile(`(?i)(https?://[^/@\s:]+:)[^/@\s]+(@)`)
 	summaryDataURLPattern        = regexp.MustCompile(`(?i)\bdata:(?:[^,\s;]+)?(?:;[^,\s]*)?,[^,\s]+`)
 	// Preserve the summary-only fallback for abbreviated classic GitHub and
 	// long-term AWS credentials. Full provider token patterns live in RedactText.
@@ -21,7 +20,7 @@ var (
 
 // RedactOperatorSummary redacts a short operator-facing summary of tool
 // arguments: everything RedactText removes, plus credential flags, cookie
-// headers, URL user-info, data URLs, sensitive JSON fields and common
+// headers, data URLs, sensitive JSON fields and common
 // abbreviated provider token shapes.
 func RedactOperatorSummary(text string) (safe string, count int) {
 	// Balanced JSON must run before regex rules can remove quotes/delimiters.
@@ -29,22 +28,18 @@ func RedactOperatorSummary(text string) (safe string, count int) {
 	var rawCount int
 	safe, rawCount = RedactText(safe)
 	count += rawCount
-	keepPrefix := func(pattern *regexp.Regexp, groups int, suffix bool) {
+	keepPrefix := func(pattern *regexp.Regexp, groups int) {
 		safe = pattern.ReplaceAllStringFunc(safe, func(match string) string {
 			parts := pattern.FindStringSubmatch(match)
-			if len(parts) != groups {
+			if len(parts) != groups || noValue(match[len(parts[1]):]) {
 				return match
 			}
 			count++
-			if suffix {
-				return parts[1] + redactedValue + parts[2]
-			}
 			return parts[1] + redactedValue
 		})
 	}
-	keepPrefix(summaryCookieHeaderPattern, 2, false)
-	keepPrefix(summaryCredentialFlagPattern, 3, false)
-	keepPrefix(summaryURLCredentialPattern, 3, true)
+	keepPrefix(summaryCookieHeaderPattern, 2)
+	keepPrefix(summaryCredentialFlagPattern, 3)
 	safe = summaryDataURLPattern.ReplaceAllStringFunc(safe, func(string) string {
 		count++
 		return "data URL (content omitted)"
