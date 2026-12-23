@@ -9,26 +9,30 @@ import (
 	"strings"
 )
 
-// Use only this session's unambiguous catalog entry. Never interpret server
-// error prose as a schema, or copy it into a trusted host note.
-func (s *runtimeSession) numberHint(tool string, arguments json.RawMessage) string {
+// toolDescriptor is this session's one current catalog entry for a tool, nil
+// when there is none or more than one.
+func (s *runtimeSession) toolDescriptor(tool string) json.RawMessage {
 	s.mu.RLock()
+	defer s.mu.RUnlock()
 	var descriptor json.RawMessage
-	if !s.catalogStale && !s.retired {
-		for _, item := range s.catalog {
-			if item.Name == tool {
-				if descriptor != nil {
-					descriptor = nil
-					break
-				}
-				descriptor = item.Descriptor
+	if s.catalogStale || s.retired {
+		return nil
+	}
+	for _, item := range s.catalog {
+		if item.Name == tool {
+			if descriptor != nil {
+				return nil
 			}
+			descriptor = item.Descriptor
 		}
 	}
-	s.mu.RUnlock()
-	if descriptor == nil {
-		return ""
-	}
+	return descriptor
+}
+
+// numberHint names a field the tool's schema types as a number and the call
+// sent as text. It repeats no argument value and no key the schema does not
+// declare, and copies nothing from the server's error.
+func numberHint(descriptor, arguments json.RawMessage) string {
 	var desc, args map[string]any
 	if json.Unmarshal(descriptor, &desc) != nil || json.Unmarshal(arguments, &args) != nil {
 		return ""
@@ -39,8 +43,8 @@ func (s *runtimeSession) numberHint(tool string, arguments json.RawMessage) stri
 var hintKey = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9]{0,47}$`)
 var hintNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 
-// Show one concrete type correction, not a validation verdict or a retry.
-// Limit host text to simple argument keys and exact JSON number literals.
+// quotedNumberHint reports a type mismatch, not a valid replacement: the
+// field's other rules may refuse the same number unquoted.
 func quotedNumberHint(schema, value any, path string, depth int) string {
 	node, ok := schema.(map[string]any)
 	if !ok || depth > 6 {
@@ -48,22 +52,23 @@ func quotedNumberHint(schema, value any, path string, depth int) string {
 	}
 	switch v := value.(type) {
 	case map[string]any:
+		// A pattern can add rules to any key, declared or not.
+		if node["patternProperties"] != nil {
+			return ""
+		}
 		props, ok := node["properties"].(map[string]any)
 		if !ok && node["properties"] != nil {
 			return ""
 		}
 		for _, key := range slices.Sorted(maps.Keys(v)) {
-			if !hintKey.MatchString(key) {
+			child, named := props[key]
+			field := path + "." + key
+			if !named {
+				child, field = node["additionalProperties"], path+".*"
+			} else if !hintKey.MatchString(key) {
 				continue
 			}
-			child, named := props[key]
-			if !named {
-				if node["patternProperties"] != nil {
-					continue
-				}
-				child = node["additionalProperties"]
-			}
-			if hint := quotedNumberHint(child, v[key], path+"."+key, depth+1); hint != "" {
+			if hint := quotedNumberHint(child, v[key], field, depth+1); hint != "" {
 				return hint
 			}
 		}
@@ -92,7 +97,7 @@ func quotedNumberHint(schema, value any, path string, depth int) string {
 		if numeric == "" || (numeric == "integer" && strings.ContainsAny(v, ".eE")) {
 			return ""
 		}
-		return fmt.Sprintf("MCP input schema: for %s use the JSON number %s, not the text %q. Leave integer and number fields unquoted. Gormlin did not change or retry the call.", path, v, v)
+		return fmt.Sprintf("The tool's input schema types %s as %s, and this call sent it as quoted text. JSON numbers are written without quotes. Gormlin did not change or retry the call.", path, numeric)
 	}
 	return ""
 }
