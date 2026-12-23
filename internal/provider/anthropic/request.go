@@ -220,13 +220,17 @@ func translateMessages(turns []Turn, binding seam.BindingCoordinate, images *gen
 		current := make([]apiContentBlock, 0, len(turn.Content.Blocks))
 		toolResults := make([]apiContentBlock, 0)
 		afterToolResult := false
+		lead := "" // white space waiting for the text after it (foldBlank)
 		for blockIndex, block := range turn.Content.Blocks {
 			if block.Type == seam.ContentBlockReasoning && turn.Role != "assistant" {
 				return nil, refuseDetail("invalid_reasoning_continuation", fmt.Sprintf("turn %d block %d has thinking outside the assistant role", turnIndex, blockIndex))
 			}
 			images.track(block)
 			var send bool
-			if block, send = omitted.strip(turn.Role, block); !send {
+			if block, send = omitted.strip(block); !send {
+				continue
+			}
+			if block, lead, send = omitted.foldBlank(turn.Role, block, lead, current); !send {
 				continue
 			}
 			if turn.Role == "assistant" && block.Type == seam.ContentBlockImage {

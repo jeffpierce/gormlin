@@ -2,6 +2,7 @@ package anthropic
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -82,9 +83,56 @@ func TestEmptyAssistantTextIsNotSentToClaude(t *testing.T) {
 	}
 }
 
-// Claude's own format on a block that is not thinking is a damaged history.
-func TestOwnPartOnTheWrongBlockIsStillRefused(t *testing.T) {
-	for _, format := range []string{seam.AnthropicThinkingSignatureV1, seam.AnthropicRedactedThinkingV1} {
+// Gemini signs a part that is only a line break. Claude refuses it as a block
+// of its own, so the text beside it carries it; the order of the turn stays.
+func TestBlankTextJoinsTheTextBesideIt(t *testing.T) {
+	signed := &seam.ProviderPartState{Format: seam.GeminiThoughtSignatureV1, Binding: switchtest.Binding("gemini"), Signature: "sealed"}
+	text := func(s string, part *seam.ProviderPartState) seam.ContentBlock {
+		return seam.ContentBlock{Type: seam.ContentBlockText, Text: s, ProviderPart: part}
+	}
+	call := seam.ContentBlock{Type: seam.ContentBlockToolUse, ProviderPart: signed, ToolCall: &seam.ToolCall{ID: "call", Name: "lookup", Arguments: json.RawMessage(`{}`)}}
+	result := seam.ContentBlock{Type: seam.ContentBlockToolResult, ToolResult: &seam.ToolResult{ToolCallID: "call", Content: seam.TextContent("found")}}
+	for name, c := range map[string]struct {
+		blocks []seam.ContentBlock
+		want   string
+	}{
+		"between two lines": {[]seam.ContentBlock{text("a := 1", nil), text("\n", signed), text("b := 2", nil)}, `text "a := 1\n", text "b := 2"`},
+		"before the text":   {[]seam.ContentBlock{text("\n", signed), text("\t", nil), text("b := 2", signed)}, `text "\n\tb := 2"`},
+		"beside a call":     {[]seam.ContentBlock{text("\n", signed), call, result, text("\n", signed), text("done", nil), text("", signed)}, `tool_use, tool_result, text "\ndone"`},
+		"alone":             {[]seam.ContentBlock{text("\n", signed)}, ``},
+	} {
+		req := switchtest.Request(switchtest.Binding("anthropic"))
+		req.History.Entries = []seam.TranscriptEntry{{Input: seam.TextContent("hello"), Response: &seam.Content{Blocks: c.blocks}}}
+		wire, _, err := encodeChat(req)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		var body apiRequest
+		if err := json.Unmarshal([]byte(wire), &body); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, message := range body.Messages[1:] {
+			for _, block := range message.Content {
+				switch {
+				case block.Text == nil:
+					got = append(got, block.Type)
+				case *block.Text != "the new message":
+					got = append(got, block.Type+" "+strconv.Quote(*block.Text))
+				}
+			}
+		}
+		if sent := strings.Join(got, ", "); sent != c.want {
+			t.Errorf("%s: sent %s, want %s", name, sent, c.want)
+		}
+	}
+}
+
+// Claude's own format on a block that is not thinking, or a format no provider
+// writes, is a damaged history.
+func TestDamagedPartIsStillRefused(t *testing.T) {
+	for _, format := range []string{seam.AnthropicThinkingSignatureV1, seam.AnthropicRedactedThinkingV1, "", "anthropic.thinking-signature.v0"} {
 		part := &seam.ProviderPartState{Format: format, Binding: switchtest.Binding("anthropic"), Signature: "sealed"}
 		for _, block := range []seam.ContentBlock{{Type: seam.ContentBlockText, Text: "text", ProviderPart: part}, {Type: seam.ContentBlockToolUse,
 			ProviderPart: part, ToolCall: &seam.ToolCall{ID: "call", Name: "lookup", Arguments: json.RawMessage(`{}`)}}} {

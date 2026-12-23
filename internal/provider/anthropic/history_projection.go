@@ -96,31 +96,43 @@ func nonReplayableThinkingReason(block seam.ContentBlock, binding seam.BindingCo
 // provider made it or Claude cannot take it.
 type OmittedParts struct {
 	ForeignParts int // another provider's opaque parts; the block's own content is sent
-	EmptyText    int // assistant text blocks with nothing to say
+	EmptyText    int // assistant text blocks without a visible character (foldBlank)
 }
 
 // strip leaves another provider's opaque part off one block: it means nothing
 // to Claude, and the block's text, call or image is sent as if it were not
-// there. send=false leaves out a block that then has nothing to send: another
-// provider's reasoning, or text that only carried its signature. Claude
-// refuses an empty text block, so one without a part (Gemini writes those too)
-// is left out of an assistant turn as well. Claude's own parts stay as they
-// are, and one on a block that cannot have it is still refused as damage
-// (translateContentBlock).
-func (o *OmittedParts) strip(role string, block seam.ContentBlock) (seam.ContentBlock, bool) {
+// there. send=false leaves out that provider's reasoning. Only the formats
+// other providers write are foreign: Claude's own part on a block that cannot
+// have it, and a part whose format is blank or unknown, stay and are refused
+// as damage (translateContentBlock).
+func (o *OmittedParts) strip(block seam.ContentBlock) (seam.ContentBlock, bool) {
 	part := block.ProviderPart
-	foreign := part != nil && part.Format != seam.AnthropicThinkingSignatureV1 && part.Format != seam.AnthropicRedactedThinkingV1
-	if foreign {
-		o.ForeignParts++
-		block.ProviderPart = nil
-		if role == "assistant" && block.Type == seam.ContentBlockReasoning {
-			return block, false
-		}
+	if part == nil || part.Format != seam.GeminiThoughtSignatureV1 && part.Format != seam.OpenAIEncryptedReasoningV1 {
+		return block, true
 	}
-	if role == "assistant" && block.Type == seam.ContentBlockText && block.ProviderPart == nil &&
-		(block.Text == "" || (foreign && strings.TrimSpace(block.Text) == "")) {
-		o.EmptyText++
-		return block, false
+	o.ForeignParts++
+	block.ProviderPart = nil
+	return block, block.Type != seam.ContentBlockReasoning
+}
+
+// foldBlank takes assistant text without a visible character, which Claude
+// refuses as a block of its own. Gemini writes such parts, and their white
+// space is content (the line break between two lines of code), so it goes on
+// the end of the text before it or, through lead, on the front of the text
+// after it. With no text beside it, it separates nothing and is left out.
+func (o *OmittedParts) foldBlank(role string, block seam.ContentBlock, lead string, current []apiContentBlock) (seam.ContentBlock, string, bool) {
+	if role != "assistant" || block.Type != seam.ContentBlockText || block.ProviderPart != nil {
+		return block, "", true
 	}
-	return block, true
+	if strings.TrimSpace(block.Text) != "" {
+		block.Text = lead + block.Text
+		return block, "", true
+	}
+	o.EmptyText++
+	if n := len(current) - 1; n >= 0 && current[n].Type == "text" {
+		joined := *current[n].Text + block.Text
+		current[n].Text = &joined
+		return block, "", false
+	}
+	return block, lead + block.Text, false
 }
