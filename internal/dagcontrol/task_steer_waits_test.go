@@ -57,6 +57,24 @@ func TestForcefulSteerWithdrawsAnOpenHold(t *testing.T) {
 	}
 }
 
+// The withdrawal does not wait for the turn to end: a hold left open between
+// two turns would keep the steer's turn from starting.
+func TestSteerWithdrawsAHoldAtOnce(t *testing.T) {
+	s := openSteerRig(t, t.TempDir(), map[string][]reply{"play": {{calls: []seam.ToolCall{call("dag_hold", `{"question":"Red or blue?"}`)}}}})
+	id := s.submit(seam.DAGTaskSpec{Key: "play"})
+	s.untilState(id, "play", "held")
+	origin := s.provider.seen("play")[0].origin.Work.WorkOriginID
+	steer, err := s.store.SteerTask(s.ctx, origin, "agent:prime:main")
+	if err != nil || steer.Over != "" || steer.WithdrawnHold == nil {
+		t.Fatalf("steer = %+v %v", steer, err)
+	}
+	ruling, err := s.store.RuleHold(s.ctx, seam.DAGHoldRulingCommand{Endpoint: s.endpoint, CommandID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(), RunID: id, TaskID: s.task(id, "play").TaskID, HoldID: steer.WithdrawnHold.HoldID, Action: "reply", Reply: "Blue."})
+	if err != nil || ruling.Applied || ruling.Disposition != "withdrawn" {
+		t.Fatalf("ruling = %+v %v", ruling, err)
+	}
+	s.untilState(id, "play", "running")
+}
+
 func TestCancelAfterAForcefulSteerEndsTheTask(t *testing.T) {
 	never := make(chan struct{})
 	for _, action := range []seam.DAGTaskAction{seam.DAGActionCancel, "stop_run"} {
@@ -79,7 +97,9 @@ func TestCancelAfterAForcefulSteerEndsTheTask(t *testing.T) {
 			s.conversations.SignalTaskTurn()
 			wantOneWake(t, s.turnRig, 1)
 			// The text that no turn will carry is refused on its receipt.
-			s.until("the steer to be refused", func() bool { return strings.Contains(s.logs.String(), "to_state=refused_no_effect reason=jobs_task_over") })
+			s.until("the steer to be refused", func() bool {
+				return strings.Contains(s.logs.String(), "to_state=refused_no_effect reason=jobs_task_over")
+			})
 			time.Sleep(100 * time.Millisecond)
 			wantTurns(t, s.turnRig, "play", 1)
 		})

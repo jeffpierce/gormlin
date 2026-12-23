@@ -151,6 +151,13 @@ func settleHolds(r *runDoc, seen []observed) bool {
 				changed = true
 				break
 			}
+			if withdrawnBySteer(h, o) {
+				h.State, h.UpdatedAt = holdWithdrawn, now()
+				h.Generation++
+				r.appendLog("worker_hold_withdrawn", string(h.TaskID), string(h.AttemptID), "its turn was interrupted by a steer from "+o.open.TaskTurn.InterruptedBy, "")
+				changed = true
+				break
+			}
 			if o.attempt != h.AttemptID || o.latest.ResultID == "" {
 				continue
 			}

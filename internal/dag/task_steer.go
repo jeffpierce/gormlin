@@ -83,6 +83,13 @@ func openHold(r *runDoc, attempt seam.OpaqueID) *holdDoc {
 	return nil
 }
 
+// withdrawnBySteer reports a question the interrupted turn asked in the moment
+// between SteerTask and its end: the steer closes that one too.
+func withdrawnBySteer(h *holdDoc, o observed) bool {
+	return o.attempt == h.AttemptID && o.open != nil && !o.live && h.State == holdOpen &&
+		o.open.TaskTurn.InterruptedBy != "" && h.Operation == string(o.open.Source.OperationID)
+}
+
 // lastTurn is the newest saved turn of the attempt and how many turns in a row
 // up to it had no successful tool call. A turn a steer ended before it did
 // anything neither adds to that count nor resets it.

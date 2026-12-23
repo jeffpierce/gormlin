@@ -75,7 +75,7 @@ func (s *Store) JudgeTaskTurn(ctx context.Context, obs seam.ChildResultObservati
 	}
 	decision, turnError := "finished", ""
 	switch {
-	case obs.Outcome != seam.OutcomeCompleted && !(finished && (steered || obs.Outcome == seam.OutcomeFailed)) && !(steered && obs.Outcome == seam.OutcomeCancelled):
+	case obs.Outcome != seam.OutcomeCompleted && !(finished && obs.Outcome == seam.OutcomeFailed) && !(steered && obs.Outcome == seam.OutcomeCancelled):
 		decision = string(obs.Outcome)
 	case finished:
 		if obs.Outcome != seam.OutcomeCompleted {

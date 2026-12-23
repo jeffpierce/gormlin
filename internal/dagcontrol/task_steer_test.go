@@ -110,6 +110,20 @@ func TestForcefulSteerAndTheTurnLimits(t *testing.T) {
 		if turns := wantTurns(t, s.turnRig, "play", 4); task.Reason != "not_finished: no_progress" || !strings.Contains(turns[3].input, newWay) {
 			t.Fatalf("reason %q, fourth turn %+v", task.Reason, turns[3])
 		}
+		for _, line := range strings.Split(s.logs.String(), "\n") {
+			if strings.Contains(line, "decision=interrupted_by_steer") && !strings.Contains(line, "turns_without_progress=2 ") {
+				t.Fatalf("the interrupted turn was counted: %s", line)
+			}
+		}
+	})
+	t.Run("no_progress around it", func(t *testing.T) {
+		s := openSteerRig(t, t.TempDir(), map[string][]reply{"play": {idle, {wait: never}, idle, idle, {text: "Must not run."}}})
+		id := s.submit(seam.DAGTaskSpec{Key: "play"})
+		first := s.operation(id, "play")
+		s.until("the second turn", func() bool { return len(s.provider.seen("play")) == 2 })
+		s.wantInterrupted(s.agentSteers(first, "forceful", newWay))
+		s.untilState(id, "play", "failed")
+		wantTurns(t, s.turnRig, "play", 4) // turns 1, 3 and 4 are the three
 	})
 }
 
@@ -137,6 +151,24 @@ func TestSteersBeforeTheNextTurnAreAllDeliveredInOrder(t *testing.T) {
 	wantOneWake(t, s.turnRig, 1)
 }
 
+// The steer's text is the next turn's, even when the running turn reaches a
+// tool boundary between the queueing and the interrupt.
+func TestTheInterruptedTurnDoesNotTakeTheSteerItself(t *testing.T) {
+	release := make(chan struct{})
+	s := openSteerRig(t, t.TempDir(), map[string][]reply{"play": append([]reply{{calls: []seam.ToolCall{call("web_search", `{}`)}, wait: release}, {text: "Later."}}, finishesNewWay()...)})
+	id := s.submit(seam.DAGTaskSpec{Key: "play"})
+	s.until("the first turn", func() bool { return len(s.provider.seen("play")) == 1 })
+	if _, err := s.conversations.SubmitInboxControl(s.ctx, seam.LiveControlBegin{CommandID: seam.NewOpaqueID(), Action: seam.LiveControlSteer, Mode: "forceful", Text: newWay,
+		Actor: seam.LiveControlActor{PrincipalID: s.endpoint.PrincipalID, Endpoint: &s.endpoint}, Target: seam.LiveControlTarget{OperationID: s.operation(id, "play")}}); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	s.untilState(id, "play", "completed")
+	if turns := wantTurns(t, s.turnRig, "play", 2); !strings.Contains(turns[1].input, newWay) || strings.Contains(turns[1].input, stillOpen) {
+		t.Fatalf("second turn = %+v", turns[1])
+	}
+}
+
 // After task_complete no steer interrupts anything or starts a turn.
 func TestSteerAfterTaskCompleteIsRefused(t *testing.T) {
 	closing := make(chan struct{})
@@ -157,6 +189,12 @@ func TestSteerAfterTaskCompleteIsRefused(t *testing.T) {
 	}
 	refused("forceful", "TOO LATE 1", "already called task_complete")
 	refused("graceful", "TOO LATE 2", "already called task_complete")
+	// One that lands in the same moment as the call cuts only the closing message.
+	judged, err := s.store.JudgeTaskTurn(s.ctx, seam.ChildResultObservation{ChildWorkOriginID: s.provider.seen("play")[0].origin.Work.WorkOriginID, Outcome: seam.OutcomeCancelled,
+		Source: seam.ChildResultSource{Kind: "provider_result", OperationID: operation}}, seam.TaskTurnFacts{SteeredBy: "agent:prime:main"})
+	if err != nil || judged.Outcome != seam.OutcomeCompleted || judged.TaskTurn.Open {
+		t.Fatalf("a finished task whose closing message was cut = %+v %v", judged, err)
+	}
 	close(closing)
 	s.untilState(id, "play", "completed")
 	wantOneWake(t, s.turnRig, 1)
