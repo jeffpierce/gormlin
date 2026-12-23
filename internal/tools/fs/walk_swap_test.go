@@ -214,6 +214,36 @@ func TestRuledWalkJudgesWhatEachLinkLedTo(t *testing.T) {
 	}
 }
 
+// The same for the ignore files two folders link to: the second folder's leads
+// to another name of a denied one by then, whose patterns must not count.
+func TestWalkJudgesTheIgnoreFileEachLinkLedTo(t *testing.T) {
+	for _, tier := range []seam.PermissionTier{seam.PermissionTierPlan, seam.PermissionTierProject, seam.PermissionTierFull} {
+		s := newSwapFixture(t)
+		s.needFileLinks()
+		s.rule("fs.search", "shut/ig.txt", seam.PermissionDeny)
+		s.rule("fs", "ig.txt", seam.PermissionAlwaysAllow)
+		s.write("shut/ig.txt", "late.txt")
+		s.write("ig.txt", "none")
+		s.write("x/i/a/z/early.txt", "needle early")
+		s.write("x/i/b/late.txt", "needle late")
+		s.linkFile("ig.txt", "x/i/a/.gitignore")
+		s.linkFile("ig.txt", "x/i/b/.gitignore")
+		swapped := false
+		testHookBeforeEnumerate = func(path string) { // a's ignore file was read by now
+			if path == s.at("x/i/a/z") {
+				swapped = true
+				s.rename("ig.txt", "aside.txt")
+				s.check(os.Link(s.at("shut/ig.txt"), s.at("ig.txt")))
+			}
+		}
+		result := s.call(tier, map[string]any{"action": "search", "directory": "x/i", "pattern": "needle"})
+		testHookBeforeEnumerate = nil
+		if !swapped || !strings.Contains(result.Content, "needle early") || !strings.Contains(result.Content, "needle late") {
+			t.Errorf("%s, swapped %v: %s", tier, swapped, result.Content)
+		}
+	}
+}
+
 // The same for a root that is a file: a search of one named file.
 func TestRuledSearchOfOneFileReadsOnlyWhatWasDecided(t *testing.T) {
 	for _, tier := range []seam.PermissionTier{seam.PermissionTierPlan, seam.PermissionTierFull} {

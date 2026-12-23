@@ -2,6 +2,7 @@ package fs
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -45,9 +46,12 @@ func (w *boundedWalk) ignoreOpener(ctx context.Context, action string, omissions
 		if file == nil {
 			return nil, readRefused(ctx, action, verdict)
 		}
-		if w.rules != nil && !w.rules.ShowsLink(verdict.Path, nil) {
-			_ = file.Close()
-			return nil, errEntryDenied // decide logged the rule
+		if w.rules != nil { // the rules decide about the file that was opened
+			info, err := file.Stat()
+			if err != nil || !w.rules.ShowsLink(verdict.Path, info) {
+				_ = file.Close()
+				return nil, errors.Join(errEntryDenied, err) // decide logged the rule
+			}
 		}
 		return file, nil
 	}
