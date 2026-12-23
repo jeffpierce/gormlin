@@ -69,6 +69,12 @@ func openFailed(raw string, verdict ReadVerdict, err error) (ReadVerdict, error)
 // be allowed, and it must be the file the verdict was given for, if it was
 // given for one. The verdict it returns names the file as the system does.
 func (b *ReadBoundary) confirmOpen(file *os.File, raw string, verdict ReadVerdict) (ReadVerdict, bool) {
+	if b == nil { // nothing to be inside of
+		if !verdict.isChecked(file) {
+			return replacedVerdict(raw, verdict.Path, notTheCheckedEntry), false
+		}
+		return verdict, true
+	}
 	final, err := finalPathOf(file)
 	if err != nil && !errors.Is(err, pathid.ErrUnsupported) {
 		// The platform can name an open file and failed to: the open is not
@@ -138,6 +144,9 @@ func replacedVerdict(raw, path, cause string) ReadVerdict {
 	return ReadVerdict{Path: path, PathClass: ReadPathReplaced, Rule: ReadRuleBoundary, Cause: cause,
 		Reason: readRefusalPrefix + "only what it checked, and " + quoted(raw) + readReplacedWords}
 }
+
+// Target is what the entry led to when it was checked, nil for nothing.
+func (v ReadVerdict) Target() os.FileInfo { return v.checked }
 
 // Names reports whether info is of the file or folder the verdict was given for.
 func (v ReadVerdict) Names(info os.FileInfo) bool {

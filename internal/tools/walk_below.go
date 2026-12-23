@@ -7,32 +7,38 @@ import (
 	"strings"
 )
 
+// Below is a place inside a folder that is left out, and what was there when it
+// was decided.
+type Below struct {
+	Rel  string
+	info os.FileInfo
+}
+
+// Is reports whether the entry the walk came to is the one decided about.
+func (b Below) Is(info os.FileInfo) bool { return os.SameFile(b.info, info) }
+
 // ShownBelow returns the paths inside a folder that is left out where the
 // decision changes back, relative to it: what a more exact rule still allows,
 // and a worker's checkout. The walk goes to them directly.
-func (w *WalkRules) ShownBelow(real string) []string {
-	type entry struct {
-		rel  string
-		info os.FileInfo
-	}
-	var shown []entry
+func (w *WalkRules) ShownBelow(real string) []Below {
+	var shown []Below
 	for _, rel := range w.ruledBelow(real) {
 		info := entryAt(real, rel)
-		if info != nil && !slices.ContainsFunc(shown, func(known entry) bool { // one entry, spelled two ways
-			return strings.EqualFold(known.rel, rel) && os.SameFile(known.info, info)
+		if info != nil && !slices.ContainsFunc(shown, func(known Below) bool { // one entry, spelled two ways
+			return strings.EqualFold(known.Rel, rel) && os.SameFile(known.info, info)
 		}) && w.decide(filepath.Join(real, rel)) {
-			shown = append(shown, entry{rel, info})
+			shown = append(shown, Below{rel, info})
 		}
 	}
-	var below []string
+	var below []Below
 	for _, at := range shown {
-		if !slices.ContainsFunc(shown, func(above entry) bool {
-			return above.info.IsDir() && pathBelow(above.info, filepath.Join(real, at.rel)) != ""
+		if !slices.ContainsFunc(shown, func(above Below) bool {
+			return above.info.IsDir() && pathBelow(above.info, filepath.Join(real, at.Rel)) != ""
 		}) {
-			below = append(below, at.rel)
+			below = append(below, at)
 		}
 	}
-	slices.Sort(below)
+	slices.SortFunc(below, func(a, b Below) int { return strings.Compare(a.Rel, b.Rel) })
 	return below
 }
 
@@ -106,5 +112,6 @@ func entryAt(folder, rel string) os.FileInfo {
 			return nil
 		}
 	}
+	os.SameFile(info, info) // see folderIdentity
 	return info
 }

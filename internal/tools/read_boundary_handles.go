@@ -20,6 +20,8 @@ type DirHandle struct {
 	root     *os.Root
 	verdict  ReadVerdict
 	decided  *decidedEntry // what a mutation in this folder was decided about
+	// identified: the last ReadDir told which file each entry is (walk_dir.go).
+	identified bool
 }
 
 // OpenDir opens an allowed verdict's folder and proves the handle.
@@ -55,7 +57,11 @@ func (b *ReadBoundary) proveDir(root *os.Root, verdict ReadVerdict, raw string) 
 func (d *DirHandle) Verdict() ReadVerdict { return d.verdict }
 
 // ReadDir lists the folder through its handle.
-func (d *DirHandle) ReadDir() ([]fs.DirEntry, error) {
+func (d *DirHandle) ReadDir() (entries []fs.DirEntry, err error) {
+	if d.boundary == nil {
+		entries, d.identified, err = pathid.ListAt(d.root)
+		return entries, err
+	}
 	self, err := d.root.Open(".")
 	if err != nil {
 		return nil, err
@@ -109,6 +115,9 @@ func (d *DirHandle) CheckChild(name, raw string) (fs.FileInfo, ReadVerdict, erro
 		return nil, ReadVerdict{}, err
 	}
 	b, entry := d.boundary, d.entryVerdict(name)
+	if b == nil {
+		return info, d.judged(name, info, entry), nil
+	}
 	for _, spelling := range []string{entry.Path, raw} {
 		if class, ok := b.credentialBySpelling(spelling); ok {
 			return info, credentialVerdict(entry.Path, class), nil
@@ -149,6 +158,9 @@ func (d *DirHandle) checkLink(name, raw string) ReadVerdict {
 // OpenSubdir opens the entry name, a plain folder, through this folder's
 // handle and proves the new handle. A refusal is a nil handle and nil error.
 func (d *DirHandle) OpenSubdir(name, raw string, verdict ReadVerdict) (*DirHandle, ReadVerdict, error) {
+	if d.boundary == nil {
+		return d.openJudgedDir(name, raw, verdict)
+	}
 	sub, err := d.root.OpenRoot(name)
 	if err != nil {
 		return nil, verdict, err
@@ -160,6 +172,9 @@ func (d *DirHandle) OpenSubdir(name, raw string, verdict ReadVerdict) (*DirHandl
 // from here, and confirms the open file, as OpenVerdict does. A refusal is a
 // nil file and nil error.
 func (d *DirHandle) OpenFile(name, raw string, verdict ReadVerdict) (*os.File, ReadVerdict, error) {
+	if d.boundary == nil {
+		return d.openJudged(name, raw, verdict)
+	}
 	info, err := d.root.Lstat(name)
 	if err != nil {
 		return nil, verdict, err

@@ -38,13 +38,13 @@ func newParityTree(t *testing.T) *parityTree {
 		for _, name := range []string{"a/ca/f1.txt", "a/ca/f2.txt", "a/da/f3.txt", "a/ign1.txt", "b/cb/f4.txt", "b/f5.txt", "b/only.txt", "f6.txt", "ign2.txt", ".gitignore"} {
 			path := filepath.Join(root, filepath.FromSlash(name))
 			if name != "b/only.txt" || root == p.checkout { // the worker made this one
-				writeFixtureFile(t, path, map[bool]string{true: "ign*.txt\n# needle", false: "needle"}[name == ".gitignore"])
+				writeFixtureFile(t, path, map[bool]string{true: "ign*.txt\n# needle", false: "first\nneedle in " + strings.ReplaceAll(path, ".", " ")}[name == ".gitignore"])
 			}
 			p.rulePaths = append(p.rulePaths, path, filepath.Dir(path))
 		}
 	}
 	for _, name := range []string{"top/f7.txt", "top/in/f8.txt", "top/side/f9.txt"} {
-		writeFixtureFile(t, f.at(name), "needle")
+		writeFixtureFile(t, f.at(name), "needle in "+strings.TrimSuffix(name, ".txt"))
 		p.rulePaths = append(p.rulePaths, f.at(name))
 	}
 	if err := os.Link(filepath.Join(p.checkout, "b", "cb", "f4.txt"), filepath.Join(p.checkout, "hard.txt")); err != nil {
@@ -109,7 +109,7 @@ func (p *parityTree) expected(action, start string) (want map[string]any, closed
 			rel, _ := filepath.Rel(start, path)
 			ignored = append(ignored, filepath.ToSlash(rel))
 		default:
-			shown = append(shown, path)
+			shown = append(shown, p.answer(action, path))
 		}
 	}
 	omitted := map[string]any{}
@@ -118,7 +118,9 @@ func (p *parityTree) expected(action, start string) (want map[string]any, closed
 			omitted[kind] = float64(count)
 		}
 	}
-	want = map[string]any{"count": float64(len(shown)), "examined": float64(len(shown)), "complete": left == 0, "shown": fmt.Sprint(shown)}
+	want = map[string]any{"count": float64(len(shown)), "examined": float64(len(shown)), "complete": left == 0}
+	slices.Sort(shown)
+	want["shown"] = fmt.Sprint(shown)
 	if len(omitted) > 0 {
 		want["omitted"] = omitted
 	}
@@ -126,6 +128,24 @@ func (p *parityTree) expected(action, start string) (want map[string]any, closed
 		want["ignored_matches"] = fmt.Sprint(ignored)
 	}
 	return want, closed, gaps
+}
+
+// answer is what a list or search says about a file it shows.
+func (p *parityTree) answer(action, path string) string {
+	p.t.Helper()
+	body, err := os.ReadFile(path)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if action == "list" {
+		return fmt.Sprintf("%s: %d bytes", path, len(body))
+	}
+	for i, line := range strings.Split(string(body), "\n") {
+		if strings.Contains(line, "needle") {
+			return fmt.Sprintf("%s:%d: %s", path, i+1, line) // each has one
+		}
+	}
+	return path
 }
 
 // walked is the answer the tool gives, in the form of expected.
@@ -140,12 +160,14 @@ func (p *parityTree) walked(action, start string) (map[string]any, string) {
 	if err := json.Unmarshal([]byte(result.Content), &got); err != nil || result.IsError {
 		p.t.Fatalf("%s %s: %s", action, start, result.Content)
 	}
-	names := func(key, field string) string {
+	names := func(key string) string {
 		list, _ := got[key].([]any)
 		found := []string{}
 		for _, entry := range list {
 			if file, ok := entry.(map[string]any); ok {
-				entry = file[field]
+				if entry = fmt.Sprintf("%v: %v bytes", file["path"], file["size"]); key == "matches" {
+					entry = fmt.Sprintf("%v:%v: %v", file["file"], file["line"], file["text"])
+				}
 			}
 			found = append(found, fmt.Sprint(entry))
 		}
@@ -153,12 +175,12 @@ func (p *parityTree) walked(action, start string) (map[string]any, string) {
 		return fmt.Sprint(found)
 	}
 	if action == "list" {
-		got["shown"] = names("files", "path")
+		got["shown"] = names("files")
 	} else {
-		got["shown"] = names("matches", "file")
+		got["shown"] = names("matches")
 	}
 	if _, ok := got["ignored_matches"]; ok {
-		got["ignored_matches"] = names("ignored_matches", "")
+		got["ignored_matches"] = names("ignored_matches")
 	}
 	omitted, _ := got["omitted"].(map[string]any)
 	notice := fmt.Sprint(got["notice"])
