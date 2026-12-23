@@ -11,6 +11,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/untrustedcontent"
 )
 
 const maxHostMCPReplyBytes = 4 << 20
@@ -30,7 +31,14 @@ func mcpHostToolResult(ctx context.Context, log *slog.Logger, callID, tool strin
 	if err := appendHostMCPContent(&result.Content, completion.provider.Content, 0, &budget, completion.canonical.OriginalResult); err != nil {
 		return hostMCPResultFallback(completion.canonical, completion.requestKey, "The full result is retained but this reply exceeds the native MCP rendering limit."), nil
 	}
-	if completion.canonical.OriginalResult != nil {
+	if supplement, compact := provider.MCPModelSupplement(completion.canonical.Metadata, completion.canonical.OriginalResult, true); compact {
+		result.StructuredContent = nil // already in the framed text
+		if supplement != "" {
+			if err := appendHostMCPText(&result.Content, supplement, &budget); err != nil {
+				return hostMCPResultFallback(completion.canonical, completion.requestKey, "The native reply projection exceeds its limit."), nil
+			}
+		}
+	} else if completion.canonical.OriginalResult != nil {
 		// MCP _meta is transport metadata; consumers need not show it to the
 		// model. Keep the retrieval handle in model-visible content as well.
 		kinds := make([]string, 0, len(completion.canonical.Content.Blocks))
@@ -59,7 +67,7 @@ func mcpHostToolResult(ctx context.Context, log *slog.Logger, callID, tool strin
 
 func hostMCPMetadata(result seam.ToolResult, requestKey string) map[string]any {
 	metadata := map[string]any{}
-	if len(result.Metadata) > 0 {
+	if _, compact := provider.MCPModelSupplement(result.Metadata, result.OriginalResult, true); !compact && len(result.Metadata) > 0 {
 		decoder := json.NewDecoder(bytes.NewReader(result.Metadata))
 		decoder.UseNumber()
 		_ = decoder.Decode(&metadata)
@@ -77,6 +85,9 @@ func hostMCPMetadata(result seam.ToolResult, requestKey string) map[string]any {
 
 func hostMCPResultFallback(result seam.ToolResult, requestKey, reason string) *hostMCPToolResult {
 	text := reason
+	if _, compact := provider.MCPModelSupplement(result.Metadata, result.OriginalResult, true); compact {
+		text += " " + untrustedcontent.Notice
+	}
 	if result.OriginalResult != nil {
 		text += " " + provider.ToolResultReadInstruction(*result.OriginalResult)
 	} else {

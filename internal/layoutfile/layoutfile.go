@@ -94,10 +94,11 @@ type Answer struct {
 
 // File is the single accessor for one layout path.
 type File struct {
-	mu    sync.Mutex
-	store *filestore.Store
-	name  string
-	path  string
+	mu            sync.Mutex
+	repairPending bool
+	store         *filestore.Store
+	name          string
+	path          string
 }
 
 var (
@@ -139,6 +140,9 @@ func (f *File) readLocked() (Layout, bool, error) {
 	if err != nil {
 		return Layout{}, false, err
 	}
+	if l.Version == Version {
+		f.filterSavedTabs(&l)
+	}
 	if err := l.validate(nil); err != nil {
 		return Layout{}, false, fmt.Errorf("%s: %w", f.path, err)
 	}
@@ -159,7 +163,21 @@ func (f *File) Update(fn func(*Layout)) error {
 	if err := l.validate(&onDisk); err != nil {
 		return fmt.Errorf("%s: %w", f.path, err)
 	}
-	return f.store.WriteJSON(f.name, l)
+	if f.repairPending {
+		// The damaged original stays readable beside the file that replaces it.
+		raw, err := os.ReadFile(f.path)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(f.path+".bak", raw, 0o600); err != nil {
+			return fmt.Errorf("keep the damaged layout before replacing it: %w", err)
+		}
+	}
+	if err := f.store.WriteJSON(f.name, l); err != nil {
+		return err
+	}
+	f.repairPending = false
+	return nil
 }
 
 // validate checks a layout; onDisk is the file an Update started from, nil for
@@ -193,4 +211,28 @@ func (l Layout) validate(onDisk *Layout) error {
 // same backing array and length.
 func sameList[T any](a, b []T) bool {
 	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+// Repeated reads (including Update's read) report the damage only once.
+func (f *File) filterSavedTabs(l *Layout) {
+	kept := l.Tabs[:0]
+	missingID, missingURL := 0, 0
+	for _, tab := range l.Tabs {
+		if tab.ID == "" {
+			missingID++
+		}
+		if tab.URL == "" {
+			missingURL++
+		}
+		if tab.ID != "" && tab.URL != "" {
+			kept = append(kept, tab)
+		}
+	}
+	skipped := len(l.Tabs) - len(kept)
+	if skipped > 0 && !f.repairPending {
+		slog.Warn("layout skipped unusable saved tabs", "module", "layout", "path", f.path, "skipped", skipped, "missing_id", missingID, "missing_url", missingURL)
+	}
+	f.repairPending = skipped > 0
+	clear(l.Tabs[len(kept):])
+	l.Tabs = kept
 }
