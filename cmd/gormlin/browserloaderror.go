@@ -35,7 +35,7 @@ func (b *browserWiring) applyLoadErrorLocked(tab *browserTabState, ev cef.Event)
 	// restored to an unreachable site is not saved as about:blank. A
 	// cancelled navigation (ERR_ABORTED) leaves the committed page.
 	if code != netErrAborted && failedURL != "" {
-		tab.URL = failedURL
+		tab.moveTo(failedURL)
 		if ev.Handle == b.activeHandle {
 			b.url = failedURL
 		}
@@ -90,7 +90,7 @@ type titleKept struct {
 // for. The returned entry id is empty when the history title was applied.
 func (b *browserWiring) observeTitleLocked(tab *browserTabState, ev cef.Event) titleKept {
 	tab.Title = ev.Title
-	tab.titlePending, tab.titleFile = false, tab.loaded.path
+	tab.titlePending, tab.titleFromFile = false, localAddress(tab.URL)
 	if ev.Handle != b.activeHandle {
 		return titleKept{}
 	}

@@ -67,10 +67,6 @@ func localReadsFrom(ctx context.Context) *localReads {
 // any Project boundary. It is false for the operator's own browser.
 func HasLocalReadRules(ctx context.Context) bool { return localReadsFrom(ctx) != nil }
 
-// LocalFilePlace is where path leads now, links and junctions followed: the
-// path the folder rules are matched with.
-func LocalFilePlace(path string) string { return placeAt(filepath.Clean(path)).Path }
-
 func (g *localReads) lookup(path string) localDecision {
 	g.mu.Lock()
 	defer g.mu.Unlock()

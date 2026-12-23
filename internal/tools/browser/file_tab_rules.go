@@ -6,23 +6,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// shownFile is the local file the rules decide about for a page at url. loaded
-// is the file its document came from, links followed ("" when not known). It
-// counts when the address leads somewhere else by now: the page still shows
-// what was loaded.
-func shownFile(url, loaded string) (path string, file bool, err error) {
-	path, file, err = tools.FileURLPath(url)
-	if loaded == "" || file && err == nil && tools.LocalFilePlace(path) == loaded {
-		return path, file, err
-	}
-	return loaded, true, nil
-}
-
-func admitFileURL(ctx context.Context, action, url, loaded string) error {
+func admitFileURL(ctx context.Context, action, url string) error {
 	if !tools.HasLocalReadRules(ctx) {
 		return nil
 	}
-	path, file, err := shownFile(url, loaded)
+	path, file, err := tools.FileURLPath(url)
 	if !file {
 		return nil
 	}
@@ -32,14 +20,35 @@ func admitFileURL(ctx context.Context, action, url, loaded string) error {
 	return tools.AdmitLocalReads(ctx, path)
 }
 
-// fileURLReadable never asks: one protected tab must not stop the agent from
-// seeing the others.
-func fileURLReadable(ctx context.Context, url, loaded string) bool {
+// ruledPage is what a run under folder rules may be told of a page without
+// reading it. The address is held to the rules for the path it names; it never
+// asks, so one protected tab does not hide the others. Page text is left out
+// for any local page: nothing here tells which file it was loaded from, and
+// read_page checks that. fromFile marks a title a local page reported before
+// the tab moved on.
+func ruledPage(ctx context.Context, url string, fromFile bool) (local, titled, named bool) {
 	if !tools.HasLocalReadRules(ctx) {
-		return true
+		return false, true, true
 	}
-	path, file, err := shownFile(url, loaded)
-	return !file || err == nil && tools.CheckLocalRead(ctx, path) == nil
+	path, local, err := tools.FileURLPath(url)
+	return local, !local && !fromFile, !local || err == nil && tools.CheckLocalRead(ctx, path) == nil
+}
+
+// viewTab is tab as the agent sees it in list_tabs.
+func viewTab(ctx context.Context, tab TabInfo) TabInfo {
+	local, titled, named := ruledPage(ctx, tab.URL, tab.TitleFromFile)
+	if !titled {
+		tab.Title = ""
+	}
+	if !named {
+		tab.URL, tab.Withheld = "", protectedPageWithheld
+	}
+	// A popup window's dialog is listed with the tab that opened it; a local
+	// page there has no origin.
+	if tab.Dialog != nil && (local || tools.HasLocalReadRules(ctx) && tab.Dialog.Origin == "") {
+		tab.Dialog = &DialogInfo{ID: tab.Dialog.ID, Kind: tab.Dialog.Kind}
+	}
+	return tab
 }
 
 // usesShownPage tells the actions that read or act on the page the tab shows
@@ -63,7 +72,7 @@ func (f *Family) admitNamedTab(ctx context.Context, action, id string) error {
 	}
 	for _, tab := range f.ListTabs().Tabs {
 		if tab.ID == id {
-			return admitFileURL(ctx, action, tab.URL, tab.File)
+			return admitFileURL(ctx, action, tab.URL)
 		}
 	}
 	return newError(CodeDenied, action, "The target tab is no longer available.", nil)
