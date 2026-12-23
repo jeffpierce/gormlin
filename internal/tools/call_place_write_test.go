@@ -132,8 +132,8 @@ func TestChangesInFullWorkOnlyWhereTheCallWasDecided(t *testing.T) {
 						if now := contentsOf(t, filepath.Dir(f.project)); now != before {
 							t.Errorf("files changed:\n%s\nwas:\n%s", now, before)
 						}
-						if moment == "before the rules" && strings.Contains(result.Content, "denies this") {
-							return // the rules were asked about the swapped place, and refused it
+						if (moment == "before the rules" || moment == "while asked") && strings.Contains(result.Content, "denies this") {
+							return // the rules were asked about the swapped place, for a move again after its question, and refused it
 						}
 						f.requireReplaced(action.name, result)
 					})
