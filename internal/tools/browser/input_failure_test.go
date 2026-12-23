@@ -80,3 +80,25 @@ func TestTypedInputKeepsTheUnknownEffect(t *testing.T) {
 		}
 	}
 }
+
+type pageChangingHost struct {
+	measuredInputHost
+	keys *int
+}
+
+func (h pageChangingHost) Key(context.Context, KeyEvent) error {
+	if *h.keys++; *h.keys > 3 {
+		return testNativeInputFailure{code: "input_document_changed"}
+	}
+	return nil
+}
+
+func TestTypingStopsWhenThePageChanges(t *testing.T) {
+	keys := 0
+	target := Target{Context: seam.BrowserReadContext{BrowserID: 7, FrameID: "frame", RendererID: "renderer", ContextID: "context"}, ObservedAt: "now"}
+	family := &Family{DOM: measuredInputDOM{target: target}, Host: pageChangingHost{measuredInputHost{observe: func(context.Context, string) {}}, &keys}}
+	_, err := family.typeIntoSelector(context.Background(), map[string]any{"selector": "input", "text": "secret", "submit": true})
+	if keys != 4 || err == nil || !strings.Contains(err.Error(), "The page changed: 3 of 6 characters were sent, the rest was not sent.") {
+		t.Fatalf("keys tried = %d, err = %v", keys, err)
+	}
+}

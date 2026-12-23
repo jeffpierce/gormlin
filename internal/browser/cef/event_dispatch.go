@@ -61,6 +61,9 @@ func (h *Host) dispatchEvent(ev Event) {
 		h.clearRendererGone(ev.Handle)
 	case EventBeforeClose:
 		h.failObservedRendererReads(ev.Handle, "closed")
+		h.reads.mu.Lock()
+		delete(h.reads.shown, ev.Handle)
+		h.reads.mu.Unlock()
 		h.mu.Lock()
 		delete(h.handles, ev.Handle)
 		delete(h.rendererGone, ev.Handle)

@@ -74,6 +74,7 @@ type readState struct {
 	mu      sync.Mutex
 	pending map[string]*readPending
 	input   map[Handle]*inputDelivery
+	shown   map[Handle]ReadContext // main-frame document per tab (input_document.go)
 }
 
 var readGlobalSequence atomic.Uint64

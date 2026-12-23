@@ -6,8 +6,7 @@
  * The older send_key_event drops that text on X11: CEF works the character out
  * again from the Windows key code on a US layout, so 'a' (0x61, keypad 1) typed
  * "1". send_keyboard_event forwards key and text to the renderer as given.
- * CEF ignores an event it finds invalid, or one sent while the page has no view;
- * the delivery observer then reports the stroke unconfirmed. */
+ * CEF ignores an event it finds invalid, or one sent while the page has no view. */
 int shim_linux_text_event(int handle, int type, int windows_key_code, int modifiers,
                           unsigned int dom_code, unsigned int character,
                           const unsigned short* units, int len) {

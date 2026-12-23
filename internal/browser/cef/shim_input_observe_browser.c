@@ -13,7 +13,7 @@ extern void goCefInputObservation(int handle, int browser_id,
 static cef_frame_t* input_frame(int handle, int browser_id) {
   shim_slot_t* slot = shim_slot_get(handle);
   cef_browser_t* browser = shim_table_get(handle);
-  if (!slot || !shim_kind_is_host_readable(slot->context_kind) ||
+  if (!slot || !(shim_kind_is_host_readable(slot->context_kind) || slot->context_kind == SHIM_CONTEXT_AGENT) ||
       !browser || (browser_id > 0 && browser->get_identifier(browser) != browser_id))
     return NULL;
   return browser->get_main_frame(browser);
