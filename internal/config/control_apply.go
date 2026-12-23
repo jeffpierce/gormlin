@@ -260,5 +260,15 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		}
 		c.Security = cloneSecurity(*security)
 	}
+	if edit := cmd.Patch.AlwaysAllow; edit != nil {
+		if cmd.Source != "permission_card" {
+			return Config{}, invalidPolicy("Only an answered permission card saves an Always allow rule this way.")
+		}
+		updated, err := ApplyAlwaysAllow(c.Security, *edit)
+		if err != nil {
+			return Config{}, err
+		}
+		c.Security = updated
+	}
 	return validateSnapshot(c)
 }

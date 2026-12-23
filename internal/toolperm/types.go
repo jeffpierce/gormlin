@@ -37,7 +37,7 @@ const (
 
 // Request describes one call. Subjects lists every rule subject the call
 // matches, most specific first (see SubjectChain); Scopes lists the call's
-// targets as scope strings.
+// targets as scope strings, and all of them have to be allowed.
 type Request struct {
 	Subjects []string
 	Agent    string
@@ -66,6 +66,9 @@ type Verdict struct {
 	RuleKey  string
 	Reason   string
 	Revision uint64
+	// Scope is what the decision is about: the scope of the call the rule or
+	// grant decided, or every scope that asks. Empty for a call without one.
+	Scope string
 	// GrantSubject and GrantScope say what a conversation grant or an
 	// "Always allow" rule would cover if the operator picks them.
 	GrantSubject            string
@@ -73,6 +76,11 @@ type Verdict struct {
 	conversationBinding     *conversationGrantBinding
 	issuerConversationScope string
 	noConversationApproval  bool
+	// parts are the decisions on each scope of a call with several, in order.
+	parts []Verdict
+	// askRules are the rules at Ask that made this an Ask, by key, when it is not
+	// RuleKey alone: the agent's own and the operator's, accepted and live.
+	askRules []string
 }
 
 // SubjectChain returns the subjects a call matches, most specific first. An MCP

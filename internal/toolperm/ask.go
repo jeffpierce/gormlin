@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,8 +39,11 @@ type cardOption struct {
 	option askuser.Option
 }
 
-func cardOptions(subject, scope, agent string) []cardOption {
-	rule := fmt.Sprintf("Saved rule: %s for %s on %s.", subject, agent, scope)
+// cardOptions says what each answer covers: conversation and always are the
+// scopes a grant and a saved rule would be about.
+func cardOptions(subject, agent string, conversation, always []string) []cardOption {
+	rule := fmt.Sprintf("Saved rule: %s for %s on %s.", subject, agent, scopeNames(always))
+	scope := scopeNames(conversation)
 	if len(rule) > askuser.MaxOptionDescriptionChars {
 		rule = rule[:askuser.MaxOptionDescriptionChars-3] + "..."
 	}
@@ -50,6 +54,19 @@ func cardOptions(subject, scope, agent string) []cardOption {
 		{ChoiceAlways, askuser.Option{Label: "Always allow", Description: rule}},
 		{ChoiceDeny, askuser.Option{Label: "Deny", Description: "Refuse it. Type your own reply instead to tell the agent why."}},
 	}
+}
+
+// scopeNames names several scopes only where all of them fit an option. The
+// question shows each one.
+func scopeNames(scopes []string) string {
+	names := strings.Join(scopes, " and ")
+	switch {
+	case len(scopes) < 2 || len(names) <= 150:
+		return names
+	case slices.Contains(scopes, "*"):
+		return "* and each target you are asked about"
+	}
+	return "each target you are asked about"
 }
 
 func boundedOptionDescription(value string) string {
@@ -66,7 +83,7 @@ func cardQuestion(req Request, v Verdict, intro string) string {
 	} else {
 		b.WriteString("Allow this call?")
 	}
-	fmt.Fprintf(&b, "\n\nAction: %s\nAgent: %s\nTarget: %s", req.Subject(), agentOrStar(req.Agent), previewScope(req.Scopes))
+	fmt.Fprintf(&b, "\n\nAction: %s\nAgent: %s\nTarget: %s", req.Subject(), agentOrStar(req.Agent), previewTargets(req, v))
 	if req.Risk != "" {
 		fmt.Fprintf(&b, "\nRisk: %s", req.Risk)
 	}
@@ -85,15 +102,18 @@ func cardQuestion(req Request, v Verdict, intro string) string {
 // caller owns the operator-wait lifetime. An error means no decision was made.
 func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro string) (Decision, error) {
 	started := time.Now()
-	options := cardOptions(v.GrantSubject, v.GrantScope, agentOrStar(req.Agent))
+	always := v.eachAsked(func(ask Verdict) string { return ask.GrantScope })
+	conversation := v.eachAsked(func(ask Verdict) string {
+		if b := ask.conversationBinding; b != nil {
+			return b.scope
+		}
+		return ask.GrantScope
+	})
+	options := cardOptions(v.GrantSubject, agentOrStar(req.Agent), conversation, always)
 	if v.noConversationApproval {
 		options = append(options[:1], options[2:]...)
-	} else if b := v.conversationBinding; b != nil {
-		if b.helper {
-			options[1].option.Description = "For just this agent, its originating operator, and the shown targets. Until Gormlin stops; revoke in Admin."
-		} else {
-			options[1].option.Description = boundedOptionDescription("Until Gormlin stops, for " + b.scope + ". Never saved; revoke in Admin.")
-		}
+	} else if b := v.conversationBinding; b != nil && b.helper {
+		options[1].option.Description = "For just this agent, its originating operator, and the shown targets. Until Gormlin stops; revoke in Admin."
 	}
 	cardOpts := make([]askuser.Option, len(options))
 	for i, o := range options {
@@ -102,6 +122,9 @@ func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro strin
 	askScope := v.GrantSubject + "\x00" + v.GrantScope
 	if v.conversationBinding != nil {
 		askScope += fmt.Sprintf("\x00%x", v.conversationBinding.key)
+	}
+	for _, part := range v.parts { // the answer is for these rules at these scopes
+		askScope += "\x00" + strings.Join([]string{string(part.Outcome), part.Source, part.RuleKey, part.Scope, part.GrantScope}, "\x00")
 	}
 	reply, err := a.deps.Questions.Wait(ctx, askuser.Identity{
 		ConversationID: seam.OpaqueID(req.ConversationID), OperationID: seam.OpaqueID(req.OperationID),
@@ -121,7 +144,7 @@ func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro strin
 	a.log.Log(ctx, level, "tool permission asked", "module", "tools", "receipt", true,
 		"operation_id", req.OperationID, "tool_call_id", req.ToolCallID, "conversation_id", req.ConversationID,
 		"subject", req.Subject(), "agent", agentOrStar(req.Agent), "source", v.Source, "rule", v.RuleKey,
-		"scopes", req.Scopes, "grant_scope", v.GrantScope,
+		"scopes", req.Scopes, "asked_scope", v.Scope, "grant_scope", strings.Join(always, ", "),
 		"config_revision", v.Revision, "outcome", reply.Outcome, "choice", string(decision.Choice),
 		"wait_ms", time.Since(started).Milliseconds(), "error", errText(err), "cause", decision.RefusalCause)
 	return decision, err
@@ -161,16 +184,22 @@ func (a *Authority) settle(ctx context.Context, req Request, v Verdict, options 
 				return Decision{Choice: choice, RefusalCause: "operator_grant_revoked", Reason: "The operator’s permissions changed while this action waited. No action was taken."}, nil
 			}
 		}
-		grant, err := a.addGrant(req, v.GrantSubject, v.GrantScope, v.conversationBinding)
+		grants, err := a.addGrants(req, v)
 		if err != nil {
 			return Decision{Choice: choice}, err
 		}
-		a.log.Info("conversation grant added", "module", "tools", "receipt", true, "grant_id", grant.ID,
-			"conversation_id", grant.ConversationID, "subject", grant.Subject, "scope", grant.Scope, "agent", grant.Agent)
-		return Decision{Allowed: true, Choice: choice, ConversationGrantID: grant.ID}, nil
+		for _, grant := range grants {
+			a.log.Info("conversation grant added", "module", "tools", "receipt", true, "grant_id", grant.ID,
+				"conversation_id", grant.ConversationID, "subject", grant.Subject, "scope", grant.Scope, "agent", grant.Agent)
+		}
+		return Decision{Allowed: true, Choice: choice, ConversationGrantID: a.approvalID(v, grants)}, nil
 	case ChoiceAlways:
-		if err := a.saveAlways(ctx, req, v); err != nil {
+		saved, err := a.saveAlways(ctx, req, v)
+		if err != nil {
 			return Decision{Choice: choice}, err
+		}
+		if !saved {
+			return Decision{Choice: choice, RefusalCause: "permission_rule_changed", Reason: "The operator’s permissions changed while this action waited. Nothing was saved and no action was taken."}, nil
 		}
 		return Decision{Allowed: true, Choice: choice}, nil
 	default:
@@ -179,32 +208,28 @@ func (a *Authority) settle(ctx context.Context, req Request, v Verdict, options 
 }
 
 // saveAlways stores "Always allow" as a rule through the config authority, so
-// it is a revision with a receipt like any other security change. A rule with
-// the same subject, agent and scope has its level replaced.
-func (a *Authority) saveAlways(ctx context.Context, req Request, v Verdict) error {
-	view, err := a.deps.Config.ReadConfig(ctx)
-	if err != nil {
-		return fmt.Errorf("could not read settings to save the rule: %w", err)
-	}
-	rule := seam.PermissionRule{Subject: v.GrantSubject, Agent: agentOrStar(req.Agent), Scope: v.GrantScope, Level: seam.PermissionAlwaysAllow}
-	next := seam.SecurityConfig{Sandboxes: view.Security.Sandboxes, Egress: view.Security.Egress}
-	replaced := false
-	for _, existing := range view.Security.Permissions {
-		if existing.Subject == rule.Subject && existing.Agent == rule.Agent && existing.Scope == rule.Scope {
-			existing.Level, replaced = rule.Level, true
-		}
-		next.Permissions = append(next.Permissions, existing)
-	}
-	if !replaced {
-		next.Permissions = append(next.Permissions, rule)
+// it is a revision with a receipt like any other security change.
+// Several scopes that ask are saved in one revision. It saves nothing and
+// reports false when a rule came while the card was open that denies the call
+// or asks what the card did not show: the answer would replace or outrank it.
+func (a *Authority) saveAlways(ctx context.Context, req Request, v Verdict) (bool, error) {
+	edit := seam.AlwaysAllowEdit{Stands: func(live []seam.PermissionRule) bool {
+		now := eachScope(req, func(one Request) Verdict { return a.evaluateScope(live, 0, one) })
+		return now.Outcome == Allow || now.Outcome == Ask && v.Answers(now)
+	}}
+	for _, scope := range v.eachAsked(func(ask Verdict) string { return ask.GrantScope }) {
+		edit.Rules = append(edit.Rules, seam.PermissionRule{Subject: v.GrantSubject, Agent: agentOrStar(req.Agent), Scope: scope, Level: seam.PermissionAlwaysAllow})
 	}
 	receipt, err := a.deps.Config.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(),
-		Patch: seam.ConfigPatch{Security: &next}, Source: "permission_card"})
+		Patch: seam.ConfigPatch{AlwaysAllow: &edit}, Source: "permission_card"})
 	if err != nil {
-		return fmt.Errorf("could not save the Always allow rule: %w", err)
+		return false, fmt.Errorf("could not save the Always allow rule: %w", err)
+	}
+	if receipt.ErrorCode == seam.CodeConfigConflict {
+		return false, nil
 	}
 	if receipt.Outcome != "applied" {
-		return fmt.Errorf("could not save the Always allow rule: %s", receipt.Message)
+		return false, fmt.Errorf("could not save the Always allow rule: %s", receipt.Message)
 	}
-	return nil
+	return true, nil
 }

@@ -69,7 +69,7 @@ func (r *Registry) actionPermissionRecheck(ctx context.Context, e ExecutionConte
 		if a != nil {
 			live := inheritedVerdict(c, e, a, req, a.Evaluate(req))
 			if (boundID != "" && live.ConversationApprovalID() != boundID) ||
-				live.Outcome == toolperm.Deny || (live.Outcome == toolperm.Ask && (baseline.Outcome != toolperm.Ask || baseline.RuleKey != live.RuleKey || baseline.Source != live.Source)) {
+				live.Outcome == toolperm.Deny || (live.Outcome == toolperm.Ask && !baseline.Answers(live)) {
 				return operatorGrantRefused()
 			}
 		}

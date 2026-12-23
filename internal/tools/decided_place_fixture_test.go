@@ -36,7 +36,9 @@ type decidedFixture struct {
 	tier  seam.PermissionTier
 	agent seam.OpaqueID
 	grant *seam.OperatorGrantSnapshot
-	// decideOnly ends a call once it is decided.
+	// approve answers for a delete outside the project. decideOnly ends a call
+	// once it is decided.
+	approve    func(context.Context, toolperm.ExactEffect, func(context.Context) error) error
 	decideOnly bool
 }
 
@@ -84,6 +86,9 @@ func newDecidedFixture(t testing.TB) *decidedFixture {
 		}
 		if f.decideOnly {
 			return tools.TextResult("decided"), nil
+		}
+		if f.approve != nil {
+			ctx = tools.WithExactApproval(ctx, f.approve)
 		}
 		return fstools.Dispatch(workspace.WithDefaultRoot(ctx, workspace.Root{Path: f.project, Source: "test"}), policy, call.Arguments)
 	})

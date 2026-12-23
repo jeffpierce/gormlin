@@ -41,11 +41,15 @@ A rule has four parts:
 | Scope | `*` for anything, or one of `path:C:\folder`, `origin:https://host`, `mcp_server:name`, `palace_db:name`. |
 | Level | `Ask first`, `Always allow` or `Deny`. |
 
-The most specific matching rule wins. If two match equally, deny beats ask, and ask beats allow.
+The most specific matching rule wins. If two match equally, deny beats ask, and ask beats allow. A move or copy needs both places allowed, the one it takes from and the one it puts into.
 
 **Folders and files in lists and searches.** A folder or file an agent may not list (`fs.list`) or search (`fs.search`) is also left out when the agent lists or searches a folder above it: its name and its text do not appear, and the folder is not opened. A rule for `fs` covers both. This holds in Plan, Project and Full mode. A link is judged by where it leads. If a more specific rule still allows something inside a denied folder, only that is shown. Such a rule has to name the path inside the denied folder; a rule on a second name of the same file (a hard link) somewhere else does not bring it back. The agent is told how many entries were left out, not which ones.
 
 **Ask first** works the same way there: a list or search never stops to ask about something it meets, so that folder or file is left out too. When the agent names the folder itself, you are asked, and after your yes the list or search shows everything that rule covers.
+
+**Deleting and moving a folder.** An agent cannot delete a folder while something inside it is off limits for `fs.delete`, or move one while something inside it is off limits for `fs.move`. The whole call is refused, nothing is deleted or moved, and the agent is told that your rules protect something in there, not what. A rule for `fs` covers both. This holds in Project and Full mode, inside and outside the project. An **Ask first** rule on something inside counts as off limits too: you are not asked about it. The agent can delete or move that file or folder by its own name first, and then you are asked. A more specific **Always allow** still counts. A move is also refused when it would put something at a path your rules close to the agent.
+
+A link or junction inside the folder does not hold it back: only the link goes, and what it leads to stays as it is. A second name of a protected file (a hard link) does hold it back. The rules are checked right before the folder is deleted or moved; a rule you save after that does not stop a deletion that is already running.
 
 Under **Add a rule**, fill in **Subject**, **Agent**, **Scope** and **Level** and press **Add rule**. Subject, agent and scope are all required (use `*` for any), and a rule with the same subject, agent and scope cannot be added twice (remove it first to change its level). In the table you can change a rule's **Level** in place or **Remove** it. Nothing takes effect until **Save security settings**.
 

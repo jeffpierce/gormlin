@@ -16,11 +16,12 @@ type walkPlace struct {
 	info          os.FileInfo
 }
 
-// walkDecides has a call with path rules and no boundary record where raw
-// leads: the rules are matched with that place, and the walk starts nowhere else.
+// walkDecides has a list or search with path rules and no boundary record where
+// raw leads: the rules are matched with that place, and the walk starts nowhere
+// else. A delete or move is decided about every path it names.
 func walkDecides(ctx context.Context, resource Resource, roots []string) {
 	call := walkCallFrom(ctx)
-	if call == nil || resource.Kind != "path" || ReadBoundaryFrom(ctx) != nil || !HasPathRules(ctx) {
+	if call == nil || call.action != "list" && call.action != "search" || resource.Kind != "path" || ReadBoundaryFrom(ctx) != nil || !HasPathRules(ctx) {
 		return
 	}
 	lexical := lexicalScope(resource.Primary, roots)

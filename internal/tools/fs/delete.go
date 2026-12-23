@@ -59,6 +59,10 @@ func Delete(ctx context.Context, params map[string]any) (tools.ToolResult, error
 		return err
 	}
 	if plan.external {
+		// Before the operator is asked about a delete the rules do not allow.
+		if err := plan.checkInside(ctx); err != nil {
+			return tools.ToolResult{}, err // logged where it was decided
+		}
 		verified := false
 		if err := tools.ApproveExactEffect(ctx, plan.effect(), func(ctx context.Context) error {
 			if err := lockDelete(ctx); err != nil {
@@ -90,6 +94,10 @@ func Delete(ctx context.Context, params map[string]any) (tools.ToolResult, error
 	slog.DebugContext(ctx, "fs delete starting", "module", fsModule,
 		"action", "delete", "path", path, "recursive", recursive)
 	if removed, err := plan.execute(ctx, plan.external); err != nil {
+		var inside *tools.InsideRefusal
+		if errors.As(err, &inside) {
+			return tools.ToolResult{}, err // logged where it was decided
+		}
 		if removed == 0 && errors.Is(err, errDeleteTargetChanged) {
 			slog.InfoContext(ctx, "fs delete target changed", "module", fsModule, "receipt", true, "cause", "delete_target_changed")
 			return tools.ToolResult{}, newToolError(CodeDenied, errDeleteTargetChanged.Error(), nil)

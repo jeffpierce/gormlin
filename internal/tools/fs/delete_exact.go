@@ -194,6 +194,15 @@ func sameDeleteEntry(before, now os.FileInfo) bool {
 		(before.IsDir() || before.Size() == now.Size() && before.ModTime() == now.ModTime())
 }
 
+// checkInside refuses the delete of a folder when the operator's rules do not
+// allow this agent to delete something in it.
+func (p *deletePlan) checkInside(ctx context.Context) error {
+	if !p.entries[0].info.IsDir() {
+		return nil // decided when the call was
+	}
+	return tools.CheckInside(ctx, filepath.Join(p.parent, p.leaf), p.entries[0].info, "")
+}
+
 func (p *deletePlan) execute(ctx context.Context, checked bool) (int, error) {
 	if !checked {
 		if err := p.check(ctx); err != nil {
@@ -204,6 +213,9 @@ func (p *deletePlan) execute(ctx context.Context, checked bool) (int, error) {
 		return 0, err
 	}
 	mutationStep("rechecked")
+	if err := p.checkInside(ctx); err != nil {
+		return 0, err
+	}
 	if !p.external && p.entries[0].info.IsDir() {
 		if info, err := p.root.Lstat(p.leaf); err != nil || !sameDeleteEntry(p.entries[0].info, info) {
 			return 0, errDeleteTargetChanged

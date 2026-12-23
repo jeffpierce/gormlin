@@ -99,12 +99,8 @@ func allowedAgain(ctx context.Context, authority PermissionAuthority, execution 
 	}
 	boundary.again = append(boundary.again, func() bool {
 		live := inheritedVerdict(ctx, execution, authority, req, authority.Evaluate(req))
-		return live.Outcome == toolperm.Allow || sameAsk(live, decided)
+		return live.Outcome == toolperm.Allow || decided.Answers(live)
 	})
-}
-
-func sameAsk(a, b toolperm.Verdict) bool {
-	return a.Outcome == toolperm.Ask && b.Outcome == toolperm.Ask && a.Source == b.Source && a.RuleKey == b.RuleKey
 }
 
 // answeredInCall reports an Ask by a rule the operator already answered with

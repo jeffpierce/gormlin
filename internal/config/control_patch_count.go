@@ -82,5 +82,8 @@ func configPatchCount(p seam.ConfigPatch) int {
 	if p.Security != nil {
 		count++
 	}
+	if p.AlwaysAllow != nil {
+		count++
+	}
 	return count
 }

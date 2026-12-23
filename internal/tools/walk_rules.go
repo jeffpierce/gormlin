@@ -22,12 +22,12 @@ type PathRuleAuthority interface {
 
 var _ PathRuleAuthority = (*toolperm.Authority)(nil)
 
-// walkCall is one fs list or search as the permission authority sees it, at
-// every access level: the entries it meets are decided as a direct call of the
-// same action would be.
+// walkCall is one fs list, search, delete or move as the permission authority
+// sees it, at every access level: the entries it meets are decided as a direct
+// call of the same action would be.
 type walkCall struct {
 	paths     func() []string
-	evaluate  func(path string) toolperm.Verdict
+	evaluate  func(paths ...string) toolperm.Verdict
 	operator  func(path string) string // the path the operator's own rules see
 	checkout  string                   // where operator starts to give another path, empty for nowhere
 	operation string
@@ -42,13 +42,13 @@ func (r *Registry) withWalkCall(ctx context.Context, execution ExecutionContext,
 	r.mu.RLock()
 	authority := r.permission
 	r.mu.RUnlock()
-	if authority == nil || family != "fs" || action != "list" && action != "search" {
+	if authority == nil || family != "fs" || action != "list" && action != "search" && action != "delete" && action != "move" {
 		return ctx
 	}
 	rules, ok := authority.(PathRuleAuthority)
 	if !ok {
 		slog.WarnContext(ctx, "fs walk cannot see the operator's folder rules", "module", "tools", "action", action,
-			"operation_id", origin.OperationID, "cause", "the permission authority does not name its path rules", "effect", "denied entries are not left out")
+			"operation_id", origin.OperationID, "cause", "the permission authority does not name its path rules", "effect", "denied entries inside a folder are not seen")
 		return ctx
 	}
 	req := permissionRequest(ctx, execution, origin, call, family, action, nil, Resource{})
@@ -56,9 +56,12 @@ func (r *Registry) withWalkCall(ctx context.Context, execution ExecutionContext,
 		paths:    func() []string { return rules.PathScopes(execution.OperatorGrant, req) },
 		checkout: toolperm.OperatorCheckout(execution.OperatorGrant),
 		operator: func(path string) string { return toolperm.OperatorPath(execution.OperatorGrant, path) },
-		evaluate: func(path string) toolperm.Verdict {
+		evaluate: func(paths ...string) toolperm.Verdict {
 			at := req
-			at.Scopes = []string{"path:" + path}
+			at.Scopes = nil
+			for _, path := range paths {
+				at.Scopes = append(at.Scopes, "path:"+path)
+			}
 			return inheritedVerdict(ctx, execution, authority, at, authority.Evaluate(at))
 		}})
 }
@@ -69,10 +72,16 @@ func walkCallFrom(ctx context.Context) *walkCall {
 }
 
 func (c *walkCall) answeredYes(verdict toolperm.Verdict) bool {
-	return slices.ContainsFunc(c.answered, func(answered toolperm.Verdict) bool { return sameAsk(answered, verdict) })
+	return slices.ContainsFunc(c.answered, func(answered toolperm.Verdict) bool { return answered.Answers(verdict) })
 }
 
-// HasPathRules reports a list or search that a rule on some path can decide.
+// allows is the decision about an entry the call meets. It never asks the
+// operator: an Ask holds only when it was already answered for this call.
+func (c *walkCall) allows(verdict toolperm.Verdict) bool {
+	return verdict.Outcome == toolperm.Allow || verdict.Outcome == toolperm.Ask && c.answeredYes(verdict)
+}
+
+// HasPathRules reports an fs call that a rule on some path can decide.
 func HasPathRules(ctx context.Context) bool {
 	call := walkCallFrom(ctx)
 	return call != nil && len(call.paths()) > 0
@@ -199,12 +208,11 @@ func (w *WalkRules) ruledAt(real string, info fs.FileInfo) bool {
 	return true
 }
 
-// decide asks the authority. A walk never asks the operator: an Ask holds only
-// when the operator already answered it for this call.
+// decide asks the authority.
 func (w *WalkRules) decide(real string) bool {
 	w.evaluated++
 	verdict := w.call.evaluate(real)
-	if verdict.Outcome == toolperm.Allow || verdict.Outcome == toolperm.Ask && w.call.answeredYes(verdict) {
+	if w.call.allows(verdict) {
 		return true
 	}
 	if verdict.Outcome == toolperm.Ask {
@@ -214,7 +222,7 @@ func (w *WalkRules) decide(real string) bool {
 		w.rules = append(w.rules, verdict.RuleKey)
 	}
 	slog.Debug("fs walk path not permitted", "module", "tools", "operation_id", w.call.operation, "action", w.call.action,
-		"path", boundedTarget(real), "outcome", verdict.Outcome, "source", verdict.Source, "rule", verdict.RuleKey, "config_revision", verdict.Revision)
+		"path", boundedTarget(real), "outcome", verdict.Outcome, "source", verdict.Source, "rule", verdict.RuleKey, "scope", verdict.Scope, "config_revision", verdict.Revision)
 	return false
 }
 

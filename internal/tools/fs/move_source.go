@@ -52,6 +52,24 @@ func openMoveSource(ctx context.Context, path string, copyMode bool) (*moveSourc
 	return source, err
 }
 
+// checkInside refuses the move of a folder when the operator's rules do not
+// allow this agent to move something in it. What lies behind a link stays where
+// it is. A copy takes a single file, and an overwrite replaces nothing but a
+// file or an empty folder: the call itself was decided about those.
+func (s *moveSource) checkInside(ctx context.Context, destination string) error {
+	if s.folder == nil {
+		return nil
+	}
+	info, err := s.folder.lstat(s.name)
+	if err != nil {
+		return newToolError(CodePath, fmt.Sprintf("the source %q could not be looked at", s.path), err)
+	}
+	if !info.IsDir() {
+		return nil // decided when the call was
+	}
+	return tools.CheckInside(ctx, s.path, info, destination)
+}
+
 func (s *moveSource) close() {
 	if s == nil {
 		return
