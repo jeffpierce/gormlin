@@ -138,7 +138,8 @@ func (w *worktreeDoc) start(run *runDoc) string {
 	return run.WorktreeBase.Commit
 }
 
-// reportDoc is one log_completed / log_suggested entry from the attempt's worker.
+// reportDoc is the attempt's task_complete report (kind completed, at most one)
+// or one log_suggested entry.
 type reportDoc struct {
 	Sequence  int    `json:"sequence"`
 	Kind      string `json:"kind"`
@@ -153,6 +154,10 @@ type resultDoc struct {
 	Source     seam.ChildResultSource `json:"source"`
 	Outcome    string                 `json:"outcome"`
 	ObservedAt string                 `json:"observed_at"`
+	// Turn and Open are the result's seam.TaskTurn: the attempt's turn it ended,
+	// and whether the task went on after it.
+	Turn int  `json:"turn,omitempty"`
+	Open bool `json:"open,omitempty"`
 }
 
 type cancelDoc struct {

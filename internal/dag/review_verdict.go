@@ -38,6 +38,9 @@ func (s *Store) LogReviewVerdict(ctx context.Context, actor seam.LiveControlActo
 		if t.Spec.Reviews == "" {
 			return invalid("verdict_not_reviewer", "This task does not review another task (its spec has no reviews).")
 		}
+		if err := stoppedBeforeReport(ctx, r, a); err != nil {
+			return err
+		}
 		if a.Verdict != nil {
 			return held("verdict_logged", "This reviewer attempt already logged its verdict.")
 		}
@@ -53,6 +56,8 @@ func (s *Store) LogReviewVerdict(ctx context.Context, actor seam.LiveControlActo
 		return nil
 	})
 	if err != nil {
+		s.log.Log(ctx, refusalLevel(err), "DAG review verdict refused", refusalAttrs(err, "verdict not recorded", "module", "dag", "decision", decision, "run_id", target.RunID, "task_id", target.TaskID,
+			"attempt_id", target.AttemptID, "operation_id", actor.OperationID, "cause", diagnosticCause(err))...)
 		return seam.DAGReviewVerdict{}, err
 	}
 	if len(reasons) != originalBytes {

@@ -27,7 +27,7 @@ export function ChildResultProse({ client, result, child, agentName, title, onOp
   const outcome = indicator(result.outcome);
   return <article className="childResultProse" data-context-menu-message-id={result.result_id}
     data-context-menu-markdown={content?.join('\n\n') ?? ''} data-context-menu-failed="false">
-    <header><span className="childResultProse__avatar" aria-hidden="true">{initials(agentName)}</span><strong>{agentName}</strong><span>{title}</span><StatusIndicator state={outcome} /></header>
+    <header><span className="childResultProse__avatar" aria-hidden="true">{initials(agentName)}</span><strong>{agentName}</strong><span>{title}</span>{result.open ? <span>Turn {result.turn} ended; the task went on</span> : <StatusIndicator state={outcome} />}</header>
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Read saved response</summary>
       {loading && <p role="status">Reading this result…</p>}

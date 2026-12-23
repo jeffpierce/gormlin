@@ -50,16 +50,16 @@ func TestLocalWorkRolloverSettlementVisibility(t *testing.T) {
 		t.Fatalf("settling snapshot: %+v %v", snapshot, err)
 	}
 	cmd := seam.WorkDispatchCommand{WorkOriginID: origin, Sequence: 2, PreviousOperationID: operation, RolloverCommandID: command, Target: to}
-	requireSettlementRetry(t, validateWorkContinuationScope(ctx, cmd))
+	requireSettlementRetry(t, s.validateWorkContinuationScope(ctx, cmd))
 	wrong := cmd
 	wrong.PreviousOperationID = seam.NewOpaqueID()
-	if err := validateWorkContinuationScope(ctx, wrong); admissionErrorCause(err) != "work_continuation_predecessor" {
+	if err := s.validateWorkContinuationScope(ctx, wrong); admissionErrorCause(err) != "work_continuation_predecessor" {
 		t.Fatalf("wrong predecessor: %v", err)
 	}
 	work.mu.Lock()
 	work.stops[origin] = workStopEntry{}
 	work.mu.Unlock()
-	if err := validateWorkContinuationScope(ctx, cmd); admissionErrorCode(err) != seam.CodeCancelled {
+	if err := s.validateWorkContinuationScope(ctx, cmd); admissionErrorCode(err) != seam.CodeCancelled {
 		t.Fatalf("stop did not take priority: %v", err)
 	}
 	work.mu.Lock()
@@ -68,7 +68,7 @@ func TestLocalWorkRolloverSettlementVisibility(t *testing.T) {
 	hub.mu.Lock()
 	hub.rollovers[command].settling = false
 	hub.mu.Unlock()
-	if err := validateWorkContinuationScope(ctx, cmd); err != nil {
+	if err := s.validateWorkContinuationScope(ctx, cmd); err != nil {
 		t.Fatalf("settled continuation: %v", err)
 	}
 	snapshot.RolloverPending = false

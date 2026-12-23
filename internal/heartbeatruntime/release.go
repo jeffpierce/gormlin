@@ -96,7 +96,17 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 		return resolved, nil
 	}
 	if o.WakeOriginID != "" {
-		stop, stopErr := s.Conversations.StopWake(ctx, producer, seam.WakeStopCommand{CommandID: cmd.CommandID, WakeWorkOriginID: o.WakeOriginID, ProducerRevision: 1})
+		var resolved seam.HeartbeatOccurrence
+		var resolveErr error
+		save := func(receipt seam.WakeStopReceipt) error {
+			resolved, resolveErr = s.Store.ResolveOccurrence(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, Resolution: seam.HeartbeatResolutionOperatorReleased, ReferenceID: receipt.ReceiptID, HoldReason: "wake_stopped"})
+			return resolveErr
+		}
+		stop, stopErr := s.Conversations.StopWakeAfterSave(ctx, producer, seam.WakeStopCommand{CommandID: cmd.CommandID, WakeWorkOriginID: o.WakeOriginID, ProducerRevision: 1}, save)
+		if resolveErr != nil {
+			trace.refused("resolution_rejected", resolveErr)
+			return o, resolveErr
+		}
 		stopped := stopErr == nil && stop.Disposition == "stopped" && stop.Stop != nil
 		if !stopped && ended {
 			return s.releaseEnded(ctx, endpoint, cmd, o, trace)
@@ -111,10 +121,11 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 			return o, err
 		}
 		trace.withdrawn(stop)
-		resolved, resolveErr := s.Store.ResolveOccurrence(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, Resolution: seam.HeartbeatResolutionOperatorReleased, ReferenceID: stop.Stop.ReceiptID, HoldReason: "wake_stopped"})
-		if resolveErr != nil {
-			trace.refused("resolution_rejected", resolveErr)
-			return o, resolveErr
+		if resolved.OccurrenceID == "" { // replay of an earlier stop
+			if err := save(*stop.Stop); err != nil {
+				trace.refused("resolution_rejected", err)
+				return o, err
+			}
 		}
 		trace.released("wake_withdrawn", seam.HeartbeatResolutionOperatorReleased, stop.Stop.ReceiptID, "wake_stopped")
 		return resolved, nil

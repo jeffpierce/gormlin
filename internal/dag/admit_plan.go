@@ -156,6 +156,7 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	if p := task.Pending; p != nil {
 		input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: rejectionNote(p)})
 	}
+	input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: finishNote(task)})
 	plan.Command = seam.ChildCreateCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: producerRevision,
 		Source: parent, Destination: parent, ChildStandingAgentID: task.Spec.StandingAgentID,
 		Binding: binding, RouteModel: routeModel, ExpectedConfigRevision: currentRevision,

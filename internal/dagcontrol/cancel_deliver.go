@@ -203,6 +203,12 @@ func (s *Service) recordStop(w dag.CancelWork) {
 			return // deliverStop armed the retry
 		}
 	}
+	if w.Answered != "" {
+		s.cfg.Logger.Info("DAG stop repeated after a restart", "module", "dag", "receipt", true, "run_id", w.RunID, "task_id", w.TaskID, "attempt_id", w.AttemptID,
+			"work_origin_id", w.WorkOriginID, "recorded_response", w.Answered, "request_response", response, "cause", "restart_before_result_captured", "effect", "the open task ends as cancelled")
+		s.signal("cancel_progress", false)
+		return
+	}
 	if err := s.cfg.Store.RecordCancelResponse(s.ctx, w.RunID, w.AttemptID, w.CommandID, response); err != nil {
 		s.cfg.Logger.Warn("DAG cancel response not recorded", "module", "dag", "run_id", w.RunID, "attempt_id", w.AttemptID, "response", response, causeAttr(err),
 			"effect", "the stop was delivered; recording is retried at backoff")

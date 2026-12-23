@@ -81,6 +81,10 @@ export const elapsedText = (value: string | undefined, state: string, ended: str
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };
 
+/** "turn 2 of 5", or "turn 2" for a task without a turn limit; empty before the attempt's first turn. */
+export const turnText = (attempt: { readonly turn?: number; readonly max_turns?: number } | undefined): string =>
+  attempt?.turn ? `turn ${attempt.turn}${attempt.max_turns ? ` of ${attempt.max_turns}` : ''}` : '';
+
 /** An agent's display name from the run's agent summaries; the standing agent id only when no name was observed. */
 export const agentName = (agents: readonly DAGAgentSummary[], id: string): string =>
   agents.find((agent) => agent.standing_agent_id === id)?.display_name || id;

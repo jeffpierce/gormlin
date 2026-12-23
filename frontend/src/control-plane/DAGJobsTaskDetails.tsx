@@ -8,7 +8,7 @@ import { ReviewHoldPanel } from '../dag/ReviewHoldPanel';
 import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure';
 import { ChildResultProse } from './ChildResultProse';
 import { DAGJobsCostCoverage } from './DAGJobsCostCoverage';
-import { agentName, dateText, indicator, taskShownState } from './DAGJobsShared';
+import { agentName, dateText, indicator, taskShownState, turnText } from './DAGJobsShared';
 import type { DAGTaskActions } from './useDAGTaskActions';
 import { controlPlaneError } from './useControlPlane';
 import { reasonText } from './reasonText';
@@ -70,7 +70,7 @@ export function DAGJobsTaskDetails({ client, run, task, agents, hasHold, taskAct
 
 function Attempt({ client, agentName: name, task, attempt, current, taskById, opening, openError, onOpen }: { readonly client: HostClient; readonly agentName: string; readonly task: DAGTaskSnapshot; readonly attempt: DAGAttemptSnapshot; readonly current: boolean; readonly taskById: ReadonlyMap<string, DAGTaskSnapshot>; readonly opening: string | null; readonly openError: { readonly conversationId: string; readonly message: string } | null; readonly onOpen: (id: string) => Promise<void> }) {
   return <article className="dagJobs__attempt"><h4>{current ? 'Current attempt' : 'Earlier attempt'}</h4>
-    <p className="dagJobs__ids"><StatusIndicator state={indicator(attempt.state)} /> · started {dateText(attempt.created_at)}</p>
+    <p className="dagJobs__ids"><StatusIndicator state={indicator(attempt.state)} />{turnText(attempt) && ` · ${turnText(attempt)}`} · started {dateText(attempt.created_at)}</p>
     <button type="button" disabled={!attempt.child.conversation_id || opening !== null} onClick={() => { void onOpen(attempt.child.conversation_id); }}>{opening === attempt.child.conversation_id ? 'Opening child conversation…' : 'Open child conversation'}</button>
     {openError && openError.conversationId === attempt.child.conversation_id && <p className="dagJobs__error" role="alert"><CodedMessage text={openError.message} /></p>}
     {attempt.cancel_requested && <p>Cancellation requested.</p>}

@@ -22,6 +22,9 @@ type WorkDispatchCommand struct {
 	RolloverCommandID   OpaqueID    `json:"rollover_command_id,omitempty"`
 	InboxItems          []OpaqueID  `json:"inbox_items,omitempty"`
 	InboxBatch          []InboxItem `json:"inbox_batch,omitempty"`
+	// HostInput is the host's own message that opens the next turn of a Jobs
+	// task. A successor with no RolloverCommandID is such a turn.
+	HostInput string `json:"host_input,omitempty"`
 }
 
 // AcceptedWorkOrigin is host-stamped provenance, never authority supplied by a page.

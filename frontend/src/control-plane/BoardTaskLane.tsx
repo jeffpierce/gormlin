@@ -12,7 +12,7 @@ import type { DAGTaskActions } from './useDAGTaskActions';
 import { reasonText } from './reasonText';
 import { controlDispositionText } from './controlDisposition';
 import { hasQueuedRetry } from './taskControls';
-import { indicator, taskShownState } from './DAGJobsShared';
+import { indicator, taskShownState, turnText } from './DAGJobsShared';
 import { useNow } from './useNow';
 import { useRowMenu } from '../primitives/menu';
 import { bindRowMenu } from '../primitives/menu/rowMenuTypes';
@@ -152,7 +152,7 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, conversatio
       <StatusIndicator state={status} showWord={false} className="boardLane__glyph" />
       <div className="boardLane__agent"><button type="button" className="boardLane__agentToggle" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}><strong>{agentName}</strong></button>{agent.definition_refusal &&
         <small className="boardLane__definitionRefusal" title={`${agent.definition_refusal.code}: ${agent.definition_refusal.cause}`}>Definition unavailable</small>}</div>
-      <div className="boardLane__state"><span style={{ color: status.textColorToken }}>{statusWord}</span></div>
+      <div className="boardLane__state"><span style={{ color: status.textColorToken }}>{statusWord}</span>{turnText(attempt) && <small className="boardLane__turn">{turnText(attempt)}</small>}</div>
       <div className="boardLane__task"><button type="button" className="boardLane__taskLink" onClick={() => task && onInspect(task.task_id)} aria-disabled={!task} {...menu.triggerProps}>{title}</button></div>
       <div className="boardLane__progress" aria-label={progress.known ? `Progress ${progress.text} tasks completed` : 'Task progress not reported'}>
         <span className="boardLane__progressTrack" role="progressbar" aria-hidden="true" aria-valuemin={0} aria-valuemax={tasks.length || undefined} aria-valuenow={progress.known ? tasks.filter((item) => item.state === 'completed').length : undefined}>

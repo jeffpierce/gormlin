@@ -26,6 +26,9 @@ func TestFolderAroundACheckoutHonorsADenyAboveTheProject(t *testing.T) {
 		asWorker()
 		c.refuses("a rule above the operator's project")
 		c.rule("fs."+c.action, operator, seam.PermissionAlwaysAllow)
+		if c.action == "move" {
+			c.rule("fs.read", operator, seam.PermissionAlwaysAllow)
+		}
 		asWorker()
 		c.goesThrough("a more specific Allow on the operator's project")
 	})

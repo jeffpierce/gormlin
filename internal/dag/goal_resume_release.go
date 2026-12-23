@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
@@ -159,7 +160,10 @@ func (s *Store) HasGoalHeldWork() bool {
 	found := false
 	_ = s.readAll(func(all []*runDoc) error {
 		for _, r := range all {
-			if r.GoalID != "" && !terminalGoalDAGRun(r.State) && len(goalHeldTasks(r)) > 0 {
+			if r.GoalID == "" || terminalGoalDAGRun(r.State) {
+				continue
+			}
+			if len(goalHeldTasks(r)) > 0 || slices.ContainsFunc(r.Tasks, openWaitsForGoal) {
 				found = true
 				return nil
 			}
@@ -178,7 +182,7 @@ func goalHeldOnly(r *runDoc) bool {
 	for _, t := range r.Tasks {
 		switch {
 		case t.State == "completed" || t.State == "failed" || t.State == "cancelled":
-		case goalHeldTask(r, t):
+		case goalHeldTask(r, t) || openWaitsForGoal(t):
 			held = true
 		case t.State == "pending" && t.Current == "":
 			// waiting on a task that is held or finished; nothing runs for it

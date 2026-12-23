@@ -25,6 +25,9 @@ func submit(ctx context.Context, cfg Config, call tools.ToolCall, p params, acto
 	}
 	for _, task := range p.Tasks {
 		spec := seam.DAGTaskSpec{Key: task.Key, Title: task.Title, StandingAgentID: task.StandingAgentID, Instructions: task.Instructions, DependsOn: task.DependsOn, Effort: task.Effort, Reviews: task.Reviews}
+		if task.MaxTurns != nil {
+			spec.MaxTurns = *task.MaxTurns
+		}
 		if spec.Reviews != "" && !slices.Contains(spec.DependsOn, spec.Reviews) {
 			spec.DependsOn = append(append([]string(nil), spec.DependsOn...), spec.Reviews)
 		}

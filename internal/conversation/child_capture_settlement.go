@@ -123,7 +123,8 @@ func captureNextJob(job jobfiles.Job, rec childOriginRecord, latest *seam.ChildR
 		target := jobStateForOutcome(obs.Outcome)
 		stateKnown = job.State == target
 		if !stateKnown && job.Cause == "" {
-			stateKnown = (latest == nil && job.State == jobfiles.StateRunning) || (latest != nil && job.State == jobStateForOutcome(latest.Outcome))
+			stateKnown = (latest == nil && job.State == jobfiles.StateRunning) || (latest != nil && job.State == jobStateForOutcome(latest.Outcome)) ||
+				(job.State == jobfiles.StateRunning && openTurnRow(latest))
 		}
 		if stateKnown && (latest == nil || obs.ResultSequence > latest.ResultSequence) {
 			next.State = target
@@ -136,6 +137,12 @@ func captureNextJob(job jobfiles.Job, rec childOriginRecord, latest *seam.ChildR
 	}
 	next.Body = body
 	return jobfiles.PrepareActiveReplacement(next), stateKnown, nil
+}
+
+// openTurnRow reports a result that left its Jobs task open: the job runs again
+// while the task's next turn does (noteTaskTurnStart).
+func openTurnRow(obs *seam.ChildResultObservation) bool {
+	return obs != nil && obs.TaskTurn != nil && obs.TaskTurn.Open
 }
 
 // admissionEndsUnstartedChild reports whether a failed admission decision

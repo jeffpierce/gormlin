@@ -86,7 +86,18 @@ func (s *Service) qualify(schedule seam.HeartbeatSchedule) (uint64, seam.Convers
 // resumeQueueing goes on with a run that was claimed and not queued, in this
 // process or before a restart, in what is left of its window.
 func (s *Service) resumeQueueing(schedule seam.HeartbeatSchedule, o seam.HeartbeatOccurrence, now time.Time) {
-	if !now.Before(o.CreatedAt.Add(queueWindow)) {
+	paused := !schedule.Enabled || o.HoldReason == heartbeat.PausedBeforeQueue
+	expired := !now.Before(o.CreatedAt.Add(queueWindow))
+	// A rebuilt claim has no in-process failure note. Check the saved inbox
+	// before qualification or any decision that would end an unqueued run.
+	if (paused || expired || o.HoldReason == "") && s.recoverWake(o, now) {
+		return
+	}
+	if paused {
+		s.endUnqueued(o, heartbeat.PausedBeforeQueue)
+		return
+	}
+	if expired {
 		cause := o.HoldReason
 		if cause == "" {
 			cause = "not_queued_before_restart"
@@ -143,8 +154,45 @@ func (s *Service) admitRun(o seam.HeartbeatOccurrence) *queueBlock {
 	if err != nil {
 		return &queueBlock{cause: "wake_admission_failed", err: err, final: admissionFinal(err)}
 	}
-	attached, err := s.Store.AttachOccurrence(ctx, o.PrincipalID, o.OccurrenceID, admission.WorkOriginID)
-	if err != nil && attached.WakeOriginID != admission.WorkOriginID {
+	return s.attachRun(ctx, o, admission.WorkOriginID)
+}
+
+// recoverWake returns false only when the inbox confirms no admission.
+func (s *Service) recoverWake(o seam.HeartbeatOccurrence, now time.Time) bool {
+	ctx, cancel := context.WithTimeout(s.Lifetime, admissionTimeout)
+	defer cancel()
+	p, err := s.occurrenceProducer(s.Lifetime, o)
+	if err != nil {
+		s.resultUnread(o, err)
+		return true
+	}
+	id, taken, err := s.Conversations.FindHeartbeatWake(ctx, p, heartbeatInboxSourceRef(o))
+	if err != nil {
+		s.resultUnread(o, err)
+		return true
+	}
+	if id == "" {
+		return false
+	}
+	if block := s.attachRun(ctx, o, id); block != nil {
+		s.queueRun(o, now, block)
+		return true
+	}
+	s.notes.Clear("queue:" + string(o.OccurrenceID))
+	if taken != nil {
+		o.WakeOriginID = id
+		end, ended := wakeEnd(*taken, nil)
+		if !ended {
+			end = seam.HeartbeatOccurrenceResolution{Resolution: seam.HeartbeatResolutionInterrupted, HoldReason: heartbeat.RestartHoldReason}
+		}
+		s.resolveRun(ctx, o, end)
+	}
+	return true
+}
+
+func (s *Service) attachRun(ctx context.Context, o seam.HeartbeatOccurrence, id seam.OpaqueID) *queueBlock {
+	attached, err := s.Store.AttachOccurrence(ctx, o.PrincipalID, o.OccurrenceID, id)
+	if err != nil && attached.WakeOriginID != id {
 		return &queueBlock{cause: "occurrence_attach_failed", err: err}
 	}
 	if err != nil {
@@ -152,7 +200,7 @@ func (s *Service) admitRun(o seam.HeartbeatOccurrence) *queueBlock {
 		s.retryLater()
 		s.Logger.Warn("heartbeat.queueing_not_saved", "module", "heartbeat", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "cause", err.Error(), "effect", "the run is queued; its saved record is written again on a backoff")
 	}
-	s.Logger.Info("heartbeat.inbox_queued", "module", "heartbeat", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "work_origin_id", admission.WorkOriginID, "inbox_item_id", admission.WorkOriginID, "conversation_id", o.Destination.ConversationID)
+	s.Logger.Info("heartbeat.inbox_queued", "module", "heartbeat", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "work_origin_id", id, "inbox_item_id", id, "conversation_id", o.Destination.ConversationID)
 	return nil
 }
 
@@ -164,10 +212,13 @@ func (s *Service) logHold(schedule seam.HeartbeatSchedule, cause string, err err
 	s.notes.Fail(s.Logger, slog.LevelWarn, "hold:"+string(schedule.ScheduleID), cause, "heartbeat.runtime_hold", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "error", err.Error(), "effect", "due occurrence not claimed; retried on a backoff", "cause", cause)
 }
 
-// endUnqueued ends a run that was never queued as held. The store logs the end.
+// endUnqueued ends a run as held, or cancelled by Pause. The store logs the end.
 func (s *Service) endUnqueued(o seam.HeartbeatOccurrence, cause string) {
 	s.notes.Clear("queue:" + string(o.OccurrenceID))
 	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, "unqueued"), OccurrenceID: o.OccurrenceID, Resolution: seam.HeartbeatResolutionHeld, ReferenceID: o.OccurrenceID, HoldReason: cause}
+	if cause == heartbeat.PausedBeforeQueue {
+		cmd.Resolution = seam.HeartbeatResolutionCancelled
+	}
 	if _, err := s.Store.ResolveOccurrence(s.Lifetime, o.PrincipalID, cmd); err != nil {
 		s.retryLater()
 		s.Logger.Warn("heartbeat.occurrence_hold_failed", "module", "heartbeat", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "cause", cause, "hold_error", err.Error(), "effect", "the run is not ended yet; reconsidered on a backoff")

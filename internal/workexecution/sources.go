@@ -9,20 +9,40 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// outcomeSources reads every outcome source the child has now, however many pages that takes. The sources are ordered by
+// random ids, so the newest result can be on any page: a pass that read only some of them would settle the child, or
+// start its task's next turn, on an older turn.
+func (e *Executor) outcomeSources(ctx context.Context, producer *conversation.WorkProducer, origin seam.OpaqueID) ([]seam.ChildOutcomeSource, error) {
+	var sources []seam.ChildOutcomeSource
+	for after, pages := "", 1; ; pages++ {
+		page, err := e.store.ReadChildOutcomeSources(ctx, producer, origin, after, sourcePageSize)
+		if err != nil {
+			return nil, at("read_child_outcome_sources", err)
+		}
+		sources, after = append(sources, page.Sources...), page.ThroughKey
+		if !page.HasMore {
+			if pages > 1 {
+				e.log.Debug("child outcome sources read", "work_origin_id", safeID(origin), "pages", pages, "sources", len(sources))
+			}
+			return sources, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+}
+
 func (e *Executor) captureAndPublish(ctx context.Context, producer *conversation.WorkProducer, enrollment seam.WorkExecutionEnrollment, revision uint64) error {
 	key := string(enrollment.Command.WorkOriginID)
-	e.mu.Lock()
-	after := e.sourceCursor[key]
-	e.mu.Unlock()
-	page, err := e.store.ReadChildOutcomeSources(ctx, producer, enrollment.Command.WorkOriginID, after, pageSize)
+	sources, err := e.outcomeSources(ctx, producer, enrollment.Command.WorkOriginID)
 	if err != nil {
-		return at("read_child_outcome_sources", err)
+		return err
 	}
 	// The parent is read only when a result actually has to be published, so a finished child whose results
 	// the parent already holds never reads it: old children of archived or deleted conversations cost nothing.
 	var parent seam.ConversationCoordinate
 	parentRead := false
-	for _, source := range page.Sources {
+	for _, source := range sources {
 		cacheKey := key + "\x00" + source.Key
 		e.mu.Lock()
 		_, published := e.published[cacheKey]
@@ -70,18 +90,6 @@ func (e *Executor) captureAndPublish(ctx context.Context, producer *conversation
 			return err
 		}
 	}
-	// Retry the same source page after a failed capture or publication. Exact
-	// successful captures are replayable; advancing early could skip evidence.
-	e.mu.Lock()
-	if !page.HasMore {
-		delete(e.sourceCursor, key)
-	} else {
-		if _, exists := e.sourceCursor[key]; !exists && len(e.sourceCursor) >= maxCacheEntries {
-			e.sourceCursor = make(map[string]string)
-		}
-		e.sourceCursor[key] = page.ThroughKey
-	}
-	e.mu.Unlock()
 	return nil
 }
 

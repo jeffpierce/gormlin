@@ -17,7 +17,7 @@ func contextSummaryRequest(base seam.DispatchRequest, view, previous, source str
 	req.History = seam.Transcript{Conversation: base.History.Conversation}
 	req.WorkingTurns, req.Continuation, req.LiveControl, req.HostTools = nil, nil, nil, nil
 	req.AgentDefinition, req.Keyframe, req.Temperature = nil, "", nil
-	req.GoalInstructions = ""
+	req.GoalInstructions, req.HostPromptAppends = "", nil
 	req.RelatedGoalContext = nil
 	req.HostGoalControlEvents, req.HostGoalControlHistory = nil, nil
 	req.ContextCheckpointFact = nil

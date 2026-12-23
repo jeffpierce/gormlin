@@ -53,7 +53,7 @@ func TestCopyOrOverwriteOfAFolderChangesNothing(t *testing.T) {
 
 // A folder goes exactly when a direct call on every entry in it goes through
 // without asking. Random rules on folders, files, second names, missing paths
-// links that lead to them and the folders above, also for a worker whose checkout
+// links that lead to them, paths through a link in the folder and the folders above, also for a worker whose checkout
 // stands for the operator's project folder: around the folder, in it, or where a
 // move puts it.
 func TestFolderGoesExactlyWhenADirectCallOnEachEntryDoes(t *testing.T) {
@@ -73,7 +73,21 @@ func TestFolderGoesExactlyWhenADirectCallOnEachEntryDoes(t *testing.T) {
 				for range 4 {
 					paths = append(paths, c.project, filepath.Dir(operator), operator, c.at(mode.checkout))
 				}
+				writeFixtureFile(t, c.at("far/1.txt"), "far")
+				through := func(link string) { paths = append(paths, link, filepath.Join(link, "1.txt")) }
+				through(c.at("far"))
+				through(c.at("over"))
 				for _, root := range []string{c.work, c.moved} {
+					way := filepath.Join(root, "b", "way")
+					through(way)
+					if seen := toolperm.OperatorPath(&seam.OperatorGrantSnapshot{WorkspaceRoot: operator, ExecutionWorkspaceRoot: c.at(mode.checkout)}, way); mode.checkout != "" && seen != way {
+						through(seen)
+						if root == c.work {
+							writeFixtureFile(t, filepath.Join(filepath.Dir(seen), "1.txt"), "operator's")
+							writeFixtureFile(t, filepath.Join(filepath.Dir(operator), "far", "1.txt"), "operator's")
+							linkDir(t, filepath.Join(filepath.Dir(operator), "far"), seen)
+						}
+					}
 					for _, name := range names {
 						path := filepath.Join(root, filepath.FromSlash(name))
 						paths = append(paths, path, path, filepath.Dir(path))
@@ -88,10 +102,14 @@ func TestFolderGoesExactlyWhenADirectCallOnEachEntryDoes(t *testing.T) {
 				}
 				writeFixtureFile(t, c.at("beside.txt"), "beside")
 				linkDir(t, c.in("a/d"), c.at("rule-link"))
+				linkDir(t, c.in("b/way"), c.at("over")) // to far, by the link in the folder
 				went, stayed := 0, 0
 				for round := uint64(0); round < 300 && min(went, stayed) < mode.enough; round++ {
 					for _, name := range names {
 						writeFixtureFile(t, c.in(name), "body")
+					}
+					if _, err := os.Lstat(c.in("b/way")); err != nil {
+						linkDir(t, c.at("far"), c.in("b/way"))
 					}
 					if _, err := os.Lstat(c.in("hard.txt")); err != nil {
 						if err := os.Link(c.at("beside.txt"), c.in("hard.txt")); err != nil {

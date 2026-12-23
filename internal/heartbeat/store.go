@@ -129,13 +129,19 @@ func (s *Store) loadLocked() error {
 // persistLocked writes the schedule definitions, cadence and last-occurrence
 // record. Only the revision token is per-process and not saved.
 func (s *Store) persistLocked() error {
+	var paused []*seam.HeartbeatOccurrence
 	doc := settingsDoc{Schedules: make([]seam.HeartbeatSchedule, 0, len(s.schedules)), Claims: make(map[string]claimSnapshot)}
 	for _, item := range s.schedules {
 		saved := *item
 		saved.Revision, saved.Listening = 0, nil // Listening is a read-time projection, never saved
 		doc.Schedules = append(doc.Schedules, saved)
 		if o := s.occurrences[string(item.LastOccurrenceID)]; o != nil {
-			doc.Claims[string(item.ScheduleID)] = snapshotClaim(*o)
+			claim := snapshotClaim(*o)
+			if !item.Enabled && o.State == seam.HeartbeatOccurrencePending {
+				claim.Paused = true
+				paused = append(paused, o)
+			}
+			doc.Claims[string(item.ScheduleID)] = claim
 		}
 	}
 	sort.Slice(doc.Schedules, func(i, j int) bool { return doc.Schedules[i].ScheduleID < doc.Schedules[j].ScheduleID })
@@ -143,6 +149,9 @@ func (s *Store) persistLocked() error {
 		s.savePending = true
 		s.changed()
 		return fmt.Errorf("heartbeat: save schedules: %w", err)
+	}
+	for _, o := range paused {
+		o.HoldReason = PausedBeforeQueue
 	}
 	s.savePending = false
 	s.changed()

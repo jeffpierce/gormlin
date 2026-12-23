@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"sort"
@@ -22,6 +23,7 @@ type task struct {
 	DependsOn       []string               `json:"depends_on"`
 	Effort          string                 `json:"effort"`
 	Reviews         string                 `json:"reviews"`
+	MaxTurns        *int                   `json:"max_turns"`
 }
 
 type params struct {
@@ -64,10 +66,13 @@ func decode(raw []byte) (params, error) {
 				return p, errors.New(`Jobs system field "` + field + `" has incorrect casing; use action`)
 			}
 		}
-		return p, errors.New("Jobs system action is required; must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_completed, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
+		return p, errors.New("Jobs system action is required; must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
 	}
 	if err := json.Unmarshal(fields["action"], &action); err != nil {
-		return p, errors.New("invalid Jobs system arguments: action must be a string; must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_completed, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
+		return p, errors.New("invalid Jobs system arguments: action must be a string; must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
+	}
+	if action == "log_completed" {
+		return p, errors.New("Jobs system action log_completed is gone: call the task_complete tool with your report to finish the task")
 	}
 	decodeRaw := raw
 	if action != "spec_submit" {
@@ -118,6 +123,11 @@ func decode(raw []byte) (params, error) {
 		if p.Title == "" || len(p.Tasks) == 0 {
 			return p, errors.New("Jobs system spec_submit requires title and tasks")
 		}
+		for _, t := range p.Tasks {
+			if t.MaxTurns != nil && (*t.MaxTurns < 1 || *t.MaxTurns > 100) {
+				return p, fmt.Errorf("Jobs system task %q max_turns is %d; it must be 1 to 100, or left out for no cap", t.Key, *t.MaxTurns)
+			}
+		}
 	case "status":
 		allowed["run_id"], allowed["limit"], allowed["before_sequence"], allowed["detail"] = true, true, true, true
 	case "cancel", "retry", "accept_anyway", "retry_at", "cancel_task":
@@ -155,7 +165,7 @@ func decode(raw []byte) (params, error) {
 		if p.RunID == "" {
 			return p, errors.New("Jobs system stop_run requires run_id")
 		}
-	case "log_completed", "log_suggested":
+	case "log_suggested":
 		allowed["text"], allowed["run_id"] = true, true // the handler verifies any supplied run_id
 		if p.Text == "" {
 			return p, errors.New("Jobs system " + p.Action + " requires text")
@@ -166,7 +176,7 @@ func decode(raw []byte) (params, error) {
 			return p, errors.New("Jobs system log_verdict requires decision accept or reject, and text (the reasons) for a reject")
 		}
 	default:
-		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_completed, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
+		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
 	}
 	for field := range fields {
 		if !allowed[field] {
@@ -210,7 +220,7 @@ func dagActionFields(action string) map[string]bool {
 		add("run_id", "task_id", "expected_attempt_id", "text")
 	case "stop_run":
 		add("run_id")
-	case "log_completed", "log_suggested":
+	case "log_suggested":
 		add("text", "run_id")
 	case "log_verdict":
 		add("text", "decision", "run_id")

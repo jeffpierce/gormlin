@@ -92,7 +92,7 @@ func (c *normalComposition) stateSources(ctx context.Context) error {
 	if c.normal.browser.webmcp != nil {
 		c.normal.deps.StateSources = append(c.normal.deps.StateSources, c.normal.browser.webmcp)
 	}
-	c.normal.deps.StateSources = append(c.normal.deps.StateSources, c.pools, c.heartbeatStore, c.normal.palaceIndex, c.normal.localModels, c.normal.imports)
+	c.normal.deps.StateSources = append(c.normal.deps.StateSources, c.pools, w.heartbeatStore, c.normal.palaceIndex, c.normal.localModels, c.normal.imports)
 	if c.identity != nil {
 		c.normal.deps.StateSources = append(c.normal.deps.StateSources, c.identity)
 	}

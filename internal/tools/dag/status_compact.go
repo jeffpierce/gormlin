@@ -46,7 +46,9 @@ type compactTask struct {
 	Outcome          string             `json:"outcome,omitempty"`
 	Cause            string             `json:"cause,omitempty"`
 	Branch           string             `json:"branch,omitempty"`
-	Completed        string             `json:"log_completed,omitempty"`
+	Turn             int                `json:"turn,omitempty"`      // the turn the attempt is on, or that ended it
+	MaxTurns         int                `json:"max_turns,omitempty"` // the task's cap on an attempt's turns, when set
+	Completed        string             `json:"task_complete,omitempty"`
 	Suggested        string             `json:"log_suggested,omitempty"`
 	ReviewHold       *compactReviewHold `json:"review_hold,omitempty"`
 	GatedBy          seam.OpaqueID      `json:"gated_by,omitempty"`
@@ -127,7 +129,8 @@ func compactOne(t seam.DAGTaskSnapshot) compactTask {
 		}
 	}
 	c.AttemptID, c.Ordinal, c.OperationID, c.Outcome = a.AttemptID, a.Ordinal, a.OperationID, string(a.State)
-	if n := len(a.Results); n > 0 {
+	c.Turn, c.MaxTurns = a.Turn, a.MaxTurns
+	if n := len(a.Results); n > 0 && !a.Results[n-1].Open {
 		c.Outcome = string(a.Results[n-1].Outcome)
 	}
 	if c.Cause == "" {

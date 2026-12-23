@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/childreport"
@@ -25,7 +26,7 @@ const (
 	// shrinks (floor dependencyFinalTextFloor) to fit it.
 	dependencyContextBudget  = 256 << 10
 	dependencyFinalTextFloor = 2 << 10
-	// log_completed / log_suggested reports are each <= 4096 bytes; at most this
+	// log_suggested notes are each <= 4096 bytes; at most this
 	// many bytes of them (newest first) ride with each dependency.
 	dependencyReportsMax = 8 << 10
 )
@@ -63,7 +64,8 @@ type dependencyItem struct {
 const dependencyTranscriptNote = "The predecessor's full transcript is not included; it is retained unchanged under ref.result_id and child_conversation_id."
 
 // shapeDependency reduces one predecessor's observation to its final report,
-// its log_completed/log_suggested reports, its outcome and transcript counts.
+// its log_suggested notes, its outcome and transcript counts. The final report
+// of a task finished with task_complete already holds that report.
 func shapeDependency(run *runDoc, dep seam.DAGDependencyRef, key string, obs seam.ChildResultObservation) dependencyItem {
 	it := dependencyItem{Ref: dep, TaskKey: key, Source: obs.Source, Outcome: obs.Outcome, ChildConversationID: obs.Child.ConversationID,
 		Transcript: dependencyTranscript{Note: dependencyTranscriptNote}}
@@ -87,12 +89,7 @@ func shapeDependency(run *runDoc, dep seam.DAGDependencyRef, key string, obs sea
 	// Same selection as the parent-inbox delivery: a qualified report reference
 	// is authoritative; only observations captured before references existed
 	// fall back to the text after the last tool block.
-	var report *seam.Content
-	if obs.FinalAssistantReport != nil {
-		report = obs.FinalAssistantContent
-	} else {
-		report, _ = childreport.FinalAssistantContent(obs.Response, nil, obs.Source.OperationID)
-	}
+	report := childreport.ObservationReport(obs)
 	if report != nil {
 		var joined strings.Builder
 		for _, b := range report.Blocks {
@@ -105,15 +102,20 @@ func shapeDependency(run *runDoc, dep seam.DAGDependencyRef, key string, obs sea
 	}
 	it.FinalReportBytes = len(it.fullFinal)
 	if _, a := run.attempt(dep.AttemptID); a != nil {
+		reports := a.Reports
+		if ref := obs.FinalAssistantReport; ref != nil && ref.Kind == seam.AssistantReportTask {
+			// The final report already opens with the task_complete text.
+			reports = slices.DeleteFunc(slices.Clone(reports), func(r reportDoc) bool { return r.Kind == reportCompleted })
+		}
 		kept, size := 0, 0
-		for i := len(a.Reports) - 1; i >= 0 && size+len(a.Reports[i].Text) <= dependencyReportsMax; i-- {
-			size += len(a.Reports[i].Text)
+		for i := len(reports) - 1; i >= 0 && size+len(reports[i].Text) <= dependencyReportsMax; i-- {
+			size += len(reports[i].Text)
 			kept++
 		}
-		for _, r := range a.Reports[len(a.Reports)-kept:] {
+		for _, r := range reports[len(reports)-kept:] {
 			it.WorkerReports = append(it.WorkerReports, dependencyReport{Sequence: r.Sequence, Kind: r.Kind, Text: r.Text})
 		}
-		it.WorkerReportsOmitted = len(a.Reports) - kept
+		it.WorkerReportsOmitted = len(reports) - kept
 	}
 	return it
 }

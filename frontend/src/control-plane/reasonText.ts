@@ -22,6 +22,8 @@ const REASONS: Readonly<Record<string, string>> = {
   review_rejected_level_unknown: 'A reviewer rejected it; its level is unknown, so it was not escalated',
   review_no_higher_member: 'A reviewer rejected it; its pool has no member at a higher level',
   review_no_verdict: 'The reviewer finished without a verdict',
+  max_turns: 'Not finished: it used all its turns without completing the task',
+  no_progress: 'Not finished: three turns in a row without a successful tool call',
   goal_not_active: 'Waiting for the goal to be resumed',
   repository_discovery: 'Git could not determine whether the workspace can be isolated; check the host log for the cause',
   branch_discovery: 'Git could not determine the workspace branch; check the host log for the cause',

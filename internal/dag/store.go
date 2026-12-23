@@ -99,6 +99,7 @@ type CancelWork struct {
 	TaskID       seam.OpaqueID
 	AttemptID    seam.OpaqueID
 	WorkOriginID seam.OpaqueID
+	Answered     string // the response already on the run, when only the stop itself is owed again
 	stopProducer *stopTargetProducer
 }
 

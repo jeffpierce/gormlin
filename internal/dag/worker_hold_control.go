@@ -144,7 +144,7 @@ func (s *Store) ruleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand, by 
 		at := now()
 		if cmd.Action == "cancel" {
 			for _, res := range cur.Results {
-				if terminalAttempt(res.Outcome) {
+				if terminalAttempt(res.Outcome) && !res.Open {
 					m.Disposition = "already_terminal"
 					return errNoChange
 				}

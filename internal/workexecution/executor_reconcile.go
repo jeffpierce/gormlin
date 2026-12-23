@@ -217,16 +217,31 @@ func (e *Executor) reconcileOne(ctx context.Context, enrollment seam.WorkExecuti
 	if err := e.captureAndPublish(ctx, producer, enrollment, liveRevision); err != nil {
 		return false, err
 	}
+	if snapshot.OpenTurn == nil && snapshot.Invocation != nil && snapshot.Invocation.Result != nil && enrollment.Producer.Kind == seam.DAGRunWorkProducerKind {
+		// The capture above decided what this ended turn was to its task.
+		if snapshot, err = e.store.ReadWorkExecution(ctx, producer, enrollment.Command.WorkOriginID); err != nil {
+			return false, at("read_execution", err)
+		}
+	}
 	if snapshot.RolloverPending {
 		return false, nil
 	}
 	if e.settleTerminal(enrollment.Command.WorkOriginID, snapshot) {
 		return false, nil
 	}
-	if snapshot.Stop != nil || snapshot.OperatorStop != nil || (snapshot.Invocation != nil && !successorReady) || !allowSend {
+	if snapshot.Stop != nil || snapshot.OperatorStop != nil || !allowSend {
 		return false, nil
 	}
-	plan, err := e.plan(ctx, producer, enrollment, snapshot, liveRevision)
+	next, goesOn, err := e.nextTaskTurn(ctx, enrollment.Command.WorkOriginID, snapshot)
+	if err != nil {
+		return false, at("next_task_turn", err)
+	}
+	// After a restart an open task has no invocation; it must not read as a child that never started, whose
+	// plan would send the brief again.
+	if (snapshot.Invocation != nil && !successorReady || snapshot.OpenTurn != nil) && !goesOn {
+		return false, nil
+	}
+	plan, err := e.plan(ctx, producer, enrollment, snapshot, liveRevision, next)
 	if err != nil {
 		return false, err
 	}

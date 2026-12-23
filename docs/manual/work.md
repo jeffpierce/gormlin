@@ -115,6 +115,10 @@ If Gormlin cannot confirm that a run you created by hand was saved, Admin says "
 
 A run shows one of: Pending, Running, Complete, Failed, Canceled, `held` or `interrupted`. A task shows `pending`, `ready`, `running`, `held`, `completed`, `failed`, `cancelled` or `interrupted`. When a task's reason adds something, it shows under the task as "Reason: ...".
 
+A task ends when its worker says it is finished, not when one of its turns ends. If a turn ends before that, Gormlin starts another turn in the same worker conversation and tells the worker its task is still open; that message reads **Automated work**, not **You**. If you typed something to the worker in the meantime, your message starts the next turn instead. An answer to a worker's question that came after its turn had ended goes with your message. The task stays `running` throughout, and its state shows the turn it is on: "turn 2", or "turn 2 of 5" when the task has a turn limit (`max_turns`, 1 to 100, set by the agent that submits the run). Cancel, Stop and a paused goal prevent the next turn. Once the worker has said it is finished, the task is completed however its last message ends, also when you stop that message.
+
+An attempt that uses all its turns, or has three turns in a row without a successful tool call, fails: "Not finished: it used all its turns without completing the task" or "Not finished: three turns in a row without a successful tool call". Its worktree, commits and conversation are kept, tasks that depend on it do not start, and you can retry it.
+
 ### The Jobs tab
 
 The left column is **Job run list** with the filters **All**, **Running**, **Holds** and **Failed**, each with a count. Runs are grouped under **Active**, **Today** and **Earlier**. Choose one to see:
@@ -135,7 +139,7 @@ Selecting a task shows its key, **Depends on**, **Reviews** (for a reviewer task
 - **Rule on it** appears when the task has an open hold and takes you to the Board.
 - Click **Retry as new task** after an attempt was abandoned locally. The previous outcome is unknown, and retrying may repeat external effects.
 
-Under the buttons are **Cost & coverage** (see [Usage per job](#usage-per-job)), worker controls for a live attempt, and **Attempts, results, and dependency evidence (N)**. Each attempt lists its state, child conversation (**Open child conversation**), worktree and changeset, **Worker reports** (kinds "Completed" and "Suggested next") and its results.
+Under the buttons are **Cost & coverage** (see [Usage per job](#usage-per-job)), worker controls for a live attempt, and **Attempts, results, and dependency evidence (N)**. Each attempt lists its state, its turn, child conversation (**Open child conversation**), worktree and changeset, **Worker reports** (kinds "Completed" and "Suggested next") and its results. A result reading "Turn 1 ended; the task went on" is a turn after which the task continued.
 
 ## Holds
 
