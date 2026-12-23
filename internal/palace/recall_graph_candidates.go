@@ -22,7 +22,7 @@ func graphStageQueryCandidates(ctx context.Context, view View, pool map[int64]Me
 	anchors.Rebuild(ordered)
 
 	lexical := BM25FCandidates(stats, pool, query, 0)
-	anchorRanked := recallAnchorCandidates(anchors, query, pool, 0)
+	anchorRanked := rankAnchorMatches(recallAnchorMatches(anchors, query, pool), 0)
 	dense, err := DenseCandidates(ctx, view, cohort, pool, vector, len(pool))
 	if err != nil {
 		return nil, err

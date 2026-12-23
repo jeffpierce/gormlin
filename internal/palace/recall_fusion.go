@@ -36,7 +36,6 @@ type AnchorCandidate struct {
 	ID     int64
 	Rank   int
 	Kind   AnchorKind
-	Name   string
 	Shared int
 }
 

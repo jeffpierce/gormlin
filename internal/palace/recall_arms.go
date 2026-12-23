@@ -18,28 +18,50 @@ package palace
 
 import "sort"
 
-// recallAnchorCandidates is the exact-anchor arm's adapter, ported from the
-// earlier implementation's recallSingleAnchorCandidates. It parses the query, looks up pool
-// members only and keeps, per memory, the rarest name it matched with how many
-// pool members share that name. The rarest names come first and the newest
-// memory breaks a tie, so the bound drops the least telling matches.
-func recallAnchorCandidates(index *AnchorIndex, query string, pool map[int64]Memory, limit int) []AnchorCandidate {
-	anchors := Parse(query)
-	if len(anchors) == 0 || index == nil {
+// anchorMatch is one exact name of the query and every pool member carrying it.
+type anchorMatch struct {
+	name anchorIdentity
+	ids  []int64
+}
+
+// recallAnchorMatches looks each of the query's exact names up once, pool
+// members only, in query order. Nothing is chosen or cut here: how common a
+// name is can only be said over every database a call reads.
+func recallAnchorMatches(index *AnchorIndex, query string, pool map[int64]Memory) []anchorMatch {
+	if index == nil {
 		return nil
 	}
-	ids := index.Lookup(anchors)
-	best := make(map[int64]AnchorCandidate, len(ids))
-	for _, anchor := range anchors {
-		var members []int64
+	var matches []anchorMatch
+	seen := map[anchorIdentity]bool{}
+	for _, anchor := range Parse(query) {
+		name := anchorIdentity{Kind: anchor.Kind, Normalized: anchor.Normalized}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		var ids []int64
 		for _, id := range index.LookupAnchor(anchor) {
 			if _, member := pool[id]; member {
-				members = append(members, id)
+				ids = append(ids, id)
 			}
 		}
-		for _, id := range members {
-			if held, ok := best[id]; !ok || len(members) < held.Shared {
-				best[id] = AnchorCandidate{ID: id, Kind: anchor.Kind, Name: anchor.Normalized, Shared: len(members)}
+		if len(ids) > 0 {
+			matches = append(matches, anchorMatch{name: name, ids: ids})
+		}
+	}
+	return matches
+}
+
+// rankAnchorMatches keeps, per memory, the rarest name it carries with how many
+// memories share that name; the first in the query wins a tie. The rarest names
+// come first and the highest ID breaks a tie, so the bound drops the least
+// telling matches. Each name appears once in matches.
+func rankAnchorMatches(matches []anchorMatch, limit int) []AnchorCandidate {
+	best := map[int64]AnchorCandidate{}
+	for _, match := range matches {
+		for _, id := range match.ids {
+			if held, ok := best[id]; !ok || len(match.ids) < held.Shared {
+				best[id] = AnchorCandidate{ID: id, Kind: match.name.Kind, Shared: len(match.ids)}
 			}
 		}
 	}

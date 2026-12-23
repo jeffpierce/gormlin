@@ -66,7 +66,7 @@ func (s *RecallService) manyPage(ctx context.Context, op string, views ViewSet, 
 	}
 
 	synthetic, bySynthetic := recallSyntheticIDs(locals)
-	arms := recallGlobalArms(locals, synthetic)
+	arms := recallGlobalArms(locals, synthetic, recallArmLimit(normalized.Limit))
 	fused := FuseRRF(arms)
 	gate := GateFusedCandidates(fused)
 	log := s.stageLog(op, "", Generation{})
@@ -180,18 +180,12 @@ func recallSyntheticIDs(locals []recallLocal) (map[recallGlobalKey]int64, map[in
 
 // recallGlobalArms re-ranks each arm across databases and remaps every
 // candidate onto its synthetic ID.
-func recallGlobalArms(locals []recallLocal, synthetic map[recallGlobalKey]int64) FusionArms {
+func recallGlobalArms(locals []recallLocal, synthetic map[recallGlobalKey]int64, armLimit int) FusionArms {
 	arms := FusionArms{}
-	shared := recallGlobalAnchorShares(locals)
 	for _, local := range locals {
 		for _, candidate := range local.lexical {
 			candidate.ID = synthetic[recallGlobalKey{database: local.database, id: candidate.ID}]
 			arms.Lexical = append(arms.Lexical, candidate)
-		}
-		for _, candidate := range local.anchor {
-			candidate.Shared = shared[candidate.Name]
-			candidate.ID = synthetic[recallGlobalKey{database: local.database, id: candidate.ID}]
-			arms.Anchor = append(arms.Anchor, candidate)
 		}
 		for _, candidate := range local.dense.Candidates {
 			candidate.ID = synthetic[recallGlobalKey{database: local.database, id: candidate.ID}]
@@ -204,12 +198,6 @@ func recallGlobalArms(locals []recallLocal, synthetic map[recallGlobalKey]int64)
 		}
 		return arms.Lexical[i].ID < arms.Lexical[j].ID
 	})
-	sort.SliceStable(arms.Anchor, func(i, j int) bool {
-		if arms.Anchor[i].Rank != arms.Anchor[j].Rank {
-			return arms.Anchor[i].Rank < arms.Anchor[j].Rank
-		}
-		return arms.Anchor[i].ID < arms.Anchor[j].ID
-	})
 	sort.SliceStable(arms.Dense.Candidates, func(i, j int) bool {
 		left, right := arms.Dense.Candidates[i], arms.Dense.Candidates[j]
 		if left.RawCosine != right.RawCosine {
@@ -220,29 +208,30 @@ func recallGlobalArms(locals []recallLocal, synthetic map[recallGlobalKey]int64)
 	for i := range arms.Lexical {
 		arms.Lexical[i].Rank = i + 1
 	}
-	for i := range arms.Anchor {
-		arms.Anchor[i].Rank = i + 1
-	}
+	arms.Anchor = rankAnchorMatches(recallGlobalAnchorMatches(locals, synthetic), armLimit*len(locals))
 	return arms
 }
 
-// recallGlobalAnchorShares is how many memories across every database share
-// each matched name: a name common in one database is not rare because another
-// holds it once.
-func recallGlobalAnchorShares(locals []recallLocal) map[string]int {
-	shared := map[string]int{}
+// recallGlobalAnchorMatches joins every database's holders of one name, so the
+// name is as common as it is in all of them together.
+func recallGlobalAnchorMatches(locals []recallLocal, synthetic map[recallGlobalKey]int64) []anchorMatch {
+	var joined []anchorMatch
+	at := map[anchorIdentity]int{}
 	for _, local := range locals {
-		counted := map[string]bool{}
-		for _, candidate := range local.anchor {
-			if !counted[candidate.Name] {
-				counted[candidate.Name] = true
-				shared[candidate.Name] += candidate.Shared
+		for _, match := range local.anchor {
+			i, seen := at[match.name]
+			if !seen {
+				i = len(joined)
+				at[match.name] = i
+				joined = append(joined, anchorMatch{name: match.name})
+			}
+			for _, id := range match.ids {
+				joined[i].ids = append(joined[i].ids, synthetic[recallGlobalKey{database: local.database, id: id}])
 			}
 		}
 	}
-	return shared
+	return joined
 }
-
 func recallMemoryFor(locals []recallLocal, key recallGlobalKey) (Memory, bool) {
 	for _, local := range locals {
 		if local.database != key.database {

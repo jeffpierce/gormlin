@@ -65,3 +65,50 @@ func TestFusionRareNameKeepsTheWholeVote(t *testing.T) {
 		}
 	}
 }
+
+// Kit's three cases on PR #169: how common a name is, which name a memory is
+// kept for and which kind of match it is are all decided over every database.
+func TestGlobalAnchorsAreChosenAfterTheDatabasesAreJoined(t *testing.T) {
+	symbol := func(name string) anchorIdentity { return anchorIdentity{Kind: AnchorKindSymbol, Normalized: name} }
+	ids := func(from, to int64) []int64 {
+		var out []int64
+		for id := from; id <= to; id++ {
+			out = append(out, id)
+		}
+		return out
+	}
+	rank := func(locals ...recallLocal) map[recallGlobalKey]AnchorCandidate {
+		for i := range locals {
+			locals[i].pool = map[int64]Memory{}
+			for _, match := range locals[i].anchor {
+				for _, id := range match.ids {
+					locals[i].pool[id] = Memory{ID: id}
+				}
+			}
+		}
+		synthetic, back := recallSyntheticIDs(locals)
+		out := map[recallGlobalKey]AnchorCandidate{}
+		for _, candidate := range recallGlobalArms(locals, synthetic, 1000).Anchor {
+			out[back[candidate.ID]] = candidate
+		}
+		return out
+	}
+	// Every holder in a also carries a rarer name; b's lone holder still shares the name with all of them.
+	got := rank(recallLocal{database: "a", anchor: []anchorMatch{{symbol("shared_name"), ids(1, 99)}, {symbol("first_name"), ids(1, 50)}, {symbol("other_name"), ids(51, 99)}}},
+		recallLocal{database: "b", anchor: []anchorMatch{{symbol("shared_name"), ids(1, 1)}}})
+	if shared := got[recallGlobalKey{"b", 1}].Shared; shared != 100 {
+		t.Errorf("a name 100 memories carry counts as shared by %d", shared)
+	}
+	// The name that is rarest in a is common in b, so the memory is kept for its other one.
+	got = rank(recallLocal{database: "a", anchor: []anchorMatch{{symbol("rare_here"), ids(1, 1)}, {symbol("rare_overall"), ids(1, 2)}}},
+		recallLocal{database: "b", anchor: []anchorMatch{{symbol("rare_here"), ids(1, 100)}}})
+	if shared := got[recallGlobalKey{"a", 1}].Shared; shared != 2 {
+		t.Errorf("the memory is kept for a name shared by %d, want 2", shared)
+	}
+	// One spelling, two kinds of match.
+	got = rank(recallLocal{database: "a", anchor: []anchorMatch{{symbol("computer_use"), ids(1, 1)}}},
+		recallLocal{database: "b", anchor: []anchorMatch{{anchorIdentity{Kind: AnchorKindQuotedError, Normalized: "computer_use"}, ids(1, 100)}}})
+	if shared := got[recallGlobalKey{"a", 1}].Shared; shared != 1 {
+		t.Errorf("a unique symbol counts as shared by %d", shared)
+	}
+}
