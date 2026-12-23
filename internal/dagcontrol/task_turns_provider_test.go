@@ -17,6 +17,8 @@ type reply struct {
 	fail  *seam.TypedError
 	// wait blocks the request until it is closed or the turn is stopped.
 	wait chan struct{}
+	// deaf answers although the turn was stopped while it waited.
+	deaf bool
 }
 
 func call(name, args string) seam.ToolCall {
@@ -95,7 +97,9 @@ func (p *scriptedProvider) Dispatch(ctx context.Context, req seam.DispatchReques
 		select {
 		case <-next.wait:
 		case <-ctx.Done():
-			return seam.DispatchOutcome{}, ctx.Err()
+			if !next.deaf {
+				return seam.DispatchOutcome{}, ctx.Err()
+			}
 		}
 	}
 	if next.fail != nil {
@@ -216,4 +220,24 @@ func (rigClassifier) Classify(_ context.Context, ev seam.ClassificationEvidence)
 	}
 	return seam.TypedError{Code: code, Phase: ev.Phase, Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation: seam.PresentationUserAction, Message: "scripted " + string(ev.Outcome)}
+}
+
+type rigLog struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (l *rigLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if strings.Contains(string(p), "DAG run agent projection selected") {
+		return len(p), nil // one per poll of this test
+	}
+	return l.buf.Write(p)
+}
+
+func (l *rigLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
 }

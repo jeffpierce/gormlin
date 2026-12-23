@@ -28,9 +28,7 @@ func stopDuringTask(root string) {
 		return held.wasAsked() && strings.Contains(r.logs.String(), "msg=conversation.child.wake_suppressed")
 	})
 	if os.Getenv(restartWhen) == "mid-turn" {
-		held.mu.Lock()
-		held.open = true
-		held.mu.Unlock()
+		held.release()
 		r.conversations.SignalTaskTurn()
 		r.until("the second turn", func() bool { return len(r.provider.seen("play")) == 2 })
 	}
@@ -82,7 +80,7 @@ func ownProcess(t *testing.T) bool {
 	if os.Getenv(restartOwn) != "" {
 		return true
 	}
-	again := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1")
+	again := exec.Command(os.Args[0], "-test.run=^"+strings.ReplaceAll(t.Name(), "/", "$/^")+"$", "-test.count=1")
 	again.Env = append(os.Environ(), restartOwn+"=1")
 	if out, err := again.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -90,7 +88,7 @@ func ownProcess(t *testing.T) bool {
 	return false
 }
 
-func afterRestart(t *testing.T, when string, script []reply) (*turnRig, seam.OpaqueID) {
+func afterRestart(t *testing.T, when string, script []reply, options ...rigOption) (*turnRig, seam.OpaqueID) {
 	t.Helper()
 	root := t.TempDir()
 	first := exec.Command(os.Args[0], "-test.run=^$")
@@ -98,7 +96,7 @@ func afterRestart(t *testing.T, when string, script []reply) (*turnRig, seam.Opa
 	if out, err := first.CombinedOutput(); err != nil {
 		t.Fatalf("first process: %v\n%s", err, out)
 	}
-	r := openTurnRig(t, root, map[string][]reply{"play": script})
+	r := openTurnRig(t, root, map[string][]reply{"play": script}, options...)
 	runs, _, err := r.store.ScanRuns(r.ctx, 0, 10)
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("runs after the restart: %v %+v", err, runs)
@@ -135,16 +133,30 @@ func TestRestartInsideALaterTurnStaysInterrupted(t *testing.T) {
 }
 
 func TestSteerQueuedBeforeARestartTakesThePlaceOfTheNudge(t *testing.T) {
-	if !ownProcess(t) {
-		return
+	// The queue comes back in the executor's first pass, after it read the work;
+	// the task is resumed by the DAG service, before that pass or after it.
+	for _, first := range []string{"queue", "task"} {
+		t.Run(first, func(t *testing.T) {
+			if !ownProcess(t) {
+				return
+			}
+			ready := make(chan struct{})
+			if first == "queue" {
+				close(ready)
+			}
+			r, id := afterRestart(t, "steer", []reply{{calls: []seam.ToolCall{complete("Did it the new way.")}}, {text: "Done."}}, func(r *turnRig) { r.ready = ready })
+			if first == "task" {
+				r.until("the task to be resumed", func() bool { return strings.Contains(r.logs.String(), "msg=conversation.child.task_resumed") })
+				close(ready)
+			}
+			r.untilState(id, "play", "completed")
+			turns := wantTurns(t, r, "play", 1)
+			if !strings.Contains(turns[0].input, "Do it the new way.") || strings.Contains(turns[0].input, stillOpen) || !tools.IsJobsWorker(turns[0].origin) {
+				t.Fatalf("turn after the restart = %+v", turns[0])
+			}
+			wantOneWake(t, r, 1)
+		})
 	}
-	r, id := afterRestart(t, "steer", []reply{{calls: []seam.ToolCall{complete("Did it the new way.")}}, {text: "Done."}})
-	r.untilState(id, "play", "completed")
-	turns := wantTurns(t, r, "play", 1)
-	if !strings.Contains(turns[0].input, "Do it the new way.") || strings.Contains(turns[0].input, stillOpen) || !tools.IsJobsWorker(turns[0].origin) {
-		t.Fatalf("turn after the restart = %+v", turns[0])
-	}
-	wantOneWake(t, r, 1)
 }
 
 // A task whose goal was paused over a restart waits for the goal, and a cancel
@@ -164,6 +176,10 @@ func TestPausedGoalOverARestart(t *testing.T) {
 			if task := r.task(id, "play"); task.State != "running" {
 				t.Fatalf("a waiting task reads %s", task.State)
 			}
+			r.conversations.SignalTaskTurn()
+			r.until("the executor to ask again", func() bool { return strings.Contains(r.logs.String(), "msg=\"jobs task turn waits\"") })
+			time.Sleep(100 * time.Millisecond)
+			wantTurns(t, r, "play", 0) // neither the next turn nor the brief again
 			if end == "cancel" {
 				if _, err := r.service.ControlDAG(r.ctx, seam.DAGTaskCommand{Endpoint: r.endpoint, CommandID: seam.NewOpaqueID(), Action: seam.DAGActionCancel, RunID: id, TaskID: r.task(id, "play").TaskID}); err != nil {
 					t.Fatal(err)

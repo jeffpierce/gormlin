@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -50,26 +49,7 @@ type turnRig struct {
 	log           *slog.Logger
 	logs          *rigLog
 	turns         seam.TaskTurnOwner // what the executor asks; the DAG store unless a test wraps it
-}
-
-type rigLog struct {
-	mu  sync.Mutex
-	buf strings.Builder
-}
-
-func (l *rigLog) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if strings.Contains(string(p), "DAG run agent projection selected") {
-		return len(p), nil // one per poll of this test
-	}
-	return l.buf.Write(p)
-}
-
-func (l *rigLog) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.buf.String()
+	ready         chan struct{}      // holds the executor's first pass, as the host does until it is published
 }
 
 type rigOption func(*turnRig)
@@ -149,7 +129,7 @@ func openTurnRig(t testing.TB, root string, script map[string][]reply, options .
 		MessageRegistryReady: func() bool { return true }, RunChanges: r.homes.Jobs.ObserveChanges})
 	fatal(err)
 	t.Cleanup(r.service.Close)
-	r.executor, err = workexecution.New(r.ctx, workexecution.Config{Store: r.conversations, Messages: r.messages, Endpoint: r.endpoint, ReadConfig: r.configuration.Read, Logger: r.log, TaskTurns: r.turns,
+	r.executor, err = workexecution.New(r.ctx, workexecution.Config{Store: r.conversations, Messages: r.messages, Endpoint: r.endpoint, ReadConfig: r.configuration.Read, Logger: r.log, TaskTurns: r.turns, Ready: r.ready,
 		OpenProducer: func(ctx, lifetime context.Context, wanted seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
 			producer, _, err := r.store.OpenWorkProducer(ctx, lifetime, wanted.ResourceID)
 			return producer, err
