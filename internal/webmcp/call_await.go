@@ -111,7 +111,9 @@ func (s *Service) finishResult(c *call, w *waitState, r seam.WebMCPPageResult) a
 func (s *Service) documentFor(c *call, nextURL string, available bool, cause string) *DocumentResponse {
 	origin, _ := originOf(nextURL)
 	doc := &DocumentResponse{Origin: origin, Path: pagePath(nextURL), Available: available, Cause: cause}
-	if tab, ok := s.cfg.Tabs.Lookup(c.handle); ok {
+	tab, ok := s.cfg.Tabs.Lookup(c.handle)
+	fromFile := isLocalPage(tab.URL) || tab.TitleFromFile // the tab may have moved, or keep the title of a page it left
+	if ok && !(fromFile && localPagesClosed(c.postCtx)) {
 		doc.Title, _ = clipUnits(tab.Title, maxPageTitle)
 	}
 	return doc
@@ -120,6 +122,10 @@ func (s *Service) documentFor(c *call, nextURL string, available bool, cause str
 // onNextDocument handles the hello of the document a submit navigated to: ask
 // it for its response, or finish when it cannot answer.
 func (s *Service) onNextDocument(ctx context.Context, c *call, w *waitState, ev callEvent) (awaitResult, bool, *seam.WebMCPError) {
+	if werr := s.refuseLocalPage(ctx, ev.nextURL, nil); werr != nil {
+		c.contextGone = true // the page that was called is gone; no result of it can follow
+		return awaitResult{}, false, werr
+	}
 	w.nextURL = ev.nextURL
 	if ev.nextState != seam.WebMCPRegistryReady {
 		c.resultObserved, c.delivery = true, seam.WebMCPDeliveryDispatched

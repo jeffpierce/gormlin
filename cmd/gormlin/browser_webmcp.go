@@ -141,7 +141,7 @@ func (t browserWebMCPTabs) tabLocked(handle cef.Handle) (webmcp.ActiveTab, bool)
 	if handle == 0 || tab == nil || tab.Secure || tab.Private && !tab.AgentReadable {
 		return webmcp.ActiveTab{}, false
 	}
-	return webmcp.ActiveTab{Handle: int32(handle), TabID: tab.ID, URL: tab.URL, Title: tab.Title, Private: tab.Private}, true
+	return webmcp.ActiveTab{Handle: int32(handle), TabID: tab.ID, URL: tab.URL, Title: tab.Title, Private: tab.Private, TitleFromFile: tab.titleFromFile}, true
 }
 
 // agentsMayActInBrowser is the browser ownership policy a WebMCP call obeys
