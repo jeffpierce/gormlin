@@ -20,33 +20,39 @@ import "sort"
 
 // recallAnchorCandidates is the exact-anchor arm's adapter, ported from the
 // earlier implementation's recallSingleAnchorCandidates. It parses the query, looks up pool
-// members only, orders by ascending ID, truncates, then assigns rank by
-// position. It invents no score.
+// members only and keeps, per memory, the rarest name it matched with how many
+// pool members share that name. The rarest names come first and the newest
+// memory breaks a tie, so the bound drops the least telling matches.
 func recallAnchorCandidates(index *AnchorIndex, query string, pool map[int64]Memory, limit int) []AnchorCandidate {
 	anchors := Parse(query)
 	if len(anchors) == 0 || index == nil {
 		return nil
 	}
 	ids := index.Lookup(anchors)
-	kinds := make(map[int64]AnchorKind, len(ids))
+	best := make(map[int64]AnchorCandidate, len(ids))
 	for _, anchor := range anchors {
+		var members []int64
 		for _, id := range index.LookupAnchor(anchor) {
-			if _, member := pool[id]; !member {
-				continue
+			if _, member := pool[id]; member {
+				members = append(members, id)
 			}
-			if _, assigned := kinds[id]; !assigned {
-				kinds[id] = anchor.Kind
+		}
+		for _, id := range members {
+			if held, ok := best[id]; !ok || len(members) < held.Shared {
+				best[id] = AnchorCandidate{ID: id, Kind: anchor.Kind, Name: anchor.Normalized, Shared: len(members)}
 			}
 		}
 	}
-	ranked := make([]AnchorCandidate, 0, len(ids))
-	for _, id := range ids {
-		if _, member := pool[id]; !member {
-			continue
-		}
-		ranked = append(ranked, AnchorCandidate{ID: id, Kind: kinds[id]})
+	ranked := make([]AnchorCandidate, 0, len(best))
+	for _, candidate := range best {
+		ranked = append(ranked, candidate)
 	}
-	sort.Slice(ranked, func(i, j int) bool { return ranked[i].ID < ranked[j].ID })
+	sort.Slice(ranked, func(i, j int) bool {
+		if ranked[i].Shared != ranked[j].Shared {
+			return ranked[i].Shared < ranked[j].Shared
+		}
+		return ranked[i].ID > ranked[j].ID
+	})
 	if limit > 0 && len(ranked) > limit {
 		ranked = ranked[:limit]
 	}

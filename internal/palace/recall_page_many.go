@@ -182,12 +182,14 @@ func recallSyntheticIDs(locals []recallLocal) (map[recallGlobalKey]int64, map[in
 // candidate onto its synthetic ID.
 func recallGlobalArms(locals []recallLocal, synthetic map[recallGlobalKey]int64) FusionArms {
 	arms := FusionArms{}
+	shared := recallGlobalAnchorShares(locals)
 	for _, local := range locals {
 		for _, candidate := range local.lexical {
 			candidate.ID = synthetic[recallGlobalKey{database: local.database, id: candidate.ID}]
 			arms.Lexical = append(arms.Lexical, candidate)
 		}
 		for _, candidate := range local.anchor {
+			candidate.Shared = shared[candidate.Name]
 			candidate.ID = synthetic[recallGlobalKey{database: local.database, id: candidate.ID}]
 			arms.Anchor = append(arms.Anchor, candidate)
 		}
@@ -222,6 +224,23 @@ func recallGlobalArms(locals []recallLocal, synthetic map[recallGlobalKey]int64)
 		arms.Anchor[i].Rank = i + 1
 	}
 	return arms
+}
+
+// recallGlobalAnchorShares is how many memories across every database share
+// each matched name: a name common in one database is not rare because another
+// holds it once.
+func recallGlobalAnchorShares(locals []recallLocal) map[string]int {
+	shared := map[string]int{}
+	for _, local := range locals {
+		counted := map[string]bool{}
+		for _, candidate := range local.anchor {
+			if !counted[candidate.Name] {
+				counted[candidate.Name] = true
+				shared[candidate.Name] += candidate.Shared
+			}
+		}
+	}
+	return shared
 }
 
 func recallMemoryFor(locals []recallLocal, key recallGlobalKey) (Memory, bool) {
