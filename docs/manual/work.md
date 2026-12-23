@@ -158,11 +158,11 @@ Each card's status line tells you where it stands: "Waiting for your decision.",
 An agent that started a run gets each task's result, and a notice in its Main when the run needs it:
 
 - a worker is on hold, or a reviewer's reject holds a task;
-- a task is held because its git worktree could not be made (reason `worktree_add`). Nothing ran and nothing is left behind in the repository. **Retry** makes a new worktree and starts the task; cancelling ends it. It does not start again by itself. Gormlin gives one checkout 60 seconds, so a large repository on a busy disk can cause this: retry it when the disk is quieter;
-- an attempt was admitted but has not started after three minutes. It stays pending and can still start late;
+- a task is held because its git worktree could not be made (reason `worktree_add`), for its first start or for an attempt a reviewer's reject ordered. Nothing ran and nothing is left behind in the repository. In Jobs, the task's details and its menu offer **Start fresh retry**, which makes a new worktree and starts the task, and **Cancel task**, which ends it. It does not start again by itself. Gormlin gives one checkout 60 seconds, so a large repository on a busy disk can cause this: retry it when the disk is quieter;
+- an attempt was admitted but has not started after three minutes. Time in which Gormlin was closed does not count. It stays pending and can still start late;
 - a finished task's work could not be offered for review. The work is kept: the notice names the branch and the commit that hold it.
 
-A notice comes from the host and is marked as such; it never speaks for you. If it cannot be saved in the agent's inbox, Gormlin tries again until it is in or its cause is gone, also after a restart. If the agent's Main moves to another conversation before the notice is read, the new Main gets it. A run you started by hand has no such agent: you see its holds on the Board, a failed offer in Diagnostics, and an attempt that does not start in the log.
+A notice comes from the host and is marked as such; it never speaks for you. If it cannot be saved in the agent's inbox, Gormlin tries again until it is in or its cause is gone, also after a restart. If the agent's Main moves to another conversation, or you archive or delete it, before the notice is read, the new Main gets it. An agent that has no Main is nobody to tell: that is logged once, and the agent is told if it gets a Main while the cause is still there. A run you started by hand has no such agent: you see its holds on the Board, a failed offer in Diagnostics, and an attempt that does not start in the log.
 
 ## Reviewer verdicts and escalation
 

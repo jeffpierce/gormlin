@@ -44,6 +44,9 @@ func removeMain(action string) rigOption {
 				}
 				return route.Target.ConversationID
 			}
+			if err := r.conversations.RestoreDurableInbox(r.ctx); err != nil { // the notice waits in memory, as it does while Gormlin runs
+				r.t.Fatal(err)
+			}
 			remove, old := r.conversations.ArchiveConversation, main()
 			if action == "notice-delete" {
 				remove = r.conversations.DeleteConversation

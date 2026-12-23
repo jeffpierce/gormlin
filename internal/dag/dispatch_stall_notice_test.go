@@ -1,10 +1,13 @@
 package dag
 
 import (
+	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -99,6 +102,37 @@ func TestTheStallClockStartsAgainWithGormlin(t *testing.T) {
 	}
 	if run, err := f.state(); err != nil || len(run.HoldWakes) != 1 || !strings.Contains(run.HoldWakes[0].Text, "after 3m1s") {
 		t.Fatalf("not told after three minutes: %v %+v", err, run.HoldWakes)
+	}
+}
+
+// That nobody could be told is saved with the notice, so nothing logs it again, a restart included.
+func TestAnAgentWithoutAMainIsLoggedOnce(t *testing.T) {
+	f, _ := stalledRun(t, "submit")
+	if err := f.s.mutate(f.run, func(r *runDoc) error {
+		r.Parent.StandingAgentID = "agent:helper"
+		r.oweNotice(seam.DAGNoticeStalled, r.task("task"), r.task("task").Current, 1, "It has not started.")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var logs strings.Builder
+	revision := int64(0)
+	for start := range 2 {
+		f.open()
+		f.s.conversations = conversation.NewStore(f.h, slog.New(slog.NewTextHandler(&logs, nil)))
+		for range 2 {
+			if err := f.s.DeliverParentNotices(f.ctx, f.run); !errors.Is(err, ErrParentHasNoMain) {
+				t.Fatalf("start %d: %v", start, err)
+			}
+		}
+		run, err := f.state()
+		if err != nil || !run.HoldWakes[0].NoMain || run.HoldWakes[0].Admitted || (start > 0 && run.Revision != revision) {
+			t.Fatalf("start %d: %v, revision %d after %d, %+v", start, err, run.Revision, revision, run.HoldWakes)
+		}
+		revision = run.Revision
+	}
+	if strings.Contains(logs.String(), "DAG hold inbox refused") { // the first write logged it
+		t.Fatalf("logged again:\n%s", logs.String())
 	}
 }
 
