@@ -42,6 +42,7 @@ type commandReply struct {
 	NoEffect                   bool                   `json:"no_effect"`
 	Failure                    *compactFailure        `json:"failure,omitempty"`
 	SteerDelivery              *steerDeliverySummary  `json:"steer_delivery,omitempty"`
+	WithdrawnHold              *seam.WithdrawnHold    `json:"withdrawn_hold,omitempty"`
 	DetachObserved             bool                   `json:"detach_observed,omitempty"`
 	DetachObservation          *detachObservation     `json:"detach_observation,omitempty"`
 }
@@ -278,6 +279,9 @@ func serviceFailure(action string, err error) *failure {
 		out.Source, out.Cause = typed.UnderlyingCause.Source, typed.UnderlyingCause.Type
 		if typed.Message != "" {
 			out.Message = typed.Message
+		}
+		if typed.UnderlyingCause.Type == seam.CauseTaskOver {
+			out.PossibleControlEffect = false // refused before anything was queued or interrupted
 		}
 	}
 	return out

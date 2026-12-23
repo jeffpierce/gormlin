@@ -17,8 +17,22 @@ type interruptGuard interface {
 // the worker at once when it can, else waits for the next boundary. A forceful
 // steer acts first: it cancels the operation, then queues its text, so the
 // interrupt never waits behind the queue's durable write.
+//
+// A Jobs worker's steer goes to its task instead (inbox_task_steer.go).
 func (a *Authority) controlInboxSteer(ctx context.Context, store seam.InboxControlStore, req seam.LiveControlBegin) (seam.LiveControlCommand, error) {
 	started := time.Now()
+	if tasks, ok := a.store.(taskSteerStore); ok {
+		operation, isTask, err := tasks.TaskSteerTarget(ctx, req)
+		if err != nil {
+			return seam.LiveControlCommand{}, err
+		}
+		if isTask {
+			req.Target.OperationID = operation
+			if req.Mode == "forceful" {
+				return a.interruptTaskTurn(ctx, store, tasks, req, started)
+			}
+		}
+	}
 	interruptedFirst := req.Mode == "forceful" && a.interruptFirst(ctx, store, req)
 	if !interruptedFirst {
 		if command, delivered := a.steerNow(ctx, req); delivered {

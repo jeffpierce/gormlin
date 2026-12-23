@@ -18,14 +18,17 @@ type inboxReplay struct {
 	// Merge and goal owners restore their own wakes, so the inbox queue log
 	// holds no line for them.
 	SourceOwned bool `json:"source_owned,omitempty"`
+	// TaskOriginID is the Jobs worker a steer was sent to.
+	TaskOriginID seam.OpaqueID `json:"task_origin_id,omitempty"`
 }
 
 func submissionReplay(pending *inboxSubmissionAttempt) *inboxReplay {
-	kind := string(pending.item.Origin)
+	replay := &inboxReplay{Kind: string(pending.item.Origin), Principal: pending.principal}
 	if pending.control != nil {
-		kind += ".steer"
+		replay.Kind += ".steer"
+		replay.TaskOriginID = taskOriginOf(pending.control.command.Target.Origin)
 	}
-	return &inboxReplay{Kind: kind, Principal: pending.principal}
+	return replay
 }
 
 func replayQueueLine(item seam.InboxItem, replay *inboxReplay) inboxQueueLine {

@@ -135,6 +135,9 @@ func (s *Store) ruleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand, by 
 		case cur.CancelRequested || snap.State == holdCancel:
 			m.Disposition = "already_cancelling"
 			return errNoChange
+		case snap.State == holdWithdrawn:
+			m.Disposition = holdWithdrawn
+			return errNoChange
 		case cmd.Action != "cancel" && snap.State != holdOpen:
 			m.Disposition = "already_ruled"
 			return errNoChange

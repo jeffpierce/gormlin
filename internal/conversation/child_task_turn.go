@@ -63,7 +63,7 @@ func (s *Store) judgeTaskTurn(ctx context.Context, st *childState, obs seam.Chil
 		(obs.Source.Kind != childSourceProvider && obs.Source.Kind != childSourceConversation && obs.Source.Kind != childSourceRestart) {
 		return obs, nil
 	}
-	facts.Earlier = st.originResults(obs.ChildWorkOriginID)
+	facts.Earlier, facts.SteeredBy = st.originResults(obs.ChildWorkOriginID), s.steeredBy(obs)
 	work.mu.Lock()
 	stop, stopped := work.stops[obs.ChildWorkOriginID]
 	work.mu.Unlock()

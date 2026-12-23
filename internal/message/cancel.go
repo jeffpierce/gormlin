@@ -99,18 +99,14 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 			target.cancelRequested = true
 			cancelFunc, cancelCauseFunc = target.cancelFunc, target.cancelCauseFunc
 			target.shutdownCancellation = false
-			if target.cancellationCause == "" {
-				target.cancellationCause = cause
-			}
+			target.noteCancellationCause(cause)
 			outcome, turn = seam.CancelledBeforeStart, target.turn
 		case inFlight && target.dispatchStarted:
 			target.cancelRequested = true
 			cancelFunc, cancelCauseFunc = target.cancelFunc, target.cancelCauseFunc
 			target.shutdownCancellation = false
 			dispatchStarted = true
-			if target.cancellationCause == "" {
-				target.cancellationCause = cause
-			}
+			target.noteCancellationCause(cause)
 			outcome, turn = seam.CancelEffectUnobserved, target.turn
 		default:
 			// Unknown or already evicted from the host's current operation

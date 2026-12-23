@@ -37,14 +37,12 @@ func (a *Authority) claimStop(operation seam.OpaqueID, cause CancellationCause) 
 	if v := a.live.invocations[operation]; v != nil && v.currentLocked() {
 		c.v, c.handle, c.target = v, v.handle, cloneLiveControlTarget(v.target)
 	}
-	if op.cancelRequested {
+	if op.cancelRequested && op.cancellationCause != cancellationCauseSteer {
 		c.disposition = seam.LiveDispositionAlreadyStopping
 		return c
 	}
 	op.cancelRequested, op.shutdownCancellation = true, false
-	if op.cancellationCause == "" {
-		op.cancellationCause = cause
-	}
+	op.noteCancellationCause(cause)
 	if c.v != nil && c.v.ordinary && c.v.host != nil {
 		c.v.host.stopRequested = true
 		c.v.host.phase = "stopping"

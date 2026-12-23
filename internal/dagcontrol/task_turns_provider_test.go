@@ -236,8 +236,12 @@ func (rigClassifier) Classify(_ context.Context, ev seam.ClassificationEvidence)
 	if ev.Outcome == seam.OutcomeCancelled {
 		code = seam.CodeCancelled
 	}
-	return seam.TypedError{Code: code, Phase: ev.Phase, Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
+	failure := seam.TypedError{Code: code, Phase: ev.Phase, Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation: seam.PresentationUserAction, Message: "scripted " + string(ev.Outcome)}
+	if ev.Cause != nil { // the product's classifier keeps the cause it is given
+		failure.UnderlyingCause = *ev.Cause
+	}
+	return failure
 }
 
 type rigLog struct {

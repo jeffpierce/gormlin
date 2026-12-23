@@ -120,6 +120,7 @@ export interface LiveControlResult {
   readonly finished_at?: string;
   readonly target: LiveControlTarget;
   readonly no_effect: boolean;
+  readonly withdrawn_hold?: WithdrawnHold;
 }
 
 export interface LiveControlTarget {
@@ -179,4 +180,9 @@ export interface QueuedSteerDelivery {
   readonly delivery_usage_attempt_id?: string;
   readonly delivery_invocation_id?: string;
   readonly handed_at?: string;
+}
+
+export interface WithdrawnHold {
+  readonly hold_id: string;
+  readonly question: string;
 }

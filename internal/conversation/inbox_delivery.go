@@ -51,6 +51,8 @@ func (s *Store) PrepareInboxTurnScoped(ctx context.Context, target seam.LiveCont
 	// Source policy runs unlocked. Requalify its exact snapshot before owning
 	// the batch; if it raced an edit, gather again instead of failing the turn.
 	f := s.flight()
+	_, origin, _ := readAcceptedDispatch(ctx, target.OperationID)
+	task := taskOriginOf(origin)
 	var items []seam.InboxItem
 	var held map[seam.OpaqueID]bool
 	for {
@@ -58,7 +60,9 @@ func (s *Store) PrepareInboxTurnScoped(ctx context.Context, target seam.LiveCont
 			return batch, err
 		}
 		items, _, held, err = s.qualifyPendingInbox(ctx, target.Conversation.ConversationID, onlyOperator, true)
-		items = scope.InScope(items)
+		f.mu.Lock()
+		items = scope.InScope(f.withoutNextTurnSteers(items, target.OperationID, task))
+		f.mu.Unlock()
 		if err != nil || len(items) == 0 {
 			return batch, err
 		}
@@ -73,7 +77,8 @@ func (s *Store) PrepareInboxTurnScoped(ctx context.Context, target seam.LiveCont
 		}
 		// A goal wake whose withdrawal failed stays pending; it is not a change
 		// to gather again for, and its withdrawal is retried at the next boundary.
-		if sameJSON(scope.InScope(withoutHeld(withoutNextTurnNotices(itemsOf(f.pendingOrdered(target.Conversation.ConversationID, onlyOperator))), held)), items) {
+		current := withoutNextTurnNotices(itemsOf(f.pendingOrdered(target.Conversation.ConversationID, onlyOperator)))
+		if sameJSON(scope.InScope(f.withoutNextTurnSteers(withoutHeld(current, held), target.OperationID, task)), items) {
 			break
 		}
 		f.mu.Unlock()

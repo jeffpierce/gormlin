@@ -33,7 +33,10 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, rec *transitions, r *r
 		if turn := obs.TaskTurn; turn != nil {
 			row := &a.Results[len(a.Results)-1]
 			row.Turn, row.Open = turn.Turn, turn.Open
-			if turn.Open {
+			switch {
+			case turn.InterruptedBy != "":
+				r.appendLog("turn_interrupted_by_steer", string(t.ID), string(a.ID), fmt.Sprintf("turn %d interrupted by a steer from %s", turn.Turn, turn.InterruptedBy), "")
+			case turn.Open:
 				r.appendLog("turn_ended_task_open", string(t.ID), string(a.ID), fmt.Sprintf("turn %d ended without task_complete", turn.Turn), "")
 			}
 		}
@@ -145,6 +148,13 @@ func settleHolds(r *runDoc, seen []observed) bool {
 				h.State, h.UpdatedAt = holdReleased, now()
 				h.Generation++
 				r.appendLog("worker_hold_released", string(h.TaskID), string(h.AttemptID), "ruling_goes_to_the_next_turn", "")
+				changed = true
+				break
+			}
+			if withdrawnBySteer(h, o) {
+				h.State, h.UpdatedAt = holdWithdrawn, now()
+				h.Generation++
+				r.appendLog("worker_hold_withdrawn", string(h.TaskID), string(h.AttemptID), "its turn was interrupted by a steer from "+o.open.TaskTurn.InterruptedBy, "")
 				changed = true
 				break
 			}

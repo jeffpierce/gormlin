@@ -235,7 +235,7 @@ func (a *Authority) finishProviderDispatch(dispatchCtx context.Context, job *dis
 		return
 	}
 
-	cause := a.hostShutdownCause(op, terminalOutcome, dispatchCause(dispatchErr, dispatchCtx), log)
+	cause := a.hostShutdownCause(op, terminalOutcome, a.stopAfterSteer(op, dispatchCause(dispatchErr, dispatchCtx)), log)
 	typedErr := a.classifier.Classify(dispatchCtx, seam.ClassificationEvidence{
 		Phase: phase, Outcome: terminalOutcome, Binding: &actual,
 		TerminalEventType: outcome.TerminalEventType, Evidence: outcome.Evidence, Cause: cause,
