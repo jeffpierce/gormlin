@@ -73,3 +73,31 @@ func TestIgnoredFilesNoteOnlyWhereThereAreWorktrees(t *testing.T) {
 		t.Fatal("a run without git is told of worktrees")
 	}
 }
+
+func TestReviewRerunOrderSurvivesFailedReplacements(t *testing.T) {
+	run, _, check := reviewedRun(1, 0)
+	by := ruler{Actor: rulerParentAgent, Reason: "Ignore the lint debt."}
+	check.QueuedRetry = &queuedRetryDoc{ReviewerRerun: true, By: by}
+	want := rulingForWorker(run, check)
+	if !strings.Contains(want, by.Reason) {
+		t.Fatal(want)
+	}
+	check.QueuedRetry = nil
+	check.Attempts = append(check.Attempts, &attemptDoc{ID: "check-2", State: "failed", Operator: ruling(seam.DAGTaskCommand{Action: seam.DAGActionRetryAt}, by, "reviewer run again")})
+	for _, id := range []seam.OpaqueID{"check-3", "check-4"} {
+		if got := rulingForWorker(run, check); got != want {
+			t.Fatalf("%s got %q, want %q", id, got, want)
+		}
+		check.Attempts = append(check.Attempts, &attemptDoc{ID: id, State: "failed"})
+	}
+}
+
+func TestReviewRerunOrderIsNotARulingOnALaterRejection(t *testing.T) {
+	run, check, audit := reviewedRun(1, 0)
+	check.Spec.Reviews = "source"
+	check.Attempts[0].Operator = ruling(seam.DAGTaskCommand{Action: seam.DAGActionRetryAt}, ruler{Actor: rulerParentAgent, Reason: "Ignore the lint debt."}, "reviewer run again")
+	history, _, _ := earlierVerdicts(run, audit)
+	if note := rulingForWorker(run, check); note != "" || strings.Contains(history, "Ruling") {
+		t.Fatalf("worker %q, reviewer %q", note, history)
+	}
+}

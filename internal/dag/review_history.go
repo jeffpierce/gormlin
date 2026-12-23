@@ -21,11 +21,34 @@ func rejectionNote(run *runDoc, t *taskDoc) string {
 	return fmt.Sprintf("A reviewer rejected attempt %d of this task. Their reasons:\n%s\nAddress them in this attempt.", judged.Ordinal, v.Reasons)
 }
 
+const reviewerRerunReason = "reviewer run again"
+
+// The queue is cleared at reservation. Follow failed replacements back to
+// that reservation, never across a finished review or a newer order.
+func reviewOrder(t *taskDoc) (actor, text string) {
+	if q := t.QueuedRetry; q != nil && q.ReviewerRerun {
+		return q.By.Actor, q.By.Reason
+	}
+	for i := len(t.Attempts) - 1; i >= 0; i-- {
+		a := t.Attempts[i]
+		if a.State != "failed" || a.Verdict != nil {
+			break
+		}
+		if op := a.Operator; op != nil && op.Action == seam.DAGActionRetryAt {
+			if op.Reason == reviewerRerunReason {
+				return op.Actor, op.RulingReason
+			}
+			break
+		}
+	}
+	return "", ""
+}
+
 // rulingForWorker is the text of the retry_at that ordered this attempt. It is
 // empty when the ruling had no text.
 func rulingForWorker(run *runDoc, t *taskDoc) string {
-	if q := t.QueuedRetry; q != nil && q.ReviewerRerun && q.By.Reason != "" {
-		return fmt.Sprintf("Ruling of the %s, who ordered this review again:\n%s", rulerTitle(q.By.Actor), q.By.Reason)
+	if actor, text := reviewOrder(t); text != "" {
+		return fmt.Sprintf("Ruling of the %s, who ordered this review again:\n%s", rulerTitle(actor), text)
 	}
 	_, judged := newestRejection(run, t)
 	ruling := rulingOnRejection(judged)
@@ -38,7 +61,7 @@ func rulingForWorker(run *runDoc, t *taskDoc) string {
 // rulingOnRejection is the text of the retry_at that answered the rejection of
 // an attempt, or empty when there was none.
 func rulingOnRejection(judged *attemptDoc) string {
-	if judged == nil || judged.Operator == nil || judged.Operator.Action != seam.DAGActionRetryAt || judged.Operator.RulingReason == "" {
+	if judged == nil || judged.Operator == nil || judged.Operator.Action != seam.DAGActionRetryAt || judged.Operator.Reason == reviewerRerunReason || judged.Operator.RulingReason == "" {
 		return ""
 	}
 	return fmt.Sprintf("Ruling of the %s on this rejection:\n%s", rulerTitle(judged.Operator.Actor), judged.Operator.RulingReason)

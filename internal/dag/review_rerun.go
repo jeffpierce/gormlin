@@ -15,11 +15,11 @@ func reviewRerunSource(run *runDoc, task *taskDoc) (*attemptDoc, error) {
 	return source, nil
 }
 
-func (s *Store) queueReviewerRerun(ctx context.Context, cmd seam.DAGTaskCommand, by ruler, out seam.DAGMutation) (seam.DAGMutation, error) {
+func (s *Store) queueReviewerRerun(ctx context.Context, cmd seam.DAGTaskCommand, by ruler, out seam.DAGMutation, original *runDoc) (seam.DAGMutation, error) {
 	if cmd.RetryChoice != "rerun" {
 		return out, invalid("retry_choice", "Choose \"rerun\" to run the reviewer again.")
 	}
-	err := s.admissionMutate(ctx, cmd.RunID, func(run *runDoc) error {
+	err := s.saveReviewRetry(ctx, cmd, original, func(run *runDoc) error {
 		if err := qualifyRunPrincipal(run.Principal, cmd.Endpoint.PrincipalID); err != nil {
 			return err
 		}
