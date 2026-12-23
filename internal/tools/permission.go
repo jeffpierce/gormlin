@@ -153,10 +153,17 @@ func settlePermissionDecision(ctx context.Context, authority PermissionAuthority
 	if err != nil {
 		return permissionPromptFailed(ctx, call.ID, err)
 	}
-	decision, askErr := authority.Ask(ctx, req, verdict, "")
-	if doneErr := safeToolCompletion(complete, ctx); askErr == nil && doneErr != nil {
-		askErr = doneErr
-	}
+	decision, askErr := func() (decision toolperm.Decision, err error) {
+		defer func() {
+			if doneErr := safeToolCompletion(complete, ctx); doneErr != nil {
+				slog.WarnContext(ctx, "permission wait completion failed", "call_id", call.ID, "error", doneErr)
+				if err == nil {
+					err = doneErr
+				}
+			}
+		}()
+		return authority.Ask(ctx, req, verdict, "")
+	}()
 	if askErr != nil {
 		return permissionPromptFailed(ctx, call.ID, askErr)
 	}
