@@ -82,7 +82,7 @@ func (s *Store) resumeDue(id seam.OpaqueID, timing Timing, due, now time.Time) (
 	if due.IsZero() || (!timing.IsTrigger() && due.After(now)) {
 		return due, nil
 	}
-	next, err := timing.First(now)
+	next, err := timing.Advance(due, now)
 	if err != nil {
 		return time.Time{}, err
 	}

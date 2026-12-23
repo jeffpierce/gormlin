@@ -53,6 +53,22 @@ func savedClaimFor(s *seam.HeartbeatSchedule, claims map[string]claimSnapshot) c
 	return c
 }
 
+// SavedRelease checks only the last occurrence retained by each schedule.
+// An older occurrence has no saved resolution, even if still in the queue.
+func (s *Store) SavedRelease(occurrence seam.OpaqueID) (seam.OpaqueID, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.loadLocked(); err != nil {
+		return "", false, err
+	}
+	for _, schedule := range s.schedules {
+		if schedule.LastOccurrenceID == occurrence {
+			return schedule.ScheduleID, schedule.LastResolution == seam.HeartbeatResolutionOperatorReleased, nil
+		}
+	}
+	return "", false, nil
+}
+
 // RestoredOccurrence reports whether this process reconstructed the occurrence
 // from a schedule's saved record at load, so any wake handle it names belonged
 // to the earlier process. It is memory ownership, not a re-qualification. An

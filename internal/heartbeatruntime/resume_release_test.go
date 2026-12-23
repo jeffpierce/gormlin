@@ -32,6 +32,8 @@ func checkResumeBeforeClaim(t *testing.T, kind string, bulk, restart bool) {
 	due := time.Now().UTC().Add(-time.Minute)
 	cmd := seam.HeartbeatScheduleUpdate{CommandID: seam.NewOpaqueID(), ScheduleID: f.id, StandingAgentID: s.StandingAgentID, Destination: s.Destination, IntervalSeconds: s.IntervalSeconds, Prompt: s.Prompt, Enabled: true, NextDueAt: &due}
 	switch kind {
+	case "interval":
+		due = due.Add(-2 * time.Hour)
 	case "cron":
 		cmd.IntervalSeconds, cmd.Cron = 0, "0 * * * *"
 	case "future":
@@ -76,7 +78,7 @@ func checkResumeBeforeClaim(t *testing.T, kind string, bulk, restart bool) {
 		(kind == "trigger" && !next.IsZero()) ||
 		(kind != "trigger" && !next.After(f.now)) ||
 		(kind == "future" && !next.Equal(due)) ||
-		(kind == "interval" && next.Before(f.now.Add(time.Hour))) {
+		(kind == "interval" && !next.Equal(due.Add(3*time.Hour))) {
 		t.Fatalf("%s next=%v now=%v queued=%d", kind, next, f.now, len(f.queued()))
 	}
 }
