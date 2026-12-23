@@ -96,6 +96,46 @@ func TestExitStopsWaitingForAStuckWrite(t *testing.T) {
 	}
 }
 
+// After the last write the profile may belong to another process, so a writer
+// that comes later must not reach the month file, nor lose its line silently.
+func TestExitClosesTheLogForLaterWriters(t *testing.T) {
+	l, files, output := exitLog(t)
+	if written, err := l.Append(testRequestLine()); err != nil || !written {
+		t.Fatalf("append = %v, %v", written, err)
+	}
+	if _, err := l.WriteHeldAtExit(5 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	lines := func() (n int) {
+		if err := files.ReadJSONL(Path(testRequestLine().At), func([]byte) error { n++; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for name, late := range map[string]func() error{
+		"Append": func() error {
+			written, err := l.Append(testRequestLine())
+			if written {
+				t.Error("Append says the line was written")
+			}
+			return err
+		},
+		"AppendRequired": func() error { return l.AppendRequired(testRequestLine()) },
+	} {
+		output.Reset()
+		if err := late(); !errors.Is(err, ErrClosed) {
+			t.Errorf("%s = %v, want ErrClosed", name, err)
+		}
+		if n := lines(); n != 1 || len(l.held) != 0 {
+			t.Errorf("%s: lines in the month file = %d, held = %d; want 1 and 0", name, n, len(l.held))
+		}
+		log := output.String()
+		if strings.Count(log, "level=ERROR") != 1 || !strings.Contains(log, "attempt_id="+string(testRequestLine().Attempt)) || !strings.Contains(log, "lost from history") {
+			t.Errorf("%s: want one ERROR naming the lost line: %s", name, log)
+		}
+	}
+}
+
 // A writer that outlived its own shutdown wait still has the log.
 func TestExitStopsWaitingForAWriterThatNeverReturned(t *testing.T) {
 	l, _, _ := exitLog(t)

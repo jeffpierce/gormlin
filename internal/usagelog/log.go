@@ -29,7 +29,8 @@ type Log struct {
 	// filestore's bounded sharing retry. Every later Append retries them, in
 	// arrival order, before writing its own line; WriteHeldAtExit (exit.go) is
 	// their last chance.
-	held []heldLine
+	held   []heldLine
+	closed bool // set by WriteHeldAtExit: nothing is written or held after it
 }
 
 // heldLine is a line the month file would not take, when it started waiting and
@@ -68,13 +69,16 @@ func Path(at time.Time) string { return "usage/" + at.UTC().Format("2006-01") + 
 // every later Append, so a finished turn is never failed by the bookkeeping
 // (gormlin_bugs:434); written is false and err is nil then, and the held line is
 // recorded once here with its identity. An err means the line could not even be
-// held.
+// held; after WriteHeldAtExit it is ErrClosed.
 func (l *Log) Append(line Line) (written bool, err error) {
 	if line.At.IsZero() {
 		return false, fmt.Errorf("usage line of kind %q has no time", line.Kind)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.closed {
+		return false, l.refuseClosed(line)
+	}
 	if len(l.held) > 0 {
 		if err := l.flushHeld(); err != nil {
 			l.hold(line, err, false)
@@ -100,6 +104,9 @@ func (l *Log) AppendRequired(line Line) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	path := Path(line.At)
+	if l.closed {
+		return &RequiredAppendError{Path: path, Cause: l.refuseClosed(line)}
+	}
 	if len(l.held) > 0 {
 		if err := l.flushHeld(); err != nil {
 			return l.refuseRequired(line, path, err, false)
