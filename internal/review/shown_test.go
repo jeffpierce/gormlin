@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -170,5 +173,58 @@ func TestConversationPublishesAChange(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(filepath.Join(f.repo, "shared.txt")); string(data) != "someone else's edit\n" {
 		t.Fatalf("the other edit became %q", data)
+	}
+}
+
+// Request changes on a conversation's change goes to that conversation, and
+// the agent's answer replaces the change in the same place.
+func TestConversationChangeIsRevised(t *testing.T) {
+	f := newWorktreeFixture(t)
+	h, err := homes.Open(t.TempDir(), quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conversations := conversation.NewStore(h, quiet())
+	if err = conversations.EnableTranscriptFiles(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := conversations.OpenEndpoint(f.ctx, seam.NewOpaqueID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := conversations.NewConversation(f.ctx, seam.NewConversationCommand{CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID(), Endpoint: endpoint}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.store.SetConversationStore(conversations)
+	feedback := NewFeedbackAuthority(f.store, conversations, func(context.Context) (config.Snapshot, error) { return config.Snapshot{Revision: 1}, nil }, f.ctx)
+	host, err := NewHostWithCoAuthors(f.ctx, f.store, nil, feedback, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	if err = host.Load(); err != nil {
+		t.Fatal(err)
+	}
+	id := seam.DAGWorkerIdentity{OperationID: "op", ToolCallID: "call", StandingAgentID: created.Conversation.StandingAgentID,
+		Origin: seam.AcceptedOrigin{Kind: "page", AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: endpoint, ConversationID: created.Conversation.ConversationID}}}
+	f.write(f.repo, "mine.txt", "first\n")
+	first, err := f.store.Publish(f.ctx, id, f.repo, PublishRequest{Intent: "Add mine", Paths: []string{"mine.txt"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := host.Command(f.ctx, endpoint, seam.ReviewCommand{CommandID: "ask", ProposalID: first.ID, Revision: 1, Digest: first.Snapshot.Digest, Action: "request_changes", Feedback: "Say second."})
+	if err != nil || receipt.Feedback == nil || receipt.Feedback.WorkOriginID == "" {
+		t.Fatalf("request changes: %+v %v", receipt, err)
+	}
+	waiting, err := conversations.PrepareInboxStart(f.ctx, created.Conversation.ConversationID)
+	if err != nil || len(waiting) != 1 || !strings.Contains(waiting[0].Content.Blocks[0].Text, "Say second.") {
+		t.Fatalf("the conversation's inbox holds %+v, %v", waiting, err)
+	}
+	f.write(f.repo, "mine.txt", "second\n")
+	id.OperationID, id.ToolCallID = "op2", "call2"
+	second, err := f.store.Publish(f.ctx, id, f.repo, PublishRequest{Intent: "Add mine, again", Paths: []string{"mine.txt"}, FeedbackItemID: receipt.Feedback.WorkOriginID})
+	if err != nil || second.SupersedesProposalID != first.ID || second.RunID != first.RunID {
+		t.Fatalf("revised change %+v, %v", second, err)
 	}
 }

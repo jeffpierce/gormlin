@@ -78,7 +78,7 @@ func (s *Store) qualifyPublication(ctx context.Context, id seam.DAGWorkerIdentit
 
 // jobsWorker reports a call made by a DAG task's own work.
 func jobsWorker(id seam.DAGWorkerIdentity) bool {
-	return id.Origin.Kind == "work" && id.Origin.Work != nil && id.Origin.Work.Producer.Kind == "dag.run"
+	return id.Origin.Kind == "work" && id.Origin.Work != nil && id.Origin.Work.Producer.Kind == seam.DAGRunWorkProducerKind
 }
 
 // chatTarget is where a change proposed from a conversation comes from: that

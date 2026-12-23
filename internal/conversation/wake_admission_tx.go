@@ -38,7 +38,7 @@ func (s *Store) prepareWakeIdentity(ctx context.Context, producer *WorkProducer,
 	if err = producer.validFor(s); err != nil {
 		return out, frame, err
 	}
-	if emptyWakeSelection(cmd) && producer.identity.Kind != "heartbeat.occurrence" && producer.identity.Kind != agentMainMessageProducer && producer.identity.Kind != dagHoldWakeProducer {
+	if emptyWakeSelection(cmd) && producer.identity.Kind != "heartbeat.occurrence" && producer.identity.Kind != agentMainMessageProducer && producer.identity.Kind != dagHoldWakeProducer && producer.identity.Kind != "review.feedback" {
 		return out, frame, admissionProtocol("wake_selection_missing", "This wake has no provider selection.")
 	}
 	if err = producer.validator(ctx, producer.identity, cmd.ProducerRevision); err != nil {
