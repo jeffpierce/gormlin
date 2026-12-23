@@ -1,6 +1,7 @@
 package usagelog
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -233,7 +234,8 @@ func (l *Log) flushHeld() error {
 }
 
 // WriteHeldAtExit is flushHeld once more before the process ends. It waits no
-// longer than bound, also for another write that has the log.
+// longer than bound, also for another write that has the log; its error is then
+// context.DeadlineExceeded and that write is still running.
 func (l *Log) WriteHeldAtExit(bound time.Duration) error {
 	done := make(chan error, 1)
 	go func() {
@@ -245,7 +247,7 @@ func (l *Log) WriteHeldAtExit(bound time.Duration) error {
 	case err := <-done:
 		return err
 	case <-time.After(bound):
-		return fmt.Errorf("a usage write was still running after %s", bound)
+		return fmt.Errorf("a usage write was still running after %s: %w", bound, context.DeadlineExceeded)
 	}
 }
 

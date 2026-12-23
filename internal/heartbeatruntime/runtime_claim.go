@@ -79,6 +79,11 @@ func (s *Service) qualify(schedule seam.HeartbeatSchedule) (uint64, seam.Convers
 // resumeQueueing goes on with a run that was claimed and not queued, in this
 // process or before a restart, until the schedule's next run is due.
 func (s *Service) resumeQueueing(schedule seam.HeartbeatSchedule, o seam.HeartbeatOccurrence, now time.Time) {
+	// No failed try is noted, so an earlier process claimed this run. It may
+	// have queued it, and a turn may have taken it, without saving the link.
+	if o.HoldReason == "" && s.recoverWake(o) {
+		return
+	}
 	if !schedule.Enabled {
 		s.endUnqueued(o, pausedBeforeQueue)
 		return
@@ -128,7 +133,41 @@ func (s *Service) admitRun(o seam.HeartbeatOccurrence) *queueBlock {
 	if err != nil {
 		return &queueBlock{cause: "wake_admission_failed", err: err}
 	}
-	id := admission.WorkOriginID
+	return s.attachRun(o, admission.WorkOriginID)
+}
+
+// recoverWake returns false only when neither the inbox nor the conversation's
+// saved turns hold the run.
+func (s *Service) recoverWake(o seam.HeartbeatOccurrence) bool {
+	producer, err := s.occurrenceProducer(s.Lifetime, o)
+	if err != nil {
+		s.resultUnread(o, err)
+		return true
+	}
+	id, taken, err := s.Conversations.FindHeartbeatWake(s.Lifetime, producer, heartbeatInboxSourceRef(o))
+	if err != nil {
+		s.resultUnread(o, err)
+		return true
+	}
+	if id == "" {
+		return false
+	}
+	if block := s.attachRun(o, id); block != nil {
+		s.queueRun(o, block)
+		return true
+	}
+	if taken != nil {
+		o.WakeOriginID = id
+		end, ended := wakeEnd(*taken, nil)
+		if !ended {
+			end = seam.HeartbeatOccurrenceResolution{Resolution: seam.HeartbeatResolutionInterrupted, HoldReason: heartbeat.RestartHoldReason}
+		}
+		s.resolveRun(s.Lifetime, o, end)
+	}
+	return true
+}
+
+func (s *Service) attachRun(o seam.HeartbeatOccurrence, id seam.OpaqueID) *queueBlock {
 	// A failed save of the attachment is written again by RetryPendingSave.
 	if attached, err := s.Store.AttachOccurrence(s.Lifetime, o.PrincipalID, o.OccurrenceID, id); err != nil && attached.WakeOriginID != id {
 		return &queueBlock{cause: "occurrence_attach_failed", err: err}

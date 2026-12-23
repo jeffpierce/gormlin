@@ -49,7 +49,7 @@ func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, std
 		code = exitFailure
 	}
 	// Ownership lasts through the final diagnostic write/flush.
-	if homesErr == nil {
+	if mayReleaseProfile(l) {
 		for _, closeOwner := range afterHomesClose {
 			closeOwner()
 		}
@@ -104,7 +104,7 @@ func failBoot(ctx context.Context, log *slog.Logger, stage string, err error, l 
 			code = exitFailure
 		}
 	}
-	if homesErr == nil {
+	if mayReleaseProfile(l) {
 		for _, closeOwner := range afterHomesClose {
 			closeOwner()
 		}
@@ -124,6 +124,9 @@ func closeBootHomes(log *slog.Logger, l *homes.Homes) error {
 	// After the homes close, so also after the last usage writer.
 	defer func() {
 		if err := l.Usage.WriteHeldAtExit(usageHeldTimeout); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				l.HoldProfile() // that write still has the month file; the end of the process releases the profile
+			}
 			log.Error("held usage lines not written at exit", "module", "cli", "receipt", true, "stage", "usage-held-lines", "error", err.Error(),
 				"effect", "usage lines still held in memory may be missing from history")
 		}

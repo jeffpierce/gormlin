@@ -67,6 +67,16 @@ func unattached(f *runFixture, _ savedFixture) {
 	}
 }
 
+func TestRestartFindsTakenUnattachedWake(t *testing.T) {
+	inProcesses(t, func(f *runFixture, s savedFixture) { unattached(f, s); accept(f) }, func(f *runFixture, s savedFixture) {
+		f.pass(time.Minute)
+		f.pass(time.Second)
+		if o := f.last(); o.OccurrenceID != s.Occurrence || o.WakeOriginID == "" || len(f.queued()) != 0 || o.Resolution != seam.HeartbeatResolutionInterrupted {
+			t.Fatalf("taken: wake=%s queued=%d resolution=%s", o.WakeOriginID, len(f.queued()), o.Resolution)
+		}
+	})
+}
+
 func TestRestartFindsLateUnattachedWake(t *testing.T) {
 	inProcesses(t, unattached, func(f *runFixture, s savedFixture) {
 		f.pass(15 * time.Minute)

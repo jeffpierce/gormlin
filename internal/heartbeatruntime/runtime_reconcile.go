@@ -46,6 +46,10 @@ func (s *Service) reconcile(o seam.HeartbeatOccurrence) {
 		s.notes.Recover(s.Logger, "result:"+string(o.OccurrenceID), "heartbeat.result_read_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
 		return
 	}
+	s.resolveRun(ctx, o, end)
+}
+
+func (s *Service) resolveRun(ctx context.Context, o seam.HeartbeatOccurrence, end seam.HeartbeatOccurrenceResolution) {
 	if end.ReferenceID == "" {
 		end.ReferenceID = o.WakeOriginID
 	}
