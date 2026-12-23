@@ -106,3 +106,19 @@ func TestFileGateAnswerNamesTheRun(t *testing.T) {
 	}
 	goCefFileScopeRetired(91)
 }
+
+func TestFileGateDistinguishesEmbeddedFrames(t *testing.T) {
+	const id = 71717
+	defer goCefFileScopeRetired(id)
+	var resource bool
+	new(Host).SetFileNavigationGate(id, "run", func(_ string, inside bool) (*localfile.Opened, error) {
+		resource = inside
+		return nil, fs.ErrPermission
+	})
+	if goCefFileNavigationAllowed(id, id, 0, fileSubframe, nil, 0) != 0 || !resource {
+		t.Error("denied iframe treated as a main navigation")
+	}
+	if goCefFileNavigationAllowed(id, id, 0, fileMainFrame, nil, 0) != 0 || resource {
+		t.Error("denied main page treated as a resource")
+	}
+}
