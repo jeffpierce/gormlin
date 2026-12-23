@@ -122,6 +122,24 @@ func TestFileTabRules(t *testing.T) {
 				}
 				run("read_page", true) // delayed redirect refusal
 			}
+			t.Run("blocked_contents", func(t *testing.T) {
+				rules[0].Level = seam.PermissionDeny
+				defer func() { rules[0].Level = seam.PermissionAsk }()
+				nav := f.Navigation
+				defer func() { f.Navigation = nav }()
+				f.Navigation = func(context.Context, string, string) seam.BrowserNavigationReceipt {
+					for range 2 {
+						if opened, err := gate(url, true); opened != nil || err == nil {
+							t.Fatal("protected content loaded")
+						}
+					}
+					return seam.BrowserNavigationReceipt{Outcome: "issued"}
+				}
+				got, err := r.Run(ctx, tools.ToolCall{ID: "inside", Name: "browser", Arguments: json.RawMessage(`{"action":"navigate","url":"https://example.test/"}`)})
+				if err != nil || got.IsError || !strings.Contains(got.Content, "issued") || !strings.Contains(got.Content, "2 requests") || !strings.Contains(got.Content, "blocked by the operator's rules") || strings.Contains(got.Content, "private.html") {
+					t.Errorf("navigation result: %.550s err=%v", got.Content, err)
+				}
+			})
 			dir, err := gate(fileTabURL(fx.project), false)
 			if err != nil || dir == nil {
 				t.Fatal(err)

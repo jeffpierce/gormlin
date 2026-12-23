@@ -65,6 +65,11 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 	if err := f.takeStoppedFile(ctx, action); err != nil {
 		return tools.ToolResult{}, err // an earlier action's page; this one was not done
 	}
+	defer func() {
+		if resultErr == nil && !result.IsError {
+			f.reportBlockedResources(ctx, action, &result)
+		}
+	}()
 	if tools.HasLocalReadRules(ctx) && (action == "navigate" || action == "new_tab") {
 		if err := admitFileURL(ctx, action, stringParam(params, "url")); err != nil {
 			return tools.ToolResult{}, err
