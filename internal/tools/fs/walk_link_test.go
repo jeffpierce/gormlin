@@ -47,9 +47,9 @@ func TestWalkReadsTheLinkInTheOpenFolder(t *testing.T) {
 			var result tools.ToolResult
 			var err error
 			if action == "search" {
-				result, err = Search(ctx, map[string]any{"pattern": "needle", "directory": sub})
+				result, err = Search(ctx, map[string]any{"pattern": "needle", "path": sub})
 			} else {
-				result, err = List(ctx, map[string]any{"pattern": "*", "directory": sub})
+				result, err = List(ctx, map[string]any{"pattern": "*", "path": sub})
 			}
 			if err != nil {
 				t.Fatal(err)

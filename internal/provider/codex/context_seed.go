@@ -18,6 +18,11 @@ type threadSeed struct {
 	// imageNotes counts earlier images that travel as a text note: only the
 	// current input's images are native image inputs.
 	imageNotes int
+	// partsOmitted counts other providers' opaque parts left off the rows.
+	partsOmitted int
+	// goalBlocksOmitted counts earlier turns' goal blocks left out: the
+	// host instructions carry the current goal.
+	goalBlocksOmitted int
 }
 
 // carries reports whether this request starts a prepared thread with
@@ -30,8 +35,8 @@ func seedFrom(req seam.DispatchRequest) (threadSeed, error) {
 	if !req.NativeThreadSeedPrepared {
 		return threadSeed{}, nil
 	}
-	seed := threadSeed{summary: req.ContextSummary, entries: len(req.History.Entries)}
-	history := req.History.WithRetainedSentKeyframes()
+	history, omitted := req.History.NativeSeedHistory()
+	seed := threadSeed{summary: req.ContextSummary, entries: len(history.Entries), goalBlocksOmitted: omitted}
 	for i, entry := range history.Entries {
 		path := fmt.Sprintf("conversation_so_far[%d]", i)
 		if entry.WorkingTurns != nil {
@@ -76,6 +81,10 @@ func (s *threadSeed) add(role string, content seam.Content, path string) error {
 func (s *threadSeed) blocks(in []seam.ContentBlock) []seam.ContentBlock {
 	out := make([]seam.ContentBlock, 0, len(in))
 	for _, block := range in {
+		if block.ProviderPart != nil && block.Type != seam.ContentBlockReasoning {
+			block.ProviderPart = nil // opaque to Codex; the block's own content is carried
+			s.partsOmitted++
+		}
 		switch block.Type {
 		case seam.ContentBlockReasoning:
 			continue

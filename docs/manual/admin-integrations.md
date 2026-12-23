@@ -8,8 +8,9 @@ The `web_search` tool uses a Brave Search API key. Here you can see whether one 
 
 - A line says `A Brave key is saved.` or `No Brave key is saved.`
 - Type a key into **Brave API key** (it reads **Replace Brave API key** when one is already saved) and press **Save key**. The key goes into the credential store and is never shown again. The next web search uses it.
-- **Remove key** asks for confirmation (`Remove the saved Brave key? web_search stops working unless BRAVE_API_KEY is set.`).
+- **Remove key** asks for confirmation (`Remove the saved Brave key? web_search stops working unless BRAVE_API_KEY is set.`, or `web_search then uses DuckDuckGo unless BRAVE_API_KEY is set.` when the DuckDuckGo box is ticked).
 - The `BRAVE_API_KEY` environment variable is used only when no key is saved here.
+- **Use DuckDuckGo when Brave can't answer** is off at first. When it is on and Brave fails or has no key, `web_search` reads DuckDuckGo's results page in the hidden browser that `fetch_page` uses, under the same site rules. The tool card then says the results are from DuckDuckGo and why Brave didn't answer; if both fail, the error gives both causes.
 
 `ERR-WEB-SEARCH-RATE-LIMIT` means you can try again shortly. `ERR-WEB-SEARCH-QUOTA` means retrying now won't help. Wait for the monthly quota to reset (the message shows the date when available), add prepaid credit, or raise the monthly spending limit, depending on the reason shown. If Brave gives no reason, check the account's billing and limits. In the meantime, ask the agent to use the browser's `fetch_page` on a search engine's results page.
 

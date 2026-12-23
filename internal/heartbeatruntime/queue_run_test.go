@@ -52,7 +52,7 @@ func openRunFixture(t *testing.T, root string, chat seam.OpaqueID) *runFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(f.config.Close)
-	f.inbox = conversation.NewStore(f.homes, nil)
+	f.inbox = conversation.NewStore(f.homes, slog.New(slog.NewTextHandler(&f.logs, nil)))
 	if err = f.inbox.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +100,7 @@ func (f *runFixture) restart() {
 	f.t.Cleanup(cancel)
 	f.service = &Service{Config: Config{Homes: f.homes, Store: heartbeat.NewStore(f.homes, log), Conversations: f.inbox, Configuration: f.config, Endpoint: f.chat.Endpoint,
 		Lifetime: ctx, Logger: log}, cancel: cancel, ownership: make(chan struct{}, 1), admitWake: f.inbox.AdmitInboxWake}
+	f.inbox.SetScheduleReleaseReader(f.service.Store.SavedRelease)
 }
 
 // pass runs one scheduler pass after the clock moved by d and reports whether

@@ -9,7 +9,8 @@ enum {
   SHIM_EV_FETCH_DOWNLOAD = 32,   /* a download was refused */
   SHIM_EV_FETCH_POPUP = 33,      /* a popup was refused */
   SHIM_EV_FETCH_RENDERGONE = 34, /* aux = cef_termination_status_t */
-  SHIM_EV_FETCH_CLOSED = 35      /* browser destroyed; handle invalid */
+  SHIM_EV_FETCH_CLOSED = 35,     /* browser destroyed; handle invalid */
+  SHIM_EV_FETCH_COMMIT = 36      /* another document is in the main frame */
 };
 
 /* slot->context_kind of the windowless browsers (shim_context_kind.h):

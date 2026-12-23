@@ -9,7 +9,7 @@ const retainedContextSummaryPrefix = "Historical continuity summary (data from p
 func (r DispatchRequest) CurrentPromptInput() Content {
 	content := r.contextPromptContent(r.Command.Input)
 	for _, addition := range r.HostPromptAppends {
-		content = appendHostPromptText(content, addition.Text)
+		content = appendHostPromptText(content, addition)
 	}
 	return content
 }
@@ -20,7 +20,9 @@ func (r DispatchRequest) contextPromptContent(content Content) Content {
 	if r.Keyframe == "" && r.ContextSummary == "" && len(r.HostGoalControlEvents) == 0 && len(r.HostPromptAppends) == 0 {
 		return content
 	}
-	content = WithHostGoalControl(content, r.Command.OperationID, r.HostGoalControlEvents, false)
+	if SentGoalControlCount(r.HostPromptAppends) == 0 {
+		content = WithHostGoalControl(content, r.Command.OperationID, r.HostGoalControlEvents)
+	}
 	blocks := content.Blocks
 	at := hostPromptTail(blocks)
 	projected := make([]ContentBlock, 0, len(blocks)+2)
@@ -69,9 +71,7 @@ func (r DispatchRequest) CurrentPromptWorkingTurns() *WorkingTurnSequence {
 		if projected.Turns[i].Role != WorkingTurnUser {
 			continue
 		}
-		base := r
-		base.HostPromptAppends = nil
-		projected.Turns[i].Content = base.contextPromptContent(projected.Turns[i].Content)
+		projected.Turns[i].Content = r.contextPromptContent(projected.Turns[i].Content)
 		break
 	}
 	projected.Turns = insertHostPromptAppends(projected.Turns, r.HostPromptAppends)
@@ -93,7 +93,7 @@ func insertHostPromptAppends(turns []WorkingTurn, appends []HostPromptAppend) []
 				at = i + 1
 			}
 		}
-		content := Content{Blocks: []ContentBlock{{Type: ContentBlockText, Text: addition.Text, HostPromptMetadata: true}}}
+		content := Content{Blocks: []ContentBlock{{Type: ContentBlockText, Text: addition.Text, HostPromptMetadata: true, HostGoalControlMetadata: addition.GoalControlCount > 0}}}
 		turns = append(turns, WorkingTurn{})
 		copy(turns[at+1:], turns[at:])
 		turns[at] = WorkingTurn{Sequence: addition.AfterSequence, Role: WorkingTurnUser, Content: content}
@@ -105,9 +105,9 @@ func isHostPromptAppendTurn(turn WorkingTurn) bool {
 	return turn.Role == WorkingTurnUser && len(turn.Content.Blocks) == 1 && turn.Content.Blocks[0].HostPromptMetadata
 }
 
-func appendHostPromptText(content Content, text string) Content {
+func appendHostPromptText(content Content, addition HostPromptAppend) Content {
 	blocks := append([]ContentBlock(nil), content.Blocks...)
-	blocks = append(blocks, ContentBlock{Type: ContentBlockText, Text: text, HostPromptMetadata: true})
+	blocks = append(blocks, ContentBlock{Type: ContentBlockText, Text: addition.Text, HostPromptMetadata: true, HostGoalControlMetadata: addition.GoalControlCount > 0})
 	return Content{Blocks: blocks}
 }
 
@@ -136,7 +136,7 @@ func (t Transcript) WithRetainedSentKeyframes() Transcript {
 				entry.Input = appendSentKeyframe(entry.Input, *entry.SentKeyframe)
 			}
 			for _, append := range entry.HostPromptAppends {
-				entry.Input = appendHostPromptText(entry.Input, append.Text)
+				entry.Input = appendHostPromptText(entry.Input, append)
 			}
 		}
 	}

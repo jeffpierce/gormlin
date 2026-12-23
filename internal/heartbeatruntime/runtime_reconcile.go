@@ -47,11 +47,15 @@ func (s *Service) reconcile(o seam.HeartbeatOccurrence) {
 		s.notes.Recover(s.Logger, "result:"+string(o.OccurrenceID), "heartbeat.result_read_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
 		return
 	}
+	s.resolveRun(ctx, o, end)
+}
+
+func (s *Service) resolveRun(ctx context.Context, o seam.HeartbeatOccurrence, end seam.HeartbeatOccurrenceResolution) {
 	if end.ReferenceID == "" {
 		end.ReferenceID = o.WakeOriginID
 	}
 	end.CommandID, end.OccurrenceID = resolutionCommandID(o, end.ReferenceID), o.OccurrenceID
-	if _, err = s.Store.ResolveOccurrence(ctx, o.PrincipalID, end); err != nil {
+	if _, err := s.Store.ResolveOccurrence(ctx, o.PrincipalID, end); err != nil {
 		s.retryLater()
 		s.notes.Fail(s.Logger, slog.LevelWarn, "resolve:"+string(o.OccurrenceID), err.Error(), "heartbeat.resolve_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried on a backoff", "cause", err.Error())
 		return

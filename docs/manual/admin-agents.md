@@ -68,7 +68,7 @@ Controls:
 
 Each saved heartbeat shows its instruction, its timing, and `Next due` (or `Saved due time` while paused), and has:
 
-- **Pause new occurrences** (while it is enabled): stops new occurrences. Work already queued or accepted is unchanged. A schedule paused this way is marked `Paused by Pause all` when applicable.
+- **Pause new occurrences** (while it is enabled): stops new occurrences. Both **Pause new occurrences** and **Pause all** cancel a run still waiting to be queued, without an alert. Work already queued or accepted is unchanged. Resuming skips missed runs, keeps future clock times and discards any pending trigger notice. Only **Pause all** marks a schedule `Paused by Pause all`.
 - **Edit heartbeat**: loads it into the form below.
 - **Read occurrence history**: shows up to 20 recent occurrences, each with its number, due time and outcome (for example delivery failed or held). **Release occurrence N** takes back a run that is still queued, or marks a run that is over as dealt with, which clears its reason and its alert. It never runs anything again and leaves the other runs alone.
 - Select **Delete heartbeat**, then **Confirm delete heartbeat**. **Keep heartbeat** closes the confirmation. A heartbeat can fire while confirmation is open. Confirming still deletes that schedule, and work already queued is unchanged.
