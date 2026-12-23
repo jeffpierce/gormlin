@@ -43,11 +43,27 @@ func numberHint(descriptor, arguments json.RawMessage) string {
 var hintKey = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9]{0,47}$`)
 var hintNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 
+// hintDialect matches the published drafts, which agree on every keyword read here.
+var hintDialect = regexp.MustCompile(`^https?://json-schema\.org/(draft-0[0-7]|draft/20(19-09|20-12))/schema#?$`)
+
+// hintReadable is false where a reference or an unknown dialect can change
+// what the node's own keywords mean.
+func hintReadable(node map[string]any) bool {
+	for _, key := range []string{"$ref", "$dynamicRef", "$recursiveRef"} {
+		if _, found := node[key]; found {
+			return false
+		}
+	}
+	dialect, declared := node["$schema"]
+	uri, _ := dialect.(string)
+	return !declared || hintDialect.MatchString(uri)
+}
+
 // quotedNumberHint reports a type mismatch, not a valid replacement: the
 // field's other rules may refuse the same number unquoted.
 func quotedNumberHint(schema, value any, path string, depth int) string {
 	node, ok := schema.(map[string]any)
-	if !ok || depth > 6 {
+	if !ok || depth > 6 || !hintReadable(node) {
 		return ""
 	}
 	switch v := value.(type) {
