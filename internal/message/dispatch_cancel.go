@@ -21,7 +21,7 @@ func (a *Authority) recordCancelledBeforeStart(job *dispatchJob, op *opState, ti
 			Phase: seam.PhaseCancellation, Outcome: seam.OutcomeCancelled,
 		})
 		if cancellationCause != "" {
-			typedErr.UnderlyingCause = seam.UnderlyingCause{Source: "internal/message", Type: "operation_cancelled", Message: string(cancellationCause)}
+			typedErr.UnderlyingCause = cancellationCause.underlying()
 		}
 		stamp(&timing)
 		a.recordNonCompleted(job, nil, nil, seam.DispatchOutcome{}, typedErr, timing, nil, "", log)

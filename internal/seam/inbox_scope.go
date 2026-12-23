@@ -29,10 +29,17 @@ const (
 	// host's image notes that travel with it): the conversation's woken work
 	// waits, because the goal that started the conversation holds it.
 	InboxScopeDirectOperator InboxScope = "direct_operator"
+	// InboxScopeWithoutAgentSteers leaves an agent's corrections queued: in a
+	// Jobs worker's conversation they belong to a turn of the task, never to
+	// an ordinary one.
+	InboxScopeWithoutAgentSteers InboxScope = "without_agent_steers"
 )
 
 // Takes reports whether a delivery in this scope takes the item.
 func (s InboxScope) Takes(item InboxItem) bool {
+	if s == InboxScopeWithoutAgentSteers {
+		return !item.IsAgentSteer()
+	}
 	return s != InboxScopeDirectOperator || item.IsDirectOperatorInput() || item.IsHostImageNote()
 }
 

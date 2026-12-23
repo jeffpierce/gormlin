@@ -34,6 +34,7 @@ type turnRig struct {
 	ctx           context.Context
 	root          string
 	mode          seam.ExecutionMode
+	tier          seam.PermissionTier
 	homes         *homes.Homes
 	conversations *conversation.Store
 	configuration *config.Authority
@@ -49,7 +50,8 @@ type turnRig struct {
 	log           *slog.Logger
 	logs          *rigLog
 	turns         seam.TaskTurnOwner // what the executor asks; the DAG store unless a test wraps it
-	ready         chan struct{}      // holds the executor's first pass, as the host does until it is published
+	tools         []func(*tools.Registry)
+	ready         chan struct{} // holds the executor's first pass, as the host does until it is published
 }
 
 type rigOption func(*turnRig)
@@ -58,7 +60,7 @@ func nativeWorkers(r *turnRig) { r.mode = seam.ExecutionModeNativeAgent }
 
 func openTurnRig(t testing.TB, root string, script map[string][]reply, options ...rigOption) *turnRig {
 	t.Helper()
-	r := &turnRig{t: t, ctx: context.Background(), root: root, mode: seam.ExecutionModeOrdinary, logs: &rigLog{},
+	r := &turnRig{t: t, ctx: context.Background(), root: root, mode: seam.ExecutionModeOrdinary, tier: seam.PermissionTierPlan, logs: &rigLog{},
 		provider: &scriptedProvider{script: script, keys: map[seam.OpaqueID]string{}, last: map[seam.OpaqueID]seam.OpaqueID{}}}
 	for _, option := range options {
 		option(r)
@@ -170,10 +172,13 @@ func (r *turnRig) startMessages(revision uint64, desc providerconfig.RouteTypeDe
 	})
 	registry.RegisterJobsWorkerTool(taskcomplete.Definition(), taskcomplete.Handler(r.store))
 	registry.RegisterRich(toolsdag.Definition(), toolsdag.Handler(toolsdag.Config{Lifetime: r.ctx, Store: r.conversations, Control: r.store, Endpoint: r.endpoint, ReadConfig: r.configuration.Read, Reports: r.store}))
+	for _, add := range r.tools {
+		add(registry)
+	}
 	r.messages = message.New(message.Config{Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: rigUsage{}, Classifier: rigClassifier{}, Tools: registry, Logger: r.log,
 		ConfigRevision: seam.ConfigRevisionInt(int64(revision)),
 		ReadAdmissionConfig: func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
-			return seam.ConfigRevisionInt(int64(revision)), seam.GeneralSettings{DefaultPermissionTier: seam.PermissionTierPlan, WorkspaceRoot: r.root}, nil
+			return seam.ConfigRevisionInt(int64(revision)), seam.GeneralSettings{DefaultPermissionTier: r.tier, WorkspaceRoot: r.root}, nil
 		},
 		ReadRouteModelChoice: func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError) {
 			metadata, err := config.RouteModelMetadata(r.configuration.Current().Config, r.route.RouteModelIntent)
@@ -282,17 +287,4 @@ func TestMain(m *testing.M) {
 		stopDuringTask(root)
 	}
 	os.Exit(m.Run())
-}
-
-// steer queues what someone types to the worker of a task.
-func (r *turnRig) steer(key, text string) {
-	r.t.Helper()
-	opened, err := r.conversations.ResumeConversation(r.ctx, seam.ResumeConversationCommand{CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID(), Endpoint: r.endpoint}, ConversationID: r.provider.seen(key)[0].conversation})
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	worker := seam.AttachmentCoordinate{Endpoint: r.endpoint, AttachmentID: opened.Attachment.AttachmentID, AttachmentRevision: opened.Attachment.Revision, ConversationID: opened.Conversation.ConversationID}
-	if _, err = r.messages.SubmitInbox(r.ctx, seam.InboxSubmit{AttachmentCoordinate: worker, ItemID: seam.NewOpaqueID(), Content: seam.TextContent(text), Mode: "accumulate"}); err != nil {
-		r.t.Fatal(err)
-	}
 }

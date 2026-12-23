@@ -31,6 +31,12 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 			"effect", "the queued items are that turn's input, in place of the host's message")
 		return
 	}
+	steers := seam.InboxScopeAll
+	if tasks, ok := a.store.(interface {
+		TaskSteerScope(context.Context, seam.OpaqueID) seam.InboxScope
+	}); ok {
+		steers = tasks.TaskSteerScope(ctx, coord.ConversationID)
+	}
 	// Input that waited on a running turn is delivered now; an idle wake made
 	// only of child results first settles (inbox_child_results.go).
 	boundary, settled := "idle_wake", false
@@ -55,8 +61,12 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 		}
 		// A goal that holds this child conversation's automatic work lets only the person's input start.
 		var scope seam.InboxScope
+		items = steers.InScope(items)
 		if items, scope = a.goalChildInboxScope(ctx, coord, items); len(items) == 0 || allHostImageNotes(items) {
 			return
+		}
+		if scope == seam.InboxScopeAll {
+			scope = steers
 		}
 		ids := inboxIDs(items)
 		if items[0].Send == nil {

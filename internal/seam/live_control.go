@@ -44,6 +44,10 @@ const (
 	LiveDispositionAlreadyBackground = "already_background"
 	LiveDispositionAlreadyEnded      = "already_ended"
 	LiveDispositionNotFound          = "not_found"
+	// A forceful steer of a Jobs worker: it ended the running turn, or found
+	// the task between two turns. Either way the next turn carries its text.
+	LiveDispositionInterrupted  = "interrupted"
+	LiveDispositionBetweenTurns = "between_turns"
 )
 
 // LiveControlActor is host-stamped. Endpoint is a current authorization
@@ -59,6 +63,19 @@ type LiveControlActor struct {
 	ConfigRevision  ConfigRevision     `json:"config_revision"`
 	Origin          AcceptedOrigin     `json:"origin"`
 	DAG             *DAGWorkerIdentity `json:"-"`
+}
+
+// Name says who sent the control: the standing agent whose tool call sent it,
+// the operator for a surface request with no calling operation, and nobody
+// otherwise.
+func (a LiveControlActor) Name() string {
+	switch {
+	case a.StandingAgentID != "":
+		return string(a.StandingAgentID)
+	case a.Endpoint != nil && a.OperationID == "":
+		return CancelActorOperator
+	}
+	return CancelActorUnattributed
 }
 
 // LiveControlTarget is the immutable accepted target plus the provider's
@@ -144,6 +161,7 @@ type LiveControlResult struct {
 	FinishedAt                 time.Time            `json:"finished_at,omitzero"`
 	Target                     LiveControlTarget    `json:"target"`
 	NoEffect                   bool                 `json:"no_effect"`
+	WithdrawnHold              *WithdrawnHold       `json:"withdrawn_hold,omitempty"`
 }
 
 // LiveControlFailure retains a bounded diagnostic without provider payloads.

@@ -110,7 +110,7 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, adm
 			if latest.Invocation.Result.OperationID != latest.Invocation.Accepted.OperationID || !validChildOutcome(latest.Invocation.Result.Outcome) {
 				return zero, invocation, admissionProtocol("work_operator_stop_result", "The latest result does not match the requested child.")
 			}
-			if latest.Invocation.Result.Outcome != seam.OutcomeCompleted {
+			if latest.Invocation.Result.Outcome != seam.OutcomeCompleted && !cutBySteer(latest.Invocation.Result.Outcome, latest.Invocation.Result.Error) {
 				return zero, latest.Invocation, nil
 			}
 			command, found, rerr := joinRolloverCommandBySource(ctx, seam.OpaqueID(latest.OperationID))

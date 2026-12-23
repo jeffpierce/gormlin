@@ -117,6 +117,8 @@ A run shows one of: Pending, Running, Complete, Failed, Canceled, `held` or `int
 
 A task ends when its worker says it is finished, not when one of its turns ends. If a turn ends before that, Gormlin starts another turn in the same worker conversation and tells the worker its task is still open; that message reads **Automated work**, not **You**. If you typed something to the worker in the meantime, your message starts the next turn instead. The task stays `running` throughout, and its state shows the turn it is on: "turn 2", or "turn 2 of 5" when the task has a turn limit (`max_turns`, 1 to 100, set by the agent that submits the run). Cancel, Stop and a paused goal prevent the next turn.
 
+An agent that manages a run can correct a worker while it works. A forceful correction ends the worker's running turn at once and the task goes on: the next turn of the same attempt starts with the correction, and what the interrupted turn did stays in the worker's conversation. A question the worker was holding for (see [Holds](#holds)) is withdrawn without an answer. Your own **Stop** and **Send now** in a worker's conversation do more: they end the attempt as `cancelled`, and what you sent with **Send now** is answered in that conversation outside the task.
+
 An attempt that uses all its turns, or has three turns in a row without a successful tool call, fails: "Not finished: it used all its turns without completing the task" or "Not finished: three turns in a row without a successful tool call". Its worktree, commits and conversation are kept, tasks that depend on it do not start, and you can retry it.
 
 ### The Jobs tab

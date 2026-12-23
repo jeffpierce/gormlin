@@ -64,19 +64,24 @@ func (s *Store) JudgeTaskTurn(ctx context.Context, obs seam.ChildResultObservati
 		}
 		return obs, nil
 	}
+	cancelled := facts.Stopped || a.CancelRequested || run.StopRequested || t.Current != a.ID
+	// A turn a forceful steer ended is a turn, but no limit ends the attempt on
+	// it: the host cut it off, and the steer's text is owed its own turn.
+	steered := facts.SteeredBy != "" && !cancelled
 	if facts.ToolSucceeded {
 		idle = 0
-	} else {
+	} else if !steered {
 		idle++
 	}
 	decision, turnError := "finished", ""
 	switch {
-	case obs.Outcome != seam.OutcomeCompleted && !(finished && obs.Outcome == seam.OutcomeFailed):
+	case obs.Outcome != seam.OutcomeCompleted && !(finished && (steered || obs.Outcome == seam.OutcomeFailed)) && !(steered && obs.Outcome == seam.OutcomeCancelled):
 		decision = string(obs.Outcome)
 	case finished:
-		if obs.Outcome == seam.OutcomeFailed {
-			// The worker had finished its task when the provider failed, most
-			// often on the closing message. What it reported stands.
+		if obs.Outcome != seam.OutcomeCompleted {
+			// The worker had finished its task when the provider failed or a
+			// steer cut it off, most often on the closing message. What it
+			// reported stands.
 			if obs.Error != nil {
 				turnError = string(obs.Error.Code)
 			}
@@ -88,10 +93,13 @@ func (s *Store) JudgeTaskTurn(ctx context.Context, obs seam.ChildResultObservati
 		if report != "" || before != nil {
 			obs = childreport.WithTaskReport(obs, report, before)
 		}
-	case facts.Stopped || a.CancelRequested || run.StopRequested || t.Current != a.ID:
+	case cancelled:
 		// The task was cancelled while this turn ran, and the turn did not
 		// finish it: that is the cancel's outcome.
 		decision, obs.Outcome = "cancelled", seam.OutcomeCancelled
+	case steered:
+		decision, turn.Open, turn.InterruptedBy = "interrupted_by_steer", true, facts.SteeredBy
+		obs.Outcome, obs.Error = seam.OutcomeCompleted, nil
 	case turn.MaxTurns > 0 && turn.Turn >= turn.MaxTurns:
 		decision, turn.EndedBy = "not_finished", seam.TaskEndedByMaxTurns
 	case idle >= seam.TaskNoProgressTurns:
@@ -104,27 +112,9 @@ func (s *Store) JudgeTaskTurn(ctx context.Context, obs seam.ChildResultObservati
 	}
 	obs.TaskTurn = &turn
 	s.log.Info("DAG worker turn judged", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", t.ID, "attempt_id", a.ID,
-		"operation_id", obs.Source.OperationID, "decision", decision, "turn", turn.Turn, "max_turns", turn.MaxTurns, "ended_by", turn.EndedBy,
+		"operation_id", obs.Source.OperationID, "decision", decision, "turn", turn.Turn, "max_turns", turn.MaxTurns, "ended_by", turn.EndedBy, "interrupted_by", turn.InterruptedBy,
 		"tool_succeeded", facts.ToolSucceeded, "turns_without_progress", idle, "finish_only", facts.FinishOnly, "report_bytes", len(report), "turn_error", turnError)
 	return obs, nil
-}
-
-// lastTurn is the newest saved turn of the attempt and how many turns in a row
-// up to it had no successful tool call.
-func lastTurn(earlier []seam.ChildResultObservation) (last *seam.ChildResultObservation, idle int) {
-	for i := range earlier {
-		turn := earlier[i].TaskTurn
-		if turn == nil || earlier[i].Source.Kind != "provider_result" || earlier[i].CloseoutRolloverCommandID != "" {
-			continue
-		}
-		last = &earlier[i]
-		if turn.Progress {
-			idle = 0
-		} else {
-			idle++
-		}
-	}
-	return last, idle
 }
 
 func notFinishedError(turn seam.TaskTurn) *seam.TypedError {

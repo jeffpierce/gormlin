@@ -45,6 +45,10 @@ func (s *Store) finishInboxControl(item seam.InboxItem, dispatchedAt *time.Time)
 		attempt = r.attempt
 	}
 	result.SteerDelivery = &seam.QueuedSteerDelivery{Mode: seam.SteerDeliveryQueuedBoundary, QueuedAt: item.CreatedAt, Boundary: item.Boundary, DeliveryUsageAttemptID: attempt}
+	if command.Result != nil { // what a forceful steer did stays on its receipt
+		result.Disposition, result.WithdrawnHold = command.Result.Disposition, command.Result.WithdrawnHold
+		result.LocalCancellationRequested = command.Result.LocalCancellationRequested
+	}
 	if command.Result != nil && command.Result.SteerDelivery != nil {
 		old := command.Result.SteerDelivery
 		result.SteerDelivery.QueueSequence = old.QueueSequence
