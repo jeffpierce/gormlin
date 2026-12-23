@@ -46,7 +46,7 @@ func TestSearchMissingKeyAndRateLimitAreTyped(t *testing.T) {
 	called := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called++
-		w.Header().Set("Retry-After", "60")
+		w.Header().Set("X-RateLimit-Reset", "60, 0")
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = w.Write([]byte(`{"private":"provider body must not appear"}`))
 	}))
@@ -64,7 +64,7 @@ func TestSearchMissingKeyAndRateLimitAreTyped(t *testing.T) {
 	}
 	result, err = limited(searchContext(), tools.ToolCall{ID: "held", Arguments: args})
 	if err != nil || !result.IsError || !strings.Contains(result.Content, `"code":"ERR-WEB-SEARCH-RATE-LIMIT"`) || called != 1 {
-		t.Fatalf("Brave Retry-After did not pause the shared gate: %+v %v calls=%d", result, err, called)
+		t.Fatalf("Brave X-RateLimit-Reset did not pause the shared gate: %+v %v calls=%d", result, err, called)
 	}
 }
 

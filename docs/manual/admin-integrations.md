@@ -11,6 +11,8 @@ The `web_search` tool uses a Brave Search API key. Here you can see whether one 
 - **Remove key** asks for confirmation (`Remove the saved Brave key? web_search stops working unless BRAVE_API_KEY is set.`).
 - The `BRAVE_API_KEY` environment variable is used only when no key is saved here.
 
+`ERR-WEB-SEARCH-RATE-LIMIT` means you can try again shortly. `ERR-WEB-SEARCH-QUOTA` means retrying now won't help. Wait for the monthly quota to reset (the message shows the date when available), add prepaid credit, or raise the monthly spending limit, depending on the reason shown. If Brave gives no reason, check the account's billing and limits. In the meantime, ask the agent to use the browser's `fetch_page` on a search engine's results page.
+
 ## Palace MCP faces
 
 A face is a listener that exposes Gormlin's Palace tools over MCP to another program, for one standing agent. Each face has its own address and its own database access table. Faces are saved with **Save faces**.
