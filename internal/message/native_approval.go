@@ -43,7 +43,7 @@ func (a *Authority) attachNativeApproval(dispatchCtx context.Context, op *opStat
 			return seam.NativeApprovalDecision{}
 		case toolperm.Deny:
 			log.Info("message: native approval denied by permission rule", "receipt", true, "subject", r.Subject,
-				"tool_call_id", r.CallID, "rule", verdict.RuleKey, "config_revision", verdict.Revision)
+				"tool_call_id", r.CallID, "rule", verdict.RuleKey, "scope", verdict.Scope, "config_revision", verdict.Revision)
 			return seam.NativeApprovalDecision{Refused: true, Reason: tools.CodeToolPermissionDenied + ": " + verdict.Reason}
 		}
 		finish, err := a.enterOperatorWait(ctx, op, r.CallID)

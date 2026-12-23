@@ -77,11 +77,16 @@ func bestRule(rules []seam.PermissionRule, req Request) *seam.PermissionRule {
 	return best
 }
 
-// Evaluate decides one call. It never blocks: an Ask verdict is settled by Ask.
+// Evaluate decides one call, each of its scopes on its own. It never blocks: an
+// Ask verdict is settled by Ask.
 func (a *Authority) Evaluate(req Request) Verdict {
 	security, revision := a.security()
+	return eachScope(req, func(one Request) Verdict { return a.evaluateScope(security.Permissions, revision, one) })
+}
+
+func (a *Authority) evaluateScope(rules []seam.PermissionRule, revision uint64, req Request) Verdict {
 	verdict := Verdict{Revision: revision, GrantSubject: req.Subject(), GrantScope: "*"}
-	rule := bestRule(security.Permissions, req)
+	rule := bestRule(rules, req)
 	if rule != nil {
 		verdict.RuleKey = config.SecurityRuleKey(*rule)
 		if rule.Scope != "*" && len(req.Scopes) > 0 {

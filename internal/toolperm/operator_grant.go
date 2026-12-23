@@ -38,9 +38,16 @@ func disabledOperatorGrant(v Verdict) Verdict {
 }
 
 // EvaluateOperatorGrant intersects the original operator's accepted policy
-// with live policy. Caller still enforces the worker's own tier and rules.
+// with live policy, for each scope of the call on its own. Caller still
+// enforces the worker's own tier and rules.
 func (a *Authority) EvaluateOperatorGrant(_ context.Context, g *seam.OperatorGrantSnapshot, req Request) Verdict {
 	security, revision := a.security()
+	return eachScope(req, func(one Request) Verdict {
+		return a.evaluateOperatorScope(g, security.Permissions, revision, one)
+	})
+}
+
+func (a *Authority) evaluateOperatorScope(g *seam.OperatorGrantSnapshot, rules []seam.PermissionRule, revision uint64, req Request) Verdict {
 	out := Verdict{Outcome: Allow, Source: "operator_grant", Revision: revision, GrantSubject: req.Subject(), GrantScope: "*"}
 	req.Agent, req.ConversationID = string(g.StandingAgentID), string(g.ConversationID)
 	if g.ExecutionWorkspaceRoot != "" && g.WorkspaceRoot != "" {
@@ -53,16 +60,19 @@ func (a *Authority) EvaluateOperatorGrant(_ context.Context, g *seam.OperatorGra
 			}
 		}
 	}
-	old, live := bestRule(g.SecurityRules, req), bestRule(security.Permissions, req)
+	old, live := bestRule(g.SecurityRules, req), bestRule(rules, req)
 	if old != nil && old.Level == seam.PermissionDeny {
 		out.Outcome, out.Reason = Deny, "The operator’s permissions did not allow this action when the task started."
+		out.RuleKey = "original: " + config.SecurityRuleKey(*old)
 		return out
 	}
 	if live != nil && live.Level == seam.PermissionDeny {
+		out.RuleKey = "live: " + config.SecurityRuleKey(*live)
 		return disabledOperatorGrant(out)
 	}
 	if old != nil && old.Level == seam.PermissionAlwaysAllow &&
 		(live == nil || live.Level != seam.PermissionAlwaysAllow || config.SecurityRuleKey(*live) != config.SecurityRuleKey(*old)) {
+		out.RuleKey = "original: " + config.SecurityRuleKey(*old)
 		return disabledOperatorGrant(out)
 	}
 	// An accepted temporary grant covers only its original scope. Historical

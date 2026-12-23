@@ -2,6 +2,7 @@ package toolperm
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -11,29 +12,67 @@ import (
 // refused with its cause rather than evicting one the operator still relies on.
 const maxGrants = 500
 
-// findGrant returns a live grant covering the call, or nil.
+// findGrant returns the oldest live grant covering the call, or nil. An approval
+// can be bound to it, so it has to be the same one each time.
 func (a *Authority) findGrant(req Request) *Grant {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	var covered *Grant
 	for _, grant := range a.grants {
-		if _, bound := a.boundGrants[grant.ID]; bound {
+		if _, bound := a.boundGrants[grant.ID]; bound || covered != nil && !olderGrant(grant.ID, covered.ID) {
 			continue
 		}
 		if grant.ConversationID != req.ConversationID || subjectRank(grant.Subject, req.Subjects) == 0 ||
 			!agentMatches(grant.Agent, req.Agent) || !scopeMatches(grant.Scope, req.Scopes) {
 			continue
 		}
-		covered := grant
-		return &covered
+		covered = &grant
 	}
-	return nil
+	return covered
 }
+
+// olderGrant compares ids, which end in a running number.
+func olderGrant(a, b string) bool { return len(a) < len(b) || len(a) == len(b) && a < b }
 
 // addGrant records "Allow for this conversation". The grant lives in memory
 // only and ends when Gormlin stops or the operator revokes it.
 func (a *Authority) addGrant(req Request, subject, scope string, binding *conversationGrantBinding) (Grant, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.addGrantLocked(req, subject, scope, binding)
+}
+
+// addGrants records one answer for every scope it was given about, or for none.
+func (a *Authority) addGrants(req Request, v Verdict) ([]Grant, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	asks := v.asked()
+	if v.conversationBinding != nil && v.conversationBinding.helper {
+		asks = []Verdict{v} // one grant for exactly the shown targets together
+	}
+	var grants []Grant
+	var added []string
+	for _, ask := range asks {
+		before := a.grantSeq
+		grant, err := a.addGrantLocked(req, ask.GrantSubject, ask.GrantScope, ask.conversationBinding)
+		if err != nil {
+			for _, id := range added {
+				delete(a.grants, id)
+				delete(a.boundGrants, id)
+			}
+			return nil, err
+		}
+		if a.grantSeq != before {
+			added = append(added, grant.ID)
+		}
+		if !slices.Contains(grants, grant) {
+			grants = append(grants, grant)
+		}
+	}
+	return grants, nil
+}
+
+func (a *Authority) addGrantLocked(req Request, subject, scope string, binding *conversationGrantBinding) (Grant, error) {
 	agent := agentOrStar(req.Agent)
 	if binding != nil {
 		scope = binding.scope
@@ -73,7 +112,7 @@ func (a *Authority) Grants() []Grant {
 		if out[i].GrantedAt != out[j].GrantedAt {
 			return out[i].GrantedAt < out[j].GrantedAt
 		}
-		return len(out[i].ID) < len(out[j].ID) || (len(out[i].ID) == len(out[j].ID) && out[i].ID < out[j].ID)
+		return olderGrant(out[i].ID, out[j].ID)
 	})
 	return out
 }
@@ -92,6 +131,21 @@ func (a *Authority) Revoke(id string) error {
 	a.log.Info("conversation grant revoked", "module", "tools", "receipt", true, "grant_id", id,
 		"conversation_id", grant.ConversationID, "subject", grant.Subject, "scope", grant.Scope, "agent", grant.Agent)
 	return nil
+}
+
+// previewTargets names the targets of the call for a card, apart from each
+// other when the operator is asked about only some of them.
+func previewTargets(req Request, v Verdict) string {
+	var allowed []string
+	for _, part := range v.parts {
+		if part.Outcome == Allow && !slices.Contains(allowed, part.Scope) {
+			allowed = append(allowed, part.Scope)
+		}
+	}
+	if len(allowed) == 0 {
+		return previewScope(req.Scopes)
+	}
+	return v.Scope + "\nAlready allowed: " + previewScope(allowed)
 }
 
 // previewScope names the target for a card.
