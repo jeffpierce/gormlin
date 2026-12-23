@@ -95,7 +95,9 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 		}
 	}
 	out.settleMS = time.Since(settleBegan).Milliseconds()
-	out.takeWaiting(events)
+	if f := out.takeWaiting(events); f != nil {
+		return out, f
+	}
 	before := out.mark(s)
 	page, readMS, waitMS, f := readRenderedPage(ctx, s, renderWait, renderPoll, out.interactive)
 	out.readMS, out.renderWaitMS = readMS, waitMS
@@ -103,7 +105,9 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 		return out, f
 	}
 	out.page = page
-	out.takeWaiting(events)
+	if f := out.takeWaiting(events); f != nil {
+		return out, f
+	}
 	if pdfFailure(page) != nil {
 		out.resolve(s, before)
 		return out, nil // refused by the caller; the viewer has no text to extract
@@ -113,7 +117,9 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 	extracted, err := s.Extract(ctx, selector)
 	out.extract = extracted
 	out.extractMS = time.Since(extractBegan).Milliseconds()
-	out.takeWaiting(events)
+	if f := out.takeWaiting(events); f != nil {
+		return out, f
+	}
 	out.resolve(s, before)
 	if err != nil {
 		if ctx.Err() != nil {

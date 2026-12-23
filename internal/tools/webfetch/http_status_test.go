@@ -81,6 +81,34 @@ func TestFetchStatusAndNoteAreOfTheDocumentWhoseTextIsReturned(t *testing.T) {
 	}
 }
 
+// A site rule that stops the page while its text is read ends the fetch, as it
+// does before; a download the loaded page starts then does not.
+func TestFetchSiteRefusalWhileTheTextIsReadEndsTheFetch(t *testing.T) {
+	refused := []Event{{Kind: EventSiteRefused, Aux: 1, Text: "You got your first site rule"}}
+	for name, tc := range map[string]struct {
+		duringRead, duringExtract []Event
+		code                      string
+	}{
+		"during the probe":                 {refused, nil, codeEgressRefused},
+		"during the extraction":            {nil, refused, codeEgressRefused},
+		"a download during the extraction": {nil, []Event{{Kind: EventDownload}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := &navigatingSession{duringRead: tc.duringRead, duringExtract: tc.duringExtract, fakeSession: fakeSession{events: make(chan Event, 8),
+				page: Page{URL: "https://news.example/story", Text: "word", DocumentReadyState: "complete"}}}
+			s.report([]Event{{Kind: EventCommit}, {Kind: EventLoadEnd, Aux: 200}})
+			code := ""
+			if _, f := run(context.Background(), s, "", "fetch-test", s.page.URL); f != nil {
+				code = f.code
+			}
+			if code != tc.code {
+				t.Fatalf("code %q, want %q", code, tc.code)
+			}
+		})
+	}
+}
+
 // A load event during the extraction brings the status of the document, but
 // its text may have been read before the event.
 func TestFetchLoadEventDuringTheExtractionKeepsTheNote(t *testing.T) {
