@@ -84,6 +84,9 @@ func (f *Family) scroll(ctx context.Context, params map[string]any) (tools.ToolR
 	if err != nil {
 		return tools.ToolResult{}, newError(CodeTarget, "scroll", "viewport measurement failed: "+readErrorCode(err), err)
 	}
+	if stepLeftDocument(ctx, before.Context) {
+		return tools.ToolResult{}, pageReplaced("scroll")
+	}
 	if before.Width <= 0 || before.Height <= 0 || before.Width > math.MaxInt32 || before.Height > math.MaxInt32 {
 		return tools.ToolResult{}, newError(CodeTarget, "scroll", "viewport has no valid native input point", nil)
 	}
