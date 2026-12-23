@@ -94,6 +94,8 @@ type ReadVerdict struct {
 	// decided: Path is where the call's permission decision was made about, so
 	// what is opened must also still be there.
 	decided bool
+	// followed: the entry is a link, so checked is what it led to.
+	followed bool
 }
 
 // NewReadBoundary builds the boundary for one call. Relative paths are taken

@@ -173,7 +173,7 @@ func (d *DirHandle) writableEntry(name, raw string) (ReadVerdict, bool) {
 func (d *DirHandle) entryVerdict(name string) ReadVerdict {
 	verdict := d.verdict
 	verdict.Path, verdict.checked, verdict.missing = filepath.Join(verdict.Path, name), nil, nil // not yet known for the entry
-	verdict.decided = false
+	verdict.decided, verdict.followed = false, false
 	return verdict
 }
 

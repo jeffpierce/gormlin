@@ -33,6 +33,7 @@ type walkCall struct {
 	operation string
 	action    string
 	answered  []toolperm.Verdict // Asks the operator allowed in this call
+	places    []*walkPlace       // what was decided about, with no read boundary
 }
 
 type walkCallKey struct{}
@@ -93,6 +94,7 @@ func HasPathRules(ctx context.Context) bool {
 type WalkRules struct {
 	call        *walkCall
 	root        string
+	place       *walkPlace // nil when a read boundary holds the root, or none was recorded
 	points      []rulePoint
 	files       bool            // a rule can be about a single file
 	shown       map[string]bool // by real path of a folder
@@ -114,10 +116,15 @@ func NewWalkRules(ctx context.Context, root, real string) *WalkRules {
 	if !HasPathRules(ctx) {
 		return nil
 	}
+	var place *walkPlace
 	if real == "" {
-		real = scopePath(root, nil)
+		if place = walkCallFrom(ctx).placeOf(root); place != nil {
+			real = place.path
+		} else {
+			real = scopePath(root, nil)
+		}
 	}
-	w := &WalkRules{call: walkCallFrom(ctx), root: real, shown: map[string]bool{real: true}}
+	w := &WalkRules{call: walkCallFrom(ctx), root: real, place: place, shown: map[string]bool{real: true}}
 	for _, raw := range w.call.paths() {
 		point := rulePoint{raw: filepath.Clean(raw)}
 		point.path, _ = pathid.ResolveLenient(raw)
@@ -125,6 +132,7 @@ func NewWalkRules(ctx context.Context, root, real string) *WalkRules {
 			point.info, _ = os.Stat(point.path)
 		}
 		w.files = w.files || point.info == nil || !point.info.IsDir()
+		os.SameFile(point.info, point.info) // see folderIdentity
 		w.points = append(w.points, point)
 	}
 	if checkout := w.call.checkout; checkout != "" {
@@ -144,12 +152,9 @@ func (w *WalkRules) pathRules() int {
 	return len(w.points)
 }
 
-// Root is where the walk's root leads.
-func (w *WalkRules) Root() string { return w.root }
-
 // JudgesFiles reports whether a plain file can be decided otherwise than the
 // folder that holds it.
-func (w *WalkRules) JudgesFiles() bool { return w.files }
+func (w *WalkRules) JudgesFiles() bool { return w != nil && w.files }
 
 // ShowsPlain decides an entry that is no link, in a folder the walk shows.
 // real is its real path.
@@ -157,8 +162,9 @@ func (w *WalkRules) ShowsPlain(real string, info fs.FileInfo) bool {
 	return !w.ruledAt(real, info) || w.decide(real)
 }
 
-// ShowsLink decides what an entry leads to, by the real path of that.
-func (w *WalkRules) ShowsLink(real string) bool {
+// ShowsLink decides what an entry leads to, by the real path of that. target
+// is what is there, nil when it was not looked at.
+func (w *WalkRules) ShowsLink(real string, target fs.FileInfo) bool {
 	var passed []string
 	shown := false
 	for at := real; ; at = filepath.Dir(at) {
@@ -166,7 +172,10 @@ func (w *WalkRules) ShowsLink(real string) bool {
 			shown = known
 			break
 		}
-		info, _ := os.Stat(at)
+		info := target
+		if at != real || info == nil {
+			info, _ = os.Stat(at)
+		}
 		if filepath.Dir(at) == at || w.ruledAt(at, info) {
 			shown = w.decide(at)
 			w.shown[at] = shown
@@ -181,9 +190,6 @@ func (w *WalkRules) ShowsLink(real string) bool {
 	}
 	return shown
 }
-
-// ShowsPath is ShowsLink for a path as the caller names it.
-func (w *WalkRules) ShowsPath(path string) bool { return w.ShowsLink(scopePath(path, nil)) }
 
 func (w *WalkRules) ruledAt(real string, info fs.FileInfo) bool {
 	if w.namedBy(real, info) {

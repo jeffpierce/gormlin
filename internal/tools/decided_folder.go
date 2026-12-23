@@ -63,7 +63,13 @@ func decidedScopes(ctx context.Context, resource Resource, roots []string) []str
 		paths = []string{folder.path}
 	case "path":
 		boundary := ReadBoundaryFrom(ctx)
-		if boundary == nil || len(boundary.places()) == 0 {
+		if boundary == nil {
+			if place := walkCallFrom(ctx).placeOf(lexicalScope(resource.Primary, roots)); place != nil {
+				return []string{"path:" + place.path}
+			}
+			return nil
+		}
+		if len(boundary.places()) == 0 {
 			return nil
 		}
 		paths = boundary.decidedPaths(resource.Primary, roots)
