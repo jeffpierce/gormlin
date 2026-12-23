@@ -77,10 +77,13 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 			return tools.ToolResult{}, err
 		}
 	}
+	var before DocumentIdentity
 	if fileTabRead(action) || tools.HasLocalReadRules(ctx) && !named && usesShownPage(action) {
 		// Checked before the read and again on what it returns: a page that
 		// moved to a file outside the boundary while it was read is withheld.
-		before, bound, err := f.shownDocument(ctx, action, time.Now())
+		var bound bool
+		var err error
+		before, bound, err = f.shownDocument(ctx, action, time.Time{})
 		if err != nil {
 			return tools.ToolResult{}, err
 		}
@@ -135,6 +138,13 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 	}
 	if err := f.confirmStepDocument(ctx, action); err != nil {
 		return tools.ToolResult{}, err
+	}
+	if fileTabRead(action) && tools.HasLocalReadRules(ctx) {
+		var err error
+		before, err = f.refreshReadDecision(ctx, action, before)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
 	}
 	f.forgetLastRead(action)
 	logActionDispatch(ctx, action, params)
