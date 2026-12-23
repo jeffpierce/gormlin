@@ -22,15 +22,13 @@ func (o *outcome) mark(s Session) readMark {
 // takeWaiting applies the events that have already arrived. The page has loaded
 // by now, so a failed or refused load after it no longer ends the fetch. The
 // site rules still do: what they stopped must not be returned.
-func (o *outcome) takeWaiting(events <-chan Event) *failure {
+func (o *outcome) takeWaiting(s Session, events <-chan Event) *failure {
 	for {
 		select {
 		case ev := <-events:
-			if f := o.apply(ev); f != nil && ev.Kind == EventSiteRefused {
-				return f
-			}
+			_ = o.apply(ev)
 		default:
-			return nil
+			return o.apply(s.SiteRefusal())
 		}
 	}
 }

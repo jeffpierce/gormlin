@@ -95,7 +95,7 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 		}
 	}
 	out.settleMS = time.Since(settleBegan).Milliseconds()
-	if f := out.takeWaiting(events); f != nil {
+	if f := out.takeWaiting(s, events); f != nil {
 		return out, f
 	}
 	before := out.mark(s)
@@ -105,7 +105,7 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 		return out, f
 	}
 	out.page = page
-	if f := out.takeWaiting(events); f != nil {
+	if f := out.takeWaiting(s, events); f != nil {
 		return out, f
 	}
 	if pdfFailure(page) != nil {
@@ -117,7 +117,7 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 	extracted, err := s.Extract(ctx, selector)
 	out.extract = extracted
 	out.extractMS = time.Since(extractBegan).Milliseconds()
-	if f := out.takeWaiting(events); f != nil {
+	if f := out.takeWaiting(s, events); f != nil {
 		return out, f
 	}
 	out.resolve(s, before)
