@@ -40,7 +40,7 @@ func TestHostContextAsksOnlyForCommitsTheWorkerCanMake(t *testing.T) {
 	}
 }
 
-func TestHostContextInstructionsRequireActualGoalControlEvents(t *testing.T) {
+func TestHostContextInstructionsWithoutChatRequireActualGoalControlEvents(t *testing.T) {
 	base := seam.DispatchRequest{}
 	emptyHistory := base
 	emptyHistory.HostGoalControlHistory = map[seam.OpaqueID][]seam.GoalControlEvent{"old-operation": nil}
@@ -52,7 +52,7 @@ func TestHostContextInstructionsRequireActualGoalControlEvents(t *testing.T) {
 	withHistory.HostGoalControlHistory = map[seam.OpaqueID][]seam.GoalControlEvent{
 		"old-operation": {{Kind: seam.GoalControlResumed}},
 	}
-	if got := HostContextInstructions(withHistory); !strings.Contains(got, "historical_operation") {
+	if got := HostContextInstructions(withHistory); !strings.Contains(got, "history, not new commands") {
 		t.Fatal("actual retained lifecycle events lost their host instruction boundary")
 	}
 }

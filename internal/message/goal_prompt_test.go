@@ -81,6 +81,7 @@ func currentHost(p seam.DispatchRequest) string {
 }
 
 type goalClaudeWire struct {
+	Tools    json.RawMessage
 	System   json.RawMessage
 	Messages []json.RawMessage
 }
@@ -88,8 +89,12 @@ type goalClaudeWire struct {
 func claudeGoal(t *testing.T, p seam.DispatchRequest) goalClaudeWire {
 	t.Helper()
 	turns := anthropic.TurnsFromTranscript(p.History.WithRetainedSentKeyframes())
-	turns = append(turns, anthropic.TurnsFromCanonical(p.CurrentPromptInput())...)
-	raw, _, err := anthropic.BuildAPIRequestReport(anthropic.RequestInput{Model: "claude-opus-4-6", MaxTokens: 1024, EnablePromptCache: true, Messages: turns, System: []anthropic.SystemBlock{{Type: "text", Text: provider.HostContextInstructions(p)}}})
+	if p.WorkingTurns != nil {
+		turns = append(turns, anthropic.TurnsFromWorkingSequence(*p.CurrentPromptWorkingTurns())...)
+	} else {
+		turns = append(turns, anthropic.TurnsFromCanonical(p.CurrentPromptInput())...)
+	}
+	raw, _, err := anthropic.BuildAPIRequestReport(anthropic.RequestInput{Model: "claude-opus-4-6", MaxTokens: 1024, EnablePromptCache: true, Tools: []map[string]any{{"name": "fs", "input_schema": map[string]string{"type": "object"}}}, Messages: turns, System: []anthropic.SystemBlock{{Type: "text", Text: provider.HostContextInstructions(p)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,6 +185,7 @@ func TestGoalPromptPolicyRestore(t *testing.T) {
 	f.job.op.goalExecution = s
 	for _, p := range []seam.DispatchRequest{first, next} {
 		p.SkillsIndex = ""
+		p.Command.ConversationID = f.job.cmd.ConversationID
 		canonical := p
 		canonical.HostPromptAppends = nil
 		canonical.Keyframe = "unmeasured"

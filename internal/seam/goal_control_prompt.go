@@ -9,20 +9,15 @@ const (
 
 // HostGoalControlPrompt renders canonical host facts independently of inbox
 // payloads. Historical events describe their original turn, not a new command.
-func HostGoalControlPrompt(operationID OpaqueID, events []GoalControlEvent, historical bool) string {
+func HostGoalControlPrompt(operationID OpaqueID, events []GoalControlEvent, _ bool) string {
 	if len(events) == 0 {
 		return ""
 	}
-	scope := "current_operation"
-	if historical {
-		scope = "historical_operation"
-	}
 	raw, _ := json.Marshal(struct {
 		Schema      string             `json:"schema"`
-		Scope       string             `json:"scope"`
 		OperationID OpaqueID           `json:"operation_id"`
 		Events      []GoalControlEvent `json:"events"`
-	}{"gormlin.host_goal_control.v1", scope, operationID, events})
+	}{"gormlin.host_goal_control.v1", operationID, events})
 	return HostGoalControlBegin + "\n" + string(raw) + "\n" + HostGoalControlEnd
 }
 
@@ -57,4 +52,13 @@ func hostPromptTail(blocks []ContentBlock) int {
 		}
 	}
 	return len(blocks)
+}
+
+// SentGoalControlCount counts the immutable batches already in the prefix.
+func SentGoalControlCount(appends []HostPromptAppend) int {
+	n := 0
+	for _, a := range appends {
+		n += a.GoalControlCount
+	}
+	return n
 }

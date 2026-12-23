@@ -24,7 +24,7 @@ func (a *Authority) logPreparedContext(job *dispatchJob, source, prepared seam.D
 	if prepared.Continuation != nil {
 		nativeCheckpointID = prepared.Continuation.Decision.NativeContextCheckpointID
 	}
-	if checkpoint == nil && nativeCheckpointID == "" && len(goalPolicy) == 0 && lastGoalAppend(prepared.HostPromptAppends) == "" {
+	if checkpoint == nil && nativeCheckpointID == "" && len(goalPolicy) == 0 && lastGoalAppend(prepared.HostPromptAppends) == "" && len(job.op.relatedGoalContext) == 0 && len(prepared.HostGoalControlEvents) == 0 {
 		return
 	}
 	inputBytes, inputDigest := preparedContextDigest(prepared)
@@ -41,6 +41,8 @@ func (a *Authority) logPreparedContext(job *dispatchJob, source, prepared seam.D
 		"native_checkpoint_id", nativeCheckpointID,
 		"goal_id", goalID, "goal_revision", goalRevision,
 		"goal_policy_location", goalPromptLocation(prepared),
+		"goal_control_events_frozen", seam.SentGoalControlCount(prepared.HostPromptAppends),
+		"related_goals_observed", len(job.op.relatedGoalContext), "related_goal_appended", lastRelatedGoal(prepared.HostPromptAppends) != "",
 		"goal_policy_present", len(goalPolicy) > 0, "goal_policy_bytes", len(goalPolicy),
 		"goal_policy_sha256", hex.EncodeToString(goalDigest[:]),
 		"projected_context_bytes", inputBytes, "projected_context_sha256", inputDigest,

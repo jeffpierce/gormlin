@@ -12,7 +12,7 @@ func projectGoalControlHistory(req seam.DispatchRequest) seam.DispatchRequest {
 	for i := range req.History.Entries {
 		entry := &req.History.Entries[i]
 		events := req.HostGoalControlHistory[entry.OperationID]
-		if len(events) == 0 {
+		if len(events) == 0 || seam.SentGoalControlCount(entry.HostPromptAppends) > 0 {
 			continue
 		}
 		if entry.WorkingTurns == nil {

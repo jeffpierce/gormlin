@@ -115,6 +115,10 @@ type DispatchRequest struct {
 // HostPromptAppend is detached metadata inserted after one immutable working
 // turn sequence boundary. It is never part of accepted user input.
 type HostPromptAppend struct {
-	AfterSequence uint64
-	Text          string
+	// The sent text, not a later reconstruction of delivery or command receipts,
+	// owns these events. Additional events can join at later tool boundaries.
+	GoalControlCount  int    `json:"goal_control_count,omitempty"`
+	RelatedGoalDigest string `json:"related_goal_digest,omitempty"`
+	AfterSequence     uint64
+	Text              string
 }

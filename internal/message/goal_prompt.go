@@ -25,12 +25,19 @@ func lastGoalAppend(appends []seam.HostPromptAppend) string {
 // in its own host append so no parsing of the rendered keyframe is needed.
 func (job *dispatchJob) projectGoalPrompt(req *seam.DispatchRequest) {
 	job.preserveSentHarnessKeyframe(req)
-	if req.Binding.ExecutionMode != seam.ExecutionModeOrdinary || req.Purpose != "" || lastGoalAppend(req.HostPromptAppends) != "" {
+	if req.Binding.ExecutionMode != seam.ExecutionModeOrdinary || req.Purpose != "" {
 		return
 	}
-	var previous string
-	for i := len(req.History.Entries) - 1; i >= 0 && previous == ""; i-- {
-		previous = lastGoalAppend(req.History.Entries[i].HostPromptAppends)
+	// A working sequence renders each append as a message. Keep the new
+	// control on the newest message, after any change to goal policy.
+	defer job.projectGoalControls(req)
+	if lastGoalAppend(req.HostPromptAppends) != "" || lastRelatedGoal(req.HostPromptAppends) != "" {
+		return
+	}
+	var previous, related string
+	for i := len(req.History.Entries) - 1; i >= 0 && previous == "" && related == ""; i-- {
+		appends := req.History.Entries[i].HostPromptAppends
+		previous, related = lastGoalAppend(appends), lastRelatedGoal(appends)
 	}
 	active := previous != "" && previous != goalEnded
 	var additions []seam.HostPromptAppend
@@ -48,9 +55,22 @@ func (job *dispatchJob) projectGoalPrompt(req *seam.DispatchRequest) {
 			additions = append(additions, seam.HostPromptAppend{Text: goalEnded})
 		}
 		additions = append(additions, seam.HostPromptAppend{Text: text})
-	} else if active {
-		additions = append(additions, seam.HostPromptAppend{Text: goalEnded})
+	} else {
+		var reference seam.HostPromptAppend
+		if job.op != nil && (job.keyframe == nil || !job.keyframe.relatedGoalContextAppended) {
+			reference = relatedGoalAppend(job.op.relatedGoalContext)
+		}
+		if active || (related != "" && reference.Text == "") {
+			additions = append(additions, seam.HostPromptAppend{Text: goalEnded})
+		}
+		if reference.Text != "" && reference.RelatedGoalDigest != related {
+			additions = append(additions, reference)
+		}
 	}
+	job.appendGoalMetadata(req, additions)
+}
+
+func (job *dispatchJob) appendGoalMetadata(req *seam.DispatchRequest, additions []seam.HostPromptAppend) {
 	if len(additions) == 0 {
 		return
 	}
