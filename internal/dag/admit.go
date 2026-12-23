@@ -68,8 +68,12 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 				return seam.DAGAttemptSnapshot{}, &mergeConflictRefusal{error: saveErr}
 			}
 		}
-		if queued != nil {
-			action.handoffComplete() // Durable evidence covers a returned Git action.
+		var notMade worktreeNotMade
+		if queued != nil || errors.As(err, &notMade) {
+			// Durable evidence covers a queued Git action. A first start whose
+			// worktree was not made has no child and no attempt; a later start
+			// takes another worktree name, so nothing of this one is reused.
+			action.handoffComplete()
 		} else if priorRunWriteUnconfirmed(err) {
 			action.beginReservation()
 		}

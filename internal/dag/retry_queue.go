@@ -100,8 +100,9 @@ func (s *Store) QueuePlainRetry(ctx context.Context, cmd seam.DAGTaskCommand) (o
 	return out, nil
 }
 
+// A retry_queued receipt without an attempt is a task that had none yet (acceptWorktreeRetry).
 func plainRetryReceiptMatches(out seam.DAGMutation, taskID seam.OpaqueID) bool {
-	return (out.Disposition == reasonRetryQueued || out.Disposition == "retried") && out.TaskID == taskID && out.AttemptID != "" &&
+	return (out.Disposition == reasonRetryQueued || out.Disposition == "retried") && out.TaskID == taskID && (out.AttemptID != "" || out.Disposition == reasonRetryQueued) &&
 		out.ReceiptID != "" && out.Revision > 0 && out.SchemaVersion == seam.DAGMutationSchema &&
 		out.NativeAbandonRetry == nil && out.OrdinaryOrphanRetry == nil
 }
@@ -120,6 +121,9 @@ func (s *Store) acceptQueuedRetryOnce(ctx context.Context, cmd seam.DAGTaskComma
 	}
 	if !allowed {
 		return seam.DAGMutation{}, queueRetryRefusal(held("retry_not_parent", notYoursText))
+	}
+	if !run.StopRequested && heldForWorktree(run.task(cmd.TaskID)) {
+		return s.acceptWorktreeRetry(ctx, cmd, begin, request, by, moved)
 	}
 	task, source, err := s.queuedRetrySource(run, cmd.TaskID)
 	if err != nil {
