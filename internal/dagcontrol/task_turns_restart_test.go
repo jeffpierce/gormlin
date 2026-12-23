@@ -20,6 +20,9 @@ const (
 // stopDuringTask is the process that dies: between two turns, or in the second.
 func stopDuringTask(root string) {
 	t := &processTB{}
+	if strings.HasPrefix(os.Getenv(restartWhen), "notice") {
+		noticeProcess(t, root, os.Getenv(restartWhen))
+	}
 	held := &heldTurns{}
 	block := make(chan struct{})
 	r := openTurnRig(t, root, map[string][]reply{"play": {{text: "FULL REPORT before the restart."}, {text: "never", wait: block}}}, func(r *turnRig) { r.turns = held })
