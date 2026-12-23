@@ -8,7 +8,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
@@ -31,6 +33,9 @@ type Service struct {
 	retry    statewatch.Backoff
 	// claimPass is the claim pass; tests replace it.
 	claimPass func(time.Time)
+	// admitWake is Conversations.AdmitInboxWake; tests make it fail.
+	admitWake func(context.Context, *conversation.WorkProducer, seam.WakeCreateCommand) (seam.WakeAdmission, error)
+	names     agentNames
 }
 
 func New(ctx context.Context, cfg Config) (*Service, error) {
@@ -49,7 +54,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	lifetime, cancel := context.WithCancel(cfg.Lifetime)
 	cfg.Lifetime = lifetime
 	s := &Service{Config: cfg, cancel: cancel, done: make(chan struct{}), ownership: make(chan struct{}, 1)}
-	s.claimPass = s.claimDue
+	s.claimPass, s.admitWake = s.claimDue, cfg.Conversations.AdmitInboxWake
 	go s.loop()
 	go s.triggerLoop()
 	return s, nil

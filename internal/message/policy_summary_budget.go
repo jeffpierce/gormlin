@@ -14,7 +14,8 @@ const unqualifiedSummaryBudgetReason = "held_summary_budget_unqualified"
 func (cursor policySummaryCursor) summaryBudget() (contextSummaryBudget, error) {
 	budget := contextSummaryBudget{Window: cursor.WindowTokens, ProviderWindow: cursor.ProviderWindowTokens,
 		PreparationWindow: cursor.PreparationWindowTokens, KeepTail: cursor.KeepTailTokens,
-		FinalFitLimit: cursor.FinalFitLimitTokens, Scale: cursor.EstimateScale, RecoveryBound: cursor.RecoveryBound}
+		FinalFitLimit: cursor.FinalFitLimitTokens, Cuts: cursor.SummaryCuts, RequestLimit: cursor.SummaryRequestLimit,
+		Scale: cursor.EstimateScale, RecoveryBound: cursor.RecoveryBound}
 	if cursor.BudgetVersion != contextSummaryBudgetVersion || !budget.valid() ||
 		cursor.OutputTokens <= 0 || cursor.OutputTokens >= budget.ProviderWindow ||
 		cursor.pendingOutputTokens() <= 0 || cursor.pendingOutputTokens() >= budget.ProviderWindow {

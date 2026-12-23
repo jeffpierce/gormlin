@@ -10,7 +10,8 @@ import (
 
 // watchSources wakes the alert deliveries from the owners' own change reports
 // instead of a clock. The alert list's derived sources report the alerts
-// topic (the jobs home for DAG runs and blocked goals, the usage log for
+// topic (the jobs home for DAG runs and blocked goals, the schedule store for
+// a schedule's bad run, the usage log for
 // session-budget crossings); whether a ceiling stopped dispatch moves with
 // usage and with the ceiling rules (config). Explorer rebuilding the taskbar
 // drops the badge overlay, so the badge is written again then.

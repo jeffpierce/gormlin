@@ -67,7 +67,7 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 		}
 	}
 	tabID := stringParam(params, "tab_id")
-	named := tabID != "" && (action == "switch_tab" || action == "close_tab" || action == "handle_dialog")
+	named := tabID != "" && (action == "switch_tab" || action == "handle_dialog")
 	if named && tools.HasLocalReadRules(ctx) {
 		if err := f.admitNamedTab(ctx, action, tabID); err != nil {
 			return tools.ToolResult{}, err

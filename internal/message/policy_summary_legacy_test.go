@@ -80,8 +80,9 @@ func TestLegacyParkedSummaryResumesAtSavedOffset(t *testing.T) {
 		t.Fatalf("the frozen legacy prompt changed: %s", got)
 	}
 	park, outer, projected, job := loadLegacyPark(t)
-	for _, name := range []string{"saved view", "cursor without a view"} {
+	for _, name := range []string{contextplan.SourceViewHistorical, contextplan.SourceViewCanonical, "cursor without a view"} {
 		cursor := *park.State.Summary
+		cursor.SourceView = name
 		if name == "cursor without a view" {
 			cursor.SourceView, cursor.PreparedSourceDigest = "", ""
 		}
@@ -141,7 +142,7 @@ func TestNewSummarySourceNamesAuthorsAndTimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.SourceView != contextplan.SourceViewAttributed || !strings.Contains(plan.Source, `"input_author":"operator"`) ||
+	if plan.SourceView != contextplan.SourceViewOnce || !strings.Contains(plan.Source, `"input_author":"operator"`) ||
 		!strings.Contains(plan.Source, `"at":"2026-12-02T18:36:00Z"`) || !strings.Contains(plan.Source, `"author":"assistant"`) {
 		t.Fatalf("view %s source lacks attribution: %.400s", plan.SourceView, plan.Source)
 	}

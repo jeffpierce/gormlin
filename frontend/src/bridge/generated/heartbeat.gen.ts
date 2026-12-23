@@ -7,6 +7,14 @@ export type { BindingCoordinate, Content, ContentBlock, ContentBlockType, Conver
 
 export const HeartbeatControlSchema = "gormlin.heartbeat.control.v1";
 
+export interface HeartbeatBadRun {
+  readonly first_occurrence_id: string;
+  readonly since: string;
+  readonly occurrence_id: string;
+  readonly resolution: HeartbeatResolution;
+  readonly reason: string;
+}
+
 export interface HeartbeatBulkResult {
   readonly changed: number;
   readonly schedule_ids: readonly string[];
@@ -138,6 +146,7 @@ export interface HeartbeatSchedule {
   readonly last_wake_origin_id?: string;
   readonly last_enrollment_sequence?: number;
   readonly last_hold_reason?: string;
+  readonly bad_run?: HeartbeatBadRun;
   readonly last_resolution?: HeartbeatResolution;
   readonly created_at: string;
   readonly updated_at: string;

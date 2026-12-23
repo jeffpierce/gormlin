@@ -43,6 +43,9 @@ type Store struct {
 	// record at load; any wake they name belonged to the earlier process.
 	restored    map[string]bool
 	savePending bool
+	// alertsMoved is set when a bad run began, changed or cleared; the next
+	// changed() reports it to the alert view.
+	alertsMoved bool
 }
 
 func NewStore(l *homes.Homes, log *slog.Logger) *Store {
@@ -95,17 +98,31 @@ func (s *Store) loadLocked() error {
 	}
 	s.schedules, s.loaded = loaded, true
 	s.restored = make(map[string]bool)
-	rebuilt, interrupted := 0, 0
+	rebuilt, interrupted, resumed, queued := 0, 0, 0, 0
 	for _, item := range s.schedules {
 		if ok, unrun := s.rebuildLastSnapshot(item, savedClaimFor(item, doc.Claims)); ok {
 			rebuilt++
 			if unrun {
 				interrupted++
 			}
+			o := s.occurrences[string(item.LastOccurrenceID)]
+			switch {
+			case RunEnded(*o):
+			case o.WakeOriginID != "":
+				queued++
+			default:
+				resumed++
+			}
+			if !namesBadRun(item, o) {
+				s.noteEndLocked(item, o)
+			}
+			if unrun {
+				s.warnBadEnd(*o)
+			}
 		}
 	}
 	s.log.Info("heartbeat.schedules_loaded", "found", found, "schedules", len(s.schedules),
-		"occurrences_rebuilt", rebuilt, "interrupted_by_restart", interrupted)
+		"occurrences_rebuilt", rebuilt, "interrupted_by_restart", interrupted, "queueing_resumed", resumed, "queued_before_restart", queued)
 	return nil
 }
 
@@ -132,15 +149,14 @@ func (s *Store) persistLocked() error {
 	return nil
 }
 
-// scheduleView returns the schedule with the held reason cleared once its last
-// occurrence completed or was released. Its trigger is a copy, and Listening
+// scheduleView returns the schedule with the reason of its last bad run, which
+// outlives later runs until one completes. Its trigger is a copy, and Listening
 // is nil: the control route fills it from the MCP client.
 func (s *Store) scheduleView(item *seam.HeartbeatSchedule) seam.HeartbeatSchedule {
 	out := *item
-	out.Trigger, out.Listening = cloneTrigger(item.Trigger), nil
-	if o, ok := s.occurrences[string(out.LastOccurrenceID)]; ok &&
-		(o.Resolution == seam.HeartbeatResolutionCompleted || o.Resolution == seam.HeartbeatResolutionOperatorReleased) {
-		out.LastHoldReason = ""
+	out.Trigger, out.Listening, out.LastHoldReason = cloneTrigger(item.Trigger), nil, ""
+	if item.BadRun != nil {
+		out.LastHoldReason = item.BadRun.Reason
 	}
 	return out
 }

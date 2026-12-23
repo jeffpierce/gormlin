@@ -41,7 +41,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 		}
 		matchPattern = filepath.ToSlash(matchPattern)
 	}
-	patterns, err := expandListBraces(matchPattern)
+	patterns, err := expandGlobBraces("list", matchPattern)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}

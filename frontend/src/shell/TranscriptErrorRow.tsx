@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { toolCallStatus } from './layoutTranscriptPresentation';
 import type { ShellToolCall } from './transcriptModel';
@@ -26,7 +27,10 @@ export function TranscriptErrorRow({ error, context, onSendAgain, rowStateKey }:
     : error.error?.cause?.type ?? error.error?.causeType;
   const safetyFilterStop = ['refusal', 'content_filter', 'safety_stop'].includes(causeType ?? '');
   const classification = refusalPresentation(asRefusalCause(causeType));
-  const message = error.kind === 'typed-error'
+  const [copyStatus, setCopyStatus] = useState('');
+  const gone = notice && error.code === 'NOTICE-INBOX-GONE';
+  const copyText = gone ? error.message.slice(error.message.indexOf('\n') + 1) : '';
+  const message = gone ? error.message.split('\n', 1)[0] : error.kind === 'typed-error'
     ? error.code === 'ERR-ROUTE-UNAVAILABLE' && error.causeType === 'tool_iterations_exceeded'
       ? 'This turn reached its tool-round limit. Completed tool calls remain in the transcript; send a new message to continue.'
       : error.message
@@ -56,6 +60,7 @@ export function TranscriptErrorRow({ error, context, onSendAgain, rowStateKey }:
           <span className="transcriptErrorRow__message">{error.historical ? (notice ? 'Earlier notice' : 'Earlier error') : `${classification ? `${classification.word}: ` : ''}${message}${retryText}`}{error.kind === 'typed-error' && (error.occurrences?.length ?? 0) > 1 ? ` (${error.occurrences!.length} occurrences)` : ''}</span>
         </summary>
         <div className="transcriptErrorRow__details">
+          {copyText && <pre>{copyText}</pre>}
           {error.historical && <span>{message}</span>}
           {failure && <><span>{notice ? 'Notice code' : 'Error code'}</span><code>{failure.code}</code></>}
           {failure?.cause?.source && <><span>Cause source</span><code>{failure.cause.source}</code></>}
@@ -69,6 +74,13 @@ export function TranscriptErrorRow({ error, context, onSendAgain, rowStateKey }:
           {error.kind === 'typed-error' && error.occurrences && <ol>{error.occurrences.map((event) => <li key={event.event_id}>{event.observed_at ? new Date(event.observed_at).toLocaleString() : 'Earlier local occurrence; original time unavailable'}</li>)}</ol>}
         </div>
       </details>
+      {copyText && <div className="transcriptErrorRow__action">
+        <button type="button" className="target-size" onClick={async () => {
+          try { await navigator.clipboard.writeText(copyText); setCopyStatus('Copied.'); }
+          catch { setCopyStatus('Could not copy. Select the text in details.'); }
+        }}>Copy text</button>
+        <span aria-live="polite">{copyStatus}</span>
+      </div>}
       {safetyFilterStop && !error.historical && <div className="transcriptErrorRow__action">
         <button type="button" className="target-size" disabled={sendDisabled} onClick={sendAgain}>Send again</button>
         {sendStatus && <span className="transcriptErrorRow__sendStatus" aria-live="polite">{sendStatus}</span>}

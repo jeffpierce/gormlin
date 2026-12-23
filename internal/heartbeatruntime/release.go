@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/heartbeat"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// Release withdraws a run that is still queued, or marks one that is over as
+// dealt with, which clears its reason and alert. It queues nothing and leaves
+// every other run of the schedule alone.
 func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd seam.HeartbeatReleaseCommand) (seam.HeartbeatOccurrence, error) {
 	trace := s.releaseTrace(cmd)
 	unlock, lockErr := s.own(ctx)
@@ -33,6 +37,9 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 	if s.Store.RestoredOccurrence(endpoint.PrincipalID, o.OccurrenceID) {
 		return s.releaseRestored(ctx, endpoint, cmd, o, trace)
 	}
+	// Nothing is left to stop in a run that is over, so what its inbox item
+	// says now cannot refuse the release.
+	ended := heartbeat.RunEnded(o)
 	var actual *seam.Result
 	var producer *conversation.WorkProducer
 	if o.WakeOriginID != "" {
@@ -44,17 +51,17 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 			return o, err
 		}
 		view, readErr := s.Conversations.ReadInboxWake(ctx, producer, o.WakeOriginID)
-		if readErr != nil {
+		if readErr != nil && !ended {
 			trace.refused("inbox_read_failed", readErr)
 			return o, readErr
 		}
 		actual = view.Result
-		if actual != nil && actual.Outcome == seam.OutcomeInterrupted {
+		if actual != nil && actual.Outcome == seam.OutcomeInterrupted && !ended {
 			err = errors.New("heartbeat: interrupted invocation requires recovery")
 			trace.refused("interrupted_requires_recovery", err)
 			return o, err
 		}
-		if view.Accepted != nil && view.Result == nil {
+		if view.Accepted != nil && view.Result == nil && !ended {
 			err = errors.New("heartbeat: shared inbox batch is still active")
 			trace.refused("shared_batch_active", err)
 			return o, err
@@ -68,9 +75,8 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 	trace.observe(o)
 	if actual != nil {
 		resolution, ok := heartbeatResolution(actual.Outcome)
-		if actual.Outcome == seam.OutcomeFailed || actual.Outcome == seam.OutcomeCancelled {
+		if ok && actual.Outcome != seam.OutcomeCompleted {
 			resolution = seam.HeartbeatResolutionOperatorReleased
-			ok = true
 		}
 		if !ok || actual.ReceiptID == "" {
 			err = errors.New("heartbeat: shared inbox batch has no settled receipt")
@@ -91,11 +97,15 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 	}
 	if o.WakeOriginID != "" {
 		stop, stopErr := s.Conversations.StopWake(ctx, producer, seam.WakeStopCommand{CommandID: cmd.CommandID, WakeWorkOriginID: o.WakeOriginID, ProducerRevision: 1})
+		stopped := stopErr == nil && stop.Disposition == "stopped" && stop.Stop != nil
+		if !stopped && ended {
+			return s.releaseEnded(ctx, endpoint, cmd, o, trace)
+		}
 		if stopErr != nil {
 			trace.refused("wake_stop_rejected", stopErr)
 			return o, stopErr
 		}
-		if stop.Disposition != "stopped" || stop.Stop == nil {
+		if !stopped {
 			err = errors.New("heartbeat: wake was already admitted; release did not stop it")
 			trace.refused("wake_already_admitted", err)
 			return o, err
@@ -109,8 +119,13 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 		trace.released("wake_withdrawn", seam.HeartbeatResolutionOperatorReleased, stop.Stop.ReceiptID, "wake_stopped")
 		return resolved, nil
 	}
+	return s.releaseEnded(ctx, endpoint, cmd, o, trace)
+}
+
+// releaseEnded marks a run with nothing left to withdraw as released.
+func (s *Service) releaseEnded(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd seam.HeartbeatReleaseCommand, o seam.HeartbeatOccurrence, trace *releaseTrace) (seam.HeartbeatOccurrence, error) {
 	if o.State != seam.HeartbeatOccurrenceHeld {
-		err = errors.New("heartbeat: unadmitted occurrence is not held")
+		err := errors.New("heartbeat: unadmitted occurrence is not held")
 		trace.refused("unadmitted_not_held", err)
 		return o, err
 	}
