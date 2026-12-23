@@ -47,7 +47,7 @@ func (a *Authority) applyFullAuthorityCatalog(ctx context.Context, job *dispatch
 	if refusal != "" {
 		return
 	}
-	job.hostDefinitions = copiedHostDefinitions(a.toolRegistry)
+	job.hostDefinitions = a.withJobsWorkerTools(copiedHostDefinitions(a.toolRegistry), tools.IsJobsWorker(job.cmd.Origin))
 	job.toolLoad = a.newToolLoad(job.op, job.hostDefinitions, job.cmd.Origin)
 }
 
@@ -73,6 +73,7 @@ func (a *Authority) admitRestoredRole(ctx context.Context, job *dispatchJob) err
 	if typed != nil {
 		return fmt.Errorf("message: restored operation role tools: %s", typed.Message)
 	}
+	defs = a.withJobsWorkerTools(defs, tools.IsJobsWorker(job.cmd.Origin))
 	job.admitted, job.hostDefinitions = admitted, defs
 	job.toolLoad = a.newToolLoad(job.op, defs, job.cmd.Origin)
 	return nil

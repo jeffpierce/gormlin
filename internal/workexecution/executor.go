@@ -42,6 +42,8 @@ type Config struct {
 		RecordGoalChildOriginOutcomeUnnotified(context.Context, seam.OpaqueID, seam.OpaqueID, string, time.Time) error
 		NotifyGoalAccountingChange(context.Context, seam.OpaqueID)
 	}
+	// TaskTurns is the Jobs authority that says whether an open task's next turn may start, and with what message.
+	TaskTurns seam.TaskTurnOwner
 	// SubscribeConfig tells the executor of a configuration change: held work may now be admissible.
 	SubscribeConfig func(func(config.Snapshot)) (unsubscribe func())
 	// Ready, when set, holds the first (catch-up) pass until the host is published.
@@ -66,8 +68,9 @@ type Executor struct {
 		RecordGoalChildOriginOutcomeUnnotified(context.Context, seam.OpaqueID, seam.OpaqueID, string, time.Time) error
 		NotifyGoalAccountingChange(context.Context, seam.OpaqueID)
 	}
-	log   *slog.Logger
-	notes diag.Transition
+	taskTurns seam.TaskTurnOwner
+	log       *slog.Logger
+	notes     diag.Transition
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -126,7 +129,7 @@ func New(ctx context.Context, cfg Config) (*Executor, error) {
 	}
 	serviceCtx, cancel := context.WithCancel(ctx)
 	e := &Executor{jobResults: cfg.JobResults, jobPublisher: cfg.JobPublisher, store: cfg.Store, messages: cfg.Messages, endpoint: cfg.Endpoint,
-		readConfig: cfg.ReadConfig, openProducer: cfg.OpenProducer, goalChildren: cfg.GoalChildren, log: cfg.Logger.With("module", string(seam.ModuleConversation), "component", "workexecution"),
+		readConfig: cfg.ReadConfig, openProducer: cfg.OpenProducer, goalChildren: cfg.GoalChildren, taskTurns: cfg.TaskTurns, log: cfg.Logger.With("module", string(seam.ModuleConversation), "component", "workexecution"),
 		ctx: serviceCtx, cancel: cancel, done: make(chan struct{}), ready: cfg.Ready, restartDone: make(chan struct{}),
 		backoff: make(map[string]retryState), sourceCursor: make(map[string]string),
 		published: make(map[string]struct{}), parked: make(map[string]bool), enrollHolds: make(map[string]*enrollHold), settled: make(map[string]int)}

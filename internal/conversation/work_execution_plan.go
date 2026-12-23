@@ -31,47 +31,20 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	if err = pendingWorkAdmissionError(r.WorkOriginID); err != nil {
 		return zero, err
 	}
-	var continuationSequence uint64
-	var previousOperation, rolloverCommand seam.OpaqueID
-	if inv, e := readLatestWorkInvocation(ctx, r.WorkOriginID); e == nil {
-		if err = readOriginalWorkResult(ctx, &inv); err != nil {
-			return zero, err
-		}
-		if inv.Invocation.Result == nil || inv.Invocation.Result.Outcome != seam.OutcomeCompleted {
-			return inv.Invocation.Command, nil
-		}
-		command, found, rerr := joinRolloverCommandBySource(ctx, seam.OpaqueID(inv.OperationID))
-		if rerr != nil {
-			return zero, rerr
-		}
-		if !found {
-			return inv.Invocation.Command, nil
-		}
-		rollover, rerr := readContextRollover(ctx, command)
-		if rerr != nil {
-			return zero, rerr
-		}
-		rolloverCommand = rollover.CommandID
-		if rollover.Phase != "committed" || rollover.Successor == nil {
-			return inv.Invocation.Command, nil
-		}
-		if workRolloverSettlementPending(rollover.CommandID) {
-			return zero, workRolloverSettlementRetry()
-		}
-		successor := *rollover.Successor
-		if successor.ConversationID != r.Target.ConversationID || successor.StandingAgentID != r.Target.StandingAgentID {
-			return zero, admissionConflict("execution_rollover_target", "The requested target differs from the committed successor.")
-		}
-		// The successor conversation identity is fixed by the rollover;
-		// resolve its current head here so intervening work rebases naturally.
-		r.Target, err = readCoordinate(ctx, successor.ConversationID)
-		if err != nil {
-			return zero, err
-		}
-		continuationSequence = inv.Invocation.Sequence + 1
-		previousOperation = seam.OpaqueID(inv.OperationID)
-	} else if !isWorkInvocationMissing(e) {
-		return zero, e
+	var next workContinuation
+	if r.HostInput != "" {
+		next, err = s.planTaskTurn(ctx, r, en.Target)
+	} else {
+		next, err = planRolloverSuccessor(ctx, r)
+	}
+	if err != nil {
+		return zero, err
+	}
+	if next.accepted != nil {
+		return *next.accepted, nil
+	}
+	if next.sequence > 1 {
+		r.Target = next.target
 	}
 	if en.OriginKind == "child" {
 		if err = requireNoWorkOperatorStop(ctx, r.WorkOriginID); err != nil {
@@ -93,7 +66,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	if err != nil {
 		return zero, err
 	}
-	if old != nil && continuationSequence == 0 {
+	if old != nil && next.sequence == 0 {
 		decision, e := s.checkedExecutionDecision(ctx, p, old)
 		if e != nil {
 			return zero, e
@@ -115,7 +88,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	if origin.kind != "child" {
 		return zero, admissionProtocol("wake_uses_inbox", "Wake input does not have an executor plan.")
 	}
-	if r.Target.StandingAgentID != en.Target.StandingAgentID || (continuationSequence == 0 && r.Target.ConversationID != en.Target.ConversationID) {
+	if r.Target.StandingAgentID != en.Target.StandingAgentID || (next.sequence == 0 && r.Target.ConversationID != en.Target.ConversationID) {
 		return zero, admissionConflict("execution_target_identity", "The plan target differs from enrollment.")
 	}
 	current, err := readCoordinate(ctx, r.Target.ConversationID)
@@ -135,8 +108,8 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	}
 
 	cmd := seam.WorkDispatchCommand{CommandID: seam.NewOpaqueID(), WorkOriginID: r.WorkOriginID, ProducerRevision: r.ProducerRevision, Target: r.Target, ExpectedConfigRevision: r.ExpectedConfigRevision, Stream: true,
-		Sequence: continuationSequence, PreviousOperationID: previousOperation, RolloverCommandID: rolloverCommand}
-	if continuationSequence > 1 {
+		Sequence: next.sequence, PreviousOperationID: next.previous, RolloverCommandID: next.rollover, HostInput: r.HostInput}
+	if next.sequence > 1 {
 		items, _, e := s.pendingInbox(ctx, r.Target.ConversationID, false)
 		if e != nil {
 			return zero, e
@@ -144,6 +117,9 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 		cmd.InboxBatch = append([]seam.InboxItem(nil), items...)
 		for _, item := range items {
 			cmd.InboxItems = append(cmd.InboxItems, item.ItemID)
+			if !item.IsHostImageNote() {
+				cmd.HostInput = "" // what waits for the worker is this turn's input, instead of the host's message
+			}
 		}
 	}
 	if err = checkChildResultCommandCollision(ctx, cmd.CommandID); err != nil {

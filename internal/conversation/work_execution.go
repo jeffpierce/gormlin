@@ -73,6 +73,9 @@ func (s *Store) ReadWorkExecution(ctx context.Context, p *WorkProducer, origin s
 	if err = s.readExecutionInvocation(ctx, origin, &out); err != nil {
 		return out, err
 	}
+	if err = s.readOpenTaskTurn(ctx, origin, &out); err != nil {
+		return out, err
+	}
 	out.Plan, _, err = readExecutionPlan(ctx, origin)
 	if err != nil {
 		return out, err
@@ -108,6 +111,30 @@ func (s *Store) readExecutionInvocation(ctx context.Context, origin seam.OpaqueI
 	}
 	out.Invocation = &inv.Invocation
 	return s.applyExecutionRollover(ctx, out, inv)
+}
+
+// readOpenTaskTurn folds an open Jobs turn into the snapshot: the origin owes
+// its task another turn, in the conversation the last one ran in. A turn that
+// is running, or that a rollover continues, is not one.
+func (s *Store) readOpenTaskTurn(ctx context.Context, origin seam.OpaqueID, out *seam.WorkExecutionSnapshot) error {
+	if out.RolloverCommandID != "" || (out.Invocation != nil && out.Invocation.Result == nil) {
+		return nil
+	}
+	st, err := s.children()
+	if err != nil {
+		return err
+	}
+	open, ok := st.openTaskTurn(origin)
+	if !ok {
+		return nil
+	}
+	target, err := openTurnTarget(ctx, origin, out.Enrollment.Target)
+	if err != nil {
+		return err
+	}
+	out.OpenTurn, out.CurrentTarget = open.TaskTurn, target
+	_, out.Active, err = joinActiveDispatch(ctx, target.ConversationID)
+	return err
 }
 
 // applyExecutionRollover folds the latest invocation's context rollover into

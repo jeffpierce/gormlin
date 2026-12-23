@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 type admissionFunc func(context.Context, seam.SendCommand, seam.Accepted) (*seam.Accepted, error)
@@ -208,6 +209,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		typedErr = &typed
 	}
 	admitted, hostDefs, roleErr := a.admitRole(cmd.StandingAgentID, agentDefinition)
+	hostDefs = a.withJobsWorkerTools(hostDefs, tools.IsJobsWorker(cmd.Origin))
 	if roleErr != nil && typedErr == nil {
 		typedErr = roleErr
 	}

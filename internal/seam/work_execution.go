@@ -40,6 +40,9 @@ type WorkExecutionSnapshot struct {
 	Plan              *WorkDispatchCommand     `json:"plan,omitempty"`
 	Decision          *WorkAdmissionDecision   `json:"decision,omitempty"`
 	Abandoned         *WorkExecutionAbandoned  `json:"abandoned,omitempty"`
+	// OpenTurn is set when the origin's newest captured result is a Jobs turn
+	// that ended without finishing its task: the origin owes another turn.
+	OpenTurn *TaskTurn `json:"open_turn,omitempty"`
 }
 
 type WorkExecutionPlanRequest struct {
@@ -48,6 +51,9 @@ type WorkExecutionPlanRequest struct {
 	PreviousCommandID      OpaqueID               `json:"previous_command_id,omitempty"`
 	Target                 ConversationCoordinate `json:"target"`
 	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
+	// HostInput asks for the next turn of an open Jobs task: the host's message
+	// to the worker, used when no input waits in its conversation.
+	HostInput string `json:"host_input,omitempty"`
 }
 
 type ChildOutcomeSource struct {

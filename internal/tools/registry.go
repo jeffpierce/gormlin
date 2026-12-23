@@ -64,6 +64,8 @@ type registeredHandler struct {
 	operatorWait bool
 	// waitActions are the family actions that wait on the operator.
 	waitActions map[string]bool
+	// jobsWorker marks a host-owned tool of a Jobs worker (jobs_worker_tool.go).
+	jobsWorker bool
 }
 
 // Registry is the host-side tool catalog: definitions for the provider
@@ -73,9 +75,12 @@ type registeredHandler struct {
 // Register is expected to run during startup wiring before any Run call, but
 // the lock makes concurrent Register/Run/Definitions calls safe regardless.
 type Registry struct {
-	mu     sync.RWMutex
-	defs   []ToolDefinition
-	byName map[string]registeredHandler
+	mu   sync.RWMutex
+	defs []ToolDefinition
+	// workerDefs are the host-owned tools of a Jobs worker. They are in no
+	// role's catalog: Definitions leaves them out.
+	workerDefs []ToolDefinition
+	byName     map[string]registeredHandler
 	// families holds the members mounted into each provider-visible family
 	// (family_mount.go); guarded by mu.
 	families map[string]*familyState

@@ -30,6 +30,8 @@ const (
 	WorkChangeRollover WorkChange = "rollover"
 	// WorkChangeUnarchive: a conversation came back from the archive, so work parked on it may resume.
 	WorkChangeUnarchive WorkChange = "unarchive"
+	// WorkChangeTaskTurn: an open Jobs task may start its next turn now. Only the enrolled-work executor acts on it.
+	WorkChangeTaskTurn WorkChange = "task_turn"
 )
 
 // workObservers is copy-on-write so a report never takes a lock a writer may already hold.

@@ -87,7 +87,7 @@ func (w *WorkDispatch) Prepare(ctx context.Context) (seam.SendCommand, *seam.Acc
 		return seam.SendCommand{}, prior, err
 	}
 	if w.command.Sequence > 1 {
-		if err = validateWorkContinuationScope(ctx, w.command); err != nil {
+		if err = w.store.validateWorkContinuationScope(ctx, w.command); err != nil {
 			return seam.SendCommand{}, nil, err
 		}
 	}
@@ -102,28 +102,6 @@ func (w *WorkDispatch) Prepare(ctx context.Context) (seam.SendCommand, *seam.Acc
 	}
 	cmd, err := w.prepared(origin)
 	return cmd, nil, err
-}
-func (w *WorkDispatch) prepared(origin dispatchOrigin) (seam.SendCommand, error) {
-	raw, _ := json.Marshal(w.command.ClientCapabilities)
-	var capabilities seam.ClientCapabilities
-	if err := json.Unmarshal(raw, &capabilities); err != nil {
-		return seam.SendCommand{}, err
-	}
-	target := w.command.Target
-	input := origin.input
-	var inboxIDs []seam.OpaqueID
-	var inboxBatch []seam.InboxItem
-	if w.command.Sequence > 1 {
-		input = seam.InboxContent(w.command.InboxBatch)
-		inboxIDs = append([]seam.OpaqueID(nil), w.command.InboxItems...)
-		inboxBatch = append([]seam.InboxItem(nil), w.command.InboxBatch...)
-	}
-	return seam.SendCommand{Envelope: seam.Envelope{SchemaVersion: seam.SchemaSendCommand, ConfigRevision: seam.ConfigRevisionInt(int64(w.command.ExpectedConfigRevision))},
-		OperatorGrant: origin.operatorGrant.Clone(), CommandID: w.command.CommandID, StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID,
-		ConversationHeadID: target.HeadID, ExpectedConversationGeneration: target.Generation, MessageID: w.messageID, MessageGeneration: seam.FirstMessageGeneration,
-		ModelBindingID: origin.binding.ModelBindingID, ExecutionMode: workSelectionMode(origin), RouteModel: workRouteIntent(origin.routeModel), Input: input, InboxItems: inboxIDs, InboxBatch: inboxBatch, Stream: w.command.Stream, ClientCapabilities: capabilities,
-		Origin: &seam.AcceptedOrigin{Kind: "work", AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: w.owner, ConversationID: target.ConversationID},
-			Work: &seam.AcceptedWorkOrigin{WorkOriginID: w.command.WorkOriginID, OriginOperationID: origin.operationID, InvocationID: w.invocationID, OriginKind: origin.kind, Producer: w.producer.identity}}}, nil
 }
 func (w *WorkDispatch) beginWorkDispatch(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, requestStop func(context.Context, seam.WorkStopCause) (seam.CancelOutcome, error), retainedOwner bool) (out *seam.Accepted, err error) {
 	ctx, flushNotifications := stateNotificationScope(ctx)
@@ -275,9 +253,16 @@ func (w *WorkDispatch) beginWorkDispatch(ctx context.Context, cmd seam.SendComma
 			return nil, err
 		}
 	}
+	revertTurn := func() {}
+	if w.command.Sequence > 1 && w.command.RolloverCommandID == "" {
+		if revertTurn, err = w.store.noteTaskTurnStart(ctx, w.command.WorkOriginID); err != nil {
+			return nil, errors.Join(err, w.store.settleInboxClaimAdmission(ctx, cmd.InboxItems, accepted.OperationID, false))
+		}
+	}
 	if err = w.store.persistDispatchAdmission(ctx, cmd, accepted, false, &admissionEntered, func() error {
 		return w.admitAtWorkBoundary(ctx, frozenSend, frozenAccepted, entry, sendJSON, acceptedJSON, requestStop, retainedOwner)
 	}, &w.command); err != nil {
+		revertTurn()
 		if claimErr := w.store.settleInboxClaimAdmission(ctx, cmd.InboxItems, accepted.OperationID, admissionEntered); claimErr != nil {
 			err = errors.Join(claimErr, err)
 		}

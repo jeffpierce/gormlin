@@ -63,12 +63,12 @@ func (e *Executor) skipSettled(origin seam.OpaqueID) bool {
 }
 
 // settleTerminal takes a child origin out of the sweep once its outcome is terminal and everything it owed
-// the parent has been delivered: a result with no rollover to continue in, or a stop with no invocation still
+// the parent has been delivered: a result with no rollover to continue in that did not leave a Jobs task open, or a stop with no invocation still
 // open, and nothing waiting (no running job, no undelivered result, no unread outcome source page).
 func (e *Executor) settleTerminal(origin seam.OpaqueID, snapshot seam.WorkExecutionSnapshot) bool {
 	stopped := snapshot.Stop != nil || snapshot.OperatorStop != nil
 	finished := snapshot.Invocation != nil && snapshot.Invocation.Result != nil
-	if !(stopped || finished) || (snapshot.Invocation != nil && snapshot.Invocation.Result == nil) || snapshot.RolloverCommandID != "" || snapshot.RolloverPending {
+	if !(stopped || finished) || (snapshot.Invocation != nil && snapshot.Invocation.Result == nil) || snapshot.RolloverCommandID != "" || snapshot.RolloverPending || (snapshot.OpenTurn != nil && !stopped) {
 		return false
 	}
 	e.mu.Lock()

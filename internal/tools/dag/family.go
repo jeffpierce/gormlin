@@ -65,7 +65,7 @@ func Handler(cfg Config) tools.RichHandler {
 			reply, err = status(ctx, cfg, p)
 		case "merge_conflict_read", "merge_conflict_refresh", "merge_conflict_resolve":
 			reply, err = mergeConflict(ctx, cfg, p, actor, accepted)
-		case "log_completed", "log_suggested":
+		case "log_suggested":
 			if cfg.Reports == nil {
 				return tools.ToolResult{}, errors.New("Jobs system worker-report authority unavailable")
 			}
@@ -101,7 +101,7 @@ func Handler(cfg Config) tools.RichHandler {
 }
 
 func validateCallerRunHint(ctx context.Context, actor seam.LiveControlActor, p params) error {
-	if p.RunID == "" || p.Action != "log_completed" && p.Action != "log_suggested" && p.Action != "log_verdict" {
+	if p.RunID == "" || p.Action != "log_suggested" && p.Action != "log_verdict" {
 		return nil
 	}
 	if actor.Origin.Kind != "work" || actor.Origin.Work == nil {

@@ -105,6 +105,7 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 	// The next request starts with the same initial loads the send path gives
 	// it (newToolLoad), predicted from who sent the latest turn.
 	producer := estimateProducerKind(canonical)
+	defs = a.withJobsWorkerTools(defs, producer == seam.DAGRunWorkProducerKind)
 	initiallyLoaded := ""
 	if set := toolload.New(defs, initialToolLoads(producer, defs)...); set != nil {
 		control := &seam.HostToolControl{Definitions: defs, Deferral: set.Deferral()}

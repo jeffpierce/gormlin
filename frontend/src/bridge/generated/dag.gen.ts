@@ -45,6 +45,8 @@ export interface DAGAttemptSnapshot {
   readonly created_at: string;
   readonly worktree?: DAGWorktree;
   readonly reports?: readonly DAGWorkerReport[];
+  readonly turn?: number;
+  readonly max_turns?: number;
   readonly level?: number;
   readonly review_verdict?: DAGReviewVerdict;
   readonly escalation?: DAGEscalationReceipt;
@@ -259,6 +261,8 @@ export interface DAGResultRef {
   readonly sequence: number;
   readonly source: ChildResultSource;
   readonly outcome: Outcome;
+  readonly turn?: number;
+  readonly open?: boolean;
   readonly observed_at?: string;
 }
 
@@ -411,6 +415,7 @@ export interface DAGTaskSpec {
   readonly depends_on: readonly string[];
   readonly effort?: string;
   readonly reviews?: string;
+  readonly max_turns?: number;
 }
 
 export type DAGTaskState = 'pending' | 'ready' | 'running' | 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';

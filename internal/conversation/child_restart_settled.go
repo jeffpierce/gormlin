@@ -14,6 +14,7 @@ const (
 	RestartSettledQuiet       = "recorded_quiet"       // a result was recorded without a wake by the fan-in rule
 	RestartSettledReview      = "left_for_review"      // a result's publication was closed by an earlier version
 	RestartSettledAfterStop   = "stopped_after_result" // results settled, then a later Stop rewrote the job state
+	RestartTaskOpen           = "task_open"            // stopped between two turns of a Jobs task, which goes on (ResumeOpenTask)
 )
 
 // Why a child loaded at start is settled now: the cause its settlement records.
@@ -37,6 +38,9 @@ func startSettledBy(job jobfiles.Job, rec childOriginRecord) (evidence, cause st
 	latest := latestStateResult(rec.Results)
 	if latest == nil {
 		return "", RestartLeftNoResult
+	}
+	if openTurnRow(latest) && job.State == jobStateForOutcome(latest.Outcome) {
+		return RestartTaskOpen, ""
 	}
 	evidence = RestartSettledPublication
 	for _, obs := range rec.Results {

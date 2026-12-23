@@ -16,6 +16,9 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 	}
 	execution := ExecutionContextFrom(ctx)
 	execution.ToolCallID = call.ID
+	if h.jobsWorker && !IsJobsWorker(execution.AcceptedOrigin) {
+		return refusedResult(call.ID, "", "not_a_jobs_worker", fmt.Sprintf("%s is only for a worker inside a Jobs task; this turn is not one.", call.Name)), nil
+	}
 	if err := checkOperatorGrant(ctx, execution); err != nil {
 		return errorToolResultFromError(call.ID, err), nil
 	}
@@ -25,8 +28,10 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 	if execution.WorkspaceRoot != "" {
 		workspaceRoots = []string{execution.WorkspaceRoot}
 	}
-	if denial := execution.roleToolRefusal(ctx, family, action); denial != "" {
-		return refusedResult(call.ID, CodeToolRoleDenied, "role_denied", denial), nil
+	if !h.jobsWorker {
+		if denial := execution.roleToolRefusal(ctx, family, action); denial != "" {
+			return refusedResult(call.ID, CodeToolRoleDenied, "role_denied", denial), nil
+		}
 	}
 	if ctx, err = r.capturePalaceDatabase(ctx, family, args); err != nil {
 		return errorToolResultFromError(call.ID, err), nil
@@ -56,7 +61,7 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 	}
 	admission, matchesTier := matchingTierAdmission(ctx, call.ID, family, action)
 	boundApproval := admission.boundApproval
-	if !matchesTier {
+	if !matchesTier && !h.jobsWorker {
 		decisionCtx := boundaryDecides(ctx, family, action, args, resource)
 		decision := r.policy.Decide(decisionCtx, origin, family, action, resource)
 		if !decision.Allow {

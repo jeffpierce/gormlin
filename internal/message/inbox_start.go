@@ -21,6 +21,16 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 		return
 	}
 	coord = resolved
+	// Input for a Jobs worker whose task goes on belongs to the task's next
+	// turn, which the work executor starts; a turn from here would run outside
+	// the task.
+	if owner, ok := a.store.(interface {
+		TaskTurnOwnsInbox(context.Context, seam.OpaqueID) bool
+	}); ok && owner.TaskTurnOwnsInbox(ctx, coord.ConversationID) {
+		a.log.Info("message: inbox left to the Jobs task's next turn", "module", "message", "conversation_id", coord.ConversationID,
+			"effect", "the queued items are that turn's input, in place of the host's message")
+		return
+	}
 	// Input that waited on a running turn is delivered now; an idle wake made
 	// only of child results first settles (inbox_child_results.go).
 	boundary, settled := "idle_wake", false

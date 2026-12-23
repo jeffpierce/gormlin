@@ -45,7 +45,6 @@ func TestActionRoutesIgnoreUnusedFieldsAndLogCause(t *testing.T) {
 		{"status", `{"action":"status","run_id":"run-1","text":"unused"}`, "[text]", 1},
 		{"retry", `{"action":"retry","run_id":"run-1","task_id":"task-1","text":"unused"}`, "[text]", 1},
 		{"stop_run", `{"action":"stop_run","run_id":"run-1","text":{"ignored":true}}`, "[text]", 1},
-		{"log_completed", `{"action":"log_completed","text":"finished","run_id":"run-1","detail":true}`, "[detail]", 2},
 		{"log_suggested", `{"action":"log_suggested","text":"next","run_id":"run-1","detail":true}`, "[detail]", 2},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
@@ -73,7 +72,7 @@ func TestActionRoutesIgnoreUnusedFieldsAndLogCause(t *testing.T) {
 				strings.Contains(result.Content, "unused") ||
 				strings.Count(log, "DAG tool ignored unused arguments") != tc.logLines ||
 				!strings.Contains(log, tc.ignored) || !strings.Contains(log, "cause=field_not_used_by_action") || !strings.Contains(log, "receipt=true") ||
-				(tc.action == "log_completed" || tc.action == "log_suggested") && !strings.Contains(log, "cause=caller_run_id_repeated") {
+				tc.action == "log_suggested" && !strings.Contains(log, "cause=caller_run_id_repeated") {
 				t.Fatalf("route returned ignored-field cause or failed to log it once: result=%+v err=%v log=%s", result, err, log)
 			}
 			switch tc.action {
@@ -85,7 +84,7 @@ func TestActionRoutesIgnoreUnusedFieldsAndLogCause(t *testing.T) {
 				if len(control.commands) != 1 || string(control.commands[0].Action) != tc.action || control.commands[0].RunID != "run-1" {
 					t.Fatalf("%s route command=%+v", tc.action, control.commands)
 				}
-			case "log_completed", "log_suggested":
+			case "log_suggested":
 				wantKind := strings.TrimPrefix(tc.action, "log_")
 				if reports.kind != wantKind || reports.text == "" {
 					t.Fatalf("%s route report=%+v", tc.action, reports)
@@ -179,7 +178,7 @@ func TestWorkerReportRouteRefusesForeignRunClaim(t *testing.T) {
 		ConfigRevision: seam.ConfigRevisionInt(1), AcceptedOrigin: acceptedOrigin,
 	})
 	_, err := handler(ctx, tools.ToolCall{ID: "call", Arguments: json.RawMessage(
-		`{"action":"log_completed","run_id":"other-run","text":"finished"}`,
+		`{"action":"log_suggested","run_id":"other-run","text":"finished"}`,
 	)})
 	if err == nil || !strings.Contains(err.Error(), "must match the accepted DAG worker's run") || reports.kind != "" {
 		t.Fatalf("report route accepted a foreign run claim: err=%v report=%+v", err, reports)
@@ -201,9 +200,11 @@ func TestActionRoutesStillRefuseMissingOrInvalidUsedFields(t *testing.T) {
 	})
 	for _, tc := range []struct{ raw, want string }{
 		{`{}`, "Jobs system action is required; must be"},
-		{`{"action":"log_completed","run_id":"run-1"}`, "requires text"},
-		{`{"action":"log_completed","text":"finished","task_id":"task-1"}`, "field is not valid for log_completed: task_id"},
-		{`{"action":"log_completed","text":false}`, "invalid Jobs system arguments"},
+		{`{"action":"log_suggested","run_id":"run-1"}`, "requires text"},
+		{`{"action":"log_suggested","text":"finished","task_id":"task-1"}`, "field is not valid for log_suggested: task_id"},
+		{`{"action":"log_completed","text":"finished"}`, "call the task_complete tool"},
+		{`{"action":"spec_submit","title":"cap","tasks":[{"key":"task","standing_agent_id":"agent","instructions":"do","depends_on":[],"max_turns":0}]}`, "max_turns is 0; it must be 1 to 100"},
+		{`{"action":"log_suggested","text":false}`, "invalid Jobs system arguments"},
 		{`{"action":"spec_submit","title":"strict","tasks":[{"key":"task","standing_agent_id":"agent","instructions":"do","depends_on":[]}],"run_id":"not-used"}`, "field is not valid for spec_submit"},
 	} {
 		if _, err := handler(ctx, tools.ToolCall{ID: "call", Arguments: json.RawMessage(tc.raw)}); err == nil || !strings.Contains(err.Error(), tc.want) {

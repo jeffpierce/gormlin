@@ -19,6 +19,12 @@ type observed struct {
 	latest        seam.ChildResultObservation
 	operation     string
 	invoked       bool
+	// open is the newest result when it left the task open; live says a newer
+	// turn already runs, and wait why the next one may not start yet.
+	open   *seam.ChildResultObservation
+	origin seam.OpaqueID
+	live   bool
+	wait   string
 }
 
 // Reconcile brings a run's attempts, holds, task readiness and state in line
@@ -78,6 +84,9 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) 
 	}
 	s.armUnstartedAttempts(run, seen)
 	s.armTransientRetries(runID)
+	if err = s.continueOpenTasks(ctx, runID, seen); err != nil {
+		return err
+	}
 	stop = unit.Stage("offer_worktrees")
 	offers, err = s.offerFinishedWorktreesCounted(ctx, runID)
 	stop()
@@ -150,7 +159,7 @@ func (s *Store) observeRun(ctx context.Context, runID seam.OpaqueID) (*runDoc, [
 }
 
 func (s *Store) observeAttempt(ctx context.Context, producer *conversation.WorkProducer, identity seam.WorkProducerIdentity, run *runDoc, task seam.OpaqueID, a *attemptDoc) (observed, error) {
-	o := observed{task: task, attempt: a.ID}
+	o := observed{task: task, attempt: a.ID, origin: a.WorkOriginID}
 	var err error
 	o.observations, err = s.attemptObservations(ctx, producer, run, task, a.ID)
 	if err != nil {
@@ -168,7 +177,15 @@ func (s *Store) observeAttempt(ctx context.Context, producer *conversation.WorkP
 		o.operation = string(o.latest.Source.OperationID)
 	}
 	if o.latest.ResultID == "" && run.task(task).Current == a.ID {
-		o.invoked, err = s.joinOriginHasInvocation(ctx, a.WorkOriginID)
+		if o.invoked, err = s.joinOriginHasInvocation(ctx, a.WorkOriginID); err != nil {
+			return o, err
+		}
+		if o.open = openTurn(o.observations); o.open != nil {
+			if o.live, err = s.invocationActive(ctx, a.WorkOriginID); err != nil || o.live {
+				return o, err
+			}
+			_, o.wait, err = s.NextTaskTurn(ctx, a.WorkOriginID)
+		}
 	}
 	return o, err
 }
