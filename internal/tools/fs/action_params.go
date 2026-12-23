@@ -13,8 +13,8 @@ var actionFields = map[string][]string{
 	"read":   {"path", "offset", "limit", "pages"},
 	"write":  {"path", "content", "append", "hash", "overwrite"},
 	"edit":   {"path", "hash", "edits"},
-	"list":   {"pattern", "directory", "limit", "include_ignored"},
-	"search": {"pattern", "directory", "glob", "limit", "include_ignored"},
+	"list":   {"pattern", "path", "limit", "include_ignored"},
+	"search": {"pattern", "path", "glob", "limit", "include_ignored"},
 	"delete": {"path", "recursive"},
 	"move":   {"source", "destination", "copy", "overwrite"},
 }
@@ -35,12 +35,12 @@ func validateActionParams(action string, params map[string]any) error {
 		if slices.Contains(allowed, key) {
 			continue
 		}
-		if action == "list" && key == "path" {
-			return newToolError(CodePath, "fs list does not accept path; use directory to choose the root and pattern to select files", nil)
+		if (action == "list" || action == "search") && key == "directory" {
+			return newToolError(CodePath, fmt.Sprintf(`fs %s does not accept directory; use path instead, e.g. {"action":%q,"path":"sub","pattern":"example.txt"}`, action, action), nil)
 		}
 		return newToolError(CodePath, fmt.Sprintf("fs %s does not accept %q; use only %v", action, key, allowed), nil)
 	}
-	for _, key := range []string{"directory", "glob"} {
+	for _, key := range []string{"path", "glob"} {
 		if value, supplied := params[key]; supplied {
 			if _, valid := value.(string); !valid {
 				return newToolError(CodePath, fmt.Sprintf("fs %s requires %q to be a string", action, key), nil)
