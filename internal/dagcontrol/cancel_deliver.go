@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
@@ -36,7 +35,7 @@ const (
 type cancelFlight struct {
 	mu            sync.Mutex
 	inFlight      map[seam.OpaqueID]struct{}
-	delivered     map[seam.OpaqueID]string // attempt -> the response the child's stop returned, until the run file holds it
+	delivered     map[seam.OpaqueID]string // attempt -> the response the child's stop returned
 	stopChildWork func(context.Context, *conversation.WorkProducer, seam.ChildStopCommand) (seam.WorkerRosterStopReply, error)
 }
 
@@ -69,13 +68,6 @@ func (f *cancelFlight) response(attempt seam.OpaqueID) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.delivered[attempt]
-}
-
-// drop forgets a response the saved run holds, or that no saved cancel waits for.
-func (f *cancelFlight) drop(attempt seam.OpaqueID) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.delivered, attempt)
 }
 
 func stopCommandID(attempt seam.OpaqueID) seam.OpaqueID {
@@ -129,7 +121,6 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 		}
 		unit.Count("stops_started", 1)
 		delivery.started++
-		delivery.asked = append(delivery.asked, w.AttemptID)
 	}
 	go func() { wg.Wait(); close(delivery.done) }()
 	select {
@@ -139,29 +130,6 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 	case <-ctx.Done():
 	}
 	return decision, delivery, nil
-}
-
-// dropUnsaved runs once the store has answered the stop. A stop it saved no
-// cancel for (the run was already over, or the cancel already has its response)
-// leaves a response the sweep never records, so it is dropped here.
-func (s *Service) dropUnsaved(run seam.OpaqueID, delivery stopDelivery) {
-	if len(delivery.asked) == 0 {
-		return
-	}
-	s.background.start(func() {
-		<-delivery.done
-		for _, attempt := range delivery.asked {
-			if waiting, err := s.cancelWaits(run, attempt); err != nil || !waiting {
-				s.flight.drop(attempt)
-			}
-		}
-	})
-}
-
-// cancelWaits reports whether a saved cancel of the attempt has no response yet.
-func (s *Service) cancelWaits(run, attempt seam.OpaqueID) (bool, error) {
-	pending, err := s.cfg.Store.PendingCancels(s.ctx, run)
-	return slices.ContainsFunc(pending, func(w dag.CancelWork) bool { return w.AttemptID == attempt }), err
 }
 
 func errCause(err error) string {
@@ -225,19 +193,13 @@ func (s *Service) sweepPendingCancels() {
 // recordStop delivers (or reuses the response a Stop already got) and records the
 // response against the saved cancel.
 func (s *Service) recordStop(w dag.CancelWork) {
-	response := s.flight.response(w.AttemptID)
+	response := ""
+	if w.Answered == "" { // one listed as answered is a stop a restart lost: its child has to be asked again
+		response = s.flight.response(w.AttemptID)
+	}
 	if response != "" {
 		s.flight.end(w.AttemptID, "")
 	} else {
-		// The sweep's list may be older than the record: a response recorded since
-		// has left the map, and its child is not asked again. One listed as
-		// answered is a stop a restart lost: its child has to be asked again.
-		if w.Answered == "" {
-			if waiting, err := s.cancelWaits(w.RunID, w.AttemptID); err == nil && !waiting {
-				s.flight.end(w.AttemptID, "")
-				return
-			}
-		}
 		var err error
 		if response, err = s.deliverStop(w, "background"); err != nil || response == stopDeliveryPending {
 			return // deliverStop armed the retry
@@ -255,7 +217,6 @@ func (s *Service) recordStop(w dag.CancelWork) {
 		s.book.armCancelRetry()
 		return
 	}
-	s.flight.drop(w.AttemptID)
 	s.cfg.Logger.Info("DAG cancellation request observed", "receipt", true, "run_id", w.RunID, "task_id", w.TaskID, "attempt_id", w.AttemptID,
 		"work_origin_id", w.WorkOriginID, "request_response", response)
 	s.signal("cancel_progress", false)

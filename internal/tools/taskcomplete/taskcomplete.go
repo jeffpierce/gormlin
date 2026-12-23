@@ -16,7 +16,7 @@ func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{Name: seam.TaskCompleteTool,
 		Description: "Finish this Jobs task: call it once everything in your brief is done, with your full report, which the parent and the dependent tasks receive when this turn ends. " +
 			"A turn that ends without it leaves the task open and the host starts another turn. Calling it again in the same task replaces the report.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"report":{"type":"string","minLength":1,"description":"What was done, what was checked, and what is left or could not be done."}},"required":["report"],"additionalProperties":false}`)}
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"report":{"type":"string","description":"What was done, what was checked, and what is left or could not be done."}},"required":["report"],"additionalProperties":false}`)}
 }
 
 // Handler marks the accepted caller's own attempt finished. The task is never

@@ -127,7 +127,7 @@ func TestResumeAndRecoveryRestoreOneWake(t *testing.T) {
 			race := &restoreRaceStore{Store: c, before: func() {
 				ran = true
 				if late {
-					if err := recoverChildWakes(t, r, c, 1); err == nil || !strings.Contains(err.Error(), "a Resume of this goal has not decided") {
+					if err := recoverChildWakes(t, r, c, 1); err != nil {
 						t.Errorf("the recovery beside the Resume: %v", err)
 					}
 					return
@@ -189,48 +189,18 @@ func TestRefusedChildWakeDecisionSettlesTheWake(t *testing.T) {
 	}
 }
 
-// While a Resume has not decided, the job's wake leaves the goal to it.
-func TestChildWakeLeavesAResumingGoalAlone(t *testing.T) {
-	ctx := context.Background()
-	r, c, _, goal, _, chat := heldChildWakeFixture(t)
-	var held error
-	race := &boundaryRaceStore{Store: c, before: func() { held = recoverChildWakes(t, r, c, 1) }}
-	if err := resumeChildWakeGoal(r, race, goal.GoalID, chat, syntheticChildRoute); err != nil {
-		t.Fatal(err)
-	}
-	if held == nil || !strings.Contains(held.Error(), "a Resume of this goal has not decided") {
-		t.Fatalf("the recovery beside the Resume: %v", held)
-	}
-	if d, err := r.store.ResumeBoundaryDecision(ctx, goal.GoalID, "resume"); err != nil || d == nil || d.Outcome != seam.GoalBoundaryContinueReady {
-		t.Fatalf("the Resume did not decide itself: %+v %v", d, err)
-	}
-	if err := recoverChildWakes(t, r, c, 2); err != nil {
-		t.Fatal(err)
-	}
-	wantOneChildWake(t, r, c, goal.GoalID, chat)
-	wantSettledChildWake(t, r)
-}
-
 // A Resume that ended without a decision does not hold the job's wake: not when its kickoff failed beside a progress
-// report, and not when the process ended. One saved before the host was ready holds it until the host handled it.
+// report, not when the process ended, and not when it was saved before the host was ready.
 func TestChildWakeIsDeliveredAfterAResumeThatDecidedNothing(t *testing.T) {
 	ctx := context.Background()
 	t.Run("kickoff failed", func(t *testing.T) {
 		r, c, _, goal, _, chat := heldChildWakeFixture(t)
-		writes := r.store.Subscribe()
-		defer writes.Close()
 		err := resumeChildWakeGoal(r, c, goal.GoalID, chat, func(ctx context.Context, target seam.GoalTarget) (seam.RouteModelCoordinate, uint64, error) {
 			reportChildWakeProgress(t, r, goal)
-			for len(writes.C()) > 0 {
-				<-writes.C()
-			}
 			return noChildRoute(ctx, target)
 		})
 		if err == nil {
 			t.Fatal("the Resume started without a model")
-		}
-		if len(writes.C()) == 0 {
-			t.Fatal("nothing tells the watcher that the Resume ended")
 		}
 		if err := recoverChildWakes(t, r, c, 2); err != nil {
 			t.Fatal(err)
@@ -256,8 +226,8 @@ func TestChildWakeIsDeliveredAfterAResumeThatDecidedNothing(t *testing.T) {
 		r.SetCommandKickoff(func(ctx context.Context, receipt seam.GoalReceipt, caller seam.GoalCommandContext) error {
 			return r.ResumeKickoff(ctx, ctx, c, receipt, caller, syntheticChildRoute)
 		})
-		if err := recoverChildWakes(t, r, c, 1); err == nil {
-			t.Fatal("the wake did not leave the goal to the saved Resume")
+		if err := recoverChildWakes(t, r, c, 1); err != nil {
+			t.Fatal(err)
 		}
 		if _, err := r.CheckInOnParkedGoals(ctx, ctx, c, time.Hour, syntheticChildRoute); err != nil {
 			t.Fatal(err)

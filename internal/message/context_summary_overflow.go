@@ -6,8 +6,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const maxSummaryCuts = 3
-
 // Recalibrate from the rejected summary, not the conversation. Keep the
 // preparation window intact: the provider may state a smaller request limit.
 func (b *contextSummaryBudget) recalibrate(estimated, output int64, over seam.ContextOverflow) {
@@ -44,7 +42,7 @@ func (a *Authority) sendSummaryChunk(ctx context.Context, job *dispatchJob, adap
 			*attempts = append(*attempts, id)
 		}
 		over, ok := seam.ContextOverflowOf(nil, err)
-		if !ok || budget.Cuts >= maxSummaryCuts || ctx.Err() != nil {
+		if !ok || ctx.Err() != nil {
 			return text, id, err
 		}
 		budget.recalibrate(*estimate, req.MaxTokens, over)

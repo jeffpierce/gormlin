@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"sort"
@@ -71,9 +70,6 @@ func decode(raw []byte) (params, error) {
 	if err := json.Unmarshal(fields["action"], &action); err != nil {
 		return p, errors.New("invalid Jobs system arguments: action must be a string; must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
 	}
-	if action == "log_completed" {
-		return p, errors.New("Jobs system action log_completed is gone: call the task_complete tool with your report to finish the task")
-	}
 	decodeRaw := raw
 	if action != "spec_submit" {
 		used := dagActionFields(action)
@@ -122,11 +118,6 @@ func decode(raw []byte) (params, error) {
 		allowed["title"], allowed["tasks"], allowed["route_model"] = true, true, true
 		if p.Title == "" || len(p.Tasks) == 0 {
 			return p, errors.New("Jobs system spec_submit requires title and tasks")
-		}
-		for _, t := range p.Tasks {
-			if t.MaxTurns != nil && (*t.MaxTurns < 1 || *t.MaxTurns > 100) {
-				return p, fmt.Errorf("Jobs system task %q max_turns is %d; it must be 1 to 100, or left out for no cap", t.Key, *t.MaxTurns)
-			}
 		}
 	case "status":
 		allowed["run_id"], allowed["limit"], allowed["before_sequence"], allowed["detail"] = true, true, true, true

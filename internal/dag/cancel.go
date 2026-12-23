@@ -6,20 +6,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// PendingCancels lists cancellations whose outcome has not been recorded.
-func (s *Store) PendingCancels(_ context.Context, runID seam.OpaqueID) ([]CancelWork, error) {
-	out := []CancelWork{}
-	err := s.read(runID, func(r *runDoc) error {
-		for _, c := range r.Cancels {
-			if c.Response == "" {
-				out = append(out, CancelWork{CommandID: c.CommandID, RunID: runID, TaskID: c.TaskID, AttemptID: c.AttemptID, WorkOriginID: c.WorkOriginID})
-			}
-		}
-		return nil
-	})
-	return out, err
-}
-
 // PendingCancelsAll lists every run's cancellations whose outcome has not been recorded, for
 // the background delivery that repeats a stop until its response is saved. It also lists an
 // answered one whose stop a restart lost before its result was captured: the task is still

@@ -10,17 +10,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/toolperm"
 )
 
-// localReads belongs to one browser action or publication. A browser can
+// localReads belongs to one browser action. A browser can
 // call back from another thread, even after the tool returns. Only the tool
 // thread may park for a question; callbacks only consult completed decisions.
 type localReads struct {
-	authority   PermissionAuthority
-	execution   ExecutionContext
-	call        ToolCall
-	request     toolperm.Request
-	publication bool
-	mu          sync.Mutex
-	decided     map[string]localDecision
+	authority PermissionAuthority
+	execution ExecutionContext
+	call      ToolCall
+	request   toolperm.Request
+	mu        sync.Mutex
+	decided   map[string]localDecision
 }
 type localDecision struct {
 	place  *CallPlace
@@ -30,7 +29,7 @@ type localDecision struct {
 type localReadsKey struct{}
 
 func (r *Registry) withLocalReads(ctx context.Context, e ExecutionContext, o Origin, c ToolCall, family, action string, args map[string]any) context.Context {
-	if family != "browser" && !(family == "dag" && (action == "review_publish" || action == "run_artifacts_publish")) {
+	if family != "browser" {
 		return ctx
 	}
 	r.mu.RLock()
@@ -55,7 +54,7 @@ func (r *Registry) withLocalReads(ctx context.Context, e ExecutionContext, o Ori
 		}
 	}
 	return context.WithValue(ctx, localReadsKey{}, &localReads{authority: a, execution: e, call: c,
-		request: req, publication: family == "dag", decided: map[string]localDecision{}})
+		request: req, decided: map[string]localDecision{}})
 }
 
 func localReadsFrom(ctx context.Context) *localReads {
@@ -71,7 +70,7 @@ func (g *localReads) lookup(path string) localDecision {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	path = filepath.Clean(path)
-	if d, ok := g.decided[path]; ok || g.publication {
+	if d, ok := g.decided[path]; ok {
 		return d
 	}
 	for name, d := range g.decided { // Chromium may change the drive letter's case
@@ -88,11 +87,6 @@ func (g *localReads) evaluate(ctx context.Context, p *CallPlace) (toolperm.Reque
 	p.addTo(seen)
 	req.Covers = seen.covers
 	req.Scopes = []string{"path:" + p.Path}
-	// Git also reads the literal entry from the tree and index. A link in
-	// today's checkout cannot give away history at a protected name.
-	if g.publication && !samePath(p.lexical, p.Path) {
-		req.Scopes = append(req.Scopes, "path:"+p.lexical)
-	}
 	return req, inheritedVerdict(ctx, g.execution, g.authority, req, g.authority.Evaluate(req))
 }
 
@@ -109,9 +103,8 @@ func localPlace(ctx context.Context, path string) (*CallPlace, error) {
 	return placeAt(path), nil
 }
 
-// AdmitLocalReads checks the entire manifest before any file content is read.
-// A later Deny wins even over an earlier Ask. A second pass at the source
-// catches paths inferred by the host rather than supplied by the agent.
+// AdmitLocalReads checks every path before any file content is read.
+// A later Deny wins even over an earlier Ask.
 func AdmitLocalReads(ctx context.Context, paths ...string) error {
 	g := localReadsFrom(ctx)
 	if g == nil {
@@ -188,9 +181,6 @@ func (g *localReads) confirm(ctx context.Context, p *CallPlace, old localDecisio
 	}
 	if old.bound != "" && v.ConversationApprovalID() != old.bound {
 		return g.refuse(ctx, v, "operator_grant_revoked")
-	}
-	if g.publication && old.place == nil {
-		return g.refuse(ctx, v, "local_read_replaced")
 	}
 	if was := old.place; was != nil && (!samePath(was.Path, p.Path) || !sameEntry(was.FolderInfo, p.FolderInfo) || !sameEntry(was.Info, p.Info)) {
 		return g.refuse(ctx, v, "local_read_replaced")

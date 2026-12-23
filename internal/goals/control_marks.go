@@ -15,13 +15,11 @@ import (
 //   - stopping: goals with a Stop in flight. The Stop cancels the goal's running turns before it saves
 //     the Stopped state, so the turns' end must not start a continuation, bind an inbox item or be
 //     classified as a failure while the file still reads Active.
-//   - resuming: goals with a Resume in flight, from before its save until its kickoff returned (resume_mark.go).
 //   - primary: the goal's primary operations captured in this process, a copy of the primary entries
 //     of opMemory.snapshots kept so a Stop can find them without a goal or operation lock.
 type controlMarks struct {
 	mu       sync.Mutex
 	stopping map[seam.OpaqueID]int
-	resuming map[seam.OpaqueID]int
 	primary  map[seam.OpaqueID]map[seam.OpaqueID]seam.GoalExecutionSnapshot
 }
 

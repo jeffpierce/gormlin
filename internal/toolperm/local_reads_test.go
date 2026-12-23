@@ -17,9 +17,9 @@ func TestLocalReadCard(t *testing.T) {
 		t.Run(label, func(t *testing.T) {
 			m := newMoves(t)
 			m.rule("fs", m.here, seam.PermissionAsk)
-			m.rule("dag", m.here, seam.PermissionAsk)
+			m.rule("browser", m.here, seam.PermissionAsk)
 			m.capture(m.agent, m.chat)
-			m.registry.Register(tools.ToolDefinition{Name: "dag"}, func(ctx context.Context, _ tools.ToolCall) (string, error) {
+			m.registry.Register(tools.ToolDefinition{Name: "browser"}, func(ctx context.Context, _ tools.ToolCall) (string, error) {
 				return "", tools.AdmitLocalReads(ctx, m.a("x"))
 			})
 			parked := 0
@@ -40,7 +40,7 @@ func TestLocalReadCard(t *testing.T) {
 				},
 			})
 			run := func() tools.ToolResult {
-				result, err := m.registry.Run(ctx, tools.ToolCall{ID: string(seam.NewOpaqueID()), Name: "dag", Arguments: []byte(`{"action":"review_publish"}`)})
+				result, err := m.registry.Run(ctx, tools.ToolCall{ID: string(seam.NewOpaqueID()), Name: "browser", Arguments: []byte(`{"action":"new_tab"}`)})
 				if err != nil {
 					t.Error(err)
 				}
@@ -49,7 +49,7 @@ func TestLocalReadCard(t *testing.T) {
 			done := make(chan tools.ToolResult, 1)
 			go func() { done <- run() }()
 			card := exactPending(t, m.questions)
-			if !strings.Contains(card.Question, m.a("x")) || !strings.Contains(card.Question, "dag.review_publish") {
+			if !strings.Contains(card.Question, m.a("x")) || !strings.Contains(card.Question, "browser.new_tab") {
 				t.Error(card.Question)
 			}
 			m.answer(t, label)

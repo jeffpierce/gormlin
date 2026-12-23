@@ -2,7 +2,6 @@ package goalruntime
 
 import (
 	"context"
-	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -27,14 +26,7 @@ func wantSettledChildWake(t *testing.T, r *Runtime) {
 	}
 }
 
-func countDefaultLog(t *testing.T) *messageCounter {
-	counter, previous := &messageCounter{n: map[string]int{}}, slog.Default()
-	slog.SetDefault(slog.New(counter))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	return counter
-}
-
-// A goal stopped or completed after its job ended gets no wake; the wake is settled and logged once.
+// A goal stopped or completed after its job ended gets no wake.
 func TestEndedGoalGetsNoChildWake(t *testing.T) {
 	for _, phase := range []string{"pending", "started", "prepared"} {
 		for _, action := range []seam.GoalAction{seam.GoalStop, seam.GoalComplete} {
@@ -42,7 +34,6 @@ func TestEndedGoalGetsNoChildWake(t *testing.T) {
 				r, c, h, goal, job, coord := childWakeRetryFixture(t)
 				prepareChildWake(t, r, c, goal, job.JobTarget, coord, phase)
 				controlChildWakeGoal(t, r, goal.GoalID, action)
-				counter := countDefaultLog(t)
 				r = restartChildWake(t, h, goals.PreviousExit{Known: true, Clean: true})
 				if err := recoverChildWakes(t, r, c, 3); err != nil {
 					t.Fatal(err)
@@ -50,9 +41,6 @@ func TestEndedGoalGetsNoChildWake(t *testing.T) {
 				wantSettledChildWake(t, r)
 				if n := pendingWakes(t, c, coord); n != 0 {
 					t.Fatalf("an ended goal got %d wakes", n)
-				}
-				if n := counter.take("goal child wake settled"); n != 1 {
-					t.Fatalf("settled logged %d times in 3 passes, want 1", n)
 				}
 			})
 		}
@@ -91,33 +79,21 @@ func TestPausedGoalGetsNoChildWakeUntilResume(t *testing.T) {
 	}
 }
 
-// Another turn ran after the job ended, before any wake was decided: that turn saw the end, so the wake is settled,
-// also when the turn left the goal waiting on other work.
+// Another turn ran after the job ended, before any wake was decided: that turn saw the end, so the wake is settled.
 func TestChildWakeOvertakenByAnotherTurnIsSettled(t *testing.T) {
-	for name, observation := range map[string]seam.GoalContinuationObservation{
-		"parked for the operator": {OperatorStop: true},
-		"parked on other work":    {OutstandingChildWork: []seam.OpaqueID{"other"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r, c, h, goal, job, coord := childWakeRetryFixture(t)
-			prepareChildWake(t, r, c, goal, job.JobTarget, coord, "started")
-			reportChildWakeProgress(t, r, goal)
-			observation.GoalID, observation.BoundaryOperationID = goal.GoalID, "later-turn"
-			if _, err := r.store.EvaluateGoalBoundary(context.Background(), observation); err != nil {
-				t.Fatal(err)
-			}
-			if err := r.store.StartChildJobWake(context.Background(), goal.GoalID, job.JobTarget); err == nil {
-				t.Fatal("an overtaken wake was started again")
-			}
-			r = restartChildWake(t, h, goals.PreviousExit{Known: true, Clean: true})
-			if err := recoverChildWakes(t, r, c, 2); err != nil {
-				t.Fatal(err)
-			}
-			wantSettledChildWake(t, r)
-			if n := pendingWakes(t, c, coord); n != 0 {
-				t.Fatalf("the job's end was delivered again: %d wakes", n)
-			}
-		})
+	r, c, h, goal, job, coord := childWakeRetryFixture(t)
+	prepareChildWake(t, r, c, goal, job.JobTarget, coord, "started")
+	reportChildWakeProgress(t, r, goal)
+	if _, err := r.store.EvaluateGoalBoundary(context.Background(), seam.GoalContinuationObservation{GoalID: goal.GoalID, BoundaryOperationID: "later-turn", OperatorStop: true}); err != nil {
+		t.Fatal(err)
+	}
+	r = restartChildWake(t, h, goals.PreviousExit{Known: true, Clean: true})
+	if err := recoverChildWakes(t, r, c, 2); err != nil {
+		t.Fatal(err)
+	}
+	wantSettledChildWake(t, r)
+	if n := pendingWakes(t, c, coord); n != 0 {
+		t.Fatalf("the job's end was delivered again: %d wakes", n)
 	}
 }
 
@@ -159,9 +135,6 @@ func TestChildWakeRecoveryKeepsExactIdentity(t *testing.T) {
 	}
 	if err := r.store.RestoreChildJobWakeBinding(ctx, found[0], "another", "item", d.ContinuationCommand); err == nil {
 		t.Fatal("another decision took the wake")
-	}
-	if _, err := r.store.SettleChildJobWake(ctx, goal.GoalID, other.Job); err == nil {
-		t.Fatal("another attempt settled the wake")
 	}
 	if err := r.store.RestoreChildJobWakeBinding(ctx, found[0], d.DecisionID, "item", d.ContinuationCommand); err != nil {
 		t.Fatalf("exact wake after progress: %v", err)

@@ -76,7 +76,7 @@ func TestCancelResponseDiagnosticsReenter(t *testing.T) {
 			if err = <-done; err != nil {
 				t.Fatal(err)
 			}
-			pending, err := s.PendingCancels(context.Background(), "run")
+			pending, err := s.PendingCancelsAll(context.Background())
 			if err != nil || len(pending) != 0 {
 				t.Fatalf("pending=%v err=%v", pending, err)
 			}

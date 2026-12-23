@@ -87,11 +87,6 @@ func (s *Store) captureVersions(ctx context.Context, caller seam.RunArtifactCall
 	if caller.Workspace != nil {
 		root = caller.Workspace.Selection.Path
 	}
-	if tools.HasLocalReadRules(ctx) {
-		if err := admitPublication(ctx, root, request); err != nil {
-			return nil, err
-		}
-	}
 	out := make([]capturedVersion, 0, len(request.Files)+len(request.Resources))
 	seen := map[string]bool{}
 	for _, input := range request.Files {
@@ -169,9 +164,6 @@ func (s *Store) captureFile(ctx context.Context, root string, input seam.RunArti
 	if err != nil {
 		return item, err
 	}
-	if err := tools.CheckLocalRead(ctx, absolute); err != nil {
-		return item, err
-	}
 	if item.repository != "" {
 		repo := item.repository
 		changed, err := explicitGitChange(ctx, repo, item.path)
@@ -232,31 +224,4 @@ func mediaTypeForPath(path string) string {
 	default:
 		return "application/octet-stream"
 	}
-}
-
-// Resolve repository addresses before status, object reads or the first Put.
-// A repository argument can name a subdirectory, not the actual Git root.
-func admitPublication(ctx context.Context, root string, request seam.RunArtifactPublishCommand) error {
-	var paths []string
-	for _, input := range request.Files {
-		_, absolute, err := fileAddress(ctx, root, input)
-		if err != nil {
-			return err
-		}
-		paths = append(paths, absolute)
-	}
-	for _, input := range request.Commits {
-		repository, err := commitRoot(ctx, root, input)
-		if err != nil {
-			return err
-		}
-		for _, literal := range input.Paths {
-			absolute, err := workspacePath(repository, literal)
-			if err != nil {
-				return err
-			}
-			paths = append(paths, absolute)
-		}
-	}
-	return tools.AdmitLocalReads(ctx, paths...)
 }
