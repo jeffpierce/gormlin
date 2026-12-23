@@ -119,6 +119,9 @@ type HostPromptAppend struct {
 	// owns these events. Additional events can join at later tool boundaries.
 	GoalControlCount  int    `json:"goal_control_count,omitempty"`
 	RelatedGoalDigest string `json:"related_goal_digest,omitempty"`
-	AfterSequence     uint64
-	Text              string
+	// GoalPrompt marks the accepted goal's own block, or the line that ends a
+	// marked one. Rows saved before the mark lack it and count as other text.
+	GoalPrompt    bool `json:"goal_prompt,omitempty"`
+	AfterSequence uint64
+	Text          string
 }

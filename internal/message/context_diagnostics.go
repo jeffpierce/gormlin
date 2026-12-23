@@ -24,7 +24,7 @@ func (a *Authority) logPreparedContext(job *dispatchJob, source, prepared seam.D
 	if prepared.Continuation != nil {
 		nativeCheckpointID = prepared.Continuation.Decision.NativeContextCheckpointID
 	}
-	if checkpoint == nil && nativeCheckpointID == "" && len(goalPolicy) == 0 && lastGoalAppend(prepared.HostPromptAppends) == "" && len(job.op.relatedGoalContext) == 0 && len(prepared.HostGoalControlEvents) == 0 {
+	if checkpoint == nil && nativeCheckpointID == "" && len(goalPolicy) == 0 && lastGoalAppend(prepared.HostPromptAppends).Text == "" && len(job.op.relatedGoalContext) == 0 && len(prepared.HostGoalControlEvents) == 0 {
 		return
 	}
 	inputBytes, inputDigest := preparedContextDigest(prepared)

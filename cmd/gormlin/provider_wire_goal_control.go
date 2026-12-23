@@ -25,10 +25,17 @@ type hostControlWireFacts struct {
 func inspectAnthropicGoalControlWire(req seam.DispatchRequest, body []byte) hostControlWireFacts {
 	var facts hostControlWireFacts
 	current := map[string]bool{}
-	sentGoalControls(current, req.HostPromptAppends, seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents))
+	for _, a := range req.HostPromptAppends {
+		if a.GoalControlCount > 0 {
+			current[a.Text] = true
+		}
+	}
+	if rendered := seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents); len(current) == 0 && rendered != "" {
+		current[rendered] = true
+	}
 	history := map[string]bool{}
 	for _, entry := range req.History.Entries {
-		sentGoalControls(history, entry.HostPromptAppends, seam.HostGoalControlPrompt(entry.OperationID, req.HostGoalControlHistory[entry.OperationID]))
+		historyGoalControls(history, entry, req.HostGoalControlHistory[entry.OperationID])
 	}
 	facts.HistoryExpected = len(history)
 	if len(current) == 0 && len(history) == 0 {
@@ -71,15 +78,27 @@ func inspectAnthropicGoalControlWire(req seam.DispatchRequest, body []byte) host
 	return facts
 }
 
-// sentGoalControls adds the control blocks a turn was sent with, or the
-// rendering of its events when it was sent before blocks were kept.
-func sentGoalControls(texts map[string]bool, appends []seam.HostPromptAppend, rendered string) {
-	for _, a := range appends {
-		if a.GoalControlCount > 0 {
-			texts[a.Text] = true
+// historyGoalControls adds the control blocks prepared for a past turn. The
+// message authority has already placed the sent text in the turn's content
+// and cleared its appends; its events may have gained delivery facts since.
+// Only a turn with no placed block is held to its events' rendering.
+func historyGoalControls(texts map[string]bool, entry seam.TranscriptEntry, events []seam.GoalControlEvent) {
+	contents := []seam.Content{entry.Input}
+	if entry.WorkingTurns != nil {
+		contents = contents[:0]
+		for _, turn := range entry.WorkingTurns.Turns {
+			contents = append(contents, turn.Content)
 		}
 	}
-	if seam.SentGoalControlCount(appends) == 0 && rendered != "" {
+	placed := false
+	for _, content := range contents {
+		for _, block := range content.Blocks {
+			if block.HostGoalControlMetadata {
+				texts[block.Text], placed = true, true
+			}
+		}
+	}
+	if rendered := seam.HostGoalControlPrompt(entry.OperationID, events); !placed && rendered != "" {
 		texts[rendered] = true
 	}
 }

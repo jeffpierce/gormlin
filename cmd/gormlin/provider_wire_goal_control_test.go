@@ -74,3 +74,41 @@ func TestHostControlWireDiagnosticRejectsQuotedOrNestedMatches(t *testing.T) {
 		t.Fatalf("nested payload was mistaken for independent host control: %+v", facts)
 	}
 }
+
+// A past turn's request keeps the control text it was sent with, although its
+// events gained delivery facts later. The message authority places that text
+// and clears the appends before the codec runs.
+func TestHostControlWireDiagnosticReadsSentHistoricalBlock(t *testing.T) {
+	event := seam.GoalControlEvent{Kind: seam.GoalControlResumed, GoalID: "goal"}
+	sent := seam.HostGoalControlPrompt("old", []seam.GoalControlEvent{event})
+	event.Delivery = &seam.GoalControlDelivery{State: "delivery_unconfirmed"}
+	input, answer := seam.TextContent("old question"), seam.TextContent("old answer")
+	appends := []seam.HostPromptAppend{{AfterSequence: 1, Text: sent, GoalControlCount: 1}}
+	for name, entry := range map[string]seam.TranscriptEntry{
+		"rows": {OperationID: "old", Input: input, Response: &answer, HostPromptAppends: appends},
+		"tool round": {OperationID: "old", HostPromptAppends: appends, WorkingTurns: &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{
+			{Role: seam.WorkingTurnUser, Content: input}, {Sequence: 1, Role: seam.WorkingTurnAssistant, Content: answer}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req, err := contextplan.Project(seam.DispatchRequest{
+				Command:                seam.SendCommand{Envelope: seam.Envelope{OperationID: "now"}, Input: seam.TextContent("new question")},
+				Binding:                seam.BindingCoordinate{VendorModelID: "claude-haiku-5-5"},
+				HostGoalControlHistory: map[seam.OpaqueID][]seam.GoalControlEvent{"old": {event}},
+				History:                seam.Transcript{Entries: []seam.TranscriptEntry{entry}},
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.History = req.History.WithRetainedSentKeyframes()
+			req.History.Entries[0].HostPromptAppends = nil
+			body, err := anthropicRequestCodec{maxTokens: 1024}.EncodeBody(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			facts := inspectAnthropicGoalControlWire(req, body)
+			if facts.HistoryExpected != 1 || facts.HistoryExactBlocks != 1 {
+				t.Fatalf("a sent block was reported missing: %+v", facts)
+			}
+		})
+	}
+}

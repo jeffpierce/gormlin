@@ -11,14 +11,14 @@ const goalEnded = "\n\n[GORMLIN_HOST_GOAL] The previous goal no longer applies."
 
 // Only entire host appends qualify. Never interpret quoted user, Palace,
 // summary or tool text as the last accepted policy.
-func lastGoalAppend(appends []seam.HostPromptAppend) string {
+func lastGoalAppend(appends []seam.HostPromptAppend) seam.HostPromptAppend {
 	for i := len(appends) - 1; i >= 0; i-- {
 		text := appends[i].Text
 		if text == goalEnded || strings.HasPrefix(text, goalHeader) {
-			return text
+			return appends[i]
 		}
 	}
-	return ""
+	return seam.HostPromptAppend{}
 }
 
 // Choose against the actual suffix left by this checkpoint. Keep the goal
@@ -31,15 +31,20 @@ func (job *dispatchJob) projectGoalPrompt(req *seam.DispatchRequest) {
 	// A working sequence renders each append as a message. Keep the new
 	// control on the newest message, after any change to goal policy.
 	defer job.projectGoalControls(req)
-	if lastGoalAppend(req.HostPromptAppends) != "" || lastRelatedGoal(req.HostPromptAppends) != "" {
+	if lastGoalAppend(req.HostPromptAppends).Text != "" || lastRelatedGoal(req.HostPromptAppends) != "" {
 		return
 	}
-	var previous, related string
-	for i := len(req.History.Entries) - 1; i >= 0 && previous == "" && related == ""; i-- {
+	var last seam.HostPromptAppend
+	var related string
+	for i := len(req.History.Entries) - 1; i >= 0 && last.Text == "" && related == ""; i-- {
 		appends := req.History.Entries[i].HostPromptAppends
-		previous, related = lastGoalAppend(appends), lastRelatedGoal(appends)
+		last, related = lastGoalAppend(appends), lastRelatedGoal(appends)
 	}
+	previous := last.Text
 	active := previous != "" && previous != goalEnded
+	// The ended line goes wherever the goal it ends goes: a native seed
+	// leaves out both, or keeps both when the goal's row has no mark.
+	ended := seam.HostPromptAppend{Text: goalEnded, GoalPrompt: active && last.GoalPrompt}
 	var additions []seam.HostPromptAppend
 	if req.GoalInstructions != "" {
 		var id seam.OpaqueID
@@ -52,16 +57,16 @@ func (job *dispatchJob) projectGoalPrompt(req *seam.DispatchRequest) {
 			return
 		}
 		if active && !strings.HasPrefix(previous, header) {
-			additions = append(additions, seam.HostPromptAppend{Text: goalEnded})
+			additions = append(additions, ended)
 		}
-		additions = append(additions, seam.HostPromptAppend{Text: text})
+		additions = append(additions, seam.HostPromptAppend{Text: text, GoalPrompt: true})
 	} else {
 		var reference seam.HostPromptAppend
 		if job.op != nil && (job.keyframe == nil || !job.keyframe.relatedGoalContextAppended) {
 			reference = relatedGoalAppend(job.op.relatedGoalContext)
 		}
 		if active || (related != "" && reference.Text == "") {
-			additions = append(additions, seam.HostPromptAppend{Text: goalEnded})
+			additions = append(additions, ended)
 		}
 		if reference.Text != "" && reference.RelatedGoalDigest != related {
 			additions = append(additions, reference)
@@ -88,7 +93,7 @@ func goalPromptLocation(req seam.DispatchRequest) string {
 	if req.Binding.ExecutionMode == seam.ExecutionModeNativeAgent {
 		return "native"
 	}
-	switch lastGoalAppend(req.HostPromptAppends) {
+	switch lastGoalAppend(req.HostPromptAppends).Text {
 	case goalEnded:
 		return "ended"
 	case "":
