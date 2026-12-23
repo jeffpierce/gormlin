@@ -124,7 +124,6 @@ func (r *run) typedFor(status int, info errInfo, retryAfter *int64) seam.TypedEr
 	if status != 0 {
 		cause.ProviderStatus = strconv.Itoa(status)
 	}
-	overflow, exceeded := openai.ParseContextOverflow("openaicompat", code, info.Message)
 	typed := seam.TypedError{Phase: seam.PhaseProvider, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual}
 	switch {
 	case status == http.StatusTooManyRequests:
@@ -139,11 +138,6 @@ func (r *run) typedFor(status int, info errInfo, retryAfter *int64) seam.TypedEr
 		typed.Code, typed.Retryability, typed.Presentation = seam.CodeAuthRejected, seam.RetryExplicitPolicyOnly, seam.PresentationOperatorAttention
 		typed.Message = host + " rejected the credential (HTTP " + strconv.Itoa(status) + "). Check the API key for this account."
 		cause.Type = "auth_rejected"
-	case exceeded:
-		typed = provider.ContextOverflowError(cause.Source, host, r.req.Binding.VendorModelID, overflow)
-		typed.UnderlyingCause.ProviderRequestID = r.requestID
-		typed.UnderlyingCause.ProviderStatus = cause.ProviderStatus
-		return typed
 	case status == http.StatusBadRequest && param != "":
 		typed.Code, typed.Retryability, typed.Presentation = seam.CodeProviderRejected, seam.RetryNever, seam.PresentationUserAction
 		typed.Message = host + " rejected the request parameter " + param + " (HTTP 400)."

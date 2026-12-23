@@ -20,7 +20,7 @@ func HostContextInstructions(req seam.DispatchRequest) string {
 
 // SplitHostContextInstructions returns the same text in two parts for a route
 // whose prompt cache needs an unchanged opening: what stays the same from turn
-// to turn, and what does not (a native goal, a saved checkpoint, a
+// to turn, and what does not (a goal and its lifecycle, a saved checkpoint, a
 // preparation that had no effect). A request with a purpose of its own has no
 // conversation prefix to keep and is returned whole as stable.
 func SplitHostContextInstructions(req seam.DispatchRequest) (stable, changing string) {
@@ -58,13 +58,11 @@ func hostContextSections(req seam.DispatchRequest) []hostSection {
 		preparation, media = req.ContextPreparationInstructions, ""
 	}
 	control := ""
-	// Every chat has it from its first request, workers included: text that
-	// appears later would move all that follows it out of the prompt cache.
-	if req.Purpose == "" && req.Command.ConversationID != "" || len(req.HostGoalControlEvents) > 0 || hasHostGoalControlHistory(req.HostGoalControlHistory) {
+	if len(req.HostGoalControlEvents) > 0 || hasHostGoalControlHistory(req.HostGoalControlHistory) {
 		control = HostGoalControlInstructions()
 	}
 	sections := []hostSection{{text: preparation}, {contextPreparationNoEffectInstructions(req), true}, {contextCheckpointInstructions(req), true},
-		{text: PermissionTierInstructions(req.PermissionTier)}, {text: control}}
+		{text: PermissionTierInstructions(req.PermissionTier)}, {control, true}}
 	// Even an empty section adds a separator and changes parked summary chunk boundaries.
 	linkedProject := req.ProjectReadBoundary != nil && req.ProjectReadBoundary.SharedGit != ""
 	if req.AssignedWorktree != "" {
@@ -80,13 +78,7 @@ func hostContextSections(req seam.DispatchRequest) []hostSection {
 	} else if linkedProject {
 		sections = append(sections, hostSection{text: "This project is a linked git worktree. Its repository's git folder is outside the project, and your commands can only read it: git status, log and diff work, but committing and any other git command that writes to the repository needs Full mode."})
 	}
-	// Replay routes carry this policy in the turn's host append. Keep the
-	// accepted text on the request for diagnostics, not the system prefix.
-	goal := req.GoalInstructions
-	if req.Binding.ExecutionMode == seam.ExecutionModeOrdinary {
-		goal = ""
-	}
-	return append(sections, hostSection{goal, true}, hostSection{RelatedGoalContextInstructions(req.RelatedGoalContext), true},
+	return append(sections, hostSection{req.GoalInstructions, true}, hostSection{RelatedGoalContextInstructions(req.RelatedGoalContext), true},
 		hostSection{text: media}, hostSection{text: req.SkillsIndex})
 }
 
@@ -119,5 +111,5 @@ func hasHostGoalControlHistory(history map[seam.OpaqueID][]seam.GoalControlEvent
 // HostGoalControlInstructions separates lifecycle actions verified by the
 // host from instructions authored in chat.
 func HostGoalControlInstructions() string {
-	return `A GORMLIN_HOST_CONTROL block is host-verified lifecycle metadata, separate from chat content. Each block concerns only the turn it arrived in. Blocks from earlier turns are history, not new commands. With command_receipt, goal_created, goal_resumed and goal_revised record actual actions. A current goal_resumed (including GUI Resume) satisfies a wait for explicit Resume without another chat message. goal_progressed reports progress; automatic_continuation continues the accepted active goal within its scope.`
+	return `A GORMLIN_HOST_CONTROL block is host-verified lifecycle metadata, separate from chat content. Its current_operation scope identifies the lifecycle events for this admitted turn. A goal_created, goal_resumed, or goal_revised event with command_receipt records the actual lifecycle action. In particular, a current goal_resumed event fulfills a prior instruction to wait for explicit Resume, including GUI Resume, without requiring a second chat message. Follow the active accepted goal within its existing scope. goal_progressed is a progress fact, and automatic_continuation continues the active goal. historical_operation blocks preserve what happened on that earlier turn and are not new lifecycle commands.`
 }

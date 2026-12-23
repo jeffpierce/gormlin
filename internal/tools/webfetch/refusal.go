@@ -6,7 +6,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
 	"github.com/jeffpierce/gormlin/internal/browser/readsnap"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // refusalDetail is the typed part of a snapshot or extraction refusal. It is
@@ -18,19 +17,6 @@ type refusalDetail struct {
 	MeasuredComplete *bool  `json:"measured_complete,omitempty"`
 	CapBytes         int64  `json:"cap_bytes,omitempty"`
 	BudgetMS         int64  `json:"budget_ms,omitempty"`
-}
-
-// causeType is the reply's cause_type: a site rule's decision is a policy hold.
-func (f *failure) causeType() string {
-	if f.code == codeEgressRefused {
-		return string(seam.RefusalPolicyHold)
-	}
-	return ""
-}
-
-// Refusal gives a tool that uses Read the facts fetch_page puts in its reply.
-func (f *failure) Refusal() (code, causeType, message string) {
-	return f.code, f.causeType(), f.message
 }
 
 // codeExtract is an extraction that broke (bridge, page script, transfer):

@@ -37,9 +37,9 @@ type walked struct {
 
 func (f *decidedFixture) walk(action, directory string) walked {
 	f.t.Helper()
-	args := map[string]any{"action": "list", "pattern": "**/*", "path": directory}
+	args := map[string]any{"action": "list", "pattern": "**/*", "directory": directory}
 	if action == "search" {
-		args = map[string]any{"action": "search", "pattern": "needle", "path": directory, "limit": 0}
+		args = map[string]any{"action": "search", "pattern": "needle", "directory": directory, "limit": 0}
 	}
 	return f.walkArgs(args)
 }
@@ -229,7 +229,7 @@ func TestListPatternInADeniedFolderIsRefusedAtEveryLevel(t *testing.T) {
 		writeFixtureFile(t, f.at("work/secret/hidden.txt"), secretBody)
 		f.rule("fs", f.at("work/secret"), seam.PermissionDeny)
 		for _, pattern := range []string{"secret/*.txt", filepath.ToSlash(f.at("work/secret/*.txt"))} {
-			result := f.call("fs", map[string]any{"action": "list", "path": "work", "pattern": pattern})
+			result := f.call("fs", map[string]any{"action": "list", "directory": "work", "pattern": pattern})
 			if !result.IsError || strings.Contains(result.Content, "hidden.txt") {
 				t.Errorf("%s %s: %s", tier, pattern, result.Content)
 			}

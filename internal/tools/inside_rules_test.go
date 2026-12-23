@@ -149,10 +149,6 @@ func TestFolderHonorsAMoreSpecificAllow(t *testing.T) {
 		c.rule("fs."+c.action, c.in("deep/x/secret/pub"), seam.PermissionAlwaysAllow)
 		c.refuses("an Allow on only a part of the denied folder")
 		c.rule("fs."+c.action, c.in("deep/x/secret"), seam.PermissionAlwaysAllow)
-		if c.action == "move" { // what a move takes along can be read where it is put
-			c.refuses("an Allow that is not for reading")
-			c.rule("fs.read", c.in("deep/x/secret"), seam.PermissionAlwaysAllow)
-		}
 		c.goesThrough("a more specific Allow on the denied folder")
 	})
 }
@@ -160,7 +156,7 @@ func TestFolderHonorsAMoreSpecificAllow(t *testing.T) {
 func TestFolderIgnoresARuleForAnotherAgentOrAction(t *testing.T) {
 	eachInside(t, func(c *insideCase) {
 		c.rules = append(c.rules, seam.PermissionRule{Subject: "fs", Agent: "astra", Scope: "path:" + c.in("deep/x/secret"), Level: seam.PermissionDeny})
-		for _, action := range []string{"write", "edit", "list", "search", map[string]string{"delete": "move", "move": "delete"}[c.action]} {
+		for _, action := range []string{"read", "write", "edit", "list", "search", map[string]string{"delete": "move", "move": "delete"}[c.action]} {
 			c.rule("fs."+action, c.in("deep/x/one.txt"), seam.PermissionDeny)
 		}
 		c.rule("fs", c.in("deep/x/missing"), seam.PermissionDeny)

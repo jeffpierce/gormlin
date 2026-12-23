@@ -14,16 +14,13 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 	if !ok {
 		return refusedResult(call.ID, "", "tool_not_registered", fmt.Sprintf("tool %q is not registered", call.Name)), nil
 	}
-	family, action, args := admissionPair(call)
-	if correction := FSDirectoryRenamed(family, action, args); correction != "" {
-		return refusedResult(call.ID, "ERR-TOOL-PATH", "argument_renamed", "ERR-TOOL-PATH: "+correction), nil
-	}
 	execution := ExecutionContextFrom(ctx)
 	execution.ToolCallID = call.ID
 	if err := checkOperatorGrant(ctx, execution); err != nil {
 		return errorToolResultFromError(call.ID, err), nil
 	}
 	ctx = WithExecutionContext(ctx, execution)
+	family, action, args := admissionPair(call)
 	var workspaceRoots []string
 	if execution.WorkspaceRoot != "" {
 		workspaceRoots = []string{execution.WorkspaceRoot}
@@ -76,7 +73,6 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 		}
 		ctx = withTierAdmission(ctx, call.ID, family, action, boundApproval)
 	}
-	ctx = r.withLocalReads(ctx, execution, origin, call, family, action, args)
 	operatorWait := h.operatorWait || h.waitActions[action]
 	if execution.EnterTool == nil && operatorWait {
 		return hostFaultResult(call.ID, "operator_wait_unwired", "operator-wait tool authority is unavailable"), nil

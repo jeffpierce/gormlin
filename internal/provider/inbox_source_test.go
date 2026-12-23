@@ -40,7 +40,7 @@ func TestHostContextAsksOnlyForCommitsTheWorkerCanMake(t *testing.T) {
 	}
 }
 
-func TestHostContextInstructionsWithoutChatRequireActualGoalControlEvents(t *testing.T) {
+func TestHostContextInstructionsRequireActualGoalControlEvents(t *testing.T) {
 	base := seam.DispatchRequest{}
 	emptyHistory := base
 	emptyHistory.HostGoalControlHistory = map[seam.OpaqueID][]seam.GoalControlEvent{"old-operation": nil}
@@ -52,18 +52,7 @@ func TestHostContextInstructionsWithoutChatRequireActualGoalControlEvents(t *tes
 	withHistory.HostGoalControlHistory = map[seam.OpaqueID][]seam.GoalControlEvent{
 		"old-operation": {{Kind: seam.GoalControlResumed}},
 	}
-	if got := HostContextInstructions(withHistory); !strings.Contains(got, "history, not new commands") {
+	if got := HostContextInstructions(withHistory); !strings.Contains(got, "historical_operation") {
 		t.Fatal("actual retained lifecycle events lost their host instruction boundary")
-	}
-}
-
-func TestGoalPromptHostChannels(t *testing.T) {
-	req := seam.DispatchRequest{Binding: seam.BindingCoordinate{ExecutionMode: seam.ExecutionModeOrdinary}, GoalInstructions: "active goal"}
-	if opening, closing := SplitHostContextInstructions(req); opening != "" || closing != "" || HostContextInstructions(req) != "" {
-		t.Fatal("ordinary goal escaped into host instructions")
-	}
-	req.Binding.ExecutionMode = seam.ExecutionModeNativeAgent
-	if HostContextInstructions(req) != req.GoalInstructions {
-		t.Fatal("native thread lost its goal")
 	}
 }

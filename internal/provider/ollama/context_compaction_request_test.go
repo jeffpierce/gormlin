@@ -88,9 +88,8 @@ func TestEncodeOrdinaryTurnKeepsCheckpointFactInHostChannel(t *testing.T) {
 
 	req.Command.ConversationID = "different-conversation"
 	mismatched := encode(req)
-	if len(mismatched.Messages) != 2 || mismatched.Messages[0].Role != "system" || mismatched.Messages[1].Role != "user" ||
-		!strings.Contains(mismatched.Messages[0].Content, "GORMLIN_HOST_CONTROL block") ||
-		strings.Contains(mismatched.Messages[0].Content+mismatched.Messages[1].Content, "GORMLIN_HOST_CONTEXT_CHECKPOINT") {
+	if len(mismatched.Messages) != 1 || mismatched.Messages[0].Role != "user" ||
+		strings.Contains(mismatched.Messages[0].Content, "GORMLIN_HOST_CONTEXT_CHECKPOINT") {
 		t.Fatalf("mismatched conversation received checkpoint metadata: %#v", mismatched.Messages)
 	}
 }

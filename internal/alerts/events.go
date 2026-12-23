@@ -30,7 +30,7 @@ func (s *Store) Record(event seam.AlertEvent) {
 
 // AddDerivedEvents installs a source of events that its owner derives from its
 // own durable record on every read (the usage log's session-budget crossings,
-// the goal files' blocked goals, the schedules' bad runs), so they are the same after a restart. Install
+// the goal files' blocked goals), so they are the same after a restart. Install
 // each before the deliveries start.
 func (s *Store) AddDerivedEvents(source func(context.Context) []seam.AlertEvent) {
 	s.mu.Lock()

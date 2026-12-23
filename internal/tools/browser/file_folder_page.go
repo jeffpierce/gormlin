@@ -19,11 +19,16 @@ var testHookBeforeEntries func()
 // the fs tool's list would read, by the same check. An entry it leaves out is
 // logged with its cause and counted, never named on the page.
 func (f *Family) listFolder(ctx context.Context, action, url string, opened *os.File) (localfile.Listing, error) {
+	boundary := tools.ReadBoundaryFrom(ctx)
 	path, _, err := tools.FileURLPath(url)
 	if err != nil {
 		return localfile.Listing{}, err
 	}
-	folder, verdict, err := tools.OpenLocalFolder(ctx, path)
+	verdict := boundary.Check(path)
+	if !verdict.Allowed {
+		return localfile.Listing{}, refuseFolderPage(ctx, action, verdict)
+	}
+	folder, verdict, err := boundary.OpenDir(verdict, path)
 	if err != nil {
 		return localfile.Listing{}, err
 	}
@@ -58,10 +63,6 @@ func (f *Family) listFolder(ctx context.Context, action, url string, opened *os.
 		if !verdict.Allowed {
 			left++
 			logDocumentRefusal(ctx, action, "folder_entry", verdict)
-			continue
-		}
-		if !tools.LocalEntryAllowed(ctx, verdict) {
-			left++
 			continue
 		}
 		listing.Entries = append(listing.Entries, entry)

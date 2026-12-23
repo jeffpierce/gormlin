@@ -76,20 +76,6 @@ func (t Timing) First(now time.Time) (time.Time, error) {
 	return now.Add(t.interval), nil
 }
 
-// A pause can win before the scheduler claims a due slot. Never catch it
-// up on resume. Even a deferred trigger notice belongs to the old run.
-func (s *Store) resumeDue(id seam.OpaqueID, timing Timing, due, now time.Time) (time.Time, error) {
-	if due.IsZero() || (!timing.IsTrigger() && due.After(now)) {
-		return due, nil
-	}
-	next, err := timing.Advance(due, now)
-	if err != nil {
-		return time.Time{}, err
-	}
-	s.log.Info("heartbeat.resume_skip_due", "schedule_id", id, "cause", "paused_before_claim", "saved_due_at", due, "next_due_at", next.UTC())
-	return next.UTC(), nil
-}
-
 // Advance returns the next due time after `due` has been claimed at now.
 // Missed runs coalesce into the one claim being made. A claimed trigger
 // schedule goes back to not due (the zero time).

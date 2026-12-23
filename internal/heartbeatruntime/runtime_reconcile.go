@@ -8,113 +8,52 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/heartbeat"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// reconcile ends a queued run from what became of its inbox item. A run that
-// already ended keeps its end. One queued before a restart is read from the
-// saved inbox: while its item is still queued there it is this process's run
-// like any other, and once the item is gone the run was cut off.
-func (s *Service) reconcile(o seam.HeartbeatOccurrence) {
-	if heartbeat.RunEnded(o) || o.WakeOriginID == "" {
-		return
-	}
+// reconcile settles an enrolled occurrence from the real inbox result. It
+// reports true when the occurrence is already settled from that result.
+func (s *Service) reconcile(schedule seam.HeartbeatSchedule) bool {
 	ctx, cancel := context.WithTimeout(s.Lifetime, 3*time.Second)
 	defer cancel()
-	producer, err := s.occurrenceProducer(s.Lifetime, o)
+	o, err := s.Store.ReadOccurrence(ctx, schedule.PrincipalID, schedule.LastOccurrenceID)
+	if err != nil || o.Resolution == seam.HeartbeatResolutionCompleted || o.Resolution == seam.HeartbeatResolutionOperatorReleased {
+		return false
+	}
+	if s.Store.RestoredOccurrence(o.PrincipalID, o.OccurrenceID) {
+		// Reconstructed from the schedule's saved record at load: its wake
+		// handle belonged to the previous process. Its saved resolution is the
+		// record; there is no live inbox item to read.
+		return false
+	}
+	if o.WakeOriginID == "" {
+		return false
+	}
+	producer, _, err := s.OpenProducer(ctx, s.Lifetime, o.OccurrenceID)
 	if err != nil {
-		s.resultUnread(o, err)
-		return
+		return false
 	}
-	read, restored := s.Conversations.ReadInboxWake, s.Store.RestoredOccurrence(o.PrincipalID, o.OccurrenceID)
-	if restored {
-		read = s.Conversations.ReadRestoredInboxWake
+	observation, err := s.Conversations.ReadInboxWake(ctx, producer, o.WakeOriginID)
+	if err != nil || observation.Accepted == nil || observation.Accepted.State != seam.AcceptanceAccepted || observation.Result == nil {
+		return false
 	}
-	view, err := read(ctx, producer, o.WakeOriginID)
-	end, ended := wakeEnd(view, err)
-	if !ended {
-		if err != nil {
-			s.resultUnread(o, err)
-			return
-		}
-		if restored {
-			s.Store.AdoptOccurrence(o.OccurrenceID)
-			s.Logger.Info("heartbeat.run_kept_after_restart", "module", "heartbeat", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "work_origin_id", o.WakeOriginID,
-				"cause", "inbox_item_"+string(view.Item.State), "effect", "the run queued before the restart can still run; it blocks the next due run and ends with its own result")
-		}
-		s.notes.Recover(s.Logger, "result:"+string(o.OccurrenceID), "heartbeat.result_read_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
-		return
+	result := observation.Result
+	resolution, ok := heartbeatResolution(result.Outcome)
+	if !ok || result.ReceiptID == "" {
+		return false
 	}
-	s.resolveRun(ctx, o, end)
-}
-
-func (s *Service) resolveRun(ctx context.Context, o seam.HeartbeatOccurrence, end seam.HeartbeatOccurrenceResolution) {
-	if end.ReferenceID == "" {
-		end.ReferenceID = o.WakeOriginID
+	if o.Resolution != "" && o.ResolutionReferenceID == result.ReceiptID {
+		return true
 	}
-	end.CommandID, end.OccurrenceID = resolutionCommandID(o, end.ReferenceID), o.OccurrenceID
-	if _, err := s.Store.ResolveOccurrence(ctx, o.PrincipalID, end); err != nil {
+	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, result.ReceiptID), OccurrenceID: o.OccurrenceID, Resolution: resolution, ReferenceID: result.ReceiptID, HoldReason: terminalCause(result)}
+	if _, err = s.Store.ResolveOccurrence(ctx, o.PrincipalID, cmd); err != nil {
 		s.retryLater()
 		s.notes.Fail(s.Logger, slog.LevelWarn, "resolve:"+string(o.OccurrenceID), err.Error(), "heartbeat.resolve_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried on a backoff", "cause", err.Error())
-		return
+		return false
 	}
-	s.notes.Clear("result:" + string(o.OccurrenceID))
 	s.notes.Recover(s.Logger, "resolve:"+string(o.OccurrenceID), "heartbeat.resolve_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
-}
-
-func (s *Service) resultUnread(o seam.HeartbeatOccurrence, err error) {
-	s.retryLater()
-	s.notes.Fail(s.Logger, slog.LevelInfo, "result:"+string(o.OccurrenceID), err.Error(), "heartbeat.result_read_failed", "module", "heartbeat", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID,
-		"cause", err.Error(), "will_retry", true, "effect", "whether the run ended is unknown, so it still blocks the next due run; read again on a backoff")
-}
-
-// wakeEnd says how a queued run ended, if it did. An accepted run with no
-// result is still running: that is also how one looks that waits on a
-// permission question or is parked at a ceiling, and it can still go on. A run
-// that never reached the model ended when its inbox item was removed (the
-// operator took it back) or failed, or went with its deleted conversation. A
-// run of an earlier process whose item is no longer queued was accepted there:
-// nothing of it runs in this process, so it was cut off.
-func wakeEnd(view seam.InboxDelivery, readErr error) (seam.HeartbeatOccurrenceResolution, bool) {
-	var end seam.HeartbeatOccurrenceResolution
-	if readErr != nil {
-		typed, ok := asTyped(readErr)
-		if !ok || typed.Code != seam.CodeConversationMissing {
-			return end, false
-		}
-		switch typed.UnderlyingCause.Type {
-		case "inbox_item_missing":
-			end.HoldReason = "conversation_deleted"
-		case conversation.WakeGoneAtRestart:
-			end.HoldReason = heartbeat.RestartHoldReason
-		default:
-			return end, false
-		}
-		end.Resolution = seam.HeartbeatResolutionInterrupted
-		return end, true
-	}
-	if view.Accepted != nil && view.Accepted.State == seam.AcceptanceAccepted {
-		if view.Result == nil || view.Result.ReceiptID == "" {
-			return end, false
-		}
-		resolution, ok := heartbeatResolution(view.Result.Outcome)
-		end.Resolution, end.ReferenceID, end.HoldReason = resolution, view.Result.ReceiptID, terminalCause(view.Result)
-		return end, ok
-	}
-	switch view.Item.State {
-	case seam.InboxStateRemoved, seam.InboxStateCancelled:
-		end.Resolution, end.HoldReason = seam.HeartbeatResolutionCancelled, "inbox_removed"
-	case seam.InboxStateFailed:
-		end.Resolution, end.HoldReason = seam.HeartbeatResolutionFailed, "inbox_delivery_failed"
-		if view.Item.Cause != "" {
-			end.HoldReason = boundCause("inbox_delivery_failed: " + view.Item.Cause)
-		}
-	default:
-		return end, false
-	}
-	return end, true
+	s.Logger.Info("heartbeat.occurrence_resolved", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "work_origin_id", o.WakeOriginID, "receipt_id", result.ReceiptID, "resolution", resolution, "cause", cmd.HoldReason)
+	return true
 }
 
 func heartbeatResolution(outcome seam.Outcome) (seam.HeartbeatResolution, bool) {

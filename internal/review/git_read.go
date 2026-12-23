@@ -132,9 +132,6 @@ func workingImageContext(ctx context.Context, root, path string) (FileImage, err
 		return FileImage{}, err
 	}
 	absolute := filepath.Join(root, filepath.FromSlash(path))
-	if err := tools.CheckLocalRead(ctx, absolute); err != nil {
-		return FileImage{}, err
-	}
 	info, err := os.Lstat(absolute)
 	if os.IsNotExist(err) {
 		return FileImage{}, nil
@@ -148,9 +145,6 @@ func workingImageContext(ctx context.Context, root, path string) (FileImage, err
 		mode = "120000"
 		target, err := os.Readlink(absolute)
 		if err != nil {
-			return FileImage{}, err
-		}
-		if err := tools.CheckLocalRead(ctx, absolute); err != nil {
 			return FileImage{}, err
 		}
 		content = []byte(target)
@@ -179,10 +173,6 @@ func workingImageContext(ctx context.Context, root, path string) (FileImage, err
 			if err != nil {
 				return FileImage{}, err
 			}
-		}
-		if err := tools.ConfirmLocalFile(ctx, absolute, file); err != nil {
-			_ = file.Close()
-			return FileImage{}, err
 		}
 		content, err = io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
 		closeErr := file.Close()

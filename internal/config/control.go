@@ -62,13 +62,12 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 	if err != nil {
 		return seam.ConfigApplyReceipt{}, err
 	}
-	fresh, err := a.applyPreparedControl(ctx, prepared, nil)
-	receipt := fresh.Receipt()
+	receipt, err := a.ApplyPreparedControl(ctx, prepared)
 	if err != nil {
 		return receipt, err
 	}
 	a.logControlCommit(receipt)
-	a.logSecurityApplied(fresh)
+	a.logSecurityApplied(cmd, receipt)
 	a.logPlanCreditSet(cmd, receipt)
 	a.logPagePermissionApplied(cmd, receipt)
 	// Once per applied edit, after the commit: the prepared view of the list.

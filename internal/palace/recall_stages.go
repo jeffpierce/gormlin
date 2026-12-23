@@ -35,7 +35,7 @@ type recallLocal struct {
 	view            View
 	pool            map[int64]Memory
 	lexical         []BM25FCandidate
-	anchor          []anchorMatch
+	anchor          []AnchorCandidate
 	dense           DenseCandidateReport
 	fused           []FusedCandidate
 	gate            RelevanceGateResult
@@ -78,8 +78,8 @@ func (s *RecallService) runLocalArms(ctx context.Context, op string, view View, 
 	armLimit := recallArmLimit(normalized.Limit)
 	local.lexical = BM25FCandidates(corpus.stats, local.pool, normalized.Query, armLimit)
 	log.Debug("recall_arm", "arm", RetrievalArmBM25F, "candidates", len(local.lexical), "truncated", len(local.lexical) == armLimit)
-	local.anchor = recallAnchorMatches(corpus.anchors, normalized.Query, local.pool)
-	log.Debug("recall_arm", "arm", RetrievalArmExactAnchor, "names", len(local.anchor))
+	local.anchor = recallAnchorCandidates(corpus.anchors, normalized.Query, local.pool, armLimit)
+	log.Debug("recall_arm", "arm", RetrievalArmExactAnchor, "candidates", len(local.anchor), "truncated", len(local.anchor) == armLimit)
 
 	cohort := recallCohort(profile)
 	local.coverage = corpus.coverage
@@ -166,7 +166,7 @@ func (s *RecallService) runLocal(ctx context.Context, op string, view View, norm
 	}
 	log := s.stageLog(op, local.database, view.Generation())
 
-	local.fused = FuseRRF(FusionArms{Lexical: local.lexical, Anchor: rankAnchorMatches(local.anchor, recallArmLimit(normalized.Limit), poolCreated(local.pool)), Dense: local.dense})
+	local.fused = FuseRRF(FusionArms{Lexical: local.lexical, Anchor: local.anchor, Dense: local.dense})
 	log.Debug("recall_fuse", "k", RRFK, "fused", len(local.fused), "top_rank", recallTopRank(local.fused))
 
 	local.gate = GateFusedCandidates(local.fused)

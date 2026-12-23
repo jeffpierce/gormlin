@@ -16,6 +16,4 @@ type contextImportReport struct {
 	RequestBytes       int
 	HistoryEntriesSent int
 	HistoryImageNotes  int
-	// HistoryGoalBlocksOmitted counts earlier goal blocks not carried.
-	HistoryGoalBlocksOmitted int
 }

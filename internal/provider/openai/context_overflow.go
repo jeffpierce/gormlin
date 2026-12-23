@@ -51,23 +51,20 @@ func (f streamFailure) typedFor(req seam.DispatchRequest) seam.TypedError {
 			return t
 		}
 	}
-	if overflow, ok := ParseContextOverflow("openai", f.Code, f.Message); ok {
-		return provider.ContextOverflowError(f.Source, "OpenAI", req.Binding.VendorModelID, overflow)
+	if f.Code == contextLengthExceeded {
+		return overflowTyped(f, req.Binding.VendorModelID)
 	}
 	return f.typed()
 }
 
-// ParseContextOverflow recognizes only the documented Chat Completions / Responses
-// error code. Only counts in known phrases leave the bounded message.
-func ParseContextOverflow(adapter, code, message string) (seam.ContextOverflow, bool) {
-	if code != contextLengthExceeded {
-		return seam.ContextOverflow{}, false
-	}
-	overflow := seam.ContextOverflow{Provider: adapter, ProviderCode: contextLengthExceeded,
-		LimitTokens:     provider.StatedTokens(message, openAILimitPatterns...),
-		RequestedTokens: provider.StatedTokens(message, openAIRequestedPatterns...)}
+// overflowTyped is called only for f.Code == context_length_exceeded. The
+// numbers are parsed from the bounded message; the text itself is dropped.
+func overflowTyped(f streamFailure, model string) seam.TypedError {
+	overflow := seam.ContextOverflow{Provider: "openai", ProviderCode: contextLengthExceeded,
+		LimitTokens:     provider.StatedTokens(f.Message, openAILimitPatterns...),
+		RequestedTokens: provider.StatedTokens(f.Message, openAIRequestedPatterns...)}
 	if overflow.LimitTokens != nil {
 		overflow.LimitSource = seam.OverflowLimitFromError
 	}
-	return overflow, true
+	return provider.ContextOverflowError(f.Source, "OpenAI", model, overflow)
 }

@@ -20,8 +20,6 @@ func errorToolResultFromError(toolCallID string, cause error) ToolResult {
 	var permissionErr *permissionResultError
 	if errors.As(cause, &permissionErr) {
 		result := permissionErr.result
-		// A delayed navigation refusal is delivered on the next browser call.
-		result.ToolCallID = toolCallID
 		if result.Failure == nil {
 			result.Failure = &Failure{Kind: FailureRefused, Cause: seam.Cause{Code: CodeToolPermissionDenied,
 				Source: registrySource, Type: "permission_denied", Detail: result.Content}}

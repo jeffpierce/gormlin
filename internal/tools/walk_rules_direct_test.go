@@ -76,7 +76,7 @@ func (p *parityTree) direct(action, path string) bool {
 	}
 	p.asked, p.decideOnly = 0, true
 	defer func() { p.decideOnly = false }()
-	p.allowed[path] = !p.call("fs", map[string]any{"action": action, "path": path, "pattern": "needle"}).IsError && p.asked == 0
+	p.allowed[path] = !p.call("fs", map[string]any{"action": action, "directory": path, "pattern": "needle"}).IsError && p.asked == 0
 	return p.allowed[path]
 }
 
@@ -151,7 +151,7 @@ func (p *parityTree) answer(action, path string) string {
 // walked is the answer the tool gives, in the form of expected.
 func (p *parityTree) walked(action, start string) (map[string]any, string) {
 	p.t.Helper()
-	args := map[string]any{"action": action, "path": start, "pattern": "**/*"}
+	args := map[string]any{"action": action, "directory": start, "pattern": "**/*"}
 	if action == "search" {
 		args["pattern"], args["limit"] = "needle", 0
 	}

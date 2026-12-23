@@ -104,8 +104,7 @@ func summarizeFS(args map[string]any) (string, string) {
 	switch action {
 	case "search":
 		pattern := stringValue(args, "pattern")
-		// Retained calls from before the path rename still use directory.
-		directory := firstNonEmpty(stringValue(args, "path"), stringValue(args, "directory"))
+		directory := firstNonEmpty(stringValue(args, "directory"), stringValue(args, "path"))
 		if pattern != "" && directory != "" {
 			return action, strconv.Quote(pattern) + " in " + directory
 		}

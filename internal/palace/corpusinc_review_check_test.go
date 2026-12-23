@@ -179,7 +179,7 @@ func (w *crWorld) corpusDiff(db string, got, want *recallCorpus) string {
 		if g, wt := BM25FCandidates(gs, got.pool, query, 0), BM25FCandidates(ws, want.pool, query, 0); !reflect.DeepEqual(g, wt) {
 			return fmt.Sprintf("full BM25F ranking for %q: %d candidates, want %d", query, len(g), len(wt))
 		}
-		if g, wt := recallAnchorMatches(got.anchors, query, got.pool), recallAnchorMatches(want.anchors, query, want.pool); !reflect.DeepEqual(g, wt) {
+		if g, wt := recallAnchorCandidates(got.anchors, query, got.pool, 0), recallAnchorCandidates(want.anchors, query, want.pool, 0); !reflect.DeepEqual(g, wt) {
 			return fmt.Sprintf("full anchor ranking for %q: %v, want %v", query, g, wt)
 		}
 	}

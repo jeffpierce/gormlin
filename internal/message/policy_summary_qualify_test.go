@@ -25,21 +25,12 @@ type v2Park struct {
 // instruction at half the output reserve over the same span.
 func parkV2(t *testing.T, compact bool) v2Park {
 	t.Helper()
-	return parkAttributed(t, compact, contextplan.SourceViewAttributed)
-}
-
-func parkAttributed(t *testing.T, compact bool, view string) v2Park {
-	t.Helper()
 	outer := legacyParkFixtureRequest()
-	const data = `{"park_marker":42}`
-	result := &seam.ToolResult{Content: seam.TextContent(data)}
-	result.Content.Blocks[0].Data = []byte(data)
-	outer.History.Entries[0].Input.Blocks = append(outer.History.Entries[0].Input.Blocks, seam.ContentBlock{Type: seam.ContentBlockToolResult, ToolResult: result})
 	projected, err := contextplan.Project(outer, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := contextplan.Prepare(outer, nil, 1, view)
+	plan, err := contextplan.Prepare(outer, nil, 1, contextplan.SourceViewAttributed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,15 +149,5 @@ func TestLegacyViewKeepsLegacyRebuildAndRefusesCompactMarker(t *testing.T) {
 	var typed seam.TypedError
 	if !isUnmatchedSummarySource(err) || !errors.As(err, &typed) || !strings.Contains(typed.UnderlyingCause.Message, "legacy source view") {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestAttributedCursorKeepsToolBytes(t *testing.T) {
-	for view, copies := range map[string]int{contextplan.SourceViewAttributed: 2, contextplan.SourceViewOnce: 1} {
-		p := parkAttributed(t, true, view)
-		plan, pending, err := p.requalify(p.cursor)
-		if err != nil || plan.SourceView != view || plan.Source != p.plan.Source || strings.Count(plan.Source, "park_marker") != copies || !p.cursor.pendingRequestMatches(pending) {
-			t.Errorf("%s cursor changed: %v", view, err)
-		}
 	}
 }

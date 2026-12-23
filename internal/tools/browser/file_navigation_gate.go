@@ -30,7 +30,7 @@ func (f *Family) guardFileNavigation(ctx context.Context, action string) {
 		return
 	}
 	boundary := tools.ReadBoundaryFrom(ctx)
-	if boundary == nil && !tools.HasLocalReadRules(ctx) {
+	if boundary == nil {
 		f.GuardFileNavigation(ctx, nil)
 		return
 	}
@@ -43,18 +43,14 @@ func (f *Family) guardFileNavigation(ctx context.Context, action string) {
 		if resource {
 			source = "page_resource"
 		}
-		readCtx := gateCtx
-		if boundary != nil {
-			opening := boundary.Renewed()
-			if path, isFile, err := tools.FileURLPath(url); isFile && err == nil && !resource {
-				opening = boundary.RenewedFor(path) // the page the action was decided about
-			}
-			readCtx = tools.WithReadBoundary(gateCtx, opening)
+		opening := boundary.Renewed()
+		if path, isFile, err := tools.FileURLPath(url); isFile && err == nil && !resource {
+			opening = boundary.RenewedFor(path) // the page the action was decided about
 		}
+		readCtx := tools.WithReadBoundary(gateCtx, opening)
 		file, err := f.openFileDocument(readCtx, action, source, url)
-		// A missing image is only logged. A permission refusal belongs to
-		// the agent's call even if it was a resource that triggered it.
-		if err != nil && (!resource || tools.HasLocalReadRules(gateCtx)) && !errors.Is(err, fs.ErrNotExist) {
+		// A page missing one image still loaded, so that is only logged.
+		if err != nil && !resource && !errors.Is(err, fs.ErrNotExist) {
 			f.stopped.mu.Lock()
 			f.stopped.operation, f.stopped.refusal = operation, err
 			f.stopped.mu.Unlock()

@@ -188,7 +188,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     const source = current.current[id];
     if (source === undefined) return;
     const { throughGeneration, draft, omitted } = request;
-    const title = `Branch of ${source.title.replace(/ · Main$/, '')}`;
+    const title = `Branch of ${source.title.replace(/ Ã‚Â· Main$/, '')}`;
     const guard = captureTabGuard(); guard.check();
     const mutation = await client.conversationBranch({ conversation_id: source.coordinate.conversation_id,
       through_generation: throughGeneration, title, omitted_parts: omitted ? omitted.images + omitted.other : 0 });

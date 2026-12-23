@@ -36,14 +36,14 @@ func TestHostGoalControlMixedInboxAndHistoricalScope(t *testing.T) {
 	}
 	current := got.CurrentPromptInput().Blocks
 	last := current[len(current)-1]
-	if !last.HostGoalControlMetadata || strings.Contains(last.Text, `"scope":`) || !strings.Contains(last.Text, `"operation_id":"now"`) {
+	if !last.HostGoalControlMetadata || !strings.Contains(last.Text, `"scope":"current_operation"`) {
 		t.Fatal("current control did not follow the inbox content")
 	}
 	old := got.History.Entries[0].WorkingTurns.Turns[0].Content.Blocks
-	if len(old) != 2 || old[0].Text != "historical goal payload" || strings.Contains(old[1].Text, `"scope":`) || !strings.Contains(old[1].Text, `"operation_id":"old"`) {
+	if len(old) != 2 || old[0].Text != "historical goal payload" || !strings.Contains(old[1].Text, `"scope":"historical_operation"`) {
 		t.Fatalf("historical control shifted canonical source ranges or became a current command: %#v", old)
 	}
-	if !strings.Contains(old[1].Text, `"state":"delivery_unconfirmed"`) || !strings.Contains(provider.HostContextInstructions(got), "history, not new commands") || !strings.Contains(provider.HostContextInstructions(got), "separate from chat content") {
+	if !strings.Contains(old[1].Text, `"state":"delivery_unconfirmed"`) || !strings.Contains(provider.HostContextInstructions(got), "historical_operation") || !strings.Contains(provider.HostContextInstructions(got), "separate from chat content") {
 		t.Fatal("host policy failed to distinguish lifecycle facts from chat content")
 	}
 	again, err := Project(got, nil)

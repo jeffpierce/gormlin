@@ -29,7 +29,7 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 		prepared, err := contextplan.Project(req, nil)
 		if err == nil {
 			if req.Purpose == "" {
-				job.projectGoalPrompt(&prepared)
+				job.preserveSentHarnessKeyframe(&prepared)
 			}
 			a.logPreparedContext(job, req, prepared, nil, "dispatch")
 		}
@@ -65,7 +65,7 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 			"effect", "full retained provider-view history used")
 		checkpoint = nil
 	}
-	job.projectGoalPrompt(&projected)
+	job.preserveSentHarnessKeyframe(&projected)
 	if checkpoint != nil {
 		a.log.Debug("message: context checkpoint projected", "module", "message",
 			"operation_id", job.op.operationID, "conversation_id", target.ConversationID,
@@ -256,7 +256,6 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 	if err != nil {
 		return req, prepStep(prepStepProjectCheckpoint, err)
 	}
-	job.projectGoalPrompt(&prepared)
 	candidate := prepared
 	candidate.ContextCheckpointFact = created.HostFact()
 	created.EstimatedTokensAfter = contextplan.Estimate(candidate) + toolTokens

@@ -57,13 +57,16 @@ type retainContextSummaryRetry func(request seam.DispatchRequest, consumed int, 
 // any offset. It returns the instruction of the request whose response was
 // accepted ("" on failure): a compact fallback is brief-v1-compact downstream.
 func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
-	base, firstRequest seam.DispatchRequest, view, previous, source string, offset int, budget *contextSummaryBudget, initialOutputTokens int64,
+	base, firstRequest seam.DispatchRequest, view, previous, source string, offset int, budget contextSummaryBudget, initialOutputTokens int64,
 	firstConsumed int, firstEstimate int64, retryAlreadyUsed bool, priorAttempts []seam.OpaqueID,
 	retain retainContextSummaryRetry, chunk int) (string, int, int64, []seam.OpaqueID, string, error) {
-	a.logContextSummaryRequest(job, firstRequest, *budget, chunk, firstConsumed, firstEstimate, "dispatch_summary",
+	a.logContextSummaryRequest(job, firstRequest, budget, chunk, firstConsumed, firstEstimate, "dispatch_summary",
 		"initial_chunk", len(previous))
+	candidate, id, err := a.summarizeContextChunk(ctx, job, adapter, firstRequest)
 	attempts := append([]seam.OpaqueID(nil), priorAttempts...)
-	candidate, id, err := a.sendSummaryChunk(ctx, job, adapter, base, firstRequest, view, previous, source, offset, chunk, budget, &firstConsumed, &firstEstimate, &attempts, retain)
+	if id != "" {
+		attempts = append(attempts, id)
+	}
 	if !errors.Is(err, errContextSummaryOutputCapped) {
 		if err != nil {
 			a.logContextSummaryFailure(job, chunk, contextSummaryFailureReason(err))
@@ -120,9 +123,12 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 			return "", firstConsumed, retryEstimate, attempts[len(priorAttempts):], "", err
 		}
 	}
-	a.logContextSummaryRequest(job, retryRequest, *budget, chunk, retryConsumed, retryEstimate,
+	a.logContextSummaryRequest(job, retryRequest, budget, chunk, retryConsumed, retryEstimate,
 		"retry_summary", "retry_after_output_cap", len(previous))
-	retrySummary, retryID, retryErr := a.sendSummaryChunk(ctx, job, adapter, base, retryRequest, view, previous, source, offset, chunk, budget, &retryConsumed, &retryEstimate, &attempts, retain)
+	retrySummary, retryID, retryErr := a.summarizeContextChunk(ctx, job, adapter, retryRequest)
+	if retryID != "" {
+		attempts = append(attempts, retryID)
+	}
 	if errors.Is(retryErr, errContextSummaryOutputCapped) {
 		a.logContextSummaryCap(job, chunk, retryID, 2, retryRequest.MaxTokens, compactFallbackDecision(view), "output_cap_exhausted")
 		return a.compactSummaryFallback(ctx, job, adapter, base, view, previous, source, offset, budget, initialOutputTokens, retryConsumed, retryEstimate, attempts, len(priorAttempts), retain, chunk, errContextSummaryRetryExhausted)
@@ -172,9 +178,6 @@ func (a *Authority) logContextSummaryFailure(job *dispatchJob, chunk int, reason
 }
 
 func contextSummaryFailureReason(err error) string {
-	if _, ok := seam.ContextOverflowOf(nil, err); ok {
-		return "summary_request_too_long"
-	}
 	var refusal *provider.RequestRefusal
 	if errors.As(err, &refusal) && refusal.Reason == "context_summary_thinking_control_unavailable" {
 		return "thinking_control_unavailable"

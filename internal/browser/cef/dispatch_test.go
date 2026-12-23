@@ -60,16 +60,6 @@ func TestDispatchQueuedCancellationNeverExecutes(t *testing.T) {
 	}
 }
 
-// The context's own cancellation runs beside the waiting caller: it can have
-// won the request without having settled the ticket yet.
-func TestDispatchCancellationStillSettlingDidNotStart(t *testing.T) {
-	h := dispatchTestHost()
-	defer h.closeDispatch()
-	r := &doRequest{ticket: &DispatchTicket{host: h}}
-	r.state.Store(dispatchCancelled)
-	assertDispatchError(t, h.interruptRequest(r, context.Canceled), "cancelled_before_start", false, context.Canceled)
-}
-
 func TestDispatchStartedCancellationIsInterruptedAndActualReplyWins(t *testing.T) {
 	h := dispatchTestHost()
 	defer h.closeDispatch()

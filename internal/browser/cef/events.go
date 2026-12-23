@@ -62,7 +62,6 @@ const (
 	EventFetchPopup      EventKind = 33
 	EventFetchRenderGone EventKind = 34
 	EventFetchClosed     EventKind = 35
-	EventFetchCommit     EventKind = 36 // another document is in the main frame
 )
 
 func (k EventKind) String() string {

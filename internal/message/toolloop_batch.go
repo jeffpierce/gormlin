@@ -10,8 +10,7 @@ package message
 // everything the transcript depends on: the tool.started frames, the parts,
 // and the repeated-failure observation.
 //
-// A batch that restarts an MCP server must disable it before enabling it.
-// A batch carrying a turn-ending call also runs serially. ToolResult.EndTurn
+// The exception is a batch that carries a turn-ending call. ToolResult.EndTurn
 // means "the following calls did not run", which cannot be known before the
 // call runs, so such a batch keeps the strict serial order and the not-run
 // rule stays true. internal/tools/plan's PlanHandler is the only handler that
@@ -29,7 +28,6 @@ package message
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -76,33 +74,6 @@ func (p ToolLoopParams) runToolBatch(ctx context.Context, calls []tools.ToolCall
 	return p.runToolBatchParallel(ctx, calls, iteration, failures, outcome, log)
 }
 
-// A concurrent enable can return the old connected generation just before
-// disable retires it. Match the named server even across intervening calls.
-func batchRestartsMCP(calls []tools.ToolCall) bool {
-	disabled := make(map[string]bool)
-	for _, call := range calls {
-		if call.Name != "mcp" {
-			continue
-		}
-		var req struct {
-			Action string `json:"action"`
-			Server string `json:"server_name"`
-		}
-		if json.Unmarshal(call.Arguments, &req) != nil || req.Server == "" {
-			continue
-		}
-		switch req.Action {
-		case "disable":
-			disabled[req.Server] = true
-		case "enable":
-			if disabled[req.Server] {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // scheduleBatch decides how one batch runs and records the decision. A batch
 // of one call has no scheduling decision to witness, so only a multi-call
 // batch gets the receipt.
@@ -120,9 +91,6 @@ func (p ToolLoopParams) scheduleBatch(ctx context.Context, calls []tools.ToolCal
 		}
 		return mode, cause
 	}
-	if mode == batchModeParallel && batchRestartsMCP(calls) {
-		mode, cause = batchModeSerial, "mcp_disable_before_enable"
-	}
 	names := make([]string, len(calls))
 	for i, call := range calls {
 		names[i] = safeToolLabel(call.Name)
@@ -136,7 +104,8 @@ func (p ToolLoopParams) scheduleBatch(ctx context.Context, calls []tools.ToolCal
 	return mode, cause
 }
 
-// runToolBatchSerial starts each call only after the previous one
+// runToolBatchSerial is the pre-426 ordering, kept exactly for a batch that
+// carries a turn-ending call: each call starts only after the previous one
 // finished, so EndTurn (and the repeated-failure stopper) can still skip the
 // calls that have not started.
 func (p ToolLoopParams) runToolBatchSerial(ctx context.Context, calls []tools.ToolCall, iteration int, failures *toolFailureRun, outcome *ToolLoopOutcome, log *slog.Logger) toolBatchOutcome {

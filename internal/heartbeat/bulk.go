@@ -46,30 +46,17 @@ func (s *Store) setAll(principal seam.OpaqueID, op string, match func(*seam.Hear
 		}
 		previous[id] = *item
 		apply(item)
-		if item.Enabled {
-			var timing Timing
-			timing, err = NewTiming(item.IntervalSeconds, item.Cron, item.Trigger)
-			if err == nil {
-				item.NextDueAt, err = s.resumeDue(item.ScheduleID, timing, item.NextDueAt, now)
-			}
-			if err != nil {
-				break
-			}
-		}
 		item.Revision++
 		item.UpdatedAt = now
 		out.ScheduleIDs = append(out.ScheduleIDs, item.ScheduleID)
 	}
 	sort.Slice(out.ScheduleIDs, func(i, j int) bool { return out.ScheduleIDs[i] < out.ScheduleIDs[j] })
 	out.Changed = len(out.ScheduleIDs)
-	if err == nil && out.Changed == 0 {
+	if out.Changed == 0 {
 		s.log.Info("heartbeat."+op, "changed", 0, "schedule_ids", out.ScheduleIDs)
 		return out, nil
 	}
-	if err == nil {
-		err = s.persistLocked()
-	}
-	if err != nil {
+	if err = s.persistLocked(); err != nil {
 		for id, old := range previous {
 			*s.schedules[id] = old
 		}

@@ -26,9 +26,6 @@ type params struct {
 type errorReply struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
-	// When DuckDuckGo was asked too: its own code, and policy-hold when a site rule refused it.
-	FallbackCode string `json:"fallback_code,omitempty"`
-	CauseType    string `json:"cause_type,omitempty"`
 }
 
 type successReply struct {
@@ -39,7 +36,6 @@ type successReply struct {
 	Results       []Result `json:"results"`
 	End           string   `json:"end_untrusted_content"`
 	Provider      string   `json:"provider"`
-	Fallback      string   `json:"fallback_reason,omitempty"` // why Brave did not answer
 	Untrusted     bool     `json:"untrusted_data"`
 }
 
@@ -48,22 +44,18 @@ type handlerConfig struct {
 	endpoint string
 	key      func() string
 	gate     *rateGate
-	fallback func() bool // nil or false: Brave only
-	loadPage PageLoader
 }
 
 // Handler serves web_search. configuredKey returns the key saved in Admin >
 // Integrations ("" when none); when it is empty the BRAVE_API_KEY environment
-// variable is the other source (hostBraveKey). When fallback reports true and
-// Brave cannot answer, DuckDuckGo's page is read through loadPage; a nil
-// loadPage means the browser is not running.
-func Handler(policy tools.Policy, configuredKey func() string, fallback func() bool, loadPage PageLoader) tools.RichHandler {
+// variable is the other source (hostBraveKey).
+func Handler(policy tools.Policy, configuredKey func() string) tools.RichHandler {
 	return handler(policy, handlerConfig{key: func() string {
 		if key := strings.TrimSpace(configuredKey()); key != "" {
 			return key
 		}
 		return hostBraveKey()
-	}, fallback: fallback, loadPage: loadPage})
+	}})
 }
 
 func handler(policy tools.Policy, cfg handlerConfig) tools.RichHandler {
@@ -91,9 +83,6 @@ func handler(policy tools.Policy, cfg handlerConfig) tools.RichHandler {
 		}
 		key := strings.TrimSpace(cfg.key())
 		if key == "" {
-			if cfg.fallsBack() {
-				return cfg.searchDuckDuckGo(ctx, call.ID, p, "ERR-WEB-SEARCH-CREDENTIAL", "No Brave API key is saved.", "")
-			}
 			return failure("ERR-WEB-SEARCH-CREDENTIAL", "Web search is unavailable: no Brave API key is saved (Admin > Integrations) and BRAVE_API_KEY is not set.")
 		}
 		start := time.Now()
@@ -103,51 +92,37 @@ func handler(policy tools.Policy, cfg handlerConfig) tools.RichHandler {
 				slog.InfoContext(ctx, "web search finished", "module", "tools.web_search", "tool_call_id", call.ID, "attempts", attempts, "queued_ms", queued.Milliseconds(), "duration_ms", time.Since(start).Milliseconds(), "code", "ERR-WEB-SEARCH-RATE-LIMIT")
 				return failure("ERR-WEB-SEARCH-RATE-LIMIT", "Web search queue is full; try again shortly.")
 			}
-			code, message, retry := classifyFailure(err)
+			code, message := classifyFailure(err)
 			slog.InfoContext(ctx, "web search finished", "module", "tools.web_search", "tool_call_id", call.ID, "attempts", attempts, "status", status, "queued_ms", queued.Milliseconds(), "duration_ms", time.Since(start).Milliseconds(), "code", code)
-			if code != "ERR-WEB-SEARCH-CANCELLED" && cfg.fallsBack() {
-				return cfg.searchDuckDuckGo(ctx, call.ID, p, code, message, retry)
-			}
-			if retry != "" {
-				message += " " + retry
-			}
-			if code == "ERR-WEB-SEARCH-QUOTA" {
-				message += " You can still use the browser tool's fetch_page on a search engine's results page."
-			}
 			return failure(code, message)
 		}
 		results := resultsFrom(reply, p.Count)
+		var counts untrustedcontent.Counts
+		for i := range results {
+			title, count := untrustedcontent.Sanitize(results[i].Title)
+			results[i].Title = title
+			counts.Add(count)
+			url, count := untrustedcontent.Sanitize(results[i].URL)
+			results[i].URL = url
+			counts.Add(count)
+			snippet, count := untrustedcontent.Sanitize(results[i].Snippet)
+			results[i].Snippet = snippet
+			counts.Add(count)
+		}
+		frame, err := untrustedcontent.Markers("web_search.brave", counts)
+		if err != nil {
+			execution := tools.ExecutionContextFrom(ctx)
+			slog.ErrorContext(ctx, "web search results withheld", "module", "tools.web_search",
+				"effect", "the agent got no search results",
+				"operation_id", execution.OperationID, "decision", "withhold", "cause", "untrusted_frame_unavailable", "receipt", true)
+			return failure("ERR-WEB-SEARCH-FRAME", "Web search results could not be safely framed, so Gormlin withheld them.")
+		}
 		slog.InfoContext(ctx, "web search finished", "module", "tools.web_search", "tool_call_id", call.ID, "attempts", attempts, "status", status, "queued_ms", queued.Milliseconds(), "duration_ms", time.Since(start).Milliseconds(), "result_count", len(results))
-		return framed(ctx, p.Query, "brave", "", results)
-	}
-}
-
-// framed sanitizes the results and returns them inside the untrusted frame.
-func framed(ctx context.Context, query, provider, fallback string, results []Result) (tools.ToolResult, error) {
-	var counts untrustedcontent.Counts
-	for i := range results {
-		title, count := untrustedcontent.Sanitize(results[i].Title)
-		results[i].Title = title
-		counts.Add(count)
-		url, count := untrustedcontent.Sanitize(results[i].URL)
-		results[i].URL = url
-		counts.Add(count)
-		snippet, count := untrustedcontent.Sanitize(results[i].Snippet)
-		results[i].Snippet = snippet
-		counts.Add(count)
-	}
-	frame, err := untrustedcontent.Markers("web_search."+provider, counts)
-	if err != nil {
 		execution := tools.ExecutionContextFrom(ctx)
-		slog.ErrorContext(ctx, "web search results withheld", "module", "tools.web_search",
-			"effect", "the agent got no search results",
-			"operation_id", execution.OperationID, "decision", "withhold", "cause", "untrusted_frame_unavailable", "receipt", true)
-		return failure("ERR-WEB-SEARCH-FRAME", "Web search results could not be safely framed, so Gormlin withheld them.")
+		untrustedcontent.Receipt(ctx, "tools.web_search", string(execution.OperationID), "web_search.brave", "frame", "provider search results are untrusted", frame)
+		return tools.JSONResult(successReply{Query: p.Query, Count: len(results), SecurityFrame: frame.Header,
+			Begin: frame.Begin, Results: results, End: frame.End, Provider: "brave", Untrusted: true})
 	}
-	execution := tools.ExecutionContextFrom(ctx)
-	untrustedcontent.Receipt(ctx, "tools.web_search", string(execution.OperationID), "web_search."+provider, "frame", "provider search results are untrusted", frame)
-	return tools.JSONResult(successReply{Query: query, Count: len(results), SecurityFrame: frame.Header,
-		Begin: frame.Begin, Results: results, End: frame.End, Provider: provider, Fallback: fallback, Untrusted: true})
 }
 
 func parseParams(raw json.RawMessage) (params, error) {
@@ -179,34 +154,26 @@ func parseParams(raw json.RawMessage) (params, error) {
 	return p, nil
 }
 
-// classifyFailure returns the error code, why Brave failed and, when known,
-// when Brave can answer again.
-func classifyFailure(err error) (code, message, retry string) {
+func classifyFailure(err error) (string, string) {
 	var provider braveFailure
 	if errors.As(err, &provider) {
 		switch provider.code {
 		case "ERR-WEB-SEARCH-CREDENTIAL":
-			return provider.code, "Brave rejected the API credential or subscription.", ""
-		case "ERR-WEB-SEARCH-QUOTA":
-			return provider.code, provider.quotaMessage, provider.quotaRetry
+			return provider.code, "Brave rejected the API credential or subscription."
 		case "ERR-WEB-SEARCH-RATE-LIMIT":
-			return provider.code, "Brave is limiting searches.", "Try again shortly."
+			return provider.code, "Brave rate-limited this request; try again later or check the account quota."
 		default:
-			return provider.code, "Brave search is unavailable (HTTP status " + http.StatusText(provider.status) + ").", ""
+			return provider.code, "Brave search is unavailable (HTTP status " + http.StatusText(provider.status) + ")."
 		}
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return "ERR-WEB-SEARCH-CANCELLED", "Web search was cancelled or timed out.", ""
+		return "ERR-WEB-SEARCH-CANCELLED", "Web search was cancelled or timed out."
 	}
-	return "ERR-WEB-SEARCH-PROVIDER", "Brave search could not return a valid response.", ""
+	return "ERR-WEB-SEARCH-PROVIDER", "Brave search could not return a valid response."
 }
 
 func failure(code, message string) (tools.ToolResult, error) {
-	return refuse(errorReply{Code: code, Message: message})
-}
-
-func refuse(reply errorReply) (tools.ToolResult, error) {
-	result, err := tools.JSONResult(reply)
+	result, err := tools.JSONResult(errorReply{Code: code, Message: message})
 	result.IsError = true
 	return result, err
 }

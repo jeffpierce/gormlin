@@ -47,7 +47,7 @@ test('mounted heartbeat panel explains an interrupted run and keeps release avai
     const history = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Read occurrence history');
     await act(async () => { history.click(); await settle(); });
     assert.match(document.getElementById('root').textContent,
-      /Interrupted by restart\. It may already have run\./);
+      /Interrupted by restart\. It may already have run; releasing it could run it again\./);
     assert.ok([...document.querySelectorAll('button')].some((button) => button.textContent === 'Release occurrence 1'),
       'the occurrence release action remains available');
     const edit = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Edit heartbeat');

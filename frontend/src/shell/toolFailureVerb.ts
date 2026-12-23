@@ -17,8 +17,7 @@ export function failedToolAction(name: string, action: string): string {
   return failedActionVerb(name, action) ?? action;
 }
 
-/** Refusal is declared by the error code, never guessed from wording.
- * The whole code counts: ERR-WEB-FETCH-EGRESS-CHECK is a check that could not run, not a refusal. */
+/** Refusal is declared by the error code, never guessed from wording. */
 export function failureWord(failure: string | undefined): 'refused' | 'failed' {
-  return failure !== undefined && failure.match(/[\w-]+/g)?.some((word) => refusalCodes.includes(word)) ? 'refused' : 'failed';
+  return failure !== undefined && refusalCodes.some((code) => failure.includes(code)) ? 'refused' : 'failed';
 }

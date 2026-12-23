@@ -18,7 +18,7 @@ func TestHostGoalControlSurvivesNativePlainPath(t *testing.T) {
 	if !strings.Contains(got, seam.HostGoalControlBegin) || !strings.Contains(got, "resume-receipt") {
 		t.Fatal("native current-user input lost the host lifecycle control")
 	}
-	if got != "goal source\n\n"+seam.HostGoalControlPrompt("native-op", events) {
+	if got != "goal source\n\n"+seam.HostGoalControlPrompt("native-op", events, false) {
 		t.Fatal("native text fast path changed or quoted the common control block")
 	}
 }

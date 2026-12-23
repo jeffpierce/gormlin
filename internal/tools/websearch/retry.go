@@ -35,10 +35,10 @@ func searchWithRetry(ctx context.Context, cfg handlerConfig, callID, key, query 
 			return empty, status, queuedTotal, attempt, ctx.Err()
 		}
 		var provider braveFailure
-		if errors.As(err, &provider) && provider.code == "ERR-WEB-SEARCH-RATE-LIMIT" && provider.resetDelay > 0 {
-			cfg.gate.pauseFor(provider.resetDelay)
+		if errors.As(err, &provider) && provider.status == http.StatusTooManyRequests && provider.retryAfter > 0 {
+			cfg.gate.pauseFor(provider.retryAfter)
 			slog.InfoContext(ctx, "web search provider pause", "module", "tools.web_search", "tool_call_id", callID,
-				"attempt", attempt, "reset_ms", provider.resetDelay.Milliseconds())
+				"attempt", attempt, "retry_after_ms", provider.retryAfter.Milliseconds())
 		}
 		delay, retryable := nextRetryDelay(attempt, err)
 		if !retryable || attempt == maxSearchAttempts || !fitsRetryBudget(ctx, delay) {
@@ -61,7 +61,7 @@ func nextRetryDelay(attempt int, err error) (time.Duration, bool) {
 	var transport braveTransportFailure
 	var provider braveFailure
 	if !errors.As(err, &transport) {
-		if !errors.As(err, &provider) || (provider.status != http.StatusRequestTimeout && provider.code != "ERR-WEB-SEARCH-RATE-LIMIT" && provider.status < 500) {
+		if !errors.As(err, &provider) || (provider.status != http.StatusRequestTimeout && provider.status != http.StatusTooManyRequests && provider.status < 500) {
 			return 0, false
 		}
 	}
@@ -70,15 +70,15 @@ func nextRetryDelay(attempt int, err error) (time.Duration, bool) {
 		delay = maxRetryDelay
 	}
 	delay += time.Duration(rand.Int63n(int64(delay / 2)))
-	if provider.code == "ERR-WEB-SEARCH-RATE-LIMIT" && provider.resetDelay > delay {
-		delay = provider.resetDelay
+	if provider.status == http.StatusTooManyRequests && provider.retryAfter > delay {
+		delay = provider.retryAfter
 	}
 	return delay, true
 }
 
 // fitsRetryBudget reports whether another attempt is taken. A retry waits no
 // longer than the shared gate lets any call queue (maxQueueWait): a longer
-// Brave reset delay is reported as the provider's rate limit at once, as the
+// Brave Retry-After is reported as the provider's rate limit at once, as the
 // gate itself would refuse that slot. A deadline the caller set is honored.
 func fitsRetryBudget(ctx context.Context, delay time.Duration) bool {
 	if delay+searchInterval > maxQueueWait {

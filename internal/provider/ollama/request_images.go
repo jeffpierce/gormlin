@@ -102,7 +102,7 @@ func (b *requestBuilder) toolResultContent(result seam.ToolResult) (string, []js
 			text = append(text, rendered)
 		}
 	}
-	if supplement := provider.ToolResultSupplementWithErrorFlag(result.StructuredContent, result.Metadata, result.OriginalResult); supplement != "" {
+	if supplement := provider.ToolResultSupplement(result.StructuredContent, result.Metadata, result.OriginalResult); supplement != "" {
 		text = append(text, supplement)
 	}
 	return strings.Join(text, "\n"), images, nil

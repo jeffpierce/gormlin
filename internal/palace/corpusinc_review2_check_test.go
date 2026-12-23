@@ -200,7 +200,7 @@ func cr2CorpusDiff(got, want *recallCorpus) string {
 			return fmt.Sprintf("anchor %s %q: %v, want %v", a.Kind, a.Normalized, g, x)
 		}
 		q := a.Normalized
-		if g, x := recallAnchorMatches(got.anchors, q, got.pool), recallAnchorMatches(want.anchors, q, want.pool); !reflect.DeepEqual(g, x) {
+		if g, x := recallAnchorCandidates(got.anchors, q, got.pool, 0), recallAnchorCandidates(want.anchors, q, want.pool, 0); !reflect.DeepEqual(g, x) {
 			return fmt.Sprintf("anchor ranking for %q differs", q)
 		}
 	}

@@ -12,13 +12,6 @@ type Dictation = { start(): void; lang: string; onresult: ((event: { results: Ar
 type SpeechWindow = Window & { SpeechRecognition?: new () => Dictation; webkitSpeechRecognition?: new () => Dictation };
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : 'The question host could not be reached.';
 
-// A question's first paragraph is the heading; the rest keeps its lines and indents below it.
-const splitQuestion = (question: string): readonly [string, string] => {
-  const text = question.replace(/\r\n?/g, '\n').replace(/^(?:[^\S\n]*\n)+/, '').trimEnd();
-  const gap = /\n(?:[^\S\n]*\n)+/.exec(text);
-  return gap ? [text.slice(0, gap.index), text.slice(gap.index + gap[0].length)] : [text, ''];
-};
-
 /** The agent's questions and an MCP server's questions share this one card. */
 export function AskUserDialog({ client, enabled, onOpenLink }: { readonly client: HostClient; readonly enabled: boolean; readonly onOpenLink?: (url: string) => void }) {
   const [questions, setQuestions] = useState<readonly AskUserQuestion[]>([]);
@@ -119,8 +112,7 @@ export function AskUserDialog({ client, enabled, onOpenLink }: { readonly client
   };
   if (!active) return null;
   const locked = busy || retained !== null;
-  const [heading, details] = splitQuestion(active.question);
-  return <Modal open onClose={() => submit('dismissed')} closeLabel="Dismiss question" title={heading} initialFocusRef={intro} className="askUserDialog">
+  return <Modal open onClose={() => submit('dismissed')} closeLabel="Dismiss question" title={active.question} initialFocusRef={intro} className="askUserDialog">
     <p ref={intro} tabIndex={-1} className="askUserDialog__intro">{exact
       ? 'Review the complete action below. Approval applies once to only this action and does not change your permissions.'
       : server
@@ -130,7 +122,6 @@ export function AskUserDialog({ client, enabled, onOpenLink }: { readonly client
         ? 'Your answer goes directly to the provider for this question. It is hidden while you type and is not saved as a tool result.'
         : active.freeform_only ? 'Type your answer, or dismiss this question.'
           : 'Choose an answer. Nothing is selected yet. You can type your own answer or dismiss this question.'}</p>
-    {details && <p className="askUserDialog__details">{details}</p>}
     {questions.length > 1 && <p className="askUserDialog__queued">Question 1 of {questions.length}</p>}
     {exact && <pre className="askUserDialog__url">{exact}</pre>}
     {server && active.url && <p className="askUserDialog__url">{active.url}</p>}

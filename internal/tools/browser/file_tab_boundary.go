@@ -64,7 +64,7 @@ func fileTabRead(action string) bool {
 	return false
 }
 
-// shownDocument names the bound document under a read policy and refuses it
+// shownDocument names the bound document at the Project tier and refuses it
 // when it, or a frame in it, is a local file outside the read boundary. The
 // navigation gate stops the files an agent's page opens; this covers a file
 // that got there another way, such as the operator's own navigation. One in
@@ -74,7 +74,7 @@ func fileTabRead(action string) bool {
 // nothing is read. A document that cannot be named is refused, because
 // nothing then proves what a read would show.
 func (f *Family) shownDocument(ctx context.Context, action string, since time.Time) (shown DocumentIdentity, bound bool, err error) {
-	if tools.ReadBoundaryFrom(ctx) == nil && !tools.HasLocalReadRules(ctx) {
+	if tools.ReadBoundaryFrom(ctx) == nil {
 		return DocumentIdentity{}, false, nil
 	}
 	if f.Document == nil {
@@ -123,7 +123,7 @@ func (f *Family) refuseFileDocument(ctx context.Context, action, source, url str
 // what was checked is what is read. A missing file is its open error.
 func (f *Family) openFileDocument(ctx context.Context, action, source, url string) (*os.File, error) {
 	boundary := tools.ReadBoundaryFrom(ctx)
-	if boundary == nil && !tools.HasLocalReadRules(ctx) {
+	if boundary == nil {
 		return nil, nil
 	}
 	path, isFile, parseErr := tools.FileURLPath(url)
@@ -137,31 +137,7 @@ func (f *Family) openFileDocument(ctx context.Context, action, source, url strin
 	} else {
 		// Opened, not only resolved: a hard link to a credential file is told
 		// by the file, not by its path.
-		if tools.HasLocalReadRules(ctx) {
-			var err error
-			if source == "navigation" || source == "page_resource" {
-				err = tools.CheckLocalRead(ctx, path)
-			} else {
-				err = tools.AdmitLocalReads(ctx, path)
-			}
-			if err != nil {
-				return nil, err
-			}
-		}
-		var file *os.File
-		var opened tools.ReadVerdict
-		var err error
-		if boundary == nil {
-			file, err = os.Open(path)
-		} else {
-			file, opened, err = boundary.Open(path)
-		}
-		if file != nil {
-			if err := tools.ConfirmLocalFile(ctx, path, file); err != nil {
-				_ = file.Close()
-				return nil, err
-			}
-		}
+		file, opened, err := boundary.Open(path)
 		if file != nil || errors.Is(err, fs.ErrNotExist) {
 			return file, err
 		}
@@ -170,11 +146,6 @@ func (f *Family) openFileDocument(ctx context.Context, action, source, url strin
 		} else {
 			verdict.Cause = "the file could not be opened to check what it is: " + err.Error()
 		}
-	}
-	if boundary == nil {
-		verdict.Rule = tools.ReadRulePermission
-		logDocumentRefusal(ctx, action, source, verdict)
-		return nil, newError(CodeDenied, action, "The local file could not be checked against folder rules.", nil)
 	}
 	logDocumentRefusal(ctx, action, source, verdict)
 	what := "this tab shows a local file, and "
@@ -204,19 +175,12 @@ func (f *Family) confirmCapturedDocument(ctx context.Context, action string, bef
 // refuseDocument is the refusal when no one document can be tied to the read.
 func (f *Family) refuseDocument(ctx context.Context, action, class, cause string, err error) error {
 	logDocumentRefusal(ctx, action, "browser_process", tools.ReadVerdict{PathClass: class, Rule: tools.ReadRuleBoundary, Cause: cause})
-	if tools.HasLocalReadRules(ctx) {
-		return newError(CodeDenied, action, "The browser cannot check this tab against folder rules: "+cause+". Wait for the page to finish loading and try again.", nil)
-	}
 	return newError(CodeDenied, action, "browser "+action+" is refused in project mode: "+cause+" ("+tools.ReadRuleBoundary+", "+class+
 		"). Wait for the page to finish loading and try again, or ask the operator to change the tier.", err)
 }
 
 func logDocumentRefusal(ctx context.Context, action, source string, verdict tools.ReadVerdict) {
-	message := "browser page read refused by the project read boundary"
-	if tools.ReadBoundaryFrom(ctx) == nil {
-		message = "browser page read refused under folder rules"
-	}
-	slog.InfoContext(ctx, message, append([]any{"module", FamilyModule,
+	slog.InfoContext(ctx, "browser page read refused by the project read boundary", append([]any{"module", FamilyModule,
 		"action", action, "document_source", source, "operation_id", string(tools.ExecutionContextFrom(ctx).OperationID),
 		"decision", "refused", "receipt", true}, verdict.Attrs()...)...)
 }

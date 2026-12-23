@@ -18,18 +18,15 @@ import (
 
 // insideRules decides what a recursive delete or the move of a folder takes
 // along. Every entry is decided as a direct call on it would be, except a link:
-// only the link goes, so it is judged by its own place and not by where it leads,
-// and by what a rule protects through it. A move needs the rules on reading to
-// allow every other entry too.
+// only the link goes, so it is judged by its own place and not by where it leads.
 type insideRules struct {
 	*WalkRules
 	insideFolder
 	to string // where a move puts it; empty for a delete
-	// links are the rule paths that are links themselves, nil for any other. A
-	// point is the place a rule path leads to.
+	// links are the rule paths that are links themselves. A point is the place
+	// a rule path leads to.
 	links []os.FileInfo
-	own   []string  // the rule paths with only their last name not followed
-	ways  []ruleWay // how the rules get to what they protect
+	own   []string // the rule paths with only their last name not followed
 	walks bool
 }
 
@@ -54,8 +51,8 @@ var ErrInsideReplaced = errors.New("another folder is at this path now")
 // looked into, through dir. Without a dir, for a rule made after the folder was
 // opened by its path, it is opened by path. It never asks.
 func CheckInside(ctx context.Context, dir *DirHandle, name, path string, info os.FileInfo, to string) error {
-	if call := walkCallFrom(ctx); call == nil || !call.ruledByPath() {
-		return nil // a rule about no path decides the same for everything inside
+	if !HasPathRules(ctx) {
+		return nil
 	}
 	held, opened := dir != nil, error(nil)
 	if !held {
@@ -122,15 +119,12 @@ func (w *insideRules) look() {
 	w.walks = w.call.operator(w.root) != w.root || w.checkoutBelow(w.root) != "" ||
 		w.to != "" && w.call.checkout != "" && (w.call.operator(w.to) != w.to || pathid.Within(w.call.checkout, w.to))
 	w.above = foldersAbove(w.dir.verdict.Path)
-	w.ways = w.call.ruleWays()
 	for _, point := range w.points {
 		folder, _ := pathid.ResolveLenient(filepath.Dir(point.raw))
 		w.own = append(w.own, filepath.Join(folder, filepath.Base(point.raw)))
-		link, err := os.Lstat(point.raw)
-		if err != nil || !leadsElsewhere(link) {
-			link = nil
+		if info, err := os.Lstat(point.raw); err == nil && leadsElsewhere(info) {
+			w.links = append(w.links, info)
 		}
-		w.links = append(w.links, link)
 		if point.info != nil && !point.info.IsDir() && !w.walks {
 			names, err := pathid.Names(point.path)
 			w.walks = err != nil || names > 1
@@ -181,16 +175,7 @@ func (w *insideRules) places(rel string) []string {
 
 func (w *insideRules) judge(rel string) toolperm.Verdict {
 	w.evaluated++
-	paths, held, info := w.places(rel), []toolperm.HeldPath(nil), os.FileInfo(nil)
-	if chain, _ := w.entries(rel); len(chain) == strings.Count(rel, string(filepath.Separator))+1 {
-		info = chain[len(chain)-1]
-		held = w.call.protectedThrough(w.ways, paths[0], info)
-	}
-	var reads []string
-	if w.to != "" && !onlyLink(paths[0], info) {
-		reads = []string{"path:" + paths[0]}
-	}
-	return w.call.evaluateBy(w.covers, held, reads, paths...)
+	return w.call.evaluateBy(w.covers, w.places(rel)...)
 }
 
 // ruled are the entries of the folder a rule names, relative to it.
@@ -215,19 +200,11 @@ func (w *insideRules) ruled() []string {
 			}
 		}
 	}
-	for _, way := range w.ways {
-		for _, link := range way.links {
-			add(pathBelow(w.info, link.Path))
-		}
-	}
 	return rels
 }
 
 // named reports whether a rule can be about an entry the walk met.
 func (w *insideRules) named(rel string, info fs.FileInfo) bool {
-	if len(w.call.protectedThrough(w.ways, filepath.Join(w.root, rel), info)) > 0 {
-		return true
-	}
 	look := os.Stat
 	if leadsElsewhere(info) {
 		look = os.Lstat

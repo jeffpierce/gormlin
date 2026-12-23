@@ -15,7 +15,6 @@ import { reportControlMiss } from './controlMiss';
 import { createReturnLedger, removeInboxItem, type InboxRemoval } from './inboxRemove';
 import { inboxDeliveryUncertain, submissionFailure } from './pendingInboxLine';
 import { inboxText, restoredInboxImages, returnUndeliveredMessage } from './pendingInboxReturn';
-import { noteGoneMessage } from './goneInboxMessage';
 import { escapeAfterHold, logStopRequest } from './inboxEscape';
 
 export interface PendingInboxChip {
@@ -268,17 +267,17 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   ].map((chip) => [chip.item.item_id, chip] as const)).values()];
   const pauseEdit = (chip: PendingInboxChip) => { const local = held.current.get(chip.item.item_id); if (local?.phase === 'held') { clearTimeout(local.timer); local.timer = undefined; changed(); } };
   const cancelEdit = (chip: PendingInboxChip) => { if (held.current.get(chip.item.item_id)?.phase === 'held') void submit(chip.item.conversation_id, chip.item.item_id, 'accumulate'); };
-  // Automatic recovery already knows the message was undelivered. Manual removal does not.
-  const restoreToComposer = async (chip: PendingInboxChip, editedText?: string, automatic = false): Promise<InboxRemoval | undefined> => {
+  // The take-back: the queued copy is dropped first, because while the host may
+  // still hold it the same text must not also sit in the composer. A host that
+  // says the message is no longer queued has nothing left to drop: that is the
+  // outcome the person asked for, not a failure.
+  const restoreToComposer = async (chip: PendingInboxChip, editedText?: string): Promise<InboxRemoval | undefined> => {
     const id = chip.item.conversation_id; const controller = current.current[id]; if (!controller) return undefined;
     const local = held.current.get(chip.item.item_id);
     if ((chip.held || chip.restorable) && !local) throw new Error('This message is no longer an unsent draft.');
     if (inboxDeliveryUncertain(chip.item) || (local && local.phase !== 'held' && !local.chip.restorable)) throw new Error('This message may already be on its way.');
     const removal = (chip.item.state === 'failed' || local || editedText !== undefined) ? await remove(chip) : 'removed';
     const text = editedText ?? inboxText(chip.item);
-    if (!automatic && removal === 'already-gone') {
-      noteGoneMessage(current.current[id] ?? controller, chip.item.item_id, text, mutate, announce); return removal;
-    }
     const restored = restoredInboxImages(chip.item, controller);
     mutate(id, (latest) => ({ ...latest, draft: [latest.draft, text].filter(Boolean).join('\n'), images: [...latest.images, ...restored.filter((image) => !latest.images.some((old) => old.canonical?.uri === image.canonical?.uri))] }));
     announce?.('polite', 'Message restored to the composer. It has not been sent.');
@@ -286,10 +285,10 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   };
   const restore = async (chip: PendingInboxChip, editedText?: string) => {
     if (!returns.current.claim(chip.item.item_id, false)) throw new Error('This message is already back in the composer.');
-    if (await restoreToComposer(chip, editedText) === 'removed') returns.current.markReturned(chip.item.item_id);
+    if (await restoreToComposer(chip, editedText) !== undefined) returns.current.markReturned(chip.item.item_id);
   }; takeBack.current = (chip) => restore(chip, inboxText(chip.item)); // Esc's take-back removes the queued copy first
   // The page takes an undelivered message back itself, once per message.
-  const returnUndelivered = (chip: PendingInboxChip) => returnUndeliveredMessage(returns.current, chip, () => restoreToComposer(chip, undefined, true));
+  const returnUndelivered = (chip: PendingInboxChip) => returnUndeliveredMessage(returns.current, chip, () => restoreToComposer(chip));
   const hasLocal = (id: string) => [...held.current.values()].some((local) => local.chip.item.conversation_id === id);
   const detached = (active: string | null) => [...held.current.values()].filter((local) => active === null || local.chip.item.conversation_id !== active || !current.current[active]?.attachment).map((local) => ({ chip: local.chip, images: local.images, saved: local.phase === 'relocated' }));
   return { send, busy: composerBusy, stop, interrupt, escape, edit, remove, restore, returnUndelivered, pauseEdit, cancelEdit, chips, hasLocal, detached,

@@ -16,10 +16,9 @@ import (
 // host instruction strings deliberately have no field in this representation.
 // Binding, workspace and accepted identities come from the original dispatch.
 type policyRequestState struct {
-	HistoryFrames map[int]policyHistoryFrame `json:"history_frames,omitempty"`
-	Input         seam.Content               `json:"input"`
-	InboxBatch    []seam.InboxItem           `json:"inbox_batch,omitempty"`
-	History       seam.Transcript            `json:"history"`
+	Input      seam.Content     `json:"input"`
+	InboxBatch []seam.InboxItem `json:"inbox_batch,omitempty"`
+	History    seam.Transcript  `json:"history"`
 	// Transcript.Recovery is excluded from the ordinary wire. Retain this
 	// host-observed status explicitly in the private continuation projection.
 	Recovery       *seam.HarnessRecovery     `json:"recovery,omitempty"`
@@ -45,13 +44,6 @@ type policyRequestState struct {
 	InstructionRefs            seam.NativeStandingInstructionState `json:"native_instruction_refs,omitzero"`
 }
 
-// Transcript JSON excludes private host metadata. Keep it on canonical
-// history so another round after restore can replay and compare it.
-type policyHistoryFrame struct {
-	Keyframe *string                 `json:"keyframe,omitempty"`
-	Appends  []seam.HostPromptAppend `json:"appends,omitempty"`
-}
-
 func capturePolicyRequest(req seam.DispatchRequest) policyRequestState {
 	state := policyRequestState{Input: req.Command.Input, InboxBatch: req.Command.InboxBatch,
 		History: req.History, Recovery: req.History.Recovery, WorkingTurns: req.WorkingTurns, ContextSummary: req.ContextSummary,
@@ -61,14 +53,6 @@ func capturePolicyRequest(req seam.DispatchRequest) policyRequestState {
 		Purpose: req.Purpose, ContextSummaryRetry: req.ContextSummaryRetry,
 		RequestSettings: req.RequestSettings, MaxTokens: req.MaxTokens,
 		Temperature: req.Temperature, ReasoningEffort: req.ReasoningEffort}
-	for i, e := range req.History.Entries {
-		if e.SentKeyframe != nil || len(e.HostPromptAppends) > 0 {
-			if state.HistoryFrames == nil {
-				state.HistoryFrames = make(map[int]policyHistoryFrame)
-			}
-			state.HistoryFrames[i] = policyHistoryFrame{e.SentKeyframe, e.HostPromptAppends}
-		}
-	}
 	if req.Continuation != nil {
 		decision := req.Continuation.Decision
 		state.Continuation = &decision
@@ -95,8 +79,6 @@ type policySummaryCursor struct {
 	PreparationWindowTokens int64                        `json:"preparation_window_tokens,omitempty"`
 	KeepTailTokens          int64                        `json:"keep_tail_tokens,omitempty"`
 	FinalFitLimitTokens     int64                        `json:"final_fit_limit_tokens,omitempty"`
-	SummaryCuts             int                          `json:"summary_cuts,omitempty"`
-	SummaryRequestLimit     int64                        `json:"summary_request_limit,omitempty"`
 	EstimateScale           float64                      `json:"estimate_scale,omitempty"`
 	RecoveryBound           bool                         `json:"recovery_bound,omitempty"`
 	OutputTokens            int64                        `json:"output_tokens"`
