@@ -72,7 +72,7 @@ func walkCallFrom(ctx context.Context) *walkCall {
 }
 
 func (c *walkCall) answeredYes(verdict toolperm.Verdict) bool {
-	return slices.ContainsFunc(c.answered, func(answered toolperm.Verdict) bool { return sameAsk(answered, verdict) })
+	return slices.ContainsFunc(c.answered, func(answered toolperm.Verdict) bool { return answered.Answers(verdict) })
 }
 
 // allows is the decision about an entry the call meets. It never asks the
@@ -222,7 +222,7 @@ func (w *WalkRules) decide(real string) bool {
 		w.rules = append(w.rules, verdict.RuleKey)
 	}
 	slog.Debug("fs walk path not permitted", "module", "tools", "operation_id", w.call.operation, "action", w.call.action,
-		"path", boundedTarget(real), "outcome", verdict.Outcome, "source", verdict.Source, "rule", verdict.RuleKey, "config_revision", verdict.Revision)
+		"path", boundedTarget(real), "outcome", verdict.Outcome, "source", verdict.Source, "rule", verdict.RuleKey, "scope", verdict.Scope, "config_revision", verdict.Revision)
 	return false
 }
 

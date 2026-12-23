@@ -72,13 +72,18 @@ func settleAdmittedPermission(ctx context.Context, authority PermissionAuthority
 		return refused
 	}
 	boundID := verdict.ConversationApprovalID()
-	if execution.OperatorGrant != nil && verdict.Outcome == toolperm.Ask {
+	// With several scopes the yes counts for the rules and scopes it was shown.
+	if verdict.Outcome == toolperm.Ask && (execution.OperatorGrant != nil || len(req.Scopes) > 1) {
 		if err := checkOperatorGrant(ctx, execution); err != nil {
 			return refusalOf(call.ID, "operator_grant_revoked", "The operator’s permissions changed while this action waited. No action was taken.")
 		}
 		live := inheritedVerdict(ctx, execution, authority, req, authority.Evaluate(req))
 		if live.Outcome == toolperm.Deny {
 			return settlePermission(ctx, authority, execution, call, req, live)
+		}
+		if len(req.Scopes) > 1 && live.Outcome == toolperm.Ask && !verdict.Answers(live) {
+			recordPermission(ctx, req, "ask_changed", live.RuleKey, live.Revision)
+			return refusalOf(call.ID, "permission_rule_changed", "The operator’s permissions changed while this action waited. No action was taken.")
 		}
 		if decision.Choice == toolperm.ChoiceConversation && verdict.HasBoundConversationApproval() {
 			boundID = live.ConversationApprovalID()
@@ -119,11 +124,14 @@ func settlePermission(ctx context.Context, authority PermissionAuthority, execut
 }
 
 func settlePermissionDecision(ctx context.Context, authority PermissionAuthority, execution ExecutionContext, call ToolCall, req toolperm.Request, verdict toolperm.Verdict, selected *toolperm.Decision) *ToolResult {
+	if verdict.Outcome != toolperm.Allow {
+		diag.UnitFrom(ctx).Set("permission_decided_scope", verdict.Scope)
+	}
 	switch verdict.Outcome {
 	case toolperm.Allow:
 		slog.DebugContext(ctx, "tool permission allowed", "module", "tools", "operation_id", req.OperationID,
 			"tool_call_id", call.ID, "subject", req.Subject(), "scopes", req.Scopes, "source", verdict.Source, "rule", verdict.RuleKey,
-			"config_revision", verdict.Revision)
+			"scope", verdict.Scope, "config_revision", verdict.Revision)
 		return nil
 	case toolperm.Deny:
 		recordPermission(ctx, req, "deny", verdict.RuleKey, verdict.Revision)

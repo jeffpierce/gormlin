@@ -41,7 +41,7 @@ A rule has four parts:
 | Scope | `*` for anything, or one of `path:C:\folder`, `origin:https://host`, `mcp_server:name`, `palace_db:name`. |
 | Level | `Ask first`, `Always allow` or `Deny`. |
 
-The most specific matching rule wins. If two match equally, deny beats ask, and ask beats allow.
+The most specific matching rule wins. If two match equally, deny beats ask, and ask beats allow. A move or copy needs both places allowed, the one it takes from and the one it puts into.
 
 **Folders and files in lists and searches.** A folder or file an agent may not list (`fs.list`) or search (`fs.search`) is also left out when the agent lists or searches a folder above it: its name and its text do not appear, and the folder is not opened. A rule for `fs` covers both. This holds in Plan, Project and Full mode. A link is judged by where it leads. If a more specific rule still allows something inside a denied folder, only that is shown. Such a rule has to name the path inside the denied folder; a rule on a second name of the same file (a hard link) somewhere else does not bring it back. The agent is told how many entries were left out, not which ones.
 

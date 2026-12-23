@@ -78,9 +78,10 @@ func CheckInside(ctx context.Context, path string, info os.FileInfo, to string) 
 	unit := diag.UnitFrom(ctx)
 	unit.Set("permission_decision", string(verdict.Outcome)+"_inside_folder")
 	unit.Set("permission_rule", verdict.RuleKey)
+	unit.Set("permission_decided_scope", verdict.Scope)
 	slog.InfoContext(ctx, "fs folder refused: a permission rule protects something inside it", append(attrs, "receipt", true,
 		"decision", "refused", "path", boundedTarget(at), "outcome", verdict.Outcome, "source", verdict.Source, "rule", verdict.RuleKey,
-		"config_revision", verdict.Revision, "effect", nothing)...)
+		"scope", verdict.Scope, "config_revision", verdict.Revision, "effect", nothing)...)
 	return &InsideRefusal{cause: "permission_rule_inside_folder",
 		message: "The operator's permission rules protect something inside this folder. " + nothing}
 }
