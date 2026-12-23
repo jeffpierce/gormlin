@@ -80,8 +80,10 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		}
 		// The URL the walk reports is the document it actually read; one
 		// outside the project read boundary is refused before it is stored.
-		if err := f.refuseFileDocument(ctx, action, "walked_document", extraction.URL); err != nil {
-			return tools.ToolResult{}, err
+		if tools.ReadBoundaryFrom(ctx) != nil {
+			if err := f.refuseFileDocument(ctx, action, "walked_document", extraction.URL); err != nil {
+				return tools.ToolResult{}, err
+			}
 		}
 		page, err = putExtraction(store, readsnap.PutRequest{Owner: owner, Kind: kind, Position: args.offset,
 			FromEnd: args.fromEnd, Limit: args.limit, Epoch: epoch, Meta: readsnap.Meta{URL: extraction.URL, Run: snapshotRun(ctx),

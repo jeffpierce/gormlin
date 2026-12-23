@@ -39,13 +39,8 @@ func viewNavigation(ctx context.Context, r seam.BrowserNavigationReceipt) naviga
 		ErrorCode: r.ErrorCode, Error: r.Error, URL: r.ObservedState.URL, Title: r.ObservedState.Title,
 		Loading: r.ObservedState.Loading, HTTPStatus: r.ObservedState.HTTPStatus,
 	}
-	_, titled, named := ruledPage(ctx, view.URL, r.ObservedState.TitleFromFile)
-	if !titled {
-		view.Title = ""
-		diag.UnitFrom(ctx).Set("navigation_title_withheld", "local_page")
-	}
-	if !named {
-		view.URL, view.Withheld = "", protectedPageWithheld
+	if !mayRead(ctx, view.URL) {
+		view.URL, view.Title, view.Withheld = "", "", protectedPageWithheld
 		diag.UnitFrom(ctx).Set("navigation_page_withheld", "local_file_rule")
 	}
 	return view

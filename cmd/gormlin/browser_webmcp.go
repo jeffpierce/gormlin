@@ -43,7 +43,9 @@ func (b *browserWiring) startWebMCP(ctx context.Context, reg *tools.Registry, ho
 		}
 	}
 	svc := b.webmcp
-	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc, AgentsMayAct: b.agentsMayActInBrowser, BeginAction: b.beginWebMCPAgentAction}); err != nil {
+	pages := &browsertools.Family{Document: b.adapter.boundDocument}
+	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc, AgentsMayAct: b.agentsMayActInBrowser, BeginAction: b.beginWebMCPAgentAction,
+		CheckPage: pages.CheckShownPage}); err != nil {
 		return fmt.Errorf("browser wiring: %w", err)
 	}
 	host.SetWebMCPSink(secureWebMCPSink{WebMCPPageSink: svc, b: b})
@@ -111,6 +113,7 @@ func (b *browserWiring) beginWebMCPAgentAction(ctx context.Context, action strin
 	handle := b.activeHandle
 	secure := b.tabs[handle] != nil && b.tabs[handle].Secure
 	check, err := b.privateReadLocked(ctx, "browser.webmcp_"+action, b.tabs[handle])
+	ctx = withBrowserTarget(ctx, browserTargetBinding{handle: handle, targetID: b.targetID, generation: b.generation})
 	b.mu.Unlock()
 	if err == nil && !secure && handle != 0 && action == "call" {
 		if err = b.awaitSiteCommit(ctx, "webmcp_call"); err == nil {
@@ -141,7 +144,7 @@ func (t browserWebMCPTabs) tabLocked(handle cef.Handle) (webmcp.ActiveTab, bool)
 	if handle == 0 || tab == nil || tab.Secure || tab.Private && !tab.AgentReadable {
 		return webmcp.ActiveTab{}, false
 	}
-	return webmcp.ActiveTab{Handle: int32(handle), TabID: tab.ID, URL: tab.URL, Title: tab.Title, Private: tab.Private, TitleFromFile: tab.titleFromFile}, true
+	return webmcp.ActiveTab{Handle: int32(handle), TabID: tab.ID, URL: tab.URL, Title: tab.Title, Private: tab.Private}, true
 }
 
 // agentsMayActInBrowser is the browser ownership policy a WebMCP call obeys

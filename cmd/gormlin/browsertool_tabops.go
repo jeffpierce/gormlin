@@ -24,7 +24,11 @@ func (b *browserWiring) listToolTabs() browsertools.TabList {
 				list.Tabs = append(list.Tabs, browsertools.TabInfo{ID: tab.ID, Active: tab.ID == b.activeTabID})
 				continue
 			}
-			list.Tabs = append(list.Tabs, browsertools.TabInfo{ID: tab.ID, URL: tab.URL, Title: tab.Title, TitleFromFile: tab.titleFromFile,
+			title := tab.Title
+			if tab.titlePending {
+				title = "" // still that of the page the tab left
+			}
+			list.Tabs = append(list.Tabs, browsertools.TabInfo{ID: tab.ID, URL: tab.URL, Title: title,
 				Loading: tab.Loading, Pinned: tab.Pinned, Active: tab.ID == b.activeTabID, Dialog: b.toolDialogLocked(tab.ID)})
 		}
 	}

@@ -42,7 +42,8 @@ type ReplacedFile struct {
 }
 
 // ReadCaptureDocument reads one browser's document in a single UI-thread step,
-// so its parts belong to the same moment.
+// so its parts belong to the same moment. It is empty while a frame of the
+// browser cannot be named, as in the middle of a navigation.
 func (h *Host) ReadCaptureDocument(ctx context.Context, handle Handle) (CaptureDocument, error) {
 	return h.readCaptureDocument(handle, func(effect func() error) error { return h.DoContext(ctx, effect) })
 }
@@ -96,8 +97,13 @@ func captureDocumentOnUI(handle Handle) (CaptureDocument, error) {
 	token := cgo.NewHandle(&c)
 	defer token.Delete()
 	revision := uint64(C.shim_capture_document(C.int(handle), C.uintptr_t(token)))
-	if revision == 0 || c.id == "" || c.url == "" {
-		return CaptureDocument{}, errors.New("cef: the browser process names no committed main-frame document")
+	switch {
+	case revision == 0:
+		return CaptureDocument{}, errors.New("cef: the browser is gone or cannot be read")
+	case revision == 1 || c.id == "":
+		return CaptureDocument{}, nil
+	case c.url == "": // the empty page a tab has before anything was opened in it
+		c.url = "about:blank"
 	}
 	now := time.Now()
 	run, replaced := fileScopes.observe(handle, c.files, now)
