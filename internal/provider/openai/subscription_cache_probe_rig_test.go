@@ -17,22 +17,43 @@ import (
 
 const probeRequests = 6
 
+// probeShapes are the request shapes the probe compares, named by letter.
+var probeShapes = []struct {
+	name          string
+	topLevel, key bool
+	headers       []string
+}{
+	{"a: top-level instructions (before)", true, false, nil},
+	{"b: developer message", false, false, nil},
+	{"c: b + prompt_cache_key", false, true, nil},
+	{"d: c + session-id and thread-id (shipped)", false, true, []string{"session-id", "thread-id"}},
+	{"e: a + session-id only", true, false, []string{"session-id"}},
+	{"f: c + session-id only", false, true, []string{"session-id"}},
+}
+
 type probeVariant struct {
 	name    string
 	headers map[string]string
 	bodies  [][]byte
 }
 
-// probeVariants builds the four request shapes. Each has its own random tag in
-// the tool list and the instructions, so no variant can read what another one
-// wrote. Every body comes from the shipped encoder; the older shapes are
-// derived from it.
-func probeVariants(model string) ([]probeVariant, error) {
-	names := []string{"a: top-level instructions (before)", "b: developer message", "c: b + prompt_cache_key (shipped)", "d: c + session-id and thread-id"}
-	variants := make([]probeVariant, len(names))
-	for i, name := range names {
+// probeVariants builds the shapes whose letters are in only, or all of them
+// when it is empty. Each has its own random tag in the tool list and the
+// instructions, so no variant can read what another one wrote. Every body
+// comes from the shipped encoder; the older shapes are derived from it.
+func probeVariants(model, only string) ([]probeVariant, error) {
+	for _, letter := range only {
+		if letter < 'a' || int(letter-'a') >= len(probeShapes) {
+			return nil, fmt.Errorf("no probe variant %q", letter)
+		}
+	}
+	var variants []probeVariant
+	for _, shape := range probeShapes {
+		if only != "" && !strings.Contains(only, shape.name[:1]) {
+			continue
+		}
 		tag := seam.NewOpaqueID()
-		v := probeVariant{name: name}
+		v := probeVariant{name: shape.name, headers: map[string]string{}}
 		for step := range probeRequests {
 			prepared, _, err := encodeRequest(probeLoopRequest(model, tag, step), func() []seam.ToolDefinition {
 				return []seam.ToolDefinition{{Name: "lookup", Description: "Look up one ledger entry of set " + string(tag) + ".",
@@ -42,19 +63,18 @@ func probeVariants(model string) ([]probeVariant, error) {
 				return nil, err
 			}
 			body, err := encodeSubscriptionResponsesRequest(prepared)
-			if err == nil && i < 2 {
-				body, err = probeOlderShape(body, i == 0)
+			if err == nil && !shape.key {
+				body, err = probeOlderShape(body, shape.topLevel)
 			}
 			if err != nil {
 				return nil, err
 			}
 			v.bodies = append(v.bodies, body)
 		}
-		if i == 3 {
-			key := promptCacheKey(tag)
-			v.headers = map[string]string{"session-id": key, "thread-id": key}
+		for _, header := range shape.headers {
+			v.headers[header] = promptCacheKey(tag)
 		}
-		variants[i] = v
+		variants = append(variants, v)
 	}
 	return variants, nil
 }
@@ -188,14 +208,18 @@ func probeSend(ctx context.Context, client *http.Client, token string, v probeVa
 	return nil, fmt.Errorf("stream ended without a completed response: %v", scanner.Err())
 }
 
-// The probe is checked offline: four distinct shapes, each append-only, a
+// The probe is checked offline: distinct shapes, each append-only, a
 // known size, and headers and a token that reach the request and nothing else.
 func TestSubscriptionCacheProbeShapes(t *testing.T) {
-	variants, err := probeVariants("gpt-6.3-astra")
+	variants, err := probeVariants("gpt-6.3-astra", "")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(variants) != len(probeShapes) {
+		t.Fatalf("variants = %d, want %d", len(variants), len(probeShapes))
+	}
 	for i, v := range variants {
+		shape := probeShapes[i]
 		var before []json.RawMessage
 		for n, body := range v.bodies {
 			var wire struct {
@@ -206,7 +230,7 @@ func TestSubscriptionCacheProbeShapes(t *testing.T) {
 			if err := json.Unmarshal(body, &wire); err != nil {
 				t.Fatal(err)
 			}
-			if (wire.Instructions != "") != (i == 0) || developerItem(wire.Input[0]) != (i > 0) || (wire.PromptCacheKey != "") != (i > 1) {
+			if (wire.Instructions != "") != shape.topLevel || developerItem(wire.Input[0]) == shape.topLevel || (wire.PromptCacheKey != "") != shape.key {
 				t.Errorf("%s request %d has the wrong shape: %.200s", v.name, n+1, body)
 			}
 			for k, item := range before {
@@ -216,14 +240,27 @@ func TestSubscriptionCacheProbeShapes(t *testing.T) {
 			}
 			before = wire.Input
 		}
-		if (len(v.headers) == 2) != (i == 3) {
+		if len(v.headers) != len(shape.headers) {
 			t.Errorf("%s headers: %v", v.name, v.headers)
+		}
+		for _, header := range shape.headers {
+			if v.headers[header] == "" {
+				t.Errorf("%s has no %s", v.name, header)
+			}
 		}
 	}
 	perRequest := probeEstimate(variants) / (len(variants) * probeRequests)
 	t.Logf("estimate: %d input tokens in total, %d per request", probeEstimate(variants), perRequest)
 	if perRequest < 2500 || perRequest > 4500 {
 		t.Errorf("estimated %d tokens per request, want about 3,000", perRequest)
+	}
+	picked, err := probeVariants("gpt-6.3-astra", "ef")
+	if err != nil || len(picked) != 2 || picked[0].name[:1] != "e" || picked[1].name[:1] != "f" {
+		t.Fatalf("picked variants: %d, %v", len(picked), err)
+	}
+	t.Logf("estimate for e and f: %d requests, %d input tokens", len(picked)*probeRequests, probeEstimate(picked))
+	if _, err := probeVariants("gpt-6.3-astra", "eg"); err == nil {
+		t.Error("an unknown variant was accepted")
 	}
 
 	const token = "fixture-token"

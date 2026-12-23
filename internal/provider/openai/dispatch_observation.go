@@ -33,6 +33,9 @@ type dispatchObs struct {
 	// images follows this dispatch's hosted image calls; its counts join the
 	// usage facts (responses_images.go).
 	images *responsesImages
+	// sessionHeaders: the request carried session-id and thread-id
+	// (subscription_prompt_cache.go).
+	sessionHeaders bool
 }
 
 type obsKey struct{}
@@ -127,7 +130,7 @@ func (o *dispatchObs) ended(ctx context.Context, out seam.DispatchOutcome, err e
 		return
 	}
 	attrs := []any{"receipt", true, "terminal", out.TerminalEventType, "stop_reason", out.StopReason,
-		"tool_calls", len(out.ToolCalls), "failed", err != nil, "elapsed_ms", o.elapsedMS()}
+		"tool_calls", len(out.ToolCalls), "failed", err != nil, "elapsed_ms", o.elapsedMS(), "session_headers_sent", o.sessionHeaders}
 	if err != nil {
 		attrs = append(attrs, "error_type", errorTypeName(err), "error_cause", err.Error())
 	}

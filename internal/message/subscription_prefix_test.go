@@ -71,7 +71,7 @@ func TestSubscriptionRequestsOnlyAppend(t *testing.T) {
 		}
 	}
 
-	// One opaque key for the conversation.
+	// One opaque key for the conversation, in the body and in both headers.
 	key := wires[0].PromptCacheKey
 	if key == "" || len(key) > 64 || strings.Contains(key, string(r.id)) {
 		t.Errorf("prompt cache key %q is missing, too long or names the conversation", key)
@@ -79,6 +79,9 @@ func TestSubscriptionRequestsOnlyAppend(t *testing.T) {
 	for i := range wires {
 		if wires[i].PromptCacheKey != key {
 			t.Errorf("request %d key = %q, want %q", i, wires[i].PromptCacheKey, key)
+		}
+		if session, thread := r.transport.headers[i].Get("session-id"), r.transport.headers[i].Get("thread-id"); session != key || thread != key {
+			t.Errorf("request %d session-id = %q, thread-id = %q, want both %q", i, session, thread, key)
 		}
 	}
 }

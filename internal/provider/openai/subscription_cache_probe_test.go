@@ -25,6 +25,7 @@ const (
 	probeRootEnv   = "GORMLIN_SIWC_CACHE_PROBE_ROOT"   // Gormlin data root
 	probeSourceEnv = "GORMLIN_SIWC_CACHE_PROBE_SOURCE" // only needed with more than one ChatGPT sign-in
 	probeModelEnv  = "GORMLIN_SIWC_CACHE_PROBE_MODEL"  // default gpt-6.3-astra
+	probeOnlyEnv   = "GORMLIN_SIWC_CACHE_PROBE_ONLY"   // variant letters to send, such as ef; default all
 	probePause     = 5 * time.Second                   // the measured loop sent one request every 4 to 6 s
 )
 
@@ -84,7 +85,7 @@ func TestSubscriptionPromptCacheProbe(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Minute)
 	defer cancel()
-	variants, err := probeVariants(model)
+	variants, err := probeVariants(model, os.Getenv(probeOnlyEnv))
 	if err != nil {
 		t.Fatal(err)
 	}

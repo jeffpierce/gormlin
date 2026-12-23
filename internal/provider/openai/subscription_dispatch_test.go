@@ -40,7 +40,7 @@ func TestSubscriptionDispatchUsesResponsesTransport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := seam.DispatchRequest{Binding: binding, Command: seam.SendCommand{ModelBindingID: "binding", Stream: true}, Credential: testCredential{}}
+	req := seam.DispatchRequest{Binding: binding, Command: seam.SendCommand{ModelBindingID: "binding", ConversationID: "conversation", Stream: true}, Credential: testCredential{}}
 	sink := &recordingSink{}
 	if _, err := adapter.Dispatch(context.Background(), req, sink); err == nil {
 		t.Fatal("API credential admitted to subscription route")

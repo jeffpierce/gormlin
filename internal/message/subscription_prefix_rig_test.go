@@ -24,7 +24,7 @@ import (
 // The subscription prefix rig runs whole turns through the real host: the
 // conversation store, the working-turn journal, the usage ledger, deferred
 // tool loading and the subscription adapter. Only the HTTP transport is a
-// script, and it keeps each request body.
+// script, and it keeps each request's body and headers.
 
 const prefixBinding = seam.OpaqueID("mb-subscription-prefix")
 
@@ -39,9 +39,10 @@ func (prefixResolver) Resolve(context.Context) (seam.CredentialHandle, error) {
 }
 
 type prefixTransport struct {
-	mu     sync.Mutex
-	bodies [][]byte
-	script []string
+	mu      sync.Mutex
+	bodies  [][]byte
+	headers []http.Header
+	script  []string
 }
 
 func (t *prefixTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -49,7 +50,7 @@ func (t *prefixTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	n := len(t.bodies)
-	t.bodies = append(t.bodies, body)
+	t.bodies, t.headers = append(t.bodies, body), append(t.headers, req.Header.Clone())
 	if n >= len(t.script) {
 		return nil, fmt.Errorf("unscripted request %d", n)
 	}

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -37,13 +38,24 @@ func subscriptionHostContext(req seam.DispatchRequest) (opening, closing string)
 
 // promptCacheKey is one conversation's stable, opaque prompt_cache_key: 32 hex
 // characters of a digest of the conversation id, so it carries no name, path
-// or text. A request with no conversation gets none.
+// or text. A request with no conversation gets none, and Dispatch refuses it.
 func promptCacheKey(conversation seam.OpaqueID) string {
 	if conversation == "" {
 		return ""
 	}
 	sum := sha256.Sum256([]byte("gormlin.prompt_cache_key.v1\x00" + string(conversation)))
 	return hex.EncodeToString(sum[:16])
+}
+
+// setSessionHeaders names the conversation in the two headers OpenAI's own Codex
+// sends (codex-rs/codex-api/src/requests/headers.rs). They are not documented
+// for this route. In a live probe on 2026-12-22 (gpt-6.3-astra, a loop that only
+// appends) 0% of input was read from cache with developer messages and
+// prompt_cache_key alone, and 96% once both headers were added.
+func setSessionHeaders(header http.Header, conversation seam.OpaqueID) {
+	id := promptCacheKey(conversation)
+	header.Set("session-id", id)
+	header.Set("thread-id", id)
 }
 
 // promptLayout logs what decides cache reuse, so a request that reads no cache
