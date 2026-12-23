@@ -18,6 +18,19 @@ import (
 
 const gitTimeout = 60 * time.Second
 
+// AddTimeout bounds one `git worktree add`. It writes a whole checkout to a
+// local disk, so it takes as long as the disk needs: with several worktrees
+// being made at once, one add had written 711 of 9079 files after 60 seconds,
+// a rate that needs almost 13 minutes. The bound is above that and only ends
+// an add that hangs.
+const AddTimeout = 15 * time.Minute
+
+// addCleanupTimeout bounds the removal of what a failed add left, on a context
+// of its own: the add's may be the reason it failed.
+const addCleanupTimeout = 2 * time.Minute
+
+var addTimeout = AddTimeout // a variable so a check can shorten it
+
 // Code is the typed cause of every failure here, so a caller reads the cause
 // from the error and never from git's stderr.
 const Code seam.Code = "ERR-WORKTREE"
@@ -45,7 +58,11 @@ func runRawEnv(ctx context.Context, log *slog.Logger, dir string, env []string, 
 }
 
 func runRequest(ctx context.Context, log *slog.Logger, request hostgit.Request) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	return runBounded(ctx, log, gitTimeout, request)
+}
+
+func runBounded(ctx context.Context, log *slog.Logger, bound time.Duration, request hostgit.Request) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	verbArgs := request.Args
 	if verbArgs[0] == "--no-replace-objects" {

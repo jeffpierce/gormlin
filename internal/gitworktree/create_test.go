@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/hostgit/hostgittest"
 )
@@ -94,8 +95,7 @@ func TestFailedAddLeavesABranchThatAlreadyExisted(t *testing.T) {
 	}
 }
 
-// An add that fails after its worktree was registered keeps the branch: a
-// worktree still has it checked out.
+// A branch that another worktree has checked out is kept.
 func TestFailedAddLeavesABranchWithARegisteredWorktree(t *testing.T) {
 	base, git := testRepo(t)
 	path := filepath.Join(t.TempDir(), "alpha-a1")
@@ -103,11 +103,53 @@ func TestFailedAddLeavesABranchWithARegisteredWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	log, logs := capturedLog()
-	cleanupFailedAdd(context.Background(), log, base, path, "gormlin/run/alpha-a1", false)
+	cleanupFailedAdd(context.Background(), log, base, path+"-other", "gormlin/run/alpha-a1", false)
 	if !strings.Contains(logs.String(), "reason=worktree_registered_for_branch") {
 		t.Fatalf("cleanup after a failure with the worktree registered:\n%s", logs)
 	}
 	if out := git("branch", "--list", "gormlin/run/alpha-a1"); out == "" {
 		t.Fatal("branch of a registered worktree was deleted")
+	}
+}
+
+// An add cut off at a deadline, its own or the caller's, has a registered,
+// locked, half-written worktree. All of it goes, and the name can be used again.
+func TestAddCutOffAtItsDeadlineLeavesNothing(t *testing.T) {
+	for _, whose := range []string{"add", "caller"} {
+		t.Run(whose, func(t *testing.T) {
+			base, git := testRepo(t)
+			// A checkout of the person's whose folder is away (an unplugged drive) stays registered.
+			away := filepath.Join(t.TempDir(), "away")
+			git("worktree", "add", "-q", "--detach", away)
+			if err := os.RemoveAll(away); err != nil {
+				t.Fatal(err)
+			}
+			git("config", "--global", "filter.fail.smudge", "sleep 60")
+			ctx := context.Background()
+			if whose == "add" {
+				addTimeout = 3 * time.Second
+				t.Cleanup(func() { addTimeout = AddTimeout })
+			} else {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 3*time.Second)
+				defer cancel()
+			}
+			path := filepath.Join(t.TempDir(), "run", "alpha-a1")
+			log, logs := capturedLog()
+			_, err := Create(ctx, log, base, path, "gormlin/run/alpha-a1")
+			if err == nil || !strings.Contains(err.Error(), "deadline exceeded") || strings.Contains(err.Error(), "still there") {
+				t.Fatalf("Create error = %v\n%s", err, logs)
+			}
+			if branches, trees := git("branch", "--list", "gormlin/*"), git("worktree", "list", "--porcelain"); branches != "" || strings.Count(trees, "worktree ") != 2 {
+				t.Fatalf("left behind: branches %q, worktrees\n%s\n%s", branches, trees, logs)
+			}
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatalf("the folder is still there: %v", err)
+			}
+			git("config", "--global", "filter.fail.smudge", "cat")
+			if _, err = Create(context.Background(), quietLog(), base, path, "gormlin/run/alpha-a1"); err != nil {
+				t.Fatalf("the same name again: %v", err)
+			}
+		})
 	}
 }
