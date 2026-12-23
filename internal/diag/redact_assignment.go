@@ -5,16 +5,27 @@ import (
 	"strings"
 )
 
-// Match userinfo itself, independent of the scheme or its absence. Do not
-// consume host, port or path. A plain email has no password separator.
-var userInfoPattern = regexp.MustCompile(`(?:[a-zA-Z][a-zA-Z0-9+.-]*://[^/@\s:]*|[^/@\s:"'{}]+):([^/@\s]+)@`)
+// A password in user:password@host, whatever the scheme. Host, port and path
+// stay readable; a plain email has no password separator.
+var userInfoPattern = regexp.MustCompile(`(?:([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s:]*|([^/@\s:"'{}()<>=,;]+)):([^/@\s]+)@`)
+
+// Without a scheme the same shape is also an address or a package version
+// (mailto:a@b.org, npm:react@18.2.0, image:tag@sha256:...), so what follows
+// must look like a host.
+var (
+	bareHostPattern = regexp.MustCompile(`^(?:localhost\b|(?:tcp|unix)\(|\d{1,3}(?:\.\d{1,3}){3}\b|[\w-]+(?:\.[\w-]+)*:\d{1,5}\b|(?:[\w-]+\.)+[A-Za-z]{2,}\b)`)
+	notAUser        = regexp.MustCompile(`(?i)^(?:mailto|sips?|xmpp|acct|to|cc|bcc|from|e-?mail|reply-to|sender|author|npm|jsr)$`)
+)
 
 func userInfoRedactions(text string) (spans []jsonRedaction) {
 	if !strings.Contains(text, "@") {
 		return nil
 	}
 	for _, m := range userInfoPattern.FindAllStringSubmatchIndex(text, -1) {
-		spans = append(spans, jsonRedaction{m[2], m[3], redactedValue})
+		if m[2] < 0 && (notAUser.MatchString(text[m[4]:m[5]]) || !bareHostPattern.MatchString(text[m[1]:])) {
+			continue
+		}
+		spans = append(spans, jsonRedaction{m[6], m[7], redactedValue})
 	}
 	return spans
 }
@@ -67,7 +78,7 @@ func assignmentRedactions(text string, preserve bool) (spans []jsonRedaction) {
 			continue
 		}
 		finish := len(text) - len(value) + len(match)
-		if plainScalar(text[start:finish]) {
+		if noValue(text[start:finish]) {
 			continue
 		}
 		if preserve {

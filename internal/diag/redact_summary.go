@@ -31,7 +31,7 @@ func RedactOperatorSummary(text string) (safe string, count int) {
 	keepPrefix := func(pattern *regexp.Regexp, groups int) {
 		safe = pattern.ReplaceAllStringFunc(safe, func(match string) string {
 			parts := pattern.FindStringSubmatch(match)
-			if len(parts) != groups || plainScalar(match[len(parts[1]):]) {
+			if len(parts) != groups || noValue(match[len(parts[1]):]) {
 				return match
 			}
 			count++
