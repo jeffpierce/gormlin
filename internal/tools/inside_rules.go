@@ -19,7 +19,8 @@ import (
 // insideRules decides what a recursive delete or the move of a folder takes
 // along. Every entry is decided as a direct call on it would be, except a link:
 // only the link goes, so it is judged by its own place and not by where it leads,
-// and by what a rule protects through it.
+// and by what a rule protects through it. A move needs the rules on reading to
+// allow every other entry too.
 type insideRules struct {
 	*WalkRules
 	insideFolder
@@ -180,11 +181,16 @@ func (w *insideRules) places(rel string) []string {
 
 func (w *insideRules) judge(rel string) toolperm.Verdict {
 	w.evaluated++
-	paths, held := w.places(rel), []toolperm.HeldPath(nil)
+	paths, held, info := w.places(rel), []toolperm.HeldPath(nil), os.FileInfo(nil)
 	if chain, _ := w.entries(rel); len(chain) == strings.Count(rel, string(filepath.Separator))+1 {
-		held = w.call.protectedThrough(w.ways, paths[0], chain[len(chain)-1])
+		info = chain[len(chain)-1]
+		held = w.call.protectedThrough(w.ways, paths[0], info)
 	}
-	return w.call.evaluateBy(w.covers, held, paths...)
+	var reads []string
+	if w.to != "" && !onlyLink(paths[0], info) {
+		reads = []string{"path:" + paths[0]}
+	}
+	return w.call.evaluateBy(w.covers, held, reads, paths...)
 }
 
 // ruled are the entries of the folder a rule names, relative to it.

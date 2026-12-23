@@ -28,13 +28,12 @@ var _ PathRuleAuthority = (*toolperm.Authority)(nil)
 // level: the entries it meets are decided as a direct call of the same action
 // would be.
 type walkCall struct {
-	paths     func() []string
-	readPaths func() []string               // paths, for reading
-	closing   func() []toolperm.ClosingRule // at Deny or Ask, for any action
+	paths   func() []string               // that decide the call, for a move also those about reading
+	closing func() []toolperm.ClosingRule // at Deny or Ask, for any action
 	// evaluateBy asks the rules about paths, compared by covers, and about what
-	// is held by the links the call takes. readBy asks them about reading path.
-	evaluateBy func(covers func(rulePath, callPath string) bool, held []toolperm.HeldPath, paths ...string) toolperm.Verdict
-	readBy     func(covers func(rulePath, callPath string) bool, path string) toolperm.Verdict
+	// is held by the links the call takes. reads are the scopes a move takes
+	// something from: the rules on reading decide about those as well.
+	evaluateBy func(covers func(rulePath, callPath string) bool, held []toolperm.HeldPath, reads []string, paths ...string) toolperm.Verdict
 	operator   func(path string) string // the path the operator's own rules see
 	checkout   string                   // where operator starts to give another path, empty for nowhere
 	operation  string
@@ -63,28 +62,31 @@ func (r *Registry) withWalkCall(ctx context.Context, execution ExecutionContext,
 		return ctx
 	}
 	req := permissionRequest(ctx, execution, origin, call, family, action, nil, Resource{})
-	read := req
-	read.Subjects = toolperm.SubjectChain("fs", "read", "", "")
-	evaluate := func(at toolperm.Request, covers func(string, string) bool, paths ...string) toolperm.Verdict {
-		at.Scopes, at.Covers = nil, covers
-		for _, path := range paths {
-			at.Scopes = append(at.Scopes, "path:"+path)
+	paths := func() []string {
+		paths := rules.PathScopes(execution.OperatorGrant, req)
+		if action == "move" {
+			read := req
+			read.Subjects = toolperm.SubjectChain("fs", "read", "", "")
+			for _, path := range rules.PathScopes(execution.OperatorGrant, read) {
+				if !slices.Contains(paths, path) {
+					paths = append(paths, path)
+				}
+			}
 		}
-		return inheritedVerdict(ctx, execution, authority, at, authority.Evaluate(at))
+		return paths
 	}
 	return context.WithValue(ctx, walkCallKey{}, &walkCall{operation: origin.OperationID, action: action,
-		paths:     func() []string { return rules.PathScopes(execution.OperatorGrant, req) },
-		readPaths: func() []string { return rules.PathScopes(execution.OperatorGrant, read) },
-		closing:   func() []toolperm.ClosingRule { return rules.ClosingRules(execution.OperatorGrant, req) },
-		checkout:  toolperm.OperatorCheckout(execution.OperatorGrant),
-		operator:  func(path string) string { return toolperm.OperatorPath(execution.OperatorGrant, path) },
-		evaluateBy: func(covers func(string, string) bool, held []toolperm.HeldPath, paths ...string) toolperm.Verdict {
+		paths:    paths,
+		closing:  func() []toolperm.ClosingRule { return rules.ClosingRules(execution.OperatorGrant, req) },
+		checkout: toolperm.OperatorCheckout(execution.OperatorGrant),
+		operator: func(path string) string { return toolperm.OperatorPath(execution.OperatorGrant, path) },
+		evaluateBy: func(covers func(string, string) bool, held []toolperm.HeldPath, reads []string, paths ...string) toolperm.Verdict {
 			at := req
-			at.Held = held
-			return evaluate(at, covers, paths...)
-		},
-		readBy: func(covers func(string, string) bool, path string) toolperm.Verdict {
-			return evaluate(read, covers, path)
+			at.Covers, at.Held, at.Reads = covers, held, reads
+			for _, path := range paths {
+				at.Scopes = append(at.Scopes, "path:"+path)
+			}
+			return inheritedVerdict(ctx, execution, authority, at, authority.Evaluate(at))
 		}})
 }
 
@@ -104,7 +106,8 @@ func (c *walkCall) allows(verdict toolperm.Verdict) bool {
 }
 
 // HasPathRules reports an fs call that a rule on some path can decide: one for
-// its action, or one that needs a link the call could take away.
+// its action, for a move also one for reading, or one that needs a link the call
+// could take away.
 func HasPathRules(ctx context.Context) bool {
 	call := walkCallFrom(ctx)
 	return call != nil && (len(call.paths()) > 0 || call.canTakeLinks())
@@ -240,7 +243,7 @@ func (w *WalkRules) decide(real string, info fs.FileInfo) bool {
 	w.evaluated++
 	seen := seenAt{}
 	seen.add(real, info)
-	verdict := w.call.evaluateBy(seen.covers, nil, real)
+	verdict := w.call.evaluateBy(seen.covers, nil, nil, real)
 	if w.call.allows(verdict) {
 		return true
 	}

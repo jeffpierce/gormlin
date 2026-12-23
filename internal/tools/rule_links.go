@@ -87,19 +87,13 @@ func (c *walkCall) heldBy(place *decidedPlace) []toolperm.HeldPath {
 
 // decidedHeld is heldBy for every path of a call whose places were recorded.
 func decidedHeld(ctx context.Context, resource Resource, roots []string) []toolperm.HeldPath {
-	call, boundary := walkCallFrom(ctx), ReadBoundaryFrom(ctx)
+	call := walkCallFrom(ctx)
 	if call == nil || resource.Kind != "path" {
 		return nil
 	}
 	var held []toolperm.HeldPath
 	for _, raw := range resource.paths() {
-		if boundary != nil {
-			if lexical, err := boundary.lexicalPath(raw); err == nil {
-				held = append(held, call.heldBy(boundary.placeOf(lexical))...)
-			}
-		} else if place := call.placeOf(lexicalScope(raw, roots)); place != nil {
-			held = append(held, call.heldBy(place.change)...)
-		}
+		held = append(held, call.heldBy(recordedPlace(ctx, raw, roots))...)
 	}
 	return held
 }
@@ -109,34 +103,27 @@ func (p *decidedPlace) actsOnLink() bool {
 	return p != nil && p.unfollowed && p.entry != nil && p.entry.info != nil && leadsElsewhere(p.entry.info)
 }
 
-// movesReadableLink reports the move of a link while rules can decide what may
-// be read: to another file system it copies what the link leads to.
-func (c *walkCall) movesReadableLink(source string) bool {
-	if c.action != "move" || len(c.readPaths()) == 0 {
-		return false
-	}
-	info, err := os.Lstat(source)
-	return err == nil && leadsElsewhere(info)
-}
-
 // MayCopyLinked decides about what the link at path leads to, before a move to
 // another file system makes a copy of it: the move was decided about the link.
 // The copy reads it, so the rules on reading decide as well.
 func MayCopyLinked(ctx context.Context, path string) (ReadVerdict, bool) {
 	call, place := walkCallFrom(ctx), (*decidedPlace)(nil)
-	if call == nil || !HasPathRules(ctx) && len(call.readPaths()) == 0 {
+	if boundary := ReadBoundaryFrom(ctx); boundary != nil {
+		if place = boundary.placeOf(filepath.Clean(path)); place != nil && !place.target.Allowed {
+			return place.target, false // the project does not have it
+		}
+	}
+	if call == nil {
 		return ReadVerdict{}, true
 	}
-	if boundary := ReadBoundaryFrom(ctx); boundary != nil {
-		place = boundary.placeOf(filepath.Clean(path))
-	} else {
+	if ReadBoundaryFrom(ctx) == nil {
 		place = call.changePlace(filepath.Clean(path)).change
 	}
 	if place != nil && place.real != nil {
 		seen := seenAt{}
 		seen.add(place.real.path, place.real.info)
 		seen.add(place.real.folder, place.real.holds)
-		if call.allows(call.evaluateBy(seen.covers, nil, place.real.path)) && call.allows(call.readBy(seen.covers, place.real.path)) {
+		if call.allows(call.evaluateBy(seen.covers, nil, []string{"path:" + place.real.path}, place.real.path)) {
 			return ReadVerdict{}, true
 		}
 	}

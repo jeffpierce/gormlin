@@ -52,6 +52,9 @@ type Request struct {
 	// pathid.Covers: a caller that holds the call's folder open knows better
 	// than its path what is in it.
 	Covers func(rulePath, callPath string) bool `json:"-"`
+	// Reads are the scopes a move takes something from. It can be read where it
+	// is put, so the rules on fs.read have to allow it where it is.
+	Reads []string
 	// Held is decided along with Scopes, by the rules that need the links the
 	// call takes away.
 	Held []HeldPath

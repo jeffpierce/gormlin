@@ -27,6 +27,8 @@ func TestAllowOnAMovedFolderDoesNotOpenADeniedDestination(t *testing.T) {
 		c.rule("fs", c.in("deep/x/one.txt"), seam.PermissionDeny)
 		c.refuses("an Allow on the destination and a denied entry")
 		c.rule("fs.move", c.in("deep/x/one.txt"), seam.PermissionAlwaysAllow)
+		c.refuses("an entry that may be moved and not read")
+		c.rule("fs.read", c.in("deep/x/one.txt"), seam.PermissionAlwaysAllow)
 		c.goesThrough("each end of the entry has its own Allow")
 	})
 }

@@ -67,7 +67,7 @@ func (p *CallPlace) allowedNow(now os.FileInfo) bool {
 			place.addTo(seen)
 		}
 	}
-	return p.call.allows(p.call.evaluateBy(seen.covers, p.held, p.paths...))
+	return p.call.allows(p.call.evaluateBy(seen.covers, p.held, p.reads, p.paths...))
 }
 
 // renew takes a file another program put in the place of the decided one, as

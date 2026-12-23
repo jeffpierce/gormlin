@@ -32,6 +32,7 @@ type CallPlace struct {
 	call        *walkCall
 	paths       []string // every path of the decision; a move has two
 	held        []toolperm.HeldPath
+	reads       []string // the scopes the call takes something from
 	// undecided: no decision was made about it, so the rules are asked when it
 	// is opened.
 	undecided bool
@@ -51,7 +52,7 @@ func decidePlaces(ctx context.Context, family, action string, args map[string]an
 		return
 	}
 	unfollowed := actsOnLinks(family, action, args)
-	if !HasPathRules(ctx) && !(unfollowed[0] && call.movesReadableLink(lexicalScope(resource.Primary, roots))) {
+	if !HasPathRules(ctx) {
 		return
 	}
 	known := len(call.places)
@@ -66,8 +67,9 @@ func decidePlaces(ctx context.Context, family, action string, args map[string]an
 		}
 	}
 	paths, held := call.decidedPaths(resource, roots), decidedHeld(ctx, resource, roots)
+	reads, _ := takenAlong(ctx, family, action, args, resource, roots)
 	for _, place := range call.places[known:] {
-		place.call, place.paths, place.held = call, paths, held
+		place.call, place.paths, place.held, place.reads = call, paths, held, reads
 	}
 }
 

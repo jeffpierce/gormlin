@@ -118,6 +118,8 @@ func permissionRequest(ctx context.Context, execution ExecutionContext, origin O
 	} else {
 		req.Covers, req.Held = decidedSeen(ctx).covers, decidedHeld(ctx, resource, origin.WorkspaceRoots)
 	}
+	reads, linked := takenAlong(ctx, family, action, args, resource, origin.WorkspaceRoots)
+	req.Reads, req.Scopes = reads, append(req.Scopes, linked...)
 	return req
 }
 
@@ -195,6 +197,7 @@ func recordPermission(ctx context.Context, req toolperm.Request, decision, rule 
 	unit.Set("permission_scopes", strings.Join(req.Targets(), ","))
 	unit.Set("permission_rule", rule)
 	unit.Set("permission_held_by_links", int64(len(req.Held)))
+	unit.Set("permission_takes_along", strings.Join(req.Reads, ","))
 	unit.Set("permission_config_revision", fmt.Sprint(revision))
 }
 

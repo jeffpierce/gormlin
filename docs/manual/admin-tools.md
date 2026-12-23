@@ -41,7 +41,7 @@ A rule has four parts:
 | Scope | `*` for anything, or one of `path:C:\folder`, `origin:https://host`, `mcp_server:name`, `palace_db:name`. |
 | Level | `Ask first`, `Always allow` or `Deny`. |
 
-The most specific matching rule wins. If two match equally, deny beats ask, and ask beats allow. A move or copy needs both places allowed, the one it takes from and the one it puts into.
+The most specific matching rule wins. If two match equally, deny beats ask, and ask beats allow. A move or copy needs both places allowed, the one it takes from and the one it puts into. What it takes along must also be allowed by the rules for reading (`fs.read`) in the place it comes from, whether they name a folder or everything, because it could be read in its new place; this holds for a move inside a closed folder too.
 
 **Local files in the browser and in Jobs.** In Project and Full, a `path:` rule for `fs` or `fs.read` also covers an agent opening or acting on a `file:` page (including reading and taking screenshots), publishing a review (`dag.review_publish`) or attaching files and commit paths to a run (`dag.run_artifacts_publish`). Links and junctions are followed. Rules for the tool itself also apply: both checks must allow the read. One protected file stops the whole publication, including when the host finds additional changes in a worker's checkout.
 

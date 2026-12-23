@@ -110,7 +110,7 @@ func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro strin
 		return ask.GrantScope
 	})
 	subject := v.GrantSubject
-	if req.LocalRead {
+	if req.LocalRead || len(req.Reads) > 0 {
 		subject = strings.Join(v.eachAsked(func(ask Verdict) string { return ask.GrantSubject }), " and ")
 	}
 	options := cardOptions(subject, agentOrStar(req.Agent), conversation, always)
