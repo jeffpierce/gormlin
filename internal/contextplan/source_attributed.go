@@ -24,16 +24,19 @@ type sourceRows struct {
 }
 
 func rowsFor(view string) sourceRows {
-	if view == SourceViewAttributed {
-		return sourceRows{entry: func(e seam.TranscriptEntry) any { return attributedEntry(e) },
-			turns: func(ts []seam.WorkingTurn) any { return attributedTurns(ts, AuthorUnknown) }}
+	if view == SourceViewAttributed || view == SourceViewOnce {
+		renderer := attributedRenderer{once: view == SourceViewOnce}
+		return sourceRows{entry: renderer.entry,
+			turns: func(ts []seam.WorkingTurn) any { return renderer.turns(ts, AuthorUnknown, nil) }}
 	}
 	return sourceRows{entry: sourceEntry, turns: sourceTurns}
 }
 
-// attributedEntry is a committed row with its input author and the time its
+type attributedRenderer struct{ once bool }
+
+// entry is a committed row with its input author and the time its
 // input was accepted (else committed). Working rows carry no time of their own.
-func attributedEntry(e seam.TranscriptEntry) any {
+func (r attributedRenderer) entry(e seam.TranscriptEntry) any {
 	author := InputAuthor(e.Provenance)
 	out := map[string]any{"kind": "committed_entry", "generation": e.ConversationGeneration, "operation_id": e.OperationID,
 		"input_author": author}
@@ -43,10 +46,10 @@ func attributedEntry(e seam.TranscriptEntry) any {
 		out["at"] = e.CreatedAt.UTC().Format(time.RFC3339)
 	}
 	if e.WorkingTurns != nil {
-		out["turn_data"] = attributedEntryTurns(e.WorkingTurns.Turns, author, e.InboxItems)
+		out["turn_data"] = r.turns(e.WorkingTurns.Turns, author, e.InboxItems)
 	} else {
-		out["user_data"] = attributedData(e.Input, inboxBlockAuthors(e.InboxItems, author))
-		out["assistant_data"] = attributedData(derefContent(e.Response), func(int) string { return AuthorAssistant })
+		out["user_data"] = r.data(e.Input, inboxBlockAuthors(e.InboxItems, author))
+		out["assistant_data"] = r.data(derefContent(e.Response), func(int) string { return AuthorAssistant })
 	}
 	return out
 }
@@ -66,15 +69,11 @@ func InputAuthor(p *seam.TranscriptProvenance) string {
 	return "automated"
 }
 
-// attributedTurns marks each block of a working row: assistant rows are the
+// turns marks each block of a working row: assistant rows are the
 // assistant's; in user rows the accepted input (sequence 0) is inputAuthor's,
 // tool results are tool_result, inbox deliveries are their origin's, and any
 // other block is unknown.
-func attributedTurns(ts []seam.WorkingTurn, inputAuthor string) any {
-	return attributedEntryTurns(ts, inputAuthor, nil)
-}
-
-func attributedEntryTurns(ts []seam.WorkingTurn, inputAuthor string, items []seam.InboxItem) any {
+func (r attributedRenderer) turns(ts []seam.WorkingTurn, inputAuthor string, items []seam.InboxItem) any {
 	rows := make([]any, 0, len(ts))
 	for _, t := range ts {
 		author := func(int) string { return AuthorAssistant }
@@ -90,7 +89,7 @@ func attributedEntryTurns(ts []seam.WorkingTurn, inputAuthor string, items []sea
 				}
 			}
 		}
-		rows = append(rows, map[string]any{"sequence": t.Sequence, "role": t.Role, "quoted_data": attributedData(t.Content, author)})
+		rows = append(rows, map[string]any{"sequence": t.Sequence, "role": t.Role, "quoted_data": r.data(t.Content, author)})
 	}
 	return rows
 }
@@ -159,9 +158,12 @@ func userBlockAuthor(t seam.WorkingTurn, inputAuthor string) func(int) string {
 	}
 }
 
-func attributedData(c seam.Content, author func(int) string) []map[string]string {
+func (r attributedRenderer) data(c seam.Content, author func(int) string) []map[string]string {
 	out := make([]map[string]string, 0, len(c.Blocks))
 	for i, b := range c.Blocks {
+		if r.once {
+			b = resultOnce(b)
+		}
 		if row := textData(seam.Content{Blocks: []seam.ContentBlock{b}}); len(row) == 1 {
 			row[0]["author"] = author(i)
 			out = append(out, row[0])

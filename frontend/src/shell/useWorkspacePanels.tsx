@@ -44,6 +44,9 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   const [adminHoldsOpen, setAdminHoldsOpen] = useState(false);
   const [adminJobRunsOpen, setAdminJobRunsOpen] = useState(false);
   const [policyParkFocusId, setPolicyParkFocusId] = useState<string | undefined>();
+  // The agent an alert's schedule belongs to, until the Agents section has shown it.
+  const [agentFocus, setAgentFocus] = useState<string | undefined>();
+  const onAgentFocused = useCallback(() => setAgentFocus(undefined), []);
   const selectSurfaceRef = useRef(onSelectSurface); selectSurfaceRef.current = onSelectSurface;
   const memoryBank = useMemoryBankController(host.client, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
   const memorySemantic = useMemorySemanticController(host.client, memoryBank, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
@@ -80,6 +83,7 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
     if (destination === 'policy_park' && event.policy_park_id) { onOpenPolicyPark(event.policy_park_id); return; }
     if (destination === 'hold' || destination === 'run') { panels.onOpenAlertRun(event); return; }
     if (destination === 'conversation' && event.conversation_id) { void onOpenConversation(event.conversation_id); return; }
+    if (destination === 'schedule' && event.standing_agent_id) { setAgentFocus(event.standing_agent_id); onOpenAdmin('agents'); return; }
     onOpenAdmin('alerts');
     requestAnimationFrame(() => { const target = document.getElementById(destination === 'ceilings' ? 'alerts-ceilings-heading-table' : 'alert-activity-heading'); target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'start' }); });
   };
@@ -91,7 +95,7 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   const admin = <><AdminView displayControls={displayControls} client={host.client} memoryBank={memoryBank} memorySemantic={memorySemantic} memoryIndex={memoryIndex} memoryGraph={memoryGraph} alerts={alerts} alertActivation={alertActivation} onOpenAlertEvent={onOpenAlertEvent} topology={host.providerTopology} ready={host.activeReady}
     commandJobs={panels.commandJobs} runListObservation={panels.runListObservation} teamsChannels={panels.teamsChannels} selectedRunId={panels.selectedRunId} onSelectRun={panels.onSelectRun}
     holdsOpen={adminHoldsOpen} onHoldsOpenChange={setAdminHoldsOpen} jobRunsOpen={adminJobRunsOpen} onJobRunsOpenChange={setAdminJobRunsOpen}
-    section={adminSection} onSectionChange={setAdminSection} operations={host.operations}
+    agentFocus={agentFocus} onAgentFocused={onAgentFocused} section={adminSection} onSectionChange={setAdminSection} operations={host.operations}
     selectedRouteModel={host.selectedRouteModel} conversationId={host.activeId ?? undefined} bindings={host.bindings} conversationArchive={host.archive}
     onOpenUsage={usage.open} onOpenSetup={setup.open} onOpenBrowser={() => onSelectSurface('browser')} onProbeBoard={onProbeBoard} onResumeConversation={onOpenConversation}
     onNewAgentConversation={async (definition) => { await host.createForAgent(definition); onOpenChat(); }} />

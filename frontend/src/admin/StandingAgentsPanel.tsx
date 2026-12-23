@@ -8,6 +8,7 @@ import type { ProviderTopologyObservation } from './providerTopologyObservation'
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { HeartbeatPanel } from './HeartbeatPanel';
+import { useAgentFocus } from './useAgentFocus';
 import { AGENT_LAYERS, AGENTS_DATABASE, PRIME_ID, commandId, writeAgentDefFields, type AgentLayer } from './agentEntries';
 import { BLANK_RUNTIME, readAgentRuntime, runtimeProblem, type AgentRuntimeDraft, type RuntimeProblem } from './agentRuntime';
 import type { RetiredAgent } from '../bridge/agentLifecycleClient';
@@ -33,9 +34,12 @@ export interface StandingAgentsPanelProps {
   readonly onNewAgentConversation?: (definition: StandingAgentDefinition) => Promise<void> | void;
   /** Reports whether the form holds edits not yet saved, so the Admin rail can badge it. */
   readonly onUnsavedChange?: (unsaved: boolean) => void;
+  /** An agent to select and show the heartbeats of, asked for from another surface. */
+  readonly focusAgent?: string;
+  readonly onAgentFocused?: () => void;
 }
 
-export function StandingAgentsPanel({ client, topology, onNewAgentConversation, onUnsavedChange }: StandingAgentsPanelProps) {
+export function StandingAgentsPanel({ client, topology, onNewAgentConversation, onUnsavedChange, focusAgent, onAgentFocused }: StandingAgentsPanelProps) {
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [isNew, setIsNew] = useState(false);
@@ -100,6 +104,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
     finally { if (generation === selectionGeneration.current) setBusy(false); }
   }, [client, choose, selectedId]);
   useEffect(() => { void load(); }, [client]);
+  useAgentFocus({ focusAgent, onAgentFocused, agents: config?.standing_agents, busy, touched, selectedId, choose, setStatus });
   // A config revision applied from another surface re-reads the agents. Loading re-selects an agent and replaces the form, so it is
   // skipped (and logged) while the operator has unsaved edits or a save is running; Refresh/Save read it afterwards.
   const guardState = useRef({ touched, busy, load });
