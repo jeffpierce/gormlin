@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/askuser"
+	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/toolperm"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -37,7 +38,8 @@ func planDelete(ctx context.Context, project, path string, recursive bool) (*del
 		return nil, newToolError(CodeDenied, "The filesystem root cannot be removed.", nil)
 	}
 	// At the Project tier the read boundary opens the folder and proves it is
-	// in the project; everything below goes through its handle.
+	// in the project, and in Full it is the one the path rules decided about;
+	// everything below goes through its handle.
 	folder, leaf, err := openFolder(ctx, "delete", clean)
 	if err != nil {
 		folder.close()
@@ -65,7 +67,14 @@ func planDelete(ctx context.Context, project, path string, recursive bool) (*del
 	if boundary := tools.ReadBoundaryFrom(ctx); project != "" && boundary != nil {
 		project = boundary.Check(project).Path // named as the open folder is
 	} else if project != "" {
-		project, err = filepath.EvalSymlinks(project)
+		real, lookErr := "", errors.ErrUnsupported
+		if folder.held() { // named as the open folder is
+			real, _, lookErr = pathid.Look(project)
+		}
+		if lookErr != nil {
+			real, err = filepath.EvalSymlinks(project)
+		}
+		project = real
 	}
 	rel, relErr := filepath.Rel(project, filepath.Join(parent, p.leaf))
 	p.external = project == "" || err != nil || relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
@@ -161,15 +170,15 @@ var errDeleteTargetChanged = errors.New("The files selected for deletion changed
 
 func (p *deletePlan) check(ctx context.Context) error {
 	if !p.stillThere() {
-		return errDeleteTargetChanged
+		return p.changed()
 	}
 	entries, err := p.scan(ctx)
 	if err != nil || len(entries) != len(p.entries) {
-		return errDeleteTargetChanged
+		return p.changed()
 	}
 	for i, entry := range entries {
 		if p.entries[i].name != entry.name || !sameDeleteEntry(p.entries[i].info, entry.info) {
-			return errDeleteTargetChanged
+			return p.changed()
 		}
 	}
 	return nil
@@ -200,7 +209,11 @@ func (p *deletePlan) checkInside(ctx context.Context) error {
 	if !p.entries[0].info.IsDir() {
 		return nil // decided when the call was
 	}
-	return tools.CheckInside(ctx, filepath.Join(p.parent, p.leaf), p.entries[0].info, "")
+	err := tools.CheckInside(ctx, p.folder.dir, p.leaf, filepath.Join(p.parent, p.leaf), p.entries[0].info, "")
+	if errors.Is(err, tools.ErrInsideReplaced) {
+		return p.folder.refuse(p.folder.dir.Replaced(p.rawPath))
+	}
+	return err
 }
 
 func (p *deletePlan) execute(ctx context.Context, checked bool) (int, error) {
@@ -216,12 +229,19 @@ func (p *deletePlan) execute(ctx context.Context, checked bool) (int, error) {
 	if err := p.checkInside(ctx); err != nil {
 		return 0, err
 	}
+	mutationStep("judged")
 	if !p.external && p.entries[0].info.IsDir() {
 		if info, err := p.root.Lstat(p.leaf); err != nil || !sameDeleteEntry(p.entries[0].info, info) {
-			return 0, errDeleteTargetChanged
+			return 0, p.changed()
+		}
+		if p.folder.rules {
+			return p.removeChecked()
 		}
 		// RemoveAll can have removed some entries before an error.
 		return -1, p.root.RemoveAll(p.leaf)
+	}
+	if p.folder.rules {
+		return p.removeListed(ctx)
 	}
 	removed := 0
 	// Remove only the entries shown in the approval, never recursively remove

@@ -23,7 +23,7 @@ func (a *Authority) findGrant(req Request) *Grant {
 			continue
 		}
 		if grant.ConversationID != req.ConversationID || subjectRank(grant.Subject, req.Subjects) == 0 ||
-			!agentMatches(grant.Agent, req.Agent) || !scopeMatches(grant.Scope, req.Scopes) {
+			!agentMatches(grant.Agent, req.Agent) || !scopeMatches(grant.Scope, req) {
 			continue
 		}
 		covered = &grant

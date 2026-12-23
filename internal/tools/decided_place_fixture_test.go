@@ -3,6 +3,7 @@ package tools_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -30,8 +31,11 @@ type decidedFixture struct {
 	project, added, outside  string
 	rules                    []seam.PermissionRule
 	registry                 *tools.Registry
+	authority                askingRules
 	asked                    int
 	duringAsk, afterDecision func()
+	// beforeRules runs once, when a call is about to be matched with the rules.
+	beforeRules func()
 	// tier and agent make the calls; Project and none when not set.
 	tier  seam.PermissionTier
 	agent seam.OpaqueID
@@ -47,6 +51,14 @@ type noConfig struct{ seam.ConfigControl }
 type askingRules struct {
 	*toolperm.Authority
 	f *decidedFixture
+}
+
+func (a askingRules) Evaluate(req toolperm.Request) toolperm.Verdict {
+	if hook := a.f.beforeRules; hook != nil {
+		a.f.beforeRules = nil
+		hook()
+	}
+	return a.Authority.Evaluate(req)
 }
 
 func (a askingRules) Ask(context.Context, toolperm.Request, toolperm.Verdict, string) (toolperm.Decision, error) {
@@ -79,7 +91,8 @@ func newDecidedFixture(t testing.TB) *decidedFixture {
 	}
 	policy := tools.TierPolicy{SecurityRules: func() []seam.PermissionRule { return f.rules }, DataRoot: filepath.Join(base, "data")}
 	f.registry = tools.NewRegistry(policy)
-	f.registry.SetPermissions(askingRules{authority, f}, nil)
+	f.authority = askingRules{authority, f}
+	f.registry.SetPermissions(f.authority, nil)
 	f.registry.RegisterRich(fstools.FamilyDefinition(), func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		if f.afterDecision != nil {
 			f.afterDecision()
@@ -126,13 +139,19 @@ func (f *decidedFixture) call(name string, args map[string]any) tools.ToolResult
 
 func linkDir(t testing.TB, target, path string) {
 	t.Helper()
-	if runtime.GOOS != "windows" {
-		if err := os.Symlink(target, path); err != nil {
-			t.Fatal(err)
-		}
-	} else if out, err := exec.Command("cmd", "/c", "mklink", "/J", path, target).CombinedOutput(); err != nil {
-		t.Fatalf("mklink /J: %v: %s", err, out)
+	if err := makeLink(target, path); err != nil {
+		t.Fatal(err)
 	}
+}
+
+func makeLink(target, path string) error {
+	if runtime.GOOS != "windows" {
+		return os.Symlink(target, path)
+	}
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", path, target).CombinedOutput(); err != nil {
+		return fmt.Errorf("mklink /J: %w: %s", err, out)
+	}
+	return nil
 }
 
 // swap puts the folder a aside and has its name lead to target.

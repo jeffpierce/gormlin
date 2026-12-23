@@ -25,19 +25,23 @@ func agentMatches(ruleAgent, agent string) bool {
 
 // scopeMatches reports whether a rule or grant scope covers any scope of the
 // call. "*" covers everything, including a call with no target.
-func scopeMatches(ruleScope string, scopes []string) bool {
+func scopeMatches(ruleScope string, req Request) bool {
 	if ruleScope == "*" {
 		return true
 	}
-	for _, scope := range scopes {
-		if scopeCovers(ruleScope, scope) {
+	covers := req.Covers
+	if covers == nil {
+		covers = pathid.Covers
+	}
+	for _, scope := range req.Scopes {
+		if scopeCovers(ruleScope, scope, covers) {
 			return true
 		}
 	}
 	return false
 }
 
-func scopeCovers(ruleScope, scope string) bool {
+func scopeCovers(ruleScope, scope string, covers func(rulePath, callPath string) bool) bool {
 	if rulePath, ok := strings.CutPrefix(ruleScope, "path:"); ok {
 		callPath, isPath := strings.CutPrefix(scope, "path:")
 		if !isPath {
@@ -46,7 +50,7 @@ func scopeCovers(ruleScope, scope string) bool {
 		// The call's path is already resolved (links and junctions followed);
 		// the rule's folder is resolved the same way and compared by file
 		// identity, so the rule decides the same paths the read boundary does.
-		return pathid.Covers(rulePath, callPath)
+		return covers(rulePath, callPath)
 	}
 	return strings.EqualFold(ruleScope, scope)
 }
@@ -59,7 +63,7 @@ func bestRule(rules []seam.PermissionRule, req Request) *seam.PermissionRule {
 	for i := range rules {
 		rule := &rules[i]
 		rank := subjectRank(rule.Subject, req.Subjects)
-		if rank == 0 || !agentMatches(rule.Agent, req.Agent) || !scopeMatches(rule.Scope, req.Scopes) {
+		if rank == 0 || !agentMatches(rule.Agent, req.Agent) || !scopeMatches(rule.Scope, req) {
 			continue
 		}
 		score := rank * 100

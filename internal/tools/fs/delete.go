@@ -74,6 +74,9 @@ func Delete(ctx context.Context, params map[string]any) (tools.ToolResult, error
 			verified = true
 			return nil
 		}); err != nil {
+			if plan.folder.rules && errors.Is(err, errDeleteTargetChanged) {
+				logTargetChanged(ctx)
+			}
 			return tools.ToolResult{}, err
 		}
 		if !verified {
@@ -83,6 +86,9 @@ func Delete(ctx context.Context, params map[string]any) (tools.ToolResult, error
 		return tools.ToolResult{}, err
 	}
 
+	if plan.folder.rules && !plan.stillThere() {
+		return tools.ToolResult{}, plan.changed()
+	}
 	if err := tools.CheckExecutionOperatorGrant(ctx); err != nil {
 		return tools.ToolResult{}, err
 	}
@@ -95,11 +101,11 @@ func Delete(ctx context.Context, params map[string]any) (tools.ToolResult, error
 		"action", "delete", "path", path, "recursive", recursive)
 	if removed, err := plan.execute(ctx, plan.external); err != nil {
 		var inside *tools.InsideRefusal
-		if errors.As(err, &inside) {
+		if errors.As(err, &inside) || removed == 0 && ruledOut(err) {
 			return tools.ToolResult{}, err // logged where it was decided
 		}
 		if removed == 0 && errors.Is(err, errDeleteTargetChanged) {
-			slog.InfoContext(ctx, "fs delete target changed", "module", fsModule, "receipt", true, "cause", "delete_target_changed")
+			logTargetChanged(ctx)
 			return tools.ToolResult{}, newToolError(CodeDenied, errDeleteTargetChanged.Error(), nil)
 		}
 		slog.ErrorContext(ctx, "fs delete failed", "module", fsModule, "path", path, "entries_removed", removed, "error", err)
@@ -124,6 +130,11 @@ func Delete(ctx context.Context, params map[string]any) (tools.ToolResult, error
 	}
 	slog.InfoContext(ctx, "fs delete file completed", "module", fsModule, "path", path)
 	return jsonResult(map[string]any{"path": rawPath, "deleted": true, "type": "file"})
+}
+
+func logTargetChanged(ctx context.Context) {
+	slog.InfoContext(ctx, "fs delete target changed", "module", fsModule, "receipt", true, "action", "delete",
+		"operation_id", string(tools.ExecutionContextFrom(ctx).OperationID), "decision", "refused", "cause", "delete_target_changed")
 }
 
 // resolvePath is shared by mutation actions and makes workspace-root authority

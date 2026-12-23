@@ -133,13 +133,22 @@ func targetMoved(path string, err error) error {
 }
 
 // writeTarget is contentTarget; at the Project tier the read boundary follows
-// the links, and one it does not let the agent follow is refused.
+// the links, and one it does not let the agent follow is refused. Where path
+// rules can decide the call it is the place they decided about.
 func writeTarget(ctx context.Context, action, path string) (string, error) {
 	boundary := it.ReadBoundaryFrom(ctx)
-	if boundary == nil {
+	var verdict it.ReadVerdict
+	switch {
+	case boundary != nil:
+		verdict = boundary.CheckDecided(path)
+	case it.DecidedByRules(ctx, path):
+		var err error
+		if verdict, err = it.FollowDecided(ctx, path); err != nil {
+			return "", err
+		}
+	default:
 		return contentTarget(path)
 	}
-	verdict := boundary.CheckDecided(path)
 	if !verdict.Allowed {
 		return "", readRefused(ctx, action, verdict)
 	}
@@ -154,6 +163,9 @@ func (f *mutationFolder) recheckTarget(name string) error {
 		return recheckContentTarget(f.entry(name))
 	}
 	if !f.dir.IsStillAt(f.path) {
+		if f.rules {
+			return f.refuse(f.dir.Replaced(f.entry(name)))
+		}
 		return targetMoved(f.entry(name), nil)
 	}
 	return nil

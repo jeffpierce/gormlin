@@ -172,7 +172,9 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 		// A missing target is published with no-replace even when overwrite was
 		// requested: a new external creator must not be mistaken for our snapshot.
 		if written, err = stagedWrite(ctx, folder, name, []byte(content), overwrite && before != nil, before); err != nil {
-			slog.Default().ErrorContext(ctx, "fs write publication failed", "module", fsModule, "action", "write", "path", path, "error", err, "receipt", true)
+			if !ruledOut(err) {
+				slog.Default().ErrorContext(ctx, "fs write publication failed", "module", fsModule, "action", "write", "path", path, "error", err, "receipt", true)
+			}
 			if !overwrite && os.IsExist(err) {
 				return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q already exists; overwrite:false refused to replace it", rawPath), err)
 			}

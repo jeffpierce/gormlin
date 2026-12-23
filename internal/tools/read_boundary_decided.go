@@ -22,6 +22,10 @@ type decidedSpot struct {
 	path, folder string
 	info, holds  os.FileInfo
 	renewed      bool // decided again once, after a program replaced the file
+	// Without a boundary: the system does not name folder by its handle, and
+	// what decides again about a replaced file.
+	unnamed bool
+	again   func(now os.FileInfo) bool
 }
 
 // decidedPlace is one path of a call as the decision saw it.
@@ -277,15 +281,10 @@ func boundaryDecides(ctx context.Context, family, action string, args map[string
 	switch {
 	case resource.Kind == "path":
 		mutates := ActionClass(family, action) != ActionRead
-		// A link at the end is followed by a write that may replace a file and
-		// by both ends of a copy that may; every other mutation acts on it.
-		copied, _ := args["copy"].(bool)
-		replaces, given := args["overwrite"].(bool)
-		moves := family == "fs" && action == "move"
-		unfollowed := family == "fs" && (action == "delete" || action == "write" && given && !replaces) || moves && !copied
-		boundary.decideOn(resource.Primary, mutates, unfollowed)
+		unfollowed := actsOnLinks(family, action, args)
+		boundary.decideOn(resource.Primary, mutates, unfollowed[0])
 		if resource.Secondary != "" {
-			boundary.decideOn(resource.Secondary, mutates, moves && !(copied && replaces))
+			boundary.decideOn(resource.Secondary, mutates, unfollowed[1])
 		}
 	case family == "browser" && resource.Kind == "url":
 		if path, isFile, err := FileURLPath(resource.Primary); isFile && err == nil {

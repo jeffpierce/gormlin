@@ -58,7 +58,9 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 		before, err = snapshotFile(folder, name)
 	}
 	if err != nil {
-		slog.Default().InfoContext(ctx, "fs edit read failed", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
+		if !ruledOut(err) {
+			slog.Default().InfoContext(ctx, "fs edit read failed", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
+		}
 		return it.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be read", rawPath), err)
 	}
 	mutationStep("checked")
@@ -96,7 +98,9 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	}
 	encoded := encodeEditedText(content, encoding)
 	if _, err := stagedWrite(ctx, folder, name, encoded, true, before); err != nil {
-		slog.Default().ErrorContext(ctx, "fs edit write failed", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
+		if !ruledOut(err) {
+			slog.Default().ErrorContext(ctx, "fs edit write failed", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
+		}
 		return it.ToolResult{}, mutationError(fmt.Sprintf("the edited content could not be written to %q", rawPath), err)
 	}
 	finalHash := sha256Hex(encoded)

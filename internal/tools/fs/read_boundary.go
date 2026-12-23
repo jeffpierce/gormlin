@@ -71,14 +71,15 @@ func readDenied(err error) bool {
 
 // OpenRead opens path for an fs read. At the Project tier the boundary opens
 // it and confirms the open handle is where the check looked, so a link changed
-// after the check cannot lead the read out. A refusal is a CodeDenied tool
-// error in plain words; an open failure is returned as is.
+// after the check cannot lead the read out. At the others the file is the one
+// the operator's path rules decided about, when there are any. A refusal is a
+// CodeDenied tool error in plain words; an open failure is returned as is.
 func OpenRead(ctx context.Context, action, path string) (*os.File, error) {
-	boundary := tools.ReadBoundaryFrom(ctx)
-	if boundary == nil {
-		return os.Open(path)
+	open := func(path string) (*os.File, tools.ReadVerdict, error) { return tools.OpenDecided(ctx, path) }
+	if boundary := tools.ReadBoundaryFrom(ctx); boundary != nil {
+		open = boundary.OpenDecided
 	}
-	file, verdict, err := boundary.OpenDecided(path)
+	file, verdict, err := open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +96,22 @@ func readRefused(ctx context.Context, action string, verdict tools.ReadVerdict) 
 		ReadPathClass: verdict.PathClass, ReadRule: verdict.Rule, ReadCause: verdict.Cause}
 }
 
+// ruledOut is a refusal of what the path rules did not decide about, which is
+// logged where it was decided and nowhere else.
+func ruledOut(err error) bool {
+	var refusal *Error
+	return errors.As(err, &refusal) && refusal.Refused && refusal.ReadRule == tools.ReadRulePermission
+}
+
 func logReadRefusal(ctx context.Context, action string, verdict tools.ReadVerdict) {
-	slog.InfoContext(ctx, "fs read refused by the project read boundary", append([]any{"module", fsModule, "action", action,
-		"operation_id", string(tools.ExecutionContextFrom(ctx).OperationID), "decision", "refused", "receipt", true}, verdict.Attrs()...)...)
+	message, attrs := "fs read refused by the project read boundary", verdict.Attrs()
+	if verdict.Rule == tools.ReadRulePermission {
+		message = "fs read refused: its path does not lead to a file the operator's rules decided about"
+		if action != "read" {
+			message = "fs change refused: its path does not lead to what the operator's rules decided about"
+			attrs = append(attrs[:len(attrs)-1], "that place was not changed") // the effect comes last
+		}
+	}
+	slog.InfoContext(ctx, message, append([]any{"module", fsModule, "action", action,
+		"operation_id", string(tools.ExecutionContextFrom(ctx).OperationID), "decision", "refused", "receipt", true}, attrs...)...)
 }
