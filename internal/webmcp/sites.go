@@ -39,7 +39,10 @@ type SitesResult struct {
 	Sites      []SiteSummary `json:"sites"`
 	Total      int           `json:"total"`
 	Unreadable int           `json:"unreadable"`
-	ObservedAt time.Time     `json:"observed_at"`
+	// Withheld counts sites the tool family left out: local pages the agent
+	// may not read.
+	Withheld   int       `json:"withheld,omitempty"`
+	ObservedAt time.Time `json:"observed_at"`
 }
 
 // Sites searches the discovery index: which sites offered a tool like this,

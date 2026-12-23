@@ -41,6 +41,13 @@ func (s *Service) Execute(ctx context.Context, p Prepared) (CallResult, error) {
 	if werr != nil {
 		return CallResult{}, s.refuse(c, &consent, werr, started)
 	}
+	// Consent can have waited: the page's file or its rule may have changed.
+	if err := checkPage(ctx, p.frameURL); err != nil {
+		s.log.Info("webmcp.call.refused", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
+			"delivery", seam.WebMCPDeliveryNotStarted, "effect_uncertain", false,
+			"cause", "page_check_failed", "elapsed_ms", time.Since(started).Milliseconds())
+		return CallResult{}, err
+	}
 	return s.dispatch(ctx, c, consent, started)
 }
 

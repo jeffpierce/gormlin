@@ -6,7 +6,7 @@ package main
 // root's settings.json and the Palace are its durable homes.
 //
 // ORDER: startWebMCP runs inside Start after the ownership authority exists and
-// before any tool family is registered, any saved tab is restored or the
+// before the page tools are registered, any saved tab is restored or the
 // homepage is loaded. So the first page's hello reaches the service, and
 // b.webmcp is written before any reader (tool calls, fan-out, the bridge) runs.
 
@@ -18,6 +18,7 @@ import (
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
+	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 	webmcptools "github.com/jeffpierce/gormlin/internal/tools/webmcp"
 	"github.com/jeffpierce/gormlin/internal/webmcp"
 )
@@ -26,11 +27,11 @@ import (
 // target tab waits for the operator (options.requestUserInteraction).
 const causeWebMCPInteractionOpen = "webmcp_user_interaction_open"
 
-// startWebMCP builds the host service over the attached CEF host, makes it the
-// page sink and registers the webmcp agent family. b.webmcpConfig carries the
-// durable homes (window_normal_browser.go); this fills the two ports only the
-// started browser has.
-func (b *browserWiring) startWebMCP(ctx context.Context, reg *tools.Registry, host *cef.Host) error {
+// startWebMCP builds the host service over the attached CEF host and makes it
+// the page sink. b.webmcpConfig carries the durable homes
+// (window_normal_browser.go); this fills the two ports only the started
+// browser has. registerWebMCPTools registers the agent family.
+func (b *browserWiring) startWebMCP(ctx context.Context, host *cef.Host) error {
 	if b.webmcp == nil {
 		cfg := b.webmcpConfig
 		cfg.Pages = webmcpPagePort{host: host}
@@ -42,12 +43,19 @@ func (b *browserWiring) startWebMCP(ctx context.Context, reg *tools.Registry, ho
 		}
 	}
 	svc := b.webmcp
-	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc, AgentsMayAct: b.agentsMayActInBrowser, BeginAction: b.beginWebMCPAgentAction}); err != nil {
-		return fmt.Errorf("browser wiring: %w", err)
-	}
 	host.SetWebMCPSink(secureWebMCPSink{WebMCPPageSink: svc, b: b})
 	b.log.Info("webmcp wiring ready", "module", string(seam.ModuleBrowserWebMCP), "receipt", true,
 		"stage", "browser-wiring", "tool", webmcptools.FamilyName)
+	return nil
+}
+
+// registerWebMCPTools registers the webmcp agent family. pages is the visible
+// browser's family: it decides the page for both.
+func (b *browserWiring) registerWebMCPTools(reg *tools.Registry, pages *browsertools.Family) error {
+	if err := webmcptools.Register(reg, &webmcptools.Family{Host: b.webmcp, AgentsMayAct: b.agentsMayActInBrowser,
+		BeginAction: b.beginWebMCPAgentAction, GuardPage: pages.GuardPageTools}); err != nil {
+		return fmt.Errorf("browser wiring: %w", err)
+	}
 	return nil
 }
 
@@ -99,6 +107,7 @@ func (p webmcpPagePort) Post(ctx context.Context, handle int32, target seam.Brow
 func (b *browserWiring) beginWebMCPAgentAction(ctx context.Context, action string) (context.Context, func() error, error) {
 	b.mu.Lock()
 	handle := b.activeHandle
+	binding := browserTargetBinding{handle: handle, targetID: b.targetID, generation: b.generation}
 	secure := b.tabs[handle] != nil && b.tabs[handle].Secure
 	check, err := b.privateReadLocked(ctx, "browser.webmcp_"+action, b.tabs[handle])
 	b.mu.Unlock()
@@ -107,6 +116,7 @@ func (b *browserWiring) beginWebMCPAgentAction(ctx context.Context, action strin
 			err = b.driveSiteTab(ctx, handle, "webmcp_call") // the page's tool acts for the agent
 		}
 	}
+	ctx = withBrowserTarget(ctx, binding) // the page checks read this tab's document
 	return webmcp.WithSelectedTab(ctx, int32(handle), check), check, err
 }
 

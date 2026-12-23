@@ -47,6 +47,7 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 	s.mu.Lock()
 	e, found := s.entryFor(tab.Handle)
 	var recs []toolRec
+	frameURL := tab.URL
 	if !found || e.state == seam.WebMCPRegistryNone {
 		out.RegistryState = seam.WebMCPRegistryNone
 		out.Origin, out.URL, out.Cause = s.noneView(tab.URL, e)
@@ -55,8 +56,12 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 		out.Origin, out.URL, out.ExecutionContext = e.origin, s.redactURL(e.frameURL), &ctx
 		out.RegistryState, out.Cause = e.state, e.unavailableCause()
 		recs = append(recs, e.tools...)
+		frameURL = e.frameURL
 	}
 	s.mu.Unlock()
+	if err := checkPage(ctx, frameURL); err != nil {
+		return ListResult{}, err
+	}
 
 	if len(recs) > 0 {
 		set, werr := s.readGrants()

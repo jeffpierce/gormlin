@@ -34,16 +34,17 @@ type hostFailure struct {
 // input, so it does not take the browser input-ownership lease: the operator's
 // own input stays enabled (they answer the page's requestUserInteraction and
 // press the submit button of a form it filled). The host service still binds
-// the active tab and document context and allows one call per tab.
-func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) (tools.ToolResult, error) {
+// the active tab and document context and allows one call per tab. pageText
+// tells a result that holds what the page wrote from a host-authored one.
+func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) (result tools.ToolResult, pageText bool, err error) {
 	execution := tools.ExecutionContextFrom(ctx)
 	if execution.AcceptedOrigin == nil {
-		return tools.ToolResult{}, &Error{Code: CodeDenied, Action: "call", Message: "accepted operation identity is unavailable"}
+		return tools.ToolResult{}, false, &Error{Code: CodeDenied, Action: "call", Message: "accepted operation identity is unavailable"}
 	}
 	execution.ToolCallID = call.ID
 	ctx = tools.WithExecutionContext(ctx, execution)
 	if ok, cause := f.AgentsMayAct(); !ok {
-		return tools.ToolResult{}, &Error{Code: CodeDenied, Action: "call",
+		return tools.ToolResult{}, false, &Error{Code: CodeDenied, Action: "call",
 			Message: "the operator holds the browser (" + cause + "); a site tool runs only after they choose Allow agent"}
 	}
 	var snapshot atomic.Pointer[webmcp.Audit]
@@ -58,7 +59,7 @@ func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) 
 			StandingAgentID: execution.StandingAgentID, ToolCallID: call.ID},
 	})
 	if err != nil {
-		return tools.ToolResult{}, err
+		return tools.ToolResult{}, false, err
 	}
 	ctx, stop := operationContext(ctx, execution.OperationDone)
 	defer stop()
@@ -66,16 +67,19 @@ func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) 
 	res, err := f.Host.Execute(ctx, prepared)
 	var failed *webmcp.CallFailure
 	if errors.As(err, &failed) {
-		return frameCall(ctx, failed.Audit, hostFailure{Code: failed.Err.Code, Cause: failed.Err.Cause, Detail: failed.Err.Detail,
+		result, err = frameCall(ctx, failed.Audit, hostFailure{Code: failed.Err.Code, Cause: failed.Err.Cause, Detail: failed.Err.Detail,
 			Delivery: failed.Err.Delivery, EffectUncertain: failed.Err.EffectUncertain}, true, false)
+		return result, false, err
 	}
 	if err != nil {
-		return tools.ToolResult{}, err
+		return tools.ToolResult{}, false, err
 	}
 	if res.PageError != nil {
-		return frameCall(ctx, res.Audit, pageErrorResult{Code: seam.CodeWebMCPPageError, Error: *res.PageError}, true, true)
+		result, err = frameCall(ctx, res.Audit, pageErrorResult{Code: seam.CodeWebMCPPageError, Error: *res.PageError}, true, true)
+		return result, true, err
 	}
-	return frameCall(ctx, res.Audit, res, false, true)
+	result, err = frameCall(ctx, res.Audit, res, false, true)
+	return result, true, err
 }
 
 // frameCall prints the host-authored audit block, then the body. Only a body

@@ -38,6 +38,7 @@ type Prepared struct {
 	context  seam.BrowserReadContext
 	origin   string
 	url      string // redacted
+	frameURL string // as the browser named it; for checkPage only
 	private  bool
 	tool     toolRec
 	input    json.RawMessage

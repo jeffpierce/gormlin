@@ -44,6 +44,24 @@ func CheckSelectedTab(ctx context.Context) error {
 	return nil
 }
 
+type pageCheckKey struct{}
+
+// WithPageCheck has check decide the page an action uses, named by the address
+// its registry entry was made for, before its tools are returned or run. The
+// tab owner's page can be another one by then: a released entry is cleared
+// from a queue.
+func WithPageCheck(ctx context.Context, check func(frameURL string) error) context.Context {
+	return context.WithValue(ctx, pageCheckKey{}, check)
+}
+
+// checkPage can ask the operator and reads the disk. Never call it under s.mu.
+func checkPage(ctx context.Context, frameURL string) error {
+	if check, ok := ctx.Value(pageCheckKey{}).(func(string) error); ok && check != nil {
+		return check(frameURL)
+	}
+	return nil
+}
+
 // Tabs is the tab owner's view. Active is false when the Browser has no active
 // tab. Lookup finds a tab by cef handle, false once it is closed.
 type Tabs interface {
