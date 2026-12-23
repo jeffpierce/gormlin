@@ -248,8 +248,6 @@ func decodeNativeTarget(raw string) (QualifiedTarget, error) {
 		Rect   Rect   `json:"rect"`
 		Hazard string `json:"hazard"`
 		Reason string `json:"reason"`
-		// SingleLine is Target.SingleLine.
-		SingleLine bool `json:"single_line"`
 	}
 	if strings.TrimSpace(raw) == "" {
 		return QualifiedTarget{}, &NativeReadError{Code: "result_type", cause: errors.New("empty result")}
@@ -264,7 +262,7 @@ func decodeNativeTarget(raw string) (QualifiedTarget, error) {
 		}
 		return QualifiedTarget{}, &NativeReadError{Code: code, cause: errors.New("target was not measurable")}
 	}
-	return QualifiedTarget{Target: Target{Rect: envelope.Rect, Hazard: envelope.Hazard, Reason: envelope.Reason, SingleLine: envelope.SingleLine}, URL: envelope.URL, Title: envelope.Title}, nil
+	return QualifiedTarget{Target: Target{Rect: envelope.Rect, Hazard: envelope.Hazard, Reason: envelope.Reason}, URL: envelope.URL, Title: envelope.Title}, nil
 }
 
 func nativeLimits() ReadLimits {

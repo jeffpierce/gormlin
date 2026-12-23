@@ -166,7 +166,6 @@ type Target struct {
 	Rect       Rect                    `json:"rect"`
 	Hazard     string                  `json:"hazard,omitempty"`
 	Reason     string                  `json:"reason,omitempty"`
-	SingleLine bool                    `json:"single_line,omitempty"` // the text goes to an input element
 	Context    seam.BrowserReadContext `json:"context"`
 	URL        string                  `json:"url"`
 	Title      string                  `json:"title"`

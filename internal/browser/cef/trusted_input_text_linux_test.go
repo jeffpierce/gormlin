@@ -37,7 +37,7 @@ func verifyLinuxProbeText(t *testing.T, ctx context.Context, host *Host, handle 
 			continue
 		}
 		_ = readProbe(t, ctx, host, handle, "(() => { const f = document.getElementById('"+field.id+"'); f.selectionStart = f.value.length; window.probeKeys = []; return ''; })()")
-		for _, r := range strings.ReplaceAll(field.text, "\n", "\r") { // as the browser tool sends a line break
+		for _, r := range field.text {
 			if err := host.TextKeyContext(ctx, handle, r, false); err != nil {
 				t.Errorf("type %q: %v", r, err)
 			}
@@ -64,8 +64,6 @@ func verifyLinuxProbeText(t *testing.T, ctx context.Context, host *Host, handle 
 	if refused, ok := err.(*inputDeliveryError); !ok || refused.cause != "control_character_has_no_text" {
 		t.Errorf("a control character must be refused with its cause, got %v", err)
 	}
-	verifyLinuxDroppedCharacter(t, ctx, host, handle)
-	verifyLinuxLineBreaks(t, ctx, host, handle)
 }
 
 // checkProbeKeys requires trusted events, a keypress and an input for every

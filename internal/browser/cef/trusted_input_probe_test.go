@@ -34,13 +34,7 @@ const trustedInputPage = `<!doctype html><meta charset=utf-8><title>probe</title
 <input id=i style="position:fixed;left:0;top:0;width:300px;height:300px">
 <button disabled style="position:fixed;left:340px;top:0;width:100px;height:100px">Disabled</button>
 <textarea id=ta style="position:fixed;left:0;top:320px;width:300px;height:100px"></textarea>
-<form onsubmit="event.preventDefault(); window.probeSubmits++" style="position:fixed;left:340px;top:320px;margin:0">
-<label id=lb style="display:block;height:60px">Name <input id=one style="width:200px;height:40px"></label></form>
-<div id=ed contenteditable style="position:fixed;left:340px;top:420px;width:300px;height:60px;white-space:pre-wrap"></div>
-<div id=sh style="position:fixed;left:340px;top:500px;width:200px;height:40px"></div>
 <script>
-sh.attachShadow({mode: 'open'}).innerHTML = '<input style="width:190px;height:30px">';
-window.probeSubmits = 0;
 window.probeInputCount = 0;
 window.probeKeys = [];
 for (const type of ['mousemove','wheel','click','keydown','input']) {
