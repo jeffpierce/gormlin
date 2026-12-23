@@ -77,6 +77,38 @@ func (h measuredInputHost) Key(ctx context.Context, event KeyEvent) error {
 	return nil
 }
 
+func TestTypeIntoSelectorLineBreaks(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, units string
+		singleLine        bool
+	}{
+		{"one line refuses LF", "ab\ncd", "", true},
+		{"one line refuses CRLF", "ab\r\n", "", true},
+		{"one line refuses CR", "\rab", "", true},
+		{"one line takes text without a break", "ab", "move click a b", true},
+		{"many lines take each break once", "a\r\nb\nc\rd\n\r\n", `move click a \r b \r c \r d \r \r`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := Target{SingleLine: tc.singleLine, ObservedAt: "now",
+				Context: seam.BrowserReadContext{BrowserID: 7, FrameID: "frame", RendererID: "renderer", ContextID: "context"}}
+			var received []string
+			family := Family{DOM: measuredInputDOM{target: target}, Host: measuredInputHost{observe: func(_ context.Context, unit string) {
+				received = append(received, strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(unit))
+			}}}
+			_, err := family.typeIntoSelector(context.Background(), map[string]any{"selector": "#f", "text": tc.text})
+			if got := strings.Join(received, " "); got != tc.units {
+				t.Errorf("input units = %q, want %q", got, tc.units)
+			}
+			var refusal *Error
+			refused := errors.As(err, &refusal) && refusal.Code == "ERR-BROWSER-INPUT-LINE-BREAK" && !refusal.EffectUncertain() &&
+				strings.Contains(refusal.Message, "submit:true")
+			if refused != (tc.units == "") || !refused && err != nil {
+				t.Errorf("error = %v, want refused %t", err, tc.units == "")
+			}
+		})
+	}
+}
+
 func TestTypeIntoSelectorBindsMeasuredDocument(t *testing.T) {
 	target := Target{
 		Context:    seam.BrowserReadContext{BrowserID: 7, FrameID: "frame", RendererID: "renderer", ContextID: "context"},

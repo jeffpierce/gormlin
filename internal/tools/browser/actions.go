@@ -158,6 +158,10 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 	if refuseErr != nil {
 		return tools.ToolResult{}, refuseErr
 	}
+	text, err = textForTarget(ctx, target, selector, text)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
 	cx, cy := target.Rect.Center()
 	// The host correlates every native unit to the measured renderer context.
 	inputCtx, dispatchID := withInputDispatch(seam.WithBrowserInputContext(ctx, target.Context), "type_into_selector", append(targetRectAttrs(target),

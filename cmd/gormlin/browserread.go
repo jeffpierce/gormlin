@@ -117,7 +117,7 @@ func resolveTarget(ctx context.Context, read dom.NativeEvaluator, selector strin
 	return browsertools.Target{
 		Rect: browsertools.Rect{X: float64(target.Rect.X), Y: float64(target.Rect.Y),
 			Width: float64(target.Rect.Width), Height: float64(target.Rect.Height)},
-		Hazard: target.Hazard, Reason: target.Reason,
+		Hazard: target.Hazard, Reason: target.Reason, SingleLine: target.SingleLine,
 		Context: target.Context, URL: target.URL, Title: target.Title, ObservedAt: target.ObservedAt,
 	}, nil
 }

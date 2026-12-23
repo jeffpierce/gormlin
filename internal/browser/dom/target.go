@@ -15,4 +15,6 @@ type Target struct {
 	Rect   Rect   `json:"rect"`
 	Hazard string `json:"hazard,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// SingleLine: a click on the target's centre focuses an input element.
+	SingleLine bool `json:"single_line,omitempty"`
 }

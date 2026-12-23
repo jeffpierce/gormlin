@@ -19,7 +19,9 @@ import (
 // TextKeyContext types one character, or presses Enter. A character on a US
 // keyboard is a key down, its text and the key up, with Shift where that key
 // needs it. Any other character, a tab and a line break are the text alone: no
-// key is claimed for them. Enter carries the keycode resolved from the live X
+// key is claimed for them. A line break is a carriage return; Blink ignores a
+// typed LF. Only its keypress confirms a character: a key down or up says
+// nothing about the text. Enter carries the keycode resolved from the live X
 // server on the CEF UI thread.
 func (h *Host) TextKeyContext(ctx context.Context, handle Handle, character rune, isEnter bool) error {
 	if isEnter {
@@ -39,9 +41,20 @@ func (h *Host) TextKeyContext(ctx context.Context, handle Handle, character rune
 	if character < 0 || character > 0x10FFFF || character >= 0xD800 && character <= 0xDFFF {
 		return errors.New("cef: invalid Unicode character")
 	}
-	if character == '\n' {
-		character = '\r' // Blink puts a line break in for a typed CR and ignores LF.
-	}
+	return h.sendTextKey(ctx, handle, textKeyFor(character))
+}
+
+// textKey is one character to type: its key if a US keyboard has one, the
+// events to send, and the event that confirms it.
+type textKey struct {
+	character rune
+	units     []uint16
+	key       usKey
+	events    []int32
+	spec      observedInputSpec
+}
+
+func textKeyFor(character rune) textKey {
 	units := utf16.Encode([]rune{character})
 	spec := observedInputSpec{unit: "key", kind: observeCharacters, first: int32(units[0])}
 	if len(units) == 2 {
@@ -50,16 +63,19 @@ func (h *Host) TextKeyContext(ctx context.Context, handle Handle, character rune
 	key, hasKey := usKeyFor(character)
 	events := []int32{KeyChar}
 	if hasKey {
-		spec = observedInputSpec{unit: "key", kind: observeStroke, first: key.windows, second: int32(units[0])}
 		events = []int32{KeyRawKeyDown, KeyChar, KeyUp}
 	}
-	return h.observeInput(ctx, handle, spec, func() error {
-		if character < ' ' && character != '\t' && character != '\r' || character == 0x7F {
+	return textKey{character: character, units: units, key: key, events: events, spec: spec}
+}
+
+func (h *Host) sendTextKey(ctx context.Context, handle Handle, k textKey) error {
+	return h.observeInput(ctx, handle, k.spec, func() error {
+		if k.character < ' ' && k.character != '\t' && k.character != '\r' || k.character == 0x7F {
 			return &inputDeliveryError{code: "native_key_refused", cause: "control_character_has_no_text"}
 		}
-		for i, event := range events {
-			if C.shim_linux_text_event(C.int(handle), C.int(event), C.int(key.windows), C.int(key.modifiers), C.uint(key.dom),
-				C.uint(character), (*C.ushort)(unsafe.Pointer(&units[0])), C.int(len(units))) == 0 {
+		for i, event := range k.events {
+			if C.shim_linux_text_event(C.int(handle), C.int(event), C.int(k.key.windows), C.int(k.key.modifiers), C.uint(k.key.dom),
+				C.uint(k.character), (*C.ushort)(unsafe.Pointer(&k.units[0])), C.int(len(k.units))) == 0 {
 				return h.refuseInputHost(ctx, handle, "key", i > 0)
 			}
 		}

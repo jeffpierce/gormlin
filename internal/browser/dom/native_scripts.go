@@ -166,7 +166,7 @@ try {
   if(rect.width<=0||rect.height<=0||style.visibility==="hidden"||style.display==="none"){
     return JSON.stringify({error:"not_visible"});
   }
-  var hazard="",reason="",cx=Math.round(rect.left+rect.width/2),cy=Math.round(rect.top+rect.height/2);
+  var hazard="",reason="",field=null,cx=Math.round(rect.left+rect.width/2),cy=Math.round(rect.top+rect.height/2);
   if(rect.left<0||rect.top<0||rect.right>innerWidth||rect.bottom>innerHeight){
     hazard="off-viewport";reason="target rectangle is outside the viewport";
   }else if(el.disabled||el.getAttribute("aria-disabled")==="true"){
@@ -175,6 +175,17 @@ try {
     var hit=document.elementFromPoint(cx,cy);
     if(!hit||(hit!==el&&!el.contains(hit))){
       hazard="covered";reason="target centre is covered by another element";
+    }
+    // field is what a click there focuses: inside open shadow roots, or a label's control.
+    field=hit;
+    while(field&&field.shadowRoot){
+      var inner=field.shadowRoot.elementFromPoint(cx,cy);
+      if(!inner||inner===field)break;
+      field=inner;
+    }
+    if(field&&field.localName!=="input"&&field.localName!=="textarea"&&!field.isContentEditable){
+      var label=field.closest("label");
+      if(label&&label.control)field=label.control;
     }
   }
   if(!hazard&&el.tagName==="SELECT"){
@@ -189,7 +200,7 @@ try {
     ok:true,url:String(location.href||"").substring(0,4096),
     title:String(document.title||"").substring(0,512),
     rect:{x:Math.round(rect.x),y:Math.round(rect.y),width:Math.round(rect.width),height:Math.round(rect.height)},
-    hazard:hazard,reason:reason
+    hazard:hazard,reason:reason,single_line:!!field&&field.localName==="input"
   });
 } catch (_) { return JSON.stringify({error:"evaluation_failed"}); }
 })()`
