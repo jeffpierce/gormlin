@@ -35,7 +35,7 @@ func requalifySummaryView(view string, cursor policySummaryCursor, state policyC
 	pendingBase.ContextSummaryRetry = cursor.RetryPending
 	var pending seam.DispatchRequest
 	var consumed int
-	if view == contextplan.SourceViewAttributed {
+	if !contextplan.LegacySourceView(view) {
 		budget, budgetErr := cursor.summaryBudget()
 		if budgetErr != nil {
 			return plan, seam.DispatchRequest{}, "", budgetErr
@@ -125,7 +125,7 @@ func rebuildAttributedPending(base seam.DispatchRequest, cursor policySummaryCur
 	if err != nil {
 		return seam.DispatchRequest{}, 0, err
 	}
-	pending := contextSummaryRequest(base, contextplan.SourceViewAttributed, cursor.RollingSummary,
+	pending := contextSummaryRequest(base, cursor.SourceView, cursor.RollingSummary,
 		attributedChunkText(source, cursor.SourceOffset, end, spans), out)
 	pending.ContextPreparationInstructions = contextbrief.CompactSummaryInstruction
 	if estimate := contextplan.Estimate(pending); estimate > limit {

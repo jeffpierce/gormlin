@@ -189,7 +189,7 @@ func EstimateBytes(n int) int64 { return (int64(n) + 2) / 3 }
 // entries and closed current-operation tool cohorts until the requested tail
 // budget is met (or no safe unit remains).
 func Prepare(req seam.DispatchRequest, cp *seam.ContextCheckpoint, keepTailTokens int64, views ...string) (Plan, error) {
-	view := SourceViewAttributed
+	view := SourceViewOnce
 	if len(views) > 1 {
 		return Plan{}, errors.New("multiple summary source views requested")
 	}
