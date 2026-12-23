@@ -176,8 +176,10 @@ func (w *insideRules) covers(rulePath, callPath string) bool {
 	if is(w.info) || slices.ContainsFunc(w.above, is) || slices.ContainsFunc(chain, is) {
 		return true
 	}
-	link := len(chain) > 0 && leadsElsewhere(chain[len(chain)-1])
-	return (err != nil || link) && pathid.Covers(rulePath, callPath)
+	if err != nil {
+		return pathid.Covers(rulePath, callPath)
+	}
+	return len(chain) > 0 && w.links[at] != nil && os.SameFile(w.links[at], chain[len(chain)-1]) // a link is itself, not where it leads
 }
 
 func spelledIn(path, folder string) bool { return path == folder || spelledBelow(folder, path) != "" }

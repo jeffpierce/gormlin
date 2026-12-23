@@ -36,7 +36,7 @@ func TestWorkerOnAnOperatorsGrantForOneEndIsAskedAboutTheOther(t *testing.T) {
 	m.ruleFor("chief", "fs", filepath.Dir(m.here), seam.PermissionAsk)
 	m.rule("fs.move", filepath.Join(m.there, "free"), seam.PermissionAlwaysAllow)
 	m.agent, m.chat = "chief", "chief-chat"
-	if _, result := m.asks(m.a("x"), filepath.Join(m.there, "free", "x"), "Allow for this conversation", nil); result.IsError || m.grantScopes() != "path:"+m.a("x") {
+	if _, result := m.asks(m.a("x"), filepath.Join(m.there, "free", "x"), "Allow for this conversation", nil); result.IsError || m.grantScopes() != "path:"+m.a("x")+"|path:"+m.a("x") {
 		t.Fatalf("%s; granted %s", result.Content, m.grantScopes())
 	}
 	m.capture("chief", "chief-chat")
@@ -84,7 +84,7 @@ func TestOrdinaryApprovalOfBothEndsIsRememberedForEach(t *testing.T) {
 			m.rule("fs", m.there, seam.PermissionAsk)
 		}
 		m.capture(m.agent, m.chat)
-		if _, result := m.asks(m.a("x"), m.b("x"), "Allow for this conversation", nil); result.IsError || m.grantScopes() != "path:"+m.a("x")+"|path:"+m.b("x") {
+		if _, result := m.asks(m.a("x"), m.b("x"), "Allow for this conversation", nil); result.IsError || m.grantScopes() != "path:"+m.a("x")+"|path:"+m.b("x")+"|path:"+m.a("x") {
 			t.Fatalf("%s; granted %s", result.Content, m.grantScopes())
 		}
 		m.goes("the same move again", m.a("x"), m.b("x"))

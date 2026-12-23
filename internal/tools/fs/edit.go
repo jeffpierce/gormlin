@@ -152,6 +152,9 @@ func parseEdits(params map[string]interface{}) ([]editOp, error) {
 		if search == "" {
 			return nil, fmt.Errorf("edit %d: \"search\" must be a non-empty string", index+1)
 		}
+		if search == replace {
+			return nil, newToolError("ERR-TOOL-EDIT-NOOP", fmt.Sprintf("edit %d: search and replace are identical", index+1), nil)
+		}
 		result = append(result, editOp{search: search, replace: replace})
 	}
 	return result, nil

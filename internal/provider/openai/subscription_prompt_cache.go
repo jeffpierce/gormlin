@@ -87,7 +87,8 @@ func (o *dispatchObs) promptLayout(ctx context.Context, body []byte) {
 	_, toolsDigest := itemsDigest([]json.RawMessage{wire.Tools})
 	o.log.InfoContext(ctx, "openai subscription prompt layout", "receipt", true, "decision_point", "request_encoding",
 		"tools_bytes", len(wire.Tools), "tools_sha256", toolsDigest, "opening_items", opening, "opening_bytes", openingBytes, "opening_sha256", openingDigest,
-		"conversation_items", closing-opening, "changing_bytes", closingBytes, "prompt_cache_key", wire.PromptCacheKey)
+		"conversation_items", closing-opening, "changing_bytes", closingBytes)
+	o.log.DebugContext(ctx, "openai subscription prompt cache key", "decision_point", "request_encoding", "prompt_cache_key", wire.PromptCacheKey)
 }
 
 func developerItem(raw json.RawMessage) bool {

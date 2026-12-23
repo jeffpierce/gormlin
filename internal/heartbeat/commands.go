@@ -79,6 +79,7 @@ func (s *Store) Delete(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 		return err
 	}
 	delete(s.schedules, string(cmd.ScheduleID))
+	s.alertsMoved = s.alertsMoved || item.BadRun != nil
 	if err = s.persistLocked(); err != nil {
 		s.schedules[string(cmd.ScheduleID)] = item
 		return err
@@ -133,6 +134,11 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 			due = due.UTC()
 		}
 	}
+	if !item.Enabled && cmd.Enabled && item.IntervalSeconds == cmd.IntervalSeconds && item.Cron == cmd.Cron {
+		if due, err = s.resumeDue(item.ScheduleID, timing, due, time.Now().UTC()); err != nil {
+			return out, err
+		}
+	}
 	previous := *item
 	item.PausedBy = ""
 	if !cmd.Enabled {
@@ -143,13 +149,12 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	item.ExpectedConfigRevision, item.IntervalSeconds, item.Cron, item.Prompt, item.Enabled = configRevision, cmd.IntervalSeconds, cmd.Cron, cmd.Prompt, cmd.Enabled
 	item.Trigger = timing.Trigger()
 	item.NextDueAt, item.UpdatedAt = due, time.Now().UTC()
+	s.alertsMoved = s.alertsMoved || item.BadRun != nil // the alert names the agent and the prompt
 	if err = s.persistLocked(); err != nil {
 		*item = previous
 		return out, err
 	}
 	s.log.Info("heartbeat.schedule_updated", append(append([]any{"schedule_id", item.ScheduleID, "revision", item.Revision, "enabled", item.Enabled}, timingFields(item)...),
 		"next_due_at", item.NextDueAt, "command_id", cmd.CommandID)...)
-	out = *item
-	out.Trigger = cloneTrigger(item.Trigger)
-	return out, nil
+	return s.scheduleView(item), nil
 }

@@ -143,7 +143,8 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 	artifactStore := &toolsartifact.Store{Root: filepath.Join(cfg.DataRoot, "artifact-records"), Objects: objects.Store{Root: filepath.Join(cfg.DataRoot, "objects")}}
 	reg.RegisterRich(toolsartifact.Definition(), stamp(toolsartifact.Handler(artifactStore)))
 	reg.MustMountFamily(tools.JobsFamily, tools.Member{Def: toolsjobs.Definition(), Handler: stamp(toolsjobs.Handler(policy, jobs, jobFiles))})
-	reg.RegisterRich(toolswebsearch.Definition(), stamp(toolswebsearch.Handler(policy, configuredBraveKey(authority, log))))
+	// registerStartupBrowserTools replaces this one with the browser its fallback needs.
+	reg.RegisterRich(toolswebsearch.Definition(), stamp(webSearchHandler(authority, log, nil)))
 	imageReads := &objects.Store{Root: filepath.Join(cfg.DataRoot, "objects")} // the store harness_screenshot and computer_use images use
 	reg.RegisterRich(toolsfs.FamilyDefinition(), stamp(func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		return toolsfs.Dispatch(toolsfs.WithImageObjects(callCtx, imageReads), policy, call.Arguments)
@@ -161,6 +162,13 @@ func resolveToolWorkspace(ctx context.Context, cfg config.Config) (workspace.Roo
 		ctx = workspace.Override(ctx, cfg.Tools.WorkspaceRoot)
 	}
 	return workspace.Resolve(ctx, launchDir)
+}
+
+// webSearchHandler serves web_search from the live settings.
+func webSearchHandler(authority *config.Authority, log *slog.Logger, load toolswebsearch.PageLoader) tools.RichHandler {
+	return toolswebsearch.Handler(tools.TierPolicy{}, configuredBraveKey(authority, log), func() bool {
+		return authority != nil && authority.Current().Config.WebSearchDuckDuckGoFallback
+	}, load)
 }
 
 // configuredBraveKey reads the Brave key saved in Admin from the live

@@ -35,7 +35,7 @@ func (s *Service) handleInteraction(ctx context.Context, c *call, w *waitState, 
 		return s.refuseInteraction(ctx, c, msg.InteractionID, seam.WebMCPInteractionCallFull)
 	}
 	now := time.Now().UTC()
-	// No ExpiresAt: the interaction waits for the person until the page
+	// No time limit: the interaction waits for the person until the page
 	// settles it, the person declines, or the call is stopped.
 	oi := &openInteraction{pageID: msg.InteractionID, call: c, view: seam.WebMCPOpenInteraction{
 		InteractionID: seam.NewOpaqueID(), OperationID: c.caller.OperationID, ConversationID: c.caller.ConversationID,

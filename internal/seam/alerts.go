@@ -24,9 +24,13 @@ const (
 	// operator: blocked with a recorded cause, or out of budget. Reason carries
 	// that cause; the event ends when the goal is resumed or stopped.
 	AlertGoalBlocked AlertEventKind = "goal:blocked"
+	// AlertScheduleRun is a schedule whose run ended as failed, interrupted or
+	// held. Title names its agent and prompt, Reason says why in plain words.
+	// It is one event until a run completes or the operator releases the run.
+	AlertScheduleRun AlertEventKind = "schedule:run_failed"
 )
 
-var AlertEventKinds = []AlertEventKind{AlertTaskHolding, AlertCeilingReached, AlertTaskFailed, AlertDAGComplete, AlertSessionBudget, AlertAgentNotify, AlertGoalBlocked}
+var AlertEventKinds = []AlertEventKind{AlertTaskHolding, AlertCeilingReached, AlertTaskFailed, AlertDAGComplete, AlertSessionBudget, AlertAgentNotify, AlertGoalBlocked, AlertScheduleRun}
 
 type AlertChannel string
 
@@ -53,8 +57,8 @@ type AlertChannelCapability struct {
 	Degraded bool `json:"degraded,omitempty"`
 }
 
-// NoticeTitle and NoticeBody are the host-worded text of a hold or blocked-goal
-// event, from the same mapping as the OS toast; empty for every other kind.
+// NoticeTitle and NoticeBody are the host-worded text of a hold, blocked-goal
+// or schedule-run event, from the same mapping as the OS toast; empty for every other kind.
 type AlertEvent struct {
 	HoldID          string                `json:"hold_id,omitempty"`
 	HoldGeneration  int64                 `json:"hold_generation,omitempty"`
@@ -68,6 +72,7 @@ type AlertEvent struct {
 	OperationID     string                `json:"operation_id,omitempty"`
 	ConversationID  string                `json:"conversation_id,omitempty"`
 	GoalID          string                `json:"goal_id,omitempty"`
+	StandingAgentID string                `json:"standing_agent_id,omitempty"`
 	Reason          string                `json:"reason,omitempty"`
 	Title           string                `json:"title,omitempty"`
 	NoticeTitle     string                `json:"notice_title,omitempty"`

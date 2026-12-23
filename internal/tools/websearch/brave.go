@@ -19,9 +19,11 @@ const (
 )
 
 type braveFailure struct {
-	code       string
-	status     int
-	retryAfter time.Duration
+	code         string
+	status       int
+	resetDelay   time.Duration
+	quotaMessage string // what ran out
+	quotaRetry   string // when Brave can answer again
 }
 
 func (e braveFailure) Error() string { return e.code }
@@ -30,19 +32,56 @@ type braveTransportFailure struct{}
 
 func (braveTransportFailure) Error() string { return "Brave request could not be completed" }
 
-func retryAfter(raw string, now time.Time) time.Duration {
-	raw = strings.TrimSpace(raw)
-	if seconds, err := strconv.ParseInt(raw, 10, 64); err == nil && seconds > 0 {
-		const maxDelay = time.Duration(1<<63 - 1)
-		if seconds > int64(maxDelay/time.Second) {
-			return maxDelay
+// Reset windows are ordered: per second, monthly, then optionally organization.
+func resetWindow(raw string, index int) time.Duration {
+	windows := strings.SplitN(raw, ",", 3)
+	if len(windows) <= index {
+		return 0
+	}
+	seconds, err := strconv.ParseUint(strings.TrimSpace(windows[index]), 10, 32)
+	if err != nil {
+		return 0
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+func braveLimit(response *http.Response) braveFailure {
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	// A missing, malformed or truncated envelope falls back to the HTTP status.
+	code := ""
+	if err := json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&envelope); err == nil {
+		code = envelope.Error.Code
+	}
+	reset := response.Header.Get("X-RateLimit-Reset")
+	failure := braveFailure{status: response.StatusCode, code: "ERR-WEB-SEARCH-QUOTA"}
+	switch code {
+	case "QUOTA_LIMITED":
+		when := "at the start of next month"
+		if delay := resetWindow(reset, 1); delay > 0 {
+			when = "on " + time.Now().UTC().Add(delay).Format(time.DateOnly) + " UTC"
 		}
-		return time.Duration(seconds) * time.Second
+		failure.quotaMessage = "Brave's monthly search quota is used up."
+		failure.quotaRetry = "Retrying won't help until it resets " + when + "."
+	case "CREDIT_EXHAUSTED":
+		failure.quotaMessage = "Brave has too little prepaid credit."
+		failure.quotaRetry = "Retrying won't help until the account is topped up."
+	case "USAGE_LIMIT_EXCEEDED":
+		failure.quotaMessage = "Brave reached the account owner's monthly limit."
+		failure.quotaRetry = "Retrying won't help until it resets or the owner raises it."
+	default:
+		if code == "RATE_LIMITED" || response.StatusCode == http.StatusTooManyRequests {
+			failure.code = "ERR-WEB-SEARCH-RATE-LIMIT"
+			failure.resetDelay = resetWindow(reset, 0)
+		} else {
+			failure.quotaMessage = "Brave reported an account limit or billing problem."
+			failure.quotaRetry = "Retrying won't help until the account's billing or limits change."
+		}
 	}
-	if date, err := http.ParseTime(raw); err == nil && date.After(now) {
-		return date.Sub(now)
-	}
-	return 0
+	return failure
 }
 
 // callBrave deliberately does not include the URL, query, credential, or
@@ -76,8 +115,8 @@ func callBrave(ctx context.Context, client *http.Client, endpoint, key, query st
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return empty, status, braveFailure{code: "ERR-WEB-SEARCH-CREDENTIAL", status: status}
-	case http.StatusTooManyRequests:
-		return empty, status, braveFailure{code: "ERR-WEB-SEARCH-RATE-LIMIT", status: status, retryAfter: retryAfter(response.Header.Get("Retry-After"), time.Now())}
+	case http.StatusTooManyRequests, http.StatusPaymentRequired:
+		return empty, status, braveLimit(response)
 	}
 	if status < 200 || status >= 300 {
 		return empty, status, braveFailure{code: "ERR-WEB-SEARCH-PROVIDER", status: status}

@@ -52,7 +52,10 @@ type inboxQueueLog struct {
 	// the items' first lines were appended; RestoreDurableInbox takes it once
 	// and sorts it by each item's saved arrival sequence.
 	replay []inboxQueueLine
-	read   inboxQueueRead
+	// ends is why the file's settled items left the queue, from that read and
+	// from the boot restore (settledBefore).
+	ends map[seam.OpaqueID]string
+	read inboxQueueRead
 	// torn says the file may end inside a line; the next append writes a
 	// newline first.
 	torn bool
@@ -227,7 +230,7 @@ func (q *inboxQueueLog) loadLocked(during string) {
 	if q.loaded {
 		return
 	}
-	q.open, q.replay, q.read = make(map[seam.OpaqueID]bool), nil, inboxQueueRead{}
+	q.open, q.replay, q.ends, q.read = make(map[seam.OpaqueID]bool), nil, make(map[seam.OpaqueID]string), inboxQueueRead{}
 	started := time.Now()
 	defer func() { q.read.elapsed = time.Since(started) }()
 	data, err := os.ReadFile(q.path)
@@ -263,6 +266,7 @@ func (q *inboxQueueLog) loadLocked(during string) {
 				q.read.settled++
 			}
 			delete(q.open, line.ItemID)
+			q.ends[line.ItemID] = line.Cause
 		default:
 			q.read.skipped++
 		}

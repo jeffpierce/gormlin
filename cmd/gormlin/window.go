@@ -10,6 +10,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/heartbeat"
 	"github.com/jeffpierce/gormlin/internal/hostprocess"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -78,6 +79,9 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	if err := registerChildJobs(jobFiles, store); err != nil {
 		return "", preSurfaceFailure("window-jobs", err)
 	}
+	// Install the release reader before any surface can restore the inbox.
+	schedules := heartbeat.NewStore(d.homes, log)
+	store.SetScheduleReleaseReader(schedules.SavedRelease)
 	store.SetStandingAgentAuthority(d.configAuthority)
 	store.SetWorkBindingValidator(d.configAuthority.ValidateWorkBinding)
 	store.SetWorkDispatchValidator(d.configAuthority.ValidateWorkDispatch)
@@ -133,8 +137,8 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	harnessSecure := &harnessSecureProbe{}
 	registerHarnessScreenshot(registry, host, shellHandle, objects, harnessSecure, log)
 	w = &windowStartup{publishedCh: make(chan struct{}), ctx: ctx, cancel: cancel, d: d, startup: startup, computer: computer,
-		harnessSecure: harnessSecure,
-		jobs:          commandJobs, jobFiles: jobFiles, registry: registry, store: store,
+		harnessSecure: harnessSecure, heartbeatStore: schedules,
+		jobs: commandJobs, jobFiles: jobFiles, registry: registry, store: store,
 		surface: surface, objects: objects, lanes: lanes, sh: sh, log: log}
 	if err := w.prepareStartupDAG(); err != nil {
 		cancel(err)

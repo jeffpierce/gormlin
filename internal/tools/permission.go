@@ -73,7 +73,7 @@ func settleAdmittedPermission(ctx context.Context, authority PermissionAuthority
 	}
 	boundID := verdict.ConversationApprovalID()
 	// With several scopes the yes counts for the rules and scopes it was shown.
-	if verdict.Outcome == toolperm.Ask && (execution.OperatorGrant != nil || len(req.Scopes) > 1) {
+	if verdict.Outcome == toolperm.Ask && (execution.OperatorGrant != nil || len(req.Targets()) > 1) {
 		if err := checkOperatorGrant(ctx, execution); err != nil {
 			return refusalOf(call.ID, "operator_grant_revoked", "The operator’s permissions changed while this action waited. No action was taken.")
 		}
@@ -81,7 +81,7 @@ func settleAdmittedPermission(ctx context.Context, authority PermissionAuthority
 		if live.Outcome == toolperm.Deny {
 			return settlePermission(ctx, authority, execution, call, req, live)
 		}
-		if len(req.Scopes) > 1 && live.Outcome == toolperm.Ask && !verdict.Answers(live) {
+		if len(req.Targets()) > 1 && live.Outcome == toolperm.Ask && !verdict.Answers(live) {
 			recordPermission(ctx, req, "ask_changed", live.RuleKey, live.Revision)
 			return refusalOf(call.ID, "permission_rule_changed", "The operator’s permissions changed while this action waited. No action was taken.")
 		}
@@ -116,8 +116,10 @@ func permissionRequest(ctx context.Context, execution ExecutionContext, origin O
 	if req.Scopes = decidedScopes(ctx, resource, origin.WorkspaceRoots); req.Scopes == nil {
 		req.Scopes = permissionScopes(resource, origin.WorkspaceRoots)
 	} else {
-		req.Covers = decidedSeen(ctx).covers
+		req.Covers, req.Held = decidedSeen(ctx).covers, decidedHeld(ctx, resource, origin.WorkspaceRoots)
 	}
+	reads, linked := takenAlong(ctx, family, action, args, resource, origin.WorkspaceRoots)
+	req.Reads, req.Scopes = reads, append(req.Scopes, linked...)
 	return req
 }
 
@@ -132,7 +134,7 @@ func settlePermissionDecision(ctx context.Context, authority PermissionAuthority
 	switch verdict.Outcome {
 	case toolperm.Allow:
 		slog.DebugContext(ctx, "tool permission allowed", "module", "tools", "operation_id", req.OperationID,
-			"tool_call_id", call.ID, "subject", req.Subject(), "scopes", req.Scopes, "source", verdict.Source, "rule", verdict.RuleKey,
+			"tool_call_id", call.ID, "subject", req.Subject(), "scopes", req.Targets(), "source", verdict.Source, "rule", verdict.RuleKey,
 			"scope", verdict.Scope, "config_revision", verdict.Revision)
 		return nil
 	case toolperm.Deny:
@@ -153,10 +155,17 @@ func settlePermissionDecision(ctx context.Context, authority PermissionAuthority
 	if err != nil {
 		return permissionPromptFailed(ctx, call.ID, err)
 	}
-	decision, askErr := authority.Ask(ctx, req, verdict, "")
-	if doneErr := safeToolCompletion(complete, ctx); askErr == nil && doneErr != nil {
-		askErr = doneErr
-	}
+	decision, askErr := func() (decision toolperm.Decision, err error) {
+		defer func() {
+			if doneErr := safeToolCompletion(complete, ctx); doneErr != nil {
+				slog.WarnContext(ctx, "permission wait completion failed", "module", "tools", "tool_call_id", call.ID, "error", doneErr)
+				if err == nil {
+					err = doneErr
+				}
+			}
+		}()
+		return authority.Ask(ctx, req, verdict, "")
+	}()
 	if askErr != nil {
 		return permissionPromptFailed(ctx, call.ID, askErr)
 	}
@@ -192,8 +201,10 @@ func recordPermission(ctx context.Context, req toolperm.Request, decision, rule 
 	unit := diag.UnitFrom(ctx)
 	unit.Set("permission_decision", decision)
 	unit.Set("permission_subject", req.Subject())
-	unit.Set("permission_scopes", strings.Join(req.Scopes, ","))
+	unit.Set("permission_scopes", strings.Join(req.Targets(), ","))
 	unit.Set("permission_rule", rule)
+	unit.Set("permission_held_by_links", int64(len(req.Held)))
+	unit.Set("permission_takes_along", strings.Join(req.Reads, ","))
 	unit.Set("permission_config_revision", fmt.Sprint(revision))
 }
 

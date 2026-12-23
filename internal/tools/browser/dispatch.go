@@ -61,7 +61,19 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 	if err := f.takeStoppedFile(ctx, action); err != nil {
 		return tools.ToolResult{}, err // an earlier action's page; this one was not done
 	}
-	if fileTabRead(action) {
+	if tools.HasLocalReadRules(ctx) && (action == "navigate" || action == "new_tab") {
+		if err := admitFileURL(ctx, action, stringParam(params, "url")); err != nil {
+			return tools.ToolResult{}, err
+		}
+	}
+	tabID := stringParam(params, "tab_id")
+	named := tabID != "" && (action == "switch_tab" || action == "handle_dialog")
+	if named && tools.HasLocalReadRules(ctx) {
+		if err := f.admitNamedTab(ctx, action, tabID); err != nil {
+			return tools.ToolResult{}, err
+		}
+	}
+	if fileTabRead(action) || tools.HasLocalReadRules(ctx) && !named && usesShownPage(action) {
 		// Checked before the read and again on what it returns: a page that
 		// moved to a file outside the boundary while it was read is withheld.
 		before, bound, err := f.shownDocument(ctx, action, time.Now())

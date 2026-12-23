@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -18,7 +19,13 @@ type TabInfo struct {
 	Active  bool   `json:"active"`
 	// Dialog is the JavaScript dialog this tab's page is blocked in, if any.
 	Dialog *DialogInfo `json:"dialog,omitempty"`
+	// Withheld says why a tab showing a protected local file has no address or title.
+	Withheld string `json:"withheld,omitempty"`
+	// TitleFromFile: a local page reported Title, maybe one the tab has left.
+	TitleFromFile bool `json:"-"`
 }
+
+const protectedPageWithheld = "This tab shows a local file the operator's permission rules protect."
 
 // TabList is the tab strip in display order.
 type TabList struct {
@@ -54,8 +61,20 @@ func (f *Family) listTabs(ctx context.Context) (tools.ToolResult, error) {
 		return tools.ToolResult{}, newError(CodeUnknown, "list_tabs", "tab owner is unavailable", nil)
 	}
 	list := f.ListTabs()
+	list.Tabs = slices.Clone(list.Tabs)
+	titlesWithheld, pagesWithheld := 0, 0
+	for i, tab := range list.Tabs {
+		list.Tabs[i] = viewTab(ctx, tab)
+		if list.Tabs[i].Title != tab.Title {
+			titlesWithheld++
+		}
+		if list.Tabs[i].Withheld != "" {
+			pagesWithheld++
+		}
+	}
 	slog.InfoContext(ctx, "browser tabs listed", "module", FamilyModule, "tabs", len(list.Tabs),
-		"active_tab_id", list.ActiveTabID, "target_id", list.TargetID, "generation", list.Generation)
+		"active_tab_id", list.ActiveTabID, "target_id", list.TargetID, "generation", list.Generation,
+		"local_titles_withheld", titlesWithheld, "local_pages_withheld", pagesWithheld)
 	result, err := tools.JSONResult(list)
 	if err != nil {
 		return result, err
@@ -86,7 +105,7 @@ func (f *Family) changeTab(ctx context.Context, action string, params map[string
 		Navigation *navigationResult `json:"navigation,omitempty"`
 	}{TabChangeReceipt: receipt}
 	if receipt.Navigation != nil {
-		nav := viewNavigation(*receipt.Navigation)
+		nav := viewNavigation(ctx, *receipt.Navigation)
 		view.Navigation = &nav
 	}
 	result, err := tools.JSONResult(view)

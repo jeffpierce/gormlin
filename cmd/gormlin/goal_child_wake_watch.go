@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
@@ -34,7 +36,8 @@ func (w *windowStartup) watchGoalChildWakes() {
 	changes, stop := w.childWakeChanges()
 	defer stop()
 	fallback := childWakeFallback
-	lastCause, trigger := "", "startup"
+	trigger := "startup"
+	logged := map[string]bool{} // the causes the previous pass held, so each is logged once and not on every pass
 	for w.ctx.Err() == nil {
 		select { // a change before this pass is read by it
 		case <-changes.C():
@@ -47,10 +50,10 @@ func (w *windowStartup) watchGoalChildWakes() {
 			return
 		}
 		if err == nil {
-			if lastCause != "" {
+			if len(logged) > 0 {
 				w.log.Info("goal child wake retry recovered", "module", "goals", "trigger", trigger)
 			}
-			lastCause = ""
+			logged = map[string]bool{}
 			fallback.Reset()
 			w.log.Debug("goal child wake recheck", "module", "goals", "trigger", trigger, "held", false, "elapsed_ms", elapsed,
 				"next", "only when the child job observer reports a failure")
@@ -62,18 +65,14 @@ func (w *windowStartup) watchGoalChildWakes() {
 			}
 			continue
 		}
-		cause, _ := diag.RedactOperatorSummary(err.Error())
-		if chars := []rune(cause); len(chars) > 512 {
-			cause = string(chars[:512])
+		held := map[string]bool{}
+		for _, cause := range joinedCauses(err) {
+			held[cause.Error()] = true
+			if !logged[cause.Error()] {
+				w.logHeldChildWake(cause)
+			}
 		}
-		if cause == "" {
-			cause = "The child-wake owner returned an error."
-		}
-		if cause != lastCause {
-			lastCause = cause
-			w.log.Warn("goal child wake remains held", "module", "goals", "cause", lastCause,
-				"effect", "retained child wake will be checked again when a goal or a chat inbox changes, without replaying uncertain delivery")
-		}
+		logged = held
 		delay := fallback.Next()
 		w.log.Debug("goal child wake recheck", "module", "goals", "trigger", trigger, "held", true, "elapsed_ms", elapsed,
 			"next", "a goal write or chat inbox change (at most once per gap), the child job observer's failure signal, or the fallback",
@@ -82,6 +81,36 @@ func (w *windowStartup) watchGoalChildWakes() {
 			return
 		}
 	}
+}
+
+// joinedCauses lists the errors of one recovery pass, one per held wake.
+func joinedCauses(err error) []error {
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return []error{err}
+	}
+	var out []error
+	for _, one := range joined.Unwrap() {
+		out = append(out, joinedCauses(one)...)
+	}
+	return out
+}
+
+func (w *windowStartup) logHeldChildWake(err error) {
+	attrs := []any{"module", "goals"}
+	var wake goalruntime.HeldChildWake
+	if errors.As(err, &wake) {
+		attrs, err = append(attrs, "goal_id", wake.GoalID, "job_id", wake.Job.JobID, "job_attempt_id", wake.Job.JobAttemptID), wake.Err
+	}
+	cause, _ := diag.RedactOperatorSummary(err.Error())
+	if chars := []rune(cause); len(chars) > 512 {
+		cause = string(chars[:512])
+	}
+	if cause == "" {
+		cause = "The child-wake owner returned an error."
+	}
+	w.log.Warn("goal child wake remains held", append(attrs, "cause", cause,
+		"effect", "retained child wake will be checked again when a goal or a chat inbox changes, without replaying uncertain delivery")...)
 }
 
 // waitHeldChildWake waits for the next reason to recheck a held wake and names

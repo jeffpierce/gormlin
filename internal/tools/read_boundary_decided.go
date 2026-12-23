@@ -143,11 +143,12 @@ func (b *ReadBoundary) decidedPaths(raw string, roots []string) []string {
 	if err != nil || place == nil {
 		return []string{scopePath(raw, roots)}
 	}
-	var paths []string
+	if place.actsOnLink() {
+		return []string{place.entry.path}
+	}
+	paths := []string{scopePath(raw, roots)}
 	if place.real != nil {
-		paths = append(paths, place.real.path)
-	} else {
-		paths = append(paths, scopePath(raw, roots))
+		paths[0] = place.real.path
 	}
 	if place.unfollowed && place.entry != nil && place.entry.path != paths[0] {
 		paths = append(paths, place.entry.path)

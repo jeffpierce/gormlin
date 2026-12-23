@@ -102,7 +102,7 @@ func TestRuledWalkAsksAboutWhatIsNewAtADeniedPath(t *testing.T) {
 							}
 						}
 						t.Cleanup(func() { testHookBeforeEnumerate = nil })
-						args := map[string]any{"action": action, "directory": "x", "pattern": "**/*"}
+						args := map[string]any{"action": action, "path": "x", "pattern": "**/*"}
 						if action == "search" {
 							args["pattern"] = "."
 						}
@@ -111,7 +111,7 @@ func TestRuledWalkAsksAboutWhatIsNewAtADeniedPath(t *testing.T) {
 							t.Fatalf("nothing was put there: %s", result.Content)
 						}
 						// Where letter case matters the rule names another path, and a direct call goes through.
-						if direct := s.call(tier, map[string]any{"action": "search", "directory": "x/d/" + test.hidden, "pattern": "."}); !direct.IsError {
+						if direct := s.call(tier, map[string]any{"action": "search", "path": "x/d/" + test.hidden, "pattern": "."}); !direct.IsError {
 							if !strings.Contains(test.name, "letter case") {
 								t.Fatalf("a direct call is not denied: %s", direct.Content)
 							}

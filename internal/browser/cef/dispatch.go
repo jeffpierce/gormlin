@@ -185,6 +185,9 @@ func (h *Host) interruptRequest(r *doRequest, cause error) error {
 			return o.Error
 		}
 	}
+	if r.state.Load() == dispatchCancelled {
+		return beforeStartError(cause) // cancelled while queued, its ticket not settled yet
+	}
 	return &DispatchError{Code: "effect_interrupted", EffectStarted: true, Cause: cause}
 }
 

@@ -109,18 +109,20 @@ func (a *Authority) prepareControlSnapshot(cmd seam.ConfigApplyCommand, live Sna
 // caller composing it with other work must undo that work on its own failure.
 // No consumer delivery or success logging occurs here.
 func (a *Authority) ApplyPreparedControl(ctx context.Context, p *PreparedControlChange) (seam.ConfigApplyReceipt, error) {
-	return a.applyPreparedControl(ctx, p, nil)
+	fresh, err := a.applyPreparedControl(ctx, p, nil)
+	return fresh.Receipt(), err
 }
 
 // ApplyPreparedControlSnapshot applies a settings action with a provider
 // coordinator's final candidate snapshot as the one resulting revision.
 func (a *Authority) ApplyPreparedControlSnapshot(ctx context.Context, p *PreparedControlChange, final Snapshot) (seam.ConfigApplyReceipt, error) {
-	return a.applyPreparedControl(ctx, p, &final)
+	fresh, err := a.applyPreparedControl(ctx, p, &final)
+	return fresh.Receipt(), err
 }
 
-func (a *Authority) applyPreparedControl(ctx context.Context, p *PreparedControlChange, final *Snapshot) (seam.ConfigApplyReceipt, error) {
+func (a *Authority) applyPreparedControl(ctx context.Context, p *PreparedControlChange, final *Snapshot) (*PreparedControlChange, error) {
 	if a == nil || a.homes == nil || p == nil || p.authority != a {
-		return seam.ConfigApplyReceipt{}, credentialConfigMismatch("control_candidate_owner")
+		return nil, credentialConfigMismatch("control_candidate_owner")
 	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
@@ -129,10 +131,10 @@ func (a *Authority) applyPreparedControl(ctx context.Context, p *PreparedControl
 
 // applyPreparedControlLocked is applyPreparedControl for a caller that already
 // holds writeMu (the provider command apply).
-func (a *Authority) applyPreparedControlLocked(ctx context.Context, p *PreparedControlChange, final *Snapshot, joined ...map[string]any) (seam.ConfigApplyReceipt, error) {
+func (a *Authority) applyPreparedControlLocked(ctx context.Context, p *PreparedControlChange, final *Snapshot, joined ...map[string]any) (*PreparedControlChange, error) {
 	fresh, err := a.prepareControl(ctx, cloneControlCommand(p.command))
 	if err != nil {
-		return seam.ConfigApplyReceipt{}, err
+		return nil, err
 	}
 	if fresh.receipt.ObservedRevision != p.receipt.ObservedRevision {
 		// Another save landed between preparation and this commit: the patch was
@@ -142,10 +144,10 @@ func (a *Authority) applyPreparedControlLocked(ctx context.Context, p *PreparedC
 	}
 	if final != nil {
 		if fresh.next == nil || final.Revision != fresh.next.Revision || final.Config.BootstrapFileDigest != fresh.next.Config.BootstrapFileDigest {
-			return seam.ConfigApplyReceipt{}, configError(seam.CodeConfigConflict, "joined_control_snapshot", "The joined settings snapshot does not match its prepared action.")
+			return nil, configError(seam.CodeConfigConflict, "joined_control_snapshot", "The joined settings snapshot does not match its prepared action.")
 		}
 		if fresh.receipt.Outcome != "applied" || fresh.receipt.ResultingRevision == nil || *fresh.receipt.ResultingRevision != final.Revision {
-			return seam.ConfigApplyReceipt{}, configError(seam.CodeConfigConflict, "joined_control_receipt", "The joined settings receipt does not match provider publication.")
+			return nil, configError(seam.CodeConfigConflict, "joined_control_receipt", "The joined settings receipt does not match provider publication.")
 		}
 		joined := cloneSnapshot(*final)
 		joined.Config.BootstrapFileLayer = cloneFileLayer(fresh.next.Config.BootstrapFileLayer)
@@ -155,9 +157,9 @@ func (a *Authority) applyPreparedControlLocked(ctx context.Context, p *PreparedC
 	if fresh.next != nil {
 		if err := a.publishLocked(*fresh.next, p.command.Source, joined...); err != nil {
 			a.logConfigItem(p.command, fresh.receipt, err)
-			return seam.ConfigApplyReceipt{}, err
+			return nil, err
 		}
 	}
 	a.logConfigItem(p.command, fresh.receipt, nil)
-	return cloneControlReceipt(fresh.receipt), nil
+	return fresh, nil
 }

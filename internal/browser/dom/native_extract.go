@@ -32,6 +32,10 @@ const (
 	// can grow content (a control character becomes six units).
 	extractMaxPayloadUnits = 6*ExtractContentCapBytes + 64*1024
 
+	// extractMaxURL holds every address fetch_page loads (webfetch maxURLBytes):
+	// the site rules check it, and a cut one may not parse. native_extract_script.go cuts at the same length.
+	extractMaxURL = 8192
+
 	ExtractKindText     = "text"
 	ExtractKindElements = "elements"
 )
@@ -218,7 +222,7 @@ func buildExtraction(req ExtractRequest, head extractHeader, nativeContext seam.
 		Elements: body.Elements, FormValues: normalizeFieldValues(head.FormValues),
 		LabelClips: normalizeTruncationReasons(head.LabelClips), Stats: head.Stats, TakenAt: time.Now().UTC()}
 	out.RootTag, _ = clip(head.RootTag, 64)
-	out.URL, _ = clip(head.URL, nativeMaxURL)
+	out.URL, _ = clip(head.URL, extractMaxURL)
 	out.Title, _ = clip(head.Title, nativeMaxTitle)
 	if out.DocumentReadyState == "" {
 		out.DocumentReadyState = "unavailable"
