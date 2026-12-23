@@ -86,17 +86,6 @@ func TestFusionRRFTieBreakIsDeterministic(t *testing.T) {
 	}
 }
 
-func TestRankAnchorIDs(t *testing.T) {
-	got := RankAnchorIDs([]int64{9, 2}, AnchorKindSymbol)
-	want := []AnchorCandidate{
-		{ID: 9, Rank: 1, Kind: AnchorKindSymbol},
-		{ID: 2, Rank: 2, Kind: AnchorKindSymbol},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("ranked anchor IDs = %+v, want %+v", got, want)
-	}
-}
-
 func rrfTestIDs(candidates []FusedCandidate) []int64 {
 	ids := make([]int64, len(candidates))
 	for i, candidate := range candidates {

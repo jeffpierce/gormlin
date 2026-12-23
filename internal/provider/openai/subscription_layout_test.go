@@ -1,7 +1,10 @@
 package openai
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -138,5 +141,16 @@ func TestSubscriptionPromptCacheKey(t *testing.T) {
 	other.Command.ConversationID = ""
 	if key := layoutOf(t, other).PromptCacheKey; key != nil {
 		t.Errorf("a request with no conversation got key %q", *key)
+	}
+}
+
+func TestPromptLayoutKeyOnlyAtDebug(t *testing.T) {
+	for _, level := range []slog.Level{slog.LevelInfo, slog.LevelDebug} {
+		var logs bytes.Buffer
+		obs := dispatchObs{log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: level}))}
+		obs.promptLayout(context.Background(), []byte(`{"prompt_cache_key":"test-key"}`))
+		if !strings.Contains(logs.String(), `level=INFO msg="openai subscription prompt layout"`) || strings.Contains(logs.String(), "test-key") != (level == slog.LevelDebug) {
+			t.Fatalf("%s: %s", level, logs.String())
+		}
 	}
 }

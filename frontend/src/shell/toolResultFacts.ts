@@ -281,20 +281,19 @@ const errorCauses: Record<string, string> = {
   'ERR-TOOL-DENIED': 'the action was not allowed', 'ERR-TOOL-RUNTIME-UNRESOLVED': 'the requested command runtime is unavailable',
   'ERR-TOOL-HASH-MISMATCH': 'the file changed since it was read', 'ERR-TOOL-PATH': 'the path could not be accessed',
   'ERR-WEB-SEARCH-CREDENTIAL': 'web search credentials are unavailable or were rejected',
-  'ERR-WEB-SEARCH-RATE-LIMIT': 'web search was rate limited', 'ERR-WEB-SEARCH-UNAVAILABLE': 'web search is unavailable',
+  'ERR-WEB-SEARCH-QUOTA': 'Brave search is out of quota or credit. Use the browser to read a search results page instead.',
+  'ERR-WEB-SEARCH-RATE-LIMIT': 'web search is temporarily limited; try again shortly', 'ERR-WEB-SEARCH-UNAVAILABLE': 'web search is unavailable',
   'ERR-WEB-SEARCH-PROVIDER': 'the search provider returned an unusable result', 'ERR-WEB-SEARCH-CANCELLED': 'the search was cancelled or timed out',
   'ERR-PROTOCOL-UNQUALIFIED': 'the request fields were invalid', 'ERR-PROTOCOL': 'the request could not be understood',
 };
-
 export function describeToolFailure(raw: string | undefined): string {
   if (!raw) return 'Gormlin could not complete the request; no cause was returned';
   const structured = row(raw);
   const code = text(structured, 'code', 'reason_code') || raw.match(/\bERR-[A-Z0-9-]+\b/)?.[0] || '';
-  // A structured result without a message names its outcome and reason instead
-  // of being shown as raw JSON (an exec stopped by its deadline has only those).
+  // Without a message, show the outcome and reason instead of raw JSON.
   const cause = text(structured, 'message', 'cause', 'error') || (structured === null ? raw : '');
   const cleaned = cause.replace(/\bERR-[A-Z0-9-]+\s*:?\s*/g, '').trim();
-  if (cleaned !== '' && !/^\{?\s*"?code"?\s*:/.test(cleaned)) return short(cleaned, 120);
+  if (cleaned !== '' && !/^\{?\s*"?code"?\s*:/.test(cleaned)) return short(cleaned, code === 'ERR-WEB-SEARCH-QUOTA' ? 220 : 120);
   if (structured !== null && code !== '' && !code.startsWith('ERR-')) return short(`${words(text(structured, 'outcome') || 'failed')}: ${words(code)}`, 120);
   if (code) return errorCauses[code] ?? 'Gormlin reported a technical problem; the cause was not available';
   return 'Gormlin could not complete the request; no readable cause was returned';

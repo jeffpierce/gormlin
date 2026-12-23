@@ -2,8 +2,9 @@ package palace
 
 // Provenance: ported from the earlier implementation (2026-09-21).
 // Recall stage 5 (rank fusion): reciprocal-rank fusion with offset 60; a
-// negative offset is normalized to that default. Each present arm contributes
-// exactly 1/(k+rank) and a missing arm contributes zero. Within an arm the
+// negative offset is normalized to that default. The lexical and dense arms
+// each contribute 1/(k+rank); the exact-name arm shares 1/(k+1) among the
+// memories that carry the name; a missing arm contributes zero. Within an arm the
 // first occurrence of an ID wins. Raw BM25F scores, cosines, matched fields,
 // anchor kinds and cohort identity are retained as per-arm evidence and never
 // participate in ordering.
@@ -26,23 +27,16 @@ const RRFK = 60
 // AnchorCandidate adapts one exact-anchor hit for rank fusion. AnchorIndex's
 // lookup methods return IDs, so callers attach the kind that produced the hit
 // while retaining the hit's one-based rank.
+//
+// Matches of one exact name are all equally exact, so they have no order of
+// their own: Shared is how many memories carry the matched name, and fusion
+// gives each of them an equal part of one first-place vote. A name only one
+// memory carries keeps the whole vote. Zero means one.
 type AnchorCandidate struct {
-	ID   int64
-	Rank int
-	Kind AnchorKind
-}
-
-// RankAnchorIDs converts the ID-only result of AnchorIndex.Lookup (or one of
-// its kind-specific variants) into ranked candidates without changing order.
-func RankAnchorIDs(ids []int64, kind AnchorKind) []AnchorCandidate {
-	if len(ids) == 0 {
-		return nil
-	}
-	ranked := make([]AnchorCandidate, len(ids))
-	for i, id := range ids {
-		ranked[i] = AnchorCandidate{ID: id, Rank: i + 1, Kind: kind}
-	}
-	return ranked
+	ID     int64
+	Rank   int
+	Kind   AnchorKind
+	Shared int
 }
 
 // FusionArms contains already-ranked outputs from the three retrieval arms.
@@ -81,8 +75,7 @@ type FusionTrace struct {
 //
 // FusionScore is a rank-fusion artifact, not calibrated relevance. It must
 // not be thresholded or compared to a relevance threshold; the sibling
-// relevance gate owns that decision. A missing arm contributes zero, and each
-// present arm contributes exactly 1/(k+rank).
+// relevance gate owns that decision. A missing arm contributes zero.
 type FusedCandidate struct {
 	ID          int64
 	Rank        int
@@ -108,7 +101,7 @@ func FuseRRF(arms FusionArms, k ...int) []FusedCandidate {
 	}
 
 	accumulators := make(map[int64]*fusedCandidateAccumulator)
-	add := func(id int64, rank int) *fusedCandidateAccumulator {
+	add := func(id int64, rank, shared int) *fusedCandidateAccumulator {
 		if rank <= 0 {
 			return nil
 		}
@@ -117,7 +110,7 @@ func FuseRRF(arms FusionArms, k ...int) []FusedCandidate {
 			candidate = &fusedCandidateAccumulator{ID: id}
 			accumulators[id] = candidate
 		}
-		candidate.FusionScore += 1 / (float64(offset) + float64(rank))
+		candidate.FusionScore += 1 / (float64(offset) + float64(rank)) / float64(max(shared, 1))
 		return candidate
 	}
 
@@ -132,7 +125,7 @@ func FuseRRF(arms FusionArms, k ...int) []FusedCandidate {
 		if rank <= 0 {
 			rank = i + 1
 		}
-		candidate := add(id, rank)
+		candidate := add(id, rank, 1)
 		if candidate == nil {
 			continue
 		}
@@ -153,7 +146,7 @@ func FuseRRF(arms FusionArms, k ...int) []FusedCandidate {
 		if rank <= 0 {
 			rank = i + 1
 		}
-		candidate := add(source.ID, rank)
+		candidate := add(source.ID, 1, source.Shared)
 		if candidate == nil {
 			continue
 		}
@@ -171,7 +164,7 @@ func FuseRRF(arms FusionArms, k ...int) []FusedCandidate {
 		}
 		seenDense[id] = struct{}{}
 		rank := i + 1
-		candidate := add(id, rank)
+		candidate := add(id, rank, 1)
 		if candidate == nil {
 			continue
 		}
