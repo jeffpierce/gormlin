@@ -146,7 +146,7 @@ func TestFileTabRules(t *testing.T) {
 			}
 			listing, err := dir.List()
 			dir.Close()
-			if err != nil || len(listing.Entries) != 0 || listing.Notice == "" {
+			if err != nil || len(listing.Entries) != 0 || listing.Notice != "1 entry is closed to this agent by the operator's permission rules and left out." {
 				t.Fatalf("listed protected entry: %+v %v", listing, err)
 			}
 			run("navigate", false)
