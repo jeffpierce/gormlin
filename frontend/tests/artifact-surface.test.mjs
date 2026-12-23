@@ -109,7 +109,7 @@ test('the Artifacts tab sits beside Board, Browser and Jobs and carries the new-
   assert.doesNotMatch(renderToStaticMarkup(createElement(tabs.StageTabBar, { stageTab: 'board', onSelect() {} })), /stage-tab__badge/);
 });
 
-const model = (proposal) => ({ proposal, proposals: [], diffs: new Map(), loading: false, leftNotice: null, actionError: '', actions: [], selected: '', readError: '', olderProposalsError: '', stale: false,
+const model = (proposal) => ({ proposal, proposals: [], loading: false, leftNotice: null, actionError: '', actions: [], selected: '', readError: '', olderProposalsError: '', stale: false,
   journal: { storageError: '', entries: [] }, requestedFile: null, canApprove: false, canOpenEditor: false, approving: false, openingEditor: false, refresh() {}, select() {} });
 const pendingChange = { proposal_id: 'p1', run_id: 'r1', state: 'proposed', intent: 'Rename the widget', created_at: '2026-12-01T00:00:00Z', revision: 1, digest: 'd', repository: 'repo', files: [] };
 const shellValue = (selection) => ({ client: bridge.bridgeArtifactClient(requests([])), conversationId: 'conv', selection, revision: 0, boardSlotVisible: true, select() {}, openInTab() {}, registerSlot: () => () => {} });

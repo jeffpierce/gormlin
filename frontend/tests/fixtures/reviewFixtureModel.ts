@@ -10,9 +10,9 @@ export function reviewFixtureModel(log: (action: string) => void = () => {}): Re
   const journal = { entries: [], storageError: '', find: () => [], pending: () => undefined,
     submit: (intent: { readonly action: string }) => { log(intent.action); return noHost(); }, retry: noHost, clear: async () => {} };
   return {
-    client: {} as HostClient, qualified: true, proposal: changesetProposal, proposals: [changesetProposal], offeredUnlisted: [],
+    client: { reviewQuery: async (query: { readonly path?: string }) => ({ proposal: changesetProposal, diff: changesetDiffs.get(query.path ?? ''), has_more: false }) } as unknown as HostClient, qualified: true, proposal: changesetProposal, proposals: [changesetProposal], offeredUnlisted: [],
     olderProposalsLoading: false, olderProposalsError: '', retryOlderProposals: () => {}, selected: changesetProposal.proposal_id,
-    select: () => {}, selectIn: () => {}, diffs: changesetDiffs, error: '', readError: '', requestedFile: undefined,
+    select: () => {}, selectIn: () => {}, error: '', readError: '', requestedFile: undefined,
     stale: false, loading: false, refresh: () => log('refresh'), actions: [], approving: false, approve: async () => log('approve'), canApprove: true,
     openingEditor: false, openEditor: async (path: string) => log(`open_editor ${path}`), canOpenEditor: true, journal,
   } as unknown as ReviewModel;

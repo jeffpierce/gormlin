@@ -15,8 +15,8 @@ import '../artifacts/artifacts.css';
  * slot then offers Change | Artifact with Change selected and the change's state on its tab, and a new pending change
  * always brings Change back. An artifact never takes the place of a review that is waiting.
  */
-export function BoardReviewSlot({ model, projection, onSelectRetained }: {
-  readonly model: ReviewModel; readonly projection?: ReviewAttributionProjection; readonly onSelectRetained?: (runId: string, proposalId: string) => void;
+export function BoardReviewSlot({ model, projection, onSelectRetained, onClose }: {
+  readonly model: ReviewModel; readonly projection?: ReviewAttributionProjection; readonly onSelectRetained?: (runId: string, proposalId: string) => void; readonly onClose?: () => void;
 }) {
   const surface = useArtifactSurface();
   const register = surface?.registerSlot;
@@ -56,7 +56,7 @@ export function BoardReviewSlot({ model, projection, onSelectRetained }: {
     artifactOpened(selection.receipt, 'board_slot', selection.cause);
   }, [viewerShown, selection, artifact]);
   const viewer = artifact && client ? <ArtifactViewer key={artifact.id} receipt={artifact} client={client} surface="board_slot" /> : null;
-  if (!pending || !viewer) return <ReviewPane model={model} projection={projection} onSelectRetained={onSelectRetained} emptyState={viewer ?? undefined} />;
+  if (!pending || !viewer) return <ReviewPane model={model} projection={projection} onSelectRetained={onSelectRetained} onClose={onClose} emptyState={viewer ?? undefined} />;
   const state = proposal.state.replace(/_/g, ' ');
   return <div className="boardArtifactSlot">
     <div className="boardArtifactSlot__tabs" role="tablist" aria-label="Change and artifact">
@@ -64,8 +64,8 @@ export function BoardReviewSlot({ model, projection, onSelectRetained }: {
       <button type="button" role="tab" aria-selected={tab === 'artifact'} onClick={() => setTab('artifact')}>Artifact{selection && selection.receipt.id === artifact?.id && tab === 'change' && selection.cause !== 'library_select' ? <span className="boardArtifactSlot__dot" aria-label="new"> •</span> : null}</button>
     </div>
     <div className="boardArtifactSlot__panel" role="tabpanel">
-      {tab === 'change' ? <ReviewPane model={model} projection={projection} onSelectRetained={onSelectRetained} />
-        : <><p className="boardArtifactSlot__empty" role="status">A change is waiting for review ({state}). <button type="button" onClick={() => setTab('change')}>Show change</button></p>{viewer}</>}
+      {tab === 'change' ? <ReviewPane model={model} projection={projection} onSelectRetained={onSelectRetained} onClose={onClose} />
+        : <><p className="boardArtifactSlot__empty" role="status">{proposal.state === 'shown' ? 'A diff is open here.' : `A change is waiting for review (${state}).`} <button type="button" onClick={() => setTab('change')}>Show change</button></p>{viewer}</>}
     </div>
   </div>;
 }

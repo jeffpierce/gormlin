@@ -15,7 +15,7 @@ const fixed: Record<string, Record<string, { name: string; action?: string }>> =
     compact_controlled: { name: 'context_compact', action: 'controlled' }, compact_summarize: { name: 'context_compact', action: 'summarize' },
   },
   browser: { fetch_page: { name: 'web_fetch' } },
-  dag: { task_hold: { name: 'dag_hold' }, review_publish: { name: 'review', action: 'publish' }, run_artifacts_publish: { name: 'run_artifacts', action: 'publish' } },
+  dag: { task_hold: { name: 'dag_hold' }, review_publish: { name: 'review', action: 'publish' }, review_show: { name: 'review', action: 'show' }, run_artifacts_publish: { name: 'run_artifacts', action: 'publish' } },
   jobs: { spawn_status: { name: 'subagent', action: 'status' }, spawn_cancel: { name: 'subagent', action: 'cancel' } },
   agents: { list: { name: 'standing_agent', action: 'list' }, get: { name: 'standing_agent', action: 'get' }, retired: { name: 'standing_agent', action: 'retired' },
     save: { name: 'standing_agent', action: 'save' }, retire: { name: 'standing_agent', action: 'retire' }, restore: { name: 'standing_agent', action: 'restore' } },
