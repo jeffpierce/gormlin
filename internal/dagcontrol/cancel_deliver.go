@@ -230,12 +230,15 @@ func (s *Service) recordStop(w dag.CancelWork) {
 		s.flight.end(w.AttemptID, "")
 	} else {
 		// The sweep's list may be older than the record: a response recorded since
-		// has left the map, and its child is not asked again.
-		waiting, err := s.cancelWaits(w.RunID, w.AttemptID)
-		if err == nil && !waiting {
-			s.flight.end(w.AttemptID, "")
-			return
+		// has left the map, and its child is not asked again. One listed as
+		// answered is a stop a restart lost: its child has to be asked again.
+		if w.Answered == "" {
+			if waiting, err := s.cancelWaits(w.RunID, w.AttemptID); err == nil && !waiting {
+				s.flight.end(w.AttemptID, "")
+				return
+			}
 		}
+		var err error
 		if response, err = s.deliverStop(w, "background"); err != nil || response == stopDeliveryPending {
 			return // deliverStop armed the retry
 		}
