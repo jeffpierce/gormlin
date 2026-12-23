@@ -28,7 +28,7 @@ func TestMCPProjection(t *testing.T) {
 		{"unequal", `{"structuredContent":{"n":9007199254740993},"content":[{"type":"text","text":"{\"n\":9007199254740992}"}]}`, 2, false},
 		{"duplicate keys", `{"structuredContent":{"n":1},"content":[{"type":"text","text":"{\"n\":2,\"n\":1}"}]}`, 2, false},
 		{"attachment", `{"content":[{"type":"text","text":"` + strings.Repeat("a", inlineBytes) + `"}]}`, 1, true},
-		{"image", `{"content":[{"type":"image","data":"YQ==","mimeType":"image/png"}]}`, 1, true},
+		{"image", `{"content":[{"type":"image","data":"YQ==","mimeType":"image/png"}]}`, 0, true},
 		{"opaque", `{"content":[{"type":"unknown"}]}`, 1, true},
 		{"display", `{"content":[{"type":"text","text":"hello","description":"` + strings.Repeat("a", 4097) + `"}]}`, 1, true},
 		{"retained", `{"structuredContent":{"n":"` + strings.Repeat("a", inlineBytes) + `"}}`, 0, true},

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jeffpierce/gormlin/internal/jsonsame"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -56,7 +57,8 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 		"generation": call.Generation, "content_block_count": len(remote.Content), "is_error": remote.IsError,
 		"original_result": original, "untrusted_data": true, "security_notice": untrustedcontent.Notice}
 	canonical := &seam.ToolResult{IsError: remote.IsError, OriginalResult: &original}
-	var structuredValue any
+	var structuredValue json.RawMessage
+	hasFrame := false
 	remaining := inlineBytes
 	frames := make([]untrustedcontent.Frame, 0, len(remote.Content)+2)
 	textSidecars := make([]seam.ContentBlock, 0, 2)
@@ -68,7 +70,7 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 		textBlock := framedJSONText("Structured content (JSON):", frame.Text)
 		if len(structured)+len(textBlock.Text) <= remaining {
 			canonical.StructuredContent = structured
-			structuredValue, _ = exactJSON(remote.StructuredContent)
+			structuredValue = remote.StructuredContent
 			remaining -= len(structured) + len(textBlock.Text)
 			textSidecars = append(textSidecars, textBlock)
 			frames = append(frames, frame)
@@ -107,7 +109,8 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 		}
 		// A compatibility copy doesn't consume inline space or become a
 		// spurious attachment. Still scan and count it in the frame receipt.
-		if repeatsStructured(source, structuredValue) {
+		// Compare the original values before invisible-character removal.
+		if structuredValue != nil && source.Type == "text" && jsonsame.Same([]byte(source.Text), structuredValue) {
 			data := blockMetadata(source, index, original, &remaining)
 			if !retainedFields(data) {
 				_, scanned, err := frameBlock(fmt.Sprintf("mcp.%s.%s.block.%d", call.Server, call.Tool, index), seam.ContentBlock{Type: seam.ContentBlockText, Text: source.Text, Data: data})
@@ -140,6 +143,8 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 			block = opaqueBlock("content projection exceeds inline bound", index, original)
 			encoded, _ = json.Marshal(block)
 		} else {
+			// Count only frames kept inline, never metadata or replacement labels.
+			hasFrame = hasFrame || block.Text != ""
 			frames = append(frames, blockFrames...)
 		}
 		remaining -= len(encoded)
@@ -149,7 +154,7 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 	if len(canonical.Content.Blocks) == 0 {
 		canonical.Content = seam.TextContent("")
 	}
-	metadata["model_view"] = modelView(canonical.Content.Blocks, metadata)
+	metadata["model_view"] = modelView(canonical.Content.Blocks, metadata, hasFrame || len(textSidecars) != 0)
 	canonical.Metadata, err = json.Marshal(metadata)
 	if err != nil {
 		return tools.ToolResult{}, err

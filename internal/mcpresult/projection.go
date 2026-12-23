@@ -3,7 +3,6 @@ package mcpresult
 import (
 	"bytes"
 	"encoding/json"
-	"reflect"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -52,79 +51,16 @@ func modelMeta(raw []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// Compare before invisible-character removal. Duplicate object members are
-// ambiguous; never drop a block on a last-key-wins or rounded-number match.
-func exactJSON(raw []byte) (any, bool) {
-	if !json.Valid(raw) {
-		return nil, false
-	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	return jsonValue(d)
-}
-
-func jsonValue(d *json.Decoder) (any, bool) {
-	token, err := d.Token()
-	if err != nil {
-		return nil, false
-	}
-	switch token {
-	case json.Delim('{'):
-		object := map[string]any{}
-		for d.More() {
-			key, err := d.Token()
-			if err != nil {
-				return nil, false
-			}
-			name := key.(string)
-			if _, exists := object[name]; exists {
-				return nil, false
-			}
-			value, ok := jsonValue(d)
-			if !ok {
-				return nil, false
-			}
-			object[name] = value
-		}
-		_, err = d.Token()
-		return object, err == nil
-	case json.Delim('['):
-		var array []any
-		for d.More() {
-			value, ok := jsonValue(d)
-			if !ok {
-				return nil, false
-			}
-			array = append(array, value)
-		}
-		_, err = d.Token()
-		return array, err == nil
-	default:
-		return token, true
-	}
-}
-
-func repeatsStructured(block remoteBlock, structured any) bool {
-	if structured == nil || block.Type != "text" {
-		return false
-	}
-	value, ok := exactJSON([]byte(block.Text))
-	return ok && reflect.DeepEqual(value, structured)
-}
-
 // Bind the decision before hydration can replace an attachment with text.
-// Only plain framed text is guaranteed to reach every provider intact.
-func modelView(blocks []seam.ContentBlock, metadata map[string]any) map[string]any {
-	framed, complete := false, true
+// Framing is independent of completeness: an attachment can have a framed label.
+func modelView(blocks []seam.ContentBlock, metadata map[string]any, framed bool) map[string]any {
+	complete := true
 	for key := range metadata {
 		if strings.HasSuffix(key, "_retained_in") || key == "content_blocks_retained_from" {
 			complete = false
 		}
 	}
 	for _, b := range blocks {
-		if b.Type == seam.ContentBlockText && b.Text != "" {
-			framed = true
-		}
 		if b.Type != seam.ContentBlockText && !(b.Type == seam.ContentBlockResource && b.URI == "" && b.Text != "") {
 			complete = false
 		}
