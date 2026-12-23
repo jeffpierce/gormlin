@@ -19,6 +19,7 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 		if err := ctx.Err(); err != nil {
 			return "", "", attempts, err
 		}
+		budget.Cuts = 0
 		offset := len(plan.Source) - len(remaining)
 		request, consumed, estimated, err := nextSummarySourceChunk(base, plan.SourceView, summary, plan.Source, remaining, budget.inputLimit(outputTokens), outputTokens)
 		if err != nil && !cannotFrameSummaryChunk(plan.SourceView, err) {
@@ -41,7 +42,7 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 			// The full instruction leaves no room for source in this window: try the compact one.
 			job.summaryCard.phase(fmt.Sprintf("summarizing chunk %d with the compact brief (full instruction does not fit the window)", index+1))
 			candidate, used, lastEstimate, chunkAttempts, sent, summaryErr = a.summarizeUnframedChunk(ctx, job, adapter,
-				base, plan, summary, budget, outputTokens, attempts, offset, index+1, retainRetry, err)
+				base, plan, summary, &budget, outputTokens, attempts, offset, index+1, retainRetry, err)
 			consumed = used
 		} else {
 			if err = retainPolicySummaryCursor(job, plan, parent, request, remaining, summary, consumed, index,
@@ -50,7 +51,7 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 			}
 			job.summaryCard.phase(fmt.Sprintf("summarizing chunk %d of about %d (%s of history)", index+1, index+estimatedChunks(len(remaining), consumed), approxBytes(consumed)))
 			candidate, used, lastEstimate, chunkAttempts, sent, summaryErr = a.summarizeContextChunkWithRetry(ctx, job, adapter,
-				base, request, plan.SourceView, summary, plan.Source, offset, budget, outputTokens, consumed, estimated, false, attempts, retainRetry, index+1)
+				base, request, plan.SourceView, summary, plan.Source, offset, &budget, outputTokens, consumed, estimated, false, attempts, retainRetry, index+1)
 		}
 		total := index + estimatedChunks(len(remaining), consumed)
 		attempts = append(attempts, chunkAttempts...)
@@ -148,7 +149,7 @@ func cannotFrameSummaryChunk(view string, err error) bool {
 // *contextSummaryFramingFailure, and no provider request was sent unless
 // CompactRequestSent says so.
 func (a *Authority) summarizeUnframedChunk(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
-	base seam.DispatchRequest, plan contextplan.Plan, previous string, budget contextSummaryBudget, outputTokens int64,
+	base seam.DispatchRequest, plan contextplan.Plan, previous string, budget *contextSummaryBudget, outputTokens int64,
 	attempts []seam.OpaqueID, offset, chunk int, retain retainContextSummaryRetry, fullErr error) (string, int, int64, []seam.OpaqueID, string, error) {
 	a.log.Info("message: compaction brief full instruction cannot frame chunk", "module", "message", "receipt", true,
 		"operation_id", job.op.operationID, "decision", "compact_fallback", "cause", "framing", "chunk", chunk,
