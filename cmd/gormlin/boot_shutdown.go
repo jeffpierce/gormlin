@@ -134,7 +134,7 @@ func closeBootHomes(log *slog.Logger, l *homes.Homes) (pending []string) {
 	// turns, the billing poll and the bridge that takes operator charges, and
 	// CloseWithin has just waited for the homes' background work. Only a writer
 	// whose own shutdown wait ran out, which the log already names, can come
-	// later. The log file is still open.
+	// later, and the usage log refuses it. The log file is still open.
 	if !writeHeldUsage(log, l) {
 		pending = append(pending, "usage-held-lines")
 	}

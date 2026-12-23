@@ -2,64 +2,94 @@ package webfetch
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
+	"github.com/jeffpierce/gormlin/internal/browser/readsnap"
 )
 
-// navigatingSession answers each Read with the next page and stays on the last
-// one, which is also the one extracted.
+// navigatingSession reports its events when the fetch has come that far.
 type navigatingSession struct {
 	fakeSession
-	pages []Page
-	reads int
+	duringRead, duringExtract []Event
 }
 
-func (s *navigatingSession) Read(context.Context) (Page, error) {
-	page := s.pages[min(s.reads, len(s.pages)-1)]
-	s.reads++
-	return page, nil
-}
+// lostCommit is a commit the browser made whose event never arrives.
+var lostCommit = Event{Kind: -1}
 
-func (s *navigatingSession) Extract(context.Context, string) (dom.Extraction, error) {
-	page := s.pages[min(s.reads, len(s.pages)-1)]
-	return dom.Extraction{Context: page.Document, URL: page.URL, Text: page.Text}, nil
-}
-
-// A status is only told with the text of the document it was sent for.
-func TestFetchStatusIsOfTheDocumentWhoseTextIsReturned(t *testing.T) {
-	page := func(document, ready string) Page {
-		p := Page{URL: "https://news.example/story", Text: "word", DocumentReadyState: ready, Document: testDocument}
-		p.Document.ContextID = document
-		return p
+func (s *navigatingSession) report(events []Event) {
+	for _, ev := range events {
+		if ev.Kind == EventCommit || ev == lostCommit {
+			s.commits++
+		}
+		if ev != lostCommit {
+			s.events <- ev
+		}
 	}
-	first, next := page("1", "complete"), page("2", "complete")
+}
+
+func (s *navigatingSession) Read(ctx context.Context) (Page, error) {
+	s.report(s.duringRead)
+	s.duringRead = nil
+	return s.fakeSession.Read(ctx)
+}
+
+func (s *navigatingSession) Extract(ctx context.Context, selector string) (dom.Extraction, error) {
+	s.report(s.duringExtract)
+	return s.fakeSession.Extract(ctx, selector)
+}
+
+// The status and the unfinished note are those of the document whose text is
+// returned, never of one that was there before it.
+func TestFetchStatusAndNoteAreOfTheDocumentWhoseTextIsReturned(t *testing.T) {
+	commit := Event{Kind: EventCommit}
 	load := func(status int) Event { return Event{Kind: EventLoadEnd, Aux: status} }
+	first := []Event{commit, load(403)}
+	const replaced = "unknown_document_replaced_while_read"
 	for name, tc := range map[string]struct {
-		events []Event
-		pages  []Page
-		status int
-		source string
+		before, duringRead, duringExtract []Event
+		status, source                    string
+		unfinished                        bool
 	}{
-		"one document":                              {[]Event{load(403)}, []Page{first}, 403, "load_event"},
-		"both documents loaded":                     {[]Event{load(403), load(200)}, []Page{first, next}, 200, "load_event"},
-		"replaced while it settled":                 {[]Event{load(200)}, []Page{first, next}, 0, "unknown_document_replaced_after_load"},
-		"replaced between the read and the extract": {[]Event{load(200)}, []Page{first, first, next}, 0, "unknown_document_replaced_after_load"},
-		"replaced before the loaded one was named":  {[]Event{load(200)}, []Page{page("2", "interactive"), next}, 0, "unknown_loaded_document_not_identified"},
+		"one document":                              {first, nil, nil, "403", "load_event", false},
+		"committed while it settled":                {append(first, commit), nil, nil, "unknown", "unknown_no_load_event", true},
+		"committed just before the text is read":    {first, []Event{commit}, nil, "unknown", "unknown_no_load_event", true},
+		"both loaded":                               {append(first, commit, load(200)), nil, nil, "200", "load_event", false},
+		"both loaded just before the text is read":  {first, []Event{commit, load(200)}, nil, "200", "load_event", false},
+		"committed during the extraction":           {first, nil, []Event{commit}, "unknown", replaced, true},
+		"committed and loaded during it":            {first, nil, []Event{commit, load(200)}, "unknown", replaced, true},
+		"a commit during it whose event is missing": {first, nil, []Event{lostCommit}, "unknown", replaced, true},
+		"a commit whose event is missing":           {first, []Event{lostCommit}, nil, "unknown", "unknown_commit_event_missing", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			s := &navigatingSession{fakeSession: fakeSession{events: make(chan Event, 2)}, pages: tc.pages}
-			for _, ev := range tc.events {
-				s.events <- ev
-			}
-			out, f := run(context.Background(), s, "", "fetch-test", first.URL)
+			s := &navigatingSession{duringRead: tc.duringRead, duringExtract: tc.duringExtract, fakeSession: fakeSession{events: make(chan Event, 8),
+				page: Page{URL: "https://news.example/story", Text: "word", DocumentReadyState: "complete"}}}
+			s.report(tc.before)
+			out, f := run(context.Background(), s, "", "fetch-test", s.page.URL)
 			if f != nil {
 				t.Fatal(f)
 			}
-			if out.httpStatus != tc.status || out.statusSource != tc.source {
-				t.Fatalf("status = %d from %s, want %d from %s", out.httpStatus, out.statusSource, tc.status, tc.source)
+			result, err := succeed(context.Background(), readsnap.New(readsnap.Options{}), "fetch-test", "news.example", "", request{}, out, time.Now())
+			if err != nil || !strings.Contains(result.Content, "http_status="+tc.status+" ") || out.statusSource != tc.source ||
+				strings.Contains(result.Content, unfinishedWords) != tc.unfinished {
+				t.Fatalf("err=%v source=%s, want status %s from %s, unfinished %v:\n%s", err, out.statusSource, tc.status, tc.source, tc.unfinished, result.Content)
 			}
 		})
+	}
+}
+
+// A load event during the extraction brings the status of the document, but
+// its text may have been read before the event.
+func TestFetchLoadEventDuringTheExtractionKeepsTheNote(t *testing.T) {
+	shortLoadWait(t)
+	s := &navigatingSession{duringExtract: []Event{{Kind: EventLoadEnd, Aux: 200}}, fakeSession: fakeSession{events: make(chan Event, 8),
+		page: Page{URL: "https://news.example/story", Text: "word", DocumentReadyState: "interactive"}}}
+	s.report([]Event{{Kind: EventCommit}})
+	out, f := run(context.Background(), s, "", "fetch-test", s.page.URL)
+	if f != nil || out.httpStatus != 200 || !out.unfinished {
+		t.Fatalf("failure=%v status=%d unfinished=%v, want 200 and unfinished", f, out.httpStatus, out.unfinished)
 	}
 }

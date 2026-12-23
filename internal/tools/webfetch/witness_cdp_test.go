@@ -212,6 +212,7 @@ func (s *cdpSession) event(m cdpMessage) {
 }
 
 func (s *cdpSession) Events() <-chan Event { return s.out }
+func (s *cdpSession) Commits() int         { return 0 } // it reports no commits
 
 func (s *cdpSession) bridge(ctx context.Context, expected *seam.BrowserReadContext, expression string) (string, seam.BrowserReadContext, error) {
 	if expected != nil && *expected != s.rc {
@@ -250,7 +251,7 @@ func (s *cdpSession) Read(ctx context.Context) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	return Page{URL: p.URL, Title: p.Title, Text: p.Text, Truncated: p.Truncated, TruncationReasons: p.TruncationReasons, DocumentReadyState: p.DocumentReadyState, Document: p.Context}, nil
+	return Page{URL: p.URL, Title: p.Title, Text: p.Text, Truncated: p.Truncated, TruncationReasons: p.TruncationReasons, DocumentReadyState: p.DocumentReadyState}, nil
 }
 
 func (s *cdpSession) Extract(ctx context.Context, selector string) (dom.Extraction, error) {

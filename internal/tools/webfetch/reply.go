@@ -22,11 +22,8 @@ func (o outcome) finalURL() string {
 	return o.page.URL
 }
 
-// loadUnfinished: the text was read before the page's load event. An event that
-// came while the page settled still counts, because the text is read after it.
-func (o outcome) loadUnfinished() bool { return o.interactive && o.loads == 0 }
-
-// unfinishedNote is what the model reads about such a page.
+// unfinishedNote is what the model reads about a page whose text was not read
+// after its load event.
 const unfinishedNote = "This page had not finished loading when it was read, so text may be missing, or this may be a check page (such as \"are you a robot?\") instead of the page you asked for."
 
 // statusText never shows 0 as if a server had answered it.
@@ -51,7 +48,7 @@ func succeed(ctx context.Context, store *readsnap.Store, fetchID, host, agent st
 	if title == "" {
 		title = out.page.Title
 	}
-	meta := readsnap.Meta{URL: out.finalURL(), Title: title, Selector: req.Selector, MatchCount: ex.MatchCount, TakenAt: ex.TakenAt, LoadUnfinished: out.loadUnfinished(),
+	meta := readsnap.Meta{URL: out.finalURL(), Title: title, Selector: req.Selector, MatchCount: ex.MatchCount, TakenAt: ex.TakenAt, LoadUnfinished: out.unfinished,
 		Walk: readsnap.WalkStats{VisitedNodes: ex.Stats.VisitedNodes, WalkMs: ex.Stats.WalkMS}}
 	p, err := store.PutText(readsnap.PutRequest{Owner: snapshotOwner(agent, fetchID), Kind: snapshotKind, Meta: meta,
 		FromEnd: req.FromEnd, Limit: req.Limit}, ex.Text)
@@ -65,7 +62,7 @@ func succeed(ctx context.Context, store *readsnap.Store, fetchID, host, agent st
 		"selector_present", req.Selector != "", "match_count", ex.MatchCount, "has_next", p.NextCursor != "", "has_prev", p.PrevCursor != "",
 		"walk_ms", ex.Stats.WalkMS, "visited_nodes", ex.Stats.VisitedNodes, "deep_text_nodes_skipped", ex.Stats.DeepTextNodesSkipped,
 		"chunks", ex.Stats.Chunks, "transfer_ms", ex.Stats.TransferMS, "extract_ms", out.extractMS,
-		"http_status", out.httpStatus, "http_status_source", out.statusSource, "loads", out.loads, "read_without_load_event", out.interactive, "popups_refused", out.popupsRefused,
+		"http_status", out.httpStatus, "http_status_source", out.statusSource, "unfinished", out.unfinished, "commits", out.commits, "loads", out.loads, "read_without_load_event", out.interactive, "popups_refused", out.popupsRefused,
 		"document_ready_state", readyState(out.page.DocumentReadyState), "content_type", mediaType(out.page.ContentType),
 		"load_ms", out.loadMS, "settle_ms", out.settleMS, "render_wait_ms", out.renderWaitMS, "read_ms", out.readMS,
 		"duration_ms", time.Since(began).Milliseconds())

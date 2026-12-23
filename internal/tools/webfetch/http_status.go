@@ -1,48 +1,52 @@
 package webfetch
 
-import (
-	"context"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
-)
-
-// loadedDocument is what the last load event said and which document it was for.
-type loadedDocument struct {
+// currentDocument is what the browser has reported of the document now in the
+// page. A commit starts a new one; the load end after it is its own, because
+// the browser reports the two in order.
+type currentDocument struct {
 	status   int
-	document seam.BrowserReadContext // zero when it could not be named
+	finished bool
 }
 
-// observe applies one event. A load event carries a status but no document, so
-// the document is named at once, before a navigation can replace it.
-func (o *outcome) observe(ctx context.Context, s Session, ev Event) *failure {
-	if f := o.apply(ev); f != nil {
-		return f
-	}
-	if ev.Kind != EventLoadEnd {
-		return nil
-	}
-	readCtx, cancel := context.WithTimeout(ctx, renderWait)
-	defer cancel()
-	// The document of a load event is complete. One that is not has already
-	// taken its place, and the status is not its own.
-	if page, err := s.Read(readCtx); err == nil && page.DocumentReadyState == "complete" {
-		o.loaded.document = page.Document
-	}
-	return nil
+// readMark is where the browser was right before a read.
+type readMark struct {
+	commits  int
+	finished bool
 }
 
-// resolveStatus gives the result the load event's status only when that event
-// was for the document the text came from.
-func (o *outcome) resolveStatus(read seam.BrowserReadContext) {
-	o.httpStatus = 0
+func (o *outcome) mark(s Session) readMark {
+	commits := s.Commits()
+	return readMark{commits, o.current.finished && o.commits == commits}
+}
+
+// takeWaiting applies the events that have already arrived. The page has loaded
+// by now, so what would have ended the wait for it no longer ends the fetch.
+func (o *outcome) takeWaiting(events <-chan Event) {
+	for {
+		select {
+		case ev := <-events:
+			_ = o.apply(ev)
+		default:
+			return
+		}
+	}
+}
+
+// resolve gives the text read since before the status of the current document,
+// and says whether that document had finished. If another one was committed
+// during the read, or a commit never arrived here, nobody can say which
+// document the text is from. A load end during the read brings the status, but
+// the text may be from before it, so the page still counts as unfinished.
+func (o *outcome) resolve(s Session, before readMark) {
+	o.httpStatus, o.unfinished = 0, true
 	switch {
-	case o.loads == 0:
+	case s.Commits() != before.commits:
+		o.statusSource = "unknown_document_replaced_while_read"
+	case o.commits != before.commits:
+		o.statusSource = "unknown_commit_event_missing"
+	case !o.current.finished:
 		o.statusSource = "unknown_no_load_event"
-	case !o.loaded.document.Valid():
-		o.statusSource = "unknown_loaded_document_not_identified"
-	case o.loaded.document != read:
-		o.statusSource = "unknown_document_replaced_after_load"
 	default:
-		o.httpStatus, o.statusSource = o.loaded.status, "load_event"
+		o.httpStatus, o.statusSource, o.unfinished = o.current.status, "load_event", !before.finished
 	}
 }

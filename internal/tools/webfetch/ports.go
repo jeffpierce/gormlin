@@ -9,7 +9,6 @@ import (
 	"context"
 
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // EventKind is what a fetch browser reports while it loads.
@@ -22,6 +21,7 @@ const (
 	EventPopup                            // a popup was refused
 	EventRenderGone                       // renderer process died; Aux = termination status
 	EventSiteRefused                      // the site rules stopped the page; Text says which site and rule; Aux = 1 when a rule decided
+	EventCommit                           // another document is in the page; the load end that follows is its own
 )
 
 // Event is one report from a fetch browser.
@@ -41,10 +41,6 @@ type Page struct {
 	Truncated         bool
 	TruncationReasons []string
 
-	// Document is the document that was read, as the renderer names it; the page
-	// cannot set it. Extraction.Context names the extracted one the same way.
-	Document seam.BrowserReadContext
-
 	// Reported by the browser when it can; empty/zero means not reported.
 	ContentType        string // document.contentType, e.g. application/pdf
 	DocumentReadyState string
@@ -60,6 +56,9 @@ type Page struct {
 // after Read has seen the page rendered.
 type Session interface {
 	Events() <-chan Event
+	// Commits is how many EventCommit the browser has made so far, counting
+	// one that has not reached Events yet or was dropped on the way.
+	Commits() int
 	Read(ctx context.Context) (Page, error)
 	Extract(ctx context.Context, selector string) (dom.Extraction, error)
 	Close(ctx context.Context) error

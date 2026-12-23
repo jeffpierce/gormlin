@@ -88,6 +88,8 @@ func (s *cefFetchSession) pump() {
 			switch ev.Kind {
 			case cef.EventFetchLoadEnd:
 				kind = webfetch.EventLoadEnd
+			case cef.EventFetchCommit:
+				kind = webfetch.EventCommit
 			case cef.EventFetchLoadError:
 				select {
 				case refused := <-s.refused: // the refusal is why it failed
@@ -130,6 +132,7 @@ func (s *cefFetchSession) end(refused webfetch.Event) {
 }
 
 func (s *cefFetchSession) Events() <-chan webfetch.Event { return s.out }
+func (s *cefFetchSession) Commits() int                  { return s.session.Commits() }
 
 func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 	page, err := dom.NativeReadPage(ctx, s.session.Eval, "text", nil)
@@ -137,7 +140,7 @@ func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 		return webfetch.Page{}, err
 	}
 	out := webfetch.Page{URL: page.URL, Title: page.Title, Text: page.Text,
-		Truncated: page.Truncated, TruncationReasons: page.TruncationReasons, DocumentReadyState: page.DocumentReadyState, Document: page.Context}
+		Truncated: page.Truncated, TruncationReasons: page.TruncationReasons, DocumentReadyState: page.DocumentReadyState}
 	s.readDocumentMeta(ctx, &out)
 	return out, nil
 }

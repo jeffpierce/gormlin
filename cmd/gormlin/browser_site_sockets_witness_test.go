@@ -113,6 +113,10 @@ new Worker(URL.createObjectURL(new Blob(["fetch('%s/by-dedicated',{mode:'no-cors
 		fmt.Fprint(rw, `<!doctype html><title>Refused</title><body><p>The refusal.</p>`)
 	case "/moves-on": // loads, then goes on to the refused page
 		fmt.Fprint(rw, `<!doctype html><title>Moves on</title><body><p>The first text.</p><script>onload=()=>setTimeout(()=>location.href='/refused',300)</script>`)
+	case "/goes-to": // loads, then goes where it is told
+		fmt.Fprint(rw, `<!doctype html><title>Goes on</title><body><p>The first text.</p><script>onload=()=>setTimeout(()=>location.href=new URLSearchParams(location.search).get('to'),300)</script>`)
+	case "/no-content":
+		rw.WriteHeader(http.StatusNoContent)
 	case "/never":
 		<-r.Context().Done()
 	default:
