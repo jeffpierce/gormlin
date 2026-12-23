@@ -8,8 +8,8 @@ const (
 )
 
 // HostGoalControlPrompt renders canonical host facts independently of inbox
-// payloads. Historical events describe their original turn, not a new command.
-func HostGoalControlPrompt(operationID OpaqueID, events []GoalControlEvent, _ bool) string {
+// payloads. A turn's block has the same bytes in every later request.
+func HostGoalControlPrompt(operationID OpaqueID, events []GoalControlEvent) string {
 	if len(events) == 0 {
 		return ""
 	}
@@ -24,14 +24,14 @@ func HostGoalControlPrompt(operationID OpaqueID, events []GoalControlEvent, _ bo
 // WithHostGoalControl projects once, without changing canonical block slices.
 // Only our transient tag identifies a prior projection; payload marker text
 // cannot remove or replace the host's lifecycle metadata.
-func WithHostGoalControl(content Content, operationID OpaqueID, events []GoalControlEvent, historical bool) Content {
+func WithHostGoalControl(content Content, operationID OpaqueID, events []GoalControlEvent) Content {
 	blocks := make([]ContentBlock, 0, len(content.Blocks)+1)
 	for _, block := range content.Blocks {
 		if !block.HostGoalControlMetadata {
 			blocks = append(blocks, block)
 		}
 	}
-	text := HostGoalControlPrompt(operationID, events, historical)
+	text := HostGoalControlPrompt(operationID, events)
 	if text == "" {
 		return Content{Blocks: blocks}
 	}

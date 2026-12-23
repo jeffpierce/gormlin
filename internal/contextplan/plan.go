@@ -147,7 +147,7 @@ func Estimate(req seam.DispatchRequest) int64 {
 		req.History = req.History.WithRetainedSentKeyframes()
 	}
 	if seam.SentGoalControlCount(req.HostPromptAppends) == 0 {
-		b.WriteString(seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents, false))
+		b.WriteString(seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents))
 	}
 	b.WriteString(provider.HostContextInstructions(req))
 	if req.History.Recovery != nil {

@@ -24,16 +24,14 @@ type hostControlWireFacts struct {
 // evidence that host lifecycle metadata reached an independent user block.
 func inspectAnthropicGoalControlWire(req seam.DispatchRequest, body []byte) hostControlWireFacts {
 	var facts hostControlWireFacts
-	current := seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents, false)
+	current := map[string]bool{}
+	sentGoalControls(current, req.HostPromptAppends, seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents))
 	history := map[string]bool{}
 	for _, entry := range req.History.Entries {
-		text := seam.HostGoalControlPrompt(entry.OperationID, req.HostGoalControlHistory[entry.OperationID], true)
-		if text != "" {
-			history[text] = true
-		}
+		sentGoalControls(history, entry.HostPromptAppends, seam.HostGoalControlPrompt(entry.OperationID, req.HostGoalControlHistory[entry.OperationID]))
 	}
 	facts.HistoryExpected = len(history)
-	if current == "" && len(history) == 0 {
+	if len(current) == 0 && len(history) == 0 {
 		return facts
 	}
 	var wire struct {
@@ -57,7 +55,7 @@ func inspectAnthropicGoalControlWire(req seam.DispatchRequest, body []byte) host
 				continue
 			}
 			scope := ""
-			if current != "" && block.Text == current {
+			if current[block.Text] {
 				facts.CurrentExactBlocks++
 				scope = "current_operation"
 			} else if history[block.Text] {
@@ -71,4 +69,17 @@ func inspectAnthropicGoalControlWire(req seam.DispatchRequest, body []byte) host
 		}
 	}
 	return facts
+}
+
+// sentGoalControls adds the control blocks a turn was sent with, or the
+// rendering of its events when it was sent before blocks were kept.
+func sentGoalControls(texts map[string]bool, appends []seam.HostPromptAppend, rendered string) {
+	for _, a := range appends {
+		if a.GoalControlCount > 0 {
+			texts[a.Text] = true
+		}
+	}
+	if seam.SentGoalControlCount(appends) == 0 && rendered != "" {
+		texts[rendered] = true
+	}
 }

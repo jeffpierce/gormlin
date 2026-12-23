@@ -21,7 +21,7 @@ func (job *dispatchJob) projectGoalControls(req *seam.DispatchRequest) {
 		return
 	}
 	events := req.HostGoalControlEvents[sent:]
-	job.appendGoalMetadata(req, []seam.HostPromptAppend{{Text: seam.HostGoalControlPrompt(req.Command.OperationID, events, false), GoalControlCount: len(events)}})
+	job.appendGoalMetadata(req, []seam.HostPromptAppend{{Text: seam.HostGoalControlPrompt(req.Command.OperationID, events), GoalControlCount: len(events)}})
 }
 
 // The observation clock and live transcript cursor advance every turn

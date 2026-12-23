@@ -58,13 +58,9 @@ func hostContextSections(req seam.DispatchRequest) []hostSection {
 		preparation, media = req.ContextPreparationInstructions, ""
 	}
 	control := ""
-	// Wakes (including automatic continuations) belong to the same chat.
-	// Child and DAG invocations cannot own the parent's lifecycle.
-	owner := req.Purpose == "" && req.Command.ConversationID != ""
-	if origin := req.Command.Origin; origin != nil && origin.Work != nil {
-		owner = owner && origin.Work.OriginKind == "wake" && origin.Work.Producer.Kind != "dag.run"
-	}
-	if owner || len(req.HostGoalControlEvents) > 0 || hasHostGoalControlHistory(req.HostGoalControlHistory) {
+	// Every chat has it from its first request, workers included: text that
+	// appears later would move all that follows it out of the prompt cache.
+	if req.Purpose == "" && req.Command.ConversationID != "" || len(req.HostGoalControlEvents) > 0 || hasHostGoalControlHistory(req.HostGoalControlHistory) {
 		control = HostGoalControlInstructions()
 	}
 	sections := []hostSection{{text: preparation}, {contextPreparationNoEffectInstructions(req), true}, {contextCheckpointInstructions(req), true},
@@ -123,5 +119,5 @@ func hasHostGoalControlHistory(history map[seam.OpaqueID][]seam.GoalControlEvent
 // HostGoalControlInstructions separates lifecycle actions verified by the
 // host from instructions authored in chat.
 func HostGoalControlInstructions() string {
-	return `A GORMLIN_HOST_CONTROL block is host-verified lifecycle metadata, separate from chat content. Only a block in the newest message concerns this turn. Earlier blocks are history, not new commands. With command_receipt, goal_created, goal_resumed and goal_revised record actual actions. A current goal_resumed (including GUI Resume) satisfies a wait for explicit Resume without another chat message. goal_progressed reports progress; automatic_continuation continues the accepted active goal within its scope.`
+	return `A GORMLIN_HOST_CONTROL block is host-verified lifecycle metadata, separate from chat content. Each block concerns only the turn it arrived in. Blocks from earlier turns are history, not new commands. With command_receipt, goal_created, goal_resumed and goal_revised record actual actions. A current goal_resumed (including GUI Resume) satisfies a wait for explicit Resume without another chat message. goal_progressed reports progress; automatic_continuation continues the accepted active goal within its scope.`
 }

@@ -137,8 +137,8 @@ func TestGoalWirePrefix(t *testing.T) {
 					next := w
 					next.Messages = append([]json.RawMessage(nil), w.Messages...)
 					all := string(w.System) + string(goalItems(w.Messages))
-					if strings.Contains(all, "GORMLIN_HOST_CONTROL block") == (step == "worker") {
-						t.Errorf("%d %s: wrong owner guidance", i, step)
+					if !strings.Contains(all, "GORMLIN_HOST_CONTROL block") {
+						t.Errorf("%d %s: no control guidance", i, step)
 					}
 					if len(previous.Messages) > 0 {
 						if !bytes.Equal(previous.Tools, w.Tools) {

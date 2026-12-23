@@ -16,14 +16,14 @@ func projectGoalControlHistory(req seam.DispatchRequest) seam.DispatchRequest {
 			continue
 		}
 		if entry.WorkingTurns == nil {
-			entry.Input = seam.WithHostGoalControl(entry.Input, entry.OperationID, events, true)
+			entry.Input = seam.WithHostGoalControl(entry.Input, entry.OperationID, events)
 			continue
 		}
 		sequence := *entry.WorkingTurns
 		sequence.Turns = append([]seam.WorkingTurn(nil), sequence.Turns...)
 		for j := range sequence.Turns {
 			if sequence.Turns[j].Role == seam.WorkingTurnUser {
-				sequence.Turns[j].Content = seam.WithHostGoalControl(sequence.Turns[j].Content, entry.OperationID, events, true)
+				sequence.Turns[j].Content = seam.WithHostGoalControl(sequence.Turns[j].Content, entry.OperationID, events)
 				break
 			}
 		}

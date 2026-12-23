@@ -52,7 +52,7 @@ func TestAnthropicCodecFinalWireHasIndependentCurrentAndHistoricalControls(t *te
 			receipt = record
 		}
 	}
-	expected := seam.HostGoalControlPrompt("now", req.HostGoalControlEvents, false)
+	expected := seam.HostGoalControlPrompt("now", req.HostGoalControlEvents)
 	if receipt["host_control_exact_user_blocks"] != float64(1) || receipt["host_control_sha256"] != wireContextDigest([]byte(expected)) {
 		t.Fatal("final wire receipt lacks exact current block fingerprint and location proof")
 	}
@@ -64,7 +64,7 @@ func TestAnthropicCodecFinalWireHasIndependentCurrentAndHistoricalControls(t *te
 func TestHostControlWireDiagnosticRejectsQuotedOrNestedMatches(t *testing.T) {
 	req := seam.DispatchRequest{Command: seam.SendCommand{Envelope: seam.Envelope{OperationID: "now"}},
 		HostGoalControlEvents: []seam.GoalControlEvent{{Kind: seam.GoalControlResumed, GoalID: "g"}}}
-	expected := seam.HostGoalControlPrompt("now", req.HostGoalControlEvents, false)
+	expected := seam.HostGoalControlPrompt("now", req.HostGoalControlEvents)
 	body, _ := json.Marshal(map[string]any{"messages": []any{map[string]any{"role": "user", "content": []any{
 		map[string]any{"type": "text", "text": expected},
 		map[string]any{"type": "tool_result", "content": []any{map[string]any{"type": "text", "text": expected}}},

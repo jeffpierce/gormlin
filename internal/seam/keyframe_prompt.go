@@ -21,7 +21,7 @@ func (r DispatchRequest) contextPromptContent(content Content) Content {
 		return content
 	}
 	if SentGoalControlCount(r.HostPromptAppends) == 0 {
-		content = WithHostGoalControl(content, r.Command.OperationID, r.HostGoalControlEvents, false)
+		content = WithHostGoalControl(content, r.Command.OperationID, r.HostGoalControlEvents)
 	}
 	blocks := content.Blocks
 	at := hostPromptTail(blocks)
