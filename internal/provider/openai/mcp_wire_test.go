@@ -91,7 +91,10 @@ func TestMCPWire(t *testing.T) {
 					}
 					continue
 				}
-				wantFrames, wantReads := 1, 1
+				wantFrames, wantReads, wantNotices := 1, 1, 1
+				if kind == "mixed" {
+					wantNotices = 2
+				}
 				if kind == "image" {
 					wantFrames = 0
 				}
@@ -101,7 +104,7 @@ func TestMCPWire(t *testing.T) {
 				text := string(wire)
 				notices, frames, reads := strings.Count(text, untrustedcontent.Notice), strings.Count(text, "SECURITY FRAME"), strings.Count(text, "mcp.read_result")
 				t.Logf("responses=%t %s bytes=%d notices=%d frames=%d pointers=%d", responses, kind, len(wire), notices, frames, reads)
-				if strings.Contains(text, "Tool metadata") || notices != 1 || frames != wantFrames || reads != wantReads {
+				if strings.Contains(text, "Tool metadata") || notices != wantNotices || frames != wantFrames || reads != wantReads {
 					t.Error("wrong MCP supplement or frame count")
 				}
 			}

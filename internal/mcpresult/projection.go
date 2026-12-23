@@ -51,10 +51,28 @@ func modelMeta(raw []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// Adapters can omit metadata or expose it outside the text frame. Check
+// keys rather than just remoteBlock's known fields (e.g. annotations).
+func onlyFramedText(raw json.RawMessage, source remoteBlock) bool {
+	var fields map[string]json.RawMessage
+	switch source.Type {
+	case "text":
+		return json.Unmarshal(raw, &fields) == nil && len(fields) == 2 && fields["type"] != nil && fields["text"] != nil
+	case "resource":
+		if json.Unmarshal(raw, &fields) != nil || len(fields) != 2 || fields["type"] == nil || fields["resource"] == nil {
+			return false
+		}
+		fields = nil
+		return json.Unmarshal(source.Resource, &fields) == nil && len(fields) == 1 && fields["text"] != nil
+	default:
+		return false
+	}
+}
+
 // Bind the decision before hydration can replace an attachment with text.
-// Framing is independent of completeness: an attachment can have a framed label.
-func modelView(blocks []seam.ContentBlock, metadata map[string]any, framed bool) map[string]any {
-	complete := true
+func modelView(blocks []seam.ContentBlock, metadata map[string]any, framed, textOnly bool) map[string]any {
+	complete := textOnly
+	framed = framed && textOnly
 	for key := range metadata {
 		if strings.HasSuffix(key, "_retained_in") || key == "content_blocks_retained_from" {
 			complete = false

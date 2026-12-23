@@ -41,3 +41,19 @@ func TestMCPCompactReply(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPSeedDescription(t *testing.T) {
+	mapper := mcpresult.Mapper{Objects: objects.Store{Root: t.TempDir()}}
+	mapped, err := mapper.Map(context.Background(), seam.MCPCallResult{Result: json.RawMessage(`{"content":[{"type":"text","text":"ok","description":"distinct"}]}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := projectUnsupportedContextBlocks(seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockToolResult, ToolResult: mapped.Canonical}}}, nil)
+	wire, err := json.Marshal(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(wire), "mcp.read_result") != 1 || !strings.Contains(string(wire), mapped.Canonical.OriginalResult.URI) {
+		t.Error("seed missing read pointer for omitted description")
+	}
+}

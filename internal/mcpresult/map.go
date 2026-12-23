@@ -59,6 +59,7 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 	canonical := &seam.ToolResult{IsError: remote.IsError, OriginalResult: &original}
 	var structuredValue json.RawMessage
 	hasFrame := false
+	textOnly := true
 	remaining := inlineBytes
 	frames := make([]untrustedcontent.Frame, 0, len(remote.Content)+2)
 	textSidecars := make([]seam.ContentBlock, 0, 2)
@@ -107,6 +108,9 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 		if err := json.Unmarshal(raw, &source); err != nil {
 			source = remoteBlock{Type: "invalid"}
 		}
+		// Check the original before dedup or projection drops block fields.
+		// Only bare text is guaranteed to travel inside frames on every route.
+		textOnly = textOnly && onlyFramedText(raw, source)
 		// A compatibility copy doesn't consume inline space or become a
 		// spurious attachment. Still scan and count it in the frame receipt.
 		// Compare the original values before invisible-character removal.
@@ -154,7 +158,7 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 	if len(canonical.Content.Blocks) == 0 {
 		canonical.Content = seam.TextContent("")
 	}
-	metadata["model_view"] = modelView(canonical.Content.Blocks, metadata, hasFrame || len(textSidecars) != 0)
+	metadata["model_view"] = modelView(canonical.Content.Blocks, metadata, hasFrame || len(textSidecars) != 0, textOnly)
 	canonical.Metadata, err = json.Marshal(metadata)
 	if err != nil {
 		return tools.ToolResult{}, err

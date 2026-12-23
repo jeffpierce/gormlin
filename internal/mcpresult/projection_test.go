@@ -62,3 +62,39 @@ func TestMCPProjection(t *testing.T) {
 		})
 	}
 }
+
+func TestMCPMixedNotice(t *testing.T) {
+	mapper := Mapper{Objects: objects.Store{Root: t.TempDir()}}
+	for _, block := range []string{
+		`{"type":"resource_link","uri":"demo://remote","name":"label"}`,
+		`{"type":"document","data":"YQ==","name":"remote.pdf","mimeType":"application/pdf"}`,
+		`{"type":"audio","data":"YQ==","mimeType":"audio/wav"}`,
+		`{"type":"image","data":"YQ==","mimeType":"image/png"}`,
+		`{"type":"resource","resource":{"uri":"demo://remote","text":"body"}}`,
+		`{"type":"text","text":"more","name":"remote"}`,
+		`{"type":"text","text":"more","annotations":{"priority":0.5}}`,
+		`{"type":"resource","resource":{"text":"body","mimeType":"text/plain"}}`,
+	} {
+		mapped, err := mapper.Map(context.Background(), seam.MCPCallResult{Result: json.RawMessage(`{"content":[{"type":"text","text":"ok"},` + block + `]}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := mapped.Canonical
+		supplement := provider.ToolResultSupplement(r.StructuredContent, r.Metadata, r.OriginalResult)
+		if !strings.Contains(supplement, untrustedcontent.Notice) || strings.Count(supplement, "mcp.read_result") != 1 {
+			t.Errorf("missing result notice or pointer for %s", block)
+		}
+	}
+}
+
+func TestMCPDedupMetadata(t *testing.T) {
+	mapper := Mapper{Objects: objects.Store{Root: t.TempDir()}}
+	mapped, err := mapper.Map(context.Background(), seam.MCPCallResult{Result: json.RawMessage(`{"structuredContent":{"x":1},"content":[{"type":"text","text":"{\"x\":1}","description":"distinct"}]}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := provider.ToolResultText(*mapped.Canonical)
+	if strings.Count(text, "SECURITY FRAME") != 1 || strings.Count(text, "mcp.read_result") != 1 {
+		t.Error("expected one JSON frame and a pointer for the omitted description")
+	}
+}
