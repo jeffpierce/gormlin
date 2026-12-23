@@ -22,18 +22,20 @@ type PathRuleAuthority interface {
 
 var _ PathRuleAuthority = (*toolperm.Authority)(nil)
 
-// walkCall is one fs list, search, delete or move as the permission authority
-// sees it, at every access level: the entries it meets are decided as a direct
-// call of the same action would be.
+// walkCall is one fs call as the permission authority sees it, at every access
+// level: the entries it meets are decided as a direct call of the same action
+// would be.
 type walkCall struct {
-	paths     func() []string
-	evaluate  func(paths ...string) toolperm.Verdict
-	operator  func(path string) string // the path the operator's own rules see
-	checkout  string                   // where operator starts to give another path, empty for nowhere
-	operation string
-	action    string
-	answered  []toolperm.Verdict // Asks the operator allowed in this call
-	places    []*walkPlace       // what was decided about, with no read boundary
+	paths func() []string
+	// evaluateBy asks the rules about paths, compared by covers.
+	evaluateBy func(covers func(rulePath, callPath string) bool, paths ...string) toolperm.Verdict
+	operator   func(path string) string // the path the operator's own rules see
+	checkout   string                   // where operator starts to give another path, empty for nowhere
+	operation  string
+	action     string
+	answered   []toolperm.Verdict // Asks the operator allowed in this call
+	places     []*CallPlace       // what was decided about, with no read boundary
+	held       bool               // it works through open folders, to its end
 }
 
 type walkCallKey struct{}
@@ -42,13 +44,16 @@ func (r *Registry) withWalkCall(ctx context.Context, execution ExecutionContext,
 	r.mu.RLock()
 	authority := r.permission
 	r.mu.RUnlock()
-	if authority == nil || family != "fs" || action != "list" && action != "search" && action != "delete" && action != "move" {
+	if family == "artifact" {
+		family, action = "fs", "read" // it takes its source file by the fs.read rules
+	}
+	if authority == nil || family != "fs" {
 		return ctx
 	}
 	rules, ok := authority.(PathRuleAuthority)
 	if !ok {
-		slog.WarnContext(ctx, "fs walk cannot see the operator's folder rules", "module", "tools", "action", action,
-			"operation_id", origin.OperationID, "cause", "the permission authority does not name its path rules", "effect", "denied entries inside a folder are not seen")
+		slog.WarnContext(ctx, "fs call cannot see the operator's folder rules", "module", "tools", "action", action,
+			"operation_id", origin.OperationID, "cause", "the permission authority does not name its path rules", "effect", "denied entries inside a folder are not seen, and a path swapped after the decision is not noticed")
 		return ctx
 	}
 	req := permissionRequest(ctx, execution, origin, call, family, action, nil, Resource{})
@@ -56,9 +61,9 @@ func (r *Registry) withWalkCall(ctx context.Context, execution ExecutionContext,
 		paths:    func() []string { return rules.PathScopes(execution.OperatorGrant, req) },
 		checkout: toolperm.OperatorCheckout(execution.OperatorGrant),
 		operator: func(path string) string { return toolperm.OperatorPath(execution.OperatorGrant, path) },
-		evaluate: func(paths ...string) toolperm.Verdict {
+		evaluateBy: func(covers func(string, string) bool, paths ...string) toolperm.Verdict {
 			at := req
-			at.Scopes = nil
+			at.Scopes, at.Covers = nil, covers
 			for _, path := range paths {
 				at.Scopes = append(at.Scopes, "path:"+path)
 			}
@@ -94,7 +99,7 @@ func HasPathRules(ctx context.Context) bool {
 type WalkRules struct {
 	call        *walkCall
 	root        string
-	place       *walkPlace // nil when a read boundary holds the root, or none was recorded
+	place       *CallPlace // nil when real was given: something else holds the root
 	points      []rulePoint
 	names       map[string]struct{} // see nameRules
 	files       bool                // a rule was about a single file, or about nothing yet
@@ -118,13 +123,10 @@ func NewWalkRules(ctx context.Context, root, real string) *WalkRules {
 	if !HasPathRules(ctx) {
 		return nil
 	}
-	var place *walkPlace
+	var place *CallPlace
 	if real == "" {
-		if place = walkCallFrom(ctx).placeOf(root); place != nil {
-			real = place.path
-		} else {
-			real = scopePath(root, nil)
-		}
+		place = walkCallFrom(ctx).placeToOpen(root)
+		real = place.Path
 	}
 	w := &WalkRules{call: walkCallFrom(ctx), root: real, place: place, shown: map[string]bool{real: true}}
 	for _, raw := range w.call.paths() {
@@ -166,16 +168,18 @@ func (w *WalkRules) ShowsPlain(real string, info fs.FileInfo) bool {
 	if (info == nil || !info.IsDir() && !w.files) && !w.named(real) {
 		return true
 	}
-	return !w.ruledAt(real, info) || w.decide(real)
+	return !w.ruledAt(real, info) || w.decide(real, info)
 }
 
 // ShowsLink decides what an entry leads to, by the real path of that. target
-// is what is there, nil when it was not looked at.
+// is what is there, nil when it was not looked at. It is decided about anew each
+// time: another file can be at the same path since. Folders keep their decision.
 func (w *WalkRules) ShowsLink(real string, target fs.FileInfo) bool {
 	var passed []string
 	shown := false
 	for at := real; ; at = filepath.Dir(at) {
-		if known, ok := w.shown[at]; ok {
+		seen := at == real && target != nil
+		if known, ok := w.shown[at]; ok && !seen {
 			shown = known
 			break
 		}
@@ -184,8 +188,9 @@ func (w *WalkRules) ShowsLink(real string, target fs.FileInfo) bool {
 			info, _ = os.Stat(at)
 		}
 		if filepath.Dir(at) == at || w.ruledAt(at, info) {
-			shown = w.decide(at)
-			w.shown[at] = shown
+			if shown = w.decide(at, info); !seen {
+				w.shown[at] = shown
+			}
 			break
 		}
 		if at != real {
@@ -208,10 +213,13 @@ func (w *WalkRules) ruledAt(real string, info fs.FileInfo) bool {
 	return true
 }
 
-// decide asks the authority.
-func (w *WalkRules) decide(real string) bool {
+// decide asks the authority about real, where the walk saw info; nil when it
+// did not look.
+func (w *WalkRules) decide(real string, info fs.FileInfo) bool {
 	w.evaluated++
-	verdict := w.call.evaluate(real)
+	seen := seenAt{}
+	seen.add(real, info)
+	verdict := w.call.evaluateBy(seen.covers, real)
 	if w.call.allows(verdict) {
 		return true
 	}

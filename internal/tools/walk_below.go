@@ -26,7 +26,7 @@ func (w *WalkRules) ShownBelow(real string) []Below {
 		info := entryAt(real, rel)
 		if info != nil && !slices.ContainsFunc(shown, func(known Below) bool { // one entry, spelled two ways
 			return strings.EqualFold(known.Rel, rel) && os.SameFile(known.info, info)
-		}) && w.decide(filepath.Join(real, rel)) {
+		}) && w.decide(filepath.Join(real, rel), notLink(info)) {
 			shown = append(shown, Below{rel, info})
 		}
 	}
@@ -40,6 +40,14 @@ func (w *WalkRules) ShownBelow(real string) []Below {
 	}
 	slices.SortFunc(below, func(a, b Below) int { return strings.Compare(a.Rel, b.Rel) })
 	return below
+}
+
+// notLink is info unless it is of a link, which the rules follow.
+func notLink(info os.FileInfo) os.FileInfo {
+	if info != nil && leadsElsewhere(info) {
+		return nil
+	}
+	return info
 }
 
 // ruledBelow are the places inside the folder real that a rule names, relative

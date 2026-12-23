@@ -3,7 +3,9 @@
 package tools
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -21,13 +23,18 @@ func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle,
 	// A link moves as itself: what it leads to is checked when it is read.
 	if checked.Mode().IsRegular() || checked.IsDir() {
 		// Held open until the move is confirmed, so its identity is not reused.
-		file, opened, err := d.OpenFile(name, raw, verdict)
-		if file == nil {
-			return opened, err
+		if d.boundary == nil {
+			verdict.checked = checked
 		}
-		defer file.Close()
-		if checked, err = file.Stat(); err != nil {
-			return verdict, err
+		file, opened, err := d.OpenFile(name, raw, verdict)
+		switch {
+		case file != nil:
+			defer file.Close()
+			if checked, err = file.Stat(); err != nil {
+				return verdict, err
+			}
+		case d.boundary != nil || !errors.Is(err, fs.ErrPermission):
+			return opened, err // Full moves a file it may not read as well
 		}
 	}
 	if only != nil && !os.SameFile(only, checked) {
@@ -77,7 +84,7 @@ func (d *DirHandle) rename(name, raw string, verdict ReadVerdict, to *DirHandle,
 	}
 	if moved, err := atDir.root.Lstat(atName); err != nil || !os.SameFile(checked, moved) {
 		place := back()
-		refused := changedVerdict(raw, verdict.Path, "the entry that moved is not the file checked: it was replaced between the check and the move; "+place)
+		refused := d.changed(raw, verdict.Path, "the entry that moved is not the file checked: it was replaced between the check and the move; "+place)
 		refused.Reason += "; another file was in its place, and " + place
 		return refused, nil
 	}

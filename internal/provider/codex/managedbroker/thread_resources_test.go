@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/provider/codex/managedprocess"
 )
@@ -16,8 +17,12 @@ type resourceCloseProbe struct {
 
 func (p *resourceCloseProbe) Close() error {
 	p.count.Add(1)
-	if !p.coordinator.mu.TryLock() {
-		return errors.New("coordinator mutex held during resource close")
+	// Another goroutine of the broker may hold it for a moment; only the closer
+	// itself would never let go.
+	for deadline := time.Now().Add(5 * time.Second); !p.coordinator.mu.TryLock(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			return errors.New("coordinator mutex held during resource close")
+		}
 	}
 	p.mutexFree.Store(true)
 	p.coordinator.mu.Unlock()

@@ -47,7 +47,7 @@ func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution
 	if authority == nil {
 		return nil
 	}
-	walkDecides(ctx, resource, origin.WorkspaceRoots)
+	decidePlaces(ctx, family, action, args, resource, origin.WorkspaceRoots)
 	req := permissionRequest(ctx, execution, origin, call, family, action, args, resource)
 	if family == "mcp" && action == "call" {
 		if risk == nil {
@@ -115,6 +115,8 @@ func permissionRequest(ctx context.Context, execution ExecutionContext, origin O
 	// the path leads by now.
 	if req.Scopes = decidedScopes(ctx, resource, origin.WorkspaceRoots); req.Scopes == nil {
 		req.Scopes = permissionScopes(resource, origin.WorkspaceRoots)
+	} else {
+		req.Covers = decidedSeen(ctx).covers
 	}
 	return req
 }

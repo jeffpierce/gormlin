@@ -78,7 +78,7 @@ func (a *Authority) operatorGrantBefore(_ context.Context, g *seam.OperatorGrant
 	if old == nil || old.Level != seam.PermissionAlwaysAllow {
 		a.mu.Lock()
 		for _, saved := range g.ConversationGrants {
-			if subjectRank(saved.Subject, req.Subjects) == 0 || !scopeMatches(saved.Scope, req.Scopes) {
+			if subjectRank(saved.Subject, req.Subjects) == 0 || !scopeMatches(saved.Scope, req) {
 				continue
 			}
 			had = true
@@ -160,7 +160,7 @@ func (a *Authority) combinedGrantBefore(ctx context.Context, snapshot *seam.Oper
 	defer a.mu.Unlock()
 	var grantedID string
 	for id, key := range a.boundGrants {
-		if key == b.key && (helper || scopeMatches(a.grants[id].Scope, req.Scopes)) &&
+		if key == b.key && (helper || scopeMatches(a.grants[id].Scope, req)) &&
 			(grantedID == "" || id < grantedID) {
 			grantedID = id
 		}

@@ -27,3 +27,15 @@ func listAt(dir *os.Root) ([]fs.DirEntry, bool, error) {
 	entries, err := self.ReadDir(-1)
 	return entries, false, err
 }
+
+func lookAt(path string) (*os.File, error) {
+	for {
+		fd, err := unix.Open(path, statAtFlags|unix.O_CLOEXEC|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
+		if err == nil {
+			return os.NewFile(uintptr(fd), path), nil
+		}
+		if err != unix.EINTR {
+			return nil, err
+		}
+	}
+}

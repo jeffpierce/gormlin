@@ -109,7 +109,7 @@ func (a *Authority) boundAsk(snapshot *seam.OperatorGrantSnapshot, req Request, 
 	}
 	encoded, _ := json.Marshal(identity)
 	b := conversationGrantBinding{key: sha256.Sum256(encoded), scope: scope, revision: original.Revision, helper: helper}
-	if grantedID := a.boundGrant(&b, req.Scopes); grantedID != "" {
+	if grantedID := a.boundGrant(&b, req); grantedID != "" {
 		out.Outcome, out.Source, out.RuleKey = Allow, "operator_conversation_grant", grantedID
 		out.Scope, out.parts = strings.Join(req.Scopes, ", "), nil
 		return out
@@ -119,12 +119,12 @@ func (a *Authority) boundAsk(snapshot *seam.OperatorGrantSnapshot, req Request, 
 }
 
 // boundGrant is the live approval with this binding, empty for none.
-func (a *Authority) boundGrant(b *conversationGrantBinding, scopes []string) string {
+func (a *Authority) boundGrant(b *conversationGrantBinding, req Request) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var grantedID string
 	for id, key := range a.boundGrants {
-		if key == b.key && (b.helper || scopeMatches(a.grants[id].Scope, scopes)) &&
+		if key == b.key && (b.helper || scopeMatches(a.grants[id].Scope, req)) &&
 			(grantedID == "" || id < grantedID) {
 			grantedID = id
 		}
@@ -141,7 +141,7 @@ func (a *Authority) approvalID(v Verdict, grants []Grant) string {
 	parts := slices.Clone(v.parts)
 	for i, part := range parts {
 		if b := part.conversationBinding; part.Outcome == Ask && b != nil {
-			parts[i] = Verdict{Outcome: Allow, Source: "operator_conversation_grant", RuleKey: a.boundGrant(b, []string{part.Scope})}
+			parts[i] = Verdict{Outcome: Allow, Source: "operator_conversation_grant", RuleKey: a.boundGrant(b, Request{Scopes: []string{part.Scope}})}
 		}
 	}
 	return strictest(parts).ConversationApprovalID()
