@@ -80,7 +80,7 @@ func FamilyDefinition() tools.ToolDefinition {
 		Name: FamilyName,
 		Description: "Drive the embedded browser: navigate, read_page, read_accessibility_tree, audit_accessibility, measure_contrast, " +
 			"click_selector, type_into_selector, select_option, evaluate, scroll, screenshot, batch, new_tab, list_tabs, switch_tab, close_tab, handle_dialog, back, forward, reload, stop, home. " +
-			"Interactive and root runs drive the operator's visible browser. A spawned child or DAG worker gets its own invisible one-page browser with a fresh profile (no operator logins or tabs), released when its run ends; new_tab, read_accessibility_tree, audit_accessibility and measure_contrast are unavailable there. " +
+			"Interactive and root runs drive the operator's visible browser. A spawned child or DAG worker gets its own invisible one-page browser with a fresh profile (no operator logins or tabs), released when its run ends; new_tab, read_accessibility_tree, audit_accessibility, measure_contrast, webmcp_list and webmcp_call are unavailable there. " +
 			"The operator controls input: after Take the wheel or Stop agent, input actions are refused with the cause until they choose Allow agent again. " +
 			"The operator's own browser clicks and shortcuts always act, even while you drive; your next action after one is not done and returns operator_took_over: re-read the page, then act. " +
 			"navigate (url), back, forward, reload and new_tab (optional url, default about:blank) return when the command is sent, usually before the page finishes loading; call read_page to see the result. A site_blocks entry names a refused request and its rule. A late refusal may appear in a subsequent browser call. " +
