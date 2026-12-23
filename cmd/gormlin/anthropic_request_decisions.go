@@ -35,6 +35,11 @@ func logAnthropicRequestDecisions(log *slog.Logger, req seam.DispatchRequest, re
 		"trace_id", string(req.Command.TraceID), "account_id", string(req.Binding.AccountID),
 		"route_type_id", string(req.Binding.RouteTypeID), "model_id", req.Binding.VendorModelID,
 		"config_revision", req.Command.ConfigRevision.String()}
+	if report.Omitted != (provanthropic.OmittedParts{}) {
+		log.Info("anthropic history left out other providers' opaque parts", append(ids,
+			"decision", "foreign_parts_omitted", "foreign_part_count", report.Omitted.ForeignParts,
+			"empty_text_count", report.Omitted.EmptyText)...)
+	}
 	if report.MaxTokens.Clamped {
 		log.Info("anthropic max_tokens lowered to the model's output limit", append(ids,
 			"decision", "max_tokens_clamped", "max_tokens_requested", report.MaxTokens.Requested,

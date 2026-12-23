@@ -63,7 +63,9 @@ func (s *Store) attemptObservations(ctx context.Context, producer *conversation.
 // A saved observation belongs to the assignment that supplied it. Selection
 // only needs the live invocation or plan that can supersede that outcome.
 func (s *Store) effectiveSource(ctx context.Context, id seam.WorkProducerIdentity, origin seam.OpaqueID, obs seam.ChildResultObservation) (bool, error) {
-	if sourceRank(obs) == 0 {
+	// An ended turn that left the task open is a handoff to the next turn, like
+	// a rollover closeout below: never the task's result.
+	if sourceRank(obs) == 0 || unfinishedTurn(obs) {
 		return false, nil
 	}
 	if obs.Source.Kind == "restart_interrupted" {
@@ -93,7 +95,7 @@ func (s *Store) effectiveSource(ctx context.Context, id seam.WorkProducerIdentit
 		return latest.Rollover == nil || obs.Outcome != seam.OutcomeCompleted, nil
 	}
 	has, err := s.joinOriginHasInvocation(ctx, origin)
-	if err != nil || has {
+	if err != nil || (has && !s.refusedNextTurn(origin, obs)) {
 		return false, err
 	}
 	plan, found, err := s.joinLatestPlanCommand(ctx, origin)
@@ -101,6 +103,21 @@ func (s *Store) effectiveSource(ctx context.Context, id seam.WorkProducerIdentit
 		return false, err
 	}
 	return plan == string(obs.Source.DecisionCommandID), nil
+}
+
+// refusedNextTurn reports a decision that refused the next turn of an open task
+// for good: no further turn will run, so the refusal is the attempt's outcome.
+// A stale target or a busy conversation is planned again instead.
+func (s *Store) refusedNextTurn(origin seam.OpaqueID, obs seam.ChildResultObservation) bool {
+	open, isOpen := s.conversations.OpenTaskTurn(origin)
+	if !isOpen || obs.ResultSequence < open.ResultSequence || obs.Error == nil {
+		return false
+	}
+	switch obs.Error.Code {
+	case seam.CodeGenerationStale, seam.CodeConfigStale, seam.CodeConversationBusy:
+		return false
+	}
+	return true
 }
 
 func (s *Store) invocationOperation(ctx context.Context, id seam.WorkProducerIdentity, origin seam.OpaqueID) (string, error) {

@@ -17,6 +17,8 @@ type BuildReport struct {
 	Effort      EffortDecision
 	// GeneratedImages: how earlier generated images in history were carried.
 	GeneratedImages provider.GeneratedImageReplay
+	// Omitted: what the messages left out of the history (history_projection.go).
+	Omitted OmittedParts
 }
 
 // Adjustments is the receipt form of every accepted setting this request does

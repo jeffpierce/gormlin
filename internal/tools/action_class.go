@@ -56,8 +56,8 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"dag", "merge_conflict_read"}: ActionExternal, {"dag", "merge_conflict_refresh"}: ActionExternal, {"dag", "merge_conflict_resolve"}: ActionExternal,
 	{"dag", "cancel"}: ActionExternal, {"dag", "retry"}: ActionExternal, {"dag", "accept_anyway"}: ActionExternal, {"dag", "retry_at"}: ActionExternal, {"dag", "cancel_task"}: ActionExternal, {"dag", "stop_run"}: ActionExternal,
 	// Answering a worker's hold is a ruling on someone else's task, like accept_anyway/retry_at/cancel_task.
-	{"dag", "rule_hold"}:     ActionExternal,
-	{"dag", "log_completed"}: ActionExternal, {"dag", "log_suggested"}: ActionExternal, {"dag", "log_verdict"}: ActionExternal,
+	{"dag", "rule_hold"}:        ActionExternal,
+	{"task_complete", "report"}: ActionExternal, {"dag", "log_suggested"}: ActionExternal, {"dag", "log_verdict"}: ActionExternal,
 	{"notify", "send"}:   ActionExternal,
 	{"dag", "task_hold"}: ActionExternal,
 	{"jobs", "list"}:     ActionRead, {"jobs", "status"}: ActionRead, {"jobs", "output"}: ActionRead,
@@ -172,7 +172,7 @@ func definitionActionPairs(def ToolDefinition) []ActionKey {
 var implicitToolActions = map[string]string{
 	"exec": "run", "web_search": "search", "ask_user": "ask", "permission": "ask",
 	"plan": "propose", "teams": "post", "spawn_agent": "spawn", "notify": "send",
-	"harness_screenshot": "capture",
+	"harness_screenshot": "capture", "task_complete": "report",
 }
 
 func palaceDefinitionActionPairs(raw json.RawMessage) []ActionKey {

@@ -1,6 +1,8 @@
 package conversation
 
 import (
+	"encoding/json"
+
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -14,6 +16,7 @@ const (
 	RestartSettledQuiet       = "recorded_quiet"       // a result was recorded without a wake by the fan-in rule
 	RestartSettledReview      = "left_for_review"      // a result's publication was closed by an earlier version
 	RestartSettledAfterStop   = "stopped_after_result" // results settled, then a later Stop rewrote the job state
+	RestartTaskOpen           = "task_open"            // stopped between two turns of a Jobs task, which goes on (ResumeOpenTask)
 )
 
 // Why a child loaded at start is settled now: the cause its settlement records.
@@ -38,6 +41,9 @@ func startSettledBy(job jobfiles.Job, rec childOriginRecord) (evidence, cause st
 	if latest == nil {
 		return "", RestartLeftNoResult
 	}
+	if openTurnRow(latest) && job.State == jobStateForOutcome(latest.Outcome) {
+		return RestartTaskOpen, ""
+	}
 	evidence = RestartSettledPublication
 	for _, obs := range rec.Results {
 		found, ok := resultSettledEvidence(rec, obs)
@@ -52,6 +58,20 @@ func startSettledBy(job jobfiles.Job, rec childOriginRecord) (evidence, cause st
 		evidence = RestartSettledAfterStop
 	}
 	return evidence, ""
+}
+
+// childStartEvidence is startSettledBy for the child as its job file has it now.
+func (s *Store) childStartEvidence(origin seam.OpaqueID) (string, error) {
+	job, archived, err := s.homes.Jobs.ReadRetained(string(origin))
+	if err != nil || archived {
+		return "", err
+	}
+	var rec childOriginRecord
+	if err = json.Unmarshal(job.Body, &rec); err != nil {
+		return "", err
+	}
+	evidence, _ := startSettledBy(job, rec)
+	return evidence, nil
 }
 
 var restartEvidenceRank = map[string]int{RestartSettledPublication: 0, RestartSettledAbandon: 1, RestartSettledQuiet: 2, RestartSettledReview: 3}

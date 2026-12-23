@@ -24,6 +24,7 @@ const verbs: Record<string, Record<string, Verb>> = {
     cancel: ['Cancelled a DAG run', 'cancel a DAG run'], retry: ['Retried a DAG task', 'retry a DAG task'], stop_run: ['Stopped a DAG run', 'stop a DAG run'],
     log_completed: ['Logged completed work', 'log completed work'], log_suggested: ['Logged suggested work', 'log suggested work'], log_verdict: ['Logged review verdict', 'log review verdict'],
   },
+  task_complete: { '': ['Completed the task', 'complete the task'] },
   conversations: {
     list: ['Listed conversations', 'list conversations'], archived: ['Listed archived conversations', 'list archived conversations'],
     archive: ['Archived a conversation', 'archive a conversation'], unarchive: ['Unarchived a conversation', 'unarchive a conversation'],

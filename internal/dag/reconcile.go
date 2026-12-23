@@ -1,6 +1,7 @@
 package dag
 
 import (
+	"fmt"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -29,6 +30,13 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, rec *transitions, r *r
 		}
 		a.Results = append(a.Results, resultDoc{ResultID: obs.ResultID, ReceiptID: obs.ReceiptID, Sequence: obs.ResultSequence, Source: obs.Source,
 			Outcome: string(obs.Outcome), ObservedAt: obs.SourceObservedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")})
+		if turn := obs.TaskTurn; turn != nil {
+			row := &a.Results[len(a.Results)-1]
+			row.Turn, row.Open = turn.Turn, turn.Open
+			if turn.Open {
+				r.appendLog("turn_ended_task_open", string(t.ID), string(a.ID), fmt.Sprintf("turn %d ended without task_complete", turn.Turn), "")
+			}
+		}
 		known[obs.ResultID] = true
 		changed = true
 	}
@@ -61,7 +69,7 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, rec *transitions, r *r
 		}
 		return changed
 	}
-	if n := len(a.Results); n > 0 && len(o.observations) == 0 && !o.invoked {
+	if n := len(a.Results); n > 0 && len(o.observations) == 0 && !o.invoked && !a.Results[n-1].Open {
 		// In-process results end with the host. When this process has seen
 		// nothing of the attempt and it has not been invoked again, its own
 		// retained results record how it ended, so a run from an earlier
@@ -99,8 +107,15 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, rec *transitions, r *r
 		return changed
 	}
 	state := "pending"
-	if o.invoked {
-		state = "running"
+	if o.invoked || o.open != nil {
+		state = "running" // an open task between two turns is running too
+	}
+	if goalWait := seam.GoalNotActiveReason(o.wait); goalWait != openWaitsForGoal(t) {
+		t.Reason = ""
+		if goalWait {
+			t.Reason = o.wait
+		}
+		changed = true
 	}
 	if a.Reason == "operator_wait" || t.Reason == "operator_wait" || a.State != state {
 		a.State, t.State = state, state
@@ -124,6 +139,15 @@ func settleHolds(r *runDoc, seen []observed) bool {
 			continue
 		}
 		for _, o := range seen {
+			if o.attempt == h.AttemptID && o.open != nil && !o.live && h.State == holdRuled && h.Operation == string(o.open.Source.OperationID) {
+				// The turn that asked ended before it read the ruling. The next
+				// turn of the task opens with it (NextTaskTurn).
+				h.State, h.UpdatedAt = holdReleased, now()
+				h.Generation++
+				r.appendLog("worker_hold_released", string(h.TaskID), string(h.AttemptID), "ruling_goes_to_the_next_turn", "")
+				changed = true
+				break
+			}
 			if o.attempt != h.AttemptID || o.latest.ResultID == "" {
 				continue
 			}
@@ -178,7 +202,7 @@ func refreshReadyTasks(r *runDoc) bool {
 
 func hasOutcome(a *attemptDoc, outcome string) bool {
 	for _, res := range a.Results {
-		if res.Outcome == outcome {
+		if res.Outcome == outcome && !res.Open {
 			return true
 		}
 	}

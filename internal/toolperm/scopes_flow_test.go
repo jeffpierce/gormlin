@@ -185,7 +185,11 @@ func TestAskOnOneEndIsAboutThatEnd(t *testing.T) {
 		if !strings.Contains(card.Question, "Target: path:"+asked+"\nAlready allowed: path:"+open) || !strings.Contains(option(card, "Always allow"), asked) {
 			t.Errorf("the card is not about the %s:\n%s\n%+v", asking, card.Question, card.Options)
 		}
-		if got := m.grantScopes(); got != "path:"+asked {
+		granted := "path:" + asked
+		if asking == "source" { // for moving it, and for reading what goes along
+			granted += "|" + granted
+		}
+		if got := m.grantScopes(); got != granted {
 			t.Errorf("the %s asked, granted %s", asking, got)
 		}
 		m.goes("the same move again", m.a("x"), m.b("x"))
@@ -222,7 +226,7 @@ func TestAskOnBothEndsIsOneQuestion(t *testing.T) {
 					t.Errorf("the card does not show %s:\n%s", shown, card.Question)
 				}
 			}
-			grants, both := m.grantScopes(), "path:"+m.a("x")+"|path:"+m.b("x")
+			grants, both := m.grantScopes(), "path:"+m.a("x")+"|path:"+m.b("x")+"|path:"+m.a("x") // the source to move and to read
 			after, now := m.cfg.read()
 			switch label {
 			case "Allow for this conversation":
@@ -231,7 +235,7 @@ func TestAskOnBothEndsIsOneQuestion(t *testing.T) {
 				}
 				m.goes("the same move again", m.a("x"), m.b("x"))
 			case "Always allow":
-				if now != revision+1 || len(after.Permissions) != len(before.Permissions)+2 {
+				if now != revision+1 || len(after.Permissions) != len(before.Permissions)+3 {
 					t.Errorf("revision %d, was %d: %+v", now, revision, after.Permissions)
 				}
 				m.goes("the same move again", m.a("x"), m.b("x"))

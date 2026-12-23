@@ -10,6 +10,9 @@ import (
 // reconciliation and effective-attempt selection. Keeping them together makes
 // the precedence fence explicit and keeps the reconcile coordinator small.
 func resultReason(o seam.ChildResultObservation) string {
+	if turn := o.TaskTurn; turn != nil && turn.EndedBy != "" {
+		return seam.CauseNotFinished + ": " + turn.EndedBy
+	}
 	reason := string(o.Outcome)
 	if o.Error != nil && o.Error.UnderlyingCause.Type != "" {
 		reason = o.Error.UnderlyingCause.Type

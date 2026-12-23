@@ -42,6 +42,9 @@ func (a *Authority) finishAcceptedSend(ctx context.Context, job *dispatchJob, ac
 	if a.journal != nil {
 		job.sink = newJournalSink(job.sink, a.journal, cmd, op)
 	}
+	// The input this turn's admission claimed is settled when the provider takes
+	// the request, whoever started the turn: the inbox, or a Jobs task's next turn.
+	op.inboxStartItems = append([]seam.OpaqueID(nil), cmd.InboxItems...)
 	depth := a.queuedCount
 	job.queuedAt = time.Now()
 	a.cmdQueue = append(a.cmdQueue, job)

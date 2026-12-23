@@ -17,4 +17,7 @@ const (
 	AssistantReportUnavailable   = "unavailable"
 	AssistantReportWorkingTurn   = "working_turn"
 	AssistantReportProviderItems = "provider_items"
+	// AssistantReportTask marks a Jobs result whose report the host put
+	// together from the worker's task_complete report and its final message.
+	AssistantReportTask = "task_report"
 )

@@ -140,13 +140,14 @@ func previewTargets(req Request, v Verdict) string {
 		return previewScope(req.Scopes) // the two decisions concern the same file
 	}
 	var allowed []string
+	asked := v.eachAsked(func(ask Verdict) string { return ask.Scope }) // a move may take from a place and still have to ask about reading it
 	for _, part := range v.parts {
-		if part.Outcome == Allow && !slices.Contains(allowed, part.Scope) {
+		if part.Outcome == Allow && !slices.Contains(allowed, part.Scope) && !slices.Contains(asked, part.Scope) {
 			allowed = append(allowed, part.Scope)
 		}
 	}
 	if len(allowed) == 0 {
-		return previewScope(req.Scopes)
+		return previewScope(req.Targets())
 	}
 	return v.Scope + "\nAlready allowed: " + previewScope(allowed)
 }

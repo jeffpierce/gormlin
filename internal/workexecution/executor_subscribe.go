@@ -21,7 +21,7 @@ func (e *Executor) subscribe(cfg Config) []string {
 		case conversation.WorkChangeRollover:
 			// Work and queued items continue in the successor conversation.
 			e.owe(owed{work: true, inbox: true}, string(change), true)
-		default:
+		default: // conversation.WorkChangeTaskTurn among them: an open Jobs task may go on
 			e.owe(owed{work: true}, string(change), true)
 		}
 	}))

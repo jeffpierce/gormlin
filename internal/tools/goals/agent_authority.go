@@ -46,7 +46,7 @@ func agentGoalAuthority(exec tools.ExecutionContext, defs func() []tools.ToolDef
 
 func checkAgentGoal(exec tools.ExecutionContext, defs func() []tools.ToolDefinition, permissions []string) error {
 	if worker, kind := delegatedWork(exec); worker {
-		return goalRefusal{CodeGoalAgentAuthority, "worker_cannot_set_goal", "only a standing agent working in its own conversation can set a goal; this turn is " + kind + " work. Report through your task (log_completed, task_hold) instead"}
+		return goalRefusal{CodeGoalAgentAuthority, "worker_cannot_set_goal", "only a standing agent working in its own conversation can set a goal; this turn is " + kind + " work. Report through your task (task_complete, dag task_hold) instead"}
 	}
 	if exec.AcceptedOrigin == nil || exec.AcceptedOrigin.Kind != "local-gui" || exec.AcceptedOrigin.Work != nil {
 		// The agent id alone proves nothing (gormlin_bugs:141: work can run as

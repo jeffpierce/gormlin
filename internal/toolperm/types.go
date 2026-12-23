@@ -52,6 +52,13 @@ type Request struct {
 	// pathid.Covers: a caller that holds the call's folder open knows better
 	// than its path what is in it.
 	Covers func(rulePath, callPath string) bool `json:"-"`
+	// Reads are the scopes a move takes something from. It can be read where it
+	// is put, so the rules on fs.read have to allow it where it is.
+	Reads []string
+	// Held is decided along with Scopes, by the rules that need the links the
+	// call takes away.
+	Held []HeldPath
+	held *HeldPath // the one a call was narrowed to
 
 	ConversationID string
 	OperationID    string
@@ -83,6 +90,9 @@ type Verdict struct {
 	conversationBinding     *conversationGrantBinding
 	issuerConversationScope string
 	noConversationApproval  bool
+	// onceOnly is an Ask that only this call can be allowed: a rule needs the
+	// link the call takes away.
+	onceOnly bool
 	// parts are the decisions on each scope of a call with several, in order.
 	parts []Verdict
 	// askRules are the rules at Ask that made this an Ask, by key, when it is not
