@@ -61,6 +61,9 @@ type browserTabState struct {
 	closeCause       string
 	reuseIntent      *tabHomeReuse
 	titlePending     bool          // a new document committed and has not yet reported its own title
+	loaded           loadedFile    // the local file the shown document came from (browsertab_file.go)
+	titleFile        string        // loaded.path when Title was reported
+	documentStarted  bool          // a document committed; its address event comes next
 	navigationIntent seam.OpaqueID // latest explicit host intent, not a native document token
 	adoption         *browserPopupAdoption
 	creation         *browserTabCreation

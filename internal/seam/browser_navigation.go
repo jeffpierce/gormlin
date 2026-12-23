@@ -17,6 +17,9 @@ type BrowserObservation struct {
 	HTTPStatus int    `json:"http_status,omitempty"`
 	URL        string `json:"url,omitempty"`
 	Title      string `json:"title,omitempty"`
+	// File is the local file the document at URL was loaded from, links
+	// followed at the load; host-side only.
+	File string `json:"-"`
 	// TitleObserved is false from a new document until that document reports
 	// its own title; Title is then empty rather than the previous page's.
 	TitleObserved bool      `json:"title_observed"`

@@ -83,9 +83,11 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.postState()
 	case cef.EventAddress:
 		visitor := b.historyVisitor()
+		file := loadedFileAt(ev.Address)
 		b.mu.Lock()
 		b.forgetFaviconOnOriginChangeLocked(tab, ev.Address)
 		tab.URL = ev.Address
+		b.noteLoadedFileLocked(tab, file, tab.documentStarted)
 		tab.noteAddressReplayable(ev.Address, ev.PostReached)
 		observeFinalHomeAddressLocked(tab, ev.Address)
 		tab.LoadError, tab.loadErrorCode = "", 0
@@ -107,6 +109,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 	case cef.EventLoadStart:
 		b.mu.Lock()
 		tab.privatePopupBlocked = false
+		tab.documentStarted = true
 		b.cancelFaviconReadLocked(tab)
 		tab.faviconSource = ""
 		tab.FaviconURL = cef.ReplaceFaviconAsset(tab.FaviconURL, nil)
@@ -136,8 +139,12 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.mu.Unlock()
 		b.postState()
 	case cef.EventLoadError:
+		file := loadedFileAt(ev.LoadError.URL)
 		b.mu.Lock()
 		report := b.applyLoadErrorLocked(tab, ev)
+		if report.decision == "reported" && report.failedURL != "" {
+			b.noteLoadedFileLocked(tab, file, true) // the error page stands at the failed address
+		}
 		b.mu.Unlock()
 		b.logLoadError(ev, report)
 		b.postState()

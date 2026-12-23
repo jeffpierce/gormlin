@@ -193,6 +193,9 @@ func (b *browserWiring) observationLocked() seam.BrowserObservation {
 	value := b.observation
 	value.URL, value.Title = b.publishedPageLocked()
 	value.Loading = b.loading
+	if tab := b.activeTabLocked(); tab != nil {
+		value.File = tab.loaded.path
+	}
 	// A new document that has not yet reported its own title must not be paired
 	// with the previous page's title: report the title unknown instead.
 	value.TitleObserved = !b.titlePendingLocked()
@@ -204,7 +207,7 @@ func (b *browserWiring) observationLocked() seam.BrowserObservation {
 
 func (b *browserWiring) titlePendingLocked() bool {
 	tab := b.activeTabLocked()
-	return tab != nil && tab.titlePending
+	return tab != nil && (tab.titlePending || !tab.titleOfShownFile())
 }
 
 // titleGrace bounds how long a settled new document waits for its own title.

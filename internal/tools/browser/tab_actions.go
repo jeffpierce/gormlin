@@ -21,7 +21,12 @@ type TabInfo struct {
 	Dialog *DialogInfo `json:"dialog,omitempty"`
 	// Withheld says why a tab showing a protected local file has no address or title.
 	Withheld string `json:"withheld,omitempty"`
+	// File is the local file the shown document was loaded from, links
+	// followed at the load; "" when the host has no record of one.
+	File string `json:"-"`
 }
+
+const protectedPageWithheld = "This tab shows a local file the operator's permission rules protect."
 
 // TabList is the tab strip in display order.
 type TabList struct {
@@ -59,9 +64,9 @@ func (f *Family) listTabs(ctx context.Context) (tools.ToolResult, error) {
 	list := f.ListTabs()
 	list.Tabs = slices.Clone(list.Tabs)
 	for i, tab := range list.Tabs {
-		if !fileURLReadable(ctx, tab.URL) {
+		if !fileURLReadable(ctx, tab.URL, tab.File) {
 			list.Tabs[i] = TabInfo{ID: tab.ID, Loading: tab.Loading, Pinned: tab.Pinned, Active: tab.Active,
-				Withheld: "This tab shows a local file the operator's permission rules protect."}
+				Withheld: protectedPageWithheld}
 		}
 	}
 	slog.InfoContext(ctx, "browser tabs listed", "module", FamilyModule, "tabs", len(list.Tabs),
@@ -96,7 +101,7 @@ func (f *Family) changeTab(ctx context.Context, action string, params map[string
 		Navigation *navigationResult `json:"navigation,omitempty"`
 	}{TabChangeReceipt: receipt}
 	if receipt.Navigation != nil {
-		nav := viewNavigation(*receipt.Navigation)
+		nav := viewNavigation(ctx, *receipt.Navigation)
 		view.Navigation = &nav
 	}
 	result, err := tools.JSONResult(view)
