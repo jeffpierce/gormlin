@@ -6,6 +6,10 @@ import (
 	"time"
 )
 
+// ErrStillWriting: a usage write had not ended when the time ran out. It can
+// still reach its month file, so the profile must not go to another process.
+var ErrStillWriting = errors.New("a usage write is still running")
+
 // ExitCount is what the last write of the held lines came to. Unconfirmed
 // lines may or may not be in their month file: a write reported an error after
 // it reached the file, or was still running when the time ran out.
@@ -14,21 +18,34 @@ type ExitCount struct{ Written, Lost, Unconfirmed int }
 // WriteHeldAtExit gives every held line one last write before the process ends,
 // within bound for all of them together. Each line that still cannot be written
 // is one ERROR with its identity, how long it was held and the cause. Call it
-// after the last writer has stopped: a line held later than this is lost. The
-// error means another write still had the log when bound ran out, so the held
-// lines could not even be read.
+// after the last writer has stopped: a line held later than this is lost.
+//
+// The error is ErrStillWriting: one of these writes, or another one that had
+// the log all along (then the held lines could not even be read), was still
+// running when bound ran out. No other write starts before that one ends.
 func (l *Log) WriteHeldAtExit(bound time.Duration) (ExitCount, error) {
 	var count ExitCount
 	deadline := time.Now().Add(bound)
 	for !l.mu.TryLock() {
 		if time.Now().After(deadline) {
-			return count, fmt.Errorf("another usage write was still running after %s", bound)
+			return count, fmt.Errorf("another writer had the usage log for %s: %w", bound, ErrStillWriting)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	defer l.mu.Unlock()
+	var running <-chan writeResult // the write that did not end in time
+	defer func() {
+		l.held = nil
+		if running == nil {
+			l.mu.Unlock()
+			return
+		}
+		go func() { <-running; l.mu.Unlock() }() // the log stays taken until that write ends
+	}()
 	for _, held := range l.held {
-		uncertain, err := l.writeHeldBy(deadline, held)
+		uncertain, stuck, err := l.writeHeldBy(deadline, held)
+		if stuck != nil {
+			running = stuck
+		}
 		if err == nil {
 			count.Written++
 			continue
@@ -45,33 +62,36 @@ func (l *Log) WriteHeldAtExit(bound time.Duration) (ExitCount, error) {
 		l.log.Error("usage: held line not written at exit", append(fields,
 			"held_ms", time.Since(held.at).Milliseconds(), "effect", effect, "cause", err.Error())...)
 	}
-	l.held = nil
+	if running != nil {
+		return count, fmt.Errorf("the last write of a held line did not end within %s: %w", bound, ErrStillWriting)
+	}
 	return count, nil
 }
 
+type writeResult struct {
+	uncertain bool
+	err       error
+}
+
 // writeHeldBy is writeHeld that stops waiting at deadline. The file calls take
-// no deadline of their own, so one that is stuck is left behind: the process is
-// ending.
-func (l *Log) writeHeldBy(deadline time.Time, held heldLine) (uncertain bool, err error) {
+// no deadline of their own, so one that is stuck is left behind and returned as
+// running, which receives when it ends.
+func (l *Log) writeHeldBy(deadline time.Time, held heldLine) (uncertain bool, running <-chan writeResult, err error) {
 	left := time.Until(deadline)
 	if left <= 0 {
-		return held.uncertain, errors.New("the time for the last write ran out before this line's turn; it was held because: " + held.cause)
+		return held.uncertain, nil, errors.New("the time for the last write ran out before this line's turn; it was held because: " + held.cause)
 	}
-	type result struct {
-		uncertain bool
-		err       error
-	}
-	done := make(chan result, 1)
+	done := make(chan writeResult, 1)
 	go func() {
 		uncertain, err := l.writeHeld(held)
-		done <- result{uncertain, err}
+		done <- writeResult{uncertain, err}
 	}()
 	timer := time.NewTimer(left)
 	defer timer.Stop()
 	select {
 	case r := <-done:
-		return r.uncertain, r.err
+		return r.uncertain, nil, r.err
 	case <-timer.C:
-		return true, errors.New("the last write was still running when its time ran out; it was held because: " + held.cause)
+		return true, done, errors.New("the last write was still running when its time ran out; it was held because: " + held.cause)
 	}
 }

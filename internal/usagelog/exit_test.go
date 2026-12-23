@@ -64,20 +64,35 @@ func TestExitStopsWaitingForAStuckWrite(t *testing.T) {
 	l.hold(testRequestLine(), errors.New("injected refusal"), false)
 	stuck := make(chan struct{})
 	files.SetReadJSONLHook(func(string) error { <-stuck; return errors.New("released") })
-	defer close(stuck)
 	output.Reset()
 	done := make(chan ExitCount, 1)
-	go func() { count, _ := l.WriteHeldAtExit(100 * time.Millisecond); done <- count }()
+	var exitErr error
+	go func() {
+		count, err := l.WriteHeldAtExit(100 * time.Millisecond)
+		exitErr = err
+		done <- count
+	}()
 	select {
 	case count := <-done:
 		if count != (ExitCount{Lost: 1, Unconfirmed: 1}) {
 			t.Fatalf("exit = %+v, want one lost and one unconfirmed", count)
+		}
+		if !errors.Is(exitErr, ErrStillWriting) {
+			t.Fatalf("exit error = %v, want ErrStillWriting", exitErr)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("exit waits for a stuck write")
 	}
 	if got := strings.Count(output.String(), "level=ERROR"); got != 2 {
 		t.Fatalf("error lines = %d, want 2: %s", got, output.String())
+	}
+	// The stuck write keeps the log, so no other write runs beside it.
+	if l.mu.TryLock() {
+		t.Fatal("the log was free while a write was still running")
+	}
+	close(stuck)
+	if written, err := l.Append(testRequestLine()); err != nil || !written {
+		t.Fatalf("append after the stuck write ended = %v, %v", written, err)
 	}
 }
 
@@ -90,8 +105,8 @@ func TestExitStopsWaitingForAWriterThatNeverReturned(t *testing.T) {
 	go func() { _, err := l.WriteHeldAtExit(50 * time.Millisecond); done <- err }()
 	select {
 	case err := <-done:
-		if err == nil {
-			t.Fatal("exit reported success without reading the held lines")
+		if !errors.Is(err, ErrStillWriting) {
+			t.Fatalf("exit error = %v, want ErrStillWriting", err)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("exit waits for a writer that never returns")
