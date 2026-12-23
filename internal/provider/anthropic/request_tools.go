@@ -69,7 +69,7 @@ func translateContentBlock(block seam.ContentBlock, binding seam.BindingCoordina
 				return apiContentBlock{}, err
 			}
 		}
-		if supplement := provider.ToolResultSupplement(result.StructuredContent, result.Metadata, result.OriginalResult); supplement != "" {
+		if supplement := provider.ToolResultSupplementWithErrorFlag(result.StructuredContent, result.Metadata, result.OriginalResult); supplement != "" {
 			content, err = appendToolResultText(content, supplement)
 			if err != nil {
 				return apiContentBlock{}, err

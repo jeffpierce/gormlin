@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/untrustedcontent"
 )
 
 // ToolResultText keeps ordered canonical result content visible to text-only
@@ -23,7 +24,48 @@ func ToolResultText(result seam.ToolResult) string {
 	return strings.Join(parts, "\n")
 }
 
+// MCPModelSupplement recognizes only the mapper's saved model_view receipt.
+// Its absence selects the original wire format, including on history replay.
+func MCPModelSupplement(metadata []byte, original *seam.ToolResultArtifactRef, nativeError bool) (string, bool) {
+	var m struct {
+		Source    string `json:"source"`
+		Untrusted bool   `json:"untrusted_data"`
+		Error     bool   `json:"is_error"`
+		View      *struct {
+			Complete bool `json:"complete"`
+			Framed   bool `json:"framed"`
+		} `json:"model_view"`
+	}
+	if json.Unmarshal(metadata, &m) != nil || m.Source != "mcp" || !m.Untrusted || m.View == nil {
+		return "", false
+	}
+	var parts []string
+	if m.Error && !nativeError {
+		parts = append(parts, `Tool error (is_error: true)`)
+	}
+	if !m.View.Framed {
+		parts = append(parts, untrustedcontent.Notice)
+	}
+	if !m.View.Complete && original != nil {
+		parts = append(parts, ToolResultReadInstruction(*original))
+	}
+	return strings.Join(parts, "\n"), true
+}
+
 func ToolResultSupplement(structured, metadata []byte, original *seam.ToolResultArtifactRef) string {
+	return toolResultSupplement(structured, metadata, original, false)
+}
+
+// ToolResultSupplementWithErrorFlag is for routes which already report
+// IsError in the tool response, rather than in the supplement.
+func ToolResultSupplementWithErrorFlag(structured, metadata []byte, original *seam.ToolResultArtifactRef) string {
+	return toolResultSupplement(structured, metadata, original, true)
+}
+
+func toolResultSupplement(structured, metadata []byte, original *seam.ToolResultArtifactRef, nativeError bool) string {
+	if text, ok := MCPModelSupplement(metadata, original, nativeError); ok {
+		return text
+	}
 	var parts []string
 	if facts, ok := mcpHostFacts(metadata); ok {
 		parts = append(parts, "Tool metadata (JSON): "+string(facts))
@@ -113,6 +155,12 @@ func ToolBlockText(block seam.ContentBlock, original *seam.ToolResultArtifactRef
 		text := block.Text
 		if text == "" {
 			text = "Unsupported result block retained in its original result."
+		}
+		var opaque struct {
+			ReadInSupplement bool `json:"read_in_supplement"`
+		}
+		if json.Unmarshal(block.Data, &opaque) == nil && opaque.ReadInSupplement {
+			return "[" + text + "]"
 		}
 		if original != nil {
 			return "[" + text + " Use mcp.read_result with the original_result reference below.]"

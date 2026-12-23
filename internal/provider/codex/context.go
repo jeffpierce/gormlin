@@ -110,7 +110,22 @@ func projectUnsupportedContextBlocks(content seam.Content, original *seam.ToolRe
 		block := &content.Blocks[i]
 		if block.ToolResult != nil {
 			result := *block.ToolResult
-			result.Content = projectUnsupportedContextBlocks(result.Content, result.OriginalResult)
+			if supplement, compact := provider.MCPModelSupplement(result.Metadata, result.OriginalResult, true); compact {
+				// This packet is serialized directly. Don't replay the operator
+				// metadata (including each block's copy of the artifact).
+				result.Metadata, result.StructuredContent, result.OriginalResult = nil, nil, nil
+				result.Content = projectUnsupportedContextBlocks(result.Content, nil)
+				for j := range result.Content.Blocks {
+					if result.Content.Blocks[j].Type == seam.ContentBlockText {
+						result.Content.Blocks[j].Data = nil
+					}
+				}
+				if supplement != "" {
+					result.Content.Blocks = append(result.Content.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: supplement})
+				}
+			} else {
+				result.Content = projectUnsupportedContextBlocks(result.Content, result.OriginalResult)
+			}
 			block.ToolResult = &result
 			continue
 		}
