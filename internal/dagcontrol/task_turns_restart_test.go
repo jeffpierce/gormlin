@@ -22,9 +22,6 @@ func stopDuringTask(root string) {
 	if os.Getenv(restartWhen) == "forceful" {
 		stopAfterForcefulSteer(root)
 	}
-	if os.Getenv(restartWhen) == "unsent" {
-		stopAfterUnsentTurns(root)
-	}
 	t := &processTB{}
 	held := &heldTurns{}
 	block := make(chan struct{})

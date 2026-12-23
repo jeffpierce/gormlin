@@ -38,12 +38,6 @@ func (h *heldTurns) release() {
 	h.mu.Unlock()
 }
 
-func (h *heldTurns) hold() {
-	h.mu.Lock()
-	h.open, h.asked = false, false
-	h.mu.Unlock()
-}
-
 func (h *heldTurns) wasAsked() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
