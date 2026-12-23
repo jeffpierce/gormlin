@@ -14,8 +14,6 @@ const (
 )
 
 var (
-	authorizationPattern  = regexp.MustCompile(`(?i)(\b(?:authorization|proxy-authorization)\s*[:=]\s*)(?:(?:bearer|basic|token)\s+)?("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s,;]+)`)
-	textCredentialPattern = regexp.MustCompile(`(?i)(\b(?:x-api-key|[A-Z0-9_]*API_KEY|[A-Z0-9_]*(?:PASSWORD|PASSWD)|[\w-]*token[\w-]*|[\w-]*secret[\w-]*)\s*[:=]\s*)("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s,;]+)`)
 	bearerPattern         = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
 	knownKeyPattern       = regexp.MustCompile(`\b(?:sk-ant-[A-Za-z0-9_-]{20,}|sk-(?:proj-|svcacct-|live-|test-)?[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{30,})\b`)
 	bareCredentialPattern = regexp.MustCompile(`\b(?:eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|(?:` + awsLongTermKeyPrefix + `|ASIA)[0-9A-Z]{16}\b|(?:` + githubClassicPATPrefix + `|gh[ousr]_)[A-Za-z0-9_-]{36,}|(?:github_pat_|xox[abprs]-)[A-Za-z0-9_-]{12,})`)
@@ -26,22 +24,10 @@ var (
 // harmless matching field names.
 func RedactText(text string) (safe string, count int) {
 	safe, count = redactJSONText(text, false)
-	safe = authorizationPattern.ReplaceAllStringFunc(safe, func(match string) string {
-		parts := authorizationPattern.FindStringSubmatch(match)
-		if len(parts) != 3 {
-			return match
-		}
-		count++
-		return parts[1] + redactedValue
-	})
-	safe = textCredentialPattern.ReplaceAllStringFunc(safe, func(match string) string {
-		parts := textCredentialPattern.FindStringSubmatch(match)
-		if len(parts) != 3 {
-			return match
-		}
-		count++
-		return parts[1] + redactedValue
-	})
+	safe, n := replaceSpans(safe, userInfoRedactions(safe))
+	count += n
+	safe, n = replaceSpans(safe, assignmentRedactions(safe, false))
+	count += n
 	safe = bearerPattern.ReplaceAllStringFunc(safe, func(match string) string {
 		count++
 		return "Bearer " + redactedValue
@@ -69,14 +55,19 @@ func RedactTextPreservingLength(text string) (safe string, count int) {
 func maskPreservingLength(text string, spans []jsonRedaction) (redacted []byte, masked []bool, count int) {
 	redacted = []byte(text)
 	masked = make([]bool, len(redacted))
-	for _, span := range spans {
-		count++
-		for i := span.start; i < span.end; i++ {
-			redacted[i] = '*'
-			masked[i] = true
+	mask := func(spans []jsonRedaction) {
+		for _, span := range spans {
+			count++
+			for i := span.start; i < span.end; i++ {
+				redacted[i] = '*'
+				masked[i] = true
+			}
 		}
 	}
-	for _, pattern := range []*regexp.Regexp{authorizationPattern, textCredentialPattern, bearerPattern, knownKeyPattern, bareCredentialPattern} {
+	mask(spans)
+	mask(userInfoRedactions(string(redacted)))
+	mask(assignmentRedactions(string(redacted), true))
+	for _, pattern := range []*regexp.Regexp{bearerPattern, knownKeyPattern, bareCredentialPattern} {
 		for _, span := range pattern.FindAllIndex(redacted, -1) {
 			overlap := false
 			for index := span[0]; index < span[1]; index++ {
