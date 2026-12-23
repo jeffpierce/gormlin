@@ -159,7 +159,7 @@ Each card's status line tells you where it stands: "Waiting for your decision.",
 A task can be a reviewer of another task. When the reviewer finishes, it logs a verdict: accept or reject (a reject needs reasons). The host acts when the reviewer's attempt completes:
 
 - **Accept**: nothing further; work depending on the reviewed task proceeds.
-- **Reject, task on an automatic model choice**: the host orders a fresh attempt of the reviewed task one level up, with the reviewer's reasons passed to the new worker. It will go up at most two steps above the task's first level, and never above level 3. When the new attempt completes, the reviewer runs again over the new result; it gets its own earlier verdicts, oldest first, and is asked to check each finding before it looks for new ones. No task behind the rejected one starts in the meantime.
+- **Reject, task on an automatic model choice**: the host orders a fresh attempt of the reviewed task one level up, with the reviewer's reasons passed to the new worker. It will go up at most two steps above the task's first level, and never above level 3. When the new attempt completes, the reviewer runs again over the new result; it gets its own earlier verdicts, oldest first and each with the ruling on it, and is asked to check each finding before it looks for new ones. No task behind the rejected one starts in the meantime.
 - **Reject, task pinned to one model**: the host cannot move it up, so it holds the reviewed task and its reviewer for you.
 - **Reject with no level left**: the same hold, when the ladder is used up or the level is unknown.
 - **Reviewer finished without any verdict**: the reviewer holds, and so do tasks behind it. Silence is not approval.

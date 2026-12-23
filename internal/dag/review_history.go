@@ -28,11 +28,20 @@ func rulingForWorker(run *runDoc, t *taskDoc) string {
 		return fmt.Sprintf("Ruling of the %s, who ordered this review again:\n%s", rulerTitle(q.By.Actor), q.By.Reason)
 	}
 	_, judged := newestRejection(run, t)
+	ruling := rulingOnRejection(judged)
+	if ruling == "" {
+		return ""
+	}
+	return ruling + "\nWhere the ruling and the reviewer's reasons disagree, follow the ruling."
+}
+
+// rulingOnRejection is the text of the retry_at that answered the rejection of
+// an attempt, or empty when there was none.
+func rulingOnRejection(judged *attemptDoc) string {
 	if judged == nil || judged.Operator == nil || judged.Operator.Action != seam.DAGActionRetryAt || judged.Operator.RulingReason == "" {
 		return ""
 	}
-	return fmt.Sprintf("Ruling of the %s on this rejection:\n%s\nWhere the ruling and the reviewer's reasons disagree, follow the ruling.",
-		rulerTitle(judged.Operator.Actor), judged.Operator.RulingReason)
+	return fmt.Sprintf("Ruling of the %s on this rejection:\n%s", rulerTitle(judged.Operator.Actor), judged.Operator.RulingReason)
 }
 
 func rulerTitle(actor string) string {
@@ -59,22 +68,29 @@ func newestRejection(run *runDoc, t *taskDoc) (*verdictDoc, *attemptDoc) {
 }
 
 // earlierVerdicts gives a reviewer that runs again what its earlier attempts
-// decided, oldest first. Together they have the bound of a dependency's report;
+// decided and how each rejection was ruled on, oldest first. Together they have the bound of a dependency's report;
 // the oldest are left out first, and the text says how many.
 func earlierVerdicts(run *runDoc, t *taskDoc) (note string, kept, omitted int) {
 	if t.Spec.Reviews == "" {
 		return "", 0, 0
 	}
 	var rows []string
+	ruled := ""
 	for _, a := range t.Attempts {
 		if a.Verdict == nil {
 			continue
 		}
-		judged := 0
-		if _, x := run.attempt(a.Verdict.ReviewedAttemptID); x != nil {
-			judged = x.Ordinal
+		_, judged := run.attempt(a.Verdict.ReviewedAttemptID)
+		ordinal := 0
+		if judged != nil {
+			ordinal = judged.Ordinal
 		}
-		rows = append(rows, fmt.Sprintf("Verdict on attempt %d: %s.\n%s", judged, a.Verdict.Decision, a.Verdict.Reasons))
+		row := fmt.Sprintf("Verdict on attempt %d: %s.\n%s", ordinal, a.Verdict.Decision, a.Verdict.Reasons)
+		if ruling := rulingOnRejection(judged); ruling != "" {
+			row += "\n" + ruling
+			ruled = " A finding a ruling set aside is settled; do not reject for it again."
+		}
+		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
 		return "", 0, 0
@@ -90,5 +106,5 @@ func earlierVerdicts(run *runDoc, t *taskDoc) (note string, kept, omitted int) {
 		head += fmt.Sprintf(" (the %d oldest are left out: together they are over %d bytes)", omitted, dependencyFinalTextMax)
 	}
 	return head + "\n\n" + strings.Join(rows[omitted:], "\n\n") +
-		"\n\nFirst check every finding above against the new result, then look for new ones.", kept, omitted
+		"\n\nFirst check every finding above against the new result, then look for new ones." + ruled, kept, omitted
 }

@@ -78,8 +78,8 @@ func TestReviewRoundsCarryVerdictsAndRuling(t *testing.T) {
 	}
 	wantInOrder(t, checks[2].input, "BRIEF check. Do the work.", "\n\n{\"schema\":",
 		"\n\nThis review of task \"build\" ran before. Its earlier verdicts, oldest first:",
-		"\n\nVerdict on attempt 1: reject.\nF1 is broken. F2 is ugly.",
+		"\n\nVerdict on attempt 1: reject.\nF1 is broken. F2 is ugly.\nRuling of the orchestrator on this rejection:\nFix F1 only; leave F2.",
 		"\n\nVerdict on attempt 2: reject.\nF3 is broken.",
-		"\n\nFirst check every finding above against the new result, then look for new ones.",
+		"\n\nFirst check every finding above against the new result, then look for new ones. A finding a ruling set aside is settled; do not reject for it again.",
 		"\n\nThis task ends when you call dag log_verdict")
 }
