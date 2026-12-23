@@ -73,6 +73,7 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 		}
 		ctx = withTierAdmission(ctx, call.ID, family, action, boundApproval)
 	}
+	ctx = r.withLocalReads(ctx, execution, origin, call, family, action, args)
 	operatorWait := h.operatorWait || h.waitActions[action]
 	if execution.EnterTool == nil && operatorWait {
 		return hostFaultResult(call.ID, "operator_wait_unwired", "operator-wait tool authority is unavailable"), nil

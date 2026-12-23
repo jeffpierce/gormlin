@@ -43,6 +43,9 @@ type Request struct {
 	Agent    string
 	Scopes   []string
 	Risk     Risk
+	// LocalRead checks path rules on both this tool and fs.read. The registry
+	// already settled unscoped rules on the tool, not on fs in general.
+	LocalRead bool
 	// Preview is a bounded, secret-free rendering of the call for the card.
 	Preview string
 	// Covers, when set, compares a rule's path with one of the call's instead of
