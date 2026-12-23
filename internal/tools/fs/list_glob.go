@@ -18,7 +18,7 @@ func expandGlobBraces(operation, pattern string) ([]string, error) {
 			if strings.Contains(input, "}") {
 				return nil, fmt.Errorf("fs.%s: invalid pattern %q: unmatched closing brace", operation, pattern)
 			}
-			return []string{input}, nil
+			return []string{plainBraceText.Replace(input)}, nil
 		}
 		depth, closeAt := 0, -1
 		var choices []string
@@ -41,7 +41,7 @@ func expandGlobBraces(operation, pattern string) ([]string, error) {
 				}
 			}
 		}
-		if closeAt < 0 || len(choices) < 2 {
+		if closeAt < 0 {
 			return nil, fmt.Errorf("fs.%s: invalid pattern %q: brace groups must be closed and contain comma-separated alternatives", operation, pattern)
 		}
 		var out []string
@@ -60,7 +60,7 @@ func expandGlobBraces(operation, pattern string) ([]string, error) {
 		}
 		return out, nil
 	}
-	return expand(pattern)
+	return expand(markPlainBraces(pattern))
 }
 
 func listWalkRoot(ctx context.Context, directory string, patterns []string, absolute bool) (string, error) {
