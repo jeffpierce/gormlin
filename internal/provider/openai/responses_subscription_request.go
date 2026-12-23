@@ -8,13 +8,16 @@ import (
 )
 
 // encodeSubscriptionResponsesRequest accepts only fields supported by SIWC's
-// direct Responses preview. All history is sent on every request.
+// direct Responses preview. All history is sent on every request. Host and
+// agent text goes in developer messages: this route rejects the system role,
+// and OpenAI never caches top-level instructions from GPT-6.2 on.
 func encodeSubscriptionResponsesRequest(prepared []byte) ([]byte, error) {
 	var chat struct {
 		Model           string        `json:"model"`
 		Messages        []wireMessage `json:"messages"`
 		Tools           []wireTool    `json:"tools"`
 		ReasoningEffort string        `json:"reasoning_effort"`
+		PromptCacheKey  string        `json:"prompt_cache_key"`
 	}
 	if err := json.Unmarshal(prepared, &chat); err != nil {
 		return nil, refuseDetail("request_encoding_failed", err.Error())
@@ -23,7 +26,6 @@ func encodeSubscriptionResponsesRequest(prepared []byte) ([]byte, error) {
 		return nil, refuse("model_missing")
 	}
 	input := make([]any, 0, len(chat.Messages))
-	instructions := ""
 	for _, m := range chat.Messages {
 		if len(m.ResponsesItems) > 0 {
 			for _, raw := range m.ResponsesItems {
@@ -58,10 +60,7 @@ func encodeSubscriptionResponsesRequest(prepared []byte) ([]byte, error) {
 			if m.Content == "" || len(m.Parts) != 0 || len(m.ToolCalls) != 0 {
 				return nil, refuse("invalid_instructions")
 			}
-			if instructions != "" {
-				instructions += "\n\n"
-			}
-			instructions += m.Content
+			input = append(input, map[string]any{"role": "developer", "content": m.Content})
 		case "user", "assistant", "developer":
 			if len(m.ToolCalls) != 0 {
 				return nil, refuse("invalid_tool_call_history")
@@ -85,8 +84,8 @@ func encodeSubscriptionResponsesRequest(prepared []byte) ([]byte, error) {
 		}
 	}
 	body := map[string]any{"model": chat.Model, "input": input, "store": false, "stream": true}
-	if instructions != "" {
-		body["instructions"] = instructions
+	if chat.PromptCacheKey != "" {
+		body["prompt_cache_key"] = chat.PromptCacheKey
 	}
 	if chat.ReasoningEffort != "" {
 		body["reasoning"] = map[string]string{"effort": chat.ReasoningEffort, "summary": "auto"}

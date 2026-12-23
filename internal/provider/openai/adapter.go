@@ -60,6 +60,11 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	if subscription && (cred.AuthClass() != seam.AuthClassSubscriptionOAuth || cred.ReferenceID() == "" || cred.Generation() < 1) {
 		return out, errors.New("openai: selected subscription OAuth credential required")
 	}
+	if subscription && req.Command.ConversationID == "" {
+		err := refuse("conversation_id_missing") // no stable id for the session headers
+		a.logPreflightRefusal(err)
+		return out, err
+	}
 	responses := subscription || usesResponsesAPI(req.Binding.VendorModelID)
 	body, replay, err := encodeRequest(req, a.definitions)
 	if err != nil {
@@ -93,11 +98,18 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	obs.imageOffer(ctx, offer)
 	obs.temperatureDecision(ctx, req.Temperature, req.ReasoningEffort)
 	obs.preparedRequest(ctx, body)
+	if subscription {
+		obs.promptLayout(ctx, body)
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.base+endpoint, bytes.NewReader(body))
 	if err != nil {
 		return out, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	if subscription {
+		setSessionHeaders(httpReq.Header, req.Command.ConversationID)
+		obs.sessionHeaders = true
+	}
 	if err = cred.Apply(httpReq); err != nil {
 		return out, err
 	}

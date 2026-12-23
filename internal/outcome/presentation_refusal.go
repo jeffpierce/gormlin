@@ -36,6 +36,7 @@ var refusalSentences = map[string]string{
 	"invalid_request_setting":          "A request setting (effort or temperature) is not valid. No request was sent. Check the model's effort and temperature settings.",
 	"request_size_exceeded":            "The request is larger than Gormlin will send. No request was sent. Compact the conversation or start a new one.",
 	"tool_calling_unsupported_by_host": "This OpenAI-compatible account records that its host does not support tool calling, and agents need tools. No request was sent. Choose a model or account that supports tools, or run the account probe again if the host has changed.",
+	"conversation_id_missing":          "Gormlin prepared this request without its conversation's ID, which the ChatGPT subscription route needs. No request was sent. This is a defect in Gormlin; send again, or choose a model on another account.",
 	"request_encoding_failed":          "Gormlin could not encode this conversation for the selected model. No request was sent. The adapter's preflight warning in the log has the exact cause.",
 
 	"remote_model_prohibited_on_local_route": "Ollama reports this model runs remotely, but this route is local-only. No request was sent. Choose a local model or the cloud route.",

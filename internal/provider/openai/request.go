@@ -68,10 +68,15 @@ func encodeRequestWith(req seam.DispatchRequest, definitions func() []seam.ToolD
 	if req.AgentDefinition != nil {
 		b.messages = append(b.messages, wireMessage{Role: "system", Content: provider.ComposeStandingAgentInstructions(req.AgentDefinition.EffectiveInstructions())})
 	}
-	if host := provider.HostContextInstructions(req); host != "" {
+	subscription := req.Binding.RouteTypeID == SubscriptionRouteType
+	host, closing := provider.HostContextInstructions(req), ""
+	if subscription {
+		host, closing = subscriptionHostContext(req)
+	}
+	if host != "" {
 		b.messages = append(b.messages, wireMessage{Role: "system", Content: host})
 	}
-	if req.History.Recovery != nil && req.History.Recovery.Text != "" {
+	if !subscription && req.History.Recovery != nil && req.History.Recovery.Text != "" {
 		b.messages = append(b.messages, wireMessage{Role: "system", Content: req.History.Recovery.Text})
 	}
 	for _, entry := range req.History.Entries {
@@ -100,6 +105,9 @@ func encodeRequestWith(req seam.DispatchRequest, definitions func() []seam.ToolD
 	if err := b.requireAllCallsAnswered(); err != nil {
 		return nil, reasoningReplay{}, err
 	}
+	if closing != "" {
+		b.messages = append(b.messages, wireMessage{Role: "system", Content: closing})
+	}
 	var wireMessages any = b.messages
 	if !b.responses {
 		wireMessages = b.chatWireMessages()
@@ -116,6 +124,9 @@ func encodeRequestWith(req seam.DispatchRequest, definitions func() []seam.ToolD
 	}
 	if req.Command.Stream && !opts.OmitStreamUsage {
 		body["stream_options"] = map[string]any{"include_usage": true}
+	}
+	if key := promptCacheKey(req.Command.ConversationID); subscription && key != "" {
+		body["prompt_cache_key"] = key
 	}
 	var defs []seam.ToolDefinition
 	var bodyTools []wireTool

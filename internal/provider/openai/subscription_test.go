@@ -26,14 +26,14 @@ func TestSubscriptionRequestAndFunctionRoundTrip(t *testing.T) {
 			t.Fatalf("unsupported field %s", forbidden)
 		}
 	}
-	if string(wire["store"]) != "false" || string(wire["stream"]) != "true" || string(wire["instructions"]) != `"Keep state."` {
+	if string(wire["store"]) != "false" || string(wire["stream"]) != "true" || wire["instructions"] != nil {
 		t.Fatalf("wrong subscription envelope: %s", body)
 	}
 	var input []map[string]any
 	if err := json.Unmarshal(wire["input"], &input); err != nil {
 		t.Fatal(err)
 	}
-	if len(input) != 1 || input[0]["role"] != "user" {
+	if len(input) != 2 || input[0]["role"] != "developer" || input[0]["content"] != "Keep state." || input[1]["role"] != "user" {
 		t.Fatalf("system item leaked: %s", wire["input"])
 	}
 	var tools []map[string]any

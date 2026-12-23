@@ -10,10 +10,48 @@ import (
 // HostContextInstructions combines detached host policy for the provider's
 // system/developer channel, separately from chat content.
 func HostContextInstructions(req seam.DispatchRequest) string {
+	sections := hostContextSections(req)
+	parts := make([]string, len(sections))
+	for i, section := range sections {
+		parts[i] = section.text
+	}
+	return strings.TrimSpace(strings.Join(parts, "\n\n"))
+}
+
+// SplitHostContextInstructions returns the same text in two parts for a route
+// whose prompt cache needs an unchanged opening: what stays the same from turn
+// to turn, and what does not (a goal and its lifecycle, a saved checkpoint, a
+// preparation that had no effect). A request with a purpose of its own has no
+// conversation prefix to keep and is returned whole as stable.
+func SplitHostContextInstructions(req seam.DispatchRequest) (stable, changing string) {
+	if req.Purpose != "" {
+		return HostContextInstructions(req), ""
+	}
+	var kept, moved []string
+	for _, section := range hostContextSections(req) {
+		switch {
+		case section.text == "":
+		case section.changes:
+			moved = append(moved, section.text)
+		default:
+			kept = append(kept, section.text)
+		}
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n\n")), strings.TrimSpace(strings.Join(moved, "\n\n"))
+}
+
+// hostSection is one part of the host context; changes marks text that can
+// differ between two turns of one conversation with no change of settings.
+type hostSection struct {
+	text    string
+	changes bool
+}
+
+func hostContextSections(req seam.DispatchRequest) []hostSection {
 	if req.Purpose == seam.PurposeMCPSampling {
 		// A server's sampling request carries its own system prompt only:
 		// nothing of the conversation, the agent or the host's policy.
-		return strings.TrimSpace(req.ContextPreparationInstructions)
+		return []hostSection{{text: req.ContextPreparationInstructions}}
 	}
 	preparation, media := "", req.OutputMediaInstructions
 	if req.Purpose == "context_compaction" {
@@ -23,8 +61,8 @@ func HostContextInstructions(req seam.DispatchRequest) string {
 	if len(req.HostGoalControlEvents) > 0 || hasHostGoalControlHistory(req.HostGoalControlHistory) {
 		control = HostGoalControlInstructions()
 	}
-	parts := []string{preparation, contextPreparationNoEffectInstructions(req), contextCheckpointInstructions(req),
-		PermissionTierInstructions(req.PermissionTier), control}
+	sections := []hostSection{{text: preparation}, {contextPreparationNoEffectInstructions(req), true}, {contextCheckpointInstructions(req), true},
+		{text: PermissionTierInstructions(req.PermissionTier)}, {control, true}}
 	// Even an empty section adds a separator and changes parked summary chunk boundaries.
 	linkedProject := req.ProjectReadBoundary != nil && req.ProjectReadBoundary.SharedGit != ""
 	if req.AssignedWorktree != "" {
@@ -32,16 +70,16 @@ func HostContextInstructions(req seam.DispatchRequest) string {
 		if linkedProject {
 			keep = "Keep edits there, and report them as uncommitted: you cannot commit in Project mode."
 		}
-		parts = append(parts, "Your assigned Git worktree is "+strconv.Quote(req.AssignedWorktree)+
-			". Use relative file paths and omit exec workdir to work there. "+keep+" Other runs can have the same task name.")
+		sections = append(sections, hostSection{text: "Your assigned Git worktree is " + strconv.Quote(req.AssignedWorktree) +
+			". Use relative file paths and omit exec workdir to work there. " + keep + " Other runs can have the same task name."})
 	}
 	if req.ProjectReadBoundary != nil && req.ProjectReadBoundary.ReadOnly != nil {
-		parts = append(parts, req.ProjectReadBoundary.ReadOnly.Message+" The commands you run yourself, without the exec tool, can read there but not write.")
+		sections = append(sections, hostSection{text: req.ProjectReadBoundary.ReadOnly.Message + " The commands you run yourself, without the exec tool, can read there but not write."})
 	} else if linkedProject {
-		parts = append(parts, "This project is a linked git worktree. Its repository's git folder is outside the project, and your commands can only read it: git status, log and diff work, but committing and any other git command that writes to the repository needs Full mode.")
+		sections = append(sections, hostSection{text: "This project is a linked git worktree. Its repository's git folder is outside the project, and your commands can only read it: git status, log and diff work, but committing and any other git command that writes to the repository needs Full mode."})
 	}
-	parts = append(parts, req.GoalInstructions, RelatedGoalContextInstructions(req.RelatedGoalContext), media, req.SkillsIndex)
-	return strings.TrimSpace(strings.Join(parts, "\n\n"))
+	return append(sections, hostSection{req.GoalInstructions, true}, hostSection{RelatedGoalContextInstructions(req.RelatedGoalContext), true},
+		hostSection{text: media}, hostSection{text: req.SkillsIndex})
 }
 
 // PermissionTierInstructions states what each tier holds a turn to: Plan gates
