@@ -52,8 +52,8 @@ func (p *sitesPalace) QueryMemories(_ context.Context, q seam.PalaceMemoryQuery)
 	return seam.PalaceMemoryPage{Memories: found[start:min(start+q.Limit, len(found))], Total: len(found)}, nil
 }
 
-// The search of sites seen before leaves every local page out for an agent with
-// folder rules, before its limit and its counts.
+// The search of sites seen before leaves every local page out in Project mode and
+// for an agent with folder rules, before its limit and its counts.
 func TestFolderRulesKeepLocalPagesOutOfSites(t *testing.T) {
 	const web = "https://example.test/"
 	project := t.TempDir()
@@ -62,6 +62,7 @@ func TestFolderRulesKeepLocalPagesOutOfSites(t *testing.T) {
 		t.Run(string(tier)+"/sites", func(t *testing.T) {
 			for _, level := range []seam.PermissionLevel{seam.PermissionDeny, seam.PermissionAsk, ""} {
 				_, auth, palace, run := startRules(t, project, folder, tier, level, web)
+				closed := level != "" || tier == seam.PermissionTierProject
 				for range 60 { // more than one page of the index
 					palace.add(t, "file:///"+filepath.ToSlash(folder)+"/private.html")
 					palace.add(t, "file:///"+filepath.ToSlash(project)+"/open.html")
@@ -72,7 +73,7 @@ func TestFolderRulesKeepLocalPagesOutOfSites(t *testing.T) {
 				palace.add(t, "https://two.test")
 				search := func(query string, limit int) (res webmcp.SitesResult) {
 					got := run(fmt.Sprintf(`{"action":"webmcp_sites","query":%q,"limit":%d}`, query, limit))
-					if level != "" && strings.Contains(got.Content, "file:") {
+					if closed && strings.Contains(got.Content, "file:") {
 						t.Errorf("%s: a local record is shown: %s", level, got.Content)
 					}
 					for _, block := range got.Blocks {
@@ -84,7 +85,7 @@ func TestFolderRulesKeepLocalPagesOutOfSites(t *testing.T) {
 					t.Fatalf("no sites result: %s", got.Content)
 					return res
 				}
-				if level == "" {
+				if !closed {
 					if res := search("needle", 1); res.Total != 124 || len(res.Sites) != 1 || !strings.HasPrefix(res.Sites[0].Origin, "file:") || res.LocalPages != "" {
 						t.Errorf("without folder rules: %+v", res)
 					}

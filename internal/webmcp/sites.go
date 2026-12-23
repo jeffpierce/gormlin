@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 const (
@@ -66,7 +65,7 @@ func (s *Service) Sites(ctx context.Context, query string, limit int) (SitesResu
 		return SitesResult{}, fail(seam.CodeWebMCPIndexUnavailable, seam.WebMCPCausePalaceUnavailable, err.Error())
 	}
 	out := SitesResult{Sites: []SiteSummary{}, Total: total, ObservedAt: time.Now().UTC()}
-	if tools.HasLocalReadRules(ctx) {
+	if localPagesClosed(ctx) {
 		out.LocalPages = localPagesLeftOut
 	}
 	for _, summary := range memories {

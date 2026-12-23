@@ -162,8 +162,8 @@ func startRules(t *testing.T, project, folder string, tier seam.PermissionTier, 
 	}
 }
 
-// An agent with folder rules cannot use the tools a local page offers, through
-// the real registry and host service.
+// An agent in Project mode or with folder rules cannot use the tools a local
+// page offers, through the real registry and host service.
 func TestFolderRulesKeepLocalPagesOutOfPageTools(t *testing.T) {
 	const web, list, known = "https://example.test/", `{"action":"webmcp_list"}`, `{"action":"webmcp_call","tool":"pagetool"}`
 	uses := []string{list, known, `{"action":"webmcp_call","tool":"unknown"}`, `{"action":"webmcp_call","tool":"pagetool",` +
@@ -174,7 +174,7 @@ func TestFolderRulesKeepLocalPagesOutOfPageTools(t *testing.T) {
 
 	refused := func(t *testing.T, got tools.ToolResult) {
 		t.Helper()
-		if !got.IsError || !strings.Contains(got.Content, "local_page_folder_rules") || !strings.Contains(got.Content, "read_page") {
+		if !got.IsError || !strings.Contains(got.Content, "local_page_closed") || !strings.Contains(got.Content, "read_page") {
 			t.Errorf("not refused as a local page: %s", got.Content)
 		}
 		for _, leak := range []string{"file:", ".html", "private", "PAGE TOOL TEXT", "PAGE RESULT", "LOCAL TITLE", "registered"} {
@@ -258,6 +258,11 @@ func TestFolderRulesKeepLocalPagesOutOfPageTools(t *testing.T) {
 		})
 		t.Run(string(tier)+"/no folder rules", func(t *testing.T) {
 			page, _, _, run := startRules(t, project, folder, tier, "", private)
+			if tier == seam.PermissionTierProject { // its own limit on file reads is enough
+				refused(t, run(list))
+				refused(t, run(known))
+				return
+			}
 			works(t, run(list), "PAGE TOOL TEXT")
 			works(t, run(known), "PAGE RESULT")
 			page.next = open

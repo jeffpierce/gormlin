@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // waitState is the call goroutine's own bookkeeping while it waits. The wait
@@ -114,7 +113,7 @@ func (s *Service) documentFor(c *call, nextURL string, available bool, cause str
 	doc := &DocumentResponse{Origin: origin, Path: pagePath(nextURL), Available: available, Cause: cause}
 	tab, ok := s.cfg.Tabs.Lookup(c.handle)
 	fromFile := isLocalPage(tab.URL) || tab.TitleFromFile // the tab may have moved, or keep the title of a page it left
-	if ok && !(fromFile && tools.HasLocalReadRules(c.postCtx)) {
+	if ok && !(fromFile && localPagesClosed(c.postCtx)) {
 		doc.Title, _ = clipUnits(tab.Title, maxPageTitle)
 	}
 	return doc
