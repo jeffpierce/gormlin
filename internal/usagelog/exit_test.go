@@ -1,0 +1,99 @@
+package usagelog
+
+import (
+	"bytes"
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/filestore"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+func exitLog(t *testing.T) (*Log, *filestore.Store, *bytes.Buffer) {
+	t.Helper()
+	files, err := filestore.New(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	return New(files, slog.New(slog.NewTextHandler(&output, nil))), files, &output
+}
+
+// One line that cannot be written must not take the ones behind it along, and
+// is named once, with how long it waited and why.
+func TestExitTriesEveryHeldLineAndNamesTheLostOne(t *testing.T) {
+	l, files, output := exitLog(t)
+	bad := Line{Kind: KindBilling, At: testRequestLine().At, Billing: &seam.BillingReport{ID: "report-1"}}
+	l.hold(bad, errors.New("injected refusal"), true)
+	l.held[0].at = time.Now().Add(-time.Minute)
+	l.hold(testRequestLine(), errors.New("injected refusal"), false)
+	files.SetReadJSONLHook(func(string) error { return errors.New("injected read failure") })
+	output.Reset()
+	count, err := l.WriteHeldAtExit(5 * time.Second)
+	if err != nil || count != (ExitCount{Written: 1, Unconfirmed: 1}) {
+		t.Fatalf("exit = %+v, %v; want one written and one unconfirmed", count, err)
+	}
+	var lines []string
+	for _, line := range strings.Split(output.String(), "\n") {
+		if strings.Contains(line, "level=ERROR") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) != 1 {
+		t.Fatalf("error lines = %q, want one", lines)
+	}
+	for _, want := range []string{"report_id=report-1", "held_ms=60", "decision=uncertain", "injected read failure"} {
+		if !strings.Contains(lines[0], want) {
+			t.Errorf("error line lacks %q: %s", want, lines[0])
+		}
+	}
+	files.SetReadJSONLHook(nil)
+	if found, err := files.ContainsJSONL(Path(testRequestLine().At), testRequestLine()); err != nil || !found {
+		t.Fatalf("the line behind the lost one: found %v, %v", found, err)
+	}
+}
+
+// A disk that never answers must not keep Gormlin from closing; the line in
+// flight and the one that never got its turn are both reported.
+func TestExitStopsWaitingForAStuckWrite(t *testing.T) {
+	l, files, output := exitLog(t)
+	l.hold(testRequestLine(), errors.New("injected refusal"), true)
+	l.hold(testRequestLine(), errors.New("injected refusal"), false)
+	stuck := make(chan struct{})
+	files.SetReadJSONLHook(func(string) error { <-stuck; return errors.New("released") })
+	defer close(stuck)
+	output.Reset()
+	done := make(chan ExitCount, 1)
+	go func() { count, _ := l.WriteHeldAtExit(100 * time.Millisecond); done <- count }()
+	select {
+	case count := <-done:
+		if count != (ExitCount{Lost: 1, Unconfirmed: 1}) {
+			t.Fatalf("exit = %+v, want one lost and one unconfirmed", count)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("exit waits for a stuck write")
+	}
+	if got := strings.Count(output.String(), "level=ERROR"); got != 2 {
+		t.Fatalf("error lines = %d, want 2: %s", got, output.String())
+	}
+}
+
+// A writer that outlived its own shutdown wait still has the log.
+func TestExitStopsWaitingForAWriterThatNeverReturned(t *testing.T) {
+	l, _, _ := exitLog(t)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	done := make(chan error, 1)
+	go func() { _, err := l.WriteHeldAtExit(50 * time.Millisecond); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("exit reported success without reading the held lines")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("exit waits for a writer that never returns")
+	}
+}

@@ -18,6 +18,7 @@ const (
 	// the stderr_dropped count from the shutdown-diag receipt.
 	stderrFlushTimeout = 2 * time.Second
 	homesDrainTimeout  = 2 * time.Second
+	usageHeldTimeout   = 3 * time.Second // the last write of usage lines still held in memory
 )
 
 // shutdown releases resources in reverse construction order with a receipt
@@ -122,12 +123,32 @@ func closeBootHomes(log *slog.Logger, l *homes.Homes) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), homesDrainTimeout)
 	defer cancel()
+	// Deferred, so it runs whether or not the homes drained. This is after the
+	// last usage writer: the window has returned, and its teardown stopped the
+	// turns, the billing poll and the bridge that takes operator charges, and
+	// CloseWithin has just waited for the homes' background work. Only a writer
+	// whose own shutdown wait ran out, which the log already names, can come
+	// later. The log file is still open.
+	defer writeHeldUsage(log, l)
 	if err := l.CloseWithin(ctx); err != nil {
 		log.Error("jobs authority did not drain", "module", "jobs", "receipt", true, "stage", "homes-close", "error", err.Error(), "effect", "profile ownership retained until process exit")
 		return err
 	}
 	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "homes-close")
 	return nil
+}
+
+// writeHeldUsage gives usage lines their month file refused one last write, and
+// says how many it saved. usagelog names each line it could not.
+func writeHeldUsage(log *slog.Logger, l *homes.Homes) {
+	count, err := l.Usage.WriteHeldAtExit(usageHeldTimeout)
+	if err != nil {
+		log.Error("held usage lines not written at exit", "module", "cli", "receipt", true, "stage", "usage-held-lines",
+			"error", err.Error(), "effect", "usage lines still held in memory, if any, are lost")
+		return
+	}
+	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "usage-held-lines",
+		"written", count.Written, "lost", count.Lost, "unconfirmed", count.Unconfirmed)
 }
 
 func mayReleaseProfile(h *homes.Homes) bool {
