@@ -55,6 +55,13 @@ type ContextReadback struct {
 	SharesOtherStorage bool
 }
 
+// String is the isolation diagnostic shared by creation tickets, browsers
+// and Views. Never include CachePath: it can identify the local user.
+func (r ContextReadback) String() string {
+	return fmt.Sprintf("handle=%d context=%s same_expected=%t shares_other_storage=%t cache_path_empty=%t",
+		r.Handle, r.Context, r.SameExpected, r.SharesOtherStorage, r.CachePath == "")
+}
+
 // CreateBrowser preserves the existing Browser-tab call sites and profile.
 func (h *Host) CreateBrowser(url string, r Rect) (Handle, error) {
 	return h.createBrowser(url, r, ContentContext, false)

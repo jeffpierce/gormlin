@@ -34,6 +34,10 @@ func jsonRedactions(text string, summary bool) []jsonRedaction {
 			start := jsonSpace(text, next+1)
 			if sensitiveJSONKey(decoded, summary) && start < len(text) {
 				finish := jsonValueEnd(text, start)
+				if noValue(text[start:finish]) || tokenCount(decoded, text[start:finish]) {
+					i = finish
+					continue
+				}
 				spans = append(spans, jsonRedaction{start, finish, `"` + redactedValue + `"`})
 				i = finish
 				continue
@@ -53,7 +57,10 @@ func jsonRedactions(text string, summary bool) []jsonRedaction {
 }
 
 func redactJSONText(text string, summary bool) (string, int) {
-	spans := jsonRedactions(text, summary)
+	return replaceSpans(text, jsonRedactions(text, summary))
+}
+
+func replaceSpans(text string, spans []jsonRedaction) (string, int) {
 	if len(spans) == 0 {
 		return text, 0
 	}
@@ -66,22 +73,6 @@ func redactJSONText(text string, summary bool) (string, int) {
 	}
 	out.WriteString(text[previous:])
 	return out.String(), len(spans)
-}
-
-func sensitiveJSONKey(key string, summary bool) bool {
-	key = strings.ToLower(strings.NewReplacer("_", "", "-", "", " ", "").Replace(key))
-	if summary {
-		for _, word := range []string{"apikey", "token", "secret", "password", "credential", "cookie", "authorization", "body", "content", "transcript", "filedata", "filecontent", "base64"} {
-			if strings.Contains(key, word) {
-				return true
-			}
-		}
-	}
-	switch key {
-	case "authorization", "proxyauthorization", "cookie", "setcookie", "password", "passwd", "credential", "credentials", "privatekey":
-		return true
-	}
-	return strings.HasSuffix(key, "apikey") || strings.HasSuffix(key, "token") || strings.HasSuffix(key, "secret")
 }
 
 func jsonSpace(text string, i int) int {
