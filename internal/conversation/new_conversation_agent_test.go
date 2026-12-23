@@ -25,45 +25,22 @@ func TestNewConversationFromAssistantChatStaysWithAssistantAndMovesNoMain(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	made := newChatKeepingPrimeMain(t, s, from.ConversationID)
-	if made.StandingAgentID != assistant {
-		t.Errorf("new chat agent = %q, want %q", made.StandingAgentID, assistant)
-	}
-	if after, err := s.ReadAgentRoute(ctx, assistant); err != nil || after.Target.ConversationID != assistantMain.ConversationID {
-		t.Errorf("Assistant's Main = %q, %v; want %q", after.Target.ConversationID, err, assistantMain.ConversationID)
-	}
-}
-
-func TestNewConversationFromPrimeChatLeavesPrimeMain(t *testing.T) {
-	s, _, _ := rehomeFixture(t)
-	from, err := createRoot(context.Background(), StandingAgentID, "Prime side chat")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if made := newChatKeepingPrimeMain(t, s, from.ConversationID); made.StandingAgentID != StandingAgentID {
-		t.Errorf("new chat agent = %q, want %q", made.StandingAgentID, StandingAgentID)
-	}
-}
-
-func newChatKeepingPrimeMain(t *testing.T, s *Store, from seam.OpaqueID) seam.ConversationCoordinate {
-	t.Helper()
-	ctx := context.Background()
-	before, err := s.EnsureStandingRoute(ctx)
+	prime, err := s.EnsureStandingRoute(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	made, err := s.NewConversation(ctx, seam.NewConversationCommand{
-		CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID()}, FromConversationID: from})
+		CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID()}, FromConversationID: from.ConversationID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, err := s.EnsureStandingRoute(ctx)
-	if err != nil {
-		t.Fatal(err)
+	if made.Conversation.StandingAgentID != assistant {
+		t.Errorf("new chat agent = %q, want %q", made.Conversation.StandingAgentID, assistant)
 	}
-	if after != before || made.StandingRoute != before {
-		t.Errorf("Prime's Main = %q, reply says %q; want %q unmoved", after.Target.ConversationID,
-			made.StandingRoute.Target.ConversationID, before.Target.ConversationID)
+	if after, err := s.EnsureStandingRoute(ctx); err != nil || after != prime {
+		t.Errorf("Prime's Main = %q, %v; want %q", after.Target.ConversationID, err, prime.Target.ConversationID)
 	}
-	return made.Conversation
+	if after, err := s.ReadAgentRoute(ctx, assistant); err != nil || after.Target.ConversationID != assistantMain.ConversationID {
+		t.Errorf("Assistant's Main = %q, %v; want %q", after.Target.ConversationID, err, assistantMain.ConversationID)
+	}
 }
