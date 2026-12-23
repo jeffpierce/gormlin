@@ -127,6 +127,12 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 	stopStage()
 	unit.Count("input_rounds", int64(outcome.rounds))
 	result, end, err := m.settleCall(callCtx, s, tracked, name, tool, outcome)
+	if end.remoteIsError && reviewed == nil {
+		if hint := s.numberHint(tool, arguments); hint != "" {
+			result.Notes = append(result.Notes, hint)
+			unit.Set("argument_hint", "quoted_number")
+		}
+	}
 	if reviewed != nil {
 		if err != nil && end.effect != seam.EffectNone {
 			end.cause.Retryability = seam.RetryNever
