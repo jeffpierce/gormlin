@@ -41,7 +41,19 @@ func briefReply(sink seam.StreamSink, text string) (seam.DispatchOutcome, error)
 // provider answers with an output cap. It returns each request's checkpoint.
 func parkedRun(t *testing.T, window func(seam.DispatchRequest) int64, out int64, capped func(int, seam.DispatchRequest) bool) (*joinRun, []seam.PolicyParkPreparation) {
 	t.Helper()
-	r := &joinRun{outer: joinOuter()}
+	return parkedReplies(t, joinOuter(), window, out, func(n int, req seam.DispatchRequest) *seam.DispatchOutcome {
+		if capped(n, req) {
+			return &seam.DispatchOutcome{StopReason: seam.StopReasonMaxTokens}
+		}
+		return nil
+	})
+}
+
+// parkedReplies is parkedRun over outer; reply answers the n-th request, nil
+// for an ordinary brief.
+func parkedReplies(t *testing.T, outer seam.DispatchRequest, window func(seam.DispatchRequest) int64, out int64, reply func(int, seam.DispatchRequest) *seam.DispatchOutcome) (*joinRun, []seam.PolicyParkPreparation) {
+	t.Helper()
+	r := &joinRun{outer: outer}
 	var err error
 	if r.project, err = contextplan.Project(r.outer, nil); err != nil {
 		t.Fatal(err)
@@ -52,8 +64,8 @@ func parkedRun(t *testing.T, window func(seam.DispatchRequest) int64, out int64,
 	adapter := &fakeAdapter{behavior: func(_ context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
 		r.requests = append(r.requests, req)
 		r.parks = append(r.parks, *r.job.policySummary)
-		if capped(len(r.requests), req) {
-			return seam.DispatchOutcome{StopReason: seam.StopReasonMaxTokens}, nil
+		if answer := reply(len(r.requests), req); answer != nil {
+			return *answer, nil
 		}
 		return briefReply(sink, steadyBrief(0))
 	}}
