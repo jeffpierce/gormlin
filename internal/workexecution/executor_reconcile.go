@@ -232,7 +232,7 @@ func (e *Executor) reconcileOne(ctx context.Context, enrollment seam.WorkExecuti
 	if snapshot.Stop != nil || snapshot.OperatorStop != nil || !allowSend {
 		return false, nil
 	}
-	hostInput, goesOn, err := e.nextTaskTurn(ctx, enrollment.Command.WorkOriginID, snapshot)
+	next, goesOn, err := e.nextTaskTurn(ctx, enrollment.Command.WorkOriginID, snapshot)
 	if err != nil {
 		return false, at("next_task_turn", err)
 	}
@@ -241,7 +241,7 @@ func (e *Executor) reconcileOne(ctx context.Context, enrollment seam.WorkExecuti
 	if (snapshot.Invocation != nil && !successorReady || snapshot.OpenTurn != nil) && !goesOn {
 		return false, nil
 	}
-	plan, err := e.plan(ctx, producer, enrollment, snapshot, liveRevision, hostInput)
+	plan, err := e.plan(ctx, producer, enrollment, snapshot, liveRevision, next)
 	if err != nil {
 		return false, err
 	}

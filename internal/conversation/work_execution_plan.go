@@ -118,7 +118,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 		cmd.InboxBatch = append([]seam.InboxItem(nil), items...)
 		for _, item := range items {
 			cmd.InboxItems = append(cmd.InboxItems, item.ItemID)
-			if !item.IsHostImageNote() {
+			if !item.IsHostImageNote() && !r.HostInputStays {
 				cmd.HostInput = "" // what waits for the worker is this turn's input, instead of the host's message
 			}
 		}

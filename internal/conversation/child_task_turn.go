@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 
-	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -60,7 +60,7 @@ func finishesTask(call seam.ToolCall) bool {
 // The caller holds childCloseoutMu, so results of one origin are judged in order.
 func (s *Store) judgeTaskTurn(ctx context.Context, st *childState, obs seam.ChildResultObservation, facts seam.TaskTurnFacts) (seam.ChildResultObservation, error) {
 	if s.taskTurns == nil || obs.Producer.Kind != seam.DAGRunWorkProducerKind || obs.CloseoutRolloverCommandID != "" ||
-		(obs.Source.Kind != childSourceProvider && obs.Source.Kind != childSourceConversation) {
+		(obs.Source.Kind != childSourceProvider && obs.Source.Kind != childSourceConversation && obs.Source.Kind != childSourceRestart) {
 		return obs, nil
 	}
 	facts.Earlier = st.originResults(obs.ChildWorkOriginID)
@@ -94,10 +94,21 @@ func (st *childState) originResults(origin seam.OpaqueID) []seam.ChildResultObse
 }
 
 // openTaskTurn returns the origin's newest captured result when it is an open
-// Jobs turn: the task goes on and no turn has ended since.
+// Jobs turn: the task goes on and no turn runs or has ended since. A newest
+// invocation with no captured result is such a turn, and what it was to the
+// task is not decided yet. After a restart no invocation is retained.
 func (st *childState) openTaskTurn(origin seam.OpaqueID) (seam.ChildResultObservation, bool) {
-	latest := latestStateResult(st.originResults(origin))
-	if latest == nil || latest.TaskTurn == nil || !latest.TaskTurn.Open {
+	results := st.originResults(origin)
+	latest := latestStateResult(results)
+	if !openTurnRow(latest) {
+		return seam.ChildResultObservation{}, false
+	}
+	work.mu.Lock()
+	newest, invoked := work.latestInvocationLocked(origin)
+	work.mu.Unlock()
+	if invoked && !slices.ContainsFunc(results, func(r seam.ChildResultObservation) bool { return string(r.Source.OperationID) == newest.OperationID }) {
+		slog.Debug("conversation.child.newest_turn_not_captured", "module", "conversation", "child_origin_id", origin,
+			"operation_id", newest.OperationID, "captured_turn", latest.TaskTurn.Turn, "effect", "the task's next turn is not decided until that turn's result is captured")
 		return seam.ChildResultObservation{}, false
 	}
 	return *latest, true
@@ -156,6 +167,10 @@ func (s *Store) ResumeOpenTask(ctx context.Context, producer *WorkProducer, orig
 	if !found || rec.Delivery == nil || rec.RestartSettled != nil {
 		return false, nil
 	}
+	// The start settlement may not have reached this child yet; its rule decides.
+	if evidence, err := s.childStartEvidence(origin); err != nil || evidence != RestartTaskOpen {
+		return false, err
+	}
 	enroll := *rec.Delivery
 	enroll.ExpectedConfigRevision = configRevision
 	if _, err := s.EnrollWorkExecution(ctx, producer, enroll); err != nil {
@@ -206,10 +221,11 @@ func (s *Store) TaskTurnOwnsInbox(ctx context.Context, conversation seam.OpaqueI
 		if _, open := st.openTaskTurn(origin); !open {
 			return false
 		}
-		if _, wait, err = s.taskTurns.NextTaskTurn(ctx, origin); err != nil {
+		next, err := s.taskTurns.NextTaskTurn(ctx, origin)
+		if wait = next.Wait; err != nil {
 			wait = err.Error()
 		}
-		owns = err == nil && wait == ""
+		owns = wait == ""
 	}
 	s.log.Debug("conversation.inbox.task_turn_owner", "module", "conversation", "conversation_id", conversation, "child_origin_id", origin,
 		"operation_id", operation, "owned", owns, "cause", wait)
@@ -274,19 +290,4 @@ func (s *Store) openTaskIn(ctx context.Context, conversation seam.OpaqueID) (ori
 		}
 	}
 	return "", ""
-}
-
-// noteTaskTurnStart keeps the child's job running while its next turn runs, so
-// a restart that cuts the turn off reads as interrupted and one between turns
-// does not. revert puts the ended state back when the turn was not admitted.
-func (s *Store) noteTaskTurnStart(ctx context.Context, origin seam.OpaqueID) (revert func(), err error) {
-	if err := s.settleChildJobContext(ctx, origin, jobfiles.StateRunning, ""); err != nil {
-		return nil, err
-	}
-	return func() {
-		if err := s.settleChildJobContext(context.WithoutCancel(ctx), origin, jobStateForOutcome(seam.OutcomeCompleted), ""); err != nil {
-			slog.Warn("conversation.child.task_turn_start_unreverted", "module", "conversation", "child_origin_id", origin, "cause", err.Error(),
-				"effect", "a restart before the next turn reads this task as interrupted")
-		}
-	}, nil
 }

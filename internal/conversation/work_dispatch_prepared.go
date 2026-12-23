@@ -20,11 +20,10 @@ func (w *WorkDispatch) prepared(origin dispatchOrigin) (seam.SendCommand, error)
 	var inboxIDs []seam.OpaqueID
 	var inboxBatch []seam.InboxItem
 	if w.command.Sequence > 1 {
-		input = seam.InboxContent(w.command.InboxBatch)
 		inboxIDs = append([]seam.OpaqueID(nil), w.command.InboxItems...)
-		inboxBatch = append([]seam.InboxItem(nil), w.command.InboxBatch...)
-		if w.command.HostInput != "" {
-			input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: w.command.HostInput})
+		inboxBatch = w.inboxBatch()
+		if input = seam.InboxContent(inboxBatch); w.command.HostInput != "" && len(inboxBatch) == 0 {
+			input = seam.TextContent(w.command.HostInput)
 		}
 	}
 	return seam.SendCommand{Envelope: seam.Envelope{SchemaVersion: seam.SchemaSendCommand, ConfigRevision: seam.ConfigRevisionInt(int64(w.command.ExpectedConfigRevision))},
@@ -33,4 +32,26 @@ func (w *WorkDispatch) prepared(origin dispatchOrigin) (seam.SendCommand, error)
 		ModelBindingID: origin.binding.ModelBindingID, ExecutionMode: workSelectionMode(origin), RouteModel: workRouteIntent(origin.routeModel), Input: input, InboxItems: inboxIDs, InboxBatch: inboxBatch, Stream: w.command.Stream, ClientCapabilities: capabilities,
 		Origin: &seam.AcceptedOrigin{Kind: "work", AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: w.owner, ConversationID: target.ConversationID},
 			Work: &seam.AcceptedWorkOrigin{WorkOriginID: w.command.WorkOriginID, OriginOperationID: origin.operationID, InvocationID: w.invocationID, OriginKind: origin.kind, Producer: w.producer.identity}}}, nil
+}
+
+// inboxBatch is what waited in the conversation, opened by the host's message
+// when both go (NextTaskTurn.Answers, or only image notes waited). The message
+// is an item of the batch like the rest, since a turn that carries a batch is
+// read by its items: by the provider view, by the chat and in the transcript.
+func (w *WorkDispatch) inboxBatch() []seam.InboxItem {
+	waited := w.command.InboxBatch
+	if w.command.HostInput == "" || len(waited) == 0 {
+		return append([]seam.InboxItem(nil), waited...)
+	}
+	return append([]seam.InboxItem{{ItemID: "host-message:" + w.command.CommandID, ConversationID: w.command.Target.ConversationID, Origin: seam.InboxOriginWake, SourceRef: "Host",
+		Content: seam.TextContent(w.command.HostInput), State: seam.InboxStatePending, Revision: 1, CreatedAt: waited[0].CreatedAt}}, waited...)
+}
+
+// claimed is the send as its inbox claim checks it: only what waited in the
+// conversation, without the host's message, which was never queued.
+func (w *WorkDispatch) claimed(cmd seam.SendCommand) seam.SendCommand {
+	if w.command.HostInput != "" && len(cmd.InboxItems) != 0 {
+		cmd.InboxBatch, cmd.Input = w.command.InboxBatch, seam.InboxContent(w.command.InboxBatch)
+	}
+	return cmd
 }

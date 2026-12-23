@@ -22,15 +22,31 @@ func stopDuringTask(root string) {
 	t := &processTB{}
 	held := &heldTurns{}
 	block := make(chan struct{})
-	r := openTurnRig(t, root, map[string][]reply{"play": {{text: "FULL REPORT before the restart."}, {text: "never", wait: block}}}, func(r *turnRig) { r.turns = held })
-	id := r.submit(seam.DAGTaskSpec{Key: "play"})
+	script := []reply{{text: "FULL REPORT before the restart."}, {text: "never", wait: block}}
+	if os.Getenv(restartWhen) == "closing" { // the second turn calls task_complete and is cut in its closing message
+		script = []reply{script[0], {calls: []seam.ToolCall{complete("Built it all.")}}, script[1]}
+	}
+	r := openTurnRig(t, root, map[string][]reply{"play": script}, func(r *turnRig) { r.turns = held })
+	tasks := []seam.DAGTaskSpec{{Key: "play"}}
+	if os.Getenv(restartWhen) == "closing" {
+		tasks = append(tasks, seam.DAGTaskSpec{Key: "use", DependsOn: []string{"play"}})
+	}
+	id := r.submit(tasks...)
 	r.until("the gap between turns", func() bool {
 		return held.wasAsked() && strings.Contains(r.logs.String(), "msg=conversation.child.wake_suppressed")
 	})
-	if os.Getenv(restartWhen) == "mid-turn" {
+	if when := os.Getenv(restartWhen); when == "mid-turn" || when == "closing" || when == "typed" {
+		if when == "typed" {
+			r.steer("play", "RENAME THE TABLE ONCE.")
+		}
 		held.release()
 		r.conversations.SignalTaskTurn()
-		r.until("the second turn", func() bool { return len(r.provider.seen("play")) == 2 })
+		r.until("the second turn", func() bool {
+			return len(r.provider.seen("play")) == 2 && r.provider.left("play") == 0
+		})
+	}
+	if action, stopped := strings.CutPrefix(os.Getenv(restartWhen), "answered "); stopped {
+		r.answeredStop(id, action)
 	}
 	if os.Getenv(restartWhen) == "goal" {
 		if tag, err := r.store.TagRunToGoal(r.ctx, seam.GoalRunTag{RunID: id, GoalID: "goal", GoalRevision: 1, PrincipalID: r.endpoint.PrincipalID, OperationID: "tagging"}); err != nil || !tag.Added {
@@ -129,6 +145,21 @@ func TestRestartInsideALaterTurnStaysInterrupted(t *testing.T) {
 	r, id := afterRestart(t, "mid-turn", []reply{{text: "Must not run."}})
 	r.untilState(id, "play", "interrupted")
 	time.Sleep(100 * time.Millisecond)
+	wantTurns(t, r, "play", 0)
+}
+
+// The Jobs service can read the run before the start settled its workers. A
+// worker cut off in a turn is not one between two turns to it either.
+func TestACutTurnIsNotResumedBeforeTheStartSettledIt(t *testing.T) {
+	r, id := afterRestart(t, "mid-turn", []reply{{text: "Must not run."}}, func(r *turnRig) {
+		r.early = func(r *turnRig) {
+			runs, _, err := r.store.ScanRuns(r.ctx, 0, 10)
+			if err != nil || len(runs) != 1 || r.store.Reconcile(r.ctx, runs[0].RunID) != nil {
+				t.Fatalf("the pass before the settlement: %v %+v", err, runs)
+			}
+		}
+	})
+	r.untilState(id, "play", "interrupted")
 	wantTurns(t, r, "play", 0)
 }
 

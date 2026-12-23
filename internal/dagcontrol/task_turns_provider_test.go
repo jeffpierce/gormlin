@@ -93,6 +93,9 @@ func (p *scriptedProvider) Dispatch(ctx context.Context, req seam.DispatchReques
 	if seen != nil && onTurn != nil {
 		onTurn(*seen)
 	}
+	if next.fail == nil {
+		seam.ObserveProviderHandoff(ctx, req.UsageObserver) // as an adapter does once the provider took the request
+	}
 	if next.wait != nil {
 		select {
 		case <-next.wait:
@@ -182,6 +185,13 @@ func (p *scriptedProvider) seen(key string) []turnSeen {
 		}
 	}
 	return out
+}
+
+// left is how many scripted replies no request has taken yet.
+func (p *scriptedProvider) left(key string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.script[key])
 }
 
 type rigCredential struct{}

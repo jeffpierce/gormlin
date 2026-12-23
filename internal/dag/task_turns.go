@@ -26,17 +26,6 @@ const (
 
 var _ seam.TaskTurnOwner = (*Store)(nil)
 
-// finishedByWorker reports whether the attempt's worker finished its task, and
-// the report it gave.
-func finishedByWorker(t *taskDoc, a *attemptDoc) (report string, finished bool) {
-	for _, r := range a.Reports {
-		if r.Kind == reportCompleted {
-			return r.Text, true
-		}
-	}
-	return "", t.Spec.Reviews != "" && a.Verdict != nil
-}
-
 // JudgeTaskTurn decides what an ended turn was to its task: the task's end, an
 // open turn, or the last turn a limit allows. It is the one place where an
 // unfinished turn is told from a finished one. The counts come from the saved
@@ -56,7 +45,8 @@ func (s *Store) JudgeTaskTurn(ctx context.Context, obs seam.ChildResultObservati
 		}
 		turn.Turn = before.TaskTurn.Turn + 1
 	}
-	if obs.Source.Kind != "provider_result" {
+	restarted := obs.Source.Kind == "restart_interrupted"
+	if obs.Source.Kind != "provider_result" && !restarted {
 		// The operator typed in the worker's chat while its task was open. It
 		// is no turn of the task and changes nothing about it.
 		if before != nil && !finished && t.Current == a.ID {
@@ -69,25 +59,31 @@ func (s *Store) JudgeTaskTurn(ctx context.Context, obs seam.ChildResultObservati
 	} else {
 		idle++
 	}
-	decision, turnError := "finished", ""
+	decision, turnEnd, turnError := "finished", string(seam.OutcomeCompleted), ""
 	switch {
-	case obs.Outcome != seam.OutcomeCompleted && !(finished && obs.Outcome == seam.OutcomeFailed):
-		decision = string(obs.Outcome)
 	case finished:
-		if obs.Outcome == seam.OutcomeFailed {
-			// The worker had finished its task when the provider failed, most
-			// often on the closing message. What it reported stands.
+		// The worker had finished its task, whatever became of its closing
+		// message: a provider failure, a lost stream, a limit that held it, a
+		// restart, or a Stop that came later (a report after a Stop is refused,
+		// stoppedBeforeReport). What it reported stands.
+		if obs.Outcome != seam.OutcomeCompleted {
+			turnEnd = string(obs.Outcome)
 			if obs.Error != nil {
 				turnError = string(obs.Error.Code)
 			}
-			obs.Outcome, obs.Error = seam.OutcomeCompleted, nil
+			obs.Outcome, obs.Error, obs.Hold = seam.OutcomeCompleted, nil, nil
 		}
-		if !facts.FinishOnly {
+		if !facts.FinishOnly && !restarted { // nothing says what else a turn cut by a restart did
 			before = nil
 		}
 		if report != "" || before != nil {
 			obs = childreport.WithTaskReport(obs, report, before)
 		}
+	case restarted && a.CancelRequested:
+		// The Stop reached the turn and the restart took its result.
+		decision, obs.Outcome, obs.Error = "cancelled", seam.OutcomeCancelled, nil
+	case obs.Outcome != seam.OutcomeCompleted:
+		decision = string(obs.Outcome)
 	case facts.Stopped || a.CancelRequested || run.StopRequested || t.Current != a.ID:
 		// The task was cancelled while this turn ran, and the turn did not
 		// finish it: that is the cancel's outcome.
@@ -105,7 +101,7 @@ func (s *Store) JudgeTaskTurn(ctx context.Context, obs seam.ChildResultObservati
 	obs.TaskTurn = &turn
 	s.log.Info("DAG worker turn judged", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", t.ID, "attempt_id", a.ID,
 		"operation_id", obs.Source.OperationID, "decision", decision, "turn", turn.Turn, "max_turns", turn.MaxTurns, "ended_by", turn.EndedBy,
-		"tool_succeeded", facts.ToolSucceeded, "turns_without_progress", idle, "finish_only", facts.FinishOnly, "report_bytes", len(report), "turn_error", turnError)
+		"tool_succeeded", facts.ToolSucceeded, "turns_without_progress", idle, "finish_only", facts.FinishOnly, "report_bytes", len(report), "turn_ended", turnEnd, "turn_error", turnError)
 	return obs, nil
 }
 
@@ -140,25 +136,25 @@ func notFinishedError(turn seam.TaskTurn) *seam.TypedError {
 
 // NextTaskTurn is the host's message for the open task's next turn, or why no
 // turn may start now.
-func (s *Store) NextTaskTurn(ctx context.Context, origin seam.OpaqueID) (message, wait string, err error) {
+func (s *Store) NextTaskTurn(ctx context.Context, origin seam.OpaqueID) (next seam.NextTaskTurn, err error) {
 	run, err := s.runOfOrigin(origin)
 	if err != nil {
-		return "", "", err
+		return next, err
 	}
 	if run == nil {
-		return "", "run_missing", nil
+		return seam.NextTaskTurn{Wait: "run_missing"}, nil
 	}
 	t, a := run.attemptByOrigin(origin)
 	open, isOpen := s.conversations.OpenTaskTurn(origin)
 	switch {
 	case !isOpen:
-		return "", "task_not_open", nil
+		return seam.NextTaskTurn{Wait: "task_not_open"}, nil
 	case t.Current != a.ID || terminalAttempt(a.State):
-		return "", "attempt_over", nil
+		return seam.NextTaskTurn{Wait: "attempt_over"}, nil
 	case run.StopRequested:
-		return "", "run_stop_requested", nil
+		return seam.NextTaskTurn{Wait: "run_stop_requested"}, nil
 	case a.CancelRequested:
-		return "", "cancel_requested", nil
+		return seam.NextTaskTurn{Wait: "cancel_requested"}, nil
 	}
 	answer := ""
 	for _, h := range run.Holds {
@@ -167,7 +163,7 @@ func (s *Store) NextTaskTurn(ctx context.Context, origin seam.OpaqueID) (message
 		}
 		switch {
 		case h.State == holdOpen || h.State == holdCancel:
-			return "", "task_hold_open", nil
+			return seam.NextTaskTurn{Wait: "task_hold_open"}, nil
 		case h.Operation == string(open.Source.OperationID) && h.Ruling != nil && h.Ruling.ReceivedAt == "":
 			answer = "Your task_hold was answered after your turn ended: " + h.Ruling.Reply + "\n\n"
 		}
@@ -177,17 +173,17 @@ func (s *Store) NextTaskTurn(ctx context.Context, origin seam.OpaqueID) (message
 		reader := s.goalStates
 		s.mu.Unlock()
 		if reader == nil {
-			return "", "goal_state_unavailable", nil
+			return seam.NextTaskTurn{Wait: "goal_state_unavailable"}, nil
 		}
 		state, err := reader.GoalLifecycleState(ctx, run.GoalID)
 		if err != nil {
-			return "", "", err
+			return next, err
 		}
 		if seam.GoalHoldsWork(state) {
-			return "", seam.CauseGoalNotActive, nil
+			return seam.NextTaskTurn{Wait: seam.CauseGoalNotActive}, nil
 		}
 	}
-	return answer + nextTurnMessage(t, a.turn(open.TaskTurn)), "", nil
+	return seam.NextTaskTurn{Message: answer + nextTurnMessage(t, a.turn(open.TaskTurn)), Answers: answer != ""}, nil
 }
 
 func nextTurnMessage(t *taskDoc, turn int) string {

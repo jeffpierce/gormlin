@@ -50,6 +50,8 @@ type turnRig struct {
 	logs          *rigLog
 	turns         seam.TaskTurnOwner // what the executor asks; the DAG store unless a test wraps it
 	ready         chan struct{}      // holds the executor's first pass, as the host does until it is published
+	parked        string             // a tool call that reads as a worker waiting for an answer
+	early         func(*turnRig)     // runs before the work executor starts and settles what a restart left
 }
 
 type rigOption func(*turnRig)
@@ -113,7 +115,7 @@ func openTurnRig(t testing.TB, root string, script map[string][]reply, options .
 	r.conversations.SetStandingAgentAuthority(r.configuration)
 	r.store, err = dag.NewStore(dag.StoreConfig{Homes: r.homes, Conversations: r.conversations, Configuration: r.configuration, Logger: r.log,
 		WorkerWaiting: func(op seam.OpaqueID, call string) bool {
-			return r.messages != nil && r.messages.IsOperatorWaiting(op, call)
+			return call == r.parked || r.messages != nil && r.messages.IsOperatorWaiting(op, call)
 		}})
 	fatal(err)
 	r.conversations.SetTaskTurnOwner(r.store)
@@ -129,6 +131,9 @@ func openTurnRig(t testing.TB, root string, script map[string][]reply, options .
 		MessageRegistryReady: func() bool { return true }, RunChanges: r.homes.Jobs.ObserveChanges})
 	fatal(err)
 	t.Cleanup(r.service.Close)
+	if r.early != nil {
+		r.early(r)
+	}
 	r.executor, err = workexecution.New(r.ctx, workexecution.Config{Store: r.conversations, Messages: r.messages, Endpoint: r.endpoint, ReadConfig: r.configuration.Read, Logger: r.log, TaskTurns: r.turns, Ready: r.ready,
 		OpenProducer: func(ctx, lifetime context.Context, wanted seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
 			producer, _, err := r.store.OpenWorkProducer(ctx, lifetime, wanted.ResourceID)
@@ -287,12 +292,7 @@ func TestMain(m *testing.M) {
 // steer queues what someone types to the worker of a task.
 func (r *turnRig) steer(key, text string) {
 	r.t.Helper()
-	opened, err := r.conversations.ResumeConversation(r.ctx, seam.ResumeConversationCommand{CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID(), Endpoint: r.endpoint}, ConversationID: r.provider.seen(key)[0].conversation})
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	worker := seam.AttachmentCoordinate{Endpoint: r.endpoint, AttachmentID: opened.Attachment.AttachmentID, AttachmentRevision: opened.Attachment.Revision, ConversationID: opened.Conversation.ConversationID}
-	if _, err = r.messages.SubmitInbox(r.ctx, seam.InboxSubmit{AttachmentCoordinate: worker, ItemID: seam.NewOpaqueID(), Content: seam.TextContent(text), Mode: "accumulate"}); err != nil {
+	if _, err := r.messages.SubmitInbox(r.ctx, seam.InboxSubmit{AttachmentCoordinate: r.worker(key), ItemID: seam.NewOpaqueID(), Content: seam.TextContent(text), Mode: "accumulate"}); err != nil {
 		r.t.Fatal(err)
 	}
 }

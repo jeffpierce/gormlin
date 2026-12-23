@@ -1,6 +1,8 @@
 package conversation
 
 import (
+	"encoding/json"
+
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -56,6 +58,20 @@ func startSettledBy(job jobfiles.Job, rec childOriginRecord) (evidence, cause st
 		evidence = RestartSettledAfterStop
 	}
 	return evidence, ""
+}
+
+// childStartEvidence is startSettledBy for the child as its job file has it now.
+func (s *Store) childStartEvidence(origin seam.OpaqueID) (string, error) {
+	job, archived, err := s.homes.Jobs.ReadRetained(string(origin))
+	if err != nil || archived {
+		return "", err
+	}
+	var rec childOriginRecord
+	if err = json.Unmarshal(job.Body, &rec); err != nil {
+		return "", err
+	}
+	evidence, _ := startSettledBy(job, rec)
+	return evidence, nil
 }
 
 var restartEvidenceRank = map[string]int{RestartSettledPublication: 0, RestartSettledAbandon: 1, RestartSettledQuiet: 2, RestartSettledReview: 3}

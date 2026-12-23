@@ -19,6 +19,7 @@ import (
 
 const (
 	pageSize        = 25
+	sourcePageSize  = 100 // the most a page of outcome sources may hold
 	maxSendsPerTick = 2
 	maxBackoff      = time.Minute
 	maxCacheEntries = 4096
@@ -92,7 +93,6 @@ type Executor struct {
 	firedThrough time.Time // backoffs due at or before this time have already woken a pass
 	backoff      map[string]retryState
 	parked       map[string]bool // origins whose parent conversation is not active; true once logged
-	sourceCursor map[string]string
 	published    map[string]struct{}
 	enrollHolds  map[string]*enrollHold
 	settled      map[string]int // origins whose outcome is terminal and delivered, by invocation count at settle
@@ -131,7 +131,7 @@ func New(ctx context.Context, cfg Config) (*Executor, error) {
 	e := &Executor{jobResults: cfg.JobResults, jobPublisher: cfg.JobPublisher, store: cfg.Store, messages: cfg.Messages, endpoint: cfg.Endpoint,
 		readConfig: cfg.ReadConfig, openProducer: cfg.OpenProducer, goalChildren: cfg.GoalChildren, taskTurns: cfg.TaskTurns, log: cfg.Logger.With("module", string(seam.ModuleConversation), "component", "workexecution"),
 		ctx: serviceCtx, cancel: cancel, done: make(chan struct{}), ready: cfg.Ready, restartDone: make(chan struct{}),
-		backoff: make(map[string]retryState), sourceCursor: make(map[string]string),
+		backoff:   make(map[string]retryState),
 		published: make(map[string]struct{}), parked: make(map[string]bool), enrollHolds: make(map[string]*enrollHold), settled: make(map[string]int)}
 	e.wake.init()
 	sources := e.subscribe(cfg)

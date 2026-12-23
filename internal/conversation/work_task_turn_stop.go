@@ -38,6 +38,21 @@ func (s *Store) stopReachesNextTurn(p *WorkProducer, origin, operation seam.Opaq
 	return false, errTaskTurnSettling
 }
 
+// OpenTaskLostItsStop reports an open Jobs task of an earlier process that runs
+// under the work executor again and that no Stop of this process has reached. A
+// Stop is held in memory until its result is captured, so one the last process
+// answered just before it ended is gone, and the task would wait for it forever.
+func (s *Store) OpenTaskLostItsStop(origin seam.OpaqueID) bool {
+	if _, open := s.OpenTaskTurn(origin); !open || workInvocationPresent(origin) {
+		return false
+	}
+	if _, err := s.readExecutionEnrollment(origin); err != nil {
+		return false // not resumed yet (ResumeOpenTask); its result could not reach the parent
+	}
+	stop, err := s.childStop(origin)
+	return err == nil && stop == nil
+}
+
 // awaitTaskTurnCapture lets a Stop go round again while the turn that just
 // ended is being captured. It reports false for any other cause or at its bound.
 func awaitTaskTurnCapture(ctx context.Context, started time.Time, err error) bool {

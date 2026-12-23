@@ -184,7 +184,9 @@ func (s *Store) observeAttempt(ctx context.Context, producer *conversation.WorkP
 			if o.live, err = s.invocationActive(ctx, a.WorkOriginID); err != nil || o.live {
 				return o, err
 			}
-			_, o.wait, err = s.NextTaskTurn(ctx, a.WorkOriginID)
+			var next seam.NextTaskTurn
+			next, err = s.NextTaskTurn(ctx, a.WorkOriginID)
+			o.wait = next.Wait
 		}
 	}
 	return o, err

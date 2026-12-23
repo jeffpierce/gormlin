@@ -21,13 +21,13 @@ func (h *heldTurns) JudgeTaskTurn(ctx context.Context, obs seam.ChildResultObser
 	return h.inner.JudgeTaskTurn(ctx, obs, facts)
 }
 
-func (h *heldTurns) NextTaskTurn(ctx context.Context, origin seam.OpaqueID) (string, string, error) {
+func (h *heldTurns) NextTaskTurn(ctx context.Context, origin seam.OpaqueID) (seam.NextTaskTurn, error) {
 	h.mu.Lock()
 	h.asked = true
 	open := h.open
 	h.mu.Unlock()
 	if !open {
-		return "", "held_by_test", nil
+		return seam.NextTaskTurn{Wait: "held_by_test"}, nil
 	}
 	return h.inner.NextTaskTurn(ctx, origin)
 }

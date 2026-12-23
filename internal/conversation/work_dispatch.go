@@ -246,7 +246,7 @@ func (w *WorkDispatch) beginWorkDispatch(ctx context.Context, cmd seam.SendComma
 				return nil, err
 			}
 		}
-		if err = w.store.claimInboxStart(ctx, cmd, accepted.OperationID); err != nil {
+		if err = w.store.claimInboxStart(ctx, w.claimed(cmd), accepted.OperationID); err != nil {
 			if errors.Is(err, errInboxLifecycleChanged) {
 				return nil, journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 			}

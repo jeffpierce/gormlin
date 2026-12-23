@@ -25,7 +25,6 @@ func (e *Executor) abandonIfExhausted(origin seam.OpaqueID, err error) bool {
 	}
 	delete(e.enrollHolds, string(origin))
 	delete(e.backoff, string(origin))
-	delete(e.sourceCursor, string(origin))
 	e.mu.Unlock()
 	for key := range hold.keys {
 		e.notes.Clear(key)
@@ -64,7 +63,7 @@ func (e *Executor) skipSettled(origin seam.OpaqueID) bool {
 
 // settleTerminal takes a child origin out of the sweep once its outcome is terminal and everything it owed
 // the parent has been delivered: a result with no rollover to continue in that did not leave a Jobs task open, or a stop with no invocation still
-// open, and nothing waiting (no running job, no undelivered result, no unread outcome source page).
+// open, and nothing waiting (no running job, no undelivered result).
 func (e *Executor) settleTerminal(origin seam.OpaqueID, snapshot seam.WorkExecutionSnapshot) bool {
 	stopped := snapshot.Stop != nil || snapshot.OperatorStop != nil
 	finished := snapshot.Invocation != nil && snapshot.Invocation.Result != nil
@@ -72,10 +71,9 @@ func (e *Executor) settleTerminal(origin seam.OpaqueID, snapshot seam.WorkExecut
 		return false
 	}
 	e.mu.Lock()
-	_, moreSources := e.sourceCursor[string(origin)]
 	_, already := e.settled[string(origin)]
 	e.mu.Unlock()
-	if moreSources || e.store.ChildOriginWaiting(origin) != 0 {
+	if e.store.ChildOriginWaiting(origin) != 0 {
 		return false
 	}
 	count := e.store.WorkInvocationCount(origin)

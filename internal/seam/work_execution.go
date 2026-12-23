@@ -54,6 +54,8 @@ type WorkExecutionPlanRequest struct {
 	// HostInput asks for the next turn of an open Jobs task: the host's message
 	// to the worker, used when no input waits in its conversation.
 	HostInput string `json:"host_input,omitempty"`
+	// HostInputStays sends HostInput with the input that waits (NextTaskTurn.Answers).
+	HostInputStays bool `json:"host_input_stays,omitempty"`
 }
 
 type ChildOutcomeSource struct {

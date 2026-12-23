@@ -2,7 +2,9 @@ package conversation
 
 import (
 	"context"
+	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -86,4 +88,19 @@ func (s *Store) requireOpenTaskTurn(origin seam.OpaqueID) (seam.ChildResultObser
 		return open, admissionConflict("task_turn_closed", "The Jobs task is not waiting for another turn.")
 	}
 	return open, nil
+}
+
+// noteTaskTurnStart keeps the child's job running while its next turn runs, so
+// a restart that cuts the turn off reads as interrupted and one between turns
+// does not. revert puts the ended state back when the turn was not admitted.
+func (s *Store) noteTaskTurnStart(ctx context.Context, origin seam.OpaqueID) (revert func(), err error) {
+	if err := s.settleChildJobContext(ctx, origin, jobfiles.StateRunning, ""); err != nil {
+		return nil, err
+	}
+	return func() {
+		if err := s.settleChildJobContext(context.WithoutCancel(ctx), origin, jobStateForOutcome(seam.OutcomeCompleted), ""); err != nil {
+			slog.Warn("conversation.child.task_turn_start_unreverted", "module", "conversation", "child_origin_id", origin, "cause", err.Error(),
+				"effect", "a restart before the next turn reads this task as interrupted")
+		}
+	}, nil
 }

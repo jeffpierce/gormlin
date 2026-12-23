@@ -52,8 +52,19 @@ type TaskTurnOwner interface {
 	// JudgeTaskTurn decides what a captured turn was to its task and returns
 	// the result as it is saved.
 	JudgeTaskTurn(ctx context.Context, obs ChildResultObservation, facts TaskTurnFacts) (ChildResultObservation, error)
-	// NextTaskTurn is the host's message for the next turn of the open task the
-	// origin works on. wait says why no turn may start now; it is empty when
-	// one may.
-	NextTaskTurn(ctx context.Context, origin OpaqueID) (message, wait string, err error)
+	// NextTaskTurn is how the next turn of the open task the origin works on
+	// starts, or why none may start now.
+	NextTaskTurn(ctx context.Context, origin OpaqueID) (NextTaskTurn, error)
+}
+
+// NextTaskTurn opens the next turn of an open Jobs task.
+type NextTaskTurn struct {
+	// Message is the host's message. Input that waits in the worker's
+	// conversation takes its place.
+	Message string
+	// Answers: the message carries the answer to a task_hold of the last turn,
+	// so it goes with the waiting input instead of giving way to it.
+	Answers bool
+	// Wait says why no turn may start now; it is empty when one may.
+	Wait string
 }

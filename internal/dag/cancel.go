@@ -21,20 +21,31 @@ func (s *Store) PendingCancels(_ context.Context, runID seam.OpaqueID) ([]Cancel
 }
 
 // PendingCancelsAll lists every run's cancellations whose outcome has not been recorded, for
-// the background delivery that repeats a stop until its response is saved. It reads the
-// registry in memory, so it is cheap and never waits on a run write.
+// the background delivery that repeats a stop until its response is saved. It also lists an
+// answered one whose stop a restart lost before its result was captured: the task is still
+// open between two turns and only that stop can end it. It reads the registry in memory, so
+// it is cheap and never waits on a run write.
 func (s *Store) PendingCancelsAll(_ context.Context) ([]CancelWork, error) {
-	var out []CancelWork
+	var out, answered []CancelWork
 	err := s.readAll(func(all []*runDoc) error {
 		for _, r := range all {
 			for _, c := range r.Cancels {
+				work := CancelWork{CommandID: c.CommandID, RunID: r.RunID, TaskID: c.TaskID, AttemptID: c.AttemptID, WorkOriginID: c.WorkOriginID}
 				if c.Response == "" {
-					out = append(out, CancelWork{CommandID: c.CommandID, RunID: r.RunID, TaskID: c.TaskID, AttemptID: c.AttemptID, WorkOriginID: c.WorkOriginID})
+					out = append(out, work)
+				} else if t, a := r.attempt(c.AttemptID); a != nil && t.Current == a.ID && !terminalAttempt(a.State) {
+					work.Answered = c.Response
+					answered = append(answered, work)
 				}
 			}
 		}
 		return nil
 	})
+	for _, work := range answered { // outside the registry lock: this asks the conversation store
+		if s.conversations.OpenTaskLostItsStop(work.WorkOriginID) {
+			out = append(out, work)
+		}
+	}
 	return out, err
 }
 

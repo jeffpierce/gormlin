@@ -9,7 +9,7 @@ import (
 
 // Only an admitted child origin can reach this provider-plan path. Parent
 // results and other notifications are delivered by the shared inbox instead.
-func (e *Executor) plan(ctx context.Context, producer *conversation.WorkProducer, enrollment seam.WorkExecutionEnrollment, snapshot seam.WorkExecutionSnapshot, revision uint64, hostInput string) (*seam.WorkDispatchCommand, error) {
+func (e *Executor) plan(ctx context.Context, producer *conversation.WorkProducer, enrollment seam.WorkExecutionEnrollment, snapshot seam.WorkExecutionSnapshot, revision uint64, next seam.NextTaskTurn) (*seam.WorkDispatchCommand, error) {
 	if snapshot.Plan != nil && snapshot.Decision != nil && !safeRebase(snapshot.Decision) {
 		if snapshot.Decision.Observation.Error != nil {
 			return nil, *snapshot.Decision.Observation.Error
@@ -22,7 +22,7 @@ func (e *Executor) plan(ctx context.Context, producer *conversation.WorkProducer
 	}
 	cmd, err := e.store.PrepareWorkExecutionPlan(ctx, producer, seam.WorkExecutionPlanRequest{
 		WorkOriginID: enrollment.Command.WorkOriginID, ProducerRevision: enrollment.Command.ProducerRevision,
-		PreviousCommandID: previous, Target: snapshot.CurrentTarget, ExpectedConfigRevision: revision, HostInput: hostInput,
+		PreviousCommandID: previous, Target: snapshot.CurrentTarget, ExpectedConfigRevision: revision, HostInput: next.Message, HostInputStays: next.Answers,
 	})
 	if err != nil {
 		return nil, at("prepare_work_plan", err)
