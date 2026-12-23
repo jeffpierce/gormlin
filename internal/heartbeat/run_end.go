@@ -34,7 +34,8 @@ func namesBadRun(schedule *seam.HeartbeatSchedule, o *seam.HeartbeatOccurrence) 
 
 // noteEndLocked keeps the schedule's bad run: a bad end starts the streak or
 // becomes its latest run, a completed run ends it, and so does the operator's
-// release of its latest run. A cancelled run or one still open changes nothing.
+// release of the named run or the schedule's latest run. Cancellation alone
+// leaves the alert unchanged.
 func (s *Store) noteEndLocked(schedule *seam.HeartbeatSchedule, o *seam.HeartbeatOccurrence) {
 	resolution, bad := badEnd(*o)
 	switch {
@@ -46,7 +47,10 @@ func (s *Store) noteEndLocked(schedule *seam.HeartbeatSchedule, o *seam.Heartbea
 		schedule.BadRun = &run
 	case schedule.BadRun == nil:
 		return
-	case o.Resolution == seam.HeartbeatResolutionCompleted, o.Resolution == seam.HeartbeatResolutionOperatorReleased && namesBadRun(schedule, o):
+	case o.Resolution == seam.HeartbeatResolutionCompleted, o.Resolution == seam.HeartbeatResolutionOperatorReleased && (namesBadRun(schedule, o) || schedule.LastOccurrenceID == o.OccurrenceID):
+		if !namesBadRun(schedule, o) && o.Resolution == seam.HeartbeatResolutionOperatorReleased {
+			s.log.Info("heartbeat.prior_alert_cleared", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "bad_occurrence_id", schedule.BadRun.OccurrenceID, "cause", "latest_run_released")
+		}
 		schedule.BadRun = nil
 	default:
 		return
