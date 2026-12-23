@@ -102,7 +102,7 @@ func recordQueuedReservation(r *runDoc, t *taskDoc, a *attemptDoc, e *queuedExec
 	}
 	action := seam.DAGActionRetry
 	if e.queued.ReviewerRerun {
-		action, note = seam.DAGActionRetryAt, "reviewer run again"
+		action, note = seam.DAGActionRetryAt, reviewerRerunReason
 	}
 	a.Operator = ruling(seam.DAGTaskCommand{Action: action}, e.queued.By, note)
 }

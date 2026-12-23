@@ -24,7 +24,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"fs", "delete"}: ActionWorkspaceWrite, {"fs", "move"}: ActionWorkspaceWrite,
 	{"browser", "read_page"}: ActionRead, {"browser", "read_accessibility_tree"}: ActionRead,
 	{"browser", "audit_accessibility"}: ActionRead, {"browser", "measure_contrast"}: ActionRead,
-	{"browser", "screenshot"}: ActionRead, {"browser", "list_tabs"}: ActionRead,
+	{"browser", "batch"}: ActionExternal, {"browser", "screenshot"}: ActionRead, {"browser", "list_tabs"}: ActionRead,
 	{"browser", "navigate"}: ActionExternal, {"browser", "click_selector"}: ActionExternal,
 	{"browser", "type_into_selector"}: ActionExternal, {"browser", "scroll"}: ActionExternal,
 	{"browser", "new_tab"}: ActionExternal, {"browser", "back"}: ActionExternal,

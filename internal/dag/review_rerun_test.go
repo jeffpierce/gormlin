@@ -26,10 +26,13 @@ func TestQueuedReviewerRerunEnrollsOnceOrYieldsToControl(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			cmd := seam.DAGTaskCommand{Endpoint: f.endpoint, CommandID: seam.NewOpaqueID(), Action: seam.DAGActionRetryAt, RetryChoice: "rerun", RunID: f.run, TaskID: "task"}
+			cmd := seam.DAGTaskCommand{Endpoint: f.endpoint, CommandID: seam.NewOpaqueID(), Action: seam.DAGActionRetryAt, RetryChoice: "rerun", Reason: "Log a verdict.", RunID: f.run, TaskID: "task"}
 			out, err := f.s.ControlDAG(f.ctx, cmd)
 			if err != nil || out.Disposition != reasonRetryQueued {
 				t.Fatalf("save rerun: %+v (%v)", out, err)
+			}
+			if saved, _, err := f.s.exactRun(f.run); err != nil || rulingForWorker(saved, saved.task("task")) != "Ruling of the operator, who ordered this review again:\nLog a verdict." {
+				t.Fatalf("the rerun is not told the ruling: %v", err)
 			}
 			if action != "" {
 				control := seam.DAGTaskCommand{Endpoint: f.endpoint, CommandID: seam.NewOpaqueID(), Action: action, RunID: f.run, TaskID: "task"}

@@ -95,6 +95,12 @@ func explicitGitChange(ctx context.Context, root, path string) (bool, error) {
 	return len(strings.TrimSpace(string(output))) != 0, nil
 }
 
+// gitIgnores reports that path is an untracked file the repository's ignore rules hide.
+func gitIgnores(ctx context.Context, root, path string) (bool, error) {
+	output, err := git(ctx, root, "status", "--porcelain=v1", "--ignored", "--untracked-files=all", "--", path)
+	return strings.HasPrefix(string(output), "!! "), err
+}
+
 func workspacePath(root, literal string) (string, error) {
 	if !filepath.IsAbs(root) || literal == "" || filepath.IsAbs(literal) || filepath.VolumeName(literal) != "" {
 		return "", fmt.Errorf("run artifacts: workspace publication requires a relative path")

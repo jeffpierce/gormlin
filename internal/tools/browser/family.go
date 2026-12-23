@@ -79,7 +79,7 @@ func FamilyDefinition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
 		Description: "Drive the embedded browser: navigate, read_page, read_accessibility_tree, audit_accessibility, measure_contrast, " +
-			"click_selector, type_into_selector, select_option, evaluate, scroll, screenshot, new_tab, list_tabs, switch_tab, close_tab, handle_dialog, back, forward, reload, stop, home. " +
+			"click_selector, type_into_selector, select_option, evaluate, scroll, screenshot, batch, new_tab, list_tabs, switch_tab, close_tab, handle_dialog, back, forward, reload, stop, home. " +
 			"Interactive and root runs drive the operator's visible browser. A spawned child or DAG worker gets its own invisible one-page browser with a fresh profile (no operator logins or tabs), released when its run ends; new_tab, read_accessibility_tree, audit_accessibility, measure_contrast, webmcp_list and webmcp_call are unavailable there. " +
 			"The operator controls input: after Take the wheel or Stop agent, input actions are refused with the cause until they choose Allow agent again. " +
 			"The operator's own browser clicks and shortcuts always act, even while you drive; your next action after one is not done and returns operator_took_over: re-read the page, then act. " +
@@ -92,6 +92,8 @@ func FamilyDefinition() tools.ToolDefinition {
 			"scroll takes direction up/down/left/right and amount in CSS pixels, wheels at the viewport center, and reports what moved or scroll_no_effect. " +
 			"select_option picks a native select option by option_text and/or option_value (match_mode exact, the default, or contains) and reports whether it took; for a custom dropdown, click_selector the dropdown and then the option. " +
 			"evaluate runs one JavaScript expression (use an immediately-invoked function for several statements) with the page's authority and returns the value as JSON text with its type; Promises are not awaited, a throw returns its message, and a parse error is evaluation_failed. " +
+			"batch runs 1 to 20 steps in order on the page shown, for example {\"action\":\"batch\",\"actions\":[{\"action\":\"click_selector\",\"selector\":\"#start\"},{\"action\":\"type_into_selector\",\"selector\":\"#start\",\"text\":\"09:00\"}]}; each step is the arguments of one single click_selector, type_into_selector, select_option, scroll, evaluate, read_page or screenshot call. " +
+			"A step waits up to 5 s for its selector to match. The batch stops at the first failed step, or when a new document replaces the page, and reports every step. " +
 			"read_accessibility_tree returns Chromium's main-frame roles, names and states as nodes, paged from one snapshot of the whole tree like read_page (cursor, from_end, limit up to 1000, total_items); it takes no selector (ERR-BROWSER-SELECTOR-UNSUPPORTED: Chromium reads the whole tree), a tree over Chromium's 48 MiB read cap or over 8 MiB of nodes is ERR-BROWSER-SIZE-LIMIT, and a tree not read within 5 s is ERR-BROWSER-TIME-BUDGET (size unknown; reading again will not help): for both, use read_page (format text or elements) with a selector. Any other failed tree read is ERR-BROWSER-AX-UNAVAILABLE with its native cause: use read_page (format text or elements) instead. If the tab navigates while a fresh read is being stored, the read walks again once, then answers ERR-BROWSER-CURSOR-STALE. audit_accessibility runs axe-core; measure_contrast reads computed colors for a selector. " +
 			"list_tabs returns each tab's id, url, title, loading, pinned and active state and any open dialog. switch_tab (tab_id) makes that tab the one you drive and the operator sees. close_tab (tab_id) closes it; unpin a pinned tab first, and closing the last tab navigates it home instead. If the page asks before closing, the receipt is pending with error_code close_waits_on_dialog. " +
 			"While a tab shows an alert, confirm, prompt or beforeunload dialog, page actions fail with ERR-BROWSER-DIALOG until handle_dialog answers it (dialog_action accept or dismiss; text answers a prompt; tab_id defaults to the active tab). Navigating clears it. " +
@@ -101,7 +103,8 @@ func FamilyDefinition() tools.ToolDefinition {
 }
 
 var browserSchema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":{` +
-	`"action":{"type":"string","enum":["navigate","read_page","read_accessibility_tree","audit_accessibility","measure_contrast","click_selector","type_into_selector","scroll","screenshot","new_tab","back","forward","reload","stop","home","list_tabs","switch_tab","close_tab","select_option","evaluate","handle_dialog"]},` +
+	`"action":{"type":"string","enum":["navigate","read_page","read_accessibility_tree","audit_accessibility","measure_contrast","click_selector","type_into_selector","scroll","screenshot","new_tab","back","forward","reload","stop","home","list_tabs","switch_tab","close_tab","select_option","evaluate","handle_dialog","batch"]},` +
+	`"actions":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object"}},` +
 	`"dialog_action":{"type":"string","enum":["accept","dismiss"]},` +
 	`"direction":{"type":"string","enum":["up","down","left","right"]},` +
 	`"amount":{"type":"integer","minimum":1,"maximum":2147483647},` +

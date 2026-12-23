@@ -25,6 +25,26 @@ type taskAdmissionPlan struct {
 	Escalation       *pendingEscalation // the reviewer order this attempt carries out
 }
 
+// addHostParts adds what the host tells the worker beside its brief and the
+// reports of its dependencies. A provider may join the blocks without a break,
+// so every block after the brief starts its own paragraph.
+func (s *Store) addHostParts(ctx context.Context, input *seam.Content, run *runDoc, task *taskDoc) {
+	verdicts, kept, omitted := earlierVerdicts(run, task)
+	rejection, ruling := rejectionNote(run, task), rulingForWorker(run, task)
+	for _, part := range []string{verdicts, rejection, ruling, ignoredFilesNote(run), finishNote(task)} {
+		if part != "" {
+			input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: part})
+		}
+	}
+	for i := 1; i < len(input.Blocks); i++ {
+		input.Blocks[i].Text = "\n\n" + input.Blocks[i].Text
+	}
+	if verdicts != "" || rejection != "" || ruling != "" {
+		s.admissionLogger(ctx).Info("DAG worker input carries the review so far", "module", "dag", "run_id", run.RunID, "task_id", task.ID,
+			"earlier_verdicts", kept, "earlier_verdicts_left_out", omitted, "rejection_bytes", len(rejection), "ruling_bytes", len(ruling))
+	}
+}
+
 // copyRun returns a private copy of a run for work that must call the
 // conversation store, which may not run under the registry mutex.
 func (s *Store) copyRun(id seam.OpaqueID) (*runDoc, error) {
@@ -153,10 +173,7 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	if err != nil {
 		return plan, err
 	}
-	if p := task.Pending; p != nil {
-		input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: rejectionNote(p)})
-	}
-	input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: finishNote(task)})
+	s.addHostParts(ctx, &input, run, task)
 	plan.Command = seam.ChildCreateCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: producerRevision,
 		Source: parent, Destination: parent, ChildStandingAgentID: task.Spec.StandingAgentID,
 		Binding: binding, RouteModel: routeModel, ExpectedConfigRevision: currentRevision,
