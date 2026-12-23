@@ -62,5 +62,5 @@ func (b *browserWiring) registerStartupBrowserTools(reg *tools.Registry, dataRoo
 		return fetchHandler(tools.WithOriginFallback(callCtx, origin), call)
 	}})
 
-	return b.registerWebMCPTools(reg, family)
+	return nil
 }

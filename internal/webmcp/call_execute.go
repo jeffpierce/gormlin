@@ -41,13 +41,6 @@ func (s *Service) Execute(ctx context.Context, p Prepared) (CallResult, error) {
 	if werr != nil {
 		return CallResult{}, s.refuse(c, &consent, werr, started)
 	}
-	// Consent can have waited: the page's file or its rule may have changed.
-	if err := checkPage(ctx, p.frameURL); err != nil {
-		s.log.Info("webmcp.call.refused", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
-			"delivery", seam.WebMCPDeliveryNotStarted, "effect_uncertain", false,
-			"cause", "page_check_failed", "elapsed_ms", time.Since(started).Milliseconds())
-		return CallResult{}, err
-	}
 	return s.dispatch(ctx, c, consent, started)
 }
 
@@ -80,8 +73,12 @@ func (s *Service) admit(c *call) *seam.WebMCPError {
 // checkLive re-checks the call's context and tool after consent, which can
 // have waited two minutes.
 func (s *Service) checkLive(c *call) *seam.WebMCPError {
+	tab, _ := s.cfg.Tabs.Lookup(c.handle) // the tab owner has its own lock
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if werr := s.refuseLocalPage(c.postCtx, tab.URL, s.entries[c.handle]); werr != nil {
+		return werr
+	}
 	return s.liveLocked(c)
 }
 

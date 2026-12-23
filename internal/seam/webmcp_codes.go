@@ -8,7 +8,7 @@ package seam
 // as a Go error, because it holds page text.
 const (
 	// insecure_context, scheme_unsupported, not_installed, registry_full,
-	// renderer_gone, degraded, origin_too_long, no_active_tab,
+	// renderer_gone, degraded, origin_too_long, no_active_tab, local_page_folder_rules,
 	// post_failed:<WebMCPPost* code other than renderer_gone and closed>
 	CodeWebMCPUnavailable Code = "ERR-WEBMCP-UNAVAILABLE"
 	// not_registered (Detail gives the tab's registered-tool count)
@@ -59,6 +59,7 @@ const (
 	WebMCPCauseDegraded          = "degraded"
 	WebMCPCauseOriginTooLong     = "origin_too_long"
 	WebMCPCauseNoActiveTab       = "no_active_tab"
+	WebMCPCauseLocalPage         = "local_page_folder_rules" // agent with folder rules, page or entry is a file: page
 	WebMCPCausePostFailed        = "post_failed:"
 
 	WebMCPCauseNotRegistered = "not_registered"

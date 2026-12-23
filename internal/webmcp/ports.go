@@ -15,6 +15,8 @@ type ActiveTab struct {
 	URL     string
 	Title   string
 	Private bool
+	// TitleFromFile: a local page reported Title, maybe one the tab has left.
+	TitleFromFile bool
 }
 
 type selectedTabKey struct{}
@@ -40,24 +42,6 @@ func (s *Service) selectedTab(ctx context.Context) (ActiveTab, bool) {
 func CheckSelectedTab(ctx context.Context) error {
 	if selection, ok := ctx.Value(selectedTabKey{}).(selectedTab); ok && selection.check != nil {
 		return selection.check()
-	}
-	return nil
-}
-
-type pageCheckKey struct{}
-
-// WithPageCheck has check decide the page an action uses, named by the address
-// its registry entry was made for, before its tools are returned or run. The
-// tab owner's page can be another one by then: a released entry is cleared
-// from a queue.
-func WithPageCheck(ctx context.Context, check func(frameURL string) error) context.Context {
-	return context.WithValue(ctx, pageCheckKey{}, check)
-}
-
-// checkPage can ask the operator and reads the disk. Never call it under s.mu.
-func checkPage(ctx context.Context, frameURL string) error {
-	if check, ok := ctx.Value(pageCheckKey{}).(func(string) error); ok && check != nil {
-		return check(frameURL)
 	}
 	return nil
 }

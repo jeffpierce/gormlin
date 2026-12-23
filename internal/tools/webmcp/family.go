@@ -36,9 +36,6 @@ type Family struct {
 	// acquire it). It returns the ownership cause for the refusal.
 	AgentsMayAct func() (bool, string)
 	BeginAction  func(context.Context, string) (context.Context, func() error, error)
-	// GuardPage decides the shown page as read_page does
-	// (browser.Family.GuardPageTools). action is the advertised name.
-	GuardPage func(ctx context.Context, action string, acts bool) (func(url string) error, error)
 }
 
 // Error is the family's own refusal, for what is not a WebMCP failure: a bad
@@ -121,26 +118,14 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 			defer func() { result, resultErr = tools.WithholdOnFailedCheck(call, result, resultErr, check()) }()
 		}
 	}
-	if args.Action == "sites" {
-		return f.sites(ctx, call.ID, args)
+	switch args.Action {
+	case "list":
+		return f.list(ctx)
+	case "call":
+		return f.call(ctx, call, args)
+	default:
+		return f.sites(ctx, args)
 	}
-	check, err := f.guardPage(ctx, args.Action)
-	if err != nil {
-		return tools.ToolResult{}, err
-	}
-	ctx = webmcp.WithPageCheck(ctx, check)
-	if args.Action == "list" {
-		result, err = f.list(ctx)
-	} else {
-		var pageText bool
-		if result, pageText, err = f.call(ctx, call, args); !pageText {
-			return result, err // host-authored: it says what became of the call
-		}
-	}
-	if err != nil {
-		return result, err
-	}
-	return tools.WithholdOnFailedCheck(call, result, nil, check(""))
 }
 
 var _ Host = (*webmcp.Service)(nil)

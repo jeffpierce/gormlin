@@ -89,7 +89,7 @@ func (b *browserWiring) startupSteps(ctx, lifetime context.Context, a startupArg
 			}
 			return nil
 		}},
-		{"webmcp", false, func() error { return b.startWebMCP(lifetime, state.host) }},
+		{"webmcp", false, func() error { return b.startWebMCP(lifetime, reg, state.host) }},
 		{"tools", false, func() error { return b.registerStartupBrowserTools(reg, dataRoot, standingID) }},
 		{"close_safe_route", false, func() error {
 			if state.installCloseSafe != nil {
