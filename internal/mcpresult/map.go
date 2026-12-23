@@ -56,6 +56,7 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 		"generation": call.Generation, "content_block_count": len(remote.Content), "is_error": remote.IsError,
 		"original_result": original, "untrusted_data": true, "security_notice": untrustedcontent.Notice}
 	canonical := &seam.ToolResult{IsError: remote.IsError, OriginalResult: &original}
+	var structuredValue any
 	remaining := inlineBytes
 	frames := make([]untrustedcontent.Frame, 0, len(remote.Content)+2)
 	textSidecars := make([]seam.ContentBlock, 0, 2)
@@ -67,6 +68,7 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 		textBlock := framedJSONText("Structured content (JSON):", frame.Text)
 		if len(structured)+len(textBlock.Text) <= remaining {
 			canonical.StructuredContent = structured
+			structuredValue, _ = exactJSON(remote.StructuredContent)
 			remaining -= len(structured) + len(textBlock.Text)
 			textSidecars = append(textSidecars, textBlock)
 			frames = append(frames, frame)
@@ -79,25 +81,52 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 		if frameErr != nil {
 			return tools.ToolResult{}, fmt.Errorf("frame MCP remote metadata: %w", frameErr)
 		}
-		textBlock := framedJSONText("Remote metadata (JSON):", frame.Text)
+		visible, err := modelMeta(remoteMeta)
+		if err != nil {
+			return tools.ToolResult{}, fmt.Errorf("filter MCP metadata: %w", err)
+		}
+		var textBlock seam.ContentBlock
+		if len(visible) > 0 {
+			textBlock = framedJSONText("Remote metadata (JSON):", frame.Wrap(string(visible)))
+		}
 		if len(remoteMeta)+len(textBlock.Text) <= remaining {
 			metadata["remote_meta"] = remoteMeta
 			remaining -= len(remoteMeta) + len(textBlock.Text)
-			textSidecars = append(textSidecars, textBlock)
+			if len(visible) > 0 {
+				textSidecars = append(textSidecars, textBlock)
+			}
 			frames = append(frames, frame)
 		} else {
 			metadata["remote_meta_retained_in"] = original
 		}
 	}
 	for index, raw := range remote.Content {
+		var source remoteBlock
+		if err := json.Unmarshal(raw, &source); err != nil {
+			source = remoteBlock{Type: "invalid"}
+		}
+		// A compatibility copy doesn't consume inline space or become a
+		// spurious attachment. Still scan and count it in the frame receipt.
+		if repeatsStructured(source, structuredValue) {
+			data := blockMetadata(source, index, original, &remaining)
+			if !retainedFields(data) {
+				_, scanned, err := frameBlock(fmt.Sprintf("mcp.%s.%s.block.%d", call.Server, call.Tool, index), seam.ContentBlock{Type: seam.ContentBlockText, Text: source.Text, Data: data})
+				if err != nil {
+					return tools.ToolResult{}, fmt.Errorf("frame MCP block %d: %w", index, err)
+				}
+				frames = append(frames, scanned...)
+				structuredValue = nil
+				continue
+			}
+		}
 		if remaining < 2048 {
 			retained := opaqueBlock("remaining content", index, original)
-			retained.Text = fmt.Sprintf("Result blocks %d–%d remain in the complete original result; use mcp.read_result to read it.", index+1, len(remote.Content))
+			retained.Text = fmt.Sprintf("Result blocks %d–%d remain in the complete original result.", index+1, len(remote.Content))
 			canonical.Content.Blocks = append(canonical.Content.Blocks, retained)
 			metadata["content_blocks_retained_from"] = index
 			break
 		}
-		block, mapErr := m.block(ctx, raw, index, original, &remaining)
+		block, mapErr := m.block(ctx, source, index, original, &remaining)
 		if mapErr != nil {
 			return tools.ToolResult{}, fmt.Errorf("MCP block %d could not be retained; complete result remains at %s: %w", index, original.URI, mapErr)
 		}
@@ -120,6 +149,7 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 	if len(canonical.Content.Blocks) == 0 {
 		canonical.Content = seam.TextContent("")
 	}
+	metadata["model_view"] = modelView(canonical.Content.Blocks, metadata)
 	canonical.Metadata, err = json.Marshal(metadata)
 	if err != nil {
 		return tools.ToolResult{}, err
