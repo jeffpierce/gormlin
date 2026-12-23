@@ -64,6 +64,11 @@ host summary request with its canned brief.
 | `goal-move-background` | row "Run in background", then Goals "Move to this chat", then the job ends | the goal waits after the move, continues in the new chat when its job ends, no held child wake |
 | `command-sweep` | Admin > Storage "Run now" after three finished commands, one moved to the background and one still running (the app is restarted with the jobs aged two days and two of them moved into `jobs/archive/command`) | finished commands are deleted, not archived, and the archived ones too; the running one stays; receipt `storage sweep: finished commands deleted` counts it (`deleted`, `kept_running`, `kept_undelivered`, `kept_resources`, `failed`, `elapsed_ms`) and `jobs/archive/command` is empty |
 
+`node tools/witness/permissions.mjs <absolute package dir>` is a separate run for permission rules: it adds Ask
+and Deny rules in Admin, answers the Ask card (Always allow, Allow once, Deny, and Always allow after a second
+window saved a Deny), and tries to delete, move and search a folder that holds a denied one. It checks the files on
+disk, the rules in `settings.json` and what the model was told, and exits 1 when a check fails.
+
 Timings printed are the host's own fields (`queue_ms`, `waited_ms`, `kill_ms`, `serve_ms`,
 `save_ms`, `elapsed_ms`, `disposition`, `outcome`, `cause`) next to the client-side
 `click_to_process_gone_ms` (the harness's monotonic clock) and `click_to_record_log_clock_ms`

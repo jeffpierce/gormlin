@@ -44,7 +44,7 @@ export async function startProbeMock(probes, logPath) {
       }
       const usage = { input: 10, output: 5 };
       log({ kind: 'request', id, lane, prompt: prompt.slice(0, 400), usage, call: request,
-        result: last?.role === 'tool' ? { call: last.tool_call_id, text: messageText(last).slice(0, 3000) } : undefined });
+        result: last?.role === 'tool' ? { call: last.tool_call_id, text: messageText(last) } : undefined });
       const delta = request ? { role: 'assistant', tool_calls: [{ index: 0, ...request }] } :
         { role: 'assistant', content: reply };
       const finish = request ? 'tool_calls' : 'stop';
