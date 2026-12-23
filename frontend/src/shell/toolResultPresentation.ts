@@ -4,6 +4,7 @@ import { failedToolAction, failureWord } from './toolFailureVerb';
 import { describeToolAction, describeToolFailure, describeToolResult } from './toolResultFacts';
 import { isHostCancelledTool } from './toolCancellationFacts';
 import { withoutUntrustedFrames } from './untrustedFrameText';
+import { browserBatchSummary } from './browserToolResultFacts';
 import { webmcpCallSummary } from './webmcpToolResultFacts';
 import { FOREGROUND_JOB_TOOLS, movedJobOf } from './backgroundCallsModel';
 
@@ -92,6 +93,8 @@ export function toolResultPresentation(call: LiveCall): { summary: string; still
   if (isHostCancelledTool(call)) return { summary: action, stillRunning: false, stateWord: 'Stopped', observedStatus: call.status };
   if (status === 'running') return { summary: `${action} · running`, stillRunning: false, observedStatus: status };
   if (status === 'unobserved') return { summary: `${action} · result not observed`, stillRunning: false, observedStatus: status };
+  const batch = browserData?.kind === 'json' ? browserBatchSummary(browserData.text) : null;
+  if (batch !== null) return { summary: batch, stillRunning: false, observedStatus: status };
   // The call returned because its command was moved to the background; the job keeps running and reports back later.
   if (status === 'done' && FOREGROUND_JOB_TOOLS.has(call.name) && movedJobOf(call.result) !== null) return { summary: `${action} · moved to the background`, stillRunning: false, stateWord: 'moved to the background', movedToBackground: true, observedStatus: status };
   if (status === 'error') {

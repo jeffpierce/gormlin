@@ -97,6 +97,7 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 		execution.AuthorizeAction = func(actionCtx context.Context, nestedFamily, nestedAction string, nestedArgs map[string]any) error {
 			return r.authorizeNestedAction(actionCtx, call, execution, origin, workspaceRoots, nestedFamily, nestedAction, nestedArgs)
 		}
+		execution.RunNested = r.runNested
 		req := permissionRequest(runCtx, execution, origin, call, family, action, args, resource)
 		recheck := r.actionPermissionRecheck(runCtx, execution, req, boundApproval)
 		execution.RecheckActionPermission = func(launchCtx context.Context) error {

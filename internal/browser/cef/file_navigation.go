@@ -18,7 +18,7 @@ import (
 )
 
 // FileNavigationGate decides one file: URL a frame is about to open, or
-// (resource) an image, style or script a page is about to load. An allowed
+// (resource) an embedded frame, image, style or script a page is about to load. An allowed
 // file comes back open and the page is served from it (file_serve.go); a
 // missing one is an fs.ErrNotExist error. No file and no error: the gate no
 // longer holds, and Chromium loads the file itself.
@@ -109,7 +109,7 @@ func goCefFileNavigationAllowed(browserID, handle, opener, target C.int, raw *C.
 	fileScopes.mu.Lock()
 	fileScopes.pages[int(browserID)] = page // before the page can ask for anything
 	fileScopes.mu.Unlock()
-	allowed, run := page.allowed(decodeUTF16(raw, rawLen), false)
+	allowed, run := page.allowed(decodeUTF16(raw, rawLen), target == fileSubframe)
 	if !allowed {
 		return 0
 	}

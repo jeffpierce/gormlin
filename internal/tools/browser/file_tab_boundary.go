@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/localfile"
@@ -70,7 +71,7 @@ func fileTabRead(action string) bool {
 // that got there another way, such as the operator's own navigation. One in
 // the project is refused too when this run's gate did not open it: its path
 // passes the check, but the bytes on screen were never checked. A file
-// replaced after since is held to the same. bound is false with no boundary: then
+// replaced after a nonzero since is held to the same. bound is false with no boundary: then
 // nothing is read. A document that cannot be named is refused, because
 // nothing then proves what a read would show.
 func (f *Family) shownDocument(ctx context.Context, action string, since time.Time) (shown DocumentIdentity, bound bool, err error) {
@@ -84,16 +85,14 @@ func (f *Family) shownDocument(ctx context.Context, action string, since time.Ti
 	if err != nil || shown.Document == "" || shown.URL == "" {
 		return DocumentIdentity{}, true, f.refuseDocument(ctx, action, "unknown_document", "the browser could not name the document this tab shows", err)
 	}
-	for _, url := range append([]string{shown.URL}, shown.Files...) {
-		if err := f.refuseFileDocument(ctx, action, "browser_process_frame", url); err != nil {
-			return DocumentIdentity{}, true, err
-		}
-		if err := f.refuseUngatedFile(ctx, action, "browser_process_frame", url, shown.FileRun); err != nil {
-			return DocumentIdentity{}, true, err
-		}
+	if err := f.checkShownFrames(ctx, action, shown); err != nil {
+		return DocumentIdentity{}, true, err
 	}
+	if since.IsZero() {
+		return shown, true, nil
+	} // First look: nothing from before it can enter a DOM read.
 	for _, file := range shown.Replaced {
-		if file.At.Before(since) {
+		if !file.At.After(since) {
 			continue
 		}
 		if err := f.refuseFileDocument(ctx, action, "replaced_frame", file.URL); err != nil {
@@ -139,7 +138,7 @@ func (f *Family) openFileDocument(ctx context.Context, action, source, url strin
 		// by the file, not by its path.
 		if tools.HasLocalReadRules(ctx) {
 			var err error
-			if source == "navigation" || source == "page_resource" {
+			if source == "navigation" || source == "page_resource" || source == "replaced_frame" || source == "walked_document" {
 				err = tools.CheckLocalRead(ctx, path)
 			} else {
 				err = tools.AdmitLocalReads(ctx, path)
@@ -219,4 +218,42 @@ func logDocumentRefusal(ctx context.Context, action, source string, verdict tool
 	slog.InfoContext(ctx, message, append([]any{"module", FamilyModule,
 		"action", action, "document_source", source, "operation_id", string(tools.ExecutionContextFrom(ctx).OperationID),
 		"decision", "refused", "receipt", true}, verdict.Attrs()...)...)
+}
+
+// A decision can wait on a card. Check again immediately before reading,
+// not against frames CEF first noticed were gone during this observation.
+// A screenshot still has to account for old pixels (see confirmCapturedDocument).
+func (f *Family) refreshReadDecision(ctx context.Context, action string, before DocumentIdentity) (DocumentIdentity, error) {
+	after, err := f.Document(ctx)
+	if err != nil || after.Document == "" || after.URL == "" {
+		return DocumentIdentity{}, f.refuseDocument(ctx, action, "unknown_document", "the browser could not name the document this tab shows", err)
+	}
+	if sameReadPage(before, after) {
+		return after, nil
+	}
+	slog.InfoContext(ctx, "browser read page changed before use", "module", FamilyModule, "receipt", true, "action", action, "operation_id", tools.ExecutionContextFrom(ctx).OperationID, "decision", "recheck")
+	if err := f.checkShownFrames(ctx, action, after); err != nil {
+		return DocumentIdentity{}, err
+	}
+	current, err := f.Document(ctx)
+	if err != nil || !sameReadPage(after, current) {
+		return DocumentIdentity{}, f.refuseDocument(ctx, action, "changed_document", "the page changed again while checking folder rules", err)
+	}
+	return current, nil
+}
+
+func sameReadPage(a, b DocumentIdentity) bool {
+	return a.Document == b.Document && a.URL == b.URL && a.FileRun == b.FileRun && slices.Equal(a.Files, b.Files)
+}
+
+func (f *Family) checkShownFrames(ctx context.Context, action string, shown DocumentIdentity) error {
+	for _, url := range append([]string{shown.URL}, shown.Files...) {
+		if err := f.refuseFileDocument(ctx, action, "browser_process_frame", url); err != nil {
+			return err
+		}
+		if err := f.refuseUngatedFile(ctx, action, "browser_process_frame", url, shown.FileRun); err != nil {
+			return err
+		}
+	}
+	return nil
 }
