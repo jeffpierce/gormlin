@@ -94,10 +94,11 @@ type Answer struct {
 
 // File is the single accessor for one layout path.
 type File struct {
-	mu    sync.Mutex
-	store *filestore.Store
-	name  string
-	path  string
+	mu            sync.Mutex
+	repairPending bool
+	store         *filestore.Store
+	name          string
+	path          string
 }
 
 var (
@@ -139,6 +140,9 @@ func (f *File) readLocked() (Layout, bool, error) {
 	if err != nil {
 		return Layout{}, false, err
 	}
+	if l.Version == Version {
+		f.filterSavedTabs(&l)
+	}
 	if err := l.validate(nil); err != nil {
 		return Layout{}, false, fmt.Errorf("%s: %w", f.path, err)
 	}
@@ -159,7 +163,36 @@ func (f *File) Update(fn func(*Layout)) error {
 	if err := l.validate(&onDisk); err != nil {
 		return fmt.Errorf("%s: %w", f.path, err)
 	}
-	return f.store.WriteJSON(f.name, l)
+	if f.repairPending {
+		// WriteJSON replaces the file, so a link retains the exact original bytes.
+		backup := f.path + ".bak"
+		for n := 1; ; n++ {
+			err := os.Link(f.path, backup)
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, os.ErrExist) {
+				return fmt.Errorf("preserve damaged layout before replacement: %w", err)
+			}
+			src, err := os.Stat(f.path)
+			if err != nil {
+				return err
+			}
+			dst, err := os.Lstat(backup)
+			if err != nil {
+				return err
+			}
+			if os.SameFile(src, dst) {
+				break
+			} // Retry after a failed write.
+			backup = fmt.Sprintf("%s.bak.%d", f.path, n)
+		}
+	}
+	if err := f.store.WriteJSON(f.name, l); err != nil {
+		return err
+	}
+	f.repairPending = false
+	return nil
 }
 
 // validate checks a layout; onDisk is the file an Update started from, nil for
@@ -193,4 +226,28 @@ func (l Layout) validate(onDisk *Layout) error {
 // same backing array and length.
 func sameList[T any](a, b []T) bool {
 	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+// Repeated reads (including Update's read) report the damage only once.
+func (f *File) filterSavedTabs(l *Layout) {
+	kept := l.Tabs[:0]
+	missingID, missingURL := 0, 0
+	for _, tab := range l.Tabs {
+		if tab.ID == "" {
+			missingID++
+		}
+		if tab.URL == "" {
+			missingURL++
+		}
+		if tab.ID != "" && tab.URL != "" {
+			kept = append(kept, tab)
+		}
+	}
+	skipped := len(l.Tabs) - len(kept)
+	if skipped > 0 && !f.repairPending {
+		slog.Warn("layout skipped unusable saved tabs", "path", f.path, "skipped", skipped, "missing_id", missingID, "missing_url", missingURL)
+	}
+	f.repairPending = skipped > 0
+	clear(l.Tabs[len(kept):])
+	l.Tabs = kept
 }
