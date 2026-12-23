@@ -36,6 +36,7 @@ func (f *Family) batch(ctx context.Context, call tools.ToolCall) (tools.ToolResu
 		}
 		stepCtx := withBatchStep(ctx, batchStep{document: document, actsLater: actsAfter(calls, index)})
 		stepCall := tools.ToolCall{ID: call.ID, IDSource: call.IDSource, Name: FamilyName, Arguments: step.raw, Index: call.Index}
+		active := f.activeTabID()
 		var result tools.ToolResult
 		if step.action == "webmcp_call" { // its handler knows no batch
 			err = f.confirmStepDocument(stepCtx, step.action)
@@ -49,7 +50,9 @@ func (f *Family) batch(ctx context.Context, call tools.ToolCall) (tools.ToolResu
 		if run.finish(stepCall, result) {
 			break
 		}
-		if leavesPage(step.action) || step.action == "handle_dialog" && !document.Valid() {
+		// A close can finish later, so closing the active tab counts at once.
+		closedActive := step.action == "close_tab" && (step.tabID == active || f.activeTabID() != active)
+		if leavesPage(step.action) || closedActive || step.action == "handle_dialog" && !document.Valid() {
 			left, document = true, seam.BrowserReadContext{}
 		}
 	}
@@ -77,6 +80,14 @@ func actsOnPage(action string) bool {
 		return false
 	}
 	return true
+}
+
+// activeTabID is "" where no tab strip is wired.
+func (f *Family) activeTabID() string {
+	if f.ListTabs == nil {
+		return ""
+	}
+	return f.ListTabs().ActiveTabID
 }
 
 func leavesPage(action string) bool {

@@ -6,6 +6,7 @@ import "encoding/json"
 // own action refuses what is wrong with them.
 type batchCall struct {
 	action string
+	tabID  string
 	raw    json.RawMessage
 }
 
@@ -24,7 +25,7 @@ func parseBatch(arguments json.RawMessage) ([]batchCall, error) {
 	for _, raw := range actions {
 		var params map[string]any
 		_ = json.Unmarshal(raw, &params)
-		calls = append(calls, batchCall{action: stringParam(params, "action"), raw: raw})
+		calls = append(calls, batchCall{action: stringParam(params, "action"), tabID: stringParam(params, "tab_id"), raw: raw})
 	}
 	return calls, nil
 }
