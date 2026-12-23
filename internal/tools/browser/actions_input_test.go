@@ -103,7 +103,7 @@ func TestTypeIntoSelectorBindsMeasuredDocument(t *testing.T) {
 		t.Fatalf("input units = %v", received)
 	}
 	var output actionResult
-	if len(result.Blocks) != 1 || json.Unmarshal(result.Blocks[0].Data, &output) != nil || output.Outcome != "delivered" {
-		t.Fatalf("want delivered outcome, got %s", result.Content)
+	if len(result.Blocks) != 1 || json.Unmarshal(result.Blocks[0].Data, &output) != nil || output.Outcome != "issued" {
+		t.Fatalf("want issued outcome, got %s", result.Content)
 	}
 }

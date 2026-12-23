@@ -83,32 +83,9 @@ func (h *Host) KeySequenceContext(ctx context.Context, handle Handle, events []K
 	if len(sequence) == 0 {
 		return nil
 	}
-	spec := keyInputObservation(sequence)
-	return h.observeInput(ctx, handle, spec, func() error {
+	return h.sendUnobservedInput(ctx, handle, "key", h.nativeInputDispatch(handle), func() error {
 		return h.sendKeySequence(ctx, handle, sequence)
 	})
-}
-
-func keyInputObservation(sequence []KeyInput) observedInputSpec {
-	var key int32
-	var stroke bool
-	var units [2]int32
-	var count int
-	for _, event := range sequence {
-		if event.EventType != KeyChar {
-			stroke = true
-			if key == 0 {
-				key = event.WindowsKeyCode
-			}
-		} else if count < len(units) {
-			units[count] = int32(event.Character)
-			count++
-		}
-	}
-	if stroke {
-		return observedInputSpec{unit: "key", kind: observeStroke, first: key, second: units[0], third: units[1]}
-	}
-	return observedInputSpec{unit: "key", kind: observeCharacters, first: units[0], second: units[1]}
 }
 
 func (h *Host) sendKeySequence(ctx context.Context, handle Handle, sequence []KeyInput) error {

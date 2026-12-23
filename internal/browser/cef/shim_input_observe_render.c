@@ -18,48 +18,25 @@ static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     " const x = get(MouseEvent.prototype, 'clientX');"
     " const y = get(MouseEvent.prototype, 'clientY');"
     " const button = get(MouseEvent.prototype, 'button');"
-    " const key = get(KeyboardEvent.prototype, 'key');"
-    " const vk = get(KeyboardEvent.prototype, 'keyCode');"
-    " const charCode = get(KeyboardEvent.prototype, 'charCode');"
-    " const fromUnits = String.fromCharCode;"
     " const abs = Math.abs, pow = Math.pow, finite = Number.isFinite;"
     " let armed;"
     " function observe(event, type) {"
     "   if (!armed || !own(event, 'isTrusted') || event.isTrusted !== true) return;"
     "   if (now() - armed.since > 1000) { armed = undefined; return; }"
     "   if (stamp(event) < armed.since) return;"
-    "   const {id, kind, a, b, c, zoom} = armed;"
-    "   if (kind === 1) {"
+    "   const {id, a, b, c, zoom} = armed;"
     /* Blink can quantize client coordinates to whole CSS pixels. */
-    "     if (type !== (c === 0 ? 1 : 2) || button(event) !== c ||"
-    "         abs(x(event) - a / zoom) >= 1 || abs(y(event) - b / zoom) >= 1) return;"
-    "   } else if (kind === 2) {"
-    "     if (type !== 3) return;"
-    "     const expected = c === 0 ? fromUnits(b) : fromUnits(b, c);"
-    "     if (!(a > 0 && vk(event) === a) && !(b > 0 && key(event) === expected)) return;"
-    "   } else {"
-    "     if (type !== 4) return;"
-    "     const unit = charCode(event);"
-    "     const text = key(event);"
-    "     if (b === 0) {"
-    "       if (unit !== a && text !== fromUnits(a)) return;"
-    "     } else if (text !== fromUnits(a, b) && unit !== ((a - 0xd800) * 1024 + b - 0xdc00 + 0x10000)) {"
-    "       if (unit === a || text === fromUnits(a)) { armed.high = true; return; }"
-    "       if (!armed.high || (unit !== b && text !== fromUnits(b))) return;"
-    "     }"
-    "   }"
+    "   if (type !== (c === 0 ? 1 : 2) || button(event) !== c ||"
+    "       abs(x(event) - a / zoom) >= 1 || abs(y(event) - b / zoom) >= 1) return;"
     "   armed = undefined;"
     "   ack(id);"
     " }"
     " window.addEventListener('click', e => observe(e, 1), true);"
     " window.addEventListener('mouseup', e => observe(e, 2), true);"
-    " window.addEventListener('keydown', e => observe(e, 3), true);"
-    " window.addEventListener('keyup', e => observe(e, 3), true);"
-    " window.addEventListener('keypress', e => observe(e, 4), true);"
     " return (id, kind, a, b, c, level) => {"
     "   const zoom = pow(1.2, level);"
     "   if (!finite(zoom) || zoom <= 0) return false;"
-    "   armed = {id, kind, a, b, c, zoom, since: now(), high: false};"
+    "   armed = {id, a, b, c, zoom, since: now()};"
     "   return true;"
     " };"
     "})");
@@ -220,7 +197,7 @@ int shim_input_observe_render_message(cef_browser_t* browser, cef_frame_t* frame
         (context_len != 0 && (context_len != slot->context_len ||
          memcmp(context, slot->context_id, (size_t)context_len * sizeof(*context)) != 0))) {
       status = INPUT_STALE_CONTEXT;
-    } else if (spec[0] >= 1 && spec[0] <= 3 && arm_observer(slot, op, op_len, spec, zoom_level)) {
+    } else if (spec[0] == 1 && arm_observer(slot, op, op_len, spec, zoom_level)) {
       status = INPUT_ARMED;
     }
   }

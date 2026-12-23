@@ -23,8 +23,7 @@ import (
 // server on the CEF UI thread.
 func (h *Host) TextKeyContext(ctx context.Context, handle Handle, character rune, isEnter bool) error {
 	if isEnter {
-		spec := observedInputSpec{unit: "key", kind: observeStroke, first: 13}
-		return h.observeInput(ctx, handle, spec, func() error {
+		return h.sendUnobservedInput(ctx, handle, "key", h.nativeInputDispatch(handle), func() error {
 			keycode := C.shim_linux_return_keycode()
 			if keycode == 0 {
 				return &inputDeliveryError{code: "native_key_refused", cause: "x_server_enter_keycode_unavailable"}
@@ -39,22 +38,14 @@ func (h *Host) TextKeyContext(ctx context.Context, handle Handle, character rune
 	if character < 0 || character > 0x10FFFF || character >= 0xD800 && character <= 0xDFFF {
 		return errors.New("cef: invalid Unicode character")
 	}
-	if character == '\n' {
-		character = '\r' // Blink puts a line break in for a typed CR and ignores LF.
-	}
 	units := utf16.Encode([]rune{character})
-	spec := observedInputSpec{unit: "key", kind: observeCharacters, first: int32(units[0])}
-	if len(units) == 2 {
-		spec.second = int32(units[1])
-	}
 	key, hasKey := usKeyFor(character)
 	events := []int32{KeyChar}
 	if hasKey {
-		spec = observedInputSpec{unit: "key", kind: observeStroke, first: key.windows, second: int32(units[0])}
 		events = []int32{KeyRawKeyDown, KeyChar, KeyUp}
 	}
-	return h.observeInput(ctx, handle, spec, func() error {
-		if character < ' ' && character != '\t' && character != '\r' || character == 0x7F {
+	return h.sendUnobservedInput(ctx, handle, "key", h.nativeInputDispatch(handle), func() error {
+		if character < ' ' && character != '\t' && character != '\n' && character != '\r' || character == 0x7F {
 			return &inputDeliveryError{code: "native_key_refused", cause: "control_character_has_no_text"}
 		}
 		for i, event := range events {

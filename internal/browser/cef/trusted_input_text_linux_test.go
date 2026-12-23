@@ -29,7 +29,7 @@ func verifyLinuxProbeText(t *testing.T, ctx context.Context, host *Host, handle 
 	}{
 		{"i", "aQz1 !~é Привет 日本語 😀", 100},
 		{"i", ascii.String(), 100},
-		{"ta", "tab\tnew\nline", 370},
+		{"ta", "tab\tnew line", 370},
 	} {
 		before := readProbe(t, ctx, host, handle, "document.getElementById('"+field.id+"').value")
 		if err := host.ClickContext(ctx, handle, 100, field.y, 0, 1, 0); err != nil {

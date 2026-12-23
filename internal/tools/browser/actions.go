@@ -188,7 +188,8 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 		return tools.ToolResult{}, hostInputError("type_into_selector", "host-injected type failed", injectErr)
 	}
 
-	outcome, delivery := inputOutcome(f.Host)
+	// Keys are sent, not confirmed one by one: the field is read back below.
+	outcome, delivery := "issued", "field_read_back"
 	result := actionResult{Action: "type_into_selector", Outcome: outcome, URL: target.URL, Title: target.Title}
 	f.readInputValue(ctx, target, selector, &result)
 	slog.InfoContext(ctx, "browser input "+outcome, "module", FamilyModule, "action", "type_into_selector",
