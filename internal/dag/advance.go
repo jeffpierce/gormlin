@@ -98,9 +98,8 @@ func recentlyHeld(r *runDoc, task seam.OpaqueID, cutoff time.Time) bool {
 	return false
 }
 
-// holdReadyTask marks a task that could not be admitted as held, with the
-// refusal's cause as the reason. Admission records merge conflicts separately.
-func (s *Store) holdReadyTask(runID, taskID seam.OpaqueID, cause error) error {
+// refusalReason is the refused start's cause as a task reason.
+func refusalReason(cause error) string {
 	reason := "admission_refused"
 	var typedErr seam.TypedError
 	if errors.As(cause, &typedErr) && typedErr.UnderlyingCause.Type != "" {
@@ -111,6 +110,13 @@ func (s *Store) holdReadyTask(runID, taskID seam.OpaqueID, cause error) error {
 	if len(reason) > limit {
 		reason = reason[:limit]
 	}
+	return reason
+}
+
+// holdReadyTask marks a task that could not be admitted as held, with the
+// refusal's cause as the reason. Admission records merge conflicts separately.
+func (s *Store) holdReadyTask(runID, taskID seam.OpaqueID, cause error) error {
+	reason := refusalReason(cause)
 	var notMade worktreeNotMade
 	worktree := errors.As(cause, &notMade)
 	return s.mutate(runID, func(r *runDoc) error {

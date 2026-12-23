@@ -143,7 +143,7 @@ func (s *Store) snapshotRun(ctx context.Context, r *runDoc) (seam.DAGRunSnapshot
 	out.Tasks = []seam.DAGTaskSnapshot{}
 	gates := taskGates(r)
 	for _, t := range r.Tasks {
-		snap := seam.DAGTaskSnapshot{TaskID: t.ID, Spec: cloneDAGTaskSpec(t.Spec), CurrentAttemptID: t.Current, Attempts: []seam.DAGAttemptSnapshot{}}
+		snap := seam.DAGTaskSnapshot{TaskID: t.ID, Spec: cloneDAGTaskSpec(t.Spec), CurrentAttemptID: t.Current, WorktreeHeld: heldForWorktree(t), Attempts: []seam.DAGAttemptSnapshot{}}
 		state, reason := queuedRetryProjection(t)
 		snap.State, snap.Reason = seam.DAGTaskState(state), reason
 		snap.ReviewHold = s.reviewHold(ctx, r, t)

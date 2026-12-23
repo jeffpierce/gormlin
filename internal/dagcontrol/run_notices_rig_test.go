@@ -12,6 +12,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/hostgit/hostgittest"
+	"github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -29,13 +30,8 @@ func (r *turnRig) submitFromMain(before func(), keys ...string) seam.OpaqueID {
 	r.t.Helper()
 	gate := make(chan struct{})
 	r.parent = r.newMain()
-	var tasks []map[string]any
-	for _, key := range keys {
-		tasks = append(tasks, map[string]any{"key": key, "title": "Task " + key, "standing_agent_id": seam.StandingAgentID, "instructions": "BRIEF " + key + ". Do the work.", "depends_on": []string{}})
-	}
-	args, _ := json.Marshal(map[string]any{"action": "spec_submit", "title": "notice fixture", "tasks": tasks})
 	r.provider.mu.Lock()
-	r.provider.script["parent"] = append([]reply{{wait: gate, calls: []seam.ToolCall{call("dag", string(args))}}}, r.provider.script["parent"]...)
+	r.provider.script["parent"] = append([]reply{{wait: gate, calls: []seam.ToolCall{call("dag", specOf(keys...))}}}, r.provider.script["parent"]...)
 	r.provider.mu.Unlock()
 	if _, err := r.messages.SubmitInbox(r.ctx, seam.InboxSubmit{AttachmentCoordinate: r.parent, ItemID: seam.NewOpaqueID(), Content: seam.TextContent("BRIEF parent. Start the run."),
 		Mode: "accumulate", RouteModel: &r.route.RouteModelIntent}); err != nil {
@@ -57,6 +53,16 @@ func (r *turnRig) submitFromMain(before func(), keys ...string) seam.OpaqueID {
 	return id
 }
 
+// specOf is the dag call that starts a run with these tasks.
+func specOf(keys ...string) string {
+	var tasks []map[string]any
+	for _, key := range keys {
+		tasks = append(tasks, map[string]any{"key": key, "title": "Task " + key, "standing_agent_id": seam.StandingAgentID, "instructions": "BRIEF " + key + ". Do the work.", "depends_on": []string{}})
+	}
+	args, _ := json.Marshal(map[string]any{"action": "spec_submit", "title": "notice fixture", "tasks": tasks})
+	return string(args)
+}
+
 // inFolder gives the agents full access, which starting a run needs, and their folder.
 func inFolder(dir string) rigOption {
 	return func(r *turnRig) { r.tier, r.workspace = seam.PermissionTierFull, dir }
@@ -68,11 +74,32 @@ func (r *turnRig) newMain() seam.AttachmentCoordinate {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	if _, err = r.conversations.SelectAgentRoute(r.ctx, seam.SelectAgentRouteCommand{CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID(), Endpoint: r.endpoint},
-		StandingAgentID: seam.StandingAgentID, ConversationID: created.Conversation.ConversationID}); err != nil {
+	r.makeMain(seam.StandingAgentID, created.Conversation.ConversationID)
+	return seam.AttachmentCoordinate{Endpoint: r.endpoint, AttachmentID: created.Attachment.AttachmentID, AttachmentRevision: created.Attachment.Revision, ConversationID: created.Conversation.ConversationID}
+}
+
+func (r *turnRig) makeMain(agent, conversation seam.OpaqueID) {
+	r.t.Helper()
+	if _, err := r.conversations.SelectAgentRoute(r.ctx, seam.SelectAgentRouteCommand{CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID(), Endpoint: r.endpoint},
+		StandingAgentID: agent, ConversationID: conversation}); err != nil {
 		r.t.Fatal(err)
 	}
-	return seam.AttachmentCoordinate{Endpoint: r.endpoint, AttachmentID: created.Attachment.AttachmentID, AttachmentRevision: created.Attachment.Revision, ConversationID: created.Conversation.ConversationID}
+}
+
+// helper is a configured agent that only works in Jobs, so it has no Main.
+type helper struct{}
+
+const helperID = seam.OpaqueID("agent:helper")
+
+func (helper) ReadStandingAgent(_ context.Context, id seam.OpaqueID) (*seam.StandingAgentDefinition, error) {
+	if id != helperID {
+		return nil, nil
+	}
+	return &seam.StandingAgentDefinition{StandingAgentID: helperID, DisplayName: "Helper", Enabled: true, Standing: true}, nil
+}
+
+func (helper) ListStandingAgents(context.Context) ([]seam.StandingAgentDefinition, []seam.StandingAgentRefusal, error) {
+	return nil, nil, nil
 }
 
 // refuseInbox makes the inbox queue file unwritable, as a locked file does.
@@ -161,6 +188,33 @@ func repository(t *testing.T) (dir string, git func(args ...string) string) {
 	git("add", "f.txt", ".gitattributes")
 	git("commit", "-q", "-m", "base")
 	return dir, git
+}
+
+// failTheOffer has the worker of play commit its work and leave its branch, so
+// the work cannot be offered for review. It returns the commit once that is so.
+func (r *turnRig) failTheOffer(git func(args ...string) string, then func()) (head *string) {
+	r.store.SetWorktreeOfferer(review.NewStore(r.homes, nil, r.log))
+	head = new(string)
+	r.provider.onTurn = func(turn turnSeen) {
+		if turn.key != "play" {
+			return
+		}
+		var tree string
+		for _, line := range strings.Split(git("worktree", "list", "--porcelain"), "\n") {
+			if path, ok := strings.CutPrefix(line, "worktree "); ok && strings.Contains(path, "play-") {
+				tree = path
+			}
+		}
+		if err := os.WriteFile(filepath.Join(tree, "new.txt"), []byte("work\n"), 0o600); err != nil {
+			r.t.Error(err)
+		}
+		git("-C", tree, "add", "new.txt")
+		git("-C", tree, "commit", "-q", "-m", "work")
+		*head = git("-C", tree, "rev-parse", "HEAD")
+		git("-C", tree, "switch", "-q", "-c", "elsewhere")
+		then()
+	}
+	return head
 }
 
 func (r *turnRig) qualifyRoute(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError) {

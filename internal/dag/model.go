@@ -77,7 +77,7 @@ type taskDoc struct {
 	MergeConflict *mergeConflictDoc  `json:"merge_conflict,omitempty"`
 	// Salt the next hold with this receipt even if a refreshed fold was clean.
 	LastMergeRefreshID seam.OpaqueID    `json:"last_merge_refresh_id,omitempty"`
-	WorktreeHold       *worktreeHoldDoc `json:"worktree_hold,omitempty"` // a first start that failed to make its worktree
+	WorktreeHold       *worktreeHoldDoc `json:"worktree_hold,omitempty"` // the starts that failed to make their worktree
 }
 
 type attemptDoc struct {

@@ -30,6 +30,7 @@ func (s *Service) tick(wokenBy string) {
 	pass, unit := diag.StartUnit(s.ctx, s.cfg.Logger, diag.UnitSpec{Kind: unitDAGPass, Module: seam.ModuleDAG})
 	defer unit.End(nil) // the pass returns nothing; its outcome is set below
 	s.recoverPendingCancel()
+	s.tellNewMains()
 	if s.cursor == 0 {
 		s.sweepGen = s.book.generation()
 		s.mergeWakeSeen = false

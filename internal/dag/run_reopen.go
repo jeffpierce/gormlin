@@ -114,6 +114,7 @@ func reopenStoppedRun(r *runDoc, reopen *runReopen, taskID seam.OpaqueID) {
 			continue
 		}
 		t.State, t.Reason = "pending", ""
+		t.endWorktreeHold() // a Stop saved by an older build left it
 		if !parents[t.ID] {
 			t.State = "ready"
 		}

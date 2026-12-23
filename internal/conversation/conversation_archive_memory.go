@@ -58,12 +58,17 @@ func dropDiscordMemory(id seam.OpaqueID) int {
 // provider attempts are already finished. It returns how many it removed and
 // the inbox items among them. Archiving (not forever) keeps the saved queued
 // messages instead, failed for review (archivedInboxLine); their new queue
-// lines are returned for the caller to write.
+// lines are returned for the caller to write. An unread run notice is neither:
+// it goes back to its run (returnDAGNotices, which the caller owes).
 func dropFlightMemory(id seam.OpaqueID, forever bool) (int, []seam.InboxItem, []inboxQueueLine) {
 	f := processFlight
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	n := 0
+	cause := inboxCauseArchived
+	if forever {
+		cause = inboxCauseDeleted
+	}
 	var items []seam.InboxItem
 	var archived []inboxQueueLine
 	for k, r := range f.inbox {
@@ -72,8 +77,10 @@ func dropFlightMemory(id seam.OpaqueID, forever bool) (int, []seam.InboxItem, []
 				slog.Warn("conversation.inbox.agent_message_refused", "module", "conversation", "receipt", true,
 					"conversation_id", id, "item_id", k, "sender_id", meta.SenderID, "target_id", meta.TargetID, "cause", "agent_main_conversation_removed")
 			}
-			if hold := r.item.DAGHold; hold != nil && r.item.State == seam.InboxStatePending {
-				dagHoldLog(slog.Default(), *hold, id, k).Warn("DAG hold inbox refused", "cause", "main_conversation_removed")
+			if f.takeUnreadNoticeLocked(r.item, cause) {
+				delete(f.inbox, k)
+				n++
+				continue
 			}
 			if !forever {
 				if line, keep := archivedInboxLine(r); keep {

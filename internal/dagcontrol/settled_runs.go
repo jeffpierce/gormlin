@@ -2,8 +2,10 @@ package dagcontrol
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -40,6 +42,16 @@ func (s *Service) deliverParentNotices(pass context.Context, run seam.OpaqueID) 
 	ctx, cancel := context.WithTimeout(pass, runPassBudget)
 	defer cancel()
 	err := s.cfg.Store.DeliverParentNotices(ctx, run)
+	delete(s.noMain, run)
+	if errors.Is(err, dag.ErrParentHasNoMain) {
+		// A final answer: no retry, and a finished run settles. tellNewMains
+		// brings the run back if its agent gets a Main.
+		if s.noMain == nil {
+			s.noMain = make(map[seam.OpaqueID]struct{})
+		}
+		s.noMain[run] = struct{}{}
+		err = nil
+	}
 	if err == nil {
 		delete(s.noticesOwed, run)
 		return
@@ -53,6 +65,22 @@ func (s *Service) deliverParentNotices(pass context.Context, run seam.OpaqueID) 
 	}
 	s.noticesOwed[run] = owed
 	s.cfg.Logger.Info("DAG run still owes its parent a notice", "receipt", true, "run_id", run, causeAttr(err), "retry_in", owed.delay.String())
+}
+
+// tellNewMains runs at the start of a pass. When an agent that had no Main got
+// one, the runs that found nobody to tell are passed again, once.
+func (s *Service) tellNewMains() {
+	if !s.mainAppeared.Swap(false) || len(s.noMain) == 0 {
+		return
+	}
+	if s.noticesOwed == nil {
+		s.noticesOwed = make(map[seam.OpaqueID]retry)
+	}
+	for run := range s.noMain {
+		s.noticesOwed[run] = retry{}
+	}
+	s.cfg.Logger.Info("DAG notices tried again: an agent got its first Main", "receipt", true, "runs", len(s.noMain))
+	clear(s.noMain)
 }
 
 // owesNotice reports whether the parent of the run was not told yet.

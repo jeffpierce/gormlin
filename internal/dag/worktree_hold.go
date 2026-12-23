@@ -10,9 +10,10 @@ import (
 // reasonWorktreeAdd is gitworktree's cause for a `git worktree add` that failed.
 const reasonWorktreeAdd = "worktree_add"
 
-// worktreeHoldDoc is a task held because the worktree of its first start could
-// not be made. No attempt was saved and no child exists, so nothing runs and
-// nothing is retried by itself: Retry starts the task again, Cancel ends it.
+// worktreeHoldDoc is a task held because the worktree of its next start could
+// not be made: its first start, or an attempt a review ordered. No attempt was
+// saved for that start and no child exists, so nothing runs and nothing is
+// retried by itself: Retry starts the task again, Cancel ends it.
 type worktreeHoldDoc struct {
 	Starts int  `json:"starts"` // failed starts; the next one uses its own worktree and branch name
 	Held   bool `json:"held,omitempty"`
@@ -26,8 +27,22 @@ func (e worktreeNotMade) Unwrap() error { return e.error }
 
 // heldForWorktree also accepts a task an older build held for the same cause.
 func heldForWorktree(t *taskDoc) bool {
-	return t != nil && t.State == "held" && t.Current == "" && t.QueuedRetry == nil && t.MergeConflict == nil &&
-		((t.WorktreeHold != nil && t.WorktreeHold.Held) || t.Reason == reasonWorktreeAdd)
+	return t != nil && t.State == "held" && t.QueuedRetry == nil && t.MergeConflict == nil &&
+		((t.WorktreeHold != nil && t.WorktreeHold.Held) || (t.Current == "" && t.Reason == reasonWorktreeAdd))
+}
+
+// reviewsHeldForWorktree reports whether t is a reviewer that waits for the
+// next result of a task held for its worktree: nothing runs for it either.
+func reviewsHeldForWorktree(r *runDoc, t *taskDoc) bool {
+	a := r.currentAttempt(t)
+	return a != nil && a.Verdict != nil && a.Verdict.Outcome == seam.DAGVerdictEscalating && heldForWorktree(r.task(a.Verdict.ReviewedTaskID))
+}
+
+// endWorktreeHold leaves the count of failed starts, which names the next worktree.
+func (t *taskDoc) endWorktreeHold() {
+	if t.WorktreeHold != nil {
+		t.WorktreeHold.Held = false
+	}
 }
 
 // holdForWorktree holds t on the run copy and owes the parent the notice.
@@ -37,13 +52,43 @@ func holdForWorktree(r *runDoc, t *taskDoc, cause error) {
 	}
 	t.WorktreeHold.Starts++
 	t.WorktreeHold.Held = true
+	started := "its worker never started"
+	if t.Current != "" {
+		started = "the attempt the review ordered never started"
+	}
 	r.oweNotice(seam.DAGNoticeWorktree, t, "", int64(t.WorktreeHold.Starts),
-		"the task is held. Its worktree could not be made, so its worker never started.\n\nCause: "+cutText(cause.Error(), 2048)+
+		"the task is held. Its worktree could not be made, so "+started+".\n\nCause: "+cutText(cause.Error(), 2048)+
 			"\n\nActions: retry makes a new worktree and starts the task. cancel ends the task.")
 }
 
-// acceptWorktreeRetry makes the held task ready again; the pass this write
-// wakes starts it. There is no source attempt, so the receipt names none.
+// holdStepForWorktree holds the task of an attempt a review ordered, whose
+// worktree could not be made. The order stays on the task for the Retry.
+func (s *Store) holdStepForWorktree(ctx context.Context, runID, taskID seam.OpaqueID, cause error) (held bool, err error) {
+	reason := refusalReason(cause)
+	starts := 0
+	err = s.admissionMutate(ctx, runID, func(r *runDoc) error {
+		t := r.task(taskID)
+		if r.StopRequested || t == nil || t.QueuedRetry != nil || !(t.Pending != nil && t.State == "pending" || awaitingEscalationAdvance(t)) {
+			return errNoChange
+		}
+		t.State, t.Reason = "held", reason
+		holdForWorktree(r, t, cause)
+		starts = t.WorktreeHold.Starts
+		r.appendLog("task_held", string(taskID), string(t.Current), reason, "")
+		refreshRunState(r)
+		r.touch()
+		return nil
+	})
+	if err == nil && starts > 0 {
+		s.admissionLogger(ctx).Info("DAG attempt ordered by a review is held for its worktree", "module", "dag", "receipt", true, "run_id", runID, "task_id", taskID,
+			"cause", reason, "failed_starts", starts, "effect", "not started again by itself; retry makes a new worktree, cancel ends the task")
+	}
+	return err == nil && starts > 0, err
+}
+
+// acceptWorktreeRetry makes the held task ready again, or puts back the
+// attempt a review ordered; the pass this write wakes starts it. That start
+// has no attempt yet, so the receipt names none.
 func (s *Store) acceptWorktreeRetry(ctx context.Context, cmd seam.DAGTaskCommand, begin jobfiles.DAGReplayBegin, request []byte, by ruler, moved *retrySourceMove) (seam.DAGMutation, error) {
 	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(),
 		RunID: cmd.RunID, TaskID: cmd.TaskID, Disposition: reasonRetryQueued}
@@ -63,8 +108,12 @@ func (s *Store) acceptWorktreeRetry(ctx context.Context, cmd seam.DAGTaskCommand
 		if t.WorktreeHold == nil {
 			t.WorktreeHold = &worktreeHoldDoc{Starts: 1}
 		}
-		t.WorktreeHold.Held, starts = false, t.WorktreeHold.Starts
+		t.endWorktreeHold()
+		starts = t.WorktreeHold.Starts
 		t.State, t.Reason = "ready", ""
+		if t.Current != "" {
+			t.State, t.Reason = "pending", reasonEscalating
+		}
 		refreshRunState(r)
 		row := r.appendLog("task_ready", string(t.ID), "", "worktree_retry", "")
 		row.CommandID, row.ReceiptID = string(cmd.CommandID), string(out.ReceiptID)

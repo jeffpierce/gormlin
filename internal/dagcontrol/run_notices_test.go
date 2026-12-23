@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -33,6 +32,9 @@ func TestARefusedHoldNoticeIsDeliveredOnALaterPass(t *testing.T) {
 		if len(r.logged("DAG hold inbox refused", want)) == 0 {
 			t.Errorf("the refusal does not name %q", want)
 		}
+	}
+	if warned := r.logged("level=WARN", "DAG hold inbox refused"); len(warned) != 1 {
+		t.Errorf("one streak of refusals warned %d times", len(warned))
 	}
 	if tries := r.logged("DAG hold inbox refused", "kind=hold"); len(tries) > 6 {
 		t.Errorf("the refusals wake each other: %d in %s", len(tries), time.Since(refused))
@@ -148,29 +150,8 @@ func TestATaskHeldForItsWorktreeIsCancelled(t *testing.T) {
 func TestAFailedReviewOfferIsTold(t *testing.T) {
 	dir, git := repository(t)
 	r := openTurnRig(t, filepath.Join(t.TempDir(), "data"), map[string][]reply{"play": {{calls: []seam.ToolCall{complete("Built it.")}}, {text: "Done."}}}, inFolder(dir))
-	r.store.SetWorktreeOfferer(review.NewStore(r.homes, nil, r.log))
-	head := ""
 	var allow func()
-	r.provider.onTurn = func(turn turnSeen) {
-		if turn.key != "play" {
-			return
-		}
-		// The worker commits, then takes its worktree to a branch of its own.
-		var tree string
-		for _, line := range strings.Split(git("worktree", "list", "--porcelain"), "\n") {
-			if path, ok := strings.CutPrefix(line, "worktree "); ok {
-				tree = path
-			}
-		}
-		if err := os.WriteFile(filepath.Join(tree, "new.txt"), []byte("work\n"), 0o600); err != nil {
-			t.Error(err)
-		}
-		git("-C", tree, "add", "new.txt")
-		git("-C", tree, "commit", "-q", "-m", "work")
-		head = git("-C", tree, "rev-parse", "HEAD")
-		git("-C", tree, "switch", "-q", "-c", "elsewhere")
-		allow = r.refuseInbox()
-	}
+	head := r.failTheOffer(git, func() { allow = r.refuseInbox() })
 	id := r.submitFromMain(nil, "play")
 	r.until("the failed offer", func() bool {
 		wt := r.task(id, "play").Attempts
@@ -180,7 +161,7 @@ func TestAFailedReviewOfferIsTold(t *testing.T) {
 		return len(r.logged("DAG hold inbox refused", "kind=review_offer_failed")) >= 2 && r.run(id).State == "completed"
 	})
 	allow()
-	r.wantNotice("nothing was offered for review", "its work is kept", "branch changed", r.task(id, "play").Attempts[0].Worktree.Branch, head)
+	r.wantNotice("nothing was offered for review", "its work is kept", "branch changed", r.task(id, "play").Attempts[0].Worktree.Branch, *head)
 }
 
 // A restart keeps what is owed, and does not tell again what was told.
@@ -231,8 +212,21 @@ func noticeProcess(t testing.TB, root, stage string) {
 			t.Fatal(err)
 		}
 	}
-	r := openTurnRig(t, root, map[string][]reply{"play": {}}, inFolder(os.Getenv(noticeWorkspace)))
+	r := openTurnRig(t, root, map[string][]reply{"play": {}}, inFolder(os.Getenv(noticeWorkspace)), removeMain(stage))
 	switch stage {
+	case "notice-unread":
+		r.provider.script["parent"] = []reply{{wait: make(chan struct{})}} // Main never gets to read it
+		r.submitFromMain(nil, "play")
+		r.until("the notice in Main", func() bool { return len(r.logged("DAG hold inbox enqueued", "kind=worktree_hold")) == 1 })
+	case "notice-archive", "notice-delete":
+		// This rig's new Main has no model to read it with, so the queue is the end.
+		r.until("the notice in the new Main", func() bool {
+			return len(r.logged("DAG hold inbox enqueued", "kind=worktree_hold", "conversation_id="+string(r.parent.ConversationID))) == 1
+		})
+		time.Sleep(200 * time.Millisecond)
+		if told := r.logged("DAG hold inbox enqueued"); len(told) != 1 || len(r.logged("DAG hold notice handed back to its run")) != 1 {
+			t.Fatalf("told again: %s", strings.Join(told, "\n"))
+		}
 	case "notice-refused":
 		r.submitFromMain(func() { r.refuseInbox() }, "play")
 		r.until("a refusal", func() bool { return len(r.logged("DAG hold inbox refused", "kind=worktree_hold")) >= 1 })

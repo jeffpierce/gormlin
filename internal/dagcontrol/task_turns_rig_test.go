@@ -200,7 +200,7 @@ func (r *turnRig) submit(tasks ...seam.DAGTaskSpec) seam.OpaqueID {
 	}
 	r.parent = seam.AttachmentCoordinate{Endpoint: r.endpoint, AttachmentID: created.Attachment.AttachmentID, AttachmentRevision: created.Attachment.Revision, ConversationID: created.Conversation.ConversationID}
 	for i := range tasks {
-		tasks[i].Title, tasks[i].StandingAgentID, tasks[i].RouteModel = "Task "+tasks[i].Key, seam.StandingAgentID, r.route
+		tasks[i].Title, tasks[i].StandingAgentID, tasks[i].RouteModel = "Task "+tasks[i].Key, cmp.Or(tasks[i].StandingAgentID, seam.StandingAgentID), r.route
 		tasks[i].Instructions = "BRIEF " + tasks[i].Key + ". Do the work."
 	}
 	run, err := r.store.CreateDAG(r.ctx, seam.DAGCreateCommand{AttachmentCoordinate: r.parent, CommandID: seam.NewOpaqueID(), ExpectedHeadID: created.Conversation.HeadID,

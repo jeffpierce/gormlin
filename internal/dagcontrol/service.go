@@ -60,9 +60,11 @@ type Service struct {
 	sweeping             atomic.Bool  // the background sweep of saved cancels is running
 	sweepAgain           atomic.Bool  // asked to go round again while it ran
 	holds                map[seam.OpaqueID]holdState
-	firedThrough         time.Time               // holds due at or before this time have already woken a pass
-	settled              map[seam.OpaqueID]int64 // finished runs passed at this revision
-	noticesOwed          map[seam.OpaqueID]retry // runs whose parent's inbox refused a notice (settled_runs.go)
+	firedThrough         time.Time                  // holds due at or before this time have already woken a pass
+	settled              map[seam.OpaqueID]int64    // finished runs passed at this revision
+	noticesOwed          map[seam.OpaqueID]retry    // runs whose parent's inbox refused a notice (settled_runs.go)
+	noMain               map[seam.OpaqueID]struct{} // runs with a notice for an agent that has no Main (settled_runs.go)
+	mainAppeared         atomic.Bool                // an agent that had no Main got one
 	evidenceDone         <-chan struct{}
 	evidenceWake         chan struct{}
 	queuedRetries        queuedRetryFlights

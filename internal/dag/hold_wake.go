@@ -10,8 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+// ErrParentHasNoMain is the final answer for the notices of a run whose agent
+// has no Main: there is nobody to tell and nothing to retry. They stay in the
+// run, so the agent is told if it gets a Main while their cause is true.
+var ErrParentHasNoMain = errors.New("dag: the agent that started the run has no Main")
 
 // holdWake is one notice a run owes its parent. It is saved in the same run
 // write as what it tells, and stays there for as long as that is true
@@ -27,6 +33,8 @@ type holdWake struct {
 	// Text is the whole notice of the kinds that are no question.
 	Text     string `json:"text,omitempty"`
 	Admitted bool   `json:"admitted,omitempty"`
+	// NoMain says the notice found no Main to go to, and that this was logged.
+	NoMain bool `json:"no_main,omitempty"`
 	// Lost counts the times Main moved away before the notice was read. Each
 	// time the notice is owed again, as a new inbox item.
 	Lost int `json:"lost,omitempty"`
@@ -123,7 +131,8 @@ func (s *Store) publishNotices(runID seam.OpaqueID) {
 }
 
 // DeliverParentNotices admits every notice the saved run still owes to its
-// parent's inbox. An error says at least one is still owed.
+// parent's inbox. An error says at least one is still owed; it is
+// ErrParentHasNoMain when only the agent's getting a Main can change that.
 func (s *Store) DeliverParentNotices(ctx context.Context, runID seam.OpaqueID) error {
 	var run *runDoc
 	if err := s.read(runID, func(r *runDoc) (err error) {
@@ -134,29 +143,45 @@ func (s *Store) DeliverParentNotices(ctx context.Context, runID seam.OpaqueID) e
 	}); err != nil || run == nil {
 		return err
 	}
-	admitted := map[seam.OpaqueID]bool{}
+	admitted, noMain := map[seam.OpaqueID]bool{}, map[seam.OpaqueID]bool{}
+	nobody := false
 	var failed error
 	for i := range run.HoldWakes {
 		w := &run.HoldWakes[i]
 		if w.Admitted || !noticeTrue(run, w) {
 			continue
 		}
+		if w.NoMain { // logged when it was found; ask quietly whether that changed
+			if _, err := s.conversations.ReadAgentRoute(ctx, run.Parent.StandingAgentID); conversation.AgentWithoutMain(err) {
+				nobody = true
+				continue
+			}
+		}
 		id := w.itemID(run)
 		if err := s.conversations.AdmitDAGHoldWake(ctx, s.lifetime, id, seam.OpaqueID(run.Principal), run.Parent,
-			s.configuration.Current().Revision, w.meta(run), seam.TextContent(s.noticeText(ctx, run, w))); err != nil {
+			s.configuration.Current().Revision, w.meta(run), seam.TextContent(s.noticeText(ctx, run, w))); conversation.AgentWithoutMain(err) {
+			nobody, noMain[id] = true, true
+			continue
+		} else if err != nil {
 			failed = errors.Join(failed, err)
 			continue
 		}
 		admitted[id] = true
 	}
-	if len(admitted) == 0 {
+	if failed == nil && nobody {
+		failed = ErrParentHasNoMain
+	}
+	if len(admitted) == 0 && len(noMain) == 0 {
 		return failed
 	}
 	err := s.mutate(runID, func(r *runDoc) error {
 		changed := false
 		for i := range r.HoldWakes {
-			if w := &r.HoldWakes[i]; !w.Admitted && admitted[w.itemID(r)] {
-				w.Admitted, changed = true, true
+			w := &r.HoldWakes[i]
+			if id := w.itemID(r); !w.Admitted && admitted[id] {
+				w.Admitted, w.NoMain, changed = true, false, true
+			} else if !w.Admitted && !w.NoMain && noMain[id] {
+				w.NoMain, changed = true, true
 			}
 		}
 		if !changed {
@@ -167,14 +192,15 @@ func (s *Store) DeliverParentNotices(ctx context.Context, runID seam.OpaqueID) e
 	})
 	if err != nil {
 		// The next try finds the item in the inbox and adds nothing.
-		s.log.Warn("DAG notice admission not saved", "module", "dag", "run_id", runID, "notices", len(admitted), "cause", diagnosticCause(err),
-			"error", err.Error(), "effect", "the parent was told; the run still counts the notice as owed and the next pass checks again")
+		s.log.Warn("DAG notice admission not saved", "module", "dag", "run_id", runID, "notices", len(admitted), "without_main", len(noMain), "cause", diagnosticCause(err),
+			"error", err.Error(), "effect", "the run still counts these notices as owed and the next pass checks again")
+		return err
 	}
-	return errors.Join(failed, err)
+	return failed
 }
 
-// ParentNoticeLost takes back a notice that Main moved away from before it was
-// read. While its cause is true the run owes it again, to the new Main.
+// ParentNoticeLost takes back a notice that was not read in its Main: the
+// agent's Main moved to another conversation, or was archived or deleted. While its cause is true the run owes it again, to the new Main.
 func (s *Store) ParentNoticeLost(_ context.Context, item seam.OpaqueID, hold seam.InboxDAGHold) error {
 	owed := false
 	err := s.mutate(hold.RunID, func(r *runDoc) error {
@@ -194,8 +220,8 @@ func (s *Store) ParentNoticeLost(_ context.Context, item seam.OpaqueID, hold sea
 		err = nil // an archived or deleted run owes nothing
 	}
 	if err == nil {
-		s.log.Info("DAG notice was not read before Main moved", "module", "dag", "receipt", true, "run_id", hold.RunID, "task_id", hold.TaskID,
-			"attempt_id", hold.AttemptID, "kind", hold.Kind, "item_id", item, "cause", "agent_main_changed", "owed_again", owed)
+		s.log.Info("DAG notice was not read in its Main", "module", "dag", "receipt", true, "run_id", hold.RunID, "task_id", hold.TaskID,
+			"attempt_id", hold.AttemptID, "kind", hold.Kind, "item_id", item, "owed_again", owed, "effect", "a notice whose cause is still true goes to the agent's current Main")
 	}
 	return err
 }

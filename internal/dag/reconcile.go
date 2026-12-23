@@ -44,7 +44,7 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, rec *transitions, r *r
 		a.OperationID = o.operation
 		changed = true
 	}
-	current := t.Current == a.ID && t.QueuedRetry == nil && !settledByStop(r, t) && !settledWhileHeld(t)
+	current := t.Current == a.ID && t.QueuedRetry == nil && !settledByStop(r, t) && !settledWhileHeld(t) && !heldForWorktree(t)
 	if current {
 		if handled, stallChanged := s.observeDispatchStall(log, r, t, a, o); handled || stallChanged {
 			if handled {
@@ -227,7 +227,7 @@ func refreshRunState(r *runDoc) bool {
 			cancelled++
 		case t.State == "running" || t.State == "ready":
 			readyRunning++
-		case t.State == "pending" && t.Current != "":
+		case t.State == "pending" && t.Current != "" && !reviewsHeldForWorktree(r, t):
 			pendingAttempt++
 		case t.State == "pending" || t.State == "held" || t.State == string(seam.OutcomeInterrupted):
 			blocked++

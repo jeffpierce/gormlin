@@ -12,6 +12,7 @@ import (
 
 	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -34,6 +35,8 @@ type Store struct {
 	taskTurns seam.TaskTurnOwner
 	// dagNoticeLost hands an unread run notice back to its run; set by composition.
 	dagNoticeLost func(context.Context, seam.OpaqueID, seam.InboxDAGHold) error
+	// dagNoticeRefused warns once while the inbox keeps refusing one run notice.
+	dagNoticeRefused diag.Transition
 	// dagRunCaller names the operation that submitted a Jobs run; set by composition.
 	dagRunCaller               func(context.Context, seam.OpaqueID) (seam.OpaqueID, error)
 	hostProcessObserver        seam.HostProcessObserver

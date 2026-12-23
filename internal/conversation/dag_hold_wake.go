@@ -80,11 +80,15 @@ func (s *Store) AdmitDAGHoldWake(ctx, lifetime context.Context, id, principal se
 	wake, err := admit()
 	log := dagHoldLog(s.log, hold, wake.Destination.ConversationID, wake.WorkOriginID)
 	if err != nil {
-		log.Warn("DAG hold inbox refused", "submitter_conversation_id", submitter.ConversationID,
-			"standing_agent_id", submitter.StandingAgentID, "cause", admissionErrorCause(err), "error", err.Error(),
-			"effect", "the run still owes this notice; the next pass tries again while its cause is true")
+		streak, effect := "", "the run still owes this notice and tries again while its cause is true; further refusals are logged at DEBUG"
+		if AgentWithoutMain(err) {
+			streak, effect = agentRouteMissing, "there is nobody to tell; the agent is told if it gets a Main while the cause is true"
+		}
+		s.dagNoticeRefused.Fail(log, slog.LevelWarn, string(id), streak, "DAG hold inbox refused", "submitter_conversation_id", submitter.ConversationID,
+			"standing_agent_id", submitter.StandingAgentID, "cause", admissionErrorCause(err), "error", err.Error(), "effect", effect)
 		return err
 	}
+	s.dagNoticeRefused.Clear(string(id))
 	if known {
 		log.Info("DAG hold inbox already has this notice", "cause", "admitted_before", "effect", "no second notice")
 		return nil
@@ -92,6 +96,9 @@ func (s *Store) AdmitDAGHoldWake(ctx, lifetime context.Context, id, principal se
 	log.Info("DAG hold inbox enqueued", "cause", hold.Kind)
 	return nil
 }
+
+// AgentWithoutMain reports whether err says the agent has no Main conversation.
+func AgentWithoutMain(err error) bool { return admissionErrorCause(err) == agentRouteMissing }
 
 // dagNoticeKnown reports whether a notice was already queued or delivered, in
 // this process or an earlier one. The caller holds the conversation's lease.
@@ -117,18 +124,20 @@ func dagNoticeSource(hold seam.InboxDAGHold) string {
 	return "DAG run notice"
 }
 
-// dagNoticeUnread tells the Jobs authority that Main moved away from a notice
-// before it was read, so the run owes it to the new Main. False leaves the
-// item pending: it is settled only once the run holds that debt again.
+// dagNoticeUnread tells the Jobs authority that Main moved away from a notice,
+// or was archived or deleted, before it was read, so the run owes it to the
+// new Main. False leaves the item: it is settled only once the run holds that
+// debt again.
 func (s *Store) dagNoticeUnread(ctx context.Context, item seam.InboxItem) bool {
 	if item.DAGHold == nil || s.dagNoticeLost == nil {
 		return true
 	}
 	if err := s.dagNoticeLost(ctx, item.ItemID, *item.DAGHold); err != nil {
-		dagHoldLog(s.log, *item.DAGHold, item.ConversationID, item.ItemID).Warn("DAG hold notice not handed back to its run",
-			"cause", admissionErrorCause(err), "error", err.Error(), "effect", "the notice stays pending here; the next gather tries again")
+		s.dagNoticeRefused.Fail(dagHoldLog(s.log, *item.DAGHold, item.ConversationID, item.ItemID), slog.LevelWarn, "return:"+string(item.ItemID), "",
+			"DAG hold notice not handed back to its run", "cause", admissionErrorCause(err), "error", err.Error(), "effect", "the notice stays saved here and is handed back again later")
 		return false
 	}
+	s.dagNoticeRefused.Clear("return:" + string(item.ItemID))
 	return true
 }
 
@@ -136,6 +145,7 @@ func dagHoldLog(log *slog.Logger, hold seam.InboxDAGHold, conversation, item sea
 	return log.With("module", "dag", "receipt", true, "run_id", hold.RunID, "task_id", hold.TaskID, "attempt_id", hold.AttemptID,
 		"kind", hold.Kind, "hold_id", hold.HoldID, "generation", hold.Generation, "conversation_id", conversation, "item_id", item)
 }
+
 func (s *Store) logDAGHoldDelivery(item seam.InboxItem, batchSize int) {
 	log := dagHoldLog(s.log, *item.DAGHold, item.ConversationID, item.ItemID).With("operation_id", item.OperationID, "batch_size", batchSize)
 	switch item.State {

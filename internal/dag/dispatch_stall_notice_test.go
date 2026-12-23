@@ -18,6 +18,7 @@ func stalledRun(t *testing.T, caller string) (*retryFixture, seam.OpaqueID) {
 		t.Fatal(err)
 	}
 	attempt, _ := f.admit("task")
+	f.s.started = time.Now().Add(-time.Hour)
 	if err := f.s.mutate(f.run, func(r *runDoc) error {
 		_, a := r.attempt(attempt)
 		a.AdmittedAt = time.Now().Add(-dispatchStallAfter - time.Minute).UTC().Format(time.RFC3339Nano)
@@ -55,7 +56,7 @@ func TestAStalledAttemptIsToldOnce(t *testing.T) {
 		t.Fatalf("notices of a stalled attempt: %+v", items)
 	}
 	text := items[0].Content.Blocks[0].Text
-	for _, want := range []string{"task task", "4m0s ago", "stays pending", "retry replaces", "cancel ends", "run_id=" + string(f.run), "task_id=task"} {
+	for _, want := range []string{"task task", "after 4m0s", "stays pending", "retry replaces", "cancel ends", "run_id=" + string(f.run), "task_id=task"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the notice does not say %q:\n%s", want, text)
 		}
@@ -65,6 +66,39 @@ func TestAStalledAttemptIsToldOnce(t *testing.T) {
 	}
 	if out, err := f.s.QueuePlainRetry(f.ctx, seam.DAGTaskCommand{Endpoint: f.endpoint, CommandID: "retry", Action: seam.DAGActionRetry, RunID: f.run, TaskID: "task"}); err != nil || out.Disposition != reasonRetryQueued {
 		t.Fatalf("the retry the notice names: %+v %v", out, err)
+	}
+}
+
+// Time in which Gormlin was closed is no wait for a start.
+func TestTheStallClockStartsAgainWithGormlin(t *testing.T) {
+	f, attempt := stalledRun(t, "submit")
+	if err := f.s.mutate(f.run, func(r *runDoc) error {
+		_, a := r.attempt(attempt)
+		a.AdmittedAt = time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.logs.Reset()
+	f.open()
+	if err := f.s.Reconcile(f.ctx, f.run); err != nil {
+		t.Fatal(err)
+	}
+	if run, err := f.state(); err != nil || len(run.HoldWakes) != 0 || strings.Contains(f.logs.String(), "dispatch stalled") {
+		t.Fatalf("told right after the start: %v %+v", err, run.HoldWakes)
+	}
+	f.s.stall.mu.Lock()
+	timer := f.s.stall.armed[attempt]
+	f.s.stall.mu.Unlock()
+	if timer == nil || !timer.Stop() {
+		t.Fatal("the check is not armed for later")
+	}
+	f.s.started = time.Now().Add(-dispatchStallAfter - time.Second)
+	if err := f.s.Reconcile(f.ctx, f.run); err != nil {
+		t.Fatal(err)
+	}
+	if run, err := f.state(); err != nil || len(run.HoldWakes) != 1 || !strings.Contains(run.HoldWakes[0].Text, "after 3m1s") {
+		t.Fatalf("not told after three minutes: %v %+v", err, run.HoldWakes)
 	}
 }
 

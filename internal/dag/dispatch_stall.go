@@ -25,7 +25,8 @@ import (
 //
 // Three minutes: a first turn is accepted within seconds when it is going to
 // be (the worktree is provisioned before admission, so that time is not in this
-// clock).
+// clock). Only time in which Gormlin ran counts (stallClock): an attempt that
+// was cut off by a restart is settled by the first passes after it.
 const reasonDispatchStalled = "dispatch_stalled"
 
 var dispatchStallAfter = 3 * time.Minute
@@ -38,13 +39,23 @@ func dispatchUnstarted(r *runDoc, t *taskDoc, a *attemptDoc, o observed) bool {
 		len(a.Results) == 0 && len(o.observations) == 0 && o.latest.ResultID == "" && o.operation == "" && !o.invoked
 }
 
-// admittedAt is when the attempt's dispatch clock started: the recorded
+// admittedAt is when the attempt was admitted: the recorded
 // admission, or for a run saved before that was recorded its creation.
 func admittedAt(a *attemptDoc) time.Time {
 	if at := parseTime(a.AdmittedAt); !at.IsZero() {
 		return at
 	}
 	return parseTime(a.CreatedAt)
+}
+
+// stallClock is when the wait for a start began that this process can count:
+// the admission, or this process's own start when Gormlin was closed since.
+func (s *Store) stallClock(a *attemptDoc) time.Time {
+	at := admittedAt(a)
+	if !at.IsZero() && at.Before(s.started) {
+		return s.started
+	}
+	return at
 }
 
 // observeDispatchStall decides the stall for one attempt on the run copy. It
@@ -74,12 +85,12 @@ func (s *Store) observeDispatchStall(log *slog.Logger, r *runDoc, t *taskDoc, a 
 	if t.State != "pending" || !dispatchUnstarted(r, t, a, o) {
 		return false, false
 	}
-	started := admittedAt(a)
+	started := s.stallClock(a)
 	if started.IsZero() || time.Since(started) < dispatchStallAfter {
 		return false, false
 	}
 	waited := time.Since(started).Round(time.Second)
-	owed := r.oweNotice(seam.DAGNoticeStalled, t, a.ID, int64(a.Ordinal), fmt.Sprintf("attempt %d was admitted %s ago and has not started: no provider operation exists for it. "+
+	owed := r.oweNotice(seam.DAGNoticeStalled, t, a.ID, int64(a.Ordinal), fmt.Sprintf("attempt %d was admitted and has not started after %s: no provider operation exists for it. "+
 		"It stays pending and can still start by itself.\n\nActions, if you do not want to wait: retry replaces this attempt. cancel ends it.", a.Ordinal, waited))
 	if !s.stall.markWarned(a.ID) {
 		return false, owed

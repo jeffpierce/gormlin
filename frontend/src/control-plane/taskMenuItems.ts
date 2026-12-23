@@ -34,7 +34,6 @@ export function taskMenuItems(context: TaskMenuContext, task: DAGTaskSnapshot, r
   const hasHold = taskHasActiveHold(context.run, task, context.holds);
   const { current, canCancel, canRetry } = taskControls({ task });
   const control = (action: 'cancel' | 'retry') => {
-    if (!current) return;
     context.revealTask(task.task_id);
     void context.taskActions.issue(taskControlCommand(context.run.run_id, task.task_id, action));
   };
