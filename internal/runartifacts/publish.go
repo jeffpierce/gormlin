@@ -87,6 +87,11 @@ func (s *Store) captureVersions(ctx context.Context, caller seam.RunArtifactCall
 	if caller.Workspace != nil {
 		root = caller.Workspace.Selection.Path
 	}
+	if tools.HasLocalReadRules(ctx) {
+		if err := admitPublication(ctx, root, request); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]capturedVersion, 0, len(request.Files)+len(request.Resources))
 	seen := map[string]bool{}
 	for _, input := range request.Files {
@@ -118,7 +123,7 @@ func (s *Store) captureVersions(ctx context.Context, caller seam.RunArtifactCall
 	return out, nil
 }
 
-func (s *Store) captureFile(ctx context.Context, root string, input seam.RunArtifactFileInput) (capturedVersion, error) {
+func fileAddress(ctx context.Context, root string, input seam.RunArtifactFileInput) (capturedVersion, string, error) {
 	item := capturedVersion{input: input, exists: true}
 	var absolute string
 	if input.LocationIntent == "workspace" {
@@ -130,22 +135,45 @@ func (s *Store) captureFile(ctx context.Context, root string, input seam.RunArti
 				var err error
 				address, err = workspacePath(root, input.Repository)
 				if err != nil {
-					return item, artifactError("file_repository_address", "The explicit repository path must be relative to the accepted workspace or absolute.")
+					return item, "", artifactError("file_repository_address", "The explicit repository path must be relative to the accepted workspace or absolute.")
 				}
 			}
 		}
 		repo, err := gitRoot(ctx, address)
 		if err != nil {
-			return item, artifactError("workspace_git_unobserved", "The explicitly published repository file has no observed repository state; use the outside intent only for a deliberately outside file.")
+			return item, "", artifactError("workspace_git_unobserved", "The explicitly published repository file has no observed repository state; use the outside intent only for a deliberately outside file.")
 		}
 		absolute, err = workspacePath(repo, input.Path)
 		if err != nil {
-			return item, err
+			return item, "", err
 		}
 		item.path, err = relativeRepoPath(repo, absolute)
 		if err != nil {
-			return item, err
+			return item, "", err
 		}
+		item.repository = repo
+	} else if input.LocationIntent == "outside" && filepath.IsAbs(input.Path) {
+		if input.Repository != "" {
+			return item, "", artifactError("file_repository_intent", "An outside file cannot name a repository.")
+		}
+		absolute = filepath.Clean(input.Path)
+		item.path = absolute
+	} else {
+		return item, "", artifactError("file_location", "A workspace path must be relative; an outside path must be absolute and explicitly declared.")
+	}
+	return item, absolute, nil
+}
+
+func (s *Store) captureFile(ctx context.Context, root string, input seam.RunArtifactFileInput) (capturedVersion, error) {
+	item, absolute, err := fileAddress(ctx, root, input)
+	if err != nil {
+		return item, err
+	}
+	if err := tools.CheckLocalRead(ctx, absolute); err != nil {
+		return item, err
+	}
+	if item.repository != "" {
+		repo := item.repository
 		changed, err := explicitGitChange(ctx, repo, item.path)
 		ignored := false
 		if err == nil && !changed {
@@ -160,17 +188,8 @@ func (s *Store) captureFile(ctx context.Context, root string, input seam.RunArti
 			// copy made here and not from the checkout.
 			s.log.InfoContext(ctx, "run artifact file is ignored by git; kept as a file outside the repository", "repository", repo, "path", item.path)
 			item.input.LocationIntent, item.path = "outside", absolute
-		default:
-			item.repository = repo
+			item.repository = ""
 		}
-	} else if input.LocationIntent == "outside" && filepath.IsAbs(input.Path) {
-		if input.Repository != "" {
-			return item, artifactError("file_repository_intent", "An outside file cannot name a repository.")
-		}
-		absolute = filepath.Clean(input.Path)
-		item.path = absolute
-	} else {
-		return item, artifactError("file_location", "A workspace path must be relative; an outside path must be absolute and explicitly declared.")
 	}
 	if err := tools.CheckProjectRead(ctx, "jobs", "run_artifacts_publish", absolute); err != nil {
 		return item, err
@@ -213,4 +232,31 @@ func mediaTypeForPath(path string) string {
 	default:
 		return "application/octet-stream"
 	}
+}
+
+// Resolve repository addresses before status, object reads or the first Put.
+// A repository argument can name a subdirectory, not the actual Git root.
+func admitPublication(ctx context.Context, root string, request seam.RunArtifactPublishCommand) error {
+	var paths []string
+	for _, input := range request.Files {
+		_, absolute, err := fileAddress(ctx, root, input)
+		if err != nil {
+			return err
+		}
+		paths = append(paths, absolute)
+	}
+	for _, input := range request.Commits {
+		repository, err := commitRoot(ctx, root, input)
+		if err != nil {
+			return err
+		}
+		for _, literal := range input.Paths {
+			absolute, err := workspacePath(repository, literal)
+			if err != nil {
+				return err
+			}
+			paths = append(paths, absolute)
+		}
+	}
+	return tools.AdmitLocalReads(ctx, paths...)
 }

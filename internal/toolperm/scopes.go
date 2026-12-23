@@ -11,21 +11,33 @@ import (
 // the strictest. A move has two: a rule or grant on one end says nothing about
 // the other. decide only ever sees a call with one scope or none.
 func eachScope(req Request, decide func(Request) Verdict) Verdict {
-	if len(req.Scopes) < 2 {
+	count := len(req.Scopes)
+	if req.LocalRead {
+		// The tool and fs.read must independently allow each path.
+		count *= 2
+	}
+	if count < 2 {
 		v := decide(req)
 		v.Scope = strings.Join(req.Scopes, "")
 		return v
 	}
-	parts := make([]Verdict, len(req.Scopes))
-	for i := range req.Scopes {
-		parts[i] = decide(req.at(i))
-		parts[i].Scope = req.Scopes[i]
+	parts := make([]Verdict, count)
+	for i := range parts {
+		one := req.at(i)
+		parts[i] = decide(one)
+		parts[i].Scope = one.Scopes[0]
 	}
 	return strictest(parts)
 }
 
-// at is the call about its i-th scope only.
+// at is the call about its i-th part only. Local reads have two per path.
 func (r Request) at(i int) Request {
+	if r.LocalRead {
+		if i%2 != 0 {
+			r.Subjects = SubjectChain("fs", "read", "", "")
+		}
+		i /= 2
+	}
 	r.Scopes = []string{r.Scopes[i]}
 	return r
 }

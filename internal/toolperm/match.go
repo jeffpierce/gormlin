@@ -62,6 +62,9 @@ func bestRule(rules []seam.PermissionRule, req Request) *seam.PermissionRule {
 	bestScore, bestLevel := 0, 0
 	for i := range rules {
 		rule := &rules[i]
+		if req.LocalRead && rule.Scope == "*" {
+			continue
+		}
 		rank := subjectRank(rule.Subject, req.Subjects)
 		if rank == 0 || !agentMatches(rule.Agent, req.Agent) || !scopeMatches(rule.Scope, req) {
 			continue
