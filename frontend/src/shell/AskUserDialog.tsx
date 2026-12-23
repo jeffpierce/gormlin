@@ -12,10 +12,11 @@ type Dictation = { start(): void; lang: string; onresult: ((event: { results: Ar
 type SpeechWindow = Window & { SpeechRecognition?: new () => Dictation; webkitSpeechRecognition?: new () => Dictation };
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : 'The question host could not be reached.';
 
-// A question's first paragraph is the heading; the rest keeps its lines below it.
+// A question's first paragraph is the heading; the rest keeps its lines and indents below it.
 const splitQuestion = (question: string): readonly [string, string] => {
-  const at = question.indexOf('\n\n');
-  return at < 0 ? [question, ''] : [question.slice(0, at), question.slice(at).trim()];
+  const text = question.replace(/\r\n?/g, '\n').replace(/^(?:[^\S\n]*\n)+/, '').trimEnd();
+  const gap = /\n(?:[^\S\n]*\n)+/.exec(text);
+  return gap ? [text.slice(0, gap.index), text.slice(gap.index + gap[0].length)] : [text, ''];
 };
 
 /** The agent's questions and an MCP server's questions share this one card. */

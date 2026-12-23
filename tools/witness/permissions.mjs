@@ -55,7 +55,18 @@ const rules = () => {
   return list;
 };
 const saved = (level) => rules().filter(r => r.level === level).map(r => r.scope).sort();
-const modelSaw = (name) => fs.readFileSync(mockLog, 'utf8').trim().split('\n').map(JSON.parse).filter(r => r.lane === name && r.result).at(-1)?.result.text ?? '';
+const scopes = (...names) => names.map(n => 'path:' + at(n)).sort();
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// What the host answered to this lane's one fs call, whole; no such call or answer throws.
+const modelSaw = (name) => {
+  const rows = fs.readFileSync(mockLog, 'utf8').trim().split('\n').map(r => JSON.parse(r)).filter(r => r.lane === name);
+  const calls = rows.filter(r => r.call?.function.name === 'fs');
+  const answers = rows.filter(r => r.result && r.result.call === calls[0]?.call.id);
+  if (calls.length !== 1 || answers.length !== 1) throw new Error(name + ': ' + calls.length + ' fs calls, ' + answers.length + ' answers');
+  return answers[0].result.text;
+};
+const moved = (name) => JSON.parse(modelSaw(name)).destination === probes.get(name).args.destination;
+const denied = (name, why) => modelSaw(name) === 'ERR-TOOL-PERMISSION-DENIED: ' + why;
 
 let xvfb, mock, app, browser;
 try {
@@ -81,7 +92,7 @@ try {
     for (const [scope, level] of [['ask-from', 'ask'], ['ask-to', 'ask'], ['denied', 'deny'], ['tree/secret', 'deny']]) await addRule(page, scope, level);
     await save(page);
     await shot('rules-saved');
-    check('the four rules are saved', rules().length === 4, rules());
+    check('the four rules are saved', rules().length === 4 && same(saved('ask'), scopes('ask-from', 'ask-to')) && same(saved('deny'), scopes('denied', 'tree/secret')), rules());
 
     await sendPrompt(ctx, 'R3 setup chat');
     await page.getByText('Run 3 witness ready.', { exact: true }).waitFor();
@@ -90,15 +101,30 @@ try {
     await page.getByRole('button', { name: /^Permission tier: Full/ }).waitFor();
 
     const card = page.locator('.askUserDialog');
+    // Counts every card the page ever shows, so one that came and went is seen too.
+    await page.evaluate(() => {
+      const seen = new Set(); // elements: one insertion can arrive as several records
+      window.cardsShown = () => seen.size;
+      new MutationObserver(list => {
+        for (const node of list.flatMap(m => [...m.addedNodes])) {
+          if (!(node instanceof Element)) continue;
+          for (const card of [node, ...node.querySelectorAll('.askUserDialog')]) if (card.matches('.askUserDialog')) seen.add(card);
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    const cards = () => page.evaluate(() => window.cardsShown());
     const answer = async (label) => {
       await card.locator('label', { hasText: label }).first().click();
       await button(card, 'Send answer').click();
     };
     const replied = (name) => page.getByText(new RegExp('^P1 ' + name + ':')).last().waitFor({ timeout: 30000 });
-    const asks = async (name) => { await sendPrompt(ctx, 'R3 P1 ' + name); await card.waitFor(); await shot(name + '-card'); return card.innerText(); };
-    const quiet = async (name) => { // no card may appear: the reply arrives without an answer
+    let cardsAsked = 0;
+    const asks = async (name) => { await sendPrompt(ctx, 'R3 P1 ' + name); await card.waitFor(); cardsAsked++; await shot(name + '-card'); return card.innerText(); };
+    const quiet = async (name) => {
+      const before = await cards();
       await sendPrompt(ctx, 'R3 P1 ' + name);
       await replied(name);
+      check(name + ': no card appeared', await cards() === before, { before, after: await cards() });
       await shot(name);
     };
 
@@ -109,23 +135,24 @@ try {
     await answer('Always allow');
     await replied('always');
     await shot('always-done');
-    check('Always allow runs the move it was asked for', !has('ask-from', 'a.txt') && has('ask-to', 'a.txt'), modelSaw('always'));
-    check('it saves one rule per end and keeps the others', saved('always_allow').length === 2 && rules().length === 6, rules());
+    check('Always allow runs the move it was asked for', moved('always') && !has('ask-from', 'a.txt') && has('ask-to', 'a.txt'), modelSaw('always'));
+    check('it saves one rule per end and keeps the others', rules().length === 6 && same(saved('always_allow'), scopes('ask-from/a.txt', 'ask-to/a.txt'))
+      && same(saved('ask'), scopes('ask-from', 'ask-to')) && same(saved('deny'), scopes('denied', 'tree/secret')), rules());
 
     fs.renameSync(at('ask-to/a.txt'), at('ask-from/a.txt'));
     await quiet('always-again');
-    check('the same move does not ask again', has('ask-to', 'a.txt'), modelSaw('always-again'));
+    check('the same move runs again', moved('always-again') && !has('ask-from', 'a.txt') && has('ask-to', 'a.txt'), modelSaw('always-again'));
 
     let before = JSON.stringify(rules());
     await asks('once');
     await answer('Allow once');
     await replied('once');
-    check('Allow once runs the call and saves nothing', has('open', 'once.txt') && JSON.stringify(rules()) === before, modelSaw('once'));
+    check('Allow once runs the call and saves nothing', moved('once') && has('open', 'once.txt') && JSON.stringify(rules()) === before, modelSaw('once'));
 
     await asks('refuse');
     await answer('Deny');
     await replied('refuse');
-    check('Deny leaves the file and saves nothing', has('ask-from', 'no.txt') && !has('open', 'no.txt') && JSON.stringify(rules()) === before, modelSaw('refuse'));
+    check('Deny leaves the file and saves nothing', denied('refuse', 'the operator denied it') && has('ask-from', 'no.txt') && !has('open', 'no.txt') && JSON.stringify(rules()) === before, modelSaw('refuse'));
 
     // A second window saves a Deny for the same file while the first window's card is open.
     const other = await open();
@@ -138,18 +165,24 @@ try {
     await answer('Always allow');
     await replied('late');
     await shot('late-done');
-    check('a Deny saved while the card was open wins', has('ask-from', 'late.txt') && !has('open', 'late.txt'), modelSaw('late'));
+    check('a Deny saved while the card was open wins',
+      denied('late', 'The operator’s permissions changed while this action waited. Nothing was saved and no action was taken.') && has('ask-from', 'late.txt') && !has('open', 'late.txt'), modelSaw('late'));
     check('and Always allow then saves nothing', JSON.stringify(rules()) === before, rules());
     await other.close();
 
     await quiet('to-denied');
-    check('a move into a denied folder is refused without a card', has('ask-from', 'to-denied.txt') && !has('denied', 'x.txt'), modelSaw('to-denied'));
+    check('a move into a denied folder is refused',
+      denied('to-denied', "the operator's rule [fs | * | path:" + at('denied') + '] denies this') && has('ask-from', 'to-denied.txt') && !has('denied', 'x.txt'), modelSaw('to-denied'));
     await quiet('delete-tree');
-    check('deleting a folder that holds a denied one deletes nothing', has('tree', 'open.txt') && has('tree', 'secret', 's.txt'), modelSaw('delete-tree'));
+    const inside = "The operator's permission rules protect something inside this folder. Nothing was ";
+    check('deleting a folder that holds a denied one deletes nothing', denied('delete-tree', inside + 'deleted.') && has('tree', 'open.txt') && has('tree', 'secret', 's.txt'), modelSaw('delete-tree'));
     await quiet('move-tree');
-    check('moving that folder moves nothing', has('tree', 'secret', 's.txt') && !has('tree-moved'), modelSaw('move-tree'));
+    check('moving that folder moves nothing', denied('move-tree', inside + 'moved.') && has('tree', 'open.txt') && has('tree', 'secret', 's.txt') && !has('tree-moved'), modelSaw('move-tree'));
     await quiet('search');
-    check('search shows the open file and not the denied one', modelSaw('search').includes('open.txt') && !modelSaw('search').includes('s.txt'), modelSaw('search'));
+    const found = JSON.parse(modelSaw('search'));
+    check('search shows the open file and counts the denied one without naming it',
+      same(found.matches.map(m => m.file), [at('tree/open.txt')]) && found.omitted.denied === 1 && !modelSaw('search').includes('s.txt'), found);
+    check('the card counter saw every card that was answered', cardsAsked === 4 && await cards() === cardsAsked, { cardsAsked, cards: await cards() });
 
     await security(page);
     await shot('rules-after');
