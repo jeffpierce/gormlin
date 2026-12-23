@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -18,6 +19,8 @@ type TabInfo struct {
 	Active  bool   `json:"active"`
 	// Dialog is the JavaScript dialog this tab's page is blocked in, if any.
 	Dialog *DialogInfo `json:"dialog,omitempty"`
+	// Withheld says why a tab showing a protected local file has no address or title.
+	Withheld string `json:"withheld,omitempty"`
 }
 
 // TabList is the tab strip in display order.
@@ -54,9 +57,11 @@ func (f *Family) listTabs(ctx context.Context) (tools.ToolResult, error) {
 		return tools.ToolResult{}, newError(CodeUnknown, "list_tabs", "tab owner is unavailable", nil)
 	}
 	list := f.ListTabs()
-	for _, tab := range list.Tabs {
-		if err := admitFileURL(ctx, "list_tabs", tab.URL); err != nil {
-			return tools.ToolResult{}, err
+	list.Tabs = slices.Clone(list.Tabs)
+	for i, tab := range list.Tabs {
+		if !fileURLReadable(ctx, tab.URL) {
+			list.Tabs[i] = TabInfo{ID: tab.ID, Loading: tab.Loading, Pinned: tab.Pinned, Active: tab.Active,
+				Withheld: "This tab shows a local file the operator's permission rules protect."}
 		}
 	}
 	slog.InfoContext(ctx, "browser tabs listed", "module", FamilyModule, "tabs", len(list.Tabs),

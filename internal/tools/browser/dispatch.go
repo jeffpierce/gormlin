@@ -73,8 +73,7 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 			return tools.ToolResult{}, err
 		}
 	}
-	checkPage := !named && action != "screenshot" && action != "list_tabs" && action != "new_tab"
-	if fileTabRead(action) || tools.HasLocalReadRules(ctx) && checkPage {
+	if fileTabRead(action) || tools.HasLocalReadRules(ctx) && !named && usesShownPage(action) {
 		// Checked before the read and again on what it returns: a page that
 		// moved to a file outside the boundary while it was read is withheld.
 		before, bound, err := f.shownDocument(ctx, action, time.Now())

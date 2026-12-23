@@ -79,11 +79,22 @@ func TestFileTabRules(t *testing.T) {
 					t.Fatalf("%s: %+v err=%v", action, got, err)
 				}
 			}
-			for _, action := range []string{"read_page", "screenshot", "click_selector", "reload", "list_tabs"} {
+			for _, action := range []string{"read_page", "screenshot", "click_selector", "reload"} {
 				run(action, true)
 			}
 			if issued != 0 {
 				t.Fatal("reloaded denied file")
+			}
+			// The protected tab is listed without its name, and does not hold the tab.
+			for _, level := range []seam.PermissionLevel{seam.PermissionAsk, seam.PermissionDeny} {
+				rules[0].Level = level
+				got, err := r.Run(ctx, tools.ToolCall{ID: "call", Name: "browser", Arguments: json.RawMessage(`{"action":"list_tabs"}`)})
+				if err != nil || got.IsError || strings.Contains(got.Content, "private.html") || !strings.Contains(got.Content, `"withheld"`) || auth.asks != 0 {
+					t.Fatalf("list_tabs under %s: %+v err=%v asks=%d", level, got, err, auth.asks)
+				}
+			}
+			if got, err := r.Run(ctx, tools.ToolCall{ID: "call", Name: "browser", Arguments: json.RawMessage(`{"action":"navigate","url":"https://example.test/"}`)}); err != nil || got.IsError || issued != 1 {
+				t.Fatalf("could not leave a protected page: %+v err=%v", got, err)
 			}
 			bound = "https://example.test/"
 			run("navigate", true)
