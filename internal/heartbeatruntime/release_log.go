@@ -7,11 +7,9 @@ import (
 )
 
 // releaseTrace correlates one explicit operator release of a heartbeat
-// occurrence. Release is the only path that advances a schedule past work this
-// host did not observe settle: an unadmitted wake is withdrawn through the
-// receipted wake stop, and a held occurrence with no wake is resolved directly.
-// That advance must be receipted rather than
-// inferred, so every branch records its exact decision point here.
+// occurrence: an undelivered wake is withdrawn through the receipted wake stop,
+// and a run that is over is marked released. It never queues anything. Every
+// branch records its exact decision point here.
 //
 // These fields are bounded identities, revisions and causes only. Heartbeat
 // prompt bodies, instruction text, transcripts and credentials are never
@@ -77,9 +75,7 @@ var releaseRefusedByDesign = map[string]bool{
 	"wake_already_admitted": true, "unadmitted_not_held": true,
 }
 
-// refused explains why this release did not advance the schedule. The wake
-// remains pending and the occurrence remains open, so the next scan still
-// declines to generate further provider work for the same schedule.
+// refused explains why this release changed nothing: the run stays as it was.
 func (t *releaseTrace) refused(decision string, err error) {
 	if t == nil || t.log == nil {
 		return
@@ -93,7 +89,7 @@ func (t *releaseTrace) refused(decision string, err error) {
 		t.log.Info("heartbeat.release_refused", t.attrs("decision", decision, "advanced", false, "cause", cause, "receipt", true)...)
 		return
 	}
-	t.log.Warn("heartbeat.release_refused", t.attrs("decision", decision, "advanced", false, "cause", cause, "effect", "schedule not advanced; wake stays pending")...)
+	t.log.Warn("heartbeat.release_refused", t.attrs("decision", decision, "advanced", false, "cause", cause, "effect", "the run stays as it was; nothing was withdrawn or released")...)
 }
 
 // withdrawn records the receipted wake withdrawal that made the advance legal.

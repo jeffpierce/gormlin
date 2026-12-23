@@ -61,8 +61,12 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
-	if glob != "" {
-		if _, err := matchGlob(glob, ""); err != nil {
+	patterns, err := expandGlobBraces("search", glob)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	for _, candidate := range patterns {
+		if _, err := matchGlob(candidate, ""); err != nil {
 			return tools.ToolResult{}, err
 		}
 	}
@@ -122,9 +126,16 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 				omissions.Skipped("unreadable", filePath)
 				return nil
 			}
-			ok, matchErr := matchGlob(glob, relPath)
-			if matchErr != nil {
-				return matchErr
+			var ok bool
+			for _, candidate := range patterns {
+				matched, matchErr := matchGlob(candidate, relPath)
+				if matchErr != nil {
+					return matchErr
+				}
+				if matched {
+					ok = true
+					break
+				}
 			}
 			if !ok {
 				return nil

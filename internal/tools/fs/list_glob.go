@@ -10,13 +10,13 @@ import (
 
 const maxListBraceExpansions = 64
 
-func expandListBraces(pattern string) ([]string, error) {
+func expandGlobBraces(operation, pattern string) ([]string, error) {
 	var expand func(string) ([]string, error)
 	expand = func(input string) ([]string, error) {
 		open := strings.IndexByte(input, '{')
 		if open < 0 {
 			if strings.Contains(input, "}") {
-				return nil, fmt.Errorf("fs.list: invalid pattern %q: unmatched closing brace", pattern)
+				return nil, fmt.Errorf("fs.%s: invalid pattern %q: unmatched closing brace", operation, pattern)
 			}
 			return []string{input}, nil
 		}
@@ -42,12 +42,12 @@ func expandListBraces(pattern string) ([]string, error) {
 			}
 		}
 		if closeAt < 0 || len(choices) < 2 {
-			return nil, fmt.Errorf("fs.list: invalid pattern %q: brace groups must be closed and contain comma-separated alternatives", pattern)
+			return nil, fmt.Errorf("fs.%s: invalid pattern %q: brace groups must be closed and contain comma-separated alternatives", operation, pattern)
 		}
 		var out []string
 		for _, choice := range choices {
 			if choice == "" {
-				return nil, fmt.Errorf("fs.list: invalid pattern %q: brace alternatives cannot be empty", pattern)
+				return nil, fmt.Errorf("fs.%s: invalid pattern %q: brace alternatives cannot be empty", operation, pattern)
 			}
 			rows, err := expand(input[:open] + choice + input[closeAt+1:])
 			if err != nil {
@@ -55,7 +55,7 @@ func expandListBraces(pattern string) ([]string, error) {
 			}
 			out = append(out, rows...)
 			if len(out) > maxListBraceExpansions {
-				return nil, fmt.Errorf("fs.list: invalid pattern %q: brace expansion exceeds %d alternatives", pattern, maxListBraceExpansions)
+				return nil, fmt.Errorf("fs.%s: invalid pattern %q: brace expansion exceeds %d alternatives", operation, pattern, maxListBraceExpansions)
 			}
 		}
 		return out, nil
