@@ -75,7 +75,7 @@ func composePermissions(registry *tools.Registry, authority *config.Authority, q
 	if err != nil {
 		return nil, err
 	}
-	perms, err := toolperm.New(toolperm.Deps{Security: authority.Security, Questions: questions, Config: authority, Log: log})
+	perms, err := toolperm.New(toolperm.Deps{Security: authority.Security, FollowRuleLinks: authority.FollowRuleLinks, Questions: questions, Config: authority, Log: log})
 	if err != nil {
 		return nil, err
 	}

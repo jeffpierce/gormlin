@@ -19,9 +19,9 @@ func DeniedPaths(rules []seam.PermissionRule, subjects []string, agent string) [
 		if !ok || strings.TrimSpace(path) == "" || rule.Level != seam.PermissionDeny {
 			continue
 		}
-		for _, place := range []string{path, rule.RealPath} {
+		for _, place := range append([]string{path}, rule.StoredPaths()...) {
 			resolved, err := pathid.ResolveLenient(place)
-			if place == "" || err != nil || slices.Contains(out, resolved) {
+			if err != nil || slices.Contains(out, resolved) {
 				continue
 			}
 			best := bestRule(rules, Request{Subjects: subjects, Agent: agent, Scopes: []string{"path:" + resolved}})

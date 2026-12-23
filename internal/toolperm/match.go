@@ -1,6 +1,7 @@
 package toolperm
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -41,10 +42,12 @@ func scopeMatches(ruleScope string, req Request) bool {
 	return false
 }
 
-// ruleCovers is scopeMatches for a rule, by its path and by the real folder
-// that was stored for it.
+// ruleCovers is scopeMatches for a rule, by its path and by the real folders
+// that were stored for it.
 func ruleCovers(rule *seam.PermissionRule, req Request) bool {
-	return scopeMatches(rule.Scope, req) || rule.RealPath != "" && scopeMatches("path:"+rule.RealPath, req)
+	return scopeMatches(rule.Scope, req) || slices.ContainsFunc(rule.StoredPaths(), func(real string) bool {
+		return scopeMatches("path:"+real, req)
+	})
 }
 
 func scopeCovers(ruleScope, scope string, covers func(rulePath, callPath string) bool) bool {
@@ -93,6 +96,10 @@ func bestRule(rules []seam.PermissionRule, req Request) *seam.PermissionRule {
 // Evaluate decides one call, each of its scopes on its own. It never blocks: an
 // Ask verdict is settled by Ask.
 func (a *Authority) Evaluate(req Request) Verdict {
+	if a.deps.FollowRuleLinks != nil && !req.LocalRead && // those come within a call that was decided
+		slices.ContainsFunc(req.Scopes, func(scope string) bool { return strings.HasPrefix(scope, "path:") }) {
+		a.deps.FollowRuleLinks()
+	}
 	security, revision := a.security()
 	return eachScope(req, func(one Request) Verdict { return a.evaluateScope(security.Permissions, revision, one) })
 }

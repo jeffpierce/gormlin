@@ -41,6 +41,7 @@ var jsDialogKinds = map[int]JSDialogKind{1: JSDialogAlert, 2: JSDialogConfirm, 3
 type JSDialogRequest struct {
 	DialogID     uint64
 	Kind         JSDialogKind
+	PageURL      string // the main-frame address of the browser that asks
 	Origin       string
 	Message      string
 	MessageUnits int
@@ -62,14 +63,14 @@ type JSDialogRequest struct {
 
 //export goCefJSDialogRaised
 func goCefJSDialogRaised(handle C.int, dialogID C.ulonglong, kind C.int, popupID C.int, operatorClose C.int, reload C.int, secure C.int,
-	origin *C.ushort, originLen C.int, message *C.ushort, messageLen C.int, messageFull C.int,
+	page *C.ushort, pageLen C.int, origin *C.ushort, originLen C.int, message *C.ushort, messageLen C.int, messageFull C.int,
 	defaultText *C.ushort, defaultLen C.int) {
 	h := getActiveHost()
 	if h == nil {
 		slog.Warn("cef.jsdialog.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "dialog_id", uint64(dialogID))
 		return
 	}
-	req := JSDialogRequest{DialogID: uint64(dialogID), Kind: jsDialogKinds[int(kind)], Origin: decodeUTF16(origin, originLen),
+	req := JSDialogRequest{DialogID: uint64(dialogID), Kind: jsDialogKinds[int(kind)], PageURL: decodeUTF16(page, pageLen), Origin: decodeUTF16(origin, originLen),
 		Message: decodeUTF16(message, messageLen), MessageUnits: int(messageFull), DefaultText: decodeUTF16(defaultText, defaultLen),
 		Popup: popupID != 0, PopupID: int(popupID), OperatorClose: operatorClose != 0, Reload: reload != 0, Secure: secure != 0}
 	h.log.Debug("cef.jsdialog.raised", "module", moduleBrowser, "handle", int(handle), "dialog_id", req.DialogID,

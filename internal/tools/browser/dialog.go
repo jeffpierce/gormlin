@@ -23,6 +23,8 @@ type DialogInfo struct {
 	Message     string `json:"message"`
 	Truncated   bool   `json:"truncated,omitempty"`
 	DefaultText string `json:"default_text,omitempty"`
+	// PageURL is the page that raised it, which for a popup is not the tab's.
+	PageURL string `json:"-"`
 }
 
 // DialogReceipt reports a dialog answer the tab owner carried out or refused.

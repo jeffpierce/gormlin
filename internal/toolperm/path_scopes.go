@@ -28,7 +28,9 @@ func (a *Authority) PathScopes(g *seam.OperatorGrantSnapshot, req Request) []str
 		if subjectRank(rule.Subject, req.Subjects) != 0 &&
 			(agentMatches(rule.Agent, req.Agent) || g != nil && agentMatches(rule.Agent, string(g.StandingAgentID))) {
 			add(rule.Scope)
-			add("path:" + rule.RealPath)
+			for _, real := range rule.StoredPaths() {
+				add("path:" + real)
+			}
 		}
 	}
 	if g != nil {

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -25,7 +26,9 @@ func TestAlwaysAllowIsJudgedOnTheRulesItIsSavedOver(t *testing.T) {
 		card := seam.ConfigApplyCommand{CommandID: "c", Source: "permission_card", Patch: seam.ConfigPatch{AlwaysAllow: &seam.AlwaysAllowEdit{
 			Rules: []seam.PermissionRule{allow},
 			Stands: func(rules []seam.PermissionRule) bool {
-				return !slices.Contains(rules, rule("mcp_server:a", seam.PermissionDeny))
+				return !slices.ContainsFunc(rules, func(r seam.PermissionRule) bool {
+					return reflect.DeepEqual(r, rule("mcp_server:a", seam.PermissionDeny))
+				})
 			}}}}
 		prepared, err := a.prepareControlSnapshot(card, live)
 		if err != nil || prepared.Receipt().Outcome != "applied" {
@@ -46,7 +49,7 @@ func TestAlwaysAllowIsJudgedOnTheRulesItIsSavedOver(t *testing.T) {
 			}
 			continue
 		}
-		if want := []seam.PermissionRule{allow, test.between}; !changes || !slices.Equal(next.Config.Security.Permissions, want) {
+		if want := []seam.PermissionRule{allow, test.between}; !changes || !reflect.DeepEqual(next.Config.Security.Permissions, want) {
 			t.Errorf("saved %+v, want %+v", next.Config.Security.Permissions, want)
 		}
 	}

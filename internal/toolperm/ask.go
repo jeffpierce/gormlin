@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/askuser"
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -223,7 +224,7 @@ func (a *Authority) saveAlways(ctx context.Context, req Request, v Verdict) (boo
 	}}
 	for _, ask := range v.asked() {
 		rule := seam.PermissionRule{Subject: ask.GrantSubject, Agent: agentOrStar(req.Agent), Scope: ask.GrantScope, Level: seam.PermissionAlwaysAllow}
-		if !slices.Contains(edit.Rules, rule) {
+		if !slices.ContainsFunc(edit.Rules, func(r seam.PermissionRule) bool { return config.SecurityRuleKey(r) == config.SecurityRuleKey(rule) }) {
 			edit.Rules = append(edit.Rules, rule)
 		}
 	}
