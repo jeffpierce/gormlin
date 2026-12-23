@@ -7,18 +7,20 @@ import (
 )
 
 // RestartHoldReason is the hold on an occurrence that an earlier process had
-// queued and that had no resolution when that process ended. It may have partly
-// run, so it ends as interrupted; the schedule's next due run still starts.
+// queued, that had no resolution when that process ended and that is no longer
+// in the inbox. It may have partly run, so it ends as interrupted; the
+// schedule's next due run still starts.
 const RestartHoldReason = "process_restart_before_run"
 
 // rebuildLast restores the schedule's last occurrence from the fields saved
 // with the schedule (last occurrence, due sequence, wake origin, hold reason,
 // resolution), so reads of it and the hold it left survive a restart. An
 // occurrence claimed but never queued stays pending, so this process goes on
-// queueing it in the time it has left. One that was queued and unresolved is
-// marked held and interrupted with RestartHoldReason; the schedule shows that
-// reason too. Historical fields remain empty for legacy settings without a
-// claim snapshot, whose unresolved occurrence is always marked interrupted.
+// queueing it in the time it has left. One that was queued stays open as well:
+// only the inbox knows whether it can still run, and the scheduler asks it
+// (runtime_reconcile.go). Historical fields remain empty for legacy settings
+// without a claim snapshot, whose unresolved occurrence is always marked held
+// and interrupted with RestartHoldReason; the schedule shows that reason too.
 func (s *Store) rebuildLast(saved *seam.HeartbeatSchedule) (bool, bool) {
 	return s.rebuildLastSnapshot(saved, claimSnapshot{})
 }
@@ -49,6 +51,8 @@ func (s *Store) rebuildLastSnapshot(saved *seam.HeartbeatSchedule, claim claimSn
 		o.State = seam.HeartbeatOccurrencePending
 		// This process queues it, so its wake will be this process's own.
 		delete(s.restored, string(o.OccurrenceID))
+	case claim.OccurrenceID != "":
+		o.State = seam.HeartbeatOccurrenceEnrolled
 	default:
 		now := time.Now().UTC()
 		o.State, o.Resolution, o.ResolutionRevision, o.HoldReason, o.UpdatedAt = seam.HeartbeatOccurrenceHeld, seam.HeartbeatResolutionInterrupted, 1, RestartHoldReason, now

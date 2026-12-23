@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { StandingAgentDefinition } from '../bridge/configClient';
+import { revealInNearestScrollOwner } from '../primitives/revealInScrollOwner';
 
 interface AgentFocusOptions {
   readonly focusAgent?: string;
@@ -12,9 +13,13 @@ interface AgentFocusOptions {
   readonly setStatus: (status: string) => void;
 }
 
+// Scrolls the panel that holds the heartbeats and nothing around it: scrollIntoView also moves the clipped page,
+// which hides the tab bar with no way to scroll back.
 const showHeartbeats = () => requestAnimationFrame(() => {
   const target = document.getElementById('agent-heartbeats');
-  target?.focus({ preventScroll: true }); target?.scrollIntoView?.({ block: 'start' });
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  revealInNearestScrollOwner(target, true);
 });
 
 /**

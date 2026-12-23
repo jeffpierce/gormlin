@@ -3,7 +3,7 @@ import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { createServer } from 'vite';
 
-const dom = new JSDOM('<!doctype html><html><body><div id="root"></div><section id="agent-heartbeats" tabindex="-1"></section></body></html>', { pretendToBeVisual: true, url: 'http://localhost/' });
+const dom = new JSDOM('<!doctype html><html><body><div id="root"></div><div id="page" style="overflow-y: hidden"><div id="panel" style="overflow-y: auto"><section id="agent-heartbeats" tabindex="-1"></section></div></div></body></html>', { pretendToBeVisual: true, url: 'http://localhost/' });
 for (const key of ['window', 'document', 'Node', 'HTMLElement', 'Event', 'navigator', 'MutationObserver', 'localStorage', 'sessionStorage']) {
   Object.defineProperty(globalThis, key, { configurable: true, value: key === 'window' ? dom.window : key === 'document' ? dom.window.document : dom.window[key] });
 }
@@ -19,6 +19,15 @@ const { alertDestination, ALERT_DESTINATION_LABEL } = await vite.ssrLoadModule('
 const { alertPresentation } = await vite.ssrLoadModule('/src/control-plane/alertPresentation.ts');
 const { useAgentFocus } = await vite.ssrLoadModule('/src/admin/useAgentFocus.ts');
 const { HeartbeatPanel } = await vite.ssrLoadModule('/src/admin/HeartbeatPanel.tsx');
+// The panel shows 400 of 2000 px and starts 100 px down a page that is clipped, not scrollable; the heartbeats start 350 px
+// down the panel, still inside it. As in a browser, scrollIntoView also moves the clipped page.
+const page = document.getElementById('page'); const panel = document.getElementById('panel'); const heartbeats = document.getElementById('agent-heartbeats');
+for (const [element, client, full] of [[page, 500, 580], [panel, 400, 2000]]) {
+  Object.defineProperties(element, { clientHeight: { value: client }, scrollHeight: { value: full } });
+}
+panel.getBoundingClientRect = () => ({ top: 100 - page.scrollTop });
+heartbeats.getBoundingClientRect = () => ({ top: 450 - page.scrollTop - panel.scrollTop });
+heartbeats.scrollIntoView = () => { panel.scrollTop = 350; page.scrollTop = 80; };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 
 const event = {
@@ -59,6 +68,7 @@ test('opening the schedule selects its agent once the roster is read, and never 
     await render(React.createElement(Probe, {}));
     assert.deepEqual([chosen, handled], [['agent:b'], 1]);
     assert.equal(document.activeElement.id, 'agent-heartbeats');
+    assert.deepEqual([panel.scrollTop, page.scrollTop], [350, 0], 'only the panel scrolls, to the heartbeats');
   });
   await mounted(React.createElement(Probe, { touched: true }), async () => {
     assert.deepEqual(chosen, ['agent:b']);

@@ -86,6 +86,7 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	// message stays held for review after the conversation comes back.
 	holdArchivedInbox(s.homes, holds)
 	s.settleInboxQueued(deleted, inboxCauseDeleted)
+	q.noteEnds(deleted, inboxCauseDeleted)
 	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "replayed", n.replayed,
 		"held_for_review", n.held, "followed_rollover", n.followed, "settled", read.settled, "conversation_deleted", len(deleted),
 		"source_owned", n.sourceOwned, "already_live", n.alreadyLive, "skipped_lines", read.skipped, "lines", read.lines, "bytes_read", read.bytes,
@@ -162,9 +163,7 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 		var principal seam.OpaqueID
 		if line.Replay != nil {
 			kind, principal = line.Replay.Kind, line.Replay.Principal
-			if item.State == seam.InboxStatePending {
-				restoreInboxWake(f, item, line.Replay)
-			}
+			restoreInboxWake(f, item, line.Replay)
 		}
 		f.bootInboxOrder[item.ItemID] = i + 1
 		f.inbox[item.ItemID] = &inboxRecord{item: item, principal: principal, durable: q.holds(item.ItemID), replay: line.Replay}
@@ -247,6 +246,8 @@ func (s *Store) conversationPlaceOf(id seam.OpaqueID) conversationPlace {
 	return placeGone
 }
 
+// restoreInboxWake makes a wake's origin known again, so its owner can read what
+// became of its item. Only a pending one can still be delivered or stopped.
 func restoreInboxWake(f *flightMemory, item seam.InboxItem, replay *inboxReplay) {
 	if replay.Admission == nil || replay.Command == nil {
 		return
@@ -254,6 +255,9 @@ func restoreInboxWake(f *flightMemory, item seam.InboxItem, replay *inboxReplay)
 	wake, cmd := *replay.Admission, *replay.Command
 	registerWorkOrigin(wake.WorkOriginID, wake.Producer, cmd.ProducerRevision, dispatchOrigin{kind: wakeActionDiscriminator,
 		operationID: wake.OperationID, target: wake.Destination, binding: cmd.Binding, routeModel: cmd.RouteModel, input: cmd.Input})
+	if item.State != seam.InboxStatePending {
+		return
+	}
 	sequence := max(wake.WakeSequence, item.ArrivalSequence)
 	f.wakeSequenceMu.Lock()
 	f.wakeSeq = max(f.wakeSeq, sequence)

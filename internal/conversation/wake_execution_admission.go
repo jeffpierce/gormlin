@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -42,14 +41,8 @@ const heartbeatOccurrenceProducer = "heartbeat.occurrence"
 // first; while it cannot be read, whether the run is in it is unknown, so
 // nothing is queued and the caller tries again.
 func (s *Store) queuedHeartbeatWake(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand) (seam.WakeAdmission, bool, error) {
-	var unread *InboxQueueReadError
-	if err := s.RestoreDurableInbox(ctx); errors.As(err, &unread) {
+	if err := s.restoreInboxWakes(ctx, cmd.CommandID); err != nil {
 		return seam.WakeAdmission{}, false, err
-	} else if ctx.Err() != nil {
-		return seam.WakeAdmission{}, false, ctx.Err()
-	} else if err != nil {
-		// Its wakes are back; only job results in it wait for their own retry.
-		s.log.Debug("conversation.wake.repeat_check_partial", "module", "conversation", "command_id", cmd.CommandID, "cause", err.Error())
 	}
 	f := s.flight()
 	f.mu.Lock()

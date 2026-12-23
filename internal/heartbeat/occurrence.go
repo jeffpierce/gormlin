@@ -105,7 +105,7 @@ func (s *Store) ResolveOccurrence(_ context.Context, principal seam.OpaqueID, cm
 			s.log.Warn("heartbeat.last_resolution_not_saved", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "cause", persistErr.Error(), "effect", "saved schedule record is behind until the next write")
 		}
 	}
-	s.log.Info("heartbeat.occurrence_resolved", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "resolution", string(cmd.Resolution), "resolution_revision", next, "cause", hold, "command_id", cmd.CommandID)
+	s.log.Info("heartbeat.occurrence_resolved", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "work_origin_id", o.WakeOriginID, "receipt_id", cmd.ReferenceID, "resolution", string(cmd.Resolution), "resolution_revision", next, "cause", hold, "command_id", cmd.CommandID)
 	if !ended {
 		s.warnBadEnd(*o)
 	}

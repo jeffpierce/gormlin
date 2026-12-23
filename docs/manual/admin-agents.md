@@ -76,7 +76,7 @@ Each saved heartbeat shows its instruction, its timing, and `Next due` (or `Save
 One run at a time: a run blocks the next due one only while it can still run, that is while it waits to be queued, is queued, or is running (also while it waits for your permission or at a ceiling). A run that ended, however it ended, never blocks the next one.
 
 - If a due run cannot be put in the agent's inbox, for example because Gormlin has only just started, it is tried again for up to 15 minutes, also across a restart. After that it ends as held. A cause that cannot clear by itself, such as a deleted conversation or an agent that is turned off, ends it at once.
-- A run that was queued or running when Gormlin closed ends as interrupted, because it may have partly run.
+- A run that was still queued when Gormlin closed stays queued: it runs after the restart and ends with its own result. A run that had already started ends as interrupted, because it may have partly run.
 - When a run ends as failed, interrupted or held, the heartbeat shows the reason until a run completes or you release that run, and you get one [alert](admin-limits.md#which-events-reach-which-channel) naming the agent, the schedule and the cause. Later bad runs update that alert instead of adding more. **View schedule** on it opens this page at the agent's heartbeats. A run you cancelled or took out of the inbox raises none.
 
 The form below is titled **New heartbeat** (or **Edit heartbeat**, with **Cancel edit**):

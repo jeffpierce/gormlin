@@ -98,7 +98,7 @@ func (s *Store) loadLocked() error {
 	}
 	s.schedules, s.loaded = loaded, true
 	s.restored = make(map[string]bool)
-	rebuilt, interrupted, resumed := 0, 0, 0
+	rebuilt, interrupted, resumed, queued := 0, 0, 0, 0
 	for _, item := range s.schedules {
 		if ok, unrun := s.rebuildLastSnapshot(item, savedClaimFor(item, doc.Claims)); ok {
 			rebuilt++
@@ -106,7 +106,11 @@ func (s *Store) loadLocked() error {
 				interrupted++
 			}
 			o := s.occurrences[string(item.LastOccurrenceID)]
-			if !RunEnded(*o) {
+			switch {
+			case RunEnded(*o):
+			case o.WakeOriginID != "":
+				queued++
+			default:
 				resumed++
 			}
 			if !namesBadRun(item, o) {
@@ -118,7 +122,7 @@ func (s *Store) loadLocked() error {
 		}
 	}
 	s.log.Info("heartbeat.schedules_loaded", "found", found, "schedules", len(s.schedules),
-		"occurrences_rebuilt", rebuilt, "interrupted_by_restart", interrupted, "queueing_resumed", resumed)
+		"occurrences_rebuilt", rebuilt, "interrupted_by_restart", interrupted, "queueing_resumed", resumed, "queued_before_restart", queued)
 	return nil
 }
 

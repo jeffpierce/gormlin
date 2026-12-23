@@ -2,6 +2,7 @@ package heartbeatruntime
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,9 @@ func TestAnInboxItemThatWillNeverRunEndsItsRun(t *testing.T) {
 	second := f.last()
 	if second.DueSequence != 2 || heartbeat.RunEnded(second) || len(f.queued()) != 1 {
 		t.Fatalf("the due after a failed delivery: %+v", second)
+	}
+	if n := strings.Count(f.logs.String(), "msg=heartbeat.occurrence_resolved"); n != 1 {
+		t.Fatalf("%d lines for one end:\n%s", n, f.logs.String())
 	}
 	released, err := f.service.Release(ctx, f.chat.Endpoint, seam.HeartbeatReleaseCommand{CommandID: seam.NewOpaqueID(), OccurrenceID: failed.OccurrenceID})
 	if err != nil || released.Resolution != seam.HeartbeatResolutionOperatorReleased {

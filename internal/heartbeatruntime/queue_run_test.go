@@ -34,7 +34,15 @@ type runFixture struct {
 
 func newRunFixture(t *testing.T) *runFixture {
 	t.Helper()
-	ctx, root := context.Background(), t.TempDir()
+	f := openRunFixture(t, t.TempDir(), "")
+	f.createSchedule()
+	return f
+}
+
+// openRunFixture opens the data folder with its conversation, or a new one.
+func openRunFixture(t *testing.T, root string, chat seam.OpaqueID) *runFixture {
+	t.Helper()
+	ctx := context.Background()
 	f := &runFixture{t: t, now: time.Date(2026, 12, 10, 16, 30, 0, 0, time.UTC)}
 	var err error
 	if f.homes, err = homestest.Open(t, root, nil); err != nil {
@@ -55,23 +63,34 @@ func newRunFixture(t *testing.T) *runFixture {
 	t.Cleanup(func() { _ = f.inbox.CloseEndpoint(ctx, endpoint) })
 	f.inbox.SetCurrentEndpoint(endpoint)
 	f.inbox.SetStandingAgentAuthority(f.config)
+	if chat != "" {
+		f.chat = seam.AttachmentCoordinate{Endpoint: endpoint, ConversationID: chat}
+		f.restart()
+		return f
+	}
 	made, err := f.inbox.NewConversation(ctx, seam.NewConversationCommand{CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID(), Endpoint: endpoint}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.chat = seam.AttachmentCoordinate{Endpoint: endpoint, AttachmentID: made.Attachment.AttachmentID, AttachmentRevision: made.Attachment.Revision, ConversationID: made.Conversation.ConversationID}
 	f.restart()
+	return f
+}
+
+// createSchedule makes the hourly schedule whose first run is due now.
+func (f *runFixture) createSchedule() {
+	f.t.Helper()
+	ctx := context.Background()
 	destination, err := f.inbox.ReadConversationCoordinate(ctx, f.chat.ConversationID)
 	if err != nil {
-		t.Fatal(err)
+		f.t.Fatal(err)
 	}
-	item, err := f.service.Store.Create(ctx, endpoint.PrincipalID, seam.HeartbeatScheduleCreate{StandingAgentID: destination.StandingAgentID, Destination: destination,
+	item, err := f.service.Store.Create(ctx, f.chat.Endpoint.PrincipalID, seam.HeartbeatScheduleCreate{StandingAgentID: destination.StandingAgentID, Destination: destination,
 		IntervalSeconds: 3600, Prompt: seam.TextContent("\nMorning report\nand more"), Enabled: true, FirstDueAt: f.now}, 1)
 	if err != nil {
-		t.Fatal(err)
+		f.t.Fatal(err)
 	}
 	f.id = item.ScheduleID
-	return f
 }
 
 // restart is a new process's schedule store and scheduler on the same files.

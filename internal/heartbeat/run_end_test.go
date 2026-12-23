@@ -135,9 +135,10 @@ func TestOnlyARunThatCanStillRunBlocksTheNextDue(t *testing.T) {
 	})
 }
 
-// A run claimed before a restart and never queued goes on being queued; one
-// that was queued may have partly run and ends as interrupted.
-func TestRestartResumesOnlyARunThatWasNeverQueued(t *testing.T) {
+// A run claimed before a restart and never queued goes on being queued. One
+// that was queued stays open and restored, however often the app restarts, for
+// the scheduler to read its inbox item; it blocks the next due until then.
+func TestARestartEndsNoRunByItself(t *testing.T) {
 	b := newRunBook(t)
 	o, _ := b.claim("")
 	b.restart()
@@ -149,14 +150,19 @@ func TestRestartResumesOnlyARunThatWasNeverQueued(t *testing.T) {
 	if _, err = b.store.AttachOccurrence(context.Background(), bookOwner, o.OccurrenceID, "w"); err != nil {
 		t.Fatal(err)
 	}
-	b.restart()
-	b.schedule()
-	got, err = b.store.ReadOccurrence(context.Background(), bookOwner, o.OccurrenceID)
-	if err != nil || got.Resolution != seam.HeartbeatResolutionInterrupted || got.HoldReason != RestartHoldReason {
-		t.Fatalf("the queued run after a restart = %+v, %v; want it interrupted", got, err)
+	for range 2 {
+		b.restart()
+		b.schedule()
+		got, err = b.store.ReadOccurrence(context.Background(), bookOwner, o.OccurrenceID)
+		if err != nil || RunEnded(got) || got.WakeOriginID != "w" || !b.store.RestoredOccurrence(bookOwner, o.OccurrenceID) {
+			t.Fatalf("the queued run after a restart = %+v, %v; want it open", got, err)
+		}
+		if _, ok := b.claim(""); ok {
+			t.Fatal("a second run was claimed beside the one queued before the restart")
+		}
 	}
-	if n := strings.Count(b.logs.String(), "level=WARN msg=heartbeat.run_ended_badly"); n != 1 {
-		t.Fatalf("%d warnings for one interrupted run:\n%s", n, b.logs.String())
+	if strings.Contains(b.logs.String(), "level=WARN") || b.schedule().BadRun != nil {
+		t.Fatalf("a restart alone made a bad run:\n%s", b.logs.String())
 	}
 }
 
