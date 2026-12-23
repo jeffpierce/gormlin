@@ -101,7 +101,10 @@ func TestChildWakeSurvivesProgressAndRestart(t *testing.T) {
 					t.Fatalf("pass %d: %v", pass, err)
 				}
 			}
-			t.Logf("wakes after recovery: %d", pendingWakes(t, c, coord))
+			// A clean boot already continues a goal whose wake was decided (host_restart.go); every other wake is recovery's.
+			if n := pendingWakes(t, c, coord); n != 1 && tc.name != "prepared clean" {
+				t.Fatalf("recovery delivered %d wakes, want 1", n)
+			}
 			if _, err := r.CheckInOnParkedGoals(ctx, ctx, c, time.Hour, syntheticChildRoute); err != nil {
 				t.Fatal(err)
 			}
