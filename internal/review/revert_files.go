@@ -115,14 +115,14 @@ func FinishRevert(ctx context.Context, original Proposal, receipt RevertReceipt)
 		if err != nil || head != receipt.Commit {
 			return observation, errors.New("review: revert HEAD changed during synchronization")
 		}
-		if err := replaceRevertedFile(root, file, receipt.Snapshot.Semantics); err != nil {
+		if err := replaceRevertedFile(ctx, root, file, receipt.Snapshot.Semantics); err != nil {
 			return observation, err
 		}
 	}
 	return ObserveRevert(ctx, original, receipt)
 }
 
-func replaceRevertedFile(root string, file FileChange, config FileSemantics) error {
+func replaceRevertedFile(ctx context.Context, root string, file FileChange, config FileSemantics) error {
 	if _, err := literalPath(root, file.Path); err != nil {
 		return err
 	}
@@ -140,8 +140,9 @@ func replaceRevertedFile(root string, file FileChange, config FileSemantics) err
 	if !file.After.Exists {
 		return os.Remove(target)
 	}
-	if digest(file.After.Content) != file.After.SHA256 {
-		return errors.New("review: inverse content digest mismatch")
+	content, err := file.After.Bytes(ctx, root)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
 		return err
@@ -159,11 +160,11 @@ func replaceRevertedFile(root string, file FileChange, config FileSemantics) err
 		if err := os.Remove(name); err != nil {
 			return err
 		}
-		if err := os.Symlink(string(file.After.Content), name); err != nil {
+		if err := os.Symlink(string(content), name); err != nil {
 			return err
 		}
 	} else {
-		_, writeErr := tmp.Write(file.After.Content)
+		_, writeErr := tmp.Write(content)
 		if writeErr == nil {
 			writeErr = tmp.Sync()
 		}

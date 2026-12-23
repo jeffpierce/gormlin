@@ -30,6 +30,8 @@ const (
 	ReviewReverted          ReviewProposalState = "reverted"
 	ReviewPartiallyReverted ReviewProposalState = "partially_reverted"
 	ReviewRevertInterrupted ReviewProposalState = "revert_interrupted"
+	// ReviewShown is a commit range an agent opened for reading (dag review_show); nothing can be decided on it.
+	ReviewShown ReviewProposalState = "shown"
 )
 
 type ReviewQueryAction string
@@ -40,6 +42,8 @@ const (
 	ReviewQueryRecovery       ReviewQueryAction = "recovery"
 	ReviewQueryRevertRecovery ReviewQueryAction = "revert_recovery"
 	ReviewQueryFile           ReviewQueryAction = "file"
+	// ReviewQueryShown names the change an agent last put in the pane: its proposal carries only the ids.
+	ReviewQueryShown ReviewQueryAction = "shown"
 )
 
 type ReviewCommandAction string

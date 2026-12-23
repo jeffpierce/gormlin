@@ -48,6 +48,9 @@ const (
 	// StateTopicReview says a run's review rows moved (a change published, its state, a landing or revert started or
 	// settled, an action recorded). Its scope is the run id.
 	StateTopicReview StateTopic = "review"
+	// StateTopicReviewShown says an agent put a change in the What changes pane: a commit range to read, or a change
+	// it proposed from its conversation. Global scope. The page asks which (review query "shown") and opens it.
+	StateTopicReviewShown StateTopic = "review.shown"
 	// StateTopicMS365 says the Microsoft 365 sign-in settled (signed in, failed or cancelled).
 	StateTopicMS365 StateTopic = "ms365"
 	// StateTopicPalaceSimilarity says a Memory Bank similarity calculation moved. Its scope is the operation id.

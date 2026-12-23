@@ -2,6 +2,8 @@ package review
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/jeffpierce/gormlin/internal/hostgit"
@@ -104,25 +106,6 @@ func literalPath(root, path string) (string, error) {
 	}
 	return path, nil
 }
-func committedImage(ctx context.Context, root, commit, path string) (FileImage, error) {
-	data, err := gitBytes(ctx, root, "ls-tree", "-z", commit, "--", path)
-	if err != nil {
-		return FileImage{}, err
-	}
-	if len(data) == 0 {
-		return FileImage{}, nil
-	}
-	header, actualPath, ok := strings.Cut(strings.TrimSuffix(string(data), "\x00"), "\t")
-	fields := strings.Fields(header)
-	if !ok || actualPath != path || len(fields) != 3 || fields[1] != "blob" {
-		return FileImage{}, errors.New("review: manifest path is not an exact file blob")
-	}
-	content, err := gitBytes(ctx, root, "cat-file", "blob", fields[2])
-	if err != nil {
-		return FileImage{}, err
-	}
-	return FileImage{Exists: true, Mode: fields[0], SHA256: digest(content), Content: content}, nil
-}
 func workingImage(root, path string) (FileImage, error) {
 	return workingImageContext(context.Background(), root, path)
 }
@@ -158,9 +141,6 @@ func workingImageContext(ctx context.Context, root, path string) (FileImage, err
 		if !info.Mode().IsRegular() {
 			return FileImage{}, errors.New("review: manifest entry is not a regular file or symlink")
 		}
-		if info.Size() > MaxFileBytes {
-			return FileImage{}, errors.New("review: proposed file exceeds content bound")
-		}
 		if info.Mode().Perm()&0111 != 0 {
 			mode = "100755"
 		}
@@ -184,7 +164,14 @@ func workingImageContext(ctx context.Context, root, path string) (FileImage, err
 			_ = file.Close()
 			return FileImage{}, err
 		}
+		// Only a file whose lines can be shown is held in memory.
+		sum, size := sha256.New(), int64(0)
 		content, err = io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
+		if err == nil && len(content) > MaxFileBytes {
+			sum.Write(content)
+			size, err = io.Copy(sum, file)
+			size += int64(len(content))
+		}
 		closeErr := file.Close()
 		if err != nil {
 			return FileImage{}, err
@@ -192,8 +179,8 @@ func workingImageContext(ctx context.Context, root, path string) (FileImage, err
 		if closeErr != nil {
 			return FileImage{}, closeErr
 		}
-		if len(content) > MaxFileBytes {
-			return FileImage{}, errors.New("review: file grew beyond content bound")
+		if size > 0 {
+			return FileImage{Exists: true, Mode: mode, SHA256: hex.EncodeToString(sum.Sum(nil)), Size: size}, nil
 		}
 	}
 	return FileImage{Exists: true, Mode: mode, SHA256: digest(content), Content: content}, nil

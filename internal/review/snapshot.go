@@ -14,7 +14,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-const MaxFiles = 64
+// MaxFileBytes is the largest file whose lines a change shows; a larger one is
+// listed with its size. MaxSnapshotBytes is how much content a change keeps in
+// its own record; the rest stays in Git (keepInGit). Neither refuses a change.
 const MaxFileBytes = 2 << 20
 const MaxSnapshotBytes = 16 << 20
 
@@ -24,6 +26,10 @@ type FileImage struct {
 	Mode    string `json:"mode"`
 	SHA256  string `json:"sha256"`
 	Content []byte `json:"content"`
+	// Size and Blob are set when the content is not kept here: it is Blob in
+	// the repository's object store.
+	Size int64  `json:"size,omitempty"`
+	Blob string `json:"blob,omitempty"`
 }
 type FileChange struct {
 	Path   string    `json:"path"`
@@ -81,8 +87,8 @@ func (s Snapshot) landingParent() string {
 // captureFrom reads before images from base ("" means HEAD).
 func captureFrom(ctx context.Context, repository, base string, paths []string, kind string) (Snapshot, error) {
 	var out Snapshot
-	if len(paths) == 0 || (kind != "run_review_set" && len(paths) > MaxFiles) {
-		return out, fmt.Errorf("review: explicit manifest requires 1..%d files", MaxFiles)
+	if len(paths) == 0 {
+		return out, errors.New("review: a change names at least one file")
 	}
 	out.CaptureKind = kind
 	root, err := repositoryRoot(ctx, repository)
@@ -121,7 +127,6 @@ func captureFrom(ctx context.Context, repository, base string, paths []string, k
 	ordered := append([]string(nil), paths...)
 	sort.Strings(ordered)
 	seen := map[string]bool{}
-	size := 0
 	for _, path := range ordered {
 		canonical, err := literalPath(root, path)
 		if err != nil {
@@ -138,35 +143,26 @@ func captureFrom(ctx context.Context, repository, base string, paths []string, k
 			return Snapshot{}, fmt.Errorf("review: duplicate manifest path %q", canonical)
 		}
 		seen[key] = true
-		before, err := committedImage(ctx, root, out.BaseCommit, canonical)
-		if err != nil {
-			return Snapshot{}, err
+	}
+	before, err := committedImages(ctx, root, out.BaseCommit, ordered)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	staged, after, err := checkoutImages(ctx, root, ordered, out.Semantics)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	for _, path := range ordered {
+		if kind != "run_review_set" && equalImage(before[path], after[path]) {
+			return Snapshot{}, fmt.Errorf("review: manifest path %q has no proposed change", path)
 		}
-		after, err := readWorkingImage(ctx, root, canonical, out.Semantics)
-		if err != nil {
-			return Snapshot{}, err
-		}
-		if kind != "run_review_set" && equalImage(before, after) {
-			return Snapshot{}, fmt.Errorf("review: manifest path %q has no proposed change", canonical)
-		}
-		size += len(before.Content) + len(after.Content)
-		if size > MaxSnapshotBytes {
-			return Snapshot{}, errors.New("review: complete snapshot exceeds content bound")
-		}
-		index, err := stagedImage(ctx, root, canonical)
-		if err != nil {
-			return Snapshot{}, err
-		}
-		size += len(index.Content)
-		if size > MaxSnapshotBytes {
-			return Snapshot{}, errors.New("review: complete snapshot exceeds content bound")
-		}
-		file := FileChange{Path: canonical, Before: before, After: after, Index: index}
-		file.Diff, err = UnifiedDiff(ctx, file)
-		if err != nil {
-			return Snapshot{}, err
-		}
-		out.Files = append(out.Files, file)
+		out.Files = append(out.Files, FileChange{Path: path, Before: before[path], After: after[path], Index: staged[path]})
+	}
+	if err := unifiedDiffs(ctx, out.Files); err != nil {
+		return Snapshot{}, err
+	}
+	if err := keepInGit(ctx, root, out.Files); err != nil {
+		return Snapshot{}, err
 	}
 	if err := out.CheckCurrent(ctx); err != nil {
 		return Snapshot{}, err
@@ -197,19 +193,15 @@ func (s Snapshot) CheckCurrent(ctx context.Context) error {
 	if head != s.landingParent() {
 		return errors.New("review: repository HEAD changed")
 	}
+	staged, working, err := checkoutImages(ctx, s.Repository, filePathsOf(s.Files), s.Semantics)
+	if err != nil {
+		return err
+	}
 	for _, file := range s.Files {
-		current, err := readWorkingImage(ctx, s.Repository, file.Path, s.Semantics)
-		if err != nil {
-			return err
-		}
-		if !equalImage(current, file.After) {
+		if !equalImage(working[file.Path], file.After) {
 			return fmt.Errorf("review: proposed file changed: %s", file.Path)
 		}
-		index, err := stagedImage(ctx, s.Repository, file.Path)
-		if err != nil {
-			return err
-		}
-		if !equalImage(index, file.Index) {
+		if !equalImage(staged[file.Path], file.Index) {
 			return fmt.Errorf("review: staged file changed: %s", file.Path)
 		}
 	}
@@ -218,7 +210,7 @@ func (s Snapshot) CheckCurrent(ctx context.Context) error {
 
 // Verify catches corrupt persisted content before any review/landing consumer.
 func (s Snapshot) Verify() error {
-	if s.Digest == "" || len(s.Files) == 0 || (s.CaptureKind != "run_review_set" && len(s.Files) > MaxFiles) ||
+	if s.Digest == "" || len(s.Files) == 0 ||
 		(s.CaptureKind != "" && s.CaptureKind != "run_review_set") {
 		return errors.New("review: incomplete captured manifest")
 	}

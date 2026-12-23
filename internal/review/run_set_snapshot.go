@@ -24,7 +24,6 @@ type RunSetSnapshot struct {
 func captureRunSet(ctx context.Context, source seam.RunReviewSetSource) (RunSetSnapshot, error) {
 	set := RunSetSnapshot{Source: source}
 	seenRoots := map[string]bool{}
-	totalBytes := 0
 	for _, repository := range source.Repositories {
 		root, err := repositoryRoot(ctx, repository.Repository)
 		if err != nil {
@@ -45,12 +44,6 @@ func captureRunSet(ctx context.Context, source seam.RunReviewSetSource) (RunSetS
 		snapshot, err := captureManifest(ctx, root, paths, "run_review_set")
 		if err != nil {
 			return set, err
-		}
-		for _, file := range snapshot.Files {
-			totalBytes += len(file.Before.Content) + len(file.After.Content) + len(file.Index.Content)
-		}
-		if totalBytes > MaxSnapshotBytes {
-			return set, errors.New("review: complete run review snapshot exceeds content bound")
 		}
 		set.Repositories = append(set.Repositories, RunRepositorySnapshot{LocationID: repository.LocationID, Snapshot: snapshot, Files: files})
 	}

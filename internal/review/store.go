@@ -26,6 +26,7 @@ type Store struct {
 	worktrees     seam.WorktreeResolver
 	ownerTier     RunOwnerTier
 	approvalNotes approvalNotes
+	shown         shownChange
 	log           *slog.Logger
 }
 
@@ -45,6 +46,7 @@ func NewStore(db *homes.Homes, workers WorkerQualifier, log *slog.Logger) *Store
 	s := &Store{workers: workers, log: log}
 	if db != nil {
 		s.book = newBook(db.Jobs, log)
+		s.book.files = db.Files
 	}
 	return s
 }
@@ -73,16 +75,18 @@ type Proposal struct {
 	Worktree *seam.WorktreeOrigin `json:"worktree,omitempty"`
 }
 
-// Publish is called by a host tool with its stamped worker and workspace.
+// Publish retains a change an agent proposes. A Jobs worker's is its task's
+// whole worktree; any other agent's is the paths it named in the workspace it
+// runs in, and opens in the What changes pane.
 // Filesystem/Git reads happen outside the book lock.
 func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspace string, request PublishRequest) (Proposal, error) {
-	if s == nil || s.book == nil || s.workers == nil {
+	if s == nil || s.book == nil {
 		return Proposal{}, errors.New("review: publication authority unavailable")
 	}
 	if err := s.ready(ctx, "Store.Publish (review_publish)"); err != nil {
 		return Proposal{}, err
 	}
-	if id.OperationID == "" || id.ToolCallID == "" || !utf8.ValidString(request.Intent) || strings.TrimSpace(request.Intent) == "" || len(request.Intent) > 4096 || len(request.Paths) == 0 || len(request.Paths) > MaxFiles || len(request.FeedbackItemID) > 512 {
+	if id.OperationID == "" || id.ToolCallID == "" || !utf8.ValidString(request.Intent) || strings.TrimSpace(request.Intent) == "" || len(request.Paths) == 0 {
 		return Proposal{}, errors.New("review: invalid publication identity or manifest")
 	}
 	var existing Proposal
@@ -95,7 +99,7 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 		return Proposal{}, err
 	}
 	var worktree *seam.WorktreeOrigin
-	if s.worktrees != nil {
+	if s.worktrees != nil && target.TaskID != "" {
 		if worktree, err = s.worktrees.WorktreeOf(target.RunID, target.TaskID, target.AttemptID); err != nil {
 			return Proposal{}, err
 		}
@@ -128,7 +132,11 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 				return errors.New("review: replacement workspace differs from the reviewed repository")
 			}
 		}
-		proposal = Proposal{ID: seam.NewOpaqueID(), SupersedesProposalID: supersedes, RunID: target.RunID, TaskID: target.TaskID, AttemptID: target.AttemptID,
+		newID := seam.NewOpaqueID()
+		if target.RunID == "" {
+			target.RunID = chatRunPrefix + newID
+		}
+		proposal = Proposal{ID: newID, SupersedesProposalID: supersedes, RunID: target.RunID, TaskID: target.TaskID, AttemptID: target.AttemptID,
 			StandingAgentID: target.StandingAgentID, Intent: request.Intent, State: "proposed", Revision: 1, CreatedAt: time.Now().UTC(), Snapshot: snapshot, Worktree: worktree}
 		s.book.addProposal(&proposalRow{Principal: string(target.PrincipalID), OperationID: string(id.OperationID),
 			ToolCallID: id.ToolCallID, Identity: identity, OriginKind: "worker_proposal", Proposal: proposal})
@@ -137,7 +145,10 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 	if err != nil || found {
 		return existing, err
 	}
-	s.log.InfoContext(ctx, "review proposal published", "module", "review", "proposal_id", proposal.ID, "run_id", target.RunID, "task_id", target.TaskID, "attempt_id", target.AttemptID, "operation_id", id.OperationID, "digest", snapshot.Digest, "files", len(snapshot.Files))
+	s.log.InfoContext(ctx, "review proposal published", "module", "review", "proposal_id", proposal.ID, "run_id", target.RunID, "task_id", target.TaskID, "attempt_id", target.AttemptID, "standing_agent_id", target.StandingAgentID, "conversation_id", id.Origin.ConversationID, "operation_id", id.OperationID, "digest", snapshot.Digest, "files", len(snapshot.Files))
+	if chatRun(proposal.RunID) {
+		s.openInPane(proposal.RunID, proposal.ID, nil)
+	}
 	return proposal, nil
 }
 

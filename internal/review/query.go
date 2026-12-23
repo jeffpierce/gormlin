@@ -29,7 +29,8 @@ func project(proposal Proposal) seam.ReviewProposal {
 		out.Files = append(out.Files, seam.ReviewFile{Path: file.Path, Disposition: seam.ReviewDisposition(disposition),
 			BeforeSHA256: file.Before.SHA256, AfterSHA256: file.After.SHA256,
 			BeforeMode: file.Before.Mode, AfterMode: file.After.Mode,
-			Binary: file.Diff.Binary, Added: file.Diff.Added, Removed: file.Diff.Removed})
+			Binary: file.Diff.Binary, TooLarge: file.Diff.TooLarge, Size: shownSize(file.Diff, file.Before.size(), file.After.size()),
+			Added: file.Diff.Added, Removed: file.Diff.Removed})
 	}
 	return out
 }
@@ -121,4 +122,16 @@ func (s *Store) attributeOne(ctx context.Context, endpoint seam.SurfaceEndpoint,
 	}
 	s.attribute(ctx, []*seam.ReviewProposal{view})
 	s.attributeAgentNames(ctx, []*seam.ReviewProposal{view})
+}
+
+// shownSize is the size a row gives in place of a diff: the file as it is now,
+// or as it was when the change deletes it.
+func shownSize(diff FileDiff, before, after int64) int64 {
+	if !diff.Binary && !diff.TooLarge {
+		return 0
+	}
+	if after == 0 {
+		return before
+	}
+	return after
 }

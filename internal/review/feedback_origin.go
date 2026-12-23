@@ -69,8 +69,23 @@ func (s *Store) qualifyPublication(ctx context.Context, id seam.DAGWorkerIdentit
 	if isFeedback {
 		return s.qualifyReviewOriginForItem(ctx, id, selectedItem)
 	}
+	if !jobsWorker(id) {
+		return chatTarget(id), "", nil
+	}
 	target, err := s.qualifyDAGOrigin(ctx, id, false)
 	return target, "", err
+}
+
+// jobsWorker reports a call made by a DAG task's own work.
+func jobsWorker(id seam.DAGWorkerIdentity) bool {
+	return id.Origin.Kind == "work" && id.Origin.Work != nil && id.Origin.Work.Producer.Kind == "dag.run"
+}
+
+// chatTarget is where a change proposed from a conversation comes from: that
+// conversation, with no run or task.
+func chatTarget(id seam.DAGWorkerIdentity) seam.DAGWorkerTarget {
+	return seam.DAGWorkerTarget{OperationID: id.OperationID, PrincipalID: id.Origin.Endpoint.PrincipalID, StandingAgentID: id.StandingAgentID,
+		Child: seam.ConversationCoordinate{ConversationID: id.Origin.ConversationID, StandingAgentID: id.StandingAgentID}}
 }
 
 func (s *Store) rootReviewIdentity(ctx context.Context, id seam.DAGWorkerIdentity) (seam.DAGWorkerIdentity, error) {
@@ -146,6 +161,12 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 		}
 		return qualifyFeedbackAcceptance(ctx, s, id, selectedItem, resource, target)
 	}
+	if chatRun(resource.Target.RunID) {
+		if err = s.changesRequested(resource, resource.Target); err != nil {
+			return target, "", err
+		}
+		return qualifyFeedbackAcceptance(ctx, s, id, selectedItem, resource, resource.Target)
+	}
 	root := resource.RootIdentity
 	if root.Origin.Kind != "work" || root.Origin.Work == nil || root.Origin.Work.Producer.Kind != "dag.run" {
 		return target, "", errors.New("review: feedback root is not an accepted DAG origin")
@@ -158,19 +179,8 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 	if err != nil {
 		return target, "", err
 	}
-	var parentState string
-	if err = s.book.with(func() error {
-		parent, e := s.book.proposal(string(resource.Command.ProposalID), string(target.PrincipalID))
-		if e != nil {
-			return e
-		}
-		parentState = parent.Proposal.State
-		return nil
-	}); err != nil {
+	if err = s.changesRequested(resource, target); err != nil {
 		return target, "", err
-	}
-	if parentState != "changes_requested" {
-		return target, "", errors.New("review: feedback proposal has no retained request for changes")
 	}
 	if !s.operationLive(ctx, id.OperationID) {
 		// The feedback turn's acceptance and inbox item were process memory;
@@ -178,6 +188,18 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 		return target, resource.Command.ProposalID, nil
 	}
 	return qualifyFeedbackAcceptance(ctx, s, id, selectedItem, resource, target)
+}
+
+// changesRequested checks that the change this feedback answers still waits for
+// its replacement.
+func (s *Store) changesRequested(resource FeedbackResource, target seam.DAGWorkerTarget) error {
+	return s.book.with(func() error {
+		parent, err := s.book.proposal(string(resource.Command.ProposalID), string(target.PrincipalID))
+		if err == nil && parent.Proposal.State != "changes_requested" {
+			err = errors.New("review: feedback proposal has no retained request for changes")
+		}
+		return err
+	})
 }
 
 func qualifyFeedbackAcceptance(ctx context.Context, store *Store, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID, resource FeedbackResource, target seam.DAGWorkerTarget) (seam.DAGWorkerTarget, seam.OpaqueID, error) {

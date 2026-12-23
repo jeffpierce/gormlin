@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
+	"github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -12,6 +13,7 @@ type retainedImage struct {
 	Exists  bool   `json:"exists"`
 	SHA256  string `json:"sha256"`
 	Content []byte `json:"content"`
+	Blob    string `json:"blob"`
 }
 
 type retainedFile struct {
@@ -85,6 +87,13 @@ func (s *Store) reviewVersionObject(ctx context.Context, snapshotID seam.OpaqueI
 		}
 		if !file.After.Exists {
 			return objects.Ref{}, artifactError("review_version_deleted", "The exact retained proposal version deletes this path and has no file contents to open.")
+		}
+		if file.After.Blob != "" { // the change left this content in Git (review.FileImage)
+			content, err := review.FileImage{SHA256: file.After.SHA256, Blob: file.After.Blob}.Bytes(ctx, repository)
+			if err != nil {
+				return objects.Ref{}, artifactError("review_version_unavailable", "This file is too large to be kept with the change, and its repository no longer has it.")
+			}
+			file.After.Content = content
 		}
 		if file.After.SHA256 == "" || digest(file.After.Content) != file.After.SHA256 {
 			return objects.Ref{}, artifactError("review_version_digest", "The exact retained proposal bytes do not match their recorded digest.")

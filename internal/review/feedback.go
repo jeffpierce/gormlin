@@ -97,23 +97,32 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 		proposal.State != "proposed" || identity.OperationID == "" || identity.ToolCallID == "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: request-changes target is stale or no longer proposed")
 	}
-	target, _, err := a.store.qualifyReviewOrigin(ctx, identity)
-	if err != nil {
-		return seam.ReviewActionReceipt{}, err
+	var target seam.DAGWorkerTarget
+	var root seam.DAGWorkerIdentity
+	var binding seam.WorkBindingIntent
+	var routeModel *seam.RouteModelCoordinate
+	var parent *seam.OpaqueID
+	chat := chatRun(proposal.RunID)
+	if chat { // the wake runs as that conversation's own next turn, on its model
+		target = chatTarget(identity)
+		target.RunID, target.PrincipalID = proposal.RunID, endpoint.PrincipalID
+	} else {
+		if target, _, err = a.store.qualifyReviewOrigin(ctx, identity); err != nil {
+			return seam.ReviewActionReceipt{}, err
+		}
+		if root, err = a.store.rootReviewIdentity(ctx, identity); err != nil {
+			return seam.ReviewActionReceipt{}, err
+		}
+		if binding, routeModel, err = joinWorkOriginSelection(ctx, target.WorkOriginID); err != nil {
+			return seam.ReviewActionReceipt{}, err
+		}
+		if (binding.ModelBindingID == "") == (routeModel == nil) {
+			return seam.ReviewActionReceipt{}, errors.New("review: proposing model selection is unavailable")
+		}
+		parent = &target.WorkOriginID
 	}
 	if target.Child.ConversationID == "" {
-		return seam.ReviewActionReceipt{}, errors.New("review: the proposing worker's conversation is unknown")
-	}
-	root, err := a.store.rootReviewIdentity(ctx, identity)
-	if err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	binding, routeModel, err := joinWorkOriginSelection(ctx, target.WorkOriginID)
-	if err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	if (binding.ModelBindingID == "") == (routeModel == nil) {
-		return seam.ReviewActionReceipt{}, errors.New("review: proposing model selection is unavailable")
+		return seam.ReviewActionReceipt{}, errors.New("review: the proposing agent's conversation is unknown")
 	}
 	current, err := a.conversations.ReadConversationCoordinate(ctx, target.Child.ConversationID)
 	if err != nil {
@@ -132,8 +141,11 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 		undo()
 		return seam.ReviewActionReceipt{}, err
 	}
-	input := seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1, InboxOrigin: "operator", InboxSourceRef: seam.InboxSourceReviewFeedback, ParentWorkOriginID: &target.WorkOriginID, Source: current, Destination: current, Binding: binding, RouteModel: routeModel, ExpectedConfigRevision: snapshot.Revision,
+	input := seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1, InboxOrigin: "operator", InboxSourceRef: seam.InboxSourceReviewFeedback, ParentWorkOriginID: parent, Source: current, Destination: current, Binding: binding, RouteModel: routeModel, ExpectedConfigRevision: snapshot.Revision,
 		Input: reviewFeedbackContent(command)}
+	if chat {
+		input.Input.Blocks[0].Text += "\n\nPropose the revised change with dag review_publish and feedback_item_id from this inbox item."
+	}
 	wake, err := a.conversations.AdmitInboxWake(ctx, producer, input)
 	if err != nil {
 		undo()

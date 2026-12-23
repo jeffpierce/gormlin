@@ -6,8 +6,6 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
-
-	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
 
 // countedRun is a run's review file that also remembers how many bytes it was
@@ -64,7 +62,7 @@ func (b *book) sync() error {
 }
 
 func (b *book) resync() error {
-	listed, err := b.jobs.ListSidecars(jobfiles.ReviewExt)
+	listed, err := b.listRuns()
 	if err != nil {
 		return err
 	}
@@ -98,7 +96,7 @@ func (b *book) resync() error {
 
 func (b *book) loadRun(run string) error {
 	var read countedRun
-	if err := b.jobs.ReadSidecar(run, jobfiles.ReviewExt, &read); err != nil {
+	if err := b.readRun(run, &read); err != nil {
 		return fmt.Errorf("review: run %s review file is unreadable: %w", run, err)
 	}
 	file := read.runFile
