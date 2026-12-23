@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -66,10 +67,16 @@ func TestLocalReadRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	linkFolder(t, secret, filepath.Join(root, "alias"))
+	// The same project under another name: a review resolves it to its real one.
+	otherName := strings.ToUpper(root)
+	if runtime.GOOS != "windows" {
+		otherName = filepath.Join(t.TempDir(), "project")
+		linkFolder(t, root, otherName)
+	}
 	for _, tier := range []seam.PermissionTier{seam.PermissionTierProject, seam.PermissionTierFull} {
 		for _, route := range []string{"new_tab", "review_publish", "file", "workspace", "commit"} {
-			for _, test := range []string{"deny", "link", "ask", "allow", "none", "tool", "both", "tie", "no_conversation", "swap", "expanded"} {
-				if test == "expanded" && route != "review_publish" {
+			for _, test := range []string{"deny", "link", "ask", "allow", "none", "tool", "both", "tie", "no_conversation", "swap", "expanded", "other_name"} {
+				if (test == "expanded" || test == "other_name") && route != "review_publish" {
 					continue
 				}
 				t.Run(string(tier)+"/"+route+"/"+test, func(t *testing.T) {
@@ -97,7 +104,7 @@ func TestLocalReadRules(t *testing.T) {
 						add(name+"."+action, seam.PermissionDeny)
 						add("fs.read", seam.PermissionAlwaysAllow)
 						deny = true
-					case "ask", "both", "no_conversation":
+					case "ask", "both", "no_conversation", "other_name":
 						add("fs.read", seam.PermissionAsk)
 						wantAsk = 1
 						if test == "both" {
@@ -170,10 +177,14 @@ func TestLocalReadRules(t *testing.T) {
 							publisher.extra = path
 							args["paths"] = []string{"notes.txt"}
 						}
+						project := root
+						if test == "other_name" {
+							project = otherName
+						}
 						handler = func(ctx context.Context, c tools.ToolCall) (tools.ToolResult, error) {
 							args["action"] = "publish"
 							c.Arguments, _ = json.Marshal(args)
-							return reviewtool.Handler(publisher, workspace.Root{Path: root}, tools.TierPolicy{})(ctx, c)
+							return reviewtool.Handler(publisher, workspace.Root{Path: project}, tools.TierPolicy{})(ctx, c)
 						}
 					default:
 						req := seam.RunArtifactPublishCommand{Files: []seam.RunArtifactFileInput{{LocationIntent: "outside", Path: filepath.Join(root, "notes.txt")}}}
