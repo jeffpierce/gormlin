@@ -45,6 +45,13 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 				return seam.HeartbeatSchedule{}, e
 			}
 		}
+		if !current.Enabled {
+			unlock, err := s.own(ctx)
+			if err != nil {
+				return seam.HeartbeatSchedule{}, err
+			}
+			defer unlock()
+		}
 		saved, e := s.Store.Update(ctx, endpoint.PrincipalID, current, revision)
 		s.logScheduleItem(seam.ConfigItemEdit, cmd.CommandID, cmd.ScheduleID, before.Revision, saved.Revision, itemOutcome(e), e)
 		return s.returned(saved, e)
@@ -64,6 +71,11 @@ func (s *Service) Delete(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 }
 
 func (s *Service) PauseAll(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.HeartbeatBulkResult, error) {
+	unlock, err := s.own(ctx)
+	if err != nil {
+		return seam.HeartbeatBulkResult{}, err
+	}
+	defer unlock()
 	return s.Store.PauseAll(ctx, endpoint.PrincipalID)
 }
 

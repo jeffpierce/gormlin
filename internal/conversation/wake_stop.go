@@ -37,6 +37,14 @@ func wakeStopSnapshot(w *wakeRecord, r *inboxRecord) ([]byte, error) {
 
 // StopWake withdraws a still-pending wake. A wake whose delivery began is reported as already admitted.
 func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command seam.WakeStopCommand) (out seam.WakeStopReply, err error) {
+	return s.StopWakeAfterSave(ctx, producer, command, nil)
+}
+
+// StopWakeAfterSave lets the schedule owner save its release against the exact
+// stop receipt after the last delivery check, before withdrawal. save runs under
+// flight.mu and must not call back into conversation. A replay returns the
+// original receipt without calling save again.
+func (s *Store) StopWakeAfterSave(ctx context.Context, producer *WorkProducer, command seam.WakeStopCommand, save func(seam.WakeStopReceipt) error) (out seam.WakeStopReply, err error) {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
 	if s == nil {
@@ -136,6 +144,11 @@ func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command se
 	}
 	receipt := seam.WakeStopReceipt{SchemaVersion: seam.WakeStopSchema, StopID: seam.NewOpaqueID(), OperationID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(),
 		Command: command, Producer: producer.identity, Destination: w.admission.Destination, Outcome: seam.OutcomeCancelled, CreatedAt: time.Now().UTC()}
+	if save != nil {
+		if err := save(receipt); err != nil {
+			return out, err
+		}
+	}
 	// Publish against the exact record. An edit or pre-exposure claim already
 	// writing must recheck its original item before publishing its result.
 	r.item.State, r.item.Cause, r.item.Revision = "removed", "source_withdrawn", r.item.Revision+1

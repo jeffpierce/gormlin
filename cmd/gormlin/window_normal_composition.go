@@ -10,7 +10,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/askuser"
 	"github.com/jeffpierce/gormlin/internal/dag"
 	goalstore "github.com/jeffpierce/gormlin/internal/goals"
-	"github.com/jeffpierce/gormlin/internal/heartbeat"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/plan"
@@ -60,7 +59,6 @@ type normalComposition struct {
 	dagKind         *joblifecycle.KindRegistration
 	producerFactory workProducerFactory
 	review          reviewComposition
-	heartbeatStore  *heartbeat.Store
 	jobResults      seam.JobResultOutbox
 	jobPublisher    seam.JobResultPublisher
 }
