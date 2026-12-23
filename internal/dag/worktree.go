@@ -79,6 +79,9 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 	if queued != nil {
 		name += fmt.Sprintf("-%.12s", unsafeName.ReplaceAllString(string(queued.queued.AttemptID), "_"))
 	}
+	if h := task.WorktreeHold; h != nil && h.Starts > 0 {
+		name += fmt.Sprintf("-s%d", h.Starts+1)
+	}
 	path := filepath.Join(root, string(run.RunID), name)
 	branch := fmt.Sprintf("gormlin/%s/%s", run.RunID, name)
 	start, parents, err := s.worktreeStart(ctx, run, task)
@@ -98,8 +101,11 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 		}
 	}
 	wt, err := gitworktree.Create(ctx, s.admissionLogger(ctx), base, path, branch)
+	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+		return nil, worktreeNotMade{errors.Join(ctx.Err(), err)} // the host is closing: the task stays ready for the next start
+	}
 	if err != nil {
-		return nil, err
+		return nil, worktreeNotMade{err}
 	}
 	parentCommits, outcomes := startSummary(parents)
 	s.admissionLogger(ctx).Info("DAG worktree created", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", task.ID, "task", task.Key, "attempt_ordinal", ordinal,

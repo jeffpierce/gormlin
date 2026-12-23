@@ -62,6 +62,7 @@ type Service struct {
 	holds                map[seam.OpaqueID]holdState
 	firedThrough         time.Time               // holds due at or before this time have already woken a pass
 	settled              map[seam.OpaqueID]int64 // finished runs passed at this revision
+	noticesOwed          map[seam.OpaqueID]retry // runs whose parent's inbox refused a notice (settled_runs.go)
 	evidenceDone         <-chan struct{}
 	evidenceWake         chan struct{}
 	queuedRetries        queuedRetryFlights

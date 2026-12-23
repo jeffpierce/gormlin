@@ -22,7 +22,8 @@ type Worktree struct {
 // branch and path must not exist: a name collision means two attempts were
 // given one name, which is reported, never reused. A failed add fails here
 // with git's error and the path length (Windows long-path failures name
-// themselves), after removing only a branch this call itself created. Once
+// themselves), after removing only the half-made worktree and the branch this
+// call itself created. Once
 // added, the source checkout's ignored CLAUDE.md and AGENTS.md are copied in
 // (copyInstructions); a failed copy is logged and never fails the add.
 func Create(ctx context.Context, log *slog.Logger, base Base, path, branch string) (Worktree, error) {
@@ -44,10 +45,10 @@ func Create(ctx context.Context, log *slog.Logger, base Base, path, branch strin
 	if _, err = runRequest(ctx, log, hostgit.Request{Dir: base.Repo, NewWorktree: path, Args: []string{"worktree", "add", "-b", branch, path, base.Commit}}); err != nil {
 		if log != nil {
 			log.Warn("git worktree add failed", "module", "gitworktree", "repo", base.Repo, "branch", branch, "path", path,
-				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error(), "effect", "worktree outcome unconfirmed; cleanup pending")
+				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error(), "effect", "what the add left is removed next")
 		}
-		cleanupFailedAdd(ctx, log, base, path, branch, existed)
-		return Worktree{}, fail("worktree_add", "Cannot create worktree %q (path length %d) on branch %q: %v", path, PathLength(path), branch, err)
+		left := cleanupFailedAdd(ctx, log, base, path, branch, existed)
+		return Worktree{}, fail("worktree_add", "Cannot create worktree %q (path length %d) on branch %q: %v%s", path, PathLength(path), branch, err, left)
 	}
 	if err := guardCheckoutReparsePoints(ctx, log, path, "setup"); err != nil {
 		return Worktree{}, fail("worktree_reparse_setup", "Worktree %q was left registered and not handed to the worker: its reparse-point scan failed: %v", path, err)

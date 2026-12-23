@@ -1,6 +1,7 @@
 package dag
 
 import (
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -14,9 +15,9 @@ import (
 // hold for hours (gormlin_bugs 94), so the parent's inbox never fired.
 //
 // An attempt that is admitted, current, and still has no accepted operation,
-// invocation or result after dispatchStallAfter is only LOGGED, once, at WARN
-// ("DAG attempt dispatch stalled"). Nothing in the run changes: the task stays
-// pending and the run state is untouched, because the condition clears by itself
+// invocation or result after dispatchStallAfter is LOGGED once at WARN ("DAG
+// attempt dispatch stalled"), and the parent gets one notice (hold_wake.go). The
+// task stays pending and the run state is untouched, because the condition clears by itself
 // when the child starts late and a held task or run would ask a person to rule on
 // something that needs no ruling. A retry replaces the stalled attempt and
 // cancels its child (stopStalledPredecessor). A run saved by an older build with
@@ -48,8 +49,8 @@ func admittedAt(a *attemptDoc) time.Time {
 
 // observeDispatchStall decides the stall for one attempt on the run copy. It
 // reports handled when a stall saved by an older build stays, so the caller must
-// not recompute its state as pending, and changed when it edited the run (only to
-// clear such an old stall). A new stall edits nothing: it is a log line.
+// not recompute its state as pending, and changed when it edited the run (to
+// clear such an old stall, or to owe the parent the notice of a new one).
 func (s *Store) observeDispatchStall(log *slog.Logger, r *runDoc, t *taskDoc, a *attemptDoc, o observed) (handled, changed bool) {
 	if t.Current != a.ID {
 		return false, false
@@ -77,16 +78,18 @@ func (s *Store) observeDispatchStall(log *slog.Logger, r *runDoc, t *taskDoc, a 
 	if started.IsZero() || time.Since(started) < dispatchStallAfter {
 		return false, false
 	}
-	if !s.stall.markWarned(a.ID) {
-		return false, false
-	}
 	waited := time.Since(started).Round(time.Second)
+	owed := r.oweNotice(seam.DAGNoticeStalled, t, a.ID, int64(a.Ordinal), fmt.Sprintf("attempt %d was admitted %s ago and has not started: no provider operation exists for it. "+
+		"It stays pending and can still start by itself.\n\nActions, if you do not want to wait: retry replaces this attempt. cancel ends it.", a.Ordinal, waited))
+	if !s.stall.markWarned(a.ID) {
+		return false, owed
+	}
 	var child seam.OpaqueID
 	if a.Admission != nil {
 		child = a.Admission.Child.ConversationID
 	}
 	log.Warn("DAG attempt dispatch stalled", "module", "dag", "run_id", r.RunID, "task_id", t.ID, "attempt_id", a.ID, "work_origin_id", a.WorkOriginID,
 		"child_conversation_id", child, "waited", waited.String(), "threshold", dispatchStallAfter.String(), "cause", "no_provider_operation_accepted",
-		"effect", "logged only: the task stays pending and the run is unchanged; a late start needs nothing, retry replaces the attempt and cancels the stalled child")
-	return false, false
+		"effect", "the parent is told once; the task stays pending and a late start needs nothing, retry replaces the attempt and cancels the stalled child")
+	return false, owed
 }

@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/gitworktree"
@@ -85,8 +86,8 @@ func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.Op
 // outcome on the attempt. It is one unit (dag.worktree.offer) whose event is
 // written after that save and carries both outcomes (classifyOffer). A failed offer is saved too (worktree.state
 // offer_failed, worktree.error, the run log) and its event is a failure with
-// the cause: no child-result path exists for a task whose result was already
-// captured, so the event is where the operator learns there is no changeset.
+// the cause. The task's result was already captured, so the parent is told by a
+// notice of its own (hold_wake.go) and the operator by the event.
 func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (end offerEnd, saved bool, err error) {
 	ctx, unit := startDAGUnit(ctx, s.log, unitWorktreeOffer)
 	defer endAfterRelease(ctx, unit, &err)
@@ -120,6 +121,11 @@ func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDo
 		}
 		ra.Worktree.State, ra.Worktree.ProposalID, ra.Worktree.Error = state, proposal, errText
 		r.appendLog("worktree_"+state, string(t.ID), string(a.ID), errText, "")
+		if state == "offer_failed" {
+			r.oweNotice(seam.DAGNoticeOffer, r.task(t.ID), a.ID, int64(a.Ordinal), fmt.Sprintf("the task finished and its work is kept, but nothing was offered for review.\n\nCause: %s\n\n"+
+				"The committed work is on branch %s at commit %s. Changes that were not committed are in the worktree %s. The offer is not tried again: read or merge that branch yourself.",
+				cutText(errText, 2048), a.Worktree.Branch, tip, a.Worktree.Path))
+		}
 		r.touch()
 		saved = true
 		return nil

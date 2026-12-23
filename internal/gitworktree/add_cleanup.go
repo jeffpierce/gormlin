@@ -2,8 +2,10 @@ package gitworktree
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 )
 
@@ -37,48 +39,90 @@ func branchCheckedOut(ctx context.Context, log *slog.Logger, repo, branch string
 	return false, nil
 }
 
-// cleanupFailedAdd deletes the branch a failed `git worktree add -b` left
-// behind, so the attempt's name can be used again. It deletes only a branch
-// this same call created (absent before the add), still at the base commit
-// the add was given, with no worktree registered for it. The delete is a
-// compare-and-delete on that commit. Otherwise the branch is left, and the
-// log says why. No other branch is ever touched.
-func cleanupFailedAdd(ctx context.Context, log *slog.Logger, base Base, path, branch string, existedBefore bool) {
+// cleanupFailedAdd removes what a failed `git worktree add -b` left behind: the
+// half-made worktree with its registration, then the branch. Both are this
+// call's own (Create found neither before the add), and the branch goes only
+// while it is still at the base commit and no other worktree has it checked
+// out. It runs on a context of its own, so an add that ended at its deadline is
+// cleaned up too. What could not be removed is logged and returned as a
+// sentence for the caller's error.
+func cleanupFailedAdd(ctx context.Context, log *slog.Logger, base Base, path, branch string, existedBefore bool) (left string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), addCleanupTimeout)
+	defer cancel()
 	if log == nil {
 		log = slog.Default()
 	}
 	l := log.With("module", "gitworktree", "receipt", true, "repo", base.Repo, "branch", branch, "base_commit", base.Commit, "path", path)
-	leave := func(reason string, detail any) {
+	leave := func(reason string, detail any) string {
 		l.Warn("worktree branch left after failed add", "reason", reason, "detail", fmt.Sprint(detail), "effect", "branch name unavailable until removed")
+		return fmt.Sprintf(" The branch is still there (%s).", reason)
 	}
 	if existedBefore {
-		leave("branch_existed_before_add", "")
-		return
+		return leave("branch_existed_before_add", "")
+	}
+	if err := removeHalfAdded(ctx, log, base.Repo, path); err != nil {
+		l.Warn("half-made worktree left after failed add", "cause", err.Error(), "effect", "the folder or its registration stays until removed")
+		return fmt.Sprintf(" The half-made worktree and its branch are still there: %v", err)
 	}
 	tip, found, err := branchTip(ctx, log, base.Repo, branch)
 	switch {
 	case err != nil:
-		leave("branch_unreadable", err)
-		return
+		return leave("branch_unreadable", err)
 	case !found:
 		l.Info("worktree add failed before creating its branch")
-		return
+		return ""
 	case tip != base.Commit:
-		leave("branch_tip_not_base", tip)
-		return
+		return leave("branch_tip_not_base", tip)
 	}
 	checkedOut, err := branchCheckedOut(ctx, log, base.Repo, branch)
 	if err != nil {
-		leave("worktree_list_unreadable", err)
-		return
+		return leave("worktree_list_unreadable", err)
 	}
 	if checkedOut {
-		leave("worktree_registered_for_branch", "")
-		return
+		return leave("worktree_registered_for_branch", "")
 	}
 	if _, err = run(ctx, log, base.Repo, "update-ref", "-d", "refs/heads/"+branch, base.Commit); err != nil {
-		leave("branch_delete_failed", err)
-		return
+		return leave("branch_delete_failed", err)
 	}
 	l.Info("worktree branch removed after failed add")
+	return ""
+}
+
+// removeHalfAdded removes the folder and the registration of an add that was
+// cut off. Git keeps such a worktree locked while it makes it, so the removal
+// is forced twice. Only if git cannot (the folder has no .git yet) is the folder
+// deleted here and git told to drop its records of folders that are gone.
+func removeHalfAdded(ctx context.Context, log *slog.Logger, repo, path string) error {
+	_, registered, err := RegistrationAt(ctx, log, repo, path)
+	if err != nil {
+		return err
+	}
+	if registered {
+		if err := guardCheckoutReparsePoints(ctx, log, path, "teardown"); err != nil {
+			return err
+		}
+		_, gitErr := run(ctx, log, repo, "worktree", "remove", "--force", "--force", path)
+		if _, err := os.Lstat(path); gitErr == nil && errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+	}
+	if err := RemoveLeftover(ctx, log, path); err != nil {
+		return err
+	}
+	if !registered {
+		return nil
+	}
+	if _, registered, err = RegistrationAt(ctx, log, repo, path); err != nil || !registered {
+		return err
+	}
+	if _, err := run(ctx, log, repo, "worktree", "unlock", path); err != nil {
+		log.Debug("half-made worktree was not locked", "module", "gitworktree", "path", path, "cause", err.Error())
+	}
+	if err := Prune(ctx, log, repo); err != nil {
+		return err
+	}
+	if _, registered, err = RegistrationAt(ctx, log, repo, path); err == nil && registered {
+		err = fmt.Errorf("git still lists worktree %q", path)
+	}
+	return err
 }

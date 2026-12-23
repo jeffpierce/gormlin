@@ -31,6 +31,7 @@ func (w *windowStartup) prepareStartupDAG() error {
 		return err
 	}
 	w.store.SetTaskTurnOwner(store)
+	w.store.SetDAGNoticeOwner(store.ParentNoticeLost)
 	service, err := dagcontrol.New(w.ctx, dagcontrol.Config{
 		Store: store, Conversations: w.store, Messages: dagMessageCancel{w}, Logger: w.log,
 		MessageRegistryReady: func() bool { return w.messageOwner.Load() != nil },

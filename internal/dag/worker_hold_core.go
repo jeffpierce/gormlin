@@ -103,7 +103,7 @@ func (s *Store) BeginHold(ctx context.Context, id seam.DAGWorkerIdentity, reques
 		r.touch()
 		r.appendLog("worker_hold_open", string(target.TaskID), string(target.AttemptID), "operator_wait", "")
 		r.HoldWakes = append(r.HoldWakes, holdWake{
-			Meta:     seam.InboxDAGHold{RunID: r.RunID, TaskID: target.TaskID, HoldID: holdID, Generation: 1, OwnerID: r.Parent.StandingAgentID},
+			Meta:     seam.InboxDAGHold{RunID: r.RunID, TaskID: target.TaskID, AttemptID: target.AttemptID, HoldID: holdID, Kind: seam.DAGNoticeHold, Generation: 1, OwnerID: r.Parent.StandingAgentID},
 			Question: request.Question, Evidence: request.Evidence, Proposal: request.Proposal,
 		})
 		return nil
