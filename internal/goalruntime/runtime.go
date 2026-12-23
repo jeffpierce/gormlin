@@ -172,6 +172,10 @@ func (r *Runtime) applyGoal(ctx context.Context, command seam.GoalCommand, calle
 	}
 	arrived := time.Now()
 	logControlArrived(command, caller)
+	if command.Action == seam.GoalResume {
+		r.store.BeginGoalResume(command.GoalID)
+		defer r.store.EndGoalResume(command.GoalID)
+	}
 	receipt, err := r.store.ApplyGoal(ctx, command, caller)
 	if err != nil {
 		return receipt, kickoffEffect{}, err

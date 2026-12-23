@@ -3,12 +3,17 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const goalWakeFactName = "goal_wake_recovery_v1"
+
+// ErrGoalWakeTaken is a restore of a wake that is already queued or already taken by a turn. After an inspection that
+// found it safe, only this process can have done that.
+var ErrGoalWakeTaken = errors.New("goal wake recovery: the wake is already delivered")
 
 // GoalWakeRecovery is an observation, never permission to replay a claim.
 type GoalWakeRecovery struct {
@@ -172,8 +177,8 @@ func (s *Store) RestoreGoalWake(ctx context.Context, target seam.GoalTarget, goa
 	if err != nil {
 		return seam.WakeAdmission{}, err
 	}
-	if result.State == "live" {
-		return result.Wake, fmt.Errorf("goal wake recovery: wake is already live; inspect its delivery")
+	if result.State == "live" || result.State == "claimed" {
+		return result.Wake, fmt.Errorf("%w (%s)", ErrGoalWakeTaken, result.State)
 	}
 	if result.State != "safe" || fact == nil || hook == nil {
 		return seam.WakeAdmission{}, fmt.Errorf("goal wake recovery: %s delivery cannot be automatically replayed", result.State)

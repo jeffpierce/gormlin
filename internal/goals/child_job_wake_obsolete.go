@@ -94,8 +94,37 @@ func (s *Store) SettleChildJobWake(ctx context.Context, goalID seam.OpaqueID, ta
 	if err != nil {
 		return false, err
 	}
+	s.logSettledChildWake(goalID, target, from, cause)
+	return true, nil
+}
+
+func (s *Store) logSettledChildWake(goalID seam.OpaqueID, target seam.JobTarget, from, cause string) {
 	s.logEvent("goal child wake settled", "receipt", true, "goal_id", goalID, "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
 		"from_wake_state", from, "cause", cause, "effect", "no wake is delivered for this job's end")
+}
+
+// refuseOvertakenChildWake is asked under the goal's lock where a child job's decision would be saved: a Resume or a
+// turn may have decided since StartChildJobWake looked, and one job's end then gets no second continuation. It
+// settles the wake in the same save, because a wake finished without a decision keeps every goal's wakes from being
+// read (PendingChildJobWakes).
+func (s *Store) refuseOvertakenChildWake(g *goal, boundary seam.OpaqueID) (refused bool, err error) {
+	i := childIndex(g, boundary)
+	if i < 0 || g.body.State != seam.GoalActive {
+		return false, nil
+	}
+	c := &g.body.Children[i]
+	if c.Kind != childKindJob || c.JobWake == nil {
+		return false, nil
+	}
+	cause, from := childWakePassed(g, c), c.JobWake.State
+	if cause == "" {
+		return false, nil
+	}
+	c.JobWake.State, c.JobWake.Reason = "not_required", cause
+	if err = s.save(g); err != nil {
+		return true, err
+	}
+	s.logSettledChildWake(g.id(), seam.JobTarget{JobID: c.WorkOriginID, JobAttemptID: c.JobAttemptID}, from, cause)
 	return true, nil
 }
 
