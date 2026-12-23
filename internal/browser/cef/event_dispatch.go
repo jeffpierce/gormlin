@@ -14,6 +14,9 @@ import (
 // waiters on CREATED / BeforeClose.
 func (h *Host) dispatchEvent(ev Event) {
 	if ev.Kind >= EventFetchLoadEnd && ev.Kind <= EventFetchCommit {
+		if ev.Kind == EventFetchClosed {
+			h.noteDocumentReplaced(ev.Handle)
+		}
 		h.deliverFetchEvent(ev)
 		return
 	}
@@ -61,9 +64,7 @@ func (h *Host) dispatchEvent(ev Event) {
 		h.clearRendererGone(ev.Handle)
 	case EventBeforeClose:
 		h.failObservedRendererReads(ev.Handle, "closed")
-		h.reads.mu.Lock()
-		delete(h.reads.shown, ev.Handle)
-		h.reads.mu.Unlock()
+		h.noteDocumentReplaced(ev.Handle)
 		h.mu.Lock()
 		delete(h.handles, ev.Handle)
 		delete(h.rendererGone, ev.Handle)

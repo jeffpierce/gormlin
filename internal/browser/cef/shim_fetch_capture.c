@@ -5,6 +5,8 @@
 #include "shim_fetch_prefs.h"
 #include "shim_site_policy.h"
 
+extern void goCefMainNavigation(int handle, int started);
+
 /* Windowless agent captures use the same navigation fence as visible tabs.
  * The fetch client has its own load handlers and never uses the page client's
  * commit callback. */
@@ -32,6 +34,9 @@ static int CEF_CALLBACK f_before_browse(cef_request_handler_t* self,
   int refused = shim_site_request_refused(browser, frame, request, is_redirect) ||
                 shim_file_navigation_refused(browser, frame, request);
   if (!refused) shim_fetch_capture_navigation(browser, frame);
+  if (!refused && browser != NULL && frame != NULL && frame->is_main(frame) &&
+      browser->is_loading(browser)) /* as in shim_navigation.c */
+    goCefMainNavigation(shim_table_find_by_browser_id(browser->get_identifier(browser)), 1);
   if (request) request->base.release(&request->base);
   if (frame) frame->base.release(&frame->base);
   if (browser) browser->base.release(&browser->base);
@@ -43,6 +48,15 @@ static void CEF_CALLBACK f_load_start(cef_load_handler_t* self,
   (void)self; (void)transition;
   shim_fetch_capture_committed(browser, frame, 0);
   if (frame) frame->base.release(&frame->base);
+  if (browser) browser->base.release(&browser->base);
+}
+
+/* The end of every navigation, also one that brought no document. */
+static void CEF_CALLBACK f_loading_state(cef_load_handler_t* self,
+    cef_browser_t* browser, int is_loading, int can_go_back, int can_go_forward) {
+  (void)self; (void)can_go_back; (void)can_go_forward;
+  if (!is_loading && browser != NULL)
+    goCefMainNavigation(shim_table_find_by_browser_id(browser->get_identifier(browser)), 0);
   if (browser) browser->base.release(&browser->base);
 }
 
@@ -63,6 +77,7 @@ static cef_resource_request_handler_t* CEF_CALLBACK f_resource_request(
 
 void shim_fetch_capture_hooks(cef_load_handler_t* load, cef_request_handler_t* request) {
   load->on_load_start = f_load_start;
+  load->on_loading_state_change = f_loading_state;
   request->on_before_browse = f_before_browse;
   request->get_resource_request_handler = f_resource_request;
 }

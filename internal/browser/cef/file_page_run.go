@@ -149,4 +149,7 @@ func (t *fileScopeTable) observe(handle Handle, files []string, now time.Time) (
 //export goCefFileMainCommitted
 func goCefFileMainCommitted(browserID, handle, file, failed C.int) {
 	fileScopes.committed(int(browserID), Handle(handle), file != 0, failed != 0)
+	if h := getActiveHost(); h != nil {
+		h.noteDocumentReplaced(Handle(handle))
+	}
 }

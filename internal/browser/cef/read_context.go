@@ -74,7 +74,7 @@ type readState struct {
 	mu      sync.Mutex
 	pending map[string]*readPending
 	input   map[Handle]*inputDelivery
-	shown   map[Handle]ReadContext // main-frame document per tab (input_document.go)
+	shown   map[Handle]shownDocument // main-frame document per tab (input_document.go)
 }
 
 var readGlobalSequence atomic.Uint64
@@ -149,10 +149,9 @@ func (h *Host) readContextEval(ctx context.Context, handle Handle,
 	state.mu.Unlock()
 	h.log.Log(ctx, readReceiptLevel(p.quiet, false), "cef.read.reserved", "module", moduleBrowser, "receipt", true,
 		"request_id", op, "handle", handle, "expected_context", expected != nil)
-
 	requestUnits := utf16Units(op)
 	frame, renderer, contextID := []uint16(nil), []uint16(nil), []uint16(nil)
-	expectedBrowser := 0
+	expectedBrowser, bundledFlag := 0, 0
 	if expected != nil {
 		expectedBrowser = int(expected.BrowserID)
 		frame, renderer, contextID = utf16Units(expected.FrameID),
@@ -160,7 +159,6 @@ func (h *Host) readContextEval(ctx context.Context, handle Handle,
 	}
 	callCtx, cancel := readDeadline(ctx)
 	defer cancel()
-	bundledFlag := 0
 	if bundled {
 		bundledFlag = 1
 	}
@@ -285,6 +283,7 @@ func goCefReadResult(handle C.int, browserID C.int, operationID *C.ushort,
 			state.mu.Unlock()
 			return
 		}
+		state.show(p.handle, actual)
 		reply.result.Value = decodeUTF16(value, valueLen)
 	} else {
 		code := decodeUTF16(errorCode, errorLen)

@@ -10,6 +10,8 @@
 #include "shim_webrtc.h"
 #include "shim_presentation_trace.h"
 
+extern void goCefMainNavigation(int handle, int started);
+
 static void release_load_args(cef_browser_t* browser, cef_frame_t* frame) {
   if (frame != NULL) frame->base.release(&frame->base);
   if (browser != NULL) browser->base.release(&browser->base);
@@ -26,6 +28,7 @@ void CEF_CALLBACK shim_on_loading_state_change(cef_load_handler_t* self,
   (void)self;
   int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (!is_loading) shim_rtc_loaded(browser);
+  if (!is_loading) goCefMainNavigation(handle, 0);
   if (handle != 0) {
     int flags = (is_loading ? 1 : 0) | (can_go_back ? 2 : 0) |
                 (can_go_forward ? 4 : 0);
