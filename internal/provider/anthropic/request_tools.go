@@ -36,7 +36,7 @@ type canonicalToolResult struct {
 // translate_user_message, translate_assistant_message and translate_tool_message.
 func translateContentBlock(block seam.ContentBlock, binding seam.BindingCoordinate) (apiContentBlock, error) {
 	if block.ProviderPart != nil && block.Type != seam.ContentBlockReasoning {
-		return apiContentBlock{}, refuseDetail("invalid_history_item", "provider continuation is attached to a non-thinking block")
+		return apiContentBlock{}, refuseDetail("invalid_history_item", "Claude thinking signature is attached to a non-thinking block")
 	}
 	switch block.Type {
 	case seam.ContentBlockText:
