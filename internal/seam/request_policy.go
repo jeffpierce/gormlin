@@ -165,6 +165,16 @@ type ConfigView struct {
 	StandingAgentFullAuthority map[OpaqueID]bool `json:"standing_agent_full_authority,omitempty"`
 }
 
+// AlwaysAllowEdit is an operator's Always allow. A rule already saved for the
+// same subject, agent and scope has its level replaced.
+type AlwaysAllowEdit struct {
+	Rules []PermissionRule
+	// Stands judges the live rules in the same step that saves: the operator
+	// answered about the rules on the card, and a Deny saved since then must not
+	// be replaced. When it reports false the save is refused as a conflict.
+	Stands func(live []PermissionRule) bool
+}
+
 type ConfigPatch struct {
 	StandingAgentFullAuthority *StandingAgentFullAuthorityEdit `json:"standing_agent_full_authority,omitempty"`
 	// ExecRuntimes replaces the desired named interpreter overrides. An empty
@@ -235,6 +245,9 @@ type ConfigPatch struct {
 	// are edited as one validated value, so a patch cannot leave an agent with a
 	// container sandbox and no image. Nil leaves it unchanged.
 	Security *SecurityConfig `json:"security,omitempty"`
+	// AlwaysAllow adds the rules of one answered permission card to the live
+	// rules. Only the card makes one, so it has no wire form.
+	AlwaysAllow *AlwaysAllowEdit `json:"-"`
 	// Storage replaces the whole retention threshold set (storage.go). Nil leaves it unchanged.
 	Storage *StorageSettings `json:"storage,omitempty"`
 }

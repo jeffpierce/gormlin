@@ -8,17 +8,19 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/askuser"
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/toolperm"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // fakeConfig is a one-section config authority: ReadConfig and ApplyConfig move
-// the security section the way the real authority does (whole-section replace).
+// the security section the way the real authority does.
 type fakeConfig struct {
 	mu       sync.Mutex
 	security seam.SecurityConfig
 	revision uint64
+	saving   func() // runs once, as a save reaches the settings
 }
 
 func (f *fakeConfig) ReadConfig(context.Context) (seam.ConfigView, error) {
@@ -28,9 +30,17 @@ func (f *fakeConfig) ReadConfig(context.Context) (seam.ConfigView, error) {
 }
 
 func (f *fakeConfig) ApplyConfig(_ context.Context, cmd seam.ConfigApplyCommand) (seam.ConfigApplyReceipt, error) {
+	if saving := f.saving; saving != nil {
+		f.saving = nil
+		saving()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.security = *cmd.Patch.Security
+	next, err := config.ApplyAlwaysAllow(f.security, *cmd.Patch.AlwaysAllow)
+	if err != nil {
+		return seam.ConfigApplyReceipt{Outcome: "rejected", ErrorCode: seam.CodeConfigConflict, Message: err.Error()}, nil
+	}
+	f.security = next
 	f.revision++
 	rev := f.revision
 	return seam.ConfigApplyReceipt{Outcome: "applied", ResultingRevision: &rev}, nil

@@ -121,7 +121,7 @@ func alreadyRemovedOnly(cmd seam.ConfigApplyCommand, item *seam.ConfigItemChange
 // patch refusal is an invalid setting.
 func patchErrorCode(err error) seam.Code {
 	var typed seam.TypedError
-	if errors.As(err, &typed) && typed.Code == seam.CodeConfigItemMissing {
+	if errors.As(err, &typed) && (typed.Code == seam.CodeConfigItemMissing || typed.Code == seam.CodeConfigConflict) {
 		return typed.Code
 	}
 	return seam.CodeConfigInvalid

@@ -208,37 +208,25 @@ func (a *Authority) settle(ctx context.Context, req Request, v Verdict, options 
 }
 
 // saveAlways stores "Always allow" as a rule through the config authority, so
-// it is a revision with a receipt like any other security change. A rule with
-// the same subject, agent and scope has its level replaced.
+// it is a revision with a receipt like any other security change.
 // Several scopes that ask are saved in one revision. It saves nothing and
 // reports false when a rule came while the card was open that denies the call
 // or asks what the card did not show: the answer would replace or outrank it.
 func (a *Authority) saveAlways(ctx context.Context, req Request, v Verdict) (bool, error) {
-	view, err := a.deps.Config.ReadConfig(ctx)
-	if err != nil {
-		return false, fmt.Errorf("could not read settings to save the rule: %w", err)
-	}
-	now := eachScope(req, func(one Request) Verdict { return a.evaluateScope(view.Security.Permissions, view.Revision, one) })
-	if now.Outcome == Deny || now.Outcome == Ask && !v.Answers(now) {
-		return false, nil
-	}
-	next := seam.SecurityConfig{Sandboxes: view.Security.Sandboxes, Egress: view.Security.Egress, Permissions: slices.Clone(view.Security.Permissions)}
+	edit := seam.AlwaysAllowEdit{Stands: func(live []seam.PermissionRule) bool {
+		now := eachScope(req, func(one Request) Verdict { return a.evaluateScope(live, 0, one) })
+		return now.Outcome == Allow || now.Outcome == Ask && v.Answers(now)
+	}}
 	for _, scope := range v.eachAsked(func(ask Verdict) string { return ask.GrantScope }) {
-		rule := seam.PermissionRule{Subject: v.GrantSubject, Agent: agentOrStar(req.Agent), Scope: scope, Level: seam.PermissionAlwaysAllow}
-		replaced := false
-		for i, existing := range next.Permissions {
-			if existing.Subject == rule.Subject && existing.Agent == rule.Agent && existing.Scope == rule.Scope {
-				next.Permissions[i].Level, replaced = rule.Level, true
-			}
-		}
-		if !replaced {
-			next.Permissions = append(next.Permissions, rule)
-		}
+		edit.Rules = append(edit.Rules, seam.PermissionRule{Subject: v.GrantSubject, Agent: agentOrStar(req.Agent), Scope: scope, Level: seam.PermissionAlwaysAllow})
 	}
 	receipt, err := a.deps.Config.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(),
-		Patch: seam.ConfigPatch{Security: &next}, Source: "permission_card"})
+		Patch: seam.ConfigPatch{AlwaysAllow: &edit}, Source: "permission_card"})
 	if err != nil {
 		return false, fmt.Errorf("could not save the Always allow rule: %w", err)
+	}
+	if receipt.ErrorCode == seam.CodeConfigConflict {
+		return false, nil
 	}
 	if receipt.Outcome != "applied" {
 		return false, fmt.Errorf("could not save the Always allow rule: %s", receipt.Message)
