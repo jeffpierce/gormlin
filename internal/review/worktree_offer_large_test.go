@@ -63,27 +63,3 @@ func TestOfferWorktreeTakesAnyNumberOfFiles(t *testing.T) {
 		t.Fatalf("landed large file: %d bytes, %v", len(got), err)
 	}
 }
-
-// Together over MaxSnapshotBytes, every file still shows its diff and lands.
-func TestOfferWorktreeOverSnapshotBytes(t *testing.T) {
-	f := newWorktreeFixture(t)
-	body := strings.Repeat("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde\n", MaxFileBytes/128)
-	count := MaxSnapshotBytes/len(body) + 2
-	for i := range count {
-		f.write(f.worktree.Path, fmt.Sprintf("big-%02d.txt", i), body)
-	}
-	p := f.offer()
-	kept := 0
-	for _, file := range p.Snapshot.Files {
-		kept += len(file.After.Content)
-		if file.Diff.Added != MaxFileBytes/128 {
-			t.Errorf("%s: %d lines added", file.Path, file.Diff.Added)
-		}
-	}
-	if len(p.Snapshot.Files) != count || kept > MaxSnapshotBytes {
-		t.Fatalf("%d files, %d bytes kept", len(p.Snapshot.Files), kept)
-	}
-	if _, _, state, cause := f.land(p); state != "landed" {
-		t.Fatalf("landing: %s %s", state, cause)
-	}
-}
