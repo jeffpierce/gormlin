@@ -105,7 +105,7 @@ func TestRuledWalkReadsOnlyWhatItJudged(t *testing.T) {
 						} else {
 							s.onJudged(test.judged, swap)
 						}
-						args := map[string]any{"action": action, "directory": test.directory, "pattern": "**/*"}
+						args := map[string]any{"action": action, "path": test.directory, "pattern": "**/*"}
 						if action == "search" {
 							args["pattern"] = "."
 						}
@@ -179,7 +179,7 @@ func TestRuledWalkReadsTheFileTheJudgedLinkLedTo(t *testing.T) {
 		if swapped {
 			s.onJudged("x/d/l.txt", func() { s.rename("x/d/l.txt", "aside.txt"); s.linkFile("shut/hidden.txt", "x/d/l.txt") })
 		}
-		result := s.call(seam.PermissionTierFull, map[string]any{"action": "search", "directory": "x", "pattern": "."})
+		result := s.call(seam.PermissionTierFull, map[string]any{"action": "search", "path": "x", "pattern": "."})
 		if swapped {
 			checkSwapped(t, result.Content, swapCase{shown: []string{"keep.txt", "open.txt"}, hidden: []string{"l.txt"}, denied: 1})
 		} else if !strings.Contains(result.Content, "needle fine") {
@@ -204,7 +204,7 @@ func TestRuledWalkJudgesWhatEachLinkLedTo(t *testing.T) {
 			s.check(os.Link(s.at("shut/hidden.txt"), s.at("fine.txt")))
 		}
 		s.onJudged("x/d/l1.txt", swap)
-		result := s.call(tier, map[string]any{"action": "search", "directory": "x", "pattern": "needle"})
+		result := s.call(tier, map[string]any{"action": "search", "path": "x", "pattern": "needle"})
 		if _, err := os.Stat(s.at("aside.txt")); err != nil {
 			t.Fatalf("%s: nothing was swapped: %s", tier, result.Content)
 		}
@@ -236,7 +236,7 @@ func TestWalkJudgesTheIgnoreFileEachLinkLedTo(t *testing.T) {
 				s.check(os.Link(s.at("shut/ig.txt"), s.at("ig.txt")))
 			}
 		}
-		result := s.call(tier, map[string]any{"action": "search", "directory": "x/i", "pattern": "needle"})
+		result := s.call(tier, map[string]any{"action": "search", "path": "x/i", "pattern": "needle"})
 		testHookBeforeEnumerate = nil
 		if !swapped || !strings.Contains(result.Content, "needle early") || !strings.Contains(result.Content, "needle late") {
 			t.Errorf("%s, swapped %v: %s", tier, swapped, result.Content)
@@ -247,7 +247,7 @@ func TestWalkJudgesTheIgnoreFileEachLinkLedTo(t *testing.T) {
 // The same for a root that is a file: a search of one named file.
 func TestRuledSearchOfOneFileReadsOnlyWhatWasDecided(t *testing.T) {
 	for _, tier := range []seam.PermissionTier{seam.PermissionTierPlan, seam.PermissionTierFull} {
-		args := map[string]any{"action": "search", "directory": "x/d/open.txt", "pattern": "needle"}
+		args := map[string]any{"action": "search", "path": "x/d/open.txt", "pattern": "needle"}
 		s := newSwapFixture(t)
 		s.decided = func() { s.rename("x/d", "d-aside"); s.link("shut", "x/d") }
 		checkSwapped(t, s.call(tier, args).Content, swapCase{hidden: []string{"open.txt"}, denied: 1})
@@ -280,7 +280,7 @@ func TestRuledWalkDoesNotHoldItsFoldersInPlace(t *testing.T) {
 	for _, directory := range []string{"x", "x/d"} {
 		s := newSwapFixture(t)
 		s.onJudged("x/d/open.txt", func() { s.rename("x/d", "x/d2") })
-		result := s.call(seam.PermissionTierFull, map[string]any{"action": "search", "directory": directory, "pattern": "needle"})
+		result := s.call(seam.PermissionTierFull, map[string]any{"action": "search", "path": directory, "pattern": "needle"})
 		if !strings.Contains(result.Content, "needle open") || !strings.Contains(result.Content, "needle seen") {
 			t.Errorf("from %s the walk lost its folder: %s", directory, result.Content)
 		}

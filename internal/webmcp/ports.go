@@ -15,6 +15,8 @@ type ActiveTab struct {
 	URL     string
 	Title   string
 	Private bool
+	// TitleFromFile: a local page reported Title, maybe one the tab has left.
+	TitleFromFile bool
 }
 
 type selectedTabKey struct{}

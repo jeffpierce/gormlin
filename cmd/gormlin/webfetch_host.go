@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
@@ -22,11 +23,12 @@ type cefFetchOpener struct {
 	host   *cef.Host
 	log    *slog.Logger
 	wiring *browserWiring
+	script string // when set, Extract returns this expression's value instead of the page text
 }
 
 func (o cefFetchOpener) Open(ctx context.Context, url, language string) (webfetch.Session, error) {
 	s := &cefFetchSession{out: make(chan webfetch.Event, 16), done: make(chan struct{}), retired: make(chan struct{}),
-		refused: make(chan webfetch.Event, 1), log: o.log}
+		refused: make(chan webfetch.Event, 1), log: o.log, script: o.script}
 	session, err := o.host.OpenFetchBrowser(ctx, url, language, func(session *cef.FetchSession) error {
 		return o.wiring.guardPrivateBrowser(ctx, session, &siteDriver{tabID: "fetch:" + session.Key().String(),
 			agent: browserEgressAgent(ctx), operation: tools.ExecutionContextFrom(ctx).OperationID, done: s.done,
@@ -47,9 +49,11 @@ type cefFetchSession struct {
 	out     chan webfetch.Event
 	done    chan struct{}
 	retired chan struct{}
-	refused chan webfetch.Event // the site rules ended the fetch
+	refused chan webfetch.Event // the refusal, on its way to the pump
+	refusal atomic.Pointer[webfetch.Event]
 	stop    sync.Once
 	log     *slog.Logger
+	script  string
 }
 
 // siteRefused hears of every request the site rules stop, on CEF's threads and
@@ -63,18 +67,27 @@ func (s *cefFetchSession) siteRefused(r cef.SiteRequest, err error) {
 	if errors.As(err, &denied) {
 		event.Aux = 1
 	}
-	select {
-	case s.refused <- event:
-	default: // the first refusal is the one that is told
+	s.refuse(event)
+}
+
+// refuse records that the site rules ended the fetch. The first refusal is the
+// one that is told.
+func (s *cefFetchSession) refuse(event webfetch.Event) {
+	if s.refusal.CompareAndSwap(nil, &event) {
+		s.refused <- event // holds one, and only one is ever sent
 	}
 }
 
-func (s *cefFetchSession) rulesArrived() {
-	select {
-	case s.refused <- webfetch.Event{Kind: webfetch.EventSiteRefused, Aux: 1,
-		Text: "You got your first site rule while this page was loading. Fetch it again to load it under your rules."}:
-	default:
+func (s *cefFetchSession) SiteRefusal() webfetch.Event {
+	if event := s.refusal.Load(); event != nil {
+		return *event
 	}
+	return webfetch.Event{}
+}
+
+func (s *cefFetchSession) rulesArrived() {
+	s.refuse(webfetch.Event{Kind: webfetch.EventSiteRefused, Aux: 1,
+		Text: "You got your first site rule while this page was loading. Fetch it again to load it under your rules."})
 }
 
 // pump translates browser events until the browser is destroyed or Close
@@ -88,6 +101,8 @@ func (s *cefFetchSession) pump() {
 			switch ev.Kind {
 			case cef.EventFetchLoadEnd:
 				kind = webfetch.EventLoadEnd
+			case cef.EventFetchCommit:
+				kind = webfetch.EventCommit
 			case cef.EventFetchLoadError:
 				select {
 				case refused := <-s.refused: // the refusal is why it failed
@@ -130,6 +145,7 @@ func (s *cefFetchSession) end(refused webfetch.Event) {
 }
 
 func (s *cefFetchSession) Events() <-chan webfetch.Event { return s.out }
+func (s *cefFetchSession) Commits() int                  { return s.session.Commits() }
 
 func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 	page, err := dom.NativeReadPage(ctx, s.session.Eval, "text", nil)
@@ -146,6 +162,9 @@ func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 // bridge in chunks; dom.NativeExtract logs its outcome and typed refusals, so
 // the per-chunk bridge receipts are quiet (DEBUG) unless a step fails.
 func (s *cefFetchSession) Extract(ctx context.Context, selector string) (dom.Extraction, error) {
+	if s.script != "" {
+		return webfetch.ExtractScript(ctx, s.session.Eval, s.script)
+	}
 	return dom.NativeExtract(quietNativeReads(ctx), s.session.Eval, dom.ExtractRequest{Kind: dom.ExtractKindText, Selector: selector}, nil)
 }
 

@@ -134,6 +134,11 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 			due = due.UTC()
 		}
 	}
+	if !item.Enabled && cmd.Enabled && item.IntervalSeconds == cmd.IntervalSeconds && item.Cron == cmd.Cron {
+		if due, err = s.resumeDue(item.ScheduleID, timing, due, time.Now().UTC()); err != nil {
+			return out, err
+		}
+	}
 	previous := *item
 	item.PausedBy = ""
 	if !cmd.Enabled {

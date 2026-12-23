@@ -104,7 +104,8 @@ func summarizeFS(args map[string]any) (string, string) {
 	switch action {
 	case "search":
 		pattern := stringValue(args, "pattern")
-		directory := firstNonEmpty(stringValue(args, "directory"), stringValue(args, "path"))
+		// Retained calls from before the path rename still use directory.
+		directory := firstNonEmpty(stringValue(args, "path"), stringValue(args, "directory"))
 		if pattern != "" && directory != "" {
 			return action, strconv.Quote(pattern) + " in " + directory
 		}
@@ -133,6 +134,9 @@ func summarizeBrowser(args map[string]any) (string, string) {
 	action := stringValue(args, "action")
 	if strings.HasPrefix(action, "webmcp_") {
 		target = stringValue(args, "tool")
+	}
+	if steps, ok := args["actions"].([]any); ok && action == "batch" {
+		target = strconv.Itoa(len(steps)) + " steps"
 	}
 	return action, target
 }

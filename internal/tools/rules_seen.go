@@ -28,6 +28,12 @@ func (s seenAt) covers(rulePath, callPath string) bool {
 	if real, err := pathid.ResolveLenient(rulePath); err == nil && spelledIn(callPath, real) {
 		return true
 	}
+	// A link the call acts on is known as itself, also to a rule that names it.
+	if at := s[callPath]; at != nil && leadsElsewhere(at) {
+		if own, err := os.Lstat(rulePath); err == nil && os.SameFile(own, at) {
+			return true
+		}
+	}
 	return pathid.CoversWith(rulePath, callPath, func(path string) (os.FileInfo, error) {
 		if info := s[path]; info != nil {
 			return info, nil
@@ -58,13 +64,13 @@ func (c *walkCall) seen() seenAt {
 	return seen
 }
 
-// addTo adds the place. A link a call acts on counts as what it led to, as it
-// does for a rule that names it.
+// addTo adds the place. A link a call acts on counts as itself, not as what it
+// leads to.
 func (p *CallPlace) addTo(seen seenAt) {
 	seen.add(p.Path, p.Info)
 	seen.add(p.Folder, p.FolderInfo)
 	if p.change != nil && p.change.entry != nil {
-		seen.add(p.change.entry.path, p.Info)
+		seen.add(p.change.entry.path, p.change.entry.info)
 		seen.add(p.change.entry.folder, p.change.entry.holds)
 	}
 }
@@ -72,13 +78,12 @@ func (p *CallPlace) addTo(seen seenAt) {
 func (b *ReadBoundary) seen() seenAt {
 	seen := seenAt{}
 	for _, place := range b.places() {
-		if place.real == nil {
-			continue
+		if place.real != nil {
+			seen.add(place.real.path, place.real.info)
+			seen.add(place.real.folder, place.real.holds)
 		}
-		seen.add(place.real.path, place.real.info)
-		seen.add(place.real.folder, place.real.holds)
 		if place.entry != nil {
-			seen.add(place.entry.path, place.real.info)
+			seen.add(place.entry.path, place.entry.info)
 			seen.add(place.entry.folder, place.entry.holds)
 		}
 	}

@@ -65,7 +65,7 @@ func specOf(keys ...string) string {
 
 // inFolder gives the agents full access, which starting a run needs, and their folder.
 func inFolder(dir string) rigOption {
-	return func(r *turnRig) { r.tier, r.workspace = seam.PermissionTierFull, dir }
+	return func(r *turnRig) { r.tier, r.folder = seam.PermissionTierFull, dir }
 }
 
 func (r *turnRig) newMain() seam.AttachmentCoordinate {

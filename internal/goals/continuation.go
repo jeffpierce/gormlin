@@ -39,6 +39,11 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			"boundary_command_id", obs.BoundaryCommandID, "cause", "stop_in_flight", "effect", "no continuation; the Stop saves the goal as stopped")
 		return stoppingDecision(obs), nil
 	}
+	if refused, err := s.refuseOvertakenChildWake(g, obs.BoundaryCommandID); err != nil {
+		return seam.GoalContinuationDecision{}, err
+	} else if refused {
+		return seam.GoalContinuationDecision{}, ErrContinuationInactive
+	}
 	// An asynchronous Resume kickoff must not act on a newer lifecycle or
 	// a newer decision. Exact decision replay above remains idempotent.
 	if obs.BoundaryCommandID != "" {

@@ -35,9 +35,8 @@ type turnRig struct {
 	t             testing.TB
 	ctx           context.Context
 	root          string
-	tier          seam.PermissionTier
-	workspace     string // the folder agents work in; the data root unless a test names a repository
 	mode          seam.ExecutionMode
+	tier          seam.PermissionTier
 	homes         *homes.Homes
 	conversations *conversation.Store
 	configuration *config.Authority
@@ -56,15 +55,15 @@ type turnRig struct {
 	ready         chan struct{}      // holds the executor's first pass, as the host does until it is published
 	parked        string             // a tool call that reads as a worker waiting for an answer
 	early         func(*turnRig)     // runs before the work executor starts and settles what a restart left
+	workspace     *rigWorkspace      // the runs' git repository, when a test gives one
+	folder        string             // the general workspace folder; the data root unless a test names another
 }
 
 type rigOption func(*turnRig)
 
-func nativeWorkers(r *turnRig) { r.mode = seam.ExecutionModeNativeAgent }
-
 func openTurnRig(t testing.TB, root string, script map[string][]reply, options ...rigOption) *turnRig {
 	t.Helper()
-	r := &turnRig{t: t, ctx: context.Background(), root: root, mode: seam.ExecutionModeOrdinary, logs: &rigLog{},
+	r := &turnRig{t: t, ctx: context.Background(), root: root, mode: seam.ExecutionModeOrdinary, tier: seam.PermissionTierPlan, logs: &rigLog{},
 		provider: &scriptedProvider{script: script, keys: map[seam.OpaqueID]string{}, last: map[seam.OpaqueID]seam.OpaqueID{}}}
 	for _, option := range options {
 		option(r)
@@ -117,7 +116,7 @@ func openTurnRig(t testing.TB, root string, script map[string][]reply, options .
 	fatal(err)
 	r.conversations.SetCurrentEndpoint(r.endpoint)
 	r.conversations.SetStandingAgentAuthority(r.configuration)
-	r.store, err = dag.NewStore(dag.StoreConfig{Homes: r.homes, Conversations: r.conversations, Configuration: r.configuration, Logger: r.log,
+	r.store, err = dag.NewStore(dag.StoreConfig{Homes: r.homes, Conversations: r.conversations, Configuration: r.configuration, Logger: r.log, ResolveWorkspace: r.workspace.resolver(r),
 		WorkerWaiting: func(op seam.OpaqueID, call string) bool {
 			return call == r.parked || r.messages != nil && r.messages.IsOperatorWaiting(op, call)
 		}})
@@ -181,10 +180,11 @@ func (r *turnRig) startMessages(revision uint64, desc providerconfig.RouteTypeDe
 	registry.RegisterJobsWorkerTool(taskcomplete.Definition(), taskcomplete.Handler(r.store))
 	registry.MustMountFamily(tools.DAGFamily, tools.Member{Def: toolsdag.Definition(), Handler: toolsdag.Handler(toolsdag.Config{Lifetime: r.ctx, Store: r.conversations, Control: r.store, Endpoint: r.endpoint, ReadConfig: r.configuration.Read, Reports: r.store, QualifyRouteModel: r.qualifyRoute})})
 	registry.MustMountFamily(tools.DAGFamily, tools.Member{Implicit: "task_hold", Wait: []string{"task_hold"}, Def: daghold.Definition(), Handler: daghold.Handler(rigHolds{r})})
-	r.messages = message.New(message.Config{Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: rigUsage{}, Classifier: rigClassifier{}, Tools: registry, Logger: r.log,
+	r.workspace.mount(r, registry)
+	r.messages = message.New(message.Config{Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: rigUsage{}, Classifier: rigClassifier{}, Tools: registry, Logger: r.log, ReadConversationWorkspace: r.conversations,
 		ConfigRevision: seam.ConfigRevisionInt(int64(revision)),
 		ReadAdmissionConfig: func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
-			return seam.ConfigRevisionInt(int64(revision)), seam.GeneralSettings{DefaultPermissionTier: cmp.Or(r.tier, seam.PermissionTierPlan), WorkspaceRoot: cmp.Or(r.workspace, r.root)}, nil
+			return seam.ConfigRevisionInt(int64(revision)), seam.GeneralSettings{DefaultPermissionTier: r.tier, WorkspaceRoot: cmp.Or(r.folder, r.root)}, nil
 		},
 		ReadRouteModelChoice: r.qualifyRoute})
 	t.Cleanup(r.messages.Close)

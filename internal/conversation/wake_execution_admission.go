@@ -1,7 +1,9 @@
 package conversation
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -56,4 +58,57 @@ func (s *Store) queuedHeartbeatWake(ctx context.Context, producer *WorkProducer,
 		}
 	}
 	return seam.WakeAdmission{}, false, nil
+}
+
+// FindHeartbeatWake checks an uncertain admission without creating work. Once
+// a turn takes an item the queue log can be empty; its durable admission still
+// names the exact occurrence, even when the turn never wrote a result.
+func (s *Store) FindHeartbeatWake(ctx context.Context, p *WorkProducer, source string) (seam.OpaqueID, *seam.InboxDelivery, error) {
+	if err := p.validFor(s); err != nil {
+		return "", nil, err
+	}
+	if p.identity.Kind != heartbeatOccurrenceProducer || source == "" {
+		return "", nil, producerUnavailable("heartbeat_producer_required")
+	}
+	cmd := seam.WakeCreateCommand{CommandID: p.identity.ResourceID, Destination: seam.ConversationCoordinate{ConversationID: p.identity.ConversationID}}
+	if wake, found, err := s.queuedHeartbeatWake(ctx, p, cmd); found || err != nil {
+		return wake.WorkOriginID, nil, err
+	}
+	if s.transcriptFiles == nil {
+		return "", nil, nil
+	}
+	for _, id := range s.rolloverChain(ctx, p.identity.ConversationID) {
+		results, _, admissions, err := s.transcriptFiles.TerminalResults(ctx, string(id))
+		if err != nil {
+			return "", nil, err
+		}
+		for op, line := range admissions {
+			// Occurrence IDs are opaque hex; skip unrelated turns without
+			// decoding their input and attachments.
+			if !bytes.Contains(line.Accepted, []byte(cmd.CommandID)) {
+				continue
+			}
+			var accepted seam.Accepted
+			if err := json.Unmarshal(line.Accepted, &accepted); err != nil {
+				return "", nil, err
+			}
+			for _, item := range accepted.InboxItems {
+				if item.Origin != "wake" || item.SourceRef != source || item.ItemID == "" {
+					continue
+				}
+				view := &seam.InboxDelivery{Item: item, Accepted: &accepted}
+				for _, result := range results {
+					if result.OperationID != op {
+						continue
+					}
+					if err := json.Unmarshal(result.Result, &view.Result); err != nil {
+						return "", nil, err
+					}
+				}
+				s.log.Info("conversation.wake.already_taken", "module", "conversation", "command_id", cmd.CommandID, "work_origin_id", item.ItemID, "conversation_id", id, "operation_id", op, "has_result", view.Result != nil)
+				return item.ItemID, view, nil
+			}
+		}
+	}
+	return "", nil, ctx.Err()
 }

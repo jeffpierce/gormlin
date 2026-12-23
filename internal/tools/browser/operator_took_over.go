@@ -24,7 +24,9 @@ func (f *Family) operatorTookOver(ctx context.Context, action string) error {
 	if f.TakeOperatorMark == nil {
 		return nil
 	}
-	refused := mutatingAction(action)
+	// A batch's read is no re-read: the agent sees it only after the later
+	// steps have acted, so it is turned away with them.
+	refused := mutatingAction(action) || batchActsLater(ctx)
 	control, taken := f.TakeOperatorMark(ctx, action, refused)
 	if !taken || !refused {
 		return nil

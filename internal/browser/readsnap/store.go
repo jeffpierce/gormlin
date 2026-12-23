@@ -58,6 +58,7 @@ type Meta struct {
 	IgnoredNodesCause     string
 	UnavailableRoles      map[string]string
 	TakenAt               time.Time
+	LoadUnfinished        bool // the page was read before it had finished loading
 	Walk                  WalkStats
 }
 

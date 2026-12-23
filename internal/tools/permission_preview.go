@@ -50,6 +50,9 @@ func previewValue(value any) string {
 	case map[string]any:
 		return fmt.Sprintf("{%d fields}", len(v))
 	case []any:
+		if names := stepNames(v); names != "" {
+			return fmt.Sprintf("[%d steps: %s]", len(v), names)
+		}
 		return fmt.Sprintf("[%d items]", len(v))
 	default:
 		return truncateRunes(fmt.Sprint(v), previewValueRunes)
@@ -62,4 +65,19 @@ func truncateRunes(value string, limit int) string {
 	}
 	runes := []rune(value)
 	return string(runes[:limit]) + "..."
+}
+
+// stepNames lists what a batch would do, so the operator does not approve a
+// bare count. It is empty for any other list.
+func stepNames(items []any) string {
+	names := make([]string, 0, len(items))
+	for _, item := range items {
+		step, _ := item.(map[string]any)
+		name := stringValue(step, "action")
+		if name == "" {
+			return ""
+		}
+		names = append(names, truncateRunes(name, 40))
+	}
+	return strings.Join(names, ", ")
 }

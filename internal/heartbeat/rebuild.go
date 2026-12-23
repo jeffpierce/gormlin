@@ -49,6 +49,9 @@ func (s *Store) rebuildLastSnapshot(saved *seam.HeartbeatSchedule, claim claimSn
 		o.State = seam.HeartbeatOccurrenceHeld
 	case o.WakeOriginID == "" && claim.OccurrenceID != "":
 		o.State = seam.HeartbeatOccurrencePending
+		if claim.Paused || !saved.Enabled {
+			o.HoldReason = PausedBeforeQueue
+		}
 		// This process queues it, so its wake will be this process's own.
 		delete(s.restored, string(o.OccurrenceID))
 	case claim.OccurrenceID != "":

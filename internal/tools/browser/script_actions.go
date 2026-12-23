@@ -41,6 +41,9 @@ func (f *Family) evaluate(ctx context.Context, params map[string]any) (tools.Too
 			"script_len", len(script), "read_error_code", code, "cause", err)
 		return tools.ToolResult{}, newError(CodeUnknown, "evaluate", "script evaluation failed: "+code, err)
 	}
+	if stepLeftDocument(ctx, evaluation.Context) {
+		return tools.ToolResult{}, ranOnNewPage("evaluate")
+	}
 	slog.InfoContext(ctx, "browser evaluate observed", "module", FamilyModule, "action", "evaluate", "receipt", true,
 		"script_len", len(script), "result_type", evaluation.Type, "result_len", len(evaluation.Value),
 		"truncated", evaluation.Truncated, "script_error", evaluation.Error != "", "elapsed_ms", time.Since(start).Milliseconds())
@@ -78,6 +81,9 @@ func (f *Family) selectOption(ctx context.Context, params map[string]any) (tools
 		slog.WarnContext(ctx, "browser select_option failed", "module", FamilyModule, "effect", "the tool call returned an error to the agent", "action", "select_option",
 			"selector_len", len(selector), "read_error_code", code, "cause", err)
 		return tools.ToolResult{}, newError(CodeUnknown, "select_option", "select failed: "+code, err)
+	}
+	if stepLeftDocument(ctx, selection.Context) {
+		return tools.ToolResult{}, ranOnNewPage("select_option")
 	}
 	slog.InfoContext(ctx, "browser select_option observed", "module", FamilyModule, "action", "select_option", "receipt", true,
 		"selector_len", len(selector), "matched", selection.Matched, "verified", selection.Verified, "refused", selection.Error != "")

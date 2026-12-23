@@ -28,7 +28,7 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 		return out, s.refuseAtAttemptBound(cmd.RunID, rv, cmd.Action)
 	}
 	if kind == holdKindNoVerdict {
-		return s.queueReviewerRerun(ctx, cmd, by, out)
+		return s.queueReviewerRerun(ctx, cmd, by, out, run)
 	}
 	var member *int
 	pinned := cmd.RetryChoice == "pinned"
@@ -59,7 +59,7 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 		}
 		minLevel = max(pool.Members[*member].LevelOf(), 0)
 	}
-	err = s.admissionMutate(ctx, cmd.RunID, func(r *runDoc) error {
+	err = s.saveReviewRetry(ctx, cmd, run, func(r *runDoc) error {
 		if useExactAdmissionRun(ctx, cmd.RunID) {
 			if err := qualifyRunPrincipal(r.Principal, cmd.Endpoint.PrincipalID); err != nil {
 				return err

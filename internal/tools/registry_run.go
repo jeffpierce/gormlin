@@ -14,6 +14,10 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 	if !ok {
 		return refusedResult(call.ID, "", "tool_not_registered", fmt.Sprintf("tool %q is not registered", call.Name)), nil
 	}
+	family, action, args := admissionPair(call)
+	if correction := FSDirectoryRenamed(family, action, args); correction != "" {
+		return refusedResult(call.ID, "ERR-TOOL-PATH", "argument_renamed", "ERR-TOOL-PATH: "+correction), nil
+	}
 	execution := ExecutionContextFrom(ctx)
 	execution.ToolCallID = call.ID
 	if h.jobsWorker && !IsJobsWorker(execution.AcceptedOrigin) {
@@ -23,7 +27,6 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 		return errorToolResultFromError(call.ID, err), nil
 	}
 	ctx = WithExecutionContext(ctx, execution)
-	family, action, args := admissionPair(call)
 	var workspaceRoots []string
 	if execution.WorkspaceRoot != "" {
 		workspaceRoots = []string{execution.WorkspaceRoot}
@@ -78,6 +81,7 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 		}
 		ctx = withTierAdmission(ctx, call.ID, family, action, boundApproval)
 	}
+	ctx = r.withLocalReads(ctx, execution, origin, call, family, action, args)
 	operatorWait := h.operatorWait || h.waitActions[action]
 	if execution.EnterTool == nil && operatorWait {
 		return hostFaultResult(call.ID, "operator_wait_unwired", "operator-wait tool authority is unavailable"), nil
@@ -93,6 +97,7 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 		execution.AuthorizeAction = func(actionCtx context.Context, nestedFamily, nestedAction string, nestedArgs map[string]any) error {
 			return r.authorizeNestedAction(actionCtx, call, execution, origin, workspaceRoots, nestedFamily, nestedAction, nestedArgs)
 		}
+		execution.RunNested = r.runNested
 		req := permissionRequest(runCtx, execution, origin, call, family, action, args, resource)
 		recheck := r.actionPermissionRecheck(runCtx, execution, req, boundApproval)
 		execution.RecheckActionPermission = func(launchCtx context.Context) error {
