@@ -156,7 +156,7 @@ func settlePermissionDecision(ctx context.Context, authority PermissionAuthority
 	decision, askErr := func() (decision toolperm.Decision, err error) {
 		defer func() {
 			if doneErr := safeToolCompletion(complete, ctx); doneErr != nil {
-				slog.WarnContext(ctx, "permission wait completion failed", "call_id", call.ID, "error", doneErr)
+				slog.WarnContext(ctx, "permission wait completion failed", "module", "tools", "tool_call_id", call.ID, "error", doneErr)
 				if err == nil {
 					err = doneErr
 				}

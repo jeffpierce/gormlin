@@ -164,28 +164,13 @@ func (f *File) Update(fn func(*Layout)) error {
 		return fmt.Errorf("%s: %w", f.path, err)
 	}
 	if f.repairPending {
-		// WriteJSON replaces the file, so a link retains the exact original bytes.
-		backup := f.path + ".bak"
-		for n := 1; ; n++ {
-			err := os.Link(f.path, backup)
-			if err == nil {
-				break
-			}
-			if !errors.Is(err, os.ErrExist) {
-				return fmt.Errorf("preserve damaged layout before replacement: %w", err)
-			}
-			src, err := os.Stat(f.path)
-			if err != nil {
-				return err
-			}
-			dst, err := os.Lstat(backup)
-			if err != nil {
-				return err
-			}
-			if os.SameFile(src, dst) {
-				break
-			} // Retry after a failed write.
-			backup = fmt.Sprintf("%s.bak.%d", f.path, n)
+		// The damaged original stays readable beside the file that replaces it.
+		raw, err := os.ReadFile(f.path)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(f.path+".bak", raw, 0o600); err != nil {
+			return fmt.Errorf("keep the damaged layout before replacing it: %w", err)
 		}
 	}
 	if err := f.store.WriteJSON(f.name, l); err != nil {
@@ -245,7 +230,7 @@ func (f *File) filterSavedTabs(l *Layout) {
 	}
 	skipped := len(l.Tabs) - len(kept)
 	if skipped > 0 && !f.repairPending {
-		slog.Warn("layout skipped unusable saved tabs", "path", f.path, "skipped", skipped, "missing_id", missingID, "missing_url", missingURL)
+		slog.Warn("layout skipped unusable saved tabs", "module", "layout", "path", f.path, "skipped", skipped, "missing_id", missingID, "missing_url", missingURL)
 	}
 	f.repairPending = skipped > 0
 	clear(l.Tabs[len(kept):])
