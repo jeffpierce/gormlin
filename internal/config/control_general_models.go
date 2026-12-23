@@ -73,5 +73,8 @@ func applyModelAndMemoryGeneral(c Config, general *seam.GeneralPatch) (Config, e
 		}
 		c.WebSearchBraveKey = *general.WebSearchBraveKey
 	}
+	if general.WebSearchDuckDuckGoFallback != nil {
+		c.WebSearchDuckDuckGoFallback = *general.WebSearchDuckDuckGoFallback
+	}
 	return c, nil
 }

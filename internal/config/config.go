@@ -135,6 +135,9 @@ type Config struct {
 	// WebSearchBraveKey is the Brave Search API key web_search uses. Plaintext in
 	// memory, protected on disk (web_search_key.go); never shown by the view.
 	WebSearchBraveKey string `json:"WebSearchBraveKey,omitempty"`
+	// WebSearchDuckDuckGoFallback lets web_search answer from DuckDuckGo when
+	// Brave can't. Off by default.
+	WebSearchDuckDuckGoFallback bool `json:"WebSearchDuckDuckGoFallback,omitempty"`
 	// Nil marks a legacy snapshot; explicit zero settings remain distinguishable.
 	ContextCompaction *seam.ContextCompactionSettings `json:"ContextCompaction,omitempty"`
 	// PalaceToolFaces is the `palace_tool_faces` list: one entry per Palace tool

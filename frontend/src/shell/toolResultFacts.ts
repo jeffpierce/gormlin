@@ -168,7 +168,8 @@ function specificResult(name: string, action: string, rows: Row[], rawArguments?
     return describeBrowserResult(action, rows[0] ?? null);
   }
   if (name === 'web_search') {
-    const count = observedCount(rows); if (count !== null) return `${count} ${count === 1 ? 'result' : 'results'} returned`;
+    const count = observedCount(rows); const reason = text(rows[0] ?? null, 'fallback_reason');
+    if (count !== null) return `${count} ${count === 1 ? 'result' : 'results'} returned${reason ? ` from DuckDuckGo. ${reason}` : ''}`;
   }
   if (name === 'skill') {
     const loaded = text(rows[0] ?? null, 'name'); if (action === 'load' && loaded) return `Loaded “${short(loaded)}”`;
@@ -293,7 +294,7 @@ export function describeToolFailure(raw: string | undefined): string {
   // Without a message, show the outcome and reason instead of raw JSON.
   const cause = text(structured, 'message', 'cause', 'error') || (structured === null ? raw : '');
   const cleaned = cause.replace(/\bERR-[A-Z0-9-]+\s*:?\s*/g, '').trim();
-  if (cleaned !== '' && !/^\{?\s*"?code"?\s*:/.test(cleaned)) return short(cleaned, code === 'ERR-WEB-SEARCH-QUOTA' ? 220 : 120);
+  if (cleaned !== '' && !/^\{?\s*"?code"?\s*:/.test(cleaned)) return short(cleaned, code.startsWith('ERR-WEB-SEARCH-') ? 220 : 120);
   if (structured !== null && code !== '' && !code.startsWith('ERR-')) return short(`${words(text(structured, 'outcome') || 'failed')}: ${words(code)}`, 120);
   if (code) return errorCauses[code] ?? 'Gormlin reported a technical problem; the cause was not available';
   return 'Gormlin could not complete the request; no readable cause was returned';

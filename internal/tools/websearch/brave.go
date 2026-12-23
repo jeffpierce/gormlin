@@ -22,7 +22,8 @@ type braveFailure struct {
 	code         string
 	status       int
 	resetDelay   time.Duration
-	quotaMessage string
+	quotaMessage string // what ran out
+	quotaRetry   string // when Brave can answer again
 }
 
 func (e braveFailure) Error() string { return e.code }
@@ -63,17 +64,21 @@ func braveLimit(response *http.Response) braveFailure {
 		if delay := resetWindow(reset, 1); delay > 0 {
 			when = "on " + time.Now().UTC().Add(delay).Format(time.DateOnly) + " UTC"
 		}
-		failure.quotaMessage = "Brave's monthly search quota is used up. Retrying won't help until it resets " + when + "."
+		failure.quotaMessage = "Brave's monthly search quota is used up."
+		failure.quotaRetry = "Retrying won't help until it resets " + when + "."
 	case "CREDIT_EXHAUSTED":
-		failure.quotaMessage = "Brave has too little prepaid credit. Retrying won't help until the account is topped up."
+		failure.quotaMessage = "Brave has too little prepaid credit."
+		failure.quotaRetry = "Retrying won't help until the account is topped up."
 	case "USAGE_LIMIT_EXCEEDED":
-		failure.quotaMessage = "Brave reached the account owner's monthly limit. Retrying won't help until it resets or the owner raises it."
+		failure.quotaMessage = "Brave reached the account owner's monthly limit."
+		failure.quotaRetry = "Retrying won't help until it resets or the owner raises it."
 	default:
 		if code == "RATE_LIMITED" || response.StatusCode == http.StatusTooManyRequests {
 			failure.code = "ERR-WEB-SEARCH-RATE-LIMIT"
 			failure.resetDelay = resetWindow(reset, 0)
 		} else {
-			failure.quotaMessage = "Brave reported an account limit or billing problem. Retrying won't help until the account's billing or limits change."
+			failure.quotaMessage = "Brave reported an account limit or billing problem."
+			failure.quotaRetry = "Retrying won't help until the account's billing or limits change."
 		}
 	}
 	return failure
