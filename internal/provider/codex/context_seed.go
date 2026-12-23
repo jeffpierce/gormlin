@@ -18,6 +18,9 @@ type threadSeed struct {
 	// imageNotes counts earlier images that travel as a text note: only the
 	// current input's images are native image inputs.
 	imageNotes int
+	// goalBlocksOmitted counts earlier turns' goal blocks left out: the
+	// host instructions carry the current goal.
+	goalBlocksOmitted int
 }
 
 // carries reports whether this request starts a prepared thread with
@@ -30,8 +33,8 @@ func seedFrom(req seam.DispatchRequest) (threadSeed, error) {
 	if !req.NativeThreadSeedPrepared {
 		return threadSeed{}, nil
 	}
-	seed := threadSeed{summary: req.ContextSummary, entries: len(req.History.Entries)}
-	history := req.History.WithRetainedSentKeyframes()
+	history, omitted := req.History.NativeSeedHistory()
+	seed := threadSeed{summary: req.ContextSummary, entries: len(history.Entries), goalBlocksOmitted: omitted}
 	for i, entry := range history.Entries {
 		path := fmt.Sprintf("conversation_so_far[%d]", i)
 		if entry.WorkingTurns != nil {

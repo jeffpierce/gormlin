@@ -89,3 +89,21 @@ func (job *dispatchJob) sentHarnessAppends() []seam.HostPromptAppend {
 func cloneHostPromptAppends(appends []seam.HostPromptAppend) []seam.HostPromptAppend {
 	return append([]seam.HostPromptAppend(nil), appends...)
 }
+
+// Materialize only after policy admission: a parked request must retain the
+// typed frames, not a JSON copy of blocks stripped of HostPromptMetadata.
+func (job *dispatchJob) freezeProviderPrompt(req *seam.DispatchRequest) {
+	if req.Binding.ExecutionMode != seam.ExecutionModeOrdinary {
+		job.preserveSentHarnessKeyframe(req)
+		job.freezeHarnessKeyframe(req.Keyframe)
+		return
+	}
+	job.freezeHarnessKeyframe(req.Keyframe)
+	job.keyframe.appends = cloneHostPromptAppends(req.HostPromptAppends)
+	req.History = req.History.WithRetainedContextSummary(req.ContextSummary).WithRetainedSentKeyframes()
+	req.ContextSummary = ""
+	// The usage estimate sees the rendered blocks; do not count them twice.
+	for i := range req.History.Entries {
+		req.History.Entries[i].SentKeyframe, req.History.Entries[i].HostPromptAppends = nil, nil
+	}
+}

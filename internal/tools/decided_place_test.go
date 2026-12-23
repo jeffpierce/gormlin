@@ -135,7 +135,7 @@ func TestFSNewFileInAFolderMadeSinceTheDecision(t *testing.T) {
 // name leads there: the folder is the same one, and it is not where it was.
 func TestFSRefusesTheDecidedFolderAtAnotherPlace(t *testing.T) {
 	for _, args := range []map[string]any{{"action": "read", "path": "a/x.txt"}, {"action": "write", "path": "a/x.txt", "content": "new"},
-		{"action": "list", "directory": "a", "pattern": "*"}, {"action": "delete", "path": "a/x.txt"}} {
+		{"action": "list", "path": "a", "pattern": "*"}, {"action": "delete", "path": "a/x.txt"}} {
 		f := newDecidedFixture(t)
 		f.rule("fs", f.at("denied"), seam.PermissionDeny)
 		f.afterDecision = func() {
@@ -170,7 +170,7 @@ func TestFSListPatternFolderIsDecidedAbout(t *testing.T) {
 // A folder the pattern names below the directory has its own decision: it can
 // be a link to a folder with rules of its own, also one put there since.
 func TestFSListPatternBelowTheDirectoryIsDecidedAbout(t *testing.T) {
-	below := map[string]any{"action": "list", "directory": "a", "pattern": "to/d/*.txt"}
+	below := map[string]any{"action": "list", "path": "a", "pattern": "to/d/*.txt"}
 	for _, level := range []seam.PermissionLevel{seam.PermissionDeny, seam.PermissionAsk} {
 		f := newDecidedFixture(t)
 		linkDir(t, f.at("other"), f.at("a/to"))
@@ -195,7 +195,7 @@ func TestFSListPatternBelowTheDirectoryIsDecidedAbout(t *testing.T) {
 	// One Ask rule for both folders is one question.
 	f = newDecidedFixture(t)
 	f.rule("fs", f.at("a"), seam.PermissionAsk)
-	if result := f.call("fs", map[string]any{"action": "list", "directory": "a", "pattern": "d/*.txt"}); result.IsError || f.asked != 1 {
+	if result := f.call("fs", map[string]any{"action": "list", "path": "a", "pattern": "d/*.txt"}); result.IsError || f.asked != 1 {
 		t.Errorf("asked %d times: %s", f.asked, result.Content)
 	}
 }

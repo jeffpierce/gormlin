@@ -76,3 +76,21 @@ func TestPrivatePopupSettingAppliesOnItsOwn(t *testing.T) {
 		}
 	}
 }
+
+func TestDuckDuckGoFallbackSettingAppliesOnItsOwn(t *testing.T) {
+	cfg := Defaults()
+	if generalSettings(cfg).WebSearchDuckDuckGoFallback {
+		t.Fatal("the DuckDuckGo fallback should be off by default")
+	}
+	for _, on := range []bool{true, false} {
+		patch := seam.ConfigPatch{General: &seam.GeneralPatch{WebSearchDuckDuckGoFallback: &on}}
+		var err error
+		cfg, err = applyPatch(cfg, seam.ConfigApplyCommand{Source: "test", Patch: patch})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := generalSettings(cfg).WebSearchDuckDuckGoFallback; got != on {
+			t.Fatalf("DuckDuckGo fallback = %t, want %t", got, on)
+		}
+	}
+}

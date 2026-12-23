@@ -9,13 +9,16 @@ import (
 )
 
 type braveResponse struct {
-	Web struct {
-		Results []struct {
-			Title       string `json:"title"`
-			URL         string `json:"url"`
-			Description string `json:"description"`
-		} `json:"results"`
-	} `json:"web"`
+	Web braveResults `json:"web"`
+}
+
+// braveResults is also the shape DuckDuckGoReader returns.
+type braveResults struct {
+	Results []struct {
+		Title       string `json:"title"`
+		URL         string `json:"url"`
+		Description string `json:"description"`
+	} `json:"results"`
 }
 
 type Result struct {

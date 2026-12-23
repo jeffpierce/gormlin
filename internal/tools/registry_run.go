@@ -14,13 +14,16 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 	if !ok {
 		return refusedResult(call.ID, "", "tool_not_registered", fmt.Sprintf("tool %q is not registered", call.Name)), nil
 	}
+	family, action, args := admissionPair(call)
+	if correction := FSDirectoryRenamed(family, action, args); correction != "" {
+		return refusedResult(call.ID, "ERR-TOOL-PATH", "argument_renamed", "ERR-TOOL-PATH: "+correction), nil
+	}
 	execution := ExecutionContextFrom(ctx)
 	execution.ToolCallID = call.ID
 	if err := checkOperatorGrant(ctx, execution); err != nil {
 		return errorToolResultFromError(call.ID, err), nil
 	}
 	ctx = WithExecutionContext(ctx, execution)
-	family, action, args := admissionPair(call)
 	var workspaceRoots []string
 	if execution.WorkspaceRoot != "" {
 		workspaceRoots = []string{execution.WorkspaceRoot}

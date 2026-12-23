@@ -18,7 +18,7 @@ func TestHostGoalControlBeforeRealToolTail(t *testing.T) {
 		HostGoalControlEvents: events, Keyframe: "host keyframe"}
 	got := req.CurrentPromptInput()
 	if len(got.Blocks) != 5 || !got.Blocks[1].HostGoalControlMetadata ||
-		got.Blocks[1].Text != HostGoalControlPrompt("current", events, false) ||
+		got.Blocks[1].Text != HostGoalControlPrompt("current", events) ||
 		got.Blocks[2].Text != "\n\nhost keyframe" || got.Blocks[3].Type != ContentBlockToolUse {
 		t.Fatalf("host control was not separate from source and real tail: %#v", got.Blocks)
 	}
@@ -26,7 +26,7 @@ func TestHostGoalControlBeforeRealToolTail(t *testing.T) {
 		t.Fatal("projection changed canonical accepted input")
 	}
 	for range 2 {
-		got = WithHostGoalControl(got, "current", events, false)
+		got = WithHostGoalControl(got, "current", events)
 	}
 	count := 0
 	for _, block := range got.Blocks {
