@@ -218,6 +218,9 @@ func readRefusalAdvice(family, reason string) string {
 	if strings.Contains(reason, readReplacedWords) {
 		return "Try again; if it happens again, another program is changing that place."
 	}
+	if strings.HasSuffix(reason, readRuledOutWords) {
+		return "Ask the operator to change the rule if you need it."
+	}
 	if strings.HasPrefix(reason, readRefusalPrefix+"no credential locations") {
 		return "Credential locations are never read in project mode; only full access reads them."
 	}

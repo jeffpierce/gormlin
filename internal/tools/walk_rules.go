@@ -22,9 +22,9 @@ type PathRuleAuthority interface {
 
 var _ PathRuleAuthority = (*toolperm.Authority)(nil)
 
-// walkCall is one fs list, search, delete or move as the permission authority
-// sees it, at every access level: the entries it meets are decided as a direct
-// call of the same action would be.
+// walkCall is one fs call as the permission authority sees it, at every access
+// level: the entries it meets are decided as a direct call of the same action
+// would be.
 type walkCall struct {
 	paths     func() []string
 	evaluate  func(paths ...string) toolperm.Verdict
@@ -33,7 +33,7 @@ type walkCall struct {
 	operation string
 	action    string
 	answered  []toolperm.Verdict // Asks the operator allowed in this call
-	places    []*walkPlace       // what was decided about, with no read boundary
+	places    []*CallPlace       // what was decided about, with no read boundary
 }
 
 type walkCallKey struct{}
@@ -42,13 +42,16 @@ func (r *Registry) withWalkCall(ctx context.Context, execution ExecutionContext,
 	r.mu.RLock()
 	authority := r.permission
 	r.mu.RUnlock()
-	if authority == nil || family != "fs" || action != "list" && action != "search" && action != "delete" && action != "move" {
+	if family == "artifact" {
+		family, action = "fs", "read" // it takes its source file by the fs.read rules
+	}
+	if authority == nil || family != "fs" {
 		return ctx
 	}
 	rules, ok := authority.(PathRuleAuthority)
 	if !ok {
-		slog.WarnContext(ctx, "fs walk cannot see the operator's folder rules", "module", "tools", "action", action,
-			"operation_id", origin.OperationID, "cause", "the permission authority does not name its path rules", "effect", "denied entries inside a folder are not seen")
+		slog.WarnContext(ctx, "fs call cannot see the operator's folder rules", "module", "tools", "action", action,
+			"operation_id", origin.OperationID, "cause", "the permission authority does not name its path rules", "effect", "denied entries inside a folder are not seen, and a path swapped after the decision is not noticed")
 		return ctx
 	}
 	req := permissionRequest(ctx, execution, origin, call, family, action, nil, Resource{})
@@ -94,7 +97,7 @@ func HasPathRules(ctx context.Context) bool {
 type WalkRules struct {
 	call        *walkCall
 	root        string
-	place       *walkPlace // nil when a read boundary holds the root, or none was recorded
+	place       *CallPlace // nil when real was given: something else holds the root
 	points      []rulePoint
 	files       bool            // a rule can be about a single file
 	shown       map[string]bool // by real path of a folder
@@ -116,13 +119,10 @@ func NewWalkRules(ctx context.Context, root, real string) *WalkRules {
 	if !HasPathRules(ctx) {
 		return nil
 	}
-	var place *walkPlace
+	var place *CallPlace
 	if real == "" {
-		if place = walkCallFrom(ctx).placeOf(root); place != nil {
-			real = place.path
-		} else {
-			real = scopePath(root, nil)
-		}
+		place = walkCallFrom(ctx).placeToOpen(root)
+		real = place.Path
 	}
 	w := &WalkRules{call: walkCallFrom(ctx), root: real, place: place, shown: map[string]bool{real: true}}
 	for _, raw := range w.call.paths() {

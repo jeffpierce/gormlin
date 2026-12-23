@@ -64,17 +64,14 @@ func decidedScopes(ctx context.Context, resource Resource, roots []string) []str
 	case "path":
 		boundary := ReadBoundaryFrom(ctx)
 		if boundary == nil {
-			if place := walkCallFrom(ctx).placeOf(lexicalScope(resource.Primary, roots)); place != nil {
-				return []string{"path:" + place.path}
-			}
-			return nil
+			paths = walkCallFrom(ctx).decidedPaths(resource, roots)
+			break
 		}
 		if len(boundary.places()) == 0 {
 			return nil
 		}
-		paths = boundary.decidedPaths(resource.Primary, roots)
-		if resource.Secondary != "" {
-			paths = append(paths, boundary.decidedPaths(resource.Secondary, roots)...)
+		for _, raw := range resource.paths() {
+			paths = append(paths, boundary.decidedPaths(raw, roots)...)
 		}
 	}
 	var scopes []string
@@ -108,7 +105,7 @@ func sameAsk(a, b toolperm.Verdict) bool {
 }
 
 // answeredInCall reports an Ask by a rule the operator already answered with
-// yes for this list or search.
+// yes for this call.
 func answeredInCall(ctx context.Context, verdict toolperm.Verdict) bool {
 	call := walkCallFrom(ctx)
 	return call != nil && call.answeredYes(verdict)

@@ -89,6 +89,10 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 			return r.authorizeNestedAction(actionCtx, call, execution, origin, workspaceRoots, nestedFamily, nestedAction, nestedArgs)
 		}
 		req := permissionRequest(runCtx, execution, origin, call, family, action, args, resource)
+		if made := walkCallFrom(runCtx); made != nil && len(made.places) > 0 && ActionClass(family, action) != ActionRead {
+			// A delete is checked again right before it, by where its path leads then.
+			req.Scopes = permissionScopes(resource, origin.WorkspaceRoots)
+		}
 		recheck := r.actionPermissionRecheck(runCtx, execution, req, boundApproval)
 		execution.RecheckActionPermission = func(launchCtx context.Context) error {
 			if folder != nil {

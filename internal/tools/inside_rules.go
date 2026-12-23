@@ -45,7 +45,7 @@ func (e *InsideRefusal) ToolFailureEvidence() *Failure {
 // to, when the operator's rules do not allow this agent to do that with
 // something inside it. info is the folder the call holds. It never asks.
 func CheckInside(ctx context.Context, path string, info os.FileInfo, to string) error {
-	rules := NewWalkRules(ctx, path, "")
+	rules := NewWalkRules(ctx, path, scopePath(path, nil))
 	if rules == nil {
 		return nil
 	}

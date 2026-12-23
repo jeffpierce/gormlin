@@ -71,14 +71,15 @@ func readDenied(err error) bool {
 
 // OpenRead opens path for an fs read. At the Project tier the boundary opens
 // it and confirms the open handle is where the check looked, so a link changed
-// after the check cannot lead the read out. A refusal is a CodeDenied tool
-// error in plain words; an open failure is returned as is.
+// after the check cannot lead the read out. At the others the file is the one
+// the operator's path rules decided about, when there are any. A refusal is a
+// CodeDenied tool error in plain words; an open failure is returned as is.
 func OpenRead(ctx context.Context, action, path string) (*os.File, error) {
-	boundary := tools.ReadBoundaryFrom(ctx)
-	if boundary == nil {
-		return os.Open(path)
+	open := func(path string) (*os.File, tools.ReadVerdict, error) { return tools.OpenDecided(ctx, path) }
+	if boundary := tools.ReadBoundaryFrom(ctx); boundary != nil {
+		open = boundary.OpenDecided
 	}
-	file, verdict, err := boundary.OpenDecided(path)
+	file, verdict, err := open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +97,10 @@ func readRefused(ctx context.Context, action string, verdict tools.ReadVerdict) 
 }
 
 func logReadRefusal(ctx context.Context, action string, verdict tools.ReadVerdict) {
-	slog.InfoContext(ctx, "fs read refused by the project read boundary", append([]any{"module", fsModule, "action", action,
+	message := "fs read refused by the project read boundary"
+	if verdict.Rule == tools.ReadRulePermission {
+		message = "fs read refused: its path does not lead to a file the operator's rules decided about"
+	}
+	slog.InfoContext(ctx, message, append([]any{"module", fsModule, "action", action,
 		"operation_id", string(tools.ExecutionContextFrom(ctx).OperationID), "decision", "refused", "receipt", true}, verdict.Attrs()...)...)
 }
