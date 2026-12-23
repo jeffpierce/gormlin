@@ -140,6 +140,12 @@ func Estimate(req seam.DispatchRequest) int64 {
 	var b strings.Builder
 	b.WriteString(req.ContextSummary)
 	b.WriteString(req.Keyframe)
+	for _, addition := range req.HostPromptAppends {
+		b.WriteString(addition.Text)
+	}
+	if req.Binding.ExecutionMode == seam.ExecutionModeOrdinary {
+		req.History = req.History.WithRetainedSentKeyframes()
+	}
 	b.WriteString(seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents, false))
 	b.WriteString(provider.HostContextInstructions(req))
 	if req.History.Recovery != nil {

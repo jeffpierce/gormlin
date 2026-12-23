@@ -115,6 +115,12 @@ func restorePolicyRequest(state policyRequestState, runtime seam.DispatchRequest
 	runtime.Command.Input = detached.Input
 	runtime.Command.InboxBatch = detached.InboxBatch
 	runtime.History = detached.History
+	for i, frame := range detached.HistoryFrames {
+		if i < 0 || i >= len(runtime.History.Entries) {
+			return runtime, errors.New("message: parked host frame outside retained history")
+		}
+		runtime.History.Entries[i].SentKeyframe, runtime.History.Entries[i].HostPromptAppends = frame.Keyframe, frame.Appends
+	}
 	runtime.History.Recovery = detached.Recovery
 	runtime.WorkingTurns = detached.WorkingTurns
 	runtime.ContextSummary = detached.ContextSummary

@@ -78,7 +78,13 @@ func hostContextSections(req seam.DispatchRequest) []hostSection {
 	} else if linkedProject {
 		sections = append(sections, hostSection{text: "This project is a linked git worktree. Its repository's git folder is outside the project, and your commands can only read it: git status, log and diff work, but committing and any other git command that writes to the repository needs Full mode."})
 	}
-	return append(sections, hostSection{req.GoalInstructions, true}, hostSection{RelatedGoalContextInstructions(req.RelatedGoalContext), true},
+	// Replay routes carry this policy in the turn's host append. Keep the
+	// accepted text on the request for diagnostics, not the system prefix.
+	goal := req.GoalInstructions
+	if req.Binding.ExecutionMode == seam.ExecutionModeOrdinary {
+		goal = ""
+	}
+	return append(sections, hostSection{goal, true}, hostSection{RelatedGoalContextInstructions(req.RelatedGoalContext), true},
 		hostSection{text: media}, hostSection{text: req.SkillsIndex})
 }
 

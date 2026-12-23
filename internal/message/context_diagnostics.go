@@ -24,7 +24,7 @@ func (a *Authority) logPreparedContext(job *dispatchJob, source, prepared seam.D
 	if prepared.Continuation != nil {
 		nativeCheckpointID = prepared.Continuation.Decision.NativeContextCheckpointID
 	}
-	if checkpoint == nil && nativeCheckpointID == "" && len(goalPolicy) == 0 {
+	if checkpoint == nil && nativeCheckpointID == "" && len(goalPolicy) == 0 && lastGoalAppend(prepared.HostPromptAppends) == "" {
 		return
 	}
 	inputBytes, inputDigest := preparedContextDigest(prepared)
@@ -40,6 +40,7 @@ func (a *Authority) logPreparedContext(job *dispatchJob, source, prepared seam.D
 		"host_checkpoint_id", checkpointID, "covered_generation", coveredGeneration,
 		"native_checkpoint_id", nativeCheckpointID,
 		"goal_id", goalID, "goal_revision", goalRevision,
+		"goal_policy_location", goalPromptLocation(prepared),
 		"goal_policy_present", len(goalPolicy) > 0, "goal_policy_bytes", len(goalPolicy),
 		"goal_policy_sha256", hex.EncodeToString(goalDigest[:]),
 		"projected_context_bytes", inputBytes, "projected_context_sha256", inputDigest,
@@ -53,6 +54,9 @@ type providerContextEntry struct {
 }
 
 func preparedContextDigest(req seam.DispatchRequest) (int, string) {
+	if req.Binding.ExecutionMode == seam.ExecutionModeOrdinary {
+		req.History = req.History.WithRetainedSentKeyframes()
+	}
 	entries := make([]providerContextEntry, 0, len(req.History.Entries))
 	for _, entry := range req.History.Entries {
 		entries = append(entries, providerContextEntry{Input: entry.Input, Response: entry.Response, WorkingTurns: entry.WorkingTurns})

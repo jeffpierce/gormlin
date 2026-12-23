@@ -56,3 +56,14 @@ func TestHostContextInstructionsRequireActualGoalControlEvents(t *testing.T) {
 		t.Fatal("actual retained lifecycle events lost their host instruction boundary")
 	}
 }
+
+func TestGoalPromptHostChannels(t *testing.T) {
+	req := seam.DispatchRequest{Binding: seam.BindingCoordinate{ExecutionMode: seam.ExecutionModeOrdinary}, GoalInstructions: "active goal"}
+	if opening, closing := SplitHostContextInstructions(req); opening != "" || closing != "" || HostContextInstructions(req) != "" {
+		t.Fatal("ordinary goal escaped into host instructions")
+	}
+	req.Binding.ExecutionMode = seam.ExecutionModeNativeAgent
+	if HostContextInstructions(req) != req.GoalInstructions {
+		t.Fatal("native thread lost its goal")
+	}
+}
