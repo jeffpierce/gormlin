@@ -7,81 +7,169 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// interruptGuard is the store's answer to "may this actor interrupt that
-// operation", asked before anything is written.
-type interruptGuard interface {
-	InterruptAllowed(context.Context, seam.LiveControlActor, seam.OpaqueID) (bool, error)
+// steerStore is the conversation store's side of a steer.
+type steerStore interface {
+	seam.InboxControlStore
+	// SteerAllowed refuses an actor who may not steer the operation.
+	SteerAllowed(ctx context.Context, actor seam.LiveControlActor, operation seam.OpaqueID) error
+	// TaskSteerTarget resolves a steer addressed to any turn of a Jobs attempt
+	// to the attempt's newest operation. isTask is false for every other
+	// operation; an attempt that is over is refused.
+	TaskSteerTarget(ctx context.Context, req seam.LiveControlBegin) (operation seam.OpaqueID, isTask bool, err error)
+	// KeepForNextTurn leaves the queued steer to the turn after the one it cuts;
+	// false when the running turn has already taken it.
+	KeepForNextTurn(command seam.OpaqueID) bool
+	// WithdrawTaskHold closes the attempt's open task_hold for a queued steer.
+	// It refuses, and takes the steer back out of the queue, when the attempt
+	// ended meanwhile.
+	WithdrawTaskHold(ctx context.Context, command seam.LiveControlCommand) (*seam.WithdrawnHold, error)
+	// NoteSteer records on the steer's receipt what it did.
+	NoteSteer(command seam.OpaqueID, disposition string, moved []seam.OpaqueID, hold *seam.WithdrawnHold) (seam.LiveControlCommand, error)
 }
 
-// controlInboxSteer delivers a steer. A graceful steer is a queue: it goes into
-// the worker at once when it can, else waits for the next boundary. A forceful
-// steer acts first: it cancels the operation, then queues its text, so the
-// interrupt never waits behind the queue's durable write.
-//
-// A Jobs worker's steer goes to its task instead (inbox_task_steer.go).
-func (a *Authority) controlInboxSteer(ctx context.Context, store seam.InboxControlStore, req seam.LiveControlBegin) (seam.LiveControlCommand, error) {
-	started := time.Now()
-	if tasks, ok := a.store.(taskSteerStore); ok {
-		operation, isTask, err := tasks.TaskSteerTarget(ctx, req)
-		if err != nil {
-			return seam.LiveControlCommand{}, err
-		}
-		if isTask {
-			req.Target.OperationID = operation
-			if req.Mode == "forceful" {
-				return a.interruptTaskTurn(ctx, store, tasks, req, started)
-			}
-		}
+// controlInboxSteer makes the agent read a steer now. Its text is queued first,
+// so a text that cannot be queued disturbs nothing. Then the commands the agent
+// waits on move to the background and it reads the text in the same turn; if it
+// is writing, or waits on something that cannot be moved, the turn is cut and
+// the text opens the next one; if it sits between two calls, the boundary it is
+// at takes the text.
+func (a *Authority) controlInboxSteer(ctx context.Context, store steerStore, req seam.LiveControlBegin) (seam.LiveControlCommand, error) {
+	arrived, by := time.Now(), liveControlActor(req.Actor)
+	refused := func(err error) (seam.LiveControlCommand, error) {
+		a.logWith(req.Target.OperationID, "").Info("steer refused", "receipt", true, "control_command_id", req.CommandID, "steered_by", by,
+			"cause", err.Error(), "effect", "the agent's turn goes on")
+		return seam.LiveControlCommand{}, err
 	}
-	interruptedFirst := req.Mode == "forceful" && a.interruptFirst(ctx, store, req)
-	if !interruptedFirst {
+	operation, isTask, err := store.TaskSteerTarget(ctx, req)
+	if err == nil && !isTask {
+		operation, err = req.Target.OperationID, store.SteerAllowed(ctx, req.Actor, req.Target.OperationID)
+	}
+	if err != nil {
+		return refused(err)
+	}
+	req.Target.OperationID = operation
+	if isTask && a.stoppedByOther(operation) {
+		return refused(seam.TypedError{Code: seam.CodeCancelled, Phase: seam.PhaseCancellation, Retryability: seam.RetryNever,
+			Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
+			Message:         "The steer was not sent: someone already stopped this worker, and the stop ends its task.",
+			UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: seam.CauseTaskOver}})
+	}
+	waiting := a.waitingCommands(ctx, req.Actor, operation)
+	if len(waiting) > 0 {
+		// A native turn has no tool boundary of the host's: its provider takes the text.
 		if command, delivered := a.steerNow(ctx, req); delivered {
-			return command, nil
+			return a.noteSteerNow(command, a.moveCommands(ctx, req.Actor, operation, waiting)), nil
 		}
 	}
 	submitted, err := store.SubmitInboxControl(ctx, req)
 	if err != nil {
-		if interruptedFirst {
-			a.logWith(req.Target.OperationID, "").Warn("forceful steer: the operation was interrupted but its text was not queued", "receipt", true,
-				"control_command_id", req.CommandID, "cause", err.Error(), "elapsed_ms", time.Since(started).Milliseconds())
-		}
-		return submitted.Command, err
+		return refused(err)
+	}
+	if submitted.Command.Result != nil && submitted.Command.Result.Disposition != "" {
+		return submitted.Command, nil // a repeat of a steer that has acted
 	}
 	a.rememberInboxOwner(submitted.Owner)
-	if req.Mode == "forceful" && submitted.Interrupt && !interruptedFirst {
-		if _, err = a.Cancel(seam.WithCancelActor(ctx, liveControlActor(req.Actor), "inbox.forceful_steer"), req.Target.OperationID); err != nil {
+	defer a.scheduleInbox(submitted.Item.ConversationID)
+	cut := a.steerCuts(operation, isTask, len(waiting))
+	moved := a.moveCommands(ctx, req.Actor, operation, waiting)
+	disposition, outcome := seam.LiveDispositionDelivered, seam.CancelOutcome("")
+	if len(moved) > 0 {
+		disposition = seam.LiveDispositionMoved
+	}
+	var hold *seam.WithdrawnHold
+	if cut && store.KeepForNextTurn(req.CommandID) {
+		if isTask {
+			if hold, err = store.WithdrawTaskHold(ctx, submitted.Command); err != nil {
+				return refused(err)
+			}
+		}
+		if outcome, err = a.CancelWithCause(seam.WithCancelActor(context.WithoutCancel(ctx), by, "inbox.steer"), operation, cancellationCauseSteer); err != nil {
 			return submitted.Command, err
 		}
+		if outcome != seam.CancelNotFound {
+			disposition = seam.LiveDispositionCut
+		}
 	}
-	a.scheduleInbox(submitted.Item.ConversationID)
-	return submitted.Command, nil
+	a.logWith(operation, "").Info("steer sent", "receipt", true, "control_command_id", req.CommandID, "steered_by", by,
+		"disposition", disposition, "moved_job_ids", moved, "outcome", outcome, "hold_withdrawn", hold != nil,
+		"elapsed_ms", time.Since(arrived).Milliseconds())
+	return store.NoteSteer(req.CommandID, disposition, moved, hold)
 }
 
-// interruptFirst cancels the steered operation before its text is queued when
-// the actor may interrupt it. It reports whether it did.
-func (a *Authority) interruptFirst(ctx context.Context, store seam.InboxControlStore, req seam.LiveControlBegin) bool {
-	guard, ok := store.(interruptGuard)
-	if !ok {
+func (a *Authority) stoppedByOther(operation seam.OpaqueID) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	op := a.inFlight[operation]
+	return op != nil && op.cancelRequested && op.cancellationCause != cancellationCauseSteer
+}
+
+// steerCuts decides whether a steer has to cut the operation's turn. waiting
+// counts the commands it can move instead.
+//
+// A turn that is not a Jobs worker's and has no request under way is left
+// alone: nothing is being written, and what it was given is in no history yet,
+// so its next turn would not have it. A Jobs task carries that input itself.
+func (a *Authority) steerCuts(operation seam.OpaqueID, isTask bool, waiting int) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	op := a.inFlight[operation]
+	if op == nil || op.cancelRequested {
+		return isTask
+	}
+	if op.operatorWaitActive || op.hostCalls > waiting {
+		return true
+	}
+	var v *liveInvocation
+	if a.live != nil {
+		v = a.live.invocations[operation]
+	}
+	switch {
+	case v == nil:
+		return isTask
+	case !v.ordinary: // steerNow could not reach the native turn, or it runs no host command
+		return isTask || waiting > 0 || v.target.Provider.Phase == seam.ProviderLiveRunning
+	case waiting > 0 || v.host.phase == "host_tool_round":
 		return false
 	}
-	log := a.logWith(req.Target.OperationID, "")
-	allowed, err := guard.InterruptAllowed(ctx, req.Actor, req.Target.OperationID)
-	if err != nil {
-		log.Warn("forceful steer: interrupt authority unreadable; the steer is queued without interrupting first", "receipt", true,
-			"control_command_id", req.CommandID, "cause", err.Error())
-		return false
+	return isTask || v.host.phase == "provider_request"
+}
+
+// waitingCommands are the commands the operation waits on that can move to the
+// background.
+func (a *Authority) waitingCommands(ctx context.Context, actor seam.LiveControlActor, operation seam.OpaqueID) []seam.JobWaiterTarget {
+	var target seam.LiveControlTarget
+	if err := a.attachForegroundWaiters(ctx, actor, operation, &target); err != nil {
+		a.logWith(operation, "").Warn("waiting commands unreadable", "receipt", true, "cause", err.Error(), "effect", "none is moved to the background")
 	}
-	if !allowed {
-		log.Info("forceful steer: this actor may not interrupt the operation; the steer is queued gracefully", "receipt", true,
-			"control_command_id", req.CommandID)
-		return false
+	return target.ForegroundWaiters
+}
+
+// moveCommands moves waiting commands to the background as Run in background
+// does, and returns the jobs that now run there.
+func (a *Authority) moveCommands(ctx context.Context, actor seam.LiveControlActor, operation seam.OpaqueID, waiting []seam.JobWaiterTarget) []seam.OpaqueID {
+	var moved []seam.OpaqueID
+	for _, waiter := range waiting {
+		admission, err := a.live.foreground.Detach(ctx, seam.JobDetachCommand{CommandID: seam.NewOpaqueID(), Target: waiter, Actor: jobActor(actor)})
+		if err != nil {
+			a.logWith(operation, "").Warn("command not moved to the background for a message", "receipt", true, "job_id", waiter.JobID, "cause", err.Error())
+		} else if admission.Waiter.State == seam.JobWaiterTransferred {
+			moved = append(moved, waiter.JobID)
+		}
 	}
-	started := time.Now()
-	outcome, err := a.Cancel(seam.WithCancelActor(ctx, liveControlActor(req.Actor), "inbox.forceful_steer"), req.Target.OperationID)
-	if err != nil {
-		log.Warn("forceful steer: interrupt failed; the steer is queued without it", "receipt", true, "control_command_id", req.CommandID, "cause", err.Error())
-		return false
+	if len(moved) > 0 {
+		a.logWith(operation, "").Info("commands moved to the background for a message", "receipt", true, "moved_job_ids", moved, "sent_by", liveControlActor(actor))
 	}
-	log.Info("forceful steer: interrupted first", "receipt", true, "control_command_id", req.CommandID, "outcome", outcome, "elapsed_ms", time.Since(started).Milliseconds())
-	return true
+	return moved
+}
+
+// InputWaits reports whether a message the person typed, or a steer, waits for
+// this operation's next tool boundary. A native turn has none, so nothing that
+// waits for it is helped by moving its commands.
+func (a *Authority) InputWaits(operation seam.OpaqueID) bool {
+	store, ok := a.store.(interface{ PersonWaits(seam.OpaqueID) bool })
+	a.mu.Lock()
+	op := a.inFlight[operation]
+	ok = ok && op != nil && !op.cancelRequested && op.binding.ExecutionMode == seam.ExecutionModeOrdinary
+	a.mu.Unlock()
+	return ok && store.PersonWaits(op.conversationID)
 }

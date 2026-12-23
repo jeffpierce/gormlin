@@ -33,7 +33,7 @@ type TaskTurn struct {
 	Progress bool `json:"progress,omitempty"`
 	// EndedBy names the limit that ended the attempt (TaskEndedBy*).
 	EndedBy string `json:"ended_by,omitempty"`
-	// InterruptedBy names who ended this turn with a forceful steer. The task
+	// InterruptedBy names who ended this turn with a steer. The task
 	// stays open and the steer's text is the next turn's input.
 	InterruptedBy string `json:"interrupted_by,omitempty"`
 }
@@ -46,7 +46,7 @@ type TaskTurnFacts struct {
 	FinishOnly bool
 	// Stopped: a Stop was recorded for the child.
 	Stopped bool
-	// SteeredBy names who ended the turn with a forceful steer whose text
+	// SteeredBy names who ended the turn with a steer whose text
 	// waits for the next turn; empty when no steer ended it.
 	SteeredBy string
 	// Earlier are the origin's saved results, oldest first.

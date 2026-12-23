@@ -6,8 +6,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A steer for a Jobs worker belongs to its task. A forceful one ends the
-// running turn and is the next turn's input; none of them ever starts an
+// A steer for a Jobs worker belongs to its task. One that cuts the running
+// turn is the next turn's input; none of them ever starts an
 // ordinary turn in the worker's conversation, which would run outside the task
 // and report to nobody (gormlin_bugs:385, 400).
 
@@ -98,9 +98,24 @@ func (s *Store) WithdrawTaskHold(ctx context.Context, command seam.LiveControlCo
 	return nil, err
 }
 
-// NoteSteerInterrupt puts what the steer did on its receipt. Its delivery may
+// KeepForNextTurn leaves a queued steer to the turn after the one it is about
+// to cut. It reports false when the running turn already took the steer: then
+// there is nothing to cut for.
+func (s *Store) KeepForNextTurn(command seam.OpaqueID) bool {
+	f := s.flight()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.inbox[command]
+	if r == nil || r.item.State != seam.InboxStatePending || r.claim != nil {
+		return false
+	}
+	r.nextTurn = true
+	return true
+}
+
+// NoteSteer puts what the steer did on its receipt. Its delivery may
 // have been recorded already; that state is kept.
-func (s *Store) NoteSteerInterrupt(_ context.Context, command seam.OpaqueID, disposition string, hold *seam.WithdrawnHold) (seam.LiveControlCommand, error) {
+func (s *Store) NoteSteer(command seam.OpaqueID, disposition string, moved []seam.OpaqueID, hold *seam.WithdrawnHold) (seam.LiveControlCommand, error) {
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -112,9 +127,9 @@ func (s *Store) NoteSteerInterrupt(_ context.Context, command seam.OpaqueID, dis
 		return rec.cmd, nil // a repeat of the same command
 	}
 	result := *rec.cmd.Result
-	result.Disposition, result.WithdrawnHold = disposition, hold
-	result.LocalCancellationRequested = disposition == seam.LiveDispositionInterrupted
-	if result.State == seam.LiveControlQueued && result.SteerDelivery != nil {
+	result.Disposition, result.MovedJobIDs, result.WithdrawnHold = disposition, moved, hold
+	result.LocalCancellationRequested = disposition == seam.LiveDispositionCut
+	if disposition == seam.LiveDispositionCut && result.State == seam.LiveControlQueued && result.SteerDelivery != nil {
 		delivery := *result.SteerDelivery
 		delivery.Boundary = "next_turn"
 		result.SteerDelivery, result.Reason = &delivery, "next_turn_carries_text"
@@ -124,7 +139,7 @@ func (s *Store) NoteSteerInterrupt(_ context.Context, command seam.OpaqueID, dis
 	return rec.cmd, nil
 }
 
-// steeredBy names who ended this turn with a forceful steer: the turn was
+// steeredBy names who ended this turn with a steer: the turn was
 // cancelled by one, or answered although one is waiting for the next turn.
 func (s *Store) steeredBy(obs seam.ChildResultObservation) string {
 	cut := seam.CutBySteer(obs.Outcome, obs.Error)
@@ -137,7 +152,7 @@ func (s *Store) steeredBy(obs seam.ChildResultObservation) string {
 	var first *liveRecord
 	for id, rec := range f.live {
 		item := f.inbox[id]
-		if rec.cmd.Action != seam.LiveControlSteer || rec.cmd.Target.OperationID != obs.Source.OperationID || item == nil || item.mode != "forceful" ||
+		if rec.cmd.Action != seam.LiveControlSteer || rec.cmd.Target.OperationID != obs.Source.OperationID || item == nil || !item.nextTurn ||
 			(!cut && item.item.State != seam.InboxStatePending) {
 			continue
 		}
@@ -155,17 +170,17 @@ func (s *Store) steeredBy(obs seam.ChildResultObservation) string {
 }
 
 // withoutNextTurnSteers leaves out what a running turn must not take: the
-// forceful steer that is ending it, and a steer for a task the turn is not
+// steer that is cutting it, and a steer for a task the turn is not
 // part of (task is the running turn's own, if any). The caller holds f.mu.
 func (f *flightMemory) withoutNextTurnSteers(items []seam.InboxItem, operation, task seam.OpaqueID) []seam.InboxItem {
 	kept := make([]seam.InboxItem, 0, len(items))
 	for _, item := range items {
 		r := f.inbox[item.ItemID]
-		if r != nil && r.replay != nil && r.replay.TaskOriginID != "" {
-			control := f.live[item.ItemID]
-			if task != r.replay.TaskOriginID || (r.mode == "forceful" && control != nil && control.cmd.Target.OperationID == operation) {
-				continue
-			}
+		if r != nil && r.replay != nil && r.replay.TaskOriginID != "" && task != r.replay.TaskOriginID {
+			continue
+		}
+		if control := f.live[item.ItemID]; r != nil && r.nextTurn && control != nil && control.cmd.Target.OperationID == operation {
+			continue
 		}
 		kept = append(kept, item)
 	}

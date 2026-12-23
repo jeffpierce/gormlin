@@ -8,7 +8,7 @@ import (
 
 var _ seam.TaskSteerOwner = (*Store)(nil)
 
-// SteerTask says whether a steer still reaches the task. A forceful one
+// SteerTask says whether a steer still reaches the task. One that cuts its turn
 // (withdrawnBy) also withdraws the worker's open hold: the correction replaces
 // the question, and a hold left open would keep the next turn from starting.
 func (s *Store) SteerTask(_ context.Context, origin seam.OpaqueID, withdrawnBy string) (seam.TaskSteer, error) {
@@ -46,7 +46,7 @@ func (s *Store) SteerTask(_ context.Context, origin seam.OpaqueID, withdrawnBy s
 		return seam.TaskSteer{}, err
 	}
 	if hold := out.WithdrawnHold; hold != nil {
-		s.log.Info("worker hold withdrawn by a forceful steer", "module", "dag", "receipt", true, "run_id", run.RunID, "attempt_id", a.ID,
+		s.log.Info("worker hold withdrawn by a steer", "module", "dag", "receipt", true, "run_id", run.RunID, "attempt_id", a.ID,
 			"hold_id", hold.HoldID, "withdrawn_by", withdrawnBy, "effect", "the question is not answered; the steer's text goes to the worker instead")
 	}
 	return out, nil

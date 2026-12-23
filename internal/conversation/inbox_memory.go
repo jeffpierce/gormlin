@@ -24,7 +24,10 @@ type inboxRecord struct {
 	durable bool
 	// returned marks an item whose turn a steer cut off before its request left:
 	// the next turn has it again, in front of what came since.
-	returned        bool
+	returned bool
+	// nextTurn marks a steer that is cutting the running turn: the turn it cuts
+	// does not take it, the next one does.
+	nextTurn        bool
 	replay          *inboxReplay
 	parkedMergeWake bool
 	mergeWakeAbort  *inboxClaimAttempt

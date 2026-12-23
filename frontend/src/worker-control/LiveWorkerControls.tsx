@@ -24,6 +24,9 @@ function outcome(action: string, result?: LiveControlResult, state?: string): st
     case 'already_ended': return 'Already ended';
     case 'already_background': return 'Already in background';
     case 'not_found': return 'Not found';
+    case 'moved': return 'Sent. The running command went on in the background so the worker can read it now';
+    case 'cut': return 'Sent. The worker\'s turn was cut and the next one starts with your text';
+    case 'delivered': return 'Sent. The worker reads it at its next step';
   }
   if (state === 'already_done') return 'Already done';
   if (action === 'detach' && (result?.state === 'detached' || state === 'detached' || result?.disposition === 'acted')) return 'Detached';
@@ -163,7 +166,7 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
       <option value="">{waiters.length === 0 ? 'No foreground job' : 'Select a foreground job'}</option>
       {waiters.map((waiter, index) => <option key={waiter.waiter_id} value={waiter.waiter_id}>Foreground job {index + 1}</option>)}
     </select>
-    <label htmlFor={textId}>Worker correction</label>
+    <label htmlFor={textId}>Correct the worker now (a running command goes on in the background; an answer being written is cut)</label>
     <textarea id={textId} value={text} rows={3} maxLength={65536} onChange={(event) => setText(event.target.value)} disabled={!canSteer} />
     {canSteer && <p>{textBytes} / 65536 bytes</p>}
     <button type="button" onClick={() => void send('steer')} disabled={!canSteer || text.trim() === '' || textBytes > 65536}>Send correction</button>

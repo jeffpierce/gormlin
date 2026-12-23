@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Graceful worker input is addressed by accepted operation/conversation plus
+// A steer is addressed by accepted operation/conversation plus
 // principal. Mutable control-registration and inventory snapshots are evidence,
 // never admission authority for an ordinary conversation inbox.
 func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegin) (out seam.InboxControlSubmission, err error) {
@@ -18,9 +18,6 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	defer flushNotifications()
 	if req.CommandID == "" || req.Target.OperationID == "" || strings.TrimSpace(req.Text) == "" || !utf8.ValidString(req.Text) {
 		return out, admissionProtocol("inbox_control_empty", "Steering needs an addressed operation and non-empty text.")
-	}
-	if req.Mode != "" && req.Mode != "graceful" && req.Mode != "forceful" {
-		return out, admissionProtocol("inbox_control_mode", "Unknown steering mode.")
 	}
 	if req.Actor.Endpoint != nil {
 		endpoint := *req.Actor.Endpoint
@@ -62,12 +59,6 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 		return out, err
 	}
 	out.Owner = seam.AttachmentCoordinate{Endpoint: endpoint, AttachmentID: attachment.AttachmentID, AttachmentRevision: attachment.Revision, ConversationID: accepted.ConversationID}
-	child := false
-	if req.Actor.Endpoint == nil {
-		if child, err = childConversation(ctx, accepted.ConversationID); err != nil {
-			return out, err
-		}
-	}
 
 	f := s.flight()
 	f.mu.Lock()
@@ -84,7 +75,7 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 		if old.Action != req.Action || old.Target.OperationID != req.Target.OperationID || old.Text != req.Text ||
 			original.PrincipalID != req.Actor.PrincipalID || original.OperationID != req.Actor.OperationID ||
 			original.ToolCallID != req.Actor.ToolCallID || original.StandingAgentID != req.Actor.StandingAgentID ||
-			(original.Endpoint == nil) != (req.Actor.Endpoint == nil) || item.principal != principal || item.mode != req.Mode ||
+			(original.Endpoint == nil) != (req.Actor.Endpoint == nil) || item.principal != principal ||
 			item.item.Send == nil || item.item.Send.CommandID != req.CommandID {
 			return out, inboxIdentityConflict()
 		}
@@ -130,7 +121,6 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	// actual pending and delivery state lives in the common inbox.
 	target := req.Target
 	target.Origin = origin
-	out.Interrupt = req.Actor.Endpoint != nil || child
 	target.PrincipalID = principal
 	target.Conversation = seam.ConversationCoordinate{ConversationID: accepted.ConversationID, StandingAgentID: accepted.StandingAgentID, HeadID: accepted.ConversationHeadID, Generation: accepted.ExpectedConversationGeneration}
 	target.Binding = accepted.SelectedBinding
@@ -138,8 +128,8 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	command := seam.LiveControlCommand{CommandID: req.CommandID, ReceiptID: seam.NewOpaqueID(), OperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(),
 		Actor: req.Actor, OriginalActor: req.Actor, Target: target, Action: seam.LiveControlSteer, Text: req.Text, State: seam.LiveControlQueued, CreatedAt: now, UpdatedAt: now}
 	command.Result = &seam.LiveControlResult{State: seam.LiveControlQueued, Target: target, Reason: "conversation_inbox_pending", SteerDelivery: &seam.QueuedSteerDelivery{Mode: seam.SteerDeliveryQueuedBoundary, QueuedAt: now}}
-	pending := &inboxSubmissionAttempt{item: item, principal: principal, mode: req.Mode,
-		control: &inboxControlAttempt{request: req, command: command, interrupt: out.Interrupt}}
+	pending := &inboxSubmissionAttempt{item: item, principal: principal,
+		control: &inboxControlAttempt{request: req, command: command}}
 	if f.inboxSubmissions == nil {
 		f.inboxSubmissions = make(map[seam.OpaqueID]*inboxSubmissionAttempt)
 	}

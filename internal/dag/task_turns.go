@@ -55,7 +55,7 @@ func (s *Store) JudgeTaskTurn(ctx context.Context, obs seam.ChildResultObservati
 		return obs, nil
 	}
 	cancelled := facts.Stopped || a.CancelRequested || run.StopRequested || t.Current != a.ID
-	// A turn a forceful steer ended is a turn, but no limit ends the attempt on
+	// A turn a steer ended is a turn, but no limit ends the attempt on
 	// it: the host cut it off, and the steer's text is owed its own turn.
 	steered := facts.SteeredBy != "" && !cancelled
 	if facts.ToolSucceeded {

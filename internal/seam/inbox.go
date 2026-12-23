@@ -166,10 +166,9 @@ type InboxSubmit struct {
 }
 
 type InboxControlSubmission struct {
-	Interrupt bool
-	Item      InboxItem
-	Command   LiveControlCommand
-	Owner     AttachmentCoordinate
+	Item    InboxItem
+	Command LiveControlCommand
+	Owner   AttachmentCoordinate
 }
 type InboxControlStore interface {
 	SubmitInboxControl(context.Context, LiveControlBegin) (InboxControlSubmission, error)

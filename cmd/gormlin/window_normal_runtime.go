@@ -129,6 +129,7 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 	}
 	if w.jobs != nil {
 		c.normal.goals.SetChildJobCanceller(goalChildJobCanceller(w.jobs, w.surface.Endpoint))
+		w.jobs.SetInputWaiting(c.normal.authority.InputWaits)
 	}
 	sub.mark("teams_billing_goal_child_jobs")
 	c.normal.mcpClients = newExternalMCPClients(w.ctx, d.configAuthority, w.log, d.cfg.DataRoot)

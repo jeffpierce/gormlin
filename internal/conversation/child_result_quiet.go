@@ -107,6 +107,9 @@ func (st *childState) pendingQuietFold(origin seam.OpaqueID) (*seam.ChildQuietFo
 	if last.Reason == quietReasonTaskOpen {
 		note = fmt.Sprintf("%d earlier turn(s) of this task ended without task_complete; the host went on with the next turn and recorded them without waking you.", len(ids))
 	}
+	if last.Reason == quietReasonSteered {
+		note = fmt.Sprintf("%d earlier turn(s) of this child were cut by a steer, which opened its next turn, or ended with no text; they were recorded without waking you.", len(ids))
+	}
 	return &seam.ChildQuietFold{Count: len(ids), LastResultID: last.ResultID, Note: note}, ids
 }
 

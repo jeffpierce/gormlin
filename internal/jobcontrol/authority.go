@@ -49,6 +49,7 @@ type Authority struct {
 	link      atomic.Pointer[AdmissionLink]    // observers.go
 	terminal  atomic.Pointer[TerminalObserver] // observers.go
 	moved     atomic.Pointer[MovedLink]        // observers.go
+	input     atomic.Pointer[InputWaiting]     // observers.go
 	repeats   diag.Transition                  // orphan reconciliation: one episode per key
 }
 

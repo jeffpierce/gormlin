@@ -112,7 +112,7 @@ func (a *Authority) WaitForeground(ctx context.Context, actor seam.JobControlAct
 				break wait
 			case <-poll.C:
 				// Root gone, descendants alive past the grace: move, don't block.
-				if !moveTried && a.moveRootExited(ctx, actor, waiter, e) {
+				if !moveTried && (a.moveRootExited(ctx, actor, waiter, e) || a.moveForInput(ctx, actor, waiter, e)) {
 					moveTried = true
 					break wait
 				}

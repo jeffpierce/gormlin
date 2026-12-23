@@ -44,10 +44,12 @@ const (
 	LiveDispositionAlreadyBackground = "already_background"
 	LiveDispositionAlreadyEnded      = "already_ended"
 	LiveDispositionNotFound          = "not_found"
-	// A forceful steer of a Jobs worker: it ended the running turn, or found
-	// the task between two turns. Either way the next turn carries its text.
-	LiveDispositionInterrupted  = "interrupted"
-	LiveDispositionBetweenTurns = "between_turns"
+	// What a steer did: it moved the commands the agent waited on to the
+	// background and is read in the same turn; it cut the running turn and opens
+	// the next one; or it is read at the boundary the agent already sits at.
+	LiveDispositionMoved     = "moved"
+	LiveDispositionCut       = "cut"
+	LiveDispositionDelivered = "delivered"
 )
 
 // LiveControlActor is host-stamped. Endpoint is a current authorization
@@ -112,9 +114,8 @@ type LiveControlTarget struct {
 // LiveControlBegin is one control request. Target.OperationID names the
 // operation; every other Target field is resolved by the host when it acts.
 // Stop needs nothing more. Detach names the waiting command by JobID or
-// WaiterID. Steer carries Text and Mode.
+// WaiterID. Steer carries Text.
 type LiveControlBegin struct {
-	Mode      string            `json:"mode,omitempty"`
 	CommandID OpaqueID          `json:"command_id"`
 	Actor     LiveControlActor  `json:"actor"`
 	Target    LiveControlTarget `json:"target"`
@@ -145,6 +146,7 @@ type LiveControlCommand struct {
 type LiveControlResult struct {
 	State                      string               `json:"state"`
 	Disposition                string               `json:"disposition,omitempty"`
+	MovedJobIDs                []OpaqueID           `json:"moved_job_ids,omitempty"`
 	SteerDelivery              *QueuedSteerDelivery `json:"steer_delivery,omitempty"`
 	Detach                     *JobDetachAdmission  `json:"detach,omitempty"`
 	RequestHandedOff           bool                 `json:"request_handed_off"`

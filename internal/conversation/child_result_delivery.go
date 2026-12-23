@@ -31,6 +31,9 @@ func logChildDeliveryShape(s *Store, obs seam.ChildResultObservation, sum seam.C
 			if decision.Reason == quietReasonTaskOpen {
 				effect = "no parent wake: the Jobs task goes on in another turn"
 			}
+			if decision.Reason == quietReasonSteered {
+				effect = "no parent wake: the steer that cut the turn opens the child's next one"
+			}
 		}
 		s.log.Info("conversation.child.result_final_text_absent", append(attrs, "cause", sum.FinalTextNote, "effect", effect)...)
 		return

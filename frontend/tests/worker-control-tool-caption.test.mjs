@@ -18,7 +18,7 @@ test('worker control transcript cards preserve facts for compact and retained re
       { action: 'stop', command: { action: 'stop', state: 'stopping', issued: true, terminal_observed: true } }],
     ['steer',
       { action: 'steer', command: { action: 'steer', state: 'issued', result: { request_handed_off: true } } },
-      { action: 'steer', command: { action: 'steer', state: 'issued', steer_delivery: { mode: 'graceful', handed_off: true } } }],
+      { action: 'steer', command: { action: 'steer', state: 'issued', steer_delivery: { mode: 'queued_boundary', handed_off: true } } }],
     ['detach',
       { action: 'detach', command: { action: 'detach', state: 'detached', result: { detach: {} } } },
       { action: 'detach', command: { action: 'detach', state: 'detached', detach_observed: true } }],

@@ -8,7 +8,7 @@ func projectCommand(command seam.LiveControlCommand) *commandReply {
 	if result := command.Result; result != nil {
 		out.State, out.Reason, out.Disposition = result.State, result.Reason, result.Disposition
 		out.Issued, out.Acknowledged, out.TerminalObserved, out.NoEffect = result.Issued, result.Acknowledged, result.TerminalObserved, result.NoEffect
-		out.WithdrawnHold = result.WithdrawnHold
+		out.WithdrawnHold, out.MovedJobIDs = result.WithdrawnHold, result.MovedJobIDs
 		out.LocalCancellationRequested, out.RequestHandedOff = result.LocalCancellationRequested, result.RequestHandedOff
 		if result.Failure != nil {
 			out.Failure = &compactFailure{Source: boundedText(result.Failure.Source, 80), Code: boundedText(result.Failure.Code, 80),

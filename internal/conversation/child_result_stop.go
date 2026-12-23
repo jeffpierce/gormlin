@@ -38,7 +38,7 @@ func resolveOperatorWorkStop(ctx context.Context, producer *WorkProducer, out *s
 // before the cancel took hold) is the one result of the cancel; capturing the
 // stop too gave one cancelled child two results and two parent wakes. The stop
 // stands alone when the stopped invocation had already completed before the
-// stop, as a rollover handoff, when a forceful steer had ended its turn before
+// stop, as a rollover handoff, when a steer had ended its turn before
 // the stop, or when its operation is not in the journal.
 // Before means journal order: the result frame's conversation sequence is at
 // or below the mark taken when the stop was recorded, never frame times.

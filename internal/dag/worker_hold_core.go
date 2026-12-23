@@ -13,7 +13,7 @@ const (
 	holdRuled     = "ruled"
 	holdReleased  = "released"
 	holdCancel    = "cancel_requested"
-	holdWithdrawn = "withdrawn" // a forceful steer closed it unanswered
+	holdWithdrawn = "withdrawn" // a steer closed it unanswered
 )
 
 func validateHoldRequest(r seam.DAGHoldRequest) error {

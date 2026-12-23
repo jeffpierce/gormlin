@@ -6,22 +6,34 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// InterruptAllowed answers, without queueing anything, the question
-// SubmitInboxControl answers when it queues a steer: may this actor interrupt
-// the target operation? The person may; an agent may only for a child
-// conversation. It lets a forceful steer cancel the operation first and queue
-// its text afterwards, instead of waiting for the queue write before the
-// cancel.
-func (s *Store) InterruptAllowed(ctx context.Context, actor seam.LiveControlActor, operation seam.OpaqueID) (bool, error) {
-	if err := authorizeLiveControlActor(ctx, actor); err != nil {
-		return false, err
-	}
-	if actor.Endpoint != nil {
-		return true, nil
+// SteerAllowed refuses, with the reason, an actor who may not steer the target
+// operation. The person may steer any; an agent only a child conversation.
+func (s *Store) SteerAllowed(ctx context.Context, actor seam.LiveControlActor, operation seam.OpaqueID) error {
+	if err := authorizeLiveControlActor(ctx, actor); err != nil || actor.Endpoint != nil {
+		return err
 	}
 	accepted, _, err := readAcceptedDispatch(ctx, operation)
 	if err != nil {
-		return false, err
+		return err
 	}
-	return childConversation(ctx, accepted.ConversationID)
+	child, err := childConversation(ctx, accepted.ConversationID)
+	if err == nil && !child {
+		err = admissionConflict(seam.CauseSteerNotAllowed, "The steer was not sent: an agent may steer only a worker or a subagent, and this operation runs in a conversation of its own.")
+	}
+	return err
+}
+
+// PersonWaits reports whether a message the person typed, or an agent's steer,
+// waits to be read in this conversation. A command the agent waits on moves to
+// the background for it (jobcontrol.SetInputWaiting).
+func (s *Store) PersonWaits(conversation seam.OpaqueID) bool {
+	f := s.flight()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, r := range f.pendingOrdered(conversation, false) {
+		if r.item.Origin == seam.InboxOriginOperator || r.item.IsAgentSteer() {
+			return true
+		}
+	}
+	return false
 }

@@ -34,6 +34,7 @@ type commandReply struct {
 	State                      string                 `json:"state"`
 	Reason                     string                 `json:"reason,omitempty"`
 	Disposition                string                 `json:"disposition,omitempty"`
+	MovedJobIDs                []seam.OpaqueID        `json:"moved_job_ids,omitempty"`
 	Issued                     bool                   `json:"issued"`
 	LocalCancellationRequested bool                   `json:"local_cancellation_requested,omitempty"`
 	RequestHandedOff           bool                   `json:"request_handed_off,omitempty"`
@@ -182,7 +183,7 @@ func Handler(control Control) tools.RichHandler {
 			var command seam.LiveControlCommand
 			command, err = control.ControlLive(ctx, seam.LiveControlBegin{CommandID: out.CommandID, Actor: actor,
 				Target: seam.LiveControlTarget{OperationID: p.OperationID}, Action: seam.LiveControlAction(p.Action),
-				Text: p.Text, JobID: p.JobID, WaiterID: p.WaiterID, Mode: p.Mode})
+				Text: p.Text, JobID: p.JobID, WaiterID: p.WaiterID})
 			// A settlement error can follow an issued effect. Retain the returned
 			// command alongside the error, so the caller can read rather than retry.
 			if command.CommandID != "" {
@@ -280,7 +281,7 @@ func serviceFailure(action string, err error) *failure {
 		if typed.Message != "" {
 			out.Message = typed.Message
 		}
-		if typed.UnderlyingCause.Type == seam.CauseTaskOver {
+		if typed.UnderlyingCause.Type == seam.CauseTaskOver || typed.UnderlyingCause.Type == seam.CauseSteerNotAllowed {
 			out.PossibleControlEffect = false // refused before anything was queued or interrupted
 		}
 	}

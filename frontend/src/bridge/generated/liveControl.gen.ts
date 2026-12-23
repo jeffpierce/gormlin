@@ -104,6 +104,7 @@ export interface LiveControlRequest {
 export interface LiveControlResult {
   readonly state: string;
   readonly disposition?: string;
+  readonly moved_job_ids?: readonly string[];
   readonly steer_delivery?: QueuedSteerDelivery;
   readonly detach?: JobDetachAdmission;
   readonly request_handed_off: boolean;
