@@ -45,7 +45,8 @@ func TestPauseStopsUnqueuedRun(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.pass(time.Hour)
+			// Resume computes the next slot against the wall clock, not the fixture clock.
+			f.pass(f.schedule().NextDueAt.Sub(f.now))
 			if f.last().DueSequence != 2 || len(f.queued()) != 1 {
 				t.Fatal("next due did not run alone")
 			}
