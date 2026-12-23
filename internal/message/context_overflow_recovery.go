@@ -46,7 +46,7 @@ func (a *Authority) reprojectOverflowCheckpoint(ctx context.Context, job *dispat
 		return req, prepStep(prepStepProjectCheckpoint, err)
 	}
 	projected.Keyframe = saved.keyframe
-	job.preserveSentHarnessKeyframe(&projected)
+	job.projectGoalPrompt(&projected)
 	appendCompletedContextCheckpoint(job, &projected, saved.checkpoint)
 	budget := saved.budget
 	*budgeted = &budget
