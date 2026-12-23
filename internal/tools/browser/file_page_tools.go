@@ -58,5 +58,5 @@ func RememberedPageReadable(ctx context.Context, origin string) bool {
 	}
 	page := (&url.URL{Scheme: "file", Path: path}).String()
 	file, _, err := tools.FileURLPath(page)
-	return err == nil && filepath.IsAbs(file) && fileURLReadable(ctx, page, "")
+	return err == nil && filepath.IsAbs(file) && tools.CheckLocalRead(ctx, file) == nil
 }

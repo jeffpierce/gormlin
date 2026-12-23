@@ -62,7 +62,7 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 		return tools.ToolResult{}, err // an earlier action's page; this one was not done
 	}
 	if tools.HasLocalReadRules(ctx) && (action == "navigate" || action == "new_tab") {
-		if err := admitFileURL(ctx, action, stringParam(params, "url"), ""); err != nil {
+		if err := admitFileURL(ctx, action, stringParam(params, "url")); err != nil {
 			return tools.ToolResult{}, err
 		}
 	}
