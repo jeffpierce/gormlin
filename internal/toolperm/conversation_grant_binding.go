@@ -55,21 +55,28 @@ func (a *Authority) EvaluateCombinedOperatorGrant(ctx context.Context, snapshot 
 }
 
 // askOf is, for each scope of the call, the Ask of the executor's own rules or
-// else of the operator's.
+// else of the operator's. The answer is to the rules of both.
 func askOf(live, original Verdict) Verdict {
 	if len(live.parts) == 0 || len(live.parts) != len(original.parts) {
-		if live.Outcome == Ask {
-			return live
-		}
-		return original
+		return withAskRules(live, original)
 	}
 	parts := slices.Clone(live.parts)
 	for i := range parts {
-		if parts[i].Outcome != Ask && original.parts[i].Outcome == Ask {
-			parts[i] = original.parts[i]
+		if parts[i].Outcome == Ask || original.parts[i].Outcome == Ask {
+			parts[i] = withAskRules(parts[i], original.parts[i])
 		}
 	}
 	return strictest(parts)
+}
+
+func withAskRules(live, original Verdict) Verdict {
+	switch {
+	case live.Outcome != Ask:
+		return original
+	case original.Outcome == Ask:
+		live.askRules = append(live.rulesAsking(), original.rulesAsking()...)
+	}
+	return live
 }
 
 // boundAsk answers an Ask with the approval bound to exactly these actors and

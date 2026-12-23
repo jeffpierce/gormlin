@@ -194,8 +194,12 @@ func (a *Authority) settle(ctx context.Context, req Request, v Verdict, options 
 		}
 		return Decision{Allowed: true, Choice: choice, ConversationGrantID: a.approvalID(v, grants)}, nil
 	case ChoiceAlways:
-		if err := a.saveAlways(ctx, req, v); err != nil {
+		saved, err := a.saveAlways(ctx, req, v)
+		if err != nil {
 			return Decision{Choice: choice}, err
+		}
+		if !saved {
+			return Decision{Choice: choice, RefusalCause: "permission_rule_changed", Reason: "The operator’s permissions changed while this action waited. Nothing was saved and no action was taken."}, nil
 		}
 		return Decision{Allowed: true, Choice: choice}, nil
 	default:
@@ -206,11 +210,17 @@ func (a *Authority) settle(ctx context.Context, req Request, v Verdict, options 
 // saveAlways stores "Always allow" as a rule through the config authority, so
 // it is a revision with a receipt like any other security change. A rule with
 // the same subject, agent and scope has its level replaced.
-// Several scopes that ask are saved in one revision.
-func (a *Authority) saveAlways(ctx context.Context, req Request, v Verdict) error {
+// Several scopes that ask are saved in one revision. It saves nothing and
+// reports false when a rule came while the card was open that denies the call
+// or asks what the card did not show: the answer would replace or outrank it.
+func (a *Authority) saveAlways(ctx context.Context, req Request, v Verdict) (bool, error) {
 	view, err := a.deps.Config.ReadConfig(ctx)
 	if err != nil {
-		return fmt.Errorf("could not read settings to save the rule: %w", err)
+		return false, fmt.Errorf("could not read settings to save the rule: %w", err)
+	}
+	now := eachScope(req, func(one Request) Verdict { return a.evaluateScope(view.Security.Permissions, view.Revision, one) })
+	if now.Outcome == Deny || now.Outcome == Ask && !v.Answers(now) {
+		return false, nil
 	}
 	next := seam.SecurityConfig{Sandboxes: view.Security.Sandboxes, Egress: view.Security.Egress, Permissions: slices.Clone(view.Security.Permissions)}
 	for _, scope := range v.eachAsked(func(ask Verdict) string { return ask.GrantScope }) {
@@ -228,10 +238,10 @@ func (a *Authority) saveAlways(ctx context.Context, req Request, v Verdict) erro
 	receipt, err := a.deps.Config.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(),
 		Patch: seam.ConfigPatch{Security: &next}, Source: "permission_card"})
 	if err != nil {
-		return fmt.Errorf("could not save the Always allow rule: %w", err)
+		return false, fmt.Errorf("could not save the Always allow rule: %w", err)
 	}
 	if receipt.Outcome != "applied" {
-		return fmt.Errorf("could not save the Always allow rule: %s", receipt.Message)
+		return false, fmt.Errorf("could not save the Always allow rule: %s", receipt.Message)
 	}
-	return nil
+	return true, nil
 }

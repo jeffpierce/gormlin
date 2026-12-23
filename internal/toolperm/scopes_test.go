@@ -96,7 +96,7 @@ func TestOneScopeDecidesAsBefore(t *testing.T) {
 				if len(req.Scopes) == 1 && now.Scope != req.Scopes[0] {
 					t.Fatalf("%s names the scope %q of %v", what, now.Scope, req.Scopes)
 				}
-				now.Scope = ""
+				now.Scope, now.askRules = "", nil
 				if now.Outcome == Deny && before.RuleKey == "" { // the operator's rule was not named
 					now.RuleKey = ""
 				}

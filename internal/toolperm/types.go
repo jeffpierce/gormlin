@@ -78,6 +78,9 @@ type Verdict struct {
 	noConversationApproval  bool
 	// parts are the decisions on each scope of a call with several, in order.
 	parts []Verdict
+	// askRules are the rules at Ask that made this an Ask, by key, when it is not
+	// RuleKey alone: the agent's own and the operator's, accepted and live.
+	askRules []string
 }
 
 // SubjectChain returns the subjects a call matches, most specific first. An MCP

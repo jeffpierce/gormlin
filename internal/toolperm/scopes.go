@@ -73,16 +73,27 @@ func (v Verdict) eachAsked(say func(Verdict) string) []string {
 	return out
 }
 
+// rulesAsking are the keys of the rules an Ask is about.
+func (v Verdict) rulesAsking() []string {
+	if len(v.askRules) == 0 {
+		return []string{v.RuleKey}
+	}
+	return slices.Clone(v.askRules)
+}
+
 // Answers reports whether the operator's yes to v also answers other. It
 // counts for the rules that asked and, when the call had several scopes, only
-// at the ones that were shown for the rule, or inside them.
+// at the ones that were shown for the rule, or inside them. Rules that allow
+// are no part of it: Always allow puts one beside an accepted Ask.
 func (v Verdict) Answers(other Verdict) bool {
 	if v.Outcome != Ask || other.Outcome != Ask {
 		return false
 	}
 	for _, ask := range other.asked() {
 		if !slices.ContainsFunc(v.asked(), func(yes Verdict) bool {
-			return yes.Source == ask.Source && yes.RuleKey == ask.RuleKey && (len(v.parts) == 0 || shownIn(yes.Scope, ask.Scope))
+			shown := yes.rulesAsking()
+			return (len(v.parts) == 0 || shownIn(yes.Scope, ask.Scope)) &&
+				!slices.ContainsFunc(ask.rulesAsking(), func(rule string) bool { return !slices.Contains(shown, rule) })
 		}) {
 			return false
 		}

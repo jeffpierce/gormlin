@@ -103,6 +103,11 @@ func (a *Authority) evaluateOperatorScope(g *seam.OperatorGrantSnapshot, rules [
 		if live != nil {
 			out.RuleKey += "; live: " + config.SecurityRuleKey(*live)
 		}
+		for _, rule := range []*seam.PermissionRule{old, live} {
+			if rule != nil && rule.Level == seam.PermissionAsk {
+				out.askRules = append(out.askRules, config.SecurityRuleKey(*rule))
+			}
+		}
 		out.issuerConversationScope = "*"
 		if len(req.Scopes) > 0 {
 			out.GrantScope = req.Scopes[0]
