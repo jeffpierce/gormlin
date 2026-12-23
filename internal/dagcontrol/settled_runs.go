@@ -1,6 +1,11 @@
 package dagcontrol
 
-import "github.com/jeffpierce/gormlin/internal/seam"
+import (
+	"context"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 // A finished run has nothing left to recover, reconcile or start. Once a pass
 // over it has succeeded, the run is left alone for as long as its record does
@@ -19,7 +24,41 @@ func finishedRun(state seam.DAGTaskState) bool {
 // settledRun reports whether a finished run was already passed at this revision.
 func (s *Service) settledRun(run seam.DAGRunSummary) bool {
 	revision, passed := s.settled[run.RunID]
-	return passed && revision == run.Revision && finishedRun(run.State)
+	return passed && revision == run.Revision && finishedRun(run.State) && !s.owesNotice(run.RunID)
+}
+
+// deliverParentNotices tries again what the run still owes its parent
+// (internal/dag/hold_wake.go). It is no stage of the pass: a refused notice
+// holds no work back. After a refusal the run has a retry of its own, at a
+// growing delay, and passes before that leave the notice alone: a try writes to
+// the parent's conversation, which wakes the next pass.
+func (s *Service) deliverParentNotices(pass context.Context, run seam.OpaqueID) {
+	owed := s.noticesOwed[run]
+	if owed.until.After(time.Now()) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(pass, runPassBudget)
+	defer cancel()
+	err := s.cfg.Store.DeliverParentNotices(ctx, run)
+	if err == nil {
+		delete(s.noticesOwed, run)
+		return
+	}
+	if s.ctx.Err() != nil {
+		return // the next start passes every run once
+	}
+	owed.arm()
+	if s.noticesOwed == nil {
+		s.noticesOwed = make(map[seam.OpaqueID]retry)
+	}
+	s.noticesOwed[run] = owed
+	s.cfg.Logger.Info("DAG run still owes its parent a notice", "receipt", true, "run_id", run, causeAttr(err), "retry_in", owed.delay.String())
+}
+
+// owesNotice reports whether the parent of the run was not told yet.
+func (s *Service) owesNotice(run seam.OpaqueID) bool {
+	_, owes := s.noticesOwed[run]
+	return owes
 }
 
 // noteSettled records a successful pass over a finished run; a run that is

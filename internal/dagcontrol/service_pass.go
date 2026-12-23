@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/gitworktree"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -175,6 +176,10 @@ func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remainin
 	// terminal observations when a start is busy.
 	stage := "source_reconcile"
 	err := timed(stage, func() error { return s.cfg.Store.Reconcile(ctx, run.RunID) })
+	cancel()
+	// A start may write a whole checkout, which takes longer than reading the
+	// run. Stop delivery does not wait for this (see above).
+	ctx, cancel = context.WithTimeout(pass, runPassBudget+gitworktree.AddTimeout)
 	state := s.holds[run.RunID]
 	if err == nil && !time.Now().Before(state.until) {
 		// Work held for its goal starts at once, outside the admission pacing below.
@@ -209,6 +214,7 @@ func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remainin
 		s.deliverMergeConflictWakes(wakeCtx, run.RunID)
 		finishWake()
 	}
+	s.deliverParentNotices(pass, run.RunID)
 	return remaining, paced, s.recordRun(unit, run, stage, err, started, !time.Now().Before(state.until))
 }
 
@@ -270,6 +276,11 @@ func (s *Service) nextDue() time.Time {
 		}
 		if at.IsZero() || h.until.Before(at) {
 			at = h.until
+		}
+	}
+	for _, r := range s.noticesOwed {
+		if r.until.After(s.firedThrough) && (at.IsZero() || r.until.Before(at)) {
+			at = r.until
 		}
 	}
 	return at

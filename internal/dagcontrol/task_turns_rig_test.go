@@ -1,6 +1,7 @@
 package dagcontrol_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	toolsdag "github.com/jeffpierce/gormlin/internal/tools/dag"
+	"github.com/jeffpierce/gormlin/internal/tools/daghold"
 	"github.com/jeffpierce/gormlin/internal/tools/taskcomplete"
 	"github.com/jeffpierce/gormlin/internal/workexecution"
 )
@@ -33,6 +35,8 @@ type turnRig struct {
 	t             testing.TB
 	ctx           context.Context
 	root          string
+	tier          seam.PermissionTier
+	workspace     string // the folder agents work in; the data root unless a test names a repository
 	mode          seam.ExecutionMode
 	homes         *homes.Homes
 	conversations *conversation.Store
@@ -117,6 +121,7 @@ func openTurnRig(t testing.TB, root string, script map[string][]reply, options .
 		}})
 	fatal(err)
 	r.conversations.SetTaskTurnOwner(r.store)
+	r.conversations.SetDAGNoticeOwner(r.store.ParentNoticeLost)
 	r.conversations.SetDAGWorkerTargetQualifier(r.store.QualifyWorkerTarget)
 	switch held := r.turns.(type) {
 	case nil:
@@ -169,19 +174,14 @@ func (r *turnRig) startMessages(revision uint64, desc providerconfig.RouteTypeDe
 		return "probed", nil
 	})
 	registry.RegisterJobsWorkerTool(taskcomplete.Definition(), taskcomplete.Handler(r.store))
-	registry.RegisterRich(toolsdag.Definition(), toolsdag.Handler(toolsdag.Config{Lifetime: r.ctx, Store: r.conversations, Control: r.store, Endpoint: r.endpoint, ReadConfig: r.configuration.Read, Reports: r.store}))
+	registry.MustMountFamily(tools.DAGFamily, tools.Member{Def: toolsdag.Definition(), Handler: toolsdag.Handler(toolsdag.Config{Lifetime: r.ctx, Store: r.conversations, Control: r.store, Endpoint: r.endpoint, ReadConfig: r.configuration.Read, Reports: r.store, QualifyRouteModel: r.qualifyRoute})})
+	registry.MustMountFamily(tools.DAGFamily, tools.Member{Implicit: "task_hold", Wait: []string{"task_hold"}, Def: daghold.Definition(), Handler: daghold.Handler(rigHolds{r})})
 	r.messages = message.New(message.Config{Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: rigUsage{}, Classifier: rigClassifier{}, Tools: registry, Logger: r.log,
 		ConfigRevision: seam.ConfigRevisionInt(int64(revision)),
 		ReadAdmissionConfig: func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
-			return seam.ConfigRevisionInt(int64(revision)), seam.GeneralSettings{DefaultPermissionTier: seam.PermissionTierPlan, WorkspaceRoot: r.root}, nil
+			return seam.ConfigRevisionInt(int64(revision)), seam.GeneralSettings{DefaultPermissionTier: cmp.Or(r.tier, seam.PermissionTierPlan), WorkspaceRoot: cmp.Or(r.workspace, r.root)}, nil
 		},
-		ReadRouteModelChoice: func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError) {
-			metadata, err := config.RouteModelMetadata(r.configuration.Current().Config, r.route.RouteModelIntent)
-			if err != nil {
-				t.Error(err)
-			}
-			return *r.route, metadata, nil
-		}})
+		ReadRouteModelChoice: r.qualifyRoute})
 	t.Cleanup(r.messages.Close)
 }
 

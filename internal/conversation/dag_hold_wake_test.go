@@ -2,6 +2,8 @@ package conversation
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -16,7 +18,16 @@ func TestDAGHoldWakeUsesMainAndSharedReplay(t *testing.T) {
 	}
 	hold := seam.InboxDAGHold{RunID: "run", TaskID: "task", HoldID: "hold", Generation: 1, OwnerID: main.StandingAgentID}
 	text := "Hold on run Example (run) task build/task: Which branch should I use?"
-	s.AdmitDAGHoldWake(ctx, ctx, "test", other, 1, hold, seam.TextContent(text))
+	logs := &strings.Builder{}
+	s.log = slog.New(slog.NewTextHandler(logs, nil))
+	for range 2 { // the same notice again adds nothing
+		if err := s.AdmitDAGHoldWake(ctx, ctx, "notice", "test", other, 1, hold, seam.TextContent(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, again := strings.Count(logs.String(), "DAG hold inbox enqueued"), strings.Count(logs.String(), "DAG hold inbox already has this notice"); n != 1 || again != 1 {
+		t.Fatalf("admitted %d times, found again %d times", n, again)
+	}
 
 	rows := queuedLinesFor(t, s, main.ConversationID)
 	if len(rows) != 1 {
@@ -39,5 +50,46 @@ func TestDAGHoldWakeUsesMainAndSharedReplay(t *testing.T) {
 	}
 	if items, err := s.PrepareInboxStart(ctx, other.ConversationID); err != nil || len(items) != 0 {
 		t.Fatalf("submitting chat received a hold: %+v, %v", items, err)
+	}
+}
+
+// A notice in a former Main is settled only once its run owes it again.
+func TestANoticeInAFormerMainWaitsUntilItsRunHasIt(t *testing.T) {
+	ctx := context.Background()
+	s, main, other := rehomeFixture(t)
+	if _, _, err := hub.setRoute(ctx, string(main.StandingAgentID), main.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	hold := seam.InboxDAGHold{RunID: "run", TaskID: "task", AttemptID: "attempt", Kind: seam.DAGNoticeStalled, OwnerID: main.StandingAgentID}
+	if err := s.AdmitDAGHoldWake(ctx, ctx, "former-main-notice", "test", main, 1, hold, seam.TextContent("It has not started.")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := hub.setRoute(ctx, string(main.StandingAgentID), other.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	state := func() seam.InboxState {
+		f := s.flight()
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.inbox["former-main-notice"].item.State
+	}
+	refuse := true
+	var lost []seam.OpaqueID
+	s.SetDAGNoticeOwner(func(_ context.Context, item seam.OpaqueID, got seam.InboxDAGHold) error {
+		if refuse {
+			return errors.New("run file is busy")
+		}
+		if got != hold {
+			t.Errorf("handed back %+v", got)
+		}
+		lost = append(lost, item)
+		return nil
+	})
+	if items, err := s.PrepareInboxStart(ctx, main.ConversationID); err != nil || len(items) != 0 || state() != seam.InboxStatePending {
+		t.Fatalf("a notice its run could not take back: %+v %v %s", items, err, state())
+	}
+	refuse = false
+	if items, err := s.PrepareInboxStart(ctx, main.ConversationID); err != nil || len(items) != 0 || state() != seam.InboxStateFailed || len(lost) != 1 {
+		t.Fatalf("a notice its run took back: %+v %v %s, lost %v", items, err, state(), lost)
 	}
 }
