@@ -190,9 +190,11 @@ func Discard(ctx context.Context, log *slog.Logger, repo, path, branch, base str
 		return refuseKept(fail("worktree_has_changes", "Worktree %q on branch %q (tip %s, base %s) has %d uncommitted or untracked changes, first %q. The worktree and the branch are kept.",
 			path, branch, tip, base, len(paths), paths[0]), tip)
 	}
+	ignored := ignoredFileCount(ctx, log, path)
 	if err = Remove(ctx, log, repo, path); err != nil {
 		return refuse(err, tip)
 	}
+	l = l.With("ignored_files_removed", ignored)
 	if _, err = run(ctx, log, repo, "update-ref", "-d", "refs/heads/"+branch, base); err != nil {
 		err = fail("branch_delete", "Worktree %q was removed, but its unused branch %q at base %s could not be deleted: %v", path, branch, base, err)
 		l.Warn("worktree removed; branch delete failed", "branch_tip", tip, "cause", err.Error(), "effect", "unused branch left in the repository")

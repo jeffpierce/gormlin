@@ -151,6 +151,20 @@ func (f *cancelRouteFixture) control(t *testing.T, reply seam.WorkerRosterStopRe
 	}
 }
 
+// savedResponse is the response a Stop got: kept for the sweep, then in the run file.
+func (f *cancelRouteFixture) savedResponse(t *testing.T) string {
+	t.Helper()
+	kept := f.service.flight.response(f.attemptID) // first: the sweep records it before it drops it
+	if kept != "" {
+		return kept
+	}
+	snapshot, err := f.service.QueryDAG(context.Background(), seam.DAGQuery{RunID: f.runID})
+	if err != nil || snapshot.Run == nil {
+		t.Fatalf("read run: %v", err)
+	}
+	return snapshot.Run.Tasks[0].Attempts[0].CancelResponse
+}
+
 func (f *cancelRouteFixture) assertDelivered(t *testing.T, response string, cancelCalls int, operation seam.OpaqueID, cause string) {
 	t.Helper()
 	f.messages.mu.Lock()
@@ -159,7 +173,7 @@ func (f *cancelRouteFixture) assertDelivered(t *testing.T, response string, canc
 	if calls != cancelCalls || (operation != "" && gotOperation != operation) {
 		t.Fatalf("message cancel calls=%d operation=%q, want calls=%d operation=%q", calls, gotOperation, cancelCalls, operation)
 	}
-	if got := f.service.flight.response(f.attemptID); got != response {
+	if got := f.savedResponse(t); got != response {
 		t.Fatalf("saved delivery response=%q, want %q", got, response)
 	}
 	f.logs.mu.Lock()
@@ -200,8 +214,8 @@ func TestControlDAGRouteRetriesWhenMessageAuthorityCannotFindChildOperation(t *t
 	f.messages.mu.Lock()
 	calls, gotOperation := f.messages.calls, f.messages.operation
 	f.messages.mu.Unlock()
-	if calls != 1 || gotOperation != operation || f.service.flight.response(f.attemptID) != "" {
-		t.Fatalf("unconfirmed stop was recorded as delivered: calls=%d operation=%q response=%q", calls, gotOperation, f.service.flight.response(f.attemptID))
+	if calls != 1 || gotOperation != operation || f.savedResponse(t) != "" {
+		t.Fatalf("unconfirmed stop was recorded as delivered: calls=%d operation=%q response=%q", calls, gotOperation, f.savedResponse(t))
 	}
 	f.logs.mu.Lock()
 	log := f.logs.buf.String()
@@ -222,8 +236,8 @@ func TestControlDAGRouteRefusesForeignWorkOriginBeforeCancel(t *testing.T) {
 	f.messages.mu.Lock()
 	calls := f.messages.calls
 	f.messages.mu.Unlock()
-	if calls != 0 || f.service.flight.response(f.attemptID) != "" {
-		t.Fatalf("foreign operation reached message cancel: calls=%d response=%q", calls, f.service.flight.response(f.attemptID))
+	if calls != 0 || f.savedResponse(t) != "" {
+		t.Fatalf("foreign operation reached message cancel: calls=%d response=%q", calls, f.savedResponse(t))
 	}
 	f.logs.mu.Lock()
 	log := f.logs.buf.String()
@@ -242,8 +256,8 @@ func TestControlDAGRouteRefusesFinishedForeignWorkOrigin(t *testing.T) {
 	f.messages.mu.Lock()
 	calls := f.messages.calls
 	f.messages.mu.Unlock()
-	if calls != 0 || f.service.flight.response(f.attemptID) != "" {
-		t.Fatalf("finished foreign operation was accepted: calls=%d response=%q", calls, f.service.flight.response(f.attemptID))
+	if calls != 0 || f.savedResponse(t) != "" {
+		t.Fatalf("finished foreign operation was accepted: calls=%d response=%q", calls, f.savedResponse(t))
 	}
 	f.logs.mu.Lock()
 	log := f.logs.buf.String()

@@ -10,11 +10,6 @@ import (
 
 const maxEscalationSteps = 2
 
-// rejectionNote tells the next attempt's worker why the last one was rejected.
-func rejectionNote(p *pendingEscalation) string {
-	return "A reviewer rejected the previous attempt of this task. Their reasons:\n" + p.Reasons + "\nAddress them in this attempt."
-}
-
 // recordEscalation writes the receipt for an attempt a reviewer's rejection
 // caused, on the new attempt, in the run log and in the debug log, and clears
 // the task's pending order. It runs inside the admission's mutate.

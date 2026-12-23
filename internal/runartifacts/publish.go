@@ -94,7 +94,7 @@ func (s *Store) captureVersions(ctx context.Context, caller seam.RunArtifactCall
 		if err != nil {
 			return nil, err
 		}
-		key := canonicalLocationID(item.repository, input.LocationIntent, item.path) + "\x00" + item.path
+		key := canonicalLocationID(item.repository, item.input.LocationIntent, item.path) + "\x00" + item.path
 		if seen[key] {
 			return nil, artifactError("duplicate_file", "The publication repeats one logical file path.")
 		}
@@ -147,10 +147,22 @@ func (s *Store) captureFile(ctx context.Context, root string, input seam.RunArti
 			return item, err
 		}
 		changed, err := explicitGitChange(ctx, repo, item.path)
-		if err != nil || !changed {
-			return item, artifactError("file_not_uncommitted", "The explicitly published repository path has no observed current uncommitted change.")
+		ignored := false
+		if err == nil && !changed {
+			ignored, err = gitIgnores(ctx, repo, item.path)
 		}
-		item.repository = repo
+		switch {
+		case err != nil || (!changed && !ignored):
+			return item, artifactError("file_not_uncommitted", "The explicitly published repository path has no observed current uncommitted change.")
+		case ignored:
+			// Git never holds this file, and it goes away with its worktree. It is
+			// kept as a file outside the repository, which the run lists from the
+			// copy made here and not from the checkout.
+			s.log.InfoContext(ctx, "run artifact file is ignored by git; kept as a file outside the repository", "repository", repo, "path", item.path)
+			item.input.LocationIntent, item.path = "outside", absolute
+		default:
+			item.repository = repo
+		}
 	} else if input.LocationIntent == "outside" && filepath.IsAbs(input.Path) {
 		if input.Repository != "" {
 			return item, artifactError("file_repository_intent", "An outside file cannot name a repository.")
