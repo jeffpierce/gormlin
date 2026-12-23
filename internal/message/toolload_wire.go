@@ -39,7 +39,7 @@ func (a *Authority) newToolLoad(op *opState, defs []seam.ToolDefinition, origin 
 
 // initialToolLoads names the deferrable tools the host advertises from the
 // first request of work from this producer: a Jobs task worker starts with
-// dag loaded, and any operation that may run exec starts with jobs loaded,
+// dag and task_complete loaded, and any operation that may run exec starts with jobs loaded,
 // because a foreground command's result points at jobs action=output for the
 // output it leaves out (a cut preview, a gap, an unverified tail). That route
 // must not need a tool_search first. The send path and the next-request
@@ -48,7 +48,8 @@ func (a *Authority) newToolLoad(op *opState, defs []seam.ToolDefinition, origin 
 func initialToolLoads(producerKind string, defs []seam.ToolDefinition) []toolload.InitialLoad {
 	var loads []toolload.InitialLoad
 	if producerKind == seam.DAGRunWorkProducerKind {
-		loads = append(loads, toolload.InitialLoad{Name: "dag", Reason: "jobs_task_worker"})
+		loads = append(loads, toolload.InitialLoad{Name: "dag", Reason: "jobs_task_worker"},
+			toolload.InitialLoad{Name: seam.TaskCompleteTool, Reason: "jobs_task_worker"})
 	}
 	if admitted(defs, "exec") && admitted(defs, "jobs") {
 		loads = append(loads, toolload.InitialLoad{Name: "jobs", Reason: "exec_output_route"})

@@ -159,6 +159,7 @@ func (s *Store) snapshotRun(ctx context.Context, r *runDoc) (seam.DAGRunSnapshot
 			if err != nil {
 				return out, err
 			}
+			as.MaxTurns = t.Spec.MaxTurns
 			snap.Attempts = append(snap.Attempts, as)
 		}
 		out.Tasks = append(out.Tasks, snap)
@@ -190,7 +191,7 @@ func attemptSnapshot(a *attemptDoc) (seam.DAGAttemptSnapshot, error) {
 	}
 	out := seam.DAGAttemptSnapshot{AttemptID: a.ID, Ordinal: a.Ordinal, State: seam.DAGTaskState(a.State), WorkOriginID: a.WorkOriginID, ChildReceiptID: a.ChildReceiptID,
 		ConfigRevision: a.ConfigRevision, OperationID: seam.OpaqueID(a.OperationID), CancelRequested: a.CancelRequested, CancelResponse: a.CancelResponse,
-		Reason: a.Reason, CreatedAt: parseTime(a.CreatedAt), Results: []seam.DAGResultRef{}, Dependencies: []seam.DAGDependencyRef{},
+		Reason: a.Reason, CreatedAt: parseTime(a.CreatedAt), Turn: a.turn(nil), Results: []seam.DAGResultRef{}, Dependencies: []seam.DAGDependencyRef{},
 		NativeAbandonRetry: nativeRetry, OrdinaryOrphanRetry: ordinaryRetry}
 	if a.Admission != nil {
 		ad := a.Admission
@@ -203,7 +204,7 @@ func attemptSnapshot(a *attemptDoc) (seam.DAGAttemptSnapshot, error) {
 		return out, invalid("attempt_child", "DAG attempt child linkage is incomplete")
 	}
 	for _, r := range a.Results {
-		ref := seam.DAGResultRef{ResultID: r.ResultID, ReceiptID: r.ReceiptID, Sequence: r.Sequence, Source: r.Source, Outcome: seam.Outcome(r.Outcome)}
+		ref := seam.DAGResultRef{ResultID: r.ResultID, ReceiptID: r.ReceiptID, Sequence: r.Sequence, Source: r.Source, Outcome: seam.Outcome(r.Outcome), Turn: r.Turn, Open: r.Open}
 		if at := parseTime(r.ObservedAt); !at.IsZero() {
 			ref.ObservedAt = &at
 		}

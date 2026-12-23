@@ -14,6 +14,8 @@ func (s *Service) subscribe() {
 	if s.cfg.Conversations != nil {
 		s.unsubscribe = append(s.unsubscribe, s.cfg.Conversations.ObserveWorkChanges(func(change conversation.WorkChange) {
 			switch change {
+			case conversation.WorkChangeTaskTurn:
+				// This service reports it for the work executor; it owes a pass nothing.
 			case conversation.WorkChangeInbox:
 				if s.mergeWakeOwed.Load() {
 					s.signal(string(change), true)

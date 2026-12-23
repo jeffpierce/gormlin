@@ -119,6 +119,7 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 	if err != nil {
 		return empty, err
 	}
+	turnFacts := taskTurnFacts(obs.Response)
 	// The whole run is in the child's transcript; the result keeps the final answer and a reference.
 	obs = s.slimCapturedResult(ctx, obs)
 	if err = producer.validFor(s); err != nil {
@@ -147,6 +148,9 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 	locked = true
 	obs.CloseoutRolloverCommandID, err = closeoutRolloverFor(ctx, obs)
 	if err != nil {
+		return empty, err
+	}
+	if obs, err = s.judgeTaskTurn(ctx, st, obs, turnFacts); err != nil {
 		return empty, err
 	}
 	st.mu.Lock()
@@ -185,10 +189,15 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 	st.results[obs.ResultID] = obs
 	st.mu.Unlock()
 	signalWork(WorkChangeCapture)
+	if obs.Producer.Kind == seam.DAGRunWorkProducerKind {
+		// Input that waited for this capture goes to the next turn of an open
+		// task, or to an ordinary turn when the task is over (TaskTurnOwnsInbox).
+		signalWork(WorkChangeInbox)
+	}
 	lease.finishDetached()
 	childCloseoutMu.Unlock()
 	locked = false
-	s.log.Info("conversation.child.result_captured", "module", "conversation", "job_state_kept", !stateKnown, "command_id", command.CommandID, "result_id", obs.ResultID, "receipt_id", obs.ReceiptID, "result_sequence", obs.ResultSequence, "child_origin_id", obs.ChildWorkOriginID, "source_kind", obs.Source.Kind, "source_operation_id", obs.Source.OperationID, "source_receipt_id", obs.Source.ReceiptID, "outcome", obs.Outcome)
+	s.log.Info("conversation.child.result_captured", "module", "conversation", "job_state_kept", !stateKnown, "command_id", command.CommandID, "result_id", obs.ResultID, "receipt_id", obs.ReceiptID, "result_sequence", obs.ResultSequence, "child_origin_id", obs.ChildWorkOriginID, "source_kind", obs.Source.Kind, "source_operation_id", obs.Source.OperationID, "source_receipt_id", obs.Source.ReceiptID, "outcome", obs.Outcome, "task_open", obs.TaskTurn != nil && obs.TaskTurn.Open)
 	return obs, nil
 }
 

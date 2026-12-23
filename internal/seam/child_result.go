@@ -56,8 +56,13 @@ type ChildResultObservation struct {
 	// CloseoutRolloverCommandID marks a completed result as the closeout of a
 	// context rollover: a handoff, not the work origin's result. Optional;
 	// results retained before it existed carry none and read as ordinary.
-	CloseoutRolloverCommandID OpaqueID  `json:"closeout_rollover_command_id,omitempty"`
-	CreatedAt                 time.Time `json:"created_at"`
+	CloseoutRolloverCommandID OpaqueID `json:"closeout_rollover_command_id,omitempty"`
+	// TaskTurn is what this turn was to its Jobs task, decided when the result
+	// was captured. An open turn is a handoff like a closeout: it ended without
+	// the task being finished, so it is not the work origin's result. Optional;
+	// results that are not a Jobs worker's, or are older, carry none.
+	TaskTurn  *TaskTurn `json:"task_turn,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // ChildResponseKept names the child transcript entry that holds a result's

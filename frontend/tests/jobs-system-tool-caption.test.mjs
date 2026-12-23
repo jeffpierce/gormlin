@@ -86,3 +86,9 @@ test('Jobs catalog status counts the returned page and does not invent a selecte
   assert.equal(toolResultPresentation({ ...statusCall, result: JSON.stringify({ ...statusResult, schema_version: 'other' }) }).summary,
     'Check job · Job status was not recognized');
 });
+
+test('task_complete reads as finishing the task, and a refused call does not', () => {
+  const done = { ...call, name: 'task_complete', arguments: { report: 'Built it.' }, result: JSON.stringify({ completed: true, report_bytes: 9, next: 'End the turn now.' }) };
+  assert.match(toolResultPresentation(done).summary, /^Completed the task/);
+  assert.match(toolResultPresentation({ ...done, status: 'error', result: undefined, errorMessage: 'task_complete needs a report' }).summary, /^Could not complete the task/);
+});

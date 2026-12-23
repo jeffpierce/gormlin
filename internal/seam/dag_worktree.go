@@ -58,8 +58,8 @@ type DAGWorktree struct {
 	Cleanup    *DAGWorktreeCleanupRecord `json:"cleanup_record,omitempty"`
 }
 
-// DAGWorkerReport is one entry a worker logged with dag log_completed or
-// log_suggested.
+// DAGWorkerReport is one entry a worker logged: its task_complete report, or
+// a dag log_suggested note.
 type DAGWorkerReport struct {
 	Sequence  int                 `json:"sequence"`
 	Kind      DAGWorkerReportKind `json:"kind"`
@@ -71,4 +71,10 @@ type DAGWorkerReport struct {
 // tool caller; the report lands on that worker's current attempt.
 type DAGWorkerReports interface {
 	LogWorkerReport(ctx context.Context, actor LiveControlActor, kind, text string) (DAGWorkerReport, error)
+}
+
+// DAGTaskCompletion is implemented by the DAG store: the accepted worker marks
+// its own current attempt finished. A second call replaces the report.
+type DAGTaskCompletion interface {
+	CompleteTask(ctx context.Context, actor LiveControlActor, report string) (DAGWorkerReport, error)
 }
