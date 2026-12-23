@@ -54,6 +54,9 @@ func TestNewChatAndMovedGoalInheritTheSourceChatModel(t *testing.T) {
 	if got := model(named.ConversationID); got.Source != "saved" || got.RouteModel == nil || !seam.SameRouteModelSelection(*got.RouteModel, route) {
 		t.Fatalf("/new chat model = %+v, want the source chat's saved selection", got)
 	}
+	if _, err = c.PromoteConversation(ctx, seam.PromoteConversationCommand{CatalogActionOwner: seam.CatalogActionOwner{CommandID: "promote"}, ConversationID: named.ConversationID}); err != nil {
+		t.Fatal(err)
+	}
 	unnamed := chat("unnamed", "") // a caller that names no chat: Main (now "named") is the source
 	if got := model(unnamed.ConversationID); got.RouteModel == nil || got.RouteModel.VendorModelID != "model-a" {
 		t.Fatalf("unnamed new chat model = %+v, want Main's", got)

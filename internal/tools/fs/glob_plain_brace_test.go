@@ -33,9 +33,9 @@ func writeBraceTree(t *testing.T) string {
 // braceHits runs one fs action and returns the matched files, relative and sorted.
 func braceHits(t *testing.T, action, directory, glob string) ([]string, error) {
 	t.Helper()
-	run, params, rows, key := List, map[string]interface{}{"pattern": glob, "directory": directory}, "files", "path"
+	run, params, rows, key := List, map[string]interface{}{"pattern": glob, "path": directory}, "files", "path"
 	if action == "search" {
-		run, params, rows, key = Search, map[string]interface{}{"pattern": "needle", "glob": glob, "directory": directory}, "matches", "file"
+		run, params, rows, key = Search, map[string]interface{}{"pattern": "needle", "glob": glob, "path": directory}, "matches", "file"
 	}
 	result, err := run(context.Background(), params)
 	if err != nil {
