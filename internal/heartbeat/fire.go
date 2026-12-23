@@ -63,9 +63,8 @@ func triggerNoticeMatches(t *seam.HeartbeatTrigger, kind seam.HeartbeatTriggerKi
 // mutex released: matches are snapshotted, busy is asked, and the apply
 // re-locks and takes only schedules whose revision did not change in
 // between. A schedule edited (or paused, or deleted) meanwhile is reported
-// coalesced with cause schedule_changed and not fired: every edit saves a
-// trigger schedule as not due, so the edit wins exactly as it would had it
-// landed just after the notice, and re-asking busy could loop unbounded.
+// coalesced with cause schedule_changed and not fired: the busy answer was
+// for the schedule before the edit, and re-asking could loop unbounded.
 // Same-revision schedules are re-checked against the rules above, since a
 // concurrent notice or claim does not change the revision. A nil busy is
 // read as "not busy".

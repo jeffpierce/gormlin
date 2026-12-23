@@ -3,6 +3,7 @@ package heartbeat
 import (
 	"context"
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -108,9 +109,7 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 		due = cmd.NextDueAt.UTC()
 	}
 	if timing.IsTrigger() {
-		// Saving a trigger schedule leaves it not due, including one a notice
-		// had made due and the scheduler had not claimed yet.
-		due = time.Time{}
+		due = time.Time{} // not due, unless a notice already waits (below)
 	}
 	if err = validateScheduleInput(cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel, configRevision, timing, cmd.Prompt, due); err != nil {
 		return out, err
@@ -124,9 +123,11 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	if err != nil {
 		return out, err
 	}
-	if cmd.NextDueAt == nil && !timing.IsTrigger() {
+	if cmd.NextDueAt == nil {
+		// The same timing keeps its due time, as Pause all does: a notice that
+		// waits on a trigger schedule is still there on Resume.
 		due = item.NextDueAt
-		if item.IntervalSeconds != cmd.IntervalSeconds || item.Cron != cmd.Cron {
+		if item.IntervalSeconds != cmd.IntervalSeconds || item.Cron != cmd.Cron || !reflect.DeepEqual(item.Trigger, timing.Trigger()) {
 			// The timing changed: the old due time no longer means anything.
 			if due, err = timing.First(time.Now()); err != nil {
 				return out, err

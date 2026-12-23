@@ -44,3 +44,36 @@ func TestARunDueDuringAPauseRunsOnceAfterResume(t *testing.T) {
 		})
 	}
 }
+
+// A change notice still waiting when its schedule is paused on its own runs
+// once after Resume.
+func TestANoticeWaitingAtAPauseRunsOnceAfterResume(t *testing.T) {
+	f := newRunFixture(t)
+	ctx, ep, s := context.Background(), f.chat.Endpoint, f.schedule()
+	cmd := seam.HeartbeatScheduleUpdate{CommandID: seam.NewOpaqueID(), ScheduleID: f.id, StandingAgentID: s.StandingAgentID, Destination: s.Destination, Prompt: s.Prompt, Enabled: true,
+		Trigger: &seam.HeartbeatTrigger{Kind: seam.HeartbeatTriggerMCPResource, Server: "srv", URI: "x://r"}}
+	if saved, err := f.service.Store.Update(ctx, ep.PrincipalID, cmd, 1); err != nil || !saved.NextDueAt.IsZero() {
+		t.Fatalf("watch: due=%v err=%v", saved.NextDueAt, err)
+	}
+	if r, err := f.service.Store.Fire(ctx, ep.PrincipalID, seam.MCPResourceUpdate{Server: "srv", URI: "x://r"}, nil); err != nil || len(r.Entries) != 1 || r.Entries[0].Outcome != seam.HeartbeatFireFired {
+		t.Fatalf("notice: %+v err=%v", r, err)
+	}
+	cmd.CommandID, cmd.Enabled = seam.NewOpaqueID(), false
+	if _, err := f.service.Update(ctx, ep, cmd); err != nil {
+		t.Fatal(err)
+	}
+	f.now = time.Now().UTC() // a notice is stamped with the real clock
+	f.pass(time.Second)
+	if len(f.queued()) != 0 {
+		t.Fatal("a paused schedule queued a run")
+	}
+	cmd.CommandID, cmd.Enabled = seam.NewOpaqueID(), true
+	if _, err := f.service.Store.Update(ctx, ep.PrincipalID, cmd, 1); err != nil {
+		t.Fatal(err)
+	}
+	f.pass(time.Second)
+	f.pass(time.Second)
+	if len(f.queued()) != 1 || f.schedule().LastDueSequence != 1 || !f.schedule().NextDueAt.IsZero() {
+		t.Fatalf("after resume: queued=%d schedule=%+v", len(f.queued()), f.schedule())
+	}
+}
