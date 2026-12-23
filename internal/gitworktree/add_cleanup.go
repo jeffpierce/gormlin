@@ -7,8 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-
-	"github.com/jeffpierce/gormlin/internal/hostgit"
 )
 
 // branchTip is the commit refs/heads/<branch> names; found is false when no
@@ -103,7 +101,7 @@ func removeHalfAdded(ctx context.Context, log *slog.Logger, repo, path string) e
 		if err := guardCheckoutReparsePoints(ctx, log, path, "teardown"); err != nil {
 			return err
 		}
-		_, gitErr := runBounded(ctx, log, addCleanupTimeout, hostgit.Request{Dir: repo, Args: []string{"worktree", "remove", "--force", "--force", path}})
+		_, gitErr := run(ctx, log, repo, "worktree", "remove", "--force", "--force", path)
 		if _, err := os.Lstat(path); gitErr == nil && errors.Is(err, os.ErrNotExist) {
 			return nil
 		}

@@ -31,7 +31,7 @@ Most failed runs fail here, not in the workers. Do this before you write a singl
 - When you started the run, the host also tells you in your Main when the run needs you, besides each task's result. A notice names the run, the task and the cause, and is a message from the host, not from the operator:
   - a worker's `task_hold`: answer it with `rule_hold`;
   - a reviewer's reject with no retry left: `accept_anyway`, `cancel_task`, or `retry_at` when `status` lists choices;
-  - a task is held because its worktree could not be made (reason `worktree_add`), so its worker never started: `retry` makes a new worktree and starts it, `cancel` ends it. It does not start again by itself, and each failed start is told;
+  - a task is held because its worktree could not be made (reason `worktree_add`), so its worker never started: `retry` makes a new worktree and starts it, `cancel` ends it. It does not start again by itself, and each failed start is told. A checkout gets 60 seconds, so on a busy disk retry it later, with fewer starts at once;
   - an attempt was admitted but has not started after three minutes: told once per attempt. It stays pending and can still start late. `retry` replaces it, `cancel` ends it;
   - a finished task's work could not be offered for review: the work is kept, and the notice names the branch, its commit and the worktree. The offer is not repeated; read or merge that branch yourself.
   A notice your inbox could not take is sent again until it is in or its cause is gone, also after a restart. If your Main moved before you read it, the new Main gets it.

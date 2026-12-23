@@ -42,7 +42,7 @@ func Create(ctx context.Context, log *slog.Logger, base Base, path, branch strin
 	if err != nil {
 		return Worktree{}, fail("worktree_branch_unreadable", "Cannot read branch %q before creating its worktree: %v", branch, err)
 	}
-	if _, err = runBounded(ctx, log, addTimeout, hostgit.Request{Dir: base.Repo, NewWorktree: path, Args: []string{"worktree", "add", "-b", branch, path, base.Commit}}); err != nil {
+	if _, err = runRequest(ctx, log, hostgit.Request{Dir: base.Repo, NewWorktree: path, Args: []string{"worktree", "add", "-b", branch, path, base.Commit}}); err != nil {
 		if log != nil {
 			log.Warn("git worktree add failed", "module", "gitworktree", "repo", base.Repo, "branch", branch, "path", path,
 				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error(), "effect", "what the add left is removed next")

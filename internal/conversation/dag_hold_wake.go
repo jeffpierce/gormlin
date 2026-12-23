@@ -20,7 +20,7 @@ func (s *Store) SetDAGNoticeOwner(lost func(context.Context, seam.OpaqueID, seam
 // owner's current Main. id is the notice's own: it becomes the inbox item, so
 // admitting the same notice again finds it and adds nothing, also when it was
 // delivered before a restart. A refusal is returned: the run still owes the
-// notice (internal/dag parent_notice.go).
+// notice (internal/dag/hold_wake.go).
 func (s *Store) AdmitDAGHoldWake(ctx, lifetime context.Context, id, principal seam.OpaqueID, submitter seam.ConversationCoordinate,
 	revision uint64, hold seam.InboxDAGHold, input seam.Content) error {
 	known := false
