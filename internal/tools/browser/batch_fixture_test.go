@@ -49,8 +49,21 @@ func pageDocument(id string) seam.BrowserReadContext {
 
 func (p *batchPage) record(what string) { p.did = append(p.did, what) }
 
-func (p *batchPage) ReadViewport(context.Context, *seam.BrowserReadContext) (dom.ViewportRead, error) {
-	return dom.ViewportRead{Context: p.document}, nil
+func (p *batchPage) BatchProbe(ctx context.Context, expected *seam.BrowserReadContext, selector string) (string, seam.BrowserReadContext, error) {
+	if selector == "" {
+		return "ok", p.document, nil
+	}
+	if expected == nil || *expected != p.document {
+		return "", p.document, &dom.NativeReadError{Code: "stale_context"}
+	}
+	p.polls++
+	if p.onPoll != nil {
+		p.onPoll(p.polls)
+	}
+	if p.present[selector] {
+		return "matched", p.document, ctx.Err()
+	}
+	return "missing", p.document, ctx.Err()
 }
 
 func (p *batchPage) ResolveTarget(_ context.Context, selector string) (Target, error) {
@@ -64,16 +77,6 @@ func (p *batchPage) ResolveTarget(_ context.Context, selector string) (Target, e
 func (p *batchPage) Evaluate(ctx context.Context, script string) (dom.Evaluation, error) {
 	if err := ctx.Err(); err != nil {
 		return dom.Evaluation{}, err
-	}
-	if _, rest, polled := strings.Cut(script, "document.querySelector("); polled {
-		p.polls++
-		if p.onPoll != nil {
-			p.onPoll(p.polls)
-		}
-		var selector string
-		_ = json.NewDecoder(strings.NewReader(rest)).Decode(&selector)
-		value, _ := json.Marshal(p.present[selector])
-		return dom.Evaluation{Context: p.document, Type: "boolean", Value: string(value)}, ctx.Err()
 	}
 	p.record("evaluate")
 	if p.script != nil {

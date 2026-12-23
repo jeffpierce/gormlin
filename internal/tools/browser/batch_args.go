@@ -1,7 +1,6 @@
 package browser
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,20 +30,28 @@ func parseBatch(arguments json.RawMessage) ([]batchCall, error) {
 	refuse := func(message string, cause error) ([]batchCall, error) {
 		return nil, newError(CodeUnknown, "batch", message+" Nothing was run.", cause)
 	}
-	var request struct {
-		Action  string            `json:"action"`
-		Actions []json.RawMessage `json:"actions"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(arguments))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil {
+	// Use the same case-sensitive keys as tier admission. A struct would
+	// allow a second "Actions" field to replace the list we checked.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(arguments, &fields); err != nil {
 		return refuse("batch takes only actions, a list of steps ("+err.Error()+").", err)
 	}
-	if len(request.Actions) < 1 || len(request.Actions) > maxBatchSteps {
-		return refuse(fmt.Sprintf("actions must hold 1 to %d steps; it holds %d.", maxBatchSteps, len(request.Actions)), nil)
+	for field := range fields {
+		if field != "action" && field != "actions" {
+			return refuse(fmt.Sprintf("batch takes only actions, a list of steps (unknown field %.60q).", field), nil)
+		}
 	}
-	calls := make([]batchCall, 0, len(request.Actions))
-	for index, raw := range request.Actions {
+	var actions []json.RawMessage
+	if raw, ok := fields["actions"]; ok {
+		if err := json.Unmarshal(raw, &actions); err != nil {
+			return refuse("batch takes only actions, a list of steps ("+err.Error()+").", err)
+		}
+	}
+	if len(actions) < 1 || len(actions) > maxBatchSteps {
+		return refuse(fmt.Sprintf("actions must hold 1 to %d steps; it holds %d.", maxBatchSteps, len(actions)), nil)
+	}
+	calls := make([]batchCall, 0, len(actions))
+	for index, raw := range actions {
 		var params map[string]any
 		if err := json.Unmarshal(raw, &params); err != nil || params == nil {
 			return refuse(fmt.Sprintf("actions[%d] must be an object with the arguments of one browser call.", index), nil)

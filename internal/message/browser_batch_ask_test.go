@@ -38,8 +38,8 @@ type batchAskDOM struct{ browser.DOM }
 
 var batchAskDocument = seam.BrowserReadContext{BrowserID: 1, FrameID: "f", RendererID: "r", ContextID: "c"}
 
-func (batchAskDOM) ReadViewport(context.Context, *seam.BrowserReadContext) (dom.ViewportRead, error) {
-	return dom.ViewportRead{Context: batchAskDocument}, nil
+func (batchAskDOM) BatchProbe(context.Context, *seam.BrowserReadContext, string) (string, seam.BrowserReadContext, error) {
+	return "ok", batchAskDocument, nil
 }
 
 func (batchAskDOM) Evaluate(context.Context, string) (dom.Evaluation, error) {

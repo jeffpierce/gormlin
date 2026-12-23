@@ -2,7 +2,6 @@ package browser
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"strings"
 	"time"
@@ -65,20 +64,24 @@ func ranOnNewPage(action string) *Error {
 	return uncertainInput(newError(CodePageReplaced, action, "another document replaced the page the batch started on while this step was starting, so it ran on the new page. Read the page before acting again.", nil))
 }
 
+type batchDOM interface {
+	BatchProbe(context.Context, *seam.BrowserReadContext, string) (string, seam.BrowserReadContext, error)
+}
+
 // shownContext names the document the bound tab shows now.
 func (f *Family) shownContext(ctx context.Context, action string) (seam.BrowserReadContext, error) {
-	reader, ok := f.DOM.(ViewportDOM)
+	reader, ok := f.DOM.(batchDOM)
 	if !ok {
 		return seam.BrowserReadContext{}, newError(CodeTarget, action, "this browser cannot name the document it shows", nil)
 	}
-	view, err := reader.ReadViewport(ctx, nil)
+	_, shown, err := reader.BatchProbe(ctx, nil, "")
 	if err != nil {
 		return seam.BrowserReadContext{}, newError(CodeTarget, action, "the page could not be read to tell which document it shows ("+readErrorCode(err)+"), so this was not done; it may be loading", err)
 	}
-	if !view.Context.Valid() {
+	if !shown.Valid() {
 		return seam.BrowserReadContext{}, newError(CodeTarget, action, "the page's document is unknown", nil)
 	}
-	return view.Context, nil
+	return shown, nil
 }
 
 // confirmStepDocument is the last check before a batch step acts: the tab
@@ -97,10 +100,8 @@ func (f *Family) confirmStepDocument(ctx context.Context, action string) error {
 	return nil
 }
 
-// awaitStepSelector waits for a batch step's selector to match, read as the
-// step reads it (document.querySelector in the main frame). Whatever ends the
-// wait, the step's own checks then decide; only a stopped call or a dialog
-// that blocks the page is an answer here.
+// Poll only the captured DOM method in the original renderer context. A
+// timeout or invalid selector leaves the action to report its usual error.
 func (f *Family) awaitStepSelector(ctx context.Context, action string, params map[string]any) error {
 	step, ok := batchStepFrom(ctx)
 	selector := stringParam(params, "selector")
@@ -114,32 +115,29 @@ func (f *Family) awaitStepSelector(ctx context.Context, action string, params ma
 	default:
 		return nil // the action ignores the field
 	}
-	port, ok := f.DOM.(ScriptDOM)
+	port, ok := f.DOM.(batchDOM)
 	if !ok {
-		return nil
+		return newError(CodeTarget, action, "this browser cannot check the selector", nil)
 	}
-	quoted, err := json.Marshal(selector)
-	if err != nil {
-		return nil
-	}
-	script := `(function(){try{return document.querySelector(` + string(quoted) + `)!==null;}catch(_){return "invalid";}})()`
 	started := time.Now()
 	waitCtx, cancel := context.WithTimeout(ctx, batchSelectorWait)
 	defer cancel()
 	for polls := 1; ; polls++ {
-		seen, err := port.Evaluate(waitCtx, script)
+		state, shown, err := port.BatchProbe(waitCtx, &step.document, selector)
 		outcome := ""
 		switch {
 		case ctx.Err() != nil:
 			outcome = "stopped"
 		case waitCtx.Err() != nil:
 			outcome = "no_match"
-		case err != nil || seen.Error != "":
-			outcome = "read_failed"
-		case seen.Context != step.document:
+		case err != nil && readErrorCode(err) == "stale_context" || err == nil && shown != step.document:
 			outcome = "page_replaced"
-		case seen.Value != "false":
-			outcome = "matched"
+		case err != nil:
+			outcome = "read_failed"
+		case state == "matched" || state == "invalid":
+			outcome = state
+		case state != "missing":
+			outcome = "read_failed"
 		}
 		if outcome == "" {
 			timer := time.NewTimer(batchSelectorPoll)
@@ -149,6 +147,12 @@ func (f *Family) awaitStepSelector(ctx context.Context, action string, params ma
 			}
 			timer.Stop()
 			if ctx.Err() == nil {
+				if err := f.operatorTookOver(ctx, action); err != nil {
+					return err
+				}
+				if err := tools.CheckExecutionOperatorGrant(ctx); err != nil {
+					return err
+				}
 				if err := f.refuseBlockedPage(ctx, action); err != nil {
 					return err
 				}
@@ -160,6 +164,12 @@ func (f *Family) awaitStepSelector(ctx context.Context, action string, params ma
 			slog.InfoContext(ctx, "browser batch selector wait ended", "module", FamilyModule, "action", action,
 				"operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID, "outcome", outcome,
 				"selector_len", len(selector), "polls", polls, "elapsed_ms", time.Since(started).Milliseconds())
+		}
+		if outcome == "page_replaced" {
+			return pageReplaced(action)
+		}
+		if outcome == "read_failed" {
+			return newError(CodeTarget, action, "the bound selector lookup failed ("+readErrorCode(err)+")", err)
 		}
 		if outcome == "stopped" {
 			return &tools.NotStartedError{Message: "browser " + action + " was stopped while it waited for its selector: " + ctx.Err().Error(), Cause: ctx.Err()}

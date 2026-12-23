@@ -57,6 +57,23 @@ func admissionResource(family, action string, args map[string]any, roots []strin
 	case "exec":
 		return Resource{Kind: "process", Primary: "command", Secondary: strings.TrimSpace(stringValue(args, "workdir"))}
 	case "browser":
+		if action == "batch" {
+			steps, _ := args["actions"].([]any)
+			for i, raw := range steps {
+				step, _ := raw.(map[string]any)
+				name := stringValue(step, "action")
+				if ActionClass(family, name) != ActionRead {
+					// Only log a registered action, never arbitrary input.
+					if _, known := actionClassTable[ActionKey{family, name}]; !known {
+						name = "unknown"
+					}
+					return Resource{Kind: "batch", Primary: fmt.Sprintf("actions[%d] (%s)", i, name)}
+				}
+			}
+			if len(steps) > 0 {
+				return Resource{Kind: "read_batch"}
+			}
+		}
 		if strings.HasPrefix(action, "webmcp_") {
 			return Resource{Kind: "webmcp", Primary: stringValue(args, "tool")}
 		}
@@ -114,6 +131,9 @@ func logToolTierDecision(ctx context.Context, origin Origin, tier seam.ResolvedP
 }
 
 func tierRefusalSentence(origin Origin, tier seam.ResolvedPermissionTier, family, action string, class ActionClassName, reason string) string {
+	if family == "browser" && action == "batch" && strings.HasPrefix(reason, "browser batch stopped") {
+		return reason
+	}
 	if strings.HasPrefix(reason, "workspace write target could not be resolved") {
 		return family + " " + action + " is refused: " + reason + ". The path (or a link or junction on it) could not be followed, so the write was refused."
 	}
