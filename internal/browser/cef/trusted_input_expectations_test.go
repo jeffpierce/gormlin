@@ -28,11 +28,10 @@ func probeKeyExpectationFor(goos string) (probeKeyExpectation, error) {
 			eventTypes: []string{"keydown", "keypress", "keyup"}, keyEvent: "keydown",
 		}, nil
 	case "linux":
-		// TextKeyContext's non-Enter path sends KEYEVENT_CHAR only. CEF
-		// g8ea0c73 and Chromium 156.0.8078.88 map it to keypress, without
-		// synthesizing keydown/keyup. Observe the resulting text as well.
+		// TextKeyContext sends a key down, its text and the key up for a
+		// character on a US keyboard. Observe the resulting text as well.
 		return probeKeyExpectation{
-			eventTypes: []string{"keypress", "input"}, keyEvent: "keypress", text: "a",
+			eventTypes: []string{"keydown", "keypress", "input", "keyup"}, keyEvent: "keypress", text: "a",
 		}, nil
 	default:
 		return probeKeyExpectation{}, fmt.Errorf("no trusted-input probe expectation for %s", goos)
