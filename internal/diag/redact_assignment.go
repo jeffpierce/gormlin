@@ -5,33 +5,10 @@ import (
 	"strings"
 )
 
-// A password in user:password@host, whatever the scheme. Host, port and path
-// stay readable; a plain email has no password separator.
-var userInfoPattern = regexp.MustCompile(`(?:([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s:]*|([^/@\s:"'{}()<>=,;]+)):([^/@\s]+)@`)
-
-// Without a scheme the same shape is also an address or a package version
-// (mailto:a@b.org, npm:react@18.2.0, image:tag@sha256:...), so what follows
-// must look like a host.
-var (
-	bareHostPattern = regexp.MustCompile(`^(?:localhost\b|(?:tcp|unix)\(|\d{1,3}(?:\.\d{1,3}){3}\b|[\w-]+(?:\.[\w-]+)*:\d{1,5}\b|(?:[\w-]+\.)+[A-Za-z]{2,}\b)`)
-	notAUser        = regexp.MustCompile(`(?i)^(?:mailto|sips?|xmpp|acct|to|cc|bcc|from|e-?mail|reply-to|sender|author|npm|jsr)$`)
-)
-
-func userInfoRedactions(text string) (spans []jsonRedaction) {
-	if !strings.Contains(text, "@") {
-		return nil
-	}
-	for _, m := range userInfoPattern.FindAllStringSubmatchIndex(text, -1) {
-		if m[2] < 0 && (notAUser.MatchString(text[m[4]:m[5]]) || !bareHostPattern.MatchString(text[m[1]:])) {
-			continue
-		}
-		spans = append(spans, jsonRedaction{m[6], m[7], redactedValue})
-	}
-	return spans
-}
-
-var assignmentValue = regexp.MustCompile(`^(?:"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s,;]+)`)
+// A quoted value with more text against its closing quote is one shell word.
+var assignmentValue = regexp.MustCompile(`^(?:(?:"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*')(?:[\w/+=@-][^\s,;]*)?|[^\s,;]+)`)
 var authScheme = regexp.MustCompile(`(?i)^(?:bearer|basic|token)\s+`)
+var bearerRest = regexp.MustCompile(`(?i)^(?:\s+bearer)*\s+[^\s,;]+`)
 
 // Start from delimiters rather than matching whole assignments: an ordinary
 // outer key (e.g. command=...) must not swallow a nested password=... .
@@ -40,32 +17,32 @@ func assignmentRedactions(text string, preserve bool) (spans []jsonRedaction) {
 		if text[i] != ':' && text[i] != '=' {
 			continue
 		}
-		end := i
-		for end > 0 && strings.ContainsRune(" \t\r\n\f", rune(text[end-1])) {
-			end--
-		}
-		key := end
-		for key > 0 {
-			c := text[key-1]
-			if !lower(c) && !upper(c) && !(c >= '0' && c <= '9') && c != '_' && c != '-' && c != '.' {
-				break
-			}
-			key--
-		}
+		key, end := nameBefore(text, i)
 		name := text[key:end]
 		if !credentialName(name) {
 			continue
 		}
-		start := jsonSpace(text, i+1)
+		after := i + len(operatorAt(text[i:]))
+		start := skipBlanks(text, after, " \t")
+		if start == len(text) || text[start] == '\r' || text[start] == '\n' {
+			// No value on the line of its name. The next line is a value only
+			// when it has no name of its own; otherwise the scan goes on there.
+			start = skipBlanks(text, start, " \t\r\n\f")
+			if startsOwnName(text[start:], text[i]) {
+				continue
+			}
+		} else {
+			start = skipBlanks(text, start, " \t\f")
+		}
 		value := text[start:]
 		// A username can itself be a credential word. Leave its already
 		// masked userinfo alone so the endpoint survives both projections.
-		if text[i] == ':' && start == i+1 {
+		if text[i] == ':' && start == i+1 && strings.HasSuffix(text[:key], "://") {
 			maskedPassword := strings.HasPrefix(value, redactedValue+"@")
 			if preserve {
 				maskedPassword = strings.HasPrefix(value, "*") && strings.HasPrefix(strings.TrimLeft(value, "*"), "@")
 			}
-			if maskedPassword || strings.HasPrefix(value, "//") {
+			if maskedPassword {
 				continue
 			}
 		}
@@ -78,14 +55,77 @@ func assignmentRedactions(text string, preserve bool) (spans []jsonRedaction) {
 			continue
 		}
 		finish := len(text) - len(value) + len(match)
-		if noValue(text[start:finish]) {
+		if noValue(text[start:finish]) || bareCount(name, match) || harmlessText(name, text[i:after], start > after, text[start:], match) {
 			continue
+		}
+		if len(match) >= 6 && strings.EqualFold(match[len(match)-6:], "bearer") {
+			// credentials=Authorization:Bearer x: without its "Bearer" the token
+			// would not be recognised afterwards.
+			rest := bearerRest.FindString(text[finish:])
+			finish += len(rest)
+			match += rest
 		}
 		if preserve {
 			start = key
 		}
 		spans = append(spans, jsonRedaction{start, finish, redactedValue})
 		i = finish - 1
+		if last := match[len(match)-1]; last == ':' || last == '=' {
+			i-- // "token: password: x": the masked word can itself be a name
+		}
 	}
 	return spans
+}
+
+// nameBefore is the name that ends at the delimiter at i, blanks left out.
+func nameBefore(text string, i int) (start, end int) {
+	for end = i; end > 0 && strings.IndexByte(" \t\r\n\f", text[end-1]) >= 0; end-- {
+	}
+	for start = end; start > 0; start-- {
+		c := text[start-1]
+		if !lower(c) && !upper(c) && !digit(c) && c != '_' && c != '-' && c != '.' {
+			break
+		}
+	}
+	return start, end
+}
+
+// operatorAt reads a delimiter with what belongs to it, so that the value of
+// "token := x", "token == x" and ":token => x" is x and not the second sign.
+func operatorAt(text string) string {
+	for _, operator := range []string{":=", "===", "==", "=>"} {
+		if strings.HasPrefix(text, operator) {
+			return operator
+		}
+	}
+	return text[:1]
+}
+
+func skipBlanks(text string, i int, blanks string) int {
+	for i < len(text) && strings.IndexByte(blanks, text[i]) >= 0 {
+		i++
+	}
+	return i
+}
+
+var ownName = regexp.MustCompile(`^(?:- +)*["']?([\w.-]+)["']?[ \t]*([:=])([^\r\n]?)`)
+
+// startsOwnName says whether line, the first text after a name with nothing on
+// its own line, is an assignment and not that name's value. parent is the
+// delimiter of the empty name: under "NAME=" any assignment is the next
+// variable; under "name:" a value may hold a "=" (base64) or a ":" itself, so
+// only a YAML key or another credential's name counts.
+func startsOwnName(line string, parent byte) bool {
+	m := ownName.FindStringSubmatch(line)
+	if m == nil {
+		return false
+	}
+	name, delimiter, next := m[1], m[2], m[3]
+	switch {
+	case delimiter == ":":
+		return next == "" || next == " " || next == "\t" || credentialName(name)
+	case parent == '=':
+		return next != "="
+	}
+	return next != "" && next != "=" && credentialName(name)
 }

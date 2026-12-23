@@ -17,7 +17,7 @@ func TestMaskAssignments(t *testing.T) {
 		{"max_tokens", "4096", false},
 		{"token_budget", "200000", false},
 		{"input_tokens", "5", false},
-		{"secretary", "Alice", false},
+		{"secretary", "Alice", true}, // main hides it, and no exception names it
 		{"keyboard", "qwerty", false},
 		{"password", "-4.2e+3", true},
 		{"max_tokens", "auto", false},

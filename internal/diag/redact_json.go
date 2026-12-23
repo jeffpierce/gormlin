@@ -34,7 +34,7 @@ func jsonRedactions(text string, summary bool) []jsonRedaction {
 			start := jsonSpace(text, next+1)
 			if sensitiveJSONKey(decoded, summary) && start < len(text) {
 				finish := jsonValueEnd(text, start)
-				if noValue(text[start:finish]) {
+				if noValue(text[start:finish]) || bareCount(decoded, text[start:finish]) {
 					i = finish
 					continue
 				}
