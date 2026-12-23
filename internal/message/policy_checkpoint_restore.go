@@ -84,10 +84,9 @@ func decodePolicySummaryCursor(raw json.RawMessage, canonical policyRequestState
 	maxInt := int(^uint(0) >> 1)
 	if !validPolicyDigest(summary.SourceDigest) || summary.CoveredGeneration < 0 || summary.SourceOffset < 0 ||
 		summary.PendingSourceBytes <= 0 || summary.SourceOffset > maxInt-summary.PendingSourceBytes || summary.ChunkIndex < 0 ||
-		summary.WindowTokens <= 0 || summary.OutputTokens <= 0 || summary.OutputTokens >= summary.WindowTokens ||
-		(summary.PendingOutputTokens > 0 && summary.PendingOutputTokens >= summary.WindowTokens) || summary.EstimatedTokensBefore < 0 {
-		return nil, fmt.Errorf("message: parked summary cursor is invalid (source_offset %d, pending_source_bytes %d, chunk %d, window %d, output %d, pending_output %d)",
-			summary.SourceOffset, summary.PendingSourceBytes, summary.ChunkIndex, summary.WindowTokens, summary.OutputTokens, summary.PendingOutputTokens)
+		summary.WindowTokens <= 0 || !summary.reservesFitWindow() || summary.EstimatedTokensBefore < 0 {
+		return nil, fmt.Errorf("message: parked summary cursor is invalid (source_offset %d, pending_source_bytes %d, chunk %d, window %d, provider_window %d, output %d, pending_output %d)",
+			summary.SourceOffset, summary.PendingSourceBytes, summary.ChunkIndex, summary.WindowTokens, summary.ProviderWindowTokens, summary.OutputTokens, summary.PendingOutputTokens)
 	}
 	canonicalJSON, err := json.Marshal(canonical)
 	if err != nil {
