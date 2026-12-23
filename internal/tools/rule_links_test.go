@@ -217,13 +217,13 @@ func TestAlwaysAllowThroughALinkOpensNothing(t *testing.T) {
 	})
 }
 
-// A rule for another agent or another action says nothing about the call.
+// A rule for another agent says nothing about the call.
 func TestLinkGoesWhenTheRuleIsAboutSomethingElse(t *testing.T) {
 	eachLinkCase(t, func(c *linkCase) {
 		c.rules = []seam.PermissionRule{{Subject: "fs", Agent: "astra", Scope: "path:" + c.at("hold/current/private"), Level: seam.PermissionDeny}}
-		c.rule("fs.move", c.at("hold/current/private"), seam.PermissionDeny)
-		if result := c.call("fs", takesLink("hold/current")["delete"]); result.IsError {
-			c.t.Error(result.Content)
+		c.rules = append(c.rules, seam.PermissionRule{Subject: "fs.read", Agent: "astra", Scope: "path:" + c.at("hold/current"), Level: seam.PermissionAsk})
+		if result := c.call("fs", takesLink("hold/current")["delete"]); result.IsError || c.asked != 0 {
+			c.t.Error(result.Content, c.asked)
 		}
 	})
 }

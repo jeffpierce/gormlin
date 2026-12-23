@@ -146,7 +146,7 @@ func previewTargets(req Request, v Verdict) string {
 		}
 	}
 	if len(allowed) == 0 {
-		return previewScope(req.Scopes)
+		return previewScope(req.Targets())
 	}
 	return v.Scope + "\nAlready allowed: " + previewScope(allowed)
 }

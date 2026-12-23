@@ -180,11 +180,11 @@ func (w *insideRules) places(rel string) []string {
 
 func (w *insideRules) judge(rel string) toolperm.Verdict {
 	w.evaluated++
-	paths := w.places(rel)
+	paths, held := w.places(rel), []toolperm.HeldPath(nil)
 	if chain, _ := w.entries(rel); len(chain) == strings.Count(rel, string(filepath.Separator))+1 {
-		paths = append(paths, w.call.protectedThrough(w.ways, paths[0], chain[len(chain)-1])...)
+		held = w.call.protectedThrough(w.ways, paths[0], chain[len(chain)-1])
 	}
-	return w.call.evaluateBy(w.covers, paths...)
+	return w.call.evaluateBy(w.covers, held, paths...)
 }
 
 // ruled are the entries of the folder a rule names, relative to it.

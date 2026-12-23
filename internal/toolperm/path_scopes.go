@@ -13,8 +13,13 @@ import (
 // change but at the root of a worker's checkout (OperatorCheckout), so a walk
 // asks Evaluate only where it meets one of these. They decide nothing themselves. g is the operator's grant the call runs on, or nil.
 func (a *Authority) PathScopes(g *seam.OperatorGrantSnapshot, req Request) []string {
-	out := a.rulePaths(g, req, func(seam.PermissionRule) bool { return true })
+	var out []string
 	add := func(scope string) { out = addPath(out, scope) }
+	for _, rule := range a.agentRules(g, req) {
+		if subjectRank(rule.Subject, req.Subjects) != 0 {
+			add(rule.Scope)
+		}
+	}
 	if g != nil {
 		for _, saved := range g.ConversationGrants {
 			add(saved.Scope)
@@ -30,28 +35,16 @@ func (a *Authority) PathScopes(g *seam.OperatorGrantSnapshot, req Request) []str
 	return out
 }
 
-// ClosingPaths are the paths of PathScopes that a rule at Deny or Ask names: the
-// ones the operator wants to keep a call away from.
-func (a *Authority) ClosingPaths(g *seam.OperatorGrantSnapshot, req Request) []string {
-	return a.rulePaths(g, req, func(rule seam.PermissionRule) bool { return rule.Level != seam.PermissionAlwaysAllow })
-}
-
-// rulePaths are the paths of the rules that can decide this call, for its agent
-// or for the operator's.
-func (a *Authority) rulePaths(g *seam.OperatorGrantSnapshot, req Request, wanted func(seam.PermissionRule) bool) []string {
-	var out []string
+// agentRules are the rules for the call's agent or for the operator's.
+func (a *Authority) agentRules(g *seam.OperatorGrantSnapshot, req Request) []seam.PermissionRule {
 	security, _ := a.security()
 	rules := security.Permissions
 	if g != nil {
 		rules = append(slices.Clone(rules), g.SecurityRules...)
 	}
-	for _, rule := range rules {
-		if subjectRank(rule.Subject, req.Subjects) != 0 && wanted(rule) &&
-			(agentMatches(rule.Agent, req.Agent) || g != nil && agentMatches(rule.Agent, string(g.StandingAgentID))) {
-			out = addPath(out, rule.Scope)
-		}
-	}
-	return out
+	return slices.DeleteFunc(slices.Clone(rules), func(rule seam.PermissionRule) bool {
+		return !agentMatches(rule.Agent, req.Agent) && (g == nil || !agentMatches(rule.Agent, string(g.StandingAgentID)))
+	})
 }
 
 func addPath(paths []string, scope string) []string {

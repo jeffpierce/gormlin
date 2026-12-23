@@ -16,12 +16,12 @@ func eachScope(req Request, decide func(Request) Verdict) Verdict {
 		// The tool and fs.read must independently allow each path.
 		count *= 2
 	}
-	if count < 2 {
+	if count < 2 && len(req.Held) == 0 {
 		v := decide(req)
 		v.Scope = strings.Join(req.Scopes, "")
 		return v
 	}
-	parts := make([]Verdict, count)
+	parts := make([]Verdict, count+len(req.Held))
 	for i := range parts {
 		one := req.at(i)
 		parts[i] = decide(one)
@@ -30,8 +30,15 @@ func eachScope(req Request, decide func(Request) Verdict) Verdict {
 	return strictest(parts)
 }
 
-// at is the call about its i-th part only. Local reads have two per path.
+// at is the call about its i-th part only. Local reads have two per path, and
+// the held paths come last.
 func (r Request) at(i int) Request {
+	held := r.Held
+	r.Held = nil
+	if first := len(r.Scopes); !r.LocalRead && i >= first {
+		r.held, r.Scopes = &held[i-first], []string{"path:" + held[i-first].Path}
+		return r
+	}
 	if r.LocalRead {
 		if i%2 != 0 {
 			r.Subjects = SubjectChain("fs", "read", "", "")
@@ -57,6 +64,7 @@ func strictest(parts []Verdict) Verdict {
 	if out.Outcome != Ask {
 		return out
 	}
+	out.onceOnly = slices.ContainsFunc(out.asked(), func(ask Verdict) bool { return ask.onceOnly })
 	rules := out.eachAsked(func(ask Verdict) string { return ask.RuleKey })
 	if len(rules) > 1 {
 		out.RuleKey = strings.Join(rules, "; ")

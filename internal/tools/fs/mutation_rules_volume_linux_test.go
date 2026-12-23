@@ -72,8 +72,14 @@ func TestRuledMoveAcrossFileSystems(t *testing.T) {
 }
 
 // A link moved to another file system arrives as a copy of what it leads to, so
-// the rules decide about that as well.
+// the rules decide about that as well: those on moving and those on reading.
 func TestRuledMoveOfALinkAcrossFileSystems(t *testing.T) {
+	for _, subject := range []string{"fs", "fs.move", "fs.read"} {
+		t.Run(subject, func(t *testing.T) { movesALinkAcrossFileSystems(t, subject) })
+	}
+}
+
+func movesALinkAcrossFileSystems(t *testing.T, subject string) {
 	for _, tier := range []seam.PermissionTier{seam.PermissionTierProject, seam.PermissionTierFull} {
 		there, err := os.MkdirTemp("/dev/shm", "gormlin-ruled-*")
 		if err != nil {
@@ -81,6 +87,8 @@ func TestRuledMoveOfALinkAcrossFileSystems(t *testing.T) {
 		}
 		t.Cleanup(func() { os.RemoveAll(there) })
 		s := newRuledFixture(t)
+		s.rules = nil
+		s.rule(subject, "shut", seam.PermissionDeny)
 		var a, b syscall.Stat_t
 		s.check(syscall.Stat(s.p, &a))
 		s.check(syscall.Stat(there, &b))
@@ -97,16 +105,22 @@ func TestRuledMoveOfALinkAcrossFileSystems(t *testing.T) {
 			into = s.at("src/z")
 		}
 		s.linkFile("shut/f.txt", "in/shut.txt")
-		s.linkFile("in/f.txt", "src/open.txt")
-		result := s.call(tier, map[string]any{"action": "move", "source": "in/shut.txt", "destination": filepath.Join(into, "shut.txt")})
-		if left, _ := os.ReadDir(there); !result.IsError || len(left) != 0 {
-			t.Errorf("%s: the denied file was copied, %v: %s", tier, left, result.Content)
+		s.linkFile("in/f.txt", "in/needed.txt")
+		for _, name := range []string{"shut.txt", "needed.txt"} {
+			if name == "needed.txt" { // no rule needs a link before
+				s.rule(subject, "in/needed.txt", seam.PermissionDeny)
+			}
+			result := s.call(tier, map[string]any{"action": "move", "source": "in/" + name, "destination": filepath.Join(into, name)})
+			if left, _ := os.ReadDir(there); !result.IsError || len(left) != 0 {
+				t.Errorf("%s: %s was copied, %v: %s", tier, name, left, result.Content)
+			}
+			if _, err := os.Readlink(s.at("in/" + name)); err != nil {
+				t.Errorf("%s: %v", tier, err)
+			}
 		}
-		if _, err := os.Lstat(s.at("in/shut.txt")); err != nil {
-			t.Errorf("%s: %v", tier, err)
-		}
-		result = s.call(tier, map[string]any{"action": "move", "source": "src/open.txt", "destination": filepath.Join(into, "open.txt")})
-		if body, _ := os.ReadFile(filepath.Join(there, "open.txt")); result.IsError || string(body) != "mine f" {
+		s.linkFile("src/s.txt", "src/open.txt")
+		result := s.call(tier, map[string]any{"action": "move", "source": "src/open.txt", "destination": filepath.Join(into, "open.txt")})
+		if body, _ := os.ReadFile(filepath.Join(there, "open.txt")); result.IsError || string(body) != "mine s" {
 			t.Errorf("%s: %q arrived: %s", tier, body, result.Content)
 		}
 	}

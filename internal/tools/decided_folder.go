@@ -71,7 +71,7 @@ func decidedScopes(ctx context.Context, resource Resource, roots []string) []str
 			return nil
 		}
 		for _, raw := range resource.paths() {
-			paths = append(paths, boundary.decidedPaths(walkCallFrom(ctx), raw, roots)...)
+			paths = append(paths, boundary.decidedPaths(raw, roots)...)
 		}
 	}
 	var scopes []string
