@@ -36,7 +36,8 @@ func (p *searchPage) Open(_ context.Context, rawURL, _ string) (webfetch.Session
 	return p, nil
 }
 func (p *searchPage) Events() <-chan webfetch.Event { return p.events }
-func (p *searchPage) Commits() int                  { return 0 }
+func (p *searchPage) Commits() int                  { return 0 } // PR #189's Session has these two
+func (p *searchPage) SiteRefusal() webfetch.Event   { return webfetch.Event{} }
 func (p *searchPage) Close(context.Context) error   { return nil }
 func (p *searchPage) Read(context.Context) (webfetch.Page, error) {
 	return webfetch.Page{URL: p.opened, Text: "results", DocumentReadyState: "complete"}, nil
