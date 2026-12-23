@@ -44,6 +44,7 @@ type Page struct {
 	ContentType        string // document.contentType, e.g. application/pdf
 	DocumentReadyState string
 	BodyBytes          int64 // decoded size of the main document; 0 = unknown
+	HTTPStatus         int   // of the main document, known before its load event; 0 = unknown
 	// NavigatorLanguage is the page's navigator.languages[0]: the language the
 	// browser actually presented, checked against a requested language.
 	NavigatorLanguage string

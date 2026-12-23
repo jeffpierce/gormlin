@@ -105,6 +105,11 @@ document.title='done '+out.join(' ')})();</script>`, f.ahead, f.ahead, f.port, t
 const s=new WebSocket('ws://localhost%s/by-ws');s.onmessage=()=>{document.querySelector('#s').textContent='refused socket opened'};s.onerror=()=>{document.querySelector('#s').textContent='refused socket closed'};
 try{new RTCPeerConnection();document.body.append('webrtc open')}catch(e){document.body.append('webrtc '+e.name)}
 new Worker(URL.createObjectURL(new Blob(["fetch('%s/by-dedicated',{mode:'no-cors'})"]))); </script>`, f.blocked, f.port, f.blocked)
+	case "/unfinished":
+		rw.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(rw, `<!doctype html><title>Unfinished</title><body><p>The early text.</p><img src="/never">`)
+	case "/never":
+		<-r.Context().Done()
 	default:
 		return false
 	}
@@ -246,6 +251,13 @@ func TestBrowserSiteFetchWitness(t *testing.T) {
 	}
 	if !strings.Contains(result.Content, "refused socket closed") || !strings.Contains(result.Content, "webrtc NotAllowedError") {
 		t.Errorf("the page reached past its rules: %s", result.Content)
+	}
+	result = get(f.allowed + "/unfinished")
+	t.Logf("FETCH /unfinished: %s", result.Content)
+	for _, want := range []string{"The early text.", "http_status=403 ", "had not finished loading"} {
+		if !strings.Contains(result.Content, want) {
+			t.Errorf("a page still loading does not say %q", want)
+		}
 	}
 	get(f.allowed + "/worker-page")
 	for _, path := range []string{"/by-redirect", "/by-image", "/by-dedicated", "/by-ws", "/by-import", "/by-service-worker"} {

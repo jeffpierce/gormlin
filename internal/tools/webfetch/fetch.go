@@ -97,6 +97,9 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 		return out, f
 	}
 	out.page = page
+	if out.httpStatus == 0 { // no load event brought one
+		out.httpStatus = page.HTTPStatus
+	}
 	if pdfFailure(page) != nil {
 		return out, nil // refused by the caller; the viewer has no text to extract
 	}
