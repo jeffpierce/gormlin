@@ -43,6 +43,9 @@ func (f *Family) navigation(ctx context.Context, action, url string) (tools.Tool
 	}
 	receipt := f.Navigation(ctx, action, url)
 	recordNavigation(diag.UnitFrom(ctx), receipt)
+	if err := admitFileURL(ctx, action, receipt.ObservedState.URL); err != nil {
+		return tools.ToolResult{}, err
+	}
 	result, err := tools.JSONResult(viewNavigation(receipt))
 	if err != nil {
 		return result, err

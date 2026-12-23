@@ -136,6 +136,9 @@ func (a *Authority) Revoke(id string) error {
 // previewTargets names the targets of the call for a card, apart from each
 // other when the operator is asked about only some of them.
 func previewTargets(req Request, v Verdict) string {
+	if req.LocalRead {
+		return previewScope(req.Scopes) // the two decisions concern the same file
+	}
 	var allowed []string
 	for _, part := range v.parts {
 		if part.Outcome == Allow && !slices.Contains(allowed, part.Scope) {

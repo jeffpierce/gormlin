@@ -54,6 +54,11 @@ func (f *Family) listTabs(ctx context.Context) (tools.ToolResult, error) {
 		return tools.ToolResult{}, newError(CodeUnknown, "list_tabs", "tab owner is unavailable", nil)
 	}
 	list := f.ListTabs()
+	for _, tab := range list.Tabs {
+		if err := admitFileURL(ctx, "list_tabs", tab.URL); err != nil {
+			return tools.ToolResult{}, err
+		}
+	}
 	slog.InfoContext(ctx, "browser tabs listed", "module", FamilyModule, "tabs", len(list.Tabs),
 		"active_tab_id", list.ActiveTabID, "target_id", list.TargetID, "generation", list.Generation)
 	result, err := tools.JSONResult(list)
