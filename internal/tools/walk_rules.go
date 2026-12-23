@@ -171,20 +171,23 @@ func (w *WalkRules) ShowsPlain(real string, info fs.FileInfo) bool {
 	return !w.ruledAt(real, info) || w.decide(real, info)
 }
 
-// ShowsLink decides what an entry leads to, by the real path of that. target
-// is what is there, nil when it was not looked at. It is decided about anew each
-// time: another file can be at the same path since. Folders keep their decision.
+// ShowsLink requires the target observed by the walk. A new lookup could
+// find a different file; only the containing folders keep their decisions.
 func (w *WalkRules) ShowsLink(real string, target fs.FileInfo) bool {
+	if target == nil {
+		slog.Debug("fs walk link not permitted", "module", "tools", "operation_id", w.call.operation, "action", w.call.action, "path", boundedTarget(real), "cause", "target_metadata_missing")
+		return false
+	}
 	var passed []string
 	shown := false
 	for at := real; ; at = filepath.Dir(at) {
-		seen := at == real && target != nil
+		seen := at == real
 		if known, ok := w.shown[at]; ok && !seen {
 			shown = known
 			break
 		}
 		info := target
-		if at != real || info == nil {
+		if !seen {
 			info, _ = os.Stat(at)
 		}
 		if filepath.Dir(at) == at || w.ruledAt(at, info) {
