@@ -33,6 +33,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	}
 	var next workContinuation
 	if r.HostInput != "" {
+		s.awaitInboxRestore(ctx) // a steer queued before a restart takes the place of the host message too
 		next, err = s.planTaskTurn(ctx, r, en.Target)
 	} else {
 		next, err = planRolloverSuccessor(ctx, r)

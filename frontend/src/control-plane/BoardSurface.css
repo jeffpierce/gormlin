@@ -58,6 +58,7 @@
 .boardLane--idle .boardLane__agent, .boardLane--idle .boardLane__taskLink { color: var(--color-text-secondary); }
 .boardLane__definitionRefusal { color: var(--color-error-text); font-size: var(--font-size-11-5); margin-left: var(--space-sm); }
 .boardLane__state { font-size: var(--font-size-12); font-weight: 600; }
+.boardLane__turn { display: block; color: var(--color-text-secondary); font-size: var(--font-size-11-5); font-weight: 400; white-space: nowrap; }
 .boardLane__taskLink { width: 100%; min-height: 44px !important; padding-inline: 0 !important; border: 0 !important; background: transparent !important; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'JetBrains Mono', monospace !important; font-size: var(--font-size-12-5) !important; }
 .boardLane__progress, .boardLane__elapsed { color: var(--color-text-secondary); font-family: 'JetBrains Mono', monospace; font-size: var(--font-size-11-5); }
 .boardLane__progress { display: flex; align-items: center; gap: 8px; }

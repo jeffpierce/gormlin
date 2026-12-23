@@ -77,7 +77,7 @@ func TestWorkerReportRouteIgnoresHostRecordDisagreementAfterOriginLookup(t *test
 	identity := *send.Origin
 	actor := seam.LiveControlActor{OperationID: operation, ToolCallID: "worker-report", StandingAgentID: command.Target.StandingAgentID,
 		ConfigRevision: seam.ConfigRevisionInt(int64(command.ExpectedConfigRevision)), Origin: identity}
-	report, err := f.s.LogWorkerReport(f.ctx, actor, "completed", "work finished")
+	report, err := f.s.CompleteTask(f.ctx, actor, "work finished")
 	if err != nil {
 		t.Fatalf("host-record mismatch reached the worker: %v", err)
 	}

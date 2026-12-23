@@ -5,7 +5,7 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { useRowMenu } from '../primitives/menu';
 import type { RowMenuItem } from '../primitives/menu/rowMenuTypes';
 import { CodedMessage } from '../shell/CodedMessage';
-import { agentName, elapsedText, indicator, isActiveHold, stateTone, taskShownState, taskStateLabel } from './DAGJobsShared';
+import { agentName, elapsedText, indicator, isActiveHold, stateTone, taskShownState, taskStateLabel, turnText } from './DAGJobsShared';
 import { DAGJobsResultCell } from './DAGJobsResultCell';
 import { childResultTextKey } from './childResultTextReader';
 import { reasonText } from './reasonText';
@@ -54,7 +54,7 @@ export function DAGJobsTaskRow({ client, active, run, task, agents, holds, selec
     <tr className={selected ? 'dagJobs__row--selected' : ''} {...menu.rowProps}>
       <th scope="row"><button type="button" onClick={() => onSelectTask(task.task_id)} aria-pressed={selected} {...(menuFor ? menu.triggerProps : {})}><span className="dagJobs__taskGlyph"><StatusIndicator state={indicator(shown)} showWord={false} /></span><span className="dagJobs__taskName">{title}</span></button>{menu.element}</th>
       <td>{task.spec.standing_agent_id ? agentName(agents, task.spec.standing_agent_id) : '—'}</td>
-      <td data-tone={stateTone(shown)}><span className="dagJobs__stateWord">{taskStateLabel(shown)}</span></td>
+      <td data-tone={stateTone(shown)}><span className="dagJobs__stateWord">{taskStateLabel(shown)}</span>{turnText(attempt) && <span className="dagJobs__muted"> · {turnText(attempt)}</span>}</td>
       {target ? <DAGJobsResultCell key={childResultTextKey(target)} client={client} target={target} active={active} />
         : shown === 'gated' && gate ? <td><span className="dagJobs__muted">gated on {gate.spec.title || gate.spec.key}</span></td>
         : waitingOn ? <td><span className="dagJobs__muted">waiting on {waitingOn.spec.title || waitingOn.spec.key}</span></td>

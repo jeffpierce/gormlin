@@ -187,8 +187,12 @@ func nextTurnMessage(t *taskDoc, turn int) string {
 	if name == "" {
 		name = t.Key
 	}
-	message := fmt.Sprintf("Your task %q is still open: your last turn ended without task_complete. If everything in your brief is done, call task_complete with your report. "+
-		"If not, carry on from where you stopped. If you are blocked, use dag task_hold.", name)
+	lever, finish := "task_complete", "If everything in your brief is done, call task_complete with your report."
+	if t.Spec.Reviews != "" {
+		lever, finish = "dag log_verdict", "If your review is done, call dag log_verdict with your decision."
+	}
+	message := fmt.Sprintf("Your task %q is still open: your last turn ended without %s. %s "+
+		"If not, carry on from where you stopped. If you are blocked, use dag task_hold.", name, lever, finish)
 	if t.Spec.MaxTurns > 0 {
 		message += fmt.Sprintf(" This is turn %d of %d.", turn, t.Spec.MaxTurns)
 	}
@@ -246,9 +250,10 @@ func unfinishedTurn(obs seam.ChildResultObservation) bool {
 }
 
 // continueOpenTasks runs after a pass committed: an open task a restart left
-// between two turns goes back under the work executor, and one that waited for
-// a hold or its goal is offered to it again. The executor asks NextTaskTurn
-// before it starts anything, so repeating this is harmless.
+// between two turns goes back under the work executor, which also delivers its
+// result if a cancel ends it there, and one that waited for a hold or its goal
+// is offered to it again. The executor asks NextTaskTurn before it starts
+// anything, so repeating this is harmless.
 func (s *Store) continueOpenTasks(ctx context.Context, runID seam.OpaqueID, seen []observed) error {
 	signalled := false
 	var producer *conversation.WorkProducer
@@ -256,11 +261,8 @@ func (s *Store) continueOpenTasks(ctx context.Context, runID seam.OpaqueID, seen
 		if o.open == nil || o.latest.ResultID != "" || o.live {
 			continue
 		}
-		if o.wait != "" {
-			continue
-		}
+		signalled = signalled || o.wait == ""
 		if o.invoked {
-			signalled = true
 			continue
 		}
 		if producer == nil {
@@ -272,7 +274,6 @@ func (s *Store) continueOpenTasks(ctx context.Context, runID seam.OpaqueID, seen
 		if _, err := s.conversations.ResumeOpenTask(ctx, producer, o.origin, s.configuration.Current().Revision); err != nil {
 			return fmt.Errorf("resume the open task of attempt %s: %w", o.attempt, err)
 		}
-		signalled = true
 	}
 	if signalled {
 		s.conversations.SignalTaskTurn()

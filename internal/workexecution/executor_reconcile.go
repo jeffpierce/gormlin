@@ -236,7 +236,9 @@ func (e *Executor) reconcileOne(ctx context.Context, enrollment seam.WorkExecuti
 	if err != nil {
 		return false, at("next_task_turn", err)
 	}
-	if snapshot.Invocation != nil && !successorReady && !goesOn {
+	// After a restart an open task has no invocation; it must not read as a child that never started, whose
+	// plan would send the brief again.
+	if (snapshot.Invocation != nil && !successorReady || snapshot.OpenTurn != nil) && !goesOn {
 		return false, nil
 	}
 	plan, err := e.plan(ctx, producer, enrollment, snapshot, liveRevision, hostInput)

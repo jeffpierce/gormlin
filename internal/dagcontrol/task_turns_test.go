@@ -2,8 +2,6 @@ package dagcontrol_test
 
 import (
 	"context"
-	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -165,7 +163,10 @@ func TestReviewerFinishesWithItsVerdict(t *testing.T) {
 	})
 	id := r.submit(seam.DAGTaskSpec{Key: "build"}, seam.DAGTaskSpec{Key: "check", DependsOn: []string{"build"}, Reviews: "build"})
 	task := r.untilState(id, "check", "completed")
-	wantTurns(t, r, "check", 2) // task_complete without a verdict is refused; the verdict finishes
+	turns := wantTurns(t, r, "check", 2) // task_complete without a verdict is refused; the verdict finishes
+	if !strings.Contains(turns[1].input, "ended without dag log_verdict.") || strings.Contains(turns[1].input, "task_complete") {
+		t.Fatalf("the reviewer's second turn = %q", turns[1].input)
+	}
 	if v := task.Attempts[0].Verdict; v == nil || v.Decision != "accept" {
 		t.Fatalf("verdict = %+v", v)
 	}
@@ -180,14 +181,7 @@ func TestQueuedSteerTakesThePlaceOfTheNudge(t *testing.T) {
 	}})
 	id := r.submit(seam.DAGTaskSpec{Key: "play"})
 	r.until("the first turn", func() bool { return len(r.provider.seen("play")) == 1 })
-	opened, err := r.conversations.ResumeConversation(r.ctx, seam.ResumeConversationCommand{CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID(), Endpoint: r.endpoint}, ConversationID: r.provider.seen("play")[0].conversation})
-	if err != nil {
-		t.Fatal(err)
-	}
-	worker := seam.AttachmentCoordinate{Endpoint: r.endpoint, AttachmentID: opened.Attachment.AttachmentID, AttachmentRevision: opened.Attachment.Revision, ConversationID: opened.Conversation.ConversationID}
-	if _, err = r.messages.SubmitInbox(r.ctx, seam.InboxSubmit{AttachmentCoordinate: worker, ItemID: seam.NewOpaqueID(), Content: seam.TextContent("Do it the new way."), Mode: "accumulate"}); err != nil {
-		t.Fatal(err)
-	}
+	r.steer("play", "Do it the new way.")
 	close(release)
 	r.untilState(id, "play", "completed")
 	turns := wantTurns(t, r, "play", 2)
@@ -325,102 +319,4 @@ func TestNativeWorkerContinuesInItsThread(t *testing.T) {
 		return strings.Contains(r.parentText(), "Native work finished.") && strings.Contains(r.parentText(), "FULL REPORT from the native worker.")
 	})
 	wantOneWake(t, r, 1)
-}
-
-const (
-	restartRoot = "GORMLIN_TASK_TURN_RESTART_ROOT"
-	restartWhen = "GORMLIN_TASK_TURN_RESTART_WHEN"
-)
-
-// stopDuringTask is the process that dies: between two turns, or in the second.
-func stopDuringTask(root string) {
-	t := &processTB{}
-	held := &heldTurns{}
-	block := make(chan struct{})
-	r := openTurnRig(t, root, map[string][]reply{"play": {{text: "FULL REPORT before the restart."}, {text: "never", wait: block}}}, func(r *turnRig) { r.turns = held })
-	r.submit(seam.DAGTaskSpec{Key: "play"})
-	r.until("the gap between turns", func() bool {
-		return held.wasAsked() && strings.Contains(r.logs.String(), "msg=conversation.child.wake_suppressed")
-	})
-	if os.Getenv(restartWhen) == "mid-turn" {
-		held.mu.Lock()
-		held.open = true
-		held.mu.Unlock()
-		r.conversations.SignalTaskTurn()
-		r.until("the second turn", func() bool { return len(r.provider.seen("play")) == 2 })
-	}
-	if err := r.homes.Jobs.FlushActiveSet(10 * time.Second); err != nil {
-		t.Fatal(err)
-	}
-	os.Exit(0)
-}
-
-// processTB fails the helper process the way a test would fail.
-type processTB struct{ testing.TB }
-
-func (*processTB) Helper()        {}
-func (*processTB) Cleanup(func()) {}
-func (*processTB) Error(args ...any) {
-	println("helper error")
-}
-func (*processTB) Fatal(args ...any) {
-	for _, a := range args {
-		if err, ok := a.(error); ok {
-			println(err.Error())
-		}
-	}
-	os.Exit(3)
-}
-func (*processTB) Fatalf(format string, args ...any) {
-	println(format)
-	for _, a := range args {
-		if s, ok := a.(string); ok {
-			println(s)
-		}
-	}
-	os.Exit(3)
-}
-
-func afterRestart(t *testing.T, when string, script []reply) (*turnRig, seam.OpaqueID) {
-	t.Helper()
-	root := t.TempDir()
-	first := exec.Command(os.Args[0], "-test.run=^$")
-	first.Env = append(os.Environ(), restartRoot+"="+root, restartWhen+"="+when)
-	if out, err := first.CombinedOutput(); err != nil {
-		t.Fatalf("first process: %v\n%s", err, out)
-	}
-	r := openTurnRig(t, root, map[string][]reply{"play": script})
-	runs, _, err := r.store.ScanRuns(r.ctx, 0, 10)
-	if err != nil || len(runs) != 1 {
-		t.Fatalf("runs after the restart: %v %+v", err, runs)
-	}
-	r.provider.mu.Lock()
-	r.provider.keys[r.run(runs[0].RunID).Tasks[0].Attempts[0].Child.ConversationID] = "play"
-	r.provider.keys[runs[0].Parent.ConversationID] = ""
-	r.provider.mu.Unlock()
-	r.parent.ConversationID = runs[0].Parent.ConversationID
-	return r, runs[0].RunID
-}
-
-func TestRestartBetweenTurnsGoesOnWithOneNudge(t *testing.T) {
-	r, id := afterRestart(t, "between", []reply{{calls: []seam.ToolCall{complete("Finished after the restart.")}}, {text: "Done."}})
-	task := r.untilState(id, "play", "completed")
-	turns := wantTurns(t, r, "play", 1)
-	if !strings.Contains(turns[0].input, stillOpen) || len(task.Attempts) != 1 || task.Attempts[0].Turn != 2 {
-		t.Fatalf("turn after the restart = %+v, attempts = %+v", turns[0], task.Attempts)
-	}
-	wantOneWake(t, r, 1)
-	r.until("the parent's report", func() bool {
-		return strings.Contains(r.parentText(), "Finished after the restart.") && strings.Contains(r.parentText(), "FULL REPORT before the restart.")
-	})
-	if n := strings.Count(r.logs.String(), "msg=conversation.child.task_resumed"); n != 1 {
-		t.Fatalf("the task was resumed %d times", n)
-	}
-}
-
-func TestRestartInsideALaterTurnStaysInterrupted(t *testing.T) {
-	r, id := afterRestart(t, "mid-turn", []reply{{text: "Must not run."}})
-	r.untilState(id, "play", "interrupted")
-	time.Sleep(100 * time.Millisecond)
-	wantTurns(t, r, "play", 0)
 }

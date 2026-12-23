@@ -162,8 +162,12 @@ func (s *Store) ResumeOpenTask(ctx context.Context, producer *WorkProducer, orig
 		return false, err
 	}
 	st.mu.Lock()
+	_, left := st.bootOrigins[origin]
 	delete(st.bootOrigins, origin) // this process runs the child again
 	st.mu.Unlock()
+	if !left {
+		return false, nil // another pass resumed it at the same moment
+	}
 	s.log.Info("conversation.child.task_resumed", "module", "conversation", "receipt", true, "child_origin_id", origin,
 		"turn", open.TaskTurn.Turn, "previous_operation_id", open.Source.OperationID,
 		"effect", "the restart fell between two turns; the task's next turn starts in the same conversation")
@@ -179,7 +183,9 @@ func (s *Store) TaskTurnOwnsInbox(ctx context.Context, conversation seam.OpaqueI
 	}
 	origin, operation := workerOriginOf(conversation)
 	if origin == "" {
-		return false
+		if origin, operation = s.openTaskIn(ctx, conversation); origin == "" {
+			return false
+		}
 	}
 	if _, continued := rolloverFromSource(operation); continued {
 		signalWork(WorkChangeTaskTurn)
@@ -237,6 +243,34 @@ func workerOriginOf(conversation seam.OpaqueID) (origin, operation seam.OpaqueID
 		}
 		if view, found := rolloverFromSource(op); found && view.Successor != nil && view.Successor.ConversationID == conversation {
 			return id, op
+		}
+	}
+	return "", ""
+}
+
+// openTaskIn finds the open Jobs task that goes on in this conversation when
+// no turn of it ran in this process: a restart fell between two turns, and its
+// saved results stand in for the invocation.
+func (s *Store) openTaskIn(ctx context.Context, conversation seam.OpaqueID) (origin, operation seam.OpaqueID) {
+	st, err := s.children()
+	if err != nil {
+		return "", ""
+	}
+	open := map[seam.OpaqueID]bool{}
+	st.mu.Lock()
+	for _, r := range st.results {
+		if openTurnRow(&r) {
+			open[r.ChildWorkOriginID] = true
+		}
+	}
+	st.mu.Unlock()
+	for id := range open {
+		last, still := st.openTaskTurn(id)
+		if !still || workInvocationPresent(id) {
+			continue
+		}
+		if target, err := openTurnTarget(ctx, id, last.Child); err == nil && target.ConversationID == conversation {
+			return id, last.Source.OperationID
 		}
 	}
 	return "", ""

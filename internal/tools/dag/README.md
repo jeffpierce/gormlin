@@ -62,9 +62,35 @@ Jobs system and do not replace dependency orchestration.
 
 ## Worker reports and worktrees
 
-A worker records what it finished with `log_completed` and what it suggests next
-with `log_suggested` (each takes `text`, up to 4096 bytes). They are stored on the worker attempt in the job file and appear in
+A task ends when its worker calls the `task_complete` tool with its `report`, not
+when a turn ends. The host gives that tool to every Jobs worker and to no one
+else; no agent's tool list or permission tier takes it away, and a second call in
+the same attempt replaces the report. A reviewer finishes with `log_verdict`
+instead. `log_suggested` (`text`, up to 4096 bytes) notes what should happen
+next. Both are stored on the worker attempt in the job file and appear in
 `status` under the attempt's `reports`, and in the Board run view.
+
+A turn that ends normally without finishing the task leaves it `running`, and the
+host starts another turn in the same worker conversation, on the same route, model
+and effort. Its input is a host message that says the task is still open, or, when
+something is queued for the worker, that input instead. No turn starts after a
+cancel or `stop_run`, while the run's goal is paused or stopped, or while a
+`task_hold` is open; a failed or interrupted turn ends the attempt as before. A
+restart between two turns goes on with the next one.
+
+Two limits end an attempt that does not finish. `max_turns`, an optional integer
+per task (1 to 100), caps the attempt's turns, the first included; 1 means a single
+turn. Three turns in a row without a successful tool call end it with or without
+`max_turns`. Either way the task is `failed` with cause `not_finished`, dependents
+do not start, and the worktree, commits and conversation stay; `retry` and a route
+pool's next member work as after any failure.
+
+The parent and the dependents get one result per attempt, when it ends: the
+`task_complete` report, the final message of the turn that called it and, if that
+turn did nothing but call it, the final message of the turn before. `status` shows
+`turn` and, when set, `max_turns`. The host logs `DAG worker turn judged` for every
+ended turn (`decision`, `turn`, `max_turns`, `ended_by`, `turns_without_progress`)
+and `jobs task goes on` when it starts the next one.
 
 When the run workspace is a git repository, each worker attempt edits in its own
 git worktree and branch, in the folder beside the
