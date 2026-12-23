@@ -13,6 +13,8 @@ func ContextSummaryFailureMessage(reason string, attempts bool) string {
 		cause = "the generated summary fell below the minimum size needed for its source"
 	case "summary_unusable":
 		cause = "the provider returned no usable bounded summary"
+	case "summary_request_too_long":
+		cause = "the summary request was still too large for the model's context window"
 	case "provider_failed":
 		cause = "the selected provider did not complete a summary request"
 	case "thinking_control_unavailable":
