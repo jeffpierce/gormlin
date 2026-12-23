@@ -16,12 +16,17 @@ package palace
 //     already takes the stage-2 pool and truncates to the arm bound, so the
 //     earlier second pass over *Memory pointers has nothing left to filter.
 
-import "sort"
+import (
+	"sort"
+	"time"
+)
 
-// anchorMatch is one exact name of the query and every pool member carrying it.
+// anchorMatch is one exact name of the query, its place in the query and every
+// pool member carrying it.
 type anchorMatch struct {
-	name anchorIdentity
-	ids  []int64
+	name  anchorIdentity
+	place int
+	ids   []int64
 }
 
 // recallAnchorMatches looks each of the query's exact names up once, pool
@@ -33,7 +38,7 @@ func recallAnchorMatches(index *AnchorIndex, query string, pool map[int64]Memory
 	}
 	var matches []anchorMatch
 	seen := map[anchorIdentity]bool{}
-	for _, anchor := range Parse(query) {
+	for place, anchor := range Parse(query) {
 		name := anchorIdentity{Kind: anchor.Kind, Normalized: anchor.Normalized}
 		if seen[name] {
 			continue
@@ -46,7 +51,7 @@ func recallAnchorMatches(index *AnchorIndex, query string, pool map[int64]Memory
 			}
 		}
 		if len(ids) > 0 {
-			matches = append(matches, anchorMatch{name: name, ids: ids})
+			matches = append(matches, anchorMatch{name: name, place: place, ids: ids})
 		}
 	}
 	return matches
@@ -54,9 +59,9 @@ func recallAnchorMatches(index *AnchorIndex, query string, pool map[int64]Memory
 
 // rankAnchorMatches keeps, per memory, the rarest name it carries with how many
 // memories share that name; the first in the query wins a tie. The rarest names
-// come first and the highest ID breaks a tie, so the bound drops the least
-// telling matches. Each name appears once in matches.
-func rankAnchorMatches(matches []anchorMatch, limit int) []AnchorCandidate {
+// come first, then the newest memory, then the highest ID, so the bound drops
+// the least telling matches. matches holds each name once, in query order.
+func rankAnchorMatches(matches []anchorMatch, limit int, created func(id int64) time.Time) []AnchorCandidate {
 	best := map[int64]AnchorCandidate{}
 	for _, match := range matches {
 		for _, id := range match.ids {
@@ -73,6 +78,9 @@ func rankAnchorMatches(matches []anchorMatch, limit int) []AnchorCandidate {
 		if ranked[i].Shared != ranked[j].Shared {
 			return ranked[i].Shared < ranked[j].Shared
 		}
+		if left, right := created(ranked[i].ID), created(ranked[j].ID); !left.Equal(right) {
+			return left.After(right)
+		}
 		return ranked[i].ID > ranked[j].ID
 	})
 	if limit > 0 && len(ranked) > limit {
@@ -82,6 +90,11 @@ func rankAnchorMatches(matches []anchorMatch, limit int) []AnchorCandidate {
 		ranked[i].Rank = i + 1
 	}
 	return ranked
+}
+
+// poolCreated reads when a memory of one database's pool was written.
+func poolCreated(pool map[int64]Memory) func(int64) time.Time {
+	return func(id int64) time.Time { return pool[id].CreatedAt }
 }
 
 // recallSearchMethod names which arms the call actually had available, ported

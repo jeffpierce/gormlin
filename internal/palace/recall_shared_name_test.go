@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -94,21 +95,46 @@ func TestGlobalAnchorsAreChosenAfterTheDatabasesAreJoined(t *testing.T) {
 		return out
 	}
 	// Every holder in a also carries a rarer name; b's lone holder still shares the name with all of them.
-	got := rank(recallLocal{database: "a", anchor: []anchorMatch{{symbol("shared_name"), ids(1, 99)}, {symbol("first_name"), ids(1, 50)}, {symbol("other_name"), ids(51, 99)}}},
-		recallLocal{database: "b", anchor: []anchorMatch{{symbol("shared_name"), ids(1, 1)}}})
+	got := rank(recallLocal{database: "a", anchor: []anchorMatch{{name: symbol("shared_name"), ids: ids(1, 99)}, {name: symbol("first_name"), ids: ids(1, 50)}, {name: symbol("other_name"), ids: ids(51, 99)}}},
+		recallLocal{database: "b", anchor: []anchorMatch{{name: symbol("shared_name"), ids: ids(1, 1)}}})
 	if shared := got[recallGlobalKey{"b", 1}].Shared; shared != 100 {
 		t.Errorf("a name 100 memories carry counts as shared by %d", shared)
 	}
 	// The name that is rarest in a is common in b, so the memory is kept for its other one.
-	got = rank(recallLocal{database: "a", anchor: []anchorMatch{{symbol("rare_here"), ids(1, 1)}, {symbol("rare_overall"), ids(1, 2)}}},
-		recallLocal{database: "b", anchor: []anchorMatch{{symbol("rare_here"), ids(1, 100)}}})
+	got = rank(recallLocal{database: "a", anchor: []anchorMatch{{name: symbol("rare_here"), ids: ids(1, 1)}, {name: symbol("rare_overall"), ids: ids(1, 2)}}},
+		recallLocal{database: "b", anchor: []anchorMatch{{name: symbol("rare_here"), ids: ids(1, 100)}}})
 	if shared := got[recallGlobalKey{"a", 1}].Shared; shared != 2 {
 		t.Errorf("the memory is kept for a name shared by %d, want 2", shared)
 	}
 	// One spelling, two kinds of match.
-	got = rank(recallLocal{database: "a", anchor: []anchorMatch{{symbol("computer_use"), ids(1, 1)}}},
-		recallLocal{database: "b", anchor: []anchorMatch{{anchorIdentity{Kind: AnchorKindQuotedError, Normalized: "computer_use"}, ids(1, 100)}}})
+	got = rank(recallLocal{database: "a", anchor: []anchorMatch{{name: symbol("computer_use"), ids: ids(1, 1)}}},
+		recallLocal{database: "b", anchor: []anchorMatch{{name: anchorIdentity{Kind: AnchorKindQuotedError, Normalized: "computer_use"}, ids: ids(1, 100)}}})
 	if shared := got[recallGlobalKey{"a", 1}].Shared; shared != 1 {
 		t.Errorf("a unique symbol counts as shared by %d", shared)
+	}
+}
+
+// The bound drops the oldest holders of a name, whatever their databases are
+// called, and the joined names keep the order the question had them in.
+func TestGlobalAnchorBoundKeepsTheNewestMemory(t *testing.T) {
+	name := anchorIdentity{Kind: AnchorKindSymbol, Normalized: "computer_use"}
+	other := anchorIdentity{Kind: AnchorKindSymbol, Normalized: "alpha_tool"}
+	day := func(n int64) time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(n)) }
+	newest := recallLocal{database: "a", pool: map[int64]Memory{1: {ID: 1, CreatedAt: day(100)}},
+		anchor: []anchorMatch{{name: name, place: 1, ids: []int64{1}}}}
+	old := recallLocal{database: "z", pool: map[int64]Memory{}, anchor: []anchorMatch{{name: name, place: 1}}}
+	for id := int64(1); id <= 60; id++ {
+		old.pool[id] = Memory{ID: id, CreatedAt: day(id)}
+		old.anchor[0].ids = append(old.anchor[0].ids, id)
+	}
+	locals := []recallLocal{newest, old}
+	synthetic, back := recallSyntheticIDs(locals)
+	got := recallGlobalArms(locals, synthetic, 30).Anchor
+	if len(got) != 60 || back[got[0].ID] != (recallGlobalKey{"a", 1}) || back[got[59].ID] != (recallGlobalKey{"z", 2}) {
+		t.Fatalf("kept %d, first %v, last %v; want 60 from the newest down", len(got), back[got[0].ID], back[got[len(got)-1].ID])
+	}
+	locals[1].anchor = append([]anchorMatch{{name: other, ids: []int64{1}}}, locals[1].anchor...)
+	if joined := recallGlobalAnchorMatches(locals, synthetic); joined[0].name != other || joined[1].name != name {
+		t.Errorf("joined names = %v, %v; want the question's order", joined[0].name, joined[1].name)
 	}
 }

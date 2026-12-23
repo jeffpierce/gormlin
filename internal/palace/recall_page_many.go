@@ -208,12 +208,19 @@ func recallGlobalArms(locals []recallLocal, synthetic map[recallGlobalKey]int64,
 	for i := range arms.Lexical {
 		arms.Lexical[i].Rank = i + 1
 	}
-	arms.Anchor = rankAnchorMatches(recallGlobalAnchorMatches(locals, synthetic), armLimit*len(locals))
+	created := map[int64]time.Time{}
+	for _, local := range locals {
+		for id, memory := range local.pool {
+			created[synthetic[recallGlobalKey{database: local.database, id: id}]] = memory.CreatedAt
+		}
+	}
+	arms.Anchor = rankAnchorMatches(recallGlobalAnchorMatches(locals, synthetic), armLimit*len(locals),
+		func(id int64) time.Time { return created[id] })
 	return arms
 }
 
 // recallGlobalAnchorMatches joins every database's holders of one name, so the
-// name is as common as it is in all of them together.
+// name is as common as it is in all of them together. Names keep query order.
 func recallGlobalAnchorMatches(locals []recallLocal, synthetic map[recallGlobalKey]int64) []anchorMatch {
 	var joined []anchorMatch
 	at := map[anchorIdentity]int{}
@@ -223,13 +230,14 @@ func recallGlobalAnchorMatches(locals []recallLocal, synthetic map[recallGlobalK
 			if !seen {
 				i = len(joined)
 				at[match.name] = i
-				joined = append(joined, anchorMatch{name: match.name})
+				joined = append(joined, anchorMatch{name: match.name, place: match.place})
 			}
 			for _, id := range match.ids {
 				joined[i].ids = append(joined[i].ids, synthetic[recallGlobalKey{database: local.database, id: id}])
 			}
 		}
 	}
+	sort.Slice(joined, func(i, j int) bool { return joined[i].place < joined[j].place })
 	return joined
 }
 func recallMemoryFor(locals []recallLocal, key recallGlobalKey) (Memory, bool) {

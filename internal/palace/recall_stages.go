@@ -166,7 +166,7 @@ func (s *RecallService) runLocal(ctx context.Context, op string, view View, norm
 	}
 	log := s.stageLog(op, local.database, view.Generation())
 
-	local.fused = FuseRRF(FusionArms{Lexical: local.lexical, Anchor: rankAnchorMatches(local.anchor, recallArmLimit(normalized.Limit)), Dense: local.dense})
+	local.fused = FuseRRF(FusionArms{Lexical: local.lexical, Anchor: rankAnchorMatches(local.anchor, recallArmLimit(normalized.Limit), poolCreated(local.pool)), Dense: local.dense})
 	log.Debug("recall_fuse", "k", RRFK, "fused", len(local.fused), "top_rank", recallTopRank(local.fused))
 
 	local.gate = GateFusedCandidates(local.fused)
