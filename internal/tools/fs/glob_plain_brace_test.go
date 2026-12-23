@@ -78,8 +78,9 @@ func TestBraceGroupWithoutCommaIsPlainText(t *testing.T) {
 	}
 }
 
-// On Linux and macOS the matcher itself reads \{ as a brace. On Windows a
-// backslash is a separator, so only the plain form names the file there.
+// The expander knows no escapes: \{a,b\} is still two alternatives. A group
+// without a comma keeps its backslashes, and on Linux and macOS the matcher
+// then reads \{ as a brace. On Windows a backslash is a separator.
 func TestEscapedBraceNamesTheFileWhereBackslashEscapes(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a backslash is a separator on Windows")
