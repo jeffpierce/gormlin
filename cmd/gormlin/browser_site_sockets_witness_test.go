@@ -105,9 +105,14 @@ document.title='done '+out.join(' ')})();</script>`, f.ahead, f.ahead, f.port, t
 const s=new WebSocket('ws://localhost%s/by-ws');s.onmessage=()=>{document.querySelector('#s').textContent='refused socket opened'};s.onerror=()=>{document.querySelector('#s').textContent='refused socket closed'};
 try{new RTCPeerConnection();document.body.append('webrtc open')}catch(e){document.body.append('webrtc '+e.name)}
 new Worker(URL.createObjectURL(new Blob(["fetch('%s/by-dedicated',{mode:'no-cors'})"]))); </script>`, f.blocked, f.port, f.blocked)
-	case "/unfinished":
+	case "/unfinished": // and it claims a status of its own
 		rw.WriteHeader(http.StatusForbidden)
-		fmt.Fprint(rw, `<!doctype html><title>Unfinished</title><body><p>The early text.</p><img src="/never">`)
+		fmt.Fprint(rw, `<!doctype html><title>Unfinished</title><script>performance.getEntriesByType=()=>[{responseStatus:200,decodedBodySize:1}]</script><body><p>The early text.</p><img src="/never">`)
+	case "/refused":
+		rw.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(rw, `<!doctype html><title>Refused</title><body><p>The refusal.</p>`)
+	case "/moves-on": // loads, then goes on to the refused page
+		fmt.Fprint(rw, `<!doctype html><title>Moves on</title><body><p>The first text.</p><script>onload=()=>setTimeout(()=>location.href='/refused',300)</script>`)
 	case "/never":
 		<-r.Context().Done()
 	default:
@@ -254,9 +259,18 @@ func TestBrowserSiteFetchWitness(t *testing.T) {
 	}
 	result = get(f.allowed + "/unfinished")
 	t.Logf("FETCH /unfinished: %s", result.Content)
-	for _, want := range []string{"The early text.", "http_status=403 ", "had not finished loading"} {
+	for _, want := range []string{"The early text.", "http_status=unknown ", "had not finished loading"} {
 		if !strings.Contains(result.Content, want) {
 			t.Errorf("a page still loading does not say %q", want)
+		}
+	}
+	for path, wants := range map[string][]string{"/refused": {"The refusal.", "http_status=403 "}, "/moves-on": {"The refusal.", "http_status=403 "}} {
+		result = get(f.allowed + path)
+		t.Logf("FETCH %s: %s", path, result.Content)
+		for _, want := range wants {
+			if !strings.Contains(result.Content, want) {
+				t.Errorf("%s does not say %q", path, want)
+			}
 		}
 	}
 	get(f.allowed + "/worker-page")

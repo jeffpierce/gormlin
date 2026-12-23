@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // EventKind is what a fetch browser reports while it loads.
@@ -40,11 +41,14 @@ type Page struct {
 	Truncated         bool
 	TruncationReasons []string
 
+	// Document is the document that was read, as the renderer names it; the page
+	// cannot set it. Extraction.Context names the extracted one the same way.
+	Document seam.BrowserReadContext
+
 	// Reported by the browser when it can; empty/zero means not reported.
 	ContentType        string // document.contentType, e.g. application/pdf
 	DocumentReadyState string
 	BodyBytes          int64 // decoded size of the main document; 0 = unknown
-	HTTPStatus         int   // of the main document, known before its load event; 0 = unknown
 	// NavigatorLanguage is the page's navigator.languages[0]: the language the
 	// browser actually presented, checked against a requested language.
 	NavigatorLanguage string

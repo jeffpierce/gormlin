@@ -9,8 +9,12 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
 	"github.com/jeffpierce/gormlin/internal/browser/readsnap"
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
+
+// testDocument is the one document of a session that never navigates.
+var testDocument = seam.BrowserReadContext{BrowserID: 1, FrameID: "frame", RendererID: "renderer", ContextID: "1"}
 
 type fakeSession struct {
 	events chan Event
@@ -19,12 +23,16 @@ type fakeSession struct {
 }
 
 func (f *fakeSession) Extract(_ context.Context, selector string) (dom.Extraction, error) {
-	return dom.Extraction{URL: f.page.URL, Title: f.page.Title, Text: f.page.Text, Selector: selector}, nil
+	return dom.Extraction{Context: testDocument, URL: f.page.URL, Title: f.page.Title, Text: f.page.Text, Selector: selector}, nil
 }
 
-func (f *fakeSession) Events() <-chan Event               { return f.events }
-func (f *fakeSession) Read(context.Context) (Page, error) { return f.page, nil }
-func (f *fakeSession) Close(context.Context) error        { f.closed = true; return nil }
+func (f *fakeSession) Events() <-chan Event { return f.events }
+func (f *fakeSession) Read(context.Context) (Page, error) {
+	page := f.page
+	page.Document = testDocument
+	return page, nil
+}
+func (f *fakeSession) Close(context.Context) error { f.closed = true; return nil }
 
 type fakeOpener struct{ session *fakeSession }
 

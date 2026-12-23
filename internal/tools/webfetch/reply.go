@@ -42,7 +42,7 @@ func statusText(status int) string {
 func succeed(ctx context.Context, store *readsnap.Store, fetchID, host, agent string, req request, out outcome, began time.Time) (tools.ToolResult, error) {
 	if f := pdfFailure(out.page); f != nil {
 		slog.InfoContext(ctx, "web_fetch pdf not extracted", "module", module, "fetch_id", fetchID, "host", host,
-			"http_status", out.httpStatus, "content_type", mediaType(out.page.ContentType), "body_bytes", out.page.BodyBytes, "text_chars", len([]rune(out.page.Text)))
+			"http_status", out.httpStatus, "http_status_source", out.statusSource, "content_type", mediaType(out.page.ContentType), "body_bytes", out.page.BodyBytes, "text_chars", len([]rune(out.page.Text)))
 		return refuse(ctx, fetchID, host, f, began)
 	}
 	languageCheck := checkLanguage(req.Language, out.page.NavigatorLanguage)
@@ -65,7 +65,7 @@ func succeed(ctx context.Context, store *readsnap.Store, fetchID, host, agent st
 		"selector_present", req.Selector != "", "match_count", ex.MatchCount, "has_next", p.NextCursor != "", "has_prev", p.PrevCursor != "",
 		"walk_ms", ex.Stats.WalkMS, "visited_nodes", ex.Stats.VisitedNodes, "deep_text_nodes_skipped", ex.Stats.DeepTextNodesSkipped,
 		"chunks", ex.Stats.Chunks, "transfer_ms", ex.Stats.TransferMS, "extract_ms", out.extractMS,
-		"http_status", out.httpStatus, "loads", out.loads, "read_without_load_event", out.interactive, "popups_refused", out.popupsRefused,
+		"http_status", out.httpStatus, "http_status_source", out.statusSource, "loads", out.loads, "read_without_load_event", out.interactive, "popups_refused", out.popupsRefused,
 		"document_ready_state", readyState(out.page.DocumentReadyState), "content_type", mediaType(out.page.ContentType),
 		"load_ms", out.loadMS, "settle_ms", out.settleMS, "render_wait_ms", out.renderWaitMS, "read_ms", out.readMS,
 		"duration_ms", time.Since(began).Milliseconds())

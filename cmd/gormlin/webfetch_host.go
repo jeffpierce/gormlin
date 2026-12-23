@@ -137,7 +137,7 @@ func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 		return webfetch.Page{}, err
 	}
 	out := webfetch.Page{URL: page.URL, Title: page.Title, Text: page.Text,
-		Truncated: page.Truncated, TruncationReasons: page.TruncationReasons, DocumentReadyState: page.DocumentReadyState}
+		Truncated: page.Truncated, TruncationReasons: page.TruncationReasons, DocumentReadyState: page.DocumentReadyState, Document: page.Context}
 	s.readDocumentMeta(ctx, &out)
 	return out, nil
 }

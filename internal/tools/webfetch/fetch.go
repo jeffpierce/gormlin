@@ -28,7 +28,9 @@ func (f *failure) Error() string { return f.code + ": " + f.message }
 // outcome is what a completed fetch observed besides the page itself.
 type outcome struct {
 	page          Page
-	httpStatus    int
+	httpStatus    int    // of the document whose text is returned; 0 = unknown (http_status.go)
+	statusSource  string // where httpStatus came from, or why it is unknown
+	loaded        loadedDocument
 	loads         int
 	interactive   bool // read without the load event (loadWait)
 	popupsRefused int
@@ -54,7 +56,7 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 	for out.loads == 0 && !out.interactive {
 		select {
 		case ev := <-events:
-			if f := out.apply(ev); f != nil {
+			if f := out.observe(ctx, s, ev); f != nil {
 				return out, f
 			}
 		case <-probe.C:
@@ -72,7 +74,7 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 		select {
 		case ev := <-events:
 			before := out.loads
-			if f := out.apply(ev); f != nil {
+			if f := out.observe(ctx, s, ev); f != nil {
 				return out, f
 			}
 			if out.loads > before && out.loads <= maxLoads {
@@ -97,15 +99,14 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 		return out, f
 	}
 	out.page = page
-	if out.httpStatus == 0 { // no load event brought one
-		out.httpStatus = page.HTTPStatus
-	}
+	out.resolveStatus(page.Document)
 	if pdfFailure(page) != nil {
 		return out, nil // refused by the caller; the viewer has no text to extract
 	}
 	extractBegan := time.Now()
 	extracted, err := s.Extract(ctx, selector)
 	out.extract = extracted
+	out.resolveStatus(extracted.Context)
 	out.extractMS = time.Since(extractBegan).Milliseconds()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -120,7 +121,7 @@ func (o *outcome) apply(ev Event) *failure {
 	switch ev.Kind {
 	case EventLoadEnd:
 		o.loads++
-		o.httpStatus = ev.Aux
+		o.loaded = loadedDocument{status: ev.Aux}
 	case EventLoadError:
 		return &failure{code: "ERR-WEB-FETCH-LOAD", message: "the page failed to load: " + neterr.Text(ev.Aux)}
 	case EventDownload:

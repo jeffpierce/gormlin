@@ -250,7 +250,7 @@ func (s *cdpSession) Read(ctx context.Context) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	return Page{URL: p.URL, Title: p.Title, Text: p.Text, Truncated: p.Truncated, TruncationReasons: p.TruncationReasons, DocumentReadyState: p.DocumentReadyState}, nil
+	return Page{URL: p.URL, Title: p.Title, Text: p.Text, Truncated: p.Truncated, TruncationReasons: p.TruncationReasons, DocumentReadyState: p.DocumentReadyState, Document: p.Context}, nil
 }
 
 func (s *cdpSession) Extract(ctx context.Context, selector string) (dom.Extraction, error) {
