@@ -153,6 +153,17 @@ A card shows the question, the evidence the worker gave, and **Show the order** 
 
 Each card's status line tells you where it stands: "Waiting for your decision.", "Ruling recorded.", "Ruling delivered to worker.", "Cancel requested; waiting for the outcome.", or the worker's own end ("Worker completed." / "Worker failed." / "Worker cancelled." / "Worker interrupted."). If the host does not answer a ruling, the card keeps your exact command and shows **Retry exact ruling**. It resends the same command so it cannot be applied twice, and the warning says it will not be retargeted. <!-- docs-check: could not find "Retry exact ruling" or that warning in code (searched frontend/src for "Retry exact", "retarget" and the hold card's buttons; the only "Retry exact request" is the review command's) -->
 
+### What the agent that started the run is told
+
+An agent that started a run gets each task's result, and a notice in its Main when the run needs it:
+
+- a worker is on hold, or a reviewer's reject holds a task;
+- a task is held because its git worktree could not be made (reason `worktree_add`). Nothing ran and nothing is left behind in the repository. **Retry** makes a new worktree and starts the task; cancelling ends it. It does not start again by itself. Gormlin gives one checkout up to 15 minutes, so a slow disk does not cause this;
+- an attempt was admitted but has not started after three minutes. It stays pending and can still start late;
+- a finished task's work could not be offered for review. The work is kept: the notice names the branch and the commit that hold it.
+
+A notice comes from the host and is marked as such; it never speaks for you. If it cannot be saved in the agent's inbox, Gormlin tries again until it is in or its cause is gone, also after a restart. If the agent's Main moves to another conversation before the notice is read, the new Main gets it. A run you started by hand has no such agent: you see its holds on the Board, a failed offer in Diagnostics, and an attempt that does not start in the log.
+
 ## Reviewer verdicts and escalation
 
 <!-- recheck: review-hold-actions -->
