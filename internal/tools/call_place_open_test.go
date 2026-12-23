@@ -18,9 +18,11 @@ import (
 func openAs(t *testing.T, path string, look func(*CallPlace), named func(*os.File) (string, error)) string {
 	t.Helper()
 	call := &walkCall{action: "read", paths: func() []string { return []string{path} },
-		evaluate: func(...string) toolperm.Verdict { return toolperm.Verdict{Outcome: toolperm.Allow} }}
+		evaluateBy: func(func(string, string) bool, ...string) toolperm.Verdict {
+			return toolperm.Verdict{Outcome: toolperm.Allow}
+		}}
 	ctx := context.WithValue(context.Background(), walkCallKey{}, call)
-	decidePlaces(ctx, Resource{Kind: "path", Primary: path}, nil)
+	decidePlaces(ctx, "fs", "read", nil, Resource{Kind: "path", Primary: path}, nil)
 	look(call.places[0])
 	t.Cleanup(func() { finalPathOf = pathid.FinalPath })
 	finalPathOf = named

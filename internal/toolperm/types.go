@@ -45,6 +45,10 @@ type Request struct {
 	Risk     Risk
 	// Preview is a bounded, secret-free rendering of the call for the card.
 	Preview string
+	// Covers, when set, compares a rule's path with one of the call's instead of
+	// pathid.Covers: a caller that holds the call's folder open knows better
+	// than its path what is in it.
+	Covers func(rulePath, callPath string) bool `json:"-"`
 
 	ConversationID string
 	OperationID    string

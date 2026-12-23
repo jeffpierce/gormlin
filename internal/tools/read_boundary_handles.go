@@ -77,15 +77,25 @@ func (d *DirHandle) Lstat(name string) (fs.FileInfo, error) { return d.root.Lsta
 // It decides nothing.
 func (d *DirHandle) Stat(name string) (fs.FileInfo, error) {
 	info, err := d.root.Lstat(name)
-	if err == nil && leadsElsewhere(info) {
-		_, info, err = localFS.statAt(d.root, name)
+	if err != nil || !leadsElsewhere(info) {
+		return info, err
 	}
+	if d.boundary == nil {
+		verdict := d.judged(name, info, d.entryVerdict(name))
+		return verdict.checked, verdict.missing
+	}
+	_, info, err = localFS.statAt(d.root, name)
 	return info, err
 }
 
 // IsStillAt reports whether path leads to this folder now. It only ever
 // refuses: nothing is reached through path.
 func (d *DirHandle) IsStillAt(path string) bool {
+	if d.boundary == nil {
+		real, info := new(CallPlace).look(path)
+		self, err := d.root.Lstat(".")
+		return err == nil && info != nil && real == d.verdict.Path && os.SameFile(info, self)
+	}
 	verdict := d.boundary.Check(path)
 	self, err := d.root.Lstat(".")
 	return err == nil && verdict.Allowed && verdict.checked != nil && os.SameFile(verdict.checked, self)
@@ -116,7 +126,13 @@ func (d *DirHandle) CheckChild(name, raw string) (fs.FileInfo, ReadVerdict, erro
 	}
 	b, entry := d.boundary, d.entryVerdict(name)
 	if b == nil {
-		return info, d.judged(name, info, entry), nil
+		if !d.HoldsDecided(name, info) {
+			return info, replacedVerdict(raw, entry.Path, notTheDecidedPlace), nil
+		}
+		if entry = d.judged(name, info, entry); entry.followed {
+			entry = d.decidedLink(name, raw, entry)
+		}
+		return info, entry, nil
 	}
 	for _, spelling := range []string{entry.Path, raw} {
 		if class, ok := b.credentialBySpelling(spelling); ok {

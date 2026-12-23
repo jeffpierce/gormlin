@@ -21,7 +21,7 @@ import (
 // With linksOnly, only when a link on the way to one would go: removing the
 // sign-in files themselves shows them to no one.
 func (b *ReadBoundary) refuseCarrying(entry fs.FileInfo, raw, path string, linksOnly bool) (ReadVerdict, bool) {
-	if entry.Mode().IsRegular() {
+	if b == nil || entry.Mode().IsRegular() {
 		return ReadVerdict{}, false
 	}
 	class, err := b.carried(entry, linksOnly)
@@ -90,6 +90,9 @@ type placedCredential struct {
 }
 
 func (b *ReadBoundary) placedCredentials() []placedCredential {
+	if b == nil {
+		return nil
+	}
 	var out []placedCredential
 	seen := map[string]bool{}
 	for _, root := range b.credentials {

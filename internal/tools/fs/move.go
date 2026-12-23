@@ -74,11 +74,11 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 	}
 
 	target := destination
-	if copyMode && overwrite && tools.ReadBoundaryFrom(ctx) != nil {
+	if copyMode && overwrite && (tools.ReadBoundaryFrom(ctx) != nil || tools.DecidedByRules(ctx, destination)) {
 		// The copy goes to what a link at the destination leads to. That folder is
 		// the one checked and held open, so the link is followed first.
 		if target, err = writeTarget(ctx, "move", destination); err != nil {
-			return tools.ToolResult{}, err // logged where it was decided
+			return tools.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be copied to %q", rawSource, rawDestination), err)
 		}
 	}
 	to, toName, err := openFolder(ctx, "move", target)
@@ -99,9 +99,10 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 		}
 	}
 	mutationStep("checked")
-	if err := from.checkInside(ctx, destination); err != nil {
+	if err := from.checkInside(ctx, to.real(toName)); err != nil {
 		return tools.ToolResult{}, err // logged where it was decided
 	}
+	mutationStep("judged")
 	if err := to.make(); err != nil {
 		return parentFailed(err)
 	}
@@ -110,8 +111,10 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 		// Explicit copy mode intentionally does not attempt rename, so the
 		// cross_filesystem field is omitted: no cross-device result was observed.
 		if _, copyErr := from.copyTo(ctx, to, toName, overwrite); copyErr != nil {
-			slog.ErrorContext(ctx, "fs move copy failed", "module", fsModule,
-				"source", source, "destination", destination, "error", copyErr)
+			if !ruledOut(copyErr) {
+				slog.ErrorContext(ctx, "fs move copy failed", "module", fsModule,
+					"source", source, "destination", destination, "error", copyErr)
+			}
 			return tools.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be copied to %q", rawSource, rawDestination), copyErr)
 		}
 		slog.InfoContext(ctx, "fs move copied", "module", fsModule,
@@ -129,15 +132,19 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 		// platform-specific helper follows file_move_windows.go:15-23 on Windows
 		// and file_move_unix.go:10-17 on Unix; unrelated rename failures surface.
 		if !isEXDEV(renameErr) {
-			slog.ErrorContext(ctx, "fs move rename failed", "module", fsModule,
-				"source", source, "destination", destination, "error", renameErr)
+			if !ruledOut(renameErr) {
+				slog.ErrorContext(ctx, "fs move rename failed", "module", fsModule,
+					"source", source, "destination", destination, "error", renameErr)
+			}
 			return tools.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be moved to %q", rawSource, rawDestination), renameErr)
 		}
 		crossFilesystem = true
 		copiedSource, copyErr := from.copyTo(ctx, to, toName, overwrite)
 		if copyErr != nil {
-			slog.ErrorContext(ctx, "fs move cross-filesystem copy failed", "module", fsModule,
-				"source", source, "destination", destination, "error", copyErr)
+			if !ruledOut(copyErr) {
+				slog.ErrorContext(ctx, "fs move cross-filesystem copy failed", "module", fsModule,
+					"source", source, "destination", destination, "error", copyErr)
+			}
 			return tools.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be copied to %q for cross-filesystem move", rawSource, rawDestination), copyErr)
 		}
 		if retireErr := retireCopiedSource(from.folder, from.name, copiedSource, from.entry); retireErr != nil {

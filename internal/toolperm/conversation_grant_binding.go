@@ -67,7 +67,7 @@ func (a *Authority) EvaluateCombinedOperatorGrant(ctx context.Context, snapshot 
 	defer a.mu.Unlock()
 	var grantedID string
 	for id, key := range a.boundGrants {
-		if key == b.key && (helper || scopeMatches(a.grants[id].Scope, req.Scopes)) &&
+		if key == b.key && (helper || scopeMatches(a.grants[id].Scope, req)) &&
 			(grantedID == "" || id < grantedID) {
 			grantedID = id
 		}

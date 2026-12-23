@@ -31,11 +31,33 @@ func (d *DirHandle) takeDecided(entry *decidedEntry, raw string) (ReadVerdict, b
 	if err != nil {
 		info = nil
 	}
-	if !entry.spot.is(info) && !d.boundary.decideAgain(entry.spot, info) {
+	if !entry.spot.is(info) && !d.decideAgain(entry, info) {
 		return replacedVerdict(raw, entry.spot.path, notTheDecidedPlace), false
 	}
 	d.decided = entry
 	return d.verdict, true
+}
+
+// decideAgain is about a file another program put in the place of the decided
+// one. Without a boundary it is asked for by path, so the entry must be the same
+// before and after.
+func (d *DirHandle) decideAgain(entry *decidedEntry, now fs.FileInfo) bool {
+	if d.boundary != nil {
+		return d.boundary.decideAgain(entry.spot, now)
+	}
+	if now != nil && leadsElsewhere(now) { // a file of a cloud drive, or a link
+		if file, err := d.Stat(entry.name); err != nil || !os.SameFile(file, now) {
+			return false
+		}
+	}
+	if entry.spot.again == nil || !entry.spot.again(now) {
+		return false
+	}
+	after, err := d.root.Lstat(entry.name)
+	if err != nil {
+		after = nil
+	}
+	return sameEntry(now, after) && d.IsStillAt(entry.spot.folder)
 }
 
 // decidedLink holds the verdict on a link to where the decision saw it lead.
@@ -138,4 +160,15 @@ func (b *ReadBoundary) RenewedFor(path string) *ReadBoundary {
 		}
 	}
 	return out
+}
+
+// actsOnLinks reports for each path of a call whether it acts on a link at its
+// end. One is followed by a write that may replace a file and by both ends of a
+// copy that may; every other mutation acts on it.
+func actsOnLinks(family, action string, args map[string]any) [2]bool {
+	copied, _ := args["copy"].(bool)
+	replaces, given := args["overwrite"].(bool)
+	moves := family == "fs" && action == "move"
+	return [2]bool{family == "fs" && (action == "delete" || action == "write" && given && !replaces) || moves && !copied,
+		moves && !(copied && replaces)}
 }

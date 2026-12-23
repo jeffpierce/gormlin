@@ -21,8 +21,8 @@ import (
 // only the link goes, so it is judged by its own place and not by where it leads.
 type insideRules struct {
 	*WalkRules
-	info os.FileInfo // the folder
-	to   string      // where a move puts it; empty for a delete
+	insideFolder
+	to string // where a move puts it; empty for a delete
 	// links are the rule paths that are links themselves. A point is the place
 	// a rule path leads to.
 	links []os.FileInfo
@@ -41,18 +41,36 @@ func (e *InsideRefusal) ToolFailureEvidence() *Failure {
 		Source: "internal/tools", Type: e.cause, Detail: e.Error()}}
 }
 
-// CheckInside refuses to delete the folder at path, or to move it to the path
-// to, when the operator's rules do not allow this agent to do that with
-// something inside it. info is the folder the call holds. It never asks.
-func CheckInside(ctx context.Context, path string, info os.FileInfo, to string) error {
-	rules := NewWalkRules(ctx, path, scopePath(path, nil))
+// ErrInsideReplaced is another folder in the place of the one to look into, for
+// a call with no read boundary. The caller words it and logs it.
+var ErrInsideReplaced = errors.New("another folder is at this path now")
+
+// CheckInside refuses to delete the folder name of dir, or to move it to the
+// path to, when the operator's rules do not allow this agent to do that with
+// something inside it. info is the folder the call holds, and that folder is
+// looked into, through dir. Without a dir, for a rule made after the folder was
+// opened by its path, it is opened by path. It never asks.
+func CheckInside(ctx context.Context, dir *DirHandle, name, path string, info os.FileInfo, to string) error {
+	if !HasPathRules(ctx) {
+		return nil
+	}
+	held, opened := dir != nil, error(nil)
+	if !held {
+		if dir, opened = openNow(filepath.Dir(path)); opened != nil {
+			dir = &DirHandle{verdict: ReadVerdict{Path: scopePath(filepath.Dir(path), nil)}}
+		} else {
+			defer dir.Close()
+		}
+		if to != "" {
+			to = filepath.Join(scopePath(filepath.Dir(to), nil), filepath.Base(to))
+		}
+	}
+	rules := NewWalkRules(ctx, path, filepath.Join(dir.verdict.Path, name))
 	if rules == nil {
 		return nil
 	}
-	w := &insideRules{WalkRules: rules, info: info}
-	if to != "" {
-		w.to = filepath.Join(scopePath(filepath.Dir(to), nil), filepath.Base(to))
-	}
+	w := &insideRules{WalkRules: rules, to: to, insideFolder: insideFolder{dir: dir, name: name, info: info}}
+	defer w.close()
 	w.look()
 	nothing := "Nothing was deleted."
 	if rules.call.action == "move" {
@@ -60,11 +78,17 @@ func CheckInside(ctx context.Context, path string, info os.FileInfo, to string) 
 	}
 	attrs := []any{"module", "tools", "operation_id", rules.call.operation, "action", rules.call.action, "folder", boundedTarget(w.root),
 		"path_rules", w.pathRules(), "worker_checkout", boundedTarget(w.call.checkout)}
-	at, verdict, err := w.refused(ctx)
+	at, verdict, err := "", toolperm.Verdict{}, opened
+	if err == nil {
+		at, verdict, err = w.refused(ctx)
+	}
 	attrs = append(attrs, "every_entry", w.walks, "evaluations", w.evaluated)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if held && dir.boundary == nil && errors.Is(err, ErrInsideReplaced) {
+			return ErrInsideReplaced
 		}
 		slog.WarnContext(ctx, "fs folder not checked against the operator's permission rules", append(attrs, "receipt", true,
 			"decision", "refused", "cause", err, "effect", nothing)...)
@@ -93,6 +117,7 @@ func CheckInside(ctx context.Context, path string, info os.FileInfo, to string) 
 func (w *insideRules) look() {
 	w.walks = w.call.operator(w.root) != w.root || w.checkoutBelow(w.root) != "" ||
 		w.to != "" && w.call.checkout != "" && (w.call.operator(w.to) != w.to || pathid.Within(w.call.checkout, w.to))
+	w.above = foldersAbove(w.dir.verdict.Path)
 	for _, point := range w.points {
 		folder, _ := pathid.ResolveLenient(filepath.Dir(point.raw))
 		w.own = append(w.own, filepath.Join(folder, filepath.Base(point.raw)))
@@ -106,49 +131,36 @@ func (w *insideRules) look() {
 	}
 }
 
-// refused is the first entry the rules do not allow, empty for none.
-func (w *insideRules) refused(ctx context.Context) (string, toolperm.Verdict, error) {
-	if now, err := os.Stat(w.root); err != nil || !os.SameFile(now, w.info) {
-		return "", toolperm.Verdict{}, errors.Join(errors.New("another folder is at this path now"), err)
+// refused is the first entry the rules do not allow, empty for none. The rules
+// were looked up by their paths, so the folder must be at its own before and
+// after.
+func (w *insideRules) refused(ctx context.Context) (at string, verdict toolperm.Verdict, err error) {
+	if !w.still() {
+		return "", verdict, ErrInsideReplaced
 	}
-	if !w.walks {
+	judge := func(rel string) bool {
+		if verdict = w.judge(rel); !w.call.allows(verdict) {
+			at = filepath.Join(w.root, rel)
+		}
+		return at == ""
+	}
+	if w.walks {
+		var folder *os.Root
+		if folder, err = w.folder(); err == nil {
+			_, err = eachEntry(ctx, folder, "", func(rel string, info fs.FileInfo) bool { return !w.named(rel, info) || judge(rel) })
+		}
+	} else {
 		for _, rel := range w.ruled() {
-			if verdict := w.judge(rel); !w.call.allows(verdict) {
-				return filepath.Join(w.root, rel), verdict, nil
+			if !judge(rel) {
+				break
 			}
 		}
-		return "", toolperm.Verdict{}, ctx.Err()
+		err = ctx.Err()
 	}
-	var at string
-	var refused toolperm.Verdict
-	err := filepath.WalkDir(w.root, func(path string, entry fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if errors.Is(err, fs.ErrNotExist) || err == nil && path == w.root {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		info, err := entry.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(w.root, path)
-		if err != nil || !w.named(rel, info) {
-			return err
-		}
-		if verdict := w.judge(rel); !w.call.allows(verdict) {
-			at, refused = path, verdict
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return at, refused, err
+	if err == nil && at == "" && !w.still() {
+		err = ErrInsideReplaced
+	}
+	return at, verdict, err
 }
 
 // places are the paths a direct call on the entry would have.
@@ -162,7 +174,7 @@ func (w *insideRules) places(rel string) []string {
 
 func (w *insideRules) judge(rel string) toolperm.Verdict {
 	w.evaluated++
-	return w.call.evaluate(w.places(rel)...)
+	return w.call.evaluateBy(w.covers, w.places(rel)...)
 }
 
 // ruled are the entries of the folder a rule names, relative to it.
@@ -176,6 +188,9 @@ func (w *insideRules) ruled() []string {
 	for i, point := range w.points {
 		add(pathBelow(w.info, point.path))
 		add(pathBelow(w.info, w.own[i]))
+		for _, path := range []string{point.raw, point.path, w.own[i]} {
+			add(spelledBelow(w.root, path))
+		}
 		if w.to != "" { // nothing is there yet, so these are compared by spelling
 			for _, path := range []string{point.raw, point.path} {
 				if rel, inside := strings.CutPrefix(path, w.to+string(filepath.Separator)); inside {
@@ -185,20 +200,6 @@ func (w *insideRules) ruled() []string {
 		}
 	}
 	return rels
-}
-
-// holds reports an entry of the folder itself, not one behind a link in it.
-func (w *insideRules) holds(rel string) bool {
-	at := w.root
-	names := strings.Split(rel, string(filepath.Separator))
-	for i, name := range names {
-		at = filepath.Join(at, name)
-		info, err := os.Lstat(at)
-		if errors.Is(err, fs.ErrNotExist) || err == nil && i < len(names)-1 && !info.IsDir() {
-			return false
-		}
-	}
-	return true
 }
 
 // named reports whether a rule can be about an entry the walk met.
@@ -225,5 +226,6 @@ func (w *insideRules) named(rel string, info fs.FileInfo) bool {
 }
 
 func (w *insideRules) namedEntry(path string, info fs.FileInfo) bool {
-	return w.namedBy(path, info) || info != nil && slices.ContainsFunc(w.links, func(link os.FileInfo) bool { return os.SameFile(info, link) })
+	return w.namedBy(path, info) || slices.ContainsFunc(w.points, func(point rulePoint) bool { return path == point.raw || path == point.path }) ||
+		info != nil && slices.ContainsFunc(w.links, func(link os.FileInfo) bool { return os.SameFile(info, link) })
 }

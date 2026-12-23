@@ -120,10 +120,20 @@ func networkAtOpenVerdict(raw, path string, err error) ReadVerdict {
 			" changed while it was being opened and now leads to a network location, which is not opened"}
 }
 
+// changed is changedVerdict; without a boundary there is nothing to lead out of.
+func (d *DirHandle) changed(raw, path, cause string) ReadVerdict {
+	if d.boundary == nil {
+		return replacedVerdict(raw, path, cause)
+	}
+	return changedVerdict(raw, path, cause)
+}
+
 func changedVerdict(raw, path, cause string) ReadVerdict {
 	return ReadVerdict{Path: path, PathClass: ReadPathLinkOutside, Rule: ReadRuleBoundary, Cause: cause,
 		Reason: readRefusalPrefix + "only inside the project folder and folders the operator added, and " + quoted(raw) + " changed while it was being opened and now leads outside them"}
 }
+
+const replacedPrefix = readRefusalPrefix + "only what it checked, and "
 
 const readReplacedWords = " was replaced by something else while it was being used"
 
@@ -142,7 +152,7 @@ func (v ReadVerdict) isChecked(file *os.File) bool {
 // be allowed itself.
 func replacedVerdict(raw, path, cause string) ReadVerdict {
 	return ReadVerdict{Path: path, PathClass: ReadPathReplaced, Rule: ReadRuleBoundary, Cause: cause,
-		Reason: readRefusalPrefix + "only what it checked, and " + quoted(raw) + readReplacedWords}
+		Reason: replacedPrefix + quoted(raw) + readReplacedWords}
 }
 
 // Target is what the entry led to when it was checked, nil for nothing.

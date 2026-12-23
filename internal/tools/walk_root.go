@@ -9,12 +9,7 @@ import (
 // OpenRoot opens the folder the walk starts in. ok is false when it is not the
 // one the call was decided about, or no longer where it was.
 func (w *WalkRules) OpenRoot() (dir *DirHandle, ok bool, err error) {
-	// This way another program can still rename the folder on Windows. It does
-	// not go to the network, which a call without a boundary may.
-	root, err := pathid.OpenRootLocal(w.root)
-	if err != nil {
-		root, err = os.OpenRoot(w.root)
-	}
+	root, err := openRealRoot(w.root)
 	if err != nil {
 		return nil, true, err
 	}

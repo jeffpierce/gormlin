@@ -115,9 +115,14 @@ func (d *DirHandle) makeSubdir(name, raw string) (*DirHandle, ReadVerdict, error
 	if err != nil {
 		return nil, d.verdict, err
 	}
+	return d.enter(name, raw, info)
+}
+
+// enter opens the folder name, seen as info, to write in.
+func (d *DirHandle) enter(name, raw string, info fs.FileInfo) (*DirHandle, ReadVerdict, error) {
 	verdict := d.entryVerdict(name)
 	if !info.IsDir() || pathid.IsReparsePoint(info) {
-		return nil, changedVerdict(raw, verdict.Path, "the folder to make is now a link or a file"), nil
+		return nil, d.changed(raw, verdict.Path, "the folder to make is now a link or a file"), nil
 	}
 	verdict.checked = info
 	sub, opened, err := d.OpenSubdir(name, raw, verdict)
@@ -130,6 +135,9 @@ func (d *DirHandle) makeSubdir(name, raw string) (*DirHandle, ReadVerdict, error
 // proveWritable keeps the folder open if it is in the project and outside Git
 // metadata by the operating system's own path for its handle.
 func (d *DirHandle) proveWritable(raw string) (*DirHandle, ReadVerdict, error) {
+	if d.boundary == nil {
+		return d, d.verdict, nil
+	}
 	self, err := d.root.Open(".")
 	if err != nil {
 		_ = d.Close()
@@ -152,6 +160,9 @@ func (d *DirHandle) proveWritable(raw string) (*DirHandle, ReadVerdict, error) {
 // another one of the project by now.
 func (d *DirHandle) writableEntry(name, raw string) (ReadVerdict, bool) {
 	entry := d.entryVerdict(name)
+	if d.boundary == nil {
+		return entry, true
+	}
 	if class, ok := d.boundary.credentialBySpelling(entry.Path); ok {
 		return credentialVerdict(entry.Path, class), false
 	}
@@ -247,7 +258,7 @@ func (d *DirHandle) OpenAppend(name, raw string) (file *os.File, created bool, v
 		entry, entryErr := d.root.Lstat(name)
 		info, infoErr := file.Stat()
 		if entryErr != nil || infoErr != nil || !os.SameFile(entry, info) {
-			opened, ok = changedVerdict(raw, verdict.Path, "the file opened to append to is not the entry in the checked folder: it was replaced meanwhile"), false
+			opened, ok = d.changed(raw, verdict.Path, "the file opened to append to is not the entry in the checked folder: it was replaced meanwhile"), false
 		} else if !d.HoldsDecided(name, info) {
 			opened, ok = replacedVerdict(raw, verdict.Path, notTheDecidedPlace), false
 		}

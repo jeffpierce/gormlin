@@ -16,21 +16,21 @@ type moveSource struct {
 	name   string
 	info   os.FileInfo // what the source leads to
 	// entry is the source itself, a link not followed, which is what moves.
-	// Only the Project tier holds a move to it.
+	// Only a move in open folders is held to it.
 	entry os.FileInfo
-	file  *os.File // a Project-tier copy's source, open since its check
+	file  *os.File // a copy's source, open since its check
 }
 
 var errMoveSourceReplaced = errors.New("the source was replaced by another file after it was checked")
 
 // openMoveSource opens the folder a move takes its source from. A copy only
 // reads the source, which may be anywhere the agent may read, so at the Project
-// tier it is the file that is opened.
+// tier, and where path rules can decide the call, it is the file that is opened.
 func openMoveSource(ctx context.Context, path string, copyMode bool) (*moveSource, error) {
 	source := &moveSource{path: path}
 	var err error
 	switch {
-	case copyMode && tools.ReadBoundaryFrom(ctx) != nil:
+	case copyMode && (tools.ReadBoundaryFrom(ctx) != nil || tools.DecidedByRules(ctx, path)):
 		if source.file, err = OpenRead(ctx, "move", path); err != nil {
 			return nil, err
 		}
@@ -56,6 +56,7 @@ func openMoveSource(ctx context.Context, path string, copyMode bool) (*moveSourc
 // allow this agent to move something in it. What lies behind a link stays where
 // it is. A copy takes a single file, and an overwrite replaces nothing but a
 // file or an empty folder: the call itself was decided about those.
+// destination is where the folder goes.
 func (s *moveSource) checkInside(ctx context.Context, destination string) error {
 	if s.folder == nil {
 		return nil
@@ -67,7 +68,11 @@ func (s *moveSource) checkInside(ctx context.Context, destination string) error 
 	if !info.IsDir() {
 		return nil // decided when the call was
 	}
-	return tools.CheckInside(ctx, s.path, info, destination)
+	err = tools.CheckInside(ctx, s.folder.dir, s.name, s.path, info, destination)
+	if errors.Is(err, tools.ErrInsideReplaced) {
+		return s.folder.refuse(s.folder.dir.Replaced(s.path))
+	}
+	return err
 }
 
 func (s *moveSource) close() {

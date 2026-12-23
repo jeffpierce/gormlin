@@ -23,11 +23,12 @@ const hiddenBody = "needle HIDDEN BYTES"
 // registry every call goes through. decided runs once a call is decided and
 // before the tool looks at anything.
 type swapFixture struct {
-	t        *testing.T
-	p        string
-	rules    []seam.PermissionRule
-	registry *tools.Registry
-	decided  func()
+	t         *testing.T
+	p         string
+	rules     []seam.PermissionRule
+	registry  *tools.Registry
+	decided   func()
+	authority *toolperm.Authority
 }
 
 type noSwapConfig struct{ seam.ConfigControl }
@@ -55,7 +56,7 @@ func newSwapFixture(t *testing.T) *swapFixture {
 		t.Fatal(err)
 	}
 	policy := tools.TierPolicy{SecurityRules: func() []seam.PermissionRule { return s.rules }, DataRoot: filepath.Join(base, "data")}
-	s.registry = tools.NewRegistry(policy)
+	s.registry, s.authority = tools.NewRegistry(policy), authority
 	s.registry.SetPermissions(authority, nil)
 	s.registry.RegisterRich(FamilyDefinition(), func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		if decided := s.decided; decided != nil {

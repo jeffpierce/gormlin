@@ -96,11 +96,22 @@ func readRefused(ctx context.Context, action string, verdict tools.ReadVerdict) 
 		ReadPathClass: verdict.PathClass, ReadRule: verdict.Rule, ReadCause: verdict.Cause}
 }
 
+// ruledOut is a refusal of what the path rules did not decide about, which is
+// logged where it was decided and nowhere else.
+func ruledOut(err error) bool {
+	var refusal *Error
+	return errors.As(err, &refusal) && refusal.Refused && refusal.ReadRule == tools.ReadRulePermission
+}
+
 func logReadRefusal(ctx context.Context, action string, verdict tools.ReadVerdict) {
-	message := "fs read refused by the project read boundary"
+	message, attrs := "fs read refused by the project read boundary", verdict.Attrs()
 	if verdict.Rule == tools.ReadRulePermission {
 		message = "fs read refused: its path does not lead to a file the operator's rules decided about"
+		if action != "read" {
+			message = "fs change refused: its path does not lead to what the operator's rules decided about"
+			attrs = append(attrs[:len(attrs)-1], "that place was not changed") // the effect comes last
+		}
 	}
 	slog.InfoContext(ctx, message, append([]any{"module", fsModule, "action", action,
-		"operation_id", string(tools.ExecutionContextFrom(ctx).OperationID), "decision", "refused", "receipt", true}, verdict.Attrs()...)...)
+		"operation_id", string(tools.ExecutionContextFrom(ctx).OperationID), "decision", "refused", "receipt", true}, attrs...)...)
 }

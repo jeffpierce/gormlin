@@ -71,7 +71,7 @@ func (a *Authority) EvaluateOperatorGrant(_ context.Context, g *seam.OperatorGra
 	if old == nil || old.Level != seam.PermissionAlwaysAllow {
 		a.mu.Lock()
 		for _, saved := range g.ConversationGrants {
-			if subjectRank(saved.Subject, req.Subjects) == 0 || !scopeMatches(saved.Scope, req.Scopes) {
+			if subjectRank(saved.Subject, req.Subjects) == 0 || !scopeMatches(saved.Scope, req) {
 				continue
 			}
 			had = true

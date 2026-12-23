@@ -24,8 +24,12 @@ type CallPlace struct {
 
 	lexical string // as the tool names it
 	named   bool   // the system named Path by an open handle
-	call    *walkCall
-	paths   []string // every path of the decision; a move has two
+	// folderNamed is named for Folder. change is set when the call changes
+	// files: the same place as the Project tier's folders keep it.
+	folderNamed bool
+	change      *decidedPlace
+	call        *walkCall
+	paths       []string // every path of the decision; a move has two
 	// undecided: no decision was made about it, so the rules are asked when it
 	// is opened.
 	undecided bool
@@ -39,15 +43,21 @@ const readRuledOutWords = " leads to a place the operator's permission rules do 
 
 // decidePlaces has a call that a path rule can decide, and that has no
 // boundary, record where every path it names leads.
-func decidePlaces(ctx context.Context, resource Resource, roots []string) {
+func decidePlaces(ctx context.Context, family, action string, args map[string]any, resource Resource, roots []string) {
 	call := walkCallFrom(ctx)
 	if call == nil || resource.Kind != "path" || ReadBoundaryFrom(ctx) != nil || !HasPathRules(ctx) {
 		return
 	}
 	known := len(call.places)
-	for _, raw := range resource.paths() {
+	mutates := ActionClass(family, action) != ActionRead
+	unfollowed := actsOnLinks(family, action, args)
+	for i, raw := range resource.paths() {
 		if lexical := lexicalScope(raw, roots); lexical != "" && call.placeOf(lexical) == nil {
-			call.places = append(call.places, placeAt(lexical)) // one call has one decision about a path
+			place := placeAt(lexical)
+			if mutates {
+				place.decideEntry(unfollowed[i])
+			}
+			call.places = append(call.places, place) // one call has one decision about a path
 		}
 	}
 	paths := call.decidedPaths(resource, roots)
@@ -72,7 +82,7 @@ func (c *walkCall) decidedPaths(resource Resource, roots []string) []string {
 	var paths []string
 	for _, raw := range resource.paths() {
 		if place := c.placeOf(lexicalScope(raw, roots)); place != nil {
-			paths = append(paths, place.Path)
+			paths = append(paths, place.matched()...)
 		} else {
 			paths = append(paths, scopePath(raw, roots))
 		}
@@ -125,13 +135,13 @@ func lexicalScope(raw string, roots []string) string {
 // another file.
 func placeAt(path string) *CallPlace {
 	p := &CallPlace{lexical: path, named: true}
-	at, rest := path, ""
+	at, rest := systemName(path), ""
 	for {
 		real, info := p.look(at)
 		if info != nil {
 			p.Path = filepath.Join(real, rest)
 			if rest != "" {
-				p.Folder, p.FolderInfo = real, info
+				p.Folder, p.FolderInfo, p.folderNamed = real, info, p.named
 				return p
 			}
 			p.Info = info
@@ -143,10 +153,10 @@ func placeAt(path string) *CallPlace {
 		}
 		at, rest = filepath.Dir(at), filepath.Join(filepath.Base(at), rest)
 	}
-	named := p.named
+	folder := CallPlace{named: true}
 	p.Folder = filepath.Dir(p.Path)
-	_, p.FolderInfo = p.look(p.Folder)
-	p.named = named
+	_, p.FolderInfo = folder.look(p.Folder)
+	p.folderNamed = folder.named
 	return p
 }
 
@@ -215,15 +225,9 @@ func OpenDecided(ctx context.Context, path string) (*os.File, ReadVerdict, error
 	if err != nil {
 		return nil, ReadVerdict{Path: place.Path}, err
 	}
-	if place.holds(file, func() bool { return call.allows(call.evaluate(place.paths...)) }) {
+	if place.holds(file, place.allowedNow) {
 		return file, ReadVerdict{Allowed: true, Path: place.Path}, nil
 	}
 	_ = file.Close()
-	refused := ReadVerdict{Path: place.Path, PathClass: ReadPathReplaced, Rule: ReadRulePermission, Cause: notTheDecidedPlace,
-		Reason: quoted(path) + readReplacedWords}
-	if place.undecided {
-		refused.PathClass, refused.Reason = ReadPathOutside, quoted(path)+readRuledOutWords
-		refused.Cause = "the call was not decided about this path, and the rules do not allow it"
-	}
-	return nil, refused, nil
+	return nil, place.refusal(path), nil
 }

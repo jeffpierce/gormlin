@@ -26,14 +26,16 @@ var _ PathRuleAuthority = (*toolperm.Authority)(nil)
 // level: the entries it meets are decided as a direct call of the same action
 // would be.
 type walkCall struct {
-	paths     func() []string
-	evaluate  func(paths ...string) toolperm.Verdict
-	operator  func(path string) string // the path the operator's own rules see
-	checkout  string                   // where operator starts to give another path, empty for nowhere
-	operation string
-	action    string
-	answered  []toolperm.Verdict // Asks the operator allowed in this call
-	places    []*CallPlace       // what was decided about, with no read boundary
+	paths func() []string
+	// evaluateBy is evaluate with the paths compared by covers.
+	evaluateBy func(covers func(rulePath, callPath string) bool, paths ...string) toolperm.Verdict
+	operator   func(path string) string // the path the operator's own rules see
+	checkout   string                   // where operator starts to give another path, empty for nowhere
+	operation  string
+	action     string
+	answered   []toolperm.Verdict // Asks the operator allowed in this call
+	places     []*CallPlace       // what was decided about, with no read boundary
+	held       bool               // it works through open folders, to its end
 }
 
 type walkCallKey struct{}
@@ -59,15 +61,17 @@ func (r *Registry) withWalkCall(ctx context.Context, execution ExecutionContext,
 		paths:    func() []string { return rules.PathScopes(execution.OperatorGrant, req) },
 		checkout: toolperm.OperatorCheckout(execution.OperatorGrant),
 		operator: func(path string) string { return toolperm.OperatorPath(execution.OperatorGrant, path) },
-		evaluate: func(paths ...string) toolperm.Verdict {
+		evaluateBy: func(covers func(string, string) bool, paths ...string) toolperm.Verdict {
 			at := req
-			at.Scopes = nil
+			at.Scopes, at.Covers = nil, covers
 			for _, path := range paths {
 				at.Scopes = append(at.Scopes, "path:"+path)
 			}
 			return inheritedVerdict(ctx, execution, authority, at, authority.Evaluate(at))
 		}})
 }
+
+func (c *walkCall) evaluate(paths ...string) toolperm.Verdict { return c.evaluateBy(nil, paths...) }
 
 func walkCallFrom(ctx context.Context) *walkCall {
 	call, _ := ctx.Value(walkCallKey{}).(*walkCall)
