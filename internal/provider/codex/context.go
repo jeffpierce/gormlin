@@ -44,7 +44,7 @@ func buildBoundedContextInputs(ctx context.Context, req seam.DispatchRequest,
 	if err != nil {
 		return nil, report, nativeContextImportError{cause: err}
 	}
-	report.HistoryEntriesSent, report.HistoryImageNotes = seed.entries, seed.imageNotes
+	report.HistoryEntriesSent, report.HistoryImageNotes, report.HistoryPartsOmitted = seed.entries, seed.imageNotes, seed.partsOmitted
 	currentReq := req
 	if seed.carries() {
 		currentReq.ContextSummary = "" // the summary goes ahead of the conversation, not inside the current input

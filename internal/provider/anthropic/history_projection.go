@@ -1,6 +1,10 @@
 package anthropic
 
-import "github.com/jeffpierce/gormlin/internal/seam"
+import (
+	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 // HistoryProjection reports aggregate reasons why provider-private thinking
 // parts were omitted from replay. It contains no transcript text or signatures.
@@ -86,4 +90,37 @@ func nonReplayableThinkingReason(block seam.ContentBlock, binding seam.BindingCo
 	default:
 		return "unsupported_format"
 	}
+}
+
+// OmittedParts counts what one request left out of its blocks because another
+// provider made it or Claude cannot take it.
+type OmittedParts struct {
+	ForeignParts int // another provider's opaque parts; the block's own content is sent
+	EmptyText    int // assistant text blocks with nothing to say
+}
+
+// strip leaves another provider's opaque part off one block: it means nothing
+// to Claude, and the block's text, call or image is sent as if it were not
+// there. send=false leaves out a block that then has nothing to send: another
+// provider's reasoning, or text that only carried its signature. Claude
+// refuses an empty text block, so one without a part (Gemini writes those too)
+// is left out of an assistant turn as well. Claude's own parts stay as they
+// are, and one on a block that cannot have it is still refused as damage
+// (translateContentBlock).
+func (o *OmittedParts) strip(role string, block seam.ContentBlock) (seam.ContentBlock, bool) {
+	part := block.ProviderPart
+	foreign := part != nil && part.Format != seam.AnthropicThinkingSignatureV1 && part.Format != seam.AnthropicRedactedThinkingV1
+	if foreign {
+		o.ForeignParts++
+		block.ProviderPart = nil
+		if role == "assistant" && block.Type == seam.ContentBlockReasoning {
+			return block, false
+		}
+	}
+	if role == "assistant" && block.Type == seam.ContentBlockText && block.ProviderPart == nil &&
+		(block.Text == "" || (foreign && strings.TrimSpace(block.Text) == "")) {
+		o.EmptyText++
+		return block, false
+	}
+	return block, true
 }

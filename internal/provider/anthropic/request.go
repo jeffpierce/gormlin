@@ -128,7 +128,7 @@ func buildAPIRequest(input RequestInput) (apiRequest, BuildReport, error) {
 	}
 
 	images := newGeneratedImages(input.Capabilities)
-	messages, err := translateMessages(input.Messages, input.Binding, images)
+	messages, err := translateMessages(input.Messages, input.Binding, images, &report.Omitted)
 	report.GeneratedImages = images.tally
 	if err != nil {
 		return apiRequest{}, report, err
@@ -210,7 +210,7 @@ func TurnsFromTranscript(transcript seam.Transcript) []Turn {
 // Ported from the earlier implementation's translate_messages.  Its
 // appendToolMessageWithCapabilities entry is the coalescing seam the
 // clean-room helper below retains.
-func translateMessages(turns []Turn, binding seam.BindingCoordinate, images *generatedImages) ([]apiMessage, error) {
+func translateMessages(turns []Turn, binding seam.BindingCoordinate, images *generatedImages, omitted *OmittedParts) ([]apiMessage, error) {
 	messages := make([]apiMessage, 0, len(turns))
 	for turnIndex, turn := range turns {
 		if turn.Role != "user" && turn.Role != "assistant" {
@@ -225,6 +225,10 @@ func translateMessages(turns []Turn, binding seam.BindingCoordinate, images *gen
 				return nil, refuseDetail("invalid_reasoning_continuation", fmt.Sprintf("turn %d block %d has thinking outside the assistant role", turnIndex, blockIndex))
 			}
 			images.track(block)
+			var send bool
+			if block, send = omitted.strip(turn.Role, block); !send {
+				continue
+			}
 			if turn.Role == "assistant" && block.Type == seam.ContentBlockImage {
 				var keep bool
 				if block, keep = images.assistantImage(block); !keep {

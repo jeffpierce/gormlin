@@ -16,4 +16,6 @@ type contextImportReport struct {
 	RequestBytes       int
 	HistoryEntriesSent int
 	HistoryImageNotes  int
+	// HistoryPartsOmitted counts other providers' opaque parts left off the rows.
+	HistoryPartsOmitted int
 }
