@@ -5,25 +5,43 @@ import (
 	"strings"
 )
 
-// harmlessNames is the one table of names that hold a credential word and are
-// never a secret, written as nameWords spells them. Only the matched words are
-// excused: secret_max_tokens still has "secret" and stays hidden.
+// harmlessNames is the one table of names main hid that never are a secret,
+// whatever their value, written as nameWords spells them. Only the matched
+// words are excused: secret_max_tokens still has "secret" and stays hidden.
 var harmlessNames = regexp.MustCompile(`\b(?:` + strings.Join([]string{
-	// Token counts, by the word in front: a model's usage and limits, which the
-	// log is read for (gormlin_bugs:606). access_tokens and bot_tokens are not here.
-	`(?:max|min|input|output|total|used|cached|prompt|completion|reasoning|thinking|context|window|budget|limit|reserve|threshold|usable|estimated|estimate|requested|observed|counted|planned|million) tokens`,
-	// The same for the prompt cache. "read" and "write" alone can name a scope.
-	`cache (?:read|write|creation)(?: ?\d+[mh])? tokens`,
-	// Token counts, by the word behind.
+	// A limit can be a word (max_tokens: auto) and a price a fraction. All
+	// other counts are told by their number, see tokenCount.
+	`(?:max|min|limit|million) tokens`,
 	`token (?:counts?|budget|limit|usage|estimate|total|window|size|cost|price|rate)`,
-	// Which credential was used, not the credential: Gormlin's own log fields.
-	`(?:credential|api key) (?:ids?|references?|ref|generation|sources?|class)`,
-	// How many values were masked.
-	`redacted credential values`,
 }, "|") + `)\b`)
 
+// withoutHarmlessNames leaves a name with none of these words as it is.
 func withoutHarmlessNames(name string) string {
-	return harmlessNames.ReplaceAllString(nameWords(name), "|")
+	words := nameWords(name)
+	if !harmlessNames.MatchString(words) {
+		return name
+	}
+	return strings.ReplaceAll(harmlessNames.ReplaceAllString(words, " "), " ", "_")
+}
+
+// tokenOwner is the word in front of "tokens" that makes them credentials,
+// next to those of credentialEndings.
+var tokenOwner = regexp.MustCompile(`(?:access|refresh|auth|bearer|session|csrf|secret|(?:^| )(?:id|bot|api)) ?$`)
+
+var modelUsage = regexp.MustCompile(`^tokens (?:in|out)\b`)
+
+// countName: what ends in "tokens" (body_tokens, tokens) or starts with
+// tokens_in or tokens_out is what a model read or wrote.
+func countName(name string) bool {
+	words := nameWords(name)
+	front, ok := strings.CutSuffix(words, "tokens")
+	return modelUsage.MatchString(words) || ok && !tokenOwner.MatchString(front) && !endsInCredential(compactName(front))
+}
+
+// tokenCount: such a name with nothing but a whole number is a count and is shown
+// (gormlin_bugs:606). Any other value under it is not.
+func tokenCount(name, value string) bool {
+	return wholeNumber.MatchString(value) && countName(name)
 }
 
 // Values that are not a secret under any name. The first two hold for JSON
@@ -37,16 +55,10 @@ func noValue(value string) bool {
 	return value == "true" || value == "false" || value == "null"
 }
 
-// bareCount: "tokens" with no other word and a whole number is a count
-// (tokens=12 in the log). Any other value under it is hidden.
-func bareCount(name, value string) bool {
-	return strings.EqualFold(name, "tokens") && wholeNumber.MatchString(value)
-}
-
 const codePath = `[&*!]*[A-Za-z_]+(?:\.[A-Za-z_]+)*`
 
 var (
-	wholeNumber = regexp.MustCompile(`^\d{1,9}$`)
+	wholeNumber = regexp.MustCompile(`^"?\d{1,12}\W*$`) // 12, "12", 12)}
 	// A call that closes on its line: LimitTokens: firstNumber(message).
 	codeCall = regexp.MustCompile(`^` + codePath + `\([^\r\n]*?\)(?:[\s,;)}\].]|$)`)
 	// The quoted word is the name of a variable, not its value.
@@ -55,22 +67,20 @@ var (
 	// load credentials: open /x: permission denied. What follows the name is
 	// the failed system call, as Go words it.
 	systemError = regexp.MustCompile(`^(?:(?:open|stat|lstat|read|write|mkdir|remove|rename|readlink|chmod|fork/exec|CreateFile) (?:[/.~]|[A-Za-z]:\\|\\\\)[^\r\n]*: |(?:dial|read|write) (?:tcp|udp|unix)[46]? )`)
-	// credential_name.go:29: names a line, as grep -n and compilers print it.
-	sourceFile = regexp.MustCompile(`\.(?:go|tsx?|m?js|py|rs|cs|c|h|cpp|sh|ps1|sql|md|json|ya?ml|toml)$`)
-	lineNumber = regexp.MustCompile(`^\d{1,6}(?:[:\s),-]|$)`)
+	// The cause of an error: keychain locked, exec: executable aws not found.
+	prose = regexp.MustCompile(`^(?:[A-Z]?[a-z]+|[A-Z]+):?[ \t]+[A-Za-z]`)
 )
 
-// harmlessText says that what follows name and operator is not a literal. gap
-// is whether a blank stands between the operator and the value: env files,
-// flags and queries have none, so there nothing is ever taken for code. match
-// is the first word of value. A digit or a quote in it means a literal.
-func harmlessText(name, operator string, gap bool, value, match string) bool {
-	if !gap {
-		return operator == ":" && sourceFile.MatchString(name) && lineNumber.MatchString(value)
-	}
+// harmlessText says that what follows name, operator and a blank is not a
+// literal. match is the first word of value. A digit or a quote in it means a
+// literal.
+func harmlessText(name, operator, value, match string) bool {
 	value = value[:min(len(value), 512)] // a line of code, not a minified file
 	if environmentCall.MatchString(value) || operator == ":" && systemError.MatchString(value) {
 		return true
+	}
+	if operator == ":" && prose.MatchString(value) && !mainTextName.MatchString(name) {
+		return true // never under a name main hid
 	}
 	code := operator == ":=" || operator == "==" || operator == "==="
 	if code && match == `""` {

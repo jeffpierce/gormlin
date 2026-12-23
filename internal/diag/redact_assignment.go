@@ -55,7 +55,9 @@ func assignmentRedactions(text string, preserve bool) (spans []jsonRedaction) {
 			continue
 		}
 		finish := len(text) - len(value) + len(match)
-		if noValue(text[start:finish]) || bareCount(name, match) || harmlessText(name, text[i:after], start > after, text[start:], match) {
+		// Env files, flags and queries have no blank before the value, so there
+		// nothing is ever taken for code.
+		if noValue(text[start:finish]) || tokenCount(name, match) || start > after && harmlessText(name, text[i:after], text[start:], match) {
 			continue
 		}
 		if len(match) >= 6 && strings.EqualFold(match[len(match)-6:], "bearer") {
@@ -108,11 +110,12 @@ func skipBlanks(text string, i int, blanks string) int {
 	return i
 }
 
-var ownName = regexp.MustCompile(`^(?:- +)*["']?([\w.-]+)["']?[ \t]*([:=])([^\r\n]?)`)
+var ownName = regexp.MustCompile(`^(?:- +)*["']?([\w.-]+)["']?([ \t]*)([:=])([ \t]*)["']?[^\s"':=,;)}\]\\@]`)
 
 // startsOwnName says whether line, the first text after a name with nothing on
-// its own line, is an assignment and not that name's value. parent is the
-// delimiter of the empty name: under "NAME=" any assignment is the next
+// its own line, is an assignment and not that name's value. Something has to
+// follow the sign, and not a closing quote or bracket: "Zq7=" and "Zq7:" are a
+// value that ends in one. parent is the delimiter of the empty name: under "NAME=" any assignment is the next
 // variable; under "name:" a value may hold a "=" (base64) or a ":" itself, so
 // only a YAML key or another credential's name counts.
 func startsOwnName(line string, parent byte) bool {
@@ -120,12 +123,9 @@ func startsOwnName(line string, parent byte) bool {
 	if m == nil {
 		return false
 	}
-	name, delimiter, next := m[1], m[2], m[3]
-	switch {
-	case delimiter == ":":
-		return next == "" || next == " " || next == "\t" || credentialName(name)
-	case parent == '=':
-		return next != "="
+	if m[3] == ":" {
+		return m[4] != "" || credentialName(m[1])
 	}
-	return next != "" && next != "=" && credentialName(name)
+	// "Zq7= more" is a value and a word, "a = b" and "a=b" are assignments.
+	return (m[2] == "") == (m[4] == "") && (parent == '=' || credentialName(m[1]))
 }

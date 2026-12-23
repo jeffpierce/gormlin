@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// One test for each finding of the review of PR #182. Every value is made up.
+// One test for each finding of the first review of PR #182. Every value is made up.
 
 type maskCase struct{ input, want string }
 
@@ -36,6 +36,22 @@ func expectShown(t *testing.T, inputs ...string) {
 	}
 }
 
+// expectAsOnMain is for text that main shows, though not in an operator summary.
+func expectAsOnMain(t *testing.T, inputs ...string) {
+	t.Helper()
+	for _, input := range inputs {
+		for _, rule := range maskRules {
+			want := rule.reference(input)
+			if rule.name != "summary" && want != input {
+				t.Fatalf("%s: main hides %s", rule.name, spaced(input))
+			}
+			if got := rule.today(input); got != want {
+				t.Errorf("%s: %s became %s", rule.name, spaced(input), spaced(got))
+			}
+		}
+	}
+}
+
 func TestReview1ServiceAPIKeysInOneWord(t *testing.T) {
 	expectMasked(t, []maskCase{
 		{"RAPIDAPI_KEY=" + madeUp, "RAPIDAPI_KEY=<redacted>"},
@@ -51,12 +67,12 @@ func TestReview2AParentKeyLeavesTheNextLine(t *testing.T) {
 		{"credentials:\r\n  db_password: " + madeUp + "\r\n", "credentials:\r\n  db_password: <redacted>\r\n"},
 		{"cookie:\n  secret: " + madeUp, "cookie:\n  secret: <redacted>"},
 		{"apiKeys:\n  token: " + madeUp, "apiKeys:\n  token: <redacted>"},
-		{"token:\n  secrets:\n    password: " + madeUp, "token:\n  secrets:\n    password: <redacted>"},
+		{"token:\n  secrets:\n    password: " + madeUp, "token:\n  <redacted>\n    password: <redacted>"},
 		{"secrets:\n  - password: " + madeUp, "secrets:\n  - password: <redacted>"},
 		{"OPENAI_APIKEY=\nTOKEN: " + madeUp, "OPENAI_APIKEY=\nTOKEN: <redacted>"},
-		{"OPENAI_API_KEY=\nGH_TOKEN=\nDB_HOST=db1\nDB_PASSWORD=" + madeUp, "OPENAI_API_KEY=\nGH_TOKEN=\nDB_HOST=db1\nDB_PASSWORD=<redacted>"},
+		{"OPENAI_API_KEY=\nGH_TOKEN=\nDB_HOST=db1\nDB_PASSWORD=" + madeUp, "OPENAI_API_KEY=\n<redacted>\nDB_HOST=db1\nDB_PASSWORD=<redacted>"},
 		{"secrets:\n  region: west\n  token: " + madeUp, "secrets:\n  region: west\n  token: <redacted>"},
-		// A line with no name of its own is still the value, as on main.
+		// A line with no name of its own, or with nothing after its sign, is still the value, as on main.
 		{"password:\n  " + madeUp, "password:\n  <redacted>"},
 		{"token:\n  " + madeUp + "==", "token:\n  <redacted>"},
 		// On one line the first word is masked and the scan does not lose the second name.
@@ -93,8 +109,10 @@ func TestReview4CookiesInAJSONSummary(t *testing.T) {
 }
 
 func TestReview5GormlinsOwnFieldsStayReadable(t *testing.T) {
-	expectShown(t, `{"credential_reference_id":"cref-1","credential_generation":4,"credential_source":"env","credential_class":"oauth"}`,
-		`{"redacted_credential_values":2,"api_key_id":"key-7"}`,
+	// An operator summary hides these in JSON, as on main.
+	expectAsOnMain(t, `{"credential_reference_id":"cref-1","credential_generation":4,"credential_source":"env","credential_class":"oauth"}`,
+		`{"redacted_credential_values":2,"api_key_id":"key-7"}`)
+	expectShown(t,
 		"credential_reference_id=cref-1 credential_generation=4 output_reserve_tokens=256 tokens=12",
 		`{"tokens":4096,"max_tokens":8192}`, "CacheWrite5mTokens: 7, cache_write_1h_tokens: 9")
 }

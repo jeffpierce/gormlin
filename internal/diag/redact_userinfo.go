@@ -28,7 +28,7 @@ func userInfoRedactions(text string) (spans []jsonRedaction) {
 		start, end := m[6], m[7]
 		if m[2] < 0 {
 			user := text[m[4]:m[5]]
-			if position := grepPosition.FindString(text[start:end]); position != "" && (sourceFile.MatchString(user) || !credentialName(user)) {
+			if position := grepPosition.FindString(text[start:end]); position != "" && !credentialName(user) {
 				// CODEOWNERS:12:alice@example.org is an address in a file; in
 				// notes.txt:12:bob:pw@host the password is what follows bob.
 				start += len(position)

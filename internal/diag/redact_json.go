@@ -34,7 +34,7 @@ func jsonRedactions(text string, summary bool) []jsonRedaction {
 			start := jsonSpace(text, next+1)
 			if sensitiveJSONKey(decoded, summary) && start < len(text) {
 				finish := jsonValueEnd(text, start)
-				if noValue(text[start:finish]) || bareCount(decoded, text[start:finish]) {
+				if noValue(text[start:finish]) || tokenCount(decoded, text[start:finish]) {
 					i = finish
 					continue
 				}
@@ -73,23 +73,6 @@ func replaceSpans(text string, spans []jsonRedaction) (string, int) {
 	}
 	out.WriteString(text[previous:])
 	return out.String(), len(spans)
-}
-
-var summaryKeyNormalizer = strings.NewReplacer("_", "", "-", "", " ", "", ".", "")
-
-func sensitiveJSONKey(key string, summary bool) bool {
-	if credentialName(key) {
-		return true
-	}
-	if summary {
-		key = strings.ToLower(summaryKeyNormalizer.Replace(key))
-		for _, word := range []string{"body", "content", "transcript", "filedata", "base64"} {
-			if strings.Contains(key, word) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func jsonSpace(text string, i int) int {

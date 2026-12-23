@@ -1,45 +1,90 @@
 package diag
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 )
 
-// credentialWords is the one table of names whose value is hidden, in text, in
-// JSON and in operator summaries. An entry counts anywhere in a name, after
-// case and separators are gone, so compact, numbered and plural spellings
-// (RAPIDAPI_KEY, x-rapidapi-key, MINIO_SECRETKEY, TOKEN1, BOT_TOKENS) need no
-// entry of their own. What is not a secret is named in credential_exception.go.
-var credentialWords = []string{
-	"password", "passwd", "passphrase", // logins, databases, key files
-	"secret",        // client_secret, secret_key, SECRET1
-	"token",         // access_token, githubToken, GITHUB_TOKENS
-	"apikey",        // every <service>API_KEY
-	"accesskey",     // cloud key pairs
-	"privatekey",    // key material
-	"credential",    // credentials: as one value
-	"cookie",        // a session is as good as a login
-	"authorization", // the header, and the proxy's
+// Which names hide their value: every name main hid at 47a03bbb6, and every
+// name whose last word says credential. What is shown all the same is named
+// in credential_exception.go.
+
+// The names main hid, word for word. They are the floor and the only copy:
+// main_rule_test.go builds main's whole rule from them. Never take one out;
+// a new name goes into credentialEndings.
+const (
+	mainAuthorizationNames = `authorization|proxy-authorization`
+	mainTextNames          = `x-api-key|[A-Z0-9_]*API_KEY|[A-Z0-9_]*(?:PASSWORD|PASSWD)|[\w-]*token[\w-]*|[\w-]*secret[\w-]*`
+)
+
+var mainTextName = regexp.MustCompile(`(?i)\b(?:` + mainAuthorizationNames + `|` + mainTextNames + `)$`)
+var mainKeyNormalizer = strings.NewReplacer("_", "", "-", "", " ", "")
+
+func mainJSONKey(key string, summary bool) bool {
+	key = strings.ToLower(mainKeyNormalizer.Replace(key))
+	if summary {
+		for _, word := range []string{"apikey", "token", "secret", "password", "credential", "cookie", "authorization", "body", "content", "transcript", "filedata", "filecontent", "base64"} {
+			if strings.Contains(key, word) {
+				return true
+			}
+		}
+	}
+	switch key {
+	case "authorization", "proxyauthorization", "cookie", "setcookie", "password", "passwd", "credential", "credentials", "privatekey":
+		return true
+	}
+	return strings.HasSuffix(key, "apikey") || strings.HasSuffix(key, "token") || strings.HasSuffix(key, "secret")
 }
 
-// credentialName says whether the value under name is hidden.
-func credentialName(name string) bool {
-	return hasCredentialWord(name) && hasCredentialWord(withoutHarmlessNames(name))
+// credentialEndings is what a name ends in when its value is a credential,
+// with case and separators gone, so RAPIDAPI_KEY, x-rapidapi-key and
+// MINIO_SECRETKEY need no entry of their own. A name that only starts with one
+// (credential_names, password_reauth_cause) says something about it.
+var credentialEndings = []string{
+	"password", "passwd", "passphrase", "secret", "token", "credential", "cookie", "authorization",
+	"apikey", "accesskey", "privatekey", "secretkey",
 }
 
-func hasCredentialWord(name string) bool {
-	compact := strings.Map(func(r rune) rune {
+// endsInCredential reads a compact name. A number, a plural s and "value" at
+// the end do not count: TOKEN1, BOT_TOKENS, client_secret_value.
+func endsInCredential(compact string) bool {
+	compact = strings.TrimRight(compact, "0123456789")
+	compact = strings.TrimSuffix(strings.TrimSuffix(compact, "value"), "s")
+	for _, ending := range credentialEndings {
+		if strings.HasSuffix(compact, ending) {
+			return true
+		}
+	}
+	return false
+}
+
+func compactName(name string) string {
+	return strings.Map(func(r rune) rune {
 		if nameSeparator(r) {
 			return -1
 		}
 		return unicode.ToLower(r)
 	}, name)
-	for _, word := range credentialWords {
-		if strings.Contains(compact, word) {
-			return true
-		}
-	}
-	return false
+}
+
+// credentialName says whether the value after name in text is hidden.
+func credentialName(name string) bool {
+	return textNameHidden(name) && textNameHidden(withoutHarmlessNames(name))
+}
+
+func textNameHidden(name string) bool {
+	return endsInCredential(compactName(name)) || mainTextName.MatchString(name)
+}
+
+// sensitiveJSONKey is the same for a JSON key. An operator summary hides more.
+func sensitiveJSONKey(key string, summary bool) bool {
+	return jsonKeyHidden(key, summary) && jsonKeyHidden(withoutHarmlessNames(key), summary)
+}
+
+func jsonKeyHidden(key string, summary bool) bool {
+	key = compactName(key)
+	return endsInCredential(key) || mainJSONKey(key, summary)
 }
 
 func nameSeparator(r rune) bool { return r == '_' || r == '-' || r == '.' || r == ' ' }

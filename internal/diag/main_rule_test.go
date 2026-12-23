@@ -9,11 +9,12 @@ import (
 // The masking rule as main had it at 47a03bbb6, before credential_name.go:
 // redact.go, redact_json.go and redact_summary.go with a "main" in front of
 // each name and nothing else changed (jsonSpace, quotedEnd and jsonValueEnd
-// are the same on both sides). It is the floor redact_floor_test.go compares
+// are the same on both sides, and the names main hid stand once, in
+// credential_name.go). It is the floor redact_floor_test.go compares
 // with. Do not update it when the rule changes.
 var (
-	mainAuthorizationPattern  = regexp.MustCompile(`(?i)(\b(?:authorization|proxy-authorization)\s*[:=]\s*)(?:(?:bearer|basic|token)\s+)?("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s,;]+)`)
-	mainTextCredentialPattern = regexp.MustCompile(`(?i)(\b(?:x-api-key|[A-Z0-9_]*API_KEY|[A-Z0-9_]*(?:PASSWORD|PASSWD)|[\w-]*token[\w-]*|[\w-]*secret[\w-]*)\s*[:=]\s*)("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s,;]+)`)
+	mainAuthorizationPattern  = regexp.MustCompile(`(?i)(\b(?:` + mainAuthorizationNames + `)\s*[:=]\s*)(?:(?:bearer|basic|token)\s+)?("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s,;]+)`)
+	mainTextCredentialPattern = regexp.MustCompile(`(?i)(\b(?:` + mainTextNames + `)\s*[:=]\s*)("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s,;]+)`)
 	mainBearerPattern         = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
 	mainKnownKeyPattern       = regexp.MustCompile(`\b(?:sk-ant-[A-Za-z0-9_-]{20,}|sk-(?:proj-|svcacct-|live-|test-)?[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{30,})\b`)
 	mainBareCredentialPattern = regexp.MustCompile(`\b(?:eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|(?:` + awsLongTermKeyPrefix + `|ASIA)[0-9A-Z]{16}\b|(?:` + githubClassicPATPrefix + `|gh[ousr]_)[A-Za-z0-9_-]{36,}|(?:github_pat_|xox[abprs]-)[A-Za-z0-9_-]{12,})`)
@@ -106,7 +107,7 @@ func mainJsonRedactions(text string, summary bool) []jsonRedaction {
 		next := jsonSpace(text, end)
 		if next < len(text) && text[next] == ':' {
 			start := jsonSpace(text, next+1)
-			if mainSensitiveJSONKey(decoded, summary) && start < len(text) {
+			if mainJSONKey(decoded, summary) && start < len(text) {
 				finish := jsonValueEnd(text, start)
 				spans = append(spans, jsonRedaction{start, finish, `"` + redactedValue + `"`})
 				i = finish
@@ -140,22 +141,6 @@ func mainRedactJSONText(text string, summary bool) (string, int) {
 	}
 	out.WriteString(text[previous:])
 	return out.String(), len(spans)
-}
-
-func mainSensitiveJSONKey(key string, summary bool) bool {
-	key = strings.ToLower(strings.NewReplacer("_", "", "-", "", " ", "").Replace(key))
-	if summary {
-		for _, word := range []string{"apikey", "token", "secret", "password", "credential", "cookie", "authorization", "body", "content", "transcript", "filedata", "filecontent", "base64"} {
-			if strings.Contains(key, word) {
-				return true
-			}
-		}
-	}
-	switch key {
-	case "authorization", "proxyauthorization", "cookie", "setcookie", "password", "passwd", "credential", "credentials", "privatekey":
-		return true
-	}
-	return strings.HasSuffix(key, "apikey") || strings.HasSuffix(key, "token") || strings.HasSuffix(key, "secret")
 }
 
 var (

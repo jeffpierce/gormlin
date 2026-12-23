@@ -31,19 +31,21 @@ var secretNames = []string{
 	"rapidapi key", "serpapi key", "newsapi key", "weatherapi key", "scraperapi key", "openapi key", "x rapidapi key", "my api key",
 	"openai api key", "api key", "x api key", "minio secretkey", "aws secretkey", "secret", "token", "client secret", "github token", "bot token",
 	"db password", "passwd", "private key", "access key", "ssh passphrase", "credential", "cookie", "set cookie", "authorization",
-	"proxy authorization", "session token id", "secret id", "token value", "access token", "npm token", "secret max tokens", "credential source password",
+	"proxy authorization", "access token", "npm token", "secret max tokens", "credential source password",
+}
+
+// Names that say something about a credential. What main hides of them stays
+// hidden, the rest is readable.
+var aboutNames = []string{
+	"session token id", "secret id", "token value", "token type", "token expires at", "token origin", "authorization origin", "credential names",
+	"credential receipt id", "password reauth cause", "password min length", "credential helper", "secretary", "cookie mode",
 }
 
 // The names on the exception list, as words, one per entry of harmlessNames.
 var harmlessSpellings = []string{
-	"max tokens", "min tokens", "input tokens", "output tokens", "total tokens", "used tokens", "cached tokens", "prompt tokens", "completion tokens",
-	"reasoning tokens", "thinking tokens", "context tokens", "window tokens", "budget tokens", "limit tokens", "output reserve tokens",
-	"threshold tokens", "usable tokens", "estimated tokens before", "estimate tokens", "requested tokens", "observed tokens", "counted tokens",
-	"planned tokens", "price per million tokens", "cache read tokens", "cache write tokens", "cache creation input tokens",
+	"max tokens", "min tokens", "limit tokens", "price per million tokens",
 	"token count", "token counts", "prompt token count", "token budget", "token limit", "token usage", "token estimate", "token total", "token window",
 	"token size", "token cost", "token price", "token rate",
-	"credential id", "credential reference", "credential reference id", "credential ref", "credential generation", "credential source", "credential class",
-	"api key id", "api key reference", "redacted credential values",
 }
 
 // spellings writes a name with each separator and in each case.
@@ -76,6 +78,18 @@ func written(name, value string) map[string]string {
 		"yaml next line": name + ":\n  " + value + "\n", "json": object, "json spaced": strings.ReplaceAll(object, ":", ": "), "escaped json": string(escaped),
 		"flag": "run --" + name + "=" + value + " --verbose", "query": "GET https://h.example.com/x?a=1&" + name + "=" + value, "header": "curl -H '" + name + ": " + value + "' https://h.example.com",
 	}
+	// Name and value on separate lines, the value with what base64 or a colon
+	// puts at its end.
+	for _, ending := range []string{"", "=", "==", ":"} {
+		for _, sign := range []string{"=", " =", ":"} {
+			for _, start := range []string{"", "export ", "--"} {
+				lines := start + name + sign + "\n" + value + ending
+				forms["next line "+start+sign+ending] = lines
+				forms["next line, quoted "+start+sign+ending] = "echo \"" + lines + "\" ok"
+				forms["next line, more after "+start+sign+ending] = strings.ReplaceAll(lines, "\n", "\r\n  ") + " \r\nPORT=80\r\n"
+			}
+		}
+	}
 	for _, parent := range []string{"settings", "credentials", "cookie", "apiKeys", "token", "secrets", "db_password"} {
 		forms["yaml under "+parent] = parent + ":\n  " + name + ": " + value + "\n"
 		forms["env under "+parent] = strings.ToUpper(parent) + "=\n" + name + "=" + value + "\n"
@@ -91,7 +105,13 @@ func TestMainsRuleIsTheFloor(t *testing.T) {
 		for form, input := range written(name, madeUp) {
 			for _, rule := range maskRules {
 				inputs++
-				reference := !strings.Contains(rule.reference(input), madeUp)
+				// Under a name with nothing on its line, a line that is an
+				// assignment is judged by its own name.
+				alone := input
+				if strings.Contains(form, " under ") {
+					_, alone, _ = strings.Cut(input, "\n")
+				}
+				reference := !strings.Contains(rule.reference(alone), madeUp)
 				if reference {
 					hiddenByMain++
 				}
@@ -105,15 +125,20 @@ func TestMainsRuleIsTheFloor(t *testing.T) {
 		for _, name := range append(spellings(words), compactSpellings(words)...) {
 			check(name, true)
 			check(name+"1", true)
-			check(name+"s", true)
+			if !strings.HasSuffix(strings.ToLower(name), "s") {
+				check(name+"s", true)
+			}
+		}
+	}
+	for _, words := range aboutNames {
+		for _, name := range append(spellings(words), compactSpellings(words)...) {
+			check(name, false)
+			check(name+"1", false)
 		}
 	}
 	for _, words := range harmlessSpellings {
 		for _, name := range compactSpellings(words) {
 			check(name, false) // one word: the list does not name it
-		}
-		if strings.HasSuffix(words, " before") || strings.HasSuffix(words, "reference id") {
-			continue // the digit would not touch the words the list names
 		}
 		for _, name := range spellings(words) {
 			check(name+"1", false)
