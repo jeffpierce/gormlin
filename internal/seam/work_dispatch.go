@@ -25,6 +25,9 @@ type WorkDispatchCommand struct {
 	// HostInput is the host's own message that opens the next turn of a Jobs
 	// task. A successor with no RolloverCommandID is such a turn.
 	HostInput string `json:"host_input,omitempty"`
+	// Carried opens the turn: what the host had put in the turn before it, which
+	// a steer cut off before its request left.
+	Carried []InboxItem `json:"carried,omitempty"`
 }
 
 // AcceptedWorkOrigin is host-stamped provenance, never authority supplied by a page.

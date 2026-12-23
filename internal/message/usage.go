@@ -39,7 +39,7 @@ func (a *Authority) dispatchUsageAttempt(ctx context.Context, job *dispatchJob, 
 		}
 		// Adapters settle when the provider accepts the request; a completed turn qualifies those with no hook.
 		delivered := returned.TerminalEventType == seam.StreamMessageCompleted
-		if a.inboxSettlesAtFinalize(job, delivered, returned) { // sent, not accepted (inbox_delivery.go)
+		if a.inboxSettlesAtFinalize(job, delivered, returned) || !delivered && a.cutBySteer(job.op) { // sent, not accepted (inbox_delivery.go), or cut by a steer
 			return
 		}
 		cause := typedCauseType(returnedErr)

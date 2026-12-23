@@ -77,6 +77,36 @@ func (a *Authority) interruptTaskTurn(ctx context.Context, store seam.InboxContr
 	return command, err
 }
 
+// cutBySteer reports that a steer is ending this turn; how it ended is known
+// only once it is recorded.
+func (a *Authority) cutBySteer(op *opState) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return op.cancelRequested && op.cancellationCause == cancellationCauseSteer
+}
+
+// returnCutTurnInput settles the queued input of a turn a steer cut off, once
+// it is known whether the history has the turn: if it does, the worker reads
+// the input there and it is delivered. If not, no model saw it, and it goes
+// back to the queue for the task's next turn.
+func (a *Authority) returnCutTurnInput(job *dispatchJob, outcome seam.Outcome, failure *seam.TypedError) {
+	store, ok := a.store.(seam.InboxStore)
+	ids := append(append([]seam.OpaqueID(nil), job.op.inboxStartItems...), job.inboxBoundaryItems...)
+	if !ok || len(ids) == 0 || !seam.CutBySteer(outcome, failure) {
+		return
+	}
+	state, cause := seam.InboxStatePending, seam.CauseInterruptedBySteer
+	if seam.KeptInHistory(outcome, job.partialCommitted) {
+		state, cause = seam.InboxStateDelivered, "kept_in_history"
+	}
+	job.op.inboxStartItems, job.inboxBoundaryItems, job.inboxBoundaryBatch = nil, nil, nil
+	ctx := seam.WithInboxDeliveryDiagnosticOwner(context.Background())
+	err := store.FinishInbox(ctx, ids, job.op.operationID, state, cause)
+	a.logWith(job.op.operationID, job.op.traceID).Info("forceful steer: the interrupted turn's queued input is settled", "receipt", true,
+		"item_ids", ids, "state", state, "cause", cause, "saved", err == nil)
+	a.reportInboxWrite(ctx, job, "settle", err)
+}
+
 // noteCancellationCause keeps the first cause of a cancel, except that a stop
 // replaces a steer's interrupt: the steer only ended the turn, the stop ends
 // the work. The caller holds Authority.mu.

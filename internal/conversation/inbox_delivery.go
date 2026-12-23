@@ -272,6 +272,7 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 	r.deliveryClaimID = ""
 	if state == "pending" {
 		r.item.OperationID, r.item.Boundary, r.item.Sequence, r.attempt = "", "", 0, ""
+		r.returned = cause == seam.CauseInterruptedBySteer
 	}
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
 	s.finishInboxControl(r.item, dispatchedAt)

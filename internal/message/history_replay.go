@@ -7,7 +7,7 @@ import "github.com/jeffpierce/gormlin/internal/seam"
 func replayHistory(transcript seam.Transcript) (seam.Transcript, int, seam.OrphanRepair, int) {
 	completed := make([]seam.TranscriptEntry, 0, len(transcript.Entries))
 	for _, entry := range transcript.Entries {
-		if entry.Outcome == seam.OutcomeCompleted || entry.PartialCommitted {
+		if seam.KeptInHistory(entry.Outcome, entry.PartialCommitted) {
 			completed = append(completed, entry)
 		}
 	}

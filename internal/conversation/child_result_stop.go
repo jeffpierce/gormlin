@@ -61,7 +61,7 @@ func operatorStopOwnsResult(entry workStopEntry) bool {
 		Error   *seam.TypedError `json:"error"`
 	}
 	before := frame.ConversationSequence <= entry.journalMark
-	owns := json.Unmarshal(frame.Payload, &result) != nil || ((result.Outcome == seam.OutcomeCompleted || cutBySteer(result.Outcome, result.Error)) && before)
+	owns := json.Unmarshal(frame.Payload, &result) != nil || ((result.Outcome == seam.OutcomeCompleted || seam.CutBySteer(result.Outcome, result.Error)) && before)
 	slog.Debug("operator stop child result decision", "module", "conversation", "work_origin_id", stop.WorkOriginID, "stop_id", stop.StopID,
 		"operation_id", op, "operation_outcome", result.Outcome, "result_sequence", frame.ConversationSequence,
 		"stop_journal_mark", entry.journalMark, "result_before_stop", before, "stop_is_result", owns)

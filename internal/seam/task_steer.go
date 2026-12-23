@@ -5,6 +5,12 @@ import "context"
 // CauseInterruptedBySteer is the cause of an operation a forceful steer ended.
 const CauseInterruptedBySteer = "interrupted_by_steer"
 
+// CutBySteer reports a turn a forceful steer ended: cancelled, and yet not the
+// end of its task.
+func CutBySteer(outcome Outcome, cause *TypedError) bool {
+	return outcome == OutcomeCancelled && cause != nil && cause.UnderlyingCause.Type == CauseInterruptedBySteer
+}
+
 // CauseTaskOver is the cause of a steer refused because its Jobs attempt is
 // over: no turn of the task will come to carry its text.
 const CauseTaskOver = "jobs_task_over"

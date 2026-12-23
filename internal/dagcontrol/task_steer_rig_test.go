@@ -104,10 +104,17 @@ func (s *steerRig) operation(id seam.OpaqueID, key string) seam.OpaqueID {
 	return s.task(id, key).Attempts[0].OperationID
 }
 
+func (s *steerRig) parentIdle() bool {
+	return !s.conversations.OtherActiveDispatch(s.parent.ConversationID, "")
+}
+
 // agentSteers has the parent chat's agent steer an operation and returns what
-// its tool call answered.
+// its tool call answered. The parent must be between two turns: a running one
+// takes the message at a tool round and answers it with the reply that carries
+// the call.
 func (s *steerRig) agentSteers(operation seam.OpaqueID, mode, text string) steerReply {
 	s.t.Helper()
+	s.until("the parent's last turn to end", s.parentIdle)
 	args, _ := json.Marshal(map[string]string{"action": "steer", "operation_id": string(operation), "mode": mode, "text": text})
 	s.provider.mu.Lock()
 	s.provider.script[""] = append(s.provider.script[""], reply{calls: []seam.ToolCall{call("worker_control", string(args))}}, reply{text: "Sent."})
@@ -130,6 +137,75 @@ func (s *steerRig) wantInterrupted(got steerReply) {
 	s.t.Helper()
 	if got.Error != nil || got.Command == nil || got.Disposition != seam.LiveDispositionInterrupted || got.Command.SteerDelivery == nil || got.Command.SteerDelivery.Boundary != "next_turn" {
 		s.t.Fatalf("receipt = %+v, command %+v, error %+v", got, got.Command, got.Error)
+	}
+}
+
+// steers sends a steer without a model turn of its own, so the steering chat
+// does not wait for the same account as the workers.
+func (s *steerRig) steers(operation seam.OpaqueID, mode, text string) seam.OpaqueID {
+	s.t.Helper()
+	command, err := s.messages.ControlLive(s.ctx, seam.LiveControlBegin{CommandID: seam.NewOpaqueID(), Action: seam.LiveControlSteer, Mode: mode, Text: text,
+		Actor: seam.LiveControlActor{PrincipalID: s.endpoint.PrincipalID, Endpoint: &s.endpoint}, Target: seam.LiveControlTarget{OperationID: operation}})
+	if err != nil {
+		s.t.Fatalf("steer %q: %v", text, err)
+	}
+	return command.CommandID
+}
+
+func (s *steerRig) chat(id seam.OpaqueID, key string) (conversation seam.OpaqueID) {
+	s.t.Helper()
+	s.until("a conversation of "+key, func() bool {
+		if a := s.task(id, key).Attempts; len(a) > 0 {
+			conversation = a[0].Child.ConversationID
+		}
+		return conversation != ""
+	})
+	s.provider.mu.Lock()
+	s.provider.keys[conversation] = key // the brief may not be what it hears first
+	s.provider.mu.Unlock()
+	return conversation
+}
+
+// unsent waits until the task's turn after the given one waits to send its
+// request, and returns its operation.
+func (s *steerRig) unsent(id seam.OpaqueID, key string, after seam.OpaqueID) (operation seam.OpaqueID) {
+	s.t.Helper()
+	chat := s.chat(id, key)
+	s.until("a turn of "+key+" that has not sent its request", func() bool {
+		operation = s.usage.holds(chat)
+		return operation != "" && operation != after
+	})
+	return operation
+}
+
+// wantDelivered checks the receipts of steers that reached the worker, also
+// after the pass that settles what a turn left open.
+func (s *steerRig) wantDelivered(conversation seam.OpaqueID, commands ...seam.OpaqueID) {
+	s.t.Helper()
+	if err := s.conversations.RecoverInbox(s.ctx, conversation, nil); err != nil {
+		s.t.Fatal(err)
+	}
+	for _, id := range commands {
+		command, err := s.messages.ReadLiveControl(s.ctx, seam.LiveControlActor{PrincipalID: s.endpoint.PrincipalID, Endpoint: &s.endpoint}, id)
+		if err != nil || command.Result == nil || command.State != seam.LiveControlDelivered || !command.Result.RequestHandedOff || command.Result.NoEffect {
+			s.t.Fatalf("the receipt of a delivered steer: %v, state %s, result %+v", err, command.State, command.Result)
+		}
+		if item, found := s.conversations.ReadInboxItem(id); !found || item.State != seam.InboxStateDelivered {
+			s.t.Fatalf("the queue item of a delivered steer: found %v, %+v", found, item)
+		}
+	}
+}
+
+// wantOnceInOrder checks that a turn's input has every part, once, in order.
+func wantOnceInOrder(t *testing.T, input string, parts ...string) {
+	t.Helper()
+	last := -1
+	for _, part := range parts {
+		at := strings.Index(input, part)
+		if strings.Count(input, part) != 1 || at < last {
+			t.Fatalf("want %q once each, in this order, in the turn's input:\n%s", parts, input)
+		}
+		last = at
 	}
 }
 

@@ -3,6 +3,7 @@ package message
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,6 +55,56 @@ func TestForcefulTaskSteerQueuesBeforeItInterrupts(t *testing.T) {
 			}
 			if op.cancelRequested != c.interrupted || (err == nil) != c.interrupted {
 				t.Fatalf("interrupted %v, err %v", op.cancelRequested, err)
+			}
+		})
+	}
+}
+
+// orderedStore records what a turn's end wrote, in order.
+type orderedStore struct {
+	*fakeStore
+	seam.InboxStore
+	wrote []string
+}
+
+func (s *orderedStore) FinishInbox(_ context.Context, ids []seam.OpaqueID, _ seam.OpaqueID, state seam.InboxState, cause string) error {
+	s.wrote = append(s.wrote, string(ids[0])+" "+string(state)+" "+cause)
+	return nil
+}
+
+func (s *orderedStore) RecordReceipt(ctx context.Context, receipt seam.Receipt) error {
+	s.wrote = append(s.wrote, "result")
+	return s.fakeStore.RecordReceipt(ctx, receipt)
+}
+
+func (s *orderedStore) CommitPartial(ctx context.Context, result seam.Result, receipt seam.Receipt, input seam.Content) (seam.Commit, error) {
+	s.wrote = append(s.wrote, "history")
+	return s.fakeStore.CommitPartial(ctx, result, receipt, input)
+}
+
+// The task's next turn can start as soon as the cut turn's result is saved, so
+// what that turn has to carry is back in the queue before.
+func TestACutTurnsInputIsBackBeforeItsResultIsSaved(t *testing.T) {
+	for name, c := range map[string]struct {
+		left bool
+		by   CancellationCause
+		want string
+	}{
+		"not sent":        {by: cancellationCauseSteer, want: "typed pending interrupted_by_steer, result"},
+		"sent":            {left: true, by: cancellationCauseSteer, want: "history, typed delivered kept_in_history"},
+		"stopped, unsent": {by: CancellationCauseOperatorStop, want: "result, typed failed " + string(seam.CodeCancelled)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conversation, head := seam.NewOpaqueID(), seam.NewOpaqueID()
+			store := &orderedStore{fakeStore: newFakeStore()}
+			store.seed(seam.Conversation{ConversationID: conversation, HeadID: head, Generation: 1, StandingAgentID: seam.StandingAgentID})
+			a := newTestAuthority(t, store.fakeStore, &fakeAdapter{bindingID: testBindingID}, &fakeResolver{}, func(seam.OpaqueID) {})
+			a.store = store
+			job := &dispatchJob{cmd: newTestCommand(conversation, head, 1), sink: &fakeSink{}, receiptID: seam.NewOpaqueID(), possibleProviderEffect: c.left,
+				op: &opState{operationID: seam.NewOpaqueID(), conversationID: conversation, cancelRequested: true, dispatchStarted: true, cancellationCause: c.by, inboxStartItems: []seam.OpaqueID{"typed"}}}
+			a.recordNonCompleted(job, nil, nil, seam.DispatchOutcome{}, seam.TypedError{Code: seam.CodeCancelled, UnderlyingCause: c.by.underlying()}, seam.Timing{}, nil, "", a.log)
+			if got := strings.Join(store.wrote, ", "); got != c.want {
+				t.Fatalf("wrote %q, want %q", got, c.want)
 			}
 		})
 	}

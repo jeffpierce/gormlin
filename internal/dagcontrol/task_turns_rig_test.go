@@ -23,6 +23,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 	toolsdag "github.com/jeffpierce/gormlin/internal/tools/dag"
 	"github.com/jeffpierce/gormlin/internal/tools/taskcomplete"
+	"github.com/jeffpierce/gormlin/internal/usage"
 	"github.com/jeffpierce/gormlin/internal/workexecution"
 )
 
@@ -49,6 +50,7 @@ type turnRig struct {
 	provider      *scriptedProvider
 	log           *slog.Logger
 	logs          *rigLog
+	usage         *heldUsage
 	turns         seam.TaskTurnOwner // what the executor asks; the DAG store unless a test wraps it
 	tools         []func(*tools.Registry)
 	ready         chan struct{}  // holds the executor's first pass, as the host does until it is published
@@ -108,6 +110,8 @@ func openTurnRig(t testing.TB, root string, script map[string][]reply, options .
 	r.route = &seam.RouteModelCoordinate{RouteModelIntent: seam.RouteModelIntent{AccountID: "account", RouteInstanceID: "route", RouteTypeID: seam.OpaqueID(desc.ID), RouteGeneration: 4,
 		CredentialReference: "credential", CredentialGeneration: 7, ConfigurationRevision: revision, BillingLaneID: "payer", VendorModelID: "fixture-model", ExecutionMode: r.mode}, ObservationAt: time.Now().UTC()}
 	r.conversations = conversation.NewStore(r.homes, r.log)
+	r.usage = &heldUsage{Store: usage.NewStore(r.homes, r.log), waiting: map[seam.OpaqueID]seam.OpaqueID{}}
+	r.conversations.SetUsageAttemptSource(r.usage.Store)
 	fatal(r.conversations.EnableTranscriptFiles(filepath.Join(root, "transcripts")))
 	// One principal for every rig: it is read once per process, and a restart keeps it.
 	fatal(r.homes.Settings.Write("principal", map[string]string{"id": "2f0c5f3a9d6e4b7c8a1b0d9e7f6a5c4b"}))
@@ -180,7 +184,7 @@ func (r *turnRig) startMessages(revision uint64, desc providerconfig.RouteTypeDe
 	for _, add := range r.tools {
 		add(registry)
 	}
-	r.messages = message.New(message.Config{Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: rigUsage{}, Classifier: rigClassifier{}, Tools: registry, Logger: r.log,
+	r.messages = message.New(message.Config{Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: r.usage, Classifier: rigClassifier{}, Tools: registry, Logger: r.log,
 		ConfigRevision: seam.ConfigRevisionInt(int64(revision)),
 		ReadAdmissionConfig: func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
 			return seam.ConfigRevisionInt(int64(revision)), seam.GeneralSettings{DefaultPermissionTier: r.tier, WorkspaceRoot: r.root}, nil

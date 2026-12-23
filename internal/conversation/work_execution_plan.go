@@ -122,6 +122,14 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 				cmd.HostInput = "" // what waits for the worker is this turn's input, instead of the host's message
 			}
 		}
+		if r.HostInput != "" {
+			if cmd.Carried, err = s.carriedInput(ctx, r.WorkOriginID, r.Target.ConversationID); err != nil {
+				return zero, err
+			}
+			if len(cmd.Carried) != 0 && !r.HostInputStays {
+				cmd.HostInput = ""
+			}
+		}
 	}
 	if err = checkChildResultCommandCollision(ctx, cmd.CommandID); err != nil {
 		return zero, err

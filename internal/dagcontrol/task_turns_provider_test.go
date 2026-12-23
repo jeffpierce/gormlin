@@ -3,10 +3,14 @@ package dagcontrol_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/continuationpolicy"
+	"github.com/jeffpierce/gormlin/internal/provider/openai"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -19,6 +23,10 @@ type reply struct {
 	wait chan struct{}
 	// deaf answers although the turn was stopped while it waited.
 	deaf bool
+	// unanswered: the request is out and the provider has not taken it yet.
+	unanswered bool
+	// limited answers 429 and asks for this pause.
+	limited time.Duration
 }
 
 func call(name, args string) seam.ToolCall {
@@ -35,6 +43,7 @@ type turnSeen struct {
 	key          string // the task the conversation works on
 	conversation seam.OpaqueID
 	input        string
+	history      string // what the person and the host had said before this turn
 	origin       *seam.AcceptedOrigin
 	tools        []string
 	model        string
@@ -73,7 +82,7 @@ func (p *scriptedProvider) Dispatch(ctx context.Context, req seam.DispatchReques
 	var seen *turnSeen
 	if p.last[conversation] != req.Command.MessageID {
 		p.last[conversation] = req.Command.MessageID
-		turn := turnSeen{key: key, conversation: conversation, input: input, origin: req.Command.Origin, model: req.Binding.VendorModelID}
+		turn := turnSeen{key: key, conversation: conversation, input: input, history: saidBefore(req.History), origin: req.Command.Origin, model: req.Binding.VendorModelID}
 		if req.HostTools != nil {
 			for _, def := range req.HostTools.Definitions {
 				turn.tools = append(turn.tools, def.Name)
@@ -94,7 +103,14 @@ func (p *scriptedProvider) Dispatch(ctx context.Context, req seam.DispatchReques
 	if seen != nil && onTurn != nil {
 		onTurn(*seen)
 	}
-	if next.fail == nil {
+	if err := leaves(ctx, req.UsageObserver); err != nil {
+		return seam.DispatchOutcome{Started: new(bool)}, err
+	}
+	if next.limited != 0 {
+		status, pause := http.StatusTooManyRequests, next.limited.Milliseconds()
+		return seam.DispatchOutcome{Evidence: []seam.Evidence{{Source: "openai.responses", ProviderStatus: strconv.Itoa(status), RetryAfterMS: &pause}}}, &openai.HTTPError{Code: status, Message: "too many requests"}
+	}
+	if next.fail == nil && !next.unanswered {
 		seam.ObserveProviderHandoff(ctx, req.UsageObserver) // as an adapter does once the provider took the request
 		p.mu.Lock()
 		if p.handed == nil {
@@ -215,15 +231,6 @@ func (nativeRigCredential) ReferenceID() seam.CredentialReferenceID { return "cr
 func (nativeRigCredential) Generation() int64                       { return 7 }
 func (nativeRigCredential) AuthClass() seam.AuthClass               { return seam.AuthClassSubscriptionOAuth }
 func (nativeRigCredential) SourceIdentity() string                  { return "synthetic-account" }
-
-type rigUsage struct{}
-
-func (rigUsage) BeginAttempt(context.Context, seam.UsageAttribution) error           { return nil }
-func (rigUsage) MarkEffect(context.Context, seam.OpaqueID, seam.UsageEffect) error   { return nil }
-func (rigUsage) Observe(context.Context, seam.OpaqueID, seam.UsageObservation) error { return nil }
-func (rigUsage) FinishAttempt(context.Context, seam.OpaqueID, seam.UsageAttemptResult) error {
-	return nil
-}
 
 type rigClassifier struct{}
 

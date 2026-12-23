@@ -124,16 +124,10 @@ func (s *Store) NoteSteerInterrupt(_ context.Context, command seam.OpaqueID, dis
 	return rec.cmd, nil
 }
 
-// cutBySteer reports a turn a forceful steer ended: cancelled, and yet not the
-// end of its task.
-func cutBySteer(outcome seam.Outcome, cause *seam.TypedError) bool {
-	return outcome == seam.OutcomeCancelled && cause != nil && cause.UnderlyingCause.Type == seam.CauseInterruptedBySteer
-}
-
 // steeredBy names who ended this turn with a forceful steer: the turn was
 // cancelled by one, or answered although one is waiting for the next turn.
 func (s *Store) steeredBy(obs seam.ChildResultObservation) string {
-	cut := cutBySteer(obs.Outcome, obs.Error)
+	cut := seam.CutBySteer(obs.Outcome, obs.Error)
 	if !cut && obs.Outcome != seam.OutcomeCompleted {
 		return ""
 	}

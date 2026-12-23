@@ -129,6 +129,7 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 		receipt.Error = &typedErr
 	}
 
+	a.returnCutTurnInput(job, wireOutcome, &typedErr) // the next turn can start once the result is saved, so its input is back before
 	recordErr := a.recordTerminal(receipt, result)
 	if recordErr != nil {
 		log.Error("message: receipt recording failed", "err", recordErr, "receipt", true)
@@ -230,6 +231,7 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 	now := time.Now().UTC()
 	a.observeChildTurnBudget(job)
 	settleTurn(job, outcome, failure, job.partialCommitted, now)
+	a.returnCutTurnInput(job, outcome, failure)
 	a.settleInboxDispatch(context.Background(), job, false, string(errCode))
 	a.mu.Lock()
 	if _, found := a.inFlight[op.operationID]; found {
