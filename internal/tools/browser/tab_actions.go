@@ -64,6 +64,9 @@ func (f *Family) listTabs(ctx context.Context) (tools.ToolResult, error) {
 	for i := range list.Tabs {
 		if tab := &list.Tabs[i]; !mayRead(ctx, tab.URL) {
 			tab.URL, tab.Title, tab.Withheld = "", "", protectedPageWithheld
+			if tab.Dialog != nil { // it can be answered, and its text is the page's
+				tab.Dialog = &DialogInfo{ID: tab.Dialog.ID, Kind: tab.Dialog.Kind}
+			}
 			pagesWithheld++
 		}
 	}

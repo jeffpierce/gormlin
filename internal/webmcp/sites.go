@@ -2,9 +2,12 @@ package webmcp
 
 import (
 	"context"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 const (
@@ -58,31 +61,57 @@ func (s *Service) Sites(ctx context.Context, query string, limit int) (SitesResu
 	if werr := s.index.ensureDatabase(ctx); werr != nil {
 		return SitesResult{}, werr
 	}
-	page, err := s.cfg.Palace.QueryMemories(ctx, seam.PalaceMemoryQuery{Database: IndexDatabase, Text: query, Limit: limit})
-	if err != nil {
-		s.log.Warn("webmcp.sites.query", "cause", seam.WebMCPCausePalaceUnavailable, "error", err.Error())
-		return SitesResult{}, fail(seam.CodeWebMCPIndexUnavailable, seam.WebMCPCausePalaceUnavailable, err.Error())
-	}
-	out := SitesResult{Sites: []SiteSummary{}, Total: page.Total, ObservedAt: time.Now().UTC()}
-	for _, summary := range page.Memories {
-		if summary.MemoryType != indexMemoryType {
-			out.Unreadable++
-			continue
-		}
-		memory, err := s.cfg.Palace.ReadMemory(ctx, IndexDatabase, summary.ID)
+	out := SitesResult{Sites: []SiteSummary{}, ObservedAt: time.Now().UTC()}
+	left := 0
+	for offset := 0; ; {
+		page, err := s.cfg.Palace.QueryMemories(ctx, seam.PalaceMemoryQuery{Database: IndexDatabase, Text: query, Limit: limit, Offset: offset})
 		if err != nil {
+			s.log.Warn("webmcp.sites.query", "cause", seam.WebMCPCausePalaceUnavailable, "error", err.Error())
 			return SitesResult{}, fail(seam.CodeWebMCPIndexUnavailable, seam.WebMCPCausePalaceUnavailable, err.Error())
 		}
-		doc, err := parseFramed(memory.Content)
-		if err != nil {
-			out.Unreadable++
-			continue
+		for _, summary := range page.Memories {
+			offset++
+			if summary.MemoryType != indexMemoryType {
+				out.Unreadable++
+				continue
+			}
+			memory, err := s.cfg.Palace.ReadMemory(ctx, IndexDatabase, summary.ID)
+			if err != nil {
+				return SitesResult{}, fail(seam.CodeWebMCPIndexUnavailable, seam.WebMCPCausePalaceUnavailable, err.Error())
+			}
+			doc, err := parseFramed(memory.Content)
+			if err != nil {
+				out.Unreadable++
+				continue
+			}
+			if closedOrigin(ctx, doc.Origin) {
+				left++
+				continue
+			}
+			if out.Sites = append(out.Sites, summarize(doc)); len(out.Sites) == limit {
+				break
+			}
 		}
-		out.Sites = append(out.Sites, summarize(doc))
+		out.Total = page.Total - left
+		// Another page is read only in the place of what was left out.
+		if left == 0 || len(out.Sites)+out.Unreadable >= limit || len(page.Memories) == 0 || offset >= page.Total {
+			break
+		}
 	}
 	s.log.Info("webmcp.sites.query", "receipt", true, "query_bytes", len(query), "limit", limit, "total", out.Total,
 		"returned", len(out.Sites), "unreadable", out.Unreadable)
 	return out, nil
+}
+
+// closedOrigin reports a local page the agent may not read. A file's origin is
+// its path (originOf).
+func closedOrigin(ctx context.Context, origin string) bool {
+	path, local := strings.CutPrefix(origin, "file://")
+	if !local {
+		return false
+	}
+	path, _, err := tools.FileURLPath((&url.URL{Scheme: "file", Path: path}).String())
+	return tools.HasLocalReadRules(ctx) && (err != nil || tools.CheckLocalRead(ctx, path) != nil)
 }
 
 func summarize(doc *siteDoc) SiteSummary {

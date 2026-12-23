@@ -91,6 +91,8 @@ func TestFileTabRules(t *testing.T) {
 			}
 			bound = "https://example.test/"
 			run("navigate", true)
+			f.Host = documentCaptureHost{bound: &bound, next: url}
+			run("screenshot", true) // moved during the capture
 			if _, err := os.Stat(f.Objects.Root); !os.IsNotExist(err) {
 				t.Fatal("capture was stored")
 			}

@@ -225,15 +225,15 @@ func (f *Family) openFileDocument(ctx context.Context, action, source, url strin
 	return nil, newError(CodeDenied, action, "browser "+action+" is refused: "+what+verdict.RefusalText("browser"), parseErr)
 }
 
-// confirmCapturedDocument rejects an image when Chromium's main-frame
-// identity or its committed URL moved during the capture, or when the picture
-// could hold a local file outside the boundary.
+// confirmCapturedDocument rejects an image when the picture could hold a local
+// file the agent may not see and, in project mode, when Chromium's main-frame
+// identity or its committed URL moved during the capture.
 func (f *Family) confirmCapturedDocument(ctx context.Context, action string, before DocumentIdentity) error {
 	after, _, err := f.shownDocument(ctx, action, before.ObservedAt.Add(-replacedPixels))
 	if err != nil {
 		return err
 	}
-	if after.Document != before.Document || after.URL != before.URL {
+	if tools.ReadBoundaryFrom(ctx) != nil && (after.Document != before.Document || after.URL != before.URL) {
 		return f.refuseDocument(ctx, action, "changed_document", "the page changed to another document while it was being captured", nil)
 	}
 	return nil

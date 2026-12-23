@@ -217,9 +217,8 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 
 func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string, privateAccessCheck func() error) (tools.ToolResult, error) {
 	start := time.Now()
-	// The browser process names the document before the capture and, in project
-	// mode, after it; the picture is then kept only when both name the same one
-	// and every local file it could show is inside the read boundary.
+	// The browser process names the document before and after the capture; the
+	// picture is kept only when the agent may see every local file it could show.
 	before, tied, err := f.drawnDocument(ctx, "screenshot")
 	if err != nil {
 		return tools.ToolResult{}, err
@@ -234,7 +233,7 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string,
 	if err := f.confirmStepDocument(ctx, "screenshot"); err != nil {
 		return tools.ToolResult{}, err
 	}
-	if tools.ReadBoundaryFrom(ctx) != nil {
+	if tied {
 		if err := f.confirmCapturedDocument(ctx, "screenshot", before); err != nil {
 			return tools.ToolResult{}, err
 		}
