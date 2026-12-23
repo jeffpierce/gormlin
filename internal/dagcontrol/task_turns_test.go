@@ -205,3 +205,27 @@ func TestNativeWorkerContinuesInItsThread(t *testing.T) {
 	})
 	wantOneWake(t, r, 1)
 }
+
+// The call ends the task. A provider that fails on the closing message after it
+// must not have the finished work done again.
+func TestAFailureAfterTaskCompleteLeavesTheTaskFinished(t *testing.T) {
+	r := openTurnRig(t, t.TempDir(), map[string][]reply{
+		"build": {
+			{calls: []seam.ToolCall{complete("Built it.")}},
+			{fail: &seam.TypedError{Code: seam.CodeProviderRejected, Phase: seam.PhaseProvider, Retryability: seam.RetryNever, Fallback: seam.FallbackNever,
+				Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction, Message: "the closing message was refused"}},
+		},
+		"use": {{calls: []seam.ToolCall{complete("Used it.")}}, {text: "Used."}},
+	})
+	id := r.submit(seam.DAGTaskSpec{Key: "build"}, seam.DAGTaskSpec{Key: "use", DependsOn: []string{"build"}})
+	r.untilState(id, "use", "completed")
+	task := r.untilState(id, "build", "completed")
+	if len(task.Attempts) != 1 || task.Attempts[0].Turn != 1 {
+		t.Fatalf("attempts = %+v", task.Attempts)
+	}
+	if turns := r.provider.seen("use"); len(turns) != 1 || !strings.Contains(turns[0].input, "Built it.") {
+		t.Fatalf("the dependent did not get the report: %+v", turns)
+	}
+	wantOneWake(t, r, 2)
+	r.until("the parent's turn", func() bool { return strings.Contains(r.parentText(), "Built it.") })
+}

@@ -69,11 +69,19 @@ func (s *Store) JudgeTaskTurn(ctx context.Context, obs seam.ChildResultObservati
 	} else {
 		idle++
 	}
-	decision := "finished"
+	decision, turnError := "finished", ""
 	switch {
-	case obs.Outcome != seam.OutcomeCompleted:
+	case obs.Outcome != seam.OutcomeCompleted && !(finished && obs.Outcome == seam.OutcomeFailed):
 		decision = string(obs.Outcome)
 	case finished:
+		if obs.Outcome == seam.OutcomeFailed {
+			// The worker had finished its task when the provider failed, most
+			// often on the closing message. What it reported stands.
+			if obs.Error != nil {
+				turnError = string(obs.Error.Code)
+			}
+			obs.Outcome, obs.Error = seam.OutcomeCompleted, nil
+		}
 		if !facts.FinishOnly {
 			before = nil
 		}
@@ -97,7 +105,7 @@ func (s *Store) JudgeTaskTurn(ctx context.Context, obs seam.ChildResultObservati
 	obs.TaskTurn = &turn
 	s.log.Info("DAG worker turn judged", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", t.ID, "attempt_id", a.ID,
 		"operation_id", obs.Source.OperationID, "decision", decision, "turn", turn.Turn, "max_turns", turn.MaxTurns, "ended_by", turn.EndedBy,
-		"tool_succeeded", facts.ToolSucceeded, "turns_without_progress", idle, "finish_only", facts.FinishOnly, "report_bytes", len(report))
+		"tool_succeeded", facts.ToolSucceeded, "turns_without_progress", idle, "finish_only", facts.FinishOnly, "report_bytes", len(report), "turn_error", turnError)
 	return obs, nil
 }
 
