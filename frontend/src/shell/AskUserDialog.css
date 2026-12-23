@@ -1,5 +1,6 @@
 .askUserDialog { width: min(680px, calc(100vw - 32px)); }
 .askUserDialog__intro, .askUserDialog__queued { margin: 0 0 var(--space-lg); color: var(--color-text-secondary); font-size: var(--font-size-14); line-height: 1.5; }
+.askUserDialog__details { margin: 0 0 var(--space-lg); color: var(--color-text-primary); font-size: var(--font-size-14); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
 .askUserDialog__queued { color: var(--color-text-emphasis); }
 .askUserDialog__choices { display: grid; gap: var(--space-sm); margin: 0; padding: 0; border: 0; }
 .askUserDialog__choices legend { margin-bottom: var(--space-md); color: var(--color-text-emphasis); font-size: var(--font-size-14); }
