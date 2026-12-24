@@ -26,7 +26,10 @@ func TestMCPProjection(t *testing.T) {
 		{"equal", `{"structuredContent":{"n":9007199254740993,"x":1},"content":[{"type":"text","text":"{ \"x\":1,\"n\":9007199254740993}"}]}`, 1, false},
 		{"equal before attachment", `{"structuredContent":{"n":"` + large + `"},"content":[{"type":"text","text":"{\"n\":\"` + large + `\"}"}]}`, 1, false},
 		{"unequal", `{"structuredContent":{"n":9007199254740993},"content":[{"type":"text","text":"{\"n\":9007199254740992}"}]}`, 2, false},
-		{"duplicate keys", `{"structuredContent":{"n":1},"content":[{"type":"text","text":"{\"n\":2,\"n\":1}"}]}`, 2, false},
+		// jsonsame compares decoded values: the last member wins, but the
+		// retained result must still contain both members in wire order.
+		{"duplicate keys", `{"structuredContent":{"n":1},"content":[{"type":"text","text":"{\"n\":2,\"n\":1}"}]}`, 1, false},
+		{"different final member", `{"structuredContent":{"n":1},"content":[{"type":"text","text":"{\"n\":1,\"n\":2}"}]}`, 2, false},
 		{"attachment", `{"content":[{"type":"text","text":"` + strings.Repeat("a", inlineBytes) + `"}]}`, 1, true},
 		{"image", `{"content":[{"type":"image","data":"YQ==","mimeType":"image/png"}]}`, 0, true},
 		{"opaque", `{"content":[{"type":"unknown"}]}`, 1, true},
@@ -45,6 +48,12 @@ func TestMCPProjection(t *testing.T) {
 			}
 			if strings.Contains(text, "Tool metadata") || strings.Contains(text, "reserved-key") || strings.Count(text, "SECURITY FRAME") != tc.frames || !strings.Contains(text, untrustedcontent.Notice) {
 				t.Error("wrong frames or host metadata")
+			}
+			if tc.name == "duplicate keys" {
+				original, err := mapper.Read(context.Background(), seam.ToolResultReadRequest{Artifact: *r.OriginalResult, MaxBytes: inlineBytes})
+				if err != nil || !strings.Contains(original.Text, tc.raw) || !strings.Contains(text, `{"n":1}`) {
+					t.Fatalf("lost original members or projected value: %v", err)
+				}
 			}
 			if tc.name == "mixed" && !strings.Contains(text, "other-key") {
 				t.Error("lost nonreserved metadata")
