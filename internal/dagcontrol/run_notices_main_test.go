@@ -30,6 +30,29 @@ func TestANoticeOutlivesItsMain(t *testing.T) {
 	}
 }
 
+// gormlin_bugs 768: Main read the notice, the run could not save that, and Main
+// is another conversation at the next start. The new Main is not told again,
+// also when the old one is archived.
+func TestANoticeReadInAFormerMainIsNotToldAgain(t *testing.T) {
+	for _, action := range []string{"notice-main-moved", "notice-main-archived"} {
+		t.Run(action, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "data")
+			dir, git := repository(t)
+			git("config", "--global", "filter.fail.smudge", "false")
+			for _, process := range []string{"notice-refused", "notice-told", action, "notice-known"} {
+				if process == "notice-known" {
+					forgetAdmissions(t, root)
+				}
+				run := exec.Command(os.Args[0], "-test.run=^$")
+				run.Env = append(os.Environ(), restartRoot+"="+root, restartWhen+"="+process, noticeWorkspace+"="+dir)
+				if out, err := run.CombinedOutput(); err != nil {
+					t.Fatalf("%s: %v\n%s", process, err, out)
+				}
+			}
+		})
+	}
+}
+
 // removeMain is what the second process does first.
 func removeMain(action string) rigOption {
 	return func(r *turnRig) {

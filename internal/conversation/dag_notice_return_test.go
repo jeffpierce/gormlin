@@ -43,7 +43,7 @@ func TestAnUnreadNoticeOfARemovedMainGoesBackToItsRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			hold := seam.InboxDAGHold{RunID: "run", TaskID: "task", HoldID: "hold", Kind: seam.DAGNoticeHold, OwnerID: main.StandingAgentID}
-			if err := s.AdmitDAGHoldWake(ctx, ctx, "unread", "test", main, 1, hold, seam.TextContent("Which port?")); err != nil {
+			if err := s.AdmitDAGHoldWake(ctx, ctx, "unread", "test", main, 1, hold, seam.TextContent("Which port?"), "", targetSaved); err != nil {
 				t.Fatal(err)
 			}
 			busy, asked := true, 0

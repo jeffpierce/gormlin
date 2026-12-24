@@ -10,6 +10,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// targetSaved is a run that could write where its notice goes.
+func targetSaved(seam.OpaqueID) error { return nil }
+
 func TestDAGHoldWakeUsesMainAndSharedReplay(t *testing.T) {
 	ctx := context.Background()
 	s, main, other := rehomeFixture(t)
@@ -20,8 +23,8 @@ func TestDAGHoldWakeUsesMainAndSharedReplay(t *testing.T) {
 	text := "Hold on run Example (run) task build/task: Which branch should I use?"
 	logs := &strings.Builder{}
 	s.log = slog.New(slog.NewTextHandler(logs, nil))
-	for range 2 { // the same notice again adds nothing
-		if err := s.AdmitDAGHoldWake(ctx, ctx, "notice", "test", other, 1, hold, seam.TextContent(text)); err != nil {
+	for _, sent := range []seam.OpaqueID{"", main.ConversationID} { // the same notice again adds nothing
+		if err := s.AdmitDAGHoldWake(ctx, ctx, "notice", "test", other, 1, hold, seam.TextContent(text), sent, targetSaved); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -58,7 +61,7 @@ func TestANoticeInAFormerMainWaitsUntilItsRunHasIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	hold := seam.InboxDAGHold{RunID: "run", TaskID: "task", AttemptID: "attempt", Kind: seam.DAGNoticeStalled, OwnerID: main.StandingAgentID}
-	if err := s.AdmitDAGHoldWake(ctx, ctx, "former-main-notice", "test", main, 1, hold, seam.TextContent("It has not started.")); err != nil {
+	if err := s.AdmitDAGHoldWake(ctx, ctx, "former-main-notice", "test", main, 1, hold, seam.TextContent("It has not started."), "", targetSaved); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := hub.setRoute(ctx, string(main.StandingAgentID), other.ConversationID); err != nil {
@@ -104,7 +107,7 @@ func TestANoticeAnsweredBeforeItsClaimIsTakenBack(t *testing.T) {
 			answered := false
 			s.SetDAGNoticeOwner(nil, func(seam.InboxDAGHold) bool { return answered })
 			hold := seam.InboxDAGHold{RunID: "run", TaskID: "task", AttemptID: "attempt", Kind: seam.DAGNoticeHold, HoldID: "hold", OwnerID: main.StandingAgentID}
-			if err := s.AdmitDAGHoldWake(ctx, ctx, "answered-notice", "test", main, 1, hold, seam.TextContent("Which port?")); err != nil {
+			if err := s.AdmitDAGHoldWake(ctx, ctx, "answered-notice", "test", main, 1, hold, seam.TextContent("Which port?"), "", targetSaved); err != nil {
 				t.Fatal(err)
 			}
 			items, err := s.PrepareInboxStart(ctx, main.ConversationID)

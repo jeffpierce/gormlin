@@ -33,6 +33,10 @@ type holdWake struct {
 	// Text is the whole notice of the kinds that are no question.
 	Text     string `json:"text,omitempty"`
 	Admitted bool   `json:"admitted,omitempty"`
+	// Target is the conversation the notice is being sent to, saved before it
+	// is queued there. After a failed save of Admitted or a crash, the notice
+	// is looked for there and not in a newer Main.
+	Target seam.OpaqueID `json:"target,omitempty"`
 	// NoMain says the notice found no Main to go to, and that this was logged.
 	NoMain bool `json:"no_main,omitempty"`
 	// Lost counts the times Main moved away before the notice was read. Each
@@ -159,7 +163,8 @@ func (s *Store) DeliverParentNotices(ctx context.Context, runID seam.OpaqueID) e
 		}
 		id := w.itemID(run)
 		if err := s.conversations.AdmitDAGHoldWake(ctx, s.lifetime, id, seam.OpaqueID(run.Principal), run.Parent,
-			s.configuration.Current().Revision, w.meta(run), seam.TextContent(s.noticeText(ctx, run, w))); conversation.AgentWithoutMain(err) {
+			s.configuration.Current().Revision, w.meta(run), seam.TextContent(s.noticeText(ctx, run, w)),
+			w.Target, func(target seam.OpaqueID) error { return s.saveNoticeTarget(runID, id, w.Target, target) }); conversation.AgentWithoutMain(err) {
 			nobody, noMain[id] = true, true
 			continue
 		} else if err != nil {
@@ -191,12 +196,37 @@ func (s *Store) DeliverParentNotices(ctx context.Context, runID seam.OpaqueID) e
 		return nil
 	})
 	if err != nil {
-		// The next try finds the item in the inbox and adds nothing.
+		// The next try finds the item in its Target and adds nothing.
 		s.log.Warn("DAG notice admission not saved", "module", "dag", "run_id", runID, "notices", len(admitted), "without_main", len(noMain), "cause", diagnosticCause(err),
 			"error", err.Error(), "effect", "the run still counts these notices as owed and the next pass checks again")
 		return err
 	}
 	return failed
+}
+
+// saveNoticeTarget writes where a notice goes before it is queued there. The
+// notice must still be owed as the caller read it, with the target was.
+func (s *Store) saveNoticeTarget(runID, id, was, target seam.OpaqueID) error {
+	owed := false
+	err := s.mutate(runID, func(r *runDoc) error {
+		for i := range r.HoldWakes {
+			w := &r.HoldWakes[i]
+			if w.itemID(r) != id || w.Admitted || w.Target != was || !noticeTrue(r, w) {
+				continue
+			}
+			if owed = true; was == target {
+				return errNoChange
+			}
+			w.Target = target
+			r.touch()
+			return nil
+		}
+		return errNoChange
+	})
+	if err == nil && !owed {
+		return conversation.ErrDAGNoticeChanged
+	}
+	return err
 }
 
 // ParentNoticeLost takes back a notice that was not read in its Main: the
@@ -207,7 +237,7 @@ func (s *Store) ParentNoticeLost(_ context.Context, item seam.OpaqueID, hold sea
 		owed = false
 		for i := range r.HoldWakes {
 			if w := &r.HoldWakes[i]; w.itemID(r) == item && noticeTrue(r, w) {
-				w.Admitted, owed = false, true
+				w.Admitted, w.Target, owed = false, "", true
 				w.Lost++
 				r.touch()
 				return nil

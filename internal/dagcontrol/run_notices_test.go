@@ -237,6 +237,16 @@ func noticeProcess(t testing.TB, root, stage string) {
 		}
 		r.parent.ConversationID = runs[0].Parent.ConversationID
 		r.wantNotice("could not be made", "smudge filter")
+	case "notice-main-moved":
+		r.newMain()
+	case "notice-main-archived":
+		route, err := r.conversations.ReadAgentRoute(r.ctx, seam.StandingAgentID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = r.conversations.ArchiveConversation(r.ctx, seam.ConversationArchiveCommand{ConversationID: route.Target.ConversationID, By: "operator"}); err != nil {
+			t.Fatal(err)
+		}
 	case "notice-known":
 		// It was told and read before, though the run does not say so.
 		r.until("the check", func() bool { return len(r.logged("DAG hold inbox already has this notice")) == 1 })
