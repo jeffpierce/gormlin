@@ -1,34 +1,86 @@
 package review
 
 import (
-	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestOfferWorktreeRefusesOversizedChangesetAndKeepsBranch(t *testing.T) {
+// A change of any number of files is offered, read file by file and landed. A
+// binary file and one over MaxFileBytes keep their rows and sizes and take
+// nothing from the other files' diffs.
+func TestOfferWorktreeTakesAnyNumberOfFiles(t *testing.T) {
 	f := newWorktreeFixture(t)
-	for i := 0; i < MaxFiles+1; i++ {
-		f.write(f.worktree.Path, fmt.Sprintf("file-%02d.txt", i), "content")
+	const many = 300
+	for i := range many {
+		f.write(f.worktree.Path, fmt.Sprintf("file-%03d.txt", i), fmt.Sprintf("content %d\n", i))
 	}
-	_, err := f.store.OfferWorktree(f.ctx, seam.WorktreeOffer{Principal: "p", RunID: "run1", TaskID: "task1", AttemptID: "att1",
-		Worktree: seam.WorktreeOrigin{Repo: f.base.Repo, BaseRef: f.base.Ref, BaseCommit: f.base.Commit, Path: f.worktree.Path, Branch: f.worktree.Branch}})
-	var typed seam.TypedError
-	if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "changeset_too_large" {
-		t.Fatalf("offer error = %T %v, want changeset_too_large", err, err)
+	large := strings.Repeat("large line\n", MaxFileBytes/11+1)
+	f.write(f.worktree.Path, "large.txt", large)
+	f.write(f.worktree.Path, "picture.bin", "a\x00b")
+	started := time.Now()
+	p := f.offer()
+	t.Logf("offered in %s", time.Since(started))
+	if len(p.Snapshot.Files) != many+2 {
+		t.Fatalf("offered %d files, want %d", len(p.Snapshot.Files), many+2)
 	}
-	want := fmt.Sprintf("not offered for review: %d files, the limit is %d; the branch is kept", MaxFiles+1, MaxFiles)
-	if !strings.Contains(typed.Message, want) || !strings.Contains(typed.UnderlyingCause.Reason, f.base.Commit) {
-		t.Fatalf("typed refusal lacks count, limit or base: %+v", typed)
+	endpoint := seam.SurfaceEndpoint{PrincipalID: "p"}
+	read := func(path string) seam.ReviewFileDiff {
+		t.Helper()
+		reply, err := f.store.Query(f.ctx, endpoint, seam.ReviewQuery{Action: "file", ProposalID: p.ID, Path: path})
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		return *reply.Diff
 	}
-	if _, statErr := os.Stat(f.worktree.Path); statErr != nil {
-		t.Fatalf("worktree was removed after refusal: %v", statErr)
+	if d := read("file-299.txt"); d.Added != 1 || len(d.Lines) != 2 || d.Lines[1].Text != "content 299" {
+		t.Fatalf("last file's diff: %+v", d)
 	}
-	if got := f.git(f.repo, "branch", "--list", f.worktree.Branch); got == "" {
-		t.Fatalf("branch %s was removed after refusal", f.worktree.Branch)
+	if d := read("large.txt"); !d.TooLarge || len(d.Lines) != 0 {
+		t.Fatalf("large file's diff: %+v", d)
+	}
+	reply, err := f.store.Query(f.ctx, endpoint, seam.ReviewQuery{Action: "proposal", ProposalID: p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range reply.Proposal.Files {
+		if file.Path == "large.txt" && (!file.TooLarge || file.Size != int64(len(large))) || file.Path == "picture.bin" && (!file.Binary || file.Size != 3) {
+			t.Errorf("row %+v", file)
+		}
+	}
+	started = time.Now()
+	_, state, proposalState, cause := f.land(p)
+	t.Logf("landed in %s", time.Since(started))
+	if proposalState != "landed" {
+		t.Fatalf("landing: %s %s %s", state, proposalState, cause)
+	}
+	if got, err := os.ReadFile(filepath.Join(f.repo, "large.txt")); err != nil || string(got) != large {
+		t.Fatalf("landed large file: %d bytes, %v", len(got), err)
+	}
+}
+
+// A build that rewrites a large file between its capture and the moment git
+// stores it does not put other bytes behind the captured SHA-256.
+func TestLargeFileIsStoredAsCaptured(t *testing.T) {
+	f := newWorktreeFixture(t)
+	f.write(f.worktree.Path, "large.bin", strings.Repeat("a", MaxFileBytes+1))
+	// As every capture does: t.TempDir may be an 8.3 spelling (RUNNER~1).
+	root, err := repositoryRoot(f.ctx, f.worktree.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	captured, err := workingImage(root, "large.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(f.worktree.Path, "large.bin", strings.Repeat("b", MaxFileBytes+1))
+	files := []FileChange{{Path: "large.bin", After: captured}}
+	if err := keepInGit(f.ctx, root, files); err == nil || err.Error() != "review: proposed file changed: large.bin" {
+		t.Fatalf("other bytes stored for the captured file: want the changed-file refusal, got %v", err)
 	}
 }

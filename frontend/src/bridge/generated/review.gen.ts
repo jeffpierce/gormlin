@@ -76,6 +76,8 @@ export interface ReviewFile {
   readonly before_mode: string;
   readonly after_mode: string;
   readonly binary: boolean;
+  readonly too_large?: boolean;
+  readonly size?: number;
   readonly added: number;
   readonly removed: number;
 }
@@ -84,6 +86,7 @@ export interface ReviewFileDiff {
   readonly location_id?: string;
   readonly path: string;
   readonly binary: boolean;
+  readonly too_large?: boolean;
   readonly added: number;
   readonly removed: number;
   readonly lines: readonly ReviewDiffLine[];
@@ -116,12 +119,13 @@ export interface ReviewProposal {
   readonly created_at: string;
   readonly repository?: string;
   readonly base_commit?: string;
+  readonly head_commit?: string;
   readonly digest: string;
   readonly files?: readonly ReviewFile[];
   readonly needs_person: boolean;
 }
 
-export type ReviewProposalState = 'proposed' | 'changes_requested' | 'rejected' | 'approved' | 'landing' | 'landed' | 'partially_landed' | 'failed' | 'interrupted' | 'revert_queued' | 'reverting' | 'reverted' | 'partially_reverted' | 'revert_interrupted';
+export type ReviewProposalState = 'proposed' | 'changes_requested' | 'rejected' | 'approved' | 'landing' | 'landed' | 'partially_landed' | 'failed' | 'interrupted' | 'revert_queued' | 'reverting' | 'reverted' | 'partially_reverted' | 'revert_interrupted' | 'shown';
 
 export interface ReviewQuery {
   readonly action: ReviewQueryAction;
@@ -135,7 +139,7 @@ export interface ReviewQuery {
   readonly digest?: string;
 }
 
-export type ReviewQueryAction = 'list' | 'proposal' | 'recovery' | 'revert_recovery' | 'file';
+export type ReviewQueryAction = 'list' | 'proposal' | 'recovery' | 'revert_recovery' | 'file' | 'shown';
 
 export interface ReviewRecovery {
   readonly repository_results?: readonly ReviewRepositoryResult[];

@@ -56,7 +56,7 @@ type ReadBoundaryPolicy interface {
 func (p TierPolicy) ReadBoundary(ctx context.Context, origin Origin, family, action string) *ReadBoundary {
 	switch {
 	case family == "fs" && (ActionClass(family, action) == ActionRead || action == "move" || action == "edit" || action == "write" || action == "delete"), family == "artifact", family == "browser",
-		family == "dag" && (action == "review_publish" || action == "run_artifacts_publish"):
+		family == "dag" && (action == "review_publish" || action == "review_show" || action == "run_artifacts_publish"):
 		return p.projectReadBoundary(ctx, origin, family)
 	}
 	return nil

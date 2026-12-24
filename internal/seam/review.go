@@ -75,18 +75,25 @@ type ReviewFile struct {
 	BeforeMode   string                     `json:"before_mode"`
 	AfterMode    string                     `json:"after_mode"`
 	Binary       bool                       `json:"binary"`
-	Added        int                        `json:"added"`
-	Removed      int                        `json:"removed"`
+	// TooLarge is a file whose lines are not shown because of its size. Size,
+	// in bytes, is set for it and for a binary file.
+	TooLarge bool  `json:"too_large,omitempty"`
+	Size     int64 `json:"size,omitempty"`
+	Added    int   `json:"added"`
+	Removed  int   `json:"removed"`
 }
 type ReviewProposal struct {
-	SupersedesProposalID OpaqueID                  `json:"supersedes_proposal_id,omitempty"`
-	ID                   OpaqueID                  `json:"proposal_id"`
-	RunID                OpaqueID                  `json:"run_id"`
-	TaskID               OpaqueID                  `json:"task_id,omitempty"`
-	AttemptID            OpaqueID                  `json:"attempt_id,omitempty"`
-	StandingAgentID      OpaqueID                  `json:"standing_agent_id,omitempty"`
-	Origin               *ReviewOrigin             `json:"origin,omitempty"`
-	RepositoryCaptures   []ReviewRepositoryCapture `json:"repository_captures,omitempty"`
+	SupersedesProposalID OpaqueID `json:"supersedes_proposal_id,omitempty"`
+	ID                   OpaqueID `json:"proposal_id"`
+	// RunID is what the change is listed and pushed under. A change proposed
+	// from a conversation and a shown commit range have no DAG run and no task;
+	// theirs is an id of their own.
+	RunID              OpaqueID                  `json:"run_id"`
+	TaskID             OpaqueID                  `json:"task_id,omitempty"`
+	AttemptID          OpaqueID                  `json:"attempt_id,omitempty"`
+	StandingAgentID    OpaqueID                  `json:"standing_agent_id,omitempty"`
+	Origin             *ReviewOrigin             `json:"origin,omitempty"`
+	RepositoryCaptures []ReviewRepositoryCapture `json:"repository_captures,omitempty"`
 	// AgentDisplayName and TaskTitle are the observed names for the ids above,
 	// read from the authorities that own them (configuration for the standing
 	// agent definition, the DAG task's retained spec). They are absent when no
@@ -100,6 +107,7 @@ type ReviewProposal struct {
 	CreatedAt        time.Time           `json:"created_at"`
 	Repository       string              `json:"repository,omitempty"`
 	BaseCommit       string              `json:"base_commit,omitempty"`
+	HeadCommit       string              `json:"head_commit,omitempty"` // a shown commit range only
 	Digest           string              `json:"digest"`
 	Files            []ReviewFile        `json:"files,omitempty"`
 
@@ -121,6 +129,7 @@ type ReviewFileDiff struct {
 	LocationID string           `json:"location_id,omitempty"`
 	Path       string           `json:"path"`
 	Binary     bool             `json:"binary"`
+	TooLarge   bool             `json:"too_large,omitempty"`
 	Added      int              `json:"added"`
 	Removed    int              `json:"removed"`
 	Lines      []ReviewDiffLine `json:"lines"`

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -64,6 +65,7 @@ type runFile struct {
 type book struct {
 	mu        sync.Mutex
 	jobs      *jobfiles.Store
+	files     *filestore.Store // holds the changes proposed from conversations (book_chat.go)
 	log       *slog.Logger
 	runs      map[string]struct{}
 	seq       int64
@@ -136,7 +138,7 @@ func (b *book) flush() error {
 				file.Captures = append(file.Captures, c)
 			}
 		}
-		if err := b.jobs.WriteSidecar(run, jobfiles.ReviewExt, file); err != nil {
+		if err := b.writeRun(run, file); err != nil {
 			b.log.Error("review run sidecar write failed", "module", "review", "run_id", run, "cause", err.Error(), "effect", "review run not retained")
 			if first == nil {
 				first = fmt.Errorf("review: retain run %s: %w", run, err)

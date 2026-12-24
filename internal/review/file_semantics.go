@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os/exec"
-	"strings"
 )
 
 // Git semantics matter on Windows: executable bits and checked-out symlinks
@@ -33,35 +32,21 @@ func gitBool(ctx context.Context, root, name string) (bool, error) {
 	}
 	return value == "true", nil
 }
-func readWorkingImage(ctx context.Context, root, path string, config FileSemantics) (FileImage, error) {
-	image, err := workingImageContext(ctx, root, path)
-	if err != nil || !image.Exists {
-		return image, err
-	}
-	data, err := gitBytes(ctx, root, "ls-files", "--stage", "-z", "--", path)
-	if err != nil {
-		return FileImage{}, err
+
+// withIndexMode gives a working file the mode Git would record for it.
+func withIndexMode(image, staged FileImage, config FileSemantics) FileImage {
+	if !image.Exists || (image.Mode != "100644" && image.Mode != "100755") {
+		return image
 	}
 	indexMode := "100644"
-	if len(data) > 0 {
-		entries := strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
-		if len(entries) != 1 {
-			return FileImage{}, errors.New("review: unresolved index conflict")
-		}
-		header, actualPath, ok := strings.Cut(entries[0], "\t")
-		fields := strings.Fields(header)
-		if !ok || actualPath != path || len(fields) != 3 || fields[2] != "0" {
-			return FileImage{}, errors.New("review: index does not name one exact resolved file")
-		}
-		indexMode = fields[0]
+	if staged.Exists {
+		indexMode = staged.Mode
 	}
-	if image.Mode == "100644" || image.Mode == "100755" {
-		if !config.FileMode && (indexMode == "100644" || indexMode == "100755") {
-			image.Mode = indexMode
-		}
-		if !config.Symlinks && indexMode == "120000" {
-			image.Mode = "120000"
-		}
+	if !config.FileMode && (indexMode == "100644" || indexMode == "100755") {
+		image.Mode = indexMode
 	}
-	return image, nil
+	if !config.Symlinks && indexMode == "120000" {
+		image.Mode = "120000"
+	}
+	return image
 }

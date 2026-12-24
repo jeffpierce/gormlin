@@ -75,7 +75,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	// rules for that server still govern it (toolperm.SubjectChain).
 	{"mcp", "read_instructions"}: ActionRead, {"mcp", "list_prompts"}: ActionRead, {"mcp", "get_prompt"}: ActionRead,
 	{"mcp", "list_resources"}: ActionRead, {"mcp", "list_resource_templates"}: ActionRead, {"mcp", "read_resource"}: ActionRead,
-	{"dag", "review_publish"}: ActionExternal, {"dag", "run_artifacts_publish"}: ActionExternal,
+	{"dag", "review_show"}: ActionRead, {"dag", "review_publish"}: ActionExternal, {"dag", "run_artifacts_publish"}: ActionExternal,
 	{"dag", "worker_inspect_native"}: ActionRead, {"dag", "worker_abandon_native"}: ActionExternal,
 	{"dag", "worker_retry_native"}:       ActionExternal,
 	{"introspect", "compact_controlled"}: ActionExternal, {"introspect", "compact_summarize"}: ActionExternal,

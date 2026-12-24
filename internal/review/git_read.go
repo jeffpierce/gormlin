@@ -2,6 +2,8 @@ package review
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/jeffpierce/gormlin/internal/hostgit"
@@ -22,14 +24,25 @@ func gitOutput(ctx context.Context, root string, limit int, args ...string) ([]b
 	return gitInvocation(ctx, root, limit, "", nil, args...)
 }
 func gitInvocation(ctx context.Context, root string, limit int, index string, input []byte, args ...string) ([]byte, error) {
+	return gitRequest(ctx, hostgit.Request{Dir: root, Stdin: input, Limit: limit}, index, args...)
+}
+
+// gitBlob writes a stored file to out as git reads it, whatever its size, and
+// returns the SHA-256 of what it wrote.
+func gitBlob(ctx context.Context, root, oid string, out io.Writer) (string, error) {
+	sum := sha256.New()
+	_, err := gitRequest(ctx, hostgit.Request{Dir: root, Output: io.MultiWriter(sum, out)}, "", "cat-file", "blob", oid)
+	return hex.EncodeToString(sum.Sum(nil)), err
+}
+func gitRequest(ctx context.Context, request hostgit.Request, index string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	env := append(tools.GitEnvironment(ctx, nil), "GIT_OPTIONAL_LOCKS=0")
+	request.Env = append(tools.GitEnvironment(ctx, nil), "GIT_OPTIONAL_LOCKS=0")
 	if index != "" {
-		env = append(env, "GIT_INDEX_FILE="+index)
+		request.Env = append(request.Env, "GIT_INDEX_FILE="+index)
 	}
-	result, err := hostgit.Run(ctx, hostgit.Request{Dir: root, Env: env, Stdin: input, Limit: limit,
-		Args: append([]string{"--literal-pathspecs"}, args...)})
+	request.Args = append([]string{"--literal-pathspecs"}, args...)
+	result, err := hostgit.Run(ctx, request)
 	if errors.Is(err, hostgit.ErrOutputLimit) {
 		return nil, errors.New("review: git output exceeds bound; complete result unavailable")
 	}
@@ -104,25 +117,6 @@ func literalPath(root, path string) (string, error) {
 	}
 	return path, nil
 }
-func committedImage(ctx context.Context, root, commit, path string) (FileImage, error) {
-	data, err := gitBytes(ctx, root, "ls-tree", "-z", commit, "--", path)
-	if err != nil {
-		return FileImage{}, err
-	}
-	if len(data) == 0 {
-		return FileImage{}, nil
-	}
-	header, actualPath, ok := strings.Cut(strings.TrimSuffix(string(data), "\x00"), "\t")
-	fields := strings.Fields(header)
-	if !ok || actualPath != path || len(fields) != 3 || fields[1] != "blob" {
-		return FileImage{}, errors.New("review: manifest path is not an exact file blob")
-	}
-	content, err := gitBytes(ctx, root, "cat-file", "blob", fields[2])
-	if err != nil {
-		return FileImage{}, err
-	}
-	return FileImage{Exists: true, Mode: fields[0], SHA256: digest(content), Content: content}, nil
-}
 func workingImage(root, path string) (FileImage, error) {
 	return workingImageContext(context.Background(), root, path)
 }
@@ -158,9 +152,6 @@ func workingImageContext(ctx context.Context, root, path string) (FileImage, err
 		if !info.Mode().IsRegular() {
 			return FileImage{}, errors.New("review: manifest entry is not a regular file or symlink")
 		}
-		if info.Size() > MaxFileBytes {
-			return FileImage{}, errors.New("review: proposed file exceeds content bound")
-		}
 		if info.Mode().Perm()&0111 != 0 {
 			mode = "100755"
 		}
@@ -184,7 +175,14 @@ func workingImageContext(ctx context.Context, root, path string) (FileImage, err
 			_ = file.Close()
 			return FileImage{}, err
 		}
+		// Only a file whose lines can be shown is held in memory.
+		sum, size := sha256.New(), int64(0)
 		content, err = io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
+		if err == nil && len(content) > MaxFileBytes {
+			sum.Write(content)
+			size, err = io.Copy(sum, file)
+			size += int64(len(content))
+		}
 		closeErr := file.Close()
 		if err != nil {
 			return FileImage{}, err
@@ -192,8 +190,8 @@ func workingImageContext(ctx context.Context, root, path string) (FileImage, err
 		if closeErr != nil {
 			return FileImage{}, closeErr
 		}
-		if len(content) > MaxFileBytes {
-			return FileImage{}, errors.New("review: file grew beyond content bound")
+		if size > 0 {
+			return FileImage{Exists: true, Mode: mode, SHA256: hex.EncodeToString(sum.Sum(nil)), Size: size}, nil
 		}
 	}
 	return FileImage{Exists: true, Mode: mode, SHA256: digest(content), Content: content}, nil

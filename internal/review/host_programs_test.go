@@ -34,7 +34,7 @@ func TestReviewRunsNothingTheRepositoryNames(t *testing.T) {
 		t.Run(route.Name, func(t *testing.T) {
 			r := hostgittest.New(t)
 			r.Arm(route)
-			if _, err := committedImage(ctx, r.Dir, hostgittest.MissingCommit, "a.txt"); err == nil {
+			if _, err := committedImages(ctx, r.Dir, hostgittest.MissingCommit, []string{"a.txt"}); err == nil {
 				t.Fatal("a missing commit was read")
 			}
 			if ran := r.Ran(); ran != "" {

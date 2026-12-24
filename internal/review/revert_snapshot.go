@@ -46,20 +46,30 @@ func CaptureInverse(ctx context.Context, original Proposal, landed LandingReceip
 		return Snapshot{}, err
 	}
 	out := Snapshot{Repository: root, BaseCommit: head, Semantics: config, CaptureKind: original.Snapshot.CaptureKind}
+	committed, err := committedImages(ctx, root, head, filePathsOf(original.Snapshot.Files))
+	if err != nil {
+		return Snapshot{}, err
+	}
 	for _, file := range original.Snapshot.Files {
-		current, err := committedImage(ctx, root, head, file.Path)
-		if err != nil {
-			return Snapshot{}, err
-		}
-		if !equalImage(current, file.After) {
+		if !equalImage(committed[file.Path], file.After) {
 			return Snapshot{}, fmt.Errorf("review: a later commit changed the selected path: %s", file.Path)
 		}
 		inverse := FileChange{Path: file.Path, Before: file.After, After: file.Before, Index: file.After}
-		inverse.Diff, err = UnifiedDiff(ctx, inverse)
-		if err != nil {
-			return Snapshot{}, err
+		for _, image := range []*FileImage{&inverse.Before, &inverse.After} {
+			if image.Blob != "" && image.Size <= MaxFileBytes { // its lines can be shown
+				if image.Content, err = image.Bytes(ctx, root); err != nil {
+					return Snapshot{}, err
+				}
+				image.Size, image.Blob = 0, ""
+			}
 		}
 		out.Files = append(out.Files, inverse)
+	}
+	if err := unifiedDiffs(ctx, out.Files); err != nil {
+		return Snapshot{}, err
+	}
+	if err := keepInGit(ctx, root, out.Files); err != nil {
+		return Snapshot{}, err
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {
@@ -80,19 +90,15 @@ func checkInverseCurrent(ctx context.Context, snapshot Snapshot) error {
 	if head != snapshot.BaseCommit {
 		return errors.New("review: revert base changed")
 	}
+	staged, working, err := checkoutImages(ctx, snapshot.Repository, filePathsOf(snapshot.Files), snapshot.Semantics)
+	if err != nil {
+		return err
+	}
 	for _, file := range snapshot.Files {
-		working, err := readWorkingImage(ctx, snapshot.Repository, file.Path, snapshot.Semantics)
-		if err != nil {
-			return err
-		}
-		if !equalImage(working, file.Before) {
+		if !equalImage(working[file.Path], file.Before) {
 			return fmt.Errorf("review: revert would overwrite a working edit: %s", file.Path)
 		}
-		index, err := stagedImage(ctx, snapshot.Repository, file.Path)
-		if err != nil {
-			return err
-		}
-		if !equalImage(index, file.Index) {
+		if !equalImage(staged[file.Path], file.Index) {
 			return fmt.Errorf("review: revert would overwrite a staged edit: %s", file.Path)
 		}
 	}

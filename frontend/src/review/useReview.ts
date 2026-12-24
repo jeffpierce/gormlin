@@ -116,7 +116,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string,
     finally { flights.end(editorKey); }
   };
 
-  return { client, qualified, proposal, proposals, offeredUnlisted, olderProposalsLoading, olderProposalsError, retryOlderProposals, selected, select, selectIn, diffs: detail.diffs, error: detail.error || detail.readError, readError: detail.readError,
+  return { client, qualified, proposal, proposals, offeredUnlisted, olderProposalsLoading, olderProposalsError, retryOlderProposals, listSettled, selected, select, selectIn, error: detail.error || detail.readError, readError: detail.readError,
     actionError: detail.error,
     requestedFile: detail.requestedFile, leftNotice: left.notice,
     stale, loading: detail.loading, refresh, actions: detail.actions, approving, approve, canApprove, openingEditor, openEditor, canOpenEditor, journal };

@@ -36,6 +36,9 @@ func (s *Store) operationLive(ctx context.Context, op seam.OpaqueID) bool {
 // invocation chain when this process accepted the operation, otherwise from
 // the run's durable attempt admission.
 func (s *Store) qualifyDAGOrigin(ctx context.Context, id seam.DAGWorkerIdentity, reviewOnly bool) (seam.DAGWorkerTarget, error) {
+	if s.workers == nil {
+		return seam.DAGWorkerTarget{}, errors.New("review: DAG worker authority is unavailable")
+	}
 	if retained, ok := s.workers.(retainedWorkerQualifier); ok && !s.operationLive(ctx, id.OperationID) {
 		return retained.QualifyRetainedWorker(ctx, id, reviewOnly)
 	}

@@ -1,4 +1,4 @@
-// Package review exposes immutable changeset publication to accepted workers.
+// Package review lets an agent propose a change and show a commit range.
 package review
 
 import (
@@ -19,8 +19,8 @@ type Publisher interface {
 }
 
 func Definition() tools.ToolDefinition {
-	return tools.ToolDefinition{Name: "review", Description: "Publish a changeset from this task for human review: an intent and explicit repository-relative paths. The host snapshots their current content against HEAD. When answering review feedback, include that item's feedback_item_id. Publishing neither approves nor commits anything.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["publish"]},"intent":{"type":"string","minLength":1,"maxLength":4096},"paths":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"string"},"uniqueItems":true},"feedback_item_id":{"type":"string","maxLength":512}},"required":["action","intent","paths"],"additionalProperties":false}`)}
+	return tools.ToolDefinition{Name: "review", Description: "Propose a change for the person to review: an intent and the repository-relative paths you changed, in the workspace you run in. Any agent may call it. From a Jobs task the change is the task's whole worktree and shows with the run; from a conversation it is exactly the paths you name, compared with HEAD, and opens in the What changes pane. When answering review feedback, include that item's feedback_item_id. Publishing neither approves nor commits anything.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["publish"]},"intent":{"type":"string","minLength":1},"paths":{"type":"array","minItems":1,"items":{"type":"string"},"uniqueItems":true},"feedback_item_id":{"type":"string"}},"required":["action","intent","paths"],"additionalProperties":false}`)}
 }
 
 // Root is supplied once by host composition, not inferred from provider input
@@ -29,9 +29,6 @@ func Handler(publisher Publisher, root workspace.Root, policy tools.Policy) tool
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		if publisher == nil {
 			return tools.ToolResult{}, refused("Review publication authority or workspace is unavailable.")
-		}
-		if len(call.Arguments) > 64<<10 {
-			return tools.ToolResult{}, refused("Review publication request exceeds its bound.")
 		}
 		var request struct {
 			Action string `json:"action"`
@@ -46,12 +43,9 @@ func Handler(publisher Publisher, root workspace.Root, policy tools.Policy) tool
 		if execution.AcceptedOrigin == nil || execution.EnterTool == nil {
 			return tools.ToolResult{}, refused("Review publication requires a live tool call from an accepted conversation operation.")
 		}
-		pinnedRoot, pinned := workspace.PinnedRoot(ctx)
-		if !pinned {
-			pinnedRoot = root
-		}
-		if !filepath.IsAbs(pinnedRoot.Path) || workspace.ValidatePath(pinnedRoot.Path) != nil {
-			return tools.ToolResult{}, refused("Review publication workspace is unavailable.")
+		pinnedRoot, err := callWorkspace(ctx, root)
+		if err != nil {
+			return tools.ToolResult{}, err
 		}
 		for _, path := range request.Paths {
 			if err := tools.CheckProjectRead(ctx, "review", "review_publish", filepath.Join(pinnedRoot.Path, filepath.FromSlash(path))); err != nil {
@@ -82,6 +76,17 @@ func Handler(publisher Publisher, root workspace.Root, policy tools.Policy) tool
 		}
 		return tools.TextResult(string(encoded)), nil
 	}
+}
+
+// callWorkspace is the workspace the calling agent runs in.
+func callWorkspace(ctx context.Context, root workspace.Root) (workspace.Root, error) {
+	if pinned, ok := workspace.PinnedRoot(ctx); ok {
+		root = pinned
+	}
+	if !filepath.IsAbs(root.Path) || workspace.ValidatePath(root.Path) != nil {
+		return root, refused("The review workspace is unavailable.")
+	}
+	return root, nil
 }
 
 func refused(message string) error {

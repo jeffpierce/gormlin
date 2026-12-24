@@ -60,11 +60,16 @@ func ObserveLanding(ctx context.Context, proposal Proposal, receipt LandingRecei
 		return out, nil
 	}
 	needsRepair := false
+	entries, err := indexEntries(ctx, snapshot.Repository)
+	if err != nil {
+		return out, err
+	}
+	staged, err := images(ctx, snapshot.Repository, entries, filePathsOf(snapshot.Files))
+	if err != nil {
+		return out, err
+	}
 	for _, file := range snapshot.Files {
-		index, err := stagedImage(ctx, snapshot.Repository, file.Path)
-		if err != nil {
-			return out, err
-		}
+		index := staged[file.Path]
 		if equalImage(index, file.After) {
 			continue
 		}
@@ -118,15 +123,15 @@ func verifyLandedCommit(ctx context.Context, proposal Proposal, commit string) e
 	for _, path := range changed {
 		seen[path] = true
 	}
+	committed, err := committedImages(ctx, root, commit, filePathsOf(snapshot.Files))
+	if err != nil {
+		return err
+	}
 	for _, file := range snapshot.Files {
 		if !equalImage(file.Before, file.After) && !seen[file.Path] {
 			return errors.New("review: recorded commit omits a proposed path")
 		}
-		image, err := committedImage(ctx, root, commit, file.Path)
-		if err != nil {
-			return err
-		}
-		if !equalImage(image, file.After) {
+		if !equalImage(committed[file.Path], file.After) {
 			return errors.New("review: recorded commit bytes differ from approval")
 		}
 	}
@@ -176,10 +181,8 @@ func RepairLandingIndex(ctx context.Context, proposal Proposal, receipt LandingR
 	if _, err = gitInvocation(ctx, root, 4096, next, nil, "update-index", "--no-split-index"); err != nil {
 		return observation, err
 	}
-	for _, file := range proposal.Snapshot.Files {
-		if err := applyIndexImage(ctx, root, next, file.Path, file.After); err != nil {
-			return observation, err
-		}
+	if err := applyIndexImages(ctx, root, proposal.Snapshot.Files, next); err != nil {
+		return observation, err
 	}
 	updated, err := readIndex(next)
 	if err != nil {

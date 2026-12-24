@@ -27,7 +27,7 @@ func (b *book) restoreRuns(runs []string) {
 
 func (b *book) restoreRun(run string) error {
 	var file runFile
-	if err := b.jobs.ReadSidecar(run, jobfiles.ReviewExt, &file); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := b.readRun(run, &file); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("review: read run %s back: %w", run, err)
 	}
 	proposals, err := runSlots(b.proposals, file.Proposals, func(p *proposalRow) bool { return string(p.Proposal.RunID) == run },

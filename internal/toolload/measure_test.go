@@ -83,6 +83,7 @@ func catalogRegistry(t *testing.T) *tools.Registry {
 	mount(tools.DAGFamily, tools.Member{Def: dag.Definition()})
 	mount(tools.DAGFamily, tools.Member{Implicit: "task_hold", Wait: []string{"task_hold"}, Def: daghold.Definition()})
 	mount(tools.DAGFamily, tools.Member{Prefix: "review_", Def: review.Definition()})
+	mount(tools.DAGFamily, tools.Member{Prefix: "review_", Def: review.ShowDefinition()})
 	mount(tools.DAGFamily, tools.Member{Prefix: "run_artifacts_", Def: runartifacts.Definition()})
 	mount(tools.DAGFamily, tools.Member{Prefix: "worker_", Def: workerrecovery.Definition()})
 	mount(tools.JobsFamily, tools.Member{Def: jobs.Definition()})

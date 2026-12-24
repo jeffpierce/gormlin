@@ -55,7 +55,7 @@ function actionFor(name: string, args: Row | null, request: Row | null, rawResul
     read: 'Read', write: 'Wrote', edit: 'Edited', list: 'Listed', search: 'Searched', move: 'Moved', delete: 'Deleted', hash: 'Checked',
     spawn: 'Started child work', status: 'Checked child work', cancel: 'Cancelled child work', get: 'Opened', save: 'Saved', load: 'Loaded',
     output: 'Read job output', summarize: 'Summarized the conversation', controlled: 'Applied a controlled summary',
-    forward: 'Read links', reverse: 'Read backlinks', query: 'Queried', find: 'Searched', publish: 'Prepared a review',
+    forward: 'Read links', reverse: 'Read backlinks', query: 'Queried', find: 'Searched', publish: 'Prepared a review', show: 'Opened a diff',
     list_models: 'Listed models', list_jobs: 'Listed jobs', stop: 'Stopped work', retry: 'Retried recovery',
     inspect_native: 'Inspected native worker recovery', abandon_native: 'Recorded native worker abandonment', retry_native: 'Retried native worker recovery',
     steer: 'Sent a worker instruction', detach: 'Detached a worker wait', history: 'Read worker history',
@@ -194,6 +194,7 @@ function specificResult(name: string, action: string, rows: Row[], rawArguments?
     if (action === 'summarize') { if (phase === 'requested') return 'Summary request recorded for the next provider step'; if (phase === 'already_summarized') return 'Already summarized with nothing new since; no second summary made'; }
   }
   if (name === 'review') {
+    if (action === 'show' && text(rows[0] ?? null, 'state') === 'shown') return `Opened a diff of ${Number(rows[0]?.files)} files in What changes`;
     const proposal = text(rows[0] ?? null, 'proposal_id');
     const files = observedCount(rows);
     if (proposal) return `Prepared a proposal for review${files === null ? '' : ` · ${files} ${files === 1 ? 'file' : 'files'}`}`;

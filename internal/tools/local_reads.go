@@ -25,7 +25,7 @@ type localReads struct {
 type localReadsKey struct{}
 
 func (r *Registry) withLocalReads(ctx context.Context, e ExecutionContext, o Origin, c ToolCall, family, action string, args map[string]any) context.Context {
-	if family != "browser" && !(family == "dag" && (action == "review_publish" || action == "run_artifacts_publish")) {
+	if family != "browser" && !(family == "dag" && (action == "review_publish" || action == "review_show" || action == "run_artifacts_publish")) {
 		return ctx
 	}
 	r.mu.RLock()

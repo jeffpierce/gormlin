@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import type { AlertEvent } from '../bridge/generated/alerts.gen';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
@@ -23,7 +22,7 @@ import { useTeamsChannelsController } from './useTeamsChannelsController';
 import { TeamsChannelsPage } from '../admin/TeamsChannelsPage';
 import type { HoldTarget } from './useControlPlane';
 import { namesHold } from './alertDestination';
-import { useReview } from '../review/useReview';
+import { useReviewPane } from '../review/useReviewPane';
 import { offeredChangesetIds } from '../review/offeredChangesets';
 import { withObservedReviewStates } from '../review/reviewSelection';
 import { ReviewPane } from '../review/ReviewPane';
@@ -78,12 +77,14 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const teamsWorkerRoster = TEAMS_UI_RELEASED ? <WorkerRoster client={client} enabled={enabled && teamsActive} onOpenConversation={onOpenConversation} /> : null;
   const selectedRun = plane.snapshot?.run?.run_id === plane.selectedRunId ? plane.snapshot.run : undefined;
   const offeredChangesets = useMemo(() => offeredChangesetIds(selectedRun), [selectedRun]);
-  const review = useReview(client, enabled && ready, plane.selectedRunId, offeredChangesets, activeSurface === 'board');
+  const pane = useReviewPane(client, enabled && ready, plane.selectedRunId, offeredChangesets, activeSurface === 'board', () => showReviewPane());
+  const review = pane.review;
   const [initialLayout] = useState(readShellLayout);
   const [reviewLayout, setReviewLayout] = useState<ReviewLayout>(initialLayout.reviewLayout);
   useEffect(() => { saveShellLayout({ ...readShellLayout(), reviewLayout }); }, [reviewLayout]);
-  const onReviewProposal = (id: string, target?: ReviewOpenTarget) => { review.select(id, target); if (reviewLayout === 'single') setReviewLayout('stacked'); showBoardPaneOwnContent('review'); onSelectSurface('board'); };
-  const onSelectRetainedReview = (runId: string, proposalId: string) => { review.selectIn(runId, proposalId); plane.selectRun(runId); if (reviewLayout === 'single') setReviewLayout('stacked'); showBoardPaneOwnContent('review'); onSelectSurface('board'); };
+  const showReviewPane = () => { if (reviewLayout === 'single') setReviewLayout('stacked'); showBoardPaneOwnContent('review'); onSelectSurface('board'); };
+  const onReviewProposal = pane.open;
+  const onSelectRetainedReview = (runId: string, proposalId: string) => { pane.openIn(runId, proposalId); plane.selectRun(runId); };
   // Commands run from Jobs and Board; only Jobs shows the catalog, so only Jobs reads it without being asked.
   const artifactController = useDAGJobsArtifacts(client, { runId: activeSurface === 'jobs' ? selectedRun?.run_id ?? '' : plane.selectedRunId, enabled: enabled && ready, active: enabled && ready && (activeSurface === 'jobs' || activeSurface === 'board'), showing: activeSurface === 'jobs', onReviewProposal });
   const jobReviews = useDAGJobsReviews(client, selectedRun?.run_id, selectedRun?.revision);
@@ -93,16 +94,16 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const status = <ControlPlaneStatus plane={plane} />;
   const observationControls = <ControlPlaneObservation plane={plane} />;
   return {
-    inlineReview: plane.snapshot?.run && (review.proposal ? plane.snapshot.run.run_id === review.proposal.run_id : review.error || review.loading) ? {
+    inlineReview: !pane.isShown && plane.snapshot?.run && (review.proposal ? plane.snapshot.run.run_id === review.proposal.run_id : review.error || review.loading) ? {
       conversationId: plane.snapshot.run.parent.conversation_id,
-      revision: `${review.proposal?.proposal_id ?? ''}:${review.proposal?.revision ?? ''}:${review.diffs.size}:${review.error}:${review.loading}`,
+      revision: `${review.proposal?.proposal_id ?? ''}:${review.proposal?.revision ?? ''}:${review.error}:${review.loading}`,
       content: <ReviewPane model={review} embedded projection={{ agents: plane.snapshot?.agents, tasks: plane.snapshot?.run?.tasks }} onSelectRetained={onSelectRetainedReview} />,
     } : null,
     onOpenAlertRun, onOpenRun, commandJobs, selectedRunId: plane.selectedRunId, onSelectRun: plane.selectRun,
     runListObservation: runList,
     rulingBanner: <RulingBanner model={rulingBanner} />, rulingBannerState: rulingBanner, onRuleHold: rulingBanner.onRule,
     boardLayoutControl: <ReviewLayoutControl layout={reviewLayout} onChange={setReviewLayout} />,
-    board: <>{status}<BoardReviewLayout layout={reviewLayout} review={<BoardReviewSlot model={review} projection={{ agents: plane.snapshot?.agents, tasks: plane.snapshot?.run?.tasks }} onSelectRetained={onSelectRetainedReview} />} board={<div data-board-run-view="" tabIndex={-1} aria-label="Board run view"><BoardSurface active={activeSurface === 'board'} plane={boardPlane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} dismissal={dismissal} taskActions={taskActions} observationBody={<ControlPlaneObservationBody plane={plane} />} runEvidence={runEvidence} runWork={runWork} policyParkFocusId={policyParkFocusId} rulingBannerState={rulingBanner} operations={boardWork?.operations} catalog={boardWork?.catalog} spendToday={boardWork?.spendToday} waitingCount={boardWork?.waitingCount} runningCount={boardWork?.runningCount} /></div>} /></>,
+    board: <>{status}<BoardReviewLayout layout={reviewLayout} review={<BoardReviewSlot model={review} onClose={pane.onClose} projection={{ agents: plane.snapshot?.agents, tasks: plane.snapshot?.run?.tasks }} onSelectRetained={onSelectRetainedReview} />} board={<div data-board-run-view="" tabIndex={-1} aria-label="Board run view"><BoardSurface active={activeSurface === 'board'} plane={boardPlane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} dismissal={dismissal} taskActions={taskActions} observationBody={<ControlPlaneObservationBody plane={plane} />} runEvidence={runEvidence} runWork={runWork} policyParkFocusId={policyParkFocusId} rulingBannerState={rulingBanner} operations={boardWork?.operations} catalog={boardWork?.catalog} spendToday={boardWork?.spendToday} waitingCount={boardWork?.waitingCount} runningCount={boardWork?.runningCount} /></div>} /></>,
     teams: TEAMS_UI_RELEASED ? <>{status}<TeamsSurface observationControls={<>{teamsWorkerRoster}{observationControls}</>} plane={plane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} projection={teamsController.projection} teamsError={teamsController.error} onTeamsSelectChannel={teamsController.onTeamsSelectChannel} onTeamsHistory={teamsController.onTeamsHistory} onTeamsSend={teamsController.onTeamsSend} onTeamsMarkRead={teamsController.onTeamsMarkRead} resolvedSend={teamsController.resolvedSend} pendingSendCount={teamsController.pendingCount} selectedRouteModel={selectedRouteModel} onChooseModel={onOpenChat} namedChannels={teamsChannels.activeChannels} /> </> : null,
     teamsChannels: TEAMS_UI_RELEASED ? teamsChannelsPage : null, onOpenTeamChannel,
     jobs: <>{status}<DAGJobsSurface active={activeSurface === 'jobs'} artifacts={artifactController} plane={plane} taskActions={taskActions} client={client} onOpenConversation={onOpenConversation} onOpenBoard={onOpenBoard} onAskPrime={onOpenChat} /></>

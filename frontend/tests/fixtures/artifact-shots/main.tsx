@@ -65,7 +65,7 @@ function Harness({ data }: { data: Data }) {
     // board: no change pending, so the slot shows the artifact; board-change / board-artifact: the fixture changeset is
     // pending and the slot offers Change | Artifact (board-artifact clicks the Artifact tab once drawn).
     const fixture = { ...reviewFixtureModel(), leftNotice: null };
-    const model = (view === 'board' ? { ...fixture, proposal: null, proposals: [], diffs: [], selected: '' } : fixture) as unknown as ReviewModel;
+    const model = (view === 'board' ? { ...fixture, proposal: null, proposals: [], selected: '' } : fixture) as unknown as ReviewModel;
     body = <div className="shots__board"><BoardReviewSlot model={model} />{view === 'board-artifact' && <ClickTab name="Artifact" />}</div>;
   }
   return <ArtifactSurfaceContext.Provider value={surface}><TranscriptRowStateProvider>{body}</TranscriptRowStateProvider></ArtifactSurfaceContext.Provider>;

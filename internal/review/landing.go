@@ -86,13 +86,8 @@ func landWithCheckAttributed(ctx context.Context, proposal Proposal, check func(
 	if _, err = gitInvocation(ctx, root, 4096, nextIndex, nil, "update-index", "--no-split-index"); err != nil {
 		return receipt, err
 	}
-	for _, file := range snapshot.Files {
-		if err = applyIndexImage(ctx, root, commitIndex, file.Path, file.After); err != nil {
-			return receipt, err
-		}
-		if err = applyIndexImage(ctx, root, nextIndex, file.Path, file.After); err != nil {
-			return receipt, err
-		}
+	if err = applyIndexImages(ctx, root, snapshot.Files, commitIndex, nextIndex); err != nil {
+		return receipt, err
 	}
 	tree, err := gitInvocation(ctx, root, 4096, commitIndex, nil, "write-tree")
 	if err != nil {
@@ -156,22 +151,6 @@ func landingMessage(proposal Proposal, coAuthors []string) string {
 		}
 	}
 	return message + "\n"
-}
-
-func applyIndexImage(ctx context.Context, root, index, path string, image FileImage) error {
-	if !image.Exists {
-		_, err := gitInvocation(ctx, root, 4096, index, nil, "update-index", "--force-remove", "--", path)
-		return err
-	}
-	if digest(image.Content) != image.SHA256 {
-		return errors.New("review: retained landing content digest mismatch")
-	}
-	oid, err := gitInvocation(ctx, root, 4096, "", image.Content, "hash-object", "-w", "--stdin")
-	if err != nil {
-		return err
-	}
-	_, err = gitInvocation(ctx, root, 4096, index, nil, "update-index", "--add", "--cacheinfo", image.Mode, strings.TrimSpace(string(oid)), path)
-	return err
 }
 
 func readIndex(path string) ([]byte, error) {
