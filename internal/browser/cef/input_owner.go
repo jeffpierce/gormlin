@@ -59,10 +59,6 @@ func WithAdditionalInputGuard(ctx context.Context, guard func() error) context.C
 	})
 }
 
-// CheckInputGuard checks the original ownership lease without renewing it
-// when a batch waits between admission and input.
-func CheckInputGuard(ctx context.Context) error { return checkInputGuard(ctx) }
-
 func checkInputGuard(ctx context.Context) error {
 	if ctx == nil {
 		return nil

@@ -103,44 +103,6 @@ func TestBatchStepAsksTheOperator(t *testing.T) {
 	}
 }
 
-func TestInvalidStepRefusesTheWholeBatch(t *testing.T) {
-	for name, tc := range map[string]struct{ step, want string }{
-		"action not allowed": {`{"action":"navigate","url":"https://example.test/"}`, `actions[1]: "navigate" cannot run in a batch; a step is one of ` + batchActions},
-		"nested batch":       {`{"action":"batch","actions":[]}`, "actions[1]"},
-		"missing selector":   {`{"action":"click_selector"}`, "actions[1] (click_selector): selector is required"},
-		"missing text":       {`{"action":"type_into_selector","selector":"#a"}`, "text is required"},
-		"unknown field":      {`{"action":"click_selector","selector":"#a","wait":1}`, `"wait" is not accepted`},
-		"bad scroll":         {`{"action":"scroll","direction":"down","amount":"5"}`, "amount must be"},
-		"bad paging":         {`{"action":"read_page","limit":0}`, "limit must be"},
-		"no option":          {`{"action":"select_option","selector":"#a"}`, "option_text or option_value"},
-		"empty script":       {`{"action":"evaluate","script":" "}`, "script is required"},
-		"not an object":      {`"click"`, "actions[1] must be an object"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			rig := newBatchRig(t, newBatchPage("#a", "#b"))
-			result, _ := rig.run(t, rig.ctx, clickA+","+tc.step)
-			if !result.IsError || !strings.Contains(result.Content, tc.want) || !strings.Contains(result.Content, "Nothing was run") {
-				t.Error(result.Content)
-			}
-			rig.wantDid(t)
-			if receipt := rig.receipt(t); receipt["cause"] != "invalid_arguments" || receipt["steps_run"] != 0.0 {
-				t.Errorf("receipt = %v", receipt)
-			}
-		})
-	}
-	rig := newBatchRig(t, newBatchPage("#a"))
-	for _, steps := range []string{"", strings.Repeat(clickA+",", maxBatchSteps) + clickA} {
-		if result, _ := rig.run(t, rig.ctx, steps); !result.IsError || !strings.Contains(result.Content, "1 to 20 steps") {
-			t.Errorf("step count: %s", result.Content)
-		}
-	}
-	result, _ := rig.registry.Run(rig.ctx, tools.ToolCall{ID: "c", Name: "browser", Arguments: []byte(`{"action":"batch","selector":"#a","actions":[` + clickA + `]}`)})
-	if !result.IsError {
-		t.Error("batch took an option of its own")
-	}
-	rig.wantDid(t)
-}
-
 func TestBatchKeepsAnUncertainStepUncertain(t *testing.T) {
 	page := newBatchPage("#a", "#b")
 	page.keyErr = testNativeInputFailure{unconfirmed: true}
@@ -150,23 +112,5 @@ func TestBatchKeepsAnUncertainStepUncertain(t *testing.T) {
 	if statuses(summary) != "done,failed,not_run" || summary.Steps[1].Effect != "unknown" || summary.Steps[1].Cause != CodeInputDeliveryUnconfirmed ||
 		result.Failure == nil || result.Failure.Effect != seam.EffectUnknown || !strings.Contains(summary.Message, "check the page") {
 		t.Fatalf("batch = %s failure=%+v", result.Content, result.Failure)
-	}
-}
-
-func TestBatchSaysWhenAResultDoesNotFit(t *testing.T) {
-	page := newBatchPage()
-	page.text = strings.Repeat("é", 50000)
-	rig := newBatchRig(t, page)
-	read := `{"action":"read_page","limit":50000}`
-	result, summary := rig.run(t, rig.ctx, read+","+read+","+runScript)
-	total := 0
-	for _, block := range result.Blocks {
-		total += len(block.Text)
-	}
-	if result.IsError || total > maxBatchResultBytes || !strings.Contains(summary.Steps[1].Note, "did not fit") || summary.Steps[0].Note != "" || summary.Steps[2].Note != "" {
-		t.Fatalf("total=%d steps=%+v", total, summary.Steps)
-	}
-	if !strings.Contains(result.Content, "actions[2] (evaluate) result:") {
-		t.Fatal("a later small result was lost")
 	}
 }

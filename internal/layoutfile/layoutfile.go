@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const (
@@ -94,11 +95,11 @@ type Answer struct {
 
 // File is the single accessor for one layout path.
 type File struct {
-	mu            sync.Mutex
-	repairPending bool
-	store         *filestore.Store
-	name          string
-	path          string
+	mu           sync.Mutex
+	skipReported bool
+	store        *filestore.Store
+	name         string
+	path         string
 }
 
 var (
@@ -163,20 +164,10 @@ func (f *File) Update(fn func(*Layout)) error {
 	if err := l.validate(&onDisk); err != nil {
 		return fmt.Errorf("%s: %w", f.path, err)
 	}
-	if f.repairPending {
-		// The damaged original stays readable beside the file that replaces it.
-		raw, err := os.ReadFile(f.path)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(f.path+".bak", raw, 0o600); err != nil {
-			return fmt.Errorf("keep the damaged layout before replacing it: %w", err)
-		}
-	}
 	if err := f.store.WriteJSON(f.name, l); err != nil {
 		return err
 	}
-	f.repairPending = false
+	f.skipReported = false
 	return nil
 }
 
@@ -213,26 +204,24 @@ func sameList[T any](a, b []T) bool {
 	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }
 
-// Repeated reads (including Update's read) report the damage only once.
+// filterSavedTabs gives a tab without an id a new one and leaves out a tab
+// without an address. Repeated reads (including Update's) report that once.
 func (f *File) filterSavedTabs(l *Layout) {
 	kept := l.Tabs[:0]
-	missingID, missingURL := 0, 0
 	for _, tab := range l.Tabs {
-		if tab.ID == "" {
-			missingID++
-		}
 		if tab.URL == "" {
-			missingURL++
+			continue
 		}
-		if tab.ID != "" && tab.URL != "" {
-			kept = append(kept, tab)
+		if tab.ID == "" {
+			tab.ID = string(seam.NewOpaqueID())
 		}
+		kept = append(kept, tab)
 	}
 	skipped := len(l.Tabs) - len(kept)
-	if skipped > 0 && !f.repairPending {
-		slog.Warn("layout skipped unusable saved tabs", "module", "layout", "path", f.path, "skipped", skipped, "missing_id", missingID, "missing_url", missingURL)
+	if skipped > 0 && !f.skipReported {
+		slog.Warn("layout skipped unusable saved tabs", "module", "layout", "path", f.path, "skipped", skipped)
 	}
-	f.repairPending = skipped > 0
+	f.skipReported = skipped > 0
 	clear(l.Tabs[len(kept):])
 	l.Tabs = kept
 }
