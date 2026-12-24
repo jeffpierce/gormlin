@@ -32,9 +32,9 @@ func (p *setModelProbe) Wait(_ context.Context, _ askuser.Identity, request asku
 }
 
 // A switch charges nobody who did not agree to it: a wake and a worker cannot
-// switch, and a model paid per token is saved only after its own card.
+// switch, and a model that is not on a flat plan is saved only after its own card.
 func TestSetModelNeedsTheOperator(t *testing.T) {
-	const asks = "Switch this chat to big at high effort? Work key pays for it per token, starting with this whole chat again."
+	const asks = "Switch this chat to big at high effort? Work key is not a flat plan: it can charge per token, starting with this whole chat again."
 	for _, tc := range []struct {
 		name          string
 		human, worker bool
@@ -45,6 +45,7 @@ func TestSetModelNeedsTheOperator(t *testing.T) {
 		{"on the plan", true, false, seam.BillingClassSubscription, 0, 0, 1},
 		{"paid, allowed", true, false, seam.BillingClassMeteredAPI, 0, 1, 1},
 		{"paid, kept", true, false, seam.BillingClassMeteredAPI, 1, 1, 0},
+		{"free now, kept", true, false, seam.BillingClassLocal, 1, 1, 0},
 		{"wake", false, false, seam.BillingClassSubscription, 0, 0, 0},
 		{"worker", true, true, seam.BillingClassSubscription, 0, 0, 0},
 	} {
