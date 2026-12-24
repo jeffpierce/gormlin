@@ -21,8 +21,6 @@ type TabInfo struct {
 	Dialog *DialogInfo `json:"dialog,omitempty"`
 	// Withheld says why a tab showing a protected local file has no address or title.
 	Withheld string `json:"withheld,omitempty"`
-	// TitleFromFile: a local page reported Title, maybe one the tab has left.
-	TitleFromFile bool `json:"-"`
 }
 
 const protectedPageWithheld = "This tab shows a local file the operator's permission rules protect."
@@ -62,19 +60,19 @@ func (f *Family) listTabs(ctx context.Context) (tools.ToolResult, error) {
 	}
 	list := f.ListTabs()
 	list.Tabs = slices.Clone(list.Tabs)
-	titlesWithheld, pagesWithheld := 0, 0
-	for i, tab := range list.Tabs {
-		list.Tabs[i] = viewTab(ctx, tab)
-		if list.Tabs[i].Title != tab.Title {
-			titlesWithheld++
-		}
-		if list.Tabs[i].Withheld != "" {
+	pagesWithheld := 0
+	for i := range list.Tabs {
+		if tab := &list.Tabs[i]; !mayRead(ctx, tab.URL) {
+			tab.URL, tab.Title, tab.Withheld = "", "", protectedPageWithheld
+			if tab.Dialog != nil { // it can be answered, and its text is the page's
+				tab.Dialog = &DialogInfo{ID: tab.Dialog.ID, Kind: tab.Dialog.Kind}
+			}
 			pagesWithheld++
 		}
 	}
 	slog.InfoContext(ctx, "browser tabs listed", "module", FamilyModule, "tabs", len(list.Tabs),
 		"active_tab_id", list.ActiveTabID, "target_id", list.TargetID, "generation", list.Generation,
-		"local_titles_withheld", titlesWithheld, "local_pages_withheld", pagesWithheld)
+		"local_pages_withheld", pagesWithheld)
 	result, err := tools.JSONResult(list)
 	if err != nil {
 		return result, err

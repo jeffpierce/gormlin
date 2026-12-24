@@ -30,8 +30,8 @@ func TestNativeChildSteerChecksGoalAfterReservation(t *testing.T) {
 	a.store = store
 	r.store.queue(seam.InboxItem{ItemID: "result", ConversationID: "child-conversation", State: seam.InboxStatePending,
 		Origin: seam.InboxOriginWake, Content: seam.TextContent("child result"), ChildResult: &seam.InboxChildResult{ResultID: "result"}})
-	st := &childSteerState{tried: map[seam.OpaqueID]bool{}}
-	a.steerPendingChildResults("child-conversation", "op", st)
+	st := &inboxSteerState{tried: map[seam.OpaqueID]bool{}}
+	a.steerPendingInbox("child-conversation", "op", st)
 	pending, _ := store.PrepareInboxStart(r.ctx, "child-conversation")
 	if !native.called || len(native.texts) != 0 || len(pending) != 1 || pending[0].State != seam.InboxStatePending {
 		t.Fatalf("apply=%v provider input=%q pending=%+v", native.called, native.texts, pending)
@@ -55,17 +55,17 @@ func (s *childBoundaryInbox) ListPendingInboxForConversation(ctx context.Context
 	return s.PrepareInboxStart(ctx, conversation)
 }
 
-func (s *childBoundaryInbox) PrepareInboxSteer(_ context.Context, conv, _ seam.OpaqueID, id seam.OpaqueID) (bool, error) {
+func (s *childBoundaryInbox) PrepareInboxSteer(_ context.Context, conv, _ seam.OpaqueID, id seam.OpaqueID) (seam.InboxItem, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, item := range s.items[conv] {
 		if item.ItemID == id && item.State == seam.InboxStatePending {
 			item.State = seam.InboxStatePreparing
 			s.items[conv][i] = item
-			return true, nil
+			return item, true, nil
 		}
 	}
-	return false, errors.New("no pending child result")
+	return seam.InboxItem{}, false, errors.New("no pending child result")
 }
 
 type observedStopHold struct {

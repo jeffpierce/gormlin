@@ -9,23 +9,21 @@ import (
 
 // Child results reach a parent as few times as possible (gormlin_bugs:37,
 // :114). Several pending results are always claimed as one batch whose input
-// opens with seam.ChildResultDigest. While the parent's turn runs, an ordinary
-// route takes them at its next tool boundary (PrepareInboxTurn) and a native
-// route that can steer takes them through the same steer as operator input;
-// anything else waits for turn end. An idle parent waits a short quiet window
-// so results finishing together wake it once.
+// opens with seam.ChildResultDigest. A running parent takes them with whatever
+// else is pending (noteRunningTurnInboxLocked). An idle parent waits a short
+// quiet window so results finishing together wake it once.
 const (
 	childSettleQuiet = 750 * time.Millisecond
 	childSettleMax   = 3 * time.Second
 	childSettleTick  = 250 * time.Millisecond
-	childSteerBudget = 30 * time.Second
+	inboxSteerBudget = 30 * time.Second
 )
 
-// childSteerState coalesces the steer attempts for one running native turn:
+// inboxSteerState coalesces the steer attempts for one running native turn:
 // one attempt at a time, rerun when input arrived during it, and each item
 // offered once per operation so a refused batch is not retried in a loop by
 // the inbox signals its own settlement raises. Guarded by a.mu.
-type childSteerState struct {
+type inboxSteerState struct {
 	operation   seam.OpaqueID
 	tried       map[seam.OpaqueID]bool
 	busy, rerun bool
@@ -65,8 +63,8 @@ func (a *Authority) takeInboxTurnWaited(conversation seam.OpaqueID) bool {
 	defer a.mu.Unlock()
 	waited := a.inboxTurnWaited[conversation]
 	delete(a.inboxTurnWaited, conversation)
-	if st := a.childSteers[conversation]; st != nil && !st.busy {
-		delete(a.childSteers, conversation)
+	if st := a.inboxSteers[conversation]; st != nil && !st.busy {
+		delete(a.inboxSteers, conversation)
 	}
 	return waited
 }
@@ -115,8 +113,9 @@ func (a *Authority) settleChildResults(ctx context.Context, store seam.InboxStor
 }
 
 // noteRunningTurnInboxLocked runs with a.mu held when queued input finds its
-// conversation's turn running. An ordinary turn takes child results at its
-// next tool boundary; a native one is offered them through the steer.
+// conversation's turn running. An ordinary turn takes everything pending at its
+// next tool boundary (PrepareInboxTurn); a native one is offered it through the
+// same steer as operator input. What neither takes starts one next turn.
 func (a *Authority) noteRunningTurnInboxLocked(op *opState) {
 	if op == nil || a.closing {
 		return
@@ -125,13 +124,13 @@ func (a *Authority) noteRunningTurnInboxLocked(op *opState) {
 	if op.binding.ExecutionMode == seam.ExecutionModeOrdinary {
 		return
 	}
-	if a.childSteers == nil {
-		a.childSteers = map[seam.OpaqueID]*childSteerState{}
+	if a.inboxSteers == nil {
+		a.inboxSteers = map[seam.OpaqueID]*inboxSteerState{}
 	}
-	st := a.childSteers[op.conversationID]
+	st := a.inboxSteers[op.conversationID]
 	if st == nil || (st.operation != op.operationID && !st.busy) {
-		st = &childSteerState{operation: op.operationID, tried: map[seam.OpaqueID]bool{}}
-		a.childSteers[op.conversationID] = st
+		st = &inboxSteerState{operation: op.operationID, tried: map[seam.OpaqueID]bool{}}
+		a.inboxSteers[op.conversationID] = st
 	}
 	if st.busy {
 		st.rerun = true
@@ -142,7 +141,7 @@ func (a *Authority) noteRunningTurnInboxLocked(op *opState) {
 	go func(conversation, operation seam.OpaqueID) {
 		defer a.activeWG.Done()
 		for {
-			a.steerPendingChildResults(conversation, operation, st)
+			a.steerPendingInbox(conversation, operation, st)
 			a.mu.Lock()
 			again := st.rerun && !a.closing
 			st.rerun, st.busy = false, again
@@ -154,25 +153,22 @@ func (a *Authority) noteRunningTurnInboxLocked(op *opState) {
 	}(op.conversationID, st.operation)
 }
 
-// untriedChildResults keeps the steerable child results not yet offered to
-// this operation.
-func (a *Authority) untriedChildResults(st *childSteerState, pending []seam.InboxItem) []seam.InboxItem {
+// untriedInbox keeps the pending items not yet offered to this operation.
+func (a *Authority) untriedInbox(st *inboxSteerState, pending []seam.InboxItem) []seam.InboxItem {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var out []seam.InboxItem
 	for _, item := range pending {
-		if item.ChildResult == nil || item.EditedBy != "" || item.InterruptOperationID != "" ||
-			item.State != seam.InboxStatePending || st.tried[item.ItemID] {
-			continue
+		if item.InterruptOperationID == "" && !st.tried[item.ItemID] {
+			out = append(out, item)
 		}
-		out = append(out, item)
 	}
 	return out
 }
 
-// markChildResultsTried records items reserved for a steer of this operation;
+// markInboxTried records items reserved for a steer of this operation;
 // they are not offered to it again, whatever the provider answered.
-func (a *Authority) markChildResultsTried(st *childSteerState, items []seam.InboxItem) {
+func (a *Authority) markInboxTried(st *inboxSteerState, items []seam.InboxItem) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, item := range items {

@@ -59,8 +59,9 @@ static int document_readable(shim_slot_t* slot) {
 
 unsigned long long shim_capture_document(int handle, uintptr_t collector) {
   shim_slot_t* slot = shim_slot_get(handle);
-  if (!document_readable(slot) || !report_frames(slot->browser, collector)) return 0;
-  return slot->document_revision + 1; /* 0 is no answer, also before any navigation */
+  if (!document_readable(slot)) return 0;
+  if (!report_frames(slot->browser, collector)) return 1;
+  return slot->document_revision + 2;
 }
 
 static int file_url(const cef_string_t* url) {

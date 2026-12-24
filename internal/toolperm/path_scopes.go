@@ -14,10 +14,21 @@ import (
 // asks Evaluate only where it meets one of these. They decide nothing themselves. g is the operator's grant the call runs on, or nil.
 func (a *Authority) PathScopes(g *seam.OperatorGrantSnapshot, req Request) []string {
 	var out []string
-	add := func(scope string) { out = addPath(out, scope) }
-	for _, rule := range a.agentRules(g, req) {
-		if subjectRank(rule.Subject, req.Subjects) != 0 {
+	add := func(scope string) {
+		if path, ok := strings.CutPrefix(scope, "path:"); ok && strings.TrimSpace(path) != "" && !slices.Contains(out, path) {
+			out = append(out, path)
+		}
+	}
+	security, _ := a.security()
+	rules := security.Permissions
+	if g != nil {
+		rules = append(slices.Clone(rules), g.SecurityRules...)
+	}
+	for _, rule := range rules {
+		if subjectRank(rule.Subject, req.Subjects) != 0 &&
+			(agentMatches(rule.Agent, req.Agent) || g != nil && agentMatches(rule.Agent, string(g.StandingAgentID))) {
 			add(rule.Scope)
+			add("path:" + rule.RealPath)
 		}
 	}
 	if g != nil {
@@ -33,25 +44,6 @@ func (a *Authority) PathScopes(g *seam.OperatorGrantSnapshot, req Request) []str
 		}
 	}
 	return out
-}
-
-// agentRules are the rules for the call's agent or for the operator's.
-func (a *Authority) agentRules(g *seam.OperatorGrantSnapshot, req Request) []seam.PermissionRule {
-	security, _ := a.security()
-	rules := security.Permissions
-	if g != nil {
-		rules = append(slices.Clone(rules), g.SecurityRules...)
-	}
-	return slices.DeleteFunc(slices.Clone(rules), func(rule seam.PermissionRule) bool {
-		return !agentMatches(rule.Agent, req.Agent) && (g == nil || !agentMatches(rule.Agent, string(g.StandingAgentID)))
-	})
-}
-
-func addPath(paths []string, scope string) []string {
-	if path, ok := strings.CutPrefix(scope, "path:"); ok && strings.TrimSpace(path) != "" && !slices.Contains(paths, path) {
-		return append(paths, path)
-	}
-	return paths
 }
 
 // OperatorCheckout is the root of the worker's checkout that OperatorPath takes

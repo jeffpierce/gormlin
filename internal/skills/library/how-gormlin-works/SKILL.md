@@ -57,8 +57,9 @@ first move.
   into a reviewer that ends with `log_verdict`. Full mechanics and field lists are in the
   jobs-dag skill; use it rather than inventing ids.
 - **Child results and inbox items.** A spawned child's result is published into your
-  conversation as a host-authored inbox item; it arrives at your next tool-round boundary, or
-  wakes a turn of its own when you are idle. A child that ends a turn with no text while its
+  conversation as a host-authored inbox item. Like every inbox item (job results, wakes,
+  messages from agents or the operator), it arrives at your next tool-round boundary, or wakes
+  a turn of its own when you are idle. A child that ends a turn with no text while its
   own work is still running is recorded quietly and wakes you later, when it goes idle.
 - **Palace memory.** The host adds a whiff of Palace context to each turn automatically (a
   recall query from your input when it is long enough, and from the previous turn), and a

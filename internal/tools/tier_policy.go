@@ -53,8 +53,8 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 	resolved := origin.PermissionTier
 	origin.delegationBound = hasAcceptedDelegation(ExecutionContextFrom(ctx), resolved.Tier)
 	class := ActionClass(family, action)
-	// Only the envelope changes class. RunNested still admits each step.
-	if family == "browser" && action == "batch" && resource.Kind == "read_batch" {
+	// The batch itself does nothing: RunNested admits each step.
+	if family == "browser" && action == "batch" {
 		class = ActionRead
 	}
 	if !resolved.Tier.Valid() {
@@ -165,8 +165,6 @@ func tierDecision(tier seam.PermissionTier, origin Origin, family, action string
 		allow, reason = true, "full tier allows all host tool actions"
 	case seam.PermissionTierPlan:
 		switch {
-		case family == "browser" && action == "batch" && resource.Kind == "batch":
-			reason = "browser batch stopped before running: " + resource.Primary + " needs project or full; plan allows only reads."
 		case family == "spawn_agent" && action == "spawn":
 			if origin.delegationBound {
 				allow, reason = true, "helper inherits the accepted permission ceiling"

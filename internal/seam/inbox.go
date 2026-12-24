@@ -84,6 +84,16 @@ const (
 	InboxStateCancelled InboxState = "cancelled"
 )
 
+// InboxCauseWaitsForRequest is the cause of a pending item whose request was
+// refused: it goes along with the conversation's next request, and does not
+// start a turn by itself.
+const InboxCauseWaitsForRequest = "waits_for_next_request"
+
+// WaitsForRequest reports a pending item that starts no turn of its own.
+func (item InboxItem) WaitsForRequest() bool {
+	return item.State == InboxStatePending && item.Cause == InboxCauseWaitsForRequest
+}
+
 // InboxBoundary is the model-turn boundary an item is prepared to cross.
 type InboxBoundary string
 

@@ -36,7 +36,7 @@ func TestMoveAcrossFileSystemsCopiesNothingDenied(t *testing.T) {
 	}
 	f.rule("fs", f.at("other"), seam.PermissionDeny)
 	before := contentsOf(t, f.project)
-	for source, says := range map[string]string{"a": "copy requires a regular source file", "a/link.txt": "the operator's rule ["} {
+	for source, says := range map[string]string{"a": "copy requires a regular source file", "a/link.txt": "the operator's permission rules"} {
 		result := f.call("fs", map[string]any{"action": "move", "source": source, "destination": filepath.Join(there, "moved")})
 		if !result.IsError || !strings.Contains(result.Content, says) {
 			t.Errorf("%s: %s", source, result.Content)
