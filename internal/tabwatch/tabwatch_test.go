@@ -3,6 +3,7 @@ package tabwatch
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -118,42 +119,28 @@ func TestMissingAndFailedReadsDoNotFire(t *testing.T) {
 // A missing read between two samples of a new text clears the pending change:
 // the change has not been seen holding across two consecutive reads.
 func TestMissingReadClearsThePendingChange(t *testing.T) {
-	p := &probe{found: true, text: "base"}
-	svc, got := newTestService(t, p)
-	svc.SetWants([]seam.BrowserTabWant{{URL: "https://chat.example/t", Selector: "#m"}})
-	time.Sleep(40 * time.Millisecond)
-	p.set("changed", true, nil) // one sample: a candidate
-	waitFor(t, "the candidate to be recorded", func() bool {
-		svc.mu.Lock()
-		defer svc.mu.Unlock()
-		for _, st := range svc.seen {
-			return st.previous != st.reported
-		}
-		return false
-	})
-	p.set("", false, nil) // the gap
-	waitFor(t, "the candidate to be cleared", func() bool {
-		svc.mu.Lock()
-		defer svc.mu.Unlock()
-		for _, st := range svc.seen {
-			return st.previous == st.reported
-		}
-		return false
-	})
-	p.set("changed", true, nil) // the same text again: one sample, not two
-	waitFor(t, "the new candidate", func() bool {
-		svc.mu.Lock()
-		defer svc.mu.Unlock()
-		for _, st := range svc.seen {
-			return st.previous != st.reported
-		}
-		return false
-	})
-	time.Sleep(20 * time.Millisecond) // not yet two consecutive reads
-	if n := got.count(); n > 1 {
-		t.Fatalf("notices = %d", n)
+	p, got := &probe{}, &notified{}
+	// Drive the production pass directly: the ticker can otherwise confirm a
+	// candidate before the test gets to insert the missing read.
+	svc := &Service{
+		cfg:   Config{Lifetime: t.Context(), Log: slog.New(slog.DiscardHandler), Read: p.read, Notify: got.note},
+		wants: []seam.BrowserTabWant{{URL: "https://chat.example/t", Selector: "#m"}},
+		seen:  map[wantKey]*watchState{},
 	}
-	waitFor(t, "the settled notice after the gap", func() bool { return got.count() == 1 })
+	for i, sample := range []struct {
+		text    string
+		found   bool
+		notices int
+	}{
+		{"base", true, 0}, {"changed", true, 0}, {"", false, 0},
+		{"changed", true, 0}, {"changed", true, 1}, {"changed", true, 1},
+	} {
+		p.set(sample.text, sample.found, nil)
+		svc.pass()
+		if n := got.count(); n != sample.notices {
+			t.Fatalf("pass %d: got %d notices, want %d", i+1, n, sample.notices)
+		}
+	}
 }
 
 func TestRemovedWantDropsState(t *testing.T) {
