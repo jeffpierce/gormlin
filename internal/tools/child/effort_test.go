@@ -24,26 +24,26 @@ func effortRoute(levels map[string]bool) *seam.RouteModelCoordinate {
 
 func TestCheckSpawnEffort(t *testing.T) {
 	levels := map[string]bool{"low": true, "high": true, "xhigh": true, "max": false}
-	if err := checkSpawnEffort("", effortRoute(levels)); err != nil {
+	if err := seam.CheckRouteEffort("", effortRoute(levels)); err != nil {
 		t.Fatalf("empty effort keeps the default: %v", err)
 	}
-	if err := checkSpawnEffort("xhigh", effortRoute(levels)); err != nil {
+	if err := seam.CheckRouteEffort("xhigh", effortRoute(levels)); err != nil {
 		t.Fatalf("supported level refused: %v", err)
 	}
-	err := checkSpawnEffort("ultra", effortRoute(levels))
+	err := seam.CheckRouteEffort("ultra", effortRoute(levels))
 	if err == nil || !strings.Contains(err.Error(), "supported: high, low, xhigh") || !strings.Contains(err.Error(), "model-x") {
 		t.Fatalf("unknown level: got %v", err)
 	}
-	if err = checkSpawnEffort("max", effortRoute(levels)); err == nil || !strings.Contains(err.Error(), `"max"`) {
+	if err = seam.CheckRouteEffort("max", effortRoute(levels)); err == nil || !strings.Contains(err.Error(), `"max"`) {
 		t.Fatalf("level reported unsupported must be refused: got %v", err)
 	}
-	if err = checkSpawnEffort("high", effortRoute(nil)); err != nil {
+	if err = seam.CheckRouteEffort("high", effortRoute(nil)); err != nil {
 		t.Fatalf("a model with no reported levels cannot be checked: %v", err)
 	}
 	off := false
 	route := effortRoute(nil)
 	route.Capabilities = &seam.ModelCapabilities{Effort: &seam.ModelEffortCapability{Supported: &off}}
-	if err = checkSpawnEffort("high", route); err == nil || !strings.Contains(err.Error(), "no effort control") {
+	if err = seam.CheckRouteEffort("high", route); err == nil || !strings.Contains(err.Error(), "no effort control") {
 		t.Fatalf("model without effort control: got %v", err)
 	}
 }

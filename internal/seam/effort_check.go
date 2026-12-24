@@ -1,24 +1,22 @@
-package child
+package seam
 
 import (
 	"fmt"
 	"sort"
 	"strings"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// checkSpawnEffort refuses an effort token the chosen child model says it does
+// CheckRouteEffort refuses an effort token the chosen model says it does
 // not support, naming the levels it does. An empty token keeps the agent and
 // Admin default. A model that reports no effort levels cannot be checked here,
 // so its token goes through unchanged, the same as a DAG task's effort.
-func checkSpawnEffort(effort string, route *seam.RouteModelCoordinate) error {
+func CheckRouteEffort(effort string, route *RouteModelCoordinate) error {
 	if effort == "" || route == nil || route.Capabilities == nil || route.Capabilities.Effort == nil {
 		return nil
 	}
 	capability := route.Capabilities.Effort
 	if capability.Supported != nil && !*capability.Supported {
-		return fmt.Errorf("%s: spawn effort %q refused: model %s reports no effort control", seam.CodeConfigInvalid, effort, route.VendorModelID)
+		return fmt.Errorf("%s: effort %q refused: model %s reports no effort control", CodeConfigInvalid, effort, route.VendorModelID)
 	}
 	if len(capability.Levels) == 0 {
 		return nil
@@ -33,5 +31,5 @@ func checkSpawnEffort(effort string, route *seam.RouteModelCoordinate) error {
 		}
 	}
 	sort.Strings(supported)
-	return fmt.Errorf("%s: spawn effort %q is not supported by model %s; supported: %s", seam.CodeConfigInvalid, effort, route.VendorModelID, strings.Join(supported, ", "))
+	return fmt.Errorf("%s: effort %q is not supported by model %s; supported: %s", CodeConfigInvalid, effort, route.VendorModelID, strings.Join(supported, ", "))
 }
