@@ -5,42 +5,6 @@
 #include "shim_read_render_private.h"
 #include "shim_page_canvas_bridge.h"
 
-/* Capture the method before page scripts, like the canvas probe. The page
-   never receives this function. Its only argument is a primitive string. */
-void render_install_selector_probe(read_context_slot_t* slot) {
-  const unsigned short* source = SHIM_UTF16_LITERAL(
-      "((query)=>s=>{try{return query(s)===null?'missing':'matched'}"
-      "catch{return 'invalid'}})(Document.prototype.querySelector.bind(document))");
-  cef_v8context_t* context = slot->context;
-  cef_v8value_t* probe = NULL;
-  cef_v8exception_t* exception = NULL;
-  cef_string_t code, url = {0};
-  if (!context->enter(context)) return;
-  shim_set_str(&code, source, shim_utf16_length(source));
-  if (context->eval(context, &code, &url, 1, &probe, &exception) &&
-      probe != NULL && probe->is_function(probe))
-    slot->selector_probe = probe;
-  else if (probe != NULL) probe->base.release(&probe->base);
-  if (exception != NULL) exception->base.release(&exception->base);
-  context->exit(context);
-}
-
-/* Reserved read expression, not executable source. Only after the renderer
-   has checked the caller's expected browser, frame, renderer and context. */
-static cef_v8value_t* probe_selector(read_context_slot_t* slot,
-    unsigned short* selector, int len) {
-  cef_v8value_t *arg, *result, *probe = slot->selector_probe;
-  cef_string_t text;
-  if (probe == NULL || p_cef_v8value_create_string == NULL) return NULL;
-  shim_set_str(&text, selector, len);
-  arg = p_cef_v8value_create_string(&text);
-  if (arg == NULL) return NULL;
-  arg->base.add_ref(&arg->base);
-  result = probe->execute_function(probe, NULL, 1, &arg);
-  arg->base.release(&arg->base);
-  return result;
-}
-
 static int render_message_impl(cef_render_process_handler_t* self,
     cef_browser_t* browser, cef_frame_t* frame, cef_process_id_t source,
     cef_process_message_t* message) {
@@ -61,8 +25,6 @@ static int render_message_impl(cef_render_process_handler_t* self,
   cef_v8value_t* value = NULL;
   cef_v8exception_t* exception = NULL;
   cef_string_t code, empty;
-  const unsigned short* prefix = SHIM_UTF16_LITERAL("gormlin:selector:");
-  int prefix_len = shim_utf16_length(prefix);
   (void)self;
   if (shim_page_canvas_render_message(browser, frame, source, message)) return 1;
   if (shim_rtc_render_message(browser, frame, source, message)) return 1;
@@ -137,28 +99,14 @@ static int render_message_impl(cef_render_process_handler_t* self,
     error_code = "stale_context";
     goto reply;
   }
-  if (expression_len == prefix_len &&
-      !memcmp(expression, prefix, prefix_len * sizeof(*expression))) {
-    render_send_result(frame, op, op_len, 0, bid, reply_frame, reply_frame_len,
-                       reply_context, reply_context_len, SHIM_UTF16_LITERAL("ok"), 2, NULL);
-    result_ok = 1;
-    goto reply;
-  }
   if (current->enter == NULL || !current->enter(current)) {
     error_code = "evaluation_failed";
     goto reply;
   }
-  if (expression_len >= prefix_len &&
-      !memcmp(expression, prefix, prefix_len * sizeof(*expression))) {
-    if (expected_present)
-      value = probe_selector(slot, expression + prefix_len, expression_len - prefix_len);
-    result_ok = value != NULL;
-  } else {
-    shim_set_str(&code, expression, expression_len);
-    memset(&empty, 0, sizeof(empty));
-    result_ok = current->eval != NULL && current->eval(current, &code, &empty, 1,
-                                                       &value, &exception);
-  }
+  shim_set_str(&code, expression, expression_len);
+  memset(&empty, 0, sizeof(empty));
+  result_ok = current->eval != NULL && current->eval(current, &code, &empty, 1,
+                                                     &value, &exception);
   current->exit(current);
   if (!result_ok) error_code = "evaluation_failed";
   else if (value == NULL || value->is_string == NULL || !value->is_string(value))

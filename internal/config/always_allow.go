@@ -21,6 +21,7 @@ func ApplyAlwaysAllow(live seam.SecurityConfig, edit seam.AlwaysAllowEdit) (seam
 			next.Permissions = append(next.Permissions, rule)
 		}
 	}
+	storeRealFolders(next.Permissions, live.Permissions)
 	if err := validateSecurity(next); err != nil {
 		return seam.SecurityConfig{}, invalidPolicy(err.Error())
 	}

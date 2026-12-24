@@ -10,7 +10,7 @@ import (
 
 // A native wheel is applied by the compositor/renderer after the host call
 // returns, so one immediate read usually sees the old offsets. Poll for a few
-// frames until the document and target scroller stop moving.
+// frames until the document or target scroller moves.
 const (
 	scrollSettleDeadline = 100 * time.Millisecond // about six 60 Hz frames
 	scrollSettleInterval = 16 * time.Millisecond
@@ -19,7 +19,6 @@ const (
 // Settle outcomes, reported as readback_settle.
 const (
 	settleChanged   = "changed"
-	settleMoving    = "moving_at_deadline"
 	settleDeadline  = "unchanged_at_deadline"
 	settleReadError = "read_failed"
 	settleCancelled = "cancelled"
@@ -33,14 +32,13 @@ type scrollSettle struct {
 	Outcome  string
 }
 
-// settleScrollReadback reads document and target-scroller offsets until two quiet
-// intervals follow movement, the deadline passes, a read fails, or ctx ends. A document boundary
+// settleScrollReadback reads document and target-scroller offsets until either
+// changes, the deadline passes, a read fails, or ctx ends. A document boundary
 // does not skip polling because a nested scroller can still move there.
 func settleScrollReadback(ctx context.Context, reader ViewportDOM, before dom.ViewportRead) scrollSettle {
 	started := time.Now()
 	deadline := started.Add(scrollSettleDeadline)
 	var settle scrollSettle
-	previous, quiet, moved := before, 0, false
 	for {
 		settle.Attempts++
 		after, err := reader.ReadViewport(ctx, &before.Context)
@@ -49,25 +47,16 @@ func settleScrollReadback(ctx context.Context, reader ViewportDOM, before dom.Vi
 			break
 		}
 		settle.After = &after
-		if !sameTargetScroller(before, after) && before.ScrollX == after.ScrollX && before.ScrollY == after.ScrollY {
+		if scrollReadbackChanged(before, after) {
+			settle.Outcome = settleChanged
+			break
+		}
+		if !sameTargetScroller(before, after) {
 			settle.Err, settle.Outcome = errors.New("target scroller identity changed or unavailable"), settleReadError
 			break
 		}
-		if scrollReadbackChanged(previous, after) {
-			moved, quiet = true, 0
-		} else if moved {
-			quiet++
-			if quiet >= 2 && scrollReadbackChanged(before, after) {
-				settle.Outcome = settleChanged
-				break
-			}
-		}
-		previous = after
 		if !time.Now().Add(scrollSettleInterval).Before(deadline) {
 			settle.Outcome = settleDeadline
-			if moved && quiet < 2 {
-				settle.Outcome = settleMoving
-			}
 			break
 		}
 		timer := time.NewTimer(scrollSettleInterval)

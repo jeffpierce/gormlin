@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // waitState is the call goroutine's own bookkeeping while it waits. The wait
@@ -112,19 +113,29 @@ func (s *Service) documentFor(c *call, nextURL string, available bool, cause str
 	origin, _ := originOf(nextURL)
 	doc := &DocumentResponse{Origin: origin, Path: pagePath(nextURL), Available: available, Cause: cause}
 	tab, ok := s.cfg.Tabs.Lookup(c.handle)
-	fromFile := isLocalPage(tab.URL) || tab.TitleFromFile // the tab may have moved, or keep the title of a page it left
-	if ok && !(fromFile && localPagesClosed(c.postCtx)) {
+	// The tab can show another local page by now, which nobody decided about.
+	if _, local, _ := tools.FileURLPath(tab.URL); ok && (!local || tab.URL == nextURL) {
 		doc.Title, _ = clipUnits(tab.Title, maxPageTitle)
 	}
 	return doc
 }
 
+// mayReadAnswer decides about the page a call went to, which nobody had seen
+// when the call was decided. It runs on the call's goroutine, so it can ask.
+func mayReadAnswer(ctx context.Context, url string) bool {
+	path, local, err := tools.FileURLPath(url)
+	return !local || err == nil && tools.CheckProjectRead(ctx, "webmcp", "webmcp_call", path) == nil && tools.AdmitLocalReads(ctx, path) == nil
+}
+
 // onNextDocument handles the hello of the document a submit navigated to: ask
-// it for its response, or finish when it cannot answer.
+// it for its response, or finish when it cannot answer or the agent may not
+// read it: what the call did stands, and only the page's text is left out.
 func (s *Service) onNextDocument(ctx context.Context, c *call, w *waitState, ev callEvent) (awaitResult, bool, *seam.WebMCPError) {
-	if werr := s.refuseLocalPage(ctx, ev.nextURL, nil); werr != nil {
-		c.contextGone = true // the page that was called is gone; no result of it can follow
-		return awaitResult{}, false, werr
+	if !mayReadAnswer(c.postCtx, ev.nextURL) {
+		c.resultObserved, c.delivery = true, seam.WebMCPDeliveryDispatched
+		s.progress(c)
+		r := seam.WebMCPPageResult{CallID: c.id, OK: true, Declarative: seam.WebMCPDeclarativeDocument}
+		return awaitResult{result: r, document: &DocumentResponse{Cause: "local_file_rule"}}, true, nil
 	}
 	w.nextURL = ev.nextURL
 	if ev.nextState != seam.WebMCPRegistryReady {

@@ -49,12 +49,9 @@ func pageDocument(id string) seam.BrowserReadContext {
 
 func (p *batchPage) record(what string) { p.did = append(p.did, what) }
 
-func (p *batchPage) BatchProbe(ctx context.Context, expected *seam.BrowserReadContext, selector string) (string, seam.BrowserReadContext, error) {
+func (p *batchPage) BatchProbe(ctx context.Context, selector string) (string, seam.BrowserReadContext, error) {
 	if selector == "" {
 		return "ok", p.document, nil
-	}
-	if expected == nil || *expected != p.document {
-		return "", p.document, &dom.NativeReadError{Code: "stale_context"}
 	}
 	p.polls++
 	if p.onPoll != nil {
@@ -74,7 +71,7 @@ func (p *batchPage) ResolveTarget(_ context.Context, selector string) (Target, e
 	return Target{Context: p.document, URL: "https://example.test/"}, nil
 }
 
-func (p *batchPage) Evaluate(ctx context.Context, script string) (dom.Evaluation, error) {
+func (p *batchPage) Evaluate(ctx context.Context, _ *seam.BrowserReadContext, script string) (dom.Evaluation, error) {
 	if err := ctx.Err(); err != nil {
 		return dom.Evaluation{}, err
 	}
@@ -85,7 +82,7 @@ func (p *batchPage) Evaluate(ctx context.Context, script string) (dom.Evaluation
 	return dom.Evaluation{Context: p.document, Type: "number", Value: "1"}, nil
 }
 
-func (p *batchPage) SelectOption(_ context.Context, selector, _, _, _ string) (dom.OptionSelection, error) {
+func (p *batchPage) SelectOption(_ context.Context, _ *seam.BrowserReadContext, selector, _, _, _ string) (dom.OptionSelection, error) {
 	p.record("select " + selector)
 	return dom.OptionSelection{Context: p.document, Matched: true, Verified: true}, nil
 }

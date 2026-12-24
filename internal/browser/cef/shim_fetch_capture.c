@@ -2,7 +2,6 @@
 
 #include "shim_internal.h"
 #include "shim_fetch.h"
-#include "shim_fetch_prefs.h"
 #include "shim_site_policy.h"
 
 /* Windowless agent captures use the same navigation fence as visible tabs.
@@ -18,11 +17,6 @@ static void shim_fetch_capture_navigation(cef_browser_t* browser, cef_frame_t* f
 void shim_fetch_capture_committed(cef_browser_t* browser, cef_frame_t* frame, int error) {
   shim_fetch_capture_navigation(browser, frame);
   shim_file_frame_committed(browser, frame, error);
-  /* A failed navigation puts Chromium's error page in the frame and has no load
-   * start; an aborted one replaced nothing. */
-  if (error == ERR_ABORTED || browser == NULL || frame == NULL || !frame->is_main(frame)) return;
-  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
-  if (h != 0 && !shim_fetch_frame_is_placeholder(h, frame)) shim_emit_event(h, SHIM_EV_FETCH_COMMIT, NULL, 0);
 }
 
 static int CEF_CALLBACK f_before_browse(cef_request_handler_t* self,

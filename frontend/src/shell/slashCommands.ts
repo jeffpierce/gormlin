@@ -34,6 +34,11 @@ export function slashRows(draft: string, showAll: boolean): readonly SlashRow[] 
   return common.length === 0 ? matches : [...common, SLASH_ALL_ROW];
 }
 
+/** The shell runs this text itself and never sends it to the agent, so it needs no model. */
+export function runsInShell(text: string): boolean {
+  return SLASH_COMMANDS.some((command) => command.handler === 'frontend' && command.text === text.trim());
+}
+
 /** The draft text choosing a command inserts; a command that takes a message gets a trailing space. */
 export function slashInsertText(command: SlashCommand): string {
   return command.takes_message ? `${command.text} ` : command.text;

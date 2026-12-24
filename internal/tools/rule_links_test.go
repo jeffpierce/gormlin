@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -43,13 +44,6 @@ func takesLink(path string) map[string]map[string]any {
 	}
 }
 
-func takesFolder(path string) map[string]map[string]any {
-	return map[string]map[string]any{
-		"delete folder": {"action": "delete", "path": path, "recursive": true},
-		"move folder":   {"action": "move", "source": path, "destination": "from/gone"},
-	}
-}
-
 // refusesAll requires that no call changes anything or asks, and that the
 // refusal does not say where a link leads. named is what it has to say.
 func (c *linkCase) refusesAll(why, named string, calls map[string]map[string]any) {
@@ -79,67 +73,6 @@ func (c *linkCase) everything() string {
 
 const insideWords = "The operator's permission rules protect something inside this folder."
 
-func (c *linkCase) refusesLinkAndFolder(why, link, rule string) {
-	c.t.Helper()
-	c.refusesAll(why, "the operator's rule [", takesLink(link))
-	c.refusesAll(why, rule, takesLink(link))
-	if folder := filepath.Dir(link); folder != "." {
-		c.refusesAll(why, insideWords, takesFolder(folder))
-	}
-}
-
-func TestDeniedPathKeepsTheLinksItGoesThrough(t *testing.T) {
-	eachLinkCase(t, func(c *linkCase) {
-		for why, rule := range map[string]string{"through the link": "hold/current/private", "the link itself": "hold/current",
-			"a path that does not exist yet": "hold/current/later/x.txt"} {
-			c.rules = nil
-			c.rule("fs", c.at(rule), seam.PermissionDeny)
-			c.refusesLinkAndFolder(why, "hold/current", filepath.FromSlash(rule))
-		}
-	})
-}
-
-// The rule still names the path when the link leads to nothing for now.
-func TestDeniedPathKeepsALinkThatLeadsNowhere(t *testing.T) {
-	eachLinkCase(t, func(c *linkCase) {
-		c.rule("fs", c.at("hold/current/private"), seam.PermissionDeny)
-		c.must(os.Rename(c.at("v1"), c.at("v2")))
-		calls := takesFolder("hold")
-		calls["delete"] = takesLink("hold/current")["delete"]
-		c.refusesAll("leads nowhere", "", calls)
-	})
-}
-
-func TestDeniedPathKeepsEveryLinkOfAChain(t *testing.T) {
-	eachLinkCase(t, func(c *linkCase) {
-		writeFixtureFile(t, c.at("ways/plain.txt"), "plain")
-		c.must(c.link(c.at("v1"), c.at("ways/second")))
-		c.must(c.link(c.at("ways/second"), c.at("first")))
-		c.rule("fs", c.at("first/private"), seam.PermissionDeny)
-		c.refusesLinkAndFolder("the first link", "first", filepath.FromSlash("first/private"))
-		c.refusesLinkAndFolder("the second link", "ways/second", filepath.FromSlash("first/private"))
-	})
-}
-
-// One card for the link itself. Inside a folder an Ask counts as not allowed,
-// as for everything else a folder takes along.
-func TestAskOnAPathThroughALinkIsAskedAboutTheLink(t *testing.T) {
-	eachLinkCase(t, func(c *linkCase) {
-		for _, rule := range []string{"hold/current/private", "hold/current"} {
-			c.rules = nil
-			c.rule("fs", c.at(rule), seam.PermissionAsk)
-			c.refusesAll("ask", insideWords, takesFolder("hold"))
-			for name, args := range takesLink("hold/current") {
-				c.asked = 0
-				c.goes(name+", asked for "+rule, "hold/current", args)
-				if c.asked != 1 {
-					c.t.Errorf("%s: asked %d times for %s", name, c.asked, rule)
-				}
-			}
-		}
-	})
-}
-
 // goes requires that the call takes the link away and leaves what it leads to.
 // It puts the link back.
 func (c *linkCase) goes(why, link string, args map[string]any) {
@@ -164,7 +97,34 @@ func (c *linkCase) goes(why, link string, args map[string]any) {
 	writeFixtureFile(c.t, c.at("from/s.txt"), "source inside")
 }
 
-// Only the link goes, so where it leads does not matter when no rule needs it.
+// A rule on a path through a link holds for the folder the link led to when the
+// rule was saved, also once the link is gone and the rules are saved again.
+func TestRuleHoldsWhenItsLinkIsGone(t *testing.T) {
+	eachLinkCase(t, func(c *linkCase) {
+		save := func() {
+			c.t.Helper()
+			saved, err := config.ApplyAlwaysAllow(seam.SecurityConfig{Permissions: c.rules}, seam.AlwaysAllowEdit{Stands: func([]seam.PermissionRule) bool { return true }})
+			c.must(err)
+			c.rules = saved.Permissions
+		}
+		c.rule("fs.read", c.at("hold/current/private"), seam.PermissionDeny)
+		save()
+		for name, args := range takesLink("hold/current") {
+			c.goes(name, "hold/current", args)
+		}
+		if result := c.call("fs", takesLink("hold/current")["delete"]); result.IsError || c.asked != 0 {
+			c.t.Fatalf("asked %d times: %s", c.asked, result.Content)
+		}
+		for range 2 {
+			if result := c.call("fs", map[string]any{"action": "read", "path": "v1/private/x.txt"}); !result.IsError {
+				c.t.Errorf("the closed file was read: %s", result.Content)
+			}
+			save()
+		}
+	})
+}
+
+// Only the link goes, so where it leads does not matter.
 func TestLinkIntoADeniedFolderCanGo(t *testing.T) {
 	eachLinkCase(t, func(c *linkCase) {
 		c.must(c.link(c.at("v1"), c.at("loose")))
@@ -186,71 +146,6 @@ func TestLinkInADeniedFolderStays(t *testing.T) {
 			c.rule("fs.delete", strings.ToUpper(c.at("hold/current")), seam.PermissionAlwaysAllow)
 			c.goes("an Always allow on the link", "hold/current", takesLink("hold/current")["delete"])
 		}
-	})
-}
-
-// An Always allow says yes to its own place only. Through a link it opens
-// nothing, and one on where the link lies does not answer for a rule that
-// protects what the link leads to.
-func TestAlwaysAllowThroughALinkOpensNothing(t *testing.T) {
-	eachLinkCase(t, func(c *linkCase) {
-		for name, args := range takesLink("hold/current") {
-			action := "fs." + args["action"].(string)
-			calls := map[string]map[string]any{name: args}
-			c.rules = nil
-			c.rule("fs", c.at("hold"), seam.PermissionDeny)
-			c.rule(action, c.at("hold/current/private"), seam.PermissionAlwaysAllow)
-			c.refusesAll("an Always allow through the link", "the operator's rule [", calls)
-			c.rules = nil
-			c.rule("fs", c.at("hold/current/private"), seam.PermissionDeny)
-			c.rule(action, c.at("hold"), seam.PermissionAlwaysAllow)
-			c.refusesAll("an Always allow on the folder of the link", "the operator's rule [", calls)
-		}
-		// An Always allow that names a path in a denied folder does not hold the link.
-		c.rules = nil
-		c.rule("fs", c.at("v1"), seam.PermissionDeny)
-		c.rule("fs", c.at("hold/current/private"), seam.PermissionAlwaysAllow)
-		c.rule("fs", c.at("hold/current"), seam.PermissionAlwaysAllow)
-		if result := c.call("fs", takesFolder("hold")["delete folder"]); result.IsError {
-			c.t.Errorf("only an Always allow goes through the link: %s", result.Content)
-		}
-	})
-}
-
-// A rule for another agent says nothing about the call.
-func TestLinkGoesWhenTheRuleIsAboutSomethingElse(t *testing.T) {
-	eachLinkCase(t, func(c *linkCase) {
-		c.rules = []seam.PermissionRule{{Subject: "fs", Agent: "astra", Scope: "path:" + c.at("hold/current/private"), Level: seam.PermissionDeny}}
-		c.rules = append(c.rules, seam.PermissionRule{Subject: "fs.read", Agent: "astra", Scope: "path:" + c.at("hold/current"), Level: seam.PermissionAsk})
-		if result := c.call("fs", takesLink("hold/current")["delete"]); result.IsError || c.asked != 0 {
-			c.t.Error(result.Content, c.asked)
-		}
-	})
-}
-
-// A worker's checkout is judged as the operator's project: the links on the way
-// to what a rule names there are kept in the checkout, and in the project.
-func TestDeniedPathKeepsTheLinkInAWorkersCheckout(t *testing.T) {
-	eachLinkCase(t, func(c *linkCase) {
-		operator := filepath.Join(filepath.Dir(c.project), "own", "operator")
-		writeFixtureFile(c.t, filepath.Join(operator, "v1", "private", "x.txt"), "operator's")
-		writeFixtureFile(c.t, filepath.Join(operator, "hold", "plain.txt"), "plain")
-		c.must(c.link(filepath.Join(operator, "v1"), filepath.Join(operator, "hold", "current")))
-		c.must(c.link(c.at("v1"), c.at("loose")))
-		c.astra("fs", filepath.Join(operator, "hold", "current", "private"), seam.PermissionDeny)
-		c.asWorker(operator, c.project)
-		refused := takesLink("hold/current")
-		c.refusesAll("in the checkout", "", refused)
-		c.refusesAll("in the checkout", insideWords, takesFolder("hold"))
-		if c.tier == seam.PermissionTierFull {
-			c.refusesAll("in the operator's project", "", takesLink(filepath.Join(operator, "hold", "current")))
-			c.refusesAll("in the operator's project", insideWords, takesFolder(filepath.Join(operator, "hold")))
-		}
-		if result := c.call("fs", takesLink("loose")["delete"]); result.IsError {
-			c.t.Errorf("a link no rule goes through: %s", result.Content)
-		}
-		c.must(os.Remove(filepath.Join(operator, "hold", "current")))
-		c.refusesAll("the operator's project does not have the link", "", refused)
 	})
 }
 

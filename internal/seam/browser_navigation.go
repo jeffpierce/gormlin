@@ -17,9 +17,6 @@ type BrowserObservation struct {
 	HTTPStatus int    `json:"http_status,omitempty"`
 	URL        string `json:"url,omitempty"`
 	Title      string `json:"title,omitempty"`
-	// TitleFromFile: a local page reported Title, maybe one the tab has left;
-	// host-side only.
-	TitleFromFile bool `json:"-"`
 	// TitleObserved is false from a new document until that document reports
 	// its own title; Title is then empty rather than the previous page's.
 	TitleObserved bool      `json:"title_observed"`
