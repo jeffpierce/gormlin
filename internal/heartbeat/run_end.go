@@ -2,7 +2,6 @@ package heartbeat
 
 import (
 	"context"
-	"errors"
 	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -28,29 +27,15 @@ func badEnd(o seam.HeartbeatOccurrence) (seam.HeartbeatResolution, bool) {
 	return "", false
 }
 
-func namesBadRun(schedule *seam.HeartbeatSchedule, o *seam.HeartbeatOccurrence) bool {
-	return schedule.BadRun != nil && schedule.BadRun.OccurrenceID == o.OccurrenceID
-}
-
-// noteEndLocked keeps the schedule's bad run: a bad end starts the streak or
-// becomes its latest run, a completed run ends it, and so does the operator's
-// release of the named run or the schedule's latest run. Cancellation alone
-// leaves the alert unchanged.
+// noteEndLocked keeps the schedule's bad run: a bad end becomes it, and a
+// completed run or the operator's release of a run clears it. Cancellation
+// alone leaves it unchanged.
 func (s *Store) noteEndLocked(schedule *seam.HeartbeatSchedule, o *seam.HeartbeatOccurrence) {
 	resolution, bad := badEnd(*o)
 	switch {
 	case bad:
-		run := seam.HeartbeatBadRun{FirstOccurrenceID: o.OccurrenceID, Since: o.UpdatedAt, OccurrenceID: o.OccurrenceID, Resolution: resolution, Reason: o.HoldReason}
-		if prior := schedule.BadRun; prior != nil {
-			run.FirstOccurrenceID, run.Since = prior.FirstOccurrenceID, prior.Since
-		}
-		schedule.BadRun = &run
-	case schedule.BadRun == nil:
-		return
-	case o.Resolution == seam.HeartbeatResolutionCompleted, o.Resolution == seam.HeartbeatResolutionOperatorReleased && (namesBadRun(schedule, o) || schedule.LastOccurrenceID == o.OccurrenceID):
-		if !namesBadRun(schedule, o) && o.Resolution == seam.HeartbeatResolutionOperatorReleased {
-			s.log.Info("heartbeat.prior_alert_cleared", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "bad_occurrence_id", schedule.BadRun.OccurrenceID, "cause", "latest_run_released")
-		}
+		schedule.BadRun = &seam.HeartbeatBadRun{Since: o.UpdatedAt, OccurrenceID: o.OccurrenceID, Resolution: resolution, Reason: o.HoldReason}
+	case schedule.BadRun != nil && (o.Resolution == seam.HeartbeatResolutionCompleted || o.Resolution == seam.HeartbeatResolutionOperatorReleased):
 		schedule.BadRun = nil
 	default:
 		return
@@ -58,29 +43,15 @@ func (s *Store) noteEndLocked(schedule *seam.HeartbeatSchedule, o *seam.Heartbea
 	s.alertsMoved = true
 }
 
-// warnBadEnd is the one warning for a run that ended badly.
-func (s *Store) warnBadEnd(o seam.HeartbeatOccurrence) {
-	if resolution, bad := badEnd(o); bad {
-		s.log.Warn("heartbeat.run_ended_badly", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "resolution", string(resolution),
-			"cause", o.HoldReason, "effect", "this run is over and does not block the schedule's next due run; the operator has one alert for it until a run completes")
-	}
-}
-
 // NoteQueueFailure keeps, in this process, why the last try to queue a pending
 // run failed, so its end can name the last cause. It is not saved: a save wakes
 // the scheduler, which would try again before its backoff.
-func (s *Store) NoteQueueFailure(principal, occurrenceID seam.OpaqueID, cause string) error {
+func (s *Store) NoteQueueFailure(occurrenceID seam.OpaqueID, cause string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	o, err := s.occurrenceLocked(string(principal), string(occurrenceID))
-	if err != nil {
-		return err
+	if o := s.occurrences[string(occurrenceID)]; o != nil {
+		o.HoldReason = cause
 	}
-	if o.State != seam.HeartbeatOccurrencePending {
-		return errors.New("heartbeat: occurrence is not waiting to be queued")
-	}
-	o.HoldReason = cause
-	return nil
 }
 
 // BadRuns is every schedule of the principal whose last bad run no later run

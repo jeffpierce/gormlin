@@ -22,7 +22,9 @@ type fireCandidate struct {
 }
 
 // fireRuleLocked is what a notice does to one matching schedule before busy
-// is known: dropped_paused, coalesced, dropped_busy (its own wake is open),
+// is known: dropped_paused, coalesced, dropped_busy (its own wake is open; a
+// run that could not be queued yet does not count, since a watch has no other
+// due time that would end it),
 // or "" with needBusy=true when while_busy=drop still has to ask the
 // conversation, or "" with needBusy=false when it fires.
 func (s *Store) fireRuleLocked(item *seam.HeartbeatSchedule) (outcome seam.HeartbeatFireOutcome, cause string, needBusy bool) {
@@ -35,10 +37,18 @@ func (s *Store) fireRuleLocked(item *seam.HeartbeatSchedule) (outcome seam.Heart
 		return seam.HeartbeatFireCoalesced, "already_due", false
 	case item.Trigger.WhileBusy == seam.HeartbeatWhileBusyHold:
 		return "", "", false
-	case s.occurrenceOpen(string(item.PrincipalID), string(item.ScheduleID)):
+	case s.occurrenceOpen(string(item.PrincipalID), string(item.ScheduleID)) && !s.runUnqueuedLocked(item):
 		return seam.HeartbeatFireDroppedBusy, "wake_open", false
 	}
 	return "", "", true
+}
+
+// runUnqueuedLocked reports whether the schedule's last run is claimed and a
+// try to queue it failed. A run claimed a moment ago has no failed try and
+// still counts as open.
+func (s *Store) runUnqueuedLocked(item *seam.HeartbeatSchedule) bool {
+	o := s.occurrences[string(item.LastOccurrenceID)]
+	return o != nil && o.State == seam.HeartbeatOccurrencePending && o.Resolution == "" && o.HoldReason != ""
 }
 
 // triggerNoticeMatches reports whether a notice of kind names t: the kind must
@@ -63,9 +73,8 @@ func triggerNoticeMatches(t *seam.HeartbeatTrigger, kind seam.HeartbeatTriggerKi
 // mutex released: matches are snapshotted, busy is asked, and the apply
 // re-locks and takes only schedules whose revision did not change in
 // between. A schedule edited (or paused, or deleted) meanwhile is reported
-// coalesced with cause schedule_changed and not fired: every edit saves a
-// trigger schedule as not due, so the edit wins exactly as it would had it
-// landed just after the notice, and re-asking busy could loop unbounded.
+// coalesced with cause schedule_changed and not fired: the busy answer was
+// for the schedule before the edit, and re-asking could loop unbounded.
 // Same-revision schedules are re-checked against the rules above, since a
 // concurrent notice or claim does not change the revision. A nil busy is
 // read as "not busy".

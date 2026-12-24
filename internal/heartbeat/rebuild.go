@@ -16,7 +16,7 @@ const RestartHoldReason = "process_restart_before_run"
 // with the schedule (last occurrence, due sequence, wake origin, hold reason,
 // resolution), so reads of it and the hold it left survive a restart. An
 // occurrence claimed but never queued stays pending, so this process goes on
-// queueing it in the time it has left. One that was queued stays open as well:
+// queueing it until the next run is due. One that was queued stays open as well:
 // only the inbox knows whether it can still run, and the scheduler asks it
 // (runtime_reconcile.go). Historical fields remain empty for legacy settings
 // without a claim snapshot, whose unresolved occurrence is always marked held
@@ -49,9 +49,6 @@ func (s *Store) rebuildLastSnapshot(saved *seam.HeartbeatSchedule, claim claimSn
 		o.State = seam.HeartbeatOccurrenceHeld
 	case o.WakeOriginID == "" && claim.OccurrenceID != "":
 		o.State = seam.HeartbeatOccurrencePending
-		if claim.Paused || !saved.Enabled {
-			o.HoldReason = PausedBeforeQueue
-		}
 		// This process queues it, so its wake will be this process's own.
 		delete(s.restored, string(o.OccurrenceID))
 	case claim.OccurrenceID != "":

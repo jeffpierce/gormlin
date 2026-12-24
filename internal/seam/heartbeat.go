@@ -80,16 +80,13 @@ type HeartbeatSchedule struct {
 	UpdatedAt      time.Time           `json:"updated_at"`
 }
 
-// HeartbeatBadRun is a schedule's current streak of runs that ended badly. The
-// first run and Since name the streak, so it raises one alert however many
-// runs follow; the other fields describe its latest run. A value is never
-// changed in place: readers share it.
+// HeartbeatBadRun is a schedule's latest run that ended badly, at Since. A
+// value is never changed in place: readers share it.
 type HeartbeatBadRun struct {
-	FirstOccurrenceID OpaqueID            `json:"first_occurrence_id"`
-	Since             time.Time           `json:"since"`
-	OccurrenceID      OpaqueID            `json:"occurrence_id"`
-	Resolution        HeartbeatResolution `json:"resolution"`
-	Reason            string              `json:"reason"`
+	Since        time.Time           `json:"since"`
+	OccurrenceID OpaqueID            `json:"occurrence_id"`
+	Resolution   HeartbeatResolution `json:"resolution"`
+	Reason       string              `json:"reason"`
 }
 
 const (
@@ -152,7 +149,6 @@ type HeartbeatScheduleClaim struct {
 	CurrentBinding          WorkBindingIntent      `json:"current_binding"`
 	CurrentRouteModel       *RouteModelCoordinate  `json:"current_route_model,omitempty"`
 	QualifiedConfigRevision uint64                 `json:"qualified_config_revision"`
-	QualificationCause      string                 `json:"qualification_cause,omitempty"`
 }
 
 type HeartbeatOccurrence struct {

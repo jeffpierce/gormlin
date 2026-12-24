@@ -82,17 +82,11 @@ func (s *Store) restoreDurableInbox(ctx context.Context) error {
 	// The conversation each item goes on is read before flight.mu is taken;
 	// whether that conversation is listed, archived or gone is read under it
 	// (replayInbox).
-	var withdrawn []seam.InboxItem
-	targets := make([]inboxReplayTarget, len(lines))
+	targets := make([]seam.OpaqueID, len(lines))
 	for i, line := range lines {
-		if s.scheduleWithdrawn(line) {
-			targets[i].withdrawn = true
-			withdrawn = append(withdrawn, *line.Item)
-			continue
-		}
-		targets[i].id = line.Item.ConversationID
+		targets[i] = line.Item.ConversationID
 		if line.Item.State != seam.InboxStateFailed {
-			targets[i].id = s.rolloverTarget(ctx, targets[i].id)
+			targets[i] = s.rolloverTarget(ctx, targets[i])
 		}
 	}
 	n, holds, deleted := s.replayInbox(ctx, f, q, lines, targets, transferErr == nil)
@@ -100,19 +94,11 @@ func (s *Store) restoreDurableInbox(ctx context.Context) error {
 	// message stays held for review after the conversation comes back.
 	holdArchivedInbox(s.homes, holds)
 	s.settleInboxQueued(deleted, inboxCauseDeleted)
-	q.noteEnds(deleted, inboxCauseDeleted)
-	s.settleInboxQueued(withdrawn, "source_withdrawn")
-	q.noteEnds(withdrawn, "source_withdrawn")
 	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "replayed", n.replayed,
 		"held_for_review", n.held, "followed_rollover", n.followed, "settled", read.settled, "conversation_deleted", len(deleted),
 		"source_owned", n.sourceOwned, "already_live", n.alreadyLive, "skipped_lines", read.skipped, "lines", read.lines, "bytes_read", read.bytes,
 		"read_ms", read.elapsed.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds(), "path", q.path, "complete", transferErr == nil)
 	return transferErr
-}
-
-type inboxReplayTarget struct {
-	id        seam.OpaqueID
-	withdrawn bool
 }
 
 type inboxReplayCounts struct{ replayed, held, followed, alreadyLive, sourceOwned int }
@@ -129,7 +115,7 @@ type inboxReplayCounts struct{ replayed, held, followed, alreadyLive, sourceOwne
 // held for review) or finds the item in memory afterwards and holds it
 // itself; a delete likewise settles it either way. No item lands pending on a
 // conversation archived or deleted after it was looked at.
-func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueLog, lines []inboxQueueLine, targets []inboxReplayTarget, complete bool) (inboxReplayCounts, []inboxQueueLine, []seam.InboxItem) {
+func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueLog, lines []inboxQueueLine, targets []seam.OpaqueID, complete bool) (inboxReplayCounts, []inboxQueueLine, []seam.InboxItem) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.restored = complete
@@ -145,10 +131,7 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 			n.sourceOwned++ // its merge or goal owner puts it back, or withdrew it
 			continue
 		}
-		if targets[i].withdrawn {
-			continue
-		}
-		place := s.conversationPlaceOf(targets[i].id)
+		place := s.conversationPlaceOf(targets[i])
 		if place == placeArchived && f.takeUnreadNoticeLocked(*line.Item, inboxCauseArchived) ||
 			place == placeGone && f.takeUnreadNoticeLocked(*line.Item, inboxCauseDeleted) {
 			continue
@@ -164,8 +147,8 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 		}
 		item.OperationID, item.Boundary, item.Sequence = "", "", 0
 		from := item.ConversationID
-		if targets[i].id != from {
-			item.ConversationID = targets[i].id
+		if targets[i] != from {
+			item.ConversationID = targets[i]
 			n.followed++
 		}
 		switch {

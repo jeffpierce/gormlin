@@ -35,7 +35,6 @@ type Service struct {
 	claimPass func(time.Time)
 	// admitWake is Conversations.AdmitInboxWake; tests make it fail.
 	admitWake func(context.Context, *conversation.WorkProducer, seam.WakeCreateCommand) (seam.WakeAdmission, error)
-	names     agentNames
 }
 
 func New(ctx context.Context, cfg Config) (*Service, error) {

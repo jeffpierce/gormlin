@@ -95,24 +95,22 @@ func nonReplayableThinkingReason(block seam.ContentBlock, binding seam.BindingCo
 // OmittedParts counts what one request left out of its blocks because another
 // provider made it or Claude cannot take it.
 type OmittedParts struct {
-	ForeignParts int // another provider's opaque parts; the block's own content is sent
+	ForeignParts int // opaque parts that do not belong; the block's own content is sent
 	EmptyText    int // assistant text blocks without a visible character (foldBlank)
 }
 
-// strip leaves another provider's opaque part off one block: it means nothing
-// to Claude, and the block's text, call or image is sent as if it were not
-// there. send=false leaves out that provider's reasoning. Only the formats
-// other providers write are foreign: Claude's own part on a block that cannot
-// have it, and a part whose format is blank or unknown, stay and are refused
-// as damage (translateContentBlock).
+// strip leaves an opaque part that does not belong on one block off it, whoever
+// wrote it: the block's text, call or image is sent as if it were not there.
+// send=false leaves out another provider's reasoning.
 func (o *OmittedParts) strip(block seam.ContentBlock) (seam.ContentBlock, bool) {
 	part := block.ProviderPart
-	if part == nil || part.Format != seam.GeminiThoughtSignatureV1 && part.Format != seam.OpenAIEncryptedReasoningV1 {
+	reasoning := block.Type == seam.ContentBlockReasoning
+	if part == nil || reasoning && part.Format != seam.GeminiThoughtSignatureV1 && part.Format != seam.OpenAIEncryptedReasoningV1 {
 		return block, true
 	}
 	o.ForeignParts++
 	block.ProviderPart = nil
-	return block, block.Type != seam.ContentBlockReasoning
+	return block, !reasoning
 }
 
 // foldBlank takes assistant text without a visible character, which Claude
@@ -121,7 +119,7 @@ func (o *OmittedParts) strip(block seam.ContentBlock) (seam.ContentBlock, bool) 
 // the end of the text before it or, through lead, on the front of the text
 // after it. With no text beside it, it separates nothing and is left out.
 func (o *OmittedParts) foldBlank(role string, block seam.ContentBlock, lead string, current []apiContentBlock) (seam.ContentBlock, string, bool) {
-	if role != "assistant" || block.Type != seam.ContentBlockText || block.ProviderPart != nil {
+	if role != "assistant" || block.Type != seam.ContentBlockText {
 		return block, "", true
 	}
 	if strings.TrimSpace(block.Text) != "" {

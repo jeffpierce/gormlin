@@ -51,7 +51,7 @@ func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.He
 	if err = s.valid(); err != nil {
 		return out, err
 	}
-	if !validID(principal) || !validID(cmd.CommandID) || !validID(cmd.ScheduleID) || cmd.Now.IsZero() || !validCoordinate(cmd.CurrentDestination, cmd.CurrentDestination.StandingAgentID) || !validSelection(cmd.CurrentBinding, cmd.CurrentRouteModel) || (cmd.QualifiedConfigRevision == 0 && cmd.QualificationCause == "") {
+	if !validID(principal) || !validID(cmd.CommandID) || !validID(cmd.ScheduleID) || cmd.Now.IsZero() || !validCoordinate(cmd.CurrentDestination, cmd.CurrentDestination.StandingAgentID) || !validSelection(cmd.CurrentBinding, cmd.CurrentRouteModel) || cmd.QualifiedConfigRevision == 0 {
 		return out, errors.New("heartbeat: claim coordinates are invalid")
 	}
 	s.mu.Lock()
@@ -74,7 +74,7 @@ func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.He
 	}
 	// The scheduler qualifies the fixed destination only. Provider selection is
 	// resolved by the common inbox turn, independently of schedule provenance.
-	hold := cmd.QualificationCause
+	var hold string
 	if cmd.CurrentDestination.ConversationID != schedule.Destination.ConversationID || cmd.CurrentDestination.StandingAgentID != schedule.Destination.StandingAgentID {
 		hold = "destination_changed"
 	}
@@ -106,6 +106,5 @@ func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.He
 		return out, err
 	}
 	s.log.Info("heartbeat.occurrence_claimed", append([]any{"schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "due_sequence", o.DueSequence, "due_at", o.DueAt, "state", string(o.State), "hold_reason", o.HoldReason, "next_due_at", schedule.NextDueAt, "last_claimed_at", schedule.LastClaimedAt}, timingFields(schedule)...)...)
-	s.warnBadEnd(o)
 	return seam.HeartbeatClaimResult{Claimed: true, Occurrence: &o}, nil
 }

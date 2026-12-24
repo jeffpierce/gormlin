@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -124,7 +123,7 @@ func decodeSubscriptionModels(raw []byte) ([]seam.ProviderModel, error) {
 				if !seam.ValidReasoningEffort(option.ReasoningEffort) || option.ReasoningEffort == seam.ProviderDefaultEffort {
 					return nil, errors.New("openai subscription: invalid effort option")
 				}
-				if !subscriptionResponsesEffort(item.Slug, option.ReasoningEffort) {
+				if !subscriptionResponsesEffort(option.ReasoningEffort) {
 					continue
 				}
 				supported := true
@@ -134,7 +133,7 @@ func decodeSubscriptionModels(raw []byte) ([]seam.ProviderModel, error) {
 				if !seam.ValidReasoningEffort(item.DefaultReasoningEffort) {
 					return nil, errors.New("openai subscription: invalid default effort")
 				}
-				if subscriptionResponsesEffort(item.Slug, item.DefaultReasoningEffort) {
+				if subscriptionResponsesEffort(item.DefaultReasoningEffort) {
 					effort.Default = item.DefaultReasoningEffort
 				}
 			}
@@ -145,14 +144,10 @@ func decodeSubscriptionModels(raw []byte) ([]seam.ProviderModel, error) {
 	return out, nil
 }
 
-// The Codex catalog includes levels the subscription Responses endpoint rejects.
-func subscriptionResponsesEffort(model, level string) bool {
-	switch level {
-	case "none", "minimal", "low", "medium", "high", "xhigh", "max":
-		return true
-	}
-	slog.Debug("subscription Responses excluded unsupported effort", "module", "provider.openai", "model", model, "effort", level)
-	return false
+// The Codex catalog lists two levels the subscription Responses endpoint is
+// known to refuse (gormlin_bugs:750).
+func subscriptionResponsesEffort(level string) bool {
+	return level != "ultra" && level != "persistent"
 }
 
 func validSubscriptionText(s string, limit int) bool {

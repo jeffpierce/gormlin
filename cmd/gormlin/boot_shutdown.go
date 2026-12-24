@@ -30,10 +30,12 @@ const (
 // only thing it proves is that nobody is reading stderr any more.
 func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, afterHomesClose ...func()) int {
 	code := exitOK
-	pending := closeBootHomes(log, l)
-	if len(pending) > 0 {
+	homesErr := closeBootHomes(log, l)
+	if homesErr != nil {
 		code = exitFailure
-		noteShutdownIncomplete(pending) // the jobs authority or a usage write did not end: not a clean end
+	}
+	if homesErr != nil {
+		noteShutdownIncomplete([]string{"homes-close"}) // the jobs authority did not drain: not a clean end
 	}
 	recordExitClean("shutdown", false) // the last step of the shutdown: clean, or shutdown_incomplete when a wait ran out
 	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "shutdown-diag",
@@ -47,7 +49,7 @@ func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, std
 		code = exitFailure
 	}
 	// Ownership lasts through the final diagnostic write/flush.
-	if len(pending) == 0 {
+	if mayReleaseProfile(l) {
 		for _, closeOwner := range afterHomesClose {
 			closeOwner()
 		}
@@ -88,8 +90,8 @@ func failBoot(ctx context.Context, log *slog.Logger, stage string, err error, l 
 		alert = showBootAlert(log, stage, err, logPath, nil)
 	}
 	alertWaitMs := time.Since(alertStarted).Milliseconds()
-	pending := closeBootHomes(log, l)
-	if len(pending) > 0 {
+	homesErr := closeBootHomes(log, l)
+	if homesErr != nil {
 		code = exitFailure
 	}
 	// The last line the file log gets: the process is about to return this
@@ -102,7 +104,7 @@ func failBoot(ctx context.Context, log *slog.Logger, stage string, err error, l 
 			code = exitFailure
 		}
 	}
-	if len(pending) == 0 {
+	if mayReleaseProfile(l) {
 		for _, closeOwner := range afterHomesClose {
 			closeOwner()
 		}
@@ -115,48 +117,28 @@ func failBoot(ctx context.Context, log *slog.Logger, stage string, err error, l 
 	return code
 }
 
-// closeBootHomes returns the stages that did not end in time. While there are
-// any, the profile stays with this process until it exits.
-func closeBootHomes(log *slog.Logger, l *homes.Homes) (pending []string) {
+func closeBootHomes(log *slog.Logger, l *homes.Homes) error {
 	if l == nil {
 		return nil
 	}
+	// After the homes close, so also after the last usage writer.
+	defer func() {
+		if err := l.Usage.WriteHeldAtExit(usageHeldTimeout); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				l.HoldProfile() // that write still has the month file; the end of the process releases the profile
+			}
+			log.Error("held usage lines not written at exit", "module", "cli", "receipt", true, "stage", "usage-held-lines", "error", err.Error(),
+				"effect", "usage lines still held in memory may be missing from history")
+		}
+	}()
 	ctx, cancel := context.WithTimeout(context.Background(), homesDrainTimeout)
 	defer cancel()
 	if err := l.CloseWithin(ctx); err != nil {
 		log.Error("jobs authority did not drain", "module", "jobs", "receipt", true, "stage", "homes-close", "error", err.Error(), "effect", "profile ownership retained until process exit")
-		pending = append(pending, "homes-close")
-	} else {
-		log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "homes-close")
+		return err
 	}
-	// This runs whether or not the homes drained. It is after the last usage
-	// writer: the window has returned, and its teardown stopped the
-	// turns, the billing poll and the bridge that takes operator charges, and
-	// CloseWithin has just waited for the homes' background work. Only a writer
-	// whose own shutdown wait ran out, which the log already names, can come
-	// later, and the usage log refuses it. The log file is still open.
-	if !writeHeldUsage(log, l) {
-		pending = append(pending, "usage-held-lines")
-	}
-	return pending
-}
-
-// writeHeldUsage gives usage lines their month file refused one last write, and
-// says how many it saved. usagelog names each line it could not. false: a usage
-// write is still running, and it could overwrite what a new owner of the profile
-// writes to the same month file, so the profile is not released.
-func writeHeldUsage(log *slog.Logger, l *homes.Homes) bool {
-	count, err := l.Usage.WriteHeldAtExit(usageHeldTimeout)
-	if err != nil {
-		l.HoldProfile()
-		log.Error("a usage write did not end at exit", "module", "cli", "receipt", true, "stage", "usage-held-lines",
-			"written", count.Written, "lost", count.Lost, "unconfirmed", count.Unconfirmed, "error", err.Error(),
-			"effect", "profile ownership retained until process exit; usage lines still held in memory, if any, are lost")
-		return false
-	}
-	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "usage-held-lines",
-		"written", count.Written, "lost", count.Lost, "unconfirmed", count.Unconfirmed)
-	return true
+	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "homes-close")
+	return nil
 }
 
 func mayReleaseProfile(h *homes.Homes) bool {

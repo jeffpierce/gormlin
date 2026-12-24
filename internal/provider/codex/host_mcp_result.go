@@ -11,7 +11,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/untrustedcontent"
 )
 
 const maxHostMCPReplyBytes = 4 << 20
@@ -85,9 +84,6 @@ func hostMCPMetadata(result seam.ToolResult, requestKey string) map[string]any {
 
 func hostMCPResultFallback(result seam.ToolResult, requestKey, reason string) *hostMCPToolResult {
 	text := reason
-	if _, compact := provider.MCPModelSupplement(result.Metadata, result.OriginalResult, true); compact {
-		text += " " + untrustedcontent.Notice
-	}
 	if result.OriginalResult != nil {
 		text += " " + provider.ToolResultReadInstruction(*result.OriginalResult)
 	} else {
