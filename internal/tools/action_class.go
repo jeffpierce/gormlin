@@ -65,7 +65,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"jobs", "held_results"}: ActionRead, {"jobs", "held_result_resolve"}: ActionExternal,
 	{"jobs", "archive"}: ActionExternal, {"jobs", "unarchive"}: ActionExternal, {"jobs", "delete"}: ActionExternal, {"jobs", "archived"}: ActionRead, {"jobs", "archived_review"}: ActionRead,
 	{"agents", "conversation_main"}: ActionRead, {"agents", "conversation_list"}: ActionRead, {"agents", "conversation_archived"}: ActionRead, {"agents", "conversation_archive"}: ActionExternal,
-	{"agents", "conversation_unarchive"}: ActionExternal, {"agents", "conversation_delete"}: ActionExternal, {"teams", "post"}: ActionExternal,
+	{"agents", "conversation_unarchive"}: ActionExternal, {"agents", "conversation_delete"}: ActionExternal, {"agents", "conversation_set_model"}: ActionExternal, {"teams", "post"}: ActionExternal,
 	{"mcp", "status"}: ActionRead, {"mcp", "list_tools"}: ActionRead, {"mcp", "read_result"}: ActionRead,
 	{"mcp", "enable"}: ActionExternal, {"mcp", "disable"}: ActionExternal,
 	{"mcp", "reconnect"}: ActionExternal, {"mcp", "call"}: ActionExternal,
