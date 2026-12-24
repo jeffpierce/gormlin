@@ -62,7 +62,8 @@ func (s *Store) Advance(ctx context.Context, runID seam.OpaqueID, limit int) (in
 }
 
 // readyTaskIDs lists ready tasks, then held tasks that never had an attempt
-// and were not held within the last second.
+// and were not held within the last second. A task held because its worktree
+// could not be made waits for a Retry (worktree_hold.go).
 func (s *Store) readyTaskIDs(runID seam.OpaqueID) ([]seam.OpaqueID, error) {
 	var ids []seam.OpaqueID
 	err := s.read(runID, func(r *runDoc) error {
@@ -78,7 +79,7 @@ func (s *Store) readyTaskIDs(runID seam.OpaqueID) ([]seam.OpaqueID, error) {
 			switch {
 			case t.State == "ready":
 				ids = append(ids, t.ID)
-			case t.State == "held" && t.MergeConflict == nil && len(t.Attempts) == 0 && !recentlyHeld(r, t.ID, cutoff):
+			case t.State == "held" && t.MergeConflict == nil && (t.WorktreeHold == nil || !t.WorktreeHold.Held) && len(t.Attempts) == 0 && !recentlyHeld(r, t.ID, cutoff):
 				heldIDs = append(heldIDs, t.ID)
 			}
 		}
@@ -97,9 +98,8 @@ func recentlyHeld(r *runDoc, task seam.OpaqueID, cutoff time.Time) bool {
 	return false
 }
 
-// holdReadyTask marks a task that could not be admitted as held, with the
-// refusal's cause as the reason. Admission records merge conflicts separately.
-func (s *Store) holdReadyTask(runID, taskID seam.OpaqueID, cause error) error {
+// refusalReason is the refused start's cause as a task reason.
+func refusalReason(cause error) string {
 	reason := "admission_refused"
 	var typedErr seam.TypedError
 	if errors.As(cause, &typedErr) && typedErr.UnderlyingCause.Type != "" {
@@ -110,12 +110,24 @@ func (s *Store) holdReadyTask(runID, taskID seam.OpaqueID, cause error) error {
 	if len(reason) > limit {
 		reason = reason[:limit]
 	}
+	return reason
+}
+
+// holdReadyTask marks a task that could not be admitted as held, with the
+// refusal's cause as the reason. Admission records merge conflicts separately.
+func (s *Store) holdReadyTask(runID, taskID seam.OpaqueID, cause error) error {
+	reason := refusalReason(cause)
+	var notMade worktreeNotMade
+	worktree := errors.As(cause, &notMade)
 	return s.mutate(runID, func(r *runDoc) error {
 		t := r.task(taskID)
-		if r.StopRequested || t == nil || t.QueuedRetry != nil || t.MergeConflict != nil || (t.State != "ready" && t.State != "held") || t.Current != "" || len(t.Attempts) > 0 || (t.State == "held" && t.Reason == reason) {
+		if r.StopRequested || t == nil || t.QueuedRetry != nil || t.MergeConflict != nil || (t.State != "ready" && t.State != "held") || t.Current != "" || len(t.Attempts) > 0 || (!worktree && t.State == "held" && t.Reason == reason) {
 			return errNoChange
 		}
 		t.State, t.Reason = "held", reason
+		if worktree {
+			holdForWorktree(r, t, notMade.error)
+		}
 		r.appendLog("task_held", string(taskID), "", reason, "")
 		refreshRunState(r)
 		r.touch()

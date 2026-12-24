@@ -215,6 +215,7 @@ func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCom
 	// The catalog push goes out after hub.action is released (deferred calls run last-in first).
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
+	defer s.returnDAGNotices(ctx) // after hub.action is released and the agent has its new Main
 	hub.action.Lock()
 	defer hub.action.Unlock()
 	// The inbox queue log's items go back in memory first (once per process,

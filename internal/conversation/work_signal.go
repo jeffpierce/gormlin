@@ -32,6 +32,8 @@ const (
 	WorkChangeUnarchive WorkChange = "unarchive"
 	// WorkChangeTaskTurn: an open Jobs task may start its next turn now. Only the enrolled-work executor acts on it.
 	WorkChangeTaskTurn WorkChange = "task_turn"
+	// WorkChangeMain: an agent that had no Main got one. Only the DAG executor acts on it.
+	WorkChangeMain WorkChange = "main"
 )
 
 // workObservers is copy-on-write so a report never takes a lock a writer may already hold.

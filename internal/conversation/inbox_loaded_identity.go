@@ -69,6 +69,10 @@ func (s *Store) checkRetainedInboxIdentity(conversation, item seam.OpaqueID) err
 	if err != nil {
 		return err
 	}
+	return files.checkRetainedInboxIdentity(conversation, item)
+}
+
+func (files *TranscriptFiles) checkRetainedInboxIdentity(conversation, item seam.OpaqueID) error {
 	if state := files.openState(string(conversation)); state != nil {
 		return state.checkLoadedInboxIdentity(item)
 	}

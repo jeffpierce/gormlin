@@ -73,6 +73,7 @@ type Store struct {
 		CanCleanupWorktree(context.Context, seam.OpaqueID, seam.OpaqueID, seam.OpaqueID, seam.OpaqueID, string) (bool, error)
 	}
 	offerer        seam.WorktreeOfferer
+	started        time.Time                                                                       // when this process took over the runs: the stall clock counts from here (dispatch_stall.go)
 	stall          stallTimers                                                                     // armed checks for admitted attempts that never started (dispatch_stall_timer.go)
 	hasRollover    func(seam.OpaqueID) bool                                                        // test seam; nil asks the conversation store
 	closeoutOf     func(seam.OpaqueID) (seam.OpaqueID, bool)                                       // test seam; nil asks the conversation store
@@ -118,7 +119,7 @@ func NewStore(c StoreConfig) (*Store, error) {
 	}
 	c.Conversations.SetWorkBindingValidator(c.Configuration.ValidateWorkBinding)
 	c.Conversations.SetWorkRouteModelValidators(c.Configuration.ValidateWorkRouteModel, c.Configuration.ValidateWorkRouteModelDispatch)
-	return &Store{homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace, pools: c.Pools, savedReviewPools: c.ReviewPools, captureOperatorGrant: c.CaptureOperatorGrant, checkOperatorGrant: c.CheckOperatorGrant}, nil
+	return &Store{started: time.Now(), homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace, pools: c.Pools, savedReviewPools: c.ReviewPools, captureOperatorGrant: c.CaptureOperatorGrant, checkOperatorGrant: c.CheckOperatorGrant}, nil
 }
 
 // BindRoutePools installs the full runtime's route pools. A retained Jobs
