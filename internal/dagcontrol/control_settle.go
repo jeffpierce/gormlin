@@ -17,10 +17,9 @@ const (
 // stopDelivery is what actFirst did for one stop before the fence was saved.
 type stopDelivery struct {
 	path     string
-	started  int             // stops this call started; one already in flight is not counted
-	deferred int             // stops this call did not start because the Service is closing
-	asked    []seam.OpaqueID // the attempts of the started stops
-	done     chan struct{}   // closed when the started stops have answered
+	started  int           // stops this call started; one already in flight is not counted
+	deferred int           // stops this call did not start because the Service is closing
+	done     chan struct{} // closed when the started stops have answered
 }
 
 // childDelivery names what this call asked of the children: none, requested

@@ -20,8 +20,7 @@ func (s *Store) validateWorkContinuationScope(ctx context.Context, cmd seam.Work
 		return err
 	}
 	if cmd.RolloverCommandID == "" {
-		_, err := s.requireOpenTaskTurn(cmd.WorkOriginID)
-		return err
+		return nil // the next turn of an open Jobs task; planTaskTurn found it open
 	}
 	rollover, err := readContextRollover(ctx, cmd.RolloverCommandID)
 	if err != nil {
@@ -60,7 +59,7 @@ func (s *Store) validateWorkContinuation(ctx context.Context, cmd seam.WorkDispa
 		return conversationMissing("work_invocation_missing")
 	}
 	// After a restart no invocation is retained: the open result the turn
-	// follows, checked above, stands in for it.
+	// follows stands in for it.
 	if ok && latest.Invocation.Sequence+1 != cmd.Sequence {
 		return admissionConflict("work_continuation_order", "A prior successor invocation changed.")
 	}

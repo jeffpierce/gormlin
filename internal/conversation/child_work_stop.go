@@ -62,10 +62,6 @@ func (s *Store) stopChildWork(ctx context.Context, producer *WorkProducer, comma
 				return out, err
 			}
 			stop, latest, err := s.recordWorkOperatorStop(ctx, producer, admission)
-			if awaitTaskTurnCapture(ctx, started, err) {
-				finish()
-				continue
-			}
 			if err != nil && !isWorkInvocationMissing(err) {
 				reply, retry, stopErr := s.stopPendingChild(ctx, producer, command, cause, err)
 				finish()

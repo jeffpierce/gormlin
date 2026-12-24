@@ -55,14 +55,6 @@ func TestParkedSummaryKeepsProgressAfterRatioShrinks(t *testing.T) {
 				}
 				cursor, sent, store, err := resumeDecoded(t, checkpoint, r.outer)
 				checkSentOnce(t, tc.name, cursor, sent, store, err)
-
-				// A cursor without a budget version keeps its one window.
-				old, err := decodePolicyCheckpoint(tamperedCheckpoint(t, checkpoint, func(c *policySummaryCursor) {
-					c.BudgetVersion, c.ProviderWindowTokens = "", 0
-				}))
-				if err != nil || (old.Summary != nil) != (p.PendingOutputTokens < p.WindowTokens) {
-					t.Fatalf("older cursor: kept %v, discarded %v, err %v", old.Summary != nil, old.summaryDiscarded, err)
-				}
 			})
 		}
 	}

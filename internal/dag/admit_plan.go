@@ -29,9 +29,9 @@ type taskAdmissionPlan struct {
 // reports of its dependencies. A provider may join the blocks without a break,
 // so every block after the brief starts its own paragraph.
 func (s *Store) addHostParts(ctx context.Context, input *seam.Content, run *runDoc, task *taskDoc) {
-	verdicts, kept, omitted := earlierVerdicts(run, task)
+	verdicts, kept := earlierVerdicts(run, task)
 	rejection, ruling := rejectionNote(run, task), rulingForWorker(run, task)
-	for _, part := range []string{verdicts, rejection, ruling, ignoredFilesNote(run), finishNote(task)} {
+	for _, part := range []string{verdicts, rejection, ruling, finishNote(task)} {
 		if part != "" {
 			input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: part})
 		}
@@ -41,7 +41,7 @@ func (s *Store) addHostParts(ctx context.Context, input *seam.Content, run *runD
 	}
 	if verdicts != "" || rejection != "" || ruling != "" {
 		s.admissionLogger(ctx).Info("DAG worker input carries the review so far", "module", "dag", "run_id", run.RunID, "task_id", task.ID,
-			"earlier_verdicts", kept, "earlier_verdicts_left_out", omitted, "rejection_bytes", len(rejection), "ruling_bytes", len(ruling))
+			"earlier_verdicts", kept, "rejection_bytes", len(rejection), "ruling_bytes", len(ruling))
 	}
 }
 

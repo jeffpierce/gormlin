@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -22,28 +21,28 @@ var (
 // the accepted tool caller, never by an argument, so one worker cannot write
 // another's report.
 func (s *Store) LogWorkerReport(ctx context.Context, actor seam.LiveControlActor, kind, text string) (seam.DAGWorkerReport, error) {
-	if kind != reportSuggested {
-		return seam.DAGWorkerReport{}, invalid("report_kind", "A worker report is a suggestion. Call task_complete to report finished work.")
-	}
 	if text == "" || !utf8.ValidString(text) {
 		return seam.DAGWorkerReport{}, invalid("report_text", "A worker report needs 1 to 4096 bytes of text.")
 	}
-	return s.recordWorkerReport(ctx, actor, kind, text, maxReportText)
+	kept := truncateDAGWorkerText(text)
+	report, err := s.recordWorkerReport(ctx, actor, kind, kept)
+	if err == nil && len(kept) != len(text) {
+		s.log.Info("DAG worker text truncated", "module", "dag", "receipt", true, "field", "report_text", "operation_id", actor.OperationID,
+			"original_bytes", len(text), "kept_bytes", len(kept))
+	}
+	return report, err
 }
 
 // CompleteTask marks the calling worker's own current attempt finished with its
-// report; the attempt ends when the turn that called it does. A second call in
-// the same attempt replaces the report. A reviewer finishes with its verdict.
+// report; the attempt ends when the turn that called it does. The whole report
+// is saved; an empty one leaves the worker's last message as the result. A
+// second call in the same attempt replaces the report. A reviewer finishes with
+// its verdict.
 func (s *Store) CompleteTask(ctx context.Context, actor seam.LiveControlActor, report string) (seam.DAGWorkerReport, error) {
-	if strings.TrimSpace(report) == "" || !utf8.ValidString(report) {
-		return seam.DAGWorkerReport{}, invalid("report_text", "task_complete needs a report: what was done and what was not.")
-	}
-	return s.recordWorkerReport(ctx, actor, reportCompleted, report, maxTaskReport)
+	return s.recordWorkerReport(ctx, actor, reportCompleted, report)
 }
 
-func (s *Store) recordWorkerReport(ctx context.Context, actor seam.LiveControlActor, kind, text string, limit int) (seam.DAGWorkerReport, error) {
-	originalBytes := len(text)
-	text = truncateDAGWorkerTextTo(text, limit)
+func (s *Store) recordWorkerReport(ctx context.Context, actor seam.LiveControlActor, kind, text string) (seam.DAGWorkerReport, error) {
 	target, err := s.qualifyWorkerOrigin(ctx, seam.DAGWorkerIdentity{OperationID: actor.OperationID, ToolCallID: actor.ToolCallID,
 		StandingAgentID: actor.StandingAgentID, ConfigRevision: actor.ConfigRevision, Origin: actor.Origin}, false)
 	if err != nil {
@@ -87,10 +86,6 @@ func (s *Store) recordWorkerReport(ctx context.Context, actor seam.LiveControlAc
 		s.log.Log(ctx, refusalLevel(err), "DAG worker report refused", refusalAttrs(err, "report not recorded", "module", "dag", "kind", kind, "run_id", target.RunID, "task_id", target.TaskID,
 			"attempt_id", target.AttemptID, "operation_id", actor.OperationID, "cause", diagnosticCause(err))...)
 		return seam.DAGWorkerReport{}, err
-	}
-	if len(text) != originalBytes {
-		s.log.Info("DAG worker text truncated", "module", "dag", "receipt", true, "field", "report_text", "run_id", target.RunID,
-			"task_id", target.TaskID, "original_bytes", originalBytes, "kept_bytes", len(text))
 	}
 	s.log.Info("DAG worker report logged", "module", "dag", "run_id", target.RunID, "task_id", target.TaskID, "attempt_id", target.AttemptID,
 		"operation_id", actor.OperationID, "kind", kind, "sequence", out.Sequence, "bytes", len(text), "replaced", replaced)

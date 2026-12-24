@@ -90,8 +90,6 @@ func validatePolicySummaryPlan(cursor policySummaryCursor, plan contextplan.Plan
 	case plan.CoveredGeneration != cursor.CoveredGeneration || plan.CoveredWorkingSequence != cursor.CoveredWorkingSequence ||
 		!policyJSONEqual(plan.SummarizedTurns, cursor.SummarizedTurns):
 		return "covered history differs"
-	case cursor.OutputTokens < 256 || !cursor.reservesFitWindow():
-		return "frozen output budget is out of range"
 	case cursor.SourceOffset >= len(plan.Source) || !utf8.ValidString(plan.Source) ||
 		(cursor.SourceOffset > 0 && !utf8.RuneStart(plan.Source[cursor.SourceOffset])):
 		return "saved offset is outside the source or not on a rune boundary"

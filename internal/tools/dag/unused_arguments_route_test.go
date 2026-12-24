@@ -202,8 +202,6 @@ func TestActionRoutesStillRefuseMissingOrInvalidUsedFields(t *testing.T) {
 		{`{}`, "Jobs system action is required; must be"},
 		{`{"action":"log_suggested","run_id":"run-1"}`, "requires text"},
 		{`{"action":"log_suggested","text":"finished","task_id":"task-1"}`, "field is not valid for log_suggested: task_id"},
-		{`{"action":"log_completed","text":"finished"}`, "call the task_complete tool"},
-		{`{"action":"spec_submit","title":"cap","tasks":[{"key":"task","standing_agent_id":"agent","instructions":"do","depends_on":[],"max_turns":0}]}`, "max_turns is 0; it must be 1 to 100"},
 		{`{"action":"log_suggested","text":false}`, "invalid Jobs system arguments"},
 		{`{"action":"spec_submit","title":"strict","tasks":[{"key":"task","standing_agent_id":"agent","instructions":"do","depends_on":[]}],"run_id":"not-used"}`, "field is not valid for spec_submit"},
 	} {

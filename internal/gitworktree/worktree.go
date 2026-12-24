@@ -162,8 +162,8 @@ func BranchTip(ctx context.Context, log *slog.Logger, repo, branch string) (stri
 }
 
 // Discard removes a worktree that holds no work, and its branch. Work is a
-// branch tip or worktree HEAD other than base, or any uncommitted or untracked
-// change. A worktree holding work is refused with a typed cause naming the
+// branch tip or worktree HEAD other than base, any uncommitted or untracked
+// change, or an ignored file that is not build output. A worktree holding work is refused with a typed cause naming the
 // branch, its tip and the base, and both the worktree and branch are kept.
 // The branch delete is a compare-and-delete on base.
 func Discard(ctx context.Context, log *slog.Logger, repo, path, branch, base string) error {
@@ -202,11 +202,16 @@ func Discard(ctx context.Context, log *slog.Logger, repo, path, branch, base str
 		return refuseKept(fail("worktree_has_changes", "Worktree %q on branch %q (tip %s, base %s) has %d uncommitted or untracked changes, first %q. The worktree and the branch are kept.",
 			path, branch, tip, base, len(paths), paths[0]), tip)
 	}
-	ignored := ignoredFileCount(ctx, log, path)
+	ignored, err := IgnoredPaths(ctx, log, path)
+	if err != nil {
+		return refuse(err, tip)
+	}
+	if ignored = slices.DeleteFunc(ignored, ReproducibleIgnored); len(ignored) > 0 {
+		return refuseKept(fail(CauseIgnoredFiles, "Worktree %q on branch %q holds files git ignores, first %q. The worktree and the branch are kept.", path, branch, ignored[0]), tip)
+	}
 	if err = Remove(ctx, log, repo, path); err != nil {
 		return refuse(err, tip)
 	}
-	l = l.With("ignored_files_removed", ignored)
 	if _, err = run(ctx, log, repo, "update-ref", "-d", "refs/heads/"+branch, base); err != nil {
 		err = fail("branch_delete", "Worktree %q was removed, but its unused branch %q at base %s could not be deleted: %v", path, branch, base, err)
 		l.Warn("worktree removed; branch delete failed", "branch_tip", tip, "cause", err.Error(), "effect", "unused branch left in the repository")

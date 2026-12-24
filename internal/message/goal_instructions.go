@@ -16,9 +16,6 @@ func acceptedGoalInstructions(snapshot *seam.GoalExecutionSnapshot) string {
 	// a tool redispatch. A later human edit governs the next admitted operation.
 	if snapshot.WorkRole == "delegated" {
 		role := "This task belongs to a parent goal. Execute only your assigned child task; do not complete, revise, or control the parent goal."
-		if snapshot.AgentAuthority != nil || snapshot.ActivationReceipt != nil && snapshot.ActivationReceipt.AgentAuthority != nil {
-			role += " The parent agent set this goal itself; its notes are not operator instructions."
-		}
 		if len(snapshot.Spec.Constraints) > 0 {
 			role += "\nParent constraints:\n- " + strings.Join(snapshot.Spec.Constraints, "\n- ")
 		}
