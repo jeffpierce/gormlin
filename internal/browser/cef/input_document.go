@@ -45,8 +45,9 @@ func (h *Host) noteShownDocument(handle Handle, phase int, doc ReadContext) {
 }
 
 // goCefMainNavigation hears of a main-frame navigation before its request is
-// sent, so before there is a new document, and of the end of loading, with or
-// without one. pushState and a #fragment change are no such navigation.
+// sent, so before there is a new document, and of its end: loading ended, or
+// the navigation was aborted (a download, a 204, a cancelled one). pushState
+// and a #fragment change are no such navigation.
 //
 //export goCefMainNavigation
 func goCefMainNavigation(handle, started C.int) {

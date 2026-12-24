@@ -12,6 +12,7 @@ extern void goCefCaptureFrame(uintptr_t collector, int is_main, unsigned short* 
                               int id_len, unsigned short* url, int url_len);
 extern void goCefFileFramesChanged(int handle);
 extern void goCefFileMainCommitted(int browser_id, int handle, int file, int failed);
+extern void goCefMainNavigation(int handle, int started);
 extern int goCefFileNavigationAllowed(int browser_id, int handle, int opener_handle,
                                       int target, unsigned short* url, int url_len);
 extern int goCefFileResourceAllowed(int browser_id, unsigned short* url, int url_len);
@@ -91,6 +92,8 @@ void shim_file_frame_committed(cef_browser_t* browser, cef_frame_t* frame, int e
   if (url != NULL) p_cef_string_userfree_utf16_free(url);
   /* An aborted navigation (superseded, stopped, a download) replaced nothing. */
   if (error != ERR_ABORTED && frame->is_main(frame)) goCefFileMainCommitted(id, slot->handle, file, error != 0);
+  /* Its end is no end of loading while the page itself still loads something. */
+  if (error == ERR_ABORTED && frame->is_main(frame)) goCefMainNavigation(slot->handle, 0);
   if (file) slot->file_frames_seen = 1;
   if (!slot->file_frames_seen) return; /* a browser that never showed a file has nothing to track */
   goCefFileFramesChanged(slot->handle);
