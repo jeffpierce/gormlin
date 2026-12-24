@@ -107,8 +107,6 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 	stopSend := context.AfterFunc(callCtx, func() { s.requests.settle(tracked); cancelSend(context.Cause(callCtx)) })
 	defer stopSend()
 	s.requests.announceForCall(tracked)
-	// The schema this call is sent under; a refresh meanwhile may install another.
-	descriptor := s.toolDescriptor(tool)
 	stopStage := unit.Stage("send")
 	var outcome roundsOutcome
 	if reviewed == nil {
@@ -129,12 +127,6 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 	stopStage()
 	unit.Count("input_rounds", int64(outcome.rounds))
 	result, end, err := m.settleCall(callCtx, s, tracked, name, tool, outcome)
-	if end.remoteIsError && reviewed == nil {
-		if hint := numberHint(descriptor, arguments); hint != "" {
-			result.Notes = append(result.Notes, hint)
-			unit.Set("argument_hint", "quoted_number")
-		}
-	}
 	if reviewed != nil {
 		if err != nil && end.effect != seam.EffectNone {
 			end.cause.Retryability = seam.RetryNever

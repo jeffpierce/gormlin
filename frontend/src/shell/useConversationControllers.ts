@@ -48,7 +48,7 @@ export function useConversationControllers(options: UseConversationControllersOp
   const preferenceTail = useRef<Promise<void>>(Promise.resolve());
   const refreshRef = useRef<() => Promise<ConversationCatalogEntry[]>>(async () => []);
   const onCommittedHeadAdvanced = useCallback((conversationId: string, _headId: string, _generation: number) => {
-    if (managedRecovery) return;
+    if (recoveryContext.current !== undefined) return; // The recovery in progress reads the list itself.
     void refreshRef.current().catch((error) =>
       console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable', conversationId, 'effect: conversation list may be stale'));
   }, []);
@@ -79,9 +79,9 @@ export function useConversationControllers(options: UseConversationControllersOp
   }, [client, write]);
   refreshRef.current = refresh;
   // The host pushes conversation.catalog after every change to the list (a rename or archive from the phone or another
-  // window, a conversation the host made: rollover successor, work, Discord). A recovery in progress refreshes the list itself.
+  // window, a conversation the host made: rollover successor, work, Discord). A recovery in progress refreshes the list itself;
+  // outside one, a browser view follows the push like the app window.
   useEffect(() => {
-    if (managedRecovery) return undefined;
     return subscribePushedRead(client, 'conversation.catalog', async () => {
       if (readyRef.current === null || recoveryContext.current !== undefined) return;
       await refreshRef.current().catch((error) => {
@@ -89,7 +89,7 @@ export function useConversationControllers(options: UseConversationControllersOp
         throw error;
       });
     }, { minGapMs: 500 });
-  }, [client, managedRecovery]);
+  }, [client]);
   const recoveryAttach = useMemo(() => managedRecovery ? createRecoveryAttach({ client, hydrate: journal.hydrate, readFrames: journal.readFrames,
     defer: journal.request }) : undefined, [client, managedRecovery, journal.hydrate, journal.readFrames, journal.request]);
   const tabs = useConversationWindowTabs({ client, readyRef, setReady, current, write, mutate, hydrate,
@@ -130,8 +130,8 @@ export function useConversationControllers(options: UseConversationControllersOp
     tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], answers: [],
   }, options.announce);
   const openMutation = tabs.openMutation;
-  // New, Promote, Duplicate, Branch and pin/mute name only their target (New also the chat the operator was in, whose model
-  // the new chat starts on); the host applies each as it is now, never waiting on this window's route, head or attachment snapshot.
+  // New, Promote, Duplicate, Branch and pin/mute name only their target (New also the chat the operator was in, whose agent
+  // and model the new chat takes); the host applies each as it is now, never waiting on this window's route, head or attachment snapshot.
   const create = useCallback(async (title?: string, from = activeID.current): Promise<string | undefined> => {
     const guard = captureTabGuard(); guard.check();
     const mutation = await client.conversationNew({ ...(title === undefined ? {} : { title }), ...(from ? { from_conversation_id: from } : {}) });

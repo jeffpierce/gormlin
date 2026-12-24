@@ -23,15 +23,11 @@ import (
 
 type localRules struct {
 	*toolperm.Authority
-	asks      int
-	duringAsk func()
+	asks int
 }
 
 func (r *localRules) Ask(context.Context, toolperm.Request, toolperm.Verdict, string) (toolperm.Decision, error) {
 	r.asks++
-	if r.duringAsk != nil {
-		r.duringAsk()
-	}
 	return toolperm.Decision{Allowed: true, Choice: toolperm.ChoiceOnce}, nil
 }
 
@@ -75,7 +71,7 @@ func TestLocalReadRules(t *testing.T) {
 	}
 	for _, tier := range []seam.PermissionTier{seam.PermissionTierProject, seam.PermissionTierFull} {
 		for _, route := range []string{"new_tab", "review_publish", "file", "workspace", "commit"} {
-			for _, test := range []string{"deny", "link", "ask", "allow", "none", "tool", "both", "tie", "no_conversation", "swap", "expanded", "other_name"} {
+			for _, test := range []string{"deny", "link", "ask", "allow", "none", "tie", "no_conversation", "expanded", "other_name"} {
 				if (test == "expanded" || test == "other_name") && route != "review_publish" {
 					continue
 				}
@@ -100,23 +96,13 @@ func TestLocalReadRules(t *testing.T) {
 					case "deny", "link", "expanded":
 						add("fs", seam.PermissionDeny)
 						deny = true
-					case "tool":
-						add(name+"."+action, seam.PermissionDeny)
-						add("fs.read", seam.PermissionAlwaysAllow)
-						deny = true
-					case "ask", "both", "no_conversation", "other_name":
+					case "ask", "no_conversation", "other_name":
 						add("fs.read", seam.PermissionAsk)
 						wantAsk = 1
-						if test == "both" {
-							add(name, seam.PermissionAsk)
-						}
 						if test == "no_conversation" {
 							deny = true
 							wantAsk = 0
 						}
-					case "swap":
-						add("fs.read", seam.PermissionAsk)
-						wantAsk, deny = 1, true
 					case "allow":
 						add("fs", seam.PermissionDeny)
 						add("fs.read", seam.PermissionAlwaysAllow)
@@ -130,22 +116,6 @@ func TestLocalReadRules(t *testing.T) {
 						t.Fatal(err)
 					}
 					auth := &localRules{Authority: a}
-					if test == "swap" {
-						auth.duringAsk = func() {
-							if err := os.Rename(absolute, absolute+".old"); err != nil {
-								t.Error(err)
-								return
-							}
-							if err := os.WriteFile(absolute, []byte("replacement"), 0600); err != nil {
-								t.Error(err)
-							}
-						}
-						t.Cleanup(func() {
-							if err := os.Rename(absolute+".old", absolute); err != nil {
-								t.Error(err)
-							}
-						})
-					}
 					reg := tools.NewRegistry(tools.TierPolicy{SecurityRules: func() []seam.PermissionRule { return rules }})
 					reg.SetPermissions(auth, nil)
 					args := map[string]any{"action": action, "intent": "test"}
@@ -206,7 +176,7 @@ func TestLocalReadRules(t *testing.T) {
 						return func(context.Context) error { return nil }, nil
 					}}
 					if test == "no_conversation" {
-						e.AcceptedOrigin = &seam.AcceptedOrigin{}
+						e.AcceptedOrigin = nil
 					}
 					raw, _ := json.Marshal(args)
 					got, err := reg.Run(tools.WithExecutionContext(context.Background(), e), tools.ToolCall{ID: "call", Name: name, Arguments: raw})

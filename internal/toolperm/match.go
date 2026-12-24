@@ -29,7 +29,10 @@ func scopeMatches(ruleScope string, req Request) bool {
 	if ruleScope == "*" {
 		return true
 	}
-	covers := coversOr(req.Covers)
+	covers := req.Covers
+	if covers == nil {
+		covers = pathid.Covers
+	}
 	for _, scope := range req.Scopes {
 		if scopeCovers(ruleScope, scope, covers) {
 			return true
@@ -38,11 +41,10 @@ func scopeMatches(ruleScope string, req Request) bool {
 	return false
 }
 
-func coversOr(covers func(rulePath, callPath string) bool) func(rulePath, callPath string) bool {
-	if covers == nil {
-		return pathid.Covers
-	}
-	return covers
+// ruleCovers is scopeMatches for a rule, by its path and by the real folder
+// that was stored for it.
+func ruleCovers(rule *seam.PermissionRule, req Request) bool {
+	return scopeMatches(rule.Scope, req) || rule.RealPath != "" && scopeMatches("path:"+rule.RealPath, req)
 }
 
 func scopeCovers(ruleScope, scope string, covers func(rulePath, callPath string) bool) bool {
@@ -70,7 +72,7 @@ func bestRule(rules []seam.PermissionRule, req Request) *seam.PermissionRule {
 			continue
 		}
 		rank := subjectRank(rule.Subject, req.Subjects)
-		if rank == 0 || !agentMatches(rule.Agent, req.Agent) || !scopeMatches(rule.Scope, req) {
+		if rank == 0 || !agentMatches(rule.Agent, req.Agent) || !ruleCovers(rule, req) {
 			continue
 		}
 		score := rank * 100
@@ -96,9 +98,6 @@ func (a *Authority) Evaluate(req Request) Verdict {
 }
 
 func (a *Authority) evaluateScope(rules []seam.PermissionRule, revision uint64, req Request) Verdict {
-	if req.held != nil {
-		return evaluateHeld(rules, revision, req)
-	}
 	verdict := Verdict{Revision: revision, GrantSubject: req.Subject(), GrantScope: "*"}
 	rule := bestRule(rules, req)
 	if rule != nil {

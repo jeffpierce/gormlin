@@ -43,8 +43,8 @@ type Request struct {
 	Agent    string
 	Scopes   []string
 	Risk     Risk
-	// LocalRead checks path rules on both this tool and fs.read. The registry
-	// already settled unscoped rules on the tool, not on fs in general.
+	// LocalRead is a file read by another tool than fs: only rules that name a
+	// path decide it.
 	LocalRead bool
 	// Preview is a bounded, secret-free rendering of the call for the card.
 	Preview string
@@ -55,10 +55,6 @@ type Request struct {
 	// Reads are the scopes a move takes something from. It can be read where it
 	// is put, so the rules on fs.read have to allow it where it is.
 	Reads []string
-	// Held is decided along with Scopes, by the rules that need the links the
-	// call takes away.
-	Held []HeldPath
-	held *HeldPath // the one a call was narrowed to
 
 	ConversationID string
 	OperationID    string
@@ -90,9 +86,6 @@ type Verdict struct {
 	conversationBinding     *conversationGrantBinding
 	issuerConversationScope string
 	noConversationApproval  bool
-	// onceOnly is an Ask that only this call can be allowed: a rule needs the
-	// link the call takes away.
-	onceOnly bool
 	// parts are the decisions on each scope of a call with several, in order.
 	parts []Verdict
 	// askRules are the rules at Ask that made this an Ask, by key, when it is not

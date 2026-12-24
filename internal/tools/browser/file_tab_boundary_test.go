@@ -210,7 +210,6 @@ type shotCase struct {
 	replaced    string // a file a frame stopped showing, replacedAgo before each look
 	replacedAgo time.Duration
 	fileRun     string // the run whose gate opened the files; "" is op-1, the run that looks
-	replacedRun string // the same for replaced
 }
 
 func takeShot(t *testing.T, ctx context.Context, c shotCase) (tools.ToolResult, error, int) {
@@ -231,7 +230,7 @@ func takeShot(t *testing.T, ctx context.Context, c shotCase) (tools.ToolResult, 
 			}
 			shown := DocumentIdentity{URL: url, Document: fmt.Sprint(document), Files: c.frames, FileRun: cmp.Or(c.fileRun, "op-1"), ObservedAt: time.Now()}
 			if c.replaced != "" {
-				shown.Replaced = []ReplacedFile{{URL: c.replaced, Run: cmp.Or(c.replacedRun, "op-1"), At: time.Now().Add(-c.replacedAgo)}}
+				shown.Replaced = []ReplacedFile{{URL: c.replaced, Run: "op-1", At: time.Now().Add(-c.replacedAgo)}}
 			}
 			return shown, nil
 		}
@@ -277,7 +276,6 @@ func TestProjectScreenshotIsTiedToTheCapturedDocument(t *testing.T) {
 		"the page reports an outside file":           {start: fx.inURL, frameURL: fx.outURL},
 		"the document cannot be named":               {start: fx.inURL, unnamed: true},
 		"an iframe shows an outside file":            {start: fx.inURL, frames: []string{fx.inURL, fx.outURL}},
-		"an outside file could still be on screen":   {start: fx.inURL, replaced: fx.outURL, replacedAgo: time.Second},
 	} {
 		result, err, published := takeShot(t, fx.ctx, c)
 		if published != 0 || err == nil {

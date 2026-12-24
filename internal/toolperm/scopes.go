@@ -11,46 +11,31 @@ import (
 // the strictest. A move has two: a rule or grant on one end says nothing about
 // the other. decide only ever sees a call with one scope or none.
 func eachScope(req Request, decide func(Request) Verdict) Verdict {
-	count := len(req.Scopes)
-	if req.LocalRead {
-		// The tool and fs.read must independently allow each path.
-		count *= 2
-	}
-	if count < 2 && len(req.Reads)+len(req.Held) == 0 {
+	if len(req.Scopes) < 2 && len(req.Reads) == 0 {
 		v := decide(req)
 		v.Scope = strings.Join(req.Scopes, "")
 		return v
 	}
-	count += len(req.Reads)
-	parts := make([]Verdict, count+len(req.Held))
+	parts := make([]Verdict, len(req.Scopes)+len(req.Reads))
 	for i := range parts {
 		one := req.at(i)
 		parts[i] = decide(one)
 		parts[i].Scope = one.Scopes[0]
-		if i >= count-len(req.Reads) && i < count && parts[i].Outcome == Deny {
+		if i >= len(req.Scopes) && parts[i].Outcome == Deny {
 			parts[i].Reason = "the rules for reading what this takes along must allow it as well: " + parts[i].Reason
 		}
 	}
 	return strictest(parts)
 }
 
-// at is the call about its i-th part only. Local reads have two per path. What
-// a move takes along comes after the scopes, and the held paths come last.
+// at is the call about its i-th part only. What a move takes along comes after
+// the scopes.
 func (r Request) at(i int) Request {
-	held, reads := r.Held, r.Reads
-	r.Held, r.Reads = nil, nil
-	if first := len(r.Scopes); i >= first && i < first+len(reads) {
-		r.Subjects, r.Scopes = SubjectChain("fs", "read", "", ""), []string{reads[i-first]}
+	reads := r.Reads
+	r.Reads = nil
+	if i >= len(r.Scopes) {
+		r.Subjects, r.Scopes = SubjectChain("fs", "read", "", ""), []string{reads[i-len(r.Scopes)]}
 		return r
-	} else if first += len(reads); !r.LocalRead && i >= first {
-		r.held, r.Scopes = &held[i-first], []string{"path:" + held[i-first].Path}
-		return r
-	}
-	if r.LocalRead {
-		if i%2 != 0 {
-			r.Subjects = SubjectChain("fs", "read", "", "")
-		}
-		i /= 2
 	}
 	r.Scopes = []string{r.Scopes[i]}
 	return r
@@ -71,7 +56,6 @@ func strictest(parts []Verdict) Verdict {
 	if out.Outcome != Ask {
 		return out
 	}
-	out.onceOnly = slices.ContainsFunc(out.asked(), func(ask Verdict) bool { return ask.onceOnly })
 	rules := out.eachAsked(func(ask Verdict) string { return ask.RuleKey })
 	if len(rules) > 1 {
 		out.RuleKey = strings.Join(rules, "; ")

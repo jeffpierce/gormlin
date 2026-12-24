@@ -40,6 +40,9 @@ func (f *Family) resolveOrRefuse(ctx context.Context, action, selector string) (
 	if stepLeftDocument(ctx, target.Context) {
 		return Target{}, pageReplaced(action)
 	}
+	if !mayRead(ctx, target.URL) {
+		target.URL, target.Title = "", ""
+	}
 	// JOIN RECONCILIATION: the landed measurement script classifies
 	// ARIA combobox widgets as a hazard beyond the trust contract's
 	// covered/off-viewport/disabled set. A combobox is exactly how every
@@ -221,9 +224,8 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string, privateAccessCheck func() error) (tools.ToolResult, error) {
 	start := time.Now()
 	// The browser process names the document before and after the capture; the
-	// picture is kept only when both name the same one and every local file it
-	// could show is inside the read boundary.
-	before, tied, err := f.shownDocument(ctx, "screenshot", start.Add(-replacedPixels))
+	// picture is kept only when the agent may see every local file it could show.
+	before, tied, err := f.drawnDocument(ctx, "screenshot")
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
@@ -233,9 +235,6 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string,
 			"effect", "no screenshot was returned to the agent",
 			"operation_id", operationID, "tool_call_id", toolCallID, "cause", err)
 		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "browser capture failed: "+err.Error(), err)
-	}
-	if err := f.confirmStepDocument(ctx, "screenshot"); err != nil {
-		return tools.ToolResult{}, err
 	}
 	if tied {
 		if err := f.confirmCapturedDocument(ctx, "screenshot", before); err != nil {

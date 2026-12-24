@@ -69,7 +69,7 @@ func (s *Store) validateWorkContinuation(ctx context.Context, cmd seam.WorkDispa
 			"reason", "predecessor", "latest_operation_id", latest.OperationID, "previous_operation_id", cmd.PreviousOperationID)
 		return admissionConflict("work_continuation_predecessor", "The successor does not follow the latest accepted invocation.")
 	}
-	items, sourceChanged, err := s.pendingInbox(ctx, cmd.Target.ConversationID, false)
+	items, sourceChanged, err := s.pendingInbox(ctx, cmd.Target.ConversationID)
 	if err != nil {
 		return err
 	}

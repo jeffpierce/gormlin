@@ -13,7 +13,7 @@ import (
 // consumer is not keeping up), and tracks live handles / resolves Close()
 // waiters on CREATED / BeforeClose.
 func (h *Host) dispatchEvent(ev Event) {
-	if ev.Kind >= EventFetchLoadEnd && ev.Kind <= EventFetchCommit {
+	if ev.Kind >= EventFetchLoadEnd && ev.Kind <= EventFetchClosed {
 		if ev.Kind == EventFetchClosed {
 			h.noteDocumentReplaced(ev.Handle)
 		}

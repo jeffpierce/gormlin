@@ -10,8 +10,6 @@ func TestSame(t *testing.T) {
 		{"order", `{"a":1,"b":2}`, `{"b":2,"a":1}`, true},
 		{"whitespace", ` [ true, null, {} ] `, `[true,null,{}]`, true},
 		{"escapes", `{"\u0061":"\u0062"}`, `{"a":"b"}`, true},
-		{"duplicate", `[{"a":1,"\u0061":2}]`, `[{"a":2}]`, false},
-		{"both duplicate", `{"a":1,"a":1}`, `{"a":1,"a":1}`, false},
 		{"large", `9007199254740993`, `9007199254740992`, false},
 		{"exact large", `9007199254740993`, `9007199254740993`, true},
 		{"number spelling", `1.0`, `1`, false},

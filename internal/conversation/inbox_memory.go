@@ -100,17 +100,12 @@ func (f *flightMemory) nextInboxSequence() int64 {
 }
 
 // pendingOrdered lists pending items of one conversation, operator first and
-// then in arrival order. boundaryOnly keeps what a top-level prime takes at a
-// tool boundary of its running turn: the operator's input and unedited child
-// results (gormlin_bugs:114). f.mu must be held.
-func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID, boundaryOnly bool) []*inboxRecord {
+// then in arrival order. f.mu must be held.
+func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID) []*inboxRecord {
 	var out []*inboxRecord
 	for _, r := range f.inbox {
 		// An item a delivery has claimed is that delivery's, not waiting input.
 		if r.item.ConversationID != conversation || r.item.State != "pending" || r.claim != nil || r.parkedMergeWake {
-			continue
-		}
-		if boundaryOnly && r.item.Origin != "operator" && !boundaryChildResult(r.item) {
 			continue
 		}
 		out = append(out, r)
@@ -127,11 +122,6 @@ func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID, boundaryOnly b
 		return out[i].item.ArrivalSequence < out[j].item.ArrivalSequence
 	})
 	return out
-}
-
-// boundaryChildResult is a published child result the operator has not edited.
-func boundaryChildResult(item seam.InboxItem) bool {
-	return item.ChildResult != nil && item.EditedBy == ""
 }
 
 func sortByArrival(rows []*inboxRecord) {
@@ -202,7 +192,7 @@ func (s *Store) movePendingInbox(ctx context.Context, from, to seam.OpaqueID) (i
 				return moved, inboxRehomePending()
 			}
 		}
-		rows := f.pendingOrdered(from, false)
+		rows := f.pendingOrdered(from)
 		if len(rows) == 0 {
 			break
 		}

@@ -59,9 +59,6 @@ func newHeadlessSurface(session *cef.AgentSession, operation seam.OpaqueID, log 
 func (s *headlessSurface) pump() {
 	defer close(s.retired)
 	for ev := range s.session.Events() {
-		if ev.Kind == cef.EventFetchCommit {
-			continue // web_fetch's; a headless page's document revision follows its load end
-		}
 		s.mu.Lock()
 		s.revision++
 		s.lastEvent = ev.Kind.String()
