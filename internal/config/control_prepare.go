@@ -130,7 +130,8 @@ func (a *Authority) applyPreparedControl(ctx context.Context, p *PreparedControl
 }
 
 // applyPreparedControlLocked is applyPreparedControl for a caller that already
-// holds writeMu (the provider command apply).
+// holds writeMu (the provider command apply). It completes the rules in final
+// with the folders links were followed to since final was prepared.
 func (a *Authority) applyPreparedControlLocked(ctx context.Context, p *PreparedControlChange, final *Snapshot, joined ...map[string]any) (*PreparedControlChange, error) {
 	fresh, err := a.prepareControl(ctx, cloneControlCommand(p.command))
 	if err != nil {
@@ -149,6 +150,10 @@ func (a *Authority) applyPreparedControlLocked(ctx context.Context, p *PreparedC
 		if fresh.receipt.Outcome != "applied" || fresh.receipt.ResultingRevision == nil || *fresh.receipt.ResultingRevision != final.Revision {
 			return nil, configError(seam.CodeConfigConflict, "joined_control_receipt", "The joined settings receipt does not match provider publication.")
 		}
+		// fresh is the same action on the live settings, so its rules have the
+		// folders stored since final was prepared. They go into final itself:
+		// the caller compares it with what is saved after an uncertain write.
+		final.Config.Security.Permissions = keepFollowedFolders(final.Config.Security.Permissions, fresh.next.Config.Security.Permissions)
 		joined := cloneSnapshot(*final)
 		joined.Config.BootstrapFileLayer = cloneFileLayer(fresh.next.Config.BootstrapFileLayer)
 		joined.palaceProfilesEdit = fresh.next.palaceProfilesEdit

@@ -35,6 +35,31 @@ func storeRealFolders(rules, before []seam.PermissionRule) bool {
 	return stored
 }
 
+// keepFollowedFolders gives the rules of a snapshot prepared earlier the
+// folders the same rules have in live by now: FollowRuleLinks stores them
+// without a new revision, so nothing else shows that the snapshot lacks them.
+// What the snapshot changed stands: a rule it dropped stays dropped, and one it
+// made an Always allow opens no folder. The caller holds writeMu.
+func keepFollowedFolders(rules, live []seam.PermissionRule) []seam.PermissionRule {
+	now := map[string]seam.PermissionRule{}
+	for _, rule := range live {
+		now[SecurityRuleKey(rule)] = rule
+	}
+	next := slices.Clone(rules)
+	for i := range next {
+		rule := &next[i]
+		if rule.Level == seam.PermissionAlwaysAllow {
+			continue
+		}
+		for _, folder := range now[SecurityRuleKey(*rule)].StoredPaths() {
+			if !slices.Contains(rule.StoredPaths(), folder) {
+				rule.LaterPaths = append(slices.Clone(rule.LaterPaths), folder)
+			}
+		}
+	}
+	return next
+}
+
 // FollowRuleLinks stores the folder each rule's path leads to now, for a rule
 // that closes something and whose link was pointed elsewhere since: that
 // folder then stays closed when the link is gone. While the link exists the
