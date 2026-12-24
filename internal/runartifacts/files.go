@@ -97,7 +97,7 @@ func explicitGitChange(ctx context.Context, root, path string) (bool, error) {
 
 // gitIgnores reports that path is an untracked file the repository's ignore rules hide.
 func gitIgnores(ctx context.Context, root, path string) (bool, error) {
-	output, err := git(ctx, root, "status", "--porcelain=v1", "--ignored", "--untracked-files=all", "--", path)
+	output, err := git(ctx, root, "--literal-pathspecs", "status", "--porcelain=v1", "--ignored", "--untracked-files=all", "--", path)
 	return strings.HasPrefix(string(output), "!! "), err
 }
 
