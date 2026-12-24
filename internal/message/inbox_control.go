@@ -32,7 +32,9 @@ type steerStore interface {
 // waits on move to the background and it reads the text in the same turn; if it
 // is writing, or waits on something that cannot be moved, the turn is cut and
 // the text opens the next one; if it sits between two calls, the boundary it is
-// at takes the text.
+// at takes the text. While a goal holds the text back from the running turn, no
+// boundary of it takes the text, so the turn is cut there too: the commands it
+// waited on run on, and the text waits for the first turn the goal allows.
 func (a *Authority) controlInboxSteer(ctx context.Context, store steerStore, req seam.LiveControlBegin) (seam.LiveControlCommand, error) {
 	arrived, by := time.Now(), liveControlActor(req.Actor)
 	refused := func(err error) (seam.LiveControlCommand, error) {
@@ -70,19 +72,22 @@ func (a *Authority) controlInboxSteer(ctx context.Context, store steerStore, req
 	}
 	a.rememberInboxOwner(submitted.Owner)
 	defer a.scheduleInbox(submitted.Item.ConversationID)
-	cut := a.steerCuts(operation, isTask, len(waiting))
+	held := !seam.InboxScopeDirectOperator.Takes(submitted.Item) && a.goalHoldsBoundary(ctx, submitted.Item.ConversationID)
+	// All that comes before the cut is done before the commands move: once they
+	// have, the turn goes on by itself towards its next request.
+	cut := a.steerCuts(operation, isTask, len(waiting), held) && store.KeepForNextTurn(req.CommandID)
+	var hold *seam.WithdrawnHold
+	if cut && isTask {
+		if hold, err = store.WithdrawTaskHold(ctx, submitted.Command); err != nil {
+			return refused(err)
+		}
+	}
 	moved := a.moveCommands(ctx, req.Actor, operation, waiting)
 	disposition, outcome := seam.LiveDispositionDelivered, seam.CancelOutcome("")
-	if len(moved) > 0 {
+	if len(moved) > 0 && !cut {
 		disposition = seam.LiveDispositionMoved
 	}
-	var hold *seam.WithdrawnHold
-	if cut && store.KeepForNextTurn(req.CommandID) {
-		if isTask {
-			if hold, err = store.WithdrawTaskHold(ctx, submitted.Command); err != nil {
-				return refused(err)
-			}
-		}
+	if cut {
 		if outcome, err = a.CancelWithCause(seam.WithCancelActor(context.WithoutCancel(ctx), by, "inbox.steer"), operation, cancellationCauseSteer); err != nil {
 			return submitted.Command, err
 		}
@@ -91,7 +96,7 @@ func (a *Authority) controlInboxSteer(ctx context.Context, store steerStore, req
 		}
 	}
 	a.logWith(operation, "").Info("steer sent", "receipt", true, "control_command_id", req.CommandID, "steered_by", by,
-		"disposition", disposition, "moved_job_ids", moved, "outcome", outcome, "hold_withdrawn", hold != nil,
+		"disposition", disposition, "goal_holds_text", held, "moved_job_ids", moved, "outcome", outcome, "hold_withdrawn", hold != nil,
 		"elapsed_ms", time.Since(arrived).Milliseconds())
 	return store.NoteSteer(req.CommandID, disposition, moved, hold)
 }
@@ -104,12 +109,13 @@ func (a *Authority) stoppedByOther(operation seam.OpaqueID) bool {
 }
 
 // steerCuts decides whether a steer has to cut the operation's turn. waiting
-// counts the commands it can move instead.
+// counts the commands it can move instead. held says that a goal keeps the text
+// from every boundary of the running turn, so moving them would not help.
 //
 // A turn that is not a Jobs worker's and has no request under way is left
 // alone: nothing is being written, and what it was given is in no history yet,
 // so its next turn would not have it. A Jobs task carries that input itself.
-func (a *Authority) steerCuts(operation seam.OpaqueID, isTask bool, waiting int) bool {
+func (a *Authority) steerCuts(operation seam.OpaqueID, isTask bool, waiting int, held bool) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	op := a.inFlight[operation]
@@ -129,7 +135,7 @@ func (a *Authority) steerCuts(operation seam.OpaqueID, isTask bool, waiting int)
 	case !v.ordinary: // steerNow could not reach the native turn, or it runs no host command
 		return isTask || waiting > 0 || v.target.Provider.Phase == seam.ProviderLiveRunning
 	case waiting > 0 || v.host.phase == "host_tool_round":
-		return false
+		return held
 	}
 	return isTask || v.host.phase == "provider_request"
 }
@@ -163,13 +169,22 @@ func (a *Authority) moveCommands(ctx context.Context, actor seam.LiveControlActo
 }
 
 // InputWaits reports whether a message the person typed, or a steer, waits for
-// this operation's next tool boundary. A native turn has none, so nothing that
-// waits for it is helped by moving its commands.
+// this operation's next tool boundary, and only what that boundary will take. A
+// native turn has none, so nothing that waits for it is helped by moving its
+// commands. The person's own input is never held by a goal.
 func (a *Authority) InputWaits(operation seam.OpaqueID) bool {
-	store, ok := a.store.(interface{ PersonWaits(seam.OpaqueID) bool })
+	store, ok := a.store.(interface {
+		PersonWaits(context.Context, seam.OpaqueID, seam.OpaqueID, seam.InboxScope) bool
+	})
 	a.mu.Lock()
 	op := a.inFlight[operation]
 	ok = ok && op != nil && !op.cancelRequested && op.binding.ExecutionMode == seam.ExecutionModeOrdinary
 	a.mu.Unlock()
-	return ok && store.PersonWaits(op.conversationID)
+	if !ok {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return store.PersonWaits(ctx, op.conversationID, operation, seam.InboxScopeDirectOperator) ||
+		store.PersonWaits(ctx, op.conversationID, operation, seam.InboxScopeAll) && !a.goalHoldsBoundary(ctx, op.conversationID)
 }

@@ -81,6 +81,27 @@ func TestAHoldRuledWhileItsNoticeIsQueuedIsNotTold(t *testing.T) {
 	}
 }
 
+// A steer that withdraws the hold while its notice is queued takes the notice
+// back the same way.
+func TestAHoldWithdrawnBySteerWhileItsNoticeIsQueuedIsNotTold(t *testing.T) {
+	busy := make(chan struct{})
+	r := openTurnRig(t, filepath.Join(t.TempDir(), "data"), map[string][]reply{"parent": {{wait: busy, text: "Started."}},
+		"play": append([]reply{{calls: []seam.ToolCall{call("dag", holdCall)}}}, finishesNewWay()...)}, inFolder(""))
+	id := r.submitFromMain(nil, "play")
+	r.until("the queued notice", func() bool { return len(r.logged("DAG hold inbox enqueued", "kind=hold")) == 1 })
+	s := &steerRig{turnRig: r}
+	s.steers(s.operation(id, "play"), newWay)
+	close(busy)
+	r.untilState(id, "play", "completed")
+	r.until("the result", func() bool { return len(r.noticesRead(r.parent.ConversationID, "Did it the new way.")) == 1 })
+	if told, back := r.noticesRead(r.parent.ConversationID, "Which port?"), r.logged("DAG hold inbox notice taken back", "run_id="+string(id)); len(told) != 0 || len(back) != 1 {
+		t.Fatalf("told %q, taken back %q", told, back)
+	}
+	if turns := wantTurns(t, r, "play", 2); !strings.Contains(turns[1].input, newWay) {
+		t.Fatalf("second turn = %+v", turns[1])
+	}
+}
+
 // Main moves while the notice waits in the old Main: the new Main gets it.
 func TestANoticeFollowsMain(t *testing.T) {
 	ask, busy := make(chan struct{}), make(chan struct{})

@@ -46,7 +46,8 @@ const (
 	LiveDispositionNotFound          = "not_found"
 	// What a steer did: it moved the commands the agent waited on to the
 	// background and is read in the same turn; it cut the running turn and opens
-	// the next one; or it is read at the boundary the agent already sits at.
+	// the next one, also when a goal keeps the text from the running turn; or it
+	// is read at the boundary the agent already sits at.
 	LiveDispositionMoved     = "moved"
 	LiveDispositionCut       = "cut"
 	LiveDispositionDelivered = "delivered"

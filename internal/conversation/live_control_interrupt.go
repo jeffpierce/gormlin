@@ -24,14 +24,17 @@ func (s *Store) SteerAllowed(ctx context.Context, actor seam.LiveControlActor, o
 }
 
 // PersonWaits reports whether a message the person typed, or an agent's steer,
-// waits to be read in this conversation. A command the agent waits on moves to
-// the background for it (jobcontrol.SetInputWaiting).
-func (s *Store) PersonWaits(conversation seam.OpaqueID) bool {
+// waits in this conversation for the operation's next tool boundary, by the same
+// rules PrepareInboxTurnScoped takes it there. A command the agent waits on moves
+// to the background for it (jobcontrol.SetInputWaiting).
+func (s *Store) PersonWaits(ctx context.Context, conversation, operation seam.OpaqueID, scope seam.InboxScope) bool {
+	_, origin, _ := readAcceptedDispatch(ctx, operation)
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, r := range f.pendingOrdered(conversation) {
-		if r.item.Origin == seam.InboxOriginOperator || r.item.IsAgentSteer() {
+	items := f.withoutNextTurnSteers(itemsOf(f.pendingOrdered(conversation)), operation, taskOriginOf(origin))
+	for _, item := range scope.InScope(items) {
+		if item.Origin == seam.InboxOriginOperator || item.IsAgentSteer() {
 			return true
 		}
 	}

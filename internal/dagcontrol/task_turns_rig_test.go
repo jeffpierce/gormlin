@@ -62,6 +62,8 @@ type turnRig struct {
 	commands      *jobcontrol.Authority // runs real commands, when a test registers exec
 	workspace     *rigWorkspace         // the runs' git repository, when a test gives one
 	folder        string                // the general workspace folder; the data root unless a test names another
+
+	goals seam.GoalExecutionSnapshotAuthority // holds a child conversation's automatic work, when a test gives one
 }
 
 type rigOption func(*turnRig)
@@ -195,7 +197,7 @@ func (r *turnRig) startMessages(revision uint64, desc providerconfig.RouteTypeDe
 	if r.commands != nil {
 		foreground = r.commands
 	}
-	r.messages = message.New(message.Config{ForegroundJobs: foreground, Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: r.usage, Classifier: rigClassifier{}, Tools: registry, Logger: r.log, ReadConversationWorkspace: r.conversations,
+	r.messages = message.New(message.Config{ForegroundJobs: foreground, GoalExecutions: r.goals, Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: r.usage, Classifier: rigClassifier{}, Tools: registry, Logger: r.log, ReadConversationWorkspace: r.conversations,
 		ConfigRevision: seam.ConfigRevisionInt(int64(revision)),
 		ReadAdmissionConfig: func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
 			return seam.ConfigRevisionInt(int64(revision)), seam.GeneralSettings{DefaultPermissionTier: r.tier, WorkspaceRoot: cmp.Or(r.folder, r.root)}, nil
