@@ -89,7 +89,7 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 		if r.rehome != nil {
 			return nil, inboxRehomeStatus(r.rehome)
 		}
-		if owner := nextTurnMainOwner(r.item); owner != "" {
+		if owner := mainOwner(r.item); owner != "" {
 			if err := checkAgentMain(owner, conversation); err != nil {
 				return nil, inboxClaimBatchChanged()
 			}

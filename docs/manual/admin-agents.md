@@ -84,7 +84,7 @@ The form below is titled **New heartbeat** (or **Edit heartbeat**, with **Cancel
 - **Timing**: `Repeat every N minutes (heartbeat)`, `Cron expression (local time)` or `When an MCP server reports a change`.
   - **Interval in minutes**: from 0.5 to 525600.
   - **Cron expression**: five fields in local time, for example `30 9 * * 1-5` (09:30 on weekdays).
-  - **MCP server** trigger: pick the server and **Resource** (exactly as the server lists it), set **At most once every N seconds** (0 to 86400) and **If the agent is busy** (`Skip it` or `Run it after the current turn`).
+  - **MCP server** trigger: pick the server and **Resource** (exactly as the server lists it), set **At most once every N seconds** (0 to 86400) and **If the agent is busy** (`Skip it` or `Give it to the agent at its next tool call`).
 - **Instructions**: what the agent should check or work on (required, up to 60000 characters).
 - **Enable recurring work when saved**: leave it off to save the schedule paused.
 - **Save heartbeat** (or **Save heartbeat changes**).

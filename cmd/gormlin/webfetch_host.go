@@ -68,11 +68,10 @@ func (s *cefFetchSession) siteRefused(r cef.SiteRequest, err error) {
 	s.refuse(event)
 }
 
-// refuse ends the fetch. One refusal is enough, so a CEF thread never waits.
 func (s *cefFetchSession) refuse(event webfetch.Event) {
 	select {
 	case s.refused <- event:
-	default:
+	default: // the first refusal is the one that is told
 	}
 }
 
@@ -92,8 +91,6 @@ func (s *cefFetchSession) pump() {
 			switch ev.Kind {
 			case cef.EventFetchLoadEnd:
 				kind = webfetch.EventLoadEnd
-			case cef.EventFetchCommit:
-				kind = webfetch.EventCommit
 			case cef.EventFetchLoadError:
 				select {
 				case refused := <-s.refused: // the refusal is why it failed
@@ -136,7 +133,6 @@ func (s *cefFetchSession) end(refused webfetch.Event) {
 }
 
 func (s *cefFetchSession) Events() <-chan webfetch.Event { return s.out }
-func (s *cefFetchSession) Commits() int                  { return s.session.Commits() }
 
 func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 	page, err := dom.NativeReadPage(ctx, s.session.Eval, "text", nil)

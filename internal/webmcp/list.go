@@ -46,10 +46,6 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 	out := ListResult{TabID: tab.TabID, Tools: []ListedTool{}}
 	s.mu.Lock()
 	e, found := s.entryFor(tab.Handle)
-	if werr := s.refuseLocalPage(ctx, tab.URL, e); werr != nil {
-		s.mu.Unlock()
-		return ListResult{}, werr
-	}
 	var recs []toolRec
 	if !found || e.state == seam.WebMCPRegistryNone {
 		out.RegistryState = seam.WebMCPRegistryNone

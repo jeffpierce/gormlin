@@ -8,8 +8,8 @@ import (
 
 // RegisterJobsWorkerTool adds a tool the host gives every Jobs worker and no
 // one else. It is not part of the catalog a role's tool list is resolved
-// against, and neither a role nor a permission tier decides about it: the
-// caller being an accepted Jobs worker is its whole admission.
+// against, and neither a role nor a permission tier decides about it:
+// the tool itself answers a caller that has no task.
 func (r *Registry) RegisterJobsWorkerTool(def ToolDefinition, h RichHandler) {
 	warnUnclassifiedDefinition(def, nil)
 	r.mu.Lock()

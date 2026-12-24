@@ -36,6 +36,8 @@ type Family struct {
 	// acquire it). It returns the ownership cause for the refusal.
 	AgentsMayAct func() (bool, string)
 	BeginAction  func(context.Context, string) (context.Context, func() error, error)
+	// CheckPage refuses list and call on a page the agent may not read.
+	CheckPage func(ctx context.Context, action string) error
 }
 
 // Error is the family's own refusal, for what is not a WebMCP failure: a bad
@@ -117,6 +119,11 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 		}
 		if check != nil {
 			defer func() { result, resultErr = tools.WithholdOnFailedCheck(call, result, resultErr, check()) }()
+		}
+	}
+	if f.CheckPage != nil && args.Action != "sites" {
+		if err := f.CheckPage(ctx, "webmcp_"+args.Action); err != nil {
+			return tools.ToolResult{}, err
 		}
 	}
 	switch args.Action {

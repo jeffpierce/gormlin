@@ -5,7 +5,6 @@ import (
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 type browserTabState struct {
@@ -62,7 +61,6 @@ type browserTabState struct {
 	closeCause       string
 	reuseIntent      *tabHomeReuse
 	titlePending     bool          // a new document committed and has not yet reported its own title
-	titleFromFile    bool          // Title was reported by a local page, shown now or left since (moveTo)
 	navigationIntent seam.OpaqueID // latest explicit host intent, not a native document token
 	adoption         *browserPopupAdoption
 	creation         *browserTabCreation
@@ -72,18 +70,13 @@ type browserTabState struct {
 	bookmark         tabBookmark   // the address-bar star, read from the bookmarks store (browserbookmark.go)
 }
 
-// moveTo puts the tab at address. The title of a local page it leaves stays
-// marked as that page's until the new page reports its own.
-func (t *browserTabState) moveTo(address string) {
-	if localAddress(t.URL) {
-		t.titleFromFile = true
+// agentTitle is empty until the page has reported its own: Title is still that
+// of the page the tab left.
+func (t *browserTabState) agentTitle() string {
+	if t.titlePending {
+		return ""
 	}
-	t.URL = address
-}
-
-func localAddress(address string) bool {
-	_, file, _ := tools.FileURLPath(address)
-	return file
+	return t.Title
 }
 
 func (b *browserWiring) activeTabLocked() *browserTabState { return b.tabs[b.activeHandle] }

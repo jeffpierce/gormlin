@@ -35,6 +35,9 @@ func AddedFolders(rules []seam.PermissionRule, subjects []string, agent string, 
 			continue
 		}
 		out = append(out, AddedFolder{Path: path, RuleKey: config.SecurityRuleKey(rule)})
+		if rule.RealPath != "" {
+			out = append(out, AddedFolder{Path: rule.RealPath, RuleKey: config.SecurityRuleKey(rule)})
+		}
 	}
 	return out
 }

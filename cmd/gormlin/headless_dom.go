@@ -46,10 +46,10 @@ func (d headlessDOM) ReadViewport(ctx context.Context, expected *seam.BrowserRea
 
 // Evaluate and SelectOption are the page-script port (browsertools.ScriptDOM),
 // over the same native script functions the visible browser's cefDOM calls.
-func (d headlessDOM) Evaluate(ctx context.Context, script string) (dom.Evaluation, error) {
-	return dom.NativeEvaluate(ctx, d.surface.nativeRead, script)
+func (d headlessDOM) Evaluate(ctx context.Context, expected *seam.BrowserReadContext, script string) (dom.Evaluation, error) {
+	return dom.NativeEvaluate(ctx, d.surface.nativeRead, expected, script)
 }
 
-func (d headlessDOM) SelectOption(ctx context.Context, selector, optionText, optionValue, matchMode string) (dom.OptionSelection, error) {
-	return dom.NativeSelectOption(ctx, d.surface.nativeRead, selector, optionText, optionValue, matchMode)
+func (d headlessDOM) SelectOption(ctx context.Context, expected *seam.BrowserReadContext, selector, optionText, optionValue, matchMode string) (dom.OptionSelection, error) {
+	return dom.NativeSelectOption(ctx, d.surface.nativeRead, expected, selector, optionText, optionValue, matchMode)
 }
