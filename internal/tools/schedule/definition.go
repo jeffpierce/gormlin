@@ -20,7 +20,7 @@ const inputSchema = `{
     "trigger_uri":{"type":"string","minLength":1,"description":"Resource uri exactly as that server lists it."},
     "trigger_selector":{"type":"string","minLength":1,"maxLength":1024,"description":"browser_tab trigger only: the CSS selector of the element whose text is watched in the open tab at trigger_uri (a page URL, no trigger_server)."},
     "trigger_min_gap_seconds":{"type":"integer","minimum":0,"maximum":86400,"description":"Least time between two firings; default 5."},
-    "trigger_while_busy":{"type":"string","enum":["drop","hold"],"description":"A change while you are busy: drop it (default) or hold it until the current turn ends."},
+    "trigger_while_busy":{"type":"string","enum":["drop","hold"],"description":"A change while you are busy: drop it (default) or hold it for your next tool call."},
     "prompt":{"type":"string","minLength":1},
     "enabled":{"type":"boolean"}
   },
