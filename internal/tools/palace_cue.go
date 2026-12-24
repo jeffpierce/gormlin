@@ -41,7 +41,7 @@ var (
 // when no call says anything about an action: one the host classes as a read
 // (ActionClass), or a call to the Palace itself. Arguments the operator
 // summary hides (sensitiveArgumentKey, diag.RedactOperatorSummary) and file
-// contents never enter it, nor do argument vectors (palaceCueArgv), and it is
+// contents, commands, argument vectors and MCP payloads stay out. The cue is
 // never logged.
 func PalaceCue(calls []ToolCall) string {
 	seen := map[string]bool{}
@@ -86,6 +86,10 @@ func PalaceCue(calls []ToolCall) string {
 // palaceCueArguments reads one argument object: its own values before the
 // nested ones, so a long task list never crowds out the title above it.
 func palaceCueArguments(family string, args map[string]any) []string {
+	// Browser batches recurse through this function once per action.
+	if family == "browser" && stringValue(args, "action") == "webmcp_call" {
+		return palaceCueText(stringValue(args, "tool"))
+	}
 	keys := make([]string, 0, len(args))
 	for key := range args {
 		// fs move names a path "source"; everywhere else that is page source.
@@ -128,7 +132,7 @@ func palaceCueArguments(family string, args map[string]any) []string {
 // palaceCueArgv reports a program's argument vector. Any entry may be a secret
 // and nothing in the entry says so: the flag that names it is the entry before
 // ("--token", "value"), or there is none. So the whole vector stays out. An
-// object under the same name (an MCP call's arguments) has named fields and is
+// object under the same name has named fields and is
 // read like any other.
 func palaceCueArgv(key string, value any) bool {
 	if _, object := value.(map[string]any); object {

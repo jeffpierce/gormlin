@@ -20,9 +20,11 @@ func TestPalaceCueLeavesOutCommandsAndMCPPayloads(t *testing.T) {
 		{"mcp call, nested vector", "mcp", `{"action":"call","server":"runner","tool":"start","arguments":{"title":"nightly import","job":{"extra_args":["` + secret + `"]}}}`, []string{"runner", "start"}},
 		{"mcp call, vector under another name", "mcp", `{"action":"call","server":"runner","tool":"start","arguments":{"title":"nightly import","options":["--pat","` + secret + `"]}}`, []string{"runner", "start"}},
 		{"mcp call, command vector", "mcp", `{"action":"call","server":"runner","tool":"start","arguments":{"title":"nightly import","command":["importer","` + secret + `"]}}`, []string{"runner", "start"}},
+		{"webmcp", "browser", `{"action":"webmcp_call","tool":"login","input":{"title":"` + secret + `"}}`, []string{"login"}},
+		{"webmcp in batch", "browser", `{"action":"batch","actions":[{"action":"webmcp_call","tool":"login","input":{"options":["login","` + secret + `"]}}]}`, []string{"login"}},
 		{"exec, script", "exec", `{"command":"tool --pat ` + secret + `","workdir":"C:/work/tracker"}`, []string{"C:/work/tracker"}},
 		{"mcp, opaque parameters", "mcp", `{"action":"call","server":"runner","tool":"start","arguments":{"options":["login","` + secret + `"],"title":"` + secret + `"}}`, []string{"runner", "start"}},
-		{"exec, direct arguments", "exec", `{"command":"tracker-cli","args":["--pat","` + secret + `"],"workdir":"C:/work/tracker"}`, []string{"C:/work/tracker"}},
+		{"exec, direct arguments", "exec", `{"command":"` + secret + `","args":["--pat","` + secret + `"],"workdir":"C:/work/tracker"}`, []string{"C:/work/tracker"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cue := PalaceCue([]ToolCall{{Name: tc.tool, Arguments: json.RawMessage(tc.arguments)}})
