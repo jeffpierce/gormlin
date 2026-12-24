@@ -15,10 +15,16 @@ const qualifyTimeout = 900 * time.Millisecond
 // pausedBeforeQueue ends a run that Pause stopped before it was queued.
 const pausedBeforeQueue = "paused_before_queue"
 
+// destinationChanged ends a run whose schedule now writes to another
+// conversation, or whose conversation now belongs to another agent.
+const destinationChanged = "destination_changed"
+
 // claimSchedule settles the schedule's last run from its result, or goes on
 // queueing it, then claims a due run and queues its wake. Every step is a
 // separate in-process call; a claimed run that could not be queued stays
-// pending and is tried again until the next run is due.
+// pending and is tried again until the next run is due. A watch has no next due
+// time, so its run ends at once when its conversation is gone, and otherwise
+// waits until the next notice makes the watch due.
 func (s *Service) claimSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
 	unlock, err := s.own(s.Lifetime)
 	if err != nil {
@@ -56,6 +62,10 @@ func (s *Service) claimSchedule(schedule seam.HeartbeatSchedule, now time.Time) 
 	if !result.Claimed || result.Occurrence == nil || heartbeat.RunEnded(*result.Occurrence) {
 		return
 	}
+	if schedule.Trigger != nil && block != nil && block.gone {
+		s.endUnqueued(*result.Occurrence, block.text())
+		return
+	}
 	s.queueRun(*result.Occurrence, block)
 }
 
@@ -77,18 +87,29 @@ func (s *Service) qualify(schedule seam.HeartbeatSchedule) (uint64, seam.Convers
 }
 
 // resumeQueueing goes on with a run that was claimed and not queued, in this
-// process or before a restart, until the schedule's next run is due.
+// process or before a restart, until the schedule's next run is due or the
+// schedule writes to another conversation: the run keeps the one it was claimed
+// for, so it ends instead of going there.
 func (s *Service) resumeQueueing(schedule seam.HeartbeatSchedule, o seam.HeartbeatOccurrence, now time.Time) {
+	moved := o.Destination.ConversationID != schedule.Destination.ConversationID || o.Destination.StandingAgentID != schedule.Destination.StandingAgentID
+	due := !schedule.NextDueAt.IsZero() && !schedule.NextDueAt.After(now)
+	watch := schedule.Trigger != nil
 	// No failed try is noted, so an earlier process claimed this run. It may
-	// have queued it, and a turn may have taken it, without saving the link.
-	if o.HoldReason == "" && s.recoverWake(o) {
+	// have queued it, and a turn may have taken it, without saving the link. A
+	// failed try may have queued it too: a run that is in the inbox is not
+	// ended as never queued.
+	if (o.HoldReason == "" || moved || watch && due) && s.recoverWake(o) {
 		return
 	}
 	if !schedule.Enabled {
 		s.endUnqueued(o, pausedBeforeQueue)
 		return
 	}
-	if !schedule.NextDueAt.IsZero() && !schedule.NextDueAt.After(now) {
+	if moved {
+		s.endUnqueued(o, destinationChanged)
+		return
+	}
+	if due {
 		cause := o.HoldReason
 		if cause == "" {
 			cause = "not_queued_before_restart"
@@ -99,6 +120,12 @@ func (s *Service) resumeQueueing(schedule seam.HeartbeatSchedule, o seam.Heartbe
 	_, _, block, err := s.qualify(schedule)
 	if err != nil {
 		block = &queueBlock{cause: "configuration_unavailable", err: err}
+	}
+	if watch && block != nil && block.gone {
+		if !s.recoverWake(o) {
+			s.endUnqueued(o, block.text())
+		}
+		return
 	}
 	s.queueRun(o, block)
 }

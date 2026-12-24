@@ -12,6 +12,9 @@ import (
 type queueBlock struct {
 	cause string
 	err   error
+	// gone is a conversation that was read and is missing or another agent's:
+	// trying again cannot help unless the operator changes something.
+	gone bool
 }
 
 // text is the saved cause: the code, then what was observed.
@@ -26,10 +29,11 @@ func (b *queueBlock) text() string {
 func (s *Service) qualifyDue(ctx context.Context, schedule seam.HeartbeatSchedule, prepared *config.PreparedStandingAgent, prepareErr error) (seam.ConversationCoordinate, *queueBlock) {
 	destination, err := s.Conversations.ReadConversationCoordinate(ctx, schedule.Destination.ConversationID)
 	if err != nil {
-		return schedule.Destination, &queueBlock{cause: "destination_unavailable", err: err}
+		typed, ok := asTyped(err)
+		return schedule.Destination, &queueBlock{cause: "destination_unavailable", err: err, gone: ok && typed.Code == seam.CodeConversationMissing}
 	}
 	if destination.StandingAgentID != schedule.StandingAgentID {
-		return schedule.Destination, &queueBlock{cause: "destination_changed"}
+		return schedule.Destination, &queueBlock{cause: destinationChanged, gone: true}
 	}
 	// Provider selection is deliberately not qualified against the schedule's
 	// saved historical route. The common inbox resolves the live choice at send.
