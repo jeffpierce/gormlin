@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -252,12 +251,6 @@ func (r *turnRig) until(what string, done func() bool) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-}
-
-func (r *turnRig) untilState(id seam.OpaqueID, key string, state seam.DAGTaskState) seam.DAGTaskSnapshot {
-	r.t.Helper()
-	r.until(fmt.Sprintf("task %s %s", key, state), func() bool { return r.task(id, key).State == state })
-	return r.task(id, key)
 }
 
 // wakes are the child results waiting for or delivered to the run's parent.
