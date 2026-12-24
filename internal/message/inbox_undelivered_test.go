@@ -60,13 +60,19 @@ func (s boundaryStopStore) PrepareInboxTurn(ctx context.Context, target seam.Liv
 	return batch, err
 }
 
-// A Stop between the claim and the request that would have carried it puts the
-// job result back; the next turn has it, once.
+// A Stop, or a steer that cuts the turn, between the claim and the request that
+// would have carried it puts the job result back; the next turn has it, once.
 func TestStopAfterTheBoundaryPutsTheJobResultBack(t *testing.T) {
+	for name, cause := range map[string]CancellationCause{"stop": CancellationCauseOperatorStop, "steer": cancellationCauseSteer} {
+		t.Run(name, func(t *testing.T) { cutAfterTheBoundary(t, cause) })
+	}
+}
+
+func cutAfterTheBoundary(t *testing.T, cause CancellationCause) {
 	var item seam.OpaqueID
 	r := newPrimeInbox(t, func(r *primeInbox) boundaryStopStore {
 		return boundaryStopStore{Store: r.store, stop: func(op seam.OpaqueID) {
-			if _, err := r.a.Cancel(context.Background(), op); err != nil {
+			if _, err := r.a.CancelWithCause(context.Background(), op, cause); err != nil {
 				r.t.Error(err)
 			}
 		}}

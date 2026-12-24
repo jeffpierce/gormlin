@@ -104,6 +104,7 @@ export interface LiveControlRequest {
 export interface LiveControlResult {
   readonly state: string;
   readonly disposition?: string;
+  readonly moved_job_ids?: readonly string[];
   readonly steer_delivery?: QueuedSteerDelivery;
   readonly detach?: JobDetachAdmission;
   readonly request_handed_off: boolean;
@@ -120,6 +121,7 @@ export interface LiveControlResult {
   readonly finished_at?: string;
   readonly target: LiveControlTarget;
   readonly no_effect: boolean;
+  readonly withdrawn_hold?: WithdrawnHold;
 }
 
 export interface LiveControlTarget {
@@ -179,4 +181,9 @@ export interface QueuedSteerDelivery {
   readonly delivery_usage_attempt_id?: string;
   readonly delivery_invocation_id?: string;
   readonly handed_at?: string;
+}
+
+export interface WithdrawnHold {
+  readonly hold_id: string;
+  readonly question: string;
 }

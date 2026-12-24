@@ -16,6 +16,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/jobcontrol"
 	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
@@ -24,6 +25,7 @@ import (
 	toolsdag "github.com/jeffpierce/gormlin/internal/tools/dag"
 	"github.com/jeffpierce/gormlin/internal/tools/daghold"
 	"github.com/jeffpierce/gormlin/internal/tools/taskcomplete"
+	"github.com/jeffpierce/gormlin/internal/usage"
 	"github.com/jeffpierce/gormlin/internal/workexecution"
 )
 
@@ -50,12 +52,17 @@ type turnRig struct {
 	provider      *scriptedProvider
 	log           *slog.Logger
 	logs          *rigLog
+	usage         *heldUsage
 	turns         seam.TaskTurnOwner // what the executor asks; the DAG store unless a test wraps it
-	ready         chan struct{}      // holds the executor's first pass, as the host does until it is published
-	parked        string             // a tool call that reads as a worker waiting for an answer
-	early         func(*turnRig)     // runs before the work executor starts and settles what a restart left
-	workspace     *rigWorkspace      // the runs' git repository, when a test gives one
-	folder        string             // the general workspace folder; the data root unless a test names another
+	tools         []func(*tools.Registry)
+	ready         chan struct{}         // holds the executor's first pass, as the host does until it is published
+	parked        string                // a tool call that reads as a worker waiting for an answer
+	early         func(*turnRig)        // runs before the work executor starts and settles what a restart left
+	commands      *jobcontrol.Authority // runs real commands, when a test registers exec
+	workspace     *rigWorkspace         // the runs' git repository, when a test gives one
+	folder        string                // the general workspace folder; the data root unless a test names another
+
+	goals seam.GoalExecutionSnapshotAuthority // holds a child conversation's automatic work, when a test gives one
 }
 
 type rigOption func(*turnRig)
@@ -108,6 +115,8 @@ func openTurnRig(t testing.TB, root string, script map[string][]reply, options .
 	r.route = &seam.RouteModelCoordinate{RouteModelIntent: seam.RouteModelIntent{AccountID: "account", RouteInstanceID: "route", RouteTypeID: seam.OpaqueID(desc.ID), RouteGeneration: 4,
 		CredentialReference: "credential", CredentialGeneration: 7, ConfigurationRevision: revision, BillingLaneID: "payer", VendorModelID: "fixture-model", ExecutionMode: r.mode}, ObservationAt: time.Now().UTC()}
 	r.conversations = conversation.NewStore(r.homes, r.log)
+	r.usage = &heldUsage{Store: usage.NewStore(r.homes, r.log), waiting: map[seam.OpaqueID]seam.OpaqueID{}}
+	r.conversations.SetUsageAttemptSource(r.usage.Store)
 	fatal(r.conversations.EnableTranscriptFiles(filepath.Join(root, "transcripts")))
 	// One principal for every rig: it is read once per process, and a restart keeps it.
 	fatal(r.homes.Settings.Write("principal", map[string]string{"id": "2f0c5f3a9d6e4b7c8a1b0d9e7f6a5c4b"}))
@@ -180,7 +189,14 @@ func (r *turnRig) startMessages(revision uint64, desc providerconfig.RouteTypeDe
 	registry.MustMountFamily(tools.DAGFamily, tools.Member{Def: toolsdag.Definition(), Handler: toolsdag.Handler(toolsdag.Config{Lifetime: r.ctx, Store: r.conversations, Control: r.store, Endpoint: r.endpoint, ReadConfig: r.configuration.Read, Reports: r.store, QualifyRouteModel: r.qualifyRoute})})
 	registry.MustMountFamily(tools.DAGFamily, tools.Member{Implicit: "task_hold", Wait: []string{"task_hold"}, Def: daghold.Definition(), Handler: daghold.Handler(rigHolds{r})})
 	r.workspace.mount(r, registry)
-	r.messages = message.New(message.Config{Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: rigUsage{}, Classifier: rigClassifier{}, Tools: registry, Logger: r.log, ReadConversationWorkspace: r.conversations,
+	for _, add := range r.tools {
+		add(registry)
+	}
+	var foreground seam.ForegroundCommandJobs
+	if r.commands != nil {
+		foreground = r.commands
+	}
+	r.messages = message.New(message.Config{ForegroundJobs: foreground, GoalExecutions: r.goals, Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: r.usage, Classifier: rigClassifier{}, Tools: registry, Logger: r.log, ReadConversationWorkspace: r.conversations,
 		ConfigRevision: seam.ConfigRevisionInt(int64(revision)),
 		ReadAdmissionConfig: func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
 			return seam.ConfigRevisionInt(int64(revision)), seam.GeneralSettings{DefaultPermissionTier: r.tier, WorkspaceRoot: cmp.Or(r.folder, r.root)}, nil
@@ -280,12 +296,4 @@ func TestMain(m *testing.M) {
 		stopDuringTask(root)
 	}
 	os.Exit(m.Run())
-}
-
-// steer queues what someone types to the worker of a task.
-func (r *turnRig) steer(key, text string) {
-	r.t.Helper()
-	if _, err := r.messages.SubmitInbox(r.ctx, seam.InboxSubmit{AttachmentCoordinate: r.worker(key), ItemID: seam.NewOpaqueID(), Content: seam.TextContent(text), Mode: "accumulate"}); err != nil {
-		r.t.Fatal(err)
-	}
 }

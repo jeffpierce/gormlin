@@ -1357,6 +1357,7 @@ export interface TaskTurn {
   readonly max_turns?: number;
   readonly progress?: boolean;
   readonly ended_by?: string;
+  readonly interrupted_by?: string;
 }
 
 export interface TimeLimitRule {

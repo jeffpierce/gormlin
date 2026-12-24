@@ -3,10 +3,14 @@ package dagcontrol_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/continuationpolicy"
+	"github.com/jeffpierce/gormlin/internal/provider/openai"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -19,6 +23,8 @@ type reply struct {
 	wait chan struct{}
 	// deaf answers although the turn was stopped while it waited.
 	deaf bool
+	// limited answers 429 and asks for this pause.
+	limited time.Duration
 }
 
 func call(name, args string) seam.ToolCall {
@@ -35,6 +41,7 @@ type turnSeen struct {
 	key          string // the task the conversation works on
 	conversation seam.OpaqueID
 	input        string
+	history      string // what the person and the host had said before this turn
 	origin       *seam.AcceptedOrigin
 	tools        []string
 	model        string
@@ -47,6 +54,7 @@ type scriptedProvider struct {
 	script map[string][]reply // task key -> one reply per request, in order
 	keys   map[seam.OpaqueID]string
 	turns  []turnSeen
+	added  map[string]string               // task key -> what its latest request had beyond the turn's input
 	last   map[seam.OpaqueID]seam.OpaqueID // conversation -> message of its running turn
 	onTurn func(turnSeen)
 	handed map[string]int // task key -> requests whose handoff the host has finished with
@@ -73,7 +81,7 @@ func (p *scriptedProvider) Dispatch(ctx context.Context, req seam.DispatchReques
 	var seen *turnSeen
 	if p.last[conversation] != req.Command.MessageID {
 		p.last[conversation] = req.Command.MessageID
-		turn := turnSeen{key: key, conversation: conversation, input: input, origin: req.Command.Origin, model: req.Binding.VendorModelID}
+		turn := turnSeen{key: key, conversation: conversation, input: input, history: saidBefore(req.History), origin: req.Command.Origin, model: req.Binding.VendorModelID}
 		if req.HostTools != nil {
 			for _, def := range req.HostTools.Definitions {
 				turn.tools = append(turn.tools, def.Name)
@@ -85,6 +93,18 @@ func (p *scriptedProvider) Dispatch(ctx context.Context, req seam.DispatchReques
 		p.turns = append(p.turns, turn)
 		seen = &turn
 	}
+	if req.WorkingTurns != nil {
+		var added strings.Builder
+		for _, turn := range req.WorkingTurns.Turns {
+			for _, b := range turn.Content.Blocks {
+				added.WriteString(b.Text)
+			}
+		}
+		if p.added == nil {
+			p.added = map[string]string{}
+		}
+		p.added[key] = added.String()
+	}
 	next := reply{text: "nothing scripted"}
 	if queue := p.script[key]; len(queue) > 0 {
 		next, p.script[key] = queue[0], queue[1:]
@@ -93,6 +113,13 @@ func (p *scriptedProvider) Dispatch(ctx context.Context, req seam.DispatchReques
 	p.mu.Unlock()
 	if seen != nil && onTurn != nil {
 		onTurn(*seen)
+	}
+	if err := leaves(ctx, req.UsageObserver); err != nil {
+		return seam.DispatchOutcome{Started: new(bool)}, err
+	}
+	if next.limited != 0 {
+		status, pause := http.StatusTooManyRequests, next.limited.Milliseconds()
+		return seam.DispatchOutcome{Evidence: []seam.Evidence{{Source: "openai.responses", ProviderStatus: strconv.Itoa(status), RetryAfterMS: &pause}}}, &openai.HTTPError{Code: status, Message: "too many requests"}
 	}
 	if next.fail == nil {
 		seam.ObserveProviderHandoff(ctx, req.UsageObserver) // as an adapter does once the provider took the request
@@ -216,15 +243,6 @@ func (nativeRigCredential) Generation() int64                       { return 7 }
 func (nativeRigCredential) AuthClass() seam.AuthClass               { return seam.AuthClassSubscriptionOAuth }
 func (nativeRigCredential) SourceIdentity() string                  { return "synthetic-account" }
 
-type rigUsage struct{}
-
-func (rigUsage) BeginAttempt(context.Context, seam.UsageAttribution) error           { return nil }
-func (rigUsage) MarkEffect(context.Context, seam.OpaqueID, seam.UsageEffect) error   { return nil }
-func (rigUsage) Observe(context.Context, seam.OpaqueID, seam.UsageObservation) error { return nil }
-func (rigUsage) FinishAttempt(context.Context, seam.OpaqueID, seam.UsageAttemptResult) error {
-	return nil
-}
-
 type rigClassifier struct{}
 
 func (rigClassifier) DecideContinuation(ctx context.Context, ev seam.ContinuationEvidence) (seam.ContinuationDecision, *seam.TypedError) {
@@ -236,8 +254,12 @@ func (rigClassifier) Classify(_ context.Context, ev seam.ClassificationEvidence)
 	if ev.Outcome == seam.OutcomeCancelled {
 		code = seam.CodeCancelled
 	}
-	return seam.TypedError{Code: code, Phase: ev.Phase, Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
+	failure := seam.TypedError{Code: code, Phase: ev.Phase, Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation: seam.PresentationUserAction, Message: "scripted " + string(ev.Outcome)}
+	if ev.Cause != nil { // the product's classifier keeps the cause it is given
+		failure.UnderlyingCause = *ev.Cause
+	}
+	return failure
 }
 
 type rigLog struct {

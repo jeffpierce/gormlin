@@ -99,9 +99,24 @@ const inboxNoRequestSent = "no_request_sent"
 
 // returnUnsentBoundary puts back the batch the last tool boundary claimed when
 // the tool loop ended (a Stop, a turn-ending call) before any request went out.
+// After a steer it goes in front of the steer's text in the next turn.
 func (a *Authority) returnUnsentBoundary(ctx context.Context, job *dispatchJob) {
 	if len(job.inboxBoundaryItems) != 0 && job.currentAttemptEffectAt.IsZero() {
-		a.settleInboxDispatch(ctx, job, false, inboxNoRequestSent)
+		cause := inboxNoRequestSent
+		if a.cutBySteer(job.op) {
+			cause = seam.CauseInterruptedBySteer
+		}
+		a.settleInboxDispatch(ctx, job, false, cause)
+	}
+}
+
+// settleInboxBeforeCommit takes input the provider did not take out of the
+// working turns, or it would be in the transcript and in the queue. The input
+// of a turn a steer cut is settled by returnCutTurnInput, once it is known
+// whether the history has that turn.
+func (a *Authority) settleInboxBeforeCommit(job *dispatchJob, failure *seam.TypedError) {
+	if !seam.CutBySteer(wireOutcomeFor(failure.Code), failure) {
+		a.settleInboxDispatch(context.Background(), job, false, string(failure.Code))
 	}
 }
 
@@ -179,7 +194,7 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 	// request. The turn's own input settles as before when the turn was
 	// stopped, or once a request went out: the turn then commits that input to
 	// the transcript, where the next request reads it.
-	stopped := ctx.Err() == context.Canceled || cause == inboxNoRequestSent
+	stopped := ctx.Err() == context.Canceled || cause == inboxNoRequestSent || cause == seam.CauseInterruptedBySteer
 	refused := state == seam.InboxStateFailed && !job.currentAttemptEffect && !stopped
 	finish := func(ids []seam.OpaqueID, items []seam.InboxItem, keepHost bool) error {
 		var host []seam.OpaqueID

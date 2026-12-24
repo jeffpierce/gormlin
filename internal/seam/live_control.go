@@ -44,6 +44,13 @@ const (
 	LiveDispositionAlreadyBackground = "already_background"
 	LiveDispositionAlreadyEnded      = "already_ended"
 	LiveDispositionNotFound          = "not_found"
+	// What a steer did: it moved the commands the agent waited on to the
+	// background and is read in the same turn; it cut the running turn and opens
+	// the next one, also when a goal keeps the text from the running turn; or it
+	// is read at the boundary the agent already sits at.
+	LiveDispositionMoved     = "moved"
+	LiveDispositionCut       = "cut"
+	LiveDispositionDelivered = "delivered"
 )
 
 // LiveControlActor is host-stamped. Endpoint is a current authorization
@@ -59,6 +66,19 @@ type LiveControlActor struct {
 	ConfigRevision  ConfigRevision     `json:"config_revision"`
 	Origin          AcceptedOrigin     `json:"origin"`
 	DAG             *DAGWorkerIdentity `json:"-"`
+}
+
+// Name says who sent the control: the standing agent whose tool call sent it,
+// the operator for a surface request with no calling operation, and nobody
+// otherwise.
+func (a LiveControlActor) Name() string {
+	switch {
+	case a.StandingAgentID != "":
+		return string(a.StandingAgentID)
+	case a.Endpoint != nil && a.OperationID == "":
+		return CancelActorOperator
+	}
+	return CancelActorUnattributed
 }
 
 // LiveControlTarget is the immutable accepted target plus the provider's
@@ -95,9 +115,8 @@ type LiveControlTarget struct {
 // LiveControlBegin is one control request. Target.OperationID names the
 // operation; every other Target field is resolved by the host when it acts.
 // Stop needs nothing more. Detach names the waiting command by JobID or
-// WaiterID. Steer carries Text and Mode.
+// WaiterID. Steer carries Text.
 type LiveControlBegin struct {
-	Mode      string            `json:"mode,omitempty"`
 	CommandID OpaqueID          `json:"command_id"`
 	Actor     LiveControlActor  `json:"actor"`
 	Target    LiveControlTarget `json:"target"`
@@ -128,6 +147,7 @@ type LiveControlCommand struct {
 type LiveControlResult struct {
 	State                      string               `json:"state"`
 	Disposition                string               `json:"disposition,omitempty"`
+	MovedJobIDs                []OpaqueID           `json:"moved_job_ids,omitempty"`
 	SteerDelivery              *QueuedSteerDelivery `json:"steer_delivery,omitempty"`
 	Detach                     *JobDetachAdmission  `json:"detach,omitempty"`
 	RequestHandedOff           bool                 `json:"request_handed_off"`
@@ -144,6 +164,7 @@ type LiveControlResult struct {
 	FinishedAt                 time.Time            `json:"finished_at,omitzero"`
 	Target                     LiveControlTarget    `json:"target"`
 	NoEffect                   bool                 `json:"no_effect"`
+	WithdrawnHold              *WithdrawnHold       `json:"withdrawn_hold,omitempty"`
 }
 
 // LiveControlFailure retains a bounded diagnostic without provider payloads.

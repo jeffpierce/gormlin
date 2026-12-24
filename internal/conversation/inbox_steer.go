@@ -17,6 +17,7 @@ func (s *Store) PrepareInboxSteer(ctx context.Context, conversation, operation, 
 		return seam.InboxItem{}, false, nil
 	}
 	s.awaitInboxRestore(ctx)
+	_, origin, _ := readAcceptedDispatch(ctx, operation)
 	ctx, flush := stateNotificationScope(ctx)
 	defer flush()
 	f := s.flight()
@@ -30,7 +31,10 @@ func (s *Store) PrepareInboxSteer(ctx context.Context, conversation, operation, 
 		r.mutating || r.claim != nil || r.rehome != nil {
 		return seam.InboxItem{}, false, nil
 	}
-	items := []seam.InboxItem{r.item}
+	items := f.withoutNextTurnSteers([]seam.InboxItem{r.item}, operation, taskOriginOf(origin))
+	if len(items) == 0 {
+		return seam.InboxItem{}, false, nil
+	}
 	claim, err := s.beginInboxClaimLocked(ctx, f, items, operation, "tool_round", 1)
 	if err != nil {
 		return seam.InboxItem{}, false, err

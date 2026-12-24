@@ -31,6 +31,11 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 			"effect", "the queued items are that turn's input, in place of the host's message")
 		return
 	}
+	if tasks, ok := a.store.(interface {
+		RefuseLateTaskSteers(context.Context, seam.OpaqueID)
+	}); ok {
+		tasks.RefuseLateTaskSteers(ctx, coord.ConversationID)
+	}
 	// Input that waited on a running turn is delivered now; an idle wake made
 	// only of child results first settles (inbox_child_results.go).
 	boundary, settled := "idle_wake", false
@@ -39,6 +44,7 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 	}
 	for ctx.Err() == nil {
 		items, err := store.PrepareInboxStart(ctx, coord.ConversationID)
+		items = seam.OutsideTasks(items)
 		if err != nil || len(items) == 0 {
 			if err != nil {
 				a.log.Error("message: inbox read failed", "module", "message", "conversation_id", coord.ConversationID, "cause", typedCauseType(err))

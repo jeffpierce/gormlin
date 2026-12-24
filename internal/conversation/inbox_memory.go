@@ -21,7 +21,13 @@ type inboxRecord struct {
 	deliveryClaimID seam.OpaqueID // durably claimed goal/job wake, until its delivery settles
 	// durable marks an item with a queued line in the inbox queue log
 	// (inbox_queue_log.go).
-	durable         bool
+	durable bool
+	// returned marks an item whose turn a steer cut off before its request left:
+	// the next turn has it again, in front of what came since.
+	returned bool
+	// nextTurn marks a steer that is cutting the running turn: the turn it cuts
+	// does not take it, the next one does.
+	nextTurn        bool
 	replay          *inboxReplay
 	parkedMergeWake bool
 	mergeWakeAbort  *inboxClaimAttempt
@@ -101,8 +107,8 @@ func (f *flightMemory) nextInboxSequence() int64 {
 	return f.inboxSeq
 }
 
-// pendingOrdered lists pending items of one conversation, operator first and
-// then in arrival order. f.mu must be held.
+// pendingOrdered lists pending items of one conversation: those a cut turn gave
+// back, then operator first and in arrival order. f.mu must be held.
 func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID) []*inboxRecord {
 	var out []*inboxRecord
 	for _, r := range f.inbox {
@@ -113,6 +119,9 @@ func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID) []*inboxRecord
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].returned != out[j].returned {
+			return out[i].returned
+		}
 		io, jo := out[i].item.Origin == "operator", out[j].item.Origin == "operator"
 		if io != jo {
 			return io
@@ -142,6 +151,9 @@ func visibleInboxItem(r *inboxRecord) seam.InboxItem {
 	item := r.item
 	if r.rehome != nil {
 		item.Cause = "rollover_settlement_pending"
+	}
+	if r.replay != nil {
+		item.TaskOriginID = r.replay.TaskOriginID
 	}
 	return item
 }

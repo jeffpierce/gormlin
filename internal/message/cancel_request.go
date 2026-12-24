@@ -32,12 +32,4 @@ func cancelRequest(ctx context.Context, cause CancellationCause) (seam.CancelReq
 // liveControlActor names who sent a live control: the standing agent whose
 // tool call sent it, the operator for a surface request with no calling
 // operation, and nobody (unattributed) otherwise.
-func liveControlActor(a seam.LiveControlActor) string {
-	switch {
-	case a.StandingAgentID != "":
-		return string(a.StandingAgentID)
-	case a.Endpoint != nil && a.OperationID == "":
-		return seam.CancelActorOperator
-	}
-	return seam.CancelActorUnattributed
-}
+func liveControlActor(a seam.LiveControlActor) string { return a.Name() }

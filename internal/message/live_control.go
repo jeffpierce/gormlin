@@ -67,7 +67,7 @@ func (a *Authority) ControlLive(ctx context.Context, req seam.LiveControlBegin) 
 		return seam.LiveControlCommand{}, errors.New("live control context unavailable")
 	}
 	if req.Action == seam.LiveControlSteer {
-		store, ok := a.store.(seam.InboxControlStore)
+		store, ok := a.store.(steerStore)
 		if !ok {
 			return seam.LiveControlCommand{}, errors.New("conversation inbox steering is unavailable")
 		}

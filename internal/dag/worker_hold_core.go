@@ -9,10 +9,11 @@ import (
 )
 
 const (
-	holdOpen     = "open"
-	holdRuled    = "ruled"
-	holdReleased = "released"
-	holdCancel   = "cancel_requested"
+	holdOpen      = "open"
+	holdRuled     = "ruled"
+	holdReleased  = "released"
+	holdCancel    = "cancel_requested"
+	holdWithdrawn = "withdrawn" // a steer closed it unanswered
 )
 
 func validateHoldRequest(r seam.DAGHoldRequest) error {

@@ -38,7 +38,8 @@ func resolveOperatorWorkStop(ctx context.Context, producer *WorkProducer, out *s
 // before the cancel took hold) is the one result of the cancel; capturing the
 // stop too gave one cancelled child two results and two parent wakes. The stop
 // stands alone when the stopped invocation had already completed before the
-// stop, as a rollover handoff, or when its operation is not in the journal.
+// stop, as a rollover handoff, when a steer had ended its turn before
+// the stop, or when its operation is not in the journal.
 // Before means journal order: the result frame's conversation sequence is at
 // or below the mark taken when the stop was recorded, never frame times.
 func operatorStopOwnsResult(entry workStopEntry) bool {
@@ -56,10 +57,11 @@ func operatorStopOwnsResult(entry workStopEntry) bool {
 		return false
 	}
 	var result struct {
-		Outcome seam.Outcome `json:"outcome"`
+		Outcome seam.Outcome     `json:"outcome"`
+		Error   *seam.TypedError `json:"error"`
 	}
 	before := frame.ConversationSequence <= entry.journalMark
-	owns := json.Unmarshal(frame.Payload, &result) != nil || (result.Outcome == seam.OutcomeCompleted && before)
+	owns := json.Unmarshal(frame.Payload, &result) != nil || ((result.Outcome == seam.OutcomeCompleted || seam.CutBySteer(result.Outcome, result.Error)) && before)
 	slog.Debug("operator stop child result decision", "module", "conversation", "work_origin_id", stop.WorkOriginID, "stop_id", stop.StopID,
 		"operation_id", op, "operation_outcome", result.Outcome, "result_sequence", frame.ConversationSequence,
 		"stop_journal_mark", entry.journalMark, "result_before_stop", before, "stop_is_result", owns)

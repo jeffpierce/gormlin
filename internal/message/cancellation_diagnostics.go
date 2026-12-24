@@ -45,7 +45,8 @@ func dispatchCause(dispatchErr error, ctx context.Context) *seam.UnderlyingCause
 		// names who cancelled unless the operator did.
 		var cause CancellationCause
 		if errors.As(context.Cause(ctx), &cause) {
-			return &seam.UnderlyingCause{Source: "internal/message", Type: "operation_cancelled", Message: string(cause)}
+			recorded := cause.underlying()
+			return &recorded
 		}
 		return &seam.UnderlyingCause{Source: "internal/message", Type: "execution_cancelled"}
 	case errors.Is(contextErr, context.DeadlineExceeded):

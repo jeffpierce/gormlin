@@ -48,7 +48,7 @@ func TestWorkerRepliesProjectControlAndQueryWithoutLosingReadDetail(t *testing.T
 		Text: text, Actor: seam.LiveControlActor{PrincipalID: "actor"}, OriginalActor: seam.LiveControlActor{PrincipalID: "actor"},
 		Target: target, State: seam.LiveControlIssued, Result: &seam.LiveControlResult{State: seam.LiveControlAcknowledged,
 			Reason: "steer_acknowledged", Disposition: "acted", Issued: true, Acknowledged: true,
-			SteerDelivery: &seam.QueuedSteerDelivery{Mode: "graceful", Boundary: "tool_round", QueueSequence: 3}, Target: target}}
+			SteerDelivery: &seam.QueuedSteerDelivery{Mode: seam.SteerDeliveryQueuedBoundary, Boundary: "tool_round", QueueSequence: 3}, Target: target}}
 	inspection := seam.WorkerControlInspection{RequestedOperationID: target.OperationID, IdentityKind: "accepted_operation",
 		AcceptedOperationID: target.OperationID, Conversation: target.Conversation, State: "running", Live: true,
 		Reason: "exact_accepted_operation_is_live", RetainedActive: true, ResultAvailable: true, Outcome: seam.OutcomeCompleted, Target: &target}
@@ -124,7 +124,7 @@ func TestControlRoutesIgnoreUnusedFields(t *testing.T) {
 		action, args, ignored string
 	}{
 		{"stop", `{"action":"stop","operation_id":"operation-1","text":{"ignored":true},"detail":true}`, "[detail text]"},
-		{"steer", `{"action":"steer","operation_id":"operation-1","text":"correct","mode":"graceful","detail":true}`, "[detail]"},
+		{"steer", `{"action":"steer","operation_id":"operation-1","text":"correct","detail":true}`, "[detail]"},
 		{"detach", `{"action":"detach","operation_id":"operation-1","waiter_id":"waiter-1","text":"unused","detail":true}`, "[detail text]"},
 	} {
 		t.Run(tc.action, func(t *testing.T) {

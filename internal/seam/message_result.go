@@ -47,3 +47,11 @@ type Result struct {
 	// completed.
 	Error *TypedError `json:"error"`
 }
+
+// KeptInHistory reports whether an ended turn is part of what later turns are
+// sent as history. A turn that completed is, and so is one that stopped after
+// its request may have left. A turn whose request never left is not: its input
+// reached no model.
+func KeptInHistory(outcome Outcome, partialCommitted bool) bool {
+	return outcome == OutcomeCompleted || partialCommitted
+}

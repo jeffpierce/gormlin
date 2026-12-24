@@ -73,9 +73,7 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 	outcome seam.DispatchOutcome, typedErr seam.TypedError, timing seam.Timing, lastSeq *int64, streamID seam.OpaqueID, log *slog.Logger) {
 
 	typedErr = a.reconcilePreparationStop(job, typedErr)
-	// Before the commit: input the provider did not take leaves the working
-	// turns, or it would be in the transcript and in the queue.
-	a.settleInboxDispatch(context.Background(), job, false, string(typedErr.Code))
+	a.settleInboxBeforeCommit(job, &typedErr)
 	actualBinding = policyActualBinding(job, actualBinding)
 	cmd := job.cmd
 	env := envelopeFor(job.op.configRevision, job.op, cmd, seam.SchemaResult)
@@ -109,6 +107,7 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 		partial := retainedPartial(job.partialContent, job.partialToolCalls, typedErr)
 		result.Response = &partial
 		result.PartialCommitted = true
+		a.noteCutTurnInputKept(job, wireOutcome, &typedErr)
 		commit, err := a.store.CommitPartial(context.Background(), result, receipt, cmd.Input)
 		if err == nil {
 			result.ConversationHeadID = commit.HeadID
@@ -132,6 +131,7 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 		receipt.Error = &typedErr
 	}
 
+	a.returnCutTurnInput(job, wireOutcome, &typedErr) // the next turn can start once the result is saved, so its input is back before
 	recordErr := a.recordTerminal(receipt, result)
 	if recordErr != nil {
 		log.Error("message: receipt recording failed", "err", recordErr, "receipt", true)
@@ -233,6 +233,7 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 	now := time.Now().UTC()
 	a.observeChildTurnBudget(job)
 	settleTurn(job, outcome, failure, job.partialCommitted, now)
+	a.returnCutTurnInput(job, outcome, failure)
 	a.settleInboxDispatch(context.Background(), job, false, string(errCode))
 	a.mu.Lock()
 	if _, found := a.inFlight[op.operationID]; found {

@@ -10,7 +10,7 @@ func TestDecodeControlActionsIgnoreUnusedFields(t *testing.T) {
 		name, raw string
 	}{
 		{"stop", `{"action":"stop","operation_id":"op","text":"unused"}`},
-		{"steer", `{"action":"steer","operation_id":"op","text":"fix it","mode":"graceful","limit":1}`},
+		{"steer", `{"action":"steer","operation_id":"op","text":"fix it","limit":1}`},
 		{"detach", `{"action":"detach","operation_id":"op","waiter_id":"waiter","text":"unused"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -38,6 +38,7 @@ func TestDecodeReadRefusesOperationSelector(t *testing.T) {
 func TestDecodeRefusesModeAndVersionSelectorsOutsideTheirAction(t *testing.T) {
 	for _, tc := range []struct{ action, field, want string }{
 		{"stop", "mode", "worker_control field is not valid for stop: mode"},
+		{"steer", "mode", "worker_control field is not valid for steer: mode"},
 		{"query", "version", "worker_control field is not valid for query: version"},
 		{"stop", "attempt_id", "worker_control field is not valid for stop: attempt_id"},
 	} {
@@ -63,9 +64,6 @@ func TestDecodeStopAndDetachKeepRequiredFields(t *testing.T) {
 	}
 	if _, err := decode([]byte(`{"action":"stop"}`)); err == nil || !strings.Contains(err.Error(), "operation_id") {
 		t.Fatalf("stop without operation_id: %v", err)
-	}
-	if _, err := decode([]byte(`{"action":"steer","operation_id":"op","text":"correct","mode":"violent"}`)); err == nil || !strings.Contains(err.Error(), "mode") {
-		t.Fatalf("steer with invalid used mode: %v", err)
 	}
 }
 

@@ -25,6 +25,29 @@ type TerminalObserver func(seam.JobRecord)
 // AdmissionLink (its goal), so the goal waits for it instead of continuing.
 type MovedLink func(context.Context, seam.JobRecord) error
 
+// InputWaiting reports whether a message for the agent of this operation waits
+// to be read. A foreground command moves to the background for it, also one
+// that started after the message came.
+type InputWaiting func(operation seam.OpaqueID) bool
+
+// SetInputWaiting installs the check; it is asked while a foreground call waits.
+func (a *Authority) SetInputWaiting(waiting InputWaiting) { a.input.Store(&waiting) }
+
+func (a *Authority) moveForInput(ctx context.Context, actor seam.JobControlActor, waiter seam.JobWaiter, e *execution) bool {
+	waiting := a.input.Load()
+	if waiting == nil || !(*waiting)(e.job.Producer.OperationID) {
+		return false
+	}
+	_, err := a.Detach(ctx, seam.JobDetachCommand{CommandID: seam.NewOpaqueID(), Target: waiter.JobWaiterTarget, Actor: actor})
+	fields := []any{"receipt", true, "job_id", e.job.JobID, "operation_id", e.job.Producer.OperationID, "waiter_id", waiter.WaiterID}
+	if err != nil {
+		a.Logger.Warn("foreground move for a waiting message failed", append(fields, "cause", err.Error(), "effect", "the message waits for the command to end")...)
+	} else {
+		a.Logger.Info("foreground moved to background: a message waits for the agent", fields...)
+	}
+	return true
+}
+
 // SetMovedLink installs the moved-job link; nil removes it.
 func (a *Authority) SetMovedLink(link MovedLink) {
 	if link == nil {

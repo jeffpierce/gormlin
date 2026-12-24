@@ -110,6 +110,17 @@ func (a *Authority) goalScopedInboxTurn(ctx context.Context, store seam.InboxSto
 	return scoped.PrepareInboxTurnScoped(ctx, target, revision, seam.InboxScopeDirectOperator)
 }
 
+// goalHoldsBoundary reports whether goalScopedInboxTurn would leave automatic
+// input queued now. It logs nothing: a waiting command asks again and again.
+func (a *Authority) goalHoldsBoundary(ctx context.Context, conversation seam.OpaqueID) bool {
+	holds := a.childHolds()
+	if _, scoped := a.store.(seam.InboxScopedTurnStore); holds == nil || !scoped {
+		return false
+	}
+	_, _, held, err := holds.HoldGoalChildConversation(ctx, conversation)
+	return held || err != nil
+}
+
 // showGoalHeld tells the conversation once per held wave why its work waits.
 func (a *Authority) showGoalHeld(ctx context.Context, coord seam.AttachmentCoordinate, goalID seam.OpaqueID, state seam.GoalState, first seam.OpaqueID) {
 	eventID := first + ".goal-held." + seam.OpaqueID(state)

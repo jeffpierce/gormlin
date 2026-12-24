@@ -24,7 +24,7 @@ func (a *Authority) reconcilePreparationStop(job *dispatchJob, failure seam.Type
 	failure = a.classifier.Classify(context.Background(), seam.ClassificationEvidence{
 		Phase: seam.PhaseCancellation, Outcome: seam.OutcomeCancelled,
 	})
-	failure.UnderlyingCause = seam.UnderlyingCause{Source: "internal/message", Type: "operation_cancelled", Message: string(cause)}
+	failure.UnderlyingCause = cause.underlying()
 	return failure
 }
 

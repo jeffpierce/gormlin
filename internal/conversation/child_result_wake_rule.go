@@ -17,6 +17,7 @@ const (
 	wakeReasonUncounted = "outstanding_unreadable"
 	quietReasonBusy     = "children_outstanding"
 	quietReasonTaskOpen = "task_open"
+	quietReasonSteered  = "cut_by_steer"
 )
 
 const childIdleNoTextNote = "The child went idle with all of its subagents and jobs finished, and its last turn had no final text. This is not a successful answer; open the child conversation for its work."
@@ -58,6 +59,10 @@ func (s *Store) decideChildWake(obs seam.ChildResultObservation, sum seam.ChildT
 		return childWakeDecision{Reason: quietReasonTaskOpen, Outstanding: childOutstanding{LaterTurns: 1}}
 	case obs.Producer.Kind != MessageWorkProducerKind:
 		return childWakeDecision{Wake: true, Reason: wakeReasonProducer}
+	case seam.CutBySteer(obs.Outcome, obs.Error):
+		// The steer that cut this turn opens the child's next one, and that one's
+		// result is the answer.
+		return childWakeDecision{Reason: quietReasonSteered, Outstanding: childOutstanding{LaterTurns: 1}}
 	case obs.Outcome != seam.OutcomeCompleted:
 		return childWakeDecision{Wake: true, Reason: wakeReasonOutcome}
 	case sum.FinalText != "absent":

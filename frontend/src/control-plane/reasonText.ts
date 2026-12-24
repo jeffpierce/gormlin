@@ -25,6 +25,7 @@ const REASONS: Readonly<Record<string, string>> = {
   review_no_verdict: 'The reviewer finished without a verdict',
   max_turns: 'Not finished: it used all its turns without completing the task',
   no_progress: 'Not finished: three turns in a row without a successful tool call',
+  jobs_task_over: 'Not read: the task ended first. Retry the task to go on with it',
   goal_not_active: 'Waiting for the goal to be resumed',
   repository_discovery: 'Git could not determine whether the workspace can be isolated; check the host log for the cause',
   branch_discovery: 'Git could not determine the workspace branch; check the host log for the cause',

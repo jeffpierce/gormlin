@@ -100,13 +100,21 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 		// OnQueued here; this is a no-op when the cancel was already issued.
 		interrupt.fire("after_saved")
 	}
-	if !cmd.HostAuthored && a.steerSubmittedInbox(ctx, item) {
+	if cmd.HostAuthored {
+		return item, err
+	}
+	operation := a.conversationOperation(cmd.ConversationID)
+	delivered := a.steerSubmittedInbox(ctx, item)
+	if cmd.Mode != "interrupt" && operation != "" && (delivered || a.InputWaits(operation)) {
+		// The person's message is read now, not when the running command ends.
+		actor := seam.LiveControlActor{PrincipalID: cmd.Endpoint.PrincipalID, Endpoint: &cmd.Endpoint}
+		a.moveCommands(ctx, actor, operation, a.waitingCommands(ctx, actor, operation))
+	}
+	if delivered {
 		item.State = seam.InboxStateDelivered
 		return item, nil
 	}
-	if !cmd.HostAuthored {
-		a.scheduleInbox(cmd.ConversationID)
-	}
+	a.scheduleInbox(cmd.ConversationID)
 	return item, err
 }
 

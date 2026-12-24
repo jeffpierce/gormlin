@@ -16,7 +16,6 @@ import (
 )
 
 type request struct {
-	Mode           string        `json:"mode"`
 	Action         string        `json:"action"`
 	OperationID    seam.OpaqueID `json:"operation_id"`
 	UsageAttemptID seam.OpaqueID `json:"usage_attempt_id"`
@@ -111,10 +110,6 @@ func decode(raw []byte) (request, error) {
 			return p, errors.New(p.Action + " requires operation_id")
 		}
 		if p.Action == "steer" {
-			allowed["mode"] = true
-			if p.Mode != "" && p.Mode != "graceful" && p.Mode != "forceful" {
-				return p, errors.New("steer mode must be graceful or forceful")
-			}
 			allowed["text"] = true
 			if strings.TrimSpace(p.Text) == "" || !utf8.ValidString(p.Text) {
 				return p, errors.New("steer text must be nonblank UTF-8")
@@ -129,7 +124,7 @@ func decode(raw []byte) (request, error) {
 	default:
 		return p, errors.New("unknown worker_control action")
 	}
-	for _, key := range []string{"operation_id", "usage_attempt_id", "job_id", "waiter_id", "text", "command_id", "limit", "mode"} {
+	for _, key := range []string{"operation_id", "usage_attempt_id", "job_id", "waiter_id", "text", "command_id", "limit"} {
 		if _, present := fields[key]; present && !allowed[key] {
 			return p, errors.New("worker_control field is not valid for " + p.Action + ": " + key)
 		}
@@ -159,7 +154,7 @@ func workerActionFields(action string) map[string]bool {
 	case "stop":
 		add("operation_id")
 	case "steer":
-		add("operation_id", "text", "mode")
+		add("operation_id", "text")
 	case "detach":
 		add("operation_id", "job_id", "waiter_id")
 	}

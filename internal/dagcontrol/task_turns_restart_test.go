@@ -19,6 +19,9 @@ const (
 
 // stopDuringTask is the process that dies: between two turns, or in the second.
 func stopDuringTask(root string) {
+	if os.Getenv(restartWhen) == "cut" {
+		stopAfterCut(root)
+	}
 	t := &processTB{}
 	if strings.HasPrefix(os.Getenv(restartWhen), "notice") {
 		noticeProcess(t, root, os.Getenv(restartWhen))

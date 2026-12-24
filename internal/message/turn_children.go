@@ -26,6 +26,15 @@ const (
 
 func (c CancellationCause) Error() string { return string(c) }
 
+// underlying is the cause a cancelled operation is recorded with.
+func (c CancellationCause) underlying() seam.UnderlyingCause {
+	kind := "operation_cancelled"
+	if c == cancellationCauseSteer {
+		kind = seam.CauseInterruptedBySteer
+	}
+	return seam.UnderlyingCause{Source: "internal/message", Type: kind, Message: string(c)}
+}
+
 // Is makes a cause read as context.Canceled where a caller returns
 // context.Cause(ctx) itself (net/http does): a stop is a cancellation, never
 // classified as a failure.

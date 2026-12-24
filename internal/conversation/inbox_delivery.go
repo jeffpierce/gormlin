@@ -39,6 +39,8 @@ func (s *Store) PrepareInboxTurnScoped(ctx context.Context, target seam.LiveCont
 	// Source policy runs unlocked. Requalify its exact snapshot before owning
 	// the batch; if it raced an edit, gather again instead of failing the turn.
 	f := s.flight()
+	_, origin, _ := readAcceptedDispatch(ctx, target.OperationID)
+	task := taskOriginOf(origin)
 	var items []seam.InboxItem
 	var held map[seam.OpaqueID]bool
 	for {
@@ -46,7 +48,9 @@ func (s *Store) PrepareInboxTurnScoped(ctx context.Context, target seam.LiveCont
 			return batch, err
 		}
 		items, _, held, err = s.qualifyPendingInbox(ctx, target.Conversation.ConversationID)
-		items = scope.InScope(items)
+		f.mu.Lock()
+		items = scope.InScope(f.withoutNextTurnSteers(items, target.OperationID, task))
+		f.mu.Unlock()
 		if err != nil || len(items) == 0 {
 			return batch, err
 		}
@@ -61,7 +65,8 @@ func (s *Store) PrepareInboxTurnScoped(ctx context.Context, target seam.LiveCont
 		}
 		// A goal wake whose withdrawal failed stays pending; it is not a change
 		// to gather again for, and its withdrawal is retried at the next boundary.
-		if sameJSON(scope.InScope(withoutHeld(itemsOf(f.pendingOrdered(target.Conversation.ConversationID)), held)), items) {
+		current := withoutHeld(itemsOf(f.pendingOrdered(target.Conversation.ConversationID)), held)
+		if sameJSON(scope.InScope(f.withoutNextTurnSteers(current, target.OperationID, task)), items) {
 			break
 		}
 		f.mu.Unlock()
@@ -255,6 +260,7 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 	r.deliveryClaimID = ""
 	if state == "pending" {
 		r.item.OperationID, r.item.Boundary, r.item.Sequence, r.attempt = "", "", 0, ""
+		r.returned = cause == seam.CauseInterruptedBySteer
 	}
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
 	s.finishInboxControl(r.item, dispatchedAt)

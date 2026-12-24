@@ -14,7 +14,7 @@ func TestInboxControlCollision(t *testing.T) {
 	s, target, items := workingTurnInboxFixture(t)
 	endpoint := seam.SurfaceEndpoint{EndpointID: "endpoint", PrincipalID: "principal"}
 	req := seam.LiveControlBegin{CommandID: items[0].ItemID, Action: seam.LiveControlSteer, Target: target,
-		Actor: seam.LiveControlActor{PrincipalID: "principal", Endpoint: &endpoint}, Text: "correction", Mode: "forceful"}
+		Actor: seam.LiveControlActor{PrincipalID: "principal", Endpoint: &endpoint}, Text: "correction"}
 	before, _ := s.ReadInboxItem(req.CommandID)
 	if _, err := s.SubmitInboxControl(ctx, req); err == nil {
 		t.Fatal("overwrote retained item")

@@ -50,6 +50,18 @@ func (s InboxScope) InScope(items []InboxItem) []InboxItem {
 	return out
 }
 
+// OutsideTasks leaves out the steers sent to a Jobs task: they belong to a turn
+// of the task, never to an ordinary one in its worker's conversation.
+func OutsideTasks(items []InboxItem) []InboxItem {
+	out := make([]InboxItem, 0, len(items))
+	for _, item := range items {
+		if item.TaskOriginID == "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 // InboxScopedTurnStore prepares a tool round's inbox batch from only the
 // items a scope takes; PrepareInboxTurn is the same with InboxScopeAll.
 type InboxScopedTurnStore interface {

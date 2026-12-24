@@ -59,6 +59,24 @@ func (a *Authority) steerNow(ctx context.Context, req seam.LiveControlBegin) (se
 	return seam.LiveControlCommand{}, false
 }
 
+// noteSteerNow adds to a steer the provider took into its running turn which
+// commands moved to the background for it.
+func (a *Authority) noteSteerNow(command seam.LiveControlCommand, moved []seam.OpaqueID) seam.LiveControlCommand {
+	if command.Result.Disposition != "" {
+		return command // a repeat
+	}
+	result := *command.Result
+	result.Disposition, result.MovedJobIDs = seam.LiveDispositionDelivered, moved
+	if len(moved) > 0 {
+		result.Disposition = seam.LiveDispositionMoved
+	}
+	command.Result = &result
+	a.mu.Lock()
+	a.steersNow[command.CommandID] = command
+	a.mu.Unlock()
+	return command
+}
+
 // rememberSteerNow builds the settled command for a steer delivered at once
 // and keeps it for later reads by its command id.
 func (a *Authority) rememberSteerNow(req seam.LiveControlBegin, target seam.LiveControlTarget, state, reason string, acknowledged bool, native seam.ProviderLiveResult) seam.LiveControlCommand {
