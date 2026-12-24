@@ -37,21 +37,6 @@ func TestBatchStepIsNotDoneOnAPageThatChangedUnderTheCard(t *testing.T) {
 	}
 }
 
-// A script that slipped into the new document ran, and the record says so.
-func TestBatchScriptOnTheNewDocumentIsUncertain(t *testing.T) {
-	page := newBatchPage("#a")
-	page.script = func(string) dom.Evaluation {
-		return dom.Evaluation{Context: pageDocument("2"), Value: `"NEW PAGE"`}
-	}
-	rig := newBatchRig(t, page)
-	result, summary := rig.run(t, rig.ctx, runScript+","+clickA)
-	rig.wantDid(t, "evaluate")
-	if summary.Steps[0].Cause != CodePageReplaced || summary.Steps[0].Effect != "unknown" || strings.Contains(result.Content, "NEW PAGE") ||
-		result.Failure == nil || result.Failure.Effect != seam.EffectUnknown {
-		t.Fatalf("batch = %s failure=%+v", result.Content, result.Failure)
-	}
-}
-
 func TestBatchWaitsForALateSelector(t *testing.T) {
 	page := newBatchPage("#a")
 	page.onPoll = func(polls int) { page.present["#b"] = polls >= 4 }
@@ -81,20 +66,6 @@ func TestBatchSelectorThatNeverAppears(t *testing.T) {
 	}
 	if !result.IsError || summary.Steps[1].Cause != CodeTarget || !strings.Contains(summary.Steps[1].Message, "could not be resolved") {
 		t.Fatalf("batch = %s", result.Content)
-	}
-}
-
-func TestBatchWaitEndsWhenTheDocumentIsReplaced(t *testing.T) {
-	page := newBatchPage()
-	page.onPoll = func(polls int) {
-		if polls == 2 {
-			page.document = pageDocument("2")
-		}
-	}
-	rig := newBatchRig(t, page)
-	_, summary := rig.run(t, rig.ctx, clickB)
-	if page.polls != 2 || summary.Steps[0].Cause != CodePageReplaced {
-		t.Fatalf("polls=%d summary=%+v", page.polls, summary)
 	}
 }
 

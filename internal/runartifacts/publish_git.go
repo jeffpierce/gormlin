@@ -58,6 +58,9 @@ func (s *Store) captureCommit(ctx context.Context, caller seam.RunArtifactCaller
 		if err := tools.CheckProjectRead(ctx, "jobs", "run_artifacts_publish", absolute); err != nil {
 			return nil, err
 		}
+		if err := tools.CheckLocalRead(ctx, absolute); err != nil {
+			return nil, err
+		}
 		path, err := relativeRepoPath(root, absolute)
 		if err != nil {
 			return nil, err
@@ -78,10 +81,15 @@ func (s *Store) captureCommit(ctx context.Context, caller seam.RunArtifactCaller
 		entry := strings.TrimRight(string(modeRaw), "\x00")
 		parts := strings.SplitN(entry, "\t", 2)
 		fields := strings.Fields(parts[0])
-		if len(parts) != 2 || len(fields) != 3 || parts[1] != path {
+		if len(parts) != 2 || len(fields) != 3 || parts[1] != path || (tools.HasLocalReadRules(ctx) && fields[1] != "blob") {
 			return nil, artifactError("commit_path_mismatch", "The Git tree entry did not match the explicit path.")
 		}
-		data, err := git(ctx, root, "show", commit+":"+path)
+		var data []byte
+		if tools.HasLocalReadRules(ctx) {
+			data, err = git(ctx, root, "cat-file", "blob", fields[2])
+		} else {
+			data, err = git(ctx, root, "show", commit+":"+path)
+		}
 		if err != nil {
 			return nil, artifactError("commit_file_missing", "A requested path is absent from the exact Git commit.")
 		}

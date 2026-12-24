@@ -212,8 +212,6 @@ func (s *cdpSession) event(m cdpMessage) {
 }
 
 func (s *cdpSession) Events() <-chan Event { return s.out }
-func (s *cdpSession) Commits() int         { return 0 } // it reports no commits
-func (s *cdpSession) SiteRefusal() Event   { return Event{} }
 
 func (s *cdpSession) bridge(ctx context.Context, expected *seam.BrowserReadContext, expression string) (string, seam.BrowserReadContext, error) {
 	if expected != nil && *expected != s.rc {

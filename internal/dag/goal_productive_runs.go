@@ -3,6 +3,7 @@ package dag
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
@@ -10,7 +11,8 @@ import (
 )
 
 // ReadGoalDAGRuns observes every unfinished Jobs run whose file records this
-// Goal (stamped at submission, see recordRunGoal). There is intentionally no
+// Goal (stamped at submission, see recordRunGoal), and every running one its
+// agent started in the Goal's chat outside any goal. There is intentionally no
 // page limit: omission could continue early.
 func (s *Store) ReadGoalDAGRuns(ctx context.Context, q seam.GoalDAGRunQuery) ([]seam.GoalDAGRunObservation, error) {
 	if s == nil || q.GoalID == "" || q.StandingAgentID == "" {
@@ -20,7 +22,7 @@ func (s *Store) ReadGoalDAGRuns(ctx context.Context, q seam.GoalDAGRunQuery) ([]
 	var skipped []seam.OpaqueID
 	err := s.readAll(func(all []*runDoc) error {
 		for _, r := range all {
-			if r.GoalID != q.GoalID || terminalGoalDAGRun(r.State) {
+			if r.GoalID != q.GoalID && !runningInGoalChat(r, q) || terminalGoalDAGRun(r.State) {
 				continue
 			}
 			if goalHeldOnly(r) {
@@ -47,6 +49,16 @@ func (s *Store) ReadGoalDAGRuns(ctx context.Context, q seam.GoalDAGRunQuery) ([]
 	}
 	s.log.Debug("goal DAG runs read", "module", "dag", "goal_id", q.GoalID, "outstanding", len(out))
 	return out, nil
+}
+
+// runningInGoalChat is true for a run the Goal's agent started in the Goal's own
+// chat while no goal was active there, so it carries no goal: its end wakes that
+// chat, and a goal resumed meanwhile would continue turn after turn until then
+// (gormlin_bugs:198). A held run ends by itself only when somebody acts, so it
+// is not waited for. Stop on the Goal leaves such a run alone.
+func runningInGoalChat(r *runDoc, q seam.GoalDAGRunQuery) bool {
+	return r.GoalID == "" && r.CallerOperationID != "" && r.State != "held" &&
+		r.Parent.StandingAgentID == q.StandingAgentID && slices.Contains(q.TargetConversationIDs, r.Parent.ConversationID)
 }
 
 // ReadGoalDAGRunsForStop reads retained unfinished runs directly. A run held

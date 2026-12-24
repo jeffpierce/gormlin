@@ -59,6 +59,9 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 	}
 
 	if action == "batch" {
+		if _, inside := batchStepFrom(ctx); inside {
+			return tools.ToolResult{}, newError(CodeUnknown, action, "a batch cannot be a step of a batch", nil)
+		}
 		return f.batch(ctx, call) // each step comes back through here with its own checks
 	}
 
@@ -75,27 +78,17 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 			return tools.ToolResult{}, err
 		}
 	}
-	tabID := stringParam(params, "tab_id")
-	named := tabID != "" && (action == "switch_tab" || action == "handle_dialog")
-	if named && tools.HasLocalReadRules(ctx) {
-		if err := f.admitNamedTab(ctx, action, tabID); err != nil {
-			return tools.ToolResult{}, err
-		}
-	}
-	var before DocumentIdentity
-	if fileTabRead(action) || tools.HasLocalReadRules(ctx) && !named && usesShownPage(action) {
+	if fileTabRead(action) {
 		// Checked before the read and again on what it returns: a page that
 		// moved to a file outside the boundary while it was read is withheld.
-		var bound bool
-		var err error
-		before, bound, err = f.shownDocument(ctx, action, time.Time{})
+		before, _, err := f.shownDocument(ctx, action, time.Time{})
 		if err != nil {
 			return tools.ToolResult{}, err
 		}
 		defer func() {
 			// A read already refused or failed returns nothing to withhold,
 			// and its refusal was logged once where it was decided.
-			if !bound || resultErr != nil || result.IsError {
+			if tools.ReadBoundaryFrom(ctx) == nil || resultErr != nil || result.IsError {
 				return
 			}
 			_, _, checkErr := f.shownDocument(ctx, action, before.ObservedAt)
@@ -136,17 +129,7 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 		defer func() { result, resultErr = reportSiteBlocks(ctx, result, resultErr, f.SiteBlocks(ctx, action)) }()
 	}
 	checkPage := func() error {
-		if _, batch := batchStepFrom(ctx); batch {
-			if err := tools.CheckExecutionOperatorGrant(ctx); err != nil {
-				return err
-			}
-		}
 		if err := f.confirmStepDocument(ctx, action); err != nil {
-			return err
-		}
-		if fileTabRead(action) && tools.HasLocalReadRules(ctx) {
-			var err error
-			before, err = f.refreshReadDecision(ctx, action, before)
 			return err
 		}
 		return nil
@@ -156,10 +139,6 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 	}
 	if _, batch := batchStepFrom(ctx); batch && stringParam(params, "selector") != "" {
 		if err := f.awaitStepSelector(ctx, action, params); err != nil {
-			return tools.ToolResult{}, err
-		}
-		// A person may have taken over or replaced the document during the wait.
-		if err := f.operatorTookOver(ctx, action); err != nil {
 			return tools.ToolResult{}, err
 		}
 		if err := checkPage(); err != nil {

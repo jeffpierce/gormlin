@@ -67,7 +67,7 @@ func (p *CallPlace) allowedNow(now os.FileInfo) bool {
 			place.addTo(seen)
 		}
 	}
-	return p.call.allows(p.call.evaluateBy(seen.covers, p.held, p.reads, p.paths...))
+	return p.call.allows(p.call.evaluateBy(seen.covers, p.reads, p.paths...))
 }
 
 // renew takes a file another program put in the place of the decided one, as
@@ -122,7 +122,7 @@ func (c *walkCall) changePlace(path string) *CallPlace {
 	place := placeAt(path)
 	place.decideEntry(true)
 	place.call, place.undecided = c, true
-	place.paths, place.held = matchedPaths(place), c.heldBy(place.change)
+	place.paths = matchedPaths(place)
 	return place
 }
 
