@@ -62,9 +62,13 @@ func PalaceCue(calls []ToolCall) string {
 			} else {
 				line += " in the foreground"
 			}
-			// The program or script only: args is an argument vector.
-			command := firstNonEmpty(stringValue(args, "command"), stringValue(args, "script"), stringValue(args, "cmd"))
-			parts = append(palaceCueText(command), palaceCueText(stringValue(args, "workdir"))...)
+			// A script can put a credential anywhere, even in its first word.
+			parts = palaceCueText(stringValue(args, "workdir"))
+		} else if family == "mcp" {
+			// Third-party argument names and server configuration are opaque.
+			for _, key := range []string{"server_name", "server", "tool"} {
+				parts = append(parts, palaceCueText(stringValue(args, key))...)
+			}
 		} else {
 			parts = palaceCueArguments(family, args)
 		}
