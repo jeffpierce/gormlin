@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -145,10 +146,7 @@ func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemp
 		return "offer_failed", "", invalid(causeOfferAuthority, "Review offer authority is unavailable for this worktree.")
 	}
 	if s.inheritedOnly(ctx, run, t, a) {
-		if err := gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch, a.Worktree.StartCommit); err != nil {
-			return "offer_failed", "", err
-		}
-		return "empty", "", nil
+		return s.discardUnchanged(ctx, run, a, a.Worktree.StartCommit)
 	}
 	title := t.Spec.Title
 	if title == "" {
@@ -163,13 +161,24 @@ func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemp
 	if id != "" {
 		return "offered", id, nil
 	}
-	// Nothing differs from base, so there is no changeset. Discard keeps the
-	// worktree and branch, and says why, unless the branch is still at base and
-	// the worktree is clean: only that is "empty".
-	if err = gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch, run.WorktreeBase.Commit); err != nil {
-		return "offer_failed", "", err
+	// Nothing differs from base, so there is no changeset.
+	return s.discardUnchanged(ctx, run, a, run.WorktreeBase.Commit)
+}
+
+// discardUnchanged removes a worktree with nothing to review. Discard keeps the
+// worktree and branch, and says why, unless the branch is still at base and the
+// worktree is clean: only that is "empty". One that holds only files git ignores
+// stays as "retained_dirty"; that is no failed offer.
+func (s *Store) discardUnchanged(ctx context.Context, run *runDoc, a *attemptDoc, base string) (state string, proposal seam.OpaqueID, cause error) {
+	err := gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch, base)
+	var typed seam.TypedError
+	switch {
+	case err == nil:
+		return "empty", "", nil
+	case errors.As(err, &typed) && typed.UnderlyingCause.Type == gitworktree.CauseIgnoredFiles:
+		return "retained_dirty", "", nil
 	}
-	return "empty", "", nil
+	return "offer_failed", "", err
 }
 
 // worktreeTip names the run base commit and the attempt branch's tip for the

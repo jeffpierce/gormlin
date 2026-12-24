@@ -23,20 +23,6 @@ func reviewedRun(n, reasonBytes int) (*runDoc, *taskDoc, *taskDoc) {
 	return &runDoc{RunID: "run", Tasks: []*taskDoc{build, check}}, build, check
 }
 
-func TestEarlierVerdictsKeepTheBoundOfAReport(t *testing.T) {
-	run, _, check := reviewedRun(10, maxReportText)
-	note, kept, omitted := earlierVerdicts(run, check)
-	if kept+omitted != 10 || omitted != 3 || len(note) > dependencyFinalTextMax+1<<10 {
-		t.Fatalf("kept %d, left out %d, %d bytes", kept, omitted, len(note))
-	}
-	if !strings.Contains(note, "(the 3 oldest are left out: together they are over 32768 bytes)") {
-		t.Fatalf("the note does not say what was cut: %.300s", note)
-	}
-	if strings.Contains(note, "finding 3 ") || !strings.Contains(note, "Verdict on attempt 4: reject.\nfinding 4 ") || strings.Index(note, "finding 4 ") > strings.Index(note, "finding 10 ") {
-		t.Fatal("the newest verdicts were not kept in order")
-	}
-}
-
 // The provider cuts off the attempt a rejection ordered; the one that replaces
 // it is told the same.
 func TestRejectionAndRulingSurviveAReplacedAttempt(t *testing.T) {
@@ -57,20 +43,6 @@ func TestRejectionAndRulingSurviveAReplacedAttempt(t *testing.T) {
 	build.Attempts[0].Operator.Action = seam.DAGActionCancelTask
 	if note := rulingForWorker(run, build); note != "" {
 		t.Fatalf("a ruling that ordered no attempt reached the worker: %q", note)
-	}
-}
-
-func TestIgnoredFilesNoteOnlyWhereThereAreWorktrees(t *testing.T) {
-	run := &runDoc{}
-	if note := ignoredFilesNote(run); note != "" {
-		t.Fatalf("a run without a workspace is told of worktrees: %q", note)
-	}
-	run.Workspace = &seam.DAGRunWorkspace{Selection: seam.AcceptedWorkspace{Path: "/work"}}
-	if ignoredFilesNote(run) == "" {
-		t.Fatal("a run that may get worktrees is not told what happens to ignored files")
-	}
-	if run.Isolation = "none"; ignoredFilesNote(run) != "" {
-		t.Fatal("a run without git is told of worktrees")
 	}
 }
 
@@ -96,7 +68,7 @@ func TestReviewRerunOrderIsNotARulingOnALaterRejection(t *testing.T) {
 	run, check, audit := reviewedRun(1, 0)
 	check.Spec.Reviews = "source"
 	check.Attempts[0].Operator = ruling(seam.DAGTaskCommand{Action: seam.DAGActionRetryAt}, ruler{Actor: rulerParentAgent, Reason: "Ignore the lint debt."}, "reviewer run again")
-	history, _, _ := earlierVerdicts(run, audit)
+	history, _ := earlierVerdicts(run, audit)
 	if note := rulingForWorker(run, check); note != "" || strings.Contains(history, "Ruling") {
 		t.Fatalf("worker %q, reviewer %q", note, history)
 	}

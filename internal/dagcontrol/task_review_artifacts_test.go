@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/dag"
@@ -66,8 +65,9 @@ func inRepository(t *testing.T) rigOption {
 }
 
 // gormlin_bugs:474: a reviewer kept its evidence in a folder git ignores, and
-// the folder went away with its worktree. What it attaches to the run stays.
-func TestAttachedIgnoredFileOutlivesTheWorktree(t *testing.T) {
+// the folder went away with its worktree. Such a worktree stays, and so does
+// what the reviewer attaches to the run.
+func TestIgnoredFilesKeepTheirWorktree(t *testing.T) {
 	r := openTurnRig(t, filepath.Join(t.TempDir(), "data"), map[string][]reply{"check": {
 		{calls: []seam.ToolCall{call("dag", `{"action":"run_artifacts_publish","intent":"repro","files":[{"path":".reviewtmp/repro.txt","location_intent":"workspace"}]}`)}},
 		{calls: []seam.ToolCall{complete("Attached the repro.")}},
@@ -96,15 +96,9 @@ func TestAttachedIgnoredFileOutlivesTheWorktree(t *testing.T) {
 	}
 	id := r.submit(seam.DAGTaskSpec{Key: "check"})
 	r.untilState(id, "check", "completed")
-	r.until("the worktree to be settled", func() bool { return r.task(id, "check").Attempts[0].Worktree.State == "empty" })
-	if _, err := os.Stat(<-worktree); !os.IsNotExist(err) {
-		t.Fatalf("the empty worktree is still there: %v", err)
-	}
-	if input := r.provider.seen("check")[0].input; !strings.Contains(input, "\n\nFiles that git ignores are deleted with your git worktree; attach what others need with dag run_artifacts_publish.\n\n") {
-		t.Fatalf("the brief does not say what happens to ignored files: %q", input)
-	}
-	if !strings.Contains(r.logs.String(), `msg="worktree discarded with its unused branch"`) || !strings.Contains(r.logs.String(), "ignored_files_removed=2") {
-		t.Fatal("the log does not say how many ignored files went with the worktree")
+	r.until("the worktree to be settled", func() bool { return r.task(id, "check").Attempts[0].Worktree.State == "retained_dirty" })
+	if _, err := os.Stat(filepath.Join(<-worktree, ".reviewtmp", "scratch.txt")); err != nil {
+		t.Fatalf("the ignored file went away: %v", err)
 	}
 	reply, err := r.workspace.artifacts.QueryRunArtifacts(r.ctx, r.endpoint, seam.RunArtifactsQuery{RunID: id})
 	if err != nil {

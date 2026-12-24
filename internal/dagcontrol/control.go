@@ -112,7 +112,6 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (out se
 	switch {
 	case stopping:
 		out, err = s.cfg.Store.RecordStop(ctx, decision)
-		s.dropUnsaved(c.RunID, delivery)
 	case dag.PlainRetry(c):
 		out, err = s.cfg.Store.QueuePlainRetry(ctx, c)
 	default:

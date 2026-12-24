@@ -85,7 +85,7 @@ comes after the report. A Stop or cancel that came first wins: `task_complete` a
 `log_verdict` are then refused.
 
 Two limits end an attempt that does not finish. `max_turns`, an optional integer
-per task (1 to 100), caps the attempt's turns, the first included; 1 means a single
+per task, caps the attempt's turns, the first included; 1 means a single
 turn. Three turns in a row without a successful tool call end it with or without
 `max_turns`. Either way the task is `failed` with cause `not_finished`, dependents
 do not start, and the worktree, commits and conversation stay; `retry` and a route

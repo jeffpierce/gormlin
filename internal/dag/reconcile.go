@@ -72,7 +72,7 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, rec *transitions, r *r
 		}
 		return changed
 	}
-	if n := len(a.Results); n > 0 && len(o.observations) == 0 && !o.invoked && !a.Results[n-1].Open {
+	if n := len(a.Results); n > 0 && len(o.observations) == 0 && !o.invoked {
 		// In-process results end with the host. When this process has seen
 		// nothing of the attempt and it has not been invoked again, its own
 		// retained results record how it ended, so a run from an earlier
@@ -212,7 +212,7 @@ func refreshReadyTasks(r *runDoc) bool {
 
 func hasOutcome(a *attemptDoc, outcome string) bool {
 	for _, res := range a.Results {
-		if res.Outcome == outcome && !res.Open {
+		if res.Outcome == outcome {
 			return true
 		}
 	}

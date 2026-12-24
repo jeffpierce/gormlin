@@ -71,9 +71,6 @@ func (r *Runtime) recoverChildJobWake(ctx, lifetime context.Context, store comma
 	if !found {
 		return nil
 	}
-	if settled, err := r.store.SettleChildJobWake(ctx, candidate.GoalID, candidate.Job); settled || err != nil {
-		return err
-	}
 	if candidate.Decision == nil {
 		if err := r.store.StartChildJobWake(ctx, candidate.GoalID, candidate.Job); err != nil {
 			return err

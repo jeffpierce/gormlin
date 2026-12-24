@@ -83,7 +83,6 @@ func (b contextSummaryBudget) inputLimit(outputTokens int64) int64 {
 func (b contextSummaryBudget) valid() bool {
 	return b.ProviderWindow >= b.PreparationWindow && b.PreparationWindow > 0 &&
 		b.KeepTail >= 0 && b.KeepTail <= b.PreparationWindow && b.FinalFitLimit > 0 && b.FinalFitLimit <= b.PreparationWindow &&
-		b.Cuts >= 0 && b.Cuts <= maxSummaryCuts && b.RequestLimit >= 0 && b.RequestLimit <= b.ProviderWindow &&
 		b.Scale > 0 && b.Scale <= contextSummaryMaxEstimateScale &&
 		!math.IsNaN(b.Scale) && b.Window == scaledSummaryTokens(b.ProviderWindow, b.Scale) &&
 		(!b.RecoveryBound || (b.ProviderWindow == b.PreparationWindow && b.Scale <= 1))

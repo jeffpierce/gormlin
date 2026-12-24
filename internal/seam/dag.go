@@ -29,7 +29,7 @@ type DAGTaskSpec struct {
 	// DependsOn. The reviewer ends with a verdict (dag log_verdict) and a reject
 	// sends the reviewed task to a new attempt one level up, or holds it.
 	Reviews string `json:"reviews,omitempty"`
-	// MaxTurns caps the turns of one attempt, the first included (1 to 100).
+	// MaxTurns caps the turns of one attempt, the first included.
 	// Zero is no cap.
 	MaxTurns int `json:"max_turns,omitempty"`
 }

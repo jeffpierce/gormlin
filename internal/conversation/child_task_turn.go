@@ -155,7 +155,7 @@ func (s *Store) ResumeOpenTask(ctx context.Context, producer *WorkProducer, orig
 		return false, err
 	}
 	open, ok := st.openTaskTurn(origin)
-	if !ok || workInvocationPresent(origin) {
+	if !ok {
 		return false, nil
 	}
 	if _, err := s.readExecutionEnrollment(origin); err == nil {
@@ -164,7 +164,7 @@ func (s *Store) ResumeOpenTask(ctx context.Context, producer *WorkProducer, orig
 	st.mu.Lock()
 	rec, found := st.origins[origin]
 	st.mu.Unlock()
-	if !found || rec.Delivery == nil || rec.RestartSettled != nil {
+	if !found || rec.Delivery == nil {
 		return false, nil
 	}
 	// The start settlement may not have reached this child yet; its rule decides.
@@ -177,12 +177,8 @@ func (s *Store) ResumeOpenTask(ctx context.Context, producer *WorkProducer, orig
 		return false, err
 	}
 	st.mu.Lock()
-	_, left := st.bootOrigins[origin]
 	delete(st.bootOrigins, origin) // this process runs the child again
 	st.mu.Unlock()
-	if !left {
-		return false, nil // another pass resumed it at the same moment
-	}
 	s.log.Info("conversation.child.task_resumed", "module", "conversation", "receipt", true, "child_origin_id", origin,
 		"turn", open.TaskTurn.Turn, "previous_operation_id", open.Source.OperationID,
 		"effect", "the restart fell between two turns; the task's next turn starts in the same conversation")

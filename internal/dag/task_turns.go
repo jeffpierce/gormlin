@@ -18,10 +18,6 @@ import (
 const (
 	reportCompleted = string(seam.DAGReportCompleted)
 	reportSuggested = string(seam.DAGReportSuggested)
-	// maxTaskReport bounds task_complete's report: it is the attempt's result,
-	// so it has the bound of a delivered report rather than of a note.
-	maxTaskReport = childreport.MaxReportBytes
-	maxTaskTurns  = 100
 )
 
 var _ seam.TaskTurnOwner = (*Store)(nil)
@@ -134,15 +130,8 @@ func (s *Store) NextTaskTurn(ctx context.Context, origin seam.OpaqueID) (next se
 		return seam.NextTaskTurn{Wait: "run_missing"}, nil
 	}
 	t, a := run.attemptByOrigin(origin)
-	open, isOpen := s.conversations.OpenTaskTurn(origin)
-	switch {
-	case !isOpen:
-		return seam.NextTaskTurn{Wait: "task_not_open"}, nil
-	case t.Current != a.ID || terminalAttempt(a.State):
-		return seam.NextTaskTurn{Wait: "attempt_over"}, nil
-	case run.StopRequested:
-		return seam.NextTaskTurn{Wait: "run_stop_requested"}, nil
-	case a.CancelRequested:
+	open, _ := s.conversations.OpenTaskTurn(origin)
+	if a.CancelRequested {
 		return seam.NextTaskTurn{Wait: "cancel_requested"}, nil
 	}
 	answer := ""
@@ -161,9 +150,6 @@ func (s *Store) NextTaskTurn(ctx context.Context, origin seam.OpaqueID) (next se
 		s.mu.Lock()
 		reader := s.goalStates
 		s.mu.Unlock()
-		if reader == nil {
-			return seam.NextTaskTurn{Wait: "goal_state_unavailable"}, nil
-		}
 		state, err := reader.GoalLifecycleState(ctx, run.GoalID)
 		if err != nil {
 			return next, err
@@ -198,16 +184,6 @@ func finishNote(t *taskDoc) string {
 		return "This task ends when you call dag log_verdict; a turn that ends without it does not finish the task."
 	}
 	return "When everything in this brief is done, call task_complete with your report; a turn that ends without it does not finish the task."
-}
-
-// ignoredFilesNote tells a worker which of its files the host does not keep.
-// Whether the run has worktrees is decided at its first admission; before that
-// a run with a workspace may get them.
-func ignoredFilesNote(run *runDoc) string {
-	if run.Workspace == nil || run.Workspace.Selection.Path == "" || run.Isolation == "none" {
-		return ""
-	}
-	return "Files that git ignores are deleted with your git worktree; attach what others need with dag run_artifacts_publish."
 }
 
 // turn is the attempt's current turn number. latest is the newest open turn
