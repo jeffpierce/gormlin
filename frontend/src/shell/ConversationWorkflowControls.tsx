@@ -133,7 +133,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
       <input ref={searchRef} className="conversationWorkflowControls__search gormlin-focus-ring" type="search" value={query} onChange={(event) => { setQuery(event.target.value); setEdit(null); setRenameError(null); }} placeholder="Search conversation titles" aria-label="Search conversation titles"
         onKeyDown={(event) => { if (!inputMethodOwnsKey(event, 'conversation_picker', 'shell') && event.key === 'ArrowDown' && visible.length) { event.preventDefault(); roving.focusItem(0); } }} />
       <div className="conversationWorkflowControls__actions">
-        <button type="button" onClick={() => { onNew(); close(); }} aria-label="New prime conversation" title="Create a new conversation on the prime standing route">New</button>
+        <button type="button" onClick={() => { onNew(); close(); }} aria-label="New conversation" title="New conversation">New</button>
         <button type="button" onClick={onPromote} disabled={activeId === null || activeIsMain} aria-label="Make selected conversation its agent’s Main" title={activeIsMain ? "This conversation already is its agent’s Main." : undefined}>Make Main</button>
         {onRepository && <button type="button" disabled={activeId === null} onClick={() => { close(); if (activeId) onRepository(activeId); }}>Repository…</button>}
       </div>

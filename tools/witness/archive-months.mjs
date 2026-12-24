@@ -27,7 +27,7 @@ async function newChat(ctx, title) {
   const composer = page.getByLabel('Message', { exact: true });
   if (!(await composer.isVisible())) await page.getByRole('tab', { name: 'Chat', exact: true }).click();
   await picker(page).click();
-  await page.getByRole('button', { name: 'New prime conversation' }).click();
+  await page.locator('.conversationWorkflowControls__actions').getByRole('button', { name: 'New conversation' }).click();
   await sleep(2500);
   await sendPrompt(ctx, title);
   await page.getByText('mock reply').last().waitFor({ state: 'visible' });
