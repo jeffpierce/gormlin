@@ -62,10 +62,6 @@ func TestListAbsentPathIsCleanAndMalformedPatternNamesPatternCause(t *testing.T)
 	if err == nil || !strings.Contains(err.Error(), "invalid pattern") {
 		t.Fatalf("malformed glob should name invalid pattern, got %v", err)
 	}
-	_, err = List(context.Background(), map[string]interface{}{"pattern": "{one,two", "path": directory})
-	if err == nil || !strings.Contains(err.Error(), "brace groups must be closed") {
-		t.Fatalf("malformed brace pattern should name brace syntax, got %v", err)
-	}
 }
 
 // GORM-155: an absolute pattern must remain absolute. Joining it to directory

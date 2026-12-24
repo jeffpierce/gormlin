@@ -59,6 +59,9 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 	}
 
 	if action == "batch" {
+		if _, inside := batchStepFrom(ctx); inside {
+			return tools.ToolResult{}, newError(CodeUnknown, action, "a batch cannot be a step of a batch", nil)
+		}
 		return f.batch(ctx, call) // each step comes back through here with its own checks
 	}
 
@@ -136,11 +139,6 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 		defer func() { result, resultErr = reportSiteBlocks(ctx, result, resultErr, f.SiteBlocks(ctx, action)) }()
 	}
 	checkPage := func() error {
-		if _, batch := batchStepFrom(ctx); batch {
-			if err := tools.CheckExecutionOperatorGrant(ctx); err != nil {
-				return err
-			}
-		}
 		if err := f.confirmStepDocument(ctx, action); err != nil {
 			return err
 		}
@@ -156,10 +154,6 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 	}
 	if _, batch := batchStepFrom(ctx); batch && stringParam(params, "selector") != "" {
 		if err := f.awaitStepSelector(ctx, action, params); err != nil {
-			return tools.ToolResult{}, err
-		}
-		// A person may have taken over or replaced the document during the wait.
-		if err := f.operatorTookOver(ctx, action); err != nil {
 			return tools.ToolResult{}, err
 		}
 		if err := checkPage(); err != nil {

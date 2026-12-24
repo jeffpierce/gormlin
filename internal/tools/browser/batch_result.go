@@ -1,23 +1,24 @@
 package browser
 
 import (
+	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/mcpresult"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 const (
-	// maxBatchResultBytes bounds all text of one batch result. A step's
-	// content that does not fit is left out whole, and its row says so: a cut
-	// would break the frame around page content.
-	maxBatchResultBytes = 128 << 10
-	// batchRowsReserve is the part kept for the list of steps.
-	batchRowsReserve = 16 << 10
+	// batchInlineBytes is how much text of one batch the model gets, the bound
+	// of a connector's answer. A longer answer is saved whole (fitBatch).
+	batchInlineBytes = 256 << 10
 	maxStepMessage   = 2000
 )
 
@@ -31,7 +32,6 @@ type batchStepRow struct {
 	// Effect is set when what the step did to the page is not known.
 	Effect  string `json:"effect,omitempty"`
 	Message string `json:"message,omitempty"`
-	Note    string `json:"note,omitempty"`
 }
 
 type batchSummary struct {
@@ -54,7 +54,6 @@ type batchRun struct {
 	mu        sync.Mutex
 	steps     []batchStepRow
 	blocks    []tools.Block
-	used      int
 	ran, done int
 	stoppedAt int // -1 while no step failed
 	effect    seam.EffectState
@@ -106,14 +105,14 @@ func (r *batchRun) finish(call tools.ToolCall, result tools.ToolResult) bool {
 	if result.IsError && hostText(result) && len(result.Content) <= maxStepMessage {
 		row.Message = result.Content
 	} else {
-		row.Note = r.keep(index, row.Action, result)
+		r.keep(index, row.Action, result)
 	}
 	r.steps = append(r.steps, row)
 	return result.IsError
 }
 
-// keep adds the step's content to the result, or says why it is not there.
-func (r *batchRun) keep(index int, action string, result tools.ToolResult) string {
+// keep adds the step's content to the result.
+func (r *batchRun) keep(index int, action string, result tools.ToolResult) {
 	var text []string
 	var images []tools.Block
 	for _, block := range result.Blocks {
@@ -125,13 +124,49 @@ func (r *batchRun) keep(index int, action string, result tools.ToolResult) strin
 		}
 	}
 	content := stepName(index, action) + " result:\n" + strings.Join(text, "\n")
-	if r.used+len(content) > maxBatchResultBytes-batchRowsReserve {
-		r.blocks = append(r.blocks, images...)
-		return fmt.Sprintf("the step ran, but its result (%d bytes) did not fit in the batch's %d and was left out; make this call on its own to read it", len(content), maxBatchResultBytes)
-	}
-	r.used += len(content)
 	r.blocks = append(append(r.blocks, tools.Block{Type: tools.BlockTypeText, Text: content}), images...)
-	return ""
+}
+
+// fitBatch shortens an answer too long for the model. Each step longer than
+// its share keeps its start and end, and so the frame around page content; the
+// whole answer is saved first and can be read from there.
+func (f *Family) fitBatch(ctx context.Context, result tools.ToolResult) tools.ToolResult {
+	if len(result.Content) <= batchInlineBytes || f.Objects == nil {
+		return result
+	}
+	saved, err := mcpresult.Mapper{Objects: *f.Objects}.RetainText(ctx, result.Content)
+	if err != nil {
+		return result // whole: nothing is cut that could not be read again
+	}
+	sizes := make([]int, len(result.Blocks))
+	for i, block := range result.Blocks {
+		sizes[i] = len(block.Text)
+	}
+	slices.Sort(sizes)
+	room, share := batchInlineBytes, 0
+	for i, size := range sizes { // what short steps leave goes to the long ones
+		if share = room / (len(sizes) - i); size > share {
+			break
+		}
+		room -= size
+	}
+	share = max(share, 2<<10) // a frame alone needs most of this
+	note := tools.Block{Type: tools.BlockTypeText, Text: "Long step results are shortened here. " + provider.ToolResultReadInstruction(saved)}
+	result.Blocks = append(result.Blocks, note)
+	var texts []string
+	for i := range result.Blocks {
+		block := &result.Blocks[i]
+		if block.Type == tools.BlockTypeText && len(block.Text) > share {
+			head := strings.ToValidUTF8(block.Text[:share/2], "")
+			tail := strings.ToValidUTF8(block.Text[len(block.Text)-share/2:], "")
+			block.Text = fmt.Sprintf("%s\n[%d bytes left out]\n%s", head, len(block.Text)-len(head)-len(tail), tail)
+		}
+		if block.Type != tools.BlockTypeImage {
+			texts = append(texts, block.Text)
+		}
+	}
+	result.Content = strings.Join(texts, "\n\n")
+	return result
 }
 
 // hostText is a failure that came back as an error, in the host's words.

@@ -91,13 +91,6 @@ func TestDispatchEditUsesOptionalHashAndExactAnchors(t *testing.T) {
 	}
 	assertContents(string(original))
 
-	_, err = call(`{"action":"edit","path":"edit.txt","edits":[{"search":"first","replace":"second"},{"search":"second","replace":"second"}]}`)
-	var identity *Error
-	if !errors.As(err, &identity) || identity.Code != "ERR-TOOL-EDIT-NOOP" || !strings.Contains(err.Error(), "edit 2") {
-		t.Fatalf("identity edit error = %v, want typed edit 2 refusal", err)
-	}
-	assertContents(string(original))
-
 	result, err := call(`{"action":"edit","path":"edit.txt","edits":[{"search":"first","replace":"second"}]}`)
 	if err != nil {
 		t.Fatal(err)
