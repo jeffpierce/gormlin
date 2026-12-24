@@ -63,3 +63,19 @@ func TestOfferWorktreeTakesAnyNumberOfFiles(t *testing.T) {
 		t.Fatalf("landed large file: %d bytes, %v", len(got), err)
 	}
 }
+
+// A build that rewrites a large file between its capture and the moment git
+// stores it does not put other bytes behind the captured SHA-256.
+func TestLargeFileIsStoredAsCaptured(t *testing.T) {
+	f := newWorktreeFixture(t)
+	f.write(f.worktree.Path, "large.bin", strings.Repeat("a", MaxFileBytes+1))
+	captured, err := workingImage(f.worktree.Path, "large.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(f.worktree.Path, "large.bin", strings.Repeat("b", MaxFileBytes+1))
+	files := []FileChange{{Path: "large.bin", After: captured}}
+	if err := keepInGit(f.ctx, f.worktree.Path, files); err == nil {
+		t.Fatal("other bytes were stored for the captured file")
+	}
+}

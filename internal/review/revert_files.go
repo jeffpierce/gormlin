@@ -140,10 +140,6 @@ func replaceRevertedFile(ctx context.Context, root string, file FileChange, conf
 	if !file.After.Exists {
 		return os.Remove(target)
 	}
-	content, err := file.After.Bytes(ctx, root)
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
 		return err
 	}
@@ -160,11 +156,15 @@ func replaceRevertedFile(ctx context.Context, root string, file FileChange, conf
 		if err := os.Remove(name); err != nil {
 			return err
 		}
+		content, err := file.After.Bytes(ctx, root)
+		if err != nil {
+			return err
+		}
 		if err := os.Symlink(string(content), name); err != nil {
 			return err
 		}
 	} else {
-		_, writeErr := tmp.Write(content)
+		writeErr := file.After.copyTo(ctx, root, tmp)
 		if writeErr == nil {
 			writeErr = tmp.Sync()
 		}

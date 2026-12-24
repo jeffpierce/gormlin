@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -43,8 +44,10 @@ type Request struct {
 	Args  []string // global options, the command, its arguments
 	Env   []string // GIT_* entries win over discovery: GIT_DIR and the rest bind a repository already checked
 	Stdin []byte
-	Limit int          // bytes of stdout allowed; 0 is no limit
-	Log   *slog.Logger // nil uses the default logger
+	Limit int // bytes of stdout allowed; 0 is no limit
+	// Output receives stdout as git writes it; Result.Stdout is then empty.
+	Output io.Writer
+	Log    *slog.Logger // nil uses the default logger
 	// NewWorktree is the folder a `worktree add` creates, so that its .git file
 	// is made to name the repository and not the private folder.
 	NewWorktree string
@@ -158,6 +161,9 @@ func start(ctx context.Context, request Request, args, env []string) (Result, er
 	}
 	out, stderr := &bounded{limit: request.Limit}, &bounded{limit: 64 << 10, truncate: true}
 	cmd.Stdout, cmd.Stderr = out, stderr
+	if request.Output != nil {
+		cmd.Stdout = request.Output
+	}
 	err := cmd.Run()
 	if out.exceeded {
 		return Result{}, ErrOutputLimit

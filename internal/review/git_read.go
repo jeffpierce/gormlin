@@ -24,14 +24,25 @@ func gitOutput(ctx context.Context, root string, limit int, args ...string) ([]b
 	return gitInvocation(ctx, root, limit, "", nil, args...)
 }
 func gitInvocation(ctx context.Context, root string, limit int, index string, input []byte, args ...string) ([]byte, error) {
+	return gitRequest(ctx, hostgit.Request{Dir: root, Stdin: input, Limit: limit}, index, args...)
+}
+
+// gitBlob writes a stored file to out as git reads it, whatever its size, and
+// returns the SHA-256 of what it wrote.
+func gitBlob(ctx context.Context, root, oid string, out io.Writer) (string, error) {
+	sum := sha256.New()
+	_, err := gitRequest(ctx, hostgit.Request{Dir: root, Output: io.MultiWriter(sum, out)}, "", "cat-file", "blob", oid)
+	return hex.EncodeToString(sum.Sum(nil)), err
+}
+func gitRequest(ctx context.Context, request hostgit.Request, index string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	env := append(tools.GitEnvironment(ctx, nil), "GIT_OPTIONAL_LOCKS=0")
+	request.Env = append(tools.GitEnvironment(ctx, nil), "GIT_OPTIONAL_LOCKS=0")
 	if index != "" {
-		env = append(env, "GIT_INDEX_FILE="+index)
+		request.Env = append(request.Env, "GIT_INDEX_FILE="+index)
 	}
-	result, err := hostgit.Run(ctx, hostgit.Request{Dir: root, Env: env, Stdin: input, Limit: limit,
-		Args: append([]string{"--literal-pathspecs"}, args...)})
+	request.Args = append([]string{"--literal-pathspecs"}, args...)
+	result, err := hostgit.Run(ctx, request)
 	if errors.Is(err, hostgit.ErrOutputLimit) {
 		return nil, errors.New("review: git output exceeds bound; complete result unavailable")
 	}

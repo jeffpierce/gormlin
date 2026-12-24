@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 )
@@ -109,11 +110,11 @@ func images(ctx context.Context, root string, entries map[string]gitEntry, paths
 			return nil, fmt.Errorf("review: git has no file content %s", oid)
 		}
 		if size > MaxFileBytes {
-			content, err := gitOutput(ctx, root, 0, "cat-file", "blob", oid)
+			sum, err := gitBlob(ctx, root, oid, io.Discard)
 			if err != nil {
 				return nil, err
 			}
-			wanted[oid] = FileImage{SHA256: digest(content), Size: size, Blob: oid}
+			wanted[oid] = FileImage{SHA256: sum, Size: size, Blob: oid}
 			continue
 		}
 		batch, held = append(batch, oid), held+size

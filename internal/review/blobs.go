@@ -1,9 +1,11 @@
 package review
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,17 +17,28 @@ func (i FileImage) size() int64 { return max(i.Size, int64(len(i.Content))) }
 
 // Bytes is the file's content, from Git when the snapshot does not keep it.
 func (i FileImage) Bytes(ctx context.Context, repository string) ([]byte, error) {
-	content := i.Content
-	if content == nil && i.Blob != "" {
-		var err error
-		if content, err = gitOutput(ctx, repository, 0, "cat-file", "blob", i.Blob); err != nil {
-			return nil, err
-		}
+	var content bytes.Buffer
+	err := i.copyTo(ctx, repository, &content)
+	return content.Bytes(), err
+}
+
+// copyTo writes the file's content to out without holding a large one in
+// memory. On an error out has content that is not the file's.
+func (i FileImage) copyTo(ctx context.Context, repository string, out io.Writer) error {
+	sum := digest(i.Content)
+	var err error
+	if i.Content == nil && i.Blob != "" {
+		sum, err = gitBlob(ctx, repository, i.Blob, out)
+	} else {
+		_, err = out.Write(i.Content)
 	}
-	if digest(content) != i.SHA256 {
-		return nil, errors.New("review: captured file digest mismatch")
+	if err != nil {
+		return err
 	}
-	return content, nil
+	if sum != i.SHA256 {
+		return errors.New("review: captured file digest mismatch")
+	}
+	return nil
 }
 
 // keepInGit leaves the content of the largest changes to Git's own object
@@ -43,6 +56,14 @@ func keepInGit(ctx context.Context, root string, files []FileChange) error {
 					return err
 				}
 				image.Blob = strings.TrimSpace(string(blob))
+				// Git read the file again: what it stored must be what was captured.
+				sum, err := gitBlob(ctx, root, image.Blob, io.Discard)
+				if err != nil {
+					return err
+				}
+				if sum != image.SHA256 {
+					return fmt.Errorf("review: proposed file changed: %s", file.Path)
+				}
 				continue
 			}
 			if total+len(image.Content) > MaxSnapshotBytes {
