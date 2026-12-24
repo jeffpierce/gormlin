@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/jeffpierce/gormlin/internal/askuser"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -16,6 +17,11 @@ type ModelSetter interface {
 
 // QualifyRouteModel checks a model choice against the saved accounts and routes.
 type QualifyRouteModel func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
+
+// Questions asks the operator and waits for the answer.
+type Questions interface {
+	Wait(ctx context.Context, id askuser.Identity, request askuser.Request) (askuser.Reply, error)
+}
 
 const setModelSchema = `{
   "type":"object","properties":{
@@ -33,17 +39,17 @@ const setModelSchema = `{
 }`
 
 // SetModelMember is agents conversation_set_model.
-func SetModelMember(store ModelSetter, qualify QualifyRouteModel) tools.Member {
+func SetModelMember(store ModelSetter, qualify QualifyRouteModel, questions Questions) tools.Member {
 	return tools.Member{Implicit: "conversation_set_model", Def: tools.ToolDefinition{
 		Name: "conversation_set_model",
 		Description: "Switch this conversation to another model and effort from its next message on; the reply you are writing finishes on the current one. " +
-			"Do it when the operator asks. Pass route_model from introspect action=list_models and effort, one of the levels list_models reports for that model (empty for the agent and Admin default). " +
+			"Do it when the operator asks: it works only in a turn their message started, not in a wake, and a model paid per token is confirmed by them on a card first. Pass route_model from introspect action=list_models and effort, one of the levels list_models reports for that model (empty for the agent and Admin default). " +
 			"The new model reads the whole conversation again at full price, and compacts it first if it does not fit its window: on a long chat, compact before you switch.",
 		InputSchema: json.RawMessage(setModelSchema),
-	}, Handler: setModelHandler(store, qualify)}
+	}, Handler: setModelHandler(store, qualify, questions)}
 }
 
-func setModelHandler(store ModelSetter, qualify QualifyRouteModel) tools.RichHandler {
+func setModelHandler(store ModelSetter, qualify QualifyRouteModel, questions Questions) tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		var p struct {
 			RouteModel *seam.RouteModelIntent `json:"route_model"`
@@ -64,20 +70,60 @@ func setModelHandler(store ModelSetter, qualify QualifyRouteModel) tools.RichHan
 		if delegated {
 			return errorResult("A worker's model is chosen by the agent that started it."), nil
 		}
-		chosen, _, refusal := qualify(ctx, exec.ConfigRevision, *p.RouteModel)
+		// In a wake nobody is there to see that the chat moved to another model.
+		if exec.HumanSourceMessageID == "" {
+			return errorResult("The model was not changed: only a turn the operator's own message started can change it."), nil
+		}
+		chosen, payer, refusal := qualify(ctx, exec.ConfigRevision, *p.RouteModel)
 		if refusal != nil {
 			return errorResult("The model was not changed: " + refusal.Error()), nil
 		}
 		if err := seam.CheckRouteEffort(*p.Effort, &chosen); err != nil {
 			return errorResult("The model was not changed: " + err.Error()), nil
 		}
+		// Paid per token, the next message or wake is charged, starting with the whole chat again.
+		if seam.PricedPerToken(payer.VendorID, payer.IntendedClass) {
+			if err := confirmPaidSwitch(ctx, exec, call.ID, questions, chosen.VendorModelID, *p.Effort, payer.AccountLabel); err != nil {
+				return errorResult("The model was not changed: " + err.Error()), nil
+			}
+		}
 		if err := store.SetConversationModelAndEffort(ctx, exec.ConversationTarget.ConversationID, exec.StandingAgentID, chosen.RouteModelIntent, *p.Effort); err != nil {
 			return errorResult("The model was not changed: " + err.Error()), nil
 		}
-		effort := *p.Effort
-		if effort == "" {
-			effort = "default"
-		}
-		return tools.TextResult(fmt.Sprintf("This conversation answers with %s at %s effort from the next message on.", chosen.VendorModelID, effort)), nil
+		return tools.TextResult(fmt.Sprintf("This conversation answers with %s at %s effort from the next message on.", chosen.VendorModelID, effortName(*p.Effort))), nil
 	}
+}
+
+// confirmPaidSwitch asks the operator about this one switch: its model, its
+// effort and the account that pays. Only their Switch returns nil.
+func confirmPaidSwitch(ctx context.Context, exec tools.ExecutionContext, callID string, questions Questions, model, effort, account string) error {
+	if questions == nil || exec.ParkForOperator == nil {
+		return fmt.Errorf("it is paid per token and the operator could not be asked")
+	}
+	resume, err := exec.ParkForOperator(ctx, callID)
+	if err != nil {
+		return fmt.Errorf("it is paid per token and the operator could not be asked: %w", err)
+	}
+	reply, waitErr := questions.Wait(ctx, askuser.Identity{ConversationID: exec.ConversationTarget.ConversationID,
+		OperationID: exec.OperationID, ToolCallID: callID + "#set-model"}, askuser.Request{
+		Question: fmt.Sprintf("Switch this chat to %s at %s effort? %s pays for it per token, starting with this whole chat again.", model, effortName(effort), account),
+		Options: []askuser.Option{{Label: "Switch", Description: "Only this switch, from the next message on."},
+			{Label: "Keep the current model", Description: "Nothing changes."}}})
+	if err := resume(ctx); err != nil {
+		return err
+	}
+	if waitErr != nil {
+		return waitErr
+	}
+	if reply.Outcome != askuser.OutcomeSelected || len(reply.Selected) != 1 || reply.Selected[0] != 0 {
+		return fmt.Errorf("the operator kept the current model")
+	}
+	return nil
+}
+
+func effortName(effort string) string {
+	if effort == "" {
+		return "default"
+	}
+	return effort
 }

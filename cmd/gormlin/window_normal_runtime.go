@@ -177,6 +177,6 @@ func (c *normalComposition) conversationTools(ctx context.Context) error {
 	if w.providers != nil {
 		teamsInventory = w.providers.ModelDiscovery
 	}
-	c.agentLifecycle = w.registerConversationTools(d, c.normal.authority, c.normal.goals, teamsInventory, c.normal.palace, c.normal.teams, c.toastDelivery.store)
+	c.agentLifecycle = w.registerConversationTools(d, c.normal.authority, c.normal.goals, teamsInventory, c.normal.palace, c.normal.teams, c.toastDelivery.store, c.questions)
 	return nil
 }
