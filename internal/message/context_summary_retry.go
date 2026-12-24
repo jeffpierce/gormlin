@@ -172,9 +172,6 @@ func (a *Authority) logContextSummaryFailure(job *dispatchJob, chunk int, reason
 }
 
 func contextSummaryFailureReason(err error) string {
-	if _, ok := seam.ContextOverflowOf(nil, err); ok {
-		return "summary_request_too_long"
-	}
 	var refusal *provider.RequestRefusal
 	if errors.As(err, &refusal) && refusal.Reason == "context_summary_thinking_control_unavailable" {
 		return "thinking_control_unavailable"

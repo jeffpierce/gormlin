@@ -84,9 +84,6 @@ func TestNoTurnIsOwedBehindANewerOne(t *testing.T) {
 	if open, isOpen := r.conversations.OpenTaskTurn(origin); isOpen {
 		t.Fatalf("turn %d reads as the open one while turn 2 runs", open.TaskTurn.Turn)
 	}
-	if next, err := r.store.NextTaskTurn(r.ctx, origin); err != nil || next.Wait != "task_not_open" {
-		t.Fatalf("next turn while turn 2 runs = %+v, %v", next, err)
-	}
 	close(release)
 	r.untilState(id, "play", "completed")
 	wantTurns(t, r, "play", 2)

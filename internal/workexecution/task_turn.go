@@ -11,7 +11,7 @@ import (
 // the message answers the worker, when the turn is planned (conversation.PrepareWorkExecutionPlan). A task that must
 // wait (a hold, a goal that is not active, a cancel) keeps its enrollment and is asked again when that changes.
 func (e *Executor) nextTaskTurn(ctx context.Context, origin seam.OpaqueID, snapshot seam.WorkExecutionSnapshot) (next seam.NextTaskTurn, goesOn bool, err error) {
-	if snapshot.OpenTurn == nil || snapshot.Active || e.taskTurns == nil {
+	if snapshot.OpenTurn == nil || e.taskTurns == nil {
 		return next, false, nil
 	}
 	if next, err = e.taskTurns.NextTaskTurn(ctx, origin); err != nil {

@@ -109,6 +109,7 @@ func (s *Store) DeleteArchivedForStorageSweep(ctx context.Context, id seam.Opaqu
 	}
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
+	defer s.returnDAGNotices(ctx) // after hub.action is released
 	if !hub.action.TryLock() {
 		s.log.Info("conversation: delete by the storage sweep skipped", "module", "conversation", "conversation_id", id, "by", cmd.By,
 			"decision", "skip_in_use", "cause", "catalog_action_busy", "effect", "left in place; the next pass tries again")

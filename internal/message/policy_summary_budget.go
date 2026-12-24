@@ -16,24 +16,31 @@ func (cursor policySummaryCursor) summaryBudget() (contextSummaryBudget, error) 
 		PreparationWindow: cursor.PreparationWindowTokens, KeepTail: cursor.KeepTailTokens,
 		FinalFitLimit: cursor.FinalFitLimitTokens, Cuts: cursor.SummaryCuts, RequestLimit: cursor.SummaryRequestLimit,
 		Scale: cursor.EstimateScale, RecoveryBound: cursor.RecoveryBound}
-	if cursor.BudgetVersion != contextSummaryBudgetVersion || !budget.valid() || !cursor.reservesFitWindow() {
+	if cursor.BudgetVersion != contextSummaryBudgetVersion || !budget.valid() {
 		return contextSummaryBudget{}, unqualifiedSummaryBudgetFailure()
 	}
 	return budget, nil
 }
 
-// reservesFitWindow is the one rule for a saved cursor's output reserves: both
-// are positive and smaller than the window, in the same unit. The reserves are
+// repairReserves calculates reply reserves again when they are not positive and
+// smaller than the window in the same unit, so the finished pieces are kept.
+// The held request itself says what its reply was given. The reserves are
 // provider tokens. WindowTokens is the estimator's unit once a cursor has a
 // budget version (a refused request shrinks it), so those compare with the
 // provider window; older cursors saved only the one window.
-func (cursor policySummaryCursor) reservesFitWindow() bool {
+func (cursor *policySummaryCursor) repairReserves(held int64) {
 	window := cursor.WindowTokens
 	if cursor.BudgetVersion != "" {
 		window = cursor.ProviderWindowTokens
 	}
-	pending := cursor.pendingOutputTokens()
-	return cursor.OutputTokens > 0 && cursor.OutputTokens < window && pending > 0 && pending < window
+	if pending := cursor.pendingOutputTokens(); pending <= 0 || pending >= window {
+		cursor.PendingOutputTokens = held
+	}
+	if cursor.OutputTokens < 256 || cursor.OutputTokens >= window {
+		if reserve, err := contextSummaryOutputReserve(window); err == nil {
+			cursor.OutputTokens = reserve
+		}
+	}
 }
 
 func unqualifiedSummaryBudgetFailure() seam.TypedError {

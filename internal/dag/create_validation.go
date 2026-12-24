@@ -55,9 +55,6 @@ func validateCreate(cmd seam.DAGCreateCommand) error {
 		if t.Effort != "" && !seam.ValidReasoningEffort(t.Effort) {
 			return invalid("task_effort", "DAG task effort is not a valid native effort token")
 		}
-		if t.MaxTurns < 0 || t.MaxTurns > maxTaskTurns {
-			return invalid("task_max_turns", fmt.Sprintf("DAG task %q max_turns is %d; it must be 1 to %d.", t.Key, t.MaxTurns, maxTaskTurns))
-		}
 		local := map[string]bool{}
 		for _, d := range t.DependsOn {
 			if !boundedDAGText(d, 64) || d == t.Key || local[d] {

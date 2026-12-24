@@ -2,6 +2,8 @@ package dag
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/gitworktree"
@@ -83,8 +85,8 @@ func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.Op
 // outcome on the attempt. It is one unit (dag.worktree.offer) whose event is
 // written after that save and carries both outcomes (classifyOffer). A failed offer is saved too (worktree.state
 // offer_failed, worktree.error, the run log) and its event is a failure with
-// the cause: no child-result path exists for a task whose result was already
-// captured, so the event is where the operator learns there is no changeset.
+// the cause. The task's result was already captured, so the parent is told by a
+// notice of its own (hold_wake.go) and the operator by the event.
 func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (end offerEnd, saved bool, err error) {
 	ctx, unit := startDAGUnit(ctx, s.log, unitWorktreeOffer)
 	defer endAfterRelease(ctx, unit, &err)
@@ -118,6 +120,11 @@ func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDo
 		}
 		ra.Worktree.State, ra.Worktree.ProposalID, ra.Worktree.Error = state, proposal, errText
 		r.appendLog("worktree_"+state, string(t.ID), string(a.ID), errText, "")
+		if state == "offer_failed" {
+			r.oweNotice(seam.DAGNoticeOffer, r.task(t.ID), a.ID, int64(a.Ordinal), fmt.Sprintf("the task finished and its work is kept, but nothing was offered for review.\n\nCause: %s\n\n"+
+				"The committed work is on branch %s at commit %s. Changes that were not committed are in the worktree %s. The offer is not tried again: read or merge that branch yourself.",
+				cutText(errText, 2048), a.Worktree.Branch, tip, a.Worktree.Path))
+		}
 		r.touch()
 		saved = true
 		return nil
@@ -137,10 +144,7 @@ func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemp
 		return "offer_failed", "", invalid(causeOfferAuthority, "Review offer authority is unavailable for this worktree.")
 	}
 	if s.inheritedOnly(ctx, run, t, a) {
-		if err := gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch, a.Worktree.StartCommit); err != nil {
-			return "offer_failed", "", err
-		}
-		return "empty", "", nil
+		return s.discardUnchanged(ctx, run, a, a.Worktree.StartCommit)
 	}
 	title := t.Spec.Title
 	if title == "" {
@@ -155,13 +159,24 @@ func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemp
 	if id != "" {
 		return "offered", id, nil
 	}
-	// Nothing differs from base, so there is no changeset. Discard keeps the
-	// worktree and branch, and says why, unless the branch is still at base and
-	// the worktree is clean: only that is "empty".
-	if err = gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch, run.WorktreeBase.Commit); err != nil {
-		return "offer_failed", "", err
+	// Nothing differs from base, so there is no changeset.
+	return s.discardUnchanged(ctx, run, a, run.WorktreeBase.Commit)
+}
+
+// discardUnchanged removes a worktree with nothing to review. Discard keeps the
+// worktree and branch, and says why, unless the branch is still at base and the
+// worktree is clean: only that is "empty". One that holds only files git ignores
+// stays as "retained_dirty"; that is no failed offer.
+func (s *Store) discardUnchanged(ctx context.Context, run *runDoc, a *attemptDoc, base string) (state string, proposal seam.OpaqueID, cause error) {
+	err := gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch, base)
+	var typed seam.TypedError
+	switch {
+	case err == nil:
+		return "empty", "", nil
+	case errors.As(err, &typed) && typed.UnderlyingCause.Type == gitworktree.CauseIgnoredFiles:
+		return "retained_dirty", "", nil
 	}
-	return "empty", "", nil
+	return "offer_failed", "", err
 }
 
 // worktreeTip names the run base commit and the attempt branch's tip for the

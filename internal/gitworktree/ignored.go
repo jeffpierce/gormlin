@@ -2,12 +2,7 @@ package gitworktree
 
 import (
 	"context"
-	"errors"
-	"io/fs"
 	"log/slog"
-	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/hostgit"
@@ -31,43 +26,8 @@ func IgnoredPaths(ctx context.Context, log *slog.Logger, path string) ([]string,
 	return paths, nil
 }
 
-// maxIgnoredCount bounds the walk of ignoredFileCount: a build output folder
-// can hold very many files.
-const maxIgnoredCount = 1000
-
-// ignoredFileCount says for the log how many files git ignores in the
-// checkout, beside the instruction files Create copied in: "3", "1000+", or
-// "unknown: " and the cause. It never stops a removal.
-func ignoredFileCount(ctx context.Context, log *slog.Logger, path string) string {
-	entries, err := IgnoredPaths(ctx, log, path)
-	count, visited := 0, 0
-	for _, entry := range entries {
-		if err != nil || slices.Contains(instructionFiles, entry) {
-			continue
-		}
-		err = filepath.WalkDir(filepath.Join(path, filepath.FromSlash(entry)), func(_ string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if visited++; count == maxIgnoredCount || visited > 2*maxIgnoredCount {
-				return errIgnoredBound
-			}
-			if !d.IsDir() {
-				count++
-			}
-			return nil
-		})
-	}
-	if errors.Is(err, errIgnoredBound) {
-		return strconv.Itoa(count) + "+"
-	}
-	if err != nil {
-		return "unknown: " + err.Error()
-	}
-	return strconv.Itoa(count)
-}
-
-var errIgnoredBound = errors.New("more ignored files than are counted")
+// CauseIgnoredFiles is Discard's cause when only files git ignores keep a worktree.
+const CauseIgnoredFiles = "worktree_has_ignored_files"
 
 // ReproducibleIgnored reports whether an ignored path from IgnoredPaths is
 // known, regenerable output: the build output folder, and the instruction

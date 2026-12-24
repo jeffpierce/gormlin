@@ -43,6 +43,8 @@ func classifyOffer(state string, proposal seam.OpaqueID, offerCause error, saved
 		e.review, reviewEffect = "proposal_saved", seam.EffectCommitted
 	case state == "empty":
 		e.review, reviewEffect = "discarded", seam.EffectCommitted
+	case state == "retained_dirty":
+		e.review, reviewEffect = "nothing_to_review", seam.EffectCommitted
 	case offerNotAttempted(offerCause):
 		e.review, reviewEffect = "not_attempted", seam.EffectNone
 	default:

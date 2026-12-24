@@ -22,8 +22,9 @@ type Worktree struct {
 // branch and path must not exist: a name collision means two attempts were
 // given one name, which is reported, never reused. A failed add fails here
 // with git's error and the path length (Windows long-path failures name
-// themselves), after removing only a branch this call itself created. Once
-// added, the source checkout's ignored CLAUDE.md and AGENTS.md are copied in
+// themselves). Nothing is removed then: another Git process may have made what
+// is at that path or branch, so the next start takes another name. Once added,
+// the source checkout's ignored CLAUDE.md and AGENTS.md are copied in
 // (copyInstructions); a failed copy is logged and never fails the add.
 func Create(ctx context.Context, log *slog.Logger, base Base, path, branch string) (Worktree, error) {
 	if !filepath.IsAbs(path) {
@@ -37,16 +38,11 @@ func Create(ctx context.Context, log *slog.Logger, base Base, path, branch strin
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return Worktree{}, fail("worktree_parent", "Cannot create the worktree parent directory: %v", err)
 	}
-	_, existed, err := branchTip(ctx, log, base.Repo, branch)
-	if err != nil {
-		return Worktree{}, fail("worktree_branch_unreadable", "Cannot read branch %q before creating its worktree: %v", branch, err)
-	}
-	if _, err = runRequest(ctx, log, hostgit.Request{Dir: base.Repo, NewWorktree: path, Args: []string{"worktree", "add", "-b", branch, path, base.Commit}}); err != nil {
+	if _, err := runRequest(ctx, log, hostgit.Request{Dir: base.Repo, NewWorktree: path, Args: []string{"worktree", "add", "-b", branch, path, base.Commit}}); err != nil {
 		if log != nil {
 			log.Warn("git worktree add failed", "module", "gitworktree", "repo", base.Repo, "branch", branch, "path", path,
-				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error(), "effect", "worktree outcome unconfirmed; cleanup pending")
+				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error(), "effect", "what the add left stays; the next start uses another name")
 		}
-		cleanupFailedAdd(ctx, log, base, path, branch, existed)
 		return Worktree{}, fail("worktree_add", "Cannot create worktree %q (path length %d) on branch %q: %v", path, PathLength(path), branch, err)
 	}
 	if err := guardCheckoutReparsePoints(ctx, log, path, "setup"); err != nil {
@@ -143,6 +139,22 @@ func uncommittedPaths(ctx context.Context, log *slog.Logger, path string, allowO
 	return count, output, nil
 }
 
+// branchTip is the commit refs/heads/<branch> names; found is false when no
+// such branch exists. The ref name is matched exactly, never as a prefix.
+func branchTip(ctx context.Context, log *slog.Logger, repo, branch string) (tip string, found bool, err error) {
+	ref := "refs/heads/" + branch
+	out, err := run(ctx, log, repo, "for-each-ref", "--format=%(refname) %(objectname)", ref)
+	if err != nil {
+		return "", false, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if name, sha, ok := strings.Cut(line, " "); ok && name == ref {
+			return sha, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 // BranchTip is the commit branch names in repo, or "" when there is no such branch.
 func BranchTip(ctx context.Context, log *slog.Logger, repo, branch string) (string, error) {
 	tip, _, err := branchTip(ctx, log, repo, branch)
@@ -150,8 +162,8 @@ func BranchTip(ctx context.Context, log *slog.Logger, repo, branch string) (stri
 }
 
 // Discard removes a worktree that holds no work, and its branch. Work is a
-// branch tip or worktree HEAD other than base, or any uncommitted or untracked
-// change. A worktree holding work is refused with a typed cause naming the
+// branch tip or worktree HEAD other than base, any uncommitted or untracked
+// change, or an ignored file that is not build output. A worktree holding work is refused with a typed cause naming the
 // branch, its tip and the base, and both the worktree and branch are kept.
 // The branch delete is a compare-and-delete on base.
 func Discard(ctx context.Context, log *slog.Logger, repo, path, branch, base string) error {
@@ -190,11 +202,16 @@ func Discard(ctx context.Context, log *slog.Logger, repo, path, branch, base str
 		return refuseKept(fail("worktree_has_changes", "Worktree %q on branch %q (tip %s, base %s) has %d uncommitted or untracked changes, first %q. The worktree and the branch are kept.",
 			path, branch, tip, base, len(paths), paths[0]), tip)
 	}
-	ignored := ignoredFileCount(ctx, log, path)
+	ignored, err := IgnoredPaths(ctx, log, path)
+	if err != nil {
+		return refuse(err, tip)
+	}
+	if ignored = slices.DeleteFunc(ignored, ReproducibleIgnored); len(ignored) > 0 {
+		return refuseKept(fail(CauseIgnoredFiles, "Worktree %q on branch %q holds files git ignores, first %q. The worktree and the branch are kept.", path, branch, ignored[0]), tip)
+	}
 	if err = Remove(ctx, log, repo, path); err != nil {
 		return refuse(err, tip)
 	}
-	l = l.With("ignored_files_removed", ignored)
 	if _, err = run(ctx, log, repo, "update-ref", "-d", "refs/heads/"+branch, base); err != nil {
 		err = fail("branch_delete", "Worktree %q was removed, but its unused branch %q at base %s could not be deleted: %v", path, branch, base, err)
 		l.Warn("worktree removed; branch delete failed", "branch_tip", tip, "cause", err.Error(), "effect", "unused branch left in the repository")

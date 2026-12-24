@@ -91,11 +91,10 @@ func newestRejection(run *runDoc, t *taskDoc) (*verdictDoc, *attemptDoc) {
 }
 
 // earlierVerdicts gives a reviewer that runs again what its earlier attempts
-// decided and how each rejection was ruled on, oldest first. Together they have the bound of a dependency's report;
-// the oldest are left out first, and the text says how many.
-func earlierVerdicts(run *runDoc, t *taskDoc) (note string, kept, omitted int) {
+// decided and how each rejection was ruled on, oldest first.
+func earlierVerdicts(run *runDoc, t *taskDoc) (note string, count int) {
 	if t.Spec.Reviews == "" {
-		return "", 0, 0
+		return "", 0
 	}
 	var rows []string
 	ruled := ""
@@ -116,18 +115,9 @@ func earlierVerdicts(run *runDoc, t *taskDoc) (note string, kept, omitted int) {
 		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
-		return "", 0, 0
+		return "", 0
 	}
-	size := 0
-	for i := len(rows) - 1; i >= 0 && size+len(rows[i]) <= dependencyFinalTextMax; i-- {
-		size += len(rows[i])
-		kept++
-	}
-	omitted = len(rows) - kept
 	head := fmt.Sprintf("This review of task %q ran before. Its earlier verdicts, oldest first:", t.Spec.Reviews)
-	if omitted > 0 {
-		head += fmt.Sprintf(" (the %d oldest are left out: together they are over %d bytes)", omitted, dependencyFinalTextMax)
-	}
-	return head + "\n\n" + strings.Join(rows[omitted:], "\n\n") +
-		"\n\nFirst check every finding above against the new result, then look for new ones." + ruled, kept, omitted
+	return head + "\n\n" + strings.Join(rows, "\n\n") +
+		"\n\nFirst check every finding above against the new result, then look for new ones." + ruled, len(rows)
 }

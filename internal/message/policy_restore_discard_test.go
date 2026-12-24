@@ -262,7 +262,7 @@ func withSummaryField(t *testing.T, checkpoint seam.PolicyParkCheckpoint, key st
 
 // A summary park whose cursor does not load cleanly still decodes: the summary
 // is discarded with its real cause, never a park stuck recovery_pending. That
-// covers a tampered digest, a reserve out of range, and a cursor written by a
+// covers a tampered digest and a cursor written by a
 // fingerprint build (pending_digest_version, which this build does not read).
 func TestDecodeDiscardsSummaryThatDoesNotLoad(t *testing.T) {
 	r, preps := parkedRun(t, fixedWindow(4096), 0, fullCapsAfterFirst)
@@ -275,7 +275,6 @@ func TestDecodeDiscardsSummaryThatDoesNotLoad(t *testing.T) {
 		park       seam.PolicyParkCheckpoint
 	}{
 		{"tampered digest", "pending request digest does not match", tamperedCheckpoint(t, checkpoint, func(c *policySummaryCursor) { c.PendingRequestDigest = strings.Repeat("0", 64) })},
-		{"reserve over the window", "pending_output", tamperedCheckpoint(t, checkpoint, func(c *policySummaryCursor) { c.PendingOutputTokens = c.WindowTokens })},
 		{"fingerprint-build cursor", `unknown field "pending_digest_version"`, withSummaryField(t, checkpoint, "pending_digest_version", "pending-v2")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

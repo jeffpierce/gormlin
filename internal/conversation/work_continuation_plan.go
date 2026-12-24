@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -98,9 +97,6 @@ func (s *Store) noteTaskTurnStart(ctx context.Context, origin seam.OpaqueID) (re
 		return nil, err
 	}
 	return func() {
-		if err := s.settleChildJobContext(context.WithoutCancel(ctx), origin, jobStateForOutcome(seam.OutcomeCompleted), ""); err != nil {
-			slog.Warn("conversation.child.task_turn_start_unreverted", "module", "conversation", "child_origin_id", origin, "cause", err.Error(),
-				"effect", "a restart before the next turn reads this task as interrupted")
-		}
+		_ = s.settleChildJobContext(context.WithoutCancel(ctx), origin, jobStateForOutcome(seam.OutcomeCompleted), "")
 	}, nil
 }

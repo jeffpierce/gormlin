@@ -30,6 +30,7 @@ func (s *Store) archiveQuietPlanned(ctx context.Context, cmd seam.ConversationAr
 	// The catalog push goes out after hub.action is released (deferred calls run last-in first).
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
+	defer s.returnDAGNotices(ctx) // after hub.action is released and the agent has its new Main
 	if plan != nil && plan.tryLock {
 		if !hub.action.TryLock() {
 			s.log.Info("conversation: archive by the storage sweep skipped", "module", "conversation", "conversation_id", cmd.ConversationID, "by", cmd.By,

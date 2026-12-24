@@ -160,8 +160,8 @@ func TestGoalWirePrefix(t *testing.T) {
 					if step == "paused" && strings.Count(all, "GORMLIN_RELATED_GOAL_REFERENCE_BEGIN") != 1 {
 						t.Error("pause must be described once")
 					}
-					if step == "stopped" && (strings.Contains(currentHost(p), "Related goal context") || !strings.Contains(all, "no longer applies")) {
-						t.Error("stopped goal repeated or not ended")
+					if step == "stopped" && !strings.Contains(all, "no longer applies") {
+						t.Error("stopped goal not ended")
 					}
 					if step == "goal_revised" && !strings.Contains(currentHost(p), "revised objective") {
 						t.Error("revision missing")
