@@ -41,7 +41,8 @@ var (
 // when no call says anything about an action: one the host classes as a read
 // (ActionClass), or a call to the Palace itself. Arguments the operator
 // summary hides (sensitiveArgumentKey, diag.RedactOperatorSummary) and file
-// contents never enter it, and it is never logged.
+// contents never enter it, nor do argument vectors (palaceCueArgv), and it is
+// never logged.
 func PalaceCue(calls []ToolCall) string {
 	seen := map[string]bool{}
 	var lines []string
@@ -61,7 +62,9 @@ func PalaceCue(calls []ToolCall) string {
 			} else {
 				line += " in the foreground"
 			}
-			parts = append(palaceCueText(commandLine(args)), palaceCueText(stringValue(args, "workdir"))...)
+			// The program or script only: args is an argument vector.
+			command := firstNonEmpty(stringValue(args, "command"), stringValue(args, "script"), stringValue(args, "cmd"))
+			parts = append(palaceCueText(command), palaceCueText(stringValue(args, "workdir"))...)
 		} else {
 			parts = palaceCueArguments(family, args)
 		}
@@ -91,6 +94,9 @@ func palaceCueArguments(family string, args map[string]any) []string {
 	sort.Strings(keys)
 	var own, nested []string
 	for _, key := range keys {
+		if palaceCueArgv(key, args[key]) {
+			continue
+		}
 		switch value := args[key].(type) {
 		case string:
 			own = append(own, palaceCueText(value)...)
@@ -113,6 +119,31 @@ func palaceCueArguments(family string, args map[string]any) []string {
 		}
 	}
 	return append(own, nested...)
+}
+
+// palaceCueArgv reports a program's argument vector. Any entry may be a secret
+// and nothing in the entry says so: the flag that names it is the entry before
+// ("--token", "value"), or there is none. So the whole vector stays out. An
+// object under the same name (an MCP call's arguments) has named fields and is
+// read like any other.
+func palaceCueArgv(key string, value any) bool {
+	if _, object := value.(map[string]any); object {
+		return false
+	}
+	key = strings.ToLower(key)
+	for _, suffix := range []string{"args", "argv", "arguments"} {
+		if strings.HasSuffix(key, suffix) {
+			return true
+		}
+	}
+	items, _ := value.([]any)
+	for _, item := range items {
+		// A flag, not a "- " list item.
+		if text, _ := item.(string); len(text) > 1 && text[0] == '-' && text[1] != ' ' {
+			return true
+		}
+	}
+	return len(items) > 0 && (key == "command" || key == "cmd")
 }
 
 // routingID reports a handle (tab_id, job_id, account_id): it names no topic.
