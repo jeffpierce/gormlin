@@ -9,8 +9,6 @@ void shim_responsive_install(cef_request_handler_t* request); /* shim_responsive
 static cef_request_handler_t* g_request = NULL;
 static cef_frame_handler_t* g_frame = NULL;
 
-extern void goCefMainNavigation(int handle, int started);
-
 static void advance_document_revision(int handle) {
   shim_slot_t* slot = shim_slot_get(handle);
   if (slot != NULL) ++slot->document_revision;
@@ -33,6 +31,7 @@ static int before_browse(cef_browser_t* browser, cef_frame_t* frame,
   uint64_t request_id = 0;
   int transition = 0, flags = NAV_FLAG_MAIN_FRAME;
   int bid, handle;
+  if (is_redirect) shim_main_navigation_started(browser, frame, request, 1);
   if (shim_site_request_refused(browser, frame, request, is_redirect)) return 1;
   if (shim_artifact_navigation_before_browse(browser, frame, request)) return 1;
   if (shim_app_link_kept(browser, frame, request, user_gesture)) return 1;
@@ -60,9 +59,7 @@ static int before_browse(cef_browser_t* browser, cef_frame_t* frame,
   if (shim_secure_navigation_refused(handle, bid, url, url_len, trunc_url))
     return 1; /* outside the secure tab's reach: Go shows the block page */
   advance_document_revision(handle);
-  /* Agent typing stops here (input_document.go). Chromium sets the tab loading
-   * before it asks; a page prerendered behind an idle tab leaves it idle. */
-  if (browser->is_loading(browser)) goCefMainNavigation(handle, 1);
+  if (!is_redirect) shim_main_navigation_started(browser, frame, request, 0);
   shim_rtc_navigating(browser, request);
   shim_shell_navigation(handle); /* retire the prior renderer generation */
   shim_page_permission_navigation(bid); /* the next document gets no Allow-once grant */

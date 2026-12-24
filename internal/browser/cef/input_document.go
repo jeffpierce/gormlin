@@ -9,16 +9,18 @@ import "C"
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // shownDocument is the main-frame document a tab shows, as far as the last
-// message from its renderer names it, and whether a main-frame navigation is
-// under way. Every change to it and every key runs on the CEF UI thread.
+// message from its renderer names it, and the addresses of the main-frame
+// navigations under way, oldest first. Every change to it and every key runs
+// on the CEF UI thread.
 type shownDocument struct {
 	doc     ReadContext
-	leaving bool
+	leaving []string
 }
 
 // show records a document its own renderer has just named. The caller holds mu.
@@ -44,32 +46,73 @@ func (h *Host) noteShownDocument(handle Handle, phase int, doc ReadContext) {
 	}
 }
 
-// goCefMainNavigation hears of a main-frame navigation before its request is
-// sent, so before there is a new document, and of its end: loading ended, or
-// the navigation was aborted (a download, a 204, a cancelled one). pushState
-// and a #fragment change are no such navigation.
+// goCefMainNavigationStarted hears of a main-frame navigation before its
+// request is sent, so before there is a new document, and of its redirects.
+// pushState and a #fragment change are no such navigation.
 //
-//export goCefMainNavigation
-func goCefMainNavigation(handle, started C.int) {
+//export goCefMainNavigationStarted
+func goCefMainNavigationStarted(handle, redirect C.int, url *C.ushort, urlLen C.int) {
 	if h := getActiveHost(); h != nil {
-		h.noteMainNavigation(Handle(handle), started != 0)
+		h.noteNavigationStarted(Handle(handle), decodeUTF16(url, urlLen), redirect != 0)
 	}
 }
 
-// noteMainNavigation forgets the document when a navigation starts, so typing
-// measured in it stops even if the navigation brings nothing (a download, a
-// 204). Once that has ended, the next measurement names the document again.
-func (h *Host) noteMainNavigation(handle Handle, started bool) {
+// goCefMainNavigationAborted: a navigation ended without a document (a
+// download, a 204, a cancelled or superseded one).
+//
+//export goCefMainNavigationAborted
+func goCefMainNavigationAborted(handle C.int, url *C.ushort, urlLen C.int) {
+	if h := getActiveHost(); h != nil {
+		h.noteNavigationAborted(Handle(handle), decodeUTF16(url, urlLen))
+	}
+}
+
+//export goCefMainLoadingEnded
+func goCefMainLoadingEnded(handle C.int) {
+	if h := getActiveHost(); h != nil {
+		h.noteLoadingEnded(Handle(handle))
+	}
+}
+
+// noteNavigationStarted forgets the document, so typing measured in it stops
+// even if the navigation brings nothing (a download, a 204). Once that has
+// ended, the next measurement names the document again. Only the newest
+// navigation can still be redirected; it goes on under its new address.
+func (h *Host) noteNavigationStarted(handle Handle, url string, redirect bool) {
 	if handle == 0 {
 		return
 	}
 	h.reads.mu.Lock()
 	defer h.reads.mu.Unlock()
-	if started {
-		h.reads.show(handle, ReadContext{})
+	h.reads.show(handle, ReadContext{})
+	tab := h.reads.shown[handle]
+	if last := len(tab.leaving) - 1; redirect && last >= 0 {
+		tab.leaving[last] = url
+	} else {
+		tab.leaving = append(tab.leaving, url)
 	}
+	h.reads.shown[handle] = tab
+}
+
+// noteNavigationAborted ends one navigation to url, the address CEF gives both
+// when it starts and when it fails. Any other one keeps typing stopped, also
+// a second one to the same address.
+func (h *Host) noteNavigationAborted(handle Handle, url string) {
+	h.reads.mu.Lock()
+	defer h.reads.mu.Unlock()
+	tab := h.reads.shown[handle]
+	if i := slices.Index(tab.leaving, url); i >= 0 {
+		tab.leaving = slices.Delete(tab.leaving, i, i+1)
+		h.reads.shown[handle] = tab
+	}
+}
+
+// noteLoadingEnded: the tab is idle, so no navigation is under way.
+func (h *Host) noteLoadingEnded(handle Handle) {
+	h.reads.mu.Lock()
+	defer h.reads.mu.Unlock()
 	if tab, ok := h.reads.shown[handle]; ok {
-		tab.leaving = started
+		tab.leaving = nil
 		h.reads.shown[handle] = tab
 	}
 }
@@ -93,7 +136,7 @@ func (h *Host) checkInputDocument(ctx context.Context, handle Handle) error {
 	h.reads.mu.Lock()
 	tab := h.reads.shown[handle]
 	h.reads.mu.Unlock()
-	if tab.leaving {
+	if len(tab.leaving) > 0 {
 		return &inputDeliveryError{code: "input_document_changed", cause: "main_frame_navigation_started"}
 	}
 	if tab.doc != expected {

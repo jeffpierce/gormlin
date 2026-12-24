@@ -36,7 +36,7 @@ func TestKeyIsNotSentToTheNextDocument(t *testing.T) {
 	host.noteShownDocument(3, 1, measured)
 	want("measured document shown", measured, mayGo)
 
-	host.noteMainNavigation(3, true)
+	host.noteNavigationStarted(3, "https://a.test/", false)
 	want("navigation started", measured, "main_frame_navigation_started")
 	host.reads.show(3, measured) // the old page still answers a read
 	want("read during the navigation", measured, "main_frame_navigation_started")
@@ -48,11 +48,23 @@ func TestKeyIsNotSentToTheNextDocument(t *testing.T) {
 	want("typing in the new document", next, mayGo)
 
 	// A download or a 204: the running action stops, the next one may type.
-	host.noteMainNavigation(3, true)
-	host.noteMainNavigation(3, false)
+	host.noteNavigationStarted(3, "https://a.test/get", false)
+	host.noteNavigationStarted(3, "https://a.test/file", true)
+	host.noteNavigationAborted(3, "https://a.test/file")
 	want("navigation ended without a document", next, "measured_document_not_shown")
 	host.reads.show(3, next)
 	want("measured again", next, mayGo)
+
+	// The end of a superseded navigation is not the end of the one after it.
+	host.noteNavigationStarted(3, "https://a.test/", false)
+	host.noteNavigationStarted(3, "https://b.test/", false)
+	host.noteNavigationStarted(3, "https://b.test/", false)
+	host.noteNavigationAborted(3, "https://a.test/")
+	host.noteNavigationAborted(3, "https://b.test/")
+	host.reads.show(3, next)
+	want("superseded navigations aborted", next, "main_frame_navigation_started")
+	host.noteLoadingEnded(3)
+	want("loading ended", next, mayGo)
 
 	host.noteShownDocument(3, 2, next)
 	want("document released", next, "measured_document_not_shown")
