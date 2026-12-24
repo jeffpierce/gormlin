@@ -22,7 +22,7 @@ import (
 // joined settings change did to the rules stands.
 func TestProviderPublicationKeepsFoldersFollowedSincePreparation(t *testing.T) {
 	const followed, dropped, allowed, added = "fs.read", "fs.write", "fs.edit", "fs.search"
-	level := "debug"
+	size := 42
 	for _, tc := range []struct {
 		name  string
 		patch func(rule func(string, seam.PermissionLevel) seam.PermissionRule) *seam.ConfigPatch
@@ -30,7 +30,7 @@ func TestProviderPublicationKeepsFoldersFollowedSincePreparation(t *testing.T) {
 	}{
 		{name: "provider only"},
 		{name: "joined with another setting", patch: func(func(string, seam.PermissionLevel) seam.PermissionRule) *seam.ConfigPatch {
-			return &seam.ConfigPatch{LoggingLevel: &level}
+			return &seam.ConfigPatch{General: &seam.GeneralPatch{ComposerHistoryEntries: &size}}
 		}},
 		{name: "joined with changed rules", rules: true, patch: func(rule func(string, seam.PermissionLevel) seam.PermissionRule) *seam.ConfigPatch {
 			return &seam.ConfigPatch{Security: &seam.SecurityConfig{Permissions: []seam.PermissionRule{
