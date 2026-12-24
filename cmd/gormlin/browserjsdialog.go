@@ -29,7 +29,8 @@ type pendingJSDialog struct {
 	dialog   bridge.BrowserJSDialog
 	raised   time.Time
 	secure   bool
-	popupID  int // the popup that asks, by native browser id; 0 for the tab itself
+	popupID  int    // the popup that asks, by native browser id; 0 for the tab itself
+	pageURL  string // the page that asks
 }
 
 func clipRunes(s string, limit int) (string, bool) {
@@ -109,7 +110,7 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 		Origin: origin, Message: message, Truncated: truncated, DefaultText: defaultText, Popup: req.Popup, Reload: req.Reload}
 	b.mu.Lock()
 	b.pageAccess.dialogs = append(b.pageAccess.dialogs, pendingJSDialog{dialogID: req.DialogID, handle: ev.Handle,
-		dialog: dialog, raised: time.Now(), secure: secure, popupID: req.PopupID})
+		dialog: dialog, raised: time.Now(), secure: secure, popupID: req.PopupID, pageURL: req.PageURL})
 	b.mu.Unlock()
 	// The message is page content. Keep its actual text in the operator-facing dialog,
 	// but never copy it into diagnostics, including when browser debug is enabled.

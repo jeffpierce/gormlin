@@ -86,6 +86,15 @@ func TestFileTabRules(t *testing.T) {
 					t.Fatalf("list_tabs under %s: %+v err=%v asks=%d", level, got, err, auth.asks)
 				}
 			}
+			// A popup of a readable tab shows the protected page and asks something.
+			f.ListTabs = func() TabList {
+				return TabList{Tabs: []TabInfo{{ID: "t9", URL: "https://example.test/", Dialog: &DialogInfo{ID: "7", Kind: "prompt", Message: "SECRET TEXT", DefaultText: "SECRET TEXT", PageURL: url}}}}
+			}
+			if got, err := r.Run(ctx, tools.ToolCall{ID: "call", Name: "browser", Arguments: json.RawMessage(`{"action":"list_tabs"}`)}); err != nil || got.IsError ||
+				strings.Contains(got.Content, "SECRET TEXT") || strings.Contains(got.Content, "private.html") || !strings.Contains(got.Content, "https://example.test/") || !strings.Contains(got.Content, `"prompt"`) {
+				t.Fatalf("list_tabs with a popup's dialog: %+v err=%v", got, err)
+			}
+			f.ListTabs = activeTab(url)
 			if got, err := r.Run(ctx, tools.ToolCall{ID: "call", Name: "browser", Arguments: json.RawMessage(`{"action":"navigate","url":"https://example.test/"}`)}); err != nil || got.IsError || issued != 1 {
 				t.Fatalf("could not leave a protected page: %+v err=%v", got, err)
 			}

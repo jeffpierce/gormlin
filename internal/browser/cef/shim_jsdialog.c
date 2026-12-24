@@ -22,7 +22,8 @@
  */
 
 extern void goCefJSDialogRaised(int handle, unsigned long long dialog_id, int kind,
-    int popup_id, int operator_close, int reload, int secure, const unsigned short* origin, int origin_len,
+    int popup_id, int operator_close, int reload, int secure, const unsigned short* page, int page_len,
+    const unsigned short* origin, int origin_len,
     const unsigned short* message, int message_len, int message_full_len,
     const unsigned short* default_text, int default_len);
 extern void goCefJSDialogReset(int handle, unsigned long long dialog_id, int cause);
@@ -103,12 +104,18 @@ static int raise(cef_browser_t* browser, int kind, int reload, const cef_string_
   shim_lifecycle_browser_t* entry=shim_lifecycle_find_browser(browser);
   if(entry){d->key=entry->token;d->attempt=entry->close_attempt;}
   d->callback = callback;
+  /* The page that asks; for a popup never its opener's. */
+  cef_frame_t* frame = browser->get_main_frame != NULL ? browser->get_main_frame(browser) : NULL;
+  cef_string_userfree_t page = frame != NULL ? frame->get_url(frame) : NULL;
+  if (frame != NULL) frame->base.release(&frame->base);
   goCefJSDialogRaised(owner, d->id, kind, popup ? d->browser_id : 0,
       popup && d->close_prompt && shim_lifecycle_operator_closing(entry), reload,entry && entry->kind==SHIM_CONTEXT_SECURE,
+      page != NULL ? (const unsigned short*)page->str : NULL, page != NULL ? (int)page->length : 0,
       origin != NULL ? (const unsigned short*)origin->str : NULL, clip(origin, JSD_ORIGIN_CAP),
       message != NULL ? (const unsigned short*)message->str : NULL, clip(message, JSD_TEXT_CAP),
       message != NULL ? (int)message->length : 0,
       default_text != NULL ? (const unsigned short*)default_text->str : NULL, clip(default_text, JSD_TEXT_CAP));
+  if (page != NULL) p_cef_string_userfree_utf16_free(page);
   if (kind == 4 && !reload && !popup) shim_page_close_prompt_raised(owner);
   return 1;
 }

@@ -119,6 +119,7 @@ func permissionRequest(ctx context.Context, execution ExecutionContext, origin O
 		req.Covers = decidedSeen(ctx).covers
 	}
 	req.Reads = takenAlong(ctx, family, action, args, resource, origin.WorkspaceRoots)
+	req.Removes = takenAway(ctx, family, action, args, resource, origin.WorkspaceRoots)
 	return req
 }
 
@@ -139,7 +140,7 @@ func settlePermissionDecision(ctx context.Context, authority PermissionAuthority
 	case toolperm.Deny:
 		recordPermission(ctx, req, "deny", verdict.RuleKey, verdict.Revision)
 		cause := "permission_rule_denied"
-		if verdict.Source == "operator_grant_revoked" || verdict.Source == "operator_grant_unavailable" {
+		if verdict.Source == "operator_grant_revoked" || verdict.Source == "operator_grant_unavailable" || verdict.Source == toolperm.SourceFolderUnsaved {
 			cause = verdict.Source
 		}
 		return refusalOf(call.ID, cause, verdict.Reason)

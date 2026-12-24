@@ -24,7 +24,7 @@ func (a *Authority) ApplyPreparedProviderCommand(ctx context.Context, p *Prepare
 	if err := validateProviderHandoff(handoff); err != nil {
 		return ProviderCommandReceipt{}, err
 	}
-	next := p.Snapshot()
+	next := &p.candidate.next
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
 	// The candidate (and the runtime candidate prepared beside it) is bound to
@@ -61,13 +61,19 @@ func (a *Authority) ApplyPreparedProviderCommand(ctx context.Context, p *Prepare
 	}
 	p.receipt = cloneProviderReceipt(receipt)
 	if p.candidate.control != nil {
-		_, err := a.applyPreparedControlLocked(ctx, p.candidate.control, &next, joined...)
+		_, err := a.applyPreparedControlLocked(ctx, p.candidate.control, next, joined...)
 		if err != nil {
 			return ProviderCommandReceipt{}, err
 		}
-
-	} else if err := a.publishLocked(next, "", joined...); err != nil {
-		return ProviderCommandReceipt{}, err
+	} else {
+		// The revision matches, but a followed link stores its folder without a
+		// new one. It goes into the candidate, which ObservePreparedProviderCommand
+		// compares with what is saved.
+		live, _ := a.Security()
+		next.Config.Security.Permissions = keepFollowedFolders(next.Config.Security.Permissions, live.Permissions)
+		if err := a.publishLocked(cloneSnapshot(*next), "", joined...); err != nil {
+			return ProviderCommandReceipt{}, err
+		}
 	}
 	return cloneProviderReceipt(receipt), nil
 }

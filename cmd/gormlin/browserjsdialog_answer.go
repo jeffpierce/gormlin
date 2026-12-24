@@ -101,7 +101,7 @@ func (b *browserWiring) answerToolDialog(ctx context.Context, dialogID string, a
 func (b *browserWiring) toolDialogLocked(tabID string) *browsertools.DialogInfo {
 	for _, d := range b.pageAccess.dialogs {
 		if d.dialog.TabID == tabID && !d.secure {
-			return &browsertools.DialogInfo{ID: d.dialog.ID, Kind: string(d.dialog.Kind), Origin: d.dialog.Origin,
+			return &browsertools.DialogInfo{ID: d.dialog.ID, Kind: string(d.dialog.Kind), PageURL: d.pageURL, Origin: d.dialog.Origin,
 				Message: d.dialog.Message, Truncated: d.dialog.Truncated, DefaultText: d.dialog.DefaultText}
 		}
 	}

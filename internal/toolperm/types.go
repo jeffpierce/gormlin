@@ -55,6 +55,9 @@ type Request struct {
 	// Reads are the scopes a move takes something from. It can be read where it
 	// is put, so the rules on fs.read have to allow it where it is.
 	Reads []string
+	// Removes are the paths the call takes away, a link itself and not what it
+	// leads to.
+	Removes []string
 
 	ConversationID string
 	OperationID    string
@@ -69,7 +72,12 @@ func (r Request) Subject() string {
 	return r.Subjects[0]
 }
 
-// Verdict is a decision with its cause. Source is "default", "rule" or "grant".
+// SourceFolderUnsaved is a Deny because the call takes away a link that a rule
+// depends on while the folder it leads to is not saved.
+const SourceFolderUnsaved = "rule_folder_unsaved"
+
+// Verdict is a decision with its cause. Source is "default", "rule", "grant" or
+// SourceFolderUnsaved.
 type Verdict struct {
 	Outcome  Outcome
 	Source   string

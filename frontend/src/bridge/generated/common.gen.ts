@@ -1026,6 +1026,7 @@ export interface PermissionRule {
   readonly scope: string;
   readonly level: PermissionLevel;
   readonly real_path?: string;
+  readonly later_paths?: readonly string[];
 }
 
 export type PermissionTier = 'plan' | 'project' | 'full';

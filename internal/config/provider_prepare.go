@@ -6,7 +6,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// PreparedProviderChange is an immutable candidate owned by one ConfigAuthority.
+// PreparedProviderChange is a candidate owned by one ConfigAuthority. It stays
+// as prepared, except that publication adds the folders rule links were
+// followed to meanwhile (keepFollowedFolders).
 // It does not activate a runtime or prove that a credential was qualified.
 // Only the activation coordinator may compose it with prepared credentials and
 // a runtime candidate, then publish exactly once.

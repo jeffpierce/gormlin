@@ -42,6 +42,17 @@ type PermissionRule struct {
 	// RealPath is where a path scope that goes through a link led when the rule
 	// was saved. The host fills it in, and the rule holds for both places.
 	RealPath string `json:"real_path,omitempty"`
+	// LaterPaths are the folders the link led to afterwards, for a rule that
+	// closes something. The host fills them in, and they stay closed too.
+	LaterPaths []string `json:"later_paths,omitempty"`
+}
+
+// StoredPaths are the real folders the rule holds for besides its own path.
+func (r PermissionRule) StoredPaths() []string {
+	if r.RealPath == "" {
+		return r.LaterPaths
+	}
+	return append([]string{r.RealPath}, r.LaterPaths...)
 }
 
 // SandboxMode is how an agent's child processes (commands it runs and the

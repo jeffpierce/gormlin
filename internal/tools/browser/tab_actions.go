@@ -62,11 +62,14 @@ func (f *Family) listTabs(ctx context.Context) (tools.ToolResult, error) {
 	list.Tabs = slices.Clone(list.Tabs)
 	pagesWithheld := 0
 	for i := range list.Tabs {
-		if tab := &list.Tabs[i]; !mayRead(ctx, tab.URL) {
+		tab := &list.Tabs[i]
+		readable := mayRead(ctx, tab.URL)
+		if tab.Dialog != nil && (!readable || !mayRead(ctx, tab.Dialog.PageURL)) {
+			// It can be answered; its text is the page's.
+			tab.Dialog = &DialogInfo{ID: tab.Dialog.ID, Kind: tab.Dialog.Kind}
+		}
+		if !readable {
 			tab.URL, tab.Title, tab.Withheld = "", "", protectedPageWithheld
-			if tab.Dialog != nil { // it can be answered, and its text is the page's
-				tab.Dialog = &DialogInfo{ID: tab.Dialog.ID, Kind: tab.Dialog.Kind}
-			}
 			pagesWithheld++
 		}
 	}

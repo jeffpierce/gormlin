@@ -32,6 +32,19 @@ func takenAlong(ctx context.Context, family, action string, args map[string]any,
 	return permissionScopes(from, roots)
 }
 
+// takenAway are the paths whose own entry a delete or a move removes or replaces.
+func takenAway(ctx context.Context, family, action string, args map[string]any, resource Resource, roots []string) []string {
+	copied, _ := args["copy"].(bool)
+	if family != "fs" || resource.Kind != "path" || action != "delete" && (action != "move" || copied) {
+		return nil
+	}
+	away := []string{lexicalIn(ctx, resource.Primary, roots)}
+	if replaces, _ := args["overwrite"].(bool); action == "move" && replaces {
+		away = append(away, lexicalIn(ctx, resource.Secondary, roots))
+	}
+	return away
+}
+
 // onlyLink reports an entry that leads to something else. A file of a cloud
 // drive looks like a link and is the file itself.
 func onlyLink(path string, info os.FileInfo) bool {
