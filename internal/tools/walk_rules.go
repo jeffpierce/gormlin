@@ -26,9 +26,11 @@ var _ PathRuleAuthority = (*toolperm.Authority)(nil)
 // level: the entries it meets are decided as a direct call of the same action
 // would be.
 type walkCall struct {
-	paths func() []string
-	// evaluateBy asks the rules about paths, compared by covers.
-	evaluateBy func(covers func(rulePath, callPath string) bool, paths ...string) toolperm.Verdict
+	paths func() []string // that decide the call, for a move also those about reading
+	// evaluateBy asks the rules about paths, compared by covers. reads are the
+	// scopes a move takes something from: the rules on reading decide about
+	// those as well.
+	evaluateBy func(covers func(rulePath, callPath string) bool, reads []string, paths ...string) toolperm.Verdict
 	operator   func(path string) string // the path the operator's own rules see
 	checkout   string                   // where operator starts to give another path, empty for nowhere
 	operation  string
@@ -57,13 +59,26 @@ func (r *Registry) withWalkCall(ctx context.Context, execution ExecutionContext,
 		return ctx
 	}
 	req := permissionRequest(ctx, execution, origin, call, family, action, nil, Resource{})
+	paths := func() []string {
+		paths := rules.PathScopes(execution.OperatorGrant, req)
+		if action == "move" {
+			read := req
+			read.Subjects = toolperm.SubjectChain("fs", "read", "", "")
+			for _, path := range rules.PathScopes(execution.OperatorGrant, read) {
+				if !slices.Contains(paths, path) {
+					paths = append(paths, path)
+				}
+			}
+		}
+		return paths
+	}
 	return context.WithValue(ctx, walkCallKey{}, &walkCall{operation: origin.OperationID, action: action,
-		paths:    func() []string { return rules.PathScopes(execution.OperatorGrant, req) },
+		paths:    paths,
 		checkout: toolperm.OperatorCheckout(execution.OperatorGrant),
 		operator: func(path string) string { return toolperm.OperatorPath(execution.OperatorGrant, path) },
-		evaluateBy: func(covers func(string, string) bool, paths ...string) toolperm.Verdict {
+		evaluateBy: func(covers func(string, string) bool, reads []string, paths ...string) toolperm.Verdict {
 			at := req
-			at.Scopes, at.Covers = nil, covers
+			at.Covers, at.Reads = covers, reads
 			for _, path := range paths {
 				at.Scopes = append(at.Scopes, "path:"+path)
 			}
@@ -171,23 +186,20 @@ func (w *WalkRules) ShowsPlain(real string, info fs.FileInfo) bool {
 	return !w.ruledAt(real, info) || w.decide(real, info)
 }
 
-// ShowsLink requires the target observed by the walk. A new lookup could
-// find a different file; only the containing folders keep their decisions.
+// ShowsLink decides what an entry leads to, by the real path of that. target
+// is what is there, nil when it was not looked at. It is decided about anew each
+// time: another file can be at the same path since. Folders keep their decision.
 func (w *WalkRules) ShowsLink(real string, target fs.FileInfo) bool {
-	if target == nil {
-		slog.Debug("fs walk link not permitted", "module", "tools", "operation_id", w.call.operation, "action", w.call.action, "path", boundedTarget(real), "cause", "target_metadata_missing")
-		return false
-	}
 	var passed []string
 	shown := false
 	for at := real; ; at = filepath.Dir(at) {
-		seen := at == real
+		seen := at == real && target != nil
 		if known, ok := w.shown[at]; ok && !seen {
 			shown = known
 			break
 		}
 		info := target
-		if !seen {
+		if at != real || info == nil {
 			info, _ = os.Stat(at)
 		}
 		if filepath.Dir(at) == at || w.ruledAt(at, info) {
@@ -222,7 +234,7 @@ func (w *WalkRules) decide(real string, info fs.FileInfo) bool {
 	w.evaluated++
 	seen := seenAt{}
 	seen.add(real, info)
-	verdict := w.call.evaluateBy(seen.covers, real)
+	verdict := w.call.evaluateBy(seen.covers, nil, real)
 	if w.call.allows(verdict) {
 		return true
 	}

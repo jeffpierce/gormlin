@@ -18,6 +18,7 @@ import (
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
+	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 	webmcptools "github.com/jeffpierce/gormlin/internal/tools/webmcp"
 	"github.com/jeffpierce/gormlin/internal/webmcp"
 )
@@ -42,7 +43,9 @@ func (b *browserWiring) startWebMCP(ctx context.Context, reg *tools.Registry, ho
 		}
 	}
 	svc := b.webmcp
-	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc, AgentsMayAct: b.agentsMayActInBrowser, BeginAction: b.beginWebMCPAgentAction}); err != nil {
+	pages := &browsertools.Family{Document: b.adapter.boundDocument}
+	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc, AgentsMayAct: b.agentsMayActInBrowser, BeginAction: b.beginWebMCPAgentAction,
+		CheckPage: pages.CheckShownPage}); err != nil {
 		return fmt.Errorf("browser wiring: %w", err)
 	}
 	host.SetWebMCPSink(secureWebMCPSink{WebMCPPageSink: svc, b: b})
@@ -96,11 +99,21 @@ func (p webmcpPagePort) Post(ctx context.Context, handle int32, target seam.Brow
 	return p.host.WebMCPPost(ctx, cef.Handle(handle), target, callID, body)
 }
 
+// beginWebMCPAgentAction binds list or call to the operator's active tab. A run
+// with an invisible browser of its own (headless_pool.go) is refused before
+// anything of that tab is read.
 func (b *browserWiring) beginWebMCPAgentAction(ctx context.Context, action string) (context.Context, func() error, error) {
+	if execution := tools.ExecutionContextFrom(ctx); usesHeadlessBrowser(execution) {
+		b.log.Info("webmcp action refused", "module", string(seam.ModuleBrowserWebMCP), "receipt", true, "action", action,
+			"operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID, "cause", "run_uses_invisible_browser")
+		return ctx, nil, &webmcptools.Error{Code: browsertools.CodeUnknown, Action: "webmcp_" + action,
+			Message: "this run browses in an invisible browser of its own; webmcp_list and webmcp_call are unavailable there"}
+	}
 	b.mu.Lock()
 	handle := b.activeHandle
 	secure := b.tabs[handle] != nil && b.tabs[handle].Secure
 	check, err := b.privateReadLocked(ctx, "browser.webmcp_"+action, b.tabs[handle])
+	ctx = withBrowserTarget(ctx, browserTargetBinding{handle: handle, targetID: b.targetID, generation: b.generation})
 	b.mu.Unlock()
 	if err == nil && !secure && handle != 0 && action == "call" {
 		if err = b.awaitSiteCommit(ctx, "webmcp_call"); err == nil {
@@ -131,7 +144,7 @@ func (t browserWebMCPTabs) tabLocked(handle cef.Handle) (webmcp.ActiveTab, bool)
 	if handle == 0 || tab == nil || tab.Secure || tab.Private && !tab.AgentReadable {
 		return webmcp.ActiveTab{}, false
 	}
-	return webmcp.ActiveTab{Handle: int32(handle), TabID: tab.ID, URL: tab.URL, Title: tab.Title, Private: tab.Private}, true
+	return webmcp.ActiveTab{Handle: int32(handle), TabID: tab.ID, URL: tab.URL, Title: tab.agentTitle(), Private: tab.Private}, true
 }
 
 // agentsMayActInBrowser is the browser ownership policy a WebMCP call obeys

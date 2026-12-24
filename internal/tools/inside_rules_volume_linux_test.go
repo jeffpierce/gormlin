@@ -12,7 +12,7 @@ import (
 
 // Between file systems a move copies, and a copy would follow a link. The tool
 // copies no folder that way, and a link given itself is decided by where it
-// leads, so nothing behind a link in a denied folder is ever copied.
+// leads as well, so nothing behind a link in a denied folder is ever copied.
 func TestMoveAcrossFileSystemsCopiesNothingDenied(t *testing.T) {
 	f := newDecidedFixture(t)
 	there, err := os.MkdirTemp("/dev/shm", "gormlin-inside-*")
@@ -36,7 +36,7 @@ func TestMoveAcrossFileSystemsCopiesNothingDenied(t *testing.T) {
 	}
 	f.rule("fs", f.at("other"), seam.PermissionDeny)
 	before := contentsOf(t, f.project)
-	for source, says := range map[string]string{"a": "copy requires a regular source file", "a/link.txt": "denies this"} {
+	for source, says := range map[string]string{"a": "copy requires a regular source file", "a/link.txt": "the operator's permission rules"} {
 		result := f.call("fs", map[string]any{"action": "move", "source": source, "destination": filepath.Join(there, "moved")})
 		if !result.IsError || !strings.Contains(result.Content, says) {
 			t.Errorf("%s: %s", source, result.Content)

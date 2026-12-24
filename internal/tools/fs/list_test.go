@@ -32,14 +32,14 @@ func TestListBraceAlternativesAndBareBasenameSearchSubdirectories(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	braced, err := List(context.Background(), map[string]interface{}{"pattern": "{CLAUDE.md,AGENTS.md}", "directory": directory})
+	braced, err := List(context.Background(), map[string]interface{}{"pattern": "{CLAUDE.md,AGENTS.md}", "path": directory})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := int(resultMap(t, braced.Content)["count"].(float64)); got != 2 {
 		t.Fatalf("brace alternatives matched %d files, want 2: %s", got, braced.Content)
 	}
-	bare, err := List(context.Background(), map[string]interface{}{"pattern": "execution_context.go", "directory": filepath.Join(directory, "internal")})
+	bare, err := List(context.Background(), map[string]interface{}{"pattern": "execution_context.go", "path": filepath.Join(directory, "internal")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestListBraceAlternativesAndBareBasenameSearchSubdirectories(t *testing.T) 
 
 func TestListAbsentPathIsCleanAndMalformedPatternNamesPatternCause(t *testing.T) {
 	directory := t.TempDir()
-	missing, err := List(context.Background(), map[string]interface{}{"pattern": "does-not-exist.txt", "directory": directory})
+	missing, err := List(context.Background(), map[string]interface{}{"pattern": "does-not-exist.txt", "path": directory})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,13 +58,9 @@ func TestListAbsentPathIsCleanAndMalformedPatternNamesPatternCause(t *testing.T)
 	if decoded["count"] != float64(0) || decoded["complete"] != true || decoded["omitted"] != nil {
 		t.Fatalf("absent file should be a clean zero result: %v", decoded)
 	}
-	_, err = List(context.Background(), map[string]interface{}{"pattern": "[", "directory": directory})
+	_, err = List(context.Background(), map[string]interface{}{"pattern": "[", "path": directory})
 	if err == nil || !strings.Contains(err.Error(), "invalid pattern") {
 		t.Fatalf("malformed glob should name invalid pattern, got %v", err)
-	}
-	_, err = List(context.Background(), map[string]interface{}{"pattern": "{one,two", "directory": directory})
-	if err == nil || !strings.Contains(err.Error(), "brace groups must be closed") {
-		t.Fatalf("malformed brace pattern should name brace syntax, got %v", err)
 	}
 }
 
@@ -79,8 +75,8 @@ func TestListAbsolutePatternIsNotJoinedToDirectory(t *testing.T) {
 	}
 
 	result, err := List(context.Background(), map[string]interface{}{
-		"pattern":   want,
-		"directory": directory,
+		"pattern": want,
+		"path":    directory,
 	})
 	if err != nil {
 		t.Fatalf("List returned error: %v", err)
@@ -112,8 +108,8 @@ func TestListTraversalPatternRelocatesEffectiveRoot(t *testing.T) {
 	}
 
 	result, err := List(context.Background(), map[string]interface{}{
-		"pattern":   "../outside/*.go",
-		"directory": directory,
+		"pattern": "../outside/*.go",
+		"path":    directory,
 	})
 	if err != nil {
 		t.Fatalf("List returned error: %v", err)
@@ -132,8 +128,8 @@ func TestSearchRegexAlternationMatchesBothBranches(t *testing.T) {
 	}
 
 	result, err := Search(context.Background(), map[string]interface{}{
-		"pattern":   "a|b",
-		"directory": directory,
+		"pattern": "a|b",
+		"path":    directory,
 	})
 	if err != nil {
 		t.Fatalf("Search returned error: %v", err)

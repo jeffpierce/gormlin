@@ -11,21 +11,32 @@ import (
 // the strictest. A move has two: a rule or grant on one end says nothing about
 // the other. decide only ever sees a call with one scope or none.
 func eachScope(req Request, decide func(Request) Verdict) Verdict {
-	if len(req.Scopes) < 2 {
+	if len(req.Scopes) < 2 && len(req.Reads) == 0 {
 		v := decide(req)
 		v.Scope = strings.Join(req.Scopes, "")
 		return v
 	}
-	parts := make([]Verdict, len(req.Scopes))
-	for i := range req.Scopes {
-		parts[i] = decide(req.at(i))
-		parts[i].Scope = req.Scopes[i]
+	parts := make([]Verdict, len(req.Scopes)+len(req.Reads))
+	for i := range parts {
+		one := req.at(i)
+		parts[i] = decide(one)
+		parts[i].Scope = one.Scopes[0]
+		if i >= len(req.Scopes) && parts[i].Outcome == Deny {
+			parts[i].Reason = "the rules for reading what this takes along must allow it as well: " + parts[i].Reason
+		}
 	}
 	return strictest(parts)
 }
 
-// at is the call about its i-th scope only.
+// at is the call about its i-th part only. What a move takes along comes after
+// the scopes.
 func (r Request) at(i int) Request {
+	reads := r.Reads
+	r.Reads = nil
+	if i >= len(r.Scopes) {
+		r.Subjects, r.Scopes = SubjectChain("fs", "read", "", ""), []string{reads[i-len(r.Scopes)]}
+		return r
+	}
 	r.Scopes = []string{r.Scopes[i]}
 	return r
 }

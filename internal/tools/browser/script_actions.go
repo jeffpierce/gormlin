@@ -6,14 +6,16 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // ScriptDOM is the page-script port: arbitrary agent script (evaluate) and the
 // native <select> pick (select_option). cefDOM in cmd/gormlin implements it.
+// With expected set, neither runs in another document (stale_context).
 type ScriptDOM interface {
-	Evaluate(ctx context.Context, script string) (dom.Evaluation, error)
-	SelectOption(ctx context.Context, selector, optionText, optionValue, matchMode string) (dom.OptionSelection, error)
+	Evaluate(ctx context.Context, expected *seam.BrowserReadContext, script string) (dom.Evaluation, error)
+	SelectOption(ctx context.Context, expected *seam.BrowserReadContext, selector, optionText, optionValue, matchMode string) (dom.OptionSelection, error)
 }
 
 func (f *Family) scriptDOM(action string) (ScriptDOM, error) {
@@ -34,11 +36,14 @@ func (f *Family) evaluate(ctx context.Context, params map[string]any) (tools.Too
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
-	evaluation, err := port.Evaluate(ctx, script)
+	evaluation, err := port.Evaluate(ctx, stepDocument(ctx), script)
 	if err != nil {
 		code := readErrorCode(err)
 		slog.WarnContext(ctx, "browser evaluate failed", "module", FamilyModule, "effect", "the tool call returned an error to the agent", "action", "evaluate",
 			"script_len", len(script), "read_error_code", code, "cause", err)
+		if code == "stale_context" {
+			return tools.ToolResult{}, pageReplaced("evaluate")
+		}
 		return tools.ToolResult{}, newError(CodeUnknown, "evaluate", "script evaluation failed: "+code, err)
 	}
 	slog.InfoContext(ctx, "browser evaluate observed", "module", FamilyModule, "action", "evaluate", "receipt", true,
@@ -72,11 +77,14 @@ func (f *Family) selectOption(ctx context.Context, params map[string]any) (tools
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
-	selection, err := port.SelectOption(ctx, selector, text, value, mode)
+	selection, err := port.SelectOption(ctx, stepDocument(ctx), selector, text, value, mode)
 	if err != nil {
 		code := readErrorCode(err)
 		slog.WarnContext(ctx, "browser select_option failed", "module", FamilyModule, "effect", "the tool call returned an error to the agent", "action", "select_option",
 			"selector_len", len(selector), "read_error_code", code, "cause", err)
+		if code == "stale_context" {
+			return tools.ToolResult{}, pageReplaced("select_option")
+		}
 		return tools.ToolResult{}, newError(CodeUnknown, "select_option", "select failed: "+code, err)
 	}
 	slog.InfoContext(ctx, "browser select_option observed", "module", FamilyModule, "action", "select_option", "receipt", true,

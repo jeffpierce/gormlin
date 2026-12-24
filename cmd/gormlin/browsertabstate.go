@@ -70,6 +70,15 @@ type browserTabState struct {
 	bookmark         tabBookmark   // the address-bar star, read from the bookmarks store (browserbookmark.go)
 }
 
+// agentTitle is empty until the page has reported its own: Title is still that
+// of the page the tab left.
+func (t *browserTabState) agentTitle() string {
+	if t.titlePending {
+		return ""
+	}
+	return t.Title
+}
+
 func (b *browserWiring) activeTabLocked() *browserTabState { return b.tabs[b.activeHandle] }
 func (b *browserWiring) tabSnapshotsLocked() []seam.BrowserTab {
 	result := make([]seam.BrowserTab, 0, len(b.tabOrder))

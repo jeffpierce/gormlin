@@ -81,7 +81,11 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	}
 	hasCRLF := strings.Contains(content, "\r\n")
 	content = normalizeCRLF(content)
+	applied := 0
 	for index, edit := range edits {
+		if edit.search == edit.replace {
+			continue
+		}
 		matches := strings.Count(content, edit.search)
 		if matches == 0 {
 			slog.Default().InfoContext(ctx, "fs edit search string not found", "module", fsModule, "action", "edit", "path", path, "edit_index", index+1, "matches", matches, "receipt", true)
@@ -92,11 +96,15 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 			return it.ToolResult{}, fmt.Errorf("edit %d: the search string must match exactly once (matched %d times)", index+1, matches)
 		}
 		content = strings.Replace(content, edit.search, edit.replace, 1)
+		applied++
 	}
 	if hasCRLF {
 		content = strings.ReplaceAll(content, "\n", "\r\n")
 	}
-	encoded := encodeEditedText(content, encoding)
+	encoded := data
+	if applied > 0 {
+		encoded = encodeEditedText(content, encoding)
+	}
 	if _, err := stagedWrite(ctx, folder, name, encoded, true, before); err != nil {
 		if !ruledOut(err) {
 			slog.Default().ErrorContext(ctx, "fs edit write failed", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
@@ -105,9 +113,9 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	}
 	finalHash := sha256Hex(encoded)
 	totalLines := countLines(content)
-	slog.Default().InfoContext(ctx, "fs edit completed", "module", fsModule, "action", "edit", "path", path, "edits_applied", len(edits), "total_lines", totalLines, "receipt", true)
+	slog.Default().InfoContext(ctx, "fs edit completed", "module", fsModule, "action", "edit", "path", path, "edits_applied", applied, "total_lines", totalLines, "receipt", true)
 	return jsonResult(map[string]interface{}{
-		"path": rawPath, "hash": finalHash, "edits_applied": len(edits), "total_lines": totalLines,
+		"path": rawPath, "hash": finalHash, "edits_applied": applied, "total_lines": totalLines,
 	})
 }
 

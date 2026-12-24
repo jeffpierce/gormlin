@@ -74,11 +74,17 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	// The conversation each item goes on is read before flight.mu is taken;
 	// whether that conversation is listed, archived or gone is read under it
 	// (replayInbox).
-	targets := make([]seam.OpaqueID, len(lines))
+	var withdrawn []seam.InboxItem
+	targets := make([]inboxReplayTarget, len(lines))
 	for i, line := range lines {
-		targets[i] = line.Item.ConversationID
+		if s.scheduleWithdrawn(line) {
+			targets[i].withdrawn = true
+			withdrawn = append(withdrawn, *line.Item)
+			continue
+		}
+		targets[i].id = line.Item.ConversationID
 		if line.Item.State != seam.InboxStateFailed {
-			targets[i] = s.rolloverTarget(ctx, targets[i])
+			targets[i].id = s.rolloverTarget(ctx, targets[i].id)
 		}
 	}
 	n, holds, deleted := s.replayInbox(ctx, f, q, lines, targets, transferErr == nil)
@@ -86,11 +92,19 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	// message stays held for review after the conversation comes back.
 	holdArchivedInbox(s.homes, holds)
 	s.settleInboxQueued(deleted, inboxCauseDeleted)
+	q.noteEnds(deleted, inboxCauseDeleted)
+	s.settleInboxQueued(withdrawn, "source_withdrawn")
+	q.noteEnds(withdrawn, "source_withdrawn")
 	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "replayed", n.replayed,
 		"held_for_review", n.held, "followed_rollover", n.followed, "settled", read.settled, "conversation_deleted", len(deleted),
 		"source_owned", n.sourceOwned, "already_live", n.alreadyLive, "skipped_lines", read.skipped, "lines", read.lines, "bytes_read", read.bytes,
 		"read_ms", read.elapsed.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds(), "path", q.path, "complete", transferErr == nil)
 	return transferErr
+}
+
+type inboxReplayTarget struct {
+	id        seam.OpaqueID
+	withdrawn bool
 }
 
 type inboxReplayCounts struct{ replayed, held, followed, alreadyLive, sourceOwned int }
@@ -107,7 +121,7 @@ type inboxReplayCounts struct{ replayed, held, followed, alreadyLive, sourceOwne
 // held for review) or finds the item in memory afterwards and holds it
 // itself; a delete likewise settles it either way. No item lands pending on a
 // conversation archived or deleted after it was looked at.
-func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueLog, lines []inboxQueueLine, targets []seam.OpaqueID, complete bool) (inboxReplayCounts, []inboxQueueLine, []seam.InboxItem) {
+func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueLog, lines []inboxQueueLine, targets []inboxReplayTarget, complete bool) (inboxReplayCounts, []inboxQueueLine, []seam.InboxItem) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.restored = complete
@@ -123,7 +137,10 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 			n.sourceOwned++ // its merge or goal owner puts it back, or withdrew it
 			continue
 		}
-		place := s.conversationPlaceOf(targets[i])
+		if targets[i].withdrawn {
+			continue
+		}
+		place := s.conversationPlaceOf(targets[i].id)
 		if place == placeGone {
 			deleted = append(deleted, *line.Item)
 			continue
@@ -135,8 +152,8 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 		}
 		item.OperationID, item.Boundary, item.Sequence = "", "", 0
 		from := item.ConversationID
-		if targets[i] != from {
-			item.ConversationID = targets[i]
+		if targets[i].id != from {
+			item.ConversationID = targets[i].id
 			n.followed++
 		}
 		switch {
@@ -162,9 +179,7 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 		var principal seam.OpaqueID
 		if line.Replay != nil {
 			kind, principal = line.Replay.Kind, line.Replay.Principal
-			if item.State == seam.InboxStatePending {
-				restoreInboxWake(f, item, line.Replay)
-			}
+			restoreInboxWake(f, item, line.Replay)
 		}
 		f.bootInboxOrder[item.ItemID] = i + 1
 		f.inbox[item.ItemID] = &inboxRecord{item: item, principal: principal, durable: q.holds(item.ItemID), replay: line.Replay}
@@ -247,6 +262,8 @@ func (s *Store) conversationPlaceOf(id seam.OpaqueID) conversationPlace {
 	return placeGone
 }
 
+// restoreInboxWake makes a wake's origin known again, so its owner can read what
+// became of its item. Only a pending one can still be delivered or stopped.
 func restoreInboxWake(f *flightMemory, item seam.InboxItem, replay *inboxReplay) {
 	if replay.Admission == nil || replay.Command == nil {
 		return
@@ -254,6 +271,9 @@ func restoreInboxWake(f *flightMemory, item seam.InboxItem, replay *inboxReplay)
 	wake, cmd := *replay.Admission, *replay.Command
 	registerWorkOrigin(wake.WorkOriginID, wake.Producer, cmd.ProducerRevision, dispatchOrigin{kind: wakeActionDiscriminator,
 		operationID: wake.OperationID, target: wake.Destination, binding: cmd.Binding, routeModel: cmd.RouteModel, input: cmd.Input})
+	if item.State != seam.InboxStatePending {
+		return
+	}
 	sequence := max(wake.WakeSequence, item.ArrivalSequence)
 	f.wakeSequenceMu.Lock()
 	f.wakeSeq = max(f.wakeSeq, sequence)

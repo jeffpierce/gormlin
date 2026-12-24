@@ -45,9 +45,12 @@ func (p *CallPlace) decideEntry(unfollowed bool) {
 	}
 }
 
-// matched are the real paths the rules are matched with for the path. A call
-// that acts on a link is about the link's own place too.
-func (p *CallPlace) matched() []string {
+// matchedPaths are the real paths the rules are matched with for the path. A call
+// that acts on a link is about the link's own place.
+func matchedPaths(p *CallPlace) []string {
+	if p.change.actsOnLink() {
+		return []string{p.change.entry.path}
+	}
 	if p.change != nil && p.change.unfollowed && p.change.entry.path != p.Path {
 		return []string{p.Path, p.change.entry.path}
 	}
@@ -64,7 +67,7 @@ func (p *CallPlace) allowedNow(now os.FileInfo) bool {
 			place.addTo(seen)
 		}
 	}
-	return p.call.allows(p.call.evaluateBy(seen.covers, p.paths...))
+	return p.call.allows(p.call.evaluateBy(seen.covers, p.reads, p.paths...))
 }
 
 // renew takes a file another program put in the place of the decided one, as
@@ -119,7 +122,7 @@ func (c *walkCall) changePlace(path string) *CallPlace {
 	place := placeAt(path)
 	place.decideEntry(true)
 	place.call, place.undecided = c, true
-	place.paths = place.matched()
+	place.paths = matchedPaths(place)
 	return place
 }
 

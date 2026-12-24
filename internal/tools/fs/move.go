@@ -139,6 +139,9 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 			return tools.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be moved to %q", rawSource, rawDestination), renameErr)
 		}
 		crossFilesystem = true
+		if err := from.checkLinked(ctx); err != nil {
+			return tools.ToolResult{}, err // logged where it was decided
+		}
 		copiedSource, copyErr := from.copyTo(ctx, to, toName, overwrite)
 		if copyErr != nil {
 			if !ruledOut(copyErr) {

@@ -195,6 +195,15 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 			return zero, restoreErr
 		}
 		prepared.HostGoalControlHistory = req.HostGoalControlHistory
+		if job.binding.ExecutionMode == seam.ExecutionModeOrdinary {
+			// Restore the exact pending frame, not the earlier, unmeasured canonical one.
+			job.keyframe.stamp = prepared.Keyframe
+			if len(prepared.HostPromptAppends) > 0 {
+				job.keyframe.appends = cloneHostPromptAppends(prepared.HostPromptAppends)
+			}
+			job.projectGoalPrompt(&prepared)
+			job.keyframe.appends = cloneHostPromptAppends(prepared.HostPromptAppends)
+		}
 		appendRelatedGoalPrompt(job, &prepared)
 		job.policyPendingRequest = &prepared
 	}

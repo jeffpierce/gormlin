@@ -27,30 +27,30 @@ func (h *Homes) CloseWithin(ctx context.Context) error {
 		h.closeHeld.Store(true)
 		return errors.Join(jobfiles.ErrStoreBusy, err)
 	}
-	if !h.closeMu.TryLock() {
-		h.closeHeld.Store(true)
-		return jobfiles.ErrStoreBusy
-	}
-	attempt := h.closeAttempt
-	if attempt == nil {
-		attempt = &closeAttempt{done: make(chan struct{})}
-		h.closeAttempt = attempt
-		go h.closeUntil(ctx, attempt)
-	}
-	h.closeMu.Unlock()
-	select {
-	case <-ctx.Done():
-		h.closeHeld.Store(true)
-		// Background work still running is named here, because the close's
-		// caller may end the process (and its log) before that work can.
-		return errors.Join(jobfiles.ErrStoreBusy, ctx.Err(), h.backgroundStillRunning())
-	case <-attempt.done:
-		if attempt.err == nil {
-			h.closeHeld.Store(false)
-		} else {
-			h.closeHeld.Store(true)
+	for {
+		h.closeMu.Lock() // only ever held for a few assignments
+		attempt := h.closeAttempt
+		if attempt == nil {
+			attempt = &closeAttempt{done: make(chan struct{})}
+			h.closeAttempt = attempt
+			go h.closeUntil(ctx, attempt)
 		}
-		return attempt.err
+		h.closeMu.Unlock()
+		select {
+		case <-ctx.Done():
+			h.closeHeld.Store(true)
+			// Background work still running is named here, because the close's
+			// caller may end the process (and its log) before that work can.
+			return errors.Join(jobfiles.ErrStoreBusy, ctx.Err(), h.backgroundStillRunning())
+		case <-attempt.done:
+			// A worker stops at the deadline of the call that started it. This
+			// call still has time, so it starts a worker of its own.
+			if errors.Is(attempt.err, jobfiles.ErrStoreBusy) && ctx.Err() == nil {
+				continue
+			}
+			h.closeHeld.Store(attempt.err != nil)
+			return attempt.err
+		}
 	}
 }
 
@@ -87,6 +87,10 @@ func (h *Homes) closeUntil(ctx context.Context, attempt *closeAttempt) {
 		}
 	}
 }
+
+// HoldProfile keeps the profile with this process after a close that succeeded:
+// something the close does not wait for can still write under the root.
+func (h *Homes) HoldProfile() { h.closeHeld.Store(true) }
 
 // ProfileReleaseAllowed requires explicit observation after any timed-out or
 // failed close; a late worker completion alone does not release profile scope.

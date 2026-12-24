@@ -19,39 +19,42 @@ func digest(data []byte) string {
 }
 
 func readFile(ctx context.Context, path string) ([]byte, string, error) {
+	var file *os.File
+	var err error
 	if boundary := tools.ReadBoundaryFrom(ctx); boundary != nil {
-		file, verdict, err := boundary.Open(path)
+		var verdict tools.ReadVerdict
+		file, verdict, err = boundary.Open(path)
 		if err != nil {
 			return nil, "", err
 		}
 		if file == nil {
 			return nil, "", tools.RefuseProjectRead(ctx, "jobs", "run_artifacts_publish", verdict)
 		}
-		defer file.Close()
-		info, err := file.Stat()
+	} else {
+		entry, err := os.Lstat(path)
 		if err != nil {
 			return nil, "", err
 		}
-		if !info.Mode().IsRegular() || info.Size() > 32<<20 {
+		if !entry.Mode().IsRegular() || entry.Size() > 32<<20 {
 			return nil, "", fmt.Errorf("run artifacts: file is not a bounded regular file")
 		}
-		data, err := io.ReadAll(io.LimitReader(file, (32<<20)+1))
+		file, err = os.Open(path)
 		if err != nil {
 			return nil, "", err
 		}
-		if int64(len(data)) > 32<<20 {
-			return nil, "", fmt.Errorf("run artifacts: file exceeded its bound while reading")
-		}
-		return data, info.Mode().Perm().String(), nil
 	}
-	info, err := os.Lstat(path)
+	defer file.Close()
+	if err := tools.ConfirmLocalFile(ctx, path, file); err != nil {
+		return nil, "", err
+	}
+	info, err := file.Stat()
 	if err != nil {
 		return nil, "", err
 	}
 	if !info.Mode().IsRegular() || info.Size() > 32<<20 {
 		return nil, "", fmt.Errorf("run artifacts: file is not a bounded regular file")
 	}
-	data, err := os.ReadFile(path)
+	data, err := io.ReadAll(io.LimitReader(file, (32<<20)+1))
 	if err != nil {
 		return nil, "", err
 	}
@@ -85,11 +88,17 @@ func gitRoot(ctx context.Context, path string) (string, error) {
 }
 
 func explicitGitChange(ctx context.Context, root, path string) (bool, error) {
-	output, err := git(ctx, root, "status", "--porcelain=v1", "--untracked-files=all", "--", path)
+	output, err := git(ctx, root, "--literal-pathspecs", "status", "--porcelain=v1", "--untracked-files=all", "--", path)
 	if err != nil {
 		return false, err
 	}
 	return len(strings.TrimSpace(string(output))) != 0, nil
+}
+
+// gitIgnores reports that path is an untracked file the repository's ignore rules hide.
+func gitIgnores(ctx context.Context, root, path string) (bool, error) {
+	output, err := git(ctx, root, "status", "--porcelain=v1", "--ignored", "--untracked-files=all", "--", path)
+	return strings.HasPrefix(string(output), "!! "), err
 }
 
 func workspacePath(root, literal string) (string, error) {

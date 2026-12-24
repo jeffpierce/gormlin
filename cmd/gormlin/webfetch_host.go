@@ -22,11 +22,12 @@ type cefFetchOpener struct {
 	host   *cef.Host
 	log    *slog.Logger
 	wiring *browserWiring
+	script string // when set, Extract returns this expression's value instead of the page text
 }
 
 func (o cefFetchOpener) Open(ctx context.Context, url, language string) (webfetch.Session, error) {
 	s := &cefFetchSession{out: make(chan webfetch.Event, 16), done: make(chan struct{}), retired: make(chan struct{}),
-		refused: make(chan webfetch.Event, 1), log: o.log}
+		refused: make(chan webfetch.Event, 1), log: o.log, script: o.script}
 	session, err := o.host.OpenFetchBrowser(ctx, url, language, func(session *cef.FetchSession) error {
 		return o.wiring.guardPrivateBrowser(ctx, session, &siteDriver{tabID: "fetch:" + session.Key().String(),
 			agent: browserEgressAgent(ctx), operation: tools.ExecutionContextFrom(ctx).OperationID, done: s.done,
@@ -50,6 +51,7 @@ type cefFetchSession struct {
 	refused chan webfetch.Event // the site rules ended the fetch
 	stop    sync.Once
 	log     *slog.Logger
+	script  string
 }
 
 // siteRefused hears of every request the site rules stop, on CEF's threads and
@@ -63,6 +65,10 @@ func (s *cefFetchSession) siteRefused(r cef.SiteRequest, err error) {
 	if errors.As(err, &denied) {
 		event.Aux = 1
 	}
+	s.refuse(event)
+}
+
+func (s *cefFetchSession) refuse(event webfetch.Event) {
 	select {
 	case s.refused <- event:
 	default: // the first refusal is the one that is told
@@ -70,11 +76,8 @@ func (s *cefFetchSession) siteRefused(r cef.SiteRequest, err error) {
 }
 
 func (s *cefFetchSession) rulesArrived() {
-	select {
-	case s.refused <- webfetch.Event{Kind: webfetch.EventSiteRefused, Aux: 1,
-		Text: "You got your first site rule while this page was loading. Fetch it again to load it under your rules."}:
-	default:
-	}
+	s.refuse(webfetch.Event{Kind: webfetch.EventSiteRefused, Aux: 1,
+		Text: "You got your first site rule while this page was loading. Fetch it again to load it under your rules."})
 }
 
 // pump translates browser events until the browser is destroyed or Close
@@ -146,6 +149,9 @@ func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 // bridge in chunks; dom.NativeExtract logs its outcome and typed refusals, so
 // the per-chunk bridge receipts are quiet (DEBUG) unless a step fails.
 func (s *cefFetchSession) Extract(ctx context.Context, selector string) (dom.Extraction, error) {
+	if s.script != "" {
+		return webfetch.ExtractScript(ctx, s.session.Eval, s.script)
+	}
 	return dom.NativeExtract(quietNativeReads(ctx), s.session.Eval, dom.ExtractRequest{Kind: dom.ExtractKindText, Selector: selector}, nil)
 }
 

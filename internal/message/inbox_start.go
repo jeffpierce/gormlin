@@ -21,6 +21,16 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 		return
 	}
 	coord = resolved
+	// Input for a Jobs worker whose task goes on belongs to the task's next
+	// turn, which the work executor starts; a turn from here would run outside
+	// the task.
+	if owner, ok := a.store.(interface {
+		TaskTurnOwnsInbox(context.Context, seam.OpaqueID) bool
+	}); ok && owner.TaskTurnOwnsInbox(ctx, coord.ConversationID) {
+		a.log.Info("message: inbox left to the Jobs task's next turn", "module", "message", "conversation_id", coord.ConversationID,
+			"effect", "the queued items are that turn's input, in place of the host's message")
+		return
+	}
 	// Input that waited on a running turn is delivered now; an idle wake made
 	// only of child results first settles (inbox_child_results.go).
 	boundary, settled := "idle_wake", false
@@ -35,7 +45,7 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 			}
 			return
 		}
-		if allHostImageNotes(items) {
+		if inboxStartsNoTurn(items) {
 			return
 		}
 		if !settled && allChildResults(items) {
@@ -45,7 +55,7 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 		}
 		// A goal that holds this child conversation's automatic work lets only the person's input start.
 		var scope seam.InboxScope
-		if items, scope = a.goalChildInboxScope(ctx, coord, items); len(items) == 0 || allHostImageNotes(items) {
+		if items, scope = a.goalChildInboxScope(ctx, coord, items); len(items) == 0 || inboxStartsNoTurn(items) {
 			return
 		}
 		ids := inboxIDs(items)
@@ -83,7 +93,7 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 		a.logInboxModelSelection(cmd, coord, selectionSource, derivedSource, preserved)
 		// The batch is handed to this turn once: the turn's admission claims
 		// it, and a turn that does not start returns it to the composer.
-		sink := &inboxOperationSink{authority: a, store: store, ids: ids}
+		sink := inboxOperationSink{}
 		accepted, sendErr := a.Send(ctx, cmd, sink)
 		if accepted.State == seam.AcceptanceAccepted && accepted.OperationID != "" {
 			if sendErr != nil {
@@ -134,12 +144,14 @@ func inboxBatchHasOperator(items []seam.InboxItem) bool {
 	return operatorFound
 }
 
-func allHostImageNotes(items []seam.InboxItem) bool {
+// inboxStartsNoTurn: only the host's image notes and input whose request was
+// refused wait; both go along with the next request made for another reason.
+func inboxStartsNoTurn(items []seam.InboxItem) bool {
 	if len(items) == 0 {
 		return false
 	}
 	for _, item := range items {
-		if !item.IsHostImageNote() {
+		if !item.IsHostImageNote() && !item.WaitsForRequest() {
 			return false
 		}
 	}
@@ -230,26 +242,12 @@ func (a *Authority) finishInboxStartFailure(store seam.InboxStore, coord seam.At
 
 // JournalSink owns the actual stream and results. The frontend learns this new
 // operation through durable frames, so a reload cannot lose a pending send.
-type inboxOperationSink struct {
-	authority *Authority
-	store     seam.InboxStore
-	ids       []seam.OpaqueID
-}
+type inboxOperationSink struct{}
 
-func (s *inboxOperationSink) Accepted(ev seam.Accepted) error {
-	if ev.State != seam.AcceptanceAccepted {
-		return nil
-	}
-	s.authority.mu.Lock()
-	if op := s.authority.inFlight[ev.OperationID]; op != nil {
-		op.inboxStartItems = append([]seam.OpaqueID(nil), s.ids...)
-	}
-	s.authority.mu.Unlock()
-	return nil
-}
-func (*inboxOperationSink) Emit(seam.StreamEvent) error { return nil }
-func (*inboxOperationSink) Result(seam.Result) error    { return nil }
-func (*inboxOperationSink) Error(seam.ErrorEvent) error { return nil }
+func (inboxOperationSink) Accepted(seam.Accepted) error { return nil }
+func (inboxOperationSink) Emit(seam.StreamEvent) error  { return nil }
+func (inboxOperationSink) Result(seam.Result) error     { return nil }
+func (inboxOperationSink) Error(seam.ErrorEvent) error  { return nil }
 
 // A writer detected an arrival/edit between the host snapshot and atomic
 // admission. Re-read in this same pump; no refusal, cap, or user retry wall.

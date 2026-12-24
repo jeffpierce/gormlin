@@ -36,8 +36,7 @@ func (a *Authority) mergeToolRoundGoalControlEvents(ctx context.Context, job *di
 	if job == nil || job.op == nil || len(items) == 0 {
 		return
 	}
-	reader := a.goalControlReader()
-	if reader == nil {
+	if a.goalControlReader() == nil {
 		return
 	}
 	target := currentOrdinaryTarget(a, job)
@@ -60,7 +59,7 @@ func (a *Authority) mergeToolRoundGoalControlEvents(ctx context.Context, job *di
 	if len(ids) == 0 {
 		return
 	}
-	events, err := reader.GoalControlEventsForInboxItems(ctx, ids)
+	events, err := a.adoptDeliveredGoals(ctx, job.cmd.ConversationID, job.op.operationID, ids)
 	if err != nil {
 		a.logWith(job.op.operationID, job.op.traceID).Warn("message: tool-round goal control read unavailable", "effect", "goal control events for this tool round are not applied",
 			"decision_point", "goal_control_tool_round", "cause_type", fmt.Sprintf("%T", err),
@@ -85,6 +84,33 @@ func (a *Authority) mergeToolRoundGoalControlEvents(ctx context.Context, job *di
 			"decision_point", "goal_control_tool_round", "event_count", added, "item_count", len(ids),
 			"operation_id", job.op.operationID)
 	}
+}
+
+// adoptDeliveredGoals reads the goal events of items a running turn just took. A
+// turn that began under no goal then runs under the goal that woke it: its wake
+// is spent, so this turn's end is what continues the goal.
+func (a *Authority) adoptDeliveredGoals(ctx context.Context, conversation, operation seam.OpaqueID, ids []seam.OpaqueID) ([]seam.GoalControlEvent, error) {
+	reader := a.goalControlReader()
+	if reader == nil {
+		return nil, nil
+	}
+	events, err := reader.GoalControlEventsForInboxItems(ctx, ids)
+	if err != nil {
+		a.log.Warn("message: goal of a delivered item unreadable", "module", "message", "decision_point", "goal_adoption", "operation_id", operation,
+			"cause", err.Error(), "effect", "a goal this item woke is not continued by this turn's end")
+		return nil, err
+	}
+	if adopter, ok := a.goalExecutions.(interface {
+		AdoptDeliveredGoal(goal, operation, conversation seam.OpaqueID) error
+	}); ok {
+		for _, event := range events {
+			if err := adopter.AdoptDeliveredGoal(event.GoalID, operation, conversation); err != nil {
+				a.log.Warn("message: goal not adopted by the turn that took its wake", "module", "message", "decision_point", "goal_adoption",
+					"goal_id", event.GoalID, "operation_id", operation, "cause", err.Error(), "effect", "this turn's end does not continue the goal")
+			}
+		}
+	}
+	return events, nil
 }
 
 func eventMatchesInboxItems(event seam.GoalControlEvent, accepted map[seam.OpaqueID]bool) bool {

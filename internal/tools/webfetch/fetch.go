@@ -28,7 +28,8 @@ func (f *failure) Error() string { return f.code + ": " + f.message }
 // outcome is what a completed fetch observed besides the page itself.
 type outcome struct {
 	page          Page
-	httpStatus    int
+	httpStatus    int  // of the last load event; 0 = none came
+	unfinished    bool // read without a load event
 	loads         int
 	interactive   bool // read without the load event (loadWait)
 	popupsRefused int
@@ -71,6 +72,9 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 	for settled := false; !settled; {
 		select {
 		case ev := <-events:
+			if ev.Kind == EventSiteRefused {
+				continue // the page is loaded; where it wanted to go on to never was
+			}
 			before := out.loads
 			if f := out.apply(ev); f != nil {
 				return out, f
@@ -91,6 +95,7 @@ func run(ctx context.Context, s Session, selector, fetchID, target string) (outc
 		}
 	}
 	out.settleMS = time.Since(settleBegan).Milliseconds()
+	out.unfinished = out.loads == 0
 	page, readMS, waitMS, f := readRenderedPage(ctx, s, renderWait, renderPoll, out.interactive)
 	out.readMS, out.renderWaitMS = readMS, waitMS
 	if f != nil {

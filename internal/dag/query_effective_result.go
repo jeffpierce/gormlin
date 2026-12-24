@@ -17,7 +17,7 @@ func (s *Store) effectiveResultID(ctx context.Context, id seam.WorkProducerIdent
 		var best seam.ChildResultObservation
 		for _, ref := range attempt.Results {
 			obs := seam.ChildResultObservation{ResultID: ref.ResultID, ReceiptID: ref.ReceiptID, ResultSequence: ref.Sequence,
-				Source: ref.Source, Outcome: ref.Outcome, ChildWorkOriginID: attempt.WorkOriginID}
+				Source: ref.Source, Outcome: ref.Outcome, ChildWorkOriginID: attempt.WorkOriginID, TaskTurn: &seam.TaskTurn{Turn: ref.Turn, Open: ref.Open}}
 			active, err := s.effectiveSource(ctx, id, attempt.WorkOriginID, obs)
 			if err != nil {
 				return "", err

@@ -18,6 +18,7 @@ import { AccessChip } from './AccessChip';
 import { ImageOutputChip } from './ImageOutputChip';
 import { SlashMenu } from './SlashMenu';
 import { useSlashMenu } from './useSlashMenu';
+import { runsInShell } from './slashCommands';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 
@@ -111,7 +112,7 @@ export const Composer = memo(function Composer({
   const hasBlockedImage = images.some((image) => image.state !== 'ready' || image.canonical === undefined);
   const hasFailedImage = images.some((image) => image.state === 'failed' || image.state === 'aborted');
   const stopAction = inbox?.busy === true && !hasText && images.length === 0 && onStop !== undefined;
-  const needsModel = !selectedRouteModel && !modelChoicePending && !inbox?.busy;
+  const needsModel = !selectedRouteModel && !modelChoicePending && !inbox?.busy && !(images.length === 0 && runsInShell(draft));
   const sendDisabled = stopAction ? noHost : noHost || needsModel || (!hasText && !hasReadyImage) || hasBlockedImage;
   const fieldState = noHost ? 'disabled' : hasText ? 'typed' : 'empty';
   const sendReason = stopAction ? undefined : noHost
@@ -156,7 +157,8 @@ export const Composer = memo(function Composer({
   }
 
   const slash = useSlashMenu({ draft, disabled: noHost || history.recalling, setDraft: editDraft, run: (text) => {
-    if (sendDisabled) return false;
+    // The draft may still be "/ne": what runs is the chosen row's text.
+    if (sendDisabled && !(images.length === 0 && runsInShell(text))) return false;
     if (!dispatchComposerSend(onSend, text, false)) return false;
     history.record(text);
     if (controlledValue === undefined) updateValue('');

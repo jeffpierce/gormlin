@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const (
@@ -94,10 +95,11 @@ type Answer struct {
 
 // File is the single accessor for one layout path.
 type File struct {
-	mu    sync.Mutex
-	store *filestore.Store
-	name  string
-	path  string
+	mu           sync.Mutex
+	skipReported bool
+	store        *filestore.Store
+	name         string
+	path         string
 }
 
 var (
@@ -139,6 +141,9 @@ func (f *File) readLocked() (Layout, bool, error) {
 	if err != nil {
 		return Layout{}, false, err
 	}
+	if l.Version == Version {
+		f.filterSavedTabs(&l)
+	}
 	if err := l.validate(nil); err != nil {
 		return Layout{}, false, fmt.Errorf("%s: %w", f.path, err)
 	}
@@ -159,7 +164,11 @@ func (f *File) Update(fn func(*Layout)) error {
 	if err := l.validate(&onDisk); err != nil {
 		return fmt.Errorf("%s: %w", f.path, err)
 	}
-	return f.store.WriteJSON(f.name, l)
+	if err := f.store.WriteJSON(f.name, l); err != nil {
+		return err
+	}
+	f.skipReported = false
+	return nil
 }
 
 // validate checks a layout; onDisk is the file an Update started from, nil for
@@ -193,4 +202,26 @@ func (l Layout) validate(onDisk *Layout) error {
 // same backing array and length.
 func sameList[T any](a, b []T) bool {
 	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+// filterSavedTabs gives a tab without an id a new one and leaves out a tab
+// without an address. Repeated reads (including Update's) report that once.
+func (f *File) filterSavedTabs(l *Layout) {
+	kept := l.Tabs[:0]
+	for _, tab := range l.Tabs {
+		if tab.URL == "" {
+			continue
+		}
+		if tab.ID == "" {
+			tab.ID = string(seam.NewOpaqueID())
+		}
+		kept = append(kept, tab)
+	}
+	skipped := len(l.Tabs) - len(kept)
+	if skipped > 0 && !f.skipReported {
+		slog.Warn("layout skipped unusable saved tabs", "module", "layout", "path", f.path, "skipped", skipped)
+	}
+	f.skipReported = skipped > 0
+	clear(l.Tabs[len(kept):])
+	l.Tabs = kept
 }

@@ -55,9 +55,24 @@ export function describeBrowserAction(rawArguments: unknown, rawResult?: unknown
     back: 'Went back', forward: 'Went forward', reload: 'Reloaded page', new_tab: 'Opened browser tab',
     click_selector: 'Clicked page element', type_into_selector: 'Entered text', scroll: 'Scrolled page',
     read_accessibility_tree: 'Read accessibility tree', audit_accessibility: 'Checked page accessibility', measure_contrast: 'Measured contrast',
-    list_tabs: 'Browser tabs',
+    list_tabs: 'Browser tabs', batch: 'Browser steps',
   };
   return verbs[action] || 'Browser action';
+}
+
+/** The whole row for a batch: how far it got, from the host's own counts.
+ * Null when the batch was refused before any step, or for another action. */
+export function browserBatchSummary(rawResult: unknown): string | null {
+  const result = browserResultRow(rawResult);
+  if (text(result, 'action') !== 'batch') return null;
+  const requested = count(result?.steps_requested); const done = count(result?.steps_done);
+  if (requested === null || done === null) return null;
+  const steps = Array.isArray(result?.steps) ? result.steps as readonly Row[] : [];
+  const stoppedAt = count(result?.stopped_at); const stopped = stoppedAt === null ? undefined : steps[stoppedAt];
+  const facts = [`Did ${done} of ${requested} ${requested === 1 ? 'step' : 'steps'} on the page`];
+  if (stopped !== undefined) facts.push(`step ${stoppedAt! + 1} (${text(stopped, 'action').replace(/_/g, ' ')}) ${text(stopped, 'cause') === 'ERR-BROWSER-PAGE-REPLACED' ? 'not done, a new page loaded' : text(stopped, 'status') === 'refused' ? 'refused' : 'failed'}`);
+  if (steps.some((step) => text(step, 'effect') === 'unknown')) facts.push('one step may have acted without confirmation');
+  return facts.join(' · ');
 }
 
 /** Project the actual observed result into the existing compact tool row.

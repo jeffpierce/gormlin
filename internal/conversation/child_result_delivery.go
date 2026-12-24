@@ -28,6 +28,9 @@ func logChildDeliveryShape(s *Store, obs seam.ChildResultObservation, sum seam.C
 		effect := "the parent wake carries no final text from the child"
 		if !decision.Wake {
 			effect = "no parent wake: the child's own work is still outstanding"
+			if decision.Reason == quietReasonTaskOpen {
+				effect = "no parent wake: the Jobs task goes on in another turn"
+			}
 		}
 		s.log.Info("conversation.child.result_final_text_absent", append(attrs, "cause", sum.FinalTextNote, "effect", effect)...)
 		return

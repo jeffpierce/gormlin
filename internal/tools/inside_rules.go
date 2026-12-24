@@ -19,12 +19,13 @@ import (
 // insideRules decides what a recursive delete or the move of a folder takes
 // along. Every entry is decided as a direct call on it would be, except a link:
 // only the link goes, so it is judged by its own place and not by where it leads.
+// A move needs the rules on reading to allow every other entry too.
 type insideRules struct {
 	*WalkRules
 	insideFolder
 	to string // where a move puts it; empty for a delete
-	// links are the rule paths that are links themselves. A point is the place
-	// a rule path leads to.
+	// links are the rule paths that are links themselves, nil for any other. A
+	// point is the place a rule path leads to.
 	links []os.FileInfo
 	own   []string // the rule paths with only their last name not followed
 	walks bool
@@ -122,9 +123,11 @@ func (w *insideRules) look() {
 	for _, point := range w.points {
 		folder, _ := pathid.ResolveLenient(filepath.Dir(point.raw))
 		w.own = append(w.own, filepath.Join(folder, filepath.Base(point.raw)))
-		if info, err := os.Lstat(point.raw); err == nil && leadsElsewhere(info) {
-			w.links = append(w.links, info)
+		link, err := os.Lstat(point.raw)
+		if err != nil || !leadsElsewhere(link) {
+			link = nil
 		}
+		w.links = append(w.links, link)
 		if point.info != nil && !point.info.IsDir() && !w.walks {
 			names, err := pathid.Names(point.path)
 			w.walks = err != nil || names > 1
@@ -175,7 +178,15 @@ func (w *insideRules) places(rel string) []string {
 
 func (w *insideRules) judge(rel string) toolperm.Verdict {
 	w.evaluated++
-	return w.call.evaluateBy(w.covers, w.places(rel)...)
+	paths, info := w.places(rel), os.FileInfo(nil)
+	if chain, _ := w.entries(rel); len(chain) == strings.Count(rel, string(filepath.Separator))+1 {
+		info = chain[len(chain)-1]
+	}
+	var reads []string
+	if w.to != "" && !onlyLink(paths[0], info) {
+		reads = []string{"path:" + paths[0]}
+	}
+	return w.call.evaluateBy(w.covers, reads, paths...)
 }
 
 // ruled are the entries of the folder a rule names, relative to it.

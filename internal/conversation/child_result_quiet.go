@@ -10,7 +10,8 @@ import (
 )
 
 // childQuietResult is the record of a child result that woke no one: the
-// child ended a turn with no text while its own work was still running. The
+// child ended a turn with no text while its own work was still running, or a
+// Jobs worker ended a turn that left its task open. The
 // result itself stays in the child's results; this record is its disposition,
 // kept in the child's job file beside the publications.
 type childQuietResult struct {
@@ -49,7 +50,7 @@ func (s *Store) recordQuietChildResult(ctx context.Context, st *childState, prod
 	s.log.Info("conversation.child.wake_suppressed", "module", "conversation", "receipt", true, "result_id", obs.ResultID,
 		"receipt_id", rec.ReceiptID, "child_origin_id", obs.ChildWorkOriginID, "child_conversation_id", obs.Child.ConversationID,
 		"parent_conversation_id", obs.Parent.ConversationID, "source_kind", obs.Source.Kind, "source_operation_id", obs.Source.OperationID,
-		"outcome", obs.Outcome, "final_text", "absent", "reason", rec.Reason, "outstanding", o.total(),
+		"outcome", obs.Outcome, "reason", rec.Reason, "outstanding", o.total(),
 		"outstanding_children", o.Children, "outstanding_quiet_children", o.QuietChildren, "outstanding_jobs", o.Jobs,
 		"queued_inbox", o.QueuedInbox, "later_turns", o.LaterTurns,
 		"effect", "kept in the child's results without waking the parent; the parent's next wake from this child carries the count")
@@ -103,6 +104,9 @@ func (st *childState) pendingQuietFold(origin seam.OpaqueID) (*seam.ChildQuietFo
 		return nil, nil
 	}
 	note := fmt.Sprintf("%d earlier turn(s) of this child ended with no text while its own subagents or jobs were still running; they were recorded without waking you.", len(ids))
+	if last.Reason == quietReasonTaskOpen {
+		note = fmt.Sprintf("%d earlier turn(s) of this task ended without task_complete; the host went on with the next turn and recorded them without waking you.", len(ids))
+	}
 	return &seam.ChildQuietFold{Count: len(ids), LastResultID: last.ResultID, Note: note}, ids
 }
 

@@ -26,7 +26,6 @@ const (
 	renderWait      = 5 * time.Second
 	renderPoll      = 100 * time.Millisecond
 	closeTimeout    = 5 * time.Second
-	maxURLBytes     = 4096
 	maxCursorBytes  = 1024
 	maxSelectorLen  = 1024
 	maxLanguageLen  = 256 // an Accept-Language value; also the C shim's buffer
@@ -60,12 +59,12 @@ func Definition() tools.ToolDefinition {
 			pageDefaultChars, pageMinChars, pageMaxChars, readsnap.DefaultMaxSnapshotBytes>>20,
 			int(readsnap.DefaultIdleTTL/time.Minute), readsnap.DefaultMaxStoreBytes>>20, maxConcurrent, maxQueued),
 		InputSchema: json.RawMessage(fmt.Sprintf(`{"type":"object","additionalProperties":false,"properties":{`+
-			`"url":{"type":"string","minLength":1,"maxLength":%d,"description":"Absolute http or https URL to load. Required without cursor; refused with cursor."},`+
+			`"url":{"type":"string","minLength":1,"description":"Absolute http or https URL to load. Required without cursor; refused with cursor."},`+
 			`"cursor":{"type":"string","minLength":1,"maxLength":%d,"description":"next_cursor or prev_cursor from an earlier fetch_page result: serves that page from its snapshot with no new load."},`+
 			`"from_end":{"type":"boolean","description":"With url: return the last page instead of the first; step back with prev_cursor."},`+
 			`"selector":{"type":"string","minLength":1,"maxLength":%d,"description":"With url: CSS selector; read only the first matching element."},`+
 			`"language":{"type":"string","minLength":1,"maxLength":%d,"description":"With url: Accept-Language for this fetch's private browser, e.g. ja-JP,ja;q=0.9; refused with cursor."},`+
 			`"limit":{"type":"integer","minimum":%d,"maximum":%d,"description":"Characters per page (default %d); with cursor it resizes the pages from there."}}}`,
-			maxURLBytes, maxCursorBytes, maxSelectorLen, maxLanguageLen, pageMinChars, pageMaxChars, pageDefaultChars)),
+			maxCursorBytes, maxSelectorLen, maxLanguageLen, pageMinChars, pageMaxChars, pageDefaultChars)),
 	}
 }

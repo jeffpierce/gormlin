@@ -172,6 +172,10 @@ func (r *Runtime) applyGoal(ctx context.Context, command seam.GoalCommand, calle
 	}
 	arrived := time.Now()
 	logControlArrived(command, caller)
+	if command.Action == seam.GoalResume {
+		r.store.BeginGoalResume(command.GoalID)
+		defer r.store.EndGoalResume(command.GoalID)
+	}
 	receipt, err := r.store.ApplyGoal(ctx, command, caller)
 	if err != nil {
 		return receipt, kickoffEffect{}, err
@@ -229,6 +233,10 @@ func (r *Runtime) GoalForContinuationInboxItem(ctx context.Context, id seam.Opaq
 func (r *Runtime) ListPendingGoalContinuationInboxes(ctx context.Context, p, a seam.OpaqueID, limit int) ([]seam.GoalContinuationInboxBinding, error) {
 	return r.store.ListPendingGoalContinuationInboxes(ctx, p, a, limit)
 }
+func (r *Runtime) AdoptDeliveredGoal(goal, operation, conversation seam.OpaqueID) error {
+	return r.store.AdoptDeliveredGoal(goal, operation, conversation)
+}
+
 func (r *Runtime) RecordGoalContinuationAdmission(ctx context.Context, a seam.GoalContinuationAdmission) error {
 	return r.store.RecordGoalContinuationAdmission(ctx, a)
 }

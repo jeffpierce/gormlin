@@ -30,6 +30,8 @@ type Store struct {
 	workRouteModelValidator         func(context.Context, uint64, seam.RouteModelCoordinate) error
 	workRouteModelDispatchValidator func(context.Context, uint64, seam.RouteModelCoordinate, seam.Accepted) error
 	qualifyWorkerTarget             func(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
+	// taskTurns judges a Jobs worker's ended turns; set by composition.
+	taskTurns seam.TaskTurnOwner
 	// dagRunCaller names the operation that submitted a Jobs run; set by composition.
 	dagRunCaller               func(context.Context, seam.OpaqueID) (seam.OpaqueID, error)
 	hostProcessObserver        seam.HostProcessObserver
@@ -42,6 +44,7 @@ type Store struct {
 	workerRosterDAGRun         func(context.Context, seam.WorkProducerIdentity) (seam.WorkerRosterRunStatus, error)
 	rosterChecks               rosterBodyChecks
 	rosterFlights              rosterFlights // worker_roster_budget.go
+	scheduleRelease            func(seam.OpaqueID) (seam.OpaqueID, bool, error)
 	inboxSourcePolicy          InboxSourcePolicy
 	withdrawals                withdrawalFailures // inbox_policy_withdraw_log.go
 	currentEndpoint            *seam.SurfaceEndpoint
@@ -67,6 +70,11 @@ func (s *Store) SetStandingAgentAuthority(authority *config.Authority) {
 // DAG state or reconstructs their qualification query.
 func (s *Store) SetDAGWorkerTargetQualifier(check func(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)) {
 	s.qualifyWorkerTarget = check
+}
+
+// SetScheduleReleaseReader installs the schedule owner's lookup before restore.
+func (s *Store) SetScheduleReleaseReader(read func(seam.OpaqueID) (seam.OpaqueID, bool, error)) {
+	s.scheduleRelease = read
 }
 
 // SetInboxSourcePolicy installs the startup-owned lifecycle projection before

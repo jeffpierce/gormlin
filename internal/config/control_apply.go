@@ -258,7 +258,9 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		if err := validateSecurity(*security); err != nil {
 			return Config{}, invalidPolicy(err.Error())
 		}
-		c.Security = cloneSecurity(*security)
+		next := cloneSecurity(*security)
+		storeRealFolders(next.Permissions, c.Security.Permissions)
+		c.Security = next
 	}
 	if edit := cmd.Patch.AlwaysAllow; edit != nil {
 		if cmd.Source != "permission_card" {

@@ -58,7 +58,7 @@ func TestProjectTranscriptHistoryDropsUnsupportedProviderParts(t *testing.T) {
 		t.Fatalf("unsupported provider part projection = turns %d stats %+v", len(projected), stats)
 	}
 	if _, err := testBuildAPIRequest(RequestInput{Model: selected.VendorModelID, Binding: selected, MaxTokens: 64,
-		Messages: []Turn{{Role: "assistant", Content: seam.Content{Blocks: []seam.ContentBlock{block}}}}}); err == nil {
-		t.Fatal("direct request builder stopped rejecting unsupported provider parts")
+		Messages: []Turn{{Role: "assistant", Content: seam.Content{Blocks: []seam.ContentBlock{block}}}}}); err != nil {
+		t.Fatalf("direct request builder refused another provider's reasoning: %v", err)
 	}
 }

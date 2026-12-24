@@ -16,6 +16,7 @@ const (
 	wakeReasonProducer  = "producer_outside_rule"
 	wakeReasonUncounted = "outstanding_unreadable"
 	quietReasonBusy     = "children_outstanding"
+	quietReasonTaskOpen = "task_open"
 )
 
 const childIdleNoTextNote = "The child went idle with all of its subagents and jobs finished, and its last turn had no final text. This is not a successful answer; open the child conversation for its work."
@@ -46,10 +47,15 @@ type childWakeDecision struct {
 // decideChildWake is the rule at the one point a captured child result queues
 // its parent's wake. It reads host facts only: the final-text presence that
 // shapeChildDelivery computed, the outcome, and the outstanding counts, never
-// the text itself. Results of a DAG run's workers, or of any producer other
-// than an agent turn, keep waking their parent for every result.
+// the text itself. The result that ends a Jobs attempt, or any result of a
+// producer other than an agent turn, wakes its parent; a turn that left its
+// Jobs task open wakes no one.
 func (s *Store) decideChildWake(obs seam.ChildResultObservation, sum seam.ChildTranscriptSummary) childWakeDecision {
 	switch {
+	case openTurnRow(&obs):
+		// The Jobs task goes on in another turn, so the attempt's one result is
+		// still to come and its goal keeps the child outstanding.
+		return childWakeDecision{Reason: quietReasonTaskOpen, Outstanding: childOutstanding{LaterTurns: 1}}
 	case obs.Producer.Kind != MessageWorkProducerKind:
 		return childWakeDecision{Wake: true, Reason: wakeReasonProducer}
 	case obs.Outcome != seam.OutcomeCompleted:

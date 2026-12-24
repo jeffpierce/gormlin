@@ -41,6 +41,12 @@ func scopeMatches(ruleScope string, req Request) bool {
 	return false
 }
 
+// ruleCovers is scopeMatches for a rule, by its path and by the real folder
+// that was stored for it.
+func ruleCovers(rule *seam.PermissionRule, req Request) bool {
+	return scopeMatches(rule.Scope, req) || rule.RealPath != "" && scopeMatches("path:"+rule.RealPath, req)
+}
+
 func scopeCovers(ruleScope, scope string, covers func(rulePath, callPath string) bool) bool {
 	if rulePath, ok := strings.CutPrefix(ruleScope, "path:"); ok {
 		callPath, isPath := strings.CutPrefix(scope, "path:")
@@ -62,8 +68,11 @@ func bestRule(rules []seam.PermissionRule, req Request) *seam.PermissionRule {
 	bestScore, bestLevel := 0, 0
 	for i := range rules {
 		rule := &rules[i]
+		if req.LocalRead && rule.Scope == "*" {
+			continue
+		}
 		rank := subjectRank(rule.Subject, req.Subjects)
-		if rank == 0 || !agentMatches(rule.Agent, req.Agent) || !scopeMatches(rule.Scope, req) {
+		if rank == 0 || !agentMatches(rule.Agent, req.Agent) || !ruleCovers(rule, req) {
 			continue
 		}
 		score := rank * 100

@@ -24,11 +24,7 @@ func (f *Family) listFolder(ctx context.Context, action, url string, opened *os.
 	if err != nil {
 		return localfile.Listing{}, err
 	}
-	verdict := boundary.Check(path)
-	if !verdict.Allowed {
-		return localfile.Listing{}, refuseFolderPage(ctx, action, verdict)
-	}
-	folder, verdict, err := boundary.OpenDir(verdict, path)
+	folder, verdict, err := tools.OpenLocalFolder(ctx, path)
 	if err != nil {
 		return localfile.Listing{}, err
 	}
@@ -40,7 +36,7 @@ func (f *Family) listFolder(ctx context.Context, action, url string, opened *os.
 	if err != nil {
 		return localfile.Listing{}, err
 	}
-	if info, err := opened.Stat(); err != nil || !os.SameFile(checked, info) {
+	if info, err := opened.Stat(); boundary != nil && (err != nil || !os.SameFile(checked, info)) {
 		return localfile.Listing{}, errors.Join(errors.New("the folder was replaced while its page was made"), err)
 	}
 	if testHookBeforeEntries != nil {
@@ -61,11 +57,15 @@ func (f *Family) listFolder(ctx context.Context, action, url string, opened *os.
 			verdict = tools.ReadVerdict{PathClass: tools.ReadPathUnresolvable, Rule: tools.ReadRuleBoundary, Cause: err.Error()}
 		}
 		if !verdict.Allowed {
-			left++
+			if boundary != nil {
+				left++
+			}
 			logDocumentRefusal(ctx, action, "folder_entry", verdict)
 			continue
 		}
-		listing.Entries = append(listing.Entries, entry)
+		if tools.LocalEntryAllowed(ctx, verdict) {
+			listing.Entries = append(listing.Entries, entry)
+		}
 	}
 	if listing.Notice = tools.LeftOutNotice(left); listing.Notice != "" {
 		listing.Notice += "."

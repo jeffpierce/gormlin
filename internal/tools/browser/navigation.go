@@ -27,14 +27,23 @@ type navigationResult struct {
 	Title        string `json:"title,omitempty"`
 	Loading      bool   `json:"loading"`
 	HTTPStatus   int    `json:"http_status,omitempty"`
+	// Withheld says why the page the tab shows has no address or title here.
+	Withheld string `json:"withheld,omitempty"`
 }
 
-func viewNavigation(r seam.BrowserNavigationReceipt) navigationResult {
-	return navigationResult{
+// viewNavigation never asks or refuses: the command is already out, and the
+// page seen after it can still be the one it leaves.
+func viewNavigation(ctx context.Context, r seam.BrowserNavigationReceipt) navigationResult {
+	view := navigationResult{
 		Action: r.Action, Outcome: r.Outcome, Completion: r.Completion, RequestedURL: r.RequestedURL,
 		ErrorCode: r.ErrorCode, Error: r.Error, URL: r.ObservedState.URL, Title: r.ObservedState.Title,
 		Loading: r.ObservedState.Loading, HTTPStatus: r.ObservedState.HTTPStatus,
 	}
+	if !mayRead(ctx, view.URL) {
+		view.URL, view.Title, view.Withheld = "", "", protectedPageWithheld
+		diag.UnitFrom(ctx).Set("navigation_page_withheld", "local_file_rule")
+	}
+	return view
 }
 
 func (f *Family) navigation(ctx context.Context, action, url string) (tools.ToolResult, error) {
@@ -43,7 +52,7 @@ func (f *Family) navigation(ctx context.Context, action, url string) (tools.Tool
 	}
 	receipt := f.Navigation(ctx, action, url)
 	recordNavigation(diag.UnitFrom(ctx), receipt)
-	result, err := tools.JSONResult(viewNavigation(receipt))
+	result, err := tools.JSONResult(viewNavigation(ctx, receipt))
 	if err != nil {
 		return result, err
 	}

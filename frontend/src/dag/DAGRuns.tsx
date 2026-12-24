@@ -9,12 +9,14 @@ import type { ConfigView } from '../bridge/configClient';
 import type { DAGCreateCommand, DAGDefinition, DAGMutation, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec } from '../bridge/generated/dag.gen';
 import { routeModelChoices, type HeartbeatChoice } from '../bridge/routeModelChoices';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
+import { revealInNearestScrollOwner } from '../primitives/revealInScrollOwner';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { newestRun } from './newestRun';
 import './dag.css';
 import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure';
 import { ReviewEvidence } from './ReviewEvidence';
+import { turnText } from '../control-plane/DAGJobsShared';
 import { reasonText } from '../control-plane/reasonText';
 import { controlDispositionText } from '../control-plane/controlDisposition';
 import { abandonedRetryWarning, isLocalAbandonment, retryLabel, taskControlCommand, taskControls } from '../control-plane/taskControls';
@@ -51,21 +53,6 @@ const hasCycle = (tasks: readonly DraftTask[]): boolean => {
   const visit = (key: string): boolean => { if (visiting.has(key)) return true; if (done.has(key)) return false; visiting.add(key); for (const dep of edges.get(key) ?? []) if (visit(dep)) return true; visiting.delete(key); done.add(key); return false; };
   return tasks.some((task) => visit(task.key));
 };
-const revealInNearestScrollOwner = (target: HTMLElement): void => {
-  if (typeof window === 'undefined') return;
-  let owner = target.parentElement;
-  while (owner !== null && owner.tagName !== 'BODY' && owner.tagName !== 'HTML') {
-    const style = window.getComputedStyle(owner);
-    if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && owner.scrollHeight > owner.clientHeight) {
-      const targetRect = target.getBoundingClientRect(); const ownerRect = owner.getBoundingClientRect();
-      const viewportTop = ownerRect.top + owner.clientTop; const viewportBottom = viewportTop + owner.clientHeight;
-      if (targetRect.top < viewportTop || targetRect.top > viewportBottom) owner.scrollTop += targetRect.top - viewportTop;
-      return;
-    }
-    owner = owner.parentElement;
-  }
-};
-
 export interface DAGRunsProps { readonly client: HostClient; readonly ready?: HostReady | null; readonly bindings: HostReady['bindings']; readonly onResumeConversation?: (conversationId: string) => Promise<void>; readonly selectedRunId?: string; readonly onSelectRun?: (runId: string) => void; readonly runListObservation?: DAGJobsRunListObservation; /** Held by the caller, the disclosure is shown as it was left when Admin is opened again. */ readonly open?: boolean; readonly onOpenChange?: (open: boolean) => void }
 
 export function DAGRuns({ client, ready = null, onResumeConversation, selectedRunId: sharedRunId, onSelectRun, runListObservation, open, onOpenChange }: DAGRunsProps) {
@@ -248,14 +235,14 @@ export function TaskRow({ client, task, taskById, onControl, onOpenChild, childO
 }
 function AttemptDetail({ attempt, taskTitle, taskById, onOpenChild, childOpenId, childOpenAvailable }: { attempt: DAGTaskSnapshot['attempts'][number]; taskTitle: string; taskById: ReadonlyMap<string, DAGTaskSnapshot>; onOpenChild: (conversationId: string) => Promise<void>; childOpenId: string | null; childOpenAvailable: boolean }) {
   const childID = attempt.child.conversation_id;
-  return <div className="dagRuns__attempt"><p>Attempt {attempt.ordinal} · {attempt.state} · created {attempt.created_at}</p>
+  return <div className="dagRuns__attempt"><p>Attempt {attempt.ordinal} · {attempt.state}{turnText(attempt) && ` · ${turnText(attempt)}`} · created {attempt.created_at}</p>
     <div className="dagRuns__actions"><button type="button" onClick={() => { if (childID) void onOpenChild(childID); }} disabled={!childID || !childOpenAvailable || childOpenId !== null} aria-label={!childID ? `Open child conversation for ${taskTitle} unavailable` : childOpenId === childID ? `Opening child conversation for ${taskTitle}` : `Open child conversation for ${taskTitle}`}>{childOpenId === childID ? 'Opening child conversation…' : 'Open child conversation'}</button></div>
     {attempt.cancel_requested && <p>Cancel requested</p>}
     {attempt.worktree && <p>Worktree {worktreeOfferLabel(attempt.worktree.state, attempt.worktree.error, attempt.worktree.state)} · branch {attempt.worktree.branch}{attempt.worktree.proposal_id ? ` · changeset ${attempt.worktree.proposal_id}` : ''}{attempt.worktree.error ? ` · ${attempt.worktree.error}` : ''}</p>}
     <ReviewEvidence attempt={attempt} className="dagRuns__ids" />
     {attempt.reports && attempt.reports.length > 0 && <section aria-label="Worker reports"><h5>Worker reports</h5><ul className="dagRuns__reports">{attempt.reports.map((report) => <li key={report.sequence}><strong>{report.kind === 'completed' ? 'Completed' : 'Suggested next'}</strong> · {report.created_at}<br />{report.text}</li>)}</ul></section>}
     {attempt.dependencies.length > 0 && <p>Dependencies: {attempt.dependencies.map((dependency) => taskById.get(dependency.task_id)?.spec.key || 'completed prerequisite').join('; ')}</p>}
-    {attempt.results.length > 0 && <p>Results: {attempt.results.map((result) => `${result.source.kind} · ${result.outcome}`).join('; ')}</p>}
+    {attempt.results.length > 0 && <p>Results: {attempt.results.map((result) => `${result.source.kind} · ${result.open ? `turn ${result.turn} ended, the task went on` : result.outcome}`).join('; ')}</p>}
   </div>;
 }
 

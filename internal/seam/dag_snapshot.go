@@ -8,6 +8,10 @@ type DAGResultRef struct {
 	Sequence  int64             `json:"sequence"`
 	Source    ChildResultSource `json:"source"`
 	Outcome   Outcome           `json:"outcome"`
+	// Turn is the attempt's turn this result ended; zero for a result that is
+	// not a turn. Open says the turn ended without finishing the task.
+	Turn int  `json:"turn,omitempty"`
+	Open bool `json:"open,omitempty"`
 	// ObservedAt is when the child's result was observed: the attempt's end.
 	// Absent when the saved result carries no readable time.
 	ObservedAt *time.Time `json:"observed_at,omitempty"`
@@ -37,6 +41,10 @@ type DAGAttemptSnapshot struct {
 	CreatedAt           time.Time                      `json:"created_at"`
 	Worktree            *DAGWorktree                   `json:"worktree,omitempty"`
 	Reports             []DAGWorkerReport              `json:"reports,omitempty"`
+	// Turn is the turn the attempt is on: the one running, waited for or that
+	// ended it. MaxTurns is the task's cap, absent without one.
+	Turn     int `json:"turn,omitempty"`
+	MaxTurns int `json:"max_turns,omitempty"`
 	// Level is the routing level the pool chose this attempt at (pool tasks only).
 	Level      *int                  `json:"level,omitempty"`
 	Verdict    *DAGReviewVerdict     `json:"review_verdict,omitempty"`

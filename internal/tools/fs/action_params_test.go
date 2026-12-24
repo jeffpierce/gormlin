@@ -13,7 +13,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/workspace"
 )
 
-func TestListRejectsIgnoredPathAndUsesDirectory(t *testing.T) {
+func TestListAndSearchUsePathAndRejectDirectory(t *testing.T) {
 	root := t.TempDir()
 	sub := filepath.Join(root, "sub")
 	if err := os.MkdirAll(sub, 0o700); err != nil {
@@ -29,22 +29,26 @@ func TestListRejectsIgnoredPathAndUsesDirectory(t *testing.T) {
 		return Dispatch(ctx, tools.AllowAllLocal{}, json.RawMessage(args))
 	}
 
-	// Even with a valid pattern, path must not be silently ignored. This
-	// refusal precedes policy, so the absent origin cannot mask the bad input.
-	_, err := call(ctx, `{"action":"list","path":"sub","pattern":"*.txt"}`)
 	var typed *Error
-	if !errors.As(err, &typed) || typed.Code != CodePath {
-		t.Fatalf("list with ignored path = %v, want typed parameter refusal", err)
+	for _, action := range []string{"list", "search"} {
+		_, err := call(ctx, `{"action":"`+action+`","directory":"sub","pattern":"content"}`)
+		if !errors.As(err, &typed) || typed.Code != CodePath || !strings.Contains(err.Error(), `"path":`) || !strings.Contains(err.Error(), `"pattern":`) {
+			t.Errorf("%s with directory = %v, want typed correction", action, err)
+		}
 	}
-	if _, err := call(ctx, `{"action":"list","directory":"sub"}`); !errors.As(err, &typed) || typed.Code != CodePath {
+	if _, err := call(ctx, `{"action":"list","path":"sub"}`); !errors.As(err, &typed) || typed.Code != CodePath {
 		t.Fatalf("list without pattern = %v, want typed required-pattern error", err)
 	}
-	if _, err := call(ctx, `{"action":"list","directory":7,"pattern":"*.txt"}`); !errors.As(err, &typed) || typed.Code != CodePath {
-		t.Fatalf("list with non-string directory = %v, want typed refusal instead of workspace fallback", err)
+	if _, err := call(ctx, `{"action":"list","path":7,"pattern":"*.txt"}`); !errors.As(err, &typed) || typed.Code != CodePath {
+		t.Fatalf("list with non-string path = %v, want typed refusal instead of workspace fallback", err)
 	}
 
 	ctx = tools.WithOrigin(ctx, tools.Origin{Kind: "local-gui"})
-	result, err := call(ctx, `{"action":"list","directory":"sub","pattern":"*.txt"}`)
+	searched, err := call(ctx, `{"action":"search","path":"sub","pattern":"content"}`)
+	if err != nil || resultMap(t, searched.Content)["count"] != float64(1) {
+		t.Fatalf("scoped search: %v, %v", searched.Content, err)
+	}
+	result, err := call(ctx, `{"action":"list","path":"sub","pattern":"*"}`)
 	if err != nil {
 		t.Fatalf("valid list: %v", err)
 	}

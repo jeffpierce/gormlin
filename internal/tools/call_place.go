@@ -30,6 +30,7 @@ type CallPlace struct {
 	change      *decidedPlace
 	call        *walkCall
 	paths       []string // every path of the decision; a move has two
+	reads       []string // the scopes the call takes something from
 	// undecided: no decision was made about it, so the rules are asked when it
 	// is opened.
 	undecided bool
@@ -61,8 +62,9 @@ func decidePlaces(ctx context.Context, family, action string, args map[string]an
 		}
 	}
 	paths := call.decidedPaths(resource, roots)
+	reads := takenAlong(ctx, family, action, args, resource, roots)
 	for _, place := range call.places[known:] {
-		place.call, place.paths = call, paths
+		place.call, place.paths, place.reads = call, paths, reads
 	}
 }
 
@@ -82,7 +84,7 @@ func (c *walkCall) decidedPaths(resource Resource, roots []string) []string {
 	var paths []string
 	for _, raw := range resource.paths() {
 		if place := c.placeOf(lexicalScope(raw, roots)); place != nil {
-			paths = append(paths, place.matched()...)
+			paths = append(paths, matchedPaths(place)...)
 		} else {
 			paths = append(paths, scopePath(raw, roots))
 		}

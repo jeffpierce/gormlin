@@ -10,15 +10,15 @@ import (
 
 // pendingInbox lists the pending batch of one conversation. The goal source
 // policy runs outside the state lock because it may call back into the store.
-func (s *Store) pendingInbox(ctx context.Context, conversationID seam.OpaqueID, boundaryOnly bool) ([]seam.InboxItem, bool, error) {
-	items, changed, _, err := s.qualifyPendingInbox(ctx, conversationID, boundaryOnly, false)
+func (s *Store) pendingInbox(ctx context.Context, conversationID seam.OpaqueID) ([]seam.InboxItem, bool, error) {
+	items, changed, _, err := s.qualifyPendingInbox(ctx, conversationID)
 	return items, changed, err
 }
 
 // qualifyPendingInbox also returns held: goal wakes the policy withdraws whose
 // withdrawal could not be written. They stay pending and out of this batch,
 // the batch does not count as changed, and the next gather tries again.
-func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.OpaqueID, boundaryOnly, toolRound bool) ([]seam.InboxItem, bool, map[seam.OpaqueID]bool, error) {
+func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.OpaqueID) ([]seam.InboxItem, bool, map[seam.OpaqueID]bool, error) {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
 	f := s.flight()
@@ -42,16 +42,13 @@ func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.Opa
 		f.mu.Unlock()
 		return nil, false, nil, err
 	}
-	items := itemsOf(f.pendingOrdered(conversationID, boundaryOnly))
+	items := itemsOf(f.pendingOrdered(conversationID))
 	f.mu.Unlock()
-	if toolRound {
-		items = withoutNextTurnNotices(items)
-	}
 	retained := make([]seam.InboxItem, 0, len(items))
 	changed := false
 	var held map[seam.OpaqueID]bool
 	for _, item := range items {
-		if owner := nextTurnMainOwner(item); owner != "" {
+		if owner := mainOwner(item); owner != "" {
 			if err := checkAgentMain(owner, item.ConversationID); err != nil {
 				var failure seam.TypedError
 				if !errors.As(err, &failure) || failure.UnderlyingCause.Type != agentMainChanged {

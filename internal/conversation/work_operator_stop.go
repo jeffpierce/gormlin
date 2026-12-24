@@ -118,14 +118,19 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, adm
 				return zero, invocation, rerr
 			}
 			if !found {
-				return zero, latest.Invocation, nil
+				goesOn, e := s.stopReachesNextTurn(p, origin, seam.OpaqueID(latest.OperationID))
+				if e != nil || !goesOn {
+					return zero, latest.Invocation, e
+				}
 			}
-			rollover, rerr := readContextRollover(ctx, command)
-			if rerr != nil {
-				return zero, invocation, rerr
-			}
-			if rollover.Phase != "started" && rollover.Phase != "handoff_ready" && rollover.Phase != "committed" {
-				return zero, invocation, admissionProtocol("work_operator_stop_rollover", "The latest rollover phase is invalid.")
+			if found {
+				rollover, rerr := readContextRollover(ctx, command)
+				if rerr != nil {
+					return zero, invocation, rerr
+				}
+				if rollover.Phase != "started" && rollover.Phase != "handoff_ready" && rollover.Phase != "committed" {
+					return zero, invocation, admissionProtocol("work_operator_stop_rollover", "The latest rollover phase is invalid.")
+				}
 			}
 		}
 		receipt := seam.WorkOperatorStopReceipt{SchemaVersion: seam.WorkOperatorStopSchema, StopID: seam.NewOpaqueID(), CommandID: requestID,

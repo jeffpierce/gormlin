@@ -9,14 +9,14 @@ import (
 // pageOutsideGate is a local page this run's navigation gate did not open.
 const pageOutsideGate = "page_loaded_outside_gate"
 
-// refuseUngatedFile refuses what a page shows of a local file unless this
-// run's own gate opened the file: only then are the bytes shown the file that
+// refuseUngatedFile refuses, in project mode, what a page shows of a local file
+// unless this run's own gate opened the file: only then are the bytes shown the file that
 // was checked, and not whatever its path named when someone else loaded it.
 // The tab is left as it is; the agent opens the page itself instead.
 func (f *Family) refuseUngatedFile(ctx context.Context, action, source, url, run string) error {
 	operation := string(tools.ExecutionContextFrom(ctx).OperationID)
 	path, isFile, _ := tools.FileURLPath(url)
-	if !isFile || run != "" && run == operation {
+	if tools.ReadBoundaryFrom(ctx) == nil || !isFile || run != "" && run == operation {
 		return nil
 	}
 	cause := "the local file was loaded with no gate of an agent's run holding, so the bytes shown were not checked"
@@ -48,9 +48,6 @@ func snapshotRun(ctx context.Context) string {
 // refuseSnapshot holds a stored page read to the boundary that would hold the
 // page itself.
 func (f *Family) refuseSnapshot(ctx context.Context, action, url, run string) error {
-	if tools.ReadBoundaryFrom(ctx) == nil {
-		return nil
-	}
 	if err := f.refuseFileDocument(ctx, action, "snapshot", url); err != nil {
 		return err
 	}

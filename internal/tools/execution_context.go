@@ -72,6 +72,9 @@ type ExecutionContext struct {
 	// AuthorizeAction lets a composite host tool apply the registry's ordinary
 	// admission checks to a nested host action before performing its effect.
 	AuthorizeAction func(context.Context, string, string, map[string]any) error
+	// RunNested runs one step of a composite tool as a call of its own, with
+	// every check a single call gets (nested_run.go).
+	RunNested func(context.Context, ToolCall) (ToolResult, error)
 	// IsDelegatedConversation reads the accepted conversation's host-owned
 	// lineage when a protected write needs to distinguish an inbox turn.
 	IsDelegatedConversation func(context.Context) (bool, error)

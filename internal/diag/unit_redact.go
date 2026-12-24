@@ -10,8 +10,9 @@ import (
 // it is a credential, and text that was cut before the redactor saw it.
 
 // sensitiveFieldName reports whether a unit field's key names a credential,
-// by the same name policy the JSON redactor applies to object keys.
-func sensitiveFieldName(key string) bool { return sensitiveJSONKey(key, false) }
+// by the same name policy the JSON redactor applies to object keys. Only the
+// name is known here, so a token count is told by its name alone.
+func sensitiveFieldName(key string) bool { return sensitiveJSONKey(key, false) && !countName(key) }
 
 // preCut cuts s to at most limit bytes before redaction, so redaction cost
 // stays bounded. It backs the cut up to the last delimiter so no partial

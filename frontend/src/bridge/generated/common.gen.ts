@@ -235,6 +235,7 @@ export interface ChildResultObservation {
   readonly source_observed_at: string;
   readonly source_digest: string;
   readonly closeout_rollover_command_id?: string;
+  readonly task_turn?: TaskTurn;
   readonly created_at: string;
 }
 
@@ -1024,6 +1025,7 @@ export interface PermissionRule {
   readonly agent: string;
   readonly scope: string;
   readonly level: PermissionLevel;
+  readonly real_path?: string;
 }
 
 export type PermissionTier = 'plan' | 'project' | 'full';
@@ -1344,6 +1346,14 @@ export interface SurfaceEndpoint {
   readonly endpoint_id: string;
   readonly principal_id: string;
   readonly host_id: string;
+}
+
+export interface TaskTurn {
+  readonly open?: boolean;
+  readonly turn?: number;
+  readonly max_turns?: number;
+  readonly progress?: boolean;
+  readonly ended_by?: string;
 }
 
 export interface TimeLimitRule {

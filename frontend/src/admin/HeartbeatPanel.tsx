@@ -48,11 +48,10 @@ const occurrenceLabel = (o: HeartbeatOccurrence): string => {
     default: return executionLabel(o) ?? (o.state === 'enrolled' ? 'Awaiting execution observation' : o.state === 'pending' ? 'Pending admission' : 'Held');
   }
 };
-const activeHoldReason = (s: HeartbeatSchedule, occurrences: readonly HeartbeatOccurrence[] | undefined): string => {
-  const last = occurrences?.find((o) => o.occurrence_id === s.last_occurrence_id);
-  if (last?.resolution === 'completed' || last?.resolution === 'operator_released') return '';
-  return s.last_hold_reason ?? '';
-};
+const BAD_RUN_WORDS: Readonly<Record<string, string>> = { failed: 'failed', interrupted: 'was interrupted', held: 'was held' };
+// The host keeps the last bad run until a run completes or that run is released, also while a newer run is queued or running.
+const badRunText = (s: HeartbeatSchedule): string => s.bad_run
+  ? `The last bad run ${BAD_RUN_WORDS[s.bad_run.resolution] ?? 'did not finish'}: ${s.bad_run.reason.replace(/_/g, ' ')}` : '';
 
 export function HeartbeatPanel({ client, agentID }: { readonly client: HostClient; readonly agentID: string; readonly topology: import('./providerTopologyObservation').ProviderTopologyObservation }) {
   const [schedules, setSchedules] = useState<readonly HeartbeatSchedule[] | null>(null);
@@ -257,21 +256,21 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     } catch (e) { if (current() && generation === readGeneration.current && epoch === mutationEpoch.current) setReadError(`Heartbeat history is temporarily unavailable: ${message(e)}`); }
     finally { observationInFlight.current = false; if (current() && live.current) setBusy(false); }
   };
-  return <section className="heartbeat" aria-label="Agent heartbeats">
+  return <section className="heartbeat" id="agent-heartbeats" tabIndex={-1} aria-label="Agent heartbeats">
     <HeartbeatScheduleHeader />
     <HeartbeatPauseAll client={client} version={schedules} onChanged={() => void observe()} />
     {error && <p role="alert" className="heartbeat__error"><CodedMessage text={error} /></p>}
     {pendingRelease?.client === client && pendingRelease.agentID === agentID && <p role="status">The last release got no answer from the host. <button type="button" disabled={busy} onClick={() => void submit(pendingRelease.attempt)}>Retry the same release</button></p>}
     {status && <p role="status">{status}</p>}
     <div className="heartbeat__actions"><button type="button" disabled={busy} onClick={() => { setError(null); void observe(); }}>Refresh heartbeats</button></div>
-    {schedules === null ? null : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
-      <div className="heartbeat__heading"><StatusIndicator state={holdReason ? stateFor('holding') : s.enabled ? stateFor('healthy') : stateFor('unavailable')} showWord={false} /><strong>{!s.enabled ? (s.paused_by === 'pause_all' ? 'Paused by Pause all' : 'Paused') : 'Enabled'}</strong><span title={s.trigger ? triggerRules(s.trigger) : undefined}>{timingLabel(s)}</span></div>
+    {schedules === null ? null : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const badRun = badRunText(s); return <article key={s.schedule_id} className="heartbeat__schedule">
+      <div className="heartbeat__heading"><StatusIndicator state={badRun ? stateFor('failed') : s.enabled ? stateFor('healthy') : stateFor('unavailable')} showWord={false} /><strong>{!s.enabled ? (s.paused_by === 'pause_all' ? 'Paused by Pause all' : 'Paused') : 'Enabled'}</strong><span title={s.trigger ? triggerRules(s.trigger) : undefined}>{timingLabel(s)}</span></div>
       <HeartbeatScheduleTiming schedule={s} />
       <p className="heartbeat__prompt">{s.prompt.blocks.map((b) => b.text ?? '').join('\n')}</p>
-      {holdReason && <p className="heartbeat__error">Held: {holdReason.replace(/_/g, ' ')}</p>}
+      {badRun && <p className="heartbeat__error">{badRun}</p>}
       <div className="heartbeat__actions">{s.enabled && <button type="button" disabled={busy} onClick={() => pause(s)}>Pause new occurrences</button>}<button type="button" disabled={busy} onClick={() => edit(s)}>Edit heartbeat</button><button type="button" disabled={busy} onClick={() => void readHistory(s)}>Read occurrence history</button><HeartbeatDelete client={client} schedule={s} disabled={busy} onDeleted={() => { setStatus('Heartbeat deleted. Work already queued or accepted for it is unchanged.'); void observe(); }} /></div>
       {history[s.schedule_id] && <div aria-label="Heartbeat occurrences">
-        {history[s.schedule_id].occurrences.length === 0 ? <p>No occurrences recorded.</p> : history[s.schedule_id].occurrences.map((o) => <div key={o.occurrence_id}><p>#{o.due_sequence} · {when(o.due_at)} · {occurrenceLabel(o)}</p>{canReleaseOccurrence(o) && <><button type="button" disabled={busy} onClick={() => release(s, o)}>Release occurrence {o.due_sequence}</button><small className="heartbeat__help" title="Releases this exact occurrence so the next cadence may proceed.">Releases this run so the next one can proceed.</small></>}</div>)}
+        {history[s.schedule_id].occurrences.length === 0 ? <p>No occurrences recorded.</p> : history[s.schedule_id].occurrences.map((o) => <div key={o.occurrence_id}><p>#{o.due_sequence} · {when(o.due_at)} · {occurrenceLabel(o)}</p>{canReleaseOccurrence(o) && <><button type="button" disabled={busy} onClick={() => release(s, o)}>Release occurrence {o.due_sequence}</button><small className="heartbeat__help" title="Nothing is run again, and other runs of this heartbeat are unchanged.">Takes this run back if it is still queued, or clears its reason and alert if it is over.</small></>}</div>)}
         {history[s.schedule_id].hasMore && <p>Showing the 20 most recent occurrences; older ones are retained by the host.</p>}
       </div>}
     </article>; })}

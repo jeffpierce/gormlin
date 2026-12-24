@@ -118,6 +118,7 @@ func permissionRequest(ctx context.Context, execution ExecutionContext, origin O
 	} else {
 		req.Covers = decidedSeen(ctx).covers
 	}
+	req.Reads = takenAlong(ctx, family, action, args, resource, origin.WorkspaceRoots)
 	return req
 }
 
@@ -153,10 +154,17 @@ func settlePermissionDecision(ctx context.Context, authority PermissionAuthority
 	if err != nil {
 		return permissionPromptFailed(ctx, call.ID, err)
 	}
-	decision, askErr := authority.Ask(ctx, req, verdict, "")
-	if doneErr := safeToolCompletion(complete, ctx); askErr == nil && doneErr != nil {
-		askErr = doneErr
-	}
+	decision, askErr := func() (decision toolperm.Decision, err error) {
+		defer func() {
+			if doneErr := safeToolCompletion(complete, ctx); doneErr != nil {
+				slog.WarnContext(ctx, "permission wait completion failed", "module", "tools", "tool_call_id", call.ID, "error", doneErr)
+				if err == nil {
+					err = doneErr
+				}
+			}
+		}()
+		return authority.Ask(ctx, req, verdict, "")
+	}()
 	if askErr != nil {
 		return permissionPromptFailed(ctx, call.ID, askErr)
 	}
@@ -194,6 +202,7 @@ func recordPermission(ctx context.Context, req toolperm.Request, decision, rule 
 	unit.Set("permission_subject", req.Subject())
 	unit.Set("permission_scopes", strings.Join(req.Scopes, ","))
 	unit.Set("permission_rule", rule)
+	unit.Set("permission_takes_along", strings.Join(req.Reads, ","))
 	unit.Set("permission_config_revision", fmt.Sprint(revision))
 }
 

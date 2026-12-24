@@ -5,19 +5,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-const maxListBraceExpansions = 64
+// maxListBraceExpansions stops only a pattern whose groups multiply out of
+// hand: twelve pairs, or three groups of sixteen.
+const maxListBraceExpansions = 4096
 
-func expandListBraces(pattern string) ([]string, error) {
+// expandGlobBraces lists the patterns a brace pattern stands for. A brace
+// without its partner is a letter.
+func expandGlobBraces(operation, pattern string) ([]string, error) {
+	tooMany := fmt.Errorf("fs.%s: invalid pattern %q: brace expansion exceeds %d alternatives", operation, pattern, maxListBraceExpansions)
 	var expand func(string) ([]string, error)
 	expand = func(input string) ([]string, error) {
-		open := strings.IndexByte(input, '{')
+		open := strings.IndexAny(input, "{}")
 		if open < 0 {
-			if strings.Contains(input, "}") {
-				return nil, fmt.Errorf("fs.list: invalid pattern %q: unmatched closing brace", pattern)
-			}
 			return []string{input}, nil
 		}
 		depth, closeAt := 0, -1
@@ -29,7 +32,9 @@ func expandListBraces(pattern string) ([]string, error) {
 				depth++
 			case '}':
 				depth--
-				if depth == 0 {
+				if depth < 0 { // a closing brace alone
+					i = len(input)
+				} else if depth == 0 {
 					choices = append(choices, input[choiceStart:i])
 					closeAt = i
 					i = len(input)
@@ -41,26 +46,49 @@ func expandListBraces(pattern string) ([]string, error) {
 				}
 			}
 		}
-		if closeAt < 0 || len(choices) < 2 {
-			return nil, fmt.Errorf("fs.list: invalid pattern %q: brace groups must be closed and contain comma-separated alternatives", pattern)
-		}
 		var out []string
-		for _, choice := range choices {
-			if choice == "" {
-				return nil, fmt.Errorf("fs.list: invalid pattern %q: brace alternatives cannot be empty", pattern)
+		if closeAt < 0 {
+			rest, err := expand(input[open+1:])
+			for _, tail := range rest {
+				out = append(out, input[:open+1]+tail)
 			}
+			return out, err
+		}
+		if len(choices) == 1 { // no comma: the braces are part of the name
+			inner, err := expand(choices[0])
+			if err != nil {
+				return nil, err
+			}
+			rest, err := expand(input[closeAt+1:])
+			if err != nil {
+				return nil, err
+			}
+			if len(inner)*len(rest) > maxListBraceExpansions {
+				return nil, tooMany
+			}
+			for _, name := range inner {
+				for _, tail := range rest {
+					out = append(out, input[:open]+"{"+name+"}"+tail)
+				}
+			}
+			choices = nil
+		}
+		for _, choice := range choices {
 			rows, err := expand(input[:open] + choice + input[closeAt+1:])
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, rows...)
-			if len(out) > maxListBraceExpansions {
-				return nil, fmt.Errorf("fs.list: invalid pattern %q: brace expansion exceeds %d alternatives", pattern, maxListBraceExpansions)
+			if out = append(out, rows...); len(out) > maxListBraceExpansions {
+				return nil, tooMany
 			}
 		}
 		return out, nil
 	}
-	return expand(pattern)
+	patterns, err := expand(pattern)
+	if pattern != "" { // "{a,}" is a, not every file
+		patterns = slices.DeleteFunc(patterns, func(candidate string) bool { return candidate == "" })
+	}
+	return patterns, err
 }
 
 func listWalkRoot(ctx context.Context, directory string, patterns []string, absolute bool) (string, error) {

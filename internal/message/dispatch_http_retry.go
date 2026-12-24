@@ -81,7 +81,7 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 	// would retry is held open until the decision below settles it.
 	record := &provider.AttemptRecord{}
 	end := providerAttemptEnd{unit: unit, record: record, ctx: ctx}
-	defer unit.End(&end.err)
+	defer end.finishUnit()
 	defer record.Settle(false, "owner_ended") // no held attempt outlives its owner
 	if st.previousAttemptUnit != "" {
 		unit.Set("retry_of_unit_id", st.previousAttemptUnit)
@@ -179,6 +179,12 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 	cardText := terminalRetryText(cardFailure, st.retries, attempt, st.totalWait, result, dispatchErr, retryable)
 	if err := attemptSink.finish(st.card, cardText); err != nil {
 		return result, end.terminalDelivery(dispatchErr, err), false
+	}
+	if s, _ := ctx.Value(summaryCutKey{}).(*summaryCut); s != nil {
+		if _, overflow := seam.ContextOverflowOf(result.Failure, dispatchErr); overflow {
+			s.owner = &end
+			return result, dispatchErr, false
+		}
 	}
 	return result, end.terminal(dispatchErr), false
 }

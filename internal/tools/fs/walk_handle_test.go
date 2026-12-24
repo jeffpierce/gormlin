@@ -63,9 +63,9 @@ func TestWalkEnumeratesTheProvenFolderNotItsName(t *testing.T) {
 			var result tools.ToolResult
 			var err error
 			if action == "search" {
-				result, err = Search(ctx, map[string]any{"pattern": "needle", "directory": f.project})
+				result, err = Search(ctx, map[string]any{"pattern": "needle", "path": f.project})
 			} else {
-				result, err = List(ctx, map[string]any{"pattern": "**/*", "directory": f.project})
+				result, err = List(ctx, map[string]any{"pattern": "**/*", "path": f.project})
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -89,7 +89,7 @@ func TestWalkRefusesAnEntrySwappedAfterItsFolderWasOpened(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { testHookBeforeEnumerate = nil })
-	result, err := Search(ctx, map[string]any{"pattern": "needle", "directory": f.project})
+	result, err := Search(ctx, map[string]any{"pattern": "needle", "path": f.project})
 	if err != nil {
 		t.Fatal(err)
 	}

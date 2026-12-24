@@ -218,7 +218,7 @@ func buildExtraction(req ExtractRequest, head extractHeader, nativeContext seam.
 		Elements: body.Elements, FormValues: normalizeFieldValues(head.FormValues),
 		LabelClips: normalizeTruncationReasons(head.LabelClips), Stats: head.Stats, TakenAt: time.Now().UTC()}
 	out.RootTag, _ = clip(head.RootTag, 64)
-	out.URL, _ = clip(head.URL, nativeMaxURL)
+	out.URL = head.URL // whole: the site rules check it, and a cut one may not parse
 	out.Title, _ = clip(head.Title, nativeMaxTitle)
 	if out.DocumentReadyState == "" {
 		out.DocumentReadyState = "unavailable"

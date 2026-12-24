@@ -53,6 +53,10 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 	resolved := origin.PermissionTier
 	origin.delegationBound = hasAcceptedDelegation(ExecutionContextFrom(ctx), resolved.Tier)
 	class := ActionClass(family, action)
+	// The batch itself does nothing: RunNested admits each step.
+	if family == "browser" && action == "batch" {
+		class = ActionRead
+	}
 	if !resolved.Tier.Valid() {
 		decision := Decision{Reason: missingTierReason(resolved.Tier), Code: CodeToolTierDenied}
 		logToolTierDecision(ctx, origin, resolved, family, action, class, resource, decision)
@@ -66,10 +70,10 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 			class = ActionRead
 		}
 	}
-	// log_completed / log_suggested / log_verdict only write text onto the calling worker's own
+	// log_suggested / log_verdict only write text onto the calling worker's own
 	// task (the dag handler also refuses any caller that is not that worker), so
 	// every tier admits them from a DAG work origin; anyone else stays external.
-	if family == "dag" && (action == "log_completed" || action == "log_suggested" || action == "log_verdict") {
+	if family == "dag" && (action == "log_suggested" || action == "log_verdict") {
 		if accepted := ExecutionContextFrom(ctx).AcceptedOrigin; accepted != nil && accepted.Kind == "work" && accepted.Work != nil {
 			class = ActionRead
 		}

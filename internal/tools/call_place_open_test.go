@@ -18,7 +18,7 @@ import (
 func openAs(t *testing.T, path string, look func(*CallPlace), named func(*os.File) (string, error)) string {
 	t.Helper()
 	call := &walkCall{action: "read", paths: func() []string { return []string{path} },
-		evaluateBy: func(func(string, string) bool, ...string) toolperm.Verdict {
+		evaluateBy: func(func(string, string) bool, []string, ...string) toolperm.Verdict {
 			return toolperm.Verdict{Outcome: toolperm.Allow}
 		}}
 	ctx := context.WithValue(context.Background(), walkCallKey{}, call)
