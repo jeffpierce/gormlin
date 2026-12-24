@@ -88,7 +88,9 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 			return nil, err
 		}
 		warnObsoleteStoredCronKey(log, raw)
-		changed = envUpgrade || timeoutClamp != nil
+		// Rules saved before they had a real folder get it now.
+		rules := snapshot.Config.Security.Permissions
+		changed = storeRealFolders(rules, rules) || envUpgrade || timeoutClamp != nil
 	}
 	changed = changed || !found
 	if options.ProfileRelocation != nil {

@@ -26,7 +26,7 @@ func (s *Store) CapturePendingInboxInterrupt(ctx context.Context, coord seam.Att
 		return result, err
 	}
 	s.releaseStuckInboxClaimsLocked(ctx, f, coord.ConversationID)
-	for _, r := range f.pendingOrdered(coord.ConversationID, false) {
+	for _, r := range f.pendingOrdered(coord.ConversationID) {
 		result.PendingItemIDs = append(result.PendingItemIDs, r.item.ItemID)
 		if r.mutating {
 			continue
@@ -50,7 +50,9 @@ func (s *Store) CapturePendingInboxInterrupt(ctx context.Context, coord seam.Att
 
 // ListPendingInboxForConversation is a bounded host read used when a terminal
 // producer must decide whether to join already queued input before admitting a
-// goal continuation. It does not claim, reorder, or deliver inbox items.
+// goal continuation. It does not claim, reorder, or deliver inbox items. An
+// item that waits for another request starts no turn, so there is nothing of
+// it to join and it is left out.
 func (s *Store) ListPendingInboxForConversation(ctx context.Context, conversation, _ seam.OpaqueID) ([]seam.InboxItem, error) {
 	if s == nil || conversation == "" {
 		return nil, producerUnavailable("inbox_read_scope")
@@ -66,5 +68,11 @@ func (s *Store) ListPendingInboxForConversation(ctx context.Context, conversatio
 	s.releaseStuckInboxClaimsLocked(ctx, f, conversation)
 	// A Send-now message still being written counts: the goal runtime asks this
 	// while settling the turn that message cancelled.
-	return append(itemsOf(f.pendingOrdered(conversation, false)), f.appendingInterruptItems(conversation)...), nil
+	var items []seam.InboxItem
+	for _, item := range itemsOf(f.pendingOrdered(conversation)) {
+		if !item.WaitsForRequest() {
+			items = append(items, item)
+		}
+	}
+	return append(items, f.appendingInterruptItems(conversation)...), nil
 }

@@ -39,6 +39,9 @@ type PermissionRule struct {
 	// "mcp_server:<name>", "palace_db:<name>" or "*".
 	Scope string          `json:"scope"`
 	Level PermissionLevel `json:"level"`
+	// RealPath is where a path scope that goes through a link led when the rule
+	// was saved. The host fills it in, and the rule holds for both places.
+	RealPath string `json:"real_path,omitempty"`
 }
 
 // SandboxMode is how an agent's child processes (commands it runs and the

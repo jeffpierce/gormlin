@@ -53,9 +53,9 @@ func runFallback(t *testing.T, ctx context.Context, on bool, key, args string, b
 	defer slog.SetDefault(previous)
 	h := handler(tools.AllowAllLocal{}, handlerConfig{client: server.Client(), endpoint: server.URL, gate: &rateGate{},
 		key: func() string { return key }, fallback: func() bool { return on },
-		loadPage: func(_ context.Context, _, rawURL string) (string, string, error) {
+		loadPage: func(_ context.Context, _, rawURL string) (string, error) {
 			out.loads = append(out.loads, rawURL)
-			return rawURL, page, loadErr
+			return page, loadErr
 		}})
 	result, err := h(ctx, tools.ToolCall{ID: "call", Name: ToolName, Arguments: json.RawMessage(args)})
 	if err != nil {
@@ -133,7 +133,7 @@ func TestFallbackFailureStatesBothCauses(t *testing.T) {
 		page, want string
 		err        error
 	}{
-		"challenge":  {challenge, "a check that a person is searching", nil},
+		"challenge":  {challenge, "DuckDuckGo asks for a robot check", nil},
 		"site rule":  {"", "Blocked by your site rules", errors.New("Blocked by your site rules: html.duckduckgo.com")},
 		"other page": {`{"results":[],"none":false,"challenge":false}`, "no results Gormlin could read", nil},
 		// An ad that lost its class is still not a result.
@@ -169,9 +169,9 @@ func TestFallbackLeavesCancelledInvalidAndQueuedCallsAlone(t *testing.T) {
 	}
 	// Brave's long pause fills the shared queue: the call stays a full queue.
 	h := handler(tools.AllowAllLocal{}, handlerConfig{key: func() string { return "key" }, gate: fullGate(), fallback: func() bool { return true },
-		loadPage: func(context.Context, string, string) (string, string, error) {
+		loadPage: func(context.Context, string, string) (string, error) {
 			t.Error("a full queue went to DuckDuckGo")
-			return "", "", nil
+			return "", nil
 		}})
 	result, _ := h(searchContext(), tools.ToolCall{Arguments: json.RawMessage(`{"query":"q"}`)})
 	if !strings.Contains(result.Content, "queue is full") {

@@ -21,10 +21,6 @@ func (s *Service) Prepare(ctx context.Context, req CallRequest) (Prepared, error
 	}
 	s.mu.Lock()
 	e, found := s.entryFor(tab.Handle)
-	if werr := s.refuseLocalPage(ctx, tab.URL, e); werr != nil {
-		s.mu.Unlock()
-		return Prepared{}, werr
-	}
 	if !found || e.state == seam.WebMCPRegistryNone {
 		_, _, cause := s.noneView(tab.URL, e)
 		s.mu.Unlock()

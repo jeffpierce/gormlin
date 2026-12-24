@@ -55,7 +55,7 @@ function TriggerFields({ client, trigger, disabled, onTrigger }: Pick<Props, 'cl
     <label>At most once every N seconds<input type="number" min="0" max="86400" step="1" value={trigger.minGap} disabled={disabled} onChange={(e) => set({ minGap: e.target.value })} /></label>
     <label>If the agent is busy<select value={trigger.whileBusy} disabled={disabled} onChange={(e) => set({ whileBusy: e.target.value as HeartbeatWhileBusy })}>
       <option value="drop">Skip it</option>
-      <option value="hold">Run it after the current turn</option>
+      <option value="hold">Give it to the agent at its next tool call</option>
     </select></label>
   </>;
 }

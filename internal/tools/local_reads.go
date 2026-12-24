@@ -20,12 +20,7 @@ type localReads struct {
 	request     toolperm.Request
 	publication bool
 	mu          sync.Mutex
-	decided     map[string]localDecision
-}
-type localDecision struct {
-	place  *CallPlace
-	answer toolperm.Verdict
-	bound  string
+	answered    map[string]toolperm.Verdict // Asks the operator allowed in this call
 }
 type localReadsKey struct{}
 
@@ -40,13 +35,9 @@ func (r *Registry) withLocalReads(ctx context.Context, e ExecutionContext, o Ori
 		return ctx
 	}
 	req := permissionRequest(ctx, e, o, c, family, action, args, Resource{})
-	req.LocalRead = true
-	if rules, ok := a.(PathRuleAuthority); ok {
-		paths := req
-		paths.Subjects = append(toolperm.SubjectChain("fs", "read", "", ""), req.Subjects...)
-		if len(rules.PathScopes(e.OperatorGrant, paths)) == 0 {
-			return ctx
-		}
+	req.LocalRead, req.Subjects = true, toolperm.SubjectChain("fs", "read", "", "")
+	if rules, ok := a.(PathRuleAuthority); ok && len(rules.PathScopes(e.OperatorGrant, req)) == 0 {
+		return ctx
 	}
 	// As with nested authorization, do not wait for our own handler to drain.
 	if e.ParkForOperator != nil && e.EnterTool != nil {
@@ -55,7 +46,7 @@ func (r *Registry) withLocalReads(ctx context.Context, e ExecutionContext, o Ori
 		}
 	}
 	return context.WithValue(ctx, localReadsKey{}, &localReads{authority: a, execution: e, call: c,
-		request: req, publication: family == "dag", decided: map[string]localDecision{}})
+		request: req, publication: family == "dag", answered: map[string]toolperm.Verdict{}})
 }
 
 func localReadsFrom(ctx context.Context) *localReads {
@@ -67,19 +58,19 @@ func localReadsFrom(ctx context.Context) *localReads {
 // any Project boundary. It is false for the operator's own browser.
 func HasLocalReadRules(ctx context.Context) bool { return localReadsFrom(ctx) != nil }
 
-func (g *localReads) lookup(path string) localDecision {
+func (g *localReads) answer(path string) toolperm.Verdict {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	path = filepath.Clean(path)
-	if d, ok := g.decided[path]; ok || g.publication {
-		return d
+	if answer, ok := g.answered[path]; ok || g.publication {
+		return answer
 	}
-	for name, d := range g.decided { // Chromium may change the drive letter's case
+	for name, answer := range g.answered { // Chromium may change the drive letter's case
 		if samePath(name, path) {
-			return d
+			return answer
 		}
 	}
-	return localDecision{}
+	return toolperm.Verdict{}
 }
 
 func (g *localReads) evaluate(ctx context.Context, p *CallPlace) (toolperm.Request, toolperm.Verdict) {
@@ -101,7 +92,7 @@ func localPlace(ctx context.Context, path string) (*CallPlace, error) {
 	if b := ReadBoundaryFrom(ctx); b != nil {
 		v := b.Check(path)
 		if !v.Allowed {
-			return nil, RefuseProjectRead(ctx, "tools", localReadsFrom(ctx).request.Subject(), v)
+			return nil, RefuseProjectRead(ctx, "tools", localReadsFrom(ctx).call.Name, v)
 		}
 		s := b.spotAt(v.Path, v.checked)
 		return &CallPlace{lexical: path, Path: s.path, Info: s.info, Folder: s.folder, FolderInfo: s.holds}, nil
@@ -110,95 +101,66 @@ func localPlace(ctx context.Context, path string) (*CallPlace, error) {
 }
 
 // AdmitLocalReads checks the entire manifest before any file content is read.
-// A later Deny wins even over an earlier Ask. A second pass at the source
-// catches paths inferred by the host rather than supplied by the agent.
+// A later Deny wins even over an earlier Ask.
 func AdmitLocalReads(ctx context.Context, paths ...string) error {
 	g := localReadsFrom(ctx)
 	if g == nil {
 		return nil
 	}
-	var pending []*CallPlace
+	type ask struct {
+		path    string
+		request toolperm.Request
+		verdict toolperm.Verdict
+	}
+	var asks []ask
 	for _, path := range paths {
 		p, err := localPlace(ctx, path)
 		if err != nil {
 			return err
 		}
-		if old := g.lookup(path); old.place != nil {
-			if err := g.confirm(ctx, p, old); err != nil {
-				return err
-			}
-			continue
-		}
-		_, v := g.evaluate(ctx, p)
-		if v.Outcome == toolperm.Deny {
-			return g.refuse(ctx, v, "permission_rule_denied")
-		}
-		pending = append(pending, p)
-	}
-	for _, p := range pending {
-		if g.lookup(p.lexical).place != nil {
-			continue
-		}
 		req, v := g.evaluate(ctx, p)
 		if v.Outcome == toolperm.Deny {
 			return g.refuse(ctx, v, "permission_rule_denied")
 		}
-		bound := v.ConversationApprovalID()
 		if v.Outcome == toolperm.Ask {
-			if req.ConversationID == "" || g.execution.AcceptedOrigin == nil || g.execution.EnterTool == nil {
-				return g.refuse(ctx, v, "no_operator_conversation")
+			asks = append(asks, ask{p.lexical, req, v})
+		}
+	}
+	for _, ask := range asks {
+		if g.answer(ask.path).Answers(ask.verdict) {
+			continue
+		}
+		if refused := settleAdmittedPermission(ctx, g.authority, g.execution, g.call, ask.request, ask.verdict, nil); refused != nil {
+			if refused.Failure != nil && refused.Failure.Cause.Type == "permission_rule_denied" {
+				return g.refuse(ctx, ask.verdict, "permission_rule_denied")
 			}
-			if refused := settleAdmittedPermission(ctx, g.authority, g.execution, g.call, req, v, &bound); refused != nil {
-				if refused.Failure != nil && refused.Failure.Cause.Type == "permission_rule_denied" {
-					return g.refuse(ctx, v, "permission_rule_denied")
-				}
-				return &permissionResultError{result: *refused}
-			}
+			return &permissionResultError{result: *refused}
 		}
 		g.mu.Lock()
-		g.decided[p.lexical] = localDecision{place: p, answer: v, bound: bound}
+		g.answered[ask.path] = ask.verdict
 		g.mu.Unlock()
-	}
-	for _, path := range paths {
-		if err := CheckLocalRead(ctx, path); err != nil {
-			return err
-		}
 	}
 	return nil
 }
 
-// CheckLocalRead is also safe in the synchronous browser navigation gate:
+// CheckLocalRead decides whether the agent may read path, by the Project
+// boundary and the folder rules. It is also safe in the synchronous browser
+// navigation gate:
 // it never asks and never waits for the tool thread to finish asking.
 func CheckLocalRead(ctx context.Context, path string) error {
 	g := localReadsFrom(ctx)
 	if g == nil {
-		return nil
+		return CheckProjectRead(ctx, "tools", "read", path)
 	}
 	p, err := localPlace(ctx, path)
 	if err != nil {
 		return err
 	}
-	return g.confirm(ctx, p, g.lookup(path))
-}
-
-func (g *localReads) confirm(ctx context.Context, p *CallPlace, old localDecision) error {
 	_, v := g.evaluate(ctx, p)
 	if v.Outcome == toolperm.Deny {
 		return g.refuse(ctx, v, "permission_rule_denied")
 	}
-	if old.bound != "" && v.ConversationApprovalID() != old.bound {
-		return g.refuse(ctx, v, "operator_grant_revoked")
-	}
-	if g.publication && old.place == nil {
-		return g.refuse(ctx, v, "local_read_replaced")
-	}
-	if was := old.place; was != nil && (!samePath(was.Path, p.Path) || !sameEntry(was.FolderInfo, p.FolderInfo) || !sameEntry(was.Info, p.Info)) {
-		return g.refuse(ctx, v, "local_read_replaced")
-	}
-	if v.Outcome == toolperm.Ask && !old.answer.Answers(v) {
-		if old.place != nil {
-			return g.refuse(ctx, v, "permission_rule_changed")
-		}
+	if v.Outcome == toolperm.Ask && !g.answer(path).Answers(v) {
 		return g.refuse(ctx, v, "unanswered_local_read")
 	}
 	return nil
@@ -217,7 +179,7 @@ func ConfirmLocalFile(ctx context.Context, path string, file *os.File) error {
 	if !p.holds(file, func(os.FileInfo) bool { return false }) {
 		return g.refuse(ctx, toolperm.Verdict{}, "local_read_replaced")
 	}
-	return g.confirm(ctx, p, g.lookup(path))
+	return CheckLocalRead(ctx, path)
 }
 
 func (g *localReads) refuse(ctx context.Context, v toolperm.Verdict, cause string) error {
@@ -228,20 +190,14 @@ func (g *localReads) refuse(ctx context.Context, v toolperm.Verdict, cause strin
 	switch cause {
 	case "unanswered_local_read":
 		reason = "This local file needs permission. Navigate to it by name so the operator can be asked."
-	case "permission_rule_changed", "operator_grant_revoked":
-		reason = "The operator's permissions changed since this read was approved. Try again."
 	case "local_read_replaced":
 		reason = "The local file or folder changed since the permission decision. Try again."
-	case "no_operator_conversation":
-		reason = "This local file needs permission and this call has no operator conversation to ask."
 	}
 	result := refusalOf(g.call.ID, cause, reason)
-	result.Failure.OperatorActionable = cause == "no_operator_conversation"
 	return &permissionResultError{result: *result}
 }
 
-// OpenLocalFolder binds a browser folder listing to the same kind of held
-// directory as an fs walk. The browser also compares it to the page handle.
+// OpenLocalFolder opens a folder a browser page lists, as an fs walk does.
 func OpenLocalFolder(ctx context.Context, path string) (*DirHandle, ReadVerdict, error) {
 	if b := ReadBoundaryFrom(ctx); b != nil {
 		verdict := b.Check(path)
@@ -250,12 +206,13 @@ func OpenLocalFolder(ctx context.Context, path string) (*DirHandle, ReadVerdict,
 		}
 		return b.OpenDir(verdict, path)
 	}
-	p := placeAt(path)
-	dir, ok, err := openRecorded(&decidedSpot{folder: p.Path, holds: p.Info, unnamed: !p.named})
-	if !ok {
-		return nil, replacedVerdict(path, p.Path, notTheDecidedPlace), nil
+	real := scopePath(path, nil)
+	root, err := openRealRoot(real)
+	if err != nil {
+		return nil, ReadVerdict{}, err
 	}
-	return dir, ReadVerdict{Allowed: true, Path: p.Path}, err
+	verdict := ReadVerdict{Allowed: true, Path: real}
+	return &DirHandle{root: root, verdict: verdict}, verdict, nil
 }
 
 // LocalEntryAllowed decides what the held folder saw, not a fresh lookup

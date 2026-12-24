@@ -158,9 +158,6 @@ func replacedVerdict(raw, path, cause string) ReadVerdict {
 // Target is what the entry led to when it was checked, nil for nothing.
 func (v ReadVerdict) Target() os.FileInfo { return v.checked }
 
-// Dangling distinguishes a missing link target from one we could not inspect.
-func (v ReadVerdict) Dangling() bool { return v.followed && errors.Is(v.missing, os.ErrNotExist) }
-
 // Names reports whether info is of the file or folder the verdict was given for.
 func (v ReadVerdict) Names(info os.FileInfo) bool {
 	return v.checked != nil && os.SameFile(v.checked, info)

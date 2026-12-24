@@ -108,6 +108,11 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 			}
 		}
 	}
+	if n.Phase == cef.NativeDocumentCreated {
+		// The previous document's title is not this document's; observations
+		// report it unknown until the title callback arrives.
+		tab.titlePending = true
+	}
 	if !activeHandleEvent && !resourceMatchesActive {
 		secure := tab.Secure
 		b.mu.Unlock()
@@ -134,9 +139,6 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 	b.observation.HTTPStatus = int(n.HTTPStatus)
 	if n.Phase == cef.NativeDocumentCreated {
 		b.observation.DocumentRevision++
-		// The previous document's title is not this document's; observations
-		// report it unknown until the title callback arrives.
-		tab.titlePending = true
 	}
 	revision, documentRevision, titlePending := b.observation.Revision, b.observation.DocumentRevision, tab.titlePending
 	targetID, generation, secure := b.targetID, b.generation, tab.Secure

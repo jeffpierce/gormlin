@@ -106,6 +106,7 @@ func (a *Authority) dispatchProviderRounds(dispatchCtx context.Context, job *dis
 		if job.policySuspended {
 			return looped.DispatchOutcome, responseParts, toolErr
 		}
+		a.returnUnsentBoundary(dispatchCtx, job)
 		if errors.Is(toolErr, errContextRolloverBoundary) {
 			toolErr = nil
 			looped.DispatchOutcome.StopReason = seam.StopReasonEndTurn

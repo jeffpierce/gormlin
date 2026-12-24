@@ -30,8 +30,9 @@ type Evaluation struct {
 // NativeEvaluate runs script, one JavaScript expression (an IIFE for several
 // statements), in the page's main frame. A script that throws, or returns a
 // Promise, comes back as Evaluation.Error with its message; a script that does
-// not parse fails the host read as evaluation_failed.
-func NativeEvaluate(ctx context.Context, eval NativeEvaluator, script string) (Evaluation, error) {
+// not parse fails the host read as evaluation_failed. With expected set it runs
+// in that document or, as stale_context, not at all.
+func NativeEvaluate(ctx context.Context, eval NativeEvaluator, expected *seam.BrowserReadContext, script string) (Evaluation, error) {
 	if err := validNativeCall(ctx, eval); err != nil {
 		return Evaluation{}, err
 	}
@@ -41,7 +42,7 @@ func NativeEvaluate(ctx context.Context, eval NativeEvaluator, script string) (E
 	if n := len(utf16.Encode([]rune(script))); n > MaxScriptUnits {
 		return Evaluation{}, &NativeReadError{Code: "invalid_request", cause: errors.New("script exceeds bound")}
 	}
-	raw, nativeContext, err := eval(ctx, nil, `(function(){var v;
+	raw, nativeContext, err := eval(ctx, expected, `(function(){var v;
 try{v=(
 `+script+`
 );}catch(e){return JSON.stringify({error:String(e&&e.message||e)});}
@@ -79,7 +80,8 @@ type OptionSelection struct {
 
 // NativeSelectOption picks an option of a native <select> by visible text and/or
 // value and reads the select's value back. Matching is "exact" or "contains".
-func NativeSelectOption(ctx context.Context, eval NativeEvaluator, selector, optionText, optionValue, matchMode string) (OptionSelection, error) {
+// expected is as in NativeEvaluate.
+func NativeSelectOption(ctx context.Context, eval NativeEvaluator, expected *seam.BrowserReadContext, selector, optionText, optionValue, matchMode string) (OptionSelection, error) {
 	if err := validNativeCall(ctx, eval); err != nil {
 		return OptionSelection{}, err
 	}
@@ -94,7 +96,7 @@ func NativeSelectOption(ctx context.Context, eval NativeEvaluator, selector, opt
 		return OptionSelection{}, &NativeReadError{Code: "invalid_request", cause: errors.New("match mode must be exact or contains")}
 	}
 	args, _ := json.Marshal([]string{selector, optionText, optionValue, matchMode})
-	raw, nativeContext, err := eval(ctx, nil, `(function(a){
+	raw, nativeContext, err := eval(ctx, expected, `(function(a){
 var el;try{el=document.querySelector(a[0]);}catch(e){return JSON.stringify({error:'invalid selector: '+String(e&&e.message||e)});}
 if(!el)return JSON.stringify({error:'no element matches the selector'});
 if(el.tagName!=='SELECT')return JSON.stringify({error:'the element is a '+el.tagName.toLowerCase()+', not a native select; open it with click_selector and click its option'});

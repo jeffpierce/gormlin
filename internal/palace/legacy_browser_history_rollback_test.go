@@ -63,8 +63,8 @@ func rewriteAs33237eb8(t *testing.T, s *Store) {
 	}
 }
 
-// legacyWipeClearHistory deletes every visit the way both builds' Clear history
-// does (internal/browser/library ClearHistory): Recent, then Delete per row.
+// legacyWipeClearHistory deletes every visit the way the older build's Clear
+// history does: Recent, then Delete per row.
 func legacyWipeClearHistory(t *testing.T, s *Store) {
 	t.Helper()
 	rows, err := s.Recent(context.Background(), legacyWipeDB, 100)
