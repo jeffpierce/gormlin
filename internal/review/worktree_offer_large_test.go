@@ -80,7 +80,7 @@ func TestLargeFileIsStoredAsCaptured(t *testing.T) {
 	}
 	f.write(f.worktree.Path, "large.bin", strings.Repeat("b", MaxFileBytes+1))
 	files := []FileChange{{Path: "large.bin", After: captured}}
-	if err := keepInGit(f.ctx, root, files); err == nil {
-		t.Fatal("other bytes were stored for the captured file")
+	if err := keepInGit(f.ctx, root, files); err == nil || err.Error() != "review: proposed file changed: large.bin" {
+		t.Fatalf("other bytes stored for the captured file: want the changed-file refusal, got %v", err)
 	}
 }

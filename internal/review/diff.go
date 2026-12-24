@@ -29,11 +29,16 @@ func UnifiedDiff(ctx context.Context, file FileChange) (FileDiff, error) {
 }
 
 // diffFlags are the one way Gormlin compares files: git's own unified diff,
-// with nothing a repository or the person's settings could change.
-var diffFlags = []string{"--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--diff-algorithm=myers", "--no-indent-heuristic", "--unified=3"}
+// with nothing a repository or the person's settings could change. The prefixes
+// are named because diff.noprefix and diff.mnemonicPrefix change them, and
+// unifiedDiffs finds each file by them.
+var diffFlags = []string{"--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--diff-algorithm=myers", "--no-indent-heuristic", "--unified=3",
+	"--src-prefix=a/", "--dst-prefix=b/"}
 
 // unifiedDiffs sets the diff of every file. Git compares two folders holding
-// all the before and after images, so it is started once per batch of files.
+// all the before and after images, so it is started once per batch of files. A
+// text file whose change git's answer does not show is an error, never an empty
+// diff.
 func unifiedDiffs(ctx context.Context, files []FileChange) error {
 	dir, err := os.MkdirTemp("", "gormlin-review-diff-")
 	if err != nil {
@@ -41,12 +46,14 @@ func unifiedDiffs(ctx context.Context, files []FileChange) error {
 	}
 	defer os.RemoveAll(dir)
 	batch, held := 0, 0
+	var given []int // the files of this batch
 	run := func() error {
 		if held == 0 {
 			return nil
 		}
 		folder := filepath.Join(dir, strconv.Itoa(batch))
-		raw, err := gitOutput(ctx, folder, 0, slices.Concat([]string{"diff", "--no-index"}, diffFlags, []string{"--", "before", "after"})...)
+		// --text: these are known to be text, whatever the person's attributes say.
+		raw, err := gitOutput(ctx, folder, 0, slices.Concat([]string{"diff", "--no-index", "--text"}, diffFlags, []string{"--", "before", "after"})...)
 		var exit *exec.ExitError
 		if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
 			return err
@@ -61,7 +68,12 @@ func unifiedDiffs(ctx context.Context, files []FileChange) error {
 				return err
 			}
 		}
-		batch, held = batch+1, 0
+		for _, i := range given {
+			if len(files[i].Diff.Lines) == 0 && linesDiffer(files[i].Before.Content, files[i].After.Content) {
+				return fmt.Errorf("review: git returned no diff for changed file %q", files[i].Path)
+			}
+		}
+		batch, held, given = batch+1, 0, nil
 		return os.RemoveAll(folder)
 	}
 	for i := range files {
@@ -91,6 +103,7 @@ func unifiedDiffs(ctx context.Context, files []FileChange) error {
 				return err
 			}
 		}
+		given = append(given, i)
 		if held += 1 + len(file.Before.Content) + len(file.After.Content); held >= gitBatchBytes {
 			if err := run(); err != nil {
 				return err
@@ -98,6 +111,13 @@ func unifiedDiffs(ctx context.Context, files []FileChange) error {
 		}
 	}
 	return run()
+}
+
+// linesDiffer reports content git must show a change for. Under core.autocrlf
+// git compares CRLF as LF, so a change of line endings alone may have no rows.
+func linesDiffer(before, after []byte) bool {
+	crlf, lf := []byte("\r\n"), []byte("\n")
+	return !bytes.Equal(bytes.ReplaceAll(before, crlf, lf), bytes.ReplaceAll(after, crlf, lf))
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@`)

@@ -102,11 +102,21 @@ func (s *Store) shownQuery(ctx context.Context, query seam.ReviewQuery) (reply s
 	if query.Action == seam.ReviewQueryShown {
 		if id == "" {
 			// After a restart: the newest change of a conversation still undecided.
+			// The book then holds them in file name order, which says nothing of
+			// their age. Of two made at the same instant the higher id is taken.
 			err = s.book.with(func() error {
+				var newest *Proposal
 				for _, row := range s.book.proposals {
-					if chatRun(row.Proposal.RunID) && row.Proposal.State == "proposed" {
-						run, id = row.Proposal.RunID, row.Proposal.ID
+					p := &row.Proposal
+					if !chatRun(p.RunID) || p.State != "proposed" {
+						continue
 					}
+					if newest == nil || p.CreatedAt.After(newest.CreatedAt) || p.CreatedAt.Equal(newest.CreatedAt) && p.ID > newest.ID {
+						newest = p
+					}
+				}
+				if newest != nil {
+					run, id = newest.RunID, newest.ID
 				}
 				return nil
 			})
