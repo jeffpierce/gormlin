@@ -150,6 +150,10 @@ func (s *Store) NextTaskTurn(ctx context.Context, origin seam.OpaqueID) (next se
 		s.mu.Lock()
 		reader := s.goalStates
 		s.mu.Unlock()
+		// Restart reconciliation can reach an open turn before the goal owner connects.
+		if reader == nil {
+			return seam.NextTaskTurn{Wait: "goal_state_unavailable"}, nil
+		}
 		state, err := reader.GoalLifecycleState(ctx, run.GoalID)
 		if err != nil {
 			return next, err

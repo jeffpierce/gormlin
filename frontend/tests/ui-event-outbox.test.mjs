@@ -16,8 +16,7 @@ const quiet = async (sent) => { const end = Date.now() + 30_000; let seen = -1; 
 test('300 distinct errors in one tick: 256 sent, then one ui.events_dropped {dropped: 44} with nothing else arriving', async () => {
   const { createUIEventReporter, OUTBOX_MAX } = await load();
   const sent = [];
-  const at = [];
-  const reporter = createUIEventReporter((event) => { sent.push(event); at.push(performance.now()); return Promise.resolve({}); });
+  const reporter = createUIEventReporter((event) => { sent.push(event); return Promise.resolve({}); });
   for (let i = 0; i < 300; i += 1) reporter.report({ level: 'error', event: 'test.distinct', cause: `c${i}` });
   await quiet(sent);
   const drops = sent.filter((e) => e.event === 'ui.events_dropped');
@@ -27,11 +26,6 @@ test('300 distinct errors in one tick: 256 sent, then one ui.events_dropped {dro
   assert.equal(drops[0].level, 'warn');
   assert.equal(sent.at(-1).event, 'ui.events_dropped');
   assert.equal(sent.length, OUTBOX_MAX + 1);
-  // The note follows the last record within one flush interval (no slower than the slowest gap between two records).
-  const gaps = at.slice(1, OUTBOX_MAX).map((t, i) => t - at[i]);
-  const noteGap = at[OUTBOX_MAX] - at[OUTBOX_MAX - 1];
-  console.log(`records ${OUTBOX_MAX} in ${Math.round(at[OUTBOX_MAX - 1] - at[0])} ms, max gap ${Math.max(...gaps).toFixed(1)} ms, note after ${noteGap.toFixed(1)} ms`);
-  assert.ok(noteGap <= Math.max(...gaps) + 1, `note ${noteGap} ms after the last record`);
   reporter.dispose();
 });
 

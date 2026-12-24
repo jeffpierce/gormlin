@@ -207,6 +207,10 @@ func TestPausedGoalOverARestart(t *testing.T) {
 	for _, end := range []string{"resume", "cancel"} {
 		t.Run(end, func(t *testing.T) {
 			r, id := afterRestart(t, "goal", []reply{{calls: []seam.ToolCall{complete("Finished after the pause.")}}, {text: "Done."}})
+			origin := r.task(id, "play").Attempts[0].WorkOriginID
+			if next, err := r.store.NextTaskTurn(r.ctx, origin); err != nil || next.Wait != "goal_state_unavailable" || next.Message != "" {
+				t.Fatalf("before the goal owner connects: next=%+v err=%v", next, err)
+			}
 			goal := &goalStates{state: seam.GoalPaused}
 			r.store.SetGoalStateReader(goal)
 			r.until("the task to wait for its goal", func() bool {
