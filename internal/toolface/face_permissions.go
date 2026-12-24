@@ -84,15 +84,6 @@ func (p *FacePermissions) PathScopes(g *seam.OperatorGrantSnapshot, req toolperm
 	return nil
 }
 
-// ClosingRules implements tools.PathRuleAuthority as PathScopes does.
-func (p *FacePermissions) ClosingRules(g *seam.OperatorGrantSnapshot, req toolperm.Request) []toolperm.ClosingRule {
-	a, _, _ := p.installed()
-	if rules, ok := a.(tools.PathRuleAuthority); ok {
-		return rules.ClosingRules(g, req)
-	}
-	return nil
-}
-
 // Ask implements tools.PermissionAuthority.
 func (p *FacePermissions) Ask(ctx context.Context, req toolperm.Request, v toolperm.Verdict, intro string) (toolperm.Decision, error) {
 	a, _, closing := p.installed()

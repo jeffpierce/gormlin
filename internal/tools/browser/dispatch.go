@@ -78,27 +78,17 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 			return tools.ToolResult{}, err
 		}
 	}
-	tabID := stringParam(params, "tab_id")
-	named := tabID != "" && (action == "switch_tab" || action == "handle_dialog")
-	if named && tools.HasLocalReadRules(ctx) {
-		if err := f.admitNamedTab(ctx, action, tabID); err != nil {
-			return tools.ToolResult{}, err
-		}
-	}
-	var before DocumentIdentity
-	if fileTabRead(action) || tools.HasLocalReadRules(ctx) && !named && usesShownPage(action) {
+	if fileTabRead(action) {
 		// Checked before the read and again on what it returns: a page that
 		// moved to a file outside the boundary while it was read is withheld.
-		var bound bool
-		var err error
-		before, bound, err = f.shownDocument(ctx, action, time.Time{})
+		before, _, err := f.shownDocument(ctx, action, time.Time{})
 		if err != nil {
 			return tools.ToolResult{}, err
 		}
 		defer func() {
 			// A read already refused or failed returns nothing to withhold,
 			// and its refusal was logged once where it was decided.
-			if !bound || resultErr != nil || result.IsError {
+			if tools.ReadBoundaryFrom(ctx) == nil || resultErr != nil || result.IsError {
 				return
 			}
 			_, _, checkErr := f.shownDocument(ctx, action, before.ObservedAt)
@@ -140,11 +130,6 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 	}
 	checkPage := func() error {
 		if err := f.confirmStepDocument(ctx, action); err != nil {
-			return err
-		}
-		if fileTabRead(action) && tools.HasLocalReadRules(ctx) {
-			var err error
-			before, err = f.refreshReadDecision(ctx, action, before)
 			return err
 		}
 		return nil

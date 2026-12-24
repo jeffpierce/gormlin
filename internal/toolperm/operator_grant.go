@@ -50,9 +50,6 @@ func (a *Authority) EvaluateOperatorGrant(_ context.Context, g *seam.OperatorGra
 func (a *Authority) evaluateOperatorScope(g *seam.OperatorGrantSnapshot, rules []seam.PermissionRule, revision uint64, req Request) Verdict {
 	out := Verdict{Outcome: Allow, Source: "operator_grant", Revision: revision, GrantSubject: req.Subject(), GrantScope: "*"}
 	req.Agent, req.ConversationID = string(g.StandingAgentID), string(g.ConversationID)
-	if req.held != nil {
-		return evaluateOperatorHeld(g.SecurityRules, rules, revision, req)
-	}
 	if g.ExecutionWorkspaceRoot != "" && g.WorkspaceRoot != "" {
 		// Match the operator's project policies against the corresponding
 		// paths when a trusted DAG owner gave the worker a dedicated checkout.

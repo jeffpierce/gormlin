@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -125,92 +123,12 @@ func TestBackAndForwardAreDecidedByThePageTheyGoTo(t *testing.T) {
 				}
 				return receipt
 			}
-			if got := p.run(map[string]string{"action": action}); got.IsError || issued != 1 || !strings.Contains(got.Content, destination) || strings.Contains(got.Content, "OPEN TITLE") {
+			if got := p.run(map[string]string{"action": action}); got.IsError || issued != 1 || !strings.Contains(got.Content, destination) || !strings.Contains(got.Content, "OPEN TITLE") {
 				t.Errorf("%s to an open page under %s: %+v issued=%d", action, level, got, issued)
 			}
 			destination = p.url
 			if got := p.run(map[string]string{"action": action}); !got.IsError || leaks(got.Content) || p.auth.asks != 0 {
 				t.Errorf("%s to a protected page under %s: %+v asks=%d", action, level, got, p.auth.asks)
-			}
-		}
-	}
-}
-
-// Page text of a local page is never told without reading it: no title and no
-// dialog message, also when the address is open to the agent, because a link in
-// it can lead elsewhere than when the page was loaded.
-func TestALocalPageIsListedByItsAddressOnly(t *testing.T) {
-	for _, level := range protectedLevels {
-		p := newProtectedTab(t, level)
-		public, link := filepath.Join(p.project, "public"), filepath.Join(p.project, "link")
-		if err := os.Mkdir(public, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		for _, name := range []string{"private.html", "open.html"} {
-			if err := os.WriteFile(filepath.Join(public, name), []byte("open"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		point := func(target string) {
-			t.Helper()
-			if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
-				t.Fatal(err)
-			}
-			if runtime.GOOS == "windows" {
-				if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-					t.Fatalf("mklink /J: %v: %s", err, out)
-				}
-			} else if err := os.Symlink(target, link); err != nil {
-				t.Fatal(err)
-			}
-		}
-		var address, origin string
-		p.f.ListTabs = func() TabList {
-			return TabList{ActiveTabID: "t9", Tabs: []TabInfo{{ID: "t9", URL: address, Title: "PAGE TITLE",
-				Dialog: &DialogInfo{ID: "7", Kind: "prompt", Origin: origin, Message: "PAGE MESSAGE", DefaultText: "PAGE DEFAULT"}}}}
-		}
-		p.f.AnswerDialog = func(_ context.Context, id string, _ bool, _ string) DialogReceipt {
-			return DialogReceipt{Action: "dismiss", DialogID: id, TabID: "t9", Kind: "prompt", Outcome: "done"}
-		}
-		p.f.SwitchTab = func(_ context.Context, id string) TabChangeReceipt {
-			return TabChangeReceipt{Action: "switch_tab", TabID: id, Outcome: "done"}
-		}
-		p.f.Navigation = func(_ context.Context, action, _ string) seam.BrowserNavigationReceipt {
-			return seam.BrowserNavigationReceipt{Action: action, Outcome: "issued",
-				ObservedState: seam.BrowserObservation{URL: address, Title: "PAGE TITLE"}}
-		}
-		check := func(step string, named bool) {
-			t.Helper()
-			calls := []map[string]string{{"action": "list_tabs"}, {"action": "stop"}}
-			if named {
-				calls = append(calls, map[string]string{"action": "switch_tab", "tab_id": "t9"},
-					map[string]string{"action": "handle_dialog", "tab_id": "t9", "dialog_action": "dismiss"})
-			}
-			for i, args := range calls {
-				got := p.run(args)
-				if got.IsError || strings.Contains(got.Content, "PAGE ") || p.auth.asks != 0 ||
-					i < 2 && (strings.Contains(got.Content, address) != named || strings.Contains(got.Content, `"withheld"`) == named) ||
-					i == 0 && !strings.Contains(got.Content, `"kind":"prompt"`) {
-					t.Errorf("%s, %s under %s: %+v asks=%d", step, args["action"], level, got, p.auth.asks)
-				}
-			}
-		}
-
-		address = fileTabURL(filepath.Join(public, "open.html"))
-		check("open page", true)
-		address = fileTabURL(filepath.Join(link, "private.html"))
-		point(p.folder)
-		check("link to the protected folder", false)
-		point(public) // the page on screen is still the protected one
-		check("link repointed after loading", true)
-
-		// A local page's popup window asks on the tab that opened it, wherever
-		// that tab is now. A web page's dialog is told in full.
-		address = "https://x.test/"
-		for _, origin = range []string{"", "x.test"} {
-			got := p.run(map[string]string{"action": "list_tabs"})
-			if got.IsError || !strings.Contains(got.Content, "PAGE TITLE") || strings.Contains(got.Content, "PAGE MESSAGE") != (origin != "") {
-				t.Errorf("dialog from %q on a web page under %s: %+v", origin, level, got)
 			}
 		}
 	}

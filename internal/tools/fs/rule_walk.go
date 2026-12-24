@@ -33,10 +33,6 @@ func (w *boundedWalk) shows(info fs.FileInfo, verdict tools.ReadVerdict) bool {
 	switch {
 	case w.rules == nil:
 		return true
-	case verdict.Dangling():
-		// Only the link's own name can be reported as unreadable. Look and
-		// Open retain the missing-target error and never follow it again.
-		return w.rules.ShowsPlain(verdict.Path, info)
 	case info != nil && tools.LeadsElsewhere(info):
 		return w.rules.ShowsLink(verdict.Path, verdict.Target())
 	}

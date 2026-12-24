@@ -1,6 +1,7 @@
 package toolperm
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/pathid"
@@ -18,13 +19,15 @@ func DeniedPaths(rules []seam.PermissionRule, subjects []string, agent string) [
 		if !ok || strings.TrimSpace(path) == "" || rule.Level != seam.PermissionDeny {
 			continue
 		}
-		resolved, err := pathid.ResolveLenient(path)
-		if err != nil {
-			continue
-		}
-		best := bestRule(rules, Request{Subjects: subjects, Agent: agent, Scopes: []string{"path:" + resolved}})
-		if best != nil && best.Level == seam.PermissionDeny {
-			out = append(out, resolved)
+		for _, place := range []string{path, rule.RealPath} {
+			resolved, err := pathid.ResolveLenient(place)
+			if place == "" || err != nil || slices.Contains(out, resolved) {
+				continue
+			}
+			best := bestRule(rules, Request{Subjects: subjects, Agent: agent, Scopes: []string{"path:" + resolved}})
+			if best != nil && best.Level == seam.PermissionDeny {
+				out = append(out, resolved)
+			}
 		}
 	}
 	return out

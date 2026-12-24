@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/pathid"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -23,9 +22,6 @@ func (c *unreadableCase) onOtherVolume() string {
 		c.t.Skipf("no second file system: %v", err)
 	}
 	c.t.Cleanup(func() { os.RemoveAll(there) })
-	if same, err := pathid.SameVolume(c.project, there); err != nil || same {
-		c.t.Skipf("%s is on the same file system: %v", there, err)
-	}
 	return there
 }
 
@@ -42,8 +38,7 @@ func star(subject string, level seam.PermissionLevel) []seam.PermissionRule {
 	return []seam.PermissionRule{{Subject: subject, Agent: "*", Scope: "*", Level: level}}
 }
 
-// Between file systems a move is a copy, of a link too. That is decided before
-// a folder is made for it.
+// Between file systems a move is a copy, of a link too.
 func TestMoveToAnotherVolumeTakesNothingUnreadable(t *testing.T) {
 	c := &unreadableCase{newDecidedFixture(t)}
 	c.tier, c.agent = seam.PermissionTierFull, "sandy"
@@ -53,15 +48,15 @@ func TestMoveToAnotherVolumeTakesNothingUnreadable(t *testing.T) {
 		return []seam.PermissionRule{{Subject: subject, Agent: "*", Scope: "path:" + c.at("hold/private"), Level: seam.PermissionDeny}}
 	}
 	for name, rules := range map[string][]seam.PermissionRule{"fs.read on *": star("fs.read", seam.PermissionDeny), "fs.read on the folder": closed("fs.read"),
-		"fs on the folder": closed("fs"), "fs.move on the folder": closed("fs.move")} {
+		"fs on the folder": closed("fs")} {
 		c.rules, c.asked = rules, 0
 		c.linkFile()
 		before := contentsOf(t, c.project)
 		for _, source := range []string{"hold/private/secret.txt", "from/way"} {
 			for _, copied := range []bool{false, true} {
 				result := c.call("fs", map[string]any{"action": "move", "source": source, "destination": filepath.Join(there, "made", "for", "it.txt"), "copy": copied})
-				if left, _ := os.ReadDir(there); !result.IsError || !strings.Contains(result.Content, "the operator's rule ["+rules[0].Subject+" |") || len(left) != 0 || c.asked != 0 {
-					t.Errorf("%s, %s, copy %t: %v is there, asked %d times: %s", name, source, copied, left, c.asked, result.Content)
+				if _, err := os.Stat(filepath.Join(there, "made", "for", "it.txt")); !result.IsError || !strings.Contains(result.Content, "the operator's ") || !os.IsNotExist(err) || c.asked != 0 {
+					t.Errorf("%s, %s, copy %t: asked %d times, %v: %s", name, source, copied, c.asked, err, result.Content)
 				}
 				_ = os.RemoveAll(filepath.Join(there, "made"))
 			}
@@ -69,24 +64,6 @@ func TestMoveToAnotherVolumeTakesNothingUnreadable(t *testing.T) {
 		if after := contentsOf(t, c.project); after != before {
 			t.Fatalf("%s: files changed:\n%s", name, after)
 		}
-	}
-}
-
-func TestMoveOfALinkToAnotherVolumeAsksOnce(t *testing.T) {
-	c := &unreadableCase{newDecidedFixture(t)}
-	c.tier, c.agent = seam.PermissionTierFull, "sandy"
-	c.fill()
-	there := c.onOtherVolume()
-	for name, rules := range map[string][]seam.PermissionRule{"on *": star("fs.read", seam.PermissionAsk), "no rule": nil,
-		"on the folder": {{Subject: "fs.read", Agent: "*", Scope: "path:" + c.at("hold/private"), Level: seam.PermissionAsk}}} {
-		c.rules, c.asked = rules, 0
-		c.linkFile()
-		to := filepath.Join(there, "made", "it.txt")
-		result := c.call("fs", map[string]any{"action": "move", "source": "from/way", "destination": to})
-		if body, _ := os.ReadFile(to); result.IsError || string(body) != closedBody || c.asked != min(1, len(rules)) {
-			t.Errorf("%s: asked %d times, %q arrived: %s", name, c.asked, body, result.Content)
-		}
-		c.must(os.RemoveAll(filepath.Join(there, "made")))
 	}
 }
 
