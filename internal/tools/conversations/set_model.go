@@ -43,7 +43,7 @@ func SetModelMember(store ModelSetter, qualify QualifyRouteModel, questions Ques
 	return tools.Member{Implicit: "conversation_set_model", Def: tools.ToolDefinition{
 		Name: "conversation_set_model",
 		Description: "Switch this conversation to another model and effort from its next message on; the reply you are writing finishes on the current one. " +
-			"Do it when the operator asks: it works only in a turn their message started, not in a wake, and a model paid per token is confirmed by them on a card first. Pass route_model from introspect action=list_models and effort, one of the levels list_models reports for that model (empty for the agent and Admin default). " +
+			"Do it when the operator asks: it works only in a turn their message started, not in a wake, and a model that is not on a flat plan is confirmed by them on a card first. Pass route_model from introspect action=list_models and effort, one of the levels list_models reports for that model (empty for the agent and Admin default). " +
 			"The new model reads the whole conversation again at full price, and compacts it first if it does not fit its window: on a long chat, compact before you switch.",
 		InputSchema: json.RawMessage(setModelSchema),
 	}, Handler: setModelHandler(store, qualify, questions)}
@@ -81,9 +81,10 @@ func setModelHandler(store ModelSetter, qualify QualifyRouteModel, questions Que
 		if err := seam.CheckRouteEffort(*p.Effort, &chosen); err != nil {
 			return errorResult("The model was not changed: " + err.Error()), nil
 		}
-		// Paid per token, the next message or wake is charged, starting with the whole chat again.
-		if seam.PricedPerToken(payer.VendorID, payer.IntendedClass) {
-			if err := confirmPaidSwitch(ctx, exec, call.ID, questions, chosen.VendorModelID, *p.Effort, payer.AccountLabel); err != nil {
+		// Only a flat plan cannot charge for the next message or wake. A host on this computer reads as free until
+		// its catalog lists prices, and each dispatch reads that anew, so it is confirmed like a paid one.
+		if payer.IntendedClass != seam.BillingClassSubscription || seam.PricedPerToken(payer.VendorID, payer.IntendedClass) {
+			if err := confirmChargeableSwitch(ctx, exec, call.ID, questions, chosen.VendorModelID, *p.Effort, payer.AccountLabel); err != nil {
 				return errorResult("The model was not changed: " + err.Error()), nil
 			}
 		}
@@ -94,19 +95,19 @@ func setModelHandler(store ModelSetter, qualify QualifyRouteModel, questions Que
 	}
 }
 
-// confirmPaidSwitch asks the operator about this one switch: its model, its
-// effort and the account that pays. Only their Switch returns nil.
-func confirmPaidSwitch(ctx context.Context, exec tools.ExecutionContext, callID string, questions Questions, model, effort, account string) error {
+// confirmChargeableSwitch asks the operator about this one switch: its model,
+// its effort and the account that pays. Only their Switch returns nil.
+func confirmChargeableSwitch(ctx context.Context, exec tools.ExecutionContext, callID string, questions Questions, model, effort, account string) error {
 	if questions == nil || exec.ParkForOperator == nil {
-		return fmt.Errorf("it is paid per token and the operator could not be asked")
+		return fmt.Errorf("it is not on a flat plan and the operator could not be asked")
 	}
 	resume, err := exec.ParkForOperator(ctx, callID)
 	if err != nil {
-		return fmt.Errorf("it is paid per token and the operator could not be asked: %w", err)
+		return fmt.Errorf("it is not on a flat plan and the operator could not be asked: %w", err)
 	}
 	reply, waitErr := questions.Wait(ctx, askuser.Identity{ConversationID: exec.ConversationTarget.ConversationID,
 		OperationID: exec.OperationID, ToolCallID: callID + "#set-model"}, askuser.Request{
-		Question: fmt.Sprintf("Switch this chat to %s at %s effort? %s pays for it per token, starting with this whole chat again.", model, effortName(effort), account),
+		Question: fmt.Sprintf("Switch this chat to %s at %s effort? %s is not a flat plan: it can charge per token, starting with this whole chat again.", model, effortName(effort), account),
 		Options: []askuser.Option{{Label: "Switch", Description: "Only this switch, from the next message on."},
 			{Label: "Keep the current model", Description: "Nothing changes."}}})
 	if err := resume(ctx); err != nil {
