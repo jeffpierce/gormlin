@@ -12,6 +12,7 @@ func applyCheckpointCoverage(out seam.DispatchRequest, cp *seam.ContextCheckpoin
 		if cp.WorkingOperationID != "" && e.OperationID == cp.WorkingOperationID && e.WorkingTurns != nil {
 			seq := projectSequence(*e.WorkingTurns, cp.CoveredWorkingSequence)
 			e.WorkingTurns = &seq
+			e.HostPromptAppends = seam.LiveHostPromptAppends(e.HostPromptAppends, e.WorkingTurns)
 		}
 		entries = append(entries, compactEntry(e))
 	}
@@ -22,6 +23,7 @@ func applyCheckpointCoverage(out seam.DispatchRequest, cp *seam.ContextCheckpoin
 		if cp.WorkingOperationID != "" && cp.WorkingOperationID == out.Command.OperationID {
 			seq := projectSequence(*out.WorkingTurns, cp.CoveredWorkingSequence)
 			out.WorkingTurns = &seq
+			out.HostPromptAppends = seam.LiveHostPromptAppends(out.HostPromptAppends, out.WorkingTurns)
 		} else {
 			seq := *out.WorkingTurns
 			seq.Turns = append([]seam.WorkingTurn(nil), seq.Turns...)

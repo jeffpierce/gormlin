@@ -25,6 +25,7 @@ func lastGoalAppend(appends []seam.HostPromptAppend) seam.HostPromptAppend {
 // in its own host append so no parsing of the rendered keyframe is needed.
 func (job *dispatchJob) projectGoalPrompt(req *seam.DispatchRequest) {
 	job.preserveSentHarnessKeyframe(req)
+	req.HostPromptAppends = seam.LiveHostPromptAppends(req.HostPromptAppends, req.WorkingTurns)
 	if req.Binding.ExecutionMode != seam.ExecutionModeOrdinary || req.Purpose != "" {
 		return
 	}

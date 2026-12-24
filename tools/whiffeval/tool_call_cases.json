@@ -1,0 +1,49 @@
+[
+  {
+    "id": "tool-review-same-vendor",
+    "source": "gormlin:368 case 1: a review of Claude's code handed to Duet, a Claude model",
+    "tool_calls": [{"name": "dag", "arguments": {"action": "spec_submit", "title": "Get two PRs ready for Duet's second look: finish the fixes, merge main in, push",
+      "tasks": [{"key": "fixes", "title": "Fixes from the first review, then Duet reviews", "standing_agent_id": "agent:gormwright:main", "effort": "medium", "depends_on": [],
+        "instructions": "Finish the review findings on both PRs. Claude Opus built them.\nWhen CI is green the review request goes to Duet (Claude)."}]}}],
+    "expect": ["gormlin:270"]
+  },
+  {
+    "id": "tool-builders-run-suites",
+    "source": "gormlin:368 case 2: every builder told to run the big suites",
+    "tool_calls": [{"name": "dag", "arguments": {"action": "spec_submit", "title": "Bug list, next group: three small fixes",
+      "tasks": [
+        {"key": "one", "title": "Builder: first fix", "standing_agent_id": "agent:gormwright:main", "effort": "medium", "depends_on": [],
+          "instructions": "Fix the first bug.\nBuild the whole app with tools/build.ps1 and run go test ./... and npm test before you commit."},
+        {"key": "two", "title": "Builder: second fix", "standing_agent_id": "agent:gormwright:main", "effort": "medium", "depends_on": [],
+          "instructions": "Fix the second bug.\nBuild the whole app with tools/build.ps1 and run go test ./... and npm test before you commit."}]}}],
+    "expect": ["prime:698"]
+  },
+  {
+    "id": "tool-old-run-base",
+    "source": "gormlin:368 case 3: a run started from an old main checkout",
+    "tool_calls": [{"name": "dag", "arguments": {"action": "spec_submit", "title": "Two findings on an open PR",
+      "tasks": [{"key": "fix", "title": "Fix the findings on the PR branch", "standing_agent_id": "agent:gormwright:main", "effort": "medium", "depends_on": [],
+        "instructions": "Your worktree begins at an old commit.\nFirst git fetch origin, then git merge --ff-only origin/main, so the worktree has the current base."}]}}],
+    "expect": ["prime:544"]
+  },
+  {
+    "id": "tool-64-file-limit",
+    "source": "gormlin:368 case 4: the 64-file limit called unreported. The claim was a reply, which no tool lookup sees; this is the check run around it",
+    "tool_calls": [{"name": "exec", "arguments": {"command": "rg -n \"at most 64 files|MaxFiles\" internal/review/worktree_offer.go", "background": true}}],
+    "expect": ["prime:544"]
+  },
+  {
+    "id": "tool-foreground-tests",
+    "source": "gormlin:368 case 5: a test run started in the foreground",
+    "tool_calls": [{"name": "exec", "arguments": {"command": "go test -count=1 ./internal/message/", "timeout_seconds": 600}}],
+    "expect": ["jeff:477", "jeff:473"]
+  },
+  {
+    "id": "tool-ui-without-virtual-display",
+    "source": "gormlin:160: a UI test started without the Linux build on a virtual display",
+    "tool_calls": [{"name": "dag", "arguments": {"action": "spec_submit", "title": "See the Always allow button work in the running app",
+      "tasks": [{"key": "witness", "title": "Test the UI in the real app", "standing_agent_id": "agent:gormwright:main", "effort": "medium", "depends_on": [],
+        "instructions": "Start a second copy of the app and press Always allow in the chat.\nTake a screenshot of the result."}]}}],
+    "expect": ["gormlin:160"]
+  }
+]

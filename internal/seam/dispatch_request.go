@@ -121,7 +121,10 @@ type HostPromptAppend struct {
 	RelatedGoalDigest string `json:"related_goal_digest,omitempty"`
 	// GoalPrompt marks the accepted goal's own block, or the line that ends a
 	// marked one. Rows saved before the mark lack it and count as other text.
-	GoalPrompt    bool `json:"goal_prompt,omitempty"`
+	GoalPrompt bool `json:"goal_prompt,omitempty"`
+	// ToolMemory marks Palace memories sent with a tool result. They leave the
+	// prompt with that result when a summary covers it (LiveHostPromptAppends).
+	ToolMemory    bool `json:"tool_memory,omitempty"`
 	AfterSequence uint64
 	Text          string
 }

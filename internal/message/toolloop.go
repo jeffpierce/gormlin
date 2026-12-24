@@ -86,6 +86,9 @@ type ToolLoopParams struct {
 	// Redispatch re-issues the operation once this iteration's tool
 	// results are appended to parts.
 	Redispatch Redispatch
+	// OnBatch is told of each batch's calls just before they run. It must
+	// return at once; the calls wait for it.
+	OnBatch func([]tools.ToolCall)
 	// BeforeRedispatch runs after every tool result was retained and before
 	// the next provider request. The common conversation inbox owns this boundary.
 	BeforeRedispatch func(context.Context, []seam.ContentBlock, seam.DispatchOutcome) error
@@ -170,6 +173,9 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 		// the batch carries a turn-ending call (gormlin_bugs:426). The parts,
 		// the started frames and the repeated-failure observation stay in the
 		// model's call order either way.
+		if p.OnBatch != nil {
+			p.OnBatch(outcome.ToolCalls)
+		}
 		batch := p.runToolBatch(ctx, outcome.ToolCalls, iteration, &failures, &outcome, log)
 		parts = append(parts, batch.parts...)
 		if batch.err != nil {

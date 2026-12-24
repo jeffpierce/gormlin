@@ -14,7 +14,8 @@ import (
 // 'It should stay local'). -cases names the file; by default it is
 // %LOCALAPPDATA%\gormlin\whiffeval\cases.json on Windows and
 // $XDG_DATA_HOME/gormlin/whiffeval/cases.json (~/.local/share when unset)
-// elsewhere.
+// elsewhere. tool_call_cases.json beside this file is the exception: tool calls
+// and memory ids only, no quotes (-cases tools/whiffeval/tool_call_cases.json).
 func defaultCasesPath() string {
 	if runtime.GOOS == "windows" {
 		if dir := os.Getenv("LOCALAPPDATA"); dir != "" {

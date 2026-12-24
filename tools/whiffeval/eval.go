@@ -12,6 +12,7 @@ import (
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/palacecontext"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 type evalCase struct {
@@ -27,6 +28,9 @@ type evalCase struct {
 	// finds its topic there). Ignored on -bootstrap runs: a session's first
 	// turn has no previous turn.
 	Previous *previousTurn `json:"previous,omitempty"`
+	// ToolCalls makes the case a batch of tool calls instead of a message: the
+	// host builds its cue from them (tools.PalaceCue) and Prompt is ignored.
+	ToolCalls []tools.ToolCall `json:"tool_calls,omitempty"`
 }
 
 // previousTurn is the turn before the case's prompt. Synthetic marks one
@@ -116,7 +120,16 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 			}
 			req.Previous = seam.PalacePreviousTurn{Source: source, User: c.Previous.User, Assistant: c.Previous.Assistant, Shape: c.Previous.shape()}
 		}
-		res, err := service.PreparePalaceTurnContext(ctx, req)
+		var res seam.PalaceTurnContext
+		var err error
+		if len(c.ToolCalls) > 0 {
+			var found seam.PalaceToolContext
+			if found, err = service.LookupPalaceForTools(ctx, req); found != nil {
+				res.Text, _ = found.Show()
+			}
+		} else {
+			res, err = service.PreparePalaceTurnContext(ctx, req)
+		}
 		ms := time.Since(started).Milliseconds()
 		totalMS += ms
 		maxMS = max(maxMS, ms)
@@ -173,7 +186,7 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 		fmt.Fprintf(out, "| %s | %d | %s | %s | %s |\n", label, ms, strings.Join(injected, " "), strings.Join(hits, " "), strings.Join(misses, " "))
 	}
 	all := tally{}
-	for _, kind := range []string{"round1", "paraphrase", "w2fix", "w2fix-a2", "w2fix-a3", "conversation", "w2ctx2"} {
+	for _, kind := range []string{"round1", "paraphrase", "w2fix", "w2fix-a2", "w2fix-a3", "conversation", "w2ctx2", "tool_call"} {
 		if t := tallies[kind]; t != nil {
 			fmt.Fprintf(out, "\n%s: expected-id recall %d/%d = %.1f%%; cases with >=1 expected hit: %d/%d",
 				kind, t.hit, t.expected, 100*float64(t.hit)/float64(max(1, t.expected)), t.casesHit, t.cases)
@@ -211,6 +224,11 @@ func loadCases(path string) ([]evalCase, error) {
 	var cases []evalCase
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		return nil, fmt.Errorf("labeled cases %s: %w", path, err)
+	}
+	for i, c := range cases {
+		if len(c.ToolCalls) > 0 {
+			cases[i].Prompt, cases[i].Kind = tools.PalaceCue(c.ToolCalls), "tool_call"
+		}
 	}
 	return cases, nil
 }

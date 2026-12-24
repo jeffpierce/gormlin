@@ -89,6 +89,21 @@ type palaceTurn struct {
 	history seam.Transcript
 }
 
+// automaticPalaceDatabase is the agent's personal database for its automatic
+// lookups: the configured one, else a standing agent's default.
+func automaticPalaceDatabase(definition *seam.StandingAgentDefinition, agent seam.OpaqueID) string {
+	if definition == nil {
+		return ""
+	}
+	if definition.Database != nil && *definition.Database != "" {
+		return *definition.Database
+	}
+	if definition.Standing {
+		return seam.AgentPersonalDatabaseName(agent)
+	}
+	return ""
+}
+
 // automaticPalaceText is the one definition of the Palace context a turn
 // sends: the dispatch appends it to the keyframe and the next-request estimate
 // counts the same text. An estimate logs at debug so a meter refresh leaves no
@@ -110,13 +125,7 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 	// roles and profiles retain their own precedence; the bootstrap fills an
 	// about role they leave empty from the profile a new profile's setup wrote
 	// (seam.PalaceSetupProfile), and no other role is derived.
-	database := ""
-	if turn.definition != nil && turn.definition.Database != nil {
-		database = *turn.definition.Database
-	}
-	if database == "" && turn.definition != nil && turn.definition.Standing {
-		database = seam.AgentPersonalDatabaseName(turn.cmd.StandingAgentID)
-	}
+	database := automaticPalaceDatabase(turn.definition, turn.cmd.StandingAgentID)
 	level := slog.LevelInfo
 	if estimate {
 		level = slog.LevelDebug

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // dispatchProviderRounds owns the provider/tool continuation under one accepted
@@ -47,6 +48,11 @@ func (a *Authority) dispatchProviderRounds(dispatchCtx context.Context, job *dis
 	if dispatchErr == nil && outcome.StopReason == seam.StopReasonToolUse && a.toolRegistry != nil {
 		wireSeen := 0
 		boundarySeen := 0
+		lookupCtx, endLookups := context.WithCancel(dispatchCtx)
+		defer func() {
+			endLookups()
+			a.dropToolPalace(job)
+		}()
 		looped, loopParts, toolErr := RunToolLoop(dispatchCtx, ToolLoopParams{
 			OperationID: op.operationID, MessageID: cmd.MessageID,
 			Sink: wrapped, Registry: a.toolRegistry, Log: log, Loader: job.toolLoad,
@@ -55,6 +61,12 @@ func (a *Authority) dispatchProviderRounds(dispatchCtx context.Context, job *dis
 				a.mu.Lock()
 				defer a.mu.Unlock()
 				return op.shutdownCancellation
+			},
+			OnBatch: func(calls []tools.ToolCall) {
+				// Only an ordinary turn has a tool result the host can add to.
+				if ordinaryWorking {
+					a.startToolPalaceLookup(lookupCtx, job, calls)
+				}
 			},
 			BeforeRedispatch: func(boundaryCtx context.Context, parts []seam.ContentBlock, round seam.DispatchOutcome) error {
 				var newBlocks []seam.ContentBlock
@@ -95,6 +107,7 @@ func (a *Authority) dispatchProviderRounds(dispatchCtx context.Context, job *dis
 					req.Command.Input.Blocks = append(req.Command.Input.Blocks, parts[wireSeen:]...)
 				}
 				wireSeen = len(parts)
+				a.deliverToolPalace(job, &req)
 				job.policyResponseParts = append([]seam.ContentBlock(nil), responseParts...)
 				// Adapters number their emissions from 0 per Dispatch, but the
 				// operation's stream continues across redispatches; offset the

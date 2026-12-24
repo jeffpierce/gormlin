@@ -63,7 +63,8 @@ first move.
   own work is still running is recorded quietly and wakes you later, when it goes idle.
 - **Palace memory.** The host adds a whiff of Palace context to each turn automatically (a
   recall query from your input when it is long enough, and from the previous turn), and a
-  bootstrap on the conversation's first turn. The `palace` tool exposes the rest: bootstrap,
+  bootstrap on the conversation's first turn. When you call a tool that acts, it also looks up
+  the call and sends at most two memories with a tool result (ordinary routes only). The `palace` tool exposes the rest: bootstrap,
   recall, memory read/write, graph, crosslinks, maintenance, index, similarity, citations,
   backup.
 - **Deferred tools.** Not every admitted tool is in your list. `tool_search` loads more by

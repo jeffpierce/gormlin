@@ -22,6 +22,8 @@ type topicHabituation struct {
 	seen map[string]topicShown
 }
 
+// topicShown is when a memory was shown and for which topic. A nil topic is a
+// tool call's: that memory is held back from every topic for the window.
 type topicShown struct {
 	at    time.Time
 	topic map[string]struct{}
@@ -41,7 +43,16 @@ func (h *topicHabituation) recent(session string, topic map[string]struct{}, dat
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	shown, ok := h.seen[topicHabituationKey(session, database, id)]
-	return ok && now.Sub(shown.at) < window && sameTopic(shown.topic, topic)
+	return ok && now.Sub(shown.at) < window && (shown.topic == nil || sameTopic(shown.topic, topic))
+}
+
+// recentAnyTopic reports whether this memory was shown in this session within
+// window at all, which is what a tool call asks.
+func (h *topicHabituation) recentAnyTopic(session, database string, id int64, window time.Duration, now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	shown, ok := h.seen[topicHabituationKey(session, database, id)]
+	return ok && now.Sub(shown.at) < window
 }
 
 // record marks the hits actually rendered, and prunes expired entries so the
