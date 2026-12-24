@@ -40,6 +40,8 @@ export interface BoardRow {
   /** Set on goal rows: the goal's steps, Jobs and identity. */
   readonly goal?: BoardGoal;
   readonly setupJob?: OllamaSetupJob;
+  /** Set on the row of a run that was cut off before it finished: the row says so and offers Retry. */
+  readonly cutOffRun?: DAGRunSummary;
   readonly stop: BoardStop;
   /** A command an agent ran as a tool step: its outcome went back to that agent, which may fix and rerun it,
    * so it is not a Board failure of its own (project lead, 2026-11-04: failures for commands that get redone are not a good look). */
@@ -139,7 +141,7 @@ export function dagRunRow(run: DAGRunSummary): BoardRow {
     ...(run.stop_requested && live ? word(stateFor('cancelled'), 'stopping') : base),
     task: p ? `${p.completed}/${p.total} tasks done${p.active ? `, ${p.active} active` : ''}${p.held ? `, ${p.held} held` : ''}` : 'Open the run for its tasks',
     ...(p && p.total > 0 ? { progress: { done: p.completed, total: p.total } } : {}), startedAt: run.created_at, endedAt: live ? undefined : run.ended_at,
-    conversationId: run.parent.conversation_id, noTabReason: '',
+    conversationId: run.parent.conversation_id, noTabReason: '', ...(run.state === 'interrupted' ? { cutOffRun: run } : {}),
     stop: live ? { kind: 'dag-run', run } : { kind: 'none', reason: 'This run has finished.' } };
 }
 

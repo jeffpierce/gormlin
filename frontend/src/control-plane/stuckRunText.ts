@@ -35,17 +35,17 @@ export function stuckRunText(tasks: readonly DAGTaskSnapshot[]): string {
   return `${cause}; ${names(waiting)} ${waiting.length === 1 ? 'waits' : 'wait'} on ${blockers.length === 1 ? 'it' : 'them'}.`;
 }
 
-/** The host's cause token for an attempt that was running when Gormlin closed. */
-const closedWhileRunning = (task: DAGTaskSnapshot): boolean => (task.reason ?? '').endsWith('gormlin_restarted_child_unfinished');
+/** The host's cause tokens for an attempt that was running when Gormlin closed. */
+const cutByRestart = (task: DAGTaskSnapshot): boolean => /(gormlin_restarted_child_unfinished|host_shutdown)$/.test(task.reason ?? '');
 
 /**
- * The stuck-run card's words for a run held on tasks that stopped before they finished: the sentence, and the
- * label of the one Retry that starts every one of them again. `cut` is the interrupted tasks the card can retry.
- * The sentence names Gormlin closing only when the host recorded that cause.
+ * The words for a run whose tasks stopped before they finished: the sentence, and the
+ * label of the one Retry that starts every one of them again. `cut` is the interrupted tasks that can be retried.
+ * The sentence names a restart only when the host recorded that cause.
  */
 export function interruptedRetryText(cut: readonly DAGTaskSnapshot[]): { readonly text: string; readonly label: string } | undefined {
   if (cut.length === 0) return undefined;
-  if (cut.length > 1) return { text: `${cut.length} tasks stopped before they finished.`, label: `Retry ${cut.length} interrupted tasks` };
+  if (cut.length > 1) return { text: cut.every(cutByRestart) ? `Cut off by a restart while ${cut.length} tasks were running.` : `${cut.length} tasks stopped before they finished.`, label: `Retry ${cut.length} interrupted tasks` };
   const name = taskName(cut[0]!);
-  return { text: closedWhileRunning(cut[0]!) ? `Gormlin was closed while ${name} was running.` : `${name} stopped before it finished.`, label: `Retry ${name}` };
+  return { text: cutByRestart(cut[0]!) ? `Cut off by a restart while ${name} was running.` : `${name} stopped before it finished.`, label: `Retry ${name}` };
 }

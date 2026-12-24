@@ -246,6 +246,9 @@ func refreshRunState(r *runDoc) bool {
 		// A stopped run is never held: nothing in it waits on the operator.
 		// It is stopping until its last live attempt reports, then it ends.
 		state = "held"
+		if cutOffUnfinished(r) {
+			state = "interrupted"
+		}
 	} else if failed > 0 && readyRunning == 0 && pendingAttempt == 0 && blocked == 0 {
 		state = "failed"
 	}
@@ -258,4 +261,20 @@ func refreshRunState(r *runDoc) bool {
 		r.EndedAt = now() // the worktree age policy counts from here (worktree_sweep.go)
 	}
 	return true
+}
+
+// cutOffUnfinished reports whether a run with nothing running ended because
+// tasks were cut off before they finished, as a restart does, while nothing in
+// it is held. Such a run asks no question: it ended unfinished until the agent
+// that started it, or the person, retries a task or stops it. Dependents of a
+// cut-off task keep waiting.
+func cutOffUnfinished(r *runDoc) bool {
+	cut := false
+	for _, t := range r.Tasks {
+		if t.State == "held" || t.QueuedRetry != nil || t.Reason == reasonRetryChildUnconfirmed {
+			return false
+		}
+		cut = cut || t.State == string(seam.OutcomeInterrupted)
+	}
+	return cut && !r.StopRequested
 }

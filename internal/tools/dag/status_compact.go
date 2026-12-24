@@ -12,7 +12,7 @@ const reportBound = 800
 const compactSchema = "gormlin.dag-status.compact.v1"
 
 // compactStatus is what status returns for a run_id unless detail=true: the run header, one small
-// object per task, and why the run is held when no hold record explains it.
+// object per task, why the run is held when no hold record explains it, and what a cut-off run needs.
 type compactStatus struct {
 	Schema       string                 `json:"schema_version"`
 	View         string                 `json:"view"`
@@ -182,8 +182,12 @@ func blockers(t seam.DAGTaskSnapshot, byKey map[string]seam.DAGTaskSnapshot) []b
 	return out
 }
 
-// whyHeld explains a held run whose holds list is empty, so "held" never shows without a reason.
+// whyHeld explains a held run whose holds list is empty, so "held" never shows without a reason,
+// and says what a cut-off run needs from the agent that started it.
 func whyHeld(run *seam.DAGRunSnapshot, blocked []blockedTask, holds int) string {
+	if run.State == seam.DAGStateInterrupted {
+		return "work was cut off before it finished and nothing continues it: retry each interrupted task (its task_id), or stop_run to close the run"
+	}
 	if run.State != seam.DAGStateHeld || holds > 0 {
 		return ""
 	}

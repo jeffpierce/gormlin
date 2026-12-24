@@ -8,9 +8,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A task whose attempt was cut off when Gormlin closed holds its run. The
+// A task whose attempt was cut off when Gormlin closed ends its run interrupted. The
 // person, or the agent that started the run, starts it again with one retry:
-// a new attempt is admitted and the run no longer waits. Any other agent is
+// a new attempt is admitted and the run goes on. Any other agent is
 // refused, and an attempt that still runs is never raced.
 func TestInterruptedTaskIsRetriedDirectly(t *testing.T) {
 	f := newRetryFixture(t)
@@ -26,8 +26,8 @@ func TestInterruptedTaskIsRetriedDirectly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.State != "held" || run.task("task").State != "interrupted" {
-		t.Fatalf("an interrupted attempt must hold its run: run %s, task %s", run.State, run.task("task").State)
+	if run.State != "interrupted" || run.task("task").State != "interrupted" {
+		t.Fatalf("a cut-off attempt must end its run interrupted, not held: run %s, task %s", run.State, run.task("task").State)
 	}
 
 	if _, err = f.retry("task", first, "op-other"); refusalCause(err) != "retry_not_parent" {
@@ -60,8 +60,8 @@ func TestInterruptedTaskIsRetriedDirectly(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := run.task("task")
-	if run.State == "held" || len(task.Attempts) != 2 || task.Current != out.AttemptID || task.State != "pending" {
-		t.Fatalf("the retry must admit a new attempt and release the run: run %s, task %s, attempts %d", run.State, task.State, len(task.Attempts))
+	if run.State != "running" || len(task.Attempts) != 2 || task.Current != out.AttemptID || task.State != "pending" {
+		t.Fatalf("the retry must admit a new attempt and set the run going: run %s, task %s, attempts %d", run.State, task.State, len(task.Attempts))
 	}
 	ruling := task.Attempts[1].Operator
 	if ruling == nil || ruling.Actor != rulerParentAgent || !strings.Contains(ruling.Reason, "outcome is unknown") {

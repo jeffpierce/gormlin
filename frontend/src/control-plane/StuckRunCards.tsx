@@ -24,7 +24,7 @@ export interface StuckRunCardsProps {
 }
 
 /** One read of the run's tasks per run revision, so the card follows the run without a poll of its own. */
-function useRunTasks(client: HostClient, run: DAGRunSummary): { readonly tasks: readonly DAGTaskSnapshot[] | undefined } {
+export function useRunTasks(client: HostClient, run: DAGRunSummary): { readonly tasks: readonly DAGTaskSnapshot[] | undefined } {
   const [tasks, setTasks] = useState<readonly DAGTaskSnapshot[]>();
   useEffect(() => {
     let current = true;
@@ -37,8 +37,8 @@ function useRunTasks(client: HostClient, run: DAGRunSummary): { readonly tasks: 
   return { tasks };
 }
 
-/** The card's Retry: one click starts every interrupted task of the run again, in turn; the first refusal stops it and is shown in the host's words. The card leaves once the run is no longer held. */
-function useRetryInterrupted(client: HostClient, runId: string) {
+/** Retry of a cut-off run: one click starts every interrupted task of the run again, in turn; the first refusal stops it and is shown in the host's words. */
+export function useRetryInterrupted(client: HostClient, runId: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const retry = async (cut: readonly DAGTaskSnapshot[]) => {
@@ -51,17 +51,23 @@ function useRetryInterrupted(client: HostClient, runId: string) {
   return { busy, error, retry };
 }
 
+/** The run's interrupted tasks that a Retry can start again. */
+export const cutOffTasks = (tasks: readonly DAGTaskSnapshot[] | undefined): readonly DAGTaskSnapshot[] => tasks?.filter((task) => {
+  const current = task.attempts.find((attempt) => attempt.attempt_id === task.current_attempt_id);
+  return task.state === 'interrupted' && attemptRetryable(task, current) && !isLocalAbandonment(current);
+}) ?? [];
+
+/** Why the run stopped or waits, from its tasks. */
+export const stoppedText = (tasks: readonly DAGTaskSnapshot[], retry: { readonly text: string } | undefined): string =>
+  retry && !tasks.some((task) => task.state === 'failed' || task.state === 'cancelled') ? retry.text : stuckRunText(tasks);
+
 function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { readonly client: HostClient; readonly run: DAGRunSummary; readonly onOpenRun: (runId: string) => void; readonly onStopRun: (run: DAGRunSummary) => void; readonly stopping: boolean; readonly error?: string }): ReactElement {
   const { tasks } = useRunTasks(client, run);
   const retrying = useRetryInterrupted(client, run.run_id);
-  const cut = tasks?.filter((task) => {
-    const current = task.attempts.find((attempt) => attempt.attempt_id === task.current_attempt_id);
-    return task.state === 'interrupted' && attemptRetryable(task, current) && !isLocalAbandonment(current);
-  }) ?? [];
+  const cut = cutOffTasks(tasks);
   const retry = interruptedRetryText(cut);
-  const onlyCut = retry !== undefined && !tasks?.some((task) => task.state === 'failed' || task.state === 'cancelled');
   // Until the run's tasks are read the card says only that the run waits on the person; how the read went is not shown.
-  const why = tasks ? (onlyCut && retry ? retry.text : stuckRunText(tasks)) : undefined;
+  const why = tasks ? stoppedText(tasks, retry) : undefined;
   const name = run.title || run.run_id;
   // The card's menu: its Open run and Stop run buttons under their own conditions, and the run's id.
   const menu = useRowMenu({ surface: 'board', kind: 'stuck_run', state: run.state, id: run.run_id, label: `Run actions for ${name}` },
