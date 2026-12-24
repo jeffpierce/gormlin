@@ -75,9 +75,6 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		if err != nil {
 			return tools.ToolResult{}, snapshotReadError(ctx, action, kind, "extract", err)
 		}
-		if stepLeftDocument(ctx, extraction.Context) {
-			return tools.ToolResult{}, pageReplaced(action)
-		}
 		// The URL the walk reports is the document it actually read; one
 		// outside the project read boundary is refused before it is stored.
 		if tools.ReadBoundaryFrom(ctx) != nil {

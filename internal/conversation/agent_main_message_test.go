@@ -42,10 +42,6 @@ func TestAgentMainMessageBatchesAtTurnEnd(t *testing.T) {
 		return item
 	}
 	first, second, third := send(), send(), send()
-	boundary, err := s.PrepareInboxTurn(ctx, seam.LiveControlTarget{Conversation: main}, 0)
-	if err != nil || len(boundary.Items) != 0 {
-		t.Fatalf("agent messages crossed tool boundary: %+v, %v", boundary, err)
-	}
 	operator, err := s.SubmitInbox(ctx, localGateCommand(main.ConversationID))
 	if err != nil {
 		t.Fatal(err)

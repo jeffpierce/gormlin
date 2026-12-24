@@ -2,22 +2,21 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 
-	"github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/browser/dom"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The native read renderer treats this prefix as data, never as JS. An empty
-// selector asks only for the context, without entering the page.
-const selectorProbe = "gormlin:selector:"
-
-func (d cefDOM) BatchProbe(ctx context.Context, expected *seam.BrowserReadContext, selector string) (string, seam.BrowserReadContext, error) {
-	if err := cef.CheckInputGuard(ctx); err != nil {
-		return "", seam.BrowserReadContext{}, err
-	}
-	return d.hostAdapter.nativeRead(ctx, expected, selectorProbe+selector)
+func batchProbe(ctx context.Context, read dom.NativeEvaluator, selector string) (string, seam.BrowserReadContext, error) {
+	quoted, _ := json.Marshal(selector) // "" asks only which document is shown
+	return read(ctx, nil, `(function(s){if(!s)return"ok";try{return document.querySelector(s)===null?"missing":"matched"}catch(e){return"invalid"}})(`+string(quoted)+`)`)
 }
 
-func (d headlessDOM) BatchProbe(ctx context.Context, expected *seam.BrowserReadContext, selector string) (string, seam.BrowserReadContext, error) {
-	return d.surface.nativeRead(ctx, expected, selectorProbe+selector)
+func (d cefDOM) BatchProbe(ctx context.Context, selector string) (string, seam.BrowserReadContext, error) {
+	return batchProbe(ctx, d.hostAdapter.nativeRead, selector)
+}
+
+func (d headlessDOM) BatchProbe(ctx context.Context, selector string) (string, seam.BrowserReadContext, error) {
+	return batchProbe(ctx, d.surface.nativeRead, selector)
 }

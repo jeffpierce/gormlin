@@ -230,9 +230,6 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string,
 			"operation_id", operationID, "tool_call_id", toolCallID, "cause", err)
 		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "browser capture failed: "+err.Error(), err)
 	}
-	if err := f.confirmStepDocument(ctx, "screenshot"); err != nil {
-		return tools.ToolResult{}, err
-	}
 	if tied {
 		if err := f.confirmCapturedDocument(ctx, "screenshot", before); err != nil {
 			return tools.ToolResult{}, err

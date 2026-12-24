@@ -16,11 +16,9 @@ typedef struct {
   unsigned short frame_id[READ_FRAME_CAP];
   unsigned short context_id[READ_TOKEN_CAP];
   cef_v8context_t* context;
-  cef_v8value_t* selector_probe;
   cef_v8value_t* input_observer;
 } read_context_slot_t;
 
-void render_install_selector_probe(read_context_slot_t* slot);
 extern unsigned short g_renderer_id[READ_TOKEN_CAP];
 extern int g_renderer_len;
 int render_browser_id(cef_browser_t* browser);

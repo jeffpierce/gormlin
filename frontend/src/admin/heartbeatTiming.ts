@@ -43,4 +43,4 @@ export const timingLabel = (s: Pick<HeartbeatSchedule, 'cron' | 'interval_second
 
 /** The saved trigger settings in words, for the schedule row's secondary detail. */
 export const triggerRules = (t: HeartbeatTrigger): string =>
-  `${t.min_gap_seconds > 0 ? `At most once every ${t.min_gap_seconds} seconds` : 'No minimum gap between runs'}. If the agent is busy: ${t.while_busy === 'hold' ? 'it runs after the current turn' : 'it is skipped'}.`;
+  `${t.min_gap_seconds > 0 ? `At most once every ${t.min_gap_seconds} seconds` : 'No minimum gap between runs'}. If the agent is busy: ${t.while_busy === 'hold' ? 'it gets the change at its next tool call' : 'it is skipped'}.`;

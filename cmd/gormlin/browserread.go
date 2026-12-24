@@ -192,10 +192,10 @@ func readTargetValue(ctx context.Context, read dom.NativeEvaluator, target brows
 
 // Evaluate and SelectOption are the agent page-script port (browser tool
 // evaluate / select_option). They run in the active tab's main frame.
-func (d cefDOM) Evaluate(ctx context.Context, script string) (dom.Evaluation, error) {
-	return dom.NativeEvaluate(ctx, d.hostAdapter.nativeRead, script)
+func (d cefDOM) Evaluate(ctx context.Context, expected *seam.BrowserReadContext, script string) (dom.Evaluation, error) {
+	return dom.NativeEvaluate(ctx, d.hostAdapter.nativeRead, expected, script)
 }
 
-func (d cefDOM) SelectOption(ctx context.Context, selector, optionText, optionValue, matchMode string) (dom.OptionSelection, error) {
-	return dom.NativeSelectOption(ctx, d.hostAdapter.nativeRead, selector, optionText, optionValue, matchMode)
+func (d cefDOM) SelectOption(ctx context.Context, expected *seam.BrowserReadContext, selector, optionText, optionValue, matchMode string) (dom.OptionSelection, error) {
+	return dom.NativeSelectOption(ctx, d.hostAdapter.nativeRead, expected, selector, optionText, optionValue, matchMode)
 }
