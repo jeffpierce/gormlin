@@ -65,6 +65,9 @@ type DAGTaskSnapshot struct {
 	// GatedBy names the held task a pending task waits behind, directly or
 	// through other waiting tasks; absent when nothing it waits on is held.
 	GatedBy OpaqueID `json:"gated_by,omitempty"`
+	// WorktreeHeld says the worktree of the task's next start could not be made and the
+	// task waits for a Retry or a Cancel. That start has no attempt; the task may have none.
+	WorktreeHeld bool `json:"worktree_held,omitempty"`
 }
 type DAGRunSummary struct {
 	StopRequested bool                   `json:"stop_requested"`

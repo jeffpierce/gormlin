@@ -128,6 +128,7 @@ func (s *Store) recordCancel(decision StopDecision) (seam.DAGMutation, error) {
 			}
 			task.State, task.Reason = "cancelled", cause
 			task.MergeConflict = nil
+			task.endWorktreeHold()
 			r.appendLog("task_cancelled", string(task.ID), "", cause, "")
 			refreshRunState(r)
 			r.touch()
@@ -147,6 +148,16 @@ func (s *Store) recordCancel(decision StopDecision) (seam.DAGMutation, error) {
 			return err
 		}
 		out.AttemptID = a.ID
+		if heldForWorktree(t) {
+			// The attempt a review ordered never started; the current one is over.
+			t.State, t.Reason, t.Pending = "cancelled", reasonCancelledWhileHeld, nil
+			t.endWorktreeHold()
+			r.appendLog("task_cancelled", string(t.ID), string(a.ID), reasonCancelledWhileHeld, "")
+			refreshRunState(r)
+			r.touch()
+			out.Disposition = "cancelled"
+			return nil
+		}
 		if t.waitingToRetry() {
 			// The attempt already failed and the host is only waiting to start another: the cancel ends the wait.
 			cancelTransientWait(r, t, a)

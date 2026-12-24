@@ -1,9 +1,9 @@
 package dagcontrol_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -22,6 +22,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	toolsdag "github.com/jeffpierce/gormlin/internal/tools/dag"
+	"github.com/jeffpierce/gormlin/internal/tools/daghold"
 	"github.com/jeffpierce/gormlin/internal/tools/taskcomplete"
 	"github.com/jeffpierce/gormlin/internal/workexecution"
 )
@@ -54,6 +55,7 @@ type turnRig struct {
 	parked        string             // a tool call that reads as a worker waiting for an answer
 	early         func(*turnRig)     // runs before the work executor starts and settles what a restart left
 	workspace     *rigWorkspace      // the runs' git repository, when a test gives one
+	folder        string             // the general workspace folder; the data root unless a test names another
 }
 
 type rigOption func(*turnRig)
@@ -119,6 +121,7 @@ func openTurnRig(t testing.TB, root string, script map[string][]reply, options .
 		}})
 	fatal(err)
 	r.conversations.SetTaskTurnOwner(r.store)
+	r.conversations.SetDAGNoticeOwner(r.store.ParentNoticeLost, r.store.ParentNoticeOver)
 	r.conversations.SetDAGWorkerTargetQualifier(r.store.QualifyWorkerTarget)
 	switch held := r.turns.(type) {
 	case nil:
@@ -174,20 +177,15 @@ func (r *turnRig) startMessages(revision uint64, desc providerconfig.RouteTypeDe
 		return "probed", nil
 	})
 	registry.RegisterJobsWorkerTool(taskcomplete.Definition(), taskcomplete.Handler(r.store))
-	registry.MustMountFamily(tools.DAGFamily, tools.Member{Def: toolsdag.Definition(), Handler: toolsdag.Handler(toolsdag.Config{Lifetime: r.ctx, Store: r.conversations, Control: r.store, Endpoint: r.endpoint, ReadConfig: r.configuration.Read, Reports: r.store})})
+	registry.MustMountFamily(tools.DAGFamily, tools.Member{Def: toolsdag.Definition(), Handler: toolsdag.Handler(toolsdag.Config{Lifetime: r.ctx, Store: r.conversations, Control: r.store, Endpoint: r.endpoint, ReadConfig: r.configuration.Read, Reports: r.store, QualifyRouteModel: r.qualifyRoute})})
+	registry.MustMountFamily(tools.DAGFamily, tools.Member{Implicit: "task_hold", Wait: []string{"task_hold"}, Def: daghold.Definition(), Handler: daghold.Handler(rigHolds{r})})
 	r.workspace.mount(r, registry)
 	r.messages = message.New(message.Config{Runtime: runtime, Store: r.conversations, Journal: r.conversations, LiveControls: r.conversations, UsageStore: rigUsage{}, Classifier: rigClassifier{}, Tools: registry, Logger: r.log, ReadConversationWorkspace: r.conversations,
 		ConfigRevision: seam.ConfigRevisionInt(int64(revision)),
 		ReadAdmissionConfig: func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
-			return seam.ConfigRevisionInt(int64(revision)), seam.GeneralSettings{DefaultPermissionTier: r.tier, WorkspaceRoot: r.root}, nil
+			return seam.ConfigRevisionInt(int64(revision)), seam.GeneralSettings{DefaultPermissionTier: r.tier, WorkspaceRoot: cmp.Or(r.folder, r.root)}, nil
 		},
-		ReadRouteModelChoice: func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError) {
-			metadata, err := config.RouteModelMetadata(r.configuration.Current().Config, r.route.RouteModelIntent)
-			if err != nil {
-				t.Error(err)
-			}
-			return *r.route, metadata, nil
-		}})
+		ReadRouteModelChoice: r.qualifyRoute})
 	t.Cleanup(r.messages.Close)
 }
 
@@ -201,7 +199,7 @@ func (r *turnRig) submit(tasks ...seam.DAGTaskSpec) seam.OpaqueID {
 	}
 	r.parent = seam.AttachmentCoordinate{Endpoint: r.endpoint, AttachmentID: created.Attachment.AttachmentID, AttachmentRevision: created.Attachment.Revision, ConversationID: created.Conversation.ConversationID}
 	for i := range tasks {
-		tasks[i].Title, tasks[i].StandingAgentID, tasks[i].RouteModel = "Task "+tasks[i].Key, seam.StandingAgentID, r.route
+		tasks[i].Title, tasks[i].StandingAgentID, tasks[i].RouteModel = "Task "+tasks[i].Key, cmp.Or(tasks[i].StandingAgentID, seam.StandingAgentID), r.route
 		tasks[i].Instructions = "BRIEF " + tasks[i].Key + ". Do the work."
 	}
 	run, err := r.store.CreateDAG(r.ctx, seam.DAGCreateCommand{AttachmentCoordinate: r.parent, CommandID: seam.NewOpaqueID(), ExpectedHeadID: created.Conversation.HeadID,
@@ -253,12 +251,6 @@ func (r *turnRig) until(what string, done func() bool) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-}
-
-func (r *turnRig) untilState(id seam.OpaqueID, key string, state seam.DAGTaskState) seam.DAGTaskSnapshot {
-	r.t.Helper()
-	r.until(fmt.Sprintf("task %s %s", key, state), func() bool { return r.task(id, key).State == state })
-	return r.task(id, key)
 }
 
 // wakes are the child results waiting for or delivered to the run's parent.

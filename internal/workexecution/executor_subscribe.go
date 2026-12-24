@@ -13,6 +13,8 @@ func (e *Executor) subscribe(cfg Config) []string {
 		switch change {
 		case conversation.WorkChangeCapture:
 			// This executor is the capturer: a capture it did not make (a child settled at start) owes it nothing.
+		case conversation.WorkChangeMain:
+			// A run notice for that agent is the DAG executor's to send.
 		case conversation.WorkChangeInbox:
 			e.owe(owed{inbox: true}, string(change), false)
 		case conversation.WorkChangeUnarchive:

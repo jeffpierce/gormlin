@@ -35,7 +35,6 @@ export function DAGJobsTaskDetails({ client, run, task, agents, hasHold, taskAct
   const [openError, setOpenError] = useState<{ readonly conversationId: string; readonly message: string } | null>(null);
   const actionMatches = taskActions.scope === null || (taskActions.scope.run_id === run.run_id && taskActions.scope.task_id === task.task_id);
   const runControl = (action: 'cancel' | 'retry') => {
-    if (!current) return;
     void taskActions.issue(taskControlCommand(run.run_id, task.task_id, action));
   };
   const openChild = async (conversationId: string) => {

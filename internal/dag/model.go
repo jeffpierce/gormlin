@@ -42,7 +42,7 @@ type runDoc struct {
 	Tasks              []*taskDoc                         `json:"tasks"`
 	Edges              []edgeDoc                          `json:"edges"`
 	Cancels            []*cancelDoc                       `json:"cancels,omitempty"`
-	HoldWakes          []holdWake                         `json:"-"` // emitted only after this mutation's run write commits
+	HoldWakes          []holdWake                         `json:"parent_notices,omitempty"` // what the parent is told about this run (hold_wake.go)
 	Holds              []*holdDoc                         `json:"holds,omitempty"`
 	Logs               []logDoc                           `json:"logs,omitempty"`
 	NextLog            int64                              `json:"next_log"`
@@ -76,7 +76,8 @@ type taskDoc struct {
 	Retry         *transientRetryDoc `json:"transient_retry,omitempty"`
 	MergeConflict *mergeConflictDoc  `json:"merge_conflict,omitempty"`
 	// Salt the next hold with this receipt even if a refreshed fold was clean.
-	LastMergeRefreshID seam.OpaqueID `json:"last_merge_refresh_id,omitempty"`
+	LastMergeRefreshID seam.OpaqueID    `json:"last_merge_refresh_id,omitempty"`
+	WorktreeHold       *worktreeHoldDoc `json:"worktree_hold,omitempty"` // the starts that failed to make their worktree
 }
 
 type attemptDoc struct {

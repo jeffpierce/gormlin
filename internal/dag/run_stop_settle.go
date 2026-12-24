@@ -72,6 +72,7 @@ func settleStoppedTasks(r *runDoc) []string {
 			continue
 		}
 		t.State, t.Reason, t.Pending, t.MergeConflict = "cancelled", reason, nil, nil
+		t.endWorktreeHold()
 		r.appendLog("task_cancelled", string(t.ID), string(t.Current), reason, "")
 		reasons = append(reasons, reason)
 	}
