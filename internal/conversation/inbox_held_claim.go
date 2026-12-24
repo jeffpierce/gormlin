@@ -11,15 +11,16 @@ func (s *Store) inboxDeliveryWrite(ctx context.Context, r *inboxRecord, item sea
 	case seam.InboxStateFailed, seam.InboxStateCancelled, seam.InboxStateRemoved:
 		return func() error { return s.persistInboxDelivery(ctx, item, r.replay) }
 	case seam.InboxStatePending:
-		if id := r.deliveryClaimID; cause == seam.CauseGoalNotActive && id != "" {
+		if id := r.deliveryClaimID; id != "" {
 			return func() error { return s.abortHeldInboxClaim(ctx, item, id) }
 		}
 	}
 	return nil
 }
 
-// A goal hold before issue proves this exact claim never reached the provider.
-// Match the original claim so source recovery can replay it after a restart.
+// An item put back to pending never reached the model: a goal held it, no
+// request carried it, or the provider refused the one that did. Match
+// the original claim so source recovery can replay it after a restart.
 func (s *Store) abortHeldInboxClaim(ctx context.Context, item seam.InboxItem, claim seam.OpaqueID) error {
 	if item.Origin == seam.InboxOriginGoal {
 		files, err := settledFiles(s.transcriptFiles)

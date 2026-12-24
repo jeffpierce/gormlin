@@ -229,6 +229,10 @@ func (r *Runtime) GoalForContinuationInboxItem(ctx context.Context, id seam.Opaq
 func (r *Runtime) ListPendingGoalContinuationInboxes(ctx context.Context, p, a seam.OpaqueID, limit int) ([]seam.GoalContinuationInboxBinding, error) {
 	return r.store.ListPendingGoalContinuationInboxes(ctx, p, a, limit)
 }
+func (r *Runtime) AdoptDeliveredGoal(goal, operation, conversation seam.OpaqueID) error {
+	return r.store.AdoptDeliveredGoal(goal, operation, conversation)
+}
+
 func (r *Runtime) RecordGoalContinuationAdmission(ctx context.Context, a seam.GoalContinuationAdmission) error {
 	return r.store.RecordGoalContinuationAdmission(ctx, a)
 }
