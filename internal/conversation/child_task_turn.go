@@ -158,6 +158,9 @@ func (s *Store) ResumeOpenTask(ctx context.Context, producer *WorkProducer, orig
 	if !ok {
 		return false, nil
 	}
+	if _, err := s.readExecutionEnrollment(origin); err == nil {
+		return false, nil
+	}
 	st.mu.Lock()
 	rec, found := st.origins[origin]
 	st.mu.Unlock()
