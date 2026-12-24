@@ -67,6 +67,11 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 		if tally.step(reached, stepErr) {
 			return stepErr // a later yield: what was admitted or held stays committed
 		}
+		var notMade worktreeNotMade
+		if errors.As(stepErr, &notMade) {
+			tally.hold(s.holdStepForWorktree(ctx, runID, st.task, notMade.error))
+			continue
+		}
 		var typedErr seam.TypedError
 		if !errors.As(stepErr, &typedErr) {
 			continue

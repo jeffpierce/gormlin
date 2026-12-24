@@ -22,13 +22,16 @@ const finishedTaskStates = new Set(['completed', 'failed', 'cancelled', 'interru
 export const hasQueuedRetry = (task: DAGTaskSnapshot | undefined): boolean =>
   task?.reason === 'retry_queued' || task?.reason === 'retry_worktree_unconfirmed';
 
+/** True when the worktree of the task's next start could not be made. That start has no attempt, so the task's own field says it. */
+const heldForWorktree = (task: DAGTaskSnapshot): boolean => task.state === 'held' && task.worktree_held === true;
+
 /**
- * True while there is something left to cancel: the current attempt is unfinished and the task has not ended. It is
+ * True while there is something left to cancel: the task is held for its worktree, or the current attempt is unfinished and the task has not ended. It is
  * not false because a cancel or a run Stop was already requested, a hold is open, or the last read failed: the host
  * acts on the current attempt at once and a repeat answers lready_cancelling.
  */
 export function attemptCancelable(task: DAGTaskSnapshot, attempt: DAGAttemptSnapshot | undefined): boolean {
-  return hasQueuedRetry(task) || (attempt !== undefined && ['pending', 'ready', 'running', 'held'].includes(attempt.state) && !finishedTaskStates.has(task.state));
+  return hasQueuedRetry(task) || heldForWorktree(task) || (attempt !== undefined && ['pending', 'ready', 'running', 'held'].includes(attempt.state) && !finishedTaskStates.has(task.state));
 }
 
 /** Task reasons of a Stop, or of a cancel of a held task, that settled the task with nothing running. */
@@ -37,10 +40,12 @@ const settledWithNothingRunning = new Set(['run_stopped_after_interruption', 'ru
 /**
  * True when the task's current attempt can start again as a new attempt: it failed, was cancelled, or was
  * interrupted (its turn ended without a result; the retry accepts that its outcome is unknown), or a Stop settled
- * the task with nothing running. Retrying a task of a stopped run reopens the run.
+ * the task with nothing running. Retrying a task of a stopped run reopens the run. A task held for its worktree starts
+ * again without an attempt to replace; the host refuses a retry of a completed attempt.
  */
 export function attemptRetryable(task: DAGTaskSnapshot, attempt: DAGAttemptSnapshot | undefined): boolean {
-  if (hasQueuedRetry(task) || attempt === undefined) return false;
+  if (heldForWorktree(task)) return true;
+  if (hasQueuedRetry(task) || attempt === undefined || attempt.state === 'completed') return false;
   return ['failed', 'cancelled', 'interrupted'].includes(attempt.state) || (task.state === 'cancelled' && settledWithNothingRunning.has(task.reason ?? ''));
 }
 

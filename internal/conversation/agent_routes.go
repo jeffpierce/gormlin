@@ -12,6 +12,8 @@ import (
 
 const agentRouteAction = "agent-route-select"
 
+const agentRouteMissing = "agent_route_missing"
+
 // agentRoute reads one standing agent's route; errNotFound means none was set.
 func agentRoute(ctx context.Context, id seam.OpaqueID) (seam.StandingRoute, error) {
 	if id == "" || !boundedIdentity(string(id), 512) {
@@ -26,7 +28,7 @@ func agentRoute(ctx context.Context, id seam.OpaqueID) (seam.StandingRoute, erro
 func (s *Store) ReadAgentRoute(ctx context.Context, id seam.OpaqueID) (seam.StandingRoute, error) {
 	route, err := agentRoute(ctx, id)
 	if errors.Is(err, errNotFound) {
-		return seam.StandingRoute{}, catalogError(seam.CodeAgentUnavailable, "agent_route_missing", "The standing-agent has no canonical conversation route.")
+		return seam.StandingRoute{}, catalogError(seam.CodeAgentUnavailable, agentRouteMissing, "The standing-agent has no canonical conversation route.")
 	}
 	return route, err
 }

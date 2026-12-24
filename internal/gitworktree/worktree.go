@@ -22,8 +22,9 @@ type Worktree struct {
 // branch and path must not exist: a name collision means two attempts were
 // given one name, which is reported, never reused. A failed add fails here
 // with git's error and the path length (Windows long-path failures name
-// themselves), after removing only a branch this call itself created. Once
-// added, the source checkout's ignored CLAUDE.md and AGENTS.md are copied in
+// themselves). Nothing is removed then: another Git process may have made what
+// is at that path or branch, so the next start takes another name. Once added,
+// the source checkout's ignored CLAUDE.md and AGENTS.md are copied in
 // (copyInstructions); a failed copy is logged and never fails the add.
 func Create(ctx context.Context, log *slog.Logger, base Base, path, branch string) (Worktree, error) {
 	if !filepath.IsAbs(path) {
@@ -37,16 +38,11 @@ func Create(ctx context.Context, log *slog.Logger, base Base, path, branch strin
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return Worktree{}, fail("worktree_parent", "Cannot create the worktree parent directory: %v", err)
 	}
-	_, existed, err := branchTip(ctx, log, base.Repo, branch)
-	if err != nil {
-		return Worktree{}, fail("worktree_branch_unreadable", "Cannot read branch %q before creating its worktree: %v", branch, err)
-	}
-	if _, err = runRequest(ctx, log, hostgit.Request{Dir: base.Repo, NewWorktree: path, Args: []string{"worktree", "add", "-b", branch, path, base.Commit}}); err != nil {
+	if _, err := runRequest(ctx, log, hostgit.Request{Dir: base.Repo, NewWorktree: path, Args: []string{"worktree", "add", "-b", branch, path, base.Commit}}); err != nil {
 		if log != nil {
 			log.Warn("git worktree add failed", "module", "gitworktree", "repo", base.Repo, "branch", branch, "path", path,
-				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error(), "effect", "worktree outcome unconfirmed; cleanup pending")
+				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error(), "effect", "what the add left stays; the next start uses another name")
 		}
-		cleanupFailedAdd(ctx, log, base, path, branch, existed)
 		return Worktree{}, fail("worktree_add", "Cannot create worktree %q (path length %d) on branch %q: %v", path, PathLength(path), branch, err)
 	}
 	if err := guardCheckoutReparsePoints(ctx, log, path, "setup"); err != nil {
@@ -141,6 +137,22 @@ func uncommittedPaths(ctx context.Context, log *slog.Logger, path string, allowO
 		}
 	}
 	return count, output, nil
+}
+
+// branchTip is the commit refs/heads/<branch> names; found is false when no
+// such branch exists. The ref name is matched exactly, never as a prefix.
+func branchTip(ctx context.Context, log *slog.Logger, repo, branch string) (tip string, found bool, err error) {
+	ref := "refs/heads/" + branch
+	out, err := run(ctx, log, repo, "for-each-ref", "--format=%(refname) %(objectname)", ref)
+	if err != nil {
+		return "", false, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if name, sha, ok := strings.Cut(line, " "); ok && name == ref {
+			return sha, true, nil
+		}
+	}
+	return "", false, nil
 }
 
 // BranchTip is the commit branch names in repo, or "" when there is no such branch.

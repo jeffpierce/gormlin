@@ -127,6 +127,9 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 	if mergeWake {
 		inputSequence = mergeWakeOperatorSequence(f, conversation)
 	}
+	if err := s.takeBackSettledNotices(ctx, f, a); err != nil {
+		return nil, err
+	}
 	started := time.Now()
 	files, writeErr := settledFiles(s.transcriptFiles)
 	for i := range a.steps {

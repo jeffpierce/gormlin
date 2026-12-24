@@ -96,6 +96,6 @@ func (s *Store) armUnstartedAttempts(run *runDoc, seen []observed) {
 		if a == nil || a.Reason == reasonDispatchStalled || s.stall.hasWarned(a.ID) || t.State != "pending" || !dispatchUnstarted(run, t, a, o) {
 			continue
 		}
-		s.armDispatchStall(run.RunID, a.ID, admittedAt(a))
+		s.armDispatchStall(run.RunID, a.ID, s.stallClock(a))
 	}
 }
