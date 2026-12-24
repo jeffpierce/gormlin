@@ -75,6 +75,9 @@ func TestLocalReadRules(t *testing.T) {
 				if (test == "expanded" || test == "other_name") && route != "review_publish" {
 					continue
 				}
+				if test == "no_conversation" && route == "review_publish" {
+					continue // publish refuses a call without a conversation before it looks at a path
+				}
 				t.Run(string(tier)+"/"+route+"/"+test, func(t *testing.T) {
 					path := "hidden-folder/x.txt"
 					if test == "link" {
