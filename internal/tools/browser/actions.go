@@ -169,6 +169,7 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 	inputCtx, dispatchID := withInputDispatch(seam.WithBrowserInputContext(ctx, target.Context), "type_into_selector", append(targetRectAttrs(target),
 		slog.Int("selector_len", len(selector)), slog.Bool("submit", submit))...)
 
+	sent := 0
 	delta, measured, injectErr := measureCursorDelta(func() error {
 		// Click to focus, then key events per rune; Enter last when submit.
 		if err := f.Host.MouseMove(inputCtx, cx, cy); err != nil {
@@ -181,6 +182,7 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 			if err := f.Host.Key(inputCtx, KeyEvent{Character: r}); err != nil {
 				return fmt.Errorf("key event failed: %w", err)
 			}
+			sent++
 		}
 		if submit {
 			return f.Host.Key(inputCtx, KeyEvent{IsEnter: true})
@@ -191,10 +193,14 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 		slog.DebugContext(ctx, "browser cursor measurement failed", "module", FamilyModule, "effect", "no visual cursor was drawn; the action itself proceeded", "action", "type_into_selector")
 	}
 	if injectErr != nil {
+		if changed := pageChangedWhileTyping(injectErr, sent, text); changed != nil {
+			return tools.ToolResult{}, changed
+		}
 		return tools.ToolResult{}, hostInputError("type_into_selector", "host-injected type failed", injectErr)
 	}
 
-	outcome, delivery := inputOutcome(f.Host)
+	// Keys are sent, not confirmed one by one: the field is read back below.
+	outcome, delivery := "issued", "field_read_back"
 	result := actionResult{Action: "type_into_selector", Outcome: outcome, URL: target.URL, Title: target.Title}
 	f.readInputValue(ctx, target, selector, &result)
 	slog.InfoContext(ctx, "browser input "+outcome, "module", FamilyModule, "action", "type_into_selector",

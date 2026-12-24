@@ -13,7 +13,8 @@ import (
 
 // sendUnobservedInput bounds the native send without claiming renderer
 // delivery. Withdrawal and the send compete for the same claim, even when
-// the UI thread has already entered dispatch preflight.
+// the UI thread has already entered dispatch preflight. A key is sent only
+// while the tab shows the document its target was measured in.
 func (h *Host) sendUnobservedInput(ctx context.Context, handle Handle, unit string,
 	dispatch func(context.Context, func() error) error, send func() error) error {
 	if ctx == nil {
@@ -34,6 +35,11 @@ func (h *Host) sendUnobservedInput(ctx context.Context, handle Handle, unit stri
 		now := time.Now()
 		if err := stopped(now); err != nil {
 			return stoppedInputDispatch(&sentAt, err)
+		}
+		if unit == "key" {
+			if err := h.checkInputDocument(ctx, handle); err != nil {
+				return err
+			}
 		}
 		if !sentAt.CompareAndSwap(nil, &now) {
 			return stoppedInputDispatch(&sentAt, stopped(time.Now()))

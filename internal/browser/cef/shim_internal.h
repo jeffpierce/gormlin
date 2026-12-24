@@ -258,15 +258,23 @@ void shim_favicon_install(cef_display_handler_t* handler);
  * argument CEF passes in, looked up in the slot table by browser id. */
 void shim_client_init(void);
 /* shim_fetch_capture.c. A windowless agent page's frame committed or failed. */
-void shim_fetch_capture_committed(cef_browser_t* browser, cef_frame_t* frame, int error);
+void shim_fetch_capture_committed(cef_browser_t* browser, cef_frame_t* frame, int error,
+                                  const cef_string_t* failed_url);
 void shim_fetch_capture_hooks(cef_load_handler_t* load, cef_request_handler_t* request);
+/* shim_capture_document.c, from on_before_browse. Agent typing stops here
+ * (input_document.go). Chromium sets the tab loading before it asks; a page
+ * prerendered behind an idle tab leaves it idle. A redirect is reported before
+ * it can be refused: its abort then names the redirect's address. */
+void shim_main_navigation_started(cef_browser_t* browser, cef_frame_t* frame,
+                                  cef_request_t* request, int is_redirect);
 /* shim_capture_document.c. A frame committed (error 0) or failed: keep which
  * files the browser shows. The others are 1 when a Project-mode agent's gate on this
  * browser (file_navigation.go) refuses the file: URL. */
 #define SHIM_FILE_SUBFRAME 0
 #define SHIM_FILE_MAIN_FRAME 1
 #define SHIM_FILE_POPUP 2 /* a window this browser's page asks for, not this browser */
-void shim_file_frame_committed(cef_browser_t* browser, cef_frame_t* frame, int error);
+void shim_file_frame_committed(cef_browser_t* browser, cef_frame_t* frame, int error,
+                               const cef_string_t* failed_url);
 int shim_file_url_refused(cef_browser_t* browser, const cef_string_t* url, int target);
 int shim_file_navigation_refused(cef_browser_t* browser, cef_frame_t* frame, cef_request_t* request);
 int shim_file_resource_refused(cef_browser_t* browser, cef_request_t* request, int is_navigation);

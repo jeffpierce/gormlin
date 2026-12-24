@@ -33,15 +33,23 @@ const trustedInputPage = `<!doctype html><meta charset=utf-8><title>probe</title
 <style>:root { color-scheme: dark; background: #202124; } body { min-height: 200vh; }</style>
 <input id=i style="position:fixed;left:0;top:0;width:300px;height:300px">
 <button disabled style="position:fixed;left:340px;top:0;width:100px;height:100px">Disabled</button>
+<textarea id=ta style="position:fixed;left:0;top:320px;width:300px;height:100px"></textarea>
 <script>
 window.probeInputCount = 0;
+window.probeKeys = [];
 for (const type of ['mousemove','wheel','click','keydown','input']) {
   document.addEventListener(type, () => window.probeInputCount++, true);
 }
 for (const type of ['mousedown','mouseup','click','keydown','keypress','keyup','input']) {
   document.addEventListener(type, e => console.log('PROBE ' + JSON.stringify({type: e.type, trusted: e.isTrusted, key: e.key || '', char_code: e.charCode || 0, client_x: e.clientX || 0, client_y: e.clientY || 0, data: e.data || '', value: e.target.value || ''})), true);
 }
+for (const type of ['keydown','keypress','keyup','input']) {
+  document.addEventListener(type, e => window.probeKeys.push({type, trusted: e.isTrusted, key: e.key || '', code: e.code || ''}), true);
+}
 </script>`
+
+// verifyProbeText types a mixed text where the platform's file sets it.
+var verifyProbeText = func(*testing.T, context.Context, *Host, Handle) {}
 
 // waitProbe collects PROBE console lines for handle until every wanted event
 // type has arrived, and fails naming the types that did not.
@@ -146,6 +154,7 @@ func TestHostInjectedInputIsTrusted(t *testing.T) {
 	}
 	err = verifyTrustedProbeInput(t, ctx, host, handle, "trusted-input-probe")
 	logInputProbeScale(t, ctx, host, handle)
+	verifyProbeText(t, ctx, host, handle)
 	if os.Getenv("GORMLIN_CEF_PROBE_SEND_TIMEOUT") != "" {
 		verifyProbeSendTimeouts(t, ctx, host, handle)
 	}

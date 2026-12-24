@@ -26,16 +26,7 @@ func (h *Host) TextKeyContext(ctx context.Context, handle Handle, character rune
 	if !isEnter {
 		units = utf16.Encode([]rune{character})
 	}
-	spec := observedInputSpec{unit: "key", kind: observeStroke}
-	if isEnter {
-		spec.first = 13
-	} else {
-		spec.second = int32(units[0])
-		if len(units) == 2 {
-			spec.third = int32(units[1])
-		}
-	}
-	return h.observeInput(ctx, handle, spec, func() error {
+	return h.sendUnobservedInput(ctx, handle, "key", h.nativeInputDispatch(handle), func() error {
 		var first *C.ushort
 		if len(units) > 0 {
 			first = (*C.ushort)(unsafe.Pointer(&units[0]))

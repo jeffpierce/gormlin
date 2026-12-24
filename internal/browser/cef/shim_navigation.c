@@ -31,6 +31,7 @@ static int before_browse(cef_browser_t* browser, cef_frame_t* frame,
   uint64_t request_id = 0;
   int transition = 0, flags = NAV_FLAG_MAIN_FRAME;
   int bid, handle;
+  if (is_redirect) shim_main_navigation_started(browser, frame, request, 1);
   if (shim_site_request_refused(browser, frame, request, is_redirect)) return 1;
   if (shim_artifact_navigation_before_browse(browser, frame, request)) return 1;
   if (shim_app_link_kept(browser, frame, request, user_gesture)) return 1;
@@ -58,6 +59,7 @@ static int before_browse(cef_browser_t* browser, cef_frame_t* frame,
   if (shim_secure_navigation_refused(handle, bid, url, url_len, trunc_url))
     return 1; /* outside the secure tab's reach: Go shows the block page */
   advance_document_revision(handle);
+  if (!is_redirect) shim_main_navigation_started(browser, frame, request, 0);
   shim_rtc_navigating(browser, request);
   shim_shell_navigation(handle); /* retire the prior renderer generation */
   shim_page_permission_navigation(bid); /* the next document gets no Allow-once grant */

@@ -12,6 +12,8 @@ extern void goCefCaptureFrame(uintptr_t collector, int is_main, unsigned short* 
                               int id_len, unsigned short* url, int url_len);
 extern void goCefFileFramesChanged(int handle);
 extern void goCefFileMainCommitted(int browser_id, int handle, int file, int failed);
+extern void goCefMainNavigationStarted(int handle, int is_redirect, unsigned short* url, int url_len);
+extern void goCefMainNavigationAborted(int handle, unsigned short* url, int url_len);
 extern int goCefFileNavigationAllowed(int browser_id, int handle, int opener_handle,
                                       int target, unsigned short* url, int url_len);
 extern int goCefFileResourceAllowed(int browser_id, unsigned short* url, int url_len);
@@ -79,7 +81,19 @@ static int file_url(const cef_string_t* url) {
   return 0;
 }
 
-void shim_file_frame_committed(cef_browser_t* browser, cef_frame_t* frame, int error) {
+void shim_main_navigation_started(cef_browser_t* browser, cef_frame_t* frame,
+                                  cef_request_t* request, int is_redirect) {
+  cef_string_userfree_t url;
+  if (browser == NULL || frame == NULL || request == NULL || !frame->is_main(frame) ||
+      !browser->is_loading(browser)) return;
+  url = request->get_url(request);
+  goCefMainNavigationStarted(shim_table_find_by_browser_id(browser->get_identifier(browser)), is_redirect,
+                             url != NULL ? (unsigned short*)url->str : NULL, url != NULL ? (int)url->length : 0);
+  if (url != NULL) p_cef_string_userfree_utf16_free(url);
+}
+
+void shim_file_frame_committed(cef_browser_t* browser, cef_frame_t* frame, int error,
+                               const cef_string_t* failed_url) {
   shim_slot_t* slot;
   cef_string_userfree_t url;
   int id, file;
@@ -92,6 +106,10 @@ void shim_file_frame_committed(cef_browser_t* browser, cef_frame_t* frame, int e
   if (url != NULL) p_cef_string_userfree_utf16_free(url);
   /* An aborted navigation (superseded, stopped, a download) replaced nothing. */
   if (error != ERR_ABORTED && frame->is_main(frame)) goCefFileMainCommitted(id, slot->handle, file, error != 0);
+  /* Its end is no end of loading while the page itself still loads something. */
+  if (error == ERR_ABORTED && frame->is_main(frame))
+    goCefMainNavigationAborted(slot->handle, failed_url != NULL ? (unsigned short*)failed_url->str : NULL,
+                               failed_url != NULL ? (int)failed_url->length : 0);
   if (file) slot->file_frames_seen = 1;
   if (!slot->file_frames_seen) return; /* a browser that never showed a file has nothing to track */
   goCefFileFramesChanged(slot->handle);

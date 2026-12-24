@@ -2,6 +2,8 @@ package browser
 
 import (
 	"errors"
+	"fmt"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -48,4 +50,21 @@ func readbackFailure(result actionResult) *tools.Failure {
 func scrollReadbackFailure(cause, code string) *tools.Failure {
 	return &tools.Failure{Kind: tools.FailureTool, Effect: seam.EffectUnknown, Cause: seam.Cause{
 		Source: "internal/tools/browser", Type: label(cause), Detail: "scroll readback error code " + label(code)}}
+}
+
+// pageChangedWhileTyping is input the host did not send because the tab shows
+// another document than the measured one. It says how much of the text went
+// out; it is nil for any other cause.
+func pageChangedWhileTyping(err error, sent int, text string) *Error {
+	var refused interface{ RefusalCode() string }
+	if !errors.As(err, &refused) || refused.RefusalCode() != "input_document_changed" {
+		return nil
+	}
+	total := utf8.RuneCountInString(text)
+	rest := "the rest was not sent"
+	if sent == total {
+		rest = "Enter was not sent"
+	}
+	return uncertainInput(newError(CodeInputRefused, "type_into_selector", fmt.Sprintf(
+		"The page changed: %d of %d characters were sent, %s. Read the page before acting again.", sent, total, rest), err))
 }

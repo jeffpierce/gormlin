@@ -42,6 +42,9 @@ int shim_linux_show(int handle, int show);
 int shim_linux_set_occlusions(int handle, const shim_occlusion_rect_t* rects,
                               int count);
 unsigned int shim_linux_return_keycode(void);
+int shim_linux_text_event(int handle, int type, int windows_key_code, int modifiers,
+                          unsigned int dom_code, unsigned int character,
+                          const unsigned short* units, int len);
 int shim_linux_apply_region(shim_linux_native_t* state);
 int shim_linux_occlusion_region(Region region,
                                 const shim_occlusion_rect_t* item,

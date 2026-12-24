@@ -19,11 +19,8 @@ import (
 
 const inputDeliveryTimeout = time.Second
 
-const (
-	observeClick      = 1
-	observeStroke     = 2
-	observeCharacters = 3
-)
+// A click is confirmed by the page. Keys are not: the tool reads the field back.
+const observeClick = 1
 
 const (
 	observationArmed     = 1

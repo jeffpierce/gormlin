@@ -11,24 +11,19 @@ import "C"
 import (
 	"context"
 	"errors"
+	"strings"
 	"unicode/utf16"
+	"unsafe"
 )
 
-// TextKeyContext sends text through CEF's native character path. Enter also
-// carries the keycode resolved from the live X server on the CEF UI thread.
-// Unicode text events preserve the typed UTF-16 units; they do not claim a
-// physical keyboard code for every character/layout.
+// TextKeyContext types one character, or presses Enter. A character on a US
+// keyboard is a key down, its text and the key up, with Shift where that key
+// needs it. Any other character, a tab and a line break are the text alone: no
+// key is claimed for them. Enter carries the keycode resolved from the live X
+// server on the CEF UI thread.
 func (h *Host) TextKeyContext(ctx context.Context, handle Handle, character rune, isEnter bool) error {
-	if !isEnter && (character < 0 || character > 0x10FFFF || character >= 0xD800 && character <= 0xDFFF) {
-		return errors.New("cef: invalid Unicode character")
-	}
-	var units []uint16
-	if !isEnter {
-		units = utf16.Encode([]rune{character})
-	}
 	if isEnter {
-		spec := observedInputSpec{unit: "key", kind: observeStroke, first: 13}
-		return h.observeInput(ctx, handle, spec, func() error {
+		return h.sendUnobservedInput(ctx, handle, "key", h.nativeInputDispatch(handle), func() error {
 			keycode := C.shim_linux_return_keycode()
 			if keycode == 0 {
 				return &inputDeliveryError{code: "native_key_refused", cause: "x_server_enter_keycode_unavailable"}
@@ -40,9 +35,58 @@ func (h *Host) TextKeyContext(ctx context.Context, handle Handle, character rune
 			})
 		})
 	}
-	sequence := make([]KeyInput, 0, len(units))
-	for _, unit := range units {
-		sequence = append(sequence, KeyInput{EventType: KeyChar, WindowsKeyCode: int32(unit), Character: unit, Unmodified: unit})
+	if character < 0 || character > 0x10FFFF || character >= 0xD800 && character <= 0xDFFF {
+		return errors.New("cef: invalid Unicode character")
 	}
-	return h.KeySequenceContext(ctx, handle, sequence)
+	units := utf16.Encode([]rune{character})
+	key, hasKey := usKeyFor(character)
+	events := []int32{KeyChar}
+	if hasKey {
+		events = []int32{KeyRawKeyDown, KeyChar, KeyUp}
+	}
+	return h.sendUnobservedInput(ctx, handle, "key", h.nativeInputDispatch(handle), func() error {
+		if character < ' ' && character != '\t' && character != '\n' && character != '\r' || character == 0x7F {
+			return &inputDeliveryError{code: "native_key_refused", cause: "control_character_has_no_text"}
+		}
+		for i, event := range events {
+			if C.shim_linux_text_event(C.int(handle), C.int(event), C.int(key.windows), C.int(key.modifiers), C.uint(key.dom),
+				C.uint(character), (*C.ushort)(unsafe.Pointer(&units[0])), C.int(len(units))) == 0 {
+				return h.refuseInputHost(ctx, handle, "key", i > 0)
+			}
+		}
+		return nil
+	})
+}
+
+// usKey is a key as a page sees it: Chromium's DOM code for its place on the
+// keyboard, the Windows key code, and Shift when the character needs it.
+type usKey struct {
+	dom                uint32
+	windows, modifiers int32
+}
+
+// The keys from DOM code 0x07001E on, in order: plain and shifted characters
+// and their Windows key codes. A NUL is a key that types no text (Enter,
+// Escape, Backspace, Tab) or a key US keyboards do not have.
+const (
+	usKeyPlain   = "1234567890\x00\x00\x00\x00 -=[]\\\x00;'`,./"
+	usKeyShifted = "!@#$%^&*()\x00\x00\x00\x00\x00_+{}|\x00:\"~<>?"
+	usKeyWindows = "1234567890\x00\x00\x00\x00 \xBD\xBB\xDB\xDD\xDC\x00\xBA\xDE\xC0\xBC\xBE\xBF"
+)
+
+func usKeyFor(character rune) (usKey, bool) {
+	const shift = 1 << 1 // CEF_EVENTFLAG_SHIFT_DOWN
+	switch {
+	case character >= 'a' && character <= 'z':
+		return usKey{dom: 0x070004 + uint32(character-'a'), windows: character - 'a' + 'A'}, true
+	case character >= 'A' && character <= 'Z':
+		return usKey{dom: 0x070004 + uint32(character-'A'), windows: character, modifiers: shift}, true
+	case character < ' ' || character > '~':
+		return usKey{}, false
+	}
+	if i := strings.IndexRune(usKeyPlain, character); i >= 0 {
+		return usKey{dom: 0x07001E + uint32(i), windows: int32(usKeyWindows[i])}, true
+	}
+	i := strings.IndexRune(usKeyShifted, character)
+	return usKey{dom: 0x07001E + uint32(i), windows: int32(usKeyWindows[i]), modifiers: shift}, i >= 0
 }

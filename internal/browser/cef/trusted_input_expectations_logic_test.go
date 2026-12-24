@@ -15,7 +15,7 @@ func TestProbeKeyExpectationMatchesPlatformInput(t *testing.T) {
 		want []string
 	}{
 		{"windows", []string{"keydown", "keypress", "keyup"}},
-		{"linux", []string{"keypress", "input"}},
+		{"linux", []string{"keydown", "keypress", "input", "keyup"}},
 	} {
 		want, err := probeKeyExpectationFor(tc.goos)
 		if err != nil || !reflect.DeepEqual(want.eventTypes, tc.want) {
@@ -34,8 +34,9 @@ func TestProbeLinuxRequiresTrustedCharacterAndText(t *testing.T) {
 		change func(map[string]probeEvent)
 		cause  string
 	}{
-		{"character and text only", func(map[string]probeEvent) {}, ""},
+		{"key, character and text", func(map[string]probeEvent) {}, ""},
 		{"missing keypress", func(got map[string]probeEvent) { delete(got, "keypress") }, "never reported keypress"},
+		{"missing keydown", func(got map[string]probeEvent) { delete(got, "keydown") }, "never reported keydown"},
 		{"missing input", func(got map[string]probeEvent) { delete(got, "input") }, "never reported input"},
 		{"untrusted keypress", func(got map[string]probeEvent) { e := got["keypress"]; e.Trusted = false; got["keypress"] = e }, "isTrusted=false"},
 		{"untrusted input", func(got map[string]probeEvent) { e := got["input"]; e.Trusted = false; got["input"] = e }, "isTrusted=false"},
@@ -47,6 +48,8 @@ func TestProbeLinuxRequiresTrustedCharacterAndText(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := map[string]probeEvent{}
 			for _, raw := range []string{
+				`{"type":"keydown","trusted":true,"key":"a"}`,
+				`{"type":"keyup","trusted":true,"key":"a"}`,
 				`{"type":"keypress","trusted":true,"key":"a","char_code":97}`,
 				`{"type":"input","trusted":true,"data":"a","value":"a"}`,
 			} {

@@ -51,7 +51,7 @@ func TestDispatchTypedInputIgnoresMismatchedReadback(t *testing.T) {
 			if len(result.Blocks) != 1 || json.Unmarshal(result.Blocks[0].Data, &output) != nil {
 				t.Fatalf("invalid type result: %+v", result)
 			}
-			if output.Outcome != "delivered" || output.ReadbackStatus != "unavailable" || result.Failure != nil {
+			if output.Outcome != "issued" || output.ReadbackStatus != "unavailable" || result.Failure != nil {
 				t.Fatalf("typed action was reported as failed: result=%+v output=%+v", result, output)
 			}
 			if !strings.Contains(logs.String(), `"cause":"`+tc.cause+`"`) || !strings.Contains(logs.String(), `"receipt":true`) {

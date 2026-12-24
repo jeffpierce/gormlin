@@ -10,6 +10,8 @@
 #include "shim_webrtc.h"
 #include "shim_presentation_trace.h"
 
+extern void goCefMainLoadingEnded(int handle);
+
 static void release_load_args(cef_browser_t* browser, cef_frame_t* frame) {
   if (frame != NULL) frame->base.release(&frame->base);
   if (browser != NULL) browser->base.release(&browser->base);
@@ -26,6 +28,7 @@ void CEF_CALLBACK shim_on_loading_state_change(cef_load_handler_t* self,
   (void)self;
   int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (!is_loading) shim_rtc_loaded(browser);
+  if (!is_loading) goCefMainLoadingEnded(handle);
   if (handle != 0) {
     int flags = (is_loading ? 1 : 0) | (can_go_back ? 2 : 0) |
                 (can_go_forward ? 4 : 0);
@@ -53,7 +56,7 @@ static void CEF_CALLBACK on_load_start(cef_load_handler_t* self,
                                        cef_transition_type_t transitionType) {
   int h;
   (void)self;
-  shim_file_frame_committed(browser, frame, 0);
+  shim_file_frame_committed(browser, frame, 0, NULL);
   if (frame == NULL || !frame->is_main(frame)) goto done;
   shim_page_canvas_apply(browser, frame);
   h = shim_table_find_by_browser_id(browser->get_identifier(browser));
@@ -74,7 +77,7 @@ static void CEF_CALLBACK on_load_error(cef_load_handler_t* self,
                                        const cef_string_t* failedUrl) {
   int h;
   (void)self;
-  shim_file_frame_committed(browser, frame, (int)errorCode);
+  shim_file_frame_committed(browser, frame, (int)errorCode, failedUrl);
   if (frame == NULL || !frame->is_main(frame)) goto done;
   h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) shim_ext_load_error(h, (int)errorCode, errorText);
