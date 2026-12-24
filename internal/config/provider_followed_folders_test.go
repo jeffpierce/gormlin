@@ -44,7 +44,10 @@ func TestProviderPublicationKeepsFoldersFollowedSincePreparation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			ctx, log, root, base := context.Background(), slog.New(slog.DiscardHandler), t.TempDir(), t.TempDir()
+			ctx, log, root := context.Background(), slog.New(slog.DiscardHandler), t.TempDir()
+			// Only the junction should change the spelling, not an 8.3 TEMP parent.
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			must(err)
 			first, second, link := filepath.Join(base, "first"), filepath.Join(base, "second"), filepath.Join(base, "link")
 			must(os.Mkdir(first, 0o700))
 			must(os.Mkdir(second, 0o700))
