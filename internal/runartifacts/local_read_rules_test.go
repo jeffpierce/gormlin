@@ -75,9 +75,6 @@ func TestLocalReadRules(t *testing.T) {
 				if (test == "expanded" || test == "other_name") && route != "review_publish" {
 					continue
 				}
-				if test == "no_conversation" && route == "review_publish" {
-					continue // publish refuses a call without a conversation before it looks at a path
-				}
 				t.Run(string(tier)+"/"+route+"/"+test, func(t *testing.T) {
 					path := "hidden-folder/x.txt"
 					if test == "link" {
@@ -183,7 +180,12 @@ func TestLocalReadRules(t *testing.T) {
 					}
 					raw, _ := json.Marshal(args)
 					got, err := reg.Run(tools.WithExecutionContext(context.Background(), e), tools.ToolCall{ID: "call", Name: name, Arguments: raw})
-					if err != nil || got.IsError != deny || auth.asks != wantAsk || publisher.published == deny || deny && !strings.Contains(got.Content, tools.CodeToolPermissionDenied) || (test == "link" || test == "expanded") && strings.Contains(got.Content, "hidden-folder") {
+					wantCode := tools.CodeToolPermissionDenied
+					if route == "review_publish" && test == "no_conversation" {
+						// Review requires an accepted origin before checking any path.
+						wantCode = "ERR-REVIEW-INVALID"
+					}
+					if err != nil || got.IsError != deny || auth.asks != wantAsk || publisher.published == deny || deny && !strings.Contains(got.Content, wantCode) || (test == "link" || test == "expanded") && strings.Contains(got.Content, "hidden-folder") {
 						t.Fatalf("published=%v asked=%d error=%v result=%.180s err=%v", publisher.published, auth.asks, got.IsError, got.Content, err)
 					}
 					if deny {
