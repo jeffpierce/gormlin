@@ -98,7 +98,11 @@ func bestRule(rules []seam.PermissionRule, req Request) *seam.PermissionRule {
 func (a *Authority) Evaluate(req Request) Verdict {
 	if a.deps.FollowRuleLinks != nil && !req.LocalRead && // those come within a call that was decided
 		slices.ContainsFunc(req.Scopes, func(scope string) bool { return strings.HasPrefix(scope, "path:") }) {
-		a.deps.FollowRuleLinks()
+		if err := a.deps.FollowRuleLinks(req.Removes); err != nil {
+			_, revision := a.security()
+			return Verdict{Outcome: Deny, Source: SourceFolderUnsaved, Revision: revision, Scope: strings.Join(req.Scopes, ","),
+				Reason: "an operator's rule depends on a link this takes away, and the folder the link leads to could not be saved for the rule: " + err.Error()}
+		}
 	}
 	security, revision := a.security()
 	return eachScope(req, func(one Request) Verdict { return a.evaluateScope(security.Permissions, revision, one) })

@@ -2,6 +2,7 @@ package toolperm_test
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -13,12 +14,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/settingsfile"
 	"github.com/jeffpierce/gormlin/internal/toolperm"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // The person closes a folder through a link and points the link at another
 // folder; then an agent takes the link away. Both folders stay closed, also
-// after a restart.
+// after a restart: the link goes only when the second one is saved.
 func TestDenyFollowsALinkThatWasPointedElsewhere(t *testing.T) {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	must := func(err error) {
@@ -38,6 +41,17 @@ func TestDenyFollowsALinkThatWasPointedElsewhere(t *testing.T) {
 			return
 		}
 		must(os.Symlink(target, link))
+	}
+	remove := func(perms *toolperm.Authority, path string) tools.ToolResult {
+		t.Helper()
+		registry := tools.NewRegistry(tools.AllowAllLocal{})
+		registry.SetPermissions(perms, nil)
+		registry.Register(tools.ToolDefinition{Name: "fs", Description: "x", InputSchema: []byte(`{"type":"object"}`)},
+			func(context.Context, tools.ToolCall) (string, error) { return "removed", os.Remove(path) })
+		arguments, _ := json.Marshal(map[string]any{"action": "delete", "path": path})
+		result, err := registry.Run(context.Background(), tools.ToolCall{ID: "call-1", Name: "fs", Arguments: arguments})
+		must(err)
+		return result
 	}
 	ctx, log, root := context.Background(), slog.New(slog.DiscardHandler), t.TempDir()
 	open := func() (*config.Authority, *toolperm.Authority, func()) {
@@ -66,10 +80,23 @@ func TestDenyFollowsALinkThatWasPointedElsewhere(t *testing.T) {
 	}
 	must(os.Remove(link))
 	point(second)
-	if got := decide(perms, "delete", link); got != toolperm.Allow {
-		t.Fatalf("deleting the link: %s", got)
+
+	// While the settings cannot be written, only the link has to stay.
+	other, settings := filepath.Join(base, "other.txt"), filepath.Join(root, settingsfile.Path)
+	must(os.WriteFile(other, nil, 0o600))
+	must(os.Rename(settings, settings+".aside"))
+	must(os.Mkdir(settings, 0o700))
+	if got := remove(perms, other); got.IsError {
+		t.Fatalf("deleting another file: %s", got.Content)
 	}
-	must(os.Remove(link))
+	if got := remove(perms, link); !got.IsError || got.Failure == nil || got.Failure.Cause.Type != toolperm.SourceFolderUnsaved {
+		t.Fatalf("deleting the link before its folder is saved: %+v", got)
+	}
+	must(os.Remove(settings))
+	must(os.Rename(settings+".aside", settings))
+	if got := remove(perms, link); got.IsError {
+		t.Fatalf("deleting the link: %s", got.Content)
+	}
 	for _, when := range []string{"link gone", "restarted"} {
 		for _, folder := range []string{first, second} {
 			if got := decide(perms, "read", filepath.Join(folder, "x.txt")); got != toolperm.Deny {

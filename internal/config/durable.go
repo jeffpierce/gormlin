@@ -190,6 +190,9 @@ func (a *Authority) persistLocked(cfg Config, joined ...map[string]any) error {
 		return err
 	}
 	committed = true
+	a.mu.Lock()
+	a.unsavedLinks = nil
+	a.mu.Unlock()
 	return nil
 }
 

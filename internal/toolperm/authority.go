@@ -16,8 +16,9 @@ type Deps struct {
 	Security func() (seam.SecurityConfig, uint64)
 	// FollowRuleLinks stores the folders that links in the rules lead to now.
 	// It runs before a call with a path is decided, so also before one that
-	// takes a link away. Nil when the rules have no store.
-	FollowRuleLinks func()
+	// takes a link away: its error, about the paths the call takes away, refuses
+	// the call. Nil when the rules have no store.
+	FollowRuleLinks func(removed []string) error
 	// Questions carries the Ask card to the operator (the ask_user service and
 	// its bridge route).
 	Questions *askuser.Service

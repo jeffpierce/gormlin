@@ -47,6 +47,9 @@ type Authority struct {
 	writeMu  sync.Mutex
 	config   Config
 	revision uint64
+	// unsavedLinks are the keys of the rules whose newest LaterPaths are not in
+	// settings.json yet (rule_folders.go). Protected by mu.
+	unsavedLinks []string
 	// source is the trusted entry point of the last applied change.
 	source string
 	log    *slog.Logger
