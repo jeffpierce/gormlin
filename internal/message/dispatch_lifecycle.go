@@ -42,7 +42,21 @@ func (a *Authority) dispatchObservedModel(ctx context.Context, job *dispatchJob,
 		return seam.DispatchOutcome{Started: &started, Failure: failure}, *failure
 	}
 	coordinate := seam.CloneRouteModelCoordinate(req.RouteModel)
+	handoff := job.handoff == handoffRequested && req.Purpose == ""
+	if handoff {
+		appendAutoHandoff(&req)
+		sink = handoffSink{}
+	}
 	result, err := adapter.Dispatch(ctx, req, sink)
+	if handoff && err == nil && result.Failure == nil {
+		job.handoff = handoffSubmitted
+		if !isHandoffCall(result) {
+			job.handoff = handoffRejected
+			result.AssistantContent = nil
+			result.ToolCalls = nil
+		}
+		a.log.Info("message: automatic handoff generation", "module", "message", "receipt", true, "operation_id", job.op.operationID, "usage_attempt_id", job.currentUsageAttemptID, "controlled_call", job.handoff == handoffSubmitted)
+	}
 	result = a.recordUnavailableModel(ctx, job.op.operationID, coordinate, result)
 	if err == nil {
 		a.recordAcceptedModel(ctx, job.op.operationID, coordinate, result)

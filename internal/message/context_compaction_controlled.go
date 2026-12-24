@@ -19,7 +19,7 @@ func (a *Authority) openControlledCompactionCard(ctx context.Context, job *dispa
 	a.mu.Lock()
 	slash, recorded := op.contextCompactionTrigger == "slash", op.contextRolloverID != ""
 	a.mu.Unlock()
-	if !slash || recorded || sink == nil {
+	if (!slash && job.handoff != handoffRequested) || recorded || sink == nil {
 		return
 	}
 	card := newCompactionCard(sink, job.cmd.MessageID, "Compacting context (agent handoff)",

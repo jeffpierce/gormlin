@@ -14,6 +14,9 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	if err == errChildBoundaryRescoped {
 		// The old prepared request can carry the held text in detached working
 		// turns. Prepare a fresh request from the re-scoped canonical journal.
+		outcome, err = a.dispatchUsageAttempt(ctx, job, adapter, req, sink)
+	}
+	if req.Purpose == "" && err == nil && !job.policySuspended && job.handoff == handoffRejected {
 		return a.dispatchUsageAttempt(ctx, job, adapter, req, sink)
 	}
 	return outcome, err
