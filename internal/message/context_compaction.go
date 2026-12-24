@@ -144,7 +144,21 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 		a.logPreparedContext(job, req, projected, checkpoint, "automatic_handoff")
 		return projected, nil
 	}
+	source := req
 	if job.handoff != handoffIdle {
+		// The provider can acknowledge the newest correction while generating
+		// a handoff without ever answering it. Keep it and any later turns
+		// outside summary coverage, even on the zero-tail recovery plan.
+		if w := req.WorkingTurns; w != nil {
+			for i := len(w.Turns) - 1; i >= 0; i-- {
+				if len(w.Turns[i].ControlLinks) != 0 {
+					prefix := *w
+					prefix.Turns = w.Turns[:i:i]
+					source.WorkingTurns = &prefix
+					break
+				}
+			}
+		}
 		a.closeControlledCompactionCard(job.op, false)
 		job.handoff = handoffIdle
 		a.mu.Lock()
@@ -158,7 +172,7 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 	if forced {
 		keepTail = 0
 	}
-	selection, err := prepareContextSourcePlan(req, checkpoint, keepTail, automaticRequired)
+	selection, err := prepareContextSourcePlan(source, checkpoint, keepTail, automaticRequired)
 	plan := selection.plan
 	a.logContextSummaryPlan(job, target, measurement, budget, bodyTokens, toolTokens, keepTail, selection, plan, err)
 	if err != nil {

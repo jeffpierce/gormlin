@@ -90,7 +90,7 @@ func TestHandoffNativeDeferralAndStop(t *testing.T) {
 }
 
 func TestAutomaticHandoffFailureResumesOriginalRound(t *testing.T) {
-	for _, mode := range []string{"prose", "cap"} {
+	for _, mode := range []string{"prose", "cap", "accepted-cap"} {
 		t.Run(mode, func(t *testing.T) {
 			r := childRedispatchRig(t)
 			store := &childOverflowStore{childBoundaryInbox: &childBoundaryInbox{goalAdmissionStore: r.store}}
@@ -113,7 +113,10 @@ func TestAutomaticHandoffFailureResumesOriginalRound(t *testing.T) {
 					if req.Purpose != "" || len(req.HostPromptAppends) == 0 {
 						t.Fatal("not a handoff")
 					}
-					if mode == "cap" {
+					if mode == "accepted-cap" {
+						seam.ObserveProviderHandoff(ctx, req.UsageObserver)
+					}
+					if mode != "prose" {
 						return seam.DispatchOutcome{}, errors.New("output capped")
 					}
 					out.StopReason = seam.StopReasonEndTurn
