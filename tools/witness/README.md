@@ -69,6 +69,39 @@ and Deny rules in Admin, answers the Ask card (Always allow, Allow once, Deny, a
 window saved a Deny), and tries to delete, move and search a folder that holds a denied one. It checks the files on
 disk, the rules in `settings.json` and what the model was told, and exits 1 when a check fails.
 
+`mcp-results.mjs` and `schedule-end.mjs` run the same way and also exit 1 when a check fails. The first adds a
+small stdio server in Admin and reads what the model was sent for each kind of MCP result, restarts the server
+from one message twenty times, sends a quoted number the server refuses, and checks that `fs` list and search refuse
+`directory` and that an edit which changes nothing answers `edits_applied: 0`. The second makes a 30 second schedule in Admin and
+follows its runs through a refused request, an answer, the agent turned off, and a restart while a run is
+working or queued; it joins the model's requests to the host log by run id (about seven minutes).
+
+Two standalone scripts compare whole requests (`record-mock.mjs` saves every body as `evidence/requests/NNNN.json`,
+`record-app.mjs` starts the app). They exit 1 when a check fails, and a failed check can be a product fault:
+
+```
+node tools/witness/goal-text.mjs /abs/package/Gormlin            # where a goal's text sits, and what moves the request prefix
+node tools/witness/summary-cut.mjs /abs/package/Gormlin          # refused summary requests on the OpenAI route
+node tools/witness/summary-cut.mjs /abs/package/Gormlin compat   # the same chat on an OpenAI-compatible host
+```
+
+`node tools/witness/task-complete.mjs <absolute package dir>` follows Jobs tasks to their end (about 90 seconds): a turn
+without `task_complete` and the host message after it, what the dependent and the chat receive, `max_turns` 1, three turns
+without a tool call, and a forceful steer while the worker's command runs.
+
+`summary-cut.mjs` runs itself in a user, network and mount namespace (`unshare`, no root) where `api.openai.com` is the mock
+with a throwaway certificate, because the OpenAI route accepts no other address. The namespace has no network at all.
+
+`node tools/witness/browser-batch.mjs <absolute package dir> [part,part]` is a separate run for `browser` batches and for
+folder rules on local pages and publications (parts `basic`, `race`, `files`, `publish`, `rules`, `stop`, `covered`;
+about 15 minutes for all). It serves its own small site, so what reached a page is known from the page's own
+requests, and how long a step waited for its element from the `elapsed_ms` of the host's one `browser batch` line;
+`race.json` holds the 40 rounds of a click that leaves the page with a script step after it. It needs `scrot`,
+`xdotool` and `unshare` (Xvfb's socket goes into a private `/tmp/.X11-unix`, because the app's page capture opens it by path).
+
+`node tools/witness/webmcp.mjs <absolute package dir> [1,2,3,4,5,6]` is a separate run for site tools (`webmcp_list`, `webmcp_call`,
+`webmcp_sites`): Allow once, Always allow, Forget and Deny, a question left open and stopped, a Jobs worker, and folder rules on a local page.
+
 Timings printed are the host's own fields (`queue_ms`, `waited_ms`, `kill_ms`, `serve_ms`,
 `save_ms`, `elapsed_ms`, `disposition`, `outcome`, `cause`) next to the client-side
 `click_to_process_gone_ms` (the harness's monotonic clock) and `click_to_record_log_clock_ms`

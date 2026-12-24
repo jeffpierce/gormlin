@@ -209,6 +209,12 @@ function chat(body, res, log) {
     nextSummary = summarize[1] || '';
     return call('introspect', { action: 'compact_summarize' });
   }
+  // A Jobs worker finishes its task with task_complete once its command has answered; without it the host starts another turn.
+  if (last.role === 'tool' && tools.some((t) => t.function?.name === 'task_complete') && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'task_complete'))) {
+    send({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_wit_task_complete_${++callSeq}`, type: 'function', function: { name: 'task_complete', arguments: JSON.stringify({ report: 'witness task done' }) } }] });
+    send({}, 'tool_calls');
+    return done('tool_calls', usage);
+  }
   if (last.role === 'tool') { send({ role: 'assistant', content: 'tool-result-seen' }); send({}, 'stop'); return done('stop', usage); }
   if (mode && mode[0].startsWith('WITNESS_EXEC') && execTool) {
     const args = JSON.stringify({ command: `sleep ${mode[1]}`, ...(execTool.parameters?.properties?.timeout_seconds ? { timeout_seconds: Number(mode[1]) + 30 } : {}) });
