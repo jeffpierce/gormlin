@@ -2,7 +2,10 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -176,4 +179,65 @@ func (s *Store) appendHandoffCheckpoint(ctx context.Context, checkpoint seam.Con
 		return fmt.Errorf("conversation: save handoff checkpoint: %w", err)
 	}
 	return nil
+}
+
+// ReadHandoffRoute returns only destinations proven by a completed handoff
+// in this conversation. A personal database name implies no other roles.
+func (s *Store) ReadHandoffRoute(ctx context.Context, id seam.OpaqueID) (string, string, error) {
+	files, err := settledFiles(s.transcriptFiles)
+	if err != nil {
+		return "", "", err
+	}
+	var fact contextHandoffFact
+	found, err := files.ReadFact(ctx, string(id), factContextHandoff, &fact)
+	if err == nil && !found {
+		// A later summary hides the handoff. Do not carry its floor forward:
+		// that would reopen generations the summary already covered.
+		found, err = files.findOlderHandoff(ctx, string(id), &fact)
+	}
+	if err != nil || !found {
+		return "", "", err
+	}
+	sessions, _, okS := strings.Cut(fact.SessionMemoryRef, ":")
+	handoff, _, okH := strings.Cut(fact.HandoffMemoryRef, ":")
+	if !okS || !okH || sessions == "" || handoff == "" {
+		return "", "", fmt.Errorf("saved handoff lacks a complete Palace route")
+	}
+	return sessions, handoff, nil
+}
+
+func (f *TranscriptFiles) findOlderHandoff(ctx context.Context, id string, fact *contextHandoffFact) (bool, error) {
+	path, _, err := f.path(id)
+	if err != nil {
+		return false, err
+	}
+	defer f.lockConv(id, "read_handoff_route")()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return false, err
+	}
+	var raw json.RawMessage
+	read, err := scanFactsBackward(path, info.Size(), olderFloorReadBytes, func(name string, value json.RawMessage) bool {
+		if name != factContextHandoff {
+			return ctx.Err() == nil
+		}
+		raw = value
+		return false
+	})
+	if err != nil {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if raw != nil {
+		return true, json.Unmarshal(raw, fact)
+	}
+	if read >= olderFloorReadBytes && read < info.Size() {
+		return false, fmt.Errorf("no controlled handoff within the last %d transcript bytes; supply a Palace route", olderFloorReadBytes)
+	}
+	return false, nil
 }

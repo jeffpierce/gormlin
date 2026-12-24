@@ -99,6 +99,9 @@ func (a *Authority) dispatchUsageAttempt(ctx context.Context, job *dispatchJob, 
 		return seam.DispatchOutcome{Started: &started, Failure: &typed}, typed
 	}
 	req = prepared
+	if !preparingContext && job.handoff == handoffRequested {
+		sink = handoffSink{}
+	}
 	hydrated, inputErr := req, error(nil)
 	var images imageReplayReport
 	if !resumingPrepared {

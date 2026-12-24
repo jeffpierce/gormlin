@@ -52,7 +52,7 @@ func retainPolicySummaryCursor(job *dispatchJob, plan contextplan.Plan, parent *
 	if err != nil {
 		return err
 	}
-	cursor := &policySummaryCursor{SourceDigest: plan.SourceDigest, SourceView: plan.SourceView,
+	cursor := &policySummaryCursor{HandoffBoundary: plan.HandoffBoundary, SourceDigest: plan.SourceDigest, SourceView: plan.SourceView,
 		PreparedSourceDigest: summaryPreparationDigest(plan.Source), CoveredGeneration: plan.CoveredGeneration,
 		CoveredWorkingSequence: plan.CoveredWorkingSequence, SummarizedTurns: plan.SummarizedTurns,
 		WindowTokens: budget.Window, BudgetVersion: contextSummaryBudgetVersion,

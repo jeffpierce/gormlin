@@ -29,6 +29,7 @@ type Plan struct {
 	SourceView             string
 	CoveredGeneration      int
 	CoveredWorkingSequence uint64
+	HandoffBoundary        uint64
 	SourceDigest           string
 	SummarizedTurns        []seam.ContextSummarizedTurn
 	EstimatedTokensBefore  int64

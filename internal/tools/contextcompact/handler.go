@@ -101,6 +101,22 @@ func Handler(cfg Config) tools.RichHandler {
 			if err != nil {
 				return failure("workspace Palace routing could not be resolved; no rollover was submitted", err)
 			}
+			// An unqualified call can repeat the last controlled closeout in
+			// this chat. Never fill in a partial workspace or caller route.
+			if route.Status == "no_workspace_route" && p.Scope == nil && p.Profile == "" {
+				if reader, ok := cfg.Store.(interface {
+					ReadHandoffRoute(context.Context, seam.OpaqueID) (string, string, error)
+				}); ok {
+					sessions, handoff, readErr := reader.ReadHandoffRoute(ctx, origin.ConversationID)
+					if readErr != nil {
+						return failure("could not read this conversation's last handoff route", readErr)
+					}
+					if sessions != "" && handoff != "" {
+						route.ResolvedScope.Sessions, route.ResolvedScope.Handoff = sessions, handoff
+						route.Request.Scope, route.ScopeResolved = &route.ResolvedScope, true
+					}
+				}
+			}
 			if !palacescope.BootstrapRequestHasRoute(route.Request) {
 				return invalid("controlled requires a known profile, configured workspace route, or explicit Palace scope")
 			}

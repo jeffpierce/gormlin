@@ -47,6 +47,7 @@ type opState struct {
 	journalAdmitted          bool
 	contextRolloverID        seam.OpaqueID
 	contextCompactionTrigger string
+	handoffInput             string
 	compaction               *compactionCard // live chat card of a /compact (controlled) turn
 	// compactionStoppedNote is the retained account of a /compact the operator
 	// stopped; the live card is not kept, so the stopped turn commits this text.

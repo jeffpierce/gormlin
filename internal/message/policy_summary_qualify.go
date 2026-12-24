@@ -17,7 +17,8 @@ import (
 func requalifySummaryView(view string, cursor policySummaryCursor, state policyCheckpointState,
 	outer, projected seam.DispatchRequest, parent *seam.ContextCheckpoint, keepTail int64,
 	job *dispatchJob) (contextplan.Plan, seam.DispatchRequest, string, error) {
-	plan, err := contextplan.Prepare(outer, parent, keepTail, view)
+	plan, err := contextplan.Prepare(beforeHandoffBoundary(outer, cursor.HandoffBoundary), parent, keepTail, view)
+	plan.HandoffBoundary = cursor.HandoffBoundary
 	if err != nil {
 		return plan, seam.DispatchRequest{}, "prepare source: " + err.Error(), nil
 	}

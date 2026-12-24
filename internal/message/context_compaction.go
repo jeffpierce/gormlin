@@ -131,17 +131,38 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 	if !forced {
 		automaticRequired = a.observedContextSummaryRequired(job, checkpoint, policy, budget, measurement)
 		automaticRequired = automaticRequired || job.contextOverflow != nil // the provider already rejected it
+		automaticRequired = automaticRequired || job.handoff == handoffRejected || job.handoff == handoffSubmitted
 		if !automaticRequired {
 			a.logPreparedContext(job, req, projected, checkpoint, "dispatch")
 			return projected, nil
 		}
 	}
+	if automaticRequired && job.contextOverflow == nil && a.requestAutoHandoff(ctx, job, projected, window) {
+		toolTokens, catalogTokens = job.deliveredToolTokens(window)
+		*budgeted = preparedContextBudget(window, budget, measurement, toolTokens, catalogTokens)
+		job.preparedEstimate = bodyTokens + toolTokens
+		a.logPreparedContext(job, req, projected, checkpoint, "automatic_handoff")
+		return projected, nil
+	}
+	var boundary uint64
+	if job.handoff != handoffIdle {
+		boundary, job.handoffBoundary = job.handoffBoundary, 0
+		a.closeControlledCompactionCard(job.op, false)
+		job.handoff = handoffIdle
+		a.mu.Lock()
+		job.op.handoffInput = ""
+		a.mu.Unlock()
+	}
+	if automaticRequired {
+		a.log.Warn("message: automatic compaction using summary recovery", "module", "message", "operation_id", job.op.operationID, "effect", "controlled handoff unavailable, refused or over window")
+	}
 	keepTail := contextKeepTail(window, budget, toolTokens)
 	if forced {
 		keepTail = 0
 	}
-	selection, err := prepareContextSourcePlan(req, checkpoint, keepTail, automaticRequired)
+	selection, err := prepareContextSourcePlan(beforeHandoffBoundary(req, boundary), checkpoint, keepTail, automaticRequired)
 	plan := selection.plan
+	plan.HandoffBoundary = boundary
 	a.logContextSummaryPlan(job, target, measurement, budget, bodyTokens, toolTokens, keepTail, selection, plan, err)
 	if err != nil {
 		return req, prepStep(prepStepPlanSource, err)

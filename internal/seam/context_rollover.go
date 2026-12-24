@@ -8,6 +8,7 @@ import (
 // ContextRolloverStart durably records intent without creating a conversation
 // or dispatching a model round. The attachment is the accepted owner surface.
 type ContextRolloverStart struct {
+	ActiveInput        string                `json:"active_input,omitempty"`
 	CommandID          OpaqueID              `json:"command_id"`
 	Attachment         AttachmentCoordinate  `json:"attachment"`
 	ExpectedHeadID     OpaqueID              `json:"expected_head_id"`
@@ -33,6 +34,7 @@ type ContextRolloverCommit struct {
 }
 
 type ContextRollover struct {
+	ActiveInput        string                  `json:"active_input,omitempty"`
 	CommandID          OpaqueID                `json:"command_id"`
 	Phase              string                  `json:"phase"`
 	Cause              string                  `json:"cause,omitempty"`
@@ -68,3 +70,6 @@ type ContextRolloverStore interface {
 type ContextPredecessorReader interface {
 	ReadContextPredecessor(context.Context, OpaqueID) (ContextRollover, error)
 }
+
+// MaxHandoffInputBytes bounds the verbatim active text carried outside Palace.
+const MaxHandoffInputBytes = 16 << 10
