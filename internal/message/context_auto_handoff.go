@@ -76,6 +76,22 @@ func appendAutoHandoff(req *seam.DispatchRequest) {
 	req.HostPromptAppends = append(cloneHostPromptAppends(req.HostPromptAppends), seam.HostPromptAppend{AfterSequence: after, Text: "\n\n[GORMLIN HOST: automatic compaction] Before any further work call only introspect action compact_controlled once. No prose or other calls. Write session_summary and the handoff (" + contextbrief.HeadingNames() + "). The host carries the active input separately. Identify what remains unanswered; preserve current constraints, exact next action and full IDs of work in flight. Do not claim work or replies not yet delivered. Use the configured Palace route or your known session and handoff scope. The host continues from the handoff."})
 }
 
+// Acknowledging an inbox batch during handoff does not answer it. Only
+// limit the summary source; checkpoint projection uses the full journal.
+func beforeHandoffBoundary(req seam.DispatchRequest, boundary uint64) seam.DispatchRequest {
+	if boundary != 0 && req.WorkingTurns != nil {
+		prefix := *req.WorkingTurns
+		for i, turn := range prefix.Turns {
+			if turn.Sequence >= boundary {
+				prefix.Turns = prefix.Turns[:i:i]
+				req.WorkingTurns = &prefix
+				break
+			}
+		}
+	}
+	return req
+}
+
 type handoffSink struct{}
 
 func (handoffSink) Emit(seam.StreamEvent) error { return nil }

@@ -82,6 +82,7 @@ func capturePolicyRequest(req seam.DispatchRequest) policyRequestState {
 // rolling summary are conversation data. Coverage/digest must be requalified
 // against the retained parent, accepted history and canonical working revision.
 type policySummaryCursor struct {
+	HandoffBoundary         uint64                       `json:"handoff_boundary,omitempty"`
 	ParentCheckpointID      seam.OpaqueID                `json:"parent_checkpoint_id,omitempty"`
 	SourceDigest            string                       `json:"source_digest"`
 	SourceView              string                       `json:"source_view,omitempty"`

@@ -47,6 +47,11 @@ func (a *Authority) dispatchObservedModel(ctx context.Context, job *dispatchJob,
 	handoff := job.handoff == handoffRequested && req.Purpose == ""
 	started := time.Now()
 	if handoff {
+		// Capture before provider acceptance clears the inbox claim.
+		job.handoffBoundary = 0
+		if len(job.inboxBoundaryItems) > 0 && hasClaimedBoundary(job.working, job.inboxBoundaryItems) {
+			job.handoffBoundary = job.working.Revision
+		}
 		appendAutoHandoff(&req)
 	}
 	result, err := adapter.Dispatch(ctx, req, sink)

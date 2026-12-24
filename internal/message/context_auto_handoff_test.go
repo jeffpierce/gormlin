@@ -153,3 +153,14 @@ func TestAutomaticHandoffFailureResumesOriginalRound(t *testing.T) {
 		})
 	}
 }
+
+func TestHandoffDoesNotProtectAnAnsweredCorrection(t *testing.T) {
+	req := seam.DispatchRequest{WorkingTurns: &seam.WorkingTurnSequence{Revision: 2, Turns: []seam.WorkingTurn{
+		{Sequence: 1, Role: seam.WorkingTurnUser, Content: seam.TextContent("old correction"), ControlLinks: []seam.WorkingTurnControlLink{{InboxItemID: "old", InboxDeliveryState: seam.InboxStateDelivered}}},
+		{Sequence: 2, Role: seam.WorkingTurnAssistant, Content: seam.TextContent("answer")},
+	}}}
+	selected, err := prepareContextSourcePlan(beforeHandoffBoundary(req, 0), nil, 0, true)
+	if err != nil || selected.plan.CoveredWorkingSequence != 2 {
+		t.Fatalf("answered input blocked summary: covered=%d err=%v", selected.plan.CoveredWorkingSequence, err)
+	}
+}

@@ -12,6 +12,7 @@ import (
 // dispatchJob is exactly what the worker needs to run one accepted operation.
 type dispatchJob struct {
 	handoff           handoffPhase
+	handoffBoundary   uint64
 	childWakeDeferred bool
 	lastFailurePaced  bool
 	lastPacedRoute    providerRouteKey

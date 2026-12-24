@@ -170,3 +170,32 @@ func TestAttributedCursorKeepsToolBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestHandoffRecoveryParkRebuildsOnlyBeforeActiveBatch(t *testing.T) {
+	p := parkV2(t, false)
+	correction := seam.WorkingTurn{Sequence: 1, Role: seam.WorkingTurnUser, Content: seam.TextContent("direct input"), ControlLinks: []seam.WorkingTurnControlLink{{InboxItemID: "operator", InboxDeliveryState: seam.InboxStateDelivered}}}
+	p.outer.WorkingTurns = &seam.WorkingTurnSequence{Revision: 1, Turns: []seam.WorkingTurn{correction}}
+	var err error
+	p.projected, err = contextplan.Project(p.outer, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.plan.HandoffBoundary = 1
+	budget, err := p.cursor.summaryBudget()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := p.cursor
+	if err = retainPolicySummaryCursor(p.job, p.plan, nil, p.pending, p.plan.Source[c.SourceOffset:], c.RollingSummary, c.PendingSourceBytes, c.ChunkIndex, budget, c.OutputTokens, 0, nil, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	p.cursor = *p.job.policySummary
+	plan, _, err := p.requalify(p.cursor)
+	if err != nil || plan.HandoffBoundary != 1 || plan.Source != p.plan.Source {
+		t.Fatalf("parked recovery: boundary=%d err=%v", plan.HandoffBoundary, err)
+	}
+	p.cursor.HandoffBoundary = 0
+	if _, _, err := p.requalify(p.cursor); err == nil {
+		t.Fatal("full source unexpectedly matched protected prefix")
+	}
+}
