@@ -34,7 +34,7 @@ func TestInboxRestartReoffersProvenBatchOnce(t *testing.T) {
 		return item
 	}
 	inFlight, waiting := enqueue(target.ConversationID), enqueue(target.ConversationID)
-	if ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, seam.NewOpaqueID(), inFlight.ItemID); err != nil || !ok {
+	if _, ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, seam.NewOpaqueID(), inFlight.ItemID); err != nil || !ok {
 		t.Fatalf("reserve steer: %v %v", ok, err)
 	}
 	files, err := NewTranscriptFiles(s.transcriptFiles.root)

@@ -84,9 +84,6 @@ func (f *Family) scroll(ctx context.Context, params map[string]any) (tools.ToolR
 	if err != nil {
 		return tools.ToolResult{}, newError(CodeTarget, "scroll", "viewport measurement failed: "+readErrorCode(err), err)
 	}
-	if stepLeftDocument(ctx, before.Context) {
-		return tools.ToolResult{}, pageReplaced("scroll")
-	}
 	if before.Width <= 0 || before.Height <= 0 || before.Width > math.MaxInt32 || before.Height > math.MaxInt32 {
 		return tools.ToolResult{}, newError(CodeTarget, "scroll", "viewport has no valid native input point", nil)
 	}
@@ -147,7 +144,7 @@ func (f *Family) scroll(ctx context.Context, params map[string]any) (tools.ToolR
 	} else {
 		result.After = settle.After
 		result.ReadbackStatus = "observed_unchanged"
-		if settle.Outcome == settleChanged || settle.Outcome == settleMoving {
+		if settle.Outcome == settleChanged {
 			result.ReadbackStatus = "observed_changed"
 		}
 	}
@@ -156,9 +153,6 @@ func (f *Family) scroll(ctx context.Context, params map[string]any) (tools.ToolR
 		result.Outcome, result.Completion = "scroll_no_effect", "no_effect"
 		result.Message = noScrollEffectMessage(direction, before)
 		decision, cause = "no_effect", "scroll_no_effect"
-	} else if settle.Outcome == settleMoving {
-		result.Message = fmt.Sprintf("Scroll requested %s %dpx: still moving at the last read; final position not confirmed", direction, amount)
-		decision, cause = "effect_observed", "scroll_still_moving"
 	} else if settle.Err == nil && settle.Outcome == settleChanged && settle.After != nil {
 		result.Outcome, result.Completion = "issued", "confirmed"
 		result.Message = observedScrollMessage(direction, amount, before, *settle.After)

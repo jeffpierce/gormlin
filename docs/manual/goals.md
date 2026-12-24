@@ -133,7 +133,7 @@ Usage that cannot be attributed to the goal is left out of these totals.
 
 The card, and the Board row's "Progress, steps and Jobs" section, lists the goal's **Jobs**, newest first: its Jobs runs (click to open one in the Board) and its command jobs ("Command: ..."), each with its state. The host lists at most 20; if there are more it says "Showing the newest 20 jobs; older ones are in Jobs."
 
-A goal waits for these jobs at the end of a turn, continues when one finishes, and checks in on them every 10 minutes until then (see [The goal loop](#the-goal-loop)).
+A goal waits for these jobs at the end of a turn, continues when one finishes, and checks in on them every 10 minutes until then (see [The goal loop](#the-goal-loop)). It also waits for a running Jobs run its agent started in the goal's chat while the goal was paused; that run is not in the list, and **Stop goal** does not cancel it unless it is added to the goal.
 
 ### Add to goal
 

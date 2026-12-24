@@ -62,6 +62,9 @@ func (f *Family) readInputValue(ctx context.Context, target Target, selector str
 		result.ReadbackStatus = "unavailable"
 		readbackMismatch = "target_context_mismatch"
 	} else {
+		if !mayRead(ctx, readback.URL) {
+			readback.ValueWithheld = "local_file_rule"
+		}
 		if readback.ValueWithheld != "" {
 			// Treat withholding as a separate observation, even if a malformed
 			// adapter also supplied a value. Never let that value reach JSONResult.

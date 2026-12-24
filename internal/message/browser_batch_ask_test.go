@@ -38,15 +38,15 @@ type batchAskDOM struct{ browser.DOM }
 
 var batchAskDocument = seam.BrowserReadContext{BrowserID: 1, FrameID: "f", RendererID: "r", ContextID: "c"}
 
-func (batchAskDOM) BatchProbe(context.Context, *seam.BrowserReadContext, string) (string, seam.BrowserReadContext, error) {
+func (batchAskDOM) BatchProbe(context.Context, string) (string, seam.BrowserReadContext, error) {
 	return "ok", batchAskDocument, nil
 }
 
-func (batchAskDOM) Evaluate(context.Context, string) (dom.Evaluation, error) {
+func (batchAskDOM) Evaluate(context.Context, *seam.BrowserReadContext, string) (dom.Evaluation, error) {
 	return dom.Evaluation{Context: batchAskDocument, Value: "1"}, nil
 }
 
-func (batchAskDOM) SelectOption(context.Context, string, string, string, string) (dom.OptionSelection, error) {
+func (batchAskDOM) SelectOption(context.Context, *seam.BrowserReadContext, string, string, string, string) (dom.OptionSelection, error) {
 	return dom.OptionSelection{}, errors.New("unused")
 }
 

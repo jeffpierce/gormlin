@@ -36,8 +36,6 @@ func (p *searchPage) Open(_ context.Context, rawURL, _ string) (webfetch.Session
 	return p, nil
 }
 func (p *searchPage) Events() <-chan webfetch.Event { return p.events }
-func (p *searchPage) Commits() int                  { return 0 } // PR #189's Session has these two
-func (p *searchPage) SiteRefusal() webfetch.Event   { return webfetch.Event{} }
 func (p *searchPage) Close(context.Context) error   { return nil }
 func (p *searchPage) Read(context.Context) (webfetch.Page, error) {
 	return webfetch.Page{URL: p.opened, Text: "results", DocumentReadyState: "complete"}, nil
@@ -82,7 +80,7 @@ func searchThrough(t *testing.T, page *searchPage, check webfetch.Egress, query 
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
 	defer slog.SetDefault(previous)
 	h := handler(tools.AllowAllLocal{}, handlerConfig{key: func() string { return "" }, fallback: func() bool { return true },
-		loadPage: func(ctx context.Context, callID, rawURL string) (string, string, error) {
+		loadPage: func(ctx context.Context, callID, rawURL string) (string, error) {
 			return webfetch.Read(ctx, page, check, callID, rawURL)
 		}})
 	args, _ := json.Marshal(params{Query: query})
@@ -98,30 +96,11 @@ func searchThrough(t *testing.T, page *searchPage, check webfetch.Egress, query 
 func TestPageExceptionStaysOutOfErrorAndLog(t *testing.T) {
 	page := (&searchPage{}).running(t, `var location={href:'https://html.duckduckgo.com/html/?q=q'},document={querySelectorAll:function(){throw new Error('`+pageSecret+`')}};`)
 	reply, result, log := searchThrough(t, page, nil, "q")
-	if !result.IsError || reply.Code != "ERR-WEB-SEARCH-CREDENTIAL" || reply.FallbackCode != "ERR-WEB-FETCH-EXTRACT" || !strings.Contains(reply.Message, "the page raised an error while Gormlin read it") {
+	if !result.IsError || reply.Code != "ERR-WEB-SEARCH-CREDENTIAL" || !strings.Contains(reply.Message, "no results Gormlin could read") {
 		t.Errorf("result=%s", result.Content)
 	}
 	if strings.Contains(result.Content, pageSecret) || strings.Contains(log, pageSecret) {
 		t.Errorf("page text escaped: result=%s log=%s", result.Content, log)
-	}
-}
-
-func TestResultsOnlyFromDuckDuckGosPage(t *testing.T) {
-	forged := `var location={href:'https://other.example/'};JSON.stringify=function(){return 'https://html.duckduckgo.com/html/\n` + noHits + `'};var document={querySelectorAll:function(){return []},querySelector:function(){return null}};`
-	for name, page := range map[string]*searchPage{
-		"results":         (&searchPage{}).at("https://other.example/html/", hits),
-		"no results":      (&searchPage{}).at("https://other.example/html/", noHits),
-		"other path":      (&searchPage{}).at("https://html.duckduckgo.com/moved", noHits),
-		"claimed address": (&searchPage{}).running(t, forged),
-	} {
-		t.Run(name, func(t *testing.T) {
-			if reply, result, _ := searchThrough(t, page, nil, "q"); !result.IsError || !strings.Contains(reply.Message, "DuckDuckGo showed another page") {
-				t.Errorf("result=%s", result.Content)
-			}
-		})
-	}
-	if _, result, _ := searchThrough(t, (&searchPage{}).at("", noHits), nil, "q"); result.IsError {
-		t.Errorf("DuckDuckGo's own page: %s", result.Content)
 	}
 }
 

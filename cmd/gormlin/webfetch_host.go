@@ -10,7 +10,6 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
@@ -49,8 +48,7 @@ type cefFetchSession struct {
 	out     chan webfetch.Event
 	done    chan struct{}
 	retired chan struct{}
-	refused chan webfetch.Event // the refusal, on its way to the pump
-	refusal atomic.Pointer[webfetch.Event]
+	refused chan webfetch.Event // the site rules ended the fetch
 	stop    sync.Once
 	log     *slog.Logger
 	script  string
@@ -70,19 +68,11 @@ func (s *cefFetchSession) siteRefused(r cef.SiteRequest, err error) {
 	s.refuse(event)
 }
 
-// refuse records that the site rules ended the fetch. The first refusal is the
-// one that is told.
 func (s *cefFetchSession) refuse(event webfetch.Event) {
-	if s.refusal.CompareAndSwap(nil, &event) {
-		s.refused <- event // holds one, and only one is ever sent
+	select {
+	case s.refused <- event:
+	default: // the first refusal is the one that is told
 	}
-}
-
-func (s *cefFetchSession) SiteRefusal() webfetch.Event {
-	if event := s.refusal.Load(); event != nil {
-		return *event
-	}
-	return webfetch.Event{}
 }
 
 func (s *cefFetchSession) rulesArrived() {
@@ -101,8 +91,6 @@ func (s *cefFetchSession) pump() {
 			switch ev.Kind {
 			case cef.EventFetchLoadEnd:
 				kind = webfetch.EventLoadEnd
-			case cef.EventFetchCommit:
-				kind = webfetch.EventCommit
 			case cef.EventFetchLoadError:
 				select {
 				case refused := <-s.refused: // the refusal is why it failed
@@ -145,7 +133,6 @@ func (s *cefFetchSession) end(refused webfetch.Event) {
 }
 
 func (s *cefFetchSession) Events() <-chan webfetch.Event { return s.out }
-func (s *cefFetchSession) Commits() int                  { return s.session.Commits() }
 
 func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 	page, err := dom.NativeReadPage(ctx, s.session.Eval, "text", nil)

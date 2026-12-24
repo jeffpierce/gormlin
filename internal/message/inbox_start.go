@@ -45,7 +45,7 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 			}
 			return
 		}
-		if allHostImageNotes(items) {
+		if inboxStartsNoTurn(items) {
 			return
 		}
 		if !settled && allChildResults(items) {
@@ -55,7 +55,7 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 		}
 		// A goal that holds this child conversation's automatic work lets only the person's input start.
 		var scope seam.InboxScope
-		if items, scope = a.goalChildInboxScope(ctx, coord, items); len(items) == 0 || allHostImageNotes(items) {
+		if items, scope = a.goalChildInboxScope(ctx, coord, items); len(items) == 0 || inboxStartsNoTurn(items) {
 			return
 		}
 		ids := inboxIDs(items)
@@ -144,12 +144,14 @@ func inboxBatchHasOperator(items []seam.InboxItem) bool {
 	return operatorFound
 }
 
-func allHostImageNotes(items []seam.InboxItem) bool {
+// inboxStartsNoTurn: only the host's image notes and input whose request was
+// refused wait; both go along with the next request made for another reason.
+func inboxStartsNoTurn(items []seam.InboxItem) bool {
 	if len(items) == 0 {
 		return false
 	}
 	for _, item := range items {
-		if !item.IsHostImageNote() {
+		if !item.IsHostImageNote() && !item.WaitsForRequest() {
 			return false
 		}
 	}

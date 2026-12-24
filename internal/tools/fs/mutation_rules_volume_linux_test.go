@@ -72,9 +72,9 @@ func TestRuledMoveAcrossFileSystems(t *testing.T) {
 }
 
 // A link moved to another file system arrives as a copy of what it leads to, so
-// the rules decide about that as well: those on moving and those on reading.
+// the rules on reading decide about that as well.
 func TestRuledMoveOfALinkAcrossFileSystems(t *testing.T) {
-	for _, subject := range []string{"fs", "fs.move", "fs.read"} {
+	for _, subject := range []string{"fs", "fs.read"} {
 		t.Run(subject, func(t *testing.T) { movesALinkAcrossFileSystems(t, subject) })
 	}
 }

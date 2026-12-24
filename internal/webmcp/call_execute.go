@@ -73,12 +73,8 @@ func (s *Service) admit(c *call) *seam.WebMCPError {
 // checkLive re-checks the call's context and tool after consent, which can
 // have waited two minutes.
 func (s *Service) checkLive(c *call) *seam.WebMCPError {
-	tab, _ := s.cfg.Tabs.Lookup(c.handle) // the tab owner has its own lock
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if werr := s.refuseLocalPage(c.postCtx, tab.URL, s.entries[c.handle]); werr != nil {
-		return werr
-	}
 	return s.liveLocked(c)
 }
 
