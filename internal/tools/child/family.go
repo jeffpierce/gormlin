@@ -195,7 +195,7 @@ func spawn(ctx context.Context, cfg Config, call tools.ToolCall, p params, execu
 		return nil, err
 	}
 	cmd.Binding, cmd.RouteModel, cmd.ExpectedConfigRevision = selection.binding, selection.routeModel, snapshot.Revision
-	if err = checkSpawnEffort(p.Effort, selection.routeModel); err != nil {
+	if err = seam.CheckRouteEffort(p.Effort, selection.routeModel); err != nil {
 		return nil, err
 	}
 	cmd.Effort = p.Effort
