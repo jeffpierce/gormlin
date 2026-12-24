@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -43,19 +44,28 @@ func (a *Authority) dispatchObservedModel(ctx context.Context, job *dispatchJob,
 	}
 	coordinate := seam.CloneRouteModelCoordinate(req.RouteModel)
 	handoff := job.handoff == handoffRequested && req.Purpose == ""
+	started := time.Now()
 	if handoff {
 		appendAutoHandoff(&req)
-		sink = handoffSink{}
 	}
 	result, err := adapter.Dispatch(ctx, req, sink)
-	if handoff && err == nil && result.Failure == nil {
-		job.handoff = handoffSubmitted
-		if !isHandoffCall(result) {
+	if handoff {
+		outcome := "failed"
+		switch {
+		case ctx.Err() != nil || errors.Is(err, context.Canceled) || result.TerminalEventType == seam.StreamMessageCancelled:
+			outcome = "cancelled"
+		case err == nil && result.Failure == nil && isHandoffCall(result):
+			job.handoff = handoffSubmitted
+			outcome = "submitted"
+		case recoverHandoff(req.Binding, result, err):
 			job.handoff = handoffRejected
+			outcome = "summary_recovery"
+		}
+		if job.handoff != handoffSubmitted {
 			result.AssistantContent = nil
 			result.ToolCalls = nil
 		}
-		a.log.Info("message: automatic handoff generation", "module", "message", "receipt", true, "operation_id", job.op.operationID, "usage_attempt_id", job.currentUsageAttemptID, "controlled_call", job.handoff == handoffSubmitted)
+		a.log.Info("message: automatic handoff generation", "module", "message", "receipt", true, "operation_id", job.op.operationID, "usage_attempt_id", job.currentUsageAttemptID, "outcome", outcome, "stop_reason", result.StopReason, "duration_ms", time.Since(started).Milliseconds())
 	}
 	result = a.recordUnavailableModel(ctx, job.op.operationID, coordinate, result)
 	if err == nil {

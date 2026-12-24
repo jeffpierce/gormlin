@@ -12,7 +12,7 @@ import (
 func validRolloverStart(in seam.ContextRolloverStart) bool {
 	workOrigin := in.Attachment.AttachmentID == ""
 	return !(in.CommandID == "" || (!workOrigin && in.Attachment.ConversationID == "") || (workOrigin && in.SourceOperationID == "") || in.ExpectedHeadID == "" || in.ExpectedGeneration < 0 ||
-		in.PreparedSession == "" || in.PreparedHandoff == "" || len(in.PreparedSession) > 65536 || len(in.PreparedHandoff) > 65536 || !utf8.ValidString(in.PreparedSession) || !utf8.ValidString(in.PreparedHandoff) ||
+		len(in.ActiveInput) > seam.MaxHandoffInputBytes || !utf8.ValidString(in.ActiveInput) || in.PreparedSession == "" || in.PreparedHandoff == "" || len(in.PreparedSession) > 65536 || len(in.PreparedHandoff) > 65536 || !utf8.ValidString(in.PreparedSession) || !utf8.ValidString(in.PreparedHandoff) ||
 		(in.Profile != "" && in.Scope != nil) || (in.Profile == "" && in.Scope == nil) || (in.Trigger != "manual" && in.Trigger != "keyframe-prompted" && in.Trigger != "slash"))
 }
 
@@ -109,7 +109,7 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 	}
 	now := time.Now().UTC()
 	view := seam.ContextRollover{CommandID: in.CommandID, Phase: "started", Trigger: in.Trigger, SourceDigest: in.SourceDigest,
-		SourceOperationID: in.SourceOperationID, PreparedSession: in.PreparedSession, PreparedHandoff: in.PreparedHandoff,
+		SourceOperationID: in.SourceOperationID, PreparedSession: in.PreparedSession, PreparedHandoff: in.PreparedHandoff, ActiveInput: in.ActiveInput,
 		Profile: in.Profile, Scope: in.Scope, Writer: in.Writer, Endpoint: in.Attachment.Endpoint,
 		AttachmentID: in.Attachment.AttachmentID, AttachmentRevision: in.Attachment.AttachmentRevision,
 		Predecessor: predecessor, CreatedAt: now, UpdatedAt: now}

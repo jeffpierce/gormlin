@@ -16,7 +16,8 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		// turns. Prepare a fresh request from the re-scoped canonical journal.
 		outcome, err = a.dispatchUsageAttempt(ctx, job, adapter, req, sink)
 	}
-	if req.Purpose == "" && err == nil && !job.policySuspended && job.handoff == handoffRejected {
+	var usageErr *usageLogError
+	if req.Purpose == "" && ctx.Err() == nil && !errors.As(err, &usageErr) && !job.policySuspended && job.handoff == handoffRejected {
 		return a.dispatchUsageAttempt(ctx, job, adapter, req, sink)
 	}
 	return outcome, err

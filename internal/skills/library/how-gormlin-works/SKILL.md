@@ -168,13 +168,12 @@ retry only once the named fact changed. Do not repeat the identical call.
 - `ctx` is a measurement of this turn's provider input against the usable budget (window
   minus the reply/compaction reserve), not a feeling and not a budget of your own. `~`
   means estimated; `?` means no usable measurement.
-- Policy defaults: warn at 90% of usable and automatic summarization only after the usable
+- Policy defaults: warn at 90% of usable and automatic compaction only after the usable
   budget is exceeded; the operator can change `warn_at` and `hard_at`.
-- Automatic compaction happens between requests, even inside one turn: the host summarizes
-  older history into a brief and the next request carries that brief plus the current input
-  and recent rows. The conversation, its transcript, goal, jobs and inbox are untouched, so
-  keep working; recover an exact old value from its saved source (goal, Palace, job output)
-  when the brief omits it.
+- At automatic pressure an eligible ordinary agent gets one round to call introspect
+  compact_controlled. The host carries bounded active text into the checkpoint and
+  continues from the handoff. Large or non-text input, unavailable or rejected
+  handoffs and overflow use summary recovery. Native thread handling is separate.
 - For an explicit handoff, `compact_controlled` takes `session_summary` (the record for the
   sessions database) and `handoff` (the brief that returns to context); after this turn ends
   the host saves both and the same chat continues from the handoff, with Palace subject stubs

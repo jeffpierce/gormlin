@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"errors"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/toolload"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -55,5 +56,97 @@ func TestAutomaticHandoffRequiresOnlyControlledCall(t *testing.T) {
 	out.ToolCalls = append(out.ToolCalls, call)
 	if isHandoffCall(out) {
 		t.Fatal("batch admitted")
+	}
+}
+
+func TestHandoffPreservesActiveInputOrUsesSummary(t *testing.T) {
+	job := &dispatchJob{working: &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{{Sequence: 1, Role: seam.WorkingTurnUser, ControlLinks: []seam.WorkingTurnControlLink{{InboxItemID: "late"}}, Content: seam.TextContent("correction")}}}}
+	job.cmd.Input = seam.TextContent("question")
+	if text, ok := handoffInput(job); !ok || text != "question\ncorrection" {
+		t.Fatalf("lost input: %q", text)
+	}
+	job.cmd.Input = seam.TextContent(strings.Repeat("x", seam.MaxHandoffInputBytes))
+	if _, ok := handoffInput(job); ok {
+		t.Fatal("oversize text accepted")
+	}
+	job.cmd.Input = seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockImage}}}
+	if _, ok := handoffInput(job); ok {
+		t.Fatal("image would be lost")
+	}
+}
+
+func TestHandoffNativeDeferralAndStop(t *testing.T) {
+	defs := []seam.ToolDefinition{{Name: "introspect"}, {Name: "browser"}}
+	host := &seam.HostToolControl{Definitions: defs, Deferral: toolload.New(defs).Deferral()}
+	req := seam.DispatchRequest{HostTools: host}
+	appendAutoHandoff(&req)
+	_, deferred := req.HostTools.Advertised(true)
+	if deferred["introspect"] || !deferred["browser"] || !host.Deferral.Deferred["introspect"] {
+		t.Fatal("wrong native visibility or mutated ordinary catalog")
+	}
+	if recoverHandoff(req.Binding, seam.DispatchOutcome{}, context.Canceled) {
+		t.Fatal("Stop starts another request")
+	}
+}
+
+func TestAutomaticHandoffFailureResumesOriginalRound(t *testing.T) {
+	for _, mode := range []string{"prose", "cap"} {
+		t.Run(mode, func(t *testing.T) {
+			r := childRedispatchRig(t)
+			store := &childOverflowStore{childBoundaryInbox: &childBoundaryInbox{goalAdmissionStore: r.store}}
+			r.a.store = store
+			r.a.toolRegistry = tools.NewRegistry()
+			r.a.requestContextRollover = func(context.Context, seam.ContextRolloverStart) (seam.ContextRollover, error) {
+				t.Fatal("bad reply requested rollover")
+				return seam.ContextRollover{}, nil
+			}
+			r.a.finishContextRollover = func(context.Context, seam.OpaqueID) ([]seam.ContextRollover, error) { return nil, nil }
+			calls := 0
+			adapter := &fakeAdapter{behavior: func(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
+				calls++
+				out, err := r.provide(ctx, req, sink)
+				if err != nil {
+					return out, err
+				}
+				switch calls {
+				case 1:
+					if req.Purpose != "" || len(req.HostPromptAppends) == 0 {
+						t.Fatal("not a handoff")
+					}
+					if mode == "cap" {
+						return seam.DispatchOutcome{}, errors.New("output capped")
+					}
+					out.StopReason = seam.StopReasonEndTurn
+				case 2:
+					if req.Purpose != seam.PurposeContextCompaction {
+						t.Fatal("not summary recovery")
+					}
+					text := seam.TextContent("REQUESTS: continue the task.")
+					err = sink.Emit(seam.StreamEvent{EventType: seam.StreamContentDelta, Delta: &text})
+					out.StopReason = seam.StopReasonEndTurn
+				case 3:
+					if req.ContextCheckpointFact == nil || req.Purpose != "" || !strings.Contains(boundaryProviderText(req), "direct input") {
+						t.Fatal("lost original round")
+					}
+					out.StopReason = seam.StopReasonEndTurn
+				default:
+					t.Fatal("unbounded retry")
+				}
+				return out, err
+			}}
+			job, req, _ := claimChildRedispatch(t, r, adapter)
+			job.hostDefinitions = []seam.ToolDefinition{{Name: "introspect", Description: "compact_controlled"}}
+			req.RouteModel = &r.choice
+			req.History.Conversation = seam.Conversation{ConversationID: req.Command.ConversationID, HeadID: req.Command.ConversationHeadID, Generation: req.Command.ExpectedConversationGeneration}
+			req.History.Entries = []seam.TranscriptEntry{{MessageID: "earlier", ConversationGeneration: 1, Input: seam.TextContent(strings.Repeat("Earlier operator request. ", 75))}}
+			used, window := int64(250000), int64(272000)
+			now := time.Now().UTC()
+			r.a.readContextWindow = pressureAuthority(seam.ContextWindowMeasurement{Status: "observed", Reason: "last_provider_request", ConversationID: job.cmd.ConversationID, ModelID: req.Binding.VendorModelID, MeasurementSource: seam.ContextMeasurementRouteInventory, AttemptID: "prior", InputTokens: &used, WindowTokens: &window, ObservedAt: &now}).readContextWindow
+			sink := newSequencedSink(&fakeSink{}, job.op.configRevision, job.op, job.cmd, "fixture")
+			_, _, err := r.a.dispatchProviderRounds(r.ctx, job, adapter, req, sink, job.working, true)
+			if err != nil || calls != 3 || store.saves != 1 {
+				t.Fatalf("calls=%d saves=%d err=%v", calls, store.saves, err)
+			}
+		})
 	}
 }

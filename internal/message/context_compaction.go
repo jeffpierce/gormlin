@@ -147,6 +147,9 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 	if job.handoff != handoffIdle {
 		a.closeControlledCompactionCard(job.op, false)
 		job.handoff = handoffIdle
+		a.mu.Lock()
+		job.op.handoffInput = ""
+		a.mu.Unlock()
 	}
 	if automaticRequired {
 		a.log.Warn("message: automatic compaction using summary recovery", "module", "message", "operation_id", job.op.operationID, "effect", "controlled handoff unavailable, refused or over window")
