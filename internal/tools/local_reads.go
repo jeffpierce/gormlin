@@ -143,12 +143,14 @@ func AdmitLocalReads(ctx context.Context, paths ...string) error {
 	return nil
 }
 
-// CheckLocalRead is also safe in the synchronous browser navigation gate:
+// CheckLocalRead decides whether the agent may read path, by the Project
+// boundary and the folder rules. It is also safe in the synchronous browser
+// navigation gate:
 // it never asks and never waits for the tool thread to finish asking.
 func CheckLocalRead(ctx context.Context, path string) error {
 	g := localReadsFrom(ctx)
 	if g == nil {
-		return nil
+		return CheckProjectRead(ctx, "tools", "read", path)
 	}
 	p, err := localPlace(ctx, path)
 	if err != nil {

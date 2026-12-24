@@ -3,6 +3,7 @@ package webmcp
 import (
 	"context"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -37,10 +38,11 @@ type SiteSummary struct {
 }
 
 // SitesResult is what the discovery index knows. Unreadable counts matching
-// memories that were not a valid site document.
+// memories that were not a valid site document. Total is absent when local
+// pages may be closed to the agent: it would count those too.
 type SitesResult struct {
 	Sites      []SiteSummary `json:"sites"`
-	Total      int           `json:"total"`
+	Total      *int          `json:"total,omitempty"`
 	Unreadable int           `json:"unreadable"`
 	ObservedAt time.Time     `json:"observed_at"`
 }
@@ -62,7 +64,7 @@ func (s *Service) Sites(ctx context.Context, query string, limit int) (SitesResu
 		return SitesResult{}, werr
 	}
 	out := SitesResult{Sites: []SiteSummary{}, ObservedAt: time.Now().UTC()}
-	left := 0
+	limited, total := tools.ReadBoundaryFrom(ctx) != nil || tools.HasLocalReadRules(ctx), 0
 	for offset := 0; ; {
 		page, err := s.cfg.Palace.QueryMemories(ctx, seam.PalaceMemoryQuery{Database: IndexDatabase, Text: query, Limit: limit, Offset: offset})
 		if err != nil {
@@ -84,21 +86,23 @@ func (s *Service) Sites(ctx context.Context, query string, limit int) (SitesResu
 				out.Unreadable++
 				continue
 			}
-			if closedOrigin(ctx, doc.Origin) {
-				left++
+			if limited && closedOrigin(ctx, doc.Origin) {
 				continue
 			}
 			if out.Sites = append(out.Sites, summarize(doc)); len(out.Sites) == limit {
 				break
 			}
 		}
-		out.Total = page.Total - left
+		total = page.Total
 		// Another page is read only in the place of what was left out.
-		if left == 0 || len(out.Sites)+out.Unreadable >= limit || len(page.Memories) == 0 || offset >= page.Total {
+		if len(out.Sites)+out.Unreadable >= limit || len(page.Memories) == 0 || offset >= page.Total {
 			break
 		}
 	}
-	s.log.Info("webmcp.sites.query", "receipt", true, "query_bytes", len(query), "limit", limit, "total", out.Total,
+	if !limited {
+		out.Total = &total
+	}
+	s.log.Info("webmcp.sites.query", "receipt", true, "query_bytes", len(query), "limit", limit, "total", total,
 		"returned", len(out.Sites), "unreadable", out.Unreadable)
 	return out, nil
 }
@@ -111,7 +115,9 @@ func closedOrigin(ctx context.Context, origin string) bool {
 		return false
 	}
 	path, _, err := tools.FileURLPath((&url.URL{Scheme: "file", Path: path}).String())
-	return tools.HasLocalReadRules(ctx) && (err != nil || tools.CheckLocalRead(ctx, path) != nil)
+	// The index drops a share's server; what is left is not absolute on Windows
+	// and must not be taken as a path in the project.
+	return err != nil || !filepath.IsAbs(path) || tools.CheckLocalRead(ctx, path) != nil
 }
 
 func summarize(doc *siteDoc) SiteSummary {
