@@ -106,6 +106,32 @@ func TestCancelAfterASteerEndsTheTask(t *testing.T) {
 	}
 }
 
+// The person's correction belongs to the task too: once the task is over it is
+// refused, and only what they type in the chat itself starts a turn there.
+func TestTheOperatorsLateCorrectionStartsNoTurn(t *testing.T) {
+	held := &heldTurns{}
+	s := openSteerRig(t, t.TempDir(), map[string][]reply{"play": {{wait: make(chan struct{})}, {text: "Answered."}}}, func(r *turnRig) { r.turns = held })
+	id := s.submit(seam.DAGTaskSpec{Key: "play"})
+	s.until("the first turn", func() bool { return len(s.provider.seen("play")) == 1 })
+	steer := s.steers(s.operation(id, "play"), newWay)
+	s.until("the gap between turns", held.wasAsked)
+	if _, err := s.service.ControlDAG(s.ctx, seam.DAGTaskCommand{Endpoint: s.endpoint, CommandID: seam.NewOpaqueID(), Action: seam.DAGActionCancel, RunID: id, TaskID: s.task(id, "play").TaskID}); err != nil {
+		t.Fatal(err)
+	}
+	s.untilState(id, "play", "cancelled")
+	held.release()
+	s.conversations.SignalTaskTurn()
+	s.until("the correction to be refused", func() bool {
+		command, err := s.messages.ReadLiveControl(s.ctx, seam.LiveControlActor{PrincipalID: s.endpoint.PrincipalID, Endpoint: &s.endpoint}, steer)
+		return err == nil && command.State == seam.LiveControlRefused && command.Result.Reason == seam.CauseTaskOver
+	})
+	s.steer("play", "Typed in the chat.")
+	s.until("the ordinary turn", func() bool { return len(s.provider.seen("play")) == 2 })
+	if turn := s.provider.seen("play")[1]; !strings.Contains(turn.input, "Typed in the chat.") || strings.Contains(turn.input, newWay) || tools.IsJobsWorker(turn.origin) {
+		t.Fatalf("the turn after the task = %+v", turn)
+	}
+}
+
 func TestSteerWaitsForAPausedGoal(t *testing.T) {
 	never := make(chan struct{})
 	s := openSteerRig(t, t.TempDir(), map[string][]reply{"play": append([]reply{{wait: never}}, finishesNewWay()...)})

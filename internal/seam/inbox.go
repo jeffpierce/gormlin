@@ -126,6 +126,8 @@ type InboxItem struct {
 	Sequence             uint64                `json:"sequence,omitempty"`
 	Cause                string                `json:"cause,omitempty"`
 	Send                 *SendCommand          `json:"-"`
+	// TaskOriginID is the Jobs attempt a steer was sent to, whoever wrote it.
+	TaskOriginID OpaqueID `json:"-"`
 }
 
 // IsHostImageNote recognizes the host-only inbox representation. SourceRef is

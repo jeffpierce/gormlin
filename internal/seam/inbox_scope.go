@@ -29,17 +29,10 @@ const (
 	// host's image notes that travel with it): the conversation's woken work
 	// waits, because the goal that started the conversation holds it.
 	InboxScopeDirectOperator InboxScope = "direct_operator"
-	// InboxScopeWithoutAgentSteers leaves an agent's corrections queued: in a
-	// Jobs worker's conversation they belong to a turn of the task, never to
-	// an ordinary one.
-	InboxScopeWithoutAgentSteers InboxScope = "without_agent_steers"
 )
 
 // Takes reports whether a delivery in this scope takes the item.
 func (s InboxScope) Takes(item InboxItem) bool {
-	if s == InboxScopeWithoutAgentSteers {
-		return !item.IsAgentSteer()
-	}
 	return s != InboxScopeDirectOperator || item.IsDirectOperatorInput() || item.IsHostImageNote()
 }
 
@@ -51,6 +44,18 @@ func (s InboxScope) InScope(items []InboxItem) []InboxItem {
 	out := make([]InboxItem, 0, len(items))
 	for _, item := range items {
 		if s.Takes(item) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// OutsideTasks leaves out the steers sent to a Jobs task: they belong to a turn
+// of the task, never to an ordinary one in its worker's conversation.
+func OutsideTasks(items []InboxItem) []InboxItem {
+	out := make([]InboxItem, 0, len(items))
+	for _, item := range items {
+		if item.TaskOriginID == "" {
 			out = append(out, item)
 		}
 	}

@@ -150,6 +150,9 @@ func visibleInboxItem(r *inboxRecord) seam.InboxItem {
 	if r.rehome != nil {
 		item.Cause = "rollover_settlement_pending"
 	}
+	if r.replay != nil {
+		item.TaskOriginID = r.replay.TaskOriginID
+	}
 	return item
 }
 

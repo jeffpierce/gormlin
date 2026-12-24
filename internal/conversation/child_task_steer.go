@@ -187,23 +187,20 @@ func (f *flightMemory) withoutNextTurnSteers(items []seam.InboxItem, operation, 
 	return kept
 }
 
-// TaskSteerScope is what an ordinary turn may take in this conversation. An
-// agent's steer for a Jobs worker is never part of it: it waits while its task
-// is open and is refused, on its receipt, once the task is over.
-func (s *Store) TaskSteerScope(ctx context.Context, conversation seam.OpaqueID) seam.InboxScope {
+// RefuseLateTaskSteers settles the waiting steers of this conversation that were
+// sent to a Jobs task. No ordinary turn takes one, whoever wrote it: it waits
+// while its task is open and is refused, on its receipt, once the task is over.
+func (s *Store) RefuseLateTaskSteers(ctx context.Context, conversation seam.OpaqueID) {
 	s.awaitInboxRestore(ctx)
 	f := s.flight()
 	origins := map[seam.OpaqueID][]seam.OpaqueID{}
 	f.mu.Lock()
 	for _, r := range f.pendingOrdered(conversation) {
-		if r.replay != nil && r.replay.TaskOriginID != "" && r.item.IsAgentSteer() {
+		if r.replay != nil && r.replay.TaskOriginID != "" {
 			origins[r.replay.TaskOriginID] = append(origins[r.replay.TaskOriginID], r.item.ItemID)
 		}
 	}
 	f.mu.Unlock()
-	if len(origins) == 0 {
-		return seam.InboxScopeAll
-	}
 	for origin, ids := range origins {
 		state, err := s.steerTask(ctx, origin, "")
 		if err == nil && state.Over != "" {
@@ -217,5 +214,4 @@ func (s *Store) TaskSteerScope(ctx context.Context, conversation seam.OpaqueID) 
 			"child_origin_id", origin, "item_ids", ids, "task_over", state.Over != "", "cause", cause,
 			"effect", "no turn outside the task takes them; they wait for its next turn, or are refused when it is over")
 	}
-	return seam.InboxScopeWithoutAgentSteers
 }

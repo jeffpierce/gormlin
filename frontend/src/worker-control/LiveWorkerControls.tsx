@@ -18,6 +18,7 @@ function outcome(action: string, result?: LiveControlResult, state?: string): st
   if (action === 'stop' && result?.terminal_status === 'failed') return 'Ended with a failure';
   if (action === 'stop' && (result?.terminal_observed || result?.issued)) return 'Stopped';
   if (action === 'stop' && result?.local_cancellation_requested) return 'Stopping';
+  if (action === 'steer' && result?.reason === 'jobs_task_over') return reasonText(result.reason);
   switch (result?.disposition) {
     case 'nothing_running_host_starting': return 'Nothing is running yet';
     case 'already_stopping': return 'Already stopping';
@@ -72,7 +73,7 @@ function phaseText(target?: LiveControlTarget): string {
 
 export function LiveWorkerControls({ client, operationId, label = 'Worker controls', terminal = false }: LiveWorkerControlsProps) {
   const headingId = useId(); const textId = useId();
-  const epoch = useRef(0); const querySerial = useRef(0); const currentOperation = useRef(operationId); const steerPending = useRef(false);
+  const epoch = useRef(0); const querySerial = useRef(0); const currentOperation = useRef(operationId); const steerPending = useRef(false); const sentSteer = useRef('');
   const [view, setView] = useState<View>({ operation: operationId, refreshing: false });
   const [text, setText] = useState(''); const [localError, setLocalError] = useState('');
   const [selectedWaiterId, setSelectedWaiterId] = useState(''); const [steering, setSteering] = useState(false);
@@ -98,7 +99,7 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
 
   useEffect(() => {
     ++epoch.current; setText(''); setLocalError(''); setSelectedWaiterId(''); setLastOutcome(null);
-    setView({ operation: operationId, refreshing: false }); steerPending.current = false; setSteering(false);
+    setView({ operation: operationId, refreshing: false }); steerPending.current = false; sentSteer.current = ''; setSteering(false);
     void refresh();
     return () => { ++epoch.current; ++querySerial.current; };
   }, [operationId, refresh]);
@@ -107,7 +108,13 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
     if (!terminal) return;
     setView((old) => ({ ...old, target: undefined, liveError: undefined }));
     void refresh();
-  }, [refresh, terminal]);
+    // A correction still unread when the task ends stays unread; its receipt says so.
+    const steer = sentSteer.current; const token = epoch.current; sentSteer.current = '';
+    if (steer) void client.readLiveControl(steer).then(({ command }) => {
+      if (epoch.current === token && (command?.state === 'queued' || command?.state === 'refused_no_effect'))
+        setLastOutcome({ action: 'steer', text: reasonText('jobs_task_over') });
+    }).catch((cause: unknown) => { if (epoch.current === token) setLocalError(`Could not read whether the worker got your correction: ${messageOf(cause)}`); });
+  }, [client, refresh, terminal]);
 
   useEffect(() => {
     const waiters = visible.target?.foreground_waiters ?? [];
@@ -134,6 +141,7 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
       if (reply.error) setLastOutcome({ action, text: `Failed: ${reply.error.message}` });
       else {
         const result = reply.command?.result;
+        if (action === 'steer') sentSteer.current = commandId;
         if (result?.failure) reportActiveUIEvent({ level: 'warn', event: 'worker.control.failure', surface: 'jobs',
           operation_id: operation, cause: result.failure.message || result.failure.code,
           fields: { action, local_cancellation_requested: result.local_cancellation_requested, terminal_observed: result.terminal_observed } });

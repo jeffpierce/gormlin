@@ -29,7 +29,14 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	}
 	// A scoped start (the person's own input while a goal holds the woken work
 	// queued with it) claims only the items in its scope; the rest stay queued.
-	if err = validatePendingInboxSnapshot(cmd.InboxScope.InScope(all), cmd.InboxItems, cmd.InboxBatch); err != nil {
+	// A start outside a Jobs task never claims a steer sent to one.
+	claimable := func(items []seam.InboxItem) []seam.InboxItem {
+		if cmd.Origin == nil || cmd.Origin.Work == nil {
+			items = seam.OutsideTasks(items)
+		}
+		return cmd.InboxScope.InScope(items)
+	}
+	if err = validatePendingInboxSnapshot(claimable(all), cmd.InboxItems, cmd.InboxBatch); err != nil {
 		return err
 	}
 	f := s.flight()
@@ -44,7 +51,7 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	// The batch is claimed here, by the admission of the turn it starts; an
 	// item that changed since it was gathered sends the pump to gather again.
 	// A goal wake whose withdrawal failed stays pending and is not a change.
-	if err = validatePendingInboxSnapshot(cmd.InboxScope.InScope(withoutHeld(itemsOf(f.pendingOrdered(cmd.ConversationID)), held)), cmd.InboxItems, cmd.InboxBatch); err != nil {
+	if err = validatePendingInboxSnapshot(claimable(withoutHeld(itemsOf(f.pendingOrdered(cmd.ConversationID)), held)), cmd.InboxItems, cmd.InboxBatch); err != nil {
 		return err
 	}
 	items := make([]seam.InboxItem, 0, len(cmd.InboxItems))
