@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -176,4 +177,24 @@ func (s *Store) appendHandoffCheckpoint(ctx context.Context, checkpoint seam.Con
 		return fmt.Errorf("conversation: save handoff checkpoint: %w", err)
 	}
 	return nil
+}
+
+// ReadHandoffRoute returns only destinations proven by a completed handoff
+// in this conversation. A personal database name implies no other roles.
+func (s *Store) ReadHandoffRoute(ctx context.Context, id seam.OpaqueID) (string, string, error) {
+	files, err := settledFiles(s.transcriptFiles)
+	if err != nil {
+		return "", "", err
+	}
+	var fact contextHandoffFact
+	found, err := files.ReadFact(ctx, string(id), factContextHandoff, &fact)
+	if err != nil || !found {
+		return "", "", err
+	}
+	sessions, _, okS := strings.Cut(fact.SessionMemoryRef, ":")
+	handoff, _, okH := strings.Cut(fact.HandoffMemoryRef, ":")
+	if !okS || !okH || sessions == "" || handoff == "" {
+		return "", "", fmt.Errorf("saved handoff lacks a complete Palace route")
+	}
+	return sessions, handoff, nil
 }
