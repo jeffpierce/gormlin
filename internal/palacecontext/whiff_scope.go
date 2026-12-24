@@ -22,7 +22,8 @@ import (
 // carry a topic. ContextQuery is the previous turn's bounded text
 // (ContextBytes of it, from ContextSource); its hits fill their own share
 // (runWhiffQueries) and ContextSkip is habituation for that query's topic.
-// Empty on a conversation's first turn.
+// Empty on a conversation's first turn. A tool call's lookup asks its own cue
+// in ContextQuery alone, with ContextSource "tool_call" (tool_context.go).
 type WhiffRequest struct {
 	ConversationID seam.OpaqueID
 	Profile        string

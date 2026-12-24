@@ -50,6 +50,7 @@ type dispatchJob struct {
 	policyPendingRequest   *seam.DispatchRequest // exact restored prepared boundary; consumed once
 	policyRestore          *policyCheckpointState
 	keyframe               *harnessKeyframeParts
+	toolPalace             []*toolPalaceLookup // Palace lookups for tool calls, not yet delivered
 	hostDefinitions        []seam.ToolDefinition
 	toolLoad               *toolload.Set             // deferred tool loading for this operation; nil when nothing is deferred
 	admitted               *tools.AdmittedTools      // the role's tool set; nil admits all
