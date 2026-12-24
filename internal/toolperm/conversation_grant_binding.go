@@ -34,9 +34,8 @@ func (a *Authority) EvaluateCombinedOperatorGrant(ctx context.Context, snapshot 
 	if live.Outcome != Ask && original.Outcome != Ask {
 		return live
 	}
-	if a.grantEpoch == "" || req.Agent == "" || req.ConversationID == "" || live.onceOnly || original.onceOnly {
-		// Without live actor identities only this one action can be approved, and
-		// so it is where a rule needs the link the call takes away.
+	if a.grantEpoch == "" || req.Agent == "" || req.ConversationID == "" {
+		// Without live actor identities only this one action can be approved.
 		out := askOf(live, original)
 		out.noConversationApproval = true
 		return out

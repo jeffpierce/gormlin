@@ -42,9 +42,6 @@ func parseRequest(raw json.RawMessage) (request, *failure) {
 		FromEnd  *bool   `json:"from_end"`
 		Limit    *int    `json:"limit"`
 	}
-	if len(raw) > maxURLBytes+maxCursorBytes+maxSelectorLen+maxLanguageLen+512 {
-		return request{}, argFail(actionName + " arguments are too large")
-	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p); err != nil {
@@ -133,8 +130,8 @@ func languageForLog(value string) string {
 
 func parseURL(raw string) (target, error) {
 	text := strings.TrimSpace(raw)
-	if text == "" || len(text) > maxURLBytes {
-		return target{}, fmt.Errorf("url must be 1 to %d bytes", maxURLBytes)
+	if text == "" {
+		return target{}, errors.New("url is empty")
 	}
 	u, err := url.Parse(text)
 	if err != nil {

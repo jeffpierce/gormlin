@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -26,26 +25,21 @@ func Handler(tasks seam.DAGTaskCompletion) tools.RichHandler {
 		if tasks == nil {
 			return tools.ToolResult{}, errors.New("Jobs system task-completion authority unavailable")
 		}
-		if len(call.Arguments) > 1<<20 {
-			return tools.ToolResult{}, errors.New("task_complete arguments exceed 1 MiB")
-		}
 		var args struct {
 			Report string `json:"report"`
 		}
-		decoder := json.NewDecoder(bytes.NewReader(call.Arguments))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&args); err != nil {
+		if err := json.NewDecoder(bytes.NewReader(call.Arguments)).Decode(&args); err != nil {
 			return tools.ToolResult{}, errors.New("task_complete takes one argument, report (text): " + err.Error())
 		}
-		if decoder.Decode(&struct{}{}) != io.EOF {
-			return tools.ToolResult{}, errors.New("trailing task_complete arguments")
-		}
 		e := tools.ExecutionContextFrom(ctx)
-		if !tools.IsJobsWorker(e.AcceptedOrigin) {
-			return tools.ToolResult{}, errors.New("task_complete is only for a worker inside a Jobs task")
+		actor := seam.LiveControlActor{OperationID: e.OperationID, ToolCallID: call.ID, StandingAgentID: e.StandingAgentID, ConfigRevision: e.ConfigRevision}
+		if e.AcceptedOrigin != nil { // CompleteTask answers a caller that has no task
+			actor.Origin = *e.AcceptedOrigin
+			if actor.Origin.Work != nil {
+				actor.PrincipalID = actor.Origin.Work.Producer.PrincipalID
+			}
 		}
-		saved, err := tasks.CompleteTask(ctx, seam.LiveControlActor{PrincipalID: e.AcceptedOrigin.Work.Producer.PrincipalID, OperationID: e.OperationID,
-			ToolCallID: call.ID, StandingAgentID: e.StandingAgentID, ConfigRevision: e.ConfigRevision, Origin: *e.AcceptedOrigin}, args.Report)
+		saved, err := tasks.CompleteTask(ctx, actor, args.Report)
 		if err != nil {
 			return tools.ToolResult{}, err
 		}

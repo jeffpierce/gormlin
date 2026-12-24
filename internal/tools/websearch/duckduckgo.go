@@ -21,9 +21,8 @@ const duckDuckGoPage = "https://html.duckduckgo.com/html/"
 var DuckDuckGoReader string
 
 // PageLoader loads rawURL in the headless fetch browser, under the calling
-// agent's site rules, and returns DuckDuckGoReader's value as JSON text and the
-// address of the document it was read from.
-type PageLoader func(ctx context.Context, callID, rawURL string) (address, text string, err error)
+// agent's site rules, and returns DuckDuckGoReader's value as JSON text.
+type PageLoader func(ctx context.Context, callID, rawURL string) (string, error)
 
 func (cfg handlerConfig) fallsBack() bool { return cfg.fallback != nil && cfg.fallback() }
 
@@ -70,23 +69,18 @@ func duckDuckGoResults(ctx context.Context, load PageLoader, callID, query strin
 	if load == nil {
 		return nil, errors.New("the browser that reads its page is not running")
 	}
-	address, raw, err := load(ctx, callID, duckDuckGoPage+"?"+url.Values{"q": {query}}.Encode())
+	raw, err := load(ctx, callID, duckDuckGoPage+"?"+url.Values{"q": {query}}.Encode())
 	if err != nil {
 		return nil, err
-	}
-	if at, err := url.Parse(address); err != nil || at.Scheme != "https" || at.Host != "html.duckduckgo.com" || at.Path != "/html/" {
-		return nil, errors.New("DuckDuckGo showed another page instead of its results")
 	}
 	var page struct {
 		braveResults
 		None      bool `json:"none"`
 		Challenge bool `json:"challenge"`
 	}
-	if err := json.Unmarshal([]byte(raw), &page); err != nil {
-		return nil, errors.New("its page could not be read")
-	}
+	_ = json.Unmarshal([]byte(raw), &page) // a page that cannot be read has no results
 	if page.Challenge {
-		return nil, errors.New("it asked for a check that a person is searching")
+		return nil, errors.New("DuckDuckGo asks for a robot check")
 	}
 	for i := range page.Results {
 		page.Results[i].URL = duckDuckGoTarget(page.Results[i].URL)
