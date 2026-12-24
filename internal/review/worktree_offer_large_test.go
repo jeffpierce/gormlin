@@ -69,13 +69,18 @@ func TestOfferWorktreeTakesAnyNumberOfFiles(t *testing.T) {
 func TestLargeFileIsStoredAsCaptured(t *testing.T) {
 	f := newWorktreeFixture(t)
 	f.write(f.worktree.Path, "large.bin", strings.Repeat("a", MaxFileBytes+1))
-	captured, err := workingImage(f.worktree.Path, "large.bin")
+	// As every capture does: t.TempDir may be an 8.3 spelling (RUNNER~1).
+	root, err := repositoryRoot(f.ctx, f.worktree.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	captured, err := workingImage(root, "large.bin")
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.write(f.worktree.Path, "large.bin", strings.Repeat("b", MaxFileBytes+1))
 	files := []FileChange{{Path: "large.bin", After: captured}}
-	if err := keepInGit(f.ctx, f.worktree.Path, files); err == nil {
+	if err := keepInGit(f.ctx, root, files); err == nil {
 		t.Fatal("other bytes were stored for the captured file")
 	}
 }
