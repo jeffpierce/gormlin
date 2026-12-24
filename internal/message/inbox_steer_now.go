@@ -9,7 +9,7 @@ import (
 )
 
 type inboxSteerStore interface {
-	PrepareInboxSteer(ctx context.Context, conversation, operation, item seam.OpaqueID) (bool, error)
+	PrepareInboxSteer(ctx context.Context, conversation, operation, item seam.OpaqueID) (seam.InboxItem, bool, error)
 	FinishInbox(ctx context.Context, ids []seam.OpaqueID, operation seam.OpaqueID, state seam.InboxState, cause string) error
 }
 
@@ -22,8 +22,7 @@ func (a *Authority) steerSubmittedInbox(ctx context.Context, item seam.InboxItem
 	if item.State != seam.InboxStatePending || item.Origin != seam.InboxOriginOperator || item.InterruptOperationID != "" {
 		return false
 	}
-	text, ok := textOnly(item.Content)
-	if !ok || len(text) > seam.LiveControlMaxTextBytes {
+	if _, ok := steerableText(item.Content); !ok {
 		return false
 	}
 	store, ok := a.store.(inboxSteerStore)
@@ -35,12 +34,16 @@ func (a *Authority) steerSubmittedInbox(ctx context.Context, item seam.InboxItem
 	if err != nil || handle == nil || !current.Provider.CanSteer {
 		return false
 	}
-	prepared, err := store.PrepareInboxSteer(ctx, item.ConversationID, operation, item.ItemID)
+	claimed, prepared, err := store.PrepareInboxSteer(ctx, item.ConversationID, operation, item.ItemID)
 	if err != nil || !prepared {
 		return false
 	}
-	native, applyErr := handle.Apply(ctx, seam.ProviderLiveCommand{CommandID: item.ItemID, Expected: current.Provider,
-		Action: seam.ProviderLiveSteer, Text: text}, func(context.Context) error { return nil })
+	// The claimed content is what goes out: the person may have edited it since.
+	native, applyErr := seam.ProviderLiveResult{Reason: "edited_not_steerable"}, error(nil)
+	if text, ok := steerableText(claimed.Content); ok {
+		native, applyErr = handle.Apply(ctx, seam.ProviderLiveCommand{CommandID: item.ItemID, Expected: current.Provider,
+			Action: seam.ProviderLiveSteer, Text: text}, func(context.Context) error { return nil })
+	}
 	// A text the provider may have taken is never left queued: it would
 	// arrive a second time when the turn ends.
 	delivered := native.Acknowledged || (native.Issued && native.Reason != "steer_rejected")
@@ -67,6 +70,12 @@ func (a *Authority) steerSubmittedInbox(ctx context.Context, item seam.InboxItem
 		log.Info("message stays queued for the next boundary", "receipt", true, "item_id", item.ItemID, "provider_refusal", reason)
 	}
 	return delivered
+}
+
+// steerableText is content as one steer; ok is false when a steer cannot carry it.
+func steerableText(content seam.Content) (string, bool) {
+	text, ok := textOnly(content)
+	return text, ok && len(text) <= seam.LiveControlMaxTextBytes
 }
 
 // textOnly returns the content's text when it is made of text and nothing else.

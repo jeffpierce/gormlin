@@ -54,9 +54,9 @@ func (a *Authority) steerPendingInbox(conversation, operation seam.OpaqueID, st 
 	}
 	var prepared []seam.InboxItem
 	for _, item := range candidates {
-		ok, prepErr := store.PrepareInboxSteer(ctx, conversation, operation, item.ItemID)
+		claimed, ok, prepErr := store.PrepareInboxSteer(ctx, conversation, operation, item.ItemID)
 		if prepErr == nil && ok {
-			prepared = append(prepared, item)
+			prepared = append(prepared, claimed)
 		}
 	}
 	if len(prepared) == 0 {
@@ -78,10 +78,24 @@ func (a *Authority) steerPendingInbox(conversation, operation seam.OpaqueID, st 
 			a.scheduleInbox(conversation)
 		}
 	}
-	text, _ := steerText(prepared)
+	// Built from the claimed items: the person may have edited one since the read above.
+	text, ok := steerText(prepared)
+	if !ok {
+		settle(seam.InboxStatePending)
+		waitTurnEnd(slog.LevelInfo, "edited_not_steerable", len(prepared))
+		return
+	}
 	native, applyErr := handle.Apply(ctx, seam.ProviderLiveCommand{CommandID: seam.NewOpaqueID(), Expected: current.Provider,
 		Action: seam.ProviderLiveSteer, Text: text}, func(before context.Context) error {
-		return a.runningTurnGoalHold(before, conversation, operation, current.TraceID, "native_steer_before_issue")
+		if held := a.runningTurnGoalHold(before, conversation, operation, current.TraceID, "native_steer_before_issue"); held != nil {
+			return held
+		}
+		// Adopted before the text goes out: once the provider has it, the turn
+		// can end before this goroutine runs again, and its end must find the
+		// goal whose wake it took. If the steer is refused, the wake is still
+		// queued and starts the goal's next turn. A failure is logged there.
+		_, _ = a.adoptDeliveredGoals(before, conversation, operation, inboxIDs(prepared))
+		return nil
 	})
 	// As for operator steer: text the provider may have taken is never left
 	// queued, or it would arrive a second time at turn end.
@@ -100,7 +114,6 @@ func (a *Authority) steerPendingInbox(conversation, operation seam.OpaqueID, st 
 		return
 	}
 	settle(seam.InboxStateDelivered)
-	a.adoptDeliveredGoals(ctx, conversation, operation, inboxIDs(prepared))
 	a.logChildResultDelivery(conversation, operation, "tool_boundary", prepared)
 	a.logWith(operation, current.TraceID).Info("message: inbox delivered into the running turn", "receipt", true,
 		"module", "message", "route", "native_steer", "acknowledged", native.Acknowledged, "reason", native.Reason, "item_count", len(prepared), "item_ids", inboxIDs(prepared))
@@ -109,6 +122,5 @@ func (a *Authority) steerPendingInbox(conversation, operation seam.OpaqueID, st 
 // steerText is a batch as one steer: what an ordinary turn would show, with the
 // compact child view. ok is false when a steer cannot carry it.
 func steerText(items []seam.InboxItem) (string, bool) {
-	text, ok := textOnly(childreport.CompactProviderView(seam.InboxContent(items)))
-	return text, ok && len(text) <= seam.LiveControlMaxTextBytes
+	return steerableText(childreport.CompactProviderView(seam.InboxContent(items)))
 }

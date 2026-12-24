@@ -73,6 +73,7 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 	outcome seam.DispatchOutcome, typedErr seam.TypedError, timing seam.Timing, lastSeq *int64, streamID seam.OpaqueID, log *slog.Logger) {
 
 	typedErr = a.reconcilePreparationStop(job, typedErr)
+	a.settleInboxBeforeCommit(job, &typedErr)
 	actualBinding = policyActualBinding(job, actualBinding)
 	cmd := job.cmd
 	env := envelopeFor(job.op.configRevision, job.op, cmd, seam.SchemaResult)
