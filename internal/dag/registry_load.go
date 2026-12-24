@@ -124,7 +124,7 @@ func (s *Store) loadRuns(notices *[]func()) (staged map[seam.OpaqueID]*runDoc, e
 }
 
 // stageLoadedRun decodes one run file and, when the file disagrees with the run it holds (a stop that was
-// requested but never settled, or an envelope state or cause that does not match), repairs it. ok is false for a
+// requested but never settled, a cut-off run saved as held, or an envelope state or cause that does not match), repairs it. ok is false for a
 // file that cannot be decoded; it is logged and the run is skipped.
 func (s *Store) stageLoadedRun(job jobfiles.Job, notices *[]func()) (*runDoc, bool) {
 	run, err := decodeRun(job)
@@ -133,6 +133,10 @@ func (s *Store) stageLoadedRun(job jobfiles.Job, notices *[]func()) (*runDoc, bo
 			s.log.Error("dag run file unreadable", "module", "dag", "job_id", job.ID, "error", err.Error(), "effect", "run skipped at load")
 		})
 		return nil, false
+	}
+	if run.State == "held" && cutOffUnfinished(run) {
+		run.State = "interrupted" // an older build saved a run cut off by a restart as held
+		run.touch()
 	}
 	state := envelopeState(run)
 	if (run.StopRequested && !terminalGoalDAGRun(run.State)) || job.State != state || job.Cause != runCause(run, state) {

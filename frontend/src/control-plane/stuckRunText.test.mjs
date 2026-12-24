@@ -17,7 +17,7 @@ test('a run held on interrupted tasks says what happened and names its one Retry
   const cut = task('fix', 'interrupted', [], 'Correct action history');
   assert.deepEqual(interruptedRetryText([cut]), { text: 'Correct action history stopped before it finished.', label: 'Retry Correct action history' });
   assert.deepEqual(interruptedRetryText([{ ...cut, reason: 'ERR-UNSAFE-RETRY: gormlin_restarted_child_unfinished' }]),
-    { text: 'Gormlin was closed while Correct action history was running.', label: 'Retry Correct action history' });
+    { text: 'Cut off by a restart while Correct action history was running.', label: 'Retry Correct action history' });
   assert.deepEqual(interruptedRetryText([cut, task('recover', 'interrupted')]), { text: '2 tasks stopped before they finished.', label: 'Retry 2 interrupted tasks' });
   assert.equal(interruptedRetryText([]), undefined);
   assert.equal(stuckRunText([cut, task('next', 'pending', ['fix'], 'Next step')]), 'Correct action history stopped before it finished; Next step waits on it.');

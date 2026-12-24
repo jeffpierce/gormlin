@@ -100,7 +100,7 @@ function RunView({ active, artifacts, client, plane, taskActions, run, task, sto
     {compact && <button ref={graphTrigger} type="button" className="dagJobs__openGraph" onClick={() => setGraphOpen(true)}>Open graph full screen</button>}
     {compact && <Modal className="dagJobs__graphModal" open={graphOpen} onClose={() => setGraphOpen(false)} title={`${run.title || 'Untitled run'} · dependency graph`} returnFocusRef={graphTrigger}><DAGJobsGraph run={run} agents={agents} selectedTaskId={plane.selectedTaskId} onSelectTask={plane.selectTask} menuFor={menuFor} /></Modal>}
     <RunArtifacts artifacts={artifacts} runId={run.run_id} client={client} />
-    <div className="dagJobs__goalTag"><JobGoalTag client={client} jobId={run.run_id} running={!terminal.has(run.state)} /></div>
+    <div className="dagJobs__goalTag"><JobGoalTag client={client} jobId={run.run_id} running={!terminal.has(run.state) && run.state !== 'interrupted'} /></div>
   </div>;
 }
 

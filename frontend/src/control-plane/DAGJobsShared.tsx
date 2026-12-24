@@ -25,7 +25,7 @@ export const indicator = (state: string): PresentationState => {
   return stateFor('unavailable');
 };
 
-/** Run state words. The host's run states are pending, running, held, completed, failed and cancelled; it has no planning or approval phase for a run. */
+/** Run state words. The host's run states are pending, running, held, completed, failed, cancelled and interrupted; it has no planning or approval phase for a run. */
 export const runStateLabel = (state: string): string => {
   const label = ({ pending: 'Pending', held: 'Held', interrupted: 'Interrupted', running: 'Running', complete: 'Complete', completed: 'Complete', failed: 'Failed', canceled: 'Canceled', cancelled: 'Canceled' } as Record<string, string>)[state];
   return label ?? (state || 'No state');
@@ -92,7 +92,8 @@ export const agentName = (agents: readonly DAGAgentSummary[], id: string): strin
 /** A hold that still needs (or is mid-) a ruling — matches DAGHolds.tsx's own isActiveHold. */
 export const isActiveHold = (state: string): boolean => state === 'open' || state === 'ruled' || state === 'cancel_requested';
 
-export const active = (run: DAGRunSummary): boolean => !runTerminal.has(run.state) || (run.progress?.active ?? 0) > 0;
+/** An interrupted run ended unfinished: it is listed with the runs that are over, though Stop can still close it. */
+export const active = (run: DAGRunSummary): boolean => !(runTerminal.has(run.state) || run.state === 'interrupted') || (run.progress?.active ?? 0) > 0;
 
 /** Running filter means an observed running run or at least one observed active task. */
 export const running = (run: DAGRunSummary): boolean => run.state === 'running' || (run.progress?.active ?? 0) > 0;

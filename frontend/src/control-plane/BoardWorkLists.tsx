@@ -1,6 +1,7 @@
 import { BoardArchived } from './BoardArchived';
 import { BoardRecentMore } from './BoardRecentMore';
 import { BoardWorkRow } from './BoardWorkRow';
+import type { HostClient } from '../bridge/client';
 import type { BoardRow } from './boardWork';
 import type { useBoardWork } from './useBoardWork';
 import { useNow } from './useNow';
@@ -8,6 +9,7 @@ import './BoardWork.css';
 
 type Work = ReturnType<typeof useBoardWork>;
 export interface BoardWorkListsProps {
+  readonly client: HostClient;
   readonly work: Work;
   readonly selectedRunId: string;
   readonly detailOpen: boolean;
@@ -20,9 +22,9 @@ export interface BoardWorkListsProps {
 const HEADER = ['', 'AGENT', 'STATE', 'CURRENT TASK', 'PROGRESS', 'ELAPSED', ''];
 
 function Table({ rows, recent, props, now }: { rows: readonly BoardRow[]; recent: boolean; props: BoardWorkListsProps; now: number }) {
-  const { work, selectedRunId, detailOpen, onOpenConversation, onSelectRun } = props;
+  const { client, work, selectedRunId, detailOpen, onOpenConversation, onSelectRun } = props;
   return <div className="boardWork__table"><div className="boardWork__header" aria-hidden="true">{HEADER.map((text, index) => <span key={index}>{text}</span>)}</div>
-    <ul>{rows.map((row) => <BoardWorkRow key={row.key} row={row} now={now} recent={recent} pending={work.busy.get(row.key)} stopError={work.stopErrors[row.key]}
+    <ul>{rows.map((row) => <BoardWorkRow key={row.key} client={client} row={row} now={now} recent={recent} pending={work.busy.get(row.key)} stopError={work.stopErrors[row.key]}
       fileBusy={work.fileBusy.has(row.key)} fileError={work.fileErrors[row.key]} setupStale={Boolean(row.setupJob && !work.setupIsCurrent(row.setupJob))} onArchive={(item) => void work.archive(item)} onDelete={(item) => void work.remove(item)}
       selected={detailOpen && row.runId !== undefined && row.kind === 'dag-run' && row.runId === selectedRunId} onOpenConversation={onOpenConversation} onStop={(item) => void work.stop(item)} onGoalAction={(item, action) => void work.goalAction(item, action)} onAcknowledgeSetup={(job) => void work.acknowledgeSetup(job)} onSelectRun={onSelectRun} />)}</ul></div>;
 }

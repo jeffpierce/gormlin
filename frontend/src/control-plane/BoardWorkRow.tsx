@@ -3,6 +3,8 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { GoalRuns } from '../goals/GoalRuns';
 import { GoalSteps } from '../goals/GoalSteps';
 import { BoardSetupReview } from './BoardSetupReview';
+import { BoardCutOffRun } from './BoardCutOffRun';
+import type { HostClient } from '../bridge/client';
 import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
 import { elapsedText, KIND_LABEL, type BoardRow } from './boardWork';
 import type { BoardPendingAction } from './useBoardWork';
@@ -12,6 +14,7 @@ import { boardRowMenu } from './boardRowMenu';
 import { copyFromRowMenu } from './rowMenuActions';
 
 export interface BoardWorkRowProps {
+  readonly client: HostClient;
   readonly row: BoardRow;
   readonly now: number;
   readonly recent?: boolean;
@@ -31,7 +34,7 @@ export interface BoardWorkRowProps {
 }
 
 /** One 44px Board row: glyph, name, state word, current task, progress, elapsed, and the action cell. */
-export function BoardWorkRow({ row, now, recent = false, pending, stopError, fileBusy = false, fileError, setupStale = false, onArchive, onDelete, selected, onOpenConversation, onStop, onSelectRun, onGoalAction, onAcknowledgeSetup }: BoardWorkRowProps) {
+export function BoardWorkRow({ client, row, now, recent = false, pending, stopError, fileBusy = false, fileError, setupStale = false, onArchive, onDelete, selected, onOpenConversation, onStop, onSelectRun, onGoalAction, onAcknowledgeSetup }: BoardWorkRowProps) {
   const [confirming, setConfirming] = useState(false);
   const confirmDescription = useId();
   const deleteButton = useRef<HTMLButtonElement>(null);
@@ -105,6 +108,7 @@ export function BoardWorkRow({ row, now, recent = false, pending, stopError, fil
       {row.goal.steps.length > 0 && <GoalSteps steps={row.goal.steps} label={`Steps for ${row.name}`} />}
       <GoalRuns runs={row.goal.runs} runsMore={row.goal.runsMore} onOpenRun={onSelectRun} />
     </details>}
+    {row.cutOffRun && <BoardCutOffRun client={client} run={row.cutOffRun} />}
     {row.setupJob && onAcknowledgeSetup && <BoardSetupReview job={row.setupJob} busy={fileBusy} stale={setupStale} onAcknowledge={onAcknowledgeSetup} />}
     {[openError, stopError, fileError].filter(Boolean).map((message, index) => <p className="boardSurface__error" role="alert" key={index}>{message}</p>)}
     {menu.element}

@@ -101,7 +101,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
       policyParkCount={policyParks.page?.total} policyParkComplete={Boolean(policyParks.page && policyParks.after === undefined && !policyParks.page.has_more && policyParks.page.items.length === 0)}
       policyParkLoading={policyParks.loading} policyParkError={policyParks.error}
       policyParkAttention={policyParks.busy || Boolean(policyParks.mutationError)} policyParkFocusId={policyParkFocusId} />
-    <BoardWorkLists active={active} work={work} selectedRunId={plane.selectedRunId} detailOpen={detailOpen} onOpenConversation={onOpenConversation} onSelectRun={selectRun} />
+    <BoardWorkLists client={client} active={active} work={work} selectedRunId={plane.selectedRunId} detailOpen={detailOpen} onOpenConversation={onOpenConversation} onSelectRun={selectRun} />
     {detailOpen && <section className="boardSurface__detail" aria-label="Selected run detail">
     <div className="boardSurface__lanesHeading"><h3>Run detail</h3><button type="button" onClick={() => setDetailOpen(false)}>Close run detail</button></div>
     <section className="boardSurface__activeDAG" aria-label={run ? `Selected run ${run.title || run.run_id}` : 'Selected run'}>

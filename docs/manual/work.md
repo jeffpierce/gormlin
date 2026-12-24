@@ -51,7 +51,7 @@ How many things are running and today's spend are not repeated here: the top bar
 This section opens when something is waiting and disappears when nothing is. Its heading is **NEEDS YOUR RULING** with a count. It can contain three kinds of card:
 
 - **Worker hold** cards, a question an agent in a run asked you. See [Holds](#holds).
-- **Stuck run** cards, a held run with no worker question. See [Stuck runs](#stuck-runs).
+- **Stuck run** cards, a held run with no worker question. A run that a restart cut off is not one of them: it is in Recent jobs with a **Retry**. See [Stuck runs](#stuck-runs).
 - Policy ceiling cards, headed "A policy ceiling is waiting for your decision." with the buttons **Raise the ceiling**, **Send once** and **Cancel**. These are covered with the other limits in [Admin](admin.md).
 
 Beneath the cards, **Show settled history** reveals holds that are already answered, and **More holds** and **First holds** page through them.
@@ -180,7 +180,7 @@ A run can be `held` with no worker question to answer, for example when a task f
 - "No task is running and the run has not finished."
 - "review-step is waiting to start (review_rejected_exhausted: ...)."
 
-When the run waits because its tasks stopped before they finished, the card says so ("<task> stopped before it finished.", "Gormlin was closed while <task> was running." when that was the cause, or "<n> tasks stopped before they finished.") and offers **Retry <task>** or **Retry <n> interrupted tasks**, which starts each of them again; if the host refuses, its reason is shown on the card.
+A run whose tasks stopped before they finished, for example because Gormlin was closed, is not held and is not counted as waiting for you: nothing in it asks a question. It shows as `interrupted` in Recent jobs, with a line under its row ("Cut off by a restart while <task> was running.", or "<task> stopped before it finished." for another cause) and **Retry <task>** or **Retry <n> interrupted tasks**, which starts each of them again; if the host refuses, its reason is shown there. The agent that started the run is told and can retry or stop it itself. Tasks that depend on the interrupted one keep waiting. If the same run also has a held task, it stays held until that is settled.
 
 The card has **Open run** (to the Run detail) and **Stop run** ("Stopping…", then "Stopping"). If the run's tasks cannot be read, the card says "The run's tasks could not be read. Open the run to see why it waits."
 
@@ -212,7 +212,7 @@ There is no single Restart button. What exists:
 - **Resume** on a paused, blocked or out-of-budget goal.
 - **Unarchive** to bring an archived job back to Recent jobs.
 
-If Gormlin itself was closed while work ran, that work comes back `interrupted` and is not resumed automatically. To start it again, click **Retry** on the run's stuck-run card under **NEEDS YOUR RULING** on the Board (it retries every interrupted task of the run) or **Retry interrupted attempt** on one task in Jobs. The agent that started the run can do the same with its dag tool's `retry`.
+If Gormlin itself was closed while work ran, that work comes back `interrupted` and is not resumed automatically. To start it again, click **Retry** under the run's row in **Recent jobs** on the Board (it retries every interrupted task of the run) or **Retry interrupted attempt** on one task in Jobs. The agent that started the run can do the same with its dag tool's `retry`.
 
 ## Command jobs
 

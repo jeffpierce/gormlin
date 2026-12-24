@@ -87,3 +87,39 @@ func TestLoadSettlesAStoppedRunLeftHeld(t *testing.T) {
 		t.Fatalf("a settled run is not settled again at the next load: %+v", receipts)
 	}
 }
+
+// A run whose worker a restart cut off asks nobody anything. An older build
+// saved it as held; the first load shows it interrupted, and its dependent
+// still waits. A run with a worker's question open stays held.
+func TestLoadShowsACutOffRunAsInterrupted(t *testing.T) {
+	h, err := openDAGTestHomes(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := &Store{homes: h, log: slog.Default()}
+	for id, second := range map[string]*taskDoc{
+		"cut":    {ID: "after", Key: "after", State: "pending"},
+		"asking": {ID: "ask", Key: "ask", State: "held", Reason: "operator_wait"},
+	} {
+		run := &runDoc{RunID: seam.OpaqueID(id), Title: id, CreatedAt: now(), GoalID: "goal", State: "held",
+			Tasks: []*taskDoc{{ID: "work", Key: "work", State: "interrupted"}, second}}
+		if err = old.persist(run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &Store{homes: h, log: slog.Default()}
+	outstanding, err := s.ReadGoalDAGRuns(context.Background(), seam.GoalDAGRunQuery{GoalID: "goal", StandingAgentID: "agent"})
+	if err != nil || len(outstanding) != 1 || outstanding[0].RunID != "asking" {
+		t.Fatalf("only the run with an open question is still the goal's work: %+v %v", outstanding, err)
+	}
+	for id, want := range map[string]string{"cut": jobfiles.StateInterrupted, "asking": jobfiles.StateHeld} {
+		job, readErr := h.Jobs.Read(id)
+		var saved runDoc
+		if readErr != nil || json.Unmarshal(job.Body, &saved) != nil || job.State != want || saved.State != want {
+			t.Fatalf("run %s: envelope %q, run %q, want %q (%v)", id, job.State, saved.State, want, readErr)
+		}
+		if id == "cut" && saved.task("after").State != "pending" {
+			t.Fatalf("the dependent must keep waiting: %+v", saved.task("after"))
+		}
+	}
+}
