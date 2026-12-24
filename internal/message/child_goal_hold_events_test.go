@@ -55,17 +55,17 @@ func (s *childBoundaryInbox) ListPendingInboxForConversation(ctx context.Context
 	return s.PrepareInboxStart(ctx, conversation)
 }
 
-func (s *childBoundaryInbox) PrepareInboxSteer(_ context.Context, conv, _ seam.OpaqueID, id seam.OpaqueID) (bool, error) {
+func (s *childBoundaryInbox) PrepareInboxSteer(_ context.Context, conv, _ seam.OpaqueID, id seam.OpaqueID) (seam.InboxItem, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, item := range s.items[conv] {
 		if item.ItemID == id && item.State == seam.InboxStatePending {
 			item.State = seam.InboxStatePreparing
 			s.items[conv][i] = item
-			return true, nil
+			return item, true, nil
 		}
 	}
-	return false, errors.New("no pending child result")
+	return seam.InboxItem{}, false, errors.New("no pending child result")
 }
 
 type observedStopHold struct {

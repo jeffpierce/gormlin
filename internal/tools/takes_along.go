@@ -2,11 +2,7 @@ package tools
 
 import (
 	"context"
-	"log/slog"
 	"os"
-	"path/filepath"
-
-	"github.com/jeffpierce/gormlin/internal/pathid"
 )
 
 // What a move or a copy takes along can be read where it is put, so the rules on
@@ -15,11 +11,10 @@ import (
 // that a rule closes the new place too.
 
 // takenAlong are the scopes a call takes something from, nil for any call but a
-// move. A link that moves takes nothing along, for it is read by where it leads:
-// linked is that place when the move goes to another file system and copies it.
-func takenAlong(ctx context.Context, family, action string, args map[string]any, resource Resource, roots []string) (reads, linked []string) {
+// move. A link that moves takes nothing along, for it is read by where it leads.
+func takenAlong(ctx context.Context, family, action string, args map[string]any, resource Resource, roots []string) []string {
 	if family != "fs" || action != "move" || resource.Kind != "path" {
-		return nil, nil
+		return nil
 	}
 	source, place := lexicalIn(ctx, resource.Primary, roots), recordedPlace(ctx, resource.Primary, roots)
 	link := place.actsOnLink()
@@ -27,40 +22,14 @@ func takenAlong(ctx context.Context, family, action string, args map[string]any,
 		info, err := os.Lstat(source)
 		link = err == nil && onlyLink(source, info)
 	}
-	if !link {
-		from := Resource{Kind: resource.Kind, Primary: resource.Primary}
-		if reads = decidedScopes(ctx, from, roots); reads == nil {
-			reads = permissionScopes(from, roots)
-		}
-		return reads, nil
+	if link {
+		return nil
 	}
-	if !OtherVolume(source, lexicalIn(ctx, resource.Secondary, roots)) {
-		return nil, nil
+	from := Resource{Kind: resource.Kind, Primary: resource.Primary}
+	if reads := decidedScopes(ctx, from, roots); reads != nil {
+		return reads
 	}
-	switch {
-	case place == nil:
-		linked = []string{"path:" + scopePath(source, nil)}
-	case place.real != nil:
-		linked = []string{"path:" + place.real.path}
-	}
-	return linked, linked
-}
-
-// OtherVolume reports a move between two file systems, which makes a copy. When
-// that cannot be told, the move itself shows it.
-func OtherVolume(source, destination string) bool {
-	to := filepath.Dir(destination)
-	for filepath.Dir(to) != to {
-		if _, err := os.Stat(to); err == nil {
-			break
-		}
-		to = filepath.Dir(to)
-	}
-	same, err := pathid.SameVolume(filepath.Dir(source), to)
-	if err != nil {
-		slog.Debug("fs move file systems not compared", "module", "tools", "cause", err, "effect", "a copy to another one is decided when the move finds it")
-	}
-	return err == nil && !same
+	return permissionScopes(from, roots)
 }
 
 // onlyLink reports an entry that leads to something else. A file of a cloud

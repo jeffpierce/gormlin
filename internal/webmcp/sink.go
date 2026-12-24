@@ -193,7 +193,7 @@ func (s *Service) permanentQuiescentLocked() bool { return s.stopped && len(s.ca
 // navigation-survival exception until its admitted prefix has been applied.
 func (s *Service) clearLocked(e *entry, entryCause, callCause string) {
 	s.log.Info("webmcp.registry.cleared", "handle", e.handle, "context_id", e.context.ContextID, "cause", callCause, "tools", len(e.tools))
-	e.state, e.cause, e.frameURL, e.tools, e.seq = seam.WebMCPRegistryNone, entryCause, "", nil, 0
+	e.state, e.cause, e.tools, e.seq = seam.WebMCPRegistryNone, entryCause, nil, 0
 	c := s.byTab[e.handle]
 	if c == nil || c.context != e.context {
 		return

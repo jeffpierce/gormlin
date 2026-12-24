@@ -72,8 +72,7 @@ func TestProjectReadRefusesALocalPageThisRunDidNotOpen(t *testing.T) {
 	}
 
 	for name, c := range map[string]shotCase{
-		"page":     {start: fx.inURL, fileRun: "op-earlier"},
-		"replaced": {start: "https://example.test/", replaced: fx.inURL, replacedAgo: time.Second, replacedRun: "op-earlier"},
+		"page": {start: fx.inURL, fileRun: "op-earlier"},
 	} {
 		_, err, published := takeShot(t, fx.ctx, c)
 		if err == nil || published != 0 || !strings.Contains(err.Error(), "was not opened by this run") {

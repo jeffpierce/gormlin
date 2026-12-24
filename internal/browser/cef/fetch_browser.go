@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"sync/atomic"
 )
 
 // fetchEventBuffer bounds one session's undelivered events. A full buffer
@@ -32,7 +31,6 @@ type FetchSession struct {
 	events       chan Event
 	owner        *WindowlessCreationTicket
 	eventsClosed bool // protected by fetchRegistry.mu
-	commits      atomic.Int64
 }
 
 // OpenFetchBrowser creates a windowless browser and starts loading url in it.
@@ -65,10 +63,6 @@ func (h *Host) OpenFetchBrowser(ctx context.Context, url, language string, befor
 
 // Events delivers this session's load, refusal, renderer and close events.
 func (s *FetchSession) Events() <-chan Event { return s.events }
-
-// Commits counts the EventFetchCommit events so far. It is raised before the
-// event is queued, so it also counts one still queued or dropped.
-func (s *FetchSession) Commits() int { return int(s.commits.Load()) }
 
 // Eval runs expression in the page's main frame and returns its string result
 // with the renderer context that executed it. A non-nil expected pins the
@@ -151,9 +145,6 @@ func (h *Host) deliverFetchEvent(ev Event) {
 	if ev.Kind == EventFetchClosed {
 		s.publishClosedEvent()
 		return
-	}
-	if ev.Kind == EventFetchCommit {
-		s.commits.Add(1)
 	}
 	select {
 	case s.events <- ev:

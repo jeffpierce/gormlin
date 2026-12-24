@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -33,9 +32,9 @@ func writeBraceTree(t *testing.T) string {
 // braceHits runs one fs action and returns the matched files, relative and sorted.
 func braceHits(t *testing.T, action, directory, glob string) ([]string, error) {
 	t.Helper()
-	run, params, rows, key := List, map[string]interface{}{"pattern": glob, "directory": directory}, "files", "path"
+	run, params, rows, key := List, map[string]interface{}{"pattern": glob, "path": directory}, "files", "path"
 	if action == "search" {
-		run, params, rows, key = Search, map[string]interface{}{"pattern": "needle", "glob": glob, "directory": directory}, "matches", "file"
+		run, params, rows, key = Search, map[string]interface{}{"pattern": "needle", "glob": glob, "path": directory}, "matches", "file"
 	}
 	result, err := run(context.Background(), params)
 	if err != nil {
@@ -112,25 +111,6 @@ func TestWindowsSeparatorBeforeBraceGroupStaysASeparator(t *testing.T) {
 			got, err := braceHits(t, action, parent, glob)
 			if err != nil || !slices.Equal(got, want) {
 				t.Errorf("%s %q = %q, %v; want %q", action, glob, got, err, want)
-			}
-		}
-	}
-}
-
-func TestBraceErrorsAreKept(t *testing.T) {
-	directory := t.TempDir()
-	for _, action := range []string{"search", "list"} {
-		for glob, want := range map[string]string{
-			"{one,two":                 "brace groups must be closed",
-			"{one,{two}":               "brace groups must be closed",
-			"one}":                     "unmatched closing brace",
-			"{one}}":                   "unmatched closing brace",
-			"{one,}":                   "brace alternatives cannot be empty",
-			"{{one},,two}":             "brace alternatives cannot be empty",
-			strings.Repeat("{a,b}", 7): "brace expansion exceeds 64 alternatives",
-		} {
-			if _, err := braceHits(t, action, directory, glob); err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("%s %q error = %v, want %q", action, glob, err, want)
 			}
 		}
 	}

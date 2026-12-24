@@ -85,7 +85,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		visitor := b.historyVisitor()
 		b.mu.Lock()
 		b.forgetFaviconOnOriginChangeLocked(tab, ev.Address)
-		tab.moveTo(ev.Address)
+		tab.URL = ev.Address
 		tab.noteAddressReplayable(ev.Address, ev.PostReached)
 		observeFinalHomeAddressLocked(tab, ev.Address)
 		tab.LoadError, tab.loadErrorCode = "", 0
