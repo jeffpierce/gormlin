@@ -20,6 +20,9 @@ func (s *Service) subscribe() {
 				if s.mergeWakeOwed.Load() {
 					s.signal(string(change), true)
 				}
+			case conversation.WorkChangeMain:
+				s.mainAppeared.Store(true)
+				s.signal(string(change), true)
 			case conversation.WorkChangeUnarchive:
 				s.releaseAndSignal(string(change))
 				s.signalEvidence()

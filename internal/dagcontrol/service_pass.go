@@ -30,6 +30,7 @@ func (s *Service) tick(wokenBy string) {
 	pass, unit := diag.StartUnit(s.ctx, s.cfg.Logger, diag.UnitSpec{Kind: unitDAGPass, Module: seam.ModuleDAG})
 	defer unit.End(nil) // the pass returns nothing; its outcome is set below
 	s.recoverPendingCancel()
+	s.tellNewMains()
 	if s.cursor == 0 {
 		s.sweepGen = s.book.generation()
 		s.mergeWakeSeen = false
@@ -209,6 +210,7 @@ func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remainin
 		s.deliverMergeConflictWakes(wakeCtx, run.RunID)
 		finishWake()
 	}
+	s.deliverParentNotices(pass, run.RunID)
 	return remaining, paced, s.recordRun(unit, run, stage, err, started, !time.Now().Before(state.until))
 }
 
@@ -270,6 +272,11 @@ func (s *Service) nextDue() time.Time {
 		}
 		if at.IsZero() || h.until.Before(at) {
 			at = h.until
+		}
+	}
+	for _, r := range s.noticesOwed {
+		if r.until.After(s.firedThrough) && (at.IsZero() || r.until.Before(at)) {
+			at = r.until
 		}
 	}
 	return at

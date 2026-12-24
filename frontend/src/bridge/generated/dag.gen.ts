@@ -403,6 +403,7 @@ export interface DAGTaskSnapshot {
   readonly attempts: readonly DAGAttemptSnapshot[];
   readonly review_hold?: DAGReviewHold;
   readonly gated_by?: string;
+  readonly worktree_held?: boolean;
 }
 
 export interface DAGTaskSpec {

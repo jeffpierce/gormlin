@@ -14,6 +14,7 @@ const REASONS: Readonly<Record<string, string>> = {
   operator_wait: 'Waiting for your answer',
   local_cancel_requested: 'Cancel requested',
   retry_queued: 'Waiting to start a new attempt',
+  worktree_add: 'Its git worktree could not be made; retry the task or cancel it',
   retry_worktree_unconfirmed: 'Retry held because the worktree could not be confirmed',
   retry_child_unconfirmed: 'Retry held because child creation could not be confirmed',
   review_rejected_escalating: 'A reviewer rejected it; a higher-level attempt is queued',

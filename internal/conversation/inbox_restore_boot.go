@@ -36,8 +36,16 @@ import (
 // back, so the next call (the work executor's retry, an archive check, a
 // delete) reads the file again; a delivery waits for the first try only. A
 // torn last line is skipped. A plain wake is in this log; only a merge or goal
-// wake is restored by its own source owner and skipped here.
+// wake is restored by its own source owner and skipped here. An unread run
+// notice of an archived or deleted conversation goes back to its run instead
+// (dag_notice_return.go), here and on every later call that finds one left.
 func (s *Store) RestoreDurableInbox(ctx context.Context) error {
+	err := s.restoreDurableInbox(ctx)
+	s.returnDAGNotices(ctx)
+	return err
+}
+
+func (s *Store) restoreDurableInbox(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -141,6 +149,10 @@ func (s *Store) replayInbox(ctx context.Context, f *flightMemory, q *inboxQueueL
 			continue
 		}
 		place := s.conversationPlaceOf(targets[i].id)
+		if place == placeArchived && f.takeUnreadNoticeLocked(*line.Item, inboxCauseArchived) ||
+			place == placeGone && f.takeUnreadNoticeLocked(*line.Item, inboxCauseDeleted) {
+			continue
+		}
 		if place == placeGone {
 			deleted = append(deleted, *line.Item)
 			continue

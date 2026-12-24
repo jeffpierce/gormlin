@@ -80,6 +80,8 @@ type flightMemory struct {
 	// appending holds Send-now items queued in memory while their queue line is
 	// being written (inbox_interrupt_submit.go). Not claimable.
 	appending map[seam.OpaqueID]seam.InboxItem
+	// unreadNotices are run notices on their way back to their run (dag_notice_return.go).
+	unreadNotices map[seam.OpaqueID]unreadNotice
 	// queues are the inbox queue logs this process opened, by path.
 	queueMu sync.Mutex
 	queues  map[string]*inboxQueueLog

@@ -23,6 +23,9 @@ func stopDuringTask(root string) {
 		stopAfterCut(root)
 	}
 	t := &processTB{}
+	if strings.HasPrefix(os.Getenv(restartWhen), "notice") {
+		noticeProcess(t, root, os.Getenv(restartWhen))
+	}
 	held := &heldTurns{}
 	block := make(chan struct{})
 	script := []reply{{text: "FULL REPORT before the restart."}, {text: "never", wait: block}}

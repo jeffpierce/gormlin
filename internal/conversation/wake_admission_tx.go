@@ -62,7 +62,11 @@ func (s *Store) prepareWakeIdentity(ctx context.Context, producer *WorkProducer,
 	if err = validateParentOrigin(ctx, cmd.ParentWorkOriginID, parentCoordinate); err != nil {
 		return out, frame, err
 	}
-	return s.makeWake(ctx, producer, cmd, retained, "")
+	var itemID seam.OpaqueID
+	if producer.identity.Kind == dagHoldWakeProducer {
+		itemID = cmd.CommandID // a run notice keeps one identity over every try (AdmitDAGHoldWake)
+	}
+	return s.makeWake(ctx, producer, cmd, retained, itemID)
 }
 
 // Detached jobs have a target, payer and item ID saved at admission. Build

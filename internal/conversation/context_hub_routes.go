@@ -92,5 +92,8 @@ func (h *contextHub) setRoute(ctx context.Context, key string, conversation seam
 	h.log.Info("conversation: standing route set", "module", "conversation", "route_key", key,
 		"conversation_id", conversation, "previous_conversation_id", previous, "route_revision", r.revision,
 		"catalog_revision", h.catalogRev)
+	if !ok {
+		signalWork(WorkChangeMain)
+	}
 	return *r, true, nil
 }

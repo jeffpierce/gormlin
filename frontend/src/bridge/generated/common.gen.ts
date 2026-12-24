@@ -504,7 +504,9 @@ export type InboxChildResultKind = 'child_result.v1';
 export interface InboxDAGHold {
   readonly run_id: string;
   readonly task_id: string;
+  readonly attempt_id?: string;
   readonly hold_id: string;
+  readonly kind?: string;
   readonly generation: number;
   readonly owner_id: string;
 }
