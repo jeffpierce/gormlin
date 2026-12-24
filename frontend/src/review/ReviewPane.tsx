@@ -1,5 +1,6 @@
 import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { DAGAgentSummary, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import type { ReviewProposal } from '../bridge/generated/review.gen';
 import { avatarInitials } from '../control-plane/TeamsAvatar';
@@ -8,9 +9,10 @@ import { isRunSetReview } from '../bridge/reviewProposal';
 import { formatBytes } from '../browser/browserDownloadsState';
 import { canApproveReview, canRevertReview, reviewFileKey, reviewManifest, type ReviewManifestFile } from './reviewManifest';
 import { ReviewLeftLine } from './ReviewLeftLine';
-import { ReviewDiffFile } from './ReviewDiffFile';
+import { expectedRows, ReviewDiffFile } from './ReviewDiffFile';
+import { ReviewFileWindow } from './ReviewFileWindow';
 import { readReviewDiffRows } from './reviewReadProjection';
-import { useNearDiffs, type NearDiff } from './useNearDiffs';
+import { hasNoLines, useNearDiffs, type NearDiff } from './useNearDiffs';
 import { ReviewRecoveryPanel } from './ReviewRecoveryPanel';
 import { ReviewRejectButton } from './ReviewRejectButton';
 import { ReviewRevertButton } from './ReviewRevertButton';
@@ -52,11 +54,17 @@ export function ReviewPane({ model, embedded = false, projection, emptyState, on
   const scopedActiveFile = proposalScope === activeScope.current && manifest.some((file) => reviewFileKey(file) === activeFile) ? activeFile : '';
   useEffect(() => { if (activeScope.current !== proposalScope) { activeScope.current = proposalScope; setActiveFile(''); } }, [proposalScope]);
   const focusedRequest = useRef('');
-  /** Keep file navigation inside the unified-diff scroller; scrollIntoView can move Board ancestors. The file's place is
-   * held before its diff is read, so its header is there to jump to. */
+  /** Keep file navigation inside the unified-diff scroller; scrollIntoView can move Board ancestors. The file is drawn
+   * as the active one, then the files near it (ReviewFileWindow draws them on scroll), which can move it once more. */
   const scrollDiffToFile = (key: string) => {
-    const container = scroll.current, target = files.current.get(key);
-    if (container && target) container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    const toTop = () => {
+      const container = scroll.current, target = files.current.get(key);
+      if (container && target) container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    };
+    flushSync(() => setActiveFile(key));
+    toTop();
+    flushSync(() => { scroll.current?.dispatchEvent(new Event('scroll')); });
+    toTop();
   };
   useEffect(() => {
     const requested = model.requestedFile;
@@ -66,15 +74,15 @@ export function ReviewPane({ model, embedded = false, projection, emptyState, on
     if (!manifest.some((file) => reviewFileKey(file) === key)) return;
     setActiveFile(key);
     if (focusedRequest.current === request) return;
-    const container = scroll.current, target = files.current.get(key);
-    if (!container || !target) return;
+    const container = scroll.current;
+    if (!container) return;
     let frame: number | undefined, cancelled = false;
     const scrollWhenReady = () => {
-      if (cancelled || focusedRequest.current === request || container.clientHeight <= 0 || !container.getClientRects().length || !target.isConnected) return;
+      if (cancelled || focusedRequest.current === request || container.clientHeight <= 0 || !container.getClientRects().length) return;
       if (frame !== undefined) return;
       frame = requestAnimationFrame(() => {
         frame = undefined;
-        if (cancelled || focusedRequest.current === request || container.clientHeight <= 0 || !target.isConnected) return;
+        if (cancelled || focusedRequest.current === request || container.clientHeight <= 0) return;
         scrollDiffToFile(key);
         focusedRequest.current = request;
         observer.disconnect();
@@ -113,7 +121,8 @@ export function ReviewPane({ model, embedded = false, projection, emptyState, on
   const rejectedAction = proposal.state === 'rejected' ? model.actions.find((item) => item.action === 'reject' && item.state === 'rejected') : undefined;
   const rejectionReason = rejectedAction === undefined ? undefined
     : model.journal.entries.find((entry) => entry.command.command_id === rejectedAction.command_id)?.command.reason;
-  const jump = (path: string) => { setActiveFile(path); scrollDiffToFile(path); };
+  const change = `${proposal.proposal_id}:${proposal.digest}`;
+  const activeIndex = manifest.findIndex((file) => reviewFileKey(file) === (scopedActiveFile || (firstFile && reviewFileKey(firstFile))));
   const agentName = proposal.agent_display_name
     || projection?.agents?.find((agent) => agent.standing_agent_id === proposal.standing_agent_id)?.display_name || '';
   const taskTitle = proposal.task_title
@@ -137,9 +146,10 @@ export function ReviewPane({ model, embedded = false, projection, emptyState, on
         {onClose && <button type="button" onClick={onClose}>Close</button>}
       </div>
     </header>
-    {manifest.length > 0 && <nav className="reviewPane__index" aria-label="Files in this change"><div className="reviewPane__indexScroll">{manifest.map((file, index) => <button type="button" key={reviewFileKey(file)} aria-current={(scopedActiveFile || (firstFile && reviewFileKey(firstFile))) === reviewFileKey(file) ? 'location' : undefined} onClick={() => jump(reviewFileKey(file))} title={aggregate ? `${file.repository}\n${file.path}` : file.path} aria-label={aggregate ? `${file.repository} · ${file.path}` : undefined}>
+    {manifest.length > 0 && <nav className="reviewPane__index" aria-label="Files in this change"><div className="reviewPane__indexScroll"><ReviewFileWindow key={change} files={manifest} across gap={embedded ? 5 : 6} active={activeIndex} estimate={indexWidth}
+      draw={(file, index) => <button type="button" aria-current={index === activeIndex ? 'location' : undefined} onClick={() => scrollDiffToFile(reviewFileKey(file))} title={aggregate ? `${file.repository}\n${file.path}` : file.path} aria-label={aggregate ? `${file.repository} · ${file.path}` : undefined}>
       <span>{file.path.split('/').pop()}</span>{(file.binary || file.too_large) && file.size ? <span>{formatBytes(file.size)}</span> : <><span className="reviewPane__added">+{file.added}</span><span className="reviewPane__removed">−{file.removed}</span></>}<span className="sr-only">File {index + 1} of {manifest.length}, {file.disposition}</span>
-    </button>)}</div></nav>}
+    </button>} /></div></nav>}
     {proposal.state === 'changes_requested' && <ReviewFeedbackOutcome feedback={feedback} replacement={replacement} onSelect={model.select} />}
     {/* An editor that opened shows itself; only a launch that failed is said here. */}
     {model.actions[0]?.action === 'open_editor' && (model.actions[0].state === 'failed' || model.actions[0].state === 'interrupted') && <div className="reviewPane__outcome" role="alert"><StatusIndicator state={stateFor('failed')} /><span>{model.actions[0].error ? <CodedMessage text={model.actions[0].error} /> : 'The editor did not open.'}</span></div>}
@@ -155,11 +165,15 @@ export function ReviewPane({ model, embedded = false, projection, emptyState, on
     {model.actionError && <p role="alert" className="reviewPane__error"><CodedMessage text={model.actionError} /></p>}
     {recovering && <ReviewRecoveryPanel key={`${proposal.proposal_id}:${proposal.revision}`} client={model.client} proposal={proposal} runId={proposal.run_id} journal={model.journal} onRefresh={model.refresh} />}
     <div className="reviewPane__scroll" ref={scroll} tabIndex={0} aria-label="Continuous diff of all changed files">
-      {manifest.map((file, index) => <FileOfChange key={`${proposal.proposal_id}:${proposal.digest}:${reviewFileKey(file)}`} model={model} proposal={proposal} file={file} held={diffs.get(reviewFileKey(file))}
-        compact={embedded} index={index} total={manifest.length} register={register} />)}
+      <ReviewFileWindow key={change} files={manifest} active={activeIndex} estimate={(file) => sectionHeight(file, embedded)} draw={(file, index) => <FileOfChange model={model} proposal={proposal} file={file} held={diffs.get(reviewFileKey(file))}
+        compact={embedded} index={index} total={manifest.length} register={register} />} />
     </div>
   </section>;
 }
+
+/** About how wide a file's button and how high its section will be, for the scroll bars; the drawn size replaces it. */
+const indexWidth = (file: ReviewManifestFile) => 40 + 7 * `${file.path.split('/').pop()}${file.added}${file.removed}`.length;
+const sectionHeight = (file: ReviewManifestFile, compact: boolean) => 31 + (hasNoLines(file) ? 40 : 20 * expectedRows(file, compact));
 
 /** Gives one file's section props that stay the same while other files load, so only this one is drawn again. */
 function FileOfChange({ model, proposal, file, held, compact, index, total, register }: {

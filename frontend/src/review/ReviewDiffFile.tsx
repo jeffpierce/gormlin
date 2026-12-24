@@ -22,7 +22,7 @@ interface Opened { readonly source: ReviewFileDiff; readonly window: ReviewDiffW
 
 /** Rows a file is expected to paint: its changed lines, a hunk header and the lines around one hunk. It holds the place of
  * a diff not read yet, so the scroll bar stays put when the diff arrives. */
-const expectedRows = (file: ReviewFile, compact: boolean): number =>
+export const expectedRows = (file: ReviewFile, compact: boolean): number =>
   Math.min(file.added + file.removed + (file.disposition === 'modified' ? 7 : 1), compact ? 40 : REVIEW_DIFF_FIRST_ROWS);
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;

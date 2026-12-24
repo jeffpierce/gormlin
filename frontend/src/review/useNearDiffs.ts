@@ -68,7 +68,7 @@ export function useNearDiffs(client: HostClient, proposal: ReviewProposal | null
   const register = useCallback((key: string, element: HTMLElement | null) => {
     const held = elements.current.get(key);
     if (held !== undefined) observer.current?.unobserve(held);
-    if (element === null) { elements.current.delete(key); return; }
+    if (element === null) { elements.current.delete(key); near.current.delete(key); return; }
     element.dataset.file = key;
     elements.current.set(key, element);
     observer.current?.observe(element);
