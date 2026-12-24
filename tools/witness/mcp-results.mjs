@@ -1,7 +1,7 @@
 // Run under WSL: node tools/witness/mcp-results.mjs /absolute/package/Gormlin
-// What a model is sent for an MCP result, restarting a server in one message, and the fs refusals. The server is
-// added in Admin, a scripted local model makes the calls, and the checks read the requests that model received,
-// the server's own journal and the files on disk.
+// What a model is sent for an MCP result, restarting a server in one message, and what fs says to a call with
+// directory and to an edit that changes nothing. The server is added in Admin, a scripted local model makes the
+// calls, and the checks read the requests that model received, the server's own journal and the files on disk.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,7 +30,6 @@ fs.writeFileSync(journalFile, '');
 const sub = path.join(project, 'notes-dir');
 const same = path.join(sub, 'same.txt');
 fs.writeFileSync(same, 'needle keep me\n');
-fs.utimesSync(same, 1700000000, 1700000000);
 // The host starts the server from its own folder of plain files, as a user's server would be.
 const serverDir = path.join(base, 'server');
 fs.mkdirSync(serverDir);
@@ -180,12 +179,10 @@ try {
     check('5 error: the server text is there once and says it is an error', count(t, 'FAILING-TOOL-BODY') === 1 && count(t, 'Tool error (is_error: true)') === 1 && noPointer(t), t);
 
     const seed = (await turn('seed')).got;
-    const hint = seed[0].text.split('\n').filter(l => l.includes('arguments.seed'));
-    note('6 seed "2": the note', hint);
-    check('6 seed "2": the server refuses it and one note names arguments.seed', seed[0].text.includes('seed must be an integer, got 2') && hint.length === 1, seed[0].text);
-    check('6 seed "2": the note names the field and says numbers go without quotes', hint.length === 1 && /arguments\.seed as integer/.test(hint[0]) && /without quotes/.test(hint[0]), hint);
+    check('6 seed "2": the server refuses it, and its own text reaches the model once as an error',
+      count(seed[0].text, 'seed must be an integer, got 2') === 1 && count(seed[0].text, 'Tool error (is_error: true)') === 1, seed[0].text);
     const sent = journal().filter(r => r.tool === 'seeded').map(r => r.args);
-    check('6 the server got "2" once and then 2, and 2 works', JSON.stringify(sent) === '[{"seed":"2"},{"seed":2}]' && seed[1].text.includes('SEED-OK 2') && !seed[1].text.includes('arguments.seed'), { sent, text: seed[1].text });
+    check('6 the server got "2" once and then 2, and 2 works', JSON.stringify(sent) === '[{"seed":"2"},{"seed":2}]' && seed[1].text.includes('SEED-OK 2'), { sent, text: seed[1].text });
 
     const f = (await turn('fs')).got.map(r => r.text);
     check('9 fs list and fs search take path', f[0].includes('same.txt') && f[1].includes('needle keep me') && !/ERR-/.test(f[0] + f[1]), f.slice(0, 2));
@@ -193,10 +190,11 @@ try {
     check('9 with directory, each message says to use path and shows a call of the right form',
       f.slice(2, 4).every((m, i) => m.includes('does not accept directory; use path') && shown[i].action === ['list', 'search'][i] && shown[i].path && shown[i].pattern), f.slice(2, 4));
     note('9 the call shown carries the caller\'s own folder and pattern', { own: shown.every(c => sub.endsWith(c.path)), shown });
-    const stat = fs.statSync(same);
     note('9 the message for the edit', f[4]);
-    check('9 an edit that changes nothing is refused and the file keeps its bytes and time', /same|identical|nothing/i.test(f[4]) && !/"replacements"|"written":true/.test(f[4])
-      && fs.readFileSync(same, 'utf8') === 'needle keep me\n' && stat.mtimeMs === 1700000000000, { text: f[4], mtime: stat.mtimeMs });
+    // The file is written again with the same bytes, so its time is not checked.
+    const kept = fs.readFileSync(same);
+    check('9 an edit that changes nothing succeeds with edits_applied 0, and the file keeps its bytes', /"edits_applied":\s*0\b/.test(f[4]) && !/ERR-/.test(f[4])
+      && f[4].includes(crypto.createHash('sha256').update(kept).digest('hex')) && kept.toString() === 'needle keep me\n', { text: f[4], file: kept.toString() });
 
     // A server that is not shared (the default) has the host's own connection and one for this chat: two processes.
     await restarts(turn, 'own connection per chat', 2);

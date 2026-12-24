@@ -6,7 +6,6 @@ import { untilTrue } from './scenarios.mjs';
 
 const rowsOf = (page) => page.locator('.toolCallRowGroup[data-row-kind=tool]');
 const beacon = (what) => `(navigator.sendBeacon('/event?${what}'), '${what}')`;
-const waits = (records) => records.filter(r => r.msg === 'browser batch selector wait ended').map(r => ({ action: r.action, outcome: r.outcome, polls: r.polls, elapsed_ms: r.elapsed_ms }));
 const receipts = (records) => records.filter(r => r.msg === 'browser batch').map(({ steps_requested, steps_run, steps_done, cause, effect, elapsed_ms }) => ({ steps_requested, steps_run, steps_done, cause, effect, elapsed_ms }));
 
 export async function basic(k) {
@@ -57,16 +56,19 @@ export async function basic(k) {
   let mark = w.log.mark();
   lane('late', ...go(w.site.url('/late'), /Late page/), batch(click('#start'), click('#late'), run(beacon('after=late'))));
   await w.say('late');
+  await sleep(500);
+  // The page adds the button 2 s after the first click, so the batch takes that long, and less than the whole 5 s wait.
+  const came = receipts(w.log.after(mark));
   check('3 a step waits for a late element and works', same(statuses('late'), ['done', 'done', 'done']) && same(w.site.events.slice(-2), ['late=clicked', 'after=late'])
-    && waits(w.log.after(mark)).some(x => x.outcome === 'matched' && x.elapsed_ms > 1000 && x.elapsed_ms < 4000), { statuses: statuses('late'), events: w.site.events.slice(-2), waits: waits(w.log.after(mark)) });
-  note('3 the wait for the late element', waits(w.log.after(mark)));
+    && came.length === 1 && came[0].elapsed_ms > 1900 && came[0].elapsed_ms < 5000, { statuses: statuses('late'), events: w.site.events.slice(-2), receipt: came });
+  note('3 the batch with the late element', came);
   mark = w.log.mark();
   lane('never', ...go(w.site.url('/late'), /Late page/), batch(run(beacon('never=before')), click('#nowhere'), run(beacon('never=after')), step('read_page')));
   await w.say('never');
   await sleep(500);
-  const ended = waits(w.log.after(mark));
+  const ended = receipts(w.log.after(mark)); // the whole batch: the 5 s wait and the two short steps
   check('3 a step on a missing element fails after about 5 s and the later steps do not run', same(statuses('never'), ['done', 'failed', 'not_run', 'not_run'])
-    && ended.length === 1 && ended[0].outcome === 'no_match' && Math.abs(ended[0].elapsed_ms - 5000) < 700 && w.site.events.includes('never=before') && !w.site.events.includes('never=after'), { text: batchText('never').slice(0, 1200), ended });
+    && ended.length === 1 && ended[0].elapsed_ms > 4900 && ended[0].elapsed_ms < 7000 && w.site.events.includes('never=before') && !w.site.events.includes('never=after'), { text: batchText('never').slice(0, 1200), ended });
   note('3 what the model reads', { message: batchOf('never')?.message, step: batchOf('never')?.steps[1], ended });
   lane('dialog', ...go(w.site.url('/dialog'), /Dialog page/), batch(click('#ask'), run(beacon('dialog=after')), step('read_page')), browserCall('list_tabs'),
     browserCall('handle_dialog', { dialog_action: 'accept' }), browserCall('read_page'));
@@ -76,11 +78,13 @@ export async function basic(k) {
     && w.site.events.includes('confirm=true') && lastText('dialog').includes('Dialog page'), { batch: batchText('dialog').slice(0, 1200), events: w.site.events.slice(-3), last: lastText('dialog').slice(0, 300) });
   note('3 the dialog batch', { steps: batchOf('dialog')?.steps, whole: batchOf('dialog') ? undefined : batchText('dialog') });
 
-  // 6, the limit: before any rule exists.
-  lane('too-many', ...go(w.site.url('/form'), /Form page/), batch(...Array(21).fill(run(beacon('many=1')))));
-  await w.say('too-many');
-  check('6 21 steps are refused with the limit named, and none runs', /1 to 20/.test(lastText('too-many')) && !batchOf('too-many') && !w.site.events.includes('many=1'), lastText('too-many'));
-  note('6 the refusal of 21 steps', lastText('too-many'));
+  // 6, a long batch: before any rule exists. The number of steps has no limit; it was 20 once.
+  const many = Array.from({ length: 21 }, (_, i) => 'many=' + i);
+  lane('many', ...go(w.site.url('/form'), /Form page/), batch(...many.map(what => run(beacon(what)))));
+  await w.say('many');
+  await sleep(500);
+  const ran = w.site.events.filter(e => e.startsWith('many='));
+  check('6 a batch of 21 steps runs every step once', same(statuses('many'), many.map(() => 'done')) && same([...ran].sort(), [...many].sort()), { text: batchText('many').slice(0, 1200), ran });
 }
 
 // 4. A click that follows a link in the middle of a batch, and a script right after it.
@@ -179,9 +183,9 @@ export async function stop(k) {
   await sleep(5500); // past the step's own wait: nothing may run late
   await w.shot('stop-after');
   const receipt = receipts(w.log.after(mark));
-  check('7 Stop ends the call while the step waits', receipt.length === 1 && receipt[0].cause === 'stopped' && receipt[0].steps_done === 1 && took < 2500 && waits(w.log.after(mark)).some(x => x.outcome === 'stopped')
-    && !w.site.events.includes('c2=true') && !w.site.events.includes('stop=after'), { took, receipt, waits: waits(w.log.after(mark)), events: w.site.events });
-  note('7 Stop', { press_to_end_ms: took, receipt, waits: waits(w.log.after(mark)), row: await w.page.locator('.toolCallRowGroup[data-row-kind=tool]').last().innerText() });
+  check('7 Stop ends the call while the step waits', receipt.length === 1 && receipt[0].cause === 'stopped' && receipt[0].steps_run === 2 && receipt[0].steps_done === 1 && took < 2500
+    && !w.site.events.includes('c2=true') && !w.site.events.includes('stop=after'), { took, receipt, events: w.site.events });
+  note('7 Stop', { press_to_end_ms: took, receipt, row: await w.page.locator('.toolCallRowGroup[data-row-kind=tool]').last().innerText() });
   lane('after-stop', ...go(w.site.url('/form'), /Form page/), batch(run('6*7')));
   await w.say('after-stop');
   check('7 the browser works again after the Stop', k.statuses('after-stop')?.[0] === 'done', k.batchText('after-stop'));

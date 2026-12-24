@@ -71,7 +71,8 @@ disk, the rules in `settings.json` and what the model was told, and exits 1 when
 
 `mcp-results.mjs` and `schedule-end.mjs` run the same way and also exit 1 when a check fails. The first adds a
 small stdio server in Admin and reads what the model was sent for each kind of MCP result, restarts the server
-from one message twenty times, and tries the fs refusals. The second makes a 30 second schedule in Admin and
+from one message twenty times, sends a quoted number the server refuses, and checks that `fs` list and search refuse
+`directory` and that an edit which changes nothing answers `edits_applied: 0`. The second makes a 30 second schedule in Admin and
 follows its runs through a refused request, an answer, the agent turned off, and a restart while a run is
 working or queued; it joins the model's requests to the host log by run id (about seven minutes).
 
@@ -94,7 +95,8 @@ with a throwaway certificate, because the OpenAI route accepts no other address.
 `node tools/witness/browser-batch.mjs <absolute package dir> [part,part]` is a separate run for `browser` batches and for
 folder rules on local pages and publications (parts `basic`, `race`, `files`, `publish`, `rules`, `stop`, `covered`;
 about 15 minutes for all). It serves its own small site, so what reached a page is known from the page's own
-requests; `race.json` holds the 40 rounds of a click that leaves the page with a script step after it. It needs `scrot`,
+requests, and how long a step waited for its element from the `elapsed_ms` of the host's one `browser batch` line;
+`race.json` holds the 40 rounds of a click that leaves the page with a script step after it. It needs `scrot`,
 `xdotool` and `unshare` (Xvfb's socket goes into a private `/tmp/.X11-unix`, because the app's page capture opens it by path).
 
 `node tools/witness/webmcp.mjs <absolute package dir> [1,2,3,4,5,6]` is a separate run for site tools (`webmcp_list`, `webmcp_call`,
