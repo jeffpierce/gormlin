@@ -9,7 +9,27 @@ import "C"
 import (
 	"errors"
 	"fmt"
+	"math"
 )
+
+var presentationDPI = nativeUser32.NewProc("GetDpiForWindow")
+
+// CEF creation and retained geometry use DIP. SetWindowPos takes physical
+// client pixels. Scale shared edges together; occlusions are already pixels.
+func pageClientPixels(r Rect, dpi uint32) (Rect, error) {
+	if dpi == 0 {
+		return Rect{}, errors.New("cef: GetDpiForWindow returned zero for browser parent")
+	}
+	px := func(v int64) int64 { return int64(math.Round(float64(v) * float64(dpi) / 96)) }
+	x, y := px(int64(r.X)), px(int64(r.Y))
+	w, h := px(int64(r.X)+int64(r.W))-x, px(int64(r.Y)+int64(r.H))-y
+	for _, v := range [...]int64{x, y, w, h} {
+		if v < math.MinInt32 || v > math.MaxInt32 {
+			return Rect{}, errors.New("cef: scaled page bounds exceed Win32 integer range")
+		}
+	}
+	return Rect{X: int32(x), Y: int32(y), W: int32(w), H: int32(h)}, nil
+}
 
 func (h *Host) applyPresentationNative(handle Handle, rect Rect, holes []OcclusionRect, _ float64, visible bool) (error, error) {
 	const max = 1<<31 - 1
@@ -25,6 +45,15 @@ func (h *Host) applyPresentationNative(handle Handle, rect Rect, holes []Occlusi
 		}
 		raw[i].x, raw[i].y = C.int(v.X), C.int(v.Y)
 		raw[i].width, raw[i].height, raw[i].radius = C.int(v.Width), C.int(v.Height), C.int(v.Radius)
+	}
+	parent := uintptr(h.opts.ParentHWND)
+	if h.views {
+		parent = uintptr(C.shim_views_window_handle())
+	}
+	dpi, _, _ := presentationDPI.Call(parent)
+	rect, err := pageClientPixels(rect, uint32(dpi))
+	if err != nil {
+		return err, nil
 	}
 	var nativeError C.uint
 	if C.shim_set_bounds(C.int(handle), C.int(rect.X), C.int(rect.Y), C.int(rect.W), C.int(rect.H), &nativeError) == 0 {
