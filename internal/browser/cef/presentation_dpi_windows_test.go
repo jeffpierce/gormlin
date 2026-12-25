@@ -1,6 +1,9 @@
 package cef
 
-import "testing"
+import (
+	"image"
+	"testing"
+)
 
 func TestPageClientPixels(t *testing.T) {
 	// 125% shell zoom is already included in the 2560-DIP shell layout.
@@ -18,5 +21,23 @@ func TestPageClientPixels(t *testing.T) {
 	}
 	if _, err := pageClientPixels(Rect{W: 1<<31 - 1}, 144); err == nil {
 		t.Fatal("overflowing page width accepted")
+	}
+}
+func TestScaledPageDoesNotTriggerRepair(t *testing.T) {
+	host := &Host{pump: &pump{}}
+	stage := Rect{X: 1161, Y: 283, W: 1399, H: 1108}
+	r, err := host.recordPagePixels(1, stage, stage, true, 144)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := paneRect(r)
+	intent := host.pump.presentation.intent
+	page := observedPresentationWindow{Window: &window, Visible: true}
+	if reasons, _ := presentationMismatch(paneRect(intent.pane), image.Rect(0, 0, 3840, 423), intent.visible, page, observedPresentationWindow{}, observedPresentationWindow{}); len(reasons) != 0 {
+		t.Fatal(reasons)
+	}
+	host.noteBrowserPaneHidden(1)
+	if got := host.pump.presentation.intent; got.visible || got.pane != r || got.renderer != r {
+		t.Fatalf("hidden geometry: %+v", got)
 	}
 }

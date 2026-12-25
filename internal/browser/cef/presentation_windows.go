@@ -31,6 +31,32 @@ func pageClientPixels(r Rect, dpi uint32) (Rect, error) {
 	return Rect{X: int32(x), Y: int32(y), W: int32(w), H: int32(h)}, nil
 }
 
+func (h *Host) prepareBrowserPane(handle Handle, pane, rect Rect, visible bool) (Rect, error) {
+	parent := uintptr(h.opts.ParentHWND)
+	if h.views {
+		parent = uintptr(C.shim_views_window_handle())
+	}
+	if err := presentationDPI.Find(); err != nil {
+		return Rect{}, err
+	}
+	dpi, _, _ := presentationDPI.Call(parent)
+	return h.recordPagePixels(handle, pane, rect, visible, uint32(dpi))
+}
+
+// Repair and click tracing compare against Win32 client pixels, not CEF DIP.
+func (h *Host) recordPagePixels(handle Handle, pane, rect Rect, visible bool, dpi uint32) (Rect, error) {
+	pane, err := pageClientPixels(pane, dpi)
+	if err != nil {
+		return Rect{}, err
+	}
+	rect, err = pageClientPixels(rect, dpi)
+	if err != nil {
+		return Rect{}, err
+	}
+	h.noteBrowserPane(handle, pane, rect, visible)
+	return rect, nil
+}
+
 func (h *Host) applyPresentationNative(handle Handle, rect Rect, holes []OcclusionRect, _ float64, visible bool) (error, error) {
 	const max = 1<<31 - 1
 	const min = -1 << 31
@@ -45,15 +71,6 @@ func (h *Host) applyPresentationNative(handle Handle, rect Rect, holes []Occlusi
 		}
 		raw[i].x, raw[i].y = C.int(v.X), C.int(v.Y)
 		raw[i].width, raw[i].height, raw[i].radius = C.int(v.Width), C.int(v.Height), C.int(v.Radius)
-	}
-	parent := uintptr(h.opts.ParentHWND)
-	if h.views {
-		parent = uintptr(C.shim_views_window_handle())
-	}
-	dpi, _, _ := presentationDPI.Call(parent)
-	rect, err := pageClientPixels(rect, uint32(dpi))
-	if err != nil {
-		return err, nil
 	}
 	var nativeError C.uint
 	if C.shim_set_bounds(C.int(handle), C.int(rect.X), C.int(rect.Y), C.int(rect.W), C.int(rect.H), &nativeError) == 0 {
