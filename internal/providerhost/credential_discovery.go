@@ -80,8 +80,8 @@ func (d *CredentialDiscoverer) Discover(ctx context.Context, request seam.Creden
 	rows := make([]seam.DiscoveredCredentialSource, 0, 8)
 	rows = append(rows, d.envRows()...)
 	rows = append(rows, d.claudeSignInRow(readCtx, operationID))
-	rows = append(rows, d.ollamaLocalRow(readCtx, operationID))
-	rows = append(rows, d.ollamaSignedInRow(readCtx, operationID))
+	ollama := d.ollamaLocalRow(readCtx, operationID)
+	rows = append(rows, ollama, d.ollamaSignedInRow(readCtx, operationID, ollama.State == seam.CredentialSourceFound))
 	rows = append(rows, d.codexRow(readCtx, operationID))
 	// The three prerequisite-executable rows the Claude subscription route needs
 	// (credential_discovery_executables.go). They are machine facts, never
@@ -203,15 +203,16 @@ func (d *CredentialDiscoverer) ollamaLocalRow(ctx context.Context, operationID s
 
 // ollamaSignedInRow observes the authenticated daemon through the same bounded
 // read-only probe as the enrollment observer. Discovery never creates a source
-// or persists the observed account identity.
-func (d *CredentialDiscoverer) ollamaSignedInRow(ctx context.Context, operationID string) seam.DiscoveredCredentialSource {
+// or persists the observed account identity. A server that was just found not
+// running is not asked: that is an answer, not a failed read.
+func (d *CredentialDiscoverer) ollamaSignedInRow(ctx context.Context, operationID string, running bool) seam.DiscoveredCredentialSource {
 	endpoint := seam.CredentialDiscoveryOllamaEndpoint
 	row := seam.DiscoveredCredentialSource{SourceID: "account:ollama:signed-in",
 		Provider: seam.CredentialSourceProviderOllama, Kind: seam.CredentialSourceKindOllamaSignedIn,
 		Label: "Ollama account", State: seam.CredentialSourceNotChecked, Endpoint: endpoint,
 		CauseType: seam.CredentialCauseObservationUnavailable}
 	started := d.now()
-	if credentialsource.ProbeOllamaLocalAccount(ctx, endpoint) == nil {
+	if running && credentialsource.ProbeOllamaLocalAccount(ctx, endpoint) == nil {
 		row.State, row.CauseType = seam.CredentialSourceFound, ""
 	}
 	d.log.Debug("credential discovery Ollama account probe", "module", "providerhost",

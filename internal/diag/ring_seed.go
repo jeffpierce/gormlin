@@ -48,6 +48,9 @@ func (r *Ring) seedPreviousBytes(data []byte, format string, cutoff time.Time) e
 	}
 	folded := rows[:0]
 	for _, row := range rows {
+		if row.Attrs[KeyNotice] != "" {
+			continue // a condition of that session; this one raises it again if it still holds
+		}
 		if ok, _ := foldRow(folded, row); !ok {
 			folded = append(folded, row)
 		}

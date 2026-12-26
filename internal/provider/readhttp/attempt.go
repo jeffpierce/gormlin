@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -104,8 +105,10 @@ func (r *read) attempt(n int) (response *http.Response, retry bool, err error) {
 		// Keep the connection error under ErrTransport so a caller can tell a
 		// refused or unresolvable connection from one that failed after the
 		// request was written.
-		err = fmt.Errorf("%w: %w", ErrTransport, sendErr)
-		if r.ctx.Err() == nil && r.backoff(unit, n, retryDelay(n)) {
+		err = ollamalocal.Check(r.origin, fmt.Errorf("%w: %w", ErrTransport, sendErr))
+		// While Ollama is not running another send now changes nothing: the
+		// read is made again when it answers.
+		if !ollamalocal.Is(err) && r.ctx.Err() == nil && r.backoff(unit, n, retryDelay(n)) {
 			r.noteSuperseded(cause)
 			return nil, true, err
 		}

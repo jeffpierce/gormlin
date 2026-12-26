@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -45,6 +46,9 @@ func (h *ollamaRelayCredentialHandle) Apply(request *http.Request) error {
 		return providerHTTPFailure("credential_target_not_qualified")
 	}
 	id, err := observeRelayAccount(request.Context(), h.client, h.endpoint)
+	if ollamalocal.Is(err) {
+		return providerHTTPFailure(ollamalocal.Cause)
+	}
 	if err != nil {
 		return providerHTTPFailure("account_reobservation_unavailable")
 	}

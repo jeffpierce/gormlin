@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/provider/readhttp"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -45,9 +46,10 @@ func (a *Adapter) metadataRead(ctx context.Context, method, endpoint string, bod
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
+		err = ollamalocal.Check(a.base, err)
 		kind := dialFailureKind(err)
 		unit.Set("dial_failure_kind", kind)
-		failure := transportFail("metadata_transport_failed", kind)
+		failure := &Error{Reason: "metadata_transport_failed", Transport: true, Kind: kind, notRunning: ollamalocal.Is(err)}
 		unit.SetCause(seam.Cause{Source: "provider.ollama", Type: "metadata_transport_failed", Phase: seam.PhaseTransport,
 			Detail: "Reading " + endpoint + " from Ollama failed on the connection.", Chain: []string{err.Error()}})
 		unit.SetOutcome(seam.UnitOutcomeFailed)

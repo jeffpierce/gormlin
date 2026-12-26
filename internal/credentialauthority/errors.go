@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -174,6 +175,8 @@ func handleApplyFailure(err error) error {
 		switch typed.UnderlyingCause.Type {
 		case CauseCredentialAbsent:
 			return unavailableFailure(CauseCredentialAbsent)
+		case ollamalocal.Cause:
+			return unavailableFailure(ollamalocal.Cause)
 		case CauseCredentialRejected:
 			return newError(seam.CodeAuthRejected, seam.PhaseCredential,
 				"credential source rejected authentication", CauseCredentialRejected)

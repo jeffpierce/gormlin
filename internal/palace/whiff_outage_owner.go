@@ -19,6 +19,7 @@ import (
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -56,8 +57,18 @@ func (p *WhiffPipeline) segmentationOutage(ctx context.Context, report *whiffRep
 		attrs = append(attrs, embedErrorAttrs(err)...)
 	}
 	attrs = append(attrs, outageDiscoveryAttrs(ctx, err)...)
-	owner.embedFailing.Fail(owner.log, slog.LevelWarn, "embed", "", "recall_degraded", attrs...)
+	owner.embedFailing.Fail(owner.log, slog.LevelWarn, "embed", embedEpisode(err), "recall_degraded", attrs...)
 	report.owned["segmentation_degraded"] = true
+}
+
+// embedEpisode names the outage episode err belongs to. Ollama's own notice
+// reports ollamalocal.Cause (its WARN is written as INFO), so another cause
+// after it is an episode of its own and warns.
+func embedEpisode(err error) string {
+	if ollamalocal.Is(err) {
+		return ollamalocal.Cause
+	}
+	return ""
 }
 
 // lostOnlyToOwnedOutage reports whether every lost cause of the run is owned.

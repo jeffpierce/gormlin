@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -163,8 +164,8 @@ func (s *IndexService) runAuto(database string) {
 				var typed seam.TypedError
 				if errors.As(embedErr, &typed) {
 					cause = string(typed.Code)
-					if typed.UnderlyingCause.Type == embeddingInputTooLongCause {
-						cause = embeddingInputTooLongCause
+					if kind := typed.UnderlyingCause.Type; kind == embeddingInputTooLongCause || kind == ollamalocal.Cause {
+						cause = kind
 					}
 				}
 			}

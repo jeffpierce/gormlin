@@ -13,6 +13,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/credentialsource"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/provider/anthropic"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
@@ -174,6 +175,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	resources.CompatRates = compatRates
 	resources.recovery = newRouteRecovery(lifetime, resources, options.Config, log)
 	runtime.SetRouteRecovery(resources.recovery.recover)
+	ollamalocal.Watch(resources.recovery.ctx, log, ollamaUse(options.Config), resources.recovery.ollamaReturned)
 	return resources, nil
 }
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -179,6 +180,8 @@ func credentialApplyFailure(err error) error {
 			return fail("relay_account_mismatch")
 		case "account_reobservation_unavailable":
 			return fail("relay_account_unavailable")
+		case ollamalocal.Cause:
+			return &Error{Reason: "relay_account_unavailable", notRunning: true}
 		}
 	}
 	return fail("credential_application_failed")

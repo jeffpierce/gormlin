@@ -3,6 +3,7 @@ package ollama
 import (
 	"errors"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,7 +17,12 @@ type Error struct {
 	Transport bool
 	Kind      string
 	typed     *seam.TypedError
+	// notRunning: the local Ollama is not running (ollamalocal.Check).
+	notRunning bool
 }
+
+// Is makes ollamalocal.Is true for a notRunning error.
+func (e *Error) Is(target error) bool { return e.notRunning && target == diag.ErrNoticed }
 
 func (e *Error) Error() string { return "ollama: " + e.Reason }
 

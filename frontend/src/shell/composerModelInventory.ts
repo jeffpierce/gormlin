@@ -25,6 +25,10 @@ export const failureText = (error: unknown) => error instanceof Error ? error.me
 /** The host's most specific listing cause; see bridge/modelInventoryText. */
 export const causeText = (cause: SourceModelsCause | undefined, detail?: string) => modelInventoryCauseText(cause, detail);
 export const routeCause = (route: ProviderTopologyRoute) => route.availability === 'unavailable' ? route.unavailable_message ?? `Provider route is unavailable (${route.unavailable_cause ?? 'cause not observed'}).` : route.availability === 'disabled' || !route.enabled ? 'Account route is disabled.' : undefined;
+/** The list could not be read because the local Ollama is not running. The host's Diagnostics entry reports that and
+ * it has the page read again when Ollama answers, so the page reports nothing. */
+export const waitsForOllama = (route: ProviderTopologyRoute, inventory: Inventory | undefined) =>
+    route.unavailable_cause === 'ollama_not_running' || inventory?.unavailableReason === causeText(undefined, 'ollama_not_running');
 export function inventoryMatches(reply: SourceModelsReply, route: ProviderTopologyRoute, view: ProviderTopology): boolean {
     const resource = view.resources.find(item => item.route_instance_id === route.route_instance_id
         && item.generation === route.generation && item.active);

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/ollamatags"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -82,6 +83,8 @@ func showFailureCause(err error) string {
 		return "show_unavailable"
 	case errors.Is(err, ollamatags.ErrInvalid):
 		return "show_facts_invalid"
+	case ollamalocal.Is(err):
+		return ollamalocal.Cause
 	}
 	return boundedError(err)
 }
@@ -106,7 +109,13 @@ func (a *Adapter) applyRouteFacts(models []seam.ProviderModel, observed *showObs
 		a.log.Info("ollama retired models not offered", "receipt", true, "route_type", a.routeType(), "endpoint_host", a.host(),
 			"retired_models", len(observed.retired), "logged_models", len(retired), "model_ids", retired, "cause", "http_status_410")
 	}
-	logged := 0
+	logged, shared := 0, "" // shared: the one cause of every failure, or "several"
+	for _, cause := range observed.failures {
+		if shared != "" && shared != cause {
+			cause = "several"
+		}
+		shared = cause
+	}
 	for index, cause := range observed.failures {
 		if logged == showFailureLogLimit {
 			break
@@ -117,7 +126,7 @@ func (a *Adapter) applyRouteFacts(models []seam.ProviderModel, observed *showObs
 			"consequence", "thinking values, vision and the runtime context for this model come from the listing only until Refresh models reads them")
 	}
 	if len(observed.failures) > 0 {
-		a.log.Warn("ollama model facts unavailable summary", "route_type", a.routeType(), "failed_models", len(observed.failures),
+		a.log.Warn("ollama model facts unavailable summary", "route_type", a.routeType(), "failed_models", len(observed.failures), "cause", shared,
 			"logged_models", logged, "listed_models", len(models))
 	}
 	if a.relay {

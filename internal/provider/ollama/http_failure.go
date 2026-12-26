@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -60,6 +61,7 @@ func (a *Adapter) httpFailure(ctx context.Context, req seam.DispatchRequest, sin
 // The returned error keeps its adapter code; the attempt's event keeps the
 // connection error itself in its cause chain.
 func (a *Adapter) sendFailure(unit *diag.Unit, out seam.DispatchOutcome, sendErr error) (seam.DispatchOutcome, error) {
+	sendErr = ollamalocal.Check(a.base, sendErr)
 	kind := dialFailureKind(sendErr)
 	retryStatus := provider.TransportFailureStatus(sendErr)
 	written := "unobserved"

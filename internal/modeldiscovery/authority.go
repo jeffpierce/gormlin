@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -150,6 +151,10 @@ func (a *Authority) release(route seam.OpaqueID) {
 }
 
 func classify(err error) string {
+	var runtimeErr *providerruntime.Error // an unavailable route names what its last recovery failed on
+	if ollamalocal.Is(err) || errors.As(err, &runtimeErr) && runtimeErr.Cause == ollamalocal.Cause {
+		return ollamalocal.Cause
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "refresh_timeout"
 	}
@@ -169,7 +174,6 @@ func classify(err error) string {
 	if cause, ok := listingCause(err); ok {
 		return cause
 	}
-	var runtimeErr *providerruntime.Error
 	if errors.As(err, &runtimeErr) {
 		switch runtimeErr.Code {
 		case "ERR-RUNTIME-CLOSED":

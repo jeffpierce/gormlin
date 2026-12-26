@@ -274,7 +274,7 @@ func (s *RecallService) embedQuery(ctx context.Context, normalized recallNormali
 	if err != nil {
 		recordQueryEmbedding(unit, cause, profile, err)
 		// Warn once on the transition to failing; repeats are per-request detail.
-		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", "", "recall_degraded", append(append([]any{"module", string(seam.ModulePalaceRecall)},
+		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", embedEpisode(err), "recall_degraded", append(append([]any{"module", string(seam.ModulePalaceRecall)},
 			correlation...), append([]any{"mode", RetrievalModeDegradedNoEmbedding, "arms", []string{RetrievalArmBM25F, RetrievalArmExactAnchor},
 			"effect", "recall is keyword-only until embeddings return", "cause", cause,
 			"profile_revision", profile.ConfigRevision, "profile_model", profile.Model}, embedErrorAttrs(err)...)...)...)

@@ -2,6 +2,7 @@ package providerhost
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"sync"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/statewatch"
@@ -38,6 +40,7 @@ type routeRecovery struct {
 	// wake is raised when the runtime republishes its unavailable routes and
 	// when a recovery attempt ends (route_recovery_loop.go).
 	wake *statewatch.Signal
+	sink seam.StateChangeSink // pages that read model lists (ollama_return.go)
 	// attempt is one recovery of a route; tests replace it.
 	attempt func(ctx context.Context, routeID string, quiet bool) error
 }
@@ -176,6 +179,11 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 		dependencyPath := ""
 		if cause == "binary_unavailable" && row.RouteTypeID == "RT-OPENAI-SUBSCRIPTION-APPSERVER" {
 			dependencyPath = r.savedExecutable(id, string(row.AccountID), string(row.RouteTypeID))
+		}
+		var typed seam.TypedError
+		if cause != row.Cause && (cause == ollamalocal.Cause || row.Cause == ollamalocal.Cause) && errors.As(a.err, &typed) {
+			// The row tells the person to start Ollama: keep it true.
+			r.resources.Runtime.UpdateUnavailable(row, cause, typed.Message)
 		}
 		var note recoveryNote
 		r.mu.Lock()
