@@ -102,13 +102,20 @@ func (helper) ListStandingAgents(context.Context) ([]seam.StandingAgentDefinitio
 	return nil, nil, nil
 }
 
-// refuseInbox makes the inbox queue file unwritable, as a locked file does.
+// refuseInbox makes the inbox queue file unwritable, as a locked file does: a folder takes its place. The running app
+// can write the file again between the remove and the mkdir, so the swap is tried until it holds.
 func (r *turnRig) refuseInbox() (allow func()) {
 	r.t.Helper()
 	path := filepath.Join(r.root, "context", "inbox_queue.jsonl")
-	_ = os.Remove(path)
-	if err := os.Mkdir(path, 0o700); err != nil {
-		r.t.Fatal(err)
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		_ = os.Remove(path)
+		err := os.Mkdir(path, 0o700)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatal(err)
+		}
 	}
 	return func() {
 		if err := os.Remove(path); err != nil {
