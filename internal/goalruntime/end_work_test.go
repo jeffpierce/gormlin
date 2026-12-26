@@ -101,6 +101,17 @@ func TestGoalEndCancelsCommandJobChildButHoldDoesNot(t *testing.T) {
 				} else if !blocked && err == nil {
 					t.Fatalf("%s: a held goal admitted a new command job child", tc.action)
 				}
+				if tc.action == seam.GoalPause {
+					// A fresh request in the same chat can launch an independent job.
+					next, err := rt.CaptureGoalExecution(ctx, seam.GoalExecutionCapture{OperationID: "op2", PrincipalID: "p1",
+						StandingAgentID: "a1", ConversationID: "c1", WorkRole: "primary"})
+					if err != nil || next.Selected {
+						t.Fatalf("new turn inherited paused goal: %+v, %v", next, err)
+					}
+					if _, linked, err := rt.LinkGoalChildJobToParentOperation(ctx, "op2", other); err != nil || linked {
+						t.Fatalf("unrelated job after pause: linked=%v err=%v", linked, err)
+					}
+				}
 				return
 			}
 			if len(cancelled) != 1 || cancelled[0] != job || cause != tc.wantCause {
