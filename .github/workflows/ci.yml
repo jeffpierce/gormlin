@@ -1,11 +1,13 @@
-# Every change: confirm the committed wiregen views are current, build the
-# Windows product with its pinned CEF runtime, typecheck and test the frontend,
-# then vet and test every Go package on its own. Each gate is a separate step, so
-# a red run names the gate that broke and one red package cannot hide the others.
+# Every change: build the Windows product with its pinned CEF runtime, typecheck
+# and test the frontend, confirm the committed wiregen views are current, and vet
+# and test every Go package. The jobs run side by side, and the Go tests are split
+# over eight machines (tools/ci/go-test.ps1), so the slowest package sets the time
+# and not the sum of all of them. Each gate is its own job or step, so a red run
+# names the gate that broke and one red package cannot hide the others.
 # The build, typecheck and test gates refuse to report green when they ran
-# nothing (wiregen's guard is only its place before Build). These catch an accidentally
-# empty gate (no files, no tests, everything skipped); they don't defend against
-# test code written to fake a result, which an empty test function already does.
+# nothing. These catch an accidentally empty gate (no files, no tests, everything
+# skipped); they don't defend against test code written to fake a result, which
+# an empty test function already does.
 name: ci
 
 on:
@@ -25,79 +27,28 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Build with exactly the Go that was installed. Never let auto swap in another
+  # toolchain behind the job's name.
+  GOTOOLCHAIN: local
+
+# The Go gates run on the version go.mod pins. Outside pull requests they also run
+# on the newest stable Go, which is what a new user gets from Homebrew or go.dev:
+# go.mod's go line is only a minimum, and Go 1.27 broke tools/wiregen unseen until
+# a fresh clone failed on a friend's Mac (2026-12-01, gormlin_bugs:567). A new Go
+# release is what breaks there, not a pull request, so main is where it is watched.
 jobs:
-  windows:
-    # Every gate runs on two Go toolchains: the version go.mod pins, and the
-    # newest stable Go, which is what a new user gets from Homebrew or go.dev.
-    # go.mod's go line is only a minimum, so a newer local Go builds the tree
-    # as-is. Go 1.27 made json.RawMessage an alias of jsontext.Value, broke
-    # tools/wiregen, and nobody saw it until a fresh clone of main failed on a
-    # friend's Mac (2026-12-01, gormlin_bugs:567). The stable job is here so the
-    # next one shows up in CI first.
-    name: windows (go ${{ matrix.go }})
+  build:
+    name: build
     runs-on: windows-latest
-    strategy:
-      # A red on one toolchain must not hide the other's result.
-      fail-fast: false
-      matrix:
-        include:
-          - go: pinned
-            go-version-file: go.mod
-            go-version: ''
-          - go: stable
-            go-version-file: ''
-            go-version: stable
-    env:
-      # Build with exactly the Go setup-go installed. Never let auto swap in
-      # another toolchain behind the job's name.
-      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v4
         with:
           # buildversion needs a reachable v* tag; the default shallow clone has none.
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/go
         with:
-          node-version: 24
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: ${{ matrix.go-version-file }}
-          go-version: ${{ matrix.go-version }}
-      - name: Go toolchain in use
-        shell: pwsh
-        run: |
-          go version
-          if ($LASTEXITCODE -ne 0) { throw "go version failed: $LASTEXITCODE" }
-          go env GOVERSION GOTOOLCHAIN
-
-      # .gitignore only stops untracked files; a forced add (git add -f) keeps an
-      # ignored path tracked for good. That is how 330 files of the .fucked trash
-      # folder reached main (2026-10-30..11-06). Any tracked path that .gitignore
-      # ignores fails here, except the few listed below that are tracked on purpose.
-      - name: No ignored path is tracked (git ls-files -ci)
-        shell: pwsh
-        run: |
-          $allowed = @(
-            'contracts/catalog/lan-mobile.v1.md',
-            'internal/assets/dist/PLACEHOLDER.txt'
-          )
-          $tracked = @(git ls-files -ci --exclude-standard)
-          if ($LASTEXITCODE -ne 0) { throw "git ls-files failed: $LASTEXITCODE" }
-          $bad = @($tracked | Where-Object { $allowed -notcontains $_ -and $_ -notlike 'design/lan-mobile/*' })
-          if ($bad.Count -gt 0) {
-            $bad | Select-Object -First 50 | ForEach-Object { Write-Host "tracked but ignored: $_" }
-            throw "$($bad.Count) tracked path(s) are ignored by .gitignore; untrack them with git rm --cached"
-          }
-          Write-Host "tracked-but-ignored paths outside the allowlist: 0 (allowlisted: $($tracked.Count))"
-
-      # Before Build: build.ps1's frontend prebuild regenerates these views, so a
-      # check after it would compare the regenerated files with themselves and
-      # pass even when the committed ones are stale or missing.
-      - name: wiregen check (committed wire views are current)
-        shell: pwsh
-        run: |
-          go run ./tools/wiregen -check
-          if ($LASTEXITCODE -ne 0) { throw "tools/wiregen -check failed: $LASTEXITCODE" }
+          go: pinned
 
       # build.ps1 runs npm ci, builds the frontend bundle, fetches the pinned
       # CEF SDK into its cache (tools/fetch-cef.ps1), stages the CEF runtime
@@ -113,7 +64,6 @@ jobs:
           if ((Get-Item -LiteralPath $exe).Length -eq 0) { throw "$exe is empty; refusing to report an empty gate as green" }
 
       - name: Packaged Windows renderer sandbox witness
-        if: matrix.go == 'pinned'
         shell: pwsh
         timeout-minutes: 7
         run: |
@@ -135,7 +85,7 @@ jobs:
           ./tools/windows/witness-cef-sandbox.ps1 -ExePath (Join-Path $unpacked 'gormlin.exe') -EvidencePath "$PWD/dist/ci/sandbox-evidence"
 
       - name: Retain packaged Windows sandbox evidence
-        if: always() && matrix.go == 'pinned'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: windows-cef-sandbox-evidence
@@ -145,15 +95,22 @@ jobs:
             dist/ci/sandbox-evidence/*.jsonl
           if-no-files-found: ignore
 
+  frontend:
+    name: frontend
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: npm ci
+        working-directory: frontend
+        run: npm ci
+
       - name: Frontend typecheck (npx tsc --noEmit)
         shell: pwsh
         working-directory: frontend
         run: |
-          # build.ps1 already ran npm ci; reinstall only if it left no modules.
-          if (-not (Test-Path -LiteralPath node_modules -PathType Container)) {
-            npm ci
-            if ($LASTEXITCODE -ne 0) { throw "npm ci failed: $LASTEXITCODE" }
-          }
           npx tsc --noEmit
           if ($LASTEXITCODE -ne 0) { throw "npx tsc --noEmit failed: $LASTEXITCODE" }
           # tsc can exit 0 having checked nothing: "noCheck" turns checking off, and a
@@ -210,11 +167,6 @@ jobs:
         shell: pwsh
         working-directory: frontend
         run: |
-          # build.ps1 already ran npm ci; reinstall only if it left no modules.
-          if (-not (Test-Path -LiteralPath node_modules -PathType Container)) {
-            npm ci
-            if ($LASTEXITCODE -ne 0) { throw "npm ci failed: $LASTEXITCODE" }
-          }
           # node --test exits 0 when it finds no test files, reports a test file
           # that declares nothing as one passing test, and counts skip/todo and
           # describe() suites in its totals. tools/ci/node-test-count.mjs adds up
@@ -231,43 +183,93 @@ jobs:
           if ([int]$result.real_passed -eq 0) { throw "node --test ran no test bodies; refusing to report an empty gate as green" }
           Write-Host "node --test: $($result.real_passed) tests passed"
 
-      - name: go vet (per package)
+  checks:
+    name: checks (go ${{ matrix.go }})
+    runs-on: windows-latest
+    strategy:
+      # A red on one toolchain must not hide the other's result.
+      fail-fast: false
+      matrix:
+        go: ${{ fromJSON(github.event_name == 'pull_request' && '["pinned"]' || '["pinned","stable"]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: go
+        uses: ./.github/actions/go
+        with:
+          go: ${{ matrix.go }}
+
+      # .gitignore only stops untracked files; a forced add (git add -f) keeps an
+      # ignored path tracked for good. That is how 330 files of the .fucked trash
+      # folder reached main (2026-10-30..11-06). Any tracked path that .gitignore
+      # ignores fails here, except the few listed below that are tracked on purpose.
+      - name: No ignored path is tracked (git ls-files -ci)
         shell: pwsh
         run: |
-          # The CEF bindings need the pinned SDK's include root and its
-          # archive-derived cache salt. The build step downloaded the SDK; the
-          # pin only reports where it lives.
-          $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
-          if ($LASTEXITCODE -ne 0) { throw "pin.mjs sdk-cache-path failed: $LASTEXITCODE" }
-          $salt = (node tools/cef/pin.mjs cache-salt windows-x64).Trim()
-          if ($LASTEXITCODE -ne 0) { throw "pin.mjs cache-salt failed: $LASTEXITCODE" }
-          $env:CGO_CFLAGS = "`"-I$sdk`" -D$salt"
+          $allowed = @(
+            'contracts/catalog/lan-mobile.v1.md',
+            'internal/assets/dist/PLACEHOLDER.txt'
+          )
+          $tracked = @(git ls-files -ci --exclude-standard)
+          if ($LASTEXITCODE -ne 0) { throw "git ls-files failed: $LASTEXITCODE" }
+          $bad = @($tracked | Where-Object { $allowed -notcontains $_ -and $_ -notlike 'design/lan-mobile/*' })
+          if ($bad.Count -gt 0) {
+            $bad | Select-Object -First 50 | ForEach-Object { Write-Host "tracked but ignored: $_" }
+            throw "$($bad.Count) tracked path(s) are ignored by .gitignore; untrack them with git rm --cached"
+          }
+          Write-Host "tracked-but-ignored paths outside the allowlist: 0 (allowlisted: $($tracked.Count))"
+
+      - name: wiregen check (committed wire views are current)
+        shell: pwsh
+        run: |
+          go run ./tools/wiregen -check
+          if ($LASTEXITCODE -ne 0) { throw "tools/wiregen -check failed: $LASTEXITCODE" }
+
+      - name: go vet
+        shell: pwsh
+        run: |
           $packages = @(go list ./...)
           if ($LASTEXITCODE -ne 0) { throw "go list ./... failed: $LASTEXITCODE" }
           if ($packages.Count -eq 0) { throw "go list ./... returned no packages; refusing to report an empty gate as green" }
-          $failed = @()
-          foreach ($pkg in $packages) {
-            go vet $pkg
-            if ($LASTEXITCODE -ne 0) {
-              $failed += $pkg
-              Write-Host "VET FAIL: $pkg"
-            } else {
-              Write-Host "VET OK: $pkg"
-            }
-          }
-          Write-Host "go vet: $($packages.Count - $failed.Count)/$($packages.Count) packages clean"
-          if ($failed.Count -gt 0) {
-            Write-Host "go vet failed for:"
-            $failed | ForEach-Object { Write-Host "  $_" }
-            throw "go vet failed for $($failed.Count) package(s)"
-          }
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { throw "go vet failed: $LASTEXITCODE" }
+          Write-Host "go vet: $($packages.Count) packages clean"
 
-      - name: go test (per package, -count=1 -timeout 10m)
+      # Every job starts from the newest cache saved here, so a pull request
+      # compiles only what it changed. Pull requests do not save: their caches
+      # would push main's out of the repository's 10 GB.
+      - name: Compile every package and test for the cache
+        if: github.event_name == 'push'
         shell: pwsh
         run: |
-          $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
-          if ($LASTEXITCODE -ne 0) { throw "pin.mjs sdk-cache-path failed: $LASTEXITCODE" }
-          $salt = (node tools/cef/pin.mjs cache-salt windows-x64).Trim()
-          if ($LASTEXITCODE -ne 0) { throw "pin.mjs cache-salt failed: $LASTEXITCODE" }
-          $env:CGO_CFLAGS = "`"-I$sdk`" -D$salt"
-          ./tools/ci/go-test.ps1
+          go list -export -test -deps ./... | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "compiling for the cache failed: $LASTEXITCODE" }
+      - name: Save the Go cache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~\AppData\Local\go-build
+            ~\go\pkg\mod
+          key: ${{ steps.go.outputs.cache-prefix }}${{ github.sha }}
+
+  test:
+    name: test (go ${{ matrix.go }}, ${{ matrix.shard }}/8)
+    runs-on: windows-latest
+    strategy:
+      # A red shard must not hide the others' results.
+      fail-fast: false
+      matrix:
+        go: ${{ fromJSON(github.event_name == 'pull_request' && '["pinned"]' || '["pinned","stable"]') }}
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+        with:
+          go: ${{ matrix.go }}
+      - name: go test (shard ${{ matrix.shard }} of 8)
+        shell: pwsh
+        run: ./tools/ci/go-test.ps1 -Shard ${{ matrix.shard }} -Of 8

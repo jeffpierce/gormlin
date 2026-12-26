@@ -1,0 +1,54 @@
+# What every job that compiles Go needs: Node, the Go toolchain, the newest
+# compile cache from main, and the pinned CEF SDK whose headers cgo includes.
+name: Go with the CEF SDK
+description: Installs Node and Go, restores the compile cache and points cgo at the pinned CEF SDK.
+inputs:
+  go:
+    description: pinned (the version in go.mod) or stable (the newest release)
+    required: true
+outputs:
+  cache-prefix:
+    description: The Go cache key without its commit
+    value: ${{ steps.version.outputs.prefix }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    # Its own cache is keyed on go.sum alone, so it is never saved again until a
+    # dependency changes: in December every run recompiled 18 days of code.
+    - uses: actions/setup-go@v5
+      with:
+        go-version-file: ${{ inputs.go == 'pinned' && 'go.mod' || '' }}
+        go-version: ${{ inputs.go == 'stable' && 'stable' || '' }}
+        cache: false
+    - id: version
+      shell: pwsh
+      run: |
+        $version = (go env GOVERSION).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $version) { throw "go env GOVERSION failed: $LASTEXITCODE" }
+        go version
+        "prefix=go-windows-$version-" >> $env:GITHUB_OUTPUT
+    - uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~\AppData\Local\go-build
+          ~\go\pkg\mod
+        key: ${{ steps.version.outputs.prefix }}${{ github.sha }}
+        restore-keys: ${{ steps.version.outputs.prefix }}
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~\AppData\Local\gormlin\cef-sdk
+          !~\AppData\Local\gormlin\cef-sdk\*.tar.bz2
+        key: cef-sdk-windows-${{ hashFiles('tools/cef/pin.json') }}
+    - name: Pinned CEF SDK
+      shell: pwsh
+      run: |
+        ./tools/fetch-cef.ps1
+        $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
+        if ($LASTEXITCODE -ne 0) { throw "pin.mjs sdk-cache-path failed: $LASTEXITCODE" }
+        $salt = (node tools/cef/pin.mjs cache-salt windows-x64).Trim()
+        if ($LASTEXITCODE -ne 0) { throw "pin.mjs cache-salt failed: $LASTEXITCODE" }
+        "CGO_CFLAGS=`"-I$sdk`" -D$salt" >> $env:GITHUB_ENV
