@@ -44,6 +44,12 @@ host summary request with its canned brief.
 * **Playwright headless Chromium** opens the remote view (the same React bundle over `/lan/ws`)
   and clicks the real buttons. Screenshots go to the out folder, one per step.
 
+## In CI
+
+`ci.sh` runs every scenario named in `ci-scenarios.txt` against the newest Linux build, four at a time, each in an app
+of its own. It is CI's test of the app (the `app` job). A failed one leaves its log and screenshots in
+`~/gormlin-witness-out/failed`, which CI keeps as the `app-failures` artifact.
+
 ## Scenarios (each prints its host log lines and client-measured timings)
 
 | name | control pressed | proves |
