@@ -10,6 +10,9 @@ outputs:
   cache-prefix:
     description: The Go cache key without its commit
     value: ${{ steps.version.outputs.prefix }}
+  cgo-cflags:
+    description: CGO_CFLAGS for go vet, go test and go list. Only for those steps; tools/wiregen and tools/build.ps1 fail with it set.
+    value: ${{ steps.cef.outputs.cflags }}
 runs:
   using: composite
   steps:
@@ -44,6 +47,7 @@ runs:
           !~\AppData\Local\gormlin\cef-sdk\*.tar.bz2
         key: cef-sdk-windows-${{ hashFiles('tools/cef/pin.json') }}
     - name: Pinned CEF SDK
+      id: cef
       shell: pwsh
       run: |
         ./tools/fetch-cef.ps1
@@ -51,4 +55,4 @@ runs:
         if ($LASTEXITCODE -ne 0) { throw "pin.mjs sdk-cache-path failed: $LASTEXITCODE" }
         $salt = (node tools/cef/pin.mjs cache-salt windows-x64).Trim()
         if ($LASTEXITCODE -ne 0) { throw "pin.mjs cache-salt failed: $LASTEXITCODE" }
-        "CGO_CFLAGS=`"-I$sdk`" -D$salt" >> $env:GITHUB_ENV
+        "cflags=`"-I$sdk`" -D$salt" >> $env:GITHUB_OUTPUT

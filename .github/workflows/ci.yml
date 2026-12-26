@@ -32,15 +32,20 @@ env:
   # toolchain behind the job's name.
   GOTOOLCHAIN: local
 
-# The Go gates run on the version go.mod pins. Outside pull requests they also run
-# on the newest stable Go, which is what a new user gets from Homebrew or go.dev:
-# go.mod's go line is only a minimum, and Go 1.27 broke tools/wiregen unseen until
-# a fresh clone failed on a friend's Mac (2026-12-01, gormlin_bugs:567). A new Go
-# release is what breaks there, not a pull request, so main is where it is watched.
+# Build and checks run on the version go.mod pins and on the newest stable Go, which
+# is what a new user gets from Homebrew or go.dev: go.mod's go line is only a
+# minimum, and Go 1.27 broke tools/wiregen unseen until a fresh clone failed on a
+# friend's Mac (2026-12-01, gormlin_bugs:567). The tests run on stable Go on main
+# only: with them a pull request needs 21 machines, and GitHub runs 20 at a time.
 jobs:
   build:
-    name: build
+    name: build (go ${{ matrix.go }})
     runs-on: windows-latest
+    strategy:
+      # A red on one toolchain must not hide the other's result.
+      fail-fast: false
+      matrix:
+        go: [pinned, stable]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,7 +53,7 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/go
         with:
-          go: pinned
+          go: ${{ matrix.go }}
 
       # build.ps1 runs npm ci, builds the frontend bundle, fetches the pinned
       # CEF SDK into its cache (tools/fetch-cef.ps1), stages the CEF runtime
@@ -64,6 +69,7 @@ jobs:
           if ((Get-Item -LiteralPath $exe).Length -eq 0) { throw "$exe is empty; refusing to report an empty gate as green" }
 
       - name: Packaged Windows renderer sandbox witness
+        if: matrix.go == 'pinned'
         shell: pwsh
         timeout-minutes: 7
         run: |
@@ -85,7 +91,7 @@ jobs:
           ./tools/windows/witness-cef-sandbox.ps1 -ExePath (Join-Path $unpacked 'gormlin.exe') -EvidencePath "$PWD/dist/ci/sandbox-evidence"
 
       - name: Retain packaged Windows sandbox evidence
-        if: always()
+        if: always() && matrix.go == 'pinned'
         uses: actions/upload-artifact@v4
         with:
           name: windows-cef-sandbox-evidence
@@ -190,7 +196,7 @@ jobs:
       # A red on one toolchain must not hide the other's result.
       fail-fast: false
       matrix:
-        go: ${{ fromJSON(github.event_name == 'pull_request' && '["pinned"]' || '["pinned","stable"]') }}
+        go: [pinned, stable]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -228,6 +234,8 @@ jobs:
 
       - name: go vet
         shell: pwsh
+        env:
+          CGO_CFLAGS: ${{ steps.go.outputs.cgo-cflags }}
         run: |
           $packages = @(go list ./...)
           if ($LASTEXITCODE -ne 0) { throw "go list ./... failed: $LASTEXITCODE" }
@@ -242,6 +250,8 @@ jobs:
       - name: Compile every package and test for the cache
         if: github.event_name == 'push'
         shell: pwsh
+        env:
+          CGO_CFLAGS: ${{ steps.go.outputs.cgo-cflags }}
         run: |
           go list -export -test -deps ./... | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "compiling for the cache failed: $LASTEXITCODE" }
@@ -267,9 +277,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: ./.github/actions/go
+      - id: go
+        uses: ./.github/actions/go
         with:
           go: ${{ matrix.go }}
+      # One cmd/gormlin test runs page code from frontend and skips without its modules.
+      - name: npm ci
+        working-directory: frontend
+        run: npm ci
       - name: go test (shard ${{ matrix.shard }} of 8)
         shell: pwsh
+        env:
+          CGO_CFLAGS: ${{ steps.go.outputs.cgo-cflags }}
         run: ./tools/ci/go-test.ps1 -Shard ${{ matrix.shard }} -Of 8
