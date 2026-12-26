@@ -110,6 +110,23 @@ test('production usage and goal hooks skip timestamp-only replies and commit vis
     assert.equal(ref.current.goalState.goal.state, 'paused');
     assert.equal(composerRenders, composerRendersAtStart, 'a visible goal update rerenders GoalPanel without rerendering Composer');
 
+    client.applyGoal = async () => ({ follow_up_failure: { cause: 'old child unavailable' } });
+    await act(async () => { ref.current.goalState.control('stop'); await settle(); });
+    assert.match(ref.current.goalState.error, /old child unavailable/);
+    currentGoal = { ...goal(), goal_id: 'replacement' };
+    await act(async () => { await ref.current.goalState.refresh(); });
+    assert.equal(ref.current.goalState.error, null, 'a new goal must not inherit Stop errors');
+
+    let reply;
+    client.applyGoal = () => new Promise((resolve) => { reply = resolve; });
+    await act(async () => { ref.current.goalState.control('stop'); });
+    assert.equal(ref.current.goalState.busy, true);
+    currentGoal = { ...goal(), goal_id: 'another' };
+    await act(async () => { await ref.current.goalState.refresh(); });
+    assert.equal(ref.current.goalState.busy, false);
+    await act(async () => { reply({ follow_up_failure: { cause: 'late failure' } }); await settle(); });
+    assert.equal(ref.current.goalState.error, null, 'a late response belongs to its original goal');
+
     await new Promise((resolve) => setTimeout(resolve, 1050)); // The production topic reader enforces a one-second push gap.
     before = commits;
     currentUsage = usage('10:03', 42); currentWork = { ...currentWork, as_of: '2026-11-30T10:03:00Z' };

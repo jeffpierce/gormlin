@@ -88,7 +88,13 @@ func (s *Store) StopGoalChild(ctx, lifetime context.Context, parent, origin, com
 			return seam.WorkerRosterStopReply{}, err
 		}
 		owner := a.admission.Producer
-		if owner.Kind == MessageWorkProducerKind && owner.ResourceID == parent && a.finishedBeforeRestart() {
+		// A DAG task belongs to its run, not the message that launched the run.
+		// Only observe settled assignments here; live tasks stop through the run.
+		direct := owner.Kind == MessageWorkProducerKind && owner.ResourceID == parent
+		if a.boot && a.interrupted && (direct || owner.Kind == seam.DAGRunWorkProducerKind) {
+			return seam.WorkerRosterStopReply{Disposition: "interrupted"}, nil
+		}
+		if direct && a.finishedBeforeRestart() {
 			return s.finishedChildStop(origin, a), nil
 		}
 	}

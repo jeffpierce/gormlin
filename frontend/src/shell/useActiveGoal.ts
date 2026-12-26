@@ -27,8 +27,7 @@ export function useActiveGoal(client: HostClient, ready: boolean, coordinate: Co
   const conversationId = coordinate?.conversation_id;
   const standingAgentId = coordinate?.standing_agent_id;
   const [loaded, setLoaded] = useState<{ readonly id: string | undefined; readonly goal: GoalView | null }>({ id: conversationId, goal: null });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [command, setCommand] = useState<{ goalId: string; busy: boolean; error: string | null } | null>(null);
   const loadedRef = useRef(loaded);
   loadedRef.current = loaded;
   const epoch = useRef(0);
@@ -55,7 +54,7 @@ export function useActiveGoal(client: HostClient, ready: boolean, coordinate: Co
       // A failed background read keeps the last observed goal; the bridge already logged the cause.
     }
   }, [client, ready, conversationId, standingAgentId]);
-  useEffect(() => { epoch.current += 1; setError(null); }, [conversationId]);
+  useEffect(() => { epoch.current += 1; setCommand(null); }, [conversationId]);
   useEffect(() => { void refresh(); }, [refresh, revision]);
   useEffect(() => {
     if (!ready || !conversationId) return undefined;
@@ -66,12 +65,23 @@ export function useActiveGoal(client: HostClient, ready: boolean, coordinate: Co
   const goal = loaded.id === conversationId ? loaded.goal : null;
   const control = useCallback((action: Extract<GoalAction, 'pause' | 'resume' | 'stop'>) => {
     if (!goal || !conversationId || !standingAgentId) return;
-    setBusy(true); setError(null);
+    const goalId = goal.goal_id;
+    const mine = epoch.current;
+    setCommand({ goalId, busy: true, error: null });
+    const finish = (error: string | null) => {
+      if (mine === epoch.current) setCommand((prev) => prev?.goalId === goalId ? { goalId, busy: false, error } : prev);
+    };
     void client.applyGoal({ conversation_id: conversationId, standing_agent_id: standingAgentId },
       { schema_version: 'gormlin.goals.apply.v1', command_id: globalThis.crypto.randomUUID(), action, goal_id: goal.goal_id })
-      .then((outcome) => { if (outcome.follow_up_failure) setError(`Goal change saved. ${outcome.follow_up_failure.cause}`); return refresh(); })
-      .catch((cause: unknown) => setError(bridgeFailureText(cause) || 'The goal change could not be saved.'))
-      .finally(() => setBusy(false));
+      .then(async (outcome) => {
+        if (mine !== epoch.current) return;
+        await refresh();
+        finish(outcome.follow_up_failure ? `Goal change saved. ${outcome.follow_up_failure.cause}` : null);
+      })
+      .catch((cause: unknown) => finish(bridgeFailureText(cause) || 'The goal change could not be saved.'));
   }, [client, goal, conversationId, standingAgentId, refresh]);
+  const current = command?.goalId === goal?.goal_id ? command : null;
+  const busy = current?.busy ?? false;
+  const error = current?.error ?? null;
   return useMemo(() => ({ goal, busy, error, refresh: () => { void refresh(); }, control }), [goal, busy, error, refresh, control]);
 }
