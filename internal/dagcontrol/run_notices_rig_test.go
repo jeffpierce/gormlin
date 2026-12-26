@@ -86,22 +86,6 @@ func (r *turnRig) makeMain(agent, conversation seam.OpaqueID) {
 	}
 }
 
-// helper is a configured agent that only works in Jobs, so it has no Main.
-type helper struct{}
-
-const helperID = seam.OpaqueID("agent:helper")
-
-func (helper) ReadStandingAgent(_ context.Context, id seam.OpaqueID) (*seam.StandingAgentDefinition, error) {
-	if id != helperID {
-		return nil, nil
-	}
-	return &seam.StandingAgentDefinition{StandingAgentID: helperID, DisplayName: "Helper", Enabled: true, Standing: true}, nil
-}
-
-func (helper) ListStandingAgents(context.Context) ([]seam.StandingAgentDefinition, []seam.StandingAgentRefusal, error) {
-	return nil, nil, nil
-}
-
 // refuseInbox makes the inbox queue file unwritable, as a locked file does: a folder takes its place. The running app
 // can write the file again between the remove and the mkdir, so the swap is tried until it holds.
 func (r *turnRig) refuseInbox() (allow func()) {
