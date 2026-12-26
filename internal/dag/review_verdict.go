@@ -25,6 +25,9 @@ func (s *Store) LogReviewVerdict(ctx context.Context, actor seam.LiveControlActo
 	reasons = truncateDAGWorkerText(reasons)
 	target, err := s.qualifyWorkerOrigin(ctx, seam.DAGWorkerIdentity{OperationID: actor.OperationID, ToolCallID: actor.ToolCallID,
 		StandingAgentID: actor.StandingAgentID, ConfigRevision: actor.ConfigRevision, Origin: actor.Origin}, false)
+	if err == nil {
+		err = s.refuseOffHostBranch(ctx, actor.Origin.Work.WorkOriginID)
+	}
 	if err != nil {
 		s.log.Log(ctx, refusalLevel(err), "DAG review verdict refused", refusalAttrs(err, "verdict not recorded", "module", "dag", "decision", decision, "operation_id", actor.OperationID, "cause", diagnosticCause(err))...)
 		return seam.DAGReviewVerdict{}, err

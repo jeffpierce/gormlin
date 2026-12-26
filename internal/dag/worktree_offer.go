@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/gitworktree"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -23,13 +22,11 @@ func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID)
 }
 
 // offerCounts is what one offer pass did: offers the DAG saved as offered or
-// empty, failed offers whose record the DAG saved (failure is the first one's
-// cause), and offers whose proposal or discard the review authority kept. kept
+// empty, failed offers whose record the DAG saved, and offers whose proposal or
+// discard the review authority kept. kept
 // can exceed saved when a DAG save fails or is busy after review persisted.
 type offerCounts struct {
 	saved, failed, kept int
-	failure             seam.Cause
-	failureUnit         *diag.Unit // the first failure's unit, ended once its notice is released
 }
 
 // offerFinishedWorktreesCounted offers as offerFinishedWorktrees does and
@@ -64,9 +61,7 @@ func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.Op
 			end, ok, err := s.offerAttemptWorktree(ctx, run, t, a)
 			switch {
 			case ok && end.recordedFailure():
-				if n.failed++; n.failure.IsZero() {
-					n.failure, n.failureUnit = end.cause, end.unit
-				}
+				n.failed++
 			case ok:
 				n.saved++
 			}
@@ -131,7 +126,6 @@ func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDo
 	})
 	stop()
 	end = classifyOffer(state, proposal, cause, saved, err)
-	end.unit = unit
 	end.apply(unit)
 	if err != nil {
 		return end, false, err

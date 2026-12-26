@@ -94,21 +94,15 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) 
 	unit.Count("worktree_offers_failed", int64(offers.failed))
 	unit.Count("offers_kept_by_review", int64(offers.kept))
 	if err == nil {
-		endCleanPass(unit, committed(), offers)
+		endCleanPass(unit, committed())
 	}
 	return err
 }
 
-// endCleanPass ends a Reconcile pass that returned nil. A saved record of a
-// failed offer is a save, but the pass did not get that worktree reviewed: it
-// ends partial with the first such failure's cause, never completed.
-func endCleanPass(u *diag.Unit, committed bool, offers offerCounts) {
+// endCleanPass ends a Reconcile pass that returned nil. A failed offer it saved
+// does not fail it: the offer's own event (dag.worktree.offer) is the error.
+func endCleanPass(u *diag.Unit, committed bool) {
 	switch {
-	case offers.failed > 0:
-		u.SetOutcome(seam.UnitOutcomePartial)
-		u.SetEffect(seam.EffectCommitted)
-		u.SetCause(offers.failure)
-		u.SetCauseFrom(offers.failureUnit.FailureRef()) // a zero ref keeps the cause above
 	case committed:
 		u.SetEffect(seam.EffectCommitted)
 	default:

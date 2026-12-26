@@ -3,6 +3,7 @@ package dagcontrol_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -97,7 +98,7 @@ func (p *scriptedProvider) Dispatch(ctx context.Context, req seam.DispatchReques
 		var added strings.Builder
 		for _, turn := range req.WorkingTurns.Turns {
 			for _, b := range turn.Content.Blocks {
-				added.WriteString(b.Text)
+				added.WriteString(fmt.Sprint(b.Text, b.ToolResult))
 			}
 		}
 		if p.added == nil {

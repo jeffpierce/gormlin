@@ -93,8 +93,13 @@ func TestAFailedReviewOfferIsTold(t *testing.T) {
 	r.until("a refusal, and the run finished", func() bool {
 		return len(r.logged("DAG hold inbox refused", "kind=review_offer_failed")) >= 2 && r.run(id).State == "completed"
 	})
+	// The offer's own event is the error; the pass that saved it is not one too.
+	r.until("the pass that saved the failed offer", func() bool { return len(r.logged("unit_kind=dag.reconcile", "worktree_offers_failed=1")) == 1 })
+	if lines := r.logged("unit_kind=dag.reconcile", "worktree_offers_failed=1", "level=ERROR"); len(lines) != 0 {
+		t.Errorf("the pass ended as an error: %s", lines)
+	}
 	allow()
-	r.wantNotice("nothing was offered for review", "its work is kept", "branch changed", r.task(id, "play").Attempts[0].Worktree.Branch, *head)
+	r.wantNotice("nothing was offered for review", "its work is kept", "authority is unavailable", r.task(id, "play").Attempts[0].Worktree.Branch, *head)
 }
 
 const noticeWorkspace = "GORMLIN_NOTICE_WORKSPACE"

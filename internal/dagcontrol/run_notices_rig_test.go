@@ -12,7 +12,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/hostgit/hostgittest"
-	"github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -195,10 +194,9 @@ func repository(t *testing.T) (dir string, git func(args ...string) string) {
 	return dir, git
 }
 
-// failTheOffer has the worker of play commit its work and leave its branch, so
+// failTheOffer has the worker of play commit its work and has no review store, so
 // the work cannot be offered for review. It returns the commit once that is so.
 func (r *turnRig) failTheOffer(git func(args ...string) string, then func()) (head *string) {
-	r.store.SetWorktreeOfferer(review.NewStore(r.homes, nil, r.log))
 	head = new(string)
 	r.provider.onTurn = func(turn turnSeen) {
 		if turn.key != "play" {
@@ -216,7 +214,6 @@ func (r *turnRig) failTheOffer(git func(args ...string) string, then func()) (he
 		git("-C", tree, "add", "new.txt")
 		git("-C", tree, "commit", "-q", "-m", "work")
 		*head = git("-C", tree, "rev-parse", "HEAD")
-		git("-C", tree, "switch", "-q", "-c", "elsewhere")
 		then()
 	}
 	return head

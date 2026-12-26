@@ -45,6 +45,9 @@ func (s *Store) CompleteTask(ctx context.Context, actor seam.LiveControlActor, r
 func (s *Store) recordWorkerReport(ctx context.Context, actor seam.LiveControlActor, kind, text string) (seam.DAGWorkerReport, error) {
 	target, err := s.qualifyWorkerOrigin(ctx, seam.DAGWorkerIdentity{OperationID: actor.OperationID, ToolCallID: actor.ToolCallID,
 		StandingAgentID: actor.StandingAgentID, ConfigRevision: actor.ConfigRevision, Origin: actor.Origin}, false)
+	if err == nil && kind == reportCompleted {
+		err = s.refuseOffHostBranch(ctx, actor.Origin.Work.WorkOriginID)
+	}
 	if err != nil {
 		s.log.Log(ctx, refusalLevel(err), "DAG worker report refused", refusalAttrs(err, "report not recorded", "module", "dag", "kind", kind, "operation_id", actor.OperationID, "cause", diagnosticCause(err))...)
 		return seam.DAGWorkerReport{}, err
