@@ -1,7 +1,7 @@
-# What every job that compiles Go needs: Node, the Go toolchain, the newest
-# compile cache from main, and the pinned CEF SDK whose headers cgo includes.
-name: Go with the CEF SDK
-description: Installs Node and Go, restores the compile cache and points cgo at the pinned CEF SDK.
+# What every job that builds the app needs: Node, the Go toolchain, the newest
+# compile cache from main, and the pinned CEF SDK kept between runs.
+name: Go for building the app
+description: Installs Node and Go and restores the compile and CEF SDK caches.
 inputs:
   go:
     description: pinned (the version in go.mod) or stable (the newest release)
@@ -10,9 +10,9 @@ outputs:
   cache-prefix:
     description: The Go cache key without its commit
     value: ${{ steps.version.outputs.prefix }}
-  cgo-cflags:
-    description: CGO_CFLAGS for go vet, go test and go list. Only for those steps; tools/wiregen and tools/build.ps1 fail with it set.
-    value: ${{ steps.cef.outputs.cflags }}
+  cache-path:
+    description: The folders the Go cache holds
+    value: ${{ steps.version.outputs.path }}
 runs:
   using: composite
   steps:
@@ -29,30 +29,21 @@ runs:
     - id: version
       shell: pwsh
       run: |
-        $version = (go env GOVERSION).Trim()
-        if ($LASTEXITCODE -ne 0 -or -not $version) { throw "go env GOVERSION failed: $LASTEXITCODE" }
+        $version, $build, $mod = go env GOVERSION GOCACHE GOMODCACHE
+        if ($LASTEXITCODE -ne 0 -or -not $mod) { throw "go env failed: $LASTEXITCODE" }
         go version
-        "prefix=go-windows-$version-" >> $env:GITHUB_OUTPUT
+        "prefix=go-app-$env:RUNNER_OS-$version-" >> $env:GITHUB_OUTPUT
+        "path<<END`n$build`n$mod`nEND" >> $env:GITHUB_OUTPUT
+        $platform = $IsWindows ? 'windows-x64' : 'linux-x64'
+        $sdk = (node tools/cef/pin.mjs sdk-cache-path $platform).Trim()
+        if ($LASTEXITCODE -ne 0) { throw "pin.mjs sdk-cache-path failed: $LASTEXITCODE" }
+        "sdk=$sdk" >> $env:GITHUB_OUTPUT
     - uses: actions/cache/restore@v4
       with:
-        path: |
-          ~\AppData\Local\go-build
-          ~\go\pkg\mod
+        path: ${{ steps.version.outputs.path }}
         key: ${{ steps.version.outputs.prefix }}${{ github.sha }}
         restore-keys: ${{ steps.version.outputs.prefix }}
     - uses: actions/cache@v4
       with:
-        path: |
-          ~\AppData\Local\gormlin\cef-sdk
-          !~\AppData\Local\gormlin\cef-sdk\*.tar.bz2
-        key: cef-sdk-windows-${{ hashFiles('tools/cef/pin.json') }}
-    - name: Pinned CEF SDK
-      id: cef
-      shell: pwsh
-      run: |
-        ./tools/fetch-cef.ps1
-        $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
-        if ($LASTEXITCODE -ne 0) { throw "pin.mjs sdk-cache-path failed: $LASTEXITCODE" }
-        $salt = (node tools/cef/pin.mjs cache-salt windows-x64).Trim()
-        if ($LASTEXITCODE -ne 0) { throw "pin.mjs cache-salt failed: $LASTEXITCODE" }
-        "cflags=`"-I$sdk`" -D$salt" >> $env:GITHUB_OUTPUT
+        path: ${{ steps.version.outputs.sdk }}
+        key: cef-sdk-${{ runner.os }}-${{ hashFiles('tools/cef/pin.json') }}
