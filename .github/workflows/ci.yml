@@ -119,6 +119,19 @@ jobs:
             dist/ci/sandbox-evidence/*.jsonl
           if-no-files-found: ignore
 
+      # The tab RAM arms (contracts/ram-arms.md, E): one extracted package, six
+      # isolated launches A then CBA, so the cost of six blank tabs and of six
+      # loaded pages are reported as paired bytes beside the sandbox gate above.
+      # It reads the package the sandbox step unpacked and leaves it in place.
+      - name: Packaged Windows tab RAM arms
+        if: matrix.go == 'pinned'
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'gormlin-sandbox-package/unpacked/gormlin.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "the tab RAM arms need the unpacked package the sandbox witness left; it is missing" }
+          ./tools/windows/witness-ram-tabs.ps1 -ExePath $exe
+
       - name: Frontend types
         working-directory: frontend
         run: npx tsc --noEmit
