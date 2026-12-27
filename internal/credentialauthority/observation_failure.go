@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -32,6 +33,8 @@ func allowlistedObservationCause(err seam.TypedError) string {
 		return "credential_refresh_required"
 	case "credential_snapshot_unavailable":
 		return "credential_source_unavailable"
+	case ollamalocal.Cause:
+		return ollamalocal.Cause
 	default:
 		return "source_observation_failed"
 	}

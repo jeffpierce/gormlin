@@ -12,6 +12,7 @@ export function modelInventoryReuseText(reply: Pick<SourceModelsReply, 'served_f
  * Gormlin observed; a token not listed here is still shown, after the
  * cause_type text, so a known cause is never reduced to a generic sentence. */
 const detailText: Readonly<Record<string, string>> = {
+  ollama_not_running: 'Ollama isn’t running. Start Ollama; Gormlin reads its models again by itself.',
   credential_rejected: 'The provider rejected this account’s credential while listing models. Update the key or sign in again in Admin.',
   provider_http_401: 'The provider rejected this account’s credential (HTTP 401). Update the key or sign in again in Admin.',
   provider_http_403: 'The provider refused this account’s credential (HTTP 403). Check the key’s permissions in Admin.',

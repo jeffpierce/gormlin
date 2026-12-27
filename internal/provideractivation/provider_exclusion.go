@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -37,6 +38,8 @@ func UnavailableRoute(route providerconfig.Route, stage string, err error, comma
 		}
 	}
 	switch cause {
+	case ollamalocal.Cause:
+		message = ollamalocal.Message
 	case "binary_unavailable":
 		message = "The Codex executable was not found (binary_unavailable)."
 	case "environment_incomplete":

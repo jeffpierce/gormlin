@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -71,6 +72,9 @@ func embeddingHTTPWithLimit(ctx context.Context, client *http.Client, method, ta
 	if err != nil {
 		if ctx.Err() != nil {
 			return embeddingContextError(ctx.Err())
+		}
+		if ollamalocal.Is(ollamalocal.Check(target, err)) {
+			return embeddingFailure(ollamalocal.Message, ollamalocal.Cause)
 		}
 		return embeddingFailure("The configured Ollama embedding endpoint could not be reached.", "embedding_transport")
 	}

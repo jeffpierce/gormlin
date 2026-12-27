@@ -1,5 +1,5 @@
 import type { HostClient } from '../bridge/client';
-import { observeComposerModels, newerInventory, inventoryMatches, type Inventory } from './composerModelInventory';
+import { observeComposerModels, newerInventory, inventoryMatches, waitsForOllama, type Inventory } from './composerModelInventory';
 import { ReadInvalidated } from '../bridge/stateTopic';
 import { transportDropCause } from '../bridge/transportDropCause';
 import { createPersistentFailureProbe, type PersistentFailureProbe } from '../diagnostic/persistentFailure';
@@ -71,10 +71,11 @@ export class ComposerModelObserver {
             this.inventories = next.inventories;
             this.observed(next);
             if (next.retry) {
-                const failedRoutes = next.view.routes.filter(route => next.inventories.get(route.route_instance_id)?.retry)
+                const failedRoutes = next.view.routes.filter(route => next.inventories.get(route.route_instance_id)?.retry
+                    && !waitsForOllama(route, next.inventories.get(route.route_instance_id)))
                     .map(route => [route.route_instance_id, route.generation, route.unavailable_cause ??
                         next.inventories.get(route.route_instance_id)?.reply?.cause_type ?? 'listing_unavailable']);
-                this.failure.fail('route_inventory_unavailable', { route_scope: JSON.stringify(failedRoutes) });
+                if (failedRoutes.length) this.failure.fail('route_inventory_unavailable', { route_scope: JSON.stringify(failedRoutes) });
             } else this.recovered();
         }
         catch (cause) {

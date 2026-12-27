@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/provider/readhttp"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -45,6 +46,9 @@ func relayMetadata(ctx context.Context, client *http.Client, endpoint, method, p
 	}
 	if err != nil {
 		unit.SetEffect(seam.EffectNone)
+		if err = ollamalocal.Check(endpoint, err); ollamalocal.Is(err) {
+			return relayFailed(unit, ollamalocal.Cause, seam.PhaseTransport, err)
+		}
 		if requestCtx.Err() != nil {
 			// Out of time, or the caller left: the HTTP attempt's own error,
 			// which wraps the context's (errors.Is finds it) and keeps the

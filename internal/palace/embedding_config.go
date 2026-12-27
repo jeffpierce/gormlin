@@ -1,6 +1,24 @@
 package palace
 
-import "context"
+import (
+	"context"
+
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
+)
+
+// hasVectorsOf reports whether a memory read so far has a vector model made.
+func (s *Store) hasVectorsOf(model string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, engine := range s.engines {
+		for _, memory := range engine.Memories {
+			if memory != nil && len(memory.Vector) > 0 && sameEmbeddingModel(memory.EmbedModel, model) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // ConfigureEmbedding records the authority profile used to capture the next
 // semantic operation. Existing snapshots, IDs, vectors, and provenance stay
@@ -9,6 +27,8 @@ func (s *Store) ConfigureEmbedding(cfg EmbeddingConfig) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.embedding = cfg
+	made := s.hasVectorsOf
+	ollamalocal.PalaceVectors.Store(&made)
 	s.log.Info("palace embedding profile loaded", "module", "palace", "model", cfg.Model, "preserves_vectors", true)
 }
 

@@ -29,6 +29,20 @@ func (r *Registry) raiseRouteChangeLocked() {
 	}
 }
 
+// UpdateUnavailable replaces the cause and message of an unavailable route
+// whose recovery now fails for another cause than the one it was published with.
+func (r *Registry) UpdateUnavailable(row RouteUnavailable, cause, message string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	live, ok := r.activeUnavailable[row.RouteInstanceID]
+	if !ok || live.Generation != row.Generation {
+		return
+	}
+	live.Cause, live.Message = cause, message
+	r.activeUnavailable[row.RouteInstanceID] = live
+	r.raiseRouteChangeLocked()
+}
+
 func (r *Registry) recoverUnavailable(ctx context.Context, route, account, routeType seam.OpaqueID) error {
 	r.mu.Lock()
 	row, unavailable := r.activeUnavailable[route]

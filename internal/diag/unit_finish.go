@@ -139,7 +139,7 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 		counts[i] = UnitCount{Name: c.name, N: c.n}
 	}
 	raw := append([]slog.Attr(nil), u.fields...)
-	dropped, actionable, durable := u.dropped, u.actionable, u.durable
+	dropped, actionable, durable := u.dropped, u.actionable, u.durable || errors.Is(err, ErrNoticed)
 	u.mu.Unlock()
 
 	ev := u.baseEvent(ended)
@@ -157,7 +157,7 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 	shutdownCancellation := hostShutdownCancellation(err) ||
 		(setCause.Code == seam.CodeCancelled && setCause.Type == seam.HostShutdownCauseType)
 	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked, actionable, shutdownCancellation)
-	if u.failureReportedByCaller && ev.Level == slog.LevelError && !ev.Panicked && !actionable &&
+	if (u.failureReportedByCaller || errors.Is(err, ErrNoticed)) && ev.Level == slog.LevelError && !ev.Panicked && !actionable &&
 		(ev.Effect == seam.EffectNone || ev.Effect == seam.EffectObserved) {
 		ev.MustRecord, ev.Level = false, slog.LevelInfo
 	}

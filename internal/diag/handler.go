@@ -100,11 +100,15 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 		return true
 	})
 
+	noticed := state.noticed && r.Level == slog.LevelWarn
+	if noticed {
+		r = lowerNoticed(r)
+	}
 	if !state.hasModule {
 		// A missing module is itself a diagnostic defect. Keep the original
 		// record (never drop it), and emit one warning describing the defect.
 		h.warnMissingModule(ctx, r.Message)
-	} else if !h.admit(state, r.Level) && !CrashEvidence(r.Message) && !everyLevelRecord(ctx) {
+	} else if !h.admit(state, r.Level) && !CrashEvidence(r.Message) && !everyLevelRecord(ctx) && !noticed {
 		return h.hold.keep(ctx, h, r, state) // held only while the boot waits for the configured level
 	}
 
@@ -186,6 +190,7 @@ type filterState struct {
 	module    string
 	hasModule bool
 	receipt   bool
+	noticed   bool // an open notice reports this record's cause (ring_notice.go)
 }
 
 func (s *filterState) apply(attr slog.Attr) {
@@ -210,6 +215,9 @@ func (s *filterState) apply(attr slog.Attr) {
 	case AttrReceipt:
 		value := attr.Value.Resolve()
 		s.receipt = value.Kind() == slog.KindBool && value.Bool()
+	case "cause", "error_cause":
+		value := attr.Value.Resolve()
+		s.noticed = s.noticed || value.Kind() == slog.KindString && value.String() == NoticedCause
 	}
 }
 

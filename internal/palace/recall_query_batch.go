@@ -101,7 +101,7 @@ func (s *RecallService) embedWhiffQueries(ctx context.Context, texts []string) (
 		}
 		recordQueryEmbedding(diag.UnitFrom(ctx), cause, profile, err)
 		unit := diag.UnitFrom(ctx) // the whiff's: its trace and unit name the batch's caller
-		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", "", "recall_degraded", append([]any{"module", string(seam.ModulePalaceRecall),
+		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", embedEpisode(err), "recall_degraded", append([]any{"module", string(seam.ModulePalaceRecall),
 			"trace_id", unit.TraceID(), "unit_id", unit.UnitID(), "mode", RetrievalModeDegradedNoEmbedding, "arms", []string{RetrievalArmBM25F, RetrievalArmExactAnchor},
 			"effect", "recall is keyword-only until embeddings return", "cause", cause,
 			"queries", len(texts), "profile_revision", profile.ConfigRevision, "profile_model", profile.Model},

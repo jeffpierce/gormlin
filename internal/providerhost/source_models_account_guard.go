@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -81,7 +82,8 @@ func (c *SourceModelsCommand) guardedAccountListing(ctx context.Context,
 	guard.mu.Lock()
 	guard.ensureMaps()
 	retained, hasRetained := guard.retained[key]
-	if !request.Force && hasRetained && now.Sub(retained.completedAt) < guard.interval() {
+	// "Ollama is not running" is no answer to keep: it can run again at once.
+	if !request.Force && hasRetained && retained.route.CauseDetail != ollamalocal.Cause && now.Sub(retained.completedAt) < guard.interval() {
 		guard.mu.Unlock()
 		age := nonnegativeDuration(now.Sub(retained.completedAt))
 		c.logSuppressedListing(request, key, route, "minimum_interval", "retained", age, retained.cause, 0)

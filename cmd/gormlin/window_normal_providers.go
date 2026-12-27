@@ -36,7 +36,7 @@ func (w *windowStartup) wireNormalProviderAdmin(d windowDeps, normal *windowNorm
 	normal.deps.ClaudeCodeSignIn = claudeCodeSignInHandler(claudeSetup)
 	accountAdmin := providerhost.NewAccountAdmin(d.homes, d.configAuthority, w.providers, w.log)
 	normal.deps.AccountAdmin = accountAdmin
-	normal.deps.StateSources = append(normal.deps.StateSources, accountAdmin.(interface{ SetStateChangeSink(seam.StateChangeSink) }))
+	normal.deps.StateSources = append(normal.deps.StateSources, accountAdmin.(interface{ SetStateChangeSink(seam.StateChangeSink) }), w.providers)
 	normal.deps.AccountSignIn = accountAdmin.(seam.ProviderAccountSignInLauncher)
 	enrollmentAdmin := providerhost.NewProviderRouteEnrollmentAdmin(d.homes, d.configAuthority, w.providers, w.log)
 	normal.deps.RouteEnrollmentAdmin = enrollmentAdmin

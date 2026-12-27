@@ -3,6 +3,7 @@ package modeldiscovery
 import (
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -67,7 +68,8 @@ func (m *memory) decideRouteFinish(o RouteObservation, now time.Time) routeFinis
 		d.decision, d.receipt = "listing_recovered", true
 	case o.Outcome == Success:
 		d.decision = "listing_observed"
-	case known && loopbackOllama && prior.sameIdentity(o) && prior.outcome != Success,
+	// Ollama's notice reports ollamalocal.Cause, so another cause after it is a new failure.
+	case known && loopbackOllama && prior.sameIdentity(o) && prior.outcome != Success && (prior.cause == ollamalocal.Cause) == (o.Cause == ollamalocal.Cause),
 		known && prior.sameFailure(o) && now.Sub(prior.warnedAt) < routeFailureRewarn:
 		d.decision = "listing_failure_repeated"
 		next.warnedAt, next.repeats = prior.warnedAt, prior.repeats+1

@@ -69,6 +69,7 @@ func (r *Ring) Add(entry Entry) {
 		r.changed()
 		return
 	}
+	r.dropNoticeLocked(entry.Attrs[KeyNotice])
 	r.nextSeq++
 	entry.Seq = r.nextSeq
 	entry.PreviousSession = false
@@ -133,12 +134,18 @@ func NewRingHandler(ring *Ring) slog.Handler {
 	return &ringHandler{ring: ring}
 }
 
-func (h *ringHandler) Enabled(_ context.Context, level slog.Level) bool {
-	return level >= slog.LevelWarn
+func (h *ringHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return level >= slog.LevelWarn || everyLevelRecord(ctx)
 }
 
 func (h *ringHandler) Handle(_ context.Context, record slog.Record) error {
 	if record.Level < slog.LevelWarn {
+		record.Attrs(func(a slog.Attr) bool {
+			if a.Key == KeyNotice {
+				h.ring.endNotice(a.Value.String())
+			}
+			return true
+		})
 		return nil
 	}
 	e := Entry{Time: record.Time, Level: "WARN", Message: bound(record.Message, MaxDiagnosticValue), Attrs: map[string]string{}}

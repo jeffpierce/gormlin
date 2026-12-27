@@ -28,6 +28,8 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/ollamalocal"
 )
 
 // autoEmbedRetryBackoff is the delay before each retry; the last one repeats.
@@ -65,6 +67,17 @@ func (s *IndexService) autoRetryLog(level slog.Level, outcome string, args ...an
 	s.store.log.Log(context.Background(), level, "palace automatic embedding retry", args...)
 }
 
+// warnAutoRetryLocked reports whether cause is the outage's first. Ollama's
+// own notice reports ollamalocal.Cause (its WARN is written as INFO), so the
+// first other cause after it still warns.
+func (s *IndexService) warnAutoRetryLocked(cause string) bool {
+	if s.autoRetryWarned != "" && (s.autoRetryWarned != ollamalocal.Cause || cause == ollamalocal.Cause) {
+		return false
+	}
+	s.autoRetryWarned = cause
+	return true
+}
+
 // scheduleAutoRetry arms the database's retry timer unless one is armed or
 // this outage was given up. observed is false only for the re-arm at Open.
 func (s *IndexService) scheduleAutoRetry(database, cause string, observed bool) {
@@ -86,9 +99,9 @@ func (s *IndexService) scheduleAutoRetry(database, cause string, observed bool) 
 		// A retry is already armed (perhaps the INFO re-arm at Open): the first
 		// failure this process observes still raises the outage's one WARN.
 		observed = observed && !r.gaveUp
-		warn := observed && !s.autoRetryWarned
+		warn := observed && s.warnAutoRetryLocked(cause)
 		if observed {
-			s.autoRetryWarned, r.cause = true, cause
+			r.cause = cause
 		}
 		attempt, outage := r.attempt, now.Sub(r.since)
 		s.mu.Unlock()
@@ -103,12 +116,13 @@ func (s *IndexService) scheduleAutoRetry(database, cause string, observed bool) 
 		}
 		return
 	}
-	if r.since.IsZero() {
+	// Ollama's outage is retried until it runs and does not count for another's.
+	if r.since.IsZero() || r.cause == ollamalocal.Cause && cause != ollamalocal.Cause {
 		r.since = now
 	}
 	r.cause = cause
 	outage := now.Sub(r.since)
-	if outage >= autoEmbedRetryGiveUp {
+	if outage >= autoEmbedRetryGiveUp && cause != ollamalocal.Cause {
 		r.gaveUp = true
 		attempts := r.attempt
 		var affected map[string]int
@@ -132,8 +146,7 @@ func (s *IndexService) scheduleAutoRetry(database, cause string, observed bool) 
 	}
 	delay := autoEmbedRetryBackoff[min(r.attempt, len(autoEmbedRetryBackoff)-1)]
 	r.attempt++
-	attempt, warn := r.attempt, observed && !s.autoRetryWarned
-	s.autoRetryWarned = s.autoRetryWarned || observed
+	attempt, warn := r.attempt, observed && s.warnAutoRetryLocked(cause)
 	r.timer = time.AfterFunc(delay, func() { s.fireAutoRetry(database) })
 	s.mu.Unlock()
 	level := slog.LevelInfo
@@ -149,8 +162,8 @@ func (s *IndexService) scheduleAutoRetry(database, cause string, observed bool) 
 // INFO recovered line, and the failed jobs are re-queued at once.
 func (s *IndexService) resetAutoRetry(database string) {
 	s.mu.Lock()
-	warned := s.autoRetryWarned
-	s.autoRetryWarned, s.autoRetryErrored = false, false
+	warned := s.autoRetryWarned != ""
+	s.autoRetryWarned, s.autoRetryErrored = "", false
 	r := s.autoRetry[database]
 	if r == nil || r.since.IsZero() {
 		s.mu.Unlock()

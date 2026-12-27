@@ -8,7 +8,7 @@ import { subscribeRouteModelInventory } from '../bridge/routeModelInventoryEvent
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 import { unverifiedRouteChoiceFor } from '../bridge/routeModelChoices';
 import { sameRouteModel, sameRouteModelSelection, type RouteModelChoice } from './routeModelChoice';
-import { inventoryScope, inventoryMatches, pushedInventory, routeCause, failureText, type Inventory } from './composerModelInventory';
+import { inventoryScope, inventoryMatches, pushedInventory, routeCause, failureText, waitsForOllama, type Inventory } from './composerModelInventory';
 import type { AgentModelPreference } from './agentModelPreference';
 import { useComposerAgentPreference } from './useComposerAgentPreference';
 import { activateComposerModelOption, composerModelOption, composerModelOptionKey as optionKey, MODEL_PROVIDER_DISABLED_NOTICE, MODEL_PROVIDER_REMOVED_NOTICE, MODEL_ROUTE_REMOVED_NOTICE } from './composerModelOption';
@@ -254,7 +254,10 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
         const note = inventory?.retry ? inventory.reuseNote : undefined;
         return note ? [`${route.label}: ${note}`] : [];
     }).join(' ') ?? '';
-    const failedRoutes = view?.routes.filter((route) => inventories.get(route.route_instance_id)?.retry).map((route) => route.label) ?? [];
+    const failing = view?.routes.filter((route) => inventories.get(route.route_instance_id)?.retry) ?? [];
+    const failedRoutes = failing.map((route) => route.label);
+    const ollamaNotRunning = failing.length > 0 && listedScope === currentScope
+        && failing.every((route) => waitsForOllama(route, inventories.get(route.route_instance_id)));
     const inventoryRefreshNotice = !view || loading ? '' : listedScope !== currentScope
         ? 'Provider routes changed since this model list was read.'
         : failedRoutes.length ? `${failedRoutes.join(', ')} model list could not be read.` : '';
@@ -288,7 +291,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
     }, [commit, currentScope, inventories, listedScope, manualRoutes, view]);
     return {
         options, manualRoutes, load, choose, chooseManual, loading, busy: loading, error, choiceError, selectedReady,
-        inventoryNotice, inventoryRefreshNotice,
+        inventoryNotice, inventoryRefreshNotice, ollamaNotRunning,
         debug: pickerDebug, preferredChoice: preferred.choice, preferenceReason: preferred.reason, usageRouteChoice
     };
 }
