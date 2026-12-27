@@ -1,10 +1,8 @@
 package main
 
 // ram_restore_witness.go -- the Go half of the scratch RAM-restore witness
-// (contracts/ram-witness.md); inert unless GORMLIN_RAM_DIR is set. It proves, once
-// per stage, that the selected saved tab holds the exact restored document
-// (address, server nonce, shaped buffer canaries) and publishes that nonce as
-// result-<stage>, or one fixed failure token. It only reads; the arm owns the rest.
+// (contracts/ram-witness.md); inert unless GORMLIN_RAM_DIR is set. Per stage, read-only,
+// it proves the selected tab's address, nonce and buffer canaries, then publishes the nonce.
 
 import (
 	"context"
@@ -50,14 +48,12 @@ const (
 // ramRestoreStages is the fixed stage plan: stage S proves tab-<N>.
 var ramRestoreStages = [...]int{1, 0, 1, 0}
 
-// ramRestoreEager reports whether this child restores every saved tab at startup:
-// a witness directory and the exact eager mode. deferSavedTab returns false first.
+// ramRestoreEager: a witness directory and the exact eager mode. deferSavedTab returns false first.
 func ramRestoreEager() bool {
 	return os.Getenv(ramRestoreDirEnv) != "" && os.Getenv(ramRestoreModeEnv) == ramRestoreEagerMode
 }
 
-// runRAMRestoreWitness publishes one proved nonce per stage, or the fixed failure
-// token. The tracked caller starts it after phase B and bounds it; no dir, no-op.
+// runRAMRestoreWitness publishes one proved nonce per stage, or the fixed failure token; bounded by its caller.
 func (w *windowStartup) runRAMRestoreWitness(ctx context.Context, b *browserWiring) {
 	dir := os.Getenv(ramRestoreDirEnv)
 	if dir == "" {
@@ -106,8 +102,7 @@ func (w *windowStartup) runRAMRestoreWitness(ctx context.Context, b *browserWiri
 	w.ramRestoreNote("ram restore witness finished")
 }
 
-// ramRestorePin is the first proof of one tab: the renderer context, the exact
-// browser key it was read through, and the document's nonce. A revisit matches all.
+// ramRestorePin is the first proof of a tab: its context, exact key and nonce; a revisit matches all three.
 type ramRestorePin struct {
 	context seam.BrowserReadContext
 	key     cef.BrowserKey
@@ -131,8 +126,7 @@ const ramRestoreExpression = `(function(){var o={href:"",nonce:"",bytes:-1,first
 	`if(b&&typeof b.length==="number"){o.bytes=b.length;if(b.length>0){o.first=b[0];o.last=b[b.length-1];}}` +
 	`return JSON.stringify(o);})()`
 
-// ramRestoreReady looks the tab up under b.mu and names why it cannot be read as the selected,
-// attached, exact-key tab. Nothing waits with the lock held.
+// ramRestoreReady names why the tab cannot be read as the selected attached exact-key tab; no wait under b.mu.
 func (b *browserWiring) ramRestoreReady(tabID string) (*cef.Host, cef.BrowserKey, string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -148,8 +142,7 @@ func (b *browserWiring) ramRestoreReady(tabID string) (*cef.Host, cef.BrowserKey
 	return b.adapter.host, tab.Key, ""
 }
 
-// ramRestoreProbe reads the tab once and reports the proof only when the read
-// answered at that exact key, kept it across the read, and the document matched.
+// ramRestoreProbe reads once; proof needs the exact key kept across the read and a matching document.
 func ramRestoreProbe(ctx context.Context, b *browserWiring, base, tabID string, index int,
 	pinned *ramRestorePin) (ramRestorePin, string, bool) {
 	host, key, cause := b.ramRestoreReady(tabID)
@@ -166,6 +159,9 @@ func ramRestoreProbe(ctx context.Context, b *browserWiring, base, tabID string, 
 	result, err := host.ReadContextEval(ctx, key.Handle(), expected, ramRestoreExpression)
 	if err != nil {
 		return ramRestorePin{}, "read_failed", false
+	}
+	if ctx.Err() != nil { // the read answered after its context ended: it proves nothing
+		return ramRestorePin{}, "late_success", false
 	}
 	if !result.Context.Valid() {
 		return ramRestorePin{}, "context_invalid", false
@@ -199,27 +195,30 @@ func ramRestoreProbe(ctx context.Context, b *browserWiring, base, tabID string, 
 	return ramRestorePin{context: result.Context, key: key, nonce: value.Nonce}, "", true
 }
 
-// ramRestoreProve proves one tab. Without a pin it polls for the first document
-// readiness (bounded); with a pin it makes exactly one read, so a reload cannot hide.
+// ramRestoreProve proves one tab. Unpinned, it polls under a child deadline (the read
+// budget or an earlier parent, bounding each read); pinned, it makes exactly one read.
 func ramRestoreProve(ctx context.Context, b *browserWiring, base, tabID string, index int,
 	pinned *ramRestorePin) (ramRestorePin, string) {
-	deadline := time.Now()
+	readCtx := ctx
 	if pinned == nil {
-		deadline = deadline.Add(ramRestoreReadBudget)
+		deadline := time.Now().Add(ramRestoreReadBudget)
 		if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
-			deadline = limit
+			deadline = limit // the earlier parent deadline wins
 		}
+		var cancel context.CancelFunc
+		readCtx, cancel = context.WithDeadline(ctx, deadline)
+		defer cancel()
 	}
 	for {
-		pin, cause, ok := ramRestoreProbe(ctx, b, base, tabID, index, pinned)
+		pin, cause, ok := ramRestoreProbe(readCtx, b, base, tabID, index, pinned)
 		if ok {
 			return pin, ""
 		}
-		if !time.Now().Before(deadline) {
+		if pinned != nil || readCtx.Err() != nil { // pinned proves once; unpinned stops at its bound
 			return ramRestorePin{}, cause
 		}
 		select {
-		case <-ctx.Done():
+		case <-readCtx.Done():
 			return ramRestorePin{}, cause
 		case <-time.After(ramRestorePollInterval):
 		}
@@ -231,7 +230,7 @@ func ramRestoreNonceValid(nonce string) bool {
 	return len(nonce) == ramRestoreNonceLength && strings.Trim(nonce, "0123456789abcdef") == ""
 }
 
-// ramRestoreWaitValue waits, bounded, for one small file to hold want; it accepts one value only.
+// ramRestoreWaitValue waits, bounded, for one small file to hold exactly want bytes: no trimming, no over-cap.
 func ramRestoreWaitValue(ctx context.Context, path, want string) error {
 	for {
 		file, err := os.Open(path)
@@ -242,10 +241,11 @@ func ramRestoreWaitValue(ctx context.Context, path, want string) error {
 			if readErr != nil {
 				return readErr
 			}
-			switch signal := strings.TrimSpace(string(text)); {
-			case signal == want:
+			// An empty file is a writer mid-publish: poll again until the deadline.
+			switch {
+			case string(text) == want: // exact bytes: a newline or a space is a different signal
 				return nil
-			case signal != "":
+			case len(text) != 0: // a written value that is not ours, or longer than the read cap
 				return errors.New("ram restore: signal is not the expected value")
 			}
 		case !errors.Is(err, os.ErrNotExist):
