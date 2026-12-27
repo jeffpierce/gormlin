@@ -1,226 +1,143 @@
-# CI builds the app and tests the app. It does not run a test suite.
-#   build: the Windows product with its pinned CEF runtime, on the Go that go.mod
-#          pins and on the newest stable Go, then the packaged exe's sandbox.
-#   app:   the Linux product, then real buttons pressed in its UI (tools/witness)
-#          against a scripted local model, reading what the app did from its log.
-#   app-macos: the packaged Mac app (Apple Silicon), driven through the same scenarios,
-#          then opened, looked at and quit in its own window.
+# Scratch measurement workflow. Not shipped: this file exists on one isolated
+# branch to measure a heap fix in internal/review and internal/usage against
+# baseline, and nothing else. Contracts/ram-scratch.md governs it.
+#
+# It measures twice with the same shell function: the pull request's candidate
+# head first, then the baseline after restoring ONLY the production paths the
+# candidate edits, from the full base commit the scratch branch was cut from.
+# The scratch test files stay in place across both runs, so both measure the
+# same two tests. It runs no full suite, uploads nothing and judges no numbers:
+# the logs are the output, and a run only fails if a named test did not pass.
 name: ci
 
 on:
-  push:
-    branches: [main] # a branch is tested by its pull request, once
   pull_request:
-  workflow_dispatch:
 
+# The job reads the checkout and the history; it writes nothing back.
 permissions:
   contents: read
 
-# A newer push to the same ref replaces the older run; nothing here writes.
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
-  # Build with exactly the Go that was installed. Never let auto swap in another
-  # toolchain behind the job's name.
+  # Never let Go swap in a toolchain other than the one setup-go installed.
   GOTOOLCHAIN: local
+  # The commit the scratch branch was cut from: the literal base, never a
+  # symbolic ref, so a moved branch cannot change what baseline means.
+  BASE_SHA: 05b4351739ac4f04fd6031b9142d2592d787c203
 
 jobs:
-  # Stable Go is what a new user gets from Homebrew or go.dev: go.mod's go line is
-  # only a minimum, and Go 1.27 broke tools/wiregen unseen until a fresh clone
-  # failed on a friend's Mac (2026-12-01, gormlin_bugs:567).
-  build:
-    name: build (go ${{ matrix.go }})
-    runs-on: windows-latest
-    strategy:
-      # A red on one toolchain must not hide the other's result.
-      fail-fast: false
-      matrix:
-        go: [pinned, stable]
+  measure:
+    name: measure
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          # buildversion needs a reachable v* tag; the default shallow clone has none.
+          # The candidate's own commit, not the merge ref, so the log says what
+          # was measured.
+          ref: ${{ github.event.pull_request.head.sha }}
+          # Full history: baseline rests on BASE_SHA being reachable from head.
           fetch-depth: 0
-      - id: go
-        uses: ./.github/actions/go
-        with:
-          go: ${{ matrix.go }}
+          persist-credentials: false
 
-      # .gitignore only stops untracked files; a forced add (git add -f) keeps an
-      # ignored path tracked for good. That is how 330 files of the .fucked trash
-      # folder reached main (2026-10-30..11-06). Any tracked path that .gitignore
-      # ignores fails here, except the few listed below that are tracked on purpose.
-      - name: No ignored path is tracked (git ls-files -ci)
-        shell: pwsh
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          # A cache restores a different commit's build; this run wants the
+          # honest compile time and writes nothing back.
+          cache: false
+
+      - name: Measure candidate, then baseline
+        shell: bash
         run: |
-          $allowed = @(
-            'contracts/catalog/lan-mobile.v1.md',
-            'internal/assets/dist/PLACEHOLDER.txt'
-          )
-          $tracked = @(git ls-files -ci --exclude-standard)
-          if ($LASTEXITCODE -ne 0) { throw "git ls-files failed: $LASTEXITCODE" }
-          $bad = @($tracked | Where-Object { $allowed -notcontains $_ -and $_ -notlike 'design/lan-mobile/*' })
-          if ($bad.Count -gt 0) {
-            $bad | Select-Object -First 50 | ForEach-Object { Write-Host "tracked but ignored: $_" }
-            throw "$($bad.Count) tracked path(s) are ignored by .gitignore; untrack them with git rm --cached"
+          set -euo pipefail
+
+          # The candidate is the pull request's head; say which commit that is.
+          head="$(git rev-parse HEAD)"
+          echo "candidate head: ${head}"
+          echo "baseline base:   ${BASE_SHA}"
+
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "base ${BASE_SHA} is not reachable from ${head}; refusing to measure a baseline that is not there" >&2
+            exit 1
+          fi
+
+          # The one runner for both halves. Print the label, then run exactly the
+          # two named tests, keeping the output on stdout and in a temp log.
+          # pipefail makes the pipeline's status go test's, not tee's. A
+          # nonzero status is remembered, both halves still run so the logs
+          # are complete, and the step fails at the end.
+          failed=0
+          measure() {
+            local label="$1"
+            local log="${RUNNER_TEMP}/${label}.log"
+            echo "=== ${label} ==="
+            local status=0
+            go test -count=1 -timeout=180s -v \
+              -run '^(TestReviewListingHeap|TestUsageHeap)$' \
+              ./internal/review ./internal/usage 2>&1 | tee "${log}" || status=$?
+            echo "${label} go test exit: ${status}"
+            echo "=== end ${label} ==="
+            if [ "${status}" -ne 0 ]; then
+              failed=1
+            fi
           }
-          Write-Host "tracked-but-ignored paths outside the allowlist: 0 (allowlisted: $($tracked.Count))"
 
-      # Before Build: build.ps1 regenerates these views, so a check after it would
-      # compare the regenerated files with themselves.
-      - name: Committed wire views are current
-        run: go run ./tools/wiregen -check
+          measure candidate
 
-      # build.ps1 runs npm ci, builds the frontend bundle, fetches the pinned
-      # CEF SDK into its cache (tools/fetch-cef.ps1), stages the CEF runtime
-      # beside the exe, and links the product exe with cgo.
-      - name: Build (tools/build.ps1)
-        shell: pwsh
-        run: |
-          $exe = "$PWD\dist\ci\gormlin.exe"
-          pwsh -NoProfile -File tools/build.ps1 -OutputPath $exe
-          if ($LASTEXITCODE -ne 0) { throw "tools/build.ps1 failed: $LASTEXITCODE" }
-          # A build that exits 0 without leaving the product exe is not a green build.
-          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "tools/build.ps1 left no $exe; refusing to report an empty gate as green" }
-          if ((Get-Item -LiteralPath $exe).Length -eq 0) { throw "$exe is empty; refusing to report an empty gate as green" }
+          # Baseline: restore ONLY the production files the candidate edits, from
+          # the full base SHA. The scratch tests are untouched, so the same two
+          # tests run against base's code.
+          git restore --source="${BASE_SHA}" -- \
+            internal/review/images.go \
+            internal/usage/context_window.go \
+            internal/usage/groups.go \
+            internal/usage/query.go
+          git status --short
+          git diff --stat "${BASE_SHA}" -- internal/review internal/usage
 
-      - name: Packaged Windows renderer sandbox witness
-        if: matrix.go == 'pinned'
-        shell: pwsh
-        timeout-minutes: 7
-        run: |
-          $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
-          if ($LASTEXITCODE -ne 0) { throw 'could not resolve CEF SDK' }
-          $exe = "$PWD/dist/ci/gormlin.exe"
-          $reported = (& $exe '--version' | Out-String).Trim()
-          if ($LASTEXITCODE -ne 0 -or $reported -notmatch '^gormlin version (\S+)$') {
-            throw "Packaged version probe failed: $reported"
+          measure baseline
+
+          # Each run counts only if both named tests passed at top level; a
+          # subtest's PASS or a package's "ok" line does not stand in for it.
+          require_pass() {
+            local label="$1"
+            local name="$2"
+            local log="${RUNNER_TEMP}/${label}.log"
+            if ! grep -Eq "^--- PASS: ${name} \(" "${log}"; then
+              echo "${label} has no top-level PASS line for ${name}" >&2
+              exit 1
+            fi
+            echo "${label}: ${name} PASS"
           }
-          $buildVersion = $Matches[1]
-          $out = Join-Path $env:RUNNER_TEMP 'gormlin-sandbox-package'
-          $notices = @((Join-Path $sdk 'LICENSE.txt'), (Join-Path $sdk 'CREDITS.html'))
-          $package = @{ Version = '0.0.0-ci'; BuildVersion = $buildVersion; ExePath = $exe;
-            CefPath = "$PWD/dist/ci/cef"; CefNoticePaths = $notices; OutputDir = $out }
-          ./tools/release/package-windows.ps1 @package
-          $unpacked = Join-Path $out 'unpacked'
-          Expand-Archive -LiteralPath (Join-Path $out 'gormlin-0.0.0-ci-windows-x64.zip') -DestinationPath $unpacked
-          ./tools/windows/witness-cef-sandbox.ps1 -ExePath (Join-Path $unpacked 'gormlin.exe') -EvidencePath "$PWD/dist/ci/sandbox-evidence"
 
-      - name: Retain packaged Windows sandbox evidence
-        if: always() && matrix.go == 'pinned'
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-cef-sandbox-evidence
-          path: |
-            dist/ci/build.log
-            dist/ci/sandbox-evidence/*.log
-            dist/ci/sandbox-evidence/*.jsonl
-          if-no-files-found: ignore
+          require_pass candidate TestReviewListingHeap
+          require_pass candidate TestUsageHeap
+          require_pass baseline TestReviewListingHeap
+          require_pass baseline TestUsageHeap
 
-      - name: Frontend types
-        working-directory: frontend
-        run: npx tsc --noEmit
+          # Business output must not differ between candidate and baseline:
+          # compare the stable hash lines of the usage reads. No timing or
+          # size is compared; those lines are for the reader.
+          hashes() {
+            grep -E 'usage-heap: (capture\.summary|capture\.attempts|latest view) sha256=' "${RUNNER_TEMP}/$1.log" |
+              sed -E 's/^.*usage-heap: //; s/ (id|count)=.*$//' | sort
+          }
+          hashes candidate > "${RUNNER_TEMP}/candidate.hashes"
+          hashes baseline > "${RUNNER_TEMP}/baseline.hashes"
+          if [ "$(wc -l < "${RUNNER_TEMP}/candidate.hashes")" -ne 3 ]; then
+            echo "candidate log holds the wrong number of business hash lines" >&2
+            cat "${RUNNER_TEMP}/candidate.hashes" >&2
+            exit 1
+          fi
+          echo "candidate hashes:"; cat "${RUNNER_TEMP}/candidate.hashes"
+          echo "baseline hashes:"; cat "${RUNNER_TEMP}/baseline.hashes"
+          if ! diff "${RUNNER_TEMP}/candidate.hashes" "${RUNNER_TEMP}/baseline.hashes"; then
+            echo "business output hashes differ between candidate and baseline" >&2
+            exit 1
+          fi
+          echo "business output hashes match"
 
-      # Pull requests start from the cache main saved last. They do not save one:
-      # theirs would push main's out of the repository's 10 GB.
-      - name: Save the Go cache
-        if: github.event_name == 'push'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ steps.go.outputs.cache-path }}
-          key: ${{ steps.go.outputs.cache-prefix }}${{ github.sha }}
-
-  app:
-    name: app
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: go
-        uses: ./.github/actions/go
-        with:
-          go: pinned
-      - name: Display, browser and system libraries
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq xvfb libx11-dev libxext-dev libglib2.0-dev
-          sh tools/witness/setup.sh
-          cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
-          # Ubuntu 24.04 blocks the user namespaces Chromium's sandbox is made of.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Build (tools/build-linux.sh)
-        run: sh tools/build-linux.sh
-      - name: Save the Go cache
-        if: github.event_name == 'push'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ steps.go.outputs.cache-path }}
-          key: ${{ steps.go.outputs.cache-prefix }}${{ github.sha }}
-      - name: Test the app
-        timeout-minutes: 30
-        run: sh tools/witness/ci.sh
-      - name: Keep the logs and screenshots of what failed
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-failures
-          path: |
-            ~/gormlin-witness-out/failed
-            ~/gormlin-witness-out/witness-ci-*/logs
-      - name: Keep the pictures of the first day
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-first-day
-          path: ~/gormlin-witness-out/ci/first-day/*.png
-
-  app-macos:
-    name: app (macOS)
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: go
-        uses: ./.github/actions/go
-        with:
-          go: pinned
-      - name: Browser that presses the buttons
-        run: sh tools/witness/setup.sh
-      - name: Build (tools/build-macos.sh)
-        run: sh tools/build-macos.sh
-      - name: Save the Go cache
-        if: github.event_name == 'push'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ steps.go.outputs.cache-path }}
-          key: ${{ steps.go.outputs.cache-prefix }}${{ github.sha }}
-      - name: Test the app
-        timeout-minutes: 30 # less than the job's, so that the logs below are still kept
-        # A pull request is checked out without a branch, and the Mac app sits inside
-        # the checkout: Jobs start no worker where there is no branch to land on.
-        run: git switch -c ci-app && sh tools/witness/ci.sh
-      - name: Keep the logs and screenshots of what failed
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-macos-failures
-          path: |
-            ~/gormlin-witness-out/failed
-            ~/gormlin-witness-out/witness-ci-*/logs
-      - name: Keep the window check's picture and logs, and the answers about the work folder
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-macos-window
-          path: |
-            ~/gormlin-witness-out/ci/mac-window
-            ~/gormlin-witness-out/witness-ci-mac-window/logs
-            ~/gormlin-witness-out/ci/work-folder
-      - name: Keep the pictures of the first day
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-macos-first-day
-          path: ~/gormlin-witness-out/ci/first-day/*.png
+          if [ "${failed}" -ne 0 ]; then
+            echo "a go test run exited nonzero; see its log above" >&2
+            exit 1
+          fi
