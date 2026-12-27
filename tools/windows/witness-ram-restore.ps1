@@ -13,8 +13,21 @@ $ErrorActionPreference = 'Stop'
 $script:stage = 'start'
 
 # Only a fixed token passes through from a lower layer; anything else could
-# carry a path, a URL or page text.
-$script:tokenPattern = '\A[a-z][a-z0-9-]*: (stage=[a-z0-9_]+ )?cause=[a-z0-9_]+( [a-z0-9_]+=-?[a-z0-9_-]+)*\z'
+# carry a path, a URL or page text. Stage names keep their hyphens (switch-1),
+# so an arm that fails during a switch still names its cause in CI.
+$script:tokenPattern = '\A[a-z][a-z0-9-]*: (stage=[a-z0-9_-]+ )?cause=[a-z0-9_]+( [a-z0-9_]+=-?[a-z0-9_-]+)*\z'
+
+# Root/server-failure, when the page server fails first, may name one fixed
+# stage/cause token. Only these exact strings — the server's own vocabulary,
+# reconciled at the join — may reach CI; anything else is raw and is dropped.
+$script:serverFailureTokens = @(
+    'stage=serve cause=incomplete_headers', 'stage=serve cause=premature_close', 'stage=serve cause=page_method', 'stage=serve cause=page_body', 'stage=serve cause=duplicate_get', 'stage=serve cause=get_budget'
+    'stage=serve cause=get_write', 'stage=serve cause=ack_method', 'stage=serve cause=ack_body', 'stage=serve cause=ack_unexpected', 'stage=serve cause=duplicate_ack', 'stage=serve cause=ack_nonce'
+    'stage=serve cause=ack_write', 'stage=serve cause=stop_method', 'stage=serve cause=stop_body', 'stage=serve cause=route', 'stage=serve cause=aborted', 'stage=serve cause=request_error'
+    'stage=serve cause=response_error', 'stage=serve cause=budget', 'stage=serve cause=late', 'stage=serve cause=unexpected_failure', 'stage=serve cause=connection_budget', 'stage=serve cause=client_error'
+    'stage=serve cause=drop_request', 'stage=serve cause=timeout', 'stage=args cause=missing_root', 'stage=args cause=root_not_directory', 'stage=args cause=root_unreadable', 'stage=listen cause=failed'
+    'stage=port cause=unbound', 'stage=port cause=write_failed', 'stage=life cause=expired', 'stage=stop cause=undrained', 'stage=stop cause=signal'
+)
 
 function Format-Signed([long]$Value) {
     if ($Value -gt 0) { return ('+' + $Value.ToString()) }
@@ -111,6 +124,25 @@ function Get-RestoreGetCount([string]$Dir) {
         if (Test-Path -LiteralPath (Join-Path $Dir ('get-{0}' -f $n)) -PathType Leaf) { $count++ }
     }
     return $count
+}
+
+# The page server's optional first-failure token is read here, strictly: at
+# most 128 bytes of plain ASCII with no newline, and only an exact known token
+# is returned. An absent, malformed or unknown file yields '', so it can never
+# replace or mask the primary failure stage already printed above.
+function Read-RestoreServerFailure([string]$Root) {
+    if ([string]::IsNullOrEmpty($Root)) { return '' }
+    $path = Join-Path $Root 'server-failure'
+    try {
+        $info = [IO.FileInfo]::new($path)
+        if (-not $info.Exists -or $info.Length -lt 1 -or $info.Length -gt 128) { return '' }
+        $bytes = [IO.File]::ReadAllBytes($path)
+    } catch { return '' }
+    if ($bytes.Length -lt 1 -or $bytes.Length -gt 128) { return '' }
+    foreach ($byte in $bytes) { if ($byte -lt 0x20 -or $byte -gt 0x7e) { return '' } }
+    $text = [Text.Encoding]::ASCII.GetString($bytes)
+    if ($script:serverFailureTokens -ccontains $text) { return $text }
+    return ''
 }
 
 $exe = $null
@@ -256,5 +288,11 @@ try {
     }
 }
 
-if ($failure) { exit 1 }
+# Teardown is done, the temp root still exists: report the page server's own
+# fixed token when it has one, always after the primary failure line.
+if ($failure) {
+    $serverFailure = Read-RestoreServerFailure -Root $root
+    if ($serverFailure) { Write-Output ('FAIL: server {0}' -f $serverFailure) }
+    exit 1
+}
 Write-Output $report
