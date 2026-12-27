@@ -260,8 +260,9 @@ function chat(body, res, log) {
         waiter_state: parsed.waiter_state ?? null,
         truncated: parsed.truncated ?? null,
         output_loss_reasons: Array.isArray(parsed.output_loss_reasons) ? parsed.output_loss_reasons.slice(0, 8) : (parsed.output_loss_reasons ?? null),
-        notice: typeof parsed.notice === 'string' ? parsed.notice.slice(0, 600) : (parsed.notice ?? null),
-        // Lengths, never the bytes: a small preview is the point of the probe.
+        notice: typeof parsed.notice === 'string' ? parsed.notice.slice(0, 2048) : (parsed.notice ?? null),
+        output_read_action: parsed.output_read_action?.slice(0, 1024),
+        output_state: parsed.output_state,
         stdout_length: typeof parsed.stdout === 'string' ? parsed.stdout.length : null,
         stderr_length: typeof parsed.stderr === 'string' ? parsed.stderr.length : null,
       };

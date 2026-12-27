@@ -139,12 +139,14 @@ export async function quota805(ctx) {
     const transferred = ctx.log.after(t0).find((x) => x.msg === 'foreground waiter transferred' && x.job_id === jobId) || null;
     // A diag unit's own fields ride under `fields` (internal/diag/unit_emit.go unitAttrs).
     const settle = ctx.log.after(t0).find((x) => x.msg === 'unit.end' && x.fields?.job_id === jobId && x.fields?.job_state === 'terminal') || null;
-    // The move's notice must say both that the command went on without this call and that what is above is
-    // only the output so far (internal/tools/exec/foreground_background.go backgroundNotice).
-    const noticeOk = /moved to the background/.test(notice) && notice.includes(jobId) &&
-      (/only the output so far/.test(notice) || /output is missing/.test(notice));
-
+    const noticeOk = notice.includes('moved to the background') && notice.includes(jobId) &&
+      /[1-9]\d* bytes of its output were dropped; they cannot be read/.test(notice) &&
+      !/full output|only the output so far/i.test(notice);
+    const route = r?.output_read_action ?? '';
     const problems = [];
+    if (r?.output_state !== 'lost' || !route.includes(`job_id="${jobId}"`) ||
+        !route.includes(`job_attempt_id="${attemptId}"`) || !/cursor=0,/.test(route)) problems.push(`missing loss or cursor-zero route: ${route}`);
+    if (lengths.stdout !== 0 || lengths.stderr !== 0) problems.push('expected two empty streams');
     if (row.error) problems.push(`the mock logged an explicit error instead of a result: ${clamp(String(row.error))}`);
     if (!r) problems.push('the mock logged no parsed result object');
     if (!HEX_ID.test(jobId)) problems.push(`job_id is not a real 32-hex job id: ${clamp(jobId)}`);
@@ -156,7 +158,7 @@ export async function quota805(ctx) {
     if (r?.job_state !== 'running') problems.push(`the result's job_state is ${clamp(String(r?.job_state))} (want running: the command was still running when the model was told)`);
     if (!reasons.includes('job_quota')) problems.push(`output_loss_reasons ${clamp(JSON.stringify(reasons))} (want job_quota)`);
     if (r?.truncated !== true) problems.push(`truncated is ${clamp(String(r?.truncated))} (want true)`);
-    if (!noticeOk) problems.push(`the notice does not say the command moved to the background, name the job, and say the output is only what was seen: ${clamp(notice)}`);
+    if (!noticeOk) problems.push(`the notice does not say the command moved to the background, name the job, and identify permanent loss: ${clamp(notice)}`);
     if (lengths.stdout === null) problems.push('the mock logged no stdout length, so a bulk preview cannot be ruled out');
     if ((lengths.stdout ?? 0) > MAX_PREVIEW || (lengths.stderr ?? 0) > MAX_PREVIEW || raw.length > MAX_ROW || /0{4096,}/.test(raw)) {
       problems.push(`the result carries a bulk preview: stdout=${lengths.stdout} stderr=${lengths.stderr} row_bytes=${raw.length}`);
@@ -194,7 +196,7 @@ export async function quota805(ctx) {
       durable_waiter_when_model_told: waiterAtModel,
       transferred_line: transferred ? `job_id=${transferred.job_id} wait_ms=${transferred.wait_ms} command_id=${transferred.command_id}` : 'no foreground waiter transferred line',
       quota_loss_line: lossLine ? `reason=${lossLine.reason} retained_bytes=${lossLine.retained_bytes} reserved_bytes=${lossLine.reserved_bytes} limit_bytes=${lossLine.limit_bytes}` : 'no job_quota loss line',
-      notice: clamp(notice),
+      notice, route,
       stdout_length: lengths.stdout,
       stderr_length: lengths.stderr,
       length_keys: lengths.keys.join(',') || 'none logged',
