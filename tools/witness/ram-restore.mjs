@@ -209,9 +209,9 @@ function route(req, res) {
 
 // The only clean ending is one we wrote: a response that closes before its
 // bytes reached the socket (finished, not merely ended) is an undrained
-// operation, and so is a request abandoned before its message completed.
-const drainCheck = (res, token) => {
-  if (!res.writableFinished) failNow(token);
+// operation. Request abort/error and response error always fail.
+const closeCheck = (res) => {
+  if (!res.writableFinished) failNow('stage=serve cause=premature_close');
 };
 
 server = http.createServer((req, res) => {
@@ -219,10 +219,10 @@ server = http.createServer((req, res) => {
   used.add(req.socket);
   // Bytes are drained before any answer; an abandoned request or response
   // that closes before it finished is a failure, never a quiet exit.
-  req.on('aborted', () => drainCheck(res, 'stage=serve cause=aborted'));
-  req.on('error', () => drainCheck(res, 'stage=serve cause=request_error'));
-  res.on('error', () => drainCheck(res, 'stage=serve cause=response_error'));
-  res.on('close', () => drainCheck(res, 'stage=serve cause=premature_close'));
+  req.on('aborted', () => failNow('stage=serve cause=aborted'));
+  req.on('error', () => failNow('stage=serve cause=request_error'));
+  res.on('error', () => failNow('stage=serve cause=response_error'));
+  res.on('close', () => closeCheck(res));
   if (handled > MAX_REQUESTS) return reject(req, res, 'stage=serve cause=budget');
   if (closing) return reject(req, res, 'stage=serve cause=late');
   req.on('end', () => {
