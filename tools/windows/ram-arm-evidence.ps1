@@ -10,6 +10,34 @@
 #   <root>/acks-<launch>.txt    exactly the ACK digits the arm can produce
 #   window-layout.json          rewritten after the seed, exact ids, active tab
 
+# The final gates share one whole-arm deadline; startup has its own cutoffs.
+function Assert-RamArmBudget($Clock, [string]$Stage) {
+    if ($null -ne $Clock -and $Clock.ElapsedMilliseconds -ge 60000) {
+        throw "ram-arm: stage=$Stage cause=timeout"
+    }
+}
+
+# Read only the capped byte count from the opened handle, never to EOF on a
+# growing file. A short read, change in size or invalid UTF-8 is not evidence.
+function Read-RamArmText([string]$Path, [int]$MaxBytes, [string]$Stage) {
+    $stream = $null
+    try {
+        $stream = [IO.FileStream]::new($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read,
+            ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+        $length = $stream.Length
+        if ($length -gt $MaxBytes) { throw "ram-arm: stage=$Stage cause=too_large" }
+        $buffer = [byte[]]::new([int]$length)
+        $stream.ReadExactly($buffer, 0, $buffer.Length)
+        if ($stream.Length -ne $length) { throw "ram-arm: stage=$Stage cause=size_changed" }
+        return [Text.UTF8Encoding]::new($false, $true).GetString($buffer)
+    } catch {
+        if ($_.Exception.Message -like 'ram-arm:*') { throw }
+        throw "ram-arm: stage=$Stage cause=unreadable"
+    } finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+    }
+}
+
 # Appended log text only, advanced by whole lines so a half-written tail is
 # re-read. The offset is a byte offset; the cap bounds one arm's evidence.
 function Read-RamArmLogTail([string]$Path, [ref]$Offset, [switch]$RequireComplete) {
@@ -27,16 +55,11 @@ function Read-RamArmLogTail([string]$Path, [ref]$Offset, [switch]$RequireComplet
         if ($length -le $Offset.Value) { return $null }
         [void]$stream.Seek($Offset.Value, [IO.SeekOrigin]::Begin)
         $buffer = [byte[]]::new([int]($length - $Offset.Value))
-        $read = 0
-        while ($read -lt $buffer.Length) {
-            $count = $stream.Read($buffer, $read, $buffer.Length - $read)
-            if ($count -le 0) { break }
-            $read += $count
+        $stream.ReadExactly($buffer, 0, $buffer.Length)
+        if ($RequireComplete -and ($buffer[-1] -ne 10 -or $stream.Length -ne $length)) {
+            throw 'ram-arm: stage=read cause=partial_tail'
         }
-        if ($read -ne $buffer.Length) { throw 'ram-arm: stage=read cause=short_read' }
-        if ($RequireComplete -and $buffer[$read - 1] -ne 10) { throw 'ram-arm: stage=read cause=partial_tail' }
-        $end = -1
-        for ($index = $read - 1; $index -ge 0; $index--) { if ($buffer[$index] -eq [byte]10) { $end = $index; break } }
+        $end = [Array]::LastIndexOf($buffer, [byte]10)
         if ($end -lt 0) { return $null }
         $Offset.Value = $Offset.Value + $end + 1
         return [Text.Encoding]::UTF8.GetString($buffer, 0, $end + 1)
@@ -49,12 +72,19 @@ function Read-RamArmLogTail([string]$Path, [ref]$Offset, [switch]$RequireComplet
     }
 }
 
-function Add-RamArmRows($Rows, [string]$Text) {
+function Add-RamArmRows($Rows, [string]$Text, [string]$Stage = 'gates', $FinalClock = $null) {
     if ($null -eq $Text) { return }
     foreach ($line in ($Text -split "`n")) {
         $trim = $line.Trim()
         if ($trim.Length -eq 0) { continue }
-        try { [void]$Rows.Add(($trim | ConvertFrom-Json -ErrorAction Stop)) } catch { throw 'ram-arm: stage=read cause=malformed_row' }
+        Assert-RamArmBudget $FinalClock $Stage
+        try { $row = $trim | ConvertFrom-Json -ErrorAction Stop } catch { throw 'ram-arm: stage=read cause=malformed_row' }
+        # Reject failures at ingestion, including a failure followed by a
+        # successful readback in the very same startup, quiet or sample batch.
+        if ($row.msg -ceq 'browser native visibility readback failed' -and $row.tab_id -ceq 'tab-0') {
+            throw "ram-arm: stage=$Stage cause=visibility_readback_failed"
+        }
+        [void]$Rows.Add($row)
     }
 }
 
@@ -62,7 +92,7 @@ function Add-RamArmRows($Rows, [string]$Text) {
 # just the last in a batch: a hide followed by a show invalidates the arm.
 function Assert-RamArmVisible($Rows, [string]$Path, [ref]$Offset, [string]$Stage) {
     $first = $Rows.Count
-    Add-RamArmRows -Rows $Rows -Text (Read-RamArmLogTail -Path $Path -Offset $Offset -RequireComplete)
+    Add-RamArmRows -Rows $Rows -Stage $Stage -Text (Read-RamArmLogTail -Path $Path -Offset $Offset -RequireComplete)
     for ($i = $first; $i -lt $Rows.Count; $i++) {
         $row = $Rows[$i]
         if ($row.msg -ceq 'browser native visibility readback' -and $row.tab_id -ceq 'tab-0' -and
@@ -74,13 +104,10 @@ function Assert-RamArmVisible($Rows, [string]$Path, [ref]$Offset, [string]$Stage
 
 function Read-RamArmAcks([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @() }
-    $digits = @()
-    try { $lines = @(Get-Content -LiteralPath $Path -ErrorAction Stop) } catch { return @() }
-    foreach ($line in $lines) {
-        $trim = ([string]$line).Trim()
-        if ($trim.Length -gt 0) { $digits += $trim }
-    }
-    return $digits
+    $text = Read-RamArmText -Path $Path -MaxBytes 14 -Stage acks
+    if ($text.Length -eq 0) { return @() }
+    if ($text -cnotmatch '\A(?:[0-6]\n){1,7}\z') { throw 'ram-arm: stage=acks cause=malformed' }
+    return $text.TrimEnd("`n") -split "`n"
 }
 
 function Get-RamArmMedian([int64[]]$Values) {
@@ -119,7 +146,7 @@ function Test-RamArmLayout([string]$Path, [datetime]$SeedStamp, $Plan) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return 'layout_missing' }
     try {
         if ((Get-Item -LiteralPath $Path).LastWriteTimeUtc -le $SeedStamp) { return 'layout_not_rewritten' }
-        $saved = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $saved = Read-RamArmText -Path $Path -MaxBytes 1048576 -Stage layout | ConvertFrom-Json -ErrorAction Stop
         $savedIDs = @($saved.tabs | ForEach-Object { [string]$_.id })
         $activeID = [string]$saved.active_tab_id
     } catch { return 'layout_unreadable' }
@@ -128,16 +155,19 @@ function Test-RamArmLayout([string]$Path, [datetime]$SeedStamp, $Plan) {
     return $null
 }
 
-function Measure-RamArmGate($Rows, $Acks, $Plan, [string]$LayoutPath, [datetime]$SeedStamp) {
+function Measure-RamArmGate($Rows, $Acks, $Plan, [string]$LayoutPath, [datetime]$SeedStamp, $FinalClock = $null) {
     $missing = @()
+    Assert-RamArmBudget $FinalClock final_gates
     $hosts = @($Rows | Where-Object {
             $_.msg -ceq 'cef.host.start' -and $_.platform -ceq 'windows' -and
             $_.sandbox_enabled -eq $true -and $_.startup_complete -eq $true })
     if ($hosts.Count -lt 1) { $missing += 'sandbox_host' }
 
+    Assert-RamArmBudget $FinalClock final_gates
     $navigation = @($Rows | Where-Object { $_.msg -ceq 'browser initial navigation issued' }) | Select-Object -Last 1
     if ($null -eq $navigation -or $navigation.restored -ne $true) { $missing += 'initial_navigation' }
 
+    Assert-RamArmBudget $FinalClock final_gates
     # Six receipts for B/C, none for A; each tab id exactly once.
     $issued = @($Rows | Where-Object { $_.msg -ceq 'browser tab restore issued' } | ForEach-Object { [string]$_.tab_id })
     if ((($issued | Sort-Object) -join ',') -ne (($Plan.RestoreIDs | Sort-Object) -join ',')) {
@@ -146,19 +176,24 @@ function Measure-RamArmGate($Rows, $Acks, $Plan, [string]$LayoutPath, [datetime]
         $missing += 'tab_restore_duplicate'
     }
 
+    Assert-RamArmBudget $FinalClock final_gates
     if (@($Rows | Where-Object { $_.msg -ceq 'browser wiring ready' }).Count -lt 1) { $missing += 'wiring_ready' }
 
+    Assert-RamArmBudget $FinalClock final_gates
     $readback = @($Rows | Where-Object {
             $_.msg -ceq 'browser native visibility readback' -and $_.tab_id -ceq 'tab-0' }) | Select-Object -Last 1
     if ($null -eq $readback -or $readback.actual -isnot [bool] -or -not $readback.actual) { $missing += 'visibility_readback' }
 
+    Assert-RamArmBudget $FinalClock final_gates
     if ((($Acks | Sort-Object) -join ',') -ne (($Plan.Acks | Sort-Object) -join ',')) {
         $missing += 'acks'
     } elseif ((@($Acks | Sort-Object -Unique)).Count -ne $Acks.Count) {
         $missing += 'acks_duplicate'
     }
 
+    Assert-RamArmBudget $FinalClock layout
     $layoutCause = Test-RamArmLayout -Path $LayoutPath -SeedStamp $SeedStamp -Plan $Plan
+    Assert-RamArmBudget $FinalClock layout
     if ($null -ne $layoutCause) { $missing += $layoutCause }
 
     return [pscustomobject]@{ Ready = ($missing.Count -eq 0); Missing = $missing }

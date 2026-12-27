@@ -48,8 +48,7 @@ function Wait-RamPort([string]$Root, $Server, $Clock) {
     while ($Clock.ElapsedMilliseconds -lt 10000) {
         if ($Server.HasExited) { throw 'server exited before reporting a port' }
         if (Test-Path -LiteralPath $portFile) {
-            $text = $null
-            try { $text = Get-Content -LiteralPath $portFile -Raw -ErrorAction Stop } catch { $text = $null }
+            $text = Read-RamArmText -Path $portFile -MaxBytes 5 -Stage port
             $port = 0
             if ($text -and [int]::TryParse($text.Trim(), [ref]$port) -and $port -ge 1 -and $port -le 65535) {
                 return $port
@@ -92,7 +91,7 @@ try {
     $script:stage = 'interface'
     . (Join-Path $PSScriptRoot 'ram-sample.ps1')
     . (Join-Path $PSScriptRoot 'ram-arm.ps1')
-    foreach ($name in 'Measure-RamTree', 'Get-RamLateDescendants', 'Invoke-RamArm') {
+    foreach ($name in 'Measure-RamTree', 'Get-RamPackageCensus', 'Get-RamLateDescendants', 'Read-RamArmText', 'Invoke-RamArm') {
         if (-not (Get-Command -Name $name -CommandType Function -ErrorAction SilentlyContinue)) {
             throw "missing function $name"
         }

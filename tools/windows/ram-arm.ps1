@@ -19,7 +19,7 @@ function Invoke-RamArm {
     if ($Port -lt 1 -or $Port -gt 65535) { throw 'ram-arm: stage=port cause=out_of_range' }
     $exe = [IO.Path]::GetFullPath($ExePath)
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'ram-arm: stage=package cause=missing_exe' }
-    foreach ($needed in @('Measure-RamTree', 'Get-RamLateDescendants')) {
+    foreach ($needed in @('Measure-RamTree', 'Get-RamPackageCensus', 'Get-RamLateDescendants')) {
         if (-not (Get-Command -Name $needed -CommandType Function -ErrorAction SilentlyContinue)) {
             throw 'ram-arm: stage=package cause=ram_sample_not_dot_sourced'
         }
@@ -58,10 +58,13 @@ function Invoke-RamArm {
 
     $proc = [Diagnostics.Process]::new()
     $proc.StartInfo = $psi
-    $clock = [Diagnostics.Stopwatch]::StartNew()
     $started = 0
     try {
-        if ($armClock.Elapsed.TotalSeconds -ge 60) { throw 'ram-arm: stage=arm cause=timeout' }
+        $budget = [Math]::Floor(60 - $armClock.Elapsed.TotalSeconds)
+        if ($budget -lt 1) { throw 'ram-arm: stage=prelaunch cause=timeout' }
+        $null = Get-RamPackageCensus -ExePath $exe -TimeoutSeconds ([Math]::Min(8, [int]$budget)) -Stage prelaunch
+        Assert-RamArmBudget $armClock prelaunch
+        $clock = [Diagnostics.Stopwatch]::StartNew()
         if (-not $proc.Start()) { throw 'ram-arm: stage=arm cause=launch_failed' }
         $started = $proc.Id
         # Async drains keep both pipes clear; their text is never printed.
@@ -140,27 +143,44 @@ function Invoke-RamArm {
         if ($remaining -lt 1000 -or -not $proc.WaitForExit([int]$remaining) -or $armClock.Elapsed.TotalSeconds -ge 60) {
             throw 'ram-arm: stage=exit cause=timeout'
         }
+        Assert-RamArmBudget $armClock exit
         if ($proc.ExitCode -ne 0) { throw ('ram-arm: stage=exit cause=nonzero code=' + $proc.ExitCode) }
         try { $rootExited = [datetime]$proc.ExitTime } catch { throw 'ram-arm: stage=exit cause=exit_time_unreadable' }
+        Assert-RamArmBudget $armClock exit
 
         # Re-gate on the whole log, ACK file and layout now the app is gone:
         # "last" readback means the final one, and no ACK or receipt may arrive late.
-        Add-RamArmRows -Rows $rows -Text (Read-RamArmLogTail -Path $logPath -Offset ([ref]$logOffset) -RequireComplete)
-        $final = Measure-RamArmGate -Rows $rows -Acks @(Read-RamArmAcks -Path $ackPath) -Plan $plan -LayoutPath $layoutPath -SeedStamp $seedStamp
+        Assert-RamArmBudget $armClock read
+        $tail = Read-RamArmLogTail -Path $logPath -Offset ([ref]$logOffset) -RequireComplete
+        Assert-RamArmBudget $armClock read
+        Add-RamArmRows -Rows $rows -Text $tail -Stage final_gates -FinalClock $armClock
+        Assert-RamArmBudget $armClock final_gates
+        $finalAcks = @(Read-RamArmAcks -Path $ackPath)
+        Assert-RamArmBudget $armClock acks
+        $final = Measure-RamArmGate -Rows $rows -Acks $finalAcks -Plan $plan -LayoutPath $layoutPath `
+            -SeedStamp $seedStamp -FinalClock $armClock
+        Assert-RamArmBudget $armClock final_gates
         if (-not $final.Ready) { throw ('ram-arm: stage=final_gates cause=' + ($final.Missing -join '_')) }
 
+        Assert-RamArmBudget $armClock marker
         if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) { throw 'ram-arm: stage=marker cause=missing' }
-        $marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json
+        $markerText = Read-RamArmText -Path $markerPath -MaxBytes 65536 -Stage marker
+        Assert-RamArmBudget $armClock marker
+        try { $marker = $markerText | ConvertFrom-Json -ErrorAction Stop } catch { throw 'ram-arm: stage=marker cause=malformed' }
         if ([string]$marker.state -cne 'clean') { throw 'ram-arm: stage=marker cause=not_clean' }
         if ([string]$marker.ended_by -cne 'shutdown') { throw 'ram-arm: stage=marker cause=not_shutdown' }
         if ([int]$marker.pid -ne $started) { throw 'ram-arm: stage=marker cause=pid_mismatch' }
 
-        # Nothing of this launch outlived it: sampled members and any late
-        # descendant, matched by parent and creation identity, are gone.
+        Assert-RamArmBudget $armClock marker
+
+        # Scope: sampled identities, their direct children in the exit census,
+        # and any survivor of the packaged image regardless of ancestry.
+        Assert-RamArmBudget $armClock descendants
         $budget = [Math]::Floor(60 - $armClock.Elapsed.TotalSeconds)
         if ($budget -lt 1) { throw 'ram-arm: stage=final_gates cause=timeout' }
-        $left = @(Get-RamLateDescendants -RootId $started -Exited $rootExited -Members $members `
+        $left = @(Get-RamLateDescendants -RootId $started -Exited $rootExited -Members $members -ExePath $exe `
             -TimeoutSeconds ([Math]::Min(8, [int]$budget)))
+        Assert-RamArmBudget $armClock descendants
         if ($left.Count -gt 0) { throw 'ram-arm: stage=descendants cause=leftover' }
     } catch {
         # A raw .NET message would carry a path; keep the report to stage tokens.

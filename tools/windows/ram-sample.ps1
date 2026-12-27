@@ -168,13 +168,39 @@ function Measure-RamTree {
     }
 }
 
-# One post-exit census. Seed every sampled parent, even when its own row
-# has disappeared. A surviving member OR the first live edge out of this
-# set already fails the arm, so no deeper traversal or PID kill is needed.
+# The extracted image must be idle both before launch and after shutdown.
+# Check the whole snapshot before filtering by PID: an unsampled intermediate
+# parent may already be gone, leaving no edge back to a sampled process.
+function Get-RamPackageCensus([string]$ExePath, [int]$TimeoutSeconds, [string]$Stage) {
+    try {
+        $rows = @(Get-CimInstance -ClassName Win32_Process -Property Name,ExecutablePath,ProcessId,ParentProcessId,CreationDate `
+            -OperationTimeoutSec $TimeoutSeconds -ErrorAction Stop)
+    } catch { throw "ram-arm: stage=$Stage cause=census_failed" }
+    if ($rows.Count -eq 0) { throw "ram-arm: stage=$Stage cause=empty_census" }
+    $name = [IO.Path]::GetFileName($ExePath)
+    foreach ($row in $rows) {
+        $image = [string]$row.ExecutablePath
+        if ($image.StartsWith('\\?\')) { $image = $image.Substring(4) }
+        if ([string]::IsNullOrWhiteSpace($image) -or -not [IO.Path]::IsPathFullyQualified($image)) {
+            if ($row.Name -ieq $name) { throw "ram-arm: stage=$Stage cause=ambiguous_image" }
+            continue
+        }
+        try { $image = [IO.Path]::GetFullPath($image) }
+        catch { throw "ram-arm: stage=$Stage cause=ambiguous_image" }
+        if ([string]::Equals($image, $ExePath, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "ram-arm: stage=$Stage cause=package_running"
+        }
+    }
+    return $rows
+}
+
+# Also reject surviving sampled identities and direct children of any
+# sampled parent, even when its own row has disappeared. No PID kills.
 function Get-RamLateDescendants {
     param(
         [Parameter(Mandatory)][int]$RootId,
         [Parameter(Mandatory)][datetime]$Exited,
+        [Parameter(Mandatory)][string]$ExePath,
         [Parameter(Mandatory)]$Members,
         [Parameter(Mandatory)][int]$TimeoutSeconds
     )
@@ -189,11 +215,7 @@ function Get-RamLateDescendants {
     if (-not $parents.ContainsKey($RootId) -or $parents[$RootId] -gt $Exited) {
         throw 'ram-arm: stage=descendants cause=root_identity'
     }
-    try {
-        $rows = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate `
-            -OperationTimeoutSec $TimeoutSeconds -ErrorAction Stop)
-    } catch { throw 'ram-arm: stage=descendants cause=census_failed' }
-    if ($rows.Count -eq 0) { throw 'ram-arm: stage=descendants cause=empty_census' }
+    $rows = @(Get-RamPackageCensus -ExePath $ExePath -TimeoutSeconds $TimeoutSeconds -Stage descendants)
     $seen = @{}
     foreach ($row in $rows) {
         $id = [int]$row.ProcessId
