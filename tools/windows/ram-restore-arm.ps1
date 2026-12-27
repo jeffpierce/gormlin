@@ -1,12 +1,7 @@
-# Arm for the tab-restore RAM witness (contract: ram-witness). One isolated
-# package launch per launch index, gated on the app's own native proof: the page
-# server's GET/ACK nonces and the result files the Go witness publishes only
-# after reading each tab's live renderer context. The runner dot-sources
-# ram-sample.ps1 (census) and ram-restore-evidence.ps1 (ledger/layout) first.
-# This file prints nothing and reads no app log; a failure is one stage and one
-# cause token. Budgets from process start: stage 0 by 24 s, quiet 3 s, three
-# samples 1 s apart by 38 s, switches and evidence by 55 s, self-exit at 60 s,
-# whole arm with both censuses 85 s.
+# One isolated RAM restore launch, gated on server nonces and native renderer proof.
+# Runner dot-sources ram-sample.ps1 and ram-restore-evidence.ps1 first.
+# Stage 0 by 24 s, quiet 3 s, samples by 38 s, switches by 55 s, exit at 60 s.
+# Whole arm including censuses: 85 s. Report only fixed tokens and bounded numbers.
 
 # The whole arm shares one deadline; the phase cutoffs are the callers'.
 function Assert-RestoreArmBudget($Clock, [string]$Stage) {
@@ -212,7 +207,12 @@ function Invoke-RestoreArm {
             $proven = [bool](Test-RestoreArmEvidence @evidence -Step 0 -Active 1 -Stage measure)
             if ($clock.Elapsed.TotalSeconds -ge 35) { throw 'restore-arm: stage=measure cause=sample_deadline' }
             if (-not $proven) { throw 'restore-arm: stage=measure cause=evidence_changed' }
-            try { $reading = Measure-RamTree -RootId $started } catch { throw 'restore-arm: stage=measure cause=sample_failed' }
+            try { $reading = Measure-RamTree -RootId $started } catch {
+                $site = $_.InvocationInfo
+                $line = 'unknown'
+                if ($site.ScriptName -eq (Join-Path $PSScriptRoot 'ram-sample.ps1') -and $site.ScriptLineNumber -in 1..242) { $line = $site.ScriptLineNumber }
+                throw "restore-arm: stage=measure cause=sample_failed sample=$($index + 1) sampler_line=$line"
+            }
             if ($proc.HasExited) { throw 'restore-arm: stage=measure cause=exited' }
             if ($clock.Elapsed.TotalSeconds -ge 38) { throw 'restore-arm: stage=measure cause=sample_deadline' }
             $proven = [bool](Test-RestoreArmEvidence @evidence -Step 0 -Active 1 -Stage measure)
