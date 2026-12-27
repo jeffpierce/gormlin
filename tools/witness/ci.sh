@@ -23,6 +23,14 @@ fi'
 # One at a time per processor: GitHub's Linux runners have 4, its Macs 3.
 grep -v '^#' tools/witness/ci-scenarios.txt | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I '{}' sh -c "$one" one '{}' "$out"
 [ "$(uname -s)" != Darwin ] || sh -c "$one" one mac-window "$out"
+# TRACE812: temporary ordered evidence for quit-after-fetch, removed with the probe. Prints nothing
+# else, changes no exit status, and reads the scenario's own stderr log (lib.mjs:116) where it landed.
+for f in "$out/ci/quit-after-fetch/gormlin-stderr.log" "$out/failed/quit-after-fetch/gormlin-stderr.log"; do
+  if [ -f "$f" ]; then
+    awk '/^TRACE812/ { print; if (++n == 80) exit }' "$f"
+    break
+  fi
+done
 failed=$(ls "$out/failed")
 [ -n "$failed" ] || exit 0
 for s in $failed; do printf '\n===== %s =====\n' "$s"; tail -n 40 "$out/failed/$s/output.txt"; done

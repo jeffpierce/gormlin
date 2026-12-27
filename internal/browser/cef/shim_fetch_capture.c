@@ -1,8 +1,34 @@
 //go:build windows || darwin || linux
 
+#include <stdio.h>
+
 #include "shim_internal.h"
 #include "shim_fetch.h"
 #include "shim_site_policy.h"
+
+/* TRACE812: temporary ordering probe for the quit-after-fetch scenario, removed with the probe.
+ * Fixed fields only (browser identifier and the callback's own decision inputs), never a URL
+ * or page content. A browser the callback did not get is named -1 rather than read. */
+static int shim_trace812_id(cef_browser_t* browser) {
+  return browser != NULL && browser->get_identifier != NULL
+             ? browser->get_identifier(browser)
+             : -1;
+}
+
+static void shim_trace812_before_browse(cef_browser_t* browser, int refused, int is_redirect) {
+  fprintf(stderr, "TRACE812 f_before_browse browser=%d refused=%d redirect=%d\n",
+          shim_trace812_id(browser), refused, is_redirect);
+}
+
+static void shim_trace812_committed(cef_browser_t* browser, int error) {
+  fprintf(stderr, "TRACE812 committed browser=%d error=%d\n",
+          shim_trace812_id(browser), error);
+}
+
+static void shim_trace812_loading_state(cef_browser_t* browser, int is_loading) {
+  fprintf(stderr, "TRACE812 f_loading_state browser=%d is_loading=%d\n",
+          shim_trace812_id(browser), is_loading);
+}
 
 extern void goCefMainLoadingEnded(int handle);
 
@@ -18,6 +44,8 @@ static void shim_fetch_capture_navigation(cef_browser_t* browser, cef_frame_t* f
 
 void shim_fetch_capture_committed(cef_browser_t* browser, cef_frame_t* frame, int error,
                                   const cef_string_t* failed_url) {
+  /* Called on the load start (error 0) and on the commit or error of the document. */
+  shim_trace812_committed(browser, error);
   shim_fetch_capture_navigation(browser, frame);
   shim_file_frame_committed(browser, frame, error, failed_url);
 }
@@ -30,6 +58,7 @@ static int CEF_CALLBACK f_before_browse(cef_request_handler_t* self,
   if (is_redirect) shim_main_navigation_started(browser, frame, request, 1);
   refused = shim_site_request_refused(browser, frame, request, is_redirect) ||
             shim_file_navigation_refused(browser, frame, request);
+  shim_trace812_before_browse(browser, refused, is_redirect);
   if (!refused) shim_fetch_capture_navigation(browser, frame);
   if (!refused && !is_redirect) shim_main_navigation_started(browser, frame, request, 0);
   if (request) request->base.release(&request->base);
@@ -50,6 +79,7 @@ static void CEF_CALLBACK f_load_start(cef_load_handler_t* self,
 static void CEF_CALLBACK f_loading_state(cef_load_handler_t* self,
     cef_browser_t* browser, int is_loading, int can_go_back, int can_go_forward) {
   (void)self; (void)can_go_back; (void)can_go_forward;
+  shim_trace812_loading_state(browser, is_loading);
   if (!is_loading && browser != NULL)
     goCefMainLoadingEnded(shim_table_find_by_browser_id(browser->get_identifier(browser)));
   if (browser) browser->base.release(&browser->base);
