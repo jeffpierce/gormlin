@@ -10,7 +10,9 @@
 #           so it must equal the nonce the server issued for stage S's target
 #           (targets run 1, 0, 1, 0). Equal nonces on the repeat visits are the
 #           proof that the document was never reloaded: a reload would rewrite
-#           get-N with a fresh nonce and break that equality.
+#           get-N with a fresh nonce and break that equality. The ledger also
+#           owns its whole name namespace: a get-/ack-/result-/release- name
+#           that is not an exact canonical plain file invalidates it.
 #   layout  window-layout.json rewritten after our seed, holding the seven
 #           seeded tabs as exact ordered id/url pairs and the active tab the
 #           arm expects.
@@ -72,22 +74,42 @@ function Test-RestoreLedger([string]$Dir, [string]$Mode, [int]$Step) {
     $results = @{}
     $seen = 0
     try {
-        foreach ($entry in [IO.Directory]::EnumerateFiles($Dir, '*', [IO.SearchOption]::TopDirectoryOnly)) {
+        # Files and directories alike: a directory that mimics a witness name is
+        # not evidence either. Unrelated app files, and the publishers' dot-leading
+        # atomic temps (.pub-<pid>-<seq>.tmp, .result-S.<random>.tmp), do not claim
+        # this namespace and pass by untouched.
+        $inventory = [IO.DirectoryInfo]::new($Dir)
+        foreach ($item in $inventory.EnumerateFileSystemInfos('*', [IO.SearchOption]::TopDirectoryOnly)) {
             if (++$seen -gt 4096) { throw 'ram-restore: ledger cause=inventory_limit' }
-            $name = [IO.Path]::GetFileName($entry)
-            if ($name -cnotmatch '\A(get|ack|result)-(\d+)\z') { continue }
+            $name = $item.Name
+            if ($name -notmatch '\A(get|ack|result|release)-') { continue }
+            # A name that claims the namespace must be exactly canonical: ASCII
+            # digits only, no leading zero, lowercase, and a plain visible file.
+            # Anything else (non-numeric, wrong casing, a directory, a hidden or
+            # system entry) is a lookalike and can never become true evidence.
+            if ($name -cnotmatch '\A(get|ack|result|release)-([0-9]+)\z') {
+                throw 'ram-restore: ledger cause=inventory_name'
+            }
             $kind = $Matches[1]
             # Bounded before the cast: a runaway digit string must be a token,
             # not a raw conversion error.
             if ($Matches[2].Length -gt 9) { throw 'ram-restore: ledger cause=inventory_name' }
             $index = [int]$Matches[2]
-            # A publish temp or any other lookalike is not a ledger file. Only
-            # the exact canonical name counts, so a stray leading zero cannot
+            # Only the exact canonical name counts, so a stray leading zero cannot
             # pass as the same page twice.
             if ($name -cne ($kind + '-' + $index)) { throw 'ram-restore: ledger cause=inventory_name' }
+            if (-not ($item -is [IO.FileInfo])) { throw 'ram-restore: ledger cause=inventory_name' }
+            if (($item.Attributes -band ([IO.FileAttributes]::Hidden -bor [IO.FileAttributes]::System)) -ne 0) {
+                throw 'ram-restore: ledger cause=inventory_name'
+            }
+            $entry = $item.FullName
             if ($kind -ceq 'result') {
-                if ($index -gt 3) { throw 'ram-restore: ledger cause=inventory_name' }
+                if ($index -gt 3) { throw ('ram-restore: ledger cause=unexpected_result index=' + $index) }
                 $results[$index] = $entry
+                continue
+            }
+            if ($kind -ceq 'release') {
+                if ($index -lt 1 -or $index -gt 3) { throw ('ram-restore: ledger cause=unexpected_release index=' + $index) }
                 continue
             }
             if ($index -cnotin $expected) {
