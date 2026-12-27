@@ -207,20 +207,22 @@ function route(req, res) {
   return reject(req, res, 'stage=serve cause=route');
 }
 
-// The only clean ending is one we wrote: a request or socket that leaves
-// before this response is ended is an undrained operation.
+// The only clean ending is one we wrote: a response that closes before its
+// bytes reached the socket (finished, not merely ended) is an undrained
+// operation, and so is a request abandoned before its message completed.
 const drainCheck = (res, token) => {
-  if (!res.writableEnded) failNow(token);
+  if (!res.writableFinished) failNow(token);
 };
 
 server = http.createServer((req, res) => {
   handled += 1;
   used.add(req.socket);
-  // Bytes are drained before any answer, and an abandoned response fails.
+  // Bytes are drained before any answer; an abandoned request or response
+  // that closes before it finished is a failure, never a quiet exit.
   req.on('aborted', () => drainCheck(res, 'stage=serve cause=aborted'));
   req.on('error', () => drainCheck(res, 'stage=serve cause=request_error'));
   res.on('error', () => drainCheck(res, 'stage=serve cause=response_error'));
-  res.on('close', () => drainCheck(res, 'stage=serve cause=undrained'));
+  res.on('close', () => drainCheck(res, 'stage=serve cause=premature_close'));
   if (handled > MAX_REQUESTS) return reject(req, res, 'stage=serve cause=budget');
   if (closing) return reject(req, res, 'stage=serve cause=late');
   req.on('end', () => {
@@ -253,15 +255,23 @@ server.on('connection', (socket) => {
   }
 });
 
-server.on('clientError', (error, socket) => {
-  if (closing) return;
+// A socket that breaks while this server reads or answers it is undrained in
+// every phase, the drain included: Node reports that as a client error or,
+// for a second request on one socket, as a dropped request. Both fail closed.
+const failSocket = (socket, token) => {
   try {
     socket.destroy();
   } catch {
     // Already gone; the failure below is the point.
   }
-  failNow('stage=serve cause=client_error');
-});
+  failNow(token);
+};
+
+server.on('clientError', (error, socket) => failSocket(socket, 'stage=serve cause=client_error'));
+
+// maxRequestsPerSocket is 1, so a pipelined second request is dropped by Node
+// before this file's router sees it; that drop is a failure here.
+server.on('dropRequest', (request, socket) => failSocket(socket, 'stage=serve cause=drop_request'));
 
 server.on('requestTimeout', () => failNow('stage=serve cause=timeout'));
 server.on('error', () => bail('stage=listen cause=failed', 70));
