@@ -62,7 +62,9 @@ function Read-RamArmLogTail([string]$Path, [ref]$Offset, [switch]$RequireComplet
         $end = [Array]::LastIndexOf($buffer, [byte]10)
         if ($end -lt 0) { return $null }
         $Offset.Value = $Offset.Value + $end + 1
-        return [Text.Encoding]::UTF8.GetString($buffer, 0, $end + 1)
+        return [Text.UTF8Encoding]::new($false, $true).GetString($buffer, 0, $end + 1)
+    } catch [Text.DecoderFallbackException] {
+        throw 'ram-arm: stage=read cause=log_encoding'
     } catch [IO.IOException] {
         throw 'ram-arm: stage=read cause=log_unreadable'
     } catch [UnauthorizedAccessException] {
@@ -72,17 +74,74 @@ function Read-RamArmLogTail([string]$Path, [ref]$Offset, [switch]$RequireComplet
     }
 }
 
-function Add-RamArmRows($Rows, [string]$Text, [string]$Stage = 'gates', $FinalClock = $null) {
-    if ($null -eq $Text) { return }
-    foreach ($line in ($Text -split "`n")) {
-        $trim = $line.Trim()
-        if ($trim.Length -eq 0) { continue }
+function Read-RamArmFinalLog([string]$Path, $Observed, $FinalClock) {
+    # diag/file_sink_retention.go: .segment-<start>-<end>.gz, its temporary
+    # files and legacy .<number> siblings all invalidate single-file evidence.
+    $prefix = [IO.Path]::GetFileName($Path) + '.'
+    $count = 0
+    foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries([IO.Path]::GetDirectoryName($Path))) {
+        Assert-RamArmBudget $FinalClock read
+        if (++$count -gt 128) { throw 'ram-arm: stage=read cause=log_inventory_limit' }
+        if ([IO.Path]::GetFileName($entry).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'ram-arm: stage=read cause=log_rotated'
+        }
+    }
+    Assert-RamArmBudget $FinalClock read
+    $offset = [int64]0
+    $whole = Read-RamArmLogTail -Path $Path -Offset ([ref]$offset) -RequireComplete
+    Assert-RamArmBudget $FinalClock read
+    if (-not $whole -or -not $whole.StartsWith($Observed.ToString(), [StringComparison]::Ordinal)) {
+        throw 'ram-arm: stage=read cause=log_prefix_changed'
+    }
+    return $whole
+}
+
+# Compare the original zoned slog stamp, not a PowerShell-localized date.
+# File order alone cannot separate buffered evidence from a shutdown hide.
+function Test-RamArmAfterSample([string]$Line, [int]$Index, $Replay) {
+    $doc = $null
+    try {
+        $doc = [Text.Json.JsonDocument]::Parse($Line, [Text.Json.JsonDocumentOptions]::new())
+        $stamp = $doc.RootElement.GetProperty('time')
+        if ($stamp.GetString() -cnotmatch '(Z|[+-]\d\d:\d\d)$') { throw 'no_zone' }
+        $utc = $stamp.GetDateTimeOffset().UtcDateTime
+    } catch { throw 'ram-arm: stage=final_gates cause=visibility_time' }
+    finally { if ($null -ne $doc) { $doc.Dispose() } }
+    if (($null -ne $Replay.LastUtc -and $utc -lt $Replay.LastUtc) -or $utc -gt $Replay.ExitUtc -or
+        ($Index -lt $Replay.ReadyCount -and $utc -gt $Replay.ReadyUtc) -or
+        ($Index -lt $Replay.LiveCount -and $utc -gt $Replay.SampleEndUtc)) {
+        throw 'ram-arm: stage=final_gates cause=visibility_order'
+    }
+    $Replay.LastUtc = $utc
+    return $utc -gt $Replay.SampleEndUtc
+}
+
+function Add-RamArmRows($Rows, [string]$Text, [string]$Stage = 'gates', $FinalClock = $null, $Observed = $null, $Replay = $null) {
+    if (-not $Text) { return }
+    if ($null -ne $Observed) { [void]$Observed.Append($Text) }
+    $index = -1
+    foreach ($line in ($Text.Substring(0, $Text.Length - 1) -split "`n")) {
+        $index++
         Assert-RamArmBudget $FinalClock $Stage
+        $trim = $line.Trim()
         try { $row = $trim | ConvertFrom-Json -ErrorAction Stop } catch { throw 'ram-arm: stage=read cause=malformed_row' }
-        # Reject failures at ingestion, including a failure followed by a
-        # successful readback in the very same startup, quiet or sample batch.
-        if ($row.msg -ceq 'browser native visibility readback failed' -and $row.tab_id -ceq 'tab-0') {
-            throw "ram-arm: stage=$Stage cause=visibility_readback_failed"
+        if (-not $trim.StartsWith('{') -or $row.msg -isnot [string]) { throw 'ram-arm: stage=read cause=malformed_row' }
+        if ($row.msg -cin 'diag.log.rotated', 'diag.log.pruned') { throw 'ram-arm: stage=read cause=log_rotated' }
+        if ($row.msg -cin 'diag.file_sink_overflow', 'diag.log.write_recovered', 'diag.log.reopened') {
+            throw 'ram-arm: stage=read cause=log_loss'
+        }
+        if ($row.msg -cin 'browser native visibility readback', 'browser native visibility readback failed') {
+            if ($row.tab_id -isnot [string] -or -not $row.tab_id) { throw "ram-arm: stage=$Stage cause=visibility_identity" }
+            if ($row.tab_id -ceq 'tab-0') {
+                if ($null -ne $Replay -and (Test-RamArmAfterSample $trim $index $Replay)) { continue }
+                if ($row.msg -ceq 'browser native visibility readback failed') {
+                    throw "ram-arm: stage=$Stage cause=visibility_readback_failed"
+                }
+                if ($null -ne $Replay -and $index -ge $Replay.ReadyCount -and
+                    ($row.actual -isnot [bool] -or -not $row.actual)) {
+                    throw 'ram-arm: stage=final_gates cause=visibility_lost'
+                }
+            }
         }
         [void]$Rows.Add($row)
     }
@@ -90,9 +149,9 @@ function Add-RamArmRows($Rows, [string]$Text, [string]$Stage = 'gates', $FinalCl
 
 # The gate established actual=true. Check every subsequent readback, not
 # just the last in a batch: a hide followed by a show invalidates the arm.
-function Assert-RamArmVisible($Rows, [string]$Path, [ref]$Offset, [string]$Stage) {
+function Assert-RamArmVisible($Rows, [string]$Path, [ref]$Offset, [string]$Stage, $Observed) {
     $first = $Rows.Count
-    Add-RamArmRows -Rows $Rows -Stage $Stage -Text (Read-RamArmLogTail -Path $Path -Offset $Offset -RequireComplete)
+    Add-RamArmRows -Rows $Rows -Observed $Observed -Stage $Stage -Text (Read-RamArmLogTail -Path $Path -Offset $Offset -RequireComplete)
     for ($i = $first; $i -lt $Rows.Count; $i++) {
         $row = $Rows[$i]
         if ($row.msg -ceq 'browser native visibility readback' -and $row.tab_id -ceq 'tab-0' -and

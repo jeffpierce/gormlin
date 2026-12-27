@@ -73,12 +73,13 @@ function Invoke-RamArm {
 
         # Ready cutoff: every gate, layout included, observed within 22 s of the launch.
         $rows = [Collections.ArrayList]::new()
+        $observed = [Text.StringBuilder]::new()
         $logOffset = [int64]0
         $gate = [pscustomobject]@{ Ready = $false; Missing = @('not_observed') }
         $gateAt = 0.0
         while ($clock.Elapsed.TotalSeconds -lt 22) {
             if ($proc.HasExited) { throw ('ram-arm: stage=gates cause=exited code=' + $proc.ExitCode) }
-            Add-RamArmRows -Rows $rows -Text (Read-RamArmLogTail -Path $logPath -Offset ([ref]$logOffset))
+            Add-RamArmRows -Rows $rows -Observed $observed -Text (Read-RamArmLogTail -Path $logPath -Offset ([ref]$logOffset))
             $gate = Measure-RamArmGate -Rows $rows -Acks @(Read-RamArmAcks -Path $ackPath) -Plan $plan -LayoutPath $layoutPath -SeedStamp $seedStamp
             $gateAt = $clock.Elapsed.TotalSeconds
             if ($gate.Ready -or $gateAt -ge 22) { break }
@@ -87,12 +88,17 @@ function Invoke-RamArm {
         if (-not $gate.Ready) { throw ('ram-arm: stage=gates cause=' + ($gate.Missing -join '_')) }
         if ($gateAt -ge 22) { throw 'ram-arm: stage=gates cause=ready_after_cutoff' }
 
+        # Pin the first successful gate to the exact prefix seen live. A delayed
+        # record after that prefix is in scope even if stamped before ready.
+        $readyCount = $rows.Count
+        $readyUtc = [datetime]::UtcNow
+
         # Quiet for 3 s: no new ACK and no new browser readiness/visibility row.
         # Unrelated log traffic does not count.
         $quietSince = $clock.Elapsed.TotalSeconds; $lastMark = ''; $quiet = $false
         while ($clock.Elapsed.TotalSeconds -lt 32) {
             if ($proc.HasExited) { throw ('ram-arm: stage=quiescence cause=exited code=' + $proc.ExitCode) }
-            Assert-RamArmVisible -Rows $rows -Path $logPath -Offset ([ref]$logOffset) -Stage quiescence
+            Assert-RamArmVisible -Rows $rows -Observed $observed -Path $logPath -Offset ([ref]$logOffset) -Stage quiescence
             $mark = Get-RamArmQuietMark -Rows $rows -AckCount (@(Read-RamArmAcks -Path $ackPath)).Count
             $now = $clock.Elapsed.TotalSeconds
             if ($now -ge 32) { break }
@@ -110,15 +116,17 @@ function Invoke-RamArm {
         $samples = @()
         for ($index = 0; $index -lt 3; $index++) {
             if ($index -gt 0) { Start-Sleep -Seconds 1 }
-            Assert-RamArmVisible -Rows $rows -Path $logPath -Offset ([ref]$logOffset) -Stage measure
+            Assert-RamArmVisible -Rows $rows -Observed $observed -Path $logPath -Offset ([ref]$logOffset) -Stage measure
             if ($proc.HasExited) { throw 'ram-arm: stage=measure cause=exited' }
             if ($clock.Elapsed.TotalSeconds -ge 35) { throw 'ram-arm: stage=measure cause=sample_deadline' }
             try { $reading = Measure-RamTree -RootId $started } catch { throw 'ram-arm: stage=measure cause=sample_failed' }
-            Assert-RamArmVisible -Rows $rows -Path $logPath -Offset ([ref]$logOffset) -Stage measure
+            Assert-RamArmVisible -Rows $rows -Observed $observed -Path $logPath -Offset ([ref]$logOffset) -Stage measure
             if ($proc.HasExited) { throw 'ram-arm: stage=measure cause=exited' }
             if ($clock.Elapsed.TotalSeconds -ge 38) { throw 'ram-arm: stage=measure cause=sample_deadline' }
             $samples += $reading
         }
+        $sampleEndUtc = [datetime]::UtcNow
+        $sampleEndAt = $clock.Elapsed.TotalSeconds
         foreach ($sample in $samples) {
             if ([int64]$sample.Renderers -lt 1 -or [int64]$sample.Working -le 0 -or [int64]$sample.Commit -le 0) {
                 throw 'ram-arm: stage=measure cause=incomplete_sample'
@@ -148,12 +156,23 @@ function Invoke-RamArm {
         try { $rootExited = [datetime]$proc.ExitTime } catch { throw 'ram-arm: stage=exit cause=exit_time_unreadable' }
         Assert-RamArmBudget $armClock exit
 
-        # Re-gate on the whole log, ACK file and layout now the app is gone:
-        # "last" readback means the final one, and no ACK or receipt may arrive late.
+        # The sink is asynchronous. Replay from zero after exit, not from the
+        # last poll. Never let a shutdown hide redefine the sample interval.
         Assert-RamArmBudget $armClock read
-        $tail = Read-RamArmLogTail -Path $logPath -Offset ([ref]$logOffset) -RequireComplete
+        $exitUtc = $rootExited.ToUniversalTime()
+        $wallSeconds = ($sampleEndUtc - $readyUtc).TotalSeconds
+        if ($sampleEndUtc -ge $exitUtc -or [Math]::Abs($wallSeconds - ($sampleEndAt - $gateAt)) -gt 0.1 -or
+            [Math]::Abs(([datetime]::UtcNow - $sampleEndUtc).TotalSeconds - ($clock.Elapsed.TotalSeconds - $sampleEndAt)) -gt 0.1) {
+            throw 'ram-arm: stage=final_gates cause=ambiguous_clock'
+        }
+        $replay = [pscustomobject]@{
+            ReadyCount = $readyCount; LiveCount = $rows.Count; ReadyUtc = $readyUtc
+            SampleEndUtc = $sampleEndUtc; ExitUtc = $exitUtc; LastUtc = $null
+        }
+        $rows = [Collections.ArrayList]::new()
+        $whole = Read-RamArmFinalLog -Path $logPath -Observed $observed -FinalClock $armClock
         Assert-RamArmBudget $armClock read
-        Add-RamArmRows -Rows $rows -Text $tail -Stage final_gates -FinalClock $armClock
+        Add-RamArmRows -Rows $rows -Text $whole -Stage final_gates -FinalClock $armClock -Replay $replay
         Assert-RamArmBudget $armClock final_gates
         $finalAcks = @(Read-RamArmAcks -Path $ackPath)
         Assert-RamArmBudget $armClock acks
