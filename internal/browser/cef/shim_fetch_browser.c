@@ -1,5 +1,7 @@
 //go:build windows || darwin || linux
 
+#include <stdio.h>
+
 #include "shim_internal.h"
 #include "shim_slot_state.h"
 #include "shim_fetch.h"
@@ -27,6 +29,46 @@ static cef_request_context_handler_t* g_fsites = NULL; /* UI thread; borrowed fo
 static int fetch_handle(cef_browser_t* browser) {
   if (browser == NULL || browser->get_identifier == NULL) return 0;
   return shim_table_find_by_browser_id(browser->get_identifier(browser));
+}
+
+/* TRACE812 is a temporary CI probe: fixed URL classes only, never a URL or page
+ * content, and it changes no callback behaviour or ownership. A class names the
+ * navigation a main frame is on, decided from the URL's UTF-16 suffix. */
+static const char* fetch_trace812_class(const cef_string_t* url) {
+  static const unsigned short blank[] = {'a', 'b', 'o', 'u', 't', ':', 'b', 'l', 'a', 'n', 'k'};
+  static const unsigned short next[] = {'/', 'n', 'e', 'x', 't'};
+  static const unsigned short first[] = {'/', 'f', 'i', 'r', 's', 't'};
+  size_t n;
+  if (url == NULL || url->str == NULL) return "none";
+  n = (size_t)url->length;
+  if (n == sizeof(blank) / sizeof(blank[0]) && memcmp(url->str, blank, sizeof(blank)) == 0)
+    return "blank";
+  if (n > sizeof(next) / sizeof(next[0]) &&
+      memcmp(url->str + n - sizeof(next) / sizeof(next[0]), next, sizeof(next)) == 0)
+    return "next";
+  if (n > sizeof(first) / sizeof(first[0]) &&
+      memcmp(url->str + n - sizeof(first) / sizeof(first[0]), first, sizeof(first)) == 0)
+    return "first";
+  return "other";
+}
+
+/* A frame's URL arrives userfree, so its class is read and the string freed here.
+ * A URL a callback was handed is borrowed and is not freed by this probe. */
+static const char* fetch_trace812_frame_class(cef_frame_t* frame) {
+  cef_string_userfree_t url;
+  const char* cls;
+  if (frame == NULL || frame->get_url == NULL) return "none";
+  url = frame->get_url(frame);
+  cls = fetch_trace812_class(url);
+  if (url != NULL && p_cef_string_userfree_utf16_free != NULL)
+    p_cef_string_userfree_utf16_free((void*)url);
+  return cls;
+}
+
+static int fetch_trace812_id(cef_browser_t* browser) {
+  return browser != NULL && browser->get_identifier != NULL
+             ? browser->get_identifier(browser)
+             : -1;
 }
 
 static void CEF_CALLBACK f_view_rect(cef_render_handler_t* self,
@@ -104,6 +146,8 @@ static void CEF_CALLBACK f_load_end(cef_load_handler_t* self,
   int h;
   (void)self;
   if (frame != NULL && frame->is_main(frame)) {
+    fprintf(stderr, "TRACE812 f_load_end browser=%d frame=%s status=%d\n",
+            fetch_trace812_id(browser), fetch_trace812_frame_class(frame), status);
     h = fetch_handle(browser);
     if (h != 0 && !shim_fetch_frame_is_placeholder(h, frame)) shim_emit_event(h, SHIM_EV_FETCH_LOADEND, NULL, status);
   }
@@ -120,6 +164,9 @@ static void CEF_CALLBACK f_load_error(cef_load_handler_t* self,
   (void)self; (void)text;
   shim_fetch_capture_committed(browser, frame, (int)code, url);
   if (frame != NULL && frame->is_main(frame)) {
+    fprintf(stderr, "TRACE812 f_load_error browser=%d failed=%s frame=%s code=%d\n",
+            fetch_trace812_id(browser), fetch_trace812_class(url),
+            fetch_trace812_frame_class(frame), (int)code);
     h = fetch_handle(browser);
     if (h != 0 && !shim_fetch_placeholder_url(h, url)) shim_emit_event(h, SHIM_EV_FETCH_LOADERROR, NULL, (int)code);
   }
