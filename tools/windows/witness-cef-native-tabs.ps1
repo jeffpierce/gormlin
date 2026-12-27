@@ -286,5 +286,6 @@ try {
     Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+if ($verdicts['default-path'] -ceq 'veto') { $verdict = 'INCONCLUSIVE:default-path' }
 Write-Host ('RESULT NATIVE-TABS ' + $verdict)
 if ($verdict -cne 'PASS') { exit 1 }
