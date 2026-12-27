@@ -1,7 +1,7 @@
 //go:build windows || darwin || linux
 #include "shim_internal.h"
 #include "shim_site_policy.h"
-
+#include "shim_native_probe.h"
 /* CEF transfers one reference for each non-self RefPtr callback argument.
  * Lifespan backing hooks borrow browser/frame; this proxy consumes them
  * after its last use. Process-message forwarding instead transfers ownership
@@ -21,7 +21,6 @@ typedef struct {
  cef_client_t* backing;
  life_handler_t* life;
 } life_client_t;
-
 #define REFCOUNT(prefix,type) \
 static void CEF_CALLBACK prefix##_add(cef_base_ref_counted_t* b){InterlockedIncrement(&((type*)b)->refs);} \
 static int CEF_CALLBACK prefix##_one(cef_base_ref_counted_t* b){return shim_life_atomic_load(&((type*)b)->refs)==1;} \
@@ -48,6 +47,7 @@ static int CEF_CALLBACK client_release(cef_base_ref_counted_t* b) {
 }
 static void CEF_CALLBACK after_created(cef_life_span_handler_t* self,cef_browser_t* browser) {
  life_handler_t* p=(life_handler_t*)self;
+ native_probe("create",browser,p->entry->browser_id,NULL);
  shim_lifecycle_callbacks++;
  shim_lifecycle_browser_t* e=p->entry;
  if(e->created && e->browser_id!=browser->get_identifier(browser)){
@@ -64,6 +64,7 @@ static void CEF_CALLBACK after_created(cef_life_span_handler_t* self,cef_browser
  g_pending_handle=old;
  int handle=shim_table_find_by_browser_id(e->browser_id);
  if(handle)shim_lifecycle_adopted(browser,handle);
+ native_probe("done",browser,p->entry->browser_id,NULL);
  if(e->close_on_created && !e->retired){
   int cleanup=(e->secure_devtools || (e->profile && !e->presented))?SHIM_LIFECYCLE_CLOSE_NEVER_SHOWN:0;
   int rc=shim_lifecycle_close(e->token,shim_lifecycle_attempt,cleanup);
@@ -76,6 +77,7 @@ done:
 }
 static void CEF_CALLBACK before_close(cef_life_span_handler_t* self,cef_browser_t* browser) {
  life_handler_t* p=(life_handler_t*)self;
+ native_probe("close",browser,p->entry->browser_id,NULL);
  shim_lifecycle_callbacks++;
  if(p->backing && p->backing->on_before_close)p->backing->on_before_close(p->backing,browser);
  shim_lifecycle_before_close(browser);browser->base.release(&browser->base);
@@ -246,7 +248,6 @@ static void CEF_CALLBACK before_devtools(cef_life_span_handler_t* self,cef_brows
  release_unchanged_popup_inputs(old_client,client,old_extra,extra);
  browser->base.release(&browser->base);
 }
-
 #define FORWARD(name) \
 static struct _cef_##name##_handler_t* CEF_CALLBACK get_##name(cef_client_t* self){ \
  life_client_t* p=(life_client_t*)self; \

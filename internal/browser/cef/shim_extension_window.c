@@ -1,8 +1,8 @@
 //go:build windows || darwin || linux
-
 #include "shim_views_private.h"
 #include "shim_extension_window.h"
 #include "shim_download.h"
+#include "shim_native_probe.h"
 #if defined(_WIN32)
 #include "shim_extension_window_win.h"
 extern void goCefExtensionWindowGuardFailed(int, int, unsigned long);
@@ -10,12 +10,10 @@ extern void goCefExtensionWindowGuardFailed(int, int, unsigned long);
 
 int shim_extension_same_window(cef_window_handle_t, cef_window_handle_t);
 int shim_extension_native_visibility(cef_window_handle_t, cef_window_handle_t, int);
-
 extern int goCefExtensionWindowCreated(unsigned long long, int, int);
 extern void goCefExtensionPrivateWindowHidden(int, int);
 extern void goCefExtensionWindowSkipped(int, int, int, int);
 extern void goCefExtensionDefaultClientClosing(void);
-
 typedef struct extension_window {
   struct extension_window* next;
   uint64_t key;
@@ -128,7 +126,6 @@ static int restore_window(extension_window_t* w, cef_browser_t* browser) {
       separate_window(native, shell, browser) && shim_extension_native_visibility(native, shell, 1)
       ? ready : SHIM_EXTENSION_RESTORE_FAILED;
 }
-
 static int close_extension_browser(cef_browser_t* browser) {
   cef_browser_host_t* host = browser->get_host(browser);
   if (!host) return SHIM_EXTENSION_CLOSE_FAILED;
@@ -141,6 +138,7 @@ static void CEF_CALLBACK after_created(cef_life_span_handler_t* self,
   (void)self;
   shim_lifecycle_callbacks++;
   ULONGLONG created_at = GetTickCount64();
+  native_probe("default-create", browser, 0, NULL);
   int id = browser->get_identifier(browser);
   int kind = shim_extension_source_context_kind(browser);
   int adoptable = kind == SHIM_CONTEXT_CONTENT || kind == SHIM_CONTEXT_PRIVATE;
@@ -178,6 +176,7 @@ static void CEF_CALLBACK after_created(cef_life_span_handler_t* self,
 static void CEF_CALLBACK address_change(cef_display_handler_t* self,
     cef_browser_t* browser, cef_frame_t* frame, const cef_string_t* url) {
   (void)self;
+  if (frame->is_main(frame)) native_probe("default-address", browser, 0, url);
   shim_lifecycle_browser_t* owner = shim_lifecycle_find_browser(browser);
   extension_window_t* w = owner ? find_window(owner->token) : NULL;
   if (w && frame->is_main(frame) && url && url->length) w->committed = 1;
@@ -187,6 +186,7 @@ static void CEF_CALLBACK address_change(cef_display_handler_t* self,
 static void CEF_CALLBACK before_close(cef_life_span_handler_t* self,
                                       cef_browser_t* browser) {
   (void)self;
+  native_probe("default-close", browser, 0, NULL);
   shim_lifecycle_callbacks++;
   shim_lifecycle_browser_t* owner = shim_lifecycle_find_browser(browser);
   if (owner) {

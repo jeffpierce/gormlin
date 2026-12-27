@@ -9,6 +9,7 @@
 #include "shim_internal.h"
 #include "shim_webrtc.h"
 #include "shim_presentation_trace.h"
+#include "shim_native_probe.h"
 
 extern void goCefMainLoadingEnded(int handle);
 
@@ -43,6 +44,14 @@ static void CEF_CALLBACK on_load_end(cef_load_handler_t* self,
   int h;
   (void)self;
   if (frame == NULL || !frame->is_main(frame)) goto done;
+#if defined(_WIN32)
+  if (GetEnvironmentVariableW(L"GORMLIN_TAB_FIXTURE", NULL, 0) > 1 &&
+      frame->get_url != NULL && p_cef_string_userfree_utf16_free != NULL) {
+    cef_string_userfree_t url = frame->get_url(frame);
+    native_probe("load", browser, 0, url);
+    if (url != NULL) p_cef_string_userfree_utf16_free((void*)url);
+  }
+#endif
   h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   shim_page_canvas_load_end(browser, frame);
   if (h != 0) shim_emit_event(h, SHIM_EV_LOADEND, NULL, httpStatusCode);

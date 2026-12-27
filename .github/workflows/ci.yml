@@ -132,6 +132,19 @@ jobs:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-prefix }}${{ github.sha }}
 
+      # An extension tab must be created by the embedded Chrome child the window
+      # already hosts, not a second browser. Last in the job, after every existing
+      # gate, so a native failure cannot skip one; it runs against the package the
+      # sandbox step just unpacked.
+      - name: Packaged Windows native tab probe
+        if: matrix.go == 'pinned'
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $exe = Join-Path (Join-Path $env:RUNNER_TEMP 'gormlin-sandbox-package') 'unpacked\gormlin.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "native tab probe needs the unpacked package exe; the sandbox step left none at $exe" }
+          ./tools/windows/witness-cef-native-tabs.ps1 -ExePath $exe
+
   app:
     name: app
     runs-on: ubuntu-24.04
