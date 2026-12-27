@@ -142,7 +142,7 @@ func (b *browserWiring) ramRestoreReady(tabID string) (*cef.Host, cef.BrowserKey
 	return b.adapter.host, tab.Key, ""
 }
 
-// ramRestoreProbe reads once; proof needs the exact key kept across the read and a matching document.
+// ramRestoreProbe reads once; proof needs the exact key, a matching document, and an unexpired deadline.
 func ramRestoreProbe(ctx context.Context, b *browserWiring, base, tabID string, index int,
 	pinned *ramRestorePin) (ramRestorePin, string, bool) {
 	host, key, cause := b.ramRestoreReady(tabID)
@@ -159,9 +159,6 @@ func ramRestoreProbe(ctx context.Context, b *browserWiring, base, tabID string, 
 	result, err := host.ReadContextEval(ctx, key.Handle(), expected, ramRestoreExpression)
 	if err != nil {
 		return ramRestorePin{}, "read_failed", false
-	}
-	if ctx.Err() != nil { // the read answered after its context ended: it proves nothing
-		return ramRestorePin{}, "late_success", false
 	}
 	if !result.Context.Valid() {
 		return ramRestorePin{}, "context_invalid", false
@@ -211,7 +208,10 @@ func ramRestoreProve(ctx context.Context, b *browserWiring, base, tabID string, 
 	}
 	for {
 		pin, cause, ok := ramRestoreProbe(readCtx, b, base, tabID, index, pinned)
-		if ok {
+		if ok { // the timer may lag its own deadline, so compare it: an answer past it proves nothing
+			if until, has := readCtx.Deadline(); readCtx.Err() != nil || (has && !time.Now().Before(until)) {
+				return ramRestorePin{}, "late_success"
+			}
 			return pin, ""
 		}
 		if pinned != nil || readCtx.Err() != nil { // pinned proves once; unpinned stops at its bound
@@ -241,13 +241,12 @@ func ramRestoreWaitValue(ctx context.Context, path, want string) error {
 			if readErr != nil {
 				return readErr
 			}
-			// An empty file is a writer mid-publish: poll again until the deadline.
-			switch {
-			case string(text) == want: // exact bytes: a newline or a space is a different signal
-				return nil
-			case len(text) != 0: // a written value that is not ours, or longer than the read cap
+			// Publishing is atomic, so only a missing file is polled: an empty or longer file is a
+			// malformed signal, never a writer mid-publish.
+			if string(text) != want { // exact bytes: a newline or a space is a different signal
 				return errors.New("ram restore: signal is not the expected value")
 			}
+			return nil
 		case !errors.Is(err, os.ErrNotExist):
 			return err
 		}
