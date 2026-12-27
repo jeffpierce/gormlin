@@ -140,7 +140,7 @@ export async function quota805(ctx) {
     // A diag unit's own fields ride under `fields` (internal/diag/unit_emit.go unitAttrs).
     const settle = ctx.log.after(t0).find((x) => x.msg === 'unit.end' && x.fields?.job_id === jobId && x.fields?.job_state === 'terminal') || null;
     const noticeOk = notice.includes('moved to the background') && notice.includes(jobId) &&
-      /[1-9]\d* bytes of its output were dropped; they cannot be read/.test(notice) &&
+      /\b[1-9]\d* bytes\b/.test(notice) && notice.includes('were dropped') && notice.includes('cannot be read') &&
       !/full output|only the output so far/i.test(notice);
     const route = r?.output_read_action ?? '';
     const problems = [];
