@@ -31,10 +31,9 @@ const wakeTurns = (rows, jobId) => rows.filter((r) => r.kind === 'chat' && typeo
 function leftoverJob(ctx, admission, upto) {
   if (admission?.job_id) return { id: admission.job_id, state: admission.job_state, source: 'background command admission returned' };
   for (const r of mockRows(ctx).slice(0, upto).filter((x) => x.kind === 'tool-result').reverse()) {
-    try {
-      const receipt = JSON.parse(r.content);
-      if (receipt && receipt.job_id) return { id: receipt.job_id, state: receipt.job_state, source: 'the exec receipt the worker was sent' };
-    } catch { /* not a job receipt */ }
+    // The mock keeps only the first 600 bytes of a tool result, so read the fields instead of parsing the JSON.
+    const id = /"job_id"\s*:\s*"([^"]+)"/.exec(String(r.content))?.[1];
+    if (id) return { id, state: /"job_state"\s*:\s*"([^"]+)"/.exec(String(r.content))?.[1], source: 'the exec receipt the worker was sent' };
   }
   return null;
 }
@@ -45,9 +44,10 @@ export async function dagStopFinished(ctx) {
   const guard = { leftover: alive(LEFTOVER), running: alive(RUNNING) };
   if (guard.leftover || guard.running) throw new Error(`dag-stop-finished: sleep ${LEFTOVER}=${guard.leftover} sleep ${RUNNING}=${guard.running} already running before this scenario; not touching them`);
 
-  // The first task's brief: the trigger line the mock reads (`witness task WITNESS_EXEC 804`) on its own line,
-  // then the WITNESS_CALLS script on ONE line with nothing after it, so the mock's /WITNESS_CALLS (\[.*\])$/m
-  // matches the worker's own brief: exec `sleep 804` in the background, then finish the task.
+  // The first task's brief: the WITNESS_CALLS script on ONE line with nothing after it, so the mock's
+  // /WITNESS_CALLS (\[.*\])$/m matches the worker's own brief: exec `sleep 804` in the background, then finish
+  // the task. No WITNESS_EXEC marker here: the script branch wins, but if it ever missed, a marker would make the
+  // worker run the same `sleep 804` in the foreground and the count would prove the wrong thing.
   const script = JSON.stringify([
     { name: 'exec', args: { command: `sleep ${LEFTOVER}`, background: true } },
     { name: 'task_complete', args: { report: 'leftover finished' } },
@@ -55,7 +55,7 @@ export async function dagStopFinished(ctx) {
   try {
     const t0 = ctx.log.mark();
     await sendPrompt(ctx, `witness leftover WITNESS_CALLS ${JSON.stringify([{ name: 'dag', args: { action: 'spec_submit', title: TITLE, tasks: [
-      { key: 'leftover', title: 'witness leftover task', standing_agent_id: agent, instructions: `witness task WITNESS_EXEC ${LEFTOVER}\nWITNESS_CALLS ${script}\n`, depends_on: [] },
+      { key: 'leftover', title: 'witness leftover task', standing_agent_id: agent, instructions: `witness leftover task\nWITNESS_CALLS ${script}\n`, depends_on: [] },
       { key: 'after', title: 'witness after task', standing_agent_id: agent, instructions: `witness task WITNESS_EXEC ${RUNNING}`, depends_on: ['leftover'] },
     ] } }])}`);
     await untilTrue(() => alive(LEFTOVER) > 0, 60000, `the finished task's background sleep ${LEFTOVER} started`);

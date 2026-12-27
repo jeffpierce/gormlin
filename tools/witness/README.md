@@ -75,6 +75,7 @@ logged-in desktop. Not checked there: where exactly the page sits in its pane, t
 | `dag-stop` | Board run row Stop | DAG run cancelled, worker exec killed |
 | `dag-stop-all` | Board run detail "Stop all" | same |
 | `dag-stop-jobs` | Jobs tab "Stop DAG" | same |
+| `dag-stop-finished` | Board run row Stop on a two-task run whose first task finished while its background `sleep 804` still runs and whose second holds `sleep 805` (gormlin_bugs:804) | both exact commands gone within 25 s and `DAG run Stop admitted` logged; the leftover's result is recorded `wake_enrolled` for its own job id and no chat request carries its `Message from job <id>` (anchored by a control background command whose result does start a turn). Fails on a build where Stop skips a finished task's command |
 | `dag-cancel-task` | Jobs tab task "Cancel task" | task cancelled, worker exec killed |
 | `goal-pause-resume` | Goals panel Pause, Resume, Stop goal | goal control receipts, exec killed on Stop |
 | `phone-retry` | phone view Retry while its connection is refused | reconnects; host log has ui event `bridge.runtime.restart` with `ui.who=Retry button`, cause and `ui.sent_after_reconnect_ms` |
