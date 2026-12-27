@@ -6,6 +6,8 @@
 //   WITNESS_GOAL <secs>  -> in a goal's objective: each continuation turn runs `sleep <secs>`
 //   WITNESS_DAG <secs>   -> loads the dag tool, then submits a one-task run whose task runs
 //                           `sleep <secs>` (the worker's prompt carries WITNESS_EXEC <secs>)
+//   WITNESS_QUOTA805     -> one foreground exec that writes 131072 bytes and then sleeps (probe 805);
+//                           the parsed fields of its result are logged once, then its job is cancelled once
 //   WITNESS_IMAGE <path> -> one fs read of <path> (an image); the next request logs has_image,
 //                           image_after_tool and the part types it received (shapes)
 //   WITNESS_COMPACT      -> calls introspect compact_controlled with a handoff that carries
@@ -65,6 +67,7 @@ export function startMockModel({ port = 0, logPath }) {
 
 let callSeq = 0; // tool call ids stay unique across the whole conversation
 const summarizeIssued = new Set(); // WITNESS_SUMMARIZE tags already asked for, so the turn after its summary replies
+const quota805Seen = new Set(); // WITNESS_QUOTA805 exec tool_call_ids whose result is already recorded, so its wake is answered plainly
 let nextSummary = ''; // '' brief, BAD heading-less, DROP a brief without the previous ruling and in-flight id
 
 // Canned documents in the host's brief shape (internal/contextbrief.Headings). They carry markers but no
@@ -221,6 +224,60 @@ function chat(body, res, log) {
   const asked = (name) => msgs.some((m) => m.tool_calls?.some((c) => c.function?.name === name));
   const saidIn = (re) => msgs.some((m) => m.role === 'assistant' && re.test(text(m)));
   const userSaid = (re) => msgs.some((m) => m.role === 'user' && re.test(text(m)));
+  // WITNESS_QUOTA805 (probe 805): one foreground exec writes exactly 131072 ASCII bytes, then exec sleep keeps the
+  // command running, so a host that bounds a foreground command's output must hand the wait back with a bounded,
+  // marked preview instead of holding the turn. The mock records only the result's parsed fields (never the output
+  // bytes), then cancels the real job once. A later job wake has no WITNESS_QUOTA805 prompt and takes ordinary chat.
+  if (/WITNESS_QUOTA805/.test(prompt)) {
+    const quotaCalls = msgs.flatMap((m) => (m.tool_calls || []).filter((c) => c.function?.name === 'exec' && /WITNESS_QUOTA805/.test(c.function?.arguments || '')));
+    const quotaCall = quotaCalls[0];
+    if (!quotaCall) {
+      if (!tools.some((t) => t.function?.name === 'exec')) return callTool('tool_search', { query: 'select:exec' });
+      // awk emits the 131072 x's portably (printf's field width differs between shells); exec sleep keeps it running.
+      const command = 'awk \'BEGIN{for(i=0;i<131072;i++)printf "x"}\'; exec sleep 85';
+      log({ kind: 'quota805-exec', command });
+      return callTool('exec', { command });
+    }
+    const quotaResult = msgs.find((m) => m.role === 'tool' && m.tool_call_id === quotaCall.id);
+    if (quotaResult) {
+      const raw = text(quotaResult);
+      let parsed = null;
+      let parseError = '';
+      try {
+        const value = JSON.parse(raw);
+        if (!value || typeof value !== 'object' || Array.isArray(value)) parseError = 'exec result is not a JSON object';
+        else parsed = value;
+      } catch (error) {
+        parseError = `exec result is not JSON: ${String(error?.message || error)}`;
+      }
+      const result = parsed && {
+        job_id: parsed.job_id ?? null,
+        job_attempt_id: parsed.job_attempt_id ?? null,
+        job_state: parsed.job_state ?? null,
+        waiter_state: parsed.waiter_state ?? null,
+        truncated: parsed.truncated ?? null,
+        output_loss_reasons: Array.isArray(parsed.output_loss_reasons) ? parsed.output_loss_reasons.slice(0, 8) : (parsed.output_loss_reasons ?? null),
+        notice: typeof parsed.notice === 'string' ? parsed.notice.slice(0, 600) : (parsed.notice ?? null),
+        // Lengths, never the bytes: a small preview is the point of the probe.
+        stdout_length: typeof parsed.stdout === 'string' ? parsed.stdout.length : null,
+        stderr_length: typeof parsed.stderr === 'string' ? parsed.stderr.length : null,
+      };
+      if (!quota805Seen.has(quotaCall.id)) {
+        quota805Seen.add(quotaCall.id);
+        log(parseError ? { kind: 'quota805', error: parseError, result_length: raw.length } : { kind: 'quota805', result });
+      }
+      const jobID = typeof result?.job_id === 'string' ? result.job_id : '';
+      const cancelIssued = msgs.some((m) => (m.tool_calls || []).some((c) => {
+        if (c.function?.name !== 'jobs') return false;
+        try { const args = JSON.parse(c.function.arguments || '{}'); return args.action === 'cancel' && args.job_id === jobID; } catch { return false; }
+      }));
+      if (jobID && !cancelIssued) {
+        if (!tools.some((t) => t.function?.name === 'jobs')) return callTool('tool_search', { query: 'select:jobs' });
+        log({ kind: 'quota805-cancel', job_id: jobID });
+        return callTool('jobs', { action: 'cancel', job_id: jobID });
+      }
+    }
+  }
   if (/WITNESS_SUBREPORT_PARENT/.test(prompt) && !asked('spawn_agent')) {
     if (!tools.some((t) => t.function?.name === 'spawn_agent')) return callTool('tool_search', { query: 'select:spawn_agent' });
     return callTool('spawn_agent', { standing_agent_id: agent, title: 'witness subreport child', input: 'witness subreport child WITNESS_SUBREPORT' });
