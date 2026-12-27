@@ -19,7 +19,7 @@ import "context"
 const (
 	JobOutputChunkBytes         = 32 << 10
 	JobOutputQueueBytes         = 256 << 10
-	JobOutputPerJobBytes        = 1 << 30
+	JobOutputPerJobBytes        = 64 << 10 // SCRATCH PROBE 805 ONLY: never merge
 	JobOutputChunkOverheadBytes = 64
 	JobOutputQueryBytes         = 64 << 10
 	JobOutputQueryParts         = 128

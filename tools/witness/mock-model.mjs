@@ -229,12 +229,15 @@ function chat(body, res, log) {
   // marked preview instead of holding the turn. The mock records only the result's parsed fields (never the output
   // bytes), then cancels the real job once. A later job wake has no WITNESS_QUOTA805 prompt and takes ordinary chat.
   if (/WITNESS_QUOTA805/.test(prompt)) {
-    const quotaCalls = msgs.flatMap((m) => (m.tool_calls || []).filter((c) => c.function?.name === 'exec' && /WITNESS_QUOTA805/.test(c.function?.arguments || '')));
+    // awk emits the 131072 x's portably (printf's field width differs between shells); exec sleep keeps it running.
+    const command = 'awk \'BEGIN{for(i=0;i<131072;i++)printf "x"}\'; exec sleep 85';
+    // The earlier exec call is recognised by this exact command: the command carries no WITNESS marker, so a
+    // marker match would never find it and the exec would repeat on every turn.
+    const ranQuotaCommand = (c) => { try { return c.function?.name === 'exec' && JSON.parse(c.function.arguments || '{}').command === command; } catch { return false; } };
+    const quotaCalls = msgs.flatMap((m) => (m.tool_calls || []).filter(ranQuotaCommand));
     const quotaCall = quotaCalls[0];
     if (!quotaCall) {
       if (!tools.some((t) => t.function?.name === 'exec')) return callTool('tool_search', { query: 'select:exec' });
-      // awk emits the 131072 x's portably (printf's field width differs between shells); exec sleep keeps it running.
-      const command = 'awk \'BEGIN{for(i=0;i<131072;i++)printf "x"}\'; exec sleep 85';
       log({ kind: 'quota805-exec', command });
       return callTool('exec', { command });
     }
