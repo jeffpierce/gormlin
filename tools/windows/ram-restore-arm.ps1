@@ -80,8 +80,9 @@ function Test-RestoreArmEvidence {
     return [bool]$ok
 }
 
-# Poll the evidence, bounded by the caller's cutoff. The cutoff is read before
-# the evidence, so a proof first seen after it is a timeout, not a pass.
+# Poll the evidence, bounded by the caller's cutoff. The clock is read again
+# after the evidence because a read takes time: a proof that lands after a hard
+# cutoff (24 s, 55 s, 84 s) is a timeout, not a pass.
 function Wait-RestoreArmEvidence {
     param([string]$Stage, [string]$Dir, [string]$Mode, [string]$Base, [datetime]$SeedStamp,
         [int]$Step, [int]$Active, [double]$Deadline, $Clock, $Proc)
@@ -90,7 +91,10 @@ function Wait-RestoreArmEvidence {
         if ($null -ne $Proc -and $Proc.HasExited) { throw "restore-arm: stage=$Stage cause=exited" }
         if (Test-Path -LiteralPath (Join-Path $Dir 'failure')) { throw "restore-arm: stage=$Stage cause=go_failure" }
         if ($Clock.Elapsed.TotalSeconds -ge $Deadline) { throw "restore-arm: stage=$Stage cause=timeout" }
-        if (Test-RestoreArmEvidence @query) { return }
+        if (Test-RestoreArmEvidence @query) {
+            if ($Clock.Elapsed.TotalSeconds -ge $Deadline) { throw "restore-arm: stage=$Stage cause=timeout" }
+            return
+        }
         Start-Sleep -Milliseconds 250
     }
 }
@@ -117,6 +121,9 @@ function Invoke-RestoreArm {
             throw 'restore-arm: stage=package cause=interfaces_not_loaded'
         }
     }
+    # Three samples must fit before 38 s, so this disposable arm bounds each
+    # serial CIM query to a second; ram-sample.ps1 keeps its own pinned value.
+    $script:RamSampleQuerySeconds = 1
     $exe = [IO.Path]::GetFullPath($ExePath)
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'restore-arm: stage=package cause=missing_exe' }
     $rootDir = [IO.Path]::GetFullPath($Root)
@@ -197,12 +204,18 @@ function Invoke-RestoreArm {
         for ($index = 0; $index -lt 3; $index++) {
             if ($index -gt 0) { Start-Sleep -Seconds 1 }
             if ($proc.HasExited) { throw 'restore-arm: stage=measure cause=exited' }
+            # Readings take time and the CIM timeout is best effort, so the clock is
+            # re-read after each read before acceptance (35 s start, 38 s sample).
             if ($clock.Elapsed.TotalSeconds -ge 35) { throw 'restore-arm: stage=measure cause=sample_deadline' }
-            if (-not (Test-RestoreArmEvidence @evidence -Step 0 -Active 1 -Stage measure)) { throw 'restore-arm: stage=measure cause=evidence_changed' }
+            $proven = [bool](Test-RestoreArmEvidence @evidence -Step 0 -Active 1 -Stage measure)
+            if ($clock.Elapsed.TotalSeconds -ge 35) { throw 'restore-arm: stage=measure cause=sample_deadline' }
+            if (-not $proven) { throw 'restore-arm: stage=measure cause=evidence_changed' }
             try { $reading = Measure-RamTree -RootId $started } catch { throw 'restore-arm: stage=measure cause=sample_failed' }
             if ($proc.HasExited) { throw 'restore-arm: stage=measure cause=exited' }
-            if (-not (Test-RestoreArmEvidence @evidence -Step 0 -Active 1 -Stage measure)) { throw 'restore-arm: stage=measure cause=evidence_changed' }
             if ($clock.Elapsed.TotalSeconds -ge 38) { throw 'restore-arm: stage=measure cause=sample_deadline' }
+            $proven = [bool](Test-RestoreArmEvidence @evidence -Step 0 -Active 1 -Stage measure)
+            if ($clock.Elapsed.TotalSeconds -ge 38) { throw 'restore-arm: stage=measure cause=sample_deadline' }
+            if (-not $proven) { throw 'restore-arm: stage=measure cause=evidence_changed' }
             $samples += $reading
         }
         foreach ($sample in $samples) {
