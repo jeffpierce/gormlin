@@ -96,6 +96,13 @@ export async function dagStopFinished(ctx) {
       throw new Error(`dag-stop-finished: after Stop sleep ${LEFTOVER}=${afterStop.leftover} sleep ${RUNNING}=${afterStop.running}; this probe needs the finished task's command still alive, or the wake half cannot be observed`);
     }
 
+    // The gate before EVENT 2: the external end is simulated only after Stop is saved as a NEW fence (run_stop.go:25
+    // initializes disposition stop_requested; already_stopping/already_terminal/none are not it) AND the active
+    // task's command is gone. Otherwise the wake half would run on a run that was never stopped, and prove nothing.
+    if (stopRecord?.disposition !== 'stop_requested' || afterStop.running !== 0) {
+      throw new Error(`dag-stop-finished: before the external end the Stop must be saved with disposition stop_requested and sleep ${RUNNING} gone; got disposition=${stopRecord ? JSON.stringify(stopRecord.disposition) : 'no DAG run Stop admitted record'} sleep ${RUNNING}=${afterStop.running}; not ending sleep ${LEFTOVER}`);
+    }
+
     // EVENT 2 -- the leftover command ends, ended by the runner the way CI ends a command: the same exact
     // `pkill -fx "sleep 804"` this harness already uses (reap). Stop did not kill it; that was recorded above.
     const t2 = ctx.log.mark();
@@ -124,7 +131,7 @@ export async function dagStopFinished(ctx) {
     report(ctx, 'dag-stop-finished', t1, {
       event1_stop_before: `sleep ${LEFTOVER}=${counts.leftover} sleep ${RUNNING}=${counts.running} alive before the press`,
       event1_stop_saved: stopRecord
-        ? `run_id=${stopRecord.run_id} command_id=${stopRecord.command_id} disposition=${stopRecord.disposition || '(new fence)'} tasks_cancelled=${stopRecord.tasks_cancelled} run_state=${stopRecord.run_state} log_clock=${logClockMs(t1, stopRecord)}ms`
+        ? `run_id=${stopRecord.run_id} command_id=${stopRecord.command_id} disposition=${stopRecord.disposition} tasks_cancelled=${stopRecord.tasks_cancelled} run_state=${stopRecord.run_state} log_clock=${logClockMs(t1, stopRecord)}ms`
         : 'NO "DAG run Stop admitted" record within 8 s',
       event1_press_served: bridge ? 'DAG control served (the press reached the host)' : 'no DAG control served line within 1 s',
       event1_commands_after_stop: `sleep ${LEFTOVER}=${afterStop.leftover} sleep ${RUNNING}=${afterStop.running}; the active command went in ${activeGone ? `${Math.round(activeGone - t1.mono)} ms` : 'NO bounded wait (25 s)'}`,
@@ -141,7 +148,7 @@ export async function dagStopFinished(ctx) {
         ? `job_id=${controlJob.job_id} delivery=${controlDelivery ? controlDelivery.state : 'NO delivery record within 20 s'} turn=${controlTurn ? `a chat request carried its text ${Math.round(controlTurn - t3.mono)} ms after it was started` : 'NO turn within 20 s'}`
         : 'NO control background command admission within 20 s',
     }, {
-      'the Stop was saved as a new fence (DAG run Stop admitted)': stopRecord !== null && stopRecord.disposition !== 'already_stopping' && stopRecord.disposition !== 'already_terminal',
+      'the Stop was saved as a new fence (DAG run Stop admitted, disposition stop_requested)': stopRecord?.disposition === 'stop_requested',
       "the active task's command ended": afterStop.running === 0,
       'the leftover ended when the runner ended it': leftoverGone !== null,
       "the finished task's result was published (wake_enrolled)": delivery?.state === 'wake_enrolled',
