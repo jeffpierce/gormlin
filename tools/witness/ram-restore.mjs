@@ -106,21 +106,28 @@ const bodiless = (req) => {
   return req.headers['transfer-encoding'] === undefined;
 };
 
+function checkHeaders(socket) {
+  if (!used.has(socket) && socket.bytesRead > 0) {
+    failed = true;
+    writeToken('stage=serve cause=incomplete_headers');
+  }
+}
+
 function shutdown(code) {
   if (closing) return;
   closing = true;
   if (lifetime !== null) clearTimeout(lifetime);
-  if (server === null || !server.listening) process.exit(failed ? 1 : code);
-  server.close(() => process.exit(failed ? 1 : code));
-  // A bare preconnect must not hold a clean stop open; a served socket closes
-  // itself after its response. But a socket that sent bytes without completing
-  // headers is an incomplete request: latch it, then stop waiting for it.
+  const finish = () => {
+    // Node can close the server before the last idle socket's close handler runs.
+    for (const socket of sockets) checkHeaders(socket);
+    process.exit(failed ? 1 : code);
+  };
+  if (server === null || !server.listening) return finish();
+  server.close(finish);
+  // Reap bare preconnects without failure; let served sockets finish normally.
   const reap = setTimeout(() => {
     for (const socket of sockets) {
-      if (!used.has(socket) && socket.bytesRead > 0) {
-        failed = true;
-        writeToken('stage=serve cause=incomplete_headers');
-      }
+      checkHeaders(socket);
       if (!used.has(socket)) socket.destroy();
     }
   }, 500);
@@ -253,13 +260,7 @@ server.maxRequestsPerSocket = 1;
 server.on('connection', (socket) => {
   sockets.add(socket);
   socket.on('close', () => {
-    // Node can close an incomplete-header socket on its own (idle or header
-    // timeout); those bytes still never got an answer, so latch it before the
-    // bookkeeping forgets the socket. Zero bytes is a permitted speculative one.
-    if (!used.has(socket) && socket.bytesRead > 0) {
-      failed = true;
-      writeToken('stage=serve cause=incomplete_headers');
-    }
+    checkHeaders(socket);
     sockets.delete(socket);
     used.delete(socket);
   });
