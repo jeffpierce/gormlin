@@ -153,7 +153,10 @@ export async function quota805(ctx) {
     if (!HEX_ID.test(attemptId)) problems.push(`job_attempt_id is not a real 32-hex attempt id: ${clamp(attemptId)}`);
     if (jobId && fileId !== jobId) problems.push(`the result's job_id ${jobId} is not the job file's ${fileId || 'missing file'}`);
     if (attemptId && fileAttempt && fileAttempt !== attemptId) problems.push(`the result's job_attempt_id ${attemptId} is not the job file's ${fileAttempt}`);
-    if ((waiterAtModel ?? envelope?.body?.waiter?.state) !== 'transferred') problems.push(`the durable waiter is ${clamp(String(waiterAtModel ?? envelope?.body?.waiter?.state))} (want transferred)`);
+    // The mock cancels immediately. Settlement changes the state to terminal but keeps both transfer ids.
+    const durable = envelope?.body?.waiter;
+    if (!['transferred', 'terminal'].includes(durable?.state) || !HEX_ID.test(durable?.transfer_receipt_id) ||
+        !transferred || durable.transfer_command_id !== transferred.command_id) problems.push('no matching durable transfer receipt and command');
     if (r?.waiter_state !== 'transferred') problems.push(`the result's waiter_state is ${clamp(String(r?.waiter_state))} (want transferred)`);
     if (r?.job_state !== 'running') problems.push(`the result's job_state is ${clamp(String(r?.job_state))} (want running: the command was still running when the model was told)`);
     if (!reasons.includes('job_quota')) problems.push(`output_loss_reasons ${clamp(JSON.stringify(reasons))} (want job_quota)`);
@@ -191,9 +194,9 @@ export async function quota805(ctx) {
       job: `${jobId} attempt=${attemptId}`,
       job_file: job ? path.basename(job.file) : 'none',
       job_file_first_state: firstState,
-      job_state_when_model_told: stateAtModel,
+      job_state_at_sample: stateAtModel,
       job_states_observed: statesSeen.map((s) => `${s.state}@${s.at}ms`).join(' -> '),
-      durable_waiter_when_model_told: waiterAtModel,
+      durable_waiter_at_sample: waiterAtModel,
       transferred_line: transferred ? `job_id=${transferred.job_id} wait_ms=${transferred.wait_ms} command_id=${transferred.command_id}` : 'no foreground waiter transferred line',
       quota_loss_line: lossLine ? `reason=${lossLine.reason} retained_bytes=${lossLine.retained_bytes} reserved_bytes=${lossLine.reserved_bytes} limit_bytes=${lossLine.limit_bytes}` : 'no job_quota loss line',
       notice, route,
