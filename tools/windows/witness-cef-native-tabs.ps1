@@ -42,7 +42,7 @@ function Read-ServerState([string]$path) {
         if ($line -cmatch '^http://127\.0\.0\.1:[1-9][0-9]{0,4}/native/[0-9a-f]{32}/A$') { if (-not $state.url) { $state.url = $text } }
         elseif ($text -match '^PAGE ([AB]:(?:clean|dirty):(?:visible|hidden):(?:true|false))$') { $state.pages += $Matches[1] }
         elseif ($text -match '^RESULT (OK:\d{1,10}:\d{1,10}:\d{1,10}|FAIL:[a-z0-9_.:-]{1,64})$') { $state.result = $Matches[1] }
-        elseif ($text -match '^(TIMEOUT|ERROR)') { $state.other += $text }
+        elseif ($text -cmatch '^(TIMEOUT|ERROR)\b') { $state.other += $Matches[1] }
     }
     $state.pages = @($state.pages | Select-Object -Unique)
     return $state
@@ -60,8 +60,9 @@ function Read-TraceRows([string]$path) {
     foreach ($line in $lines) {
         $text = "$line".Trim()
         if ($text -match '^TAB ([a-z-]{2,15}) (\d{1,10}) (\d{1,10}) (\d{1,10}) (\d{1,20}) (\d{1,20}) ([AB-]) ([01])$') {
-            $rows += [pscustomobject]@{ n = $index; event = $Matches[1]; cef = [int]$Matches[2]; original = [int]$Matches[3];
-                slot = [int]$Matches[4]; hwnd = [long]$Matches[5]; parent = [long]$Matches[6]; tag = $Matches[7]; direct = [int]$Matches[8] }
+            # The shim writes signed C ints as unsigned decimals, including -1 as 4294967295.
+            $rows += [pscustomobject]@{ n = $index; event = $Matches[1]; cef = [long]$Matches[2]; original = [long]$Matches[3];
+                slot = [long]$Matches[4]; hwnd = [long]$Matches[5]; parent = [long]$Matches[6]; tag = $Matches[7]; direct = [int]$Matches[8] }
         }
         $index++
     }
@@ -156,25 +157,26 @@ try {
         # after the exit, not at the poll that saw it.
         $state = Read-ServerState $serverOut
         $pages = @($state.pages); $result = $state.result; $other = @($state.other)
+        # Keep the server evidence even if the native trace cannot be read.
+        foreach ($body in @($pages | Select-Object -First 12)) { Write-Host ('D PAGE {0}' -f $body) }
+        if ($result) { Write-Host ('D RESULT {0}' -f $result) }
+        foreach ($line in @($other | Select-Object -First 2)) { Write-Host ('D OTHER {0}' -f $line) }
         $traceRows = Read-TraceRows $tracePath
-        # Print the collected scalars before judging: a failure keeps its evidence.
         foreach ($row in @($traceRows | Select-Object -First 24)) {
             Write-Host ('E TAB {0} {1} {2} {3} {4} {5} {6} {7}' -f $row.event, $row.cef, $row.original, $row.slot, $row.hwnd, $row.parent, $row.tag, $row.direct)
         }
         if ($traceRows.Count -gt 24) { Write-Host ('E COUNT {0}' -f $traceRows.Count) }
-        foreach ($body in @($pages | Select-Object -First 12)) { Write-Host ('D PAGE {0}' -f $body) }
-        foreach ($line in @($other | Select-Object -First 2)) { Write-Host ('D OTHER {0}' -f $line) }
 
         $loadA = @($traceRows | Where-Object { $_.event -ceq 'load' -and $_.tag -ceq 'A' })
         $loadB = @($traceRows | Where-Object { $_.event -ceq 'load' -and $_.tag -ceq 'B' })
-        $a = if ($loadA.Count -eq 1) { [int]$loadA[0].cef } else { -1 }
-        $b = if ($loadB.Count -eq 1) { [int]$loadB[0].cef } else { -1 }
+        $a = if ($loadA.Count -eq 1) { $loadA[0].cef } else { -1 }
+        $b = if ($loadB.Count -eq 1) { $loadB[0].cef } else { -1 }
         # A CEF browser, not an extension tab id: the load tags are the only join.
         # Exactly one load row per tag, counted before any deduplication: two rows
         # for one tag leave the join ambiguous whatever their ids say.
         if ($loadA.Count -eq 0 -or $loadB.Count -eq 0) { Judge 'cef-tags' 'missing' ('rows={0}/{1}' -f $loadA.Count, $loadB.Count) }
         elseif ($loadA.Count -ne 1 -or $loadB.Count -ne 1) { Judge 'cef-tags' 'fail' ('rows={0}/{1}' -f $loadA.Count, $loadB.Count) }
-        elseif ($a -le 0 -or $b -le 0) { Judge 'cef-tags' 'missing' ('a={0} b={1}' -f $a, $b) }
+        elseif ($a -le 0 -or $b -le 0 -or $a -gt [int]::MaxValue -or $b -gt [int]::MaxValue) { Judge 'cef-tags' 'missing' ('a={0} b={1}' -f $a, $b) }
         elseif ($a -eq $b) { Judge 'cef-tags' 'fail' 'same-id' }
         else { Judge 'cef-tags' 'pass' ('a={0} b={1}' -f $a, $b) }
         # If the app's own default window creation carried either tagged URL to its
@@ -192,7 +194,7 @@ try {
         if ($aDone.Count -eq 0 -or $loadA.Count -eq 0 -or $aClose.Count -eq 0) { Judge 'a-slot' 'missing' 'line-gap' }
         else {
             $detail = ('{0}/{1}/{2}' -f $aDone[0].slot, $loadA[0].slot, $aClose[0].slot)
-            if ($aDone[0].slot -gt 0 -and $aDone[0].slot -eq $loadA[0].slot -and $loadA[0].slot -eq $aClose[0].slot) { Judge 'a-slot' 'pass' $detail }
+            if ($aDone[0].slot -gt 0 -and $aDone[0].slot -le [int]::MaxValue -and $aDone[0].slot -eq $loadA[0].slot -and $loadA[0].slot -eq $aClose[0].slot) { Judge 'a-slot' 'pass' $detail }
             else { Judge 'a-slot' 'fail' $detail }
         }
         if ($b -le 0 -or $bCreate.Count -eq 0) { Judge 'b-original' 'missing' }
@@ -272,7 +274,8 @@ try {
         elseif ($fails.Count -gt 0) { 'FAIL:' + $fails[0] }
         elseif ($absent.Count -gt 0) { 'INCONCLUSIVE:' + $absent[0] } else { 'PASS' }
 } catch {
-    Write-Host ('HARNESS ' + $_.Exception.GetType().Name)
+    Write-Host ('HARNESS {0} ScriptLineNumber={1} offset={2}' -f $_.Exception.GetType().Name,
+        [int]$_.InvocationInfo.ScriptLineNumber, [int]$_.InvocationInfo.OffsetInLine)
     $verdict = 'FAIL:harness'
 } finally {
     foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
