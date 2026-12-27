@@ -1,12 +1,14 @@
 # Evidence readers for arm C (ram-arm.ps1 dot-sources this file). Nothing here
 # prints logs, paths, URLs or app error text; callers report stage tokens.
 #
+# This supports sampled process memory for the loaded, selected layout with
+# successful recorded readbacks. Logs cannot prove uninterrupted visibility.
 # Evidence read (never substituted, per the contract):
 #   cef.host.start              platform=windows sandbox_enabled startup_complete
 #   browser initial navigation  restored true
 #   browser tab restore issued  tab_id set exactly the saved remainder
 #   browser wiring ready
-#   browser native visibility   last readback for tab-0, actual true
+#   browser native visibility   tab-0 true at readiness and on every later readback
 #   <root>/acks-<launch>.txt    exactly the ACK digits the arm can produce
 #   window-layout.json          rewritten after the seed, exact ids, active tab
 
@@ -96,26 +98,8 @@ function Read-RamArmFinalLog([string]$Path, $Observed, $FinalClock) {
     return $whole
 }
 
-# Compare the original zoned slog stamp, not a PowerShell-localized date.
-# File order alone cannot separate buffered evidence from a shutdown hide.
-function Test-RamArmAfterSample([string]$Line, [int]$Index, $Replay) {
-    $doc = $null
-    try {
-        $doc = [Text.Json.JsonDocument]::Parse($Line, [Text.Json.JsonDocumentOptions]::new())
-        $stamp = $doc.RootElement.GetProperty('time')
-        if ($stamp.GetString() -cnotmatch '(Z|[+-]\d\d:\d\d)$') { throw 'no_zone' }
-        $utc = $stamp.GetDateTimeOffset().UtcDateTime
-    } catch { throw 'ram-arm: stage=final_gates cause=visibility_time' }
-    finally { if ($null -ne $doc) { $doc.Dispose() } }
-    if (($null -ne $Replay.LastUtc -and $utc -lt $Replay.LastUtc) -or $utc -gt $Replay.ExitUtc -or
-        ($Index -lt $Replay.ReadyCount -and $utc -gt $Replay.ReadyUtc) -or
-        ($Index -lt $Replay.LiveCount -and $utc -gt $Replay.SampleEndUtc)) {
-        throw 'ram-arm: stage=final_gates cause=visibility_order'
-    }
-    $Replay.LastUtc = $utc
-    return $utc -gt $Replay.SampleEndUtc
-}
-
+# Replay the entire log. ReadyCount marks the end of the observed ready prefix;
+# even a shutdown readback after that prefix can invalidate the arm.
 function Add-RamArmRows($Rows, [string]$Text, [string]$Stage = 'gates', $FinalClock = $null, $Observed = $null, $Replay = $null) {
     if (-not $Text) { return }
     if ($null -ne $Observed) { [void]$Observed.Append($Text) }
@@ -130,17 +114,20 @@ function Add-RamArmRows($Rows, [string]$Text, [string]$Stage = 'gates', $FinalCl
         if ($row.msg -cin 'diag.file_sink_overflow', 'diag.log.write_recovered', 'diag.log.reopened') {
             throw 'ram-arm: stage=read cause=log_loss'
         }
-        if ($row.msg -cin 'browser native visibility readback', 'browser native visibility readback failed') {
+        if ($row.msg -ceq 'browser stage zoom observation unavailable') {
+            throw "ram-arm: stage=$Stage cause=zoom_observation_unavailable"
+        }
+        if ($row.msg -ceq 'browser stage hide failed') {
+            throw "ram-arm: stage=$Stage cause=hide_failed"
+        }
+        if ($row.msg -ceq 'browser native visibility readback failed') {
+            throw "ram-arm: stage=$Stage cause=visibility_readback_failed"
+        }
+        if ($row.msg -ceq 'browser native visibility readback') {
             if ($row.tab_id -isnot [string] -or -not $row.tab_id) { throw "ram-arm: stage=$Stage cause=visibility_identity" }
-            if ($row.tab_id -ceq 'tab-0') {
-                if ($null -ne $Replay -and (Test-RamArmAfterSample $trim $index $Replay)) { continue }
-                if ($row.msg -ceq 'browser native visibility readback failed') {
-                    throw "ram-arm: stage=$Stage cause=visibility_readback_failed"
-                }
-                if ($null -ne $Replay -and $index -ge $Replay.ReadyCount -and
-                    ($row.actual -isnot [bool] -or -not $row.actual)) {
-                    throw 'ram-arm: stage=final_gates cause=visibility_lost'
-                }
+            if ($row.tab_id -ceq 'tab-0' -and $null -ne $Replay -and $index -ge $Replay.ReadyCount -and
+                ($row.actual -isnot [bool] -or -not $row.actual)) {
+                throw 'ram-arm: stage=final_gates cause=visibility_lost'
             }
         }
         [void]$Rows.Add($row)
