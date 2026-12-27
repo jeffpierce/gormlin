@@ -7,6 +7,7 @@ send-now
 dag-stop
 dag-stop-all
 dag-stop-jobs
+dag-stop-finished
 dag-cancel-task
 compact-in-place
 browser-download
