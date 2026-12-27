@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -40,9 +41,18 @@ func (w *windowStartup) startAfterPublish(normal *windowNormal, c *normalComposi
 		"browser_phase_b_deferred", normal.browser.startupDeferred(),
 		"conversation_id", string(w.d.standing.ConversationID),
 		"elapsed_ms_since_process_start", bootClock.sinceProcessStart().Milliseconds())
+	ramWitness := os.Getenv(ramRestoreDirEnv) != "" // scratch RAM-restore witness only
 	if normal.browser.startupDeferred() {
 		w.workers.Add(1)
-		go func() { defer w.workers.Done(); normal.browser.runDeferredStartup(w.ctx) }()
+		go func() {
+			defer w.workers.Done()
+			normal.browser.runDeferredStartup(w.ctx)
+			if ramWitness {
+				w.runRAMRestoreWitness(w.ctx, normal.browser) // after phase B, same tracked goroutine
+			}
+		}()
+	} else if ramWitness {
+		w.afterPublishTask("ram_restore_witness", func() { w.runRAMRestoreWitness(w.ctx, normal.browser) })
 	}
 	w.startBootBackground() // jobs index + full child assignments (boot_background.go)
 	// nil keeps the worktree age policy off (worktree_sweep.go)

@@ -132,6 +132,16 @@ jobs:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-prefix }}${{ github.sha }}
 
+      # Scratch RAM-restore witness on the package the sandbox witness left.
+      - name: Packaged Windows restore RAM arms
+        if: matrix.go == 'pinned'
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'gormlin-sandbox-package/unpacked/gormlin.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "the restore RAM arms need the unpacked package the sandbox witness left; it is missing" }
+          ./tools/windows/witness-ram-restore.ps1 -ExePath $exe
+
   app:
     name: app
     runs-on: ubuntu-24.04

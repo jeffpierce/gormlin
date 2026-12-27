@@ -35,6 +35,9 @@ func savedActiveID(tabs []seam.BrowserTab, id string) string {
 // page, and anything that is not a web address, restores exactly as before, and
 // the row is left untouched then. ticket stays nil until activation dispatches.
 func deferSavedTab(tab *browserTabState, saved seam.BrowserTab, activeID string) bool {
+	if ramRestoreEager() { // scratch RAM-restore witness: restore every tab eagerly, before any mutation
+		return false
+	}
 	if tab == nil || saved.ID == "" || activeID == "" || saved.ID == activeID {
 		return false
 	}
