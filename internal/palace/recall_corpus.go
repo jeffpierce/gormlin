@@ -45,6 +45,9 @@ type recallCorpus struct {
 	size, poolSize recallCorpusSize
 	baseBytes      int64
 	sized          bool
+
+	// walk is the graph walk index of the claims (recall_corpus_walk.go).
+	walk *graphWalkSlot
 }
 
 // recallCorpusKey is everything a corpus build reads. filter is the whole pool
@@ -169,7 +172,7 @@ func (s *RecallService) buildRecallCorpus(ctx context.Context, view View, normal
 	}
 	log.Debug("recall_pool", "scanned", scanned, "pool", len(pool), "excluded_authority", excludedCount)
 	corpus := &recallCorpus{authorityClaims: authorityClaims, graphClaims: graphClaims, pool: pool,
-		scanned: scanned, excluded: excludedCount, stats: NewFieldStats(), anchors: NewAnchorIndex(),
+		scanned: scanned, excluded: excludedCount, stats: NewFieldStats(), anchors: NewAnchorIndex(), walk: &graphWalkSlot{},
 		excludedSet: excluded}
 	corpus.stats.Rebuild(ordered)
 	corpus.anchors.Rebuild(ordered)

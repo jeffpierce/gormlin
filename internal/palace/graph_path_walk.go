@@ -88,6 +88,20 @@ func walkSemanticPaths(
 	fanoutCap int,
 	visitedNodeCap int,
 ) (walkResult, error) {
+	return walkSemanticPathsOver(seeds, walkBuildAdjacency(edges), policy, fanoutCap, visitedNodeCap)
+}
+
+// walkSemanticPathsOver is the walk over an adjacency built earlier by
+// walkBuildAdjacency. The walk only reads it, so one built for a saved state of
+// the database serves every walk of that state, and the walk's own work follows
+// the seeds and what they reach.
+func walkSemanticPathsOver(
+	seeds []NodeRef,
+	adjacency map[NodeRef][]walkCandidate,
+	policy GraphWalkPolicy,
+	fanoutCap int,
+	visitedNodeCap int,
+) (walkResult, error) {
 	if policy == nil {
 		return walkResult{}, errWalkPolicyRequired
 	}
@@ -126,7 +140,6 @@ func walkSemanticPaths(
 	}
 	result.VisitedNodes = len(visited)
 
-	adjacency := walkBuildAdjacency(edges)
 	for depth := 0; len(frontier) > 0; depth++ {
 		sort.SliceStable(frontier, func(left, right int) bool {
 			return frontier[left].node.String() < frontier[right].node.String()

@@ -22,7 +22,7 @@ package palace
 //
 //   - The walk reads EDGE ROWS ONLY, so the crosslink rules let it treat an
 //     unchanged GraphRevision as fresh across a Digest change. This service still
-//     acquires the current View per call — it retains no derived state, so there
+//     acquires the current View per call — its one retained index (graph_expand_index.go) is keyed by the whole Generation, so there
 //     is nothing for that allowance to save — and reports the GraphRevision it
 //     ran at so a consumer that caches may apply the allowance itself.
 //   - The receipt's admission vocabulary has exactly two bases
@@ -89,25 +89,22 @@ func (svc *GraphContextService) Expand(ctx context.Context, database string, see
 	defer view.Release()
 
 	policy := NewGraphExpansionPolicy(intent)
-	edges, refused, err := liftViewSemanticEdges(ctx, view, database)
+	derived := similarityDerivedFor(ctx, svc.source, view)
+	// The claims of the whole database, lifted, scoped and grouped by node, are
+	// the same for every call at this saved state: built once (graph_expand_index.go).
+	index, err := svc.expandIndex(ctx, view, database, intent == AuthorityIntentCurrent, derived)
 	if err != nil {
 		svc.expandDiagnostic(database, view.Generation(), started, "cancelled", "context_cancelled", intent, 0, 0)
 		return GraphExpandResult{}, err
 	}
-	// Under current intent an archived memory is never walked to or through and
-	// spends no cap (Jeff 2026-12-01 14:00 PT, "Hide on current"); historical
-	// keeps every row.
-	edges, skippedArchived := recallScopedClaims(view, database, edges, intent == AuthorityIntentCurrent)
-	derived := similarityDerivedFor(ctx, svc.source, view)
-	edges = append(edges, derived.claims(database)...)
-	classCounts := graphClaimClassCounts(edges)
+	refused, skippedArchived, classCounts := index.refusedLifts, index.skippedArchived, index.counts()
 	seeds, err := expandSeedNodes(view, database, seedIDs)
 	if err != nil {
 		svc.expandDiagnostic(database, view.Generation(), started, "refused", "seed_unliftable", intent, 0, 0)
 		return GraphExpandResult{}, graphExpandRefused(err.Error(), "seed_unliftable")
 	}
 
-	walk, err := WalkGraphExpansion(seeds, edges, policy, fanoutCap, visitedNodeCap)
+	walk, err := walkSemanticPathsOver(seeds, index.adjacency, policy, fanoutCap, visitedNodeCap)
 	if err != nil {
 		svc.expandDiagnostic(database, view.Generation(), started, "refused", "walk_bound_invalid", intent, 0, 0)
 		return GraphExpandResult{}, graphExpandRefused(err.Error(), "walk_bound_invalid")

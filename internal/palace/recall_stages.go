@@ -43,6 +43,7 @@ type recallLocal struct {
 	authorityOut    RecallAuthorityOutput
 	expanded        []RecallGraphExpandedItem
 	graphBundle     *GraphPackedBundle
+	corpus          *recallCorpus
 	authorityClaims []ClassedSemanticEdge
 	graphClaims     []ClassedSemanticEdge
 	intent          AuthorityIntent
@@ -71,7 +72,7 @@ func (s *RecallService) runLocalArms(ctx context.Context, op string, view View, 
 	if err != nil {
 		return local, err
 	}
-	local.authorityClaims, local.graphClaims = corpus.authorityClaims, corpus.graphClaims
+	local.authorityClaims, local.graphClaims, local.corpus = corpus.authorityClaims, corpus.graphClaims, corpus
 	local.pool, local.scanned, local.excluded = corpus.pool, corpus.scanned, corpus.excluded
 	log.Debug("recall_artifacts", "pool", len(corpus.pool), "terms", corpus.stats.TotalDocuments(), "anchors", len(corpus.pool), "reused", reused)
 
@@ -223,11 +224,13 @@ func (s *RecallService) applyExpansion(ctx context.Context, local *recallLocal, 
 	// Stored rows of every walkable class plus the similarity projection's
 	// derived "similar" edges, current at this View (Option C).
 	derived := similarityDerivedFor(ctx, s.source, local.view)
-	claims := append(append([]ClassedSemanticEdge(nil), local.graphClaims...), derived.claims(local.database)...)
-	claims, skippedArchived := recallScopedClaims(local.view, local.database, claims, normalized.Filter.Archive == seam.PalaceRecallArchiveActive)
-	counts := graphClaimClassCounts(claims)
+	// The claims, their scope and their grouping by node are the corpus's, built
+	// once per saved state (graph_walk_index.go), as are its statistics and anchors.
+	index := local.corpus.walkIndex(local.view, local.database, derived, normalized.Filter.Archive == seam.PalaceRecallArchiveActive)
+	skippedArchived, counts := index.skippedArchived, index.counts()
 	expanded, bundle := ApplyGraphStage(ctx, local.view, local.database, local.pool, local.accepted,
-		local.intent, local.authorityClaims, claims, normalized.Opts, cohort, vector, s.log)
+		local.intent, local.authorityClaims, index.adjacency, normalized.Opts, cohort, vector,
+		local.corpus.stats, local.corpus.anchors, s.log)
 	local.expanded, local.graphBundle = expanded, bundle
 	packed, tokens := 0, 0
 	if bundle != nil {

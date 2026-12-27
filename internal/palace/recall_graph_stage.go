@@ -63,7 +63,7 @@ type RecallGraphExpandedItem struct {
 // only — the caller appends them after results, never reorders results
 // itself, matching the contract's "may never rewrite or reorder the
 // flat-plus-authority prefix."
-func ApplyGraphStage(ctx context.Context, view View, database string, pool map[int64]Memory, results []FusedCandidate, intent AuthorityIntent, authorityClaims, graphClaims []ClassedSemanticEdge, opts seam.RecallOptions, cohort VectorCohort, vector []float32, log *slog.Logger) ([]RecallGraphExpandedItem, *GraphPackedBundle) {
+func ApplyGraphStage(ctx context.Context, view View, database string, pool map[int64]Memory, results []FusedCandidate, intent AuthorityIntent, authorityClaims []ClassedSemanticEdge, adjacency map[NodeRef][]walkCandidate, opts seam.RecallOptions, cohort VectorCohort, vector []float32, stats *FieldStats, anchors *AnchorIndex, log *slog.Logger) ([]RecallGraphExpandedItem, *GraphPackedBundle) {
 	if !opts.GraphExpand {
 		return nil, nil
 	}
@@ -105,7 +105,7 @@ func ApplyGraphStage(ctx context.Context, view View, database string, pool map[i
 		return nil, failedGraphExpansion("no_eligible_seeds")
 	}
 
-	walk, err := WalkGraphExpansion(seedRefs, graphClaims, NewGraphExpansionPolicy(intent), graphExpansionFanout, graphExpansionVisitedNodes)
+	walk, err := walkSemanticPathsOver(seedRefs, adjacency, NewGraphExpansionPolicy(intent), graphExpansionFanout, graphExpansionVisitedNodes)
 	if err != nil {
 		if log != nil {
 			log.Warn("palace recall graph expansion skipped", "module", string(seam.ModulePalaceRecall), "database", database, "cause", err.Error())
@@ -115,7 +115,7 @@ func ApplyGraphStage(ctx context.Context, view View, database string, pool map[i
 	if len(walk.Nodes) == 0 {
 		return nil, completedEmptyGraphExpansion(walk)
 	}
-	queryCandidates, err := graphStageQueryCandidates(ctx, view, pool, cohort, opts.Query, vector)
+	queryCandidates, err := graphStageQueryCandidates(ctx, view, pool, stats, anchors, cohort, opts.Query, vector)
 	if err != nil {
 		if log != nil {
 			log.Warn("palace recall graph expansion evidence build failed", "module", string(seam.ModulePalaceRecall), "database", database, "cause", err.Error())

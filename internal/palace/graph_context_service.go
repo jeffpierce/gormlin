@@ -11,6 +11,7 @@ package palace
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 )
 
@@ -22,6 +23,9 @@ import (
 type GraphContextService struct {
 	source ProjectionSource
 	log    *slog.Logger
+	// expandSlots holds, per database, the expand index of its newest saved
+	// state (graph_expand_index.go).
+	expandSlots sync.Map
 }
 
 // NewGraphContextService constructs a service over source. A nil logger

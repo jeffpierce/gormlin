@@ -156,7 +156,7 @@ func (s *RecallService) deriveRecallCorpus(ctx context.Context, prev *recallCorp
 		return out, nil
 	}
 	poolSize.owned += goMapBytes(len(pool), 8, memoryValueBytes) - goMapBytes(len(prev.pool), 8, memoryValueBytes)
-	corpus := &recallCorpus{authorityClaims: authority, graphClaims: graph, pool: pool, scanned: view.MemoryCount(),
+	corpus := &recallCorpus{walk: &graphWalkSlot{}, authorityClaims: authority, graphClaims: graph, pool: pool, scanned: view.MemoryCount(),
 		excluded: countExcluded(view, excluded, normalized.Filter), stats: stats, anchors: anchors,
 		source: mark, excludedSet: excluded, poolSize: poolSize, baseBytes: prev.baseBytes}
 	out.overlay, out.apply = stats.overlaid(), time.Since(started)
@@ -180,7 +180,7 @@ func (s *RecallService) deriveRecallCorpus(ctx context.Context, prev *recallCorp
 // mark the new engine's (the same maps, so the same bytes).
 func (c *recallCorpus) restamped(view View, mark *recallEngineMark) *recallCorpus {
 	next := *c
-	next.source = mark
+	next.source, next.walk = mark, &graphWalkSlot{}
 	gen := view.Generation()
 	next.coverage.Generation.Sequence, next.coverage.Generation.Digest = gen.Sequence, gen.Digest
 	if c.coverage.Projection != nil {
