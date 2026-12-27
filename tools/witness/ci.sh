@@ -20,6 +20,26 @@ if perl tools/witness/limit.pl 420 "$@" >"$d/output.txt" 2>&1
 then echo "ok      $s $(( $(date +%s) - start ))s"; mv "$d" "$out/ci/"
 else echo "FAILED  $s $(( $(date +%s) - start ))s"
 fi'
+# TRACE812/FETCH812: temporary evidence for quit-after-fetch, removed with the probe. Prints nothing else
+# and changes no exit status. It is a trap so a failure before the failure summary below still shows it: the
+# CEF trace lands in the scenario's own stderr log (lib.mjs:116) and the witness's count line in output.txt,
+# whose last 40 lines the failure summary keeps. A scenario that ended well has been moved to ci/.
+probe() {
+  for f in "$out/ci/quit-after-fetch/gormlin-stderr.log" "$out/failed/quit-after-fetch/gormlin-stderr.log"; do
+    if [ -f "$f" ]; then
+      awk '/^TRACE812/ { print; if (++n == 80) exit }' "$f" || true
+      break
+    fi
+  done
+  for f in "$out/ci/quit-after-fetch/output.txt" "$out/failed/quit-after-fetch/output.txt"; do
+    if [ -f "$f" ]; then
+      awk '/FETCH812/ { print; if (++m == 20) exit }' "$f" || true
+      break
+    fi
+  done
+  return 0
+}
+trap probe EXIT
 # One at a time per processor: GitHub's Linux runners have 4, its Macs 3.
 grep -v '^#' tools/witness/ci-scenarios.txt | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I '{}' sh -c "$one" one '{}' "$out"
 [ "$(uname -s)" != Darwin ] || sh -c "$one" one mac-window "$out"
