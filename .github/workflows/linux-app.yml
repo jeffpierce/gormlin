@@ -1,0 +1,39 @@
+name: linux-app
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  app:
+    name: linux app (${{ matrix.code }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [pr308, main]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ matrix.code == 'main' && 'main' || 'fix/refusals-out' }}
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libx11-dev libxext-dev libglib2.0-dev
+          git log --oneline -1
+          sh tools/build-linux.sh
+          git rev-parse HEAD > "$RUNNER_TEMP/commit.txt"
+          tar -C "$(ls -d ~/.cache/gormlin-linux-build-*/package | tail -1)" -czf "$RUNNER_TEMP/gormlin-linux.tar.gz" Gormlin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-app-${{ matrix.code }}
+          path: |
+            ${{ runner.temp }}/gormlin-linux.tar.gz
+            ${{ runner.temp }}/commit.txt
+          compression-level: 0
+          retention-days: 7
