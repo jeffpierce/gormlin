@@ -104,14 +104,15 @@ func place(_ part: String, _ lines: [VNRecognizedTextObservation]) -> CGPoint? {
 }
 
 // Looks at the whole screen until the answer is there. What it saw stays in <name>.png. macOS may ask at any time whether
-// the app, or GitHub's own service on its Macs, may look for devices on the network: a person answers that, and clicks once
-// more if the question took the click.
+// GitHub's own service on its Macs may look for devices on the network: a person answers that, and clicks once more if the
+// question took the click. It must not ask that about Gormlin, which looks for none (gormlin_bugs:833).
 func look<T>(_ name: String, _ what: String, _ answer: ([VNRecognizedTextObservation]) -> T?) -> T {
   var last = "nothing", asked = false
   let found = until(40, "\(name): \(what); last seen: \(last)") { () -> T? in
     guard let image = picture(screen, "\(name).png") else { return nil }
     let lines = textLines(image)
     last = words(lines)
+    if last.range(of: "Gormlin.{1,3}to find", options: .regularExpression) != nil { fail("\(name): macOS asks whether Gormlin may find devices on local networks: \(last)") }
     if place("on local networks", lines) != nil, let no = place("t Allow", lines) {
       print("\(name): macOS asks about devices on the local network; answered Don't Allow")
       press(no)
@@ -198,6 +199,10 @@ func save(_ link: String, _ file: String) {
   print("saved: \(saved.path)")
   files.append(saved)
 }
+
+// A site by its name: looking the name up must not make macOS ask about the local network. Every later look would see it.
+run("/usr/bin/open", "-a", app, "https://example.com/")
+see("0-site-by-name", ["Example Domain", "https://example.com"])
 
 openFirstPage()
 save("Save an ordinary file", "plainfile.txt")
