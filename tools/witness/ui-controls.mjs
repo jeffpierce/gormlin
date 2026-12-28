@@ -35,9 +35,11 @@ import { compactBrief } from './compact-brief.mjs';
 import { workFolder } from './work-folder.mjs';
 import { boardClose, dagShortId, execMissingFolder, fileNameDownload } from './small-2.mjs';
 import { heartbeatEditPause } from './heartbeat-edit-pause.mjs';
+import { macFirstRun } from './mac-first-run.mjs';
 import { phase1Queue, phase1Stop, phase1Fetch, phase1Checkpoint, phase1Stall, phase1FetchId, phase1Escape, phase1QueueSibling, phase1Progress } from './phase1.mjs';
 
 scenarios['first-day'] = firstDay;
+scenarios['mac-first-run'] = macFirstRun;
 scenarios['phone-resume'] = phoneResume;
 scenarios['hidden-screenshot'] = hiddenScreenshot;
 scenarios['agent-typing'] = agentTyping;
