@@ -39,10 +39,12 @@ jobs:
         if: always()
         timeout-minutes: 8
         run: |
+          [ "$(uname -s)" != Darwin ] || swiftc -o "$RUNNER_TEMP/person" tools/witness/person.swift
           if [ "$(uname -s)" = Darwin ]; then pkg=$PWD/dist/Gormlin.app/Contents/MacOS; else pkg=$(ls -d ~/.cache/gormlin-linux-build-*/package/Gormlin | tail -1); fi
-          node tools/witness/own-window.mjs "$pkg" "$HOME/gormlin-witness-out/witness-typed" "$RUNNER_TEMP/out/window"
+          node tools/witness/own-window.mjs "$pkg" "$HOME/gormlin-witness-out/witness-typed" "$RUNNER_TEMP/out/window" "$RUNNER_TEMP/person"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: typed-${{ matrix.os }}
           path: ${{ runner.temp }}/out
+
