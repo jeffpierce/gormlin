@@ -105,16 +105,16 @@ func place(_ part: String, _ lines: [VNRecognizedTextObservation]) -> CGPoint? {
 
 // Looks at the whole screen until the answer is there. What it saw stays in <name>.png. macOS may ask at any time whether
 // GitHub's own service on its Macs may look for devices on the network: a person answers that, and clicks once more if the
-// question took the click. It must not ask that about Gormlin, which looks for none (gormlin_bugs:833).
+// question took the click. Asked about anything else it fails: Gormlin looks for no devices (gormlin_bugs:833).
 func look<T>(_ name: String, _ what: String, _ answer: ([VNRecognizedTextObservation]) -> T?) -> T {
   var last = "nothing", asked = false
   let found = until(40, "\(name): \(what); last seen: \(last)") { () -> T? in
     guard let image = picture(screen, "\(name).png") else { return nil }
     let lines = textLines(image)
     last = words(lines)
-    if last.range(of: "Gormlin.{1,3}to find", options: .regularExpression) != nil { fail("\(name): macOS asks whether Gormlin may find devices on local networks: \(last)") }
     if place("on local networks", lines) != nil, let no = place("t Allow", lines) {
-      print("\(name): macOS asks about devices on the local network; answered Don't Allow")
+      if last.range(of: "hosted.{0,2}compute", options: [.regularExpression, .caseInsensitive]) == nil { fail("\(name): macOS asks about devices on the local network, and not for GitHub's service: \(last)") }
+      print("\(name): macOS asks for GitHub's service about devices on the local network; answered Don't Allow: \(last)")
       press(no)
       asked = true
       return nil
