@@ -60,14 +60,9 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
   // The Child agents roster reads on its own: only pushes that can change a child row read its pages again.
   const { roster, rosterLoading, refresh: refreshRoster } = useBoardRoster(client, active, operations);
   const [jobs, setJobs] = useState<readonly JobRecord[]>([]);
-  const [setupSnapshot, setSetupSnapshot] = useState<{ client: HostClient; jobs: readonly OllamaSetupJob[]; staleIds: readonly string[] }>();
+  const [setupSnapshot, setSetupSnapshot] = useState<{ client: HostClient; jobs: readonly OllamaSetupJob[] }>();
   const setupSnapshotRef = useRef(setupSnapshot);
   const setupJobs = setupSnapshot?.client === client ? setupSnapshot.jobs : [];
-  const setupStaleIds = setupSnapshot?.client === client ? setupSnapshot.staleIds : [];
-  const setupIsCurrent = useCallback((job: OllamaSetupJob) => {
-    const current = setupSnapshotRef.current;
-    return current?.client === client && !current.staleIds.includes(job.job_id) && current.jobs.some((item) => item === job);
-  }, [client]);
   const [beats, setBeats] = useState<readonly { readonly schedule: HeartbeatSchedule; readonly occurrence: HeartbeatOccurrence }[]>([]);
   const [goalRows, setGoalRows] = useState<readonly BoardRow[]>([]);
   const [readClient, setReadClient] = useState<HostClient>();
@@ -95,7 +90,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     const jobs1 = guard('jobs', readBoardJobs(client), (read) => { setJobs(read.rows); noteNewest(read.rows, read.nextCursor); });
     const setup1 = readSetupJobs(client).then((value) => {
       if (sequence !== readSequence.current) return;
-      if (value) { const next = { client, jobs: value, staleIds: [] as string[] }; setupSnapshotRef.current = next; setSetupSnapshot(next); setSetupReading(false); }
+      if (value) { const next = { client, jobs: value }; setupSnapshotRef.current = next; setSetupSnapshot(next); setSetupReading(false); }
       else if (setupSnapshotRef.current?.client !== client) {
         // Nothing read yet: the host's first read is still running. Show that; the host pushes onboarding.local when it finishes.
         setSetupReading(true);
@@ -103,8 +98,6 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
       reportBoardReadRecovered('setup');
     }, (cause) => {
       if (sequence !== readSequence.current) return;
-      const current = setupSnapshotRef.current;
-      if (current?.client === client) { const next = { ...current, staleIds: current.jobs.map((job) => job.job_id) }; setupSnapshotRef.current = next; setSetupSnapshot(next); }
       reportBoardReadFailure('setup', readFailureCause(cause));
     });
     // Goals refresh in this same loop as every other kind (the Board has no goal event to follow).
@@ -193,7 +186,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
   }, [client, read, refreshRuns, refreshRoster]);
 
   const acknowledgeSetup = useCallback(async (job: OllamaSetupJob) => {
-    if (!setupIsCurrent(job) || setupAcknowledgmentBlocked(job)) return;
+    if (setupAcknowledgmentBlocked(job)) return;
     const key = `setup:${job.job_id}`;
     setFileBusy((current) => new Set(current).add(key));
     setFileErrors((current) => { const next = { ...current }; delete next[key]; return next; });
@@ -205,7 +198,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     } finally {
       setFileBusy((current) => { const next = new Set(current); next.delete(key); return next; });
     }
-  }, [client, read, archived, setupIsCurrent]);
+  }, [client, read, archived]);
 
   /** Pause or resume the goal behind a Board row through the goal owner's own commands. */
   const goalAction = useCallback(async (row: BoardRow, action: 'pause' | 'resume') => {
@@ -227,7 +220,6 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
 
   /** Archive or delete the job file behind a Recent row, then refresh every list that showed it. */
   const fileAction = useCallback(async (row: BoardRow, verb: 'Archive' | 'Delete') => {
-    if (row.setupJob && !setupIsCurrent(row.setupJob)) return;
     if (!row.jobId) return;
     setFileBusy((current) => new Set(current).add(row.key));
     setFileErrors((current) => { const next = { ...current }; delete next[row.key]; return next; });
@@ -241,13 +233,13 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
       await read(); refreshRuns(); archived.changed();
       setFileBusy((current) => { const next = new Set(current); next.delete(row.key); return next; });
     }
-  }, [client, read, refreshRuns, archived, setupIsCurrent, forgetOlder]);
+  }, [client, read, refreshRuns, archived, forgetOlder]);
 
   const split = useMemo(() => splitRows(rows, recentPages.limit), [rows, recentPages.limit]);
   const { olderLeft, reading: readingOlder, error: olderError, showMore } = recentPages;
   const recentMore = { more: split.recentTotal > split.recent.length || olderLeft, reading: readingOlder, error: olderError,
     showMore: () => showMore(split.recentTotal) };
-  return { ...split, recentMore, loading: readClient !== client, busy, stopErrors, stop, goalAction, fileBusy, fileErrors, archived, setupJobs, setupReading, rosterLoading, setupStaleIds, setupIsCurrent, acknowledgeSetup,
+  return { ...split, recentMore, loading: readClient !== client, busy, stopErrors, stop, goalAction, fileBusy, fileErrors, archived, setupJobs, setupReading, rosterLoading, acknowledgeSetup,
     retryFile: (key: string) => { const failed = failedFiles.current.get(key); if (failed) void fileAction(failed.row, failed.verb); },
     archive: (row: BoardRow) => fileAction(row, 'Archive'), remove: (row: BoardRow) => fileAction(row, 'Delete') };
 }

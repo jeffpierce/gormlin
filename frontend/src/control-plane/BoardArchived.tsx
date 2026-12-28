@@ -3,7 +3,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { BoardOrphanSidecars } from './BoardOrphanSidecars';
 import type { ArchivedJob } from '../bridge/generated/jobFiles.gen';
 import type { useArchivedJobs } from './useArchivedJobs';
-import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
 import { RowMenuName, useRowMenu } from '../primitives/menu';
 import { bindRowMenu } from '../primitives/menu/rowMenuTypes';
 import { archivedRowMenu } from './boardRowMenu';
@@ -14,7 +13,7 @@ import { groupByMonth, isMonthlyArchiveJob } from '../shell/archiveMonths';
 type Archived = ReturnType<typeof useArchivedJobs>;
 const KIND_WORD: Readonly<Record<string, string>> = { command: 'Command job', dag: 'Job run', goal: 'Goal', child: 'Child agent', embedding_setup: 'Ollama setup' };
 
-function ArchivedRow({ job, archived, onOpenConversation, setupJob, setupIsCurrent }: { job: ArchivedJob; archived: Archived; onOpenConversation: (id: string) => Promise<void>; setupJob?: OllamaSetupJob; setupIsCurrent: (job: OllamaSetupJob) => boolean }) {
+function ArchivedRow({ job, archived, onOpenConversation }: { job: ArchivedJob; archived: Archived; onOpenConversation: (id: string) => Promise<void> }) {
   const [confirming, setConfirming] = useState(false);
   const confirmDescription = useId();
   const deleteButton = useRef<HTMLButtonElement>(null);
@@ -28,7 +27,6 @@ function ArchivedRow({ job, archived, onOpenConversation, setupJob, setupIsCurre
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const busy = archived.busy.has(job.id);
-  const setupStale = job.kind === 'embedding_setup' && (!setupJob || !setupIsCurrent(setupJob));
   const name = job.title || job.id;
   const openParent = async () => {
     setOpening(true); setOpenError('');
@@ -36,10 +34,9 @@ function ArchivedRow({ job, archived, onOpenConversation, setupJob, setupIsCurre
     catch (error) { setOpenError(error instanceof Error ? error.message : 'Could not open the parent conversation.'); }
     finally { setOpening(false); }
   };
-  const canAct = () => job.kind !== 'embedding_setup' || (setupJob !== undefined && setupIsCurrent(setupJob));
   const menu = useRowMenu({ surface: 'board', kind: `archived_${job.kind}`, state: job.state, id: job.id, label: `${KIND_WORD[job.kind] ?? 'Job'} actions for ${name}` },
-    bindRowMenu(archivedRowMenu({ kind: job.kind, id: job.id, ownerConversationId: job.owner_conversation_id, busy, setupStale, confirming, opening }), {
-      open_parent: () => { void openParent(); }, unarchive: () => { if (canAct()) void archived.unarchive(job.id); }, delete: () => setConfirming(true),
+    bindRowMenu(archivedRowMenu({ kind: job.kind, id: job.id, ownerConversationId: job.owner_conversation_id, busy, confirming, opening }), {
+      open_parent: () => { void openParent(); }, unarchive: () => { void archived.unarchive(job.id); }, delete: () => setConfirming(true),
       copy_id: () => copyFromRowMenu(job.id, job.kind === 'dag' ? 'run ID' : 'job ID', 'board') }));
   return <li className="boardWork__archivedRow" aria-label={`${name}, ${KIND_WORD[job.kind] ?? job.kind}, ${job.state}`} {...menu.rowProps}>
     <div className="boardWork__line">
@@ -48,10 +45,10 @@ function ArchivedRow({ job, archived, onOpenConversation, setupJob, setupIsCurre
       <span className="boardWork__task">Last updated <time dateTime={job.updated_at}>{new Date(job.updated_at).toLocaleString()}</time>{job.archived_at && <>, archived <time dateTime={job.archived_at}>{new Date(job.archived_at).toLocaleDateString()}</time></>}</span>
       <div className="boardWork__actions">
         {confirming
-          ? <><button ref={confirmButton} type="button" className="boardWork__danger" disabled={busy || setupStale} onClick={() => { setConfirming(false); if (canAct()) void archived.remove(job.id, isMonthlyArchiveJob(job) ? job.month : undefined); }} aria-label={`Confirm delete ${name}`} aria-describedby={confirmDescription}>{job.kind === 'dag' ? 'Delete run' : 'Delete for good'}</button>
+          ? <><button ref={confirmButton} type="button" className="boardWork__danger" disabled={busy} onClick={() => { setConfirming(false); void archived.remove(job.id, isMonthlyArchiveJob(job) ? job.month : undefined); }} aria-label={`Confirm delete ${name}`} aria-describedby={confirmDescription}>{job.kind === 'dag' ? 'Delete run' : 'Delete for good'}</button>
             <button type="button" onClick={() => setConfirming(false)}>Keep</button></>
-          : <><button type="button" disabled={busy || setupStale} onClick={() => { if (job.kind !== 'embedding_setup' || (setupJob && setupIsCurrent(setupJob))) void archived.unarchive(job.id); }} aria-label={`Unarchive ${name}`}>{busy ? 'Working…' : 'Unarchive'}</button>
-            <button ref={deleteButton} type="button" disabled={busy || setupStale} onClick={() => setConfirming(true)} aria-label={`Delete ${name}`}>Delete</button></>}
+          : <><button type="button" disabled={busy} onClick={() => { void archived.unarchive(job.id); }} aria-label={`Unarchive ${name}`}>{busy ? 'Working…' : 'Unarchive'}</button>
+            <button ref={deleteButton} type="button" disabled={busy} onClick={() => setConfirming(true)} aria-label={`Delete ${name}`}>Delete</button></>}
       </div>
     </div>
     {confirming && <p id={confirmDescription}>{job.kind === 'dag' ? <>Delete {name} and its log? A record of its actions will be kept to recognize retries. It may include the original task instructions.</> : <>Delete {name} and its log for good?</>}</p>}
@@ -83,11 +80,9 @@ function ExactChildReview({ job, onOpenConversation }: { job: ArchivedJob; onOpe
 
 /** Archived jobs, read when opened, on focus and on Refresh, grouped by month (newest first) with Delete this month.
  * Unarchive returns a job to Recent jobs. */
-const noSetupJob = () => false;
-
-export function BoardArchived({ archived, onOpenConversation, setupJobs = [], setupIsCurrent = noSetupJob, storage = false }: {
+export function BoardArchived({ archived, onOpenConversation, storage = false }: {
   archived: Archived; onOpenConversation: (id: string) => Promise<void>;
-  setupJobs?: readonly OllamaSetupJob[]; setupIsCurrent?: (job: OllamaSetupJob) => boolean; storage?: boolean;
+  storage?: boolean;
 }) {
   const jobs = (archived.page?.jobs ?? []).filter((job) => !storage || isMonthlyArchiveJob(job));
   const [reviewID, setReviewID] = useState('');
@@ -112,7 +107,7 @@ export function BoardArchived({ archived, onOpenConversation, setupJobs = [], se
       {jobs.length > 0 && <ul>{groupByMonth(jobs, (job) => job.month).map((group) => <li key={group.month} className="archiveMonth">
         <ArchiveMonthHeader month={group.month} shown={group.rows.length} noun="archived child agents, runs, and goals"
           disabled={archived.loading || archived.loadingMore || archived.monthBusy} onDelete={group.rows.some(isMonthlyArchiveJob) ? archived.removeMonth : undefined} />
-        <ul>{group.rows.map((job) => <ArchivedRow key={job.id} job={job} archived={archived} onOpenConversation={onOpenConversation} setupJob={setupJobs.find((item) => item.job_id === job.id && item.archived)} setupIsCurrent={setupIsCurrent} />)}</ul>
+        <ul>{group.rows.map((job) => <ArchivedRow key={job.id} job={job} archived={archived} onOpenConversation={onOpenConversation} />)}</ul>
       </li>)}</ul>}
       {!storage && <BoardOrphanSidecars archived={archived} />}
       {archived.page?.has_more && <button type="button" disabled={archived.loading || archived.loadingMore} onClick={() => void archived.loadMore()}>{archived.loadingMore ? 'Loading…' : 'Load more archived jobs'}</button>}

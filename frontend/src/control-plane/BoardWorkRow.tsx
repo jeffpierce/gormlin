@@ -22,7 +22,6 @@ export interface BoardWorkRowProps {
   readonly stopError?: string;
   readonly fileBusy?: boolean;
   readonly fileError?: string;
-  readonly setupStale?: boolean;
   readonly onArchive?: (row: BoardRow) => void;
   readonly onDelete?: (row: BoardRow) => void;
   readonly selected: boolean;
@@ -34,7 +33,7 @@ export interface BoardWorkRowProps {
 }
 
 /** One 44px Board row: glyph, name, state word, current task, progress, elapsed, and the action cell. */
-export function BoardWorkRow({ client, row, now, recent = false, pending, stopError, fileBusy = false, fileError, setupStale = false, onArchive, onDelete, selected, onOpenConversation, onStop, onSelectRun, onGoalAction, onAcknowledgeSetup }: BoardWorkRowProps) {
+export function BoardWorkRow({ client, row, now, recent = false, pending, stopError, fileBusy = false, fileError, onArchive, onDelete, selected, onOpenConversation, onStop, onSelectRun, onGoalAction, onAcknowledgeSetup }: BoardWorkRowProps) {
   const [confirming, setConfirming] = useState(false);
   const confirmDescription = useId();
   const deleteButton = useRef<HTMLButtonElement>(null);
@@ -63,7 +62,7 @@ export function BoardWorkRow({ client, row, now, recent = false, pending, stopEr
   const elapsed = !row.live && !row.endedAt ? '—' : elapsedText(row.startedAt, row.endedAt, now);
   // The row's menu offers its buttons' actions under the buttons' own conditions, plus its ids.
   const menu = useRowMenu({ surface: 'board', kind: row.kind, state: row.state.kind, id: row.runId ?? row.jobId ?? row.key, label: `${KIND_LABEL[row.kind]} actions for ${row.name}` },
-    bindRowMenu(boardRowMenu(row, { recent, pending, fileBusy, setupStale, goalActions: Boolean(onGoalAction), fileActions: Boolean(onArchive && onDelete), confirming, opening }), {
+    bindRowMenu(boardRowMenu(row, { recent, pending, fileBusy, goalActions: Boolean(onGoalAction), fileActions: Boolean(onArchive && onDelete), confirming, opening }), {
       show_run: () => { if (row.runId) onSelectRun(row.runId); }, open_conversation: () => { void open(); },
       pause_goal: () => onGoalAction?.(row, 'pause'), resume_goal: () => onGoalAction?.(row, 'resume'), stop: () => onStop(row),
       archive: () => onArchive?.(row), delete: () => setConfirming(true),
@@ -95,12 +94,12 @@ export function BoardWorkRow({ client, row, now, recent = false, pending, stopEr
         <span className="gormlin-visually-hidden" role="status" aria-live="polite" aria-atomic="true">{pendingText}</span>
         {/* A job worker has no job file of its own: its run is what is archived or deleted. */}
         {recent && row.kind === 'dag-worker' && row.runId && <button type="button" onClick={() => onSelectRun(row.runId!)} aria-label={`Show the run ${row.name} worked in`}>Show run</button>}
-        {recent && row.jobId && onArchive && onDelete && !confirming && <><button type="button" disabled={fileBusy || setupStale} onClick={() => onArchive(row)} aria-label={`Archive ${row.name}`}>{fileBusy ? 'Working…' : 'Archive'}</button>
-          <button ref={deleteButton} type="button" disabled={fileBusy || setupStale} onClick={() => setConfirming(true)} aria-label={`Delete ${row.name}`}>Delete</button></>}
+        {recent && row.jobId && onArchive && onDelete && !confirming && <><button type="button" disabled={fileBusy} onClick={() => onArchive(row)} aria-label={`Archive ${row.name}`}>{fileBusy ? 'Working…' : 'Archive'}</button>
+          <button ref={deleteButton} type="button" disabled={fileBusy} onClick={() => setConfirming(true)} aria-label={`Delete ${row.name}`}>Delete</button></>}
       </div>
     </div>
     {recent && row.jobId && confirming && <div className="boardWork__fileActions"><span id={confirmDescription}>{row.kind === 'dag-run' ? <>Delete {row.name} and its log? A record of its actions will be kept to recognize retries. It may include the original task instructions.</> : <>Delete {row.name} and its log for good?</>}</span>
-      <button ref={confirmButton} type="button" className="boardWork__danger" disabled={fileBusy || setupStale} onClick={() => { setConfirming(false); onDelete?.(row); }} aria-label={`Confirm delete ${row.name}`} aria-describedby={confirmDescription}>{row.kind === 'dag-run' ? 'Delete run' : 'Delete for good'}</button>
+      <button ref={confirmButton} type="button" className="boardWork__danger" disabled={fileBusy} onClick={() => { setConfirming(false); onDelete?.(row); }} aria-label={`Confirm delete ${row.name}`} aria-describedby={confirmDescription}>{row.kind === 'dag-run' ? 'Delete run' : 'Delete for good'}</button>
       <button type="button" onClick={() => setConfirming(false)}>Keep</button></div>}
     {row.goal && (row.goal.latestProgress || row.goal.steps.length > 0 || row.goal.runs.length > 0) && <details className="boardWork__goalDetail">
       <summary>Progress, steps and Jobs for {row.name}</summary>
@@ -109,7 +108,7 @@ export function BoardWorkRow({ client, row, now, recent = false, pending, stopEr
       <GoalRuns runs={row.goal.runs} runsMore={row.goal.runsMore} onOpenRun={onSelectRun} />
     </details>}
     {row.cutOffRun && <BoardCutOffRun client={client} run={row.cutOffRun} />}
-    {row.setupJob && onAcknowledgeSetup && <BoardSetupReview job={row.setupJob} busy={fileBusy} stale={setupStale} onAcknowledge={onAcknowledgeSetup} />}
+    {row.setupJob && onAcknowledgeSetup && <BoardSetupReview job={row.setupJob} busy={fileBusy} onAcknowledge={onAcknowledgeSetup} />}
     {[openError, stopError, fileError].filter(Boolean).map((message, index) => <p className="boardSurface__error" role="alert" key={index}>{message}</p>)}
     {menu.element}
   </li>;

@@ -25,7 +25,7 @@ function Table({ rows, recent, props, now }: { rows: readonly BoardRow[]; recent
   const { client, work, selectedRunId, detailOpen, onOpenConversation, onSelectRun } = props;
   return <div className="boardWork__table"><div className="boardWork__header" aria-hidden="true">{HEADER.map((text, index) => <span key={index}>{text}</span>)}</div>
     <ul>{rows.map((row) => <BoardWorkRow key={row.key} client={client} row={row} now={now} recent={recent} pending={work.busy.get(row.key)} stopError={work.stopErrors[row.key]}
-      fileBusy={work.fileBusy.has(row.key)} fileError={work.fileErrors[row.key]} setupStale={Boolean(row.setupJob && !work.setupIsCurrent(row.setupJob))} onArchive={(item) => void work.archive(item)} onDelete={(item) => void work.remove(item)}
+      fileBusy={work.fileBusy.has(row.key)} fileError={work.fileErrors[row.key]} onArchive={(item) => void work.archive(item)} onDelete={(item) => void work.remove(item)}
       selected={detailOpen && row.runId !== undefined && row.kind === 'dag-run' && row.runId === selectedRunId} onOpenConversation={onOpenConversation} onStop={(item) => void work.stop(item)} onGoalAction={(item, action) => void work.goalAction(item, action)} onAcknowledgeSetup={(job) => void work.acknowledgeSetup(job)} onSelectRun={onSelectRun} />)}</ul></div>;
 }
 
@@ -49,6 +49,6 @@ export function BoardWorkLists(props: BoardWorkListsProps) {
       <p className="boardSurface__error" role="alert" key={key}>{message} <button type="button" disabled={work.fileBusy.has(key)} onClick={() => work.retryFile(key)}>Retry</button></p>)}
     {work.rosterLoading && <p className="boardWork__note" role="status">{work.rosterLoading}</p>}
     {work.setupReading && <p className="boardWork__note" role="status">Reading setup history…</p>}
-    <BoardArchived archived={work.archived} onOpenConversation={props.onOpenConversation} setupJobs={work.setupJobs} setupIsCurrent={work.setupIsCurrent} />
+    <BoardArchived archived={work.archived} onOpenConversation={props.onOpenConversation} />
   </>;
 }
