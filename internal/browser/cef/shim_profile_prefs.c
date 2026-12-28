@@ -22,9 +22,15 @@
  * downloads when they're done" setting, and with it off the partial view has
  * no items and Chrome does not open the bubble.
  *
+ * safebrowsing.enabled is turned off because Chrome's check of a downloaded
+ * archive or program reports it to sb-ssl.google.com by itself. Google answers
+ * this build's key ("dummytoken") with HTTP 400, so the check never protected
+ * anyone.
+ *
  * The secure profile (in memory) additionally turns off password saving and
  * auto sign-in, address and card autofill, and the download bubble, so no
- * Chrome feature offers to keep what the operator types or downloads there. */
+ * Chrome feature offers to keep what the operator types or downloads there. The
+ * download check is off there too. */
 
 cef_value_t* (*p_cef_value_create)(void);
 
@@ -33,13 +39,13 @@ typedef struct {
   char cause[160];
 } pref_result_t;
 
-static pref_result_t g_reauth, g_download_bubble;
+static pref_result_t g_reauth, g_download_bubble, g_download_check;
 
 /* Secure-profile preferences, in the order shim_secure_pref_status reports. */
 static const char* const g_secure_names[SHIM_SECURE_PREF_COUNT] = {
     "credentials_enable_service", "credentials_enable_autosignin",
     "autofill.profile_enabled", "autofill.credit_card_enabled",
-    "download_bubble.partial_view_enabled"};
+    "download_bubble.partial_view_enabled", "safebrowsing.enabled"};
 static pref_result_t g_secure[SHIM_SECURE_PREF_COUNT];
 
 static void record(pref_result_t* r, int status, const char* cause) {
@@ -102,6 +108,7 @@ void shim_profile_prefs_apply(cef_request_context_t* context) {
   shim_proxy_clear_stale(context);
   set_bool_pref(context, "password_manager.biometric_authentication_filling", 1, &g_reauth);
   set_bool_pref(context, "download_bubble.partial_view_enabled", 0, &g_download_bubble);
+  set_bool_pref(context, "safebrowsing.enabled", 0, &g_download_check);
 }
 
 void shim_secure_prefs_apply(cef_request_context_t* context) {
@@ -125,6 +132,10 @@ int shim_profile_reauth_status(char* cause, int cause_len) {
 
 int shim_profile_download_bubble_status(char* cause, int cause_len) {
   return read_result(&g_download_bubble, cause, cause_len);
+}
+
+int shim_profile_download_check_status(char* cause, int cause_len) {
+  return read_result(&g_download_check, cause, cause_len);
 }
 
 int shim_secure_pref_status(int index, char* cause, int cause_len) {

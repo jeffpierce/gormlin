@@ -13,7 +13,7 @@ import "C"
 var securePrefNames = [...]string{
 	"secure_credentials_enable_service", "secure_credentials_enable_autosignin",
 	"secure_autofill_profile_enabled", "secure_autofill_credit_card_enabled",
-	"secure_download_bubble_partial_view_enabled",
+	"secure_download_bubble_partial_view_enabled", "secure_safebrowsing_enabled",
 }
 
 // securePrefFields reports each secure-profile preference as "off" when Chrome

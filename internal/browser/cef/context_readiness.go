@@ -52,12 +52,14 @@ func (h *Host) waitRequestContexts(parent context.Context) error {
 		if state&requestContextReadyMask == requestContextReadyMask {
 			reauth, reauthCause := profileReauth()
 			bubble, bubbleCause := profileDownloadBubble()
+			check, checkCause := profileDownloadCheck()
 			secure, secureOff := securePrefFields()
 			h.log.Info("cef.request_contexts.ready", append([]any{"module", moduleBrowser,
 				"receipt", true, "content_ready", true, "shell_ready", true, "secure_ready", true,
 				"profile_dark", profileDark,
 				"password_reauth", reauth, "password_reauth_cause", reauthCause,
 				"chrome_download_bubble", bubble, "chrome_download_bubble_cause", bubbleCause,
+				"google_download_check", check, "google_download_check_cause", checkCause,
 				"stale_site_relay", staleRelay(),
 				"wait_ms", time.Since(started).Milliseconds()}, secure...)...)
 			if staleRelay() == "not_cleared" {
@@ -75,6 +77,10 @@ func (h *Host) waitRequestContexts(parent context.Context) error {
 			if bubble != "auto_open_off" {
 				h.log.Warn("cef.download_bubble.not_suppressed", "effect", "chromium_download_bubble_may_show", "module", moduleBrowser,
 					"state", bubble, "cause", bubbleCause)
+			}
+			if check != "off" {
+				h.log.Warn("cef.download_check.not_off", "effect", "google_is_told_of_downloads", "module", moduleBrowser,
+					"state", check, "cause", checkCause)
 			}
 			if err := h.settleChromiumAtStart(); err != nil {
 				return fmt.Errorf("cef: initial page-permission reset: %w", err)

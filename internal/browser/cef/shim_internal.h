@@ -224,14 +224,15 @@ int shim_views_input_enabled(int handle);
 void shim_views_request_close(int handle);
 void shim_views_install_drag_handler(cef_client_t* client);
 
-/* shim_profile_prefs.c: content-profile password and download-bubble
- * preferences, and the secure profile's no-retention preferences. */
+/* shim_profile_prefs.c: content-profile password, download-bubble and
+ * download-check preferences, and the secure profile's no-retention preferences. */
 extern cef_value_t* (*p_cef_value_create)(void);
 void shim_profile_prefs_apply(cef_request_context_t* context);
 void shim_secure_prefs_apply(cef_request_context_t* context);
 int shim_profile_reauth_status(char* cause, int cause_len); /* 0 none, 1 set, 2 rejected */
 int shim_profile_download_bubble_status(char* cause, int cause_len); /* same codes */
-#define SHIM_SECURE_PREF_COUNT 5
+int shim_profile_download_check_status(char* cause, int cause_len); /* same codes */
+#define SHIM_SECURE_PREF_COUNT 6
 int shim_secure_pref_status(int index, char* cause, int cause_len); /* same codes */
 
 extern cef_app_t* g_app;
