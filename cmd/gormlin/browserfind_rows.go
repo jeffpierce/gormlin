@@ -21,6 +21,8 @@ const (
 	findRowsPoll = 16 * time.Millisecond
 	// findRowsDraw is how long a page may take to draw the rows scrolled to.
 	findRowsDraw = 2 * time.Second
+	// findRowsBack is how long the way back to where the page stood may take.
+	findRowsBack = 500 * time.Millisecond
 )
 
 // tabFind is one tab's search in the find bar.
@@ -110,8 +112,9 @@ func (b *browserWiring) walkRows(ctx context.Context, handle cef.Handle, find *t
 	back := func(outcome string, err error) (string, error) {
 		restore, cancel := context.WithTimeout(context.Background(), keyboardActionTimeout)
 		defer cancel()
-		_, backErr := b.findRows(restore, handle, "back", query, forward)
-		return outcome, errors.Join(err, backErr)
+		_, backErr := b.pollRows(restore, handle, "back", query, forward, findRowsBack)
+		_, dropErr := b.findRows(restore, handle, "drop", query, forward)
+		return outcome, errors.Join(err, backErr, dropErr)
 	}
 	for {
 		*steps++
@@ -119,7 +122,7 @@ func (b *browserWiring) walkRows(ctx context.Context, handle cef.Handle, find *t
 		if err != nil {
 			return back("stopped", err)
 		}
-		read, err := b.readRows(ctx, handle, query, forward)
+		read, err := b.pollRows(ctx, handle, "read", query, forward, findRowsDraw)
 		if err != nil {
 			return back("stopped", err)
 		}
@@ -142,10 +145,10 @@ func (b *browserWiring) walkRows(ctx context.Context, handle cef.Handle, find *t
 	}
 }
 
-// readRows waits until the page has drawn the rows, then looks through them. A
-// stretch that stays empty is passed over after findRowsDraw.
-func (b *browserWiring) readRows(ctx context.Context, handle cef.Handle, query string, forward bool) (dom.FindRowsAnswer, error) {
-	limit := time.Now().Add(findRowsDraw)
+// pollRows calls a step until the page has drawn what it needs. A stretch that
+// stays empty is passed over after the given time.
+func (b *browserWiring) pollRows(ctx context.Context, handle cef.Handle, op, query string, forward bool, within time.Duration) (dom.FindRowsAnswer, error) {
+	limit := time.Now().Add(within)
 	poll := time.NewTicker(findRowsPoll)
 	defer poll.Stop()
 	for {
@@ -154,7 +157,7 @@ func (b *browserWiring) readRows(ctx context.Context, handle cef.Handle, query s
 			return dom.FindRowsAnswer{}, ctx.Err()
 		case <-poll.C:
 		}
-		answer, err := b.findRows(ctx, handle, "read", query, forward)
+		answer, err := b.findRows(ctx, handle, op, query, forward)
 		if err != nil || !answer.Waiting || time.Now().After(limit) {
 			return answer, err
 		}

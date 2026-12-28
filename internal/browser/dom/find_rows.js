@@ -4,7 +4,7 @@
 //   start  remember the scroller and where it stands
 //   move   scroll on so that the last row read stands at the edge of the visible part; past the end, once, to the other end
 //   read   once the rows are drawn: look for the text in those not read yet, and put the caret where it begins
-//   back   put the scroller where it was and forget it
+//   back   put the row that stood at the top of the visible part there again; called until it stands
 //   drop   forget it
 (function (op, query, dir) {
   const KEY = Symbol.for('gormlin.find');
@@ -47,14 +47,28 @@
     const box = scroller();
     if (!box) return answer({ partial: false });
     const texts = contents(box).filter((c) => c.text), last = texts[dir > 0 ? texts.length - 1 : 0];
-    window[KEY] = { box, origin: box.scrollTop, moved: 0, turned: false, edge: last?.node, edgeText: last?.node.data, drawn: '' };
+    // Rows get their real height only when they are drawn, so the same scroll place shows another row afterwards: the
+    // place is kept as a row and how far below the top edge it stood.
+    const top = edges(box).top, seen = texts.filter((c) => c.bottom > top), first = seen.find((c) => c.node.data.trim().length > 7) ?? seen[0];
+    window[KEY] = { box, origin: box.scrollTop, first: first?.node.data, below: first ? first.top - top : 0, moved: 0, turned: false, edge: last?.node, edgeText: last?.node.data, drawn: '' };
     return answer({ partial: true });
   }
   const s = window[KEY];
   if (!s || !s.box.isConnected) return answer({ done: true });
   const { box } = s, view = edges(box);
   const scroll = (top) => box.scrollTo({ top, behavior: 'instant' });
-  if (op === 'back') { scroll(s.origin); delete window[KEY]; return answer({}); }
+  // How far the remembered row stands from its place; null when it is not drawn.
+  const astray = (all) => {
+    const by = all.filter((c) => c.text && c.node.data === s.first).map((c) => c.top - view.top - s.below);
+    return by.length ? by.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a)) : null;
+  };
+  if (op === 'back') {
+    const by = s.returning ? astray(contents(box)) : null;
+    if (by !== null && Math.abs(by) < 1) { delete window[KEY]; return answer({}); }
+    s.returning = true;
+    scroll(by === null ? s.origin : box.scrollTop + by);
+    return answer({ waiting: true });
+  }
   if (op === 'drop') { delete window[KEY]; return answer({}); }
   // A list may use one row's node again for another row; then the text is another one.
   const known = s.edge && box.contains(s.edge) && s.edge.data === s.edgeText;
@@ -78,6 +92,8 @@
   const settled = here === s.drawn, empty = hole(all, view.top, view.bottom) > box.clientHeight / 2;
   s.drawn = here;
   if (!settled || empty) return answer({ waiting: true, empty });
+  const by = astray(all);
+  if (by !== null) s.origin = box.scrollTop + by;
   // The new rows as one text: letters without case and accents, any space as one, a new line where a block ends.
   const letters = [], places = [];
   const fold = (c) => c.normalize('NFKD').replace(/\p{M}|\u00ad/gu, '').toLowerCase().replace(/\s/g, ' ');

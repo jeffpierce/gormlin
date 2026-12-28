@@ -12,7 +12,7 @@ const lines = Array.from({ length: 900 }, (_, i) => `<p>Line ${i + 1}. ${HITS[i 
 const page = (name, style, body, script = '') => `<!doctype html><meta charset="utf-8"><title>${name}</title>
   <style>body { margin: 0; background: #14161b; color: #d6d9e0; font: 16px/24px sans-serif } p { margin: 0; padding: 0 16px } ${style}</style>${body}<script>onerror = (what) => { navigator.sendBeacon('/state', JSON.stringify({ page: '${name}', seen: [], error: what })); };</script><script>${script}
   setInterval(() => { const seen = [...document.querySelectorAll('b')].filter((b) => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }).map((b) => b.id);
-    navigator.sendBeacon('/state', JSON.stringify({ page: '${name}', seen, selected: String(getSelection()), own: document.title, end: (window.box ? box.scrollHeight - box.clientHeight - box.scrollTop : 0) })); }, 100);</script>`;
+    navigator.sendBeacon('/state', JSON.stringify({ page: '${name}', seen, selected: String(getSelection()), own: document.title, row: [...document.querySelectorAll('.row')].find((r) => r.getBoundingClientRect().bottom > 0)?.textContent.slice(0, 8) })); }, 100);</script>`;
 // A long chat: 400 rows of different heights in a scroller, only those near its visible part in the document. It stands
 // at its end; the osprey is in row 12.
 const rows = `
@@ -67,6 +67,14 @@ export async function findInPage(ctx) {
     needed[what] = await untilTrue(() => state.seen.length === 1 && state.seen[0] === id, 5000, what).then(() => true, () => false);
     console.log(`${what}: ${JSON.stringify(state)}`);
   };
+  const nowhere = async (where, stands) => {
+    const t = ctx.log.mark();
+    key('Return');
+    const line = await untilLine(ctx, t, (r) => r.msg === 'browser find through unloaded rows', 60000);
+    await sleep(500);
+    console.log(`rows, a word that is nowhere, ${where}: ${line?.outcome} after ${line?.steps} steps, ${line?.elapsed_ms} ms; ${JSON.stringify(state)}`);
+    needed[`rows: a word that is nowhere leaves the page where it was, ${where}`] = line?.outcome === 'nowhere' && stands();
+  };
   try {
     for (const name of ['window', 'box']) {
       await open(name);
@@ -86,17 +94,16 @@ export async function findInPage(ctx) {
     await open('rows');
     key('ctrl+f'); await sleep(700);
     x('type', '--delay', 40, 'osprey'); await sleep(1500);
-    needed['rows: typing looks at the loaded rows alone'] = state.end < 2;
+    needed['rows: typing looks at the loaded rows alone'] = /^Row 39/.test(state.row);
+    const bottom = state.row;
+    x('type', 'x'); await sleep(500);
+    await nowhere('at the end', () => state.row === bottom);
+    key('BackSpace'); await sleep(1000);
     key('Return');
     needed['rows: Enter finds the word in a row that was not loaded'] = await untilTrue(() => state.seen[0] === 'far', 40000, 'the osprey').then(() => true, () => false);
     console.log(`rows, found: ${JSON.stringify(state)}`);
     key('ctrl+a'); x('type', '--delay', 40, 'ospreyx'); await sleep(1000);
-    const stood = state.end, seen = state.seen[0], t = ctx.log.mark();
-    key('Return');
-    const line = await untilLine(ctx, t, (r) => r.msg === 'browser find through unloaded rows', 60000);
-    await sleep(500);
-    console.log(`rows, not found: ${line?.outcome} after ${line?.steps} steps, ${line?.elapsed_ms} ms; ${JSON.stringify(state)}`);
-    needed['rows: a word that is nowhere leaves the page where it was'] = line?.outcome === 'nowhere' && Math.abs(state.end - stood) < 100 && state.seen[0] === seen;
+    await nowhere('near the start', () => state.seen[0] === 'far');
     key('Escape');
     await open('own');
     key('ctrl+f');
