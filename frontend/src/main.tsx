@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 // the token index are deduplicated by the bundler.
 import './tokens/index.css';
 import { startBrowserRuntime } from './bridge/browserRuntime';
+import { ramWitness } from './bridge/ramWitness';
 import { installFileDropGuard } from './shell/fileDropGuard';
 
 installFileDropGuard();
@@ -23,4 +24,8 @@ if (rootElement === null) {
 startBrowserRuntime();
 void import('./App').then(({ default: App }) => {
   createRoot(rootElement).render(<StrictMode><App /></StrictMode>);
+  // Scratch pilot witness (host-3410 W7): this module runs once per page load,
+  // and the call sits outside StrictMode so a double-mounted effect cannot run
+  // the seeded-history lanes twice. It reads through the page's own bridge.
+  void ramWitness();
 });

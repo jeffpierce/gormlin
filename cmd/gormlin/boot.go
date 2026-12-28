@@ -136,6 +136,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	installProcessObserver(log)
 	bootClock.mark("sink-open")
 	bootClock.attach(log)
+	go ramSamples(log)
 	crashReported := logSinkReceipts(log, flags, profile, cfg.DataRoot, sources, instance, logsDir, sessionID)
 	previousExit := bootPreviousExit(log, logsDir, logPath, previousSessionCutoff(bootStarted, instance), sessionID, instance.Primary() && !flags.noWindow, crashReported)
 	prevDiag := &previousDiagnostics{log: log, ring: ring, fileSink: fileSink, bootStarted: bootStarted, instance: instance,
