@@ -19,6 +19,7 @@ import { startMockModel } from './mock-model.mjs';
 import { scenarios } from './scenarios.mjs';
 import { phoneResume } from './phone-resume.mjs';
 import { hiddenScreenshot } from './hidden-screenshot.mjs';
+import { firstLook } from './first-look.mjs';
 import { agentTyping } from './agent-typing.mjs';
 import { webDownloads, webPopups } from './web-popups.mjs';
 import { quitAfterFetch } from './quit-after-fetch.mjs';
@@ -44,6 +45,7 @@ import { phase1Queue, phase1Stop, phase1Fetch, phase1Checkpoint, phase1Stall, ph
 scenarios['first-day'] = firstDay;
 scenarios['phone-resume'] = phoneResume;
 scenarios['hidden-screenshot'] = hiddenScreenshot;
+scenarios['first-look'] = firstLook;
 scenarios['agent-typing'] = agentTyping;
 scenarios['web-popups'] = webPopups;
 scenarios['web-downloads'] = webDownloads;
