@@ -29,7 +29,7 @@ export function useBrowserSelfRetry(state: BrowserViewState, onAction: Invoke): 
         fields: { effect: 'retried once by the browser surface', recovery: 'next browser state push' } });
       run();
     };
-    once(sessionKey, () => onAction('retry_session_save', undefined, { session_save_revision: session?.latest_revision }),
+    once(sessionKey, () => onAction('retry_session_save'),
       'browser.session_save.failed', session?.error_code);
     once(secureKey, () => onAction('retry_secure_cookie_save', undefined, { secure_session_generation: secure?.generation }),
       'browser.secure_save.failed', secure?.error_code);

@@ -153,9 +153,9 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 		b.mu.Unlock()
 		return "page_permission_changed", fmt.Errorf("application-link requests do not own native setting retries")
 	}
-	if cmd.RequestRevision != p.prompt.ContentRevision || p.deciding {
+	if p.deciding {
 		b.mu.Unlock()
-		return "page_permission_changed", fmt.Errorf("this request changed or is already being answered; review its current choices")
+		return "page_permission_changed", fmt.Errorf("this request is already being answered")
 	}
 	prompt.deciding = true
 	secure := p.profile.Secure

@@ -3,8 +3,6 @@ import type { BrowserControlAction } from './browserClient';
 export type { BrowserControlAction };
 
 export interface BrowserControlOptions {
-  readonly request_revision?: number;
-  readonly session_save_revision?: number;
   readonly secure_session_generation?: string;
   readonly tab_id?: string;
   readonly pinned?: boolean;

@@ -18,8 +18,6 @@ const (
 // names no browser target or generation: it acts on the tab showing when it
 // arrives (gormlin:189).
 type BrowserControlEvent struct {
-	RequestRevision         uint64               `json:"request_revision,omitempty"`
-	SessionSaveRevision     *uint64              `json:"session_save_revision,omitempty"`
 	SecureSessionGeneration string               `json:"secure_session_generation,omitempty"`
 	Endpoint                SurfaceEndpoint      `json:"-"`
 	Action                  BrowserControlAction `json:"action"`

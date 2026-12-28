@@ -12,9 +12,9 @@ import (
 
 func (b *browserWiring) decideOwnedPagePermission(ctx context.Context, cmd bridge.BrowserControlEvent, op *pagePermissionOperation) (string, error) {
 	b.pageAccess.operationMu.Lock()
-	if b.pageAccess.operations[op.base.requestID] != op || cmd.RequestRevision != op.base.prompt.ContentRevision || op.busy || op.ingressPending {
+	if b.pageAccess.operations[op.base.requestID] != op || op.busy || op.ingressPending {
 		b.pageAccess.operationMu.Unlock()
-		return "page_permission_changed", fmt.Errorf("this request changed or is being processed; review its current state")
+		return "page_permission_changed", fmt.Errorf("this request is already being processed")
 	}
 	if cmd.Action == bridge.BrowserActionPagePermissionDismiss {
 		op.cancelRequested = true

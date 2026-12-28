@@ -145,7 +145,7 @@ export function BrowserPageAccess({ prompts, popups, rules, rulesOpen, onRulesCl
   if (mine.length === 0 && elsewhere === 0 && myPopups.length === 0 && !rulesOpen) return null;
   const decide = (action: BrowserControlAction, p: BrowserPagePermission): void => {
     if (regions.current.get(p.id)?.contains(document.activeElement)) actionFocus.current = p.id;
-    onAction(action, undefined, { request_id: p.id, request_revision: p.content_revision });
+    onAction(action, undefined, { request_id: p.id });
   };
   return <div className="browser-page-access" data-browser-page-access="true">
     <span className="gormlin-visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
