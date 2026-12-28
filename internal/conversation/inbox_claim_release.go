@@ -32,9 +32,7 @@ func (s *Store) abortInboxClaimLocked(ctx context.Context, f *flightMemory, a *i
 		// Only the claim's own preparing transition is undone; an item the
 		// person removed or edited meanwhile keeps what they did.
 		if a.preparing && !exposed && r.item.State == "preparing" && r.item.OperationID == a.operation {
-			revision := r.item.Revision + 1
 			r.item = a.original[i]
-			r.item.Revision = revision
 			restored++
 		}
 		r.claim = nil
