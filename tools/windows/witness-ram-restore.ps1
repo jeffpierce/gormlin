@@ -244,17 +244,17 @@ try {
         finally { if ($null -ne $server) { $server.Dispose() } }
     } catch { $teardown = 'server-stop' }
 
-    # Count exemptions even on a failed arm. Missing/bad evidence must never read as zero.
+    # The first server failure can mask a later reset_count_write during drain.
+    # Only a clean stop seals the count, even when an arm failed.
     $serverFailure = Read-RestoreServerFailure -Root $root
-    if ($null -ne $server) {
+    $resets = 'unknown'
+    if ($serverFailure -and -not $teardown) { $teardown = 'server-failure' }
+    if ($null -ne $server -and $port -gt 0 -and -not $teardown) {
         try {
-            $resets = Read-RestoreValue -Path (Join-Path $root 'bare-resets') -MaxBytes 16
-            if ($resets -cnotmatch '\A(?:0|[1-9][0-9]{0,15})\z' -or
-                $serverFailure -ceq 'stage=serve cause=reset_count_write') { throw 'reset count invalid' }
-        } catch {
-            $resets = 'unknown'
-            if (-not $teardown) { $teardown = 'server-reset-count' }
-        }
+            $count = Read-RestoreValue -Path (Join-Path $root 'bare-resets') -MaxBytes 16
+            if ($count -cnotmatch '\A(?:0|[1-9][0-9]{0,15})\z') { throw 'reset count invalid' }
+            $resets = $count
+        } catch { $teardown = 'server-reset-count' }
     }
 
     # Only a clean server exit seals the ledgers. Recheck every launch before reporting.
