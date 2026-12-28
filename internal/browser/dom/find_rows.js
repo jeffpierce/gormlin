@@ -93,7 +93,7 @@
   s.drawn = here;
   if (!settled || empty) return answer({ waiting: true, empty });
   const by = astray(all);
-  if (by !== null) s.origin = box.scrollTop + by;
+  if (by !== null) { s.origin = box.scrollTop + by; s.round = s.turned; }
   // The new rows as one text: letters without case and accents, any space as one, a new line where a block ends.
   const letters = [], places = [];
   const fold = (c) => c.normalize('NFKD').replace(/\p{M}|\u00ad/gu, '').toLowerCase().replace(/\s/g, ' ');
@@ -114,5 +114,6 @@
   const at = dir > 0 ? text.indexOf(wanted) : text.lastIndexOf(wanted);
   if (at >= 0 && places[at]) { getSelection().collapse(...places[at]); delete window[KEY]; return answer({ hit: true }); }
   if (fresh.length) { s.edge = fresh[dir > 0 ? fresh.length - 1 : 0]; s.edgeText = s.edge.data; }
-  return answer({ done: s.turned && (box.scrollTop - s.origin) * dir >= box.clientHeight });
+  // Once round: past the row the search began at. Its place in pixels is known only when it was drawn again.
+  return answer({ done: Boolean(s.round) && (box.scrollTop - s.origin) * dir >= box.clientHeight });
 })
