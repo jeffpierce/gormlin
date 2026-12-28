@@ -19,8 +19,13 @@ import (
 
 const inputDeliveryTimeout = time.Second
 
-// A click is confirmed by the page. Keys are not: the tool reads the field back.
-const observeClick = 1
+// A click is confirmed by the page. Keys are not: the tool reads the field back
+// after two frames, which no key sent before them can miss once it has reached
+// the page's compositor thread.
+const (
+	observeClick = 1
+	awaitFrames  = 2
+)
 
 const (
 	observationArmed     = 1
@@ -73,7 +78,16 @@ var inputDeliverySequence atomic.Uint64
 // entered the native unit. A zero start time withdraws that unit.
 var inputDispatchWithdrawn time.Time
 
-func (h *Host) observeInput(ctx context.Context, handle Handle, spec observedInputSpec, send func() error) error {
+// AwaitFrames returns when the page has drawn two more frames, at once when it
+// is hidden and draws none, and with the cause when the page does not answer.
+func (h *Host) AwaitFrames(ctx context.Context, handle Handle) error {
+	return h.observeInput(ctx, handle, observedInputSpec{unit: "frames", kind: awaitFrames}, h.nativeInputDispatch(handle), nil)
+}
+
+// inputDispatch runs a call on the CEF UI thread once its browser may take input.
+type inputDispatch func(context.Context, func() error) error
+
+func (h *Host) observeInput(ctx context.Context, handle Handle, spec observedInputSpec, dispatch inputDispatch, send func() error) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -103,9 +117,12 @@ func (h *Host) observeInput(ctx context.Context, handle Handle, spec observedInp
 		h.reads.mu.Unlock()
 	}()
 
-	document, err := h.armInputObserver(ctx, handle, spec, p)
+	document, err := h.armInputObserver(ctx, handle, spec, p, dispatch)
+	if send == nil {
+		return err
+	}
 	if err == nil {
-		err = h.sendObservedInput(ctx, handle, spec, p, document, send)
+		err = h.sendObservedInput(ctx, handle, spec, p, document, dispatch, send)
 	}
 	if !document.Valid() {
 		document = expected
@@ -113,17 +130,14 @@ func (h *Host) observeInput(ctx context.Context, handle Handle, spec observedInp
 	return h.recordInputDelivery(ctx, handle, spec, p.id, document, started, err)
 }
 
-func (h *Host) armInputObserver(ctx context.Context, handle Handle, spec observedInputSpec, p *inputDelivery) (ReadContext, error) {
+func (h *Host) armInputObserver(ctx context.Context, handle Handle, spec observedInputSpec, p *inputDelivery, dispatch inputDispatch) (ReadContext, error) {
 	armCtx, cancel := context.WithTimeout(ctx, inputDeliveryTimeout)
 	defer cancel()
 	request := utf16Units(p.id)
 	frame, renderer, document := utf16Units(p.expected.FrameID), utf16Units(p.expected.RendererID), utf16Units(p.expected.ContextID)
-	err := h.DoContentContext(armCtx, func() error {
+	err := dispatch(armCtx, func() error {
 		if err := h.refuseRendererGone(handle, spec.unit); err != nil {
 			return &inputDeliveryError{code: RendererGoneCode, cause: "renderer_terminated"}
-		}
-		if err := checkNativeInput(ctx, handle); err != nil {
-			return nativeInputGuardRefusal(err)
 		}
 		rc := C.shim_input_observe_arm(C.int(handle), u16ptr(request), C.int(len(request)),
 			C.int(p.expected.BrowserID), u16ptr(frame), C.int(len(frame)),
@@ -142,6 +156,9 @@ func (h *Host) armInputObserver(ctx context.Context, handle Handle, spec observe
 		var refused *inputDeliveryError
 		if errors.As(err, &refused) {
 			return ReadContext{}, refused
+		}
+		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+			return ReadContext{}, nativeInputGuardRefusal(err)
 		}
 		return ReadContext{}, &inputDeliveryError{code: "input_observer_unavailable", cause: "observer_arm_dispatch_interrupted"}
 	}
@@ -162,17 +179,14 @@ func (h *Host) armInputObserver(ctx context.Context, handle Handle, spec observe
 }
 
 func (h *Host) sendObservedInput(ctx context.Context, handle Handle, spec observedInputSpec,
-	p *inputDelivery, doc ReadContext, send func() error) error {
+	p *inputDelivery, doc ReadContext, dispatch inputDispatch, send func() error) error {
 	sendCtx, stopSend := context.WithTimeout(ctx, inputDeliveryTimeout)
 	defer stopSend()
 	sendDeadline, _ := sendCtx.Deadline()
 	frame := utf16Units(doc.FrameID)
-	err := h.DoContentContext(sendCtx, func() error {
+	err := dispatch(sendCtx, func() error {
 		if err := h.refuseRendererGone(handle, spec.unit); err != nil {
 			return &inputDeliveryError{code: RendererGoneCode, cause: "renderer_terminated"}
-		}
-		if err := checkNativeInput(ctx, handle); err != nil {
-			return nativeInputGuardRefusal(err)
 		}
 		if p.replaced.Load() || C.shim_input_observe_matches(C.int(handle), C.int(doc.BrowserID), u16ptr(frame), C.int(len(frame))) == 0 {
 			return &inputDeliveryError{code: "input_document_changed", cause: "armed_document_retired_before_dispatch"}
@@ -198,9 +212,13 @@ func (h *Host) sendObservedInput(ctx context.Context, handle Handle, spec observ
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 			return stoppedInputDispatch(&p.sentAt, err)
 		}
+		var refused *inputDeliveryError
+		if errors.As(err, &refused) {
+			return refused
+		}
 		var native *DispatchError
 		if !errors.As(err, &native) {
-			return err
+			return nativeInputGuardRefusal(err)
 		}
 		if !native.EffectStarted {
 			if native.Code == inputHostUnavailable {

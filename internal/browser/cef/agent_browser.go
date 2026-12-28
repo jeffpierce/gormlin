@@ -48,10 +48,14 @@ func (s *AgentSession) Handle() Handle { return s.handle }
 func (s *AgentSession) agentInput(ctx context.Context, unit string, call func(C.int) C.int) error {
 	return s.host.sendUnobservedInput(ctx, s.handle, unit, s.windowlessCall, func() error {
 		if call(C.int(s.handle)) == 0 {
-			return &DispatchError{Code: "agent_browser_gone", Cause: fmt.Errorf("cef: agent browser %d is closed (%s)", s.handle, unit)}
+			return s.gone(unit)
 		}
 		return nil
 	})
+}
+
+func (s *AgentSession) gone(unit string) error {
+	return &DispatchError{Code: "agent_browser_gone", Cause: fmt.Errorf("cef: agent browser %d is closed (%s)", s.handle, unit)}
 }
 
 func (s *AgentSession) Navigate(ctx context.Context, url string) error {
@@ -90,8 +94,20 @@ func (s *AgentSession) MouseMove(ctx context.Context, x, y int32) error {
 	return s.agentInput(ctx, "mouse_move", func(h C.int) C.int { return C.shim_agent_mouse_move(h, C.int(x), C.int(y)) })
 }
 
+// Click waits until the page can take it and returns once the page has it.
 func (s *AgentSession) Click(ctx context.Context, x, y int32) error {
-	return s.agentInput(ctx, "click", func(h C.int) C.int { return C.shim_agent_mouse_click(h, C.int(x), C.int(y)) })
+	spec := observedInputSpec{unit: "click", kind: observeClick, first: x, second: y}
+	return s.host.observeInput(ctx, s.handle, spec, s.windowlessCall, func() error {
+		if C.shim_agent_mouse_click(C.int(s.handle), C.int(x), C.int(y)) == 0 {
+			return s.gone("click")
+		}
+		return nil
+	})
+}
+
+// AwaitFrames is Host.AwaitFrames for this browser.
+func (s *AgentSession) AwaitFrames(ctx context.Context) error {
+	return s.host.observeInput(ctx, s.handle, observedInputSpec{unit: "frames", kind: awaitFrames}, s.windowlessCall, nil)
 }
 
 func (s *AgentSession) Wheel(ctx context.Context, x, y, dx, dy int32) error {

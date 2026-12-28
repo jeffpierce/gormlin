@@ -17,7 +17,20 @@
 /* The arm function lives only in the native context slot, and the native ACK
  * callback lives only in the listener closure. Capture built-in accessors
  * before scripts run so a page cannot rewrite the matching fields. Blink's
- * isTrusted is an unforgeable own property on DOM events. */
+ * isTrusted is an unforgeable own property on DOM events.
+ *
+ * Chromium discards a click on a new page until the page has drawn content, or
+ * until the first frame 500 ms after it could draw (WidgetInputHandlerManager::
+ * DispatchEvent, kCommitDelayDefaultInMs in local_frame_view.cc). So the arm is
+ * acknowledged, and the click sent, once the page is open: it reports a first
+ * contentful paint, or a frame has begun later than that. A Mac tab that is not
+ * on screen draws frames but never reports a paint. A hidden page draws no
+ * frames and is not waited for. ack's second argument is INPUT_ARMED or
+ * INPUT_DELIVERED.
+ *
+ * Kind 2 waits for two frames and watches no input: a frame first runs the keys
+ * queued before it (MainThreadEventQueue::DispatchRafAlignedInput), and the
+ * second one is asked for only after the first. */
 static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     "((ack) => {"
     " const uncurry = (fn) => Function.prototype.call.bind(fn);"
@@ -29,7 +42,10 @@ static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     " const y = get(MouseEvent.prototype, 'clientY');"
     " const button = get(MouseEvent.prototype, 'button');"
     " const abs = Math.abs, pow = Math.pow, finite = Number.isFinite;"
-    " let armed;"
+    " const frame = requestAnimationFrame.bind(window), task = setTimeout.bind(window);"
+    " const paints = performance.getEntriesByName.bind(performance), hidden = get(Document.prototype, 'hidden');"
+    " let armed, wanted, first, open = false;"
+    " frame(() => { first = now(); });"
     " function observe(event, type) {"
     "   if (!armed || !own(event, 'isTrusted') || event.isTrusted !== true) return;"
     "   if (now() - armed.since > 1000) { armed = undefined; return; }"
@@ -39,14 +55,30 @@ static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     "   if (type !== (c === 0 ? 1 : 2) || button(event) !== c ||"
     "       abs(x(event) - a / zoom) >= 1 || abs(y(event) - b / zoom) >= 1) return;"
     "   armed = undefined;"
-    "   ack(id);"
+    "   ack(id, 2);"
     " }"
     " window.addEventListener('click', e => observe(e, 1), true);"
     " window.addEventListener('mouseup', e => observe(e, 2), true);"
     " return (id, kind, a, b, c, level) => {"
     "   const zoom = pow(1.2, level);"
     "   if (!finite(zoom) || zoom <= 0) return false;"
-    "   armed = {id, a, b, c, zoom, since: now()};"
+    "   armed = undefined;"
+    "   wanted = id;"
+    "   const arm = () => {"
+    "     if (kind === 1) open = !hidden(document);"
+    "     if (wanted !== id) return;"
+    "     if (kind === 1) armed = {id, a, b, c, zoom, since: now()};"
+    "     ack(id, 1);"
+    "   };"
+    "   const wait = () => {"
+    "     if (paints('first-contentful-paint').length) arm();"
+    "     else if (now() - first > 500) frame(() => task(arm));"
+    "     else frame(wait);"
+    "   };"
+    "   if (hidden(document)) arm();"
+    "   else if (kind === 2) frame(() => frame(arm));"
+    "   else if (open) arm();"
+    "   else wait();"
     "   return true;"
     " };"
     "})");
@@ -92,7 +124,8 @@ static int CEF_CALLBACK input_ack_execute(cef_v8handler_t* self,
   size_t i;
   (void)self; (void)name; (void)exception;
   if (result != NULL) *result = p_cef_v8value_create_undefined();
-  if (count != 1 || args == NULL || args[0] == NULL || !args[0]->is_string(args[0]))
+  if (count != 2 || args == NULL || args[0] == NULL || !args[0]->is_string(args[0]) ||
+      args[1] == NULL || !args[1]->is_int(args[1]))
     goto done;
   operation = args[0]->get_string_value(args[0]);
   if (operation == NULL || operation->length == 0 || operation->length > READ_TOKEN_CAP)
@@ -106,7 +139,8 @@ static int CEF_CALLBACK input_ack_execute(cef_v8handler_t* self,
     goto done;
   current->base.add_ref(&current->base); /* is_same consumes the argument */
   if (actual->is_same(actual, current))
-    send_ack(frame, slot, operation->str, (int)operation->length, INPUT_DELIVERED);
+    send_ack(frame, slot, operation->str, (int)operation->length,
+             args[1]->get_int_value(args[1]));
 done:
   if (operation != NULL) p_cef_string_userfree_utf16_free((void*)operation);
   if (actual != NULL) actual->base.release(&actual->base);
@@ -125,7 +159,8 @@ void shim_input_observe_install(cef_browser_t* browser, read_context_slot_t* slo
   cef_v8value_t *factory = NULL, *callback = NULL, *arm = NULL;
   cef_v8exception_t* exception = NULL;
   cef_string_t code, url, name;
-  if (shim_webmcp_browser_kind(browser) != WEBMCP_KIND_PAGE || !context->enter(context))
+  int kind = shim_webmcp_browser_kind(browser);
+  if ((kind != WEBMCP_KIND_PAGE && kind != WEBMCP_KIND_AGENT) || !context->enter(context))
     return;
   shim_set_str(&code, input_observer_factory, shim_utf16_length(input_observer_factory));
   shim_set_str(&url, SHIM_UTF16_LITERAL("gormlin://input/observer.js"), 27);
@@ -207,8 +242,8 @@ int shim_input_observe_render_message(cef_browser_t* browser, cef_frame_t* frame
         (context_len != 0 && (context_len != slot->context_len ||
          memcmp(context, slot->context_id, (size_t)context_len * sizeof(*context)) != 0))) {
       status = INPUT_STALE_CONTEXT;
-    } else if (spec[0] == 1 && arm_observer(slot, op, op_len, spec, zoom_level)) {
-      status = INPUT_ARMED;
+    } else if ((spec[0] == 1 || spec[0] == 2) && arm_observer(slot, op, op_len, spec, zoom_level)) {
+      goto done; /* the page acknowledges when its wait is over */
     }
   }
   send_ack(frame, slot, op, op_len, status);
