@@ -102,6 +102,9 @@ export function ChatSurface({
   // The message box a person types in while Gormlin opens stays theirs when the chat is there; another chat gets a box of its own.
   const box = useRef({ chat: conversationId, number: 0 });
   if (box.current.chat !== conversationId) box.current = { chat: conversationId, number: box.current.number + (box.current.chat === undefined ? 0 : 1) };
+  const opening = host.active === null && !host.tabsSettled;
+  // An area without messages says so only of a chat that has been read.
+  const unread = opening ? 'Opening your chat…' : host.active === null ? 'No chat is open.' : host.active.hydrated ? undefined : host.active.stale ?? 'Opening your chat…';
   const accessMutation = useAccessTierMutation(host.client, host.activeId ?? '', announce);
   const retiredFailureScan = useRef<{ conversationId: string | undefined; seeded: boolean; seen: Set<string> }>({
     conversationId, seeded: false, seen: new Set()
@@ -257,7 +260,7 @@ export function ChatSurface({
       <div className="layout__transcript">
         <TranscriptViewport key={`${conversationId ?? 'no-active-conversation'}:${history?.attachment.attachment_id ?? ''}`} positionKey={conversationId} olderHistory={olderHistory} revision={`${inbox.chips.map((chip) => `${chip.item.item_id}:${chip.item.state}:${chip.submitting}:${chip.retryable}:${chip.error}`).join(',')}:${transcriptContentRevision}:${compact ? controlPanels.inlineReview?.revision ?? '' : ''}:${workflowError ?? ''}:${pasteError ?? ''}:${linkError ?? ''}:${modelPicker.choiceError}:${effortMutation.error ?? ''}:${usage.stripProps.cacheSpike ?? ''}:${host.operations.map((operation) => `${operation.requestId}:${operation.state}`).join(',')}:${host.active?.liveOperations.map((operation) => operation.provider_wait?.until ?? '').join(',') ?? ''}:${host.images.map((item) => `${item.id}:${item.state}:${item.error ?? ''}`).join(',')}`}>
           <ChildResultLabelSource.Provider value={host.client.readChildResultLabel}>
-          <Transcript emptyMessage={branchEmptyMessage(conversationId, host.catalog, chatTabs) ?? modelStep.emptyLine} pendingInbox={inbox} turnRoutes={turnRoutes} waitingReply={waitingReply} onOpenPolicyPark={controlPanels.onOpenPolicyPark} thinkingDefaultOpen={displayDefaults.showThinkingByDefault ?? true} messages={host.messages} assistantLabel={host.active?.coordinate.standing_agent_id} renderToolCall={renderToolCall} parentConversationId={conversationId} onOpenChildResult={childNavigation.handleOpenChildResult} onOpenLink={openTranscriptLink}
+          <Transcript emptyMessage={unread ?? branchEmptyMessage(conversationId, host.catalog, chatTabs) ?? modelStep.emptyLine} pendingInbox={inbox} turnRoutes={turnRoutes} waitingReply={waitingReply} onOpenPolicyPark={controlPanels.onOpenPolicyPark} thinkingDefaultOpen={displayDefaults.showThinkingByDefault ?? true} messages={host.messages} assistantLabel={host.active?.coordinate.standing_agent_id} renderToolCall={renderToolCall} parentConversationId={conversationId} onOpenChildResult={childNavigation.handleOpenChildResult} onOpenLink={openTranscriptLink}
             onBranch={onBranch} localNotices={transcriptNotices} />
           </ChildResultLabelSource.Provider>
           {compact && controlPanels.inlineReview && <div className="layout__inlineReview">{controlPanels.inlineReview.content}</div>}
@@ -279,7 +282,7 @@ export function ChatSurface({
         accessBusy={accessMutation.busy} accessError={accessMutation.error}
         noHost={host.hostState === 'no-host'}
         starting={host.ready?.chat_only === true}
-        opening={host.active === null && !host.tabsSettled}
+        opening={opening}
         modelChoicePending={host.active !== null && !host.active.modelChoiceInitialized}
         selectedRouteModel={effectiveRouteChoice} preferredSelection={host.modelChoiceSource === 'agent_preference'} preferenceReason={modelPicker.preferenceReason} modelSelectionReady={modelPicker.selectedReady}
         onSetModelDefault={effectiveRouteChoice ? setModelDefault : undefined}
