@@ -30,6 +30,10 @@ void CEF_CALLBACK shim_app_on_before_command_line_processing(
   if (command_line->append_switch == NULL) goto done;
   shim_apply_callhome_switches(command_line);
   shim_append_switch_list(command_line, "disable-features", k_own_resolver_feature);
+  if (getenv("GORMLIN_SCRATCH_RTC") != NULL) { /* scratch only: measures one way out */
+    shim_append_switch_list(command_line, "disable-features", "WebRtcHideLocalIpsWithMdns");
+    shim_append_switch_list(command_line, "webrtc-ip-handling-policy", "default_public_interface_only");
+  }
   if (mock == NULL || strcmp(mock, "1") != 0) goto done;
   shim_set_str(&sw, SHIM_UTF16_LITERAL("use-mock-keychain"), 17);
   command_line->append_switch(command_line, &sw);
