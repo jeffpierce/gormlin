@@ -1,0 +1,50 @@
+name: email-look
+on:
+  push:
+    branches: [scratch/chatgpt-email-look]
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+  WITNESS_FAKE_OPENAI: ${{ github.workspace }}/../fake-openai
+jobs:
+  look:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb gnome-keyring dbus-x11 libx11-dev libxext-dev libglib2.0-dev
+          sh tools/witness/setup.sh
+          cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os == 'macOS'
+        run: sh tools/witness/setup.sh
+      - if: runner.os == 'Linux'
+        run: sh tools/build-linux.sh && sh tools/witness/fake-openai-linux.sh "$WITNESS_FAKE_OPENAI"
+      - if: runner.os == 'macOS'
+        run: git switch -c look && sh tools/build-macos.sh && sh tools/witness/fake-openai.sh "$WITNESS_FAKE_OPENAI"
+      - run: |
+          store=; [ "$RUNNER_OS" != Linux ] || store="dbus-run-session -- sh tools/witness/with-store.sh"
+          $store node tools/witness/ui-controls.mjs --limit-seconds 600 --scenarios look-email --data-root "$HOME/gormlin-witness-out/witness-look" --out "$HOME/look" 2>&1 | tee "$HOME/look.txt"
+          ! grep -q FAILED "$HOME/look.txt"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: look-${{ matrix.os }}
+          path: |
+            ~/look
+            ~/look.txt
