@@ -24,6 +24,7 @@ const (
 type browserChromeState struct {
 	downloads    []bridge.BrowserDownload // oldest first
 	lastProgress time.Time
+	findSearch   int // numbers the find bar's searches, of all tabs
 	// zoomSeenHandle is the active tab whose zoom was last read for the chrome.
 	zoomSeenHandle cef.Handle
 }

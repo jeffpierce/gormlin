@@ -28,6 +28,7 @@ const (
 // tabFind is one tab's search in the find bar.
 type tabFind struct {
 	seam.BrowserFind
+	search   int  // the number of what Chromium was asked last (askFind)
 	probed   bool // the page was asked whether it holds only a part of its rows
 	unloaded bool // it does; Partial says so until this text was looked for everywhere
 	// stop ends the running search through the rows and returns once it has ended; nil when none runs.
@@ -94,19 +95,22 @@ func (b *browserWiring) searchRows(handle cef.Handle, find *tabFind, query strin
 }
 
 func (b *browserWiring) walkRows(ctx context.Context, handle cef.Handle, find *tabFind, query string, forward bool, steps *int) (string, error) {
-	host := b.adapter.host
+	ask := func(query string, forward bool) error {
+		_, err := b.askFind(ctx, handle, find, query, forward, true)
+		return err
+	}
 	answer, err := b.findRows(ctx, handle, "start", query, forward)
 	if err != nil {
 		return "failed", err
 	}
 	if !answer.Partial { // everything is loaded: Chromium goes round by itself
 		b.setFind(func() { find.Partial, find.unloaded = false, false })
-		return "all_loaded", host.Find(ctx, handle, query, forward, true)
+		return "all_loaded", ask(query, forward)
 	}
 	b.setFind(func() { find.Partial, find.unloaded, find.Searching = true, true, true })
 	b.postState()
 	// The old marks go, and with them Chromium's place in the old rows.
-	if err := host.Find(ctx, handle, "", true, true); err != nil {
+	if err := ask("", true); err != nil {
 		return "failed", err
 	}
 	back := func(outcome string, err error) (string, error) {
@@ -128,7 +132,7 @@ func (b *browserWiring) walkRows(ctx context.Context, handle cef.Handle, find *t
 		}
 		if read.Hit {
 			b.setFind(func() { find.Searching = false })
-			return "found", host.Find(ctx, handle, query, true, true) // from the caret, so it is this match
+			return "found", ask(query, true) // from the caret, so it is this match
 		}
 		if *steps == 1 && read.Empty {
 			// Nothing was drawn where nothing stood: an ordinary page with an empty stretch.
@@ -136,7 +140,7 @@ func (b *browserWiring) walkRows(ctx context.Context, handle cef.Handle, find *t
 			if _, err := back("", nil); err != nil {
 				return "failed", err
 			}
-			return "all_loaded", host.Find(ctx, handle, query, forward, true)
+			return "all_loaded", ask(query, forward)
 		}
 		if moved.Done || read.Done {
 			b.setFind(func() { find.Partial, find.Count, find.Active, find.Done = false, 0, 0, true })
