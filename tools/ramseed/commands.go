@@ -8,6 +8,7 @@ package main
 // data: nothing here runs it.
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -192,7 +193,7 @@ func commandProducer(i int) seam.JobProducer {
 // statements, so stopping between them leaves a valid script. budget is in
 // serialized bytes, excluding the footer it reserves.
 func commandScript(i int, jobID string, created time.Time, budget int) string {
-	var b strings.Builder
+	var b bytes.Buffer
 	lines := 0
 	put := func(s string) {
 		b.WriteString(s)
