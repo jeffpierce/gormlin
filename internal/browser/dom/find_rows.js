@@ -94,6 +94,13 @@
   if (!settled || empty) return answer({ waiting: true, empty });
   const by = astray(all);
   if (by !== null) { s.origin = box.scrollTop + by; s.round = s.turned; }
+  const middle = (view.top + view.bottom) / 2, away = (n) => { const r = n.parentElement.getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - middle); };
+  const caret = (n, i) => { getSelection().collapse(n, i); delete window[KEY]; return answer({ hit: true }); };
+  if (s.found) {
+    const again = all.filter((c) => c.text && c.node.data === s.found.data).map((c) => c.node).sort((a, b) => away(a) - away(b))[0];
+    if (again) return caret(again, s.found.at);
+    s.found = null;
+  }
   // The new rows as one text: letters without case and accents, any space as one, a new line where a block ends.
   const letters = [], places = [];
   const fold = (c) => c.normalize('NFKD').replace(/\p{M}|\u00ad/gu, '').toLowerCase().replace(/\s/g, ' ');
@@ -112,7 +119,16 @@
   }
   const text = letters.join(''), wanted = [...query].map(fold).join('').replace(/ +/g, ' ');
   const at = dir > 0 ? text.indexOf(wanted) : text.lastIndexOf(wanted);
-  if (at >= 0 && places[at]) { getSelection().collapse(...places[at]); delete window[KEY]; return answer({ hit: true }); }
+  if (at >= 0 && places[at]) {
+    // The match goes to the middle before it is marked: a page that draws its rows anew when it scrolls would lose the mark.
+    const [n, i] = places[at], letter = document.createRange();
+    letter.setStart(n, i); letter.setEnd(n, i + 1);
+    const r = letter.getBoundingClientRect(), before = box.scrollTop;
+    scroll(before + (r.top + r.bottom) / 2 - middle);
+    if (Math.abs(box.scrollTop - before) < 1) return caret(n, i);
+    s.found = { data: n.data, at: i }; s.drawn = '';
+    return answer({ waiting: true });
+  }
   if (fresh.length) { s.edge = fresh[dir > 0 ? fresh.length - 1 : 0]; s.edgeText = s.edge.data; }
   // Once round: past the row the search began at. Its place in pixels is known only when it was drawn again.
   return answer({ done: Boolean(s.round) && (box.scrollTop - s.origin) * dir >= box.clientHeight });
