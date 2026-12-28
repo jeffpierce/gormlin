@@ -26,8 +26,7 @@ func nativeAXTarget(ctx context.Context, h *Host, handle Handle) (platformAXTarg
 			return fmt.Errorf("CEF X11 shell or browser window unavailable")
 		}
 		target = platformAXTarget{
-			windowID:         strconv.FormatUint(uint64(native.native_child), 10),
-			geometryRevision: uint64(native.geometry_revision),
+			windowID: strconv.FormatUint(uint64(native.native_child), 10),
 		}
 		return nil
 	})
