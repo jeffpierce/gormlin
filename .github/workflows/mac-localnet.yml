@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [walk-1, walk-2, idle, stacks]
+        how: [walk-1, walk-2, walk-3, sites, webrtc]
     steps:
       - uses: actions/checkout@v4
         with:
