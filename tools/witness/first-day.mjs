@@ -36,14 +36,15 @@ async function connectMock({ page, mock, shot }, label) {
   await page.locator('#setup-model').waitFor({ timeout: 30000 });
 }
 
-// start brings setup to page 2; review looks at the last page before Open Gormlin is pressed.
-export async function setupWalk(ctx, label = 'setup', { start = connectMock, review = async () => {} } = {}) {
+// start brings setup to page 2; review looks at the last page before Open Gormlin is pressed; pause waits on each page.
+export async function setupWalk(ctx, label = 'setup', { start = connectMock, review = async () => {}, pause = async () => {} } = {}) {
   const { page, shot } = ctx;
   await start(ctx, label);
   await sleep(2000); // the new account is a settings change, which used to close setup here
   requireAll('setup page 2', { 'the listed model is selected': await page.locator('#setup-model').inputValue() === 'witness-model',
     'no line about a listing in progress': await page.getByText('Joined a model listing').count() === 0 });
   await shot(`${label}-2-agent`);
+  await pause('model page');
   await page.locator('.onboarding__continue').click();
   // Finding by meaning is asked only while something is missing: on a computer whose Ollama has the model there is no page.
   const notNow = page.getByRole('button', { name: 'Not now', exact: true });
@@ -53,14 +54,17 @@ export async function setupWalk(ctx, label = 'setup', { start = connectMock, rev
   console.log(`setup: finding by meaning ${asked ? 'asked' : 'left out'}`);
   if (asked) {
     await shot(`${label}-3-memory`);
+    await pause('memory page');
     await notNow.click();
   }
   await decline.waitFor({ timeout: 30000 });
   await shot(`${label}-4-accessibility`);
+  await pause('accessibility page');
   await decline.click();
   const done = page.getByRole('button', { name: 'Open Gormlin', exact: true });
   await done.waitFor({ timeout: 30000 });
   await shot(`${label}-5-review`);
+  await pause('last page');
   await review(done);
   if (asked) requireAll('setup review', { 'it says what was chosen': await page.getByText('You chose not now: Gormlin finds things in its memory by exact words.').isVisible(),
     'nothing declined is an error': await page.locator('.onboarding__checkRow--warn').count() === 0 });

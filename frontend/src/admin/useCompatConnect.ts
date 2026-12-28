@@ -22,7 +22,7 @@ export { compatBlock };
  * The price choices follow where the typed URL is (compatFormValues); Connect waits for a price the host accepts.
  */
 export function useCompatConnect(client: HostClient, refreshTopology: () => Promise<unknown>, step?: string) {
-  const apiKeys = useOnboardingAPIKeys(client.connectOnboardingAPIKey, false, client.cancelOnboardingAPIKey, client.uiEvent);
+  const apiKeys = useOnboardingAPIKeys(client);
   const { presets, failure: presetFailure, retry: retryPresets } = useCompatPresets(client);
   const [form, setForm] = useState<CompatFormState>(() => compatFormFromPreset('openrouter', null));
   const values = form.values;
@@ -72,7 +72,7 @@ export function useCompatConnect(client: HostClient, refreshTopology: () => Prom
       return reply;
     } catch (cause) {
       const text = cause instanceof Error ? cause.message : '';
-      const words = hostCauseWords(text) !== text ? `${hostCauseWords(text)}.` : enrollmentFailureLine(cause) || adminErrorText(cause, 'Not confirmed');
+      const words = text !== '' && hostCauseWords(text) !== text ? `${hostCauseWords(text)}.` : enrollmentFailureLine(cause) || adminErrorText(cause, 'Not confirmed');
       setFailure(words);
       receipt('warn', 'failed', words);
       return null;

@@ -1,0 +1,59 @@
+# First-run setup on a Mac by a person who needs about an hour for it (tools/witness/slow-person.mjs). It is too long
+# for every pull request, so it runs before a release, and on a pull request that changes the walk itself.
+name: slow-person
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/slow-person.yml
+      - tools/witness/slow-person.mjs
+      - tools/witness/fake-openai.*
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slow-person-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  slow-person:
+    name: slow person (macOS)
+    runs-on: macos-15
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - name: Browser that presses the buttons
+        run: sh tools/witness/setup.sh
+      - name: Build (tools/build-macos.sh)
+        run: git switch -c slow-person && sh tools/build-macos.sh
+      - name: OpenAI, played by this Mac
+        run: sh tools/witness/fake-openai.sh "$RUNNER_TEMP/fake-openai"
+      - name: The same walk with one-second minutes, to check the walk
+        env:
+          WITNESS_FAKE_OPENAI: ${{ runner.temp }}/fake-openai
+          WITNESS_MINUTE_MS: 1000
+        run: node tools/witness/ui-controls.mjs --limit-seconds 400 --scenarios slow-person --data-root "$HOME/gormlin-witness-out/witness-quick" --out "$RUNNER_TEMP/slow/quick"
+      - name: Setup, slowly
+        env:
+          WITNESS_FAKE_OPENAI: ${{ runner.temp }}/fake-openai
+        run: node tools/witness/ui-controls.mjs --limit-seconds 4500 --app-args '--debug=bridge --log-level=info --exit-after-seconds 5400' --scenarios slow-person --data-root "$HOME/gormlin-witness-out/witness-slow" --out "$RUNNER_TEMP/slow"
+      - name: Keep the pictures and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slow-person
+          path: |
+            ${{ runner.temp }}/slow
+            ~/gormlin-witness-out/witness-slow/logs
+          retention-days: 14
