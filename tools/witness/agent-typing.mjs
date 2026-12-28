@@ -62,13 +62,14 @@ export async function agentTyping(ctx) {
   const before = toolResults(ctx).length; // earlier scenarios' tool results are in the same log
   const browser = (args) => ({ name: 'browser', args });
   const calls = [browser({ action: 'navigate', url: `http://127.0.0.1:${server.address().port}/` }),
-    ...FIELDS.map((id) => browser({ action: 'type_into_selector', selector: `#${id}`, text: TEXTS[id], submit: id === 'name' }))];
+    ...FIELDS.map((id) => browser({ action: 'type_into_selector', selector: `#${id}`, text: TEXTS[id], submit: id === 'name' })), browser({ action: 'screenshot' })];
   await sendPrompt(ctx, `WITNESS_CALLS ${JSON.stringify(calls)}`);
   await untilLine(ctx, t0, (r) => r.msg === 'unit.end' && r.unit_kind === 'message.turn', 60000);
   await untilTrue(() => state.submits > 0, 3000, 'the page').catch(() => {}); // its last word may still be on its way
   let readbacks = [];
   await untilTrue(() => (readbacks = browserReadbacks(toolResults(ctx).slice(before))).length === FIELDS.length, 15000,
     'the model got the readback of all three fields').catch(() => {});
+  await ctx.shot('agent-typing-end');
   server.close();
   for (const id of FIELDS) console.log(`page: ${id}=[${state[id] ?? ''}] ${state.events.filter((e) => e.split(' ')[1] === id).join(' | ')}`);
   const observed = FIELDS.map((id, i) => ({ id, ...(readbacks[i] || {}) }));
