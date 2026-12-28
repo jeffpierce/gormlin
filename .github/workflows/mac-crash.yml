@@ -1,0 +1,58 @@
+name: mac-crash
+on: push
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - run: |
+          set -eu
+          mkdir -p out && cd out
+          curl -fsSLo ../cef.tar.bz2 'https://cef-builds.spotifycdn.com/cef_binary_158.0.7%2Bg8900448%2Bchromium-158.0.8127.108_macosarm64_minimal.tar.bz2'
+          tar -xjf ../cef.tar.bz2 -C ..
+          f="$(find .. -path '*Release*' -name 'Chromium Embedded Framework' -type f | head -1)"
+          dwarfdump --uuid "$f" | tee uuid.txt
+          cp "$f" ../fw
+          cat > ../dis.py <<'PY'
+          import lldb, sys
+          d = lldb.SBDebugger.Create(); d.SetAsync(False)
+          t = d.CreateTarget('../fw'); m = t.GetModuleAtIndex(0)
+          text = m.FindSection('__TEXT'); base = text.GetFileAddress()
+          pcs = [0x39e6b4,0x3987d8,0x3962f0,0x395c94,0x396d34,0x1b13064,0x1a69c60,0x510b46c]
+          err = lldb.SBError()
+          def cstr(a):
+              s = t.ResolveFileAddress(a)
+              if not s.IsValid(): return ''
+              b = t.ReadMemory(s, 160, err)
+              if not err.Success() or not b: return ''
+              b = b.split(b'\0')[0]
+              return b.decode('latin1') if len(b) > 3 and all(32 <= c < 127 for c in b) else ''
+          for pc in pcs:
+              lo, hi = pc - 0x500, pc + 0x200
+              a = t.ResolveFileAddress(base + lo)
+              ins = t.ReadInstructions(a, (hi - lo) // 4)
+              pages = {}
+              print('\n==== around 0x%x' % pc)
+              for i in ins:
+                  fa = i.GetAddress().GetFileAddress(); mn = i.GetMnemonic(t); op = i.GetOperands(t); note = ''
+                  p = [x.strip() for x in op.split(',')]
+                  try:
+                      if mn == 'adrp': pages[p[0]] = (fa & ~0xfff) + int(p[1], 0) * 4096
+                      elif mn == 'add' and len(p) >= 3 and p[1] in pages and p[2].startswith('#'):
+                          v = pages[p[1]] + int(p[2][1:], 0); note = '%x %s' % (v - base, cstr(v))
+                      elif mn in ('bl', 'b') and p[0].startswith('0x'):
+                          s = t.ResolveFileAddress(int(p[0], 16)).GetSymbol(); n = s.GetName() if s.IsValid() else ''
+                          note = '%s' % n if s.IsValid() and s.GetStartAddress().GetFileAddress() == int(p[0], 16) else ''
+                  except Exception as e: note = '?' + str(e)
+                  print('%s%08x %-7s %s %s' % ('>>' if fa - base == pc else '  ', fa - base, mn, op, ('; ' + note) if note else ''))
+          PY
+          sed -i '' 's/^          //' ../dis.py || true
+          PYTHONPATH="$(lldb -P)" xcrun python3 ../dis.py > dis.txt 2> err.txt || true
+          wc -l dis.txt; head -20 err.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dis
+          path: out
+          retention-days: 2
