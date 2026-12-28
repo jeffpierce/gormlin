@@ -44,18 +44,14 @@ type planTierSetter struct {
 	deps   Deps
 }
 
-func (t planTierSetter) SetConversationTier(ctx context.Context, conversationID string, tier *string, revision uint64) error {
+func (t planTierSetter) SetConversationTier(ctx context.Context, conversationID string, tier *string) error {
 	view, err := t.config.ReadConfig(ctx)
 	if err != nil {
 		return err
 	}
 	observed, has := view.General.ConversationPermissionTiers[conversationID]
-	matches := (tier == nil && !has) || (tier != nil && has && string(observed) == *tier)
-	if matches {
-		return nil
-	}
-	if observed != seam.PermissionTierPlan || view.Revision != revision {
-		return fmt.Errorf("approval is saved, but access changed since acceptance; no later access choice was overwritten. Set Access to the accepted return tier before resuming")
+	if (tier == nil && !has) || (has && observed != seam.PermissionTierPlan) {
+		return nil // already out of Plan; an access the person chose since stays
 	}
 	edit := seam.ConversationPermissionTierEdit{ConversationID: seam.OpaqueID(conversationID)}
 	if tier != nil {
