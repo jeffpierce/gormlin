@@ -12,12 +12,14 @@ import { composer, setupWalk } from './first-day.mjs';
 import { PERSON, startFakeOpenAI } from './fake-openai.mjs';
 import { requireAll, sendPrompt, untilTrue } from './scenarios.mjs';
 
-const MINUTE = 60_000;
+// The same walk can run with short minutes first, to find a mistake in the walk itself before an hour is spent on it.
+const MINUTE = Number(process.env.WITNESS_MINUTE_MS ?? 60_000);
+const key = (seconds) => ({ delay: seconds * MINUTE / 60, timeout: 0 });
 const ANSWER = 'an answer for the slow person';
 
 export async function slowPerson(ctx) {
   const { page, shot, restartApp, results, dataRoot } = ctx;
-  const openai = await startFakeOpenAI({ dir: process.env.WITNESS_FAKE_OPENAI, reply: ANSWER });
+  const openai = await startFakeOpenAI({ dir: process.env.WITNESS_FAKE_OPENAI, reply: ANSWER, trace: (line) => console.log(`slow-person: OpenAI: ${line}`) });
   const seen = {};
   const started = Date.now();
   const say = (what) => console.log(`slow-person: ${((Date.now() - started) / MINUTE).toFixed(1)} min: ${what}`);
@@ -57,8 +59,8 @@ export async function slowPerson(ctx) {
   const person = await page.context().browser().newContext({ ignoreHTTPSErrors: true });
   const open = async () => { const tab = await person.newPage(); await tab.goto(openai.seen.opened[0]); return tab; };
   const type = async (tab, password) => {
-    await tab.getByLabel('Email').pressSequentially(PERSON.email, { delay: 1500, timeout: 0 });
-    await tab.getByLabel('Password').pressSequentially(password, { delay: 3000, timeout: 0 });
+    await tab.getByLabel('Email').pressSequentially(PERSON.email, key(1.5));
+    await tab.getByLabel('Password').pressSequentially(password, key(3));
     await tab.getByRole('button', { name: 'Continue' }).click();
   };
   let tab = await open();
@@ -84,7 +86,7 @@ export async function slowPerson(ctx) {
   await tab.getByLabel('Code').waitFor({ timeout: 10000 });
   await pause('looking for the code', 5);
   await waits('looking for the code');
-  await tab.getByLabel('Code').pressSequentially(PERSON.code, { delay: 5000, timeout: 0 });
+  await tab.getByLabel('Code').pressSequentially(PERSON.code, key(5));
   await tab.getByRole('button', { name: 'Continue' }).click();
   await tab.getByText('You may return to Gormlin.').waitFor({ timeout: 30000 });
 

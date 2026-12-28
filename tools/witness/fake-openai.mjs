@@ -2,18 +2,21 @@
 // the model list and a reply. fake-openai.sh makes the Mac send the app here. Tokens are as long as real ones.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
 import path from 'node:path';
 
 export const PERSON = { email: 'slow.person@example.com', password: 'right-password', code: '271828' };
 const CLIENT = 'witness-issued-client';
+const PROXY_PORT = 8443; // fake-openai.sh sets it
 const b64 = (value) => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
 const page = (body) => `<!doctype html><meta charset="utf-8"><title>Sign in</title><h1>Sign in</h1>${body}`;
 const form = (id, step, fields, note = '') => page(`${note && `<p role="alert">${note}</p>`}<form method="post" action="/witness/${step}"><input type="hidden" name="id" value="${id}">${fields}<button>Continue</button></form>`);
 const passwordForm = (id, note) => form(id, 'password', '<label>Email <input name="email"></label><label>Password <input name="password" type="password"></label>', note);
 const codeForm = (id, note) => form(id, 'code', '<label>Code <input name="code"></label>', note);
 
-export async function startFakeOpenAI({ dir, reply }) {
+export async function startFakeOpenAI({ dir, reply, trace = () => {} }) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const signIns = new Map(); // by state: what the app asked for
   const seen = { opened: [], exchanges: 0, refused: [], answers: 0 };
@@ -70,6 +73,21 @@ export async function startFakeOpenAI({ dir, reply }) {
     seen.refused.push(`${req.method} ${url.host}${url.pathname}`);
     return json({ error: { message: 'the witness does not serve this' } }, 404);
   });
-  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(443, '0.0.0.0', resolve); }); // macOS lets anyone listen on 443 on every address
-  return { seen, close: () => server.close() };
+  server.on('connection', (socket) => trace(`connection from ${socket.remoteAddress}`));
+  server.on('tlsClientError', (error) => trace(`refused by the caller: ${error.message}`));
+  server.on('request', (req) => trace(`${req.method} ${req.headers.host}${req.url.slice(0, 60)}`));
+  // Safari finds a site's address without the hosts file, but it obeys the Mac's proxy setting. So this Mac's proxy sends
+  // OpenAI's two names here and everything else where it belongs.
+  const proxy = http.createServer((_, res) => { res.writeHead(501); res.end(); });
+  proxy.on('connect', (req, socket, head) => {
+    const [host, port] = req.url.split(':');
+    const here = host === 'auth.openai.com' || host === 'api.openai.com';
+    const on = net.connect(Number(port), here ? '127.0.0.1' : host, () => { socket.write('HTTP/1.1 200 Connection Established\r\n\r\n'); on.write(head); on.pipe(socket); socket.pipe(on); });
+    on.on('error', () => socket.destroy());
+    socket.on('error', () => on.destroy());
+  });
+  const listen = (on, port, address) => new Promise((resolve, reject) => { on.once('error', reject); on.listen(port, address, resolve); });
+  await listen(server, 443, '::'); // macOS lets anyone listen on 443 on every address
+  await listen(proxy, PROXY_PORT, '127.0.0.1');
+  return { seen, close: () => { server.close(); proxy.close(); } };
 }

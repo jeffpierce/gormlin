@@ -39,6 +39,11 @@ jobs:
         run: git switch -c slow-person && sh tools/build-macos.sh
       - name: OpenAI, played by this Mac
         run: sh tools/witness/fake-openai.sh "$RUNNER_TEMP/fake-openai"
+      - name: The same walk with one-second minutes, to check the walk
+        env:
+          WITNESS_FAKE_OPENAI: ${{ runner.temp }}/fake-openai
+          WITNESS_MINUTE_MS: 1000
+        run: node tools/witness/ui-controls.mjs --limit-seconds 400 --scenarios slow-person --data-root "$HOME/gormlin-witness-out/witness-quick" --out "$RUNNER_TEMP/slow/quick"
       - name: Setup, slowly
         env:
           WITNESS_FAKE_OPENAI: ${{ runner.temp }}/fake-openai
