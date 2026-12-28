@@ -227,9 +227,8 @@ static NSArray *axEffectSnapshot(pid_t pid, AXUIElementRef element) {
 
 NSDictionary *cu_mac_ax_action(NSDictionary *request, NSDictionary *window) {
     if(!AXIsProcessTrusted())return @{@"ok":@NO,@"cause":@"accessibility_permission_required"};
-    NSDictionary *expected=request[@"expected_bounds"];if(expected&&![expected isEqual:window[@"bounds"]])return @{@"ok":@NO,@"cause":@"window_geometry_changed"};
     NSString *cause=nil;AXUIElementRef e=elementForLocator(request,window,&cause);if(!e)return @{@"ok":@NO,@"cause":cu_mac_cause(cause)};
-    NSDictionary *latest=cu_mac_window_for_id(window[@"id"]);if(!latest||![latest[@"bounds"] isEqual:window[@"bounds"]]){CFRelease(e);return @{@"ok":@NO,@"cause":@"window_geometry_changed"};}
+    NSDictionary *latest=cu_mac_window_for_id(window[@"id"]);if(!latest){CFRelease(e);return @{@"ok":@NO,@"cause":@"window_stale_or_invalid"};}
     NSString *action=request[@"action"];NSString *native=nil;BOOL effect=YES;AXError err=kAXErrorActionUnsupported;
     pid_t pid=[window[@"process_id"] intValue];NSArray *before=axEffectSnapshot(pid,e);
     if([action isEqualToString:@"focus"])err=AXUIElementSetAttributeValue(e,kAXFocusedAttribute,kCFBooleanTrue);

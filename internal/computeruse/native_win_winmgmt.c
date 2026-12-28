@@ -32,16 +32,12 @@ static void wm_wait(HWND h, const WMTarget *t) {
     while (!wm_reached(h, t) && GetTickCount64() < deadline) Sleep(10);
 }
 
-int cu_window_manage(const char *id, const char *action, int x, int y, int width, int height, const RECT *expected, CUWindow *after, int *possible, char *cause, size_t cap) {
+int cu_window_manage(const char *id, const char *action, int x, int y, int width, int height, CUWindow *after, int *possible, char *cause, size_t cap) {
     *possible = 0;
     CUWindow current = {0};
     if (!cu_validate_window(id, &current)) { wm_cause(cause, cap, "window_stale_or_invalid"); return 0; }
     HWND h = (HWND)(uintptr_t)_strtoui64(id, NULL, 10);
-    RECT now = {0};
-    GetWindowRect(h, &now);
-    if (!expected || now.left != expected->left || now.top != expected->top || now.right != expected->right || now.bottom != expected->bottom) {
-        wm_cause(cause, cap, "window_geometry_changed"); return 0;
-    }
+
     if (IsHungAppWindow(h)) { wm_cause(cause, cap, "window_not_responding"); return 0; }
     LONG_PTR style = GetWindowLongPtrW(h, GWL_STYLE);
     WMTarget t = { -1, -1, 0, 0, 0, 0, 0, 0 };

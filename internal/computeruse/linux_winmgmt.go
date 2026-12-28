@@ -131,9 +131,7 @@ func (x *x11) settle(w xproto.Window, done func(Window) bool) (Window, bool, *li
 }
 
 func linuxWindowAction(req Request) Response {
-	if req.ExpectedBounds == nil {
-		return Response{Cause: "expected_bounds_required"}
-	}
+
 	x, f := openX11()
 	if f != nil {
 		return f.response()
@@ -150,10 +148,7 @@ func linuxWindowAction(req Request) Response {
 	if f != nil {
 		return f.response()
 	}
-	if before.Bounds != *req.ExpectedBounds {
-		linuxTrace("window %d bounds %+v differ from observed %+v", w, before.Bounds, *req.ExpectedBounds)
-		return Response{Cause: "window_geometry_changed", Message: "the window moved or resized since it was observed; observe it again"}
-	}
+
 	if f = x.applyWindowAction(w, req, before); f != nil {
 		return f.response()
 	}

@@ -43,9 +43,12 @@ static BOOL sendChord(NSString *text) {
 }
 static NSDictionary *validateTarget(NSDictionary *request,NSDictionary **windowOut,BOOL activate) {
     NSDictionary *window=cu_mac_window_for_id(request[@"window_id"]);if(!window)return fail(@"window_stale_or_invalid",NO);
-    NSDictionary *expected=request[@"expected_bounds"];if(expected&&![expected isEqual:window[@"bounds"]])return fail(@"window_geometry_changed",NO);
+    // Only a pointer action depends on where the window is: a click would land on something else.
+    BOOL pointer=![@[@"key",@"type_text",@"activate"] containsObject:request[@"action"]];
+    NSDictionary *expected=request[@"expected_bounds"];if(pointer&&expected&&![expected isEqual:window[@"bounds"]])return fail(@"window_geometry_changed",NO);
     if(activate){NSDictionary *focusFailure=cu_mac_focus_window(window);if(focusFailure)return @{ @"ok":@NO, @"cause":focusFailure[@"cause"], @"effect_possible":focusFailure[@"effect_possible"] };}
-    NSDictionary *after=cu_mac_window_for_id(request[@"window_id"]);if(!after||![window[@"bounds"] isEqual:after[@"bounds"]])return fail(@"window_geometry_changed",YES);
+    NSDictionary *after=cu_mac_window_for_id(request[@"window_id"]);if(!after)return fail(@"window_stale_or_invalid",YES);
+    if(pointer&&![window[@"bounds"] isEqual:after[@"bounds"]])return fail(@"window_geometry_changed",YES);
     if(windowOut)*windowOut=after;return nil;
 }
 static BOOL postMouse(CGEventType type,CGPoint point,CGMouseButton button,NSInteger clicks) {

@@ -139,8 +139,6 @@ NSDictionary *cu_mac_window_manage(NSDictionary *request) {
     NSDictionary *window = cu_mac_window_for_id(request[@"window_id"]);
     if (!window) return wmFail(@"window_stale_or_invalid", NO);
     BOOL mutates = ![action isEqualToString:@"window_rect"];
-    NSDictionary *expected = request[@"expected_bounds"];
-    if (mutates && (!expected || ![expected isEqual:window[@"bounds"]])) return wmFail(@"window_geometry_changed", NO);
     NSString *cause = nil;
     AXUIElementRef ax = cu_mac_ax_window(window, &cause);
     if (!ax) return wmFail(cu_mac_cause(cause), NO);
