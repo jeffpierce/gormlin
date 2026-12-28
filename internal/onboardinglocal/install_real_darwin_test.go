@@ -32,8 +32,8 @@ func TestRealOllamaInstall(t *testing.T) {
 	op := setupOperation(manager, "real")
 	select {
 	case <-op.done:
-	case <-time.After(8 * time.Minute):
-		t.Fatal("the setup did not end within 8 minutes")
+	case <-time.After(4 * time.Minute):
+		t.Fatal("the setup did not end within 4 minutes")
 	}
 	manager.mu.Lock()
 	view := op.view
