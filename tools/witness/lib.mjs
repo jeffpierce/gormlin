@@ -122,7 +122,7 @@ export class HostLog {
 // It starts in the folder cwd; open starts the packaged Mac app as Finder does, and `open -W` ends when the app does.
 export async function startApp({ pkg, dataRoot, port, display, outDir, extraArgs = [], cwd = pkg, open = false }) {
   fs.mkdirSync(dataRoot, { recursive: true });
-  const args = ['--data-root', dataRoot, '--remote-listen', `127.0.0.1:${port}`, '--exit-after-seconds', '3600', ...(mac ? ['--browser-mock-keychain'] : []), ...extraArgs];
+  const args = ['--data-root', dataRoot, '--remote-listen', `127.0.0.1:${port}`, '--exit-after-seconds', '30000', ...(mac ? ['--browser-mock-keychain'] : []), ...extraArgs];
   const stderr = fs.openSync(path.join(outDir, 'gormlin-stderr.log'), 'a');
   const [command, argv] = open ? ['open', ['-n', '-W', path.resolve(pkg, '../..'), '--args', ...args]] : [path.join(pkg, 'gormlin'), args];
   const child = spawn(command, argv, { cwd, env: { ...process.env, DISPLAY: display }, stdio: ['ignore', stderr, stderr] });
