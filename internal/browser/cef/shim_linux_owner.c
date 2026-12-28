@@ -15,6 +15,8 @@ static Display* display(void) {
 }
 
 const char* shim_linux_owner_error_stage(void) { return owner_stage; }
+/* Names the condition that refused, for the error the caller reports. */
+int shim_linux_owner_fail(const char* cause) { owner_stage = cause; return 0; }
 unsigned int shim_linux_owner_error_code(void) { return 0; }
 
 const char* shim_owner_error_stage(void) { return owner_stage; }
@@ -117,27 +119,24 @@ int shim_linux_owner_set(int handle, const unsigned short* label, int len) {
   return 6;
 }
 
-/* Names the condition that refused, for the error the caller reports. */
-static int not_ready(const char* cause) { owner_stage = cause; return 0; }
-
 int shim_linux_owner_ready(int handle) {
   Display* dpy = display();
   shim_linux_native_t* state = shim_linux_native(handle);
   if (!dpy || !state || !state->browser || !state->active || !state->cursor)
-    return not_ready("owner_overlay_missing");
+    return shim_linux_owner_fail("owner_overlay_missing");
   XWindowAttributes browser, cursor;
   if (!XGetWindowAttributes(dpy, state->browser, &browser) ||
-      !XGetWindowAttributes(dpy, state->cursor, &cursor)) return not_ready("owner_window_unreadable");
+      !XGetWindowAttributes(dpy, state->cursor, &cursor)) return shim_linux_owner_fail("owner_window_unreadable");
   if (!state->visible) {
     if ((browser.map_state == IsViewable && !shim_hidden_capture_active(handle)) ||
         cursor.map_state == IsViewable)
-      return not_ready("hidden_owner_window_mapped");
+      return shim_linux_owner_fail("hidden_owner_window_mapped");
   } else {
-    if (browser.map_state != IsViewable) return not_ready("page_window_not_viewable");
-    if (cursor.map_state != IsViewable) return not_ready("cursor_not_viewable");
+    if (browser.map_state != IsViewable) return shim_linux_owner_fail("page_window_not_viewable");
+    if (cursor.map_state != IsViewable) return shim_linux_owner_fail("cursor_not_viewable");
     if (!stack_ready(dpy, (Window)(uintptr_t)shim_views_window_handle(),
                      state->browser, state->cursor))
-      return not_ready("owner_window_order_changed");
+      return shim_linux_owner_fail("owner_window_order_changed");
   }
   owner_stage = "none";
   return 1;

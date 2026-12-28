@@ -38,6 +38,7 @@ shim_linux_native_t* shim_linux_native(int handle);
 int shim_linux_create_content(int x, int y, int w, int h,
                               const unsigned short* url, int len, int kind);
 int shim_linux_set_bounds(int handle, int x, int y, int w, int h);
+int shim_linux_place_page(shim_linux_native_t* state, int x, int y, int w, int h);
 int shim_linux_show(int handle, int show);
 int shim_linux_set_occlusions(int handle, const shim_occlusion_rect_t* rects,
                               int count);
@@ -71,6 +72,7 @@ int shim_linux_cursor_move(Display* dpy, shim_linux_native_t* state,
                            int x, int y);
 int shim_linux_capture_target(int handle, shim_capture_target_t* out);
 const char* shim_linux_owner_error_stage(void);
+int shim_linux_owner_fail(const char* cause); /* names the cause, returns 0 */
 unsigned int shim_linux_owner_error_code(void);
 int shim_linux_shell_can_close(void);
 int shim_linux_close_rank(int handle);

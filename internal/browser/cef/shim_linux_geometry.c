@@ -14,6 +14,46 @@ unsigned int shim_linux_return_keycode(void) {
   return dpy ? (unsigned int)XKeysymToKeycode(dpy, XK_Return) : 0;
 }
 
+/* The page's own CEF window, with a reference for the caller. */
+static cef_window_t* page_window(int handle) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  if (!slot || !slot->browser) return NULL;
+  slot->browser->base.add_ref(&slot->browser->base); /* the lookup consumes it */
+  cef_browser_view_t* view = p_cef_browser_view_get_for_browser(slot->browser);
+  if (!view) return NULL;
+  cef_window_t* window = view->base.get_window(&view->base);
+  view->base.base.release(&view->base.base);
+  return window;
+}
+
+/* The size goes through CEF's window: a resize of the X window from outside
+ * sometimes never reached Chromium, and the page stayed 1x1 for good. The
+ * position goes through X, because Chromium compares a new origin, which it
+ * sends relative to the shell, with the one on the screen, and drops the move
+ * when the numbers match. Chromium's requests travel on its own X connection:
+ * the XSync has the server take them before the move and the readback. */
+int shim_linux_place_page(shim_linux_native_t* state, int x, int y, int w, int h) {
+  Display* dpy = display();
+  cef_window_t* window = page_window(state->handle);
+  if (!window) return shim_linux_owner_fail("page_has_no_cef_window");
+  cef_display_t* screen = window->get_display(window);
+  float scale = screen ? screen->get_device_scale_factor(screen) : 1.0f;
+  if (screen) screen->base.release(&screen->base);
+  cef_size_t dip = {(int)(w / scale + 0.5f), (int)(h / scale + 0.5f)};
+  if (dip.width < 1) dip.width = 1;
+  if (dip.height < 1) dip.height = 1;
+  window->base.base.set_size(&window->base.base, &dip);
+  window->base.base.base.release(&window->base.base.base);
+  XSync(dpy, False);
+  XWindowAttributes attributes;
+  if (!XGetWindowAttributes(dpy, state->browser, &attributes))
+    return shim_linux_owner_fail("page_window_unreadable");
+  state->x = x; state->y = y;
+  state->width = attributes.width; state->height = attributes.height;
+  XMoveWindow(dpy, state->browser, shim_linux_browser_x(state), y);
+  return 1;
+}
+
 int shim_linux_set_bounds(int handle, int x, int y, int w, int h) {
   shim_linux_native_t* state = shim_linux_native(handle);
   Display* dpy = display();
@@ -23,16 +63,11 @@ int shim_linux_set_bounds(int handle, int x, int y, int w, int h) {
   if (shim_hidden_capture_end(handle) == SHIM_HIDDEN_CAPTURE_RETURN_FAILED) return 0;
   int old_x = state->x, old_y = state->y;
   int old_width = state->width, old_height = state->height;
-  state->x = x; state->y = y; state->width = w; state->height = h;
-  XMoveResizeWindow(dpy, state->browser, shim_linux_browser_x(state), y,
-                    (unsigned int)w, (unsigned int)h);
+  if (!shim_linux_place_page(state, x, y, w, h)) return 0;
   XRaiseWindow(dpy, state->browser);
   if (state->cursor)
     if (!shim_linux_cursor_move(dpy, state, state->target_x, state->target_y)) {
-      state->x = old_x; state->y = old_y;
-      state->width = old_width; state->height = old_height;
-      XMoveResizeWindow(dpy, state->browser, shim_linux_browser_x(state), old_y,
-                        (unsigned int)old_width, (unsigned int)old_height);
+      (void)shim_linux_place_page(state, old_x, old_y, old_width, old_height);
       (void)shim_linux_apply_region(state);
       if (state->active && state->cursor) XRaiseWindow(dpy, state->cursor);
       XSync(dpy, False);
