@@ -1,5 +1,5 @@
-# One job, one purpose: the public Mac release image (0.1.3421). It runs on
-# scratch/mac-dmg-3421 only, builds the pinned product commit in a worktree of
+# One job, one purpose: the public Mac release image (0.1.3458). It runs on
+# scratch/mac-dmg-3458 only, builds the pinned product commit in a worktree of
 # its own, and keeps exactly one file: $RUNNER_TEMP/Gormlin.dmg.
 #
 # Nothing here tests or publishes. The product commit is one main's CI already
@@ -9,7 +9,7 @@ name: ci
 
 on:
   push:
-    branches: [scratch/mac-dmg-3421] # this packaging pass, and nothing else
+    branches: [scratch/mac-dmg-3458] # this packaging pass, and nothing else
 
 permissions:
   contents: read
@@ -26,9 +26,9 @@ jobs:
     timeout-minutes: 30
     env:
       # The product commit this image is built from: main's tip when the release
-      # was ordered (git describe v0.1.0-3421-gf58139b0). Deliberately not the
+      # was ordered (git describe v0.1.0-3458-g61e2e6fd). Deliberately not the
       # branch being pushed, so the image is a fixed thing even if the branch moves.
-      PRODUCT_SHA: f58139b08744ea31727e3067a532eb0deb7e9f08
+      PRODUCT_SHA: 61e2e6fdbe83b2c91248f581bf148292be34c1cc
     steps:
       - name: Check out this push, full history
         uses: actions/checkout@v4
@@ -81,8 +81,8 @@ jobs:
             exit 1
           fi
           short=$(git rev-parse --short=8 HEAD)
-          if [ "$short" != "f58139b0" ]; then
-            printf '::error::product checkout is f58139b0 expected, found %s\n' "$short" >&2
+          if [ "$short" != "61e2e6fd" ]; then
+            printf '::error::product checkout is 61e2e6fd expected, found %s\n' "$short" >&2
             exit 1
           fi
           printf 'product checkout: %s at %s (%s)\n' "$(pwd)" "$(git rev-parse HEAD)" "$short"
@@ -102,74 +102,21 @@ jobs:
           cd -P "$RUNNER_TEMP/product"
           bash "$GITHUB_WORKSPACE/tools/macos/package-dmg.sh"
 
+      - name: Keep the pictures of the walk through the app from the dmg
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-dmg-window
+          path: ${{ runner.temp }}/gormlin-dmg-witness.*/out
+          retention-days: 3
+
       # Only the dmg, and only when packaging succeeded: the image is the release.
       # A dmg is already compressed, so compressing the artifact again buys nothing.
       - name: Upload only the dmg
         uses: actions/upload-artifact@v4
         with:
-          name: mac-dmg-3421
+          name: mac-dmg-3458
           path: ${{ runner.temp }}/Gormlin.dmg
           retention-days: 3
           compression-level: 0
           if-no-files-found: error
-
-  # The same product, driven as a person would on a Mac that has neither Ollama nor an account.
-  mac-proof:
-    name: mac-proof (Keychain and first run)
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: go
-        uses: ./.github/actions/go
-        with:
-          go: pinned
-      - name: A ChatGPT session is saved in the real Keychain
-        run: go test -count=1 -v -run 'Keychain|ChatGPT|WaitingSignIn' ./internal/secretstore ./internal/credentialauthority
-      - name: Browser that presses the buttons
-        run: sh tools/witness/setup.sh
-      - name: Build (tools/build-macos.sh)
-        run: git switch -c proof && sh tools/build-macos.sh
-      - name: First run
-        run: node tools/witness/ui-controls.mjs --limit-seconds 1100 --scenarios first-day,mac-first-run --data-root "$HOME/gormlin-witness-out/witness-proof" --out "$RUNNER_TEMP/proof"
-      - name: Keep the pictures and logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mac-proof
-          path: ${{ runner.temp }}/proof
-          retention-days: 3
-
-  # The installer by itself: the answer comes minutes before the whole app's.
-  mac-ollama:
-    name: mac-ollama (real install)
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: go
-        uses: ./.github/actions/go
-        with:
-          go: pinned
-      - name: Installer tests
-        run: go test -count=1 ./internal/onboardinglocal
-      - name: Install Ollama for real, three times from nothing
-        env:
-          GORMLIN_REAL_OLLAMA_INSTALL: "1"
-        run: |
-          set -euo pipefail
-          go test -c -o "$RUNNER_TEMP/setup.test" ./internal/onboardinglocal
-          for i in 1 2 3; do
-            "$RUNNER_TEMP/setup.test" -test.run TestRealOllamaInstall -test.v -test.timeout 9m
-            osascript -e 'quit app "Ollama"' || true
-            pkill -x Ollama || true
-            pkill -x ollama || true
-            rm -rf "$HOME/Applications/Ollama.app" "$HOME/.ollama"
-            for w in $(seq 1 50); do curl -s -o /dev/null http://127.0.0.1:11434/ || break; pkill -x ollama || true; done
-          done
