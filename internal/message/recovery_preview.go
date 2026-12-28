@@ -63,9 +63,7 @@ func (a *Authority) completedRecoveryContext(ctx context.Context, conversationID
 		return fail("adoption_conversation_unavailable")
 	}
 	c = durable
-	if adopt != nil && !recoveryHeadMatches(c, adopt.ExpectedHeadID, adopt.ExpectedGeneration) {
-		return fail("adoption_head_stale")
-	}
+
 	if a.recoveryBusy(c.ConversationID) {
 		return fail("conversation_operation_active")
 	}

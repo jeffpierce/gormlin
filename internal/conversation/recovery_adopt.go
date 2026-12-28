@@ -11,7 +11,7 @@ import (
 
 // Adoption is one local commit under a NEW operation/command. The original
 // failed/uncertain operation stays as it was. The message owner decided the
-// adoption before calling (recoverypolicy.ClassifyAdoption, the preview digest,
+// adoption before calling (recoverypolicy.ClassifyAdoption, a complete preview,
 // the accepted head, the attempt still pending, with the conversation reserved
 // against sends); this writes it.
 func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.RecoveryAdoptionCommit) (seam.RecoveryAdoptReply, error) {

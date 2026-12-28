@@ -51,10 +51,6 @@ func recoveryRefusal(code seam.Code, reason, message string) error {
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/message.recovery", Type: reason, Message: message}}
 }
 
-func recoveryHeadMatches(c seam.Conversation, head seam.OpaqueID, generation int) bool {
-	return c.HeadID == head && c.Generation == generation
-}
-
 // Only the saved binding/profile can inspect an attempt. Current selection in
 // the UI cannot silently substitute a different provider or account.
 func (a *Authority) observeRecovery(ctx context.Context, c seam.Conversation, attempt seam.SavedProviderAttempt, store seam.RecoveryStore) (seam.RecoveryObservation, seam.RecoveryAttemptView, error) {
