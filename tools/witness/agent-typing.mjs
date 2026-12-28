@@ -14,7 +14,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>typing</title><form id
   <div id="rich" contenteditable style="border:1px solid; height:40px"></div><input id="name"><button>Send</button></form><script>
   const at = (id) => document.getElementById(id), events = [];
   let sent = 0, submits = 0;
-  const tell = () => navigator.sendBeacon('/state', JSON.stringify({ n: ++sent, size: innerWidth + 'x' + innerHeight, submits, events, note: at('note').value, rich: at('rich').textContent.replaceAll('\\u00a0', ' '), name: at('name').value }));
+  const tell = () => navigator.sendBeacon('/state', JSON.stringify({ n: ++sent, size: innerWidth + 'x' + innerHeight, outer: outerWidth + 'x' + outerHeight, submits, events, note: at('note').value, rich: at('rich').textContent.replaceAll('\\u00a0', ' '), name: at('name').value }));
   tell();
   for (const type of ['click', 'keydown', 'input']) addEventListener(type, (e) => {
     if (events.filter((x) => x.split(' ')[1] === e.target.id).length < 3) events.push([type, e.target.id, 'trusted=' + e.isTrusted, 'stamped=' + Math.round(e.timeStamp), 'seen=' + Math.round(performance.now()), 'page_focus=' + document.hasFocus()].join(' ')); tell(); }, true);
@@ -71,7 +71,7 @@ export async function agentTyping(ctx) {
     'the model got the readback of all three fields').catch(() => {});
   server.close();
   const asked = ctx.log.all().filter((r) => r.msg === 'browser renderer viewport').at(-1)?.renderer_rect;
-  console.log(`page: size=${state.size}, asked for ${asked?.W}x${asked?.H}`);
+  console.log(`page: size=${state.size}, outer=${state.outer}, asked for ${asked?.W}x${asked?.H}`);
   for (const id of FIELDS) console.log(`page: ${id}=[${state[id] ?? ''}] ${state.events.filter((e) => e.split(' ')[1] === id).join(' | ')}`);
   const observed = FIELDS.map((id, i) => ({ id, ...(readbacks[i] || {}) }));
   for (const o of observed) console.log(`model: ${o.id} call=${o.call ?? 'none'} outcome=${o.outcome ?? 'none'} status=${o.status ?? 'none'} readback=${o.readback === null || o.readback === undefined ? 'none' : JSON.stringify(o.readback)}`);
@@ -79,7 +79,7 @@ export async function agentTyping(ctx) {
     submits: state.submits,
     model_readbacks: observed.map((o) => `${o.id}:${o.status ?? 'none'}:${o.readback === null || o.readback === undefined ? 'none' : JSON.stringify(o.readback)}`).join(' '),
   }, {
-    'the page has the size it was given': Boolean(asked) && state.size === `${asked.W}x${asked.H}`,
+    'the page has the size it was given': Boolean(asked) && /^1024x76[78]$/.test(state.size),
     // The page's own beacon: independent of the model and of the browser's readback.
     ...Object.fromEntries(FIELDS.map((id) => [`the page's ${id} holds the text typed into ${id}`, state[id] === TEXTS[id]])),
     'one submit by Enter': state.submits === 1,

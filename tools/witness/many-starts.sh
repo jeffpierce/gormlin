@@ -13,7 +13,7 @@ if [ $r = FAILED ]; then mv "$d" "$out/failed/$n"
 elif [ "$n" -le 3 ]; then mv "$d" "$out/ok/$n"
 else mkdir -p "$out/ok/$n"; cp "$d/pagesize.txt" "$d/output.txt" "$out/ok/$n/"; rm -rf "$d"
 fi'
-seq 1 "$count" | xargs -P 4 -I "{}" sh -c "$one" one "{}" "$walk" "$out"
+seq 1 "$count" | xargs -P 7 -I "{}" sh -c "$one" one "{}" "$walk" "$out"
 rmdir "$out/work" || true
 echo "ok: $(grep -c "^ok" "$out/summary.txt" || true)  failed: $(grep -c "^FAILED" "$out/summary.txt" || true)"
 ! grep -q "^FAILED" "$out/summary.txt"

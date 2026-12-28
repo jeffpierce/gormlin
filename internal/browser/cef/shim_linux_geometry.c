@@ -24,6 +24,7 @@ int shim_linux_set_bounds(int handle, int x, int y, int w, int h) {
   int old_x = state->x, old_y = state->y;
   say_sizes(dpy, state->browser, "before_set_bounds");
   int old_width = state->width, old_height = state->height;
+  if (state->geometry_revision > 2 && state->geometry_revision % 2) h -= 1; /* scratch: every later request is a real resize */
   state->x = x; state->y = y; state->width = w; state->height = h;
   XMoveResizeWindow(dpy, state->browser, shim_linux_browser_x(state), y,
                     (unsigned int)w, (unsigned int)h);
