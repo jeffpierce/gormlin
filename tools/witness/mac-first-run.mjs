@@ -12,6 +12,13 @@ const wipe = (root) => {
   for (const dir of [root, path.join(os.homedir(), 'Applications', 'Ollama.app'), path.join(os.homedir(), '.ollama')]) fs.rmSync(dir, { recursive: true, force: true });
 };
 
+// The install ends in one of two ways, and a failed one says so on the page: stop there, not at the limit.
+async function installEnds(page) {
+  const failed = page.locator('.setup__row--failed').first();
+  await page.getByText(inPlace).or(failed).first().waitFor({ timeout: 420000 });
+  if (await failed.isVisible()) throw new Error(`the page says: ${await failed.innerText()}`);
+}
+
 export async function macFirstRun({ page, mock, shot, restartApp, results }) {
   const seen = {};
   const notInstalled = page.getByRole('heading', { name: 'Ollama is not installed.', exact: true });
@@ -33,7 +40,7 @@ export async function macFirstRun({ page, mock, shot, restartApp, results }) {
   await page.locator('#setup-model').waitFor({ timeout: 60000 });
   await shot('connected-while-installing');
   await next.click();
-  await page.getByText(inPlace).waitFor({ timeout: 420000 });
+  await installEnds(page);
   seen['the install went on to its end beside it'] = await page.locator('.setup__row--failed').count() === 0;
   await shot('installed-beside-connecting');
   await next.click();
@@ -54,7 +61,7 @@ export async function macFirstRun({ page, mock, shot, restartApp, results }) {
   const opened = Date.now();
   await shot('chatgpt-waiting');
   await install.click();
-  await page.getByText(inPlace).waitFor({ timeout: 420000 });
+  await installEnds(page);
   seen['Install Ollama ended with Ollama and the model in place'] = true;
   await shot('ollama-ready');
   while (Date.now() - opened < 210000) await sleep(1000);
