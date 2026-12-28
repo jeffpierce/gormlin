@@ -206,7 +206,14 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 
 	// Keys are sent, not confirmed one by one: the field is read back below.
 	outcome, delivery := "issued", "field_read_back"
+	// A read sent at once can overtake the last keys on their way into the page.
 	result := actionResult{Action: "type_into_selector", Outcome: outcome, URL: target.URL, Title: target.Title}
+	if drawing, ok := f.Host.(interface{ AwaitFrames(context.Context) error }); ok {
+		if err := drawing.AwaitFrames(inputCtx); err != nil {
+			slog.InfoContext(ctx, "browser field read without waiting for the page's frames", "module", FamilyModule,
+				"dispatch_id", dispatchID, "cause", err)
+		}
+	}
 	f.readInputValue(ctx, target, selector, &result)
 	slog.InfoContext(ctx, "browser input "+outcome, "module", FamilyModule, "action", "type_into_selector",
 		"dispatch_id", dispatchID, "input_path", "host-injected", "cursor_delta", *delta, "submit", submit,

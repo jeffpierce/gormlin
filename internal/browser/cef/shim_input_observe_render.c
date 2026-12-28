@@ -26,7 +26,11 @@
  * contentful paint, or a frame has begun later than that. A Mac tab that is not
  * on screen draws frames but never reports a paint. A hidden page draws no
  * frames and is not waited for. ack's second argument is INPUT_ARMED or
- * INPUT_DELIVERED. */
+ * INPUT_DELIVERED.
+ *
+ * Kind 2 waits for two frames and watches no input: a frame first runs the keys
+ * queued before it (MainThreadEventQueue::DispatchRafAlignedInput), and the
+ * second one is asked for only after the first. */
 static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     "((ack) => {"
     " const uncurry = (fn) => Function.prototype.call.bind(fn);"
@@ -61,9 +65,9 @@ static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     "   armed = undefined;"
     "   wanted = id;"
     "   const arm = () => {"
-    "     open = !hidden(document);"
+    "     if (kind === 1) open = !hidden(document);"
     "     if (wanted !== id) return;"
-    "     armed = {id, a, b, c, zoom, since: now()};"
+    "     if (kind === 1) armed = {id, a, b, c, zoom, since: now()};"
     "     ack(id, 1);"
     "   };"
     "   const wait = () => {"
@@ -71,7 +75,10 @@ static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     "     else if (now() - first > 500) frame(() => task(arm));"
     "     else frame(wait);"
     "   };"
-    "   if (open || hidden(document)) arm(); else wait();"
+    "   if (hidden(document)) arm();"
+    "   else if (kind === 2) frame(() => frame(arm));"
+    "   else if (open) arm();"
+    "   else wait();"
     "   return true;"
     " };"
     "})");
@@ -234,8 +241,8 @@ int shim_input_observe_render_message(cef_browser_t* browser, cef_frame_t* frame
         (context_len != 0 && (context_len != slot->context_len ||
          memcmp(context, slot->context_id, (size_t)context_len * sizeof(*context)) != 0))) {
       status = INPUT_STALE_CONTEXT;
-    } else if (spec[0] == 1 && arm_observer(slot, op, op_len, spec, zoom_level)) {
-      goto done; /* the page acknowledges when it can take the click */
+    } else if ((spec[0] == 1 || spec[0] == 2) && arm_observer(slot, op, op_len, spec, zoom_level)) {
+      goto done; /* the page acknowledges when its wait is over */
     }
   }
   send_ack(frame, slot, op, op_len, status);

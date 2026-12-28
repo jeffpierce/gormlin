@@ -19,8 +19,13 @@ import (
 
 const inputDeliveryTimeout = time.Second
 
-// A click is confirmed by the page. Keys are not: the tool reads the field back.
-const observeClick = 1
+// A click is confirmed by the page. Keys are not: the tool reads the field back
+// after two frames, which no key sent before them can miss once it has reached
+// the page's compositor thread.
+const (
+	observeClick = 1
+	awaitFrames  = 2
+)
 
 const (
 	observationArmed     = 1
@@ -73,6 +78,12 @@ var inputDeliverySequence atomic.Uint64
 // entered the native unit. A zero start time withdraws that unit.
 var inputDispatchWithdrawn time.Time
 
+// AwaitFrames returns when the page has drawn two more frames, at once when it
+// is hidden and draws none, and with the cause when the page does not answer.
+func (h *Host) AwaitFrames(ctx context.Context, handle Handle) error {
+	return h.observeInput(ctx, handle, observedInputSpec{unit: "frames", kind: awaitFrames}, nil)
+}
+
 func (h *Host) observeInput(ctx context.Context, handle Handle, spec observedInputSpec, send func() error) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -104,6 +115,9 @@ func (h *Host) observeInput(ctx context.Context, handle Handle, spec observedInp
 	}()
 
 	document, err := h.armInputObserver(ctx, handle, spec, p)
+	if send == nil {
+		return err
+	}
 	if err == nil {
 		err = h.sendObservedInput(ctx, handle, spec, p, document, send)
 	}
