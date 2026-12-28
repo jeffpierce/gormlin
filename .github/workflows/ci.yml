@@ -122,7 +122,7 @@ jobs:
           # would hide a real difference and the pair would compare nothing.
           $overlap = @(& git diff --name-only "$base..$candidate" -- $paths)
           if ($LASTEXITCODE -ne 0) { throw "git diff $base..$candidate failed: $LASTEXITCODE" }
-          if ($overlap.Count -ne 0) { throw "the pilot file set overlaps the production difference between $base and $candidate: $($overlap -join ', ')" }
+          if ($overlap.Count -ne 0) { throw "the pilot file set overlaps the production difference between $base and ${candidate}: $($overlap -join ', ')" }
 
           $trees = [ordered]@{ b = (Join-Path $env:RUNNER_TEMP 'ram-wt-b'); c = (Join-Path $env:RUNNER_TEMP 'ram-wt-c') }
           $shas = @{ b = $base; c = $candidate }
@@ -201,6 +201,7 @@ jobs:
       # evidence folder even when it fails. b/c alternate so build order, disk
       # warmth and clock drift do not line up with the comparison.
       - name: Run the six pilot launches (b1, c1, c2, b2, b3, c3)
+        id: launches
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -216,7 +217,7 @@ jobs:
             if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) { throw "launch $tag has no executable at $exePath" }
             $profileDir = Join-Path $env:RUNNER_TEMP "ram-profile-$tag"
             $evidence = Join-Path $workspace "dist/ram-evidence/$tag"
-            if (Test-Path -LiteralPath $profileDir) { throw "launch $tag: $profileDir already exists; the pilot will not overwrite a profile" }
+            if (Test-Path -LiteralPath $profileDir) { throw "launch ${tag}: $profileDir already exists; the pilot will not overwrite a profile" }
             pwsh -NoProfile -File tools/windows/ram-pilot.ps1 -ExePath $exePath -Template $template -Profile $profileDir -Evidence $evidence
             $code = $LASTEXITCODE
             if ($code -ne 0) { throw "ram-pilot launch $tag failed with exit code $code; its evidence and profile are kept at $evidence and $profileDir" }
@@ -225,10 +226,13 @@ jobs:
             if (-not (Test-Path -LiteralPath (Join-Path $evidence 'samples.csv') -PathType Leaf)) { throw "launch $tag left no samples.csv in $evidence; refusing to delete its profile without evidence" }
             $expectedProfile = [IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP "ram-profile-$tag"))
             $profileItem = Get-Item -LiteralPath $profileDir -Force
-            if ($profileItem.FullName -cne $expectedProfile) { throw "launch $tag: refusing to delete '$($profileItem.FullName)'; it is not the generated profile '$expectedProfile'" }
-            if (($profileItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "launch $tag: '$expectedProfile' is a reparse point; refusing to delete through it" }
+            if ($profileItem.FullName -ine $expectedProfile) { throw "launch ${tag}: refusing to delete '$($profileItem.FullName)'; it is not the generated profile '$expectedProfile'" }
+            if (($profileItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "launch ${tag}: '$expectedProfile' is a reparse point; refusing to delete through it" }
+            # The generated profile may not hold a link either: deleting through one would reach outside it.
+            $linked = @(Get-ChildItem -LiteralPath $profileDir -Recurse -Force -ErrorAction Stop | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 })
+            if ($linked.Count -ne 0) { throw "launch ${tag}: '$expectedProfile' holds a reparse point ($($linked[0].FullName)); refusing to delete through it" }
             Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction Stop
-            if (Test-Path -LiteralPath $profileDir) { throw "launch $tag: '$expectedProfile' still exists after deletion" }
+            if (Test-Path -LiteralPath $profileDir) { throw "launch ${tag}: '$expectedProfile' still exists after deletion" }
             Write-Output "launch $tag ok; removed its throwaway profile"
             $day = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
             if ($day -cne $env:RAM_DAY) { throw "UTC day rolled from $($env:RAM_DAY) to $day during launch $tag" }
@@ -239,9 +243,14 @@ jobs:
       - name: Summarize the pair (tools/windows/ram-pair.py)
         if: always()
         shell: pwsh
+        # Console output is UTF-8 so a log cause with a non-ASCII character cannot crash the report.
+        env:
+          PYTHONUTF8: '1'
+          # The launch step's own result: ram-pair.py treats anything but 'success' as a failed run and reports no medians.
+          RAM_LAUNCH_OUTCOME: ${{ steps.launches.outcome }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not (Test-Path -LiteralPath 'dist/ram-evidence' -PathType Container)) { throw 'no dist/ram-evidence directory; nothing was measured' }
+          New-Item -ItemType Directory -Force -Path 'dist/ram-evidence' | Out-Null
           python tools/windows/ram-pair.py dist/ram-evidence
           $code = $LASTEXITCODE
           if ($code -ne 0) { throw "tools/windows/ram-pair.py failed with exit code $code; see its report and dist/ram-evidence/summary.json" }
