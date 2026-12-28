@@ -1,5 +1,5 @@
-# One job, one purpose: the public Mac release image (0.1.3415). It runs on
-# scratch/mac-dmg-3415 only, builds the pinned product commit in a worktree of
+# One job, one purpose: the public Mac release image (0.1.3416). It runs on
+# scratch/mac-dmg-3416 only, builds the pinned product commit in a worktree of
 # its own, and keeps exactly one file: $RUNNER_TEMP/Gormlin.dmg.
 #
 # Nothing here tests or publishes. The product commit is one main's CI already
@@ -9,7 +9,7 @@ name: ci
 
 on:
   push:
-    branches: [scratch/mac-dmg-3415] # this packaging pass, and nothing else
+    branches: [scratch/mac-dmg-3416] # this packaging pass, and nothing else
 
 permissions:
   contents: read
@@ -26,9 +26,9 @@ jobs:
     timeout-minutes: 30
     env:
       # The product commit this image is built from: main's tip when the release
-      # was ordered (git describe v0.1.0-3415-gd6f1e5ef). Deliberately not the
+      # was ordered (git describe v0.1.0-3416-g23e40ca4). Deliberately not the
       # branch being pushed, so the image is a fixed thing even if the branch moves.
-      PRODUCT_SHA: d6f1e5ef44d030e183a64fa584c611ee63063a52
+      PRODUCT_SHA: 23e40ca4e3c59eb517438ab05bc4f2a0e85a83ae
     steps:
       - name: Check out this push, full history
         uses: actions/checkout@v4
@@ -81,8 +81,8 @@ jobs:
             exit 1
           fi
           short=$(git rev-parse --short=8 HEAD)
-          if [ "$short" != "d6f1e5ef" ]; then
-            printf '::error::product checkout is d6f1e5ef expected, found %s\n' "$short" >&2
+          if [ "$short" != "23e40ca4" ]; then
+            printf '::error::product checkout is 23e40ca4 expected, found %s\n' "$short" >&2
             exit 1
           fi
           printf 'product checkout: %s at %s (%s)\n' "$(pwd)" "$(git rev-parse HEAD)" "$short"
@@ -107,7 +107,7 @@ jobs:
       - name: Upload only the dmg
         uses: actions/upload-artifact@v4
         with:
-          name: mac-dmg-3415
+          name: mac-dmg-3416
           path: ${{ runner.temp }}/Gormlin.dmg
           retention-days: 3
           compression-level: 0

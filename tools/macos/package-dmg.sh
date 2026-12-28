@@ -7,11 +7,11 @@
 # Run from the clean product checkout after tools/build-macos.sh; takes no parameters.
 set -euo pipefail
 
-# tools/buildversion names this build 0.1.3415+d6f1e5ef: 3415 commits after tag v0.1.0,
-# at commit d6f1e5ef. The release is tagged mac-0.1.3415, which buildversion's v* match
+# tools/buildversion names this build 0.1.3416+23e40ca4: 3416 commits after tag v0.1.0,
+# at commit 23e40ca4. The release is tagged mac-0.1.3416, which buildversion's v* match
 # ignores. GormlinBuildIdentity and --version both report that identity, so the copied
 # app must report it too; a build from any other commit fails below instead of shipping.
-readonly identity='0.1.3415+d6f1e5ef'
+readonly identity='0.1.3416+23e40ca4'
 readonly platform='macos-arm64'
 readonly pin_json="$PWD/tools/cef/pin.json"
 
