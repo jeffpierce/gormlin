@@ -163,7 +163,8 @@ try! FileManager.default.createDirectory(at: data, withIntermediateDirectories: 
 try! #"{"onboarding": "skipped"}"#.write(to: data.appendingPathComponent("gormlin.json"), atomically: true, encoding: .utf8)
 try! "<title>witness page</title><body><script>document.body.style.background = '#ff00ff'</script>".write(to: page, atomically: true, encoding: .utf8)
 
-run("/usr/bin/open", app, "--args", "--data-root", data.path, "--browser-mock-keychain", "--log-level=info")
+let netLog = out.appendingPathComponent("netlog.json") // every request the browser makes, in Chromium's own words
+run("/usr/bin/open", app, "--args", "--net-log", netLog.path, "--data-root", data.path, "--browser-mock-keychain", "--log-level=info")
 pid = until(90, "a Gormlin window on the screen") { appWindow()?.pid }
 print("window: pid \(pid), \(appWindow()!.frame)")
 run("/usr/bin/open", "-a", app, page.path)
@@ -277,6 +278,12 @@ let quitKey = lines.split(separator: "\n").last {
 }
 if quitKey == nil { fail("the app ended, but not because of Cmd+Q: no handled cef.mac.key_route.quit for key q in \(hostLog.path)") }
 print("quit by Cmd+Q: \(quitKey!)")
+
+// The browser asked only the sites this walk opened: nothing on its own, such as telling Google of the archive.
+guard let requests = try? String(contentsOf: netLog, encoding: .utf8) else { fail("the browser left no log of its requests in \(netLog.path)") }
+let hosts = Set(requests.components(separatedBy: "\"url\":\"").dropFirst().compactMap { URL(string: String($0.prefix { $0 != "\"" })) }.filter { $0.scheme?.hasPrefix("http") == true }.compactMap(\.host))
+print("the browser asked: \(hosts.sorted())")
+if hosts != ["127.0.0.1", "example.com"] { fail("the browser asked \(hosts.sorted()), and the walk opened only 127.0.0.1 and example.com") }
 
 sleep(40) // a crash report was seen 24 s after its crash
 let reports = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DiagnosticReports")

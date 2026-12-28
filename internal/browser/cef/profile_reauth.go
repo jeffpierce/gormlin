@@ -6,6 +6,7 @@ package cef
 #include "shim.h"
 extern int shim_profile_reauth_status(char* cause, int cause_len);
 extern int shim_profile_download_bubble_status(char* cause, int cause_len);
+extern int shim_profile_download_check_status(char* cause, int cause_len);
 */
 import "C"
 
@@ -34,6 +35,21 @@ func profileDownloadBubble() (string, string) {
 		return "auto_open_off", ""
 	case 2:
 		return "auto_open_on", C.GoString(&cause[0])
+	}
+	return "not_applied", "content request context did not finish initializing"
+}
+
+// profileDownloadCheck reports whether Chrome accepted turning off its download
+// check on the content profile (shim_profile_prefs.c), with the reason when it
+// did not. "on" means Chrome still tells Google which archives and programs are
+// downloaded.
+func profileDownloadCheck() (string, string) {
+	var cause [160]C.char
+	switch C.shim_profile_download_check_status(&cause[0], C.int(len(cause))) {
+	case 1:
+		return "off", ""
+	case 2:
+		return "on", C.GoString(&cause[0])
 	}
 	return "not_applied", "content request context did not finish initializing"
 }
