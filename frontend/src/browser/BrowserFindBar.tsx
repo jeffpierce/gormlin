@@ -26,7 +26,8 @@ export function BrowserFindBar({ find, lastQuery, focusRequest, disabled, onActi
   useEffect(() => { if (find === null && query !== '') onAction('find', undefined, { query, forward: true, find_next: false }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const search = (text: string): void => { onQuery(text); onAction('find', undefined, { query: text, forward: true, find_next: true }); };
   const step = (forward: boolean): void => { if (query !== '') onAction('find', undefined, { query, forward, find_next: true }); };
-  const summary = query === '' ? '' : find === null || find.query !== query || (find.count === 0 && !find.done) ? '' : find.count === 0 ? 'No matches' : `${find.active} of ${find.count}`;
+  const summary = query === '' || find === null || find.query !== query ? '' : find.searching ? 'Searching the whole page' : find.count === 0 && !find.done ? ''
+    : find.count === 0 ? (find.partial ? 'None in the loaded part' : 'No matches') : `${find.active} of ${find.count}${find.partial ? ' in the loaded part' : ''}`;
   return <div className="browser-find" role="search" aria-label="Find in page" data-browser-overlay="find" data-browser-overlay-rect="find">
     <input ref={inputRef} value={query} placeholder="Find in page" spellCheck={false} disabled={disabled} aria-label="Find in page"
       onChange={(event) => { setQuery(event.target.value); search(event.target.value); }}

@@ -59,6 +59,10 @@ type BrowserFind struct {
 	Count  int    `json:"count"`
 	Active int    `json:"active"`
 	Done   bool   `json:"done"`
+	// Partial: the page holds only a part of its rows, and Count is that part's.
+	// Searching: the rest is being searched.
+	Partial   bool `json:"partial"`
+	Searching bool `json:"searching"`
 }
 
 // BrowserPagePermission is one page permission request waiting on the

@@ -42,7 +42,7 @@ func (b *browserWiring) findCopyLocked() *bridge.BrowserFind {
 	if tab == nil || tab.find == nil {
 		return nil
 	}
-	f := *tab.find
+	f := tab.find.BrowserFind
 	return &f
 }
 

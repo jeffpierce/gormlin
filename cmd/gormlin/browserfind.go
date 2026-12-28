@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,7 +11,8 @@ import (
 // findInPage searches the active tab. next true goes to a match: the first one
 // of a new text, the next or previous one of the same text. next false only
 // counts and marks them (the bar was opened with the last text in it). An empty
-// query clears the search. The query text is not logged.
+// query clears the search. A step past the last match of the loaded part goes on
+// through the rows the page has not loaded. The query text is not logged.
 func (b *browserWiring) findInPage(ctx context.Context, query string, forward, next bool) error {
 	b.mu.Lock()
 	handle, tab := b.activeHandle, b.activeTabLocked()
@@ -20,12 +20,36 @@ func (b *browserWiring) findInPage(ctx context.Context, query string, forward, n
 		b.mu.Unlock()
 		return errors.New("no active browser tab to search")
 	}
-	if query == "" {
-		tab.find = nil
-	} else if tab.find == nil || tab.find.Query != query {
-		tab.find = &bridge.BrowserFind{Query: query}
+	old := tab.find
+	if old != nil && old.Searching && old.Query == query {
+		b.mu.Unlock()
+		return nil // Enter again while the rows are searched for the same text
 	}
+	var stop func()
+	if old != nil {
+		stop = old.stop
+	}
+	var find *tabFind
+	rows := false
+	if query != "" {
+		if old != nil && old.Query == query {
+			find, rows = old, next && old.exhausted(forward)
+		} else {
+			find = &tabFind{BrowserFind: seam.BrowserFind{Query: query}}
+			if old != nil {
+				find.Partial, find.probed = old.Partial, old.probed
+			}
+		}
+	}
+	tab.find = find
 	b.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	if rows {
+		b.searchRows(handle, find, query, forward)
+		return nil
+	}
 	if err := b.adapter.host.Find(ctx, handle, query, forward, next); err != nil {
 		b.log.Warn("browser find failed", "effect", "find_in_page_not_performed", "module", string(seam.ModuleBrowser), "handle", handle,
 			"forward", forward, "next", next, "error", err)
@@ -58,10 +82,14 @@ func (b *browserWiring) endFind(ctx context.Context, handle cef.Handle, cause st
 	b.mu.Lock()
 	tab := b.tabs[handle]
 	had := tab != nil && tab.find != nil
+	var stop func()
 	if had {
-		tab.find = nil
+		stop, tab.find = tab.find.stop, nil
 	}
 	b.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
 	if !had || b.adapter == nil {
 		return nil
 	}
@@ -92,11 +120,16 @@ func (b *browserWiring) observeFindResult(ev cef.Event) {
 	}
 	b.mu.Lock()
 	tab := b.tabs[ev.Handle]
-	if tab == nil || tab.find == nil {
+	if tab == nil || tab.find == nil || tab.find.Searching {
 		b.mu.Unlock()
 		return
 	}
-	tab.find.Count, tab.find.Active, tab.find.Done = count, active, done
+	find := tab.find
+	find.Count, find.Active, find.Done = count, active, done
+	if done && !find.probed {
+		find.probed = true
+		go b.probeFindRows(ev.Handle, find)
+	}
 	b.mu.Unlock()
 	b.postState()
 }

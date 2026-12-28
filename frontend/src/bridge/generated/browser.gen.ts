@@ -146,6 +146,8 @@ export interface BrowserFind {
   readonly count: number;
   readonly active: number;
   readonly done: boolean;
+  readonly partial: boolean;
+  readonly searching: boolean;
 }
 
 export interface BrowserHistoryEntry {
