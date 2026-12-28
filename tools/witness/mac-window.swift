@@ -104,14 +104,15 @@ func place(_ part: String, _ lines: [VNRecognizedTextObservation]) -> CGPoint? {
 }
 
 // Looks at the whole screen until the answer is there. What it saw stays in <name>.png. macOS may ask at any time whether
-// the app, or GitHub's own service on its Macs, may look for devices on the network: a person answers that, and clicks once
-// more if the question took the click.
+// GitHub's own service on its Macs may look for devices on the network: a person answers that, and clicks once more if the
+// question took the click. It must not ask that about Gormlin, which looks for none (gormlin_bugs:833).
 func look<T>(_ name: String, _ what: String, _ answer: ([VNRecognizedTextObservation]) -> T?) -> T {
   var last = "nothing", asked = false
   let found = until(40, "\(name): \(what); last seen: \(last)") { () -> T? in
     guard let image = picture(screen, "\(name).png") else { return nil }
     let lines = textLines(image)
     last = words(lines)
+    if last.range(of: "Gormlin.{1,3}to find", options: .regularExpression) != nil { fail("\(name): macOS asks whether Gormlin may find devices on local networks: \(last)") }
     if place("on local networks", lines) != nil, let no = place("t Allow", lines) {
       print("\(name): macOS asks about devices on the local network; answered Don't Allow")
       press(no)
@@ -162,7 +163,8 @@ try! FileManager.default.createDirectory(at: data, withIntermediateDirectories: 
 try! #"{"onboarding": "skipped"}"#.write(to: data.appendingPathComponent("gormlin.json"), atomically: true, encoding: .utf8)
 try! "<title>witness page</title><body><script>document.body.style.background = '#ff00ff'</script>".write(to: page, atomically: true, encoding: .utf8)
 
-run("/usr/bin/open", app, "--args", "--data-root", data.path, "--browser-mock-keychain", "--log-level=info")
+let netLog = out.appendingPathComponent("netlog.json") // every request the browser makes, in Chromium's own words
+run("/usr/bin/open", app, "--args", "--net-log", netLog.path, "--data-root", data.path, "--browser-mock-keychain", "--log-level=info")
 pid = until(90, "a Gormlin window on the screen") { appWindow()?.pid }
 print("window: pid \(pid), \(appWindow()!.frame)")
 run("/usr/bin/open", "-a", app, page.path)
@@ -198,6 +200,10 @@ func save(_ link: String, _ file: String) {
   print("saved: \(saved.path)")
   files.append(saved)
 }
+
+// A site by its name: looking the name up must not make macOS ask about the local network. Every later look would see it.
+run("/usr/bin/open", "-a", app, "https://example.com/")
+see("0-site-by-name", ["Example Domain", "https://example.com"])
 
 openFirstPage()
 save("Save an ordinary file", "plainfile.txt")
@@ -272,6 +278,12 @@ let quitKey = lines.split(separator: "\n").last {
 }
 if quitKey == nil { fail("the app ended, but not because of Cmd+Q: no handled cef.mac.key_route.quit for key q in \(hostLog.path)") }
 print("quit by Cmd+Q: \(quitKey!)")
+
+// The browser asked only the sites this walk opened: nothing on its own, such as telling Google of the archive.
+guard let requests = try? String(contentsOf: netLog, encoding: .utf8) else { fail("the browser left no log of its requests in \(netLog.path)") }
+let hosts = Set(requests.components(separatedBy: "\"url\":\"").dropFirst().compactMap { URL(string: String($0.prefix { $0 != "\"" })) }.filter { $0.scheme?.hasPrefix("http") == true }.compactMap(\.host))
+print("the browser asked: \(hosts.sorted())")
+if hosts != ["127.0.0.1", "example.com"] { fail("the browser asked \(hosts.sorted()), and the walk opened only 127.0.0.1 and example.com") }
 
 sleep(40) // a crash report was seen 24 s after its crash
 let reports = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DiagnosticReports")
