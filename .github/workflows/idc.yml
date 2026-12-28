@@ -1,0 +1,33 @@
+name: find-idc
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb x11-utils scrot gnome-screenshot openbox python3-tk python3-dev fonts-dejavu-core libx11-dev libxext-dev libglib2.0-dev
+          pip install --break-system-packages pyautogui pillow
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - shell: bash -eo pipefail {0}
+        run: |
+          sh tools/build-linux.sh 2>&1 | tee "$RUNNER_TEMP/build.txt"
+          dir=$(sed -n 's/^Built portable directory: \(.*\) with CEF .*/\1/p' "$RUNNER_TEMP/build.txt")
+          mv "$dir" "$RUNNER_TEMP/Gormlin"
+      - run: NEXT=$LINUX_NEXT PREV=$LINUX_PREV xvfb-run -a -s '-screen 0 1440x900x24' python3 find-look/look.py "$RUNNER_TEMP/Gormlin/gormlin" "$RUNNER_TEMP/out/app" long,box
+        timeout-minutes: 10
+        env: {LINUX_NEXT: "", LINUX_PREV: ""}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: linux, path: "${{ runner.temp }}/out", retention-days: 5}

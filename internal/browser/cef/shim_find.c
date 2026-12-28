@@ -5,6 +5,7 @@
  * shim. Also holds the hard reload (cache-bypassing) call. */
 #include "shim_internal.h"
 #include "shim_find.h"
+#include "include/cef_command_ids.h"
 
 static cef_find_handler_t* g_find = NULL;
 
@@ -47,6 +48,7 @@ void shim_find_start(int handle, const unsigned short* text, int len,
   cef_string_t query = {0};
   shim_set_str(&query, text, len);
   host->find(host, &query, forward, 0, find_next);
+  if (find_next) host->execute_chrome_command(host, forward ? IDC_FIND_NEXT : IDC_FIND_PREVIOUS, CEF_WOD_UNKNOWN);
   host->base.release(&host->base);
 }
 
@@ -55,7 +57,7 @@ void shim_find_stop(int handle) {
   if (br == NULL) return;
   cef_browser_host_t* host = br->get_host(br);
   if (host == NULL) return;
-  host->stop_finding(host, 1);
+  host->stop_finding(host, 0);
   host->base.release(&host->base);
 }
 
