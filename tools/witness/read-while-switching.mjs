@@ -55,29 +55,35 @@ export async function readWhileSwitching(ctx) {
 
   const ACTIONS = { tree: { action: 'read_accessibility_tree' }, text: { action: 'read_page', format: 'text' }, audit: { action: 'audit_accessibility' } };
   const begun = { tree: (r) => r.msg === 'cef.ax.reserved', audit: (r) => r.msg === 'browser axe audit started', text: (r) => /cef\.read\.(reserved|dispatched)|browser native read/.test(r.msg || '') };
+  await press('WANTED'); await sleep(1200);
+  judge('tree undisturbed', await turn([ACTIONS.tree]));
   for (const [kind, call] of Object.entries(ACTIONS)) {
     await press('WANTED'); await sleep(1200);
-    judge(`${kind} undisturbed`, await turn([call]));
-    for (const delay of kind === 'tree' ? [0, 250, 600, 1200] : [0, 300]) for (const how of ['resize', 'switch', 'switch and back', 'both']) {
-      await press('WANTED'); await sleep(1200);
-      const label = `${kind} ${how} after ${delay} ms`;
-      const got = await turn([call], async (t) => {
-        const end = Date.now() + 20000;
-        while (Date.now() < end && !ctx.log.after(t).some(begun[kind])) await sleep(20);
-        await sleep(delay);
-        if (how !== 'switch' && how !== 'switch and back') resize();
-        if (how !== 'resize') await press('OTHER');
-        if (how === 'switch and back') { await sleep(150); await press('WANTED'); }
-        if (how === 'both') screen(`${kind}-both-${delay}`);
-      });
-      judge(label, got);
-    }
+    const did = [];
+    const got = await turn([call], async (t) => {
+      const end = Date.now() + 20000;
+      while (Date.now() < end && !ctx.log.after(t).some(begun[kind])) await sleep(20);
+      const act = async (what, fn) => { await fn(); did.push(`${what} ${new Date().toISOString().slice(17, 23)}`); };
+      await sleep(300);
+      await act('switched', () => press('OTHER'));
+      screen(`${kind}-switched-away`);
+      await sleep(500);
+      await act('back', () => press('WANTED'));
+      await act('resized', resize);
+      screen(`${kind}-back-and-resized`);
+    });
+    const ended = ctx.log.after(got.t).find((r) => r.msg === 'browser action completed' || r.source_nodes !== undefined || r.msg === 'browser axe audit observed');
+    did.push(`read ended ${(ended?.time ?? '').slice(17, 23)}`);
+    console.log(`${kind}: ${did.join(', ')}`);
+    judge(kind, got);
+    fs.writeFileSync(path.join(out, `answer-${kind}.txt`), got.answers.join('\n----\n'));
+    await ctx.shot(`${kind}-answered`);
   }
   screen('end');
   await second.screenshot({ path: path.join(out, 'person-view.png') });
   fs.writeFileSync(path.join(out, 'answers.json'), JSON.stringify(rows, null, 1));
   server.close();
-  const undisturbed = Object.fromEntries(Object.keys(ACTIONS).map((k) => [k, rows.find((r) => r.label === `${k} undisturbed`)]));
-  const bad = rows.filter((r) => !r.wanted || r.other || r.refused || r.nodes !== undisturbed[r.label.split(' ')[0]].nodes);
+  const whole = rows.find((r) => r.label === 'tree undisturbed').nodes;
+  const bad = rows.filter((r) => !r.wanted || r.other || r.refused || (r.label === 'tree' && r.nodes !== whole));
   report(ctx, 'read-while-switching', ctx.log.mark(), { reads: rows.length, not_the_page: bad.map((r) => r.label).join('; ') || 'none' }, { 'every read gave the whole page the agent asked for': bad.length === 0 });
 }

@@ -6,20 +6,13 @@ env:
   GOTOOLCHAIN: local
 jobs:
   walk:
-    name: ${{ matrix.code }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        code: [with-fix, before]
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - if: matrix.code == 'before'
-        run: git checkout 4a7cb28f7c549de1d96af777fbd80cab7cef06aa -- cmd internal
       - id: tree
         run: git add -A && echo "key=pkg-$(git write-tree | xargs -I{} git ls-tree {} cmd internal frontend go.mod tools/build-linux.sh | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
       - id: pkg
@@ -42,10 +35,9 @@ jobs:
           git switch -c walk-run && git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -m run
           sh tools/build-linux.sh
           mv "$(ls -d ~/.cache/gormlin-linux-build-*/package/Gormlin | tail -1)" ~/gormlin-pkg
-      - run: dbus-run-session -- node tools/witness/ui-controls.mjs --pkg "$HOME/gormlin-pkg" --limit-seconds 1200 --scenarios read-while-switching --data-root "$HOME/gormlin-witness-out/witness-read" --out "$RUNNER_TEMP/out"
+      - run: dbus-run-session -- node tools/witness/ui-controls.mjs --pkg "$HOME/gormlin-pkg" --limit-seconds 400 --scenarios read-while-switching --data-root "$HOME/gormlin-witness-out/witness-read" --out "$RUNNER_TEMP/out"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.code }}
-          path: ${{ runner.temp }}/out
+                path: ${{ runner.temp }}/out
           retention-days: 7
