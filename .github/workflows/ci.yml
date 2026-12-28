@@ -1,12 +1,13 @@
-# Scratch-only RAM pilot. Never merged: one hosted Windows job seeds an invented
-# profile, builds the packaged app, runs the pilot harness against it, and keeps
-# the evidence. The seeding step writes only under the runner's temp folder.
-# Tests are not run here; they are dispatched separately.
+# Scratch-only RAM pair run. Never merged: one hosted Windows job builds the
+# baseline and the six-suite candidate from their pinned commits, overlays the
+# calibrated pilot's witness files on both trees without committing, seeds one
+# invented profile, runs six pilot launches (b1,c1,c2,b2,b3,c3) and summarizes
+# the pair. Tests are not run here; they are dispatched separately.
 name: ci
 
 on:
   push:
-    branches: [scratch/ram-3410-pilot]
+    branches: [scratch/ram-3410-pair]
 
 permissions:
   contents: read
@@ -17,35 +18,37 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Build with exactly the Go that was installed. Never let auto swap in another
-  # toolchain behind the job's name.
+  # Build and launch with exactly the Go that was installed. Never let auto
+  # swap in another toolchain behind the job's name.
   GOTOOLCHAIN: local
 
 jobs:
-  ram-pilot:
-    name: ram pilot (windows, pinned go)
+  ram-pair:
+    name: ram pair (windows, pinned go)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
         with:
           # The exact pushed commit, not the branch tip another push may move.
           ref: ${{ github.sha }}
           # buildversion needs a reachable v* tag; the default shallow clone has none.
+          # The pilot and both pinned commits also have to be reachable here.
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Echo and assert the checked-out commit
+      - name: Assert the checked-out commit and log the runner image
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $head = ((& git rev-parse HEAD) | Out-String).Trim()
           if ($LASTEXITCODE -ne 0) { throw "git rev-parse HEAD failed: $LASTEXITCODE" }
           Write-Output "HEAD $head"
           if ($head -cne $env:GITHUB_SHA) { throw "checked out $head, but the pushed commit is $($env:GITHUB_SHA)" }
+          Write-Output "runner image: $env:ImageOS $env:ImageVersion"
+          Get-PSDrive -PSProvider FileSystem | Where-Object { $null -ne $_.Free } |
+            ForEach-Object { 'free at start {0}: {1:N1} GB' -f $_.Name, ($_.Free / 1GB) }
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
       # Cache off on purpose: this scratch job must not save a cache any other
       # run could restore.
       - uses: actions/setup-go@v5
@@ -53,71 +56,199 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # No pip cache: nothing here installs with pip, and the job must not save
+      # one another run could restore.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # The pinned CEF runtime is fetched into the runner's own user cache; cgo
+      # links through the mingw gcc that image ships. Name both in the log so a
+      # surprising runner image is visible beside the numbers.
+      - name: Log the resolved C compiler
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gcc = ((where.exe gcc) | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "no gcc on PATH for cgo: $LASTEXITCODE" }
+          Write-Output "gcc: $gcc"
+          gcc --version
+          if ($LASTEXITCODE -ne 0) { throw "gcc --version failed: $LASTEXITCODE" }
+
       # The seeded timestamps are read against a UTC billing day, so a runner in
-      # another time zone would shift them. RAM_DAY is read by later steps (and
-      # the pilot's env) and must not change while the profile is seeded.
+      # another time zone would shift them. RAM_DAY is recorded here and every
+      # later step refuses to continue if the UTC day has moved.
       - name: Pin the UTC billing day
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $offset = (Get-TimeZone).BaseUtcOffset.TotalSeconds
           if ($offset -ne 0) { throw "runner time zone is not UTC (offset $offset s); the seeded day would shift" }
           $day = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
           "RAM_DAY=$day" >> $env:GITHUB_ENV
           Write-Output "RAM_DAY=$day"
 
-      # The template must not exist yet: ramseed refuses an existing root and
-      # prints its counts and sizes, which the pilot asserts against.
+      # Two detached worktrees under RUNNER_TEMP, each at its exact pinned
+      # commit, overlaid with the calibrated pilot's six witness files and left
+      # staged and uncommitted. The two builds then differ only by the six-suite
+      # production change, and both carry identical witness hooks.
+      - name: Prepare the two build worktrees with the pilot overlay
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = '1630cac3c8689295257f11687419b643b14acb18'
+          $pilot = '82031af99c1fdae2a4cf445d97e8ec5e56903c9e'
+          $candidate = '74332758f687e8c025f3616327793f0592d25856'
+          $paths = @(
+            'cmd/gormlin/boot.go'
+            'cmd/gormlin/pricing_host.go'
+            'cmd/gormlin/ram_samples.go'
+            'frontend/src/main.tsx'
+            'frontend/src/bridge/ramWitness.ts'
+            'internal/providerhost/admin_plan_credit.go'
+          )
+          foreach ($sha in @($base, $pilot, $candidate)) {
+            & git cat-file -e "$sha^{commit}"
+            if ($LASTEXITCODE -ne 0) { throw "commit $sha is missing; fetch-depth 0 should have brought it" }
+            & git merge-base --is-ancestor $sha $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw "commit $sha is not an ancestor of the pushed commit $($env:GITHUB_SHA)" }
+          }
+          # The overlay may only add witness code. If the production change
+          # between the two pinned commits touched these paths, the overlay
+          # would hide a real difference and the pair would compare nothing.
+          $overlap = @(& git diff --name-only "$base..$candidate" -- $paths)
+          if ($LASTEXITCODE -ne 0) { throw "git diff $base..$candidate failed: $LASTEXITCODE" }
+          if ($overlap.Count -ne 0) { throw "the pilot file set overlaps the production difference between $base and $candidate: $($overlap -join ', ')" }
+
+          $trees = [ordered]@{ b = (Join-Path $env:RUNNER_TEMP 'ram-wt-b'); c = (Join-Path $env:RUNNER_TEMP 'ram-wt-c') }
+          $shas = @{ b = $base; c = $candidate }
+          foreach ($key in @('b', 'c')) {
+            $tree = $trees[$key]
+            $sha = $shas[$key]
+            if (Test-Path -LiteralPath $tree) { throw "$tree already exists; refusing to reuse a build tree" }
+            & git worktree add --detach $tree $sha
+            if ($LASTEXITCODE -ne 0) { throw "git worktree add $tree $sha failed: $LASTEXITCODE" }
+            $head = ((& git -C $tree rev-parse HEAD) | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0) { throw "git -C $tree rev-parse HEAD failed: $LASTEXITCODE" }
+            if ($head -cne $sha) { throw "$tree is at $head, not the pinned $sha" }
+            & git -C $tree restore --source=$pilot --staged --worktree -- $paths
+            if ($LASTEXITCODE -ne 0) { throw "git -C $tree restore of the pilot files failed: $LASTEXITCODE" }
+            & git -C $tree diff --cached --exit-code $pilot -- $paths
+            if ($LASTEXITCODE -ne 0) { throw "the staged files in $tree do not match the pilot commit $pilot" }
+            $staged = @(& git -C $tree diff --cached --name-only HEAD)
+            if ($LASTEXITCODE -ne 0) { throw "git -C $tree diff --cached --name-only HEAD failed: $LASTEXITCODE" }
+            $expected = $paths | Sort-Object
+            $actual = $staged | Sort-Object
+            $unexpected = Compare-Object -ReferenceObject $expected -DifferenceObject $actual
+            if ($null -ne $unexpected -or @($actual).Count -ne @($expected).Count) {
+              throw "$tree staged '$($actual -join ', ')', not exactly the six pilot paths"
+            }
+            & git -C $tree diff --quiet
+            if ($LASTEXITCODE -ne 0) { throw "$tree has unstaged changes; only the staged six paths may differ from its commit" }
+            Write-Output "tree $key at $tree, commit $sha"
+            Write-Output "tree $key changed paths: $($actual -join ', ')"
+          }
+
+      # build.ps1 runs npm ci, builds the frontend bundle, fetches the pinned
+      # CEF SDK into its own user cache, stages the CEF runtime beside the exe
+      # and links the product exe with cgo. The staged overlay makes build
+      # metadata read .dirty; that is expected and not a failure.
+      - name: Build the baseline and candidate worktrees
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $trees = [ordered]@{ b = (Join-Path $env:RUNNER_TEMP 'ram-wt-b'); c = (Join-Path $env:RUNNER_TEMP 'ram-wt-c') }
+          foreach ($key in @('b', 'c')) {
+            $tree = $trees[$key]
+            $exePath = Join-Path $tree 'dist/ci/gormlin.exe'
+            Push-Location -LiteralPath $tree
+            try {
+              pwsh -NoProfile -File tools/build.ps1 -OutputPath $exePath
+              $code = $LASTEXITCODE
+            } finally {
+              Pop-Location
+            }
+            if ($code -ne 0) { throw "tools/build.ps1 in $tree failed: $code" }
+            # A build that exits 0 without leaving the product exe is not a green build.
+            if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) { throw "tools/build.ps1 in $tree left no $exePath" }
+            if ((Get-Item -LiteralPath $exePath).Length -eq 0) { throw "$exePath is empty; refusing to report an empty gate as green" }
+            Write-Output "built $key at $exePath"
+            Get-PSDrive -PSProvider FileSystem | Where-Object { $null -ne $_.Free } |
+              ForEach-Object { 'free after build {0} {1}: {2:N1} GB' -f $key, $_.Name, ($_.Free / 1GB) }
+          }
+
+      # The template must not exist yet: ramseed refuses an existing root, and
+      # refuses a seed whose run could cross UTC midnight. It prints the counts
+      # and sizes the pilot asserts against.
       - name: Seed the invented RAM profile template
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $day = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
+          if ($day -cne $env:RAM_DAY) { throw "UTC day rolled from $($env:RAM_DAY) to $day while building" }
           $template = Join-Path $env:RUNNER_TEMP 'ram-template'
+          if (Test-Path -LiteralPath $template) { throw "$template already exists; refusing to seed over it" }
           go run ./tools/ramseed $template
           if ($LASTEXITCODE -ne 0) { throw "tools/ramseed failed: $LASTEXITCODE" }
           if (-not (Test-Path -LiteralPath $template -PathType Container)) { throw "tools/ramseed left no $template; refusing to run the pilot on an empty profile" }
 
-      # A rollover across midnight would leave the template on one billing day
-      # and the pilot on the next.
-      - name: Refuse a date rollover after seeding
+      # The pilot copies the template into its own profile, runs the GUI for
+      # 395 s, samples memory every 200 ms and copies the launch logs into the
+      # evidence folder even when it fails. b/c alternate so build order, disk
+      # warmth and clock drift do not line up with the comparison.
+      - name: Run the six pilot launches (b1, c1, c2, b2, b3, c3)
         shell: pwsh
         run: |
-          $now = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
-          if ($now -cne $env:RAM_DAY) { throw "UTC day rolled from $($env:RAM_DAY) to $now while seeding" }
-
-      # build.ps1 runs npm ci, builds the frontend bundle, fetches the pinned
-      # CEF SDK into its own user cache (tools/fetch-cef.ps1), stages the CEF
-      # runtime beside the exe, and links the product exe with cgo.
-      - name: Build (tools/build.ps1)
-        shell: pwsh
-        run: |
-          $exe = "$PWD\dist\ci\gormlin.exe"
-          pwsh -NoProfile -File tools/build.ps1 -OutputPath $exe
-          if ($LASTEXITCODE -ne 0) { throw "tools/build.ps1 failed: $LASTEXITCODE" }
-          # A build that exits 0 without leaving the product exe is not a green build.
-          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "tools/build.ps1 left no $exe; refusing to report an empty gate as green" }
-          if ((Get-Item -LiteralPath $exe).Length -eq 0) { throw "$exe is empty; refusing to report an empty gate as green" }
-
-      - name: Refuse a date rollover before launch
-        shell: pwsh
-        run: |
-          $now = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
-          if ($now -cne $env:RAM_DAY) { throw "UTC day rolled from $($env:RAM_DAY) to $now before launch" }
-
-      # The pilot copies the template to its own profile folder, runs the GUI for
-      # 395 s, samples process memory every 200 ms and checks the receipts it
-      # finds in the app's own JSONL log. It fails visibly and keeps the logs.
-      - name: Run the RAM pilot
-        shell: pwsh
-        run: |
-          $exe = "$PWD\dist\ci\gormlin.exe"
+          $ErrorActionPreference = 'Stop'
+          $workspace = $env:GITHUB_WORKSPACE
           $template = Join-Path $env:RUNNER_TEMP 'ram-template'
-          $profile = Join-Path $env:RUNNER_TEMP 'ram-profile'
-          $evidence = "$PWD\dist\ram-evidence"
-          pwsh -NoProfile -File tools/windows/ram-pilot.ps1 -ExePath $exe -Template $template -Profile $profile -Evidence $evidence
-          if ($LASTEXITCODE -ne 0) { throw "tools/windows/ram-pilot.ps1 failed: $LASTEXITCODE" }
+          foreach ($tag in @('b1', 'c1', 'c2', 'b2', 'b3', 'c3')) {
+            $day = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
+            if ($day -cne $env:RAM_DAY) { throw "UTC day rolled from $($env:RAM_DAY) to $day before launch $tag" }
+            Get-PSDrive -PSProvider FileSystem | Where-Object { $null -ne $_.Free } |
+              ForEach-Object { 'free before {0} {1}: {2:N1} GB' -f $tag, $_.Name, ($_.Free / 1GB) }
+            $treeKey = if ($tag.StartsWith('b')) { 'ram-wt-b' } else { 'ram-wt-c' }
+            $exePath = Join-Path $env:RUNNER_TEMP "$treeKey/dist/ci/gormlin.exe"
+            if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) { throw "launch $tag has no executable at $exePath" }
+            $profileDir = Join-Path $env:RUNNER_TEMP "ram-profile-$tag"
+            $evidence = Join-Path $workspace "dist/ram-evidence/$tag"
+            if (Test-Path -LiteralPath $profileDir) { throw "launch $tag: $profileDir already exists; the pilot will not overwrite a profile" }
+            pwsh -NoProfile -File tools/windows/ram-pilot.ps1 -ExePath $exePath -Template $template -Profile $profileDir -Evidence $evidence
+            $code = $LASTEXITCODE
+            if ($code -ne 0) { throw "ram-pilot launch $tag failed with exit code $code; its evidence and profile are kept at $evidence and $profileDir" }
+            # Evidence is copied before this point; a successful launch's own
+            # generated profile is the only thing deleted, by exact path.
+            if (-not (Test-Path -LiteralPath (Join-Path $evidence 'samples.csv') -PathType Leaf)) { throw "launch $tag left no samples.csv in $evidence; refusing to delete its profile without evidence" }
+            $expectedProfile = [IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP "ram-profile-$tag"))
+            $profileItem = Get-Item -LiteralPath $profileDir -Force
+            if ($profileItem.FullName -cne $expectedProfile) { throw "launch $tag: refusing to delete '$($profileItem.FullName)'; it is not the generated profile '$expectedProfile'" }
+            if (($profileItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "launch $tag: '$expectedProfile' is a reparse point; refusing to delete through it" }
+            Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction Stop
+            if (Test-Path -LiteralPath $profileDir) { throw "launch $tag: '$expectedProfile' still exists after deletion" }
+            Write-Output "launch $tag ok; removed its throwaway profile"
+            $day = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
+            if ($day -cne $env:RAM_DAY) { throw "UTC day rolled from $($env:RAM_DAY) to $day during launch $tag" }
+          }
 
-      # Only the pilot's own evidence leaves the runner: no template, no profile,
-      # no seeded data.
-      - name: Retain the RAM pilot evidence
+      # Runs even when a launch failed: the summarizer saves whatever evidence
+      # exists, then fails without inventing medians for the missing tags.
+      - name: Summarize the pair (tools/windows/ram-pair.py)
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path -LiteralPath 'dist/ram-evidence' -PathType Container)) { throw 'no dist/ram-evidence directory; nothing was measured' }
+          python tools/windows/ram-pair.py dist/ram-evidence
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "tools/windows/ram-pair.py failed with exit code $code; see its report and dist/ram-evidence/summary.json" }
+
+      # Only the launches' own evidence leaves the runner: no template, no
+      # profile, no seeded data.
+      - name: Retain the RAM pair evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
