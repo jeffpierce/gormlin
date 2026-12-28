@@ -7,7 +7,8 @@ import { sleep } from './lib.mjs';
 import { sendPrompt, untilLine, report } from './scenarios.mjs';
 
 const ROWS = 400;
-const pageOf = (name) => `<!doctype html><meta charset="utf-8"><title>${name}</title><main>${Array.from({ length: ROWS }, (_, i) => `<h2>${name} part ${i}</h2><p>${name}-LINE-${i}</p><button>${name} button ${i}</button>`).join('')}<p>${name}-END</p></main>`;
+const COLORS = { WANTED: 'rgb(255, 0, 200)', OTHER: 'rgb(48, 255, 0)' };
+const pageOf = (name) => `<!doctype html><meta charset="utf-8"><title>${name}</title><style>html{background:${COLORS[name]}}</style><main>${Array.from({ length: ROWS }, (_, i) => `<h2>${name} part ${i}</h2><p>${name}-LINE-${i}</p><button>${name} button ${i}</button>`).join('')}<p>${name}-END</p></main>`;
 
 export async function readWhileSwitching(ctx) {
   const server = http.createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(pageOf(req.url.startsWith('/other') ? 'OTHER' : 'WANTED')));
@@ -79,11 +80,36 @@ export async function readWhileSwitching(ctx) {
     fs.writeFileSync(path.join(out, `answer-${kind}.txt`), got.answers.join('\n----\n'));
     await ctx.shot(`${kind}-answered`);
   }
+  // The picture: the person switches away as the agent takes it, so the tab is hidden for (part of) the capture.
+  await press('WANTED'); await sleep(1200);
+  const pic = await turn([{ action: 'screenshot' }], async (t) => {
+    const end = Date.now() + 20000;
+    while (Date.now() < end && !ctx.log.after(t).some((r) => /cef\.capture|browser capture|browser action|screenshot/.test(`${r.msg} ${r.action ?? ''}`))) await sleep(10);
+    await press('OTHER');
+  });
+  const lines = ctx.log.after(pic.t);
+  const done = lines.find((r) => r.msg === 'browser action completed' && r.action === 'screenshot');
+  const hidden = lines.some((r) => r.msg === 'cef.capture.hidden');
+  let pixel = [];
+  if (done?.uri) {
+    const digest = done.uri.split('/').pop();
+    const file = path.join(ctx.dataRoot, 'objects', 'sha256', digest.slice(0, 2), digest.slice(2, 4), digest);
+    fs.copyFileSync(file, path.join(out, 'agent-picture.jpg'));
+    pixel = await ctx.page.evaluate(async (data) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${data}`)).blob());
+      const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      canvas.drawImage(image, 0, 0);
+      return [...canvas.getImageData(image.width * 0.9, image.height * 0.5, 1, 1).data].slice(0, 3);
+    }, fs.readFileSync(file).toString('base64'));
+  }
+  const pictureRight = pixel.length === 3 && [255, 0, 200].every((v, i) => Math.abs(v - pixel[i]) <= 12);
+  console.log(`picture: pixel=${pixel} right=${pictureRight} hidden_during_capture=${hidden} answer=${(pic.answers[0] ?? '').slice(0, 300)}`);
+  fs.writeFileSync(path.join(out, 'answer-screenshot.txt'), pic.answers.join('\n----\n'));
   screen('end');
   await second.screenshot({ path: path.join(out, 'person-view.png') });
   fs.writeFileSync(path.join(out, 'answers.json'), JSON.stringify(rows, null, 1));
   server.close();
   const whole = rows.find((r) => r.label === 'tree undisturbed').nodes;
   const bad = rows.filter((r) => !r.wanted || r.other || r.refused || (r.label === 'tree' && r.nodes !== whole));
-  report(ctx, 'read-while-switching', ctx.log.mark(), { reads: rows.length, not_the_page: bad.map((r) => r.label).join('; ') || 'none' }, { 'every read gave the whole page the agent asked for': bad.length === 0 });
+  report(ctx, 'read-while-switching', ctx.log.mark(), { reads: rows.length, not_the_page: bad.map((r) => r.label).join('; ') || 'none' }, { 'every read gave the whole page the agent asked for': bad.length === 0, 'the picture is of the tab the agent was on': pictureRight });
 }
