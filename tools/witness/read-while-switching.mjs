@@ -38,18 +38,12 @@ export async function readWhileSwitching(ctx) {
   const sized = windows.map((w) => { try { return [w, x('xdotool', 'getwindowgeometry', '--shell', w).match(/WIDTH=(\d+)\nHEIGHT=(\d+)/).slice(1).map(Number)]; } catch { return [w, [0, 0]]; } });
   const main = sized.sort((a, b) => b[1][0] * b[1][1] - a[1][0] * a[1][1]).find((w) => w[1][0] < 1440)?.[0] ?? sized[0][0];
   console.log(`windows=${JSON.stringify(sized)} main=${main}`);
-  await ctx.page.getByRole('tab', { name: 'Browser', exact: true }).first().click();
-  await sleep(1500);
-  await ctx.shot('remote-browser-stage');
-  const person = ctx.page.context().browser();
-  const second = await person.newPage({ viewport: { width: 1440, height: 900 } });
-  await second.goto(ctx.page.url());
-  await second.getByRole('tab', { name: 'Browser', exact: true }).first().click();
-  await second.getByRole('tablist', { name: 'Browser tabs' }).waitFor({ timeout: 20000 });
-  const press = (name) => second.getByRole('tablist', { name: 'Browser tabs' }).getByRole('tab', { name: new RegExp(name) }).first().click({ timeout: 5000 });
+  // The person's mouse, in the app's own window: its two page tabs.
+  const press = async (name) => { x('xdotool', 'mousemove', { WANTED: '500', OTHER: '605' }[name], '200', 'click', '1'); };
   let wide = true;
-  const resize = () => { wide = !wide; x('xdotool', 'windowsize', main, wide ? '1024' : '860', wide ? '768' : '640'); };
-
+  const resize = async () => { wide = !wide; x('xdotool', 'windowsize', main, wide ? '1024' : '980', wide ? '768' : '690'); };
+  await press('WANTED'); await sleep(1500);
+  screen('wanted-showing');
   const nodes = (t) => ctx.log.after(t).filter((r) => r.msg === 'browser accessibility tree observed' || r.source_nodes !== undefined).map((r) => r.source_nodes);
   const refusals = (t) => ctx.log.after(t).filter((r) => /refused|read failed/.test(r.msg || '') && /browser|cef/.test(r.msg)).map((r) => `${r.msg}: ${r.cause ?? r.read_error_code ?? ''}`);
   const judge = (label, got) => got.answers.forEach((text, i) => add({ label, i, wanted: text.includes('WANTED'), other: text.includes('OTHER'), refused: /page read failed|ax_unavailable|ERR-/.test(text) ? text.slice(0, 400) : '', chars: text.length, nodes: nodes(got.t).join(','), refusals: refusals(got.t).slice(0, 3) }));
@@ -106,7 +100,6 @@ export async function readWhileSwitching(ctx) {
   console.log(`picture: pixel=${pixel} right=${pictureRight} hidden_during_capture=${hidden} answer=${(pic.answers[0] ?? '').slice(0, 300)}`);
   fs.writeFileSync(path.join(out, 'answer-screenshot.txt'), pic.answers.join('\n----\n'));
   screen('end');
-  await second.screenshot({ path: path.join(out, 'person-view.png') });
   fs.writeFileSync(path.join(out, 'answers.json'), JSON.stringify(rows, null, 1));
   server.close();
   const whole = rows.find((r) => r.label === 'tree undisturbed').nodes;
