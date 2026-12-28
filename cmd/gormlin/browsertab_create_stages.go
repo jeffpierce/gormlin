@@ -29,7 +29,7 @@ func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
 		b.mu.Unlock()
 		return fmt.Errorf("created tab already retired")
 	}
-	tab := &browserTabState{ID: a.tabID, Handle: o.Handle, Key: o.Key, URL: "about:blank", Title: "New tab", Pinned: op.pinned, Secure: op.opts.secure, adoption: a, creation: op}
+	tab := &browserTabState{ID: a.tabID, Handle: o.Handle, Key: o.Key, URL: "about:blank", Title: "New tab", Pinned: op.pinned, Secure: op.opts.secure, adoption: a, creation: op, openerHandle: op.opts.openerHandle}
 	if op.opts.private {
 		b.initializeCreatedPrivateTabLocked(tab, op.opts.privateOpener)
 	}
@@ -59,7 +59,7 @@ func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
 				return fmt.Errorf("new agent tab site rules unavailable: %w", err)
 			}
 		}
-		op.navigate = a.host.NavigateBrowser(op.ctx, a.key, op.url, b.initialTabNavigationGuard(a.key))
+		op.navigate = a.host.NavigateLink(op.ctx, a.key, op.url, op.opts.linkReferrer, b.initialTabNavigationGuard(a.key))
 		if _, err = op.navigate.Wait(context.Background()); err != nil {
 			if errors.Is(err, errInitialTabIntentSuperseded) {
 				return nil
@@ -91,25 +91,15 @@ func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
 
 func (b *browserWiring) presentCreatedTab(op *browserTabCreation) error {
 	a := op.adoption
-	extension := op.opts.cause == causeExtensionWindow
-	if extension {
-		if err := b.presentPopupActivation(op.ctx, a, op.opts.presentationAttempts); err != nil {
-			return err
-		}
-	} else if err := b.restoreTabActivation(op.ctx, &a.activation, a); err != nil {
-		// The active tab can change after the precheck, or return to the
-		// opener with a newer selection on this child. Yield only presentation:
-		// creation still owes secure setup and persistence, not failure cleanup.
-		if !errors.Is(err, errRestoreSelectionSuperseded) || !b.popupAdoptionLive(a) {
-			return err
-		}
-		b.log.Info("browser tab create presentation yielded selection", "module", "browser", "receipt", true,
-			"tab_id", a.tabID, "browser_key", a.key.String(), "effect", "tab_retained_in_strip", "error", err)
-		return nil
+	// The active tab can change meanwhile, or return to the opener with a newer
+	// selection on this child: then only the presentation yields, creation still
+	// owes secure setup and persistence, not failure cleanup.
+	if err := b.presentPopupActivation(op.ctx, a); err != nil {
+		return err
 	}
 	b.mu.Lock()
 	current, visible := b.activeHandle == a.key.Handle() && b.attached, b.stageVisible
-	if !extension {
+	if op.opts.cause != causeExtensionWindow {
 		tab := b.tabs[a.key.Handle()]
 		current = current && tab != nil && tab.Key == a.key && tab.ID == a.tabID && tab.selection == &a.activation
 	}

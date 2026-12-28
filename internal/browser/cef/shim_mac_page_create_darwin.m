@@ -46,13 +46,26 @@ done:
   if (view) view->base.base.release(&view->base.base);
 }
 
+/* A page's popups keep its delegate: a tab opened from a link can open tabs. */
+static cef_browser_view_delegate_t* CEF_CALLBACK view_popup_delegate(
+    cef_browser_view_delegate_t* self, cef_browser_view_t* view,
+    const cef_browser_settings_t* settings, cef_client_t* client, int is_devtools) {
+  (void)settings; (void)is_devtools;
+  if (client) client->base.release(&client->base);
+  if (view) view->base.base.release(&view->base.base);
+  self->base.base.add_ref(&self->base.base);
+  return self;
+}
+
 /* The page browser is gone (page-initiated close, or our own close): the
  * window goes with it, once. */
 static void CEF_CALLBACK view_browser_destroyed(cef_browser_view_delegate_t* self,
     cef_browser_view_t* view, cef_browser_t* browser) {
   (void)self; (void)view;
   if (!browser) goto done;
-  int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  /* The view also goes when a download releases a browser no longer in the tab strip. */
+  shim_lifecycle_browser_t* entry = shim_lifecycle_find_browser(browser);
+  int handle = entry ? entry->handle : 0;
   shim_mac_content_t* r = handle ? shim_mac_content_get(handle) : NULL;
   if (r) shim_mac_page_window_browser_gone(handle);
 done:
@@ -112,20 +125,28 @@ shim_mac_page_window_t* shim_mac_page_window_build(int handle, int window_kind,
   }
   pw->api.base.base.base.add_ref(&pw->api.base.base.base); /* CEF call ref */
   cef_window_t* returned = p_cef_window_create_top_level(&pw->api);
-  if (!returned) {
-    if (!pw->destroyed) shim_lifecycle_window_destroy_failed(pw->window_token);
-    *cause = pw->destroyed ? "page_window_destroyed_during_create" : "page_window_create_failed";
-    pw->api.base.base.base.release(&pw->api.base.base.base); /* builder-local ref */
-    return NULL; /* Keep its registry/view owner on uncertain native effect. */
+  /* A window that was made has been through on_window_created, which keeps it.
+   * Without one nothing may stay behind: its token would block quitting. */
+  if (!returned && !pw->window && !pw->destroyed) {
+    shim_lifecycle_window_retire(pw->window_token);
+    pw->window_token = 0;
+    shim_mac_page_registry_remove(pw);
+    r->pw = NULL;
+    view->base.base.release(&view->base.base);
+    pw->view = NULL;
+    pw->api.base.base.base.release(&pw->api.base.base.base);
+    pw->api.base.base.base.release(&pw->api.base.base.base);
+    *cause = "page_window_create_failed";
+    return NULL;
   }
   if (pw->destroyed) {
-    returned->base.base.base.release(&returned->base.base.base);
+    if (returned) returned->base.base.base.release(&returned->base.base.base);
     *cause = "page_window_destroyed_during_create";
     pw->api.base.base.base.release(&pw->api.base.base.base);
     return NULL;
   }
-  if (pw->window) returned->base.base.base.release(&returned->base.base.base);
-  else pw->window = returned; /* Take the returned ref if creation callback was absent. */
+  if (!pw->window) pw->window = returned; /* Take the returned ref if creation callback was absent. */
+  else if (returned) returned->base.base.base.release(&returned->base.base.base);
   cef_window_t* window = pw->window;
   window->base.base.base.add_ref(&window->base.base.base); /* setup stack guard */
   cef_fill_layout_t* layout = window->base.set_to_fill_layout(&window->base);
@@ -171,6 +192,28 @@ int shim_mac_page_window_for_popup(int handle, cef_browser_view_t* popup_view) {
   shim_mac_page_receipt_record("popup_window_created", r, "tab_popup_view_adopted");
   shim_mac_content_refresh(r);
   return 1;
+}
+
+/* shim_link_window.c. The view makes its browser when it stands in the window. */
+int shim_mac_link_window_create(shim_lifecycle_browser_t* entry, cef_client_t* client,
+    const cef_string_t* url, const cef_browser_settings_t* settings,
+    cef_dictionary_value_t* extra, cef_request_context_t* context) {
+  page_view_delegate_t* delegate = (page_view_delegate_t*)shim_nav_rc_new(
+      sizeof(cef_browser_view_delegate_t), sizeof(*delegate));
+  if (!delegate) {
+    client->base.release(&client->base);
+    if (extra) extra->base.release(&extra->base);
+    context->base.base.release(&context->base.base);
+    return 0;
+  }
+  delegate->api.get_delegate_for_popup_browser_view = view_popup_delegate;
+  delegate->api.on_popup_browser_view_created = shim_mac_popup_view_created;
+  delegate->api.get_browser_runtime_style = view_style;
+  delegate->api.get_chrome_toolbar_type = view_toolbar;
+  cef_browser_view_t* view = p_cef_browser_view_create(client, url, settings, extra, context, &delegate->api);
+  int placed = view && shim_mac_link_window_place(entry, view);
+  if (view) view->base.base.release(&view->base.base);
+  return placed;
 }
 
 int shim_mac_content_create(int x, int y, int w, int h,
@@ -230,6 +273,7 @@ int shim_mac_content_create(int x, int y, int w, int h,
   delegate->handle = handle;
   delegate->api.on_browser_created = view_browser_created;
   delegate->api.on_browser_destroyed = view_browser_destroyed;
+  delegate->api.get_delegate_for_popup_browser_view = view_popup_delegate;
   delegate->api.on_popup_browser_view_created = shim_mac_popup_view_created;
   delegate->api.get_browser_runtime_style = view_style;
   delegate->api.get_chrome_toolbar_type = view_toolbar;
