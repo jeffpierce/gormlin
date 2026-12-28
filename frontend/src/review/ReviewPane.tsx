@@ -184,5 +184,5 @@ function FileOfChange({ model, proposal, file, held, compact, index, total, regi
   const loadRows = useCallback((offset: number, limit: number) => readReviewDiffRows(model.client, proposal, file, offset, limit), [model.client, proposal, file]);
   const unread = held !== undefined && 'error' in held ? held.error : undefined;
   return <ReviewDiffFile file={file} diff={held === undefined || 'error' in held ? undefined : held} unread={unread} compact={compact} index={index} total={total}
-    loadRows={loadRows} onReload={model.refresh} elementRef={elementRef} />;
+    loadRows={loadRows} elementRef={elementRef} />;
 }

@@ -15,11 +15,8 @@ export function reviewManifest(proposal: ReviewProposal): readonly ReviewManifes
 
 /** Resolve only within the confirmed proposal; catalog locations do not alter legacy manifests. */
 export function resolveReviewRequestedFile(proposal: ReviewProposal, target: ReviewOpenTarget): ReviewManifestFile | undefined {
-  if (target.path === undefined || (target.digest !== undefined && target.digest !== proposal.digest)
-    || (target.revision !== undefined && proposal.revision < target.revision)) return undefined;
+  if (target.path === undefined) return undefined;
   if (isRunSetReview(proposal)) return reviewManifest(proposal).find((file) => file.path === target.path && file.location_id === target.location_id);
-  // A catalog-qualified legacy request must name the exact immutable change.
-  // Its actual single-repository Review member has no location_id on the wire.
-  if (target.location_id !== undefined && (target.digest === undefined || target.revision === undefined)) return undefined;
+
   return reviewManifest(proposal).find((file) => file.path === target.path);
 }
