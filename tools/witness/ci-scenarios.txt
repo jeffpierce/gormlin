@@ -21,6 +21,7 @@ phone-attach
 goal-background-wait
 goal-pause-resume
 phone-resume
+typed-while-opening
 goal-count-closed
 phone-retry
 goal-move-background
@@ -45,4 +46,3 @@ file-name-download
 exec-missing-folder
 dag-short-id
 heartbeat-edit-pause
-typed-while-opening
