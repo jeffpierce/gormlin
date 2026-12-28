@@ -1,7 +1,5 @@
 package onboardinglocal
 
-import "context"
-
 // continuePendingSetupCancel runs only after the exact aggregate status has
 // been confirmed and its guard released. A pending response never claims that
 // this request was durably accepted; its owner remains retained until saved.
