@@ -57,6 +57,7 @@ int shim_linux_owner_set(int handle, const unsigned short* label, int len) {
   shim_linux_native_t* state = shim_linux_native(handle);
   Display* dpy = display();
   owner_stage = "none";
+  if (dpy && state) say_sizes(dpy, state->browser, len ? "agent_takes_page" : "agent_leaves_page");
   if (!slot || slot->retiring || !shim_kind_is_page(slot->context_kind) || !state ||
       !state->browser || !dpy || len < 0 || (len && !label)) {
     owner_stage = "linux_native_content_unavailable";

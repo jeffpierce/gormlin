@@ -22,6 +22,7 @@ int shim_linux_set_bounds(int handle, int x, int y, int w, int h) {
       w > USHRT_MAX || h > USHRT_MAX) return 0;
   if (shim_hidden_capture_end(handle) == SHIM_HIDDEN_CAPTURE_RETURN_FAILED) return 0;
   int old_x = state->x, old_y = state->y;
+  say_sizes(dpy, state->browser, "before_set_bounds");
   int old_width = state->width, old_height = state->height;
   state->x = x; state->y = y; state->width = w; state->height = h;
   XMoveResizeWindow(dpy, state->browser, shim_linux_browser_x(state), y,
@@ -42,6 +43,7 @@ int shim_linux_set_bounds(int handle, int x, int y, int w, int h) {
   if (state->active && state->cursor) XRaiseWindow(dpy, state->cursor);
   ++state->geometry_revision;
   XSync(dpy, False);
+  say_sizes(dpy, state->browser, "after_set_bounds");
   if (state->active && !shim_linux_owner_ready(handle)) return 0;
   return 1;
 }

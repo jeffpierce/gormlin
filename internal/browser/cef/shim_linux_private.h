@@ -35,6 +35,20 @@ static inline int shim_linux_browser_x(const shim_linux_native_t* state) {
 }
 
 shim_linux_native_t* shim_linux_native(int handle);
+/* scratch only: the page's X11 window and Chromium's own window inside it */
+#include <stdio.h>
+#include <time.h>
+static inline void say_sizes(Display* d, Window outer, const char* stage) {
+  XWindowAttributes a, b; Window r = 0, p = 0, *c = NULL; unsigned int n = 0;
+  struct timespec t; clock_gettime(CLOCK_REALTIME, &t); struct tm g; gmtime_r(&t.tv_sec, &g);
+  if (!outer || !XGetWindowAttributes(d, outer, &a)) return;
+  fprintf(stderr, "PAGESIZE %02d:%02d:%02d.%06ld %s outer=0x%lx %dx%d+%d map=%d", g.tm_hour, g.tm_min, g.tm_sec, t.tv_nsec / 1000, stage, outer, a.width, a.height, a.x, a.map_state);
+  if (XQueryTree(d, outer, &r, &p, &c, &n))
+    for (unsigned int i = 0; i < n; ++i) if (XGetWindowAttributes(d, c[i], &b))
+      fprintf(stderr, " inner=0x%lx %dx%d map=%d", c[i], b.width, b.height, b.map_state);
+  if (c) XFree(c);
+  fprintf(stderr, "\n"); fflush(stderr);
+}
 int shim_linux_create_content(int x, int y, int w, int h,
                               const unsigned short* url, int len, int kind);
 int shim_linux_set_bounds(int handle, int x, int y, int w, int h);

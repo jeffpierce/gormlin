@@ -1,0 +1,57 @@
+name: page-size
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libx11-dev libxext-dev libglib2.0-dev
+          sh tools/build-linux.sh
+          cd ~/.cache && tar -czhf "$RUNNER_TEMP/build.tgz" gormlin-linux-build-*/package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build
+          path: ${{ runner.temp }}/build.tgz
+          retention-days: 3
+  starts:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: build
+      - run: |
+          mkdir -p ~/.cache && tar -C ~/.cache -xzf build.tgz
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb libx11-dev libxext-dev libglib2.0-dev
+          sh tools/witness/setup.sh
+          cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Starts
+        run: sh tools/witness/many-starts.sh agent-typing 60
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: starts-${{ matrix.runner }}
+          path: ~/starts
+          retention-days: 7
