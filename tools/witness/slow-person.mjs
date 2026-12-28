@@ -23,7 +23,8 @@ export async function slowPerson(ctx) {
   const seen = {};
   const started = Date.now();
   const say = (what) => console.log(`slow-person: ${((Date.now() - started) / MINUTE).toFixed(1)} min: ${what}`);
-  const errors = page.locator('.setup__row--failed, [role=alert]');
+  // What the page says is wrong, in its own words. A place kept free for an error is not one.
+  const errors = async () => (await page.locator('.setup__row--failed, [role=alert]').allTextContents()).map((text) => text.trim()).filter(Boolean);
   // The person looks at the page for a while; it must be the same page, without an error, when they look up.
   const pause = async (where, minutes) => {
     const title = page.locator('.onboarding h2').first();
@@ -31,8 +32,9 @@ export async function slowPerson(ctx) {
     await sleep(minutes * MINUTE);
     await shot(`slow-${where.replace(/\W+/g, '-')}`);
     seen[`${where}: the same page after ${minutes} minutes`] = await title.innerText() === before;
-    seen[`${where}: no error`] = await errors.count() === 0;
-    say(where);
+    const wrong = await errors();
+    seen[`${where}: no error`] = wrong.length === 0;
+    say(wrong.length === 0 ? where : `${where}: the page says: ${wrong.join(' | ')}`);
   };
   const app = (signal) => execFileSync('pkill', [`-${signal}`, '-f', `MacOS/gormlin --data-root ${dataRoot} `]);
 
