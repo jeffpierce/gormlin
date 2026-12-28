@@ -1,0 +1,38 @@
+<meta charset="utf-8"><title>call</title><pre id=p style="font-size:16px;white-space:pre-wrap;margin:4px"></pre><script>
+// Every round: a direct connection inside the network (two ends in this page), and one to a public server that echoes (Janus).
+const lines = [];
+const say = (t) => { lines.unshift(t); p.textContent = lines.slice(0, 14).join('\n'); };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (ms, done) => { const end = Date.now() + ms; while (Date.now() < end && !done()) await wait(100); };
+async function direct() {
+  const a = new RTCPeerConnection(), b = new RTCPeerConnection(); let got = '';
+  a.onicecandidate = (e) => { if (e.candidate) b.addIceCandidate(e.candidate); };
+  b.onicecandidate = (e) => { if (e.candidate) a.addIceCandidate(e.candidate); };
+  b.ondatachannel = (e) => { e.channel.onmessage = (m) => got = m.data; };
+  const c = a.createDataChannel('x'); c.onopen = () => c.send('hello');
+  await a.setLocalDescription(); await b.setRemoteDescription(a.localDescription); await b.setLocalDescription(); await a.setRemoteDescription(b.localDescription);
+  await until(9000, () => got);
+  const state = b.connectionState; a.close(); b.close();
+  return got ? 'CONNECTED' : 'not connected (' + state + ')';
+}
+const api = async (path, body) => (await fetch('https://janus.conf.meetecho.com/janus' + path, body && { method: 'POST', body: JSON.stringify({ transaction: 't' + Math.random(), ...body }) })).json();
+async function server() {
+  const a = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }); let got = '', gathered = false;
+  const c = a.createDataChannel('JanusDataChannel'); c.onopen = () => c.send('hello'); c.onmessage = (m) => got = m.data;
+  a.onicecandidate = (e) => { if (!e.candidate) gathered = true; };
+  await a.setLocalDescription(); await until(4000, () => gathered);
+  const session = (await api('', { janus: 'create' })).data.id;
+  const handle = (await api('/' + session, { janus: 'attach', plugin: 'janus.plugin.echotest' })).data.id;
+  await api(`/${session}/${handle}`, { janus: 'message', body: { audio: false, video: false }, jsep: { type: 'offer', sdp: a.localDescription.sdp } });
+  for (let i = 0; i < 5; i++) { const e = [await api(`/${session}?maxev=1&rid=${Date.now()}`)].flat().find((e) => e.jsep); if (e) { await a.setRemoteDescription(e.jsep); break; } }
+  await until(12000, () => got);
+  const state = a.connectionState; a.close(); api('/' + session, { janus: 'destroy' });
+  return got ? 'CONNECTED, it answered: ' + got : 'not connected (' + state + ')';
+}
+(async () => { for (let n = 1; ; n++) {
+  const at = new Date().toLocaleTimeString();
+  const [d, s] = await Promise.all([direct, server].map((f) => f().catch((e) => 'error ' + e)));
+  say(`${n}. ${at} inside the network: ${d}`); say(`${n}. ${at} through a server: ${s}`);
+  await wait(1000);
+} })();
+</script>
