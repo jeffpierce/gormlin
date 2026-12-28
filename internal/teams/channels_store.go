@@ -165,7 +165,7 @@ func (s *Store) activeChannelLocked(owner, id string) (NamedChannel, error) {
 
 // An explicit agent post must still be from an assigned member, and go only
 // to its prepared peer set. An operator send resolves recipients in place.
-func (s *Store) admitAgentPost(ctx context.Context, req MessageRequest, recipients []Recipient, memberIDs []string, poster string) (Message, []Delivery, error) {
+func (s *Store) admitAgentPost(ctx context.Context, req MessageRequest, recipients []Recipient, poster string) (Message, []Delivery, error) {
 	return s.admit(ctx, req, nil, func(message *Message, req *MessageRequest) ([]Recipient, error) {
 		channel, err := s.activeChannelLocked(message.OwnerID, req.ChannelID)
 		if err != nil {
@@ -174,10 +174,7 @@ func (s *Store) admitAgentPost(ctx context.Context, req MessageRequest, recipien
 		if !slices.Contains(channel.MemberAgentIDs, req.SenderID) {
 			return nil, ErrNotMember
 		}
-		expected := slices.DeleteFunc(slices.Clone(channel.MemberAgentIDs), func(id string) bool { return id == req.SenderID })
-		if !slices.Equal(expected, memberIDs) {
-			return nil, ErrStaleChannel
-		}
+
 		message.ChannelID, message.ChannelRevision = channel.ChannelID, channel.Revision
 		req.WakeText = wakeText(channel.Name, poster, req.Body)
 		return recipients, nil
