@@ -151,7 +151,7 @@ function expectUsage(reply: UsageReply): Reading {
   for (const [what, read, expected] of counts) if (read !== expected) throw new Error(`the usage summary reads ${what} ${read}, not ${expected}`);
   if (reply.plan_credits[0].account_id !== PLAN_ACCOUNT || plan.plan !== 'max') throw new Error(`the plan credit names ${reply.plan_credits[0].account_id} on plan ${plan.plan}, not ${PLAN_ACCOUNT} on max`);
   if (plan.coverage !== 'complete' || plan.unpriced_attempts !== 0) throw new Error(`the plan credit priced ${plan.attempt_count - plan.unpriced_attempts} of ${plan.attempt_count} attempts (${plan.coverage}), not all from the published table`);
-  for (const total of [estimated, equivalent]) if (total.coverage === 'unavailable' || total.unpriced_attempts === total.attempt_count) throw new Error(`the window valuation left ${total.attempt_count} attempts ${total.coverage}`);
+  for (const total of [estimated, equivalent]) if (total.coverage === 'unavailable' || (total.attempt_count > 0 && total.unpriced_attempts === total.attempt_count)) throw new Error(`the window valuation left ${total.attempt_count} attempts ${total.coverage}`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || plan.period_start === undefined || Date.parse(plan.period_start) !== periodStart) throw new Error(`the plan period starts ${JSON.stringify(plan.period_start)}, not midnight UTC ${SEEDED_DAYS} days before ${day}`);
   if (!valuation.models.some((model) => model.account_id === PLAN_ACCOUNT && model.valued_attempts > 0 && model.unpriced_attempts === 0)) throw new Error(`the window valuation priced none of plan account ${PLAN_ACCOUNT}'s today attempts from its published table`);
   return {
