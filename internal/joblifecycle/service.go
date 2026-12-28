@@ -63,7 +63,6 @@ type Service struct {
 	pendingDeleteNotices    map[string]*lifecycleNotification
 	archivePrincipals       map[string]func(jobfiles.Job) (seam.OpaqueID, error)
 	archiveCursorKey        []byte
-	archiveOwnerRevision    uint64
 	ownedKinds              map[string]*KindRegistration
 	later                   []func() // INFO lines queued under mu, see logLater
 }
@@ -89,7 +88,6 @@ func (s *Service) RegisterArchivePrincipal(kind string, read func(jobfiles.Job) 
 		return fmt.Errorf("archive principal belongs to an owned registration")
 	}
 	s.archivePrincipals[kind] = read
-	s.archiveOwnerRevision++
 	return nil
 }
 
@@ -123,7 +121,6 @@ func (s *Service) Register(kind string, sy Syncer) error {
 		return fmt.Errorf("joblifecycle: kind %q already has an owner", kind)
 	}
 	s.syncers[kind] = sy
-	s.archiveOwnerRevision++
 	return nil
 }
 
