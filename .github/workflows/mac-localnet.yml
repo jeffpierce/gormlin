@@ -1,0 +1,49 @@
+name: mac-localnet
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: sh tools/build-macos.sh && ditto -c -k --keepParent dist/Gormlin.app Gormlin.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: Gormlin.zip
+          retention-days: 2
+          compression-level: 0
+  look:
+    needs: build
+    name: look-${{ matrix.how }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [walk-1, walk-2, idle, stacks]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+      - run: mkdir dist && ditto -x -k Gormlin.zip dist
+      - run: sh scratch-localnet.sh "${{ matrix.how }}" "$RUNNER_TEMP/out"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: look-${{ matrix.how }}
+          path: ${{ runner.temp }}/out
+          retention-days: 5
