@@ -1,7 +1,7 @@
 #!/bin/bash
 # A site by its name on Linux: does it open, and does Chromium still look the name up itself there?
 out=$1; mkdir -p "$out"; data=$HOME/w/data; mkdir -p "$data"; printf '{"onboarding": "skipped"}' > "$data/gormlin.json"
-bin=$(ls -td dist/*/gormlin dist/*/*/gormlin 2>/dev/null | head -1); echo "$bin"
+bin=$(ls -td $HOME/.cache/gormlin-linux-build-*/package/Gormlin/gormlin 2>/dev/null | head -1); echo "$bin"
 Xvfb :77 -screen 0 1440x900x24 -nolisten tcp & sleep 2; export DISPLAY=:77
 sudo tcpdump -i any -n -l port 53 > "$out/dns.txt" 2>&1 &
 "$bin" --data-root "$data" --net-log "$out/netlog.json" --log-level=info > "$out/stderr.txt" 2>&1 & app=$!
