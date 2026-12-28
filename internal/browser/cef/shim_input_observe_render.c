@@ -17,7 +17,16 @@
 /* The arm function lives only in the native context slot, and the native ACK
  * callback lives only in the listener closure. Capture built-in accessors
  * before scripts run so a page cannot rewrite the matching fields. Blink's
- * isTrusted is an unforgeable own property on DOM events. */
+ * isTrusted is an unforgeable own property on DOM events.
+ *
+ * Chromium discards a click on a new page until the page has drawn content, or
+ * until its first frame 500 ms later (WidgetInputHandlerManager::DispatchEvent,
+ * kCommitDelayDefaultInMs in local_frame_view.cc). So the arm is acknowledged,
+ * and the click sent, in the task after the next frame: that frame drew the
+ * target. A page still loading may draw it without counting as content, so
+ * there the frames go on to the 500 ms. A hidden page draws no frames and is
+ * not waited for. The page's own paint entries cannot tell: a tab that is not
+ * on screen gets none. ack's second argument is INPUT_ARMED or INPUT_DELIVERED. */
 static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     "((ack) => {"
     " const uncurry = (fn) => Function.prototype.call.bind(fn);"
@@ -29,7 +38,9 @@ static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     " const y = get(MouseEvent.prototype, 'clientY');"
     " const button = get(MouseEvent.prototype, 'button');"
     " const abs = Math.abs, pow = Math.pow, finite = Number.isFinite;"
-    " let armed;"
+    " const frame = requestAnimationFrame.bind(window), task = setTimeout.bind(window);"
+    " const state = get(Document.prototype, 'readyState'), hidden = get(Document.prototype, 'hidden');"
+    " let armed, wanted, first;"
     " function observe(event, type) {"
     "   if (!armed || !own(event, 'isTrusted') || event.isTrusted !== true) return;"
     "   if (now() - armed.since > 1000) { armed = undefined; return; }"
@@ -39,14 +50,26 @@ static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     "   if (type !== (c === 0 ? 1 : 2) || button(event) !== c ||"
     "       abs(x(event) - a / zoom) >= 1 || abs(y(event) - b / zoom) >= 1) return;"
     "   armed = undefined;"
-    "   ack(id);"
+    "   ack(id, 2);"
     " }"
     " window.addEventListener('click', e => observe(e, 1), true);"
     " window.addEventListener('mouseup', e => observe(e, 2), true);"
     " return (id, kind, a, b, c, level) => {"
     "   const zoom = pow(1.2, level);"
     "   if (!finite(zoom) || zoom <= 0) return false;"
-    "   armed = {id, a, b, c, zoom, since: now()};"
+    "   armed = undefined;"
+    "   wanted = id;"
+    "   const arm = () => {"
+    "     if (wanted !== id) return;"
+    "     armed = {id, a, b, c, zoom, since: now()};"
+    "     ack(id, 1);"
+    "   };"
+    "   const drawn = () => {"
+    "     first ??= now();"
+    "     if (state(document) === 'loading' && now() - first <= 500) frame(drawn);"
+    "     else task(arm);"
+    "   };"
+    "   if (hidden(document)) arm(); else frame(drawn);"
     "   return true;"
     " };"
     "})");
@@ -92,7 +115,8 @@ static int CEF_CALLBACK input_ack_execute(cef_v8handler_t* self,
   size_t i;
   (void)self; (void)name; (void)exception;
   if (result != NULL) *result = p_cef_v8value_create_undefined();
-  if (count != 1 || args == NULL || args[0] == NULL || !args[0]->is_string(args[0]))
+  if (count != 2 || args == NULL || args[0] == NULL || !args[0]->is_string(args[0]) ||
+      args[1] == NULL || !args[1]->is_int(args[1]))
     goto done;
   operation = args[0]->get_string_value(args[0]);
   if (operation == NULL || operation->length == 0 || operation->length > READ_TOKEN_CAP)
@@ -106,7 +130,8 @@ static int CEF_CALLBACK input_ack_execute(cef_v8handler_t* self,
     goto done;
   current->base.add_ref(&current->base); /* is_same consumes the argument */
   if (actual->is_same(actual, current))
-    send_ack(frame, slot, operation->str, (int)operation->length, INPUT_DELIVERED);
+    send_ack(frame, slot, operation->str, (int)operation->length,
+             args[1]->get_int_value(args[1]));
 done:
   if (operation != NULL) p_cef_string_userfree_utf16_free((void*)operation);
   if (actual != NULL) actual->base.release(&actual->base);
@@ -208,7 +233,7 @@ int shim_input_observe_render_message(cef_browser_t* browser, cef_frame_t* frame
          memcmp(context, slot->context_id, (size_t)context_len * sizeof(*context)) != 0))) {
       status = INPUT_STALE_CONTEXT;
     } else if (spec[0] == 1 && arm_observer(slot, op, op_len, spec, zoom_level)) {
-      status = INPUT_ARMED;
+      goto done; /* the page acknowledges when it can take the click */
     }
   }
   send_ack(frame, slot, op, op_len, status);

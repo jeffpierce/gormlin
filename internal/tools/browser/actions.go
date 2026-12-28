@@ -169,7 +169,7 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 	inputCtx, dispatchID := withInputDispatch(seam.WithBrowserInputContext(ctx, target.Context), "type_into_selector", append(targetRectAttrs(target),
 		slog.Int("selector_len", len(selector)), slog.Bool("submit", submit))...)
 
-	sent := 0
+	sent, typing := 0, false
 	delta, measured, injectErr := measureCursorDelta(func() error {
 		// Click to focus, then key events per rune; Enter last when submit.
 		if err := f.Host.MouseMove(inputCtx, cx, cy); err != nil {
@@ -178,6 +178,7 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 		if err := f.Host.MouseClick(inputCtx, cx, cy); err != nil {
 			return err
 		}
+		typing = true
 		for _, r := range text {
 			if err := f.Host.Key(inputCtx, KeyEvent{Character: r}); err != nil {
 				return fmt.Errorf("key event failed: %w", err)
@@ -196,7 +197,11 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 		if changed := pageChangedWhileTyping(injectErr, sent, text); changed != nil {
 			return tools.ToolResult{}, changed
 		}
-		return tools.ToolResult{}, hostInputError("type_into_selector", "host-injected type failed", injectErr)
+		failed := hostInputError("type_into_selector", "host-injected type failed", injectErr)
+		if !typing {
+			failed.Message = "None of the text was typed. " + failed.Message
+		}
+		return tools.ToolResult{}, failed
 	}
 
 	// Keys are sent, not confirmed one by one: the field is read back below.

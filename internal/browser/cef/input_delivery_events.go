@@ -68,6 +68,12 @@ func (h *Host) noteInputDocument(phase int, doc ReadContext) {
 		if target.Valid() && target.BrowserID == doc.BrowserID &&
 			(phase == 1 && target != doc || phase == 2 && target == doc) {
 			p.replaced.Store(true)
+			if !p.armed.Valid() { // the old page will not answer any more
+				select {
+				case p.replies <- inputObservation{status: observationStale}:
+				default:
+				}
+			}
 		}
 	}
 }
