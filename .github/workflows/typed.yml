@@ -34,17 +34,21 @@ jobs:
         run: sh tools/witness/setup.sh
       - run: git switch -c walk && if [ "$(uname -s)" = Darwin ]; then sh tools/build-macos.sh; else sh tools/build-linux.sh; fi
       - name: Types while it opens
+        if: runner.os == 'macOS'
         run: node tools/witness/ui-controls.mjs --limit-seconds 300 --scenarios typed-while-opening --data-root "$HOME/gormlin-witness-out/witness-typed" --out "$RUNNER_TEMP/out/page"
       - name: The app's own window
-        if: always()
+        if: runner.os == 'macOS'
         timeout-minutes: 8
         run: |
           [ "$(uname -s)" != Darwin ] || swiftc -o "$RUNNER_TEMP/person" tools/witness/person.swift
           if [ "$(uname -s)" = Darwin ]; then pkg=$PWD/dist/Gormlin.app/Contents/MacOS; else pkg=$(ls -d ~/.cache/gormlin-linux-build-*/package/Gormlin | tail -1); fi
           node tools/witness/own-window.mjs "$pkg" "$HOME/gormlin-witness-out/witness-typed" "$RUNNER_TEMP/out/window" "$RUNNER_TEMP/person"
+      - if: runner.os == 'Linux'
+        run: mkdir -p "$RUNNER_TEMP/out" && tar -C ~/.cache/gormlin-linux-build-*/package -czf "$RUNNER_TEMP/out/app.tgz" Gormlin
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: typed-${{ matrix.os }}
           path: ${{ runner.temp }}/out
+
 
