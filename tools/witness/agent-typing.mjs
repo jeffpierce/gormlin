@@ -12,11 +12,17 @@ const TEXTS = { note: 'Hallo Österreich, schöne Grüße 🙂', rich: 'Grüße 
 const FIELDS = Object.keys(TEXTS);
 const PAGE = `<!doctype html><meta charset="utf-8"><title>typing</title><form id="form"><textarea id="note"></textarea>
   <div id="rich" contenteditable style="border:1px solid; height:40px"></div><input id="name"><button>Send</button></form><script>
-  const at = (id) => document.getElementById(id), events = [];
+  const at = (id) => document.getElementById(id), events = [], trace = [];
   let sent = 0, submits = 0;
-  const tell = () => navigator.sendBeacon('/state', JSON.stringify({ n: ++sent, submits, events, note: at('note').value, rich: at('rich').textContent.replaceAll('\\u00a0', ' '), name: at('name').value }));
+  const tell = () => navigator.sendBeacon('/state', JSON.stringify({ n: ++sent, submits, events, trace, origin: performance.timeOrigin, note: at('note').value, rich: at('rich').textContent.replaceAll('\\u00a0', ' '), name: at('name').value }));
   for (const type of ['click', 'keydown', 'input']) addEventListener(type, (e) => {
     if (events.filter((x) => x.split(' ')[1] === e.target.id).length < 3) events.push([type, e.target.id, 'trusted=' + e.isTrusted, 'stamped=' + Math.round(e.timeStamp), 'seen=' + Math.round(performance.now()), 'page_focus=' + document.hasFocus()].join(' ')); tell(); }, true);
+  const mark = (what) => { trace.push(what + '@' + Math.round(performance.now()) + (document.hidden ? ' hidden' : '')); tell(); };
+  mark('script');
+  for (const type of ['mousemove', 'pointerdown', 'mousedown', 'mouseup']) addEventListener(type, () => { if (trace.length < 40) mark(type); }, true);
+  addEventListener('load', () => mark('load'));
+  requestAnimationFrame(() => mark('frame1'));
+  new PerformanceObserver((l) => l.getEntries().forEach((e) => mark(e.name + '=' + Math.round(e.startTime)))).observe({ type: 'paint', buffered: true });
   at('form').onsubmit = (e) => { e.preventDefault(); submits++; tell(); };</script>`;
 
 // mock-model.mjs logs every tool result it hands the model, cut at 600 characters. The browser's readback is the third
@@ -69,6 +75,7 @@ export async function agentTyping(ctx) {
   await untilTrue(() => (readbacks = browserReadbacks(toolResults(ctx).slice(before))).length === FIELDS.length, 15000,
     'the model got the readback of all three fields').catch(() => {});
   server.close();
+  console.log(`trace: document started ${new Date(state.origin).toISOString()} ${(state.trace || []).join(' | ')}`);
   for (const id of FIELDS) console.log(`page: ${id}=[${state[id] ?? ''}] ${state.events.filter((e) => e.split(' ')[1] === id).join(' | ')}`);
   const observed = FIELDS.map((id, i) => ({ id, ...(readbacks[i] || {}) }));
   for (const o of observed) console.log(`model: ${o.id} call=${o.call ?? 'none'} outcome=${o.outcome ?? 'none'} status=${o.status ?? 'none'} readback=${o.readback === null || o.readback === undefined ? 'none' : JSON.stringify(o.readback)}`);
