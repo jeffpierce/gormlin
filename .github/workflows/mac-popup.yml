@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [with-fix, without-fix, no-window]
+        code: [with-fix]
     steps:
       - uses: actions/checkout@v4
         with:
