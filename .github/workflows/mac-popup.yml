@@ -1,0 +1,39 @@
+name: mac-popup
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  popups:
+    name: ${{ matrix.code }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [with-fix, without-fix]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: sh tools/witness/setup.sh
+      - if: matrix.code == 'without-fix'
+        run: git checkout f58139b08 -- internal/browser/cef
+      - run: git switch -c popups && git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -a -m run && sh tools/build-macos.sh
+      - run: node tools/witness/ui-controls.mjs --limit-seconds 300 --scenarios web-popups --data-root "$HOME/gormlin-witness-out/witness-popups" --out "$RUNNER_TEMP/out"
+      - if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/out/reports"
+          find ~/Library/Logs/DiagnosticReports -name '*ormlin*' -exec cp {} "$RUNNER_TEMP/out/reports/" \; || true
+          cp -R ~/gormlin-witness-out/witness-popups/logs "$RUNNER_TEMP/out/logs" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.code }}
+          path: ${{ runner.temp }}/out
+          retention-days: 3
