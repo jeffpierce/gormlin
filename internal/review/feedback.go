@@ -95,9 +95,8 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	if proposal.Revision != command.Revision || proposal.Snapshot.Digest != command.Digest ||
-		proposal.State != "proposed" || identity.OperationID == "" || identity.ToolCallID == "" {
-		return seam.ReviewActionReceipt{}, errors.New("review: request-changes target is stale or no longer proposed")
+	if proposal.State != "proposed" || identity.OperationID == "" || identity.ToolCallID == "" {
+		return seam.ReviewActionReceipt{}, errors.New("review: this change is no longer waiting for a decision")
 	}
 	var target seam.DAGWorkerTarget
 	var root seam.DAGWorkerIdentity

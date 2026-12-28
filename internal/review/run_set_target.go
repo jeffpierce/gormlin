@@ -47,8 +47,8 @@ func (s *Store) reviewTargetLocked(endpoint seam.SurfaceEndpoint, command seam.R
 	}
 	proposal, state := row.Proposal, row.Proposal.State
 	allowed := state == "proposed" || (retry && proposal.RunSet != nil && (state == "partially_landed" || state == "failed" || state == "interrupted"))
-	if proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest || !allowed {
-		return nil, proposal, errors.New("review: target is stale or no longer proposed")
+	if !allowed {
+		return nil, proposal, errors.New("review: this change is no longer waiting for a decision")
 	}
 	if retry && proposal.RunSet != nil && s.book.countActions(string(proposal.ID), activeEffectStates...) != 0 {
 		return nil, proposal, errors.New("review: a repository change or recovery is still running")

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -31,14 +30,11 @@ func (s *Store) feedbackResourceLocked(ctx context.Context, resourceID seam.Opaq
 	if err != nil {
 		return out, err
 	}
-	proposalState, proposalRevision := row.Proposal.State, row.Proposal.Revision
+	proposalState := row.Proposal.State
 	if a.Action != "request_changes" || a.Task != string(resourceID) || a.Receipt == "" || len(a.Receipt) > 16<<20 {
 		return out, errors.New("review: feedback resource action is invalid")
 	}
-	var command seam.ReviewCommand
-	if err := json.Unmarshal([]byte(a.Request), &command); err != nil {
-		return out, fmt.Errorf("review: feedback command request is not decodable: %w", err)
-	}
+
 	if json.Unmarshal([]byte(a.Receipt), &out) != nil {
 		return out, errors.New("review: feedback resource receipt is invalid")
 	}
@@ -46,17 +42,16 @@ func (s *Store) feedbackResourceLocked(ctx context.Context, resourceID seam.Opaq
 		return out, nil
 	}
 	if out.Worktree != nil {
-		return readWorktreeFeedbackResource(resourceID, out, command, row, a.State)
+		return readWorktreeFeedbackResource(out, row, a.State)
 	}
 	if out.RunReviewSet != nil {
-		return readRunFeedbackResource(ctx, resourceID, out, command, seam.OpaqueID(a.Principal), row.Proposal, a.State)
+		return readRunFeedbackResource(out, row.Proposal, a.State)
 	}
 	// The receipt is this book's own record: it is used as written, not
 	// re-checked field by field against the proposal or the conversation.
 	settled := out.Delivery != (seam.ReviewFeedbackReceipt{})
-	if a.State != "queued" || !((proposalState == "proposed" && proposalRevision == command.Revision && !settled) ||
-		(proposalState == "changes_requested" && proposalRevision == command.Revision+1)) {
-		return FeedbackResource{}, errors.New("review: feedback resource is not queued for this proposal revision")
+	if a.State != "queued" || (proposalState != "changes_requested" && (proposalState != "proposed" || settled)) {
+		return FeedbackResource{}, errors.New("review: this feedback is no longer queued")
 	}
 	return out, nil
 }

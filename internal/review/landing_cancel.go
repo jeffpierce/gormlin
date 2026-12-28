@@ -42,8 +42,7 @@ func (h *Host) cancelLanding(ctx context.Context, endpoint seam.SurfaceEndpoint,
 		}
 		task, stage = landing.Task, landing.State
 		switch {
-		case proposal.reviewDigest() != command.Digest:
-			refusal = "This is not the change whose landing is running."
+
 		case proposal.RunSet != nil && (stage == "queued" || stage == "running"):
 			refusal = "A whole-run landing cannot be stopped. Its outcome is reported when it finishes."
 		case stage == "queued" || stage == "running":

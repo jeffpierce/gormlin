@@ -38,8 +38,8 @@ func (h *Host) admitRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, c
 		if proposal.RunSet != nil {
 			return nil
 		}
-		if proposal.State != "landed" || proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest {
-			return errors.New("review: revert requires the exact current landed proposal")
+		if proposal.State != "landed" {
+			return errors.New("review: only a landed change can be reverted")
 		}
 		last, e := h.book.latestAction(string(command.ProposalID), "", "approve")
 		if e != nil {
@@ -73,8 +73,8 @@ func (h *Host) admitRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, c
 		if e != nil {
 			return e
 		}
-		if row.Proposal.State != "landed" || row.Proposal.Revision != command.Revision {
-			return errors.New("review: landed proposal changed during inverse capture")
+		if row.Proposal.State != "landed" {
+			return errors.New("review: only a landed change can be reverted")
 		}
 		reply.TaskID, reply.State = seam.NewOpaqueID(), "queued"
 		if _, e = h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),

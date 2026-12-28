@@ -11,8 +11,8 @@ import (
 
 func (h *Host) admitRunRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, proposal Proposal) (seam.ReviewActionReceipt, error) {
 	allowed := proposal.State == "landed" || proposal.State == "partially_landed" || proposal.State == "partially_reverted" || proposal.State == "revert_interrupted"
-	if !allowed || proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest || command.LocationID != "" {
-		return seam.ReviewActionReceipt{}, errors.New("review: explicit inverse requires the exact current whole-run effect")
+	if !allowed || command.LocationID != "" {
+		return seam.ReviewActionReceipt{}, errors.New("review: only a landed run can be reverted, and only as a whole")
 	}
 	action := "approve"
 	resuming := proposal.State == "partially_reverted" || proposal.State == "revert_interrupted"
@@ -99,7 +99,7 @@ func (h *Host) admitRunRevert(ctx context.Context, endpoint seam.SurfaceEndpoint
 		if e != nil {
 			return e
 		}
-		if row.Proposal.State != proposal.State || row.Proposal.Revision != command.Revision {
+		if row.Proposal.State != proposal.State {
 			return errors.New("review: whole-run inverse target changed during capture")
 		}
 		if h.book.countActions(string(proposal.ID), activeEffectStates...) != 0 {

@@ -37,8 +37,8 @@ func (h *Host) reconcileRunEffects(ctx context.Context, endpoint seam.SurfaceEnd
 		if reverting {
 			allowed = state == "revert_interrupted" || state == "partially_reverted"
 		}
-		if !allowed || row.Proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest || command.LocationID != "" {
-			return errors.New("review: whole-run recovery target changed")
+		if !allowed || command.LocationID != "" {
+			return errors.New("review: this run needs no recovery, or a part of it was named")
 		}
 		if h.book.countActions(string(proposal.ID), activeEffectStates...) != 0 {
 			return errors.New("review: an exact whole-run action is still active")
