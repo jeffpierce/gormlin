@@ -1,0 +1,48 @@
+name: typed-while-opening
+on:
+  push:
+    branches: [scratch/typed-while-opening]
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  walk:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb libx11-dev libxext-dev libglib2.0-dev xdotool imagemagick
+          sh tools/witness/setup.sh
+          cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os == 'macOS'
+        run: sh tools/witness/setup.sh
+      - run: git switch -c walk && if [ "$(uname -s)" = Darwin ]; then sh tools/build-macos.sh; else sh tools/build-linux.sh; fi
+      - name: Types while it opens
+        run: node tools/witness/ui-controls.mjs --limit-seconds 300 --scenarios typed-while-opening --data-root "$HOME/gormlin-witness-out/witness-typed" --out "$RUNNER_TEMP/out/page"
+      - name: The app's own window
+        if: always()
+        timeout-minutes: 8
+        run: |
+          if [ "$(uname -s)" = Darwin ]; then pkg=$PWD/dist/Gormlin.app/Contents/MacOS; else pkg=$(ls -d ~/.cache/gormlin-linux-build-*/package/Gormlin | tail -1); fi
+          node tools/witness/own-window.mjs "$pkg" "$HOME/gormlin-witness-out/witness-typed" "$RUNNER_TEMP/out/window"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: typed-${{ matrix.os }}
+          path: ${{ runner.temp }}/out
