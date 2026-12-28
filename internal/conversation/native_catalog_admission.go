@@ -17,41 +17,20 @@ type nativeCatalogStoredRefresh struct {
 	endpoint           seam.SurfaceEndpoint
 	expectedHeadID     seam.OpaqueID
 	expectedGeneration int
-	fingerprint        string
 	state              string
 	operationID        seam.OpaqueID
 }
 
 type liveRefresh = nativeCatalogStoredRefresh
 
-func (s *Store) consumeNativeCatalogRefresh(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
-	if cmd.Origin == nil || cmd.Origin.Kind != "local-gui" {
-		return nil
-	}
-	if accepted.NativeCatalogRefresh == nil {
-		if _, err := loadNativeCatalogRefreshByConversation(ctx, cmd.ConversationID); err == nil {
-			return nativeCatalogStale("refresh_reference_missing", "A prepared native catalog refresh must be explicitly attached to this send.")
-		}
-		return nil
+func (s *Store) consumeNativeCatalogRefresh(cmd seam.SendCommand, accepted seam.Accepted) {
+	if cmd.Origin == nil || cmd.Origin.Kind != "local-gui" || accepted.NativeCatalogRefresh == nil {
+		return
 	}
 	ref := *accepted.NativeCatalogRefresh
-	query := nativeCatalogQueryForCommand(cmd, ref.Snapshot)
-	if _, err := qualifyNativeCatalog(ctx, query, ref.Snapshot); err != nil {
-		return err
-	}
-	stored, err := loadNativeCatalogRefreshByCommand(ctx, ref.CommandID)
-	if err != nil {
-		return err
-	}
-	if stored.state != "pending" {
-		return nativeCatalogStale("refresh_not_pending", "The prepared native catalog refresh is no longer pending.")
-	}
-	if !finishNativeCatalogRefresh(ref.CommandID, "consumed", accepted.OperationID) {
-		return nativeCatalogStale("refresh_race", "The prepared native catalog refresh changed before dispatch.")
-	}
+	pending := finishNativeCatalogRefresh(ref.CommandID, "consumed", accepted.OperationID)
 	s.log.Info("conversation.native_catalog.refresh_consumed", "module", "conversation", "command_id", ref.CommandID,
-		"operation_id", accepted.OperationID, "conversation_id", cmd.ConversationID, "at", time.Now().UTC())
-	return nil
+		"operation_id", accepted.OperationID, "conversation_id", cmd.ConversationID, "was_pending", pending, "at", time.Now().UTC())
 }
 
 // finishNativeCatalogRefresh moves a pending refresh to a terminal state.

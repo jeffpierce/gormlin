@@ -37,9 +37,7 @@ func (s *Store) prepareNativeCatalog(ctx context.Context, cmd seam.NativeCatalog
 	if err != nil {
 		return err
 	}
-	if cmd.ExpectedFingerprint != candidate.fingerprint {
-		return nativeCatalogStale("fingerprint_changed", "The native catalog changed; inspect it again before preparing refresh.")
-	}
+
 	ref := seam.NativeCatalogRefreshRef{CommandID: cmd.CommandID, ReceiptID: result.ReceiptID, SourceReceiptID: candidate.sourceReceipt,
 		SourceSessionID: candidate.sourceSession, HeadID: cmd.ExpectedHeadID, Generation: cmd.ExpectedGeneration, Snapshot: snapshot}
 	live.mu.Lock()
@@ -52,7 +50,7 @@ func (s *Store) prepareNativeCatalog(ctx context.Context, cmd seam.NativeCatalog
 	}
 	live.refreshes = append(live.refreshes, &liveRefresh{ref: ref, conversationID: cmd.ConversationID, attachmentID: cmd.AttachmentID,
 		attachmentRev: cmd.AttachmentRevision, endpoint: cmd.Endpoint, expectedHeadID: cmd.ExpectedHeadID,
-		expectedGeneration: cmd.ExpectedGeneration, fingerprint: candidate.fingerprint, state: "pending"})
+		expectedGeneration: cmd.ExpectedGeneration, state: "pending"})
 	live.mu.Unlock()
 	s.log.Info("conversation.native_catalog.refresh_prepared", "module", "conversation", "command_id", cmd.CommandID,
 		"conversation_id", cmd.ConversationID, "head_id", cmd.ExpectedHeadID, "generation", cmd.ExpectedGeneration, "superseded", superseded)
