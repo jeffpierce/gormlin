@@ -1,8 +1,6 @@
 package main
 
-// ram_restore_witness.go -- the Go half of the scratch RAM-restore witness
-// (contracts/ram-witness.md); inert unless GORMLIN_RAM_DIR is set. Per stage, read-only,
-// it proves the selected tab's address, nonce and buffer canaries, then publishes the nonce.
+// Scratch RAM-restore witness (contracts/ram-witness.md); inert unless GORMLIN_RAM_DIR is set.
 
 import (
 	"context"
@@ -22,7 +20,6 @@ import (
 const (
 	ramRestoreModule = "ram-witness" // log name; not a product module
 
-	// The child-only environment the arm sets (contracts/ram-witness.md).
 	ramRestoreDirEnv    = "GORMLIN_RAM_DIR"
 	ramRestoreBaseEnv   = "GORMLIN_RAM_BASE"
 	ramRestoreModeEnv   = "GORMLIN_RAM_MODE"
@@ -44,7 +41,6 @@ const (
 	ramRestorePollInterval  = 50 * time.Millisecond
 )
 
-// ramRestoreStages is the fixed stage plan: stage S proves tab-<N>.
 var ramRestoreStages = [...]int{1, 0, 1, 0}
 
 // ramRestoreEager: a witness directory and the exact eager mode. deferSavedTab returns false first.
@@ -108,7 +104,6 @@ type ramRestorePin struct {
 	nonce   string
 }
 
-// ramRestoreObservation is the fixed measurement read out of a restored page.
 type ramRestoreObservation struct {
 	Href  string `json:"href"`
 	Nonce string `json:"nonce"`
@@ -117,7 +112,6 @@ type ramRestoreObservation struct {
 	Last  int    `json:"last"`
 }
 
-// ramRestoreExpression is fixed and only reads the document's own address, nonce and buffer bytes.
 const ramRestoreExpression = `(function(){var o={href:"",nonce:"",bytes:-1,first:-1,last:-1};` +
 	`if(typeof location!=="undefined"&&location&&typeof location.href==="string"){o.href=location.href;}` +
 	`var n=globalThis.ramNonce;if(typeof n==="string"){o.nonce=n;}` +
@@ -170,7 +164,13 @@ func ramRestoreProbe(ctx context.Context, b *browserWiring, base, tabID string, 
 		return ramRestorePin{}, "value_malformed", false
 	}
 	if value.Href != base+"/"+strconv.Itoa(index) {
-		return ramRestorePin{}, "url", false
+		switch value.Href {
+		case "about:blank":
+			return ramRestorePin{}, "about_blank", false
+		case "chrome-error://chromewebdata/":
+			return ramRestorePin{}, "error_document", false
+		}
+		return ramRestorePin{}, "other_url", false
 	}
 	if !ramRestoreNonceValid(value.Nonce) {
 		return ramRestorePin{}, "nonce_shape", false
@@ -224,7 +224,6 @@ func ramRestoreProve(ctx context.Context, b *browserWiring, base, tabID string, 
 	}
 }
 
-// ramRestoreNonceValid is the fixed nonce shape: 32 lowercase hex characters.
 func ramRestoreNonceValid(nonce string) bool {
 	return len(nonce) == ramRestoreNonceLength && strings.Trim(nonce, "0123456789abcdef") == ""
 }
@@ -291,7 +290,6 @@ func (w *windowStartup) ramRestoreFail(dir string, stage int, cause string) {
 	}
 }
 
-// ramRestoreNote logs a witness receipt of synthetic tokens only.
 func (w *windowStartup) ramRestoreNote(msg string, args ...any) {
 	if w == nil || w.log == nil {
 		return

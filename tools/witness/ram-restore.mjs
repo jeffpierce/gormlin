@@ -1,6 +1,6 @@
 // node tools/witness/ram-restore.mjs <root>: one origin for four launches.
 // Exact raw routes; one GET/ACK nonce pair per page, proved again by Go.
-// Only fixed failure tokens and the count of exempt bare resets reach CI.
+// Only fixed failure tokens and counts of exempt bare resets and timeouts reach CI.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -60,11 +60,11 @@ const issued = new Map(); // "launch/tab" -> the nonce of its one served page
 const acked = new Set(); // "launch/tab" -> that page confirmed the nonce
 const sockets = new Set();
 const used = new WeakSet(); // keep request history even for a late error during drain
-let bareResets = 0;
+let bareResets = 0, bareTimeouts = 0;
+const publishCounts = () => publish(root, 'bare-counts', `${bareResets} ${bareTimeouts}`);
 const launchDir = (launch) => path.join(root, 'arm-' + launch);
 
-// Publish through a unique sibling temp then rename so no reader sees a
-// half-written value; the value is UTF-8 without a BOM or trailing newline.
+// Atomic sibling rename; UTF-8 without BOM or trailing newline.
 const publish = (dir, name, value) => {
   publishSeq += 1;
   const temp = path.join(dir, '.pub-' + process.pid + '-' + publishSeq + '.tmp');
@@ -86,8 +86,7 @@ function writeToken(token) {
   process.stderr.write('ram-restore: ' + token + '\n');
 }
 
-// Only a body-less request is served: the page's own POST, a page GET and the
-// stop signal all carry no body, so any byte here is a client we do not know.
+// The page GET, ACK and stop requests must all carry no body.
 const bodiless = (req) => {
   const length = req.headers['content-length'];
   if (length !== undefined && length !== '0') return false;
@@ -219,8 +218,7 @@ const closeCheck = (res) => {
 server = http.createServer((req, res) => {
   handled += 1;
   used.add(req.socket);
-  // Bytes are drained before any answer; an abandoned request or response
-  // that closes before it finished is a failure, never a quiet exit.
+  // Drain before answering; abandoned requests or responses fail.
   req.on('aborted', () => failNow('stage=serve cause=aborted'));
   req.on('error', () => failNow('stage=serve cause=request_error'));
   res.on('error', () => failNow('stage=serve cause=response_error'));
@@ -258,20 +256,23 @@ const failSocket = (socket, token) => {
   failNow(token);
 };
 
-// Treat only a tracked, provably empty reset like a bare preconnect close.
+// Treat only tracked, provably empty resets and request timeouts like bare closes.
 server.on('clientError', (error, socket) => {
   if (used.has(socket)) return failSocket(socket, 'stage=serve cause=client_error_used');
   const packet = error.rawPacket;
   if (socket.bytesRead > 0 || packet?.length > 0) {
     return failSocket(socket, 'stage=serve cause=client_error_bytes');
   }
-  if (!sockets.has(socket) || error.code !== 'ECONNRESET' || socket.bytesRead !== 0 ||
-      !(packet === undefined || (Buffer.isBuffer(packet) && packet.length === 0))) {
-    return failSocket(socket, 'stage=serve cause=client_error_other');
+  if (!sockets.has(socket)) return failSocket(socket, 'stage=serve cause=client_error_untracked');
+  if (socket.bytesRead !== 0 || !(packet === undefined || (Buffer.isBuffer(packet) && packet.length === 0))) {
+    return failSocket(socket, 'stage=serve cause=client_error_unproven');
   }
+  if (error.code === 'ECONNRESET') bareResets++;
+  else if (error.code === 'ERR_HTTP_REQUEST_TIMEOUT') bareTimeouts++;
+  else return failSocket(socket, 'stage=serve cause=client_error_other');
   socket.destroy();
-  try { publish(root, 'bare-resets', String(++bareResets)); }
-  catch { failNow('stage=serve cause=reset_count_write'); }
+  try { publishCounts(); }
+  catch { failNow('stage=serve cause=bare_count_write'); }
 });
 
 // One request per socket: Node drops a pipelined second one unread; that drop fails here.
@@ -284,8 +285,8 @@ server.listen(0, '127.0.0.1', () => {
   const address = server.address();
   const port = address !== null && typeof address === 'object' ? String(address.port) : '';
   if (port === '') bail('stage=port cause=unbound', 70);
-  try { publish(root, 'bare-resets', '0'); }
-  catch { bail('stage=serve cause=reset_count_write', 70); }
+  try { publishCounts(); }
+  catch { bail('stage=serve cause=bare_count_write', 70); }
   try { publish(root, 'port.txt', port); }
   catch { bail('stage=port cause=write_failed', 70); }
   lifetime = setTimeout(() => bail('stage=life cause=expired', 1), LIFETIME_MS);

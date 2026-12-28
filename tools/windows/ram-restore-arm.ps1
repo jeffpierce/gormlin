@@ -14,14 +14,15 @@ function Set-RestoreArmEnvironment($StartInfo, [string]$Name, $Value) {
 }
 
 # Accept only ramRestoreFail's stage and literal causes, never arbitrary app text.
+$script:restoreGoToken = 'go_stage=[0-3] go_cause=(?:configuration|release|switch|publish|tab_missing|host_missing|' +
+    'not_selected|identity_changed|read_failed|context_invalid|context_changed|value_malformed|' +
+    'about_blank|error_document|other_url|nonce_shape|nonce_changed|buffer|late_success)'
 function Get-RestoreGoDetail([string]$Dir) {
     try {
         $path = Join-Path $Dir 'failure'
         if (-not (Test-Path -LiteralPath $path)) { return '' }
         $token = Read-RestoreValue -Path $path -MaxBytes 64
-        if ($token -cmatch ('\Ago_stage=[0-3] go_cause=(?:configuration|release|switch|publish|tab_missing|host_missing|' +
-                'not_selected|identity_changed|read_failed|context_invalid|context_changed|value_malformed|' +
-                'url|nonce_shape|nonce_changed|buffer|late_success)\z')) { return ' ' + $token }
+        if ($token -cmatch ('\A' + $script:restoreGoToken + '\z')) { return ' ' + $token }
         return ' go_detail=invalid'
     } catch { return ' go_detail=unreadable' }
 }

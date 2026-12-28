@@ -1,15 +1,12 @@
 # Hosted-only saved-tab witness: four isolated launches, one origin.
-# Print synthetic scalars, exempt bare resets and fixed tokens only. Never upload the root.
+# Print synthetic scalars, exempt bare socket counts and fixed tokens only. Never upload the root.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$ExePath)
 
 $ErrorActionPreference = 'Stop'
 $script:stage = 'start'
 
-# Only a fixed token passes through from a lower layer; anything else could
-# carry a path, a URL or page text. Stage names keep their hyphens (switch-1),
-# so an arm that fails during a switch still names its cause in CI.
-$script:tokenPattern = '\A(?:restore|ram)-arm: stage=[a-z0-9-]+ cause=[a-z_]+(?: sample=[1-3] sampler_line=(?:unknown|[0-9]{1,3}))?(?: go_stage=[0-3] go_cause=[a-z_]+| go_detail=(?:invalid|unreadable))?(?: cleanup=app_stop_failed)?\z'
+$script:tokenPattern = $null # Built with the arm's exact Go allowlist after dot-sourcing.
 
 # Root/server-failure, when the page server fails first, may name one fixed
 # stage/cause token. Only these exact strings — the server's own vocabulary,
@@ -19,7 +16,8 @@ $script:serverFailureTokens = @(
     'stage=serve cause=get_write', 'stage=serve cause=ack_method', 'stage=serve cause=ack_body', 'stage=serve cause=ack_unexpected', 'stage=serve cause=duplicate_ack', 'stage=serve cause=ack_nonce'
     'stage=serve cause=ack_write', 'stage=serve cause=stop_method', 'stage=serve cause=stop_body', 'stage=serve cause=route', 'stage=serve cause=aborted', 'stage=serve cause=request_error'
     'stage=serve cause=response_error', 'stage=serve cause=budget', 'stage=serve cause=late', 'stage=serve cause=unexpected_failure', 'stage=serve cause=connection_budget'
-    'stage=serve cause=client_error_used', 'stage=serve cause=client_error_bytes', 'stage=serve cause=client_error_other', 'stage=serve cause=reset_count_write'
+    'stage=serve cause=client_error_used', 'stage=serve cause=client_error_bytes', 'stage=serve cause=client_error_other', 'stage=serve cause=bare_count_write'
+    'stage=serve cause=client_error_untracked', 'stage=serve cause=client_error_unproven'
     'stage=serve cause=drop_request', 'stage=serve cause=timeout', 'stage=args cause=missing_root', 'stage=args cause=root_not_directory', 'stage=args cause=root_unreadable', 'stage=listen cause=failed'
     'stage=port cause=unbound', 'stage=port cause=write_failed', 'stage=life cause=expired', 'stage=stop cause=undrained', 'stage=stop cause=signal'
 )
@@ -159,6 +157,8 @@ try {
     . (Join-Path $PSScriptRoot 'ram-sample.ps1')
     . (Join-Path $PSScriptRoot 'ram-restore-evidence.ps1')
     . (Join-Path $PSScriptRoot 'ram-restore-arm.ps1')
+    $script:tokenPattern = '\A(?:restore|ram)-arm: stage=[a-z0-9-]+ cause=[a-z_]+(?: sample=[1-3] sampler_line=(?:unknown|[0-9]{1,3}))?' +
+        '(?: ' + $script:restoreGoToken + '| go_detail=(?:invalid|unreadable))?(?: cleanup=app_stop_failed)?\z'
     foreach ($name in 'Measure-RamTree', 'Get-RamPackageCensus', 'Get-RamLateDescendants', 'Read-RestoreValue',
             'Test-RestoreLedger', 'Test-RestoreLayout', 'Invoke-RestoreArm') {
         if (-not (Get-Command -Name $name -CommandType Function -ErrorAction SilentlyContinue)) {
@@ -234,7 +234,7 @@ try {
     $failure = $script:stage
     # Invoke-RestoreArm and the evidence readers throw fixed stage/cause
     # tokens; any other message may carry a path or page text and is dropped.
-    if (([string]$_.Exception.Message) -cmatch $script:tokenPattern) { $failureToken = ' ' + $Matches[0] }
+    if ($script:tokenPattern -and ([string]$_.Exception.Message) -cmatch $script:tokenPattern) { $failureToken = ' ' + $Matches[0] }
     Write-Output ('FAIL: stage={0}{1}' -f $failure, $failureToken)
 } finally {
     $stopClock = [Diagnostics.Stopwatch]::StartNew()
@@ -244,17 +244,19 @@ try {
         finally { if ($null -ne $server) { $server.Dispose() } }
     } catch { $teardown = 'server-stop' }
 
-    # The first server failure can mask a later reset_count_write during drain.
-    # Only a clean stop seals the count, even when an arm failed.
+    # A first failure can mask a later count write failure. Only a clean stop
+    # seals the atomic pair, even when an arm failed.
     $serverFailure = Read-RestoreServerFailure -Root $root
-    $resets = 'unknown'
+    $resets = $timeouts = 'unknown'
     if ($serverFailure -and -not $teardown) { $teardown = 'server-failure' }
     if ($null -ne $server -and $port -gt 0 -and -not $teardown) {
         try {
-            $count = Read-RestoreValue -Path (Join-Path $root 'bare-resets') -MaxBytes 16
-            if ($count -cnotmatch '\A(?:0|[1-9][0-9]{0,15})\z') { throw 'reset count invalid' }
-            $resets = $count
-        } catch { $teardown = 'server-reset-count' }
+            $counts = Read-RestoreValue -Path (Join-Path $root 'bare-counts') -MaxBytes 33
+            if ($counts -cmatch '\A(0|[1-9][0-9]{0,15}) (0|[1-9][0-9]{0,15})\z') {
+                $resets = $Matches[1]
+                $timeouts = $Matches[2]
+            } else { throw 'bare counts invalid' }
+        } catch { $teardown = 'server-bare-counts' }
     }
 
     # Only a clean server exit seals the ledgers. Recheck every launch before reporting.
@@ -282,7 +284,7 @@ try {
 }
 
 # Report server diagnostics only after the sealed ledger checks or the primary failure.
-if ($null -ne $server) { Write-Output ('server bare_resets={0}' -f $resets) }
+if ($null -ne $server) { Write-Output ('server bare_resets={0} bare_timeouts={1}' -f $resets, $timeouts) }
 if ($failure) {
     if ($serverFailure) { Write-Output ('FAIL: server {0}' -f $serverFailure) }
     exit 1
