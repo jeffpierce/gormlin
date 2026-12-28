@@ -70,12 +70,19 @@
     return answer({ waiting: true });
   }
   if (op === 'drop') { delete window[KEY]; return answer({}); }
-  // A list may use one row's node again for another row; then the text is another one.
-  const known = s.edge && box.contains(s.edge) && s.edge.data === s.edgeText;
+  // The last text read, where it stands now. A list may use one row's node again for another row, and may draw the same
+  // row with new nodes; of several texts alike it is the first one on the way, so that nothing is passed over.
+  const edge = () => {
+    if (!s.edge) return null;
+    if (box.contains(s.edge) && s.edge.data === s.edgeText) return s.edge;
+    const alike = contents(box).filter((c) => c.text && c.node.data === s.edgeText);
+    return alike.length ? alike[dir > 0 ? 0 : alike.length - 1].node : null;
+  };
   if (op === 'move') {
     const before = box.scrollTop;
     let by = 0;
-    if (known) { const r = s.edge.parentElement.getBoundingClientRect(); by = dir > 0 ? r.top - view.top : r.bottom - view.bottom; }
+    const known = edge();
+    if (known) { const r = known.parentElement.getBoundingClientRect(); by = dir > 0 ? r.top - view.top : r.bottom - view.bottom; }
     if (by * dir < 1) by = dir * 0.9 * box.clientHeight;
     scroll(before + by);
     s.drawn = '';
@@ -106,7 +113,8 @@
   const fold = (c) => c.normalize('NFKD').replace(/\p{M}|\u00ad/gu, '').toLowerCase().replace(/\s/g, ' ');
   const block = (n) => { let e = n.parentElement; while (e !== box && getComputedStyle(e).display.startsWith('inline')) e = e.parentElement; return e; };
   let fresh = all.filter((c) => c.text && c.node.parentElement.checkVisibility({ visibilityProperty: true })).map((c) => c.node);
-  if (known) { const at = fresh.indexOf(s.edge); if (at >= 0) fresh = dir > 0 ? fresh.slice(at + 1) : fresh.slice(0, at); }
+  const known = edge();
+  if (known) { const at = fresh.indexOf(known); if (at >= 0) fresh = dir > 0 ? fresh.slice(at + 1) : fresh.slice(0, at); }
   let previous = null;
   for (const n of fresh) {
     const b = block(n);
