@@ -145,7 +145,6 @@ int shim_linux_create_content(int x, int y, int w, int h,
     return shim_creation_fail("cef_content_child_parent_readback_mismatch");
   }
   XUnmapWindow(display, state->browser);
-  /* CEF took the creation bounds as DIP; w and h are pixels. */
   if (!shim_linux_place_page(state, x, y, w, h)) {
     cef_browser_host_t* closing = browser->get_host(browser);
     if (closing) { closing->close_browser(closing, 1); closing->base.release(&closing->base); }

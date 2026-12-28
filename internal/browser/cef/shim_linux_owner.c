@@ -146,6 +146,7 @@ void shim_linux_owner_target(int handle, int x, int y) {
   shim_linux_native_t* state = shim_linux_native(handle);
   Display* dpy = display();
   if (!state || !dpy || !state->active || !state->cursor) return;
+  x = (int)(x * state->scale); y = (int)(y * state->scale); /* input is in DIP */
   if (x < 0) x = 0; if (x >= state->width) x = state->width - 1;
   if (y < 0) y = 0; if (y >= state->height) y = state->height - 1;
   (void)shim_linux_cursor_move(dpy, state, x, y);
