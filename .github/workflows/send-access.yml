@@ -1,0 +1,44 @@
+name: send-access
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  send:
+    name: ${{ matrix.code }} ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+        code: [with-fix]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb x11-utils libx11-dev libxext-dev libglib2.0-dev
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: sh tools/witness/setup.sh
+      - if: runner.os == 'Linux'
+        run: cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+      - run: git switch -c send-run && git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -a -m run && git diff --stat origin/main -- internal frontend cmd
+      - if: runner.os == 'Linux'
+        run: sh tools/build-linux.sh
+      - if: runner.os == 'macOS'
+        run: sh tools/build-macos.sh
+      - run: node tools/witness/ui-controls.mjs --limit-seconds 1200 --scenarios long-chat --data-root "$HOME/gormlin-witness-out/witness-long" --out "$RUNNER_TEMP/out/long"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.code }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7

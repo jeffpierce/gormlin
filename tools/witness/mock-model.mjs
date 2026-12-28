@@ -292,6 +292,26 @@ function chat(body, res, log, window) {
     res.on('close', () => { clearInterval(tick); log({ kind: 'slow-stream-closed' }); });
     return undefined;
   }
+  const tall = /WITNESS_TALL (\d+)/.exec(prompt);
+  if (tall) {
+    const n = Number(tall[1]);
+    const lines = (count, line) => Array.from({ length: count }, (_, i) => line(i + 1));
+    const body = [`A short answer.`, '```js\n' + lines((n * 7) % 40 + 3, (i) => `const value${i} = compute(${i * n});`).join('\n') + '\n```',
+      lines(n % 5 + 2, (i) => `Paragraph ${i}. ` + 'Some words that fill the line and wrap. '.repeat((n + i) % 9 + 1)).join('\n\n'),
+      lines(n % 12 + 2, (i) => `- point ${i} of ${n}`).join('\n')][n % 4];
+    send({ role: 'assistant', content: `answer ${n}\n\n${body}` }); send({}, 'stop'); return done('stop', usage);
+  }
+  const long = /WITNESS_LONG (\d+)/.exec(prompt);
+  if (long) {
+    let piece = 0;
+    const timer = setInterval(() => {
+      if (res.destroyed || res.writableEnded) { clearInterval(timer); return; }
+      piece += 1;
+      if (piece > Number(long[1])) { clearInterval(timer); send({}, 'stop'); done('stop', usage); return; }
+      send({ role: 'assistant', content: piece % 8 === 0 ? '```js\n' + 'const line = 1;\n'.repeat(piece % 11 + 2) + '```\n\n' : `piece ${piece} of the long reply. ${'More words that wrap. '.repeat(piece % 7 + 1)}\n\n` });
+    }, 120);
+    return undefined;
+  }
   send({ role: 'assistant', content: 'mock reply' }); send({}, 'stop'); return done('stop', usage);
 }
 
