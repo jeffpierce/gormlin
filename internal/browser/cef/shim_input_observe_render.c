@@ -20,13 +20,13 @@
  * isTrusted is an unforgeable own property on DOM events.
  *
  * Chromium discards a click on a new page until the page has drawn content, or
- * until its first frame 500 ms later (WidgetInputHandlerManager::DispatchEvent,
- * kCommitDelayDefaultInMs in local_frame_view.cc). So the arm is acknowledged,
- * and the click sent, in the task after the next frame: that frame drew the
- * target. A page still loading may draw it without counting as content, so
- * there the frames go on to the 500 ms. A hidden page draws no frames and is
- * not waited for. The page's own paint entries cannot tell: a tab that is not
- * on screen gets none. ack's second argument is INPUT_ARMED or INPUT_DELIVERED. */
+ * until the first frame 500 ms after it could draw (WidgetInputHandlerManager::
+ * DispatchEvent, kCommitDelayDefaultInMs in local_frame_view.cc). So the arm is
+ * acknowledged, and the click sent, once the page is open: it reports a first
+ * contentful paint, or a frame has begun later than that. A Mac tab that is not
+ * on screen draws frames but never reports a paint. A hidden page draws no
+ * frames and is not waited for. ack's second argument is INPUT_ARMED or
+ * INPUT_DELIVERED. */
 static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     "((ack) => {"
     " const uncurry = (fn) => Function.prototype.call.bind(fn);"
@@ -39,8 +39,9 @@ static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     " const button = get(MouseEvent.prototype, 'button');"
     " const abs = Math.abs, pow = Math.pow, finite = Number.isFinite;"
     " const frame = requestAnimationFrame.bind(window), task = setTimeout.bind(window);"
-    " const state = get(Document.prototype, 'readyState'), hidden = get(Document.prototype, 'hidden');"
-    " let armed, wanted, first;"
+    " const paints = performance.getEntriesByName.bind(performance), hidden = get(Document.prototype, 'hidden');"
+    " let armed, wanted, first, open = false;"
+    " frame(() => { first = now(); });"
     " function observe(event, type) {"
     "   if (!armed || !own(event, 'isTrusted') || event.isTrusted !== true) return;"
     "   if (now() - armed.since > 1000) { armed = undefined; return; }"
@@ -60,16 +61,17 @@ static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     "   armed = undefined;"
     "   wanted = id;"
     "   const arm = () => {"
+    "     open = !hidden(document);"
     "     if (wanted !== id) return;"
     "     armed = {id, a, b, c, zoom, since: now()};"
     "     ack(id, 1);"
     "   };"
-    "   const drawn = () => {"
-    "     first ??= now();"
-    "     if (state(document) === 'loading' && now() - first <= 500) frame(drawn);"
-    "     else task(arm);"
+    "   const wait = () => {"
+    "     if (paints('first-contentful-paint').length) arm();"
+    "     else if (now() - first > 500) frame(() => task(arm));"
+    "     else frame(wait);"
     "   };"
-    "   if (hidden(document)) arm(); else frame(drawn);"
+    "   if (open || hidden(document)) arm(); else wait();"
     "   return true;"
     " };"
     "})");
