@@ -1,9 +1,5 @@
 # One isolated RAM restore launch, gated on server nonces and native renderer proof.
-# Runner dot-sources ram-sample.ps1 and ram-restore-evidence.ps1 first.
-# Stage 0 by 24 s, quiet 3 s, samples by 38 s, switches by 55 s, exit at 60 s.
-# Whole arm including censuses: 85 s. Report only fixed tokens and bounded numbers.
-
-# The whole arm shares one deadline; the phase cutoffs are the callers'.
+# Dot-source ram-sample.ps1 and ram-restore-evidence.ps1 first.
 function Assert-RestoreArmBudget($Clock, [string]$Stage) {
     if ($null -ne $Clock -and $Clock.ElapsedMilliseconds -ge 85000) { throw "restore-arm: stage=$Stage cause=timeout" }
 }
@@ -17,8 +13,19 @@ function Set-RestoreArmEnvironment($StartInfo, [string]$Name, $Value) {
     }
 }
 
-# Read only the capped byte count from the opened handle, never to EOF on a
-# growing file. A short read, change in size or invalid UTF-8 is not evidence.
+# Accept only ramRestoreFail's stage and literal causes, never arbitrary app text.
+function Get-RestoreGoDetail([string]$Dir) {
+    try {
+        $path = Join-Path $Dir 'failure'
+        if (-not (Test-Path -LiteralPath $path)) { return '' }
+        $token = Read-RestoreValue -Path $path -MaxBytes 64
+        if ($token -cmatch ('\Ago_stage=[0-3] go_cause=(?:configuration|release|switch|publish|tab_missing|host_missing|' +
+                'not_selected|identity_changed|read_failed|context_invalid|context_changed|value_malformed|' +
+                'url|nonce_shape|nonce_changed|buffer|late_success)\z')) { return ' ' + $token }
+        return ' go_detail=invalid'
+    } catch { return ' go_detail=unreadable' }
+}
+
 function Read-RestoreArmText([string]$Path, [int]$MaxBytes, [string]$Stage) {
     $stream = $null
     try {
@@ -35,8 +42,7 @@ function Read-RestoreArmText([string]$Path, [int]$MaxBytes, [string]$Stage) {
     } finally { if ($null -ne $stream) { $stream.Dispose() } }
 }
 
-# A unique temp file beside the arm directory, then one rename: no reader sees a
-# partial signal, and a stray temp file is never evidence.
+# Publish the signal atomically from outside the evidence directory.
 function Write-RestoreArmSignal([string]$Dir, [string]$TempRoot, [string]$Name, [string]$Value) {
     $temp = Join-Path $TempRoot ('.' + $Name + '.' + [guid]::NewGuid().ToString('N') + '.tmp')
     try {
@@ -47,8 +53,7 @@ function Write-RestoreArmSignal([string]$Dir, [string]$TempRoot, [string]$Name, 
     }
 }
 
-# Only the witness's own files decide quiet: a growing app log or CEF cache must
-# not hold the samples back; any new GET, ACK, result or layout write must.
+# Only witness files decide quiet, not the app log or CEF cache.
 function Get-RestoreArmWitnessStamp([string]$Dir) {
     $parts = @()
     $count = 0
@@ -64,8 +69,7 @@ function Get-RestoreArmWitnessStamp([string]$Dir) {
     return (@($parts | Sort-Object) -join ';')
 }
 
-# The app's receipts are the only evidence. Active below zero checks the ledger
-# alone: the switch stages need no layout rewrite of their own.
+# Switch stages (Active < 0) require the ledger but no layout rewrite.
 function Test-RestoreArmEvidence {
     param([string]$Dir, [string]$Mode, [string]$Base, [datetime]$SeedStamp, [int]$Step, [int]$Active, [string]$Stage)
     try {
@@ -75,9 +79,7 @@ function Test-RestoreArmEvidence {
     return [bool]$ok
 }
 
-# Poll the evidence, bounded by the caller's cutoff. The clock is read again
-# after the evidence because a read takes time: a proof that lands after a hard
-# cutoff (24 s, 55 s, 84 s) is a timeout, not a pass.
+# Check the cutoff before and after each read.
 function Wait-RestoreArmEvidence {
     param([string]$Stage, [string]$Dir, [string]$Mode, [string]$Base, [datetime]$SeedStamp,
         [int]$Step, [int]$Active, [double]$Deadline, $Clock, $Proc)
@@ -106,12 +108,10 @@ function Invoke-RestoreArm {
     if ($modeText -cne 'eager' -and $modeText -cne 'deferred') { throw 'restore-arm: stage=arm cause=unknown_mode' }
     if ($Port -lt 1 -or $Port -gt 65535) { throw 'restore-arm: stage=arm cause=port_out_of_range' }
     if ($Launch -lt 1 -or $Launch -gt 4) { throw 'restore-arm: stage=arm cause=launch_out_of_range' }
-    # The plan is eager,deferred,deferred,eager for launches 1..4; a mismatch
-    # would label a sample with the other arm's mode in the printed pairs.
     $planMode = 'eager'
     if ($Launch -eq 2 -or $Launch -eq 3) { $planMode = 'deferred' }
     if ($modeText -cne $planMode) { throw 'restore-arm: stage=arm cause=mode_plan' }
-    foreach ($needed in @('Measure-RamTree', 'Get-RamPackageCensus', 'Get-RamLateDescendants', 'Test-RestoreLedger', 'Test-RestoreLayout')) {
+    foreach ($needed in @('Measure-RamTree', 'Get-RamPackageCensus', 'Get-RamLateDescendants', 'Read-RestoreValue', 'Test-RestoreLedger', 'Test-RestoreLayout')) {
         if (-not (Get-Command -Name $needed -CommandType Function -ErrorAction SilentlyContinue)) {
             throw 'restore-arm: stage=package cause=interfaces_not_loaded'
         }
@@ -127,8 +127,7 @@ function Invoke-RestoreArm {
     New-Item -ItemType Directory -Path $armDir | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $armDir 'logs') | Out-Null
 
-    # Seed: seven real pages in tab order, tab-1 selected, layout backdated so
-    # the app's own rewrite is what the evidence checks.
+    # Backdate the seed so the app's own rewrite is what the evidence checks.
     $tabs = @()
     foreach ($n in 0..6) { $tabs += [ordered]@{ id = "tab-$n"; url = "$base/$n"; title = "tab $n" } }
     $layout = [ordered]@{ version = 1; width = 1100; height = 700; tabs = $tabs; active_tab_id = 'tab-1' }
@@ -156,6 +155,7 @@ function Invoke-RestoreArm {
     $proc = [Diagnostics.Process]::new()
     $proc.StartInfo = $psi
     $started = 0
+    $problem = ''
     try {
         $budget = [Math]::Floor(85 - $armClock.Elapsed.TotalSeconds)
         if ($budget -lt 1) { throw 'restore-arm: stage=prelaunch cause=timeout' }
@@ -169,8 +169,7 @@ function Invoke-RestoreArm {
         [void]$proc.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
         $evidence = @{ Dir = $armDir; Mode = $modeText; Base = $base; SeedStamp = $seedStamp }
 
-        # Stage 0 is spontaneous: by 24 s the ledger holds the eager set (or the
-        # deferred selected tab alone) and the rewrite still selects tab-1.
+        # Stage 0 is spontaneous and must still select tab-1.
         Wait-RestoreArmEvidence @evidence -Stage stage0 -Step 0 -Active 1 -Deadline 24 -Clock $clock -Proc $proc
 
         # Quiet for 3 s: no new GET, ACK, result or layout write; a 3 s interval ending at or after 32 s is late, not quiet.
@@ -178,7 +177,7 @@ function Invoke-RestoreArm {
         $stableSince = 0.0
         $quiet = $false
         while ($clock.Elapsed.TotalSeconds -lt 32) {
-            if ($proc.HasExited) { throw ('restore-arm: stage=quiet cause=exited code=' + $proc.ExitCode) }
+            if ($proc.HasExited) { throw 'restore-arm: stage=quiet cause=exited' }
             if (Test-Path -LiteralPath (Join-Path $armDir 'failure')) { throw 'restore-arm: stage=quiet cause=go_failure' }
             if (-not (Test-RestoreArmEvidence @evidence -Step 0 -Active 1 -Stage quiet)) { $stamp = $null }
             else {
@@ -236,24 +235,21 @@ function Invoke-RestoreArm {
             Renderers = (Get-RestoreArmMedian -Values @($samples | ForEach-Object { [int64]$_.Renderers }))
         }
 
-        # Release 1..3 in order; each stage's ledger is proven before the next
-        # signal, and the Go witness publishes result-S only after its proof.
+        # Prove each stage's ledger before releasing the next.
         for ($stage = 1; $stage -le 3; $stage++) {
             $tag = "switch-$stage"
-            if ($proc.HasExited) { throw ('restore-arm: stage=' + $tag + ' cause=exited code=' + $proc.ExitCode) }
+            if ($proc.HasExited) { throw "restore-arm: stage=$tag cause=exited" }
             if (Test-Path -LiteralPath (Join-Path $armDir 'failure')) { throw ('restore-arm: stage=' + $tag + ' cause=go_failure') }
             if ($clock.Elapsed.TotalSeconds -ge 55) { throw ('restore-arm: stage=' + $tag + ' cause=timeout') }
             Write-RestoreArmSignal -Dir $armDir -TempRoot $rootDir -Name "release-$stage" -Value '1'
             Wait-RestoreArmEvidence @evidence -Stage $tag -Step $stage -Active (-1) -Deadline 55 -Clock $clock -Proc $proc
         }
 
-        # The app exits itself at 60 s; shutdown room runs to 72 s.
         $remainingMs = 72000 - $armClock.ElapsedMilliseconds
         if ($remainingMs -lt 1000) { throw 'restore-arm: stage=exit cause=timeout' }
         if (-not $proc.WaitForExit([int]$remainingMs)) { throw 'restore-arm: stage=exit cause=timeout' }
         Assert-RestoreArmBudget $armClock exit
-        $exitCode = [int]$proc.ExitCode
-        if ($exitCode -ne 0) { throw ('restore-arm: stage=exit cause=nonzero code=' + $exitCode) }
+        if ([int]$proc.ExitCode -ne 0) { throw 'restore-arm: stage=exit cause=nonzero' }
         try { $rootExited = [datetime]$proc.ExitTime } catch { throw 'restore-arm: stage=exit cause=exit_time_unreadable' }
         Assert-RestoreArmBudget $armClock exit
 
@@ -271,7 +267,6 @@ function Invoke-RestoreArm {
         Wait-RestoreArmEvidence @evidence -Stage final -Step 3 -Active 0 -Deadline 84 -Clock $armClock -Proc $null
         Assert-RestoreArmBudget $armClock final
 
-        # Nothing of the packaged image may outlive the launch, by identity.
         $budget = [Math]::Floor(85 - $armClock.Elapsed.TotalSeconds)
         if ($budget -lt 1) { throw 'restore-arm: stage=descendants cause=timeout' }
         $censusArgs = @{ RootId = $started; Exited = $rootExited; Members = $members; ExePath = $exe; TimeoutSeconds = [Math]::Min(8, [int]$budget) }
@@ -279,10 +274,11 @@ function Invoke-RestoreArm {
         Assert-RestoreArmBudget $armClock descendants
         if ($left.Count -gt 0) { throw 'restore-arm: stage=descendants cause=leftover' }
     } catch {
-        # A raw .NET message would carry a path; keep the report to stage tokens.
-        $message = [string]$_.Exception.Message
-        if ($message -like 'restore-arm:*' -or $message -like 'ram-arm:*') { throw }
-        throw 'restore-arm: stage=arm cause=unexpected_failure'
+        $problem = [string]$_.Exception.Message
+        if ($problem -cnotmatch '\A(?:restore|ram)-arm: stage=[a-z0-9-]+ cause=[a-z_]+(?: sample=[1-3] sampler_line=(?:unknown|[0-9]{1,3}))?\z') {
+            $problem = 'restore-arm: stage=arm cause=unexpected_failure'
+        }
+        $problem += (Get-RestoreGoDetail $armDir)
     } finally {
         $survived = $false
         try {
@@ -293,8 +289,10 @@ function Invoke-RestoreArm {
                 $survived = -not $proc.WaitForExit($waitMs)
             }
         } catch { $survived = $true } finally { $proc.Dispose() }
-        if ($survived) { throw 'restore-arm: stage=cleanup cause=app_stop_failed' }
+        if ($survived -and -not $problem) { throw 'restore-arm: stage=cleanup cause=app_stop_failed' }
+        if ($survived) { $problem += ' cleanup=app_stop_failed' }
     }
+    if ($problem) { throw $problem }
     if ($armClock.Elapsed.TotalSeconds -ge 85) { throw 'restore-arm: stage=final cause=timeout' }
     return $median
 }

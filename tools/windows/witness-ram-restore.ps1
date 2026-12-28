@@ -1,11 +1,5 @@
-# Runner for the saved-tab restore witness (contract: ram-witness, RUN). One
-# page server, four isolated launches on the same extracted package — eager,
-# deferred, deferred, eager — each gated on its own ledger and layout by
-# Invoke-RestoreArm, three RAM samples apiece. Prints only scalar medians, the
-# signed eager-minus-deferred pairs 1-2 and 4-3, and GET totals. A failure names
-# the stage it reached: raw logs, paths, URLs and app text never reach CI output
-# by contract. Stop the server in finally; leave the unique temp root to the
-# ephemeral hosted runner, never upload it.
+# Hosted-only saved-tab witness: four isolated launches, one origin.
+# Print synthetic scalars, exempt bare resets and fixed tokens only. Never upload the root.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$ExePath)
 
@@ -15,7 +9,7 @@ $script:stage = 'start'
 # Only a fixed token passes through from a lower layer; anything else could
 # carry a path, a URL or page text. Stage names keep their hyphens (switch-1),
 # so an arm that fails during a switch still names its cause in CI.
-$script:tokenPattern = '\A[a-z][a-z0-9-]*: (stage=[a-z0-9_-]+ )?cause=[a-z0-9_]+( [a-z0-9_]+=-?[a-z0-9_-]+)*\z'
+$script:tokenPattern = '\A(?:restore|ram)-arm: stage=[a-z0-9-]+ cause=[a-z_]+(?: sample=[1-3] sampler_line=(?:unknown|[0-9]{1,3}))?(?: go_stage=[0-3] go_cause=[a-z_]+| go_detail=(?:invalid|unreadable))?(?: cleanup=app_stop_failed)?\z'
 
 # Root/server-failure, when the page server fails first, may name one fixed
 # stage/cause token. Only these exact strings — the server's own vocabulary,
@@ -24,7 +18,8 @@ $script:serverFailureTokens = @(
     'stage=serve cause=incomplete_headers', 'stage=serve cause=premature_close', 'stage=serve cause=page_method', 'stage=serve cause=page_body', 'stage=serve cause=duplicate_get', 'stage=serve cause=get_budget'
     'stage=serve cause=get_write', 'stage=serve cause=ack_method', 'stage=serve cause=ack_body', 'stage=serve cause=ack_unexpected', 'stage=serve cause=duplicate_ack', 'stage=serve cause=ack_nonce'
     'stage=serve cause=ack_write', 'stage=serve cause=stop_method', 'stage=serve cause=stop_body', 'stage=serve cause=route', 'stage=serve cause=aborted', 'stage=serve cause=request_error'
-    'stage=serve cause=response_error', 'stage=serve cause=budget', 'stage=serve cause=late', 'stage=serve cause=unexpected_failure', 'stage=serve cause=connection_budget', 'stage=serve cause=client_error'
+    'stage=serve cause=response_error', 'stage=serve cause=budget', 'stage=serve cause=late', 'stage=serve cause=unexpected_failure', 'stage=serve cause=connection_budget'
+    'stage=serve cause=client_error_used', 'stage=serve cause=client_error_bytes', 'stage=serve cause=client_error_other', 'stage=serve cause=reset_count_write'
     'stage=serve cause=drop_request', 'stage=serve cause=timeout', 'stage=args cause=missing_root', 'stage=args cause=root_not_directory', 'stage=args cause=root_unreadable', 'stage=listen cause=failed'
     'stage=port cause=unbound', 'stage=port cause=write_failed', 'stage=life cause=expired', 'stage=stop cause=undrained', 'stage=stop cause=signal'
 )
@@ -40,11 +35,7 @@ function Get-RestoreStopWait($Clock) {
     return [int][Math]::Clamp((20000L - $Clock.ElapsedMilliseconds), 0L, 5000L)
 }
 
-# Orderly POST /stop first; force-kill only the node process this script started.
-# Returns '' only when the server stopped on its own with exit code 0; a
-# nonzero exit (a lost write or an undrained request per ram-restore.mjs), an
-# unreadable exit code, a forced kill or a kill that did not take are all named
-# failures.
+# Require POST /stop and clean exit; force-kill only our own node process.
 function Stop-RestoreServer($Server, [int]$Port, $Clock) {
     if ($null -eq $Server) { return '' }
     $problem = ''
@@ -126,22 +117,12 @@ function Get-RestoreGetCount([string]$Dir) {
     return $count
 }
 
-# The page server's optional first-failure token is read here, strictly: at
-# most 128 bytes of plain ASCII with no newline, and only an exact known token
-# is returned. An absent, malformed or unknown file yields '', so it can never
-# replace or mask the primary failure stage already printed above.
+# Optional first failure: capped ASCII and exact membership, never the raw file.
 function Read-RestoreServerFailure([string]$Root) {
     if ([string]::IsNullOrEmpty($Root)) { return '' }
-    $path = Join-Path $Root 'server-failure'
-    try {
-        $info = [IO.FileInfo]::new($path)
-        if (-not $info.Exists -or $info.Length -lt 1 -or $info.Length -gt 128) { return '' }
-        $bytes = [IO.File]::ReadAllBytes($path)
-    } catch { return '' }
-    if ($bytes.Length -lt 1 -or $bytes.Length -gt 128) { return '' }
-    foreach ($byte in $bytes) { if ($byte -lt 0x20 -or $byte -gt 0x7e) { return '' } }
-    $text = [Text.Encoding]::ASCII.GetString($bytes)
-    if ($script:serverFailureTokens -ccontains $text) { return $text }
+    try { $text = Read-RestoreValue -Path (Join-Path $Root 'server-failure') -MaxBytes 128 }
+    catch { return '' }
+    if ($text -cmatch '\A[ -~]+\z' -and $script:serverFailureTokens -ccontains $text) { return $text }
     return ''
 }
 
@@ -263,8 +244,20 @@ try {
         finally { if ($null -ne $server) { $server.Dispose() } }
     } catch { $teardown = 'server-stop' }
 
-    # Only a clean server exit seals the ledgers. Recheck every launch at the
-    # final stage, then total the GETs the sealed files record.
+    # Count exemptions even on a failed arm. Missing/bad evidence must never read as zero.
+    $serverFailure = Read-RestoreServerFailure -Root $root
+    if ($null -ne $server) {
+        try {
+            $resets = Read-RestoreValue -Path (Join-Path $root 'bare-resets') -MaxBytes 16
+            if ($resets -cnotmatch '\A(?:0|[1-9][0-9]{0,15})\z' -or
+                $serverFailure -ceq 'stage=serve cause=reset_count_write') { throw 'reset count invalid' }
+        } catch {
+            $resets = 'unknown'
+            if (-not $teardown) { $teardown = 'server-reset-count' }
+        }
+    }
+
+    # Only a clean server exit seals the ledgers. Recheck every launch before reporting.
     if (-not $failure -and -not $teardown) {
         $gets = @{ eager = [long]0; deferred = [long]0 }
         foreach ($entry in $plan) {
@@ -281,17 +274,16 @@ try {
         }
         if (-not $teardown) { $report += ('get-total eager={0} deferred={1}' -f $gets.eager, $gets.deferred) }
     }
-    if ($stopClock.ElapsedMilliseconds -ge 20000) { $teardown = 'teardown-timeout' }
+    if (-not $teardown -and $stopClock.ElapsedMilliseconds -ge 20000) { $teardown = 'teardown-timeout' }
     if ($teardown) {
         Write-Output ('FAIL: stage={0}' -f $teardown)
         if (-not $failure) { $failure = $teardown }
     }
 }
 
-# Teardown is done, the temp root still exists: report the page server's own
-# fixed token when it has one, always after the primary failure line.
+# Report server diagnostics only after the sealed ledger checks or the primary failure.
+if ($null -ne $server) { Write-Output ('server bare_resets={0}' -f $resets) }
 if ($failure) {
-    $serverFailure = Read-RestoreServerFailure -Root $root
     if ($serverFailure) { Write-Output ('FAIL: server {0}' -f $serverFailure) }
     exit 1
 }

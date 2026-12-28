@@ -28,9 +28,8 @@ const (
 	ramRestoreModeEnv   = "GORMLIN_RAM_MODE"
 	ramRestoreEagerMode = "eager"
 
-	// Fixed names and one fixed failure value: no path, address or error text.
+	// Fixed names; the failure file contains only the stage and a literal cause.
 	ramRestoreFailureFile   = "failure"
-	ramRestoreFailureToken  = "ram-restore-failed"
 	ramRestoreResultPrefix  = "result-"
 	ramRestoreReleasePrefix = "release-"
 
@@ -281,13 +280,15 @@ func ramRestorePublish(dir, name, value string) error {
 	return nil
 }
 
-// ramRestoreFail publishes the fixed failure token; the log names only a stage and a cause token.
+// Get-RestoreGoDetail accepts only this exact wire shape and the fixed causes above.
 func (w *windowStartup) ramRestoreFail(dir string, stage int, cause string) {
+	token := "go_stage=" + strconv.Itoa(stage) + " go_cause=" + cause
+	err := ramRestorePublish(dir, ramRestoreFailureFile, token)
 	if w != nil && w.log != nil {
 		w.log.Warn("ram restore witness failed", "module", ramRestoreModule, "receipt", true,
-			"stage", stage, "cause", cause, "effect", "the arm's restore evidence is incomplete")
+			"stage", stage, "cause", cause, "failure_published", err == nil,
+			"effect", "the arm's restore evidence is incomplete")
 	}
-	_ = ramRestorePublish(dir, ramRestoreFailureFile, ramRestoreFailureToken) // best effort
 }
 
 // ramRestoreNote logs a witness receipt of synthetic tokens only.

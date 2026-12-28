@@ -1,17 +1,6 @@
-// Witness page server for the RAM restore arms: one origin for four launches,
-// invoked as `node tools/witness/ram-restore.mjs <root>`. Writes only under
-// <root>: port.txt, per launch <root>/arm-<launch> the pair get-<tab> and
-// ack-<tab> with one 32-char hex nonce each, and server-failure with the first
-// fixed failure token. A served page holds 8 MiB of synthetic data
-// (globalThis.ramBytes, every byte 73) and posts its nonce back as
-// /ack/<launch>/<tab>/<nonce>, so a tab is counted twice: served, then
-// acknowledged. The Go side proves URL, nonce and canaries on the real
-// renderer; this file only has to be exact, counted and closable.
-//
-// A URL matches only as the exact raw request string. Duplicates, unexpected
-// or malformed requests, write failures and undrained operations all end this
-// process nonzero with one static stage token; no request data, path or
-// exception text is ever printed.
+// node tools/witness/ram-restore.mjs <root>: one origin for four launches.
+// Exact raw routes; one GET/ACK nonce pair per page, proved again by Go.
+// Only fixed failure tokens and the count of exempt bare resets reach CI.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -70,7 +59,8 @@ let publishSeq = 0;
 const issued = new Map(); // "launch/tab" -> the nonce of its one served page
 const acked = new Set(); // "launch/tab" -> that page confirmed the nonce
 const sockets = new Set();
-const used = new Set(); // sockets that carried at least one request
+const used = new WeakSet(); // keep request history even for a late error during drain
+let bareResets = 0;
 const launchDir = (launch) => path.join(root, 'arm-' + launch);
 
 // Publish through a unique sibling temp then rename so no reader sees a
@@ -82,9 +72,7 @@ const publish = (dir, name, value) => {
   fs.renameSync(temp, path.join(dir, name));
 };
 
-// The runner sees only an exit code, so the first fixed stage/cause token is
-// also published under Root: exact ASCII, no newline, exclusive creation. Best
-// effort, and never through publish(), so a failed write cannot recurse.
+// First failure only. A write error here must not recurse.
 function writeTokenFile(token) {
   if (typeof root !== 'string' || root === '' || !TOKEN_PATTERN.test(token)) return;
   try { fs.writeFileSync(path.join(root, TOKEN_FILE), token, { encoding: 'utf8', flag: 'wx' }); }
@@ -107,7 +95,7 @@ const bodiless = (req) => {
 };
 
 function checkHeaders(socket) {
-  if (!used.has(socket) && socket.bytesRead > 0) {
+  if (!used.has(socket) && socket.bytesRead !== 0) {
     failed = true;
     writeToken('stage=serve cause=incomplete_headers');
   }
@@ -223,8 +211,7 @@ function route(req, res) {
   return reject(req, res, 'stage=serve cause=route');
 }
 
-// The only clean ending is one we wrote: a response that closes before its
-// bytes reached the socket is undrained, and request and response errors fail.
+// A response that closes before its bytes reach the socket is undrained.
 const closeCheck = (res) => {
   if (!res.writableFinished) failNow('stage=serve cause=premature_close');
 };
@@ -262,19 +249,30 @@ server.on('connection', (socket) => {
   socket.on('close', () => {
     checkHeaders(socket);
     sockets.delete(socket);
-    used.delete(socket);
   });
   if (sockets.size > MAX_SOCKETS) { socket.destroy(); failNow('stage=serve cause=connection_budget'); }
 });
 
-// A socket that breaks while this server reads or answers it is undrained in
-// every phase, the drain included; a dropped second request fails closed too.
 const failSocket = (socket, token) => {
   try { socket.destroy(); } catch { /* Already gone; the failure below is the point. */ }
   failNow(token);
 };
 
-server.on('clientError', (error, socket) => failSocket(socket, 'stage=serve cause=client_error'));
+// Treat only a tracked, provably empty reset like a bare preconnect close.
+server.on('clientError', (error, socket) => {
+  if (used.has(socket)) return failSocket(socket, 'stage=serve cause=client_error_used');
+  const packet = error.rawPacket;
+  if (socket.bytesRead > 0 || packet?.length > 0) {
+    return failSocket(socket, 'stage=serve cause=client_error_bytes');
+  }
+  if (!sockets.has(socket) || error.code !== 'ECONNRESET' || socket.bytesRead !== 0 ||
+      !(packet === undefined || (Buffer.isBuffer(packet) && packet.length === 0))) {
+    return failSocket(socket, 'stage=serve cause=client_error_other');
+  }
+  socket.destroy();
+  try { publish(root, 'bare-resets', String(++bareResets)); }
+  catch { failNow('stage=serve cause=reset_count_write'); }
+});
 
 // One request per socket: Node drops a pipelined second one unread; that drop fails here.
 server.on('dropRequest', (request, socket) => failSocket(socket, 'stage=serve cause=drop_request'));
@@ -286,6 +284,8 @@ server.listen(0, '127.0.0.1', () => {
   const address = server.address();
   const port = address !== null && typeof address === 'object' ? String(address.port) : '';
   if (port === '') bail('stage=port cause=unbound', 70);
+  try { publish(root, 'bare-resets', '0'); }
+  catch { bail('stage=serve cause=reset_count_write', 70); }
   try { publish(root, 'port.txt', port); }
   catch { bail('stage=port cause=write_failed', 70); }
   lifetime = setTimeout(() => bail('stage=life cause=expired', 1), LIFETIME_MS);
