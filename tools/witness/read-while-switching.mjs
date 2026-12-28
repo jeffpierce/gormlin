@@ -67,8 +67,10 @@ export async function readWhileSwitching(ctx) {
       await act('resized', resize);
       screen(`${kind}-back-and-resized`);
     });
-    const ended = ctx.log.after(got.t).find((r) => r.msg === 'browser action completed' || r.source_nodes !== undefined || r.msg === 'browser axe audit observed');
-    did.push(`read ended ${(ended?.time ?? '').slice(17, 23)}`);
+    const end = ctx.log.after(got.t).find(ended[kind]);
+    const during = Boolean(end) && switchedAt < Date.parse(end.time);
+    did.push(`read ended ${(end?.time ?? 'never').slice(17, 23)}`, `switched during the read: ${during}`);
+    if (!during) late.push(kind);
     console.log(`${kind}: ${did.join(', ')}`);
     judge(kind, got);
     fs.writeFileSync(path.join(out, `answer-${kind}.txt`), got.answers.join('\n----\n'));

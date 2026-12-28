@@ -26,7 +26,7 @@ jobs:
           go: pinned
       - run: |
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb xdotool scrot libx11-dev libxext-dev libglib2.0-dev at-spi2-core dbus-x11
+          sudo apt-get install -yq xvfb xdotool scrot libx11-dev libxext-dev libglib2.0-dev at-spi2-core libatk-bridge2.0-0t64 dbus-x11
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sh tools/witness/setup.sh
           cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
@@ -35,7 +35,13 @@ jobs:
           git switch -c walk-run && git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -m run
           sh tools/build-linux.sh
           mv "$(ls -d ~/.cache/gormlin-linux-build-*/package/Gormlin | tail -1)" ~/gormlin-pkg
-      - run: dbus-run-session -- node tools/witness/ui-controls.mjs --pkg "$HOME/gormlin-pkg" --limit-seconds 400 --scenarios read-while-switching --data-root "$HOME/gormlin-witness-out/witness-read" --out "$RUNNER_TEMP/out"
+      - run: |
+          cat > walk.sh <<'EOF'
+          gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>'
+          gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Get org.a11y.Status IsEnabled
+          exec node tools/witness/ui-controls.mjs --pkg "$HOME/gormlin-pkg" --limit-seconds 400 --scenarios read-while-switching --data-root "$HOME/gormlin-witness-out/witness-read" --out "$RUNNER_TEMP/out"
+          EOF
+          dbus-run-session -- sh walk.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with:
