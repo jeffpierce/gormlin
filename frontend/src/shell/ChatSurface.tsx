@@ -99,6 +99,9 @@ export function ChatSurface({
   imageInput,
 }: ChatSurfaceProps) {
   const conversationId = host.activeId ?? undefined;
+  // The message box a person types in while Gormlin opens stays theirs when the chat is there; another chat gets a box of its own.
+  const box = useRef({ chat: conversationId, number: 0 });
+  if (box.current.chat !== conversationId) box.current = { chat: conversationId, number: box.current.number + (box.current.chat === undefined ? 0 : 1) };
   const accessMutation = useAccessTierMutation(host.client, host.activeId ?? '', announce);
   const retiredFailureScan = useRef<{ conversationId: string | undefined; seeded: boolean; seen: Set<string> }>({
     conversationId, seeded: false, seen: new Set()
@@ -262,7 +265,7 @@ export function ChatSurface({
       </div>
       <ChatGoals active={activeGoal} onOpenRun={controlPanels.onOpenRun} client={host.client} coordinate={goalCoordinate} catalog={host.catalog} />
       <Composer
-        key={conversationId ?? 'no-active-conversation'}
+        key={box.current.number}
         onSend={onComposerSend}
         onStop={onComposerStop}
         besideSend={besideSend} fieldNote={fieldNote}
@@ -276,6 +279,7 @@ export function ChatSurface({
         accessBusy={accessMutation.busy} accessError={accessMutation.error}
         noHost={host.hostState === 'no-host'}
         starting={host.ready?.chat_only === true}
+        opening={host.active === null && !host.tabsSettled}
         modelChoicePending={host.active !== null && !host.active.modelChoiceInitialized}
         selectedRouteModel={effectiveRouteChoice} preferredSelection={host.modelChoiceSource === 'agent_preference'} preferenceReason={modelPicker.preferenceReason} modelSelectionReady={modelPicker.selectedReady}
         onSetModelDefault={effectiveRouteChoice ? setModelDefault : undefined}
