@@ -21,7 +21,6 @@ export interface LocalModelCommand {
   readonly model?: string;
   readonly setup_action?: string;
   readonly job_id?: string;
-  readonly expected_version?: string;
   readonly resource_id?: string;
 }
 

@@ -80,14 +80,14 @@ func setupColdWorkerUnconfirmed(recovery bool) error {
 	return &Error{Cause: "persistence_unconfirmed", Message: "The setup review is unconfirmed. Refresh the original setup job before taking another action."}
 }
 
-func (m *Manager) AcknowledgeSetupJob(ctx context.Context, principal seam.OpaqueID, jobID, expectedVersion string) (seam.LocalModelSetupJob, error) {
+func (m *Manager) AcknowledgeSetupJob(ctx context.Context, principal seam.OpaqueID, jobID string) (seam.LocalModelSetupJob, error) {
 	return m.runSetupColdWorker(ctx, false, func(workerCtx context.Context) (seam.LocalModelSetupJob, error) {
-		return m.acknowledgeSetupJobOwned(workerCtx, principal, jobID, expectedVersion)
+		return m.acknowledgeSetupJobOwned(workerCtx, principal, jobID)
 	})
 }
 
-func (m *Manager) RecoverSetupProcess(ctx context.Context, principal seam.OpaqueID, jobID, resourceID, expectedVersion, commandID string) (seam.LocalModelSetupJob, error) {
+func (m *Manager) RecoverSetupProcess(ctx context.Context, principal seam.OpaqueID, jobID, resourceID, commandID string) (seam.LocalModelSetupJob, error) {
 	return m.runSetupColdWorker(ctx, true, func(workerCtx context.Context) (seam.LocalModelSetupJob, error) {
-		return m.recoverSetupProcessOwned(workerCtx, principal, jobID, resourceID, expectedVersion, commandID)
+		return m.recoverSetupProcessOwned(workerCtx, principal, jobID, resourceID, commandID)
 	})
 }

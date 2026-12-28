@@ -198,7 +198,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     setFileBusy((current) => new Set(current).add(key));
     setFileErrors((current) => { const next = { ...current }; delete next[key]; return next; });
     try {
-      await client.acknowledgeOllamaSetupJob(job.job_id, job.version);
+      await client.acknowledgeOllamaSetupJob(job.job_id);
       await read(); archived.changed();
     } catch (cause) {
       setFileErrors((current) => ({ ...current, [key]: `Could not mark it as reviewed: ${messageOf(cause, 'it did not go through')}` }));

@@ -21,7 +21,7 @@ func (m *Manager) continuePendingSetupCancel(op *operation) {
 	m.mu.Unlock()
 	defer m.finishSetupStateUser(op)
 	m.changedOperation(op)
-	if err := m.persistSetupExpected(context.Background(), op, "", false); err != nil {
+	if err := m.persistSetup(op); err != nil {
 		m.log.Warn("onboarding setup cancellation remains unconfirmed", "module", "onboarding.local", "operation_id", op.id, "cause_type", "persistence_unconfirmed")
 	}
 }

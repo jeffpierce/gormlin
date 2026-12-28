@@ -34,10 +34,10 @@ export interface OnboardingLocalClient {
   readonly cancelOnboardingLocalModel: (operation_id: string, command_id: string, model_binding_id?: string) => Promise<LocalModelSnapshot>;
   readonly cancelOllamaEmbeddingSetup: (operation_id: string, command_id: string) => Promise<LocalModelSnapshot>;
   readonly listOllamaSetupJobs: (cursor?: string) => Promise<OllamaSetupJobsPage>;
-  readonly acknowledgeOllamaSetupJob: (job_id: string, expected_version: string) => Promise<OllamaSetupJob>;
-  readonly retryOllamaSetupPersistence: (job_id: string, expected_version: string) => Promise<OllamaSetupJob>;
-  readonly recoverOllamaSetupProcess: (job_id: string, resource_id: string, expected_version: string, command_id: string) => Promise<OllamaSetupJob>;
-  readonly checkOllamaOwnedProcessCleanup: (job_id: string, resource_id: string, expected_version: string) => Promise<OllamaSetupJob>;
+  readonly acknowledgeOllamaSetupJob: (job_id: string) => Promise<OllamaSetupJob>;
+  readonly retryOllamaSetupPersistence: (job_id: string) => Promise<OllamaSetupJob>;
+  readonly recoverOllamaSetupProcess: (job_id: string, resource_id: string, command_id: string) => Promise<OllamaSetupJob>;
+  readonly checkOllamaOwnedProcessCleanup: (job_id: string, resource_id: string) => Promise<OllamaSetupJob>;
 }
 
 // Replies are typed by the generated wire layer, not re-validated; the host
@@ -57,13 +57,13 @@ export function onboardingLocalRequests(request: ClientRequest): OnboardingLocal
     cancelOllamaEmbeddingSetup: (operation_id, command_id) => command({ action: 'cancel_setup', operation_id, command_id }),
     listOllamaSetupJobs: async (cursor) => (await request('query', OnboardingLocalModelsSchema,
       { action: 'list_setup_jobs', limit: 50, ...(cursor ? { cursor } : {}) }, [OnboardingLocalModelsSchema], 15_000)) as OllamaSetupJobsPage,
-    acknowledgeOllamaSetupJob: async (job_id, expected_version) => (await request('command', OnboardingLocalModelsSchema,
-      { action: 'acknowledge_setup_outcome', job_id, expected_version }, [OnboardingLocalModelsSchema], 15_000)) as OllamaSetupJob,
-    retryOllamaSetupPersistence: async (job_id, expected_version) => (await request('command', OnboardingLocalModelsSchema,
-      { action: 'retry_setup_persistence', job_id, expected_version }, [OnboardingLocalModelsSchema], 15_000)) as OllamaSetupJob,
-    recoverOllamaSetupProcess: async (job_id, resource_id, expected_version, command_id) => (await request('command', OnboardingLocalModelsSchema,
-      { action: 'recover_setup_process', job_id, resource_id, expected_version, command_id }, [OnboardingLocalModelsSchema], 15_000)) as OllamaSetupJob,
-    checkOllamaOwnedProcessCleanup: async (job_id, resource_id, expected_version) => (await request('command', OnboardingLocalModelsSchema,
-      { action: 'check_owned_process_cleanup', job_id, resource_id, expected_version }, [OnboardingLocalModelsSchema], 15_000)) as OllamaSetupJob,
+    acknowledgeOllamaSetupJob: async (job_id) => (await request('command', OnboardingLocalModelsSchema,
+      { action: 'acknowledge_setup_outcome', job_id }, [OnboardingLocalModelsSchema], 15_000)) as OllamaSetupJob,
+    retryOllamaSetupPersistence: async (job_id) => (await request('command', OnboardingLocalModelsSchema,
+      { action: 'retry_setup_persistence', job_id }, [OnboardingLocalModelsSchema], 15_000)) as OllamaSetupJob,
+    recoverOllamaSetupProcess: async (job_id, resource_id, command_id) => (await request('command', OnboardingLocalModelsSchema,
+      { action: 'recover_setup_process', job_id, resource_id, command_id }, [OnboardingLocalModelsSchema], 15_000)) as OllamaSetupJob,
+    checkOllamaOwnedProcessCleanup: async (job_id, resource_id) => (await request('command', OnboardingLocalModelsSchema,
+      { action: 'check_owned_process_cleanup', job_id, resource_id }, [OnboardingLocalModelsSchema], 15_000)) as OllamaSetupJob,
   };
 }

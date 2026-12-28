@@ -10,10 +10,7 @@ import (
 
 // retryUncertainSetupAdmission confirms only the frozen attempted envelope.
 // Even a successful reconciliation never starts the original setup effect.
-func (m *Manager) retryUncertainSetupAdmission(ctx context.Context, principal seam.OpaqueID, jobID, expectedVersion string, prepared jobfiles.Job) (seam.LocalModelSetupJob, error) {
-	if expectedVersion != setupJobVersion(prepared) {
-		return seam.LocalModelSetupJob{}, &Error{Cause: "target_mismatch", Message: "The setup admission changed. Refresh before retrying."}
-	}
+func (m *Manager) retryUncertainSetupAdmission(ctx context.Context, principal seam.OpaqueID, jobID string, prepared jobfiles.Job) (seam.LocalModelSetupJob, error) {
 	m.mu.Lock()
 	op := m.ops[jobID]
 	if op == nil || op.principalID != principal || op.setupAdmissionEnvelope == nil || op.setupAdmissionPin == nil || !reflect.DeepEqual(*op.setupAdmissionEnvelope, prepared) || op.setupLease == nil {
@@ -66,7 +63,7 @@ func (m *Manager) retryUncertainSetupAdmission(ctx context.Context, principal se
 	op.setupAdmissionPin = nil
 	m.bumpSetupProjection()
 	m.mu.Unlock()
-	if err = m.persistSetupExpected(ctx, op, setupJobVersion(prepared), true); err != nil {
+	if err = m.persistSetupFenced(ctx, op, nil, true); err != nil {
 		return seam.LocalModelSetupJob{}, err
 	}
 	view, err := m.ReadSetupJob(context.Background(), principal, jobID)

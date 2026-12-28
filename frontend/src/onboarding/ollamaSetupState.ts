@@ -132,15 +132,15 @@ export class OllamaSetupOwner {
   }
   async acknowledgeJob(job: OllamaSetupJob): Promise<void> {
     if (!setupJobNeedsReview(job) || setupJobPersistencePending(job)) return;
-    await this.jobAction('acknowledge', job, () => this.client.acknowledgeOllamaSetupJob(job.job_id, job.version), 'Could not mark this setup as reviewed.');
+    await this.jobAction('acknowledge', job, () => this.client.acknowledgeOllamaSetupJob(job.job_id), 'Could not mark this setup as reviewed.');
   }
   async retryJobPersistence(job: OllamaSetupJob): Promise<void> {
     if (job.archived || job.persistence_in_flight || !setupJobPersistencePending(job) || ['queued', 'running'].includes(job.operation.status)) return;
-    await this.jobAction('save_status', job, () => this.client.retryOllamaSetupPersistence(job.job_id, job.version), 'Could not save the setup status.');
+    await this.jobAction('save_status', job, () => this.client.retryOllamaSetupPersistence(job.job_id), 'Could not save the setup status.');
   }
   async recoverJobProcess(job: OllamaSetupJob, resource: OllamaSetupResource): Promise<void> {
     if (job.archived || setupJobPersistencePending(job) || resource.kind !== 'process' || !resource.recovery_available || Boolean(resource.recovery_state)) return;
-    await this.jobAction('process_recovery', job, () => this.client.recoverOllamaSetupProcess(job.job_id, resource.resource_id, job.version, this.mint()), 'Could not stop the setup process.');
+    await this.jobAction('process_recovery', job, () => this.client.recoverOllamaSetupProcess(job.job_id, resource.resource_id, this.mint()), 'Could not stop the setup process.');
   }
 
   private received(reply: LocalModelSnapshot): void {

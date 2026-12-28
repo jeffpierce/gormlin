@@ -153,17 +153,13 @@ func (f *setupAggregateFence) publishLocked(m *Manager, op *operation) func() {
 }
 
 func (m *Manager) promoteObservedAggregate(ctx context.Context, check *ownedCleanupCheck, exit seam.JobProcessExit) error {
-	view, err := m.ReadSetupJob(ctx, check.principal, check.jobID)
-	if err != nil {
-		return err
-	}
 	m.mu.Lock()
 	f := m.reserveSetupAggregateFenceLocked(check, exit)
 	m.mu.Unlock()
 	if f == nil {
 		return nil
 	} // Other obligations retain the earlier per-resource fact.
-	err = m.persistSetupFenced(ctx, f.op, view.Version, f, false)
+	err := m.persistSetupFenced(ctx, f.op, f, false)
 	if err != nil {
 		m.mu.Lock()
 		released := false

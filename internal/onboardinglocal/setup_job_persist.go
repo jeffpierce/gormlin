@@ -12,14 +12,10 @@ import (
 // persistSetup serializes owner writes and does not notify while holding its
 // gate. A failed replacement is uncertain and stops future new effects.
 func (m *Manager) persistSetup(op *operation) error {
-	return m.persistSetupExpected(context.Background(), op, "", false)
+	return m.persistSetupFenced(context.Background(), op, nil, false)
 }
 
-func (m *Manager) persistSetupExpected(ctx context.Context, op *operation, expectedVersion string, reconcile bool) error {
-	return m.persistSetupFenced(ctx, op, expectedVersion, nil, reconcile)
-}
-
-func (m *Manager) persistSetupFenced(ctx context.Context, op *operation, expectedVersion string, fence *setupAggregateFence, wantReconcile bool) error {
+func (m *Manager) persistSetupFenced(ctx context.Context, op *operation, fence *setupAggregateFence, wantReconcile bool) error {
 	if op == nil || op.kind != "embedding_setup" || op.setupJobID == "" {
 		return nil
 	}
@@ -73,11 +69,7 @@ func (m *Manager) persistSetupFenced(ctx context.Context, op *operation, expecte
 			err = errors.New("setup job identity changed")
 		}
 	}
-	if err == nil && expectedVersion != "" && setupJobVersion(job) != expectedVersion {
-		unlockSetup()
-		m.finishSetupAuxPin(write)
-		return &Error{Cause: "target_mismatch", Message: "The setup job changed. Refresh before retrying."}
-	}
+
 	var originalView seam.LocalModelOperation
 	var originalCancel bool
 	var resourceRevision uint64

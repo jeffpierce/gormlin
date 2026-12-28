@@ -12,13 +12,13 @@ import (
 const setupCleanupCheckWait = 4 * time.Second
 
 type ownedCleanupCheck struct {
-	principal                  seam.OpaqueID
-	jobID, resourceID, version string
-	op                         *operation
-	process                    seam.JobProcess
-	cleanup                    *ownedCleanupAttempt
-	state                      string
-	exit                       seam.JobProcessExit
+	principal         seam.OpaqueID
+	jobID, resourceID string
+	op                *operation
+	process           seam.JobProcess
+	cleanup           *ownedCleanupAttempt
+	state             string
+	exit              seam.JobProcessExit
 }
 
 type ownedCleanupCheckView struct {
@@ -34,14 +34,14 @@ type cleanupCheckResult struct {
 
 // CheckOwnedProcessCleanup only observes the exact live handle. It never
 // invokes Terminate or Close and cannot establish native handle release.
-func (m *Manager) CheckOwnedProcessCleanup(ctx context.Context, principal seam.OpaqueID, jobID, resourceID, version string) (seam.LocalModelSetupJob, error) {
-	if ctx == nil || principal == "" || jobID == "" || invalidToken(resourceID, 64) || len(version) != 64 {
+func (m *Manager) CheckOwnedProcessCleanup(ctx context.Context, principal seam.OpaqueID, jobID, resourceID string) (seam.LocalModelSetupJob, error) {
+	if ctx == nil || principal == "" || jobID == "" || invalidToken(resourceID, 64) {
 		return seam.LocalModelSetupJob{}, unavailableSetupJob()
 	}
 	if err := ctx.Err(); err != nil {
 		return seam.LocalModelSetupJob{}, err
 	}
-	check := &ownedCleanupCheck{principal: principal, jobID: jobID, resourceID: resourceID, version: version, state: "checking"}
+	check := &ownedCleanupCheck{principal: principal, jobID: jobID, resourceID: resourceID, state: "checking"}
 	m.mu.Lock()
 	if m.closed || m.setupCleanupCheck != nil {
 		m.mu.Unlock()
@@ -85,9 +85,9 @@ func (m *Manager) runOwnedCleanupCheck(ctx context.Context, check *ownedCleanupC
 		result.err = err
 		return
 	}
-	if view.Archived || view.Version != check.version {
+	if view.Archived {
 		m.finishOwnedCleanupCheck(check, seam.JobProcessExit{}, false)
-		result.err = &Error{Cause: "target_mismatch", Message: "The setup job changed. Refresh before checking cleanup."}
+		result.err = &Error{Cause: "setup_unarchive_required", Message: "Unarchive this setup job before checking its cleanup."}
 		return
 	}
 	qualified := false
@@ -123,9 +123,9 @@ func (m *Manager) runOwnedCleanupCheck(ctx context.Context, check *ownedCleanupC
 		return
 	}
 	view, err = m.ReadSetupJob(context.Background(), check.principal, check.jobID)
-	if err != nil || view.Version != check.version {
+	if err != nil {
 		m.finishOwnedCleanupCheck(check, exit, false)
-		result.err = &Error{Cause: "target_mismatch", Message: "The setup job changed. Refresh to see its current cleanup state."}
+		result.err = err
 		return
 	}
 	if cleanup.closeSucceeded && exit.RootExited && exit.GroupEmpty {

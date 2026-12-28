@@ -51,7 +51,7 @@ func (m *Manager) confirmObservedProcessCleanup(ctx context.Context, check *owne
 	}()
 	// The original handle and pending task still make the saved aggregate state
 	// unconfirmed; only the separately proven resource fact is advanced.
-	if err := m.persistSetupExpected(ctx, op, check.version, false); err != nil {
+	if err := m.persistSetupFenced(ctx, op, nil, false); err != nil {
 		return err
 	}
 	saved = true

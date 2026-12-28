@@ -8,15 +8,15 @@ import (
 
 // retrySetupPersistenceOwned retries only a stopped owner's frozen status. It
 // never launches an effect or asserts that cleanup is complete.
-func (m *Manager) retrySetupPersistenceOwned(ctx context.Context, principal seam.OpaqueID, jobID, expectedVersion string) (seam.LocalModelSetupJob, error) {
-	if ctx == nil || principal == "" || jobID == "" || len(expectedVersion) != 64 {
+func (m *Manager) retrySetupPersistenceOwned(ctx context.Context, principal seam.OpaqueID, jobID string) (seam.LocalModelSetupJob, error) {
+	if ctx == nil || principal == "" || jobID == "" {
 		return seam.LocalModelSetupJob{}, unavailableSetupJob()
 	}
-	if handled, row, err := m.retrySetupColdAttempt(ctx, principal, jobID, expectedVersion); handled {
+	if handled, row, err := m.retrySetupColdAttempt(ctx, principal, jobID); handled {
 		return row, err
 	}
 	if prepared, pending := m.pendingSetupAdmission(principal, jobID); pending {
-		return m.retryUncertainSetupAdmission(ctx, principal, jobID, expectedVersion, prepared)
+		return m.retryUncertainSetupAdmission(ctx, principal, jobID, prepared)
 	}
 	view, err := m.ReadSetupJob(ctx, principal, jobID)
 	if err != nil {
@@ -25,9 +25,7 @@ func (m *Manager) retrySetupPersistenceOwned(ctx context.Context, principal seam
 	if view.Archived {
 		return seam.LocalModelSetupJob{}, &Error{Cause: "setup_unarchive_required", Message: "Unarchive this setup job before retrying its saved status."}
 	}
-	if view.Version != expectedVersion {
-		return seam.LocalModelSetupJob{}, &Error{Cause: "target_mismatch", Message: "The setup job changed. Refresh before retrying."}
-	}
+
 	m.mu.Lock()
 	op := m.ops[jobID]
 	if op == nil || op.principalID != principal || op.setupJobID != jobID {
@@ -86,7 +84,7 @@ func (m *Manager) retrySetupPersistenceOwned(ctx context.Context, principal seam
 			if stillPending {
 				return seam.LocalModelSetupJob{}, &Error{Cause: "persistence_unconfirmed", Message: "Setup changed during confirmation; refresh before retrying its saved status."}
 			}
-		} else if err := m.persistSetupExpected(ctx, op, expectedVersion, true); err != nil {
+		} else if err := m.persistSetupFenced(ctx, op, nil, true); err != nil {
 			return seam.LocalModelSetupJob{}, err
 		}
 		m.mu.Lock()

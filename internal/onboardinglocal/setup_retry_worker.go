@@ -14,7 +14,6 @@ const setupRetryResponseWait = 4 * time.Second
 type setupRetryInvocation struct {
 	principal seam.OpaqueID
 	jobID     string
-	version   string
 	inFlight  bool // guarded by Manager.mu
 }
 
@@ -23,14 +22,14 @@ type setupRetryResult struct {
 	err error
 }
 
-func (m *Manager) RetrySetupPersistence(ctx context.Context, principal seam.OpaqueID, jobID, expectedVersion string) (seam.LocalModelSetupJob, error) {
-	if ctx == nil || principal == "" || jobID == "" || len(expectedVersion) != 64 {
+func (m *Manager) RetrySetupPersistence(ctx context.Context, principal seam.OpaqueID, jobID string) (seam.LocalModelSetupJob, error) {
+	if ctx == nil || principal == "" || jobID == "" {
 		return seam.LocalModelSetupJob{}, unavailableSetupJob()
 	}
 	if err := ctx.Err(); err != nil {
 		return seam.LocalModelSetupJob{}, err
 	}
-	inv := &setupRetryInvocation{principal: principal, jobID: jobID, version: expectedVersion, inFlight: true}
+	inv := &setupRetryInvocation{principal: principal, jobID: jobID, inFlight: true}
 	m.mu.Lock()
 	if m.closed || m.setupRetryWorker != nil {
 		m.mu.Unlock()
@@ -70,7 +69,7 @@ func (m *Manager) RetrySetupPersistence(ctx context.Context, principal seam.Opaq
 			results <- result
 		}()
 		m.changedGlobal()
-		result.job, result.err = m.retrySetupPersistenceOwned(workerCtx, principal, jobID, expectedVersion)
+		result.job, result.err = m.retrySetupPersistenceOwned(workerCtx, principal, jobID)
 	}()
 	select {
 	case result := <-results:
