@@ -146,7 +146,6 @@ func sameProviderRetryBillingLane(expected, selectedMetadata, selectedRoute stri
 func sameProviderRetryBinding(expected, selected seam.BindingCoordinate) bool {
 	return expected.ModelBindingID == selected.ModelBindingID && expected.AccountID == selected.AccountID &&
 		expected.RouteTypeID == selected.RouteTypeID && expected.RouteInstanceID == selected.RouteInstanceID &&
-		expected.RouteGeneration == selected.RouteGeneration &&
 		expected.VendorModelID == selected.VendorModelID && expected.ExecutionMode == selected.ExecutionMode
 }
 
