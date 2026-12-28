@@ -2,7 +2,6 @@ package palace
 
 import (
 	"context"
-	"errors"
 )
 
 // A scope acquires all of its databases atomically. Disjoint scopes can read
@@ -10,8 +9,6 @@ import (
 type citationRebuildGate struct {
 	done chan struct{}
 }
-
-var citationRebuildRetry = errors.New("citation read inputs changed; retry")
 
 func (p *citationProjection) enterCitationRebuild(ctx context.Context, scope []string) (*citationRebuildGate, func(), error) {
 	for {

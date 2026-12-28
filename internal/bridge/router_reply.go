@@ -69,11 +69,10 @@ func (r *Router) replyErrorCauseDetail(env Envelope, code seam.Code, msg string,
 	r.post(kind, payload, env.CorrelationID)
 }
 
-// The page can recover from either refusal by dropping the cursor. Only
-// these exact producer codes and details have that meaning.
+// The page can recover from this refusal by dropping the cursor. Only this
+// exact producer code and detail have that meaning.
 func isCitationCursorRefusal(code seam.Code, detail string) bool {
-	return (code == seam.CodeProtocolUnqualified && detail == "citation_cursor_invalid") ||
-		(code == seam.CodeGenerationStale && detail == "citation_cursor_stale")
+	return code == seam.CodeProtocolUnqualified && detail == "citation_cursor_invalid"
 }
 
 // replyHostShutdownCancellation carries the lane admission decision to the

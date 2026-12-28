@@ -2,8 +2,6 @@ package palace
 
 import (
 	"context"
-	"slices"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -52,18 +50,7 @@ func (s *citationServiceImpl) scopePage(ctx context.Context, q seam.PalaceCitati
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
-	started := time.Now()
-	for attempt := 1; attempt <= citationProjectionReadAttempts; attempt++ {
-		out, err := s.readScopePage(ctx, q, scope, limit, cursor)
-		if err != citationRebuildRetry {
-			return out, err
-		}
-		if cursor.Version != 0 {
-			return seam.PalaceCitationsReply{}, citationCursorStale()
-		}
-		s.readRetryDiagnostic(q.Action, scope, started, attempt)
-	}
-	return seam.PalaceCitationsReply{}, citationInputsChangedError()
+	return s.readScopePage(ctx, q, scope, limit, cursor)
 }
 
 func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCitationsQuery, scope []string, limit int, cursor citationCursor) (seam.PalaceCitationsReply, error) {
@@ -81,15 +68,6 @@ func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCi
 	queryStamp := citationPageQueryStamp(q, scope)
 	if cursor.Version != 0 && cursor.QueryStamp != queryStamp {
 		return seam.PalaceCitationsReply{}, citationCursorInvalid()
-	}
-	if cursor.Version != 0 {
-		// A removed database no longer has an authority view to stamp. An
-		// otherwise matching cursor is stale, not a new unavailable query.
-		for _, database := range scope {
-			if !slices.Contains(vocabulary, database) {
-				return seam.PalaceCitationsReply{}, citationCursorStale()
-			}
-		}
 	}
 	var views ViewSet
 	if wide, ok := p.source.(interface {
@@ -116,10 +94,6 @@ func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCi
 			return seam.PalaceCitationsReply{}, err
 		}
 	}
-	dataStamp := citationPageDataStamp(vocabulary, generations, cross.revision)
-	if cursor.Version != 0 && cursor.DataStamp != dataStamp {
-		return seam.PalaceCitationsReply{}, citationCursorStale()
-	}
 	lease := p.newCitationLease()
 	defer lease.release()
 	if err := lease.reserve(ctx, len(scope)+limit+1, 4096+1024*(len(scope)+limit+1)); err != nil {
@@ -130,7 +104,7 @@ func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCi
 		return seam.PalaceCitationsReply{}, err
 	}
 	read := citationPageRead{ctx: ctx, views: views, scope: scope, matcher: matcher, lease: lease,
-		page: citationPage{cursor: cursor, queryStamp: queryStamp, dataStamp: dataStamp, limit: limit, keys: make([]citationPageKey, 0, limit+1)}}
+		page: citationPage{cursor: cursor, queryStamp: queryStamp, limit: limit, keys: make([]citationPageKey, 0, limit+1)}}
 	reply := s.reply(q.Action, scope, generations, func(*seam.PalaceCitationsReply) {})
 	if q.Action == "drift" {
 		err = read.drift(cross, &reply)
@@ -139,27 +113,6 @@ func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCi
 	}
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
-	}
-	vocabNow, nextLease, err := p.citationVisibleVocabulary(ctx)
-	if err != nil {
-		return seam.PalaceCitationsReply{}, err
-	}
-	defer nextLease.release()
-	fresh, err := p.freshView(ctx, scope, generations)
-	if err != nil {
-		return seam.PalaceCitationsReply{}, err
-	}
-	if !fresh || !sameScope(vocabulary, vocabNow) {
-		return seam.PalaceCitationsReply{}, citationRebuildRetry
-	}
-	if cross.revision != nil {
-		current, err := p.source.(CrosslinkRowSource).CrosslinkRevision(ctx)
-		if err != nil {
-			return seam.PalaceCitationsReply{}, err
-		}
-		if current != *cross.revision {
-			return seam.PalaceCitationsReply{}, citationRebuildRetry
-		}
 	}
 	if len(reply.NextCursor) > citationCursorMaxBytes {
 		return seam.PalaceCitationsReply{}, citationBoundExceeded()
