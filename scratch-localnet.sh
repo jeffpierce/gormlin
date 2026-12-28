@@ -52,7 +52,8 @@ X
   sleep 8 ;;
 *)
   # three minutes and more: it stays open and is looked at before it is quit
-  perl -0pi -e 's|command\(12\) // Q|for i in 1...10 { sleep(10); see("11-wait-\\(i)", ["Board"]) }\ncommand(12) // Q|' tools/witness/mac-window.swift  data=$HOME/w/data
+  perl -0pi -e 's|command\(12\) // Q|for i in 1...10 { sleep(10); see("11-wait-\\(i)", ["Board"]) }\ncommand(12) // Q|' tools/witness/mac-window.swift
+  data=$HOME/w/data
   swift tools/witness/mac-window.swift dist/Gormlin.app "$data" "$out" > "$out/walk.txt" 2>&1; result=$?
   cat "$out/walk.txt" ;;
 esac
