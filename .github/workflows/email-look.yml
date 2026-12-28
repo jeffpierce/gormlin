@@ -27,7 +27,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb gnome-keyring dbus-x11 libx11-dev libxext-dev libglib2.0-dev
+          sudo apt-get install -yq xvfb x11-utils gnome-keyring dbus-x11 libx11-dev libxext-dev libglib2.0-dev
           sh tools/witness/setup.sh
           cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

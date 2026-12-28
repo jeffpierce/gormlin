@@ -145,6 +145,8 @@ export async function lookEmail(ctx) {
     await signIn();
     await see(`signed in again as ${who.email}`, account.getByText('Signed in to ChatGPT. This account keeps its chats, settings and usage.'));
     await see(`the account shows ${who.email}`, account.getByText(who.email));
+    await see(`the account line says ready right after signing in as ${who.email}`, account.locator('.providerAccounts__readiness').filter({ hasText: /^Ready/ }), 15000);
+    seen[`nothing on the account asks for attention as ${who.email}`] = await account.getByText(/Needs attention|ended this account/).count() === 0;
     says(`accounts in the list: ${await account.count()}; the account says: "${(await account.first().innerText()).replace(/\s+/g, ' ').slice(0, 400)}"`);
   };
 
@@ -179,17 +181,22 @@ export async function lookEmail(ctx) {
   await see('the chat says to sign in again', page.getByText(/Sign in again/));
   await sleep(1500);
   await shot('chat-says-sign-in-again');
-
-  await signInAgain(NEW);
-  await shot('account-new-email');
-  await ask('four', 'the old chat is answered after signing in again');
-  seen['the first answer is still in the chat'] = await page.getByText('Answer to question-one.').count() > 0;
-  await shot('chat-answer-after-new-email');
+  await openAccount();
+  await account.getByRole('button', { name: 'Refresh models', exact: true }).click();
+  await see('Refresh models says to sign in again', account.locator('.providerAccounts__models').getByText(/Sign in again/));
+  await see('the account line says to sign in again', account.locator('.providerAccounts__readiness').getByText(/Sign in again/));
+  await shot('account-says-sign-in-again');
 
   await signInAgain(OTHER);
   await shot('account-other-person');
-  await ask('five', 'the old chat is answered with another ChatGPT account');
+  await ask('four', 'the old chat is answered with another user id and email');
+  seen['the first answer is still in the chat'] = await page.getByText('Answer to question-one.').count() > 0;
   await shot('chat-answer-other-person');
+
+  await signInAgain(NEW);
+  await shot('account-new-email');
+  await ask('five', 'the old chat is answered after signing in with a new email');
+  await shot('chat-answer-after-new-email');
   await openAccount();
   seen['there is still one ChatGPT account'] = await account.count() === 1;
 
