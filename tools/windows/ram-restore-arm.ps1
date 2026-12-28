@@ -116,9 +116,6 @@ function Invoke-RestoreArm {
             throw 'restore-arm: stage=package cause=interfaces_not_loaded'
         }
     }
-    # Three samples must fit before 38 s, so this disposable arm bounds each
-    # serial CIM query to a second; ram-sample.ps1 keeps its own pinned value.
-    $script:RamSampleQuerySeconds = 1
     $exe = [IO.Path]::GetFullPath($ExePath)
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'restore-arm: stage=package cause=missing_exe' }
     $rootDir = [IO.Path]::GetFullPath($Root)
@@ -195,24 +192,27 @@ function Invoke-RestoreArm {
         }
         if (-not $quiet) { throw 'restore-arm: stage=quiet cause=never_quiet' }
 
-        # Three samples a second apart, one tree: identical member identities,
-        # positive counters, stage 0 still proven around each sample.
+        # Three samples a second apart, one tree, stage 0 proven around each read.
+        [int]$pinnedQuerySeconds = $script:RamSampleQuerySeconds
         $samples = @()
         for ($index = 0; $index -lt 3; $index++) {
             if ($index -gt 0) { Start-Sleep -Seconds 1 }
             if ($proc.HasExited) { throw 'restore-arm: stage=measure cause=exited' }
-            # Readings take time and the CIM timeout is best effort, so the clock is
-            # re-read after each read before acceptance (35 s start, 38 s sample).
+            # Split the remaining time across three serial CIM queries; timeouts are best effort.
             if ($clock.Elapsed.TotalSeconds -ge 35) { throw 'restore-arm: stage=measure cause=sample_deadline' }
             $proven = [bool](Test-RestoreArmEvidence @evidence -Step 0 -Active 1 -Stage measure)
-            if ($clock.Elapsed.TotalSeconds -ge 35) { throw 'restore-arm: stage=measure cause=sample_deadline' }
+            [int]$querySeconds = [Math]::Min($pinnedQuerySeconds, [int][Math]::Floor((38.0 - $clock.Elapsed.TotalSeconds) / 3.0))
+            if ($querySeconds -lt 1 -or $clock.Elapsed.TotalSeconds -ge 35) { throw 'restore-arm: stage=measure cause=sample_deadline' }
             if (-not $proven) { throw 'restore-arm: stage=measure cause=evidence_changed' }
-            try { $reading = Measure-RamTree -RootId $started } catch {
+            try {
+                $script:RamSampleQuerySeconds = $querySeconds
+                $reading = Measure-RamTree -RootId $started
+            } catch {
                 $site = $_.InvocationInfo
                 $line = 'unknown'
                 if ($site.ScriptName -eq (Join-Path $PSScriptRoot 'ram-sample.ps1') -and $site.ScriptLineNumber -in 1..242) { $line = $site.ScriptLineNumber }
                 throw "restore-arm: stage=measure cause=sample_failed sample=$($index + 1) sampler_line=$line"
-            }
+            } finally { $script:RamSampleQuerySeconds = $pinnedQuerySeconds }
             if ($proc.HasExited) { throw 'restore-arm: stage=measure cause=exited' }
             if ($clock.Elapsed.TotalSeconds -ge 38) { throw 'restore-arm: stage=measure cause=sample_deadline' }
             $proven = [bool](Test-RestoreArmEvidence @evidence -Step 0 -Active 1 -Stage measure)
