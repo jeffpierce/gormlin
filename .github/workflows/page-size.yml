@@ -1,0 +1,26 @@
+name: page-size
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libx11-dev libxext-dev libglib2.0-dev
+          sh tools/build-linux.sh
+          cd ~/.cache && tar -czhf "$RUNNER_TEMP/build.tgz" gormlin-linux-build-*/package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build
+          path: ${{ runner.temp }}/build.tgz
+          retention-days: 3
