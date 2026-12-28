@@ -25,10 +25,11 @@ jobs:
       - run: sh tools/build-linux.sh
       - run: |
           pass=0; fail=0
-          for i in $(seq 1 10); do
+          for i in zero1 zero2 zero3 animated1 animated2 animated3 plain1; do export WITNESS_FADE=$(echo $i | tr -d 0-9)
             out="$RUNNER_TEMP/out/$i"; mkdir -p "$out"
             if node tools/witness/ui-controls.mjs --limit-seconds 90 --scenarios agent-typing --data-root "$HOME/gormlin-witness-out/witness-$i" --out "$out" > "$out/output.txt" 2>&1; then pass=$((pass+1)); r=ok; else fail=$((fail+1)); r=FAILED; fi
             echo "run $i $r"; grep -aE '^(trace|page|model): ' "$out/output.txt" || true
+            grep -a 'cef.input.delivery' "$out/gormlin.log.jsonl" | grep -aoE '"(time|outcome|cause|elapsed_ms)":[^,}]*' | paste -sd' ' || true
           done
           echo "passed $pass failed $fail"; test "$fail" = 0
       - if: always()
