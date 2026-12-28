@@ -21,6 +21,7 @@ phone-attach
 goal-background-wait
 goal-pause-resume
 phone-resume
+typed-while-opening
 goal-count-closed
 phone-retry
 goal-move-background

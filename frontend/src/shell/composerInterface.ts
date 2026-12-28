@@ -39,6 +39,8 @@ export interface ComposerProps {
   /** No host disables the field and send action. */
   readonly noHost: boolean;
   readonly starting?: boolean;
+  /** No chat is on the screen yet because the window is still opening: typing works, sending waits for the chat. */
+  readonly opening?: boolean;
   /** Capture chooser scope before opening the native picker. */
   readonly onAttach?: () => ImageChooserCapture | null;
   /** Attaches the files; returns the visible reason the whole batch was refused, or null. */

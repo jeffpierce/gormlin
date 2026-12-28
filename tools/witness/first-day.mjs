@@ -10,7 +10,7 @@ import { requireAll, sendPrompt, untilTrue } from './scenarios.mjs';
 
 export const setupShown = (page) => page.getByRole('button', { name: 'Skip setup', exact: true });
 export const composer = (page) => page.getByLabel('Message', { exact: true });
-const chosenModel = (page) => page.getByRole('button', { name: /^Selected model for next message: .*witness-model/ });
+export const chosenModel = (page) => page.getByRole('button', { name: /^Selected model for next message: .*witness-model/ });
 
 // Page 1: nothing is chosen and nothing is reported before the person chooses; then the scripted model as a custom host.
 async function connectMock({ page, mock, shot }, label) {
