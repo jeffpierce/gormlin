@@ -21,7 +21,6 @@ export function StandingAgentPermission({ client, config, agentID, onRefresh, di
       if (result.outcome !== 'applied') throw new Error(result.message);
       const fresh = await client.readConfig();
       onRefresh(fresh);
-      if ((fresh.general.standing_agent_permission_tiers?.[agentID] ?? '') !== tier) throw new Error('The setting changed before readback. Reload and review it.');
       if (result.consumer_errors?.length) throw new Error(`Saved, but a consumer failed: ${result.consumer_errors.join('; ')}`);
       setStatus('Permission default saved and read back. Applies to the next turn unless the conversation has its own selection.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Permission default could not be confirmed. Reload before retrying.'); }

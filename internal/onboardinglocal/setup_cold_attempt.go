@@ -12,17 +12,16 @@ import (
 // published under the original pin. The original identity never changes;
 // outcome selection and busy are protected by m.mu and the projection epoch.
 type setupColdAttempt struct {
-	principal      seam.OpaqueID
-	original       jobfiles.Job
-	attempt        *setupPinnedAttempt
-	phase          string
-	commandID      string
-	resourceID     string
-	requestVersion string
-	release        func()
-	stateScope     *stateScopeLease
-	busy           bool
-	attempted      bool
+	principal  seam.OpaqueID
+	original   jobfiles.Job
+	attempt    *setupPinnedAttempt
+	phase      string
+	commandID  string
+	resourceID string
+	release    func()
+	stateScope *stateScopeLease
+	busy       bool
+	attempted  bool
 }
 
 func setupColdAttemptError(err error) error {
@@ -114,7 +113,7 @@ func (m *Manager) abandonSetupColdAttempt(cold *setupColdAttempt) {
 	}
 }
 
-func (m *Manager) retrySetupColdAttempt(ctx context.Context, principal seam.OpaqueID, jobID, expectedVersion string) (bool, seam.LocalModelSetupJob, error) {
+func (m *Manager) retrySetupColdAttempt(ctx context.Context, principal seam.OpaqueID, jobID string) (bool, seam.LocalModelSetupJob, error) {
 	m.mu.Lock()
 	cold := m.setupColdAttempts[jobID]
 	if cold == nil {
@@ -125,10 +124,7 @@ func (m *Manager) retrySetupColdAttempt(ctx context.Context, principal seam.Opaq
 		m.mu.Unlock()
 		return true, seam.LocalModelSetupJob{}, unavailableSetupJob()
 	}
-	if setupJobVersion(cold.original) != expectedVersion {
-		m.mu.Unlock()
-		return true, seam.LocalModelSetupJob{}, &Error{Cause: "target_mismatch", Message: "The setup job changed. Refresh before retrying."}
-	}
+
 	if cold.busy {
 		m.mu.Unlock()
 		return true, seam.LocalModelSetupJob{}, &Error{Cause: "setup_busy", Message: "Gormlin is checking the setup status. Try again shortly."}

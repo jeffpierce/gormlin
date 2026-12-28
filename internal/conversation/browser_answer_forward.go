@@ -109,8 +109,7 @@ func (s *Store) admitBrowserAnswerForward(ctx context.Context, cmd seam.SendComm
 	if err != nil {
 		return err
 	}
-	if route.Target.ConversationID != cmd.ConversationID || route.Target.StandingAgentID != cmd.StandingAgentID ||
-		route.Target.HeadID != cmd.ConversationHeadID || route.Target.Generation != cmd.ExpectedConversationGeneration {
+	if route.Target.ConversationID != cmd.ConversationID || route.Target.StandingAgentID != cmd.StandingAgentID {
 		return journalError(seam.CodeStandingRouteStale, "forward_route_target_changed", "The standing destination changed before Browser answer admission.")
 	}
 	prior, err := library.LoadAnswerForwardBySource(ctx, ref.ConversationID, ref.OperationID)

@@ -11,8 +11,6 @@ import type { ReviewDiffLine, ReviewFileDiff } from '../bridge/generated/review.
 export const REVIEW_DIFF_FIRST_ROWS = 500;
 export const REVIEW_DIFF_MORE_ROWS = 2000;
 
-/** The host's answer for a page of a snapshot the change no longer holds (internal/review/diff_page.go staleDiffPage). */
-export const REVIEW_DIFF_STALE = 'ERR-REVIEW-DIFF-STALE';
 
 /** The compact view ends where the first hunk ends: the row before the second hunk header, or the whole file. */
 export const firstHunkLength = (lines: readonly ReviewDiffLine[]): number => {

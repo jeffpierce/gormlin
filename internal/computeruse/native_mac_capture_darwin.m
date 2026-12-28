@@ -58,7 +58,7 @@ NSDictionary *cu_mac_screenshot(NSDictionary *request) {
     dispatch_semaphore_t stopped=dispatch_semaphore_create(0);[stream stopCaptureWithCompletionHandler:^(NSError *e){dispatch_semaphore_signal(stopped);}];
     dispatch_semaphore_wait(stopped,dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC));
     if(frame!=0||!receiver.png)return captureFailure(receiver.failure?@"screen_capture_failed":@"screen_frame_timeout");
-    NSDictionary *current=cu_mac_window_for_id(request[@"window_id"]);if(!current||![current[@"bounds"] isEqual:window[@"bounds"]])return captureFailure(@"window_geometry_changed");
+    NSDictionary *current=cu_mac_window_for_id(request[@"window_id"]);if(!current)return captureFailure(@"window_stale_or_invalid");
     if(receiver.png.length>(16U<<20))return captureFailure(@"screenshot_too_large");
     NSMutableDictionary *out=[@{@"ok":@YES,@"window":window,@"screenshot_png":[receiver.png base64EncodedStringWithOptions:0]} mutableCopy];
     return out;

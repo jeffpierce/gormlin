@@ -14,8 +14,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// auditScope is the page one read is of: the tab the call was bound to, or the
+// tab showing when it began. The person may switch tabs while it runs.
 type auditScope struct {
 	handle           cef.Handle
+	documents        uint64
 	tabID            string
 	targetID         string
 	generation       uint64
@@ -27,39 +30,42 @@ type auditScope struct {
 // requests so two tool calls cannot race to replace its working state.
 var axeAuditGate = make(chan struct{}, 1)
 
-func (d cefDOM) currentAuditScope() (auditScope, error) {
+func (d cefDOM) auditScopeFor(ctx context.Context) (auditScope, error) {
 	if d.wiring == nil || d.hostAdapter == nil || d.hostAdapter.host == nil {
 		return auditScope{}, fmt.Errorf("browser audit: active browser wiring unavailable")
 	}
 	d.wiring.mu.Lock()
-	s := auditScope{handle: d.wiring.activeHandle, tabID: d.wiring.activeTabID,
-		targetID: d.wiring.targetID, generation: d.wiring.generation,
-		revision:         d.wiring.observation.Revision,
-		documentRevision: d.wiring.observation.DocumentRevision}
-	d.wiring.mu.Unlock()
-	if s.handle <= 0 || s.tabID == "" {
+	defer d.wiring.mu.Unlock()
+	handle := d.wiring.activeHandle
+	if binding, ok := browserTargetFromContext(ctx); ok {
+		handle = binding.handle
+	}
+	tab := d.wiring.tabs[handle]
+	if handle <= 0 || tab == nil {
 		return auditScope{}, &dom.NativeReadError{Code: "unavailable"}
 	}
-	return s, nil
+	return auditScope{handle: handle, documents: tab.documents, tabID: tab.ID,
+		targetID: d.wiring.targetID, generation: d.wiring.generation,
+		revision:         d.wiring.observation.Revision,
+		documentRevision: d.wiring.observation.DocumentRevision}, nil
 }
 
-func (d cefDOM) auditScopeUnchanged(before auditScope) bool {
-	after, err := d.currentAuditScope()
-	return err == nil && after.handle == before.handle && after.tabID == before.tabID &&
-		after.targetID == before.targetID && after.generation == before.generation &&
-		after.documentRevision == before.documentRevision
+// auditPageUnchanged reports whether the tab that is read still shows the
+// document the read began on, and the browser's observation revision now.
+func (d cefDOM) auditPageUnchanged(before auditScope) (uint64, bool) {
+	d.wiring.mu.Lock()
+	defer d.wiring.mu.Unlock()
+	tab := d.wiring.tabs[before.handle]
+	return d.wiring.observation.Revision, tab != nil && tab.ID == before.tabID && tab.documents == before.documents
 }
 
 // ReadAxeAudit runs bundled axe in the current CEF main-frame context. The
 // page controls its DOM and can interfere with same-world script state, so the
 // result is framed as untrusted observed content by the browser tool family.
 func (d cefDOM) ReadAxeAudit(ctx context.Context, expected *seam.BrowserReadContext) (dom.AxeAuditRead, error) {
-	scope, err := d.currentAuditScope()
+	scope, err := d.auditScopeFor(ctx)
 	if err != nil {
 		return dom.AxeAuditRead{}, err
-	}
-	if binding, ok := browserTargetFromContext(ctx); ok && binding.handle != scope.handle {
-		return dom.AxeAuditRead{}, &dom.NativeReadError{Code: "stale_context"}
 	}
 	// The audit runs until it finishes or its caller stops it: an agent's
 	// tool call is not ended on a clock.
@@ -81,7 +87,7 @@ func (d cefDOM) ReadAxeAudit(ctx context.Context, expected *seam.BrowserReadCont
 	if json.Unmarshal([]byte(beforeRaw), &before) != nil || before.URL == "" {
 		return dom.AxeAuditRead{}, &dom.NativeReadError{Code: "result_type"}
 	}
-	if !d.auditScopeUnchanged(scope) {
+	if _, same := d.auditPageUnchanged(scope); !same {
 		return dom.AxeAuditRead{}, &dom.NativeReadError{Code: "stale_context"}
 	}
 	var nonce [16]byte
@@ -110,7 +116,7 @@ func (d cefDOM) ReadAxeAudit(ctx context.Context, expected *seam.BrowserReadCont
 			return dom.AxeAuditRead{}, &dom.NativeReadError{Code: "timeout"}
 		case <-ticker.C:
 		}
-		if !d.auditScopeUnchanged(scope) {
+		if _, same := d.auditPageUnchanged(scope); !same {
 			return dom.AxeAuditRead{}, &dom.NativeReadError{Code: "stale_context"}
 		}
 		raw, observed, err := d.hostAdapter.nativeRead(ctx, &nativeContext, pollScript)
@@ -143,23 +149,15 @@ func (d cefDOM) ReadAxeAudit(ctx context.Context, expected *seam.BrowserReadCont
 			before.URL != state.Result.URL || after.URL != before.URL {
 			return dom.AxeAuditRead{}, &dom.NativeReadError{Code: "stale_context"}
 		}
-		if !d.auditScopeUnchanged(scope) {
-			return dom.AxeAuditRead{}, &dom.NativeReadError{Code: "stale_context"}
-		}
-		settledScope, err := d.currentAuditScope()
-		if err != nil {
-			return dom.AxeAuditRead{}, err
-		}
-		if settledScope.handle != scope.handle || settledScope.tabID != scope.tabID ||
-			settledScope.targetID != scope.targetID || settledScope.generation != scope.generation ||
-			settledScope.documentRevision != scope.documentRevision {
+		revision, same := d.auditPageUnchanged(scope)
+		if !same {
 			return dom.AxeAuditRead{}, &dom.NativeReadError{Code: "stale_context"}
 		}
 		result := *state.Result
 		result.Context, result.AxeVersion = nativeContext, state.Version
 		result.ObservedAt = time.Now().UTC().Format(time.RFC3339Nano)
 		result.TabID, result.TargetID, result.Generation = scope.tabID, scope.targetID, scope.generation
-		result.Revision, result.StartRevision = settledScope.revision, scope.revision
+		result.Revision, result.StartRevision = revision, scope.revision
 		result.DocumentRevision = scope.documentRevision
 		if result.Violations == nil || result.Incomplete == nil || result.URL == "" {
 			return dom.AxeAuditRead{}, &dom.NativeReadError{Code: "result_type"}

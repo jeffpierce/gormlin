@@ -37,12 +37,13 @@ func (a *Authority) AdoptRecovery(ctx context.Context, request seam.RecoveryAdop
 		reply.Error = failure
 		return reply, nil
 	}
+	request.ExpectedHeadID, request.ExpectedGeneration = c.HeadID, c.Generation
 	snapshot, err := store.LoadRecoveryPreview(ctx, request.SnapshotID)
 	if err != nil {
 		return reply, err
 	}
-	if snapshot.AttemptOperationID != request.AttemptOperationID || snapshot.ConversationID != request.ConversationID || snapshot.HeadID != c.HeadID || snapshot.Generation != c.Generation || snapshot.ObservationID != request.ObservationID {
-		reply.Error = recoveryFailure("adoption_preview_stale", "The preview does not belong to this attempt and saved head; preview again.")
+	if snapshot.AttemptOperationID != request.AttemptOperationID || snapshot.ConversationID != request.ConversationID {
+		reply.Error = recoveryFailure("adoption_preview_mismatch", "The preview belongs to another reply; preview again.")
 		return reply, nil
 	}
 	recovered := a.readCompletedRecovery(ctx, reader, attempt, handle)
@@ -55,12 +56,8 @@ func (a *Authority) AdoptRecovery(ctx context.Context, request seam.RecoveryAdop
 		reply.Error = failure
 		return reply, nil
 	}
-	digest, err := recoveryDigest(recovered)
-	if err != nil {
-		return reply, err
-	}
-	if !snapshot.Recovered.Complete || digest != snapshot.Digest {
-		reply.Error = recoveryFailure("adoption_preview_changed", "The provider response or its projection changed; review a fresh preview before saving.")
+	if !snapshot.Recovered.Complete {
+		reply.Error = recoveryFailure("adoption_preview_incomplete", "The recovered reply is incomplete, so it cannot be saved.")
 		return reply, nil
 	}
 	eventID := seam.NewOpaqueID()

@@ -28,7 +28,6 @@ export function useBrowserAnswerPalace({ activeAnswerId, tabs, browser, ensureRe
   const epochs = useRef(new Map<string, number>());
   const activeRef = useRef(activeAnswerId); activeRef.current = activeAnswerId;
   const tabsRef = useRef(tabs); tabsRef.current = tabs;
-  const stateRef = useRef(browser.state); stateRef.current = browser.state;
   const controlRef = useRef(browser.control); controlRef.current = browser.control;
   const actions = useRef(new Map<string, Promise<boolean>>());
   const mounted = useRef(true);
@@ -38,22 +37,21 @@ export function useBrowserAnswerPalace({ activeAnswerId, tabs, browser, ensureRe
     const value = (epochs.current.get(answerId) ?? 0) + 1; epochs.current.set(answerId, value); return value;
   };
   const query = useCallback((tab: BrowserAnswerTab): void => {
-    const target = stateRef.current.target_id; const generation = stateRef.current.generation;
-    if (!complete(tab) || target === null || generation === null || actions.current.has(tab.answerId)) return;
+    if (!complete(tab) || actions.current.has(tab.answerId)) return;
     const epoch = nextEpoch(tab.answerId);
     setResults((previous) => { const next = new Map(previous); next.delete(tab.answerId); return next; });
     setErrors((previous) => { const next = new Map(previous); next.delete(tab.answerId); return next; });
     void controlRef.current('answer_palace_state', undefined, { answer_id: tab.answerId }).then((reply) => {
       const current = tabsRef.current.find((item) => item.answerId === tab.answerId);
-      if (!mounted.current || epochs.current.get(tab.answerId) !== epoch || activeRef.current !== tab.answerId || stateRef.current.target_id !== target
-        || stateRef.current.generation !== generation || current?.operationId !== tab.operationId || current?.conversationId !== tab.conversationId) return;
+      if (!mounted.current || epochs.current.get(tab.answerId) !== epoch || activeRef.current !== tab.answerId
+        || current?.operationId !== tab.operationId || current?.conversationId !== tab.conversationId) return;
       const result = readAnswerPalace(reply.answer_palace);
       if (result !== null && result.answer_id === tab.answerId && result.source.operation_id === tab.operationId && result.source.conversation_id === tab.conversationId) {
         setResults((previous) => new Map(previous).set(tab.answerId, result));
         setErrors((previous) => { const next = new Map(previous); next.delete(tab.answerId); return next; });
       } else setErrors((previous) => new Map(previous).set(tab.answerId, reply.error ?? reply.error_code ?? 'Palace state could not be read.'));
     }).catch((cause: unknown) => {
-      if (!mounted.current || epochs.current.get(tab.answerId) !== epoch || activeRef.current !== tab.answerId || stateRef.current.target_id !== target || stateRef.current.generation !== generation) return;
+      if (!mounted.current || epochs.current.get(tab.answerId) !== epoch || activeRef.current !== tab.answerId) return;
       setErrors((previous) => new Map(previous).set(tab.answerId, cause instanceof Error ? cause.message : 'Palace state could not be read.'));
     });
   }, []);
@@ -61,20 +59,16 @@ export function useBrowserAnswerPalace({ activeAnswerId, tabs, browser, ensureRe
   const save = useCallback((tab: BrowserAnswerTab): Promise<boolean> => {
     const existing = actions.current.get(tab.answerId); if (existing) return existing;
     if (!complete(tab)) return Promise.resolve(false);
-    const target = stateRef.current.target_id; const generation = stateRef.current.generation;
-    if (target === null || generation === null) return Promise.resolve(false);
+
     const epoch = nextEpoch(tab.answerId);
     setBusy((previous) => new Set(previous).add(tab.answerId));
     setErrors((previous) => { const next = new Map(previous); next.delete(tab.answerId); return next; });
     const pending = ensureReference(tab).then((ready) => {
       if (!ready) throw new Error('Answer reference is not persisted yet. Retry saving the answer first.');
-      const current = tabsRef.current.find((item) => item.answerId === tab.answerId);
-      if (!mounted.current || epochs.current.get(tab.answerId) !== epoch || stateRef.current.target_id !== target || stateRef.current.generation !== generation
-        || current?.operationId !== tab.operationId || current?.conversationId !== tab.conversationId) throw new Error('The Browser target changed before saving. Retry on the retained answer.');
+
       return controlRef.current('save_answer_palace', undefined, { answer_id: tab.answerId }).then((reply) => {
         const current = tabsRef.current.find((item) => item.answerId === tab.answerId);
-        if (!mounted.current || epochs.current.get(tab.answerId) !== epoch || stateRef.current.target_id !== target
-          || stateRef.current.generation !== generation || current?.operationId !== tab.operationId || current?.conversationId !== tab.conversationId) return false;
+        if (!mounted.current || epochs.current.get(tab.answerId) !== epoch || current?.operationId !== tab.operationId || current?.conversationId !== tab.conversationId) return false;
         const result = readAnswerPalace(reply.answer_palace);
         if (result !== null && result.answer_id === tab.answerId && result.source.operation_id === tab.operationId && result.source.conversation_id === tab.conversationId) {
           setResults((previous) => new Map(previous).set(tab.answerId, result));

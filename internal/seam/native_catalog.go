@@ -54,14 +54,6 @@ func EqualNativeCatalogRouteCoordinate(a, b RouteModelCoordinate) bool {
 	return a == b
 }
 
-// EqualNativeCatalogSnapshot compares all frozen native catalog inputs by
-// value, while treating selected-model inventory facts as refreshable metadata.
-func EqualNativeCatalogSnapshot(a, b NativeCatalogSnapshot) bool {
-	return a.ConfigRevision == b.ConfigRevision && a.Binding == b.Binding &&
-		a.NativeHome == b.NativeHome && a.Tools == b.Tools &&
-		EqualNativeCatalogRouteCoordinate(a.RouteModel, b.RouteModel)
-}
-
 type NativeCatalogQuery struct {
 	AttachmentCoordinate
 	ExpectedHeadID     OpaqueID         `json:"expected_head_id"`
@@ -71,10 +63,9 @@ type NativeCatalogQuery struct {
 }
 type NativeCatalogCommand struct {
 	NativeCatalogQuery
-	CommandID           OpaqueID            `json:"command_id"`
-	Action              NativeCatalogAction `json:"action"`
-	ExpectedFingerprint string              `json:"expected_fingerprint,omitempty"`
-	RefreshCommandID    OpaqueID            `json:"refresh_command_id,omitempty"`
+	CommandID        OpaqueID            `json:"command_id"`
+	Action           NativeCatalogAction `json:"action"`
+	RefreshCommandID OpaqueID            `json:"refresh_command_id,omitempty"`
 }
 type NativeCatalogRefreshRef struct {
 	CommandID       OpaqueID              `json:"command_id"`
@@ -91,11 +82,9 @@ type NativeCatalogRefreshState struct {
 	OperationID OpaqueID                   `json:"operation_id,omitempty"`
 }
 type NativeCatalogOffer struct {
-	PendingStale    bool                       `json:"pending_stale"`
 	Conversation    ConversationCoordinate     `json:"conversation"`
 	Available       bool                       `json:"available"`
 	Reason          string                     `json:"reason"`
-	Fingerprint     string                     `json:"fingerprint,omitempty"`
 	Snapshot        NativeCatalogSnapshot      `json:"snapshot"`
 	SourceReceiptID OpaqueID                   `json:"source_receipt_id,omitempty"`
 	SourceSessionID string                     `json:"source_session_id,omitempty"`

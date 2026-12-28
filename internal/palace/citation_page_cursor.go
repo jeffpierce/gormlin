@@ -41,7 +41,6 @@ func boolOrder(v bool) int {
 type citationCursor struct {
 	Version    int
 	QueryStamp string
-	DataStamp  string
 	After      citationPageKey
 }
 
@@ -55,7 +54,7 @@ func parseCitationCursor(input string) (citationCursor, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(input)
 	var cursor citationCursor
 	if err != nil || json.Unmarshal(raw, &cursor) != nil ||
-		cursor.Version != citationCursorVersion || !validCitationStamp(cursor.QueryStamp) || !validCitationStamp(cursor.DataStamp) ||
+		cursor.Version != citationCursorVersion || !validCitationStamp(cursor.QueryStamp) ||
 		cursor.After.Source.ID < 1 || cursor.After.Target.ID < 1 {
 		return citationCursor{}, citationCursorInvalid()
 	}
@@ -75,11 +74,6 @@ func citationCursorInvalid() error {
 	return projectionRefused("The Palace citation cursor is invalid for this query. Start again without a cursor.", "citation_cursor_invalid")
 }
 
-func citationCursorStale() error {
-	return projectionError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction,
-		"The Palace citation projection changed after the cursor was issued. Start again without a cursor.", "citation_cursor_stale")
-}
-
 func citationPageQueryStamp(q seam.PalaceCitationsQuery, scope []string) string {
 	// Bind the interpretation, not the page size. Reordered input scope is
 	// identical once normalized. The cursor grants no access to any view.
@@ -94,24 +88,12 @@ func citationPageQueryStamp(q seam.PalaceCitationsQuery, scope []string) string 
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func citationPageDataStamp(vocabulary []string, generations []Generation, crossRevision *uint64) string {
-	h := sha256.New()
-	enc := json.NewEncoder(h)
-	// Catalog changes can change which references are recognized even when
-	// none of the requested databases' generations have changed.
-	_ = enc.Encode(vocabulary)
-	_ = enc.Encode(generations)
-	_ = enc.Encode(crossRevision)
-	return hex.EncodeToString(h.Sum(nil))
-}
-
 // citationPage keeps at most limit+1 qualifying keys regardless of the order
 // the authority yields them. The lookahead detects the last page; counts
 // describe the full snapshot, not the returned subset.
 type citationPage struct {
 	cursor     citationCursor
 	queryStamp string
-	dataStamp  string
 	limit      int
 	keys       []citationPageKey
 }
@@ -138,6 +120,6 @@ func (p *citationPage) finish() ([]citationPageKey, string) {
 	if len(p.keys) <= p.limit {
 		return p.keys, ""
 	}
-	raw, _ := json.Marshal(citationCursor{Version: citationCursorVersion, QueryStamp: p.queryStamp, DataStamp: p.dataStamp, After: p.keys[p.limit-1]})
+	raw, _ := json.Marshal(citationCursor{Version: citationCursorVersion, QueryStamp: p.queryStamp, After: p.keys[p.limit-1]})
 	return p.keys[:p.limit], base64.RawURLEncoding.EncodeToString(raw)
 }

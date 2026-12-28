@@ -16,27 +16,22 @@ func (b *browserWiring) controlPersistence(ctx context.Context, cmd bridge.Brows
 		if b.libraryStore == nil {
 			result.ErrorCode = "session_persistence_unavailable"
 		} else {
-			o, _ := b.libraryStore.ObserveSessionSave()
-			if cmd.SessionSaveRevision == nil || *cmd.SessionSaveRevision != uint64(o.LatestRevision) {
-				result.ErrorCode = "stale_session_save"
+			b.persistence.mu.Lock()
+			prepared := b.persistence.preparation
+			frozen := prepared != nil && !prepared.declined
+			b.persistence.mu.Unlock()
+			var err error
+			if frozen {
+				b.librarySaveMu.Lock()
+				err = b.retryPreparedSession(prepared)
+				b.librarySaveMu.Unlock()
 			} else {
-				b.persistence.mu.Lock()
-				prepared := b.persistence.preparation
-				frozen := prepared != nil && !prepared.declined
-				b.persistence.mu.Unlock()
-				var err error
-				if frozen {
-					b.librarySaveMu.Lock()
-					err = b.retryPreparedSession(prepared)
-					b.librarySaveMu.Unlock()
-				} else {
-					err = b.libraryStore.RetrySessionSave()
-				}
-				if err != nil {
-					result.ErrorCode = "session_save_retry_failed"
-				} else {
-					result.Outcome = "accepted"
-				}
+				err = b.libraryStore.RetrySessionSave()
+			}
+			if err != nil {
+				result.ErrorCode = "session_save_retry_failed"
+			} else {
+				result.Outcome = "accepted"
 			}
 		}
 	} else if cmd.Action == "retry_secure_cookie_save" {

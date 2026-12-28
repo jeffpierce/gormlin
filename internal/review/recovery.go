@@ -74,8 +74,8 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 		if runSet = proposal.RunSet != nil; runSet {
 			return nil
 		}
-		if proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest || (proposal.State != "interrupted" && proposal.State != "failed") {
-			return errors.New("review: recovery target changed or no longer needs recovery")
+		if proposal.State != "interrupted" && proposal.State != "failed" {
+			return errors.New("review: this change no longer needs recovery")
 		}
 		if h.book.countActions(string(command.ProposalID), "reconciling", "repairing_index") != 0 {
 			return errors.New("review: another recovery action is still active")
@@ -147,9 +147,7 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 		if e != nil {
 			return e
 		}
-		if row.Proposal.Revision != command.Revision {
-			return errors.New("review: proposal changed during landing recovery")
-		}
+
 		h.book.setAction(a, string(reply.State), string(result), reply.Error)
 		h.book.move(row, next)
 		return nil

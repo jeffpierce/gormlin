@@ -29,8 +29,8 @@ func callSetupProcessRecovery(ctx context.Context, recoverFn func(context.Contex
 
 // RecoverSetupProcess makes at most one explicit cold recovery attempt for a
 // recorded native group. A retained intent is never replayed as a new signal.
-func (m *Manager) recoverSetupProcessOwned(ctx context.Context, principal seam.OpaqueID, jobID, resourceID, expectedVersion, commandID string) (seam.LocalModelSetupJob, error) {
-	if ctx == nil || principal == "" || jobID == "" || invalidToken(resourceID, 64) || len(expectedVersion) != 64 || invalidToken(commandID, 128) {
+func (m *Manager) recoverSetupProcessOwned(ctx context.Context, principal seam.OpaqueID, jobID, resourceID, commandID string) (seam.LocalModelSetupJob, error) {
+	if ctx == nil || principal == "" || jobID == "" || invalidToken(resourceID, 64) || invalidToken(commandID, 128) {
 		return seam.LocalModelSetupJob{}, unavailableSetupJob()
 	}
 	store, err := m.readSetupJobStore()
@@ -77,7 +77,7 @@ func (m *Manager) recoverSetupProcessOwned(ctx context.Context, principal seam.O
 		if pending.phase == "ack" {
 			return seam.LocalModelSetupJob{}, &Error{Cause: "setup_busy", Message: "The setup review is still being saved."}
 		}
-		if pending.commandID != commandID || pending.resourceID != resourceID || pending.requestVersion != expectedVersion {
+		if pending.commandID != commandID || pending.resourceID != resourceID {
 			return seam.LocalModelSetupJob{}, &Error{Cause: "target_mismatch", Message: "The recovery command has different approval details."}
 		}
 		view, readErr := m.ReadSetupJob(ctx, principal, jobID)
@@ -116,10 +116,7 @@ func (m *Manager) recoverSetupProcessOwned(ctx context.Context, principal seam.O
 				unlockSetup()
 				return seam.LocalModelSetupJob{}, &Error{Cause: "recovery_replay_unconfirmed", Message: "The original recovery version is unavailable; no new recovery was started."}
 			}
-			if resource.RecoveryVersion != expectedVersion {
-				unlockSetup()
-				return seam.LocalModelSetupJob{}, &Error{Cause: "target_mismatch", Message: "The recovery command has different approval details."}
-			}
+
 			view := m.projectSetupJob(job, archived, body)
 			unlockSetup()
 			return setupJobWire(view), nil
@@ -128,9 +125,9 @@ func (m *Manager) recoverSetupProcessOwned(ctx context.Context, principal seam.O
 			index = i
 		}
 	}
-	if archived || setupJobVersion(job) != expectedVersion {
+	if archived {
 		unlockSetup()
-		return seam.LocalModelSetupJob{}, &Error{Cause: "target_mismatch", Message: "Unarchive and refresh the exact setup job before recovery."}
+		return seam.LocalModelSetupJob{}, &Error{Cause: "setup_unarchive_required", Message: "Unarchive this setup job before recovering its process."}
 	}
 	if index < 0 || (runtime.GOOS != "linux" && runtime.GOOS != "darwin") {
 		unlockSetup()
@@ -183,7 +180,7 @@ func (m *Manager) recoverSetupProcessOwned(ctx context.Context, principal seam.O
 		}
 	}()
 	identity := *resource.Identity.Process
-	resource.RecoveryCommand, resource.RecoveryVersion, resource.RecoveryState = commandID, expectedVersion, "intent"
+	resource.RecoveryCommand, resource.RecoveryVersion, resource.RecoveryState = commandID, setupJobVersion(job), "intent"
 	raw, err := json.Marshal(body)
 	if err == nil {
 		next := job
@@ -194,7 +191,7 @@ func (m *Manager) recoverSetupProcessOwned(ctx context.Context, principal seam.O
 		unlockSetup()
 		return seam.LocalModelSetupJob{}, err
 	}
-	cold := &setupColdAttempt{principal: principal, original: job, attempt: attempt, phase: "intent", release: releaseOwner, commandID: commandID, resourceID: resourceID, requestVersion: expectedVersion, stateScope: scope}
+	cold := &setupColdAttempt{principal: principal, original: job, attempt: attempt, phase: "intent", release: releaseOwner, commandID: commandID, resourceID: resourceID, stateScope: scope}
 	if err = m.registerSetupColdAttempt(cold); err != nil {
 		unlockSetup()
 		return seam.LocalModelSetupJob{}, err
@@ -237,7 +234,7 @@ func (m *Manager) recoverSetupProcessOwned(ctx context.Context, principal seam.O
 		releaseOwner()
 		return seam.LocalModelSetupJob{}, &Error{Cause: "recovery_unconfirmed", Message: "Recovery could not be prepared; no process signal was sent."}
 	}
-	outcomeCold := &setupColdAttempt{principal: principal, original: outcome.original, attempt: outcome.attempt, phase: "outcome", release: releaseOwner, commandID: commandID, resourceID: resourceID, requestVersion: expectedVersion, stateScope: scope}
+	outcomeCold := &setupColdAttempt{principal: principal, original: outcome.original, attempt: outcome.attempt, phase: "outcome", release: releaseOwner, commandID: commandID, resourceID: resourceID, stateScope: scope}
 	if err = m.registerSetupColdAttempt(outcomeCold); err != nil {
 		m.finishSetupAuxPin(outcome.attempt)
 		releaseOwner()

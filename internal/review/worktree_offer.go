@@ -72,7 +72,7 @@ func (s *Store) OfferWorktree(ctx context.Context, offer seam.WorktreeOffer) (se
 			if e != nil {
 				return e
 			}
-			if prior.Proposal.Revision != existing.Revision || prior.Proposal.State != "proposed" {
+			if prior.Proposal.State != "proposed" {
 				return fmt.Errorf("review: earlier publication changed during worktree offer")
 			}
 		}

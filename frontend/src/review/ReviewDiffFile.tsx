@@ -4,7 +4,7 @@ import { formatBytes } from '../browser/browserDownloadsState';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { failureCode, failureSentence } from '../shell/failureSentence';
 import { ReviewDiffRows } from './ReviewDiffRows';
-import { initialReviewDiffWindow, nextReviewDiffWindow, REVIEW_DIFF_FIRST_ROWS, REVIEW_DIFF_STALE, reviewDiffMoreLabel, reviewDiffTotal, type ReviewDiffWindow } from './reviewDiffWindow';
+import { initialReviewDiffWindow, nextReviewDiffWindow, REVIEW_DIFF_FIRST_ROWS, reviewDiffMoreLabel, reviewDiffTotal, type ReviewDiffWindow } from './reviewDiffWindow';
 
 /** Reads `limit` more diff rows of this file from row `offset`; the host serves a file's diff a page at a time. */
 export type ReviewDiffRowLoader = (offset: number, limit: number) => Promise<readonly ReviewDiffLine[]>;
@@ -14,8 +14,7 @@ interface Props {
   readonly elementRef: (element: HTMLElement | null) => void; readonly compact?: boolean; readonly loadRows?: ReviewDiffRowLoader;
   /** Why the diff could not be read; shown in its place. */
   readonly unread?: string;
-  /** Reads the change again; offered when a page belongs to a snapshot the change no longer holds. */
-  readonly onReload?: () => void;
+
 }
 
 interface Opened { readonly source: ReviewFileDiff; readonly window: ReviewDiffWindow; readonly loaded: readonly ReviewDiffLine[] }
@@ -31,10 +30,10 @@ const messageOf = (cause: unknown) => cause instanceof Error ? cause.message
 const codeOf = (cause: unknown, message: string) => typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string'
   ? cause.code : failureCode(message);
 
-interface Reading { readonly source: ReviewFileDiff; readonly error?: string; readonly stale?: boolean }
+interface Reading { readonly source: ReviewFileDiff; readonly error?: string }
 
 /** One file of the change: a header, a screen-reader summary, and its unified diff rows. */
-export const ReviewDiffFile = memo(function ReviewDiffFile({ file, diff, index, total, elementRef, compact = false, loadRows, onReload, unread }: Props) {
+export const ReviewDiffFile = memo(function ReviewDiffFile({ file, diff, index, total, elementRef, compact = false, loadRows, unread }: Props) {
   // What is shown belongs to the diff it was opened on; a new or reloaded diff (a refresh of the same digest
   // included) starts from its own first window. A page read for an earlier diff is dropped when it returns.
   const [opened, setOpened] = useState<Opened>();
@@ -49,7 +48,6 @@ export const ReviewDiffFile = memo(function ReviewDiffFile({ file, diff, index, 
   const lines = useMemo(() => shownWindow.shown < loaded.length ? loaded.slice(0, shownWindow.shown) : loaded, [loaded, shownWindow.shown]);
   const busy = diff !== undefined && reading?.source === diff && reading.error === undefined;
   const failed = diff !== undefined && reading?.source === diff ? reading.error : undefined;
-  const stale = failed !== undefined && reading?.stale === true;
   const surface = compact ? 'chat' : 'board';
   const identity = { path: file.path, ...(file.location_id === undefined ? {} : { location_id: file.location_id }) };
   useEffect(() => {
@@ -58,7 +56,7 @@ export const ReviewDiffFile = memo(function ReviewDiffFile({ file, diff, index, 
       fields: { ...identity, rows, shown: shownWindow.shown, remaining: rows - shownWindow.shown } });
   }, [file.path, file.location_id, rows, shownWindow.shown, shownWindow.cause, surface]);
   const showMore = async () => {
-    if (diff === undefined || busy || stale) return;
+    if (diff === undefined || busy) return;
     const source = diff;
     const next = nextReviewDiffWindow(shownWindow.shown, rows);
     let have = loaded;
@@ -72,10 +70,10 @@ export const ReviewDiffFile = memo(function ReviewDiffFile({ file, diff, index, 
       } catch (cause) {
         const error = messageOf(cause);
         const code = codeOf(cause, error);
-        reportActiveUIEvent({ level: 'debug', event: 'review.diff.rows_unread', surface, cause: code === REVIEW_DIFF_STALE ? 'snapshot_moved' : 'read_failed',
+        reportActiveUIEvent({ level: 'debug', event: 'review.diff.rows_unread', surface, cause: 'read_failed',
           fields: { ...identity, rows, offset: have.length, limit: next.shown - have.length, error, ...(code === undefined ? {} : { code }),
             superseded: live.current !== source } });
-        if (live.current === source) setReading({ source, error: failureSentence(error), stale: code === REVIEW_DIFF_STALE });
+        if (live.current === source) setReading({ source, error: failureSentence(error) });
         return;
       }
       // A reply to a request made before a refresh belongs to the diff that was replaced.
@@ -94,14 +92,13 @@ export const ReviewDiffFile = memo(function ReviewDiffFile({ file, diff, index, 
       <span className="reviewFile__directory">{file.path.slice(0, slash + 1)}</span><strong>{file.path.slice(slash + 1)}</strong></header>
     <p id={summaryId} className="reviewFile__summary">{summary}</p>
     {file.binary || file.too_large ? <p className="reviewFile__note">{file.binary ? 'Binary file' : 'Large file, its lines are not shown'} · {file.disposition}{file.size ? ` · ${formatBytes(file.size)}` : ''}</p>
-      : unread !== undefined ? <p role="alert" className="reviewFile__note">{failureSentence(unread)}{onReload !== undefined && unread.startsWith(REVIEW_DIFF_STALE) && <button type="button" className="reviewFile__reload" onClick={onReload}>Reload the change</button>}</p>
+      : unread !== undefined ? <p role="alert" className="reviewFile__note">{failureSentence(unread)}</p>
       : !diff && file.added + file.removed > 0 ? <div className="reviewFile__pending" style={{ height: `${expectedRows(file, compact)}lh` }} aria-hidden="true" />
       : rows === 0 ? <p className="reviewFile__note">{file.disposition === 'unchanged' ? 'No changes.' : file.disposition === 'added' ? 'Empty file added.' : file.disposition === 'deleted' ? 'Empty file deleted.' : `File mode changed: ${file.before_mode} → ${file.after_mode}.`}</p>
       : diff && <>
         <ReviewDiffRows path={file.path} lines={lines} />
         {failed !== undefined && <p role="alert" className="reviewFile__note">{failed}</p>}
-        {stale && onReload !== undefined && <button type="button" className="reviewFile__reload" onClick={onReload}>Reload the change</button>}
-        {shownWindow.shown < rows && !stale && <button type="button" className="reviewFile__more" onClick={() => { void showMore(); }} disabled={busy || undefined} aria-busy={busy || undefined}>{busy ? 'Reading the next lines…' : reviewDiffMoreLabel(shownWindow.shown, rows)}</button>}
+        {shownWindow.shown < rows && <button type="button" className="reviewFile__more" onClick={() => { void showMore(); }} disabled={busy || undefined} aria-busy={busy || undefined}>{busy ? 'Reading the next lines…' : reviewDiffMoreLabel(shownWindow.shown, rows)}</button>}
       </>}
   </section>;
 });

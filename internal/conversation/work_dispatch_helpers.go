@@ -57,9 +57,7 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 				return err
 			}
 		}
-		if err := s.consumeNativeCatalogRefresh(ctx, cmd, accepted); err != nil {
-			return err
-		}
+		s.consumeNativeCatalogRefresh(cmd, accepted)
 	}
 	if cmd.BrowserAnswerForward != nil {
 		if err := claim.markPossibleEffectFor(accepted.OperationID); err != nil {

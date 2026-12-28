@@ -43,7 +43,7 @@ func (s *Service) resumeApproval(ctx context.Context, in DecideInput, rec *Recor
 		if a.ReturnTier != "" {
 			tier = &a.ReturnTier
 		}
-		if err := tiers.SetConversationTier(ctx, in.ConversationID, tier, *a.ConfigRevision); err != nil {
+		if err := tiers.SetConversationTier(ctx, in.ConversationID, tier); err != nil {
 			return fail(err)
 		}
 		a.TierDone = true

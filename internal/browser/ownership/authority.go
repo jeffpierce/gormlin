@@ -18,9 +18,7 @@ type Authority struct {
 	state                   seam.BrowserOwnership
 	epoch                   context.Context
 	epochCancel             context.CancelFunc
-	grant                   uint64                       // Allow agent grants this run (grant_order.go)
-	seen                    map[seam.OpaqueID]grantSight // operations that asked, by the grant they asked under
-	tookOver                *operatorMark                // the person's last control while an agent drove (operator_mark.go)
+	tookOver                *operatorMark // the person's last control while an agent drove (operator_mark.go)
 	ownerDone, previousDone <-chan struct{}
 	target                  string
 	generation              uint64
@@ -62,7 +60,7 @@ func New(ctx context.Context, store *Store, target string, generation uint64, op
 	}
 	epoch, cancel := context.WithCancel(context.Background())
 	lifeCtx, lifeCancel := context.WithCancel(ctx)
-	a := &Authority{serial: make(chan struct{}, 1), store: store, target: target, generation: generation, operator: operator, native: native, changed: changed, log: log, seen: map[seam.OpaqueID]grantSight{}, epoch: epoch, epochCancel: cancel, latchKnown: true, latchStatusRevision: 1,
+	a := &Authority{serial: make(chan struct{}, 1), store: store, target: target, generation: generation, operator: operator, native: native, changed: changed, log: log, epoch: epoch, epochCancel: cancel, latchKnown: true, latchStatusRevision: 1,
 		latchWake: make(chan struct{}, 1), latchStop: make(chan struct{}), latchDone: make(chan struct{}), watchDone: make(chan struct{}), lifeCancel: lifeCancel,
 		watchWake: statewatch.NewSignal(),
 		state:     seam.BrowserOwnership{Revision: 1, State: "human", AutoAcquire: auto, Cause: "host_started"}}

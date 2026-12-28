@@ -44,7 +44,7 @@ type Facts interface {
 // TierSetter changes one conversation's explicit permission tier. A nil tier
 // clears the override so the default applies again.
 type TierSetter interface {
-	SetConversationTier(ctx context.Context, conversationID string, tier *string, configRevision uint64) error
+	SetConversationTier(ctx context.Context, conversationID string, tier *string) error
 }
 
 // Record is one plan proposal as the card shows it; the wire shape lives in seam.

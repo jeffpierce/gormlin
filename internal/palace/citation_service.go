@@ -185,17 +185,3 @@ func citationSourceReadLevel(ctx context.Context) string {
 	}
 	return "info"
 }
-
-func (s *citationServiceImpl) readRetryDiagnostic(action string, scope []string, started time.Time, attempt int) {
-	if s.log == nil {
-		return
-	}
-	outcome, cause, effect := "retrying", "citation_inputs_changed", "read_again_with_current_views"
-	if attempt == citationProjectionReadAttempts {
-		outcome, cause, effect = "refused", CauseProjectionStale, "stopped_after_one_reread"
-	}
-	s.log.Debug("palace citations read attempt", "module", string(seam.ModulePalaceCitations),
-		"operation", "projection_read", "action", action, "scope_size", len(scope),
-		"duration_ms", time.Since(started).Milliseconds(), "attempt", attempt,
-		"outcome", outcome, "cause", cause, "effect", effect, "receipt", true)
-}

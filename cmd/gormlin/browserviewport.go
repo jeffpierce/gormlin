@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -95,6 +96,9 @@ func (b *browserWiring) ensureRendererViewport(ctx context.Context, handle cef.H
 	}
 	key := tab.Key
 	b.mu.Unlock()
+	// The person moved or resized the pane meanwhile: their own change has set
+	// the newer geometry, so this one is dropped and the action goes on.
+	var moved atomic.Bool
 	guard := func() error {
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -103,6 +107,7 @@ func (b *browserWiring) ensureRendererViewport(ctx context.Context, handle cef.H
 			return fmt.Errorf("browser target changed during viewport preparation")
 		}
 		if b.stageRect != stage || b.stageVisible != visible || b.stageZoom != zoom || !sameBrowserOcclusions(b.stageOcclusions, holes) {
+			moved.Store(true)
 			return fmt.Errorf("browser geometry changed during viewport preparation")
 		}
 		return b.secureHiddenLocked(handle, key)
@@ -117,10 +122,13 @@ func (b *browserWiring) ensureRendererViewport(ctx context.Context, handle cef.H
 		b.log.Warn("browser tab presentation pending", "effect", "native_presentation_retained", "module", "browser", "handle", handle, "cause", pending.Cause)
 		err = nil // The viewport applied; the platform retains its secondary retry.
 	}
-	if err != nil {
-		return err
+	if err == nil {
+		err = guard()
 	}
-	if err := guard(); err != nil {
+	if moved.Load() {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	b.rememberRendererRect(renderer, source)

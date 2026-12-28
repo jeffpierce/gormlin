@@ -2,7 +2,6 @@ package dag
 
 import (
 	"context"
-	"reflect"
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -45,43 +44,12 @@ func (s *Store) holdSnapshot(r *runDoc, h *holdDoc) seam.DAGHoldSnapshot {
 	return snap
 }
 
-// Worker liveness is an external, ephemeral observation. Sample it without the
-// registry lock, then ensure the durable hold and attempt did not change while
-// the callback ran before exposing controls derived from the observation.
-func (s *Store) qualifyHoldSnapshots(rows []seam.DAGHoldSnapshot) error {
-	if len(rows) == 0 {
-		return nil
-	}
-	available := make([]bool, len(rows))
-	for i := range rows {
-		available[i] = workerWaiting(s, rows[i].OperationID, rows[i].ToolCallID)
-	}
-	err := s.readAll(func(all []*runDoc) error {
-		for _, expected := range rows {
-			matches := 0
-			for _, run := range all {
-				if run.RunID != expected.RunID {
-					continue
-				}
-				if hold := run.hold(expected.HoldID); hold != nil {
-					matches++
-					if !reflect.DeepEqual(s.holdSnapshot(run, hold), expected) {
-						return conflict("hold_changed", "The worker hold changed while availability was checked. Refresh it.")
-					}
-				}
-			}
-			if matches != 1 {
-				return conflict("hold_changed", "The worker hold changed while availability was checked. Refresh it.")
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
+// qualifyHoldSnapshots adds what the worker can take now: its liveness is asked
+// without the registry lock.
+func (s *Store) qualifyHoldSnapshots(rows []seam.DAGHoldSnapshot) {
 	for i := range rows {
 		row := &rows[i]
-		row.WorkerAvailable = available[i]
+		row.WorkerAvailable = workerWaiting(s, row.OperationID, row.ToolCallID)
 		// A worker whose turn ended gets the answer in its next turn (NextTaskTurn).
 		row.CanReply = row.State == holdOpen && row.CanCancel
 		row.CanApprove = row.CanReply && row.Proposal != nil
@@ -92,7 +60,6 @@ func (s *Store) qualifyHoldSnapshots(rows []seam.DAGHoldSnapshot) error {
 			row.ApprovalUnavailableReason = "worker_not_available"
 		}
 	}
-	return nil
 }
 
 // holdPage lists holds of a principal in ascending sequence. It is called
@@ -153,9 +120,8 @@ func (s *Store) readHold(id seam.OpaqueID) (seam.DAGHoldSnapshot, error) {
 	}
 	if err == nil {
 		rows := []seam.DAGHoldSnapshot{out}
-		if err = s.qualifyHoldSnapshots(rows); err == nil {
-			out = rows[0]
-		}
+		s.qualifyHoldSnapshots(rows)
+		out = rows[0]
 	}
 	return out, err
 }
@@ -181,26 +147,7 @@ func (s *Store) ReadWorkerHold(_ context.Context, id seam.DAGWorkerIdentity, hol
 	if !matched {
 		return seam.DAGHoldSnapshot{}, invalid("hold_worker_identity", "The worker hold does not belong to this exact worker.")
 	}
-	snap, err := s.readHold(holdID)
-	if err != nil {
-		return seam.DAGHoldSnapshot{}, err
-	}
-	if err = s.read(snap.RunID, func(r *runDoc) error {
-		h := r.hold(holdID)
-		if h == nil || !holdActorMatches(r, h, id) || !reflect.DeepEqual(s.holdSnapshot(r, h), undecoratedHold(snap)) {
-			return invalid("hold_worker_identity", "The worker hold does not belong to this exact worker.")
-		}
-		return nil
-	}); err != nil {
-		return seam.DAGHoldSnapshot{}, err
-	}
-	return snap, nil
-}
-
-func undecoratedHold(snap seam.DAGHoldSnapshot) seam.DAGHoldSnapshot {
-	snap.WorkerAvailable, snap.CanReply, snap.CanApprove = false, false, false
-	snap.UnavailableReason, snap.ApprovalUnavailableReason = "", ""
-	return snap
+	return s.readHold(holdID)
 }
 
 // Match every immutable actor field retained by this hold. Invocation identity

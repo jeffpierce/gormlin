@@ -213,5 +213,5 @@ func validAlertDestination(d seam.DiscordDestination) bool {
 
 func sameAlertDestination(a, b seam.DiscordDestination) bool {
 	return a.IntegrationID == b.IntegrationID && (a.BotID == "" || b.BotID == "" || a.BotID == b.BotID) &&
-		a.OperatorID == b.OperatorID && a.DMChannelID == b.DMChannelID && a.BindingRev == b.BindingRev && a.ConfigRev == b.ConfigRev
+		a.OperatorID == b.OperatorID && a.DMChannelID == b.DMChannelID && a.BindingRev == b.BindingRev
 }

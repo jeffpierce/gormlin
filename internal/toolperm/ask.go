@@ -180,14 +180,8 @@ func (a *Authority) settle(ctx context.Context, req Request, v Verdict, options 
 	case ChoiceOnce:
 		return Decision{Allowed: true, Choice: choice}, nil
 	case ChoiceConversation:
-		if b := v.conversationBinding; b != nil {
-			if !a.deps.Questions.ClaimConversationApproval(reply.QuestionID) {
-				return Decision{Choice: choice, RefusalCause: "conversation_approval_already_used", Reason: "That conversation approval was already used. Request a fresh approval before trying again."}, nil
-			}
-			_, revision := a.security()
-			if b.revision != revision {
-				return Decision{Choice: choice, RefusalCause: "operator_grant_revoked", Reason: "The operator’s permissions changed while this action waited. No action was taken."}, nil
-			}
+		if v.conversationBinding != nil && !a.deps.Questions.ClaimConversationApproval(reply.QuestionID) {
+			return Decision{Choice: choice, RefusalCause: "conversation_approval_already_used", Reason: "That conversation approval was already used. Request a fresh approval before trying again."}, nil
 		}
 		grants, err := a.addGrants(req, v)
 		if err != nil {

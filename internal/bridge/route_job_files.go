@@ -3,11 +3,9 @@ package bridge
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -100,19 +98,7 @@ func jobFilesRequestForPrincipal(ctx context.Context, env Envelope, files JobFil
 			return nil, seam.TypedError{Code: seam.CodeJobInvalid, Message: "The archive page request is invalid."}
 		}
 		page, err := reader.ListArchivedPage(ctx, principal, q)
-		if errors.Is(err, jobfiles.ErrArchiveChanged) {
-			restartingCursor := q.Cursor != ""
-			log.Info("archive changed during page read; restarting at top", "module", "bridge", "receipt", true, "cause", err.Error())
-			q.Cursor = ""
-			page, err = reader.ListArchivedPage(ctx, principal, q)
-			if errors.Is(err, jobfiles.ErrArchiveChanged) {
-				log.Info("archive changed during restart", "module", "bridge", "receipt", true, "cause", err.Error())
-				return nil, seam.TypedError{Code: seam.CodeGenerationStale, CauseType: seam.RefusalGenerationStale, Message: "The archive changed. Refresh it to see what remains."}
-			}
-			if err == nil && restartingCursor {
-				page.CursorReset = true
-			}
-		}
+
 		if err != nil {
 			return nil, err
 		}

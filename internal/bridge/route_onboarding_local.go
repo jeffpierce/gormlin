@@ -50,8 +50,8 @@ func (r *Router) routeOnboardingLocal(env Envelope, deps Deps, log *slog.Logger)
 			r.replyError(env, seam.CodeProtocolUnqualified, "Cancel requires operation_id.", log)
 			return
 		}
-		if (command.Action == "acknowledge_setup_outcome" || command.Action == "retry_setup_persistence" || command.Action == "recover_setup_process" || command.Action == "check_owned_process_cleanup") && (command.JobID == "" || command.ExpectedVersion == "") {
-			r.replyError(env, seam.CodeProtocolUnqualified, "Setup recovery requires an exact job and its observed version.", log)
+		if (command.Action == "acknowledge_setup_outcome" || command.Action == "retry_setup_persistence" || command.Action == "recover_setup_process" || command.Action == "check_owned_process_cleanup") && command.JobID == "" {
+			r.replyError(env, seam.CodeProtocolUnqualified, "Setup recovery requires an exact job.", log)
 			return
 		}
 		if command.Action == "recover_setup_process" && (command.ResourceID == "" || command.CommandID == "") {
@@ -96,13 +96,13 @@ func (r *Router) routeOnboardingLocal(env Envelope, deps Deps, log *slog.Logger)
 				snapshot, err = deps.OnboardingLocal.Read(readCtx, query.OperationID, query.ModelBindingID)
 			}
 		} else if command.Action == "acknowledge_setup_outcome" {
-			reply, err = setupOwner.AcknowledgeSetupJob(readCtx, principal, command.JobID, command.ExpectedVersion)
+			reply, err = setupOwner.AcknowledgeSetupJob(readCtx, principal, command.JobID)
 		} else if command.Action == "retry_setup_persistence" {
-			reply, err = setupOwner.RetrySetupPersistence(readCtx, principal, command.JobID, command.ExpectedVersion)
+			reply, err = setupOwner.RetrySetupPersistence(readCtx, principal, command.JobID)
 		} else if command.Action == "recover_setup_process" {
-			reply, err = setupOwner.RecoverSetupProcess(readCtx, principal, command.JobID, command.ResourceID, command.ExpectedVersion, command.CommandID)
+			reply, err = setupOwner.RecoverSetupProcess(readCtx, principal, command.JobID, command.ResourceID, command.CommandID)
 		} else if command.Action == "check_owned_process_cleanup" {
-			reply, err = setupOwner.CheckOwnedProcessCleanup(readCtx, principal, command.JobID, command.ResourceID, command.ExpectedVersion)
+			reply, err = setupOwner.CheckOwnedProcessCleanup(readCtx, principal, command.JobID, command.ResourceID)
 		} else if command.Action == "pull" {
 			snapshot, err = deps.OnboardingLocal.StartPull(readCtx, command.CommandID, command.Model, command.ModelBindingID)
 		} else if command.Action == "install_and_pull_embedding" {

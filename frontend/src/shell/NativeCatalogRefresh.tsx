@@ -119,9 +119,9 @@ export function NativeCatalogRefresh({ client, ready, selectedBinding, selectedR
 
   const currentOffer = observedContext.current === contextKey ? offer : null;
   const prepare = useCallback(() => {
-    if (query === null || currentOffer?.available !== true || currentOffer.fingerprint === undefined) return;
+    if (query === null || currentOffer?.available !== true) return;
     const retry = retained?.contextKey === contextKey && retained.command.action === 'prepare' ? retained.command : undefined;
-    void runCommand(retry ?? { ...query, command_id: crypto.randomUUID(), action: 'prepare', expected_fingerprint: currentOffer.fingerprint });
+    void runCommand(retry ?? { ...query, command_id: crypto.randomUUID(), action: 'prepare' });
   }, [contextKey, currentOffer, query, retained, runCommand]);
   const cancel = useCallback(() => {
     if (query === null || currentOffer?.refresh?.state !== 'pending') return;
@@ -137,12 +137,11 @@ export function NativeCatalogRefresh({ client, ready, selectedBinding, selectedR
   const refresh = currentOffer?.refresh;
   const state = error !== null ? stateFor('failed') : busy !== null ? stateFor('loading')
     : currentOffer === null ? stateFor('no-data')
-      : currentOffer.pending_stale === true ? stateFor('stale')
       : refresh?.state === 'pending' ? stateFor('pending') : refresh?.state === 'consumed' ? stateFor('accepted')
         : refresh?.state === 'cancelled' || refresh?.state === 'superseded' ? stateFor('cancelled')
           : currentOffer?.available === true ? stateFor('healthy') : stateFor('unavailable');
   const stateText = error !== null ? 'check failed' : busy !== null ? 'checking' : currentOffer === null ? 'refresh eligibility not checked'
-    : currentOffer.pending_stale === true ? 'stale pending refresh' : refresh?.state ?? (currentOffer.available ? 'available' : 'unavailable');
+    : refresh?.state ?? (currentOffer.available ? 'available' : 'unavailable');
   const actionLocked = busy !== null;
   return <details className="nativeCatalogRefresh" aria-label="Native tool refresh" open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary className="nativeCatalogRefresh__summary target-size"><span>Native tool refresh</span>
@@ -152,10 +151,10 @@ export function NativeCatalogRefresh({ client, ready, selectedBinding, selectedR
     <div className="nativeCatalogRefresh__body">
       <p className="nativeCatalogRefresh__explain">This checks whether a native tool refresh can be prepared. It does not list native tools. Refresh prepares the next explicit message to start a new provider context using saved history, and makes no provider request.</p>
       <p className="nativeCatalogRefresh__state"><strong>Current state:</strong> {stateText}. Preparation itself makes no provider request.{refresh?.state === 'consumed' ? ' Consumed means the accepted message owns the provider outcome; it does not claim success.' : ''}</p>
-      {(currentOffer?.available !== true || currentOffer?.pending_stale === true) && <p className="nativeCatalogRefresh__reason">{currentOffer?.reason || 'The prepared native refresh is stale; prepare a new refresh for the current conversation state.'}</p>}
+      {currentOffer?.available === false && <p className="nativeCatalogRefresh__reason">{currentOffer.reason}</p>}
       {error !== null && <p className="nativeCatalogRefresh__error" role="alert"><CodedMessage text={error} /></p>}
       <div className="nativeCatalogRefresh__actions">
-        <button className="target-size" type="button" onClick={prepare} disabled={actionLocked || currentOffer?.available !== true || currentOffer.fingerprint === undefined}>Refresh native tools</button>
+        <button className="target-size" type="button" onClick={prepare} disabled={actionLocked || currentOffer?.available !== true}>Refresh native tools</button>
         <button className="target-size" type="button" onClick={cancel} disabled={actionLocked || refresh?.state !== 'pending'}>Cancel prepared refresh</button>
         <button className="target-size" type="button" onClick={checkStatus} disabled={actionLocked}>Check status</button>
         {retained?.contextKey === contextKey && <button className="target-size" type="button" onClick={retry} disabled={actionLocked}>Retry last action</button>}
@@ -168,7 +167,6 @@ export function NativeCatalogRefresh({ client, ready, selectedBinding, selectedR
           <dt>Attachment</dt><dd>{shortId(query.attachment_id)} · revision {query.attachment_revision}</dd>
           {query.route_model ? <><dt>Route and model</dt><dd>{shortId(query.route_model.route_instance_id)} · {query.route_model.vendor_model_id} · observation {shortId(query.route_model.observation_id)}</dd></>
             : <><dt>Binding</dt><dd>{shortId(query.model_binding_id)}</dd></>}
-          {currentOffer?.fingerprint !== undefined && <><dt>Offer fingerprint</dt><dd>{shortId(currentOffer.fingerprint)}</dd></>}
           {refresh !== undefined && <><dt>Refresh command</dt><dd>{shortId(refresh.command_id)} · {refresh.state}</dd><dt>Receipt</dt><dd>{shortId(refresh.receipt_id)}</dd><dt>Source receipt</dt><dd>{shortId(refresh.source_receipt_id)}</dd><dt>Source session</dt><dd>{shortId(refresh.source_session_id)}</dd></>}
           {retained !== null && <><dt>Retained retry</dt><dd>{retained.command.action} · {shortId(retained.command.command_id)}</dd></>}
         </dl>

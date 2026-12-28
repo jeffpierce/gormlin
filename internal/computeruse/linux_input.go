@@ -18,8 +18,8 @@ const (
 	dragSteps                  = 10
 )
 
-// target validates the window against the bounds the model observed, then
-// brings it to the foreground and confirms _NET_ACTIVE_WINDOW names it.
+// target checks, for a pointer action, that the window is where the model
+// observed it (a click would land on something else), then brings it to the foreground and confirms _NET_ACTIVE_WINDOW names it.
 func (x *x11) target(req Request) (xproto.Window, Window, *linuxFail) {
 	w, f := parseWindowID(req.WindowID)
 	if f != nil {
@@ -35,7 +35,8 @@ func (x *x11) target(req Request) (xproto.Window, Window, *linuxFail) {
 	if req.ExpectedBounds == nil {
 		return 0, Window{}, fail("expected_bounds_required", "input needs the observed window bounds")
 	}
-	if win.Bounds != *req.ExpectedBounds {
+	pointer := req.Action != "type_text" && req.Action != "key" && req.Action != "activate"
+	if pointer && win.Bounds != *req.ExpectedBounds {
 		return 0, Window{}, fail("window_geometry_changed", "the window moved or resized since it was observed (now %+v, observed %+v)", win.Bounds, *req.ExpectedBounds)
 	}
 	if f = x.requireEWMH(); f != nil {

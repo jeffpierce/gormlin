@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -11,8 +10,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-var errConfiguredAgentRoutesStale = errors.New("configured agent routes changed during read")
 
 // configuredAgentRoutes is one current definition and canonical-route read.
 // Teams and host presence project different claims from these same facts.
@@ -60,13 +57,7 @@ func readConfiguredAgentRoutes(ctx context.Context, configuration *config.Author
 	if err != nil {
 		return configuredAgentRoutes{}, err
 	}
-	current, err := configuration.Read(ctx)
-	if err != nil {
-		return configuredAgentRoutes{}, err
-	}
-	if current.Revision != snapshot.Revision {
-		return configuredAgentRoutes{}, errConfiguredAgentRoutesStale
-	}
+
 	return configuredAgentRoutes{configRevision: snapshot.Revision, catalogRevision: catalogRevision,
 		definitions: definitions, routes: routes, unavailable: unavailable, refusals: refusals}, nil
 }

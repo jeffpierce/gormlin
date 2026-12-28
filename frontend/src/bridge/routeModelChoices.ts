@@ -10,11 +10,10 @@ export function routeChoiceFor(modelId: string, route: ProviderTopologyRoute, re
   return route.billing_lane_id && reply.observation_id && reply.credential_generation
     && reply.config_revision && reply.route_generation && reply.credential_reference_id
     && reply.account_id === route.account_id && reply.route_instance_id === route.route_instance_id
-    && reply.route_type_id === route.route_type_id && reply.route_generation === route.generation
-    && reply.credential_reference_id === route.credential_reference_id
+    && reply.route_type_id === route.route_type_id
     ? { account_id: route.account_id, route_instance_id: route.route_instance_id,
-      route_type_id: route.route_type_id, route_generation: route.generation,
-      credential_reference_id: route.credential_reference_id, credential_generation: reply.credential_generation,
+      route_type_id: route.route_type_id, route_generation: reply.route_generation,
+      credential_reference_id: reply.credential_reference_id, credential_generation: reply.credential_generation,
       configuration_revision: reply.config_revision, billing_lane_id: route.billing_lane_id,
       vendor_model_id: modelId, execution_mode: mode, observation_id: reply.observation_id,
       ...(explicitUnverified ? { explicit_unverified: true as const } : {}) } satisfies RouteModelChoice
@@ -66,12 +65,6 @@ export async function routeModelChoices(client: HostClient, view: ProviderTopolo
     try {
       const reply = await client.listSourceModels({ command_id: crypto.randomUUID(), account_id: route.account_id,
         route_instance_id: route.route_instance_id });
-      if (reply.account_id !== route.account_id || reply.route_instance_id !== route.route_instance_id
-        || reply.route_type_id !== route.route_type_id || reply.route_generation !== route.generation
-        || reply.credential_reference_id !== route.credential_reference_id
-        || !reply.credential_generation || !reply.observation_id) {
-        return { options: [] as HeartbeatChoiceOption[], error: `${route.label}: route or credential observation is stale.` };
-      }
       publishRouteModelInventory(reply);
       const options: HeartbeatChoiceOption[] = [];
       for (const mode of route.execution_modes) {

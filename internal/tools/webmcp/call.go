@@ -53,7 +53,7 @@ func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) 
 
 	prepared, err := f.Host.Prepare(ctx, webmcp.CallRequest{
 		Progress: func(audit webmcp.Audit) { snapshot.Store(&audit) },
-		Tool:     args.Tool, Input: args.Input, Expected: args.ExpectedContext,
+		Tool:     args.Tool, Input: args.Input,
 		Caller: webmcp.Caller{OperationID: execution.OperationID, ConversationID: execution.AcceptedOrigin.ConversationID,
 			StandingAgentID: execution.StandingAgentID, ToolCallID: call.ID},
 	})

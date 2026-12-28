@@ -10,19 +10,17 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// refusalAuthorities is protected by childJobMu. The epoch prevents a cursor
-// from an earlier process from silently skipping facts after job deletion.
+// refusalAuthorities is protected by childJobMu.
 var refusalAuthorities = map[string]*refusalAuthority{}
 
 type refusalAuthority struct {
-	epoch seam.OpaqueID
-	high  int64
+	high int64
 }
 
 func refusalAuthorityLocked(root string) *refusalAuthority {
 	a := refusalAuthorities[root]
 	if a == nil {
-		a = &refusalAuthority{epoch: seam.NewOpaqueID()}
+		a = &refusalAuthority{}
 		refusalAuthorities[root] = a
 	}
 	return a

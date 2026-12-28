@@ -184,7 +184,7 @@ func (m *Manager) projectSetupJob(job jobfiles.Job, archived bool, body setupJob
 		op.setupJobID == job.ID && op.consent == body.Consent.toSeam()
 	view.OwnerActive = (live && op.setupLease != nil) || admitting || m.setupRecoveries[job.ID] || coldPending
 	retry := m.setupRetryWorker
-	retryInFlight := !archived && retry != nil && retry.inFlight && retry.principal == body.PrincipalID && retry.jobID == job.ID && retry.version == view.Version
+	retryInFlight := !archived && retry != nil && retry.inFlight && retry.principal == body.PrincipalID && retry.jobID == job.ID
 	view.PersistenceInFlight = admitting || retryInFlight || (coldPending && cold.busy) || (live && (op.setupReconciling || (op.setupStatusAttempt != nil && op.setupStatusAttempt.inFlight)))
 	if coldPending {
 		view.CleanupUnconfirmed = true
@@ -228,13 +228,13 @@ func (m *Manager) projectSetupJob(job jobfiles.Job, archived bool, body setupJob
 				continue
 			}
 			checkView := ownedCleanupCheckView{available: !m.closed && m.setupCleanupCheck == nil}
-			if check := cleanup.check; check != nil && check.version == view.Version {
+			if check := cleanup.check; check != nil {
 				checkView.state = check.state
 				if check.state == "observed" {
 					checkView.rootExited, checkView.groupEmpty = check.exit.RootExited, check.exit.GroupEmpty
 				}
 			}
-			if check := m.setupCleanupCheck; check != nil && check.principal == body.PrincipalID && check.jobID == job.ID && check.resourceID == resource.ID && check.version == view.Version && check.state == "checking" {
+			if check := m.setupCleanupCheck; check != nil && check.principal == body.PrincipalID && check.jobID == job.ID && check.resourceID == resource.ID && check.state == "checking" {
 				checkView.state = "checking"
 			}
 			view.CleanupChecks[resource.ID] = checkView

@@ -5,7 +5,7 @@ import type { BrowserControlApi } from './browserControl';
 import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../bridge/generated/browserAnswerPrime.gen';
 import type { BrowserAnswerTab } from './browserAnswerModel';
 
-export type BrowserAnswerPrimeStatus = 'loading' | 'not_sent' | 'ready' | 'preparing' | 'sending' | 'sent' | 'failed' | 'interrupted' | 'unavailable';
+export type BrowserAnswerPrimeStatus = 'loading' | 'not_sent' | 'ready' | 'preparing' | 'sending' | 'sent' | 'failed' | 'interrupted';
 export interface BrowserAnswerPrimeViewState {
   readonly status: BrowserAnswerPrimeStatus;
   readonly error: string;
@@ -22,7 +22,6 @@ interface Options {
   readonly openConversation?: (conversationId: string) => void | Promise<void>;
   readonly onPrimeObserved?: (state: BrowserAnswerPrimeState) => void | Promise<void>;
 }
-type Capture = { readonly tab: BrowserAnswerTab; readonly target: string; readonly generation: number; readonly epoch: number };
 const empty: BrowserAnswerPrimeViewState = { status: 'loading', error: '', busy: false, destination: null, operationId: '', operationState: '', preparation: null };
 const complete = (tab: BrowserAnswerTab): boolean => ['completed', 'succeeded', 'success'].includes(tab.state.trim().toLowerCase()) && tab.text.trim() !== '' && tab.operationId !== '';
 function causeText(cause: unknown, fallback: string): string {
@@ -34,7 +33,6 @@ export function useBrowserAnswerPrime(options: Options) {
   const [views, setViews] = useState<ReadonlyMap<string, BrowserAnswerPrimeViewState>>(new Map());
   const latest = useRef(options); latest.current = options;
   const viewsRef = useRef(views); viewsRef.current = views;
-  const epochs = useRef(new Map<string, number>());
   const actions = useRef(new Map<string, Promise<void>>());
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -42,18 +40,11 @@ export function useBrowserAnswerPrime(options: Options) {
     if (!mounted.current) return;
     setViews((previous) => new Map(previous).set(id, { ...(previous.get(id) ?? empty), ...patch }));
   }, []);
-  const current = useCallback(({ tab, target, generation, epoch }: Capture): boolean => {
-    const { tabs, browser } = latest.current;
-    return mounted.current && epochs.current.get(tab.answerId) === epoch
-      && browser.state.target_id === target && browser.state.generation === generation
-      && tabs.some((item) => item.answerId === tab.answerId && item.operationId === tab.operationId && item.conversationId === tab.conversationId);
-  }, []);
-  const observe = useCallback(async (capture: Capture, prepare: boolean): Promise<BrowserAnswerPrimeState> => {
-    const { tab } = capture;
+  const open = useCallback((tab: BrowserAnswerTab): boolean => mounted.current
+    && latest.current.tabs.some((item) => item.answerId === tab.answerId && item.operationId === tab.operationId && item.conversationId === tab.conversationId), []);
+  const observe = useCallback(async (tab: BrowserAnswerTab, prepare: boolean): Promise<BrowserAnswerPrimeState> => {
     if (!await latest.current.ensureReference(tab)) throw new Error('The answer reference is not persisted. Retry saving its reference first.');
-    if (!current(capture)) throw new Error('The answer or Browser target changed before the status read.');
     const reply = await latest.current.browser.control(prepare ? 'prepare_answer_prime' : 'answer_prime_state', undefined, { answer_id: tab.answerId });
-    if (!current(capture)) throw new Error('The answer or Browser target changed during the status read.');
     if (reply.outcome !== 'observed') throw new Error(reply.error || reply.error_code || 'Prime send status could not be read.');
     const state = reply.answer_prime ?? null;
     if (!state || state.answer_id !== tab.answerId || state.source.operation_id !== tab.operationId || state.source.conversation_id !== tab.conversationId)
@@ -62,52 +53,47 @@ export function useBrowserAnswerPrime(options: Options) {
       destination: state.destination, operationId: state.operation_id ?? '', operationState: state.operation_state ?? '', preparation: state.preparation ?? null });
     if (state.state === 'sent') {
       try { await latest.current.onPrimeObserved?.(state); }
-      catch (cause) { if (current(capture)) update(tab.answerId, { error: causeText(cause, 'The send is recorded, but Chat could not refresh its saved state.') }); }
+      catch (cause) { if (open(tab)) update(tab.answerId, { error: causeText(cause, 'The send is recorded, but Chat could not refresh its saved state.') }); }
     }
     return state;
-  }, [current, update]);
+  }, [open, update]);
   const run = useCallback((tab: BrowserAnswerTab, send: boolean): void => {
     if (actions.current.has(tab.answerId) || !complete(tab)) return;
-    const { target_id: target, generation } = latest.current.browser.state;
-    if (target === null || generation === null) { update(tab.answerId, { status: 'unavailable', error: 'The Browser target is not attached.' }); return; }
-    const epoch = (epochs.current.get(tab.answerId) ?? 0) + 1; epochs.current.set(tab.answerId, epoch);
-    const capture = { tab, target, generation, epoch };
+
     const priorStatus = viewsRef.current.get(tab.answerId)?.status;
     update(tab.answerId, { busy: true, error: '', ...(send ? { status: 'preparing' as const } : {}) });
     // Register the promise before its body can settle or fail.
     const pending = Promise.resolve().then(async () => {
       let sendInvoked = false;
       try {
-        const state = await observe(capture, send);
+        const state = await observe(tab, send);
         if (!send || state.state === 'sent') return;
         const sendPrepared = latest.current.sendPreparedAnswer;
         if (!state.preparation || !sendPrepared) throw new Error('Prime send preparation is unavailable.');
-        if (!current(capture) || latest.current.activeAnswerId !== tab.answerId) throw new Error('The selected answer changed before sending.');
+        if (!open(tab)) return;
         update(tab.answerId, { status: 'sending' });
         sendInvoked = true;
         const accepted = await sendPrepared(state.preparation);
-        if (!current(capture)) return;
+        if (!open(tab)) return;
         if (accepted.state !== 'accepted') {
           const error = causeText(accepted.error, accepted.state === 'held' ? 'The host held this answer send.' : 'The host rejected this answer send.');
           // A competing attempt may already own the one durable admission.
-          try { if ((await observe(capture, false)).state === 'sent') return; } catch { /* Preserve the actual refusal. */ }
-          if (current(capture)) update(tab.answerId, { status: 'failed', error });
+          try { if ((await observe(tab, false)).state === 'sent') return; } catch { /* Preserve the actual refusal. */ }
+          if (open(tab)) update(tab.answerId, { status: 'failed', error });
           return;
         }
         if (typeof accepted.operation_id !== 'string' || !accepted.operation_id) throw new Error('The admission reply omitted its operation identity.');
-        const observed = await observe(capture, false);
+        const observed = await observe(tab, false);
         if (observed.state !== 'sent') throw new Error('The host accepted the send, but its durable link is not observed yet. Recheck send status.');
       } catch (cause) {
-        if (current(capture)) update(tab.answerId, { status: sendInvoked || !send && (priorStatus === 'interrupted' || priorStatus === 'sent') ? 'interrupted' : 'failed', error: causeText(cause, 'Prime send status could not be confirmed.') });
+        if (open(tab)) update(tab.answerId, { status: sendInvoked || !send && (priorStatus === 'interrupted' || priorStatus === 'sent') ? 'interrupted' : 'failed', error: causeText(cause, 'Prime send status could not be confirmed.') });
       } finally {
         actions.current.delete(tab.answerId);
-        const stillSameAnswer = latest.current.tabs.some((item) => item.answerId === tab.answerId && item.operationId === tab.operationId && item.conversationId === tab.conversationId);
-        if (!current(capture) && stillSameAnswer) update(tab.answerId, { busy: false, status: sendInvoked ? 'interrupted' : 'loading', error: 'The Browser target changed. Recheck this answer’s send status.' });
-        else update(tab.answerId, { busy: false });
+        update(tab.answerId, { busy: false });
       }
     });
     actions.current.set(tab.answerId, pending);
-  }, [current, observe, update]);
+  }, [open, observe, update]);
   const selected = options.tabs.find((tab) => tab.answerId === options.activeAnswerId);
   const completed = selected !== undefined && complete(selected);
   useEffect(() => {

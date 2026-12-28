@@ -11,10 +11,9 @@ import (
 )
 
 type conversationGrantBinding struct {
-	key      [32]byte
-	scope    string
-	revision uint64
-	helper   bool
+	key    [32]byte
+	scope  string
+	helper bool
 }
 
 // EvaluateCombinedOperatorGrant combines the current executor's rules with
@@ -28,9 +27,7 @@ func (a *Authority) EvaluateCombinedOperatorGrant(ctx context.Context, snapshot 
 	if original.Outcome == Deny {
 		return original
 	}
-	if live.Revision != original.Revision {
-		return disabledOperatorGrant(original)
-	}
+
 	if live.Outcome != Ask && original.Outcome != Ask {
 		return live
 	}
@@ -108,7 +105,7 @@ func (a *Authority) boundAsk(snapshot *seam.OperatorGrantSnapshot, req Request, 
 		identity = append(identity, original.parts[i].RuleKey)
 	}
 	encoded, _ := json.Marshal(identity)
-	b := conversationGrantBinding{key: sha256.Sum256(encoded), scope: scope, revision: original.Revision, helper: helper}
+	b := conversationGrantBinding{key: sha256.Sum256(encoded), scope: scope, helper: helper}
 	if grantedID := a.boundGrant(&b, req); grantedID != "" {
 		out.Outcome, out.Source, out.RuleKey = Allow, "operator_conversation_grant", grantedID
 		out.Scope, out.parts = strings.Join(req.Scopes, ", "), nil

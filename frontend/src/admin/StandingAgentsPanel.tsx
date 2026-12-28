@@ -190,9 +190,6 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
       if (consumerErrors.length) {
         setError(`Full authority was saved, but a settings consumer failed. ${consumerErrors.join(', ')}`); setStatus(null); return;
       }
-      if (changedAuthority && refreshed && hasFullAuthority(refreshed, agentId) !== authorityDraft) {
-        setError('Full authority changed before readback. Review the current setting.'); setStatus(null); return;
-      }
       setStatus(refreshed ? `Saved ${name.trim()}.${changedAuthority ? ` Full authority is ${authorityDraft ? 'on' : 'off'} and applies to the next tool decision.` : ' Its next turn reads these settings.'}` : `Save command completed for ${name.trim()}, but the current roster could not be read back. Reload before further edits.`);
     } catch (reason) { setError(`Not saved: ${message(reason)}`); setStatus(null); }
     finally { setBusy(false); }

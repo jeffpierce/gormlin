@@ -8,8 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-var errPresenceConfigChanged = errors.New("agent presence configuration changed during assignment read")
-
 func (r *agentPresenceRuntime) mutate(ctx context.Context, id seam.OpaqueID, a *agentPresenceAssignment, wanted string) bool {
 	// Preserve the complete original request until its result is known. A lost
 	// acknowledgement must not create another registration or lease revision.

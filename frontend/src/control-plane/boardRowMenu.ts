@@ -10,7 +10,6 @@ export interface BoardRowFacts {
   readonly recent: boolean;
   readonly pending?: BoardPendingAction;
   readonly fileBusy: boolean;
-  readonly setupStale: boolean;
   /** The row offers Pause/Resume (the list passed a goal handler). */
   readonly goalActions: boolean;
   /** The row offers Archive/Delete (the list passed both handlers). */
@@ -37,7 +36,7 @@ export function boardRowMenu(row: BoardRow, facts: BoardRowFacts): RowMenuChoice
     if (goal.state === 'active') add('pause_goal', 'Pause goal', 'act', goal.goalId);
     if (PAUSABLE.includes(goal.state)) add('resume_goal', 'Resume goal', 'act', goal.goalId);
   }
-  const fileOk = facts.recent && Boolean(row.jobId) && facts.fileActions && !facts.fileBusy && !facts.setupStale && !facts.confirming;
+  const fileOk = facts.recent && Boolean(row.jobId) && facts.fileActions && !facts.fileBusy && !facts.confirming;
   if (fileOk) add('archive', 'Archive', 'act', row.jobId!);
   if (row.runId) add('copy_run_id', 'Copy run ID', 'copy', row.runId);
   if (row.jobId && row.jobId !== row.runId) add('copy_job_id', 'Copy job ID', 'copy', row.jobId);
@@ -53,7 +52,6 @@ export interface ArchivedRowFacts {
   readonly id: string;
   readonly ownerConversationId: string;
   readonly busy: boolean;
-  readonly setupStale: boolean;
   readonly confirming: boolean;
   readonly opening: boolean;
 }
@@ -63,7 +61,7 @@ export type ArchivedRowMenuKey = 'open_parent' | 'unarchive' | 'copy_id' | 'dele
 /** An archived job's menu: Unarchive and Delete as its buttons offer them, its parent conversation, and its id. */
 export function archivedRowMenu(facts: ArchivedRowFacts): RowMenuChoice<ArchivedRowMenuKey>[] {
   const items: RowMenuChoice<ArchivedRowMenuKey>[] = [];
-  const actionable = !facts.busy && !facts.setupStale && !facts.confirming;
+  const actionable = !facts.busy && !facts.confirming;
   if (facts.ownerConversationId && !facts.opening) items.push({ key: 'open_parent', label: 'Open parent conversation', group: 'open', actedOn: facts.ownerConversationId });
   if (actionable) items.push({ key: 'unarchive', label: 'Unarchive', group: 'act', actedOn: facts.id });
   items.push({ key: 'copy_id', label: facts.kind === 'dag' ? 'Copy run ID' : 'Copy job ID', group: 'copy', actedOn: facts.id });

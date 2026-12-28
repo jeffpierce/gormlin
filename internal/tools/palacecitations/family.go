@@ -115,7 +115,7 @@ func Definition() tools.ToolDefinition {
 			"stats counts sources, targets, postings, cross_db, dangling, out_of_scope, self_refs_skipped, archived_sources and quarantined (not measured yet). drift shows how written citations differ from stored edges and returns whole-scope missing_total and extra_total per database on every page; it never writes. dangling lists the source and missing target of each confirmed dangling citation; unchecked references are not listed, but each page counts them in out_of_scope. " +
 			"Memory saves, edits and deletes keep citation edges (relation references, class citation; a crosslink across databases) in step on their own. " +
 			"repair backfills those edges for every memory in databases: dry_run (default true) only counts created, removed and dangling per database; to write, pass dry_run false and confirm true. A second apply creates 0. " +
-			"forward, backlinks, drift and dangling take limit 1-100 (0 = default 50) and cursor. Follow next_cursor with the same query until it is absent. If the projection changes, restart without a cursor. visible_total is the full count for posting lists. " +
+			"forward, backlinks, drift and dangling take limit 1-100 (0 = default 50) and cursor. Follow next_cursor with the same query until it is absent. visible_total is the full count for posting lists. " +
 			"Each posting has resolution: resolved, dangling (the cited id does not exist) or out_of_scope (its database was not in databases, so it was not checked). Replies contain no memory text.",
 		InputSchema: []byte(schema),
 	}

@@ -29,8 +29,8 @@ func (a *FeedbackAuthority) retainFeedbackRequest(endpoint seam.SurfaceEndpoint,
 		if e != nil {
 			return e
 		}
-		if row.Proposal.State != "proposed" || row.Proposal.Revision != command.Revision {
-			return errors.New("review: request-changes target is stale or no longer proposed")
+		if row.Proposal.State != "proposed" {
+			return errors.New("review: this change is no longer waiting for a decision")
 		}
 		if _, e = b.addAction(actionRow{Task: string(task), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
 			ProposalID: string(command.ProposalID), Action: string(command.Action), Request: string(raw), State: "queued", Receipt: string(encoded)}); e != nil {
@@ -46,7 +46,8 @@ func (a *FeedbackAuthority) retainFeedbackRequest(endpoint seam.SurfaceEndpoint,
 				return e
 			}
 			b.dropAction(string(task))
-			row.Proposal.State, row.Proposal.Revision = "proposed", command.Revision
+			row.Proposal.State = "proposed"
+			row.Proposal.Revision--
 			b.dirty[string(row.Proposal.RunID)] = struct{}{}
 			return nil
 		}); rollbackErr != nil {

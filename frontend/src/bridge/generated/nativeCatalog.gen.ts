@@ -20,16 +20,13 @@ export interface NativeCatalogCommand {
   readonly route_model?: RouteModelIntent;
   readonly command_id: string;
   readonly action: NativeCatalogAction;
-  readonly expected_fingerprint?: string;
   readonly refresh_command_id?: string;
 }
 
 export interface NativeCatalogOffer {
-  readonly pending_stale: boolean;
   readonly conversation: ConversationCoordinate;
   readonly available: boolean;
   readonly reason: string;
-  readonly fingerprint?: string;
   readonly snapshot: NativeCatalogSnapshot;
   readonly source_receipt_id?: string;
   readonly source_session_id?: string;

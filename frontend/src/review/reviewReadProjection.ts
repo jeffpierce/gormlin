@@ -2,7 +2,7 @@ import type { HostClient } from '../bridge/client';
 import type { ReviewActionReceipt, ReviewFileDiff, ReviewProposal } from '../bridge/generated/review.gen';
 import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import { resolveReviewRequestedFile, type ReviewManifestFile } from './reviewManifest';
-import { REVIEW_DIFF_FIRST_ROWS, REVIEW_DIFF_STALE } from './reviewDiffWindow';
+import { REVIEW_DIFF_FIRST_ROWS } from './reviewDiffWindow';
 
 export interface Detail {
   readonly view: string;
@@ -32,9 +32,7 @@ export async function readReviewDetail(client: HostClient, run: string, id: stri
   const proposal = reply.proposal;
   if (!proposal || proposal.proposal_id !== id || proposal.run_id !== run)
     throw new Error('The selected change does not belong to this run.');
-  if ((target?.digest !== undefined && proposal.digest !== target.digest)
-    || (target?.revision !== undefined && proposal.revision < target.revision))
-    throw new Error('The loaded review does not match the exact artifact change.');
+
   const requestedFile = target?.path === undefined ? undefined : resolveReviewRequestedFile(proposal, target);
   if (target?.path !== undefined && requestedFile === undefined)
     throw new Error('The selected artifact file is not in this retained change.');
@@ -46,19 +44,16 @@ export async function readReviewDetail(client: HostClient, run: string, id: stri
 export const readReviewDiff = (client: HostClient, proposal: ReviewProposal, file: ReviewManifestFile): Promise<ReviewFileDiff> =>
   readDiffPage(client, proposal, file, 0, REVIEW_DIFF_FIRST_ROWS);
 
-/** One later page of a file's diff, pinned to the snapshot already on screen: the host refuses it as stale
- * (ERR-REVIEW-DIFF-STALE) when the change now holds another snapshot. A status-only revision keeps the digest,
- * so its pages still read. */
+/** One later page of a file's diff. A published change never holds other content under the same id. */
 export const readReviewDiffRows = async (client: HostClient, proposal: ReviewProposal, file: ReviewManifestFile, offset: number, limit: number) =>
   (await readDiffPage(client, proposal, file, offset, limit)).lines;
 
 async function readDiffPage(client: HostClient, proposal: ReviewProposal, file: ReviewManifestFile, offset: number, limit: number): Promise<ReviewFileDiff> {
-  const result = await client.reviewQuery({ action: 'file', proposal_id: proposal.proposal_id, path: file.path, offset, limit, ...(proposal.digest === '' ? {} : { digest: proposal.digest }),
+  const result = await client.reviewQuery({ action: 'file', proposal_id: proposal.proposal_id, path: file.path, offset, limit,
     ...(file.location_id === undefined ? {} : { location_id: file.location_id }) });
   if (!result.diff || !result.proposal || result.proposal.proposal_id !== proposal.proposal_id)
     throw new Error('The retained diff was not returned.');
-  if (result.proposal.digest !== proposal.digest)
-    throw { code: REVIEW_DIFF_STALE, message: 'This change was updated after it was opened, so these lines are no longer current. Reload the change to read its diff.' };
+
   if ((result.diff.offset ?? 0) !== offset)
     throw new Error(`The host returned rows from ${result.diff.offset ?? 0}, not from ${offset}.`);
   return result.diff;

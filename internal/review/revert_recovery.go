@@ -66,8 +66,8 @@ func (h *Host) reconcileRevert(ctx context.Context, endpoint seam.SurfaceEndpoin
 		if proposal.RunSet != nil {
 			return nil
 		}
-		if proposal.State != "revert_interrupted" || proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest {
-			return errors.New("review: revert recovery target changed")
+		if proposal.State != "revert_interrupted" {
+			return errors.New("review: this change has no interrupted revert")
 		}
 		if h.book.countActions(string(command.ProposalID), "repairing_revert") != 0 {
 			return errors.New("review: a revert recovery is already active")
@@ -121,8 +121,8 @@ func (h *Host) reconcileRevert(ctx context.Context, endpoint seam.SurfaceEndpoin
 		if e != nil {
 			return e
 		}
-		if row.Proposal.State != "revert_interrupted" || row.Proposal.Revision != command.Revision {
-			return errors.New("review: proposal changed during revert recovery")
+		if row.Proposal.State != "revert_interrupted" {
+			return errors.New("review: this change has no interrupted revert")
 		}
 		h.book.setAction(a, string(reply.State), string(observed), reply.Error)
 		h.book.move(row, next)

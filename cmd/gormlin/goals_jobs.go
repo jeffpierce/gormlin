@@ -131,7 +131,7 @@ func goalChildJobLink(goals *goalruntime.Runtime, log *slog.Logger) jobcontrol.A
 		if err != nil || !found {
 			return err
 		}
-		if linked.GoalID != goal.GoalID || linked.GoalRevision != goal.GoalRevision || linked.StandingAgentID != goal.StandingAgentID {
+		if linked.GoalID != goal.GoalID || linked.StandingAgentID != goal.StandingAgentID {
 			return errors.New("job goal inheritance differs from the accepted parent snapshot")
 		}
 		return nil

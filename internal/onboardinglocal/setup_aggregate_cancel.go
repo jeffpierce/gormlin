@@ -1,7 +1,5 @@
 package onboardinglocal
 
-import "context"
-
 // continuePendingSetupCancel runs only after the exact aggregate status has
 // been confirmed and its guard released. A pending response never claims that
 // this request was durably accepted; its owner remains retained until saved.
@@ -21,7 +19,7 @@ func (m *Manager) continuePendingSetupCancel(op *operation) {
 	m.mu.Unlock()
 	defer m.finishSetupStateUser(op)
 	m.changedOperation(op)
-	if err := m.persistSetupExpected(context.Background(), op, "", false); err != nil {
+	if err := m.persistSetup(op); err != nil {
 		m.log.Warn("onboarding setup cancellation remains unconfirmed", "module", "onboarding.local", "operation_id", op.id, "cause_type", "persistence_unconfirmed")
 	}
 }

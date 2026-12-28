@@ -57,8 +57,8 @@ func (a *FeedbackAuthority) requestWorktreeChanges(ctx context.Context, endpoint
 	if err := p.checkWorktreeCurrent(ctx); err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	if p.State != "proposed" || p.Revision != command.Revision || p.reviewDigest() != command.Digest {
-		return seam.ReviewActionReceipt{}, errors.New("review: request-changes target is stale or no longer proposed")
+	if p.State != "proposed" {
+		return seam.ReviewActionReceipt{}, errors.New("review: this change is no longer waiting for a decision")
 	}
 	source, ok := a.store.worktrees.(worktreeFeedbackSource)
 	if !ok {
@@ -119,10 +119,9 @@ func (a *FeedbackAuthority) worktreeFeedbackProducer(ctx context.Context, identi
 	})
 }
 
-func readWorktreeFeedbackResource(id seam.OpaqueID, resource FeedbackResource, command seam.ReviewCommand, row *proposalRow, state string) (FeedbackResource, error) {
-	p := row.Proposal
-	if state != "queued" || p.State != "changes_requested" || p.Revision != command.Revision+1 {
-		return FeedbackResource{}, errors.New("review: worktree feedback resource is not queued for this proposal revision")
+func readWorktreeFeedbackResource(resource FeedbackResource, row *proposalRow, state string) (FeedbackResource, error) {
+	if state != "queued" || row.Proposal.State != "changes_requested" {
+		return FeedbackResource{}, errors.New("review: this feedback is no longer queued")
 	}
 	return resource, nil
 }

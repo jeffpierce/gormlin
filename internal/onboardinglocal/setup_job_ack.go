@@ -8,8 +8,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (m *Manager) acknowledgeSetupJobOwned(ctx context.Context, principal seam.OpaqueID, jobID, expectedVersion string) (seam.LocalModelSetupJob, error) {
-	if ctx == nil || principal == "" || jobID == "" || len(expectedVersion) != 64 {
+func (m *Manager) acknowledgeSetupJobOwned(ctx context.Context, principal seam.OpaqueID, jobID string) (seam.LocalModelSetupJob, error) {
+	if ctx == nil || principal == "" || jobID == "" {
 		return seam.LocalModelSetupJob{}, unavailableSetupJob()
 	}
 	store, err := m.readSetupJobStore()
@@ -64,10 +64,7 @@ func (m *Manager) acknowledgeSetupJobOwned(ctx context.Context, principal seam.O
 		unlockSetup()
 		return seam.LocalModelSetupJob{}, unavailableSetupJob()
 	}
-	if setupJobVersion(job) != expectedVersion {
-		unlockSetup()
-		return seam.LocalModelSetupJob{}, &Error{Cause: "target_mismatch", Message: "The setup job changed. Refresh before reviewing it."}
-	}
+
 	if archived {
 		unlockSetup()
 		return seam.LocalModelSetupJob{}, &Error{Cause: "setup_unarchive_required", Message: "Unarchive this setup job before reviewing its outcome."}

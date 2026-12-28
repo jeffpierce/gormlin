@@ -2,7 +2,6 @@ package palace
 
 import (
 	"context"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,18 +11,6 @@ import (
 // only unique targets are retained, and those use the projection's existing
 // lease. The output is one counts record, independent of posting volume.
 func (s *citationServiceImpl) citationStatsPage(ctx context.Context, scope []string) (seam.PalaceCitationsReply, error) {
-	started := time.Now()
-	for attempt := 1; attempt <= citationProjectionReadAttempts; attempt++ {
-		reply, err := s.readCitationStats(ctx, scope)
-		if err != citationRebuildRetry {
-			return reply, err
-		}
-		s.readRetryDiagnostic("stats", scope, started, attempt)
-	}
-	return seam.PalaceCitationsReply{}, citationInputsChangedError()
-}
-
-func (s *citationServiceImpl) readCitationStats(ctx context.Context, scope []string) (seam.PalaceCitationsReply, error) {
 	p := s.projection
 	_, release, err := p.enterCitationRebuild(ctx, scope)
 	if err != nil {
@@ -54,21 +41,6 @@ func (s *citationServiceImpl) readCitationStats(ctx context.Context, scope []str
 		return seam.PalaceCitationsReply{}, err
 	}
 	generations := views.Generations()
-	current, currentLease, err := p.citationVisibleVocabulary(ctx)
-	if err != nil {
-		return seam.PalaceCitationsReply{}, err
-	}
-	defer currentLease.release()
-	if !sameScope(vocabulary, current) {
-		return seam.PalaceCitationsReply{}, citationRebuildRetry
-	}
-	fresh, err := p.freshView(ctx, scope, generations)
-	if err != nil {
-		return seam.PalaceCitationsReply{}, err
-	}
-	if !fresh {
-		return seam.PalaceCitationsReply{}, citationRebuildRetry
-	}
 	return s.reply("stats", scope, generations, func(r *seam.PalaceCitationsReply) {
 		r.Stats = &stats
 	}), nil

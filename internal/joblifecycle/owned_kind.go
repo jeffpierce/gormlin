@@ -106,7 +106,6 @@ func (s *Service) RegisterOwnedKindInto(kind string, owner Syncer, principal fun
 	if guard != nil {
 		s.deleteGuards[kind] = []DeleteGuard{guard}
 	}
-	s.archiveOwnerRevision++
 	published = true
 	return nil
 }
@@ -152,7 +151,6 @@ func (r *KindRegistration) TryClose() error {
 	}
 	if !r.closing {
 		r.closing = true
-		s.archiveOwnerRevision++
 	}
 	if r.active != 0 || len(r.pending) != 0 {
 		s.mu.Unlock()
@@ -173,7 +171,6 @@ func (r *KindRegistration) TryClose() error {
 	delete(s.deleteGuards, r.kind)
 	delete(s.ownedKinds, r.kind)
 	r.closed = true
-	s.archiveOwnerRevision++
 	s.mu.Unlock()
 	closedNow = true
 	return nil

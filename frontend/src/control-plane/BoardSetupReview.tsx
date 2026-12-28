@@ -7,11 +7,11 @@ const ACTION_WORD: Readonly<Record<string, string>> = { install: 'Install', pull
 /** What an interrupted Ollama setup left for the person: one line saying what was interrupted, and Mark as reviewed
  * when it can be marked now. An archived, running or still-saving setup offers nothing to mark, so nothing is drawn;
  * what the host has not confirmed (the outcome, the cleanup) is its own bookkeeping and stays in its diagnostics. */
-export function BoardSetupReview({ job, busy, stale = false, error, onAcknowledge }: {
-  job: OllamaSetupJob; busy: boolean; stale?: boolean; error?: string; onAcknowledge: (job: OllamaSetupJob) => void;
+export function BoardSetupReview({ job, busy, error, onAcknowledge }: {
+  job: OllamaSetupJob; busy: boolean; error?: string; onAcknowledge: (job: OllamaSetupJob) => void;
 }) {
   const active = job.job_state === 'running' || job.job_state === 'held';
-  const canMark = setupJobNeedsReview(job) && !active && !job.archived && !stale && !setupAcknowledgmentBlocked(job);
+  const canMark = setupJobNeedsReview(job) && !active && !job.archived && !setupAcknowledgmentBlocked(job);
   if (!canMark && !error) return null;
   const target = `${job.operation.model} on ${job.operation.endpoint}`;
   const finishedStep = job.job_state === 'interrupted' && job.effect_state === 'completed' && job.effect_phase;

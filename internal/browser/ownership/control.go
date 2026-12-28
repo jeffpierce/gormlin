@@ -101,17 +101,13 @@ func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolv
 			a.controlNoop(action, caller, s, "input_not_with_the_person")
 			return nil
 		}
-		// The grant covers work that asks for the browser with a human message
-		// newer than this grant; ordered by this sequence, never by a clock.
-		a.grant++
-		grant := a.grant
 		s.Revision++
 		s.AutoAcquire = true
 		s.Resumable = false
 		a.setLocked(s)
 		intent := *a.newLatchLocked(s.Revision, true, "new_requests_allowed", false)
 		a.mu.Unlock()
-		a.log.Info("browser ownership grant", "module", "browser", "receipt", true, "grant", grant,
+		a.log.Info("browser ownership grant", "module", "browser", "receipt", true,
 			"revision", s.Revision, "endpoint_id", caller.EndpointID)
 		a.notify()
 		if err := a.persistStagedLatch(before, &s, "new_requests_allowed", intent); err != nil {

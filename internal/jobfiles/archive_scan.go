@@ -18,8 +18,6 @@ type ArchiveStamp struct {
 	Revision uint64
 }
 
-var ErrArchiveChanged = errors.New("archive changed during discovery; refresh the list")
-
 func (s *Store) ArchiveStamp() ArchiveStamp {
 	finish, err := s.beginUse()
 	if err != nil {

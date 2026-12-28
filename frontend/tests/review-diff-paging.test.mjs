@@ -17,7 +17,6 @@ const { act } = React;
 const { createRoot } = await import('react-dom/client');
 const { ReviewDiffFile } = await vite.ssrLoadModule('/src/review/ReviewDiffFile.tsx');
 const { REVIEW_DIFF_FIRST_ROWS, REVIEW_DIFF_MORE_ROWS } = await vite.ssrLoadModule('/src/review/reviewDiffWindow.ts');
-const { readReviewDiffRows } = await vite.ssrLoadModule('/src/review/reviewReadProjection.ts');
 test.after(() => vite.close());
 
 const TOTAL = REVIEW_DIFF_FIRST_ROWS + REVIEW_DIFF_MORE_ROWS + 500;
@@ -27,17 +26,17 @@ const file = { path: 'blank.txt', disposition: 'modified', before_sha256: 'b', a
   binary: false, added: TOTAL - 1, removed: 0 };
 const firstPage = { path: 'blank.txt', binary: false, added: TOTAL - 1, removed: 0, lines: all.slice(0, REVIEW_DIFF_FIRST_ROWS), offset: 0, total_lines: TOTAL };
 
-async function mount(loadRows, onReload) {
+async function mount(loadRows) {
   const host = document.getElementById('root');
   const root = createRoot(host);
-  const render = (diff) => act(async () => root.render(React.createElement(ReviewDiffFile, { file, diff, index: 0, total: 1, elementRef: () => {}, loadRows, onReload })));
+  const render = (diff) => act(async () => root.render(React.createElement(ReviewDiffFile, { file, diff, index: 0, total: 1, elementRef: () => {}, loadRows })));
   await render(firstPage);
   const painted = () => [...host.querySelectorAll('.reviewDiff__text')].map((cell) => cell.textContent);
   const button = () => host.querySelector('.reviewFile__more');
   const click = async (element) => { await act(async () => { element.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); await act(async () => {}); };
   const press = () => click(button());
   mounted.push(root);
-  return { host, root, painted, button, press, click, render };
+  return { host, root, painted, button, press, render };
 }
 // A test that fails before its own unmount must not leave a root rendering into the shared document.
 const mounted = [];
@@ -117,36 +116,4 @@ test('a reply to a request made before the refresh is ignored, and the new read 
   await act(async () => { pending.shift()(); });
   await act(async () => {});
   assert.equal(view.painted().length, REVIEW_DIFF_FIRST_ROWS + REVIEW_DIFF_MORE_ROWS);
-});
-
-test('a stale page offers a reload of the change, not a retry of that offset', async () => {
-  let reloads = 0;
-  const calls = [];
-  const view = await mount(async (offset, limit) => {
-    calls.push([offset, limit]);
-    throw { code: 'ERR-REVIEW-DIFF-STALE', message: 'This change was updated after it was opened, so these lines are no longer current. Reload the change to read its diff.' };
-  }, () => { reloads += 1; });
-  await view.press();
-  assert.match(view.host.querySelector('[role="alert"]').textContent, /updated after it was opened/);
-  assert.ok(view.button() === null, 'no Show more: the same offset cannot succeed');
-  const reload = view.host.querySelector('.reviewFile__reload');
-  assert.equal(reload?.textContent, 'Reload the change');
-  await view.click(reload);
-  assert.equal(reloads, 1);
-  assert.equal(calls.length, 1, 'the stale offset is not read again');
-  assert.equal(view.painted().length, REVIEW_DIFF_FIRST_ROWS);
-});
-
-test('a later page is pinned to the digest on screen, and a moved snapshot reads as stale', async () => {
-  const proposal = { proposal_id: 'prop1', digest: 'd1', revision: 1 };
-  const manifestFile = { path: 'blank.txt' };
-  const queries = [];
-  let digest = 'd1';
-  const client = { reviewQuery: async (query) => { queries.push(query);
-    return { proposal: { ...proposal, digest, revision: 2 }, diff: { ...firstPage, lines: all.slice(query.offset, query.offset + query.limit), offset: query.offset } }; } };
-  const rows = await readReviewDiffRows(client, proposal, manifestFile, 500, 2);
-  assert.equal(rows.length, 2);
-  assert.equal(queries[0].digest, 'd1', 'the host is told which snapshot the page belongs to');
-  digest = 'd2';
-  await assert.rejects(readReviewDiffRows(client, proposal, manifestFile, 500, 2), (error) => error.code === 'ERR-REVIEW-DIFF-STALE');
 });

@@ -57,7 +57,7 @@ export function useBoardLaneDismissal(client: HostClient, plane: ControlPlane): 
       const observed = agentFor(fresh.agents, agentId);
       const currentTime = Date.parse(fresh.generated_at);
       if (!mounted.current || flight.current?.token !== flightToken || capturedLifecycle !== lifecycle.current 
-        || selectedRun.current !== runId || fresh.run?.run_id !== runId || !observed?.dismissal?.allowed
+        || fresh.run?.run_id !== runId || !observed?.dismissal?.allowed
         || !observed.dismissal.activity_token || !Number.isFinite(currentTime)) throw new Error('The lane changed before dismissal was admitted.');
       const keyNow = laneKey(runId, agentId);
       if (hiddenLanes.current.size >= 128) throw new Error('Dismissal limit reached. Restore a lane before dismissing another.');

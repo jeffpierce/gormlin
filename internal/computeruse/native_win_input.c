@@ -244,13 +244,14 @@ int cu_input(const char *id,const RECT *expected,const char *action,const char *
     CUWindow w={0};if(!cu_validate_window(id,&w)){cu_input_error(cause,cap,"window_stale_or_invalid");return 0;}
     HWND h=(HWND)(uintptr_t)_strtoui64(id,NULL,10);
     if(!strcmp(action,"activate")){if(!cu_foreground(id,h,possible,cause,cap))return 0;return 1;}
-    RECT r={0};if(!cu_check(h,expected,&r)){cu_input_error(cause,cap,"window_geometry_changed");return 0;}
+    /* Only a pointer action depends on where the window is: a click would land on something else. */
     POINT from={0},to={0};int hasPoint=strcmp(action,"key")&&strcmp(action,"type_text");
+    RECT r={0};if(hasPoint&&!cu_check(h,expected,&r)){cu_input_error(cause,cap,"window_geometry_changed");return 0;}
     if(hasPoint&&!cu_screen_point(&r,x,y,&from)){cu_input_error(cause,cap,"coordinate_outside_window");return 0;}
     if(!strcmp(action,"drag")&&!cu_screen_point(&r,tx,ty,&to)){cu_input_error(cause,cap,"destination_outside_window");return 0;}
     if(!cu_foreground(id,h,possible,cause,cap))return 0;
     RECT afterActivation={0};
-    if(!cu_check(h,expected,&afterActivation)){cu_input_error(cause,cap,"window_geometry_changed");return 0;}
+    if(hasPoint&&!cu_check(h,expected,&afterActivation)){cu_input_error(cause,cap,"window_geometry_changed");return 0;}
     if(!strcmp(action,"key")||!strcmp(action,"type_text")){
         if(cu_modifiers_active()){cu_input_error(cause,cap,"keyboard_modifiers_active");return 0;}
         if(!cu_target_current(id,h)){cu_input_error(cause,cap,"target_foreground_changed");return 0;}

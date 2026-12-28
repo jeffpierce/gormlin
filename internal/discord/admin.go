@@ -153,7 +153,6 @@ func (a *Admin) RecordConnectionObservation(ctx context.Context, endpoint seam.S
 func (a *Admin) IsCurrentBinding(ctx context.Context, endpoint seam.SurfaceEndpoint, destination seam.DiscordDestination) bool {
 	settings, err := a.ReadDiscordAdmin(ctx, endpoint)
 	return err == nil && settings.Enabled && settings.IntegrationID == destination.IntegrationID &&
-		settings.Revision == uint64(destination.ConfigRev) &&
 		settings.BindingRevision == destination.BindingRev && settings.OperatorID == destination.OperatorID &&
 		settings.DMChannelID == destination.DMChannelID && (settings.BotID == "" || settings.BotID == destination.BotID)
 }

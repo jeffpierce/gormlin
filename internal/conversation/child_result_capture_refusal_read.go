@@ -40,7 +40,7 @@ func childRefusalReadFailure(err error) error {
 func (s *Store) ReadChildResultCaptureRefusals(ctx context.Context, request seam.ChildResultCaptureRefusalRequest) (seam.ChildResultCaptureRefusalPage, error) {
 	var out seam.ChildResultCaptureRefusalPage
 	if s == nil || s.homes == nil ||
-		!boundedIdentity(string(request.ParentConversationID), 512) || len(request.CursorEpoch) > 512 || request.AfterSequence < 0 || request.Limit < 0 || request.Limit > 100 {
+		!boundedIdentity(string(request.ParentConversationID), 512) || request.AfterSequence < 0 || request.Limit < 0 || request.Limit > 100 {
 		return out, admissionProtocol("capture_refusal_read_request", "The child capture refusal request is incomplete or outside its bounds.")
 	}
 	limit := request.Limit
@@ -56,11 +56,7 @@ func (s *Store) ReadChildResultCaptureRefusals(ctx context.Context, request seam
 	}
 	childJobMu.Lock()
 	authority := refusalAuthorityLocked(root)
-	if request.AfterSequence > 0 && request.CursorEpoch != authority.epoch {
-		childJobMu.Unlock()
-		return out, admissionConflict("capture_refusal_cursor_stale", "Child failure history changed sessions. Refresh from the beginning to continue.")
-	}
-	epoch := authority.epoch
+
 	rows, err := s.retainedRefusals(ctx)
 	for _, row := range rows {
 		if row.Sequence > authority.high {
@@ -85,7 +81,6 @@ func (s *Store) ReadChildResultCaptureRefusals(ctx context.Context, request seam
 		}
 	}
 	out.SchemaVersion = seam.ChildResultCaptureRefusalSchema
-	out.CursorEpoch = epoch
 	out.Refusals = make([]seam.ChildResultCaptureRefusal, 0, min(len(matched), limit))
 	if len(matched) > limit {
 		out.HasMore = true

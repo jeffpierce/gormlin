@@ -74,7 +74,7 @@ type ConversationPlanState struct {
 
 // PlanDecision is the operator's decision on one proposed plan. ConfigRevision
 // is set only when the conversation is in the Plan tier now: Approve then moves
-// it out under that exact configuration revision.
+// it out.
 type PlanDecision struct {
 	ConversationID string           `json:"conversation_id"`
 	ToolCallID     string           `json:"tool_call_id"`

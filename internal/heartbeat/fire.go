@@ -13,7 +13,6 @@ import (
 // store mutex so busy can be asked without it.
 type fireCandidate struct {
 	id          seam.OpaqueID
-	revision    int64
 	destination seam.ConversationCoordinate
 	entry       seam.HeartbeatFireEntry // Outcome "" while it still waits for busy or the apply
 	askBusy     bool
@@ -71,13 +70,9 @@ func triggerNoticeMatches(t *seam.HeartbeatTrigger, kind seam.HeartbeatTriggerKi
 //
 // busy reads the conversation authority, so it is called with the store
 // mutex released: matches are snapshotted, busy is asked, and the apply
-// re-locks and takes only schedules whose revision did not change in
-// between. A schedule edited (or paused, or deleted) meanwhile is reported
-// coalesced with cause schedule_changed and not fired: the busy answer was
-// for the schedule before the edit, and re-asking could loop unbounded.
-// Same-revision schedules are re-checked against the rules above, since a
-// concurrent notice or claim does not change the revision. A nil busy is
-// read as "not busy".
+// re-locks and checks the schedule as it is then against the rules above. One
+// deleted, or no longer a trigger, meanwhile is reported coalesced with cause
+// schedule_changed. A nil busy is read as "not busy".
 func (s *Store) Fire(ctx context.Context, principal seam.OpaqueID, update seam.MCPResourceUpdate, busy func(seam.ConversationCoordinate) (bool, string)) (out seam.HeartbeatFireResult, err error) {
 	if err = s.valid(); err != nil {
 		return out, err
@@ -102,7 +97,7 @@ func (s *Store) Fire(ctx context.Context, principal seam.OpaqueID, update seam.M
 		if item.PrincipalID != principal || !triggerNoticeMatches(item.Trigger, noticeKind, update) {
 			continue
 		}
-		c := fireCandidate{id: item.ScheduleID, revision: item.Revision, destination: item.Destination}
+		c := fireCandidate{id: item.ScheduleID, destination: item.Destination}
 		c.entry.ScheduleID = item.ScheduleID
 		c.entry.Outcome, c.entry.Cause, c.askBusy = s.fireRuleLocked(item)
 		if c.entry.Outcome == seam.HeartbeatFireCoalesced {
@@ -157,7 +152,7 @@ func (s *Store) Fire(ctx context.Context, principal seam.OpaqueID, update seam.M
 // asked, recording the schedule's prior state in previous when it changes it.
 func (s *Store) applyFireLocked(principal seam.OpaqueID, c *fireCandidate, now time.Time, previous map[string]seam.HeartbeatSchedule) {
 	item := s.schedules[string(c.id)]
-	if item == nil || item.PrincipalID != principal || item.Revision != c.revision || item.Trigger == nil {
+	if item == nil || item.PrincipalID != principal || item.Trigger == nil {
 		c.entry.Outcome, c.entry.Cause = seam.HeartbeatFireCoalesced, "schedule_changed"
 		return
 	}

@@ -265,15 +265,10 @@ func (m *Manager) prepareReviewedSend(ctx context.Context, s *runtimeSession, na
 		}
 		m.mu.RLock()
 		entry := m.servers[name]
-		unchanged := entry != nil && entry.runtimeEnabled && servesLocked(entry, s) && sameConfig(entry.config, s.connectedConfig) &&
-			len(m.reviewedSends) > 0 && &m.reviewedSends[0] == &routes[0]
-		var currentConfig seam.MCPServerConfig
-		if unchanged {
-			currentConfig = cloneConfig(entry.config)
-		}
+		serving := entry != nil && entry.runtimeEnabled && servesLocked(entry, s)
 		m.mu.RUnlock()
-		if !unchanged || !selected.MatchesConfig(currentConfig) {
-			return reviewedSendRefuse(ctx, "session_or_launch_changed", errReviewedSendChanged)
+		if !serving {
+			return reviewedSendRefuse(ctx, "session_ended", errReviewedSendChanged)
 		}
 		if err := bound.Recheck(ctx); err != nil {
 			var safe *reviewedSendRefusal
@@ -282,9 +277,7 @@ func (m *Manager) prepareReviewedSend(ctx context.Context, s *runtimeSession, na
 			}
 			return reviewedSendRefuse(ctx, "binding_changed", errReviewedSendChanged)
 		}
-		if current, ok := sendSchemaDigest(s, tool); !ok || current != digest {
-			return reviewedSendRefuse(ctx, "schema_changed", errReviewedSendChanged)
-		}
+
 		return nil
 	}}, nil
 }

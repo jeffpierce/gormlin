@@ -112,7 +112,7 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
   const continueModel = () => {
     setError('');
     try {
-      if (!models.inventory || !route || models.inventory.config_revision !== view?.config_revision) throw { code: 'onboarding_route_identity_unobserved' };
+      if (!models.inventory || !route) throw { code: 'onboarding_route_identity_unobserved' };
       modelDefault.choose(onboardingModelSelection(models.inventory, route, modelId, mode)); setStep('ollama');
     } catch (cause) { failure(cause); }
   };

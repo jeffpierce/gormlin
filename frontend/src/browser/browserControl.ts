@@ -204,8 +204,6 @@ export function useBrowserControl(): BrowserControlApi {
       ...(options?.answer_id === undefined ? {} : { answer_id: options.answer_id }),
       ...(options?.conversation_id === undefined ? {} : { conversation_id: options.conversation_id }),
       ...(options?.request_id === undefined ? {} : { request_id: options.request_id }),
-      ...(options?.request_revision === undefined ? {} : { request_revision: options.request_revision }),
-      ...(options?.session_save_revision === undefined ? {} : { session_save_revision: options.session_save_revision }),
       ...(options?.secure_session_generation === undefined ? {} : { secure_session_generation: options.secure_session_generation }),
       ...(options?.text === undefined ? {} : { text: options.text }),
       ...(options?.operation_id === undefined ? {} : { operation_id: options.operation_id }),

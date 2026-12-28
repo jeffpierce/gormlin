@@ -23,9 +23,7 @@ func qualifyNativeCatalog(ctx context.Context, query seam.NativeCatalogQuery, sn
 	if err != nil {
 		return candidate, err
 	}
-	if coordinate.HeadID != query.ExpectedHeadID || coordinate.Generation != query.ExpectedGeneration {
-		return candidate, nativeCatalogStale("head_changed", "The conversation head changed; prepare a fresh native catalog refresh.")
-	}
+
 	if len(pendingProviderAttempts(query.ConversationID)) != 0 {
 		return candidate, nativeCatalogUnavailable("provider_attempt_pending", "An unresolved provider attempt blocks native catalog refresh.")
 	}
@@ -46,8 +44,6 @@ func qualifyNativeCatalog(ctx context.Context, query seam.NativeCatalogQuery, sn
 	if !found {
 		return candidate, nativeCatalogUnavailable("head_native_session_missing", "The conversation's last turn left no native session to refresh.")
 	}
-	candidate = nativeCatalogCandidate{conversation: coordinate, attachment: attachment,
-		sourceReceipt: seam.OpaqueID(native.ReceiptID), sourceSession: native.Session.ProviderSessionID}
-	candidate.fingerprint, err = nativeCatalogFingerprint(query, snapshot, candidate.sourceReceipt, candidate.sourceSession)
-	return candidate, err
+	return nativeCatalogCandidate{conversation: coordinate, attachment: attachment,
+		sourceReceipt: seam.OpaqueID(native.ReceiptID), sourceSession: native.Session.ProviderSessionID}, nil
 }
