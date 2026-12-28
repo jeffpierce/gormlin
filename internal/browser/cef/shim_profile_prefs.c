@@ -1,7 +1,5 @@
 //go:build windows || darwin || linux
 
-#include <stdio.h>
-#include <stdlib.h>
 #include "shim_internal.h"
 #include "shim_proxy_relay.h"
 
@@ -111,20 +109,6 @@ void shim_profile_prefs_apply(cef_request_context_t* context) {
   set_bool_pref(context, "password_manager.biometric_authentication_filling", 1, &g_reauth);
   set_bool_pref(context, "download_bubble.partial_view_enabled", 0, &g_download_bubble);
   set_bool_pref(context, "safebrowsing.enabled", 0, &g_download_check);
-  if (getenv("GORMLIN_SCRATCH_RTC") != NULL && p_cef_value_create != NULL) {
-    unsigned short wn[64], wv[64];
-    cef_string_t name, text, error;
-    cef_value_t* value = p_cef_value_create();
-    int n = 0, m = 0, ok;
-    for (const char* p = "webrtc.ip_handling_policy"; *p; p++) wn[n++] = (unsigned char)*p;
-    for (const char* p = "default_public_interface_only"; *p; p++) wv[m++] = (unsigned char)*p;
-    shim_set_str(&name, wn, n);
-    shim_set_str(&text, wv, m);
-    memset(&error, 0, sizeof(error));
-    value->set_string(value, &text);
-    ok = context->base.set_preference(&context->base, &name, value, &error);
-    fprintf(stderr, "SCRATCH webrtc.ip_handling_policy set=%d\n", ok);
-  }
 }
 
 void shim_secure_prefs_apply(cef_request_context_t* context) {

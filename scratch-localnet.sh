@@ -26,42 +26,19 @@ idle)
   osascript -e 'tell application "Gormlin" to quit' || pkill -TERM -x gormlin
   sleep 8 ;;
 sites|webrtc)
-  [ "$how" = sites ] || launchctl setenv GORMLIN_SCRATCH_RTC 1
   data=$HOME/w/data; mkdir -p "$data"; printf '{"onboarding": "skipped"}' > "$data/gormlin.json"
   open dist/Gormlin.app --args --data-root "$data" --browser-mock-keychain --log-level=info
   sleep 15
   if [ "$how" = webrtc ]; then
-    turn=$(curl -s https://speed.cloudflare.com/turn-creds); echo "$turn" | cut -c1-120
-    cat > "$out/webrtc.html" <<X
-<title>webrtc</title><pre id=p style="font-size:17px;white-space:pre-wrap"></pre><script>
-const turn = $turn;
-X
-    cat >> "$out/webrtc.html" <<'X'
+    cat > "$out/webrtc.html" <<'X'
+<title>webrtc</title><pre id=p style="font-size:20px"></pre><script>
 const say = (t) => p.textContent += t + '\n';
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const relay = { iceServers: [turn].flat().map((t) => t.iceServers ?? t).flat(), iceTransportPolicy: 'relay' };
-const stun = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
-async function pair(name, config) {
-  const a = new RTCPeerConnection(config), b = new RTCPeerConnection(config), kinds = new Set();
-  let got = 'no message';
-  a.onicecandidate = (e) => { if (e.candidate?.candidate) { kinds.add(e.candidate.type + ' ' + e.candidate.address); b.addIceCandidate(e.candidate); } };
-  b.onicecandidate = (e) => { if (e.candidate?.candidate) a.addIceCandidate(e.candidate); };
-  b.ondatachannel = (e) => e.channel.onmessage = (m) => got = 'message arrived: ' + m.data;
-  const c = a.createDataChannel('x'); c.onopen = () => c.send('hello');
-  await a.setLocalDescription(); await b.setRemoteDescription(a.localDescription); await b.setLocalDescription(); await a.setRemoteDescription(b.localDescription);
-  await wait(10000);
-  say(`${name}: ${a.connectionState}, ${got}; addresses told to the page: ${[...kinds].join(', ') || 'none'}`);
-  if (name.startsWith('4')) return;
-  a.close(); b.close();
-}
-(async () => {
-  try { await pair('1 same page, no server', {}); await pair('2 same page, public address', stun); await pair('3 through a server', relay); } catch (e) { say('error ' + e); }
-  const a = new RTCPeerConnection(stun), b = new RTCPeerConnection(stun);
-  a.createDataChannel('x'); await a.setLocalDescription(); await b.setRemoteDescription(a.localDescription); await b.setLocalDescription();
-  await a.setRemoteDescription(b.localDescription);
-  await a.addIceCandidate({ sdpMid: '0', candidate: 'candidate:1 1 udp 2113937151 0b1c2d3e-1111-4222-8333-944455556666.local 50000 typ host' });
-  await wait(8000); say('4 the other side sent a .local address: added');
-})();
+const a = new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]}), b = new RTCPeerConnection();
+a.onicecandidate = (e) => { if (e.candidate) { say('a ' + e.candidate.candidate); b.addIceCandidate(e.candidate); } };
+b.onicecandidate = (e) => { if (e.candidate) { say('b ' + e.candidate.candidate); a.addIceCandidate(e.candidate); } };
+a.onconnectionstatechange = () => say('state ' + a.connectionState);
+a.createDataChannel('x');
+(async () => { await a.setLocalDescription(); await b.setRemoteDescription(a.localDescription); await b.setLocalDescription(); await a.setRemoteDescription(b.localDescription); })();
 </script>
 X
     set -- "$out/webrtc.html"
