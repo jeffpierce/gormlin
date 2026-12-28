@@ -33,7 +33,7 @@ jobs:
       - name: The screen as a person sees it
         run: mkdir -p "$RUNNER_TEMP/out/window" && swift tools/witness/mac-window.swift dist/Gormlin.app "$HOME/gormlin-witness-out/witness-window" "$RUNNER_TEMP/out/window"
       - if: always()
-        run: cp -R ~/gormlin-witness-out/witness-window/logs "$RUNNER_TEMP/out/window/logs"; ls -l ~/Downloads | tee "$RUNNER_TEMP/out/window/downloads-folder.txt"
+        run: log show --last 6m --style compact --predicate 'process == "nehelper" OR process == "UserNotificationCenter" OR eventMessage CONTAINS[c] "local network" OR eventMessage CONTAINS[c] "localnetwork"' > "$RUNNER_TEMP/out/window/localnet.txt" || true; cp -R ~/gormlin-witness-out/witness-window/logs "$RUNNER_TEMP/out/window/logs"; ls -l ~/Downloads | tee "$RUNNER_TEMP/out/window/downloads-folder.txt"
       - if: always()
         run: node tools/witness/ui-controls.mjs --limit-seconds 300 --scenarios web-popups --data-root "$HOME/gormlin-witness-out/witness-popups" --out "$RUNNER_TEMP/out"
       - if: always()
