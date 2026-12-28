@@ -1,0 +1,42 @@
+name: popup-run
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  popups:
+    name: linux-${{ matrix.code }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [before]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - if: matrix.code == 'before'
+        run: git checkout cb733a405 -- internal cmd
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb x11-utils imagemagick libx11-dev libxext-dev libglib2.0-dev
+          sh tools/witness/setup.sh
+          cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -a -m run && sh tools/build-linux.sh
+      - run: |
+          mkdir -p "$RUNNER_TEMP/out/x"
+          (n=100; while :; do import -display :90 -window root "$RUNNER_TEMP/out/x/$n.png" 2>/dev/null; xwininfo -display :90 -root -tree > "$RUNNER_TEMP/out/x/$n.txt" 2>/dev/null; n=$((n+1)); sleep 1; done) & loop=$!
+          node tools/witness/ui-controls.mjs --limit-seconds 400 --scenarios web-popups --data-root "$HOME/gormlin-witness-out/witness-popups" --out "$RUNNER_TEMP/out" --app-args "--debug=bridge,browser --log-level=info"; rc=$?
+          kill $loop; exit $rc
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.code }}
+          path: ${{ runner.temp }}/out
+          retention-days: 3
