@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -24,18 +23,8 @@ func (d *teamsDirectory) Snapshot(ctx context.Context) (teams.DirectorySnapshot,
 	if d == nil || d.config == nil || d.conversations == nil {
 		return teams.DirectorySnapshot{}, fmt.Errorf("teams: directory authority unavailable")
 	}
-	var observed configuredAgentRoutes
-	var err error
-	for attempt := 0; attempt < 4; attempt++ {
-		observed, err = readConfiguredAgentRoutes(ctx, d.config, d.conversations, true)
-		if !errors.Is(err, errConfiguredAgentRoutesStale) {
-			break
-		}
-	}
+	observed, err := readConfiguredAgentRoutes(ctx, d.config, d.conversations, true)
 	if err != nil {
-		if errors.Is(err, errConfiguredAgentRoutesStale) {
-			return teams.DirectorySnapshot{}, fmt.Errorf("teams: configured agent directory changed continuously during read: %w", err)
-		}
 		return teams.DirectorySnapshot{}, err
 	}
 	// Both owners advance monotonically. Their sum invalidates a preview when

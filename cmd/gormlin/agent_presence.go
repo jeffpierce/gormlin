@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -114,9 +113,7 @@ func (r *agentPresenceRuntime) nextRenewal() time.Time {
 func (r *agentPresenceRuntime) desired(ctx context.Context) (map[seam.OpaqueID]seam.StandingRoute, error) {
 	observed, err := readConfiguredAgentRoutes(ctx, r.configuration, r.store, false)
 	if err != nil {
-		if errors.Is(err, errConfiguredAgentRoutesStale) {
-			return nil, errPresenceConfigChanged
-		}
+
 		return nil, err
 	}
 	r.reportAgentRefusals(observed)
