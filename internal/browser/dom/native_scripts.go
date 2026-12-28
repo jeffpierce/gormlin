@@ -168,7 +168,7 @@ try {
   }
   var hazard="",reason="",cx=Math.round(rect.left+rect.width/2),cy=Math.round(rect.top+rect.height/2);
   if(rect.left<0||rect.top<0||rect.right>innerWidth||rect.bottom>innerHeight){
-    hazard="off-viewport";reason="target rectangle is outside the viewport";
+    hazard="off-viewport";reason="target rectangle "+[rect.left,rect.top,rect.right,rect.bottom].map(Math.round).join(",")+" (left,top,right,bottom) is outside the "+innerWidth+"x"+innerHeight+" viewport";
   }else if(el.disabled||el.getAttribute("aria-disabled")==="true"){
     hazard="disabled";reason="target is disabled";
   }else{
