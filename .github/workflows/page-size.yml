@@ -44,11 +44,17 @@ jobs:
           mkdir -p ~/.cache && tar -C ~/.cache -xzf build.tgz
           sudo apt-get update -q
           sudo apt-get install -yq xtrace xvfb libx11-dev libxext-dev libglib2.0-dev
+          dpkg -L xtrace | grep bin/
+          command -v x11trace || sudo ln -s "$(dpkg -L xtrace | grep bin/ | head -1)" /usr/local/bin/x11trace
+          x11trace --version
           sh tools/witness/setup.sh
           cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Starts
-        run: sh tools/witness/many-starts.sh agent-typing 120
+        run: |
+          mkdir -p ~/starts/smoke
+          node tools/witness/ui-controls.mjs --limit-seconds 200 --scenarios agent-typing --data-root ~/witness-smoke --out ~/starts/smoke --app-args '--debug=bridge,dag,goals,browser --log-level=info'
+          sh tools/witness/many-starts.sh agent-typing 120
       - if: always()
         uses: actions/upload-artifact@v4
         with:
