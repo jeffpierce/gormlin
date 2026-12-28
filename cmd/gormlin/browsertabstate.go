@@ -23,7 +23,6 @@ type browserTabState struct {
 	Secure                             bool
 	Private                            bool
 	AgentReadable                      bool
-	agentAccessRevision                uint64
 	privatePopupBlocked                bool
 	ZoomPercent                        int          // the browser's current zoom for this tab, 0 until read
 	FaviconURL                         string       // bounded shell-local image reference, "" until fetched

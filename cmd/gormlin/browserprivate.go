@@ -70,9 +70,6 @@ func (b *browserWiring) inheritPrivateTabAccessLocked(tab, opener *browserTabSta
 		allowed, openerID, cause = allow && opener.AgentReadable, opener.ID, ""
 	}
 	tab.Private, tab.AgentReadable = true, allowed
-	if !allowed {
-		b.signalPrivateAccessLocked(tab.ID)
-	}
 	args := []any{"module", "browser", "receipt", true, "tab_id", tab.ID,
 		"opener_tab_id", openerID, "from", "unset", "to", allowed, "source", source}
 	if cause != "" {
@@ -89,16 +86,8 @@ func (b *browserWiring) initializePrivateTabLocked(tab *browserTabState) {
 		allowed, revision = b.privateAgentsDefault()
 	}
 	tab.Private, tab.AgentReadable = true, allowed
-	if !allowed {
-		b.signalPrivateAccessLocked(tab.ID)
-	}
 	b.log.Info("browser private tab agent access changed", "module", "browser", "receipt", true,
 		"tab_id", tab.ID, "from", "unset", "to", allowed, "source", "admin_default", "config_revision", revision)
-}
-
-func (b *browserWiring) signalPrivateAccessLocked(tabID string) {
-	b.privateAccessRevision++
-	b.privateAccessChangedTab = tabID
 }
 
 // This operator-only route accepts the toggle from the matching private Home.
@@ -112,8 +101,6 @@ func (b *browserWiring) setPrivateAgentAccess(tabID string, allowed bool) error 
 	previous := tab.AgentReadable
 	if previous != allowed {
 		tab.AgentReadable = allowed
-		tab.agentAccessRevision++
-		b.signalPrivateAccessLocked(tab.ID)
 	}
 	b.mu.Unlock()
 	if previous != allowed {
@@ -138,19 +125,19 @@ func (b *browserWiring) logPrivateAgentRefusal(ctx context.Context, tool, tabID,
 		"tab_id", tabID, "cause", cause, "code", browsertools.CodePrivateTabAgentRefused, "operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID)
 }
 
-// The tab pointer and revision survive close and detect an off/on cycle.
-// Caller holds b.mu.
+// The tab pointer survives close. The check refuses a result when the person
+// has turned agent access off since. Caller holds b.mu.
 func (b *browserWiring) privateReadLocked(ctx context.Context, tool string, tab *browserTabState) (func() error, error) {
 	if tab == nil || !tab.Private {
 		return nil, nil
 	}
-	id, revision := tab.ID, tab.agentAccessRevision
+	id := tab.ID
 	if !tab.AgentReadable {
 		return nil, b.privateAgentRefusal(ctx, tool, id, "private_agent_access_off")
 	}
 	return func() error {
 		b.mu.Lock()
-		changed := tab.agentAccessRevision != revision
+		changed := !tab.AgentReadable
 		b.mu.Unlock()
 		if changed {
 			return b.privateAgentRefusal(ctx, tool, id, "private_agent_access_changed")
@@ -194,16 +181,27 @@ func savedPagePendingAction(action string) bool {
 	return true
 }
 
-// Projected tab lists are read under b.mu. Invalidate an in-flight list if
-// any private access changes before its final result is returned.
+// Projected tab lists are read under b.mu. A list is refused when the person
+// has turned agent access off for a private tab it may name.
 func (b *browserWiring) privateStripCheckLocked(ctx context.Context, tool string) func() error {
-	version := b.privateAccessRevision
+	var readable []*browserTabState
+	for _, tab := range b.tabs {
+		if tab.Private && tab.AgentReadable {
+			readable = append(readable, tab)
+		}
+	}
 	return func() error {
 		b.mu.Lock()
-		changed, tabID := b.privateAccessRevision != version, b.privateAccessChangedTab
+		turnedOff := ""
+		for _, tab := range readable {
+			if !tab.AgentReadable {
+				turnedOff = tab.ID
+				break
+			}
+		}
 		b.mu.Unlock()
-		if changed {
-			return b.privateAgentRefusal(ctx, tool, tabID, "private_agent_access_changed")
+		if turnedOff != "" {
+			return b.privateAgentRefusal(ctx, tool, turnedOff, "private_agent_access_changed")
 		}
 		return nil
 	}

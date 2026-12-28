@@ -8,8 +8,6 @@ type harnessCaptureState struct {
 	blocked           bool
 	changed           <-chan struct{}
 	privateBlockedTab string
-	privateChangedTab string
-	privateRevision   uint64
 }
 
 func (p *harnessSecureProbe) beginPrivate() (func() (string, string), string) {
@@ -23,8 +21,8 @@ func (p *harnessSecureProbe) beginPrivate() (func() (string, string), string) {
 	before := (*probe)()
 	return func() (string, string) {
 		after := (*probe)()
-		if before.privateRevision != after.privateRevision {
-			return after.privateChangedTab, "private_agent_access_changed"
+		if after.privateBlockedTab != "" {
+			return after.privateBlockedTab, "private_agent_access_changed"
 		}
 		return "", ""
 	}, before.privateBlockedTab
