@@ -19,10 +19,9 @@ type Caller struct {
 
 // CallRequest is one agent call after the family decoded its arguments.
 type CallRequest struct {
-	Tool     string
-	Input    json.RawMessage // nil means {}
-	Expected *seam.BrowserReadContext
-	Caller   Caller
+	Tool   string
+	Input  json.RawMessage // nil means {}
+	Caller Caller
 	// Progress receives host-authored audit snapshots before any possible page
 	// effect. It must not block; the tool layer uses it for immediate Stop.
 	Progress func(Audit)

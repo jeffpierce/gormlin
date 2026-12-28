@@ -30,10 +30,7 @@ func (s *Service) Prepare(ctx context.Context, req CallRequest) (Prepared, error
 		s.mu.Unlock()
 		return Prepared{}, fail(seam.CodeWebMCPUnavailable, cause, "")
 	}
-	if req.Expected != nil && *req.Expected != e.context {
-		s.mu.Unlock()
-		return Prepared{}, fail(seam.CodeWebMCPStaleContext, seam.WebMCPCauseExpectedContext, "")
-	}
+
 	rec := e.find(req.Tool)
 	if rec == nil {
 		count := len(e.tools)

@@ -23,17 +23,14 @@ type ListedTool struct {
 }
 
 // ListResult is the active tab's registry entry as the agent sees it.
-// ExecutionContext is the context to pin with expected_context; it is absent
-// when the tab has no entry.
 type ListResult struct {
-	TabID            string                   `json:"tab_id"`
-	Origin           string                   `json:"origin,omitempty"`
-	URL              string                   `json:"url"`
-	RegistryState    seam.WebMCPRegistryState `json:"registry_state"`
-	Cause            string                   `json:"cause,omitempty"`
-	ExecutionContext *seam.BrowserReadContext `json:"execution_context,omitempty"`
-	Tools            []ListedTool             `json:"tools"`
-	ObservedAt       time.Time                `json:"observed_at"`
+	TabID         string                   `json:"tab_id"`
+	Origin        string                   `json:"origin,omitempty"`
+	URL           string                   `json:"url"`
+	RegistryState seam.WebMCPRegistryState `json:"registry_state"`
+	Cause         string                   `json:"cause,omitempty"`
+	Tools         []ListedTool             `json:"tools"`
+	ObservedAt    time.Time                `json:"observed_at"`
 }
 
 // List reports the active tab's tools. A tab with no polyfill reporting is a
@@ -51,8 +48,7 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 		out.RegistryState = seam.WebMCPRegistryNone
 		out.Origin, out.URL, out.Cause = s.noneView(tab.URL, e)
 	} else {
-		ctx := e.context
-		out.Origin, out.URL, out.ExecutionContext = e.origin, s.redactURL(e.frameURL), &ctx
+		out.Origin, out.URL = e.origin, s.redactURL(e.frameURL)
 		out.RegistryState, out.Cause = e.state, e.unavailableCause()
 		recs = append(recs, e.tools...)
 	}

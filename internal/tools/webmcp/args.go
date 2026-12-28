@@ -11,12 +11,11 @@ import (
 // arguments is the decoded call of any action. Fields an action does not use
 // are refused for it, so the model learns the action's real shape.
 type arguments struct {
-	Action          string                   `json:"action"`
-	Tool            string                   `json:"tool"`
-	Input           json.RawMessage          `json:"input"`
-	ExpectedContext *seam.BrowserReadContext `json:"expected_context"`
-	Query           string                   `json:"query"`
-	Limit           int                      `json:"limit"`
+	Action string          `json:"action"`
+	Tool   string          `json:"tool"`
+	Input  json.RawMessage `json:"input"`
+	Query  string          `json:"query"`
+	Limit  int             `json:"limit"`
 }
 
 func argumentInvalid(field string) error {
@@ -37,7 +36,7 @@ func decodeArgs(raw json.RawMessage) (arguments, error) {
 	}
 	switch args.Action {
 	case "list":
-		if args.Tool != "" || args.Input != nil || args.ExpectedContext != nil || args.Query != "" || args.Limit != 0 {
+		if args.Tool != "" || args.Input != nil || args.Query != "" || args.Limit != 0 {
 			return arguments{}, argumentInvalid("list_takes_no_arguments")
 		}
 	case "call":
@@ -45,13 +44,10 @@ func decodeArgs(raw json.RawMessage) (arguments, error) {
 			return arguments{}, argumentInvalid("tool")
 		}
 		if args.Query != "" || args.Limit != 0 {
-			return arguments{}, argumentInvalid("call_takes_tool_input_expected_context")
-		}
-		if args.ExpectedContext != nil && !args.ExpectedContext.Valid() {
-			return arguments{}, argumentInvalid("expected_context")
+			return arguments{}, argumentInvalid("call_takes_tool_input")
 		}
 	case "sites":
-		if args.Tool != "" || args.Input != nil || args.ExpectedContext != nil {
+		if args.Tool != "" || args.Input != nil {
 			return arguments{}, argumentInvalid("sites_takes_query_limit")
 		}
 	default:

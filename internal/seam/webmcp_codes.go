@@ -13,7 +13,7 @@ const (
 	CodeWebMCPUnavailable Code = "ERR-WEBMCP-UNAVAILABLE"
 	// not_registered (Detail gives the tab's registered-tool count)
 	CodeWebMCPUnknownTool Code = "ERR-WEBMCP-UNKNOWN-TOOL"
-	// expected_context_mismatch, context_replaced
+	// context_replaced
 	CodeWebMCPStaleContext Code = "ERR-WEBMCP-STALE-CONTEXT"
 	// not_object, too_large, missing_required:<count>, type_mismatch:<name>,
 	// argument_invalid:<field>
@@ -63,7 +63,6 @@ const (
 
 	WebMCPCauseNotRegistered = "not_registered"
 
-	WebMCPCauseExpectedContext = "expected_context_mismatch"
 	WebMCPCauseContextReplaced = "context_replaced"
 
 	WebMCPCauseNotObject       = "not_object"
