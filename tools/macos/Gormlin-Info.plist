@@ -37,14 +37,15 @@
   </array>
   <key>NSHighResolutionCapable</key><true/>
   <!-- Privacy usage strings: the keys Chromium 156 ships for its embedded web features
-       (chrome/tools/build/mac/infoplist_strings_util.cc), with Chromium's reason text.
+       (chrome/tools/build/mac/infoplist_strings_util.cc), with Chromium's reason text,
+       except the one for the local network: Chromium's speaks of casting, which Gormlin has not.
        Without one, macOS TCC aborts the app the first time a page uses that resource
        (2026-11-06 11:19, the project lead's Mac: passkey creation -> Bluetooth -> SIGABRT). -->
   <key>NSAudioCaptureUsageDescription</key><string>Once Gormlin has access, websites will be able to ask you for access.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Once Gormlin has access, websites will be able to ask you for access.</string>
   <key>NSBluetoothPeripheralUsageDescription</key><string>Once Gormlin has access, websites will be able to ask you for access.</string>
   <key>NSCameraUsageDescription</key><string>Once Gormlin has access, websites will be able to ask you for access.</string>
-  <key>NSLocalNetworkUsageDescription</key><string>This will allow you to select from available devices and display content on them.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>A web page wants to connect to devices on your network, for example for a call.</string>
   <key>NSLocationUsageDescription</key><string>Once Gormlin has access, websites will be able to ask you for access.</string>
   <key>NSMicrophoneUsageDescription</key><string>Once Gormlin has access, websites will be able to ask you for access.</string>
   <key>NSWebBrowserPublicKeyCredentialUsageDescription</key><string>Once Gormlin has access, websites will be able to ask you for access.</string>
