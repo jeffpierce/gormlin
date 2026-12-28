@@ -31,12 +31,9 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
         try {
           const found: ChildResultCaptureRefusal[] = [];
           let after = 0;
-          let epoch = '';
           for (;;) {
-            const page = await client.readChildResultCaptureRefusals(parentConversationId, after, 100, epoch);
+            const page = await client.readChildResultCaptureRefusals(parentConversationId, after, 100);
             if (!live()) return;
-            if (!page.cursor_epoch || (epoch && epoch !== page.cursor_epoch)) throw new Error('The child failure history changed while it was read.');
-            epoch = page.cursor_epoch;
             found.push(...page.refusals);
             if (!page.has_more) break;
             if (page.through_sequence <= after) throw new Error('The child capture status cursor did not advance.');

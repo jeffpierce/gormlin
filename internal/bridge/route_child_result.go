@@ -50,7 +50,7 @@ func (r *Router) routeChildResult(env Envelope, deps Deps, log *slog.Logger) {
 		var err error
 		if env.SchemaVersion == SchemaChildResultCaptureRefusals && deps.ChildResultCaptureRefusals != nil {
 			out, err = deps.ChildResultCaptureRefusals.ReadChildResultCaptureRefusals(ctx, seam.ChildResultCaptureRefusalRequest{Endpoint: endpoint,
-				ParentConversationID: req.ParentConversationID, AfterSequence: req.AfterSequence, CursorEpoch: req.CursorEpoch, Limit: req.Limit})
+				ParentConversationID: req.ParentConversationID, AfterSequence: req.AfterSequence, Limit: req.Limit})
 		} else if env.SchemaVersion == SchemaChildResultObservation && deps.ChildResultObservations != nil {
 			out, err = deps.ChildResultObservations.ReadChildResultObservation(ctx, seam.ChildResultObservationRequest{Endpoint: endpoint, ResultID: req.ResultID, IncludeRun: req.IncludeRun})
 		} else if env.SchemaVersion == SchemaChildResultLabel && deps.ChildResultLabels != nil {
@@ -86,13 +86,13 @@ func (r *Router) routeChildResult(env Envelope, deps Deps, log *slog.Logger) {
 func validChildResultRequest(schema string, req seam.ChildResultReadRequest) bool {
 	switch schema {
 	case SchemaChildResultNavigation:
-		return req.ResultID != "" && req.ParentConversationID != "" && req.ParentMessageID != "" && req.AfterSequence == 0 && req.CursorEpoch == "" && req.Limit == 0 && !req.IncludeRun
+		return req.ResultID != "" && req.ParentConversationID != "" && req.ParentMessageID != "" && req.AfterSequence == 0 && req.Limit == 0 && !req.IncludeRun
 	case SchemaChildResultObservation:
-		return req.ResultID != "" && req.ParentConversationID == "" && req.ParentMessageID == "" && req.AfterSequence == 0 && req.CursorEpoch == "" && req.Limit == 0
+		return req.ResultID != "" && req.ParentConversationID == "" && req.ParentMessageID == "" && req.AfterSequence == 0 && req.Limit == 0
 	case SchemaChildResultLabel:
-		return req.ResultID != "" && req.ParentConversationID == "" && req.ParentMessageID == "" && req.AfterSequence == 0 && req.CursorEpoch == "" && req.Limit == 0 && !req.IncludeRun
+		return req.ResultID != "" && req.ParentConversationID == "" && req.ParentMessageID == "" && req.AfterSequence == 0 && req.Limit == 0 && !req.IncludeRun
 	case SchemaChildResultCaptureRefusals:
-		return req.ResultID == "" && !req.IncludeRun && req.ParentConversationID != "" && req.ParentMessageID == "" && req.AfterSequence >= 0 && len(req.CursorEpoch) <= 512 && req.Limit >= 0 && req.Limit <= 100
+		return req.ResultID == "" && !req.IncludeRun && req.ParentConversationID != "" && req.ParentMessageID == "" && req.AfterSequence >= 0 && req.Limit >= 0 && req.Limit <= 100
 	default:
 		return false
 	}

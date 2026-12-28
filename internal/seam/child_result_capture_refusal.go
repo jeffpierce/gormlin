@@ -30,7 +30,6 @@ type ChildResultCaptureRefusalRequest struct {
 	Endpoint             SurfaceEndpoint `json:"endpoint"`
 	ParentConversationID OpaqueID        `json:"parent_conversation_id"`
 	AfterSequence        int64           `json:"after_sequence,omitempty"`
-	CursorEpoch          OpaqueID        `json:"cursor_epoch,omitempty"`
 	Limit                int             `json:"limit,omitempty"`
 }
 
@@ -38,7 +37,6 @@ type ChildResultCaptureRefusalPage struct {
 	SchemaVersion   string                      `json:"schema_version"`
 	Refusals        []ChildResultCaptureRefusal `json:"refusals"`
 	ThroughSequence int64                       `json:"through_sequence"`
-	CursorEpoch     OpaqueID                    `json:"cursor_epoch"`
 	HasMore         bool                        `json:"has_more"`
 }
 
