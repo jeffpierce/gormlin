@@ -72,7 +72,7 @@ func (h *Host) SendAlert(ctx context.Context, destination seam.DiscordDestinatio
 
 func sameAlertDestination(a, b seam.DiscordDestination) bool {
 	return a.IntegrationID == b.IntegrationID && a.BotID == b.BotID && a.OperatorID == b.OperatorID &&
-		a.DMChannelID == b.DMChannelID && a.BindingRev == b.BindingRev && a.ConfigRev == b.ConfigRev
+		a.DMChannelID == b.DMChannelID && a.BindingRev == b.BindingRev
 }
 
 func alertText(kind seam.AlertEventKind) (string, string) {
