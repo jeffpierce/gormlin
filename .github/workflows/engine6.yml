@@ -1,0 +1,38 @@
+name: engine6
+on: push
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod, cache: false}
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get update -q; sudo apt-get install -yq llvm-18
+          mkdir -p "$RUNNER_TEMP/out"
+      - shell: bash -o pipefail {0}
+        run: |
+          go vet ./tools/ceffindscroll
+          o=$RUNNER_TEMP/out/engine.txt; T=$RUNNER_TEMP; D=/usr/lib/llvm-18/bin/llvm-objdump
+          b=https://cef-builds.spotifycdn.com; v=cef_binary_158.0.7%2Bg8900448%2Bchromium-158.0.8127.108
+          one() { # platform, archive, file, start, stop
+            mkdir "$T/$2"; curl -sSL "$b/${v}_$2.tar.bz2" | tar -xj -C "$T/$2" --strip-components=1
+            cp "$T/$2/Release/$3" "$T/engine"
+            { echo "######## $1"; echo '-- published'; $D -d --start-address=$4 --stop-address=$5 "$T/engine" | tail -n +7
+              go run ./tools/ceffindscroll $1 "$T/engine"
+              echo '-- shipped'; $D -d --start-address=$4 --stop-address=$5 "$T/engine" | tail -n +7
+              echo '-- every byte that differs in the whole file (offset, old, new; octal)'; cmp -l "$T/$2/Release/$3" "$T/engine"
+              echo '-- a second time'; go run ./tools/ceffindscroll $1 "$T/engine"; } >> $o 2>&1
+            rm -rf "$T/$2" "$T/engine"
+          }
+          one windows-x64 windows64_minimal libcef.dll 0x180306cc4 0x180306ce6
+          one linux-x64 linux64_minimal libcef.so 0x34a6c7f 0x34a6ca0
+          one macos-arm64 macosarm64_minimal 'Chromium Embedded Framework.framework/Chromium Embedded Framework' 0x382d94 0x382db4
+          echo "######## a wrong file" >> $o; go run ./tools/ceffindscroll linux-x64 go.mod >> $o 2>&1; cat $o
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: engine, path: "${{ runner.temp }}/out", retention-days: 5}
