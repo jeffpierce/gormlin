@@ -53,7 +53,8 @@ export function useConversationControllers(options: UseConversationControllersOp
       console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable', conversationId, 'effect: conversation list may be stale'));
   }, []);
   const journal = useConversationJournal(client, onCommittedHeadAdvanced, managedRecovery);
-  const { controllers, current, write, mutate: journalMutate, hydrate } = journal; const { mutate, setDraft: setDraftFor, storeFor: draftStore, notify: notifyDraft } = useConversationDraftStore(current, journalMutate);
+  const { controllers, current, write, mutate: journalMutate, hydrate } = journal; const activeID = useRef<string | null>(null);
+  const { mutate, setDraft: setDraftFor, giveTyped, storeFor: draftStore } = useConversationDraftStore(current, activeID, journalMutate);
   const draftAwareJournal = useMemo(() => ({ ...journal, mutate }), [journal, mutate]);
   const globalCounts = useGlobalWorkObservation(client, ready, controllers, write);
   const refresh = useCallback(async (context?: RecoveryContext) => {
@@ -92,7 +93,7 @@ export function useConversationControllers(options: UseConversationControllersOp
   }, [client]);
   const recoveryAttach = useMemo(() => managedRecovery ? createRecoveryAttach({ client, hydrate: journal.hydrate, readFrames: journal.readFrames,
     defer: journal.request }) : undefined, [client, managedRecovery, journal.hydrate, journal.readFrames, journal.request]);
-  const tabs = useConversationWindowTabs({ client, readyRef, setReady, current, write, mutate, hydrate,
+  const tabs = useConversationWindowTabs({ client, readyRef, setReady, current, activeID, giveTyped, write, mutate, hydrate,
     refresh, announce: announceTabs, managedRecovery, hydrateGuarded: managedRecovery ? journal.hydrateGuarded : undefined, park: journal.park, recoveryAttach });
   const { captureTabGuard } = tabs;
   const connection = useHostConnection({ client, views: options.recoveryViews,
@@ -100,7 +101,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     finishRecovery: () => { recoveryContext.current = undefined; journal.finishRecovery(); },
     prepareRecovery: context => { recoveryContext.current = context; journal.prepareRecovery(context); }, recoverTabs: tabs.recoverTabs, finishTabs: tabs.finishTabs, refreshCatalog: refresh,
     drainJournal: () => journal.drainRecovery(tabs.captureTabGuard()) });
-  const { activeId, activeID, select } = tabs;
+  const { activeId, select } = tabs;
   useBackgroundTabSignals(client, controllers, activeId, mutate, options.announce);
   const rename = useConversationRename(client, refresh);
   const transitioning = useRef(new Set<string>());
@@ -220,7 +221,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     preferenceTail.current = run.catch(() => undefined);
     await run;
   }, [captureTabGuard, client, current, mutate, write]);
-  const setDraft = useCallback((draft: string) => { const id = activeID.current; if (id !== null) setDraftFor(id, draft); }, [activeID, setDraftFor]);
+  const setDraft = useCallback((draft: string) => setDraftFor(activeID.current ?? '', draft), [activeID, setDraftFor]);
   const appendDraft = useCallback((text: string): boolean => {
     const id = activeID.current;
     if (id === null || !current.current[id]) return false;

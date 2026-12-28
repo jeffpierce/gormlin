@@ -36,6 +36,7 @@ import { dispatchComposerSend } from './composerSendAdmission';
 import { useComposerHistory } from './composer/useComposerHistory';
 import { ModelNeededNotice, useModelNeeded } from './ModelNeeded';
 
+const OPENING = 'Your chat is still opening. You can send this as soon as it is open.';
 const emptyDraftSnapshot = () => '';
 const emptyDraftSubscribe = () => () => undefined;
 
@@ -60,6 +61,7 @@ export const Composer = memo(function Composer({
   accessError = null,
   noHost,
   starting = false,
+  opening = false,
   onAttach,
   onImageFiles,
   onImagePasteFeedback,
@@ -116,12 +118,13 @@ export const Composer = memo(function Composer({
   const hasFailedImage = images.some((image) => image.state === 'failed' || image.state === 'aborted');
   const stopping = inbox?.stopNote?.state === 'stopping';
   const stopAction = inbox?.busy === true && !hasText && images.length === 0 && onStop !== undefined;
-  const needsModel = !selectedRouteModel && !modelChoicePending && !inbox?.busy && !(images.length === 0 && runsInShell(draft));
+  const needsModel = !opening && !selectedRouteModel && !modelChoicePending && !inbox?.busy && !(images.length === 0 && runsInShell(draft));
   const modelNeeded = useModelNeeded(needsModel);
-  const sendDisabled = stopAction ? noHost : noHost || (!hasText && !hasReadyImage) || hasBlockedImage;
+  const sendDisabled = stopAction ? noHost : noHost || opening || (!hasText && !hasReadyImage) || hasBlockedImage;
   const fieldState = noHost ? 'disabled' : hasText ? 'typed' : 'empty';
   const sendReason = stopAction ? undefined : noHost
     ? 'Send unavailable: no agent host is connected.'
+    : opening ? OPENING
     : needsModel ? 'Choose a model before sending.'
     : hasBlockedImage
         ? hasFailedImage ? 'Remove the failed attachment to send.' : 'Send unavailable: wait for attached files to finish, or remove them.'
@@ -136,9 +139,9 @@ export const Composer = memo(function Composer({
   const imageNotes = imageInputNotes(imageInput);
   const attachLabel = attachDisabled ? 'File attachments unavailable' : imageNotes ? `Attach file (${imageNotes.attach})` : 'Attach file';
   const interruptHint = inbox?.busy === true && !stopAction;
-  const hintText = starting ? '' : [interruptHint ? interruptHintText : '', structure === null ? '' : structureHintFor(structure, touchEnter)].filter(Boolean).join(' ');
+  const hintText = opening ? (hasText ? OPENING : '') : starting ? '' : [interruptHint ? interruptHintText : '', structure === null ? '' : structureHintFor(structure, touchEnter)].filter(Boolean).join(' ');
   const hintId = `${idPrefix}-hint`;
-  const sendDescribedBy = [sendReason === undefined ? '' : sendReasonId, hintText === '' ? '' : hintId].filter(Boolean).join(' ') || undefined;
+  const sendDescribedBy = [sendReason === undefined ? '' : sendReasonId, hintText === '' || opening ? '' : hintId].filter(Boolean).join(' ') || undefined;
 
   function observeFocus(point: ComposerFocusObservation['point'], pointerType: ComposerFocusObservation['pointer_type'], trusted: boolean): void {
     if (!trusted || onFocusObservation === undefined) return;

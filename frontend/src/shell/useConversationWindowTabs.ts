@@ -28,15 +28,22 @@ export function useConversationWindowTabs(options: {
   readonly readyRef: MutableRefObject<HostReady | null>;
   readonly setReady: Dispatch<SetStateAction<HostReady | null>>;
   readonly current: Current;
+  /** The chat on the screen, as it is right now. */
+  readonly activeID: MutableRefObject<string | null>;
+  /** Hands a chat the text typed while none was open. */
+  readonly giveTyped: (id: string) => void;
   readonly write: Writer;
   readonly mutate: (id: string, update: (item: ConversationController) => ConversationController) => void;
   readonly hydrate: (id: string) => Promise<void>;
   readonly refresh: () => Promise<ConversationCatalogEntry[]>;
   readonly announce: (text: string) => void;
 }) {
-  const { client, readyRef, setReady, current, write, mutate, hydrate, refresh, announce } = options;
+  const { client, readyRef, setReady, current, activeID, giveTyped, write, mutate, hydrate, refresh, announce } = options;
   const [activeId, setActiveID] = useState<string | null>(null);
-  const activeID = useRef<string | null>(null);
+  const show = useCallback((id: string | null) => {
+    if (id !== null) giveTyped(id);
+    activeID.current = id; setActiveID(id);
+  }, [activeID, giveTyped]);
   const [tabOrder, setTabOrder] = useState<readonly string[]>([]);
   const order = useRef<readonly string[]>([]);
   const [restoreFailures, setRestoreFailures] = useState<Readonly<Record<string, string>>>({});
@@ -83,14 +90,14 @@ export function useConversationWindowTabs(options: {
   /** Makes an already-open tab the active one. Opening a listed-only tab is select(); this is what it ends in. */
   const activateTab = useCallback((id: string) => {
     selectionEpoch.current += 1;
-    activeID.current = id; desiredActive.current = id; setActiveID(id);
+    desiredActive.current = id; show(id);
     mutate(id, (item) => ({ ...item, unread: 0, signal: null }));
     if (!order.current.includes(id)) {
       membershipIntents.current.push({ kind: 'open', id });
       setOrder([...order.current, id]);
     }
     save(order.current, id);
-  }, [mutate, save, setOrder]);
+  }, [mutate, save, setOrder, show]);
   const select = useCallback((id: string) => {
     const item = current.current[id];
     if (item?.attachment == null && !order.current.includes(id)) return;
@@ -153,12 +160,12 @@ export function useConversationWindowTabs(options: {
     for (const id of order.current) if (id !== desiredActive.current) options.park?.(id);
     finishRef.current = undefined;
     finishRef.current = await recovery.recover(context, openMutation, (active) => {
-      activeID.current = active; setActiveID(active); setSettled(true); setStateError(''); setRestoreFailures({});
+      show(active); setSettled(true); setStateError(''); setRestoreFailures({});
     }, (id) => {
       // The saved active tab is back and hydrated: show it now, the other tabs follow.
-      if (desiredActive.current === id) { activeID.current = id; setActiveID(id); }
+      if (desiredActive.current === id) show(id);
     }, true);
-  }, [options.managedRecovery, options.hydrateGuarded, options.park, recovery, openMutation, readyRef, setOrder]);
+  }, [options.managedRecovery, options.hydrateGuarded, options.park, recovery, openMutation, readyRef, setOrder, show]);
   /** After the chat has painted: saves the window's tab list and settles the strip. Nothing to do when recoverTabs already finished. */
   const finishTabs = useCallback(async () => {
     const finish = finishRef.current; finishRef.current = undefined;
@@ -167,9 +174,9 @@ export function useConversationWindowTabs(options: {
   const restore = useCallback(async () => {
     if (options.managedRecovery) throw new Error('Use recoverTabs(context) in managed mode.');
     await restoreTabs({ client, readyRef, current, write, hydrate, refresh, capture: recovery.capture, openMutation, save, setOrder,
-      setSettled, setStateError, setRestoreFailures, setActiveID, activeID, order, selectionEpoch, membershipIntents,
+      setSettled, setStateError, setRestoreFailures, show, order, selectionEpoch, membershipIntents,
       desiredActive, stateAvailable, restoring });
-  }, [client, current, hydrate, openMutation, readyRef, recovery, refresh, save, setOrder, write, options.managedRecovery]);
+  }, [client, current, hydrate, openMutation, readyRef, recovery, refresh, save, setOrder, show, write, options.managedRecovery]);
   useEffect(() => {
     let disposed = false;
     alive.current = true;
@@ -235,13 +242,13 @@ export function useConversationWindowTabs(options: {
     let nextActive = desiredActive.current;
     if (wasActive) {
       nextActive = nextOrder.find((item) => current.current[item]?.attachment != null && current.current[item]?.hydrated) ?? null;
-      desiredActive.current = nextActive; activeID.current = nextActive; setActiveID(nextActive);
+      desiredActive.current = nextActive; show(nextActive);
     }
     selectionEpoch.current += 1;
     save(nextOrder, nextActive);
     // Closing the open tab with only listed tabs left lands on its neighbour, opened the same way a click opens it.
     if (wasActive && nextActive === null && nextOrder.length > 0) void openRef.current(nextOrder[Math.min(Math.max(closedAt, 0), nextOrder.length - 1)]);
-  }, [current, mutate, save, setOrder]);
+  }, [current, mutate, save, setOrder, show]);
   forgetRef.current = forgetTab;
   const closeTab = useCallback(async (id: string) => {
     const guard = recovery.capture();
@@ -250,7 +257,7 @@ export function useConversationWindowTabs(options: {
     if (attachment) await client.conversationDetach({ attachment_id: attachment.attachment_id });
     guard.check(); forgetTab(id);
   }, [client, current, forgetTab, recovery, options.managedRecovery]);
-  return { recoverTabs, finishTabs, captureTabGuard: recovery.capture, activeId, activeID, tabOrder, openingIds, settled, select, openMutation, closeTab, forgetTab, retrySavedTab,
+  return { recoverTabs, finishTabs, captureTabGuard: recovery.capture, activeId, tabOrder, openingIds, settled, select, openMutation, closeTab, forgetTab, retrySavedTab,
     unavailableTabs: tabOrder.filter((id) => restoreFailures[id]).map((id) => ({
       id, title: current.current[id]?.title ?? `Conversation ${id.slice(0, 8)}`, reason: restoreFailures[id],
     })), stateError, retryRestore: restore };

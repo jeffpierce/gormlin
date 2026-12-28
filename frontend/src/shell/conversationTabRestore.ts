@@ -25,8 +25,9 @@ export interface TabRestoreDeps {
   readonly setSettled: Dispatch<SetStateAction<boolean>>;
   readonly setStateError: Dispatch<SetStateAction<string>>;
   readonly setRestoreFailures: Dispatch<SetStateAction<Readonly<Record<string, string>>>>;
-  readonly setActiveID: Dispatch<SetStateAction<string | null>>;
-  readonly activeID: Ref<string | null>; readonly order: Ref<readonly string[]>;
+  /** Puts a chat on the screen, or none. */
+  readonly show: (id: string | null) => void;
+  readonly order: Ref<readonly string[]>;
   readonly selectionEpoch: Ref<number>; readonly membershipIntents: Ref<MembershipIntent[]>;
   readonly desiredActive: Ref<string | null>; readonly stateAvailable: Ref<boolean>; readonly restoring: Ref<boolean>;
 }
@@ -106,7 +107,7 @@ async function installState(d: TabRestoreDeps, saved: WindowConversationState, e
     const ok = await resumeTab(first, () => { msResume = since(begun);
       attachEvent(d.client, ready, 'chat.restore.active_resumed', { ms: since(started) }, first); });
     if (ok && epoch === d.selectionEpoch.current && d.desiredActive.current === first && d.current.current[first]?.attachment) {
-      d.activeID.current = first; d.setActiveID(first);
+      d.show(first);
     }
     // ms is the whole open; the split says whether it went to the resume call, the hydrate read or the frame/choice/notice reads.
     attachEvent(d.client, ready, 'chat.restore.active_hydrated', { ok, transcript_messages: d.current.current[first]?.messages.length ?? 0,
@@ -123,9 +124,9 @@ async function installState(d: TabRestoreDeps, saved: WindowConversationState, e
   d.setSettled(true);
   const active = d.desiredActive.current;
   if (epoch === d.selectionEpoch.current && active && d.current.current[active]?.attachment) {
-    d.activeID.current = active; d.setActiveID(active);
+    d.show(active);
   } else if (epoch === d.selectionEpoch.current) {
-    d.activeID.current = null; d.setActiveID(null);
+    d.show(null);
   }
   // The catalog only names the dormant tabs and gives them a controller (coordinate, title) for the glyph and the later open.
   const rest = performance.now();
@@ -160,7 +161,7 @@ export async function restoreTabs(d: TabRestoreDeps): Promise<void> {
   });
   d.write((items) => items[boot.conversation_id] === undefined ? { ...items,
     [boot.conversation_id]: newController(boot, value.attachment ?? null, 'Main') } : items);
-  d.activeID.current = null; d.setActiveID(null);
+  d.show(null);
   try {
     const saved = await d.client.conversationWindowStateRead();
     guard.check();
@@ -172,7 +173,7 @@ export async function restoreTabs(d: TabRestoreDeps): Promise<void> {
     attachEvent(d.client, value, 'chat.restore.tabs_listed', { tabs: ids.length, opened: value.attachment ? 1 : 0, ms: since(started), fresh_window: true });
     if (epoch === d.selectionEpoch.current) d.desiredActive.current = boot.conversation_id;
     const active = d.desiredActive.current;
-    if (active && d.current.current[active]?.attachment) { d.activeID.current = active; d.setActiveID(active); }
+    if (active && d.current.current[active]?.attachment) d.show(active);
     if (value.attachment && ids.includes(boot.conversation_id)) d.save(ids, active);
     if (value.attachment) {
       attachEvent(d.client, value, 'chat.restore.active_resumed', { ms: since(started), fresh_window: true }, boot.conversation_id);
