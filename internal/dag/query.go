@@ -67,9 +67,7 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 	if err != nil {
 		return seam.DAGSnapshot{}, err
 	}
-	if err = s.qualifyHoldSnapshots(out.Holds); err != nil {
-		return seam.DAGSnapshot{}, err
-	}
+	s.qualifyHoldSnapshots(out.Holds)
 	if out.Run != nil {
 		for i := range out.Run.Tasks {
 			if out.Run.Tasks[i].EffectiveResultID, err = s.effectiveResultID(ctx, runProducer(out.Run, principal), out.Run.Tasks[i]); err != nil {
