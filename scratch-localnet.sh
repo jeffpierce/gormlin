@@ -41,7 +41,9 @@ sites)
   done
   ./answer Gormlin "Don't Allow" 80 "$out/sites-end.png"; quit gormlin
   call Allow gormlin-allowed
-  chrome chrome-plain; ./answer "Google Chrome" "Don't Allow" 40 "$out/chrome-plain-asked.png"; quit "Google Chrome" ;;
+  chrome chrome-plain; ./answer "Google Chrome" "Don't Allow" 30 "$out/chrome-plain-start.png"
+  echo "$(now) Chrome opens a website"; open -a "$chrome" https://example.com/
+  ./answer "Google Chrome" "Don't Allow" 30 "$out/chrome-plain-site.png"; screencapture -x "$out/chrome-plain-end.png"; quit "Google Chrome" ;;
 walk)
   # three minutes and more: it stays open and is looked at before it is quit
   perl -0pi -e 's|command\(12\) // Q|for i in 1...10 { sleep(10); see("11-wait-\\(i)", ["Board"]) }\ncommand(12) // Q|' tools/witness/mac-window.swift
