@@ -18,7 +18,9 @@ typedef struct shim_linux_native_t {
   unsigned long cursor_blue;
   Colormap cursor_colormap;
   int cursor_color_ready;
-  int x, y, width, height, visible, active;
+  int x, y, width, height, visible, active; /* pixels */
+  cef_rect_t asked; /* the caller's rectangle, DIP */
+  float scale;      /* pixels per DIP */
   int input_off; /* a page dialog blocks the page: no pointer input (shim_linux_focus.c) */
   int target_x, target_y, label_len, occlusion_count;
   int cursor_anchor_x, cursor_anchor_y;
