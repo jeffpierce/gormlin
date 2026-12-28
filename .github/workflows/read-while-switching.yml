@@ -1,0 +1,51 @@
+name: read-while-switching
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  walk:
+    name: ${{ matrix.code }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [with-fix, before]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - if: matrix.code == 'before'
+        run: git checkout 4a7cb28f7c549de1d96af777fbd80cab7cef06aa -- cmd internal
+      - id: tree
+        run: git add -A && echo "key=pkg-$(git write-tree | xargs -I{} git ls-tree {} cmd internal frontend go.mod tools/build-linux.sh | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+      - id: pkg
+        uses: actions/cache@v4
+        with:
+          path: ~/gormlin-pkg
+          key: ${{ steps.tree.outputs.key }}
+      - uses: ./.github/actions/go
+        if: steps.pkg.outputs.cache-hit != 'true'
+        with:
+          go: pinned
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb xdotool scrot libx11-dev libxext-dev libglib2.0-dev at-spi2-core dbus-x11
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sh tools/witness/setup.sh
+          cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+      - if: steps.pkg.outputs.cache-hit != 'true'
+        run: |
+          git switch -c walk-run && git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -m run
+          sh tools/build-linux.sh
+          mv "$(ls -d ~/.cache/gormlin-linux-build-*/package/Gormlin | tail -1)" ~/gormlin-pkg
+      - run: dbus-run-session -- node tools/witness/ui-controls.mjs --pkg "$HOME/gormlin-pkg" --limit-seconds 1200 --scenarios read-while-switching --data-root "$HOME/gormlin-witness-out/witness-read" --out "$RUNNER_TEMP/out"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.code }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7

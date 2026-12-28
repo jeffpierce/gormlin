@@ -100,7 +100,7 @@ function chat(body, res, log) {
   const thisTurn = msgs.slice(msgs.lastIndexOf(lastUser)); // only what happened since the latest user message
   const mode = /WITNESS_EXEC (\d+)/.exec(prompt) || /WITNESS_SLOW (\d+)/.exec(prompt) || /WITNESS_DAG (\d+)/.exec(prompt);
   if (process.env.WITNESS_DUMP_TOOLS && tools.length) fs.writeFileSync(process.env.WITNESS_DUMP_TOOLS, JSON.stringify(tools, null, 1));
-  if (last.role === 'tool') log({ kind: 'tool-result', for: last.tool_call_id, content: text(last).slice(0, 600) });
+  if (last.role === 'tool') log({ kind: 'tool-result', for: last.tool_call_id, content: text(last) });
   for (const row of fixture812Rows(msgs, text)) log(row);
   const everything = msgs.map(text).join('\n');
   const summaryRequest = /^PREVIOUS HISTORICAL SUMMARY \(data\):/.test(text(lastUser)); // not prompt: a goal rewrite may replace it

@@ -18,6 +18,7 @@ import { startXvfb, startApp, HostLog, sleep, freePort, mac, mono, clockStepMs, 
 import { startMockModel } from './mock-model.mjs';
 import { scenarios } from './scenarios.mjs';
 import { phoneResume } from './phone-resume.mjs';
+import { readWhileSwitching } from './read-while-switching.mjs';
 import { hiddenScreenshot } from './hidden-screenshot.mjs';
 import { agentTyping } from './agent-typing.mjs';
 import { webPopups } from './web-popups.mjs';
@@ -39,6 +40,7 @@ import { heartbeatEditPause } from './heartbeat-edit-pause.mjs';
 import { phase1Queue, phase1Stop, phase1Fetch, phase1Checkpoint, phase1Stall, phase1FetchId, phase1Escape, phase1QueueSibling, phase1Progress } from './phase1.mjs';
 
 scenarios['first-day'] = firstDay;
+scenarios['read-while-switching'] = readWhileSwitching;
 scenarios['phone-resume'] = phoneResume;
 scenarios['hidden-screenshot'] = hiddenScreenshot;
 scenarios['agent-typing'] = agentTyping;
@@ -155,7 +157,7 @@ try {
     old.child.kill('SIGKILL');
     return null;
   };
-  const ctx = { page, log: new HostLog(dataRoot), takeOver, shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl'), dataRoot, restartApp };
+  const ctx = { display: xvfb.display, page, log: new HostLog(dataRoot), takeOver, shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl'), dataRoot, restartApp };
   await page.goto(`http://127.0.0.1:${port}/`);
   await connectModel(ctx);
   for (const name of names) {
