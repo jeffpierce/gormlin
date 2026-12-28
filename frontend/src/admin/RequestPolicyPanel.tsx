@@ -115,7 +115,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
       let inventoryCauses: readonly string[] = [];
       if (refreshInventories) {
         try {
-          const refreshed = await refreshRequestPolicyInventories(client, next, forceInventories);
+          const refreshed = await refreshRequestPolicyInventories(client, forceInventories);
           inventoryNotes = refreshed.issues;
           inventoryNotices = refreshed.notices;
           inventoryCauses = refreshed.causes;

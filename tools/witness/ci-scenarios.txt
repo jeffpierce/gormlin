@@ -1,6 +1,7 @@
 # The scenarios CI runs (tools/witness/ci.sh), one per line.
 first-day
 work-folder
+typed-price
 stop
 background
 send-now

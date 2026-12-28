@@ -17,8 +17,8 @@ func (a *Authority) ResolveRequestTargets(ctx context.Context, config seam.Confi
 		return appendSaved(out, config, nil)
 	}
 	topology, err := a.topology.ReadProviderTopology(ctx)
-	if err != nil || topology.ConfigRevision != config.Revision {
-		out.Completeness, out.Reason = "partial", "Current provider topology does not match saved request-limit configuration."
+	if err != nil {
+		out.Completeness, out.Reason = "partial", "The provider accounts could not be read; request targets may be incomplete."
 		return appendSaved(out, config, nil)
 	}
 	accounts := make(map[string]seam.ProviderTopologyAccount, len(topology.Accounts))
@@ -58,9 +58,8 @@ func (a *Authority) ResolveRequestTargets(ctx context.Context, config seam.Confi
 		coordinate := modeldiscovery.RouteCoordinate{AccountID: seam.OpaqueID(route.AccountID),
 			RouteInstanceID: seam.OpaqueID(route.ID), RouteTypeID: seam.OpaqueID(route.TypeID),
 			RouteGeneration: route.Generation, CredentialReference: seam.CredentialReferenceID(route.CredentialID)}
-		observation, readErr := a.inventory.ReadRoute(ctx, config.Revision, coordinate)
-		if readErr != nil || !observation.Current || observation.Stale || observation.LastSuccess == nil ||
-			observation.RequestedConfigurationRevision != config.Revision || observation.RequestedRoute != coordinate {
+		observation, readErr := a.inventory.ReadRoute(ctx, topology.ConfigRevision, coordinate)
+		if readErr != nil || !observation.Current || observation.Stale || observation.LastSuccess == nil {
 			unknown++
 			continue
 		}

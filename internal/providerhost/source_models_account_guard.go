@@ -47,8 +47,8 @@ func newSourceModelsAccountListingGuard(minimumAge time.Duration) sourceModelsAc
 }
 
 // listAccount resolves the current route before consulting retention. Reuse is
-// scoped to that route instance and the reply keeps its original coordinates,
-// so consumers can see when a retained inventory predates a generation change.
+// scoped to that route instance at its present generation and credential: a list
+// from before either changed is read again, whatever else in the settings changed.
 func (c *SourceModelsCommand) listAccount(ctx context.Context,
 	request seam.SourceModelsRequest) ([]seam.ProviderModel, SourceModelsAccountRoute, seam.SourceModelsCause) {
 	if c.accounts == nil || (request.RouteInstanceID != "" && c.accountsExact == nil) {
@@ -81,7 +81,7 @@ func (c *SourceModelsCommand) guardedAccountListing(ctx context.Context,
 	guard.mu.Lock()
 	guard.ensureMaps()
 	retained, hasRetained := guard.retained[key]
-	if !request.Force && hasRetained && now.Sub(retained.completedAt) < guard.interval() {
+	if !request.Force && hasRetained && sameAccountRoute(retained.route, route) && now.Sub(retained.completedAt) < guard.interval() {
 		guard.mu.Unlock()
 		age := nonnegativeDuration(now.Sub(retained.completedAt))
 		c.logSuppressedListing(request, key, route, "minimum_interval", "retained", age, retained.cause, 0)

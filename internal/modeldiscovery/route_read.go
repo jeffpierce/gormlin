@@ -39,7 +39,7 @@ func (a *Authority) readRoute(ctx context.Context, revision uint64, route RouteC
 	a.mu.Lock()
 	active, busy := a.flights[route.RouteInstanceID]
 	a.mu.Unlock()
-	out.Refreshing = busy && active.Route != nil && *active.Route == route && active.Revision == revision
+	out.Refreshing = busy && active.Route != nil && *active.Route == route
 	m := &a.mem
 	m.mu.Lock()
 	latestScopes := m.routeMatches(route, revision, false, false)

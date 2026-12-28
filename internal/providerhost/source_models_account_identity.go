@@ -9,6 +9,12 @@ func sameAccountListingIdentity(a, b SourceModelsAccountRoute) bool {
 		a.CredentialGeneration == b.CredentialGeneration && a.BaseURL == b.BaseURL && a.Executable == b.Executable
 }
 
+// sameAccountRoute says whether a kept list still belongs to the route.
+func sameAccountRoute(a, b SourceModelsAccountRoute) bool {
+	return a.RouteTypeID == b.RouteTypeID && a.RouteGeneration == b.RouteGeneration &&
+		a.CredentialReferenceID == b.CredentialReferenceID
+}
+
 func accountFlightCause(same bool) string {
 	if same {
 		return "identical_request_in_flight"
