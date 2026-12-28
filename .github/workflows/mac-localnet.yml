@@ -47,3 +47,28 @@ jobs:
           name: look-${{ matrix.how }}
           path: ${{ runner.temp }}/out
           retention-days: 5
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb libx11-dev libxext-dev libglib2.0-dev imagemagick
+          sh tools/witness/setup.sh
+          cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: sh tools/build-linux.sh
+      - run: sh scratch-linux.sh "$RUNNER_TEMP/out"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: look-linux
+          path: ${{ runner.temp }}/out
+          retention-days: 5
