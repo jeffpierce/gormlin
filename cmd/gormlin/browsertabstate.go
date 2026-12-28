@@ -65,6 +65,7 @@ type browserTabState struct {
 	closeCause       string
 	reuseIntent      *tabHomeReuse
 	titlePending     bool          // a new document committed and has not yet reported its own title
+	documents        uint64        // main documents this tab has shown; a page read compares it
 	navigationIntent seam.OpaqueID // latest explicit host intent, not a native document token
 	adoption         *browserPopupAdoption
 	creation         *browserTabCreation

@@ -37,7 +37,7 @@ func (d cefDOM) MeasureContrast(ctx context.Context, selector string, expected *
 	if selector == "" || len(selector) > 1024 {
 		return dom.ContrastRead{}, &dom.NativeReadError{Code: "invalid_request"}
 	}
-	scope, err := d.currentAuditScope()
+	scope, err := d.auditScopeFor(ctx)
 	if err != nil {
 		return dom.ContrastRead{}, err
 	}
@@ -50,16 +50,8 @@ func (d cefDOM) MeasureContrast(ctx context.Context, selector string, expected *
 	if err != nil {
 		return dom.ContrastRead{}, err
 	}
-	if !d.auditScopeUnchanged(scope) {
-		return dom.ContrastRead{}, &dom.NativeReadError{Code: "stale_context"}
-	}
-	settledScope, err := d.currentAuditScope()
-	if err != nil {
-		return dom.ContrastRead{}, err
-	}
-	if settledScope.handle != scope.handle || settledScope.tabID != scope.tabID ||
-		settledScope.targetID != scope.targetID || settledScope.generation != scope.generation ||
-		settledScope.documentRevision != scope.documentRevision {
+	revision, same := d.auditPageUnchanged(scope)
+	if !same {
 		return dom.ContrastRead{}, &dom.NativeReadError{Code: "stale_context"}
 	}
 	var snap contrastSnapshot
@@ -70,7 +62,7 @@ func (d cefDOM) MeasureContrast(ctx context.Context, selector string, expected *
 		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano), Selector: selector,
 		Status: "partial", Foreground: snap.Foreground, TabID: scope.tabID,
 		TargetID: scope.targetID, Generation: scope.generation,
-		Revision: settledScope.revision, StartRevision: scope.revision,
+		Revision: revision, StartRevision: scope.revision,
 		DocumentRevision: scope.documentRevision}
 	if snap.Status != "found" {
 		result.Reason = snap.Status

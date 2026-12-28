@@ -22,12 +22,9 @@ type axPage struct {
 // parses the whole tree for a snapshot (no node cap). This rejects a replaced
 // tab/document; the tree and DOM metadata are still sampled sequentially.
 func (d cefDOM) ExtractAccessibility(ctx context.Context) (string, dom.AccessibilityExtraction, error) {
-	scope, err := d.currentAuditScope()
+	scope, err := d.auditScopeFor(ctx)
 	if err != nil {
 		return "", dom.AccessibilityExtraction{}, err
-	}
-	if binding, ok := browserTargetFromContext(ctx); ok && binding.handle != scope.handle {
-		return "", dom.AccessibilityExtraction{}, &dom.NativeReadError{Code: "stale_context"}
 	}
 	readCtx, cancel := context.WithTimeout(ctx, browsertools.AccessibilityReadBudget)
 	defer cancel()
@@ -41,7 +38,7 @@ func (d cefDOM) ExtractAccessibility(ctx context.Context) (string, dom.Accessibi
 	if json.Unmarshal([]byte(beforeRaw), &before) != nil || before.URL == "" {
 		return "", dom.AccessibilityExtraction{}, &dom.NativeReadError{Code: "result_type"}
 	}
-	if !d.auditScopeUnchanged(scope) {
+	if _, same := d.auditPageUnchanged(scope); !same {
 		return "", dom.AccessibilityExtraction{}, &dom.NativeReadError{Code: "stale_context"}
 	}
 	treeRaw, requestID, nativeSource, err := d.hostAdapter.host.ReadAXTree(readCtx, scope.handle)
@@ -56,14 +53,8 @@ func (d cefDOM) ExtractAccessibility(ctx context.Context) (string, dom.Accessibi
 	if json.Unmarshal([]byte(afterRaw), &after) != nil || after.URL == "" {
 		return "", dom.AccessibilityExtraction{}, &dom.NativeReadError{Code: "result_type"}
 	}
-	settledScope, err := d.currentAuditScope()
-	if err != nil {
-		return "", dom.AccessibilityExtraction{}, &dom.NativeReadError{Code: "stale_context"}
-	}
-	if afterContext != beforeContext || after.URL != before.URL ||
-		settledScope.handle != scope.handle || settledScope.tabID != scope.tabID ||
-		settledScope.targetID != scope.targetID || settledScope.generation != scope.generation ||
-		settledScope.documentRevision != scope.documentRevision {
+	revision, same := d.auditPageUnchanged(scope)
+	if afterContext != beforeContext || after.URL != before.URL || !same {
 		return "", dom.AccessibilityExtraction{}, &dom.NativeReadError{Code: "stale_context"}
 	}
 	result, err := dom.ParseAccessibilityFull(ctx, treeRaw, beforeContext, before.URL, after.Title, "")
@@ -81,7 +72,7 @@ func (d cefDOM) ExtractAccessibility(ctx context.Context) (string, dom.Accessibi
 		"request_id", requestID, "handle", scope.handle,
 		"tab_id", scope.tabID, "target_id", scope.targetID,
 		"generation", scope.generation, "start_revision", scope.revision,
-		"revision", settledScope.revision, "document_revision", scope.documentRevision,
+		"revision", revision, "document_revision", scope.documentRevision,
 		"browser_id", beforeContext.BrowserID, "frame_id", beforeContext.FrameID,
 		"renderer_id", beforeContext.RendererID, "context_id", beforeContext.ContextID,
 		"source_nodes", result.NodeCount, "content_bytes", result.ContentBytes, "tree_bytes", len(treeRaw))

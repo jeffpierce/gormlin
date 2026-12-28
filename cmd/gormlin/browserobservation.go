@@ -112,6 +112,7 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 		// The previous document's title is not this document's; observations
 		// report it unknown until the title callback arrives.
 		tab.titlePending = true
+		tab.documents++
 	}
 	if !activeHandleEvent && !resourceMatchesActive {
 		secure := tab.Secure

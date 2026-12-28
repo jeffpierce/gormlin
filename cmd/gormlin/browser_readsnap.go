@@ -113,15 +113,12 @@ func (d cefDOM) SnapshotOwner(ctx context.Context) (string, error) {
 	return visibleSnapshotOwner(handle), nil
 }
 
-// ExtractPage walks the active tab once, pinned to that tab, and refuses the
-// result if the tab or its document changed during the walk.
+// ExtractPage walks one tab once, pinned to that tab, and refuses the result
+// if that tab's document changed during the walk.
 func (d cefDOM) ExtractPage(ctx context.Context, req dom.ExtractRequest) (string, dom.Extraction, error) {
-	scope, err := d.currentAuditScope()
+	scope, err := d.auditScopeFor(ctx)
 	if err != nil {
 		return "", dom.Extraction{}, err
-	}
-	if binding, ok := browserTargetFromContext(ctx); ok && binding.handle != scope.handle {
-		return "", dom.Extraction{}, &dom.NativeReadError{Code: "stale_context"}
 	}
 	readCtx := withBrowserTarget(quietNativeReads(ctx), browserTargetBinding{handle: scope.handle,
 		targetID: scope.targetID, generation: scope.generation})
@@ -129,7 +126,7 @@ func (d cefDOM) ExtractPage(ctx context.Context, req dom.ExtractRequest) (string
 	if err != nil {
 		return "", dom.Extraction{}, err
 	}
-	if !d.auditScopeUnchanged(scope) {
+	if _, same := d.auditPageUnchanged(scope); !same {
 		return "", dom.Extraction{}, &dom.NativeReadError{Code: "stale_context"}
 	}
 	if d.wiring != nil && !d.wiring.tabPrivate(scope.handle) {
