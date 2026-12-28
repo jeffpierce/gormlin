@@ -20,6 +20,7 @@ import { scenarios } from './scenarios.mjs';
 import { phoneResume } from './phone-resume.mjs';
 import { hiddenScreenshot } from './hidden-screenshot.mjs';
 import { agentTyping } from './agent-typing.mjs';
+import { webDownloads, webPopups } from './web-popups.mjs';
 import { quitAfterFetch } from './quit-after-fetch.mjs';
 import { goalCountClosed } from './goal-count.mjs';
 import { phoneRetry } from './phone-retry.mjs';
@@ -32,6 +33,7 @@ import { archiveMonths } from './archive-months.mjs';
 import { composer, firstDay, setupShown, setupWalk } from './first-day.mjs';
 import { subagentReport, jobsLaterTurn } from './subagent-report.mjs';
 import { compactBrief } from './compact-brief.mjs';
+import { COMPACT_AUTO_WINDOW, compactAuto } from './compact-auto.mjs';
 import { workFolder } from './work-folder.mjs';
 import { boardClose, dagShortId, execMissingFolder, fileNameDownload } from './small-2.mjs';
 import { heartbeatEditPause } from './heartbeat-edit-pause.mjs';
@@ -43,6 +45,8 @@ scenarios['mac-first-run'] = macFirstRun;
 scenarios['phone-resume'] = phoneResume;
 scenarios['hidden-screenshot'] = hiddenScreenshot;
 scenarios['agent-typing'] = agentTyping;
+scenarios['web-popups'] = webPopups;
+scenarios['web-downloads'] = webDownloads;
 scenarios['quit-after-fetch'] = quitAfterFetch;
 scenarios['goal-count-closed'] = goalCountClosed;
 scenarios['phone-retry'] = phoneRetry;
@@ -56,6 +60,7 @@ scenarios['archive-months'] = archiveMonths;
 scenarios['subagent-report'] = subagentReport;
 scenarios['jobs-later-turn'] = jobsLaterTurn;
 scenarios['compact-brief'] = compactBrief;
+scenarios['compact-auto'] = compactAuto;
 scenarios['work-folder'] = workFolder;
 scenarios['board-close'] = boardClose;
 scenarios['file-name-download'] = fileNameDownload;
@@ -107,7 +112,7 @@ const { chromium } = createRequire(`${tools}/`)('playwright-core'); // npm i pla
 
 console.log(`pkg=${pkg}\ndata_root=${dataRoot}\nout=${outDir}\nscenarios=${names.join(',')}`);
 const xvfb = await startXvfb();
-const mock = await startMockModel({ logPath: path.join(outDir, 'mock-model.jsonl') });
+const mock = await startMockModel({ logPath: path.join(outDir, 'mock-model.jsonl'), window: names.includes('compact-auto') ? COMPACT_AUTO_WINDOW : 0 });
 // bridge, dag and goals log their route lines (request arrived / served / recorded) only when enabled,
 // and the default level is WARN, so the INFO receipts the harness waits for (remote listener
 // serving, controls, compaction) need --log-level=info.
@@ -151,11 +156,12 @@ try {
     const from = mono();
     app = await startApp({ pkg, dataRoot, port, display: xvfb.display, outDir, extraArgs: [...extraArgs, '--restart-running'] });
     while (!old.exited() && mono() - from < ms) await sleep(50);
+    console.log(`the old app's end: ${JSON.stringify(old.exited())}`);
     if (old.exited()) return Math.round(mono() - from);
     old.child.kill('SIGKILL');
     return null;
   };
-  const ctx = { page, log: new HostLog(dataRoot), takeOver, shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl'), dataRoot, restartApp };
+  const ctx = { page, display: xvfb.display, log: new HostLog(dataRoot), takeOver, shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl'), dataRoot, restartApp };
   await page.goto(`http://127.0.0.1:${port}/`);
   await connectModel(ctx);
   for (const name of names) {
