@@ -1,0 +1,61 @@
+name: popup-run
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  linux:
+    name: linux-after
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb x11-utils imagemagick libx11-dev libxext-dev libglib2.0-dev
+          sh tools/witness/setup.sh
+          cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: sh tools/build-linux.sh
+      - run: |
+          mkdir -p "$RUNNER_TEMP/out/x"
+          (n=100; while :; do import -display :90 -window root "$RUNNER_TEMP/out/x/$n.png" 2>/dev/null || true; xwininfo -display :90 -root -tree > "$RUNNER_TEMP/out/x/$n.txt" 2>/dev/null || true; n=$((n+1)); sleep 1; done) & loop=$!
+          rc=0; node tools/witness/ui-controls.mjs --limit-seconds 400 --scenarios web-popups --data-root "$HOME/gormlin-witness-out/witness-popups" --out "$RUNNER_TEMP/out" || rc=$?
+          kill $loop; exit $rc
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-after
+          path: ${{ runner.temp }}/out
+          retention-days: 3
+  mac:
+    name: mac-before
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: sh tools/witness/setup.sh
+      - run: |
+          git checkout cb733a405 -- internal cmd
+          rm -f internal/browser/cef/shim_download_keep.c internal/browser/cef/download_popup.go
+          git switch -c before && git -c user.name=ci -c user.email=ci@localhost commit -q -a -m run && sh tools/build-macos.sh
+      - run: mkdir -p "$RUNNER_TEMP/out/window" && swift tools/witness/mac-window.swift dist/Gormlin.app "$HOME/gormlin-witness-out/witness-window" "$RUNNER_TEMP/out/window" 2>&1 | tee "$RUNNER_TEMP/out/window/output.txt"
+      - if: always()
+        run: node tools/witness/ui-controls.mjs --limit-seconds 400 --scenarios web-popups --data-root "$HOME/gormlin-witness-out/witness-popups" --out "$RUNNER_TEMP/out" 2>&1 | tee "$RUNNER_TEMP/out/output.txt"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-before
+          path: ${{ runner.temp }}/out
+          retention-days: 3
