@@ -1,17 +1,12 @@
-# CI builds the app and tests the app. It does not run a test suite.
-#   build: the Windows product with its pinned CEF runtime, on the Go that go.mod
-#          pins and on the newest stable Go, then the packaged exe's sandbox.
-#   app:   the Linux product, then real buttons pressed in its UI (tools/witness)
-#          against a scripted local model, reading what the app did from its log.
-#   app-macos: the packaged Mac app (Apple Silicon), driven through the same scenarios,
-#          then opened, looked at and quit in its own window.
+# Scratch-only RAM pilot. Never merged: one hosted Windows job seeds an invented
+# profile, builds the packaged app, runs the pilot harness against it, and keeps
+# the evidence. The seeding step writes only under the runner's temp folder.
+# Tests are not run here; they are dispatched separately.
 name: ci
 
 on:
   push:
-    branches: [main] # a branch is tested by its pull request, once
-  pull_request:
-  workflow_dispatch:
+    branches: [scratch/ram-3410-pilot]
 
 permissions:
   contents: read
@@ -27,55 +22,70 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  # Stable Go is what a new user gets from Homebrew or go.dev: go.mod's go line is
-  # only a minimum, and Go 1.27 broke tools/wiregen unseen until a fresh clone
-  # failed on a friend's Mac (2026-12-01, gormlin_bugs:567).
-  build:
-    name: build (go ${{ matrix.go }})
+  ram-pilot:
+    name: ram pilot (windows, pinned go)
     runs-on: windows-latest
-    strategy:
-      # A red on one toolchain must not hide the other's result.
-      fail-fast: false
-      matrix:
-        go: [pinned, stable]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
+          # The exact pushed commit, not the branch tip another push may move.
+          ref: ${{ github.sha }}
           # buildversion needs a reachable v* tag; the default shallow clone has none.
           fetch-depth: 0
-      - id: go
-        uses: ./.github/actions/go
-        with:
-          go: ${{ matrix.go }}
+          persist-credentials: false
 
-      # .gitignore only stops untracked files; a forced add (git add -f) keeps an
-      # ignored path tracked for good. That is how 330 files of the .fucked trash
-      # folder reached main (2026-10-30..11-06). Any tracked path that .gitignore
-      # ignores fails here, except the few listed below that are tracked on purpose.
-      - name: No ignored path is tracked (git ls-files -ci)
+      - name: Echo and assert the checked-out commit
         shell: pwsh
         run: |
-          $allowed = @(
-            'contracts/catalog/lan-mobile.v1.md',
-            'internal/assets/dist/PLACEHOLDER.txt'
-          )
-          $tracked = @(git ls-files -ci --exclude-standard)
-          if ($LASTEXITCODE -ne 0) { throw "git ls-files failed: $LASTEXITCODE" }
-          $bad = @($tracked | Where-Object { $allowed -notcontains $_ -and $_ -notlike 'design/lan-mobile/*' })
-          if ($bad.Count -gt 0) {
-            $bad | Select-Object -First 50 | ForEach-Object { Write-Host "tracked but ignored: $_" }
-            throw "$($bad.Count) tracked path(s) are ignored by .gitignore; untrack them with git rm --cached"
-          }
-          Write-Host "tracked-but-ignored paths outside the allowlist: 0 (allowlisted: $($tracked.Count))"
+          $head = ((& git rev-parse HEAD) | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "git rev-parse HEAD failed: $LASTEXITCODE" }
+          Write-Output "HEAD $head"
+          if ($head -cne $env:GITHUB_SHA) { throw "checked out $head, but the pushed commit is $($env:GITHUB_SHA)" }
 
-      # Before Build: build.ps1 regenerates these views, so a check after it would
-      # compare the regenerated files with themselves.
-      - name: Committed wire views are current
-        run: go run ./tools/wiregen -check
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Cache off on purpose: this scratch job must not save a cache any other
+      # run could restore.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The seeded timestamps are read against a UTC billing day, so a runner in
+      # another time zone would shift them. RAM_DAY is read by later steps (and
+      # the pilot's env) and must not change while the profile is seeded.
+      - name: Pin the UTC billing day
+        shell: pwsh
+        run: |
+          $offset = (Get-TimeZone).BaseUtcOffset.TotalSeconds
+          if ($offset -ne 0) { throw "runner time zone is not UTC (offset $offset s); the seeded day would shift" }
+          $day = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
+          "RAM_DAY=$day" >> $env:GITHUB_ENV
+          Write-Output "RAM_DAY=$day"
+
+      # The template must not exist yet: ramseed refuses an existing root and
+      # prints its counts and sizes, which the pilot asserts against.
+      - name: Seed the invented RAM profile template
+        shell: pwsh
+        run: |
+          $template = Join-Path $env:RUNNER_TEMP 'ram-template'
+          go run ./tools/ramseed $template
+          if ($LASTEXITCODE -ne 0) { throw "tools/ramseed failed: $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $template -PathType Container)) { throw "tools/ramseed left no $template; refusing to run the pilot on an empty profile" }
+
+      # A rollover across midnight would leave the template on one billing day
+      # and the pilot on the next.
+      - name: Refuse a date rollover after seeding
+        shell: pwsh
+        run: |
+          $now = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
+          if ($now -cne $env:RAM_DAY) { throw "UTC day rolled from $($env:RAM_DAY) to $now while seeding" }
 
       # build.ps1 runs npm ci, builds the frontend bundle, fetches the pinned
-      # CEF SDK into its cache (tools/fetch-cef.ps1), stages the CEF runtime
-      # beside the exe, and links the product exe with cgo.
+      # CEF SDK into its own user cache (tools/fetch-cef.ps1), stages the CEF
+      # runtime beside the exe, and links the product exe with cgo.
       - name: Build (tools/build.ps1)
         shell: pwsh
         run: |
@@ -86,141 +96,32 @@ jobs:
           if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "tools/build.ps1 left no $exe; refusing to report an empty gate as green" }
           if ((Get-Item -LiteralPath $exe).Length -eq 0) { throw "$exe is empty; refusing to report an empty gate as green" }
 
-      - name: Packaged Windows renderer sandbox witness
-        if: matrix.go == 'pinned'
+      - name: Refuse a date rollover before launch
         shell: pwsh
-        timeout-minutes: 7
         run: |
-          $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
-          if ($LASTEXITCODE -ne 0) { throw 'could not resolve CEF SDK' }
-          $exe = "$PWD/dist/ci/gormlin.exe"
-          $reported = (& $exe '--version' | Out-String).Trim()
-          if ($LASTEXITCODE -ne 0 -or $reported -notmatch '^gormlin version (\S+)$') {
-            throw "Packaged version probe failed: $reported"
-          }
-          $buildVersion = $Matches[1]
-          $out = Join-Path $env:RUNNER_TEMP 'gormlin-sandbox-package'
-          $notices = @((Join-Path $sdk 'LICENSE.txt'), (Join-Path $sdk 'CREDITS.html'))
-          $package = @{ Version = '0.0.0-ci'; BuildVersion = $buildVersion; ExePath = $exe;
-            CefPath = "$PWD/dist/ci/cef"; CefNoticePaths = $notices; OutputDir = $out }
-          ./tools/release/package-windows.ps1 @package
-          $unpacked = Join-Path $out 'unpacked'
-          Expand-Archive -LiteralPath (Join-Path $out 'gormlin-0.0.0-ci-windows-x64.zip') -DestinationPath $unpacked
-          ./tools/windows/witness-cef-sandbox.ps1 -ExePath (Join-Path $unpacked 'gormlin.exe') -EvidencePath "$PWD/dist/ci/sandbox-evidence"
+          $now = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
+          if ($now -cne $env:RAM_DAY) { throw "UTC day rolled from $($env:RAM_DAY) to $now before launch" }
 
-      - name: Retain packaged Windows sandbox evidence
-        if: always() && matrix.go == 'pinned'
+      # The pilot copies the template to its own profile folder, runs the GUI for
+      # 395 s, samples process memory every 200 ms and checks the receipts it
+      # finds in the app's own JSONL log. It fails visibly and keeps the logs.
+      - name: Run the RAM pilot
+        shell: pwsh
+        run: |
+          $exe = "$PWD\dist\ci\gormlin.exe"
+          $template = Join-Path $env:RUNNER_TEMP 'ram-template'
+          $profile = Join-Path $env:RUNNER_TEMP 'ram-profile'
+          $evidence = "$PWD\dist\ram-evidence"
+          pwsh -NoProfile -File tools/windows/ram-pilot.ps1 -ExePath $exe -Template $template -Profile $profile -Evidence $evidence
+          if ($LASTEXITCODE -ne 0) { throw "tools/windows/ram-pilot.ps1 failed: $LASTEXITCODE" }
+
+      # Only the pilot's own evidence leaves the runner: no template, no profile,
+      # no seeded data.
+      - name: Retain the RAM pilot evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-cef-sandbox-evidence
-          path: |
-            dist/ci/build.log
-            dist/ci/sandbox-evidence/*.log
-            dist/ci/sandbox-evidence/*.jsonl
+          name: windows-ram-evidence
+          path: dist/ram-evidence
+          retention-days: 3
           if-no-files-found: ignore
-
-      - name: Frontend types
-        working-directory: frontend
-        run: npx tsc --noEmit
-
-      # Pull requests start from the cache main saved last. They do not save one:
-      # theirs would push main's out of the repository's 10 GB.
-      - name: Save the Go cache
-        if: github.event_name == 'push'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ steps.go.outputs.cache-path }}
-          key: ${{ steps.go.outputs.cache-prefix }}${{ github.sha }}
-
-  app:
-    name: app
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: go
-        uses: ./.github/actions/go
-        with:
-          go: pinned
-      - name: Display, browser and system libraries
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq xvfb libx11-dev libxext-dev libglib2.0-dev
-          sh tools/witness/setup.sh
-          cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
-          # Ubuntu 24.04 blocks the user namespaces Chromium's sandbox is made of.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Build (tools/build-linux.sh)
-        run: sh tools/build-linux.sh
-      - name: Save the Go cache
-        if: github.event_name == 'push'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ steps.go.outputs.cache-path }}
-          key: ${{ steps.go.outputs.cache-prefix }}${{ github.sha }}
-      - name: Test the app
-        timeout-minutes: 30
-        run: sh tools/witness/ci.sh
-      - name: Keep the logs and screenshots of what failed
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-failures
-          path: |
-            ~/gormlin-witness-out/failed
-            ~/gormlin-witness-out/witness-ci-*/logs
-      - name: Keep the pictures of the first day
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-first-day
-          path: ~/gormlin-witness-out/ci/first-day/*.png
-
-  app-macos:
-    name: app (macOS)
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: go
-        uses: ./.github/actions/go
-        with:
-          go: pinned
-      - name: Browser that presses the buttons
-        run: sh tools/witness/setup.sh
-      - name: Build (tools/build-macos.sh)
-        run: sh tools/build-macos.sh
-      - name: Save the Go cache
-        if: github.event_name == 'push'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ steps.go.outputs.cache-path }}
-          key: ${{ steps.go.outputs.cache-prefix }}${{ github.sha }}
-      - name: Test the app
-        timeout-minutes: 30 # less than the job's, so that the logs below are still kept
-        # A pull request is checked out without a branch, and the Mac app sits inside
-        # the checkout: Jobs start no worker where there is no branch to land on.
-        run: git switch -c ci-app && sh tools/witness/ci.sh
-      - name: Keep the logs and screenshots of what failed
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-macos-failures
-          path: |
-            ~/gormlin-witness-out/failed
-            ~/gormlin-witness-out/witness-ci-*/logs
-      - name: Keep the window check's picture and logs, and the answers about the work folder
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-macos-window
-          path: |
-            ~/gormlin-witness-out/ci/mac-window
-            ~/gormlin-witness-out/witness-ci-mac-window/logs
-            ~/gormlin-witness-out/ci/work-folder
-      - name: Keep the pictures of the first day
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-macos-first-day
-          path: ~/gormlin-witness-out/ci/first-day/*.png
