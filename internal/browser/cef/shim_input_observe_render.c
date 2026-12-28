@@ -159,7 +159,8 @@ void shim_input_observe_install(cef_browser_t* browser, read_context_slot_t* slo
   cef_v8value_t *factory = NULL, *callback = NULL, *arm = NULL;
   cef_v8exception_t* exception = NULL;
   cef_string_t code, url, name;
-  if (shim_webmcp_browser_kind(browser) != WEBMCP_KIND_PAGE || !context->enter(context))
+  int kind = shim_webmcp_browser_kind(browser);
+  if ((kind != WEBMCP_KIND_PAGE && kind != WEBMCP_KIND_AGENT) || !context->enter(context))
     return;
   shim_set_str(&code, input_observer_factory, shim_utf16_length(input_observer_factory));
   shim_set_str(&url, SHIM_UTF16_LITERAL("gormlin://input/observer.js"), 27);
