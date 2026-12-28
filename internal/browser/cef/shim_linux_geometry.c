@@ -14,6 +14,26 @@ unsigned int shim_linux_return_keycode(void) {
   return dpy ? (unsigned int)XKeysymToKeycode(dpy, XK_Return) : 0;
 }
 
+/* Chromium learns the page's size from its own window (CEF's), in DIP. */
+static int page_window_size(int handle, int w, int h) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  cef_browser_t* browser = slot ? slot->browser : NULL;
+  if (!browser) return 0;
+  browser->base.add_ref(&browser->base); /* the lookup takes this reference */
+  cef_browser_view_t* view = p_cef_browser_view_get_for_browser(browser);
+  if (!view) return 0;
+  cef_window_t* window = view->base.get_window(&view->base);
+  view->base.base.release(&view->base.base);
+  if (!window) return 0;
+  cef_display_t* screen = window->get_display(window);
+  float scale = screen ? screen->get_device_scale_factor(screen) : 1.0f;
+  if (screen) screen->base.release(&screen->base);
+  cef_size_t size = {(int)(w / scale + 0.5f), (int)(h / scale + 0.5f)};
+  window->base.base.set_size(&window->base.base, &size);
+  window->base.base.base.release(&window->base.base.base);
+  return 1;
+}
+
 int shim_linux_set_bounds(int handle, int x, int y, int w, int h) {
   shim_linux_native_t* state = shim_linux_native(handle);
   Display* dpy = display();
@@ -26,6 +46,7 @@ int shim_linux_set_bounds(int handle, int x, int y, int w, int h) {
   int old_width = state->width, old_height = state->height;
   if (state->geometry_revision > 2 && state->geometry_revision % 2) h -= 1; /* scratch: every later request is a real resize */
   state->x = x; state->y = y; state->width = w; state->height = h;
+  if (!page_window_size(handle, w, h)) { fprintf(stderr, "PAGESIZE no_cef_window handle=%d\n", handle); return 0; }
   XMoveResizeWindow(dpy, state->browser, shim_linux_browser_x(state), y,
                     (unsigned int)w, (unsigned int)h);
   XRaiseWindow(dpy, state->browser);
