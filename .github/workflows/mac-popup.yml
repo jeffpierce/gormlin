@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [with-fix, without-fix]
+        code: [with-fix, without-fix, no-window]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,6 +24,11 @@ jobs:
       - run: sh tools/witness/setup.sh
       - if: matrix.code == 'without-fix'
         run: git checkout f58139b08 -- internal/browser/cef
+      - if: matrix.code == 'no-window'
+        run: |
+          perl -0pi -e 's/(static int popup_native_window_create\([^{]*\{)/$1\n  return popup_window_failed(entry, NULL, "forced_by_test");/' internal/browser/cef/shim_mac_popup_window_darwin.m
+          perl -0pi -e 's/(uint64_t profile, cef_browser_view_t\* view, int w, int h, const char\*\* cause\) \{)/$1\n  if (window_kind == SHIM_WINDOW_POPUP) { *cause = "forced_by_test"; return NULL; }/' internal/browser/cef/shim_mac_page_create_darwin.m
+          git diff --stat; git diff | grep -c '^+.*forced_by_test'
       - run: git switch -c popups && git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -a -m run && sh tools/build-macos.sh
       - name: The screen as a person sees it
         run: mkdir -p "$RUNNER_TEMP/out/window" && swift tools/witness/mac-window.swift dist/Gormlin.app "$HOME/gormlin-witness-out/witness-window" "$RUNNER_TEMP/out/window"
