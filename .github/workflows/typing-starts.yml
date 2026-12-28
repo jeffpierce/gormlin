@@ -1,0 +1,88 @@
+name: typing-starts
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libx11-dev libxext-dev libglib2.0-dev
+          sh tools/build-linux.sh
+          cd ~/.cache && tar -czhf "$RUNNER_TEMP/build.tgz" gormlin-linux-build-*/package
+      - if: runner.os == 'macOS'
+        run: git switch -c typing && sh tools/build-macos.sh && tar -czf "$RUNNER_TEMP/build.tgz" dist/Gormlin.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.os }}
+          path: ${{ runner.temp }}/build.tgz
+          retention-days: 3
+  starts:
+    needs: build
+    name: ${{ matrix.os }} ${{ matrix.n }} busy=${{ matrix.busy }} x${{ matrix.starts }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, n: 1, busy: 0, starts: 120}
+          - {os: ubuntu-24.04, n: 2, busy: 0, starts: 120}
+          - {os: ubuntu-24.04, n: 3, busy: 0, starts: 120}
+          - {os: ubuntu-24.04, n: 4, busy: 0, starts: 120}
+          - {os: ubuntu-24.04, n: 5, busy: 0, starts: 120}
+          - {os: ubuntu-24.04, n: 6, busy: 0, starts: 120}
+          - {os: ubuntu-24.04, n: 7, busy: 8, starts: 80}
+          - {os: ubuntu-24.04, n: 8, busy: 8, starts: 80}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-${{ matrix.os }}
+      - if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/.cache && tar -C ~/.cache -xzf build.tgz
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb libx11-dev libxext-dev libglib2.0-dev
+          sh tools/witness/setup.sh
+          cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os == 'macOS'
+        run: tar -xzf build.tgz && sh tools/witness/setup.sh
+      - name: Starts
+        run: |
+          pass=0; fail=0
+          half=$(( ${{ matrix.starts }} / 2 ))
+          for n in $(seq 1 ${{ matrix.busy }}); do yes > /dev/null & done; trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+          for i in $(seq 1 ${{ matrix.starts }}); do
+            if [ "$i" = $((half+1)) ]; then echo "fading page: passed $pass failed $fail; now the plain page"; sed -i.bak 's/form{animation:in 1.5s}//' tools/witness/agent-typing.mjs; ! grep -q 'animation:in' tools/witness/agent-typing.mjs; fi
+            out="$RUNNER_TEMP/one"; data="$HOME/gormlin-witness-out/witness-typing"; rm -rf "$out" "$data"; mkdir -p "$out"
+            if node tools/witness/ui-controls.mjs --limit-seconds 90 --scenarios agent-typing --data-root "$data" --out "$out" > "$out/output.txt" 2>&1; then pass=$((pass+1)); keep="$RUNNER_TEMP/out/ok-$i"; else fail=$((fail+1)); keep="$RUNNER_TEMP/out/FAILED-$i"; echo "start $i FAILED"; grep -aE '^(page|model|scenario)' "$out/output.txt" || tail -5 "$out/output.txt"; fi
+            grep -ac 'without waiting for the page' "$out/gormlin.log.jsonl" | sed "s/^/start $i read without frames: /" | grep -v ': 0' || true
+            mkdir -p "$RUNNER_TEMP/out"
+            case "$keep" in *ok-1|*ok-20|*ok-41|*ok-60|*FAILED*) mv "$out" "$keep" ;; esac
+          done
+          echo "passed $pass failed $fail"; test "$fail" = 0
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: starts-${{ matrix.os }}-${{ matrix.n }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7
