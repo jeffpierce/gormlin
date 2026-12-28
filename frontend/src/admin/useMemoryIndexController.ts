@@ -136,7 +136,7 @@ export function useMemoryIndexController(client: HostClient | null, memory: Memo
       setLoading(false);
       pendingRef.current = null;
       setPending(null);
-      if (databaseRef.current !== targetDatabase) { setError('The selected database changed before this command settled; refresh that database to inspect the retained run.'); return; }
+      if (databaseRef.current !== targetDatabase) return;
       if (!('action' in payload) && preparationStopTarget.current?.runID === next.run_id && preparationStopTarget.current.database === targetDatabase) { void read(); return; }
       const observation = { database: next.database, run: next };
       statusRef.current = observation;

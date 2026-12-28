@@ -239,7 +239,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
   const { olderLeft, reading: readingOlder, error: olderError, showMore } = recentPages;
   const recentMore = { more: split.recentTotal > split.recent.length || olderLeft, reading: readingOlder, error: olderError,
     showMore: () => showMore(split.recentTotal) };
-  return { ...split, recentMore, loading: readClient !== client, busy, stopErrors, stop, goalAction, fileBusy, fileErrors, archived, setupJobs, setupReading, rosterLoading, acknowledgeSetup,
+  return { ...split, recentMore, loading: readClient !== client, busy, stopErrors, stop, goalAction, fileBusy, fileErrors, archived, setupReading, rosterLoading, acknowledgeSetup,
     retryFile: (key: string) => { const failed = failedFiles.current.get(key); if (failed) void fileAction(failed.row, failed.verb); },
     archive: (row: BoardRow) => fileAction(row, 'Archive'), remove: (row: BoardRow) => fileAction(row, 'Delete') };
 }

@@ -114,10 +114,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
       return recoverChoice(id, epoch ?? -1, 'The effort change', code);
     }
     const latest = current.current[id];
-    if (latest === undefined) return;
-    if (latest.modelChoiceEpoch !== epoch || saved.revision < latest.modelChoiceRevision) {
-      throw new Error('The effort change was superseded by a newer choice. Review the current saved state.');
-    }
+    if (latest === undefined || latest.modelChoiceEpoch !== epoch || saved.revision < latest.modelChoiceRevision) return;
     mutate(id, (item) => observedModelChoice(item, saved));
   }, [activeID, client, current, enqueue, mutate, recoverChoice]);
 
@@ -136,10 +133,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
       return recoverChoice(id, epoch ?? -1, 'The context window change', code);
     }
     const latest = current.current[id];
-    if (latest === undefined) return;
-    if (latest.modelChoiceEpoch !== epoch || saved.revision < latest.modelChoiceRevision) {
-      throw new Error('The context window change was superseded by a newer choice. Review the current saved state.');
-    }
+    if (latest === undefined || latest.modelChoiceEpoch !== epoch || saved.revision < latest.modelChoiceRevision) return;
     mutate(id, (item) => observedModelChoice(item, saved));
   }, [activeID, client, current, enqueue, mutate, recoverChoice]);
 

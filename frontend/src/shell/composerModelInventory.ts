@@ -1,7 +1,6 @@
 import type { HostClient } from '../bridge/client';
 import type { ProviderTopology, ProviderTopologyRoute } from '../bridge/generated/providers.gen';
 import type { SourceModelsCause, SourceModelsReply } from '../bridge/generated/providers.gen';
-import { throwReadFailures, type ReadGuard } from '../bridge/stateTopic';
 import type { RouteCoordinate, RouteObservation, SourceModelsReadReply } from '../bridge/generated/providers.gen';
 import { modelInventoryCauseText, modelInventoryReuseText } from '../bridge/modelInventoryText';
 export interface Inventory {
@@ -208,42 +207,4 @@ export function projectRetainedComposerInventory(view: ProviderTopology, route: 
         unavailableReason: reason, retry: stale || Boolean(reason),
         reuseNote: stale ? 'Using a stale retained model list.'
             : snapshot.refreshing ? 'Using the retained model list; a listing is in progress.' : 'Using the retained model list.' };
-}
-
-/** Reads every displayed topology route, including disabled/unavailable routes.
- * No store writes, discovery, local-age shortcut or publication. The caller must
- * check its guard again inside each eventual state updater.
- */
-export async function readComposerModels(client: HostClient, freshTopology: ProviderTopology,
-    prior: ReadonlyMap<string, Inventory>, guard: Pick<ReadGuard, 'check'>) {
-    guard.check();
-    const view = freshTopology;
-    // Async closures also capture synchronous client throws as settled failures.
-    const configRead = (async () => { guard.check(); return client.readConfig(); })();
-    const routeReads = view.routes.map(async route => {
-        guard.check();
-        const retained = await client.readSourceModels({
-            config_revision: view.config_revision, route: coordinateOf(route)
-        });
-        guard.check();
-        return [route.route_instance_id, projectRetainedComposerInventory(view, route, retained,
-            prior.get(route.route_instance_id))] as const;
-    });
-    const [configResult, rows] = await Promise.all([
-        Promise.allSettled([configRead]), Promise.allSettled(routeReads)
-    ]);
-    guard.check();
-    const errors: unknown[] = [];
-    const config = configResult[0];
-    if (config.status === 'rejected') errors.push(config.reason);
-    else if (config.value.revision !== view.config_revision)
-        errors.push(new ComposerModelsReadFailure('config_revision_mismatch', undefined, config.value));
-    for (const row of rows) if (row.status === 'rejected') errors.push(row.reason);
-    throwReadFailures(errors);
-    // Narrowing here is explicit; all failures above have already been propagated.
-    if (config.status !== 'fulfilled') throw config.reason;
-    const inventories = new Map<string, Inventory>();
-    for (const row of rows) if (row.status === 'fulfilled') inventories.set(...row.value);
-    return { view, config: config.value, inventories,
-        retry: [...inventories.values()].some(value => value.retry) };
 }
