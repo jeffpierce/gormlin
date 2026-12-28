@@ -73,11 +73,11 @@ func (h *Host) captureRenderer(ctx context.Context, handle Handle) (capture.Resu
 	if err != nil {
 		return capture.Result{}, h.captureTargetRefused(handle, "cef_target_after", err)
 	}
-	if after != before {
+	if after.browserID != before.browserID || after.view != before.view {
 		err := &capture.Error{Code: "target_changed", Stage: "cef_target_validation"}
 		h.log.Warn("cef.capture.refused", "module", moduleBrowser, "receipt", true, "handle", handle,
 			"browser_id", before.browserID, "source", "platform_capture", "stage", err.Stage,
-			"cause", "native browser lifetime or geometry changed during capture")
+			"cause", "another native browser took the tab during capture")
 		return capture.Result{}, err
 	}
 	result.Metadata.BrowserID = int64(before.browserID)
@@ -86,7 +86,7 @@ func (h *Host) captureRenderer(ctx context.Context, handle Handle) (capture.Resu
 	result.Metadata.RendererTargetBoundsUnit = captureBoundsUnit()
 	result.Metadata.StartedAt = started
 	result.Metadata.CompletedAt = time.Now().UTC()
-	result.Metadata.Consistency = "same_native_browser_lifetime_and_geometry_before_after; DOM_and_pixels_not_atomic"
+	result.Metadata.Consistency = "same_native_browser_lifetime_before_after; DOM_and_pixels_not_atomic"
 	h.log.Info("cef.capture.observed", "module", moduleBrowser, "receipt", true,
 		"handle", handle, "browser_id", before.browserID,
 		"view", before.view, "native_child", before.nativeChild, "geometry_revision", before.geometryRevision,
