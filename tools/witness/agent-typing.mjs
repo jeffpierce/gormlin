@@ -10,7 +10,8 @@ import { sendPrompt, report, untilLine, untilTrue } from './scenarios.mjs';
 // reads back (or receives) another field's text cannot pass for its own.
 const TEXTS = { note: 'Hallo Österreich, schöne Grüße 🙂', rich: 'Grüße aus Zürich, größte Freude 🎉', name: 'Müller-Weiß, Käthe, Zoë 🚀' };
 const FIELDS = Object.keys(TEXTS);
-const PAGE = `<!doctype html><meta charset="utf-8"><title>typing</title><form id="form"><textarea id="note"></textarea>
+// The page fades in: Chromium discards a click on a new page that has drawn nothing yet, so the first text was lost (gormlin_bugs:838).
+const PAGE = `<!doctype html><meta charset="utf-8"><title>typing</title><style>@keyframes in{from{opacity:0}to{opacity:1}} form{animation:in 1.5s}</style><form id="form"><textarea id="note"></textarea>
   <div id="rich" contenteditable style="border:1px solid; height:40px"></div><input id="name"><button>Send</button></form><script>
   const at = (id) => document.getElementById(id), events = [];
   let sent = 0, submits = 0;
