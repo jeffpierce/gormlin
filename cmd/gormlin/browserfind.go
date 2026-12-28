@@ -37,7 +37,7 @@ func (b *browserWiring) findInPage(ctx context.Context, query string, forward, n
 		} else {
 			find = &tabFind{BrowserFind: seam.BrowserFind{Query: query}}
 			if old != nil {
-				find.Partial, find.probed = old.Partial, old.probed
+				find.Partial, find.unloaded, find.probed = old.unloaded, old.unloaded, old.probed
 			}
 		}
 	}

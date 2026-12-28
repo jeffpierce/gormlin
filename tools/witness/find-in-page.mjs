@@ -10,7 +10,7 @@ import { report, untilLine, untilTrue } from './scenarios.mjs';
 const HITS = { 120: 'first', 300: 'second', 700: 'last' };
 const lines = Array.from({ length: 900 }, (_, i) => `<p>Line ${i + 1}. ${HITS[i + 1] ? `Here a <b id="${HITS[i + 1]}">heron</b> stands, the ${HITS[i + 1]} one.` : 'Plain words.'}</p>`).join('');
 const page = (name, style, body, script = '') => `<!doctype html><meta charset="utf-8"><title>${name}</title>
-  <style>body { margin: 0; background: #14161b; color: #d6d9e0; font: 16px/24px sans-serif } p { margin: 0; padding: 0 16px } ${style}</style>${body}<script>${script}
+  <style>body { margin: 0; background: #14161b; color: #d6d9e0; font: 16px/24px sans-serif } p { margin: 0; padding: 0 16px } ${style}</style>${body}<script>onerror = (what) => { navigator.sendBeacon('/state', JSON.stringify({ page: '${name}', seen: [], error: what })); };</script><script>${script}
   setInterval(() => { const seen = [...document.querySelectorAll('b')].filter((b) => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }).map((b) => b.id);
     navigator.sendBeacon('/state', JSON.stringify({ page: '${name}', seen, selected: String(getSelection()), own: document.title, end: (window.box ? box.scrollHeight - box.clientHeight - box.scrollTop : 0) })); }, 100);</script>`;
 // A long chat: 400 rows of different heights in a scroller, only those near its visible part in the document. It stands
@@ -39,11 +39,12 @@ const PAGES = {
 
 export async function findInPage(ctx) {
   if (mac) { console.log('find-in-page: Linux only, xdotool presses the keys'); return; }
+  const states = {}; // what each page said last; a page in the background goes on reporting
   let state = {};
   const server = http.createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req.setEncoding('utf8')) body += chunk;
-    if (req.url === '/state') { state = JSON.parse(body); return res.end(); }
+    if (req.url === '/state') { const said = JSON.parse(body); Object.assign(states[said.page] ??= {}, said); return res.end(); }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(PAGES[req.url] || '');
   });
   await new Promise((up) => server.listen(0, '127.0.0.1', up));
@@ -54,7 +55,8 @@ export async function findInPage(ctx) {
   // Opens a page in a tab of its own, as a link from another program does, and clicks into it.
   const open = async (name) => {
     spawn(path.join(ctx.pkg, 'gormlin'), ['--data-root', ctx.dataRoot, `http://127.0.0.1:${server.address().port}/${name}`], { env, stdio: 'ignore' });
-    await untilTrue(() => state.page === name, 30000, `the page ${name}`);
+    await untilTrue(() => states[name], 30000, `the page ${name}`);
+    state = states[name];
     await sleep(1500);
     const [, id] = /(\d+)/.exec(x('search', '--onlyvisible', '--name', '^Gormlin$'));
     const [, left, top, width, height] = /X=(-?\d+)\s+Y=(-?\d+)[\s\S]*WIDTH=(\d+)\s+HEIGHT=(\d+)/.exec(x('getwindowgeometry', '--shell', id)).map(Number);

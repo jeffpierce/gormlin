@@ -26,7 +26,8 @@ const (
 // tabFind is one tab's search in the find bar.
 type tabFind struct {
 	seam.BrowserFind
-	probed bool // the page was asked whether it holds only a part of its rows
+	probed   bool // the page was asked whether it holds only a part of its rows
+	unloaded bool // it does; Partial says so until this text was looked for everywhere
 	// stop ends the running search through the rows and returns once it has ended; nil when none runs.
 	stop func()
 }
@@ -60,7 +61,7 @@ func (b *browserWiring) probeFindRows(handle cef.Handle, find *tabFind) {
 		return
 	}
 	b.mu.Lock()
-	find.Partial = answer.Partial
+	find.Partial, find.unloaded = answer.Partial, answer.Partial
 	b.mu.Unlock()
 	b.postState()
 }
@@ -97,10 +98,10 @@ func (b *browserWiring) walkRows(ctx context.Context, handle cef.Handle, find *t
 		return "failed", err
 	}
 	if !answer.Partial { // everything is loaded: Chromium goes round by itself
-		b.setFind(func() { find.Partial = false })
+		b.setFind(func() { find.Partial, find.unloaded = false, false })
 		return "all_loaded", host.Find(ctx, handle, query, forward, true)
 	}
-	b.setFind(func() { find.Partial, find.Searching = true, true })
+	b.setFind(func() { find.Partial, find.unloaded, find.Searching = true, true, true })
 	b.postState()
 	// The old marks go, and with them Chromium's place in the old rows.
 	if err := host.Find(ctx, handle, "", true, true); err != nil {
@@ -128,7 +129,7 @@ func (b *browserWiring) walkRows(ctx context.Context, handle cef.Handle, find *t
 		}
 		if *steps == 1 && read.Empty {
 			// Nothing was drawn where nothing stood: an ordinary page with an empty stretch.
-			b.setFind(func() { find.Partial, find.Searching = false, false })
+			b.setFind(func() { find.Partial, find.unloaded, find.Searching = false, false, false })
 			if _, err := back("", nil); err != nil {
 				return "failed", err
 			}
