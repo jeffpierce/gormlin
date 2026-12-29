@@ -167,13 +167,16 @@ func (w *rowsWalk) run(ctx context.Context) (string, error) {
 		}
 		unread = unread || read.Waiting || read.Unread // rows that did not come in time, or a part out of reach
 		if moved.Done || read.Done || empty == findRowsEmpty {
+			if unread { // the matches of the loaded part are still there
+				if err := w.back(); err != nil {
+					return "failed", err
+				}
+				return "not_all_read", w.goRound(ctx, true)
+			}
 			w.b.mu.Lock()
 			w.find.Count, w.find.Active, w.find.Done = 0, 0, true
-			w.find.searched, w.find.Unread = true, unread
+			w.find.searched, w.find.Unread = true, false
 			w.b.mu.Unlock()
-			if unread {
-				return "not_all_read", w.back()
-			}
 			return "nowhere", w.back()
 		}
 	}

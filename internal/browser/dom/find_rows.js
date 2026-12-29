@@ -12,20 +12,25 @@
   const pictures = 'img,video,canvas,svg,iframe,object,embed,input,textarea,select,button';
   const edges = (box) => { const top = box === root ? 0 : box.getBoundingClientRect().top + box.clientTop; return { top, bottom: top + box.clientHeight }; };
   // Every text node with something in it and every picture, with its place on the screen. An empty spacer is neither.
+  // pinned is what keeps its place while the box scrolls: a heading at the top, a message box at the bottom. It is no row.
   const contents = (box) => {
     const all = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    let pin = null;
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
       const text = n.nodeType === Node.TEXT_NODE;
+      if (pin && !pin.contains(n)) pin = null;
+      if (!pin && !text && /sticky|fixed/.test(getComputedStyle(n).position)) pin = n;
       if (text ? !/\S/.test(n.data) : !n.matches(pictures)) continue;
       const r = (text ? n.parentElement : n).getBoundingClientRect();
-      if (r.height > 0) all.push({ node: n, text, top: r.top, bottom: r.bottom });
+      if (r.height > 0) all.push({ node: n, text, pinned: pin !== null, top: r.top, bottom: r.bottom });
     }
     return all;
   };
-  // The tallest stretch from top to bottom in which nothing stands.
+  const rowTexts = (all) => all.filter((c) => c.text && !c.pinned);
+  // The tallest stretch from top to bottom in which no row stands.
   const hole = (all, top, bottom) => {
     let widest = 0, at = top;
-    for (const c of all.slice().sort((a, b) => a.top - b.top)) { if (c.top > at) widest = Math.max(widest, Math.min(c.top, bottom) - at); at = Math.max(at, c.bottom); if (at >= bottom) return widest; }
+    for (const c of all.filter((c) => !c.pinned).sort((a, b) => a.top - b.top)) { if (c.top > at) widest = Math.max(widest, Math.min(c.top, bottom) - at); at = Math.max(at, c.bottom); if (at >= bottom) return widest; }
     return Math.max(widest, bottom - at);
   };
   // Where the box can stand: a reversed one counts from 0 down.
@@ -52,24 +57,24 @@
   if (op === 'start') {
     const all = scrollers(), box = all.find(seenByPerson);
     if (!box) return answer({ partial: false });
-    const texts = contents(box).filter((c) => c.text), last = texts[dir > 0 ? texts.length - 1 : 0];
+    const drawn = contents(box), texts = rowTexts(drawn), last = texts[dir > 0 ? texts.length - 1 : 0];
     // Rows get their real height only when they are drawn, so the same scroll place shows another row afterwards: the
     // place is kept as a row and how far below the top edge it stood.
     const top = edges(box).top, seen = texts.filter((c) => c.bottom > top), first = seen.find((c) => c.node.data.trim().length > 7) ?? seen[0];
     window[KEY] = { box, origin: box.scrollTop, first: first?.node.data, below: first ? first.top - top : 0, moved: 0, turned: false, before: 0, step: 0,
       limit: 1.25 * box.scrollHeight + box.clientHeight, // once round; a quarter more, for rows whose height was only estimated
-      nodes: texts.map((c) => c.node), swaps: false, edge: last?.node, edgeText: last?.node.data, drawn: '' };
+      rows: new Map(texts.map((c) => [c.node, c.node.data])), swaps: false, ending: false, pinned: new Set(drawn.filter((c) => c.text && c.pinned).map((c) => c.node.data)), edge: last?.node, edgeText: last?.node.data, drawn: '' };
     // What this search does not read: another such pane, and the unloaded rows of a frame.
     const frames = [...document.querySelectorAll('iframe,frame')].some((f) => f.clientHeight >= 100 && f.checkVisibility());
     return answer({ partial: true, unread: all.length > 1 || frames });
   }
   const s = window[KEY];
-  if (!s || !s.box.isConnected) return answer({ done: true });
+  if (!s || !s.box.isConnected || s.box.clientHeight === 0) return answer({ done: true, unread: true }); // the page took it away
   const { box } = s, view = edges(box);
   const scroll = (top) => box.scrollTo({ top, behavior: 'instant' });
   // How far the remembered row stands from its place; null when it is not drawn.
   const astray = (all) => {
-    const by = all.filter((c) => c.text && c.node.data === s.first).map((c) => c.top - view.top - s.below);
+    const by = rowTexts(all).filter((c) => c.node.data === s.first).map((c) => c.top - view.top - s.below);
     return by.length ? by.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a)) : null;
   };
   if (op === 'back') {
@@ -85,15 +90,15 @@
   const edge = () => {
     if (!s.edge) return null;
     if (box.contains(s.edge) && s.edge.data === s.edgeText) return s.edge;
-    const alike = contents(box).filter((c) => c.text && c.node.data === s.edgeText);
+    const alike = rowTexts(contents(box)).filter((c) => c.node.data === s.edgeText);
     return alike.length ? alike[dir > 0 ? 0 : alike.length - 1].node : null;
   };
   if (op === 'move') {
     const before = box.scrollTop, far = box.scrollHeight - box.clientHeight, low = reversed(box) ? -far : 0;
-    s.drawn = '';
+    s.drawn = ''; s.ending = false;
     if (dir > 0 ? before >= low + far - 1 : before <= low + 1) {
       if (s.turned) return answer({ done: true });
-      s.turned = true; s.edge = null; s.before = before; s.step = 0;
+      s.turned = s.ending = true; s.edge = null; s.before = before; s.step = 0;
       scroll(dir > 0 ? low : low + far);
       return answer({});
     }
@@ -112,14 +117,21 @@
   s.drawn = here;
   if (!settled) return answer({ waiting: true });
   if (!s.swaps) {
-    // Rows that left the document and rows that came. A page that has everything in it keeps them all.
-    const now = new Set(all.filter((c) => c.text).map((c) => c.node)), then = new Set(s.nodes);
-    s.swaps = s.nodes.filter((n) => !now.has(n)).length + [...now].filter((n) => !then.has(n)).length > 2;
+    // Rows that left the document, rows that came, and elements that now hold another row. A page that has everything in
+    // it keeps them all.
+    const now = new Map(rowTexts(all).map((c) => [c.node, c.node.data])), other = (a, b) => [...a].filter(([n, data]) => b.get(n) !== data).length;
+    s.swaps = other(s.rows, now) + other(now, s.rows) > 2;
     if (!s.swaps && Math.abs(box.scrollTop - s.before) < 1) return answer({ done: true, unread: true }); // the page put its scroller back
     if (!s.swaps) return answer({ same: true, waiting: empty });
-    s.nodes = [];
+    s.rows = null;
   }
   if (empty) return answer({ waiting: true });
+  if (s.ending) {
+    // Rows that turn out higher than estimated move the end away from where the jump went.
+    const far = box.scrollHeight - box.clientHeight, end = dir > 0 ? (reversed(box) ? -far : 0) : reversed(box) ? 0 : far;
+    if (Math.abs(box.scrollTop - end) > 1) { s.drawn = ''; scroll(end); return answer({ waiting: true }); }
+    s.ending = false;
+  }
   const by = astray(all);
   if (by !== null) { s.origin = box.scrollTop + by; s.round = s.turned; }
   const middle = (view.top + view.bottom) / 2, away = (n) => { const r = n.parentElement.getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - middle); };
@@ -133,9 +145,9 @@
   const letters = [], places = [];
   const fold = (c) => c.normalize('NFKD').replace(/\p{M}|\u00ad/gu, '').toLowerCase().replace(/\s/g, ' ');
   const block = (n) => { let e = n.parentElement; while (e !== box && getComputedStyle(e).display.startsWith('inline')) e = e.parentElement; return e; };
-  let fresh = all.filter((c) => c.text && c.node.parentElement.checkVisibility({ visibilityProperty: true })).map((c) => c.node);
-  const known = edge();
-  if (known) { const at = fresh.indexOf(known); if (at >= 0) fresh = dir > 0 ? fresh.slice(at + 1) : fresh.slice(0, at); }
+  const shown = all.filter((c) => c.text && c.node.parentElement.checkVisibility({ visibilityProperty: true })), known = edge(), at0 = known ? shown.findIndex((c) => c.node === known) : -1;
+  const next = shown.filter((c, i) => (c.pinned ? !s.pinned.has(c.node.data) : at0 < 0 || (dir > 0 ? i > at0 : i < at0)));
+  const fresh = next.map((c) => c.node), rows = rowTexts(next);
   let previous = null;
   for (const n of fresh) {
     const b = block(n);
@@ -159,9 +171,10 @@
     return answer({ waiting: true });
   }
   // A list corrects its place when rows turn out higher than estimated, so it is the rows that show whether a step was one.
-  if (s.step > 0 && !fresh.length && (box.scrollTop - s.before) * dir < 1) return answer({ done: true, unread: true }); // the page put its scroller back
+  if (s.step > 0 && !rows.length && (box.scrollTop - s.before) * dir < 1) return answer({ done: true, unread: true }); // the page put its scroller back
   s.moved += s.step;
-  if (fresh.length) { s.edge = fresh[dir > 0 ? fresh.length - 1 : 0]; s.edgeText = s.edge.data; }
+  if (rows.length) { s.edge = rows[dir > 0 ? rows.length - 1 : 0].node; s.edgeText = s.edge.data; }
+  for (const c of next) if (c.pinned) s.pinned.add(c.node.data);
   // Once round: past the row the search began at. Its place in pixels is known only when it was drawn again.
   if (s.moved > s.limit) return answer({ done: true, unread: true }); // a list without an end
   return answer({ done: Boolean(s.round) && (box.scrollTop - s.origin) * dir >= box.clientHeight });
