@@ -23,6 +23,7 @@ import { agentTyping } from './agent-typing.mjs';
 import { subagentClick } from './subagent-click.mjs';
 import { webDownloads, webPopups } from './web-popups.mjs';
 import { quitAfterFetch } from './quit-after-fetch.mjs';
+import { findInPage } from './find-in-page.mjs';
 import { goalCountClosed } from './goal-count.mjs';
 import { phoneRetry } from './phone-retry.mjs';
 import { goalMoveBackground } from './goal-move-background.mjs';
@@ -52,6 +53,7 @@ scenarios['subagent-click'] = subagentClick;
 scenarios['web-popups'] = webPopups;
 scenarios['web-downloads'] = webDownloads;
 scenarios['quit-after-fetch'] = quitAfterFetch;
+scenarios['find-in-page'] = findInPage;
 scenarios['goal-count-closed'] = goalCountClosed;
 scenarios['phone-retry'] = phoneRetry;
 scenarios['goal-move-background'] = goalMoveBackground;
@@ -175,7 +177,7 @@ try {
     old.child.kill('SIGKILL');
     return null;
   };
-  const ctx = { page, display: xvfb.display, log: new HostLog(dataRoot), takeOver, shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl'), dataRoot, restartApp };
+  const ctx = { page, pkg, display: xvfb.display, log: new HostLog(dataRoot), takeOver, shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl'), dataRoot, restartApp };
   await page.goto(`http://127.0.0.1:${port}/`);
   await connectModel(ctx);
   for (const name of names) {
