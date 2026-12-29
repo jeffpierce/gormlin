@@ -59,8 +59,10 @@ func (b *browserWiring) headlessNavigation(s *headlessSurface) browsertools.Navi
 				r.Error = err.Error()
 			}
 		}
+		named := false
 		if r.Outcome == "issued" {
 			r.ObservationWait = s.waitForDocument(ctx, before.DocumentRevision)
+			named = r.ObservationWait == "new_document_observed" && s.session.AwaitDocument(ctx)
 		}
 		r.SettledAt = time.Now().UTC()
 		r.ObservedState = s.observation()
@@ -70,7 +72,7 @@ func (b *browserWiring) headlessNavigation(s *headlessSurface) browsertools.Navi
 			"config_revision", r.ConfigRevision, "target_id", r.TargetID, "action", action,
 			"requested_url", shell.RedactNavigationURL(url), "outcome", r.Outcome,
 			"error_code", r.ErrorCode, "error", r.Error, "effect_started", r.EffectStarted,
-			"observation_wait", r.ObservationWait, "elapsed_ms", r.SettledAt.Sub(r.IssuedAt).Milliseconds())
+			"observation_wait", r.ObservationWait, "document_named", named, "elapsed_ms", r.SettledAt.Sub(r.IssuedAt).Milliseconds())
 		return r
 	}
 }

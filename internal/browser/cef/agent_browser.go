@@ -105,6 +105,33 @@ func (s *AgentSession) Click(ctx context.Context, x, y int32) error {
 	})
 }
 
+// documentNamedTimeout bounds AwaitDocument. A page without a script context (a
+// picture, a PDF) may never name itself.
+const documentNamedTimeout = time.Second
+
+// AwaitDocument returns whether the renderer has named the document this
+// browser shows. CEF can report a page as loaded before that, and a read sent
+// in between goes to the page being replaced and is never answered.
+func (s *AgentSession) AwaitDocument(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, documentNamedTimeout)
+	defer cancel()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		s.host.reads.mu.Lock()
+		named := s.host.reads.shown[s.handle].doc.Valid()
+		s.host.reads.mu.Unlock()
+		if named {
+			return true
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
 // AwaitFrames is Host.AwaitFrames for this browser.
 func (s *AgentSession) AwaitFrames(ctx context.Context) error {
 	return s.host.observeInput(ctx, s.handle, observedInputSpec{unit: "frames", kind: awaitFrames}, s.windowlessCall, nil)
