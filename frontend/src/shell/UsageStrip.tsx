@@ -210,13 +210,14 @@ export function UsageStrip({
           </span>
         </Tooltip>}
 
+        {hasToday && todayCostGap && <span className="usage-strip__compactGap" aria-hidden="true">{todayCostGap}</span>}
         <Tooltip className="usage-strip__detailTooltip" content={detailTooltip ?? `Usage detail opens a fuller usage view. ${todayHelp}`}>
           <button
             ref={detailButtonRef}
             className="usage-strip__detail target-size gormlin-focus-ring"
             type="button"
             aria-disabled={!ready}
-            aria-label="Usage detail"
+            aria-label={todayCostGap ? `Usage detail. ${compactCostText(todayCost)}: ${todayCostGap}` : 'Usage detail'}
             onClick={onUsageDetail}
           >
             <span className="usage-strip__detailLabel" aria-hidden="true">Usage detail

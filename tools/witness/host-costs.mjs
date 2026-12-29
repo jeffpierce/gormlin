@@ -79,8 +79,8 @@ async function connect(ctx, port, key, account) {
 export async function hostCosts(ctx) {
   const { page } = ctx;
   const host = await startHost();
-  const strip = () => page.locator('.usage-strip__today');
-  const stripText = async () => (await strip().innerText()).replace(/\s+/g, ' ');
+  const strip = () => page.locator('.usage-strip__detail');
+  const stripText = async () => (await page.locator('.usage-strip__compactGap, .usage-strip__compactTotals').allInnerTexts()).reverse().join(', ').replace(/\s+/g, ' ');
   const seen = [];
   const send = async (model) => {
     await page.getByRole('button', { name: /^Selected model for next message|^Message model/ }).click();
@@ -106,11 +106,11 @@ export async function hostCosts(ctx) {
     await strip().hover();
     await sleep(800);
     await ctx.shot('line-and-tooltip');
-    const tooltip = await page.locator('.usage-strip').getByText(/not a confirmed/).first().innerText().catch(() => page.getByRole('tooltip').first().innerText().catch(() => ''));
+    const tooltip = await page.getByRole('tooltip').first().innerText().catch(() => '');
     const beforeRestart = await stripText();
 
     // The usage page, one line per model.
-    await page.getByRole('button', { name: 'Usage detail' }).click();
+    await page.getByRole('button', { name: /^Usage detail/ }).click();
     const panel = page.getByRole('region', { name: 'Published price estimates for full selected window' });
     await panel.waitFor({ timeout: 30000 });
     await ctx.shot('usage-page-top');
@@ -159,15 +159,22 @@ export async function hostCosts(ctx) {
     await sleep(2500);
     await ctx.shot('after-restart');
     const afterRestart = await stripText();
+    await admin(page, 'General');
+    await page.getByRole('button', { name: 'AAA', exact: true }).click();
+    await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+    await page.locator('.usage-strip__today').waitFor({ timeout: 10000 });
+    await ctx.shot('aaa-layout');
+    const wide = (await page.locator('.usage-strip__today').innerText()).replace(/\s+/g, ' ');
 
     console.log(['', '--- host-costs ---', ...seen, `tooltip: ${tooltip}`, 'usage page:', ...lines.map((l) => `  ${l.replace(/\s+/g, ' ')}`), `history: ${historyText}`,
-      `limit: ${limitText}`, `before the restart: ${beforeRestart}`, `after it: ${afterRestart}`].join('\n'));
+      `limit: ${limitText}`, `before the restart: ${beforeRestart}`, `after it: ${afterRestart}`, `in the AAA layout: ${wide}`].join('\n'));
     const cases = Object.values(ACCOUNTS).flatMap((account) => Object.entries(account.models));
     requireAll('host-costs', {
       ...Object.fromEntries(cases.map(([model, { says: [amount, reason] }]) => [`${model} costs ${amount} ${reason}`,
         lines.some((l) => l.includes(` ${model} `) && l.includes(`: ${amount}`) && (reason ? l.includes(reason) : !l.includes('missing')))])),
       'the limit says what is missing and that requests go out': limitText.includes('at least 0.5 USD') && /did not say how much input came from its cache.*requests still go out/.test(limitText),
       'the line says at least after a restart, with a reason': /at least \$\d/.test(afterRestart) && afterRestart.includes(NO_CACHE),
+      'so does the line in the AAA layout': /at least \$\d/.test(wide) && wide.includes(NO_CACHE),
     });
   } finally { host.close(); }
 }
