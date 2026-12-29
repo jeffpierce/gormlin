@@ -13,7 +13,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/browser/home"
 )
 
-const maxHomeResourceBytes = 4 << 20
+const maxHomeResourceBytes = 32 << 20
 
 // goCefHomeLookup is called from a CEF resource callback. It returns only C
 // owned allocations; CEF may retain those bytes after this Go call returns.
