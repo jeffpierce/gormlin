@@ -38,6 +38,9 @@ type ModelListedPrice struct {
 	// NotApplied names, by pricing category, a price the host states that
 	// cannot be worked out for a request (the Price... reasons).
 	NotApplied map[string]string `json:"not_applied,omitempty"`
+	// WeekdayPeakHours are the hours in which these prices are the least the
+	// vendor charges. The reader checks the clock: a list is kept for hours.
+	WeekdayPeakHours []PricingPeakHours `json:"weekday_peak_hours,omitempty"`
 	// Long are the whole prices of requests with more than AboveInputTokens
 	// input tokens, smallest first; AboveInputTokens is 0 on the normal price.
 	AboveInputTokens int64              `json:"above_input_tokens,omitempty"`

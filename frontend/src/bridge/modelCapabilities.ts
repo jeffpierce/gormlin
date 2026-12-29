@@ -1,3 +1,5 @@
+import type { PricingPeakHours } from './generated/common.gen';
+
 /** Optional, open provider facts. Missing or invalid fields remain unknown. */
 export interface CapabilityFlag { readonly supported?: boolean }
 /**
@@ -30,7 +32,7 @@ export interface ModelCapabilities {
   readonly reasoning?: boolean;
 }
 /** The rate a host's own listing states, decimal USD strings per million tokens (seam.ModelListedPrice). */
-export interface ModelListedPrice { readonly input_per_million: string; readonly output_per_million: string; readonly not_applied?: Readonly<Record<string, string>> }
+export interface ModelListedPrice { readonly input_per_million: string; readonly output_per_million: string; readonly not_applied?: Readonly<Record<string, string>>; readonly weekday_peak_hours?: readonly PricingPeakHours[] }
 
 /**
  * Whether the selected model takes images, from the same retained fact the host's image gate reads on
@@ -133,7 +135,8 @@ function listedPrice(value: unknown): ModelListedPrice | undefined {
   const decimal = (v: unknown): v is string => typeof v === 'string' && /^\d{1,12}(?:\.\d{1,12})?$/.test(v);
   return decimal(value.input_per_million) && decimal(value.output_per_million)
     ? { input_per_million: value.input_per_million, output_per_million: value.output_per_million,
-      ...(isRow(value.not_applied) ? { not_applied: value.not_applied as Readonly<Record<string, string>> } : {}) } : undefined;
+      ...(isRow(value.not_applied) ? { not_applied: value.not_applied as Readonly<Record<string, string>> } : {}),
+      ...(Array.isArray(value.weekday_peak_hours) ? { weekday_peak_hours: value.weekday_peak_hours as readonly PricingPeakHours[] } : {}) } : undefined;
 }
 export function parseModelFactFields(value: unknown): ModelFactFields {
   if (!isRow(value)) return {};

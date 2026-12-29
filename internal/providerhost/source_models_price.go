@@ -3,7 +3,6 @@ package providerhost
 import (
 	"context"
 	"log/slog"
-	"slices"
 
 	"github.com/jeffpierce/gormlin/internal/provider/compatdialect"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
@@ -114,7 +113,7 @@ func (c *SourceModelsCommand) catalogRate(ctx context.Context, route SourceModel
 		}
 		switch comp.Category {
 		case "input":
-			price.InputPerMillion = *comp.PricePerMillion
+			price.InputPerMillion, price.WeekdayPeakHours = *comp.PricePerMillion, comp.WeekdayPeakHours
 		case "output":
 			price.OutputPerMillion = *comp.PricePerMillion
 		}
@@ -125,10 +124,6 @@ func (c *SourceModelsCommand) catalogRate(ctx context.Context, route SourceModel
 			cause += ":" + quote.MissingCategories[0]
 		}
 		return seam.ModelListedPrice{}, cause
-	}
-	// In DeepSeek's peak hours the quoted price is the least it charges.
-	if slices.Contains(quote.MissingCategories, seam.PricePeakHour) {
-		price.NotApplied = map[string]string{"peak": seam.PricePeakHour}
 	}
 	return price, ""
 }

@@ -213,6 +213,8 @@ type PricingComponent struct {
 	RateSourceURL          string `json:"rate_source_url,omitempty"`
 	RatePeriod             string `json:"rate_period,omitempty"`
 	RateBasis              string `json:"rate_basis,omitempty"`
+	// WeekdayPeakHours are the rate's: in them it is the least that is charged.
+	WeekdayPeakHours []PricingPeakHours `json:"weekday_peak_hours,omitempty"`
 	// Units/Unit/UnitPrice describe a component priced per item rather than
 	// per token (one generated image at its published per-image price).
 	Units     *int64  `json:"units,omitempty"`

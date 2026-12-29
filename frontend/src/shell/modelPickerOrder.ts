@@ -1,8 +1,9 @@
 /** Deterministic ordering and filtering for the composer model picker. Pure: no React, no storage. */
+import type { PricingPeakHours } from '../bridge/generated/common.gen';
 
 export const MODEL_PICKER_ORDER_RULE = 'Auto first, then pinned, then recently used, then A-Z by vendor with the newest releases first.';
 
-export interface PickerPrice { readonly input_per_million: string; readonly output_per_million: string; readonly not_applied?: Readonly<Record<string, string>> }
+export interface PickerPrice { readonly input_per_million: string; readonly output_per_million: string; readonly not_applied?: Readonly<Record<string, string>>; readonly weekday_peak_hours?: readonly PricingPeakHours[] }
 export interface PickerModel {
   readonly key: string;
   readonly accountId: string;
@@ -132,12 +133,18 @@ export function formatContext(tokens: number | undefined): string {
   return String(tokens);
 }
 
+/** Whether a vendor's peak hours, Monday to Friday, hold now. */
+function inPeakHours(hours: readonly PricingPeakHours[], now: Date): boolean {
+  const day = now.getUTCDay(), minute = now.getUTCHours() * 60 + now.getUTCMinutes();
+  return day >= 1 && day <= 5 && hours.some((span) => minute >= span.start_minute_utc && minute < span.end_minute_utc);
+}
+
 export function formatPrice(price: PickerPrice | undefined): string {
   if (!price || !price.input_per_million || !price.output_per_million) return 'unpriced';
   // Prices the host lists with a condition Gormlin cannot check, and a price per request beside the tokens.
   if (price.not_applied?.input) return 'price varies';
   if (price.not_applied?.request) return `$${price.input_per_million} in / $${price.output_per_million} out per 1M, and a price per request`;
-  if (price.not_applied?.peak) return `at least $${price.input_per_million} in / $${price.output_per_million} out per 1M at this hour`;
+  if (price.weekday_peak_hours && inPeakHours(price.weekday_peak_hours, new Date())) return `at least $${price.input_per_million} in / $${price.output_per_million} out per 1M at this hour`;
   // A route on this computer charges nothing (the host prices its models at zero).
   if (Number(price.input_per_million) === 0 && Number(price.output_per_million) === 0) return 'Free';
   return `$${price.input_per_million} in / $${price.output_per_million} out per 1M`;

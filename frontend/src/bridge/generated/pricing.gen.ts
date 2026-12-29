@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: PricingStatusReply, PricingReadRequest, PricingSnapshotMetadataPage, PricingSnapshot, PricingEstimate, PricingRefreshRequest, PricingRefreshReply, PricingRecalculateRequest).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { ExecutionMode, PricingComponent, PricingEstimate } from './common.gen';
-export type { ExecutionMode, PricingComponent, PricingEstimate };
+import type { ExecutionMode, PricingComponent, PricingEstimate, PricingPeakHours } from './common.gen';
+export type { ExecutionMode, PricingComponent, PricingEstimate, PricingPeakHours };
 
 export const SchemaPricingStatus = "gormlin.pricing.status.v1";
 export const SchemaPricingRead = "gormlin.pricing.read.v1";
@@ -14,11 +14,6 @@ export interface PricingOffPeakWindow {
   readonly weekday_peak_start_minute_utc: number;
   readonly weekday_peak_end_minute_utc: number;
   readonly weekend_off_peak_all_day: boolean;
-}
-
-export interface PricingPeakHours {
-  readonly start_minute_utc: number;
-  readonly end_minute_utc: number;
 }
 
 export interface PricingRate {

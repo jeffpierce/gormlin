@@ -232,7 +232,7 @@ func (c *calculated) add(request seam.PricingEstimateRequest, snapshot *seam.Pri
 		return
 	}
 	component.RateSource, component.RateSourceURL = rateSourceOf(rate, snapshot)
-	component.RatePeriod = rate.RatePeriod
+	component.RatePeriod, component.WeekdayPeakHours = rate.RatePeriod, rate.WeekdayPeakHours
 	component.PricePerMillion = rate.PricePerMillion
 	component.Currency = rate.Currency
 	amount, err := moneyAmount(*rate.PricePerMillion, *count)

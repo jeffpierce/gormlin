@@ -1079,6 +1079,7 @@ export interface PricingComponent {
   readonly rate_source_url?: string;
   readonly rate_period?: string;
   readonly rate_basis?: string;
+  readonly weekday_peak_hours?: readonly PricingPeakHours[];
   readonly units?: number;
   readonly unit?: string;
   readonly unit_price?: string;
@@ -1118,6 +1119,11 @@ export interface PricingEstimate {
   readonly context_band_request_input_tokens?: number;
   readonly context_above_threshold?: boolean;
   readonly rate_source?: string;
+}
+
+export interface PricingPeakHours {
+  readonly start_minute_utc: number;
+  readonly end_minute_utc: number;
 }
 
 export interface ProviderPartState {

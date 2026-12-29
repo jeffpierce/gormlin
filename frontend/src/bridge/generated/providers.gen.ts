@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/bridge (roots: ProviderTopology, ProviderProbeOutcomeRequest, ProviderProbeOutcomeReply, ProviderAccountUpdate, ProviderAccountUpdateReply, ProviderAccountSignIn, ProviderAccountSignInReply, ProviderRouteEnrollment, ProviderRouteEnrollmentReply, ProviderEnrollment, ProviderEnrollmentReply, ConnectionCancelRequest, ConnectionCancelReply, ProviderModelsRequest, ProviderModelsReply, SourceModelsRequest, SourceModelsReply, SourceModelsReadRequest, SourceModelsReadReply, CredentialDiscoveryRequest, CredentialDiscoverySnapshot, CodexInstallRequest, CodexInstallObservation, ClaudeCodeInstallCommand, ClaudeCodeInstallReply, ClaudeCodeSignInCommand, ClaudeCodeSignInReply, APIKeyConnectCommand, APIKeyConnectReply, CompatPresetsRequest, CompatPresetsReply, PalaceEmbeddersRequest, PalaceEmbeddersReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { AuthClass, BindingCoordinate, CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvenance, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, ExecutionMode, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, PlanCreditCoverage, PlanCreditPlan, PlanCreditProjection, PlanCreditState, RefusalCause, UsageCounters } from './common.gen';
-export type { AuthClass, BindingCoordinate, CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvenance, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, ExecutionMode, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, PlanCreditCoverage, PlanCreditPlan, PlanCreditProjection, PlanCreditState, RefusalCause, UsageCounters };
+import type { AuthClass, BindingCoordinate, CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvenance, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, ExecutionMode, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, PlanCreditCoverage, PlanCreditPlan, PlanCreditProjection, PlanCreditState, PricingPeakHours, RefusalCause, UsageCounters } from './common.gen';
+export type { AuthClass, BindingCoordinate, CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvenance, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, ExecutionMode, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, PlanCreditCoverage, PlanCreditPlan, PlanCreditProjection, PlanCreditState, PricingPeakHours, RefusalCause, UsageCounters };
 
 export const ProviderProbeOutcomeSchema = "gormlin.provider.probe.outcome.v1";
 export const ProviderTopologySchema = "gormlin.provider.topology.read.v2";
@@ -296,6 +296,7 @@ export interface ModelListedPrice {
   readonly cached_input_per_million?: string;
   readonly cache_write_per_million?: string;
   readonly not_applied?: Readonly<Record<string, string>>;
+  readonly weekday_peak_hours?: readonly PricingPeakHours[];
   readonly above_input_tokens?: number;
   readonly long?: readonly ModelListedPrice[];
 }
