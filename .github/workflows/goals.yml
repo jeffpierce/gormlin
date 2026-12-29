@@ -1,0 +1,44 @@
+name: goals-memory
+on: push
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+        with: {go: pinned}
+      - name: Build both revisions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=$PWD.Path
+          $temp=$env:RUNNER_TEMP
+          foreach ($side in 'main','branch') {
+            $rev=if($side -eq 'main') { 'df4c2a85e63da3c9911eb7abaff77f2d70e5da93' } else { 'HEAD^' }
+            git worktree add --detach "$temp/src-$side" $rev
+            if ($LASTEXITCODE) { throw 'checkout' }
+            Push-Location "$temp/src-$side"
+            git log -1 --oneline
+            pwsh -NoProfile -File tools/build.ps1 -OutputPath "$PWD/dist/ci/gormlin.exe"
+            if ($LASTEXITCODE) { throw 'build' }
+            Pop-Location
+          }
+      - name: Generate one data set and copy it to two empty profiles
+        run: python proof/goal_seed.py "$env:RUNNER_TEMP"
+      - name: One start per revision
+        shell: pwsh
+        run: ./proof/goals_measure.ps1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: goals-proof
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+
