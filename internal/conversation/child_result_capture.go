@@ -159,7 +159,7 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 		// only in the retained snapshot rather than in this process's memory, so
 		// capture that snapshot while the lock is held and read the run after
 		// releasing it: full() decodes the job and takes no lock.
-		raced := st.snapshotLocked(saved)
+		raced := childResultSnapshot{obs: saved}
 		st.mu.Unlock()
 		childCloseoutMu.Unlock()
 		locked = false
@@ -168,7 +168,7 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 			// A concurrent write finished first; the replay no longer sees it, so
 			// answer from the observation captured under the lock and let its own
 			// error stand if the run can no longer be read.
-			return raced.full()
+			return raced.full(s)
 		}
 		return current, replayErr
 	}
@@ -194,7 +194,7 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 	}
 	defer lease.release()
 	st.mu.Lock()
-	st.setResultLocked(obs)
+	st.results[obs.ResultID] = resultHeader(obs)
 	st.mu.Unlock()
 	signalWork(WorkChangeCapture)
 	if obs.Producer.Kind == seam.DAGRunWorkProducerKind {
@@ -220,7 +220,7 @@ func (st *childState) resultForSource(origin seam.OpaqueID, source seam.ChildRes
 	if !ok {
 		return childResultSnapshot{}, false
 	}
-	return st.snapshotLocked(saved), true
+	return childResultSnapshot{obs: saved}, true
 }
 
 func (st *childState) resultForSourceLocked(origin seam.OpaqueID, source seam.ChildResultSource) (seam.ChildResultObservation, bool) {

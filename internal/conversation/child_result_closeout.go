@@ -72,14 +72,14 @@ func (s *Store) qualifyCapturedCloseout(ctx context.Context, st *childState, obs
 	}
 	current.CloseoutRolloverCommandID = marker
 	st.results[obs.ResultID] = current
-	v := st.snapshotLocked(current)
+	v := childResultSnapshot{obs: current}
 	st.mu.Unlock()
-	filled, fullErr := v.full()
+	filled, fullErr := v.full(s)
 	if fullErr != nil {
 		return seam.ChildResultObservation{}, fmt.Errorf("read child result %s closeout: %w", obs.ResultID, fullErr)
 	}
 	s.log.Info("conversation.child.closeout_projection_kept", "module", "conversation", "result_id", obs.ResultID,
-		"child_origin_id", obs.ChildWorkOriginID, "command_id", marker, "backing_kept", v.backing != nil)
+		"child_origin_id", obs.ChildWorkOriginID, "command_id", marker, "backing_kept", true)
 	return filled, nil
 }
 
@@ -125,7 +125,7 @@ func (s *Store) markCloseoutRollover(ctx context.Context, operation, command sea
 	st.mu.Lock()
 	for _, r := range st.results {
 		if r.Source.OperationID == operation && r.Outcome == seam.OutcomeCompleted && !saved[r.ResultID] {
-			unsaved = append(unsaved, st.snapshotLocked(r))
+			unsaved = append(unsaved, childResultSnapshot{obs: r})
 		}
 	}
 	st.mu.Unlock()
@@ -134,7 +134,7 @@ func (s *Store) markCloseoutRollover(ctx context.Context, operation, command sea
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		r, fullErr := v.full()
+		r, fullErr := v.full(s)
 		if fullErr != nil {
 			return fmt.Errorf("read child result %s closeout: %w", v.obs.ResultID, fullErr)
 		}

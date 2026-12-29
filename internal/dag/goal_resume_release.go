@@ -158,12 +158,9 @@ func (s *Store) releaseGoalHeldTask(ctx context.Context, producer *conversation.
 // goal. The executor asks it to decide whether a goal change can matter.
 func (s *Store) HasGoalHeldWork() bool {
 	found := false
-	_ = s.readAll(func(all []*runDoc) error {
+	_ = s.readAll(func(all []*runRow) error {
 		for _, r := range all {
-			if r.GoalID == "" || terminalGoalDAGRun(r.State) {
-				continue
-			}
-			if len(goalHeldTasks(r)) > 0 || slices.ContainsFunc(r.Tasks, openWaitsForGoal) {
+			if r.goalWait {
 				found = true
 				return nil
 			}

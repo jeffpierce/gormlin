@@ -30,24 +30,6 @@ func (s *Store) ListTrackedEnvelopes(kind string) ([]Job, error) {
 // that left the active jobs since it was listed is left out; a file that
 // cannot be read is logged and left out, as the index build leaves it out.
 func (s *Store) ListUnfinished(kind string) ([]Job, error) {
-	s.mu.Lock()
-	indexed := s.kindIndexedLocked(kind)
-	s.mu.Unlock()
-	if indexed {
-		// Filter under the index lock and materialise only the entries that
-		// survive it: listing every job first cloned (or decoded) every body
-		// only to throw the finished ones away. Interrupted is not terminal, so
-		// those jobs still come back here, as the active-set path returns them.
-		snapshots, err := s.unfinishedSnapshots(kind)
-		if err != nil {
-			return nil, err
-		}
-		out := make([]Job, 0, len(snapshots))
-		for _, snap := range snapshots {
-			out = append(out, snap.Job())
-		}
-		return out, nil
-	}
 	envelopes, err := s.ListActiveEnvelopes(kind)
 	if err != nil {
 		return nil, err
