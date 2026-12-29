@@ -1,190 +1,205 @@
-// What a message costs on a host the person added. Each model of the scripted host stands for one case: what the host says
-// about its cache, and which prices are known. Every message has 10 tokens in and 5 out at $50,000 and $100,000 per million,
-// so the whole of it is $1.00. A part without a known price is never counted at another one: the cost is then "at least"
-// what is known, with the reason, under the message box, on the usage page, on the limit and after a restart.
-import http from 'node:http';
+// A look, not for the repository: what a message costs on the five vendors, by their own API address. The machine's hosts
+// file points those addresses at this scripted host; the price pages are the real ones (Mistral's are copies the job
+// fetched just before, so that the walk can take one sentence away). The walk moves the machine's clock.
+import https from 'node:https';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { admin } from './local-model.mjs';
 import { requireAll, sendPrompt, untilTrue } from './scenarios.mjs';
 import { sleep } from './lib.mjs';
 
-const BASE = { prompt: '0.05', completion: '0.1' }; // dollars per token, as OpenRouter's list states them
-const cache = (cached, written) => ({ prompt_tokens_details: { cached_tokens: cached, ...(written === undefined ? {} : { cache_write_tokens: written }) } });
-const NO_CACHE = 'cached input has no price';
-// The key says which account asks: its models, each with what its reply reports and what the usage page must say of it.
-const ACCOUNTS = {
-  'witness-typed': { kind: 'custom', models: {
-    'case-no-cache': { usage: cache(0), says: ['$1.00', ''] },
-    'case-cached': { usage: cache(4), says: ['at least $0.8000', NO_CACHE] },
-    'case-silent': { usage: {}, says: ['at least $0.5000', 'did not say how much input came from its cache'] },
+const TLS = process.env.VENDOR_TLS, COPIES = process.env.VENDOR_COPIES;
+const usage = (inp, out, cached, reasoning) => ({ prompt_tokens: inp, completion_tokens: out, total_tokens: inp + out + (reasoning ?? 0),
+  ...(cached === undefined ? {} : { prompt_tokens_details: { cached_tokens: cached } }),
+  ...(reasoning === undefined ? {} : { completion_tokens_details: { reasoning_tokens: reasoning } }) });
+const M = 1_000_000;
+const VENDORS = {
+  DeepSeek: { url: 'https://api.deepseek.com', models: {
+    'deepseek-flash': { usage: usage(M, M / 2, 400_000), says: ['$0.3912', ''] },
+    'deepseek-v4-flash': { usage: usage(M, M / 2, 400_000), says: ['$0.3912', ''] },
+    'deepseek-v4-pro': { usage: usage(M, M / 2, 400_000), says: ['at least $1.39', 'at this hour DeepSeek charges double, except on Chinese holidays'], at: '02:00:00' },
+    'deepseek-v4-flash-vision-exp': { usage: usage(M, M / 2, 400_000), says: ['at least $0.3912', 'does not say which time counts'], at: '03:59:52', wait: 14_000 },
   } },
-  'witness-third': { kind: 'custom', cachedPrice: '25000', models: { 'case-third-price': { usage: cache(4), says: ['$0.9000', ''] } } },
-  'witness-list': { kind: 'openrouter', models: {
-    'list-cached': { usage: cache(4), pricing: { ...BASE, input_cache_read: '0.025' }, says: ['$0.9000', ''] },
-    'list-written': { usage: cache(2, 4), pricing: { ...BASE, input_cache_read: '0.025', input_cache_write: '0.0625' }, says: ['$1.00', ''] },
-    'list-written-silent': { usage: cache(0), pricing: { ...BASE, input_cache_read: '0.025', input_cache_write: '0.0625' }, says: ['at least $0.5000', 'did not say how much it wrote to its cache'] },
-    'list-long-request': { usage: cache(0), pricing: { ...BASE, overrides: [{ min_prompt_tokens: 8, prompt: '0.1', completion: '0.2' }] }, says: ['$2.00', ''] },
-    'list-by-hour': { usage: cache(0), pricing: { ...BASE, overrides: [{ utc_start: 100, utc_end: 1500, prompt: '0.1', completion: '0.2' }] }, says: ['at least $0.00', 'the price depends on the time of day'] },
-    'list-per-request': { usage: cache(0), pricing: { ...BASE, request: '0.1' }, says: ['at least $1.00', 'the provider also charges a price per request'] },
-    'list-reasoning': { usage: { ...cache(0), completion_tokens_details: { reasoning_tokens: 3 } }, pricing: { ...BASE, internal_reasoning: '0.03' }, says: ['at least $0.5000', 'reasoning has a price of its own'] },
-    'list-pictures': { usage: cache(0), pricing: { ...BASE, image_token: '0.1' }, says: ['at least $1.00', 'pictures have a price of their own'] },
+  Mistral: { url: 'https://api.mistral.ai/v1', models: {
+    'mistral-small-latest': { usage: usage(M, M / 2, 400_000), says: ['$0.3960', ''] },
+    'mistral-large-4': { usage: usage(M, M / 2), says: ['$1.75', ''] },
+    'mistral-5-flash': { usage: usage(M, M / 2, 400_000), says: ['$0.4360', ''] },
+  } },
+  xAI: { url: 'https://api.x.ai/v1', models: {
+    'grok-4.7': { usage: usage(100_000, 9_000, 50_000, 91_000), says: ['$0.7250', ''] },
+    'grok-4.5': { usage: usage(300_000, 50_000, 100_000, 50_000), says: ['$2.06', ''] },
+    'grok-4.3': { usage: usage(100_000, 100_000, 0), says: ['at least $0.3750', 'did not report the reasoning'] },
+  } },
+  Groq: { url: 'https://api.groq.com/openai/v1', models: {
+    'openai/gpt-oss-120b': { usage: usage(M, M / 2, 400_000), says: ['$0.6210', ''] },
+    'qwen/qwen3.8-27b': { usage: usage(M, M / 2), says: ['$2.80', ''] },
+    'openai/gpt-oss-20b': { usage: usage(M, M / 2), says: ['at least $0.1800', 'did not say how much input came from its cache'] },
+  } },
+  Together: { url: 'https://api.together.ai/v1', models: {
+    'zai-org/GLM-5.3-Flash': { usage: usage(M, M / 2, 400_000), says: ['$0.3520', ''] },
+    'Qwen/Qwen3.5-9B': { usage: usage(M, M / 2), says: ['$0.2950', ''] },
+    'moonshotai/Kimi-K3': { usage: usage(M, M / 2), says: ['at least $7.50', 'did not say how much input came from its cache'] },
+    'Prism-ML/Ternary-Bonsai-27B': { usage: usage(M, M / 2), says: ['$0.00', ''] },
   } },
 };
+// After Mistral's page about its cache no longer says the two sentences.
+const LATER = {
+  'ministral-8b-latest': { usage: usage(M, M / 2, 400_000), says: ['at least $0.1650', 'cached input has no price'] },
+  'mistral-5-nano': { usage: usage(M, M / 2), says: ['at least $0.1500', 'did not say how much input came from its cache'] },
+};
+let docs = 'as published'; // or 'down', or 'without the sentences'
 
-// The host: it lists the models of the account whose key it gets, and answers each with that model's usage.
 function startHost() {
-  const server = http.createServer((req, res) => {
+  const server = https.createServer({ key: fs.readFileSync(`${TLS}/leaf.key`), cert: fs.readFileSync(`${TLS}/leaf.crt`) }, (req, res) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {
-      const models = ACCOUNTS[(req.headers.authorization ?? '').replace('Bearer ', '')]?.models ?? {};
+      if (req.headers.host === 'docs.mistral.ai') {
+        const file = path.join(COPIES, path.normalize(req.url));
+        if (docs === 'down' || !fs.existsSync(file)) { res.writeHead(503); return res.end(); }
+        let text = fs.readFileSync(file, 'utf8');
+        if (docs === 'without the sentences') text = text.replace('Cached prompt tokens are billed at 10% of', 'Cached prompt tokens are cheaper than').replace('`cached_tokens` is `0` or omitted', '`cached_tokens` is not useful');
+        res.writeHead(200, { 'content-type': 'text/markdown; charset=UTF-8' });
+        return res.end(text);
+      }
+      const [name, vendor] = Object.entries(VENDORS).find(([, v]) => new URL(v.url).host === req.headers.host) ?? [];
+      const models = { ...vendor?.models, ...(name === 'Mistral' ? LATER : {}) };
       if (req.method === 'GET') {
         res.setHeader('content-type', 'application/json');
-        return res.end(JSON.stringify({ object: 'list', data: Object.entries(models).map(([id, m]) => ({ id, object: 'model', ...(m.pricing ? { pricing: m.pricing } : {}) })) }));
+        return res.end(JSON.stringify({ object: 'list', data: Object.keys(models).map((id) => ({ id, object: 'model' })) }));
       }
       const { model } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      const event = (choices, usage) => res.write(`data: ${JSON.stringify({ id: 'cost-1', object: 'chat.completion.chunk', created: 1, model, choices, ...(usage ? { usage } : {}) })}\n\n`);
+      const event = (choices, u) => res.write(`data: ${JSON.stringify({ id: 'cost-1', object: 'chat.completion.chunk', created: 1, model, choices, ...(u ? { usage: u } : {}) })}\n\n`);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       event([{ index: 0, delta: { role: 'assistant', content: `reply of ${model}` } }]);
-      event([{ index: 0, delta: {}, finish_reason: 'stop' }]);
-      event([], { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, ...models[model]?.usage });
-      return res.end('data: [DONE]\n\n');
+      setTimeout(() => {
+        event([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+        event([], models[model].usage);
+        res.end('data: [DONE]\n\n');
+      }, models[model].wait ?? 0);
     });
   });
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+  return new Promise((resolve) => server.listen(443, '127.0.0.1', () => resolve(server)));
 }
 
-async function connect(ctx, port, key, account) {
-  const { page } = ctx;
-  await admin(page, 'Providers');
-  await page.getByRole('button', { name: 'Add an OpenAI-compatible host', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Add an OpenAI-compatible host' });
-  await form.getByLabel('Host', { exact: true }).selectOption(account.kind);
-  await form.getByLabel('Base URL').fill(`http://127.0.0.1:${port}/v1`);
-  await form.getByLabel('Display name').fill(key);
-  await form.getByLabel('API key').fill(key);
-  if (account.kind === 'custom') {
-    await form.locator('input[type=radio][value=operator]').check();
-    await form.getByLabel('Input dollars per million tokens').fill('50000');
-    await form.getByLabel('Output dollars per million tokens').fill('100000');
-    const third = form.getByLabel('Dollars per million cached input tokens (optional)');
-    if (account.cachedPrice && await third.count()) await third.fill(account.cachedPrice);
-  } else await form.locator('input[type=radio][value=listing]').check();
-  await form.getByLabel('Display name').scrollIntoViewIfNeeded();
-  await ctx.shot(`connect-${key}`);
-  await form.getByRole('button', { name: 'Connect', exact: true }).click();
-  await form.getByText(/Connected\. \d+ models? found/).waitFor({ timeout: 30000 });
-  await form.getByRole('button', { name: 'Done', exact: true }).click();
-  await page.getByRole('tab', { name: 'Chat', exact: true }).click();
-}
+const clock = (time) => execFileSync('sudo', ['date', '-u', '-s', `${process.env.VENDOR_DAY} ${time}`]);
 
 export async function hostCosts(ctx) {
   const { page } = ctx;
   const host = await startHost();
-  const strip = () => page.locator('.usage-strip__detail');
-  const stripText = async () => (await page.locator('.usage-strip__compactGap, .usage-strip__compactTotals').allInnerTexts()).reverse().join(', ').replace(/\s+/g, ' ');
   const seen = [];
-  const send = async (model) => {
+  const newChat = async () => {
+    await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+    await page.locator('[data-session-picker]').click();
+    await page.locator('.conversationWorkflowControls__actions').getByRole('button', { name: 'New conversation' }).click();
+    await sleep(2500);
+  };
+  const connect = async (name, vendor) => {
+    await admin(page, 'Providers');
+    await page.getByRole('button', { name: 'Add an OpenAI-compatible host', exact: true }).click();
+    const form = page.getByRole('form', { name: 'Add an OpenAI-compatible host' });
+    await form.getByLabel('Host', { exact: true }).selectOption('custom');
+    await form.getByLabel('Display name').fill(name);
+    await form.getByLabel('Base URL').fill(vendor.url);
+    await form.getByLabel('API key').fill(`key-${name}`);
+    await form.getByLabel('Display name').scrollIntoViewIfNeeded();
+    await ctx.shot(`connect-${name}`);
+    const published = form.locator('input[type=radio][value=published]');
+    if (!await published.count()) { seen.push(`${name}: the form offers no published prices`); await form.getByRole('button', { name: 'Close', exact: true }).click(); return false; }
+    seen.push(`${name}: published prices offered, chosen from the start: ${await published.isChecked()}`);
+    await form.getByRole('button', { name: 'Connect', exact: true }).click();
+    await form.getByText(/Connected\. [1-9]\d* models? found/).waitFor({ timeout: 30000 });
+    await form.getByRole('button', { name: 'Done', exact: true }).click();
+    return true;
+  };
+  const send = async (model, c) => {
+    if (c.at) clock(c.at);
+    await newChat();
     await page.getByRole('button', { name: /^Selected model for next message|^Message model/ }).click();
     const row = page.locator('.gormlinComposer__modelChoice', { hasText: model }).filter({ hasNotText: `${model}-` }).first();
     await row.scrollIntoViewIfNeeded();
     const facts = (await row.innerText()).replace(/\s+/g, ' ');
+    if (c.at || model === 'grok-4.7') await ctx.shot(`menu-${model.replace(/\W/g, '-')}`);
     await row.click();
-    const count = await page.getByText(`reply of ${model}`, { exact: true }).count();
+    if (c.wait) clock(c.at); // the menu took some seconds; the request itself has to run over the hour
     await sendPrompt(ctx, `a message to ${model}`);
-    await untilTrue(async () => await page.getByText(`reply of ${model}`, { exact: true }).count() > count, 60000, `the reply of ${model}`);
-    await page.getByRole('button', { name: 'Stop current chat' }).waitFor({ state: 'hidden', timeout: 30000 });
-    await sleep(2500); // the usage push and the read it causes
-    seen.push(`${model}: menu "${facts}"; under the message box "${await stripText()}"`);
+    await page.getByText(`reply of ${model}`, { exact: true }).first().waitFor({ timeout: 60000 });
+    await page.getByRole('button', { name: 'Stop current chat' }).waitFor({ state: 'hidden', timeout: 60000 });
+    await sleep(2500);
+    seen.push(`${model}: menu "${facts}"`);
   };
-  try {
-    for (const [key, account] of Object.entries(ACCOUNTS)) {
-      await connect(ctx, host.address().port, key, account);
-      for (const model of Object.keys(account.models)) {
-        await send(model);
-        if (key !== 'witness-list') await ctx.shot(model);
-      }
-    }
-    await strip().hover();
-    await sleep(800);
-    await ctx.shot('line-and-tooltip');
-    const tooltip = await page.getByRole('tooltip').first().innerText().catch(() => '');
-    const beforeRestart = await stripText();
-
-    // The usage page, one line per model.
+  const usageLines = async (shot) => {
     await page.getByRole('button', { name: /^Usage detail/ }).click();
     const panel = page.getByRole('region', { name: 'Published price estimates for full selected window' });
     await panel.waitFor({ timeout: 30000 });
-    await sleep(800); // the dialog fades in
-    await ctx.shot('usage-page-top');
-    await page.locator('#usage-provider').scrollIntoViewIfNeeded();
-    await ctx.shot('usage-page-providers');
+    await sleep(1500);
     await panel.scrollIntoViewIfNeeded();
-    await ctx.shot('usage-page-models');
-    const lines = await panel.locator('li').allInnerTexts();
-    const history = page.locator('.usageHistory');
-    await history.first().scrollIntoViewIfNeeded();
-    await sleep(1000);
-    await ctx.shot('usage-page-history');
-    const historyText = await history.first().locator('p').first().innerText();
+    await ctx.shot(shot);
+    const lines = (await panel.locator('li').allInnerTexts()).map((l) => l.replace(/\s+/g, ' '));
+    await page.locator('.usageHistory').first().scrollIntoViewIfNeeded();
+    await ctx.shot(`${shot}-history`);
     await page.keyboard.press('Escape');
-
-    // A money limit on the model whose host says nothing: the limit says what is missing, and the next message still goes out.
+    return lines;
+  };
+  const card = async (name, shot, refresh) => {
     await admin(page, 'Usage & limits');
-    const limits = page.getByRole('region', { name: 'Policy limits administration' });
-    const models = limits.getByLabel('Route and model');
-    const optionOf = () => models.locator('option').evaluateAll((list) => list.find((o) => o.textContent.includes('case-silent'))?.value);
-    if (!await untilTrue(optionOf, 15000, 'the model in the limits form').then(() => true, () => false)) {
-      await page.getByRole('tab', { name: 'Chat', exact: true }).click();
-      await admin(page, 'Usage & limits');
-      await untilTrue(optionOf, 60000, 'the model in the limits form');
+    const box = page.locator('.pricing__sources article').filter({ has: page.getByRole('heading', { name, exact: true }) });
+    await box.waitFor({ timeout: 30000 });
+    if (refresh) {
+      await box.getByRole('button', { name: 'Refresh official source' }).click();
+      await sleep(1000);
+      await box.getByRole('button', { name: 'Refresh official source', disabled: false }).waitFor({ timeout: 60000 });
+      await sleep(1000);
     }
-    await models.selectOption(await optionOf());
-    await limits.getByLabel('Estimated API cost ceiling').fill('100');
-    await limits.getByLabel('Currency').fill('USD');
-    await limits.getByLabel('UTC start').fill('2020-01-01T00:00:00');
-    await limits.getByLabel('UTC end').fill('2090-01-01T00:00:00');
-    await limits.getByLabel('Enabled').check();
-    await limits.getByRole('button', { name: 'Save estimated-money limit' }).click();
-    await limits.getByText('Saved.', { exact: true }).waitFor({ timeout: 30000 });
-    const measured = limits.locator('.requestPolicy__counts', { hasText: 'Estimated API cost' });
-    if (!await measured.waitFor({ timeout: 10000 }).then(() => true, () => false)) await limits.getByRole('button', { name: 'Refresh estimated API cost' }).click();
-    await measured.waitFor({ timeout: 10000 });
-    await measured.scrollIntoViewIfNeeded();
-    await ctx.shot('limit');
-    const limitText = (await measured.innerText()).replace(/\s+/g, ' ');
-    await page.getByRole('tab', { name: 'Chat', exact: true }).click();
-    await send('case-silent');
-    await ctx.shot('sent-under-the-limit');
+    await box.scrollIntoViewIfNeeded();
+    await ctx.shot(shot);
+    return (await box.innerText()).replace(/\s+/g, ' ');
+  };
+  try {
+    let offered = true;
+    for (const [name, vendor] of Object.entries(VENDORS)) offered = await connect(name, vendor) && offered;
+    if (!offered) { console.log(['', '--- vendor prices ---', ...seen].join('\n')); requireAll('vendor-prices', { 'published prices are offered': false }); }
+    const cards = [];
+    for (const name of ['DeepSeek', 'Mistral', 'xAI', 'Groq', 'Together AI']) cards.push(await card(name, `card-${name.replace(' ', '-')}`, name === 'Mistral')); // its copies are served only since this walk began
+    // DeepSeek's rows, with the hours.
+    const history = page.getByRole('region', { name: 'DeepSeek retained pricing snapshots' });
+    await history.locator('input[type=radio]').first().check().catch(() => {});
+    await sleep(1500);
+    const rows = history.locator('.pricing__rates > summary').first();
+    if (await rows.count()) { await rows.click(); await rows.scrollIntoViewIfNeeded(); }
+    await ctx.shot('deepseek-rows');
 
-    await ctx.restartApp();
-    await untilTrue(async () => await strip().isVisible(), 30000, 'the line under the message box after the restart');
-    await sleep(2500);
-    await ctx.shot('after-restart');
-    const afterRestart = await stripText();
-    await admin(page, 'Alerts & Ceilings');
-    const lane = page.getByRole('button', { name: /^witness-typed/ });
-    await lane.click({ timeout: 15000 });
-    const row = page.locator('.alertsCeilings__ceilingRow', { hasText: 'case-silent' }).filter({ hasText: 'estimated API cost' }).first();
-    await row.scrollIntoViewIfNeeded();
-    await ctx.shot('ceilings');
-    const ceiling = (await row.innerText()).replace(/\s+/g, ' ');
+    for (const vendor of Object.values(VENDORS)) for (const [model, c] of Object.entries(vendor.models)) await send(model, c);
+    await page.locator('.usage-strip__detail').hover();
+    await sleep(800);
+    await ctx.shot('line-and-tooltip');
+    const lines = await usageLines('usage-page');
 
-    console.log(['', '--- host-costs ---', ...seen, `tooltip: ${tooltip}`, 'usage page:', ...lines.map((l) => `  ${l.replace(/\s+/g, ' ')}`), `history: ${historyText}`,
-      `limit: ${limitText}`, `before the restart: ${beforeRestart}`, `after it: ${afterRestart}`, `ceilings page: ${ceiling}`].join('\n'));
-    // The third price is in the form of an account that is there already.
+    docs = 'down';
+    const down = await card('Mistral', 'card-mistral-down', true);
+    docs = 'without the sentences';
+    const without = await card('Mistral', 'card-mistral-without-the-sentences', true);
+    for (const [model, c] of Object.entries(LATER)) await send(model, c);
+    const later = await usageLines('usage-page-later');
+    // An account that is there already is offered the page too, and says so.
     await admin(page, 'Providers');
-    await page.locator('summary', { hasText: 'witness-third' }).first().click();
-    const facts = page.getByRole('region', { name: 'witness-third host details' });
+    await page.locator('summary', { hasText: 'DeepSeek' }).first().click();
+    const facts = page.getByRole('region', { name: 'DeepSeek host details' });
     await facts.getByRole('button', { name: 'Set price' }).click();
     await facts.getByRole('form').scrollIntoViewIfNeeded();
     await ctx.shot('set-price');
-    const cases = Object.values(ACCOUNTS).flatMap((account) => Object.entries(account.models));
-    requireAll('host-costs', {
-      ...Object.fromEntries(cases.map(([model, { says: [amount, reason] }]) => [`${model} costs ${amount} ${reason}`,
-        lines.some((l) => l.includes(` ${model} `) && l.includes(`: ${amount}`) && (reason ? l.includes(reason) : !l.includes('missing')))])),
-      'the limit says what is missing and that requests go out': limitText.includes('at least 0.5 USD') && /did not say how much input came from its cache.*Requests still go out/.test(limitText),
-      'the line says at least after a restart, with a reason': /at least \$\d/.test(afterRestart) && afterRestart.includes(NO_CACHE),
-      'the ceilings page says the same, for both messages': /at least \$1\.00.*Some costs are missing\. Requests still go out/.test(ceiling),
+
+    console.log(['', '--- vendor prices ---', ...seen, 'cards:', ...cards.map((c) => `  ${c}`), 'usage page:', ...lines.map((l) => `  ${l}`),
+      `Mistral, its pages down: ${down}`, `Mistral, without the sentences: ${without}`, 'usage page after that:', ...later.filter((l) => /inistral|mistral/.test(l)).map((l) => `  ${l}`)].join('\n'));
+    const holds = (list, [model, { says: [amount, reason] }]) => [`${model} costs ${amount} ${reason}`,
+      list.some((l) => l.includes(` ${model} `) && l.includes(`: ${amount}`) && (reason ? l.includes(reason) : !l.includes('missing')))];
+    requireAll('vendor-prices', {
+      ...Object.fromEntries(Object.values(VENDORS).flatMap((v) => Object.entries(v.models)).map((e) => holds(lines, e))),
+      ...Object.fromEntries(Object.entries(LATER).map((e) => holds(later, e))),
+      'the menu says at least in the peak hours only': seen.some((l) => /^deepseek-v4-pro: .*at least \$0\.66 in/.test(l)) && !seen.some((l) => /^deepseek-(v4-)?flash: .*at least/.test(l)),
+      'a page that is down leaves the last prices, dated': /refresh_failed/.test(down) && !/Last successful snapshot unavailable/.test(down),
+      'the card names the sentences relied on': /Also relied on/.test(cards[1]) && !/Also relied on/.test(without),
     });
-  } finally { host.close(); }
+  } finally { host.close(); host.closeAllConnections(); }
 }

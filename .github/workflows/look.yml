@@ -1,0 +1,75 @@
+name: vendor-prices
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  look:
+    name: ${{ matrix.code }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [fix]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb x11-utils libx11-dev libxext-dev libglib2.0-dev
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          mkdir -p "$RUNNER_TEMP/out"
+      - run: sh tools/witness/setup.sh
+      - run: cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+      - if: matrix.code == 'before'
+        run: git rm -rq internal frontend cmd && git checkout df8cd9f28fe9dc3ca3f0ece69923b6273e4db504 -- internal frontend cmd
+      - run: git switch -c look-run && git add -A internal frontend cmd && git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -m run
+      - if: matrix.code == 'fix'
+        run: |
+          go run ./tools/wiregen; git diff > "$RUNNER_TEMP/out/wiregen.diff"; wc -l "$RUNNER_TEMP/out/wiregen.diff"; head -60 "$RUNNER_TEMP/out/wiregen.diff"
+          git -c user.name=ci -c user.email=ci@localhost commit -qam generated || true
+          go vet ./internal/... ./cmd/gormlin 2>&1 | tail -40
+      - run: sh tools/build-linux.sh
+      - if: matrix.code == 'fix' && always()
+        run: cd frontend && npm ci --silent && npx tsc --noEmit
+      - name: the vendors' addresses, a certificate for them, Mistral's pages, the clock
+        run: |
+          T=$RUNNER_TEMP/tls; C=$RUNNER_TEMP/copies; mkdir -p "$T" "$C/models" "$C/inference/conversations/advanced"
+          for p in inference/pricing.md inference/conversations/advanced/prompt-caching.md; do curl -sfL -o "$C/$p" "https://docs.mistral.ai/$p"; done
+          grep -o '(/models/[a-z0-9-]*\.md)' "$C/inference/pricing.md" | tr -d '()' | sort -u | while read p; do curl -sfL -o "$C$p" "https://docs.mistral.ai$p"; done
+          ls "$C/models" | wc -l
+          H="api.deepseek.com api.mistral.ai api.x.ai api.groq.com api.together.ai docs.mistral.ai"
+          echo "127.0.0.1 $H" | sudo tee -a /etc/hosts
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+          echo "VENDOR_TLS=$T" >> "$GITHUB_ENV"; echo "VENDOR_COPIES=$C" >> "$GITHUB_ENV"; echo "VENDOR_DAY=2026-12-29" >> "$GITHUB_ENV"; echo "VENDOR_HOSTS=$H" >> "$GITHUB_ENV"
+      - name: the walk
+        run: |
+          real=$(date +%s); up=$(cut -d. -f1 /proc/uptime)
+          sudo timedatectl set-ntp false
+          sudo date -u -s '2026-12-29 00:05:00'
+          T=$VENDOR_TLS; H="$VENDOR_HOSTS"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=look ca" -keyout "$T/ca.key" -out "$T/ca.crt" 2>/dev/null
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=look" -keyout "$T/leaf.key" -out "$T/leaf.csr" 2>/dev/null
+          printf 'subjectAltName=%s\n' "$(for h in $H; do printf 'DNS:%s,' $h; done | sed 's/,$//')" > "$T/san"
+          openssl x509 -req -in "$T/leaf.csr" -CA "$T/ca.crt" -CAkey "$T/ca.key" -CAcreateserial -days 30 -extfile "$T/san" -out "$T/leaf.crt" 2>/dev/null
+          sudo cp "$T/ca.crt" /usr/local/share/ca-certificates/look.crt && sudo update-ca-certificates
+          sudo date -u -s '2026-12-29 00:10:00'
+          node tools/witness/ui-controls.mjs --limit-seconds 900 --scenarios host-costs --data-root "$HOME/gormlin-witness-out/witness-host-costs" --out "$RUNNER_TEMP/out/host-costs" && code=0 || code=$?
+          sudo date -u -s "@$((real + $(cut -d. -f1 /proc/uptime) - up))"; sudo timedatectl set-ntp true
+          exit $code
+        shell: bash
+      - if: matrix.code == 'fix' && always()
+        run: go test ./internal/pricing ./internal/seam ./internal/usage/... ./internal/usagevaluation ./internal/routecost ./internal/provider/... ./internal/providerconfig ./internal/providerhost ./internal/bridge ./internal/modeldiscovery 2>&1 | grep -v "no test files\|^ok" | tail -60
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.code }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7
