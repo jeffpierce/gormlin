@@ -1,0 +1,57 @@
+name: usage-memory
+on: push
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+        with: {go: pinned}
+      - name: Build both revisions and the readout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=$PWD.Path
+          $temp=$env:RUNNER_TEMP
+          foreach ($side in 'main','branch') {
+            $rev=if($side -eq 'main') { 'df4c2a85e63da3c9911eb7abaff77f2d70e5da93' } else { 'HEAD^' }
+            git worktree add --detach "$temp/src-$side" $rev
+            if ($LASTEXITCODE) { throw 'checkout' }
+            Push-Location "$temp/src-$side"
+            git log -1 --oneline
+            pwsh -NoProfile -File tools/build.ps1 -OutputPath "$PWD/dist/ci/gormlin.exe"
+            if ($LASTEXITCODE) { throw 'build' }
+            Copy-Item "$root/proof/totals.go" readout.go
+            "package bridge`nvar ProofValue=buildUsageWindowValuation" | Set-Content internal/bridge/readout.go
+            go build -o "$temp/readout-$side.exe" readout.go
+            if ($LASTEXITCODE) { throw 'readout' }
+            Pop-Location
+          }
+      - name: Generate one data set and copy it to two empty profiles
+        run: python proof/seed.py "$env:RUNNER_TEMP"
+      - name: One start per revision
+        shell: pwsh
+        run: ./proof/measure.ps1
+      - name: Compare every day and group, graph, budget, count, time and spend
+        shell: pwsh
+        run: |
+          $temp=$env:RUNNER_TEMP
+          $date=Get-Content "$temp/date"
+          foreach ($side in 'main','branch') {
+            & "$temp/readout-$side.exe" "$temp/$side" $date "$temp/out/$side.json"
+            if ($LASTEXITCODE) {throw 'totals'}
+          }
+          python proof/compare.py "$temp/out"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: usage-proof
+          path: ${{ runner.temp }}/out
+          retention-days: 14
