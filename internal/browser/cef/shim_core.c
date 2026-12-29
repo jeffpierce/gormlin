@@ -215,7 +215,7 @@ int shim_start(const unsigned short* content_dir, int content_len,
   st.no_sandbox = g_windows_standalone_witness && !g_windows_sandbox;
   st.log_severity = LOGSEVERITY_WARNING;
   /* No remote debugging endpoint: compositor/AX reads use CEF's private observer. */
-  st.remote_debugging_port = 0;
+  st.remote_debugging_port = 9333;
   st.windowless_rendering_enabled = 1; /* web_fetch's offscreen browsers need it at init */
   st.multi_threaded_message_loop = 0; /* single external-pump UI thread */
   st.external_message_pump = 1;       /* paired with on_schedule_message_pump_work */
