@@ -35,9 +35,9 @@ func (b *browserWiring) findInPage(ctx context.Context, query string, forward, n
 		if old != nil && old.Query == query {
 			find, rows = old, next && old.exhausted(forward)
 		} else {
-			find = &tabFind{BrowserFind: seam.BrowserFind{Query: query}}
+			find = &tabFind{BrowserFind: seam.BrowserFind{Query: query}, page: &findPage{}}
 			if old != nil {
-				find.Partial, find.unloaded, find.probed = old.unloaded, old.unloaded, old.probed
+				find.page = old.page
 			}
 		}
 	}
@@ -62,12 +62,17 @@ func (b *browserWiring) findInPage(ctx context.Context, query string, forward, n
 	return nil
 }
 
-// askFind asks Chromium. An answer to anything it was asked before is dropped.
+// askFind asks Chromium, unless the tab has gone on to another search or page.
+// An answer to anything it was asked before is dropped.
 func (b *browserWiring) askFind(ctx context.Context, handle cef.Handle, find *tabFind, query string, forward, next bool) (int, error) {
 	b.mu.Lock()
 	b.chrome.findSearch++
 	search := b.chrome.findSearch
 	if find != nil {
+		if tab := b.tabs[handle]; tab == nil || tab.find != find {
+			b.mu.Unlock()
+			return search, context.Canceled
+		}
 		find.search = search
 	}
 	b.mu.Unlock()
@@ -139,9 +144,9 @@ func (b *browserWiring) observeFindResult(ev cef.Event) {
 	}
 	find := tab.find
 	find.Count, find.Active, find.Done = count, active, done
-	if done && !find.probed {
-		find.probed = true
-		go b.probeFindRows(ev.Handle, find)
+	if done && !find.page.probed {
+		find.page.probed = true
+		go b.probeFindRows(ev.Handle, find.page)
 	}
 	b.mu.Unlock()
 	b.postState()

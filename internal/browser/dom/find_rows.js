@@ -3,7 +3,7 @@
 //   probe  is there such a scroller?
 //   start  remember the scroller and where it stands
 //   move   scroll on so that the last row read stands at the edge of the visible part; past the end, once, to the other end
-//   read   once the rows are drawn: look for the text in those not read yet, and put the caret where it begins
+//   read   once the rows are drawn: see that rows really came and went, then look for the text in those not read yet, and put the caret where it begins
 //   back   put the row that stood at the top of the visible part there again; called until it stands
 //   drop   forget it
 (function (op, query, dir) {
@@ -28,30 +28,40 @@
     for (const c of all.slice().sort((a, b) => a.top - b.top)) { if (c.top > at) widest = Math.max(widest, Math.min(c.top, bottom) - at); at = Math.max(at, c.bottom); if (at >= bottom) return widest; }
     return Math.max(widest, bottom - at);
   };
-  const scroller = () => {
-    let best = null, area = 0;
+  // Where the box can stand: a reversed one counts from 0 down.
+  const reversed = (box) => box !== root && /reverse/.test(getComputedStyle(box).flexDirection);
+  const seenByPerson = (box) => {
+    if (box === root) return true;
+    const r = box.getBoundingClientRect(), left = Math.max(r.left, 0), right = Math.min(r.right, innerWidth), top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight);
+    return right - left > 50 && bottom - top > 50 && box.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && box.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+  };
+  // The scrollers with a stretch higher than themselves in which nothing stands. Whether one of them really holds only
+  // its near rows shows when it moves (read).
+  const scrollers = () => {
+    const found = [];
     for (const box of [root, ...document.querySelectorAll('*')]) {
       if (!box || box.clientHeight < 100 || box.scrollHeight <= 2 * box.clientHeight) continue;
       if (box === root ? /hidden|clip/.test(getComputedStyle(document.body).overflowY + getComputedStyle(root).overflowY) : !/auto|scroll/.test(getComputedStyle(box).overflowY)) continue;
-      const size = box.clientHeight * box.clientWidth;
-      if (size <= area) continue;
-      const reversed = box !== root && /reverse/.test(getComputedStyle(box).flexDirection);
-      const start = edges(box).top - (reversed ? box.scrollHeight - box.clientHeight + box.scrollTop : box.scrollTop);
-      if (hole(contents(box), start, start + box.scrollHeight) > box.clientHeight) { best = box; area = size; }
+      const start = edges(box).top - (reversed(box) ? box.scrollHeight - box.clientHeight + box.scrollTop : box.scrollTop);
+      if (hole(contents(box), start, start + box.scrollHeight) > box.clientHeight) found.push(box);
     }
-    return best;
+    return found.sort((a, b) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth);
   };
   const answer = (o) => JSON.stringify(o);
-  if (op === 'probe') return answer({ partial: scroller() !== null });
+  if (op === 'probe') return answer({ partial: scrollers().some(seenByPerson) });
   if (op === 'start') {
-    const box = scroller();
+    const all = scrollers(), box = all.find(seenByPerson);
     if (!box) return answer({ partial: false });
     const texts = contents(box).filter((c) => c.text), last = texts[dir > 0 ? texts.length - 1 : 0];
     // Rows get their real height only when they are drawn, so the same scroll place shows another row afterwards: the
     // place is kept as a row and how far below the top edge it stood.
     const top = edges(box).top, seen = texts.filter((c) => c.bottom > top), first = seen.find((c) => c.node.data.trim().length > 7) ?? seen[0];
-    window[KEY] = { box, origin: box.scrollTop, first: first?.node.data, below: first ? first.top - top : 0, moved: 0, turned: false, edge: last?.node, edgeText: last?.node.data, drawn: '' };
-    return answer({ partial: true });
+    window[KEY] = { box, origin: box.scrollTop, first: first?.node.data, below: first ? first.top - top : 0, moved: 0, turned: false, before: 0, step: 0,
+      limit: 1.25 * box.scrollHeight + box.clientHeight, // once round; a quarter more, for rows whose height was only estimated
+      nodes: texts.map((c) => c.node), swaps: false, edge: last?.node, edgeText: last?.node.data, drawn: '' };
+    // What this search does not read: another such pane, and the unloaded rows of a frame.
+    const frames = [...document.querySelectorAll('iframe,frame')].some((f) => f.clientHeight >= 100 && f.checkVisibility());
+    return answer({ partial: true, unread: all.length > 1 || frames });
   }
   const s = window[KEY];
   if (!s || !s.box.isConnected) return answer({ done: true });
@@ -79,26 +89,37 @@
     return alike.length ? alike[dir > 0 ? 0 : alike.length - 1].node : null;
   };
   if (op === 'move') {
-    const before = box.scrollTop;
+    const before = box.scrollTop, far = box.scrollHeight - box.clientHeight, low = reversed(box) ? -far : 0;
+    s.drawn = '';
+    if (dir > 0 ? before >= low + far - 1 : before <= low + 1) {
+      if (s.turned) return answer({ done: true });
+      s.turned = true; s.edge = null; s.before = before; s.step = 0;
+      scroll(dir > 0 ? low : low + far);
+      return answer({});
+    }
     let by = 0;
     const known = edge();
-    if (known) { const r = known.parentElement.getBoundingClientRect(); by = dir > 0 ? r.top - view.top : r.bottom - view.bottom; }
+    // Of a last row higher than the visible part only the end stays in it, so that the rows after it have to come.
+    if (known) { const r = known.parentElement.getBoundingClientRect(), rest = 0.4 * box.clientHeight; by = dir > 0 ? Math.max(r.top, r.bottom - rest) - view.top : Math.min(r.bottom, r.top + rest) - view.bottom; }
     if (by * dir < 1) by = dir * 0.9 * box.clientHeight;
+    s.before = before; s.step = Math.abs(by);
     scroll(before + by);
-    s.drawn = '';
-    const moved = Math.abs(box.scrollTop - before);
-    s.moved += moved;
-    if (moved >= 1) return answer({ done: s.moved > box.scrollHeight + 2 * box.clientHeight });
-    if (s.turned) return answer({ done: true });
-    s.turned = true; s.edge = null;
-    scroll(dir > 0 ? -box.scrollHeight : box.scrollHeight);
     return answer({});
   }
   // read: drawn is when the visible part is filled and nothing has moved since the call before.
   const all = contents(box), here = all.length + ':' + all.reduce((sum, c) => sum + c.top, 0) + ':' + (all[0]?.node.data ?? '');
   const settled = here === s.drawn, empty = hole(all, view.top, view.bottom) > box.clientHeight / 2;
   s.drawn = here;
-  if (!settled || empty) return answer({ waiting: true, empty });
+  if (!settled) return answer({ waiting: true });
+  if (!s.swaps) {
+    // Rows that left the document and rows that came. A page that has everything in it keeps them all.
+    const now = new Set(all.filter((c) => c.text).map((c) => c.node)), then = new Set(s.nodes);
+    s.swaps = s.nodes.filter((n) => !now.has(n)).length + [...now].filter((n) => !then.has(n)).length > 2;
+    if (!s.swaps && Math.abs(box.scrollTop - s.before) < 1) return answer({ done: true, unread: true }); // the page put its scroller back
+    if (!s.swaps) return answer({ same: true, waiting: empty });
+    s.nodes = [];
+  }
+  if (empty) return answer({ waiting: true });
   const by = astray(all);
   if (by !== null) { s.origin = box.scrollTop + by; s.round = s.turned; }
   const middle = (view.top + view.bottom) / 2, away = (n) => { const r = n.parentElement.getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - middle); };
@@ -137,7 +158,11 @@
     s.found = { data: n.data, at: i }; s.drawn = '';
     return answer({ waiting: true });
   }
+  // A list corrects its place when rows turn out higher than estimated, so it is the rows that show whether a step was one.
+  if (s.step > 0 && !fresh.length && (box.scrollTop - s.before) * dir < 1) return answer({ done: true, unread: true }); // the page put its scroller back
+  s.moved += s.step;
   if (fresh.length) { s.edge = fresh[dir > 0 ? fresh.length - 1 : 0]; s.edgeText = s.edge.data; }
   // Once round: past the row the search began at. Its place in pixels is known only when it was drawn again.
+  if (s.moved > s.limit) return answer({ done: true, unread: true }); // a list without an end
   return answer({ done: Boolean(s.round) && (box.scrollTop - s.origin) * dir >= box.clientHeight });
 })

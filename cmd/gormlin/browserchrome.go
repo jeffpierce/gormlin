@@ -44,6 +44,7 @@ func (b *browserWiring) findCopyLocked() *bridge.BrowserFind {
 		return nil
 	}
 	f := tab.find.BrowserFind
+	f.Partial = tab.find.page.unloaded && !tab.find.searched
 	return &f
 }
 

@@ -13,7 +13,8 @@ var findRowsScript string
 type FindRowsAnswer struct {
 	Partial bool `json:"partial"` // the page has a scroller that holds only the rows near its visible part
 	Waiting bool `json:"waiting"` // the page is still drawing the rows scrolled to
-	Empty   bool `json:"empty"`   // most of the visible part has nothing in it
+	Same    bool `json:"same"`    // the scroller moved and no row came or went: the page has everything in it
+	Unread  bool `json:"unread"`  // a part of the page is not read by this search
 	Hit     bool `json:"hit"`     // the text was found and the caret stands where it begins
 	Done    bool `json:"done"`    // the scroller was searched once round
 }

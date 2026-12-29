@@ -148,6 +148,7 @@ export interface BrowserFind {
   readonly done: boolean;
   readonly partial: boolean;
   readonly searching: boolean;
+  readonly unread: boolean;
 }
 
 export interface BrowserHistoryEntry {

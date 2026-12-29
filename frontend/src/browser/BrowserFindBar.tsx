@@ -27,7 +27,7 @@ export function BrowserFindBar({ find, lastQuery, focusRequest, disabled, onActi
   const search = (text: string): void => { onQuery(text); onAction('find', undefined, { query: text, forward: true, find_next: true }); };
   const step = (forward: boolean): void => { if (query !== '') onAction('find', undefined, { query, forward, find_next: true }); };
   const summary = query === '' || find === null || find.query !== query ? '' : find.searching ? 'Searching the whole page' : find.count === 0 && !find.done ? ''
-    : find.count === 0 ? (find.partial ? 'None in the loaded part' : 'No matches') : `${find.active} of ${find.count}${find.partial ? ' in the loaded part' : ''}`;
+    : find.count === 0 ? (find.unread ? 'None in the part that could be read' : find.partial ? 'None in the loaded part' : 'No matches') : `${find.active} of ${find.count}${find.partial ? ' in the loaded part' : ''}`;
   return <div className="browser-find" role="search" aria-label="Find in page" data-browser-overlay="find" data-browser-overlay-rect="find"
     onMouseDown={(event) => { if (event.target !== inputRef.current) event.preventDefault(); }}>{/* a click on a button leaves the keyboard in the field */}
     <input ref={inputRef} value={query} placeholder="Find in page" spellCheck={false} disabled={disabled} aria-label="Find in page"

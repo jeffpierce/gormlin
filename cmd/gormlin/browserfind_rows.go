@@ -21,18 +21,27 @@ const (
 	findRowsPoll = 16 * time.Millisecond
 	// findRowsDraw is how long a page may take to draw the rows scrolled to.
 	findRowsDraw = 2 * time.Second
+	// findRowsEmpty is how many visible parts in a row may stay empty before the
+	// search ends: the page is not loading its rows.
+	findRowsEmpty = 2
 	// findRowsBack is how long the way back to where the page stood may take.
 	findRowsBack = 500 * time.Millisecond
 )
 
 // tabFind is one tab's search in the find bar.
 type tabFind struct {
-	seam.BrowserFind
-	search   int  // the number of what Chromium was asked last (askFind)
-	probed   bool // the page was asked whether it holds only a part of its rows
-	unloaded bool // it does; Partial says so until this text was looked for everywhere
+	seam.BrowserFind           // Partial is filled in from page when it is published
+	search           int       // the number of what Chromium was asked last (askFind)
+	page             *findPage // shared by the searches of one bar, so an answer reaches the text typed meanwhile
+	searched         bool      // this text was looked for in the unloaded rows too
 	// stop ends the running search through the rows and returns once it has ended; nil when none runs.
 	stop func()
+}
+
+// findPage is what is known of the page a bar searches.
+type findPage struct {
+	probed   bool // it was asked whether it holds only a part of its rows
+	unloaded bool // it does
 }
 
 // exhausted reports that the loaded part has no further match in this direction.
@@ -40,31 +49,33 @@ func (f *tabFind) exhausted(forward bool) bool {
 	return f.Done && (f.Count == 0 || (forward && f.Active == f.Count) || (!forward && f.Active == 1))
 }
 
-func (b *browserWiring) findRows(ctx context.Context, handle cef.Handle, op, query string, forward bool) (dom.FindRowsAnswer, error) {
+// findRows takes one step in the page. With document set it is taken in that
+// document or, as an error, not at all.
+func (b *browserWiring) findRows(ctx context.Context, handle cef.Handle, document *cef.ReadContext, op, query string, forward bool) (dom.FindRowsAnswer, cef.ReadContext, error) {
 	expression, err := dom.FindRowsExpression(op, query, forward)
 	if err != nil {
-		return dom.FindRowsAnswer{}, err
+		return dom.FindRowsAnswer{}, cef.ReadContext{}, err
 	}
-	result, err := b.adapter.host.ReadContextEval(quietNativeReads(ctx), handle, nil, expression)
+	result, err := b.adapter.host.ReadContextEval(quietNativeReads(ctx), handle, document, expression)
 	if err != nil {
-		return dom.FindRowsAnswer{}, err
+		return dom.FindRowsAnswer{}, cef.ReadContext{}, err
 	}
 	var answer dom.FindRowsAnswer
-	return answer, json.Unmarshal([]byte(result.Value), &answer)
+	return answer, result.Context, json.Unmarshal([]byte(result.Value), &answer)
 }
 
-// probeFindRows asks the page, once for each search in the bar, whether the
-// count is only that of the part it has loaded.
-func (b *browserWiring) probeFindRows(handle cef.Handle, find *tabFind) {
+// probeFindRows asks the page, once for each opened bar, whether the count is
+// only that of the part it has loaded.
+func (b *browserWiring) probeFindRows(handle cef.Handle, page *findPage) {
 	ctx, cancel := context.WithTimeout(context.Background(), keyboardActionTimeout)
 	defer cancel()
-	answer, err := b.findRows(ctx, handle, "probe", "", true)
+	answer, _, err := b.findRows(ctx, handle, nil, "probe", "", true)
 	if err != nil {
 		b.log.Warn("browser find could not ask for unloaded rows", "effect", "count_shown_as_whole_page", "module", string(seam.ModuleBrowser), "handle", handle, "error", err)
 		return
 	}
 	b.mu.Lock()
-	find.Partial, find.unloaded = answer.Partial, answer.Partial
+	page.unloaded = answer.Partial
 	b.mu.Unlock()
 	b.postState()
 }
@@ -74,84 +85,146 @@ func (b *browserWiring) probeFindRows(handle cef.Handle, find *tabFind) {
 func (b *browserWiring) searchRows(handle cef.Handle, find *tabFind, query string, forward bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
+	w := &rowsWalk{b: b, handle: handle, find: find, query: query, forward: forward}
 	b.mu.Lock()
 	find.stop = func() { cancel(); <-ended }
 	b.mu.Unlock()
 	go func() {
 		defer close(ended)
 		defer cancel()
-		started, steps := time.Now(), 0
-		outcome, err := b.walkRows(ctx, handle, find, query, forward, &steps)
-		if err != nil && ctx.Err() == nil {
+		started := time.Now()
+		outcome, err := w.run(ctx)
+		if err != nil && !errors.Is(err, context.Canceled) && ctx.Err() == nil {
 			b.log.Warn("browser find through unloaded rows failed", "effect", "rest_of_the_page_not_searched", "module", string(seam.ModuleBrowser), "handle", handle, "error", err)
 		}
 		b.mu.Lock()
 		find.stop, find.Searching = nil, false
 		b.mu.Unlock()
 		b.log.Info("browser find through unloaded rows", "module", string(seam.ModuleBrowser), "handle", handle,
-			"outcome", outcome, "steps", steps, "elapsed_ms", time.Since(started).Milliseconds())
+			"outcome", outcome, "steps", w.steps, "elapsed_ms", time.Since(started).Milliseconds())
 		b.postState()
 	}()
 }
 
-func (b *browserWiring) walkRows(ctx context.Context, handle cef.Handle, find *tabFind, query string, forward bool, steps *int) (string, error) {
-	ask := func(query string, forward bool) error {
-		_, err := b.askFind(ctx, handle, find, query, forward, true)
-		return err
-	}
-	answer, err := b.findRows(ctx, handle, "start", query, forward)
+// rowsWalk is one search through the unloaded rows of one document.
+type rowsWalk struct {
+	b        *browserWiring
+	handle   cef.Handle
+	find     *tabFind
+	query    string
+	forward  bool
+	document *cef.ReadContext // the document it began in; no step is taken in another
+	steps    int
+}
+
+func (w *rowsWalk) run(ctx context.Context) (string, error) {
+	answer, document, err := w.b.findRows(ctx, w.handle, nil, "start", w.query, w.forward)
 	if err != nil {
 		return "failed", err
 	}
-	if !answer.Partial { // everything is loaded: Chromium goes round by itself
-		b.setFind(func() { find.Partial, find.unloaded = false, false })
-		return "all_loaded", ask(query, forward)
+	if !answer.Partial {
+		return w.allLoaded(ctx)
 	}
-	b.setFind(func() { find.Partial, find.unloaded, find.Searching = true, true, true })
-	b.postState()
+	w.document = &document
+	unread, empty := answer.Unread, 0
+	w.b.mu.Lock()
+	w.find.Searching = true
+	w.b.mu.Unlock()
+	w.b.postState()
 	// The old marks go, and with them Chromium's place in the old rows.
-	if err := ask("", true); err != nil {
-		return "failed", err
-	}
-	back := func(outcome string, err error) (string, error) {
-		restore, cancel := context.WithTimeout(context.Background(), keyboardActionTimeout)
-		defer cancel()
-		_, backErr := b.pollRows(restore, handle, "back", query, forward, findRowsBack)
-		_, dropErr := b.findRows(restore, handle, "drop", query, forward)
-		return outcome, errors.Join(err, backErr, dropErr)
+	if err := w.ask(ctx, "", true); err != nil {
+		return "stopped", errors.Join(err, w.back())
 	}
 	for {
-		*steps++
-		moved, err := b.findRows(ctx, handle, "move", query, forward)
+		w.steps++
+		moved, err := w.step(ctx, "move")
 		if err != nil {
-			return back("stopped", err)
+			return "stopped", errors.Join(err, w.back())
 		}
-		read, err := b.pollRows(ctx, handle, "read", query, forward, findRowsDraw)
+		read, err := w.poll(ctx, "read", findRowsDraw)
 		if err != nil {
-			return back("stopped", err)
+			return "stopped", errors.Join(err, w.back())
 		}
 		if read.Hit {
-			b.setFind(func() { find.Searching = false })
-			return "found", ask(query, true) // from the caret, so it is this match
+			w.b.mu.Lock()
+			w.find.Searching = false
+			w.b.mu.Unlock()
+			return "found", w.ask(ctx, w.query, true) // from the caret, so it is this match
 		}
-		if *steps == 1 && read.Empty {
-			// Nothing was drawn where nothing stood: an ordinary page with an empty stretch.
-			b.setFind(func() { find.Partial, find.unloaded, find.Searching = false, false, false })
-			if _, err := back("", nil); err != nil {
+		if read.Same { // no row came or went
+			if err := w.back(); err != nil {
 				return "failed", err
 			}
-			return "all_loaded", ask(query, forward)
+			if read.Waiting { // but nothing stands where it moved to: empty space, or rows that never came
+				return "nothing_came", w.goRound(ctx, true)
+			}
+			return w.allLoaded(ctx)
 		}
-		if moved.Done || read.Done {
-			b.setFind(func() { find.Partial, find.Count, find.Active, find.Done = false, 0, 0, true })
-			return back("nowhere", nil)
+		if read.Waiting {
+			empty++
+		} else {
+			empty = 0
+		}
+		unread = unread || read.Waiting || read.Unread // rows that did not come in time, or a part out of reach
+		if moved.Done || read.Done || empty == findRowsEmpty {
+			w.b.mu.Lock()
+			w.find.Count, w.find.Active, w.find.Done = 0, 0, true
+			w.find.searched, w.find.Unread = true, unread
+			w.b.mu.Unlock()
+			if unread {
+				return "not_all_read", w.back()
+			}
+			return "nowhere", w.back()
 		}
 	}
 }
 
-// pollRows calls a step until the page has drawn what it needs. A stretch that
-// stays empty is passed over after the given time.
-func (b *browserWiring) pollRows(ctx context.Context, handle cef.Handle, op, query string, forward bool, within time.Duration) (dom.FindRowsAnswer, error) {
+func (w *rowsWalk) allLoaded(ctx context.Context) (string, error) {
+	w.b.mu.Lock()
+	w.find.page.unloaded = false
+	w.b.mu.Unlock()
+	return "all_loaded", w.goRound(ctx, false)
+}
+
+// goRound leaves the search to Chromium, which goes round what is loaded by itself.
+func (w *rowsWalk) goRound(ctx context.Context, unread bool) error {
+	w.b.mu.Lock()
+	w.find.Searching, w.find.Unread = false, unread
+	w.b.mu.Unlock()
+	return w.ask(ctx, w.query, w.forward)
+}
+
+func (w *rowsWalk) ask(ctx context.Context, query string, forward bool) error {
+	_, err := w.b.askFind(ctx, w.handle, w.find, query, forward, true)
+	return err
+}
+
+// back shows the row again that stood at the top when the search began. Each
+// step is taken in the document the search began in, never in the next one.
+func (w *rowsWalk) back() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*findRowsBack)
+	defer cancel()
+	_, err := w.pollAlways(ctx, "back", findRowsBack)
+	_, dropErr := w.step(ctx, "drop")
+	return errors.Join(err, dropErr)
+}
+
+// poll takes a step until the page has drawn what it needs, for the given time
+// at most, and only while this search is the one of the tab that shows.
+func (w *rowsWalk) poll(ctx context.Context, op string, within time.Duration) (dom.FindRowsAnswer, error) {
+	return w.repeat(ctx, op, within, func() bool {
+		w.b.mu.Lock()
+		defer w.b.mu.Unlock()
+		tab := w.b.tabs[w.handle]
+		return tab != nil && tab.find == w.find && w.b.activeHandle == w.handle
+	})
+}
+
+func (w *rowsWalk) pollAlways(ctx context.Context, op string, within time.Duration) (dom.FindRowsAnswer, error) {
+	return w.repeat(ctx, op, within, func() bool { return true })
+}
+
+func (w *rowsWalk) repeat(ctx context.Context, op string, within time.Duration, current func() bool) (dom.FindRowsAnswer, error) {
 	limit := time.Now().Add(within)
 	poll := time.NewTicker(findRowsPoll)
 	defer poll.Stop()
@@ -161,15 +234,17 @@ func (b *browserWiring) pollRows(ctx context.Context, handle cef.Handle, op, que
 			return dom.FindRowsAnswer{}, ctx.Err()
 		case <-poll.C:
 		}
-		answer, err := b.findRows(ctx, handle, op, query, forward)
+		if !current() {
+			return dom.FindRowsAnswer{}, context.Canceled
+		}
+		answer, err := w.step(ctx, op)
 		if err != nil || !answer.Waiting || time.Now().After(limit) {
 			return answer, err
 		}
 	}
 }
 
-func (b *browserWiring) setFind(change func()) {
-	b.mu.Lock()
-	change()
-	b.mu.Unlock()
+func (w *rowsWalk) step(ctx context.Context, op string) (dom.FindRowsAnswer, error) {
+	answer, _, err := w.b.findRows(ctx, w.handle, w.document, op, w.query, w.forward)
+	return answer, err
 }
