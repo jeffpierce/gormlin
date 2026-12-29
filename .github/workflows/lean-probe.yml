@@ -1,0 +1,16 @@
+name: lean-compile
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: go test ./internal/jobfiles ./internal/jobs ./internal/conversation ./internal/dag ./internal/workexecution
