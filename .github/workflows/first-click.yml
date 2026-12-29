@@ -1,0 +1,52 @@
+name: first-click
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  send:
+    name: ${{ matrix.code }} ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+        code: [with-fix]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb libx11-dev libxext-dev libglib2.0-dev x11-utils
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: sh tools/witness/setup.sh
+      - if: runner.os == 'Linux'
+        run: cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+      - run: git switch -c send-run && git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -a -m run && git diff --stat origin/main -- internal frontend cmd
+      - if: runner.os == 'Linux'
+        run: sh tools/build-linux.sh
+      - if: runner.os == 'macOS'
+        run: sh tools/build-macos.sh
+      - run: |
+          failed=0
+          for i in $(seq 12); do
+            node tools/witness/ui-controls.mjs --limit-seconds 200 --scenarios subagent-click --data-root "$HOME/gormlin-witness-out/witness-subagent-click-$i" --out "$RUNNER_TEMP/out/subagent-click-$i" || failed=1
+          done
+          for i in $(seq 4); do
+            node tools/witness/ui-controls.mjs --limit-seconds 200 --scenarios agent-typing --data-root "$HOME/gormlin-witness-out/witness-agent-typing-$i" --out "$RUNNER_TEMP/out/agent-typing-$i" || failed=1
+          done
+          exit $failed
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.code }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7
