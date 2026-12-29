@@ -258,9 +258,7 @@
 .usage-strip__summary { flex-wrap: nowrap; }
 .usage-strip__context, .usage-strip__today { flex-wrap: nowrap; white-space: nowrap; }
 .usage-strip__today { overflow: hidden; flex: 0 1 auto; }
-.usage-strip__todayTooltip { min-width: 0; }
-.usage-strip__today > * { flex: 0 0 auto; }
-.usage-strip__today > .usage-strip__costGap { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-secondary); }
+.layout[data-shell-mode='compact'] .usage-strip__costGap { display: none; }
 .usage-strip__lane { flex: 0 0 auto; white-space: nowrap; }
 .usage-strip__detail { flex: 0 0 auto; white-space: nowrap; }
 @container (max-width: 640px) {
@@ -271,6 +269,7 @@
 @container (max-width: 480px) {
   .usage-strip__today, .usage-strip__divider, .usage-strip__lane { display: none; }
   .usage-strip__compactTotals { display: inline; white-space: nowrap; }
+  .usage-strip__costGap { display: none; }
   .usage-strip__compactGap { display: block; flex: 1 1 0; min-width: 0; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-secondary); }
   .usage-strip__detailLabel { display: none; }
 }

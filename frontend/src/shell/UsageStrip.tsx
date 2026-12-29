@@ -32,7 +32,7 @@ export interface UsageStripProps {
   readonly todayOutput?: UsageValue;
   /** Today's spend as "<face>; <detail>" (usageStripValues.todayCost). */
   readonly todayCost?: UsageValue;
-  /** Why the spend is more than the known amount; drawn after it, cut where the line has no room. */
+  /** Why the spend is more than the known amount: beside it in the compact line, in a line of its own above the wide one. */
   readonly todayCostGap?: string;
   /** Not drawn: before any totals exist the Today block is left out. */
   readonly todayFallback?: string;
@@ -168,6 +168,7 @@ export function UsageStrip({
         <span>{windowNotice}</span>
         {onWindowNoticeDismiss && <button type="button" className="usage-strip__noticeDismiss target-size gormlin-focus-ring" aria-label="Dismiss context window notice" onClick={onWindowNoticeDismiss}>×</button>}
       </p>}
+      {hasToday && todayCostGap && <p className="usage-strip__notice usage-strip__costGap" aria-hidden="true"><span>Not in today’s cost: {todayCostGap}.</span></p>}
       <div className="usage-strip__summary">
         {hasContext && <><Tooltip className="usage-strip__contextTooltip" content={contextHelp}>
           <span className="usage-strip__context gormlin-focus-ring" role="group" aria-label="Context usage">
@@ -199,7 +200,6 @@ export function UsageStrip({
             <span aria-hidden="true">Today</span>
             <span className="usage-strip__mono" aria-hidden="true">{todayCounts}</span>
             <span className="usage-strip__cost" aria-hidden="true">{compactCostText(todayCost)}</span>
-            {todayCostGap && <span className="usage-strip__costGap" aria-hidden="true">{todayCostGap}</span>}
           </span>
         </Tooltip>}
 

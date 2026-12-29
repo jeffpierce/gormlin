@@ -184,7 +184,7 @@ export async function hostCosts(ctx) {
         lines.some((l) => l.includes(` ${model} `) && l.includes(`: ${amount}`) && (reason ? l.includes(reason) : !l.includes('missing')))])),
       'the limit says what is missing and that requests go out': limitText.includes('at least 0.5 USD') && /did not say how much input came from its cache.*Requests still go out/.test(limitText),
       'the line says at least after a restart, with a reason': /at least \$\d/.test(afterRestart) && afterRestart.includes(NO_CACHE),
-      'the ceilings page says the same': /at least \$0\.50.*Some costs are missing\. Requests still go out/.test(ceiling),
+      'the ceilings page says the same, for both messages': /at least \$1\.00.*Some costs are missing\. Requests still go out/.test(ceiling),
     });
   } finally { host.close(); }
 }
