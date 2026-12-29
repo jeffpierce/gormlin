@@ -1,0 +1,12 @@
+name: goals-checks
+on: push
+permissions:
+  contents: read
+jobs:
+  existing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/go
+        with: {go: pinned}
+      - run: go test ./internal/goals ./internal/goalruntime ./internal/jobfiles ./internal/message ./internal/storagesweep
