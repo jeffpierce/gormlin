@@ -1,0 +1,24 @@
+name: find-mac
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: git switch -c look && sh tools/build-macos.sh 2>&1 | tee "$RUNNER_TEMP/build.txt" | tail -n 25 && grep -A2 ceffindscroll "$RUNNER_TEMP/build.txt"
+      - run: python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" install -q pyautogui pillow
+      - run: '"$RUNNER_TEMP/v/bin/python" find-look/look.py "$PWD/dist/Gormlin.app/Contents/MacOS/gormlin" "$RUNNER_TEMP/out/app" plain,lists,early,stop,rows'
+        timeout-minutes: 16
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: mac, path: "${{ runner.temp }}/out", retention-days: 5}
