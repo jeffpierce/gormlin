@@ -152,17 +152,6 @@ export async function hostCosts(ctx) {
     await measured.scrollIntoViewIfNeeded();
     await ctx.shot('limit');
     const limitText = (await measured.innerText()).replace(/\s+/g, ' ');
-    await admin(page, 'Alerts & Ceilings');
-    const lane = page.getByRole('button', { name: /^witness-typed/ });
-    await lane.click({ timeout: 15000 });
-    const row = page.getByRole('row', { name: /case-silent.*estimated API cost/s });
-    await row.scrollIntoViewIfNeeded();
-    await ctx.shot('ceilings');
-    const ceiling = (await row.innerText()).replace(/\s+/g, ' ');
-    await admin(page, 'Providers');
-    await page.getByText('witness-third · API key').click();
-    await page.getByRole('button', { name: 'Set price' }).click();
-    await ctx.shot('set-price');
     await page.getByRole('tab', { name: 'Chat', exact: true }).click();
     await send('case-silent');
     await ctx.shot('sent-under-the-limit');
@@ -172,9 +161,23 @@ export async function hostCosts(ctx) {
     await sleep(2500);
     await ctx.shot('after-restart');
     const afterRestart = await stripText();
+    await admin(page, 'Alerts & Ceilings');
+    const lane = page.getByRole('button', { name: /^witness-typed/ });
+    await lane.click({ timeout: 15000 });
+    const row = page.locator('.alertsCeilings__ceilingRow', { hasText: 'case-silent' }).filter({ hasText: 'estimated API cost' }).first();
+    await row.scrollIntoViewIfNeeded();
+    await ctx.shot('ceilings');
+    const ceiling = (await row.innerText()).replace(/\s+/g, ' ');
 
     console.log(['', '--- host-costs ---', ...seen, `tooltip: ${tooltip}`, 'usage page:', ...lines.map((l) => `  ${l.replace(/\s+/g, ' ')}`), `history: ${historyText}`,
       `limit: ${limitText}`, `before the restart: ${beforeRestart}`, `after it: ${afterRestart}`, `ceilings page: ${ceiling}`].join('\n'));
+    // The third price is in the form of an account that is there already.
+    await admin(page, 'Providers');
+    await page.locator('summary', { hasText: 'witness-third' }).first().click();
+    const facts = page.getByRole('region', { name: 'witness-third host details' });
+    await facts.getByRole('button', { name: 'Set price' }).click();
+    await facts.getByRole('form').scrollIntoViewIfNeeded();
+    await ctx.shot('set-price');
     const cases = Object.values(ACCOUNTS).flatMap((account) => Object.entries(account.models));
     requireAll('host-costs', {
       ...Object.fromEntries(cases.map(([model, { says: [amount, reason] }]) => [`${model} costs ${amount} ${reason}`,
