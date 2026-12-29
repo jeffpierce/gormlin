@@ -40,7 +40,7 @@ export function costGapReasons(codes: readonly string[] | undefined): readonly s
   return said.length || !codes?.length ? said : [UNKNOWN];
 }
 
-export const costGapText = (codes: readonly string[] | undefined): string => costGapReasons(codes).join(', ');
+export const costGapText = (codes: readonly string[] | undefined): string => costGapReasons(codes).join('; ');
 
 /** The codes without a request that still runs: its cost comes when it ends and is not missing. */
 export const settledGaps = (codes: readonly string[]): readonly string[] => codes.filter((code) => code !== RUNNING);

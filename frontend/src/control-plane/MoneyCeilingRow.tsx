@@ -34,7 +34,7 @@ export function MoneyCeilingRow({ target, ceiling }: { readonly target: AlertCei
   const state = !rule.enabled || usage === undefined || (summary !== undefined && !summary.complete && !reached)
     ? 'no-data' : reached ? 'failed' : usage >= 80 ? 'holding' : 'healthy';
   const used = summary ? `${summary.complete ? '' : 'at least '}${moneyText(summary.amount ?? summary.valued_subtotal, rule.currency)}` : 'no spend summary';
-  const reason = ceiling.reason || (reached ? 'Reached; new work is stopped and held on the Board.' : summary ? summary.complete ? STOP_AND_PARK : STILL_SENDS : 'Estimated API cost unavailable.');
+  const reason = ceiling.reason || (reached ? 'Reached; new work is stopped and held on the Board.' : summary ? summary.complete ? STOP_AND_PARK : `Some costs are missing. ${STILL_SENDS}` : 'Estimated API cost unavailable.');
   const missing = summary && missingCostText(summary);
   const coverage = missing ? `missing: ${missing}` : 'complete coverage';
   return <div className="alertsCeilings__ceilingRow" role="row">

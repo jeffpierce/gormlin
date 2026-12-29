@@ -44,7 +44,7 @@ export const dayCostLabel = (day: UsageHistoryDay, currency: string): string => 
 
 /** What one day's cost leaves out, in words; '' when nothing. */
 const dayGapText = (day: UsageHistoryDay): string => [costGapText(day.unpriced_reasons),
-  day.unpriced_cost_requests > 0 ? `${fullNumber(day.unpriced_cost_requests)} ${day.unpriced_cost_requests === 1 ? 'request has' : 'requests have'} no known cost` : ''].filter(Boolean).join(', ');
+  day.unpriced_cost_requests > 0 ? `${fullNumber(day.unpriced_cost_requests)} ${day.unpriced_cost_requests === 1 ? 'request has' : 'requests have'} no known cost` : ''].filter(Boolean).join('; ');
 
 /** The cost of the whole range in words: the amount, or at least the amount and what it leaves out. */
 export function rangeCostText(points: readonly UsageHistoryDay[], currency: string): string {
@@ -53,7 +53,7 @@ export function rangeCostText(points: readonly UsageHistoryDay[], currency: stri
   if (total.costComplete) return ` Cost ${moneyText(total.cost, currency)}.`;
   const unpriced = points.reduce((n, p) => n + p.unpriced_cost_requests, 0);
   const missing = [costGapText([...new Set(points.flatMap((p) => p.unpriced_reasons ?? []))]),
-    unpriced > 0 ? `${fullNumber(unpriced)} ${unpriced === 1 ? 'request has' : 'requests have'} no known cost` : ''].filter(Boolean).join(', ');
+    unpriced > 0 ? `${fullNumber(unpriced)} ${unpriced === 1 ? 'request has' : 'requests have'} no known cost` : ''].filter(Boolean).join('; ');
   return ` Cost at least ${moneyText(total.cost, currency)}${missing ? `. Missing: ${missing}` : ''}.`;
 }
 

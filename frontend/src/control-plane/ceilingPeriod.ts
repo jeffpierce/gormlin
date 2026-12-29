@@ -51,11 +51,11 @@ export function missingCostText(summary: { readonly complete: boolean; readonly 
   if (summary.complete) return undefined;
   const reasons = [costGapText(summary.unpriced_reasons), summary.gaps.some((gap) => gap.reason === 'possible_effect_attempt_open') ? 'a request is still running' : '',
     summary.has_more ? 'more requests are still to be checked' : ''].filter(Boolean);
-  return reasons.join(', ') || 'some requests could not be measured';
+  return reasons.join('; ') || 'some requests could not be measured';
 }
 
 /** Said on a money limit whose measurement leaves costs out and that is not reached. */
-export const STILL_SENDS = 'Some costs are missing, so requests still go out until the known costs reach the limit.';
+export const STILL_SENDS = 'Requests still go out until the known costs reach the limit.';
 
 /** The usage bar's fill class for a lane, from its billing class: the same colours the usage page uses. */
 export const LANE_FILL: Readonly<Record<string, string>> = { local: 'is-local', subscription: 'is-subscription', 'metered-api': 'is-metered' };
