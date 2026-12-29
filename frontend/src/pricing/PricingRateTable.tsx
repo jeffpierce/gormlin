@@ -3,12 +3,13 @@ import type { PricingSnapshot } from '../bridge/generated/pricing.gen';
 
 const shown = (value: string | number | undefined): string => value === undefined || value === '' ? 'unavailable' : String(value);
 const RATE_PAGE_SIZE = 50;
-const clockText = (minute: number): string => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')} UTC`;
+const clock = (minute: number): string => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+const clockText = (minute: number): string => `${clock(minute)} UTC`;
 
 function ratePeriod(rate: PricingSnapshot['rates'][number]): string {
   if (rate.weekday_peak_hours?.length) {
-    const hours = rate.weekday_peak_hours.map((span) => `${clockText(span.start_minute_utc)}-${clockText(span.end_minute_utc)}`).join(' and ');
-    return `${rate.rate_period === 'peak' ? 'peak: weekdays' : 'off-peak: all but weekdays'} ${hours}, not counting Chinese public holidays`;
+    const hours = rate.weekday_peak_hours.map((span) => `${clock(span.start_minute_utc)}-${clock(span.end_minute_utc)}`).join(' and ');
+    return rate.rate_period === 'peak' ? `peak: weekdays ${hours} UTC, except on Chinese public holidays` : `off-peak: outside weekdays ${hours} UTC, and on Chinese public holidays`;
   }
   if (rate.rate_period !== 'off_peak' || !rate.off_peak_window) return shown(rate.rate_period?.replace(/_/g, '-'));
   const window = rate.off_peak_window;
