@@ -1,4 +1,5 @@
 import type { GoalAccountingSnapshot, GoalAccountingView, UsageCounters } from '../bridge/generated/goals.gen';
+import { costGapText } from '../usage/costGapText';
 import { hasOllamaVendor, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';
 
 /* The goal's usage and money: token totals, spend, and the totals frozen at
@@ -31,8 +32,8 @@ function Spend({ accounting }: { readonly accounting: GoalAccountingView }) {
   const entries = accounting.spend.filter((entry) => entry.amount != null || entry.valued_subtotal != null);
   if (!entries.length) return null;
   return <ul className="goals__accounting-list">{entries.map((entry, index) => <li key={`${entry.kind}:${entry.currency ?? ''}:${index}`}>
-    <strong>{spendName[entry.kind] ?? entry.kind}</strong>: {entry.amount ?? entry.valued_subtotal} {entry.currency ?? ''}
-    {entry.amount == null && <span> · incomplete, some requests have no full price</span>}
+    <strong>{spendName[entry.kind] ?? entry.kind}</strong>: {entry.amount == null ? 'at least ' : ''}{entry.amount ?? entry.valued_subtotal} {entry.currency ?? ''}
+    {entry.amount == null && <span> · missing: {costGapText(entry.unpriced_reasons) || 'some requests could not be measured'}</span>}
     {entry.kind === 'estimated_api_cost' && hasOllamaVendor(entry.vendor_ids ?? []) && <span> · {OLLAMA_RATE_PROVENANCE}</span>}
   </li>)}</ul>;
 }

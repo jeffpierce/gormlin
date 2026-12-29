@@ -420,6 +420,7 @@ export interface UsageHistoryDay {
   readonly partial_cost_by_currency: Readonly<Record<string, number>>;
   readonly unpriced_cost_by_currency: Readonly<Record<string, number>>;
   readonly coverage_complete: boolean;
+  readonly unpriced_reasons?: readonly string[];
 }
 
 export interface UsageHistoryReply {
@@ -527,6 +528,7 @@ export interface UsageRecordedCost {
   readonly currency: string;
   readonly coverage: string;
   readonly at: string;
+  readonly missing?: readonly string[];
   readonly context_band?: string;
   readonly context_threshold_tokens?: number;
 }

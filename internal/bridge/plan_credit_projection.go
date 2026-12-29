@@ -53,6 +53,15 @@ func projectedPlanCredit(ctx context.Context, reader seam.UsageReader, valuator 
 	}
 	total := window.EstimatedAPICost
 	out.UnpricedAttempts = total.UnpricedAttempts
+	reasons := make(map[string]struct{})
+	for _, model := range window.Models {
+		if model.Kind == seam.PricingEstimatedAPI {
+			for _, reason := range model.UnpricedReasons {
+				reasons[reason] = struct{}{}
+			}
+		}
+	}
+	out.UnpricedReasons = sortedUsageValuationReasons(reasons)
 	out.Coverage = seam.PlanCreditCoverage(total.Coverage)
 	if total.ValuedAttempts > 0 {
 		out.EstimatedSpend = total.ValuedSubtotal

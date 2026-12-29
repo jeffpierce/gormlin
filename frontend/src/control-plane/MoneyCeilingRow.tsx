@@ -4,7 +4,7 @@ import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator'
 import { stateFor } from '../state-vocab';
 import { requestTargetScope } from '../admin/requestTargetWords';
 import { dateText } from './DAGJobsShared';
-import { LANE_FILL, moneyText, unpricedText, withPeriod } from './ceilingPeriod';
+import { LANE_FILL, missingCostText, moneyText, STILL_SENDS, withPeriod } from './ceilingPeriod';
 
 /** A money lane's action on reaching its limit: the lane is metered, so new work stops and the DAG parks as a hold. */
 const STOP_AND_PARK = 'Stop dispatching new tasks, park the DAG as a hold.';
@@ -34,9 +34,9 @@ export function MoneyCeilingRow({ target, ceiling }: { readonly target: AlertCei
   const state = !rule.enabled || usage === undefined || (summary !== undefined && !summary.complete && !reached)
     ? 'no-data' : reached ? 'failed' : usage >= 80 ? 'holding' : 'healthy';
   const used = summary ? `${summary.complete ? '' : 'at least '}${moneyText(summary.amount ?? summary.valued_subtotal, rule.currency)}` : 'no spend summary';
-  const reason = ceiling.reason || (reached ? 'Reached; new work is stopped and held on the Board.' : summary ? STOP_AND_PARK : 'Estimated API cost unavailable.');
-  // Requests the host could not price (no published price for the model) are named, never counted as free.
-  const coverage = summary?.complete ? 'complete coverage' : (summary && unpricedText(summary.gaps)) || 'incomplete coverage';
+  const reason = ceiling.reason || (reached ? 'Reached; new work is stopped and held on the Board.' : summary ? summary.complete ? STOP_AND_PARK : STILL_SENDS : 'Estimated API cost unavailable.');
+  const missing = summary && missingCostText(summary);
+  const coverage = missing ? `missing: ${missing}` : 'complete coverage';
   return <div className="alertsCeilings__ceilingRow" role="row">
     <span className="alertsCeilings__lane" role="rowheader"><StatusIndicator className="alertsCeilings__laneMark" state={stateFor(state)} showWord={false} /><span><strong>{target.label || target.model}</strong><small>{ceilingLaneText(target, `${rule.currency} estimated API cost`)}</small></span></span>
     <span className="alertsCeilings__unit" role="cell">estimated API cost / {rule.currency}</span>

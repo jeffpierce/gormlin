@@ -1,11 +1,36 @@
 package seam
 
-// CompatModelRate is one model's rate for an OpenAI-compatible account, as
-// decimal USD strings per million tokens.
+import "strings"
+
+// CompatModelRate is one model's price for an OpenAI-compatible account.
 type CompatModelRate struct {
-	Model            string
-	InputPerMillion  string
-	OutputPerMillion string
+	Model string
+	Price ModelListedPrice
+}
+
+// Reasons a price the host states cannot be worked out for a request: part of
+// the request's cost is then not known, and is said so, never guessed.
+const (
+	PriceDependsOnTime     = "price_depends_on_time"
+	PriceConditionUnknown  = "price_condition_unknown"
+	PriceUnreadable        = "price_unreadable"
+	PriceReasoningDiffers  = "reasoning_price_differs"
+	PriceRequestNotCounted = "request_price_not_counted"
+)
+
+// PriceStatedNotApplied says whether every missing category is a price the
+// host does state: such a model has a price, though not a sum for a request.
+func PriceStatedNotApplied(missing []string) bool {
+	for _, category := range missing {
+		stated := false
+		for _, reason := range []string{PriceDependsOnTime, PriceConditionUnknown, PriceUnreadable, PriceReasoningDiffers, PriceRequestNotCounted} {
+			stated = stated || strings.HasSuffix(category, reason)
+		}
+		if !stated {
+			return false
+		}
+	}
+	return len(missing) > 0
 }
 
 // CompatRatePublisher receives an account's rates whenever its model listing

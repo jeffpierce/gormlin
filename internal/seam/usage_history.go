@@ -33,6 +33,8 @@ type UsageHistoryDay struct {
 	PartialCostByCurrency  map[string]int    `json:"partial_cost_by_currency"`
 	UnpricedCostByCurrency map[string]int    `json:"unpriced_cost_by_currency"`
 	CoverageComplete       bool              `json:"coverage_complete"`
+	// UnpricedReasons says what the day's cost leaves out, as codes.
+	UnpricedReasons []string `json:"unpriced_reasons,omitempty"`
 }
 
 // UsageHistoryReply is the graph series and the budget standing, both computed

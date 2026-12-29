@@ -72,11 +72,8 @@ func (s *Store) probeMoneyPrice(ctx context.Context, a seam.UsageAttribution) mo
 		return moneyPriceProbe{}
 	}
 	estimate, cause := s.moneyQuoter(ctx, moneyProbeView(a, s.attempts.lastDestination(a)))
-	p := moneyPriceProbe{asked: true, priced: cause == "" && estimate.Amount != nil, cause: cause,
+	p := moneyPriceProbe{asked: true, priced: cause == "", cause: cause,
 		source: estimate.VendorID, model: estimate.VendorModelID, tier: estimate.ServiceTier, snapshot: estimate.SnapshotID}
-	if !p.priced && p.cause == "" {
-		p.cause = "pricing_amount_unavailable"
-	}
 	if p.source == "" {
 		p.source = a.Metadata.VendorID
 	}

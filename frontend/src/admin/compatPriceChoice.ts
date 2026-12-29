@@ -21,6 +21,8 @@ export interface CompatPriceValues {
   readonly priceSource: CompatPriceSource;
   readonly inputPrice: string;
   readonly outputPrice: string;
+  /** Optional: without it cached input is shown as not counted. */
+  readonly cachedPrice: string;
 }
 
 export const PRICE_CHOICE_LABELS: Readonly<Record<CompatPriceSource, string>> = {
@@ -61,10 +63,11 @@ const priceText = (value: string): boolean => value.length <= 24 && /^\d{1,12}(?
 export function priceProblem(values: CompatPriceValues, place: CompatPricePlace): string | undefined {
   if (!offeredPriceSources(place).includes(values.priceSource)) return PRICE_REQUIRED_SENTENCE;
   if (values.priceSource !== 'operator') return undefined;
-  const input = values.inputPrice.trim(), output = values.outputPrice.trim();
+  const input = values.inputPrice.trim(), output = values.outputPrice.trim(), cached = values.cachedPrice.trim();
   if (input === '' && output === '') return 'Enter the input and output prices, or 0 for a host that is free.';
   if (!priceText(input)) return 'Enter the input price as dollars per million tokens: a number of 0 or more, such as 0.25.';
   if (!priceText(output)) return 'Enter the output price as dollars per million tokens: a number of 0 or more, such as 1.00.';
+  if (cached !== '' && !priceText(cached)) return 'Enter the price for cached input as dollars per million tokens: a plain number of 0 or more, such as 0.025, or leave it empty.';
   return undefined;
 }
 
@@ -79,5 +82,5 @@ export function followPlace(values: CompatPriceValues, place: CompatPricePlace, 
   if (offered.includes(values.priceSource) && (chosen || values.priceSource === start)) return { values };
   const next: CompatPriceSource = chosen && !place.onThisComputer ? 'operator' : start;
   const note = values.priceSource === 'unpriced' && !place.onThisComputer ? PRICE_REQUIRED_SENTENCE : undefined;
-  return { values: { priceSource: next, inputPrice: '', outputPrice: '' }, ...(note ? { note } : {}) };
+  return { values: { priceSource: next, inputPrice: '', outputPrice: '', cachedPrice: '' }, ...(note ? { note } : {}) };
 }

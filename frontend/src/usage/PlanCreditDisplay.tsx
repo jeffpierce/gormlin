@@ -1,6 +1,7 @@
 import type { PlanCreditProjection } from '../bridge/generated/usage.gen';
 import { compareMoneyDecimals, isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import { Progress } from '../primitives/progress/Progress';
+import { costGapText } from './costGapText';
 import { OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 import { planCreditMoneyText, planCreditPercent, planCreditReasonText } from './planCreditText';
 import './planCredit.css';
@@ -68,7 +69,7 @@ export function PlanCreditDisplay({ projection, className = '', context = 'accou
       fact={{ kind: 'measured', completed: progress.completed, total: progress.total, unit: 'estimated USD' }}
       aria-label={`${planLabel[projection.plan]} plan credit used, estimated from Ollama's published rates`} />}
     <p className="planCredit__provenance">{OLLAMA_RATE_PROVENANCE}{projection.coverage !== 'complete' ? ` · ${projection.coverage} coverage` : ''}</p>
-    {projection.unpriced_attempts > 0 && <p className="planCredit__coverage">{projection.unpriced_attempts} attempt{projection.unpriced_attempts === 1 ? '' : 's'} could not be priced; this is a lower bound.</p>}
+    {projection.unpriced_attempts > 0 && <p className="planCredit__coverage">{projection.unpriced_attempts} attempt{projection.unpriced_attempts === 1 ? '' : 's'} not counted in full: {costGapText(projection.unpriced_reasons) || 'the reason is not known'}.</p>}
     {projection.coverage === 'unavailable' && <p className="planCredit__coverage">{planCreditReasonText(projection.reason)}</p>}
   </div>;
 }

@@ -48,7 +48,7 @@ function PriceForm({ client, accountID, compat, onSaved, onClose, onDone }: Pric
 }) {
   const place = accountPricePlace(compat);
   const [start] = useState(() => followPlace({ priceSource: compat.price_source, inputPrice: compat.operator_input_per_million ?? '',
-    outputPrice: compat.operator_output_per_million ?? '' }, place, true));
+    outputPrice: compat.operator_output_per_million ?? '', cachedPrice: compat.operator_cached_input_per_million ?? '' }, place, true));
   const [values, setValues] = useState<CompatPriceValues>(start.values);
   const [note, setNote] = useState<string | undefined>(start.note);
   const [busy, setBusy] = useState(false);
@@ -57,10 +57,10 @@ function PriceForm({ client, accountID, compat, onSaved, onClose, onDone }: Pric
   const save = async () => {
     if (!canSave) return;
     setBusy(true); setError(null);
-    const input = values.inputPrice.trim(), output = values.outputPrice.trim();
+    const input = values.inputPrice.trim(), output = values.outputPrice.trim(), cached = values.cachedPrice.trim();
     try {
-      await client.updateProviderAccount({ accountID, action: 'set_price', price: { source: values.priceSource, input, output } });
-      onDone(`Price saved: ${priceFactText(values.priceSource, input, output)}. New requests are priced from it.`);
+      await client.updateProviderAccount({ accountID, action: 'set_price', price: { source: values.priceSource, input, output, cached } });
+      onDone(`Price saved: ${priceFactText(values.priceSource, input, output, cached)}. New requests are priced from it.`);
       await onSaved();
     } catch (cause) { setError(refusalText(cause)); setBusy(false); }
   };
@@ -86,36 +86,39 @@ function ModelPriceTable({ client, accountID, compat, onSaved }: PriceSettingPro
   const [model, setModel] = useState('');
   const [input, setInput] = useState('');
   const [output, setOutput] = useState('');
+  const [cached, setCached] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rows = compat.model_prices ?? [];
   const hasAccountRow = compat.price_source === 'operator' && compat.operator_input_per_million !== undefined;
-  const send = async (row: string, price: { source: 'operator' | 'unpriced'; input?: string; output?: string }) => {
+  const send = async (row: string, price: { source: 'operator' | 'unpriced'; input?: string; output?: string; cached?: string }) => {
     setBusy(true); setError(null);
     try {
       await client.updateProviderAccount({ accountID, action: 'set_price', model: row, price });
-      if (price.source === 'operator') { setModel(''); setInput(''); setOutput(''); }
+      if (price.source === 'operator') { setModel(''); setInput(''); setOutput(''); setCached(''); }
       await onSaved();
     } catch (cause) { setError(refusalText(cause)); }
     setBusy(false);
   };
-  const canSet = !busy && model.trim() !== '' && !/\s/.test(model.trim()) && model.trim() !== '*' && decimal.test(input.trim()) && decimal.test(output.trim());
+  const canSet = !busy && model.trim() !== '' && !/\s/.test(model.trim()) && model.trim() !== '*' && decimal.test(input.trim()) && decimal.test(output.trim())
+    && (cached.trim() === '' || decimal.test(cached.trim()));
   return <section className="compatHost__probe" aria-label={`Model prices for ${compat.display_name}`}>
     <p className="providerAccounts__meta">Per-model prices, USD per 1M tokens. A model's row is used ahead of the account price;
       {hasAccountRow ? ' every other model uses the account price.' : ' a model with no row is unpriced and its spend is not counted.'}</p>
     <table className="providerAccounts__table">
-      <thead><tr><th scope="col">Model</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col"><span className="visually-hidden">Remove</span></th></tr></thead>
+      <thead><tr><th scope="col">Model</th><th scope="col">Input</th><th scope="col">Cached input</th><th scope="col">Output</th><th scope="col"><span className="visually-hidden">Remove</span></th></tr></thead>
       <tbody>
-        {hasAccountRow && <tr><td>Every other model</td><td>{compat.operator_input_per_million}</td><td>{compat.operator_output_per_million}</td>
+        {hasAccountRow && <tr><td>Every other model</td><td>{compat.operator_input_per_million}</td><td>{compat.operator_cached_input_per_million ?? 'no price'}</td><td>{compat.operator_output_per_million}</td>
           <td><button type="button" disabled={busy} onClick={() => void send('*', { source: 'unpriced' })}>Remove</button></td></tr>}
-        {rows.map((r) => <tr key={r.model}><td><code>{r.model}</code></td><td>{r.input_per_million}</td><td>{r.output_per_million}</td>
+        {rows.map((r) => <tr key={r.model}><td><code>{r.model}</code></td><td>{r.input_per_million}</td><td>{r.cached_input_per_million ?? 'no price'}</td><td>{r.output_per_million}</td>
           <td><button type="button" disabled={busy} aria-label={`Remove price for ${r.model}`} onClick={() => void send(r.model, { source: 'unpriced' })}>Remove</button></td></tr>)}
       </tbody>
     </table>
-    <form onSubmit={(e) => { e.preventDefault(); if (canSet) void send(model.trim(), { source: 'operator', input: input.trim(), output: output.trim() }); }}>
+    <form onSubmit={(e) => { e.preventDefault(); if (canSet) void send(model.trim(), { source: 'operator', input: input.trim(), output: output.trim(), cached: cached.trim() }); }}>
       <label>Model id <input value={model} disabled={busy} onChange={(e) => setModel(e.target.value)} placeholder="accounts/fireworks/models/…" /></label>
       <label>Input <input value={input} disabled={busy} inputMode="decimal" onChange={(e) => setInput(e.target.value)} /></label>
       <label>Output <input value={output} disabled={busy} inputMode="decimal" onChange={(e) => setOutput(e.target.value)} /></label>
+      <label>Cached input (optional) <input value={cached} disabled={busy} inputMode="decimal" onChange={(e) => setCached(e.target.value)} /></label>
       <button type="submit" aria-disabled={!canSet}>{busy ? 'Saving' : 'Set model price'}</button>
     </form>
     {error && <p className="providerAccounts__cause" role="alert"><StatusIndicator state={stateFor('failed')} showWord={false} />{error}</p>}

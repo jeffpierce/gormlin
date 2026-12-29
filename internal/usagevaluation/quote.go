@@ -17,7 +17,8 @@ type PricingQuoter interface {
 // ValueAttempts and the same pricing arithmetic, keeping nothing. reason is
 // the typed cause when it cannot be priced: the request rules refused it, or
 // a rate is missing ("pricing_rate_missing:<categories>"). A price is never
-// guessed.
+// guessed: a quote with no reason and no amount is a model whose host states
+// prices that cannot be worked out for a request (seam.PriceStatedNotApplied).
 func (e *Evaluator) Quote(ctx context.Context, view seam.UsageAttemptView) (seam.PricingEstimate, string) {
 	request, state, reason := e.requestFor(view)
 	if state != "estimable" {
@@ -31,7 +32,7 @@ func (e *Evaluator) Quote(ctx context.Context, view seam.UsageAttemptView) (seam
 	if err != nil {
 		return seam.PricingEstimate{}, "pricing_quote_failed"
 	}
-	if quote.Amount == nil {
+	if quote.Amount == nil && !seam.PriceStatedNotApplied(quote.MissingCategories) {
 		missing := quote.MissingCategories
 		if len(missing) == 0 {
 			missing = []string{quote.Coverage}

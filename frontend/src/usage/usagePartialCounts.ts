@@ -6,18 +6,12 @@ export function usagePartialCounts(row: { readonly unpriced_attempts: number; re
   return { partial, unpriced: row.unpriced_attempts - partial };
 }
 
-/** Short form for a cost card: "3 partially priced, 2 unpriced", or "" when
- * every attempt has a complete estimate. */
-export function unpricedShort(row: { readonly unpriced_attempts: number; readonly partial_attempts?: number; readonly estimated_attempts?: number }): string {
+/** "3 requests: 1 counted in full, 1 in part, 1 not counted", each request once. */
+export function countedSummary(row: { readonly attempt_count: number; readonly unpriced_attempts: number; readonly partial_attempts?: number; readonly estimated_attempts?: number }): string {
   const { partial, unpriced } = usagePartialCounts(row);
-  return [partial ? `${partial} partially priced` : '', unpriced ? `${unpriced} unpriced` : '', estimatedNote(row)].filter(Boolean).join(', ');
-}
-
-/** "2 unpriced, 3 partially priced attempt(s)" or "2 unpriced attempt(s)". */
-export function unpricedSummary(row: { readonly unpriced_attempts: number; readonly partial_attempts?: number; readonly estimated_attempts?: number }): string {
-  const { partial, unpriced } = usagePartialCounts(row);
-  const base = partial ? `${unpriced} unpriced, ${partial} partially priced attempt(s)` : `${unpriced} unpriced attempt(s)`;
-  return estimatedNote(row) ? `${base}, ${estimatedNote(row)}` : base;
+  const parts = [[row.attempt_count - partial - unpriced, 'counted in full'], [partial, 'counted in part'], [unpriced, 'not counted']] as const;
+  const split = parts.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`).join(', ');
+  return [`${row.attempt_count} ${row.attempt_count === 1 ? 'request' : 'requests'}${partial + unpriced > 0 ? `: ${split}` : ''}`, estimatedNote(row)].filter(Boolean).join('; ');
 }
 
 /** "7 estimated by the host (provider reported no usage)", or "" when none.

@@ -61,12 +61,12 @@ func valueUsageAttempt(view seam.UsageAttemptView, values map[seam.OpaqueID]seam
 		currency, displayName, tier = valueOf(estimate.Currency), estimate.ModelDisplayName, estimate.ServiceTier
 	}
 	key := usageModelKey{vendor, string(account), string(route), model, class, kind, tier, currency}
+	reasons := seam.UnpricedReasons(item)
+	if view.FinishedAt == nil {
+		reasons = []string{seam.UnpricedRequestRunning}
+	}
 	if !found || item.State != seam.UsageValuationEstimated || estimate == nil {
-		reason := item.Reason
-		if !found && reason == "" {
-			reason = "attempt_estimate_missing"
-		}
-		return key, displayName, usageAttemptValue{reasons: []string{reason}}, true
+		return key, displayName, usageAttemptValue{reasons: reasons}, true
 	}
 	value := usageAttemptValue{priced: true, currency: currency}
 	amount := estimate.Amount
@@ -77,10 +77,7 @@ func valueUsageAttempt(view seam.UsageAttemptView, values map[seam.OpaqueID]seam
 		}
 	} else if estimate.Coverage != "complete" || amount == nil {
 		value.partial, amount = true, estimate.ValuedSubtotal
-		value.reasons = append(value.reasons, estimate.MissingCategories...)
-		if len(estimate.MissingCategories) == 0 {
-			value.reasons = append(value.reasons, "estimate_coverage_"+estimate.Coverage)
-		}
+		value.reasons = append(value.reasons, reasons...)
 	}
 	if amount != nil && estimate.Currency != nil && *estimate.Currency != "" && seam.ValidMoneyAmount(*amount) {
 		value.amount = *amount
@@ -113,7 +110,9 @@ func (g *usageModelSum) apply(v usageAttemptValue) {
 		if !v.partial {
 			g.row.UnpricedAttempts++
 		}
-		recordUsageValuationReason(g, "estimate_amount_or_currency_unavailable")
+		if len(v.reasons) == 0 {
+			recordUsageValuationReason(g, "estimate_amount_or_currency_unavailable")
+		}
 		g.complete = false
 		return
 	}

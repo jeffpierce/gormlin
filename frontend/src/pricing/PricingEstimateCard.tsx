@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import type { PricingEstimate } from '../bridge/generated/pricing.gen';
 import { componentQuantity } from './componentQuantity';
+import { costGapText } from '../usage/costGapText';
 
 const shown = (value: string | undefined): string => value || 'unavailable';
 const when = (value: string): string => new Date(value).toLocaleString();
@@ -18,7 +19,7 @@ function estimateKind(kind: string): string {
 
 export function PricingEstimateCard({ estimate, title }: Props): ReactElement {
   const amount = estimate.amount === null
-    ? 'unpriced'
+    ? estimate.valued_subtotal === undefined ? 'unpriced' : `at least ${estimate.valued_subtotal} ${shown(estimate.currency ?? undefined)}`
     : `${estimate.amount} ${shown(estimate.currency ?? undefined)}`;
   const subtotal = estimate.valued_subtotal === undefined
     ? 'unavailable'
@@ -43,7 +44,7 @@ export function PricingEstimateCard({ estimate, title }: Props): ReactElement {
         <div><dt>Pricing snapshot</dt><dd><code>{shown(estimate.pricing_snapshot_id)}</code></dd></div>
         <div><dt>Valued amount</dt><dd>{amount} · {estimate.coverage}</dd></div>
         <div><dt>Known subtotal</dt><dd>{subtotal}</dd></div>
-        <div><dt>Missing categories</dt><dd>{estimate.missing_categories.length ? estimate.missing_categories.join(', ') : 'none reported'}</dd></div>
+        <div><dt>Not counted</dt><dd>{costGapText(estimate.missing_categories) || 'nothing'}</dd></div>
         <div><dt>Calculation</dt><dd>{estimate.calculation_version} · {when(estimate.calculated_at)}</dd></div>
         <div><dt>Actual provider charge</dt><dd>Unavailable from published pricing evidence</dd></div>
       </dl>

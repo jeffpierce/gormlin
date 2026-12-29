@@ -22,7 +22,7 @@ import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaP
 import { useContextCompactionSettings } from './useContextCompactionSettings';
 import { contextStripTooltipText, laneStripTooltipText, todayStripTooltipText, usageDetailTooltipText } from './usageStripTooltipText';
 import { currentBillingLaneLabel, selectedRouteLane, type SelectedBindingLaneHint } from './usageLanePresentation';
-import { selectedLane, todayCost as todayCostText, todayCounts, todayFallback } from './usageStripValues';
+import { selectedLane, todayCost as todayCostText, todayCostGap, todayCounts, todayFallback } from './usageStripValues';
 import { contextFigureKey, contextFigureToShow, type ContextFigureMemory } from './usageStripContext';
 import { sameUsageSummaryProjection } from './usageSummaryProjection';
 export type { SelectedBindingLaneHint } from './usageLanePresentation';
@@ -71,6 +71,8 @@ export interface UsageStripAmbientProps {
   readonly todayInput?: string | number;
   readonly todayOutput?: string | number;
   readonly todayCost?: string | number;
+  /** Why the spend is more than the known amount, in words; '' when it is not. */
+  readonly todayCostGap?: string;
   /** The word the Today block shows before any totals exist (reading, not ready, unavailable). */
   readonly todayFallback?: string;
   readonly coverageLabel?: string;
@@ -229,6 +231,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   const baseTodayCost = todayCostText(client !== undefined, ambientTodayReply, ambientTodayError, topology);
   const todayCost = hasOllamaEstimate(ambientTodayReply?.window_valuation)
     ? `${baseTodayCost}; ${OLLAMA_RATE_PROVENANCE}` : baseTodayCost;
+  const costGap = todayCostGap(ambientTodayReply);
   const counts = todayCounts(ambientTodayReply);
   const todayTooltip = todayStripTooltipText({
     input: counts.input,
@@ -236,8 +239,10 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     inputMissingAttempts: ambientTodayReply?.totals.token_coverage?.input_gap_attempts,
     outputMissingAttempts: ambientTodayReply?.totals.token_coverage?.output_gap_attempts,
     cost: todayCost,
-    pricedAttempts: apiSpend?.valued_attempts,
-    unpricedAttempts: apiSpend?.unpriced_attempts,
+    meteredAttempts: apiSpend?.attempt_count,
+    valuedAttempts: apiSpend?.valued_attempts,
+    partialAttempts: apiSpend?.partial_attempts,
+    costGap,
     // Counted from the host's per-model rows: its totals are left out when there are none, or mixed currencies.
     apiAttempts: attemptsOfKind(ambientTodayReply?.window_valuation, 'estimated_api_cost'),
     subscriptionAttempts: attemptsOfKind(ambientTodayReply?.window_valuation, 'api_equivalent'),
@@ -281,6 +286,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     todayOutput: counts.output,
     todayFallback: todayFallback(client !== undefined, ambientTodayReply, ambientTodayError),
     todayCost,
+    todayCostGap: costGap,
     todayInputPartial: (ambientTodayReply?.totals.token_coverage?.input_gap_attempts ?? 0) > 0,
     todayOutputPartial: (ambientTodayReply?.totals.token_coverage?.output_gap_attempts ?? 0) > 0,
     todayTooltip,

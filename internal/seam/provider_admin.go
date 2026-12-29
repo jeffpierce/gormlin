@@ -197,9 +197,10 @@ type ProviderTopologyRoute struct {
 
 // CompatModelPriceView is one typed per-model price, decimal USD per million tokens.
 type CompatModelPriceView struct {
-	Model            string `json:"model"`
-	InputPerMillion  string `json:"input_per_million"`
-	OutputPerMillion string `json:"output_per_million"`
+	Model                 string `json:"model"`
+	InputPerMillion       string `json:"input_per_million"`
+	OutputPerMillion      string `json:"output_per_million"`
+	CachedInputPerMillion string `json:"cached_input_per_million,omitempty"`
 }
 
 // CompatRouteView is the non-secret registration of one OpenAI-compatible route.
@@ -213,6 +214,8 @@ type CompatRouteView struct {
 	PriceSource              CompatPriceSource `json:"price_source"`
 	OperatorInputPerMillion  string            `json:"operator_input_per_million,omitempty"`
 	OperatorOutputPerMillion string            `json:"operator_output_per_million,omitempty"`
+	// OperatorCachedInputPerMillion is empty when the person typed none.
+	OperatorCachedInputPerMillion string `json:"operator_cached_input_per_million,omitempty"`
 	// ModelPrices is the typed per-model table, sorted by model. A model's
 	// row prices it ahead of the account-wide pair above; a model with
 	// neither is unpriced.

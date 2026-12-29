@@ -1,5 +1,6 @@
 import type { UsageGroupValuation, UsageWindowValuation } from '../bridge/generated/usage.gen';
-import { estimatedNote, usagePartialCounts as counts } from './usagePartialCounts';
+import { countedSummary } from './usagePartialCounts';
+import { costGapText } from './costGapText';
 import { hasOllamaVendor, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 import { formatMoney } from './usageMoney';
 
@@ -13,19 +14,13 @@ const money = (row: UsageGroupValuation): string => formatMoney(row.valued_subto
 function rowText(row: UsageGroupValuation): string {
   const suffix = row.kind === 'api_equivalent' ? ' API-equiv.' : '';
   if (row.valued_attempts === 0) return `unpriced (${row.unpriced_attempts})${suffix}`;
-  if (row.coverage === 'complete') return `~${money(row)}${suffix}${row.estimated_attempts ? ` (${row.estimated_attempts} estimated)` : ''}`;
-  const { partial, unpriced } = counts(row);
-  return `~${money(row)}${suffix}${partial ? ` (${partial} partially priced)` : ''}${unpriced ? ` + ${unpriced} unpriced` : ''}${row.estimated_attempts ? ` (${row.estimated_attempts} estimated)` : ''}`;
+  return `${row.coverage === 'complete' ? '~' : 'at least '}${money(row)}${suffix}${row.estimated_attempts ? ` (${row.estimated_attempts} estimated)` : ''}`;
 }
 
 function rowDetail(row: UsageGroupValuation): string {
   const kind = row.kind === 'api_equivalent' ? 'Subscription API-equivalent value (not subscription spend)' : 'Estimated API cost';
-  const { partial, unpriced } = counts(row);
-  const split = row.partial_attempts === undefined ? ''
-    : ` ${partial} valued attempt(s) omit some price categories; ${unpriced} attempt(s) have no usable estimate.`;
-  const reasons = row.unpriced_reasons?.length ? ` Unpriced because: ${row.unpriced_reasons.join(', ')}.` : '';
-  const estimated = estimatedNote(row) ? ` ${estimatedNote(row)}.` : '';
-  return `${kind}: ${row.valued_attempts} of ${row.attempt_count} attempt(s) valued, ${row.coverage} coverage.${split}${reasons}${estimated}`;
+  const reasons = costGapText(row.unpriced_reasons);
+  return `${kind}: ${countedSummary(row)}.${reasons ? ` Missing: ${reasons}.` : ''}`;
 }
 
 /** Cost cell for one usage group: the host's published-price estimate for
@@ -52,10 +47,12 @@ export function UsageGroupCost({ dimension, id, source }: {
     return <span className="usageDashboard__unknown" title={why} aria-label={why}>{local ? 'no price (local)' : 'not priced'}</span>;
   }
   const ollamaSpend = rows.some((row) => row.kind === 'estimated_api_cost' && hasOllamaVendor(row.rate_vendor_ids));
+  const gaps = costGapText([...new Set(rows.flatMap((row) => row.unpriced_reasons ?? []))]);
   const provenance = ollamaSpend ? ` ${OLLAMA_RATE_PROVENANCE}.` : '';
   const detail = `${rows.map(rowDetail).join(' ')} ${note}${provenance}`;
   return <span title={detail} aria-label={`${rows.map(rowText).join('; ')}. ${detail}`}>
     {rows.map(rowText).join(' · ')}
+    {gaps && <small className="usageDashboard__costProvenance">{gaps}</small>}
     {ollamaSpend && <small className="usageDashboard__costProvenance">{OLLAMA_RATE_PROVENANCE}</small>}
   </span>;
 }

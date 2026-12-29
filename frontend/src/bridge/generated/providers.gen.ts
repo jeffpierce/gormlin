@@ -146,6 +146,7 @@ export interface CompatConnect {
   readonly price_source: CompatPriceSource;
   readonly operator_input_per_million?: string;
   readonly operator_output_per_million?: string;
+  readonly operator_cached_input_per_million?: string;
 }
 
 export type CompatDialectName = 'model_listing' | 'tool_calling' | 'stream_usage' | 'reasoning_field' | 'token_limit_param' | 'require_parameters';
@@ -165,6 +166,7 @@ export interface CompatModelPriceView {
   readonly model: string;
   readonly input_per_million: string;
   readonly output_per_million: string;
+  readonly cached_input_per_million?: string;
 }
 
 export interface CompatPreset {
@@ -246,6 +248,7 @@ export interface CompatRouteView {
   readonly price_source: CompatPriceSource;
   readonly operator_input_per_million?: string;
   readonly operator_output_per_million?: string;
+  readonly operator_cached_input_per_million?: string;
   readonly model_prices: readonly CompatModelPriceView[];
   readonly on_this_computer: boolean;
   readonly reads_price_list: boolean;
@@ -289,6 +292,11 @@ export interface ModelAvailabilityObservation {
 export interface ModelListedPrice {
   readonly input_per_million: string;
   readonly output_per_million: string;
+  readonly cached_input_per_million?: string;
+  readonly cache_write_per_million?: string;
+  readonly not_applied?: Readonly<Record<string, string>>;
+  readonly above_input_tokens?: number;
+  readonly long?: readonly ModelListedPrice[];
 }
 
 export interface ModelObservation {
@@ -385,6 +393,7 @@ export interface ProviderAccountUpdate {
   readonly price_source?: CompatPriceSource;
   readonly operator_input_per_million?: string;
   readonly operator_output_per_million?: string;
+  readonly operator_cached_input_per_million?: string;
 }
 
 export interface ProviderAccountUpdateReply {

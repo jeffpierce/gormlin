@@ -16,7 +16,7 @@ import (
 // known price source, and the two typed prices exactly when it is operator.
 // The decimal shape is checked by the settings validation itself.
 func validateAccountPriceFields(request seam.ProviderAccountUpdate, secretLength int) error {
-	typed := request.OperatorInputPerMillion != "" || request.OperatorOutputPerMillion != ""
+	typed := request.OperatorInputPerMillion != "" || request.OperatorOutputPerMillion != "" || request.OperatorCachedInputPerMillion != ""
 	if request.Action != seam.ProviderAccountSetPrice {
 		if request.PriceSource != "" || typed {
 			return accountError(seam.CodeProtocolUnqualified, "account_request_invalid")
@@ -102,7 +102,7 @@ func patchCompatPrice(saved json.RawMessage, request seam.ProviderAccountUpdate)
 		if request.PriceSource != seam.CompatPriceOperator {
 			delete(fields, "model_prices")
 		} else {
-			fields["operator_price"], _ = json.Marshal(providerconfig.OperatorPrice{InputPerMillion: request.OperatorInputPerMillion, OutputPerMillion: request.OperatorOutputPerMillion})
+			fields["operator_price"], _ = json.Marshal(typedPrice(request))
 		}
 	}
 	raw, err := json.Marshal(fields)
@@ -167,6 +167,11 @@ func (a *AccountAdmin) knownCompatModels(ctx context.Context, revision uint64, s
 	return models
 }
 
+func typedPrice(request seam.ProviderAccountUpdate) providerconfig.OperatorPrice {
+	return providerconfig.OperatorPrice{InputPerMillion: request.OperatorInputPerMillion, OutputPerMillion: request.OperatorOutputPerMillion,
+		CachedInputPerMillion: request.OperatorCachedInputPerMillion}
+}
+
 // patchCompatPriceRow sets (operator) or removes (unpriced) one row of the
 // typed price table: request.Model, or the account-wide row for "*". The
 // account's price source becomes operator while any row remains, and
@@ -192,7 +197,7 @@ func patchCompatPriceRow(fields map[string]json.RawMessage, request seam.Provide
 		delete(fields, "operator_price")
 		rows = map[string]providerconfig.OperatorPrice{}
 	}
-	price := providerconfig.OperatorPrice{InputPerMillion: request.OperatorInputPerMillion, OutputPerMillion: request.OperatorOutputPerMillion}
+	price := typedPrice(request)
 	set := request.PriceSource == seam.CompatPriceOperator
 	switch {
 	case request.Model == seam.CompatEveryModel && set:

@@ -32,6 +32,8 @@ export interface UsageStripProps {
   readonly todayOutput?: UsageValue;
   /** Today's spend as "<face>; <detail>" (usageStripValues.todayCost). */
   readonly todayCost?: UsageValue;
+  /** Why the spend is more than the known amount; drawn after it, cut where the line has no room. */
+  readonly todayCostGap?: string;
   /** Not drawn: before any totals exist the Today block is left out. */
   readonly todayFallback?: string;
   readonly coverageLabel?: string;
@@ -96,12 +98,11 @@ function costText(value: UsageValue): string {
   return /^\d/.test(raw) ? `$${raw}` : raw;
 }
 
-/* The strip shows the design's short money form ("$0.00"), or the cost's
- * word (the part before ";"); the full host text (estimate wording,
- * unpriced count, full precision, the reason) stays in the tooltip. */
+/* The strip shows the design's short money form ("$0.00", "at least $0.50"), or
+ * the cost's word (the part before ";"); the full host text stays in the tooltip. */
 function compactCostText(value: UsageValue): string {
   const full = costText(value);
-  const match = /^(~?)\$(\d+(?:\.\d+)?)/.exec(full);
+  const match = /^(~|at least |)\$(\d+(?:\.\d+)?)/.exec(full);
   if (!match) return full.split(';')[0].trim();
   const amount = Number(match[2]);
   return Number.isFinite(amount) ? `${match[1]}$${amount.toFixed(2)}` : full;
@@ -124,6 +125,7 @@ export function UsageStrip({
   todayInput,
   todayOutput,
   todayCost,
+  todayCostGap,
   todayInputPartial,
   todayOutputPartial,
   todayTooltip,
@@ -193,10 +195,11 @@ export function UsageStrip({
         <span className="usage-strip__divider" aria-hidden="true" /></>}
 
         {hasToday && <Tooltip className="usage-strip__todayTooltip" content={todayHelp}>
-          <span className="usage-strip__today gormlin-focus-ring" role="group" aria-label={`Today's usage totals: ${todayCounts}, ${compactCostText(todayCost)}`}>
+          <span className="usage-strip__today gormlin-focus-ring" role="group" aria-label={`Today's usage totals: ${todayCounts}, ${compactCostText(todayCost)}${todayCostGap ? `: ${todayCostGap}` : ''}`}>
             <span aria-hidden="true">Today</span>
             <span className="usage-strip__mono" aria-hidden="true">{todayCounts}</span>
             <span className="usage-strip__cost" aria-hidden="true">{compactCostText(todayCost)}</span>
+            {todayCostGap && <span className="usage-strip__costGap" aria-hidden="true">{todayCostGap}</span>}
           </span>
         </Tooltip>}
 

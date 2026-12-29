@@ -25,7 +25,7 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 	currencyConflict := false
 	unpriced := 0
 	currency := ""
-	vendors := make(map[string]bool)
+	vendors, reasons := make(map[string]bool), make(map[string]bool)
 	for _, attempt := range attempts {
 		applicable, uncertain := estimateApplicability(kind, attempt)
 		if !applicable && !uncertain {
@@ -48,6 +48,13 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 				continue
 			}
 			estimate := valuation.Estimate
+			gaps := seam.UnpricedReasons(valuation)
+			if attempt.FinishedAt == nil {
+				gaps = []string{seam.UnpricedRequestRunning}
+			}
+			for _, reason := range gaps {
+				reasons[reason] = true
+			}
 			out.EstimateIDs = append(out.EstimateIDs, estimate.EstimateID)
 			// An estimate has no currency when nothing in it could be priced:
 			// it adds nothing to the sum and conflicts with no other currency.
@@ -87,6 +94,10 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 		out.VendorIDs = append(out.VendorIDs, vendor)
 	}
 	sort.Strings(out.VendorIDs)
+	for reason := range reasons {
+		out.UnpricedReasons = append(out.UnpricedReasons, reason)
+	}
+	sort.Strings(out.UnpricedReasons)
 	if !relevant {
 		if hasUnallocated {
 			out.Coverage, out.Reason = "partial", "unallocated usage could include attempts relevant to this estimate"
@@ -117,7 +128,7 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 		out.Reason = ""
 	} else {
 		out.Coverage = "partial"
-		out.Reason = "one or more attributed attempts lack a complete immutable estimate"
+		out.Reason = "some requests are in this amount with only the part of their cost that is known"
 		if unpriced > 0 {
 			out.Reason = fmt.Sprintf("requests without a price, not in this amount: %d", unpriced)
 		}

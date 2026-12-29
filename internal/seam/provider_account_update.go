@@ -65,6 +65,9 @@ type ProviderAccountUpdate struct {
 	PriceSource              CompatPriceSource `json:"price_source,omitempty"`
 	OperatorInputPerMillion  string            `json:"operator_input_per_million,omitempty"`
 	OperatorOutputPerMillion string            `json:"operator_output_per_million,omitempty"`
+	// OperatorCachedInputPerMillion is optional beside them; without it
+	// cached input has no price.
+	OperatorCachedInputPerMillion string `json:"operator_cached_input_per_million,omitempty"`
 }
 
 // ProviderAccountUpdateReply is the applied receipt plus the current topology.

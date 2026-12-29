@@ -121,14 +121,18 @@ func (e *Evaluator) valueOne(ctx context.Context, view seam.UsageAttemptView, pr
 			"last_request_input_tokens", tokenText(lastInput(view.LastObservation)), "context_threshold_tokens", tokenText(rc.ContextThresholdTokens))
 	} else if rc != nil {
 		b := view.Attribution.SelectedBinding
-		amount, currency := rc.Amount, rc.Currency
+		known, currency, missing := rc.Amount, rc.Currency, append([]string{}, rc.Missing...)
+		amount, subtotal := &known, &known
+		if rc.Coverage != "complete" {
+			amount = nil // the line's amount is what was known, not the whole cost
+		}
 		item.State = seam.UsageValuationEstimated
 		item.Estimate = &seam.PricingEstimate{EstimateID: "recorded:" + request.AttemptID, AttemptID: request.AttemptID,
 			MeasurementFingerprint: fingerprint, AccountID: b.AccountID, RouteInstanceID: b.RouteInstanceID,
 			RouteTypeID: b.RouteTypeID, RouteGeneration: b.RouteGeneration, ExecutionMode: b.ExecutionMode,
 			BillingLaneID: request.BillingLaneID, VendorID: request.VendorID, VendorModelID: request.VendorModelID,
 			ServiceTier: request.ServiceTier, ServiceTierBasis: request.ServiceTierBasis, Kind: request.Kind,
-			Amount: &amount, Currency: &currency, Coverage: rc.Coverage, Components: []seam.PricingComponent{}, MissingCategories: []string{},
+			Amount: amount, ValuedSubtotal: subtotal, Currency: &currency, Coverage: rc.Coverage, Components: []seam.PricingComponent{}, MissingCategories: missing,
 			CalculationVersion: "recorded", CalculatedAt: rc.At, RateSource: "recorded_usage_line",
 			ContextBand: rc.ContextBand, ContextThresholdTokens: rc.ContextThresholdTokens}
 		if rc.ContextBand != "" {

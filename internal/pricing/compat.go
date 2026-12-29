@@ -3,6 +3,8 @@ package pricing
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"math/big"
 	"sort"
 	"strings"
 	"time"
@@ -24,21 +26,17 @@ func (s *Store) PublishCompatRates(accountID, source string, rates []seam.Compat
 	s.compatMu.Unlock()
 	sorted := append([]seam.CompatModelRate(nil), rates...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Model < sorted[j].Model })
-	rows := make([]seam.PricingRate, 0, len(sorted)*2)
-	var digest strings.Builder
+	rows := make([]seam.PricingRate, 0, len(sorted)*3)
+	digest := sha256.New()
+	encoded := json.NewEncoder(digest)
 	for _, r := range sorted {
-		digest.WriteString(r.Model + "|" + r.InputPerMillion + "|" + r.OutputPerMillion + "\n")
-		for _, cat := range []struct{ name, price string }{{"input", r.InputPerMillion}, {"output", r.OutputPerMillion}} {
-			price := cat.price
-			rows = append(rows, seam.PricingRate{VendorID: vendor, VendorModelID: r.Model, ModelDisplayName: r.Model,
-				ServiceTier: "standard", Category: cat.name, Currency: "USD", PricePerMillion: &price, Available: true,
-				SourceLocator: "account:" + accountID, RateSource: source})
-		}
+		_ = encoded.Encode(r)
+		rows = append(rows, compatRateRows(seam.PricingRate{VendorID: vendor, VendorModelID: r.Model, ModelDisplayName: r.Model,
+			ServiceTier: "standard", Currency: "USD", SourceLocator: "account:" + accountID, RateSource: source}, r.Price)...)
 	}
-	sum := sha256.Sum256([]byte(digest.String()))
 	now := time.Now().UTC()
 	snapshot := seam.PricingSnapshot{SnapshotID: seam.NewOpaqueID(), VendorID: vendor, SourceURL: "account:" + accountID + ":" + source,
-		ContentSHA256: hex.EncodeToString(sum[:]), ObservedAt: now, ParserVersion: "compat_account_v1",
+		ContentSHA256: hex.EncodeToString(digest.Sum(nil)), ObservedAt: now, ParserVersion: "compat_account_v1",
 		CalculationVersion: seam.PricingCalculationV1, Currency: "USD", Rates: rows}
 	status := seam.PricingStatus{ObservationID: seam.NewOpaqueID(), VendorID: vendor, SourceURL: snapshot.SourceURL, State: "available",
 		LastObservedAt: &now, LastSuccessAt: &now, ContentSHA256: snapshot.ContentSHA256, ParserVersion: snapshot.ParserVersion,
@@ -50,6 +48,70 @@ func (s *Store) PublishCompatRates(accountID, source string, rates []seam.Compat
 	}
 	s.log.Info("pricing: account rates published", "module", "pricing", "vendor", vendor, "source", source,
 		"models", len(sorted), "snapshot_id", snapshot.SnapshotID, "effect", effect)
+}
+
+// compatRateRows are one model's rows: each price it states, and an
+// unavailable row for one that cannot be worked out, so that cost is said to
+// be missing. With prices for long requests each tier's rows are banded by the
+// request's input tokens. A price not stated has no row.
+func compatRateRows(row seam.PricingRate, price seam.ModelListedPrice) []seam.PricingRate {
+	tiers := append([]seam.ModelListedPrice{price}, price.Long...)
+	var rows []seam.PricingRate
+	for i, tier := range tiers {
+		if len(tiers) > 1 {
+			row.ContextBand, row.ContextMinInclusive, row.ContextMaxExclusive = bandShort, nil, nil
+			if i > 0 {
+				row.ContextBand, row.ContextMinInclusive = bandLong, intPtr(tier.AboveInputTokens+1)
+			}
+			if i+1 < len(tiers) {
+				row.ContextMaxExclusive = intPtr(tiers[i+1].AboveInputTokens + 1)
+			}
+		}
+		for _, stated := range []struct{ category, price string }{{"input", tier.InputPerMillion}, {"output", tier.OutputPerMillion},
+			{"cache_read", tier.CachedInputPerMillion}, {"cache_write", tier.CacheWritePerMillion}, {compatReasoning, ""}, {compatRequestFee, ""}} {
+			reason := tier.NotApplied[stated.category]
+			if stated.price == "" && reason == "" {
+				continue
+			}
+			row.Category, row.UnpricedReason, row.Available, row.PricePerMillion = stated.category, reason, reason == "", nil
+			if row.Available {
+				row.PricePerMillion = stringPtr(stated.price)
+			}
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+// Categories of a host's list that only say a cost is missing: a price of its
+// own for reasoning tokens, and a price per request.
+const (
+	compatReasoning  = "reasoning"
+	compatRequestFee = "request"
+)
+
+func compatVendor(vendorID string) bool {
+	return strings.HasPrefix(vendorID, seam.PricingSourceOpenAICompat+":")
+}
+
+// compatStates says whether the account states a price for category in the
+// request's band, worked out or not.
+func compatStates(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot, category string, band requestBand) bool {
+	_, reason := selectRate(request, snapshot, category, band)
+	return band.name != bandInputUnobserved && reason != reasonNoRate
+}
+
+// compatOneInputPrice says whether cached input costs what other input costs:
+// then the input's cost is known however much of it came from the cache.
+func compatOneInputPrice(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot, band requestBand) bool {
+	input, _ := selectRate(request, snapshot, "input", band)
+	cached, _ := selectRate(request, snapshot, "cache_read", band)
+	if input == nil || cached == nil {
+		return false
+	}
+	a, okA := new(big.Rat).SetString(*input.PricePerMillion)
+	b, okB := new(big.Rat).SetString(*cached.PricePerMillion)
+	return okA && okB && a.Cmp(b) == 0
 }
 
 // PublishCompatSource records that a published source prices the account:
@@ -97,16 +159,16 @@ func (s *Store) resolveVendor(request seam.PricingEstimateRequest) seam.PricingE
 // request names: that one rate prices every model of the account.
 func compatEveryModelRate(rate *seam.PricingRate, request seam.PricingEstimateRequest) bool {
 	return rate.VendorModelID == seam.CompatEveryModel && rate.VendorID == request.VendorID && request.VendorModelID != "" &&
-		strings.HasPrefix(request.VendorID, seam.PricingSourceOpenAICompat+":") && rate.ServiceTier == request.ServiceTier
+		compatVendor(request.VendorID) && rate.ServiceTier == request.ServiceTier
 }
 
-// compatModelRowExists says whether the snapshot holds the requested model's
-// own typed row for category. That row prices the model; the account-wide row
-// (seam.CompatEveryModel) then does not, so the two never count as ambiguous.
-func compatModelRowExists(snapshot *seam.PricingSnapshot, request seam.PricingEstimateRequest, category string) bool {
+// compatModelRowExists says whether the snapshot holds a typed price of the
+// requested model's own. It prices the model alone: a price it leaves out
+// (cached input) is not taken from the account-wide row (seam.CompatEveryModel).
+func compatModelRowExists(snapshot *seam.PricingSnapshot, request seam.PricingEstimateRequest) bool {
 	for i := range snapshot.Rates {
 		rate := &snapshot.Rates[i]
-		if rate.Category == category && rate.VendorID == request.VendorID && rate.VendorModelID == request.VendorModelID &&
+		if rate.VendorID == request.VendorID && rate.VendorModelID == request.VendorModelID &&
 			rate.ServiceTier == request.ServiceTier {
 			return true
 		}

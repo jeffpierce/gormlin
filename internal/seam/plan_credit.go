@@ -59,19 +59,21 @@ type AccountPlanCreditEdit struct {
 
 // PlanCreditProjection is a published-price estimate, not vendor billing.
 type PlanCreditProjection struct {
-	Plan             PlanCreditPlan     `json:"plan"`
-	BillingDay       *int               `json:"billing_day,omitempty"`
-	CreditAmount     string             `json:"credit_amount"`
-	PeriodStart      *time.Time         `json:"period_start,omitempty"`
-	PeriodEnd        *time.Time         `json:"period_end,omitempty"`
-	ResetAt          *time.Time         `json:"reset_at,omitempty"`
-	EstimatedSpend   string             `json:"estimated_spend"`
-	Currency         string             `json:"currency"`
-	AttemptCount     int                `json:"attempt_count"`
-	UnpricedAttempts int                `json:"unpriced_attempts"`
-	Coverage         PlanCreditCoverage `json:"coverage"`
-	State            PlanCreditState    `json:"state"`
-	Reason           string             `json:"reason,omitempty"`
+	Plan             PlanCreditPlan `json:"plan"`
+	BillingDay       *int           `json:"billing_day,omitempty"`
+	CreditAmount     string         `json:"credit_amount"`
+	PeriodStart      *time.Time     `json:"period_start,omitempty"`
+	PeriodEnd        *time.Time     `json:"period_end,omitempty"`
+	ResetAt          *time.Time     `json:"reset_at,omitempty"`
+	EstimatedSpend   string         `json:"estimated_spend"`
+	Currency         string         `json:"currency"`
+	AttemptCount     int            `json:"attempt_count"`
+	UnpricedAttempts int            `json:"unpriced_attempts"`
+	// UnpricedReasons says what EstimatedSpend leaves out, as codes.
+	UnpricedReasons []string           `json:"unpriced_reasons,omitempty"`
+	Coverage        PlanCreditCoverage `json:"coverage"`
+	State           PlanCreditState    `json:"state"`
+	Reason          string             `json:"reason,omitempty"`
 }
 
 type UsagePlanCredit struct {

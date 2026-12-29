@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SchemaPolicyParkRule, type MoneyLimitRule, type PolicyParkAction, type PolicyParkRuleRequest, type PolicyParkView, type RequestLimitRule, type TimeLimitRule } from '../bridge/generated/policyPark.gen';
 import { compareMoneyDecimals, isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
+import { missingCostText } from './ceilingPeriod';
 import type { PolicyParkController } from './usePolicyParks';
 import { RowMenuName, useRowMenu } from '../primitives/menu';
 import { bindRowMenu } from '../primitives/menu/rowMenuTypes';
@@ -63,7 +64,7 @@ function ceilingSummary(park: PolicyParkView, item: Candidate): string {
   const count = park.request_policy?.occupied_before;
   const time = park.time_policy?.summary?.elapsed_milliseconds;
   const measured = item.kind === 'money' && money
-    ? `${money.complete ? '' : 'at least '}${money.amount ?? money.valued_subtotal} ${item.rule.currency} estimated API cost`
+    ? `${money.complete ? '' : 'at least '}${money.amount ?? money.valued_subtotal} ${item.rule.currency} estimated API cost${money.complete ? '' : ` (missing: ${missingCostText(money)})`}`
     : item.kind === 'count' && typeof count === 'number' ? `${count.toLocaleString()} requests used`
       : item.kind === 'time' && typeof time === 'number' && Number.isFinite(time) ? `${(time / 1000).toLocaleString()} seconds used` : '';
   const ceiling = item.kind === 'money' ? `${item.current} ${item.rule.currency}`
