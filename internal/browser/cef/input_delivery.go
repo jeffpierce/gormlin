@@ -21,8 +21,8 @@ const inputDeliveryTimeout = time.Second
 
 // clickReadyTimeout bounds a click's wait for its page. The page answers with a
 // frame that begins 500 ms after its first one, and a Mac tab that is not on
-// screen gets only about one frame a second.
-const clickReadyTimeout = 3 * time.Second
+// screen gets only about one frame a second (2.3 s was the longest seen).
+const clickReadyTimeout = 5 * time.Second
 
 // A click is confirmed by the page. Keys are not: the tool reads the field back
 // after two frames, which no key sent before them can miss once it has reached
