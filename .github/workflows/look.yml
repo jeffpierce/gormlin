@@ -1,0 +1,53 @@
+name: host-costs
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  look:
+    name: ${{ matrix.code }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [main, fix]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb x11-utils libx11-dev libxext-dev libglib2.0-dev
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          mkdir -p "$RUNNER_TEMP/out"
+      - run: sh tools/witness/setup.sh
+      - run: cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+      - run: |
+          sed -i "s#await ctx.shot('after-restart');#await ctx.shot('after-restart'); await page.evaluate(() => { document.querySelector('.layout').dataset.shellMode = 'wide'; }); await ctx.shot('wide-line'); await page.evaluate(() => { document.querySelector('.layout').dataset.shellMode = 'compact'; });#" tools/witness/host-costs.mjs
+          grep -c wide-line tools/witness/host-costs.mjs
+      - if: matrix.code == 'main'
+        run: git rm -rq internal frontend cmd && git checkout origin/main -- internal frontend cmd
+      - run: git switch -c look-run && git add -A internal frontend cmd && git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -m run && git diff --stat origin/main -- internal frontend cmd | tail -3
+      - if: matrix.code == 'fix'
+        run: |
+          go run ./tools/wiregen; git diff > "$RUNNER_TEMP/out/wiregen.diff"; git checkout -q -- frontend; wc -l "$RUNNER_TEMP/out/wiregen.diff"
+          go vet ./internal/seam ./internal/pricing ./internal/usage/... ./internal/usagevaluation ./internal/usagelog ./internal/goalruntime ./internal/routecost ./internal/provider/compatinfo ./internal/providerconfig ./internal/providerhost ./internal/bridge 2>&1 | tail -40
+      - run: sh tools/build-linux.sh
+      - if: matrix.code == 'fix' && always()
+        run: cd frontend && npx tsc --noEmit
+      - if: always()
+        run: node tools/witness/ui-controls.mjs --limit-seconds 420 --scenarios host-costs --data-root "$HOME/gormlin-witness-out/witness-host-costs" --out "$RUNNER_TEMP/out/host-costs"
+      - if: matrix.code == 'fix' && always()
+        run: go test ./internal/pricing ./internal/usage ./internal/usagevaluation ./internal/usagelog ./internal/goalruntime ./internal/routecost ./internal/provider/... ./internal/providerconfig ./internal/providerhost ./internal/bridge ./internal/alerts 2>&1 | tail -60
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.code }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7
