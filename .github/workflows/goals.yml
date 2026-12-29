@@ -1,0 +1,63 @@
+name: goals-memory
+on: push
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+        with: {go: pinned}
+      - name: Build both revisions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=$PWD.Path
+          $temp=$env:RUNNER_TEMP
+          foreach ($side in 'main','branch') {
+            $rev=if($side -eq 'main') { 'd4d5ad73281d3a6fcd0e7631e7c381fa9da9c500' } else { 'HEAD^' }
+            git worktree add --detach "$temp/src-$side" $rev
+            if ($LASTEXITCODE) { throw 'checkout' }
+            Push-Location "$temp/src-$side"
+            git log -1 --oneline
+            if ($side -eq 'main') {
+              Copy-Item "$root/proof/owed.go" owed.go
+              go run ./owed.go "$temp/old"
+              if ($LASTEXITCODE) {throw 'legacy fixture'}
+              Remove-Item owed.go
+              Copy-Item "$root/proof/main_table.go" internal/goals/proof_table.go
+            } else {
+              Copy-Item "$root/proof/table.go" internal/goals/proof_table.go
+            }
+            Copy-Item "$root/proof/send.go" internal/message/proof_send.go
+            $file='cmd/gormlin/window_chat_ready.go'
+            $src=Get-Content -Raw $file
+            if (!$src.Contains('w.chatPaint = newBrowserPaintGate')) {throw 'hook'}
+            $src.Replace('w.chatPaint = newBrowserPaintGate',"go message.Proof(w.startupGoals,w.goalStore)`n`tw.chatPaint = newBrowserPaintGate") | Set-Content $file
+            pwsh -NoProfile -File tools/build.ps1 -OutputPath "$PWD/dist/ci/gormlin.exe"
+            if ($LASTEXITCODE) { throw 'build' }
+            Pop-Location
+          }
+      - name: Generate one data set and copy it to two empty profiles
+        run: python proof/goal_seed.py "$env:RUNNER_TEMP"
+      - name: Install witness browser
+        run: |
+          npm install --prefix proof playwright-core@1.56.1
+          ./proof/node_modules/.bin/playwright-core.cmd install chromium
+      - name: One start per revision
+        shell: pwsh
+        run: ./proof/goals_measure.ps1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: goals-proof
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+
+
