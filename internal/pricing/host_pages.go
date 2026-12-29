@@ -160,8 +160,9 @@ func parseDeepSeek(page string, _ map[string]string, out *hostRates) error {
 	}
 	var hours []seam.PricingPeakHours
 	for _, m := range clockRange.FindAllStringSubmatch(sentence[1], -1) {
-		start, end := clockMinute(m[1], m[2]), clockMinute(m[3], m[4])
-		if start >= end || end > 24*60 {
+		start, okStart := clockMinute(m[1], m[2])
+		end, okEnd := clockMinute(m[3], m[4])
+		if !okStart || !okEnd || start >= end {
 			return fmt.Errorf("deepseek_peak_hours_unrecognized")
 		}
 		hours = append(hours, seam.PricingPeakHours{StartMinuteUTC: start, EndMinuteUTC: end})
@@ -203,12 +204,6 @@ func parseDeepSeek(page string, _ map[string]string, out *hostRates) error {
 		}
 	}
 	return nil
-}
-
-func clockMinute(hour, minute string) int {
-	h, _ := strconv.Atoi(hour) // two digits by clockRange
-	m, _ := strconv.Atoi(minute)
-	return h*60 + m
 }
 
 // xAI: one row per model, or two where a long request costs more.
