@@ -1,0 +1,65 @@
+name: shell-day
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+  SHELL_DAY_NAMES: ''
+  SHELL_DAY_NARROW: ''
+jobs:
+  day:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb x11-utils libx11-dev libxext-dev libglib2.0-dev
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sh tools/witness/setup.sh
+          cd ~/gormlin-witness-tools && sudo npx playwright-core install-deps chromium
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tools = "$HOME/gormlin-witness-tools"
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          Set-Location $tools
+          npm init -y | Out-Null
+          npm i playwright-core
+          npx playwright-core install chromium
+      - run: git switch -c shell-day-run
+      - if: runner.os == 'Linux'
+        run: cd frontend && npm ci --silent && npx tsc --noEmit | tee /tmp/tsc.txt || true; grep -c 'error TS' /tmp/tsc.txt || true
+      - if: runner.os == 'Linux'
+        run: |
+          sh tools/build-linux.sh
+          echo "PKG=$(ls -d ~/.cache/gormlin-linux-build-*/package/Gormlin | tail -1)" >> "$GITHUB_ENV"
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File tools/build.ps1 -OutputPath "$PWD\dist\ci\gormlin.exe"
+          if ($LASTEXITCODE -ne 0) { throw "build failed: $LASTEXITCODE" }
+          Copy-Item -Recurse "$PWD\dist\ci" "$env:RUNNER_TEMP\Gormlin"
+          "PKG=$env:RUNNER_TEMP\Gormlin" >> $env:GITHUB_ENV
+      - shell: pwsh
+        run: |
+          node --max-old-space-size=12000 tools/witness/shell-day.mjs --pkg $env:PKG --out "$env:RUNNER_TEMP/out" --turns 400 --minutes 90
+          exit $LASTEXITCODE
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: day-${{ matrix.os }}
+          path: ${{ runner.temp }}/out
+          retention-days: 5

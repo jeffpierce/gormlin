@@ -76,7 +76,8 @@ const parse = (text) => {
 // The jsonl diagnostic log of a data root, read fresh on every call.
 export class HostLog {
   constructor(dataRoot) { this.file = path.join(dataRoot, 'logs', 'gormlin.log.jsonl'); this.unpacked = new Map(); }
-  all() { return fs.existsSync(this.file) ? parse(fs.readFileSync(this.file, 'utf8')) : []; }
+  read() { for (let i = 0; i < 500; i++) { try { return fs.readFileSync(this.file); } catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1); } } return Buffer.alloc(0); }
+  all() { return parse(this.read().toString('utf8')); }
   // A point in the log, taken when the harness acts: the file's length then, plus both clocks.
   // Lines are later selected by their position after it, never by their time field: after a
   // backwards clock step, lines written BEFORE the action carry later times than lines after it.
@@ -96,9 +97,8 @@ export class HostLog {
   // Records written after the mark, in file order.
   after(m) {
     if (!m || typeof m.offset !== 'number') throw new Error('HostLog.after needs a mark from HostLog.mark(), not a time');
-    if (!fs.existsSync(this.file)) return [];
     const packed = this.segments().filter((s) => !m.segments.includes(s)).map((s) => this.unpack(s));
-    const buf = Buffer.concat([...packed, fs.readFileSync(this.file)]);
+    const buf = Buffer.concat([...packed, this.read()]);
     let start = m.offset;
     if (start > 0 && buf[start - 1] !== 0x0a) { // the mark fell inside a line being written: that line began before the action
       const nl = buf.indexOf(0x0a, start);
@@ -122,7 +122,7 @@ export class HostLog {
 // It starts in the folder cwd; open starts the packaged Mac app as Finder does, and `open -W` ends when the app does.
 export async function startApp({ pkg, dataRoot, port, display, outDir, extraArgs = [], cwd = pkg, open = false }) {
   fs.mkdirSync(dataRoot, { recursive: true });
-  const args = ['--data-root', dataRoot, '--remote-listen', `127.0.0.1:${port}`, '--exit-after-seconds', '3600', ...(mac ? ['--browser-mock-keychain'] : []), ...extraArgs];
+  const args = ['--data-root', dataRoot, '--remote-listen', `127.0.0.1:${port}`, '--exit-after-seconds', '30000', ...(mac ? ['--browser-mock-keychain'] : []), ...extraArgs];
   const stderr = fs.openSync(path.join(outDir, 'gormlin-stderr.log'), 'a');
   const [command, argv] = open ? ['open', ['-n', '-W', path.resolve(pkg, '../..'), '--args', ...args]] : [path.join(pkg, 'gormlin'), args];
   const child = spawn(command, argv, { cwd, env: { ...process.env, DISPLAY: display }, stdio: ['ignore', stderr, stderr] });
