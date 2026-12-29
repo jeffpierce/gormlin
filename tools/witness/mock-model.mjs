@@ -186,6 +186,34 @@ function chat(body, res, log, window) {
   if (!body.stream) { // only the connect probe uses this; keep it minimal
     return res.end(JSON.stringify({ id: 'wit-1', object: 'chat.completion', created: 1, model: 'witness-model', choices: [{ index: 0, message: { role: 'assistant', content: 'mock reply' }, finish_reason: 'stop' }], usage }));
   }
+  // WITNESS_DAY n: a turn like a working day's: some words, a few rounds of calls, pictures, a background command, a long answer.
+  const dayAt = msgs.findLastIndex((m) => m.role === 'user' && /WITNESS_DAY \d+/.test(text(m)));
+  const sinceDay = dayAt < 0 ? [] : msgs.slice(dayAt);
+  if (dayAt >= 0 && !sinceDay.some((m) => m.role === 'assistant' && !m.tool_calls?.length)) {
+    const n = Number(/WITNESS_DAY (\d+)/.exec(text(sinceDay[0]))[1]), dir = process.env.WITNESS_DAY_DIR;
+    const round = sinceDay.filter((m) => m.role === 'assistant').length;
+    let s = (n * 7919 + round * 104729) >>> 0;
+    const r = () => { s = (Math.imul(s ^ (s >>> 15), 2246822519) + 3266489917) >>> 0; return s / 4294967296; };
+    const words = (count) => Array.from({ length: count }, () => ['plain', 'silver', 'window', 'answer', 'garden', 'paper', 'river', 'letter', 'steady', 'bridge', 'music', 'number'][Math.floor(r() * 12)]).join(' ');
+    const rounds = 2 + (n % 4);
+    const say = (parts, after) => { let i = 0; const tick = setInterval(() => { if (res.destroyed || res.writableEnded) return clearInterval(tick); if (i < parts.length) return send({ ...(i ? {} : { role: 'assistant' }), content: parts[i++] }); clearInterval(tick); after(); }, 15); };
+    if (round < rounds) {
+      const calls = [];
+      const say1 = (i, extra = {}) => calls.push(['exec', { command: `node ${dir}/say.mjs ${i}`, ...extra }]);
+      if (round === 0 && n % 3 === 0) calls.push(['exec', { command: `node ${dir}/say.mjs ${n % 40} 1500`, background: true }]);
+      if (round === 1 && n % 2 === 0) calls.push(['fs', { action: 'read', path: `${dir}/picture-${n / 2}.png` }]);
+      for (let k = 0; k <= Math.floor(r() * 3); k++) { const what = r(), i = Math.floor(r() * 40); if (what < 0.45) say1(i); else if (what < 0.85) calls.push(['fs', { action: 'read', path: `${dir}/text-${i}.txt` }]); else calls.push(['fs', { action: 'search', path: dir, pattern: 'silver window', glob: `text-${i}.txt`, limit: 20 }]); }
+      say(Array.from({ length: 5 }, () => `${words(9)}. `), () => {
+        send({ tool_calls: calls.map(([name, args], index) => ({ index, id: `call_wit_${name}_${++callSeq}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) });
+        send({}, 'tool_calls'); done('tool_calls', usage);
+      });
+      return undefined;
+    }
+    const parts = [`## Answer ${n}\n\n`];
+    for (let k = 0; k < 18 + (n % 30); k++) parts.push(k % 9 === 4 ? '```js\n' + `const value = compute(${k});\n`.repeat(4 + (k % 9)) + '```\n\n' : k % 5 === 2 ? `- ${words(8)}\n- ${words(6)}\n\n` : `${words(24)}. \n\n`);
+    say(parts, () => { send({}, 'stop'); done('stop', usage); });
+    return undefined;
+  }
   // WITNESS_CALLS [{name, args}, ...]: make these tool calls in order, one per reply. $GOAL is the newest goal id a tool answered.
   // The newest script runs until a reply without a call answers it; the host may add a goal note after the person's message.
   const scriptAt = msgs.findLastIndex((m) => m.role === 'user' && /WITNESS_CALLS \[/.test(text(m)));
