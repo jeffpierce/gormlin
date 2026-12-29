@@ -180,6 +180,9 @@ func (c *calculated) addCounters(request seam.PricingEstimateRequest, snapshot *
 	if compat && compatStates(request, snapshot, compatRequestFee, c.partBand) {
 		result.missing = append(result.missing, seam.PriceRequestNotCounted)
 	}
+	if compat && compatStates(request, snapshot, compatImage, c.partBand) {
+		result.missing = append(result.missing, seam.PriceImageDiffers)
+	}
 	if reasoning := request.Counters.ReasoningTokens; compat && (reasoning == nil || *reasoning > 0) &&
 		compatStates(request, snapshot, compatReasoning, c.partBand) {
 		result.missing = append(result.missing, "output_"+seam.PriceReasoningDiffers)

@@ -9,6 +9,7 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
   [/price_condition_unknown$/, 'the price has a condition Gormlin does not know'],
   [/price_unreadable$/, 'a price in the provider’s list could not be read'],
   [/^request_price_not_counted$/, 'the provider also charges a price per request'],
+  [/image_price_differs$/, 'pictures have a price of their own'],
   [/reasoning_price_differs$/, 'reasoning has a price of its own, so the output is not counted'],
   [/^cache_read_tokens_unobserved$/, 'the provider did not say how much input came from its cache, so the input is not counted'],
   [/^cache_write_tokens_unobserved$/, 'the provider did not say how much it wrote to its cache, so the input is not counted'],

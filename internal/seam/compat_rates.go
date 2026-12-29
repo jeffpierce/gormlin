@@ -16,6 +16,7 @@ const (
 	PriceUnreadable        = "price_unreadable"
 	PriceReasoningDiffers  = "reasoning_price_differs"
 	PriceRequestNotCounted = "request_price_not_counted"
+	PriceImageDiffers      = "image_price_differs"
 )
 
 // PriceStatedNotApplied says whether every missing category is a price the
@@ -23,7 +24,7 @@ const (
 func PriceStatedNotApplied(missing []string) bool {
 	for _, category := range missing {
 		stated := false
-		for _, reason := range []string{PriceDependsOnTime, PriceConditionUnknown, PriceUnreadable, PriceReasoningDiffers, PriceRequestNotCounted} {
+		for _, reason := range []string{PriceDependsOnTime, PriceConditionUnknown, PriceUnreadable, PriceReasoningDiffers, PriceRequestNotCounted, PriceImageDiffers} {
 			stated = stated || strings.HasSuffix(category, reason)
 		}
 		if !stated {

@@ -2,6 +2,7 @@ package compatinfo
 
 import (
 	"encoding/json"
+	"math/big"
 	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -19,9 +20,12 @@ const (
 )
 
 // otherPriceKeys are price fields that charge for nothing Gormlin sends or
-// asks for by itself (sound, web search), or repeat the input price (image).
+// asks for by itself (sound, web search).
 var otherPriceKeys = map[string]bool{"input_cache_write_1h": true, "audio": true, "audio_output": true, "input_audio_cache": true,
-	"image": true, "image_output": true, "image_token": true, "web_search": true, "discount": true}
+	"image_output": true, "web_search": true, "discount": true}
+
+// imageKeys are the prices for a picture sent, by its tokens or by the picture.
+var imageKeys = []string{"image", "image_token"}
 
 // pricedCategories are the prices a request is charged by its tokens, with
 // their pricing category.
@@ -83,7 +87,7 @@ func overrideCondition(override map[string]json.RawMessage) string {
 	reason := ""
 	for key := range override {
 		switch key {
-		case minPromptKey, "prompt", "completion", "input_cache_read", "input_cache_write", reasoningKey, requestKey:
+		case minPromptKey, "prompt", "completion", "input_cache_read", "input_cache_write", "image", "image_token", reasoningKey, requestKey:
 		case "utc_start", "utc_end", "utc_days":
 			if reason == "" {
 				reason = seam.PriceDependsOnTime
@@ -126,6 +130,24 @@ func priceTier(pricing map[string]json.RawMessage) (seam.ModelListedPrice, bool)
 	if raw, listed := stated(pricing, requestKey); listed {
 		if text, ok := priceText(raw); !ok || text != "0" {
 			notApplied(&tier, "request", seam.PriceRequestNotCounted)
+		}
+	}
+	// Usage does not say how much of the input was a picture. A higher price
+	// for it makes the input's cost a lower bound; any other makes it unknown.
+	for _, key := range imageKeys {
+		raw, listed := stated(pricing, key)
+		if !listed {
+			continue
+		}
+		text, ok := priceText(raw)
+		image, okImage := new(big.Rat).SetString(text)
+		input, okInput := new(big.Rat).SetString(in)
+		switch {
+		case ok && okImage && okInput && image.Cmp(input) == 0:
+		case ok && okImage && okInput && image.Cmp(input) > 0:
+			notApplied(&tier, "image", seam.PriceImageDiffers)
+		default:
+			notApplied(&tier, "input", seam.PriceImageDiffers)
 		}
 	}
 	return tier, true

@@ -68,7 +68,7 @@ func compatRateRows(row seam.PricingRate, price seam.ModelListedPrice) []seam.Pr
 			}
 		}
 		for _, stated := range []struct{ category, price string }{{"input", tier.InputPerMillion}, {"output", tier.OutputPerMillion},
-			{"cache_read", tier.CachedInputPerMillion}, {"cache_write", tier.CacheWritePerMillion}, {compatReasoning, ""}, {compatRequestFee, ""}} {
+			{"cache_read", tier.CachedInputPerMillion}, {"cache_write", tier.CacheWritePerMillion}, {compatReasoning, ""}, {compatRequestFee, ""}, {compatImage, ""}} {
 			reason := tier.NotApplied[stated.category]
 			if stated.price == "" && reason == "" {
 				continue
@@ -84,10 +84,11 @@ func compatRateRows(row seam.PricingRate, price seam.ModelListedPrice) []seam.Pr
 }
 
 // Categories of a host's list that only say a cost is missing: a price of its
-// own for reasoning tokens, and a price per request.
+// own for reasoning tokens, a price per request, and a higher price for pictures.
 const (
 	compatReasoning  = "reasoning"
 	compatRequestFee = "request"
+	compatImage      = "image"
 )
 
 func compatVendor(vendorID string) bool {

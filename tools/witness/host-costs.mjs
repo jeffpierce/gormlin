@@ -26,6 +26,7 @@ const ACCOUNTS = {
     'list-by-hour': { usage: cache(0), pricing: { ...BASE, overrides: [{ utc_start: 100, utc_end: 1500, prompt: '0.1', completion: '0.2' }] }, says: ['at least $0.00', 'the price depends on the time of day'] },
     'list-per-request': { usage: cache(0), pricing: { ...BASE, request: '0.1' }, says: ['at least $1.00', 'the provider also charges a price per request'] },
     'list-reasoning': { usage: { ...cache(0), completion_tokens_details: { reasoning_tokens: 3 } }, pricing: { ...BASE, internal_reasoning: '0.03' }, says: ['at least $0.5000', 'reasoning has a price of its own'] },
+    'list-pictures': { usage: cache(0), pricing: { ...BASE, image_token: '0.1' }, says: ['at least $1.00', 'pictures have a price of their own'] },
   } },
 };
 
